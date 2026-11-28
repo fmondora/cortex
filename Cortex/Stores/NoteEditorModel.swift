@@ -31,6 +31,8 @@ final class NoteEditorModel {
     var closeNotice: String?
 
     @ObservationIgnored nonisolated(unsafe) private var terminationObserver: NSObjectProtocol?
+    /// La nota aperta ha cambiato percorso (da, a): chi gestisce la selezione la segue.
+    @ObservationIgnored var onNoteMoved: (@MainActor (String, String) -> Void)?
     /// Inserisce nella lista la copia di recupero scritta alla chiusura.
     @ObservationIgnored private var onRecovered: ((URL) -> Void)?
 
@@ -71,9 +73,10 @@ final class NoteEditorModel {
             knowledge?.reloadMetadata(relativePath: document.relativePath, in: project)
         }
         // Nuovo percorso (copia, rinomina esterna): la lista e i metadati seguono la nota.
-        document.onMoved = { [weak self, weak knowledge] document, _ in
+        document.onMoved = { [weak self, weak knowledge] document, old in
             let note = knowledge?.reloadMetadata(relativePath: document.relativePath, in: project)
             self?.openedNote = note ?? KnowledgeScanner.makeNote(relativePath: document.relativePath, content: document.currentText, modifiedAt: .now)
+            self?.onNoteMoved?(old, document.relativePath)
         }
         document.load()
         self.document = document

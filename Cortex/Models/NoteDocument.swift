@@ -12,6 +12,60 @@ protocol NoteTextBuffer: AnyObject {
     func replaceBuffer(with text: String)
 }
 
+/// Identità di un file sul volume (dispositivo + inode): sopravvive a rinomine e spostamenti,
+/// cambia quando un salvataggio atomico sostituisce il file.
+struct FileIdentity: Hashable, Sendable {
+    let device: UInt64
+    let inode: UInt64
+
+    /// Identità del file (seguendo i link), `nil` se non esiste.
+    static func of(_ url: URL) -> FileIdentity? {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return nil }
+        return FileIdentity(device: UInt64(bitPattern: Int64(info.st_dev)), inode: UInt64(info.st_ino))
+    }
+}
+
+/// Dove è finita una nota aperta dopo un gruppo di eventi: decisione pura, testabile.
+enum NoteRelocation {
+    struct Candidate: Equatable {
+        var relativePath: String
+        /// `nil` se il candidato non esiste (o non con queste maiuscole).
+        var identity: FileIdentity?
+        /// Calcolata solo se serve (fallback per contenuto), altrimenti `nil`.
+        var fingerprint: NoteFingerprint?
+        /// Arrivato con una rinomina in questo stesso gruppo di eventi.
+        var renamedInBatch = false
+    }
+
+    /// - Parameters:
+    ///   - recorded: identità registrata all'apertura e dopo ogni salvataggio o ricarica.
+    ///   - fingerprint: impronta dell'ultimo contenuto letto o scritto.
+    ///   - existsAtPath: il percorso attuale esiste ancora (con le stesse maiuscole). Se sì non
+    ///     ci si sposta: un file ricreato allo stesso percorso è un salvataggio atomico, non una
+    ///     rinomina, anche se l'identità è cambiata.
+    ///   - renamedAtPath: il percorso attuale ha il flag di rinomina in questo gruppo.
+    /// - Returns: il nuovo percorso relativo, o `nil` se la nota non si è spostata (o non si sa dove).
+    static func newLocation(
+        recorded: FileIdentity?,
+        fingerprint: NoteFingerprint?,
+        existsAtPath: Bool,
+        renamedAtPath: Bool,
+        candidates: [Candidate]
+    ) -> String? {
+        guard !existsAtPath else { return nil }
+        // 1. Stesso file (inode): rinomina o spostamento, anche fra cartelle.
+        if let recorded, let match = candidates.first(where: { $0.identity == recorded }) {
+            return match.relativePath
+        }
+        // 2. Stesso contenuto, fra i file rinominati nello stesso gruppo in cui è sparita la
+        //    nota (es. strumenti che copiano e cancellano). Solo se il candidato è unico.
+        guard renamedAtPath, let fingerprint else { return nil }
+        let matches = candidates.filter { $0.renamedInBatch && $0.identity != nil && $0.fingerprint == fingerprint }
+        return matches.count == 1 ? matches[0].relativePath : nil
+    }
+}
+
 /// La nota aperta: contenuto caricato su richiesta, autosalvataggio con debounce,
 /// rilevamento dei conflitti con le modifiche fatte fuori da Cortex.
 ///
@@ -69,6 +123,9 @@ final class NoteDocument {
     @ObservationIgnored private var encoding: String.Encoding = .utf8
     @ObservationIgnored private var hasBOM = false
     @ObservationIgnored private var fingerprint: NoteFingerprint?
+    /// Identità del file su disco, per seguire la nota se viene rinominata fuori da Cortex.
+    /// Registrata a ogni lettura, scrittura o osservazione del file al suo percorso.
+    @ObservationIgnored private(set) var fileIdentity: FileIdentity?
     /// Ultimo contenuto letto da disco o scritto, come testo decodificato e come byte.
     /// È l'unico criterio per decidere se scrivere: lo stato `saveState` dice solo all'utente
     /// che c'è stata una modifica, non che il contenuto sia davvero diverso.
@@ -147,6 +204,7 @@ final class NoteDocument {
 
     /// Il contenuto su disco diventa la base dei confronti, senza toccare il testo.
     private func adoptDiskBase(_ loaded: LoadedNote) {
+        fileIdentity = FileIdentity.of(fileURL)
         encoding = loaded.encoding
         hasBOM = loaded.hasBOM
         fingerprint = loaded.fingerprint
@@ -250,6 +308,8 @@ final class NoteDocument {
         syncFromEditor()
         do {
             let result = try NoteFileService.save(text, to: fileURL, encoding: encoding, bom: hasBOM, expected: expected)
+            // Il salvataggio atomico crea un file nuovo: nuova identità.
+            fileIdentity = FileIdentity.of(fileURL)
             fingerprint = result.fingerprint
             encoding = result.encoding
             diskText = text
@@ -318,6 +378,8 @@ final class NoteDocument {
     /// Il file potrebbe essere cambiato su disco (evento del watcher del progetto, o chiamata esplicita).
     func diskDidChange() {
         let observation = observeDisk()
+        // Il file al nostro percorso (anche ricreato da un salvataggio atomico) è il nostro.
+        if observation != .missing { fileIdentity = FileIdentity.of(fileURL) ?? fileIdentity }
         if hasConflict {
             // Conflitto aperto: il disco può cambiare ancora, ma editor e file restano come
             // sono finché l'utente non sceglie. Se il file torna com'era, il conflitto non c'è più.
@@ -418,6 +480,44 @@ final class NoteDocument {
             saveState = .failed(error.localizedDescription)
             throw error
         }
+    }
+
+    /// Dopo un gruppo di eventi: se il file della nota non è più al suo percorso ma è comparso
+    /// altrove (rinomina o spostamento fuori da Cortex), la nota lo segue. Testo, editor e
+    /// stato «modificata» restano com'erano. Un link simbolico non si segue.
+    /// - Returns: `true` se la nota ha cambiato percorso.
+    @discardableResult
+    func followMove(candidates paths: [String], renamed: Set<String>) -> Bool {
+        guard fileURL == url, let root = projectRoot, !paths.isEmpty else { return false }
+        let resolvedRoot = root.standardizedFileURL.resolvingSymlinksInPath()
+        let existsAtPath = FileManager.default.fileExists(atPath: url.path)
+            && KnowledgeScanner.existsWithExactCase(relativePath, under: resolvedRoot)
+        guard !existsAtPath else { return false }
+        let renamedAtPath = renamed.contains(relativePath)
+        let candidates = paths.map { path -> NoteRelocation.Candidate in
+            let candidateURL = root.appendingPathComponent(path)
+            let exists = KnowledgeScanner.existsWithExactCase(path, under: resolvedRoot)
+            let identity = exists ? FileIdentity.of(candidateURL) : nil
+            let isRenamed = renamed.contains(path)
+            // L'impronta (lettura del file) solo se l'identità non basta.
+            let needsContent = isRenamed && renamedAtPath && identity != nil && identity != fileIdentity
+            return NoteRelocation.Candidate(
+                relativePath: path,
+                identity: identity,
+                fingerprint: needsContent ? NoteFileService.fingerprint(of: candidateURL) : nil,
+                renamedInBatch: isRenamed
+            )
+        }
+        guard let destination = NoteRelocation.newLocation(
+            recorded: fileIdentity,
+            fingerprint: fingerprint,
+            existsAtPath: false,
+            renamedAtPath: renamedAtPath,
+            candidates: candidates
+        ) else { return false }
+        relocate(to: root.appendingPathComponent(destination), relativePath: destination)
+        fileIdentity = FileIdentity.of(fileURL)
+        return true
     }
 
     /// La nota ora sta in un altro file: stesso testo, stesso editor, nuovo percorso.

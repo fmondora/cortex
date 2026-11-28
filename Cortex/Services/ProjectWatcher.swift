@@ -30,6 +30,13 @@ struct ProjectChanges: Equatable, Sendable {
     var folders: Set<String> = []
     /// Eventi persi o root cambiata: serve una scansione completa (con cache).
     var needsRescan = false
+    /// File Markdown comparsi (creati o arrivati con una rinomina): dove può essere finita una
+    /// nota spostata. Non filtrati dalle cartelle: servono come candidati, non per rileggere.
+    var arrived: Set<String> = []
+    /// File Markdown con il flag di rinomina (sia il nome vecchio sia quello nuovo).
+    var renamed: Set<String> = []
+    /// Cartelle create, cancellate o rinominate, anche annidate fra loro.
+    var movedFolders: Set<String> = []
 
     var isEmpty: Bool { files.isEmpty && folders.isEmpty && !needsRescan }
 
@@ -70,10 +77,17 @@ struct ProjectChanges: Equatable, Sendable {
                 changes.folders.insert(relative)
             } else if event.has(kFSEventStreamEventFlagItemIsDir) {
                 // Cartella solo «modificata» (un file dentro è cambiato): arriva già l'evento del file.
-                if structuralFlags.contains(where: event.has) { changes.folders.insert(relative) }
+                if structuralFlags.contains(where: event.has) {
+                    changes.folders.insert(relative)
+                    changes.movedFolders.insert(relative)
+                }
             } else if KnowledgeScanner.markdownExtensions.contains((relative as NSString).pathExtension.lowercased()) {
                 // File temporanei dei salvataggi atomici (.tmp, ~, .swp, .sb-…) non sono .md: esclusi qui.
                 changes.files.insert(relative)
+                if event.has(kFSEventStreamEventFlagItemRenamed) { changes.renamed.insert(relative) }
+                if event.has(kFSEventStreamEventFlagItemRenamed) || event.has(kFSEventStreamEventFlagItemCreated) {
+                    changes.arrived.insert(relative)
+                }
             }
         }
         // Ciò che sta dentro una cartella da riscandire è già coperto.
@@ -81,6 +95,24 @@ struct ProjectChanges: Equatable, Sendable {
         changes.folders = folders.filter { folder in !folders.contains { folder.hasPrefix($0 + "/") } }
         changes.files = changes.files.filter { file in !changes.folders.contains { file.hasPrefix($0 + "/") } }
         return changes
+    }
+
+    /// Percorsi in cui può essere finita la nota `path` se è stata spostata in questo gruppo di
+    /// eventi: i file comparsi e, per ogni cartella comparsa, il percorso che la nota avrebbe
+    /// se una sua cartella antenata fosse stata rinominata così (FSEvents riporta solo la
+    /// cartella, non i file dentro). Chi li usa verifica l'identità del file su disco.
+    func moveCandidates(for path: String) -> [String] {
+        var candidates = arrived
+        let components = path.split(separator: "/").map(String.init)
+        for folder in movedFolders {
+            // Antenati di `path`: «a», «a/b»… La nota «a/b/n.md» con «a» → «x» diventa «x/b/n.md».
+            for depth in 1..<max(components.count, 1) {
+                let suffix = components[depth...].joined(separator: "/")
+                candidates.insert(folder + "/" + suffix)
+            }
+        }
+        candidates.remove(path)
+        return candidates.sorted()
     }
 
     /// Percorso relativo alla root, `""` per la root stessa, `nil` se fuori.

@@ -433,21 +433,25 @@ struct ProjectFileMonitorTests {
         fixture.editor.close()
     }
 
-    @Test func closingWithEditsOnARenamedNoteWritesARecoveryCopyNotTheOldFile() async throws {
+    @Test func closingWithEditsOnARenamedNoteWritesTheNewFileNotTheOldOne() async throws {
         let fixture = try await makeFixture()
         let root = fixture.temp.url
         fixture.editor.open("Idee.md", in: fixture.project, knowledge: fixture.knowledge)
         let document = try #require(fixture.editor.document)
         document.edit("non perdermi")
         try FileManager.default.moveItem(at: root.appendingPathComponent("Idee.md"), to: root.appendingPathComponent("Rinominata.md"))
+        // I due nomi possono arrivare in gruppi di eventi separati.
         fixture.watchers.last?.send("Idee.md", fileFlag, renamed)
         fixture.watchers.last?.send("Rinominata.md", fileFlag, renamed)
         await fixture.monitor.waitUntilIdle()
 
-        let copy = root.appendingPathComponent("Idee (copia).md")
-        #expect(document.close() == .recovered(copy))
-        #expect(try String(contentsOf: copy, encoding: .utf8) == "non perdermi")
+        // La nota segue il file: chiudendo, le modifiche vanno lì e il vecchio nome non rinasce.
+        #expect(document.relativePath == "Rinominata.md")
+        #expect(!document.isMissingOnDisk)
+        #expect(document.close() == .saved)
+        #expect(try String(contentsOf: root.appendingPathComponent("Rinominata.md"), encoding: .utf8) == "non perdermi")
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Idee.md").path))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Idee (copia).md").path))
     }
 
     @Test func conflictThenFolderDeletedStillRecoversTheText() async throws {

@@ -55,9 +55,14 @@ final class ProjectFileMonitor {
         guard !changes.isEmpty else { return }
 
         // La nota aperta per prima: è quella che l'utente sta guardando.
-        if let document = editor?.document, document.projectID == project.id,
-           document.watchedRelativePaths.contains(where: changes.affects) {
-            document.diskDidChange()
+        if let document = editor?.document, document.projectID == project.id {
+            let affected = document.watchedRelativePaths.contains(where: changes.affects)
+            // Già segnata come sparita: il nome nuovo può arrivare in un gruppo successivo.
+            var moved = false
+            if affected || document.isMissingOnDisk {
+                moved = document.followMove(candidates: changes.moveCandidates(for: document.relativePath), renamed: changes.renamed)
+            }
+            if affected || moved { document.diskDidChange() }
         }
 
         guard let knowledge else { return }

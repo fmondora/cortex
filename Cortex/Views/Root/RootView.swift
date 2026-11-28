@@ -57,6 +57,12 @@ struct RootView: View {
             fileMonitor.watch(selectedProject, knowledge: knowledgeStore, editor: editor)
         }
         .onDisappear { fileMonitor.stop() }
+        // La nota aperta rinominata o spostata (anche fuori da Cortex): la selezione la segue.
+        .onAppear {
+            editor.onNoteMoved = { [navigation] from, to in
+                if navigation.detail == .note(from) { navigation.detail = .note(to) }
+            }
+        }
         .onChange(of: navigation.section) { navigation.detail = nil }
         .alert(
             "Errore",

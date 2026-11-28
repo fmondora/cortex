@@ -3,6 +3,9 @@ import SwiftUI
 
 /// Colori dell'evidenziazione nell'editor.
 struct EditorPalette {
+    /// Identità della palette (id del tema): i colori dinamici chiaro/scuro sono oggetti nuovi
+    /// a ogni costruzione e non confrontabili, quindi si confronta questo.
+    var id = DesignTokens.system.id
     var text: NSColor = .labelColor
     var heading: NSColor = .labelColor
     var wikilink: NSColor = .linkColor
@@ -14,6 +17,7 @@ struct EditorPalette {
 extension EditorPalette {
     init(tokens: DesignTokens) {
         self.init(
+            id: tokens.id,
             text: tokens.colors.ink.nsColor,
             heading: tokens.colors.ink.nsColor,
             wikilink: tokens.colors.wikilinkForeground.nsColor,
@@ -108,7 +112,12 @@ struct MarkdownEditorView: NSViewRepresentable {
             self.document?.syncFromEditor()
             self.document?.textProvider = nil
             self.document = document
-            document.textProvider = { [weak textView] in textView?.string ?? "" }
+            document.textProvider = { [weak self, weak document] in
+                guard let self, let textView = self.textView, let document,
+                      self.appliedRevision == document.revision
+                else { return nil }
+                return textView.string
+            }
             replaceText()
         }
 
@@ -140,7 +149,9 @@ struct MarkdownEditorView: NSViewRepresentable {
             nonisolated(unsafe) let storage = textStorage
             MainActor.assumeIsolated {
                 guard !isReplacingText else { return }
-                let paragraph = (storage.string as NSString).paragraphRange(for: editedRange)
+                // +1: con un Invio la riga nuova deve perdere gli attributi di quella da cui nasce.
+                let extended = NSRange(location: editedRange.location, length: min(editedRange.length + 1, storage.length - editedRange.location))
+                let paragraph = (storage.string as NSString).paragraphRange(for: extended)
                 Self.highlight(storage, in: paragraph, palette: palette, baseAttributes: baseAttributes)
             }
         }
@@ -191,4 +202,7 @@ struct MarkdownEditorView: NSViewRepresentable {
     }
 }
 
-extension EditorPalette: Equatable {}
+extension EditorPalette: Equatable {
+    /// Solo per id: evita di ricolorare tutta la nota a ogni aggiornamento della vista.
+    static func == (lhs: EditorPalette, rhs: EditorPalette) -> Bool { lhs.id == rhs.id }
+}

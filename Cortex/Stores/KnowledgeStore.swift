@@ -20,6 +20,9 @@ final class KnowledgeStore {
     private(set) var createdFolders: [UUID: Set<String>] = [:]
 
     @ObservationIgnored private let scanner: KnowledgeScanner
+    /// Note create/salvate (valore) o rimosse (`nil`) mentre una scansione è in corso:
+    /// vanno riapplicate sopra il risultato, che non le conosce.
+    @ObservationIgnored private var changesDuringScan: [UUID: [String: KnowledgeNote?]] = [:]
 
     init(scanner: KnowledgeScanner = KnowledgeScanner()) {
         self.scanner = scanner
@@ -66,6 +69,7 @@ final class KnowledgeStore {
     func refresh(_ project: Project) async {
         guard state(for: project.id) != .loading else { return }
         stateByProject[project.id] = .loading
+        changesDuringScan[project.id] = [:]
         let scanner = scanner
         let root = project.rootURL
         let previous = notes(for: project.id)
@@ -77,6 +81,9 @@ final class KnowledgeStore {
         switch result {
         case .success(let scan):
             notesByProject[project.id] = scan.notes
+            for (path, note) in changesDuringScan[project.id] ?? [:] {
+                if let note { upsert(note, in: project.id) } else { removeNote(id: path, in: project.id) }
+            }
             if scan.isTruncated {
                 truncatedProjects.insert(project.id)
             } else {
@@ -88,6 +95,7 @@ final class KnowledgeStore {
             truncatedProjects.remove(project.id)
             stateByProject[project.id] = .failed(error.localizedDescription)
         }
+        changesDuringScan[project.id] = nil
     }
 
     // MARK: - Aggiornamenti puntuali (editor)
@@ -102,6 +110,7 @@ final class KnowledgeStore {
     }
 
     func upsert(_ note: KnowledgeNote, in projectID: UUID) {
+        if stateByProject[projectID] == .loading { changesDuringScan[projectID]?[note.id] = .some(note) }
         var notes = notesByProject[projectID] ?? []
         if let index = notes.firstIndex(where: { $0.id == note.id }) {
             notes[index] = note
@@ -126,6 +135,7 @@ final class KnowledgeStore {
     }
 
     func removeNote(id: String, in projectID: UUID) {
+        if stateByProject[projectID] == .loading { changesDuringScan[projectID]?[id] = .some(nil) }
         notesByProject[projectID]?.removeAll { $0.id == id }
     }
 
@@ -134,5 +144,6 @@ final class KnowledgeStore {
         stateByProject[projectID] = nil
         truncatedProjects.remove(projectID)
         createdFolders[projectID] = nil
+        changesDuringScan[projectID] = nil
     }
 }

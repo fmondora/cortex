@@ -22,7 +22,12 @@ struct NoteDetailView: View {
     @Environment(NoteEditorModel.self) private var editor
     @Environment(\.designTokens) private var tokens
 
-    @State private var parsed: ParsedNote?
+    @State private var parsedNote: (id: String, value: ParsedNote)?
+
+    /// Contenuto analizzato, solo se appartiene alla nota mostrata (mai quello della precedente).
+    private var parsed: ParsedNote? {
+        parsedNote?.id == note.id ? parsedNote?.value : nil
+    }
 
     private var document: NoteDocument? {
         editor.isOpen(note.id, in: project.id) ? editor.document : nil
@@ -149,9 +154,11 @@ struct NoteDetailView: View {
         .id(note.id)
         .task(id: "\(note.id)|\(document.textVersion)") {
             let text = document.text
-            parsed = await Task.detached(priority: .userInitiated) {
+            let id = note.id
+            let value = await Task.detached(priority: .userInitiated) {
                 ParsedNote(text: text)
             }.value
+            parsedNote = (id, value)
         }
         .environment(\.openURL, OpenURLAction(handler: open))
     }

@@ -75,5 +75,10 @@ struct ProjectContentColumn: View {
                 }
         }
         .onChange(of: navigation.prompt) { promptText = navigation.prompt?.initialText ?? "" }
+        .onChange(of: editor.closeNotice) {
+            guard let notice = editor.closeNotice else { return }
+            navigation.actionError = notice
+            editor.closeNotice = nil
+        }
     }
 }

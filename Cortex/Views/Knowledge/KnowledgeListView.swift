@@ -61,15 +61,17 @@ struct KnowledgeListView: View {
     private var list: some View {
         @Bindable var navigation = navigation
 
+        // Albero costruito una sola volta per render (header e contenuto lo condividono).
+        let tree = filteredTree
         return List(selection: $navigation.detail) {
             Section {
-                notesContent
+                notesContent(tree)
             } header: {
                 HStack {
                     SectionHeader("Note")
                     Spacer()
                     if !knowledgeStore.notes(for: project.id).isEmpty {
-                        Text("\(filteredTree.reduce(0) { $0 + $1.noteCount })")
+                        Text("\(tree.reduce(0) { $0 + $1.noteCount })")
                             .monospacedDigit()
                     }
                 }
@@ -89,12 +91,12 @@ struct KnowledgeListView: View {
     }
 
     @ViewBuilder
-    private var notesContent: some View {
+    private func notesContent(_ tree: [KnowledgeTreeNode]) -> some View {
         let state = knowledgeStore.state(for: project.id)
         let hasNotes = !knowledgeStore.notes(for: project.id).isEmpty
         switch state {
         case .loading where hasNotes, .loaded:
-            loadedContent
+            loadedContent(tree)
         case .idle, .loading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -110,11 +112,10 @@ struct KnowledgeListView: View {
     }
 
     @ViewBuilder
-    private var loadedContent: some View {
+    private func loadedContent(_ tree: [KnowledgeTreeNode]) -> some View {
         if knowledgeStore.isTruncated(project.id) {
             TruncationNotice(limit: knowledgeStore.noteLimit)
         }
-        let tree = filteredTree
         if knowledgeStore.notes(for: project.id).isEmpty, tree.isEmpty {
             InlineEmptyState(
                 title: "Nessuna nota",

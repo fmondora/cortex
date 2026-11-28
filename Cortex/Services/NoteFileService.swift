@@ -99,6 +99,13 @@ enum NoteFileService {
         return stem
     }
 
+    /// «nota.md» → «nota»: chi rinomina può scrivere anche l'estensione.
+    static func removingMarkdownExtension(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ext = (trimmed as NSString).pathExtension.lowercased()
+        return KnowledgeScanner.markdownExtensions.contains(ext) ? (trimmed as NSString).deletingPathExtension : trimmed
+    }
+
     /// Primo URL libero: «Nome.md», poi «Nome 2.md», «Nome 3.md»…
     static func uniqueURL(in directory: URL, stem: String, pathExtension: String = defaultExtension) -> URL {
         let fileManager = FileManager.default
@@ -127,7 +134,7 @@ enum NoteFileService {
 
     /// Cambia il nome del file mantenendo estensione e cartella.
     static func rename(_ url: URL, to newTitle: String) throws -> URL {
-        let stem = fileStem(fromTitle: newTitle)
+        let stem = fileStem(fromTitle: removingMarkdownExtension(newTitle))
         guard !stem.isEmpty else { throw NoteFileError.invalidName }
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: url.path) else { throw NoteFileError.notFound(url.lastPathComponent) }

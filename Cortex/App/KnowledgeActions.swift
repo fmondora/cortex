@@ -112,26 +112,33 @@ enum KnowledgeActions {
         knowledge: KnowledgeStore,
         editor: NoteEditorModel
     ) throws -> String {
-        if editor.isOpen(id, in: project.id), let document = editor.document {
-            guard document.save() else {
-                throw RenameError.unsavedChanges
-            }
-            editor.close(relativePath: id)
+        // Prima si salva (la nota resta aperta): se la rinomina fallisce o non cambia nulla,
+        // l'utente continua a lavorare sulla stessa nota.
+        if editor.isOpen(id, in: project.id), let document = editor.document, !document.save() {
+            throw RenameError.unsavedChanges(conflict: document.hasConflict)
         }
         let url = project.rootURL.appendingPathComponent(id)
         let renamed = try NoteFileService.rename(url, to: newName)
         let folder = (id as NSString).deletingLastPathComponent
         let relativePath = join(folder, renamed.lastPathComponent)
-        if relativePath != id { knowledge.removeNote(id: id, in: project.id) }
+        guard relativePath != id else { return id }
+        // Il file vecchio non esiste più: la nota si riapre col nuovo percorso (già salvata).
+        editor.close(relativePath: id)
+        knowledge.removeNote(id: id, in: project.id)
         knowledge.reloadMetadata(relativePath: relativePath, in: project)
         return relativePath
     }
 
     enum RenameError: LocalizedError {
-        case unsavedChanges
+        case unsavedChanges(conflict: Bool)
 
         var errorDescription: String? {
-            "La nota ha modifiche non salvate in conflitto con il disco: risolvi prima il conflitto."
+            switch self {
+            case .unsavedChanges(true):
+                "La nota è cambiata su disco e ha modifiche non salvate: risolvi prima il conflitto."
+            case .unsavedChanges(false):
+                "Non è stato possibile salvare la nota prima di rinominarla."
+            }
         }
     }
 

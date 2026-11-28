@@ -15,8 +15,15 @@ final class NoteDocument {
     }
 
     let projectID: UUID
+    /// Percorso della nota nel progetto (può essere un link simbolico, es. CLAUDE.md → AGENTS.md).
     private(set) var url: URL
     private(set) var relativePath: String
+    /// File reale su cui si legge, scrive e osserva. Per un link simbolico è la destinazione
+    /// (così il salvataggio atomico non sostituisce il link con un file normale), ma solo se è
+    /// un file Markdown dentro il progetto, come per lo scanner: un link ridiretto altrove non
+    /// deve far scrivere fuori dal progetto. Fissato all'apertura.
+    @ObservationIgnored private var fileURL: URL
+    @ObservationIgnored private let projectRoot: URL?
 
     /// Testo noto al documento. Mentre l'editor è aperto il testo «vivo» sta nell'editor
     /// (`textProvider`) e si copia qui solo quando serve (salvataggio, passaggio a Lettura):
@@ -39,7 +46,9 @@ final class NoteDocument {
 
     /// Chiamato dopo ogni scrittura riuscita (per aggiornare i metadati nella lista).
     @ObservationIgnored var onSaved: (@MainActor (NoteDocument) -> Void)?
-    @ObservationIgnored var textProvider: (@MainActor () -> String)?
+    /// Testo vivo dell'editor; `nil` se l'editor non c'è più o non ha ancora applicato l'ultima
+    /// `revision` (in quel caso vale il testo del documento, non quello vecchio della vista).
+    @ObservationIgnored var textProvider: (@MainActor () -> String?)?
 
     @ObservationIgnored private var encoding: String.Encoding = .utf8
     @ObservationIgnored private var fingerprint: NoteFingerprint?
@@ -51,10 +60,13 @@ final class NoteDocument {
         url: URL,
         relativePath: String,
         projectID: UUID,
+        projectRoot: URL? = nil,
         autosave: Debouncer? = nil,
         watchesDisk: Bool = true
     ) {
         self.url = url
+        self.fileURL = url
+        self.projectRoot = projectRoot
         self.relativePath = relativePath
         self.projectID = projectID
         // Autosalvataggio ~1 s dopo l'ultimo tasto; nei test si inietta un clock manuale.
@@ -64,9 +76,21 @@ final class NoteDocument {
 
     // MARK: - Caricamento
 
+    /// Destinazione del link se ammessa, altrimenti il percorso stesso.
+    static func writableTarget(of url: URL, projectRoot: URL?) -> URL {
+        let resolved = url.resolvingSymlinksInPath()
+        guard resolved.path != url.standardizedFileURL.path else { return url }
+        guard let root = projectRoot?.standardizedFileURL.resolvingSymlinksInPath(),
+              resolved.path.hasPrefix(root.path + "/"),
+              KnowledgeScanner.markdownExtensions.contains(resolved.pathExtension.lowercased())
+        else { return url }
+        return resolved
+    }
+
     func load() {
+        fileURL = Self.writableTarget(of: url, projectRoot: projectRoot)
         do {
-            let loaded = try NoteFileService.load(url)
+            let loaded = try NoteFileService.load(fileURL)
             apply(loaded)
             loadError = nil
         } catch {
@@ -82,6 +106,7 @@ final class NoteDocument {
         fingerprint = loaded.fingerprint
         saveState = .saved
         hasConflict = false
+        loadError = nil
         revision += 1
     }
 
@@ -92,8 +117,7 @@ final class NoteDocument {
 
     /// Copia nel documento il testo dell'editor (es. prima di passare a Lettura).
     func syncFromEditor() {
-        guard let textProvider else { return }
-        let live = textProvider()
+        guard let live = textProvider?() else { return }
         if live != text { text = live }
     }
 
@@ -130,14 +154,15 @@ final class NoteDocument {
     }
 
     /// Salvataggio immediato (cambio nota, chiusura, uscita dall'app).
-    func flush() {
+    @discardableResult
+    func flush() -> Bool {
         save()
     }
 
     private func write(expected: NoteFingerprint?) -> Bool {
         syncFromEditor()
         do {
-            let result = try NoteFileService.save(text, to: url, encoding: encoding, expected: expected)
+            let result = try NoteFileService.save(text, to: fileURL, encoding: encoding, expected: expected)
             fingerprint = result.fingerprint
             encoding = result.encoding
             saveState = .saved
@@ -160,7 +185,7 @@ final class NoteDocument {
 
     /// Il file è cambiato su disco (watcher, o chiamata esplicita).
     func diskDidChange() {
-        let current = NoteFileService.fingerprint(of: url)
+        let current = NoteFileService.fingerprint(of: fileURL)
         // Evento causato dal nostro salvataggio, o file sparito (si ricrea al prossimo salvataggio).
         guard let current, current != fingerprint else { return }
         if isDirty {
@@ -175,10 +200,12 @@ final class NoteDocument {
     func reloadFromDisk() {
         autosave.cancel()
         do {
-            apply(try NoteFileService.load(url))
+            apply(try NoteFileService.load(fileURL))
             onSaved?(self)
         } catch {
-            loadError = error.localizedDescription
+            // Niente avviso in loop: il conflitto si chiude e resta lo stato d'errore.
+            hasConflict = false
+            saveState = .failed(error.localizedDescription)
         }
     }
 
@@ -191,24 +218,52 @@ final class NoteDocument {
     /// «Salva come copia»: il testo locale va in «Nome (copia).md», la nota torna come su disco.
     func saveAsCopy() throws -> URL {
         syncFromEditor()
-        let copy = try NoteFileService.saveCopy(text, of: url, encoding: encoding)
-        reloadFromDisk()
-        return copy
+        do {
+            // Accanto alla nota come la vede l'utente (anche se è un link simbolico).
+            let copy = try NoteFileService.saveCopy(text, of: url, encoding: encoding)
+            reloadFromDisk()
+            return copy
+        } catch {
+            hasConflict = false
+            saveState = .failed(error.localizedDescription)
+            throw error
+        }
     }
 
     // MARK: - Ciclo di vita
 
-    func close() {
-        flush()
+    /// Salva e chiude. Se il salvataggio non riesce (conflitto aperto, disco non scrivibile)
+    /// il testo non va perso: si scrive una copia di recupero «Nome (copia).md» accanto alla
+    /// nota e se ne restituisce l'URL. `nil` = niente da recuperare (o recupero impossibile).
+    @discardableResult
+    func close() -> CloseOutcome {
+        syncFromEditor()
+        var outcome = CloseOutcome.saved
+        if !flush() {
+            if let copy = try? NoteFileService.saveCopy(text, of: url, encoding: encoding) {
+                outcome = .recovered(copy)
+            } else {
+                outcome = .lost
+            }
+        }
         watcher?.stop()
         watcher = nil
         textProvider = nil
+        return outcome
+    }
+
+    enum CloseOutcome: Equatable {
+        case saved
+        /// Modifiche salvate in una copia di recupero.
+        case recovered(URL)
+        /// Né la nota né una copia sono scrivibili.
+        case lost
     }
 
     private func startWatching() {
         guard watchesDisk else { return }
         if watcher == nil {
-            watcher = FileWatcher(url: url) { [weak self] in self?.diskDidChange() }
+            watcher = FileWatcher(url: fileURL) { [weak self] in self?.diskDidChange() }
         }
         watcher?.start()
     }

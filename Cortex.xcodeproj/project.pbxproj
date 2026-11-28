@@ -29,6 +29,7 @@
 		3EF38BD83F5BA7C44683F5D8 /* MCPServerDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E632D3ABB6F4BB5FE115FC /* MCPServerDetailView.swift */; };
 		3F0ABA19F8BF51BD94583200 /* ConversationDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DE6828FB3660101CB7A08FA /* ConversationDetailView.swift */; };
 		483EFFC5ACA72073C27C2AAF /* ProjectContentColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DF3B8E9FC9B34FB151AE253 /* ProjectContentColumn.swift */; };
+		4CE40DDB2E9A4D1A74EBCA28 /* ReviewFixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 233215F5613007C327E8B27C /* ReviewFixTests.swift */; };
 		4E46849167B288A889507B7E /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4EB43679CD63F10684CBF09 /* RootView.swift */; };
 		4ED8F016546825C3A965934D /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 321756DCFDC04F47E53C4B2B /* DesignTokens.swift */; };
 		526F42DAD68BF08F615DF7D1 /* NoteParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 126F92FB77B7CF631EA2CBBA /* NoteParser.swift */; };
@@ -90,6 +91,7 @@
 		13062C9EAC792E9B8A174B87 /* ProjectStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectStoreTests.swift; sourceTree = "<group>"; };
 		13D38DEDD0CCDDD39A7B2BC1 /* ThemeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeStore.swift; sourceTree = "<group>"; };
 		1DF3B8E9FC9B34FB151AE253 /* ProjectContentColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectContentColumn.swift; sourceTree = "<group>"; };
+		233215F5613007C327E8B27C /* ReviewFixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewFixTests.swift; sourceTree = "<group>"; };
 		2896C4032E1383BB3CA9837A /* MarkdownInline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownInline.swift; sourceTree = "<group>"; };
 		2DE732736E06C6190B2B7EDC /* FolderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderPicker.swift; sourceTree = "<group>"; };
 		318D105D29F6000C4F82ED3D /* Project.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Project.swift; sourceTree = "<group>"; };
@@ -202,6 +204,7 @@
 				CFB53C65657E644D6C6D11F0 /* NoteFileServiceTests.swift */,
 				0DE7F6932531F605137E199B /* ProjectStatusTests.swift */,
 				13062C9EAC792E9B8A174B87 /* ProjectStoreTests.swift */,
+				233215F5613007C327E8B27C /* ReviewFixTests.swift */,
 				6D4BF35189D5869EE81A1D98 /* TestSupport.swift */,
 			);
 			path = CortexTests;
@@ -532,6 +535,7 @@
 				27AE379CA492C0E8A8C51C92 /* NoteFileServiceTests.swift in Sources */,
 				1A0F174B1C5F001914804D44 /* ProjectStatusTests.swift in Sources */,
 				2B1572F5BB439FB4D63BE2C9 /* ProjectStoreTests.swift in Sources */,
+				4CE40DDB2E9A4D1A74EBCA28 /* ReviewFixTests.swift in Sources */,
 				3E4BF5804DBE97F455D4E087 /* TestSupport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

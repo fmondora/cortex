@@ -443,6 +443,44 @@ enum InstalledFonts {
     static let families: Set<String> = Set(NSFontManager.shared.availableFontFamilies)
 }
 
+// MARK: - Decodifica parziale di tipografia e raggi
+
+extension DesignTokens.Typography {
+    private enum CodingKeys: String, CodingKey {
+        case family, fallbackFamilies, title, h1, h2, h3, body, small, caption, eyebrow
+    }
+
+    /// Le voci assenti prendono quelle di «Sistema macOS», come per i colori.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let fallback = DesignTokens.system.typography
+        family = try container.decodeIfPresent(String.self, forKey: .family)
+        fallbackFamilies = try container.decodeIfPresent([String].self, forKey: .fallbackFamilies)
+        title = try container.decodeIfPresent(FontToken.self, forKey: .title) ?? fallback.title
+        h1 = try container.decodeIfPresent(FontToken.self, forKey: .h1) ?? fallback.h1
+        h2 = try container.decodeIfPresent(FontToken.self, forKey: .h2) ?? fallback.h2
+        h3 = try container.decodeIfPresent(FontToken.self, forKey: .h3) ?? fallback.h3
+        body = try container.decodeIfPresent(FontToken.self, forKey: .body) ?? fallback.body
+        small = try container.decodeIfPresent(FontToken.self, forKey: .small) ?? fallback.small
+        caption = try container.decodeIfPresent(FontToken.self, forKey: .caption) ?? fallback.caption
+        eyebrow = try container.decodeIfPresent(FontToken.self, forKey: .eyebrow)
+    }
+}
+
+extension DesignTokens.Radii {
+    private enum CodingKeys: String, CodingKey { case xs, sm, md, lg, pill }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let fallback = DesignTokens.system.radii
+        xs = try container.decodeIfPresent(Double.self, forKey: .xs) ?? fallback.xs
+        sm = try container.decodeIfPresent(Double.self, forKey: .sm) ?? fallback.sm
+        md = try container.decodeIfPresent(Double.self, forKey: .md) ?? fallback.md
+        lg = try container.decodeIfPresent(Double.self, forKey: .lg) ?? fallback.lg
+        pill = try container.decodeIfPresent(Double.self, forKey: .pill) ?? fallback.pill
+    }
+}
+
 // MARK: - Errori
 
 enum ThemeError: LocalizedError, Equatable {

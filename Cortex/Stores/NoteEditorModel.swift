@@ -20,8 +20,12 @@ final class NoteEditorModel {
         }
     }
     private(set) var document: NoteDocument?
+    /// Avviso da mostrare quando chiudendo una nota non salvabile si è scritta una copia di recupero.
+    var closeNotice: String?
 
     @ObservationIgnored nonisolated(unsafe) private var terminationObserver: NSObjectProtocol?
+    /// Inserisce nella lista la copia di recupero scritta alla chiusura.
+    @ObservationIgnored private var onRecovered: ((URL) -> Void)?
 
     init() {
         terminationObserver = NotificationCenter.default.addObserver(
@@ -29,7 +33,8 @@ final class NoteEditorModel {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.document?.flush() }
+            // In uscita: se il salvataggio non riesce, `close` scrive una copia di recupero.
+            MainActor.assumeIsolated { _ = self?.document?.close() }
         }
     }
 
@@ -52,20 +57,34 @@ final class NoteEditorModel {
         let document = NoteDocument(
             url: project.rootURL.appendingPathComponent(relativePath),
             relativePath: relativePath,
-            projectID: project.id
+            projectID: project.id,
+            projectRoot: project.rootURL
         )
         document.onSaved = { [weak knowledge] document in
             knowledge?.reloadMetadata(relativePath: document.relativePath, in: project)
         }
         document.load()
         self.document = document
+        let folder = (relativePath as NSString).deletingLastPathComponent
+        onRecovered = { [weak knowledge] copy in
+            knowledge?.reloadMetadata(relativePath: KnowledgeActions.join(folder, copy.lastPathComponent), in: project)
+        }
     }
 
     /// Chiude la nota aperta (o solo quella indicata), salvando le modifiche.
     func close(relativePath: String? = nil) {
         guard let document else { return }
         if let relativePath, document.relativePath != relativePath { return }
-        document.close()
+        let name = (document.relativePath as NSString).lastPathComponent
+        switch document.close() {
+        case .saved:
+            break
+        case .recovered(let copy):
+            onRecovered?(copy)
+            closeNotice = "«\(name)» non è stata salvata (conflitto o disco non scrivibile): le tue modifiche sono in «\(copy.lastPathComponent)»."
+        case .lost:
+            closeNotice = "«\(name)» non è stata salvata e non è stato possibile scrivere una copia di recupero."
+        }
         self.document = nil
     }
 

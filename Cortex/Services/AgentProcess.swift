@@ -5,6 +5,14 @@ import Foundation
 /// log della sessione con intestazione e piè. Il figlio ha un suo gruppo di processi (Process
 /// lo crea così): «Ferma» manda SIGTERM a tutto il gruppo e, se dopo `killTimeout` è ancora
 /// vivo, SIGKILL. Nessun timer ricorrente: solo attese una tantum.
+///
+/// stdout e stderr del figlio sono la STESSA pipe (come `2>&1`): è il kernel a ordinare le
+/// scritture, quindi il log riporta le righe esattamente nell'ordine in cui l'agente le ha
+/// scritte. Con due pipe l'ordine fra i flussi lo decideva lo scheduling dei due
+/// `readabilityHandler`, non l'agente. Il prezzo: nel log non si distingue più da quale
+/// flusso arriva una riga (non lo si faceva neppure prima). Il piè e `onExit` arrivano solo
+/// dopo l'EOF della pipe, con il log già scritto e chiuso; l'unica eccezione è un nipote che
+/// tiene aperta la pipe oltre `drainTimeout` dall'uscita del figlio.
 final class AgentProcess: @unchecked Sendable {
     struct Outcome: Sendable, Equatable {
         /// Codice d'uscita, `nil` se terminato da un segnale.
@@ -35,14 +43,15 @@ final class AgentProcess: @unchecked Sendable {
     private let drainTimeout: Duration
     private let onExit: @Sendable (Outcome) -> Void
 
-    /// Tutto lo stato mutabile si tocca solo su questa coda (anche le scritture sul log).
+    /// Tutto lo stato mutabile si tocca solo su questa coda, e ogni scrittura sul log
+    /// (intestazione, uscita, piè) passa di qui: una sola coda seriale, in ordine FIFO.
     private let queue = DispatchQueue(label: "it.sacredspace.cortex.agent")
     private let process = Process()
-    private let stdout = Pipe()
-    private let stderr = Pipe()
+    /// stdout e stderr insieme.
+    private let output = Pipe()
     private var log: FileHandle?
     private var startedAt = Date()
-    private var openStreams = 2
+    private var outputAtEOF = false
     private var termination: (status: Int32, reason: Process.TerminationReason)?
     private var stopRequested = false
     private var killed = false
@@ -90,13 +99,13 @@ final class AgentProcess: @unchecked Sendable {
             process.environment = command.environment
             process.currentDirectoryURL = command.workingDirectory
             process.standardInput = FileHandle.nullDevice
-            process.standardOutput = stdout
-            process.standardError = stderr
-            for pipe in [stdout, stderr] {
-                pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-                    let data = handle.availableData
-                    self?.queue.async { self?.received(data, from: handle) }
-                }
+            process.standardOutput = output
+            process.standardError = output
+            // Il gestore di una stessa FileHandle non gira mai in parallelo con sé stesso, e
+            // `queue.async` conserva l'ordine: i blocchi arrivano al log come escono dalla pipe.
+            output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                self?.queue.async { self?.received(data) }
             }
             process.terminationHandler = { [weak self] process in
                 let status = process.terminationStatus
@@ -106,7 +115,7 @@ final class AgentProcess: @unchecked Sendable {
             do {
                 try process.run()
             } catch {
-                for pipe in [stdout, stderr] { pipe.fileHandleForReading.readabilityHandler = nil }
+                output.fileHandleForReading.readabilityHandler = nil
                 write("Impossibile avviare: \(error.localizedDescription)\n")
                 write(AgentLog.footer(text: "non avviato", duration: 0))
                 try? log?.close()
@@ -143,11 +152,12 @@ final class AgentProcess: @unchecked Sendable {
 
     // MARK: - Flusso
 
-    private func received(_ data: Data, from handle: FileHandle) {
+    private func received(_ data: Data) {
+        guard !outputAtEOF else { return }
         if data.isEmpty {
-            // Fine del flusso.
-            handle.readabilityHandler = nil
-            openStreams -= 1
+            // EOF: nessun processo tiene più aperta la pipe e tutto è già stato scritto.
+            output.fileHandleForReading.readabilityHandler = nil
+            outputAtEOF = true
             finishIfDone()
         } else {
             write(data)
@@ -162,13 +172,13 @@ final class AgentProcess: @unchecked Sendable {
     }
 
     private func finishIfDone() {
-        if termination != nil, openStreams <= 0 { finish() }
+        if termination != nil, outputAtEOF { finish() }
     }
 
     private func finish() {
         guard !finished, let termination else { return }
         finished = true
-        for pipe in [stdout, stderr] { pipe.fileHandleForReading.readabilityHandler = nil }
+        output.fileHandleForReading.readabilityHandler = nil
         let duration = Date().timeIntervalSince(startedAt)
         let outcome = Outcome(
             exitCode: termination.reason == .exit ? termination.status : nil,

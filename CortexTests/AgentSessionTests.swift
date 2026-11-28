@@ -24,6 +24,13 @@ func makeFakeAgent(in repo: TemporaryRepository) async throws -> AgentStore {
         echo pronto > pronto.txt
         wait
         wait ;;
+      *alterna*)
+        i=1
+        while [ $i -le 200 ]; do
+          echo "out $i"
+          echo "err $i" >&2
+          i=$((i + 1))
+        done ;;
       *dormi*)
         /bin/sleep 60 &
         echo $! > nipote.pid
@@ -108,15 +115,10 @@ struct AgentSessionTests {
         await store.waitForAgent(session.id)
         #expect(store.session(id: session.id)?.status == .failed)
         #expect(store.session(id: session.id)?.agent?.exitCode == 1)
-        // Le ultime righe arrivano dopo una lettura fuori dal main thread.
-        let deadline = ContinuousClock.now + .seconds(5)
-        while store.failureLines[session.id] == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        // Le ultime righe ci sono già insieme allo stato «errore», nell'ordine in cui lo script
+        // le ha scritte (stdout e stderr alternati), senza le righe di Cortex.
         let lines = try #require(store.failureLines[session.id])
-        #expect(lines.last == "qualcosa è andato storto")
-        #expect(lines.contains("riga 1"))
-        #expect(!lines.contains { $0.hasPrefix(AgentLog.marker) })
+        #expect(lines == ["inizio in \(session.worktreeURL.path)", "avviso su stderr", "riga 1", "qualcosa è andato storto"])
 
         try await store.retryAgent(session.id)
         #expect(store.session(id: session.id)?.status == .running)
@@ -127,6 +129,23 @@ struct AgentSessionTests {
         #expect(log.components(separatedBy: "── Cortex · avvio ").count == 3)
         #expect(log.components(separatedBy: "fine: exit code 1").count == 3)
         #expect(try String(contentsOf: session.worktreeURL.appendingPathComponent("prompt.txt"), encoding: .utf8) == "fallisci subito")
+    }
+
+    /// stdout e stderr finiscono nel log nell'ordine in cui l'agente li ha scritti, anche
+    /// alternandoli riga per riga, e mai mescolati a metà riga.
+    @Test func stdoutAndStderrKeepTheOrderInWhichTheAgentWroteThem() async throws {
+        let repo = try await TemporaryRepository()
+        let agents = try await makeFakeAgent(in: repo)
+        let store = repo.makeStore(agents: agents)
+        let session = try await store.start(title: "Alterna", in: repo.project, agent: .init(provider: .custom, prompt: "alterna i flussi"))
+        await store.waitForAgent(session.id)
+        #expect(store.session(id: session.id)?.status == .waiting)
+
+        let log = try String(contentsOf: try #require(store.session(id: session.id)?.agent?.logURL), encoding: .utf8)
+        let output = AgentLog.lastOutputLines(in: log, count: .max)
+        let expected = ["inizio in \(session.worktreeURL.path)", "avviso su stderr"]
+            + (1...200).flatMap { ["out \($0)", "err \($0)"] }
+        #expect(output == expected)
     }
 
     @Test func stopSendsSigtermToTheWholeGroupAndApproveIsBlockedMeanwhile() async throws {

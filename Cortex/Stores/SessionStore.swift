@@ -235,8 +235,12 @@ final class SessionStore {
         do {
             guard let agents else { throw AgentError.noAgentRegistry }
             let command = try agents.command(for: run.provider, prompt: run.prompt, worktree: session.worktreeURL)
-            let process = AgentProcess(command: command, logURL: run.logURL, killTimeout: killTimeout, drainTimeout: drainTimeout) { [weak self] outcome in
-                Task { @MainActor in self?.agentDidExit(id, outcome) }
+            let logURL = run.logURL
+            let process = AgentProcess(command: command, logURL: logURL, killTimeout: killTimeout, drainTimeout: drainTimeout) { [weak self] outcome in
+                // Siamo sulla coda dell'agente, a pipe esaurita e log chiuso: le ultime righe si
+                // leggono qui, fuori dal main thread, e arrivano insieme al cambio di stato.
+                let lines = Self.isFailure(outcome) ? Self.lastLines(of: logURL) : nil
+                Task { @MainActor in self?.agentDidExit(id, outcome, failureLines: lines) }
             }
             try process.start()
             processes[id] = process
@@ -286,7 +290,15 @@ final class SessionStore {
         deadline.cancel()
     }
 
-    private func agentDidExit(_ id: UUID, _ outcome: AgentProcess.Outcome) {
+    nonisolated private static func isFailure(_ outcome: AgentProcess.Outcome) -> Bool {
+        !outcome.stopped && outcome.exitCode != 0
+    }
+
+    nonisolated private static func lastLines(of logURL: URL) -> [String]? {
+        AgentLog.tail(of: logURL).map { AgentLog.lastOutputLines(in: $0, count: failureLineCount) }
+    }
+
+    private func agentDidExit(_ id: UUID, _ outcome: AgentProcess.Outcome, failureLines lines: [String]?) {
         processes[id] = nil
         activeAgents.remove(id)
         defer {
@@ -309,7 +321,7 @@ final class SessionStore {
             sessions[index].status = .waiting
         } else {
             sessions[index].status = .failed
-            loadFailureLines(id)
+            failureLines[id] = lines
         }
         persist()
         let session = sessions[index]
@@ -325,7 +337,7 @@ final class SessionStore {
     func loadFailureLines(_ id: UUID) {
         guard let url = session(id: id)?.agent?.logURL else { return }
         Task {
-            let lines = await Task.detached { AgentLog.tail(of: url).map { AgentLog.lastOutputLines(in: $0, count: Self.failureLineCount) } }.value
+            let lines = await Task.detached { Self.lastLines(of: url) }.value
             if let lines { failureLines[id] = lines }
         }
     }

@@ -1,0 +1,70 @@
+import SwiftUI
+
+/// Colonna di dettaglio: mostra l'elemento selezionato nella colonna centrale.
+struct DetailColumn: View {
+    @Environment(ProjectStore.self) private var projectStore
+    @Environment(KnowledgeStore.self) private var knowledgeStore
+    @Environment(ActivityStore.self) private var activityStore
+    @Environment(NavigationModel.self) private var navigation
+
+    var body: some View {
+        if let project = projectStore.project(id: navigation.selectedProjectID),
+           let item = navigation.detail {
+            content(for: item, in: project)
+        } else {
+            placeholder
+        }
+    }
+
+    @ViewBuilder
+    private func content(for item: DetailItem, in project: Project) -> some View {
+        switch item {
+        case .note(let id):
+            if let note = knowledgeStore.note(id: id, in: project.id) {
+                NoteDetailView(note: note, project: project)
+            } else {
+                missing
+            }
+        case .mcpServer(let id):
+            if let server = activityStore.mcpServer(id: id, in: project.id) {
+                MCPServerDetailView(server: server)
+            } else {
+                missing
+            }
+        case .session(let id):
+            if let session = activityStore.session(id: id, in: project.id) {
+                SessionDetailView(session: session)
+            } else {
+                missing
+            }
+        case .conversation(let id):
+            if let conversation = activityStore.conversation(id: id, in: project.id) {
+                ConversationDetailView(conversation: conversation)
+            } else {
+                missing
+            }
+        case .attention(let id):
+            if let attention = activityStore.attention(id: id, in: project.id) {
+                AttentionDetailView(attention: attention, project: project)
+            } else {
+                missing
+            }
+        }
+    }
+
+    private var placeholder: some View {
+        ContentUnavailableView(
+            "Nessun elemento selezionato",
+            systemImage: navigation.section.systemImage,
+            description: Text("Seleziona un elemento nella colonna centrale per vederne il dettaglio.")
+        )
+    }
+
+    private var missing: some View {
+        ContentUnavailableView(
+            "Elemento non più disponibile",
+            systemImage: "questionmark.folder",
+            description: Text("Potrebbe essere stato spostato o rimosso. Prova a ricaricare (⌘R).")
+        )
+    }
+}

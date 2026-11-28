@@ -1,0 +1,61 @@
+name: Cortex
+
+options:
+  bundleIdPrefix: it.sacredspace
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+
+targets:
+  Cortex:
+    type: application
+    platform: macOS
+    sources:
+      - path: Cortex
+    settings:
+      base:
+        PRODUCT_NAME: Cortex
+        PRODUCT_BUNDLE_IDENTIFIER: it.sacredspace.cortex
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Cortex
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        # Non sandboxed: l'app deve leggere cartelle arbitrarie scelte dall'utente.
+        ENABLE_APP_SANDBOX: NO
+        COMBINE_HIDPI_IMAGES: YES
+
+  CortexTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: CortexTests
+    dependencies:
+      - target: Cortex
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: it.sacredspace.cortex.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Cortex:
+    build:
+      targets:
+        Cortex: all
+        CortexTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - CortexTests

@@ -1,0 +1,78 @@
+import SwiftUI
+
+struct AttentionListView: View {
+    let project: Project
+
+    @Environment(ActivityStore.self) private var activityStore
+    @Environment(NavigationModel.self) private var navigation
+
+    private var attentions: [Attention] { activityStore.activity(for: project.id).attentions }
+
+    var body: some View {
+        @Bindable var navigation = navigation
+        let open = attentions.filter { !$0.isResolved }.sortedByUrgency()
+        let resolved = attentions.filter(\.isResolved).sortedByUrgency()
+
+        if attentions.isEmpty {
+            ContentUnavailableView(
+                "Tutto tranquillo",
+                systemImage: "checkmark.seal",
+                description: Text("Nessuna segnalazione per \(project.name). Quando un agente avrà bisogno di te, lo vedrai qui.")
+            )
+        } else {
+            List(selection: $navigation.detail) {
+                Section("Da risolvere") {
+                    if open.isEmpty {
+                        InlineEmptyState(
+                            title: "Nessuna attenzione aperta",
+                            message: "Hai risolto tutto.",
+                            systemImage: "checkmark.circle"
+                        )
+                    }
+                    ForEach(open) { attention in
+                        row(attention)
+                    }
+                }
+                if !resolved.isEmpty {
+                    Section("Risolte") {
+                        ForEach(resolved) { attention in
+                            row(attention)
+                        }
+                    }
+                }
+                Section {} footer: { StubNotice() }
+            }
+        }
+    }
+
+    private func row(_ attention: Attention) -> some View {
+        AttentionRow(attention: attention)
+            .tag(DetailItem.attention(attention.id))
+            .contextMenu {
+                Button(attention.isResolved ? "Segna come da risolvere" : "Segna come risolta") {
+                    activityStore.setResolved(!attention.isResolved, attentionID: attention.id, in: project.id)
+                }
+            }
+    }
+}
+
+private struct AttentionRow: View {
+    let attention: Attention
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: attention.severity.systemImage)
+                .foregroundStyle(attention.isResolved ? .secondary : attention.severity.color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(attention.title)
+                    .lineLimit(1)
+                    .strikethrough(attention.isResolved, color: .secondary)
+                Text(attention.createdAt, format: .relative(presentation: .named))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .opacity(attention.isResolved ? 0.7 : 1)
+        .padding(.vertical, 2)
+    }
+}

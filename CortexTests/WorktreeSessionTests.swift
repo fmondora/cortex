@@ -43,11 +43,19 @@ final class TemporaryRepository {
         try await git("rev-parse", ref).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func makeStore(makeWatcher: DirectoryWatcherFactory? = nil, debouncer: Debouncer? = nil) -> SessionStore {
+    func makeStore(
+        makeWatcher: DirectoryWatcherFactory? = nil,
+        debouncer: Debouncer? = nil,
+        agents: AgentStore? = nil,
+        killTimeout: Duration = .seconds(5)
+    ) -> SessionStore {
         SessionStore(
             directory: temp.url.appendingPathComponent("support", isDirectory: true),
             makeWatcher: makeWatcher ?? watchers.factory,
-            debouncer: debouncer ?? Debouncer(delay: .seconds(1), clock: ManualClock())
+            debouncer: debouncer ?? Debouncer(delay: .seconds(1), clock: ManualClock()),
+            agents: agents,
+            killTimeout: killTimeout,
+            drainTimeout: .milliseconds(500)
         )
     }
 }

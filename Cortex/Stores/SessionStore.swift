@@ -3,7 +3,8 @@ import Observation
 
 /// Sessioni worktree per progetto, persistite in `sessions.json` (separato da `projects.json`).
 /// Stato e diff si aggiornano all'attivazione dell'app e sugli eventi FSEvents dei worktree
-/// del progetto mostrato (con debounce): nessun polling.
+/// del progetto mostrato (con debounce): nessun polling. Gli agenti avviati nelle sessioni
+/// vivono qui (sopravvivono al cambio di vista o progetto, non all'uscita dall'app).
 @Observable
 @MainActor
 final class SessionStore {
@@ -23,8 +24,22 @@ final class SessionStore {
     private(set) var repositories: [UUID: RepositoryState] = [:]
     /// Avvio di una sessione in corso, per progetto.
     private(set) var starting: Set<UUID> = []
+    /// Sessioni con un agente in esecuzione.
+    private(set) var activeAgents: Set<UUID> = []
+    /// Ultime righe del log delle sessioni in errore.
+    private(set) var failureLines: [UUID: [String]] = [:]
     /// Ultimo errore di caricamento o salvataggio del file, da mostrare all'utente.
     var lastError: String?
+
+    @ObservationIgnored let logsDirectory: URL
+    @ObservationIgnored private let agents: AgentStore?
+    @ObservationIgnored private let killTimeout: Duration
+    @ObservationIgnored private let drainTimeout: Duration
+    @ObservationIgnored private var processes: [UUID: AgentProcess] = [:]
+    @ObservationIgnored private var stopWaiters: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private var agentWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
+    /// Agenti usciti di cui si sta ancora ricalcolando il diff.
+    @ObservationIgnored private var exitingAgents: Set<UUID> = []
 
     @ObservationIgnored let fileURL: URL
     @ObservationIgnored private let makeWatcher: DirectoryWatcherFactory
@@ -32,7 +47,9 @@ final class SessionStore {
     @ObservationIgnored private var watchedProject: Project?
     @ObservationIgnored private let debouncer: Debouncer
 
-    static let fileVersion = 1
+    /// 1: round 6 (solo worktree). 2: agente, prompt, log, exit code, stati «errore» e «interrotta».
+    static let fileVersion = 2
+    nonisolated static let failureLineCount = 12
 
     /// ~/Library/Application Support/Cortex
     nonisolated static var defaultDirectory: URL {
@@ -48,11 +65,19 @@ final class SessionStore {
         directory: URL = SessionStore.defaultDirectory,
         autoload: Bool = true,
         makeWatcher: @escaping DirectoryWatcherFactory = FSEventsWatcher.factory,
-        debouncer: Debouncer = Debouncer(delay: .seconds(1))
+        debouncer: Debouncer = Debouncer(delay: .seconds(1)),
+        agents: AgentStore? = nil,
+        logsDirectory: URL? = nil,
+        killTimeout: Duration = .seconds(5),
+        drainTimeout: Duration = .seconds(2)
     ) {
         fileURL = directory.appendingPathComponent("sessions.json")
+        self.logsDirectory = logsDirectory ?? directory.appendingPathComponent("logs", isDirectory: true)
         self.makeWatcher = makeWatcher
         self.debouncer = debouncer
+        self.agents = agents
+        self.killTimeout = killTimeout
+        self.drainTimeout = drainTimeout
         if autoload { load() }
     }
 
@@ -73,8 +98,14 @@ final class SessionStore {
     /// Per la riga di stato della sidebar: sessioni che ti aspettano e in corso.
     func status(for projectID: UUID) -> ProjectStatus {
         let mine = sessions(for: projectID)
-        return ProjectStatus(waiting: mine.count { $0.status == .waiting }, running: mine.count { $0.status == .running })
+        return ProjectStatus(waiting: mine.count { $0.status.needsUser }, running: mine.count { $0.status == .running })
     }
+
+    func isAgentRunning(_ id: UUID) -> Bool {
+        activeAgents.contains(id)
+    }
+
+    var hasActiveAgents: Bool { !activeAgents.isEmpty }
 
     // MARK: - Persistenza
 
@@ -92,6 +123,14 @@ final class SessionStore {
                 return
             }
             sessions = stored.sessions
+            // Gli agenti non sopravvivono all'uscita dall'app: chi risultava in corso è stato interrotto.
+            var changed = stored.version < Self.fileVersion
+            for index in sessions.indices where sessions[index].status == .running && sessions[index].agent != nil {
+                sessions[index].status = .interrupted
+                changed = true
+            }
+            // Migrazione dalla v1 (i campi nuovi sono facoltativi): si riscrive nel formato attuale.
+            if changed { persist() }
         } catch {
             // Illeggibile: lo si mette da parte invece di sovrascriverlo.
             let stamp = Int(Date().timeIntervalSince1970)
@@ -122,9 +161,36 @@ final class SessionStore {
         return state
     }
 
-    /// Crea branch e worktree e aggiunge la sessione («in corso»).
+    /// Richiesta di un agente all'avvio di una sessione.
+    struct AgentRequest: Equatable, Sendable {
+        var provider: AgentProvider.Kind
+        var prompt: String
+    }
+
+    enum AgentError: LocalizedError, Equatable {
+        case noAgentRegistry
+        case emptyPrompt
+        case noAgent
+
+        var errorDescription: String? {
+            switch self {
+            case .noAgentRegistry: "Registro degli agenti non disponibile."
+            case .emptyPrompt: "Scrivi il prompt del task per l'agente."
+            case .noAgent: "La sessione non ha un agente."
+            }
+        }
+    }
+
+    /// Crea branch e worktree e aggiunge la sessione («in corso»). Con `agent` lancia subito
+    /// l'agente nel worktree; l'agente deve essere disponibile, altrimenti non si crea nulla.
     @discardableResult
-    func start(title: String, in project: Project) async throws -> WorktreeSession {
+    func start(title: String, in project: Project, agent: AgentRequest? = nil) async throws -> WorktreeSession {
+        if let agent {
+            guard let agents else { throw AgentError.noAgentRegistry }
+            guard !agent.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AgentError.emptyPrompt }
+            // Verifica prima di creare il worktree (il percorso vero arriva dopo).
+            _ = try agents.command(for: agent.provider, prompt: agent.prompt, worktree: project.rootURL)
+        }
         starting.insert(project.id)
         defer { starting.remove(project.id) }
         let taken = Set(sessions.map(\.slug))
@@ -135,15 +201,131 @@ final class SessionStore {
             directory: project.rootURL,
             isSlugTaken: { taken.contains($0) }
         )
-        sessions.append(session)
+        var created = session
+        if let agent, let agents {
+            created.agent = WorktreeSession.AgentRun(
+                provider: agent.provider,
+                providerName: agents.provider(agent.provider).name,
+                prompt: agent.prompt,
+                logPath: logsDirectory.appendingPathComponent("\(session.id.uuidString).log").path
+            )
+        }
+        sessions.append(created)
         persist()
-        diffs[session.id] = DiffSummary()
+        diffs[created.id] = DiffSummary()
         updateWatchers()
-        return session
+        if created.agent != nil { launchAgent(created.id) }
+        return self.session(id: created.id) ?? created
+    }
+
+    // MARK: - Agenti
+
+    /// Lancia (o rilancia, con lo stesso prompt) l'agente della sessione.
+    private func launchAgent(_ id: UUID) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }), var run = sessions[index].agent,
+              !activeAgents.contains(id)
+        else { return }
+        let session = sessions[index]
+        run.startedAt = WorktreeService.wholeSecondsNow()
+        run.endedAt = nil
+        run.exitCode = nil
+        run.signal = nil
+        failureLines[id] = nil
+        do {
+            guard let agents else { throw AgentError.noAgentRegistry }
+            let command = try agents.command(for: run.provider, prompt: run.prompt, worktree: session.worktreeURL)
+            let process = AgentProcess(command: command, logURL: run.logURL, killTimeout: killTimeout, drainTimeout: drainTimeout) { [weak self] outcome in
+                Task { @MainActor in self?.agentDidExit(id, outcome) }
+            }
+            try process.start()
+            processes[id] = process
+            activeAgents.insert(id)
+            sessions[index].status = .running
+        } catch {
+            sessions[index].status = .failed
+            failureLines[id] = [error.localizedDescription]
+        }
+        sessions[index].agent = run
+        persist()
+    }
+
+    /// «Riprova»: stesso agente, stesso prompt, nello stesso worktree.
+    func retryAgent(_ id: UUID) throws {
+        guard let session = session(id: id), session.status != .completed, !activeAgents.contains(id), !busy.contains(id) else { return }
+        guard let run = session.agent else { throw AgentError.noAgent }
+        guard let agents else { throw AgentError.noAgentRegistry }
+        _ = try agents.command(for: run.provider, prompt: run.prompt, worktree: session.worktreeURL)
+        launchAgent(id)
+    }
+
+    /// «Ferma»: SIGTERM al gruppo dell'agente, SIGKILL dopo il timeout. Lo stato diventa «interrotta».
+    func stopAgent(_ id: UUID) {
+        processes[id]?.stop()
+    }
+
+    /// All'uscita dall'app: ferma tutti gli agenti e aspetta che escano.
+    func stopAllAgents() async {
+        guard hasActiveAgents else { return }
+        for process in processes.values { process.stop() }
+        await withCheckedContinuation { continuation in
+            if activeAgents.isEmpty { continuation.resume() } else { stopWaiters.append(continuation) }
+        }
+    }
+
+    private func agentDidExit(_ id: UUID, _ outcome: AgentProcess.Outcome) {
+        processes[id] = nil
+        activeAgents.remove(id)
+        defer {
+            if activeAgents.isEmpty {
+                let waiters = stopWaiters
+                stopWaiters = []
+                waiters.forEach { $0.resume() }
+            }
+        }
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else {
+            agentWaiters.removeValue(forKey: id)?.forEach { $0.resume() }
+            return
+        }
+        sessions[index].agent?.exitCode = outcome.exitCode
+        sessions[index].agent?.signal = outcome.signal
+        sessions[index].agent?.endedAt = WorktreeService.wholeSecondsNow()
+        if outcome.stopped {
+            sessions[index].status = .interrupted
+        } else if outcome.exitCode == 0 {
+            sessions[index].status = .waiting
+        } else {
+            sessions[index].status = .failed
+            loadFailureLines(id)
+        }
+        persist()
+        let session = sessions[index]
+        exitingAgents.insert(id)
+        Task {
+            if let diff = try? await WorktreeService.diffSummary(of: session) { diffs[id] = diff }
+            exitingAgents.remove(id)
+            agentWaiters.removeValue(forKey: id)?.forEach { $0.resume() }
+        }
+    }
+
+    /// Legge (fuori dal main thread) le ultime righe del log di una sessione in errore.
+    func loadFailureLines(_ id: UUID) {
+        guard let url = session(id: id)?.agent?.logURL else { return }
+        Task {
+            let lines = await Task.detached { AgentLog.tail(of: url).map { AgentLog.lastOutputLines(in: $0, count: Self.failureLineCount) } }.value
+            if let lines { failureLines[id] = lines }
+        }
+    }
+
+    /// Attende che l'agente della sessione esca e che il diff sia ricalcolato (subito se non gira).
+    func waitForAgent(_ id: UUID) async {
+        guard activeAgents.contains(id) || exitingAgents.contains(id) else { return }
+        await withCheckedContinuation { agentWaiters[id, default: []].append($0) }
     }
 
     func setStatus(_ status: WorktreeSession.Status, for id: UUID) {
-        guard let index = sessions.firstIndex(where: { $0.id == id }), sessions[index].status != .completed else { return }
+        guard let index = sessions.firstIndex(where: { $0.id == id }), sessions[index].status != .completed,
+              !activeAgents.contains(id)
+        else { return }
         sessions[index].status = status
         persist()
     }
@@ -152,7 +334,7 @@ final class SessionStore {
     /// - Returns: un avviso se il merge è riuscito ma la pulizia no.
     @discardableResult
     func approve(_ id: UUID) async throws -> String? {
-        guard let session = session(id: id), session.status != .completed, !busy.contains(id) else { return nil }
+        guard let session = session(id: id), session.status != .completed, !busy.contains(id), !activeAgents.contains(id) else { return nil }
         busy.insert(id)
         defer { busy.remove(id) }
         let (commit, warning) = try await WorktreeService.merge(session)
@@ -169,12 +351,14 @@ final class SessionStore {
 
     /// «Scarta» (dopo la conferma): rimuove worktree e branch, e la sessione dall'elenco.
     func discard(_ id: UUID) async throws {
-        guard let session = session(id: id), !busy.contains(id) else { return }
+        guard let session = session(id: id), !busy.contains(id), !activeAgents.contains(id) else { return }
         busy.insert(id)
         defer { busy.remove(id) }
         try await WorktreeService.discard(session)
         sessions.removeAll { $0.id == id }
         diffs[id] = nil
+        failureLines[id] = nil
+        if let log = session.agent?.logURL { try? FileManager.default.removeItem(at: log) }
         missingWorktrees.remove(id)
         persist()
         updateWatchers()

@@ -27,6 +27,8 @@ extension WorktreeSession.Status {
         case .running: tokens.colors.success
         case .waiting: tokens.colors.warning
         case .completed: tokens.colors.ink2
+        case .failed: tokens.colors.danger
+        case .interrupted: tokens.colors.ink2
         }
     }
 
@@ -35,6 +37,8 @@ extension WorktreeSession.Status {
         case .running: "play.circle.fill"
         case .waiting: "hand.raised.circle.fill"
         case .completed: "checkmark.circle.fill"
+        case .failed: "xmark.octagon.fill"
+        case .interrupted: "stop.circle.fill"
         }
     }
 }

@@ -8,12 +8,18 @@ struct WorktreeSession: Codable, Identifiable, Hashable, Sendable {
         /// Pronta per la review: tocca all'utente.
         case waiting
         case completed
+        /// L'agente è uscito con un codice diverso da zero (o non è partito).
+        case failed
+        /// L'agente è stato fermato dall'utente, o l'app si è chiusa mentre girava.
+        case interrupted
 
         var label: String {
             switch self {
             case .running: "In corso"
             case .waiting: "Ti aspetta"
             case .completed: "Completata"
+            case .failed: "Errore"
+            case .interrupted: "Interrotta"
             }
         }
 
@@ -22,8 +28,29 @@ struct WorktreeSession: Codable, Identifiable, Hashable, Sendable {
             case .running: "Stato: in corso"
             case .waiting: "Stato: ti aspetta, pronta per la review"
             case .completed: "Stato: completata, unita nel branch base"
+            case .failed: "Stato: errore, l'agente non è terminato correttamente"
+            case .interrupted: "Stato: interrotta, l'agente è stato fermato"
             }
         }
+
+        /// Richiede l'intervento dell'utente (conta fra i «ti aspetta» della sidebar).
+        var needsUser: Bool { self == .waiting || self == .failed || self == .interrupted }
+    }
+
+    /// L'agente che lavora (o ha lavorato) nel worktree. `nil` = solo worktree.
+    struct AgentRun: Codable, Hashable, Sendable {
+        var provider: AgentProvider.Kind
+        var providerName: String
+        var prompt: String
+        /// `~/Library/Application Support/Cortex/logs/<id-sessione>.log`.
+        var logPath: String
+        /// Ultima esecuzione: codice d'uscita (`nil` se in corso, mai finita o terminata da un segnale).
+        var exitCode: Int32?
+        var signal: Int32?
+        var startedAt: Date?
+        var endedAt: Date?
+
+        var logURL: URL { URL(fileURLWithPath: logPath) }
     }
 
     var id: UUID
@@ -42,6 +69,8 @@ struct WorktreeSession: Codable, Identifiable, Hashable, Sendable {
     var completedAt: Date?
     /// Commit di merge sul branch base, dopo «Approva e unisci».
     var mergeCommit: String?
+    /// Dalla versione 2 di sessions.json.
+    var agent: AgentRun?
 
     var repositoryURL: URL { URL(fileURLWithPath: repositoryPath, isDirectory: true) }
     var worktreeURL: URL { URL(fileURLWithPath: worktreePath, isDirectory: true) }

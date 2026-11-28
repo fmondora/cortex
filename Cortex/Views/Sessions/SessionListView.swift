@@ -17,6 +17,8 @@ struct SessionListView: View {
     private var canStart: Bool { repositoryState == .repository && !sessionStore.starting.contains(project.id) }
 
     static let notRepositoryText = "Il progetto non è un repository git"
+    /// Prima ciò che aspetta l'utente, poi ciò che gira, infine lo storico.
+    static let sectionOrder: [WorktreeSession.Status] = [.waiting, .failed, .interrupted, .running, .completed]
 
     var body: some View {
         content
@@ -79,7 +81,7 @@ struct SessionListView: View {
                     Text(Self.notRepositoryText)
                         .themedForeground(\.ink2)
                 }
-                ForEach([WorktreeSession.Status.waiting, .running, .completed], id: \.self) { status in
+                ForEach(Self.sectionOrder, id: \.self) { status in
                     let group = sessions.filter { $0.status == status }
                         .sorted { ($0.completedAt ?? $0.createdAt) > ($1.completedAt ?? $1.createdAt) }
                     if !group.isEmpty {
@@ -100,13 +102,20 @@ struct SessionListView: View {
 
     @ViewBuilder
     private func rowMenu(_ session: WorktreeSession) -> some View {
-        switch session.status {
-        case .running:
-            Button("Segna «ti aspetta»") { sessionStore.setStatus(.waiting, for: session.id) }
-        case .waiting:
-            Button("Rimetti «in corso»") { sessionStore.setStatus(.running, for: session.id) }
-        case .completed:
-            EmptyView()
+        if sessionStore.isAgentRunning(session.id) {
+            Button("Ferma l'agente") { sessionStore.stopAgent(session.id) }
+        } else {
+            switch session.status {
+            case .running, .failed, .interrupted:
+                Button("Segna «ti aspetta»") { sessionStore.setStatus(.waiting, for: session.id) }
+            case .waiting:
+                // Una sessione con agente è «in corso» solo mentre l'agente gira.
+                if session.agent == nil {
+                    Button("Rimetti «in corso»") { sessionStore.setStatus(.running, for: session.id) }
+                }
+            case .completed:
+                EmptyView()
+            }
         }
         if session.status != .completed {
             Button("Mostra il worktree nel Finder") {

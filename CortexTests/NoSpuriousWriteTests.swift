@@ -223,16 +223,16 @@ struct NoSpuriousWriteViewTests {
 
         // Apri, seleziona, passa fra Lettura e Modifica, cambia nota in entrambe le modalità.
         let tour: [(String, NoteEditorModel.Mode)] = [
-            ("Idee.md", .read), ("Idee.md", .edit), ("latin1.md", .edit), ("speciali.md", .edit),
-            ("speciali.md", .read), ("bom.md", .read), ("bom.md", .edit), ("cr.md", .edit),
-            ("vuota.md", .edit), ("Idee.md", .edit), ("Idee.md", .read),
+            ("Idee.md", .read), ("Idee.md", .live), ("Idee.md", .source), ("latin1.md", .live), ("speciali.md", .live),
+            ("speciali.md", .source), ("speciali.md", .read), ("bom.md", .read), ("bom.md", .live), ("cr.md", .source),
+            ("cr.md", .live), ("vuota.md", .live), ("Idee.md", .live), ("Idee.md", .read),
         ]
         for (name, mode) in tour {
             host.rootView = try detail(name)
             editor.mode = mode
             await pump(host, until: { editor.isOpen(name, in: project.id) && editor.document?.isLoaded == true })
             await pump(host)
-            if mode == .edit {
+            if mode.isEditing {
                 // Il giro in Modifica deve passare davvero dall'editor.
                 let textView = try #require(textView(in: host), "\(name): editor assente")
                 window.makeFirstResponder(textView)

@@ -72,7 +72,7 @@ enum KnowledgeActions {
             case .newNote(let folder):
                 let relativePath = try createNote(title: text, folder: folder, project: project, knowledge: knowledge)
                 navigation.detail = .note(relativePath)
-                editor.mode = .edit
+                if !editor.mode.isEditing { editor.mode = .live }
             case .newFolder(let parent):
                 let relativePath = try createFolder(name: text, parent: parent, project: project, knowledge: knowledge)
                 navigation.reveal(relativePath)

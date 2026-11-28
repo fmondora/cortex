@@ -1,28 +1,67 @@
 import AppKit
 import Observation
 
-/// Nota aperta e modalità Lettura/Modifica, condivise fra dettaglio, toolbar e menu.
+/// Nota aperta e modalità dell'editor (Live / Sorgente / Lettura), condivise fra dettaglio,
+/// toolbar e menu.
 @Observable
 @MainActor
 final class NoteEditorModel {
     enum Mode: String, CaseIterable, Identifiable {
+        /// Modifica formattata stile Obsidian (predefinita).
+        case live
+        /// Modifica del testo grezzo, monospaziato.
+        case source
+        /// Sola lettura, Markdown renderizzato.
         case read
-        case edit
 
         var id: String { rawValue }
-        var title: String { self == .read ? "Lettura" : "Modifica" }
+
+        var title: String {
+            switch self {
+            case .live: "Live"
+            case .source: "Sorgente"
+            case .read: "Lettura"
+            }
+        }
+
+        /// Descrizione per VoiceOver e tooltip.
+        var accessibilityTitle: String {
+            switch self {
+            case .live: "Modifica formattata (live preview)"
+            case .source: "Modifica del sorgente Markdown"
+            case .read: "Sola lettura"
+            }
+        }
+
+        var isEditing: Bool { self != .read }
+
+        /// ⌘E: Live → Sorgente → Lettura → Live.
+        var next: Mode {
+            switch self {
+            case .live: .source
+            case .source: .read
+            case .read: .live
+            }
+        }
     }
 
-    var mode: Mode = .read {
+    static let modeDefaultsKey = "editorMode"
+
+    var mode: Mode = .live {
         didSet {
+            guard mode != oldValue else { return }
+            defaults?.set(mode.rawValue, forKey: Self.modeDefaultsKey)
             // Passando a Lettura il testo dell'editor diventa quello renderizzato e va su disco
             // (solo se diverso): così in Lettura la nota coincide col file e si aggiorna da sola.
-            if mode == .read, oldValue != .read {
+            // Fra Live e Sorgente l'editor resta lo stesso: cambiano solo gli attributi.
+            if mode == .read {
                 document?.syncFromEditor()
                 document?.save()
             }
         }
     }
+    /// Dove ricordare la modalità scelta; `nil` = non ricordarla (test).
+    @ObservationIgnored private let defaults: UserDefaults?
     private(set) var document: NoteDocument?
     /// Metadati della nota aperta al momento dell'apertura: se il file sparisce dalla lista
     /// (cancellato fuori da Cortex) il dettaglio resta visibile con il testo in editor.
@@ -36,7 +75,11 @@ final class NoteEditorModel {
     /// Inserisce nella lista la copia di recupero scritta alla chiusura.
     @ObservationIgnored private var onRecovered: ((URL) -> Void)?
 
-    init() {
+    init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        if let raw = defaults?.string(forKey: Self.modeDefaultsKey), let saved = Mode(rawValue: raw) {
+            mode = saved
+        }
         terminationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
@@ -52,7 +95,7 @@ final class NoteEditorModel {
     }
 
     func toggleMode() {
-        mode = mode == .read ? .edit : .read
+        mode = mode.next
     }
 
     func isOpen(_ relativePath: String, in projectID: UUID) -> Bool {

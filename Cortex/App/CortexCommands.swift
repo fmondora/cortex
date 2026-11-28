@@ -57,7 +57,7 @@ struct CortexCommands: Commands {
 
             Divider()
 
-            Button(editor.mode == .edit ? "Passa a Lettura" : "Modifica nota") { editor.toggleMode() }
+            Button("Passa a \(editor.mode.next.title)") { editor.toggleMode() }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(selectedNoteID == nil)
 

@@ -53,13 +53,17 @@ struct NoteDetailView: View {
                     saveIndicator
                 }
                 ToolbarItem {
-                    Picker("Modalità", selection: $editor.mode) {
+                    Picker("Modalità editor", selection: $editor.mode) {
                         ForEach(NoteEditorModel.Mode.allCases) { mode in
-                            Text(mode.title).tag(mode)
+                            Text(mode.title)
+                                .accessibilityLabel(mode.accessibilityTitle)
+                                .help(mode.accessibilityTitle)
+                                .tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .help("Lettura / Modifica (⌘E)")
+                    .accessibilityLabel("Modalità editor")
+                    .help("Live / Sorgente / Lettura (⌘E per passare alla successiva)")
                 }
                 ToolbarItemGroup {
                     Button {
@@ -101,8 +105,14 @@ struct NoteDetailView: View {
                     systemImage: "exclamationmark.triangle",
                     description: Text(error)
                 )
-            } else if editor.mode == .edit {
-                MarkdownEditorView(document: document, palette: EditorPalette(tokens: tokens))
+            } else if editor.mode.isEditing {
+                // Live e Sorgente condividono lo stesso editor: cambiare modalità non tocca il testo.
+                MarkdownEditorView(
+                    document: document,
+                    palette: EditorPalette(tokens: tokens),
+                    style: editor.mode == .source ? .source : .live,
+                    onOpenLink: openLiveLink
+                )
             } else {
                 reader(document)
             }
@@ -125,7 +135,7 @@ struct NoteDetailView: View {
                 .font(.caption)
                 .foregroundStyle(tokens.colors.danger.style())
                 .help(message)
-        case .saved where editor.mode == .edit:
+        case .saved where editor.mode.isEditing:
             Text("Salvata")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
@@ -275,6 +285,24 @@ struct NoteDetailView: View {
         guard !path.isEmpty else { return .handled }
         let relative = path.hasPrefix("/") ? String(path.dropFirst()) : (note.folder as NSString).appendingPathComponent(path)
         return select(knowledgeStore.note(atRelativePath: relative, in: project.id))
+    }
+
+    /// ⌘-clic nell'editor Live: stessa risoluzione della Lettura; i link esterni sicuri vanno al browser.
+    private func openLiveLink(_ target: LiveLinkTarget) {
+        switch target {
+        case .wikilink(let name):
+            _ = select(knowledgeStore.resolve(wikilink: name, in: project.id))
+        case .url(let string):
+            guard let url = URL(string: string) ?? string.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed).flatMap(URL.init(string:)) else {
+                NSSound.beep()
+                return
+            }
+            if url.scheme != nil {
+                if MarkdownInline.isSafeExternalLink(url) { NSWorkspace.shared.open(url) } else { NSSound.beep() }
+            } else {
+                _ = open(url)
+            }
+        }
     }
 
     private func select(_ target: KnowledgeNote?) -> OpenURLAction.Result {

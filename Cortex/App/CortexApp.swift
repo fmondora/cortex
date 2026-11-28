@@ -9,7 +9,9 @@ struct CortexApp: App {
     @State private var knowledgeStore = KnowledgeStore()
     @State private var activityStore = ActivityStore()
     @State private var navigation = NavigationModel()
-    @State private var editor = NoteEditorModel()
+    @State private var editor = NoteEditorModel(
+        defaults: CortexApp.isRunningTests ? UserDefaults(suiteName: "cortex-test-host") : .standard
+    )
     @State private var themeStore = CortexApp.isRunningTests
         // Come per i progetti: durante i test niente preferenze né temi reali.
         ? ThemeStore(

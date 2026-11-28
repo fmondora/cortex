@@ -9,6 +9,20 @@ struct SessionListView: View {
     private var sessions: [AgentSession] { activityStore.activity(for: project.id).sessions }
 
     var body: some View {
+        content
+            .toolbar {
+                ToolbarItem {
+                    Button {} label: {
+                        Label("Avvia sessione", systemImage: "play.fill")
+                    }
+                    .disabled(true)
+                    .help("In arrivo")
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         @Bindable var navigation = navigation
 
         if sessions.isEmpty {
@@ -19,7 +33,7 @@ struct SessionListView: View {
             } actions: {
                 Button("Avvia sessione") {}
                     .disabled(true)
-                    .help("Non ancora disponibile")
+                    .help("In arrivo")
             }
         } else {
             List(selection: $navigation.detail) {
@@ -50,7 +64,7 @@ private struct SessionRow: View {
                 .foregroundStyle(session.status.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.title).lineLimit(1)
-                Text("Avviata \(session.startedAt.formatted(.relative(presentation: .named)))")
+                Text("Avviata \(DateText.relative(session.startedAt))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

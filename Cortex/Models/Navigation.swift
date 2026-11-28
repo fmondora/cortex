@@ -13,7 +13,7 @@ enum ProjectSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     var title: String {
         switch self {
         case .knowledge: "Knowledge"
-        case .sessions: "Agenti"
+        case .sessions: "Sessioni/Agenti"
         case .conversations: "Conversazioni"
         case .attentions: "Attenzioni"
         }
@@ -47,7 +47,14 @@ enum DetailItem: Hashable, Sendable {
 @Observable
 @MainActor
 final class NavigationModel {
-    var selectedProjectID: UUID?
+    var selectedProjectID: UUID? {
+        didSet {
+            // Il filtro appartiene al progetto: cambiando progetto riparte vuoto.
+            if selectedProjectID != oldValue { noteFilter = "" }
+        }
+    }
     var section: ProjectSection = .knowledge
     var detail: DetailItem?
+    /// Testo del campo «Filtra note» nella colonna centrale.
+    var noteFilter = ""
 }

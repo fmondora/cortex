@@ -22,9 +22,10 @@ struct ProjectSidebar: View {
                 List(selection: $navigation.selectedProjectID) {
                     Section("Progetti") {
                         ForEach(projectStore.projects) { project in
-                            ProjectRow(project: project)
+                            let unresolved = activityStore.unresolvedAttentionCount(for: project.id)
+                            ProjectRow(project: project, unresolvedAttentions: unresolved)
                                 .tag(project.id)
-                                .badge(activityStore.unresolvedAttentionCount(for: project.id))
+                                .badge(unresolved)
                                 .contextMenu { contextMenu(for: project) }
                         }
                     }
@@ -64,10 +65,12 @@ struct ProjectSidebar: View {
     }
 }
 
-private struct ProjectRow: View {
+struct ProjectRow: View {
     let project: Project
+    let unresolvedAttentions: Int
 
     var body: some View {
+        let folderExists = project.folderExists
         Label {
             VStack(alignment: .leading, spacing: 1) {
                 Text(project.name)
@@ -79,7 +82,7 @@ private struct ProjectRow: View {
                     .truncationMode(.middle)
             }
         } icon: {
-            if project.folderExists {
+            if folderExists {
                 Image(systemName: "folder")
             } else {
                 Image(systemName: "exclamationmark.triangle")
@@ -88,5 +91,30 @@ private struct ProjectRow: View {
             }
         }
         .help(project.rootPath)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.accessibilityLabel(
+            name: project.name,
+            path: project.abbreviatedPath,
+            unresolvedAttentions: unresolvedAttentions,
+            folderExists: folderExists
+        ))
+    }
+
+    /// Etichetta VoiceOver dell'intera riga:
+    /// «cortex-fixture, /tmp/cortex-fixture, 3 attenzioni da risolvere».
+    static func accessibilityLabel(
+        name: String,
+        path: String,
+        unresolvedAttentions: Int,
+        folderExists: Bool
+    ) -> String {
+        let attentions = switch unresolvedAttentions {
+        case ...0: "nessuna attenzione"
+        case 1: "1 attenzione da risolvere"
+        default: "\(unresolvedAttentions) attenzioni da risolvere"
+        }
+        var parts = [name, path, attentions]
+        if !folderExists { parts.append("la cartella non esiste più") }
+        return parts.joined(separator: ", ")
     }
 }

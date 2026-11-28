@@ -8,12 +8,39 @@ struct KnowledgeListView: View {
     @Environment(ActivityStore.self) private var activityStore
     @Environment(NavigationModel.self) private var navigation
 
-    @State private var filter = ""
-
     var body: some View {
         @Bindable var navigation = navigation
 
-        List(selection: $navigation.detail) {
+        VStack(spacing: 0) {
+            FilterField(text: $navigation.noteFilter, prompt: "Filtra note")
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            Divider()
+            list
+        }
+        .toolbar {
+            ToolbarItem {
+                Button {
+                    Task { await knowledgeStore.refresh(project) }
+                } label: {
+                    Label("Ricarica", systemImage: "arrow.clockwise")
+                }
+                .help("Rileggi le note dal disco (⌘R)")
+                .disabled(knowledgeStore.state(for: project.id) == .loading)
+            }
+        }
+        // Rilegge a ogni selezione del progetto: così le modifiche fatte fuori da Cortex compaiono
+        // e un errore precedente (es. disco non montato) viene ritentato.
+        // Il filtro si azzera in `NavigationModel` quando cambia il progetto.
+        .task(id: project.id) {
+            await knowledgeStore.refresh(project)
+        }
+    }
+
+    private var list: some View {
+        @Bindable var navigation = navigation
+
+        return List(selection: $navigation.detail) {
             Section {
                 notesContent
             } header: {
@@ -37,24 +64,6 @@ struct KnowledgeListView: View {
             } footer: {
                 StubNotice(text: "Server MCP di esempio: nessun processo viene avviato.")
             }
-        }
-        .searchable(text: $filter, placement: .toolbar, prompt: "Filtra note")
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await knowledgeStore.refresh(project) }
-                } label: {
-                    Label("Ricarica", systemImage: "arrow.clockwise")
-                }
-                .help("Rileggi le note dal disco (⌘R)")
-                .disabled(knowledgeStore.state(for: project.id) == .loading)
-            }
-        }
-        // Rilegge a ogni selezione del progetto: così le modifiche fatte fuori da Cortex compaiono
-        // e un errore precedente (es. disco non montato) viene ritentato.
-        .task(id: project.id) {
-            filter = ""
-            await knowledgeStore.refresh(project)
         }
     }
 
@@ -81,6 +90,9 @@ struct KnowledgeListView: View {
 
     @ViewBuilder
     private var loadedContent: some View {
+        if knowledgeStore.isTruncated(project.id) {
+            TruncationNotice(limit: knowledgeStore.noteLimit)
+        }
         if knowledgeStore.notes(for: project.id).isEmpty {
             InlineEmptyState(
                 title: "Nessuna nota",
@@ -90,7 +102,7 @@ struct KnowledgeListView: View {
         } else if filteredNotes.isEmpty {
             InlineEmptyState(
                 title: "Nessun risultato",
-                message: "Nessuna nota corrisponde a «\(filter)».",
+                message: "Nessuna nota corrisponde a «\(navigation.noteFilter)».",
                 systemImage: "magnifyingglass"
             )
         } else {
@@ -102,14 +114,69 @@ struct KnowledgeListView: View {
     }
 
     private var filteredNotes: [KnowledgeNote] {
-        let notes = knowledgeStore.notes(for: project.id)
-        let query = filter.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return notes }
-        return notes.filter {
-            $0.title.localizedCaseInsensitiveContains(query)
-                || $0.relativePath.localizedCaseInsensitiveContains(query)
-                || $0.tags.contains { $0.localizedCaseInsensitiveContains(query) }
+        KnowledgeNote.filter(knowledgeStore.notes(for: project.id), query: navigation.noteFilter)
+    }
+}
+
+/// Campo di ricerca in cima alla lista, con pulsante per svuotarlo.
+private struct FilterField: View {
+    @Binding var text: String
+    let prompt: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .onExitCommand { text = "" }
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Svuota il filtro")
+                .accessibilityLabel("Svuota il filtro")
+            }
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// Avviso mostrato quando la scansione si è fermata al tetto di note.
+private struct TruncationNotice: View {
+    let limit: Int
+
+    var body: some View {
+        Label {
+            Text(KnowledgeListView.truncationMessage(limit: limit))
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        }
+        .font(.callout)
+        .padding(.vertical, 4)
+        .selectionDisabled()
+    }
+}
+
+extension KnowledgeListView {
+    /// «Mostrate le prime 5.000 note: la cartella ne contiene altre».
+    static func truncationMessage(limit: Int) -> String {
+        // A mano: per la CLDR italiana i numeri di 4 cifre non si raggruppano («5000»).
+        var grouped = ""
+        for (index, digit) in String(limit).reversed().enumerated() {
+            if index > 0, index % 3 == 0 { grouped.append(".") }
+            grouped.append(digit)
+        }
+        return "Mostrate le prime \(String(grouped.reversed())) note: la cartella ne contiene altre"
     }
 }
 
@@ -125,7 +192,7 @@ private struct NoteRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
-                Text(note.modifiedAt, format: .relative(presentation: .named))
+                Text(DateText.relative(note.modifiedAt))
                     .lineLimit(1)
             }
             .font(.caption)

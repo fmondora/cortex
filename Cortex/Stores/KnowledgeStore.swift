@@ -14,6 +14,8 @@ final class KnowledgeStore {
 
     private(set) var notesByProject: [UUID: [KnowledgeNote]] = [:]
     private(set) var stateByProject: [UUID: LoadState] = [:]
+    /// Progetti la cui scansione si è fermata al tetto `noteLimit`.
+    private(set) var truncatedProjects: Set<UUID> = []
 
     @ObservationIgnored private let scanner: KnowledgeScanner
 
@@ -27,6 +29,13 @@ final class KnowledgeStore {
 
     func state(for projectID: UUID) -> LoadState {
         stateByProject[projectID] ?? .idle
+    }
+
+    /// Numero massimo di note lette per progetto.
+    var noteLimit: Int { scanner.maxNotes }
+
+    func isTruncated(_ projectID: UUID) -> Bool {
+        truncatedProjects.contains(projectID)
     }
 
     func note(id: String, in projectID: UUID) -> KnowledgeNote? {
@@ -63,11 +72,17 @@ final class KnowledgeStore {
         // Il progetto può essere stato rimosso durante la scansione (`forget`): non resuscitarlo.
         guard stateByProject[project.id] == .loading else { return }
         switch result {
-        case .success(let notes):
-            notesByProject[project.id] = notes
+        case .success(let scan):
+            notesByProject[project.id] = scan.notes
+            if scan.isTruncated {
+                truncatedProjects.insert(project.id)
+            } else {
+                truncatedProjects.remove(project.id)
+            }
             stateByProject[project.id] = .loaded
         case .failure(let error):
             notesByProject[project.id] = []
+            truncatedProjects.remove(project.id)
             stateByProject[project.id] = .failed(error.localizedDescription)
         }
     }
@@ -75,5 +90,6 @@ final class KnowledgeStore {
     func forget(projectID: UUID) {
         notesByProject[projectID] = nil
         stateByProject[projectID] = nil
+        truncatedProjects.remove(projectID)
     }
 }

@@ -15,7 +15,7 @@ struct KnowledgeScannerTests {
         try temp.write("packages/app/node_modules/lib/CHANGELOG.md", "no")
         try temp.write(".obsidian/workspace.md", "no")
 
-        let notes = try KnowledgeScanner().scan(root: temp.url)
+        let notes = try KnowledgeScanner().scan(root: temp.url).notes
 
         #expect(notes.map(\.relativePath) == [
             "docs/architettura.md",
@@ -44,7 +44,7 @@ struct KnowledgeScannerTests {
         """
         try temp.write("piano.md", content)
 
-        let note = try #require(try KnowledgeScanner().scan(root: temp.url).first)
+        let note = try #require(try KnowledgeScanner().scan(root: temp.url).notes.first)
 
         #expect(note.title == "Piano di lavoro")
         #expect(note.wikilinks == ["Architettura", "docs/Decisioni", "diagramma.png"])
@@ -80,7 +80,7 @@ struct KnowledgeScannerTests {
             withDestinationURL: config
         )
 
-        let paths = try KnowledgeScanner().scan(root: temp.url).map(\.relativePath)
+        let paths = try KnowledgeScanner().scan(root: temp.url).notes.map(\.relativePath)
 
         #expect(paths == ["AGENTS.md", "CLAUDE.md", "docs/a.md"])
     }
@@ -90,7 +90,7 @@ struct KnowledgeScannerTests {
         let latin1 = try #require("# Caffè perché".data(using: .isoLatin1))
         try latin1.write(to: temp.url.appendingPathComponent("vecchia.md"))
 
-        let note = try #require(try KnowledgeScanner().scan(root: temp.url).first)
+        let note = try #require(try KnowledgeScanner().scan(root: temp.url).notes.first)
 
         #expect(note.title == "Caffè perché")
     }
@@ -113,8 +113,44 @@ struct KnowledgeScannerTests {
     @Test func titleFallsBackToFileName() throws {
         let temp = try TemporaryDirectory()
         try temp.write("senza-titolo.md", "Solo testo, nessun heading.")
-        let note = try #require(try KnowledgeScanner().scan(root: temp.url).first)
+        let note = try #require(try KnowledgeScanner().scan(root: temp.url).notes.first)
         #expect(note.title == "senza-titolo")
+    }
+
+    @Test func reportsTruncationWhenMaxNotesIsReached() throws {
+        let temp = try TemporaryDirectory()
+        for name in ["a", "b", "c"] { try temp.write("\(name).md", "# \(name)") }
+
+        var scanner = KnowledgeScanner()
+        scanner.maxNotes = 2
+        let truncated = try scanner.scan(root: temp.url)
+        #expect(truncated.notes.count == 2)
+        #expect(truncated.isTruncated)
+
+        scanner.maxNotes = 3
+        let exact = try scanner.scan(root: temp.url)
+        #expect(exact.notes.count == 3)
+        #expect(!exact.isTruncated)
+    }
+
+    @MainActor
+    @Test func storeExposesTruncation() async throws {
+        let temp = try TemporaryDirectory()
+        for name in ["a", "b", "c"] { try temp.write("\(name).md") }
+        var scanner = KnowledgeScanner()
+        scanner.maxNotes = 1
+        let store = KnowledgeStore(scanner: scanner)
+        let project = Project(folder: temp.url)
+
+        await store.refresh(project)
+        #expect(store.isTruncated(project.id))
+        #expect(store.noteLimit == 1)
+        #expect(store.notes(for: project.id).count == 1)
+
+        try FileManager.default.removeItem(at: temp.url.appendingPathComponent("b.md"))
+        try FileManager.default.removeItem(at: temp.url.appendingPathComponent("c.md"))
+        await store.refresh(project)
+        #expect(!store.isTruncated(project.id))
     }
 }
 
@@ -159,6 +195,19 @@ struct NoteParserTests {
         #expect(NoteParser.title(of: "# Titolo chiuso ##", fallback: "x") == "Titolo chiuso")
         #expect(NoteParser.title(of: "# `mytool`", fallback: "x") == "`mytool`")
         #expect(NoteParser.title(of: "---\nmeta:\n  title: annidato\ntitle: Vero\n---\n", fallback: "x") == "Vero")
+    }
+
+    @Test func headingTitleDropsInlineTagsButKeepsThemAsTags() {
+        #expect(NoteParser.title(of: "# Spazi #ok", fallback: "x") == "Spazi")
+        #expect(NoteParser.tags(in: "# Spazi #ok") == ["ok"])
+        #expect(NoteParser.title(of: "# Piano #wip di #area/lavoro lavoro", fallback: "x") == "Piano di lavoro")
+        #expect(NoteParser.title(of: "# C# guide", fallback: "x") == "C# guide")
+        #expect(NoteParser.title(of: "# Issue #12", fallback: "x") == "Issue #12")
+        #expect(NoteParser.tags(in: "# Issue #12") == [])
+        #expect(NoteParser.title(of: "# Uso di `#define  x` #c", fallback: "x") == "Uso di `#define  x`")
+        #expect(NoteParser.title(of: "# Note #wip: dettagli", fallback: "x") == "Note: dettagli")
+        #expect(NoteParser.title(of: "# #solo-tag\n# Vero titolo", fallback: "x") == "Vero titolo")
+        #expect(NoteParser.title(of: "# #solo-tag", fallback: "file") == "file")
     }
 
     @Test func fenceClosesOnlyWithSameMarker() {

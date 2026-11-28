@@ -67,7 +67,7 @@ private struct AttentionRow: View {
                 Text(attention.title)
                     .lineLimit(1)
                     .strikethrough(attention.isResolved, color: .secondary)
-                Text(attention.createdAt, format: .relative(presentation: .named))
+                Text(DateText.relative(attention.createdAt))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

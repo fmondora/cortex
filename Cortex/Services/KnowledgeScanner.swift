@@ -24,7 +24,13 @@ struct KnowledgeScanner: Sendable {
     /// Tetto di sicurezza sul numero di note lette.
     var maxNotes: Int = 5_000
 
-    func scan(root: URL) throws -> [KnowledgeNote] {
+    struct ScanResult: Sendable {
+        var notes: [KnowledgeNote]
+        /// `true` se la cartella contiene altre note oltre `maxNotes`, non lette.
+        var isTruncated: Bool
+    }
+
+    func scan(root: URL) throws -> ScanResult {
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
@@ -45,6 +51,7 @@ struct KnowledgeScanner: Sendable {
         }
 
         var notes: [KnowledgeNote] = []
+        var isTruncated = false
         while let url = enumerator.nextObject() as? URL {
             var values = try? url.resourceValues(forKeys: Set(keys))
             if values?.isDirectory == true {
@@ -66,6 +73,10 @@ struct KnowledgeScanner: Sendable {
             }
             guard values?.isRegularFile == true else { continue }
             if let size = values?.fileSize, size > maxFileSize { continue }
+            if notes.count >= maxNotes {
+                isTruncated = true
+                break
+            }
             guard let content = Self.readText(at: url) else { continue }
 
             let relativePath = Self.relativePath(of: url, under: resolvedRoot)
@@ -74,10 +85,10 @@ struct KnowledgeScanner: Sendable {
                 content: content,
                 modifiedAt: values?.contentModificationDate ?? .distantPast
             ))
-            if notes.count >= maxNotes { break }
         }
 
-        return notes.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
+        let sorted = notes.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
+        return ScanResult(notes: sorted, isTruncated: isTruncated)
     }
 
     /// UTF-8 se valido, poi Windows-1252, infine Latin-1 (che accetta qualunque sequenza di byte).

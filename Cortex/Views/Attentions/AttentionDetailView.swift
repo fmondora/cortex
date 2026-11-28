@@ -33,7 +33,7 @@ struct AttentionDetailView: View {
             }
             Section {
                 LabeledContent("Progetto", value: project.name)
-                LabeledContent("Segnalata", value: attention.createdAt.formatted(date: .abbreviated, time: .shortened))
+                LabeledContent("Segnalata", value: DateText.dateTime(attention.createdAt))
             } footer: {
                 StubNotice()
             }

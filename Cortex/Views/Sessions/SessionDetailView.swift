@@ -18,9 +18,9 @@ struct SessionDetailView: View {
                 .padding(.vertical, 4)
             }
             Section("Tempi") {
-                LabeledContent("Avvio", value: session.startedAt.formatted(date: .abbreviated, time: .shortened))
+                LabeledContent("Avvio", value: DateText.dateTime(session.startedAt))
                 LabeledContent(session.status == .finished ? "Fine" : "Ultima attività") {
-                    Text(session.lastActivityAt, format: .relative(presentation: .named))
+                    Text(DateText.relative(session.lastActivityAt))
                 }
                 LabeledContent("Durata", value: durationText)
             }
@@ -39,7 +39,6 @@ struct SessionDetailView: View {
 
     private var durationText: String {
         let end = session.status == .finished ? session.lastActivityAt : Date.now
-        return Duration.seconds(max(0, end.timeIntervalSince(session.startedAt)))
-            .formatted(.units(allowed: [.hours, .minutes], width: .wide))
+        return DateText.duration(end.timeIntervalSince(session.startedAt))
     }
 }

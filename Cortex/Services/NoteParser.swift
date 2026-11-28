@@ -88,7 +88,7 @@ enum NoteParser {
 
     // MARK: - Contenuto
 
-    /// Titolo: `title:` nel frontmatter, poi il primo heading H1, infine il nome del file.
+    /// Titolo: `title:` nel frontmatter, poi il primo heading H1 (senza `#tag`), infine il nome del file.
     static func title(of content: String, fallback: String) -> String {
         let (frontmatter, body) = splitFrontmatter(content)
         if let frontmatter, let title = frontmatterValue("title", in: frontmatter) {
@@ -96,10 +96,31 @@ enum NoteParser {
         }
         // Solo i recinti vanno tolti: un H1 può contenere codice inline (`# \`tool\``).
         for line in stripFences(body).split(separator: "\n") where line.hasPrefix("# ") {
-            let title = headingText(line.dropFirst(2))
+            let title = removingTags(from: headingText(line.dropFirst(2)))
             if !title.isEmpty { return title }
         }
         return fallback
+    }
+
+    /// Toglie i `#tag` inline (stesse regole di `tags(in:)`) con lo spazio che li precede.
+    /// `C# guide` e `Issue #12` non contengono tag e restano invariati; il codice inline è intatto.
+    static func removingTags(from text: String) -> String {
+        let ns = text as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+        let codeRanges = inlineCodeRegex.matches(in: text, range: fullRange).map(\.range)
+        let ranges = tagMatches(in: text)
+            .map(\.range)
+            .filter { range in !codeRanges.contains { NSIntersectionRange($0, range).length > 0 } }
+        guard !ranges.isEmpty else { return text }
+        let result = NSMutableString(string: text)
+        for var range in ranges.reversed() {
+            // Via anche lo spazio prima del tag, così `Piano #wip di` diventa `Piano di`.
+            if range.location > 0, [" ", "\t"].contains(ns.substring(with: NSRange(location: range.location - 1, length: 1))) {
+                range = NSRange(location: range.location - 1, length: range.length + 1)
+            }
+            result.replaceCharacters(in: range, with: "")
+        }
+        return (result as String).trimmingCharacters(in: .whitespaces)
     }
 
     /// Testo di un heading senza la sequenza di chiusura opzionale (` ##`).
@@ -130,15 +151,20 @@ enum NoteParser {
         let (frontmatter, body) = splitFrontmatter(content)
         var found = frontmatter.map(frontmatterTags) ?? []
 
-        let text = stripCode(body)
+        found += tagMatches(in: stripCode(body)).map(\.tag)
+        return uniqued(found)
+    }
+
+    /// Tag validi nel testo (senza `#`) con il loro intervallo, `#` compreso.
+    /// Il testo deve essere già senza codice se il codice va ignorato.
+    private static func tagMatches(in text: String) -> [(range: NSRange, tag: String)] {
         let ns = text as NSString
-        for match in tagRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        return tagRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { match in
             var tag = ns.substring(with: match.range(at: 1))
             while tag.hasSuffix("/") { tag.removeLast() }
-            guard tag.contains(where: { !$0.isNumber }) else { continue }
-            found.append(tag)
+            guard tag.contains(where: { !$0.isNumber }) else { return nil }
+            return (match.range, tag)
         }
-        return uniqued(found)
     }
 
     /// Sostituisce ogni wikilink con il risultato di `transform` (usato dal renderer).

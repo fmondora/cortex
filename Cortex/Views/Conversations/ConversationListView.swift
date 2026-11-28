@@ -12,6 +12,20 @@ struct ConversationListView: View {
     }
 
     var body: some View {
+        content
+            .toolbar {
+                ToolbarItem {
+                    Button {} label: {
+                        Label("Nuova conversazione", systemImage: "square.and.pencil")
+                    }
+                    .disabled(true)
+                    .help("In arrivo")
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         @Bindable var navigation = navigation
 
         if conversations.isEmpty {
@@ -22,7 +36,7 @@ struct ConversationListView: View {
             } actions: {
                 Button("Nuova conversazione") {}
                     .disabled(true)
-                    .help("Non ancora disponibile")
+                    .help("In arrivo")
             }
         } else {
             List(selection: $navigation.detail) {
@@ -48,7 +62,7 @@ private struct ConversationRow: View {
                 Text(conversation.title).lineLimit(1)
                 Spacer(minLength: 4)
                 if let date = conversation.updatedAt {
-                    Text(date, format: .relative(presentation: .named))
+                    Text(DateText.relative(date))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

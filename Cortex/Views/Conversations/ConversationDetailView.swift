@@ -64,7 +64,7 @@ private struct MessageBubble: View {
                         isUser ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
                         in: RoundedRectangle(cornerRadius: 12)
                     )
-                Text("\(message.role.label) · \(message.date.formatted(date: .omitted, time: .shortened))")
+                Text("\(message.role.label) · \(DateText.time(message.date))")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

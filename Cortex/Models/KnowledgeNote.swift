@@ -25,4 +25,15 @@ struct KnowledgeNote: Identifiable, Hashable, Sendable {
 
     /// Corpo del file senza frontmatter: è quello che va renderizzato.
     var body: String { NoteParser.splitFrontmatter(content).body }
+
+    /// Note che contengono `query` nel titolo, nel percorso o nei tag (maiuscole ignorate).
+    static func filter(_ notes: [KnowledgeNote], query: String) -> [KnowledgeNote] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return notes }
+        return notes.filter {
+            $0.title.localizedCaseInsensitiveContains(query)
+                || $0.relativePath.localizedCaseInsensitiveContains(query)
+                || $0.tags.contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
 }

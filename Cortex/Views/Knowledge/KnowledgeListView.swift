@@ -146,6 +146,8 @@ private struct KnowledgeTreeRows: View {
     let project: Project
 
     @Environment(NavigationModel.self) private var navigation
+    @Environment(KnowledgeStore.self) private var knowledgeStore
+    @Environment(NoteEditorModel.self) private var editor
 
     var body: some View {
         ForEach(nodes) { node in
@@ -170,6 +172,7 @@ private struct KnowledgeTreeRows: View {
                         .contextMenu {
                             Button("Nuova nota qui…") { navigation.prompt = .newNote(folder: node.path) }
                             Button("Nuova cartella qui…") { navigation.prompt = .newFolder(parent: node.path) }
+                            moveMenu(node.path)
                             Divider()
                             Button("Mostra nel Finder") { reveal(node.path) }
                         }
@@ -180,6 +183,37 @@ private struct KnowledgeTreeRows: View {
 
     private func reveal(_ relativePath: String) {
         NSWorkspace.shared.activateFileViewerSelecting([project.rootURL.appendingPathComponent(relativePath)])
+    }
+
+    /// «Sposta in ▸»: la root del progetto e le altre cartelle dell'albero (non sé stessa né le sue sottocartelle).
+    private func moveMenu(_ path: String) -> some View {
+        let parent = (path as NSString).deletingLastPathComponent
+        let destinations = KnowledgeTree.folderPaths(knowledgeStore.tree(for: project.id))
+            .filter { $0 != path && !$0.hasPrefix(path + "/") && $0 != parent }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return Menu("Sposta in") {
+            Button("Cartella del progetto") { move(path, into: "") }
+                .disabled(parent.isEmpty)
+            if !destinations.isEmpty { Divider() }
+            ForEach(destinations, id: \.self) { destination in
+                Button(destination) { move(path, into: destination) }
+            }
+        }
+        .accessibilityLabel("Sposta la cartella in un'altra cartella")
+    }
+
+    private func move(_ path: String, into parent: String) {
+        let wasExpanded = navigation.isExpanded(path)
+        Task {
+            do {
+                let destination = try await KnowledgeActions.moveFolder(path, into: parent, project: project, knowledge: knowledgeStore, editor: editor)
+                navigation.reveal(destination)
+                navigation.setExpanded(destination, wasExpanded)
+                if navigation.detail == .folder(path) { navigation.detail = .folder(destination) }
+            } catch {
+                navigation.actionError = error.localizedDescription
+            }
+        }
     }
 }
 

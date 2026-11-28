@@ -16,13 +16,17 @@ final class KnowledgeStore {
     private(set) var stateByProject: [UUID: LoadState] = [:]
     /// Progetti la cui scansione si è fermata al tetto `noteLimit`.
     private(set) var truncatedProjects: Set<UUID> = []
-    /// Cartelle create dall'utente in questa sessione: compaiono nell'albero anche se vuote.
-    private(set) var createdFolders: [UUID: Set<String>] = [:]
+    /// Cartelle della Knowledge lette dal disco (vedi `KnowledgeScanner.ScanResult.folders`):
+    /// compaiono nell'albero anche vuote. Nessuno stato solo in memoria: una cartella creata da
+    /// Cortex è una directory vera, e una nuova scansione la ritrova.
+    private(set) var foldersByProject: [UUID: Set<String>] = [:]
 
     @ObservationIgnored private let scanner: KnowledgeScanner
     /// Note create/salvate (valore) o rimosse (`nil`) mentre una scansione è in corso:
     /// vanno riapplicate sopra il risultato, che non le conosce.
     @ObservationIgnored private var changesDuringScan: [UUID: [String: KnowledgeNote?]] = [:]
+    /// Cartelle aggiunte (`true`) o tolte (`false`) mentre una scansione è in corso.
+    @ObservationIgnored private var folderChangesDuringScan: [UUID: [String: Bool]] = [:]
     /// Progetti da riscandire appena finisce la scansione in corso (eventi arrivati nel frattempo).
     @ObservationIgnored private var rescanRequested: Set<UUID> = []
 
@@ -72,6 +76,7 @@ final class KnowledgeStore {
         guard state(for: project.id) != .loading else { return }
         stateByProject[project.id] = .loading
         changesDuringScan[project.id] = [:]
+        folderChangesDuringScan[project.id] = [:]
         let scanner = scanner
         let root = project.rootURL
         let previous = notes(for: project.id)
@@ -83,6 +88,12 @@ final class KnowledgeStore {
         switch result {
         case .success(let scan):
             notesByProject[project.id] = scan.notes
+            var folders = scan.folders
+            folders.remove("")
+            for (path, added) in folderChangesDuringScan[project.id] ?? [:] {
+                if added { folders.insert(path) } else { folders = Self.removing(path, from: folders) }
+            }
+            foldersByProject[project.id] = folders
             for (path, note) in changesDuringScan[project.id] ?? [:] {
                 if let note { upsert(note, in: project.id) } else { removeNote(id: path, in: project.id) }
             }
@@ -94,10 +105,12 @@ final class KnowledgeStore {
             stateByProject[project.id] = .loaded
         case .failure(let error):
             notesByProject[project.id] = []
+            foldersByProject[project.id] = []
             truncatedProjects.remove(project.id)
             stateByProject[project.id] = .failed(error.localizedDescription)
         }
         changesDuringScan[project.id] = nil
+        folderChangesDuringScan[project.id] = nil
         if rescanRequested.remove(project.id) != nil {
             await refresh(project)
         }
@@ -181,6 +194,7 @@ final class KnowledgeStore {
         // Una cartella link simbolico non viene seguita, come nella scansione completa.
         let isSymlink = (try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
         var found: [KnowledgeNote] = []
+        var foundFolders: Set<String> = []
         if exists, !isSymlink {
             let scanner = scanner
             let root = project.rootURL
@@ -191,11 +205,20 @@ final class KnowledgeStore {
             // Cartella illeggibile (permessi, volume che sparisce): meglio non toccare la lista.
             guard let result else { return }
             found = result.notes.map { $0.moved(to: prefix + $0.relativePath) }
-        } else {
-            createdFolders[project.id] = createdFolders[project.id]?.filter { $0 != folder && !$0.hasPrefix(prefix) }
+            // Anche dentro una cartella nascosta niente cartelle vuote (come nella scansione completa).
+            let hidden = folder.split(separator: "/").contains { $0.hasPrefix(".") }
+            foundFolders = hidden ? [] : Set(result.folders.map { $0.isEmpty ? folder : prefix + $0 })
         }
         // Il progetto può essere stato rimosso nel frattempo.
         guard stateByProject[project.id] != nil else { return }
+        // La cartella e il suo sottoalbero si sostituiscono con ciò che c'è su disco adesso.
+        var folders = Self.removing(folder, from: foldersByProject[project.id] ?? [])
+        folders.formUnion(foundFolders)
+        foldersByProject[project.id] = folders
+        if stateByProject[project.id] == .loading {
+            folderChangesDuringScan[project.id]?[folder] = false
+            for path in foundFolders { folderChangesDuringScan[project.id]?[path] = true }
+        }
         let foundIDs = Set(found.map(\.id))
         // Rilette dopo l'attesa: altre modifiche possono essere arrivate nel frattempo.
         for note in notes(for: project.id) where note.relativePath.hasPrefix(prefix) && !foundIDs.contains(note.id) {
@@ -206,12 +229,24 @@ final class KnowledgeStore {
         }
     }
 
+    /// Una cartella appena creata da Cortex (già su disco): compare subito, senza aspettare FSEvents.
     func addCreatedFolder(_ path: String, in projectID: UUID) {
-        createdFolders[projectID, default: []].insert(path)
+        foldersByProject[projectID, default: []].insert(path)
+        if stateByProject[projectID] == .loading { folderChangesDuringScan[projectID]?[path] = true }
+    }
+
+    func folders(for projectID: UUID) -> Set<String> {
+        foldersByProject[projectID] ?? []
     }
 
     func tree(for projectID: UUID) -> [KnowledgeTreeNode] {
-        KnowledgeTree.build(notes(for: projectID), extraFolders: createdFolders[projectID] ?? [])
+        KnowledgeTree.build(notes(for: projectID), extraFolders: folders(for: projectID))
+    }
+
+    /// `folders` senza `folder` e senza il suo sottoalbero.
+    static func removing(_ folder: String, from folders: Set<String>) -> Set<String> {
+        let prefix = folder + "/"
+        return folders.filter { $0 != folder && !$0.hasPrefix(prefix) }
     }
 
     func removeNote(id: String, in projectID: UUID) {
@@ -223,7 +258,8 @@ final class KnowledgeStore {
         notesByProject[projectID] = nil
         stateByProject[projectID] = nil
         truncatedProjects.remove(projectID)
-        createdFolders[projectID] = nil
+        foldersByProject[projectID] = nil
         changesDuringScan[projectID] = nil
+        folderChangesDuringScan[projectID] = nil
     }
 }

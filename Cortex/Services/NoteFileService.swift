@@ -41,6 +41,8 @@ enum NoteFileError: LocalizedError, Equatable {
     case alreadyExists(String)
     case invalidName
     case notFound(String)
+    /// Una cartella non può finire dentro sé stessa.
+    case invalidDestination
 
     var errorDescription: String? {
         switch self {
@@ -48,6 +50,7 @@ enum NoteFileError: LocalizedError, Equatable {
         case .alreadyExists(let name): "Esiste già un elemento chiamato «\(name)»."
         case .invalidName: "Il nome non è valido."
         case .notFound(let name): "«\(name)» non esiste più su disco."
+        case .invalidDestination: "Una cartella non può essere spostata dentro sé stessa."
         }
     }
 }

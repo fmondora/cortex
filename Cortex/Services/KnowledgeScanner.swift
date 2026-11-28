@@ -30,6 +30,10 @@ struct KnowledgeScanner: Sendable {
         var notes: [KnowledgeNote]
         /// `true` se la cartella contiene altre note oltre `maxNotes`, non lette.
         var isTruncated: Bool
+        /// Cartelle «della Knowledge» (percorsi relativi, `""` = la root stessa): quelle che non
+        /// contengono direttamente file visibili diversi dalle note. Compaiono nell'albero anche
+        /// vuote; le cartelle di codice o di immagini compaiono solo se contengono note.
+        var folders: Set<String> = []
     }
 
     /// - Parameter previous: metadati della scansione precedente; i file con stessa data di
@@ -58,13 +62,24 @@ struct KnowledgeScanner: Sendable {
         let cache = Dictionary(previous.map { ($0.relativePath, $0) }, uniquingKeysWith: { first, _ in first })
         var notes: [KnowledgeNote] = []
         var isTruncated = false
+        var directories: Set<String> = [""]
+        /// Cartelle con almeno un file visibile che non è una nota.
+        var cluttered: Set<String> = []
         while let url = enumerator.nextObject() as? URL {
             let values = try? url.resourceValues(forKeys: Set(keys))
+            let name = url.lastPathComponent
             if values?.isDirectory == true {
-                if excludedDirectories.contains(url.lastPathComponent) {
+                if excludedDirectories.contains(name) {
                     enumerator.skipDescendants()
+                } else if !name.hasPrefix(".") {
+                    directories.insert(Self.relativePath(of: url, under: resolvedRoot))
                 }
                 continue
+            }
+            if !name.hasPrefix("."), values?.isSymbolicLink != true,
+               !Self.markdownExtensions.contains(url.pathExtension.lowercased()) {
+                let parent = (Self.relativePath(of: url, under: resolvedRoot) as NSString).deletingLastPathComponent
+                cluttered.insert(parent)
             }
             guard let values = eligibleValues(of: url, values: values, resolvedRoot: containment) else { continue }
             if notes.count >= maxNotes {
@@ -78,7 +93,12 @@ struct KnowledgeScanner: Sendable {
         }
 
         let sorted = notes.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
-        return ScanResult(notes: sorted, isTruncated: isTruncated)
+        // Una cartella nascosta (.claude, .github…) non è una cartella della Knowledge, né lo è
+        // ciò che contiene: le sue note compaiono comunque, attraverso i loro percorsi.
+        let folders = directories.subtracting(cluttered).filter { path in
+            !path.split(separator: "/").contains { $0.hasPrefix(".") }
+        }
+        return ScanResult(notes: sorted, isTruncated: isTruncated, folders: folders)
     }
 
     static let resourceKeys: [URLResourceKey] = [

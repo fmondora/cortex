@@ -18,8 +18,8 @@ struct KnowledgeTreeNode: Identifiable, Hashable, Sendable {
 /// Costruzione e filtro dell'albero, funzioni pure (testate in `KnowledgeTreeTests`).
 enum KnowledgeTree {
     /// Albero dai metadati delle note (i loro percorsi relativi). Cartelle prima, poi note,
-    /// ordinamento naturale («nota 2» prima di «nota 10»). Le cartelle senza note non compaiono,
-    /// tranne quelle in `extraFolders` (appena create dall'utente).
+    /// ordinamento naturale («nota 2» prima di «nota 10»). Compaiono le cartelle che contengono
+    /// note e quelle in `extraFolders` (cartelle della Knowledge lette dal disco, anche vuote).
     static func build(_ notes: [KnowledgeNote], extraFolders: Set<String> = []) -> [KnowledgeTreeNode] {
         let root = Folder()
         for note in notes {

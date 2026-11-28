@@ -76,7 +76,7 @@ struct NoteDetailView: View {
             HStack(spacing: 8) {
                 Text(note.relativePath)
                 Text("·")
-                Text("modificata \(DateText.relative(note.modifiedAt))")
+                RelativeDateText(date: note.modifiedAt, prefix: "modificata ")
             }
             .font(.callout)
             .foregroundStyle(.secondary)

@@ -22,6 +22,10 @@ struct CortexCommands: Commands {
 
             Divider()
 
+            Button("Filtra note") { navigation.requestNoteFilterFocus() }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(navigation.selectedProjectID == nil)
+
             Button("Ricarica Knowledge") {
                 guard let project = projectStore.project(id: navigation.selectedProjectID) else { return }
                 Task { await knowledgeStore.refresh(project) }

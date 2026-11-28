@@ -80,13 +80,48 @@ struct StatusDot: View {
     }
 }
 
+/// Contatore a capsula (sostituisce `.badge` dove serve controllare l'accessibilità).
+struct CountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.caption.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(.quaternary.opacity(0.6), in: Capsule())
+            .accessibilityHidden(true)
+    }
+}
+
+/// Data relativa («3 minuti fa») che si aggiorna da sola una volta al minuto.
+/// `TimelineView` lavora solo finché la vista è a schermo: nelle List lazy, solo le righe visibili.
+struct RelativeDateText: View {
+    let date: Date
+    var prefix = ""
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            Text(prefix + DateText.relative(date, now: context.date))
+        }
+    }
+}
+
 /// Avviso che la vista mostra dati finti.
 struct StubNotice: View {
     var text = "Dati di esempio: questa sezione non è ancora collegata a Claude Code."
 
     var body: some View {
-        Label(text, systemImage: "hammer")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        Label {
+            Text(text)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "hammer")
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 }

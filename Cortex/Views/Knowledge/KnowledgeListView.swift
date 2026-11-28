@@ -7,12 +7,13 @@ struct KnowledgeListView: View {
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(ActivityStore.self) private var activityStore
     @Environment(NavigationModel.self) private var navigation
+    @FocusState private var filterFocused: Bool
 
     var body: some View {
         @Bindable var navigation = navigation
 
         VStack(spacing: 0) {
-            FilterField(text: $navigation.noteFilter, prompt: "Filtra note")
+            FilterField(text: $navigation.noteFilter, prompt: "Filtra note", isFocused: $filterFocused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
             Divider()
@@ -35,6 +36,15 @@ struct KnowledgeListView: View {
         .task(id: project.id) {
             await knowledgeStore.refresh(project)
         }
+        // ⌘F: la richiesta può arrivare prima che questa vista esista (da un'altra sezione).
+        .onAppear(perform: focusFilterIfRequested)
+        .onChange(of: navigation.pendingNoteFilterFocus) { focusFilterIfRequested() }
+    }
+
+    private func focusFilterIfRequested() {
+        guard navigation.consumeNoteFilterFocus() else { return }
+        // Al primo frame il campo non è ancora nella gerarchia delle viste: rimanda di un giro.
+        Task { @MainActor in filterFocused = true }
     }
 
     private var list: some View {
@@ -122,6 +132,7 @@ struct KnowledgeListView: View {
 private struct FilterField: View {
     @Binding var text: String
     let prompt: String
+    var isFocused: FocusState<Bool>.Binding
 
     var body: some View {
         HStack(spacing: 4) {
@@ -130,6 +141,8 @@ private struct FilterField: View {
                 .accessibilityHidden(true)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
+                .focused(isFocused)
+                .help("Filtra per titolo, percorso o tag (⌘F)")
                 .onExitCommand { text = "" }
             if !text.isEmpty {
                 Button {
@@ -186,13 +199,13 @@ private struct NoteRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(note.title)
-                .lineLimit(1)
+                .lineLimit(2)
             HStack(spacing: 6) {
                 Text(note.relativePath)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
-                Text(DateText.relative(note.modifiedAt))
+                RelativeDateText(date: note.modifiedAt)
                     .lineLimit(1)
             }
             .font(.caption)

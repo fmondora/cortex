@@ -29,7 +29,6 @@ struct ProjectSidebar: View {
                                 unresolvedAttentions: unresolved
                             )
                                 .tag(project.id)
-                                .badge(unresolved)
                                 .contextMenu { contextMenu(for: project) }
                         }
                     }
@@ -76,10 +75,33 @@ struct ProjectRow: View {
 
     var body: some View {
         let folderExists = project.folderExists
+        HStack(alignment: .top, spacing: 6) {
+            label(folderExists: folderExists)
+            Spacer(minLength: 0)
+            if unresolvedAttentions > 0 {
+                // Contatore disegnato a mano al posto di `.badge`: il badge nativo esponeva a
+                // VoiceOver un secondo valore («3») oltre alla label completa della riga.
+                CountBadge(count: unresolvedAttentions)
+                    .padding(.top, 1)
+            }
+        }
+        .padding(.vertical, 2)
+        .help(project.rootPath)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.accessibilityLabel(
+            name: project.name,
+            path: project.abbreviatedPath,
+            status: status,
+            unresolvedAttentions: unresolvedAttentions,
+            folderExists: folderExists
+        ))
+    }
+
+    private func label(folderExists: Bool) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 1) {
                 Text(project.name)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Text(project.abbreviatedPath)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -97,16 +119,6 @@ struct ProjectRow: View {
                     .help("La cartella non esiste più")
             }
         }
-        .padding(.vertical, 2)
-        .help(project.rootPath)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.accessibilityLabel(
-            name: project.name,
-            path: project.abbreviatedPath,
-            status: status,
-            unresolvedAttentions: unresolvedAttentions,
-            folderExists: folderExists
-        ))
     }
 
     /// Etichetta VoiceOver dell'intera riga:

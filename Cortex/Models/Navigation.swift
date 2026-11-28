@@ -57,4 +57,20 @@ final class NavigationModel {
     var detail: DetailItem?
     /// Testo del campo «Filtra note» nella colonna centrale.
     var noteFilter = ""
+    /// Richiesta di focus sul campo «Filtra note» (⌘F), consumata dalla lista Knowledge
+    /// quando è a schermo: può arrivare mentre si è in un'altra sezione.
+    var pendingNoteFilterFocus = false
+
+    /// ⌘F: passa a Knowledge e chiede il focus sul filtro.
+    func requestNoteFilterFocus() {
+        section = .knowledge
+        pendingNoteFilterFocus = true
+    }
+
+    /// Vero una sola volta per richiesta.
+    func consumeNoteFilterFocus() -> Bool {
+        guard pendingNoteFilterFocus else { return false }
+        pendingNoteFilterFocus = false
+        return true
+    }
 }

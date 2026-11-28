@@ -64,3 +64,16 @@ struct NoteFilterTests {
         #expect(KnowledgeNote.filter(notes, query: "nulla").isEmpty)
     }
 }
+
+@MainActor
+struct NoteFilterFocusTests {
+    @Test func commandFSwitchesToKnowledgeAndRequestsFocusOnce() {
+        let navigation = NavigationModel()
+        navigation.section = .attentions
+        navigation.requestNoteFilterFocus()
+
+        #expect(navigation.section == .knowledge)
+        #expect(navigation.consumeNoteFilterFocus())
+        #expect(!navigation.consumeNoteFilterFocus())
+    }
+}

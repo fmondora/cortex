@@ -65,9 +65,9 @@ private struct AttentionRow: View {
                 .foregroundStyle(attention.isResolved ? .secondary : attention.severity.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(attention.title)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .strikethrough(attention.isResolved, color: .secondary)
-                Text(DateText.relative(attention.createdAt))
+                RelativeDateText(date: attention.createdAt)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -59,10 +59,10 @@ private struct ConversationRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(conversation.title).lineLimit(1)
+                Text(conversation.title).lineLimit(2)
                 Spacer(minLength: 4)
                 if let date = conversation.updatedAt {
-                    Text(DateText.relative(date))
+                    RelativeDateText(date: date)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

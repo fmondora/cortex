@@ -20,9 +20,13 @@ struct SessionDetailView: View {
             Section("Tempi") {
                 LabeledContent("Avvio", value: DateText.dateTime(session.startedAt))
                 LabeledContent(session.status == .finished ? "Fine" : "Ultima attività") {
-                    Text(DateText.relative(session.lastActivityAt))
+                    RelativeDateText(date: session.lastActivityAt)
                 }
-                LabeledContent("Durata", value: durationText)
+                LabeledContent("Durata") {
+                    TimelineView(.everyMinute) { context in
+                        Text(DateText.duration(session.elapsed(now: context.date)))
+                    }
+                }
             }
             Section {
                 Text(session.summary.isEmpty ? "Nessun riepilogo." : session.summary)
@@ -35,10 +39,5 @@ struct SessionDetailView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(session.title)
-    }
-
-    private var durationText: String {
-        let end = session.status == .finished ? session.lastActivityAt : Date.now
-        return DateText.duration(end.timeIntervalSince(session.startedAt))
     }
 }

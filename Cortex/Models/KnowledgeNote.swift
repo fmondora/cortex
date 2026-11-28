@@ -26,6 +26,11 @@ struct KnowledgeNote: Identifiable, Hashable, Sendable {
         self.tags = tags
     }
 
+    /// Stessa nota sotto un altro percorso (sottoalbero riscandito a parte).
+    func moved(to relativePath: String) -> KnowledgeNote {
+        KnowledgeNote(title: title, relativePath: relativePath, modifiedAt: modifiedAt, fileSize: fileSize, tags: tags)
+    }
+
     var fileName: String { (relativePath as NSString).lastPathComponent }
     var fileStem: String { (fileName as NSString).deletingPathExtension }
     var folder: String {

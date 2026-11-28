@@ -41,6 +41,9 @@ final class NoteDocument {
     private(set) var saveState: SaveState = .saved
     /// Il file è cambiato su disco mentre c'erano modifiche locali: serve una decisione.
     private(set) var hasConflict = false
+    /// Il file è stato cancellato (o spostato) su disco mentre la nota era aperta. Il testo
+    /// resta nell'editor; si riscrive solo se l'utente sceglie «Ricrea il file».
+    private(set) var isMissingOnDisk = false
 
     /// Chiamato dopo ogni scrittura riuscita (per aggiornare i metadati nella lista).
     @ObservationIgnored var onSaved: (@MainActor (NoteDocument) -> Void)?
@@ -57,16 +60,18 @@ final class NoteDocument {
     @ObservationIgnored private var diskText = ""
     @ObservationIgnored private var diskData = Data()
     @ObservationIgnored private let autosave: Debouncer
-    @ObservationIgnored private var watcher: FileWatcher?
-    @ObservationIgnored private let watchesDisk: Bool
+
+    /// Percorsi relativi (alla root del progetto) i cui eventi riguardano questa nota: il
+    /// percorso stesso e, per un link simbolico, la destinazione. Il watcher del progetto
+    /// riaggancia la nota per percorso, non per descrittore: sopravvive a cancella+rinomina.
+    @ObservationIgnored private(set) var watchedRelativePaths: Set<String> = []
 
     init(
         url: URL,
         relativePath: String,
         projectID: UUID,
         projectRoot: URL? = nil,
-        autosave: Debouncer? = nil,
-        watchesDisk: Bool = true
+        autosave: Debouncer? = nil
     ) {
         self.url = url
         self.fileURL = url
@@ -75,7 +80,7 @@ final class NoteDocument {
         self.projectID = projectID
         // Autosalvataggio ~1 s dopo l'ultimo tasto; nei test si inietta un clock manuale.
         self.autosave = autosave ?? Debouncer(delay: .seconds(1))
-        self.watchesDisk = watchesDisk
+        watchedRelativePaths = [relativePath]
     }
 
     // MARK: - Caricamento
@@ -93,6 +98,9 @@ final class NoteDocument {
 
     func load() {
         fileURL = Self.writableTarget(of: url, projectRoot: projectRoot)
+        if fileURL != url, let root = projectRoot?.standardizedFileURL.resolvingSymlinksInPath() {
+            watchedRelativePaths.insert(KnowledgeScanner.relativePath(of: fileURL, under: root))
+        }
         do {
             let loaded = try NoteFileService.load(fileURL)
             apply(loaded)
@@ -101,7 +109,6 @@ final class NoteDocument {
             loadError = error.localizedDescription
         }
         isLoaded = true
-        startWatching()
     }
 
     private func apply(_ loaded: LoadedNote) {
@@ -113,6 +120,7 @@ final class NoteDocument {
         diskData = loaded.data
         saveState = .saved
         hasConflict = false
+        isMissingOnDisk = false
         loadError = nil
         revision += 1
     }
@@ -180,6 +188,8 @@ final class NoteDocument {
             return true
         }
         guard !hasConflict else { return false }
+        // File cancellato su disco: non lo si resuscita in silenzio (era forse voluto).
+        guard !isMissingOnDisk else { return false }
         return write(expected: fingerprint)
     }
 
@@ -199,11 +209,8 @@ final class NoteDocument {
             diskData = result.data
             saveState = .saved
             hasConflict = false
-            if result.didWrite {
-                // Il salvataggio atomico sostituisce il file: il watcher va riagganciato.
-                startWatching()
-                onSaved?(self)
-            }
+            isMissingOnDisk = false
+            if result.didWrite { onSaved?(self) }
             return true
         } catch NoteFileError.conflict {
             hasConflict = true
@@ -217,17 +224,71 @@ final class NoteDocument {
 
     // MARK: - Modifiche esterne
 
-    /// Il file è cambiato su disco (watcher, o chiamata esplicita).
+    /// Stato del file su disco rispetto all'ultimo contenuto letto o scritto da Cortex.
+    enum DiskObservation: Equatable {
+        case missing
+        /// Stessi byte: evento causato da una nostra scrittura, da un `touch`, o file ricreato identico.
+        case unchanged
+        case changed
+    }
+
+    /// Cosa fare con la nota aperta dopo un evento del filesystem.
+    enum DiskReaction: Equatable {
+        case none
+        /// Nessuna modifica locale (Lettura, o Modifica pulita): si ricarica in silenzio.
+        case reload
+        /// Modifiche locali non salvate: decide l'utente (Ricarica / Mantieni / Copia).
+        case conflict
+        /// File sparito: avviso discreto, il testo resta nell'editor.
+        case markMissing
+        /// Il file è tornato identico a prima (es. salvataggio atomico lento): via l'avviso.
+        case restored
+    }
+
+    /// Decisione pura, testabile senza filesystem. La modalità (Lettura/Modifica) non conta:
+    /// conta solo se ci sono modifiche locali non ancora su disco. Passando a Lettura si salva,
+    /// quindi in Lettura le modifiche in sospeso esistono solo se il salvataggio non è riuscito.
+    static func reaction(to observation: DiskObservation, hasUnsavedChanges: Bool, isMarkedMissing: Bool) -> DiskReaction {
+        switch observation {
+        case .missing: isMarkedMissing ? .none : .markMissing
+        case .unchanged: isMarkedMissing ? .restored : .none
+        case .changed: hasUnsavedChanges ? .conflict : .reload
+        }
+    }
+
+    func observeDisk() -> DiskObservation {
+        if let data = try? Data(contentsOf: fileURL) {
+            return NoteFingerprint(data: data) == fingerprint ? .unchanged : .changed
+        }
+        // Esiste ma non è leggibile (permessi, lock): meglio non fare nulla che dichiararlo sparito.
+        return FileManager.default.fileExists(atPath: fileURL.path) ? .unchanged : .missing
+    }
+
+    /// Il file potrebbe essere cambiato su disco (evento del watcher del progetto, o chiamata esplicita).
     func diskDidChange() {
-        let current = NoteFileService.fingerprint(of: fileURL)
-        // Evento causato dal nostro salvataggio, o file sparito (si ricrea al prossimo salvataggio).
-        guard let current, current != fingerprint else { return }
-        if hasUnsavedChanges {
+        switch Self.reaction(to: observeDisk(), hasUnsavedChanges: hasUnsavedChanges, isMarkedMissing: isMissingOnDisk) {
+        case .none:
+            break
+        case .markMissing:
+            isMissingOnDisk = true
+        case .restored:
+            isMissingOnDisk = false
+        case .reload:
+            isMissingOnDisk = false
+            reloadFromDisk()
+        case .conflict:
+            isMissingOnDisk = false
             autosave.cancel()
             hasConflict = true
-        } else {
-            reloadFromDisk()
         }
+    }
+
+    /// «Ricrea il file»: riscrive la nota cancellata con il testo attuale (anche la cartella).
+    @discardableResult
+    func recreateOnDisk() -> Bool {
+        syncFromEditor()
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return write(expected: nil)
     }
 
     /// «Ricarica da disco»: scarta le modifiche locali (l'editor si riallinea grazie a `revision`).
@@ -275,14 +336,15 @@ final class NoteDocument {
         var outcome = CloseOutcome.saved
         // `flush` non scrive se il testo è quello su disco: chiudere non tocca mai il file.
         if !flush() {
-            if let copy = try? NoteFileService.saveCopy(text, of: url, encoding: encoding) {
+            if isMissingOnDisk, !hasConflict, recreateOnDisk() {
+                // Cancellato fuori mentre c'erano modifiche: meglio ricrearlo che perderle.
+                outcome = .recreated
+            } else if let copy = try? NoteFileService.saveCopy(text, of: url, encoding: encoding) {
                 outcome = .recovered(copy)
             } else {
                 outcome = .lost
             }
         }
-        watcher?.stop()
-        watcher = nil
         textProvider = nil
         return outcome
     }
@@ -291,15 +353,9 @@ final class NoteDocument {
         case saved
         /// Modifiche salvate in una copia di recupero.
         case recovered(URL)
+        /// Il file era stato cancellato su disco: ricreato con le modifiche.
+        case recreated
         /// Né la nota né una copia sono scrivibili.
         case lost
-    }
-
-    private func startWatching() {
-        guard watchesDisk else { return }
-        if watcher == nil {
-            watcher = FileWatcher(url: fileURL) { [weak self] in self?.diskDidChange() }
-        }
-        watcher?.start()
     }
 }

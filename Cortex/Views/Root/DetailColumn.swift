@@ -6,6 +6,7 @@ struct DetailColumn: View {
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(ActivityStore.self) private var activityStore
     @Environment(NavigationModel.self) private var navigation
+    @Environment(NoteEditorModel.self) private var editor
 
     var body: some View {
         if let project = projectStore.project(id: navigation.selectedProjectID),
@@ -20,7 +21,8 @@ struct DetailColumn: View {
     private func content(for item: DetailItem, in project: Project) -> some View {
         switch item {
         case .note(let id):
-            if let note = knowledgeStore.note(id: id, in: project.id) {
+            // Una nota aperta cancellata su disco resta a schermo (con l'avviso) finché la si lascia.
+            if let note = knowledgeStore.note(id: id, in: project.id) ?? editor.openNote(id: id, in: project.id) {
                 NoteDetailView(note: note, project: project)
             } else {
                 missing

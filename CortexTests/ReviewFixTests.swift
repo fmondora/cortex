@@ -11,8 +11,7 @@ struct ReviewFixTests {
             relativePath: url.lastPathComponent,
             projectID: UUID(),
             projectRoot: root,
-            autosave: Debouncer(delay: .seconds(1), clock: ManualClock()),
-            watchesDisk: false
+            autosave: Debouncer(delay: .seconds(1), clock: ManualClock())
         )
         document.load()
         return document

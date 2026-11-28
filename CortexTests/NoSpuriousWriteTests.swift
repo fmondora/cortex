@@ -46,8 +46,7 @@ struct NoSpuriousWriteTests {
             url: url,
             relativePath: url.lastPathComponent,
             projectID: UUID(),
-            autosave: Debouncer(delay: .seconds(1), clock: clock),
-            watchesDisk: false
+            autosave: Debouncer(delay: .seconds(1), clock: clock)
         )
         document.load()
         return document
@@ -259,8 +258,7 @@ struct NoSpuriousWriteViewTests {
             url: url,
             relativePath: "Idee.md",
             projectID: UUID(),
-            autosave: Debouncer(delay: .seconds(1), clock: clock),
-            watchesDisk: false
+            autosave: Debouncer(delay: .seconds(1), clock: clock)
         )
         document.load()
         let writes = Counter()

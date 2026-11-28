@@ -56,8 +56,7 @@ struct NoteDocumentTests {
             url: url,
             relativePath: url.lastPathComponent,
             projectID: UUID(),
-            autosave: Debouncer(delay: .seconds(1), clock: clock),
-            watchesDisk: false
+            autosave: Debouncer(delay: .seconds(1), clock: clock)
         )
         document.load()
         return document

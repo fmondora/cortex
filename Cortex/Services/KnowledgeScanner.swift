@@ -42,9 +42,7 @@ struct KnowledgeScanner: Sendable {
         }
 
         let resolvedRoot = root.standardizedFileURL.resolvingSymlinksInPath()
-        let keys: [URLResourceKey] = [
-            .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey,
-        ]
+        let keys = Self.resourceKeys
         guard let enumerator = fileManager.enumerator(
             at: resolvedRoot,
             includingPropertiesForKeys: keys,
@@ -58,43 +56,76 @@ struct KnowledgeScanner: Sendable {
         var notes: [KnowledgeNote] = []
         var isTruncated = false
         while let url = enumerator.nextObject() as? URL {
-            var values = try? url.resourceValues(forKeys: Set(keys))
+            let values = try? url.resourceValues(forKeys: Set(keys))
             if values?.isDirectory == true {
                 if excludedDirectories.contains(url.lastPathComponent) {
                     enumerator.skipDescendants()
                 }
                 continue
             }
-            guard Self.markdownExtensions.contains(url.pathExtension.lowercased()) else { continue }
-            // Un .md symlink (es. CLAUDE.md -> AGENTS.md) conta, ma solo se punta a un file
-            // Markdown dentro il progetto: una cartella clonata non deve poter far leggere e
-            // mostrare file arbitrari dell'utente. Le cartelle symlink non vengono seguite (cicli).
-            if values?.isSymbolicLink == true {
-                let target = url.resolvingSymlinksInPath()
-                guard target.path.hasPrefix(resolvedRoot.path + "/"),
-                      Self.markdownExtensions.contains(target.pathExtension.lowercased())
-                else { continue }
-                values = try? target.resourceValues(forKeys: Set(keys))
-            }
-            guard values?.isRegularFile == true else { continue }
-            if let size = values?.fileSize, size > maxFileSize { continue }
+            guard let values = eligibleValues(of: url, values: values, resolvedRoot: resolvedRoot) else { continue }
             if notes.count >= maxNotes {
                 isTruncated = true
                 break
             }
             let relativePath = Self.relativePath(of: url, under: resolvedRoot)
-            let modifiedAt = values?.contentModificationDate ?? .distantPast
-            let size = values?.fileSize ?? 0
-            if let cached = cache[relativePath], cached.modifiedAt == modifiedAt, cached.fileSize == size {
-                notes.append(cached)
-                continue
+            if let note = note(at: url, relativePath: relativePath, values: values, cached: cache[relativePath]) {
+                notes.append(note)
             }
-            guard let head = Self.readPrefix(at: url, limit: metadataReadLimit) else { continue }
-            notes.append(Self.makeNote(relativePath: relativePath, content: head, modifiedAt: modifiedAt, fileSize: size))
         }
 
         let sorted = notes.sorted { $0.relativePath.localizedStandardCompare($1.relativePath) == .orderedAscending }
         return ScanResult(notes: sorted, isTruncated: isTruncated)
+    }
+
+    static let resourceKeys: [URLResourceKey] = [
+        .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey,
+    ]
+
+    /// Attributi del file se è una nota da mostrare, `nil` altrimenti. Un .md symlink
+    /// (es. CLAUDE.md -> AGENTS.md) conta, ma solo se punta a un file Markdown dentro il
+    /// progetto: una cartella clonata non deve poter far leggere e mostrare file arbitrari
+    /// dell'utente. Le cartelle symlink non vengono seguite (cicli).
+    func eligibleValues(of url: URL, values: URLResourceValues?, resolvedRoot: URL) -> URLResourceValues? {
+        guard Self.markdownExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+        var values = values
+        if values?.isSymbolicLink == true {
+            let target = url.resolvingSymlinksInPath()
+            guard target.path.hasPrefix(resolvedRoot.path + "/"),
+                  Self.markdownExtensions.contains(target.pathExtension.lowercased())
+            else { return nil }
+            values = try? target.resourceValues(forKeys: Set(Self.resourceKeys))
+        }
+        guard let values, values.isRegularFile == true else { return nil }
+        if let size = values.fileSize, size > maxFileSize { return nil }
+        return values
+    }
+
+    /// Metadati della nota; riusa `cached` se data di modifica e dimensione non sono cambiate.
+    private func note(at url: URL, relativePath: String, values: URLResourceValues, cached: KnowledgeNote?) -> KnowledgeNote? {
+        let modifiedAt = values.contentModificationDate ?? .distantPast
+        let size = values.fileSize ?? 0
+        if let cached, cached.modifiedAt == modifiedAt, cached.fileSize == size {
+            return cached
+        }
+        guard let head = Self.readPrefix(at: url, limit: metadataReadLimit) else { return nil }
+        return Self.makeNote(relativePath: relativePath, content: head, modifiedAt: modifiedAt, fileSize: size)
+    }
+
+    /// Un solo file dopo un evento del filesystem, con le stesse regole della scansione.
+    /// `nil` = non esiste più o non è (più) una nota da mostrare.
+    func note(atRelativePath relativePath: String, root: URL, cached: KnowledgeNote?) -> KnowledgeNote? {
+        let resolvedRoot = root.standardizedFileURL.resolvingSymlinksInPath()
+        let url = resolvedRoot.appendingPathComponent(relativePath)
+        let components = relativePath.split(separator: "/").dropLast()
+        guard !components.contains(where: { excludedDirectories.contains(String($0)) }),
+              let values = eligibleValues(
+                  of: url,
+                  values: try? url.resourceValues(forKeys: Set(Self.resourceKeys)),
+                  resolvedRoot: resolvedRoot
+              )
+        else { return nil }
+        return note(at: url, relativePath: relativePath, values: values, cached: cached)
     }
 
     /// UTF-8 se valido, poi Windows-1252, infine Latin-1 (che accetta qualunque sequenza di byte).

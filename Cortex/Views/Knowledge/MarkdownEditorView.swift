@@ -96,7 +96,8 @@ struct MarkdownEditorView: NSViewRepresentable {
             if self.document !== document {
                 bind(document)
             } else if document.revision != appliedRevision {
-                replaceText()
+                // Ricarica da disco della stessa nota: selezione e scorrimento restano dove sono.
+                replaceText(preservingPosition: true)
             }
             if palette != self.palette {
                 self.palette = palette
@@ -126,11 +127,23 @@ struct MarkdownEditorView: NSViewRepresentable {
             replaceText()
         }
 
-        private func replaceText() {
+        private func replaceText(preservingPosition: Bool = false) {
             guard let textView, let document else { return }
+            let selection = textView.selectedRange()
+            let clipView = textView.enclosingScrollView?.contentView
+            let origin = clipView?.bounds.origin
             isReplacingText = true
             textView.string = document.text
             highlightAll()
+            if preservingPosition {
+                let length = (textView.string as NSString).length
+                let location = min(selection.location, length)
+                textView.setSelectedRange(NSRange(location: location, length: min(selection.length, length - location)))
+                if let clipView, let origin {
+                    clipView.scroll(to: origin)
+                    textView.enclosingScrollView?.reflectScrolledClipView(clipView)
+                }
+            }
             textUndoManager.removeAllActions()
             appliedRevision = document.revision
             isReplacingText = false

@@ -126,6 +126,66 @@ final class KnowledgeStore {
         }
     }
 
+    // MARK: - Modifiche dal filesystem (FSEvents)
+
+    /// Applica un gruppo di modifiche viste dal watcher: rilegge solo i file e i sottoalberi
+    /// toccati. Le scritture di Cortex stesso non costano letture: data e dimensione coincidono
+    /// già con i metadati registrati dopo il salvataggio.
+    func apply(_ changes: ProjectChanges, in project: Project) async {
+        if changes.needsRescan {
+            await refresh(project)
+            return
+        }
+        for folder in changes.folders.sorted() {
+            await rescanFolder(folder, in: project)
+        }
+        for path in changes.files.sorted() {
+            refreshFile(path, in: project)
+        }
+    }
+
+    /// Inserisce, aggiorna o rimuove un solo file secondo lo stato su disco.
+    func refreshFile(_ relativePath: String, in project: Project) {
+        let cached = note(id: relativePath, in: project.id)
+        guard let note = scanner.note(atRelativePath: relativePath, root: project.rootURL, cached: cached) else {
+            if cached != nil { removeNote(id: relativePath, in: project.id) }
+            return
+        }
+        if note != cached { upsert(note, in: project.id) }
+    }
+
+    /// Riscandisce solo una cartella (creata, cancellata, rinominata, o eventi persi al suo interno).
+    func rescanFolder(_ folder: String, in project: Project) async {
+        let prefix = folder + "/"
+        let directory = project.rootURL.appendingPathComponent(folder, isDirectory: true)
+        let existing = notes(for: project.id).filter { $0.relativePath.hasPrefix(prefix) }
+        var isDirectory: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        // Una cartella link simbolico non viene seguita, come nella scansione completa.
+        let isSymlink = (try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+        var found: [KnowledgeNote] = []
+        if exists, !isSymlink {
+            let scanner = scanner
+            let previous = existing.map { $0.moved(to: String($0.relativePath.dropFirst(prefix.count))) }
+            let result = await Task.detached(priority: .userInitiated) {
+                try? scanner.scan(root: directory, previous: previous)
+            }.value
+            found = result?.notes.map { $0.moved(to: prefix + $0.relativePath) } ?? []
+        } else {
+            createdFolders[project.id] = createdFolders[project.id]?.filter { $0 != folder && !$0.hasPrefix(prefix) }
+        }
+        // Il progetto può essere stato rimosso nel frattempo.
+        guard stateByProject[project.id] != nil else { return }
+        let foundIDs = Set(found.map(\.id))
+        // Rilette dopo l'attesa: altre modifiche possono essere arrivate nel frattempo.
+        for note in notes(for: project.id) where note.relativePath.hasPrefix(prefix) && !foundIDs.contains(note.id) {
+            removeNote(id: note.id, in: project.id)
+        }
+        for note in found where note != self.note(id: note.id, in: project.id) {
+            upsert(note, in: project.id)
+        }
+    }
+
     func addCreatedFolder(_ path: String, in projectID: UUID) {
         createdFolders[projectID, default: []].insert(path)
     }

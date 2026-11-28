@@ -15,11 +15,18 @@ final class NoteEditorModel {
 
     var mode: Mode = .read {
         didSet {
-            // Passando a Lettura il testo dell'editor diventa quello renderizzato.
-            if mode == .read { document?.syncFromEditor() }
+            // Passando a Lettura il testo dell'editor diventa quello renderizzato e va su disco
+            // (solo se diverso): così in Lettura la nota coincide col file e si aggiorna da sola.
+            if mode == .read, oldValue != .read {
+                document?.syncFromEditor()
+                document?.save()
+            }
         }
     }
     private(set) var document: NoteDocument?
+    /// Metadati della nota aperta al momento dell'apertura: se il file sparisce dalla lista
+    /// (cancellato fuori da Cortex) il dettaglio resta visibile con il testo in editor.
+    private(set) var openedNote: KnowledgeNote?
     /// Avviso da mostrare quando chiudendo una nota non salvabile si è scritta una copia di recupero.
     var closeNotice: String?
 
@@ -65,6 +72,7 @@ final class NoteEditorModel {
         }
         document.load()
         self.document = document
+        openedNote = knowledge.note(id: relativePath, in: project.id)
         let folder = (relativePath as NSString).deletingLastPathComponent
         onRecovered = { [weak knowledge] copy in
             knowledge?.reloadMetadata(relativePath: KnowledgeActions.join(folder, copy.lastPathComponent), in: project)
@@ -79,6 +87,9 @@ final class NoteEditorModel {
         switch document.close() {
         case .saved:
             break
+        case .recreated:
+            onRecovered?(document.url)
+            closeNotice = "«\(name)» era stata cancellata su disco: è stata ricreata con le tue modifiche."
         case .recovered(let copy):
             onRecovered?(copy)
             closeNotice = "«\(name)» non è stata salvata (conflitto o disco non scrivibile): le tue modifiche sono in «\(copy.lastPathComponent)»."
@@ -86,6 +97,12 @@ final class NoteEditorModel {
             closeNotice = "«\(name)» non è stata salvata e non è stato possibile scrivere una copia di recupero."
         }
         self.document = nil
+        openedNote = nil
+    }
+
+    /// La nota aperta, anche se il suo file non è più nella lista.
+    func openNote(id: String, in projectID: UUID) -> KnowledgeNote? {
+        isOpen(id, in: projectID) ? openedNote ?? KnowledgeScanner.makeNote(relativePath: id, content: document?.text ?? "", modifiedAt: .distantPast) : nil
     }
 
     func saveNow() {

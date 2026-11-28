@@ -37,6 +37,11 @@ struct NoteDetailView: View {
         @Bindable var editor = editor
 
         content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let document, document.isMissingOnDisk {
+                    missingBanner(document)
+                }
+            }
             // Il corpo della nota si legge solo adesso, all'apertura.
             .task(id: note.id) {
                 editor.open(note.id, in: project, knowledge: knowledgeStore)
@@ -217,6 +222,30 @@ struct NoteDetailView: View {
                 }
             }
         }
+    }
+
+    /// Avviso discreto: il file è sparito, il testo no. Si ricrea solo su richiesta.
+    private func missingBanner(_ document: NoteDocument) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(tokens.colors.danger.style())
+                .accessibilityHidden(true)
+            Text("Il file non esiste più su disco")
+                .themedForeground(\.ink)
+            Spacer(minLength: 8)
+            Button("Ricrea il file") {
+                if !document.recreateOnDisk() {
+                    navigation.actionError = "Non è stato possibile ricreare «\(note.fileName)»."
+                }
+            }
+            .help("Riscrive «\(note.relativePath)» con il testo attuale")
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
     }
 
     private func saveAsCopy() {

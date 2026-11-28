@@ -5,6 +5,14 @@ struct RootView: View {
     @Environment(ActivityStore.self) private var activityStore
     @Environment(NavigationModel.self) private var navigation
     @Environment(ThemeStore.self) private var themeStore
+    @Environment(KnowledgeStore.self) private var knowledgeStore
+    @Environment(NoteEditorModel.self) private var editor
+    /// Watcher FSEvents del solo progetto selezionato.
+    @State private var fileMonitor = ProjectFileMonitor()
+
+    private var selectedProject: Project? {
+        projectStore.project(id: navigation.selectedProjectID)
+    }
 
     private var tokens: DesignTokens {
         themeStore.tokens(for: projectStore.project(id: navigation.selectedProjectID))
@@ -40,6 +48,11 @@ struct RootView: View {
             }
         }
         .onChange(of: navigation.selectedProjectID) { navigation.detail = nil }
+        // Avviato alla selezione, fermato al cambio progetto o alla rimozione.
+        .onChange(of: selectedProject.map { "\($0.id)|\($0.rootPath)" }, initial: true) {
+            fileMonitor.watch(selectedProject, knowledge: knowledgeStore, editor: editor)
+        }
+        .onDisappear { fileMonitor.stop() }
         .onChange(of: navigation.section) { navigation.detail = nil }
         .alert(
             "Errore",

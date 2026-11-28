@@ -13,9 +13,11 @@ Cortex/
   Models/                Project, KnowledgeNote (solo metadati), NoteDocument (nota aperta), ProjectStatus,
                          MCPServer, AgentSession, Conversation, Attention, navigazione
   Stores/                ProjectStore (JSON), KnowledgeStore (metadati note), NoteEditorModel (nota aperta,
-                         Lettura/Modifica), ActivityStore (stub in memoria)
+                         Lettura/Modifica), ProjectFileMonitor (watcher del progetto selezionato),
+                         ActivityStore (stub in memoria)
   Services/              KnowledgeScanner, NoteParser (wikilink/tag), NoteFileService (lettura/scrittura atomica,
-                         conflitti, nomi univoci), Debouncer, FileWatcher (DispatchSource), MarkdownHighlighter,
+                         conflitti, nomi univoci), Debouncer, ProjectWatcher (FSEvents + filtro eventi puro),
+                         MarkdownHighlighter,
                          KnowledgeTree (albero cartelle, funzione pura), MarkdownBlockParser, MarkdownInline,
                          DateText (date in it_IT), FolderPicker, StubData
   Theme/                 DesignTokens (token Codable, colori hex/system, tipografia, spaziature, raggi),
@@ -32,7 +34,9 @@ Cortex/
     Common/              componenti condivisi a token (pill, chip tag, badge, pallini, intestazioni)
 CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche lettura lazy), NoteParser,
                          MarkdownBlockParser, NoteFileService, NoteDocument (autosave, conflitti), Debouncer
-                         (clock manuale), MarkdownHighlighter, ProjectStatus, DateText, navigazione
+                         (clock manuale), MarkdownHighlighter, ProjectStatus, DateText, navigazione, nessuna
+                         scrittura spuria (anche con NSTextView vero), filtro eventi FSEvents, decisioni sulla
+                         nota aperta, monitor con watcher finto e con FSEventStream vero
 ```
 
 ## Build e test
@@ -65,8 +69,9 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 - **Progetti**: aggiunta con NSOpenPanel (anche più cartelle insieme), rimozione dalla lista senza toccare il disco, persistenza in `~/Library/Application Support/Cortex/projects.json`. Un file illeggibile viene rinominato `projects.corrupt-<timestamp>.json` invece di essere sovrascritto.
 - **Knowledge**: scansione ricorsiva dei `.md`/`.markdown` (ignora `.git`, `node_modules`, `.obsidian` a qualunque profondità), titolo da frontmatter → H1 → nome file, `[[wikilink]]` e `#tag` stile Obsidian (anche `tags:` nel frontmatter), rendering Markdown a blocchi con wikilink cliccabili tra note.
 - **Cartelle**: la lista note è un albero espandibile che rispecchia le cartelle del progetto (stesse esclusioni). Cartelle prima, poi note, in ordine naturale; ogni cartella mostra quante note contiene, sottocartelle comprese. Le cartelle senza note non compaiono, tranne quelle appena create. Il filtro lavora sull'albero: restano solo le cartelle con risultati, aperte; svuotandolo torna l'espansione di prima. Nuova nota / nuova cartella dal menu contestuale di una cartella, dal pulsante in toolbar (menu «Nuovo») o dal menu File. La sezione MCP resta sotto l'albero.
-- **Editor**: ogni nota si apre in Lettura o Modifica (toggle in toolbar, ⌘E), sempre dentro Cortex. L'editor è un `NSTextView` monospaziato con undo di sistema ed evidenziazione di heading, `[[wikilink]]`, `#tag` (stesse regole di `NoteParser`) e codice inline; a ogni tasto viene ricolorato solo il paragrafo modificato. Autosalvataggio 1 s dopo l'ultimo tasto (un'unica attesa, nessun timer ricorrente), ⌘S per salvare subito, salvataggio anche cambiando nota e uscendo dall'app; se in quel momento la nota non si può salvare (conflitto aperto, disco non scrivibile) le modifiche finiscono in una copia di recupero «Nome (copia).md» e Cortex lo segnala. Una nota che è un link simbolico (es. `CLAUDE.md → AGENTS.md`) si salva sulla destinazione: il link resta un link. Scrittura atomica nella codifica originale del file (UTF-8 per i file nuovi; se il testo non è rappresentabile, ad esempio un'emoji in un file Windows-1252, si passa a UTF-8). Indicatore «Modificata/Salvata» in toolbar.
-- **Conflitti**: la nota aperta (solo quella) è osservata con un `DispatchSource` sul file; in più l'impronta SHA-256 del contenuto viene confrontata a ogni salvataggio. Se il file cambia fuori da Cortex e non ci sono modifiche locali la nota si ricarica da sola; se ci sono, Cortex non sovrascrive e chiede: «Ricarica da disco», «Mantieni la mia versione (sovrascrivi)» o «Salva come copia» («Nome (copia).md»).
+- **Editor**: ogni nota si apre in Lettura o Modifica (toggle in toolbar, ⌘E), sempre dentro Cortex. L'editor è un `NSTextView` monospaziato con undo di sistema ed evidenziazione di heading, `[[wikilink]]`, `#tag` (stesse regole di `NoteParser`) e codice inline; a ogni tasto viene ricolorato solo il paragrafo modificato. Autosalvataggio 1 s dopo l'ultimo tasto (un'unica attesa, nessun timer ricorrente), ⌘S per salvare subito, salvataggio anche cambiando nota e uscendo dall'app; se in quel momento la nota non si può salvare (conflitto aperto, disco non scrivibile) le modifiche finiscono in una copia di recupero «Nome (copia).md» e Cortex lo segnala. Una nota che è un link simbolico (es. `CLAUDE.md → AGENTS.md`) si salva sulla destinazione: il link resta un link. Scrittura atomica nella codifica originale del file (UTF-8 per i file nuovi; se il testo non è rappresentabile, ad esempio un'emoji in un file Windows-1252, si passa a UTF-8). Indicatore «Modificata/Salvata» in toolbar. **Si scrive su disco solo se il testo, ricodificato, è diverso byte per byte dall'ultimo contenuto letto o scritto**: aprire, sfogliare, passare fra Lettura e Modifica, chiudere, o modificare e poi annullare non toccano il file (né mtime né inode); un file mai modificato non subisce normalizzazioni (fine riga CRLF/CR, BOM, codifica Latin-1, newline finale). Passando a Lettura le modifiche si salvano subito.
+- **Aggiornamento automatico dal disco**: un solo `FSEventStream` (eventi per file, latenza 0,4 s per coalescere i salvataggi atomici) sulla root del **progetto selezionato**, avviato alla selezione e fermato al cambio di progetto o alla rimozione. Ignora `.git`, `node_modules`, `.obsidian` e i file temporanei (non `.md`) dei salvataggi atomici. La lista si aggiorna su creazione, modifica, cancellazione, rinomina e spostamento di file e cartelle (titoli, tag e conteggi delle cartelle compresi) rileggendo solo i file toccati e, per gli eventi di cartella, solo quel sottoalbero; le scritture di Cortex stesso non costano letture (data e dimensione coincidono già). Eventi persi dal kernel → scansione completa con cache.
+- **Nota aperta e conflitti**: la nota è agganciata per percorso, non per descrittore: cancella+rinomina, file temporanei e file ricreati dopo secondi non la staccano. In Lettura, o in Modifica senza modifiche locali, si ricarica da sola (in Modifica restano selezione e scorrimento, per quanto possibile). Con modifiche locali non salvate Cortex non sovrascrive e chiede: «Ricarica da disco», «Mantieni la mia versione (sovrascrivi)» o «Salva come copia» («Nome (copia).md»). L'impronta SHA-256 del contenuto viene confrontata anche a ogni salvataggio; un evento causato da una scrittura di Cortex (stessi byte) viene scartato. Se il file aperto viene cancellato compare un avviso discreto «Il file non esiste più su disco» con «Ricrea il file»: il testo resta nell'editor e l'autosalvataggio non lo ricrea da solo; chiudendo la nota con modifiche non salvate il file viene ricreato (e Cortex lo segnala) per non perderle.
 - **Nuova nota / Rinomina**: ⌘N chiede il titolo e crea «Titolo.md» con il titolo come H1 (nomi univoci: «Senza titolo.md», «Senza titolo 2.md»…). «Rinomina nota…» (menu File o toolbar della nota) cambia il nome del file e aggiorna la selezione. **I wikilink delle altre note che puntavano al vecchio nome non vengono riscritti.**
 
 ## Cosa è stub
@@ -92,12 +97,14 @@ I file JSON contengono solo token: nessuna immagine, font, logo o altro asset.
 
 - Nessuna dipendenza esterna, nessuna WebView: solo SwiftUI e AppKit. Nessun asset nel bundle (i temi sono due JSON di ~2 KB).
 - La scansione della Knowledge legge per ogni file solo i primi 16 KB (titolo e tag) e riusa i metadati dei file con stessa data e dimensione: il corpo completo si legge solo quando si apre la nota, e in memoria c'è il contenuto di una sola nota alla volta.
-- Nessun polling: l'unico osservatore del filesystem è il `DispatchSource` sulla nota aperta, fermato quando la si chiude. Le date relative si aggiornano con `TimelineView` una volta al minuto, solo per le righe a schermo.
+- Nessun polling né timer ricorrenti: l'unico osservatore del filesystem è l'`FSEventStream` del progetto selezionato (uno solo, fermato al cambio di progetto). Gli altri progetti si rileggono quando li si seleziona. Le date relative si aggiornano con `TimelineView` una volta al minuto, solo per le righe a schermo.
 
 ## Limiti noti
 
 - Il filtro e i chip dei tag nella lista usano i tag dei primi 16 KB del file; il dettaglio della nota mostra tutti i tag (calcolati sul contenuto completo all'apertura).
-- Se la nota aperta viene cancellata e ricreata dopo più di 0,3 s, l'osservazione del file si ferma: il conflitto viene comunque rilevato al salvataggio (impronta SHA-256). Il salvataggio atomico non conserva i tag del Finder né gli hard link.
+- Il watcher è attivo solo sul progetto selezionato: gli altri progetti mostrano lo stato dell'ultima scansione finché non li si seleziona.
+- Una nota aperta rinominata o spostata fuori da Cortex risulta «non più su disco» (gli eventi di rinomina di FSEvents non dicono in modo affidabile dove è finita): la nuova posizione compare comunque nella lista. Per una nota link simbolico (es. `CLAUDE.md → AGENTS.md`) la lista aggiorna titolo e tag del link solo alla scansione successiva quando cambia la destinazione; la nota aperta invece si aggiorna subito.
+- Il salvataggio atomico non conserva i tag del Finder né gli hard link.
 - L'evidenziazione dell'editor lavora riga per riga: le righe dentro un blocco di codice recintato non vengono distinte.
 - Il tema si applica ai componenti elencati sopra, non a ogni testo: liste e controlli nativi restano nello stile di sistema. Nel corpo della nota in Lettura i link usano `accent`, i chip dei wikilink e l'editor `wikilinkForeground`.
 - Rinominare una nota non aggiorna i wikilink delle altre note. Cartelle e note non si possono ancora spostare né cancellare da Cortex.
@@ -106,4 +113,4 @@ I file JSON contengono solo token: nessuna immagine, font, logo o altro asset.
 - Renderer Markdown minimale: tabelle mostrate monospaziate; niente immagini, HTML o codice indentato di 4 spazi; gli a capo singoli restano a capo (come Obsidian di default). Gli embed `![[…]]` diventano link.
 - La scansione si ferma a 5.000 note: in quel caso la lista Knowledge mostra in cima l'avviso «Mostrate le prime 5.000 note: la cartella ne contiene altre». I file oltre 2 MB vengono saltati.
 - Lo stato «cartella mancante» nella sidebar legge il disco a ogni render: su share di rete scollegate può rallentare.
-- Le note vengono rilette quando si seleziona il progetto o con ⌘R, non in automatico quando i file cambiano.
+- Le note vengono rilette per intero (con cache) quando si seleziona il progetto o con ⌘R; mentre il progetto è selezionato si aggiornano da sole.

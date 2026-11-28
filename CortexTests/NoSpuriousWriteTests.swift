@@ -149,7 +149,7 @@ struct NoSpuriousWriteTests {
         #expect(try FileSnapshot(url) == before)
     }
 
-    @Test func revertedTextResolvesAConflictWithoutWriting() throws {
+    @Test func revertedTextDuringAConflictWritesNothing() throws {
         let temp = try TemporaryDirectory()
         let url = try temp.write("nota.md", "originale")
         let document = makeDocument(url, clock: ManualClock())
@@ -158,11 +158,13 @@ struct NoSpuriousWriteTests {
         #expect(!document.save())
         #expect(document.hasConflict)
 
-        // L'utente annulla la sua modifica: niente da difendere, vale il disco.
+        // L'utente annulla la sua modifica: il testo esterno entra solo con «Ricarica».
         document.edit("originale")
-        #expect(document.save())
-        #expect(!document.hasConflict)
-        #expect(document.text == "esterna")
+        #expect(!document.save())
+        #expect(document.hasConflict)
+        #expect(document.text == "originale")
+        #expect(try String(contentsOf: url, encoding: .utf8) == "esterna")
+        #expect(document.close() == .saved)
         #expect(try String(contentsOf: url, encoding: .utf8) == "esterna")
     }
 }

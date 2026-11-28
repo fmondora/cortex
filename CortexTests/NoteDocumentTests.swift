@@ -154,7 +154,10 @@ struct NoteDocumentTests {
 
         let copy = try document.saveAsCopy()
         #expect(try String(contentsOf: copy, encoding: .utf8) == "mia")
-        #expect(document.text == "esterna")
+        #expect(try String(contentsOf: url, encoding: .utf8) == "esterna")
+        // La nota aperta diventa la copia: il testo locale resta dov'è.
+        #expect(document.text == "mia")
+        #expect(document.relativePath == "nota (copia).md")
         #expect(!document.hasConflict)
     }
 }

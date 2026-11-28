@@ -251,10 +251,9 @@ struct NoteDetailView: View {
     private func saveAsCopy() {
         guard let document else { return }
         do {
-            let copy = try document.saveAsCopy()
-            let relativePath = KnowledgeActions.join(note.folder, copy.lastPathComponent)
-            knowledgeStore.reloadMetadata(relativePath: relativePath, in: project)
-            navigation.detail = .note(relativePath)
+            // La nota aperta diventa la copia, con l'editor intatto: la si seleziona.
+            _ = try document.saveAsCopy()
+            navigation.detail = .note(document.relativePath)
         } catch {
             navigation.actionError = error.localizedDescription
         }

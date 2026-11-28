@@ -1,6 +1,17 @@
 import Foundation
 import Observation
 
+/// Il testo vivo di una nota aperta in un editor. Il documento non ne tiene una copia a ogni
+/// tasto: lo legge da qui quando serve, e chiede di sostituirlo solo quando è sicuro.
+@MainActor
+protocol NoteTextBuffer: AnyObject {
+    /// Testo nell'editor; `nil` se l'editor non c'è più (vale allora il testo del documento).
+    var bufferText: String? { get }
+    /// Sostituisce il testo dell'editor (ricarica da disco), conservando se possibile
+    /// selezione e scorrimento. Chiamato in modo sincrono: nessun tasto cade nel mezzo.
+    func replaceBuffer(with text: String)
+}
+
 /// La nota aperta: contenuto caricato su richiesta, autosalvataggio con debounce,
 /// rilevamento dei conflitti con le modifiche fatte fuori da Cortex.
 ///
@@ -26,15 +37,14 @@ final class NoteDocument {
     @ObservationIgnored private let projectRoot: URL?
 
     /// Testo noto al documento. Mentre l'editor è aperto il testo «vivo» sta nell'editor
-    /// (`textProvider`) e si copia qui solo quando serve (salvataggio, passaggio a Lettura):
+    /// (`buffer`) e si copia qui solo quando serve (salvataggio, passaggio a Lettura):
     /// niente copie di tutta la nota a ogni tasto.
     private(set) var text = "" {
         didSet { textVersion += 1 }
     }
     /// Cresce a ogni cambio di `text` (anche dall'editor): chiave per ri-parsare la Lettura.
     private(set) var textVersion = 0
-    /// Cresce quando il testo viene sostituito da fuori dall'editor (caricamento, ricarica):
-    /// l'editor lo usa per sapere quando rimpiazzare il proprio contenuto.
+    /// Cresce quando il testo viene sostituito dal disco (caricamento, ricarica).
     private(set) var revision = 0
     private(set) var isLoaded = false
     private(set) var loadError: String?
@@ -48,13 +58,13 @@ final class NoteDocument {
 
     /// Chiamato dopo ogni scrittura riuscita (per aggiornare i metadati nella lista).
     @ObservationIgnored var onSaved: (@MainActor (NoteDocument) -> Void)?
-    /// Testo vivo dell'editor; `nil` se l'editor non c'è più o non ha ancora applicato l'ultima
-    /// `revision` (in quel caso vale il testo del documento, non quello vecchio della vista).
-    @ObservationIgnored var textProvider: (@MainActor () -> String?)?
-    /// L'editor sostituisce subito il proprio testo quando il documento viene ricaricato,
-    /// senza aspettare il prossimo aggiornamento di SwiftUI: un tasto in quel frame non va
-    /// perso contro il testo nuovo (finirebbe nel vecchio, poi sovrascritto).
-    @ObservationIgnored var onTextReplaced: (@MainActor () -> Void)?
+    /// Chiamato quando la nota cambia percorso (salvata come copia, rinominata fuori da Cortex),
+    /// con il percorso relativo precedente.
+    @ObservationIgnored var onMoved: (@MainActor (NoteDocument, String) -> Void)?
+    /// L'editor che possiede il testo vivo. Uno solo: chi si aggancia sostituisce il
+    /// precedente, e solo il proprietario attuale può sganciarsi (un editor vecchio smontato
+    /// dopo quello nuovo non deve lasciare il documento cieco sul testo digitato).
+    @ObservationIgnored private weak var buffer: NoteTextBuffer?
 
     @ObservationIgnored private var encoding: String.Encoding = .utf8
     @ObservationIgnored private var hasBOM = false
@@ -102,10 +112,7 @@ final class NoteDocument {
     }
 
     func load() {
-        fileURL = Self.writableTarget(of: url, projectRoot: projectRoot)
-        if fileURL != url, let root = projectRoot?.standardizedFileURL.resolvingSymlinksInPath() {
-            watchedRelativePaths.insert(KnowledgeScanner.relativePath(of: fileURL, under: root))
-        }
+        resolveFileURL()
         do {
             let loaded = try NoteFileService.load(fileURL)
             apply(loaded)
@@ -116,30 +123,68 @@ final class NoteDocument {
         isLoaded = true
     }
 
+    /// File reale da usare per `url` e percorsi da osservare (vedi `writableTarget`).
+    private func resolveFileURL() {
+        fileURL = Self.writableTarget(of: url, projectRoot: projectRoot)
+        watchedRelativePaths = [relativePath]
+        if fileURL != url, let root = projectRoot?.standardizedFileURL.resolvingSymlinksInPath() {
+            watchedRelativePaths.insert(KnowledgeScanner.relativePath(of: fileURL, under: root))
+        }
+    }
+
+    /// Unico punto in cui il contenuto del disco entra nel documento *e* nell'editor.
+    /// Chi lo chiama ha già deciso che si può (nessuna modifica locale, o scelta dell'utente).
     private func apply(_ loaded: LoadedNote) {
+        adoptDiskBase(loaded)
         text = loaded.text
-        encoding = loaded.encoding
-        hasBOM = loaded.hasBOM
-        fingerprint = loaded.fingerprint
-        diskText = loaded.text
-        diskData = loaded.data
         saveState = .saved
         hasConflict = false
         isMissingOnDisk = false
         loadError = nil
         revision += 1
-        onTextReplaced?()
+        buffer?.replaceBuffer(with: loaded.text)
+    }
+
+    /// Il contenuto su disco diventa la base dei confronti, senza toccare il testo.
+    private func adoptDiskBase(_ loaded: LoadedNote) {
+        encoding = loaded.encoding
+        hasBOM = loaded.hasBOM
+        fingerprint = loaded.fingerprint
+        diskText = loaded.text
+        diskData = loaded.data
     }
 
     /// Testo attuale, compreso quello non ancora copiato dall'editor.
     var currentText: String {
-        textProvider?() ?? text
+        buffer?.bufferText ?? text
     }
 
     /// Copia nel documento il testo dell'editor (es. prima di passare a Lettura).
     func syncFromEditor() {
-        guard let live = textProvider?() else { return }
+        guard let live = buffer?.bufferText else { return }
         if live != text { text = live }
+    }
+
+    // MARK: - Editor
+
+    /// Aggancia l'editor che da ora possiede il testo vivo. Restituisce il testo da mostrare:
+    /// quello vivo dell'editor precedente, se c'è ancora (SwiftUI può creare il nuovo prima di
+    /// smontare il vecchio), così nessun tasto va perso nel passaggio.
+    func attach(_ buffer: NoteTextBuffer) -> String {
+        syncFromEditor()
+        self.buffer = buffer
+        return text
+    }
+
+    /// Sgancia l'editor, solo se è ancora lui il proprietario; il suo testo torna al documento.
+    func detach(_ buffer: NoteTextBuffer) {
+        guard self.buffer === buffer else { return }
+        syncFromEditor()
+        self.buffer = nil
+    }
+
+    func isAttached(_ buffer: NoteTextBuffer) -> Bool {
+        self.buffer === buffer
     }
 
     // MARK: - Modifica e salvataggio
@@ -157,7 +202,7 @@ final class NoteDocument {
         differsFromDisk(currentText)
     }
 
-    /// L'editor segnala una modifica; il testo lo legge da `textProvider` quando serve.
+    /// L'editor segnala una modifica; il testo lo legge dal `buffer` quando serve.
     func markEdited() {
         saveState = .modified
         scheduleAutosave()
@@ -178,22 +223,18 @@ final class NoteDocument {
         await autosave.waitUntilIdle()
     }
 
-    /// Salva se il testo è diverso da quello su disco. Con un conflitto aperto non scrive
-    /// (serve una scelta). Testo tornato identico (es. modifica e annulla): niente scrittura.
+    /// Salva se il testo è diverso da quello su disco. Testo tornato identico (es. modifica e
+    /// annulla): niente scrittura. Con un conflitto aperto non fa nulla, né sul disco né
+    /// sull'editor: decide l'utente (Ricarica / Mantieni / Copia).
     @discardableResult
     func save() -> Bool {
         autosave.cancel()
         syncFromEditor()
+        guard !hasConflict else { return false }
         guard differsFromDisk(text) else {
-            if hasConflict {
-                // Niente di locale da difendere: vale la versione su disco.
-                reloadFromDisk()
-            } else if saveState != .saved {
-                saveState = .saved
-            }
+            if saveState != .saved { saveState = .saved }
             return true
         }
-        guard !hasConflict else { return false }
         // File cancellato su disco: non lo si resuscita in silenzio (era forse voluto).
         guard !isMissingOnDisk else { return false }
         return write(expected: fingerprint)
@@ -276,7 +317,21 @@ final class NoteDocument {
 
     /// Il file potrebbe essere cambiato su disco (evento del watcher del progetto, o chiamata esplicita).
     func diskDidChange() {
-        switch Self.reaction(to: observeDisk(), hasUnsavedChanges: hasUnsavedChanges, isMarkedMissing: isMissingOnDisk) {
+        let observation = observeDisk()
+        if hasConflict {
+            // Conflitto aperto: il disco può cambiare ancora, ma editor e file restano come
+            // sono finché l'utente non sceglie. Se il file torna com'era, il conflitto non c'è più.
+            switch observation {
+            case .missing: isMissingOnDisk = true
+            case .changed: isMissingOnDisk = false
+            case .unchanged:
+                isMissingOnDisk = false
+                hasConflict = false
+                if hasUnsavedChanges { scheduleAutosave() }
+            }
+            return
+        }
+        switch Self.reaction(to: observation, hasUnsavedChanges: hasUnsavedChanges, isMarkedMissing: isMissingOnDisk) {
         case .none:
             break
         case .markMissing:
@@ -285,12 +340,35 @@ final class NoteDocument {
             isMissingOnDisk = false
         case .reload:
             isMissingOnDisk = false
-            reloadFromDisk()
+            reloadIfClean()
         case .conflict:
             isMissingOnDisk = false
-            autosave.cancel()
-            hasConflict = true
+            enterConflict()
         }
+    }
+
+    private func enterConflict() {
+        autosave.cancel()
+        hasConflict = true
+    }
+
+    /// Ricarica silenziosa: il testo vivo si controlla *adesso*, nell'istante in cui si
+    /// sostituirebbe, non prima. Se nel frattempo c'è una modifica locale è un conflitto.
+    private func reloadIfClean() {
+        let loaded: LoadedNote
+        do {
+            loaded = try NoteFileService.load(fileURL)
+        } catch {
+            saveState = .failed(error.localizedDescription)
+            return
+        }
+        guard !hasUnsavedChanges else {
+            enterConflict()
+            return
+        }
+        autosave.cancel()
+        apply(loaded)
+        onSaved?(self)
     }
 
     /// «Ricrea il file»: riscrive la nota cancellata con il testo attuale (anche la cartella).
@@ -301,7 +379,7 @@ final class NoteDocument {
         return write(expected: nil)
     }
 
-    /// «Ricarica da disco»: scarta le modifiche locali (l'editor si riallinea grazie a `revision`).
+    /// «Ricarica da disco»: scelta dell'utente, scarta le modifiche locali e riallinea l'editor.
     func reloadFromDisk() {
         autosave.cancel()
         do {
@@ -314,25 +392,41 @@ final class NoteDocument {
         }
     }
 
-    /// «Mantieni la mia versione (sovrascrivi)».
+    /// «Mantieni la mia versione (sovrascrivi)»: l'editor resta com'è, il file riceve il testo locale.
     @discardableResult
     func overwriteWithMine() -> Bool {
         write(expected: nil)
     }
 
-    /// «Salva come copia»: il testo locale va in «Nome (copia).md», la nota torna come su disco.
+    /// «Salva come copia»: il testo locale va in «Nome (copia).md» e la nota aperta diventa la
+    /// copia, con l'editor intatto (testo, selezione, undo). L'originale resta com'è su disco.
     func saveAsCopy() throws -> URL {
         syncFromEditor()
         do {
             // Accanto alla nota come la vede l'utente (anche se è un link simbolico).
             let copy = try NoteFileService.saveCopy(text, of: url, encoding: encoding)
-            reloadFromDisk()
+            let loaded = try NoteFileService.load(copy)
+            let folder = (relativePath as NSString).deletingLastPathComponent
+            relocate(to: copy, relativePath: folder.isEmpty ? copy.lastPathComponent : folder + "/" + copy.lastPathComponent)
+            adoptDiskBase(loaded)
+            hasConflict = false
+            isMissingOnDisk = false
+            saveState = differsFromDisk(text) ? .modified : .saved
+            onSaved?(self)
             return copy
         } catch {
-            hasConflict = false
             saveState = .failed(error.localizedDescription)
             throw error
         }
+    }
+
+    /// La nota ora sta in un altro file: stesso testo, stesso editor, nuovo percorso.
+    func relocate(to newURL: URL, relativePath newRelativePath: String) {
+        let old = relativePath
+        url = newURL
+        relativePath = newRelativePath
+        resolveFileURL()
+        onMoved?(self, old)
     }
 
     // MARK: - Ciclo di vita
@@ -345,10 +439,11 @@ final class NoteDocument {
         syncFromEditor()
         var outcome = CloseOutcome.saved
         // `flush` non scrive se il testo è quello su disco: chiudere non tocca mai il file.
-        if !flush() {
+        // Con un conflitto aperto ma nessuna modifica locale da difendere non serve una copia.
+        if !flush(), !(hasConflict && !differsFromDisk(text)) {
             outcome = writeRecoveryCopy().map(CloseOutcome.recovered) ?? .lost
         }
-        textProvider = nil
+        buffer = nil
         return outcome
     }
 

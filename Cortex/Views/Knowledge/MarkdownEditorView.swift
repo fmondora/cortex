@@ -51,6 +51,9 @@ struct MarkdownEditorView: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.smartInsertDeleteEnabled = false
+        // La predizione in linea vive nel text storage come testo marcato: farebbe sembrare
+        // modificata una nota non toccata e si mescolerebbe al testo ricaricato da disco.
+        textView.inlinePredictionType = .no
         textView.textContainerInset = NSSize(width: 20, height: 18)
         textView.setAccessibilityLabel("Testo della nota")
         context.coordinator.attach(textView, document: document, palette: palette)
@@ -66,11 +69,10 @@ struct MarkdownEditorView: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate, NoteTextBuffer {
         private weak var textView: NSTextView?
         private var document: NoteDocument?
         private var palette = EditorPalette()
-        private var appliedRevision = -1
         private var isReplacingText = false
         /// Undo proprio dell'editor, non quello condiviso della finestra: ricaricando il testo
         /// (cambio nota, ricarica da disco) la cronologia si azzera davvero, anche quando la
@@ -93,11 +95,9 @@ struct MarkdownEditorView: NSViewRepresentable {
         }
 
         func update(document: NoteDocument, palette: EditorPalette) {
-            if self.document !== document {
+            // Un altro editor può aver preso il documento (es. vista ricreata): si riprende il testo vivo.
+            if self.document !== document || !document.isAttached(self) {
                 bind(document)
-            } else if document.revision != appliedRevision {
-                // Ricarica da disco della stessa nota: selezione e scorrimento restano dove sono.
-                replaceText(preservingPosition: true)
             }
             if palette != self.palette {
                 self.palette = palette
@@ -108,35 +108,40 @@ struct MarkdownEditorView: NSViewRepresentable {
         }
 
         func detach() {
-            // Prima di sparire (es. passaggio a Lettura) il testo vivo torna al documento.
-            document?.syncFromEditor()
-            document?.textProvider = nil
-            document?.onTextReplaced = nil
+            // Prima di sparire (es. passaggio a Lettura) il testo vivo torna al documento;
+            // se nel frattempo un altro editor l'ha preso, il documento resta suo.
+            document?.detach(self)
             document = nil
         }
 
         private func bind(_ document: NoteDocument) {
-            self.document?.syncFromEditor()
-            self.document?.textProvider = nil
-            self.document?.onTextReplaced = nil
+            if let previous = self.document, previous !== document { previous.detach(self) }
             self.document = document
-            document.onTextReplaced = { [weak self] in self?.replaceText(preservingPosition: true) }
-            document.textProvider = { [weak self, weak document] in
-                guard let self, let textView = self.textView, let document,
-                      self.appliedRevision == document.revision
-                else { return nil }
-                return textView.string
-            }
-            replaceText()
+            replaceText(document.attach(self))
         }
 
-        private func replaceText(preservingPosition: Bool = false) {
-            guard let textView, let document else { return }
+        // MARK: - NoteTextBuffer
+
+        var bufferText: String? { textView?.string }
+
+        func replaceBuffer(with text: String) {
+            replaceText(text, preservingPosition: true)
+        }
+
+        private func replaceText(_ text: String, preservingPosition: Bool = false) {
+            guard let textView else { return }
             let selection = textView.selectedRange()
             let clipView = textView.enclosingScrollView?.contentView
             let origin = clipView?.bounds.origin
             isReplacingText = true
-            textView.string = document.text
+            // Una composizione in corso (accenti, IME, predizione) si riferisce al testo vecchio:
+            // va scartata prima, altrimenti il sistema la riapplica su intervalli del testo nuovo.
+            if textView.hasMarkedText() {
+                textView.inputContext?.discardMarkedText()
+                textView.unmarkText()
+            }
+            textView.breakUndoCoalescing()
+            textView.string = text
             highlightAll()
             if preservingPosition {
                 let length = (textView.string as NSString).length
@@ -148,7 +153,6 @@ struct MarkdownEditorView: NSViewRepresentable {
                 }
             }
             textUndoManager.removeAllActions()
-            appliedRevision = document.revision
             isReplacingText = false
         }
 
@@ -159,8 +163,8 @@ struct MarkdownEditorView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard !isReplacingText else { return }
-            document?.markEdited()
+            guard !isReplacingText, let document, document.isAttached(self) else { return }
+            document.markEdited()
         }
 
         nonisolated func textStorage(

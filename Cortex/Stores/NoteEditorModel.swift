@@ -70,6 +70,11 @@ final class NoteEditorModel {
         document.onSaved = { [weak knowledge] document in
             knowledge?.reloadMetadata(relativePath: document.relativePath, in: project)
         }
+        // Nuovo percorso (copia, rinomina esterna): la lista e i metadati seguono la nota.
+        document.onMoved = { [weak self, weak knowledge] document, _ in
+            let note = knowledge?.reloadMetadata(relativePath: document.relativePath, in: project)
+            self?.openedNote = note ?? KnowledgeScanner.makeNote(relativePath: document.relativePath, content: document.currentText, modifiedAt: .now)
+        }
         document.load()
         self.document = document
         openedNote = knowledge.note(id: relativePath, in: project.id)

@@ -193,8 +193,11 @@ enum LiveMarkdown {
     }
 
     /// Casella `[ ]` / `[x]` che contiene `index`: intervallo del carattere da alternare e sostituto.
+    /// Solo se `index` sta davvero fra «[» e «]»: un indice vecchio non cambia mai altro.
     static func taskToggle(in text: NSString, at index: Int) -> (range: NSRange, replacement: String)? {
-        guard index >= 0, index < text.length else { return nil }
+        guard index >= 1, index + 1 < text.length,
+              text.character(at: index - 1) == 0x5B, text.character(at: index + 1) == 0x5D
+        else { return nil }
         let char = text.character(at: index)
         switch char {
         case 0x20: return (NSRange(location: index, length: 1), "x")

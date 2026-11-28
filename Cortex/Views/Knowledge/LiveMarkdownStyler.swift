@@ -7,7 +7,8 @@ extension NSAttributedString.Key {
     static let liveLink = NSAttributedString.Key("cortex.live.link")
     /// Destinazione di un `[[wikilink]]`, aperto con ⌘-clic.
     static let liveWikilink = NSAttributedString.Key("cortex.live.wikilink")
-    /// Indice (NSNumber) del carattere da alternare in una casella `[ ]`.
+    /// Casella `[ ]` (sui tre caratteri). Il valore è l'indice al momento dello stile: per il clic
+    /// conta l'intervallo dell'attributo, che segue il testo.
     static let liveTask = NSAttributedString.Key("cortex.live.task")
 }
 
@@ -126,6 +127,9 @@ final class LiveMarkdownStyler {
     /// - Parameter hasBaseAttributes: il testo ha già ovunque gli attributi base (appena creato).
     func styleAll(_ text: NSMutableAttributedString, hasBaseAttributes: Bool = false) {
         blocks = LiveMarkdown.blocks(in: text.mutableString)
+        // Le righe rivelate si riferivano al testo di prima (es. ricarica da disco): tutto
+        // formattato, chi chiama rivela di nuovo la selezione attuale.
+        revealed = []
         lastRestyled = []
         startsFromBase = hasBaseAttributes
         defer { startsFromBase = false }

@@ -73,8 +73,13 @@ final class LiveTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let actions, let storage = textStorage, let index = characterIndex(at: point), index < storage.length {
-            if let toggle = storage.attribute(.liveTask, at: index, effectiveRange: nil) as? NSNumber {
-                actions.toggleTask(at: toggle.intValue)
+            // La casella si ricava da dove sta *adesso* l'attributo (che segue il testo), non
+            // dall'indice salvato quando la riga è stata stilizzata: una modifica in un paragrafo
+            // precedente lo rende vecchio. «[ ]» → il carattere centrale.
+            var box = NSRange()
+            let line = (storage.string as NSString).paragraphRange(for: NSRange(location: index, length: 0))
+            if storage.attribute(.liveTask, at: index, longestEffectiveRange: &box, in: line) != nil {
+                actions.toggleTask(at: box.location + 1)
                 return
             }
             if event.modifierFlags.contains(.command) {

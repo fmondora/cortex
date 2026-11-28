@@ -3,6 +3,8 @@ import SwiftUI
 struct SessionDetailView: View {
     let session: AgentSession
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         Form {
             Section {
@@ -11,7 +13,7 @@ struct SessionDetailView: View {
                         .font(.title2.weight(.semibold))
                     StatusPill(
                         text: session.status.label,
-                        color: session.status.color,
+                        color: session.status.colorToken(tokens),
                         systemImage: session.status.systemImage
                     )
                 }

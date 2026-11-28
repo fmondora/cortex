@@ -5,6 +5,7 @@ struct AttentionDetailView: View {
     let project: Project
 
     @Environment(ActivityStore.self) private var activityStore
+    @Environment(\.designTokens) private var tokens
 
     var body: some View {
         Form {
@@ -12,14 +13,14 @@ struct AttentionDetailView: View {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: attention.severity.systemImage)
                         .font(.largeTitle)
-                        .foregroundStyle(attention.severity.color)
+                        .foregroundStyle(attention.severity.colorToken(tokens).style())
                     VStack(alignment: .leading, spacing: 6) {
                         Text(attention.title)
                             .font(.title2.weight(.semibold))
                         HStack(spacing: 6) {
-                            StatusPill(text: attention.severity.label, color: attention.severity.color)
+                            StatusPill(text: attention.severity.label, color: attention.severity.colorToken(tokens))
                             if attention.isResolved {
-                                StatusPill(text: "Risolta", color: .green, systemImage: "checkmark")
+                                StatusPill(text: "Risolta", color: tokens.colors.success, systemImage: "checkmark")
                             }
                         }
                     }

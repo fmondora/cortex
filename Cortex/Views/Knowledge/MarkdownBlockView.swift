@@ -7,6 +7,8 @@ import SwiftUI
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         content
             .textSelection(.enabled)
@@ -18,7 +20,7 @@ struct MarkdownBlockView: View {
         switch block {
         case .heading(let level, let text):
             Text(Self.inline(text))
-                .font(Self.headingFont(level))
+                .font(headingFont(level))
                 .padding(.top, level <= 2 ? 10 : 4)
 
         case .paragraph(let text):
@@ -29,7 +31,7 @@ struct MarkdownBlockView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let checked {
                     Image(systemName: checked ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(checked ? Color.accentColor : .secondary)
+                        .foregroundStyle((checked ? tokens.colors.accent : tokens.colors.ink2).style())
                 } else {
                     Text(marker)
                         .foregroundStyle(.secondary)
@@ -77,18 +79,18 @@ struct MarkdownBlockView: View {
                 .padding(10)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .background(tokens.colors.surfaceMuted.style(), in: RoundedRectangle(cornerRadius: tokens.radii.sm))
     }
 
     private static func inline(_ text: String) -> AttributedString {
         MarkdownInline.attributed(text)
     }
 
-    private static func headingFont(_ level: Int) -> Font {
+    private func headingFont(_ level: Int) -> Font {
         switch level {
-        case 1: .title.weight(.bold)
-        case 2: .title2.weight(.semibold)
-        case 3: .title3.weight(.semibold)
+        case 1: tokens.typography.font(.h1)
+        case 2: tokens.typography.font(.h2)
+        case 3: tokens.typography.font(.h3)
         default: .headline
         }
     }

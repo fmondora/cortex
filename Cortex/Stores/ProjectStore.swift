@@ -50,6 +50,13 @@ final class ProjectStore {
         return candidate
     }
 
+    /// Imposta il tema del progetto (`nil` = tema dell'app).
+    func setTheme(_ themeID: String?, for projectID: UUID) {
+        guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
+        projects[index].themeID = themeID
+        persist()
+    }
+
     /// Rimuove il progetto dalla lista. Non tocca i file su disco.
     func removeProject(id: UUID) {
         projects.removeAll { $0.id == id }

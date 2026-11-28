@@ -21,7 +21,7 @@ struct AttentionListView: View {
             )
         } else {
             List(selection: $navigation.detail) {
-                Section("Da risolvere") {
+                Section {
                     if open.isEmpty {
                         InlineEmptyState(
                             title: "Nessuna attenzione aperta",
@@ -32,12 +32,16 @@ struct AttentionListView: View {
                     ForEach(open) { attention in
                         row(attention)
                     }
+                } header: {
+                    SectionHeader("Da risolvere")
                 }
                 if !resolved.isEmpty {
-                    Section("Risolte") {
+                    Section {
                         ForEach(resolved) { attention in
                             row(attention)
                         }
+                    } header: {
+                        SectionHeader("Risolte")
                     }
                 }
                 Section {} footer: { StubNotice() }
@@ -59,10 +63,12 @@ struct AttentionListView: View {
 private struct AttentionRow: View {
     let attention: Attention
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: attention.severity.systemImage)
-                .foregroundStyle(attention.isResolved ? .secondary : attention.severity.color)
+                .foregroundStyle((attention.isResolved ? tokens.colors.ink2 : attention.severity.colorToken(tokens)).style())
             VStack(alignment: .leading, spacing: 2) {
                 Text(attention.title)
                     .lineLimit(2)

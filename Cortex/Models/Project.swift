@@ -7,12 +7,16 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
     /// Percorso assoluto della cartella root.
     var rootPath: String
     var dateAdded: Date
+    /// Tema del progetto; `nil` = usa il tema dell'app. Opzionale: i projects.json
+    /// scritti prima di questo campo si leggono senza migrazione.
+    var themeID: String?
 
-    init(id: UUID = UUID(), name: String, rootPath: String, dateAdded: Date = .now) {
+    init(id: UUID = UUID(), name: String, rootPath: String, dateAdded: Date = .now, themeID: String? = nil) {
         self.id = id
         self.name = name
         self.rootPath = rootPath
         self.dateAdded = dateAdded
+        self.themeID = themeID
     }
 
     /// Crea un progetto a partire da una cartella; il nome è quello della cartella.

@@ -41,11 +41,13 @@ struct SessionListView: View {
                     let group = sessions.filter { $0.status == status }
                         .sorted { $0.lastActivityAt > $1.lastActivityAt }
                     if !group.isEmpty {
-                        Section(status.label) {
+                        Section {
                             ForEach(group) { session in
                                 SessionRow(session: session)
                                     .tag(DetailItem.session(session.id))
                             }
+                        } header: {
+                            SectionHeader(status.label)
                         }
                     }
                 }
@@ -58,9 +60,11 @@ struct SessionListView: View {
 private struct SessionRow: View {
     let session: AgentSession
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            StatusDot(color: session.status.color, size: 7)
+            StatusDot(color: session.status.colorToken(tokens), size: 7)
                 .padding(.top, 5)
                 .help(session.status.label)
             VStack(alignment: .leading, spacing: 2) {
@@ -69,8 +73,8 @@ private struct SessionRow: View {
                 // Il tempo trascorso si aggiorna da solo, una volta al minuto, solo per le righe visibili.
                 TimelineView(.everyMinute) { context in
                     Text(session.statusLine(now: context.date))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .themedFont(.caption)
+                        .themedForeground(\.ink2)
                         .lineLimit(1)
                 }
             }

@@ -5,6 +5,7 @@ struct ProjectSidebar: View {
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(ActivityStore.self) private var activityStore
     @Environment(NavigationModel.self) private var navigation
+    @Environment(ThemeStore.self) private var themeStore
 
     var body: some View {
         @Bindable var navigation = navigation
@@ -20,7 +21,7 @@ struct ProjectSidebar: View {
                 }
             } else {
                 List(selection: $navigation.selectedProjectID) {
-                    Section("Progetti") {
+                    Section {
                         ForEach(projectStore.projects) { project in
                             let unresolved = activityStore.unresolvedAttentionCount(for: project.id)
                             ProjectRow(
@@ -29,8 +30,12 @@ struct ProjectSidebar: View {
                                 unresolvedAttentions: unresolved
                             )
                                 .tag(project.id)
+                                // Ogni riga usa il tema del proprio progetto.
+                                .environment(\.designTokens, themeStore.tokens(for: project))
                                 .contextMenu { contextMenu(for: project) }
                         }
+                    } header: {
+                        SectionHeader("Progetti")
                     }
                 }
                 .onDeleteCommand {
@@ -55,6 +60,16 @@ struct ProjectSidebar: View {
     private func contextMenu(for project: Project) -> some View {
         Button("Mostra nel Finder") { ProjectActions.revealInFinder(project) }
             .disabled(!project.folderExists)
+        Picker("Tema del progetto", selection: Binding(
+            get: { project.themeID ?? "" },
+            set: { projectStore.setTheme($0.isEmpty ? nil : $0, for: project.id) }
+        )) {
+            Text("Usa tema app").tag("")
+            Divider()
+            ForEach(themeStore.all) { theme in
+                Text(theme.name).tag(theme.id)
+            }
+        }
         Divider()
         Button("Rimuovi dalla lista", role: .destructive) { remove(project) }
     }
@@ -72,6 +87,8 @@ struct ProjectRow: View {
     let project: Project
     let status: ProjectStatus
     let unresolvedAttentions: Int
+
+    @Environment(\.designTokens) private var tokens
 
     var body: some View {
         let folderExists = project.folderExists
@@ -115,7 +132,7 @@ struct ProjectRow: View {
                 Image(systemName: "folder")
             } else {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(tokens.colors.warning.style())
                     .help("La cartella non esiste più")
             }
         }
@@ -145,27 +162,29 @@ struct ProjectRow: View {
 struct ProjectStatusLine: View {
     let status: ProjectStatus
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         HStack(spacing: 4) {
             if status.isQuiet {
                 Text(ProjectStatus.quietText)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(tokens.colors.ink3.style())
             } else {
                 if let waiting = status.waitingText {
-                    StatusDot(color: .orange)
+                    StatusDot(color: tokens.colors.warning)
                     Text(waiting)
                 }
                 if status.waitingText != nil, status.runningText != nil {
-                    Text("·").foregroundStyle(.tertiary)
+                    Text("·").foregroundStyle(tokens.colors.ink3.style())
                 }
                 if let running = status.runningText {
-                    StatusDot(color: .green)
+                    StatusDot(color: tokens.colors.success)
                     Text(running)
                 }
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .font(tokens.typography.font(.caption))
+        .foregroundStyle(tokens.colors.ink2.style())
         .lineLimit(1)
     }
 }

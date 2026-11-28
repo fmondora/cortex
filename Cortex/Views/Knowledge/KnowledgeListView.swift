@@ -66,7 +66,7 @@ struct KnowledgeListView: View {
                 notesContent
             } header: {
                 HStack {
-                    Text("Note")
+                    SectionHeader("Note")
                     Spacer()
                     if !knowledgeStore.notes(for: project.id).isEmpty {
                         Text("\(filteredTree.reduce(0) { $0 + $1.noteCount })")
@@ -81,7 +81,7 @@ struct KnowledgeListView: View {
                         .tag(DetailItem.mcpServer(server.id))
                 }
             } header: {
-                Text("MCP")
+                SectionHeader("MCP")
             } footer: {
                 StubNotice(text: "Server MCP di esempio: nessun processo viene avviato.")
             }
@@ -193,7 +193,7 @@ private struct FolderRow: View {
             Text("\(node.noteCount)")
                 .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .themedForeground(\.ink2)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.accessibilityLabel(name: node.name, count: node.noteCount))
@@ -206,6 +206,7 @@ private struct FolderRow: View {
 
 /// Campo di ricerca in cima alla lista, con pulsante per svuotarlo.
 private struct FilterField: View {
+    @Environment(\.designTokens) private var tokens
     @Binding var text: String
     let prompt: String
     var isFocused: FocusState<Bool>.Binding
@@ -234,7 +235,7 @@ private struct FilterField: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .background(tokens.colors.surfaceMuted.style(), in: RoundedRectangle(cornerRadius: tokens.radii.sm))
     }
 }
 
@@ -242,13 +243,15 @@ private struct FilterField: View {
 private struct TruncationNotice: View {
     let limit: Int
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         Label {
             Text(KnowledgeListView.truncationMessage(limit: limit))
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(tokens.colors.warning.style())
         }
         .font(.callout)
         .padding(.vertical, 4)
@@ -295,11 +298,11 @@ private struct NoteRow: View {
 private struct MCPServerRow: View {
     let server: MCPServer
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(server.status.color)
-                .frame(width: 8, height: 8)
+            StatusDot(color: server.status.colorToken(tokens), size: 8)
                 .help(server.status.label)
             VStack(alignment: .leading, spacing: 2) {
                 Text(server.name)
@@ -324,12 +327,13 @@ struct InlineEmptyState: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: systemImage)
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .themedForeground(\.ink2)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
+                    .themedForeground(\.ink)
                 Text(message)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .themedForeground(\.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

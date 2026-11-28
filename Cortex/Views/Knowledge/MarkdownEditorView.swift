@@ -11,6 +11,19 @@ struct EditorPalette {
     var background: NSColor = .textBackgroundColor
 }
 
+extension EditorPalette {
+    init(tokens: DesignTokens) {
+        self.init(
+            text: tokens.colors.ink.nsColor,
+            heading: tokens.colors.ink.nsColor,
+            wikilink: tokens.colors.wikilinkForeground.nsColor,
+            tag: tokens.colors.tagForeground.nsColor,
+            codeBackground: tokens.colors.surfaceMuted.nsColor,
+            background: tokens.colors.surface.nsColor
+        )
+    }
+}
+
 /// Editor Markdown nativo: `NSTextView` monospaziato, undo di sistema, evidenziazione
 /// incrementale (solo il paragrafo modificato).
 struct MarkdownEditorView: NSViewRepresentable {

@@ -20,6 +20,7 @@ struct NoteDetailView: View {
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(NavigationModel.self) private var navigation
     @Environment(NoteEditorModel.self) private var editor
+    @Environment(\.designTokens) private var tokens
 
     @State private var parsed: ParsedNote?
 
@@ -91,7 +92,7 @@ struct NoteDetailView: View {
                     description: Text(error)
                 )
             } else if editor.mode == .edit {
-                MarkdownEditorView(document: document)
+                MarkdownEditorView(document: document, palette: EditorPalette(tokens: tokens))
             } else {
                 reader(document)
             }
@@ -112,7 +113,7 @@ struct NoteDetailView: View {
             Label("Non salvata", systemImage: "exclamationmark.triangle.fill")
                 .labelStyle(.titleAndIcon)
                 .font(.caption)
-                .foregroundStyle(.red)
+                .foregroundStyle(tokens.colors.danger.style())
                 .help(message)
         case .saved where editor.mode == .edit:
             Text("Salvata")
@@ -140,6 +141,7 @@ struct NoteDetailView: View {
                 }
             }
             .padding(28)
+            .themedFont(.body)
             .frame(maxWidth: 780, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -161,15 +163,16 @@ struct NoteDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(note.title)
-                .font(.largeTitle.weight(.semibold))
+                .themedFont(.title)
+                .themedForeground(\.ink)
                 .textSelection(.enabled)
             HStack(spacing: 8) {
                 Text(note.relativePath)
                 Text("·")
                 RelativeDateText(date: note.modifiedAt, prefix: "modificata ")
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .themedFont(.small)
+            .themedForeground(\.ink2)
         }
     }
 
@@ -179,7 +182,7 @@ struct NoteDetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(parsed.tags, id: \.self) { tag in
-                            StatusPill(text: "#\(tag)", color: .purple)
+                            TagChip(tag: tag)
                         }
                     }
                 }
@@ -194,7 +197,11 @@ struct NoteDetailView: View {
                             Button(target) {
                                 if let resolved { navigation.detail = .note(resolved.id) }
                             }
-                            .buttonStyle(.link)
+                            .buttonStyle(.plain)
+                            .foregroundStyle((resolved == nil ? tokens.colors.ink3 : tokens.colors.wikilinkForeground).style())
+                            .onHover { inside in
+                                if resolved != nil { (inside ? NSCursor.pointingHand : NSCursor.arrow).set() }
+                            }
                             .disabled(resolved == nil)
                             .help(resolved?.relativePath ?? "Nota non trovata nel progetto")
                         }

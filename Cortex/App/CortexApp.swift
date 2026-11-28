@@ -10,6 +10,13 @@ struct CortexApp: App {
     @State private var activityStore = ActivityStore()
     @State private var navigation = NavigationModel()
     @State private var editor = NoteEditorModel()
+    @State private var themeStore = CortexApp.isRunningTests
+        // Come per i progetti: durante i test niente preferenze né temi reali.
+        ? ThemeStore(
+            directory: FileManager.default.temporaryDirectory.appendingPathComponent("cortex-test-host-themes"),
+            defaults: UserDefaults(suiteName: "cortex-test-host") ?? .standard
+        )
+        : ThemeStore()
 
     static var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -24,6 +31,7 @@ struct CortexApp: App {
                 .environment(activityStore)
                 .environment(navigation)
                 .environment(editor)
+                .environment(themeStore)
                 .frame(minWidth: 980, minHeight: 600)
         }
         .defaultSize(width: 1280, height: 800)
@@ -34,6 +42,12 @@ struct CortexApp: App {
                 navigation: navigation,
                 editor: editor
             )
+        }
+
+        Settings {
+            SettingsView()
+                .environment(themeStore)
+                .environment(\.designTokens, themeStore.appTheme)
         }
     }
 }

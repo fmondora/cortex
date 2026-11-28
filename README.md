@@ -18,6 +18,9 @@ Cortex/
                          conflitti, nomi univoci), Debouncer, FileWatcher (DispatchSource), MarkdownHighlighter,
                          KnowledgeTree (albero cartelle, funzione pura), MarkdownBlockParser, MarkdownInline,
                          DateText (date in it_IT), FolderPicker, StubData
+  Theme/                 DesignTokens (token Codable, colori hex/system, tipografia, spaziature, raggi),
+                         ThemeStore (temi inclusi + personalizzati, scelta app/progetto)
+  Resources/Themes/      theme-system.json, theme-teamsystem.json: solo token, nessun asset
   Views/
     Root/                NavigationSplitView a tre colonne, colonna centrale e dettaglio
     Sidebar/             elenco progetti con badge delle attenzioni aperte
@@ -25,7 +28,8 @@ Cortex/
     Sessions/            sessioni/agenti
     Conversations/       conversazioni
     Attentions/          segnalazioni
-    Common/              stili condivisi
+    Settings/            Impostazioni (⌘,): tema dell'app, import di token da JSON
+    Common/              componenti condivisi a token (pill, chip tag, badge, pallini, intestazioni)
 CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche lettura lazy), NoteParser,
                          MarkdownBlockParser, NoteFileService, NoteDocument (autosave, conflitti), Debouncer
                          (clock manuale), MarkdownHighlighter, ProjectStatus, DateText, navigazione
@@ -53,6 +57,7 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 | ⌘E | Lettura / Modifica della nota aperta |
 | ⌘F | Filtra note (passa a Knowledge e mette il focus sul campo) |
 | ⌘1…⌘4 | Sezioni del progetto |
+| ⌘, | Impostazioni (tema) |
 | ⌘R | Rileggi la Knowledge dal disco |
 
 ## Cosa è reale
@@ -70,9 +75,22 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 - **Sessioni/Agenti, Conversazioni, Attenzioni**: dati generati da `StubData`, solo in memoria. La quantità varia per progetto (ricavata dall'id) così si vedono anche gli stati vuoti. Segnare un'attenzione come risolta aggiorna il badge ma non sopravvive al riavvio.
 - Pulsanti «Avvia sessione» (Sessioni/Agenti) e «Nuova conversazione» (Conversazioni), in toolbar e negli stati vuoti, sono disabilitati (tooltip «In arrivo»), come il campo di invio messaggi.
 
+## Temi (design system a token)
+
+Il tema è un piccolo layer di token (`DesignTokens`): colori semantici (`accent`, `surface`, `surfaceMuted`, `ink`, `ink2`, `ink3`, `rule`, `success`, `warning`, `danger`, `info`, `tagBackground`/`tagForeground`, `wikilinkForeground`, `badgeBackground`/`badgeForeground`), scala tipografica (`title`, `h1`–`h3`, `body`, `small`, `caption`, `eyebrow` opzionale), spaziature e raggi. Si inietta via Environment e viene applicato a sidebar (riga di stato, pallini), badge, chip dei tag, wikilink (anche nell'editor), tinta dei pulsanti, stati vuoti, intestazioni di sezione e avvisi.
+
+- **Sistema macOS** (default): solo colori semantici e stili di testo di sistema (`system:accent`, `system:secondary`, `textStyle: body`…): è il look nativo, identico a prima dei temi. Un test verifica che il JSON incluso coincida con il fallback in codice.
+- **TeamSystem**: costruito dai token reali dell'identità di brand 2025 in `/Users/fmondora/wip/teamsystem/designsystem/teamsystem-tokens.css` (fonte primaria). Accent brand-600 `#3065ab` (scuro: accent-cyan-light `#63bbe8`), chip tag tint-blue + text-accent, wikilink text-accent, badge accent-pink su bianco, avviso amber, critica accent-magenta, info accent-cyan, successo status-good; superfici, ink e rule con varianti chiare/scure del CSS; spaziature 4…64, raggi 3/6/10/16/999. Riferimento secondario (non usato per i valori): `/Users/fmondora/wip/teamsystem/teamsystem-impact/.claude/design-system.md`.
+  - Font Roboto (poi Helvetica Neue, poi sistema) **solo se installato**: nessun font nel bundle.
+  - Scala tipografica: quella «screen» del CSS (h1 32, h2 24, h3 18, body 16, small 14, caption 12, eyebrow 12/700 maiuscolo +0,08 em) ridotta per il desktop con un fattore unico 13/16 = 0,8125, così i rapporti restano quelli del brand: h1 26, h2 19,5, h3 14,5, body 13, small 11,5, caption 10, eyebrow 10. Il titolo della nota usa la stessa dimensione di h1 (nel CSS è il titolo di pagina).
+- **Personalizzati**: Impostazioni › «Carica token da file JSON…» valida il file (errori in italiano con il percorso della chiave, es. «Valore non valido per «colors.accent»: «blu»…») e lo copia in `~/Library/Application Support/Cortex/Themes/<id>.json`. I colori sono `"#RRGGBB"` (anche `#RRGGBBAA`) o `"system:nome"`, oppure `{ "light": …, "dark": …, "opacity": … }`. Le chiavi assenti prendono i valori di «Sistema macOS»; le chiavi di colore sconosciute sono un errore (probabile refuso). Gli id dei temi inclusi sono riservati.
+- **Per progetto**: menu contestuale del progetto › «Tema del progetto» (Usa tema app / un tema). Si salva in `projects.json` nel campo opzionale `themeID`; i file scritti prima si leggono senza migrazione. Precedenza: progetto > app > Sistema macOS (un tema non più disponibile ricade su quello successivo).
+
+I file JSON contengono solo token: nessuna immagine, font, logo o altro asset.
+
 ## Leggerezza
 
-- Nessuna dipendenza esterna, nessuna WebView: solo SwiftUI e AppKit.
+- Nessuna dipendenza esterna, nessuna WebView: solo SwiftUI e AppKit. Nessun asset nel bundle (i temi sono due JSON di ~2 KB).
 - La scansione della Knowledge legge per ogni file solo i primi 16 KB (titolo e tag) e riusa i metadati dei file con stessa data e dimensione: il corpo completo si legge solo quando si apre la nota, e in memoria c'è il contenuto di una sola nota alla volta.
 - Nessun polling: l'unico osservatore del filesystem è il `DispatchSource` sulla nota aperta, fermato quando la si chiude. Le date relative si aggiornano con `TimelineView` una volta al minuto, solo per le righe a schermo.
 
@@ -80,6 +98,7 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 
 - Il filtro e i chip dei tag nella lista usano i tag dei primi 16 KB del file; il dettaglio della nota mostra tutti i tag (calcolati sul contenuto completo all'apertura).
 - L'evidenziazione dell'editor lavora riga per riga: le righe dentro un blocco di codice recintato non vengono distinte.
+- Il tema si applica ai componenti elencati sopra, non a ogni testo: liste e controlli nativi restano nello stile di sistema. Nel corpo della nota in Lettura i link usano `accent`, i chip dei wikilink e l'editor `wikilinkForeground`.
 - Rinominare una nota non aggiorna i wikilink delle altre note. Cartelle e note non si possono ancora spostare né cancellare da Cortex.
 - Le cartelle vuote create da Cortex restano visibili solo fino al riavvio (poi compaiono quando contengono una nota).
 

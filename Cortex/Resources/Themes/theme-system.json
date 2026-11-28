@@ -1,0 +1,33 @@
+{
+  "id": "system",
+  "name": "Sistema macOS",
+  "colors": {
+    "accent": "system:accent",
+    "surface": "system:textBackground",
+    "surfaceMuted": { "light": "system:quaternary", "opacity": 0.5 },
+    "ink": "system:primary",
+    "ink2": "system:secondary",
+    "ink3": "system:tertiary",
+    "rule": "system:separator",
+    "success": "system:green",
+    "warning": "system:orange",
+    "danger": "system:red",
+    "info": "system:blue",
+    "tagBackground": { "light": "system:purple", "opacity": 0.12 },
+    "tagForeground": "system:purple",
+    "wikilinkForeground": "system:link",
+    "badgeBackground": { "light": "system:quaternary", "opacity": 0.6 },
+    "badgeForeground": "system:secondary"
+  },
+  "typography": {
+    "title": { "textStyle": "largeTitle", "weight": "semibold" },
+    "h1": { "textStyle": "title", "weight": "bold" },
+    "h2": { "textStyle": "title2", "weight": "semibold" },
+    "h3": { "textStyle": "title3", "weight": "semibold" },
+    "body": { "textStyle": "body" },
+    "small": { "textStyle": "callout" },
+    "caption": { "textStyle": "caption" }
+  },
+  "spacing": [4, 8, 12, 16, 20, 24, 32, 48, 64],
+  "radii": { "xs": 3, "sm": 6, "md": 10, "lg": 16, "pill": 999 }
+}

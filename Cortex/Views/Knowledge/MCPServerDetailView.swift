@@ -3,12 +3,14 @@ import SwiftUI
 struct MCPServerDetailView: View {
     let server: MCPServer
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         Form {
             Section {
                 LabeledContent("Nome", value: server.name)
                 LabeledContent("Stato") {
-                    StatusPill(text: server.status.label, color: server.status.color)
+                    StatusPill(text: server.status.label, color: server.status.colorToken(tokens))
                 }
                 LabeledContent("Comando") {
                     Text(server.command).font(.body.monospaced()).textSelection(.enabled)

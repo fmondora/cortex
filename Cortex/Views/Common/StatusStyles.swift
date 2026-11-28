@@ -1,13 +1,14 @@
 import SwiftUI
 
 // Aspetto visivo degli stati: tenuto fuori dai modelli, che restano solo Foundation.
+// I colori vengono dai token del tema (`DesignTokens`), letti dall'Environment.
 
 extension Attention.Severity {
-    var color: Color {
+    func colorToken(_ tokens: DesignTokens) -> ColorToken {
         switch self {
-        case .info: .blue
-        case .warning: .orange
-        case .critical: .red
+        case .info: tokens.colors.info
+        case .warning: tokens.colors.warning
+        case .critical: tokens.colors.danger
         }
     }
 
@@ -21,11 +22,11 @@ extension Attention.Severity {
 }
 
 extension AgentSession.Status {
-    var color: Color {
+    func colorToken(_ tokens: DesignTokens) -> ColorToken {
         switch self {
-        case .active: .green
-        case .paused: .orange
-        case .finished: .secondary
+        case .active: tokens.colors.success
+        case .paused: tokens.colors.warning
+        case .finished: tokens.colors.ink2
         }
     }
 
@@ -39,20 +40,61 @@ extension AgentSession.Status {
 }
 
 extension MCPServer.Status {
-    var color: Color {
+    func colorToken(_ tokens: DesignTokens) -> ColorToken {
         switch self {
-        case .running: .green
-        case .stopped: .secondary
-        case .error: .red
+        case .running: tokens.colors.success
+        case .stopped: tokens.colors.ink2
+        case .error: tokens.colors.danger
         }
     }
 }
 
-/// Etichetta a capsula per stati e tag.
+// MARK: - Modificatori a token
+
+private struct ThemedFont: ViewModifier {
+    @Environment(\.designTokens) private var tokens
+    let role: DesignTokens.Typography.Role
+
+    func body(content: Content) -> some View {
+        content.font(tokens.typography.font(role))
+    }
+}
+
+private struct ThemedForeground: ViewModifier {
+    @Environment(\.designTokens) private var tokens
+    let color: KeyPath<DesignTokens.Colors, ColorToken>
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(tokens.colors[keyPath: color].style())
+    }
+}
+
+extension View {
+    /// Font della scala tipografica del tema.
+    func themedFont(_ role: DesignTokens.Typography.Role) -> some View {
+        modifier(ThemedFont(role: role))
+    }
+
+    /// Colore di primo piano dal tema.
+    func themedForeground(_ color: KeyPath<DesignTokens.Colors, ColorToken>) -> some View {
+        modifier(ThemedForeground(color: color))
+    }
+}
+
+/// Forma per chip e badge: capsula se il raggio è «pill», altrimenti rettangolo arrotondato.
+private func chipShape(_ radius: Double) -> AnyShape {
+    radius >= 99 ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: radius))
+}
+
+// MARK: - Componenti
+
+/// Etichetta a capsula per stati.
 struct StatusPill: View {
     let text: String
-    var color: Color = .secondary
+    let color: ColorToken
     var systemImage: String?
+
+    @Environment(\.designTokens) private var tokens
 
     var body: some View {
         HStack(spacing: 4) {
@@ -60,21 +102,37 @@ struct StatusPill: View {
             Text(text)
         }
         .font(.caption.weight(.medium))
-        .padding(.horizontal, 8)
+        .padding(.horizontal, tokens.space(2))
         .padding(.vertical, 3)
-        .foregroundStyle(color)
-        .background(color.opacity(0.12), in: Capsule())
+        .foregroundStyle(color.style())
+        .background(color.style(opacity: 0.12), in: chipShape(tokens.radii.pill))
+    }
+}
+
+/// Chip di un `#tag`.
+struct TagChip: View {
+    let tag: String
+
+    @Environment(\.designTokens) private var tokens
+
+    var body: some View {
+        Text("#\(tag)")
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, tokens.space(2))
+            .padding(.vertical, 3)
+            .foregroundStyle(tokens.colors.tagForeground.style())
+            .background(tokens.colors.tagBackground.style(), in: chipShape(tokens.radii.pill))
     }
 }
 
 /// Pallino di stato piccolo e sobrio.
 struct StatusDot: View {
-    let color: Color
+    let color: ColorToken
     var size: CGFloat = 6
 
     var body: some View {
         Circle()
-            .fill(color)
+            .fill(color.style())
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -84,15 +142,40 @@ struct StatusDot: View {
 struct CountBadge: View {
     let count: Int
 
+    @Environment(\.designTokens) private var tokens
+
     var body: some View {
         Text("\(count)")
             .font(.caption.weight(.medium))
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(tokens.colors.badgeForeground.style())
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .background(.quaternary.opacity(0.6), in: Capsule())
+            .background(tokens.colors.badgeBackground.style(), in: chipShape(tokens.radii.pill))
             .accessibilityHidden(true)
+    }
+}
+
+/// Intestazione di sezione: nativa, o «eyebrow» (maiuscolo, spaziato) se il tema la definisce.
+struct SectionHeader: View {
+    let title: String
+
+    @Environment(\.designTokens) private var tokens
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        if let eyebrow = tokens.typography.eyebrow {
+            Text(title)
+                .font(eyebrow.font(family: tokens.typography.installedFamily))
+                .kerning(eyebrow.kerning())
+                .textCase(eyebrow.uppercase == true ? .uppercase : nil)
+                .foregroundStyle(tokens.colors.ink3.style())
+        } else {
+            Text(title)
+        }
     }
 }
 
@@ -122,6 +205,6 @@ struct StubNotice: View {
             Image(systemName: "hammer")
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .themedForeground(\.ink2)
     }
 }

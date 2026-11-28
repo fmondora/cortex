@@ -72,6 +72,11 @@ struct MarkdownEditorView: NSViewRepresentable {
         private var palette = EditorPalette()
         private var appliedRevision = -1
         private var isReplacingText = false
+        /// Undo proprio dell'editor, non quello condiviso della finestra: ricaricando il testo
+        /// (cambio nota, ricarica da disco) la cronologia si azzera davvero, anche quando la
+        /// vista non è ancora in una finestra; e un ⌘Z non può riapplicare modifiche di
+        /// un'altra nota o di un editor ormai chiuso.
+        private let textUndoManager = UndoManager()
 
         static let fontSize: CGFloat = 13
         private var baseFont: NSFont { .monospacedSystemFont(ofSize: Self.fontSize, weight: .regular) }
@@ -126,12 +131,16 @@ struct MarkdownEditorView: NSViewRepresentable {
             isReplacingText = true
             textView.string = document.text
             highlightAll()
-            textView.undoManager?.removeAllActions()
+            textUndoManager.removeAllActions()
             appliedRevision = document.revision
             isReplacingText = false
         }
 
         // MARK: - Delegati
+
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            textUndoManager
+        }
 
         func textDidChange(_ notification: Notification) {
             guard !isReplacingText else { return }

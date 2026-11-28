@@ -42,8 +42,6 @@ final class NoteDocument {
     /// Il file è cambiato su disco mentre c'erano modifiche locali: serve una decisione.
     private(set) var hasConflict = false
 
-    var isDirty: Bool { saveState != .saved }
-
     /// Chiamato dopo ogni scrittura riuscita (per aggiornare i metadati nella lista).
     @ObservationIgnored var onSaved: (@MainActor (NoteDocument) -> Void)?
     /// Testo vivo dell'editor; `nil` se l'editor non c'è più o non ha ancora applicato l'ultima
@@ -51,7 +49,13 @@ final class NoteDocument {
     @ObservationIgnored var textProvider: (@MainActor () -> String?)?
 
     @ObservationIgnored private var encoding: String.Encoding = .utf8
+    @ObservationIgnored private var hasBOM = false
     @ObservationIgnored private var fingerprint: NoteFingerprint?
+    /// Ultimo contenuto letto da disco o scritto, come testo decodificato e come byte.
+    /// È l'unico criterio per decidere se scrivere: lo stato `saveState` dice solo all'utente
+    /// che c'è stata una modifica, non che il contenuto sia davvero diverso.
+    @ObservationIgnored private var diskText = ""
+    @ObservationIgnored private var diskData = Data()
     @ObservationIgnored private let autosave: Debouncer
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private let watchesDisk: Bool
@@ -103,7 +107,10 @@ final class NoteDocument {
     private func apply(_ loaded: LoadedNote) {
         text = loaded.text
         encoding = loaded.encoding
+        hasBOM = loaded.hasBOM
         fingerprint = loaded.fingerprint
+        diskText = loaded.text
+        diskData = loaded.data
         saveState = .saved
         hasConflict = false
         loadError = nil
@@ -122,6 +129,19 @@ final class NoteDocument {
     }
 
     // MARK: - Modifica e salvataggio
+
+    /// `true` se `candidate` andrebbe scritto: diverso, byte per byte, dall'ultimo contenuto
+    /// letto o scritto. Il testo identico a quello caricato non si ricodifica nemmeno: così un
+    /// file mai toccato non subisce normalizzazioni (fine riga, BOM, codifica).
+    func differsFromDisk(_ candidate: String) -> Bool {
+        if candidate.utf8.elementsEqual(diskText.utf8) { return false }
+        return NoteFileService.encode(candidate, encoding: encoding, bom: hasBOM).data != diskData
+    }
+
+    /// Modifiche locali non ancora su disco (confronto di contenuto, non di eventi).
+    var hasUnsavedChanges: Bool {
+        differsFromDisk(currentText)
+    }
 
     /// L'editor segnala una modifica; il testo lo legge da `textProvider` quando serve.
     func markEdited() {
@@ -144,11 +164,21 @@ final class NoteDocument {
         await autosave.waitUntilIdle()
     }
 
-    /// Salva se ci sono modifiche. Con un conflitto aperto non scrive (serve una scelta).
+    /// Salva se il testo è diverso da quello su disco. Con un conflitto aperto non scrive
+    /// (serve una scelta). Testo tornato identico (es. modifica e annulla): niente scrittura.
     @discardableResult
     func save() -> Bool {
         autosave.cancel()
-        guard isDirty else { return true }
+        syncFromEditor()
+        guard differsFromDisk(text) else {
+            if hasConflict {
+                // Niente di locale da difendere: vale la versione su disco.
+                reloadFromDisk()
+            } else if saveState != .saved {
+                saveState = .saved
+            }
+            return true
+        }
         guard !hasConflict else { return false }
         return write(expected: fingerprint)
     }
@@ -162,14 +192,18 @@ final class NoteDocument {
     private func write(expected: NoteFingerprint?) -> Bool {
         syncFromEditor()
         do {
-            let result = try NoteFileService.save(text, to: fileURL, encoding: encoding, expected: expected)
+            let result = try NoteFileService.save(text, to: fileURL, encoding: encoding, bom: hasBOM, expected: expected)
             fingerprint = result.fingerprint
             encoding = result.encoding
+            diskText = text
+            diskData = result.data
             saveState = .saved
             hasConflict = false
-            // Il salvataggio atomico sostituisce il file: il watcher va riagganciato.
-            startWatching()
-            onSaved?(self)
+            if result.didWrite {
+                // Il salvataggio atomico sostituisce il file: il watcher va riagganciato.
+                startWatching()
+                onSaved?(self)
+            }
             return true
         } catch NoteFileError.conflict {
             hasConflict = true
@@ -188,7 +222,7 @@ final class NoteDocument {
         let current = NoteFileService.fingerprint(of: fileURL)
         // Evento causato dal nostro salvataggio, o file sparito (si ricrea al prossimo salvataggio).
         guard let current, current != fingerprint else { return }
-        if isDirty {
+        if hasUnsavedChanges {
             autosave.cancel()
             hasConflict = true
         } else {
@@ -239,6 +273,7 @@ final class NoteDocument {
     func close() -> CloseOutcome {
         syncFromEditor()
         var outcome = CloseOutcome.saved
+        // `flush` non scrive se il testo è quello su disco: chiudere non tocca mai il file.
         if !flush() {
             if let copy = try? NoteFileService.saveCopy(text, of: url, encoding: encoding) {
                 outcome = .recovered(copy)

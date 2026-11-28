@@ -18,7 +18,21 @@ struct NoteFingerprint: Hashable, Sendable {
 struct LoadedNote: Sendable {
     var text: String
     var encoding: String.Encoding
+    /// Il file UTF-8 iniziava con la BOM (la decodifica la toglie, la scrittura la rimette).
+    var hasBOM: Bool
+    /// Byte esatti letti: la base per decidere se c'è qualcosa da scrivere.
+    var data: Data
     var fingerprint: NoteFingerprint
+}
+
+/// Esito di un salvataggio.
+struct SavedNote: Sendable {
+    var fingerprint: NoteFingerprint
+    var encoding: String.Encoding
+    /// Byte ora su disco.
+    var data: Data
+    /// `false` se su disco c'erano già esattamente questi byte: nessuna scrittura.
+    var didWrite: Bool
 }
 
 enum NoteFileError: LocalizedError, Equatable {
@@ -45,10 +59,27 @@ enum NoteFileService {
 
     // MARK: - Lettura e scrittura
 
+    static let utf8BOM = Data([0xEF, 0xBB, 0xBF])
+
     static func load(_ url: URL) throws -> LoadedNote {
         let data = try Data(contentsOf: url)
         let (text, encoding) = KnowledgeScanner.decode(data)
-        return LoadedNote(text: text, encoding: encoding, fingerprint: NoteFingerprint(data: data))
+        return LoadedNote(
+            text: text,
+            encoding: encoding,
+            hasBOM: encoding == .utf8 && data.starts(with: utf8BOM),
+            data: data,
+            fingerprint: NoteFingerprint(data: data)
+        )
+    }
+
+    /// Byte da scrivere per `text`. Se il testo non è rappresentabile nella codifica originale
+    /// (es. emoji in un file Windows-1252) si passa a UTF-8.
+    static func encode(_ text: String, encoding: String.Encoding, bom: Bool = false) -> (data: Data, encoding: String.Encoding) {
+        if let data = text.data(using: encoding) {
+            return (encoding == .utf8 && bom ? utf8BOM + data : data, encoding)
+        }
+        return (Data(text.utf8), .utf8)
     }
 
     /// Impronta del file attuale, `nil` se non esiste o non è leggibile.
@@ -61,27 +92,26 @@ enum NoteFileService {
     /// - Parameter expected: impronta nota all'ultima lettura/scrittura. Se il file su disco
     ///   è diverso lancia `.conflict` senza scrivere. `nil` = sovrascrivi comunque.
     ///   Se il file è stato cancellato nel frattempo, lo ricrea: il testo dell'utente vince.
-    /// - Returns: impronta e codifica effettivamente usate. Se il testo non è rappresentabile
-    ///   nella codifica originale (es. emoji in un file Windows-1252) si passa a UTF-8.
+    ///   Se su disco ci sono già esattamente i byte da scrivere non scrive nulla (mtime invariato).
+    /// - Returns: impronta, codifica e byte effettivamente su disco (vedi `encode`).
     @discardableResult
     static func save(
         _ text: String,
         to url: URL,
         encoding: String.Encoding = .utf8,
+        bom: Bool = false,
         expected: NoteFingerprint?
-    ) throws -> (fingerprint: NoteFingerprint, encoding: String.Encoding) {
-        if let expected, let current = fingerprint(of: url), current != expected {
+    ) throws -> SavedNote {
+        let current = try? Data(contentsOf: url)
+        if let expected, let current, NoteFingerprint(data: current) != expected {
             throw NoteFileError.conflict
         }
-        var used = encoding
-        var data = text.data(using: encoding)
-        if data == nil {
-            used = .utf8
-            data = Data(text.utf8)
+        let (bytes, used) = encode(text, encoding: encoding, bom: bom)
+        let unchanged = current == bytes
+        if !unchanged {
+            try bytes.write(to: url, options: .atomic)
         }
-        let bytes = data ?? Data()
-        try bytes.write(to: url, options: .atomic)
-        return (NoteFingerprint(data: bytes), used)
+        return SavedNote(fingerprint: NoteFingerprint(data: bytes), encoding: used, data: bytes, didWrite: !unchanged)
     }
 
     // MARK: - Nomi

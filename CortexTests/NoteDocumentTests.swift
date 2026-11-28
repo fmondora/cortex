@@ -117,7 +117,7 @@ struct NoteDocumentTests {
 
         document.reloadFromDisk()
         #expect(document.text == "esterna")
-        #expect(!document.isDirty)
+        #expect(!document.hasUnsavedChanges)
     }
 
     @Test func externalChangeWithoutLocalEditsReloads() throws {

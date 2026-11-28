@@ -22,6 +22,13 @@ struct CortexCommands: Commands {
             .keyboardShortcut("n", modifiers: .command)
             .disabled(!hasProject)
 
+            Button("Nuova cartella…") {
+                navigation.section = .knowledge
+                navigation.prompt = .newFolder(parent: navigation.targetFolder)
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .disabled(!hasProject)
+
             Divider()
 
             Button("Aggiungi progetto…") {

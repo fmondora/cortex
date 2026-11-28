@@ -3,11 +3,13 @@ import Foundation
 /// Richiesta di un nome all'utente (nuova nota, rinomina…), mostrata come alert con campo di testo.
 enum KnowledgePrompt: Identifiable, Hashable {
     case newNote(folder: String)
+    case newFolder(parent: String)
     case renameNote(id: String)
 
     var id: String {
         switch self {
         case .newNote(let folder): "new-note:\(folder)"
+        case .newFolder(let parent): "new-folder:\(parent)"
         case .renameNote(let id): "rename:\(id)"
         }
     }
@@ -15,6 +17,7 @@ enum KnowledgePrompt: Identifiable, Hashable {
     var title: String {
         switch self {
         case .newNote: "Nuova nota"
+        case .newFolder: "Nuova cartella"
         case .renameNote: "Rinomina nota"
         }
     }
@@ -23,6 +26,8 @@ enum KnowledgePrompt: Identifiable, Hashable {
         switch self {
         case .newNote(let folder):
             folder.isEmpty ? "La nota verrà creata nella cartella del progetto." : "La nota verrà creata in «\(folder)»."
+        case .newFolder(let parent):
+            parent.isEmpty ? "La cartella verrà creata nella cartella del progetto." : "La cartella verrà creata in «\(parent)»."
         case .renameNote:
             "Cambia il nome del file. I wikilink delle altre note non vengono aggiornati."
         }
@@ -31,13 +36,13 @@ enum KnowledgePrompt: Identifiable, Hashable {
     var placeholder: String {
         switch self {
         case .newNote: "Titolo"
-        case .renameNote: "Nome"
+        case .newFolder, .renameNote: "Nome"
         }
     }
 
     var actionTitle: String {
         switch self {
-        case .newNote: "Crea"
+        case .newNote, .newFolder: "Crea"
         case .renameNote: "Rinomina"
         }
     }
@@ -45,6 +50,7 @@ enum KnowledgePrompt: Identifiable, Hashable {
     var initialText: String {
         switch self {
         case .newNote: ""
+        case .newFolder: "Nuova cartella"
         case .renameNote(let id): ((id as NSString).lastPathComponent as NSString).deletingPathExtension
         }
     }
@@ -67,6 +73,11 @@ enum KnowledgeActions {
                 let relativePath = try createNote(title: text, folder: folder, project: project, knowledge: knowledge)
                 navigation.detail = .note(relativePath)
                 editor.mode = .edit
+            case .newFolder(let parent):
+                let relativePath = try createFolder(name: text, parent: parent, project: project, knowledge: knowledge)
+                navigation.reveal(relativePath)
+                navigation.setExpanded(relativePath, true)
+                navigation.detail = .folder(relativePath)
             case .renameNote(let id):
                 let relativePath = try renameNote(id: id, to: text, project: project, knowledge: knowledge, editor: editor)
                 navigation.detail = .note(relativePath)
@@ -82,6 +93,15 @@ enum KnowledgeActions {
         let url = try NoteFileService.createNote(title: title, in: directory)
         let relativePath = join(folder, url.lastPathComponent)
         knowledge.reloadMetadata(relativePath: relativePath, in: project)
+        return relativePath
+    }
+
+    /// Crea la cartella su disco; resta visibile nell'albero anche finché è vuota.
+    static func createFolder(name: String, parent: String, project: Project, knowledge: KnowledgeStore) throws -> String {
+        let directory = parent.isEmpty ? project.rootURL : project.rootURL.appendingPathComponent(parent, isDirectory: true)
+        let url = try NoteFileService.createFolder(named: name, in: directory)
+        let relativePath = join(parent, url.lastPathComponent)
+        knowledge.addCreatedFolder(relativePath, in: project.id)
         return relativePath
     }
 

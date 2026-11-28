@@ -37,6 +37,7 @@ enum ProjectSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 /// Elemento mostrato nella colonna di dettaglio.
 enum DetailItem: Hashable, Sendable {
     case note(String)
+    case folder(String)
     case mcpServer(UUID)
     case session(UUID)
     case conversation(UUID)
@@ -49,14 +50,53 @@ enum DetailItem: Hashable, Sendable {
 final class NavigationModel {
     var selectedProjectID: UUID? {
         didSet {
-            // Il filtro appartiene al progetto: cambiando progetto riparte vuoto.
-            if selectedProjectID != oldValue { noteFilter = "" }
+            // Filtro ed espansione delle cartelle appartengono al progetto: cambiando progetto ripartono.
+            if selectedProjectID != oldValue {
+                noteFilter = ""
+                expandedFolders = []
+            }
         }
     }
     var section: ProjectSection = .knowledge
-    var detail: DetailItem?
+    var detail: DetailItem? {
+        didSet {
+            // Una nota selezionata (anche da un wikilink) deve essere visibile nell'albero.
+            if case .note(let id) = detail { reveal(id) }
+        }
+    }
     /// Testo del campo «Filtra note» nella colonna centrale.
-    var noteFilter = ""
+    var noteFilter = "" {
+        didSet {
+            // Svuotando il filtro si torna all'espansione di prima.
+            if !isFilteringNotes { collapsedWhileFiltering = [] }
+        }
+    }
+
+    // MARK: - Espansione delle cartelle
+
+    /// Cartelle aperte dall'utente (stato «normale», senza filtro).
+    private(set) var expandedFolders: Set<String> = []
+    /// Durante il filtro tutte le cartelle con risultati sono aperte, tranne quelle chiuse a mano.
+    private(set) var collapsedWhileFiltering: Set<String> = []
+
+    var isFilteringNotes: Bool { !noteFilter.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    func isExpanded(_ folder: String) -> Bool {
+        isFilteringNotes ? !collapsedWhileFiltering.contains(folder) : expandedFolders.contains(folder)
+    }
+
+    func setExpanded(_ folder: String, _ expanded: Bool) {
+        if isFilteringNotes {
+            if expanded { collapsedWhileFiltering.remove(folder) } else { collapsedWhileFiltering.insert(folder) }
+        } else {
+            if expanded { expandedFolders.insert(folder) } else { expandedFolders.remove(folder) }
+        }
+    }
+
+    /// Apre le cartelle che contengono il percorso (nota o cartella), senza aprire il percorso stesso.
+    func reveal(_ path: String) {
+        expandedFolders.formUnion(KnowledgeTree.ancestors(of: path))
+    }
     /// Richiesta di focus sul campo «Filtra note» (⌘F), consumata dalla lista Knowledge
     /// quando è a schermo: può arrivare mentre si è in un'altra sezione.
     var pendingNoteFilterFocus = false
@@ -70,6 +110,7 @@ final class NavigationModel {
     var targetFolder: String {
         switch detail {
         case .note(let id): (id as NSString).deletingLastPathComponent
+        case .folder(let path): path
         default: ""
         }
     }

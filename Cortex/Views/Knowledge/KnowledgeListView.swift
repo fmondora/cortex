@@ -21,12 +21,15 @@ struct KnowledgeListView: View {
         }
         .toolbar {
             ToolbarItem {
-                Button {
-                    navigation.prompt = .newNote(folder: navigation.targetFolder)
+                Menu {
+                    Button("Nuova nota…") { navigation.prompt = .newNote(folder: navigation.targetFolder) }
+                    Button("Nuova cartella…") { navigation.prompt = .newFolder(parent: navigation.targetFolder) }
                 } label: {
-                    Label("Nuova nota", systemImage: "square.and.pencil")
+                    Label("Nuovo", systemImage: "square.and.pencil")
+                } primaryAction: {
+                    navigation.prompt = .newNote(folder: navigation.targetFolder)
                 }
-                .help("Nuova nota (⌘N)")
+                .help("Nuova nota (⌘N) o nuova cartella (⇧⌘N) nella cartella selezionata")
             }
             ToolbarItem {
                 Button {
@@ -66,7 +69,7 @@ struct KnowledgeListView: View {
                     Text("Note")
                     Spacer()
                     if !knowledgeStore.notes(for: project.id).isEmpty {
-                        Text("\(filteredNotes.count)")
+                        Text("\(filteredTree.reduce(0) { $0 + $1.noteCount })")
                             .monospacedDigit()
                     }
                 }
@@ -111,28 +114,93 @@ struct KnowledgeListView: View {
         if knowledgeStore.isTruncated(project.id) {
             TruncationNotice(limit: knowledgeStore.noteLimit)
         }
-        if knowledgeStore.notes(for: project.id).isEmpty {
+        let tree = filteredTree
+        if knowledgeStore.notes(for: project.id).isEmpty, tree.isEmpty {
             InlineEmptyState(
                 title: "Nessuna nota",
                 message: "Non ci sono file .md in questa cartella (escluse .git, node_modules e .obsidian).",
                 systemImage: "doc.text.magnifyingglass"
             )
-        } else if filteredNotes.isEmpty {
+        } else if tree.isEmpty {
             InlineEmptyState(
                 title: "Nessun risultato",
                 message: "Nessuna nota corrisponde a «\(navigation.noteFilter)».",
                 systemImage: "magnifyingglass"
             )
         } else {
-            ForEach(filteredNotes) { note in
+            KnowledgeTreeRows(nodes: tree, project: project)
+        }
+    }
+
+    /// Albero delle cartelle già filtrato. Costruito a ogni render dai soli metadati: per 5.000
+    /// note è un ordinamento in memoria, nessun accesso al disco.
+    private var filteredTree: [KnowledgeTreeNode] {
+        KnowledgeTree.filter(knowledgeStore.tree(for: project.id), query: navigation.noteFilter)
+    }
+}
+
+/// Righe dell'albero: cartelle espandibili (DisclosureGroup) e note. Ricorsiva.
+private struct KnowledgeTreeRows: View {
+    let nodes: [KnowledgeTreeNode]
+    let project: Project
+
+    @Environment(NavigationModel.self) private var navigation
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if let note = node.note {
                 NoteRow(note: note)
                     .tag(DetailItem.note(note.id))
+                    .contextMenu {
+                        Button("Rinomina…") { navigation.prompt = .renameNote(id: note.id) }
+                        Button("Nuova nota qui…") { navigation.prompt = .newNote(folder: note.folder) }
+                        Divider()
+                        Button("Mostra nel Finder") { reveal(note.relativePath) }
+                    }
+            } else {
+                DisclosureGroup(isExpanded: Binding(
+                    get: { navigation.isExpanded(node.path) },
+                    set: { navigation.setExpanded(node.path, $0) }
+                )) {
+                    KnowledgeTreeRows(nodes: node.children, project: project)
+                } label: {
+                    FolderRow(node: node)
+                        .tag(DetailItem.folder(node.path))
+                        .contextMenu {
+                            Button("Nuova nota qui…") { navigation.prompt = .newNote(folder: node.path) }
+                            Button("Nuova cartella qui…") { navigation.prompt = .newFolder(parent: node.path) }
+                            Divider()
+                            Button("Mostra nel Finder") { reveal(node.path) }
+                        }
+                }
             }
         }
     }
 
-    private var filteredNotes: [KnowledgeNote] {
-        KnowledgeNote.filter(knowledgeStore.notes(for: project.id), query: navigation.noteFilter)
+    private func reveal(_ relativePath: String) {
+        NSWorkspace.shared.activateFileViewerSelecting([project.rootURL.appendingPathComponent(relativePath)])
+    }
+}
+
+private struct FolderRow: View {
+    let node: KnowledgeTreeNode
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Label(node.name, systemImage: "folder")
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            Text("\(node.noteCount)")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.accessibilityLabel(name: node.name, count: node.noteCount))
+    }
+
+    static func accessibilityLabel(name: String, count: Int) -> String {
+        "\(name), cartella, " + (count == 1 ? "1 nota" : "\(count) note")
     }
 }
 
@@ -209,7 +277,8 @@ private struct NoteRow: View {
             Text(note.title)
                 .lineLimit(2)
             HStack(spacing: 6) {
-                Text(note.relativePath)
+                // Nell'albero la cartella è già visibile: basta il nome del file.
+                Text(note.fileName)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)

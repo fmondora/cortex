@@ -16,7 +16,8 @@ Cortex/
                          Lettura/Modifica), ActivityStore (stub in memoria)
   Services/              KnowledgeScanner, NoteParser (wikilink/tag), NoteFileService (lettura/scrittura atomica,
                          conflitti, nomi univoci), Debouncer, FileWatcher (DispatchSource), MarkdownHighlighter,
-                         MarkdownBlockParser, MarkdownInline, DateText (date in it_IT), FolderPicker, StubData
+                         KnowledgeTree (albero cartelle, funzione pura), MarkdownBlockParser, MarkdownInline,
+                         DateText (date in it_IT), FolderPicker, StubData
   Views/
     Root/                NavigationSplitView a tre colonne, colonna centrale e dettaglio
     Sidebar/             elenco progetti con badge delle attenzioni aperte
@@ -45,7 +46,8 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 
 | Tasto | Azione |
 |---|---|
-| ⌘N | Nuova nota (nella cartella della nota selezionata, o nella root) |
+| ⌘N | Nuova nota (nella cartella selezionata o in quella della nota selezionata, altrimenti nella root) |
+| ⇧⌘N | Nuova cartella (stessa regola) |
 | ⌘O | Aggiungi progetto |
 | ⌘S | Salva la nota aperta (c'è comunque l'autosalvataggio) |
 | ⌘E | Lettura / Modifica della nota aperta |
@@ -57,6 +59,7 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 
 - **Progetti**: aggiunta con NSOpenPanel (anche più cartelle insieme), rimozione dalla lista senza toccare il disco, persistenza in `~/Library/Application Support/Cortex/projects.json`. Un file illeggibile viene rinominato `projects.corrupt-<timestamp>.json` invece di essere sovrascritto.
 - **Knowledge**: scansione ricorsiva dei `.md`/`.markdown` (ignora `.git`, `node_modules`, `.obsidian` a qualunque profondità), titolo da frontmatter → H1 → nome file, `[[wikilink]]` e `#tag` stile Obsidian (anche `tags:` nel frontmatter), rendering Markdown a blocchi con wikilink cliccabili tra note.
+- **Cartelle**: la lista note è un albero espandibile che rispecchia le cartelle del progetto (stesse esclusioni). Cartelle prima, poi note, in ordine naturale; ogni cartella mostra quante note contiene, sottocartelle comprese. Le cartelle senza note non compaiono, tranne quelle appena create. Il filtro lavora sull'albero: restano solo le cartelle con risultati, aperte; svuotandolo torna l'espansione di prima. Nuova nota / nuova cartella dal menu contestuale di una cartella, dal pulsante in toolbar (menu «Nuovo») o dal menu File. La sezione MCP resta sotto l'albero.
 - **Editor**: ogni nota si apre in Lettura o Modifica (toggle in toolbar, ⌘E), sempre dentro Cortex. L'editor è un `NSTextView` monospaziato con undo di sistema ed evidenziazione di heading, `[[wikilink]]`, `#tag` (stesse regole di `NoteParser`) e codice inline; a ogni tasto viene ricolorato solo il paragrafo modificato. Autosalvataggio 1 s dopo l'ultimo tasto (un'unica attesa, nessun timer ricorrente), ⌘S per salvare subito, salvataggio anche cambiando nota e uscendo dall'app. Scrittura atomica nella codifica originale del file (UTF-8 per i file nuovi; se il testo non è rappresentabile, ad esempio un'emoji in un file Windows-1252, si passa a UTF-8). Indicatore «Modificata/Salvata» in toolbar.
 - **Conflitti**: la nota aperta (solo quella) è osservata con un `DispatchSource` sul file; in più l'impronta SHA-256 del contenuto viene confrontata a ogni salvataggio. Se il file cambia fuori da Cortex e non ci sono modifiche locali la nota si ricarica da sola; se ci sono, Cortex non sovrascrive e chiede: «Ricarica da disco», «Mantieni la mia versione (sovrascrivi)» o «Salva come copia» («Nome (copia).md»).
 - **Nuova nota / Rinomina**: ⌘N chiede il titolo e crea «Titolo.md» con il titolo come H1 (nomi univoci: «Senza titolo.md», «Senza titolo 2.md»…). «Rinomina nota…» (menu File o toolbar della nota) cambia il nome del file e aggiorna la selezione. **I wikilink delle altre note che puntavano al vecchio nome non vengono riscritti.**
@@ -77,7 +80,8 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 
 - Il filtro e i chip dei tag nella lista usano i tag dei primi 16 KB del file; il dettaglio della nota mostra tutti i tag (calcolati sul contenuto completo all'apertura).
 - L'evidenziazione dell'editor lavora riga per riga: le righe dentro un blocco di codice recintato non vengono distinte.
-- Rinominare una nota non aggiorna i wikilink delle altre note.
+- Rinominare una nota non aggiorna i wikilink delle altre note. Cartelle e note non si possono ancora spostare né cancellare da Cortex.
+- Le cartelle vuote create da Cortex restano visibili solo fino al riavvio (poi compaiono quando contengono una nota).
 
 - Renderer Markdown minimale: tabelle mostrate monospaziate; niente immagini, HTML o codice indentato di 4 spazi; gli a capo singoli restano a capo (come Obsidian di default). Gli embed `![[…]]` diventano link.
 - La scansione si ferma a 5.000 note: in quel caso la lista Knowledge mostra in cima l'avviso «Mostrate le prime 5.000 note: la cartella ne contiene altre». I file oltre 2 MB vengono saltati.

@@ -25,6 +25,8 @@ struct DetailColumn: View {
             } else {
                 missing
             }
+        case .folder(let path):
+            FolderDetailView(path: path, project: project)
         case .mcpServer(let id):
             if let server = activityStore.mcpServer(id: id, in: project.id) {
                 MCPServerDetailView(server: server)

@@ -16,6 +16,8 @@ final class KnowledgeStore {
     private(set) var stateByProject: [UUID: LoadState] = [:]
     /// Progetti la cui scansione si è fermata al tetto `noteLimit`.
     private(set) var truncatedProjects: Set<UUID> = []
+    /// Cartelle create dall'utente in questa sessione: compaiono nell'albero anche se vuote.
+    private(set) var createdFolders: [UUID: Set<String>] = [:]
 
     @ObservationIgnored private let scanner: KnowledgeScanner
 
@@ -115,6 +117,14 @@ final class KnowledgeStore {
         }
     }
 
+    func addCreatedFolder(_ path: String, in projectID: UUID) {
+        createdFolders[projectID, default: []].insert(path)
+    }
+
+    func tree(for projectID: UUID) -> [KnowledgeTreeNode] {
+        KnowledgeTree.build(notes(for: projectID), extraFolders: createdFolders[projectID] ?? [])
+    }
+
     func removeNote(id: String, in projectID: UUID) {
         notesByProject[projectID]?.removeAll { $0.id == id }
     }
@@ -123,5 +133,6 @@ final class KnowledgeStore {
         notesByProject[projectID] = nil
         stateByProject[projectID] = nil
         truncatedProjects.remove(projectID)
+        createdFolders[projectID] = nil
     }
 }

@@ -159,4 +159,13 @@ enum NoteFileService {
         try data.write(to: destination, options: .withoutOverwriting)
         return destination
     }
+
+    /// Crea una sottocartella con nome univoco («Nuova cartella», «Nuova cartella 2»…).
+    static func createFolder(named name: String, in directory: URL) throws -> URL {
+        let stem = fileStem(fromTitle: name)
+        guard !stem.isEmpty else { throw NoteFileError.invalidName }
+        let url = uniqueURL(in: directory, stem: stem, pathExtension: "")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        return url
+    }
 }

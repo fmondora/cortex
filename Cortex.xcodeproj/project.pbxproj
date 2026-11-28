@@ -65,6 +65,7 @@
 		B709FCF2F1B3761068BA0288 /* NavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6973A68B7B33D6CFE95662B /* NavigationTests.swift */; };
 		BED615568A9BBE3BE1A46103 /* Attention.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48AD1BE86DE435EDFD2B2023 /* Attention.swift */; };
 		C04BED61A26848FE886CDB92 /* ProjectStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BC76D00F3B47C0CA99B367B /* ProjectStore.swift */; };
+		C8391FF169AC25006D5B16E6 /* ByteRoundTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F97850E1E0317017177635E6 /* ByteRoundTripTests.swift */; };
 		C8C30AF8028FE6D461F4D5EC /* Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E29487774BE703F5BFFF96C5 /* Navigation.swift */; };
 		D7033599E5946BF8A17F0D2A /* KnowledgeScannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F969DFCF67432CFBD9A678A /* KnowledgeScannerTests.swift */; };
 		E16F8970B82BC3E88E6C48B1 /* SessionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB342B094342DFA651244FC7 /* SessionDetailView.swift */; };
@@ -163,6 +164,7 @@
 		ECFECA68B5AEC612739FA10A /* AttentionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttentionDetailView.swift; sourceTree = "<group>"; };
 		ED90BA327ADAD7467E7B77CD /* LiveMarkdownParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveMarkdownParser.swift; sourceTree = "<group>"; };
 		F6973A68B7B33D6CFE95662B /* NavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationTests.swift; sourceTree = "<group>"; };
+		F97850E1E0317017177635E6 /* ByteRoundTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ByteRoundTripTests.swift; sourceTree = "<group>"; };
 		F9AFF2A1AA53C4D68BA63BEF /* StubData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StubData.swift; sourceTree = "<group>"; };
 		FAEBFD327449FAFB3C9D03D3 /* KnowledgeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowledgeStore.swift; sourceTree = "<group>"; };
 		FFC9125CA7E7906B9F981117 /* NoteDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteDetailView.swift; sourceTree = "<group>"; };
@@ -212,6 +214,7 @@
 			isa = PBXGroup;
 			children = (
 				4D5DCFB2DC789AC6C19538E3 /* ActivityStoreTests.swift */,
+				F97850E1E0317017177635E6 /* ByteRoundTripTests.swift */,
 				CD65C088AB9A27E6A8958F97 /* ConflictGuardTests.swift */,
 				B124AB29725BA47BB5A686D4 /* DateTextTests.swift */,
 				E13182BE4A193AE90B04E210 /* DesignTokensTests.swift */,
@@ -556,6 +559,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E269137BFBDE59FF3BA78251 /* ActivityStoreTests.swift in Sources */,
+				C8391FF169AC25006D5B16E6 /* ByteRoundTripTests.swift in Sources */,
 				7F6A6E9E1B611E554E3F5144 /* ConflictGuardTests.swift in Sources */,
 				6EA5C31DF412DFAE68645709 /* DateTextTests.swift in Sources */,
 				3D2D028837D32440CB70A925 /* DesignTokensTests.swift in Sources */,

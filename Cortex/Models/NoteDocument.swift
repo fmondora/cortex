@@ -220,7 +220,9 @@ final class NoteDocument {
     /// Copia nel documento il testo dell'editor (es. prima di passare a Lettura).
     func syncFromEditor() {
         guard let live = buffer?.bufferText else { return }
-        if live != text { text = live }
+        // Confronto per byte, non con `!=`: per Swift due stringhe canonicamente equivalenti
+        // («é» NFC e «e + ◌́» NFD) sono uguali, e la modifica dell'utente non arriverebbe mai su disco.
+        if !live.utf8.elementsEqual(text.utf8) { text = live }
     }
 
     // MARK: - Editor
@@ -466,7 +468,7 @@ final class NoteDocument {
         syncFromEditor()
         do {
             // Accanto alla nota come la vede l'utente (anche se è un link simbolico).
-            let copy = try NoteFileService.saveCopy(text, of: url, encoding: encoding)
+            let copy = try NoteFileService.saveCopy(text, of: url, encoding: encoding, bom: hasBOM)
             let loaded = try NoteFileService.load(copy)
             let folder = (relativePath as NSString).deletingLastPathComponent
             relocate(to: copy, relativePath: folder.isEmpty ? copy.lastPathComponent : folder + "/" + copy.lastPathComponent)
@@ -551,9 +553,9 @@ final class NoteDocument {
     /// più (cancellata fuori da Cortex) nella root del progetto. Il file cancellato non viene
     /// ricreato: la cancellazione o lo spostamento potevano essere voluti.
     private func writeRecoveryCopy() -> URL? {
-        if let copy = try? NoteFileService.saveCopy(text, of: url, encoding: encoding) { return copy }
+        if let copy = try? NoteFileService.saveCopy(text, of: url, encoding: encoding, bom: hasBOM) { return copy }
         guard let projectRoot else { return nil }
-        return try? NoteFileService.saveCopy(text, of: projectRoot.appendingPathComponent(url.lastPathComponent), encoding: encoding)
+        return try? NoteFileService.saveCopy(text, of: projectRoot.appendingPathComponent(url.lastPathComponent), encoding: encoding, bom: hasBOM)
     }
 
     enum CloseOutcome: Equatable {

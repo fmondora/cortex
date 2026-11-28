@@ -193,12 +193,12 @@ enum NoteFileService {
     }
 
     /// Salva il testo accanto all'originale come «Nome (copia).md» (o «Nome (copia) 2.md»).
-    static func saveCopy(_ text: String, of url: URL, encoding: String.Encoding) throws -> URL {
+    /// Stessi byte che avrebbe l'originale (codifica e BOM compresi).
+    static func saveCopy(_ text: String, of url: URL, encoding: String.Encoding, bom: Bool = false) throws -> URL {
         let stem = url.deletingPathExtension().lastPathComponent + " (copia)"
         let ext = url.pathExtension.isEmpty ? defaultExtension : url.pathExtension
         let destination = uniqueURL(in: url.deletingLastPathComponent(), stem: stem, pathExtension: ext)
-        let data = text.data(using: encoding) ?? Data(text.utf8)
-        try data.write(to: destination, options: .withoutOverwriting)
+        try encode(text, encoding: encoding, bom: bom).data.write(to: destination, options: .withoutOverwriting)
         return destination
     }
 

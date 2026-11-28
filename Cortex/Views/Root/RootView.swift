@@ -38,6 +38,9 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(min: 340, ideal: 380, max: 520)
         } detail: {
             DetailColumn()
+                // Con la finestra al minimo (980) e le colonne alla larghezza ideale restano 360 pt:
+                // abbastanza per le barre d'azione su due righe senza troncare.
+                .navigationSplitViewColumnWidth(min: 360, ideal: 660)
         }
         // Tema del progetto selezionato (o dell'app); le righe della sidebar usano il proprio.
         .environment(\.designTokens, tokens)

@@ -116,29 +116,94 @@ struct WorktreeSessionDetailView: View {
 
     private var actionsSection: some View {
         Section {
-            HStack {
-                if session.status == .running {
-                    Button("Segna «ti aspetta»") { sessionStore.setStatus(.waiting, for: session.id) }
-                        .accessibilityHint("La sessione è pronta per la review")
-                } else {
-                    Button("Rimetti «in corso»") { sessionStore.setStatus(.running, for: session.id) }
-                }
-                Spacer()
-                Button("Mostra nel Finder") { NSWorkspace.shared.activateFileViewerSelecting([session.worktreeURL]) }
-                    .disabled(isMissing)
-                Button("Scarta…", role: .destructive) { confirmingDiscard = true }
-                    .accessibilityLabel("Scarta la sessione")
-                    .accessibilityHint("Elimina worktree e branch dopo una conferma")
-                Button("Approva e unisci…") { confirmingApprove = true }
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityLabel("Approva e unisci nel branch \(session.baseBranch)")
-                    .accessibilityHint("Chiede conferma, poi fa un merge senza fast-forward")
-            }
-            .disabled(isBusy)
+            AdaptiveActionBar(actions: Self.actions(for: session, isMissing: isMissing) { perform($0) })
+                .disabled(isBusy)
             if isBusy {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel("Operazione git in corso")
             }
+        }
+    }
+
+    /// Azioni della barra del dettaglio.
+    enum ActionID: String, CaseIterable {
+        case markWaiting, markRunning, reveal, discard, approve
+    }
+
+    /// Pulsanti per lo stato della sessione, ognuno con etichetta completa e breve, icona,
+    /// tooltip e testo VoiceOver.
+    static func actions(
+        for session: WorktreeSession,
+        isMissing: Bool,
+        perform: @escaping @MainActor (ActionID) -> Void
+    ) -> [BarAction] {
+        var actions: [BarAction] = []
+        if session.status == .running {
+            actions.append(BarAction(
+                id: ActionID.markWaiting.rawValue,
+                title: "Segna «ti aspetta»",
+                shortTitle: "Pronta",
+                systemImage: "hand.raised",
+                help: "Segna la sessione come «ti aspetta»: pronta per la review",
+                accessibilityLabel: "Segna «ti aspetta»",
+                accessibilityHint: "La sessione è pronta per la review",
+                action: { perform(.markWaiting) }
+            ))
+        } else {
+            actions.append(BarAction(
+                id: ActionID.markRunning.rawValue,
+                title: "Rimetti «in corso»",
+                shortTitle: "In corso",
+                systemImage: "arrow.uturn.backward",
+                help: "Rimetti la sessione «in corso»",
+                accessibilityLabel: "Rimetti «in corso»",
+                action: { perform(.markRunning) }
+            ))
+        }
+        actions.append(BarAction(
+            id: ActionID.reveal.rawValue,
+            title: "Mostra nel Finder",
+            shortTitle: "Finder",
+            systemImage: "folder",
+            help: isMissing ? "Il worktree non esiste più" : "Mostra il worktree nel Finder",
+            accessibilityLabel: "Mostra il worktree nel Finder",
+            isEnabled: !isMissing,
+            action: { perform(.reveal) }
+        ))
+        actions.append(BarAction(
+            id: ActionID.discard.rawValue,
+            title: "Scarta…",
+            shortTitle: "Scarta",
+            systemImage: "trash",
+            help: "Scarta la sessione: elimina worktree e branch \(session.branch) dopo una conferma",
+            accessibilityLabel: "Scarta la sessione",
+            accessibilityHint: "Elimina worktree e branch dopo una conferma",
+            role: .destructive,
+            group: .decide,
+            action: { perform(.discard) }
+        ))
+        actions.append(BarAction(
+            id: ActionID.approve.rawValue,
+            title: "Approva e unisci…",
+            shortTitle: "Unisci",
+            systemImage: "arrow.triangle.merge",
+            help: "Approva e unisci \(session.branch) nel branch \(session.baseBranch) (merge --no-ff, dopo una conferma)",
+            accessibilityLabel: "Approva e unisci nel branch \(session.baseBranch)",
+            accessibilityHint: "Chiede conferma, poi fa un merge senza fast-forward",
+            role: .primary,
+            group: .decide,
+            action: { perform(.approve) }
+        ))
+        return actions
+    }
+
+    private func perform(_ id: ActionID) {
+        switch id {
+        case .markWaiting: sessionStore.setStatus(.waiting, for: session.id)
+        case .markRunning: sessionStore.setStatus(.running, for: session.id)
+        case .reveal: NSWorkspace.shared.activateFileViewerSelecting([session.worktreeURL])
+        case .discard: confirmingDiscard = true
+        case .approve: confirmingApprove = true
         }
     }
 

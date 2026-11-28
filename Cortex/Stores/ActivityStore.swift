@@ -27,6 +27,10 @@ final class ActivityStore {
         activity(for: projectID).attentions.count(where: { !$0.isResolved })
     }
 
+    func status(for projectID: UUID) -> ProjectStatus {
+        ProjectStatus(activity: activity(for: projectID))
+    }
+
     func mcpServer(id: UUID, in projectID: UUID) -> MCPServer? {
         activity(for: projectID).mcpServers.first { $0.id == id }
     }

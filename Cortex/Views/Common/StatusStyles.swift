@@ -67,6 +67,19 @@ struct StatusPill: View {
     }
 }
 
+/// Pallino di stato piccolo e sobrio.
+struct StatusDot: View {
+    let color: Color
+    var size: CGFloat = 6
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Avviso che la vista mostra dati finti.
 struct StubNotice: View {
     var text = "Dati di esempio: questa sezione non è ancora collegata a Claude Code."

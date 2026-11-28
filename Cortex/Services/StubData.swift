@@ -56,7 +56,9 @@ enum StubData {
                 status: .active,
                 startedAt: now.addingTimeInterval(-42 * 60),
                 lastActivityAt: now.addingTimeInterval(-2 * 60),
-                summary: "Sta estraendo il client HTTP in un servizio dedicato e aggiornando i test."
+                summary: "Sta estraendo il client HTTP in un servizio dedicato e aggiornando i test.",
+                currentActivity: "Estrae il client HTTP",
+                model: "Opus"
             ),
             AgentSession(
                 projectID: project.id,
@@ -64,7 +66,9 @@ enum StubData {
                 status: .paused,
                 startedAt: now.addingTimeInterval(-5 * 3600),
                 lastActivityAt: now.addingTimeInterval(-4 * 3600),
-                summary: "In attesa di conferma prima di riscrivere la sezione sulle dipendenze."
+                summary: "In attesa di conferma prima di riscrivere la sezione sulle dipendenze.",
+                currentActivity: "Aspetta la tua conferma",
+                model: "Sonnet"
             ),
             AgentSession(
                 projectID: project.id,
@@ -72,7 +76,9 @@ enum StubData {
                 status: .finished,
                 startedAt: now.addingTimeInterval(-26 * 3600),
                 lastActivityAt: now.addingTimeInterval(-25 * 3600),
-                summary: "Individuata una race condition nel setup; 3 file modificati, test verdi."
+                summary: "Individuata una race condition nel setup; 3 file modificati, test verdi.",
+                currentActivity: "Chiusa con test verdi",
+                model: "Haiku"
             ),
         ]
     }

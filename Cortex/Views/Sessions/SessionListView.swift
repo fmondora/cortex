@@ -60,15 +60,22 @@ private struct SessionRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: session.status.systemImage)
-                .foregroundStyle(session.status.color)
+            StatusDot(color: session.status.color, size: 7)
+                .padding(.top, 5)
+                .help(session.status.label)
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.title).lineLimit(1)
-                Text("Avviata \(DateText.relative(session.startedAt))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(session.title)
+                    .lineLimit(2)
+                // Il tempo trascorso si aggiorna da solo, una volta al minuto, solo per le righe visibili.
+                TimelineView(.everyMinute) { context in
+                    Text(session.statusLine(now: context.date))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 }

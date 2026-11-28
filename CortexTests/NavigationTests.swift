@@ -30,19 +30,22 @@ struct NavigationTests {
     }
 
     @Test func projectRowAccessibilityLabel() {
-        func label(_ count: Int, exists: Bool = true) -> String {
+        func label(_ count: Int, status: ProjectStatus = .init(waiting: 0, running: 0), exists: Bool = true) -> String {
             ProjectRow.accessibilityLabel(
                 name: "cortex-fixture",
                 path: "/tmp/cortex-fixture",
+                status: status,
                 unresolvedAttentions: count,
                 folderExists: exists
             )
         }
-        #expect(label(3) == "cortex-fixture, /tmp/cortex-fixture, 3 attenzioni da risolvere")
-        #expect(label(1) == "cortex-fixture, /tmp/cortex-fixture, 1 attenzione da risolvere")
-        #expect(label(0) == "cortex-fixture, /tmp/cortex-fixture, nessuna attenzione")
+        #expect(label(3, status: .init(waiting: 1, running: 2))
+            == "cortex-fixture, /tmp/cortex-fixture, 1 ti aspetta · 2 in corso, 3 attenzioni da risolvere")
+        #expect(label(1, status: .init(waiting: 1, running: 0))
+            == "cortex-fixture, /tmp/cortex-fixture, 1 ti aspetta, 1 attenzione da risolvere")
+        #expect(label(0) == "cortex-fixture, /tmp/cortex-fixture, Tutto tranquillo, nessuna attenzione")
         #expect(label(2, exists: false)
-            == "cortex-fixture, /tmp/cortex-fixture, 2 attenzioni da risolvere, la cartella non esiste più")
+            == "cortex-fixture, /tmp/cortex-fixture, Tutto tranquillo, 2 attenzioni da risolvere, la cartella non esiste più")
     }
 }
 

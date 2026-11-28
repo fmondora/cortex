@@ -39,6 +39,19 @@ enum DateText {
             .formatted(.units(allowed: [.hours, .minutes], width: .wide).locale(locale))
     }
 
+    /// Durata compatta per righe di stato: «<1m», «12m», «1h», «1h 5m», «2g».
+    static func compactDuration(_ seconds: TimeInterval) -> String {
+        let minutes = Int(max(0, seconds)) / 60
+        switch minutes {
+        case 0: return "<1m"
+        case ..<60: return "\(minutes)m"
+        case ..<(24 * 60):
+            let rest = minutes % 60
+            return rest == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(rest)m"
+        default: return "\(minutes / (24 * 60))g"
+        }
+    }
+
     private static func calendar(_ timeZone: TimeZone) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = locale

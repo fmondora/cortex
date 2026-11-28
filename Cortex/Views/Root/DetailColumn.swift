@@ -5,6 +5,7 @@ struct DetailColumn: View {
     @Environment(ProjectStore.self) private var projectStore
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(ActivityStore.self) private var activityStore
+    @Environment(SessionStore.self) private var sessionStore
     @Environment(NavigationModel.self) private var navigation
     @Environment(NoteEditorModel.self) private var editor
 
@@ -36,8 +37,8 @@ struct DetailColumn: View {
                 missing
             }
         case .session(let id):
-            if let session = activityStore.session(id: id, in: project.id) {
-                SessionDetailView(session: session)
+            if let session = sessionStore.session(id: id), session.projectID == project.id {
+                WorktreeSessionDetailView(session: session, project: project)
             } else {
                 missing
             }

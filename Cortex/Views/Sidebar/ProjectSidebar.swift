@@ -4,6 +4,7 @@ struct ProjectSidebar: View {
     @Environment(ProjectStore.self) private var projectStore
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(ActivityStore.self) private var activityStore
+    @Environment(SessionStore.self) private var sessionStore
     @Environment(NavigationModel.self) private var navigation
     @Environment(ThemeStore.self) private var themeStore
 
@@ -26,7 +27,7 @@ struct ProjectSidebar: View {
                             let unresolved = activityStore.unresolvedAttentionCount(for: project.id)
                             ProjectRow(
                                 project: project,
-                                status: activityStore.status(for: project.id),
+                                status: activityStore.status(for: project.id) + sessionStore.status(for: project.id),
                                 unresolvedAttentions: unresolved
                             )
                                 .tag(project.id)

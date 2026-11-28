@@ -19,7 +19,7 @@ enum StubData {
         let variant = variant(for: project)
         return ProjectActivity(
             mcpServers: mcpServers(for: project),
-            sessions: Array(sessions(for: project, now: now).prefix([3, 1, 0][variant])),
+            // Le sessioni sono reali (SessionStore, worktree git): niente stub.
             conversations: Array(conversations(for: project, now: now).prefix([2, 1, 0][variant])),
             attentions: Array(attentions(for: project, now: now).prefix([4, 1, 0][variant]))
         )

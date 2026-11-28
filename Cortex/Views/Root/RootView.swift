@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(ProjectStore.self) private var projectStore
     @Environment(ActivityStore.self) private var activityStore
+    @Environment(SessionStore.self) private var sessionStore
     @Environment(NavigationModel.self) private var navigation
     @Environment(ThemeStore.self) private var themeStore
     @Environment(KnowledgeStore.self) private var knowledgeStore
@@ -72,6 +73,15 @@ struct RootView: View {
             ),
             actions: { Button("OK", role: .cancel) {} },
             message: { Text(projectStore.lastError ?? "") }
+        )
+        .alert(
+            "Sessioni",
+            isPresented: Binding(
+                get: { sessionStore.lastError != nil },
+                set: { if !$0 { sessionStore.lastError = nil } }
+            ),
+            actions: { Button("OK", role: .cancel) {} },
+            message: { Text(sessionStore.lastError ?? "") }
         )
     }
 }

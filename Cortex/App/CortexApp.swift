@@ -8,6 +8,10 @@ struct CortexApp: App {
         : ProjectStore()
     @State private var knowledgeStore = KnowledgeStore()
     @State private var activityStore = ActivityStore()
+    @State private var sessionStore = CortexApp.isRunningTests
+        // Durante i test niente sessions.json reale.
+        ? SessionStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("cortex-test-host-sessions"), autoload: false)
+        : SessionStore()
     @State private var navigation = NavigationModel()
     @State private var editor = NoteEditorModel(
         defaults: CortexApp.isRunningTests ? UserDefaults(suiteName: "cortex-test-host") : .standard
@@ -31,6 +35,7 @@ struct CortexApp: App {
                 .environment(projectStore)
                 .environment(knowledgeStore)
                 .environment(activityStore)
+                .environment(sessionStore)
                 .environment(navigation)
                 .environment(editor)
                 .environment(themeStore)

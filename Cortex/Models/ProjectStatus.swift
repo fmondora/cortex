@@ -20,6 +20,11 @@ struct ProjectStatus: Hashable, Sendable {
 
     var isQuiet: Bool { waiting == 0 && running == 0 }
 
+    /// Somma di due fonti (attenzioni stub + sessioni worktree reali).
+    static func + (lhs: ProjectStatus, rhs: ProjectStatus) -> ProjectStatus {
+        ProjectStatus(waiting: lhs.waiting + rhs.waiting, running: lhs.running + rhs.running)
+    }
+
     static let quietText = "Tutto tranquillo"
 
     var waitingText: String? {

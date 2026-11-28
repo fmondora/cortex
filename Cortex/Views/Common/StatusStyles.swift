@@ -21,6 +21,24 @@ extension Attention.Severity {
     }
 }
 
+extension WorktreeSession.Status {
+    func colorToken(_ tokens: DesignTokens) -> ColorToken {
+        switch self {
+        case .running: tokens.colors.success
+        case .waiting: tokens.colors.warning
+        case .completed: tokens.colors.ink2
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .running: "play.circle.fill"
+        case .waiting: "hand.raised.circle.fill"
+        case .completed: "checkmark.circle.fill"
+        }
+    }
+}
+
 extension AgentSession.Status {
     func colorToken(_ tokens: DesignTokens) -> ColorToken {
         switch self {

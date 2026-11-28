@@ -2,7 +2,7 @@
 
 App nativa macOS (SwiftUI, Swift 6, macOS 15+, nessuna dipendenza esterna) per tenere insieme più progetti: note Markdown, server MCP, sessioni Claude Code, conversazioni e segnalazioni.
 
-Stato: **scaffolding**. Struttura, navigazione, lettura e modifica delle note sono reali; il resto è stub.
+Stato: **scaffolding**. Struttura, navigazione, lettura e modifica delle note e sessioni su worktree git sono reali; il resto è stub.
 
 ## Struttura
 
@@ -13,13 +13,14 @@ Cortex/
   Models/                Project, KnowledgeNote (solo metadati), NoteDocument (nota aperta), ProjectStatus,
                          MCPServer, AgentSession, Conversation, Attention, navigazione
   Stores/                ProjectStore (JSON), KnowledgeStore (metadati note), NoteEditorModel (nota aperta,
-                         modalità Live/Sorgente/Lettura), ProjectFileMonitor (watcher del progetto selezionato),
+                         modalità Live/Sorgente/Lettura), ProjectFileMonitor (watcher del progetto selezionato), SessionStore (sessions.json, worktree),
                          ActivityStore (stub in memoria)
   Services/              KnowledgeScanner, NoteParser (wikilink/tag), NoteFileService (lettura/scrittura atomica,
                          conflitti, nomi univoci), Debouncer, ProjectWatcher (FSEvents + filtro eventi puro),
                          MarkdownHighlighter (Sorgente), LiveMarkdownParser (Live: blocchi e intervalli, puro),
                          KnowledgeTree (albero cartelle, funzione pura), MarkdownBlockParser, MarkdownInline,
-                         DateText (date in it_IT), FolderPicker, StubData
+                         DateText (date in it_IT), FolderPicker, StubData, Git (Process verso /usr/bin/git),
+                         WorktreeService (slug, branch + worktree, diff, merge --no-ff, scarto)
   Theme/                 DesignTokens (token Codable, colori hex/system, tipografia, spaziature, raggi),
                          ThemeStore (temi inclusi + personalizzati, scelta app/progetto)
   Resources/Themes/      theme-system.json, theme-teamsystem.json: solo token, nessun asset
@@ -28,7 +29,7 @@ Cortex/
     Sidebar/             elenco progetti con badge delle attenzioni aperte
     Knowledge/           elenco note + MCP, dettaglio nota (Lettura), editor NSTextView TextKit 1 (Live e
                          Sorgente), LiveMarkdownStyler (attributi incrementali), LiveTextView (decorazioni, clic)
-    Sessions/            sessioni/agenti
+    Sessions/            sessioni su worktree git (elenco, dettaglio con diff, unisci/scarta)
     Conversations/       conversazioni
     Attentions/          segnalazioni
     Settings/            Impostazioni (⌘,): tema dell'app, import di token da JSON
@@ -39,7 +40,10 @@ CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche le
                          scrittura spuria (anche con NSTextView vero), filtro eventi FSEvents, decisioni sulla
                          nota aperta, monitor con watcher finto e con FSEventStream vero, conflitti con buffer
                          sporco, rinomina esterna (decisione pura + `mv` in /tmp), parser/styler Live,
-                         round-trip del testo, caselle, restyling incrementale, benchmark su 2 MB
+                         round-trip del testo, caselle, restyling incrementale, benchmark su 2 MB, fedeltà ai
+                         byte (newline finale, CRLF, BOM, anche con tasti veri e il percorso completo dell'app),
+                         cartelle vuote (scansione, mv esterno con FSEvents vero, spostamento in-app, riavvio),
+                         sessioni worktree con repository git veri in cartelle temporanee
 ```
 
 ## Build e test
@@ -85,13 +89,21 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 - **Rinomina o spostamento fuori da Cortex**: la nota aperta segue il file. Cortex registra l'identità del file (dispositivo + inode) all'apertura, a ogni ricarica e dopo ogni salvataggio; quando il percorso sparisce la cerca fra i file comparsi nello stesso gruppo di eventi (e, per le cartelle rinominate, fra i percorsi corrispondenti dentro la cartella nuova). In mancanza di identità, ripiega sull'impronta del contenuto fra i file rinominati nello stesso gruppo, solo se il candidato è unico. Percorso, titolo, metadati e selezione nell'albero si aggiornano; testo, undo e stato «modificata» restano. Un file ricreato allo stesso percorso (salvataggio atomico) non è una rinomina. Solo se non c'è nessun candidato compare «Il file non esiste più su disco».
 - **Nuova nota / Rinomina**: ⌘N chiede il titolo e crea «Titolo.md» con il titolo come H1 (nomi univoci: «Senza titolo.md», «Senza titolo 2.md»…). «Rinomina nota…» (menu File o toolbar della nota) cambia il nome del file e aggiorna la selezione. **I wikilink delle altre note che puntavano al vecchio nome non vengono riscritti.**
 
+- **Sessioni (worktree git)**: nella vista Sessioni/Agenti, se il progetto è dentro un repository git, «Avvia sessione» chiede il titolo del task e crea il branch `cortex/<slug>` (slug ASCII minuscolo dal titolo, univoco con `-2`, `-3`… rispetto a sessioni, branch e cartelle esistenti) dal branch corrente, con un `git worktree` in `<repo>/../.cortex-worktrees/<progetto>/<slug>`. **Nessun agente viene avviato**: per ora è lo spazio di lavoro del task. Ogni riga mostra titolo, branch, stato («In corso», «Ti aspetta» = pronta per la review, «Completata») e il riepilogo del diff rispetto al punto in cui la sessione si è staccata dalla base (`git diff --numstat` dal merge-base al worktree, quindi commit del branch più modifiche non committate, più i file nuovi non tracciati). Menu contestuale e dettaglio: «Segna "ti aspetta"» / «Rimetti "in corso"», «Mostra nel Finder». Nel dettaglio, l'elenco dei file con +/− e:
+  - **Approva e unisci…** (dopo conferma): `git merge --no-ff` del branch nel branch base, nel repository principale. Rifiuta se il repository principale ha modifiche non committate (file tracciati), se non è sul branch base, o se il worktree della sessione ha modifiche non committate. Se il merge fallisce o ha conflitti viene annullato (`merge --abort`): branch base, branch e worktree restano com'erano e Cortex mostra il messaggio di git. Se riesce rimuove worktree e branch, segna la sessione «Completata» e ne ricorda il commit di merge.
+  - **Scarta…** (dopo conferma, con avviso esplicito se ci sono modifiche): rimuove worktree (anche con modifiche) e branch, e toglie la sessione dall'elenco.
+  - git gira sempre con `Process` (`/usr/bin/git`, argomenti in array, mai una shell, nessun prompt), fuori dal main thread; stdout e stderr finiscono negli errori mostrati.
+  - Persistenza in `~/Library/Application Support/Cortex/sessions.json` (separato da `projects.json`, versionato; un file illeggibile viene messo da parte come `sessions.corrupt-<timestamp>.json`, uno di una versione più nuova non viene toccato). Alla comparsa della vista e all'attivazione dell'app le sessioni si riconciliano con `git worktree list --porcelain`: un worktree sparito viene segnalato («Worktree non trovato»).
+  - Aggiornamento senza polling: un `FSEventStream` per worktree delle sessioni aperte del progetto mostrato, solo mentre la vista è visibile, con 1 s di debounce; più l'attivazione dell'app.
+  - Progetto non git: «Avvia sessione» disattivato, con il testo «Il progetto non è un repository git» (tooltip, stato vuoto e VoiceOver). Pulsanti e stati hanno etichette VoiceOver complete («Stato: ti aspetta, pronta per la review», diff letto per esteso).
+  - La sidebar conta le sessioni reali: «ti aspetta» e «in corso».
 - **Sidebar**: la riga di stato del progetto non si tronca mai: in una sidebar stretta passa alla forma breve («3 attese · 1 in corso») e poi su due righe; VoiceOver legge sempre la forma completa («3 ti aspettano · 1 in corso»). Le date relative non sono mai nel futuro: piccoli sfasamenti di orologio o di mtime diventano «adesso».
 
 ## Cosa è stub
 
 - **MCP**: tre server di esempio per progetto, nessun processo avviato.
-- **Sessioni/Agenti, Conversazioni, Attenzioni**: dati generati da `StubData`, solo in memoria. La quantità varia per progetto (ricavata dall'id) così si vedono anche gli stati vuoti. Segnare un'attenzione come risolta aggiorna il badge ma non sopravvive al riavvio.
-- Pulsanti «Avvia sessione» (Sessioni/Agenti) e «Nuova conversazione» (Conversazioni), in toolbar e negli stati vuoti, sono disabilitati (tooltip «In arrivo»), come il campo di invio messaggi.
+- **Conversazioni, Attenzioni**: dati generati da `StubData`, solo in memoria. La quantità varia per progetto (ricavata dall'id) così si vedono anche gli stati vuoti. Segnare un'attenzione come risolta aggiorna il badge ma non sopravvive al riavvio.
+- «Nuova conversazione» (Conversazioni), in toolbar e negli stati vuoti, è disabilitato (tooltip «In arrivo»), come il campo di invio messaggi. Le sessioni non avviano ancora Claude né altri agenti.
 
 ## Temi (design system a token)
 
@@ -125,6 +137,7 @@ I file JSON contengono solo token: nessuna immagine, font, logo o altro asset.
 - Rinominare una nota non aggiorna i wikilink delle altre note. Le note non si possono ancora spostare da Cortex, e nulla si cancella da Cortex. Spostare una cartella non aggiorna i wikilink con percorso.
 - Una cartella che diventa vuota perché fuori da Cortex se ne cancellano gli ultimi file non-nota (es. immagini) compare solo alla scansione successiva (⌘R o riselezione): gli eventi dei file non Markdown non vengono seguiti.
 
+- **Sessioni**: nessun agente parte; il worktree si usa a mano (Finder, Terminale, editor). «Approva e unisci» richiede che il repository principale sia già sul branch base (Cortex non cambia branch al posto tuo) e che il worktree non abbia modifiche non committate. Il merge esegue gli hook git del repository. Il diff conta come aggiunte le righe dei file nuovi non tracciati e ignora quelli in `.gitignore`; i file binari compaiono senza conteggio. Le sessioni di progetti non selezionati non si aggiornano finché non si apre la loro vista Sessioni. Un repository con HEAD staccato non può avviare sessioni. Se il progetto è una sottocartella di un repository, il worktree replica l'intero repository e il branch base è quello del repository.
 - Renderer Markdown minimale: tabelle mostrate monospaziate; niente immagini, HTML o codice indentato di 4 spazi; gli a capo singoli restano a capo (come Obsidian di default). Gli embed `![[…]]` diventano link.
 - La scansione si ferma a 5.000 note: in quel caso la lista Knowledge mostra in cima l'avviso «Mostrate le prime 5.000 note: la cartella ne contiene altre». I file oltre 2 MB vengono saltati.
 - Lo stato «cartella mancante» nella sidebar legge il disco a ogni render: su share di rete scollegate può rallentare.

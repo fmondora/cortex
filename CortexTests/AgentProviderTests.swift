@@ -27,6 +27,8 @@ struct AgentArgumentTests {
             == ["--approval-mode", "auto-edit", "--output-format", "text", prompt])
         #expect(AgentProvider.defaults(for: .gemini).resolvedArguments(prompt: prompt, worktree: worktree)
             == ["-p", prompt, "--approval-mode", "auto_edit"])
+        #expect(AgentProvider.defaults(for: .grok).resolvedArguments(prompt: prompt, worktree: worktree)
+            == ["-p", prompt, "--permission-mode", "acceptEdits", "--cwd", worktree, "--output-format", "plain", "--no-alt-screen"])
         #expect(AgentProvider.defaults(for: .custom).resolvedArguments(prompt: prompt, worktree: worktree) == [prompt])
 
         #expect(AgentProvider.defaults(for: .claude).executable == "claude")
@@ -34,6 +36,9 @@ struct AgentArgumentTests {
         #expect(AgentProvider.defaults(for: .codex).executable == "codex")
         #expect(AgentProvider.defaults(for: .qwen).executable == "qwen")
         #expect(AgentProvider.defaults(for: .gemini).executable == "gemini")
+        #expect(AgentProvider.defaults(for: .grok).executable == "grok")
+        #expect(AgentProvider.defaults(for: .grok).name == "Grok Build")
+        #expect(AgentProvider.defaults(for: .grok).environment.isEmpty)
     }
 
     @Test func customPlaceholdersAreSubstitutedInOnePass() {
@@ -77,7 +82,7 @@ struct AgentArgumentTests {
     @Test func noDefaultSkipsPermissions() {
         for provider in AgentProvider.allDefaults {
             #expect(provider.dangerousArguments.isEmpty, "\(provider.name) ha flag pericolosi: \(provider.dangerousArguments)")
-            for flag in ["--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "yolo", "danger-full-access", "bypassPermissions", "-y"] {
+            for flag in ["--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "yolo", "danger-full-access", "bypassPermissions", "--always-approve", "-y"] {
                 #expect(!provider.arguments.contains { $0.localizedCaseInsensitiveContains(flag) && (flag != "-y" || $0 == flag) })
             }
         }
@@ -88,6 +93,14 @@ struct AgentArgumentTests {
         #expect(AgentSafety.dangerousArguments(in: ["-s", "danger-full-access"]) == ["danger-full-access"])
         #expect(AgentSafety.dangerousArguments(in: ["--permission-mode", "bypassPermissions"]) == ["bypassPermissions"])
         #expect(AgentSafety.dangerousArguments(in: ["-y", "{prompt}"]) == ["-y"])
+        // Grok Build: --always-approve e --permission-mode bypassPermissions.
+        #expect(AgentSafety.dangerousArguments(in: ["-p", "{prompt}", "--always-approve"]) == ["--always-approve"])
+        #expect(AgentSafety.dangerousArguments(in: ["--permission-mode=bypassPermissions"]).count == 1)
+        var grok = AgentProvider.defaults(for: .grok)
+        #expect(grok.dangerousArguments.isEmpty)
+        grok.arguments += ["--always-approve"]
+        grok.arguments[3] = "bypassPermissions"
+        #expect(grok.dangerousArguments == ["bypassPermissions", "--always-approve"])
         #expect(AgentSafety.dangerousArguments(in: ["--approval-mode", "auto-edit", "-yes"]).isEmpty)
     }
 
@@ -125,7 +138,67 @@ struct AgentDetectionTests {
         #expect(detections[.codex]?.state == .unavailable(reason: "non trovato nel PATH"))
         #expect(detections[.gemini]?.isAvailable == false)
         #expect(detections[.gemini]?.summary == "non trovato nel PATH")
+        // Senza home le cartelle note (~/.grok/bin) non si guardano: solo il PATH.
+        #expect(detections[.grok]?.state == .unavailable(reason: "non trovato nel PATH"))
         #expect(detections[.custom]?.isAvailable == false)
+    }
+
+    @Test func grokIsFoundInThePathOrInItsKnownDirectory() async throws {
+        let temp = try TemporaryDirectory()
+        let home = temp.url.appendingPathComponent("home", isDirectory: true).path
+        let bin = temp.url.appendingPathComponent("bin", isDirectory: true)
+        let grokBin = URL(fileURLWithPath: home).appendingPathComponent(".grok/bin", isDirectory: true)
+        let grok = AgentProvider.defaults(for: .grok)
+        #expect(AgentProvider.knownDirectories(for: .grok, home: home) == [grokBin.path])
+        #expect(AgentProvider.knownDirectories(for: .claude, home: home).isEmpty)
+
+        // Assente dal PATH finto e dalla home finta: disattivato, col motivo.
+        let missing = await AgentDetector.detect(grok, searchPath: bin.path, versionTimeout: .seconds(5), home: home)
+        #expect(missing.state == .unavailable(reason: "non trovato nel PATH né in ~/.grok/bin"))
+        #expect(!missing.isAvailable)
+
+        // Solo in ~/.grok/bin (come lo installa xAI; lì `grok` è un link simbolico): trovato lì.
+        let real = try writeScript("grok-1.0.92-macos-aarch64", in: temp.url.appendingPathComponent("downloads"), #"[ "$1" = "--version" ] && echo "grok 1.0.92""#)
+        try FileManager.default.createDirectory(at: grokBin, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: grokBin.appendingPathComponent("grok"), withDestinationURL: real)
+        let known = await AgentDetector.detect(grok, searchPath: bin.path, versionTimeout: .seconds(5), home: home)
+        #expect(known.state == .available(path: grokBin.appendingPathComponent("grok").path, version: .found("grok 1.0.92")))
+        #expect(known.summary == "grok 1.0.92")
+
+        // Nel PATH (dalla login shell): il PATH ha la precedenza sulla cartella nota.
+        try writeScript("grok", in: bin, #"[ "$1" = "--version" ] && echo "grok 1.0.93""#)
+        let inPath = await AgentDetector.detect(grok, searchPath: bin.path, versionTimeout: .seconds(5), home: home)
+        #expect(inPath.state == .available(path: bin.appendingPathComponent("grok").path, version: .found("grok 1.0.93")))
+
+        // La cartella nota vale solo per i nomi, non per un percorso esplicito.
+        var custom = grok
+        custom.executable = "/nonesiste/grok"
+        #expect(await AgentDetector.detect(custom, searchPath: "", versionTimeout: .seconds(5), home: home).state
+            == .unavailable(reason: "eseguibile non trovato: /nonesiste/grok"))
+    }
+
+    @MainActor
+    @Test func storeFindsGrokInItsKnownDirectoryAndAddsItToThePath() async throws {
+        let temp = try TemporaryDirectory()
+        let home = temp.url.appendingPathComponent("home", isDirectory: true)
+        let grokBin = home.appendingPathComponent(".grok/bin", isDirectory: true)
+        try writeScript("grok", in: grokBin, #"[ "$1" = "--version" ] && echo "grok 1.0.92""#)
+        let empty = temp.url.appendingPathComponent("vuota", isDirectory: true).path
+
+        // Con un PATH fisso e nessuna home esplicita (come negli altri test) la cartella nota è ignorata.
+        let isolated = AgentStore(directory: temp.url.appendingPathComponent("a"), searchPath: empty, versionTimeout: .seconds(5))
+        await isolated.ensureDetected()
+        #expect(isolated.detection(for: .grok)?.isAvailable == false)
+
+        let store = AgentStore(directory: temp.url.appendingPathComponent("b"), searchPath: empty, versionTimeout: .seconds(5), home: home.path)
+        await store.ensureDetected()
+        #expect(store.detection(for: .grok)?.summary == "grok 1.0.92")
+        let worktree = temp.url.appendingPathComponent("wt", isDirectory: true)
+        let command = try store.command(for: .grok, prompt: "aggiungi i test", worktree: worktree)
+        #expect(command.executableURL.path == grokBin.appendingPathComponent("grok").path)
+        #expect(command.arguments == ["-p", "aggiungi i test", "--permission-mode", "acceptEdits", "--cwd", worktree.path, "--output-format", "plain", "--no-alt-screen"])
+        #expect(command.workingDirectory == worktree)
+        #expect(command.environment["PATH"] == "\(empty):\(grokBin.path)")
     }
 
     @Test func versionTimesOut() async throws {

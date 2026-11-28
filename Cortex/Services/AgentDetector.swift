@@ -84,8 +84,9 @@ enum AgentDetector {
         return parts.joined(separator: ":")
     }
 
-    /// Percorso assoluto dell'eseguibile: cercato nel PATH se è un nome, controllato se è un percorso.
-    static func locate(_ executable: String, searchPath: String) -> String? {
+    /// Percorso assoluto dell'eseguibile: cercato nel PATH (poi nelle cartelle note) se è un
+    /// nome, controllato se è un percorso.
+    static func locate(_ executable: String, searchPath: String, knownDirectories: [String] = []) -> String? {
         let name = executable.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return nil }
         let fileManager = FileManager.default
@@ -98,8 +99,8 @@ enum AgentDetector {
             let path = (name as NSString).expandingTildeInPath
             return path.hasPrefix("/") && isExecutable(path) ? path : nil
         }
-        for directory in searchPath.split(separator: ":") where !directory.isEmpty {
-            let candidate = (String(directory) as NSString).appendingPathComponent(name)
+        for directory in searchPath.split(separator: ":").map(String.init) + knownDirectories where !directory.isEmpty {
+            let candidate = (directory as NSString).appendingPathComponent(name)
             if isExecutable(candidate) { return candidate }
         }
         return nil
@@ -119,22 +120,32 @@ enum AgentDetector {
         return .found(String(line.prefix(80)))
     }
 
-    static func detect(_ provider: AgentProvider, searchPath: String, versionTimeout: Duration) async -> AgentDetection {
+    /// `home`: dove cercare le cartelle d'installazione note (`~/.grok/bin`); `nil` le salta.
+    static func detect(_ provider: AgentProvider, searchPath: String, versionTimeout: Duration, home: String? = nil) async -> AgentDetection {
         if provider.executable.trimmingCharacters(in: .whitespaces).isEmpty {
             return AgentDetection(state: .unavailable(reason: "comando non configurato (Impostazioni › Agenti)"))
         }
-        guard let path = locate(provider.executable, searchPath: searchPath) else {
-            let reason = provider.executable.contains("/") ? "eseguibile non trovato: \(provider.executable)" : AgentDetection.notFoundReason
+        let known = home.map { AgentProvider.knownDirectories(for: provider.kind, home: $0) } ?? []
+        guard let path = locate(provider.executable, searchPath: searchPath, knownDirectories: known) else {
+            let reason: String
+            if provider.executable.contains("/") {
+                reason = "eseguibile non trovato: \(provider.executable)"
+            } else if let home, !known.isEmpty {
+                let shown = known.map { $0.hasPrefix(home + "/") ? "~" + $0.dropFirst(home.count) : $0 }
+                reason = "\(AgentDetection.notFoundReason) né in \(shown.joined(separator: ", "))"
+            } else {
+                reason = AgentDetection.notFoundReason
+            }
             return AgentDetection(state: .unavailable(reason: reason))
         }
         return AgentDetection(state: .available(path: path, version: await version(of: path, searchPath: searchPath, timeout: versionTimeout)))
     }
 
     /// Tutti i provider in parallelo.
-    static func detectAll(_ providers: [AgentProvider], searchPath: String, versionTimeout: Duration) async -> [AgentProvider.Kind: AgentDetection] {
+    static func detectAll(_ providers: [AgentProvider], searchPath: String, versionTimeout: Duration, home: String? = nil) async -> [AgentProvider.Kind: AgentDetection] {
         await withTaskGroup(of: (AgentProvider.Kind, AgentDetection).self) { group in
             for provider in providers {
-                group.addTask { (provider.kind, await detect(provider, searchPath: searchPath, versionTimeout: versionTimeout)) }
+                group.addTask { (provider.kind, await detect(provider, searchPath: searchPath, versionTimeout: versionTimeout, home: home)) }
             }
             var result: [AgentProvider.Kind: AgentDetection] = [:]
             for await (kind, detection) in group { result[kind] = detection }

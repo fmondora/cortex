@@ -5,7 +5,7 @@ import Foundation
 /// Mai interpretato da una shell. Modificabile in Impostazioni › Agenti, persistito in `agents.json`.
 struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
-        case claude, codex, qwen, gemini, custom
+        case claude, codex, qwen, gemini, grok, custom
     }
 
     var kind: Kind
@@ -49,6 +49,12 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
                 arguments: ["-p", promptPlaceholder, "--approval-mode", "auto_edit"],
                 environment: [:]
             )
+        case .grok:
+            AgentProvider(
+                kind: .grok, name: "Grok Build", executable: "grok",
+                arguments: ["-p", promptPlaceholder, "--permission-mode", "acceptEdits", "--cwd", worktreePlaceholder, "--output-format", "plain", "--no-alt-screen"],
+                environment: [:]
+            )
         case .custom:
             AgentProvider(kind: .custom, name: "Personalizzato", executable: "", arguments: [promptPlaceholder], environment: [:])
         }
@@ -57,6 +63,15 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     static var allDefaults: [AgentProvider] { Kind.allCases.map(defaults(for:)) }
 
     var isDefault: Bool { self == Self.defaults(for: kind) }
+
+    /// Cartelle d'installazione note, cercate dopo il PATH quando l'eseguibile è un nome
+    /// (l'installer di Grok Build mette `grok` in `~/.grok/bin`, non sempre nel PATH dell'app).
+    static func knownDirectories(for kind: Kind, home: String) -> [String] {
+        switch kind {
+        case .grok: [(home as NSString).appendingPathComponent(".grok/bin")]
+        case .claude, .codex, .qwen, .gemini, .custom: []
+        }
+    }
 
     // MARK: - Argomenti
 
@@ -168,7 +183,8 @@ enum AgentSafety {
         "dangerously",              // --dangerously-skip-permissions, --dangerously-bypass-approvals-and-sandbox
         "yolo",                     // --yolo, --approval-mode yolo
         "danger-full-access",       // -s danger-full-access, sandbox_mode="danger-full-access"
-        "bypasspermissions",        // --permission-mode bypassPermissions
+        "bypasspermissions",        // --permission-mode bypassPermissions (Claude Code, Grok Build)
+        "always-approve",           // --always-approve (Grok Build)
         "bypass-approvals",
         "skip-permissions",
     ]

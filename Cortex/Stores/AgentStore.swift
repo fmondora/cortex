@@ -21,6 +21,8 @@ final class AgentStore {
     @ObservationIgnored private let versionTimeout: Duration
     /// PATH già noto (test): salta la login shell.
     @ObservationIgnored private let fixedSearchPath: String?
+    /// Home in cui cercare le cartelle d'installazione note (`~/.grok/bin`); `nil` le salta.
+    @ObservationIgnored private let home: String?
     @ObservationIgnored private var detection: Task<Void, Never>?
 
     static let fileVersion = 1
@@ -36,11 +38,15 @@ final class AgentStore {
         shell: String? = nil,
         searchPath: String? = nil,
         pathTimeout: Duration = .seconds(4),
-        versionTimeout: Duration = .seconds(4)
+        versionTimeout: Duration = .seconds(4),
+        home: String? = nil
     ) {
         fileURL = directory.appendingPathComponent("agents.json")
         self.shell = shell ?? ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
         fixedSearchPath = searchPath
+        // Con un PATH fisso (test) le cartelle note si cercano solo in una home passata
+        // esplicitamente: i test non devono mai trovare (e lanciare) gli agenti veri.
+        self.home = home ?? (searchPath == nil ? NSHomeDirectory() : nil)
         self.pathTimeout = pathTimeout
         self.versionTimeout = versionTimeout
         if autoload { load() }
@@ -77,7 +83,12 @@ final class AgentStore {
         guard let path = detection.path else {
             throw LaunchError.unavailable(name: provider.name, reason: detection.summary)
         }
-        return provider.command(prompt: prompt, worktree: worktree, executablePath: path, searchPath: searchPath)
+        // Trovato in una cartella nota fuori dal PATH (es. ~/.grok/bin): la si aggiunge in coda.
+        let directory = (path as NSString).deletingLastPathComponent
+        let components = searchPath.split(separator: ":").map(String.init)
+        let foundOutsidePATH = !provider.executable.contains("/") && !components.contains(directory)
+        let launchPath = foundOutsidePATH ? (components + [directory]).joined(separator: ":") : searchPath
+        return provider.command(prompt: prompt, worktree: worktree, executablePath: path, searchPath: launchPath)
     }
 
     // MARK: - Rilevamento
@@ -125,7 +136,7 @@ final class AgentStore {
             }
         }
         guard let searchPath else { return }
-        detections = await AgentDetector.detectAll(providers, searchPath: searchPath, versionTimeout: versionTimeout)
+        detections = await AgentDetector.detectAll(providers, searchPath: searchPath, versionTimeout: versionTimeout, home: home)
     }
 
     /// Ricontrolla un solo provider (dopo una modifica in Impostazioni), col PATH in cache.
@@ -133,8 +144,9 @@ final class AgentStore {
         guard let searchPath else { return }
         let provider = provider(kind)
         let timeout = versionTimeout
+        let home = home
         Task {
-            let result = await AgentDetector.detect(provider, searchPath: searchPath, versionTimeout: timeout)
+            let result = await AgentDetector.detect(provider, searchPath: searchPath, versionTimeout: timeout, home: home)
             // Nel frattempo il provider può essere cambiato di nuovo.
             if self.provider(kind) == provider { detections[kind] = result }
         }

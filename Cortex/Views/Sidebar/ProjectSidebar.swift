@@ -159,32 +159,67 @@ struct ProjectRow: View {
 }
 
 /// Riga di stato sotto il percorso: pallini piccoli e testo secondario, o «Tutto tranquillo».
+/// Mai troncata: se non ci sta usa la forma breve («3 attese · 1 in corso»), poi va su due
+/// righe. La label VoiceOver della riga resta quella completa (`ProjectRow.accessibilityLabel`).
 struct ProjectStatusLine: View {
     let status: ProjectStatus
 
     @Environment(\.designTokens) private var tokens
 
     var body: some View {
-        HStack(spacing: 4) {
+        Group {
             if status.isQuiet {
                 Text(ProjectStatus.quietText)
                     .foregroundStyle(tokens.colors.ink3.style())
             } else {
-                if let waiting = status.waitingText {
-                    StatusDot(color: tokens.colors.warning)
-                    Text(waiting)
-                }
-                if status.waitingText != nil, status.runningText != nil {
-                    Text("·").foregroundStyle(tokens.colors.ink3.style())
-                }
-                if let running = status.runningText {
-                    StatusDot(color: tokens.colors.success)
-                    Text(running)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        waiting(status.waitingText)
+                        separator
+                        running
+                    }
+                    HStack(spacing: 4) {
+                        waiting(status.shortWaitingText)
+                        separator
+                        running
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        waiting(status.shortWaitingText)
+                        running
+                    }
                 }
             }
         }
         .font(tokens.typography.font(.caption))
         .foregroundStyle(tokens.colors.ink2.style())
         .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func waiting(_ text: String?) -> some View {
+        if let text {
+            HStack(spacing: 4) {
+                StatusDot(color: tokens.colors.warning)
+                Text(text).fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var running: some View {
+        if let text = status.runningText {
+            HStack(spacing: 4) {
+                StatusDot(color: tokens.colors.success)
+                Text(text).fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var separator: some View {
+        if status.waitingText != nil, status.runningText != nil {
+            Text("·").foregroundStyle(tokens.colors.ink3.style())
+        }
     }
 }

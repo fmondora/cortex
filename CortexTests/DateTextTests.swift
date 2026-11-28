@@ -11,7 +11,18 @@ struct DateTextTests {
         #expect(DateText.relative(now.addingTimeInterval(-49 * 60), now: now, timeZone: rome) == "49 minuti fa")
         #expect(DateText.relative(now.addingTimeInterval(-3600), now: now, timeZone: rome) == "1 ora fa")
         #expect(DateText.relative(now.addingTimeInterval(-86400), now: now, timeZone: rome) == "ieri")
-        #expect(DateText.relative(now, now: now, timeZone: rome) == "ora")
+        #expect(DateText.relative(now, now: now, timeZone: rome) == "adesso")
+    }
+
+    @Test func relativeDatesAreNeverInTheFuture() {
+        // Piccoli sfasamenti di orologio o di mtime: «adesso», non «tra 5 secondi».
+        #expect(DateText.relative(now.addingTimeInterval(5), now: now, timeZone: rome) == "adesso")
+        #expect(DateText.relative(now.addingTimeInterval(0.4), now: now, timeZone: rome) == "adesso")
+        // Anche una data davvero futura (file con mtime sballato).
+        #expect(DateText.relative(now.addingTimeInterval(3 * 86400), now: now, timeZone: rome) == "adesso")
+        // Il passato resta com'è.
+        #expect(DateText.relative(now.addingTimeInterval(-5), now: now, timeZone: rome) == "5 secondi fa")
+        #expect(!DateText.relative(now.addingTimeInterval(-1), now: now, timeZone: rome).hasPrefix("tra"))
     }
 
     @Test func absoluteDatesAreItalian() {

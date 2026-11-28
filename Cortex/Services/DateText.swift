@@ -5,8 +5,13 @@ import Foundation
 enum DateText {
     static let locale = Locale(identifier: "it_IT")
 
-    /// Data relativa: «49 minuti fa», «1 ora fa», «ieri», «ora».
+    static let nowText = "adesso"
+
+    /// Data relativa: «49 minuti fa», «1 ora fa», «ieri», «adesso».
+    /// Mai nel futuro: una data successiva a `now` (orologi sfasati, mtime appena scritto da
+    /// un altro processo, file con data futura) diventa «adesso», non «tra 5 secondi».
     static func relative(_ date: Date, now: Date = .now, timeZone: TimeZone = .current) -> String {
+        guard date < now else { return nowText }
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = locale
         formatter.calendar = calendar(timeZone)

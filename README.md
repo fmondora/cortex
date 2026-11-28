@@ -74,6 +74,8 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 - **Nota aperta e conflitti**: la nota è agganciata per percorso, non per descrittore: cancella+rinomina, file temporanei e file ricreati dopo secondi non la staccano. In Lettura, o in Modifica senza modifiche locali, si ricarica da sola (in Modifica restano selezione e scorrimento, per quanto possibile). Con modifiche locali non salvate Cortex non sovrascrive e chiede: «Ricarica da disco», «Mantieni la mia versione (sovrascrivi)» o «Salva come copia» («Nome (copia).md»). L'impronta SHA-256 del contenuto viene confrontata anche a ogni salvataggio; un evento causato da una scrittura di Cortex (stessi byte) viene scartato. Se il file aperto viene cancellato compare un avviso discreto «Il file non esiste più su disco» con «Ricrea il file»: il testo resta nell'editor e l'autosalvataggio non lo ricrea da solo; chiudendo la nota con modifiche non salvate il file viene ricreato (e Cortex lo segnala) per non perderle.
 - **Nuova nota / Rinomina**: ⌘N chiede il titolo e crea «Titolo.md» con il titolo come H1 (nomi univoci: «Senza titolo.md», «Senza titolo 2.md»…). «Rinomina nota…» (menu File o toolbar della nota) cambia il nome del file e aggiorna la selezione. **I wikilink delle altre note che puntavano al vecchio nome non vengono riscritti.**
 
+- **Sidebar**: la riga di stato del progetto non si tronca mai: in una sidebar stretta passa alla forma breve («3 attese · 1 in corso») e poi su due righe; VoiceOver legge sempre la forma completa («3 ti aspettano · 1 in corso»). Le date relative non sono mai nel futuro: piccoli sfasamenti di orologio o di mtime diventano «adesso».
+
 ## Cosa è stub
 
 - **MCP**: tre server di esempio per progetto, nessun processo avviato.

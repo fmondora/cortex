@@ -30,7 +30,22 @@ struct ProjectStatus: Hashable, Sendable {
         }
     }
 
+    /// Forma breve per sidebar strette: «1 attesa», «3 attese».
+    var shortWaitingText: String? {
+        switch waiting {
+        case ...0: nil
+        case 1: "1 attesa"
+        default: "\(waiting) attese"
+        }
+    }
+
     var runningText: String? { running > 0 ? "\(running) in corso" : nil }
+
+    /// «3 attese · 1 in corso»: solo a schermo; VoiceOver legge sempre `text`.
+    var shortText: String {
+        let parts = [shortWaitingText, runningText].compactMap { $0 }
+        return parts.isEmpty ? Self.quietText : parts.joined(separator: " · ")
+    }
 
     /// «1 ti aspetta · 2 in corso», oppure «Tutto tranquillo».
     var text: String {

@@ -34,6 +34,18 @@ struct ProjectStatusTests {
         #expect(ProjectStatus(activity: ProjectActivity()).isQuiet)
     }
 
+    @Test @MainActor func shortFormForNarrowSidebarKeepsFullVoiceOverLabel() {
+        let status = ProjectStatus(waiting: 3, running: 1)
+        #expect(status.shortText == "3 attese · 1 in corso")
+        #expect(ProjectStatus(waiting: 1, running: 0).shortText == "1 attesa")
+        #expect(ProjectStatus(waiting: 0, running: 2).shortText == "2 in corso")
+        #expect(ProjectStatus(waiting: 0, running: 0).shortText == "Tutto tranquillo")
+        let label = ProjectRow.accessibilityLabel(
+            name: "cortex", path: "~/cortex", status: status, unresolvedAttentions: 0, folderExists: true
+        )
+        #expect(label.contains("3 ti aspettano · 1 in corso"))
+    }
+
     @Test func compactDurationIsItalian() {
         #expect(DateText.compactDuration(-5) == "<1m")
         #expect(DateText.compactDuration(59) == "<1m")

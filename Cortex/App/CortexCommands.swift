@@ -4,13 +4,41 @@ struct CortexCommands: Commands {
     let projectStore: ProjectStore
     let knowledgeStore: KnowledgeStore
     let navigation: NavigationModel
+    let editor: NoteEditorModel
+
+    private var hasProject: Bool { navigation.selectedProjectID != nil }
+
+    private var selectedNoteID: String? {
+        if case .note(let id) = navigation.detail { return id }
+        return nil
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            Button("Nuova nota…") {
+                navigation.section = .knowledge
+                navigation.prompt = .newNote(folder: navigation.targetFolder)
+            }
+            .keyboardShortcut("n", modifiers: .command)
+            .disabled(!hasProject)
+
+            Divider()
+
             Button("Aggiungi progetto…") {
                 ProjectActions.addProjects(store: projectStore, navigation: navigation)
             }
             .keyboardShortcut("o", modifiers: .command)
+        }
+
+        CommandGroup(replacing: .saveItem) {
+            Button("Salva") { editor.saveNow() }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(editor.document == nil)
+
+            Button("Rinomina nota…") {
+                if let id = selectedNoteID { navigation.prompt = .renameNote(id: id) }
+            }
+            .disabled(selectedNoteID == nil)
         }
 
         CommandMenu("Progetto") {
@@ -21,6 +49,10 @@ struct CortexCommands: Commands {
             .disabled(navigation.selectedProjectID == nil)
 
             Divider()
+
+            Button(editor.mode == .edit ? "Passa a Lettura" : "Modifica nota") { editor.toggleMode() }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(selectedNoteID == nil)
 
             Button("Filtra note") { navigation.requestNoteFilterFocus() }
                 .keyboardShortcut("f", modifiers: .command)

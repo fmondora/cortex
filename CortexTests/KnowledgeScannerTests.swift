@@ -47,9 +47,9 @@ struct KnowledgeScannerTests {
         let note = try #require(try KnowledgeScanner().scan(root: temp.url).notes.first)
 
         #expect(note.title == "Piano di lavoro")
-        #expect(note.wikilinks == ["Architettura", "docs/Decisioni", "diagramma.png"])
+        #expect(NoteParser.wikilinks(in: content) == ["Architettura", "docs/Decisioni", "diagramma.png"])
         #expect(note.tags == ["progetto", "area/ricerca", "roadmap", "q4-2026"])
-        #expect(note.content == content)
+        #expect(note.fileSize == content.utf8.count)
         #expect(abs(note.modifiedAt.timeIntervalSinceNow) < 60)
     }
 
@@ -283,5 +283,47 @@ struct MarkdownBlockParserTests {
         let rendered = MarkdownInline.attributed("usa `[[wikilink]]` per collegare")
         #expect(rendered.runs.allSatisfy { $0.link == nil })
         #expect(String(rendered.characters) == "usa [[wikilink]] per collegare")
+    }
+}
+
+struct LazyScanTests {
+    @Test func readsOnlyThePrefixForMetadata() throws {
+        let temp = try TemporaryDirectory()
+        let filler = String(repeating: "testo di riempimento\n", count: 2_000)
+        try temp.write("lunga.md", "# Titolo in cima #inizio\n" + filler + "#fondo\n")
+
+        var scanner = KnowledgeScanner()
+        scanner.metadataReadLimit = 1_024
+        let note = try #require(try scanner.scan(root: temp.url).notes.first)
+
+        #expect(note.title == "Titolo in cima")
+        #expect(note.tags == ["inizio"])
+    }
+
+    @Test func prefixCutInsideUTF8CharacterStaysUTF8() throws {
+        let temp = try TemporaryDirectory()
+        // «è» occupa 2 byte: con limite 7 il taglio cade a metà del carattere.
+        let url = try temp.write("accenti.md", "# Caffè e tè")
+        #expect(KnowledgeScanner.readPrefix(at: url, limit: 7) == "# Caff")
+        #expect(KnowledgeScanner.readPrefix(at: url, limit: 1_000) == "# Caffè e tè")
+        let empty = try temp.write("vuota.md", "")
+        #expect(KnowledgeScanner.readPrefix(at: empty, limit: 10) == "")
+    }
+
+    @Test func reusesMetadataOfUnchangedFiles() throws {
+        let temp = try TemporaryDirectory()
+        try temp.write("a.md", "# A")
+        try temp.write("b.md", "# B")
+        let first = try KnowledgeScanner().scan(root: temp.url).notes
+
+        // Metadati «falsi» con stessa data e dimensione: se vengono riusati, il file non è stato riletto.
+        let fake = first.map {
+            KnowledgeNote(title: "cache " + $0.title, relativePath: $0.relativePath, modifiedAt: $0.modifiedAt, fileSize: $0.fileSize, tags: [])
+        }
+        let fileB = temp.url.appendingPathComponent("b.md")
+        try "# B modificata".write(to: fileB, atomically: true, encoding: .utf8)
+        let second = try KnowledgeScanner().scan(root: temp.url, previous: fake).notes
+
+        #expect(second.map(\.title) == ["cache A", "B modificata"])
     }
 }

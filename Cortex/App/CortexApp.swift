@@ -9,6 +9,7 @@ struct CortexApp: App {
     @State private var knowledgeStore = KnowledgeStore()
     @State private var activityStore = ActivityStore()
     @State private var navigation = NavigationModel()
+    @State private var editor = NoteEditorModel()
 
     static var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -22,6 +23,7 @@ struct CortexApp: App {
                 .environment(knowledgeStore)
                 .environment(activityStore)
                 .environment(navigation)
+                .environment(editor)
                 .frame(minWidth: 980, minHeight: 600)
         }
         .defaultSize(width: 1280, height: 800)
@@ -29,7 +31,8 @@ struct CortexApp: App {
             CortexCommands(
                 projectStore: projectStore,
                 knowledgeStore: knowledgeStore,
-                navigation: navigation
+                navigation: navigation,
+                editor: editor
             )
         }
     }

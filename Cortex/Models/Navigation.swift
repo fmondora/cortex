@@ -61,6 +61,19 @@ final class NavigationModel {
     /// quando è a schermo: può arrivare mentre si è in un'altra sezione.
     var pendingNoteFilterFocus = false
 
+    /// Richiesta di nome in corso (nuova nota, rinomina).
+    var prompt: KnowledgePrompt?
+    /// Errore di un'azione sui file, da mostrare all'utente.
+    var actionError: String?
+
+    /// Cartella (relativa) in cui creare nuove note: quella della nota selezionata, o la root.
+    var targetFolder: String {
+        switch detail {
+        case .note(let id): (id as NSString).deletingLastPathComponent
+        default: ""
+        }
+    }
+
     /// ⌘F: passa a Knowledge e chiede il focus sul filtro.
     func requestNoteFilterFocus() {
         section = .knowledge

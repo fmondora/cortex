@@ -1,0 +1,181 @@
+import AppKit
+import SwiftUI
+
+/// Colori dell'evidenziazione nell'editor.
+struct EditorPalette {
+    var text: NSColor = .labelColor
+    var heading: NSColor = .labelColor
+    var wikilink: NSColor = .linkColor
+    var tag: NSColor = .systemPurple
+    var codeBackground: NSColor = .quaternaryLabelColor
+    var background: NSColor = .textBackgroundColor
+}
+
+/// Editor Markdown nativo: `NSTextView` monospaziato, undo di sistema, evidenziazione
+/// incrementale (solo il paragrafo modificato).
+struct MarkdownEditorView: NSViewRepresentable {
+    let document: NoteDocument
+    var palette = EditorPalette()
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSTextView.scrollableTextView()
+        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.smartInsertDeleteEnabled = false
+        textView.textContainerInset = NSSize(width: 20, height: 18)
+        textView.setAccessibilityLabel("Testo della nota")
+        context.coordinator.attach(textView, document: document, palette: palette)
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.update(document: document, palette: palette)
+    }
+
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+        private weak var textView: NSTextView?
+        private var document: NoteDocument?
+        private var palette = EditorPalette()
+        private var appliedRevision = -1
+        private var isReplacingText = false
+
+        static let fontSize: CGFloat = 13
+        private var baseFont: NSFont { .monospacedSystemFont(ofSize: Self.fontSize, weight: .regular) }
+
+        func attach(_ textView: NSTextView, document: NoteDocument, palette: EditorPalette) {
+            self.textView = textView
+            self.palette = palette
+            textView.delegate = self
+            textView.textStorage?.delegate = self
+            textView.font = baseFont
+            textView.backgroundColor = palette.background
+            textView.typingAttributes = baseAttributes
+            bind(document)
+        }
+
+        func update(document: NoteDocument, palette: EditorPalette) {
+            if self.document !== document {
+                bind(document)
+            } else if document.revision != appliedRevision {
+                replaceText()
+            }
+            if palette != self.palette {
+                self.palette = palette
+                textView?.backgroundColor = palette.background
+                textView?.typingAttributes = baseAttributes
+                highlightAll()
+            }
+        }
+
+        func detach() {
+            // Prima di sparire (es. passaggio a Lettura) il testo vivo torna al documento.
+            document?.syncFromEditor()
+            document?.textProvider = nil
+            document = nil
+        }
+
+        private func bind(_ document: NoteDocument) {
+            self.document?.syncFromEditor()
+            self.document?.textProvider = nil
+            self.document = document
+            document.textProvider = { [weak textView] in textView?.string ?? "" }
+            replaceText()
+        }
+
+        private func replaceText() {
+            guard let textView, let document else { return }
+            isReplacingText = true
+            textView.string = document.text
+            highlightAll()
+            textView.undoManager?.removeAllActions()
+            appliedRevision = document.revision
+            isReplacingText = false
+        }
+
+        // MARK: - Delegati
+
+        func textDidChange(_ notification: Notification) {
+            guard !isReplacingText else { return }
+            document?.markEdited()
+        }
+
+        nonisolated func textStorage(
+            _ textStorage: NSTextStorage,
+            didProcessEditing editedMask: NSTextStorageEditActions,
+            range editedRange: NSRange,
+            changeInLength delta: Int
+        ) {
+            guard editedMask.contains(.editedCharacters) else { return }
+            // Lo storage dell'NSTextView si modifica solo dal main thread.
+            nonisolated(unsafe) let storage = textStorage
+            MainActor.assumeIsolated {
+                guard !isReplacingText else { return }
+                let paragraph = (storage.string as NSString).paragraphRange(for: editedRange)
+                Self.highlight(storage, in: paragraph, palette: palette, baseAttributes: baseAttributes)
+            }
+        }
+
+        // MARK: - Evidenziazione
+
+        private var baseAttributes: [NSAttributedString.Key: Any] {
+            [.font: baseFont, .foregroundColor: palette.text]
+        }
+
+        private func highlightAll() {
+            guard let storage = textView?.textStorage else { return }
+            storage.beginEditing()
+            Self.highlight(storage, in: NSRange(location: 0, length: storage.length), palette: palette, baseAttributes: baseAttributes)
+            storage.endEditing()
+        }
+
+        private static func highlight(
+            _ storage: NSTextStorage,
+            in range: NSRange,
+            palette: EditorPalette,
+            baseAttributes: [NSAttributedString.Key: Any]
+        ) {
+            guard range.length > 0, NSMaxRange(range) <= storage.length else { return }
+            storage.setAttributes(baseAttributes, range: range)
+            (storage.string as NSString).enumerateSubstrings(in: range, options: .byParagraphs) { line, lineRange, _, _ in
+                guard let line, !line.isEmpty else { return }
+                for span in MarkdownHighlighter.spans(in: line) {
+                    let target = NSRange(location: lineRange.location + span.range.location, length: span.range.length)
+                    storage.addAttributes(attributes(for: span.kind, palette: palette), range: target)
+                }
+            }
+        }
+
+        private static func attributes(for kind: MarkdownHighlighter.Kind, palette: EditorPalette) -> [NSAttributedString.Key: Any] {
+            switch kind {
+            case .heading(let level):
+                let size = fontSize + CGFloat(max(0, 4 - level))
+                return [.font: NSFont.monospacedSystemFont(ofSize: size, weight: .bold), .foregroundColor: palette.heading]
+            case .wikilink:
+                return [.foregroundColor: palette.wikilink]
+            case .tag:
+                return [.foregroundColor: palette.tag]
+            case .inlineCode:
+                return [.backgroundColor: palette.codeBackground]
+            }
+        }
+    }
+}
+
+extension EditorPalette: Equatable {}

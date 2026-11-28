@@ -1,26 +1,139 @@
 import SwiftUI
 
+/// Contenuto della nota analizzato fuori dal main thread per la modalità Lettura.
+private struct ParsedNote: Sendable {
+    var blocks: [MarkdownBlock]
+    var tags: [String]
+    var wikilinks: [String]
+
+    init(text: String) {
+        blocks = MarkdownBlockParser.parse(NoteParser.splitFrontmatter(text).body)
+        tags = NoteParser.tags(in: text)
+        wikilinks = NoteParser.wikilinks(in: text)
+    }
+}
+
 struct NoteDetailView: View {
     let note: KnowledgeNote
     let project: Project
 
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(NavigationModel.self) private var navigation
+    @Environment(NoteEditorModel.self) private var editor
 
-    /// Blocchi parsati fuori dal main thread; `nil` finché il parsing non è finito.
-    @State private var blocks: [MarkdownBlock]?
+    @State private var parsed: ParsedNote?
+
+    private var document: NoteDocument? {
+        editor.isOpen(note.id, in: project.id) ? editor.document : nil
+    }
 
     var body: some View {
+        @Bindable var editor = editor
+
+        content
+            // Il corpo della nota si legge solo adesso, all'apertura.
+            .task(id: note.id) {
+                editor.open(note.id, in: project, knowledge: knowledgeStore)
+            }
+            .onDisappear { editor.close(relativePath: note.id) }
+            .navigationTitle(note.title)
+            .toolbar {
+                ToolbarItem {
+                    saveIndicator
+                }
+                ToolbarItem {
+                    Picker("Modalità", selection: $editor.mode) {
+                        ForEach(NoteEditorModel.Mode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Lettura / Modifica (⌘E)")
+                }
+                ToolbarItemGroup {
+                    Button {
+                        navigation.prompt = .renameNote(id: note.id)
+                    } label: {
+                        Label("Rinomina…", systemImage: "character.cursor.ibeam")
+                    }
+                    .help("Rinomina il file della nota")
+
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+                    } label: {
+                        Label("Mostra nel Finder", systemImage: "folder")
+                    }
+                    .help("Mostra nel Finder")
+                }
+            }
+            .alert(
+                "«\(note.fileName)» è cambiata su disco",
+                isPresented: Binding(
+                    get: { document?.hasConflict == true },
+                    set: { _ in }
+                )
+            ) {
+                Button("Ricarica da disco") { document?.reloadFromDisk() }
+                Button("Mantieni la mia versione (sovrascrivi)") { document?.overwriteWithMine() }
+                Button("Salva come copia", action: saveAsCopy)
+            } message: {
+                Text("Il file è stato modificato fuori da Cortex mentre lo stavi modificando. Le tue modifiche non sono ancora salvate.")
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let document, document.isLoaded {
+            if let error = document.loadError {
+                ContentUnavailableView(
+                    "Impossibile aprire la nota",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text(error)
+                )
+            } else if editor.mode == .edit {
+                MarkdownEditorView(document: document)
+            } else {
+                reader(document)
+            }
+        } else {
+            ProgressView().controlSize(.small)
+        }
+    }
+
+    @ViewBuilder
+    private var saveIndicator: some View {
+        switch document?.saveState {
+        case .modified:
+            Text("Modificata")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help("Salvataggio automatico tra poco (⌘S per salvare subito)")
+        case .failed(let message):
+            Label("Non salvata", systemImage: "exclamationmark.triangle.fill")
+                .labelStyle(.titleAndIcon)
+                .font(.caption)
+                .foregroundStyle(.red)
+                .help(message)
+        case .saved where editor.mode == .edit:
+            Text("Salvata")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        default:
+            EmptyView()
+        }
+    }
+
+    private func reader(_ document: NoteDocument) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 header
-                if !note.tags.isEmpty || !note.wikilinks.isEmpty {
-                    metadata.padding(.top, 6)
+                if let parsed, !parsed.tags.isEmpty || !parsed.wikilinks.isEmpty {
+                    metadata(parsed).padding(.top, 6)
                 }
                 Divider().padding(.vertical, 6)
-                if let blocks {
-                    ForEach(blocks.indices, id: \.self) { index in
-                        MarkdownBlockView(block: blocks[index])
+                if let parsed {
+                    ForEach(parsed.blocks.indices, id: \.self) { index in
+                        MarkdownBlockView(block: parsed.blocks[index])
                     }
                 } else {
                     ProgressView().controlSize(.small)
@@ -32,36 +145,13 @@ struct NoteDetailView: View {
         }
         // Nuova nota → nuova ScrollView: riparte dall'inizio.
         .id(note.id)
-        .task(id: parseKey) {
-            blocks = nil
-            let body = note.body
-            blocks = await Task.detached(priority: .userInitiated) {
-                MarkdownBlockParser.parse(body)
+        .task(id: "\(note.id)|\(document.textVersion)") {
+            let text = document.text
+            parsed = await Task.detached(priority: .userInitiated) {
+                ParsedNote(text: text)
             }.value
         }
         .environment(\.openURL, OpenURLAction(handler: open))
-        .navigationTitle(note.title)
-        .toolbar {
-            ToolbarItemGroup {
-                Button {
-                    NSWorkspace.shared.open(fileURL)
-                } label: {
-                    Label("Apri nell'editor", systemImage: "square.and.pencil")
-                }
-                .help("Apri con l'app predefinita per i file .md")
-
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
-                } label: {
-                    Label("Mostra nel Finder", systemImage: "folder")
-                }
-                .help("Mostra nel Finder")
-            }
-        }
-    }
-
-    private var parseKey: String {
-        "\(note.relativePath)|\(note.modifiedAt.timeIntervalSinceReferenceDate)"
     }
 
     private var fileURL: URL {
@@ -83,23 +173,23 @@ struct NoteDetailView: View {
         }
     }
 
-    private var metadata: some View {
+    private func metadata(_ parsed: ParsedNote) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !note.tags.isEmpty {
+            if !parsed.tags.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(note.tags, id: \.self) { tag in
+                        ForEach(parsed.tags, id: \.self) { tag in
                             StatusPill(text: "#\(tag)", color: .purple)
                         }
                     }
                 }
             }
-            if !note.wikilinks.isEmpty {
+            if !parsed.wikilinks.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         Image(systemName: "link")
                             .foregroundStyle(.secondary)
-                        ForEach(note.wikilinks, id: \.self) { target in
+                        ForEach(parsed.wikilinks, id: \.self) { target in
                             let resolved = knowledgeStore.resolve(wikilink: target, in: project.id)
                             Button(target) {
                                 if let resolved { navigation.detail = .note(resolved.id) }
@@ -112,6 +202,18 @@ struct NoteDetailView: View {
                     .font(.callout)
                 }
             }
+        }
+    }
+
+    private func saveAsCopy() {
+        guard let document else { return }
+        do {
+            let copy = try document.saveAsCopy()
+            let relativePath = KnowledgeActions.join(note.folder, copy.lastPathComponent)
+            knowledgeStore.reloadMetadata(relativePath: relativePath, in: project)
+            navigation.detail = .note(relativePath)
+        } catch {
+            navigation.actionError = error.localizedDescription
         }
     }
 

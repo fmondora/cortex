@@ -167,6 +167,23 @@ enum NoteParser {
         }
     }
 
+    // MARK: - Intervalli (evidenziazione nell'editor)
+
+    /// Intervalli dei `#tag` validi, `#` compreso (stesse regole di `tags(in:)`, codice non escluso).
+    static func tagRanges(in text: String) -> [NSRange] {
+        tagMatches(in: text).map(\.range)
+    }
+
+    /// Intervalli dei `[[wikilink]]` (parentesi comprese).
+    static func wikilinkRanges(in text: String) -> [NSRange] {
+        wikilinkRegex.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map(\.range)
+    }
+
+    /// Intervalli del codice inline (backtick compresi).
+    static func inlineCodeRanges(in text: String) -> [NSRange] {
+        inlineCodeRegex.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map(\.range)
+    }
+
     /// Sostituisce ogni wikilink con il risultato di `transform` (usato dal renderer).
     /// I wikilink dentro codice inline restano testo.
     static func replacingWikilinks(in text: String, with transform: (Wikilink) -> String) -> String {

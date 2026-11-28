@@ -66,8 +66,9 @@ final class KnowledgeStore {
         stateByProject[project.id] = .loading
         let scanner = scanner
         let root = project.rootURL
+        let previous = notes(for: project.id)
         let result = await Task.detached(priority: .userInitiated) {
-            Result { try scanner.scan(root: root) }
+            Result { try scanner.scan(root: root, previous: previous) }
         }.value
         // Il progetto può essere stato rimosso durante la scansione (`forget`): non resuscitarlo.
         guard stateByProject[project.id] == .loading else { return }
@@ -85,6 +86,37 @@ final class KnowledgeStore {
             truncatedProjects.remove(project.id)
             stateByProject[project.id] = .failed(error.localizedDescription)
         }
+    }
+
+    // MARK: - Aggiornamenti puntuali (editor)
+
+    /// Rilegge i metadati di un solo file e li inserisce o sostituisce, senza riscandire.
+    @discardableResult
+    func reloadMetadata(relativePath: String, in project: Project) -> KnowledgeNote? {
+        let url = project.rootURL.appendingPathComponent(relativePath)
+        guard let note = scanner.metadata(at: url, relativePath: relativePath) else { return nil }
+        upsert(note, in: project.id)
+        return note
+    }
+
+    func upsert(_ note: KnowledgeNote, in projectID: UUID) {
+        var notes = notesByProject[projectID] ?? []
+        if let index = notes.firstIndex(where: { $0.id == note.id }) {
+            notes[index] = note
+        } else {
+            let index = notes.firstIndex {
+                $0.relativePath.localizedStandardCompare(note.relativePath) == .orderedDescending
+            } ?? notes.endIndex
+            notes.insert(note, at: index)
+        }
+        notesByProject[projectID] = notes
+        if stateByProject[projectID] == nil || stateByProject[projectID] == .idle {
+            stateByProject[projectID] = .loaded
+        }
+    }
+
+    func removeNote(id: String, in projectID: UUID) {
+        notesByProject[projectID]?.removeAll { $0.id == id }
     }
 
     func forget(projectID: UUID) {

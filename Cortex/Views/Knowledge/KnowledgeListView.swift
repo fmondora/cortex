@@ -22,6 +22,14 @@ struct KnowledgeListView: View {
         .toolbar {
             ToolbarItem {
                 Button {
+                    navigation.prompt = .newNote(folder: navigation.targetFolder)
+                } label: {
+                    Label("Nuova nota", systemImage: "square.and.pencil")
+                }
+                .help("Nuova nota (⌘N)")
+            }
+            ToolbarItem {
+                Button {
                     Task { await knowledgeStore.refresh(project) }
                 } label: {
                     Label("Ricarica", systemImage: "arrow.clockwise")

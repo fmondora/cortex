@@ -118,7 +118,7 @@ struct AgentSessionTests {
         #expect(lines.contains("riga 1"))
         #expect(!lines.contains { $0.hasPrefix(AgentLog.marker) })
 
-        try store.retryAgent(session.id)
+        try await store.retryAgent(session.id)
         #expect(store.session(id: session.id)?.status == .running)
         #expect(store.failureLines[session.id] == nil)
         await store.waitForAgent(session.id)

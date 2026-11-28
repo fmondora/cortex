@@ -1,16 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// Sessioni del progetto: un branch `cortex/<slug>` e un worktree per task. Nessun agente viene
-/// ancora lanciato: si crea lo spazio di lavoro, si segue il diff, si unisce o si scarta.
+/// Sessioni del progetto: un branch `cortex/<slug>` e un worktree per task, con un agente che ci
+/// lavora (o nessuno): si segue il diff, si unisce o si scarta.
 struct SessionListView: View {
     let project: Project
 
     @Environment(SessionStore.self) private var sessionStore
     @Environment(NavigationModel.self) private var navigation
 
-    @State private var isAskingTitle = false
-    @State private var newTitle = ""
+    @State private var isStarting = false
 
     private var sessions: [WorktreeSession] { sessionStore.sessions(for: project.id) }
     private var repositoryState: SessionStore.RepositoryState { sessionStore.repositoryState(for: project.id) }
@@ -27,13 +26,10 @@ struct SessionListView: View {
                     startButton
                 }
             }
-            .alert("Avvia sessione", isPresented: $isAskingTitle) {
-                TextField("Titolo del task", text: $newTitle)
-                Button("Avvia") { start() }
-                    .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Annulla", role: .cancel) {}
-            } message: {
-                Text("Cortex crea il branch cortex/<titolo> dal branch corrente e un worktree in ../.cortex-worktrees/\(project.name)/. Nessun agente viene avviato.")
+            .sheet(isPresented: $isStarting) {
+                StartSessionSheet(project: project) { session in
+                    navigation.detail = .session(session.id)
+                }
             }
             // Stato e diff: alla comparsa, all'attivazione dell'app e sugli eventi dei worktree.
             .task(id: project.id) {
@@ -48,15 +44,14 @@ struct SessionListView: View {
 
     private var startButton: some View {
         Button {
-            newTitle = ""
-            isAskingTitle = true
+            isStarting = true
         } label: {
             Label("Avvia sessione", systemImage: "play.fill")
         }
         .disabled(!canStart)
-        .help(repositoryState == .notRepository ? Self.notRepositoryText : "Crea un branch e un worktree per un nuovo task")
+        .help(repositoryState == .notRepository ? Self.notRepositoryText : "Crea un branch e un worktree per un nuovo task, con un agente o senza")
         .accessibilityLabel("Avvia sessione")
-        .accessibilityHint(repositoryState == .notRepository ? Self.notRepositoryText : "Chiede il titolo del task e crea branch e worktree")
+        .accessibilityHint(repositoryState == .notRepository ? Self.notRepositoryText : "Chiede titolo, agente e prompt, poi crea branch e worktree")
     }
 
     @ViewBuilder
@@ -124,17 +119,6 @@ struct SessionListView: View {
         }
     }
 
-    private func start() {
-        let title = newTitle
-        Task {
-            do {
-                let session = try await sessionStore.start(title: title, in: project)
-                navigation.detail = .session(session.id)
-            } catch {
-                navigation.actionError = error.localizedDescription
-            }
-        }
-    }
 }
 
 struct WorktreeSessionRow: View {
@@ -157,6 +141,12 @@ struct WorktreeSessionRow: View {
                     .themedForeground(\.ink2)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if let agent = session.agent, session.status != .completed {
+                    Label(sessionStore.isAgentRunning(session.id) ? "\(agent.providerName) al lavoro" : agent.providerName, systemImage: "terminal")
+                        .themedFont(.caption)
+                        .themedForeground(\.ink2)
+                        .lineLimit(1)
+                }
                 if session.status == .completed {
                     Text("Unita in \(session.baseBranch)")
                         .themedFont(.caption)
@@ -180,6 +170,7 @@ struct WorktreeSessionRow: View {
 
     static func accessibilityLabel(session: WorktreeSession, diff: DiffSummary?, missing: Bool) -> String {
         var parts = [session.title, session.status.accessibilityLabel, "branch \(session.branch)"]
+        if let agent = session.agent { parts.append("agente \(agent.providerName)") }
         if session.status != .completed {
             if missing { parts.append("worktree non trovato") } else if let diff { parts.append(diff.accessibilityText) }
         }

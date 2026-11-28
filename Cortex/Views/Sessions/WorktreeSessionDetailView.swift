@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Dettaglio di una sessione worktree: stato, branch, diff per file, azioni con conferma.
+/// Dettaglio di una sessione worktree: stato, agente e log, branch, diff per file, azioni con conferma.
 struct WorktreeSessionDetailView: View {
     let session: WorktreeSession
     let project: Project
@@ -16,6 +16,7 @@ struct WorktreeSessionDetailView: View {
     private var diff: DiffSummary? { sessionStore.diffs[session.id] }
     private var isBusy: Bool { sessionStore.busy.contains(session.id) }
     private var isMissing: Bool { sessionStore.missingWorktrees.contains(session.id) }
+    private var isAgentRunning: Bool { sessionStore.isAgentRunning(session.id) }
 
     var body: some View {
         Form {
@@ -27,6 +28,9 @@ struct WorktreeSessionDetailView: View {
                         .accessibilityLabel(session.status.accessibilityLabel)
                 }
                 .padding(.vertical, 4)
+            }
+            if let agent = session.agent {
+                AgentRunSection(session: session, run: agent)
             }
             Section("Git") {
                 LabeledContent("Branch", value: session.branch)
@@ -116,7 +120,7 @@ struct WorktreeSessionDetailView: View {
 
     private var actionsSection: some View {
         Section {
-            AdaptiveActionBar(actions: Self.actions(for: session, isMissing: isMissing) { perform($0) })
+            AdaptiveActionBar(actions: Self.actions(for: session, isMissing: isMissing, isAgentRunning: isAgentRunning) { perform($0) })
                 .disabled(isBusy)
             if isBusy {
                 ProgressView().controlSize(.small)
@@ -135,10 +139,14 @@ struct WorktreeSessionDetailView: View {
     static func actions(
         for session: WorktreeSession,
         isMissing: Bool,
+        isAgentRunning: Bool = false,
         perform: @escaping @MainActor (ActionID) -> Void
     ) -> [BarAction] {
         var actions: [BarAction] = []
-        if session.status == .running {
+        let agentNote = "Disponibile quando l'agente ha finito (o dopo «Ferma»)"
+        if isAgentRunning {
+            // Lo stato lo decide l'agente.
+        } else if session.status != .waiting {
             actions.append(BarAction(
                 id: ActionID.markWaiting.rawValue,
                 title: "Segna «ti aspetta»",
@@ -149,7 +157,8 @@ struct WorktreeSessionDetailView: View {
                 accessibilityHint: "La sessione è pronta per la review",
                 action: { perform(.markWaiting) }
             ))
-        } else {
+        } else if session.agent == nil {
+            // Con un agente «in corso» vuol dire che il processo gira: non si imposta a mano.
             actions.append(BarAction(
                 id: ActionID.markRunning.rawValue,
                 title: "Rimetti «in corso»",
@@ -175,11 +184,12 @@ struct WorktreeSessionDetailView: View {
             title: "Scarta…",
             shortTitle: "Scarta",
             systemImage: "trash",
-            help: "Scarta la sessione: elimina worktree e branch \(session.branch) dopo una conferma",
+            help: isAgentRunning ? agentNote : "Scarta la sessione: elimina worktree e branch \(session.branch) dopo una conferma",
             accessibilityLabel: "Scarta la sessione",
-            accessibilityHint: "Elimina worktree e branch dopo una conferma",
+            accessibilityHint: isAgentRunning ? agentNote : "Elimina worktree e branch dopo una conferma",
             role: .destructive,
             group: .decide,
+            isEnabled: !isAgentRunning,
             action: { perform(.discard) }
         ))
         actions.append(BarAction(
@@ -187,11 +197,12 @@ struct WorktreeSessionDetailView: View {
             title: "Approva e unisci…",
             shortTitle: "Unisci",
             systemImage: "arrow.triangle.merge",
-            help: "Approva e unisci \(session.branch) nel branch \(session.baseBranch) (merge --no-ff, dopo una conferma)",
+            help: isAgentRunning ? agentNote : "Approva e unisci \(session.branch) nel branch \(session.baseBranch) (merge --no-ff, dopo una conferma)",
             accessibilityLabel: "Approva e unisci nel branch \(session.baseBranch)",
-            accessibilityHint: "Chiede conferma, poi fa un merge senza fast-forward",
+            accessibilityHint: isAgentRunning ? agentNote : "Chiede conferma, poi fa un merge senza fast-forward",
             role: .primary,
             group: .decide,
+            isEnabled: !isAgentRunning,
             action: { perform(.approve) }
         ))
         return actions

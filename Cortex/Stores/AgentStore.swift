@@ -95,9 +95,15 @@ final class AgentStore {
         await detection?.value
     }
 
-    /// Attende il rilevamento in corso (test).
+    /// Attende il rilevamento in corso.
     func waitForDetection() async {
         await detection?.value
+    }
+
+    /// Rileva se non è ancora stato fatto (in questo avvio) e aspetta l'esito.
+    func ensureDetected() async {
+        detectIfNeeded()
+        await waitForDetection()
     }
 
     private func runDetection(resolvePath: Bool) async {

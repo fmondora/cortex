@@ -107,6 +107,42 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
         )
     }
 
+    // MARK: - Testo modificabile (Impostazioni)
+
+    /// Un argomento per riga.
+    static func argumentsText(_ arguments: [String]) -> String {
+        arguments.joined(separator: "\n")
+    }
+
+    /// Righe vuote ignorate; gli spazi dentro una riga restano (un argomento con gli spazi).
+    static func parseArguments(_ text: String) -> [String] {
+        // «\r\n» è un solo Character: si divide su ogni a capo.
+        text.split(whereSeparator: \.isNewline)
+            .map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// «NOME=valore», una per riga, in ordine alfabetico.
+    static func environmentText(_ environment: [String: String]) -> String {
+        environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
+    }
+
+    /// Divide al primo «=»; le righe senza nome valido sono restituite come errori.
+    static func parseEnvironment(_ text: String) -> (environment: [String: String], invalid: [String]) {
+        var environment: [String: String] = [:]
+        var invalid: [String] = []
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            guard let equals = line.firstIndex(of: "=") else { invalid.append(line); continue }
+            let name = line[..<equals].trimmingCharacters(in: .whitespaces)
+            let valid = !name.isEmpty && name.allSatisfy { $0 == "_" || ($0.isASCII && ($0.isLetter || $0.isNumber)) } && !(name.first?.isNumber ?? true)
+            guard valid else { invalid.append(line); continue }
+            environment[name] = String(line[line.index(after: equals)...])
+        }
+        return (environment, invalid)
+    }
+
     // MARK: - Controlli
 
     /// Argomenti che saltano permessi o sandbox: mai nei default, avviso rosso se aggiunti.

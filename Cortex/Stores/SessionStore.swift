@@ -187,6 +187,7 @@ final class SessionStore {
     func start(title: String, in project: Project, agent: AgentRequest? = nil) async throws -> WorktreeSession {
         if let agent {
             guard let agents else { throw AgentError.noAgentRegistry }
+            await agents.ensureDetected()
             guard !agent.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AgentError.emptyPrompt }
             // Verifica prima di creare il worktree (il percorso vero arriva dopo).
             _ = try agents.command(for: agent.provider, prompt: agent.prompt, worktree: project.rootURL)
@@ -250,10 +251,13 @@ final class SessionStore {
     }
 
     /// «Riprova»: stesso agente, stesso prompt, nello stesso worktree.
-    func retryAgent(_ id: UUID) throws {
+    func retryAgent(_ id: UUID) async throws {
         guard let session = session(id: id), session.status != .completed, !activeAgents.contains(id), !busy.contains(id) else { return }
         guard let run = session.agent else { throw AgentError.noAgent }
         guard let agents else { throw AgentError.noAgentRegistry }
+        // Dopo un riavvio il rilevamento può non essere ancora stato fatto.
+        await agents.ensureDetected()
+        guard self.session(id: id)?.status != .completed, !activeAgents.contains(id) else { return }
         _ = try agents.command(for: run.provider, prompt: run.prompt, worktree: session.worktreeURL)
         launchAgent(id)
     }
@@ -263,13 +267,23 @@ final class SessionStore {
         processes[id]?.stop()
     }
 
-    /// All'uscita dall'app: ferma tutti gli agenti e aspetta che escano.
+    /// All'uscita dall'app: ferma tutti gli agenti e aspetta che escano (al massimo il timeout
+    /// del SIGKILL più 3 s: un processo bloccato nel kernel non deve impedire l'uscita).
     func stopAllAgents() async {
         guard hasActiveAgents else { return }
         for process in processes.values { process.stop() }
+        let limit = killTimeout + drainTimeout + .seconds(3)
+        let deadline = Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            guard let self, !Task.isCancelled else { return }
+            let waiters = self.stopWaiters
+            self.stopWaiters = []
+            waiters.forEach { $0.resume() }
+        }
         await withCheckedContinuation { continuation in
             if activeAgents.isEmpty { continuation.resume() } else { stopWaiters.append(continuation) }
         }
+        deadline.cancel()
     }
 
     private func agentDidExit(_ id: UUID, _ outcome: AgentProcess.Outcome) {

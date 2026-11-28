@@ -2,7 +2,7 @@
 
 App nativa macOS (SwiftUI, Swift 6, macOS 15+, nessuna dipendenza esterna) per tenere insieme più progetti: note Markdown, server MCP, sessioni Claude Code, conversazioni e segnalazioni.
 
-Stato: **scaffolding**. Struttura, navigazione, lettura e modifica delle note e sessioni su worktree git sono reali; il resto è stub.
+Stato: **scaffolding**. Struttura, navigazione, lettura e modifica delle note, sessioni su worktree git e agenti da riga di comando dentro le sessioni sono reali; il resto è stub.
 
 ## Struttura
 
@@ -11,16 +11,19 @@ project.yml              specifica XcodeGen (il .xcodeproj è generato ma versio
 Cortex/
   App/                   entry point, menu e scorciatoie, azioni su progetti e note
   Models/                Project, KnowledgeNote (solo metadati), NoteDocument (nota aperta), ProjectStatus,
-                         MCPServer, AgentSession, Conversation, Attention, navigazione
+                         WorktreeSession (+ AgentRun), AgentProvider (registro agenti, argomenti, flag pericolosi),
+                         MCPServer, AgentSession (stub), Conversation, Attention, navigazione
   Stores/                ProjectStore (JSON), KnowledgeStore (metadati note), NoteEditorModel (nota aperta,
-                         modalità Live/Sorgente/Lettura), ProjectFileMonitor (watcher del progetto selezionato), SessionStore (sessions.json, worktree),
+                         modalità Live/Sorgente/Lettura), ProjectFileMonitor (watcher del progetto selezionato), SessionStore (sessions.json, worktree,
+                         agenti in esecuzione), AgentStore (agents.json, rilevamento), LogFollower (log in append),
                          ActivityStore (stub in memoria)
   Services/              KnowledgeScanner, NoteParser (wikilink/tag), NoteFileService (lettura/scrittura atomica,
                          conflitti, nomi univoci), Debouncer, ProjectWatcher (FSEvents + filtro eventi puro),
                          MarkdownHighlighter (Sorgente), LiveMarkdownParser (Live: blocchi e intervalli, puro),
                          KnowledgeTree (albero cartelle, funzione pura), MarkdownBlockParser, MarkdownInline,
                          DateText (date in it_IT), FolderPicker, StubData, Git (Process verso /usr/bin/git),
-                         WorktreeService (slug, branch + worktree, diff, merge --no-ff, scarto)
+                         WorktreeService (slug, branch + worktree, diff, merge --no-ff, scarto), AgentDetector (PATH della
+                         login shell, eseguibili, --version con timeout), AgentProcess (Process, log, SIGTERM/SIGKILL al gruppo)
   Theme/                 DesignTokens (token Codable, colori hex/system, tipografia, spaziature, raggi),
                          ThemeStore (temi inclusi + personalizzati, scelta app/progetto)
   Resources/Themes/      theme-system.json, theme-teamsystem.json: solo token, nessun asset
@@ -29,11 +32,11 @@ Cortex/
     Sidebar/             elenco progetti con badge delle attenzioni aperte
     Knowledge/           elenco note + MCP, dettaglio nota (Lettura), editor NSTextView TextKit 1 (Live e
                          Sorgente), LiveMarkdownStyler (attributi incrementali), LiveTextView (decorazioni, clic)
-    Sessions/            sessioni su worktree git (elenco, dettaglio con diff, unisci/scarta)
+    Sessions/            sessioni su worktree git (elenco, foglio «Avvia sessione», dettaglio con agente, log, diff, unisci/scarta)
     Conversations/       conversazioni
     Attentions/          segnalazioni
-    Settings/            Impostazioni (⌘,): tema dell'app, import di token da JSON
-    Common/              componenti condivisi a token (pill, chip tag, badge, pallini, intestazioni)
+    Settings/            Impostazioni (⌘,): Aspetto (tema, import di token da JSON) e Agenti
+    Common/              componenti condivisi a token (pill, chip tag, badge, pallini, intestazioni), barra d'azioni adattiva
 CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche lettura lazy), NoteParser,
                          MarkdownBlockParser, NoteFileService, NoteDocument (autosave, conflitti), Debouncer
                          (clock manuale), MarkdownHighlighter, ProjectStatus, DateText, navigazione, nessuna
@@ -43,7 +46,10 @@ CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche le
                          round-trip del testo, caselle, restyling incrementale, benchmark su 2 MB, fedeltà ai
                          byte (newline finale, CRLF, BOM, anche con tasti veri e il percorso completo dell'app),
                          cartelle vuote (scansione, mv esterno con FSEvents vero, spostamento in-app, riavvio),
-                         sessioni worktree con repository git veri in cartelle temporanee
+                         sessioni worktree con repository git veri in cartelle temporanee, barra d'azioni (scelta della
+                         forma, layout SwiftUI vero e app intera a 980 pt), agenti (argomenti, flag pericolosi, rilevamento
+                         con PATH finto, esecuzione con uno script agente finto: exit 0/1, log, SIGTERM/SIGKILL, riavvio,
+                         migrazione di sessions.json), log in append
 ```
 
 ## Build e test
@@ -70,7 +76,7 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 | clic su una casella | (Live) spunta / toglie la spunta di `- [ ]` |
 | ⌘F | Filtra note (passa a Knowledge e mette il focus sul campo) |
 | ⌘1…⌘4 | Sezioni del progetto |
-| ⌘, | Impostazioni (tema) |
+| ⌘, | Impostazioni (tema, agenti) |
 | ⌘R | Rileggi la Knowledge dal disco |
 
 ## Cosa è reale
@@ -89,7 +95,7 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 - **Rinomina o spostamento fuori da Cortex**: la nota aperta segue il file. Cortex registra l'identità del file (dispositivo + inode) all'apertura, a ogni ricarica e dopo ogni salvataggio; quando il percorso sparisce la cerca fra i file comparsi nello stesso gruppo di eventi (e, per le cartelle rinominate, fra i percorsi corrispondenti dentro la cartella nuova). In mancanza di identità, ripiega sull'impronta del contenuto fra i file rinominati nello stesso gruppo, solo se il candidato è unico. Percorso, titolo, metadati e selezione nell'albero si aggiornano; testo, undo e stato «modificata» restano. Un file ricreato allo stesso percorso (salvataggio atomico) non è una rinomina. Solo se non c'è nessun candidato compare «Il file non esiste più su disco».
 - **Nuova nota / Rinomina**: ⌘N chiede il titolo e crea «Titolo.md» con il titolo come H1 (nomi univoci: «Senza titolo.md», «Senza titolo 2.md»…). «Rinomina nota…» (menu File o toolbar della nota) cambia il nome del file e aggiorna la selezione. **I wikilink delle altre note che puntavano al vecchio nome non vengono riscritti.**
 
-- **Sessioni (worktree git)**: nella vista Sessioni/Agenti, se il progetto è dentro un repository git, «Avvia sessione» chiede il titolo del task e crea il branch `cortex/<slug>` (slug ASCII minuscolo dal titolo, univoco con `-2`, `-3`… rispetto a sessioni, branch e cartelle esistenti) dal branch corrente, con un `git worktree` in `<repo>/../.cortex-worktrees/<progetto>/<slug>`. **Nessun agente viene avviato**: per ora è lo spazio di lavoro del task. Ogni riga mostra titolo, branch, stato («In corso», «Ti aspetta» = pronta per la review, «Completata») e il riepilogo del diff rispetto al punto in cui la sessione si è staccata dalla base (`git diff --numstat` dal merge-base al worktree, quindi commit del branch più modifiche non committate, più i file nuovi non tracciati). Menu contestuale e dettaglio: «Segna "ti aspetta"» / «Rimetti "in corso"», «Mostra nel Finder». Nel dettaglio, l'elenco dei file con +/− e:
+- **Sessioni (worktree git)**: nella vista Sessioni/Agenti, se il progetto è dentro un repository git, «Avvia sessione» apre un foglio con titolo del task, scelta dell'agente (vedi «Agenti nelle sessioni») e prompt, e crea il branch `cortex/<slug>` (slug ASCII minuscolo dal titolo, univoco con `-2`, `-3`… rispetto a sessioni, branch e cartelle esistenti) dal branch corrente, con un `git worktree` in `<repo>/../.cortex-worktrees/<progetto>/<slug>`. Con «Solo worktree (nessun agente)» resta il comportamento di prima: lo spazio di lavoro del task, il lavoro lo fai tu. Ogni riga mostra titolo, branch, agente, stato («In corso», «Ti aspetta» = pronta per la review, «Errore», «Interrotta», «Completata») e il riepilogo del diff rispetto al punto in cui la sessione si è staccata dalla base (`git diff --numstat` dal merge-base al worktree, quindi commit del branch più modifiche non committate, più i file nuovi non tracciati). Menu contestuale e dettaglio: «Segna "ti aspetta"» / «Rimetti "in corso"», «Mostra nel Finder». Nel dettaglio, l'elenco dei file con +/− e:
   - **Approva e unisci…** (dopo conferma): `git merge --no-ff` del branch nel branch base, nel repository principale. Rifiuta se il repository principale ha modifiche non committate (file tracciati), se non è sul branch base, o se il worktree della sessione ha modifiche non committate. Se il merge fallisce o ha conflitti viene annullato (`merge --abort`): branch base, branch e worktree restano com'erano e Cortex mostra il messaggio di git. Se riesce rimuove worktree e branch, segna la sessione «Completata» e ne ricorda il commit di merge.
   - **Scarta…** (dopo conferma, con avviso esplicito se ci sono modifiche): rimuove worktree (anche con modifiche) e branch, e toglie la sessione dall'elenco.
   - git gira sempre con `Process` (`/usr/bin/git`, argomenti in array, mai una shell, nessun prompt), fuori dal main thread; stdout e stderr finiscono negli errori mostrati.
@@ -97,14 +103,44 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
   - Aggiornamento senza polling: un `FSEventStream` per worktree delle sessioni aperte del progetto mostrato, solo mentre la vista è visibile, con 1 s di debounce; più l'attivazione dell'app.
   - **Pulsanti che non si troncano mai**: la barra del dettaglio misura la larghezza ideale di ogni forma e mostra la più ricca che sta: riga intera → due righe (gestione sopra, «Scarta…» e «Approva e unisci…» sotto a destra) → icona + etichetta breve → solo icona (l'azione principale tiene sempre icona + «Unisci» ed è prominente, con Invio). Ogni pulsante ha tooltip e label VoiceOver completi anche quando mostra solo l'icona. La colonna di dettaglio non scende sotto 360 pt: con la finestra alla larghezza minima (980 pt) la barra sta su due righe con le etichette complete; sotto ~337 pt di colonna passerebbe alle icone.
   - Progetto non git: «Avvia sessione» disattivato, con il testo «Il progetto non è un repository git» (tooltip, stato vuoto e VoiceOver). Pulsanti e stati hanno etichette VoiceOver complete («Stato: ti aspetta, pronta per la review», diff letto per esteso).
-  - La sidebar conta le sessioni reali: «ti aspetta» e «in corso».
+  - La sidebar conta le sessioni reali: «ti aspetta» (comprese «errore» e «interrotta», che richiedono l'utente) e «in corso».
 - **Sidebar**: la riga di stato del progetto non si tronca mai: in una sidebar stretta passa alla forma breve («3 attese · 1 in corso») e poi su due righe; VoiceOver legge sempre la forma completa («3 ti aspettano · 1 in corso»). Le date relative non sono mai nel futuro: piccoli sfasamenti di orologio o di mtime diventano «adesso».
+
+## Agenti nelle sessioni
+
+All'avvio di una sessione si sceglie l'agente che lavorerà nel worktree e si scrive il prompt del task. Il registro dei provider è modificabile in **Impostazioni › Agenti** (persistito in `~/Library/Application Support/Cortex/agents.json`).
+
+| Provider | Eseguibile | Argomenti di default (un elemento = un argomento) | Ambiente |
+|---|---|---|---|
+| Claude Code | `claude` | `-p` `{prompt}` `--permission-mode` `acceptEdits` `--allowedTools` `Bash Edit Write Read Glob Grep` | `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=60000` |
+| Codex | `codex` | `exec` `--sandbox` `workspace-write` `--color` `never` `-C` `{worktree}` `{prompt}` | — |
+| Qwen Code | `qwen` | `--approval-mode` `auto-edit` `--output-format` `text` `{prompt}` | — |
+| Gemini CLI | `gemini` | `-p` `{prompt}` `--approval-mode` `auto_edit` (dalla documentazione, non provato) | — |
+| Personalizzato | da impostare | `{prompt}` | — |
+
+I default di Claude Code, Codex e Qwen Code sono quelli verificati sul Mac di sviluppo il 28/11/2026 (claude 2.1.332, codex-cli 0.140.0-alpha.2, qwen 0.15.10 via nvm; Gemini non installato).
+
+- **Segnaposto**: `{prompt}` e `{worktree}`, sostituiti in un solo passaggio dentro ogni argomento (anche `--cwd={worktree}`); un `{worktree}` scritto nel prompt resta testo. Il prompt è sempre un solo argomento, con spazi, virgolette e a capo. Se comincia con «-» gli si antepone uno spazio, così la CLI non lo prende per un'opzione.
+- **Rilevamento**: lazy (alla prima apertura del foglio o delle Impostazioni), una volta per avvio, fuori dal main thread. Il PATH reale si legge una volta dalla login shell (`$SHELL -l -i -c`, poi `-l -c`, 4 s di timeout ciascuno: serve per i PATH impostati in `.zshrc`, es. nvm); se non risponde si usa il PATH dell'app più `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`. Poi si cercano gli eseguibili e si legge `--version` (4 s di timeout). Cache in memoria, «Rileva di nuovo» in Impostazioni. Solo i provider trovati sono selezionabili; gli altri sono disattivati con il motivo («non trovato nel PATH»); accanto a ognuno la versione.
+- **Esecuzione**: `Process` con il percorso assoluto risolto e gli argomenti in array (nessuna shell, nessun `sh -c`), cartella di lavoro = worktree, ambiente = quello dell'app + PATH risolto + variabili del provider, stdin `/dev/null`.
+- **Log**: stdout e stderr in streaming in `~/Library/Application Support/Cortex/logs/<id-sessione>.log`, con intestazione (comando con gli argomenti quotati, cartella, orario di avvio) e piè (exit code o segnale, durata). «Riprova» aggiunge una nuova esecuzione in coda allo stesso file. Il log si cancella con «Scarta».
+- **Visualizzatore**: nel dettaglio della sessione, append-only: legge la coda del file (256 KB) e poi solo i byte nuovi quando il kernel segnala che il file è cresciuto (`DispatchSource`, nessun polling), al massimo 5.000 righe in memoria; scorre da solo in fondo finché non scorri in su («Vai in fondo» per riprendere). «Apri il log» lo apre con l'app predefinita.
+- **Stati**: «in corso» mentre il processo gira; exit 0 → «ti aspetta» e diff ricalcolato; exit ≠ 0 → «errore» con le ultime righe del log in evidenza e «Riprova» (stesso prompt, stesso worktree). «Ferma» manda SIGTERM all'intero gruppo di processi dell'agente (Process mette il figlio in un gruppo suo) e SIGKILL dopo 5 s se qualcuno è ancora vivo: la sessione diventa «interrotta». Mentre l'agente gira «Approva e unisci», «Scarta» e il cambio di stato a mano sono disattivati.
+- **Ciclo di vita**: gli agenti sopravvivono al cambio di vista e di progetto, non all'uscita dall'app: con agenti attivi Cortex chiede conferma, li ferma e poi esce. Al riavvio una sessione con agente rimasta «in corso» diventa «interrotta».
+- **Persistenza**: `sessions.json` versione 2 (provider, prompt, stato, percorso del log, exit code o segnale, orari). Un file della versione 1 si legge così com'è e viene riscritto in versione 2 al primo caricamento.
+
+### Sicurezza
+
+- Nessun default usa flag che saltano tutte le conferme o la sandbox (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--approval-mode yolo`, `-y`, `-s danger-full-access`, `--permission-mode bypassPermissions`): un test lo verifica. Se li aggiungi in Impostazioni compare un avviso rosso (anche nel foglio di avvio); Cortex non li blocca.
+- I comandi non passano mai da una shell: niente espansioni, `;`, `$()` o glob nel prompt.
+- **Cosa resta possibile con i default**: Claude Code ha `Bash` fra gli strumenti consentiti senza conferma (come richiesto), quindi può eseguire comandi arbitrari con i permessi dell'utente, anche fuori dal worktree. Codex lavora nella sua sandbox `workspace-write`; Qwen e Gemini con `auto-edit` modificano file senza chiedere. Il contenuto del repository (CLAUDE.md, AGENTS.md, impostazioni e hook di progetto) può orientare l'agente: avvia agenti solo su repository di cui ti fidi. L'agente eredita l'ambiente dell'app (comprese eventuali variabili con segreti).
+- Il rilevamento esegue `<eseguibile> --version` per ogni provider configurato, Personalizzato compreso.
 
 ## Cosa è stub
 
 - **MCP**: tre server di esempio per progetto, nessun processo avviato.
 - **Conversazioni, Attenzioni**: dati generati da `StubData`, solo in memoria. La quantità varia per progetto (ricavata dall'id) così si vedono anche gli stati vuoti. Segnare un'attenzione come risolta aggiorna il badge ma non sopravvive al riavvio.
-- «Nuova conversazione» (Conversazioni), in toolbar e negli stati vuoti, è disabilitato (tooltip «In arrivo»), come il campo di invio messaggi. Le sessioni non avviano ancora Claude né altri agenti.
+- «Nuova conversazione» (Conversazioni), in toolbar e negli stati vuoti, è disabilitato (tooltip «In arrivo»), come il campo di invio messaggi.
 
 ## Temi (design system a token)
 
@@ -124,6 +160,7 @@ I file JSON contengono solo token: nessuna immagine, font, logo o altro asset.
 - Nessuna dipendenza esterna, nessuna WebView: solo SwiftUI e AppKit. Nessun asset nel bundle (i temi sono due JSON di ~2 KB).
 - La scansione della Knowledge legge per ogni file solo i primi 16 KB (titolo e tag) e riusa i metadati dei file con stessa data e dimensione: il corpo completo si legge solo quando si apre la nota, e in memoria c'è il contenuto di una sola nota alla volta.
 - Editor su TextKit 1 con layout non contiguo e **impaginazione in background disattivata**: si impagina solo ciò che si vede. Restyling incrementale per paragrafo. Benchmark (test `LiveMarkdownBenchmarkTests`, nota sintetica da 2 MB densa di sintassi, Mac di sviluppo): styling iniziale ~0,65–0,7 s, apertura dell'editor ~0,75 s, singola battuta ~7,5 ms (peggiore ~11 ms), apertura di un nuovo ``` ~24 ms, salto del cursore all'inizio ~60 ms.
+- Agenti: un `Process` per agente attivo, il log si legge con un `DispatchSource` solo mentre il dettaglio è a schermo, al massimo 5.000 righe in memoria; «Ferma» usa un'unica attesa una tantum per il SIGKILL.
 - Nessun polling né timer ricorrenti: l'unico osservatore del filesystem è l'`FSEventStream` del progetto selezionato (uno solo, fermato al cambio di progetto). Gli altri progetti si rileggono quando li si seleziona. Le date relative si aggiornano con `TimelineView` una volta al minuto, solo per le righe a schermo.
 
 ## Limiti noti
@@ -138,7 +175,8 @@ I file JSON contengono solo token: nessuna immagine, font, logo o altro asset.
 - Rinominare una nota non aggiorna i wikilink delle altre note. Le note non si possono ancora spostare da Cortex, e nulla si cancella da Cortex. Spostare una cartella non aggiorna i wikilink con percorso.
 - Una cartella che diventa vuota perché fuori da Cortex se ne cancellano gli ultimi file non-nota (es. immagini) compare solo alla scansione successiva (⌘R o riselezione): gli eventi dei file non Markdown non vengono seguiti.
 
-- **Sessioni**: nessun agente parte; il worktree si usa a mano (Finder, Terminale, editor). «Approva e unisci» richiede che il repository principale sia già sul branch base (Cortex non cambia branch al posto tuo) e che il worktree non abbia modifiche non committate. Il merge esegue gli hook git del repository. Il diff conta come aggiunte le righe dei file nuovi non tracciati e ignora quelli in `.gitignore`; i file binari compaiono senza conteggio. Le sessioni di progetti non selezionati non si aggiornano finché non si apre la loro vista Sessioni. Un repository con HEAD staccato non può avviare sessioni. Se il progetto è una sottocartella di un repository, il worktree replica l'intero repository e il branch base è quello del repository.
+- **Agenti**: non c'è dialogo con l'agente (one-shot: un prompt, un'esecuzione; per continuare si usa «Riprova» o un'altra sessione). Gli agenti che chiedono una conferma interattiva non la ricevono (stdin chiuso): con i default escono o saltano l'azione. Un processo che si stacca dal gruppo (`setsid`, demoni) non viene fermato da «Ferma». Se l'app termina in modo anomalo (crash, kill) gli agenti in corso restano vivi orfani; al riavvio la sessione risulta comunque «interrotta». L'output con colori ANSI compare grezzo nel visualizzatore. Le righe oltre 4.000 caratteri sono tagliate nella vista (non nel file). Il rilevamento dipende dalla login shell: una `.zshrc` che chiede input o impiega più di 4 s fa ripiegare sul PATH di riserva. Il comando di Gemini non è stato provato.
+- **Sessioni**: il worktree di una sessione senza agente si usa a mano (Finder, Terminale, editor). «Approva e unisci» richiede che il repository principale sia già sul branch base (Cortex non cambia branch al posto tuo) e che il worktree non abbia modifiche non committate. Il merge esegue gli hook git del repository. Il diff conta come aggiunte le righe dei file nuovi non tracciati e ignora quelli in `.gitignore`; i file binari compaiono senza conteggio. Le sessioni di progetti non selezionati non si aggiornano finché non si apre la loro vista Sessioni. Un repository con HEAD staccato non può avviare sessioni. Se il progetto è una sottocartella di un repository, il worktree replica l'intero repository e il branch base è quello del repository.
 - Renderer Markdown minimale: tabelle mostrate monospaziate; niente immagini, HTML o codice indentato di 4 spazi; gli a capo singoli restano a capo (come Obsidian di default). Gli embed `![[…]]` diventano link.
 - La scansione si ferma a 5.000 note: in quel caso la lista Knowledge mostra in cima l'avviso «Mostrate le prime 5.000 note: la cartella ne contiene altre». I file oltre 2 MB vengono saltati.
 - Lo stato «cartella mancante» nella sidebar legge il disco a ogni render: su share di rete scollegate può rallentare.

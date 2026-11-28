@@ -168,6 +168,7 @@ struct RootLayoutTests {
                 .environment(KnowledgeStore())
                 .environment(ActivityStore())
                 .environment(sessionStore)
+                .environment(AgentStore(directory: repo.temp.url.appendingPathComponent("support"), autoload: false, searchPath: ""))
                 .environment(navigation)
                 .environment(NoteEditorModel(defaults: defaults))
                 .environment(ThemeStore(directory: repo.temp.url.appendingPathComponent("themes"), defaults: defaults))

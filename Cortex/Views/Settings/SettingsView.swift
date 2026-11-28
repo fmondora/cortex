@@ -1,8 +1,20 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Impostazioni (⌘,): tema dell'app e temi personalizzati da file JSON di token.
+/// Impostazioni (⌘,): aspetto (temi) e agenti.
 struct SettingsView: View {
+    var body: some View {
+        TabView {
+            AppearanceSettingsView()
+                .tabItem { Label("Aspetto", systemImage: "paintpalette") }
+            AgentSettingsView()
+                .tabItem { Label("Agenti", systemImage: "terminal") }
+        }
+    }
+}
+
+/// Tema dell'app e temi personalizzati da file JSON di token.
+struct AppearanceSettingsView: View {
     @Environment(ThemeStore.self) private var themeStore
     @State private var message: (text: String, isError: Bool)?
 

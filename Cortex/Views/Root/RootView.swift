@@ -52,6 +52,10 @@ struct RootView: View {
         .onChange(of: selectedProject.map { "\($0.id)|\($0.rootPath)" }, initial: true) {
             fileMonitor.watch(selectedProject, knowledge: knowledgeStore, editor: editor)
         }
+        // Riprova dopo una scansione riuscita (⌘R, riselezione): la cartella può essere tornata.
+        .onChange(of: selectedProject.map { knowledgeStore.state(for: $0.id) }) {
+            fileMonitor.watch(selectedProject, knowledge: knowledgeStore, editor: editor)
+        }
         .onDisappear { fileMonitor.stop() }
         .onChange(of: navigation.section) { navigation.detail = nil }
         .alert(

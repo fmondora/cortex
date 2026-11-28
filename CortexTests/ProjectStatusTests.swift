@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Cortex
 
@@ -36,14 +37,27 @@ struct ProjectStatusTests {
 
     @Test @MainActor func shortFormForNarrowSidebarKeepsFullVoiceOverLabel() {
         let status = ProjectStatus(waiting: 3, running: 1)
-        #expect(status.shortText == "3 attese · 1 in corso")
-        #expect(ProjectStatus(waiting: 1, running: 0).shortText == "1 attesa")
-        #expect(ProjectStatus(waiting: 0, running: 2).shortText == "2 in corso")
-        #expect(ProjectStatus(waiting: 0, running: 0).shortText == "Tutto tranquillo")
+        #expect(status.shortWaitingText == "3 attese")
+        #expect(ProjectStatus(waiting: 1, running: 0).shortWaitingText == "1 attesa")
+        #expect(ProjectStatus(waiting: 0, running: 2).shortWaitingText == nil)
         let label = ProjectRow.accessibilityLabel(
             name: "cortex", path: "~/cortex", status: status, unresolvedAttentions: 0, folderExists: true
         )
         #expect(label.contains("3 ti aspettano · 1 in corso"))
+    }
+
+    /// I testi della riga non si comprimono mai (`fixedSize`): se la riga non ci sta, la
+    /// larghezza richiesta supererebbe quella offerta. Qui non la supera mai, e quando lo
+    /// spazio manca la riga diventa più alta (due righe) invece di troncarsi.
+    @Test @MainActor func statusLineNeverOverflowsANarrowSidebar() {
+        let host = NSHostingController(rootView: ProjectStatusLine(status: ProjectStatus(waiting: 3, running: 1)))
+        let wide = host.sizeThatFits(in: CGSize(width: 400, height: 1000))
+        for width in [200.0, 160.0, 120.0, 90.0] {
+            let size = host.sizeThatFits(in: CGSize(width: width, height: 1000))
+            #expect(size.width <= width, "larghezza \(width): \(size)")
+        }
+        let narrow = host.sizeThatFits(in: CGSize(width: 90, height: 1000))
+        #expect(narrow.height > wide.height * 1.5)
     }
 
     @Test func compactDurationIsItalian() {

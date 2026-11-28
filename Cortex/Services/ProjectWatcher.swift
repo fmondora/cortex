@@ -119,6 +119,8 @@ struct ProjectChanges: Equatable, Sendable {
 /// Osservatore di una cartella: astratto per poterlo sostituire nei test.
 @MainActor
 protocol DirectoryWatcher: AnyObject {
+    /// `false` se il flusso non è partito (es. cartella assente, volume non montato).
+    var isRunning: Bool { get }
     func start()
     func stop()
 }
@@ -161,9 +163,10 @@ final class FSEventsWatcher: DirectoryWatcher {
 
     func start() {
         stop()
+        let box = Unmanaged.passRetained(CallbackBox(self))
         var context = FSEventStreamContext(
             version: 0,
-            info: Unmanaged.passRetained(CallbackBox(self)).toOpaque(),
+            info: box.toOpaque(),
             retain: nil,
             release: { info in
                 guard let info else { return }
@@ -196,7 +199,10 @@ final class FSEventsWatcher: DirectoryWatcher {
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             latency,
             flags
-        ) else { return }
+        ) else {
+            box.release()
+            return
+        }
         FSEventStreamSetDispatchQueue(stream, .main)
         guard FSEventStreamStart(stream) else {
             Self.release(stream)

@@ -73,9 +73,10 @@ final class NoteEditorModel {
         document.load()
         self.document = document
         openedNote = knowledge.note(id: relativePath, in: project.id)
-        let folder = (relativePath as NSString).deletingLastPathComponent
+        // La copia può stare accanto alla nota o, se la cartella non c'è più, nella root.
+        let root = project.rootURL.standardizedFileURL.resolvingSymlinksInPath()
         onRecovered = { [weak knowledge] copy in
-            knowledge?.reloadMetadata(relativePath: KnowledgeActions.join(folder, copy.lastPathComponent), in: project)
+            knowledge?.reloadMetadata(relativePath: KnowledgeScanner.relativePath(of: copy, under: root), in: project)
         }
     }
 
@@ -87,12 +88,9 @@ final class NoteEditorModel {
         switch document.close() {
         case .saved:
             break
-        case .recreated:
-            onRecovered?(document.url)
-            closeNotice = "«\(name)» era stata cancellata su disco: è stata ricreata con le tue modifiche."
         case .recovered(let copy):
             onRecovered?(copy)
-            closeNotice = "«\(name)» non è stata salvata (conflitto o disco non scrivibile): le tue modifiche sono in «\(copy.lastPathComponent)»."
+            closeNotice = "«\(name)» non è stata salvata (file cancellato, conflitto o disco non scrivibile): le tue modifiche sono in «\(copy.lastPathComponent)»."
         case .lost:
             closeNotice = "«\(name)» non è stata salvata e non è stato possibile scrivere una copia di recupero."
         }

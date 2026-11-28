@@ -23,6 +23,8 @@ final class KnowledgeStore {
     /// Note create/salvate (valore) o rimosse (`nil`) mentre una scansione è in corso:
     /// vanno riapplicate sopra il risultato, che non le conosce.
     @ObservationIgnored private var changesDuringScan: [UUID: [String: KnowledgeNote?]] = [:]
+    /// Progetti da riscandire appena finisce la scansione in corso (eventi arrivati nel frattempo).
+    @ObservationIgnored private var rescanRequested: Set<UUID> = []
 
     init(scanner: KnowledgeScanner = KnowledgeScanner()) {
         self.scanner = scanner
@@ -96,6 +98,9 @@ final class KnowledgeStore {
             stateByProject[project.id] = .failed(error.localizedDescription)
         }
         changesDuringScan[project.id] = nil
+        if rescanRequested.remove(project.id) != nil {
+            await refresh(project)
+        }
     }
 
     // MARK: - Aggiornamenti puntuali (editor)
@@ -132,7 +137,15 @@ final class KnowledgeStore {
     /// toccati. Le scritture di Cortex stesso non costano letture: data e dimensione coincidono
     /// già con i metadati registrati dopo il salvataggio.
     func apply(_ changes: ProjectChanges, in project: Project) async {
-        if changes.needsRescan {
+        // Scansione completa in corso: potrebbe aver già letto i file cambiati. Se ne fa
+        // un'altra appena finisce (con la cache costa solo i file cambiati).
+        if state(for: project.id) == .loading {
+            rescanRequested.insert(project.id)
+            return
+        }
+        // Eventi persi, o tantissimi file insieme (git checkout): la scansione completa con
+        // cache lavora fuori dal main thread e aggiorna la lista una volta sola.
+        if changes.needsRescan || changes.files.count > Self.maxSingleFileUpdates {
             await refresh(project)
             return
         }
@@ -143,6 +156,9 @@ final class KnowledgeStore {
             refreshFile(path, in: project)
         }
     }
+
+    /// Oltre questo numero di file in un gruppo di eventi conviene la scansione completa.
+    static let maxSingleFileUpdates = 200
 
     /// Inserisce, aggiorna o rimuove un solo file secondo lo stato su disco.
     func refreshFile(_ relativePath: String, in project: Project) {
@@ -161,16 +177,20 @@ final class KnowledgeStore {
         let existing = notes(for: project.id).filter { $0.relativePath.hasPrefix(prefix) }
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) && isDirectory.boolValue
+            && KnowledgeScanner.existsWithExactCase(folder, under: project.rootURL.standardizedFileURL.resolvingSymlinksInPath())
         // Una cartella link simbolico non viene seguita, come nella scansione completa.
         let isSymlink = (try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
         var found: [KnowledgeNote] = []
         if exists, !isSymlink {
             let scanner = scanner
+            let root = project.rootURL
             let previous = existing.map { $0.moved(to: String($0.relativePath.dropFirst(prefix.count))) }
             let result = await Task.detached(priority: .userInitiated) {
-                try? scanner.scan(root: directory, previous: previous)
+                try? scanner.scan(root: directory, previous: previous, containmentRoot: root)
             }.value
-            found = result?.notes.map { $0.moved(to: prefix + $0.relativePath) } ?? []
+            // Cartella illeggibile (permessi, volume che sparisce): meglio non toccare la lista.
+            guard let result else { return }
+            found = result.notes.map { $0.moved(to: prefix + $0.relativePath) }
         } else {
             createdFolders[project.id] = createdFolders[project.id]?.filter { $0 != folder && !$0.hasPrefix(prefix) }
         }

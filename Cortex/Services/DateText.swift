@@ -11,7 +11,8 @@ enum DateText {
     /// Mai nel futuro: una data successiva a `now` (orologi sfasati, mtime appena scritto da
     /// un altro processo, file con data futura) diventa «adesso», non «tra 5 secondi».
     static func relative(_ date: Date, now: Date = .now, timeZone: TimeZone = .current) -> String {
-        guard date < now else { return nowText }
+        // Sotto il secondo il formatter direbbe «ora»: stessa parola per passato recente e futuro.
+        guard now.timeIntervalSince(date) >= 1 else { return nowText }
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = locale
         formatter.calendar = calendar(timeZone)

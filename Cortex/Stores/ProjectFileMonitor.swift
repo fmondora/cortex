@@ -17,13 +17,14 @@ final class ProjectFileMonitor {
         self.makeWatcher = makeWatcher
     }
 
-    var isWatching: Bool { watcher != nil }
+    var isWatching: Bool { watcher?.isRunning == true }
 
-    /// Osserva `project` (o nulla con `nil`). Stesso progetto, stessa cartella: non riparte.
+    /// Osserva `project` (o nulla con `nil`). Stesso progetto, stessa cartella, flusso attivo:
+    /// non riparte. Se il flusso non era partito (cartella assente) ci riprova.
     func watch(_ project: Project?, knowledge: KnowledgeStore, editor: NoteEditorModel) {
         self.knowledge = knowledge
         self.editor = editor
-        if project?.id == self.project?.id, project?.rootPath == self.project?.rootPath, watcher != nil || project == nil {
+        if project?.id == self.project?.id, project?.rootPath == self.project?.rootPath, isWatching || project == nil {
             return
         }
         stop()

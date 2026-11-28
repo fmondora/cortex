@@ -18,6 +18,8 @@ struct DateTextTests {
         // Piccoli sfasamenti di orologio o di mtime: «adesso», non «tra 5 secondi».
         #expect(DateText.relative(now.addingTimeInterval(5), now: now, timeZone: rome) == "adesso")
         #expect(DateText.relative(now.addingTimeInterval(0.4), now: now, timeZone: rome) == "adesso")
+        // Sotto il secondo nel passato: la stessa parola, non «ora».
+        #expect(DateText.relative(now.addingTimeInterval(-0.5), now: now, timeZone: rome) == "adesso")
         // Anche una data davvero futura (file con mtime sballato).
         #expect(DateText.relative(now.addingTimeInterval(3 * 86400), now: now, timeZone: rome) == "adesso")
         // Il passato resta com'è.

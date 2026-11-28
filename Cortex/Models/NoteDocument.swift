@@ -42,7 +42,8 @@ final class NoteDocument {
     /// Il file è cambiato su disco mentre c'erano modifiche locali: serve una decisione.
     private(set) var hasConflict = false
     /// Il file è stato cancellato (o spostato) su disco mentre la nota era aperta. Il testo
-    /// resta nell'editor; si riscrive solo se l'utente sceglie «Ricrea il file».
+    /// resta nell'editor; si riscrive solo se l'utente sceglie «Ricrea il file» (chiudendo,
+    /// le modifiche vanno in una copia di recupero).
     private(set) var isMissingOnDisk = false
 
     /// Chiamato dopo ogni scrittura riuscita (per aggiornare i metadati nella lista).
@@ -50,6 +51,10 @@ final class NoteDocument {
     /// Testo vivo dell'editor; `nil` se l'editor non c'è più o non ha ancora applicato l'ultima
     /// `revision` (in quel caso vale il testo del documento, non quello vecchio della vista).
     @ObservationIgnored var textProvider: (@MainActor () -> String?)?
+    /// L'editor sostituisce subito il proprio testo quando il documento viene ricaricato,
+    /// senza aspettare il prossimo aggiornamento di SwiftUI: un tasto in quel frame non va
+    /// perso contro il testo nuovo (finirebbe nel vecchio, poi sovrascritto).
+    @ObservationIgnored var onTextReplaced: (@MainActor () -> Void)?
 
     @ObservationIgnored private var encoding: String.Encoding = .utf8
     @ObservationIgnored private var hasBOM = false
@@ -123,6 +128,7 @@ final class NoteDocument {
         isMissingOnDisk = false
         loadError = nil
         revision += 1
+        onTextReplaced?()
     }
 
     /// Testo attuale, compreso quello non ancora copiato dall'editor.
@@ -214,6 +220,10 @@ final class NoteDocument {
             return true
         } catch NoteFileError.conflict {
             hasConflict = true
+            return false
+        } catch NoteFileError.notFound {
+            // Cancellato prima che arrivasse l'evento del watcher: stesso trattamento.
+            isMissingOnDisk = true
             return false
         } catch {
             saveState = .failed(error.localizedDescription)
@@ -336,25 +346,25 @@ final class NoteDocument {
         var outcome = CloseOutcome.saved
         // `flush` non scrive se il testo è quello su disco: chiudere non tocca mai il file.
         if !flush() {
-            if isMissingOnDisk, !hasConflict, recreateOnDisk() {
-                // Cancellato fuori mentre c'erano modifiche: meglio ricrearlo che perderle.
-                outcome = .recreated
-            } else if let copy = try? NoteFileService.saveCopy(text, of: url, encoding: encoding) {
-                outcome = .recovered(copy)
-            } else {
-                outcome = .lost
-            }
+            outcome = writeRecoveryCopy().map(CloseOutcome.recovered) ?? .lost
         }
         textProvider = nil
         return outcome
+    }
+
+    /// Copia di recupero «Nome (copia).md» accanto alla nota; se la sua cartella non esiste
+    /// più (cancellata fuori da Cortex) nella root del progetto. Il file cancellato non viene
+    /// ricreato: la cancellazione o lo spostamento potevano essere voluti.
+    private func writeRecoveryCopy() -> URL? {
+        if let copy = try? NoteFileService.saveCopy(text, of: url, encoding: encoding) { return copy }
+        guard let projectRoot else { return nil }
+        return try? NoteFileService.saveCopy(text, of: projectRoot.appendingPathComponent(url.lastPathComponent), encoding: encoding)
     }
 
     enum CloseOutcome: Equatable {
         case saved
         /// Modifiche salvate in una copia di recupero.
         case recovered(URL)
-        /// Il file era stato cancellato su disco: ricreato con le modifiche.
-        case recreated
         /// Né la nota né una copia sono scrivibili.
         case lost
     }

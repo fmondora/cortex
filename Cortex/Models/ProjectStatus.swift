@@ -41,12 +41,6 @@ struct ProjectStatus: Hashable, Sendable {
 
     var runningText: String? { running > 0 ? "\(running) in corso" : nil }
 
-    /// «3 attese · 1 in corso»: solo a schermo; VoiceOver legge sempre `text`.
-    var shortText: String {
-        let parts = [shortWaitingText, runningText].compactMap { $0 }
-        return parts.isEmpty ? Self.quietText : parts.joined(separator: " · ")
-    }
-
     /// «1 ti aspetta · 2 in corso», oppure «Tutto tranquillo».
     var text: String {
         let parts = [waitingText, runningText].compactMap { $0 }

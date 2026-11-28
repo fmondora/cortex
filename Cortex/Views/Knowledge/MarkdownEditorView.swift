@@ -111,13 +111,16 @@ struct MarkdownEditorView: NSViewRepresentable {
             // Prima di sparire (es. passaggio a Lettura) il testo vivo torna al documento.
             document?.syncFromEditor()
             document?.textProvider = nil
+            document?.onTextReplaced = nil
             document = nil
         }
 
         private func bind(_ document: NoteDocument) {
             self.document?.syncFromEditor()
             self.document?.textProvider = nil
+            self.document?.onTextReplaced = nil
             self.document = document
+            document.onTextReplaced = { [weak self] in self?.replaceText(preservingPosition: true) }
             document.textProvider = { [weak self, weak document] in
                 guard let self, let textView = self.textView, let document,
                       self.appliedRevision == document.revision

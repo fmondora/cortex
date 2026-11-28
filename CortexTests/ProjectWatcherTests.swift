@@ -117,13 +117,15 @@ final class FakeWatcher: DirectoryWatcher {
     let root: URL
     let onEvents: @MainActor ([FileSystemEvent]) -> Void
     private(set) var isRunning = false
+    /// Simula un flusso che non parte (cartella assente, volume non montato).
+    var failsToStart = false
 
     init(root: URL, onEvents: @escaping @MainActor ([FileSystemEvent]) -> Void) {
         self.root = root
         self.onEvents = onEvents
     }
 
-    func start() { isRunning = true }
+    func start() { isRunning = !failsToStart }
     func stop() { isRunning = false }
 
     /// Evento per un percorso relativo, con il percorso reale come lo darebbe FSEvents.
@@ -138,9 +140,12 @@ final class FakeWatcherFactory {
     private(set) var watchers: [FakeWatcher] = []
     var last: FakeWatcher? { watchers.last }
 
+    var nextFailsToStart = false
+
     var factory: DirectoryWatcherFactory {
         { [unowned self] root, onEvents in
             let watcher = FakeWatcher(root: root, onEvents: onEvents)
+            watcher.failsToStart = nextFailsToStart
             watchers.append(watcher)
             return watcher
         }
@@ -198,6 +203,75 @@ struct ProjectFileMonitorTests {
         fixture.monitor.watch(nil, knowledge: fixture.knowledge, editor: fixture.editor)
         #expect(fixture.watchers.last?.isRunning == false)
         #expect(!fixture.monitor.isWatching)
+    }
+
+    @Test func retriesWhenTheStreamDidNotStart() async throws {
+        let fixture = try await makeFixture()
+        fixture.monitor.watch(nil, knowledge: fixture.knowledge, editor: fixture.editor)
+        fixture.watchers.nextFailsToStart = true
+        fixture.monitor.watch(fixture.project, knowledge: fixture.knowledge, editor: fixture.editor)
+        #expect(!fixture.monitor.isWatching)
+        // Stesso progetto, ma il flusso non c'è: si riprova (es. dopo ⌘R con la cartella tornata).
+        fixture.watchers.nextFailsToStart = false
+        fixture.monitor.watch(fixture.project, knowledge: fixture.knowledge, editor: fixture.editor)
+        #expect(fixture.monitor.isWatching)
+        #expect(fixture.watchers.watchers.count == 3)
+    }
+
+    @Test func caseOnlyRenameDoesNotDuplicateNotesOrFolders() async throws {
+        let fixture = try await makeFixture()
+        let watcher = try #require(fixture.watchers.last)
+        let id = fixture.project.id
+        let newID = try KnowledgeActions.renameNote(id: "Idee.md", to: "idee", project: fixture.project, knowledge: fixture.knowledge, editor: fixture.editor)
+        #expect(newID == "idee.md")
+        watcher.send("Idee.md", fileFlag, renamed)
+        watcher.send("idee.md", fileFlag, renamed)
+        let root = fixture.temp.url
+        try FileManager.default.moveItem(at: root.appendingPathComponent("docs"), to: root.appendingPathComponent("Docs-tmp"))
+        try FileManager.default.moveItem(at: root.appendingPathComponent("Docs-tmp"), to: root.appendingPathComponent("Docs"))
+        watcher.send("docs", dirFlag, renamed)
+        watcher.send("Docs", dirFlag, renamed)
+        await fixture.monitor.waitUntilIdle()
+        #expect(fixture.knowledge.notes(for: id).map(\.relativePath).sorted() == ["Docs/Note.md", "Docs/Piano.md", "idee.md"])
+    }
+
+    @Test func folderRescanKeepsSymlinksPointingElsewhereInTheProject() async throws {
+        let fixture = try await makeFixture()
+        try fixture.temp.write("AGENTS.md", "# Agenti")
+        try FileManager.default.createSymbolicLink(
+            atPath: fixture.temp.url.appendingPathComponent("docs/CLAUDE.md").path,
+            withDestinationPath: "../AGENTS.md"
+        )
+        fixture.watchers.last?.send("docs", dirFlag, kFSEventStreamEventFlagMustScanSubDirs)
+        await fixture.monitor.waitUntilIdle()
+        #expect(fixture.knowledge.note(id: "docs/CLAUDE.md", in: fixture.project.id)?.title == "Agenti")
+    }
+
+    @Test func changesDuringAFullScanTriggerAnotherOne() async throws {
+        let temp = try TemporaryDirectory()
+        try temp.write("a.md", "# A")
+        let project = Project(folder: temp.url)
+        let knowledge = KnowledgeStore()
+        let scan = Task { await knowledge.refresh(project) }
+        // La scansione è partita (stato .loading) ma non ha ancora consegnato il risultato:
+        // siamo sul main actor, il suo seguito non può girare finché non cediamo di nuovo.
+        for _ in 0..<100 where knowledge.state(for: project.id) != .loading { await Task.yield() }
+        try #require(knowledge.state(for: project.id) == .loading)
+        try temp.write("b.md", "# B")
+        await knowledge.apply(ProjectChanges(files: ["b.md"]), in: project)
+        await scan.value
+        #expect(knowledge.note(id: "b.md", in: project.id)?.title == "B")
+    }
+
+    @Test func manyFilesAtOnceUseTheFullScan() async throws {
+        let fixture = try await makeFixture()
+        var changes = ProjectChanges()
+        for index in 0...KnowledgeStore.maxSingleFileUpdates {
+            try fixture.temp.write("molte/n\(index).md", "# N\(index)")
+            changes.files.insert("molte/n\(index).md")
+        }
+        await fixture.knowledge.apply(changes, in: fixture.project)
+        #expect(fixture.knowledge.notes(for: fixture.project.id).count == 3 + KnowledgeStore.maxSingleFileUpdates + 1)
     }
 
     @Test func listFollowsCreationEditDeletionAndRenames() async throws {
@@ -306,7 +380,7 @@ struct ProjectFileMonitorTests {
         // Sparita dalla lista, ma il dettaglio la mostra ancora.
         #expect(fixture.knowledge.note(id: "docs/Piano.md", in: fixture.project.id) == nil)
         #expect(fixture.editor.openNote(id: "docs/Piano.md", in: fixture.project.id) != nil)
-        // L'autosalvataggio non la resuscita da solo.
+        // L'autosalvataggio non la resuscita da solo (vedi anche la corsa senza evento più sotto).
         #expect(!document.save())
         #expect(!FileManager.default.fileExists(atPath: url.path))
 
@@ -344,16 +418,56 @@ struct ProjectFileMonitorTests {
         fixture.editor.close()
     }
 
-    @Test func closingWithEditsOnADeletedNoteRecreatesIt() async throws {
+    @Test func autosaveBeforeTheDeleteEventDoesNotResurrectTheFile() async throws {
         let fixture = try await makeFixture()
         let url = fixture.temp.url.appendingPathComponent("Idee.md")
         fixture.editor.open("Idee.md", in: fixture.project, knowledge: fixture.knowledge)
         let document = try #require(fixture.editor.document)
-        document.edit("non perdermi")
+        document.edit("mia")
+        // git checkout / rm: l'evento FSEvents arriverà fra 0,4 s, l'autosalvataggio scatta prima.
         try FileManager.default.removeItem(at: url)
-        fixture.watchers.last?.send("Idee.md", fileFlag, removed)
-        #expect(document.close() == .recreated)
-        #expect(try String(contentsOf: url, encoding: .utf8) == "non perdermi")
+        #expect(!document.save())
+        #expect(document.isMissingOnDisk)
+        #expect(document.saveState == .modified)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        fixture.editor.close()
+    }
+
+    @Test func closingWithEditsOnARenamedNoteWritesARecoveryCopyNotTheOldFile() async throws {
+        let fixture = try await makeFixture()
+        let root = fixture.temp.url
+        fixture.editor.open("Idee.md", in: fixture.project, knowledge: fixture.knowledge)
+        let document = try #require(fixture.editor.document)
+        document.edit("non perdermi")
+        try FileManager.default.moveItem(at: root.appendingPathComponent("Idee.md"), to: root.appendingPathComponent("Rinominata.md"))
+        fixture.watchers.last?.send("Idee.md", fileFlag, renamed)
+        fixture.watchers.last?.send("Rinominata.md", fileFlag, renamed)
+        await fixture.monitor.waitUntilIdle()
+
+        let copy = root.appendingPathComponent("Idee (copia).md")
+        #expect(document.close() == .recovered(copy))
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "non perdermi")
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Idee.md").path))
+    }
+
+    @Test func conflictThenFolderDeletedStillRecoversTheText() async throws {
+        let fixture = try await makeFixture()
+        let watcher = try #require(fixture.watchers.last)
+        fixture.editor.open("docs/Piano.md", in: fixture.project, knowledge: fixture.knowledge)
+        let document = try #require(fixture.editor.document)
+        document.edit("# Piano\n\ntesto prezioso")
+        try fixture.temp.write("docs/Piano.md", "# Piano esterno")
+        watcher.send("docs/Piano.md", fileFlag, modified)
+        #expect(document.hasConflict)
+        try FileManager.default.removeItem(at: fixture.temp.url.appendingPathComponent("docs"))
+        watcher.send("docs", dirFlag, removed)
+        await fixture.monitor.waitUntilIdle()
+
+        // La cartella non c'è più: la copia va nella root del progetto, e non si ricrea «docs».
+        let copy = fixture.temp.url.appendingPathComponent("Piano (copia).md")
+        #expect(document.close() == .recovered(copy))
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "# Piano\n\ntesto prezioso")
+        #expect(!FileManager.default.fileExists(atPath: fixture.temp.url.appendingPathComponent("docs").path))
     }
 }
 

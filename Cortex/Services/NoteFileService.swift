@@ -90,8 +90,9 @@ enum NoteFileService {
     /// Scrive in modo atomico (file temporaneo + rename), nella codifica indicata.
     ///
     /// - Parameter expected: impronta nota all'ultima lettura/scrittura. Se il file su disco
-    ///   è diverso lancia `.conflict` senza scrivere. `nil` = sovrascrivi comunque.
-    ///   Se il file è stato cancellato nel frattempo, lo ricrea: il testo dell'utente vince.
+    ///   è diverso lancia `.conflict`, se è stato cancellato `.notFound`, senza scrivere: un
+    ///   file cancellato fuori da Cortex non si resuscita in silenzio. `nil` = scrivi comunque
+    ///   (scelta esplicita dell'utente: «Mantieni la mia versione», «Ricrea il file»).
     ///   Se su disco ci sono già esattamente i byte da scrivere non scrive nulla (mtime invariato).
     /// - Returns: impronta, codifica e byte effettivamente su disco (vedi `encode`).
     @discardableResult
@@ -103,8 +104,12 @@ enum NoteFileService {
         expected: NoteFingerprint?
     ) throws -> SavedNote {
         let current = try? Data(contentsOf: url)
-        if let expected, let current, NoteFingerprint(data: current) != expected {
-            throw NoteFileError.conflict
+        if let expected {
+            guard let current else {
+                if FileManager.default.fileExists(atPath: url.path) { throw CocoaError(.fileReadNoPermission) }
+                throw NoteFileError.notFound(url.lastPathComponent)
+            }
+            if NoteFingerprint(data: current) != expected { throw NoteFileError.conflict }
         }
         let (bytes, used) = encode(text, encoding: encoding, bom: bom)
         let unchanged = current == bytes

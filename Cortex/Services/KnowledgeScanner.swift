@@ -34,7 +34,9 @@ struct KnowledgeScanner: Sendable {
 
     /// - Parameter previous: metadati della scansione precedente; i file con stessa data di
     ///   modifica e dimensione non vengono riletti.
-    func scan(root: URL, previous: [KnowledgeNote] = []) throws -> ScanResult {
+    /// - Parameter containmentRoot: cartella del progetto, se `root` è solo un suo sottoalbero:
+    ///   i link simbolici possono puntare ovunque al suo interno (es. `docs/CLAUDE.md → ../AGENTS.md`).
+    func scan(root: URL, previous: [KnowledgeNote] = [], containmentRoot: URL? = nil) throws -> ScanResult {
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
@@ -42,6 +44,7 @@ struct KnowledgeScanner: Sendable {
         }
 
         let resolvedRoot = root.standardizedFileURL.resolvingSymlinksInPath()
+        let containment = (containmentRoot ?? root).standardizedFileURL.resolvingSymlinksInPath()
         let keys = Self.resourceKeys
         guard let enumerator = fileManager.enumerator(
             at: resolvedRoot,
@@ -63,7 +66,7 @@ struct KnowledgeScanner: Sendable {
                 }
                 continue
             }
-            guard let values = eligibleValues(of: url, values: values, resolvedRoot: resolvedRoot) else { continue }
+            guard let values = eligibleValues(of: url, values: values, resolvedRoot: containment) else { continue }
             if notes.count >= maxNotes {
                 isTruncated = true
                 break
@@ -119,6 +122,7 @@ struct KnowledgeScanner: Sendable {
         let url = resolvedRoot.appendingPathComponent(relativePath)
         let components = relativePath.split(separator: "/").dropLast()
         guard !components.contains(where: { excludedDirectories.contains(String($0)) }),
+              Self.existsWithExactCase(relativePath, under: resolvedRoot),
               let values = eligibleValues(
                   of: url,
                   values: try? url.resourceValues(forKeys: Set(Self.resourceKeys)),
@@ -126,6 +130,20 @@ struct KnowledgeScanner: Sendable {
               )
         else { return nil }
         return note(at: url, relativePath: relativePath, values: values, cached: cached)
+    }
+
+    /// Il percorso esiste con queste esatte maiuscole. Su APFS (che di solito non le distingue)
+    /// dopo «Idee.md» → «idee.md» anche il vecchio nome risponde: senza questo controllo la
+    /// nota comparirebbe due volte. `nameKey` dà il nome scritto su disco, senza seguire i link.
+    static func existsWithExactCase(_ relativePath: String, under root: URL) -> Bool {
+        var url = root
+        for component in relativePath.split(separator: "/") {
+            url.appendPathComponent(String(component))
+            guard let name = (try? url.resourceValues(forKeys: [.nameKey]))?.name, name == String(component) else {
+                return false
+            }
+        }
+        return true
     }
 
     /// UTF-8 se valido, poi Windows-1252, infine Latin-1 (che accetta qualunque sequenza di byte).

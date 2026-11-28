@@ -230,7 +230,9 @@ struct NoSpuriousWriteViewTests {
             editor.mode = mode
             await pump(host, until: { editor.isOpen(name, in: project.id) && editor.document?.isLoaded == true })
             await pump(host)
-            if mode == .edit, let textView = textView(in: host) {
+            if mode == .edit {
+                // Il giro in Modifica deve passare davvero dall'editor.
+                let textView = try #require(textView(in: host), "\(name): editor assente")
                 window.makeFirstResponder(textView)
                 textView.selectAll(nil)
                 textView.moveToEndOfDocument(nil)
@@ -290,5 +292,29 @@ struct NoSpuriousWriteViewTests {
         #expect(try Data(contentsOf: url) == TrickyNotes.files["Idee.md"]! + Data("y".utf8))
         #expect(document.close() == .saved)
         #expect(writes.value == 1)
+    }
+
+    @Test func externalReloadInEditKeepsSelectionAndUpdatesTheEditorAtOnce() async throws {
+        let temp = try TemporaryDirectory()
+        let url = try temp.write("nota.md", "# Titolo\n\nprima riga\nseconda riga\n")
+        let document = NoteDocument(url: url, relativePath: "nota.md", projectID: UUID(), autosave: Debouncer(delay: .seconds(1), clock: ManualClock()))
+        document.load()
+        let host = NSHostingView(rootView: MarkdownEditorView(document: document))
+        let window = makeWindow(host)
+        defer { window.orderOut(nil) }
+        await pump(host)
+        let textView = try #require(textView(in: host))
+        window.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: 12, length: 5))
+
+        try "# Titolo\n\nprima riga cambiata da Claude\nseconda riga\n".write(to: url, atomically: true, encoding: .utf8)
+        document.diskDidChange()
+        // Subito, senza aspettare SwiftUI: un tasto adesso finirebbe nel testo nuovo.
+        #expect(textView.string == "# Titolo\n\nprima riga cambiata da Claude\nseconda riga\n")
+        #expect(textView.selectedRange() == NSRange(location: 12, length: 5))
+        #expect(document.saveState == .saved)
+        await pump(host)
+        #expect(textView.selectedRange() == NSRange(location: 12, length: 5))
+        #expect(document.close() == .saved)
     }
 }

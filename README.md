@@ -131,7 +131,7 @@ Argomenti per continuare (messaggi di seguito):
 | Grok Build (xAI) | `-p` `{prompt}` `--continue` `--permission-mode` `acceptEdits` `--cwd` `{worktree}` `--output-format` `plain` `--no-alt-screen` |
 | Personalizzato | nessuno (messaggi di seguito disattivati finché non li imposti) |
 
-Verificati a mano il 29/11/2026 con un secondo turno che ricorda una parola del primo: Claude Code, Codex (con Ollama) e Qwen Code (con Ollama) e Grok Build. `codex exec resume` non accetta `--oss`, `--sandbox`, `-C` e `--color`: provider e sandbox passano da `-c`, la cartella è quella di lavoro del processo.
+Verificati a mano il 29/11/2026 con un secondo turno che ricorda una parola del primo: Claude Code, Codex (con Ollama), Qwen Code (con Ollama) e Grok Build. Per Codex anche con due cartelle: `resume --last` nella prima riprende la conversazione della prima, non quella più recente della seconda (filtra per cartella; `--all` toglierebbe il filtro). Per Grok Build l'help di `--continue` dice «for the current working directory». `codex exec resume` non accetta `--oss`, `--sandbox`, `-C` e `--color`: provider e sandbox passano da `-c`, la cartella è quella di lavoro del processo.
 
 I default di Claude Code, Codex, Qwen Code e Grok Build sono quelli verificati sul Mac di sviluppo il 28/11/2026 (claude 2.1.332, codex-cli 0.140.0-alpha.2, qwen 0.15.10 via nvm, grok 1.0.92 in `~/.grok/bin`; Gemini non installato).
 

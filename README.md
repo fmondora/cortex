@@ -49,7 +49,8 @@ CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche le
                          sessioni worktree con repository git veri in cartelle temporanee, barra d'azioni (scelta della
                          forma, layout SwiftUI vero e app intera a 980 pt), agenti (argomenti, flag pericolosi, rilevamento
                          con PATH finto, esecuzione con uno script agente finto: exit 0/1, log, SIGTERM/SIGKILL, riavvio,
-                         migrazione di sessions.json), log in append
+                         migrazione di sessions.json), messaggi di seguito (argomenti per continuare, turni, «Riprova» di un seguito,
+                         worktree sparito, merge durante l'uscita), log in append
 ```
 
 ## Build e test
@@ -108,7 +109,7 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 
 ## Agenti nelle sessioni
 
-All'avvio di una sessione si sceglie l'agente che lavorerà nel worktree e si scrive il prompt del task. Il registro dei provider è modificabile in **Impostazioni › Agenti** (persistito in `~/Library/Application Support/Cortex/agents.json`).
+All'avvio di una sessione si sceglie l'agente che lavorerà nel worktree e si scrive il prompt del task. Quando l'agente ha finito si può continuare a scrivergli dal dettaglio della sessione: ogni messaggio di seguito riprende la sua conversazione nel worktree. Il registro dei provider è modificabile in **Impostazioni › Agenti** (persistito in `~/Library/Application Support/Cortex/agents.json`).
 
 | Provider | Eseguibile | Argomenti di default (un elemento = un argomento) | Ambiente |
 |---|---|---|---|
@@ -119,6 +120,19 @@ All'avvio di una sessione si sceglie l'agente che lavorerà nel worktree e si sc
 | Grok Build (xAI) | `grok` | `-p` `{prompt}` `--permission-mode` `acceptEdits` `--cwd` `{worktree}` `--output-format` `plain` `--no-alt-screen` | — |
 | Personalizzato | da impostare | `{prompt}` | — |
 
+Argomenti per continuare (messaggi di seguito):
+
+| Provider | Argomenti per continuare |
+|---|---|
+| Claude Code | `-p` `{prompt}` `--continue` `--permission-mode` `acceptEdits` `--allowedTools` `Bash Edit Write Read Glob Grep` |
+| Codex | `exec` `resume` `--last` `-m` `gemma4:26b-a4b-it-q8_0` `-c` `model_provider=ollama` `-c` `sandbox_mode=workspace-write` `{prompt}` |
+| Qwen Code | `--continue` `--auth-type` `openai` `-m` `gemma4:26b-a4b-it-q8_0` `--approval-mode` `auto-edit` `--output-format` `text` `{prompt}` |
+| Gemini CLI | `--resume` `latest` `-p` `{prompt}` `--approval-mode` `auto_edit` (dalla documentazione, non provato) |
+| Grok Build (xAI) | `-p` `{prompt}` `--continue` `--permission-mode` `acceptEdits` `--cwd` `{worktree}` `--output-format` `plain` `--no-alt-screen` |
+| Personalizzato | nessuno (messaggi di seguito disattivati finché non li imposti) |
+
+Verificati a mano il 29/11/2026 con un secondo turno che ricorda una parola del primo: Claude Code, Codex (con Ollama) e Qwen Code (con Ollama) e Grok Build. `codex exec resume` non accetta `--oss`, `--sandbox`, `-C` e `--color`: provider e sandbox passano da `-c`, la cartella è quella di lavoro del processo.
+
 I default di Claude Code, Codex, Qwen Code e Grok Build sono quelli verificati sul Mac di sviluppo il 28/11/2026 (claude 2.1.332, codex-cli 0.140.0-alpha.2, qwen 0.15.10 via nvm, grok 1.0.92 in `~/.grok/bin`; Gemini non installato).
 
 - **Segnaposto**: `{prompt}` e `{worktree}`, sostituiti in un solo passaggio dentro ogni argomento (anche `--cwd={worktree}`); un `{worktree}` scritto nel prompt resta testo. Il prompt è sempre un solo argomento, con spazi, virgolette e a capo. Se comincia con «-» gli si antepone uno spazio, così la CLI non lo prende per un'opzione.
@@ -126,9 +140,10 @@ I default di Claude Code, Codex, Qwen Code e Grok Build sono quelli verificati s
 - **Esecuzione**: `Process` con il percorso assoluto risolto e gli argomenti in array (nessuna shell, nessun `sh -c`), cartella di lavoro = worktree, ambiente = quello dell'app + PATH risolto + variabili del provider, stdin `/dev/null`.
 - **Log**: stdout e stderr in streaming in `~/Library/Application Support/Cortex/logs/<id-sessione>.log`, con intestazione (comando con gli argomenti quotati, cartella, orario di avvio) e piè (exit code o segnale, durata). «Riprova» aggiunge una nuova esecuzione in coda allo stesso file. Il log si cancella con «Scarta».
 - **Visualizzatore**: nel dettaglio della sessione, append-only: legge la coda del file (256 KB) e poi solo i byte nuovi quando il kernel segnala che il file è cresciuto (`DispatchSource`, nessun polling), al massimo 5.000 righe in memoria; scorre da solo in fondo finché non scorri in su («Vai in fondo» per riprendere). «Apri il log» lo apre con l'app predefinita.
+- **Messaggi di seguito**: nel dettaglio della sessione, sotto i pulsanti, un campo «Scrivi all'agente per continuare…» (⌘↩ per inviare), attivo quando l'agente non gira e la sessione non è unita, anche dopo un errore o «Ferma». Il messaggio diventa un nuovo turno lanciato con gli argomenti per continuare, nello stesso worktree e in coda allo stesso log. Tutte le CLI riprendono *l'ultima* conversazione della cartella di lavoro: siccome ogni sessione ha il suo worktree, è quella della sessione (niente id di sessione da conservare, e «Riprova» non urta un id già usato). Con più di un turno la sezione Agente mostra la conversazione: «Task», «Seguito 1», … con prompt ed esito. «Riprova» rilancia l'ultimo turno così com'è (un seguito resta un seguito: se era stato fermato a metà, l'agente riceve il messaggio una seconda volta nella stessa conversazione). Un `agents.json` scritto prima di questa funzione prende gli argomenti per continuare predefiniti solo per i provider con gli argomenti predefiniti; con argomenti personalizzati (permessi, sandbox, modello) restano vuoti, perché i default potrebbero allargare i permessi, e i seguiti sono disattivati finché non li imposti. Il Personalizzato non ne ha. Nel campo ↩ invia e ⌥↩ va a capo; nelle sessioni con agente Invio non apre «Approva e unisci». Se il seguito non parte (es. worktree sparito) il turno non resta e il testo rimane nel campo.
 - **Stati**: «in corso» mentre il processo gira; exit 0 → «ti aspetta» e diff ricalcolato; exit ≠ 0 → «errore» con le ultime righe del log in evidenza e «Riprova» (stesso prompt, stesso worktree). «Ferma» manda SIGTERM all'intero gruppo di processi dell'agente (Process mette il figlio in un gruppo suo) e SIGKILL dopo 5 s se qualcuno è ancora vivo: la sessione diventa «interrotta». Mentre l'agente gira «Approva e unisci», «Scarta» e il cambio di stato a mano sono disattivati.
 - **Ciclo di vita**: gli agenti sopravvivono al cambio di vista e di progetto, non all'uscita dall'app: con agenti attivi Cortex chiede conferma, li ferma e poi esce. Al riavvio una sessione con agente rimasta «in corso» diventa «interrotta».
-- **Persistenza**: `sessions.json` versione 2 (provider, prompt, stato, percorso del log, exit code o segnale, orari). Un file della versione 1 si legge così com'è e viene riscritto in versione 2 al primo caricamento.
+- **Persistenza**: `sessions.json` versione 2 (provider, task, stato, percorso del log, exit code o segnale e orari dell'ultima esecuzione, e i turni, ognuno con prompt, tipo, esito, orari). I turni sono un'aggiunta compatibile: un agente scritto senza turni ha l'esito come primo turno, e una build precedente di Cortex legge ancora il file (riscrivendolo perde solo i turni). Un file della versione 1 si legge così com'è e viene riscritto in versione 2 al primo caricamento.
 
 ### Sicurezza
 
@@ -176,7 +191,7 @@ I file JSON contengono solo token: nessuna immagine, font, logo o altro asset.
 - Rinominare una nota non aggiorna i wikilink delle altre note. Le note non si possono ancora spostare da Cortex, e nulla si cancella da Cortex. Spostare una cartella non aggiorna i wikilink con percorso.
 - Una cartella che diventa vuota perché fuori da Cortex se ne cancellano gli ultimi file non-nota (es. immagini) compare solo alla scansione successiva (⌘R o riselezione): gli eventi dei file non Markdown non vengono seguiti.
 
-- **Agenti**: non c'è dialogo con l'agente (one-shot: un prompt, un'esecuzione; per continuare si usa «Riprova» o un'altra sessione). Gli agenti che chiedono una conferma interattiva non la ricevono (stdin chiuso): con i default escono o saltano l'azione. Un processo che si stacca dal gruppo (`setsid`, demoni) non viene fermato da «Ferma». Se l'app termina in modo anomalo (crash, kill) gli agenti in corso restano vivi orfani; al riavvio la sessione risulta comunque «interrotta». L'output con colori ANSI compare grezzo nel visualizzatore. Le righe oltre 4.000 caratteri sono tagliate nella vista (non nel file). Il rilevamento dipende dalla login shell: una `.zshrc` che chiede input o impiega più di 4 s fa ripiegare sul PATH di riserva. Il comando di Gemini non è stato provato.
+- **Agenti**: il dialogo è a turni, non interattivo: ogni messaggio di seguito è una nuova esecuzione che riprende la conversazione, e non si può scrivere all'agente mentre lavora. Se nel worktree si apre a mano un'altra conversazione con la stessa CLI, il seguito riprende quella (la più recente della cartella). Se il primo turno è fallito prima che l'agente salvasse la conversazione, il seguito non trova nulla da riprendere (Claude Code esce con errore). Gli argomenti per continuare non seguono le personalizzazioni degli argomenti normali (es. un altro modello): vanno cambiati anche lì. Gli agenti che chiedono una conferma interattiva non la ricevono (stdin chiuso): con i default escono o saltano l'azione. Un processo che si stacca dal gruppo (`setsid`, demoni) non viene fermato da «Ferma». Se l'app termina in modo anomalo (crash, kill) gli agenti in corso restano vivi orfani; al riavvio la sessione risulta comunque «interrotta». L'output con colori ANSI compare grezzo nel visualizzatore. Le righe oltre 4.000 caratteri sono tagliate nella vista (non nel file). Il rilevamento dipende dalla login shell: una `.zshrc` che chiede input o impiega più di 4 s fa ripiegare sul PATH di riserva. Il comando di Gemini non è stato provato.
 - **Sessioni**: il worktree di una sessione senza agente si usa a mano (Finder, Terminale, editor). «Approva e unisci» richiede che il repository principale sia già sul branch base (Cortex non cambia branch al posto tuo) e che il worktree non abbia modifiche non committate. Il merge esegue gli hook git del repository. Il diff conta come aggiunte le righe dei file nuovi non tracciati e ignora quelli in `.gitignore`; i file binari compaiono senza conteggio. Le sessioni di progetti non selezionati non si aggiornano finché non si apre la loro vista Sessioni. Un repository con HEAD staccato non può avviare sessioni. Se il progetto è una sottocartella di un repository, il worktree replica l'intero repository e il branch base è quello del repository.
 - Renderer Markdown minimale: tabelle mostrate monospaziate; niente immagini, HTML o codice indentato di 4 spazi; gli a capo singoli restano a capo (come Obsidian di default). Gli embed `![[…]]` diventano link.
 - La scansione si ferma a 5.000 note: in quel caso la lista Knowledge mostra in cima l'avviso «Mostrate le prime 5.000 note: la cartella ne contiene altre». I file oltre 2 MB vengono saltati.

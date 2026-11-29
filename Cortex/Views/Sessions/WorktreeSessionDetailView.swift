@@ -120,8 +120,13 @@ struct WorktreeSessionDetailView: View {
 
     private var actionsSection: some View {
         Section {
-            AdaptiveActionBar(actions: Self.actions(for: session, isMissing: isMissing, isAgentRunning: isAgentRunning) { perform($0) })
-                .disabled(isBusy)
+            // Con un agente c'è il campo per il messaggio di seguito: il suo Invio non deve aprire
+            // «Approva e unisci».
+            AdaptiveActionBar(
+                actions: Self.actions(for: session, isMissing: isMissing, isAgentRunning: isAgentRunning) { perform($0) },
+                bindsDefaultAction: session.agent == nil
+            )
+            .disabled(isBusy)
             if isBusy {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel("Operazione git in corso")

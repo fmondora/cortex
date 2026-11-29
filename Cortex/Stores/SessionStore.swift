@@ -48,6 +48,8 @@ final class SessionStore {
     @ObservationIgnored private let debouncer: Debouncer
 
     /// 1: round 6 (solo worktree). 2: agente, prompt, log, exit code, stati «errore» e «interrotta».
+    /// I turni dell'agente (task + messaggi di seguito) sono un'aggiunta compatibile: restano nella
+    /// versione 2, così una build precedente legge ancora il file (e, riscrivendolo, perde solo i turni).
     static let fileVersion = 2
     nonisolated static let failureLineCount = 12
 
@@ -130,6 +132,7 @@ final class SessionStore {
                 changed = true
             }
             // Migrazione dalla v1 (i campi nuovi sono facoltativi): si riscrive nel formato attuale.
+            // Un agente senza turni (scritto prima dei seguiti) ha l'esito come primo turno.
             if changed { persist() }
         } catch {
             // Illeggibile: lo si mette da parte invece di sovrascriverlo.
@@ -170,13 +173,17 @@ final class SessionStore {
     enum AgentError: LocalizedError, Equatable {
         case noAgentRegistry
         case emptyPrompt
+        case emptyFollowUp
         case noAgent
+        case launchFailed(String)
 
         var errorDescription: String? {
             switch self {
             case .noAgentRegistry: "Registro degli agenti non disponibile."
             case .emptyPrompt: "Scrivi il prompt del task per l'agente."
+            case .emptyFollowUp: "Scrivi il messaggio per l'agente."
             case .noAgent: "La sessione non ha un agente."
+            case .launchFailed(let reason): "L'agente non è partito: \(reason)"
             }
         }
     }
@@ -221,7 +228,8 @@ final class SessionStore {
 
     // MARK: - Agenti
 
-    /// Lancia (o rilancia, con lo stesso prompt) l'agente della sessione.
+    /// Lancia (o rilancia, con lo stesso prompt) l'ultimo turno dell'agente della sessione: il
+    /// task con gli argomenti normali, un messaggio di seguito con quelli per continuare.
     private func launchAgent(_ id: UUID) {
         guard let index = sessions.firstIndex(where: { $0.id == id }), var run = sessions[index].agent,
               !activeAgents.contains(id)
@@ -234,7 +242,8 @@ final class SessionStore {
         failureLines[id] = nil
         do {
             guard let agents else { throw AgentError.noAgentRegistry }
-            let command = try agents.command(for: run.provider, prompt: run.prompt, worktree: session.worktreeURL)
+            let turn = run.lastTurn
+            let command = try agents.command(for: run.provider, prompt: turn.prompt, worktree: session.worktreeURL, continuing: turn.isFollowUp)
             let logURL = run.logURL
             let process = AgentProcess(command: command, logURL: logURL, killTimeout: killTimeout, drainTimeout: drainTimeout) { [weak self] outcome in
                 // Siamo sulla coda dell'agente, a pipe esaurita e log chiuso: le ultime righe si
@@ -254,16 +263,61 @@ final class SessionStore {
         persist()
     }
 
-    /// «Riprova»: stesso agente, stesso prompt, nello stesso worktree.
+    /// «Riprova»: stesso agente, stesso prompt dell'ultimo turno, nello stesso worktree.
     func retryAgent(_ id: UUID) async throws {
         guard let session = session(id: id), session.status != .completed, !activeAgents.contains(id), !busy.contains(id) else { return }
         guard let run = session.agent else { throw AgentError.noAgent }
         guard let agents else { throw AgentError.noAgentRegistry }
         // Dopo un riavvio il rilevamento può non essere ancora stato fatto.
         await agents.ensureDetected()
-        guard self.session(id: id)?.status != .completed, !activeAgents.contains(id) else { return }
-        _ = try agents.command(for: run.provider, prompt: run.prompt, worktree: session.worktreeURL)
+        // Nell'attesa può essere partito un merge o un altro turno.
+        guard self.session(id: id)?.status != .completed, !activeAgents.contains(id), !busy.contains(id) else { return }
+        let turn = run.lastTurn
+        _ = try agents.command(for: run.provider, prompt: turn.prompt, worktree: session.worktreeURL, continuing: turn.isFollowUp)
         launchAgent(id)
+    }
+
+    /// Messaggio di seguito: riprende la conversazione dell'agente nel worktree con un nuovo
+    /// prompt (nuovo turno, stesso log). Se l'agente non parte non cambia nulla (errore).
+    /// - Returns: `false` se la sessione nel frattempo non accetta più messaggi (unita, agente
+    ///   già al lavoro, operazione git in corso): il seguito non è stato aggiunto.
+    @discardableResult
+    func continueAgent(_ id: UUID, prompt: String) async throws -> Bool {
+        guard let session = session(id: id), session.status != .completed, !activeAgents.contains(id), !busy.contains(id) else { return false }
+        guard let run = session.agent else { throw AgentError.noAgent }
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AgentError.emptyFollowUp }
+        guard let agents else { throw AgentError.noAgentRegistry }
+        await agents.ensureDetected()
+        // Nell'attesa del rilevamento può essere partito un merge o un altro turno.
+        guard self.session(id: id)?.status != .completed, !activeAgents.contains(id), !busy.contains(id),
+              let index = sessions.firstIndex(where: { $0.id == id })
+        else { return false }
+        _ = try agents.command(for: run.provider, prompt: prompt, worktree: session.worktreeURL, continuing: true)
+        let previous = sessions[index]
+        let previousFailure = failureLines[id]
+        sessions[index].agent?.appendFollowUp(prompt)
+        launchAgent(id)
+        guard activeAgents.contains(id) else {
+            // Il processo non è partito (worktree sparito, log non scrivibile…): via il turno.
+            let reason = failureLines[id]?.joined(separator: "\n") ?? ""
+            if let index = sessions.firstIndex(where: { $0.id == id }) { sessions[index] = previous }
+            failureLines[id] = previousFailure
+            persist()
+            throw AgentError.launchFailed(reason)
+        }
+        return true
+    }
+
+    /// Perché non si può mandare un messaggio di seguito alla sessione (`nil` = si può).
+    func followUpUnavailableReason(_ id: UUID) -> String? {
+        guard let session = session(id: id), let run = session.agent else { return AgentError.noAgent.errorDescription }
+        if session.status == .completed { return "La sessione è già unita nel branch base." }
+        if activeAgents.contains(id) { return "L'agente sta lavorando: aspetta che finisca o fermalo." }
+        if busy.contains(id) { return "Operazione git in corso." }
+        if missingWorktrees.contains(id) { return "Il worktree della sessione non esiste più." }
+        guard let agents else { return AgentError.noAgentRegistry.errorDescription }
+        let provider = agents.provider(run.provider)
+        return provider.canContinue ? nil : AgentStore.LaunchError.cannotContinue(name: provider.name).errorDescription
     }
 
     /// «Ferma»: SIGTERM al gruppo dell'agente, SIGKILL dopo il timeout. Lo stato diventa «interrotta».
@@ -315,7 +369,9 @@ final class SessionStore {
         sessions[index].agent?.exitCode = outcome.exitCode
         sessions[index].agent?.signal = outcome.signal
         sessions[index].agent?.endedAt = WorktreeService.wholeSecondsNow()
-        if outcome.stopped {
+        if sessions[index].status == .completed {
+            // Unita mentre l'agente usciva: lo stato finale resta quello.
+        } else if outcome.stopped {
             sessions[index].status = .interrupted
         } else if outcome.exitCode == 0 {
             sessions[index].status = .waiting
@@ -446,6 +502,12 @@ final class SessionStore {
         debouncer.schedule { [weak self] in
             Task { await self?.refresh(project) }
         }
+    }
+
+    /// Per i test: la sessione risulta unita (simula un merge concluso mentre l'agente esce).
+    func markCompletedForTesting(_ id: UUID) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[index].status = .completed
     }
 
     /// Per i test: esegue subito il ricalcolo in attesa.

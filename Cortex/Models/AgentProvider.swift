@@ -2,7 +2,10 @@ import Foundation
 
 /// Un agente da riga di comando che lavora nel worktree di una sessione: eseguibile e
 /// argomenti in array (con i segnaposto `{prompt}` e `{worktree}`), più variabili d'ambiente.
-/// Mai interpretato da una shell. Modificabile in Impostazioni › Agenti, persistito in `agents.json`.
+/// `continueArguments` riprende l'ultima conversazione dell'agente nella cartella di lavoro
+/// (ogni worktree è una cartella sua, quindi «l'ultima» è quella della sessione): servono per
+/// i messaggi di seguito. Mai interpretato da una shell. Modificabile in Impostazioni › Agenti,
+/// persistito in `agents.json`.
 struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case claude, codex, qwen, gemini, grok, custom
@@ -14,31 +17,43 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     var executable: String
     /// Un elemento = un argomento, così com'è (spazi compresi), con i segnaposto sostituiti.
     var arguments: [String]
+    /// Argomenti per continuare la conversazione (messaggi di seguito); vuoto = non si può.
+    var continueArguments: [String]
     var environment: [String: String]
 
     var id: String { kind.rawValue }
 
-    init(kind: Kind, name: String, executable: String, arguments: [String], environment: [String: String]) {
+    init(kind: Kind, name: String, executable: String, arguments: [String], continueArguments: [String] = [], environment: [String: String]) {
         self.kind = kind
         self.name = name
         self.executable = executable
         self.arguments = arguments
+        self.continueArguments = continueArguments
         self.environment = environment
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, name, executable, arguments, environment
+        case kind, name, executable, arguments, continueArguments, environment
     }
 
-    /// Un file senza `environment` vale come ambiente vuoto.
+    /// Un file senza `environment` vale come ambiente vuoto. Senza `continueArguments` (scritto
+    /// prima dei messaggi di seguito) prende quelli predefiniti del tipo solo se gli argomenti
+    /// sono i predefiniti: con argomenti personalizzati (permessi, sandbox, modello) i default
+    /// per continuare potrebbero allargare i permessi, quindi restano vuoti finché l'utente non
+    /// li imposta.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         kind = try container.decode(Kind.self, forKey: .kind)
         name = try container.decode(String.self, forKey: .name)
         executable = try container.decode(String.self, forKey: .executable)
         arguments = try container.decode([String].self, forKey: .arguments)
+        let fallback = Self.defaults(for: kind)
+        continueArguments = try container.decodeIfPresent([String].self, forKey: .continueArguments)
+            ?? (arguments == fallback.arguments ? fallback.continueArguments : [])
         environment = try container.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
     }
+
+    var canContinue: Bool { !continueArguments.isEmpty }
 
     static let promptPlaceholder = "{prompt}"
     static let worktreePlaceholder = "{worktree}"
@@ -50,6 +65,9 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
 
     /// Default verificati sul Mac di sviluppo il 28/11/2026 (Gemini: dalla documentazione).
     /// Codex e Qwen usano un modello locale via Ollama (29/11/2026): niente servizi cloud.
+    /// Per continuare: `--continue` (Claude Code, Qwen, Grok Build), `exec resume --last`
+    /// (Codex: `resume` non accetta `--oss`, `--sandbox`, `-C`, quindi provider e sandbox passano
+    /// da `-c` e la cartella è quella di lavoro), `--resume latest` (Gemini, dalla documentazione).
     /// Nessuno salta i permessi: un test lo verifica.
     static func defaults(for kind: Kind) -> AgentProvider {
         switch kind {
@@ -57,6 +75,7 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
             AgentProvider(
                 kind: .claude, name: "Claude Code", executable: "claude",
                 arguments: ["-p", promptPlaceholder, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Edit Write Read Glob Grep"],
+                continueArguments: ["-p", promptPlaceholder, "--continue", "--permission-mode", "acceptEdits", "--allowedTools", "Bash Edit Write Read Glob Grep"],
                 environment: ["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "60000"]
             )
         case .codex:
@@ -66,12 +85,17 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
                     "exec", "--oss", "--local-provider", "ollama", "-m", defaultLocalModel,
                     "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder,
                 ],
+                continueArguments: [
+                    "exec", "resume", "--last", "-m", defaultLocalModel,
+                    "-c", "model_provider=ollama", "-c", "sandbox_mode=workspace-write", promptPlaceholder,
+                ],
                 environment: [:]
             )
         case .qwen:
             AgentProvider(
                 kind: .qwen, name: "Qwen Code", executable: "qwen",
                 arguments: ["--auth-type", "openai", "-m", defaultLocalModel, "--approval-mode", "auto-edit", "--output-format", "text", promptPlaceholder],
+                continueArguments: ["--continue", "--auth-type", "openai", "-m", defaultLocalModel, "--approval-mode", "auto-edit", "--output-format", "text", promptPlaceholder],
                 // Ollama non controlla la chiave: il valore è fittizio, ma resta trattato come segreto.
                 environment: ["OPENAI_BASE_URL": ollamaBaseURL, "OPENAI_API_KEY": "local"]
             )
@@ -79,12 +103,14 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
             AgentProvider(
                 kind: .gemini, name: "Gemini CLI", executable: "gemini",
                 arguments: ["-p", promptPlaceholder, "--approval-mode", "auto_edit"],
+                continueArguments: ["--resume", "latest", "-p", promptPlaceholder, "--approval-mode", "auto_edit"],
                 environment: [:]
             )
         case .grok:
             AgentProvider(
                 kind: .grok, name: "Grok Build", executable: "grok",
                 arguments: ["-p", promptPlaceholder, "--permission-mode", "acceptEdits", "--cwd", worktreePlaceholder, "--output-format", "plain", "--no-alt-screen"],
+                continueArguments: ["-p", promptPlaceholder, "--continue", "--permission-mode", "acceptEdits", "--cwd", worktreePlaceholder, "--output-format", "plain", "--no-alt-screen"],
                 environment: [:]
             )
         case .custom:
@@ -95,7 +121,8 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     static var allDefaults: [AgentProvider] { Kind.allCases.map(defaults(for:)) }
 
     /// Default delle versioni precedenti: un `agents.json` che li contiene ancora tali e quali
-    /// (cioè mai personalizzati) passa ai default attuali al caricamento.
+    /// (cioè mai personalizzati) passa ai default attuali al caricamento. Quei file non avevano
+    /// `continueArguments`, che alla lettura di argomenti non predefiniti restano vuoti.
     static func legacyDefaults(for kind: Kind) -> [AgentProvider] {
         switch kind {
         case .codex:
@@ -131,9 +158,9 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     /// scritto nel prompt resta testo). Il prompt resta un singolo argomento qualunque cosa
     /// contenga; se comincia con «-» gli si antepone uno spazio, così la CLI non lo scambia per
     /// un'opzione.
-    func resolvedArguments(prompt: String, worktree: String) -> [String] {
+    func resolvedArguments(prompt: String, worktree: String, continuing: Bool = false) -> [String] {
         let values = [Self.promptPlaceholder: Self.safePrompt(prompt), Self.worktreePlaceholder: worktree]
-        return arguments.map { Self.substitute($0, values: values) }
+        return (continuing ? continueArguments : arguments).map { Self.substitute($0, values: values) }
     }
 
     static func safePrompt(_ prompt: String) -> String {
@@ -161,6 +188,7 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
         worktree: URL,
         executablePath: String,
         searchPath: String,
+        continuing: Bool = false,
         baseEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) -> AgentCommand {
         var environment = baseEnvironment
@@ -168,7 +196,7 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
         environment.merge(self.environment) { _, provider in provider }
         return AgentCommand(
             executableURL: URL(fileURLWithPath: executablePath),
-            arguments: resolvedArguments(prompt: prompt, worktree: worktree.path),
+            arguments: resolvedArguments(prompt: prompt, worktree: worktree.path, continuing: continuing),
             environment: environment,
             workingDirectory: worktree,
             providerEnvironment: self.environment
@@ -193,7 +221,11 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     // MARK: - Controlli
 
     /// Argomenti che saltano permessi o sandbox: mai nei default, avviso rosso se aggiunti.
-    var dangerousArguments: [String] { AgentSafety.dangerousArguments(in: arguments) }
+    var dangerousArguments: [String] {
+        let both = AgentSafety.dangerousArguments(in: arguments) + AgentSafety.dangerousArguments(in: continueArguments)
+        var seen: Set<String> = []
+        return both.filter { seen.insert($0).inserted }
+    }
 
     /// Problemi di configurazione da mostrare in Impostazioni (non bloccano).
     var configurationIssues: [String] {
@@ -203,6 +235,9 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
         }
         if !arguments.contains(where: { $0.contains(Self.promptPlaceholder) }) {
             issues.append("Nessun argomento contiene {prompt}: il prompt non verrà passato all'agente.")
+        }
+        if canContinue, !continueArguments.contains(where: { $0.contains(Self.promptPlaceholder) }) {
+            issues.append("Nessun argomento per continuare contiene {prompt}: i messaggi di seguito non verranno passati all'agente.")
         }
         return issues
     }

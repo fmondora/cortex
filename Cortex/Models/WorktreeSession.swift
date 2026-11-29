@@ -38,19 +38,97 @@ struct WorktreeSession: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// L'agente che lavora (o ha lavorato) nel worktree. `nil` = solo worktree.
+    /// Una conversazione a turni: il primo è il task, i successivi sono messaggi di seguito
+    /// lanciati con gli argomenti che riprendono la conversazione dell'agente nel worktree.
     struct AgentRun: Codable, Hashable, Sendable {
+        /// Un'esecuzione dell'agente.
+        struct Turn: Codable, Hashable, Sendable {
+            var prompt: String
+            /// Messaggio di seguito: lanciato con gli argomenti per continuare.
+            var isFollowUp: Bool
+            var startedAt: Date?
+            var endedAt: Date?
+            /// Codice d'uscita (`nil` se in corso, mai partito o terminato da un segnale).
+            var exitCode: Int32?
+            var signal: Int32?
+        }
+
         var provider: AgentProvider.Kind
         var providerName: String
+        /// Il task iniziale.
         var prompt: String
-        /// `~/Library/Application Support/Cortex/logs/<id-sessione>.log`.
+        /// `~/Library/Application Support/Cortex/logs/<id-sessione>.log` (tutti i turni in coda).
         var logPath: String
-        /// Ultima esecuzione: codice d'uscita (`nil` se in corso, mai finita o terminata da un segnale).
-        var exitCode: Int32?
-        var signal: Int32?
-        var startedAt: Date?
-        var endedAt: Date?
+        /// Mai vuoto: il primo è il task.
+        private(set) var turns: [Turn]
+
+        init(provider: AgentProvider.Kind, providerName: String, prompt: String, logPath: String) {
+            self.provider = provider
+            self.providerName = providerName
+            self.prompt = prompt
+            self.logPath = logPath
+            turns = [Turn(prompt: prompt, isFollowUp: false)]
+        }
 
         var logURL: URL { URL(fileURLWithPath: logPath) }
+
+        /// Ultimo turno (quello che «Riprova» rilancia).
+        var lastTurn: Turn {
+            get { turns[turns.count - 1] }
+            set { turns[turns.count - 1] = newValue }
+        }
+
+        var followUpCount: Int { turns.count { $0.isFollowUp } }
+
+        mutating func appendFollowUp(_ prompt: String) {
+            turns.append(Turn(prompt: prompt, isFollowUp: true))
+        }
+
+        // Ultima esecuzione (come nella versione 2 del file).
+        var exitCode: Int32? { get { lastTurn.exitCode } set { lastTurn.exitCode = newValue } }
+        var signal: Int32? { get { lastTurn.signal } set { lastTurn.signal = newValue } }
+        var startedAt: Date? { get { lastTurn.startedAt } set { lastTurn.startedAt = newValue } }
+        var endedAt: Date? { get { lastTurn.endedAt } set { lastTurn.endedAt = newValue } }
+
+        private enum CodingKeys: String, CodingKey {
+            case provider, providerName, prompt, logPath, turns
+            // Esito dell'ultimo turno al primo livello: com'era prima dei turni, così una build
+            // precedente legge ancora il file.
+            case exitCode, signal, startedAt, endedAt
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            provider = try container.decode(AgentProvider.Kind.self, forKey: .provider)
+            providerName = try container.decode(String.self, forKey: .providerName)
+            prompt = try container.decode(String.self, forKey: .prompt)
+            logPath = try container.decode(String.self, forKey: .logPath)
+            if let turns = try container.decodeIfPresent([Turn].self, forKey: .turns), !turns.isEmpty {
+                self.turns = turns
+            } else {
+                turns = [Turn(
+                    prompt: prompt,
+                    isFollowUp: false,
+                    startedAt: try container.decodeIfPresent(Date.self, forKey: .startedAt),
+                    endedAt: try container.decodeIfPresent(Date.self, forKey: .endedAt),
+                    exitCode: try container.decodeIfPresent(Int32.self, forKey: .exitCode),
+                    signal: try container.decodeIfPresent(Int32.self, forKey: .signal)
+                )]
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(provider, forKey: .provider)
+            try container.encode(providerName, forKey: .providerName)
+            try container.encode(prompt, forKey: .prompt)
+            try container.encode(logPath, forKey: .logPath)
+            try container.encode(turns, forKey: .turns)
+            try container.encodeIfPresent(exitCode, forKey: .exitCode)
+            try container.encodeIfPresent(signal, forKey: .signal)
+            try container.encodeIfPresent(startedAt, forKey: .startedAt)
+            try container.encodeIfPresent(endedAt, forKey: .endedAt)
+        }
     }
 
     var id: UUID
@@ -69,7 +147,7 @@ struct WorktreeSession: Codable, Identifiable, Hashable, Sendable {
     var completedAt: Date?
     /// Commit di merge sul branch base, dopo «Approva e unisci».
     var mergeCommit: String?
-    /// Dalla versione 2 di sessions.json.
+    /// Dalla versione 2 di sessions.json (con i turni dai messaggi di seguito).
     var agent: AgentRun?
 
     var repositoryURL: URL { URL(fileURLWithPath: repositoryPath, isDirectory: true) }

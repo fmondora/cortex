@@ -38,7 +38,9 @@ struct DetailColumn: View {
             }
         case .session(let id):
             if let session = sessionStore.session(id: id), session.projectID == project.id {
+                // Una vista per sessione: la bozza del messaggio per l'agente non passa a un'altra.
                 WorktreeSessionDetailView(session: session, project: project)
+                    .id(session.id)
             } else {
                 missing
             }

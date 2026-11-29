@@ -22,7 +22,7 @@ struct AgentSettingsView: View {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.caption)
                 }
             } footer: {
-                Text("Ogni argomento su una riga, così com'è (gli spazi restano dentro l'argomento): nessuna shell interpreta il comando. Segnaposto: {prompt} e {worktree}. L'agente parte nel worktree della sessione con stdin chiuso, con l'ambiente di Cortex più le variabili del provider (che hanno la precedenza). Codex e Qwen usano un modello locale di Ollama: per cambiarlo modifica l'argomento dopo -m.")
+                Text("Ogni argomento su una riga, così com'è (gli spazi restano dentro l'argomento): nessuna shell interpreta il comando. Segnaposto: {prompt} e {worktree}. Gli argomenti per continuare servono ai messaggi di seguito nella sessione: riprendono l'ultima conversazione dell'agente nel worktree (vuoti = niente messaggi di seguito). L'agente parte nel worktree della sessione con stdin chiuso, con l'ambiente di Cortex più le variabili del provider (che hanno la precedenza). Codex e Qwen usano un modello locale di Ollama: per cambiarlo modifica l'argomento dopo -m.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -33,7 +33,7 @@ struct AgentSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 600, height: 560)
+        .frame(width: 600, height: 620)
         .task { agents.detectIfNeeded() }
     }
 
@@ -55,6 +55,7 @@ private struct ProviderEditor: View {
     @State private var name = ""
     @State private var executable = ""
     @State private var argumentsText = ""
+    @State private var continueText = ""
     @State private var environmentRows: [AgentEnvironment.Row] = []
     /// Righe sensibili di cui l'utente ha chiesto di vedere il valore.
     @State private var revealed: Set<UUID> = []
@@ -65,6 +66,7 @@ private struct ProviderEditor: View {
         draft.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? provider.name : name.trimmingCharacters(in: .whitespaces)
         draft.executable = executable.trimmingCharacters(in: .whitespaces)
         draft.arguments = AgentProvider.parseArguments(argumentsText)
+        draft.continueArguments = AgentProvider.parseArguments(continueText)
         draft.environment = environmentValidation.environment
         return draft
     }
@@ -89,6 +91,10 @@ private struct ProviderEditor: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Argomenti (uno per riga)")
                 editor($argumentsText, label: "Argomenti, uno per riga")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Argomenti per continuare (uno per riga)")
+                editor($continueText, label: "Argomenti per continuare la conversazione, uno per riga")
             }
             environmentEditor
             let dangerous = draft.dangerousArguments
@@ -223,6 +229,7 @@ private struct ProviderEditor: View {
         name = provider.name
         executable = provider.executable
         argumentsText = AgentProvider.argumentsText(provider.arguments)
+        continueText = AgentProvider.argumentsText(provider.continueArguments)
         environmentRows = AgentEnvironment.rows(provider.environment)
         revealed = []
     }

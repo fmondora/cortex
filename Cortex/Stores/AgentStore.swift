@@ -67,18 +67,22 @@ final class AgentStore {
     enum LaunchError: LocalizedError, Equatable {
         case notDetected
         case unavailable(name: String, reason: String)
+        case cannotContinue(name: String)
 
         var errorDescription: String? {
             switch self {
             case .notDetected: "Rilevamento degli agenti non ancora concluso."
             case .unavailable(let name, let reason): "\(name) non è disponibile: \(reason)."
+            case .cannotContinue(let name): "\(name) non ha argomenti per continuare la conversazione: impostali in Impostazioni › Agenti."
             }
         }
     }
 
-    /// Comando per lanciare `kind` su un worktree, dal rilevamento in cache.
-    func command(for kind: AgentProvider.Kind, prompt: String, worktree: URL) throws -> AgentCommand {
+    /// Comando per lanciare `kind` su un worktree, dal rilevamento in cache. Con `continuing`
+    /// usa gli argomenti che riprendono l'ultima conversazione dell'agente nel worktree.
+    func command(for kind: AgentProvider.Kind, prompt: String, worktree: URL, continuing: Bool = false) throws -> AgentCommand {
         let provider = provider(kind)
+        if continuing, !provider.canContinue { throw LaunchError.cannotContinue(name: provider.name) }
         guard let searchPath, let detection = detections[kind] else { throw LaunchError.notDetected }
         guard let path = detection.path else {
             throw LaunchError.unavailable(name: provider.name, reason: detection.summary)
@@ -88,7 +92,7 @@ final class AgentStore {
         let components = searchPath.split(separator: ":").map(String.init)
         let foundOutsidePATH = !provider.executable.contains("/") && !components.contains(directory)
         let launchPath = foundOutsidePATH ? (components + [directory]).joined(separator: ":") : searchPath
-        return provider.command(prompt: prompt, worktree: worktree, executablePath: path, searchPath: launchPath)
+        return provider.command(prompt: prompt, worktree: worktree, executablePath: path, searchPath: launchPath, continuing: continuing)
     }
 
     // MARK: - Rilevamento

@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Sezioni «Agente» e «Log» del dettaglio di una sessione con agente.
+/// Sezioni «Agente» e «Log» del dettaglio di una sessione con agente: i turni della
+/// conversazione (task e messaggi di seguito) e il campo per scrivere il prossimo.
 struct AgentRunSection: View {
     let session: WorktreeSession
     let run: WorktreeSession.AgentRun
@@ -10,16 +11,25 @@ struct AgentRunSection: View {
     @Environment(NavigationModel.self) private var navigation
     @Environment(\.designTokens) private var tokens
 
+    @State private var followUp = ""
+    @State private var sending = false
+
     private var isRunning: Bool { sessionStore.isAgentRunning(session.id) }
 
     var body: some View {
         Section("Agente") {
             LabeledContent("Strumento", value: run.providerName)
-            LabeledContent("Prompt") {
-                Text(run.prompt)
-                    .textSelection(.enabled)
-                    .lineLimit(8)
-                    .multilineTextAlignment(.leading)
+            if run.turns.count == 1 {
+                LabeledContent("Prompt") {
+                    Text(run.prompt)
+                        .textSelection(.enabled)
+                        .lineLimit(8)
+                        .multilineTextAlignment(.leading)
+                }
+            } else {
+                ForEach(Array(run.turns.enumerated()), id: \.offset) { index, turn in
+                    turnRow(turn, index: index, isLast: index == run.turns.count - 1)
+                }
             }
             if let startedAt = run.startedAt {
                 LabeledContent("Avviato", value: DateText.dateTime(startedAt))
@@ -32,6 +42,7 @@ struct AgentRunSection: View {
             }
             if session.status != .completed {
                 AdaptiveActionBar(actions: Self.actions(for: session, isRunning: isRunning) { perform($0) })
+                followUpComposer
             }
         }
         Section {
@@ -43,6 +54,78 @@ struct AgentRunSection: View {
                 .textSelection(.enabled)
                 .lineLimit(1)
                 .truncationMode(.middle)
+        }
+    }
+
+    /// Un turno della conversazione: «Task» o «Seguito n», prompt ed esito.
+    private func turnRow(_ turn: WorktreeSession.AgentRun.Turn, index: Int, isLast: Bool) -> some View {
+        let title = Self.turnTitle(turn, index: index)
+        let outcome = Self.outcomeText(turn, isRunning: isLast && isRunning)
+        return LabeledContent {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(turn.prompt)
+                    .textSelection(.enabled)
+                    .lineLimit(isLast ? 8 : 3)
+                    .multilineTextAlignment(.leading)
+                if let outcome {
+                    Text([turn.startedAt.map { DateText.dateTime($0) }, outcome].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } label: {
+            Text(title)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title): \(turn.prompt)\(outcome.map { ", \($0)" } ?? "")")
+    }
+
+    static func turnTitle(_ turn: WorktreeSession.AgentRun.Turn, index: Int) -> String {
+        turn.isFollowUp ? "Seguito \(index)" : "Task"
+    }
+
+    /// Campo per il messaggio di seguito: riprende la conversazione dell'agente nel worktree.
+    private var followUpComposer: some View {
+        let reason = sessionStore.followUpUnavailableReason(session.id)
+        let canSend = reason == nil && !sending && !followUp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField("Scrivi all'agente per continuare…", text: $followUp, axis: .vertical)
+                    .lineLimit(1...6)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(reason != nil || sending)
+                    .onSubmit { if canSend { send() } }
+                    .accessibilityLabel("Messaggio di seguito per l'agente")
+                Button {
+                    send()
+                } label: {
+                    Label("Invia", systemImage: "paperplane.fill")
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!canSend)
+                .help(reason ?? "Riprende la conversazione dell'agente nel worktree con questo messaggio (↩ o ⌘↩; ⌥↩ per andare a capo)")
+                .accessibilityLabel("Invia il messaggio all'agente")
+            }
+            if let reason, !isRunning {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func send() {
+        let text = followUp
+        sending = true
+        Task {
+            defer { sending = false }
+            do {
+                // Il testo resta nel campo se il seguito non è partito.
+                if try await sessionStore.continueAgent(session.id, prompt: text) { followUp = "" }
+            } catch {
+                navigation.actionError = error.localizedDescription
+            }
         }
     }
 
@@ -74,10 +157,14 @@ struct AgentRunSection: View {
     }
 
     static func outcomeText(_ run: WorktreeSession.AgentRun, isRunning: Bool) -> String? {
+        outcomeText(run.lastTurn, isRunning: isRunning)
+    }
+
+    static func outcomeText(_ turn: WorktreeSession.AgentRun.Turn, isRunning: Bool) -> String? {
         if isRunning { return "in esecuzione" }
-        if let code = run.exitCode { return code == 0 ? "terminato correttamente (exit code 0)" : "exit code \(code)" }
-        if let signal = run.signal { return signal == SIGKILL ? "fermato (SIGKILL)" : "fermato (segnale \(signal))" }
-        return run.startedAt == nil ? nil : "interrotto"
+        if let code = turn.exitCode { return code == 0 ? "terminato correttamente (exit code 0)" : "exit code \(code)" }
+        if let signal = turn.signal { return signal == SIGKILL ? "fermato (SIGKILL)" : "fermato (segnale \(signal))" }
+        return turn.startedAt == nil ? nil : "interrotto"
     }
 
     enum ActionID: String, CaseIterable {
@@ -103,7 +190,9 @@ struct AgentRunSection: View {
                 title: "Riprova",
                 shortTitle: "Riprova",
                 systemImage: "arrow.clockwise",
-                help: "Rilancia l'agente con lo stesso prompt nello stesso worktree",
+                help: session.agent?.lastTurn.isFollowUp == true
+                    ? "Rimanda l'ultimo messaggio di seguito nella stessa conversazione: se il turno era stato fermato a metà, l'agente lo riceve una seconda volta"
+                    : "Rilancia l'agente con lo stesso prompt nello stesso worktree",
                 accessibilityLabel: "Riprova con lo stesso prompt",
                 accessibilityHint: "Rilancia l'agente nel worktree della sessione",
                 action: { perform(.retry) }

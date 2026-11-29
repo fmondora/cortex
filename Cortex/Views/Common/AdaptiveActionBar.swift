@@ -86,6 +86,9 @@ extension EnvironmentValues {
 /// (copie nascoste, a dimensione fissa) e mostra la più ricca che sta nello spazio disponibile.
 struct AdaptiveActionBar: View {
     let actions: [BarAction]
+    /// L'azione primaria risponde a Invio. Falso quando nella stessa vista c'è un campo di
+    /// testo il cui Invio non deve far scattare l'azione (es. il messaggio per l'agente).
+    var bindsDefaultAction = true
     /// Per i test: notifica la forma scelta e le larghezze misurate.
     var onLayout: (@MainActor (ActionBarVariant, CGFloat, [ActionBarVariant: CGFloat]) -> Void)?
 
@@ -162,7 +165,7 @@ struct AdaptiveActionBar: View {
         .disabled(!action.isEnabled)
 
         if action.role == .primary {
-            if measuring {
+            if measuring || !bindsDefaultAction {
                 base.buttonStyle(.borderedProminent)
             } else {
                 // Solo la copia visibile risponde a Invio.

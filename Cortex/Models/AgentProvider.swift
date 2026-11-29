@@ -18,10 +18,38 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
 
     var id: String { kind.rawValue }
 
+    init(kind: Kind, name: String, executable: String, arguments: [String], environment: [String: String]) {
+        self.kind = kind
+        self.name = name
+        self.executable = executable
+        self.arguments = arguments
+        self.environment = environment
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, name, executable, arguments, environment
+    }
+
+    /// Un file senza `environment` vale come ambiente vuoto.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        name = try container.decode(String.self, forKey: .name)
+        executable = try container.decode(String.self, forKey: .executable)
+        arguments = try container.decode([String].self, forKey: .arguments)
+        environment = try container.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
+    }
+
     static let promptPlaceholder = "{prompt}"
     static let worktreePlaceholder = "{worktree}"
 
+    /// Modello locale (Ollama) usato dai default di Codex e Qwen; si cambia negli argomenti.
+    static let defaultLocalModel = "gemma4:26b-a4b-it-q8_0"
+    /// Endpoint OpenAI-compatibile di Ollama sul Mac.
+    static let ollamaBaseURL = "http://127.0.0.1:11434/v1"
+
     /// Default verificati sul Mac di sviluppo il 28/11/2026 (Gemini: dalla documentazione).
+    /// Codex e Qwen usano un modello locale via Ollama (29/11/2026): niente servizi cloud.
     /// Nessuno salta i permessi: un test lo verifica.
     static func defaults(for kind: Kind) -> AgentProvider {
         switch kind {
@@ -34,14 +62,18 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
         case .codex:
             AgentProvider(
                 kind: .codex, name: "Codex", executable: "codex",
-                arguments: ["exec", "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder],
+                arguments: [
+                    "exec", "--oss", "--local-provider", "ollama", "-m", defaultLocalModel,
+                    "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder,
+                ],
                 environment: [:]
             )
         case .qwen:
             AgentProvider(
                 kind: .qwen, name: "Qwen Code", executable: "qwen",
-                arguments: ["--approval-mode", "auto-edit", "--output-format", "text", promptPlaceholder],
-                environment: [:]
+                arguments: ["--auth-type", "openai", "-m", defaultLocalModel, "--approval-mode", "auto-edit", "--output-format", "text", promptPlaceholder],
+                // Ollama non controlla la chiave: il valore è fittizio, ma resta trattato come segreto.
+                environment: ["OPENAI_BASE_URL": ollamaBaseURL, "OPENAI_API_KEY": "local"]
             )
         case .gemini:
             AgentProvider(
@@ -61,6 +93,26 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     }
 
     static var allDefaults: [AgentProvider] { Kind.allCases.map(defaults(for:)) }
+
+    /// Default delle versioni precedenti: un `agents.json` che li contiene ancora tali e quali
+    /// (cioè mai personalizzati) passa ai default attuali al caricamento.
+    static func legacyDefaults(for kind: Kind) -> [AgentProvider] {
+        switch kind {
+        case .codex:
+            [AgentProvider(
+                kind: .codex, name: "Codex", executable: "codex",
+                arguments: ["exec", "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder],
+                environment: [:]
+            )]
+        case .qwen:
+            [AgentProvider(
+                kind: .qwen, name: "Qwen Code", executable: "qwen",
+                arguments: ["--approval-mode", "auto-edit", "--output-format", "text", promptPlaceholder],
+                environment: [:]
+            )]
+        case .claude, .gemini, .grok, .custom: []
+        }
+    }
 
     var isDefault: Bool { self == Self.defaults(for: kind) }
 
@@ -118,7 +170,8 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
             executableURL: URL(fileURLWithPath: executablePath),
             arguments: resolvedArguments(prompt: prompt, worktree: worktree.path),
             environment: environment,
-            workingDirectory: worktree
+            workingDirectory: worktree,
+            providerEnvironment: self.environment
         )
     }
 
@@ -135,27 +188,6 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
         text.split(whereSeparator: \.isNewline)
             .map(String.init)
             .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-    }
-
-    /// «NOME=valore», una per riga, in ordine alfabetico.
-    static func environmentText(_ environment: [String: String]) -> String {
-        environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
-    }
-
-    /// Divide al primo «=»; le righe senza nome valido sono restituite come errori.
-    static func parseEnvironment(_ text: String) -> (environment: [String: String], invalid: [String]) {
-        var environment: [String: String] = [:]
-        var invalid: [String] = []
-        for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty else { continue }
-            guard let equals = line.firstIndex(of: "=") else { invalid.append(line); continue }
-            let name = line[..<equals].trimmingCharacters(in: .whitespaces)
-            let valid = !name.isEmpty && name.allSatisfy { $0 == "_" || ($0.isASCII && ($0.isLetter || $0.isNumber)) } && !(name.first?.isNumber ?? true)
-            guard valid else { invalid.append(line); continue }
-            environment[name] = String(line[line.index(after: equals)...])
-        }
-        return (environment, invalid)
     }
 
     // MARK: - Controlli
@@ -206,6 +238,8 @@ struct AgentCommand: Hashable, Sendable {
     var arguments: [String]
     var environment: [String: String]
     var workingDirectory: URL
+    /// Solo le variabili del provider (sottoinsieme di `environment`): le uniche mostrate nel log.
+    var providerEnvironment: [String: String] = [:]
 
     /// Per l'intestazione del log: argomenti quotati alla maniera della shell, solo da leggere.
     var displayString: String {
@@ -216,5 +250,79 @@ struct AgentCommand: Hashable, Sendable {
         let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./=:@%+,")
         if !argument.isEmpty, argument.unicodeScalars.allSatisfy({ plain.contains($0) }) { return argument }
         return "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+}
+
+/// Variabili d'ambiente di un provider: nomi validi, valori sensibili, righe dell'editor.
+enum AgentEnvironment {
+    /// Un nome che contiene uno di questi frammenti (maiuscole o minuscole) ha un valore segreto.
+    /// Oltre a KEY, TOKEN, SECRET e PASSWORD, per prudenza: PASS (PASSWD, DB_PASS), AUTH, CRED,
+    /// COOKIE, PRIVATE.
+    static let sensitiveFragments = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "AUTH", "CRED", "COOKIE", "PRIVATE"]
+    /// Al posto di un valore segreto; lunghezza fissa, per non rivelare quella vera.
+    static let mask = "••••••"
+
+    static func isSensitive(_ name: String) -> Bool {
+        let upper = name.uppercased()
+        return sensitiveFragments.contains { upper.contains($0) }
+    }
+
+    /// Valore da mostrare nel log: maschera per i nomi sensibili; negli altri, un URL perde
+    /// utente e password (`http://u:p@host` → `http://••••••@host`).
+    static func displayValue(name: String, value: String) -> String {
+        if isSensitive(name) { return mask }
+        guard let scheme = value.range(of: "://"),
+              let at = value[scheme.upperBound...].prefix(while: { $0 != "/" && $0 != "?" && $0 != "#" }).lastIndex(of: "@")
+        else { return value }
+        return String(value[..<scheme.upperBound]) + mask + String(value[at...])
+    }
+
+    /// `[A-Za-z_][A-Za-z0-9_]*`, solo ASCII.
+    static func isValidName(_ name: String) -> Bool {
+        guard let first = name.unicodeScalars.first else { return false }
+        func letter(_ c: Unicode.Scalar) -> Bool { ("a"..."z").contains(c) || ("A"..."Z").contains(c) || c == "_" }
+        return letter(first) && name.unicodeScalars.allSatisfy { letter($0) || ("0"..."9").contains($0) }
+    }
+
+    /// «NOME=valore» in ordine alfabetico, con i valori segreti mascherati (intestazione del log).
+    static func displayLines(_ environment: [String: String]) -> [String] {
+        environment.sorted { $0.key < $1.key }.map { "\($0.key)=\(displayValue(name: $0.key, value: $0.value))" }
+    }
+
+    /// Una riga dell'editor in Impostazioni.
+    struct Row: Identifiable, Hashable, Sendable {
+        var id = UUID()
+        var name: String
+        var value: String
+    }
+
+    static func rows(_ environment: [String: String]) -> [Row] {
+        environment.sorted { $0.key < $1.key }.map { Row(name: $0.key, value: $0.value) }
+    }
+
+    /// Ambiente dalle righe (nomi senza spazi ai lati; righe del tutto vuote ignorate) e
+    /// problemi che impediscono di salvare.
+    static func validate(_ rows: [Row]) -> (environment: [String: String], issues: [String]) {
+        var environment: [String: String] = [:]
+        var issues: [String] = []
+        var seen: Set<String> = []
+        for row in rows {
+            let name = row.name.trimmingCharacters(in: .whitespaces)
+            if name.isEmpty {
+                if !row.value.isEmpty { issues.append("Una variabile ha un valore ma nessun nome.") }
+                continue
+            }
+            guard isValidName(name) else {
+                issues.append("Nome di variabile non valido: «\(name)» (solo lettere, cifre e _, non all'inizio una cifra).")
+                continue
+            }
+            guard seen.insert(name).inserted else {
+                issues.append("Variabile ripetuta: \(name).")
+                continue
+            }
+            environment[name] = row.value
+        }
+        var unique: Set<String> = []
+        return (environment, issues.filter { unique.insert($0).inserted })
     }
 }

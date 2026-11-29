@@ -22,7 +22,7 @@ struct AgentSettingsView: View {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.caption)
                 }
             } footer: {
-                Text("Ogni argomento su una riga, così com'è (gli spazi restano dentro l'argomento): nessuna shell interpreta il comando. Segnaposto: {prompt} e {worktree}. L'agente parte nel worktree della sessione con stdin chiuso.")
+                Text("Ogni argomento su una riga, così com'è (gli spazi restano dentro l'argomento): nessuna shell interpreta il comando. Segnaposto: {prompt} e {worktree}. L'agente parte nel worktree della sessione con stdin chiuso, con l'ambiente di Cortex più le variabili del provider (che hanno la precedenza). Codex e Qwen usano un modello locale di Ollama: per cambiarlo modifica l'argomento dopo -m.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -55,7 +55,9 @@ private struct ProviderEditor: View {
     @State private var name = ""
     @State private var executable = ""
     @State private var argumentsText = ""
-    @State private var environmentText = ""
+    @State private var environmentRows: [AgentEnvironment.Row] = []
+    /// Righe sensibili di cui l'utente ha chiesto di vedere il valore.
+    @State private var revealed: Set<UUID> = []
     @State private var loaded = false
 
     private var draft: AgentProvider {
@@ -63,8 +65,18 @@ private struct ProviderEditor: View {
         draft.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? provider.name : name.trimmingCharacters(in: .whitespaces)
         draft.executable = executable.trimmingCharacters(in: .whitespaces)
         draft.arguments = AgentProvider.parseArguments(argumentsText)
-        draft.environment = AgentProvider.parseEnvironment(environmentText).environment
+        draft.environment = environmentValidation.environment
         return draft
+    }
+
+    private var environmentValidation: (environment: [String: String], issues: [String]) {
+        AgentEnvironment.validate(environmentRows)
+    }
+
+    /// Anche una riga vuota aggiunta e non ancora riempita è una modifica da poter annullare.
+    private var hasChanges: Bool {
+        draft != provider
+            || environmentRows.map { [$0.name, $0.value] } != AgentEnvironment.rows(provider.environment).map { [$0.name, $0.value] }
     }
 
     var body: some View {
@@ -78,10 +90,7 @@ private struct ProviderEditor: View {
                 Text("Argomenti (uno per riga)")
                 editor($argumentsText, label: "Argomenti, uno per riga")
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Ambiente (NOME=valore, una per riga)")
-                editor($environmentText, label: "Variabili d'ambiente, NOME=valore, una per riga")
-            }
+            environmentEditor
             let dangerous = draft.dangerousArguments
             if !dangerous.isEmpty {
                 Label("Attenzione: \(dangerous.joined(separator: " ")) salta le conferme o la sandbox. L'agente potrà modificare file ed eseguire comandi senza chiedere, anche fuori dal worktree.", systemImage: "exclamationmark.octagon.fill")
@@ -90,19 +99,20 @@ private struct ProviderEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Avviso di sicurezza: \(dangerous.joined(separator: " ")) salta le conferme o la sandbox")
             }
-            ForEach(draft.configurationIssues + invalidEnvironment, id: \.self) { issue in
+            ForEach(draft.configurationIssues + environmentValidation.issues, id: \.self) { issue in
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
                     .font(.caption)
             }
             HStack {
                 Button("Ripristina predefiniti") { agents.resetToDefault(provider.kind); load(.defaults(for: provider.kind)) }
-                    .disabled(provider.isDefault && draft == provider)
+                    .disabled(provider.isDefault && !hasChanges)
                 Spacer()
                 Button("Annulla modifiche") { load(provider) }
-                    .disabled(draft == provider)
-                Button("Salva") { agents.update(draft) }
-                    .disabled(draft == provider)
+                    .disabled(!hasChanges)
+                Button("Salva") { agents.update(draft); load(draft) }
+                    .disabled(draft == provider || !environmentValidation.issues.isEmpty)
+                    .help(environmentValidation.issues.isEmpty ? "Salva il comando" : "Correggi prima le variabili d'ambiente")
             }
         } header: {
             HStack {
@@ -119,8 +129,73 @@ private struct ProviderEditor: View {
         .onAppear { if !loaded { load(provider) } }
     }
 
-    private var invalidEnvironment: [String] {
-        AgentProvider.parseEnvironment(environmentText).invalid.map { "Riga d'ambiente ignorata: «\($0)»" }
+    /// Variabili d'ambiente: nome e valore, aggiungi e rimuovi. I valori dei nomi sensibili
+    /// (KEY, TOKEN, SECRET, PASSWORD) sono puntini finché non si chiede di mostrarli.
+    private var environmentEditor: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Variabili d'ambiente")
+                Spacer()
+                Button {
+                    environmentRows.append(.init(name: "", value: ""))
+                } label: {
+                    Label("Aggiungi variabile", systemImage: "plus")
+                }
+                .controlSize(.small)
+                .help("Aggiunge una variabile d'ambiente per questo agente")
+            }
+            if environmentRows.isEmpty {
+                Text("Nessuna: l'agente eredita l'ambiente di Cortex.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach($environmentRows) { $row in
+                environmentRow($row)
+            }
+        }
+    }
+
+    private func environmentRow(_ row: Binding<AgentEnvironment.Row>) -> some View {
+        let id = row.wrappedValue.id
+        let name = row.wrappedValue.name.trimmingCharacters(in: .whitespaces)
+        let sensitive = AgentEnvironment.isSensitive(name)
+        let shown = !sensitive || revealed.contains(id)
+        let label = name.isEmpty ? "variabile senza nome" : name
+        return HStack(spacing: 6) {
+            TextField("NOME", text: row.name)
+                .frame(width: 190)
+                .accessibilityLabel("Nome della variabile")
+            Text("=").foregroundStyle(.secondary)
+            Group {
+                if shown {
+                    TextField("valore", text: row.value)
+                } else {
+                    SecureField("valore", text: row.value)
+                }
+            }
+            .accessibilityLabel("Valore di \(label)")
+            if sensitive {
+                Button {
+                    if revealed.contains(id) { revealed.remove(id) } else { revealed.insert(id) }
+                } label: {
+                    Image(systemName: shown ? "eye.slash" : "eye")
+                }
+                .buttonStyle(.borderless)
+                .help(shown ? "Nascondi il valore" : "Mostra il valore")
+                .accessibilityLabel(shown ? "Nascondi il valore di \(label)" : "Mostra il valore di \(label)")
+            }
+            Button {
+                environmentRows.removeAll { $0.id == id }
+                revealed.remove(id)
+            } label: {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.borderless)
+            .help("Rimuove la variabile")
+            .accessibilityLabel("Rimuovi \(label)")
+        }
+        .font(.system(.body, design: .monospaced))
+        .textFieldStyle(.roundedBorder)
     }
 
     private var detectionText: String {
@@ -148,6 +223,7 @@ private struct ProviderEditor: View {
         name = provider.name
         executable = provider.executable
         argumentsText = AgentProvider.argumentsText(provider.arguments)
-        environmentText = AgentProvider.environmentText(provider.environment)
+        environmentRows = AgentEnvironment.rows(provider.environment)
+        revealed = []
     }
 }

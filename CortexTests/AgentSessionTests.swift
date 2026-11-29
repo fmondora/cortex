@@ -31,6 +31,11 @@ func makeFakeAgent(in repo: TemporaryRepository) async throws -> AgentStore {
           echo "err $i" >&2
           i=$((i + 1))
         done ;;
+      *ambiente*)
+        echo "variabile: $CORTEX_PROVA"
+        [ -n "$OPENAI_API_KEY" ] && echo "chiave presente"
+        [ "$OPENAI_API_KEY" = "segreto-finto-123" ] && echo "chiave giusta"
+        exit 3 ;;
       *dormi*)
         /bin/sleep 60 &
         echo $! > nipote.pid

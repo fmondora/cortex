@@ -176,10 +176,17 @@ final class AgentStore {
                 lastError = "agents.json è di una versione più recente di Cortex: si usano i comandi predefiniti."
                 return
             }
-            // Ogni tipo una volta, nell'ordine dei default; i tipi mancanti tornano ai default.
+            // Ogni tipo una volta, nell'ordine dei default; i tipi mancanti tornano ai default,
+            // e così i default di una versione precedente mai modificati (Codex e Qwen ora
+            // usano un modello locale). Quelli personalizzati restano come sono.
+            var migrated = false
             providers = AgentProvider.Kind.allCases.map { kind in
-                stored.providers.first { $0.kind == kind } ?? .defaults(for: kind)
+                guard let provider = stored.providers.first(where: { $0.kind == kind }) else { return .defaults(for: kind) }
+                guard AgentProvider.legacyDefaults(for: kind).contains(provider) else { return provider }
+                migrated = true
+                return .defaults(for: kind)
             }
+            if migrated { persist() }
         } catch {
             let stamp = Int(Date().timeIntervalSince1970)
             let backup = fileURL.deletingLastPathComponent().appendingPathComponent("agents.corrupt-\(stamp).json")

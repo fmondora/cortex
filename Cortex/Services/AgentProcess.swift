@@ -214,13 +214,23 @@ enum AgentLog {
     /// Righe scritte da Cortex (intestazione e piè): cominciano tutte così.
     static let marker = "── Cortex · "
 
+    /// Delle variabili d'ambiente compaiono solo quelle del provider, con i valori segreti
+    /// mascherati: nessun valore di una variabile sensibile finisce mai nel log.
     static func header(command: AgentCommand, startedAt: Date) -> String {
-        """
+        let environment = AgentEnvironment.displayLines(command.providerEnvironment)
+            .map { "\(marker)env \(oneLine($0))\n" }
+            .joined()
+        return """
         \(marker)avvio \(timestamp(startedAt))
-        \(marker)$ \(command.displayString.replacingOccurrences(of: "\n", with: "\n\(marker)  "))
-        \(marker)cartella \(command.workingDirectory.path)
+        \(marker)$ \(oneLine(command.displayString))
+        \(environment)\(marker)cartella \(command.workingDirectory.path)
 
         """
+    }
+
+    /// Ogni a capo resta dentro le righe di Cortex.
+    private static func oneLine(_ text: String) -> String {
+        text.replacingOccurrences(of: "\n", with: "\n\(marker)  ")
     }
 
     static func footer(text: String, duration: TimeInterval) -> String {
@@ -272,5 +282,33 @@ enum AgentLog {
         try? handle.seek(toOffset: start)
         guard let data = try? handle.readToEnd() else { return "" }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Suggerimento per lo stato «errore», dalle ultime righe del log: autenticazione, modello non
+/// disponibile, Ollama spento. Funzione pura; `nil` se non si riconosce nulla.
+enum AgentFailureHint {
+    static let model = "Il modello configurato non è disponibile con questo account: in Impostazioni › Agenti usa un modello locale (es. \(AgentProvider.defaultLocalModel))."
+    static let authentication = "Autenticazione mancante: per un modello locale imposta OPENAI_BASE_URL e una OPENAI_API_KEY fittizia in Impostazioni › Agenti."
+    static let ollamaDown = "Ollama non risponde su 127.0.0.1:11434: avvialo e riprova."
+
+    static func hint(for lines: [String]) -> String? {
+        hint(for: lines.joined(separator: "\n"))
+    }
+
+    /// In ordine: il modello prima di tutto (la causa più specifica), poi la connessione
+    /// (un server spento può far comparire anche errori d'autenticazione), poi le credenziali.
+    static func hint(for log: String) -> String? {
+        let text = log.lowercased()
+        func has(_ fragments: String...) -> Bool { fragments.contains { text.contains($0) } }
+        if has("not supported when using") || text.range(of: #"model\b.*\bnot supported"#, options: .regularExpression) != nil {
+            return model
+        }
+        if has("connection refused", "econnrefused", "failed to connect") { return ollamaDown }
+        if has("missing api key", "api key", "not logged in", "unauthorized")
+            || text.range(of: #"(?<![0-9])401(?![0-9])"#, options: .regularExpression) != nil {
+            return authentication
+        }
+        return nil
     }
 }

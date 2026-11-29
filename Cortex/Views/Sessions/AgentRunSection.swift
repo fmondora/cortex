@@ -59,6 +59,13 @@ struct AgentRunSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
                 .background(RoundedRectangle(cornerRadius: 6).fill(tokens.colors.danger.style(opacity: 0.12)))
+            if let hint = AgentFailureHint.hint(for: lines) {
+                Label(hint, systemImage: "lightbulb")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Suggerimento: \(hint)")
+            }
         }
         .accessibilityElement(children: .combine)
         .task(id: session.id) {

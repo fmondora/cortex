@@ -68,12 +68,6 @@ struct SettingsTextTests {
         #expect(AgentProvider.parseArguments("\n-a\r\n\n  \nvalore con spazi \n") == ["-a", "valore con spazi "])
     }
 
-    @Test func environmentIsNameEqualsValue() {
-        let parsed = AgentProvider.parseEnvironment("A=1\n B_2 = x=y \n\nsenza-uguale\n9X=no\n=vuoto\nVUOTA=")
-        #expect(parsed.environment == ["A": "1", "B_2": " x=y", "VUOTA": ""])
-        #expect(parsed.invalid == ["senza-uguale", "9X=no", "=vuoto"])
-        #expect(AgentProvider.environmentText(["B": "2", "A": "1"]) == "A=1\nB=2")
-    }
 }
 
 struct LogBufferTests {

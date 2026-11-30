@@ -11,11 +11,14 @@ struct ChatSettings: Codable, Hashable, Sendable {
     var model: String = ""
     /// Un elemento = un argomento.
     var extraArguments: [String] = []
+    /// Nasconde il marcatore «◇» di fine risposta (di default discreto nel piede della bolla).
+    var hideEndMarker = false
 
-    init(defaultMode: ChatMode = .readOnly, model: String = "", extraArguments: [String] = []) {
+    init(defaultMode: ChatMode = .readOnly, model: String = "", extraArguments: [String] = [], hideEndMarker: Bool = false) {
         self.defaultMode = defaultMode
         self.model = model
         self.extraArguments = extraArguments
+        self.hideEndMarker = hideEndMarker
     }
 
     init(from decoder: Decoder) throws {
@@ -23,9 +26,10 @@ struct ChatSettings: Codable, Hashable, Sendable {
         defaultMode = (try? container.decodeIfPresent(ChatMode.self, forKey: .defaultMode)) ?? .readOnly
         model = try container.decodeIfPresent(String.self, forKey: .model) ?? ""
         extraArguments = try container.decodeIfPresent([String].self, forKey: .extraArguments) ?? []
+        hideEndMarker = try container.decodeIfPresent(Bool.self, forKey: .hideEndMarker) ?? false
     }
 
-    private enum CodingKeys: String, CodingKey { case defaultMode, model, extraArguments }
+    private enum CodingKeys: String, CodingKey { case defaultMode, model, extraArguments, hideEndMarker }
 
     /// Problemi che impediscono di salvare e di lanciare.
     var issues: [String] {
@@ -50,6 +54,21 @@ struct ChatSettings: Codable, Hashable, Sendable {
 /// `--setting-sources user`: le impostazioni del repository (`.claude/settings*.json`, con i loro
 /// permessi e hook) non vengono caricate; verificato a mano che senza il flag un hook
 /// `SessionStart` del progetto parte anche in una cartella non fidata.
+///
+/// Permessi (verificati a mano con Claude Code 2.1.332, 30/11/2026, fixture in /tmp):
+/// - `--tools` è l'elenco chiuso dei soli strumenti incorporati: gli strumenti MCP (plugin
+///   dell'utente, `.mcp.json`) restano disponibili; senza regola in `--allowedTools` una loro
+///   chiamata finisce in `permission_denials`.
+/// - `--allowedTools` non aggiunge strumenti fuori da `--tools` (`Bash` lì senza `--tools …,Bash`
+///   non c'è); `--disallowedTools` vince su entrambi e toglie lo strumento (anche MCP).
+/// - `Bash(prefisso:*)` e `Bash(prefisso *)` pre-approvano i comandi col prefisso, anche con
+///   spazi dentro le parentesi nell'unico argomento separato da spazi; gli altri comandi
+///   vengono negati, tranne quelli di sola lettura che Claude Code approva da sé (`ls`).
+/// - MCP: `mcp__server`, `mcp__server__*` e `mcp__server__strumento` funzionano (anche per i
+///   server dei plugin, `mcp__plugin_<plugin>_<server>`); `mcp__*` non pre-approva nulla.
+/// - `--setting-sources user,project,local` carica `.mcp.json` (anche senza approvazione, in
+///   una cartella non fidata), i plugin e gli hook del progetto; i `permissions.allow` del
+///   progetto vengono ignorati finché la cartella non è fidata (avviso di Claude Code).
 enum ChatInvocation {
     /// Flag che decide Cortex: sessione, formato d'uscita, modalità, strumenti, cartelle.
     static let reservedFlags: Set<String> = [
@@ -74,21 +93,60 @@ enum ChatInvocation {
         }
     }
 
-    static func arguments(prompt: String, sessionID: String, resume: Bool, mode: ChatMode, settings: ChatSettings) throws -> [String] {
-        let issues = settings.issues
+    static let userSettingSources = "user"
+    static let projectSettingSources = "user,project,local"
+
+    static func arguments(
+        prompt: String,
+        sessionID: String,
+        resume: Bool,
+        mode: ChatMode,
+        permissions: ChatPermissions = .safe,
+        knownMCPServers: [String] = [],
+        settings: ChatSettings
+    ) throws -> [String] {
+        let issues = settings.issues + permissions.issues
         guard issues.isEmpty else { throw InvalidSettings.issues(issues) }
         var arguments = [
             "-p", AgentProvider.safePrompt(prompt),
             "--output-format", "stream-json", "--verbose", "--include-partial-messages",
             resume ? "--resume" : "--session-id", sessionID,
             "--permission-mode", mode.permissionMode,
-            // Solo le impostazioni dell'utente: quelle del repository (permessi, hook) no.
-            "--setting-sources", "user",
+            // Di default solo le impostazioni dell'utente: quelle del repository (permessi, hook,
+            // .mcp.json) solo con «Server MCP del progetto».
+            "--setting-sources", permissions.projectServers ? projectSettingSources : userSettingSources,
         ]
-        arguments += mode.toolArguments
+        arguments += toolArguments(mode: mode, permissions: permissions, knownMCPServers: knownMCPServers)
         let model = settings.model.trimmingCharacters(in: .whitespaces)
         if !model.isEmpty { arguments += ["--model", model] }
+        // I flag pericolosi li rifiuta anche `AgentStore.chatCommand`, su tutti gli argomenti.
         return arguments + settings.extraArguments
+    }
+
+    /// Strumenti disponibili, pre-approvati ed esclusi: la modalità decide Edit/Write, i permessi
+    /// Bash e MCP.
+    static func toolArguments(mode: ChatMode, permissions: ChatPermissions, knownMCPServers: [String]) -> [String] {
+        var tools = mode.tools
+        var allowed = mode.tools
+        var disallowed = mode.disallowedTools
+        switch permissions.bash {
+        case .off:
+            break
+        case .rules:
+            tools.append("Bash")
+            allowed += permissions.bashRules
+            disallowed.removeAll { $0 == "Bash" }
+        case .full:
+            tools.append("Bash")
+            allowed.append("Bash")
+            disallowed.removeAll { $0 == "Bash" }
+        }
+        allowed += permissions.mcpAllowed(knownServers: knownMCPServers)
+        return [
+            "--tools", tools.joined(separator: ","),
+            "--allowedTools", allowed.joined(separator: " "),
+            "--disallowedTools", disallowed.joined(separator: " "),
+        ]
     }
 }
 

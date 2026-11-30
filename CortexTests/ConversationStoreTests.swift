@@ -60,6 +60,16 @@ enum FakeClaude {
         i=1
         while [ $i -le 300 ]; do delta "x"; i=$((i + 1)); done
         result ;;
+      *nega-tutto*)
+        printf '{"type":"system","subtype":"init","session_id":"%s","model":"modello-finto","permissionMode":"default","tools":["Read","Bash","mcp__fx__ping","mcp__plugin_p_s__uno"]}\n' "$sid"
+        printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tb","name":"Bash","input":{"command":"./bin/gws-sacred.sh gmail +triage"}}]},"parent_tool_use_id":null}\n'
+        printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tb","content":"This command requires approval","is_error":true}]},"parent_tool_use_id":null}\n'
+        printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tm","name":"mcp__fx__ping","input":{}}]},"parent_tool_use_id":null}\n'
+        printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tm","content":"Claude requested permissions to use mcp__fx__ping, but you have not granted it yet.","is_error":true}]},"parent_tool_use_id":null}\n'
+        full "Non ho potuto."
+        printf '{"type":"result","subtype":"success","is_error":false,"result":"no","session_id":"%s","permission_denials":[{"tool_name":"Bash","tool_use_id":"tb","tool_input":{"command":"./bin/gws-sacred.sh gmail +triage"}},{"tool_name":"mcp__fx__ping","tool_use_id":"tm","tool_input":{}}]}\n' "$sid" ;;
+      *marcatore*)
+        init; delta 'Fatto.\n\n'; delta '◇'; full 'Fatto.\n\n◇'; result ;;
       *permesso*)
         init; full "Non posso scrivere."
         printf '{"type":"result","subtype":"success","is_error":false,"result":"no","session_id":"%s","permission_denials":[{"tool_name":"Write"}]}\n' "$sid" ;;

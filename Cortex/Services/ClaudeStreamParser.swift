@@ -44,6 +44,8 @@ struct ChatTurnResult: Hashable, Sendable {
     var costUSD: Double?
     var terminalReason: String?
     var permissionDenials: Int
+    /// I `permission_denials` del `result`, tipizzati.
+    var denials: [ChatPermissionDenial] = []
 }
 
 /// Limite di utilizzo da `rate_limit_event` (solo quando non è `allowed`).
@@ -65,6 +67,14 @@ enum ChatEvent: Hashable, Sendable {
     /// Strumento con l'input completo (evento `assistant`).
     case toolInput(id: String, name: String, summary: String)
     case toolResult(id: String, isError: Bool, preview: String)
+    /// Il risultato (dopo `toolResult`) dice che manca il permesso: la riga diventa «negato».
+    case toolDenied(id: String)
+    /// Il risultato dice che lo strumento non esiste in questa sessione.
+    case toolUnavailable(id: String, name: String)
+    /// Prefissi dei server MCP disponibili (`mcp__server`), dagli strumenti di `system/init`.
+    case mcpServers([String])
+    /// I rifiuti del turno (dopo `result`): riconciliano le righe strumento per tool_use_id.
+    case permissionDenials([ChatPermissionDenial])
     case rateLimited(ChatRateLimit)
     case result(ChatTurnResult)
 }
@@ -81,7 +91,10 @@ enum ClaudeStreamParser {
         switch object["type"] as? String {
         case "system":
             guard object["subtype"] as? String == "init", let id = object["session_id"] as? String else { return [] }
-            return [.sessionStarted(id: id, model: object["model"] as? String, permissionMode: object["permissionMode"] as? String)]
+            var events: [ChatEvent] = [.sessionStarted(id: id, model: object["model"] as? String, permissionMode: object["permissionMode"] as? String)]
+            let servers = Set(((object["tools"] as? [Any]) ?? []).compactMap { ($0 as? String).flatMap(ChatPermissionRule.mcpServer(ofTool:)) })
+            if !servers.isEmpty { events.append(.mcpServers(servers.sorted())) }
+            return events
         case "stream_event":
             return streamEvent(object["event"] as? [String: Any] ?? [:])
         case "assistant":
@@ -98,13 +111,20 @@ enum ClaudeStreamParser {
                 }
             }
         case "user":
-            return contentBlocks(object).compactMap { block in
-                guard block["type"] as? String == "tool_result" else { return nil }
-                return .toolResult(
-                    id: block["tool_use_id"] as? String ?? "",
-                    isError: block["is_error"] as? Bool ?? false,
-                    preview: ToolSummary.preview(of: block["content"])
-                )
+            return contentBlocks(object).flatMap { block -> [ChatEvent] in
+                guard block["type"] as? String == "tool_result" else { return [] }
+                let id = block["tool_use_id"] as? String ?? ""
+                let isError = block["is_error"] as? Bool ?? false
+                var events: [ChatEvent] = [.toolResult(id: id, isError: isError, preview: ToolSummary.preview(of: block["content"]))]
+                if isError {
+                    let text = ToolSummary.text(of: block["content"])
+                    if let missing = DenialText.unavailableTool(in: text) {
+                        events.append(.toolUnavailable(id: id, name: missing))
+                    } else if DenialText.isPermissionDenial(text) {
+                        events.append(.toolDenied(id: id))
+                    }
+                }
+                return events
             }
         case "rate_limit_event":
             let info = object["rate_limit_info"] as? [String: Any] ?? [:]
@@ -112,7 +132,8 @@ enum ClaudeStreamParser {
             guard status != "allowed" else { return [] }
             return [.rateLimited(ChatRateLimit(status: status, resetsAt: (info["resetsAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }))]
         case "result":
-            return [.result(ChatTurnResult(
+            let denials = ((object["permission_denials"] as? [Any]) ?? []).compactMap { $0 as? [String: Any] }.map(denial)
+            let events: [ChatEvent] = [.result(ChatTurnResult(
                 sessionID: object["session_id"] as? String,
                 subtype: object["subtype"] as? String ?? "",
                 isError: object["is_error"] as? Bool ?? false,
@@ -122,11 +143,27 @@ enum ClaudeStreamParser {
                 durationMS: (object["duration_ms"] as? NSNumber)?.intValue,
                 costUSD: (object["total_cost_usd"] as? NSNumber)?.doubleValue,
                 terminalReason: object["terminal_reason"] as? String,
-                permissionDenials: (object["permission_denials"] as? [Any])?.count ?? 0
+                permissionDenials: (object["permission_denials"] as? [Any])?.count ?? 0,
+                denials: denials
             ))]
+            return denials.isEmpty ? events : events + [.permissionDenials(denials)]
         default:
             return []
         }
+    }
+
+    /// `{tool_name, tool_use_id, tool_input}` → rifiuto con il dettaglio utile.
+    static func denial(_ object: [String: Any]) -> ChatPermissionDenial {
+        let name = object["tool_name"] as? String ?? "?"
+        let input = object["tool_input"] as? [String: Any] ?? [:]
+        let detail: String
+        switch name {
+        case "Bash": detail = input["command"] as? String ?? ""
+        case "Write", "Edit", "MultiEdit", "Read": detail = input["file_path"] as? String ?? ""
+        case "NotebookEdit": detail = input["notebook_path"] as? String ?? ""
+        default: detail = name.hasPrefix("mcp__") ? name : ToolSummary.summary(name: name, input: input)
+        }
+        return ChatPermissionDenial(toolName: name, toolUseID: object["tool_use_id"] as? String ?? "", detail: detail)
     }
 
     private static func streamEvent(_ event: [String: Any]) -> [ChatEvent] {
@@ -192,16 +229,18 @@ enum ToolSummary {
         (path as NSString).abbreviatingWithTildeInPath
     }
 
+    /// Testo di un `tool_result` (stringa o blocchi di testo).
+    static func text(of content: Any?) -> String {
+        if let string = content as? String { return string }
+        if let blocks = content as? [Any] {
+            return blocks.compactMap { ($0 as? [String: Any])?["text"] as? String }.joined(separator: "\n")
+        }
+        return ""
+    }
+
     /// Prime righe del contenuto di un `tool_result` (stringa o blocchi di testo).
     static func preview(of content: Any?) -> String {
-        let text: String
-        if let string = content as? String {
-            text = string
-        } else if let blocks = content as? [Any] {
-            text = blocks.compactMap { ($0 as? [String: Any])?["text"] as? String }.joined(separator: "\n")
-        } else {
-            text = ""
-        }
+        let text = text(of: content)
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         var preview = lines.prefix(previewLines).joined(separator: "\n")
         if preview.count > previewCharacters { preview = String(preview.prefix(previewCharacters)) }
@@ -215,6 +254,25 @@ enum ToolSummary {
 
     static func truncate(_ text: String, to length: Int) -> String {
         text.count > length ? String(text.prefix(length - 1)) + "…" : text
+    }
+}
+
+/// Testi dei `tool_result` di un rifiuto (Claude Code 2.1.332, verificati a mano): «Claude
+/// requested permissions to write to … but you haven't granted it yet.», «… to use mcp__x__y,
+/// but you haven't granted it yet.», «This command requires approval», «touch in '…' needs
+/// approval…», «This Bash command contains multiple operations. The following part requires
+/// approval: …». Strumento inesistente: «No such tool available: X» (formato noto, non
+/// riprodotto: con lo strumento assente Claude di solito non lo chiama).
+enum DenialText {
+    static func isPermissionDenial(_ text: String) -> Bool {
+        let lowered = text.lowercased()
+        return ["haven't granted it yet", "requested permissions to", "requires approval", "needs approval"].contains { lowered.contains($0) }
+    }
+
+    static func unavailableTool(in text: String) -> String? {
+        guard let range = text.range(of: "No such tool available: ") else { return nil }
+        let name = text[range.upperBound...].prefix { !$0.isWhitespace && $0 != "<" }
+        return name.isEmpty ? nil : String(name)
     }
 }
 

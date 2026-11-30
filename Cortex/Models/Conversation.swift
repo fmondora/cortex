@@ -134,6 +134,8 @@ struct Conversation: Identifiable, Hashable, Sendable, Codable {
             var isError: Bool?
             /// Prime righe del risultato, troncate.
             var resultPreview: String?
+            /// Negato per i permessi o inesistente (riga «negato», non «errore»).
+            var denial: ChatPermissionDenial.Kind?
         }
 
         /// Messaggio di sistema rosso: errore del turno.
@@ -150,8 +152,10 @@ struct Conversation: Identifiable, Hashable, Sendable, Codable {
         var status: Status
         var tool: Tool?
         var failure: Failure?
+        /// Riquadro dei permessi negati nel turno (messaggio di sistema).
+        var permissionNotice: PermissionNotice?
 
-        init(id: UUID = UUID(), role: Role, text: String, date: Date, status: Status = .complete, tool: Tool? = nil, failure: Failure? = nil) {
+        init(id: UUID = UUID(), role: Role, text: String, date: Date, status: Status = .complete, tool: Tool? = nil, failure: Failure? = nil, permissionNotice: PermissionNotice? = nil) {
             self.id = id
             self.role = role
             self.text = text
@@ -159,6 +163,7 @@ struct Conversation: Identifiable, Hashable, Sendable, Codable {
             self.status = status
             self.tool = tool
             self.failure = failure
+            self.permissionNotice = permissionNotice
         }
 
         /// Anteprima di una riga per l'elenco.
@@ -179,6 +184,11 @@ struct Conversation: Identifiable, Hashable, Sendable, Codable {
     var updatedAt: Date
     var mode: ChatMode
     var workspace: ChatWorkspace
+    /// Permessi extra (Bash, server MCP del progetto, MCP): copiati dai predefiniti del progetto
+    /// alla creazione, poi indipendenti. Assenti nei file precedenti = tutto spento.
+    var permissions: ChatPermissions
+    /// Server MCP visti da Claude in questa chat (`system/init`): servono a «MCP: tutti».
+    var knownMCPServers: [String]
     /// Modello riportato da Claude nell'ultimo turno.
     var model: String?
     /// Cartella dell'ultimo turno: se cambia, il messaggio successivo lo dice a Claude.
@@ -192,6 +202,7 @@ struct Conversation: Identifiable, Hashable, Sendable, Codable {
         createdAt: Date = .now,
         mode: ChatMode = .readOnly,
         workspace: ChatWorkspace = .main,
+        permissions: ChatPermissions = .safe,
         messages: [Message] = []
     ) {
         self.id = id
@@ -203,13 +214,15 @@ struct Conversation: Identifiable, Hashable, Sendable, Codable {
         updatedAt = createdAt
         self.mode = mode
         self.workspace = workspace
+        self.permissions = permissions
+        knownMCPServers = []
         model = nil
         lastTurnDirectory = nil
         self.messages = messages
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, projectID, title, claudeSessionID, sessionStarted, createdAt, updatedAt, mode, workspace, model, lastTurnDirectory, messages
+        case id, projectID, title, claudeSessionID, sessionStarted, createdAt, updatedAt, mode, workspace, permissions, knownMCPServers, model, lastTurnDirectory, messages
     }
 
     /// Spazio di lavoro e modalità sono facoltativi (file scritti prima: cartella principale, sola lettura).
@@ -224,6 +237,8 @@ struct Conversation: Identifiable, Hashable, Sendable, Codable {
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
         mode = (try? container.decodeIfPresent(ChatMode.self, forKey: .mode)) ?? .readOnly
         workspace = try container.decodeIfPresent(ChatWorkspace.self, forKey: .workspace) ?? .main
+        permissions = (try? container.decodeIfPresent(ChatPermissions.self, forKey: .permissions)) ?? .safe
+        knownMCPServers = (try? container.decodeIfPresent([String].self, forKey: .knownMCPServers)) ?? []
         model = try container.decodeIfPresent(String.self, forKey: .model)
         lastTurnDirectory = try container.decodeIfPresent(String.self, forKey: .lastTurnDirectory)
         messages = try container.decodeIfPresent([Message].self, forKey: .messages) ?? []

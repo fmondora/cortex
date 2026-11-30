@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Impostazioni › Chat: modalità delle nuove chat (solo opzioni sicure), modello, argomenti extra.
+/// Impostazioni › Chat: modalità delle nuove chat (solo opzioni sicure), modello, argomenti
+/// extra, marcatore «◇», permessi predefiniti per progetto.
 struct ChatSettingsView: View {
     @Environment(AgentStore.self) private var agents
     @Environment(\.designTokens) private var tokens
@@ -8,10 +9,11 @@ struct ChatSettingsView: View {
     @State private var mode: ChatMode = .readOnly
     @State private var model = ""
     @State private var extraText = ""
+    @State private var hideEndMarker = false
     @State private var loaded = false
 
     private var draft: ChatSettings {
-        ChatSettings(defaultMode: mode, model: model.trimmingCharacters(in: .whitespaces), extraArguments: AgentProvider.parseArguments(extraText))
+        ChatSettings(defaultMode: mode, model: model.trimmingCharacters(in: .whitespaces), extraArguments: AgentProvider.parseArguments(extraText), hideEndMarker: hideEndMarker)
     }
 
     var body: some View {
@@ -42,6 +44,8 @@ struct ChatSettingsView: View {
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.separator))
                         .accessibilityLabel("Argomenti extra per Claude Code, uno per riga")
                 }
+                Toggle("Nascondi il marcatore «◇» di fine risposta", isOn: $hideEndMarker)
+                    .help("Claude chiude le risposte con «◇» perché lo chiede ~/.claude/CLAUDE.md: di default compare discreto accanto all'orario, mai nel testo")
                 ForEach(draft.issues, id: \.self) { issue in
                     Label(issue, systemImage: "exclamationmark.octagon.fill")
                         .foregroundStyle(tokens.colors.danger.style())
@@ -64,6 +68,7 @@ struct ChatSettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            ProjectPermissionDefaultsSection()
         }
         .formStyle(.grouped)
         .frame(width: 600)
@@ -76,5 +81,66 @@ struct ChatSettingsView: View {
         mode = settings.defaultMode
         model = settings.model
         extraText = AgentProvider.argumentsText(settings.extraArguments)
+        hideEndMarker = settings.hideEndMarker
+    }
+}
+
+/// «Permessi predefiniti del progetto»: copiati in ogni chat nuova del progetto scelto.
+private struct ProjectPermissionDefaultsSection: View {
+    @Environment(ProjectStore.self) private var projects
+    @Environment(ConversationStore.self) private var conversations
+    @Environment(\.designTokens) private var tokens
+
+    @State private var projectID: UUID?
+    @State private var draft = ChatPermissions.safe
+
+    private var saved: ChatPermissions {
+        projectID.map { conversations.permissionDefaults.permissions(for: $0) } ?? .safe
+    }
+
+    var body: some View {
+        Section {
+            if projects.projects.isEmpty {
+                Text("Nessun progetto: aggiungine uno dalla barra laterale.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker("Progetto", selection: $projectID) {
+                    ForEach(projects.projects) { project in
+                        Text(project.name).tag(Optional(project.id))
+                    }
+                }
+                ChatPermissionsEditor(permissions: $draft)
+                if let warning = conversations.permissionDefaults.warning {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(tokens.colors.warning.style())
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Button("Ripristina sicuri") { draft = .safe }
+                        .disabled(draft == .safe)
+                    Spacer()
+                    Button("Annulla modifiche") { draft = saved }
+                        .disabled(draft == saved)
+                    Button("Salva") {
+                        if let projectID { conversations.permissionDefaults.set(draft, for: projectID) }
+                    }
+                    .disabled(projectID == nil || draft == saved || !draft.issues.isEmpty)
+                    .help(draft.issues.isEmpty ? "Salva i predefiniti del progetto" : "Correggi prima le regole: \(draft.issues.joined(separator: " "))")
+                }
+            }
+        } header: {
+            Text("Permessi predefiniti del progetto")
+        } footer: {
+            Text("Una chat nuova copia i permessi del suo progetto al momento della creazione, poi è indipendente (si cambiano dal pulsante «Permessi» della chat). Con Bash la chat prende il blocco di scrittura della cartella come la modalità Modifica. Mai Bash(*) come regola né flag che saltano i permessi.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear {
+            if projectID == nil { projectID = projects.projects.first?.id }
+            draft = saved
+        }
+        .onChange(of: projectID) { draft = saved }
     }
 }

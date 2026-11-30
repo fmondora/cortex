@@ -62,12 +62,16 @@ struct ConversationDetailView: View {
                         emptyState(conversation)
                     }
                     ForEach(conversation.messages) { message in
-                        ChatMessageRow(
-                            message: message,
-                            isLastFailure: message.failure != nil && message.id == conversation.messages.last?.id && !isActive,
-                            retry: { Task { await store.retry(conversationID, project: project) } },
-                            newSession: { Task { await store.startNewSession(conversationID, project: project) } }
-                        )
+                        if let notice = message.permissionNotice {
+                            PermissionNoticeBox(messageID: message.id, notice: notice, conversation: conversation, project: project)
+                        } else {
+                            ChatMessageRow(
+                                message: message,
+                                isLastFailure: message.failure != nil && message.id == conversation.messages.last?.id && !isActive,
+                                retry: { Task { await store.retry(conversationID, project: project) } },
+                                newSession: { Task { await store.startNewSession(conversationID, project: project) } }
+                            )
+                        }
                     }
                     if isActive {
                         ChatActivityIndicator(conversation: conversation)
@@ -189,6 +193,7 @@ private struct ChatHeader: View {
     @Environment(SessionStore.self) private var sessions
     @Environment(NavigationModel.self) private var navigation
     @Environment(\.designTokens) private var tokens
+    @State private var showingPermissions = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -204,15 +209,33 @@ private struct ChatHeader: View {
     private var controls: some View {
         workspaceMenu
         modeMenu
+        permissionsButton
         lockLabel
     }
 
     private var details: some View {
-        Text(modelText)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .help("Modello e permission mode usati da Claude Code")
+        HStack(spacing: 6) {
+            PermissionBadges(permissions: conversation.permissions)
+            Text(modelText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help("Modello e permission mode usati da Claude Code")
+        }
+    }
+
+    private var permissionsButton: some View {
+        Button {
+            showingPermissions = true
+        } label: {
+            Label("Permessi", systemImage: conversation.permissions.hasExtras ? "key.fill" : "key")
+        }
+        .fixedSize()
+        .help("Permessi di questa chat: Bash, server MCP del progetto, strumenti MCP pre-approvati. Cambiarli ferma il turno in corso.")
+        .accessibilityLabel("Permessi della chat\(conversation.permissions.hasExtras ? ": " + conversation.permissions.summary : ": nessun permesso extra")")
+        .popover(isPresented: $showingPermissions, arrowEdge: .bottom) {
+            ChatPermissionsPopover(conversation: conversation, isPresented: $showingPermissions)
+        }
     }
 
     private var modelText: String {
@@ -306,11 +329,18 @@ private struct ChatHeader: View {
                 if conversation.mode.writes {
                     Button("Passa alla sola lettura") { store.setMode(.readOnly, for: conversation.id) }
                 }
+                if conversation.permissions.writes {
+                    Button("Spegni Bash") {
+                        var permissions = conversation.permissions
+                        permissions.bash = .off
+                        store.setPermissions(permissions, for: conversation.id)
+                    }
+                }
             } label: {
                 Label(holder.isAgentSession ? "In uso dalla sessione «\(holder.title)»" : "Scrittura: \(holder.title)", systemImage: "lock")
             }
             .fixedSize()
-            .help("La scrittura in questa cartella è occupata \(holder.byDescription). Se invii in modalità Modifica, il turno parte in sola lettura. Dal menu: vai a chi scrive o passa alla sola lettura.")
+            .help("La scrittura in questa cartella è occupata \(holder.byDescription). Se invii in modalità Modifica o con Bash, il turno parte in sola lettura, senza Bash. Dal menu: vai a chi scrive o passa alla sola lettura.")
             .accessibilityLabel("Scrittura occupata \(holder.byDescription)")
         case .none:
             Label("Libero", systemImage: "lock.open")
@@ -367,6 +397,7 @@ private struct ChatMessageRow: View {
     let newSession: () -> Void
 
     @Environment(\.designTokens) private var tokens
+    @Environment(AgentStore.self) private var agents
 
     var body: some View {
         switch message.role {
@@ -383,12 +414,15 @@ private struct ChatMessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
 
         case .assistant:
+            // Il «◇» finale (scritto da Claude) non sta nel corpo: va nel piede, a turno concluso.
+            // Anche durante lo streaming la riga isolata resta fuori dal corpo: niente salti.
+            let split = ChatEndMarker.split(message.text)
             VStack(alignment: .leading, spacing: 6) {
                 // Durante lo streaming gli aggiornamenti arrivano al più ~30 volte al secondo.
-                ForEach(Array(MarkdownBlockParser.parse(message.text).enumerated()), id: \.offset) { _, block in
+                ForEach(Array(MarkdownBlockParser.parse(split.body).enumerated()), id: \.offset) { _, block in
                     MarkdownBlockView(block: block)
                 }
-                caption
+                caption(endMarker: split.hasMarker && message.status != .streaming && !agents.chatSettings.hideEndMarker)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -413,16 +447,26 @@ private struct ChatMessageRow: View {
         }
     }
 
-    private var caption: some View {
+    private var caption: some View { caption(endMarker: false) }
+
+    private func caption(endMarker: Bool) -> some View {
         let status: String? = switch message.status {
         case .streaming: "in scrittura"
         case .interrupted: "interrotto"
         case .error: "errore"
         case .complete: nil
         }
-        return Text([message.role.label, DateText.time(message.date), status].compactMap { $0 }.joined(separator: " · "))
-            .font(.caption2)
-            .foregroundStyle(message.status == .interrupted ? AnyShapeStyle(tokens.colors.warning.style()) : AnyShapeStyle(.secondary))
+        return HStack(spacing: 4) {
+            Text([message.role.label, DateText.time(message.date), status].compactMap { $0 }.joined(separator: " · "))
+            if endMarker {
+                Text(ChatEndMarker.glyph)
+                    .foregroundStyle(.tertiary)
+                    .help("Marcatore di fine risposta inserito da Claude (da ~/.claude/CLAUDE.md)")
+                    .accessibilityLabel("Marcatore di fine risposta")
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(message.status == .interrupted ? AnyShapeStyle(tokens.colors.warning.style()) : AnyShapeStyle(.secondary))
     }
 }
 
@@ -469,6 +513,19 @@ private struct ToolRow: View {
 
     @ViewBuilder
     private var statusView: some View {
+        if let denial = tool?.denial {
+            Label(denial == .denied ? "negato" : "non disponibile", systemImage: "hand.raised.fill")
+                .labelStyle(.titleAndIcon)
+                .font(.caption2)
+                .foregroundStyle(tokens.colors.warning.style())
+                .help(denial == .denied ? "Claude Code ha negato lo strumento: manca il permesso" : "Lo strumento non esiste in questa sessione")
+        } else {
+            plainStatusView
+        }
+    }
+
+    @ViewBuilder
+    private var plainStatusView: some View {
         switch message.status {
         case .streaming: ProgressView().controlSize(.mini)
         case .complete: Image(systemName: "checkmark").foregroundStyle(tokens.colors.success.style()).font(.caption2)
@@ -478,7 +535,8 @@ private struct ToolRow: View {
     }
 
     private var statusText: String {
-        switch message.status {
+        if let denial = tool?.denial { return denial == .denied ? "negato" : "non disponibile" }
+        return switch message.status {
         case .streaming: "in corso"
         case .complete: "ok"
         case .error: "errore"

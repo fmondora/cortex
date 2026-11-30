@@ -50,9 +50,45 @@ enum ChatTranscript {
             messages[index].status = isError ? .error : .complete
             return true
 
-        case .sessionStarted, .rateLimited, .result:
+        case .toolDenied(let id):
+            return markDenied(id, kind: .denied, in: &messages)
+
+        case .toolUnavailable(let id, _):
+            return markDenied(id, kind: .unavailable, in: &messages)
+
+        case .permissionDenials(let denials):
+            // Riconcilia per tool_use_id: la riga dello strumento diventa «negato».
+            var changed = false
+            for denial in denials where !denial.toolUseID.isEmpty {
+                if markDenied(denial.toolUseID, kind: denial.kind, in: &messages) { changed = true }
+            }
+            return changed
+
+        case .sessionStarted, .mcpServers, .rateLimited, .result:
             return false
         }
+    }
+
+    private static func markDenied(_ id: String, kind: ChatPermissionDenial.Kind, in messages: inout [Conversation.Message]) -> Bool {
+        guard let index = toolIndex(id, in: messages) else { return false }
+        if messages[index].tool?.denial == .unavailable, kind == .denied { return false }
+        messages[index].tool?.denial = kind
+        messages[index].tool?.isError = true
+        messages[index].status = .error
+        return true
+    }
+
+    /// Rifiuti del turno: quelli del `result` più gli strumenti inesistenti visti nelle righe
+    /// strumento nuove, una volta ciascuno.
+    static func denials(result: [ChatPermissionDenial], newMessages: [Conversation.Message]) -> [ChatPermissionDenial] {
+        var denials: [ChatPermissionDenial] = []
+        var seen = Set<String>()
+        for denial in result where seen.insert(denial.id).inserted { denials.append(denial) }
+        for message in newMessages {
+            guard let tool = message.tool, tool.denial == .unavailable, seen.insert(tool.id).inserted else { continue }
+            denials.append(ChatPermissionDenial(toolName: tool.name, toolUseID: tool.id, detail: tool.name, kind: .unavailable))
+        }
+        return denials
     }
 
     /// A fine turno: ciò che era ancora in corso diventa completo (o interrotto).
@@ -88,6 +124,8 @@ final class ConversationStore {
     var lastError: String?
 
     let editLock: WorkspaceEditLock
+    /// Permessi predefiniti per progetto (`chat-permissions.json` accanto alle conversazioni).
+    let permissionDefaults: ChatPermissionDefaults
     @ObservationIgnored let directory: URL
     @ObservationIgnored private let agents: AgentStore?
     @ObservationIgnored private let sessions: SessionStore?
@@ -121,6 +159,7 @@ final class ConversationStore {
         flushInterval: Duration = .milliseconds(33)
     ) {
         self.directory = directory.appendingPathComponent("conversations", isDirectory: true)
+        permissionDefaults = ChatPermissionDefaults(directory: directory)
         self.agents = agents
         self.sessions = sessions
         self.editLock = editLock ?? WorkspaceEditLock(sessions: sessions)
@@ -166,6 +205,31 @@ final class ConversationStore {
             .filter { $0.status != .completed && FileManager.default.fileExists(atPath: $0.worktreePath) }
             .map(ChatWorkspace.session)
         return [.main] + worktrees
+    }
+
+    /// Server MCP noti per «MCP: tutti»: visti da Claude in questa chat o nelle altre del
+    /// progetto, più quelli del `.mcp.json` dello spazio di lavoro se le impostazioni del
+    /// progetto sono caricate.
+    func knownMCPServers(for conversation: Conversation, directory: String) -> [String] {
+        var servers = conversation.knownMCPServers
+        for other in conversationsByProject[conversation.projectID] ?? [] where other.id != conversation.id {
+            servers += other.knownMCPServers
+        }
+        if conversation.permissions.projectServers { servers += ChatPermissionRule.projectMCPServers(in: directory) }
+        var seen = Set<String>()
+        return servers.filter { seen.insert($0).inserted }
+    }
+
+    /// Proposte per i rifiuti di un riquadro, dallo stato attuale della chat.
+    func suggestions(for notice: PermissionNotice, in conversation: Conversation, project: Project) -> [ChatPermissionSuggestion] {
+        let directory = workingPath(of: conversation, project: project)
+        // Il disco (.mcp.json) si legge solo se serve: il riquadro si ridisegna spesso.
+        let hasMCP = notice.denials.contains { $0.toolName.hasPrefix("mcp__") }
+        let known = hasMCP ? knownMCPServers(for: conversation, directory: directory) : []
+        let declared = notice.denials.contains { $0.kind == .unavailable } ? ChatPermissionRule.projectMCPServers(in: directory) : []
+        return notice.denials.map {
+            ChatPermissionAdvisor.suggestion(for: $0, permissions: conversation.permissions, mode: conversation.mode, knownServers: known, projectServersDeclared: declared)
+        }
     }
 
     /// Detentore del blocco di scrittura dello spazio della conversazione.
@@ -255,7 +319,10 @@ final class ConversationStore {
         ensureLoaded(project.id)
         var mode = agents?.chatSettings.defaultMode ?? .readOnly
         if mode.writes && workspace.isMain { mode = .readOnly }
-        let conversation = Conversation(projectID: project.id, title: Conversation.defaultTitle, mode: mode, workspace: workspace)
+        let conversation = Conversation(
+            projectID: project.id, title: Conversation.defaultTitle, mode: mode, workspace: workspace,
+            permissions: permissionDefaults.permissions(for: project.id)
+        )
         conversationsByProject[project.id, default: []].append(conversation)
         save(project.id)
         return conversation
@@ -297,10 +364,121 @@ final class ConversationStore {
         return true
     }
 
+    /// Cambia i permessi extra (Bash, server MCP del progetto, MCP). Come modalità e spazio: un
+    /// turno in corso viene fermato. Bash completo e le impostazioni del progetto richiedono la
+    /// conferma nell'interfaccia; regole non valide non si salvano.
+    /// - Returns: i problemi (vuoto = salvati).
+    @discardableResult
+    func setPermissions(_ permissions: ChatPermissions, for id: UUID) -> [String] {
+        let issues = permissions.issues
+        guard issues.isEmpty else { return issues }
+        guard let conversation = conversation(id: id), conversation.permissions != permissions else { return [] }
+        runners[id]?.stop()
+        if !activeTurns.contains(id) { editLock.release(chatID: id) }
+        mutate(id) {
+            $0.permissions = permissions
+            let summary = permissions.hasExtras ? permissions.summary : "nessun permesso extra"
+            $0.messages.append(.init(role: .system, text: "Permessi della chat: \(summary).", date: .now))
+            $0.updatedAt = .now
+        }
+        return []
+    }
+
+    /// «Usa i predefiniti del progetto».
+    @discardableResult
+    func applyProjectDefaults(to id: UUID) -> [String] {
+        guard let conversation = conversation(id: id) else { return [] }
+        return setPermissions(permissionDefaults.permissions(for: conversation.projectID), for: id)
+    }
+
+    /// Cosa si può consentire da un riquadro dei rifiuti.
+    enum PermissionGrant: Hashable, Sendable {
+        case rule(String)
+        case projectServers
+        case editMode
+
+        var label: String {
+            switch self {
+            case .rule(let rule): rule
+            case .projectServers: "Server MCP del progetto"
+            case .editMode: "Modifica"
+            }
+        }
+    }
+
+    /// «Consenti …»: aggiunge le regole (e/o le impostazioni del progetto, la modalità Modifica)
+    /// alla chat e, con `inProject`, ai predefiniti del progetto. Le conferme (Bash, server del
+    /// progetto, scrittura sulla cartella principale) le chiede l'interfaccia prima.
+    /// - Returns: i problemi (vuoto = aggiunti).
+    @discardableResult
+    func grant(_ grants: [PermissionGrant], notice messageID: UUID, in id: UUID, inProject: Bool = false) -> [String] {
+        guard let conversation = conversation(id: id), !grants.isEmpty else { return [] }
+        var permissions = conversation.permissions
+        var rules: [String] = []
+        for grant in grants {
+            switch grant {
+            case .rule(let rule):
+                let rule = rule.trimmingCharacters(in: .whitespaces)
+                if let issue = ChatPermissionRule.issue(rule) { return ["\(rule): \(issue)"] }
+                rules.append(rule)
+                permissions = permissions.adding(rule)
+            case .projectServers:
+                permissions.projectServers = true
+            case .editMode:
+                break
+            }
+        }
+        let issues = permissions.issues
+        guard issues.isEmpty else { return issues }
+        runners[id]?.stop()
+        if !activeTurns.contains(id) { editLock.release(chatID: id) }
+        mutate(id) {
+            $0.permissions = permissions
+            if grants.contains(.editMode) { $0.mode = .edit }
+            if let index = $0.messages.firstIndex(where: { $0.id == messageID }), $0.messages[index].permissionNotice != nil {
+                $0.messages[index].permissionNotice?.state = .allowed
+                for grant in grants where !($0.messages[index].permissionNotice?.added.contains(grant.label) ?? true) {
+                    $0.messages[index].permissionNotice?.added.append(grant.label)
+                }
+            }
+            $0.updatedAt = .now
+        }
+        if inProject {
+            permissionDefaults.add(rules: rules, projectServers: grants.contains(.projectServers), for: conversation.projectID)
+        }
+        return []
+    }
+
+    /// «Ignora».
+    func dismissNotice(_ messageID: UUID, in id: UUID) {
+        mutate(id) {
+            guard let index = $0.messages.firstIndex(where: { $0.id == messageID }) else { return }
+            $0.messages[index].permissionNotice?.state = .dismissed
+        }
+    }
+
+    /// «Rimanda l'ultimo messaggio» dopo aver consentito: stessa conversazione (`--resume`), il
+    /// messaggio non si ripete nella cronologia, una nota di sistema dice cosa è stato aggiunto.
+    func resendAfterGrant(notice messageID: UUID, in id: UUID, project: Project) async {
+        guard !activeTurns.contains(id), let conversation = conversation(id: id),
+              let prompt = conversation.lastUserMessage?.text,
+              let notice = conversation.messages.first(where: { $0.id == messageID })?.permissionNotice,
+              notice.state == .allowed
+        else { return }
+        let added = notice.added.joined(separator: ", ")
+        mutate(id) {
+            if let index = $0.messages.firstIndex(where: { $0.id == messageID }) { $0.messages[index].permissionNotice?.state = .resent }
+            $0.messages.append(.init(role: .system, text: "Permesso aggiunto: \(added). Rimando l'ultimo messaggio.", date: .now))
+            $0.updatedAt = .now
+        }
+        validateWorkspace(id)
+        await launch(id, prompt: "[Nota di Cortex: permessi aggiunti in questa chat: \(added). Riprova la richiesta.]\n\n" + prompt, project: project)
+    }
+
     /// Cambia spazio di lavoro, anche a metà conversazione: la sessione di Claude continua
     /// (`--resume` funziona da un'altra cartella; verificato con Claude Code 2.1.332) e il
     /// messaggio successivo dice a Claude la nuova cartella. La scrittura non passa da uno
-    /// spazio all'altro: si torna in sola lettura.
+    /// spazio all'altro: si torna in sola lettura e Bash si spegne (le regole restano).
     func setWorkspace(_ workspace: ChatWorkspace, for id: UUID) {
         guard let conversation = conversation(id: id), conversation.workspace != workspace else { return }
         runners[id]?.stop()
@@ -308,7 +486,9 @@ final class ConversationStore {
         mutate(id) {
             $0.workspace = workspace
             if $0.mode.writes { $0.mode = .readOnly }
-            $0.messages.append(.init(role: .system, text: "Spazio di lavoro: \(Self.workspaceDescription(workspace)). Claude continua la stessa conversazione.", date: .now))
+            let bash = $0.permissions.writes ? " Bash è stato spento (le regole restano)." : ""
+            $0.permissions.bash = .off
+            $0.messages.append(.init(role: .system, text: "Spazio di lavoro: \(Self.workspaceDescription(workspace)). Claude continua la stessa conversazione.\(bash)", date: .now))
             $0.updatedAt = .now
         }
     }
@@ -334,6 +514,7 @@ final class ConversationStore {
             $0.messages.append(.init(role: .system, text: "Il worktree «\($0.workspace.title ?? "sessione")» non esiste più: la chat torna alla cartella principale, in sola lettura.", date: .now))
             $0.workspace = .main
             if $0.mode.writes { $0.mode = .readOnly }
+            $0.permissions.bash = .off
         }
     }
 
@@ -445,11 +626,15 @@ final class ConversationStore {
             return
         }
 
-        // Scrittura: solo col blocco; occupato → questo turno in sola lettura.
-        if mode.writes, let holder = editLock.acquire(path: directory, chatID: id, title: current.title) {
-            mode = .readOnly
+        // Scrittura (Modifica o Bash): solo col blocco; occupato → questo turno in sola lettura,
+        // senza Bash.
+        var permissions = current.permissions
+        if mode.writes || permissions.writes, let holder = editLock.acquire(path: directory, chatID: id, title: current.title) {
+            let withoutBash = permissions.writes ? ", senza Bash" : ""
+            if mode.writes { mode = .readOnly }
+            permissions.bash = .off
             mutate(id) {
-                $0.messages.append(.init(role: .system, text: "La scrittura in questa cartella è occupata \(holder.byDescription): questo turno parte in sola lettura.", date: .now))
+                $0.messages.append(.init(role: .system, text: "La scrittura in questa cartella è occupata \(holder.byDescription): questo turno parte in sola lettura\(withoutBash).", date: .now))
             }
         }
 
@@ -461,7 +646,10 @@ final class ConversationStore {
         }
         let command: AgentCommand
         do {
-            let arguments = try ChatInvocation.arguments(prompt: message, sessionID: sessionID, resume: resume, mode: mode, settings: agents.chatSettings)
+            let arguments = try ChatInvocation.arguments(
+                prompt: message, sessionID: sessionID, resume: resume, mode: mode, permissions: permissions,
+                knownMCPServers: knownMCPServers(for: current, directory: directory), settings: agents.chatSettings
+            )
             command = try agents.chatCommand(arguments: arguments, workingDirectory: URL(fileURLWithPath: directory, isDirectory: true))
         } catch let error as AgentStore.LaunchError {
             if case .unavailable = error, agents.detection(for: .claude)?.isAvailable != true {
@@ -487,7 +675,7 @@ final class ConversationStore {
             $0.claudeSessionID = sessionID
             $0.updatedAt = .now
         }
-        let turn = TurnContext(directory: directory)
+        let turn = TurnContext(directory: directory, previousMessages: Set((self.conversation(id: id)?.messages ?? []).map(\.id)))
         Task { [weak self] in
             for await item in runner.items {
                 self?.handle(item, for: id, turn: turn)
@@ -501,7 +689,12 @@ final class ConversationStore {
 
     private final class TurnContext {
         let directory: String
-        init(directory: String) { self.directory = directory }
+        /// Messaggi che c'erano prima del turno (per i rifiuti del turno).
+        let previousMessages: Set<UUID>
+        init(directory: String, previousMessages: Set<UUID>) {
+            self.directory = directory
+            self.previousMessages = previousMessages
+        }
     }
 
     private static func normalized(_ path: String) -> String {
@@ -533,6 +726,10 @@ final class ConversationStore {
         case .result(let result):
             if let sessionID = result.sessionID, !result.isError {
                 mutate(id, save: false) { $0.claudeSessionID = sessionID }
+            }
+        case .mcpServers(let servers):
+            mutate(id, save: false) { conversation in
+                for server in servers where !conversation.knownMCPServers.contains(server) { conversation.knownMCPServers.append(server) }
             }
         default:
             var completed = false
@@ -574,9 +771,16 @@ final class ConversationStore {
             }
             if let failure = end.failure {
                 $0.messages.append(.init(role: .system, text: failure.lines.joined(separator: "\n"), date: .now, status: .error, failure: failure))
-            } else if let result = end.result, result.permissionDenials > 0 {
-                let count = result.permissionDenials == 1 ? "un'azione" : "\(result.permissionDenials) azioni"
-                $0.messages.append(.init(role: .system, text: "Permessi negati per \(count): in questa modalità Claude non può modificare i file.", date: .now))
+            } else if !end.wasStopped {
+                let newMessages = $0.messages.filter { !turn.previousMessages.contains($0.id) }
+                let denials = ChatTranscript.denials(result: end.result?.denials ?? [], newMessages: newMessages)
+                if !denials.isEmpty {
+                    let names = denials.map(\.title).joined(separator: ", ")
+                    $0.messages.append(.init(
+                        role: .system, text: "Permessi negati: Claude non ha potuto usare \(names).", date: .now,
+                        permissionNotice: PermissionNotice(denials: denials)
+                    ))
+                }
             }
             $0.lastTurnDirectory = turn.directory
             // L'id era già stato usato (la sessione esiste per Claude): d'ora in poi --resume.

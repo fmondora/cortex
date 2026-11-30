@@ -149,6 +149,12 @@ private struct ConversationRow: View {
                 Label(conversation.workspace.label, systemImage: conversation.workspace.isMain ? "folder" : "arrow.triangle.branch")
                     .lineLimit(1)
                 Label(conversation.mode.shortLabel, systemImage: conversation.mode.systemImage)
+                if conversation.permissions.hasExtras {
+                    Image(systemName: conversation.permissions.bash == .full ? "exclamationmark.octagon.fill" : "key.fill")
+                        .foregroundStyle(conversation.permissions.bash == .full ? AnyShapeStyle(tokens.colors.danger.style()) : AnyShapeStyle(.secondary))
+                        .help("Permessi extra: \(conversation.permissions.summary)")
+                        .accessibilityLabel("Permessi extra: \(conversation.permissions.summary)")
+                }
                 if writing {
                     Text("Scrittura")
                         .font(.caption2.weight(.semibold))
@@ -164,6 +170,6 @@ private struct ConversationRow: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(conversation.title), \(conversation.workspace.label), \(conversation.mode.label)\(active ? ", in corso" : "")\(writing ? ", scrittura attiva" : "")")
+        .accessibilityLabel("\(conversation.title), \(conversation.workspace.label), \(conversation.mode.label)\(conversation.permissions.hasExtras ? ", permessi extra: " + conversation.permissions.summary : "")\(active ? ", in corso" : "")\(writing ? ", scrittura attiva" : "")")
     }
 }

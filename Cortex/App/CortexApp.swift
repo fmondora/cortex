@@ -84,6 +84,8 @@ struct CortexApp: App {
             SettingsView()
                 .environment(themeStore)
                 .environment(agentStore)
+                .environment(projectStore)
+                .environment(conversationStore)
                 .environment(\.designTokens, themeStore.appTheme)
         }
     }

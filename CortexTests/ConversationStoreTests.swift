@@ -73,6 +73,79 @@ enum FakeClaude {
       *permesso*)
         init; full "Non posso scrivere."
         printf '{"type":"result","subtype":"success","is_error":false,"result":"no","session_id":"%s","permission_denials":[{"tool_name":"Write"}]}\n' "$sid" ;;
+      *resume-vero*)
+        if [ $resume = 1 ]; then
+          echo "\#(ClaudeFailureSamples.resumeMissingStderr)" | sed "s/__SID__/$sid/g" >&2
+          printf '%s\n' '\#(ClaudeFailureSamples.resumeMissingResult)' | sed "s/__SID__/$sid/g"
+          exit 1
+        fi
+        init; full "ripresa"; result ;;
+      *sessione-in-uso*)
+        echo "\#(ClaudeFailureSamples.sessionInUseStderr)" | sed "s/__SID__/$sid/g" >&2
+        exit 1 ;;
+      *non-autenticato*)
+        cat <<'CAMPIONE' | sed "s/__SID__/$sid/g"
+    \#(ClaudeFailureSamples.notLoggedIn.joined(separator: "\n"))
+    CAMPIONE
+        exit 1 ;;
+      *limite-uso*)
+        init
+        printf '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1796024400}}\n'
+        printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Usage limit reached"}]},"parent_tool_use_id":null,"error":"rate_limit","is_api_error_message":true}\n'
+        printf '{"type":"result","subtype":"success","is_error":true,"result":"Usage limit reached","session_id":"%s","permission_denials":[]}\n' "$sid"
+        exit 1 ;;
+      *solo-stderr*)
+        echo "error: unknown option '--qualcosa'" >&2
+        echo "Usa claude --help" >&2
+        exit 2 ;;
+      *senza-result*)
+        init; delta "Metà"
+        exit 3 ;;
+      *segnale-esterno*)
+        init; delta "Aspetto"
+        echo pronto > "$dir/pronto-$sid.txt"
+        exec /bin/sleep 60 ;;
+      *malformate*)
+        init
+        printf '{"type":"assistant", rotto\n'
+        printf '{"type":"novita_sconosciuta","x":1}\n'
+        printf '{"type":"altra_novita"}\n'
+        printf '{non json}\n'
+        printf '{"type":"stream_event","event":{"type":"evento_futuro"},"parent_tool_use_id":null}\n'
+        full "Ok."; result ;;
+      *cartella-ls*)
+        ls -1 > "$dir/ls-$sid.txt"
+        init; full "Visto."; result ;;
+      *isola*)
+        r() { /bin/sleep "0.0$(( (RANDOM % 6) + 1 ))"; }
+        r; init
+        r; delta "[$sid:1]"
+        r; delta "[$sid:2]"
+        r; printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t-%s","name":"Bash","input":{"command":"echo %s"}}]},"parent_tool_use_id":null}\n' "$sid" "$sid"
+        r; printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t-%s","content":"This command requires approval","is_error":true}]},"parent_tool_use_id":null}\n' "$sid"
+        r; full "[$sid:1][$sid:2]"
+        r; printf '{"type":"result","subtype":"success","is_error":false,"result":"no","session_id":"%s","permission_denials":[{"tool_name":"Bash","tool_use_id":"t-%s","tool_input":{"command":"echo %s"}}]}\n' "$sid" "$sid" "$sid" ;;
+      *lento*)
+        init
+        for i in 1 2 3 4 5; do delta "y"; done
+        : > "$dir/fase1-$sid"
+        while [ ! -f "$dir/via-$sid" ]; do /bin/sleep 0.02; done
+        for i in 1 2 3 4 5; do delta "z"; done
+        : > "$dir/fase2-$sid"
+        while [ ! -f "$dir/fine-$sid" ]; do /bin/sleep 0.02; done
+        full "yyyyyzzzzz"; result ;;
+      *nega-echo*)
+        allowed=0; prev=""
+        for a in "$@"; do
+          if [ "$prev" = "--allowedTools" ]; then case "$a" in *"Bash(echo:*)"*) allowed=1 ;; esac; fi
+          prev="$a"
+        done
+        init
+        if [ $allowed = 1 ]; then full "Eseguito."; result; exit 0; fi
+        printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"te","name":"Bash","input":{"command":"echo ciao"}}]},"parent_tool_use_id":null}\n'
+        printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"te","content":"This command requires approval","is_error":true}]},"parent_tool_use_id":null}\n'
+        full "Non ho potuto."
+        printf '{"type":"result","subtype":"success","is_error":false,"result":"no","session_id":"%s","permission_denials":[{"tool_name":"Bash","tool_use_id":"te","tool_input":{"command":"echo ciao"}}]}\n' "$sid" ;;
       *)
         init
         printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796024400}}\n'
@@ -102,7 +175,7 @@ final class ChatFixture {
     let sessions: SessionStore?
     let store: ConversationStore
 
-    init(sessions: SessionStore? = nil, agents existing: AgentStore? = nil, project existingProject: Project? = nil, killTimeout: Duration = .seconds(5)) async throws {
+    init(sessions: SessionStore? = nil, agents existing: AgentStore? = nil, project existingProject: Project? = nil, killTimeout: Duration = .seconds(5), timer: ChatTimer = .continuous) async throws {
         temp = try TemporaryDirectory()
         support = temp.url.appendingPathComponent("support", isDirectory: true)
         output = try temp.makeDirectory("uscita")
@@ -116,7 +189,7 @@ final class ChatFixture {
         #expect(agents.detection(for: .claude)?.path == script.path)
         project = try existingProject ?? Project(folder: temp.makeDirectory("progetto"))
         self.sessions = sessions
-        store = ConversationStore(directory: support, agents: agents, sessions: sessions, killTimeout: killTimeout, drainTimeout: .milliseconds(500))
+        store = ConversationStore(directory: support, agents: agents, sessions: sessions, killTimeout: killTimeout, drainTimeout: .milliseconds(500), timer: timer)
         sessions?.editLock = store.editLock
     }
 
@@ -438,8 +511,8 @@ struct ConversationPersistenceTests {
         let conversation = store.create(in: fixture.project)
         try await start(store, "ciao", in: conversation.id, project: fixture.project)
         try await waitForTurn(store, conversation.id)
-        let url = store.fileURL(for: fixture.project.id)
-        #expect(url.path.hasSuffix("support/conversations/\(fixture.project.id.uuidString).json"))
+        let url = try #require(store.chatFileURL(conversation.id))
+        #expect(url.path.hasSuffix("support/conversations/\(fixture.project.id.uuidString)/\(conversation.id.uuidString).json"))
         let json = try String(contentsOf: url, encoding: .utf8)
         #expect(json.contains(#""version" : 1"#))
         #expect(json.contains(#""mode" : "readOnly""#))
@@ -480,7 +553,8 @@ struct ConversationPersistenceTests {
     @Test func corruptFileIsSetAsideNotLost() async throws {
         let fixture = try await ChatFixture()
         let store = fixture.store
-        let url = store.fileURL(for: fixture.project.id)
+        // Il file unico dei round precedenti, illeggibile: messo da parte alla migrazione.
+        let url = store.legacyFileURL(for: fixture.project.id)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{ non è json".utf8).write(to: url)
         store.ensureLoaded(fixture.project.id)
@@ -492,15 +566,16 @@ struct ConversationPersistenceTests {
         #expect(backups.count == 1)
         let saved = try String(contentsOf: url.deletingLastPathComponent().appendingPathComponent(backups[0]), encoding: .utf8)
         #expect(saved == "{ non è json")
-        // Si riparte vuoti e si può scrivere.
-        store.create(in: fixture.project)
-        #expect(FileManager.default.fileExists(atPath: url.path))
+        // Si riparte vuoti e si può scrivere (nel nuovo layout, mai nel file unico).
+        let created = store.create(in: fixture.project)
+        #expect(FileManager.default.fileExists(atPath: try #require(store.chatFileURL(created.id)).path))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
     @Test func newerVersionIsSetAsideNotOverwritten() async throws {
         let fixture = try await ChatFixture()
         let store = fixture.store
-        let url = store.fileURL(for: fixture.project.id)
+        let url = store.legacyFileURL(for: fixture.project.id)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let future = #"{"version":99,"projectID":"\#(fixture.project.id.uuidString)","conversations":[],"novità":true}"#
         try Data(future.utf8).write(to: url)
@@ -513,7 +588,7 @@ struct ConversationPersistenceTests {
 
     @Test func filesWithoutWorkspaceAndModeLoadAsMainFolderReadOnly() async throws {
         let fixture = try await ChatFixture()
-        let url = fixture.store.fileURL(for: fixture.project.id)
+        let url = fixture.store.legacyFileURL(for: fixture.project.id)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let id = UUID()
         let old = #"{"version":1,"projectID":"\#(fixture.project.id.uuidString)","conversations":[{"id":"\#(id.uuidString)","projectID":"\#(fixture.project.id.uuidString)","title":"Vecchia","createdAt":"2026-11-29T10:00:00Z","messages":[{"id":"\#(UUID().uuidString)","role":"assistant","text":"a metà","date":"2026-11-29T10:00:01Z","status":"streaming"}]}]}"#

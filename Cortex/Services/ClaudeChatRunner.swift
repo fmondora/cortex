@@ -13,12 +13,19 @@ struct ChatSettings: Codable, Hashable, Sendable {
     var extraArguments: [String] = []
     /// Nasconde il marcatore «◇» di fine risposta (di default discreto nel piede della bolla).
     var hideEndMarker = false
+    /// Secondi senza eventi dallo stream dopo cui il turno mostra «Nessuna risposta da …» (non
+    /// uccide nulla: l'utente sceglie «Ferma» o «Continua ad aspettare»).
+    var inactivityTimeout: Int = ChatSettings.defaultInactivityTimeout
 
-    init(defaultMode: ChatMode = .readOnly, model: String = "", extraArguments: [String] = [], hideEndMarker: Bool = false) {
+    static let defaultInactivityTimeout = 120
+    static let inactivityRange = 30...3_600
+
+    init(defaultMode: ChatMode = .readOnly, model: String = "", extraArguments: [String] = [], hideEndMarker: Bool = false, inactivityTimeout: Int = ChatSettings.defaultInactivityTimeout) {
         self.defaultMode = defaultMode
         self.model = model
         self.extraArguments = extraArguments
         self.hideEndMarker = hideEndMarker
+        self.inactivityTimeout = inactivityTimeout
     }
 
     init(from decoder: Decoder) throws {
@@ -27,9 +34,16 @@ struct ChatSettings: Codable, Hashable, Sendable {
         model = try container.decodeIfPresent(String.self, forKey: .model) ?? ""
         extraArguments = try container.decodeIfPresent([String].self, forKey: .extraArguments) ?? []
         hideEndMarker = try container.decodeIfPresent(Bool.self, forKey: .hideEndMarker) ?? false
+        let timeout = (try? container.decodeIfPresent(Int.self, forKey: .inactivityTimeout)) ?? Self.defaultInactivityTimeout
+        inactivityTimeout = Self.inactivityRange.contains(timeout) ? timeout : Self.defaultInactivityTimeout
     }
 
-    private enum CodingKeys: String, CodingKey { case defaultMode, model, extraArguments, hideEndMarker }
+    private enum CodingKeys: String, CodingKey { case defaultMode, model, extraArguments, hideEndMarker, inactivityTimeout }
+
+    /// «2 min», «90 s».
+    static func durationText(seconds: Int) -> String {
+        seconds % 60 == 0 ? "\(seconds / 60) min" : "\(seconds) s"
+    }
 
     /// Problemi che impediscono di salvare e di lanciare.
     var issues: [String] {
@@ -44,6 +58,9 @@ struct ChatSettings: Codable, Hashable, Sendable {
         }
         if model.contains(where: \.isWhitespace) || model.hasPrefix("-") {
             issues.append("Il modello deve essere un solo nome, senza spazi (es. sonnet, opus).")
+        }
+        if !Self.inactivityRange.contains(inactivityTimeout) {
+            issues.append("Il timeout di inattività va da \(Self.inactivityRange.lowerBound) a \(Self.inactivityRange.upperBound) secondi.")
         }
         return issues
     }
@@ -157,8 +174,18 @@ struct ChatRunEnd: Sendable, Equatable {
     /// Ultime righe d'uscita che non erano eventi JSON (messaggi d'errore della CLI).
     var plainLines: [String]
     var rateLimit: ChatRateLimit?
+    /// Ultime 20 righe non JSON (stderr: stdout e stderr sono la stessa pipe), per la diagnostica.
+    var stderrTail: [String] = []
+    /// È arrivato almeno un evento per la chat (`nil` = non si sa: fine costruita a mano).
+    var sawEvents: Bool?
+    /// Righe JSON malformate o di tipo sconosciuto, saltate.
+    var unrecognizedLines = 0
+    /// Codice di un `assistant` d'errore dell'API (`authentication_failed`, `rate_limit`…).
+    var apiError: String?
 
     static let failureLineCount = 12
+    /// Oltre questo numero di righe non riconosciute il turno lo segnala con un avviso.
+    static let unrecognizedWarningThreshold = 3
 
     var wasStopped: Bool { process.stopped }
 
@@ -183,14 +210,30 @@ struct ChatRunEnd: Sendable, Equatable {
             }
         }
         lines = Array(lines.suffix(Self.failureLineCount))
-        let kind = AgentFailureHint.claudeFailureKind(for: lines, rateLimit: rateLimit)
-        return .init(lines: lines, hint: AgentFailureHint.claudeHint(for: kind, rateLimit: rateLimit), kind: kind)
+        var kind = AgentFailureHint.claudeFailureKind(for: lines, rateLimit: rateLimit, apiError: apiError)
+        if kind == .generic, result == nil {
+            if sawEvents == false && !plainLines.isEmpty {
+                kind = .stderrOnly
+            } else if process.signal != nil {
+                kind = .signal
+            } else if let code = process.exitCode, code != 0, plainLines.isEmpty {
+                kind = .exitCode
+            }
+        }
+        var hint = AgentFailureHint.claudeHint(for: kind, rateLimit: rateLimit, exitCode: process.exitCode, signal: process.signal)
+        // Uscito con un codice d'errore e le sue righe, senza `result`: le righe sono l'errore,
+        // il suggerimento dice cosa fare.
+        if hint == nil, result == nil, let code = process.exitCode, code != 0 { hint = AgentFailureHint.claudeExitCode(code) }
+        return .init(lines: lines, hint: hint, kind: kind)
     }
 }
 
-/// Elemento dello stream di un turno: eventi in ordine, poi una sola fine.
+/// Elemento dello stream di un turno: eventi in ordine, poi una sola fine. `activity` = una riga
+/// senza eventi per la chat (hook, pensiero, JSON sconosciuto, stderr): conta per il timeout di
+/// inattività ma non cambia la cronologia.
 enum ChatStreamItem: Sendable, Equatable {
     case event(ChatEvent)
+    case activity
     case finished(ChatRunEnd)
 }
 
@@ -207,8 +250,12 @@ final class ClaudeChatRunner: Sendable {
         let continuation: AsyncStream<ChatStreamItem>.Continuation
         var buffer = LineBuffer()
         var plainLines: [String] = []
+        var stderrTail: [String] = []
         var result: ChatTurnResult?
         var rateLimit: ChatRateLimit?
+        var apiError: String?
+        var sawEvents = false
+        var unrecognized = 0
 
         init(continuation: AsyncStream<ChatStreamItem>.Continuation) {
             self.continuation = continuation
@@ -219,29 +266,49 @@ final class ClaudeChatRunner: Sendable {
         }
 
         func line(_ line: String) {
-            let events = ClaudeStreamParser.parse(line)
-            if events.isEmpty, !line.trimmingCharacters(in: .whitespaces).isEmpty, !line.hasPrefix("{") {
+            switch ClaudeStreamParser.classify(line) {
+            case .events(let events):
+                sawEvents = true
+                for event in events {
+                    switch event {
+                    case .result(let value): result = value
+                    case .rateLimited(let value): rateLimit = value
+                    case .apiError(let code, _): apiError = code
+                    default: break
+                    }
+                    continuation.yield(.event(event))
+                }
+            case .ignored:
+                // Hook, pensiero, eventi di servizio: attività, non risposta.
+                continuation.yield(.activity)
+            case .malformed, .unknown:
+                // Saltate senza crash; contate per l'avviso.
+                unrecognized += 1
+                continuation.yield(.activity)
+            case .plain:
                 plainLines.append(line)
                 if plainLines.count > ChatRunEnd.failureLineCount { plainLines.removeFirst() }
-            }
-            for event in events {
-                switch event {
-                case .result(let value): result = value
-                case .rateLimited(let value): rateLimit = value
-                default: break
-                }
-                continuation.yield(.event(event))
+                stderrTail.append(line)
+                if stderrTail.count > ChatRunDiagnostics.stderrLineCount { stderrTail.removeFirst() }
+                continuation.yield(.activity)
+            case .empty:
+                break
             }
         }
 
         func finish(_ outcome: AgentProcess.Outcome) {
             if let last = buffer.finish() { line(last) }
-            continuation.yield(.finished(ChatRunEnd(process: outcome, result: result, plainLines: plainLines, rateLimit: rateLimit)))
+            var end = ChatRunEnd(process: outcome, result: result, plainLines: plainLines, rateLimit: rateLimit)
+            end.stderrTail = stderrTail
+            end.sawEvents = sawEvents
+            end.unrecognizedLines = unrecognized
+            end.apiError = apiError
+            continuation.yield(.finished(end))
             continuation.finish()
         }
     }
 
-    init(command: AgentCommand, killTimeout: Duration = .seconds(5), drainTimeout: Duration = .seconds(2)) {
+    init(command: AgentCommand, killTimeout: Duration = ConversationStore.defaultKillTimeout, drainTimeout: Duration = .milliseconds(400)) {
         self.command = command
         let (stream, continuation) = AsyncStream.makeStream(of: ChatStreamItem.self)
         items = stream

@@ -33,14 +33,12 @@ final class ThemeStore {
     @ObservationIgnored let directory: URL
     @ObservationIgnored private let defaults: UserDefaults
 
-    /// ~/Library/Application Support/Cortex/Themes
+    /// ~/Library/Application Support/Cortex/Themes (o sotto `CORTEX_DATA_DIR`).
     nonisolated static var defaultDirectory: URL {
-        URL.applicationSupportDirectory
-            .appendingPathComponent("Cortex", isDirectory: true)
-            .appendingPathComponent("Themes", isDirectory: true)
+        CortexData.directory().appendingPathComponent("Themes", isDirectory: true)
     }
 
-    init(directory: URL = ThemeStore.defaultDirectory, defaults: UserDefaults = .standard, bundle: Bundle = .main) {
+    init(directory: URL = ThemeStore.defaultDirectory, defaults: UserDefaults = CortexData.defaults(), bundle: Bundle = .main) {
         self.directory = directory
         self.defaults = defaults
         appThemeID = defaults.string(forKey: Self.appThemeKey) ?? DesignTokens.system.id

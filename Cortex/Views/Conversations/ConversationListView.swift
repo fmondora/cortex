@@ -7,14 +7,19 @@ struct ConversationListView: View {
     @Environment(TerminalStore.self) private var terminalStore
     @Environment(NavigationModel.self) private var navigation
 
-    @State private var renaming: Conversation?
+    @State private var renaming: ChatSummary?
     @State private var renameText = ""
-    @State private var deleting: Conversation?
+    @State private var deleting: ChatSummary?
+    @State private var showArchived = false
     @State private var renamingTerminal: TerminalRecord?
     @State private var closingTerminal: TerminalRecord?
 
-    private var conversations: [Conversation] {
+    private var conversations: [ChatSummary] {
         conversationStore.conversations(for: project.id)
+    }
+
+    private var archived: [ChatSummary] {
+        conversationStore.archivedConversations(for: project.id)
     }
 
     private var terminals: [TerminalRecord] {
@@ -77,7 +82,7 @@ struct ConversationListView: View {
     private var content: some View {
         @Bindable var navigation = navigation
 
-        if conversations.isEmpty && terminals.isEmpty {
+        if conversations.isEmpty && archived.isEmpty && terminals.isEmpty {
             ContentUnavailableView {
                 Label("Nessuna conversazione", systemImage: "bubble.left.and.bubble.right")
             } description: {
@@ -108,25 +113,30 @@ struct ConversationListView: View {
                 }
                 Section {
                     ForEach(conversations) { conversation in
-                        ConversationRow(conversation: conversation, project: project)
+                        ConversationRow(conversation: conversation)
                             .tag(DetailItem.conversation(conversation.id))
-                            .contextMenu {
-                                Button("Rinomina…") {
-                                    renameText = conversation.title
-                                    renaming = conversation
-                                }
-                                Divider()
-                                Button("Elimina…", role: .destructive) { deleting = conversation }
-                            }
+                            .contextMenu { menu(for: conversation) }
                     }
                 } header: {
                     if !conversations.isEmpty { SectionHeader("Chat") }
                 } footer: {
                     warning
                 }
+                if !archived.isEmpty {
+                    Section(isExpanded: $showArchived) {
+                        ForEach(archived) { conversation in
+                            ConversationRow(conversation: conversation)
+                                .tag(DetailItem.conversation(conversation.id))
+                                .contextMenu { menu(for: conversation) }
+                        }
+                    } header: {
+                        SectionHeader("Archiviate (\(archived.count))")
+                            .help("Chat archiviate: restano qui finché non le ripristini o le elimini")
+                    }
+                }
             }
             .onDeleteCommand {
-                if case .conversation(let id) = navigation.detail, let conversation = conversationStore.conversation(id: id) {
+                if case .conversation(let id) = navigation.detail, let conversation = conversationStore.summary(id: id) {
                     deleting = conversation
                 }
                 if case .terminal(let id) = navigation.detail, let terminal = terminalStore.terminal(id: id) {
@@ -134,6 +144,26 @@ struct ConversationListView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func menu(for conversation: ChatSummary) -> some View {
+        Button("Rinomina…") {
+            renameText = conversation.title
+            renaming = conversation
+        }
+        if conversation.archived {
+            Button("Ripristina") { conversationStore.unarchive(conversation.id) }
+        } else {
+            Button("Archivia") { conversationStore.archive(conversation.id) }
+                .help(conversationStore.isActive(conversation.id) ? "Ferma il turno in corso e sposta la chat fra le archiviate" : "Sposta la chat fra le archiviate")
+        }
+        Button("Duplica come nuova chat") {
+            if let copy = conversationStore.duplicate(conversation.id) { navigation.detail = .conversation(copy.id) }
+        }
+        .help("Copia la storia visibile in una chat nuova: nuova sessione di Claude, il primo messaggio riceve un riassunto degli ultimi scambi")
+        Divider()
+        Button("Elimina…", role: .destructive) { deleting = conversation }
     }
 
     @ViewBuilder
@@ -160,7 +190,7 @@ struct ConversationListView: View {
         terminalStore.close(terminal.id)
     }
 
-    private func delete(_ conversation: Conversation) {
+    private func delete(_ conversation: ChatSummary) {
         if navigation.detail == .conversation(conversation.id) { navigation.detail = nil }
         conversationStore.delete(conversation.id)
     }
@@ -284,9 +314,10 @@ struct TerminalStatusBadge: View {
     }
 }
 
+/// Riga di una chat (dall'indice: nessuna lettura della storia): titolo, «sta rispondendo»,
+/// anteprima, spazio di lavoro (ramo se è un worktree), modalità, permessi extra, scrittura.
 private struct ConversationRow: View {
-    let conversation: Conversation
-    let project: Project
+    let conversation: ChatSummary
 
     @Environment(ConversationStore.self) private var conversationStore
     @Environment(\.designTokens) private var tokens
@@ -299,18 +330,21 @@ private struct ConversationRow: View {
                 Text(conversation.title).lineLimit(2)
                 Spacer(minLength: 4)
                 if active {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .accessibilityLabel("In corso")
-                        .help("Claude sta rispondendo")
+                    HStack(spacing: 4) {
+                        ProgressView().controlSize(.mini)
+                        Text("sta rispondendo")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .help("Claude sta rispondendo")
                 } else {
                     RelativeDateText(date: conversation.updatedAt)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            if let last = conversation.lastMessage {
-                Text("\(last.role.label): \(last.previewText)")
+            if let preview = conversation.preview {
+                Text(preview)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -324,6 +358,10 @@ private struct ConversationRow: View {
                         .foregroundStyle(conversation.permissions.bash == .full ? AnyShapeStyle(tokens.colors.danger.style()) : AnyShapeStyle(.secondary))
                         .help("Permessi extra: \(conversation.permissions.summary)")
                         .accessibilityLabel("Permessi extra: \(conversation.permissions.summary)")
+                }
+                if !active, let state = stateText {
+                    Text(state)
+                        .foregroundStyle(conversation.lastTurn == .error ? AnyShapeStyle(tokens.colors.danger.style()) : AnyShapeStyle(tokens.colors.warning.style()))
                 }
                 if writing {
                     Text("Scrittura")
@@ -340,6 +378,15 @@ private struct ConversationRow: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(conversation.title), \(conversation.workspace.label), \(conversation.mode.label)\(conversation.permissions.hasExtras ? ", permessi extra: " + conversation.permissions.summary : "")\(active ? ", in corso" : "")\(writing ? ", scrittura attiva" : "")")
+        .accessibilityLabel("\(conversation.title), \(conversation.workspace.label), \(conversation.mode.label)\(conversation.permissions.hasExtras ? ", permessi extra: " + conversation.permissions.summary : "")\(active ? ", sta rispondendo" : stateText.map { ", " + $0 } ?? "")\(writing ? ", scrittura attiva" : "")")
+    }
+
+    private var stateText: String? {
+        switch conversation.lastTurn {
+        case .interrupted: "interrotto"
+        case .error: "errore"
+        case .running: "interrotto"
+        case .none, .complete: nil
+        }
     }
 }

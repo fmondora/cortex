@@ -47,10 +47,10 @@ struct DetailColumn: View {
                 missing
             }
         case .conversation(let id):
-            if let conversation = conversationStore.conversation(id: id), conversation.projectID == project.id {
+            if conversationStore.projectID(of: id) == project.id {
                 // Una vista per chat: la bozza del messaggio non passa a un'altra.
-                ConversationDetailView(conversationID: conversation.id, project: project)
-                    .id(conversation.id)
+                ConversationDetailView(conversationID: id, project: project)
+                    .id(id)
             } else {
                 missing
             }

@@ -79,19 +79,12 @@ struct PermissionNoticeBox: View {
 
     /// Il rifiuto è coperto da qualcosa già aggiunto da questo riquadro.
     static func isGranted(_ denial: ChatPermissionDenial, added: [String]) -> Bool {
-        added.contains { item in
-            if item == ConversationStore.PermissionGrant.projectServers.label { return denial.kind == .unavailable && denial.toolName.hasPrefix("mcp__") }
-            if item == ConversationStore.PermissionGrant.editMode.label { return denial.isFileEdit }
-            if ChatPermissionRule.isBash(item) { return denial.toolName == "Bash" && ChatPermissionRule.bashRule(item, covers: denial.detail) }
-            if ChatPermissionRule.isMCP(item) { return ChatPermissionRule.mcpRule(item, covers: denial.toolName) }
-            return false
-        }
+        PermissionNoticeCoverage.isGranted(denial, added: added)
     }
 
     /// Nessun messaggio dell'utente dopo il riquadro: «Rimanda» ha senso.
     private var isLatest: Bool {
-        guard let index = conversation.messages.firstIndex(where: { $0.id == messageID }) else { return false }
-        return !conversation.messages[(index + 1)...].contains { $0.role == .user }
+        store.isLatestNotice(messageID, in: conversation)
     }
 
     var body: some View {
@@ -230,8 +223,8 @@ struct PermissionNoticeBox: View {
             // Il server è diventato noto in questo turno: lo si fissa come regola e si rimanda.
             if let server = ChatPermissionRule.mcpServer(ofTool: row.denial.toolName), isLatest {
                 Button {
+                    // Fissa il server come regola; coperto → rilancia da solo (`grantAndResend`).
                     grant([.rule(server)])
-                    Task { await store.resendAfterGrant(notice: messageID, in: conversation.id, project: project) }
                 } label: {
                     Label("Rimanda l'ultimo messaggio", systemImage: "arrow.clockwise")
                 }
@@ -279,9 +272,14 @@ struct PermissionNoticeBox: View {
         Binding { editedRules[row.id] ?? proposed } set: { editedRules[row.id] = $0 }
     }
 
+    /// «Consenti»: aggiunge e, se ora ogni rifiuto del riquadro è coperto, rilancia subito
+    /// l'ultimo messaggio nella stessa sessione (`--resume`).
     private func grant(_ grants: [ConversationStore.PermissionGrant], inProject: Bool = false) {
-        let issues = store.grant(grants, notice: messageID, in: conversation.id, inProject: inProject)
-        if let first = issues.first { navigation.actionError = first }
+        let id = conversation.id
+        Task {
+            let issues = await store.grantAndResend(grants, notice: messageID, in: id, project: project, inProject: inProject)
+            if let first = issues.first { navigation.actionError = first }
+        }
     }
 
     private func caption(_ text: String) -> some View {

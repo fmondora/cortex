@@ -10,10 +10,11 @@ struct ChatSettingsView: View {
     @State private var model = ""
     @State private var extraText = ""
     @State private var hideEndMarker = false
+    @State private var inactivityTimeout = ChatSettings.defaultInactivityTimeout
     @State private var loaded = false
 
     private var draft: ChatSettings {
-        ChatSettings(defaultMode: mode, model: model.trimmingCharacters(in: .whitespaces), extraArguments: AgentProvider.parseArguments(extraText), hideEndMarker: hideEndMarker)
+        ChatSettings(defaultMode: mode, model: model.trimmingCharacters(in: .whitespaces), extraArguments: AgentProvider.parseArguments(extraText), hideEndMarker: hideEndMarker, inactivityTimeout: inactivityTimeout)
     }
 
     var body: some View {
@@ -44,6 +45,10 @@ struct ChatSettingsView: View {
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.separator))
                         .accessibilityLabel("Argomenti extra per Claude Code, uno per riga")
                 }
+                Stepper(value: $inactivityTimeout, in: ChatSettings.inactivityRange, step: 30) {
+                    LabeledContent("Avviso di inattività", value: "dopo \(ChatSettings.durationText(seconds: inactivityTimeout)) senza eventi")
+                }
+                .help("Se Claude Code non scrive nulla per questo tempo, il turno mostra «Nessuna risposta» con «Ferma» e «Continua ad aspettare». Non ferma nulla da solo.")
                 Toggle("Nascondi il marcatore «◇» di fine risposta", isOn: $hideEndMarker)
                     .help("Claude chiude le risposte con «◇» perché lo chiede ~/.claude/CLAUDE.md: di default compare discreto accanto all'orario, mai nel testo")
                 ForEach(draft.issues, id: \.self) { issue in
@@ -82,6 +87,7 @@ struct ChatSettingsView: View {
         model = settings.model
         extraText = AgentProvider.argumentsText(settings.extraArguments)
         hideEndMarker = settings.hideEndMarker
+        inactivityTimeout = settings.inactivityTimeout
     }
 }
 

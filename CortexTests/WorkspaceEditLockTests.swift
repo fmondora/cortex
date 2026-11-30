@@ -227,17 +227,28 @@ struct ChatWorkspaceTests {
         #expect(prompt.hasSuffix("]\n\ne nel worktree?"))
         #expect(store.conversation(id: conversation.id)?.messages.last { $0.role == .user }?.text == "e nel worktree?")
 
-        // Il worktree sparisce: si torna alla cartella principale, in sola lettura, e lo si dice.
+        // Il worktree sparisce: la chat lo dice subito (osservazione delle Sessioni), NON cambia
+        // cartella da sola e blocca l'invio finché l'utente non sceglie.
         try await sessions.discard(session.id)
-        store.validateWorkspace(conversation.id)
+        try await eventually { store.conversation(id: conversation.id)?.workspaceLost == true }
         let after = try #require(store.conversation(id: conversation.id))
-        #expect(after.workspace == .main)
-        #expect(after.mode == .readOnly)
-        #expect(after.messages.last?.text.contains("non esiste più") == true)
+        #expect(after.workspace == .session(session))
+        #expect(after.messages.last?.text.contains("scartata o eliminata") == true)
+        #expect(after.messages.last?.text.contains("L'invio è bloccato") == true)
+        #expect(store.sendUnavailableReason(conversation.id, project: repo.project) != nil)
+        await #expect(throws: ConversationStore.SendError.workspaceMissing) {
+            try await store.send("ancora?", in: conversation.id, project: repo.project)
+        }
+        #expect(store.conversation(id: conversation.id)?.messages.last { $0.role == .user }?.text == "e nel worktree?")
         // Persistito.
         let reloaded = fixture.makeStore()
         reloaded.ensureLoaded(repo.project.id)
-        #expect(reloaded.conversation(id: conversation.id)?.workspace == .main)
+        #expect(reloaded.conversation(id: conversation.id)?.workspaceLost == true)
+        // «Passa alla cartella principale (sola lettura)».
+        store.setWorkspace(.main, for: conversation.id)
+        let main = try #require(store.conversation(id: conversation.id))
+        #expect(main.workspace == .main && main.mode == .readOnly && !main.workspaceLost)
+        #expect(store.sendUnavailableReason(conversation.id, project: repo.project) == nil)
     }
 
     @Test func runningAgentSessionHoldsTheLockAndAWritingChatBlocksFollowUps() async throws {

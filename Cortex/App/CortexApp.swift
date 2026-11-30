@@ -15,7 +15,7 @@ struct CortexApp: App {
     @State private var terminalStore: TerminalStore
     @State private var navigation = NavigationModel()
     @State private var editor = NoteEditorModel(
-        defaults: CortexApp.isRunningTests ? UserDefaults(suiteName: "cortex-test-host") : .standard
+        defaults: CortexApp.isRunningTests ? UserDefaults(suiteName: "cortex-test-host") : CortexData.defaults()
     )
     @State private var themeStore = CortexApp.isRunningTests
         // Come per i progetti: durante i test niente preferenze né temi reali.
@@ -68,6 +68,8 @@ struct CortexApp: App {
                 .environment(editor)
                 .environment(themeStore)
                 .frame(minWidth: 980, minHeight: 600)
+                // Con CORTEX_DATA_DIR anche @AppStorage usa la suite isolata.
+                .defaultAppStorage(CortexApp.isRunningTests ? UserDefaults(suiteName: "cortex-test-host") ?? .standard : CortexData.defaults())
                 .onAppear {
                     appDelegate.sessionStore = sessionStore
                     appDelegate.conversationStore = conversationStore
@@ -93,12 +95,13 @@ struct CortexApp: App {
                 .environment(conversationStore)
                 .environment(terminalStore)
                 .environment(\.designTokens, themeStore.appTheme)
+                .defaultAppStorage(CortexApp.isRunningTests ? UserDefaults(suiteName: "cortex-test-host") ?? .standard : CortexData.defaults())
         }
     }
 }
 
-/// Uscita dall'app con agenti, chat o terminali al lavoro: conferma, poi li ferma (agenti e
-/// chat: SIGTERM, SIGKILL dopo 5 s; terminali: SIGHUP, poi SIGTERM e SIGKILL): le sessioni
+/// Uscita dall'app con agenti, chat o terminali al lavoro: conferma, poi li ferma (agenti:
+/// SIGTERM, SIGKILL dopo 5 s; chat: dopo 1,5 s; terminali: SIGHUP, poi SIGTERM e SIGKILL): le sessioni
 /// restano «interrotta», i messaggi parziali delle chat «interrotto», i terminali «terminato».
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -110,7 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let agents = sessionStore?.activeAgents.count ?? 0
         let chats = conversationStore?.activeTurns.count ?? 0
         let terminals = terminalStore?.liveTerminalCount ?? 0
-        guard agents + chats + terminals > 0 else { return .terminateNow }
+        guard agents + chats + terminals > 0 else {
+            // I salvataggi differiti delle chat (testo parziale) si scrivono prima di uscire.
+            conversationStore?.flushPendingSaves()
+            return .terminateNow
+        }
         let alert = NSAlert()
         alert.alertStyle = .warning
         var parts: [String] = []
@@ -119,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if terminals > 0 { parts.append(terminals == 1 ? "un terminale è ancora aperto" : "\(terminals) terminali sono ancora aperti") }
         let text = parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " e " + (parts.last ?? "") : parts.joined()
         alert.messageText = text.prefix(1).uppercased() + text.dropFirst()
-        alert.informativeText = "Uscendo da Cortex i processi vengono fermati (agenti e chat: SIGTERM, poi SIGKILL dopo 5 secondi; terminali: SIGHUP, poi SIGTERM e SIGKILL): le sessioni risulteranno «interrotta», le risposte in corso «interrotto», i terminali «terminato» (lo scrollback non si salva). Quello che hanno già scritto resta."
+        alert.informativeText = "Uscendo da Cortex i processi vengono fermati (agenti: SIGTERM, poi SIGKILL dopo 5 secondi; chat: dopo 1,5 secondi; terminali: SIGHUP, poi SIGTERM e SIGKILL): le sessioni risulteranno «interrotta», le risposte in corso «interrotto», i terminali «terminato» (lo scrollback non si salva). Quello che hanno già scritto resta."
         alert.addButton(withTitle: "Ferma ed esci")
         alert.addButton(withTitle: "Annulla")
         guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }

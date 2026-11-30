@@ -11,11 +11,9 @@ final class ProjectStore {
 
     @ObservationIgnored let fileURL: URL
 
-    /// ~/Library/Application Support/Cortex/projects.json
+    /// ~/Library/Application Support/Cortex/projects.json (o sotto `CORTEX_DATA_DIR`).
     nonisolated static var defaultFileURL: URL {
-        URL.applicationSupportDirectory
-            .appendingPathComponent("Cortex", isDirectory: true)
-            .appendingPathComponent("projects.json")
+        CortexData.directory().appendingPathComponent("projects.json")
     }
 
     /// Formato su disco, versionato per eventuali migrazioni.

@@ -1,18 +1,56 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Scheda delle Impostazioni da mostrare: la chat apre «Agenti» o «Chat» da un errore.
+enum SettingsTab: Hashable {
+    case appearance
+    case agents
+    case chat
+    case terminal
+}
+
+@Observable
+@MainActor
+final class SettingsNavigation {
+    static let shared = SettingsNavigation()
+    var tab: SettingsTab = .appearance
+}
+
 /// Impostazioni (⌘,): aspetto (temi), agenti, chat e terminale.
 struct SettingsView: View {
+    @State private var navigation = SettingsNavigation.shared
+
     var body: some View {
-        TabView {
+        TabView(selection: $navigation.tab) {
             AppearanceSettingsView()
                 .tabItem { Label("Aspetto", systemImage: "paintpalette") }
+                .tag(SettingsTab.appearance)
             AgentSettingsView()
                 .tabItem { Label("Agenti", systemImage: "terminal") }
+                .tag(SettingsTab.agents)
             ChatSettingsView()
                 .tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
+                .tag(SettingsTab.chat)
             TerminalSettingsView()
                 .tabItem { Label("Terminale", systemImage: "apple.terminal") }
+                .tag(SettingsTab.terminal)
+        }
+    }
+}
+
+/// Pulsante «Impostazioni › …»: apre le Impostazioni sulla scheda giusta.
+struct OpenSettingsButton: View {
+    let tab: SettingsTab
+    let title: String
+
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button {
+            SettingsNavigation.shared.tab = tab
+            openSettings()
+        } label: {
+            Label(title, systemImage: "gearshape")
         }
     }
 }

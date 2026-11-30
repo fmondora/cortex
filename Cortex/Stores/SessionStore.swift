@@ -55,9 +55,9 @@ final class SessionStore {
     static let fileVersion = 2
     nonisolated static let failureLineCount = 12
 
-    /// ~/Library/Application Support/Cortex
+    /// ~/Library/Application Support/Cortex (o `CORTEX_DATA_DIR`, vedi `CortexData`).
     nonisolated static var defaultDirectory: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("Cortex", isDirectory: true)
+        CortexData.directory()
     }
 
     private struct StoredFile: Codable {

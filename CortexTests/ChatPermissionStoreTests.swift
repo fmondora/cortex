@@ -215,6 +215,6 @@ struct ChatPermissionStoreTests {
         let reloaded = fixture.makeStore()
         reloaded.ensureLoaded(fixture.project.id)
         #expect(reloaded.conversation(id: conversation.id)?.messages.last { $0.role == .assistant }?.text == "Fatto.\n\n◇")
-        #expect(try String(contentsOf: store.fileURL(for: fixture.project.id), encoding: .utf8).contains("Fatto.\\n\\n◇"))
+        #expect(try String(contentsOf: try #require(store.chatFileURL(conversation.id)), encoding: .utf8).contains("Fatto.\\n\\n◇"))
     }
 }

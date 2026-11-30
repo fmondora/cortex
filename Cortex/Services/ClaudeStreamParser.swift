@@ -76,19 +76,50 @@ enum ChatEvent: Hashable, Sendable {
     /// I rifiuti del turno (dopo `result`): riconciliano le righe strumento per tool_use_id.
     case permissionDenials([ChatPermissionDenial])
     case rateLimited(ChatRateLimit)
+    /// Messaggio d'errore dell'API al posto della risposta (`assistant` con `is_api_error_message`,
+    /// es. «Not logged in · Please run /login» con `error: authentication_failed`): non è testo di
+    /// Claude, decide il tipo d'errore del turno.
+    case apiError(code: String, text: String)
     case result(ChatTurnResult)
+}
+
+/// Una riga d'uscita classificata: eventi, JSON noto ma senza eventi per la chat, JSON
+/// malformato o di tipo sconosciuto (saltati e contati), testo semplice (stderr), vuota.
+enum ClaudeStreamLine: Equatable {
+    case events([ChatEvent])
+    case ignored
+    case malformed
+    case unknown
+    case plain
+    case empty
 }
 
 /// Parser puro: una riga → zero o più eventi. Righe vuote, non JSON o di tipo sconosciuto non
 /// producono nulla (gli eventi `hook_*`, `status`, `message_*`, `rate_limit_event` allowed,
 /// il pensiero e i messaggi dei sotto-agenti sono ignorati di proposito).
 enum ClaudeStreamParser {
+    /// Tipi di riga che Claude Code 2.1.332 scrive con `stream-json` (verificati sui campioni).
+    static let knownTypes: Set<String> = ["system", "stream_event", "assistant", "user", "rate_limit_event", "result"]
+
     static func parse(_ line: String) -> [ChatEvent] {
+        if case .events(let events) = classify(line) { return events }
+        return []
+    }
+
+    static func classify(_ line: String) -> ClaudeStreamLine {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard trimmed.hasPrefix("{"), let object = json(trimmed) else { return [] }
+        if trimmed.isEmpty { return .empty }
+        guard trimmed.hasPrefix("{") else { return .plain }
+        guard let object = json(trimmed) else { return .malformed }
+        guard let type = object["type"] as? String, knownTypes.contains(type) else { return .unknown }
+        let events = events(of: object, type: type)
+        return events.isEmpty ? .ignored : .events(events)
+    }
+
+    private static func events(of object: [String: Any], type: String) -> [ChatEvent] {
         // Eventi dei sotto-agenti (strumento Task): non sono la risposta della chat.
         if let parent = object["parent_tool_use_id"], !(parent is NSNull) { return [] }
-        switch object["type"] as? String {
+        switch type {
         case "system":
             guard object["subtype"] as? String == "init", let id = object["session_id"] as? String else { return [] }
             var events: [ChatEvent] = [.sessionStarted(id: id, model: object["model"] as? String, permissionMode: object["permissionMode"] as? String)]
@@ -98,6 +129,10 @@ enum ClaudeStreamParser {
         case "stream_event":
             return streamEvent(object["event"] as? [String: Any] ?? [:])
         case "assistant":
+            if object["is_api_error_message"] as? Bool == true || object["error"] is String {
+                let text = contentBlocks(object).compactMap { $0["text"] as? String }.joined(separator: "\n")
+                return [.apiError(code: object["error"] as? String ?? "", text: text)]
+            }
             return contentBlocks(object).compactMap { block in
                 switch block["type"] as? String {
                 case "text":
@@ -284,24 +319,70 @@ enum ChatFailureKind: String, Codable, Hashable, Sendable {
     case rateLimited
     case sessionNotFound
     case launch
+    /// Uscito con codice diverso da zero senza `result`.
+    case exitCode
+    /// Ucciso da un segnale (non per «Ferma»).
+    case signal
+    /// Solo testo non JSON (stderr), nessun evento.
+    case stderrOnly
+    /// La cartella di lavoro non c'è (più).
+    case workspaceMissing
+    /// `--session-id` di una sessione che Claude Code ha già («is already in use»).
+    case sessionInUse
 }
 
 extension AgentFailureHint {
     static let claudeNotFound = "Installa Claude Code o impostane il percorso in Impostazioni › Agenti."
     static let claudeLogin = "Esegui `claude` nel Terminale e accedi con /login."
-    static let claudeSessionMissing = "La sessione di Claude non esiste più: usa «Nuova sessione» per ripartire senza contesto (la cronologia resta visibile)."
+    static let claudeSessionMissing = "La sessione di Claude non esiste più: «Riparti con un riassunto» apre una sessione nuova e le passa gli ultimi scambi; «Nuova sessione» riparte senza contesto (la cronologia resta visibile in entrambi i casi)."
+    static let claudeStderrOnly = "Claude Code ha scritto solo messaggi d'errore, senza eventi: controlla la versione in Impostazioni › Agenti e gli argomenti extra in Impostazioni › Chat, poi «Riprova»."
+    static let claudeSessionInUse = "Claude Code ha già una sessione con questo id: «Riprova» la riprende (--resume)."
+    static let workspaceMissing = "La cartella di lavoro non esiste più: passa alla cartella principale o scegli un altro worktree, poi «Riprova»."
+
+    static func claudeExitCode(_ code: Int32) -> String {
+        "Claude Code è uscito con codice \(code) senza concludere il turno: «Riprova»; se si ripete, «Copia diagnostica» dal menu della chat."
+    }
+
+    static func claudeSignal(_ signal: Int32) -> String {
+        "Claude Code è stato terminato dal segnale \(signal)\(signalName(signal).map { " (\($0))" } ?? "") senza concludere il turno: «Riprova»."
+    }
+
+    static func signalName(_ signal: Int32) -> String? {
+        switch signal {
+        case SIGKILL: "SIGKILL"
+        case SIGTERM: "SIGTERM"
+        case SIGINT: "SIGINT"
+        case SIGHUP: "SIGHUP"
+        case SIGSEGV: "SIGSEGV"
+        case SIGABRT: "SIGABRT"
+        case SIGBUS: "SIGBUS"
+        default: nil
+        }
+    }
 
     static func claudeRateLimit(resetsAt: Date?) -> String {
         guard let resetsAt else { return "Limite di utilizzo di Claude raggiunto: riprova più tardi." }
         return "Limite di utilizzo di Claude raggiunto: si ripristina alle \(DateText.time(resetsAt))."
     }
 
-    /// Tipo di errore dalle righe d'uscita di Claude Code.
-    static func claudeFailureKind(for lines: [String], rateLimit: ChatRateLimit? = nil) -> ChatFailureKind {
+    /// Tipo di errore dalle righe d'uscita di Claude Code. Testi veri (Claude Code 2.1.332,
+    /// verificati a mano in /tmp il 30/11/2026, campioni in `ClaudeFailureSamples`):
+    /// - `--resume <uuid inesistente>`: exit 1, stderr «No conversation found with session ID: <uuid>»
+    ///   e un `result` `error_during_execution` con lo stesso testo in `errors`;
+    /// - `--session-id` di una sessione esistente: exit 1, solo stderr «Error: Session ID <uuid> is
+    ///   already in use.», nessun JSON;
+    /// - senza login: `assistant` con `error: authentication_failed` e «Not logged in · Please run
+    ///   /login», poi `result` con `is_error: true` e lo stesso testo, exit 1.
+    /// Il limite d'uso non si è potuto riprodurre: restano `rate_limit_event` non `allowed` e i
+    /// frammenti noti.
+    static func claudeFailureKind(for lines: [String], rateLimit: ChatRateLimit? = nil, apiError: String? = nil) -> ChatFailureKind {
         let text = lines.joined(separator: "\n").lowercased()
         func has(_ fragments: String...) -> Bool { fragments.contains { text.contains($0) } }
         if has("no conversation found with session id") { return .sessionNotFound }
-        if has("please run /login", "not logged in", "invalid api key", "authentication_error", "oauth token has expired")
+        if has("is already in use") { return .sessionInUse }
+        if apiError == "authentication_failed" { return .notAuthenticated }
+        if apiError == "rate_limit" { return .rateLimited }
+        if has("please run /login", "not logged in", "invalid api key", "authentication_error", "authentication_failed", "oauth token has expired")
             || text.range(of: #"(?<![0-9])401(?![0-9])"#, options: .regularExpression) != nil {
             return .notAuthenticated
         }
@@ -309,12 +390,17 @@ extension AgentFailureHint {
         return .generic
     }
 
-    static func claudeHint(for kind: ChatFailureKind, rateLimit: ChatRateLimit? = nil) -> String? {
+    static func claudeHint(for kind: ChatFailureKind, rateLimit: ChatRateLimit? = nil, exitCode: Int32? = nil, signal: Int32? = nil) -> String? {
         switch kind {
         case .claudeNotFound: claudeNotFound
         case .notAuthenticated: claudeLogin
         case .rateLimited: claudeRateLimit(resetsAt: rateLimit?.resetsAt)
         case .sessionNotFound: claudeSessionMissing
+        case .exitCode: claudeExitCode(exitCode ?? 1)
+        case .signal: claudeSignal(signal ?? 0)
+        case .stderrOnly: claudeStderrOnly
+        case .workspaceMissing: workspaceMissing
+        case .sessionInUse: claudeSessionInUse
         case .generic, .launch: nil
         }
     }

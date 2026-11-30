@@ -15,23 +15,41 @@ struct ConversationDetailView: View {
     @State private var confirmingMainWrite = false
     @FocusState private var composerFocused: Bool
 
-    private var conversation: Conversation? { store.conversation(id: conversationID) }
+    @State private var openAttempted = false
+
+    private var conversation: Conversation? { store.loadedConversation(id: conversationID) }
     private var isActive: Bool { store.isActive(conversationID) }
 
     var body: some View {
+        content
+            // La storia si legge dal disco qui, non durante il disegno.
+            .task(id: conversationID) {
+                store.open(conversationID)
+                store.refreshWorkspaceState(conversationID)
+                openAttempted = true
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if let conversation {
             VStack(spacing: 0) {
                 ChatHeader(conversation: conversation, project: project, confirmingMainWrite: $confirmingMainWrite)
                 Divider()
                 messages(conversation)
                 Divider()
+                if conversation.workspaceLost {
+                    WorkspaceLostBanner(conversation: conversation, project: project)
+                    Divider()
+                }
+                if store.isStalled(conversationID) {
+                    StalledBanner(conversationID: conversationID)
+                    Divider()
+                }
                 composer(conversation)
             }
             .navigationTitle(conversation.title)
-            .onAppear {
-                store.validateWorkspace(conversationID)
-                composerFocused = true
-            }
+            .onAppear { composerFocused = true }
             .confirmationDialog(
                 "Attivare la scrittura sulla cartella principale?",
                 isPresented: $confirmingMainWrite,
@@ -44,6 +62,11 @@ struct ConversationDetailView: View {
             } message: {
                 Text("Claude modifica direttamente i file del progetto in \(project.abbreviatedPath), senza worktree né revisione. Per lavorare in sicurezza scegli il worktree di una Sessione come spazio di lavoro.")
             }
+        } else if openAttempted {
+            ContentUnavailableView("Chat non disponibile", systemImage: "exclamationmark.bubble", description: Text("Il file di questa chat non si è potuto leggere: è stato messo da parte e l'avviso è nella lista."))
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -61,15 +84,23 @@ struct ConversationDetailView: View {
                     if conversation.messages.isEmpty {
                         emptyState(conversation)
                     }
+                    let boxes = ConversationStore.noticeBoxIDs(in: conversation.messages)
                     ForEach(conversation.messages) { message in
-                        if let notice = message.permissionNotice {
+                        if let notice = message.permissionNotice, !boxes.contains(message.id) {
+                            // Superato da un riquadro più recente dello stesso turno: una riga.
+                            Label("Permessi negati: \(notice.denials.map(\.title).joined(separator: ", "))\(notice.added.isEmpty ? "" : " · aggiunto: " + notice.added.joined(separator: ", ")) (nuovo tentativo sotto)", systemImage: "hand.raised")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        } else if let notice = message.permissionNotice {
                             PermissionNoticeBox(messageID: message.id, notice: notice, conversation: conversation, project: project)
                         } else {
                             ChatMessageRow(
                                 message: message,
                                 isLastFailure: message.failure != nil && message.id == conversation.messages.last?.id && !isActive,
                                 retry: { Task { await store.retry(conversationID, project: project) } },
-                                newSession: { Task { await store.startNewSession(conversationID, project: project) } }
+                                newSession: { Task { await store.startNewSession(conversationID, project: project) } },
+                                restartWithSummary: { Task { await store.restartWithSummary(conversationID, project: project) } }
                             )
                         }
                     }
@@ -148,7 +179,7 @@ struct ConversationDetailView: View {
                     Label("Ferma", systemImage: "stop.fill")
                 }
                 .keyboardShortcut(.cancelAction)
-                .help("Ferma Claude: SIGTERM a tutti i suoi processi, SIGKILL dopo 5 secondi. La risposta parziale resta, marcata «interrotto».")
+                .help("Ferma Claude: SIGTERM a tutti i suoi processi, SIGKILL dopo 1,5 secondi. La risposta parziale resta, marcata «interrotto».")
                 .accessibilityLabel("Ferma la risposta di Claude")
             } else {
                 Button(action: send) {
@@ -174,7 +205,10 @@ struct ConversationDetailView: View {
             } catch {
                 // Il testo torna nel campo se il messaggio non è stato aggiunto.
                 if draft.isEmpty { draft = text }
-                navigation.actionError = error.localizedDescription
+                // Worktree sparito: lo dice già l'avviso sopra il campo.
+                if error as? ConversationStore.SendError != .workspaceMissing {
+                    navigation.actionError = error.localizedDescription
+                }
             }
         }
     }
@@ -195,16 +229,6 @@ private struct ChatHeader: View {
     @Environment(\.designTokens) private var tokens
     @State private var showingPermissions = false
 
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { controls; Spacer(minLength: 4); details }
-            VStack(alignment: .leading, spacing: 6) { HStack(spacing: 10) { controls }; details }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .font(.callout)
-    }
-
     @ViewBuilder
     private var controls: some View {
         workspaceMenu
@@ -221,7 +245,73 @@ private struct ChatHeader: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .help("Modello e permission mode usati da Claude Code")
+            chatMenu
         }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { controls; Spacer(minLength: 4); details }
+                VStack(alignment: .leading, spacing: 6) { HStack(spacing: 10) { controls }; details }
+            }
+            pathLine
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .font(.callout)
+    }
+
+    /// Il percorso effettivo del turno: la cartella passata al processo di Claude.
+    private var pathLine: some View {
+        let path = store.workingPath(of: conversation, project: project)
+        return HStack(spacing: 4) {
+            Image(systemName: conversation.workspace.isMain ? "folder" : "arrow.triangle.branch")
+            Text(store.displayedPath(of: conversation, project: project))
+                .font(.system(.caption, design: .monospaced))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            if conversation.workspaceLost {
+                Text("· non esiste più")
+                    .foregroundStyle(tokens.colors.danger.style())
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .help("Cartella in cui gira Claude in questo turno: \(path)")
+        .accessibilityLabel("Cartella di lavoro: \(path)\(conversation.workspaceLost ? ", non esiste più" : "")")
+    }
+
+    /// Menu della chat: duplica, archivia, predefiniti del progetto, diagnostica.
+    private var chatMenu: some View {
+        Menu {
+            Button("Duplica come nuova chat", systemImage: "plus.square.on.square") {
+                if let copy = store.duplicate(conversation.id) { navigation.detail = .conversation(copy.id) }
+            }
+            Button(conversation.archived ? "Ripristina dall'archivio" : "Archivia", systemImage: "archivebox") {
+                if conversation.archived { store.unarchive(conversation.id) } else { store.archive(conversation.id) }
+            }
+            Button("Usa i predefiniti del progetto", systemImage: "arrow.uturn.backward") {
+                if let issue = store.applyProjectDefaults(to: conversation.id).first { navigation.actionError = issue }
+            }
+            .disabled(store.permissionDefaults.permissions(for: conversation.projectID) == conversation.permissions)
+            .help("I predefiniti del progetto valgono solo per le chat nuove: questo li copia in questa chat")
+            Divider()
+            Button("Copia diagnostica", systemImage: "stethoscope") {
+                guard let text = store.diagnostics(for: conversation.id, project: project) else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            .help("Versioni, argomenti dell'ultimo turno, esito, ultime righe di stderr, spazio di lavoro e blocco di scrittura. Nessun token né variabile d'ambiente.")
+        } label: {
+            Label("Altro", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Altre azioni della chat")
+        .accessibilityLabel("Altre azioni della chat")
     }
 
     private var permissionsButton: some View {
@@ -260,7 +350,7 @@ private struct ChatHeader: View {
             Label(conversation.workspace.label, systemImage: conversation.workspace.isMain ? "folder" : "arrow.triangle.branch")
         }
         .fixedSize()
-        .help("Spazio di lavoro: la cartella in cui gira Claude (\((store.workingPath(of: conversation, project: project) as NSString).abbreviatingWithTildeInPath)). Si può cambiare in qualunque momento: la conversazione continua.")
+        .help("Spazio di lavoro: la cartella in cui gira Claude (\(store.displayedPath(of: conversation, project: project))). Si può cambiare in qualunque momento: la conversazione continua.")
         .accessibilityLabel("Spazio di lavoro: \(conversation.workspace.label)")
     }
 
@@ -315,6 +405,16 @@ private struct ChatHeader: View {
         switch holder {
         case .chat(let id, _) where id == conversation.id:
             badge("Scrittura: questa chat", systemImage: "lock.fill", color: tokens.colors.warning)
+        case .chat(let id, let title):
+            Button {
+                navigation.detail = .conversation(id)
+            } label: {
+                Label("Scrittura: chat «\(title)»", systemImage: "lock")
+            }
+            .buttonStyle(.link)
+            .fixedSize()
+            .help("La scrittura in questa cartella è dell'altra chat «\(title)» (clic per aprirla). Se invii in Modifica o con Bash, questo turno parte in sola lettura e lo dice; quando il blocco si libera, il turno successivo torna a scrivere da solo.")
+            .accessibilityLabel("Scrittura occupata dalla chat \(title). Apri la chat")
         case .some(let holder):
             Menu {
                 if case .chat(let id, let title) = holder {
@@ -356,9 +456,9 @@ private struct ChatHeader: View {
     /// «In uso dalla sessione «…»», «In uso dal terminale «…»», «Scrittura: …».
     static func lockText(_ holder: WorkspaceEditLock.Holder) -> String {
         switch holder {
-        case .agentSession(_, let title): "In uso dalla sessione «\(title)»"
-        case .terminal(_, let title): "In uso dal terminale «\(title)»"
-        case .chat(_, let title): "Scrittura: \(title)"
+        case .agentSession(_, let title): "Scrittura: Sessione «\(title)»"
+        case .terminal(_, let title): "Scrittura: terminale «\(title)»"
+        case .chat(_, let title): "Scrittura: chat «\(title)»"
         }
     }
 
@@ -407,6 +507,7 @@ private struct ChatMessageRow: View {
     let isLastFailure: Bool
     let retry: () -> Void
     let newSession: () -> Void
+    let restartWithSummary: () -> Void
 
     @Environment(\.designTokens) private var tokens
     @Environment(AgentStore.self) private var agents
@@ -447,7 +548,7 @@ private struct ChatMessageRow: View {
 
         case .system:
             if let failure = message.failure {
-                FailureBox(failure: failure, showActions: isLastFailure, retry: retry, newSession: newSession)
+                FailureBox(failure: failure, showActions: isLastFailure, retry: retry, newSession: newSession, restartWithSummary: restartWithSummary)
             } else {
                 Label(message.text, systemImage: message.status == .interrupted ? "stop.circle" : "info.circle")
                     .font(.caption)
@@ -569,12 +670,14 @@ private struct ToolRow: View {
     }
 }
 
-/// Errore del turno: ultime righe utili, suggerimento, «Riprova» e (sessione sparita) «Nuova sessione».
+/// Errore del turno: ultime righe utili, suggerimento e l'azione che ha senso per il tipo
+/// (Riprova, Nuova sessione, Riparti con un riassunto, Impostazioni › Agenti o › Chat).
 private struct FailureBox: View {
     let failure: Conversation.Message.Failure
     let showActions: Bool
     let retry: () -> Void
     let newSession: () -> Void
+    let restartWithSummary: () -> Void
 
     @Environment(\.designTokens) private var tokens
 
@@ -598,17 +701,106 @@ private struct FailureBox: View {
             }
             if showActions {
                 HStack {
-                    Button(action: retry) { Label("Riprova", systemImage: "arrow.clockwise") }
-                        .help("Rilancia l'ultimo messaggio, senza ripeterlo nella cronologia")
                     if failure.kind == .sessionNotFound {
+                        Button(action: restartWithSummary) { Label("Riparti con un riassunto", systemImage: "text.badge.plus") }
+                            .help("Nuova sessione di Claude: davanti all'ultimo messaggio Cortex mette un riassunto degli ultimi scambi (costruito qui, senza modello)")
                         Button(action: newSession) { Label("Nuova sessione", systemImage: "plus.bubble") }
                             .help("Riparte con una nuova sessione di Claude (senza contesto) e rilancia l'ultimo messaggio; la cronologia resta visibile")
+                    } else if failure.kind != .workspaceMissing {
+                        Button(action: retry) { Label("Riprova", systemImage: "arrow.clockwise") }
+                            .help("Rilancia l'ultimo messaggio, senza ripeterlo nella cronologia")
+                    }
+                    switch failure.kind {
+                    case .claudeNotFound, .launch, .notAuthenticated:
+                        OpenSettingsButton(tab: .agents, title: "Impostazioni › Agenti")
+                            .help("Eseguibile e variabili d'ambiente di Claude Code")
+                    case .stderrOnly:
+                        OpenSettingsButton(tab: .chat, title: "Impostazioni › Chat")
+                            .help("Modello e argomenti extra della chat")
+                    default:
+                        EmptyView()
                     }
                 }
                 .controlSize(.small)
             }
         }
         .frame(maxWidth: 720, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+// MARK: - Avvisi sopra il campo
+
+/// Il worktree non c'è più: l'invio è bloccato finché l'utente non sceglie dove lavorare.
+/// La chat non cambia cartella da sola.
+private struct WorkspaceLostBanner: View {
+    let conversation: Conversation
+    let project: Project
+
+    @Environment(ConversationStore.self) private var store
+    @Environment(SessionStore.self) private var sessions
+    @Environment(\.designTokens) private var tokens
+
+    var body: some View {
+        let others = store.availableWorkspaces(for: project).filter { !$0.isMain && $0.sessionID != conversation.workspace.sessionID }
+        VStack(alignment: .leading, spacing: 6) {
+            Label(store.workspaceIssue(of: conversation) ?? "Il worktree di questa chat non esiste più.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(tokens.colors.warning.style())
+                .fixedSize(horizontal: false, vertical: true)
+            Text("L'invio è bloccato: scegli dove deve lavorare Claude. La conversazione continua.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Passa alla cartella principale (sola lettura)") {
+                    store.setWorkspace(.main, for: conversation.id)
+                }
+                .help("Claude lavora in \(project.abbreviatedPath), in sola lettura e senza Bash")
+                Menu("Scegli un altro worktree") {
+                    ForEach(others, id: \.self) { workspace in
+                        Button("\(workspace.title ?? "Sessione") — \(workspace.sessionID.flatMap { sessions.session(id: $0)?.branch } ?? "")") {
+                            store.setWorkspace(workspace, for: conversation.id)
+                        }
+                    }
+                }
+                .fixedSize()
+                .disabled(others.isEmpty)
+                .help(others.isEmpty ? "Nessun'altra Sessione aperta in questo progetto" : "Il worktree di un'altra Sessione aperta")
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tokens.colors.warning.style(opacity: 0.08))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Nessun evento dallo stream da più del timeout: «Ferma» o «Continua ad aspettare». Cortex
+/// non uccide nulla da solo.
+private struct StalledBanner: View {
+    let conversationID: UUID
+
+    @Environment(ConversationStore.self) private var store
+    @Environment(\.designTokens) private var tokens
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label(store.inactivityText, systemImage: "hourglass")
+                .foregroundStyle(tokens.colors.warning.style())
+            Spacer(minLength: 4)
+            Button(role: .destructive) {
+                store.stop(conversationID)
+            } label: {
+                Label("Ferma", systemImage: "stop.fill")
+            }
+            Button("Continua ad aspettare") { store.continueWaiting(conversationID) }
+                .help("Nasconde l'avviso e riarma il timer di inattività")
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(tokens.colors.warning.style(opacity: 0.08))
         .accessibilityElement(children: .contain)
     }
 }

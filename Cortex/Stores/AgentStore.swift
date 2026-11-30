@@ -8,6 +8,8 @@ import Observation
 @MainActor
 final class AgentStore {
     private(set) var providers: [AgentProvider] = AgentProvider.allDefaults
+    /// Impostazioni della chat di progetto (modalità iniziale, modello, argomenti extra).
+    private(set) var chatSettings = ChatSettings()
     private(set) var detections: [AgentProvider.Kind: AgentDetection] = [:]
     private(set) var isDetecting = false
     /// PATH usato per cercare e lanciare gli agenti (`nil` prima del primo rilevamento).
@@ -30,6 +32,8 @@ final class AgentStore {
     private struct StoredFile: Codable {
         var version: Int
         var providers: [AgentProvider]
+        /// Facoltativo: i file scritti prima della chat non lo hanno.
+        var chat: ChatSettings?
     }
 
     init(
@@ -87,12 +91,43 @@ final class AgentStore {
         guard let path = detection.path else {
             throw LaunchError.unavailable(name: provider.name, reason: detection.summary)
         }
-        // Trovato in una cartella nota fuori dal PATH (es. ~/.grok/bin): la si aggiunge in coda.
+        let launchPath = Self.launchPath(searchPath: searchPath, executablePath: path, provider: provider)
+        return provider.command(prompt: prompt, worktree: worktree, executablePath: path, searchPath: launchPath, continuing: continuing)
+    }
+
+    /// Trovato in una cartella nota fuori dal PATH (es. ~/.grok/bin): la si aggiunge in coda.
+    private static func launchPath(searchPath: String, executablePath path: String, provider: AgentProvider) -> String {
         let directory = (path as NSString).deletingLastPathComponent
         let components = searchPath.split(separator: ":").map(String.init)
         let foundOutsidePATH = !provider.executable.contains("/") && !components.contains(directory)
-        let launchPath = foundOutsidePATH ? (components + [directory]).joined(separator: ":") : searchPath
-        return provider.command(prompt: prompt, worktree: worktree, executablePath: path, searchPath: launchPath, continuing: continuing)
+        return foundOutsidePATH ? (components + [directory]).joined(separator: ":") : searchPath
+    }
+
+    /// Comando di Claude Code per un turno della chat: eseguibile e variabili del provider Claude
+    /// dal registro, argomenti costruiti dalla chat. Rifiuta i flag pericolosi anche qui.
+    func chatCommand(arguments: [String], workingDirectory: URL) throws -> AgentCommand {
+        let provider = provider(.claude)
+        let dangerous = AgentSafety.dangerousArguments(in: arguments)
+        guard dangerous.isEmpty else {
+            throw LaunchError.unavailable(name: provider.name, reason: "argomenti non ammessi nella chat (\(dangerous.joined(separator: " ")))")
+        }
+        guard let searchPath, let detection = detections[.claude] else { throw LaunchError.notDetected }
+        guard let path = detection.path else {
+            throw LaunchError.unavailable(name: provider.name, reason: detection.summary)
+        }
+        let launchPath = Self.launchPath(searchPath: searchPath, executablePath: path, provider: provider)
+        return provider.command(arguments: arguments, workingDirectory: workingDirectory, executablePath: path, searchPath: launchPath)
+    }
+
+    /// Salva le impostazioni della chat; con problemi (flag pericolosi o riservati) non salva.
+    @discardableResult
+    func updateChatSettings(_ settings: ChatSettings) -> [String] {
+        let issues = settings.issues
+        guard issues.isEmpty else { return issues }
+        guard settings != chatSettings else { return [] }
+        chatSettings = settings
+        persist()
+        return []
     }
 
     // MARK: - Rilevamento
@@ -180,6 +215,8 @@ final class AgentStore {
                 lastError = "agents.json è di una versione più recente di Cortex: si usano i comandi predefiniti."
                 return
             }
+            // Impostazioni della chat non valide (scritte a mano): si torna ai default.
+            if let chat = stored.chat { chatSettings = chat.issues.isEmpty ? chat : ChatSettings() }
             // Ogni tipo una volta, nell'ordine dei default; i tipi mancanti tornano ai default,
             // e così i default di una versione precedente mai modificati (Codex e Qwen ora
             // usano un modello locale). Quelli personalizzati restano come sono.
@@ -204,7 +241,7 @@ final class AgentStore {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            try encoder.encode(StoredFile(version: Self.fileVersion, providers: providers)).write(to: fileURL, options: .atomic)
+            try encoder.encode(StoredFile(version: Self.fileVersion, providers: providers, chat: chatSettings)).write(to: fileURL, options: .atomic)
         } catch {
             lastError = "Impossibile salvare gli agenti: \(error.localizedDescription)"
         }

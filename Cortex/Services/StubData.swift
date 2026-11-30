@@ -4,7 +4,6 @@ import Foundation
 struct ProjectActivity: Hashable, Sendable {
     var mcpServers: [MCPServer] = []
     var sessions: [AgentSession] = []
-    var conversations: [Conversation] = []
     var attentions: [Attention] = []
 }
 
@@ -19,8 +18,7 @@ enum StubData {
         let variant = variant(for: project)
         return ProjectActivity(
             mcpServers: mcpServers(for: project),
-            // Le sessioni sono reali (SessionStore, worktree git): niente stub.
-            conversations: Array(conversations(for: project, now: now).prefix([2, 1, 0][variant])),
+            // Sessioni (SessionStore) e conversazioni (ConversationStore) sono reali: niente stub.
             attentions: Array(attentions(for: project, now: now).prefix([4, 1, 0][variant]))
         )
     }
@@ -79,31 +77,6 @@ enum StubData {
                 summary: "Individuata una race condition nel setup; 3 file modificati, test verdi.",
                 currentActivity: "Chiusa con test verdi",
                 model: "Haiku"
-            ),
-        ]
-    }
-
-    static func conversations(for project: Project, now: Date) -> [Conversation] {
-        [
-            Conversation(
-                projectID: project.id,
-                title: "Struttura della knowledge base",
-                messages: [
-                    .init(role: .user, text: "Come organizzeresti le note di \(project.name)?", date: now.addingTimeInterval(-3 * 3600)),
-                    .init(role: .assistant, text: "Partirei da tre cartelle: **decisioni**, **riferimenti** e **diario**. Le decisioni collegano i riferimenti con `[[wikilink]]`, il diario usa i tag `#settimana`.", date: now.addingTimeInterval(-3 * 3600 + 40)),
-                    .init(role: .user, text: "Ok, e per le note già esistenti?", date: now.addingTimeInterval(-3 * 3600 + 120)),
-                    .init(role: .assistant, text: "Le lascerei dove sono e aggiungerei solo i tag: spostare i file rompe i link relativi.", date: now.addingTimeInterval(-3 * 3600 + 150)),
-                ]
-            ),
-            Conversation(
-                projectID: project.id,
-                title: "Avvio sessione di refactoring",
-                messages: [
-                    .init(role: .system, text: "Sessione avviata nella cartella \(project.abbreviatedPath).", date: now.addingTimeInterval(-42 * 60)),
-                    .init(role: .user, text: "Estrai il client HTTP in un servizio a parte, senza cambiare il comportamento.", date: now.addingTimeInterval(-41 * 60)),
-                    .init(role: .tool, text: "grep -rn \"URLSession\" Sources/ → 7 occorrenze in 4 file", date: now.addingTimeInterval(-40 * 60)),
-                    .init(role: .assistant, text: "Ho trovato 7 usi diretti di URLSession. Propongo un protocollo `HTTPClient` con un'implementazione di default; procedo?", date: now.addingTimeInterval(-39 * 60)),
-                ]
             ),
         ]
     }

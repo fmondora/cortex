@@ -12,18 +12,20 @@ Cortex/
   App/                   entry point, menu e scorciatoie, azioni su progetti e note
   Models/                Project, KnowledgeNote (solo metadati), NoteDocument (nota aperta), ProjectStatus,
                          WorktreeSession (+ AgentRun), AgentProvider (registro agenti, argomenti, flag pericolosi),
-                         MCPServer, AgentSession (stub), Conversation, Attention, navigazione
+                         MCPServer, AgentSession (stub), Conversation (+ ChatMode, ChatWorkspace), Attention, navigazione
   Stores/                ProjectStore (JSON), KnowledgeStore (metadati note), NoteEditorModel (nota aperta,
                          modalità Live/Sorgente/Lettura), ProjectFileMonitor (watcher del progetto selezionato), SessionStore (sessions.json, worktree,
                          agenti in esecuzione), AgentStore (agents.json, rilevamento), LogFollower (log in append),
-                         ActivityStore (stub in memoria)
+                         ConversationStore (chat per progetto, turni, conversations/<id>.json), WorkspaceEditLock
+                         (blocco di scrittura per cartella), ActivityStore (stub in memoria: MCP e attenzioni)
   Services/              KnowledgeScanner, NoteParser (wikilink/tag), NoteFileService (lettura/scrittura atomica,
                          conflitti, nomi univoci), Debouncer, ProjectWatcher (FSEvents + filtro eventi puro),
                          MarkdownHighlighter (Sorgente), LiveMarkdownParser (Live: blocchi e intervalli, puro),
                          KnowledgeTree (albero cartelle, funzione pura), MarkdownBlockParser, MarkdownInline,
                          DateText (date in it_IT), FolderPicker, StubData, Git (Process verso /usr/bin/git),
                          WorktreeService (slug, branch + worktree, diff, merge --no-ff, scarto), AgentDetector (PATH della
-                         login shell, eseguibili, --version con timeout), AgentProcess (Process, log, SIGTERM/SIGKILL al gruppo)
+                         login shell, eseguibili, --version con timeout), AgentProcess (Process, log, SIGTERM/SIGKILL al gruppo),
+                         ClaudeStreamParser (righe stream-json → eventi, puro), ClaudeChatRunner (turno della chat)
   Theme/                 DesignTokens (token Codable, colori hex/system, tipografia, spaziature, raggi),
                          ThemeStore (temi inclusi + personalizzati, scelta app/progetto)
   Resources/Themes/      theme-system.json, theme-teamsystem.json: solo token, nessun asset
@@ -33,9 +35,9 @@ Cortex/
     Knowledge/           elenco note + MCP, dettaglio nota (Lettura), editor NSTextView TextKit 1 (Live e
                          Sorgente), LiveMarkdownStyler (attributi incrementali), LiveTextView (decorazioni, clic)
     Sessions/            sessioni su worktree git (elenco, foglio «Avvia sessione», dettaglio con agente, log, diff, unisci/scarta)
-    Conversations/       conversazioni
+    Conversations/       chat con Claude Code (elenco, dettaglio in streaming, spazio di lavoro, modalità, blocco)
     Attentions/          segnalazioni
-    Settings/            Impostazioni (⌘,): Aspetto (tema, import di token da JSON) e Agenti
+    Settings/            Impostazioni (⌘,): Aspetto (tema, import di token da JSON), Agenti e Chat
     Common/              componenti condivisi a token (pill, chip tag, badge, pallini, intestazioni), barra d'azioni adattiva
 CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche lettura lazy), NoteParser,
                          MarkdownBlockParser, NoteFileService, NoteDocument (autosave, conflitti), Debouncer
@@ -50,7 +52,9 @@ CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche le
                          forma, layout SwiftUI vero e app intera a 980 pt), agenti (argomenti, flag pericolosi, rilevamento
                          con PATH finto, esecuzione con uno script agente finto: exit 0/1, log, SIGTERM/SIGKILL, riavvio,
                          migrazione di sessions.json), messaggi di seguito (argomenti per continuare, turni, «Riprova» di un seguito,
-                         worktree sparito, merge durante l'uscita), log in append
+                         worktree sparito, merge durante l'uscita), log in append, chat (parser stream-json su una fixture
+                         ridotta, righe spezzate e UTF-8 tagliato, riconciliazione delta/blocco, Claude finto: argomenti,
+                         --session-id/--resume, errori, Ferma senza orfani, persistenza, blocco di scrittura). Mai il vero claude.
 ```
 
 ## Build e test
@@ -77,7 +81,7 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 | clic su una casella | (Live) spunta / toglie la spunta di `- [ ]` |
 | ⌘F | Filtra note (passa a Knowledge e mette il focus sul campo) |
 | ⌘1…⌘4 | Sezioni del progetto |
-| ⌘, | Impostazioni (tema, agenti) |
+| ⌘, | Impostazioni (tema, agenti, chat) |
 | ⌘R | Rileggi la Knowledge dal disco |
 
 ## Cosa è reale
@@ -152,11 +156,47 @@ I default di Claude Code, Codex, Qwen Code e Grok Build sono quelli verificati s
 - **Cosa resta possibile con i default**: Claude Code ha `Bash` fra gli strumenti consentiti senza conferma (come richiesto), quindi può eseguire comandi arbitrari con i permessi dell'utente, anche fuori dal worktree. Codex lavora nella sua sandbox `workspace-write`; Qwen e Gemini con `auto-edit` e Grok Build con `acceptEdits` modificano file senza chiedere. Il contenuto del repository (CLAUDE.md, AGENTS.md, impostazioni e hook di progetto) può orientare l'agente: avvia agenti solo su repository di cui ti fidi. L'agente eredita l'ambiente dell'app (comprese eventuali variabili con segreti).
 - Il rilevamento esegue `<eseguibile> --version` per ogni provider configurato, Personalizzato compreso.
 
+## Conversazioni (chat con Claude Code)
+
+Nella sezione Conversazioni ogni progetto ha le sue chat con Claude Code. «Nuova conversazione» (toolbar e stato vuoto) crea e apre una chat; il titolo viene dalle prime parole del primo messaggio (menu contestuale › «Rinomina…»). L'elenco mostra titolo, anteprima dell'ultimo messaggio, data relativa, indicatore «in corso», spazio di lavoro, modalità e un badge «Scrittura» quando la chat sta modificando file. «Elimina…» chiede conferma. Senza cartella del progetto la chat è disattivata, con il motivo.
+
+- **Un turno = un processo**: `claude -p "<messaggio>" --output-format stream-json --verbose --include-partial-messages --session-id <uuid> --permission-mode <modalità> --allowedTools … --disallowedTools …` (più `--model` ed eventuali argomenti extra da Impostazioni › Chat), con `--resume <session_id>` al posto di `--session-id` dal secondo messaggio. Eseguibile e variabili d'ambiente sono quelli di Claude Code in Impostazioni › Agenti; nessuna shell (il messaggio è un argomento), stdin `/dev/null`, cartella di lavoro = spazio di lavoro della chat. Il runner riusa `AgentProcess` (gruppo di processi, una sola pipe, SIGTERM e SIGKILL dopo 5 s) senza log su disco, e legge l'uscita a righe (righe spezzate fra blocchi, anche a metà di un carattere UTF-8, e righe lunghissime). Righe non JSON ed eventi sconosciuti si ignorano; le ultime righe non JSON finiscono nell'errore se il turno fallisce.
+- **Streaming**: il testo compare man mano (`text_delta`, al massimo ~30 aggiornamenti al secondo, con un'attesa una tantum solo quando c'è testo in sospeso); il blocco `assistant` completo riconcilia e sostituisce il testo accumulato, senza duplicarlo. Più messaggi nello stesso turno (testo → strumento → testo) sono righe distinte in ordine. Le risposte usano il renderer Markdown delle note (link solo http/https/mailto). Gli strumenti sono righe compatte («Read · Package.swift», «Bash · git status») con stato e risultato espandibile (prime 12 righe, monospazio). Il pensiero non si mostra.
+- **Campo**: ↩ o ⌘↩ invia, ⌥↩ va a capo (come i messaggi di seguito delle Sessioni). Durante la risposta l'invio è disattivato e il pulsante diventa «Ferma» (Esc): la risposta parziale resta, marcata «interrotto», e la chat resta utilizzabile. Più chat (anche di progetti diversi) girano in parallelo; uscendo dall'app i processi vengono fermati, con conferma.
+- **Errori**: exit ≠ 0, `result` con `is_error` o processo finito senza `result` → messaggio rosso con le ultime righe utili, un suggerimento (Claude non trovato → «Installa Claude Code o impostane il percorso in Impostazioni › Agenti»; non autenticato/401/«Please run /login» → «Esegui `claude` nel Terminale e accedi con /login»; limite di utilizzo → orario di ripristino se `rate_limit_event` lo riporta; sessione inesistente per `--resume`) e «Riprova», che rilancia l'ultimo messaggio senza ripeterlo nella cronologia. Con la sessione sparita c'è anche «Nuova sessione»: nuovo session id, la cronologia resta visibile ma Claude non la ricorda. Un `rate_limit_event` con stato `allowed` non è un errore. Le azioni negate in sola lettura (`permission_denials`) sono segnalate con un messaggio di sistema.
+
+### Modalità e spazio di lavoro
+
+| Modalità | Argomenti | Cosa può fare |
+|---|---|---|
+| Sola lettura (predefinita) | `--permission-mode default` `--tools Read,Glob,Grep` `--allowedTools "Read Glob Grep"` `--disallowedTools "Edit Write MultiEdit NotebookEdit Bash"` | legge i file |
+| Proponi (plan) | `--permission-mode plan`, stessi strumenti | propone un piano, non modifica nulla |
+| Modifica | `--permission-mode acceptEdits` `--tools Read,Glob,Grep,Edit,Write` `--allowedTools "Read Glob Grep Edit Write"` `--disallowedTools "MultiEdit NotebookEdit Bash"` | modifica i file dello spazio di lavoro |
+
+In tutte le modalità `--setting-sources user`: le impostazioni del repository (`.claude/settings.json` e `settings.local.json`, con permessi e hook) non vengono caricate. Verificato a mano: senza il flag un hook `SessionStart` scritto nel `.claude/settings.json` del progetto viene eseguito anche in una cartella mai accettata come fidata; con il flag no, e con `--tools` Claude vede solo gli strumenti dell'elenco (Glob, Grep, Read, più gli eventuali MCP delle impostazioni utente).
+
+Mai `bypassPermissions` né `--dangerously-skip-permissions`: in Impostazioni › Chat (modalità delle nuove chat, modello, argomenti extra) i flag che saltano i permessi e quelli che decide Cortex (sessione, formato, modalità, strumenti, `--add-dir`, `--settings`) vengono rifiutati (anche `--setting-sources`), e il registro li rifiuta anche al lancio. Prova a mano con Claude Code 2.1.332 in `/tmp` (30/11/2026): in `-p` la modalità `default` nega una `Write` («you haven't granted it yet», `permission_denials` nel `result`, exit 0) e non crea il file; `plan` non tocca la cartella ma scrive il piano in `~/.claude/plans`, per questo anche in plan gli strumenti di modifica sono esclusi; con `--disallowedTools` gli strumenti spariscono dall'elenco di Claude; `acceptEdits` scrive nella cartella di lavoro.
+
+Ogni chat ha uno **spazio di lavoro**, cambiabile in ogni momento dal selettore nell'intestazione: la cartella principale del progetto o il worktree di una Sessione aperta (per titolo e ramo). Verificato a mano: `--resume` funziona anche da un'altra cartella (stesso session id, contesto mantenuto), quindi cambiando spazio la conversazione continua e il messaggio successivo comincia con una nota «[Nota di Cortex: la cartella di lavoro ora è …]» (nella cronologia resta il testo scritto). Cambiando spazio la scrittura non passa: si torna in sola lettura. Se il worktree sparisce (sessione scartata o unita) la chat torna alla cartella principale, in sola lettura, e lo dice. Sulla cartella principale «Modifica» chiede conferma («modifica direttamente i file del progetto»); su un worktree si attiva senza conferma, ma il default resta la sola lettura.
+
+**Blocco di scrittura** (`WorkspaceEditLock`, uno per l'app): per ogni cartella (percorso canonico, `realpath`: symlink e `/private/tmp` risolti) una sola chat alla volta scrive. Il blocco si prende solo all'avvio di un turno in Modifica e si rilascia all'uscita del processo, qualunque sia l'esito (fine, Ferma, errore, crash, SIGKILL), oltre che su eliminazione della chat e all'uscita dall'app; cambiare modalità o spazio durante un turno lo ferma. Se il blocco è occupato la chat **non aspetta**: quel turno parte in sola lettura e lo dice (scelta più semplice di una coda, niente stato in sospeso che possa restare appeso). Una Sessione con l'agente in corso nello stesso worktree conta come detentore («In uso dalla sessione «…»»); al contrario, mentre una chat scrive in un worktree, «Riprova» e i messaggi di seguito dell'agente di quella sessione sono bloccati con un messaggio. L'intestazione mostra il detentore («Scrittura: questa chat», «Scrittura: <altra chat>», «Libero»), con un menu per andare a chi scrive o passare alla sola lettura. Le chat in sola lettura non prendono mai il blocco e non ne sono bloccate.
+
+### Persistenza
+
+`~/Library/Application Support/Cortex/conversations/<id-progetto>.json`: JSON con `version: 1`, date ISO 8601, scrittura atomica, chat ordinate per data di creazione e id. Per chat: titolo, session id di Claude (generato da Cortex al primo messaggio e confermato dall'evento `init`), modalità, spazio di lavoro (facoltativi: un file senza vale cartella principale e sola lettura), modello, date e messaggi (ruolo, testo, data, stato; per gli strumenti nome, riassunto, esito e prime righe del risultato; per gli errori righe, tipo e suggerimento). Si carica all'apertura del progetto, si salva a ogni messaggio completo e a fine turno (mai a ogni delta). Un file illeggibile diventa `<id>.corrotto-<timestamp>.json`, uno di una versione più nuova `<id>.v<N>-<timestamp>.bak.json`: si riparte vuoti con un avviso, senza perdere i dati. Rimuovere un progetto da Cortex non cancella le sue chat; «Elimina…» cancella la chat da Cortex (la sessione di Claude Code resta sul Mac).
+
+### Limiti
+
+- Il blocco di scrittura vale fra chat e Sessioni di Cortex: non vede un `claude` lanciato a mano nel Terminale né un agente che scrive in quella cartella da fuori.
+- In Modifica Claude non ha `Bash` (niente test né build dalla chat): le modifiche al codice restano compito delle Sessioni/worktree.
+- Le impostazioni utente di Claude Code restano in vigore (i tuoi hook, i server MCP e i loro permessi); quelle del repository no, quindi nella chat non ci sono i server MCP o i permessi definiti dal progetto. Il CLAUDE.md del progetto viene comunque letto e può orientare Claude: usa la chat su progetti di cui ti fidi.
+- Il turno parziale fermato resta nella sessione di Claude come Claude l'ha salvato; «Riprova» rimanda lo stesso messaggio nella stessa sessione.
+- La chat non mostra le richieste di permesso interattive (in `-p` non esistono): un'azione non consentita viene negata e segnalata.
+
 ## Cosa è stub
 
 - **MCP**: tre server di esempio per progetto, nessun processo avviato.
-- **Conversazioni, Attenzioni**: dati generati da `StubData`, solo in memoria. La quantità varia per progetto (ricavata dall'id) così si vedono anche gli stati vuoti. Segnare un'attenzione come risolta aggiorna il badge ma non sopravvive al riavvio.
-- «Nuova conversazione» (Conversazioni), in toolbar e negli stati vuoti, è disabilitato (tooltip «In arrivo»), come il campo di invio messaggi.
+- **Attenzioni**: dati generati da `StubData`, solo in memoria. La quantità varia per progetto (ricavata dall'id) così si vedono anche gli stati vuoti. Segnare un'attenzione come risolta aggiorna il badge ma non sopravvive al riavvio.
 
 ## Temi (design system a token)
 

@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Server MCP, sessioni, conversazioni e attenzioni per progetto.
-/// Per ora tutto in memoria, generato da `StubData`.
+/// Server MCP e attenzioni per progetto: ancora stub in memoria, generati da `StubData`.
+/// Le sessioni sono in `SessionStore`, le conversazioni in `ConversationStore`.
 @Observable
 @MainActor
 final class ActivityStore {
@@ -37,10 +37,6 @@ final class ActivityStore {
 
     func session(id: UUID, in projectID: UUID) -> AgentSession? {
         activity(for: projectID).sessions.first { $0.id == id }
-    }
-
-    func conversation(id: UUID, in projectID: UUID) -> Conversation? {
-        activity(for: projectID).conversations.first { $0.id == id }
     }
 
     func attention(id: UUID, in projectID: UUID) -> Attention? {

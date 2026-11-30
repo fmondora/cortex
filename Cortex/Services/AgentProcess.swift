@@ -13,6 +13,9 @@ import Foundation
 /// flusso arriva una riga (non lo si faceva neppure prima). Il piè e `onExit` arrivano solo
 /// dopo l'EOF della pipe, con il log già scritto e chiuso; l'unica eccezione è un nipote che
 /// tiene aperta la pipe oltre `drainTimeout` dall'uscita del figlio.
+///
+/// Senza `logURL` (chat) non si scrive nessun file: l'uscita arriva solo a `onOutput`, a blocchi
+/// grezzi e in ordine, sulla coda del processo, sempre prima di `onExit`.
 final class AgentProcess: @unchecked Sendable {
     struct Outcome: Sendable, Equatable {
         /// Codice d'uscita, `nil` se terminato da un segnale.
@@ -38,9 +41,10 @@ final class AgentProcess: @unchecked Sendable {
     }
 
     let command: AgentCommand
-    let logURL: URL
+    let logURL: URL?
     private let killTimeout: Duration
     private let drainTimeout: Duration
+    private let onOutput: (@Sendable (Data) -> Void)?
     private let onExit: @Sendable (Outcome) -> Void
 
     /// Tutto lo stato mutabile si tocca solo su questa coda, e ogni scrittura sul log
@@ -60,15 +64,17 @@ final class AgentProcess: @unchecked Sendable {
 
     init(
         command: AgentCommand,
-        logURL: URL,
+        logURL: URL?,
         killTimeout: Duration = .seconds(5),
         drainTimeout: Duration = .seconds(2),
+        onOutput: (@Sendable (Data) -> Void)? = nil,
         onExit: @escaping @Sendable (Outcome) -> Void
     ) {
         self.command = command
         self.logURL = logURL
         self.killTimeout = killTimeout
         self.drainTimeout = drainTimeout
+        self.onOutput = onOutput
         self.onExit = onExit
     }
 
@@ -79,17 +85,19 @@ final class AgentProcess: @unchecked Sendable {
     /// Apre il log (in coda a quello delle esecuzioni precedenti), scrive l'intestazione e avvia.
     func start() throws {
         try queue.sync {
-            let fileManager = FileManager.default
-            do {
-                try fileManager.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                if !fileManager.fileExists(atPath: logURL.path) {
-                    fileManager.createFile(atPath: logURL.path, contents: nil)
+            if let logURL {
+                let fileManager = FileManager.default
+                do {
+                    try fileManager.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if !fileManager.fileExists(atPath: logURL.path) {
+                        fileManager.createFile(atPath: logURL.path, contents: nil)
+                    }
+                    let handle = try FileHandle(forWritingTo: logURL)
+                    try handle.seekToEnd()
+                    log = handle
+                } catch {
+                    throw LaunchError.cannotOpenLog(error.localizedDescription)
                 }
-                let handle = try FileHandle(forWritingTo: logURL)
-                try handle.seekToEnd()
-                log = handle
-            } catch {
-                throw LaunchError.cannotOpenLog(error.localizedDescription)
             }
             startedAt = Date()
             write(AgentLog.header(command: command, startedAt: startedAt))
@@ -161,6 +169,7 @@ final class AgentProcess: @unchecked Sendable {
             finishIfDone()
         } else {
             write(data)
+            onOutput?(data)
         }
     }
 

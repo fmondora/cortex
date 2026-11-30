@@ -11,6 +11,7 @@ struct CortexApp: App {
     @State private var activityStore = ActivityStore()
     @State private var agentStore: AgentStore
     @State private var sessionStore: SessionStore
+    @State private var conversationStore: ConversationStore
     @State private var navigation = NavigationModel()
     @State private var editor = NoteEditorModel(
         defaults: CortexApp.isRunningTests ? UserDefaults(suiteName: "cortex-test-host") : .standard
@@ -24,17 +25,25 @@ struct CortexApp: App {
         : ThemeStore()
 
     init() {
+        let agents: AgentStore
+        let sessions: SessionStore
+        let directory: URL
         if Self.isRunningTests {
-            // Durante i test niente sessions.json né agents.json reali, e nessun rilevamento.
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cortex-test-host-sessions")
-            let agents = AgentStore(directory: directory, autoload: false, searchPath: "")
-            _agentStore = State(initialValue: agents)
-            _sessionStore = State(initialValue: SessionStore(directory: directory, autoload: false, agents: agents))
+            // Durante i test niente sessions.json, agents.json né conversazioni reali, e nessun rilevamento.
+            directory = FileManager.default.temporaryDirectory.appendingPathComponent("cortex-test-host-sessions")
+            agents = AgentStore(directory: directory, autoload: false, searchPath: "")
+            sessions = SessionStore(directory: directory, autoload: false, agents: agents)
         } else {
-            let agents = AgentStore()
-            _agentStore = State(initialValue: agents)
-            _sessionStore = State(initialValue: SessionStore(agents: agents))
+            directory = SessionStore.defaultDirectory
+            agents = AgentStore()
+            sessions = SessionStore(agents: agents)
         }
+        // Un solo blocco di scrittura per tutta l'app, condiviso da chat e Sessioni.
+        let lock = WorkspaceEditLock(sessions: sessions)
+        sessions.editLock = lock
+        _agentStore = State(initialValue: agents)
+        _sessionStore = State(initialValue: sessions)
+        _conversationStore = State(initialValue: ConversationStore(directory: directory, agents: agents, sessions: sessions, editLock: lock))
     }
 
     static var isRunningTests: Bool {
@@ -49,12 +58,17 @@ struct CortexApp: App {
                 .environment(knowledgeStore)
                 .environment(activityStore)
                 .environment(sessionStore)
+                .environment(conversationStore)
+                .environment(conversationStore.editLock)
                 .environment(agentStore)
                 .environment(navigation)
                 .environment(editor)
                 .environment(themeStore)
                 .frame(minWidth: 980, minHeight: 600)
-                .onAppear { appDelegate.sessionStore = sessionStore }
+                .onAppear {
+                    appDelegate.sessionStore = sessionStore
+                    appDelegate.conversationStore = conversationStore
+                }
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
@@ -75,24 +89,34 @@ struct CortexApp: App {
     }
 }
 
-/// Uscita dall'app con agenti al lavoro: conferma, poi li ferma (SIGTERM, SIGKILL dopo 5 s)
-/// e le sessioni restano «interrotta».
+/// Uscita dall'app con agenti o chat al lavoro: conferma, poi li ferma (SIGTERM, SIGKILL dopo
+/// 5 s): le sessioni restano «interrotta», i messaggi parziali delle chat «interrotto».
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var sessionStore: SessionStore?
+    weak var conversationStore: ConversationStore?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store = sessionStore, store.hasActiveAgents else { return .terminateNow }
-        let count = store.activeAgents.count
+        let agents = sessionStore?.activeAgents.count ?? 0
+        let chats = conversationStore?.activeTurns.count ?? 0
+        guard agents + chats > 0 else { return .terminateNow }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = count == 1 ? "Un agente è ancora al lavoro" : "\(count) agenti sono ancora al lavoro"
-        alert.informativeText = "Uscendo da Cortex gli agenti vengono fermati (SIGTERM, poi SIGKILL dopo 5 secondi) e le loro sessioni risulteranno «interrotta». Quello che hanno già scritto nel worktree resta."
+        var parts: [String] = []
+        if agents > 0 { parts.append(agents == 1 ? "un agente è ancora al lavoro" : "\(agents) agenti sono ancora al lavoro") }
+        if chats > 0 { parts.append(chats == 1 ? "una chat sta ancora rispondendo" : "\(chats) chat stanno ancora rispondendo") }
+        let text = parts.joined(separator: " e ")
+        alert.messageText = text.prefix(1).uppercased() + text.dropFirst()
+        alert.informativeText = "Uscendo da Cortex i processi vengono fermati (SIGTERM, poi SIGKILL dopo 5 secondi): le sessioni risulteranno «interrotta» e le risposte in corso «interrotto». Quello che hanno già scritto resta."
         alert.addButton(withTitle: "Ferma ed esci")
         alert.addButton(withTitle: "Annulla")
         guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        let sessions = sessionStore
+        let conversations = conversationStore
         Task {
-            await store.stopAllAgents()
+            async let stoppedAgents: Void = sessions?.stopAllAgents() ?? ()
+            async let stoppedChats: Void = conversations?.stopAll() ?? ()
+            _ = await (stoppedAgents, stoppedChats)
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

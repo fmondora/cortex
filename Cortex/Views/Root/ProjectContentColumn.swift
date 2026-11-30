@@ -7,6 +7,7 @@ struct ProjectContentColumn: View {
     @Environment(NavigationModel.self) private var navigation
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(NoteEditorModel.self) private var editor
+    @Environment(ConversationStore.self) private var conversationStore
     @State private var promptText = ""
 
     var body: some View {
@@ -37,6 +38,8 @@ struct ProjectContentColumn: View {
         }
         .navigationTitle(project.name)
         .navigationSubtitle(navigation.section.title)
+        // Le conversazioni del progetto si caricano quando lo si apre.
+        .task(id: project.id) { conversationStore.ensureLoaded(project.id) }
         .alert(
             "Operazione non riuscita",
             isPresented: Binding(

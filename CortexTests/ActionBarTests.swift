@@ -160,6 +160,8 @@ struct RootLayoutTests {
         let navigation = NavigationModel()
         navigation.selectedProjectID = project.id
         navigation.section = .sessions
+        // Le chat (round 8) sono nell'ambiente come gli altri store.
+        let conversations = ConversationStore(directory: repo.temp.url.appendingPathComponent("support"), sessions: sessionStore)
 
         for width: CGFloat in [980, 1090] {
             var last: (variant: ActionBarVariant, available: CGFloat, widths: [ActionBarVariant: CGFloat])?
@@ -168,6 +170,8 @@ struct RootLayoutTests {
                 .environment(KnowledgeStore())
                 .environment(ActivityStore())
                 .environment(sessionStore)
+                .environment(conversations)
+                .environment(conversations.editLock)
                 .environment(AgentStore(directory: repo.temp.url.appendingPathComponent("support"), autoload: false, searchPath: ""))
                 .environment(navigation)
                 .environment(NoteEditorModel(defaults: defaults))

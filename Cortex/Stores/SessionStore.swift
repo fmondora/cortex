@@ -32,6 +32,8 @@ final class SessionStore {
     var lastError: String?
 
     @ObservationIgnored let logsDirectory: URL
+    /// Blocco di scrittura delle chat: un seguito non parte in un worktree in cui una chat scrive.
+    @ObservationIgnored weak var editLock: WorkspaceEditLock?
     @ObservationIgnored private let agents: AgentStore?
     @ObservationIgnored private let killTimeout: Duration
     @ObservationIgnored private let drainTimeout: Duration
@@ -176,6 +178,7 @@ final class SessionStore {
         case emptyFollowUp
         case noAgent
         case launchFailed(String)
+        case workspaceLocked(String)
 
         var errorDescription: String? {
             switch self {
@@ -184,6 +187,7 @@ final class SessionStore {
             case .emptyFollowUp: "Scrivi il messaggio per l'agente."
             case .noAgent: "La sessione non ha un agente."
             case .launchFailed(let reason): "L'agente non è partito: \(reason)"
+            case .workspaceLocked(let holder): "\(holder.prefix(1).uppercased() + holder.dropFirst()) sta modificando questo worktree: aspetta che finisca o fermala."
             }
         }
     }
@@ -272,6 +276,7 @@ final class SessionStore {
         await agents.ensureDetected()
         // Nell'attesa può essere partito un merge o un altro turno.
         guard self.session(id: id)?.status != .completed, !activeAgents.contains(id), !busy.contains(id) else { return }
+        if let holder = editLock?.chatHolder(for: session.worktreePath) { throw AgentError.workspaceLocked(holder.description) }
         let turn = run.lastTurn
         _ = try agents.command(for: run.provider, prompt: turn.prompt, worktree: session.worktreeURL, continuing: turn.isFollowUp)
         launchAgent(id)
@@ -292,6 +297,7 @@ final class SessionStore {
         guard self.session(id: id)?.status != .completed, !activeAgents.contains(id), !busy.contains(id),
               let index = sessions.firstIndex(where: { $0.id == id })
         else { return false }
+        if let holder = editLock?.chatHolder(for: session.worktreePath) { throw AgentError.workspaceLocked(holder.description) }
         _ = try agents.command(for: run.provider, prompt: prompt, worktree: session.worktreeURL, continuing: true)
         let previous = sessions[index]
         let previousFailure = failureLines[id]
@@ -315,6 +321,7 @@ final class SessionStore {
         if activeAgents.contains(id) { return "L'agente sta lavorando: aspetta che finisca o fermalo." }
         if busy.contains(id) { return "Operazione git in corso." }
         if missingWorktrees.contains(id) { return "Il worktree della sessione non esiste più." }
+        if let holder = editLock?.chatHolder(for: session.worktreePath) { return AgentError.workspaceLocked(holder.description).errorDescription }
         guard let agents else { return AgentError.noAgentRegistry.errorDescription }
         let provider = agents.provider(run.provider)
         return provider.canContinue ? nil : AgentStore.LaunchError.cannotContinue(name: provider.name).errorDescription

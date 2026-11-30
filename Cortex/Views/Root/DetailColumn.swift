@@ -6,6 +6,7 @@ struct DetailColumn: View {
     @Environment(KnowledgeStore.self) private var knowledgeStore
     @Environment(ActivityStore.self) private var activityStore
     @Environment(SessionStore.self) private var sessionStore
+    @Environment(ConversationStore.self) private var conversationStore
     @Environment(NavigationModel.self) private var navigation
     @Environment(NoteEditorModel.self) private var editor
 
@@ -45,8 +46,10 @@ struct DetailColumn: View {
                 missing
             }
         case .conversation(let id):
-            if let conversation = activityStore.conversation(id: id, in: project.id) {
-                ConversationDetailView(conversation: conversation)
+            if let conversation = conversationStore.conversation(id: id), conversation.projectID == project.id {
+                // Una vista per chat: la bozza del messaggio non passa a un'altra.
+                ConversationDetailView(conversationID: conversation.id, project: project)
+                    .id(conversation.id)
             } else {
                 missing
             }

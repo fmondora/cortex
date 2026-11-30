@@ -191,14 +191,31 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
         continuing: Bool = false,
         baseEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) -> AgentCommand {
+        command(
+            arguments: resolvedArguments(prompt: prompt, worktree: worktree.path, continuing: continuing),
+            workingDirectory: worktree,
+            executablePath: executablePath,
+            searchPath: searchPath,
+            baseEnvironment: baseEnvironment
+        )
+    }
+
+    /// Comando con argomenti già pronti (la chat costruisce i suoi): stesso ambiente e PATH.
+    func command(
+        arguments: [String],
+        workingDirectory: URL,
+        executablePath: String,
+        searchPath: String,
+        baseEnvironment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> AgentCommand {
         var environment = baseEnvironment
         environment["PATH"] = searchPath
         environment.merge(self.environment) { _, provider in provider }
         return AgentCommand(
             executableURL: URL(fileURLWithPath: executablePath),
-            arguments: resolvedArguments(prompt: prompt, worktree: worktree.path, continuing: continuing),
+            arguments: arguments,
             environment: environment,
-            workingDirectory: worktree,
+            workingDirectory: workingDirectory,
             providerEnvironment: self.environment
         )
     }

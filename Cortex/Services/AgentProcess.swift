@@ -143,19 +143,15 @@ final class AgentProcess: @unchecked Sendable {
             guard !finished, pid > 0 else { return }
             stopRequested = true
             guard termination == nil else { return }
-            Self.signalGroup(pid, SIGTERM)
-            queue.asyncAfter(deadline: .now() + killTimeout.timeInterval) { [self] in
-                // Il capogruppo è uscito ma altri membri del gruppo possono restare: anche loro.
-                guard termination == nil || kill(-pid, 0) == 0 else { return }
-                killed = true
-                Self.signalGroup(pid, SIGKILL)
-            }
+            let pid = pid
+            // Il capogruppo è uscito ma altri membri del gruppo possono restare: anche loro.
+            // `isDone` e `willSend` girano sulla coda del processo, come tutto lo stato.
+            ProcessGroup.escalate(
+                pid, signals: [SIGTERM, SIGKILL], interval: killTimeout, queue: queue,
+                isDone: { [self] in termination != nil && kill(-pid, 0) != 0 },
+                willSend: { [self] _ in killed = true }
+            )
         }
-    }
-
-    private static func signalGroup(_ pid: pid_t, _ signal: Int32) {
-        kill(-pid, signal)
-        kill(pid, signal)
     }
 
     // MARK: - Flusso

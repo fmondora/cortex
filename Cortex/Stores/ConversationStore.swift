@@ -201,10 +201,7 @@ final class ConversationStore {
 
     /// Spazi di lavoro scegliibili: la cartella principale e i worktree delle sessioni aperte.
     func availableWorkspaces(for project: Project) -> [ChatWorkspace] {
-        let worktrees = (sessions?.sessions(for: project.id) ?? [])
-            .filter { $0.status != .completed && FileManager.default.fileExists(atPath: $0.worktreePath) }
-            .map(ChatWorkspace.session)
-        return [.main] + worktrees
+        ChatWorkspace.available(for: project, sessions: sessions)
     }
 
     /// Server MCP noti per «MCP: tutti»: visti da Claude in questa chat o nelle altre del

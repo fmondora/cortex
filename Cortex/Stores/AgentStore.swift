@@ -119,6 +119,17 @@ final class AgentStore {
         return provider.command(arguments: arguments, workingDirectory: workingDirectory, executablePath: path, searchPath: launchPath)
     }
 
+    /// Eseguibile risolto, PATH di lancio e provider per un agente in un terminale (forma
+    /// interattiva: gli argomenti li costruisce `TerminalCommandBuilder`).
+    func terminalExecutable(for kind: AgentProvider.Kind) throws -> (provider: AgentProvider, path: String, searchPath: String) {
+        let provider = provider(kind)
+        guard let searchPath, let detection = detections[kind] else { throw LaunchError.notDetected }
+        guard let path = detection.path else {
+            throw LaunchError.unavailable(name: provider.name, reason: detection.summary)
+        }
+        return (provider, path, Self.launchPath(searchPath: searchPath, executablePath: path, provider: provider))
+    }
+
     /// Salva le impostazioni della chat; con problemi (flag pericolosi o riservati) non salva.
     @discardableResult
     func updateChatSettings(_ settings: ChatSettings) -> [String] {

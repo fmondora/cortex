@@ -41,6 +41,7 @@ enum DetailItem: Hashable, Sendable {
     case mcpServer(UUID)
     case session(UUID)
     case conversation(UUID)
+    case terminal(UUID)
     case attention(UUID)
 }
 

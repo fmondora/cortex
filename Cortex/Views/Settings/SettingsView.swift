@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Impostazioni (⌘,): aspetto (temi), agenti e chat.
+/// Impostazioni (⌘,): aspetto (temi), agenti, chat e terminale.
 struct SettingsView: View {
     var body: some View {
         TabView {
@@ -11,6 +11,8 @@ struct SettingsView: View {
                 .tabItem { Label("Agenti", systemImage: "terminal") }
             ChatSettingsView()
                 .tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
+            TerminalSettingsView()
+                .tabItem { Label("Terminale", systemImage: "apple.terminal") }
         }
     }
 }

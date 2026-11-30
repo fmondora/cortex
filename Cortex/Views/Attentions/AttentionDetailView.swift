@@ -5,6 +5,7 @@ struct AttentionDetailView: View {
     let project: Project
 
     @Environment(ActivityStore.self) private var activityStore
+    @Environment(NavigationModel.self) private var navigation
     @Environment(\.designTokens) private var tokens
 
     var body: some View {
@@ -36,9 +37,15 @@ struct AttentionDetailView: View {
                 LabeledContent("Progetto", value: project.name)
                 LabeledContent("Segnalata", value: DateText.dateTime(attention.createdAt))
             } footer: {
-                StubNotice()
+                if attention.terminalID == nil { StubNotice() }
             }
             Section {
+                if let terminalID = attention.terminalID {
+                    Button("Vai al terminale") {
+                        navigation.section = .conversations
+                        navigation.detail = .terminal(terminalID)
+                    }
+                }
                 Button(attention.isResolved ? "Segna come da risolvere" : "Segna come risolta") {
                     activityStore.setResolved(!attention.isResolved, attentionID: attention.id, in: project.id)
                 }

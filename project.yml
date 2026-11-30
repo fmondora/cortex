@@ -6,6 +6,12 @@ options:
     macOS: "15.0"
   createIntermediateGroups: true
 
+# Unica dipendenza esterna (approvata nel round 10): il terminale delle Conversazioni.
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.99.4
+
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -22,6 +28,9 @@ targets:
     platform: macOS
     sources:
       - path: Cortex
+    dependencies:
+      - package: SwiftTerm
+        product: SwiftTerm
     settings:
       base:
         PRODUCT_NAME: Cortex

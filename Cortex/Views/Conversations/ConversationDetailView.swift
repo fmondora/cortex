@@ -326,6 +326,9 @@ private struct ChatHeader: View {
                         navigation.detail = .session(id)
                     }
                 }
+                if case .terminal(let id, let title) = holder {
+                    Button("Vai al terminale «\(title)»") { navigation.detail = .terminal(id) }
+                }
                 if conversation.mode.writes {
                     Button("Passa alla sola lettura") { store.setMode(.readOnly, for: conversation.id) }
                 }
@@ -337,7 +340,7 @@ private struct ChatHeader: View {
                     }
                 }
             } label: {
-                Label(holder.isAgentSession ? "In uso dalla sessione «\(holder.title)»" : "Scrittura: \(holder.title)", systemImage: "lock")
+                Label(Self.lockText(holder), systemImage: "lock")
             }
             .fixedSize()
             .help("La scrittura in questa cartella è occupata \(holder.byDescription). Se invii in modalità Modifica o con Bash, il turno parte in sola lettura, senza Bash. Dal menu: vai a chi scrive o passa alla sola lettura.")
@@ -345,8 +348,17 @@ private struct ChatHeader: View {
         case .none:
             Label("Libero", systemImage: "lock.open")
                 .foregroundStyle(.secondary)
-                .help("Nessuna chat o sessione sta modificando questa cartella")
+                .help("Nessuna chat, sessione o terminale con un agente sta modificando questa cartella")
                 .accessibilityLabel("Scrittura: libero")
+        }
+    }
+
+    /// «In uso dalla sessione «…»», «In uso dal terminale «…»», «Scrittura: …».
+    static func lockText(_ holder: WorkspaceEditLock.Holder) -> String {
+        switch holder {
+        case .agentSession(_, let title): "In uso dalla sessione «\(title)»"
+        case .terminal(_, let title): "In uso dal terminale «\(title)»"
+        case .chat(_, let title): "Scrittura: \(title)"
         }
     }
 

@@ -1,6 +1,6 @@
 # Cortex
 
-App nativa macOS (SwiftUI, Swift 6, macOS 15+, nessuna dipendenza esterna) per tenere insieme più progetti: note Markdown, server MCP, sessioni Claude Code, conversazioni e segnalazioni.
+App nativa macOS (SwiftUI, Swift 6, macOS 15+, una sola dipendenza esterna: SwiftTerm per il terminale) per tenere insieme più progetti: note Markdown, server MCP, sessioni Claude Code, conversazioni e segnalazioni.
 
 Stato: **scaffolding**. Struttura, navigazione, lettura e modifica delle note, sessioni su worktree git e agenti da riga di comando dentro le sessioni sono reali; il resto è stub.
 
@@ -13,12 +13,15 @@ Cortex/
   Models/                Project, KnowledgeNote (solo metadati), NoteDocument (nota aperta), ProjectStatus,
                          WorktreeSession (+ AgentRun), AgentProvider (registro agenti, argomenti, flag pericolosi),
                          MCPServer, AgentSession (stub), Conversation (+ ChatMode, ChatWorkspace), ChatPermissions
-                         (permessi, regole, proposte dai rifiuti, marcatore ◇), Attention, navigazione
+                         (permessi, regole, proposte dai rifiuti, marcatore ◇), TerminalSession (TerminalProgram,
+                         TerminalRecord, TerminalSettings), Attention, navigazione
   Stores/                ProjectStore (JSON), KnowledgeStore (metadati note), NoteEditorModel (nota aperta,
                          modalità Live/Sorgente/Lettura), ProjectFileMonitor (watcher del progetto selezionato), SessionStore (sessions.json, worktree,
                          agenti in esecuzione), AgentStore (agents.json, rilevamento), LogFollower (log in append),
                          ConversationStore (chat per progetto, turni, conversations/<id>.json), WorkspaceEditLock
-                         (blocco di scrittura per cartella), ChatPermissionDefaults (chat-permissions.json), ActivityStore (stub in memoria: MCP e attenzioni)
+                         (blocco di scrittura per cartella), ChatPermissionDefaults (chat-permissions.json), TerminalStore (terminali per
+                         progetto, processi vivi in background, terminals/<id>.json, terminal-settings.json), ActivityStore
+                         (MCP e attenzioni stub in memoria; reali le attenzioni dei terminali)
   Services/              KnowledgeScanner, NoteParser (wikilink/tag), NoteFileService (lettura/scrittura atomica,
                          conflitti, nomi univoci), Debouncer, ProjectWatcher (FSEvents + filtro eventi puro),
                          MarkdownHighlighter (Sorgente), LiveMarkdownParser (Live: blocchi e intervalli, puro),
@@ -26,9 +29,13 @@ Cortex/
                          DateText (date in it_IT), FolderPicker, StubData, Git (Process verso /usr/bin/git),
                          WorktreeService (slug, branch + worktree, diff, merge --no-ff, scarto), AgentDetector (PATH della
                          login shell, eseguibili, --version con timeout), AgentProcess (Process, log, SIGTERM/SIGKILL al gruppo),
-                         ClaudeStreamParser (righe stream-json → eventi, puro), ClaudeChatRunner (turno della chat)
+                         ClaudeStreamParser (righe stream-json → eventi, puro), ClaudeChatRunner (turno della chat),
+                         ProcessGroup (segnali e terminazione a gradini dei gruppi di processi, agenti e terminali),
+                         TerminalCommandBuilder (comando del terminale e quoting da shell, puro), TerminalActivity
+                         (euristica «ti aspetta», pura)
   Theme/                 DesignTokens (token Codable, colori hex/system, tipografia, spaziature, raggi),
-                         ThemeStore (temi inclusi + personalizzati, scelta app/progetto)
+                         ThemeStore (temi inclusi + personalizzati, scelta app/progetto), TerminalPalette (colori del
+                         terminale dai token, palette ANSI a 16 colori)
   Resources/Themes/      theme-system.json, theme-teamsystem.json: solo token, nessun asset
   Views/
     Root/                NavigationSplitView a tre colonne, colonna centrale e dettaglio
@@ -36,10 +43,11 @@ Cortex/
     Knowledge/           elenco note + MCP, dettaglio nota (Lettura), editor NSTextView TextKit 1 (Live e
                          Sorgente), LiveMarkdownStyler (attributi incrementali), LiveTextView (decorazioni, clic)
     Sessions/            sessioni su worktree git (elenco, foglio «Avvia sessione», dettaglio con agente, log, diff, unisci/scarta)
-    Conversations/       chat con Claude Code (elenco, dettaglio in streaming, spazio di lavoro, modalità, blocco,
-                         Permessi, riquadro dei rifiuti)
+    Conversations/       terminali e chat con Claude Code (elenco, «Nuova conversazione», dettaglio del terminale,
+                         SwiftTermHost: l'unico file che importa SwiftTerm; chat in streaming, spazio di lavoro,
+                         modalità, blocco, Permessi, riquadro dei rifiuti)
     Attentions/          segnalazioni
-    Settings/            Impostazioni (⌘,): Aspetto (tema, import di token da JSON), Agenti e Chat
+    Settings/            Impostazioni (⌘,): Aspetto (tema, import di token da JSON), Agenti, Chat e Terminale
     Common/              componenti condivisi a token (pill, chip tag, badge, pallini, intestazioni), barra d'azioni adattiva
 CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche lettura lazy), NoteParser,
                          MarkdownBlockParser, NoteFileService, NoteDocument (autosave, conflitti), Debouncer
@@ -56,7 +64,12 @@ CortexTests/             Swift Testing: ProjectStore, KnowledgeScanner (anche le
                          migrazione di sessions.json), messaggi di seguito (argomenti per continuare, turni, «Riprova» di un seguito,
                          worktree sparito, merge durante l'uscita), log in append, chat (parser stream-json su una fixture
                          ridotta, righe spezzate e UTF-8 tagliato, riconciliazione delta/blocco, Claude finto: argomenti,
-                         --session-id/--resume, errori, Ferma senza orfani, persistenza, blocco di scrittura). Mai il vero claude.
+                         --session-id/--resume, errori, Ferma senza orfani, persistenza, blocco di scrittura), terminali
+                         (argomenti esatti per programma, ambiente, quoting anche con un vero /bin/sh, euristica d'attesa,
+                         palette e contrasto, persistenza e .bak, pty SwiftTerm senza finestra con script finti: buffer,
+                         uscita, ESC+CR con cat -v, stessa vista al cambio di schermata, SIGHUP/SIGTERM/SIGKILL senza orfani,
+                         blocco di scrittura, «Riapri» con --resume/--session-id/--continue, Attenzioni con clock manuale,
+                         nessun timer ripetuto nei sorgenti). Mai il vero claude, codex, qwen o grok.
 ```
 
 ## Build e test
@@ -70,6 +83,12 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 
 L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc per l'uso locale.
 
+**Plugin di SwiftTerm.** SwiftTerm (dalla 1.19) compila con un plugin di build, `SwiftTermBuildInfoPlugin`, che legge i metadati git del proprio checkout e genera due sorgenti (versione e tabella terminfo per XTGETTCAP); gira nella sandbox dei plugin, in sola lettura sul pacchetto, senza rete. Xcode chiede una volta di approvarlo («Trust & Enable»); da riga di comando, senza approvazione, `xcodebuild` si ferma su «Validate plug-in». L'approvazione è legata al commit fissato (`b30669619244453a66b14a6b10ec859e3016d6fd`, tag v1.99.4) e sta in `~/Library/org.swift.swiftpm/security/plugins.json` (aggiornando SwiftTerm va ridata). In alternativa: `xcodebuild … -skipPackagePluginValidation`.
+
+## Dipendenze
+
+Una sola, approvata per il terminale: **[SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) 1.99.4** (licenza MIT, © Miguel de Icaza e autori di xterm.js), via Swift Package Manager con versione esatta (`exactVersion` in `project.yml`), prodotto `SwiftTerm`, vista AppKit nativa `LocalProcessTerminalView` (nessuna WebView). Il pacchetto è già in modalità Swift 6: compila con la concorrenza stretta del progetto senza `@preconcurrency` né impostazioni speciali. La risoluzione elenca anche `swift-argument-parser`, `swift-png` e `h`: servono solo a eseguibili del pacchetto (Termcast) o alle piattaforme non Apple e non vengono collegati all'app. L'uso è isolato in `Cortex/Views/Conversations/SwiftTermHost.swift`; il resto dell'app parla col protocollo `TerminalHosting`.
+
 ## Scorciatoie
 
 | Tasto | Azione |
@@ -81,9 +100,9 @@ L'app non è sandboxed (deve leggere cartelle arbitrarie) ed è firmata ad hoc p
 | ⌘E | Modalità successiva della nota aperta: Live → Sorgente → Lettura → Live |
 | ⌘-clic | (Live) apre il `[[wikilink]]` nella nota collegata o il link esterno nel browser |
 | clic su una casella | (Live) spunta / toglie la spunta di `- [ ]` |
-| ⌘F | Filtra note (passa a Knowledge e mette il focus sul campo) |
+| ⌘F | Filtra note (passa a Knowledge e mette il focus sul campo); dentro un terminale: cerca nel terminale |
 | ⌘1…⌘4 | Sezioni del progetto |
-| ⌘, | Impostazioni (tema, agenti, chat) |
+| ⌘, | Impostazioni (tema, agenti, chat, terminale) |
 | ⌘R | Rileggi la Knowledge dal disco |
 
 ## Cosa è reale
@@ -158,6 +177,77 @@ I default di Claude Code, Codex, Qwen Code e Grok Build sono quelli verificati s
 - **Cosa resta possibile con i default**: Claude Code ha `Bash` fra gli strumenti consentiti senza conferma (come richiesto), quindi può eseguire comandi arbitrari con i permessi dell'utente, anche fuori dal worktree. Codex lavora nella sua sandbox `workspace-write`; Qwen e Gemini con `auto-edit` e Grok Build con `acceptEdits` modificano file senza chiedere. Il contenuto del repository (CLAUDE.md, AGENTS.md, impostazioni e hook di progetto) può orientare l'agente: avvia agenti solo su repository di cui ti fidi. L'agente eredita l'ambiente dell'app (comprese eventuali variabili con segreti).
 - Il rilevamento esegue `<eseguibile> --version` per ogni provider configurato, Personalizzato compreso.
 
+## Conversazioni › Terminale
+
+La stessa esperienza del plugin «Terminal» di Obsidian, dentro Cortex: un terminale vero (pty, SwiftTerm) nella cartella del progetto, dove lanciare la shell o un agente interattivo. Le chat a stream-json restano accanto, invariate.
+
+**Nuova conversazione** (toolbar e stato vuoto) è un menu: il clic apre un **Nuovo terminale** col programma predefinito (Impostazioni › Terminale, di serie «Shell»); la freccia offre «Nuovo terminale ›» Shell, Claude Code, Codex, Grok Build, Qwen Code, Gemini, e «Nuova chat (stream-json)». L'elenco delle Conversazioni ha una sezione «Terminali» (icona da terminale, titolo, programma, spazio di lavoro, stato col puntino: in esecuzione verde, in attesa di te arancione, terminato grigio; rotellina mentre produce output) sopra le «Chat». Menu contestuale: «Rinomina…», «Chiudi…».
+
+### Programmi e comando
+
+Tutto parte dalla **login shell dell'utente** (`$SHELL`, ripiego /bin/zsh, o quella scelta in Impostazioni › Terminale), con `TERM=xterm-256color`, `COLORTERM=truecolor`, `LANG` UTF-8 se manca (dal locale dell'utente, se installato, altrimenti `en_US.UTF-8`), il PATH della login shell risolto dal registro agenti. Dall'ambiente dell'app si tolgono solo i marcatori di sessione che Claude Code mette ai suoi figli (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`…, utili se Cortex è stato lanciato da dentro Claude Code) e l'identità del terminale di provenienza (`TERM_PROGRAM`…).
+
+| Programma | Lancio (dentro il pty) |
+|---|---|
+| Shell | `$SHELL -l` (interattiva perché ha un tty: legge `.zprofile` e `.zshrc` come Terminal.app) |
+| Claude Code | `$SHELL -l -i -c 'exec "$@"' cortex-terminal <claude> --session-id <uuid di Cortex>`; «Riapri» `--resume <uuid>` (sessione usata) o `--continue` (id ignoto) |
+| Codex | `… <codex> --oss --local-provider ollama -m <modello>` (solo gli argomenti del modello locale presenti nel registro) |
+| Qwen Code | `… <qwen> --auth-type openai -m <modello>` + `OPENAI_BASE_URL`/`OPENAI_API_KEY` del registro |
+| Grok Build, Gemini | `… <eseguibile>` senza argomenti |
+
+Eseguibili e variabili d'ambiente vengono dal registro agenti (Impostazioni › Agenti), ma **in forma interattiva**: mai `-p` né prompt; degli argomenti del registro si tengono solo quelli del modello locale, da un elenco chiuso, e mai flag che saltano permessi o sandbox (controllati comunque: un flag pericoloso blocca il lancio). La funzione pura `TerminalCommandBuilder` ha test sull'elenco esatto degli argomenti per ogni programma.
+
+**Perché `-l -i -c 'exec "$@"'`.** Verificato a mano con un ambiente vuoto (come un'app aperta dal Finder): `zsh -l -c 'command -v node claude'` non trova né `node` né `claude` (nvm e `~/.local/bin` stanno in `.zshrc`), `zsh -l -i -c …` sì; in un pty, `zsh -l` stampa gli stessi percorsi di Terminal.app (`~/.nvm/…/node`, `~/.local/bin/claude`). `exec` sostituisce la shell con l'agente: quando l'agente esce, il processo del pty finisce e il terminale mostra «Processo terminato (codice N)» con «Riapri». Eseguibile e argomenti arrivano come parametri posizionali: nessuna stringa viene interpolata nella riga di shell (con fish lo script è `exec $argv`; una shell che non conosce `-l -i -c` lascia gli agenti a /bin/zsh). Il quoting da shell (`ShellQuoting`, testato anche con un vero `/bin/sh`) serve per i percorsi trascinati e per la riga mostrata.
+
+**Verificato a mano** (30/11/2026, in `/tmp/cortex-term-fx`, solo `--help`/`--version` e un avvio senza prompt): Claude Code 2.1.332 accetta `--session-id <uuid>` in modalità interattiva (la TUI parte; un id non valido dà «Invalid session ID. Must be a valid UUID.») e `--resume <uuid>` di una sessione inesistente esce subito con «No conversation found with session ID»; `-c/--continue`. Codex 0.140.0-alpha.2: `resume` (sottocomando, `--last`), `--oss`, `--local-provider`, `-m`. Grok Build 1.0.92: `-c/--continue`, `-r/--resume`. Qwen Code 0.29.0: `-c/--continue`, `--auth-type`, `-m`. «Riapri» riprende la sessione solo per Claude; gli altri ripartono puliti.
+
+### Spazio di lavoro
+
+Come la chat: la cartella principale o il worktree di una Sessione aperta, stesse regole di validità (un worktree sparito riporta il terminale alla cartella principale, con una riga nel terminale). È **fissato all'avvio**: un processo vivo non cambia cartella, quindi sceglierne un altro dal selettore offre «Riavvia qui» con conferma.
+
+### Esperienza
+
+| Tasto | Azione (con il focus nel terminale) |
+|---|---|
+| ⌘C / ⌘V | Copia la selezione / incolla (bracketed paste se il programma lo chiede). ⌘C senza selezione non fa nulla: mai un ^C |
+| ⌘A | Seleziona tutto il buffer |
+| ⌘K | Pulisce schermo e scrollback, poi manda ^L perché il programma ridisegni il prompt |
+| ⌘F, ⌘G, ⇧⌘G | Cerca nel terminale (barra di ricerca di SwiftTerm), successivo, precedente |
+| ⌘+ ⌘− ⌘0 | Dimensione del font (salvata in Impostazioni › Terminale; vale per tutti i terminali) |
+| ⇧↩ | A capo senza inviare: ESC + CR (come ⌥↩ con ⌥ come Meta), che Claude Code, Qwen e Codex leggono come nuova riga. Se il programma attiva il protocollo tastiera kitty, decide SwiftTerm (`CSI 13;2u`). Verificato nel test con `cat -v`: compare `^[` |
+| ⌘-clic su un link | Apre solo http/https/mailto (stessa politica dei link nelle chat) |
+
+- Trascinare file o cartelle sul terminale inserisce i percorsi quotati da shell (regole di fish se il pty esegue fish), separati da spazio; un nome con caratteri di controllo (a capo, ESC) viene scartato, perché arriverebbe al programma come Invio.
+- ⌥ come Meta (prefisso ESC) è spento di serie: sulla tastiera italiana ⌥ serve per @ # [ ]. Si accende in Impostazioni › Terminale.
+- Mouse reporting e bracketed paste come da SwiftTerm; scrollback di 10.000 righe (regolabile, 1.000–100.000); cursore a blocco fisso.
+- Colori dai token del tema (sfondo `surface`, testo `ink`, cursore `accent`, selezione `accent` al 30%) e palette ANSI a 16 colori scelta per il chiaro e per lo scuro (contrasto ≥ 3:1 verificato da un test); cambiare tema o chiaro/scuro aggiorna il terminale dal vivo. Font SF Mono (il monospaziato di sistema), poi la famiglia scelta, poi Menlo.
+- Barra sottile sopra il terminale: titolo modificabile (Invio), programma (e titolo impostato dal programma), spazio di lavoro, «Scrittura» se tiene il blocco, stato, «Riavvia»/«Riapri», «Chiudi». Focus automatico sul terminale all'apertura e al ritorno sulla conversazione.
+
+### Processi vivi in background
+
+Le viste dei terminali (NSView) sono possedute da `TerminalStore`: la vista SwiftUI riattacca la stessa NSView a ogni apparizione e non la distrugge mai, quindi cambiare conversazione, sezione o progetto non tocca il processo. «Chiudi» con un processo vivo chiede «Il programma è ancora in esecuzione: chiuderlo?», poi SIGHUP al gruppo della shell e a quello del job in primo piano, SIGTERM e SIGKILL a 2 s di distanza se resiste (`ProcessGroup.escalate`, la stessa logica che usano gli agenti delle Sessioni). All'uscita dall'app la conferma conta anche i terminali aperti e li chiude allo stesso modo; un test con un processo finto che ignora SIGHUP e SIGTERM verifica che non resti nessun orfano.
+
+### Persistenza
+
+`~/Library/Application Support/Cortex/terminals/<id-progetto>.json`: `version: 1`, date ISO 8601, scrittura atomica. Per terminale: id, titolo, programma, spazio di lavoro (cartella principale o id della sessione), id della sessione Claude (generato da Cortex e passato con `--session-id`: noto fin dall'inizio, nessuna lettura di `~/.claude`) e se è già stata usata (primo Invio), data di creazione, ultima attività. Un file illeggibile o di una versione più recente viene messo da parte come `.bak` e si riparte vuoti con un avviso. Lo **scrollback non si salva**: dopo il riavvio dell'app i terminali compaiono «terminati» con «Riapri» (nuovo processo; Claude con `--resume <id>` se la sessione era stata usata, con lo stesso `--session-id` se non lo era, `--continue` se l'id manca). Le impostazioni del terminale stanno in `terminal-settings.json`.
+
+### Attenzioni
+
+Un terminale con un **agente** (non la Shell) che suona il campanello (BEL) o che resta in silenzio per 8 secondi dopo aver prodotto output passa a «in attesa di te» e apre un'Attenzione nel progetto (««Titolo» ti aspetta», con badge in sidebar e «Vai al terminale» nel dettaglio), una al massimo per terminale e solo se quel terminale non è quello a schermo con il focus (app attiva). Si risolve da sola quando digiti nel terminale o torni sulla sua conversazione; chiudere il terminale la toglie. Nessuna notifica di sistema. La decisione è una funzione pura (`TerminalActivity`) con i suoi test; il silenzio lo misura un solo timer one-shot per terminale (`Debouncer`), riarmato dall'output e cancellato alla chiusura. L'output arriva dal thread del pty con al più un avviso al main thread in volo alla volta.
+
+### Blocco di scrittura
+
+Un terminale con un agente vivo (Claude, Codex, Grok, Qwen, Gemini) conta come detentore del `WorkspaceEditLock` della sua cartella, come una Sessione agente in corso: una chat in Modifica (o con Bash) lì parte in sola lettura e l'intestazione dice «In uso dal terminale «Titolo»» (menu: «Vai al terminale»); un messaggio di seguito di una Sessione in quel worktree non parte. Viceversa, avviare un agente in una cartella in cui scrive già una chat (o una Sessione, o un altro terminale agente) mostra «Un'altra chat sta scrivendo in questa cartella: avviare comunque?». Il detentore è calcolato dallo stato del processo, quindi il blocco si libera da solo all'uscita, alla chiusura, al riavvio e all'uscita dall'app. **La Shell semplice non prende il blocco**: non si può sapere cosa farà l'utente.
+
+### Limiti
+
+- Il blocco vede solo i programmi lanciati come agenti: un `claude` avviato a mano dentro un terminale «Shell» non lo prende (come uno lanciato nel Terminale di macOS).
+- L'euristica «ti aspetta» è volutamente semplice: un agente che pensa a lungo senza scrivere nulla per 8 s risulta «in attesa»; una TUI che ridisegna di continuo non va mai in attesa (solo il campanello).
+- «Riapri» per Codex, Grok, Qwen e Gemini avvia una conversazione nuova (si può riprendere dal programma stesso, es. `/resume`).
+- Se dentro Claude si cambia sessione (`/resume`, `/clear`), Cortex continua a ricordare l'id con cui l'ha avviato.
+- ⌘F/⌘K/⌘+ e simili sono intercettati da un monitor locale della tastiera solo quando il primo responder è un terminale (la `keyDown` di SwiftTerm non si può sovrascrivere da fuori del pacchetto).
+- L'interfaccia del terminale (focus, ridimensionamento, trascinamento, tema dal vivo) è verificata dai test solo per la logica e senza finestra: il pty, il buffer, l'uscita, ESC+CR e la terminazione girano davvero nei test; il disegno no.
+
 ## Conversazioni (chat con Claude Code)
 
 Nella sezione Conversazioni ogni progetto ha le sue chat con Claude Code. «Nuova conversazione» (toolbar e stato vuoto) crea e apre una chat; il titolo viene dalle prime parole del primo messaggio (menu contestuale › «Rinomina…»). L'elenco mostra titolo, anteprima dell'ultimo messaggio, data relativa, indicatore «in corso», spazio di lavoro, modalità e un badge «Scrittura» quando la chat sta modificando file. «Elimina…» chiede conferma. Senza cartella del progetto la chat è disattivata, con il motivo.
@@ -228,7 +318,7 @@ Il «◇» in fondo alle risposte non è un difetto del renderer né dello strea
 
 ### Limiti
 
-- Il blocco di scrittura vale fra chat e Sessioni di Cortex: non vede un `claude` lanciato a mano nel Terminale né un agente che scrive in quella cartella da fuori.
+- Il blocco di scrittura vale fra chat, Sessioni e terminali agente di Cortex: non vede un `claude` lanciato a mano nel Terminale (o in un terminale «Shell» di Cortex) né un agente che scrive in quella cartella da fuori.
 - Bash e le impostazioni del progetto sono spenti di default e si abilitano per chat (o come predefiniti del progetto) dal menu «Permessi»: le modifiche al codice restano di preferenza compito delle Sessioni/worktree.
 - Le impostazioni utente di Claude Code restano in vigore (i tuoi hook, i server MCP e i loro permessi); quelle del repository solo con «Server MCP del progetto». Il CLAUDE.md del progetto viene comunque letto e può orientare Claude: usa la chat su progetti di cui ti fidi.
 - Il turno parziale fermato resta nella sessione di Claude come Claude l'ha salvato; «Riprova» rimanda lo stesso messaggio nella stessa sessione.
@@ -237,7 +327,7 @@ Il «◇» in fondo alle risposte non è un difetto del renderer né dello strea
 ## Cosa è stub
 
 - **MCP**: tre server di esempio per progetto, nessun processo avviato.
-- **Attenzioni**: dati generati da `StubData`, solo in memoria. La quantità varia per progetto (ricavata dall'id) così si vedono anche gli stati vuoti. Segnare un'attenzione come risolta aggiorna il badge ma non sopravvive al riavvio.
+- **Attenzioni**: a parte quelle dei terminali (reali, solo in memoria), dati generati da `StubData`, solo in memoria. La quantità varia per progetto (ricavata dall'id) così si vedono anche gli stati vuoti. Segnare un'attenzione come risolta aggiorna il badge ma non sopravvive al riavvio.
 
 ## Temi (design system a token)
 
@@ -254,7 +344,8 @@ I file JSON contengono solo token: nessuna immagine, font, logo o altro asset.
 
 ## Leggerezza
 
-- Nessuna dipendenza esterna, nessuna WebView: solo SwiftUI e AppKit. Nessun asset nel bundle (i temi sono due JSON di ~2 KB).
+- Una sola dipendenza esterna (SwiftTerm, AppKit nativo) e nessuna WebView: per il resto solo SwiftUI e AppKit. Nessun asset nel bundle (i temi sono due JSON di ~2 KB).
+- Terminali: nessun timer ripetuto né polling nel codice di Cortex (un test scansiona i sorgenti); un timer one-shot per terminale per il silenzio, l'output notificato al main thread al più una volta in volo. In SwiftTerm restano timer ripetuti solo durante il trascinamento di una selezione e mentre è a schermo testo con l'attributo «lampeggiante»; il cursore è fisso.
 - La scansione della Knowledge legge per ogni file solo i primi 16 KB (titolo e tag) e riusa i metadati dei file con stessa data e dimensione: il corpo completo si legge solo quando si apre la nota, e in memoria c'è il contenuto di una sola nota alla volta.
 - Editor su TextKit 1 con layout non contiguo e **impaginazione in background disattivata**: si impagina solo ciò che si vede. Restyling incrementale per paragrafo. Benchmark (test `LiveMarkdownBenchmarkTests`, nota sintetica da 2 MB densa di sintassi, Mac di sviluppo): styling iniziale ~0,65–0,7 s, apertura dell'editor ~0,75 s, singola battuta ~7,5 ms (peggiore ~11 ms), apertura di un nuovo ``` ~24 ms, salto del cursore all'inizio ~60 ms.
 - Agenti: un `Process` per agente attivo, il log si legge con un `DispatchSource` solo mentre il dettaglio è a schermo, al massimo 5.000 righe in memoria; «Ferma» usa un'unica attesa una tantum per il SIGKILL.

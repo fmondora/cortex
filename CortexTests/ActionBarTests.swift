@@ -162,6 +162,8 @@ struct RootLayoutTests {
         navigation.section = .sessions
         // Le chat (round 8) sono nell'ambiente come gli altri store.
         let conversations = ConversationStore(directory: repo.temp.url.appendingPathComponent("support"), sessions: sessionStore)
+        // I terminali (round 10) anche: stesso blocco di scrittura, cartella temporanea.
+        let terminals = TerminalStore(directory: repo.temp.url.appendingPathComponent("support"), sessions: sessionStore, editLock: conversations.editLock)
 
         for width: CGFloat in [980, 1090] {
             var last: (variant: ActionBarVariant, available: CGFloat, widths: [ActionBarVariant: CGFloat])?
@@ -172,6 +174,7 @@ struct RootLayoutTests {
                 .environment(sessionStore)
                 .environment(conversations)
                 .environment(conversations.editLock)
+                .environment(terminals)
                 .environment(AgentStore(directory: repo.temp.url.appendingPathComponent("support"), autoload: false, searchPath: ""))
                 .environment(navigation)
                 .environment(NoteEditorModel(defaults: defaults))

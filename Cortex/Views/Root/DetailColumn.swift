@@ -7,6 +7,7 @@ struct DetailColumn: View {
     @Environment(ActivityStore.self) private var activityStore
     @Environment(SessionStore.self) private var sessionStore
     @Environment(ConversationStore.self) private var conversationStore
+    @Environment(TerminalStore.self) private var terminalStore
     @Environment(NavigationModel.self) private var navigation
     @Environment(NoteEditorModel.self) private var editor
 
@@ -50,6 +51,14 @@ struct DetailColumn: View {
                 // Una vista per chat: la bozza del messaggio non passa a un'altra.
                 ConversationDetailView(conversationID: conversation.id, project: project)
                     .id(conversation.id)
+            } else {
+                missing
+            }
+        case .terminal(let id):
+            if let terminal = terminalStore.terminal(id: id), terminal.projectID == project.id {
+                // La vista del terminale (NSView) è dello store: questa la riattacca soltanto.
+                TerminalDetailView(terminalID: terminal.id, project: project)
+                    .id(terminal.id)
             } else {
                 missing
             }

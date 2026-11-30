@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-/// Server MCP e attenzioni per progetto: ancora stub in memoria, generati da `StubData`.
-/// Le sessioni sono in `SessionStore`, le conversazioni in `ConversationStore`.
+/// Server MCP e attenzioni per progetto: in gran parte ancora stub in memoria, generati da
+/// `StubData`. Reali: le attenzioni «ti aspetta» dei terminali (una al massimo per terminale,
+/// solo in memoria). Le sessioni sono in `SessionStore`, le conversazioni in `ConversationStore`.
 @Observable
 @MainActor
 final class ActivityStore {
@@ -41,6 +42,46 @@ final class ActivityStore {
 
     func attention(id: UUID, in projectID: UUID) -> Attention? {
         activity(for: projectID).attentions.first { $0.id == id }
+    }
+
+    // MARK: - Attenzioni dei terminali
+
+    func terminalAttention(for terminalID: UUID) -> Attention? {
+        for activity in activities.values {
+            if let found = activity.attentions.first(where: { $0.terminalID == terminalID }) { return found }
+        }
+        return nil
+    }
+
+    /// Apre (o riapre) l'attenzione del terminale: mai due per lo stesso terminale.
+    func raiseTerminalAttention(terminalID: UUID, projectID: UUID, title: String, detail: String, now: Date = .now) {
+        if let index = activities[projectID]?.attentions.firstIndex(where: { $0.terminalID == terminalID }) {
+            guard activities[projectID]?.attentions[index].isResolved == true else { return }
+            activities[projectID]?.attentions[index].isResolved = false
+            activities[projectID]?.attentions[index].title = title
+            activities[projectID]?.attentions[index].detail = detail
+            activities[projectID]?.attentions[index].createdAt = now
+            return
+        }
+        activities[projectID, default: ProjectActivity()].attentions.append(Attention(
+            projectID: projectID, title: title, detail: detail, severity: .warning, createdAt: now, terminalID: terminalID
+        ))
+    }
+
+    /// Risolve l'attenzione aperta del terminale (nessun effetto se non c'è).
+    func resolveTerminalAttention(terminalID: UUID) {
+        for (projectID, activity) in activities {
+            for index in activity.attentions.indices where activity.attentions[index].terminalID == terminalID && !activity.attentions[index].isResolved {
+                activities[projectID]?.attentions[index].isResolved = true
+            }
+        }
+    }
+
+    /// Terminale chiuso: via la sua attenzione.
+    func removeTerminalAttention(terminalID: UUID) {
+        for (projectID, activity) in activities where activity.attentions.contains(where: { $0.terminalID == terminalID }) {
+            activities[projectID]?.attentions.removeAll { $0.terminalID == terminalID }
+        }
     }
 
     func setResolved(_ resolved: Bool, attentionID: UUID, in projectID: UUID) {

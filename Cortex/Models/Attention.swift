@@ -25,6 +25,8 @@ struct Attention: Identifiable, Hashable, Sendable {
     var severity: Severity
     var createdAt: Date
     var isResolved: Bool
+    /// Terminale delle Conversazioni che l'ha generata («ti aspetta»), se c'è.
+    var terminalID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -33,7 +35,8 @@ struct Attention: Identifiable, Hashable, Sendable {
         detail: String,
         severity: Severity,
         createdAt: Date,
-        isResolved: Bool = false
+        isResolved: Bool = false,
+        terminalID: UUID? = nil
     ) {
         self.id = id
         self.projectID = projectID
@@ -42,6 +45,7 @@ struct Attention: Identifiable, Hashable, Sendable {
         self.severity = severity
         self.createdAt = createdAt
         self.isResolved = isResolved
+        self.terminalID = terminalID
     }
 }
 

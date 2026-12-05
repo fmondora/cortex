@@ -1,8 +1,10 @@
 // Il riquadro principale: una cosa sola, con molta aria. Il progetto apre la sua chat (T1) con la
 // scheda Terminale accanto (T2), o una Sessione aperta dalla barra 2; le Attenzioni e «In corso»
-// sono ancora vuoti; stato vuoto senza progetti.
+// (T3) hanno le loro pagine; stato vuoto senza progetti.
 
 import { lazy, Suspense, type ReactNode } from 'react'
+import { AttentionsPage } from '../attention/AttentionsPage'
+import { RunningPage } from '../attention/RunningList'
 import { ChatPane } from '../chat/ChatPane'
 import type { Project } from '../ipc/types'
 import { NewSession } from '../sessions/NewSession'
@@ -100,17 +102,9 @@ export function MainPane() {
 
   let body: ReactNode
   if (selection.kind === 'attention') {
-    body = (
-      <Empty title="Attenzioni">
-        <p>Niente che aspetti te. Le Attenzioni vere arrivano in T3.</p>
-      </Empty>
-    )
+    body = <AttentionsPage />
   } else if (selection.kind === 'running') {
-    body = (
-      <Empty title="In corso">
-        <p>Niente in esecuzione adesso.</p>
-      </Empty>
-    )
+    body = <RunningPage />
   } else if (project) {
     body = <ProjectPane project={project} />
   } else if (count === 0) {

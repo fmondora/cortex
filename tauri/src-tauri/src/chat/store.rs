@@ -19,7 +19,9 @@ use super::stream::{self, RunEnd, StreamEvent, StreamLine};
 use super::summary;
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
+use crate::hub::Hub;
 use crate::lock::{self, EditLock, LockGuard, LockOwner};
+use crate::running::{RunningKind, Starter};
 use crate::sessions;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -469,6 +471,19 @@ pub struct ChatStore {
     on_chats_changed: Mutex<Option<ChangeSink>>,
     chat_writers: Mutex<HashMap<String, Arc<Mutex<u64>>>>,
     index_writers: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Attenzioni e «In esecuzione» (T3); senza, la chat va lo stesso.
+    hub: Mutex<Option<Arc<Hub>>>,
+    /// Impostazioni › Chat (T3): modalità delle chat nuove e avviso di inattività.
+    prefs: Mutex<ChatPrefs>,
+}
+
+/// Le impostazioni della chat che la cambiano dal vivo (quelle di Swift, in `agents.json`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ChatPrefs {
+    /// `None` = Sola lettura.
+    pub default_mode: Option<ChatMode>,
+    /// `None` = quella di `ChatConfig` (120 s).
+    pub inactivity: Option<Duration>,
 }
 
 fn not_found(what: &str) -> CortexError {
@@ -493,6 +508,86 @@ impl ChatStore {
             on_chats_changed: Mutex::new(None),
             chat_writers: Mutex::new(HashMap::new()),
             index_writers: Mutex::new(HashMap::new()),
+            hub: Mutex::new(None),
+            prefs: Mutex::new(ChatPrefs::default()),
+        })
+    }
+
+    pub fn set_hub(&self, hub: Arc<Hub>) {
+        *self.hub.lock().unwrap_or_else(|e| e.into_inner()) = Some(hub);
+    }
+
+    fn hub(&self) -> Option<Arc<Hub>> {
+        self.hub.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn set_prefs(&self, prefs: ChatPrefs) {
+        *self.prefs.lock().unwrap_or_else(|e| e.into_inner()) = prefs;
+    }
+
+    pub fn prefs(&self) -> ChatPrefs {
+        *self.prefs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Il tempo senza eventi dopo cui un turno mostra «bloccato?».
+    pub fn inactivity(&self) -> Duration {
+        self.prefs().inactivity.unwrap_or(self.cfg.inactivity)
+    }
+
+    /// Il sink di un turno, osservato: «In esecuzione» dall'inizio alla fine, Attenzioni per gli
+    /// errori e i rifiuti di una chat che non hai davanti, risolte quando la chat riparte.
+    fn observed(self: &Arc<Self>, pid: &str, cid: &str, title: &str, sink: EventSink) -> EventSink {
+        let Some(hub) = self.hub() else {
+            return sink;
+        };
+        let weak = Arc::downgrade(self);
+        let (pid, cid, title) = (pid.to_string(), cid.to_string(), title.to_string());
+        Arc::new(move |e: ChatEvent| {
+            match &e {
+                ChatEvent::TurnStarted { .. } => {
+                    hub.chat_resumed(&cid);
+                    let (w, c) = (weak.clone(), cid.clone());
+                    hub.started(
+                        RunningKind::ChatTurn,
+                        &cid,
+                        Some(&pid),
+                        &title,
+                        Starter::User,
+                        Arc::new(move || {
+                            if let Some(s) = w.upgrade() {
+                                s.stop(&c);
+                            }
+                        }),
+                    );
+                }
+                ChatEvent::Failed { failure, .. } => {
+                    let reason = failure
+                        .lines
+                        .iter()
+                        .find(|l| !l.trim().is_empty())
+                        .cloned()
+                        .unwrap_or_else(|| "Il turno non è andato a buon fine.".into());
+                    hub.chat_failed(&pid, &cid, &title, &reason);
+                }
+                ChatEvent::PermissionDenied { notice, .. } => {
+                    let what = notice
+                        .denials
+                        .iter()
+                        .map(|d| {
+                            if d.detail.is_empty() {
+                                d.tool_name.clone()
+                            } else {
+                                format!("{} ({})", d.tool_name, d.detail)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    hub.chat_denied(&pid, &cid, &title, &what);
+                }
+                ChatEvent::Finished { .. } => hub.ended(RunningKind::ChatTurn, &cid),
+                _ => {}
+            }
+            sink(e)
         })
     }
 
@@ -886,7 +981,9 @@ impl ChatStore {
         let pid = up(&project.id);
         self.ensure_loaded(&pid);
         let workspace = opts.workspace.unwrap_or_default();
-        let mut mode = opts.mode.unwrap_or_default();
+        let mut mode = opts
+            .mode
+            .unwrap_or_else(|| self.prefs().default_mode.unwrap_or_default());
         if mode.writes() && workspace.is_main() {
             mode = ChatMode::ReadOnly;
         }
@@ -1444,6 +1541,7 @@ impl ChatStore {
             c
         };
         self.notify_chats(&pid);
+        let sink = self.observed(&pid, cid, &current.title, sink);
         let directory = Self::working_path(&current, project);
         let started = |ro: bool, owner: Option<LockOwner>| ChatEvent::TurnStarted {
             turn_id: turn_id.clone(),
@@ -1640,6 +1738,7 @@ impl ChatStore {
         sink: EventSink,
     ) {
         let cid = ctx.chat_id.clone();
+        let inactivity = self.inactivity();
         let mut end = RunEnd::default();
         let mut last_activity = Instant::now();
         let mut stalled = false;
@@ -1659,8 +1758,8 @@ impl ChatStore {
             }
             let mut timeout = far;
             if !stalled {
-                timeout = timeout
-                    .min((last_activity + self.cfg.inactivity).saturating_duration_since(now_i));
+                timeout =
+                    timeout.min((last_activity + inactivity).saturating_duration_since(now_i));
             }
             if dirty {
                 timeout = timeout
@@ -1697,13 +1796,10 @@ impl ChatStore {
                 dirty = false;
                 last_save = now_i;
             }
-            if !stalled
-                && exited.is_none()
-                && now_i.duration_since(last_activity) >= self.cfg.inactivity
-            {
+            if !stalled && exited.is_none() && now_i.duration_since(last_activity) >= inactivity {
                 stalled = true;
                 sink(ChatEvent::Stalled {
-                    seconds: self.cfg.inactivity.as_secs(),
+                    seconds: inactivity.as_secs(),
                 });
             }
         }

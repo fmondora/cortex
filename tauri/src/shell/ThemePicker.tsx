@@ -5,12 +5,13 @@ import { Check } from 'lucide-react'
 import type { Variant } from '../ipc/types'
 import { useApp } from '../state/store'
 import { ThemeMark } from '../themes/marks'
+import { useCustomThemes } from '../themes/ThemeProvider'
 import { effectiveThemeId, resolveTheme, selectedChoice, themeAttrs, THEME_CHOICES, variantLabels, type Look, type Mode, type ThemeChoice } from '../themes/theme'
 
 /** Una finestra in miniatura: barra 1, una riga di titolo, un testo, un pulsante d'accento. */
-function MiniWindow({ look, mode }: { look: Look; mode: Mode }) {
+function MiniWindow({ look, mode, custom }: { look: Look; mode: Mode; custom?: string }) {
   return (
-    <div {...themeAttrs({ look, mode })} className="flex h-full w-full overflow-hidden bg-bg text-left">
+    <div {...themeAttrs(custom ? { look, mode, id: custom, custom: true } : { look, mode })} className="flex h-full w-full overflow-hidden bg-bg text-left">
       <div className="rail flex w-6 shrink-0 flex-col items-center gap-1 border-r border-line bg-side pt-1.5">
         {look === 'cortex' ? <span className="mb-0.5 size-2.5 rounded-full bg-fg/80" /> : <ThemeMark r={{ look, mode }} size={12} className="mb-0.5 size-3 text-fg" />}
         <span className="size-3 rounded-md bg-accent" />
@@ -61,7 +62,7 @@ function ThemeCard({ choice, selected, onSelect }: { choice: ThemeChoice; select
             </span>
           </span>
         ) : (
-          <MiniWindow look={r.look} mode={r.mode} />
+          <MiniWindow look={r.look} mode={r.mode} custom={r.custom ? r.id : undefined} />
         )}
         {selected && (
           <span className="absolute top-1 right-1 grid size-4 place-items-center rounded-full bg-fg text-bg">
@@ -99,13 +100,17 @@ function VariantPicker({ value, onChange, labels }: { value: Variant; onChange(v
 export function ThemePicker() {
   const settings = useApp((s) => s.settings)
   const update = useApp((s) => s.updateSettings)
-  const current = selectedChoice(settings.themeId, settings.variant)
-  const id = effectiveThemeId(null, settings.themeId)
-  const look: Look = id === 'system' ? 'cortex' : id
+  const custom = useCustomThemes()
+  const ids = custom.map((t) => t.id)
+  const current = selectedChoice(settings.themeId, settings.variant, ids)
+  const id = effectiveThemeId(null, settings.themeId, ids)
+  const isCustom = ids.includes(id)
+  const look: Look = id === 'system' || isCustom ? 'cortex' : (id as Look)
+  const choices: ThemeChoice[] = [...THEME_CHOICES, ...custom.map((t) => ({ key: `custom:${t.id}`, name: t.name, hint: 'Personalizzato', themeId: t.id }))]
   return (
     <div>
       <div role="radiogroup" aria-label="Tema dell'app" className="grid grid-cols-3 gap-x-2.5 gap-y-3">
-        {THEME_CHOICES.map((c) => (
+        {choices.map((c) => (
           <ThemeCard
             key={c.key}
             choice={c}
@@ -114,7 +119,7 @@ export function ThemePicker() {
           />
         ))}
       </div>
-      {look !== 'cortex' && (
+      {(look !== 'cortex' || isCustom) && (
         <div className="mt-3 flex items-center justify-between gap-2">
           <span className="text-[12.5px] text-muted">Variante</span>
           <VariantPicker value={settings.variant} onChange={(v) => update({ variant: v })} labels={variantLabels(look)} />

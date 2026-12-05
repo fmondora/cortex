@@ -34,14 +34,179 @@
     "sidebar2Collapsed": false,
     "lastLocation": { "kind": "project", "id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301" },
     "terminalRenderer": "webgl",
-    "claudeRenderer": "auto"
+    "claudeRenderer": "auto",
+    "chatAutoArchiveDays": 4
   },
   "settingsWarning": null,
   "themes": [
     { "id": "system", "name": "Chiaro e Scuro", "custom": false },
     { "id": "teamsystem", "name": "TeamSystem", "custom": false },
     { "id": "sacredspace", "name": "SacredSpace", "custom": false },
-    { "id": "notte-blu", "name": "Notte blu", "custom": true }
+    {
+      "id": "notte-blu",
+      "name": "Notte blu",
+      "custom": true,
+      "tokens": {
+        "id": "notte-blu",
+        "name": "Notte blu",
+        "colors": {
+          "accent": {
+            "light": "#3065ab",
+            "dark": "#63bbe8",
+            "opacity": null
+          },
+          "badgeBackground": {
+            "light": "system:quaternary",
+            "dark": null,
+            "opacity": 0.6
+          },
+          "badgeForeground": {
+            "light": "system:secondary",
+            "dark": null,
+            "opacity": null
+          },
+          "danger": {
+            "light": "system:red",
+            "dark": null,
+            "opacity": null
+          },
+          "info": {
+            "light": "system:blue",
+            "dark": null,
+            "opacity": null
+          },
+          "ink": {
+            "light": "#1f1d1a",
+            "dark": "#e8ecf4",
+            "opacity": null
+          },
+          "ink2": {
+            "light": "system:secondary",
+            "dark": null,
+            "opacity": null
+          },
+          "ink3": {
+            "light": "system:tertiary",
+            "dark": null,
+            "opacity": null
+          },
+          "rule": {
+            "light": "system:separator",
+            "dark": null,
+            "opacity": null
+          },
+          "success": {
+            "light": "system:green",
+            "dark": null,
+            "opacity": null
+          },
+          "surface": {
+            "light": "#fbfaf8",
+            "dark": "#141a26",
+            "opacity": null
+          },
+          "surfaceMuted": {
+            "light": "system:quaternary",
+            "dark": null,
+            "opacity": 0.5
+          },
+          "tagBackground": {
+            "light": "system:purple",
+            "dark": null,
+            "opacity": 0.12
+          },
+          "tagForeground": {
+            "light": "system:purple",
+            "dark": null,
+            "opacity": null
+          },
+          "warning": {
+            "light": "system:orange",
+            "dark": null,
+            "opacity": null
+          },
+          "wikilinkForeground": {
+            "light": "system:link",
+            "dark": null,
+            "opacity": null
+          }
+        },
+        "typography": {
+          "family": "Roboto",
+          "fallbackFamilies": [
+            "Helvetica Neue"
+          ],
+          "title": {
+            "textStyle": "largeTitle",
+            "size": null,
+            "weight": "semibold",
+            "uppercase": null,
+            "tracking": null
+          },
+          "h1": {
+            "textStyle": "title",
+            "size": null,
+            "weight": "bold",
+            "uppercase": null,
+            "tracking": null
+          },
+          "h2": {
+            "textStyle": "title2",
+            "size": null,
+            "weight": "semibold",
+            "uppercase": null,
+            "tracking": null
+          },
+          "h3": {
+            "textStyle": "title3",
+            "size": null,
+            "weight": "semibold",
+            "uppercase": null,
+            "tracking": null
+          },
+          "body": {
+            "textStyle": "body",
+            "size": null,
+            "weight": null,
+            "uppercase": null,
+            "tracking": null
+          },
+          "small": {
+            "textStyle": "callout",
+            "size": null,
+            "weight": null,
+            "uppercase": null,
+            "tracking": null
+          },
+          "caption": {
+            "textStyle": "caption",
+            "size": null,
+            "weight": null,
+            "uppercase": null,
+            "tracking": null
+          },
+          "eyebrow": null
+        },
+        "spacing": [
+          4.0,
+          8.0,
+          12.0,
+          16.0,
+          20.0,
+          24.0,
+          32.0,
+          48.0,
+          64.0
+        ],
+        "radii": {
+          "xs": 3.0,
+          "sm": 6.0,
+          "md": 8.0,
+          "lg": 16.0,
+          "pill": 999.0
+        }
+      }
+    }
   ],
   "smoke": false,
   "smokeMode": null

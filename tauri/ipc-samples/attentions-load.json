@@ -1,0 +1,40 @@
+{
+  "attentions": [
+    {
+      "id": "6F1C2B8E-0D7A-4C7B-9A4E-2F7E7D1B3C11",
+      "kind": "sessionFailed",
+      "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "title": "La Sessione «Pagina» è fallita",
+      "detail": "errore finale",
+      "urgent": true,
+      "createdAt": "2026-12-05T10:20:00Z",
+      "source": { "type": "session", "id": "A1B2C3D4-0000-4000-8000-000000000001" },
+      "actions": ["open", "ack"]
+    },
+    {
+      "id": "7A0C2B8E-0D7A-4C7B-9A4E-2F7E7D1B3C12",
+      "kind": "terminalBell",
+      "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "title": "«Claude Code» ti aspetta",
+      "detail": "Claude Code nel terminale «Claude Code» è fermo: forse aspetta una tua risposta o una conferma.",
+      "urgent": false,
+      "createdAt": "2026-12-05T10:15:00Z",
+      "source": { "type": "terminal", "id": "B1B2C3D4-0000-4000-8000-000000000002" },
+      "actions": ["open", "ack"]
+    },
+    {
+      "id": "8B0C2B8E-0D7A-4C7B-9A4E-2F7E7D1B3C13",
+      "kind": "botProposal",
+      "projectId": "1B4E28BA-2FA1-11D2-883F-0016D3CCA427",
+      "botId": "revisore",
+      "title": "Revisore propone una modifica",
+      "detail": "Aggiornare il README",
+      "urgent": false,
+      "createdAt": "2026-12-05T09:00:00Z",
+      "source": { "type": "bot", "id": "revisore" },
+      "actions": ["approve", "reject"],
+      "resolvedAt": "2026-12-05T09:30:00Z"
+    }
+  ],
+  "warning": null
+}

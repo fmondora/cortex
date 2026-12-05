@@ -35,7 +35,7 @@ fn andata_e_ritorno() {
     // Chiavi ordinate, stile Swift.
     assert_eq!(
         text,
-        "{\n  \"claudeRenderer\" : \"auto\",\n  \"lastLocation\" : {\n    \"id\" : \"3F2504E0-4F89-11D3-9A0C-0305E82C3301\",\n    \"kind\" : \"project\"\n  },\n  \"sidebar2Collapsed\" : true,\n  \"terminalRenderer\" : \"webgl\",\n  \"themeId\" : \"sacredspace\",\n  \"variant\" : \"dark\",\n  \"version\" : 1\n}"
+        "{\n  \"chatAutoArchiveDays\" : 4,\n  \"claudeRenderer\" : \"auto\",\n  \"lastLocation\" : {\n    \"id\" : \"3F2504E0-4F89-11D3-9A0C-0305E82C3301\",\n    \"kind\" : \"project\"\n  },\n  \"sidebar2Collapsed\" : true,\n  \"terminalRenderer\" : \"webgl\",\n  \"themeId\" : \"sacredspace\",\n  \"variant\" : \"dark\",\n  \"version\" : 1\n}"
     );
     let (back, w) = load(d.path(), true);
     assert_eq!(w, None);

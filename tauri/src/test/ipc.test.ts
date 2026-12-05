@@ -5,6 +5,12 @@ import { describe, expect, it } from 'vitest'
 import { toBytes, toCortexError } from '../ipc/client'
 import {
   isAgentInfo,
+  isAttention,
+  isAttentionsLoad,
+  isFullSettings,
+  isFullSettingsPatch,
+  isRunningItem,
+  isThemesLoad,
   isApproveResult,
   isAppSettingsPatch,
   isBootInfo,
@@ -94,6 +100,26 @@ describe('esempi IPC condivisi con Rust', () => {
     const events = sample('session-log-events.json') as unknown as unknown[]
     expect(events.every(isSessionLogEvent)).toBe(true)
     expect(isApproveResult(sample('approve-result.json'))).toBe(true)
+  })
+  it('T3: Attenzioni, «In esecuzione», impostazioni complete', () => {
+    const a = sample('attentions-load.json')
+    expect(isAttentionsLoad(a)).toBe(true)
+    expect(isAttention({ ...a.attentions[0], kind: 'boh' })).toBe(false)
+    expect(isAttention({ ...a.attentions[0], actions: ['open', 'boh'] })).toBe(false)
+    const running = sample('running.json') as unknown as Record<string, unknown>[]
+    expect(running.length).toBeGreaterThan(0)
+    expect(running.every(isRunningItem)).toBe(true)
+    expect(isRunningItem({ ...running[0], startedBy: { type: 'nessuno' } })).toBe(false)
+    const full = sample('app-settings.json')
+    expect(isFullSettings(full)).toBe(true)
+    expect(isThemesLoad(full.themes)).toBe(true)
+    // Le variabili d'ambiente degli agenti arrivano solo per nome.
+    expect(isFullSettings({ ...full, agents: [{ ...full.agents[1], environment: { OPENAI_API_KEY: 'x' } }] })).toBe(false)
+    expect(isFullSettingsPatch(sample('settings-full-patch.json'))).toBe(true)
+    expect(isFullSettingsPatch({ chat: { defaultMode: 'tutto', inactivityTimeout: 60, autoArchiveDays: 4 } })).toBe(false)
+    // Il tema personalizzato del BootInfo porta i suoi token.
+    const notte = sample('boot-info.json').themes.find((t: { custom: boolean }) => t.custom)
+    expect(notte.tokens.colors.accent.light).toBe('#3065ab')
   })
   it('byte del PTY dal Channel grezzo', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

@@ -1,0 +1,80 @@
+// «In esecuzione ora»: chi l'ha avviata, da quanto gira, Ferma. In testa alle Attenzioni e, intera,
+// nella pagina «In corso».
+
+import { useEffect, useState } from 'react'
+import { Square } from 'lucide-react'
+import type { RunningItem } from '../ipc/types'
+import { useAttention } from '../state/attention'
+import { useApp } from '../state/store'
+import { elapsed, RUNNING_KIND_LABEL, starterLabel } from './model'
+import { openSource } from './navigate'
+
+/** Un orologio che batte ogni secondo, solo finché la lista è a schermo. */
+function useNow(active: boolean) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [active])
+  return now
+}
+
+function Row({ item, now }: { item: RunningItem; now: number }) {
+  const stop = useAttention((s) => s.stop)
+  const project = useApp((s) => (item.projectId ? s.boot?.projects.projects.find((p) => p.id.toUpperCase() === item.projectId!.toUpperCase()) : undefined))
+  const where = [RUNNING_KIND_LABEL[item.kind], project?.name].filter(Boolean).join(' · ')
+  return (
+    <li data-testid="running-row" className="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-2.5">
+      <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--run)]" />
+      <button type="button" onClick={() => openSource(item.projectId, { type: item.kind, id: item.sourceId })} className="min-w-0 flex-1 text-left">
+        <span className="block truncate text-[13.5px] font-medium">{item.title}</span>
+        <span className="block truncate text-[12px] text-muted">
+          {where} · {starterLabel(item.startedBy)} · da {elapsed(item.startedAt, now)}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => void stop(item.id)}
+        aria-label={`Ferma ${item.title}`}
+        className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[12px] text-muted transition-colors hover:border-fg/40 hover:text-fg"
+      >
+        <Square className="size-3" aria-hidden />
+        Ferma
+      </button>
+    </li>
+  )
+}
+
+export function RunningList({ compact = false }: { compact?: boolean }) {
+  const running = useAttention((s) => s.running)
+  const now = useNow(running.length > 0)
+  if (running.length === 0) return compact ? null : <p className="text-[14px] text-muted">Niente in esecuzione adesso.</p>
+  return (
+    <section aria-label="In esecuzione ora">
+      {compact && <h2 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">In esecuzione ora · {running.length}</h2>}
+      <ul className="flex flex-col gap-1.5">
+        {running.map((r) => (
+          <Row key={r.id} item={r} now={now} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export function RunningPage() {
+  const error = useAttention((s) => s.error)
+  const n = useAttention((s) => s.running.length)
+  return (
+    <div className="mx-auto w-full max-w-[var(--read)] px-10 py-12">
+      <h1 className="text-[26px] leading-tight font-semibold tracking-tight">In corso</h1>
+      <p className="mt-2 mb-6 text-[14px] text-muted">{n === 0 ? 'Turni di chat, agenti nei terminali e Sessioni che lavorano: qui, con Ferma.' : `${n} ${n === 1 ? 'cosa lavora' : 'cose lavorano'} adesso.`}</p>
+      {error && (
+        <p role="alert" className="mb-4 rounded-xl border border-line bg-bubble px-4 py-2.5 text-[13px]">
+          {error}
+        </p>
+      )}
+      <RunningList />
+    </div>
+  )
+}

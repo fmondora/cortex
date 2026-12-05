@@ -17,7 +17,7 @@ pub fn enabled() -> bool {
 
 /// Le prove dal vivo, solo nelle build di debug (non esistono in quelle di rilascio):
 /// `chat` (T1), `terminal` e `session` (T2).
-pub const MODES: [&str; 3] = ["chat", "terminal", "session"];
+pub const MODES: [&str; 4] = ["chat", "terminal", "session", "attention"];
 
 /// `Some(modo)` con `CORTEX_SMOKE=<modo>` (uno di [`MODES`]), solo nelle build di debug.
 pub fn mode() -> Option<String> {

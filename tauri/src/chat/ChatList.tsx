@@ -114,6 +114,7 @@ export function ChatList({ projectId }: { projectId: string }) {
   const current = useChats((s) => s.current[projectId])
   const turns = useChats((s) => s.turns)
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const archiveDays = useApp((s) => s.settings.chatAutoArchiveDays)
   const [showArchived, setShowArchived] = useState(false)
 
   const api = useChats((s) => s.api)
@@ -121,7 +122,7 @@ export function ChatList({ projectId }: { projectId: string }) {
     if (api && !useChats.getState().indexes[projectId]?.loaded) void useChats.getState().loadIndex(projectId)
   }, [projectId, api])
 
-  const { recent, archived } = splitChats(index?.chats ?? [], Date.now(), (id) => !!turns[id])
+  const { recent, archived } = splitChats(index?.chats ?? [], Date.now(), (id) => !!turns[id], archiveDays)
 
   return (
     <div className="-mx-2">

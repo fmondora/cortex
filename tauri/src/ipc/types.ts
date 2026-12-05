@@ -43,11 +43,37 @@ export type AppSettings = {
   lastLocation: Location | null
   terminalRenderer: TerminalRenderer
   claudeRenderer: ClaudeRenderer
+  /** Giorni senza attività prima delle Archiviate (0 = mai). T3. */
+  chatAutoArchiveDays: number
 }
 
 export type AppSettingsPatch = Partial<Omit<AppSettings, 'version'>>
 
-export type ThemeMeta = { id: string; name: string; custom: boolean }
+/** Token di un tema personalizzato, validati in Rust come `DesignTokens.decode` di Swift. */
+export type ColorToken = { light: string; dark: string | null; opacity: number | null }
+export type FontToken = { textStyle: string | null; size: number | null; weight: string | null; uppercase: boolean | null; tracking: number | null }
+export type DesignTokens = {
+  id: string
+  name: string
+  colors: Record<string, ColorToken>
+  typography: {
+    family: string | null
+    fallbackFamilies: string[] | null
+    title: FontToken
+    h1: FontToken
+    h2: FontToken
+    h3: FontToken
+    body: FontToken
+    small: FontToken
+    caption: FontToken
+    eyebrow: FontToken | null
+  }
+  spacing: number[]
+  radii: { xs: number; sm: number; md: number; lg: number; pill: number }
+}
+
+export type ThemeMeta = { id: string; name: string; custom: boolean; tokens?: DesignTokens }
+export type ThemesLoad = { themes: ThemeMeta[]; errors: string[] }
 
 export type BootInfo = {
   appVersion: string
@@ -247,6 +273,8 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const orNull = <T>(f: (v: unknown) => v is T) => (v: unknown): v is T | null => v === null || f(v)
 /** Le chiavi devono essere esattamente queste: niente campi in più o in meno. */
 const keys = (v: Obj, ks: string[]) => Object.keys(v).length === ks.length && ks.every((k) => k in v)
+/** Solo chiavi permesse, quelle richieste presenti. */
+const only = (v: Obj, required: string[], optional: string[] = []) => required.every((k) => k in v) && Object.keys(v).every((k) => required.includes(k) || optional.includes(k))
 
 export function isReadonlyReason(v: unknown): v is ReadonlyReason {
   if (!isObj(v)) return false
@@ -298,8 +326,9 @@ const isLocation = (v: unknown): v is Location => isObj(v) && keys(v, ['kind', '
 export function isAppSettings(v: unknown): v is AppSettings {
   return (
     isObj(v) &&
-    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer']) &&
+    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays']) &&
     isNum(v.version) &&
+    isNum(v.chatAutoArchiveDays) &&
     isStr(v.themeId) &&
     isVariant(v.variant) &&
     isBool(v.sidebar2Collapsed) &&
@@ -311,7 +340,7 @@ export function isAppSettings(v: unknown): v is AppSettings {
 
 export function isAppSettingsPatch(v: unknown): v is AppSettingsPatch {
   if (!isObj(v)) return false
-  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer']
+  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays']
   return (
     Object.keys(v).every((k) => allowed.includes(k)) &&
     (!('terminalRenderer' in v) || isTerminalRenderer(v.terminalRenderer)) &&
@@ -323,7 +352,33 @@ export function isAppSettingsPatch(v: unknown): v is AppSettingsPatch {
   )
 }
 
-const isThemeMeta = (v: unknown): v is ThemeMeta => isObj(v) && keys(v, ['id', 'name', 'custom']) && isStr(v.id) && isStr(v.name) && isBool(v.custom)
+const isColorToken = (v: unknown): v is ColorToken => isObj(v) && keys(v, ['light', 'dark', 'opacity']) && isStr(v.light) && orNull(isStr)(v.dark) && orNull(isNum)(v.opacity)
+const isFontToken = (v: unknown): v is FontToken =>
+  isObj(v) && keys(v, ['textStyle', 'size', 'weight', 'uppercase', 'tracking']) && orNull(isStr)(v.textStyle) && orNull(isNum)(v.size) && orNull(isStr)(v.weight) && orNull(isBool)(v.uppercase) && orNull(isNum)(v.tracking)
+const ROLES = ['title', 'h1', 'h2', 'h3', 'body', 'small', 'caption'] as const
+export function isDesignTokens(v: unknown): v is DesignTokens {
+  if (!isObj(v) || !keys(v, ['id', 'name', 'colors', 'typography', 'spacing', 'radii']) || !isStr(v.id) || !isStr(v.name)) return false
+  const t = v.typography
+  const r = v.radii
+  return (
+    isObj(v.colors) &&
+    Object.values(v.colors).every(isColorToken) &&
+    isObj(t) &&
+    keys(t, ['family', 'fallbackFamilies', ...ROLES, 'eyebrow']) &&
+    orNull(isStr)(t.family) &&
+    (t.fallbackFamilies === null || (Array.isArray(t.fallbackFamilies) && t.fallbackFamilies.every(isStr))) &&
+    ROLES.every((k) => isFontToken(t[k])) &&
+    orNull(isFontToken)(t.eyebrow) &&
+    Array.isArray(v.spacing) &&
+    v.spacing.every(isNum) &&
+    isObj(r) &&
+    keys(r, ['xs', 'sm', 'md', 'lg', 'pill']) &&
+    Object.values(r).every(isNum)
+  )
+}
+const isThemeMeta = (v: unknown): v is ThemeMeta =>
+  isObj(v) && only(v, ['id', 'name', 'custom'], ['tokens']) && isStr(v.id) && isStr(v.name) && isBool(v.custom) && (v.tokens === undefined || isDesignTokens(v.tokens))
+export const isThemesLoad = (v: unknown): v is ThemesLoad => isObj(v) && keys(v, ['themes', 'errors']) && Array.isArray(v.themes) && v.themes.every(isThemeMeta) && Array.isArray(v.errors) && v.errors.every(isStr)
 
 export function isBootInfo(v: unknown): v is BootInfo {
   return (
@@ -357,9 +412,6 @@ const isStatus = oneOf<MessageStatus>('streaming', 'complete', 'interrupted', 'e
 const isMode = oneOf<ChatMode>('readOnly', 'plan', 'edit')
 const isFailureKind = oneOf<FailureKind>('generic', 'claudeNotFound', 'notAuthenticated', 'rateLimited', 'sessionNotFound', 'launch', 'exitCode', 'signal', 'stderrOnly', 'workspaceMissing', 'sessionInUse', 'malformedOutput', 'network')
 const isStrArray = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr)
-/** Solo chiavi permesse, quelle richieste presenti. */
-const only = (v: Obj, required: string[], optional: string[] = []) => required.every((k) => k in v) && Object.keys(v).every((k) => required.includes(k) || optional.includes(k))
-
 const isTool = (v: unknown): v is Tool => isObj(v) && only(v, ['id', 'name', 'summary'], ['isError', 'resultPreview', 'denial']) && isStr(v.id) && isStr(v.name) && isStr(v.summary)
 const isFailure = (v: unknown): v is Failure => isObj(v) && only(v, ['lines', 'kind'], ['hint']) && isStrArray(v.lines) && isFailureKind(v.kind)
 const isNotice = (v: unknown): v is PermissionNotice =>
@@ -551,3 +603,179 @@ export function isSessionLogEvent(v: unknown): v is SessionLogEvent {
 
 export const isApproveResult = (v: unknown): v is ApproveResult =>
   isObj(v) && keys(v, ['session', 'mergeCommit', 'warning']) && isSessionView(v.session) && isStr(v.mergeCommit) && orNull(isStr)(v.warning)
+
+/* ---------- T3: Attenzioni, «In esecuzione», Impostazioni complete ---------- */
+
+export type AttentionKind =
+  | 'terminalBell'
+  | 'terminalSilence'
+  | 'chatFailed'
+  | 'chatDenied'
+  | 'sessionReady'
+  | 'sessionFailed'
+  | 'botProposal'
+  | 'memoryPending'
+  | 'pipelineGate'
+  | 'info'
+export type AttentionAction = 'approve' | 'reject' | 'open' | 'ack'
+export type SourceType = 'terminal' | 'chat' | 'session' | 'bot' | 'memory' | 'pipeline' | 'app'
+export type AttentionSource = { type: SourceType; id: string }
+export type Attention = {
+  id: string
+  kind: AttentionKind
+  projectId?: string
+  botId?: string
+  title: string
+  detail: string
+  urgent: boolean
+  createdAt: string
+  source: AttentionSource
+  actions: AttentionAction[]
+  resolvedAt?: string
+}
+export type AttentionsLoad = { attentions: Attention[]; warning: string | null }
+
+export type RunningKind = 'chatTurn' | 'terminal' | 'session' | 'bot' | 'pipeline'
+export type Starter =
+  | { type: 'user' }
+  | { type: 'schedule' }
+  | { type: 'chat'; id: string }
+  | { type: 'terminal'; id: string }
+  | { type: 'bot'; id: string }
+  | { type: 'agent'; id: string }
+export type RunningItem = {
+  id: string
+  kind: RunningKind
+  sourceId: string
+  projectId: string | null
+  botId: string | null
+  title: string
+  startedBy: Starter
+  startedAt: string
+}
+
+/** Ciò che è a schermo, con la finestra in primo piano (`set_focus`). */
+export type Focus = { terminalId: string | null; chatId: string | null }
+
+export type ChatSettingsView = { defaultMode: ChatMode; inactivityTimeout: number; autoArchiveDays: number }
+export type AgentEntry = {
+  kind: AgentKind
+  name: string
+  executable: string
+  arguments: string[]
+  continueArguments: string[]
+  environmentNames: string[]
+  dangerous: string[]
+  issues: string[]
+  isDefault: boolean
+  detection: Detection | null
+}
+export type AgentEdit = { kind: AgentKind; name: string; executable: string; arguments: string[]; continueArguments: string[] }
+export type FullSettings = {
+  app: AppSettings
+  chat: ChatSettingsView
+  terminal: TerminalSettings
+  agents: AgentEntry[]
+  searchPath: string | null
+  agentsWarning: string | null
+  data: DataDirInfo
+  themes: ThemesLoad
+}
+export type FullSettingsPatch = {
+  app?: AppSettingsPatch
+  chat?: ChatSettingsView
+  terminal?: TerminalSettings
+  agent?: AgentEdit
+  resetAgent?: AgentKind
+}
+
+const ATTENTION_KINDS: AttentionKind[] = ['terminalBell', 'terminalSilence', 'chatFailed', 'chatDenied', 'sessionReady', 'sessionFailed', 'botProposal', 'memoryPending', 'pipelineGate', 'info']
+const isAttentionKind = oneOf<AttentionKind>(...ATTENTION_KINDS)
+const isAction = oneOf<AttentionAction>('approve', 'reject', 'open', 'ack')
+const isSourceType = oneOf<SourceType>('terminal', 'chat', 'session', 'bot', 'memory', 'pipeline', 'app')
+
+export const isAttention = (v: unknown): v is Attention =>
+  isObj(v) &&
+  only(v, ['id', 'kind', 'title', 'detail', 'urgent', 'createdAt', 'source', 'actions'], ['projectId', 'botId', 'resolvedAt']) &&
+  isStr(v.id) &&
+  isAttentionKind(v.kind) &&
+  isStr(v.title) &&
+  isStr(v.detail) &&
+  isBool(v.urgent) &&
+  isStr(v.createdAt) &&
+  isObj(v.source) &&
+  keys(v.source, ['type', 'id']) &&
+  isSourceType(v.source.type) &&
+  isStr(v.source.id) &&
+  Array.isArray(v.actions) &&
+  v.actions.every(isAction) &&
+  (v.projectId === undefined || isStr(v.projectId)) &&
+  (v.botId === undefined || isStr(v.botId)) &&
+  (v.resolvedAt === undefined || isStr(v.resolvedAt))
+
+export const isAttentionsLoad = (v: unknown): v is AttentionsLoad =>
+  isObj(v) && keys(v, ['attentions', 'warning']) && Array.isArray(v.attentions) && v.attentions.every(isAttention) && orNull(isStr)(v.warning)
+
+const isStarter = (v: unknown): v is Starter => {
+  if (!isObj(v)) return false
+  if (v.type === 'user' || v.type === 'schedule') return keys(v, ['type'])
+  return oneOf('chat', 'terminal', 'bot', 'agent')(v.type) && keys(v, ['type', 'id']) && isStr(v.id)
+}
+
+export const isRunningItem = (v: unknown): v is RunningItem =>
+  isObj(v) &&
+  keys(v, ['id', 'kind', 'sourceId', 'projectId', 'botId', 'title', 'startedBy', 'startedAt']) &&
+  isStr(v.id) &&
+  oneOf<RunningKind>('chatTurn', 'terminal', 'session', 'bot', 'pipeline')(v.kind) &&
+  isStr(v.sourceId) &&
+  orNull(isStr)(v.projectId) &&
+  orNull(isStr)(v.botId) &&
+  isStr(v.title) &&
+  isStarter(v.startedBy) &&
+  isStr(v.startedAt)
+
+const isAgentEntry = (v: unknown): v is AgentEntry =>
+  isObj(v) &&
+  keys(v, ['kind', 'name', 'executable', 'arguments', 'continueArguments', 'environmentNames', 'dangerous', 'issues', 'isDefault', 'detection']) &&
+  isAgentKind(v.kind) &&
+  isStr(v.name) &&
+  isStr(v.executable) &&
+  isStrArray(v.arguments) &&
+  isStrArray(v.continueArguments) &&
+  isStrArray(v.environmentNames) &&
+  isStrArray(v.dangerous) &&
+  isStrArray(v.issues) &&
+  isBool(v.isDefault) &&
+  orNull(isDetection)(v.detection)
+
+const isChatSettingsView = (v: unknown): v is ChatSettingsView =>
+  isObj(v) && keys(v, ['defaultMode', 'inactivityTimeout', 'autoArchiveDays']) && isMode(v.defaultMode) && isNum(v.inactivityTimeout) && isNum(v.autoArchiveDays)
+
+export const isFullSettings = (v: unknown): v is FullSettings =>
+  isObj(v) &&
+  keys(v, ['app', 'chat', 'terminal', 'agents', 'searchPath', 'agentsWarning', 'data', 'themes']) &&
+  isAppSettings(v.app) &&
+  isChatSettingsView(v.chat) &&
+  isTerminalSettings(v.terminal) &&
+  Array.isArray(v.agents) &&
+  v.agents.every(isAgentEntry) &&
+  orNull(isStr)(v.searchPath) &&
+  orNull(isStr)(v.agentsWarning) &&
+  isDataDirInfo(v.data) &&
+  isThemesLoad(v.themes)
+
+export const isFullSettingsPatch = (v: unknown): v is FullSettingsPatch =>
+  isObj(v) &&
+  only(v, [], ['app', 'chat', 'terminal', 'agent', 'resetAgent']) &&
+  (v.app === undefined || isAppSettingsPatch(v.app)) &&
+  (v.chat === undefined || isChatSettingsView(v.chat)) &&
+  (v.terminal === undefined || isTerminalSettings(v.terminal)) &&
+  (v.resetAgent === undefined || isAgentKind(v.resetAgent)) &&
+  (v.agent === undefined ||
+    (isObj(v.agent) &&
+      keys(v.agent, ['kind', 'name', 'executable', 'arguments', 'continueArguments']) &&
+      isAgentKind(v.agent.kind) &&
+      isStr(v.agent.name) &&
+      isStr(v.agent.executable) &&
+      isStrArray(v.agent.arguments) &&
+      isStrArray(v.agent.continueArguments)))

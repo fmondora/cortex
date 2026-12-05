@@ -1,7 +1,8 @@
 // Dati finti solo per i test: nessun dato finto vive nel codice dell'app.
 import { vi } from 'vitest'
 import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
-import type { AgentInfo, BootInfo, ChatSummary, Conversation, Message, Project, SessionDiff, SessionView, TerminalInfo, TerminalSettings } from '../ipc/types'
+import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FullSettings, FullSettingsPatch, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta } from '../ipc/types'
+import { useAttention } from '../state/attention'
 import { useChats } from '../state/chats'
 import { DEFAULT_SETTINGS, useApp } from '../state/store'
 import { DEFAULT_TERMINAL_SETTINGS, useWork } from '../state/work'
@@ -9,6 +10,7 @@ import { DEFAULT_TERMINAL_SETTINGS, useWork } from '../state/work'
 const initial = useApp.getState()
 const initialChats = useChats.getState()
 const initialWork = useWork.getState()
+const initialAttention = useAttention.getState()
 
 export function resetStore() {
   useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false, projectError: null })
@@ -32,6 +34,27 @@ export function resetStore() {
     errors: {},
     busy: {},
   })
+  useAttention.setState({ ...initialAttention, api: null, attentions: [], running: [], warning: null, error: null })
+}
+
+/** Un'Attenzione finta (forma di `Attention`). */
+export function attention(id: string, extra: Partial<Attention> = {}): Attention {
+  return {
+    id,
+    kind: 'terminalBell',
+    title: `Attenzione ${id}`,
+    detail: 'aspetta te',
+    urgent: false,
+    createdAt: '2026-12-05T10:00:00Z',
+    source: { type: 'terminal', id: `T-${id}` },
+    actions: ['open', 'ack'],
+    ...extra,
+  }
+}
+
+/** Una voce finta di «In esecuzione ora». */
+export function runningItem(kind: RunningItem['kind'], sourceId: string, extra: Partial<RunningItem> = {}): RunningItem {
+  return { id: `${kind}:${sourceId}`, kind, sourceId, projectId: null, botId: null, title: `${kind} ${sourceId}`, startedBy: { type: 'user' }, startedAt: '2026-12-05T10:00:00.000Z', ...extra }
 }
 
 /** Una Sessione finta (forma di `SessionView`). */
@@ -154,7 +177,23 @@ export function summaryOf(c: Conversation): ChatSummary {
 }
 
 /** Backend finto: chat in memoria; i turni restano aperti finché il test non manda gli eventi. */
-export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] = [], sessionsInit: SessionView[] = []) {
+export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] = [], sessionsInit: SessionView[] = [], attentionsInit: Attention[] = [], runningInit: RunningItem[] = []) {
+  const attentions = attentionsInit.map((a) => structuredClone(a))
+  const running = runningInit.map((r) => structuredClone(r))
+  const customThemes: ThemeMeta[] = boot.themes.filter((t) => t.custom)
+  let full: FullSettings = {
+    app: boot.settings,
+    chat: { defaultMode: 'readOnly', inactivityTimeout: 120, autoArchiveDays: boot.settings.chatAutoArchiveDays },
+    terminal: DEFAULT_TERMINAL_SETTINGS,
+    agents: [
+      { kind: 'claude', name: 'Claude Code', executable: 'claude', arguments: ['-p', '{prompt}'], continueArguments: ['--continue', '-p', '{prompt}'], environmentNames: [], dangerous: [], issues: [], isDefault: true, detection: { state: 'unavailable', reason: 'non trovato nel PATH' } },
+      { kind: 'custom', name: 'Agente finto', executable: '/tmp/agente', arguments: ['{prompt}'], continueArguments: [], environmentNames: ['OPENAI_API_KEY'], dangerous: [], issues: [], isDefault: false, detection: null },
+    ],
+    searchPath: '/usr/bin:/bin',
+    agentsWarning: null,
+    data: boot.dataDir,
+    themes: { themes: boot.themes, errors: [] },
+  }
   const db = new Map(chats.map((c) => [c.id, structuredClone(c)]))
   const channels = new Map<string, OnChatEvent>()
   const sessions = new Map(sessionsInit.map((s) => [s.session.id, structuredClone(s)]))
@@ -275,8 +314,43 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     stopSession: vi.fn(async () => undefined),
     smokeTerminalReport: vi.fn(async () => undefined),
     smokeSessionReport: vi.fn(async () => undefined),
+    listAttentions: vi.fn(async () => ({ attentions: attentions.filter((a) => !a.resolvedAt).map((a) => structuredClone(a)), warning: null as string | null })),
+    resolveAttention: vi.fn(async (id: string, action: AttentionAction) => {
+      const a = attentions.find((x) => x.id === id)
+      if (!a) throw { kind: 'notFound', message: 'Attenzione non trovata.' }
+      if (action !== 'ack' && !a.actions.includes(action)) throw { kind: 'conflict', message: 'Azione non prevista.' }
+      a.resolvedAt = '2026-12-05T11:00:00Z'
+      return structuredClone(a)
+    }),
+    listRunning: vi.fn(async () => running.map((r) => structuredClone(r))),
+    stopRunning: vi.fn(async (id: string) => {
+      const i = running.findIndex((r) => r.id === id)
+      if (i < 0) throw { kind: 'notFound', message: 'Non è più in esecuzione.' }
+      running.splice(i, 1)
+    }),
+    setFocus: vi.fn(async () => undefined),
+    getAppSettings: vi.fn(async () => structuredClone(full)),
+    setAppSettings: vi.fn(async (patch: FullSettingsPatch) => {
+      if (patch.chat && (patch.chat.inactivityTimeout < 30 || patch.chat.inactivityTimeout > 3600)) throw { kind: 'conflict', message: "L'avviso di inattività va da 30 secondi a un'ora." }
+      full = {
+        ...full,
+        app: patch.app ? { ...full.app, ...patch.app } : full.app,
+        chat: patch.chat ?? full.chat,
+        terminal: patch.terminal ?? full.terminal,
+        agents: patch.agent ? full.agents.map((a) => (a.kind === patch.agent!.kind ? { ...a, ...patch.agent!, isDefault: false } : a)) : full.agents,
+      }
+      if (patch.chat) full.app = { ...full.app, chatAutoArchiveDays: patch.chat.autoArchiveDays }
+      return structuredClone(full)
+    }),
+    listThemes: vi.fn(async () => ({ themes: [...boot.themes.filter((t) => !t.custom), ...customThemes], errors: [] as string[] })),
+    pickThemeFile: vi.fn(async () => null as string | null),
+    importTheme: vi.fn(async (path: string): Promise<ThemeMeta> => {
+      throw { kind: 'invalidData', message: `Tema non valido (${path}): Manca la chiave «id».` }
+    }),
+    smokeAttentionFile: vi.fn(async () => null as Attention | null),
+    smokeAttentionReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes }
 }
 export const fakeApi = (boot: BootInfo = makeBoot()) => fakeBackend(boot).api

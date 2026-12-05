@@ -1,8 +1,9 @@
 //! Impostazioni solo di Tauri: `<data>/tauri-settings.json`.
 //!
 //! `{ "version": 1, "themeId": "system", "variant": "auto", "sidebar2Collapsed": false, "lastLocation": null,
-//!    "terminalRenderer": "webgl", "claudeRenderer": "auto" }` (gli ultimi due da T2: Impostazioni ›
-//! Terminale; un file di T0/T1 senza queste chiavi si legge con i predefiniti).
+//!    "terminalRenderer": "webgl", "claudeRenderer": "auto", "chatAutoArchiveDays": 4 }` (i renderer
+//! da T2, Impostazioni › Terminale; l'archiviazione automatica da T3, Impostazioni › Chat; un file
+//! precedente senza queste chiavi si legge con i predefiniti).
 //! Se la cartella non è scrivibile, le modifiche restano in memoria (le tiene la UI).
 
 use crate::error::{CortexError, CortexResult};
@@ -51,7 +52,12 @@ pub struct AppSettings {
     pub last_location: Option<Location>,
     pub terminal_renderer: TerminalRenderer,
     pub claude_renderer: ClaudeRenderer,
+    /// Chat ferme da tanti giorni vanno fra le Archiviate (regola di vista, nessun file cambia);
+    /// 0 = mai (T3, Impostazioni › Chat).
+    pub chat_auto_archive_days: u32,
 }
+
+pub const DEFAULT_AUTO_ARCHIVE_DAYS: u32 = 4;
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -63,6 +69,7 @@ impl Default for AppSettings {
             last_location: None,
             terminal_renderer: TerminalRenderer::Webgl,
             claude_renderer: ClaudeRenderer::Auto,
+            chat_auto_archive_days: DEFAULT_AUTO_ARCHIVE_DAYS,
         }
     }
 }
@@ -96,6 +103,8 @@ pub struct AppSettingsPatch {
     pub terminal_renderer: Option<TerminalRenderer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_renderer: Option<ClaudeRenderer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_auto_archive_days: Option<u32>,
 }
 
 impl AppSettings {
@@ -117,6 +126,9 @@ impl AppSettings {
         }
         if let Some(r) = patch.claude_renderer {
             self.claude_renderer = r;
+        }
+        if let Some(d) = patch.chat_auto_archive_days {
+            self.chat_auto_archive_days = d.min(365);
         }
     }
 }

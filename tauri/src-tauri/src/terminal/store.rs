@@ -3,7 +3,7 @@
 //! dell'app un terminale compare «terminato» e si riapre con un nuovo processo (Claude con
 //! `--resume` se la sessione è stata usata). La scomparsa della vista non termina mai il processo.
 
-use super::activity::{Event, Phase, TerminalActivity};
+use super::activity::{Effects, Event, Phase, TerminalActivity};
 use super::command::{self, BuildInput, ClaudeRenderer};
 use super::model::*;
 use crate::agents::AgentStore;
@@ -11,9 +11,11 @@ use crate::chat::model::{iso_secs, ChatWorkspace};
 use crate::chat::store::ProjectRef;
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
+use crate::hub::Hub;
 use crate::json_io;
 use crate::lock::{EditLock, LockGuard, LockOwner};
 use crate::pty::{PtyEvent, PtyOptions, PtyProcess};
+use crate::running::{RunningKind, Starter};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -142,6 +144,8 @@ pub struct TerminalStore {
     claude_renderer: Mutex<ClaudeRenderer>,
     on_activity: Mutex<Option<OnActivity>>,
     on_changed: Mutex<Option<OnChanged>>,
+    /// Attenzioni e «In esecuzione» (T3); senza, i terminali vanno lo stesso.
+    hub: Mutex<Option<Arc<Hub>>>,
 }
 
 pub fn conflict_message(owner: &LockOwner) -> String {
@@ -192,7 +196,16 @@ impl TerminalStore {
             claude_renderer: Mutex::new(ClaudeRenderer::Auto),
             on_activity: Mutex::new(None),
             on_changed: Mutex::new(None),
+            hub: Mutex::new(None),
         })
+    }
+
+    pub fn set_hub(&self, hub: Arc<Hub>) {
+        *self.hub.lock().unwrap_or_else(|e| e.into_inner()) = Some(hub);
+    }
+
+    fn hub(&self) -> Option<Arc<Hub>> {
+        self.hub.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn set_on_activity(&self, f: OnActivity) {
@@ -720,6 +733,23 @@ impl TerminalStore {
                     std::thread::spawn(move || {
                         p.terminate(&[libc::SIGHUP, libc::SIGTERM, libc::SIGKILL], interval)
                     });
+                } else if record.program.is_agent() {
+                    if let Some(hub) = self.hub() {
+                        let weak = Arc::downgrade(self);
+                        let tid = id.to_string();
+                        hub.started(
+                            RunningKind::Terminal,
+                            id,
+                            Some(&project.id),
+                            &format!("{} · {}", record.program.label(), record.title),
+                            Starter::User,
+                            Arc::new(move || {
+                                if let Some(s) = weak.upgrade() {
+                                    s.interrupt(&tid);
+                                }
+                            }),
+                        );
+                    }
                 }
             }
             Err(m) => return Err(self.fail(id, record.program, &path, m)),
@@ -744,12 +774,20 @@ impl TerminalStore {
                 sink(bytes);
             }
             PtyEvent::Bell => {
-                if self.handle_activity(id, generation, Event::Bell) {
+                if self
+                    .handle_activity(id, generation, Event::Bell)
+                    .raise_attention
+                {
+                    self.raise_attention(id, true);
                     self.activity(id, "bell");
                 }
             }
             PtyEvent::Silence => {
-                if self.handle_activity(id, generation, Event::SilenceElapsed) {
+                if self
+                    .handle_activity(id, generation, Event::SilenceElapsed)
+                    .raise_attention
+                {
+                    self.raise_attention(id, false);
                     self.activity(id, "silence8s");
                 }
             }
@@ -781,6 +819,10 @@ impl TerminalStore {
                     None => "Processo terminato (segnale)".into(),
                 };
                 sink(notice_bytes(&message));
+                if let Some(hub) = self.hub() {
+                    hub.terminal_resumed(id);
+                    hub.ended(RunningKind::Terminal, id);
+                }
                 if closing {
                     self.finalize_close(id);
                 } else {
@@ -794,19 +836,55 @@ impl TerminalStore {
         }
     }
 
-    /// Applica un evento all'attività; vero se va segnalato (agente, «ti aspetta»).
-    fn handle_activity(&self, id: &str, generation: u64, event: Event) -> bool {
-        let mut inner = self.inner();
-        let Some(rt) = inner.runtimes.get_mut(id) else {
-            return false;
+    /// Applica un evento all'attività. Che cosa sia a schermo lo dice la UI (`set_focus`): un
+    /// terminale che guardi non crea Attenzioni. Le risolte si risolvono qui.
+    fn handle_activity(&self, id: &str, generation: u64, event: Event) -> Effects {
+        let hub = self.hub();
+        let focused = hub.as_ref().is_some_and(|h| h.terminal_focused(id));
+        let fx = {
+            let mut inner = self.inner();
+            let Some(rt) = inner.runtimes.get_mut(id) else {
+                return Effects::default();
+            };
+            if rt.generation != generation || !matches!(rt.state, RunState::Running) {
+                return Effects::default();
+            }
+            rt.activity.handle(event, rt.program.is_agent(), focused)
         };
-        if rt.generation != generation || !matches!(rt.state, RunState::Running) {
-            return false;
+        if fx.resolve_attention {
+            if let Some(h) = &hub {
+                h.terminal_resumed(id);
+            }
         }
-        // La vista e il focus li conosce la UI: qui si segnala sempre (le Attenzioni arrivano in T3).
-        rt.activity
-            .handle(event, rt.program.is_agent(), false)
-            .raise_attention
+        fx
+    }
+
+    /// «… ti aspetta»: un'Attenzione per terminale (la deduplica è nell'elenco).
+    fn raise_attention(&self, id: &str, bell: bool) {
+        let (Some(hub), Some(r)) = (self.hub(), self.record(id)) else {
+            return;
+        };
+        hub.terminal_waiting(&r.project_id, id, &r.title, r.program.label(), bell);
+    }
+
+    /// Il terminale è a schermo, con la finestra in primo piano: come tornare a guardarlo in Swift.
+    pub fn shown(&self, id: &str) {
+        let generation = self.inner().runtimes.get(id).map(|r| r.generation);
+        match generation {
+            Some(g) => {
+                self.handle_activity(id, g, Event::Shown);
+            }
+            None => {
+                if let Some(h) = self.hub() {
+                    h.terminal_resumed(id);
+                }
+            }
+        }
+    }
+
+    /// «Ferma» da «In esecuzione»: termina il processo, il terminale resta (si può riaprire).
+    pub fn interrupt(&self, id: &str) {
+        self.terminate(id);
     }
 
     /* ---------- Input, griglia ---------- */
@@ -939,6 +1017,10 @@ impl TerminalStore {
             }
             pid
         };
+        if let Some(h) = self.hub() {
+            h.terminal_resumed(id);
+            h.ended(RunningKind::Terminal, id);
+        }
         if let Some(p) = project {
             let _ = self.save(&p);
             self.changed(&p);

@@ -1,15 +1,26 @@
 // Mette il tema dell'app sulla radice del documento e segue il chiaro/scuro di macOS.
 // Il riquadro e la barra 2 prendono il tema del progetto con `useThemeFor`.
 
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import type { DesignTokens } from '../ipc/types'
 import { useApp } from '../state/store'
+import { customThemeCss } from './custom'
 import { effectiveThemeId, resolveTheme, type Resolved } from './theme'
+
+/** I temi personalizzati che si sanno disegnare (con token validi). */
+export function useCustomThemes(): DesignTokens[] {
+  return useApp(useShallow((s) => (s.boot?.themes ?? []).flatMap((t) => (t.custom && t.tokens ? [t.tokens] : []))))
+}
+
+const useCustomIds = () => useApp(useShallow((s) => (s.boot?.themes ?? []).filter((t) => t.custom && t.tokens).map((t) => t.id)))
 
 export function useAppTheme(): Resolved {
   const themeId = useApp((s) => s.settings.themeId)
   const variant = useApp((s) => s.settings.variant)
   const dark = useApp((s) => s.prefersDark)
-  return resolveTheme(effectiveThemeId(null, themeId), variant, dark)
+  const custom = useCustomIds()
+  return resolveTheme(effectiveThemeId(null, themeId, custom), variant, dark)
 }
 
 /** Il tema di un progetto: il suo se c'è (e si sa disegnare), se no quello dell'app. */
@@ -17,11 +28,14 @@ export function useThemeFor(projectThemeId: string | null | undefined): Resolved
   const themeId = useApp((s) => s.settings.themeId)
   const variant = useApp((s) => s.settings.variant)
   const dark = useApp((s) => s.prefersDark)
-  return resolveTheme(effectiveThemeId(projectThemeId, themeId), variant, dark)
+  const custom = useCustomIds()
+  return resolveTheme(effectiveThemeId(projectThemeId, themeId, custom), variant, dark)
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const r = useAppTheme()
+  const custom = useCustomThemes()
+  const css = useMemo(() => custom.map(customThemeCss).join('\n'), [custom])
   const setPrefersDark = useApp((s) => s.setPrefersDark)
 
   useEffect(() => {
@@ -37,7 +51,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const el = document.documentElement
     el.dataset.look = r.look
     el.dataset.mode = r.mode
-  }, [r.look, r.mode])
+    if (r.custom) el.dataset.theme = r.id
+    else delete el.dataset.theme
+  }, [r.look, r.mode, r.custom, r.id])
 
-  return <>{children}</>
+  return (
+    <>
+      {css && <style data-testid="custom-themes">{css}</style>}
+      {children}
+    </>
+  )
 }

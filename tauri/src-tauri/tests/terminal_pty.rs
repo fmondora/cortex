@@ -634,3 +634,79 @@ fn shift_invio_non_segna_claude_come_usato_e_avvio_doppio_rifiutato() {
     assert!(e.store.record(&id).unwrap().claude_session_used);
     e.store.terminate_all(Duration::from_secs(5));
 }
+
+/* ---------- T3: Attenzioni e «In esecuzione» dai terminali ---------- */
+
+#[test]
+fn campanella_di_un_agente_crea_un_attenzione_e_tornare_la_risolve() {
+    use cortex_tauri_lib::attentions::{AttentionKind, SourceType};
+    use cortex_tauri_lib::hub::{Focus, Hub};
+    use cortex_tauri_lib::running::{RunningKind, Starter};
+    let e = env();
+    let hub = Hub::new(common::isolated_gate(&e.data));
+    e.store.set_hub(hub.clone());
+    let c = Collector::default();
+    let id = e
+        .store
+        .open(
+            &e.project(),
+            TerminalProgram::Claude,
+            ChatWorkspace::default(),
+            80,
+            24,
+            false,
+            c.sink(),
+        )
+        .unwrap()
+        .terminal
+        .id;
+    c.wait_text("claude-finto");
+    // In esecuzione, avviato da te.
+    let running = hub.running.list();
+    assert_eq!(running.len(), 1);
+    assert_eq!(running[0].kind, RunningKind::Terminal);
+    assert_eq!(running[0].source_id, id);
+    assert_eq!(running[0].started_by, Starter::User);
+    assert_eq!(running[0].project_id.as_deref(), Some(PID));
+
+    // L'agente suona la campanella (BEL vero nell'output) e non lo stai guardando.
+    e.store.write(&id, b"uno\x07\r").unwrap();
+    c.wait_text("ricevuto:uno");
+    assert!(common::eventually(WAIT, || hub
+        .attentions
+        .open_for(SourceType::Terminal, &id)
+        .is_some()));
+    let a = hub.attentions.open_for(SourceType::Terminal, &id).unwrap();
+    assert_eq!(a.kind, AttentionKind::TerminalBell);
+    assert_eq!(a.title, "«Claude Code» ti aspetta");
+    assert_eq!(a.project_id.as_deref(), Some(PID));
+    let file = std::fs::read_to_string(e.data.join("attentions.json")).unwrap();
+    assert!(file.contains(&a.id), "persistita");
+    // Di nuovo: sempre una sola.
+    e.store.write(&id, b"due\x07\r").unwrap();
+    c.wait_text("ricevuto:due");
+    assert!(common::eventually(WAIT, || hub
+        .attentions
+        .open_for(SourceType::Terminal, &id)
+        .is_some()));
+    assert_eq!(hub.attentions.all().len(), 1);
+
+    // Tornare a guardarlo la risolve.
+    hub.set_focus(Focus {
+        terminal_id: Some(id.clone()),
+        chat_id: None,
+    });
+    e.store.shown(&id);
+    assert!(hub.attentions.open_for(SourceType::Terminal, &id).is_none());
+    // A schermo, la campanella non crea nulla.
+    e.store.write(&id, b"tre\x07\r").unwrap();
+    c.wait_text("ricevuto:tre");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(hub.attentions.open_for(SourceType::Terminal, &id).is_none());
+
+    // Stop dal registro: il processo esce, la voce sparisce, il terminale resta.
+    hub.running.stop(&running[0].id).unwrap();
+    c.wait_text("Processo terminato");
+    assert!(common::eventually(WAIT, || hub.running.count() == 0));
+    assert!(e.store.record(&id).is_some());
+}

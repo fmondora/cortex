@@ -4,6 +4,8 @@ import { toCortexError } from './ipc/client'
 import { useApp } from './state/store'
 import { useChats } from './state/chats'
 import { useWork } from './state/work'
+import { useAttention } from './state/attention'
+import type { Focus } from './ipc/types'
 import { MainPane } from './shell/MainPane'
 import { Rail } from './shell/Rail'
 import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
@@ -51,6 +53,7 @@ function useAppEvents() {
     if (!api) return
     useChats.getState().setApi(api)
     useWork.getState().setApi(api)
+    useAttention.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
     api
@@ -67,6 +70,8 @@ function useAppEvents() {
         terminalsChanged: (projectId) => void useWork.getState().loadTerminals(projectId),
         terminalActivity: (id, kind) => useWork.getState().setActivity(id, kind),
         sessionsChanged: (projectId) => void useWork.getState().loadSessions(projectId),
+        attentionsChanged: () => void useAttention.getState().load(),
+        runningChanged: () => void useAttention.getState().loadRunning(),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -75,6 +80,49 @@ function useAppEvents() {
     return () => {
       alive = false
       off?.()
+    }
+  }, [api])
+}
+
+/** Ciò che è a schermo, con la finestra in primo piano: dalla selezione, dal riquadro e dalla chat o dal terminale correnti. */
+export function currentFocus(visible: boolean): Focus {
+  const sel = useApp.getState().selection
+  if (!visible || sel.kind !== 'project') return { terminalId: null, chatId: null }
+  const work = useWork.getState()
+  const pane = work.pane[sel.id] ?? 'chat'
+  return {
+    terminalId: pane === 'terminal' ? (work.currentTerminal[sel.id] ?? null) : null,
+    chatId: pane === 'chat' ? (useChats.getState().current[sel.id] ?? null) : null,
+  }
+}
+
+/**
+ * Riporta a Rust il fuoco (`set_focus`): un terminale che suona mentre lo guardi, o una chat che
+ * fallisce mentre è aperta, non creano Attenzioni. Si manda solo quando cambia.
+ */
+function useFocusReport() {
+  const api = useApp((s) => s.api)
+  useEffect(() => {
+    if (!api) return
+    let last = ''
+    const visible = () => document.visibilityState === 'visible' && document.hasFocus()
+    const report = () => {
+      const f = currentFocus(visible())
+      const key = `${f.terminalId}|${f.chatId}`
+      if (key === last) return
+      last = key
+      void api.setFocus(f).catch(() => undefined)
+    }
+    report()
+    const offs = [useApp.subscribe(report), useWork.subscribe(report), useChats.subscribe(report)]
+    window.addEventListener('focus', report)
+    window.addEventListener('blur', report)
+    document.addEventListener('visibilitychange', report)
+    return () => {
+      offs.forEach((f) => f())
+      window.removeEventListener('focus', report)
+      window.removeEventListener('blur', report)
+      document.removeEventListener('visibilitychange', report)
     }
   }, [api])
 }
@@ -165,6 +213,41 @@ function useSessionSmoke() {
   }, [boot, api])
 }
 
+/**
+ * Con CORTEX_SMOKE=attention (solo debug): apre nel primo progetto un terminale `gemini` (l'agente
+ * finto in /tmp suona la campanella e tace), aspetta l'Attenzione di quel terminale, la fa rileggere
+ * dal disco a Rust (deve essere aperta), la risolve con «Ho visto» e chiede a Rust il rapporto finale.
+ */
+function useAttentionSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'attention' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    void (async () => {
+      const info = await api.openTerminal(project.id, 'gemini', {}, 80, 24, false, () => undefined)
+      const tid = info.terminal.id
+      const deadline = Date.now() + 15_000
+      let found: string | null = null
+      while (!found && Date.now() < deadline) {
+        const r = await api.listAttentions()
+        found = r.attentions.find((a) => a.source.type === 'terminal' && a.source.id === tid)?.id ?? null
+        if (!found) await new Promise((r) => setTimeout(r, 200))
+      }
+      let persistedOpen = false
+      if (found) {
+        const onDisk = await api.smokeAttentionFile(found)
+        persistedOpen = !!onDisk && !onDisk.resolvedAt
+        await api.resolveAttention(found, 'ack')
+      }
+      await api.smokeAttentionReport(found, tid, persistedOpen)
+    })().catch((e) => console.error('smoke attention', e))
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
@@ -172,6 +255,8 @@ export function Shell() {
   useChatSmoke()
   useTerminalSmoke()
   useSessionSmoke()
+  useAttentionSmoke()
+  useFocusReport()
 
   return (
     <div className="flex h-full flex-col">

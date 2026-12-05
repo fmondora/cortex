@@ -1,0 +1,4 @@
+{
+  "chat": { "defaultMode": "plan", "inactivityTimeout": 300, "autoArchiveDays": 0 },
+  "agent": { "kind": "custom", "name": "Agente finto", "executable": "/tmp/bin/agente-finto", "arguments": ["{prompt}"], "continueArguments": [] }
+}

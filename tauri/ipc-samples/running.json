@@ -1,0 +1,32 @@
+[
+  {
+    "id": "chatTurn:C1B2C3D4-0000-4000-8000-000000000003",
+    "kind": "chatTurn",
+    "sourceId": "C1B2C3D4-0000-4000-8000-000000000003",
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "botId": null,
+    "title": "Rivedi il README",
+    "startedBy": { "type": "user" },
+    "startedAt": "2026-12-05T10:00:00.000Z"
+  },
+  {
+    "id": "session:A1B2C3D4-0000-4000-8000-000000000001",
+    "kind": "session",
+    "sourceId": "A1B2C3D4-0000-4000-8000-000000000001",
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "botId": "revisore",
+    "title": "Claude Code · Pagina",
+    "startedBy": { "type": "bot", "id": "revisore" },
+    "startedAt": "2026-12-05T10:01:30.250Z"
+  },
+  {
+    "id": "pipeline:rilascio",
+    "kind": "pipeline",
+    "sourceId": "rilascio",
+    "projectId": null,
+    "botId": null,
+    "title": "Rilascio",
+    "startedBy": { "type": "schedule" },
+    "startedAt": "2026-12-05T10:02:00.000Z"
+  }
+]

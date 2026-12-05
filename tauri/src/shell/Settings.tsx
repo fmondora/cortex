@@ -1,11 +1,13 @@
-// Impostazioni: si aprono dalla barra 1. Tema dell'app (con anteprime), temi personalizzati
-// (solo elencati in T0), Terminale (T2), cartella dati.
+// Impostazioni: si aprono dalla barra 1, a sezioni. Aspetto (temi con anteprima, import di un tema
+// personalizzato), Chat, Terminale, Agenti (registro degli eseguibili), Dati.
 
-import { useEffect, useRef } from 'react'
-import type { ClaudeRenderer, TerminalRenderer } from '../ipc/types'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { MODE_LABEL } from '../chat/ChatFooter'
+import type { AgentEntry, ChatMode, ChatSettingsView, ClaudeRenderer, CortexError, FullSettings, FullSettingsPatch, TerminalRenderer } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { webglBrokenReason } from '../terminal/renderer'
+import { readonlyMessage } from './ReadOnlyBanner'
 import { ThemePicker } from './ThemePicker'
 
 const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
@@ -22,8 +24,7 @@ export function TerminalSettingsSection() {
   const ts = useWork((s) => s.terminalSettings)
   const broken = webglBrokenReason()
   return (
-    <section className="mt-5 border-t border-line pt-4" aria-label="Terminale">
-      <h3 className="mb-2 text-[13px] font-medium">Terminale</h3>
+    <section aria-label="Terminale">
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
         <span>
           Disegno con WebGL
@@ -46,6 +47,19 @@ export function TerminalSettingsSection() {
             </option>
           ))}
         </select>
+      </label>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>Carattere</span>
+        <input
+          aria-label="Carattere del terminale"
+          defaultValue={ts.fontName}
+          key={ts.fontName}
+          onBlur={(e) => {
+            const v = e.target.value.trim()
+            if (v && v !== ts.fontName) void useWork.getState().saveTerminalSettings({ ...ts, fontName: v })
+          }}
+          className="w-40 rounded-lg border border-line bg-bg px-2 py-0.5"
+        />
       </label>
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
         <span>Dimensione del carattere</span>
@@ -71,13 +85,282 @@ export function TerminalSettingsSection() {
   )
 }
 
+const msg = (e: unknown) => (e as CortexError)?.message ?? String(e)
+const row = 'flex items-center justify-between gap-3 py-1 text-[12.5px]'
+const input = 'rounded-lg border border-line bg-bg px-2 py-0.5 disabled:opacity-50'
+const button = 'rounded-full border border-line px-3 py-0.5 text-[12px] text-muted transition-colors hover:border-fg/40 hover:text-fg disabled:opacity-40'
+
+function Note({ children, alert }: { children: ReactNode; alert?: boolean }) {
+  return (
+    <p role={alert ? 'alert' : undefined} className={`mt-2 text-[11.5px] leading-4 ${alert ? 'text-[var(--del-fg)]' : 'text-muted'}`}>
+      {children}
+    </p>
+  )
+}
+
+/** Aspetto: i temi incorporati e personalizzati (con anteprima) e l'import di un tema JSON. */
+function AppearanceSection({ full, writable, onSaved }: { full: FullSettings | null; writable: boolean; onSaved(): void }) {
+  const api = useApp((s) => s.api)
+  const [error, setError] = useState<string | null>(null)
+  const [imported, setImported] = useState<string | null>(null)
+  const importTheme = async () => {
+    if (!api) return
+    setError(null)
+    setImported(null)
+    try {
+      const path = await api.pickThemeFile()
+      if (!path) return
+      const meta = await api.importTheme(path)
+      const list = await api.listThemes()
+      useApp.getState().setThemes(list.themes)
+      setImported(meta.name)
+      onSaved()
+    } catch (e) {
+      setError(msg(e))
+    }
+  }
+  const loadErrors = full?.themes.errors ?? []
+  return (
+    <section aria-label="Aspetto">
+      <ThemePicker />
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <span className="text-[12px] text-muted">Un tema JSON come quelli dell'app Swift (Themes/&lt;id&gt;.json).</span>
+        <button type="button" className={button} disabled={!writable} onClick={() => void importTheme()}>
+          Importa tema…
+        </button>
+      </div>
+      {imported && <Note>Tema «{imported}» importato: lo trovi fra le schede.</Note>}
+      {error && <Note alert>{error}</Note>}
+      {loadErrors.length > 0 && (
+        <div className="mt-2">
+          <Note>Temi non caricati:</Note>
+          <ul className="mt-1 list-disc pl-4 text-[11.5px] leading-4 text-muted">
+            {loadErrors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Chat: modo di partenza, avviso di inattività, archiviazione automatica (dopo N giorni). */
+function ChatSection({ full, writable, save }: { full: FullSettings | null; writable: boolean; save(p: FullSettingsPatch): Promise<boolean> }) {
+  const [draft, setDraft] = useState<ChatSettingsView | null>(full?.chat ?? null)
+  useEffect(() => setDraft(full?.chat ?? null), [full?.chat])
+  if (!draft) return <Note>Caricamento…</Note>
+  const commit = (next: ChatSettingsView) => {
+    setDraft(next)
+    void save({ chat: next })
+  }
+  return (
+    <section aria-label="Chat">
+      <label className={row}>
+        <span>Modo delle chat nuove</span>
+        <select aria-label="Modo delle chat nuove" disabled={!writable} value={draft.defaultMode} onChange={(e) => commit({ ...draft, defaultMode: e.target.value as ChatMode })} className={input}>
+          {(Object.keys(MODE_LABEL) as ChatMode[]).map((m) => (
+            <option key={m} value={m}>
+              {MODE_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={row}>
+        <span>
+          Avviso di inattività (secondi)
+          <span className="block text-[11.5px] text-muted">Da 30 a 3600: poi la chat chiede se aspettare ancora.</span>
+        </span>
+        <input
+          type="number"
+          aria-label="Avviso di inattività"
+          min={30}
+          max={3600}
+          disabled={!writable}
+          value={draft.inactivityTimeout}
+          onChange={(e) => setDraft({ ...draft, inactivityTimeout: Number(e.target.value) })}
+          onBlur={() => void save({ chat: draft })}
+          className={`w-20 text-right ${input}`}
+        />
+      </label>
+      <label className={row}>
+        <span>
+          Archivia le chat dopo (giorni)
+          <span className="block text-[11.5px] text-muted">0: mai. Le archiviate restano in fondo all'elenco.</span>
+        </span>
+        <input
+          type="number"
+          aria-label="Archivia le chat dopo"
+          min={0}
+          max={365}
+          disabled={!writable}
+          value={draft.autoArchiveDays}
+          onChange={(e) => setDraft({ ...draft, autoArchiveDays: Number(e.target.value) })}
+          onBlur={() => void save({ chat: draft })}
+          className={`w-20 text-right ${input}`}
+        />
+      </label>
+    </section>
+  )
+}
+
+const lines = (v: string[]) => v.join('\n')
+const unlines = (v: string) => v.split('\n').map((x) => x.trim()).filter(Boolean)
+
+function AgentCard({ a, writable, save }: { a: AgentEntry; writable: boolean; save(p: FullSettingsPatch): Promise<boolean> }) {
+  const [name, setName] = useState(a.name)
+  const [exe, setExe] = useState(a.executable)
+  const [args, setArgs] = useState(lines(a.arguments))
+  const [cont, setCont] = useState(lines(a.continueArguments))
+  useEffect(() => {
+    setName(a.name)
+    setExe(a.executable)
+    setArgs(lines(a.arguments))
+    setCont(lines(a.continueArguments))
+  }, [a])
+  const dirty = name !== a.name || exe !== a.executable || args !== lines(a.arguments) || cont !== lines(a.continueArguments)
+  const d = a.detection
+  return (
+    <li data-testid="agent-card" className="rounded-xl border border-line px-3 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[13px] font-medium">{a.name}</span>
+        <span className="text-[11.5px] text-muted">
+          {d === null ? 'non rilevato' : d.state === 'available' ? `trovato${d.version ? ` · ${d.version}` : ''}` : `non trovato · ${d.reason}`}
+          {a.isDefault ? '' : ' · modificato'}
+        </span>
+      </div>
+      {a.kind === 'custom' && (
+        <label className={row}>
+          <span>Nome</span>
+          <input aria-label={`Nome di ${a.name}`} disabled={!writable} value={name} onChange={(e) => setName(e.target.value)} className={`w-52 ${input}`} />
+        </label>
+      )}
+      <label className={row}>
+        <span>Eseguibile</span>
+        <input aria-label={`Eseguibile di ${a.name}`} disabled={!writable} value={exe} onChange={(e) => setExe(e.target.value)} className={`w-52 font-mono text-[12px] ${input}`} />
+      </label>
+      <label className="block py-1 text-[12.5px]">
+        <span>Argomenti (uno per riga, {'{prompt}'} per il testo)</span>
+        <textarea aria-label={`Argomenti di ${a.name}`} disabled={!writable} rows={2} value={args} onChange={(e) => setArgs(e.target.value)} className={`mt-1 w-full font-mono text-[12px] ${input}`} />
+      </label>
+      <label className="block py-1 text-[12.5px]">
+        <span>Argomenti per continuare</span>
+        <textarea aria-label={`Argomenti per continuare di ${a.name}`} disabled={!writable} rows={2} value={cont} onChange={(e) => setCont(e.target.value)} className={`mt-1 w-full font-mono text-[12px] ${input}`} />
+      </label>
+      {a.environmentNames.length > 0 && <Note>Variabili d'ambiente: {a.environmentNames.join(', ')} (i valori restano in agents.json, qui non si mostrano).</Note>}
+      {[...a.issues, ...a.dangerous.map((x) => `Argomento pericoloso: ${x}`)].map((x) => (
+        <Note key={x} alert>
+          {x}
+        </Note>
+      ))}
+      <div className="mt-2 flex justify-end gap-2">
+        <button type="button" className={button} disabled={!writable || a.isDefault} onClick={() => void save({ resetAgent: a.kind })}>
+          Ripristina
+        </button>
+        <button
+          type="button"
+          className="rounded-full bg-accent px-3 py-0.5 text-[12px] text-on-accent disabled:opacity-40"
+          disabled={!writable || !dirty || !exe.trim()}
+          onClick={() => void save({ agent: { kind: a.kind, name: name.trim() || a.name, executable: exe.trim(), arguments: unlines(args), continueArguments: unlines(cont) } })}
+        >
+          Salva
+        </button>
+      </div>
+    </li>
+  )
+}
+
+/** Agenti: il registro di agents.json (eseguibile, argomenti), con rilevamento. */
+function AgentsSection({ full, writable, save, reload }: { full: FullSettings | null; writable: boolean; save(p: FullSettingsPatch): Promise<boolean>; reload(detect: boolean): Promise<void> }) {
+  if (!full) return <Note>Caricamento…</Note>
+  return (
+    <section aria-label="Agenti">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-[11.5px] text-muted" title={full.searchPath ?? ''}>
+          Cercati in: <span className="font-mono">{full.searchPath ?? 'PATH di sistema'}</span>
+        </span>
+        <button type="button" className={button} onClick={() => void reload(true)}>
+          Rileva di nuovo
+        </button>
+      </div>
+      {full.agentsWarning && <Note alert>{full.agentsWarning}</Note>}
+      <ul className="flex flex-col gap-2">
+        {full.agents.map((a) => (
+          <AgentCard key={a.kind} a={a} writable={writable} save={save} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function DataSection({ full }: { full: FullSettings | null }) {
+  const boot = useApp((s) => s.boot)
+  const sessionOnly = useApp((s) => s.sessionOnly)
+  const d = full?.data ?? boot?.dataDir
+  return (
+    <section aria-label="Dati" className="text-[12.5px] leading-5">
+      <p>
+        Cartella dati: <span className="font-mono break-all">{d?.path || '—'}</span>
+      </p>
+      <p className="text-muted">
+        {d?.isolated ? 'Isolata (CORTEX_DATA_DIR)' : 'Cartella reale'} · {d?.writable ? 'scrivibile' : 'sola lettura'}
+      </p>
+      {d && !d.writable && d.readonlyReason && <Note>{readonlyMessage(d.readonlyReason)}</Note>}
+      {d && !d.writable && sessionOnly && <Note>Le modifiche valgono solo per questa sessione.</Note>}
+      <Note>Il tema di un progetto si sceglie dalla sua barra. ⌘B apre e chiude la seconda barra.</Note>
+    </section>
+  )
+}
+
+export type SettingsTab = 'appearance' | 'chat' | 'terminal' | 'agents' | 'data'
+const TABS: { value: SettingsTab; label: string }[] = [
+  { value: 'appearance', label: 'Aspetto' },
+  { value: 'chat', label: 'Chat' },
+  { value: 'terminal', label: 'Terminale' },
+  { value: 'agents', label: 'Agenti' },
+  { value: 'data', label: 'Dati' },
+]
+
 export function Settings() {
   const ref = useRef<HTMLDivElement>(null)
-  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const setOpen = useApp((s) => s.setSettingsOpen)
-  const sessionOnly = useApp((s) => s.sessionOnly)
-  const writable = boot?.dataDir.writable ?? false
-  const custom = boot?.themes.filter((t) => t.custom) ?? []
+  const [tab, setTab] = useState<SettingsTab>('appearance')
+  const [full, setFull] = useState<FullSettings | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const reload = useCallback(
+    async (detect = false) => {
+      if (!api) return
+      try {
+        if (detect) await api.detectAgents()
+        setFull(await api.getAppSettings())
+      } catch (e) {
+        setError(msg(e))
+      }
+    },
+    [api],
+  )
+  useEffect(() => void reload(), [reload])
+
+  const save = useCallback(
+    async (patch: FullSettingsPatch) => {
+      if (!api) return false
+      try {
+        const next = await api.setAppSettings(patch)
+        setFull(next)
+        setError(null)
+        useApp.getState().applySettings(next.app)
+        if (patch.agent || patch.resetAgent) void useWork.getState().loadAgents(false, true)
+        return true
+      } catch (e) {
+        setError(msg(e))
+        return false
+      }
+    },
+    [api],
+  )
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -98,33 +381,30 @@ export function Settings() {
       ref={ref}
       role="dialog"
       aria-label="Impostazioni"
-      className="palette-enter absolute bottom-4 left-full z-40 ml-2 max-h-[calc(100vh-2rem)] w-[400px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 text-left shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
+      className="palette-enter absolute bottom-4 left-full z-40 ml-2 max-h-[calc(100vh-2rem)] w-[440px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 text-left shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
     >
-      <h2 className="mb-4 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">Impostazioni</h2>
-      <h3 className="mb-2 text-[13px] font-medium">Tema dell'app</h3>
-      <ThemePicker />
-      {custom.length > 0 && (
-        <div className="mt-4">
-          <h3 className="mb-1 text-[13px] font-medium">Temi personalizzati</h3>
-          <ul className="text-[12.5px] text-muted">
-            {custom.map((t) => (
-              <li key={t.id}>
-                <span className="text-fg">{t.name}</span> · personalizzato, arriva in T3
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <TerminalSettingsSection />
-      <div className="mt-5 border-t border-line pt-3 text-[12px] leading-5 text-muted">
-        <p>
-          Cartella dati: <span className="font-mono text-fg break-all">{boot?.dataDir.path || '—'}</span>
-        </p>
-        <p>
-          {boot?.dataDir.isolated ? 'Isolata (CORTEX_DATA_DIR)' : 'Cartella reale'} · {writable ? 'scrivibile' : 'sola lettura'}
-        </p>
-        {!writable && sessionOnly && <p>Le modifiche valgono solo per questa sessione.</p>}
-        <p className="mt-1">Il tema di un progetto si sceglie dalla sua barra (da T1). ⌘B apre e chiude la seconda barra.</p>
+      <h2 className="mb-3 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">Impostazioni</h2>
+      <div role="tablist" aria-label="Sezioni delle Impostazioni" className="mb-4 flex flex-wrap gap-0.5 rounded-full bg-hover p-0.5">
+        {TABS.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.value}
+            onClick={() => setTab(t.value)}
+            className={`flex-1 rounded-full px-2 py-0.5 text-[12px] transition-colors ${tab === t.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {error && <Note alert>{error}</Note>}
+      <div role="tabpanel" aria-label={TABS.find((t) => t.value === tab)?.label} className="mt-2">
+        {tab === 'appearance' && <AppearanceSection full={full} writable={writable} onSaved={() => void reload()} />}
+        {tab === 'chat' && <ChatSection full={full} writable={writable} save={save} />}
+        {tab === 'terminal' && <TerminalSettingsSection />}
+        {tab === 'agents' && <AgentsSection full={full} writable={writable} save={save} reload={reload} />}
+        {tab === 'data' && <DataSection full={full} />}
       </div>
     </div>
   )

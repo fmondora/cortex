@@ -10,8 +10,10 @@ use super::worktree::{self, ServiceError};
 use crate::agents::{AgentKind, AgentStore};
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
+use crate::hub::Hub;
 use crate::json_io;
 use crate::lock::{EditLock, LockGuard, LockOwner};
+use crate::running::{RunningKind, Starter};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -113,6 +115,8 @@ pub struct SessionStore {
     exited: std::sync::Condvar,
     pub warning: Mutex<Option<String>>,
     on_changed: Mutex<Option<OnChanged>>,
+    /// Attenzioni e «In esecuzione» (T3).
+    hub: Mutex<Option<Arc<Hub>>>,
 }
 
 /// Byte `[from, to)` del log come testo (inizio allineato al carattere successivo).
@@ -176,6 +180,7 @@ impl SessionStore {
             exited: std::sync::Condvar::new(),
             warning: Mutex::new(None),
             on_changed: Mutex::new(None),
+            hub: Mutex::new(None),
         };
         store.load();
         Arc::new(store)
@@ -183,6 +188,14 @@ impl SessionStore {
 
     pub fn set_on_changed(&self, f: OnChanged) {
         *self.on_changed.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub fn set_hub(&self, hub: Arc<Hub>) {
+        *self.hub.lock().unwrap_or_else(|e| e.into_inner()) = Some(hub);
+    }
+
+    fn hub(&self) -> Option<Arc<Hub>> {
+        self.hub.lock().ok().and_then(|g| g.clone())
     }
 
     fn changed(&self, project_id: &str) {
@@ -500,6 +513,24 @@ impl SessionStore {
                         _lock: guard,
                     },
                 );
+                drop(inner);
+                if let Some(hub) = self.hub() {
+                    hub.session_closed(id);
+                    let weak = Arc::downgrade(self);
+                    let sid = id.to_string();
+                    hub.started(
+                        RunningKind::Session,
+                        id,
+                        Some(&session.project_id),
+                        &format!("{} · {}", run.provider_name, session.title),
+                        Starter::User,
+                        Arc::new(move || {
+                            if let Some(s) = weak.upgrade() {
+                                s.stop_agent(&sid);
+                            }
+                        }),
+                    );
+                }
                 SessionStatus::Running
             }
             Err(m) => {
@@ -566,6 +597,25 @@ impl SessionStore {
         let _ = self.persist();
         if let Ok(d) = diff::session_diff(&self.config.git, &session) {
             self.inner().diffs.insert(id.into(), d.text);
+        }
+        if let Some(hub) = self.hub() {
+            hub.ended(RunningKind::Session, id);
+            let reason = self
+                .inner()
+                .failure
+                .get(id)
+                .and_then(|l| l.iter().rev().find(|x| !x.trim().is_empty()).cloned())
+                .unwrap_or_default();
+            match session.status {
+                SessionStatus::Waiting => {
+                    let diff = self.inner().diffs.get(id).cloned().unwrap_or_default();
+                    hub.session_ready(&session.project_id, id, &session.title, &diff);
+                }
+                SessionStatus::Failed => {
+                    hub.session_failed(&session.project_id, id, &session.title, &reason)
+                }
+                _ => {}
+            }
         }
         self.inner().exiting.remove(id);
         self.exited.notify_all();
@@ -718,6 +768,9 @@ impl SessionStore {
             inner.diffs.remove(id);
         }
         let _ = self.persist();
+        if let Some(hub) = self.hub() {
+            hub.session_closed(id);
+        }
         self.changed(&s.project_id);
         Ok(ApproveResult {
             session: self.view(id)?,
@@ -745,6 +798,9 @@ impl SessionStore {
             let _ = std::fs::remove_file(&a.log_path);
         }
         let _ = self.persist();
+        if let Some(hub) = self.hub() {
+            hub.session_closed(id);
+        }
         self.changed(&s.project_id);
         Ok(())
     }

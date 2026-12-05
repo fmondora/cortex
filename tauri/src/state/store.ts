@@ -4,7 +4,7 @@
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
-import type { AppSettings, AppSettingsPatch, BootInfo, CortexError, DataDirInfo, Project } from '../ipc/types'
+import type { AppSettings, AppSettingsPatch, BootInfo, CortexError, DataDirInfo, Project, ThemeMeta } from '../ipc/types'
 
 export type Selection = { kind: 'project'; id: string } | { kind: 'attention' } | { kind: 'running' } | { kind: 'none' }
 
@@ -39,6 +39,10 @@ export type AppState = {
   setProjectTheme(id: string, themeId: string | null): Promise<void>
   /** La cartella è passata in sola lettura durante la sessione (es. app Swift aperta). */
   setDataDir(info: DataDirInfo): void
+  /** Temi rielencati (dopo un import): sostituisce `boot.themes`. */
+  setThemes(themes: ThemeMeta[]): void
+  /** Impostazioni già salvate da Rust (es. dalle Impostazioni › Chat): solo la copia locale. */
+  applySettings(settings: AppSettings): void
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -49,6 +53,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastLocation: null,
   terminalRenderer: 'webgl',
   claudeRenderer: 'auto',
+  chatAutoArchiveDays: 4,
 }
 
 /** Dove riaprire: l'ultimo progetto se esiste ancora, altrimenti il primo, altrimenti niente. */
@@ -104,6 +109,15 @@ export const useApp = create<AppState>()((set, get) => ({
       () => set({ saveError: null }),
       (e: CortexError) => (e.kind === 'readOnly' ? set({ sessionOnly: true }) : set({ saveError: e.message })),
     )
+  },
+
+  setThemes(themes) {
+    const b = get().boot
+    if (b) set({ boot: { ...b, themes } })
+  },
+
+  applySettings(settings) {
+    set({ settings })
   },
 
   setPrefersDark(dark) {

@@ -1,18 +1,23 @@
 //! Cortex Tauri: cartella dati, lock di istanza, progetti, impostazioni, temi (T0); chat di
 //! progetto con Claude Code, lock di scrittura per cartella, osservazione dei file (T1);
-//! terminali nel PTY, registro degli agenti e Sessioni su worktree git (T2).
+//! terminali nel PTY, registro degli agenti e Sessioni su worktree git (T2); Attenzioni unificate,
+//! «In esecuzione ora», Impostazioni complete e temi personalizzati (T3).
 
 pub mod agents;
+pub mod app_settings;
+pub mod attentions;
 pub mod chat;
 pub mod data_dir;
 pub mod error;
 pub mod gate;
+pub mod hub;
 pub mod instance;
 pub mod json_io;
 pub mod lock;
 pub mod process_group;
 pub mod projects;
 pub mod pty;
+pub mod running;
 pub mod sessions;
 pub mod settings;
 pub mod smoke;
@@ -21,6 +26,8 @@ pub mod themes;
 pub mod watcher;
 
 use agents::{AgentInfo, AgentKind};
+use app_settings::{FullSettings, FullSettingsPatch};
+use attentions::{Attention, AttentionAction, AttentionsLoad};
 use chat::model::{ChatMode, ChatSummary, ChatWorkspace, Conversation};
 use chat::permissions::Suggestion;
 use chat::store::{
@@ -30,9 +37,11 @@ use chat::store::{
 use data_dir::{DataDirInfo, EnvSnapshot, SystemProbe};
 use error::{CortexError, CortexResult};
 use gate::WriteGate;
+use hub::{Focus, Hub};
 use instance::InstanceLock;
 use lock::{EditLock, LockOwner};
 use projects::{Project, ProjectsLoad};
+use running::RunningItem;
 use serde::{Deserialize, Serialize};
 use sessions::diff::SessionDiff;
 use sessions::store::{ApproveResult, SessionLogEvent, SessionView};
@@ -44,10 +53,10 @@ use std::sync::{Arc, Mutex};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 use terminal::{TerminalInfo, TerminalProgram, TerminalSettings};
-use themes::ThemeMeta;
+use themes::{ThemeMeta, ThemesLoad};
 
 /// Tutto ciò che serve al primo disegno, in un solo giro.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BootInfo {
     pub app_version: String,
@@ -77,6 +86,8 @@ pub struct AppState {
     pub agents: Arc<agents::AgentStore>,
     pub terminals: Arc<terminal::TerminalStore>,
     pub sessions: Arc<sessions::store::SessionStore>,
+    /// Attenzioni, «In esecuzione» e ciò che è a schermo (T3).
+    pub hub: Arc<Hub>,
 }
 
 impl AppState {
@@ -694,6 +705,209 @@ fn stop_session(session_id: String, state: State<'_, AppState>) {
     state.sessions.stop_agent(&session_id);
 }
 
+/* ---------- Attenzioni e «In esecuzione» (T3) ---------- */
+
+#[tauri::command]
+fn list_attentions(state: State<'_, AppState>) -> AttentionsLoad {
+    state.hub.attentions.load_view()
+}
+
+/// Un'azione su un'Attenzione: la risolve. Che cosa apra «Apri» lo decide la UI.
+#[tauri::command]
+fn resolve_attention(
+    id: String,
+    action: AttentionAction,
+    state: State<'_, AppState>,
+) -> CortexResult<Attention> {
+    state.hub.attentions.resolve(&id, action)
+}
+
+#[tauri::command]
+fn list_running(state: State<'_, AppState>) -> Vec<RunningItem> {
+    state.hub.running.list()
+}
+
+#[tauri::command]
+fn stop_running(id: String, state: State<'_, AppState>) -> CortexResult<()> {
+    state.hub.running.stop(&id)
+}
+
+/// Ciò che è a schermo con la finestra in primo piano: niente Attenzioni per quello, e le sue si
+/// risolvono (come tornare a guardare un terminale in Swift).
+#[tauri::command]
+fn set_focus(focus: Focus, state: State<'_, AppState>) {
+    let terminal = focus.terminal_id.clone();
+    state.hub.set_focus(focus);
+    if let Some(t) = terminal {
+        state.terminals.shown(&t);
+    }
+}
+
+/* ---------- Impostazioni complete e temi (T3) ---------- */
+
+fn full_settings(state: &AppState) -> FullSettings {
+    let app = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let data = state.data();
+    FullSettings {
+        chat: app_settings::chat_view(&state.agents, &app),
+        app,
+        terminal: state.terminals.settings(),
+        agents: app_settings::agent_entries(&state.agents),
+        search_path: state.agents.search_path(),
+        agents_warning: state.agents.warning.lock().ok().and_then(|w| w.clone()),
+        themes: themes::load(&data.path),
+        data,
+    }
+}
+
+#[tauri::command]
+fn get_app_settings(state: State<'_, AppState>) -> FullSettings {
+    full_settings(&state)
+}
+
+/// Applica le sezioni presenti, ognuna nel suo file; restituisce le impostazioni aggiornate.
+#[tauri::command]
+fn set_app_settings(
+    patch: FullSettingsPatch,
+    state: State<'_, AppState>,
+) -> CortexResult<FullSettings> {
+    if let Some(c) = &patch.chat {
+        app_settings::validate_chat(c)?;
+    }
+    let mut app_patch = patch.app.clone().unwrap_or_default();
+    if let Some(c) = &patch.chat {
+        app_patch.chat_auto_archive_days = Some(c.auto_archive_days);
+        state
+            .agents
+            .set_chat_settings(app_settings::mode_id(c.default_mode), c.inactivity_timeout)?;
+        state
+            .chats
+            .set_prefs(app_settings::chat_prefs(&state.agents));
+    }
+    if app_patch != settings::AppSettingsPatch::default() {
+        let mut current = state
+            .settings
+            .lock()
+            .map_err(|_| CortexError::Io("stato delle impostazioni non disponibile".into()))?;
+        let mut next = current.clone();
+        next.apply(app_patch);
+        settings::save(&state.data().path, state.gate.check().is_ok(), &next)?;
+        state.terminals.set_claude_renderer(next.claude_renderer);
+        *current = next;
+    }
+    if let Some(t) = patch.terminal {
+        state.terminals.update_settings(t)?;
+    }
+    if let Some(edit) = patch.agent {
+        app_settings::apply_agent_edit(&state.agents, edit)?;
+    }
+    if let Some(kind) = patch.reset_agent {
+        state.agents.reset_to_default(kind)?;
+    }
+    Ok(full_settings(&state))
+}
+
+#[tauri::command]
+fn list_themes(state: State<'_, AppState>) -> ThemesLoad {
+    themes::load(&state.data().path)
+}
+
+/// «Importa tema…»: il JSON scelto, validato come `DesignTokens.decode`, in `Themes/<id>.json`.
+#[tauri::command]
+fn import_theme(path: String, state: State<'_, AppState>) -> CortexResult<ThemeMeta> {
+    themes::import(&state.gate, std::path::Path::new(&path))
+}
+
+/* ---------- Smoke di T3 (solo build di debug) ---------- */
+
+/// L'Attenzione come è **su disco** adesso (la prova controlla che sia già persistita).
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_attention_file(id: String, state: State<'_, AppState>) -> Option<Attention> {
+    if state.smoke_mode.as_deref() != Some("attention") {
+        return None;
+    }
+    let bytes = std::fs::read(state.hub.attentions.file()).ok()?;
+    let file: attentions::AttentionsFile = serde_json::from_slice(&bytes).ok()?;
+    file.items.into_iter().find(|a| a.id == id)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AttentionSmokeLine {
+    smoke: &'static str,
+    created: bool,
+    persisted_open: bool,
+    resolved: bool,
+    kind: String,
+}
+
+/// Dopo «Ho visto»: rilegge `attentions.json` dal disco (risolta?) e chiude il terminale.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_attention_report(
+    attention_id: Option<String>,
+    terminal_id: String,
+    persisted_open: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("attention") || state.smoke_done.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let file = state.hub.attentions.file().clone();
+    let on_disk = attention_id.as_ref().and_then(|id| {
+        let bytes = std::fs::read(&file).ok()?;
+        let f: attentions::AttentionsFile = serde_json::from_slice(&bytes).ok()?;
+        f.items.into_iter().find(|a| &a.id == id)
+    });
+    let _ = state.terminals.close(&terminal_id);
+    let store = Arc::clone(&state.terminals);
+    let tid = terminal_id.clone();
+    let _ = blocking(move || {
+        store.wait_exit(&tid, std::time::Duration::from_secs(8));
+        Ok(())
+    })
+    .await;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let created = attention_id.is_some();
+    let resolved = on_disk.as_ref().is_some_and(|a| a.resolved_at.is_some());
+    let kind = on_disk
+        .as_ref()
+        .and_then(|a| serde_json::to_value(a.kind).ok())
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default();
+    let ok = created && persisted_open && resolved && kind == "terminalBell";
+    let line = AttentionSmokeLine {
+        smoke: if ok { "ok" } else { "error" },
+        created,
+        persisted_open,
+        resolved,
+        kind,
+    };
+    print_line(&serde_json::to_string(&line).unwrap_or_default());
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_attention_file() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova delle Attenzioni esiste solo nelle build di debug".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_attention_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova delle Attenzioni esiste solo nelle build di debug".into(),
+    ))
+}
+
 /* ---------- Smoke di T2 (solo build di debug) ---------- */
 
 #[derive(Debug, Clone, Serialize)]
@@ -949,12 +1163,17 @@ pub fn run() {
         terminal::store::TerminalConfig::default(),
     );
     terminals.set_claude_renderer(loaded_settings.claude_renderer);
+    chats.set_prefs(app_settings::chat_prefs(&agent_store));
     let session_store = sessions::store::SessionStore::new(
         Arc::clone(&gate),
         Arc::clone(&agent_store),
         Arc::clone(&edit_lock),
         sessions::store::SessionsConfig::default(),
     );
+    let hub = Hub::new(Arc::clone(&gate));
+    chats.set_hub(Arc::clone(&hub));
+    terminals.set_hub(Arc::clone(&hub));
+    session_store.set_hub(Arc::clone(&hub));
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
@@ -969,6 +1188,7 @@ pub fn run() {
         agents: agent_store,
         terminals: Arc::clone(&terminals),
         sessions: Arc::clone(&session_store),
+        hub: Arc::clone(&hub),
     };
 
     let app = tauri::Builder::default()
@@ -1021,7 +1241,18 @@ pub fn run() {
             discard_session,
             stop_session,
             smoke_terminal_report,
-            smoke_session_report
+            smoke_session_report,
+            list_attentions,
+            resolve_attention,
+            list_running,
+            stop_running,
+            set_focus,
+            get_app_settings,
+            set_app_settings,
+            list_themes,
+            import_theme,
+            smoke_attention_file,
+            smoke_attention_report
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -1057,6 +1288,14 @@ pub fn run() {
                 let h = handle.clone();
                 session_store.set_on_changed(Arc::new(move |pid| {
                     let _ = h.emit("sessions-changed", serde_json::json!({ "projectId": pid }));
+                }));
+                let h = handle.clone();
+                hub.attentions.set_on_changed(Arc::new(move || {
+                    let _ = h.emit("attentions-changed", ());
+                }));
+                let h = handle.clone();
+                hub.running.set_on_changed(Arc::new(move || {
+                    let _ = h.emit("running-changed", ());
                 }));
                 let h = handle.clone();
                 gate.set_on_change(Box::new(move |info| {

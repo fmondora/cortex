@@ -4,6 +4,7 @@
 // A fine turno la chat si rilegge dal disco: la verità è il file scritto da Rust.
 
 import { create } from 'zustand'
+import { useApp } from './store'
 import type { IpcClient, OnChatEvent } from '../ipc/client'
 import type { ChatEvent, ChatMode, ChatSummary, ChatWorkspace, Conversation, CortexError, GrantScope, LockOwner, Message, PermissionGrant } from '../ipc/types'
 
@@ -70,10 +71,18 @@ export function titleFrom(text: string): string {
   return [...line].length > 50 ? [...line].slice(0, 50).join('') + '…' : line
 }
 
-/** Recenti e Archiviate: le archiviate a mano, quelle ferme da 4 giorni e quelle oltre le prime 5. */
-export function splitChats(chats: ChatSummary[], now: number, active: (id: string) => boolean = () => false): { recent: ChatSummary[]; archived: ChatSummary[] } {
+/**
+ * Recenti e Archiviate: le archiviate a mano, quelle ferme da `days` giorni (Impostazioni › Chat,
+ * 4 di default, 0 = mai) e quelle oltre le prime 5.
+ */
+export function splitChats(
+  chats: ChatSummary[],
+  now: number,
+  active: (id: string) => boolean = () => false,
+  days: number = AUTO_ARCHIVE_DAYS,
+): { recent: ChatSummary[]; archived: ChatSummary[] } {
   const byActivity = [...chats].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
-  const limit = AUTO_ARCHIVE_DAYS * 24 * 3600 * 1000
+  const limit = days > 0 ? days * 24 * 3600 * 1000 : Infinity
   const recent: ChatSummary[] = []
   const archived: ChatSummary[] = []
   for (const c of byActivity) {
@@ -296,7 +305,7 @@ export const useChats = create<ChatsState>()((set, get) => {
         if (id && !get().convs[id]) await get().openChat(projectId, id)
         return
       }
-      const { recent } = splitChats(get().indexes[projectId]?.chats ?? [], Date.now())
+      const { recent } = splitChats(get().indexes[projectId]?.chats ?? [], Date.now(), undefined, useApp.getState().settings.chatAutoArchiveDays)
       if (recent[0]) await get().openChat(projectId, recent[0].id)
       else set((s) => ({ current: { ...s.current, [projectId]: null } }))
     },

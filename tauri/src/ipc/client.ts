@@ -8,6 +8,15 @@ import {
   isCortexError,
   type AgentInfo,
   type AgentKind,
+  type Attention,
+  type AttentionAction,
+  type AttentionsLoad,
+  type Focus,
+  type FullSettings,
+  type FullSettingsPatch,
+  type RunningItem,
+  type ThemeMeta,
+  type ThemesLoad,
   type ApproveResult,
   type AppSettings,
   type AppSettingsPatch,
@@ -53,6 +62,8 @@ export type AppEvents = {
   terminalsChanged(projectId: string): void
   terminalActivity(id: string, kind: TerminalActivityKind): void
   sessionsChanged(projectId: string): void
+  attentionsChanged(): void
+  runningChanged(): void
 }
 
 export type IpcClient = {
@@ -112,6 +123,21 @@ export type IpcClient = {
 
   smokeTerminalReport(projectId: string, terminalId: string, received: boolean): Promise<void>
   smokeSessionReport(sessionId: string, diffFiles: number): Promise<void>
+
+  listAttentions(): Promise<AttentionsLoad>
+  resolveAttention(id: string, action: AttentionAction): Promise<Attention>
+  listRunning(): Promise<RunningItem[]>
+  stopRunning(id: string): Promise<void>
+  /** Ciò che è a schermo con la finestra in primo piano: niente Attenzioni per quello. */
+  setFocus(focus: Focus): Promise<void>
+  getAppSettings(): Promise<FullSettings>
+  setAppSettings(patch: FullSettingsPatch): Promise<FullSettings>
+  listThemes(): Promise<ThemesLoad>
+  /** File JSON scelto dall'utente (finestra di sistema), `null` se annulla. */
+  pickThemeFile(): Promise<string | null>
+  importTheme(path: string): Promise<ThemeMeta>
+  smokeAttentionFile(id: string): Promise<Attention | null>
+  smokeAttentionReport(attentionId: string | null, terminalId: string, persistedOpen: boolean): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -223,6 +249,22 @@ export const tauriClient: IpcClient = {
   smokeTerminalReport: (projectId, terminalId, received) => call<void>('smoke_terminal_report', { projectId, terminalId, received }),
   smokeSessionReport: (sessionId, diffFiles) => call<void>('smoke_session_report', { sessionId, diffFiles }),
 
+  listAttentions: () => call<AttentionsLoad>('list_attentions'),
+  resolveAttention: (id, action) => call<Attention>('resolve_attention', { id, action }),
+  listRunning: () => call<RunningItem[]>('list_running'),
+  stopRunning: (id) => call<void>('stop_running', { id }),
+  setFocus: (focus) => call<void>('set_focus', { focus }),
+  getAppSettings: () => call<FullSettings>('get_app_settings'),
+  setAppSettings: (patch) => call<FullSettings>('set_app_settings', { patch }),
+  listThemes: () => call<ThemesLoad>('list_themes'),
+  async pickThemeFile() {
+    const picked = await open({ directory: false, multiple: false, title: 'Scegli il file JSON del tema', filters: [{ name: 'Tema (JSON)', extensions: ['json'] }] })
+    return typeof picked === 'string' ? picked : null
+  },
+  importTheme: (path) => call<ThemeMeta>('import_theme', { path }),
+  smokeAttentionFile: (id) => call<Attention | null>('smoke_attention_file', { id }),
+  smokeAttentionReport: (attentionId, terminalId, persistedOpen) => call<void>('smoke_attention_report', { attentionId, terminalId, persistedOpen }),
+
   async subscribe(h) {
     const offs = await Promise.all([
       listen('projects-changed', () => h.projectsChanged()),
@@ -232,6 +274,8 @@ export const tauriClient: IpcClient = {
       listen<{ projectId: string }>('terminals-changed', (e) => h.terminalsChanged(e.payload.projectId)),
       listen<{ id: string; kind: TerminalActivityKind }>('terminal-activity', (e) => h.terminalActivity(e.payload.id, e.payload.kind)),
       listen<{ projectId: string }>('sessions-changed', (e) => h.sessionsChanged(e.payload.projectId)),
+      listen('attentions-changed', () => h.attentionsChanged()),
+      listen('running-changed', () => h.runningChanged()),
     ])
     return () => offs.forEach((off) => off())
   },

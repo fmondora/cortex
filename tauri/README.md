@@ -3,7 +3,16 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T2**: **terminale** come scheda accanto alla chat (Chat · Terminale), con shell di login
+**Stato: round T3**: **Attenzioni** (`attentions.json`, una per sorgente, risolvibili) create dalle
+sorgenti vere: terminale (campanella, 8 s di silenzio), chat non a schermo (errore, permesso
+rifiutato), Sessione (pronta, fallita). Registro **«In esecuzione ora»** (turni di chat, agenti nei
+terminali, Sessioni; tipi pronti per bot e pipeline) con chi l'ha avviata, da quanto e Ferma. Pagina
+Attenzioni (in esecuzione in testa, per progetto o per bot, righe di riepilogo che si aprono, azioni sul
+posto, «Non disturbano» in fondo), badge nella barra 1 (solo ciò che disturba) e «In corso» col numero.
+Impostazioni a sezioni (Aspetto, Chat, Terminale, Agenti, Dati) e **temi personalizzati** importati e
+applicati, validati come `DesignTokens.validate`.
+
+T2: **terminale** come scheda accanto alla chat (Chat · Terminale), con shell di login
 o agenti (Claude, Codex, Qwen, Gemini, Grok, personalizzato), più terminali per progetto, xterm 6 con
 WebGL e ripiego automatico al DOM, ⇧Invio = ESC+CR, Riapri (Claude con `--resume`), ricerca,
 copia/incolla. Poi le **Sessioni**: worktree su `cortex/<slug>`, agente al lavoro nel worktree, log dal
@@ -11,7 +20,7 @@ vivo, diff a blocchi per file, Approva (`merge --no-ff`) e Scarta con conferma. 
 In esecuzione, Sessioni e Terminali. File `terminals/`, `terminal-settings.json`, `agents.json`,
 `sessions.json` e `logs/` nel formato Swift, verificato nei due sensi con un generatore Swift.
 T1: progetti e chat di progetto con Claude Code. T0: scaffold, cartella dati protetta, lock di istanza,
-guscio a due barre, temi. File, Attenzioni e bot arrivano da T3 in poi: la UI lo dice negli stati
+guscio a due barre, temi. File, bot e pipeline arrivano da T4 in poi: la UI lo dice negli stati
 vuoti.
 
 ## Comandi
@@ -25,6 +34,7 @@ npm run tauri build -- --debug --no-bundle   # → src-tauri/target/debug/cortex
 scripts/smoke-t0.sh                          # smoke isolato e protetto (solo /tmp)
 scripts/smoke-t1.sh                          # la chat dal vivo con il Claude finto (solo /tmp)
 scripts/smoke-t2.sh                          # terminale /bin/sh e Sessione con agente finto (solo /tmp)
+CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 scripts/smoke-t3.sh   # campanella → Attenzione su disco → risolta
 ```
 
 `npm test` esegue il bench dello streaming (T1) a parte, dopo gli altri test: misura tempi al
@@ -96,6 +106,23 @@ Impostazioni › Terminale › WebGL spento (vale per i terminali nuovi). Sessio
 `pagina.md` → diff → **Approva e unisci** (o **Scarta**). Con `CORTEX_AGENTS_PATH=/usr/bin:/bin` gli
 agenti veri non si trovano: compare solo l'agente finto, e «Claude» nel terminale è il finto.
 
+### Provare Attenzioni, «In corso» e Impostazioni a mano (T3)
+
+Con la stessa cartella di `smoke-t3.sh` (dopo averlo eseguito c'è già il `gemini` finto che suona la
+campanella):
+
+```sh
+HOME=/tmp/cortex-tauri-t3-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 src-tauri/target/debug/cortex-tauri
+```
+
+Progetto alfa › Terminale › `+` › Gemini: il finto suona e tace. Torna alla chat (il terminale non è più
+a schermo) e aspetta 8 s, o passa a un'altra app: compare l'Attenzione «Gemini» ti aspetta, badge nella
+barra 1; «In corso» mostra il terminale con Ferma. Apri → torni al terminale e l'Attenzione si risolve.
+Un tema: Impostazioni › Aspetto › Importa tema… con un JSON in `/tmp` (es. una copia del campione in
+`ipc-samples/boot-info.json`, la chiave `tokens` di «Notte blu»); un JSON senza `id` dà «Manca la
+chiave «id».».
+
 ## Dati
 
 - Cartella: `CORTEX_DATA_DIR` (con `~` espanso, percorso normalizzato; se manca si crea), altrimenti
@@ -154,6 +181,17 @@ agenti veri non si trovano: compare solo l'agente finto, e «Claude» nel termin
   `tests/fixtures/swift/t2/`; `tests/t2_format.rs` le decodifica e le riscrive byte per byte. Il test
   `file_per_la_verifica_inversa_con_swift` scrive i file di Tauri in `$CORTEX_T2_SWIFT_CHECK` (in
   `/tmp`), e il generatore Swift li rilegge tutti con i suoi decoder.
+- `attentions.json` (T3): `{ items: [Attention], version: 1 }`, JSON come Swift, scritto da
+  `attentions.rs`. Una sola Attenzione per sorgente (`source = { type, id }`): se si ripresenta si
+  aggiorna, se era risolta si riapre. Le risolte restano 7 giorni, le `info` 24 ore. File di versione più
+  recente → non caricato e **mai sovrascritto** (avviso); file rotto → `attentions.corrupt-<unix>.json`
+  solo se scrivibile. In sola lettura restano in memoria. «In esecuzione ora» non ha file: è in memoria
+  (`running.rs`), si svuota a ogni avvio.
+- Impostazioni della chat: in `agents.json` sotto la chiave `chat`, come `ChatSettings` Swift
+  (`defaultMode`, `inactivityTimeout` 30…3600): Tauri modifica solo quelle due chiavi, lascia il resto.
+  L'archiviazione automatica (giorni, 0 = mai, predefinito 4) non esiste in Swift: è
+  `chatAutoArchiveDays` in `tauri-settings.json`.
+- Temi importati: `Themes/<id>.json`, copia byte per byte del file scelto, solo dopo la validazione.
 - `tauri-settings.json` ha due chiavi in più: `terminalRenderer` (`webgl` | `dom`, l'interruttore di
   Impostazioni › Terminale) e `claudeRenderer` (`auto` | `classic` | `fullscreen`, spec bot §12).
 
@@ -185,6 +223,33 @@ T2: `list_agents`, `detect_agents(force)`, `list_terminals`, `open_terminal`, `r
 tagliati a metà di un carattere UTF-8. Campioni in `ipc-samples/` (`terminals-load.json`,
 `terminal-settings.json`, `agent-infos.json`, `sessions-load.json`, `session-diff.json`,
 `session-log-events.json`, `approve-result.json`), generati dai tipi Rust.
+
+T3: `list_attentions`, `resolve_attention(id, action)`, `list_running`, `stop_running(id)`,
+`get_app_settings`, `set_app_settings(patch)` (patch con `app`, `chat`, `terminal`, `agent`,
+`resetAgent`), `import_theme(path)`, più `set_focus`, `list_themes` e gli smoke (vedi scostamenti).
+Eventi `attentions-changed` e `running-changed` (senza dati: la UI rilegge). Campioni
+`attentions-load.json`, `running.json`, `app-settings.json`, `settings-full-patch.json`; `boot-info.json`
+ha ora i `tokens` del tema personalizzato e `chatAutoArchiveDays`. Gli agenti viaggiano con i soli
+**nomi** delle variabili d'ambiente, mai i valori.
+
+## Attenzioni e «In esecuzione»
+
+- `hub.rs` è il punto d'incontro: le sorgenti (terminale, chat, Sessioni) chiamano `hub.terminal_waiting`,
+  `chat_failed`, `session_ready`, `started`/`ended`… e non sanno nulla di file o eventi. Il hub sa anche
+  che cosa è **a schermo** (`set_focus` dalla UI: terminale o chat correnti, solo con la finestra in
+  primo piano e visibile): un terminale che suona mentre lo guardi, o una chat che fallisce mentre è
+  aperta, non creano Attenzioni; tornare a schermo le risolve.
+- Terminale (testi come `TerminalStore` Swift): campanella → `terminalBell`, 8 s di silenzio di un
+  agente → `terminalSilence`; tornare all'output o chiudere risolve. Chat: errore del turno
+  (`chatFailed`, urgente) o permesso negato (`chatDenied`, «Claude non ha potuto usare Bash (…)»); un
+  nuovo turno risolve. Sessione: agente finito → `sessionReady` (azione Apri; Approva o Scarta
+  risolvono), fallito → `sessionFailed` (urgente, ultima riga d'errore).
+- «In esecuzione»: `RunningItem { id: "<kind>:<sourceId>", kind, sourceId, projectId, botId, title,
+  startedBy, startedAt }`, `startedBy` = `user | chat | terminal | schedule | bot | agent` (gli ultimi
+  per T5/T7). Ferma chiama lo stop della sorgente (Stop del turno, chiusura del terminale, Ferma
+  l'agente della Sessione); la voce sparisce quando il processo finisce davvero.
+- Il badge della barra 1 conta solo ciò che **disturba**: aperte e non `info` (con T5 anche i bot in
+  riepilogo o silenziati andranno fra «Non disturbano»).
 
 ## Chat
 
@@ -260,11 +325,20 @@ test né gli smoke lanciano mai il `claude` vero.
 `src/themes/themes.css` e gli asset (font Jost ed EB Garamond woff2 con licenze OFL, loghi, token
 TeamSystem e SacredSpace) sono copiati da `prototype-ux/src/themes/`. Incorporati: `system` (Cortex
 Chiaro/Scuro), `teamsystem`, `sacredspace`. Risoluzione come `ThemeResolver` Swift: progetto → app →
-`system`, saltando gli id che non si sanno disegnare (sconosciuti, o personalizzati prima di T3). La
+`system`, saltando gli id che non si sanno disegnare (sconosciuti, o personalizzati senza token validi). La
 variante globale (Auto/Chiara/Scura; per SacredSpace Auto/Carta/Inversa) vale per tutti. Il selettore
 mostra cinque schede dal vivo: «Come il sistema», Chiaro, Scuro (= `system` + variante), TeamSystem,
 SacredSpace. La radice e la barra 1 seguono il tema dell'app; barra 2 e riquadro quello del progetto.
-I JSON in `<data>/Themes/` sono solo elencati («personalizzato, arriva in T3»).
+**Temi personalizzati (T3).** `themes.rs` valida i JSON di `<data>/Themes/` come `DesignTokens.decode`
++ `validate` di Swift (stesso ordine dei controlli, stessi messaggi e percorsi, es. «colors.accent.light:
+«rosso» non va bene, serve un colore «#RRGGBB» o «system:nome».»), con i ripieghi di `system` per le
+chiavi mancanti; i file non validi finiscono negli errori elencati in Impostazioni › Aspetto.
+`import_theme` rifiuta gli id riservati (`system`, `teamsystem`, `sacredspace`) e la sola lettura.
+Nel WebView un tema personalizzato si disegna sul look Cortex con `data-theme="<id>"` e un `<style>`
+generato (`src/themes/custom.ts`): accento, superfici, inchiostro, righe, successo, errore, carattere,
+raggi; i colori `system:` con un valore fisso su macOS (red, blue, …) prendono quel valore, i semantici
+(`secondary`, `separator`, …) lasciano il colore di Cortex. Si sceglie fra le schede del selettore e, per
+progetto, nella barra 2.
 
 ## Smoke
 
@@ -289,6 +363,14 @@ diff, approva; Rust rilegge `sessions.json` dal disco e stampa
 `scripts/smoke-t2.sh` controlla anche il file dei terminali, i processi rimasti, il merge (primo
 genitore = base), il log della Sessione e il repo pulito. HOME finto, git senza configurazione
 globale, PATH degli agenti fisso a `/usr/bin:/bin`.
+
+`CORTEX_SMOKE=attention` (T3, solo debug): il frontend apre nel primo progetto un terminale `gemini`,
+che in `agents.json` punta a un agente finto in `/tmp` (stampa, BEL, `sleep`); aspetta l'Attenzione di
+quel terminale, la fa rileggere dal disco a Rust (`smoke_attention_file`: deve essere aperta), la
+risolve con «Ho visto»; Rust rilegge `attentions.json`, chiude il terminale e stampa
+`{"smoke":"ok","created":true,"persistedOpen":true,"resolved":true,"kind":"terminalBell"}`.
+`scripts/smoke-t3.sh` ricontrolla il file da fuori (una sola Attenzione, del terminale, del progetto,
+risolta, formato Swift) e che non restino agenti finti vivi.
 
 ## Dipendenze oltre lo stack fisso
 
@@ -377,6 +459,24 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   all'app Swift (regole `Bash(...)` circoscritte, o avviso rosso per un `Bash` nudo in
   `--allowedTools`). Gli agenti delle Sessioni, come i terminali, non ereditano le variabili di una
   sessione di Claude Code da cui Cortex è stato lanciato (`CLAUDECODE`, …): Swift sì.
+
+## Scostamenti dalla spec T3
+
+- Comandi in più: `set_focus` (che cosa è a schermo: senza, Rust non sa se un terminale o una chat
+  sono davanti all'utente), `list_themes` (rielencare dopo un import), `smoke_attention_file` e
+  `smoke_attention_report` (solo debug). Il tema di un progetto resta `set_project_theme` (T1).
+- `get_app_settings`/`set_app_settings` raccolgono tutte le sezioni in un `FullSettings`; il terminale
+  passa anche da lì (oltre a `set_terminal_settings` di T2). WebGL resta in `tauri-settings.json`.
+- L'archiviazione automatica delle chat è solo di Tauri (`chatAutoArchiveDays`): Swift non la ha.
+- Urgenti: `chatFailed` e `sessionFailed`. Campanella, silenzio, permesso negato e Sessione pronta no
+  (aspettano, non sono guasti). Sessione pronta ha solo Apri: si chiude approvando o scartando.
+- «Apri» porta alla sorgente senza risolvere: la risolve tornare a schermo (terminale, chat) o la
+  decisione (Sessione); «Ho visto» risolve sempre.
+- Il raggruppamento per bot mostra per ora solo «Senza bot» (i bot arrivano con T5); i tipi
+  `botProposal`, `memoryPending`, `pipelineGate` e `Starter` `schedule`/`bot`/`agent` sono pronti ma
+  nessuna sorgente li crea ancora.
+- Il tema personalizzato si traduce nelle variabili CSS di Cortex: tipografia per stile (`title`, `h1`…)
+  e spaziature non si applicano una per una, solo famiglia del carattere e raggi.
 
 ## Scostamenti dalla spec T2
 

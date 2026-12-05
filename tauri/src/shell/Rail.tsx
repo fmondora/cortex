@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Activity, Bell, FolderX, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon } from 'lucide-react'
 import type { Project } from '../ipc/types'
 import { useApp } from '../state/store'
+import { useAttention } from '../state/attention'
+import { badgeCount } from '../attention/model'
 import { ThemeMark } from '../themes/marks'
 import { useAppTheme } from '../themes/ThemeProvider'
 import { Settings } from './Settings'
@@ -64,6 +66,19 @@ function RailButton({
         {short}
       </span>
     </button>
+  )
+}
+
+/** Il numerino sull'icona: pieno se c'è qualcosa di urgente. */
+function Count({ n, strong, testId }: { n: number; strong?: boolean; testId: string }) {
+  return (
+    <span
+      data-testid={testId}
+      aria-hidden
+      className={`absolute -top-1 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold tabular-nums ring-2 ring-[var(--side)] ${strong ? 'bg-[var(--del-fg)] text-white' : 'bg-fg text-bg'}`}
+    >
+      {n > 99 ? '99+' : n}
+    </span>
   )
 }
 
@@ -153,6 +168,10 @@ export function Rail() {
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const addProject = useApp((s) => s.addProject)
   const [menu, setMenu] = useState<{ project: Project; x: number; y: number } | null>(null)
+  const attentions = useAttention((s) => s.attentions)
+  const loud = badgeCount(attentions)
+  const urgent = attentions.filter((a) => a.urgent && !a.resolvedAt && a.kind !== 'info').length
+  const running = useAttention((s) => s.running.length)
 
   return (
     <aside aria-label="Navigazione" className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
@@ -162,10 +181,22 @@ export function Rail() {
             <ThemeMark r={app} size={20} className={app.look === 'teamsystem' ? 'h-7 w-auto text-fg' : ''} />
           </div>
         )}
-        <RailButton label="Attenzioni: nessuna" short="Attenzioni" active={selection.kind === 'attention'} onClick={() => select({ kind: 'attention' })}>
+        <RailButton
+          label={loud === 0 ? 'Attenzioni: nessuna' : `Attenzioni: ${loud}${urgent ? `, ${urgent} urgent${urgent === 1 ? 'e' : 'i'}` : ''}`}
+          short="Attenzioni"
+          active={selection.kind === 'attention'}
+          onClick={() => select({ kind: 'attention' })}
+          badge={loud > 0 && <Count n={loud} strong={urgent > 0} testId="attention-badge" />}
+        >
           <Bell className="size-[18px]" aria-hidden />
         </RailButton>
-        <RailButton label="Niente in esecuzione" short="In corso" active={selection.kind === 'running'} onClick={() => select({ kind: 'running' })}>
+        <RailButton
+          label={running === 0 ? 'Niente in esecuzione' : `In esecuzione: ${running}`}
+          short="In corso"
+          active={selection.kind === 'running'}
+          onClick={() => select({ kind: 'running' })}
+          badge={running > 0 && <Count n={running} testId="running-badge" />}
+        >
           <Activity className="size-[18px]" aria-hidden />
         </RailButton>
 

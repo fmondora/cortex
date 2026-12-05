@@ -26,11 +26,12 @@ function ThemeRow({ project }: { project: Project }) {
   const r = useThemeFor(project.themeId)
   const id = project.themeId
   const label = id ? themeName(id, themes) : "Come l'app"
-  const unavailable = id !== null && !isBuiltIn(id)
+  const drawable = (t: { id: string; custom: boolean; tokens?: unknown }) => isBuiltIn(t.id) || (t.custom && !!t.tokens)
+  const unavailable = id !== null && !themes.some((t) => t.id === id && drawable(t))
   return (
     <label
       className="relative flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] hover:bg-hover"
-      title={unavailable ? 'Tema non ancora disponibile in Cortex Tauri: si usa quello dell’app.' : 'Il tema del progetto: vale per il riquadro e per questa barra.'}
+      title={unavailable ? 'Tema non disponibile (sconosciuto o non valido): si usa quello dell’app.' : 'Il tema del progetto: vale per il riquadro e per questa barra.'}
     >
       <Palette className="size-3.5 text-muted" aria-hidden />
       <span className="flex-1 text-muted">Tema</span>
@@ -48,7 +49,7 @@ function ThemeRow({ project }: { project: Project }) {
       >
         <option value="">Come l'app</option>
         {themes
-          .filter((t) => isBuiltIn(t.id))
+          .filter(drawable)
           .map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}

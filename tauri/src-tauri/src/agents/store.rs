@@ -268,6 +268,50 @@ impl AgentStore {
         Ok(())
     }
 
+    /// «Ripristina predefiniti» di un provider.
+    pub fn reset_to_default(&self, kind: AgentKind) -> CortexResult<()> {
+        self.update(AgentProvider::defaults(kind))
+    }
+
+    /// `ChatSettings` di Swift (la chiave `chat` di `agents.json`), così com'è.
+    pub fn chat_settings(&self) -> Value {
+        self.chat.lock().map(|c| c.clone()).unwrap_or_default()
+    }
+
+    /// Impostazioni › Chat: cambia `defaultMode` e `inactivityTimeout` lasciando com'è il resto
+    /// (`model`, `extraArguments`, `hideEndMarker`, chiavi future) e salva.
+    pub fn set_chat_settings(
+        &self,
+        default_mode: &str,
+        inactivity_timeout: u64,
+    ) -> CortexResult<()> {
+        let next = {
+            let current = self.chat_settings();
+            let mut obj = match current {
+                Value::Object(m) => m,
+                _ => match default_chat_settings() {
+                    Value::Object(m) => m,
+                    _ => Default::default(),
+                },
+            };
+            obj.insert("defaultMode".into(), Value::String(default_mode.into()));
+            obj.insert("inactivityTimeout".into(), Value::from(inactivity_timeout));
+            Value::Object(obj)
+        };
+        if next == self.chat_settings() {
+            return Ok(());
+        }
+        let previous = std::mem::replace(
+            &mut *self.chat.lock().unwrap_or_else(|e| e.into_inner()),
+            next,
+        );
+        if let Err(e) = self.persist() {
+            *self.chat.lock().unwrap_or_else(|e| e.into_inner()) = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
+
     pub fn has_detected(&self) -> bool {
         self.detected
             .lock()

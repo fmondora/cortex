@@ -2,11 +2,14 @@
 //! ogni esempio si deserializza nel tipo Rust e si riserializza identico.
 
 use cortex_tauri_lib::agents::store::AgentInfo;
+use cortex_tauri_lib::app_settings::{FullSettings, FullSettingsPatch};
+use cortex_tauri_lib::attentions::{AttentionKind, AttentionsLoad, SourceType};
 use cortex_tauri_lib::chat::model::Conversation;
 use cortex_tauri_lib::chat::store::{ChatEvent, ChatIndex};
 use cortex_tauri_lib::data_dir::DataDirInfo;
 use cortex_tauri_lib::error::CortexError;
 use cortex_tauri_lib::projects::ProjectsLoad;
+use cortex_tauri_lib::running::{RunningItem, Starter};
 use cortex_tauri_lib::sessions::diff::SessionDiff;
 use cortex_tauri_lib::sessions::store::{ApproveResult, SessionLogEvent};
 use cortex_tauri_lib::settings::AppSettingsPatch;
@@ -128,4 +131,28 @@ fn sessioni() {
         r.session.session.merge_commit.as_deref(),
         Some(r.merge_commit.as_str())
     );
+}
+
+#[test]
+fn attenzioni_in_esecuzione_e_impostazioni() {
+    let a: AttentionsLoad = round_trip("attentions-load.json");
+    assert_eq!(a.attentions.len(), 3);
+    assert!(a.attentions[0].urgent);
+    assert_eq!(a.attentions[1].source.kind, SourceType::Terminal);
+    assert_eq!(a.attentions[2].kind, AttentionKind::BotProposal);
+    assert!(a.attentions[2].resolved_at.is_some());
+    let r: Vec<RunningItem> = round_trip("running.json");
+    assert_eq!(
+        r[1].started_by,
+        Starter::Bot {
+            id: "revisore".into()
+        }
+    );
+    assert_eq!(r[2].started_by, Starter::Schedule);
+    let s: FullSettings = round_trip("app-settings.json");
+    assert_eq!(s.agents[1].environment_names, vec!["OPENAI_API_KEY"]);
+    assert_eq!(s.themes.errors.len(), 1);
+    let p: FullSettingsPatch = round_trip("settings-full-patch.json");
+    assert_eq!(p.chat.unwrap().inactivity_timeout, 300);
+    assert!(p.app.is_none() && p.terminal.is_none());
 }

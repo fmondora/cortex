@@ -535,3 +535,67 @@ fn un_flag_nel_prompt_non_e_un_argomento_pericoloso() {
     let log = std::fs::read_to_string(&s.agent.as_ref().unwrap().log_path).unwrap();
     assert!(log.contains("agente finto: spiega --dangerously-skip-permissions"));
 }
+
+/* ---------- T3: Attenzioni e «In esecuzione» dalle Sessioni ---------- */
+
+#[test]
+fn sessione_pronta_o_fallita_crea_un_attenzione_approva_la_risolve() {
+    use cortex_tauri_lib::attentions::{AttentionAction, AttentionKind, SourceType};
+    use cortex_tauri_lib::hub::Hub;
+    let e = env();
+    let hub = Hub::new(common::isolated_gate(&e.data));
+    e.store.set_hub(hub.clone());
+    let id = e.start("crea la pagina");
+    let a = hub.attentions.open_for(SourceType::Session, &id).unwrap();
+    assert_eq!(a.kind, AttentionKind::SessionReady);
+    assert_eq!(a.actions, vec![AttentionAction::Open]);
+    assert_eq!(a.project_id.as_deref(), Some(PID));
+    assert!(a.detail.contains("rivedi il diff"), "{}", a.detail);
+    assert!(hub.running.list().is_empty(), "finita: non gira più");
+    e.store.approve(&id).unwrap();
+    assert!(hub.attentions.open_for(SourceType::Session, &id).is_none());
+
+    let f = e.start("fallisci adesso");
+    let a = hub.attentions.open_for(SourceType::Session, &f).unwrap();
+    assert_eq!(a.kind, AttentionKind::SessionFailed);
+    assert!(a.urgent);
+    assert!(a.detail.contains("errore finale"), "{}", a.detail);
+    e.store.discard(&f).unwrap();
+    assert!(hub.attentions.list().is_empty());
+}
+
+#[test]
+fn agente_di_una_sessione_in_esecuzione_e_fermato_dal_registro() {
+    use cortex_tauri_lib::hub::Hub;
+    use cortex_tauri_lib::running::{RunningKind, Starter};
+    let e = env();
+    let hub = Hub::new(common::isolated_gate(&e.data));
+    e.store.set_hub(hub.clone());
+    let v = e
+        .store
+        .start(
+            PID,
+            "alfa",
+            e.repo.to_str().unwrap(),
+            None,
+            "lento",
+            AgentKind::Custom,
+            None,
+        )
+        .unwrap();
+    let id = v.session.id;
+    let list = hub.running.list();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].kind, RunningKind::Session);
+    assert_eq!(list[0].source_id, id);
+    assert_eq!(list[0].started_by, Starter::User);
+    assert!(list[0].title.contains("Agente finto"), "{}", list[0].title);
+    hub.running.stop(&list[0].id).unwrap();
+    assert!(e.store.wait_for_agent(&id, WAIT));
+    assert_eq!(
+        e.store.session(&id).unwrap().status,
+        SessionStatus::Interrupted
+    );
+    assert!(hub.running.list().is_empty());
+    assert!(hub.attentions.list().is_empty(), "fermata da te: niente");
+}

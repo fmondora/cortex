@@ -41,7 +41,15 @@ export type AppState = {
   setDataDir(info: DataDirInfo): void
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { version: 1, themeId: 'system', variant: 'auto', sidebar2Collapsed: false, lastLocation: null }
+export const DEFAULT_SETTINGS: AppSettings = {
+  version: 1,
+  themeId: 'system',
+  variant: 'auto',
+  sidebar2Collapsed: false,
+  lastLocation: null,
+  terminalRenderer: 'webgl',
+  claudeRenderer: 'auto',
+}
 
 /** Dove riaprire: l'ultimo progetto se esiste ancora, altrimenti il primo, altrimenti niente. */
 export function initialSelection(projects: Project[], settings: AppSettings): Selection {

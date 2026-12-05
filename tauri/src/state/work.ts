@@ -1,0 +1,352 @@
+// Stato di terminali, agenti e Sessioni (T2). I processi vivono in Rust: qui ci sono gli elenchi,
+// la scheda scelta nel riquadro (Chat · Terminale, o una Sessione aperta), log e diff delle Sessioni.
+
+import { create } from 'zustand'
+import type { IpcClient } from '../ipc/client'
+import type {
+  AgentInfo,
+  AgentKind,
+  ChatWorkspace,
+  CortexError,
+  SessionDiff,
+  SessionLogEvent,
+  SessionsLoad,
+  SessionView,
+  TerminalActivityKind,
+  TerminalInfo,
+  TerminalProgram,
+  TerminalSettings,
+} from '../ipc/types'
+
+export type Pane = 'chat' | 'terminal' | 'session'
+
+/** Un terminale da aprire appena la vista conosce la sua griglia. */
+export type PendingOpen = { program: TerminalProgram; workspace: ChatWorkspace; force: boolean }
+
+/** Un agente in una cartella già in scrittura: serve una conferma. */
+export type OpenConflict = { program: TerminalProgram; workspace: ChatWorkspace; message: string }
+
+export const LOG_LIMIT = 256 * 1024
+
+export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = { fontName: 'SF Mono', fontSize: 13, scrollback: 10_000, optionAsMeta: false, shellPath: '', defaultProgram: 'shell' }
+
+export type WorkState = {
+  api: IpcClient | null
+  agents: AgentInfo[] | null
+  detecting: boolean
+  terminalSettings: TerminalSettings
+  terminals: Record<string, TerminalInfo[]>
+  terminalWarnings: Record<string, string | null>
+  sessions: Record<string, SessionsLoad>
+  pane: Record<string, Pane>
+  currentTerminal: Record<string, string | null>
+  currentSession: Record<string, string | null>
+  pending: Record<string, PendingOpen | null>
+  conflict: Record<string, OpenConflict | null>
+  /** Ultimo evento d'attività per terminale (campanella, silenzio, uscita). */
+  activity: Record<string, TerminalActivityKind>
+  logs: Record<string, string>
+  diffs: Record<string, SessionDiff>
+  errors: Record<string, string | null>
+  busy: Record<string, boolean>
+
+  setApi(api: IpcClient): void
+  loadAgents(detect?: boolean, force?: boolean): Promise<void>
+  loadTerminalSettings(): Promise<void>
+  saveTerminalSettings(s: TerminalSettings): Promise<void>
+  loadTerminals(projectId: string): Promise<void>
+  loadSessions(projectId: string): Promise<void>
+  setPane(projectId: string, pane: Pane): void
+  /** Chiede un terminale nuovo: lo apre la vista, con la griglia vera. */
+  newTerminal(projectId: string, program: TerminalProgram, workspace?: ChatWorkspace, force?: boolean): void
+  pendingDone(projectId: string, info: TerminalInfo | null, error?: CortexError): void
+  dismissConflict(projectId: string): void
+  selectTerminal(projectId: string, id: string): void
+  closeTerminal(projectId: string, id: string): Promise<void>
+  setActivity(id: string, kind: TerminalActivityKind): void
+  openSession(projectId: string, id: string): void
+  startSession(projectId: string, prompt: string, agent: AgentKind, title: string | null): Promise<string | null>
+  loadDiff(sessionId: string): Promise<void>
+  approve(projectId: string, sessionId: string): Promise<boolean>
+  discard(projectId: string, sessionId: string): Promise<boolean>
+  stop(sessionId: string): Promise<void>
+  appendLog(sessionId: string, text: string): void
+}
+
+const msgOf = (e: unknown) => (e as CortexError)?.message ?? String(e)
+
+function trimLog(text: string) {
+  return text.length > LOG_LIMIT ? text.slice(text.length - LOG_LIMIT) : text
+}
+
+export const useWork = create<WorkState>()((set, get) => {
+  /** Fine dell'agente: la Sessione aggiornata e il diff. */
+  const finished = (projectId: string, e: SessionLogEvent) => {
+    if (e.kind !== 'finished') return
+    upsertSession(projectId, e.session)
+    void get().loadDiff(e.session.session.id)
+  }
+
+  /** Ultimo aggancio al log per Sessione: i Channel precedenti non scrivono più nel log. */
+  const attachToken: Record<string, number> = {}
+  /** Richieste di elenco dei terminali per progetto: una risposta superata si scarta. */
+  const terminalsSeq: Record<string, number> = {}
+
+  const upsertSession = (projectId: string, v: SessionView) => {
+    const cur = get().sessions[projectId] ?? { sessions: [], repository: true, warning: null }
+    const others = cur.sessions.filter((s) => s.session.id !== v.session.id)
+    set({ sessions: { ...get().sessions, [projectId]: { ...cur, sessions: [v, ...others].sort((a, b) => b.session.createdAt.localeCompare(a.session.createdAt)) } } })
+  }
+
+  const setError = (key: string, message: string | null) => set({ errors: { ...get().errors, [key]: message } })
+
+  return {
+    api: null,
+    agents: null,
+    detecting: false,
+    terminalSettings: DEFAULT_TERMINAL_SETTINGS,
+    terminals: {},
+    terminalWarnings: {},
+    sessions: {},
+    pane: {},
+    currentTerminal: {},
+    currentSession: {},
+    pending: {},
+    conflict: {},
+    activity: {},
+    logs: {},
+    diffs: {},
+    errors: {},
+    busy: {},
+
+    setApi(api) {
+      if (get().api === api) return
+      set({ api })
+      void get().loadTerminalSettings()
+    },
+
+    async loadAgents(detect = false, force = false) {
+      const api = get().api
+      if (!api) return
+      try {
+        if (!detect) {
+          set({ agents: await api.listAgents() })
+          return
+        }
+        set({ detecting: true })
+        set({ agents: await api.detectAgents(force), detecting: false })
+      } catch (e) {
+        set({ detecting: false })
+        setError('agents', msgOf(e))
+      }
+    },
+
+    async loadTerminalSettings() {
+      const api = get().api
+      if (!api) return
+      try {
+        set({ terminalSettings: await api.terminalSettings() })
+      } catch {
+        /* restano i predefiniti */
+      }
+    },
+
+    async saveTerminalSettings(s) {
+      const api = get().api
+      set({ terminalSettings: s })
+      if (!api) return
+      try {
+        set({ terminalSettings: await api.setTerminalSettings(s) })
+      } catch (e) {
+        setError('terminal-settings', msgOf(e))
+      }
+    },
+
+    async loadTerminals(projectId) {
+      const api = get().api
+      if (!api) return
+      const seq = (terminalsSeq[projectId] = (terminalsSeq[projectId] ?? 0) + 1)
+      try {
+        const r = await api.listTerminals(projectId)
+        if (terminalsSeq[projectId] !== seq) return
+        const current = get().currentTerminal[projectId]
+        const keep = current && r.terminals.some((t) => t.terminal.id === current)
+        // L'elenco arriva dal più recente: senza scelta, si apre l'ultimo creato.
+        set({
+          terminals: { ...get().terminals, [projectId]: r.terminals },
+          terminalWarnings: { ...get().terminalWarnings, [projectId]: r.warning },
+          currentTerminal: { ...get().currentTerminal, [projectId]: keep ? current : (r.terminals[0]?.terminal.id ?? null) },
+        })
+      } catch (e) {
+        setError(`terminals:${projectId}`, msgOf(e))
+      }
+    },
+
+    async loadSessions(projectId) {
+      const api = get().api
+      if (!api) return
+      try {
+        const r = await api.listSessions(projectId)
+        set({ sessions: { ...get().sessions, [projectId]: r } })
+      } catch (e) {
+        setError(`sessions:${projectId}`, msgOf(e))
+      }
+    },
+
+    setPane(projectId, pane) {
+      set({ pane: { ...get().pane, [projectId]: pane } })
+    },
+
+    newTerminal(projectId, program, workspace = {}, force = false) {
+      set({
+        pending: { ...get().pending, [projectId]: { program, workspace, force } },
+        conflict: { ...get().conflict, [projectId]: null },
+        pane: { ...get().pane, [projectId]: 'terminal' },
+      })
+      setError(`terminals:${projectId}`, null)
+    },
+
+    pendingDone(projectId, info, error) {
+      const pending = get().pending[projectId]
+      const patch: Partial<WorkState> = { pending: { ...get().pending, [projectId]: null } }
+      if (info) {
+        const list = (get().terminals[projectId] ?? []).filter((t) => t.terminal.id !== info.terminal.id)
+        patch.terminals = { ...get().terminals, [projectId]: [info, ...list] }
+        patch.currentTerminal = { ...get().currentTerminal, [projectId]: info.terminal.id }
+        // Un elenco chiesto prima dell'apertura non lo conosce: si scarta e si richiede.
+        terminalsSeq[projectId] = (terminalsSeq[projectId] ?? 0) + 1
+        queueMicrotask(() => void get().loadTerminals(projectId))
+      } else if (error?.kind === 'conflict' && pending && !pending.force) {
+        patch.conflict = { ...get().conflict, [projectId]: { program: pending.program, workspace: pending.workspace, message: error.message } }
+      } else if (error) {
+        patch.errors = { ...get().errors, [`terminals:${projectId}`]: error.message }
+      }
+      set(patch)
+    },
+
+    dismissConflict(projectId) {
+      set({ conflict: { ...get().conflict, [projectId]: null } })
+    },
+
+    selectTerminal(projectId, id) {
+      set({ currentTerminal: { ...get().currentTerminal, [projectId]: id }, pane: { ...get().pane, [projectId]: 'terminal' } })
+    },
+
+    async closeTerminal(projectId, id) {
+      const api = get().api
+      if (!api) return
+      try {
+        await api.closeTerminal(id)
+        if (get().currentTerminal[projectId] === id) {
+          const rest = (get().terminals[projectId] ?? []).filter((t) => t.terminal.id !== id)
+          set({ currentTerminal: { ...get().currentTerminal, [projectId]: rest[0]?.terminal.id ?? null } })
+        }
+      } catch (e) {
+        setError(`terminals:${projectId}`, msgOf(e))
+      }
+    },
+
+    setActivity(id, kind) {
+      set({ activity: { ...get().activity, [id]: kind } })
+    },
+
+    openSession(projectId, id) {
+      const api = get().api
+      set({ currentSession: { ...get().currentSession, [projectId]: id }, pane: { ...get().pane, [projectId]: 'session' } })
+      if (!api) return
+      // Coda del log finora e, se l'agente lavora, il seguito sul Channel. Il backend consegna in
+      // modo esatto (tutto ciò che precede l'aggancio sta nel testo, il resto sul Channel); qui gli
+      // eventi arrivati prima della risposta si accodano al testo, quelli dei Channel vecchi no.
+      const token = (attachToken[id] = (attachToken[id] ?? 0) + 1)
+      let queue: string[] | null = []
+      const onLog = (e: SessionLogEvent) => {
+        if (e.kind === 'finished') return finished(projectId, e)
+        if (attachToken[id] !== token) return
+        if (queue) queue.push(e.text)
+        else get().appendLog(id, e.text)
+      }
+      api.attachSessionLog(id, onLog).then(
+        (text) => {
+          if (attachToken[id] !== token) return
+          set({ logs: { ...get().logs, [id]: trimLog(text + (queue ?? []).join('')) } })
+          queue = null
+        },
+        (e) => setError(id, msgOf(e)),
+      )
+      void get().loadDiff(id)
+    },
+
+    async startSession(projectId, prompt, agent, title) {
+      const api = get().api
+      if (!api) return null
+      try {
+        setError(`new-session:${projectId}`, null)
+        // Il Channel dell'avvio serve solo per la fine (se arriva prima dell'aggancio): il log lo
+        // dà `openSession`, che si aggancia e riceve tutto quello scritto finora.
+        const v = await api.startSession(projectId, prompt, agent, title, (e) => finished(projectId, e))
+        const id = v.session.id
+        upsertSession(projectId, v)
+        set({ logs: { ...get().logs, [id]: get().logs[id] ?? '' } })
+        get().openSession(projectId, id)
+        return id
+      } catch (e) {
+        setError(`new-session:${projectId}`, msgOf(e))
+        return null
+      }
+    },
+
+    async loadDiff(sessionId) {
+      const api = get().api
+      if (!api) return
+      try {
+        set({ diffs: { ...get().diffs, [sessionId]: await api.sessionDiff(sessionId) } })
+      } catch (e) {
+        setError(sessionId, msgOf(e))
+      }
+    },
+
+    async approve(projectId, sessionId) {
+      const api = get().api
+      if (!api) return false
+      set({ busy: { ...get().busy, [sessionId]: true } })
+      try {
+        const r = await api.approveSession(sessionId)
+        upsertSession(projectId, r.session)
+        setError(sessionId, r.warning)
+        return true
+      } catch (e) {
+        setError(sessionId, msgOf(e))
+        return false
+      } finally {
+        set({ busy: { ...get().busy, [sessionId]: false } })
+      }
+    },
+
+    async discard(projectId, sessionId) {
+      const api = get().api
+      if (!api) return false
+      set({ busy: { ...get().busy, [sessionId]: true } })
+      try {
+        await api.discardSession(sessionId)
+        const cur = get().sessions[projectId]
+        if (cur) set({ sessions: { ...get().sessions, [projectId]: { ...cur, sessions: cur.sessions.filter((s) => s.session.id !== sessionId) } } })
+        set({ currentSession: { ...get().currentSession, [projectId]: null }, pane: { ...get().pane, [projectId]: 'chat' } })
+        setError(sessionId, null)
+        return true
+      } catch (e) {
+        setError(sessionId, msgOf(e))
+        return false
+      } finally {
+        set({ busy: { ...get().busy, [sessionId]: false } })
+      }
+    },
+
+    async stop(sessionId) {
+      await get().api?.stopSession(sessionId)
+    },
+
+    appendLog(sessionId, text) {
+      set({ logs: { ...get().logs, [sessionId]: trimLog((get().logs[sessionId] ?? '') + text) } })
+    },
+  }
+})

@@ -1,14 +1,19 @@
 //! Gli stessi esempi JSON di `tauri/ipc-samples/` letti dai test TS (`src/test/ipc.test.ts`):
 //! ogni esempio si deserializza nel tipo Rust e si riserializza identico.
 
+use cortex_tauri_lib::agents::store::AgentInfo;
 use cortex_tauri_lib::chat::model::Conversation;
 use cortex_tauri_lib::chat::store::{ChatEvent, ChatIndex};
 use cortex_tauri_lib::data_dir::DataDirInfo;
 use cortex_tauri_lib::error::CortexError;
 use cortex_tauri_lib::projects::ProjectsLoad;
+use cortex_tauri_lib::sessions::diff::SessionDiff;
+use cortex_tauri_lib::sessions::store::{ApproveResult, SessionLogEvent};
 use cortex_tauri_lib::settings::AppSettingsPatch;
+use cortex_tauri_lib::settings::{ClaudeRenderer, TerminalRenderer};
 use cortex_tauri_lib::smoke::SmokeReport;
-use cortex_tauri_lib::BootInfo;
+use cortex_tauri_lib::terminal::{TerminalSettings, TerminalStatus};
+use cortex_tauri_lib::{BootInfo, SessionsLoad, TerminalsLoad};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
@@ -60,6 +65,8 @@ fn settings_patch() {
     let p: AppSettingsPatch = round_trip("settings-patch.json");
     assert_eq!(p.last_location, Some(None));
     assert_eq!(p.theme_id.as_deref(), Some("teamsystem"));
+    assert_eq!(p.terminal_renderer, Some(TerminalRenderer::Dom));
+    assert_eq!(p.claude_renderer, Some(ClaudeRenderer::Classic));
     let empty: AppSettingsPatch = serde_json::from_str("{}").unwrap();
     assert_eq!(empty.last_location, None);
 }
@@ -90,4 +97,35 @@ fn chat() {
     assert!(c.messages.iter().any(|m| m.permission_notice.is_some()));
     let e: CortexError = round_trip("error-conflict.json");
     assert!(matches!(e, CortexError::Conflict(_)));
+}
+
+#[test]
+fn terminali_e_agenti() {
+    let t: TerminalsLoad = round_trip("terminals-load.json");
+    assert_eq!(t.terminals.len(), 3);
+    assert_eq!(
+        t.terminals[1].status,
+        TerminalStatus::Exited { code: Some(0) }
+    );
+    let s: TerminalSettings = round_trip("terminal-settings.json");
+    assert_eq!(s, TerminalSettings::default());
+    let a: Vec<AgentInfo> = round_trip("agent-infos.json");
+    assert_eq!(a.len(), 3);
+    assert!(a[2].detection.is_none());
+}
+
+#[test]
+fn sessioni() {
+    let s: SessionsLoad = round_trip("sessions-load.json");
+    assert!(s.repository);
+    assert!(s.sessions[2].agent_running);
+    let d: SessionDiff = round_trip("session-diff.json");
+    assert_eq!(d.text, "2 file · +3 −1");
+    let ev: Vec<SessionLogEvent> = round_trip("session-log-events.json");
+    assert!(matches!(ev.last(), Some(SessionLogEvent::Finished { .. })));
+    let r: ApproveResult = round_trip("approve-result.json");
+    assert_eq!(
+        r.session.session.merge_commit.as_deref(),
+        Some(r.merge_commit.as_str())
+    );
 }

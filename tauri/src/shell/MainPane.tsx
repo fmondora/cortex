@@ -1,9 +1,14 @@
-// Il riquadro principale: una cosa sola, con molta aria. Il progetto apre la sua chat (T1);
-// le Attenzioni e «In corso» sono ancora vuoti; stato vuoto senza progetti.
+// Il riquadro principale: una cosa sola, con molta aria. Il progetto apre la sua chat (T1) con la
+// scheda Terminale accanto (T2), o una Sessione aperta dalla barra 2; le Attenzioni e «In corso»
+// sono ancora vuoti; stato vuoto senza progetti.
 
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { ChatPane } from '../chat/ChatPane'
+import type { Project } from '../ipc/types'
+import { NewSession } from '../sessions/NewSession'
+import { SessionPane } from '../sessions/SessionPane'
 import { useApp, useSelectedProject } from '../state/store'
+import { useWork, type Pane } from '../state/work'
 import { useThemeFor } from '../themes/ThemeProvider'
 import { themeAttrs } from '../themes/theme'
 
@@ -34,6 +39,58 @@ function Warnings() {
   )
 }
 
+// xterm (e WebGL) solo quando serve: l'avvio resta leggero.
+const TerminalPane = lazy(() => import('../terminal/TerminalPane').then((m) => ({ default: m.TerminalPane })))
+
+const PANES: { value: Pane; label: string }[] = [
+  { value: 'chat', label: 'Chat' },
+  { value: 'terminal', label: 'Terminale' },
+]
+
+/** Chat · Terminale (e la Sessione aperta): la scheda scelta resta per progetto. */
+function ProjectPane({ project }: { project: Project }) {
+  const pid = project.id
+  const pane = useWork((s) => s.pane[pid] ?? 'chat')
+  const sessionId = useWork((s) => s.currentSession[pid] ?? null)
+  const view = useWork((s) => (sessionId ? s.sessions[pid]?.sessions.find((v) => v.session.id === sessionId) : undefined))
+  const tabs = pane === 'session' ? [...PANES, { value: 'session' as Pane, label: view ? 'Sessione' : 'Nuova sessione' }] : PANES
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex justify-center pt-2.5">
+        <div role="tablist" aria-label="Riquadro del progetto" className="flex rounded-full bg-hover p-0.5">
+          {tabs.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={pane === t.value}
+              onClick={() => useWork.getState().setPane(pid, t.value)}
+              className={`rounded-full px-3 py-0.5 text-[12.5px] transition-colors duration-150 ${pane === t.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="min-h-0 flex-1">
+        {pane === 'terminal' ? (
+          <Suspense fallback={null}>
+            <TerminalPane project={project} />
+          </Suspense>
+        ) : pane === 'session' ? (
+          view ? (
+            <SessionPane project={project} view={view} />
+          ) : (
+            <NewSession project={project} />
+          )
+        ) : (
+          <ChatPane project={project} />
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function MainPane() {
   const selection = useApp((s) => s.selection)
   const count = useApp((s) => s.boot?.projects.projects.length ?? 0)
@@ -55,7 +112,7 @@ export function MainPane() {
       </Empty>
     )
   } else if (project) {
-    body = <ChatPane project={project} />
+    body = <ProjectPane project={project} />
   } else if (count === 0) {
     body = (
       <Empty title="Nessun progetto, ancora">

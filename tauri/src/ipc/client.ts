@@ -6,6 +6,9 @@ import { open } from '@tauri-apps/plugin-dialog'
 import {
   isBootInfo,
   isCortexError,
+  type AgentInfo,
+  type AgentKind,
+  type ApproveResult,
   type AppSettings,
   type AppSettingsPatch,
   type BootInfo,
@@ -23,11 +26,23 @@ import {
   type PermissionGrant,
   type Project,
   type ProjectsLoad,
+  type SessionDiff,
+  type SessionLogEvent,
+  type SessionsLoad,
+  type SessionView,
   type SmokeReport,
   type Suggestion,
+  type TerminalActivityKind,
+  type TerminalInfo,
+  type TerminalProgram,
+  type TerminalSettings,
+  type TerminalsLoad,
 } from './types'
 
 export type OnChatEvent = (e: ChatEvent) => void
+/** Byte del PTY (UTF-8 mai spezzato a metà carattere da Rust). */
+export type OnTerminalData = (bytes: Uint8Array) => void
+export type OnSessionLog = (e: SessionLogEvent) => void
 
 /** Eventi globali da Rust (watcher, lock, cancello delle scritture). */
 export type AppEvents = {
@@ -35,6 +50,9 @@ export type AppEvents = {
   chatsChanged(projectId: string): void
   lockChanged(path: string, owner: LockOwner | null): void
   readonlyChanged(info: DataDirInfo): void
+  terminalsChanged(projectId: string): void
+  terminalActivity(id: string, kind: TerminalActivityKind): void
+  sessionsChanged(projectId: string): void
 }
 
 export type IpcClient = {
@@ -71,6 +89,30 @@ export type IpcClient = {
   lockStatus(path: string): Promise<LockOwner | null>
   smokeChatReport(projectId: string, chatId: string): Promise<void>
 
+  listAgents(): Promise<AgentInfo[]>
+  detectAgents(force?: boolean): Promise<AgentInfo[]>
+
+  listTerminals(projectId: string): Promise<TerminalsLoad>
+  /** Nuovo terminale nella griglia vera della vista; `force` = conferma su una cartella già in scrittura. */
+  openTerminal(projectId: string, program: TerminalProgram, workspace: ChatWorkspace, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
+  reopenTerminal(projectId: string, id: string, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
+  writeTerminal(id: string, data: string): Promise<void>
+  resizeTerminal(id: string, cols: number, rows: number): Promise<void>
+  closeTerminal(id: string): Promise<void>
+  terminalSettings(): Promise<TerminalSettings>
+  setTerminalSettings(settings: TerminalSettings): Promise<TerminalSettings>
+
+  listSessions(projectId: string): Promise<SessionsLoad>
+  startSession(projectId: string, prompt: string, agentId: AgentKind, title: string | null, onLog: OnSessionLog): Promise<SessionView>
+  attachSessionLog(sessionId: string, onLog: OnSessionLog): Promise<string>
+  sessionDiff(sessionId: string): Promise<SessionDiff>
+  approveSession(sessionId: string): Promise<ApproveResult>
+  discardSession(sessionId: string): Promise<void>
+  stopSession(sessionId: string): Promise<void>
+
+  smokeTerminalReport(projectId: string, terminalId: string, received: boolean): Promise<void>
+  smokeSessionReport(sessionId: string, diffFiles: number): Promise<void>
+
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
 }
@@ -93,6 +135,26 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 function channel(onEvent: OnChatEvent): Channel<ChatEvent> {
   const ch = new Channel<ChatEvent>()
   ch.onmessage = onEvent
+  return ch
+}
+
+/** Channel grezzo del PTY: Rust manda byte (`InvokeResponseBody::Raw`), qui arriva un `ArrayBuffer`. */
+function bytesChannel(onData: OnTerminalData): Channel<unknown> {
+  const ch = new Channel<unknown>()
+  ch.onmessage = (data) => onData(toBytes(data))
+  return ch
+}
+
+export function toBytes(data: unknown): Uint8Array {
+  if (data instanceof Uint8Array) return data
+  if (data instanceof ArrayBuffer) return new Uint8Array(data)
+  if (Array.isArray(data)) return Uint8Array.from(data as number[])
+  return new Uint8Array()
+}
+
+function logChannel(onLog: OnSessionLog): Channel<SessionLogEvent> {
+  const ch = new Channel<SessionLogEvent>()
+  ch.onmessage = onLog
   return ch
 }
 
@@ -137,12 +199,39 @@ export const tauriClient: IpcClient = {
   lockStatus: (path) => call<LockOwner | null>('lock_status', { path }),
   smokeChatReport: (projectId, chatId) => call<void>('smoke_chat_report', { projectId, chatId }),
 
+  listAgents: () => call<AgentInfo[]>('list_agents'),
+  detectAgents: (force) => call<AgentInfo[]>('detect_agents', { force: force ?? null }),
+
+  listTerminals: (projectId) => call<TerminalsLoad>('list_terminals', { projectId }),
+  openTerminal: (projectId, program, workspace, cols, rows, force, onData) =>
+    call<TerminalInfo>('open_terminal', { projectId, program, workspace, cols, rows, force, onData: bytesChannel(onData) }),
+  reopenTerminal: (projectId, id, cols, rows, force, onData) => call<TerminalInfo>('reopen_terminal', { projectId, id, cols, rows, force, onData: bytesChannel(onData) }),
+  writeTerminal: (id, data) => call<void>('write_terminal', { id, data }),
+  resizeTerminal: (id, cols, rows) => call<void>('resize_terminal', { id, cols, rows }),
+  closeTerminal: (id) => call<void>('close_terminal', { id }),
+  terminalSettings: () => call<TerminalSettings>('terminal_settings'),
+  setTerminalSettings: (settings) => call<TerminalSettings>('set_terminal_settings', { settings }),
+
+  listSessions: (projectId) => call<SessionsLoad>('list_sessions', { projectId }),
+  startSession: (projectId, prompt, agentId, title, onLog) => call<SessionView>('start_session', { projectId, prompt, agentId, title, onLog: logChannel(onLog) }),
+  attachSessionLog: (sessionId, onLog) => call<string>('attach_session_log', { sessionId, onLog: logChannel(onLog) }),
+  sessionDiff: (sessionId) => call<SessionDiff>('session_diff', { sessionId }),
+  approveSession: (sessionId) => call<ApproveResult>('approve_session', { sessionId }),
+  discardSession: (sessionId) => call<void>('discard_session', { sessionId }),
+  stopSession: (sessionId) => call<void>('stop_session', { sessionId }),
+
+  smokeTerminalReport: (projectId, terminalId, received) => call<void>('smoke_terminal_report', { projectId, terminalId, received }),
+  smokeSessionReport: (sessionId, diffFiles) => call<void>('smoke_session_report', { sessionId, diffFiles }),
+
   async subscribe(h) {
     const offs = await Promise.all([
       listen('projects-changed', () => h.projectsChanged()),
       listen<{ projectId: string }>('chats-changed', (e) => h.chatsChanged(e.payload.projectId)),
       listen<{ path: string; owner: LockOwner | null }>('lock-changed', (e) => h.lockChanged(e.payload.path, e.payload.owner)),
       listen<DataDirInfo>('readonly-changed', (e) => h.readonlyChanged(e.payload)),
+      listen<{ projectId: string }>('terminals-changed', (e) => h.terminalsChanged(e.payload.projectId)),
+      listen<{ id: string; kind: TerminalActivityKind }>('terminal-activity', (e) => h.terminalActivity(e.payload.id, e.payload.kind)),
+      listen<{ projectId: string }>('sessions-changed', (e) => h.sessionsChanged(e.payload.projectId)),
     ])
     return () => offs.forEach((off) => off())
   },

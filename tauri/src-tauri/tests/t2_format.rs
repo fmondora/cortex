@@ -1,0 +1,269 @@
+//! Criterio 3 di T2: i file `terminals/<id>.json`, `terminal-settings.json`, `agents.json` e
+//! `sessions.json` scritti dall'app Swift (fixture generate con i `JSONEncoder` veri da
+//! `fixtures/swift/genera-t2.swift`) si leggono con i decoder portati in Rust, e quelli scritti da
+//! Tauri sono identici byte per byte (quindi si leggono con i decoder Swift).
+
+mod common;
+
+use cortex_tauri_lib::agents::store::{AgentsConfig, AgentsFile};
+use cortex_tauri_lib::agents::{AgentKind, AgentStore};
+use cortex_tauri_lib::json_io::{to_swift_json, to_swift_json_unescaped};
+use cortex_tauri_lib::lock::EditLock;
+use cortex_tauri_lib::sessions::model::{SessionStatus, SessionsFile};
+use cortex_tauri_lib::sessions::store::{SessionStore, SessionsConfig};
+use cortex_tauri_lib::terminal::model::{
+    ClaudeLaunch, TerminalProgram, TerminalSettings, TerminalsFile,
+};
+use cortex_tauri_lib::terminal::store::{TerminalConfig, TerminalStore};
+use std::path::PathBuf;
+use std::time::Duration;
+
+const PID: &str = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/swift/t2")
+            .join(name),
+    )
+    .unwrap()
+}
+
+fn agents_config() -> AgentsConfig {
+    AgentsConfig {
+        fixed_search_path: Some("/nonesiste".into()),
+        shell: "/bin/sh".into(),
+        home: None,
+        path_timeout: Duration::from_secs(2),
+        version_timeout: Duration::from_secs(2),
+        claude_override: None,
+        base_env: Some(vec![]),
+    }
+}
+
+#[test]
+fn terminali_swift_letti_e_riscritti_identici() {
+    let bytes = fixture(&format!("terminals/{PID}.json"));
+    let f: TerminalsFile = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(f.terminals.len(), 3);
+    assert_eq!(f.terminals[0].program, TerminalProgram::Shell);
+    assert!(f.terminals[0].workspace.is_main());
+    assert_eq!(
+        f.terminals[1].claude_launch(),
+        ClaudeLaunch::Resume("6f1c3c1e-2b1a-4c55-9a0e-1d2c3b4a5f60".into())
+    );
+    assert_eq!(
+        f.terminals[1].workspace.session_id.as_deref(),
+        Some("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")
+    );
+    assert_eq!(to_swift_json_unescaped(&f).unwrap(), bytes);
+    let empty = fixture("terminals-empty.json");
+    let e: TerminalsFile = serde_json::from_slice(&empty).unwrap();
+    assert_eq!(to_swift_json_unescaped(&e).unwrap(), empty);
+}
+
+#[test]
+fn lo_store_dei_terminali_riscrive_il_file_swift_identico() {
+    let dir = common::tmp();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(data.join("terminals")).unwrap();
+    let file = data.join(format!("terminals/{PID}.json"));
+    std::fs::write(&file, fixture(&format!("terminals/{PID}.json"))).unwrap();
+    std::fs::write(
+        data.join("terminal-settings.json"),
+        fixture("terminal-settings.json"),
+    )
+    .unwrap();
+    let gate = common::isolated_gate(&data);
+    let agents = AgentStore::new(gate.clone(), agents_config());
+    let store = TerminalStore::new(gate, agents, EditLock::new(), TerminalConfig::default());
+    store.ensure_loaded(PID);
+    assert!(store.warning(PID).is_none());
+    store.save(PID).unwrap();
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        fixture(&format!("terminals/{PID}.json"))
+    );
+    // Impostazioni: lette come Swift, riscritte identiche.
+    let s = store.settings();
+    assert_eq!(s.font_size, 17.0);
+    assert!(s.option_as_meta);
+    assert_eq!(s.default_program, TerminalProgram::Claude);
+    store.update_settings(s).unwrap();
+    assert_eq!(
+        std::fs::read(data.join("terminal-settings.json")).unwrap(),
+        fixture("terminal-settings.json")
+    );
+}
+
+#[test]
+fn impostazioni_del_terminale_come_swift() {
+    let def = fixture("terminal-settings-default.json");
+    let s: TerminalSettings = serde_json::from_slice(&def).unwrap();
+    assert_eq!(s, TerminalSettings::default());
+    assert_eq!(to_swift_json_unescaped(&s).unwrap(), def);
+}
+
+#[test]
+fn agenti_swift_letti_e_riscritti_identici() {
+    for name in ["agents.json", "agents-chat.json"] {
+        let bytes = fixture(name);
+        let f: AgentsFile = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(f.providers.len(), 6);
+        assert_eq!(to_swift_json_unescaped(&f).unwrap(), bytes, "{name}");
+    }
+    // Attraverso lo store: caricato e salvato senza cambiare un byte (chat compresa).
+    let dir = common::tmp();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("agents.json"), fixture("agents-chat.json")).unwrap();
+    let store = AgentStore::new(common::isolated_gate(&data), agents_config());
+    assert_eq!(store.provider(AgentKind::Claude).name, "Claude Code");
+    store.persist().unwrap();
+    assert_eq!(
+        std::fs::read(data.join("agents.json")).unwrap(),
+        fixture("agents-chat.json")
+    );
+    let custom: AgentsFile = serde_json::from_slice(&fixture("agents.json")).unwrap();
+    let c = custom
+        .providers
+        .iter()
+        .find(|p| p.kind == AgentKind::Custom)
+        .unwrap();
+    assert_eq!(c.executable, "/tmp/x y/agente");
+    assert_eq!(
+        c.environment.get("A_TOKEN").map(String::as_str),
+        Some("local")
+    );
+}
+
+#[test]
+fn agenti_legacy_migrati_e_file_rotto_messo_da_parte() {
+    let dir = common::tmp();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    // Un Codex con i default di una versione precedente passa ai default attuali.
+    std::fs::write(
+        data.join("agents.json"),
+        r#"{"version":1,"providers":[{"kind":"codex","name":"Codex","executable":"codex","arguments":["exec","--sandbox","workspace-write","--color","never","-C","{worktree}","{prompt}"],"environment":{}}]}"#,
+    )
+    .unwrap();
+    let store = AgentStore::new(common::isolated_gate(&data), agents_config());
+    assert!(store.provider(AgentKind::Codex).is_default());
+    let written: AgentsFile =
+        serde_json::from_slice(&std::fs::read(data.join("agents.json")).unwrap()).unwrap();
+    assert_eq!(written.providers.len(), 6);
+    std::fs::write(data.join("agents.json"), "{ rotto").unwrap();
+    let store = AgentStore::new(common::isolated_gate(&data), agents_config());
+    assert!(store.warning.lock().unwrap().is_some());
+    assert!(std::fs::read_dir(&data).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .starts_with("agents.corrupt-")));
+}
+
+#[test]
+fn sessioni_swift_lette_e_riscritte_identiche() {
+    for name in ["sessions.json", "sessions-empty.json"] {
+        let bytes = fixture(name);
+        let f: SessionsFile = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(to_swift_json(&f).unwrap(), bytes, "{name}");
+    }
+    let f: SessionsFile = serde_json::from_slice(&fixture("sessions.json")).unwrap();
+    let merged = &f.sessions[1];
+    assert_eq!(merged.status, SessionStatus::Completed);
+    let run = merged.agent.as_ref().unwrap();
+    assert_eq!(run.turns.len(), 2);
+    assert!(run.turns[1].is_follow_up);
+    assert_eq!(
+        f.sessions[2].agent.as_ref().unwrap().last_turn().signal,
+        Some(9)
+    );
+}
+
+#[test]
+fn sessioni_v1_senza_turni_e_agenti_interrotti_al_riavvio() {
+    let dir = common::tmp();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    // v1 / senza turni: l'esito al primo livello diventa il primo turno.
+    let legacy = r#"{"version":1,"sessions":[{"id":"20000000-0000-0000-0000-000000000009","projectID":"3F2504E0-4F89-11D3-9A0C-0305E82C3301","title":"T","slug":"t","branch":"cortex\/t","baseBranch":"main","repositoryPath":"\/tmp\/r","worktreePath":"\/tmp\/w","createdAt":"2026-12-02T08:00:00Z","status":"running","agent":{"provider":"custom","providerName":"A","prompt":"p","logPath":"\/tmp\/l","exitCode":3,"startedAt":"2026-12-02T08:00:01Z"}}]}"#;
+    std::fs::write(data.join("sessions.json"), legacy).unwrap();
+    let gate = common::isolated_gate(&data);
+    let agents = AgentStore::new(gate.clone(), agents_config());
+    let store = SessionStore::new(gate, agents, EditLock::new(), SessionsConfig::default());
+    let s = store
+        .session("20000000-0000-0000-0000-000000000009")
+        .unwrap();
+    assert_eq!(s.status, SessionStatus::Interrupted);
+    assert_eq!(s.agent.as_ref().unwrap().turns[0].exit_code, Some(3));
+    // Riscritto nella versione 2, con i turni.
+    let f: SessionsFile =
+        serde_json::from_slice(&std::fs::read(data.join("sessions.json")).unwrap()).unwrap();
+    assert_eq!(f.version, 2);
+    let text = std::fs::read_to_string(data.join("sessions.json")).unwrap();
+    assert!(text.contains("\"turns\" : ["));
+}
+
+#[test]
+fn sessioni_rotte_o_piu_recenti_non_sovrascritte() {
+    let dir = common::tmp();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let gate = common::isolated_gate(&data);
+    std::fs::write(data.join("sessions.json"), "{ rotto").unwrap();
+    let agents = AgentStore::new(gate.clone(), agents_config());
+    let store = SessionStore::new(
+        gate.clone(),
+        agents.clone(),
+        EditLock::new(),
+        SessionsConfig::default(),
+    );
+    assert!(store.warning.lock().unwrap().is_some());
+    assert!(std::fs::read_dir(&data).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .starts_with("sessions.corrupt-")));
+    let newer = r#"{"version": 99, "sessions": []}"#;
+    std::fs::write(data.join("sessions.json"), newer).unwrap();
+    let store = SessionStore::new(gate, agents, EditLock::new(), SessionsConfig::default());
+    assert!(store.warning.lock().unwrap().is_some());
+    assert_eq!(
+        std::fs::read_to_string(data.join("sessions.json")).unwrap(),
+        newer
+    );
+}
+
+/// Scrive in `CORTEX_T2_SWIFT_CHECK` i file prodotti da Tauri, per rileggerli con il generatore
+/// Swift (`genera-t2 <uscita> <cartella>`). Senza la variabile non fa nulla.
+#[test]
+fn file_per_la_verifica_inversa_con_swift() {
+    let Ok(out) = std::env::var("CORTEX_T2_SWIFT_CHECK") else {
+        return;
+    };
+    assert!(out.starts_with("/tmp/"));
+    let out = PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let t: TerminalsFile =
+        serde_json::from_slice(&fixture(&format!("terminals/{PID}.json"))).unwrap();
+    std::fs::write(
+        out.join("terminals.json"),
+        to_swift_json_unescaped(&t).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        out.join("terminal-settings.json"),
+        to_swift_json_unescaped(&TerminalSettings::default()).unwrap(),
+    )
+    .unwrap();
+    let a: AgentsFile = serde_json::from_slice(&fixture("agents.json")).unwrap();
+    std::fs::write(
+        out.join("agents.json"),
+        to_swift_json_unescaped(&a).unwrap(),
+    )
+    .unwrap();
+    let s: SessionsFile = serde_json::from_slice(&fixture("sessions.json")).unwrap();
+    std::fs::write(out.join("sessions.json"), to_swift_json(&s).unwrap()).unwrap();
+}

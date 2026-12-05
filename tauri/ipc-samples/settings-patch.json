@@ -1,1 +1,1 @@
-{ "themeId": "teamsystem", "variant": "dark", "sidebar2Collapsed": true, "lastLocation": null }
+{ "themeId": "teamsystem", "variant": "dark", "sidebar2Collapsed": true, "lastLocation": null, "terminalRenderer": "dom", "claudeRenderer": "classic" }

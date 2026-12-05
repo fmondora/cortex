@@ -30,12 +30,19 @@ export type Variant = 'auto' | 'light' | 'dark'
 
 export type Location = { kind: string; id: string }
 
+/** Disegno del terminale (Impostazioni › Terminale): WebGL con ripiego automatico, o DOM. */
+export type TerminalRenderer = 'webgl' | 'dom'
+/** Renderer di Claude Code nel terminale (spec bot §12.5). */
+export type ClaudeRenderer = 'auto' | 'fullscreen' | 'classic'
+
 export type AppSettings = {
   version: number
   themeId: string
   variant: Variant
   sidebar2Collapsed: boolean
   lastLocation: Location | null
+  terminalRenderer: TerminalRenderer
+  claudeRenderer: ClaudeRenderer
 }
 
 export type AppSettingsPatch = Partial<Omit<AppSettings, 'version'>>
@@ -50,7 +57,7 @@ export type BootInfo = {
   settingsWarning: string | null
   themes: ThemeMeta[]
   smoke: boolean
-  /** `"chat"` con `CORTEX_SMOKE=chat` (solo build di debug). */
+  /** `chat`, `terminal` o `session` con `CORTEX_SMOKE=<modo>` (solo build di debug). */
   smokeMode: string | null
 }
 
@@ -154,6 +161,82 @@ export type Suggestion =
   | { kind: 'alreadyAllowed'; text: string }
   | { kind: 'explain'; text: string }
 
+/* ---------- Terminali, agenti, Sessioni (T2; chiavi Swift: projectID, claudeSessionID, …) ---------- */
+
+export type TerminalProgram = 'shell' | 'claude' | 'codex' | 'grok' | 'qwen' | 'gemini'
+export const TERMINAL_PROGRAMS: TerminalProgram[] = ['shell', 'claude', 'codex', 'grok', 'qwen', 'gemini']
+export type TerminalRecord = {
+  id: string
+  projectID: string
+  title: string
+  program: TerminalProgram
+  workspace: ChatWorkspace
+  claudeSessionID?: string
+  claudeSessionUsed: boolean
+  createdAt: string
+  lastActivity: string
+}
+export type TerminalStatus =
+  | { kind: 'notStarted' }
+  | { kind: 'running' }
+  | { kind: 'waiting' }
+  | { kind: 'exited'; code: number | null }
+  | { kind: 'failed'; message: string }
+export type TerminalInfo = { terminal: TerminalRecord; status: TerminalStatus; label: string; workingPath: string }
+export type TerminalsLoad = { terminals: TerminalInfo[]; warning: string | null }
+export type TerminalSettings = { fontName: string; fontSize: number; scrollback: number; optionAsMeta: boolean; shellPath: string; defaultProgram: TerminalProgram }
+export type TerminalActivityKind = 'bell' | 'silence8s' | 'exited'
+
+export type AgentKind = 'claude' | 'codex' | 'qwen' | 'gemini' | 'grok' | 'custom'
+export type Detection = { state: 'available'; path: string; version: string | null; timedOut: boolean } | { state: 'unavailable'; reason: string }
+export type AgentInfo = { kind: AgentKind; name: string; executable: string; canContinue: boolean; dangerous: string[]; detection: Detection | null }
+
+export type SessionStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'interrupted'
+export type Turn = { prompt: string; isFollowUp: boolean; startedAt?: string; endedAt?: string; exitCode?: number; signal?: number }
+export type AgentRun = {
+  provider: AgentKind
+  providerName: string
+  prompt: string
+  logPath: string
+  turns: Turn[]
+  exitCode?: number
+  signal?: number
+  startedAt?: string
+  endedAt?: string
+}
+export type WorktreeSession = {
+  id: string
+  projectID: string
+  title: string
+  slug: string
+  branch: string
+  baseBranch: string
+  repositoryPath: string
+  worktreePath: string
+  createdAt: string
+  status: SessionStatus
+  completedAt?: string
+  mergeCommit?: string
+  agent?: AgentRun
+}
+export type SessionView = {
+  session: WorktreeSession
+  agentRunning: boolean
+  busy: boolean
+  missingWorktree: boolean
+  failureLines: string[]
+  diffText: string | null
+}
+export type SessionsLoad = { sessions: SessionView[]; repository: boolean; warning: string | null }
+export type DiffLineKind = 'ctx' | 'add' | 'del'
+export type DiffLine = { kind: DiffLineKind; text: string }
+export type Hunk = { header: string; oldStart: number; newStart: number; lines: DiffLine[] }
+export type FileChange = 'modified' | 'added' | 'deleted'
+export type DiffFile = { path: string; change: FileChange; added: number | null; removed: number | null; binary: boolean; hunks: Hunk[]; truncated: boolean }
+export type SessionDiff = { files: DiffFile[]; added: number; removed: number; text: string }
+export type SessionLogEvent = { kind: 'log'; text: string } | { kind: 'finished'; session: SessionView }
+export type ApproveResult = { session: SessionView; mergeCommit: string; warning: string | null }
+
 /* ---------- Validatori (piccoli, senza dipendenze) ---------- */
 
 type Obj = Record<string, unknown>
@@ -208,25 +291,31 @@ export function isProjectsLoad(v: unknown): v is ProjectsLoad {
 }
 
 const isVariant = (v: unknown): v is Variant => v === 'auto' || v === 'light' || v === 'dark'
+const isTerminalRenderer = (v: unknown): v is TerminalRenderer => v === 'webgl' || v === 'dom'
+const isClaudeRenderer = (v: unknown): v is ClaudeRenderer => v === 'auto' || v === 'fullscreen' || v === 'classic'
 const isLocation = (v: unknown): v is Location => isObj(v) && keys(v, ['kind', 'id']) && isStr(v.kind) && isStr(v.id)
 
 export function isAppSettings(v: unknown): v is AppSettings {
   return (
     isObj(v) &&
-    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation']) &&
+    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer']) &&
     isNum(v.version) &&
     isStr(v.themeId) &&
     isVariant(v.variant) &&
     isBool(v.sidebar2Collapsed) &&
-    orNull(isLocation)(v.lastLocation)
+    orNull(isLocation)(v.lastLocation) &&
+    isTerminalRenderer(v.terminalRenderer) &&
+    isClaudeRenderer(v.claudeRenderer)
   )
 }
 
 export function isAppSettingsPatch(v: unknown): v is AppSettingsPatch {
   if (!isObj(v)) return false
-  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation']
+  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer']
   return (
     Object.keys(v).every((k) => allowed.includes(k)) &&
+    (!('terminalRenderer' in v) || isTerminalRenderer(v.terminalRenderer)) &&
+    (!('claudeRenderer' in v) || isClaudeRenderer(v.claudeRenderer)) &&
     (!('themeId' in v) || isStr(v.themeId)) &&
     (!('variant' in v) || isVariant(v.variant)) &&
     (!('sidebar2Collapsed' in v) || isBool(v.sidebar2Collapsed)) &&
@@ -341,3 +430,124 @@ export function isChatEvent(v: unknown): v is ChatEvent {
       return false
   }
 }
+
+/* ---------- T2: validatori di forma per gli esempi condivisi ---------- */
+
+const isProgram = oneOf<TerminalProgram>(...TERMINAL_PROGRAMS)
+const isAgentKind = oneOf<AgentKind>('claude', 'codex', 'qwen', 'gemini', 'grok', 'custom')
+
+export const isTerminalRecord = (v: unknown): v is TerminalRecord =>
+  isObj(v) &&
+  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID']) &&
+  isStr(v.id) &&
+  isStr(v.projectID) &&
+  isStr(v.title) &&
+  isProgram(v.program) &&
+  isWorkspace(v.workspace) &&
+  isBool(v.claudeSessionUsed)
+
+export function isTerminalStatus(v: unknown): v is TerminalStatus {
+  if (!isObj(v)) return false
+  switch (v.kind) {
+    case 'notStarted':
+    case 'running':
+    case 'waiting':
+      return keys(v, ['kind'])
+    case 'exited':
+      return keys(v, ['kind', 'code']) && orNull(isNum)(v.code)
+    case 'failed':
+      return keys(v, ['kind', 'message']) && isStr(v.message)
+    default:
+      return false
+  }
+}
+
+export const isTerminalInfo = (v: unknown): v is TerminalInfo =>
+  isObj(v) && keys(v, ['terminal', 'status', 'label', 'workingPath']) && isTerminalRecord(v.terminal) && isTerminalStatus(v.status) && isStr(v.label) && isStr(v.workingPath)
+
+export const isTerminalsLoad = (v: unknown): v is TerminalsLoad =>
+  isObj(v) && keys(v, ['terminals', 'warning']) && Array.isArray(v.terminals) && v.terminals.every(isTerminalInfo) && orNull(isStr)(v.warning)
+
+export const isTerminalSettings = (v: unknown): v is TerminalSettings =>
+  isObj(v) &&
+  keys(v, ['fontName', 'fontSize', 'scrollback', 'optionAsMeta', 'shellPath', 'defaultProgram']) &&
+  isStr(v.fontName) &&
+  isNum(v.fontSize) &&
+  isNum(v.scrollback) &&
+  isBool(v.optionAsMeta) &&
+  isStr(v.shellPath) &&
+  isProgram(v.defaultProgram)
+
+const isDetection = (v: unknown): v is Detection =>
+  isObj(v) &&
+  ((v.state === 'available' && keys(v, ['state', 'path', 'version', 'timedOut']) && isStr(v.path) && orNull(isStr)(v.version) && isBool(v.timedOut)) ||
+    (v.state === 'unavailable' && keys(v, ['state', 'reason']) && isStr(v.reason)))
+
+export const isAgentInfo = (v: unknown): v is AgentInfo =>
+  isObj(v) &&
+  keys(v, ['kind', 'name', 'executable', 'canContinue', 'dangerous', 'detection']) &&
+  isAgentKind(v.kind) &&
+  isStr(v.name) &&
+  isStr(v.executable) &&
+  isBool(v.canContinue) &&
+  isStrArray(v.dangerous) &&
+  orNull(isDetection)(v.detection)
+
+const isSessionStatus = oneOf<SessionStatus>('running', 'waiting', 'completed', 'failed', 'interrupted')
+const isTurn = (v: unknown): v is Turn => isObj(v) && only(v, ['prompt', 'isFollowUp'], ['startedAt', 'endedAt', 'exitCode', 'signal']) && isStr(v.prompt) && isBool(v.isFollowUp)
+const isAgentRun = (v: unknown): v is AgentRun =>
+  isObj(v) &&
+  only(v, ['provider', 'providerName', 'prompt', 'logPath', 'turns'], ['exitCode', 'signal', 'startedAt', 'endedAt']) &&
+  isAgentKind(v.provider) &&
+  isStr(v.providerName) &&
+  Array.isArray(v.turns) &&
+  v.turns.length > 0 &&
+  v.turns.every(isTurn)
+
+export const isWorktreeSession = (v: unknown): v is WorktreeSession =>
+  isObj(v) &&
+  only(v, ['id', 'projectID', 'title', 'slug', 'branch', 'baseBranch', 'repositoryPath', 'worktreePath', 'createdAt', 'status'], ['completedAt', 'mergeCommit', 'agent']) &&
+  isStr(v.id) &&
+  isStr(v.branch) &&
+  isSessionStatus(v.status) &&
+  (v.agent === undefined || isAgentRun(v.agent))
+
+export const isSessionView = (v: unknown): v is SessionView =>
+  isObj(v) &&
+  keys(v, ['session', 'agentRunning', 'busy', 'missingWorktree', 'failureLines', 'diffText']) &&
+  isWorktreeSession(v.session) &&
+  isBool(v.agentRunning) &&
+  isBool(v.busy) &&
+  isBool(v.missingWorktree) &&
+  isStrArray(v.failureLines) &&
+  orNull(isStr)(v.diffText)
+
+export const isSessionsLoad = (v: unknown): v is SessionsLoad =>
+  isObj(v) && keys(v, ['sessions', 'repository', 'warning']) && Array.isArray(v.sessions) && v.sessions.every(isSessionView) && isBool(v.repository) && orNull(isStr)(v.warning)
+
+const isDiffLine = (v: unknown): v is DiffLine => isObj(v) && keys(v, ['kind', 'text']) && oneOf<DiffLineKind>('ctx', 'add', 'del')(v.kind) && isStr(v.text)
+const isHunk = (v: unknown): v is Hunk => isObj(v) && keys(v, ['header', 'oldStart', 'newStart', 'lines']) && isStr(v.header) && isNum(v.oldStart) && isNum(v.newStart) && Array.isArray(v.lines) && v.lines.every(isDiffLine)
+const isDiffFile = (v: unknown): v is DiffFile =>
+  isObj(v) &&
+  keys(v, ['path', 'change', 'added', 'removed', 'binary', 'hunks', 'truncated']) &&
+  isStr(v.path) &&
+  oneOf<FileChange>('modified', 'added', 'deleted')(v.change) &&
+  orNull(isNum)(v.added) &&
+  orNull(isNum)(v.removed) &&
+  isBool(v.binary) &&
+  Array.isArray(v.hunks) &&
+  v.hunks.every(isHunk) &&
+  isBool(v.truncated)
+
+export const isSessionDiff = (v: unknown): v is SessionDiff =>
+  isObj(v) && keys(v, ['files', 'added', 'removed', 'text']) && Array.isArray(v.files) && v.files.every(isDiffFile) && isNum(v.added) && isNum(v.removed) && isStr(v.text)
+
+export function isSessionLogEvent(v: unknown): v is SessionLogEvent {
+  if (!isObj(v)) return false
+  if (v.kind === 'log') return keys(v, ['kind', 'text']) && isStr(v.text)
+  if (v.kind === 'finished') return keys(v, ['kind', 'session']) && isSessionView(v.session)
+  return false
+}
+
+export const isApproveResult = (v: unknown): v is ApproveResult =>
+  isObj(v) && keys(v, ['session', 'mergeCommit', 'warning']) && isSessionView(v.session) && isStr(v.mergeCommit) && orNull(isStr)(v.warning)

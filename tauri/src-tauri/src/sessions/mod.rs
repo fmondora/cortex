@@ -1,7 +1,16 @@
-//! Lettura di `sessions.json` dell'app Swift (solo lettura in T1): serve allo spazio di lavoro
-//! delle chat (worktree di una Sessione esistente) e all'avviso quando la Sessione è stata unita,
-//! scartata o eliminata. Si leggono solo i campi utili; un file di versione più recente o
-//! illeggibile = nessuna sessione nota (non si tocca).
+//! Sessioni (T2): worktree `cortex/<slug>` + agente + log + diff + Approva/Scarta, con
+//! `sessions.json` e `logs/<id>.log` nel formato dell'app Swift (`store`, `model`, `worktree`).
+//!
+//! Qui sotto la lettura leggera usata dalle chat (da T1): spazio di lavoro di una chat (worktree di
+//! una Sessione esistente) e avviso quando la Sessione è stata unita, scartata o eliminata. Si
+//! leggono solo i campi utili; un file di versione più recente o illeggibile = nessuna sessione nota.
+
+pub mod agent_process;
+pub mod diff;
+pub mod git;
+pub mod model;
+pub mod store;
+pub mod worktree;
 
 use crate::chat::model::ChatWorkspace;
 use serde::Serialize;

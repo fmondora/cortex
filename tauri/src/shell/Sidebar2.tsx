@@ -1,9 +1,10 @@
-// Barra 2, contestuale al progetto: File · Agenti · Chat e la riga Tema (modificabile da T1).
+// Barra 2, contestuale al progetto: File · Agenti (T2) · Chat e la riga Tema (modificabile da T1).
 // Prende il tema del progetto, come il riquadro. ⌘B la chiude e la riapre.
 
 import { useState } from 'react'
 import { Palette } from 'lucide-react'
 import { ChatList } from '../chat/ChatList'
+import { AgentsList } from '../sessions/AgentsList'
 import type { Project } from '../ipc/types'
 import { useApp, useSelectedProject } from '../state/store'
 import { ThemeMark } from '../themes/marks'
@@ -14,7 +15,7 @@ type Tab = 'files' | 'agents' | 'chat'
 
 const TABS: { value: Tab; label: string; empty: string }[] = [
   { value: 'files', label: 'File', empty: "L'albero dei file e le note arrivano in T4." },
-  { value: 'agents', label: 'Agenti', empty: 'Agenti, terminali e Sessioni arrivano in T2.' },
+  { value: 'agents', label: 'Agenti', empty: '' },
   { value: 'chat', label: 'Chat', empty: '' },
 ]
 
@@ -102,6 +103,8 @@ export function Sidebar2() {
           <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-4">
             {tab === 'chat' ? (
               <ChatList projectId={project.id} />
+            ) : tab === 'agents' ? (
+              <AgentsList project={project} />
             ) : (
               <p key={tab} className="fade-in text-[13px] leading-5 text-muted">
                 {TABS.find((t) => t.value === tab)?.empty}

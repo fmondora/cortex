@@ -1,6 +1,8 @@
 //! Cortex Tauri: cartella dati, lock di istanza, progetti, impostazioni, temi (T0); chat di
-//! progetto con Claude Code, lock di scrittura per cartella, osservazione dei file (T1).
+//! progetto con Claude Code, lock di scrittura per cartella, osservazione dei file (T1);
+//! terminali nel PTY, registro degli agenti e Sessioni su worktree git (T2).
 
+pub mod agents;
 pub mod chat;
 pub mod data_dir;
 pub mod error;
@@ -8,13 +10,17 @@ pub mod gate;
 pub mod instance;
 pub mod json_io;
 pub mod lock;
+pub mod process_group;
 pub mod projects;
+pub mod pty;
 pub mod sessions;
 pub mod settings;
 pub mod smoke;
+pub mod terminal;
 pub mod themes;
 pub mod watcher;
 
+use agents::{AgentInfo, AgentKind};
 use chat::model::{ChatMode, ChatSummary, ChatWorkspace, Conversation};
 use chat::permissions::Suggestion;
 use chat::store::{
@@ -28,13 +34,16 @@ use instance::InstanceLock;
 use lock::{EditLock, LockOwner};
 use projects::{Project, ProjectsLoad};
 use serde::{Deserialize, Serialize};
+use sessions::diff::SessionDiff;
+use sessions::store::{ApproveResult, SessionLogEvent, SessionView};
 use settings::{AppSettings, AppSettingsPatch};
 use smoke::{SmokeLine, SmokeReport};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::ipc::Channel;
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use terminal::{TerminalInfo, TerminalProgram, TerminalSettings};
 use themes::ThemeMeta;
 
 /// Tutto ciò che serve al primo disegno, in un solo giro.
@@ -49,7 +58,7 @@ pub struct BootInfo {
     pub themes: Vec<ThemeMeta>,
     /// Vero con `CORTEX_SMOKE`: il frontend chiama `smoke_report` dopo il primo render.
     pub smoke: bool,
-    /// `chat` con `CORTEX_SMOKE=chat` (solo build di debug): la prova della chat.
+    /// `chat`, `terminal` o `session` con `CORTEX_SMOKE=<modo>` (solo build di debug): le prove dal vivo.
     pub smoke_mode: Option<String>,
 }
 
@@ -65,6 +74,9 @@ pub struct AppState {
     pub projects_warning: Mutex<Option<String>>,
     pub chats: Arc<ChatStore>,
     pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    pub agents: Arc<agents::AgentStore>,
+    pub terminals: Arc<terminal::TerminalStore>,
+    pub sessions: Arc<sessions::store::SessionStore>,
 }
 
 impl AppState {
@@ -94,15 +106,18 @@ impl AppState {
     }
 
     fn project(&self, id: &str) -> CortexResult<ProjectRef> {
+        self.project_full(id).map(|p| ProjectRef {
+            id: p.id.to_uppercase(),
+            root_path: p.root_path,
+        })
+    }
+
+    fn project_full(&self, id: &str) -> CortexResult<Project> {
         let data = self.data();
         projects::load(&data.path, false)
             .projects
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(id))
-            .map(|p| ProjectRef {
-                id: p.id.to_uppercase(),
-                root_path: p.root_path,
-            })
             .ok_or_else(|| CortexError::NotFound("Progetto non trovato.".into()))
     }
 
@@ -115,6 +130,28 @@ fn sink(channel: Channel<ChatEvent>) -> EventSink {
     Arc::new(move |e| {
         let _ = channel.send(e);
     })
+}
+
+/// Byte del PTY verso la vista: `Channel` grezzo (in JS arriva un `ArrayBuffer`, niente JSON).
+fn bytes_sink(channel: Channel<InvokeResponseBody>) -> terminal::store::Sink {
+    Arc::new(move |b| {
+        let _ = channel.send(InvokeResponseBody::Raw(b));
+    })
+}
+
+fn log_sink(channel: Channel<SessionLogEvent>) -> sessions::store::LogSink {
+    Arc::new(move |e| {
+        let _ = channel.send(e);
+    })
+}
+
+/// Lavoro lungo (git, rilevamento degli agenti, avvio di un processo) fuori dal thread della UI.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> CortexResult<T> + Send + 'static,
+) -> CortexResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| CortexError::Io(format!("operazione interrotta: {e}")))?
 }
 
 /* ---------- T0 ---------- */
@@ -153,6 +190,7 @@ fn set_settings(patch: AppSettingsPatch, state: State<'_, AppState>) -> CortexRe
     let mut next = current.clone();
     next.apply(patch);
     settings::save(&state.data().path, state.gate.check().is_ok(), &next)?;
+    state.terminals.set_claude_renderer(next.claude_renderer);
     *current = next.clone();
     Ok(next)
 }
@@ -427,6 +465,388 @@ fn lock_status(path: String, state: State<'_, AppState>) -> Option<LockOwner> {
     state.chats.lock_status(&path)
 }
 
+/* ---------- Agenti (T2) ---------- */
+
+#[tauri::command]
+fn list_agents(state: State<'_, AppState>) -> Vec<AgentInfo> {
+    state.agents.list()
+}
+
+/// Rileva gli agenti installati (`force` = rileggi anche il PATH della shell di login).
+#[tauri::command]
+async fn detect_agents(
+    force: Option<bool>,
+    state: State<'_, AppState>,
+) -> CortexResult<Vec<AgentInfo>> {
+    let agents = Arc::clone(&state.agents);
+    blocking(move || {
+        if force.unwrap_or(false) {
+            agents.redetect();
+        } else {
+            agents.ensure_detected();
+        }
+        Ok(agents.list())
+    })
+    .await
+}
+
+/* ---------- Terminali (T2) ---------- */
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalsLoad {
+    pub terminals: Vec<TerminalInfo>,
+    pub warning: Option<String>,
+}
+
+#[tauri::command]
+fn list_terminals(project_id: String, state: State<'_, AppState>) -> CortexResult<TerminalsLoad> {
+    let p = state.project(&project_id)?;
+    let terminals = state.terminals.list(&p);
+    Ok(TerminalsLoad {
+        terminals,
+        warning: state.terminals.warning(&p.id),
+    })
+}
+
+/// Nuovo terminale nella griglia vera della vista (`cols`×`rows`); `force` = conferma data a un
+/// agente in una cartella già in scrittura. I byte arrivano su `on_data`.
+#[tauri::command]
+// Gli argomenti sono quelli dell'IPC (uno per campo JSON).
+#[allow(clippy::too_many_arguments)]
+async fn open_terminal(
+    project_id: String,
+    program: TerminalProgram,
+    workspace: Option<ChatWorkspace>,
+    cols: u16,
+    rows: u16,
+    force: Option<bool>,
+    on_data: Channel<InvokeResponseBody>,
+    state: State<'_, AppState>,
+) -> CortexResult<TerminalInfo> {
+    let p = state.project(&project_id)?;
+    let store = Arc::clone(&state.terminals);
+    blocking(move || {
+        store.open(
+            &p,
+            program,
+            workspace.unwrap_or_default(),
+            cols,
+            rows,
+            force.unwrap_or(false),
+            bytes_sink(on_data),
+        )
+    })
+    .await
+}
+
+/// «Riapri»: nuovo processo (Claude con `--resume` se la sessione è stata usata).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn reopen_terminal(
+    project_id: String,
+    id: String,
+    cols: u16,
+    rows: u16,
+    force: Option<bool>,
+    on_data: Channel<InvokeResponseBody>,
+    state: State<'_, AppState>,
+) -> CortexResult<TerminalInfo> {
+    let p = state.project(&project_id)?;
+    let store = Arc::clone(&state.terminals);
+    blocking(move || {
+        store.reopen(
+            &p,
+            &id,
+            cols,
+            rows,
+            force.unwrap_or(false),
+            bytes_sink(on_data),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+fn write_terminal(id: String, data: String, state: State<'_, AppState>) -> CortexResult<()> {
+    state.terminals.write(&id, data.as_bytes())
+}
+
+#[tauri::command]
+fn resize_terminal(
+    id: String,
+    cols: u16,
+    rows: u16,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    state.terminals.resize(&id, cols, rows)
+}
+
+/// Chiude il terminale (la conferma, se il processo è vivo, la chiede la UI).
+#[tauri::command]
+fn close_terminal(id: String, state: State<'_, AppState>) -> CortexResult<()> {
+    state.terminals.close(&id)
+}
+
+#[tauri::command]
+fn terminal_settings(state: State<'_, AppState>) -> TerminalSettings {
+    state.terminals.settings()
+}
+
+#[tauri::command]
+fn set_terminal_settings(
+    settings: TerminalSettings,
+    state: State<'_, AppState>,
+) -> CortexResult<TerminalSettings> {
+    state.terminals.update_settings(settings)
+}
+
+/* ---------- Sessioni (T2) ---------- */
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionsLoad {
+    pub sessions: Vec<SessionView>,
+    /// Il progetto è un repository git (altrimenti niente Sessioni).
+    pub repository: bool,
+    pub warning: Option<String>,
+}
+
+#[tauri::command]
+async fn list_sessions(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<SessionsLoad> {
+    let p = state.project(&project_id)?;
+    let store = Arc::clone(&state.sessions);
+    blocking(move || {
+        Ok(SessionsLoad {
+            sessions: store.list(&p.id),
+            repository: store.is_repository(&p.root_path),
+            warning: store.warning.lock().ok().and_then(|w| w.clone()),
+        })
+    })
+    .await
+}
+
+/// Crea branch `cortex/<slug>` e worktree e lancia l'agente con il prompt; il log arriva su
+/// `on_log` (e nel file `logs/<id>.log`).
+#[tauri::command]
+async fn start_session(
+    project_id: String,
+    prompt: String,
+    agent_id: AgentKind,
+    title: Option<String>,
+    on_log: Channel<SessionLogEvent>,
+    state: State<'_, AppState>,
+) -> CortexResult<SessionView> {
+    let p = state.project_full(&project_id)?;
+    let store = Arc::clone(&state.sessions);
+    blocking(move || {
+        store.start(
+            &p.id,
+            &p.name,
+            &p.root_path,
+            title.as_deref(),
+            &prompt,
+            agent_id,
+            Some(log_sink(on_log)),
+        )
+    })
+    .await
+}
+
+/// Riquadro riaperto: la coda del log finora e, se l'agente lavora, il seguito su `on_log`.
+#[tauri::command]
+fn attach_session_log(
+    session_id: String,
+    on_log: Channel<SessionLogEvent>,
+    state: State<'_, AppState>,
+) -> CortexResult<String> {
+    state
+        .sessions
+        .attach_log(&session_id, Some(log_sink(on_log)))
+}
+
+#[tauri::command]
+async fn session_diff(session_id: String, state: State<'_, AppState>) -> CortexResult<SessionDiff> {
+    let store = Arc::clone(&state.sessions);
+    blocking(move || store.diff(&session_id)).await
+}
+
+#[tauri::command]
+async fn approve_session(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<ApproveResult> {
+    let store = Arc::clone(&state.sessions);
+    blocking(move || store.approve(&session_id)).await
+}
+
+#[tauri::command]
+async fn discard_session(session_id: String, state: State<'_, AppState>) -> CortexResult<()> {
+    let store = Arc::clone(&state.sessions);
+    blocking(move || store.discard(&session_id)).await
+}
+
+#[tauri::command]
+fn stop_session(session_id: String, state: State<'_, AppState>) {
+    state.sessions.stop_agent(&session_id);
+}
+
+/* ---------- Smoke di T2 (solo build di debug) ---------- */
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TerminalSmokeLine {
+    smoke: &'static str,
+    received: bool,
+    closed: bool,
+    terminals_file: bool,
+}
+
+/// Dopo `echo cortex-ok` letto dal Channel e la chiusura: il terminale deve sparire, anche dal file.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_terminal_report(
+    project_id: String,
+    terminal_id: String,
+    received: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("terminal") || state.smoke_done.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let store = Arc::clone(&state.terminals);
+    let file = store.file_path(&project_id);
+    let (closed, on_disk) = blocking(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        let gone = |store: &terminal::TerminalStore| {
+            store.record(&terminal_id).is_none()
+                && std::fs::read_to_string(&file).is_ok_and(|t| !t.contains(&terminal_id))
+        };
+        while !gone(&store) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Ok((store.record(&terminal_id).is_none(), gone(&store)))
+    })
+    .await?;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let ok = received && closed && on_disk;
+    let line = TerminalSmokeLine {
+        smoke: if ok { "ok" } else { "error" },
+        received,
+        closed,
+        terminals_file: on_disk,
+    };
+    print_line(&serde_json::to_string(&line).unwrap_or_default());
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionSmokeLine {
+    smoke: &'static str,
+    status: String,
+    diff_files: usize,
+    merge_parents: usize,
+    worktree_removed: bool,
+    branch_removed: bool,
+}
+
+/// Dopo Approva: rilegge `sessions.json` **dal disco** e controlla il merge `--no-ff` nel repo.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_session_report(
+    session_id: String,
+    diff_files: usize,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("session") || state.smoke_done.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let data = state.data().path;
+    let line = blocking(move || {
+        let bytes = std::fs::read(data.join(sessions::SESSIONS_FILE))
+            .map_err(|e| CortexError::io("sessions.json", &e))?;
+        let file: sessions::model::SessionsFile =
+            serde_json::from_slice(&bytes).map_err(|e| CortexError::InvalidData(e.to_string()))?;
+        let s = file
+            .sessions
+            .into_iter()
+            .find(|s| s.id.eq_ignore_ascii_case(&session_id))
+            .ok_or_else(|| CortexError::NotFound("Sessione non trovata.".into()))?;
+        let git = sessions::git::Git::default();
+        let repo = std::path::Path::new(&s.repository_path);
+        let parents = s
+            .merge_commit
+            .as_deref()
+            .and_then(|c| {
+                git.check(&["rev-list", "--parents", "-n", "1", c], repo)
+                    .ok()
+            })
+            .map(|r| r.stdout.split_whitespace().count().saturating_sub(1))
+            .unwrap_or(0);
+        let branch_removed =
+            sessions::worktree::branch_exists(&git, &s.branch, repo).is_ok_and(|e| !e);
+        let status = serde_json::to_value(s.status)
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_default();
+        let ok = status == "completed"
+            && parents == 2
+            && diff_files > 0
+            && branch_removed
+            && !std::path::Path::new(&s.worktree_path).exists();
+        Ok(SessionSmokeLine {
+            smoke: if ok { "ok" } else { "error" },
+            status,
+            diff_files,
+            merge_parents: parents,
+            worktree_removed: !std::path::Path::new(&s.worktree_path).exists(),
+            branch_removed,
+        })
+    })
+    .await;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let (text, ok) = match line {
+        Ok(l) => (
+            serde_json::to_string(&l).unwrap_or_default(),
+            l.smoke == "ok",
+        ),
+        Err(e) => (
+            serde_json::json!({ "smoke": "error", "message": e.to_string() }).to_string(),
+            false,
+        ),
+    };
+    print_line(&text);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_terminal_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova del terminale esiste solo nelle build di debug".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_session_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova delle Sessioni esiste solo nelle build di debug".into(),
+    ))
+}
+
 /* ---------- Smoke della chat (solo build di debug) ---------- */
 
 #[derive(Debug, Clone, Serialize)]
@@ -518,6 +938,23 @@ pub fn run() {
         Arc::clone(&edit_lock),
         ChatConfig::default(),
     );
+    // Il rilevamento degli agenti non parte all'avvio: alla prima richiesta (terminale, Sessione,
+    // Impostazioni › Agenti), fuori dal thread della UI.
+    let agent_store =
+        agents::AgentStore::new(Arc::clone(&gate), agents::store::AgentsConfig::from_env());
+    let terminals = terminal::TerminalStore::new(
+        Arc::clone(&gate),
+        Arc::clone(&agent_store),
+        Arc::clone(&edit_lock),
+        terminal::store::TerminalConfig::default(),
+    );
+    terminals.set_claude_renderer(loaded_settings.claude_renderer);
+    let session_store = sessions::store::SessionStore::new(
+        Arc::clone(&gate),
+        Arc::clone(&agent_store),
+        Arc::clone(&edit_lock),
+        sessions::store::SessionsConfig::default(),
+    );
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
@@ -529,6 +966,9 @@ pub fn run() {
         projects_warning: Mutex::new(None),
         chats: Arc::clone(&chats),
         watcher: Mutex::new(None),
+        agents: agent_store,
+        terminals: Arc::clone(&terminals),
+        sessions: Arc::clone(&session_store),
     };
 
     let app = tauri::Builder::default()
@@ -562,7 +1002,26 @@ pub fn run() {
             notice_suggestions,
             restart_with_summary,
             lock_status,
-            smoke_chat_report
+            smoke_chat_report,
+            list_agents,
+            detect_agents,
+            list_terminals,
+            open_terminal,
+            reopen_terminal,
+            write_terminal,
+            resize_terminal,
+            close_terminal,
+            terminal_settings,
+            set_terminal_settings,
+            list_sessions,
+            start_session,
+            attach_session_log,
+            session_diff,
+            approve_session,
+            discard_session,
+            stop_session,
+            smoke_terminal_report,
+            smoke_session_report
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -583,6 +1042,21 @@ pub fn run() {
                 let h = handle.clone();
                 chats.set_on_chats_changed(Arc::new(move |pid| {
                     let _ = h.emit("chats-changed", serde_json::json!({ "projectId": pid }));
+                }));
+                let h = handle.clone();
+                terminals.set_on_activity(Arc::new(move |id, kind| {
+                    let _ = h.emit(
+                        "terminal-activity",
+                        serde_json::json!({ "id": id, "kind": kind }),
+                    );
+                }));
+                let h = handle.clone();
+                terminals.set_on_changed(Arc::new(move |pid| {
+                    let _ = h.emit("terminals-changed", serde_json::json!({ "projectId": pid }));
+                }));
+                let h = handle.clone();
+                session_store.set_on_changed(Arc::new(move |pid| {
+                    let _ = h.emit("sessions-changed", serde_json::json!({ "projectId": pid }));
                 }));
                 let h = handle.clone();
                 gate.set_on_change(Box::new(move |info| {
@@ -610,7 +1084,7 @@ pub fn run() {
                 }
             }
             if smoke {
-                let limit = if smoke_mode.as_deref() == Some("chat") {
+                let limit = if smoke_mode.is_some() {
                     smoke::CHAT_TIMEOUT
                 } else {
                     smoke::TIMEOUT
@@ -633,10 +1107,18 @@ pub fn run() {
         .expect("avvio di Cortex Tauri non riuscito");
 
     app.run(|handle, event| {
-        // All'uscita: si fermano i turni (il testo arrivato resta), poi si toglie il lock.
+        // All'uscita: si fermano i turni (il testo arrivato resta), i terminali (SIGHUP → SIGTERM →
+        // SIGKILL) e gli agenti delle Sessioni, poi si toglie il lock.
         if let RunEvent::Exit = event {
             let state = handle.state::<AppState>();
-            state.chats.stop_all(std::time::Duration::from_secs(3));
+            let limit = std::time::Duration::from_secs(3);
+            let terminals = Arc::clone(&state.terminals);
+            let sessions = Arc::clone(&state.sessions);
+            let t = std::thread::spawn(move || terminals.terminate_all(limit));
+            let s = std::thread::spawn(move || sessions.stop_all(limit));
+            state.chats.stop_all(limit);
+            let _ = t.join();
+            let _ = s.join();
             state.release_lock();
         }
     });

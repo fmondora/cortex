@@ -1,0 +1,36 @@
+[
+  {
+    "kind": "claude",
+    "name": "Claude Code",
+    "executable": "claude",
+    "canContinue": true,
+    "dangerous": [],
+    "detection": {
+      "state": "available",
+      "path": "/tmp/bin/claude",
+      "version": "2.1.0 (Claude Code)",
+      "timedOut": false
+    }
+  },
+  {
+    "kind": "codex",
+    "name": "Codex",
+    "executable": "codex",
+    "canContinue": true,
+    "dangerous": [
+      "--yolo"
+    ],
+    "detection": {
+      "state": "unavailable",
+      "reason": "non trovato nel PATH"
+    }
+  },
+  {
+    "kind": "custom",
+    "name": "Personalizzato",
+    "executable": "",
+    "canContinue": false,
+    "dangerous": [],
+    "detection": null
+  }
+]

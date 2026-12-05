@@ -1,9 +1,75 @@
 // Impostazioni: si aprono dalla barra 1. Tema dell'app (con anteprime), temi personalizzati
-// (solo elencati in T0), cartella dati.
+// (solo elencati in T0), Terminale (T2), cartella dati.
 
 import { useEffect, useRef } from 'react'
+import type { ClaudeRenderer, TerminalRenderer } from '../ipc/types'
 import { useApp } from '../state/store'
+import { useWork } from '../state/work'
+import { webglBrokenReason } from '../terminal/renderer'
 import { ThemePicker } from './ThemePicker'
+
+const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
+  { value: 'auto', label: 'Automatico (decide Claude Code)' },
+  { value: 'fullscreen', label: 'Schermo intero' },
+  { value: 'classic', label: 'Classico (scorrimento)' },
+]
+
+/** Impostazioni › Terminale: disegno (WebGL o DOM), renderer di Claude, carattere. */
+export function TerminalSettingsSection() {
+  const renderer = useApp((s) => s.settings.terminalRenderer)
+  const claude = useApp((s) => s.settings.claudeRenderer)
+  const update = useApp((s) => s.updateSettings)
+  const ts = useWork((s) => s.terminalSettings)
+  const broken = webglBrokenReason()
+  return (
+    <section className="mt-5 border-t border-line pt-4" aria-label="Terminale">
+      <h3 className="mb-2 text-[13px] font-medium">Terminale</h3>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>
+          Disegno con WebGL
+          <span className="block text-[11.5px] text-muted">{broken ?? 'Spento: disegno DOM, più lento ma sempre disponibile.'}</span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label="Disegno con WebGL"
+          checked={renderer === 'webgl'}
+          onChange={(e) => update({ terminalRenderer: (e.target.checked ? 'webgl' : 'dom') as TerminalRenderer })}
+        />
+      </label>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>Claude Code nel terminale</span>
+        <select aria-label="Renderer di Claude Code" value={claude} onChange={(e) => update({ claudeRenderer: e.target.value as ClaudeRenderer })} className="rounded-lg border border-line bg-bg px-2 py-0.5">
+          {CLAUDE_RENDERERS.map((r) => (
+            <option key={r.value} value={r.value}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>Dimensione del carattere</span>
+        <input
+          type="number"
+          aria-label="Dimensione del carattere del terminale"
+          min={8}
+          max={36}
+          value={ts.fontSize}
+          onChange={(e) => {
+            const n = Number(e.target.value)
+            if (Number.isFinite(n) && n >= 8 && n <= 36) void useWork.getState().saveTerminalSettings({ ...ts, fontSize: n })
+          }}
+          className="w-16 rounded-lg border border-line bg-bg px-2 py-0.5 text-right"
+        />
+      </label>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>Option come Meta</span>
+        <input type="checkbox" aria-label="Option come Meta" checked={ts.optionAsMeta} onChange={(e) => void useWork.getState().saveTerminalSettings({ ...ts, optionAsMeta: e.target.checked })} />
+      </label>
+      <p className="mt-1 text-[11.5px] leading-4 text-muted">Il disegno vale per i terminali aperti da qui in poi; il renderer di Claude dal prossimo avvio di Claude Code.</p>
+    </section>
+  )
+}
 
 export function Settings() {
   const ref = useRef<HTMLDivElement>(null)
@@ -49,6 +115,7 @@ export function Settings() {
           </ul>
         </div>
       )}
+      <TerminalSettingsSection />
       <div className="mt-5 border-t border-line pt-3 text-[12px] leading-5 text-muted">
         <p>
           Cartella dati: <span className="font-mono text-fg break-all">{boot?.dataDir.path || '—'}</span>

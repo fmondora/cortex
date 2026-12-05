@@ -1,0 +1,110 @@
+{
+  "sessions" : [
+    {
+      "baseBranch" : "main",
+      "branch" : "cortex\/solo-worktree",
+      "createdAt" : "2026-12-02T08:00:00Z",
+      "id" : "20000000-0000-0000-0000-000000000001",
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "repositoryPath" : "\/tmp\/x y\/alfa",
+      "slug" : "solo-worktree",
+      "status" : "waiting",
+      "title" : "Solo worktree",
+      "worktreePath" : "\/tmp\/x y\/.cortex-worktrees\/alfa\/solo-worktree"
+    },
+    {
+      "agent" : {
+        "endedAt" : "2026-12-02T09:10:02Z",
+        "exitCode" : 0,
+        "logPath" : "\/tmp\/x y\/logs\/20000000-0000-0000-0000-000000000002.log",
+        "prompt" : "Crea il file: \"citazione\"\nseconda riga; $HOME",
+        "provider" : "custom",
+        "providerName" : "Agente finto",
+        "startedAt" : "2026-12-02T09:10:00Z",
+        "turns" : [
+          {
+            "endedAt" : "2026-12-02T09:00:05Z",
+            "exitCode" : 0,
+            "isFollowUp" : false,
+            "prompt" : "Crea il file: \"citazione\"\nseconda riga; $HOME",
+            "startedAt" : "2026-12-02T09:00:00Z"
+          },
+          {
+            "endedAt" : "2026-12-02T09:10:02Z",
+            "exitCode" : 0,
+            "isFollowUp" : true,
+            "prompt" : "e poi un seguito",
+            "startedAt" : "2026-12-02T09:10:00Z"
+          }
+        ]
+      },
+      "baseBranch" : "main",
+      "branch" : "cortex\/con-agente-uno",
+      "completedAt" : "2026-12-02T09:20:00Z",
+      "createdAt" : "2026-12-02T09:00:00Z",
+      "id" : "20000000-0000-0000-0000-000000000002",
+      "mergeCommit" : "0123456789abcdef0123456789abcdef01234567",
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "repositoryPath" : "\/tmp\/x y\/alfa",
+      "slug" : "con-agente-uno",
+      "status" : "completed",
+      "title" : "Con agente «uno»",
+      "worktreePath" : "\/tmp\/x y\/.cortex-worktrees\/alfa\/con-agente-uno"
+    },
+    {
+      "agent" : {
+        "endedAt" : "2026-12-02T10:00:01Z",
+        "logPath" : "\/tmp\/l.log",
+        "prompt" : "fallisci",
+        "provider" : "claude",
+        "providerName" : "Claude Code",
+        "signal" : 9,
+        "startedAt" : "2026-12-02T10:00:00Z",
+        "turns" : [
+          {
+            "endedAt" : "2026-12-02T10:00:01Z",
+            "isFollowUp" : false,
+            "prompt" : "fallisci",
+            "signal" : 9,
+            "startedAt" : "2026-12-02T10:00:00Z"
+          }
+        ]
+      },
+      "baseBranch" : "main",
+      "branch" : "cortex\/fallita",
+      "createdAt" : "2026-12-02T10:00:00Z",
+      "id" : "20000000-0000-0000-0000-000000000003",
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "repositoryPath" : "\/tmp\/r",
+      "slug" : "fallita",
+      "status" : "failed",
+      "title" : "Fallita",
+      "worktreePath" : "\/tmp\/w"
+    },
+    {
+      "agent" : {
+        "logPath" : "\/tmp\/l2.log",
+        "prompt" : "-inizia con un trattino",
+        "provider" : "qwen",
+        "providerName" : "Qwen Code",
+        "turns" : [
+          {
+            "isFollowUp" : false,
+            "prompt" : "-inizia con un trattino"
+          }
+        ]
+      },
+      "baseBranch" : "main",
+      "branch" : "cortex\/appena-partita",
+      "createdAt" : "2026-12-02T11:00:00Z",
+      "id" : "20000000-0000-0000-0000-000000000004",
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "repositoryPath" : "\/tmp\/r",
+      "slug" : "appena-partita",
+      "status" : "running",
+      "title" : "Appena partita",
+      "worktreePath" : "\/tmp\/w2"
+    }
+  ],
+  "version" : 2
+}

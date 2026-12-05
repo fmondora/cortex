@@ -1,0 +1,50 @@
+{
+  "session": {
+    "session": {
+      "id": "20000000-0000-0000-0000-000000000002",
+      "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "title": "Con agente «uno»",
+      "slug": "con-agente-uno",
+      "branch": "cortex/con-agente-uno",
+      "baseBranch": "main",
+      "repositoryPath": "/tmp/x y/alfa",
+      "worktreePath": "/tmp/x y/.cortex-worktrees/alfa/con-agente-uno",
+      "createdAt": "2026-12-02T09:00:00Z",
+      "status": "completed",
+      "completedAt": "2026-12-02T09:20:00Z",
+      "mergeCommit": "0123456789abcdef0123456789abcdef01234567",
+      "agent": {
+        "provider": "custom",
+        "providerName": "Agente finto",
+        "prompt": "Crea il file: \"citazione\"\nseconda riga; $HOME",
+        "logPath": "/tmp/x y/logs/20000000-0000-0000-0000-000000000002.log",
+        "turns": [
+          {
+            "prompt": "Crea il file: \"citazione\"\nseconda riga; $HOME",
+            "isFollowUp": false,
+            "startedAt": "2026-12-02T09:00:00Z",
+            "endedAt": "2026-12-02T09:00:05Z",
+            "exitCode": 0
+          },
+          {
+            "prompt": "e poi un seguito",
+            "isFollowUp": true,
+            "startedAt": "2026-12-02T09:10:00Z",
+            "endedAt": "2026-12-02T09:10:02Z",
+            "exitCode": 0
+          }
+        ],
+        "exitCode": 0,
+        "startedAt": "2026-12-02T09:10:00Z",
+        "endedAt": "2026-12-02T09:10:02Z"
+      }
+    },
+    "agentRunning": false,
+    "busy": false,
+    "missingWorktree": false,
+    "failureLines": [],
+    "diffText": null
+  },
+  "mergeCommit": "0123456789abcdef0123456789abcdef01234567",
+  "warning": null
+}

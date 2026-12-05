@@ -1,10 +1,13 @@
 //! Impostazioni solo di Tauri: `<data>/tauri-settings.json`.
 //!
-//! `{ "version": 1, "themeId": "system", "variant": "auto", "sidebar2Collapsed": false, "lastLocation": null }`.
+//! `{ "version": 1, "themeId": "system", "variant": "auto", "sidebar2Collapsed": false, "lastLocation": null,
+//!    "terminalRenderer": "webgl", "claudeRenderer": "auto" }` (gli ultimi due da T2: Impostazioni ›
+//! Terminale; un file di T0/T1 senza queste chiavi si legge con i predefiniti).
 //! Se la cartella non è scrivibile, le modifiche restano in memoria (le tiene la UI).
 
 use crate::error::{CortexError, CortexResult};
 use crate::json_io;
+pub use crate::terminal::command::ClaudeRenderer;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -18,6 +21,16 @@ pub enum Variant {
     Auto,
     Light,
     Dark,
+}
+
+/// Disegno del terminale: WebGL (predefinito) o DOM. Il ripiego automatico al primo errore di
+/// WebGL vale per la sessione; questa è la scelta esplicita dell'utente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalRenderer {
+    #[default]
+    Webgl,
+    Dom,
 }
 
 /// Dove eri rimasto. In T0 solo `{ "kind": "project", "id": "<UUID>" }`.
@@ -36,6 +49,8 @@ pub struct AppSettings {
     pub variant: Variant,
     pub sidebar2_collapsed: bool,
     pub last_location: Option<Location>,
+    pub terminal_renderer: TerminalRenderer,
+    pub claude_renderer: ClaudeRenderer,
 }
 
 impl Default for AppSettings {
@@ -46,6 +61,8 @@ impl Default for AppSettings {
             variant: Variant::Auto,
             sidebar2_collapsed: false,
             last_location: None,
+            terminal_renderer: TerminalRenderer::Webgl,
+            claude_renderer: ClaudeRenderer::Auto,
         }
     }
 }
@@ -75,6 +92,10 @@ pub struct AppSettingsPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub last_location: Option<Option<Location>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_renderer: Option<TerminalRenderer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_renderer: Option<ClaudeRenderer>,
 }
 
 impl AppSettings {
@@ -90,6 +111,12 @@ impl AppSettings {
         }
         if let Some(l) = patch.last_location {
             self.last_location = l;
+        }
+        if let Some(r) = patch.terminal_renderer {
+            self.terminal_renderer = r;
+        }
+        if let Some(r) = patch.claude_renderer {
+            self.claude_renderer = r;
         }
     }
 }

@@ -1,0 +1,61 @@
+{
+  "files": [
+    {
+      "path": "pagina.md",
+      "change": "added",
+      "added": 2,
+      "removed": 0,
+      "binary": false,
+      "hunks": [
+        {
+          "header": "@@ -0,0 +1,2 @@",
+          "oldStart": 0,
+          "newStart": 1,
+          "lines": [
+            {
+              "kind": "add",
+              "text": "ciao"
+            },
+            {
+              "kind": "add",
+              "text": "mondo"
+            }
+          ]
+        }
+      ],
+      "truncated": false
+    },
+    {
+      "path": "README.md",
+      "change": "modified",
+      "added": 1,
+      "removed": 1,
+      "binary": false,
+      "hunks": [
+        {
+          "header": "@@ -1,2 +1,2 @@",
+          "oldStart": 1,
+          "newStart": 1,
+          "lines": [
+            {
+              "kind": "ctx",
+              "text": "Titolo"
+            },
+            {
+              "kind": "del",
+              "text": "seconda riga"
+            },
+            {
+              "kind": "add",
+              "text": "seconda riga cambiata"
+            }
+          ]
+        }
+      ],
+      "truncated": false
+    }
+  ],
+  "added": 3,
+  "removed": 1,
+  "text": "2 file · +3 −1"
+}

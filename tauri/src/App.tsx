@@ -3,6 +3,7 @@ import type { IpcClient } from './ipc/client'
 import { toCortexError } from './ipc/client'
 import { useApp } from './state/store'
 import { useChats } from './state/chats'
+import { useWork } from './state/work'
 import { MainPane } from './shell/MainPane'
 import { Rail } from './shell/Rail'
 import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
@@ -49,6 +50,7 @@ function useAppEvents() {
   useEffect(() => {
     if (!api) return
     useChats.getState().setApi(api)
+    useWork.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
     api
@@ -62,6 +64,9 @@ function useAppEvents() {
         },
         lockChanged: (path, owner) => useChats.getState().setLock(path, owner),
         readonlyChanged: (info) => useApp.getState().setDataDir(info),
+        terminalsChanged: (projectId) => void useWork.getState().loadTerminals(projectId),
+        terminalActivity: (id, kind) => useWork.getState().setActivity(id, kind),
+        sessionsChanged: (projectId) => void useWork.getState().loadSessions(projectId),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -97,11 +102,77 @@ function useChatSmoke() {
   }, [boot, api])
 }
 
+/** Riga di un terminale finita: l'output vero, non l'eco di ciò che si è scritto. */
+export const outputLine = (text: string, line: string) => new RegExp(`(^|\\n)${line}\\r?\\n`).test(text)
+
+/**
+ * Con CORTEX_SMOKE=terminal (solo debug): apre la shell (`/bin/sh` dalle impostazioni del terminale)
+ * nel primo progetto, scrive `echo cortex-ok`, legge l'output dal Channel, chiude e fa controllare a
+ * Rust che il terminale sia sparito anche dal file.
+ */
+function useTerminalSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'terminal' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    void (async () => {
+      const decoder = new TextDecoder()
+      let text = ''
+      let finish: (ok: boolean) => void = () => undefined
+      const done = new Promise<boolean>((r) => (finish = r))
+      const info = await api.openTerminal(project.id, 'shell', {}, 80, 24, false, (b) => {
+        text += decoder.decode(b, { stream: true })
+        if (outputLine(text, 'cortex-ok')) finish(true)
+      })
+      const id = info.terminal.id
+      await api.writeTerminal(id, 'echo cortex-ok\r')
+      const received = await Promise.race([done, new Promise<boolean>((r) => setTimeout(() => r(false), 10_000))])
+      await api.closeTerminal(id)
+      await api.smokeTerminalReport(project.id, id, received)
+    })().catch((e) => console.error('smoke terminal', e))
+  }, [boot, api])
+}
+
+/**
+ * Con CORTEX_SMOKE=session (solo debug): Sessione con l'agente finto (`custom` in agents.json) nel
+ * primo progetto, attesa della fine, diff, Approva; Rust rilegge sessions.json e controlla il merge.
+ */
+function useSessionSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'session' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    void (async () => {
+      let finish: () => void = () => undefined
+      const finished = new Promise<void>((r) => (finish = r))
+      const v = await api.startSession(project.id, 'crea la pagina', 'custom', null, (e) => {
+        if (e.kind === 'finished') finish()
+      })
+      if (!v.agentRunning) finish()
+      await finished
+      const diff = await api.sessionDiff(v.session.id)
+      await api.approveSession(v.session.id)
+      await api.smokeSessionReport(v.session.id, diff.files.length)
+    })().catch((e) => console.error('smoke session', e))
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()
+  useTerminalSmoke()
+  useSessionSmoke()
+
   return (
     <div className="flex h-full flex-col">
       <ReadOnlyBanner />

@@ -2,8 +2,8 @@
 //! alla stessa cartella, una sola alla volta ci scrive. La chiave è il percorso canonico (symlink
 //! risolti, `/tmp` = `/private/tmp`). Chi lo trova occupato non aspetta: il turno parte in sola
 //! lettura e lo dice. Il rilascio è garantito dal `Drop` della guardia (fine, Stop, crash, SIGKILL
-//! del processo, panic del thread del turno). In T1 i proprietari sono solo chat; terminali,
-//! Sessioni e bot arrivano dopo con lo stesso `LockOwner`.
+//! del processo, panic del thread del turno). Proprietari: chat (T1), terminali con un agente e
+//! Sessioni con l'agente al lavoro (T2); i bot arrivano dopo con lo stesso `LockOwner`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LockOwner {
-    /// `chat` (in futuro `terminale`, `sessione`, `bot`).
+    /// `chat`, `terminale`, `sessione` (in futuro `bot`).
     pub kind: String,
     pub id: String,
     pub title: String,
@@ -28,6 +28,24 @@ impl LockOwner {
         }
     }
 
+    /// Un terminale con un agente vivo (`terminale <id>`).
+    pub fn terminal(id: &str, title: &str) -> Self {
+        LockOwner {
+            kind: "terminale".into(),
+            id: id.into(),
+            title: title.into(),
+        }
+    }
+
+    /// Una Sessione con l'agente al lavoro nel worktree (`sessione <id>`).
+    pub fn session(id: &str, title: &str) -> Self {
+        LockOwner {
+            kind: "sessione".into(),
+            id: id.into(),
+            title: title.into(),
+        }
+    }
+
     /// `chat <id>`.
     pub fn label(&self) -> String {
         format!("{} {}", self.kind, self.id)
@@ -37,6 +55,8 @@ impl LockOwner {
     pub fn description(&self) -> String {
         match self.kind.as_str() {
             "chat" => format!("la chat «{}»", self.title),
+            "terminale" => format!("il terminale «{}»", self.title),
+            "sessione" => format!("la sessione «{}»", self.title),
             other => format!("{other} «{}»", self.title),
         }
     }
@@ -45,6 +65,8 @@ impl LockOwner {
     pub fn by_description(&self) -> String {
         match self.kind.as_str() {
             "chat" => format!("dalla chat «{}»", self.title),
+            "terminale" => format!("dal terminale «{}»", self.title),
+            "sessione" => format!("dalla sessione «{}»", self.title),
             other => format!("da {other} «{}»", self.title),
         }
     }

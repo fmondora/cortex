@@ -1,0 +1,8 @@
+{
+  "defaultProgram" : "claude",
+  "fontName" : "Menlo",
+  "fontSize" : 17,
+  "optionAsMeta" : true,
+  "scrollback" : 20000,
+  "shellPath" : "~/bin/my shell"
+}

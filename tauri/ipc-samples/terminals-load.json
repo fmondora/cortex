@@ -1,0 +1,62 @@
+{
+  "terminals": [
+    {
+      "terminal": {
+        "id": "10000000-0000-0000-0000-000000000001",
+        "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "title": "Shell",
+        "program": "shell",
+        "workspace": {},
+        "claudeSessionUsed": false,
+        "createdAt": "2026-12-01T09:00:00Z",
+        "lastActivity": "2026-12-01T09:05:00Z"
+      },
+      "status": {
+        "kind": "running"
+      },
+      "label": "in esecuzione",
+      "workingPath": "/tmp/x y/alfa"
+    },
+    {
+      "terminal": {
+        "id": "10000000-0000-0000-0000-000000000002",
+        "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "title": "Claude Code «uno»",
+        "program": "claude",
+        "workspace": {
+          "sessionID": "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+          "path": "/tmp/x y/.cortex-worktrees/alfa/task",
+          "title": "Task / uno"
+        },
+        "claudeSessionID": "6f1c3c1e-2b1a-4c55-9a0e-1d2c3b4a5f60",
+        "claudeSessionUsed": true,
+        "createdAt": "2026-12-01T10:00:00Z",
+        "lastActivity": "2026-12-01T10:00:00Z"
+      },
+      "status": {
+        "kind": "exited",
+        "code": 0
+      },
+      "label": "terminato (codice 0)",
+      "workingPath": "/tmp/x y/.cortex-worktrees/alfa/task"
+    },
+    {
+      "terminal": {
+        "id": "10000000-0000-0000-0000-000000000003",
+        "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "title": "Codex 2",
+        "program": "codex",
+        "workspace": {},
+        "claudeSessionUsed": false,
+        "createdAt": "2026-12-01T10:00:00Z",
+        "lastActivity": "2026-12-01T10:00:00Z"
+      },
+      "status": {
+        "kind": "notStarted"
+      },
+      "label": "terminato",
+      "workingPath": "/tmp/x y/alfa"
+    }
+  ],
+  "warning": null
+}

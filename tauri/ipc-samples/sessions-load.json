@@ -1,0 +1,96 @@
+{
+  "sessions": [
+    {
+      "session": {
+        "id": "20000000-0000-0000-0000-000000000001",
+        "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "title": "Solo worktree",
+        "slug": "solo-worktree",
+        "branch": "cortex/solo-worktree",
+        "baseBranch": "main",
+        "repositoryPath": "/tmp/x y/alfa",
+        "worktreePath": "/tmp/x y/.cortex-worktrees/alfa/solo-worktree",
+        "createdAt": "2026-12-02T08:00:00Z",
+        "status": "waiting"
+      },
+      "agentRunning": false,
+      "busy": false,
+      "missingWorktree": false,
+      "failureLines": [],
+      "diffText": "Nessuna modifica"
+    },
+    {
+      "session": {
+        "id": "20000000-0000-0000-0000-000000000003",
+        "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "title": "Fallita",
+        "slug": "fallita",
+        "branch": "cortex/fallita",
+        "baseBranch": "main",
+        "repositoryPath": "/tmp/r",
+        "worktreePath": "/tmp/w",
+        "createdAt": "2026-12-02T10:00:00Z",
+        "status": "failed",
+        "agent": {
+          "provider": "claude",
+          "providerName": "Claude Code",
+          "prompt": "fallisci",
+          "logPath": "/tmp/l.log",
+          "turns": [
+            {
+              "prompt": "fallisci",
+              "isFollowUp": false,
+              "startedAt": "2026-12-02T10:00:00Z",
+              "endedAt": "2026-12-02T10:00:01Z",
+              "signal": 9
+            }
+          ],
+          "signal": 9,
+          "startedAt": "2026-12-02T10:00:00Z",
+          "endedAt": "2026-12-02T10:00:01Z"
+        }
+      },
+      "agentRunning": false,
+      "busy": false,
+      "missingWorktree": false,
+      "failureLines": [
+        "riga 13",
+        "errore finale"
+      ],
+      "diffText": null
+    },
+    {
+      "session": {
+        "id": "20000000-0000-0000-0000-000000000004",
+        "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "title": "Appena partita",
+        "slug": "appena-partita",
+        "branch": "cortex/appena-partita",
+        "baseBranch": "main",
+        "repositoryPath": "/tmp/r",
+        "worktreePath": "/tmp/w2",
+        "createdAt": "2026-12-02T11:00:00Z",
+        "status": "running",
+        "agent": {
+          "provider": "qwen",
+          "providerName": "Qwen Code",
+          "prompt": "-inizia con un trattino",
+          "logPath": "/tmp/l2.log",
+          "turns": [
+            {
+              "prompt": "-inizia con un trattino",
+              "isFollowUp": false
+            }
+          ]
+        }
+      },
+      "agentRunning": true,
+      "busy": false,
+      "missingWorktree": false,
+      "failureLines": [],
+      "diffText": null
+    }
+  ],
+  "repository": true,
+  "warning": null
+}

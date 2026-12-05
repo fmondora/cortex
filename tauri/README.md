@@ -3,12 +3,16 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T1** — progetti (aggiungi, rinomina, rimuovi, tema per progetto) e **chat di progetto**
-con Claude Code: tante chat per progetto, streaming, strumenti, permessi negati con Consenti/Rimanda,
-errori leggibili, Stop, ripresa della sessione, lock della cartella in Modifica, file nel formato
-dell'app Swift (verificato byte per byte contro `JSONEncoder`). T0: scaffold, cartella dati protetta,
-lock di istanza, guscio a due barre, temi. Niente terminale, file, Agenti, bot (da T2 in poi: la UI lo
-dice negli stati vuoti).
+**Stato: round T2**: **terminale** come scheda accanto alla chat (Chat · Terminale), con shell di login
+o agenti (Claude, Codex, Qwen, Gemini, Grok, personalizzato), più terminali per progetto, xterm 6 con
+WebGL e ripiego automatico al DOM, ⇧Invio = ESC+CR, Riapri (Claude con `--resume`), ricerca,
+copia/incolla. Poi le **Sessioni**: worktree su `cortex/<slug>`, agente al lavoro nel worktree, log dal
+vivo, diff a blocchi per file, Approva (`merge --no-ff`) e Scarta con conferma. Barra 2 › Agenti con
+In esecuzione, Sessioni e Terminali. File `terminals/`, `terminal-settings.json`, `agents.json`,
+`sessions.json` e `logs/` nel formato Swift, verificato nei due sensi con un generatore Swift.
+T1: progetti e chat di progetto con Claude Code. T0: scaffold, cartella dati protetta, lock di istanza,
+guscio a due barre, temi. File, Attenzioni e bot arrivano da T3 in poi: la UI lo dice negli stati
+vuoti.
 
 ## Comandi
 
@@ -20,7 +24,11 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 npm run tauri build -- --debug --no-bundle   # → src-tauri/target/debug/cortex-tauri
 scripts/smoke-t0.sh                          # smoke isolato e protetto (solo /tmp)
 scripts/smoke-t1.sh                          # la chat dal vivo con il Claude finto (solo /tmp)
+scripts/smoke-t2.sh                          # terminale /bin/sh e Sessione con agente finto (solo /tmp)
 ```
+
+`npm test` esegue il bench dello streaming (T1) a parte, dopo gli altri test: misura tempi al
+millisecondo e, in parallelo con i test di xterm, i picchi superavano la soglia degli 8 ms.
 
 Per provarla a mano, **sempre** con dati isolati:
 
@@ -50,6 +58,43 @@ Con il **Claude vero** basta togliere `CORTEX_CLAUDE_BIN` e `FAKE_CLAUDE_SCENARI
 `claude` nel PATH della shell di login. I dati di Cortex restano in `/tmp/cortex-prova`; Claude Code
 lavora nella cartella del progetto scelto (in Lettura non scrive) e usa il suo account e la sua
 `~/.claude` come da terminale.
+
+### Provare terminale e Sessioni a mano (criterio 6)
+
+Il criterio 6 (WebGL o DOM, nessun ghosting evidente con l'output di un agente) va verificato a mano:
+non l'ho fatto io. Tutto in `/tmp`, con un HOME finto e un agente finto, mai il `claude` vero:
+
+```sh
+P=/tmp/cortex-prova-t2; rm -rf $P; mkdir -p $P/home $P/bin $P/progetti/alfa
+cd $P/progetti/alfa && git init -q -b main && git config user.name Prova \
+  && git config user.email prova@example.invalid && git config commit.gpgsign false \
+  && echo '# alfa' > README.md && git add -A && git commit -qm iniziale && cd -
+cat > $P/bin/agente-finto <<'SH'
+#!/bin/sh
+# Agente finto: tanto output colorato (per il ghosting), poi un file e un commit nel worktree.
+[ "$1" = "--version" ] && { echo "agente-finto 1.0"; exit 0; }
+i=1; while [ $i -le 400 ]; do printf '\033[3%dmriga %d di output dell agente finto\033[0m\n' $((i % 7 + 1)) $i; i=$((i+1)); sleep 0.01; done
+printf 'ciao\n' > pagina.md && git add -A && git commit -qm "Pagina" && echo fatto
+SH
+chmod +x $P/bin/agente-finto
+cat > $P/agents.json <<JSON
+{ "providers" : [ { "arguments" : [ "{prompt}" ], "environment" : {}, "executable" : "$P/bin/agente-finto", "kind" : "custom", "name" : "Agente finto" } ], "version" : 1 }
+JSON
+echo '{ "shellPath" : "/bin/sh" }' > $P/terminal-settings.json
+env HOME=$P/home SHELL=/bin/sh GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+  CORTEX_DATA_DIR=$P CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  src-tauri/target/debug/cortex-tauri
+```
+
+Poi: **+** in barra 1 → `/tmp/cortex-prova-t2/progetti/alfa` → scheda **Terminale** → *Nuovo
+terminale › Shell* (o *Agente finto*). Nella barra del terminale l'etichetta **WebGL** o **DOM** dice
+il renderer (passandoci sopra, il motivo del ripiego). Prove: `for i in $(seq 2000); do echo "riga
+$i"; done`, ridimensionare la finestra, ⇧Invio, ⌘F, chiudere con il programma vivo (conferma),
+Impostazioni › Terminale › WebGL spento (vale per i terminali nuovi). Sessioni: barra 2 › Agenti ›
+**Nuova sessione** → un task qualsiasi → l'agente finto scrive 400 righe a colori nel log e committa
+`pagina.md` → diff → **Approva e unisci** (o **Scarta**). Con `CORTEX_AGENTS_PATH=/usr/bin:/bin` gli
+agenti veri non si trovano: compare solo l'agente finto, e «Claude» nel terminale è il finto.
 
 ## Dati
 
@@ -96,7 +141,21 @@ lavora nella cartella del progetto scelto (in Lettura non scrive) e usa il suo a
   Testo in streaming salvato al massimo ogni 2 s; all'apertura un messaggio `streaming` diventa
   `interrupted` con l'avviso «Cortex si è chiuso…».
 - `chat-permissions.json`: regole predefinite per progetto (valgono per le chat **nuove**).
-- `sessions.json`: solo letto (spazio di lavoro delle chat; watcher con debounce 250 ms).
+- `sessions.json` (T2, formato Swift `WorktreeSession`, `/` scritto `\/` come `SessionStore`):
+  scritto dalle Sessioni; v1 senza turni si legge (turno sintetizzato dal prompt); una Sessione
+  `running` con agente al riavvio diventa `interrupted`. File illeggibile → `sessions.corrupt-<unix>.json`;
+  di versione più recente → non caricato, **mai sovrascritto** (le Sessioni restano in sola lettura e
+  non se ne avviano). Log dell'agente in `logs/<sessionID>.log`.
+- `terminals/<projectID>.json` (formato `TerminalStore`, senza scrollback, ordinati per
+  `createdAt, id`), `terminal-settings.json`, `agents.json` (con la migrazione dal formato vecchio e
+  il backup dei file rotti, come Swift): scritti senza `\/` (`.withoutEscapingSlashes`).
+- **Verifica nei due sensi** (criterio 3): `src-tauri/tests/fixtures/swift/genera-t2.swift` (i
+  modelli Swift dell'app compilati in `/tmp`, istruzioni in testa al file) ha scritto le fixture di
+  `tests/fixtures/swift/t2/`; `tests/t2_format.rs` le decodifica e le riscrive byte per byte. Il test
+  `file_per_la_verifica_inversa_con_swift` scrive i file di Tauri in `$CORTEX_T2_SWIFT_CHECK` (in
+  `/tmp`), e il generatore Swift li rilegge tutti con i suoi decoder.
+- `tauri-settings.json` ha due chiavi in più: `terminalRenderer` (`webgl` | `dom`, l'interruttore di
+  Impostazioni › Terminale) e `claudeRenderer` (`auto` | `classic` | `fullscreen`, spec bot §12).
 
 ## IPC
 
@@ -113,7 +172,19 @@ esempi in `ipc-samples/` (T1: `chat-events.json`, `chat-index.json`, `conversati
 `error-conflict.json`, generati da un turno vero con il Claude finto) sono letti da
 `src-tauri/tests/ipc_samples.rs` (andata e ritorno identica) e da `src/test/ipc.test.ts`. Le chat
 viaggiano con le chiavi dei file Swift (`projectID`, `claudeSessionID`, …): un solo formato.
-Errori: `{ kind, message }` in italiano; `kind` in più da T1: `notFound`, `conflict`.
+Errori: `{ kind, message }` in italiano; `kind` in più da T1: `notFound`, `conflict`. Da T2 `conflict`
+vuol dire solo «cartella già in scrittura, avviare comunque?»; agente mancante, cartella sparita o
+terminale già vivo sono `notAvailable`.
+
+T2: `list_agents`, `detect_agents(force)`, `list_terminals`, `open_terminal`, `reopen_terminal`,
+`write_terminal`, `resize_terminal`, `close_terminal`, `terminal_settings`, `set_terminal_settings`,
+`list_sessions`, `start_session`, `attach_session_log`, `session_diff`, `approve_session`,
+`discard_session`, `stop_session`. Eventi: `terminal-activity { id, kind }`, `terminals-changed
+{ projectId }`, `sessions-changed`, `lock-changed`. I byte del PTY viaggiano su un
+`Channel<InvokeResponseBody::Raw>` (in JS un `ArrayBuffer`, niente JSON), accorpati ~8 ms e mai
+tagliati a metà di un carattere UTF-8. Campioni in `ipc-samples/` (`terminals-load.json`,
+`terminal-settings.json`, `agent-infos.json`, `sessions-load.json`, `session-diff.json`,
+`session-log-events.json`, `approve-result.json`), generati dai tipi Rust.
 
 ## Chat
 
@@ -138,6 +209,42 @@ Errori: `{ kind, message }` in italiano; `kind` in più da T1: `notFound`, `conf
   mano, ferme da 4 giorni — regola di **vista**, nessun file cambia — e quelle oltre le prime 5),
   menu Rinomina / Archivia / Duplica, pallino se risponde. Aprire un progetto riapre la chat più
   recente.
+
+## Terminale
+
+- `pty/`: `portable-pty`, figlio capogruppo (`setsid`), dimensioni fissate prima dell'avvio, `TERM=
+  xterm-256color`, `TERM_PROGRAM=Cortex`, `COLORTERM=truecolor`. L'uscita si legge con
+  `waitid(WNOWAIT)`: il pid resta del figlio finché i segnali possono servire. Chiusura: SIGHUP →
+  SIGTERM → SIGKILL ogni 2 s, al gruppo del figlio e a quello del job in primo piano; dopo la raccolta
+  del figlio solo ai gruppi (un pid riusato non viene mai colpito). Claude riceve prima due Ctrl+C e
+  2 s di tempo (spec bot §12.3). All'uscita dall'app: tutti chiusi entro 3 s, poi SIGKILL a chi resta.
+- Comando come `TerminalCommandBuilder`: la shell di login (`$SHELL -l`, o quella delle impostazioni)
+  esegue lo script di lancio; gli agenti con il PATH del rilevamento; Claude con `--session-id` la prima
+  volta e `--resume` dopo il primo invio (⇧Invio non conta), renderer da `claudeRenderer`.
+- Lock: un terminale con un agente prende il lock della cartella (`terminale <id>`) e lo rende
+  all'uscita; cartella occupata → «avviare comunque?» prima di creare qualcosa. Un worktree sparito →
+  il terminale riparte nella cartella principale con un avviso.
+- Vista: un'istanza xterm per terminale, che sopravvive al cambio di scheda o progetto; aperta solo
+  quando la vista conosce la sua griglia vera. WebGL se regge, DOM al primo errore (anche a contesto
+  perso) e per tutti i terminali dopo; l'interruttore delle Impostazioni vale per quelli nuovi.
+  ⌘C copia se c'è una selezione, ⌘V incolla, ⌘F cerca, ⌘+/⌘− dimensione del carattere.
+
+## Sessioni
+
+- Come `WorktreeService`/`SessionStore`: progetto git obbligatorio; branch `cortex/<slug>` (slug dal
+  titolo o dalla prima riga del task; `-2`, `-3`… se occupato), worktree in
+  `<repo>/../.cortex-worktrees/<progetto>/<slug>`; agente nel worktree con il lock `sessione <id>`,
+  stdout e stderr nel log e sul Channel. Gli argomenti con flag che saltano i permessi si rifiutano
+  (controllati sui modelli del provider, prima di sostituire prompt e worktree).
+- Diff: il worktree contro il merge-base con il branch di partenza (commit, modifiche non committate
+  e file nuovi non tracciati), per file e a blocchi, troncato oltre 4.000 righe per file; worktree
+  sparito → `git diff <base>...<branch>`.
+- Approva: worktree e repository principale puliti, poi `git merge --no-ff` nel branch di partenza;
+  conflitto → `merge --abort` e nulla cambia. Dopo il merge: worktree e branch rimossi, Sessione
+  `completed` con il commit di merge. Scarta: worktree e branch via anche con modifiche. Una sola
+  operazione git alla volta per repository.
+- Log: un solo ascoltatore per Sessione; riaprendo il riquadro si riceve la coda del log (dal file e
+  dalla memoria per il turno in corso) più il seguito sul Channel, senza buchi né doppioni.
 
 ### Claude finto
 
@@ -173,6 +280,16 @@ stampa una riga JSON ed esce con 0. Campo in più rispetto alla spec: `lock` (il
 momento del rapporto). Se il frontend non risponde in 15 s: `{"smoke":"timeout",…}` e uscita 1
 (verificato con un binario senza frontend incorporato).
 
+`CORTEX_SMOKE=terminal` (T2, solo debug): il frontend apre un terminale `/bin/sh` nel primo progetto
+dall'interfaccia, scrive `echo cortex-ok` e aspetta l'output dal Channel, poi lo chiude; Rust stampa
+`{"smoke":"ok","received":true,"closed":true,"terminalsFile":true}`. `CORTEX_SMOKE=session`: con un
+agente finto (provider personalizzato in `agents.json`) crea una Sessione, aspetta la fine, chiede il
+diff, approva; Rust rilegge `sessions.json` dal disco e stampa
+`{"smoke":"ok","status":"completed","diffFiles":1,"mergeParents":2,"worktreeRemoved":true,"branchRemoved":true}`.
+`scripts/smoke-t2.sh` controlla anche il file dei terminali, i processi rimasti, il merge (primo
+genitore = base), il log della Sessione e il repo pulito. HOME finto, git senza configurazione
+globale, PATH degli agenti fisso a `/usr/bin:/bin`.
+
 ## Dipendenze oltre lo stack fisso
 
 | Pacchetto | Versione | Perché |
@@ -190,6 +307,11 @@ momento del rapporto). Se il frontend non risponde in 15 s: `{"smoke":"timeout",
 | `tauri-plugin-dialog` (Rust, T1) | 2 | finestra di sistema per scegliere la cartella del progetto (porta con sé `tauri-plugin-fs`); permesso `dialog:allow-open` |
 | `@tauri-apps/plugin-dialog` (T1) | ^2.9 | lato JS del plugin |
 | `@tanstack/react-virtual` (T1) | ^3.14 | lista dei messaggi virtualizzata oltre 200 elementi (prevista dalla spec) |
+| `portable-pty` (Rust, T2) | 0.9, MIT | PTY (prevista dalla spec); transitive tutte MIT, Apache-2.0 o BSD-2-Clause (`nix`, `filedescriptor`, `serial2`, `shell-words`, `downcast-rs`, `shared_library`, `lazy_static`, `bitflags`, `cfg_aliases`, `winreg` solo Windows) |
+| `@xterm/xterm` (T2) | 6.0.0, MIT | terminale nel WebView (previsto dalla spec) |
+| `@xterm/addon-webgl` (T2) | 0.19.0, MIT | renderer WebGL, con ripiego al DOM |
+| `@xterm/addon-fit` (T2) | 0.11.0, MIT | griglia dalla dimensione della vista |
+| `@xterm/addon-search` (T2) | 0.16.0, MIT | ricerca nel terminale (⌘F) |
 
 `rust-version` portata a **1.87** per `std::io::pipe` (stdout e stderr del processo sulla stessa pipe,
 come Swift).
@@ -205,6 +327,9 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   206 analisi per 206 blocchi chiusi (nessuna rianalisi).
 - Smoke T0 isolato < 1 s; smoke T1 (chat completa con il finto) ~0,4 s.
 - `cargo test`: 85 test, di cui 22 sui turni con il Claude finto (~3,4 s).
+- T2, bundle JS: principale 373 kB / **116 kB gzip**; xterm e la scheda Terminale in un pezzo
+  caricato a richiesta, 484 kB / 125 kB gzip. `cargo test`: 155 test; vitest: 86.
+- Smoke T2: terminale ~0,9 s, Sessione completa (crea, agente, diff, Approva) ~1,5 s.
 
 ## Noti
 
@@ -232,6 +357,44 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   comandi esatti o prefissi sicuri), ma va chiuso insieme a Swift prima dell'editor dei permessi.
 - Non fatti in T1 (nella spec del piano §5.2 ma non in quella del round): `@file` dal compositore e
   file affiancato (T4, con l'albero dei file).
+
+- Non fatti in T2: nessuna contropressione PTY → WebView (un programma che scrive senza sosta riempie
+  la coda del Channel; xterm regge decine di MB/s, ma non c'è un tetto); il locale predefinito dei
+  terminali viene da `LC_ALL`/`LANG` (lanciata dal Finder l'app non li ha → `en_US.UTF-8`, mentre
+  Swift usa `Locale.current`); se il WebView si ricarica, un terminale vivo perde la vista e
+  **Riapri** riavvia il processo (non si riattacca). Attenzioni persistenti da campanella e silenzio:
+  T3 (qui solo l'evento `terminal-activity`).
+- Diff e controlli di una Sessione eseguono `git` nel worktree, quindi con la sua configurazione
+  (il file `.git` del worktree decide la cartella git: `core.fsmonitor`, filtri e `textconv` possono
+  eseguire comandi). Una revisione automatica l'ha segnalato. Non è un confine che regge: l'agente
+  gira senza sandbox, con i permessi dell'utente, e può già scrivere `.git/config` del repo
+  principale o qualunque altro file. Come Swift. Da rivedere se in futuro gli agenti delle Sessioni
+  gireranno in una sandbox (allora: `GIT_DIR`/`GIT_WORK_TREE` ricavati dal repo e
+  `-c core.fsmonitor=false`).
+- Claude nelle Sessioni parte, come in Swift (`AgentProvider.swift`), con `--permission-mode
+  acceptEdits --allowedTools "Bash Edit Write Read Glob Grep"`: `Bash` senza restrizioni è
+  pre-approvato. Segnalato dalla revisione automatica; lasciato per parità, da decidere insieme
+  all'app Swift (regole `Bash(...)` circoscritte, o avviso rosso per un `Bash` nudo in
+  `--allowedTools`). Gli agenti delle Sessioni, come i terminali, non ereditano le variabili di una
+  sessione di Claude Code da cui Cortex è stato lanciato (`CLAUDECODE`, …): Swift sì.
+
+## Scostamenti dalla spec T2
+
+- `open_terminal` riceve anche `cols`, `rows` (la griglia vera della vista: il programma parte già
+  della dimensione giusta, come vuole il renderer di Claude) e `force` (conferma del lock); restituisce
+  il `TerminalInfo` intero. `reopen_terminal` riceve gli stessi argomenti e un nuovo Channel.
+- Comandi in più: `terminal_settings`/`set_terminal_settings` (Impostazioni › Terminale),
+  `attach_session_log` (riaprire il riquadro di una Sessione), `stop_session` («Ferma l'agente»),
+  `smoke_terminal_report`/`smoke_session_report` (solo debug). Evento in più `terminals-changed`.
+- `TERM_PROGRAM=Cortex` come chiede la spec (Swift non lo imposta).
+- Lo slug non traslittera le scritture non latine (Swift usa `applyingTransform(.toLatin)`): un titolo
+  in cirillico o in cinese dà `sessione` (lo stesso ripiego di Swift per uno slug vuoto).
+- `ByteRoundTripTests` non si porta: prova i byte di SwiftTerm, che qui non c'è; il suo equivalente
+  è `pty_carattere_di_4_byte_spezzato_fra_due_letture`.
+- La scheda iniziale del riquadro (Chat) non è ancora modificabile: l'impostazione arriva con le
+  Impostazioni complete.
+- Renderer del terminale e di Claude salvati in `tauri-settings.json` (nell'app Swift non ci sono:
+  vengono dalla spec, §T2 e bot §12.5).
 
 ## Scostamenti dalla spec T1
 

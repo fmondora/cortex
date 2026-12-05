@@ -1,0 +1,28 @@
+[
+  {
+    "kind": "log",
+    "text": "── Cortex · avvio di Agente finto\nagente finto: crea la pagina\n"
+  },
+  {
+    "kind": "finished",
+    "session": {
+      "session": {
+        "id": "20000000-0000-0000-0000-000000000001",
+        "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "title": "Solo worktree",
+        "slug": "solo-worktree",
+        "branch": "cortex/solo-worktree",
+        "baseBranch": "main",
+        "repositoryPath": "/tmp/x y/alfa",
+        "worktreePath": "/tmp/x y/.cortex-worktrees/alfa/solo-worktree",
+        "createdAt": "2026-12-02T08:00:00Z",
+        "status": "waiting"
+      },
+      "agentRunning": false,
+      "busy": false,
+      "missingWorktree": false,
+      "failureLines": [],
+      "diffText": "2 file · +3 −1"
+    }
+  }
+]

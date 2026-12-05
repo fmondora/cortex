@@ -1,0 +1,8 @@
+{
+  "defaultProgram" : "shell",
+  "fontName" : "SF Mono",
+  "fontSize" : 13,
+  "optionAsMeta" : false,
+  "scrollback" : 10000,
+  "shellPath" : ""
+}

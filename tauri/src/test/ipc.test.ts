@@ -2,8 +2,25 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { toCortexError } from '../ipc/client'
-import { isAppSettingsPatch, isBootInfo, isChatEvent, isChatIndex, isConversation, isCortexError, isDataDirInfo, isProjectsLoad, isSmokeReport } from '../ipc/types'
+import { toBytes, toCortexError } from '../ipc/client'
+import {
+  isAgentInfo,
+  isApproveResult,
+  isAppSettingsPatch,
+  isBootInfo,
+  isChatEvent,
+  isChatIndex,
+  isConversation,
+  isCortexError,
+  isDataDirInfo,
+  isProjectsLoad,
+  isSessionDiff,
+  isSessionLogEvent,
+  isSessionsLoad,
+  isSmokeReport,
+  isTerminalSettings,
+  isTerminalsLoad,
+} from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
@@ -59,5 +76,27 @@ describe('esempi IPC condivisi con Rust', () => {
   })
   it('SmokeReport', () => {
     expect(isSmokeReport(sample('smoke-report.json'))).toBe(true)
+  })
+  it('T2: terminali, impostazioni del terminale, agenti', () => {
+    const t = sample('terminals-load.json')
+    expect(isTerminalsLoad(t)).toBe(true)
+    expect(t.terminals[1].status).toEqual({ kind: 'exited', code: 0 })
+    expect(isTerminalsLoad({ ...t, terminals: [{ ...t.terminals[0], status: { kind: 'boh' } }] })).toBe(false)
+    expect(isTerminalSettings(sample('terminal-settings.json'))).toBe(true)
+    const agents = sample('agent-infos.json') as unknown as unknown[]
+    expect(agents.every(isAgentInfo)).toBe(true)
+  })
+  it('T2: Sessioni, diff, log, Approva', () => {
+    expect(isSessionsLoad(sample('sessions-load.json'))).toBe(true)
+    const d = sample('session-diff.json')
+    expect(isSessionDiff(d)).toBe(true)
+    expect(d.text).toBe('2 file · +3 −1')
+    const events = sample('session-log-events.json') as unknown as unknown[]
+    expect(events.every(isSessionLogEvent)).toBe(true)
+    expect(isApproveResult(sample('approve-result.json'))).toBe(true)
+  })
+  it('byte del PTY dal Channel grezzo', () => {
+    expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))
+    expect(toBytes([240, 159, 152, 128])).toEqual(new Uint8Array([240, 159, 152, 128]))
   })
 })

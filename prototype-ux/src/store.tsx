@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as D from './data'
+import { memoryPool, ruleDiff, timeLabel, withName, type BotDraft } from './bots'
 import { recentSeed } from './files'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -8,7 +9,7 @@ export type TerminalMode = 'tab' | 'sidebar'
 export type Layout = 'one' | 'two'
 export type Project = { id: string; name: string }
 
-export type AttentionKind = 'job' | 'bot' | 'proposal' | 'signal' | 'result'
+export type AttentionKind = 'job' | 'bot' | 'proposal' | 'signal' | 'result' | 'memory'
 
 export type Attention = {
   id: string
@@ -66,12 +67,28 @@ interface Store {
   touchChat(id: string, text: string): void
   updateNote(id: string, body: string): void
   setJobStatus(id: string, s: D.JobStatus): void
-  updateBot(id: string, patch: Partial<Pick<D.Bot, 'soul' | 'schedule' | 'mode'>>): void
+  updateBot(id: string, patch: BotPatch): void
+  /** Il foglio «Nuovo bot». */
+  newBotOpen: boolean
+  openNewBot(open: boolean): void
+  createBot(d: BotDraft): void
+  duplicateBot(id: string): void
+  setPaused(id: string, paused: boolean): void
+  setArchived(id: string, archived: boolean): void
+  deleteBot(id: string): void
+  /** «Simula un ricordo»: una voce nuova in MEMORY.md, secondo la modalità della memoria. */
+  simulateMemory(id: string): void
+  resolveMemory(botId: string, memId: string, action: 'approve' | 'discard' | 'undo' | 'remove'): void
+  /** Aggiunge a SOUL.md la regola di un «d'ora in poi …». */
+  applySoulRule(botId: string, rule: string): void
+  setCard(convKey: string, msgId: string, status: D.SoulCard['status']): void
   /** Lo stato unico delle caselle bot ↔ progetto. `on` assente: inverte. */
   toggleBotProject(id: string, project: string, on?: boolean): void
   runBot(id: string): void
   resolveAttention(id: string, action: 'approve' | 'discard'): void
 }
+
+export type BotPatch = Partial<Omit<D.Bot, 'id' | 'feed' | 'memory'>>
 
 const Ctx = createContext<Store | null>(null)
 
@@ -82,6 +99,7 @@ const WAKE_MS = 4000
 const JOB_MS = 6000
 const RECENT_FILES = 6
 const NEW_NAMES = ['orto', 'cantina', 'soffitta', 'biblioteca', 'serra']
+const RUN_MS = [34_000, 52_000, 18_000, 71_000]
 
 export function projectOf(v: D.View, chats: D.ChatMeta[], jobs: D.Job[]): string | undefined {
   switch (v.kind) {
@@ -129,6 +147,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>(D.projects)
   const [layout, setLayout] = useState<Layout>('two')
   const [side2Open, setSide2Open] = useState(true)
+  const [newBotOpen, setNewBotOpen] = useState(false)
 
   // Letture fresche per le azioni simulate, senza rifare le callback a ogni cambio.
   const botsRef = useRef(bots)
@@ -142,6 +161,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const roundRef = useRef(0)
   const projectsRef = useRef(projects)
   projectsRef.current = projects
+  const memSeq = useRef<Record<string, number>>({})
 
   useEffect(() => {
     const el = document.documentElement
@@ -237,12 +257,123 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /* ---------- Bot ---------- */
 
-  const addFeed = useCallback((botId: string, text: string) => {
-    setBots((bs) => bs.map((b) => (b.id === botId ? { ...b, feed: [{ id: uid('feed'), at: Date.now(), text }, ...b.feed] } : b)))
+  const addFeed = useCallback((botId: string, text: string, run?: D.FeedItem['run']) => {
+    setBots((bs) => bs.map((b) => (b.id === botId ? { ...b, feed: [{ id: uid('feed'), at: Date.now(), text, run }, ...b.feed] } : b)))
   }, [])
 
-  const updateBot = useCallback((id: string, patch: Partial<Pick<D.Bot, 'soul' | 'schedule' | 'mode'>>) => {
+  const updateBot = useCallback((id: string, patch: BotPatch) => {
     setBots((bs) => bs.map((b) => (b.id === id ? { ...b, ...patch } : b)))
+  }, [])
+
+  const openNewBot = useCallback((open: boolean) => setNewBotOpen(open), [])
+
+  const createBot = useCallback((d: BotDraft) => {
+    const id = uid('bot')
+    const name = d.name.trim() || 'Senza nome'
+    const bot: D.Bot = {
+      id,
+      name,
+      role: d.role.trim() || 'Un bot nuovo, ancora da raccontare.',
+      soul: withName(d.soul, name),
+      mode: d.mode,
+      platform: d.platform,
+      icon: d.icon,
+      color: d.color,
+      triggers: d.triggers,
+      enabled: { ...d.enabled },
+      memory: [],
+      memoryMode: d.memoryMode,
+      feed: [{ id: uid('feed'), at: Date.now(), text: 'È nato adesso. Ancora nessun giro.' }],
+    }
+    setBots((bs) => [...bs, bot])
+    setMessages((all) => ({ ...all, [`bot:${id}`]: [] }))
+    setNewBotOpen(false)
+    setView({ kind: 'bot', botId: id, tab: 'profile' })
+    setSide2Open(true)
+  }, [])
+
+  // Stessa anima, stessi permessi, stessi trigger. La memoria e il registro ripartono vuoti.
+  const duplicateBot = useCallback((id: string) => {
+    const src = botsRef.current.find((b) => b.id === id)
+    if (!src) return
+    const nid = uid('bot')
+    const copy: D.Bot = {
+      ...src,
+      id: nid,
+      name: `${src.name} (copia)`,
+      enabled: { ...src.enabled },
+      triggers: { chat: src.triggers.chat, times: src.triggers.times.map((t) => ({ ...t, id: uid('tt') })) },
+      memory: [],
+      paused: false,
+      archived: false,
+      feed: [{ id: uid('feed'), at: Date.now(), text: `È nato come copia di **${src.name}**. La memoria non si copia.` }],
+    }
+    setBots((bs) => [...bs, copy])
+    setMessages((all) => ({ ...all, [`bot:${nid}`]: [] }))
+    setView({ kind: 'bot', botId: nid, tab: 'profile' })
+  }, [])
+
+  const setPaused = useCallback(
+    (id: string, paused: boolean) => {
+      updateBot(id, { paused })
+      addFeed(id, paused ? 'In pausa: niente sveglia e niente giri finché non lo riprendi.' : 'Ripreso: la sveglia e i giri ripartono.')
+    },
+    [updateBot, addFeed],
+  )
+
+  const setArchived = useCallback(
+    (id: string, archived: boolean) => {
+      updateBot(id, { archived })
+      addFeed(id, archived ? 'Archiviato: non compare più nella barra e non gira.' : 'Ripristinato dall\'archivio.')
+    },
+    [updateBot, addFeed],
+  )
+
+  const deleteBot = useCallback((id: string) => {
+    setBots((bs) => bs.filter((b) => b.id !== id))
+    setBotAtt((as) => as.filter((a) => a.botId !== id))
+    setMessages((all) => {
+      const rest = { ...all }
+      delete rest[`bot:${id}`]
+      return rest
+    })
+    setView((v) => (v.kind === 'bot' && v.botId === id ? { kind: 'attention' } : v))
+  }, [])
+
+  const simulateMemory = useCallback((id: string) => {
+    const bot = botsRef.current.find((b) => b.id === id)
+    if (!bot) return
+    const pool = memoryPool[id] ?? memoryPool.default
+    const n = memSeq.current[id] ?? 0
+    memSeq.current[id] = n + 1
+    const text = pool[n % pool.length]
+    const propose = bot.memoryMode === 'propose'
+    const entry: D.MemoryEntry = { id: uid('mem'), at: Date.now(), text, status: propose ? 'pending' : 'ok', undo: !propose }
+    setBots((bs) => bs.map((b) => (b.id === id ? { ...b, memory: [...b.memory, entry] } : b)))
+  }, [])
+
+  const resolveMemory = useCallback((botId: string, memId: string, action: 'approve' | 'discard' | 'undo' | 'remove') => {
+    setBots((bs) =>
+      bs.map((b) => {
+        if (b.id !== botId) return b
+        const memory =
+          action === 'approve'
+            ? b.memory.map((m) => (m.id === memId ? { ...m, status: 'ok' as const, undo: false } : m))
+            : b.memory.filter((m) => m.id !== memId)
+        return { ...b, memory }
+      }),
+    )
+  }, [])
+
+  const applySoulRule = useCallback((botId: string, rule: string) => {
+    setBots((bs) => bs.map((b) => (b.id === botId ? { ...b, soul: ruleDiff(b.soul, rule).next } : b)))
+  }, [])
+
+  const setCard = useCallback((convKey: string, msgId: string, status: D.SoulCard['status']) => {
+    setMessages((all) => ({
+      ...all,
+      [convKey]: (all[convKey] ?? []).map((m) => (m.id === msgId && m.card ? { ...m, card: { ...m.card, status } } : m)),
+    }))
   }, [])
 
   const toggleBotProject = useCallback((id: string, project: string, on?: boolean) => {
@@ -252,7 +383,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const toggleSide2 = useCallback((open?: boolean) => setSide2Open((o) => open ?? !o), [])
 
   // Il lavoro di un bot gira qualche secondo, poi diventa «da rivedere» con un diff finto.
-  const startJob = useCallback((project: string, draft: D.JobDraft, by: string) => {
+  // `apply`: con «Accesso completo» il Lavoro si applica da solo, senza passare dalla revisione.
+  const startJob = useCallback((project: string, draft: D.JobDraft, by: string, apply = false) => {
     const id = uid(`${project}-j`)
     setJobs((js) => [
       ...js,
@@ -271,7 +403,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setJobs((js) =>
         js.map((j) =>
           j.id === id && j.status === 'running'
-            ? { ...j, status: 'ready', when: 'finito adesso', steps: j.steps?.map((st) => ({ ...st, done: true })), diff: D.botDiff(draft) }
+            ? { ...j, status: apply ? 'approved' : 'ready', when: apply ? 'applicato da solo' : 'finito adesso', steps: j.steps?.map((st) => ({ ...st, done: true })), diff: D.botDiff(draft) }
             : j,
         ),
       )
@@ -279,32 +411,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return id
   }, [])
 
-  // Un giro fatto a mano: legge gli interruttori così come sono adesso.
+  // Un giro fatto a mano: legge gli interruttori così come sono adesso. In pausa non parte.
   const runBot = useCallback(
     (botId: string) => {
       const bot = botsRef.current.find((b) => b.id === botId)
       if (!bot) return
+      const ms = RUN_MS[roundRef.current % RUN_MS.length]
+      if (bot.paused || bot.archived)
+        return addFeed(botId, `${bot.archived ? 'È archiviato' : 'È in pausa'}: il giro non è partito.`, { trigger: 'a mano', outcome: 'non partito', ms: 0 })
       const all = projectsRef.current
       const on = all.filter((p) => bot.enabled[p.id]).map((p) => p.id)
       const off = all.filter((p) => !bot.enabled[p.id]).map((p) => p.id)
       const seen = `Ha controllato ${all.length} progetti.`
       const offList = off.length > 1 ? `${off.slice(0, -1).join(', ')} e ${off.at(-1)}` : off[0]
       const offNote = off.length ? ` Ha visto anche ${offList}, ma lì non ha il permesso: non ha toccato niente.` : ''
-      if (on.length === 0) return addFeed(botId, `${seen} Nessun progetto abilitato: ha solo guardato.`)
+      if (on.length === 0)
+        return addFeed(botId, `${seen} Nessun progetto abilitato: ha solo guardato.`, { trigger: 'a mano', outcome: 'solo guardato', ms })
       const project = on[roundRef.current % on.length]
       const draft = D.roundDrafts[roundRef.current % D.roundDrafts.length]
       roundRef.current++
       const base = { id: uid('att'), botId, project, at: Date.now(), status: 'open' as const }
-      if (bot.mode === 'accept') {
-        const jobId = startJob(project, draft, bot.name)
-        setBotAtt((as) => [
-          { ...base, kind: 'result', title: `${bot.name} ha aperto un Lavoro`, detail: `«${draft.title}»: rivedilo quando è pronto.`, jobId },
-          ...as,
-        ])
-        addFeed(botId, `${seen} Ha aperto un Lavoro su **${project}**: «${draft.title}».${offNote}`)
-      } else {
+      const run = { trigger: 'a mano', project, ms, attId: base.id }
+      if (bot.mode === 'ask') {
         setBotAtt((as) => [{ ...base, kind: 'proposal', title: `${bot.name} propone un Lavoro`, detail: `«${draft.title}»`, draft }, ...as])
-        addFeed(botId, `${seen} Su **${project}** ti propone «${draft.title}».${offNote}`)
+        addFeed(botId, `${seen} Su **${project}** ti propone «${draft.title}».${offNote}`, { ...run, outcome: 'proposta' })
+      } else {
+        const full = bot.mode === 'full'
+        const jobId = startJob(project, draft, bot.name, full)
+        const title = full ? `${bot.name} ha applicato un Lavoro senza chiederti` : `${bot.name} ha aperto un Lavoro`
+        const detail = full ? `«${draft.title}»: già applicato, puoi solo rileggerlo.` : `«${draft.title}»: rivedilo quando è pronto.`
+        setBotAtt((as) => [{ ...base, kind: 'result', title, detail, jobId }, ...as])
+        const how = bot.mode === 'auto' ? ' Le richieste a basso rischio le ha approvate il controllo automatico.' : ''
+        addFeed(
+          botId,
+          `${seen} ${full ? 'Ha applicato' : 'Ha aperto'} un Lavoro su **${project}**: «${draft.title}».${how}${offNote}`,
+          { ...run, jobId, outcome: full ? 'applicato da solo' : 'Lavoro aperto' },
+        )
       }
     },
     [addFeed, startJob],
@@ -316,8 +458,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(() => {
       const w = D.wakeDemo
       const bot = botsRef.current.find((b) => b.id === w.botId)
-      const name = bot?.name ?? 'Il bot'
+      if (!bot) return
+      const name = bot.name
       const now = Date.now()
+      const first = bot.triggers.times[0]
+      const trigger = first ? `sveglia · ${timeLabel(first).replace(/^.* alle /, '')}` : 'sveglia della demo'
+      // Un bot in pausa (o archiviato) non si sveglia: lo dice nel registro e basta.
+      if (bot.paused || bot.archived)
+        return addFeed(w.botId, `${bot.archived ? 'È archiviato' : 'Era in pausa'}: la sveglia non è partita.`, { trigger, outcome: 'non partito', ms: 0 })
       const items: BotAttention[] = []
       const parts: string[] = []
       for (const [id, x] of [['wake-proposal', w.proposal], ['wake-signal', w.signal]] as const) {
@@ -333,8 +481,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           parts.push(`su **${x.project}** ha visto qualcosa, ma lì non ha il permesso: te l'ha solo segnalato`)
         }
       }
-      setBotAtt((as) => [...items.reverse(), ...as])
-      addFeed(w.botId, `Si è svegliato e ha controllato ${projectsRef.current.length} progetti: ${parts.join('; ')}.`)
+      const ordered = [...items].reverse()
+      setBotAtt((as) => [...ordered, ...as])
+      const proposals = items.filter((x) => x.kind === 'proposal').length
+      addFeed(w.botId, `Si è svegliato e ha controllato ${projectsRef.current.length} progetti: ${parts.join('; ')}.`, {
+        trigger,
+        project: `${w.proposal.project}, ${w.signal.project}`,
+        outcome: proposals === 2 ? '2 proposte' : proposals === 1 ? 'proposta e segnalazione' : '2 segnalazioni',
+        ms: 47_000,
+        attId: items[0]?.id,
+      })
     }, WAKE_MS)
     return () => clearTimeout(t)
   }, [addFeed])
@@ -352,6 +508,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const resolveAttention = useCallback(
     (id: string, action: 'approve' | 'discard') => {
+      if (id.startsWith('mem:')) {
+        const [, botId, memId] = id.split(':')
+        return resolveMemory(botId, memId, action)
+      }
       const a = botAttRef.current.find((x) => x.id === id)
       if (!a || a.status !== 'open') return
       const bot = botsRef.current.find((b) => b.id === a.botId)
@@ -378,13 +538,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [addFeed, startJob, setJobStatus],
+    [addFeed, startJob, setJobStatus, resolveMemory],
   )
 
   const attentions = useMemo(() => {
     const out: Attention[] = []
+    const alive = new Set(bots.map((b) => b.id))
     for (const a of botAtt) {
-      if (a.status !== 'open') continue
+      if (a.status !== 'open' || !alive.has(a.botId)) continue
       out.push({
         id: a.id,
         kind: a.kind,
@@ -406,8 +567,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         project: j.project,
         target: { kind: 'job', jobId: j.id },
       })
+    // Una voce di memoria proposta aspetta il tuo sì: anche questa è un'Attenzione.
+    for (const b of bots)
+      for (const m of b.memory)
+        if (m.status === 'pending')
+          out.push({
+            id: `mem:${b.id}:${m.id}`,
+            kind: 'memory',
+            title: `${b.name} vuole ricordare una cosa`,
+            detail: `«${m.text}»`,
+            botId: b.id,
+            at: m.at,
+            target: { kind: 'bot', botId: b.id, tab: 'profile' },
+          })
     const rev = messages['bot:revisore'] ?? []
-    if (rev.at(-1)?.role === 'assistant' && rev.length === 1)
+    if (alive.has('revisore') && rev.at(-1)?.role === 'assistant' && rev.length === 1)
       out.push({
         id: 'a2',
         kind: 'bot',
@@ -417,7 +591,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         target: { kind: 'bot', botId: 'revisore', tab: 'chat' },
       })
     return out
-  }, [botAtt, jobs, messages])
+  }, [botAtt, bots, jobs, messages])
 
   const value = useMemo<Store>(
     () => ({
@@ -452,11 +626,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toggleBotProject,
       runBot,
       resolveAttention,
+      newBotOpen,
+      openNewBot,
+      createBot,
+      duplicateBot,
+      setPaused,
+      setArchived,
+      deleteBot,
+      simulateMemory,
+      resolveMemory,
+      applySoulRule,
+      setCard,
     }),
     [
       chats, notes, jobs, bots, messages, view, expanded, terminalMode, theme, attentions, recentFiles,
       projects, layout, side2Open, toggleSide2, addProject, go, toggleProject, openProject, setTerminalMode, appendMessage, newChat, touchChat,
-      updateNote, setJobStatus, updateBot, toggleBotProject, runBot, resolveAttention,
+      updateNote, setJobStatus, updateBot, toggleBotProject, runBot, resolveAttention, newBotOpen, openNewBot, createBot,
+      duplicateBot, setPaused, setArchived, deleteBot, simulateMemory, resolveMemory, applySoulRule, setCard,
     ],
   )
 

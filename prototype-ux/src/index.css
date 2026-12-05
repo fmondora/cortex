@@ -75,6 +75,16 @@
   }
 }
 
+/* Colori dei bot: uno per bot, leggibili in chiaro e in scuro (color-scheme segue il tema). */
+:root {
+  --bot-indigo: light-dark(#5250cc, #a5a4ff);
+  --bot-teal: light-dark(#0f766e, #5fd8c8);
+  --bot-amber: light-dark(#b45309, #f5c062);
+  --bot-pink: light-dark(#be185d, #f5a3cb);
+  --bot-green: light-dark(#15803d, #86e0a6);
+  --bot-slate: light-dark(#57534e, #d0ccc6);
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-side: var(--side);
@@ -196,6 +206,14 @@ input:focus-visible {
 }
 .palette-enter {
   animation: palette-enter 140ms ease-out both;
+}
+/* Il foglio «Nuovo bot» entra da destra. */
+@keyframes sheet-enter {
+  from { opacity: 0.4; transform: translateX(32px); }
+  to { opacity: 1; transform: none; }
+}
+.sheet-enter {
+  animation: sheet-enter 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 @keyframes backdrop-enter {
   from { opacity: 0; }

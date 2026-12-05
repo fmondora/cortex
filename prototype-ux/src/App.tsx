@@ -6,6 +6,7 @@ import { Rail, Side2 } from './components/TwoColumns'
 import { ChatView } from './components/ChatView'
 import { FilesBrowser, FileView, QuickOpen } from './components/Files'
 import { AttentionView, BotView, JobView, TerminalView } from './components/Views'
+import { NewBotSheet } from './components/Bots'
 
 // Chiave della vista: cambiare scheda Chat/Terminale o aprire uno split non rimonta la chat.
 function viewKey(v: D.View) {
@@ -28,7 +29,7 @@ function viewKey(v: D.View) {
 }
 
 export function App() {
-  const { view, chats, layout, toggleSide2 } = useStore()
+  const { view, chats, layout, toggleSide2, newBotOpen } = useStore()
   const chatProject = view.kind === 'chat' ? chats.find((c) => c.id === view.chatId)?.project : undefined
 
   // ⌘B (o Ctrl+B) apre e chiude la seconda barra, anche mentre si scrive.
@@ -82,6 +83,7 @@ export function App() {
         </div>
       </main>
       <QuickOpen />
+      {newBotOpen && <NewBotSheet />}
     </div>
   )
 }

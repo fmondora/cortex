@@ -1,20 +1,36 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  Bell,
   Bot as BotIcon,
+  Brain,
   Check,
   ChevronRight,
   CircleDashed,
-  Eye,
-  FlaskConical,
   GitPullRequestArrow,
   Lightbulb,
   Lock,
   MessageCircleQuestion,
   Play,
   Undo2,
+  Wand2,
   X,
 } from 'lucide-react'
 import * as D from '../data'
+import { duration, ruleDiff, ruleFrom } from '../bots'
+import {
+  BotActions,
+  BotGlyph,
+  Field,
+  Inline,
+  LookPicker,
+  MemorySection,
+  PermissionPicker,
+  PlatformPicker,
+  SoulCardView,
+  SoulEditor,
+  StatusBanner,
+  TriggerEditor,
+} from './Bots'
 import { useStore, type Attention, type AttentionKind } from '../store'
 import { Conversation } from './Conversation'
 import { Markdown } from './Markdown'
@@ -241,6 +257,7 @@ const ATT_ICON: Record<AttentionKind, typeof BotIcon> = {
   proposal: Lightbulb,
   signal: Lock,
   result: GitPullRequestArrow,
+  memory: Brain,
 }
 
 export function AttentionView() {
@@ -273,7 +290,7 @@ export function AttentionView() {
 function AttentionCard({ a }: { a: Attention }) {
   const s = useStore()
   const Icon = ATT_ICON[a.kind]
-  const actionable = a.kind === 'proposal' || a.kind === 'signal' || a.kind === 'result'
+  const actionable = a.kind === 'proposal' || a.kind === 'signal' || a.kind === 'result' || a.kind === 'memory'
   const bot = s.bots.find((b) => b.id === a.botId)
   const body = (
     <>
@@ -347,46 +364,39 @@ function AttentionCard({ a }: { a: Attention }) {
 
 /* ---------- Bot ---------- */
 
-const BOT_ICON: Record<string, typeof BotIcon> = { tester: FlaskConical, revisore: Eye }
-
-/** Solo il grassetto: basta per le righe del feed. */
-function Inline({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/(\*\*[^*]+\*\*)/).map((part, i) =>
-        part.startsWith('**') ? (
-          <strong key={i} className="font-semibold">
-            {part.slice(2, -2)}
-          </strong>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  )
-}
-
 type BotTab = 'profile' | 'activity' | 'chat'
 
 export function BotView({ botId, tab }: { botId: string; tab?: BotTab }) {
   const s = useStore()
   const bot = s.bots.find((b) => b.id === botId)
   if (!bot) return null
-  const Icon = BOT_ICON[bot.id] ?? BotIcon
   // Con una colonna l'Attività sta in fondo al Profilo, come prima; con due ha una scheda sua.
   const two = s.layout === 'two'
   const active: BotTab = tab === 'activity' && !two ? 'profile' : (tab ?? 'profile')
+  const convKey = `bot:${bot.id}`
   const intro = (
-    <div className="mb-12 flex items-center gap-4">
-      <span className="grid size-12 place-items-center rounded-2xl bg-hover">
-        <Icon className="size-5 text-accent" aria-hidden />
-      </span>
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-tight">{bot.name}</h1>
+    <div className="mb-10 flex items-center gap-4">
+      <BotGlyph icon={bot.icon} color={bot.color} size="lg" className={bot.paused || bot.archived ? 'opacity-60' : ''} />
+      <div className="min-w-0">
+        <h1 className="flex items-center gap-2 text-[22px] font-semibold tracking-tight">
+          {bot.name}
+          {(bot.paused || bot.archived) && (
+            <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-muted">{bot.archived ? 'archiviato' : 'in pausa'}</span>
+          )}
+        </h1>
         <p className="text-[15px] leading-6 text-muted">{bot.role}</p>
       </div>
     </div>
   )
+  // «D'ora in poi …»: invece della risposta di repertorio, una proposta di modifica a SOUL.md.
+  const respond = (text: string): D.Reply | null => {
+    const rule = ruleFrom(text)
+    if (!rule) return null
+    return {
+      text: "Capito. Ecco come cambierei il mio **SOUL.md**: una regola in più, il resto resta com'è. Se va bene, Applica: vale da subito.",
+      card: { kind: 'soul', botId: bot.id, rule, lines: ruleDiff(bot.soul, rule).lines, status: 'open' },
+    }
+  }
   return (
     <div className="flex h-full flex-col">
       <PageHeader
@@ -410,17 +420,24 @@ export function BotView({ botId, tab }: { botId: string; tab?: BotTab }) {
         <div className={`absolute inset-0 ${active === 'chat' ? 'view-enter' : 'hidden'}`}>
           <Conversation
             key={bot.id}
-            convKey={`bot:${bot.id}`}
-            replies={D.botReplies[bot.id] ?? D.chatReplies}
-            placeholder={`Rispondi a ${bot.name}…`}
-            footer={<p className="text-center text-[12.5px] text-muted">{bot.name} risponde con testi finti</p>}
+            convKey={convKey}
+            replies={D.botReplies[bot.id] ?? D.botReplies.default}
+            placeholder={`Scrivi a ${bot.name}… (prova «d'ora in poi …»)`}
+            footer={
+              <p className="text-center text-[12.5px] text-muted">
+                {bot.name} risponde con testi finti · «d'ora in poi …» propone una modifica al suo SOUL.md
+              </p>
+            }
             intro={intro}
+            respond={respond}
+            renderCard={(m) => <SoulCardView convKey={convKey} m={m} />}
           />
         </div>
         {active !== 'chat' && (
           <div key={active} className="view-enter absolute inset-0 overflow-y-auto">
             <div className="mx-auto w-full max-w-[720px] px-8 pt-8 pb-24">
               {intro}
+              <StatusBanner bot={bot} />
               {active === 'activity' ? <BotActivity bot={bot} /> : <BotProfile bot={bot} withActivity={!two} />}
             </div>
           </div>
@@ -432,57 +449,25 @@ export function BotView({ botId, tab }: { botId: string; tab?: BotTab }) {
 
 function BotProfile({ bot, withActivity }: { bot: D.Bot; withActivity: boolean }) {
   const s = useStore()
-  const soulRef = useRef<HTMLTextAreaElement>(null)
-  useLayoutEffect(() => {
-    const t = soulRef.current
-    if (!t) return
-    t.style.height = '0px'
-    t.style.height = `${t.scrollHeight}px`
-  }, [bot.soul])
-
   return (
-    <div className="space-y-12">
-      <Section title="Soul" hint="Personalità e obiettivo. Si modifica qui; resta solo in memoria.">
-        <textarea
-          ref={soulRef}
-          value={bot.soul}
-          aria-label={`Soul di ${bot.name}`}
-          onChange={(e) => s.updateBot(bot.id, { soul: e.target.value })}
-          spellCheck
-          className="block w-full resize-none overflow-hidden rounded-2xl border border-transparent bg-transparent px-4 py-3 -mx-4 text-[16.5px] leading-7 transition-colors duration-150 hover:border-line focus:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))] focus:bg-panel focus:outline-none"
-        />
+    <div className="space-y-14">
+      <BotActions bot={bot} />
+
+      <Section title="SOUL.md" hint="Personalità, compiti, limiti. Si corregge qui o dalla chat con «d'ora in poi …».">
+        <SoulEditor value={bot.soul} onChange={(v) => s.updateBot(bot.id, { soul: v })} label={`SOUL.md di ${bot.name}`} />
       </Section>
 
-      <div className="grid gap-10 sm:grid-cols-2">
-        <Section title="Pianificazione">
-          <select
-            value={bot.schedule}
-            aria-label={`Quando si sveglia ${bot.name}`}
-            onChange={(e) => s.updateBot(bot.id, { schedule: e.target.value })}
-            className="w-full rounded-xl border border-line bg-panel px-3 py-2 text-[15px] focus:outline-none focus-visible:border-[var(--ring)]"
-          >
-            {D.scheduleOptions.map((o) => (
-              <option key={o} value={o}>
-                {o.charAt(0).toUpperCase() + o.slice(1)}
-              </option>
-            ))}
-          </select>
-        </Section>
-        <Section title="Permesso">
-          <Segmented<D.BotMode>
-            label={`Modalità di permesso di ${bot.name}`}
-            value={bot.mode}
-            onChange={(m) => s.updateBot(bot.id, { mode: m })}
-            options={[
-              { value: 'ask', label: 'Chiedi' },
-              { value: 'accept', label: 'Accetta modifiche' },
-            ]}
-          />
-          <p key={bot.mode} className="fade-in mt-2.5 text-[13.5px] leading-6 text-muted">
-            {bot.mode === 'ask' ? 'Propone e aspetta il tuo sì in Attenzioni.' : 'Apre i Lavori da solo sui progetti abilitati; tu rivedi il diff.'}
-          </p>
-        </Section>
-      </div>
+      <Section title="Memoria" hint="Quello che ha imparato dai giri. Non è l'anima: sono fatti piccoli, che si possono togliere.">
+        <MemorySection bot={bot} />
+      </Section>
+
+      <Section title="Trigger" hint="Quando parte da solo. In pausa non parte niente.">
+        <TriggerEditor value={bot.triggers} onChange={(t) => s.updateBot(bot.id, { triggers: t })} />
+      </Section>
+
+      <Section title="Permesso" hint="Quanto può fare senza chiederti, sui progetti abilitati.">
+        <PermissionPicker value={bot.mode} onChange={(m) => s.updateBot(bot.id, { mode: m })} />
+      </Section>
 
       <Section
         title="Progetti abilitati"
@@ -497,43 +482,175 @@ function BotProfile({ bot, withActivity }: { bot: D.Bot; withActivity: boolean }
         </ul>
       </Section>
 
+      <Section title="Piattaforma">
+        <PlatformPicker value={bot.platform} onChange={(p) => s.updateBot(bot.id, { platform: p })} />
+      </Section>
+
+      <Section title="Nome e aspetto">
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-[1fr_2fr]">
+            <Field label="Nome">
+              <input
+                value={bot.name}
+                onChange={(e) => s.updateBot(bot.id, { name: e.target.value })}
+                onBlur={(e) => !e.target.value.trim() && s.updateBot(bot.id, { name: 'Senza nome' })}
+                className={fieldCls}
+              />
+            </Field>
+            <Field label="Cosa fa, in una riga">
+              <input value={bot.role} onChange={(e) => s.updateBot(bot.id, { role: e.target.value })} className={fieldCls} />
+            </Field>
+          </div>
+          <LookPicker icon={bot.icon} color={bot.color} onChange={(p) => s.updateBot(bot.id, p)} />
+        </div>
+      </Section>
+
       {withActivity && <BotActivity bot={bot} />}
     </div>
   )
 }
 
+const fieldCls =
+  'w-full rounded-xl border border-line bg-panel px-3.5 py-2.5 text-[15px] transition-colors duration-150 focus:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))] focus:outline-none'
+
 export function BotActivity({ bot }: { bot: D.Bot }) {
   const s = useStore()
   const on = s.projects.filter((p) => bot.enabled[p.id]).map((p) => p.name)
+  const stopped = bot.paused || bot.archived
+  const openAtt = new Set(s.attentions.map((a) => a.id))
   return (
     <div className="space-y-12">
       <Section
-        title="Attività"
-        hint={on.length ? `Un giro agisce solo su: ${on.join(', ')}. Gli altri li guarda e basta.` : 'Nessun progetto spuntato: un giro guarda e basta.'}
+        title="Registro dei giri"
+        hint={
+          stopped
+            ? `${bot.archived ? 'Archiviato' : 'In pausa'}: «Fai un giro adesso» non parte. ${bot.archived ? 'Ripristinalo' : 'Riprendilo'} per farlo girare.`
+            : on.length
+              ? `Un giro agisce solo su: ${on.join(', ')}. Gli altri li guarda e basta.`
+              : 'Nessun progetto spuntato: un giro guarda e basta.'
+        }
         action={
-          <button
-            type="button"
-            onClick={() => s.runBot(bot.id)}
-            className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
-          >
-            <Play className="size-3.5" aria-hidden /> Fai un giro adesso
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => s.simulateMemory(bot.id)}
+              title={bot.memoryMode === 'propose' ? 'Nasce una voce in attesa, e un\'Attenzione' : 'Nasce una voce già scritta, che puoi annullare'}
+              className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+            >
+              <Wand2 className="size-3.5" aria-hidden /> Simula un ricordo
+            </button>
+            <button
+              type="button"
+              onClick={() => s.runBot(bot.id)}
+              disabled={stopped}
+              title={stopped ? `${bot.name} è ${bot.archived ? 'archiviato' : 'in pausa'}` : undefined}
+              className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40"
+            >
+              <Play className="size-3.5" aria-hidden /> Fai un giro adesso
+            </button>
+          </div>
         }
       >
-        <ol className="relative space-y-5 border-l border-line pl-6" aria-live="polite">
+        <MemoryNudge bot={bot} />
+        <ol className="relative space-y-6 border-l border-line pl-6" aria-live="polite">
           {bot.feed.map((f) => (
             <li key={f.id} className="item-enter relative">
-              <span className="absolute top-2 -left-[27.5px] size-2 rounded-full bg-accent ring-4 ring-[var(--bg)]" aria-hidden />
-              <span className="block text-[12.5px] text-muted tabular-nums">{D.clock(f.at)}</span>
-              <span className="mt-0.5 block text-[15px] leading-7">
+              <span
+                className={`absolute top-2 -left-[27.5px] size-2 rounded-full ring-4 ring-[var(--bg)] ${f.run ? 'bg-accent' : 'bg-muted/50'}`}
+                aria-hidden
+              />
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted tabular-nums">
+                <span>{D.clock(f.at)}</span>
+                {f.run && (
+                  <>
+                    <Chip>{f.run.trigger}</Chip>
+                    {f.run.project && <span>· {f.run.project}</span>}
+                    <span>·</span>
+                    <Chip strong>{f.run.outcome}</Chip>
+                    {f.run.ms > 0 && <span>· {duration(f.run.ms)}</span>}
+                  </>
+                )}
+              </span>
+              <span className="mt-1 block text-[15px] leading-7">
                 <Inline text={f.text} />
               </span>
+              {f.run && (f.run.jobId || f.run.attId) && (
+                <span className="mt-1 flex flex-wrap gap-1">
+                  {f.run.jobId && s.jobs.some((j) => j.id === f.run!.jobId) && (
+                    <button
+                      type="button"
+                      onClick={() => s.go({ kind: 'job', jobId: f.run!.jobId! })}
+                      className="-ml-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[13px] text-accent transition-colors duration-150 hover:bg-hover"
+                    >
+                      <GitPullRequestArrow className="size-3.5" aria-hidden /> Apri il Lavoro
+                    </button>
+                  )}
+                  {f.run.attId &&
+                    (openAtt.has(f.run.attId) ? (
+                      <button
+                        type="button"
+                        onClick={() => s.go({ kind: 'attention' })}
+                        className="-ml-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[13px] text-accent transition-colors duration-150 hover:bg-hover"
+                      >
+                        <Bell className="size-3.5" aria-hidden /> Vedi in Attenzioni
+                      </button>
+                    ) : (
+                      <span className="px-0.5 text-[12.5px] text-muted">attenzione chiusa</span>
+                    ))}
+                </span>
+              )}
             </li>
           ))}
         </ol>
       </Section>
     </div>
   )
+}
+
+/** Dopo «Simula un ricordo» in Attività: dice dove è finita la voce, senza obbligare ad andare nel Profilo. */
+function MemoryNudge({ bot }: { bot: D.Bot }) {
+  const s = useStore()
+  const last = bot.memory.at(-1)
+  if (!last || (last.status !== 'pending' && !last.undo) || Date.now() - last.at > 60_000) return null
+  return (
+    <div key={last.id} className="item-enter mb-6 flex items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-[14px]">
+      <Brain className="size-4 shrink-0 text-accent" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12.5px] text-muted">{last.status === 'pending' ? 'Ricordo in attesa del tuo sì · anche in Attenzioni' : 'Ricordo scritto da solo in MEMORY.md'}</span>
+        <Inline text={last.text} />
+      </span>
+      {last.status === 'pending' ? (
+        <>
+          <button
+            type="button"
+            onClick={() => s.resolveMemory(bot.id, last.id, 'discard')}
+            className="rounded-full px-2.5 py-1 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+          >
+            Scarta
+          </button>
+          <button
+            type="button"
+            onClick={() => s.resolveMemory(bot.id, last.id, 'approve')}
+            className="rounded-full bg-accent px-3 py-1 text-[13px] font-medium text-on-accent transition-opacity duration-150 hover:opacity-90"
+          >
+            Approva
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => s.resolveMemory(bot.id, last.id, 'undo')}
+          className="flex items-center gap-1 rounded-full px-2.5 py-1 text-[13px] transition-colors duration-150 hover:bg-hover"
+        >
+          <Undo2 className="size-3.5" aria-hidden /> Annulla
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Chip({ children, strong }: { children: ReactNode; strong?: boolean }) {
+  return <span className={`rounded-full px-2 py-px text-[12px] ${strong ? 'bg-active text-fg' : 'bg-hover'}`}>{children}</span>
 }
 
 function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {

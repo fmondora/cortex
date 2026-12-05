@@ -1,8 +1,10 @@
 // Dati interamente di fantasia. I nomi dei progetti sono solo etichette.
 
 export type ToolCall = { name: string; target: string }
-export type Message = { id: string; role: 'user' | 'assistant'; text: string; tools?: ToolCall[] }
-export type Reply = { text: string; tools?: ToolCall[] }
+/** La scheda «proposta per SOUL.md» che un bot allega alla risposta a un «d'ora in poi …». */
+export type SoulCard = { kind: 'soul'; botId: string; rule: string; lines: DiffLine[]; status: 'open' | 'applied' | 'discarded' }
+export type Message = { id: string; role: 'user' | 'assistant'; text: string; tools?: ToolCall[]; card?: SoulCard }
+export type Reply = { text: string; tools?: ToolCall[]; card?: SoulCard }
 export type ChatMeta = { id: string; project: string; title: string; lastActive: string }
 /** Una nota è un file `.md` del progetto: `path` la colloca nell'albero dei File. */
 export type Note = { id: string; project: string; path: string; title: string; body: string }
@@ -20,18 +22,39 @@ export type Job = {
   diff?: DiffFile[]
   by?: string
 }
-export type BotMode = 'ask' | 'accept'
-export type FeedItem = { id: string; at: number; text: string }
+/** Le quattro modalità di permesso (come in Orca): Chiedi, Accetta modifiche, Approva per me, Accesso completo. */
+export type BotMode = 'ask' | 'accept' | 'auto' | 'full'
+export type Platform = 'claude' | 'codex' | 'qwen' | 'grok'
+export type MemoryMode = 'auto' | 'propose'
+/** Una riga del registro dei giri. Senza `run` è un evento (hai approvato, hai scartato…). */
+export type FeedItem = {
+  id: string
+  at: number
+  text: string
+  run?: { trigger: string; project?: string; outcome: string; ms: number; jobId?: string; attId?: string }
+}
+export type TimeTrigger = { id: string; days: string; at: string }
+export type Triggers = { chat: boolean; times: TimeTrigger[] }
+/** Una voce di MEMORY.md. `pending`: proposta, aspetta il tuo sì. `undo`: scritta da sola, si può annullare. */
+export type MemoryEntry = { id: string; at: number; text: string; status: 'ok' | 'pending'; undo?: boolean }
 export type Bot = {
   id: string
   name: string
   role: string
+  /** Il contenuto di SOUL.md (markdown). */
   soul: string
-  schedule: string
   mode: BotMode
+  platform: Platform
+  icon: string
+  color: string
+  triggers: Triggers
   /** Progetti su cui può agire. Un progetto assente vale «spento». */
   enabled: Record<string, boolean>
   feed: FeedItem[]
+  memory: MemoryEntry[]
+  memoryMode: MemoryMode
+  paused?: boolean
+  archived?: boolean
 }
 export type JobDraft = { title: string; summary: string; steps: string[] }
 
@@ -105,38 +128,106 @@ export function titleFrom(text: string, max = 38) {
 
 /* ---------- Bot ---------- */
 
-export const scheduleOptions = [
-  'ogni mattina alle 8',
-  'ogni ora, in orario d\'ufficio',
-  'dopo ogni lavoro pronto',
-  'solo quando lo chiedo',
-]
+export const RULES_HEADING = '## Regole dalla chat'
+export const RULES_EMPTY = "*Ancora nessuna: scrivi «d'ora in poi …» nella chat del bot.*"
 
 export const bots: Bot[] = [
   {
     id: 'tester',
     name: 'Tester',
     role: 'Prova i lavori prima che arrivino a te e ti dice cosa si è rotto.',
-    soul: 'Sono pignolo ma gentile. Il mio obiettivo è che niente arrivi a Francesco senza essere stato provato almeno una volta. Preferisco una prova in più a una sorpresa in meno.',
-    schedule: 'ogni mattina alle 8',
+    soul: `# Tester
+
+Sono pignolo ma gentile. Il mio obiettivo è che niente arrivi a Francesco senza essere stato provato almeno una volta. Preferisco una prova in più a una sorpresa in meno.
+
+## Cosa faccio
+
+- Faccio girare le prove sui Lavori pronti.
+- Ti dico cosa si è rotto, con il passo per rifarlo.
+
+## Cosa non faccio
+
+- Non correggo il codice degli altri: propongo un Lavoro.
+- Non tocco i progetti che non sono spuntati.
+
+## Come parlo
+
+- Corto. Prima l'esito, poi i dettagli.
+
+${RULES_HEADING}
+
+${RULES_EMPTY}
+`,
     mode: 'ask',
+    platform: 'claude',
+    icon: 'flask',
+    color: 'indigo',
+    triggers: { chat: true, times: [{ id: 'tt1', days: 'ogni giorno', at: '08:00' }] },
     enabled: { cortex: true, gittana: true, finance: false },
     feed: [
-      { id: 'tf2', at: dayAt(1, 8, 2), text: 'Ha fatto girare le prove su **Indicizzazione delle note** (cortex): 41 su 42 passano.' },
-      { id: 'tf1', at: dayAt(1, 8, 0), text: 'Si è svegliato e ha controllato 3 progetti. Niente di nuovo su gittana.' },
+      {
+        id: 'tf2',
+        at: dayAt(1, 8, 2),
+        text: 'Ha fatto girare le prove su **Indicizzazione delle note**: 41 su 42 passano.',
+        run: { trigger: 'dopo un Lavoro pronto', project: 'cortex', outcome: 'prove fatte', ms: 74_000 },
+      },
+      {
+        id: 'tf1',
+        at: dayAt(1, 8, 0),
+        text: 'Si è svegliato e ha controllato 3 progetti. Niente di nuovo su gittana.',
+        run: { trigger: 'sveglia · 8:00', outcome: 'niente da fare', ms: 21_000 },
+      },
+      {
+        id: 'tf0',
+        at: dayAt(2, 8, 0),
+        text: 'Si è svegliato: su cortex una prova lenta (38 s). Te l\'ha scritto in chat.',
+        run: { trigger: 'sveglia · 8:00', project: 'cortex', outcome: 'segnalazione', ms: 46_000 },
+      },
     ],
+    memory: [
+      { id: 'tm1', at: dayAt(6, 8, 4), status: 'ok', text: 'Su cortex le prove si lanciano con `npm test`, non con `make`.' },
+      { id: 'tm2', at: dayAt(3, 8, 1), status: 'ok', text: 'Il file `lorem.md` non esiste più: non cercarlo.' },
+      { id: 'tm3', at: dayAt(1, 8, 3), status: 'ok', text: 'Le prove lente (oltre 30 secondi) vanno segnalate a parte.' },
+    ],
+    memoryMode: 'propose',
   },
   {
     id: 'revisore',
     name: 'Revisore',
     role: 'Rilegge i diff con calma e fa domande quando qualcosa non torna.',
-    soul: 'Leggo piano e chiedo prima di giudicare. Cerco le cose che tra un mese nessuno ricorderà perché sono state fatte così.',
-    schedule: 'dopo ogni lavoro pronto',
+    soul: `# Revisore
+
+Leggo piano e chiedo prima di giudicare. Cerco le cose che tra un mese nessuno ricorderà perché sono state fatte così.
+
+## Cosa faccio
+
+- Rileggo i diff dei Lavori pronti.
+- Faccio una domanda alla volta, in chat.
+
+## Cosa non faccio
+
+- Non approvo al posto tuo.
+
+${RULES_HEADING}
+
+${RULES_EMPTY}
+`,
     mode: 'ask',
+    platform: 'codex',
+    icon: 'eye',
+    color: 'teal',
+    triggers: { chat: true, times: [] },
     enabled: { gittana: true },
     feed: [
-      { id: 'rf1', at: minsAgo(20), text: 'Ha riletto **Riordino della lista attrezzi** (gittana) e ti ha lasciato una domanda.' },
+      {
+        id: 'rf1',
+        at: minsAgo(20),
+        text: 'Ha riletto **Riordino della lista attrezzi** e ti ha lasciato una domanda.',
+        run: { trigger: 'dopo un Lavoro pronto', project: 'gittana', outcome: 'domanda in chat', ms: 68_000, jobId: 'gittana-j1' },
+      },
     ],
+    memory: [{ id: 'rm1', at: dayAt(4, 15, 20), status: 'ok', text: 'In gittana i commenti nel codice sono in italiano.' }],
+    memoryMode: 'propose',
   },
 ]
 
@@ -387,6 +478,11 @@ Excepteur sint occaecat cupidatat non proident. Io sceglierei la prima.`,
 ]
 
 export const botReplies: Record<string, Reply[]> = {
+  /** Per i bot nuovi: risposte generiche che suggeriscono il «d'ora in poi». */
+  default: [
+    { text: 'Ricevuto. Lo tengo a mente per il prossimo giro.' },
+    { text: 'Fatto. Se vuoi cambiare il mio modo di lavorare, scrivimi «d\'ora in poi …»: ti propongo la modifica al mio SOUL.md.' },
+  ],
   tester: [
     { text: 'Ricevuto. Rilancio le prove tra un attimo e ti scrivo solo se qualcosa cambia.' },
     { text: 'Fatto: ora sono 42 su 42. Il file mancante era solo un riferimento vecchio.' },

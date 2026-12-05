@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, AtSign, ChevronRight, FileText, FolderSearch, PencilLine, Square, Wrench } from 'lucide-react'
-import type { Message, Reply, ToolCall } from '../data'
+import type { Message, Reply, SoulCard, ToolCall } from '../data'
 import { rank, type FileEntry, type Ranked } from '../files'
 import { uid, useStore } from '../store'
 import { FileIcon } from './ui'
@@ -10,7 +10,7 @@ const THINK_MS = 450
 const CHARS_PER_MS = 0.11 // ~110 caratteri al secondo
 const FOLLOW_THRESHOLD = 4
 
-type Stream = { id: string; full: string; shown: number; tools?: ToolCall[] }
+type Stream = { id: string; full: string; shown: number; tools?: ToolCall[]; card?: SoulCard }
 
 interface Props {
   convKey: string
@@ -25,6 +25,10 @@ interface Props {
   mentions?: FileEntry[]
   /** Clic su un chip @file in un messaggio. */
   onOpenMention?(path: string): void
+  /** Una risposta su misura per questo messaggio (es. «d'ora in poi …»); null: quella di repertorio. */
+  respond?(text: string): Reply | null
+  /** La scheda allegata a una risposta, mostrata quando la risposta è completa. */
+  renderCard?(m: Message): ReactNode
 }
 
 export function Conversation({
@@ -38,6 +42,8 @@ export function Conversation({
   onUserMessage,
   mentions,
   onOpenMention,
+  respond,
+  renderCard,
 }: Props) {
   const { messages, appendMessage } = useStore()
   const list = messages[convKey] ?? []
@@ -58,7 +64,8 @@ export function Conversation({
       const s = streamRef.current
       if (!s) return
       streamRef.current = null
-      appendMessage(keyRef.current, { id: s.id, role: 'assistant', text: text ?? s.full, tools: s.tools })
+      // Fermata a metà, la risposta perde la scheda: la proposta non era finita.
+      appendMessage(keyRef.current, { id: s.id, role: 'assistant', text: text ?? s.full, tools: s.tools, card: text === undefined ? s.card : undefined })
       setStream(null)
     },
     [appendMessage],
@@ -116,8 +123,8 @@ export function Conversation({
     onUserMessage?.(text, isFirst)
     atBottomRef.current = true
     const userCount = list.filter((m) => m.role === 'user').length
-    const r = replies[userCount % replies.length]
-    setStream({ id: uid('a'), full: r.text, shown: 0, tools: r.tools })
+    const r = respond?.(text) ?? replies[userCount % replies.length]
+    setStream({ id: uid('a'), full: r.text, shown: 0, tools: r.tools, card: r.card })
   }
 
   const stop = () => {
@@ -171,7 +178,15 @@ export function Conversation({
           {intro}
           <ol className="space-y-9" aria-label="Messaggi">
             {items.map(({ m, streaming, thinking }) => (
-              <MessageItem key={m.id} m={m} streaming={streaming} thinking={thinking} known={known} onMention={onOpenMention} />
+              <MessageItem
+                key={m.id}
+                m={m}
+                streaming={streaming}
+                thinking={thinking}
+                known={known}
+                onMention={onOpenMention}
+                card={!streaming && m.card ? renderCard?.(m) : null}
+              />
             ))}
           </ol>
           <div role="status" className="sr-only">
@@ -206,12 +221,14 @@ const MessageItem = memo(function MessageItem({
   thinking,
   known,
   onMention,
+  card,
 }: {
   m: Message
   streaming?: boolean
   thinking?: boolean
   known?: Set<string>
   onMention?(path: string): void
+  card?: ReactNode
 }) {
   if (m.role === 'user')
     return (
@@ -235,6 +252,7 @@ const MessageItem = memo(function MessageItem({
           <Markdown text={m.text} tail={streaming ? <span className="caret" aria-hidden /> : null} />
         </div>
       )}
+      {card}
     </li>
   )
 })

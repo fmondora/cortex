@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
   Activity,
+  Archive,
   Bell,
   Bot as BotIcon,
-  Eye,
-  FlaskConical,
   FolderTree,
   MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
   Plus,
   Settings,
   SquareTerminal,
@@ -16,6 +16,8 @@ import {
 } from 'lucide-react'
 import * as D from '../data'
 import { lastChatOf, projectOf, useStore } from '../store'
+import { modeOf } from '../bots'
+import { ArchivedBotsList, BOT_ICONS, BotGlyph } from './Bots'
 import { FileTree } from './Files'
 import { ChatList, Group, JobList, SettingsPanel } from './Sidebar'
 import { AccessCheck, RunningDot, Segmented } from './ui'
@@ -24,8 +26,6 @@ import { AccessCheck, RunningDot, Segmented } from './ui'
  * Layout «due colonne»: una barra stretta (Attenzioni, progetti, bot, Impostazioni) e una barra
  * contestuale a ciò che è scelto, richiudibile con ⌘B. Il riquadro principale resta una cosa sola.
  */
-
-const BOT_ICON: Record<string, typeof BotIcon> = { tester: FlaskConical, revisore: Eye }
 
 type Selection = { kind: 'attention' } | { kind: 'project'; id: string } | { kind: 'bot'; id: string }
 
@@ -47,6 +47,8 @@ export function Rail() {
   const sel = useSelection()
   const n = s.attentions.length
   const [settings, setSettings] = useState(false)
+  const [archived, setArchived] = useState<number | null>(null)
+  const archivedCount = s.bots.filter((b) => b.archived).length
 
   return (
     <aside aria-label="Navigazione" className="relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
@@ -111,28 +113,68 @@ export function Rail() {
         </button>
 
         <RailDivider label="Bot" />
-        {s.bots.map((b) => {
-          const Icon = BOT_ICON[b.id] ?? BotIcon
-          const waiting = s.attentions.some((a) => a.botId === b.id)
-          return (
-            <RailButton
-              key={b.id}
-              label={b.name}
-              short={b.name}
-              active={sel.kind === 'bot' && sel.id === b.id}
-              onClick={() => (sel.kind === 'bot' && sel.id === b.id ? s.toggleSide2(true) : s.go({ kind: 'bot', botId: b.id }))}
-              badge={
-                waiting && (
-                  <span className="fade-in absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent ring-2 ring-[var(--side)]">
-                    <span className="sr-only">ha qualcosa per te</span>
-                  </span>
-                )
-              }
-            >
-              <Icon className="size-[18px]" aria-hidden />
-            </RailButton>
-          )
-        })}
+        {s.bots
+          .filter((b) => !b.archived)
+          .map((b) => {
+            const waiting = s.attentions.some((a) => a.botId === b.id)
+            const active = sel.kind === 'bot' && sel.id === b.id
+            return (
+              <RailButton
+                key={b.id}
+                label={b.paused ? `${b.name} · in pausa` : b.name}
+                short={b.name}
+                active={active}
+                onClick={() => (active ? s.toggleSide2(true) : s.go({ kind: 'bot', botId: b.id }))}
+                badge={
+                  <>
+                    {waiting && (
+                      <span className="fade-in absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent ring-2 ring-[var(--side)]">
+                        <span className="sr-only">ha qualcosa per te</span>
+                      </span>
+                    )}
+                    {b.paused && (
+                      <span className="fade-in absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-panel text-muted ring-2 ring-[var(--side)]">
+                        <Pause className="size-2.5 fill-current" aria-hidden />
+                        <span className="sr-only">in pausa</span>
+                      </span>
+                    )}
+                  </>
+                }
+              >
+                {active ? <RailIcon icon={b.icon} /> : <BotGlyph bare icon={b.icon} color={b.color} className={b.paused ? 'opacity-45' : ''} />}
+              </RailButton>
+            )
+          })}
+        <button
+          type="button"
+          onClick={() => s.openNewBot(true)}
+          title="Nuovo bot: da un modello o descritto a parole"
+          className="group mt-0.5 flex w-full flex-col items-center gap-1 px-1.5 py-1"
+        >
+          <span className="grid size-10 place-items-center rounded-2xl border border-dashed border-line text-muted transition-colors duration-150 group-hover:border-transparent group-hover:bg-hover group-hover:text-fg">
+            <Plus className="size-4" aria-hidden />
+          </span>
+          <span className="text-[10.5px] leading-tight text-muted group-hover:text-fg">Nuovo bot</span>
+        </button>
+        {archivedCount > 0 && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={archived !== null}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setArchived((v) => (v === null ? r.top : null))
+            }}
+            title="Bot archiviati"
+            className={`mt-1 flex items-center gap-1 rounded-full px-2 py-1 text-[11px] transition-colors duration-150 ${
+              archived !== null ? 'bg-active text-fg' : 'text-muted hover:bg-hover hover:text-fg'
+            }`}
+          >
+            <Archive className="size-3" aria-hidden />
+            <span className="tabular-nums">{archivedCount}</span>
+            <span className="sr-only">bot archiviati</span>
+          </button>
+        )}
       </nav>
 
       <div className="flex w-full flex-col items-center gap-1 border-t border-line pt-3 pb-4">
@@ -162,8 +204,15 @@ export function Rail() {
         </button>
       </div>
       {settings && <SettingsPopover onClose={() => setSettings(false)} />}
+      {archived !== null && archivedCount > 0 && <ArchivedPopover top={archived} onClose={() => setArchived(null)} />}
     </aside>
   )
+}
+
+/** Sul bot scelto l'icona prende il colore del riquadro d'accento. */
+function RailIcon({ icon }: { icon: string }) {
+  const Icon = BOT_ICONS[icon] ?? BotIcon
+  return <Icon className="size-[18px]" aria-hidden />
 }
 
 function RailDivider({ label }: { label: string }) {
@@ -214,6 +263,41 @@ function RailButton({
       </span>
       <span className={`max-w-full truncate text-[10.5px] leading-tight ${active ? 'font-medium text-fg' : 'text-muted'}`}>{short}</span>
     </button>
+  )
+}
+
+function useDismiss(ref: RefObject<HTMLDivElement | null>, onClose: () => void) {
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (!ref.current?.contains(t) && !t.closest('[aria-haspopup="dialog"]')) onClose()
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [ref, onClose])
+}
+
+/** I bot archiviati, accanto al pulsantino in fondo ai bot della barra stretta. */
+function ArchivedPopover({ top, onClose }: { top: number; onClose(): void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useDismiss(ref, onClose)
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label="Bot archiviati"
+      style={{ top: Math.max(12, Math.min(top - 16, window.innerHeight - 320)) }}
+      className="palette-enter fixed left-[84px] z-40 w-[300px] rounded-2xl border border-line bg-panel p-3 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
+    >
+      <h2 className="px-2 pt-1 pb-2 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">Bot archiviati</h2>
+      <ArchivedBotsList onOpen={onClose} />
+      <p className="px-2 pt-2 text-[12px] leading-5 text-muted">Non girano e non compaiono nella barra. Le loro caselle restano com'erano.</p>
+    </div>
   )
 }
 
@@ -413,17 +497,18 @@ function AgentsTab({ id }: { id: string }) {
 /** Lato progetto delle caselle: quali bot possono agire qui. Stesso stato della barra del bot. */
 function ProjectBots({ id }: { id: string }) {
   const s = useStore()
-  const on = s.bots.filter((b) => b.enabled[id]).length
+  const bots = s.bots.filter((b) => !b.archived)
+  const on = bots.filter((b) => b.enabled[id]).length
   return (
     <section aria-label="Bot su questo progetto" className="border-t border-line px-3 pt-3 pb-4">
       <div className="flex items-baseline justify-between px-3 pb-1">
         <h3 className="text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">Bot</h3>
         <span className="text-[12px] text-muted tabular-nums">
-          {on} di {s.bots.length} possono agire
+          {on} di {bots.length} possono agire
         </span>
       </div>
       <ul>
-        {s.bots.map((b) => (
+        {bots.map((b) => (
           <li key={b.id}>
             <AccessCheck botId={b.id} project={id} label={b.name} />
           </li>
@@ -437,7 +522,6 @@ function BotSide({ id }: { id: string }) {
   const s = useStore()
   const bot = s.bots.find((b) => b.id === id)
   if (!bot) return null
-  const Icon = BOT_ICON[bot.id] ?? BotIcon
   const tab = s.view.kind === 'bot' ? (s.view.tab ?? 'profile') : 'profile'
   const waitsInChat = s.attentions.some((a) => a.botId === id && a.target.kind === 'bot' && a.target.tab === 'chat')
   const items: { tab: 'profile' | 'activity' | 'chat'; label: string; icon: typeof BotIcon; dot?: boolean }[] = [
@@ -451,12 +535,8 @@ function BotSide({ id }: { id: string }) {
     <>
       <SideHeader
         title={bot.name}
-        sub={bot.mode === 'ask' ? 'chiede prima di agire' : 'accetta le modifiche'}
-        trailing={
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-hover">
-            <Icon className="size-4 text-accent" aria-hidden />
-          </span>
-        }
+        sub={`${bot.archived ? 'archiviato · ' : bot.paused ? 'in pausa · ' : ''}${modeOf(bot.mode).short}`}
+        trailing={<BotGlyph icon={bot.icon} color={bot.color} size="sm" />}
       />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         <ul className="space-y-0.5">

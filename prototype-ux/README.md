@@ -73,10 +73,8 @@ Spuntare Tester nella barra di cortex è la stessa cosa che spuntare cortex nell
 - **Nuova chat**: «+ Nuova chat» in cima alle chat di ogni progetto, un clic. Il titolo «Nuova chat» si
   sostituisce da solo con le prime parole del primo messaggio. «Domande sul glossario» è già vuota.
 - **Lavoro**: diff con Approva e Scarta (e Annulla). Approvare il lavoro di gittana toglie un'attenzione.
-- **Bot**: schede Profilo, Attività (solo con due colonne) e Chat. Nel Profilo: Soul modificabile,
-  pianificazione, permesso (Chiedi / Accetta modifiche), le caselle dei progetti (il Tester agisce su cortex e
-  gittana, non su finance). Nell'Attività il feed e «Fai un giro adesso», che simula un giro rispettando le
-  caselle di quel momento.
+- **Bot**: schede Profilo, Attività (solo con due colonne) e Chat. Creazione e manutenzione sono nella sezione
+  qui sotto, «Bot: creare e mantenere». Il Tester agisce su cortex e gittana, non su finance.
   Rispondere al Revisore nella scheda Chat toglie la sua attenzione.
 - **Sveglia del Tester**: 4 secondi dopo l'avvio (una volta per caricamento) il Tester si sveglia: una riga
   nel suo feed, il badge sale di due, in Attenzioni arrivano una proposta su cortex (Approva avvia il
@@ -86,6 +84,74 @@ Spuntare Tester nella barra di cortex è la stessa cosa che spuntare cortex nell
   Se spegni cortex prima di approvare, Approva si disattiva: la proposta si può solo scartare.
   I Lavori aperti dai bot girano 6 secondi, poi diventano «da rivedere» con un diff finto.
 - **Terminale**: finto, accetta `echo …`, `pwd`, `clear`.
+
+## Bot: creare e mantenere
+
+### Creare
+
+**+ Nuovo bot**: in fondo ai bot della barra 1 (con una colonna, «+ Nuovo bot» sotto l'elenco dei bot). Si apre un
+foglio da destra, a passi, che si chiude con Esc o con la ×.
+
+- **Da dove parti**: un modello (**Tester**, **Revisore**, **Documentarista**, **Vuoto**) oppure **«Descrivilo a
+  parole»**: scrivi due righe, «Genera una bozza di SOUL.md» (o ⌘Invio) e dopo un attimo compare una bozza
+  finta che riprende la descrizione. Nessun modello viene chiamato.
+- **1 · Nome e aspetto**: nome (obbligatorio), una riga su cosa fa, icona e colore, con l'anteprima.
+- **2 · Piattaforma**: Claude, Codex, Qwen, Grok, con la tabella delle capacità. «Sì» e «no» vengono dal README
+  di Cortex (provati a mano a fine novembre 2026); il resto è **«da verificare»**. Nel prototipo è solo un'etichetta.
+- **3 · Permesso e memoria**: le quattro modalità di Orca, una riga di aiuto per ciascuna: **Chiedi**,
+  **Accetta modifiche**, **Approva per me**, **Accesso completo** (in rosso). Sotto, la memoria (vedi più giù).
+- **4 · Progetti abilitati**: tutti i progetti, **nessuno spuntato**. Alla creazione diventano le stesse caselle
+  della barra del progetto.
+- **5 · Trigger**: «Messaggi in chat» (interruttore) e gli **orari** («ogni giorno alle 9:00», «nei giorni
+  feriali alle 18:00»…), da aggiungere e togliere.
+- **6 · SOUL.md**: l'anteprima modificabile (Anteprima / Modifica), il riepilogo e **Crea bot**.
+
+I pallini in alto portano a un passo già visto. Il bot nuovo compare subito nella barra e si apre il suo Profilo.
+
+### Mantenere (Profilo)
+
+In cima le azioni, poi tutto modificabile:
+
+- **Metti in pausa / Riprendi**: in pausa l'icona si sbiadisce e ha un piccolo ⏸ nella barra (con una colonna
+  «in pausa» accanto al nome); un nastro in cima al Profilo dice cosa non fa. Niente sveglia (il Tester in pausa
+  nei primi 4 secondi lo scrive nel registro e non propone niente) e «Fai un giro adesso» è disattivato.
+  La chat risponde lo stesso.
+- **Duplica**: «… (copia)», stessa anima, stessi permessi, caselle e trigger; la memoria e il registro ripartono
+  vuoti. Si apre subito.
+- **Archivia**: sparisce dalla barra e dalle caselle della barra del progetto, non gira. Lo ritrovi nel
+  pulsantino **🗄 N** sotto «Nuovo bot» (un pannellino con «Ripristina»), o con una colonna in **«Bot archiviati»**,
+  richiudibile. Il suo Profilo resta apribile, con «Ripristina» in cima.
+- **Elimina**: dialogo di conferma rosso, che dice cosa sparisce (anima, memoria, chat, registro, Attenzioni
+  aperte) e cosa resta (i Lavori). Poi si torna alle Attenzioni.
+- **SOUL.md**: editor markdown 720px, Anteprima / Modifica.
+- **Memoria**: l'interruttore e MEMORY.md con le voci (il Tester ne ha tre, il Revisore una).
+- **Trigger**, **Permesso**, **Progetti abilitati** (le stesse caselle di sempre), **Piattaforma**, **Nome e aspetto**.
+
+**Attività** è il **registro dei giri**: per ogni giro l'ora, il trigger («sveglia · 8:00», «a mano», «dopo un
+Lavoro pronto»), il progetto, l'esito, la durata e, se c'è, «Apri il Lavoro» o «Vedi in Attenzioni» (che
+diventa «attenzione chiusa» quando l'hai risolta). Le righe senza pallino pieno sono eventi (pausa, approvazioni).
+Ci sono già tre giri del Tester e uno del Revisore; si aggiungono quelli di «Fai un giro adesso» e della sveglia.
+Con «Accesso completo» un giro applica il Lavoro da solo (finisce «approvato», senza revisione).
+
+### Correggere l'anima dalla chat
+
+Nella **Chat** di un bot scrivi qualcosa con **«d'ora in poi …»** (anche «da adesso in poi», «d'ora in avanti»,
+«in futuro», all'inizio o in fondo alla frase), es. «d'ora in poi rispondi con tre righe al massimo».
+Il bot risponde con una **scheda «Proposta per SOUL.md»**: un diff piccolo nella sezione «Regole dalla chat»
+(la prima volta toglie la riga segnaposto e aggiunge la regola, poi aggiunge e basta). **Applica** aggiorna il
+SOUL.md del Profilo («Vedi nel Profilo»); **Scarta** la chiude senza toccare niente. Se fermi la risposta a metà,
+la scheda non arriva.
+
+### Memoria: scrive da sola o propone? (da provare)
+
+Domanda aperta, quindi è un interruttore per bot, visibile nel Profilo e al passo 3 della creazione:
+
+- **«Memoria: propone e approvo io»** (predefinito): una voce nuova entra **in attesa**, evidenziata, con Approva
+  e Scarta; nasce anche un'**Attenzione** («Tester vuole ricordare una cosa») con gli stessi due pulsanti.
+- **«Memoria: scrive da sola»**: la voce entra subito, «scritta da sola», con **Annulla**.
+
+Per provarlo: **«Simula un ricordo»** nell'intestazione di MEMORY.md (Profilo) o accanto a «Fai un giro adesso»
+(Attività; lì compare anche un riquadro con la voce appena nata). Le voci approvate si tolgono con la × al passaggio.
 
 ## File (e dove sono finite le Note)
 
@@ -142,7 +208,13 @@ L'albero della scheda File (barra 2) ha la stessa tastiera; le cartelle aperte s
 
 ## Limiti
 
-- Tutto finto e in memoria: layout, caselle, progetti nuovi e cartelle aperte si azzerano ricaricando.
+- Tutto finto e in memoria: layout, caselle, progetti nuovi, bot nuovi, anime, memorie e cartelle aperte si
+  azzerano ricaricando.
+- Bot: la piattaforma e la modalità «Approva per me» non cambiano niente nella simulazione (Approva per me si
+  comporta come Accetta modifiche, con una riga in più nel registro). Il significato preciso delle quattro modalità
+  di Orca è una mia lettura, da verificare. Gli orari dei trigger non fanno partire niente: l'unica sveglia è
+  quella della demo, 4 secondi dopo l'avvio. Clic fuori dal foglio «Nuovo bot» lo chiude e perde la bozza.
+  I bot nuovi rispondono in chat con due frasi di repertorio.
 - Un progetto nuovo non ha file né lavori; si può solo chattarci e spuntarlo per i bot.
 - La barra 1 non si riordina e i progetti non si rinominano. Il terminale è uno solo per progetto.
 - Con la seconda barra chiusa, le schede del bot restano raggiungibili dall'intestazione del bot; quelle del

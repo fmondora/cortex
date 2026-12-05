@@ -1,16 +1,35 @@
 // Testo dei messaggi: blocchi chiusi memorizzati (non si ridisegnano), coda in streaming come testo.
 
-import { memo, useMemo, useRef } from 'react'
+import { createContext, memo, useContext, useMemo, useRef } from 'react'
 import { BlockCache, inline, parseAll, type Block } from './blocks'
+
+/** I file del progetto citati tra backtick nei messaggi: un clic li apre accanto alla chat. */
+export type FileLinks = { has(path: string): boolean; open(path: string): void }
+export const FileLinksContext = createContext<FileLinks | null>(null)
+
+function Code({ text }: { text: string }) {
+  const links = useContext(FileLinksContext)
+  const path = text.replace(/^\.\//, '')
+  if (links?.has(path))
+    return (
+      <button
+        type="button"
+        title={`Apri ${path} accanto alla chat`}
+        onClick={() => links.open(path)}
+        className="rounded bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] px-1 py-px font-mono text-[0.9em] text-accent transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]"
+      >
+        {text}
+      </button>
+    )
+  return <code className="rounded bg-hover px-1 py-px font-mono text-[0.9em]">{text}</code>
+}
 
 function Inline({ text }: { text: string }) {
   return (
     <>
       {inline(text).map((p, i) =>
         p.kind === 'code' ? (
-          <code key={i} className="rounded bg-hover px-1 py-px font-mono text-[0.9em]">
-            {p.text}
-          </code>
+          <Code key={i} text={p.text} />
         ) : p.kind === 'bold' ? (
           <strong key={i}>{p.text}</strong>
         ) : p.kind === 'em' ? (

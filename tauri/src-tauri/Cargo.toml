@@ -22,6 +22,13 @@ tauri-plugin-dialog = "2"
 notify = "8"
 uuid = { version = "1", features = ["v4"] }
 portable-pty = "0.9"
+notify-debouncer-full = "0.6"
+sha2 = "0.11.0"
 
 [dev-dependencies]
 tempfile = "3"
+
+# L'impronta delle note (SHA-256) anche nelle build di debug a piena velocità: con sha2 non
+# ottimizzato una nota da 2 MB costava decine di ms a ogni lettura e controllo (smoke di T4).
+[profile.dev.package.sha2]
+opt-level = 3

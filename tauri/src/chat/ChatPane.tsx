@@ -5,8 +5,12 @@ import { FolderX, Plus } from 'lucide-react'
 import type { ChatMode, ChatWorkspace, LockOwner, Project, Suggestion } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useChats } from '../state/chats'
+import { useFiles } from '../state/files'
+import { openBeside } from '../files/FilesPane'
+import { fileIndex } from '../files/tree'
 import { ChatFooter } from './ChatFooter'
 import { Composer } from './Composer'
+import { FileLinksContext, type FileLinks } from './Markdown'
 import { MessageList } from './MessageList'
 import { toItems, type MessageActions } from './Messages'
 
@@ -81,6 +85,16 @@ export function ChatPane({ project }: { project: Project }) {
     [api, pid, chatId, mainFolder],
   )
 
+  // I file del progetto: per «@» nel compositore e per aprire accanto i percorsi citati.
+  const tree = useFiles((s) => s.trees[pid])
+  useEffect(() => {
+    if (api && !useFiles.getState().trees[pid]) void useFiles.getState().loadTree(pid)
+  }, [api, pid])
+  const links = useMemo<FileLinks>(() => {
+    const idx = tree ? fileIndex(tree.nodes) : new Map()
+    return { has: (p) => idx.has(p), open: (p) => openBeside(pid, p) }
+  }, [tree, pid])
+
   const items = useMemo(() => (conv ? toItems(conv.messages) : []), [conv])
   const lastMsg = conv?.messages[conv.messages.length - 1]
   const version = `${conv?.messages.length ?? 0}:${lastMsg?.id ?? ''}:${lastMsg?.text.length ?? 0}:${lastMsg?.status ?? ''}`
@@ -134,7 +148,9 @@ export function ChatPane({ project }: { project: Project }) {
         <div className="flex-1 px-6 pt-6 text-[13px] text-muted">{error ?? ''}</div>
       ) : (
         <>
-          <MessageList key={chatId} items={items} version={version} busy={running} actions={actions} sentAt={sentAt} />
+          <FileLinksContext.Provider value={links}>
+            <MessageList key={chatId} items={items} version={version} busy={running} actions={actions} sentAt={sentAt} />
+          </FileLinksContext.Provider>
           {turn?.stalled != null && <StalledBar seconds={turn.stalled} onWait={() => store.continueWaiting(chatId)} onStop={() => store.stop(chatId)} />}
           {error && (
             <p role="alert" className="mx-auto mb-1.5 w-full max-w-[var(--read)] px-6 text-[12.5px] text-fg">
@@ -165,6 +181,7 @@ export function ChatPane({ project }: { project: Project }) {
             running={running}
             disabled={!!disabledReason}
             disabledReason={disabledReason}
+            projectId={pid}
           />
         </>
       )}

@@ -9,6 +9,7 @@ pub mod attentions;
 pub mod chat;
 pub mod data_dir;
 pub mod error;
+pub mod files;
 pub mod gate;
 pub mod hub;
 pub mod instance;
@@ -88,6 +89,47 @@ pub struct AppState {
     pub sessions: Arc<sessions::store::SessionStore>,
     /// Attenzioni, «In esecuzione» e ciò che è a schermo (T3).
     pub hub: Arc<Hub>,
+    /// Scheda File: scansioni, osservatori, note aperte (T4).
+    pub files: Arc<files::FilesService>,
+    /// Salvataggio delle note prima di uscire (T4): richiesto una volta sola.
+    pub flush: Arc<FlushOnExit>,
+}
+
+/// In uscita il WebView salva le note modificate (`flushAll`) prima che la finestra sparisca: Rust
+/// trattiene la chiusura, emette `flush-files` e aspetta `files_flushed`, al massimo
+/// [`FLUSH_TIMEOUT`]. Come `willTerminateNotification` nell'app Swift.
+#[derive(Default)]
+pub struct FlushOnExit {
+    started: AtomicBool,
+    done: Mutex<bool>,
+    cv: std::sync::Condvar,
+}
+
+pub const FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl FlushOnExit {
+    /// `true` la prima volta: chi la riceve trattiene la chiusura e chiede il salvataggio.
+    pub fn begin(&self) -> bool {
+        !self.started.swap(true, Ordering::SeqCst)
+    }
+
+    pub fn finished(&self) {
+        if let Ok(mut d) = self.done.lock() {
+            *d = true;
+        }
+        self.cv.notify_all();
+    }
+
+    /// Aspetta la fine del salvataggio (o il tempo massimo). `true` se è arrivata.
+    pub fn wait(&self, limit: std::time::Duration) -> bool {
+        let Ok(guard) = self.done.lock() else {
+            return false;
+        };
+        self.cv
+            .wait_timeout_while(guard, limit, |d| !*d)
+            .map(|(d, _)| *d)
+            .unwrap_or(false)
+    }
 }
 
 impl AppState {
@@ -244,6 +286,7 @@ fn add_project(path: String, app: AppHandle, state: State<'_, AppState>) -> Cort
 #[tauri::command]
 fn remove_project(id: String, app: AppHandle, state: State<'_, AppState>) -> CortexResult<()> {
     projects::remove(&state.data().path, &state.gate, &id)?;
+    state.files.forget(&id);
     let _ = app.emit("projects-changed", ());
     Ok(())
 }
@@ -1136,6 +1179,228 @@ fn smoke_chat_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T4: file e note ---------- */
+
+/// Il WebView ha finito di salvare le note prima dell'uscita.
+#[tauri::command]
+fn files_flushed(state: State<'_, AppState>) {
+    state.flush.finished();
+}
+
+/// Trattiene la chiusura (finestra o app) per salvare le note, poi esegue `then`. Solo con la
+/// cartella scrivibile e fuori dalle prove smoke (che escono da sole, a volte senza frontend).
+fn flush_before(handle: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) -> bool {
+    let state = handle.state::<AppState>();
+    if state.smoke || !state.data().writable || !state.flush.begin() {
+        return false;
+    }
+    let flush = Arc::clone(&state.flush);
+    let h = handle.clone();
+    let _ = handle.emit("flush-files", ());
+    std::thread::spawn(move || {
+        flush.wait(FLUSH_TIMEOUT);
+        then(&h);
+    });
+    true
+}
+
+#[tauri::command]
+async fn scan_files(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<files::FileTree> {
+    let project = state.project(&project_id)?;
+    let svc = Arc::clone(&state.files);
+    blocking(move || svc.scan(&project)).await
+}
+
+#[tauri::command]
+async fn read_file(
+    project_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> CortexResult<files::doc::FileContent> {
+    let project = state.project(&project_id)?;
+    let svc = Arc::clone(&state.files);
+    blocking(move || svc.read(&project, &path)).await
+}
+
+#[tauri::command]
+async fn file_status(
+    project_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> CortexResult<files::FileStatus> {
+    let project = state.project(&project_id)?;
+    let svc = Arc::clone(&state.files);
+    blocking(move || svc.status(&project, &path)).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn write_note(
+    project_id: String,
+    path: String,
+    text: String,
+    expected_hash: Option<String>,
+    format: files::doc::TextFormat,
+    state: State<'_, AppState>,
+) -> CortexResult<files::doc::WriteOutcome> {
+    let project = state.project(&project_id)?;
+    let svc = Arc::clone(&state.files);
+    blocking(move || svc.write(&project, &path, &text, expected_hash.as_deref(), format)).await
+}
+
+#[tauri::command]
+async fn rename_path(
+    project_id: String,
+    path: String,
+    new_name: String,
+    state: State<'_, AppState>,
+) -> CortexResult<String> {
+    let project = state.project(&project_id)?;
+    let svc = Arc::clone(&state.files);
+    blocking(move || svc.rename(&project, &path, &new_name)).await
+}
+
+#[tauri::command]
+async fn create_note(
+    project_id: String,
+    dir: String,
+    template_id: String,
+    title: String,
+    body: String,
+    state: State<'_, AppState>,
+) -> CortexResult<String> {
+    let _ = template_id; // i template stanno nel WebView (themes/templates.ts): qui arriva il testo
+    let project = state.project(&project_id)?;
+    let svc = Arc::clone(&state.files);
+    blocking(move || svc.create_note(&project, &dir, &title, &body)).await
+}
+
+#[tauri::command]
+async fn quick_open(
+    project_id: String,
+    query: String,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> CortexResult<Vec<files::fuzzy::Hit>> {
+    let project = state.project(&project_id)?;
+    let svc = Arc::clone(&state.files);
+    blocking(move || svc.quick_open(&project, &query, limit.unwrap_or(30))).await
+}
+
+/* ---------- Smoke di T4 (solo build di debug) ---------- */
+
+/// Scrive un file **da fuori** (come un altro editor: niente `FilesService`, niente rename
+/// atomico) per misurare quanto ci mettono albero e nota aperta ad accorgersene.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_files_write(
+    project_id: String,
+    path: String,
+    text: String,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("files") {
+        return Err(CortexError::NotAvailable(
+            "solo con CORTEX_SMOKE=files".into(),
+        ));
+    }
+    let project = state.project(&project_id)?;
+    blocking(move || {
+        let root = std::path::PathBuf::from(&project.root_path);
+        let p = files::doc::resolve(&root, &path)?;
+        std::fs::write(&p, text).map_err(|e| CortexError::io("smoke", &e))
+    })
+    .await
+}
+
+/// Il file su disco contiene `needle`? (l'autosalvataggio è arrivato davvero sul disco)
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_files_contains(
+    project_id: String,
+    path: String,
+    needle: String,
+    state: State<'_, AppState>,
+) -> CortexResult<bool> {
+    if state.smoke_mode.as_deref() != Some("files") {
+        return Err(CortexError::NotAvailable(
+            "solo con CORTEX_SMOKE=files".into(),
+        ));
+    }
+    let project = state.project(&project_id)?;
+    blocking(move || {
+        let root = std::path::PathBuf::from(&project.root_path);
+        let p = files::doc::resolve(&root, &path)?;
+        Ok(std::fs::read_to_string(p).is_ok_and(|t| t.contains(&needle)))
+    })
+    .await
+}
+
+/// Soglie dei criteri di T4 (ms).
+#[cfg(debug_assertions)]
+const FILES_LIMITS: [(&str, f64); 6] = [
+    ("scanMaxTaskMs", 50.0),
+    ("firstFrame200kMs", 100.0),
+    ("firstFrame2mMs", 100.0),
+    ("keyMedianMs", 16.0),
+    ("watchNoteMs", 300.0),
+    ("watchTreeMs", 300.0),
+];
+
+/// Il rapporto delle misure fatte dal WebView: Rust controlla le soglie, stampa la riga, esce.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_files_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some("files") || state.smoke_done.swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_f64());
+    let mut ok = report.get("error").is_none()
+        && report.get("saved").and_then(|v| v.as_bool()) == Some(true)
+        && num("notes").is_some_and(|n| n >= 2000.0);
+    for (k, limit) in FILES_LIMITS {
+        ok &= num(k).is_some_and(|v| v < limit);
+    }
+    // «smoke» per primo (serde_json ordina le chiavi): lo script cerca le righe `{"smoke":`.
+    let mut line = format!("{{\"smoke\":\"{}\"", if ok { "ok" } else { "error" });
+    if let Some(o) = report.as_object() {
+        for (k, v) in o {
+            line.push_str(&format!(",{}:{v}", serde_json::Value::String(k.clone())));
+        }
+    }
+    line.push('}');
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_files_write() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova dei file esiste solo nelle build di debug".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_files_contains() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova dei file esiste solo nelle build di debug".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_files_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova dei file esiste solo nelle build di debug".into(),
+    ))
+}
+
 /* ---------- Avvio ---------- */
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1171,6 +1436,7 @@ pub fn run() {
         sessions::store::SessionsConfig::default(),
     );
     let hub = Hub::new(Arc::clone(&gate));
+    let files_service = files::FilesService::new(Arc::clone(&gate));
     chats.set_hub(Arc::clone(&hub));
     terminals.set_hub(Arc::clone(&hub));
     session_store.set_hub(Arc::clone(&hub));
@@ -1189,6 +1455,8 @@ pub fn run() {
         terminals: Arc::clone(&terminals),
         sessions: Arc::clone(&session_store),
         hub: Arc::clone(&hub),
+        files: Arc::clone(&files_service),
+        flush: Arc::new(FlushOnExit::default()),
     };
 
     let app = tauri::Builder::default()
@@ -1252,15 +1520,34 @@ pub fn run() {
             list_themes,
             import_theme,
             smoke_attention_file,
-            smoke_attention_report
+            smoke_attention_report,
+            scan_files,
+            read_file,
+            file_status,
+            write_note,
+            rename_path,
+            create_note,
+            quick_open,
+            smoke_files_write,
+            smoke_files_contains,
+            smoke_files_report,
+            files_flushed
         ])
         .setup(move |app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Cortex")
-                .inner_size(1280.0, 820.0)
-                .min_inner_size(900.0, 600.0)
-                .visible(!smoke)
-                .build()?;
+            let mut window =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("Cortex")
+                    .inner_size(1280.0, 820.0)
+                    .min_inner_size(900.0, 600.0)
+                    .visible(!smoke);
+            if smoke {
+                // A finestra nascosta WebKit strozza i timer della pagina: le prove che durano
+                // più di un attimo (autosalvataggio, misure di T4) si fermerebbero.
+                window = window.background_throttling(
+                    tauri::utils::config::BackgroundThrottlingPolicy::Disabled,
+                );
+            }
+            window.build()?;
             let handle = app.handle().clone();
             {
                 let h = handle.clone();
@@ -1296,6 +1583,10 @@ pub fn run() {
                 let h = handle.clone();
                 hub.running.set_on_changed(Arc::new(move || {
                     let _ = h.emit("running-changed", ());
+                }));
+                let h = handle.clone();
+                files_service.set_on_changed(Arc::new(move |e| {
+                    let _ = h.emit("files-changed", e);
                 }));
                 let h = handle.clone();
                 gate.set_on_change(Box::new(move |info| {
@@ -1346,6 +1637,30 @@ pub fn run() {
         .expect("avvio di Cortex Tauri non riuscito");
 
     app.run(|handle, event| {
+        // Prima di chiudere la finestra o uscire: le note modificate si salvano (T4).
+        match &event {
+            RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "main" => {
+                let l = label.clone();
+                if flush_before(handle, move |h| {
+                    if let Some(w) = h.get_webview_window(&l) {
+                        let _ = w.close();
+                    }
+                }) {
+                    api.prevent_close();
+                }
+            }
+            RunEvent::ExitRequested { api, code, .. } => {
+                let code = code.unwrap_or(0);
+                if flush_before(handle, move |h| h.exit(code)) {
+                    api.prevent_exit();
+                }
+            }
+            _ => {}
+        }
         // All'uscita: si fermano i turni (il testo arrivato resta), i terminali (SIGHUP → SIGTERM →
         // SIGKILL) e gli agenti delle Sessioni, poi si toglie il lock.
         if let RunEvent::Exit = event {

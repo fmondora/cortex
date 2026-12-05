@@ -967,10 +967,11 @@ impl ChatStore {
         let dir = Self::working_path(&c, project);
         let known = self.known_mcp_servers(&c, &dir);
         let declared = permissions::project_mcp_servers(&dir);
+        let plugins = permissions::project_enables_plugins(&dir);
         Ok(notice
             .denials
             .iter()
-            .map(|d| permissions::suggestion(d, &c.permissions, c.mode, &known, &declared))
+            .map(|d| permissions::suggestion(d, &c.permissions, c.mode, &known, &declared, plugins))
             .collect())
     }
 

@@ -1,11 +1,15 @@
 // Il riquadro principale: una cosa sola, con molta aria. Il progetto apre la sua chat (T1) con la
 // scheda Terminale accanto (T2), o una Sessione aperta dalla barra 2; le Attenzioni e «In corso»
-// (T3) hanno le loro pagine; stato vuoto senza progetti.
+// (T3) hanno le loro pagine; la scheda File (T4) e il file accanto alla chat; stato vuoto senza
+// progetti.
 
 import { lazy, Suspense, type ReactNode } from 'react'
 import { AttentionsPage } from '../attention/AttentionsPage'
 import { RunningPage } from '../attention/RunningList'
 import { ChatPane } from '../chat/ChatPane'
+import { FilesPane, FileView } from '../files/FilesPane'
+import { SideSplit } from '../files/SideSplit'
+import { useFiles } from '../state/files'
 import type { Project } from '../ipc/types'
 import { NewSession } from '../sessions/NewSession'
 import { SessionPane } from '../sessions/SessionPane'
@@ -47,9 +51,17 @@ const TerminalPane = lazy(() => import('../terminal/TerminalPane').then((m) => (
 const PANES: { value: Pane; label: string }[] = [
   { value: 'chat', label: 'Chat' },
   { value: 'terminal', label: 'Terminale' },
+  { value: 'files', label: 'File' },
 ]
 
-/** Chat · Terminale (e la Sessione aperta): la scheda scelta resta per progetto. */
+/** La chat, con il file affiancato se ce n'è uno. */
+function ChatWithSide({ project }: { project: Project }) {
+  const side = useFiles((s) => s.side[project.id] ?? null)
+  // Sempre lo stesso contenitore: aprire o chiudere il file non rimonta la chat (scroll, menu).
+  return <SideSplit left={<ChatPane project={project} />} right={side ? <FileView key={side} project={project} path={side} embedded /> : null} />
+}
+
+/** Chat · Terminale · File (e la Sessione aperta): la scheda scelta resta per progetto. */
 function ProjectPane({ project }: { project: Project }) {
   const pid = project.id
   const pane = useWork((s) => s.pane[pid] ?? 'chat')
@@ -85,8 +97,10 @@ function ProjectPane({ project }: { project: Project }) {
           ) : (
             <NewSession project={project} />
           )
+        ) : pane === 'files' ? (
+          <FilesPane project={project} />
         ) : (
-          <ChatPane project={project} />
+          <ChatWithSide project={project} />
         )}
       </div>
     </div>

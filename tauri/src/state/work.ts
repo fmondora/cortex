@@ -18,7 +18,7 @@ import type {
   TerminalSettings,
 } from '../ipc/types'
 
-export type Pane = 'chat' | 'terminal' | 'session'
+export type Pane = 'chat' | 'terminal' | 'session' | 'files'
 
 /** Un terminale da aprire appena la vista conosce la sua griglia. */
 export type PendingOpen = { program: TerminalProgram; workspace: ChatWorkspace; force: boolean }

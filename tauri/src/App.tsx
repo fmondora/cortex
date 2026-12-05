@@ -5,6 +5,9 @@ import { useApp } from './state/store'
 import { useChats } from './state/chats'
 import { useWork } from './state/work'
 import { useAttention } from './state/attention'
+import { useFiles } from './state/files'
+import { QuickOpen } from './files/QuickOpen'
+import { runFilesSmoke } from './files/smoke'
 import type { Focus } from './ipc/types'
 import { MainPane } from './shell/MainPane'
 import { Rail } from './shell/Rail'
@@ -54,6 +57,7 @@ function useAppEvents() {
     useChats.getState().setApi(api)
     useWork.getState().setApi(api)
     useAttention.getState().setApi(api)
+    useFiles.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
     api
@@ -72,6 +76,13 @@ function useAppEvents() {
         sessionsChanged: (projectId) => void useWork.getState().loadSessions(projectId),
         attentionsChanged: () => void useAttention.getState().load(),
         runningChanged: () => void useAttention.getState().loadRunning(),
+        filesChanged: (e) => useFiles.getState().onFilesChanged(e),
+        flushFiles: () =>
+          void useFiles
+            .getState()
+            .flushAll()
+            .catch(() => undefined)
+            .finally(() => void api.filesFlushed().catch(() => undefined)),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -248,6 +259,20 @@ function useAttentionSmoke() {
   }, [boot, api])
 }
 
+/** Con CORTEX_SMOKE=files (T4, solo debug): le misure della scheda File (vedi `files/smoke.ts`). */
+function useFilesSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'files' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    void runFilesSmoke(api, project)
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
@@ -256,6 +281,7 @@ export function Shell() {
   useTerminalSmoke()
   useSessionSmoke()
   useAttentionSmoke()
+  useFilesSmoke()
   useFocusReport()
 
   return (
@@ -266,6 +292,7 @@ export function Shell() {
         <Sidebar2 />
         <MainPane />
       </div>
+      <QuickOpen />
     </div>
   )
 }

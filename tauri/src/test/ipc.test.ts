@@ -4,6 +4,12 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { toBytes, toCortexError } from '../ipc/client'
 import {
+  isFileContent,
+  isFilesChanged,
+  isFileStatus,
+  isFileTree,
+  isHit,
+  isWriteOutcome,
   isAgentInfo,
   isAttention,
   isAttentionsLoad,
@@ -120,6 +126,23 @@ describe('esempi IPC condivisi con Rust', () => {
     // Il tema personalizzato del BootInfo porta i suoi token.
     const notte = sample('boot-info.json').themes.find((t: { custom: boolean }) => t.custom)
     expect(notte.tokens.colors.accent.light).toBe('#3065ab')
+  })
+  it('T4: albero, contenuti, salvataggi, eventi e ⌘P come li manda Rust', () => {
+    const tree = sample('files-tree.json')
+    expect(isFileTree(tree)).toBe(true)
+    expect(isFileTree({ ...tree, nodes: [{ ...tree.nodes[0], kind: 'cartella' }] })).toBe(false)
+    const contents = sample('file-contents.json') as unknown as Record<string, unknown>[]
+    expect(contents.every(isFileContent)).toBe(true)
+    // Testo solo per i contenuti di testo.
+    expect(isFileContent({ ...contents[1], text: 'x' })).toBe(false)
+    expect(isFileContent({ ...contents[0], text: undefined })).toBe(false)
+    const outs = sample('write-outcomes.json') as unknown as unknown[]
+    expect(outs.every(isWriteOutcome)).toBe(true)
+    expect(isFilesChanged(sample('files-changed.json'))).toBe(true)
+    const hits = sample('quick-open.json') as unknown as unknown[]
+    expect(hits.length).toBe(1)
+    expect(hits.every(isHit)).toBe(true)
+    expect(isFileStatus(sample('file-status.json'))).toBe(true)
   })
   it('byte del PTY dal Channel grezzo', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

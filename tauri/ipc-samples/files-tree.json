@@ -1,0 +1,56 @@
+{
+  "files": 3,
+  "nodes": [
+    {
+      "children": [
+        {
+          "count": 1,
+          "dir": false,
+          "kind": "note",
+          "mtime": 1764930000000.5,
+          "name": "idee.md",
+          "path": "note/idee.md",
+          "size": 60,
+          "tags": [
+            "lavoro",
+            "q1"
+          ],
+          "title": "Idee per il trimestre"
+        }
+      ],
+      "count": 1,
+      "dir": true,
+      "name": "note",
+      "path": "note"
+    },
+    {
+      "count": 0,
+      "dir": true,
+      "name": "vuota",
+      "path": "vuota"
+    },
+    {
+      "count": 1,
+      "dir": false,
+      "kind": "image",
+      "mtime": 1764930000000.5,
+      "name": "logo.png",
+      "path": "logo.png",
+      "size": 7
+    },
+    {
+      "count": 1,
+      "dir": false,
+      "kind": "note",
+      "mtime": 1764930000000.5,
+      "name": "README.md",
+      "path": "README.md",
+      "size": 10,
+      "title": "Leggimi"
+    }
+  ],
+  "notes": 2,
+  "notesTruncated": false,
+  "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+  "truncated": false
+}

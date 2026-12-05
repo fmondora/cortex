@@ -156,3 +156,32 @@ fn attenzioni_in_esecuzione_e_impostazioni() {
     assert_eq!(p.chat.unwrap().inactivity_timeout, 300);
     assert!(p.app.is_none() && p.terminal.is_none());
 }
+
+/* ---------- T4: file e note ---------- */
+
+#[test]
+fn files_samples() {
+    use cortex_tauri_lib::files::doc::{ContentKind, FileContent, WriteOutcome, WriteStatus};
+    use cortex_tauri_lib::files::fuzzy::Hit;
+    use cortex_tauri_lib::files::{FileStatus, FileTree, FilesChanged};
+    let t: FileTree = round_trip("files-tree.json");
+    assert_eq!((t.files, t.notes, t.truncated), (3, 2, false));
+    assert!(
+        t.nodes.iter().any(|n| n.dir && n.count == 0),
+        "cartella vuota nell'albero"
+    );
+    let c: Vec<FileContent> = round_trip("file-contents.json");
+    assert_eq!(c[0].kind, ContentKind::Text);
+    assert!(c[0].note && c[0].text.is_some());
+    assert_eq!(c[1].kind, ContentKind::Binary);
+    assert!(c[1].text.is_none());
+    let w: Vec<WriteOutcome> = round_trip("write-outcomes.json");
+    assert_eq!(w[0].status, WriteStatus::Saved);
+    assert_eq!(w[1].status, WriteStatus::Conflict);
+    let e: FilesChanged = round_trip("files-changed.json");
+    assert_eq!(e.moved.len(), 1);
+    let h: Vec<Hit> = round_trip("quick-open.json");
+    assert_eq!(h[0].path, "note/idee.md");
+    let s: FileStatus = round_trip("file-status.json");
+    assert!(s.exists);
+}

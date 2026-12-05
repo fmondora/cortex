@@ -1,10 +1,12 @@
-// Barra 2, contestuale al progetto: File · Agenti (T2) · Chat e la riga Tema (modificabile da T1).
+// Barra 2, contestuale al progetto: File (T4) · Agenti (T2) · Chat e la riga Tema (modificabile da T1).
 // Prende il tema del progetto, come il riquadro. ⌘B la chiude e la riapre.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Palette } from 'lucide-react'
 import { ChatList } from '../chat/ChatList'
 import { AgentsList } from '../sessions/AgentsList'
+import { FileTree } from '../files/FileTree'
+import { NewNoteMenu, openInPane, openQuickOpen, preloadEditor } from '../files/FilesPane'
 import type { Project } from '../ipc/types'
 import { useApp, useSelectedProject } from '../state/store'
 import { ThemeMark } from '../themes/marks'
@@ -13,11 +15,27 @@ import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 
 type Tab = 'files' | 'agents' | 'chat'
 
-const TABS: { value: Tab; label: string; empty: string }[] = [
-  { value: 'files', label: 'File', empty: "L'albero dei file e le note arrivano in T4." },
-  { value: 'agents', label: 'Agenti', empty: '' },
-  { value: 'chat', label: 'Chat', empty: '' },
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'files', label: 'File' },
+  { value: 'agents', label: 'Agenti' },
+  { value: 'chat', label: 'Chat' },
 ]
+
+/** File nella barra 2: albero compatto, «Apri veloce» e «Nuova nota». Un clic apre nel riquadro. */
+function FilesSection({ project }: { project: Project }) {
+  useEffect(() => preloadEditor(), [])
+  return (
+    <div>
+      <div className="mb-2 flex items-center gap-1">
+        <button type="button" onClick={openQuickOpen} className="flex flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-fg">
+          Apri veloce <kbd className="rounded bg-hover px-1 font-sans text-[11px]">⌘P</kbd>
+        </button>
+        <NewNoteMenu project={project} compact />
+      </div>
+      <FileTree projectId={project.id} projectName={project.name} compact onOpen={(p) => openInPane(project.id, p)} />
+    </div>
+  )
+}
 
 function ThemeRow({ project }: { project: Project }) {
   const themes = useApp((s) => s.boot?.themes ?? [])
@@ -107,9 +125,7 @@ export function Sidebar2() {
             ) : tab === 'agents' ? (
               <AgentsList project={project} />
             ) : (
-              <p key={tab} className="fade-in text-[13px] leading-5 text-muted">
-                {TABS.find((t) => t.value === tab)?.empty}
-              </p>
+              <FilesSection key={project.id} project={project} />
             )}
           </div>
           <div className="border-t border-line px-2 pt-2 pb-3">

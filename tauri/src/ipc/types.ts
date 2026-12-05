@@ -779,3 +779,120 @@ export const isFullSettingsPatch = (v: unknown): v is FullSettingsPatch =>
       isStr(v.agent.executable) &&
       isStrArray(v.agent.arguments) &&
       isStrArray(v.agent.continueArguments)))
+
+/* ---------- T4: file e note ---------- */
+
+export type FileKind = 'note' | 'image' | 'file'
+export type Encoding = 'utf8' | 'windows1252' | 'latin1'
+export type Newline = 'lf' | 'crlf' | 'cr' | 'mixed'
+
+/** Nodo dell'albero: cartella (`dir`, con figli e conteggio ricorsivo) o file. */
+export type TreeNode = {
+  path: string
+  name: string
+  dir: boolean
+  count: number
+  children?: TreeNode[]
+  kind?: FileKind
+  size?: number
+  mtime?: number
+  title?: string
+  tags?: string[]
+}
+
+export type FileTree = { projectId: string; nodes: TreeNode[]; files: number; notes: number; truncated: boolean; notesTruncated: boolean }
+
+export type ContentKind = 'text' | 'binary' | 'tooLarge'
+
+export type FileContent = {
+  path: string
+  kind: ContentKind
+  text?: string
+  encoding: Encoding
+  newline: Newline
+  bom: boolean
+  size: number
+  mtime: number
+  hash: string
+  /** Una nota (`.md`): si modifica. Il resto è in sola lettura. */
+  note: boolean
+}
+
+export type TextFormat = { encoding: Encoding; bom: boolean; newline: Newline }
+export type WriteStatus = 'saved' | 'unchanged' | 'conflict' | 'missing'
+export type WriteOutcome = { status: WriteStatus; hash: string | null; mtime: number; encoding: Encoding; bom: boolean }
+export type FileStatus = { exists: boolean; hash: string | null }
+export type Moved = { from: string; to: string }
+export type FilesChanged = { projectId: string; paths: string[]; moved: Moved[]; rescan: boolean }
+export type Hit = { path: string; name: string; kind: FileKind; title?: string; score: number; indices: number[] }
+
+const isFileKind = oneOf<FileKind>('note', 'image', 'file')
+const isEncoding = oneOf<Encoding>('utf8', 'windows1252', 'latin1')
+const isNewline = oneOf<Newline>('lf', 'crlf', 'cr', 'mixed')
+const isNumArray = (v: unknown): v is number[] => Array.isArray(v) && v.every(isNum)
+
+export function isTreeNode(v: unknown): v is TreeNode {
+  if (!isObj(v) || !only(v, ['path', 'name', 'dir', 'count'], ['children', 'kind', 'size', 'mtime', 'title', 'tags'])) return false
+  if (!isStr(v.path) || !isStr(v.name) || !isBool(v.dir) || !isNum(v.count)) return false
+  if (v.children !== undefined && !(Array.isArray(v.children) && v.children.every(isTreeNode))) return false
+  if (v.kind !== undefined && !isFileKind(v.kind)) return false
+  if (v.title !== undefined && !isStr(v.title)) return false
+  if (v.tags !== undefined && !isStrArray(v.tags)) return false
+  return (v.size === undefined || isNum(v.size)) && (v.mtime === undefined || isNum(v.mtime))
+}
+
+export const isFileTree = (v: unknown): v is FileTree =>
+  isObj(v) &&
+  keys(v, ['projectId', 'nodes', 'files', 'notes', 'truncated', 'notesTruncated']) &&
+  isStr(v.projectId) &&
+  Array.isArray(v.nodes) &&
+  v.nodes.every(isTreeNode) &&
+  isNum(v.files) &&
+  isNum(v.notes) &&
+  isBool(v.truncated) &&
+  isBool(v.notesTruncated)
+
+export const isFileContent = (v: unknown): v is FileContent =>
+  isObj(v) &&
+  only(v, ['path', 'kind', 'encoding', 'newline', 'bom', 'size', 'mtime', 'hash', 'note'], ['text']) &&
+  isStr(v.path) &&
+  oneOf<ContentKind>('text', 'binary', 'tooLarge')(v.kind) &&
+  (v.text === undefined || isStr(v.text)) &&
+  (v.kind === 'text') === (v.text !== undefined) &&
+  isEncoding(v.encoding) &&
+  isNewline(v.newline) &&
+  isBool(v.bom) &&
+  isNum(v.size) &&
+  isNum(v.mtime) &&
+  isStr(v.hash) &&
+  isBool(v.note)
+
+export const isWriteOutcome = (v: unknown): v is WriteOutcome =>
+  isObj(v) &&
+  keys(v, ['status', 'hash', 'mtime', 'encoding', 'bom']) &&
+  oneOf<WriteStatus>('saved', 'unchanged', 'conflict', 'missing')(v.status) &&
+  orNull(isStr)(v.hash) &&
+  isNum(v.mtime) &&
+  isEncoding(v.encoding) &&
+  isBool(v.bom)
+
+export const isFilesChanged = (v: unknown): v is FilesChanged =>
+  isObj(v) &&
+  keys(v, ['projectId', 'paths', 'moved', 'rescan']) &&
+  isStr(v.projectId) &&
+  isStrArray(v.paths) &&
+  Array.isArray(v.moved) &&
+  v.moved.every((m) => isObj(m) && keys(m, ['from', 'to']) && isStr(m.from) && isStr(m.to)) &&
+  isBool(v.rescan)
+
+export const isHit = (v: unknown): v is Hit =>
+  isObj(v) &&
+  only(v, ['path', 'name', 'kind', 'score', 'indices'], ['title']) &&
+  isStr(v.path) &&
+  isStr(v.name) &&
+  isFileKind(v.kind) &&
+  (v.title === undefined || isStr(v.title)) &&
+  isNum(v.score) &&
+  isNumArray(v.indices)
+
+export const isFileStatus = (v: unknown): v is FileStatus => isObj(v) && keys(v, ['exists', 'hash']) && isBool(v.exists) && orNull(isStr)(v.hash)

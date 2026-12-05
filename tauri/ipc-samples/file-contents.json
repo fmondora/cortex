@@ -1,0 +1,25 @@
+[
+  {
+    "bom": false,
+    "encoding": "utf8",
+    "hash": "9c5c211d92d9f1cc63974fa57e939276d0a2978bbc867f11e5de08779f2a595d",
+    "kind": "text",
+    "mtime": 1764930000000.5,
+    "newline": "mixed",
+    "note": true,
+    "path": "note/idee.md",
+    "size": 60,
+    "text": "---\ntags: [lavoro, q1]\n---\n# Idee per il trimestre\r\n\r\nUna.\r\n"
+  },
+  {
+    "bom": false,
+    "encoding": "utf8",
+    "hash": "a9c74dcaf10fa87b290d88c7e48b779a33e9c987926b209d24ddaa8d99dc8c69",
+    "kind": "binary",
+    "mtime": 1764930000000.5,
+    "newline": "lf",
+    "note": false,
+    "path": "logo.png",
+    "size": 7
+  }
+]

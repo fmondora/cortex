@@ -94,9 +94,23 @@ impl ChatPermissions {
     pub fn mcp_allowed(&self, known: &[String]) -> Vec<String> {
         let mut rules: Vec<String> = vec![];
         if self.mcp == McpAccess::All {
-            rules.extend(known.iter().cloned());
+            // Solo nomi non ambigui: un server con «__» nel nome coprirebbe strumenti di altri.
+            rules.extend(
+                known
+                    .iter()
+                    .filter(|k| mcp_parts(k).is_some_and(|p| p.len() == 1))
+                    .cloned(),
+            );
         }
-        rules.extend(self.active_mcp_rules().iter().cloned());
+        // Una regola che Claude Code potrebbe leggere come un altro server noto non si passa:
+        // `mcp__srv` con un server `srv__x` fra quelli noti (Claude Code potrebbe dividere al primo
+        // `__`), o `mcp__srv__x` quando `srv__x` è un server (T4).
+        rules.extend(
+            self.active_mcp_rules()
+                .iter()
+                .filter(|r| !mcp_rule_ambiguous_with(r, known))
+                .cloned(),
+        );
         let mut seen = std::collections::HashSet::new();
         rules.retain(|r| seen.insert(r.clone()));
         rules
@@ -210,13 +224,194 @@ const WRAPPERS: &[&str] = &[
     "unbuffer",
     "jrunscript",
     "open",
+    "corepack",
 ];
 
-const INTERPRETERS: &[&str] = &[
-    "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "pwsh", "tclsh", "wish", "expect",
-    "python", "python3", "node", "ruby", "perl", "php", "lua", "deno", "bun", "awk", "gawk", "npx",
-    "bunx", "uvx", "pipx",
+/// Programmi che con certe opzioni o comandi interni eseguono altri comandi (`rg --pre`, `fd -x`,
+/// `vim -c '!…'`, `sqlite3 '.shell'`, `lldb -o 'platform shell'`, `man -P`, `zip -TT`, `gsed e`…):
+/// solo il comando esatto, mai con `:*` (T4; in Swift passavano col prefisso).
+const COMMAND_RUNNING_PROGRAMS: &[&str] = &[
+    "rg",
+    "fd",
+    "fdfind",
+    "lldb",
+    "gdb",
+    "sqlite3",
+    "vim",
+    "nvim",
+    "vi",
+    "ex",
+    "view",
+    "emacs",
+    "man",
+    "zip",
+    "busybox",
+    "gsed",
+    "less",
+    "more",
+    "ssh-agent",
+    "git-lfs",
 ];
+
+/// Estensioni che rendono un argomento «uno script» per un interprete (`python3 scripts/x.py:*`).
+const SCRIPT_EXTENSIONS: &[&str] = &[
+    "py", "js", "mjs", "cjs", "ts", "mts", "cts", "sh", "bash", "zsh", "rb", "pl", "php", "lua",
+    "r", "jl", "swift", "tcl", "exs", "groovy", "kts", "ps1", "awk",
+];
+
+/// `w` è il percorso di uno script (non un'opzione né un sottocomando come `run`, `eval`, `x`).
+fn is_script_arg(w: &str) -> bool {
+    if w.starts_with('-') || w.starts_with('+') {
+        return false;
+    }
+    let ext = w.rsplit_once('.').map(|(_, e)| e.to_lowercase());
+    w.contains('/') || ext.is_some_and(|e| SCRIPT_EXTENSIONS.contains(&e.as_str()))
+}
+
+const INTERPRETERS: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "ksh",
+    "csh",
+    "tcsh",
+    "pwsh",
+    "tclsh",
+    "wish",
+    "expect",
+    "python",
+    "python3",
+    "node",
+    "ruby",
+    "perl",
+    "php",
+    "lua",
+    "deno",
+    "bun",
+    "awk",
+    "gawk",
+    "npx",
+    "bunx",
+    "uvx",
+    "pipx",
+    "pypy",
+    "julia",
+    "rscript",
+    "r",
+    "irb",
+    "jshell",
+    "ts-node",
+    "tsx",
+    "elixir",
+    "groovy",
+    "scala",
+    "kotlin",
+    "powershell",
+    "mawk",
+    "nawk",
+    "pnpx",
+];
+
+/// Sottocomandi che eseguono codice del progetto o dei pacchetti (build, test, script di
+/// `package.json`, `build.rs`, plugin dei pacchetti) e che hanno opzioni capaci di lanciare altri
+/// comandi (`cargo --config`, `npm --script-shell`…): solo il comando esatto, mai con `:*`.
+/// Differenza da Swift (T4): lì `cargo test:*`, `npm test:*`, `swift build:*` si proponevano col
+/// prefisso e `npm run:*`, `cargo run:*` erano ammessi.
+const PROJECT_CODE_SUBCOMMANDS: &[&str] = &[
+    "npm run",
+    "npm run-script",
+    "npm start",
+    "npm test",
+    "npm t",
+    "npm restart",
+    "npm stop",
+    "npm install",
+    "npm i",
+    "npm ci",
+    "pnpm run",
+    "pnpm test",
+    "pnpm start",
+    "pnpm install",
+    "pnpm i",
+    "yarn run",
+    "yarn test",
+    "yarn start",
+    "yarn install",
+    "cargo run",
+    "cargo test",
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "cargo bench",
+    "cargo doc",
+    "cargo install",
+    "swift build",
+    "swift test",
+    "swift run",
+    "go test",
+    "go build",
+    "go generate",
+    "go install",
+    "go vet",
+    "brew install",
+    "brew reinstall",
+    "brew upgrade",
+    "poetry install",
+    "docker build",
+    "docker compose",
+];
+
+/// Programmi di build che eseguono le ricette del progetto qualunque sia l'argomento: niente `:*`.
+const BUILD_RUNNERS: &[&str] = &[
+    "make",
+    "gmake",
+    "just",
+    "rake",
+    "gradle",
+    "gradlew",
+    "mvn",
+    "ant",
+    "ninja",
+    "bazel",
+    "xcodebuild",
+    "gnumake",
+    "bmake",
+    "cmake",
+    "meson",
+    "scons",
+    "sbt",
+];
+
+/// Opzioni che eseguono comandi o scrivono file dove vogliono: dopo un prefisso consentito non
+/// sono coperte (e una regola che le contiene non è valida).
+const DANGEROUS_OPTIONS: &[&str] = &[
+    "--config",
+    "--exec",
+    "--upload-pack",
+    "--receive-pack",
+    "--output",
+    "--script-shell",
+    "--ext-diff",
+    "--textconv",
+    "--open-files-in-pager",
+    "--run",
+    "--eval",
+    "--command",
+    "--shell",
+    "--to-command",
+    "--use-compress-program",
+    "--checkpoint-action",
+    "--rsh",
+];
+
+fn dangerous_option(word: &str) -> bool {
+    let w = word.to_lowercase();
+    DANGEROUS_OPTIONS
+        .iter()
+        .any(|o| w == *o || w.starts_with(&format!("{o}=")))
+}
 
 const CODE_RUNNING_SUBCOMMANDS: &[&str] = &[
     "npm exec",
@@ -271,6 +466,21 @@ pub const SUBCOMMAND_PROGRAMS: &[&str] = &[
     "just",
     "poetry",
     "swift",
+    "docker-compose",
+    "podman",
+    "bun",
+    "deno",
+    "pipx",
+    "pixi",
+    "conda",
+    "mamba",
+    "rustup",
+    "npx",
+    "dotnet",
+    "mix",
+    "bundle",
+    "gem",
+    "composer",
 ];
 
 pub const EXACT_PROGRAMS: &[&str] = &[
@@ -292,17 +502,22 @@ pub const EXACT_PROGRAMS: &[&str] = &[
     "launchctl",
     "defaults",
     "tar",
+    "sed",
+    "tee",
+    "ln",
+    "truncate",
+    "install",
+    "shred",
+    "unlink",
 ];
 
-const PREFIX_SAFE_SUBCOMMANDS: &[&str] = &[
-    "git status",
-    "git blame",
-    "swift build",
-    "swift test",
-    "cargo build",
-    "cargo test",
-    "npm test",
-];
+/// I soli sottocomandi ammessi con `:*` (e proposti col prefisso): per i programmi con
+/// sottocomandi (`git`, `npm`, `cargo`…) è un **elenco di cose ammesse**, tutto il resto solo come
+/// comando esatto. Differenza da Swift (T4): lì valeva un elenco di divieti, e alias (`cargo t`,
+/// `npm rum`), toolchain (`cargo +nightly`) o sottocomandi non elencati (`git rebase --exec`,
+/// `npm init`, `brew ruby`) passavano col prefisso; `swift build`, `cargo test`, `npm test`… si
+/// proponevano col prefisso.
+const PREFIX_SAFE_SUBCOMMANDS: &[&str] = &["git status", "git blame"];
 
 const DANGEROUS_FRAGMENTS: &[&str] = &[
     "dangerously",
@@ -327,6 +542,23 @@ pub fn dangerous_arguments(args: &[String]) -> Vec<String> {
 
 pub fn program_name(program: &str) -> String {
     program.rsplit('/').next().unwrap_or(program).to_lowercase()
+}
+
+/// Il nome senza il numero di versione in coda: `python3.12` → `python`, `node20` → `node`,
+/// `pip3.11` → `pip`. Differenza da Swift (T4): lì gli interpreti si riconoscevano solo per nome
+/// esatto e `Bash(python3.12:*)` passava il controllo.
+pub fn program_family(name: &str) -> &str {
+    let t = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-' || c == '_');
+    if t.is_empty() {
+        name
+    } else {
+        t
+    }
+}
+
+/// `name` (o la sua famiglia senza versione) è in `list`.
+fn listed(name: &str, list: &[&str]) -> bool {
+    list.contains(&name) || list.contains(&program_family(name))
 }
 
 pub fn is_bash(rule: &str) -> bool {
@@ -384,20 +616,41 @@ pub fn issue_bash(rule: &str) -> Option<String> {
     if program.contains('=') {
         return Some(format!("comincia con un'assegnazione di variabile ({program}): cambia l'ambiente del comando, non ammessa."));
     }
-    if WRAPPERS.contains(&name.as_str()) {
+    if listed(&name, WRAPPERS) {
         return Some(format!("«{program}» esegue altri comandi: una regola che comincia con «{program}» equivale a Bash completo."));
     }
-    if wildcard
-        && INTERPRETERS.contains(&name.as_str())
-        && (words.len() == 1 || words[1].starts_with('-'))
-    {
-        return Some(format!("«{program}» senza uno script esegue codice arbitrario: equivale a Bash completo. Indica lo script (es. Bash({program} scripts/x:*))."));
+    if let Some(opt) = words.iter().find(|w| dangerous_option(w)) {
+        return Some(format!(
+            "l'opzione «{opt}» può eseguire comandi o scrivere file qualunque: non ammessa in una regola."
+        ));
     }
-    if wildcard && SUBCOMMAND_PROGRAMS.contains(&name.as_str()) {
-        if words.len() == 1 || words[1].starts_with('-') {
+    if wildcard && listed(&name, BUILD_RUNNERS) {
+        return Some(format!("«{program}» esegue le ricette del progetto qualunque sia l'argomento: consenti solo il comando esatto, senza «:*»."));
+    }
+    if wildcard && listed(&name, COMMAND_RUNNING_PROGRAMS) {
+        return Some(format!("«{program}» può eseguire altri comandi con le sue opzioni: consenti solo il comando esatto, senza «:*»."));
+    }
+    if wildcard && listed(&name, INTERPRETERS) && !words.get(1).is_some_and(|w| is_script_arg(w)) {
+        return Some(format!("«{program}» senza uno script esegue codice arbitrario: equivale a Bash completo. Indica lo script (es. Bash({program} scripts/x.py:*))."));
+    }
+    if wildcard && listed(&name, SUBCOMMAND_PROGRAMS) {
+        if words.len() == 1 || words[1].starts_with('-') || words[1].starts_with('+') {
             return Some(format!("troppo larga: indica il sottocomando subito dopo «{program}» (es. Bash({program} status:*))."));
         }
-        let pair = format!("{name} {}", words[1].to_lowercase());
+        let pair = format!("{} {}", program_family(&name), words[1].to_lowercase());
+        let exact_pair = format!("{name} {}", words[1].to_lowercase());
+        if PROJECT_CODE_SUBCOMMANDS.contains(&pair.as_str())
+            || PROJECT_CODE_SUBCOMMANDS.contains(&exact_pair.as_str())
+        {
+            return Some(format!("«{program} {}» esegue codice del progetto o dei pacchetti, con opzioni che possono lanciare altri comandi: consenti solo il comando esatto, senza «:*».", words[1]));
+        }
+        let pair = if CODE_RUNNING_SUBCOMMANDS.contains(&exact_pair.as_str())
+            || EXACT_SUBCOMMANDS.contains(&exact_pair.as_str())
+        {
+            exact_pair
+        } else {
+            pair
+        };
         if CODE_RUNNING_SUBCOMMANDS.contains(&pair.as_str()) {
             return Some(format!(
                 "«{program} {}» esegue comandi o pacchetti qualunque: equivale a Bash completo.",
@@ -407,8 +660,22 @@ pub fn issue_bash(rule: &str) -> Option<String> {
         if EXACT_SUBCOMMANDS.contains(&pair.as_str()) {
             return Some(format!("«{program} {}» parla con i remoti (opzioni come --upload-pack eseguono comandi): consenti solo il comando esatto.", words[1]));
         }
+        // Elenco di cose ammesse: alias, abbreviazioni e sottocomandi non elencati restano fuori.
+        if !PREFIX_SAFE_SUBCOMMANDS.contains(&pair.as_str()) {
+            let safe = PREFIX_SAFE_SUBCOMMANDS
+                .iter()
+                .filter(|p| p.starts_with(&format!("{} ", program_family(&name))))
+                .map(|p| format!("«{p}»"))
+                .collect::<Vec<_>>();
+            let hint = if safe.is_empty() {
+                String::new()
+            } else {
+                format!(" (col prefisso solo {})", safe.join(", "))
+            };
+            return Some(format!("«{program} {}» con «:*» potrebbe eseguire comandi o modificare file con le sue opzioni: consenti solo il comando esatto{hint}.", words[1]));
+        }
     }
-    if wildcard && EXACT_PROGRAMS.contains(&name.as_str()) {
+    if wildcard && listed(&name, EXACT_PROGRAMS) {
         return Some(format!(
             "«{program}» modifica o cancella: consenti solo il comando esatto, senza «:*»."
         ));
@@ -416,12 +683,33 @@ pub fn issue_bash(rule: &str) -> Option<String> {
     None
 }
 
-fn mcp_name_ok(body: &str) -> bool {
-    !body.is_empty()
-        && !body.starts_with('_')
-        && body
+/// Un pezzo di nome MCP (server o strumento): lettere, cifre, `_` e `-`, senza `_` all'inizio o
+/// alla fine (così `___` non nasconde un confine ambiguo fra server e strumento).
+fn mcp_part_ok(part: &str) -> bool {
+    !part.is_empty()
+        && !part.starts_with('_')
+        && !part.ends_with('_')
+        && part
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// `mcp__server` → `[server]`, `mcp__server__strumento` → `[server, strumento]`; `None` se il nome
+/// non è valido o è ambiguo (più di un `__` dopo il server: non si sa dove finisce il server).
+pub fn mcp_parts(name: &str) -> Option<Vec<&str>> {
+    let body = name.strip_prefix("mcp__")?;
+    let parts: Vec<&str> = body.split("__").collect();
+    (parts.len() <= 2 && parts.iter().all(|p| mcp_part_ok(p))).then_some(parts)
+}
+
+/// La regola, per Claude Code, potrebbe toccare anche un server noto diverso da quello che dice?
+pub fn mcp_rule_ambiguous_with(rule: &str, known: &[String]) -> bool {
+    let base = rule.strip_suffix("__*").unwrap_or(rule);
+    known.iter().any(|k| {
+        k.strip_prefix(base)
+            .is_some_and(|rest| rest.starts_with("__"))
+            || (base.matches("__").count() >= 2 && k == base)
+    })
 }
 
 /// `None` = regola MCP valida.
@@ -435,12 +723,16 @@ pub fn issue_mcp(rule: &str) -> Option<String> {
     let Some(mut body) = rule.strip_prefix("mcp__") else {
         return Some("una regola MCP si scrive mcp__server o mcp__server__strumento.".into());
     };
+    let wildcard = body.ends_with("__*");
     if let Some(b) = body.strip_suffix("__*") {
         body = b;
     }
-    if !mcp_name_ok(body) {
+    if body.matches("__").count() > usize::from(!wildcard) {
+        return Some("nome ambiguo: si scrive mcp__server o mcp__server__strumento, con un solo «__» fra server e strumento.".into());
+    }
+    if mcp_parts(&format!("mcp__{body}")).is_none() {
         return Some(
-            "nome non valido: solo lettere, cifre, «_» e «-» (es. mcp__server__strumento).".into(),
+            "nome non valido: solo lettere, cifre, «_» e «-», senza «_» all'inizio o alla fine (es. mcp__server__strumento).".into(),
         );
     }
     None
@@ -461,37 +753,89 @@ pub fn issue(rule: &str) -> Option<String> {
     Some("regola non riconosciuta: usa Bash(prefisso:*) o mcp__server[__strumento].".into())
 }
 
-/// Server di uno strumento MCP: `mcp__fx__ping` → `mcp__fx`.
+/// Server di uno strumento MCP: `mcp__fx__ping` → `mcp__fx`. `None` se il nome non è
+/// `mcp__server__strumento` con un solo `__` di separazione (nome ambiguo).
 pub fn mcp_server_of_tool(name: &str) -> Option<String> {
-    let body = name.strip_prefix("mcp__")?;
-    let (server, _) = body.split_once("__")?;
-    if server.is_empty() {
-        None
-    } else {
-        Some(format!("mcp__{server}"))
+    match mcp_parts(name)?.as_slice() {
+        [server, _tool] => Some(format!("mcp__{server}")),
+        _ => None,
     }
 }
 
+/// La regola copre lo strumento? Confronto esatto di server e strumento (T4, più stretto di
+/// Swift): `mcp__srv__tool` copre solo `mcp__srv__tool`; `mcp__srv` (o `mcp__srv__*`) copre gli
+/// strumenti `mcp__srv__x` con un solo `__`, mai quelli di `mcp__srv__altro__x` né di
+/// `mcp__srv_bis__x`. Una regola non valida non copre nulla.
 pub fn mcp_rule_covers(rule: &str, tool: &str) -> bool {
-    if rule == tool {
-        return true;
+    if issue_mcp(rule).is_some() {
+        return false;
     }
-    let server = rule.strip_suffix("__*").unwrap_or(rule);
-    mcp_server_of_tool(tool).as_deref() == Some(server)
-        && !server.get(5..).unwrap_or("").contains("__")
+    let Some(tool_parts) = mcp_parts(tool) else {
+        return false;
+    };
+    let [tool_server, tool_name] = tool_parts[..] else {
+        return false;
+    };
+    let rule = rule.strip_suffix("__*").unwrap_or(rule);
+    match mcp_parts(rule).as_deref() {
+        Some([server]) => *server == tool_server,
+        Some([server, name]) => *server == tool_server && *name == tool_name,
+        _ => false,
+    }
 }
 
+/// Caratteri che, ovunque nel comando (anche fra virgolette), lo rendono non coperto da una regola:
+/// concatenazioni (`;`, `&&`, `||`, `|`, `&`), sostituzioni (`$(`, `` ` ``, `$`), redirezioni
+/// (`<`, `>`), sottoshell e gruppi, glob, storia, commenti, escape, a capo.
+const COMMAND_META: &str = ";&|<>$`(){}[]*?!#\\\n\r";
+
+/// La regola copre il comando? (Serve a dire «basta rimandare» e a chiudere un riquadro di rifiuto.)
+///
+/// Più stretta di Swift (T4): la regola deve essere valida; il comando dev'essere **uno solo e
+/// semplice** (nessun metacarattere di shell, vedi [`COMMAND_META`], niente assegnazioni di
+/// variabili in testa); il confronto è per parole intere dopo aver tolto le virgolette: una regola
+/// con prefisso copre il comando se le sue parole sono le prime del comando, una regola esatta se
+/// le parole coincidono tutte. Dopo un prefisso, le opzioni di [`DANGEROUS_OPTIONS`] non sono
+/// coperte. In Swift `Bash(git status:*)` copriva anche `git status && rm -rf ~`.
 pub fn bash_rule_covers(rule: &str, command: &str) -> bool {
-    if !(rule.starts_with("Bash(") && rule.ends_with(')')) {
+    if issue_bash(rule).is_some() {
         return false;
     }
     let inner = &rule[5..rule.len() - 1];
     let command = command.trim();
-    if inner.ends_with(":*") || inner.ends_with(" *") {
-        let prefix = &inner[..inner.len() - 2];
-        return command == prefix || command.starts_with(&format!("{prefix} "));
+    if command.is_empty()
+        || command
+            .chars()
+            .any(|c| COMMAND_META.contains(c) || c.is_control())
+    {
+        return false;
     }
-    command == inner
+    let Some(parts) = simple_commands(command) else {
+        return false;
+    };
+    let [words] = parts.as_slice() else {
+        return false;
+    };
+    if words.first().is_some_and(|w| w.contains('=')) {
+        return false;
+    }
+    let wildcard = inner.ends_with(":*") || inner.ends_with(" *");
+    let prefix = if wildcard {
+        &inner[..inner.len() - 2]
+    } else {
+        inner
+    };
+    let rule_words: Vec<&str> = prefix.split(' ').filter(|w| !w.is_empty()).collect();
+    if words.len() < rule_words.len() || words.iter().zip(&rule_words).any(|(a, b)| a != b) {
+        return false;
+    }
+    if wildcard {
+        !words[rule_words.len()..]
+            .iter()
+            .any(|w| dangerous_option(w))
+    } else {
+        words.len() == rule_words.len()
+    }
 }
 
 /// Server dichiarati nel `.mcp.json` della cartella.
@@ -523,6 +867,24 @@ pub fn project_mcp_servers(directory: &str) -> Vec<String> {
             format!("mcp__{safe}")
         })
         .collect()
+}
+
+/// Le impostazioni del progetto (`.claude/settings.json` o `settings.local.json` nella cartella del
+/// progetto, mai quelle dell'utente) abilitano almeno un plugin?
+pub fn project_enables_plugins(directory: &str) -> bool {
+    ["settings.json", "settings.local.json"].iter().any(|f| {
+        let Ok(bytes) = std::fs::read(Path::new(directory).join(".claude").join(f)) else {
+            return false;
+        };
+        serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("enabledPlugins").cloned())
+            .and_then(|p| {
+                p.as_object()
+                    .map(|o| o.values().any(|v| v.as_bool() == Some(true)))
+            })
+            .unwrap_or(false)
+    })
 }
 
 /* ---------- Proposte per i rifiuti ---------- */
@@ -640,7 +1002,7 @@ pub fn bash_proposal(command: &str) -> (Option<String>, Option<String>) {
         return (None, Some(format!("Il comando imposta variabili d'ambiente ({program}): scrivi la regola a mano nei Permessi.")));
     }
     let name = program_name(program);
-    if WRAPPERS.contains(&name.as_str()) || INTERPRETERS.contains(&name.as_str()) {
+    if listed(&name, WRAPPERS) || listed(&name, INTERPRETERS) {
         return (None, Some(format!("«{program}» esegue altri comandi: una regola su «{program}» equivarrebbe a Bash completo. Scrivi a mano una regola più stretta nei Permessi.")));
     }
     let (prefix, rule) = if is_workspace_script(program) {
@@ -675,13 +1037,19 @@ pub fn suggestion(
     mode: ChatMode,
     known: &[String],
     declared: &[String],
+    project_plugins: bool,
 ) -> Suggestion {
     let name = denial.tool_name.as_str();
     let explain = |t: String| Suggestion::Explain { text: t };
     if denial.kind == DenialKind::Unavailable {
         if name.starts_with("mcp__") && !permissions.project_servers {
             if let Some(server) = mcp_server_of_tool(name) {
-                if declared.contains(&server) || name.starts_with("mcp__plugin_") {
+                // Un server di plugin si propone solo se le impostazioni del progetto abilitano dei
+                // plugin (T4; Swift lo proponeva sempre, caricando hook e permessi del progetto
+                // senza motivo).
+                if declared.contains(&server)
+                    || (name.starts_with("mcp__plugin_") && project_plugins)
+                {
                     return Suggestion::EnableProjectServers { server };
                 }
             }

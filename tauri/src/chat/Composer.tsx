@@ -1,11 +1,58 @@
 // Il compositore: cresce col testo fino a ~40% dell'altezza, Invio invia, ⇧Invio va a capo,
 // durante la composizione IME Invio conferma la parola e non invia. Stop sempre attivo nel turno.
+// «@» a inizio parola apre i file del progetto (ricerca fuzzy di ⌘P): il file scelto entra nel
+// messaggio come percorso relativo tra backtick (l'app Swift non ha @file).
 
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
-import { ArrowUp, Square } from 'lucide-react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
+import { ArrowUp, AtSign, Square } from 'lucide-react'
+import type { Hit } from '../ipc/types'
+import { FileIcon } from '../files/FileTree'
+import { HitLabel, useFileSearch } from '../files/QuickOpen'
 
 /** Altezza massima: 40% della finestra. */
 export const MAX_HEIGHT_RATIO = 0.4
+const MENTION_LIMIT = 8
+
+/** Il riferimento a un file come entra nel messaggio. */
+export const fileReference = (path: string) => `\`${path}\``
+
+/** `@parola` subito prima del cursore: dove comincia e che cosa si cerca. */
+export function mentionAt(text: string, caret: number): { start: number; q: string } | null {
+  const m = /(^|\s)@([^\s@`]*)$/.exec(text.slice(0, caret))
+  return m ? { start: caret - m[2].length - 1, q: m[2] } : null
+}
+
+function MentionMenu({ projectId, q, sel, setSel, resultsRef, onPick }: { projectId: string; q: string; sel: number; setSel(i: number): void; resultsRef: MutableRefObject<Hit[]>; onPick(h: Hit): void }) {
+  const { results } = useFileSearch(projectId, q, MENTION_LIMIT)
+  resultsRef.current = results
+  if (results.length === 0) return null
+  return (
+    <div className="palette-enter absolute bottom-full left-3 mb-2 w-[min(460px,calc(100%-1.5rem))] rounded-2xl border border-line bg-panel p-1.5 shadow-lg" data-testid="mention-menu">
+      <p className="flex items-center gap-1.5 px-3 pt-1 pb-1.5 text-[12px] text-muted">
+        <AtSign className="size-3" aria-hidden /> Cita un file · Invio o Tab sceglie, Esc chiude
+      </p>
+      <ul id="mention-list" role="listbox" aria-label="File da citare">
+        {results.map((h, i) => (
+          <li
+            key={h.path}
+            id={`mention-${i}`}
+            role="option"
+            aria-selected={i === sel}
+            onMouseDown={(e) => {
+              e.preventDefault()
+              onPick(h)
+            }}
+            onMouseMove={() => i !== sel && setSel(i)}
+            className={`flex cursor-default items-center gap-2.5 rounded-xl px-3 py-1.5 ${i === sel ? 'bg-active' : ''}`}
+          >
+            <FileIcon node={h} className="size-3.5" />
+            <HitLabel hit={h} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 export function Composer({
   value,
@@ -15,6 +62,7 @@ export function Composer({
   running,
   disabled,
   disabledReason,
+  projectId,
 }: {
   value: string
   onChange(text: string): void
@@ -23,9 +71,14 @@ export function Composer({
   running: boolean
   disabled: boolean
   disabledReason?: string
+  /** Il progetto dei file da citare con «@» (senza, niente menu). */
+  projectId?: string
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
+  const [mention, setMention] = useState<{ start: number; q: string } | null>(null)
+  const [sel, setSel] = useState(0)
+  const results = useRef<Hit[]>([])
 
   useLayoutEffect(() => {
     const el = ref.current
@@ -39,7 +92,51 @@ export function Composer({
 
   const canSend = !disabled && !running && value.trim().length > 0
 
+  const detect = (el: HTMLTextAreaElement) => {
+    if (!projectId) return
+    const next = el.selectionStart === el.selectionEnd ? mentionAt(el.value, el.selectionStart) : null
+    setMention((cur) => (cur?.start === next?.start && cur?.q === next?.q ? cur : next))
+    if (next?.q !== mention?.q) setSel(0)
+  }
+
+  const pick = (h: Hit) => {
+    const el = ref.current
+    if (!el || !mention) return
+    const ins = `${fileReference(h.path)} `
+    const caret = el.selectionStart
+    const next = value.slice(0, mention.start) + ins + value.slice(caret)
+    const pos = mention.start + ins.length
+    setMention(null)
+    results.current = []
+    onChange(next)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(pos, pos)
+    })
+  }
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    const list = mention ? results.current : []
+    if (list.length > 0) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const d = e.key === 'ArrowDown' ? 1 : -1
+        setSel((i) => (i + d + list.length) % list.length)
+        return
+      }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+        if (!(composing.current || e.nativeEvent.isComposing || e.keyCode === 229)) {
+          e.preventDefault()
+          pick(list[Math.min(sel, list.length - 1)])
+          return
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMention(null)
+        return
+      }
+    }
     if (e.key !== 'Enter' || e.shiftKey || e.altKey) return
     // IME: Invio chiude la composizione (keyCode 229 su WebKit), non invia.
     if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return
@@ -49,15 +146,24 @@ export function Composer({
 
   return (
     <div className="mx-auto w-full max-w-[var(--read)] px-6 pb-3">
-      <div className="flex items-end gap-2 rounded-2xl border border-line bg-panel px-3 py-2 shadow-sm focus-within:border-fg/30">
+      <div className="relative flex items-end gap-2 rounded-2xl border border-line bg-panel px-3 py-2 shadow-sm focus-within:border-fg/30">
+        {mention && projectId && <MentionMenu projectId={projectId} q={mention.q} sel={sel} setSel={setSel} resultsRef={results} onPick={pick} />}
         <textarea
           ref={ref}
           rows={1}
           value={value}
           aria-label="Messaggio"
-          placeholder={disabled ? (disabledReason ?? 'Invio non disponibile') : 'Scrivi a Claude…'}
+          aria-autocomplete={projectId ? 'list' : undefined}
+          aria-controls={mention ? 'mention-list' : undefined}
+          aria-activedescendant={mention && results.current[sel] ? `mention-${sel}` : undefined}
+          placeholder={disabled ? (disabledReason ?? 'Invio non disponibile') : projectId ? 'Scrivi a Claude… (@ cita un file)' : 'Scrivi a Claude…'}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            onChange(e.target.value)
+            detect(e.target)
+          }}
+          onSelect={(e) => detect(e.currentTarget)}
+          onBlur={() => setMention(null)}
           onKeyDown={onKeyDown}
           onCompositionStart={() => (composing.current = true)}
           onCompositionEnd={() => (composing.current = false)}

@@ -1,9 +1,10 @@
 // Dati finti solo per i test: nessun dato finto vive nel codice dell'app.
 import { vi } from 'vitest'
 import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
-import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FullSettings, FullSettingsPatch, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta } from '../ipc/types'
+import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
 import { useChats } from '../state/chats'
+import { useFiles } from '../state/files'
 import { DEFAULT_SETTINGS, useApp } from '../state/store'
 import { DEFAULT_TERMINAL_SETTINGS, useWork } from '../state/work'
 
@@ -11,6 +12,7 @@ const initial = useApp.getState()
 const initialChats = useChats.getState()
 const initialWork = useWork.getState()
 const initialAttention = useAttention.getState()
+const initialFiles = useFiles.getState()
 
 export function resetStore() {
   useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false, projectError: null })
@@ -35,6 +37,73 @@ export function resetStore() {
     busy: {},
   })
   useAttention.setState({ ...initialAttention, api: null, attentions: [], running: [], warning: null, error: null })
+  useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
+}
+
+/** Impronta finta (non crittografica): basta che cambi col contenuto. */
+export function fakeHash(text: string) {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+  return `h${(h >>> 0).toString(16)}:${text.length}`
+}
+
+const noteTitle = (path: string, text: string) => text.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '')
+const kindOf = (path: string) => (/\.(md|markdown)$/i.test(path) ? 'note' : /\.(png|jpe?g|gif|webp|svg)$/i.test(path) ? 'image' : 'file') as TreeNode['kind']
+
+/** Albero come lo costruisce Rust (cartelle prima, poi file in ordine naturale). */
+export function fakeTree(projectId: string, fs: Map<string, string>, folders: Set<string> = new Set()): FileTree {
+  type F = { folders: Map<string, F>; files: string[] }
+  const root: F = { folders: new Map(), files: [] }
+  const at = (comps: string[]) => comps.reduce((cur, c) => {
+    if (!cur.folders.has(c)) cur.folders.set(c, { folders: new Map(), files: [] })
+    return cur.folders.get(c)!
+  }, root)
+  for (const p of fs.keys()) {
+    const comps = p.split('/')
+    at(comps.slice(0, -1)).files.push(p)
+  }
+  for (const f of folders) at(f.split('/'))
+  const cmp = new Intl.Collator('it', { numeric: true, sensitivity: 'base' }).compare
+  const nodes = (f: F, prefix: string): TreeNode[] => {
+    const dirs = [...f.folders.entries()].sort((a, b) => cmp(a[0], b[0])).map(([name, sub]) => {
+      const path = prefix ? `${prefix}/${name}` : name
+      const children = nodes(sub, path)
+      return { path, name, dir: true, count: children.reduce((a, c) => a + c.count, 0), ...(children.length ? { children } : {}) } as TreeNode
+    })
+    const files = [...f.files].sort((a, b) => cmp(a, b)).map((path) => {
+      const text = fs.get(path)!
+      const kind = kindOf(path)
+      return { path, name: path.slice(path.lastIndexOf('/') + 1), dir: false, count: 1, kind, size: text.length, mtime: 0, ...(kind === 'note' ? { title: noteTitle(path, text) } : {}) } as TreeNode
+    })
+    return [...dirs, ...files]
+  }
+  const all = [...fs.keys()]
+  return { projectId, nodes: nodes(root, ''), files: all.length, notes: all.filter((p) => kindOf(p) === 'note').length, truncated: false, notesTruncated: false }
+}
+
+export function fakeContent(path: string, text: string): FileContent {
+  const kind = kindOf(path)
+  return { path, kind: kind === 'image' ? 'binary' : 'text', ...(kind === 'image' ? {} : { text }), encoding: 'utf8', newline: text.includes('\r\n') ? 'crlf' : 'lf', bom: false, size: text.length, mtime: 0, hash: fakeHash(text), note: kind === 'note' }
+}
+
+/** Ricerca fuzzy finta: sottosequenza nel percorso, per lunghezza. */
+export function fakeQuickOpen(fs: Map<string, string>, query: string, limit = 30): Hit[] {
+  const q = query.toLowerCase()
+  const hits: Hit[] = []
+  for (const [path, text] of fs) {
+    const indices: number[] = []
+    let i = 0
+    const lower = path.toLowerCase()
+    for (const ch of q) {
+      i = lower.indexOf(ch, i)
+      if (i < 0) break
+      indices.push(i++)
+    }
+    if (indices.length < q.length) continue
+    const kind = kindOf(path)!
+    hits.push({ path, name: path.slice(path.lastIndexOf('/') + 1), kind, ...(kind === 'note' ? { title: noteTitle(path, text) } : {}), score: 100 - path.length, indices })
+  }
+  return hits.sort((a, b) => b.score - a.score).slice(0, limit)
 }
 
 /** Un'Attenzione finta (forma di `Attention`). */
@@ -177,7 +246,10 @@ export function summaryOf(c: Conversation): ChatSummary {
 }
 
 /** Backend finto: chat in memoria; i turni restano aperti finché il test non manda gli eventi. */
-export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] = [], sessionsInit: SessionView[] = [], attentionsInit: Attention[] = [], runningInit: RunningItem[] = []) {
+export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] = [], sessionsInit: SessionView[] = [], attentionsInit: Attention[] = [], runningInit: RunningItem[] = [], filesInit: Record<string, string> = {}) {
+  /** File di tutti i progetti (stesso albero per ognuno): percorso → testo. */
+  const fs = new Map(Object.entries(filesInit))
+  const folders = new Set<string>()
   const attentions = attentionsInit.map((a) => structuredClone(a))
   const running = runningInit.map((r) => structuredClone(r))
   const customThemes: ThemeMeta[] = boot.themes.filter((t) => t.custom)
@@ -349,8 +421,48 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     smokeAttentionFile: vi.fn(async () => null as Attention | null),
     smokeAttentionReport: vi.fn(async () => undefined),
+    scanFiles: vi.fn(async (projectId: string) => fakeTree(projectId, fs, folders)),
+    readFile: vi.fn(async (_p: string, path: string) => {
+      const t = fs.get(path)
+      if (t === undefined) throw { kind: 'notFound', message: `«${path}» non esiste.` }
+      return fakeContent(path, t)
+    }),
+    fileStatus: vi.fn(async (_p: string, path: string) => {
+      const t = fs.get(path)
+      return { exists: t !== undefined, hash: t === undefined ? null : fakeHash(t) }
+    }),
+    writeNote: vi.fn(async (_p: string, path: string, text: string, expected: string | null): Promise<WriteOutcome> => {
+      const cur = fs.get(path)
+      const base = { mtime: 0, encoding: 'utf8' as const, bom: false }
+      if (expected !== null && cur === undefined) return { status: 'missing', hash: null, ...base }
+      if (expected !== null && cur !== undefined && fakeHash(cur) !== expected) return { status: 'conflict', hash: fakeHash(cur), ...base }
+      if (cur === text) return { status: 'unchanged', hash: fakeHash(text), ...base }
+      fs.set(path, text)
+      return { status: 'saved', hash: fakeHash(text), ...base }
+    }),
+    renamePath: vi.fn(async (_p: string, path: string, newName: string) => {
+      const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''
+      const ext = path.match(/\.[^./]+$/)?.[0] ?? ''
+      const to = `${dir}${newName.endsWith(ext) ? newName : newName + ext}`
+      if (fs.has(to)) throw { kind: 'invalidData', message: `Esiste già un elemento chiamato «${newName}».` }
+      fs.set(to, fs.get(path) ?? '')
+      fs.delete(path)
+      return to
+    }),
+    createNote: vi.fn(async (_p: string, dir: string, _t: string, title: string, body: string) => {
+      const stem = title.trim() || 'Senza titolo'
+      let path = `${dir ? `${dir}/` : ''}${stem}.md`
+      for (let n = 2; fs.has(path); n++) path = `${dir ? `${dir}/` : ''}${stem} ${n}.md`
+      fs.set(path, body)
+      return path
+    }),
+    quickOpen: vi.fn(async (_p: string, query: string, limit?: number) => fakeQuickOpen(fs, query, limit)),
+    smokeFilesWrite: vi.fn(async (_p: string, path: string, text: string) => void fs.set(path, text)),
+    smokeFilesContains: vi.fn(async (_p: string, path: string, needle: string) => (fs.get(path) ?? '').includes(needle)),
+    smokeFilesReport: vi.fn(async () => undefined),
+    filesFlushed: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders }
 }
 export const fakeApi = (boot: BootInfo = makeBoot()) => fakeBackend(boot).api

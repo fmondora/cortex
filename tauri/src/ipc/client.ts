@@ -46,6 +46,13 @@ import {
   type TerminalProgram,
   type TerminalSettings,
   type TerminalsLoad,
+  type FileContent,
+  type FilesChanged,
+  type FileStatus,
+  type FileTree,
+  type Hit,
+  type TextFormat,
+  type WriteOutcome,
 } from './types'
 
 export type OnChatEvent = (e: ChatEvent) => void
@@ -64,6 +71,9 @@ export type AppEvents = {
   sessionsChanged(projectId: string): void
   attentionsChanged(): void
   runningChanged(): void
+  filesChanged(e: FilesChanged): void
+  /** Rust sta per chiudere: salvare le note e rispondere con `filesFlushed`. */
+  flushFiles(): void
 }
 
 export type IpcClient = {
@@ -138,6 +148,20 @@ export type IpcClient = {
   importTheme(path: string): Promise<ThemeMeta>
   smokeAttentionFile(id: string): Promise<Attention | null>
   smokeAttentionReport(attentionId: string | null, terminalId: string, persistedOpen: boolean): Promise<void>
+
+  scanFiles(projectId: string): Promise<FileTree>
+  readFile(projectId: string, path: string): Promise<FileContent>
+  fileStatus(projectId: string, path: string): Promise<FileStatus>
+  /** `expectedHash` = impronta dell'ultima lettura o scrittura; `null` = scrivi comunque. */
+  writeNote(projectId: string, path: string, text: string, expectedHash: string | null, format: TextFormat): Promise<WriteOutcome>
+  renamePath(projectId: string, path: string, newName: string): Promise<string>
+  createNote(projectId: string, dir: string, templateId: string, title: string, body: string): Promise<string>
+  quickOpen(projectId: string, query: string, limit?: number): Promise<Hit[]>
+  smokeFilesWrite(projectId: string, path: string, text: string): Promise<void>
+  smokeFilesContains(projectId: string, path: string, needle: string): Promise<boolean>
+  smokeFilesReport(report: Record<string, unknown>): Promise<void>
+  /** Le note sono salvate (o messe in copia): Rust può chiudere. */
+  filesFlushed(): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -265,6 +289,18 @@ export const tauriClient: IpcClient = {
   smokeAttentionFile: (id) => call<Attention | null>('smoke_attention_file', { id }),
   smokeAttentionReport: (attentionId, terminalId, persistedOpen) => call<void>('smoke_attention_report', { attentionId, terminalId, persistedOpen }),
 
+  scanFiles: (projectId) => call<FileTree>('scan_files', { projectId }),
+  readFile: (projectId, path) => call<FileContent>('read_file', { projectId, path }),
+  fileStatus: (projectId, path) => call<FileStatus>('file_status', { projectId, path }),
+  writeNote: (projectId, path, text, expectedHash, format) => call<WriteOutcome>('write_note', { projectId, path, text, expectedHash, format }),
+  renamePath: (projectId, path, newName) => call<string>('rename_path', { projectId, path, newName }),
+  createNote: (projectId, dir, templateId, title, body) => call<string>('create_note', { projectId, dir, templateId, title, body }),
+  quickOpen: (projectId, query, limit) => call<Hit[]>('quick_open', { projectId, query, limit: limit ?? null }),
+  smokeFilesWrite: (projectId, path, text) => call<void>('smoke_files_write', { projectId, path, text }),
+  smokeFilesContains: (projectId, path, needle) => call<boolean>('smoke_files_contains', { projectId, path, needle }),
+  smokeFilesReport: (report) => call<void>('smoke_files_report', { report }),
+  filesFlushed: () => call<void>('files_flushed'),
+
   async subscribe(h) {
     const offs = await Promise.all([
       listen('projects-changed', () => h.projectsChanged()),
@@ -276,6 +312,8 @@ export const tauriClient: IpcClient = {
       listen<{ projectId: string }>('sessions-changed', (e) => h.sessionsChanged(e.payload.projectId)),
       listen('attentions-changed', () => h.attentionsChanged()),
       listen('running-changed', () => h.runningChanged()),
+      listen<FilesChanged>('files-changed', (e) => h.filesChanged(e.payload)),
+      listen('flush-files', () => h.flushFiles()),
     ])
     return () => offs.forEach((off) => off())
   },

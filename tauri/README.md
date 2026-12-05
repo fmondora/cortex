@@ -3,7 +3,19 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T3**: **Attenzioni** (`attentions.json`, una per sorgente, risolvibili) create dalle
+**Stato: round T4**: scheda **File** di un progetto: albero (fuori dal thread della UI, cartelle
+vuote comprese, cartella «Note» con tutti i `.md`), filtro per nome/titolo/tag, tastiera, briciole,
+recenti, **⌘P** fuzzy (in Rust). Note in **CodeMirror 6** con **Live** (marcatori nascosti fuori dalla
+riga del cursore, titoli stilizzati, decorazioni solo sul viewport), **Sorgente** e **Lettura**;
+autosalvataggio (~1 s) con controllo di conflitto sull'impronta, banner «il file è cambiato su disco»
+(Ricarica / Mantieni la mia / Salva come copia), file sparito che resta nell'editor, rinomina che segue
+la nota (anche un `mv` fatto fuori), codifica/BOM/a capo conservati; codice in sola lettura con
+evidenziazione leggera; binari e file troppo grandi senza anteprima; **nuova nota da template** per
+tema. **@file** nel compositore (stessa ricerca di ⌘P, il file entra come percorso tra backtick) e
+**file affiancato** alla chat (riquadro diviso ridimensionabile, chiudibile; i percorsi tra backtick
+nei messaggi lo aprono). Regole **Bash e MCP dei permessi più strette** di Swift (sotto, «Permessi»).
+
+T3: **Attenzioni** (`attentions.json`, una per sorgente, risolvibili) create dalle
 sorgenti vere: terminale (campanella, 8 s di silenzio), chat non a schermo (errore, permesso
 rifiutato), Sessione (pronta, fallita). Registro **«In esecuzione ora»** (turni di chat, agenti nei
 terminali, Sessioni; tipi pronti per bot e pipeline) con chi l'ha avviata, da quanto e Ferma. Pagina
@@ -20,7 +32,7 @@ vivo, diff a blocchi per file, Approva (`merge --no-ff`) e Scarta con conferma. 
 In esecuzione, Sessioni e Terminali. File `terminals/`, `terminal-settings.json`, `agents.json`,
 `sessions.json` e `logs/` nel formato Swift, verificato nei due sensi con un generatore Swift.
 T1: progetti e chat di progetto con Claude Code. T0: scaffold, cartella dati protetta, lock di istanza,
-guscio a due barre, temi. File, bot e pipeline arrivano da T4 in poi: la UI lo dice negli stati
+guscio a due barre, temi. Bot e pipeline arrivano da T5 in poi: la UI lo dice negli stati
 vuoti.
 
 ## Comandi
@@ -35,10 +47,11 @@ scripts/smoke-t0.sh                          # smoke isolato e protetto (solo /t
 scripts/smoke-t1.sh                          # la chat dal vivo con il Claude finto (solo /tmp)
 scripts/smoke-t2.sh                          # terminale /bin/sh e Sessione con agente finto (solo /tmp)
 CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 scripts/smoke-t3.sh   # campanella → Attenzione su disco → risolta
+scripts/smoke-t4.sh                          # scheda File: 2.000 note, primo fotogramma, tasti, osservatore (solo /tmp)
 ```
 
-`npm test` esegue il bench dello streaming (T1) a parte, dopo gli altri test: misura tempi al
-millisecondo e, in parallelo con i test di xterm, i picchi superavano la soglia degli 8 ms.
+`npm test` esegue i bench (streaming T1, CodeMirror T4) a parte, dopo gli altri test e uno alla volta:
+misurano tempi al millisecondo e, in parallelo con i test di xterm, i picchi superavano le soglie.
 
 Per provarla a mano, **sempre** con dati isolati:
 
@@ -123,6 +136,26 @@ Un tema: Impostazioni › Aspetto › Importa tema… con un JSON in `/tmp` (es.
 `ipc-samples/boot-info.json`, la chiave `tokens` di «Notte blu»); un JSON senza `id` dà «Manca la
 chiave «id».».
 
+### Provare file e note a mano (T4)
+
+Con la stessa cartella di `smoke-t4.sh` (dopo averlo eseguito: progetto `note` con 2.000 note, una da
+200 KB e una da 2 MB):
+
+```sh
+HOME=/tmp/cortex-tauri-t4-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  CORTEX_DATA_DIR=/tmp/cortex-tauri-t4 src-tauri/target/debug/cortex-tauri
+```
+
+Progetto «note» → scheda **File** (in alto) o barra 2 › File. Prove: filtro («0042», un titolo, il tag
+`c3`), ↑↓ → ← Invio nell'albero, ⌘P e ⌘Invio (accanto alla chat), `big/2m.md` (apertura e scrittura),
+Live/Sorgente/Lettura, **Nuova nota** (il template del tema per primo; cambia tema al progetto nella
+barra 2 per vedere gli altri in testa). Conflitto: scrivi in una nota e, entro un secondo, da un
+terminale `echo altro >> /tmp/cortex-tauri-t4/progetti/note/watch.md` → banner. Osservatore: con la
+nota aperta e salvata, modificala da fuori → si aggiorna; `mv` della nota aperta → la segue. In chat:
+`@wat` → Invio → `` `watch.md` `` nel messaggio; un percorso tra backtick in una risposta (es. scenario
+`ok` del finto) si apre accanto; il separatore si trascina o si sposta con ← →.
+
 ## Dati
 
 - Cartella: `CORTEX_DATA_DIR` (con `~` espanso, percorso normalizzato; se manca si crea), altrimenti
@@ -192,6 +225,16 @@ chiave «id».».
   L'archiviazione automatica (giorni, 0 = mai, predefinito 4) non esiste in Swift: è
   `chatAutoArchiveDays` in `tauri-settings.json`.
 - Temi importati: `Themes/<id>.json`, copia byte per byte del file scelto, solo dopo la validazione.
+- **File dei progetti (T4).** Cortex scrive solo le note (`.md`) aperte e modificate, le note nuove e
+  le rinomine, sempre attraverso `WriteGate` (in sola lettura nessun file del progetto si tocca). Come
+  `NoteFileService` Swift: scrittura atomica (`.cortex-tmp-<uuid>` nella stessa cartella, permessi
+  dell'originale, `rename`), codifica (UTF-8, Windows-1252, Latin-1), BOM e a capo (LF, CRLF, CR,
+  misti) dell'originale; un testo non rappresentabile nella codifica originale passa a UTF-8. Prima di
+  scrivere si confronta l'impronta SHA-256 del disco con quella dell'ultima lettura: diversa →
+  conflitto, nessuna scrittura; uguale al testo → nessuna scrittura (né mtime toccato). Un file
+  sparito non si ricrea da solo. Nessun percorso fuori dalla cartella del progetto (`..`, assoluti,
+  symlink che escono). Limiti della scansione come Swift: 5.000 note, metadati dai primi 16 KB, niente
+  metadati oltre 2 MB; oltre 2 MB di testo l'anteprima è «troppo grande» (`tooLarge`).
 - `tauri-settings.json` ha due chiavi in più: `terminalRenderer` (`webgl` | `dom`, l'interruttore di
   Impostazioni › Terminale) e `claudeRenderer` (`auto` | `classic` | `fullscreen`, spec bot §12).
 
@@ -231,6 +274,87 @@ Eventi `attentions-changed` e `running-changed` (senza dati: la UI rilegge). Cam
 `attentions-load.json`, `running.json`, `app-settings.json`, `settings-full-patch.json`; `boot-info.json`
 ha ora i `tokens` del tema personalizzato e `chatAutoArchiveDays`. Gli agenti viaggiano con i soli
 **nomi** delle variabili d'ambiente, mai i valori.
+
+T4: `scan_files`, `read_file`, `file_status`, `write_note(projectId, path, text, expectedHash,
+format)`, `rename_path(projectId, path, newName)`, `create_note(projectId, dir, templateId, title,
+body)`, `quick_open(projectId, query, limit)`, più gli smoke `smoke_files_write`,
+`smoke_files_contains`, `smoke_files_report` (solo debug). Evento `files-changed { projectId, paths,
+moved: [{ from, to }], rescan }` (osservatore `notify` + `notify-debouncer-full`, FSEvents, 50 ms di
+raccolta). Campioni generati dai tipi Rust su un progetto vero in `/tmp`: `files-tree.json`,
+`file-contents.json`, `write-outcomes.json`, `files-changed.json`, `quick-open.json`,
+`file-status.json`.
+
+## Permessi: più stretti di Swift (T4)
+
+Il **formato** di `chat-permissions.json` e dei permessi nelle chat è identico a Swift (stesse chiavi,
+stessi valori). Cambia solo la semantica, più stretta. Differenze da portare anche nell'app Swift
+(`ChatPermissions.swift`), una per una, con il test che la prova (`src-tauri/tests/permissions.rs`).
+
+Chi applica davvero le regole è **Claude Code**: Cortex gli passa le regole valide con
+`--allowedTools`. Il cancello di sicurezza è quindi **quali regole Cortex accetta** (`issue_bash`,
+`issue_mcp`, punti 2–4); il confronto del punto 1 serve all'interfaccia (chiudere un riquadro di
+rifiuto, dire «basta rimandare»).
+
+1. **Copertura di un comando Bash** (`bash_rule_covers`, solo interfaccia). Swift: `command == prefisso ||
+   command.hasPrefix(prefisso + " ")`, quindi `Bash(git status:*)` copriva `git status && rm -rf ~`.
+   Tauri: il comando dev'essere **uno solo e semplice**: nessun `;`, `&`, `&&`, `|`, `||`, `$`, `$(`,
+   backtick, `<`, `>`, `(`, `)`, `{`, `}`, `[`, `]`, `*`, `?`, `!`, `#`, `\`, a capo, nemmeno fra
+   virgolette (test `concatenazioni_non_passano_dietro_un_prefisso`, `sostituzioni_non_passano`,
+   `redirezioni_non_passano`, `sottoshell_gruppi_glob_e_commenti_non_passano`); niente assegnazioni in
+   testa (`FOO=1 git status`, `assegnazioni_in_testa_non_passano`); confronto **a parole intere** dopo
+   aver tolto le virgolette (`Bash(git log:*)` non copre `git logx`, `il_prefisso_vale_a_parole_intere`);
+   una regola esatta copre solo quel comando (`una_regola_esatta_copre_solo_quel_comando`); dopo un
+   prefisso non sono coperte le opzioni che eseguono comandi o scrivono file (`--config`, `--exec`,
+   `--upload-pack`, `--output`, `--script-shell`, `--ext-diff`, `--textconv`, …,
+   `opzioni_che_eseguono_comandi_non_sono_coperte_dal_prefisso`); una regola non valida non copre nulla
+   (`una_regola_non_valida_non_copre_nulla`). Vale per «basta rimandare», per chiudere un riquadro di
+   rifiuto e per `allows_bash` (`allows_bash_segue_le_regole_rigorose`).
+2. **`:*` è un elenco di cose ammesse, non di divieti** (`issue_bash`). Swift accettava col prefisso
+   tutto ciò che non era vietato: alias (`cargo t:*`, `npm rum:*`), toolchain (`cargo +nightly:*`),
+   sottocomandi non elencati (`git rebase:*` con `--exec`, `npm init:*`, `brew ruby:*`, `gh ext:*`,
+   `docker container:*`), e proponeva `Bash(cargo test:*)`, `Bash(npm test:*)`, `Bash(swift build:*)`
+   (eseguono codice del progetto). Tauri, per i programmi con sottocomandi (`git`, `gh`, `npm`,
+   `pnpm`, `yarn`, `cargo`, `docker`, `docker-compose`, `brew`, `go`, `uv`, `pip`, `poetry`, `swift`,
+   `bun`, `deno`, `gem`, `bundle`, …), ammette `:*` **solo** per `git status` e `git blame`; tutto il
+   resto solo come comando esatto, con un messaggio che dice perché
+   (`prefissi_che_valgono_bash_completo_non_sono_regole_valide`,
+   `build_e_test_del_progetto_solo_come_comando_esatto`,
+   `le_proposte_per_build_e_test_sono_comandi_esatti`, `restano_valide_le_regole_strette`). Un
+   interprete (`python3`, `bash`, `node`, `deno`, `npx`, `pnpx`, …) con `:*` solo se dopo c'è il
+   percorso di uno script (`Bash(python3 scripts/x.py:*)`): `bash +x:*`, `deno eval:*`, `bun x:*`
+   no. Programmi di build (`make`, `gnumake`, `cmake`, `just`, `gradle`, `xcodebuild`, …) e programmi
+   che eseguono comandi con le loro opzioni (`rg --pre`, `fd -x`, `vim -c`, `sqlite3 .shell`, `lldb`,
+   `gdb`, `man -P`, `zip -TT`, `busybox`, `gsed`, `less`) solo come comando esatto; `corepack` come
+   `env`/`xargs` (mai). `sed`, `tee`, `ln`, `truncate`, `install` si aggiungono a quelli che modificano
+   (solo esatti).
+3. **Interpreti e lanciatori riconosciuti anche con la versione**: `python3.12`, `node20`, `pip3.11`
+   sono `python`, `node`, `pip` (Swift: solo per nome esatto, e `Bash(python3.12:*)` passava). Elenco
+   degli interpreti allargato (`pypy`, `julia`, `Rscript`, `irb`, `ts-node`, `tsx`, `powershell`, `mawk`…)
+   (`interpreti_e_lanciatori_riconosciuti_anche_con_la_versione`,
+   `programmi_che_modificano_con_la_versione`). Una regola che contiene un'opzione pericolosa non è
+   valida.
+4. **MCP confrontato esattamente server + strumento** (`mcp_rule_covers`). `mcp__srv__tool` copre solo
+   quello strumento; `mcp__srv` (o `mcp__srv__*`) copre gli strumenti `mcp__srv__x`, mai
+   `mcp__srv_bis__x` né `mcp__srv__altro__x`. Un nome con più di un `__` dopo il server è **ambiguo** e
+   non è una regola valida (né un server di cui proporre le impostazioni); con «tutti i server» i
+   server noti con nome ambiguo non si aggiungono a `--allowedTools` (`mcp_strumento_esatto`,
+   `mcp_server_copre_solo_i_suoi_strumenti`, `mcp_nomi_ambigui_non_sono_regole_valide`,
+   `mcp_server_di_uno_strumento_solo_se_non_ambiguo`, `mcp_tutti_non_include_server_noti_ambigui`).
+5. **Server di plugin**: un `mcp__plugin_*` negato propone «carica le impostazioni del progetto» solo
+   se `.claude/settings.json` o `settings.local.json` **del progetto** abilitano almeno un plugin
+   (Swift: sempre, caricando hook e permessi del progetto senza motivo)
+   (`server_di_plugin_propone_le_impostazioni_del_progetto_solo_se_le_abilitano`,
+   `plugin_disabilitati_non_contano`). Le impostazioni dell'utente (`~/.claude`) non si leggono.
+6. **Regole già salvate da Swift che ora non sono valide** (es. `Bash(cargo test:*)`,
+   `Bash(python3.12:*)`, `mcp__a__b__c`) si scartano alla lettura, come Swift scarta quelle che per lui
+   non sono valide: alla prossima scrittura spariscono dal file
+   (`regole_larghe_salvate_da_swift_si_scartano_alla_lettura`). Con l'app Swift corretta allo stesso
+   modo non c'è differenza.
+7. **Regole MCP ambigue per Claude Code non si passano**: `mcp__srv` (o `mcp__srv__*`) se fra i server
+   noti ce n'è uno chiamato `srv__qualcosa`, e `mcp__srv__x` se `srv__x` è un server noto: Claude Code
+   potrebbe leggerle come un altro server (`mcp_regole_ambigue_con_server_noti_non_vanno_a_claude`).
+   Come Claude Code divida davvero i nomi con più `__` non l'ho verificato sulla CLI: la regola si
+   scarta per prudenza.
 
 ## Attenzioni e «In esecuzione»
 
@@ -372,6 +496,19 @@ risolve con «Ho visto»; Rust rilegge `attentions.json`, chiude il terminale e 
 `scripts/smoke-t3.sh` ricontrolla il file da fuori (una sola Attenzione, del terminale, del progetto,
 risolta, formato Swift) e che non restino agenti finti vivi.
 
+`CORTEX_SMOKE=files` (T4, solo debug): `scripts/smoke-t4.sh` prepara in `/tmp` un progetto con 2.000
+note in 20 cartelle, `big/200k.md`, `big/2m.md` e `watch.md`; il WebView (finestra nascosta, codice in
+`src/files/smoke.ts`) seleziona il progetto, apre la scheda File e misura: task più lungo sul thread
+della UI durante scansione e disegno dell'albero (`scanMaxTaskMs`, battito su MessageChannel, con il
+numero di battiti), primo fotogramma da `openFile` al testo nel DOM di CodeMirror a 200 KB e 2 MB,
+40 tasti nella nota da 2 MB (transazione + layout forzato, mediana e massimo), autosalvataggio su
+disco, un file scritto da fuori (senza rename) → nota aperta aggiornata e file nuovo nell'albero.
+Rust controlla le soglie dei criteri (50, 100, 100, 16, 300, 300 ms, ≥ 2.000 note, salvato) e stampa
+`{"smoke":"ok",…}` con le misure; lo script ricontrolla da fuori la nota grande (40 caratteri in
+testa, nient'altro di cambiato, niente CR), il file nuovo e l'assenza di temporanei. In modalità smoke
+la finestra ha `background_throttling` disattivato; i `setTimeout` restano comunque allineati a ~1 s a
+finestra nascosta (WebKit), per questo le misure non usano timer.
+
 ## Dipendenze oltre lo stack fisso
 
 | Pacchetto | Versione | Perché |
@@ -394,6 +531,11 @@ risolta, formato Swift) e che non restino agenti finti vivi.
 | `@xterm/addon-webgl` (T2) | 0.19.0, MIT | renderer WebGL, con ripiego al DOM |
 | `@xterm/addon-fit` (T2) | 0.11.0, MIT | griglia dalla dimensione della vista |
 | `@xterm/addon-search` (T2) | 0.16.0, MIT | ricerca nel terminale (⌘F) |
+| `@codemirror/state`, `view`, `commands`, `language` (T4) | 6.7 / 6.44 / 6.11 / 6.13, MIT | editor delle note (previsto dalla spec) |
+| `@codemirror/lang-markdown` (T4) | 6.5.3, MIT | sintassi markdown (prevista dalla spec); porta con sé `lang-html`, `lang-css`, `lang-javascript`, `autocomplete`, `lint`, `@lezer/*`, `style-mod`, `w3c-keyname`, `crelt`, `@marijn/find-cluster-break`, tutte MIT |
+| `@lezer/highlight`, `@lezer/markdown` (T4) | 1.2.5 / 1.8.3, MIT | tag dei colori e nodi del markdown per le decorazioni Live |
+| `notify-debouncer-full` (Rust, T4) | 0.6, MIT o Apache-2.0 | osservatore dei file (previsto dalla spec), con `file-id` (MIT o Apache-2.0) per seguire le rinomine |
+| `sha2` (Rust, T4) | 0.11, MIT o Apache-2.0 | impronta delle note per i conflitti; ottimizzato anche in debug (`[profile.dev.package.sha2]`) |
 
 `rust-version` portata a **1.87** per `std::io::pipe` (stdout e stderr del processo sulla stessa pipe,
 come Swift).
@@ -412,6 +554,17 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
 - T2, bundle JS: principale 373 kB / **116 kB gzip**; xterm e la scheda Terminale in un pezzo
   caricato a richiesta, 484 kB / 125 kB gzip. `cargo test`: 155 test; vitest: 86.
 - Smoke T2: terminale ~0,9 s, Sessione completa (crea, agente, diff, Approva) ~1,5 s.
+- **T4, smoke nel WebView** (binario di debug, finestra nascosta, M-series, più giri): scansione di
+  2.004 note 75 ms, task più lungo sul thread della UI **3–5 ms**; primo fotogramma **16–18 ms** a
+  200 KB e **51–63 ms** a 2 MB; tasti nella nota da 2 MB **mediana 1 ms**, massimo 7–8 ms; file
+  modificato da fuori → nota aperta **66–224 ms** (il margine più stretto: FSEvents + 50 ms di
+  raccolta + lettura), file nuovo → albero **76–110 ms**. Smoke completo ~2 s.
+- **T4, bench vitest** (`src/test/files-bench.test.ts`, jsdom, senza layout): stato iniziale di
+  CodeMirror 1,4 ms (200 KB) e 2,2 ms (2 MB), montaggio 6–7 ms; tasti nella nota da 2 MB mediana
+  0,33 ms.
+- T4, bundle JS: principale 446 kB / **139 kB gzip**; l'editor (CodeMirror + markdown) in un pezzo a
+  parte, 528 kB / 183 kB gzip, precaricato quando si apre la scheda File. `cargo test`: 253 test;
+  vitest: 131.
 
 ## Noti
 
@@ -427,18 +580,24 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
 - Permessi, come Swift (`ChatPermissions.swift`, `PermissionNoticeBox.swift`): «Per il progetto»,
   «impostazioni del progetto» e Modifica sulla cartella principale chiedono una conferma nel riquadro;
   Modifica sulla cartella principale è rifiutata anche da Rust senza conferma (`allow_denied` con
-  `confirmMainFolderWrite`, come `set_chat_mode`). Una revisione di sicurezza automatica ha segnalato
-  due regole **ereditate tali e quali da Swift**, lasciate così per parità e da decidere insieme
-  all'app Swift: (1) `cargo test:*` e `npm test:*` si propongono con il prefisso ma eseguono codice del
-  progetto, e `npm run`, `cargo run`, `make` non sono nell'elenco dei sottocomandi «che eseguono
-  qualunque cosa» (si propongono però solo come comando esatto); (2) un server `mcp__plugin_*` negato
-  propone di caricare le impostazioni del progetto anche se non è dichiarato in `.mcp.json` (la
-  conferma ora dice che si caricano anche hook e permessi del progetto); (3) gli interpreti si
-  riconoscono per nome esatto (`python3`, non `python3.12`): una regola scritta a mano come
-  `Bash(python3.12:*)` passerebbe il controllo. In T1 non si scrivono regole a mano (le proposte sono
-  comandi esatti o prefissi sicuri), ma va chiuso insieme a Swift prima dell'editor dei permessi.
-- Non fatti in T1 (nella spec del piano §5.2 ma non in quella del round): `@file` dal compositore e
-  file affiancato (T4, con l'albero dei file).
+  `confirmMainFolderWrite`, come `set_chat_mode`). Le regole Bash e MCP lasciate aperte in T1 sono
+  chiuse in T4: vedi «Permessi».
+
+- T4: l'editor (CodeMirror) non usa `React.lazy` + Suspense: React 19 ritarda di ~300 ms il contenuto
+  che sostituisce un ripiego (misurato: primo fotogramma 333 ms invece di 17). Il pezzo si precarica e
+  si monta appena c'è.
+- T4: l'evidenziazione del codice e le decorazioni Live si calcolano solo sulle righe visibili; una
+  riga di codice oltre 2.000 caratteri (file minificati) non si colora.
+- T4, revisione automatica del diff finito (corretta prima del commit): regole `:*` aggirabili con
+  alias, `+toolchain` e sottocomandi non elencati (ora elenco di cose ammesse); una rinomina o uno
+  spostamento esterno durante un salvataggio lasciavano la nota bloccata («Salvataggio…» per sempre:
+  ora timer, salvataggi in volo e controlli del disco vanno per identità della nota, `uid`, e una
+  rinomina aspetta il salvataggio in corso); nessun salvataggio all'uscita (ora `flush-files`); una
+  rinomina solo di maiuscole su un volume che le distingue poteva sostituire un altro file (ora
+  controllo dell'inode, verificato solo dal codice: `/tmp` non distingue le maiuscole); un evento del
+  disco durante il proprio salvataggio poteva dare un conflitto falso (ora si ricontrolla dopo).
+  Resta: fra il controllo «esiste già» e la `rename` di una rinomina normale c'è una piccola finestra
+  (nessun `renamex_np(RENAME_EXCL)`).
 
 - Non fatti in T2: nessuna contropressione PTY → WebView (un programma che scrive senza sosta riempie
   la coda del Channel; xterm regge decine di MB/s, ma non c'è un tetto); il locale predefinito dei
@@ -459,6 +618,38 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   all'app Swift (regole `Bash(...)` circoscritte, o avviso rosso per un `Bash` nudo in
   `--allowedTools`). Gli agenti delle Sessioni, come i terminali, non ereditano le variabili di una
   sessione di Claude Code da cui Cortex è stato lanciato (`CLAUDECODE`, …): Swift sì.
+
+## Scostamenti dalla spec T4
+
+- Comandi in più: `file_status` (c'è? che impronta ha? per decidere fra ricarica e conflitto senza
+  rileggere tutto il file), `smoke_files_*` (solo debug). `write_note` riceve anche `format` (codifica,
+  BOM, a capo da conservare) e restituisce `WriteOutcome { status: saved | unchanged | conflict |
+  missing, hash, mtime, encoding, bom }`. `create_note` riceve anche `title` e `body`: i template
+  stanno nel WebView (`themes/templates.ts`, come chiede la spec), Rust riceve il testo; `templateId`
+  resta nella firma ma non serve a Rust. `quick_open` ha un `limit` facoltativo. `rename_path` riceve il
+  nuovo nome (l'estensione resta) e restituisce il nuovo percorso.
+- Evento `files-changed` con `moved` (note aperte seguite fuori da Cortex) e `rescan` oltre a `paths`.
+- **@file**: l'app Swift non lo ha; il file scelto entra nel messaggio come percorso relativo tra
+  backtick (`` `note/idee.md` ``), come chiede il prompt. I percorsi tra backtick che sono file del
+  progetto, nelle risposte, diventano pulsanti che aprono il file accanto alla chat.
+- La scheda File sta sia nel riquadro (Chat · Terminale · **File**) sia nella barra 2 (albero compatto):
+  un clic nella barra 2 apre il file nel riquadro.
+- Codice: evidenziazione leggera a espressioni regolari (commenti, stringhe, numeri, parole chiave),
+  solo sulle righe visibili, senza grammatiche per linguaggio: dipendenze in meno per una vista che
+  non modifica. Immagini: nessuna anteprima in v1 («file binario»), come per gli altri binari.
+- Una nota rinominata o spostata segue il nuovo percorso con il suo testo (anche non salvato), ma
+  l'editor si ricrea: annulla/ripeti ricominciano da lì.
+- Recenti e cartelle aperte sono in memoria (per sessione), non su disco.
+- **Uscita** (⌘Q o chiusura della finestra, solo con la cartella scrivibile e fuori dagli smoke): Rust
+  trattiene la chiusura, emette `flush-files`, il WebView salva le note modificate (`flushAll`) e,
+  per quelle che non si possono salvare (conflitto, file sparito, errore), scrive una copia di
+  recupero «Nome (copia).md» accanto alla nota o nella radice del progetto, come
+  `NoteDocument.close` di Swift; poi `files_flushed` e si chiude (al massimo 2 s di attesa). Cambiando
+  nota, invece, una nota non salvabile resta in memoria col suo banner (Swift scrive subito la copia);
+  la copia di recupero si scrive in UTF-8 (Swift nella codifica della nota). Non verificato dal vivo
+  con ⌘Q (lo smoke esce senza passare di qui): provato dai test `flushAll` e dal codice.
+- Primo fotogramma misurato nel WebView di prova a finestra nascosta (`CORTEX_SMOKE=files`); il bench
+  vitest misura stato e montaggio di CodeMirror in jsdom (senza layout).
 
 ## Scostamenti dalla spec T3
 

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { AgentsView, RunningView } from './components/Agentic'
 import type * as D from './data'
 import { useStore } from './store'
 import { Sidebar } from './components/Sidebar'
@@ -26,6 +27,10 @@ function viewKey(v: D.View) {
       return `terminal:${v.project}`
     case 'bots':
       return 'bots'
+    case 'agents':
+      return `agents:${v.project}:${JSON.stringify(v.page ?? {})}`
+    case 'running':
+      return 'running'
   }
 }
 
@@ -81,6 +86,8 @@ export function App() {
           {view.kind === 'job' && <JobView jobId={view.jobId} />}
           {view.kind === 'terminal' && <TerminalView project={view.project} />}
           {view.kind === 'bots' && <AllBotsView />}
+          {view.kind === 'agents' && <AgentsView project={view.project} page={view.page} />}
+          {view.kind === 'running' && <RunningView />}
         </div>
       </main>
       <QuickOpen />

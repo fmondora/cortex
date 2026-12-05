@@ -19,6 +19,7 @@ import {
   Search,
   Settings,
   Wand2,
+  Workflow,
   X,
 } from 'lucide-react'
 import * as D from '../data'
@@ -616,8 +617,23 @@ export function BotAgentsTab({ bot }: { bot: D.Bot }) {
   const queued = Object.entries(s.queue).flatMap(([p, es]) => es.map((e, i) => ({ ...e, project: p, pos: i + 1 })).filter((e) => e.botId === bot.id))
   const runs = bot.feed.filter((f) => f.run).slice(0, 6)
   const isLog = (p: string) => s.view.kind === 'file' && s.view.project === key && s.view.path === p
+  const live = s.runs.filter((r) => r.status === 'running' && r.by.type === 'bot' && r.by.botId === bot.id)
+  const onMap = s.view.kind === 'agents' && s.view.project === key
   return (
     <>
+      <button
+        type="button"
+        aria-current={onMap ? 'page' : undefined}
+        onClick={() => s.go({ kind: 'agents', project: key })}
+        className={`mx-1 mb-2 flex w-[calc(100%-0.5rem)] items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 text-left transition-colors duration-150 ${onMap ? 'bg-active' : 'bg-panel hover:bg-hover'}`}
+      >
+        <Workflow className="size-4 text-accent" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-medium">Cosa c'è nella cartella</span>
+          <span className="block truncate text-[12px] text-muted">istruzioni, memoria, e cosa usa sui progetti</span>
+        </span>
+        <ChevronRight className="size-3.5 text-muted" aria-hidden />
+      </button>
       <div className="flex flex-wrap gap-1 px-1 pb-1">
         <RunButton bot={bot} />
         <button type="button" onClick={() => s.simulateMemory(bot.id)} className={pillBtn} title="Una voce nuova in MEMORY.md">
@@ -628,7 +644,32 @@ export function BotAgentsTab({ bot }: { bot: D.Bot }) {
         <BudgetMeter bot={bot} />
       </div>
       <Group label="In esecuzione">
-        {running.length === 0 && queued.length === 0 && <li className="px-3 py-1.5 text-[13px] text-muted">Nessun giro in corso.</li>}
+        {live.map((r) => (
+          <li key={r.id}>
+            <button
+              type="button"
+              onClick={() =>
+                s.go(
+                  r.target.type === 'pipeline'
+                    ? { kind: 'agents', project: r.project, page: { type: 'pipeline', id: r.target.pipelineId, run: r.id } }
+                    : r.target.type === 'agent'
+                      ? { kind: 'agents', project: r.project, page: { type: 'agent', id: r.target.agentId } }
+                      : { kind: 'agents', project: r.project },
+                )
+              }
+              className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors duration-150 hover:bg-hover"
+            >
+              <span className="mt-1.5">
+                <RunningDot label="in esecuzione" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px]">{r.title}</span>
+                <span className="block text-[12px] text-muted">su {r.project} · {r.target.type === 'agent' ? `agente ${r.target.agentId}` : r.target.type === 'pipeline' ? 'pipeline' : 'sessione'}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+        {running.length === 0 && queued.length === 0 && live.length === 0 && <li className="px-3 py-1.5 text-[13px] text-muted">Nessun giro in corso.</li>}
         {running.map((j) => (
           <li key={j.id}>
             <button

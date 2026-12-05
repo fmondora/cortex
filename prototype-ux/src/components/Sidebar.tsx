@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Archive, Bell, ChevronRight, FolderTree, LayoutGrid, Pause, Plus, Settings, SquareTerminal } from 'lucide-react'
+import { Activity, Archive, Bell, ChevronRight, FolderTree, LayoutGrid, Pause, Plus, Settings, SquareTerminal, Workflow } from 'lucide-react'
 import * as D from '../data'
 import { projectOf, splitChats, useRailBots, useStore, type Layout, type TerminalMode, type Theme } from '../store'
+import { useLiveCount } from './Agentic'
 import { BotGlyph } from './Bots'
 import { Collapse, RunningDot, Segmented } from './ui'
 
@@ -11,6 +12,7 @@ export function Sidebar() {
   const s = useStore()
   const n = s.loudCount
   const { list, busy, calling } = useRailBots()
+  const live = useLiveCount()
   return (
     <aside aria-label="Navigazione" className="flex w-[288px] shrink-0 flex-col border-r border-line bg-side">
       <div className="flex items-baseline justify-between px-6 pt-5 pb-4">
@@ -35,6 +37,18 @@ export function Sidebar() {
               <span className="sr-only"> da vedere</span>
             </span>
           )}
+        </button>
+        <button
+          type="button"
+          aria-current={s.view.kind === 'running' ? 'page' : undefined}
+          onClick={() => s.go({ kind: 'running' })}
+          className={`mt-0.5 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[14.5px] transition-colors duration-150 ${
+            s.view.kind === 'running' ? 'bg-active font-medium' : 'hover:bg-hover'
+          }`}
+        >
+          <Activity className={`size-4 ${live ? 'text-[var(--run)]' : 'text-muted'}`} aria-hidden />
+          <span className="flex-1 text-left">In esecuzione ora</span>
+          {live > 0 && <span className="min-w-6 rounded-full bg-run px-2 py-px text-center text-[12px] font-semibold text-white tabular-nums">{live}</span>}
         </button>
 
         <SectionLabel>Progetti</SectionLabel>
@@ -258,6 +272,20 @@ function ProjectTree({ id, name }: { id: string; name: string }) {
                   {noteCount} {noteCount === 1 ? 'nota' : 'note'}
                 </span>
               )}
+            </button>
+          </div>
+          <div className="pt-0.5">
+            <button
+              type="button"
+              aria-current={s.view.kind === 'agents' && s.view.project === id ? 'page' : undefined}
+              onClick={() => s.go({ kind: 'agents', project: id })}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[14px] transition-colors duration-150 ${
+                s.view.kind === 'agents' && s.view.project === id ? 'bg-active font-medium' : 'hover:bg-hover'
+              }`}
+            >
+              <Workflow className="size-3.5 text-muted" aria-hidden />
+              <span className="flex-1">Agenti</span>
+              <span className="text-[12px] font-normal text-muted">mappa, pipeline</span>
             </button>
           </div>
           <Group label="Lavori">

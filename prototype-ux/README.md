@@ -26,7 +26,8 @@ larghezza (salvo lo split file + chat).
 
 **Due colonne**
 
-- **Barra 1, stretta** (stile Slack/Discord): in cima **Attenzioni** con il badge; poi due sezioni distinte,
+- **Barra 1, stretta** (stile Slack/Discord): in cima **Attenzioni** con il badge e, sotto, **In corso** con un
+  conteggio verde (quante cose girano adesso, in tutti i progetti: apre «In esecuzione ora»); poi due sezioni distinte,
   ciascuna con la sua etichetta piccola:
   - **Progetti**, con le iniziali in un **quadrato** (pallino verde che pulsa se un agente è al lavoro, pallino
     d'accento se c'è un'attenzione); **+** crea un progetto nuovo;
@@ -39,14 +40,16 @@ larghezza (salvo lo split file + chat).
 - **Barra 2, contestuale**, si apre e chiude con **⌘B** (o **Ctrl+B**, anche mentre scrivi) o con il pulsante
   in fondo alla barra 1:
   - **progetto**: tre schede **File** (l'albero compatto: stesso filtro, stessa tastiera e stesse cartelle aperte
-    della vista File, «Note» in cima; sotto, il collegamento alla vista File a tutta larghezza), **Agenti** (il
-    riquadro **Bot contemporanei** con la coda, gli agenti in esecuzione con il passo corrente, il terminale `zsh`,
-    i Lavori con il loro stato), **Chat** (+ Nuova chat, recenti, Archiviate). La scheda segue ciò che apri: un file
-    porta su File, un Lavoro su Agenti. In fondo, richiudibile, **Bot abilitati** con le caselle (vedi sotto);
+    della vista File, «Note» in cima; sotto, il collegamento alla vista File a tutta larghezza), **Agenti** (una
+    lista breve: **Mappa del sistema**, il riquadro **Bot contemporanei** con la coda, **In esecuzione ora**, gli
+    agenti principali, le pipeline con il loro stato, il terminale `zsh` e i Lavori, il Marketplace; vedi «Agenti:
+    la mappa del sistema agentico»), **Chat** (+ Nuova chat, recenti, Archiviate). La scheda segue ciò che apri: un file
+    porta su File, un Lavoro o una pagina di Agenti su Agenti. In fondo, richiudibile, **Bot abilitati** con le caselle (vedi sotto);
   - **bot**: **la stessa barra di un progetto** (vedi «Un bot è una cartella»);
-  - **Attenzioni** e **Tutti i bot**: niente seconda barra. La lista resta nel riquadro principale, a tutta larghezza.
+  - **Attenzioni**, **In esecuzione ora** e **Tutti i bot**: niente seconda barra. La lista resta nel riquadro principale, a tutta larghezza.
 
-**Una colonna**: la sidebar di prima (progetti espandibili con Chat, File, Lavori; Impostazioni in fondo, con
+**Una colonna**: la sidebar di prima, con «In esecuzione ora» sotto Attenzioni (progetti espandibili con Chat, File,
+Agenti, Lavori; Impostazioni in fondo, con
 l'interruttore Layout). I bot sono gli stessi della barra stretta (fissati, al lavoro, che ti cercano), ciascuno
 espandibile come un progetto: Chat, File, Impostazioni bot. Sotto, «Tutti i bot · 50» e «Nuovo bot».
 
@@ -73,7 +76,8 @@ La **barra 2 di un bot è la stessa di un progetto**, con gli stessi componenti:
     Vedi in Attenzioni);
   - `bot.json`: **Modulo** (predefinito) o **File** (il JSON, che si riscrive da solo quando cambi il modulo).
   Anche lo split «Accanto alla chat» funziona: SOUL.md a destra, la chat del bot a sinistra.
-- **Agenti**: «Fai un giro adesso», «Simula un ricordo», il budget di oggi; poi i giri in corso e quelli **in coda**
+- **Agenti**: in cima **«Cosa c'è nella cartella»** (vedi sotto); poi «Fai un giro adesso», «Simula un ricordo», il
+  budget di oggi; poi i giri in corso (anche quelli dal vivo che ha avviato lui) e quelli **in coda**
   (su quale progetto, in che posizione), i **giri recenti** (clic: il file del registro di quel giorno) e i **Lavori
   aperti sui progetti** (clic: il Lavoro, nel suo progetto).
 - **Chat**: lo stesso modello leggero dei progetti: riprende l'ultima, «+ Nuova chat» (si riusa se è vuota),
@@ -150,6 +154,96 @@ link), ciascuno con il Lavoro che aspetta e una × per toglierlo.
   quando finisce (6 secondi) parte il secondo.
 - Un giro o un'approvazione su un progetto pieno finisce in coda («aspetta in coda (3º)» nel registro).
 - La coda del bot si vede anche nella sua scheda Agenti («in coda su gittana · 1º»).
+
+## Agenti: la mappa del sistema agentico
+
+Tutto **finto**: nessuna cartella vera viene letta. I percorsi (`~/wip/personal/cortex/.claude/agents/reviewer.md`,
+`.mcp.json`, `.github/workflows/ci.yml`…) sono scritti nei dati, in `src/agentic.ts`.
+
+**Dove**: barra 2 di un progetto → scheda **Agenti** → **Mappa del sistema** (con una colonna: la voce «Agenti»
+del progetto). Si apre a tutta larghezza, con le briciole `cortex › Agenti › …` e **Marketplace** in alto a destra.
+
+### Panoramica: il sistema scoperto
+
+In cima la striscia **In esecuzione ora** (sotto). Poi le schede, ciascuna con il conteggio, i percorsi di origine e
+i badge di piattaforma (**Claude**, **Codex**, **Qwen**, **Cursor**):
+
+- **Istruzioni**: `CLAUDE.md`, `AGENTS.md`, `.cursor/rules/`, e i `CLAUDE.md` annidati;
+- **Agenti**: `.claude/agents/*.md`, `.codex/agents/*.toml`, `.qwen/agents/*.md`, più quelli dei plugin installati.
+  Clic: il dettaglio. Un pallino verde se sta girando adesso;
+- **Comandi** (`.claude/commands/` e plugin), **Skill** (`.claude/skills/` e skill dei plugin), **Hook** (evento,
+  matcher, comando, da `.claude/settings.json`);
+- **Server MCP** da `.mcp.json`: stato **connesso** / **errore** (`xcode-build`, con il messaggio), clic per gli
+  strumenti;
+- **Plugin e Marketplace**: i plugin installati, con marketplace di origine, versione e «aggiornamento 1.5.0»;
+- **Pipeline**: stato dell'ultimo giro o barra di avanzamento se gira.
+
+Le schede con più di 5 voci hanno «Altri N». I dati cambiano per progetto:
+
+- **cortex**: ricco. 5 istruzioni (2 annidate), 6 agenti nel repo (Claude, Codex, Qwen) + `security-auditor` dal
+  plugin del team, 4 comandi, 3 skill (+ 2 da `design-kit`, 1 da `note-cortex`), 4 hook, 3 server MCP (uno in
+  errore), 3 plugin installati (uno da aggiornare), 4 pipeline;
+- **gittana**: minimale. Un `CLAUDE.md`, l'agente `ordinatore`, la pipeline `Test`; sotto, «Non trovati in questo
+  repo: Comandi, Skill, Hook, Server MCP»;
+- **finance** (e ogni progetto nuovo): **«Nessun sistema agentico trovato»**, con il suggerimento di aggiungere un
+  `CLAUDE.md` o un agente in `.claude/agents/`, e un collegamento al Marketplace.
+
+### Dettaglio di un agente
+
+Clic su un agente (dalla mappa, dalla barra 2, da «Usato da», da un passo di pipeline, da una chip «avviato da»):
+
+- **Configurazione**: a sinistra i campi del frontmatter (nome, descrizione, modello, strumenti consentiti,
+  permessi, memoria); a destra il **file grezzo**, modificabile. I campi si rileggono dal testo mentre scrivi
+  (prova a cambiare `model:`). «Modificato a mano · solo in memoria», e **Ripristina**;
+- **Provenienza**: file nel repo, oppure «Dal plugin X del marketplace Y» con **Vedi nel Marketplace**;
+- **Usato da**: bot, chat, pipeline e altri agenti che lo invocano; ognuno porta lì;
+- **Memorie**: le voci con la data e il file da cui vengono, con **ricerca** (evidenzia la parola);
+- **Giri recenti**: stato, chi l'ha avviato, durata, quando. I giri dal vivo finiti in questa sessione si aggiungono.
+
+### Marketplace
+
+Dalla scheda «Plugin e Marketplace», da Provenienza o dalla barra 2. A sinistra i marketplace configurati:
+**ufficiale**, **team** e, solo dove il repo ha `.claude-plugin/marketplace.json` (cortex), **locale**. A destra i
+plugin, filtrabili **Tutti / Installati / Disponibili**; clic su un plugin per vedere dentro (agenti, skill,
+comandi, MCP). **Installa**, **Aggiorna**, **Rimuovi** mostrano un attimo «Installo…» e poi cambiano lo stato in
+memoria: un plugin installato compare nella mappa (i suoi agenti tra gli Agenti, le skill tra le Skill). Prova
+`browser-finto` su cortex: arriva un quarto server MCP.
+
+### Pipeline
+
+Su cortex: **CI** e **Build prototipo** (GitHub Actions, `.github/workflows/*.yml`), **Review notturna** e
+**Indice delle note** (pipeline Cortex, `.cortex/pipelines/*.yml`). Su gittana: **Test**. Il dettaglio mostra il
+**grafo dei passi** (i passi che sono agenti si aprono), un log finto, **Ferma** se gira, e gli **ultimi giri**:
+clic su un giro lo mostra (riuscita, fallita al passo X, fermata).
+
+### In esecuzione ora
+
+In cima alla mappa, e per tutti i progetti nella vista **In esecuzione ora** (barra 1 → **In corso**, o il riquadro
+verde in cima alle **Attenzioni**). Ogni cosa in corso ha: cosa è (agente, pipeline, sessione, Lavoro), il passo,
+**chi l'ha avviata** (chip: bot, chat, «tu, da terminale», orario, push/CI, un altro agente), il tempo trascorso e
+la barra. Clic sulla riga: il giro (pagina dell'agente o giro della pipeline; la sessione da terminale apre il
+terminale; un Lavoro apre il Lavoro). Clic sulla chip: la fonte (il bot, la chat, l'agente). **Ferma**: il giro si
+ferma («fermata» nei giri recenti); su un Lavoro lo chiude come scartato.
+
+All'avvio girano, e **finiscono da sole in 30–60 secondi**:
+
+- cortex: `test-runner` avviato dal bot **Tester** (40 s), `reviewer` dalla chat **«Bozze del manifesto lorem»**
+  (50 s), **CI** da un push (58 s, **fallisce** al passo Test), `planner` avviato dall'agente **orchestrator**
+  (34 s), **Indice delle note** dall'orario (31 s); più una **sessione da terminale** (7 minuti) e il Lavoro
+  dell'Indicizzatore;
+- gittana: **Test** da una pull request (44 s), più i due Lavori di sempre e **«in coda: 2»**.
+
+Finito, un giro sparisce dalla striscia e resta tra i giri recenti. La CI fallita diventa un'**Attenzione** («CI ·
+push su ux-prototipo: fallita», gruppo «Senza bot»): si spegne con **Ricevuto**/**Scarta** o aprendo il giro.
+I **Lavori** e la **coda** restano: i Lavori in corso stanno nella striscia, il riquadro **Bot contemporanei**
+subito sotto (e nella barra 2).
+
+### Cartella di un bot
+
+Barra 2 di un bot → Agenti → **Cosa c'è nella cartella**: le sue istruzioni (`SOUL.md`, `istruzioni/*.md` come
+skill), `MEMORY.md` e `bot.json`, ciò che lui ha in corso adesso, e **cosa usa sui progetti abilitati**: per ogni
+progetto spuntato, gli agenti che lo citano (il Tester usa `test-runner` su cortex) e il collegamento alla mappa.
+Un bot non ha un sistema suo, identico a quello di cortex.
 
 ## Attenzioni raggruppate, e «quanto può disturbarti»
 
@@ -319,6 +413,10 @@ L'albero della scheda File (barra 2) ha la stessa tastiera; le cartelle aperte s
 - «Riepilogo giornaliero» non ha un orario: la riga «N novità oggi» c'è sempre.
 - Il suggerimento «archiviare?» usa giorni di inattività scritti nei dati, non calcolati dai giri.
 - Un progetto nuovo non ha file né lavori; si può solo chattarci e spuntarlo per i bot.
+- Agenti: la mappa è scritta nei dati, non scoperta; i plugin installati non portano hook né istruzioni, e un
+  agente modificato a mano non cambia i giri. I giri dal vivo partono solo all'avvio (ricarica per rivederli) e
+  «Fai un giro adesso» apre Lavori, non giri di agenti. Lo stato MCP non si ricontrolla. La pipeline «fermata»
+  non sa a che passo si è fermata se viene dai dati. Il log è inventato.
 - La barra 1 non si riordina e i progetti non si rinominano. Il terminale è uno solo per progetto.
 - Con la seconda barra chiusa, le schede di progetti e bot non sono raggiungibili (File con ⌘P o dalla vista File,
   Chat e Lavori dalle Attenzioni o riaprendo con ⌘B).

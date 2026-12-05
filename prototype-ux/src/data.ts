@@ -115,6 +115,15 @@ export type View =
   | { kind: 'terminal'; project: string }
   /** «Tutti i bot»: l'elenco con ricerca e filtri. Un bot si apre poi come un progetto (`project: 'bot:<id>'`). */
   | { kind: 'bots' }
+  /** La mappa del sistema agentico di un progetto (o della cartella di un bot), con le sue pagine. */
+  | { kind: 'agents'; project: string; page?: AgentsPage }
+  /** «In esecuzione ora» di tutti i progetti: chi sta facendo cosa. */
+  | { kind: 'running' }
+
+export type AgentsPage =
+  | { type: 'agent'; id: string }
+  | { type: 'market'; market?: string; plugin?: string }
+  | { type: 'pipeline'; id: string; run?: string }
 
 export const projects = [
   { id: 'cortex', name: 'cortex' },

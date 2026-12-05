@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { RunningBanner } from './Agentic'
 import {
   Bot as BotIcon,
   Brain,
@@ -321,6 +322,7 @@ export function AttentionView() {
               ? 'Le cose che aspettano te. Il resto può aspettare.'
               : `${loud.length} cose aspettano te${urgent ? `, ${urgent} urgent${urgent === 1 ? 'e' : 'i'}` : ''}. Raggruppate ${by === 'bot' ? 'per bot' : 'per progetto'}: apri una riga per vederle.`}
           </p>
+          <RunningBanner />
           {loud.length === 0 ? (
             <div className="view-enter mt-12 text-center">
               <p className="text-[18px] font-medium">Tutto tranquillo.</p>

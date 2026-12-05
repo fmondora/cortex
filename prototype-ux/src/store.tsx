@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as D from './data'
+import * as A from './agentic'
 import { memoryPool, ruleDiff, timeLabel, withName, type BotDraft } from './bots'
 import { recentSeed } from './files'
 import { botNotes, DEFAULT_LIMIT, fleet, GROUP_LOOK, limitsSeed, logPath, queueSeed, seedAttentions, slugify } from './fleet'
@@ -108,6 +109,18 @@ interface Store {
   toggleBotProject(id: string, project: string, on?: boolean): void
   runBot(id: string): void
   resolveAttention(id: string, action: 'approve' | 'discard'): void
+  /** I giri in corso (e quelli finiti in questa sessione) di agenti, pipeline e sessioni. */
+  runs: A.LiveRun[]
+  /** «Ferma»: un giro dal vivo, o un Lavoro in corso (`job:<id>`). */
+  stopRun(id: string): void
+  /** Un fallimento visto: non è più un'Attenzione. */
+  ackRun(id: string): void
+  /** Per progetto, i plugin installati e la loro versione. */
+  installed: Record<string, Record<string, string>>
+  setPlugin(project: string, pluginId: string, action: 'install' | 'update' | 'remove'): void
+  /** Il file grezzo di un agente, modificato a mano (`<progetto>:<agente>`). Solo in memoria. */
+  agentRaw: Record<string, string>
+  setAgentRaw(key: string, raw?: string): void
 }
 
 export type BotPatch = Partial<Omit<D.Bot, 'id' | 'feed' | 'memory' | 'history'>>
@@ -133,6 +146,7 @@ export function projectOf(v: D.View, chats: D.ChatMeta[], jobs: D.Job[]): string
     case 'job':
       return jobs.find((j) => j.id === v.jobId)?.project
     case 'terminal':
+    case 'agents':
       return v.project
     default:
       return undefined
@@ -191,6 +205,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [layout, setLayout] = useState<Layout>('two')
   const [side2Open, setSide2Open] = useState(true)
   const [newBotOpen, setNewBotOpen] = useState(false)
+  const [runs, setRuns] = useState<A.LiveRun[]>(() => A.liveSeed())
+  const [installed, setInstalled] = useState(A.installedSeed)
+  const [agentRaw, setAgentRawState] = useState<Record<string, string>>({})
 
   // Letture fresche per le azioni simulate, senza rifare le callback a ogni cambio.
   const botsRef = useRef(bots)
@@ -685,8 +702,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSide2Open(true)
   }, [newChat])
 
+  const ackRun = useCallback((id: string) => setRuns((rs) => (rs.some((r) => r.id === id && !r.acked) ? rs.map((r) => (r.id === id ? { ...r, acked: true } : r)) : rs)), [])
+
   const resolveAttention = useCallback(
     (id: string, action: 'approve' | 'discard') => {
+      if (id.startsWith('run:')) return ackRun(id.slice(4))
       if (id.startsWith('mem:')) {
         const [, botId, memId] = id.split(':')
         return resolveMemory(botId, memId, action)
@@ -720,8 +740,53 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [addFeed, launch, setJobStatus, resolveMemory],
+    [addFeed, launch, setJobStatus, resolveMemory, ackRun],
   )
+
+  /* ---------- In esecuzione ora ---------- */
+
+  // Un solo orologio: i giri dal vivo finiscono da soli quando è passato il loro tempo.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now()
+      setRuns((rs) =>
+        rs.some((r) => r.status === 'running' && now - r.startedAt >= r.ms)
+          ? rs.map((r) => (r.status === 'running' && now - r.startedAt >= r.ms ? { ...r, status: r.outcome, endedAt: r.startedAt + r.ms } : r))
+          : rs,
+      )
+    }, 1000)
+    return () => clearInterval(t)
+  }, [])
+
+  const stopRun = useCallback((id: string) => {
+    if (id.startsWith('job:')) {
+      const jobId = id.slice(4)
+      setJobs((js) => js.map((j) => (j.id === jobId && j.status === 'running' ? { ...j, status: 'discarded', when: 'fermato da te' } : j)))
+      const j = jobsRef.current.find((x) => x.id === jobId)
+      if (j?.botId) addFeed(j.botId, `Hai fermato «${j.title}» su **${j.project}**.`, { trigger: 'fermato', project: j.project, outcome: 'fermato', ms: 0, jobId })
+      return
+    }
+    setRuns((rs) => rs.map((r) => (r.id === id && r.status === 'running' ? { ...r, status: 'stopped', endedAt: Date.now(), acked: true } : r)))
+  }, [addFeed])
+
+  const setPlugin = useCallback((project: string, pluginId: string, action: 'install' | 'update' | 'remove') => {
+    const latest = A.pluginById(pluginId)?.version ?? '0.0.0'
+    setInstalled((all) => {
+      const mine = { ...(all[project] ?? {}) }
+      if (action === 'remove') delete mine[pluginId]
+      else mine[pluginId] = latest
+      return { ...all, [project]: mine }
+    })
+  }, [])
+
+  const setAgentRaw = useCallback((key: string, raw?: string) => {
+    setAgentRawState((all) => {
+      const next = { ...all }
+      if (raw === undefined) delete next[key]
+      else next[key] = raw
+      return next
+    })
+  }, [])
 
   const attentions = useMemo(() => {
     const out: Attention[] = []
@@ -763,6 +828,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             at: m.at,
             target: { kind: 'file', project: D.botKey(b.id), path: 'MEMORY.md' },
           })
+    // Una pipeline (o un agente) fallita mentre guardavi: un segnale, finché non dici «Ricevuto» o la apri.
+    for (const r of runs)
+      if (r.status === 'failed' && !r.acked)
+        out.push({
+          id: `run:${r.id}`,
+          kind: 'signal',
+          title: `${r.title}: fallita`,
+          detail: `si è fermata${r.failStep !== undefined ? ` al passo ${r.failStep + 1}` : ''}. Apri il giro per vedere dove.`,
+          project: r.project,
+          at: r.endedAt,
+          target:
+            r.target.type === 'pipeline'
+              ? { kind: 'agents', project: r.project, page: { type: 'pipeline', id: r.target.pipelineId, run: r.id } }
+              : r.target.type === 'agent'
+                ? { kind: 'agents', project: r.project, page: { type: 'agent', id: r.target.agentId } }
+                : { kind: 'agents', project: r.project },
+        })
     const rev = messages['bot:revisore-c1'] ?? []
     if (alive.has('revisore') && rev.at(-1)?.role === 'assistant' && rev.length === 1)
       out.push({
@@ -775,7 +857,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         target: { kind: 'chat', chatId: 'bot:revisore-c1' },
       })
     return out.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
-  }, [botAtt, bots, jobs, messages])
+  }, [botAtt, bots, jobs, messages, runs])
 
   const loudCount = useMemo(() => attentions.filter((a) => loudness(a, bots) === 'loud').length, [attentions, bots])
 
@@ -834,6 +916,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       resolveMemory,
       applySoulRule,
       setCard,
+      runs,
+      stopRun,
+      ackRun,
+      installed,
+      setPlugin,
+      agentRaw,
+      setAgentRaw,
     }),
     [
       chats, notes, jobs, bots, messages, view, expanded, terminalMode, theme, attentions, loudCount, limits, queue, setLimit,
@@ -841,19 +930,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       projects, layout, side2Open, toggleSide2, addProject, go, toggleProject, openProject, setTerminalMode, appendMessage, newChat, touchChat,
       updateNote, setJobStatus, updateBot, toggleBotProject, runBot, resolveAttention, newBotOpen, openNewBot, createBot,
       duplicateBot, setPaused, setArchived, deleteBot, simulateMemory, resolveMemory, applySoulRule, setCard,
+      runs, stopRun, ackRun, installed, setPlugin, agentRaw, setAgentRaw,
     ],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
-export type Selection = { kind: 'attention' } | { kind: 'bots' } | { kind: 'project'; id: string } | { kind: 'bot'; id: string }
+export type Selection = { kind: 'attention' } | { kind: 'bots' } | { kind: 'running' } | { kind: 'project'; id: string } | { kind: 'bot'; id: string }
 
 /** Cosa è scelto nella barra stretta: si deduce dalla vista, così non c'è uno stato in più da tenere allineato. */
 export function useSelection(): Selection {
   const s = useStore()
   if (s.view.kind === 'attention') return { kind: 'attention' }
   if (s.view.kind === 'bots') return { kind: 'bots' }
+  if (s.view.kind === 'running') return { kind: 'running' }
   const p = projectOf(s.view, s.chats, s.jobs)
   const bot = D.botIdOf(p)
   if (bot) return { kind: 'bot', id: bot }
@@ -870,12 +961,14 @@ export function useRailBots() {
   const sel = useSelection()
   return useMemo(() => {
     const busy = activeBotIds(s.jobs)
+    // Anche un giro dal vivo avviato da un bot (un agente, una pipeline) lo mette «al lavoro».
+    for (const r of s.runs) if (r.status === 'running' && r.by.type === 'bot') busy.add(r.by.botId)
     const calling = new Set(s.attentions.filter((a) => a.botId && loudness(a, s.bots) === 'loud').map((a) => a.botId!))
     const here = sel.kind === 'bot' ? sel.id : undefined
     const rank = (b: D.Bot) => (b.pinned ? 0 : busy.has(b.id) ? 1 : calling.has(b.id) ? 2 : 3)
     const list = s.bots.filter((b) => b.id === here || (!b.archived && (b.pinned || busy.has(b.id) || calling.has(b.id))))
     return { list: list.sort((a, b) => rank(a) - rank(b)), busy, calling }
-  }, [s.bots, s.jobs, s.attentions, sel])
+  }, [s.bots, s.jobs, s.runs, s.attentions, sel])
 }
 
 export function useStore() {

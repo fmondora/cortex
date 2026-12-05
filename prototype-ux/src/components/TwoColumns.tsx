@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Bell, Bot as BotIcon, FolderTree, LayoutGrid, PanelLeftClose, PanelLeftOpen, Pause, Plus, Search, Settings, SquareTerminal } from 'lucide-react'
+import { Activity, Bell, Bot as BotIcon, FolderTree, LayoutGrid, PanelLeftClose, PanelLeftOpen, Pause, Plus, Search, Settings } from 'lucide-react'
 import * as D from '../data'
-import { lastChatOf, loudness, projectOf, useRailBots, useSelection, useStore } from '../store'
+import { loudness, useRailBots, useSelection, useStore } from '../store'
 import { modeOf } from '../bots'
 import { BOT_ICONS, BotGlyph } from './Bots'
-import { BotAgentsTab, ProjectQueue, SettingsLink, useBot } from './BotSpace'
+import { ProjectAgentsTab, useLiveCount } from './Agentic'
+import { BotAgentsTab, SettingsLink, useBot } from './BotSpace'
 import { FileTree, useSpaceName } from './Files'
-import { ChatList, Group, JobList, SettingsPanel } from './Sidebar'
+import { ChatList, SettingsPanel } from './Sidebar'
 import { AccessCheck, RunningDot, Segmented } from './ui'
 
 /*
@@ -24,6 +25,7 @@ export function Rail() {
   const n = s.loudCount
   const [settings, setSettings] = useState(false)
   const { list, busy, calling } = useRailBots()
+  const live = useLiveCount()
 
   return (
     <aside aria-label="Navigazione" className="relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
@@ -47,10 +49,30 @@ export function Rail() {
         >
           <Bell className="size-[18px]" aria-hidden />
         </RailButton>
+        {/* C'è qualcosa in corso, e si vede chi: porta a «In esecuzione ora» di tutti i progetti. */}
+        <RailButton
+          label={live ? `In esecuzione ora: ${live}` : 'Niente in esecuzione'}
+          short="In corso"
+          active={sel.kind === 'running'}
+          onClick={() => s.go({ kind: 'running' })}
+          badge={
+            live > 0 && (
+              <span
+                key={live}
+                className="badge-pop absolute -top-1 -right-1.5 min-w-5 rounded-full bg-run px-1.5 py-px text-center text-[11px] font-semibold text-white tabular-nums ring-2 ring-[var(--side)]"
+              >
+                {live}
+                <span className="sr-only"> in corso</span>
+              </span>
+            )
+          }
+        >
+          <Activity className={`size-[18px] ${live ? 'text-[var(--run)]' : ''}`} aria-hidden />
+        </RailButton>
 
         <RailDivider label="Progetti" />
         {s.projects.map((p) => {
-          const running = s.jobs.some((j) => j.project === p.id && j.status === 'running')
+          const running = s.jobs.some((j) => j.project === p.id && j.status === 'running') || s.runs.some((r) => r.project === p.id && r.status === 'running')
           const waiting = s.attentions.some((a) => a.project === p.id && loudness(a, s.bots) === 'loud')
           const here = sel.kind === 'project' && sel.id === p.id
           return (
@@ -151,7 +173,7 @@ export function Rail() {
         <button
           type="button"
           onClick={() => s.toggleSide2()}
-          disabled={sel.kind === 'attention' || sel.kind === 'bots'}
+          disabled={sel.kind === 'attention' || sel.kind === 'bots' || sel.kind === 'running'}
           title={`${s.side2Open ? 'Chiudi' : 'Apri'} la barra laterale (⌘B)`}
           aria-label={`${s.side2Open ? 'Chiudi' : 'Apri'} la barra laterale`}
           aria-keyshortcuts="Meta+B Control+B"
@@ -315,7 +337,7 @@ function SideHeader({ title, sub, trailing }: { title: string; sub?: string; tra
 /** La scheda che corrisponde a ciò che si vede nel riquadro principale. */
 function naturalTab(v: D.View): SpaceTab {
   if (v.kind === 'files' || v.kind === 'file') return 'files'
-  if (v.kind === 'job' || v.kind === 'terminal') return 'agents'
+  if (v.kind === 'job' || v.kind === 'terminal' || v.kind === 'agents') return 'agents'
   return 'chat'
 }
 
@@ -330,7 +352,9 @@ function SpaceSide({ id }: { id: string }) {
   const natural = naturalTab(s.view)
   const [tab, setTab] = useState<SpaceTab>(natural)
   useEffect(() => setTab(natural), [natural])
-  const running = s.jobs.filter((j) => (bot ? j.botId === bot.id : j.project === id) && j.status === 'running').length
+  const running =
+    s.jobs.filter((j) => (bot ? j.botId === bot.id : j.project === id) && j.status === 'running').length +
+    s.runs.filter((r) => r.status === 'running' && (bot ? r.by.type === 'bot' && r.by.botId === bot.id : r.project === id)).length
   const noteCount = s.notes.filter((n) => n.project === id).length
   const waitsInChat = s.attentions.some((a) => a.target.kind === 'chat' && s.chats.find((c) => c.id === (a.target as { chatId: string }).chatId)?.project === id)
 
@@ -342,7 +366,7 @@ function SpaceSide({ id }: { id: string }) {
           bot
             ? `${bot.group} · ${bot.archived ? 'archiviato' : bot.paused ? 'in pausa' : running ? 'al lavoro' : modeOf(bot.mode).short}`
             : running
-              ? `${running} ${running === 1 ? 'agente in esecuzione' : 'agenti in esecuzione'}`
+              ? `${running} ${running === 1 ? 'cosa in esecuzione' : 'cose in esecuzione'}`
               : 'progetto'
         }
         trailing={
@@ -389,7 +413,7 @@ function SpaceSide({ id }: { id: string }) {
               </button>
             </>
           )}
-          {tab === 'agents' && (bot ? <BotAgentsTab bot={bot} /> : <AgentsTab id={id} />)}
+          {tab === 'agents' && (bot ? <BotAgentsTab bot={bot} /> : <ProjectAgentsTab id={id} />)}
           {tab === 'chat' && (
             <ul>
               <ChatList id={id} />
@@ -399,68 +423,6 @@ function SpaceSide({ id }: { id: string }) {
       </div>
 
       {bot ? <BotProjects bot={bot} /> : <ProjectBots id={id} />}
-    </>
-  )
-}
-
-function AgentsTab({ id }: { id: string }) {
-  const s = useStore()
-  const jobs = s.jobs.filter((j) => j.project === id)
-  const running = jobs.filter((j) => j.status === 'running')
-  const termActive =
-    (s.view.kind === 'terminal' && s.view.project === id) ||
-    (s.view.kind === 'chat' && s.view.tab === 'terminal' && projectOf(s.view, s.chats, s.jobs) === id)
-  // Il terminale segue l'impostazione: voce a sé, o scheda Terminale dell'ultima chat.
-  const openTerminal = () => {
-    if (s.terminalMode === 'sidebar') return s.go({ kind: 'terminal', project: id })
-    const c = lastChatOf(s.chats, id)
-    if (c) s.go({ kind: 'chat', chatId: c.id, tab: 'terminal' })
-  }
-  return (
-    <>
-      <ProjectQueue project={id} />
-      <Group label="In esecuzione">
-        {running.length === 0 && <li className="px-3 py-1.5 text-[13px] text-muted">Nessun agente al lavoro.</li>}
-        {running.map((j) => (
-          <li key={j.id}>
-            <button
-              type="button"
-              onClick={() => s.go({ kind: 'job', jobId: j.id })}
-              className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors duration-150 hover:bg-hover"
-            >
-              <span className="mt-1.5">
-                <RunningDot label="in esecuzione" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px]">{j.title}</span>
-                <span className="block text-[12px] text-muted">
-                  {j.by ? `agente di ${j.by}` : 'agente'} · {j.steps?.find((st) => !st.done)?.label ?? 'in corso'}
-                </span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </Group>
-      <Group label="Terminali">
-        <li>
-          <button
-            type="button"
-            aria-current={termActive ? 'page' : undefined}
-            onClick={openTerminal}
-            className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-[14px] transition-colors duration-150 ${
-              termActive ? 'bg-active font-medium' : 'hover:bg-hover'
-            }`}
-          >
-            <SquareTerminal className="size-3.5 text-muted" aria-hidden />
-            <span className="flex-1">zsh</span>
-            <span className="text-[12px] font-normal text-muted">{s.terminalMode === 'tab' ? 'nella chat' : 'pronto'}</span>
-          </button>
-        </li>
-      </Group>
-      <Group label="Lavori">
-        {jobs.length === 0 && <li className="px-3 py-1.5 text-[13px] text-muted">Ancora nessun lavoro.</li>}
-        <JobList id={id} />
-      </Group>
     </>
   )
 }

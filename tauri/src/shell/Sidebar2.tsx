@@ -1,0 +1,94 @@
+// Barra 2, contestuale al progetto: File · Agenti · Chat (stati vuoti onesti in T0) e la riga Tema.
+// Prende il tema del progetto, come il riquadro. ⌘B la chiude e la riapre.
+
+import { useState } from 'react'
+import { Palette } from 'lucide-react'
+import type { Project } from '../ipc/types'
+import { useApp, useSelectedProject } from '../state/store'
+import { ThemeMark } from '../themes/marks'
+import { useThemeFor } from '../themes/ThemeProvider'
+import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
+
+type Tab = 'files' | 'agents' | 'chat'
+
+const TABS: { value: Tab; label: string; empty: string }[] = [
+  { value: 'files', label: 'File', empty: "L'albero dei file e le note arrivano in T4." },
+  { value: 'agents', label: 'Agenti', empty: 'Agenti, terminali e Sessioni arrivano in T2.' },
+  { value: 'chat', label: 'Chat', empty: 'Le chat del progetto arrivano in T1.' },
+]
+
+function ThemeRow({ project }: { project: Project }) {
+  const themes = useApp((s) => s.boot?.themes ?? [])
+  const r = useThemeFor(project.themeId)
+  const id = project.themeId
+  const label = id ? themeName(id, themes) : "Come l'app"
+  const unavailable = id !== null && !isBuiltIn(id)
+  return (
+    <div
+      className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px]"
+      title={unavailable ? 'Tema non ancora disponibile in Cortex Tauri: si usa quello dell’app.' : 'Il tema del progetto: vale per il riquadro e per questa barra. Si cambia da T1.'}
+    >
+      <Palette className="size-3.5 text-muted" aria-hidden />
+      <span className="flex-1 text-muted">Tema</span>
+      <span className="flex items-center gap-1.5 text-fg" data-testid="project-theme">
+        {r.look !== 'cortex' && <ThemeMark r={r} size={12} className="size-3" />}
+        {label}
+        {unavailable && <span className="text-muted"> (non disponibile)</span>}
+      </span>
+    </div>
+  )
+}
+
+export function Sidebar2() {
+  const project = useSelectedProject()
+  const collapsed = useApp((s) => s.settings.sidebar2Collapsed)
+  const r = useThemeFor(project?.themeId)
+  const [tab, setTab] = useState<Tab>('chat')
+  const open = !collapsed && project !== null
+
+  return (
+    <div
+      inert={!open}
+      data-testid="sidebar2"
+      data-open={open}
+      {...themeAttrs(r)}
+      className={`shrink-0 overflow-hidden border-line bg-side transition-[width] duration-200 ease-out ${open ? 'w-[280px] border-r' : 'w-0'}`}
+    >
+      {project && (
+        <aside aria-label="Barra del progetto" className={`flex h-full w-[280px] flex-col transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0'}`}>
+          <div className="px-5 pt-5 pb-3">
+            <h2 className="flex min-w-0 items-center gap-2 text-[16px] font-semibold tracking-tight">
+              {r.look !== 'cortex' && <ThemeMark r={r} size={14} className={r.look === 'teamsystem' ? 'h-4 w-auto shrink-0 text-accent' : 'shrink-0'} />}
+              <span className="truncate">{project.name}</span>
+            </h2>
+            <p className="truncate text-[12.5px] text-muted">{project.missing ? 'cartella mancante' : 'progetto'}</p>
+          </div>
+          <div className="px-4 pb-2">
+            <div role="tablist" aria-label="Sezione del progetto" className="flex rounded-full bg-hover p-0.5">
+              {TABS.map((t) => (
+                <button
+                  key={t.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.value}
+                  onClick={() => setTab(t.value)}
+                  className={`flex-1 rounded-full px-2.5 py-1 text-[12.5px] transition-colors duration-150 ${tab === t.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-4">
+            <p key={tab} className="fade-in text-[13px] leading-5 text-muted">
+              {TABS.find((t) => t.value === tab)?.empty}
+            </p>
+          </div>
+          <div className="border-t border-line px-2 pt-2 pb-3">
+            <ThemeRow project={project} />
+          </div>
+        </aside>
+      )}
+    </div>
+  )
+}

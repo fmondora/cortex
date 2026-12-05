@@ -1,0 +1,75 @@
+//! Gli stessi esempi JSON di `tauri/ipc-samples/` letti dai test TS (`src/test/ipc.test.ts`):
+//! ogni esempio si deserializza nel tipo Rust e si riserializza identico.
+
+use cortex_tauri_lib::data_dir::DataDirInfo;
+use cortex_tauri_lib::error::CortexError;
+use cortex_tauri_lib::projects::ProjectsLoad;
+use cortex_tauri_lib::settings::AppSettingsPatch;
+use cortex_tauri_lib::smoke::SmokeReport;
+use cortex_tauri_lib::BootInfo;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
+use std::path::PathBuf;
+
+fn sample(name: &str) -> Value {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../ipc-samples")
+        .join(name);
+    serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap()
+}
+
+fn round_trip<T: Serialize + DeserializeOwned>(name: &str) -> T {
+    let v = sample(name);
+    let t: T = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(
+        serde_json::to_value(&t).unwrap(),
+        v,
+        "{name}: riserializzato diverso"
+    );
+    t
+}
+
+#[test]
+fn boot_info() {
+    let b: BootInfo = round_trip("boot-info.json");
+    assert!(b.data_dir.writable);
+    assert_eq!(b.projects.projects.len(), 2);
+    assert!(b.projects.projects[1].missing);
+}
+
+#[test]
+fn data_dir() {
+    let d: DataDirInfo = round_trip("data-dir-other-instance.json");
+    assert_eq!(d.readonly_reason.unwrap().kind(), "otherInstance");
+    let d: DataDirInfo = round_trip("data-dir-protected.json");
+    assert_eq!(d.readonly_reason.unwrap().kind(), "realDataProtected");
+}
+
+#[test]
+fn projects_warning() {
+    let p: ProjectsLoad = round_trip("projects-warning.json");
+    assert!(p.warning.is_some());
+}
+
+#[test]
+fn settings_patch() {
+    // `lastLocation: null` = «metti a null», diverso da campo assente.
+    let p: AppSettingsPatch = round_trip("settings-patch.json");
+    assert_eq!(p.last_location, Some(None));
+    assert_eq!(p.theme_id.as_deref(), Some("teamsystem"));
+    let empty: AppSettingsPatch = serde_json::from_str("{}").unwrap();
+    assert_eq!(empty.last_location, None);
+}
+
+#[test]
+fn errore() {
+    let e: CortexError = round_trip("error-readonly.json");
+    assert!(matches!(e, CortexError::ReadOnly(_)));
+}
+
+#[test]
+fn smoke_report() {
+    let r: SmokeReport = round_trip("smoke-report.json");
+    assert_eq!((r.projects, r.missing), (3, 1));
+}

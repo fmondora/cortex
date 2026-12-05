@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/* Palette e template dei temi: src/themes/themes.css (Cortex chiaro/scuro, TeamSystem, SacredSpace). */
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-side: var(--side);
+  --color-panel: var(--panel);
+  --color-bubble: var(--bubble);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-run: var(--run);
+  --font-sans: var(--ui-font);
+  --font-mono: var(--mono-font);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--ui-font);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+/* Focus da tastiera ben visibile, mai al clic. */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* Cambio vista: dissolvenza breve (150–200 ms). */
+@keyframes view-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.view-enter { animation: view-enter 180ms ease-out both; }
+.fade-in { animation: view-enter 180ms ease-out both; }
+
+@keyframes palette-enter {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.palette-enter { animation: palette-enter 140ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .view-enter, .fade-in, .palette-enter { animation: none; }
+}

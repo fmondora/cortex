@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Finestra principale: solo i permessi di base, nessun plugin.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

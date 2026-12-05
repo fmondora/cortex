@@ -1,0 +1,81 @@
+//! Prova smoke: con `CORTEX_SMOKE=1` la finestra parte nascosta, il frontend chiama `smoke_report`
+//! dopo il primo render, qui si stampa **una riga JSON** su stdout e si esce con 0. Se il frontend
+//! non risponde entro 15 s si stampa `{"smoke":"timeout",…}` e si esce con 1.
+
+use crate::data_dir::DataDirInfo;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+pub const ENV_SMOKE: &str = "CORTEX_SMOKE";
+pub const TIMEOUT: Duration = Duration::from_secs(15);
+
+pub fn enabled() -> bool {
+    std::env::var(ENV_SMOKE).is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0")
+}
+
+/// Ciò che il frontend ha davvero disegnato.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmokeReport {
+    pub rendered: bool,
+    /// Id del tema dell'app risolto (es. `system`).
+    pub theme: String,
+    /// Progetti mostrati in barra 1.
+    pub projects: u32,
+    /// Di questi, quanti segnati «cartella mancante».
+    pub missing: u32,
+}
+
+/// La riga stampata su stdout. L'ordine dei campi è quello della spec.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmokeLine {
+    pub smoke: &'static str,
+    pub isolated: bool,
+    pub writable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readonly_reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub projects: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    pub rendered: bool,
+    /// `.instance.lock` presente al momento del rapporto.
+    pub lock: bool,
+}
+
+impl SmokeLine {
+    pub fn ok(data: &DataDirInfo, report: &SmokeReport, lock: bool) -> Self {
+        SmokeLine {
+            smoke: "ok",
+            isolated: data.isolated,
+            writable: data.writable,
+            readonly_reason: data.readonly_reason.as_ref().map(|r| r.kind()),
+            projects: Some(report.projects),
+            missing: Some(report.missing),
+            theme: Some(report.theme.clone()),
+            rendered: report.rendered,
+            lock,
+        }
+    }
+
+    pub fn timeout(data: &DataDirInfo, lock: bool) -> Self {
+        SmokeLine {
+            smoke: "timeout",
+            isolated: data.isolated,
+            writable: data.writable,
+            readonly_reason: data.readonly_reason.as_ref().map(|r| r.kind()),
+            projects: None,
+            missing: None,
+            theme: None,
+            rendered: false,
+            lock,
+        }
+    }
+
+    pub fn to_line(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{\"smoke\":\"error\"}".into())
+    }
+}

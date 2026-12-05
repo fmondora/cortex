@@ -1,0 +1,147 @@
+//! `projects.json` dell'app Swift (`Cortex/Models/Project.swift`, `Cortex/Stores/ProjectStore.swift`).
+//!
+//! Su disco: `{ "projects": [ { "dateAdded", "id", "name", "rootPath", "themeID"? } ], "version": 1 }`,
+//! date ISO 8601, UUID come li scrive Swift (maiuscoli). Un file illeggibile si sposta in
+//! `projects.corrupt-<unix>.json` solo se la cartella è scrivibile; altrimenti resta dov'è.
+
+use crate::json_io;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const PROJECTS_FILE: &str = "projects.json";
+
+/// Un progetto com'è scritto dall'app Swift.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredProject {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "rootPath")]
+    pub root_path: String,
+    #[serde(rename = "dateAdded")]
+    pub date_added: String,
+    #[serde(rename = "themeID", default, skip_serializing_if = "Option::is_none")]
+    pub theme_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredFile {
+    pub version: i64,
+    pub projects: Vec<StoredProject>,
+}
+
+/// Un progetto come lo vede il frontend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub root_path: String,
+    pub date_added: String,
+    pub theme_id: Option<String>,
+    /// La cartella non esiste (o non è una cartella).
+    pub missing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectsLoad {
+    pub projects: Vec<Project>,
+    pub warning: Option<String>,
+}
+
+pub fn projects_path(dir: &Path) -> PathBuf {
+    dir.join(PROJECTS_FILE)
+}
+
+/// UUID nella forma 8-4-4-4-12 esadecimale (Swift ne accetta di entrambe le maiuscole).
+pub fn is_uuid(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 36
+        && b.iter().enumerate().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => *c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// Data ISO 8601 come la legge `JSONDecoder.dateDecodingStrategy = .iso8601`
+/// (`ISO8601DateFormatter` di default: niente frazioni di secondo).
+pub fn is_iso8601(s: &str) -> bool {
+    !s.contains('.') && chrono::DateTime::parse_from_rfc3339(s).is_ok()
+}
+
+/// Decodifica come `JSONDecoder` di Swift: stessa forma, UUID e date validi, altrimenti errore.
+pub fn decode(bytes: &[u8]) -> Result<StoredFile, String> {
+    let file: StoredFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    for p in &file.projects {
+        if !is_uuid(&p.id) {
+            return Err(format!("id non valido: {}", p.id));
+        }
+        if !is_iso8601(&p.date_added) {
+            return Err(format!("data non valida: {}", p.date_added));
+        }
+    }
+    Ok(file)
+}
+
+fn folder_exists(path: &str) -> bool {
+    Path::new(path).is_dir()
+}
+
+impl From<StoredProject> for Project {
+    fn from(p: StoredProject) -> Self {
+        let missing = !folder_exists(&p.root_path);
+        Project {
+            id: p.id,
+            name: p.name,
+            root_path: p.root_path,
+            date_added: p.date_added,
+            theme_id: p.theme_id,
+            missing,
+        }
+    }
+}
+
+/// Legge `projects.json`. Il file mancante è un elenco vuoto, senza avvisi.
+pub fn load(dir: &Path, writable: bool) -> ProjectsLoad {
+    if !dir.is_absolute() {
+        return ProjectsLoad::default();
+    }
+    let path = projects_path(dir);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ProjectsLoad::default(),
+        Err(e) => {
+            return ProjectsLoad {
+                projects: vec![],
+                warning: Some(format!("projects.json non leggibile: {e}")),
+            }
+        }
+    };
+    match decode(&bytes) {
+        Ok(file) => ProjectsLoad {
+            projects: file.projects.into_iter().map(Project::from).collect(),
+            warning: None,
+        },
+        Err(err) if writable => match json_io::move_to_backup(&path) {
+            Ok(backup) => ProjectsLoad {
+                projects: vec![],
+                warning: Some(format!(
+                    "projects.json illeggibile, spostato in {}: {err}",
+                    backup.file_name().unwrap_or_default().to_string_lossy()
+                )),
+            },
+            Err(_) => ProjectsLoad {
+                projects: vec![],
+                warning: Some(format!(
+                    "projects.json illeggibile e non spostabile, lasciato dov'è: {err}"
+                )),
+            },
+        },
+        Err(err) => ProjectsLoad {
+            projects: vec![],
+            warning: Some(format!(
+                "projects.json illeggibile, lasciato dov'è (sola lettura): {err}"
+            )),
+        },
+    }
+}

@@ -1,0 +1,64 @@
+:root {
+  /* colore: solo inchiostro e carta, più tre neutri */
+  --ss-ink: #000000;
+  --ss-paper: #ffffff;
+  --ss-stone: #6b6b6b;
+  --ss-ash: #d9d9d9;
+  --ss-mist: #f2f2f2;
+
+  /* tipografia */
+  --ss-font-display: "Jost", "Futura", "Century Gothic", "Avenir Next", sans-serif;
+  --ss-font-text: "EB Garamond", "Garamond", "Georgia", serif;
+
+  --ss-step--1: 0.8rem;
+  --ss-step-0: 1rem;
+  --ss-step-1: 1.25rem;
+  --ss-step-2: 1.563rem;
+  --ss-step-3: 1.953rem;
+  --ss-step-4: 2.441rem;
+  --ss-step-5: 3.052rem;
+
+  /* spazio, griglia da 8 px */
+  --ss-space-1: 0.25rem;
+  --ss-space-2: 0.5rem;
+  --ss-space-3: 1rem;
+  --ss-space-4: 1.5rem;
+  --ss-space-5: 2rem;
+  --ss-space-6: 3rem;
+  --ss-space-7: 4rem;
+  --ss-space-8: 6rem;
+
+  /* forma */
+  --ss-radius: 0;
+  --ss-stroke: 2px;
+  --ss-stub: 1.5rem;
+  --ss-measure: 62ch;
+  --ss-focus: 3px;
+
+  /* movimento: un'unità di 200 ms, l'ingresso del logo dura 7 unità */
+  --ss-duration: 200ms;
+  --ss-ease: cubic-bezier(.2, 0, 0, 1);
+}
+
+[data-theme="inverse"] {
+  --ss-ink: #ffffff;
+  --ss-paper: #000000;
+  --ss-stone: #a8a8a8;
+  --ss-ash: #3a3a3a;
+  --ss-mist: #141414;
+}
+
+/* il contenitore con il tema prende subito fondo e testo del tema */
+[data-theme] {
+  background: var(--ss-paper);
+  color: var(--ss-ink);
+}
+
+:focus-visible {
+  outline: var(--ss-focus) solid var(--ss-ink);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

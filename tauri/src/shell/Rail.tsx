@@ -1,0 +1,153 @@
+// Barra 1, stretta (76 px): Attenzioni, In corso, Progetti (quadrati), Bot (rotondi), Impostazioni.
+// Resta sempre sul tema dell'app.
+
+import type { ReactNode } from 'react'
+import { Activity, Bell, FolderX, PanelLeftClose, PanelLeftOpen, Settings as SettingsIcon } from 'lucide-react'
+import { useApp } from '../state/store'
+import { ThemeMark } from '../themes/marks'
+import { useAppTheme } from '../themes/ThemeProvider'
+import { Settings } from './Settings'
+
+/** Le iniziali del quadrato: prima lettera maiuscola + la seconda della prima parola, o le iniziali di due parole. */
+export function initials(name: string): string {
+  const words = name.trim().split(/[\s_-]+/).filter(Boolean)
+  if (words.length === 0) return '?'
+  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase()
+  const w = words[0]
+  return w.charAt(0).toUpperCase() + (w.charAt(1) ?? '')
+}
+
+function RailDivider({ label }: { label: string }) {
+  return (
+    <div className="mt-3 mb-1 w-full px-3" role="separator" aria-label={label}>
+      <div className="h-px bg-line" />
+      <p className="mt-1.5 text-center text-[9.5px] font-semibold tracking-[0.12em] text-muted/80 uppercase" aria-hidden>
+        {label}
+      </p>
+    </div>
+  )
+}
+
+function RailButton({
+  label,
+  short,
+  active,
+  onClick,
+  badge,
+  children,
+  testId,
+}: {
+  label: string
+  short: string
+  active: boolean
+  onClick(): void
+  badge?: ReactNode
+  children: ReactNode
+  testId?: string
+}) {
+  return (
+    <button type="button" title={label} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick} data-testid={testId} className="group relative flex w-full flex-col items-center gap-1 px-1.5 py-1">
+      <span
+        aria-hidden
+        className={`absolute top-1/2 left-0 w-1 -translate-y-1/2 rounded-r-full bg-fg transition-[height,opacity] duration-200 ${active ? 'h-7 opacity-100' : 'h-2 opacity-0 group-hover:opacity-40'}`}
+      />
+      <span
+        className={`relative grid size-10 place-items-center transition-[background-color,color,border-radius] duration-200 ${
+          active ? 'rounded-xl bg-accent text-on-accent' : 'rounded-2xl bg-hover text-fg group-hover:rounded-xl group-hover:bg-active'
+        }`}
+      >
+        {children}
+        {badge}
+      </span>
+      <span aria-hidden className={`max-w-full truncate text-[10.5px] leading-tight ${active ? 'font-medium text-fg' : 'text-muted'}`}>
+        {short}
+      </span>
+    </button>
+  )
+}
+
+export function Rail() {
+  const projects = useApp((s) => s.boot?.projects.projects ?? [])
+  const selection = useApp((s) => s.selection)
+  const select = useApp((s) => s.select)
+  const collapsed = useApp((s) => s.settings.sidebar2Collapsed)
+  const toggleSidebar2 = useApp((s) => s.toggleSidebar2)
+  const settingsOpen = useApp((s) => s.settingsOpen)
+  const setSettingsOpen = useApp((s) => s.setSettingsOpen)
+  const app = useAppTheme()
+
+  return (
+    <aside aria-label="Navigazione" className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
+      <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-4 pb-3">
+        {app.look !== 'cortex' && (
+          <div className="mb-2 grid h-8 place-items-center" title={app.look === 'teamsystem' ? 'Tema TeamSystem' : 'Tema SacredSpace'}>
+            <ThemeMark r={app} size={20} className={app.look === 'teamsystem' ? 'h-7 w-auto text-fg' : ''} />
+          </div>
+        )}
+        <RailButton label="Attenzioni: nessuna" short="Attenzioni" active={selection.kind === 'attention'} onClick={() => select({ kind: 'attention' })}>
+          <Bell className="size-[18px]" aria-hidden />
+        </RailButton>
+        <RailButton label="Niente in esecuzione" short="In corso" active={selection.kind === 'running'} onClick={() => select({ kind: 'running' })}>
+          <Activity className="size-[18px]" aria-hidden />
+        </RailButton>
+
+        <RailDivider label="Progetti" />
+        {projects.map((p) => {
+          const here = selection.kind === 'project' && selection.id === p.id
+          return (
+            <RailButton
+              key={p.id}
+              testId="project-tile"
+              label={p.missing ? `${p.name} · cartella mancante` : p.name}
+              short={p.name}
+              active={here}
+              onClick={() => (here && collapsed ? toggleSidebar2() : select({ kind: 'project', id: p.id }))}
+              badge={
+                p.missing && (
+                  <span data-testid="missing-mark" className="absolute -right-1.5 -bottom-1 grid size-4 place-items-center rounded-full bg-panel text-muted ring-2 ring-[var(--side)]">
+                    <FolderX className="size-2.5" aria-hidden />
+                    <span className="sr-only">cartella mancante</span>
+                  </span>
+                )
+              }
+            >
+              <span data-initials className={`text-[14px] font-semibold tracking-tight ${p.missing ? 'opacity-55' : ''}`}>{initials(p.name)}</span>
+            </RailButton>
+          )
+        })}
+        {projects.length === 0 && <p className="px-2 text-center text-[10.5px] leading-tight text-muted">Nessuno</p>}
+
+        <RailDivider label="Bot" />
+        <p className="px-2 text-center text-[10.5px] leading-tight text-muted">I bot arrivano più avanti</p>
+      </nav>
+
+      <div className="flex w-full flex-col items-center gap-1 border-t border-line pt-3 pb-4">
+        <button
+          type="button"
+          onClick={toggleSidebar2}
+          title={`${collapsed ? 'Apri' : 'Chiudi'} la barra laterale (⌘B)`}
+          aria-label={`${collapsed ? 'Apri' : 'Chiudi'} la barra laterale`}
+          aria-keyshortcuts="Meta+B"
+          className="grid size-10 place-items-center rounded-2xl text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+        >
+          {collapsed ? <PanelLeftOpen className="size-[18px]" aria-hidden /> : <PanelLeftClose className="size-[18px]" aria-hidden />}
+        </button>
+        <button
+          type="button"
+          data-settings-toggle
+          onClick={() => setSettingsOpen(!settingsOpen)}
+          aria-expanded={settingsOpen}
+          aria-haspopup="dialog"
+          title="Impostazioni"
+          className={`flex w-full flex-col items-center gap-1 px-1.5 py-1 transition-colors duration-150 ${settingsOpen ? 'text-fg' : 'text-muted hover:text-fg'}`}
+        >
+          <span className={`grid size-10 place-items-center rounded-2xl ${settingsOpen ? 'bg-active' : 'hover:bg-hover'}`}>
+            <SettingsIcon className="size-[18px]" aria-hidden />
+          </span>
+          <span className="text-[10.5px] leading-tight">Impostazioni</span>
+        </button>
+      </div>
+      {settingsOpen && <Settings />}
+    </aside>
+  )
+}

@@ -1,0 +1,23 @@
+[package]
+name = "cortex-tauri"
+version = "0.1.0"
+description = "Cortex, versione Tauri"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "cortex_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

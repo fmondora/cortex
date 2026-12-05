@@ -1,0 +1,6 @@
+{
+  "path": "/tmp/cortex-tauri-t0-home/Library/Application Support/Cortex",
+  "isolated": false,
+  "writable": false,
+  "readonlyReason": { "kind": "otherInstance", "app": "tauri", "pid": 4242 }
+}

@@ -1,0 +1,45 @@
+{
+  "appVersion": "0.1.0",
+  "dataDir": {
+    "path": "/tmp/cortex-tauri-t0",
+    "isolated": true,
+    "writable": true,
+    "readonlyReason": null
+  },
+  "projects": {
+    "projects": [
+      {
+        "id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "name": "alfa",
+        "rootPath": "/tmp/cortex-tauri-t0/progetti/alfa",
+        "dateAdded": "2026-11-02T09:15:00Z",
+        "themeId": null,
+        "missing": false
+      },
+      {
+        "id": "1B4E28BA-2FA1-11D2-883F-0016D3CCA427",
+        "name": "gamma",
+        "rootPath": "/tmp/cortex-tauri-t0/progetti/gamma",
+        "dateAdded": "2026-12-01T08:00:00Z",
+        "themeId": "sacredspace",
+        "missing": true
+      }
+    ],
+    "warning": null
+  },
+  "settings": {
+    "version": 1,
+    "themeId": "system",
+    "variant": "auto",
+    "sidebar2Collapsed": false,
+    "lastLocation": { "kind": "project", "id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301" }
+  },
+  "settingsWarning": null,
+  "themes": [
+    { "id": "system", "name": "Chiaro e Scuro", "custom": false },
+    { "id": "teamsystem", "name": "TeamSystem", "custom": false },
+    { "id": "sacredspace", "name": "SacredSpace", "custom": false },
+    { "id": "notte-blu", "name": "Notte blu", "custom": true }
+  ],
+  "smoke": false
+}

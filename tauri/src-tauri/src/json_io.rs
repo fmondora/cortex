@@ -4,57 +4,103 @@
 
 use crate::error::{CortexError, CortexResult};
 use serde::Serialize;
-use serde_json::ser::{Formatter, PrettyFormatter};
+use serde_json::ser::Formatter;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Formatter che imita l'output di `JSONEncoder` in modalità pretty.
-struct SwiftFormatter<'a> {
-    inner: PrettyFormatter<'a>,
+/// Formatter che imita l'output di `JSONEncoder` in modalità pretty (verificato byte per byte con
+/// Swift 6.4, fixture in `tests/fixtures/swift/`): rientro di due spazi, `" : "`, nessun a capo
+/// finale, array e oggetti vuoti come `[`, riga vuota, `]` rientrato, `/` scritto `\/` salvo
+/// `.withoutEscapingSlashes`.
+struct SwiftFormatter {
+    indent: usize,
+    /// Per ogni contenitore aperto: ha già un elemento?
+    has_value: Vec<bool>,
+    escape_slashes: bool,
 }
 
-impl<'a> SwiftFormatter<'a> {
-    fn new() -> Self {
+impl SwiftFormatter {
+    fn new(escape_slashes: bool) -> Self {
         SwiftFormatter {
-            inner: PrettyFormatter::with_indent(b"  "),
+            indent: 0,
+            has_value: Vec::new(),
+            escape_slashes,
         }
     }
+
+    fn newline_indent<W: ?Sized + Write>(&self, w: &mut W) -> io::Result<()> {
+        w.write_all(b"\n")?;
+        for _ in 0..self.indent {
+            w.write_all(b"  ")?;
+        }
+        Ok(())
+    }
+
+    fn open<W: ?Sized + Write>(&mut self, w: &mut W, c: &[u8]) -> io::Result<()> {
+        self.indent += 1;
+        self.has_value.push(false);
+        w.write_all(c)
+    }
+
+    fn close<W: ?Sized + Write>(&mut self, w: &mut W, c: &[u8]) -> io::Result<()> {
+        self.indent -= 1;
+        if !self.has_value.pop().unwrap_or(false) {
+            // Vuoto: Swift lascia una riga vuota.
+            w.write_all(b"\n")?;
+        }
+        self.newline_indent(w)?;
+        w.write_all(c)
+    }
+
+    fn item<W: ?Sized + Write>(&mut self, w: &mut W, first: bool) -> io::Result<()> {
+        if !first {
+            w.write_all(b",")?;
+        }
+        if let Some(h) = self.has_value.last_mut() {
+            *h = true;
+        }
+        self.newline_indent(w)
+    }
 }
 
-impl Formatter for SwiftFormatter<'_> {
+impl Formatter for SwiftFormatter {
     fn begin_array<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
-        self.inner.begin_array(w)
+        self.open(w, b"[")
     }
     fn end_array<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
-        self.inner.end_array(w)
+        self.close(w, b"]")
     }
     fn begin_array_value<W: ?Sized + Write>(&mut self, w: &mut W, first: bool) -> io::Result<()> {
-        self.inner.begin_array_value(w, first)
+        self.item(w, first)
     }
-    fn end_array_value<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
-        self.inner.end_array_value(w)
+    fn end_array_value<W: ?Sized + Write>(&mut self, _w: &mut W) -> io::Result<()> {
+        Ok(())
     }
     fn begin_object<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
-        self.inner.begin_object(w)
+        self.open(w, b"{")
     }
     fn end_object<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
-        self.inner.end_object(w)
+        self.close(w, b"}")
     }
     fn begin_object_key<W: ?Sized + Write>(&mut self, w: &mut W, first: bool) -> io::Result<()> {
-        self.inner.begin_object_key(w, first)
+        self.item(w, first)
     }
     fn begin_object_value<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
         w.write_all(b" : ")
     }
-    fn end_object_value<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
-        self.inner.end_object_value(w)
+    fn end_object_value<W: ?Sized + Write>(&mut self, _w: &mut W) -> io::Result<()> {
+        Ok(())
     }
     fn write_string_fragment<W: ?Sized + Write>(
         &mut self,
         w: &mut W,
         fragment: &str,
     ) -> io::Result<()> {
+        if !self.escape_slashes {
+            return w.write_all(fragment.as_bytes());
+        }
         // Swift, senza `.withoutEscapingSlashes`, scrive la barra come `\/`.
         for (i, part) in fragment.split('/').enumerate() {
             if i > 0 {
@@ -66,17 +112,30 @@ impl Formatter for SwiftFormatter<'_> {
     }
 }
 
-/// Serializza come Swift: passa da `serde_json::Value` (mappe ordinate per chiave) e poi pretty.
+/// Serializza come Swift con `.sortedKeys` + `.prettyPrinted` (barre scritte `\/`): passa da
+/// `serde_json::Value`, le cui mappe sono ordinate per byte come `.sortedKeys`.
 pub fn to_swift_json<T: Serialize>(value: &T) -> CortexResult<Vec<u8>> {
+    to_swift_json_with(value, true)
+}
+
+/// Come `to_swift_json`, con `.withoutEscapingSlashes` (chat, indice, `chat-permissions.json`).
+pub fn to_swift_json_unescaped<T: Serialize>(value: &T) -> CortexResult<Vec<u8>> {
+    to_swift_json_with(value, false)
+}
+
+fn to_swift_json_with<T: Serialize>(value: &T, escape_slashes: bool) -> CortexResult<Vec<u8>> {
     let sorted = serde_json::to_value(value)
         .map_err(|e| CortexError::InvalidData(format!("serializzazione non riuscita: {e}")))?;
     let mut out = Vec::new();
-    let mut ser = serde_json::Serializer::with_formatter(&mut out, SwiftFormatter::new());
+    let mut ser =
+        serde_json::Serializer::with_formatter(&mut out, SwiftFormatter::new(escape_slashes));
     sorted
         .serialize(&mut ser)
         .map_err(|e| CortexError::InvalidData(format!("serializzazione non riuscita: {e}")))?;
     Ok(out)
 }
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Scrive `bytes` in `path` in modo atomico: file temporaneo nella stessa cartella, fsync, rename.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> CortexResult<()> {
@@ -87,7 +146,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> CortexResult<()> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
+    // Pid + contatore: due thread che scrivono lo stesso file non si pestano il temporaneo.
+    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".{name}.tmp-{}-{n}", std::process::id()));
     let result = (|| {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(bytes)?;
@@ -107,6 +168,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> CortexResult<()> {
 /// Scrive un valore come JSON Swift, in modo atomico.
 pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> CortexResult<()> {
     write_atomic(path, &to_swift_json(value)?)
+}
+
+/// Come `write_json_atomic`, con `.withoutEscapingSlashes`.
+pub fn write_json_atomic_unescaped<T: Serialize>(path: &Path, value: &T) -> CortexResult<()> {
+    write_atomic(path, &to_swift_json_unescaped(value)?)
 }
 
 /// Il nome di backup di un file illeggibile, come Swift: `projects.corrupt-<unix>.json`.
@@ -152,6 +218,20 @@ mod tests {
         // E si rilegge uguale.
         let back: serde_json::Value = serde_json::from_str(&s).unwrap();
         assert_eq!(back, v);
+    }
+
+    #[test]
+    fn vuoti_e_barre_come_swift() {
+        let v = json!({ "a": [], "b": {}, "c": { "d": [] }, "p": "/x" });
+        let s = String::from_utf8(to_swift_json_unescaped(&v).unwrap()).unwrap();
+        assert_eq!(
+            s,
+            "{\n  \"a\" : [\n\n  ],\n  \"b\" : {\n\n  },\n  \"c\" : {\n    \"d\" : [\n\n    ]\n  },\n  \"p\" : \"/x\"\n}"
+        );
+        assert_eq!(
+            String::from_utf8(to_swift_json(&json!([])).unwrap()).unwrap(),
+            "[\n\n]"
+        );
     }
 
     #[test]

@@ -1,0 +1,94 @@
+{
+  "conversations" : [
+    {
+      "claudeSessionID" : "0b9e7c4e-1d2a-4f00-9a51-3f4f5e6d7c8b",
+      "createdAt" : "2026-12-03T09:00:00Z",
+      "id" : "22222222-3333-4444-5555-666666666666",
+      "knownMCPServers" : [
+
+      ],
+      "lastRun" : {
+        "arguments" : [
+          "-p"
+        ],
+        "endedAt" : "2026-12-03T09:00:02Z",
+        "exitCode" : 0,
+        "killed" : true,
+        "signal" : 15,
+        "startedAt" : "2026-12-03T09:00:01Z",
+        "stderrTail" : [
+
+        ],
+        "stopped" : true,
+        "unrecognizedLines" : 0,
+        "workingDirectory" : "/tmp/p"
+      },
+      "messages" : [
+        {
+          "date" : "2026-12-03T09:00:01Z",
+          "id" : "00000000-0000-0000-0000-000000000010",
+          "role" : "user",
+          "status" : "complete",
+          "text" : "ciao"
+        },
+        {
+          "date" : "2026-12-03T09:00:02Z",
+          "id" : "00000000-0000-0000-0000-000000000011",
+          "role" : "assistant",
+          "status" : "complete",
+          "text" : "Ciao!"
+        }
+      ],
+      "mode" : "readOnly",
+      "permissions" : {
+        "bash" : "off",
+        "bashRules" : [
+
+        ],
+        "mcp" : "none",
+        "mcpRules" : [
+
+        ],
+        "projectServers" : false
+      },
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "sessionStarted" : true,
+      "title" : "Finita",
+      "updatedAt" : "2026-12-03T09:00:02Z",
+      "workspace" : {
+
+      }
+    },
+    {
+      "createdAt" : "2026-12-01T10:00:00Z",
+      "id" : "11111111-2222-3333-4444-555555555555",
+      "knownMCPServers" : [
+
+      ],
+      "messages" : [
+
+      ],
+      "mode" : "readOnly",
+      "permissions" : {
+        "bash" : "off",
+        "bashRules" : [
+
+        ],
+        "mcp" : "none",
+        "mcpRules" : [
+
+        ],
+        "projectServers" : false
+      },
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "sessionStarted" : false,
+      "title" : "Nuova conversazione",
+      "updatedAt" : "2026-12-01T10:00:00Z",
+      "workspace" : {
+
+      }
+    }
+  ],
+  "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+  "version" : 1
+}

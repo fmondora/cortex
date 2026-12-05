@@ -145,3 +145,136 @@ pub fn load(dir: &Path, writable: bool) -> ProjectsLoad {
         },
     }
 }
+
+/* ---------- Modifiche (da T1) ---------- */
+
+use crate::error::{CortexError, CortexResult};
+use crate::gate::WriteGate;
+
+/// Il file da modificare: mancante = vuoto; illeggibile = messo da parte (mai sovrascritto) e vuoto.
+fn read_for_write(dir: &Path) -> CortexResult<StoredFile> {
+    let path = projects_path(dir);
+    match std::fs::read(&path) {
+        Ok(bytes) => match decode(&bytes) {
+            Ok(f) if f.version > 1 => Err(CortexError::ReadOnly(
+                "projects.json è di una versione più recente di Cortex: non si modifica.".into(),
+            )),
+            Ok(f) => Ok(f),
+            Err(_) => {
+                json_io::move_to_backup(&path)?;
+                Ok(StoredFile {
+                    version: 1,
+                    projects: vec![],
+                })
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(StoredFile {
+            version: 1,
+            projects: vec![],
+        }),
+        Err(e) => Err(CortexError::io("projects.json non leggibile", &e)),
+    }
+}
+
+/// Scrive come `ProjectStore` Swift: `.prettyPrinted` + `.sortedKeys`, barre `\/`, atomico.
+fn write(dir: &Path, gate: &WriteGate, file: &StoredFile) -> CortexResult<()> {
+    gate.check()?;
+    std::fs::create_dir_all(dir).map_err(|e| CortexError::io("cartella dei dati", &e))?;
+    json_io::write_json_atomic(&projects_path(dir), file)
+}
+
+fn modify<R>(
+    dir: &Path,
+    gate: &WriteGate,
+    f: impl FnOnce(&mut StoredFile) -> CortexResult<(R, bool)>,
+) -> CortexResult<R> {
+    gate.check()?;
+    let mut file = read_for_write(dir)?;
+    let (r, changed) = f(&mut file)?;
+    if changed {
+        write(dir, gate, &file)?;
+    }
+    Ok(r)
+}
+
+fn find<'a>(file: &'a mut StoredFile, id: &str) -> CortexResult<&'a mut StoredProject> {
+    file.projects
+        .iter_mut()
+        .find(|p| p.id.eq_ignore_ascii_case(id))
+        .ok_or_else(|| CortexError::NotFound("Progetto non trovato.".into()))
+}
+
+/// Aggiunge la cartella come progetto (nome = nome della cartella). Già presente = quello esistente.
+pub fn add(dir: &Path, gate: &WriteGate, folder: &str) -> CortexResult<Project> {
+    let root = crate::data_dir::expand_and_normalize(folder, None, None)
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| {
+            CortexError::InvalidData("Serve il percorso assoluto di una cartella.".into())
+        })?;
+    if !root.is_dir() {
+        return Err(CortexError::InvalidData(format!(
+            "{} non è una cartella.",
+            root.display()
+        )));
+    }
+    let root_path = root.to_string_lossy().into_owned();
+    modify(dir, gate, |file| {
+        if let Some(p) = file.projects.iter().find(|p| p.root_path == root_path) {
+            return Ok((Project::from(p.clone()), false));
+        }
+        let p = StoredProject {
+            id: crate::chat::model::new_id(),
+            name: root
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| root_path.clone()),
+            root_path: root_path.clone(),
+            date_added: crate::chat::model::iso_secs::format(&chrono::Utc::now()),
+            theme_id: None,
+        };
+        file.projects.push(p.clone());
+        Ok((Project::from(p), true))
+    })
+}
+
+/// Toglie il progetto dall'elenco. Non tocca la cartella né le chat su disco.
+pub fn remove(dir: &Path, gate: &WriteGate, id: &str) -> CortexResult<()> {
+    modify(dir, gate, |file| {
+        let before = file.projects.len();
+        file.projects.retain(|p| !p.id.eq_ignore_ascii_case(id));
+        if file.projects.len() == before {
+            return Err(CortexError::NotFound("Progetto non trovato.".into()));
+        }
+        Ok(((), true))
+    })
+}
+
+pub fn rename(dir: &Path, gate: &WriteGate, id: &str, name: &str) -> CortexResult<Project> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err(CortexError::InvalidData(
+            "Il nome non può essere vuoto.".into(),
+        ));
+    }
+    modify(dir, gate, |file| {
+        let p = find(file, id)?;
+        let changed = p.name != name;
+        p.name = name;
+        Ok((Project::from(p.clone()), changed))
+    })
+}
+
+/// Tema del progetto (`None` = tema dell'app).
+pub fn set_theme(
+    dir: &Path,
+    gate: &WriteGate,
+    id: &str,
+    theme_id: Option<String>,
+) -> CortexResult<Project> {
+    modify(dir, gate, |file| {
+        let p = find(file, id)?;
+        let changed = p.theme_id != theme_id;
+        p.theme_id = theme_id;
+        Ok((Project::from(p.clone()), changed))
+    })
+}

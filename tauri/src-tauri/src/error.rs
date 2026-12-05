@@ -15,6 +15,10 @@ pub enum CortexError {
     InvalidData(String),
     /// Il comando non è disponibile in questa modalità (es. `smoke_report` senza `CORTEX_SMOKE`).
     NotAvailable(String),
+    /// Progetto, chat o riquadro inesistente.
+    NotFound(String),
+    /// Non ora: un turno in corso, una conferma che manca, uno spazio di lavoro sparito.
+    Conflict(String),
 }
 
 impl CortexError {
@@ -24,6 +28,8 @@ impl CortexError {
             CortexError::Io(_) => "io",
             CortexError::InvalidData(_) => "invalidData",
             CortexError::NotAvailable(_) => "notAvailable",
+            CortexError::NotFound(_) => "notFound",
+            CortexError::Conflict(_) => "conflict",
         }
     }
 
@@ -32,7 +38,9 @@ impl CortexError {
             CortexError::ReadOnly(m)
             | CortexError::Io(m)
             | CortexError::InvalidData(m)
-            | CortexError::NotAvailable(m) => m,
+            | CortexError::NotAvailable(m)
+            | CortexError::NotFound(m)
+            | CortexError::Conflict(m) => m,
         }
     }
 
@@ -71,10 +79,19 @@ impl<'de> serde::Deserialize<'de> for CortexError {
             "io" => CortexError::Io(raw.message),
             "invalidData" => CortexError::InvalidData(raw.message),
             "notAvailable" => CortexError::NotAvailable(raw.message),
+            "notFound" => CortexError::NotFound(raw.message),
+            "conflict" => CortexError::Conflict(raw.message),
             other => {
                 return Err(serde::de::Error::unknown_variant(
                     other,
-                    &["readOnly", "io", "invalidData", "notAvailable"],
+                    &[
+                        "readOnly",
+                        "io",
+                        "invalidData",
+                        "notAvailable",
+                        "notFound",
+                        "conflict",
+                    ],
                 ))
             }
         })

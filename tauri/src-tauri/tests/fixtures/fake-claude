@@ -1,0 +1,106 @@
+#!/bin/sh
+# Claude Code FINTO per i test e gli smoke: mai il vero `claude`.
+# Scrive righe stream-json prese dai campioni dei test Swift (ClaudeStreamFixture,
+# ClaudeFailureSamples, FakeClaude di ConversationStoreTests).
+#   FAKE_CLAUDE_SCENARIO  ok | tools | denial | session_missing | silence | crash | malformed |
+#                         login_expired | network | slow | ignore_term   (default: ok)
+#                         Un prompt che contiene «[scenario:nome]» sceglie lo scenario per quel turno.
+#   FAKE_CLAUDE_LOG       file in cui accodare argv (uno per riga, a capo interni come \\036), cwd e «--fine--».
+#   FAKE_CLAUDE_DELTA_BYTES  dimensione di un delta in `slow` (default 512: 40 delta da 50 ms = 20 KB).
+if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code finto)"; exit 0; fi
+prompt="$2"
+sid=""; prev=""; resume=0; allowed=""
+for a in "$@"; do
+  case "$prev" in
+    --session-id) sid="$a" ;;
+    --resume) sid="$a"; resume=1 ;;
+    --allowedTools) allowed="$a" ;;
+  esac
+  prev="$a"
+done
+if [ -n "$FAKE_CLAUDE_LOG" ]; then
+  log=""
+  # Un argomento per riga; gli a capo dentro un argomento diventano \036 (RS).
+  for a in "$@"; do log="$log$(printf '%s' "$a" | tr '\n' '\036')
+"; done
+  printf '%s--cwd--\n%s\n--fine--\n' "$log" "$(pwd -P)" >> "$FAKE_CLAUDE_LOG"
+fi
+scenario="${FAKE_CLAUDE_SCENARIO:-ok}"
+case "$prompt" in
+  *"[scenario:"*) scenario=$(printf '%s' "$prompt" | sed -n 's/.*\[scenario:\([a-z_]*\)\].*/\1/p' | head -n 1) ;;
+esac
+
+init() { printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","tools":["Read","Glob","Grep"],"model":"modello-finto","permissionMode":"default","claude_code_version":"9.9.9"}\n' "$(pwd -P)" "$sid"; }
+hook() { printf '{"type":"system","subtype":"hook_started","hook_id":"h1","hook_name":"SessionStart:startup","session_id":"%s"}\n' "$sid"; }
+delta() { printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}},"session_id":"%s","parent_tool_use_id":null}\n' "$1" "$sid"; }
+full() { printf '{"type":"assistant","message":{"id":"msg_x","type":"message","role":"assistant","content":[{"type":"text","text":"%s"}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$1" "$sid"; }
+result() { printf '{"type":"result","subtype":"success","is_error":false,"duration_ms":5,"num_turns":1,"result":"%s","session_id":"%s","total_cost_usd":0.01,"permission_denials":[],"terminal_reason":"completed"}\n' "$1" "$sid"; }
+tool() { # id nome input risultato
+  printf '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"%s","name":"%s","input":{}}},"session_id":"%s","parent_tool_use_id":null}\n' "$1" "$2" "$sid"
+  printf '{"type":"assistant","message":{"id":"msg_t","type":"message","role":"assistant","content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$1" "$2" "$3" "$sid"
+  printf '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"%s","type":"tool_result","content":"%s","is_error":false}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$1" "$4" "$sid"
+}
+
+case "$scenario" in
+  ok)
+    hook; init
+    printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796024400,"rateLimitType":"five_hour"},"session_id":"%s"}\n' "$sid"
+    delta "Ciao"; delta " da $sid"
+    full "Ciao da $sid"
+    result "Ciao da $sid" ;;
+  tools)
+    hook; init
+    tool "toolu_01" "Read" '{"file_path":"README.md"}' "# Progetto\\nprima riga"
+    tool "toolu_02" "Glob" '{"pattern":"**/*.md"}' "README.md\\nNOTE.md"
+    delta "Ho letto"; delta " il README"; delta " e trovato due file."
+    full "Ho letto il README e trovato due file."
+    result "Ho letto il README e trovato due file." ;;
+  denial)
+    init
+    case "$allowed" in *"Bash(echo ciao)"*) full "Eseguito."; result "Eseguito."; exit 0 ;; esac
+    printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"te","name":"Bash","input":{"command":"echo ciao"}}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$sid"
+    printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"te","content":"This command requires approval","is_error":true}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$sid"
+    full "Non ho potuto."
+    printf '{"type":"result","subtype":"success","is_error":false,"result":"no","session_id":"%s","permission_denials":[{"tool_name":"Bash","tool_use_id":"te","tool_input":{"command":"echo ciao"}}]}\n' "$sid" ;;
+  session_missing)
+    if [ $resume = 1 ]; then
+      echo "No conversation found with session ID: $sid" >&2
+      printf '{"type":"result","subtype":"error_during_execution","duration_ms":0,"duration_api_ms":0,"is_error":true,"num_turns":0,"stop_reason":null,"session_id":"%s","total_cost_usd":0,"permission_denials":[],"errors":["No conversation found with session ID: %s"]}\n' "$sid" "$sid"
+      exit 1
+    fi
+    init; full "Sessione nuova $sid"; result "ok" ;;
+  silence)
+    sleep 30 ;;
+  crash)
+    init; delta "Sto per"; delta " cadere"
+    echo "Errore: processo terminato in modo anomalo" >&2
+    exit 1 ;;
+  malformed)
+    init
+    printf '{"type":"assistant", rotto\n'
+    printf '{"type":"novita_sconosciuta","x":1}\n'
+    printf '{non json}\n'
+    printf '{"type":"altra_novita"}\n'
+    exit 0 ;;
+  login_expired)
+    printf '%s\n' "{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"/private/tmp/cortex-v11-fx\",\"session_id\":\"$sid\",\"tools\":[\"Read\"],\"model\":\"claude-opus-5-5\",\"permissionMode\":\"default\",\"claude_code_version\":\"2.1.332\",\"apiKeySource\":\"none\"}"
+    printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"id\":\"ee7db753-606a-4b75-a184-0eab107b2a6d\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Not logged in · Please run /login\"}],\"stop_reason\":\"stop_sequence\"},\"parent_tool_use_id\":null,\"session_id\":\"$sid\",\"error\":\"authentication_failed\",\"is_api_error_message\":true}"
+    printf '%s\n' "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"result\":\"Not logged in · Please run /login\",\"stop_reason\":\"stop_sequence\",\"session_id\":\"$sid\",\"total_cost_usd\":0,\"permission_denials\":[],\"terminal_reason\":\"api_error\"}"
+    exit 1 ;;
+  network)
+    echo "API Error: Connection error. getaddrinfo ENOTFOUND api.anthropic.com" >&2
+    exit 1 ;;
+  slow)
+    init
+    size="${FAKE_CLAUDE_DELTA_BYTES:-512}"
+    chunk=$(printf "%${size}s" "" | tr ' ' 'x')
+    i=0
+    while [ $i -lt 40 ]; do delta "$chunk"; i=$((i + 1)); sleep 0.05; done
+    result "fine" ;;
+  ignore_term)
+    trap '' TERM
+    init; delta "Lavoro"
+    while :; do sleep 0.2; done ;;
+  *)
+    echo "scenario sconosciuto: $scenario" >&2; exit 2 ;;
+esac

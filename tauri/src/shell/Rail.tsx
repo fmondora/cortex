@@ -1,8 +1,9 @@
 // Barra 1, stretta (76 px): Attenzioni, In corso, Progetti (quadrati), Bot (rotondi), Impostazioni.
 // Resta sempre sul tema dell'app.
 
-import type { ReactNode } from 'react'
-import { Activity, Bell, FolderX, PanelLeftClose, PanelLeftOpen, Settings as SettingsIcon } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Activity, Bell, FolderX, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon } from 'lucide-react'
+import type { Project } from '../ipc/types'
 import { useApp } from '../state/store'
 import { ThemeMark } from '../themes/marks'
 import { useAppTheme } from '../themes/ThemeProvider'
@@ -66,6 +67,80 @@ function RailButton({
   )
 }
 
+/** Menu di un progetto (clic destro): Rinomina, Rimuovi dall'elenco (la cartella resta). */
+function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: number; y: number }; onClose(): void }) {
+  const renameProject = useApp((s) => s.renameProject)
+  const removeProject = useApp((s) => s.removeProject)
+  const [step, setStep] = useState<'menu' | 'rename' | 'remove'>('menu')
+  const [name, setName] = useState(project.name)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && onClose()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
+  const item = 'w-full rounded-lg px-2.5 py-1 text-left hover:bg-hover'
+  return (
+    <div ref={box} role="menu" aria-label={`Progetto ${project.name}`} style={{ left: at.x, top: at.y }} className="fixed z-30 w-60 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
+      {step === 'menu' && (
+        <>
+          <button type="button" role="menuitem" className={item} onClick={() => setStep('rename')}>
+            Rinomina
+          </button>
+          <button type="button" role="menuitem" className={item} onClick={() => setStep('remove')}>
+            Rimuovi dall'elenco
+          </button>
+        </>
+      )}
+      {step === 'rename' && (
+        <form
+          className="p-1"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name.trim()) void renameProject(project.id, name.trim())
+            onClose()
+          }}
+        >
+          <input autoFocus aria-label="Nome del progetto" value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-2 py-1 outline-none" />
+          <div className="mt-1.5 flex justify-end gap-2">
+            <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={onClose}>
+              Annulla
+            </button>
+            <button type="submit" className="rounded-full bg-accent px-2.5 py-0.5 text-on-accent">
+              Rinomina
+            </button>
+          </div>
+        </form>
+      )}
+      {step === 'remove' && (
+        <div className="p-1.5 text-[12.5px] leading-5">
+          Togliere «{project.name}» da Cortex? La cartella e le sue chat restano su disco.
+          <div className="mt-1.5 flex justify-end gap-2">
+            <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={onClose}>
+              Annulla
+            </button>
+            <button
+              type="button"
+              className="rounded-full bg-fg px-2.5 py-0.5 text-bg"
+              onClick={() => {
+                void removeProject(project.id)
+                onClose()
+              }}
+            >
+              Rimuovi
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function Rail() {
   const projects = useApp((s) => s.boot?.projects.projects ?? [])
   const selection = useApp((s) => s.selection)
@@ -75,6 +150,9 @@ export function Rail() {
   const settingsOpen = useApp((s) => s.settingsOpen)
   const setSettingsOpen = useApp((s) => s.setSettingsOpen)
   const app = useAppTheme()
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const addProject = useApp((s) => s.addProject)
+  const [menu, setMenu] = useState<{ project: Project; x: number; y: number } | null>(null)
 
   return (
     <aside aria-label="Navigazione" className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
@@ -95,8 +173,16 @@ export function Rail() {
         {projects.map((p) => {
           const here = selection.kind === 'project' && selection.id === p.id
           return (
-            <RailButton
+            <div
               key={p.id}
+              className="w-full"
+              onContextMenu={(e) => {
+                if (!writable) return
+                e.preventDefault()
+                setMenu({ project: p, x: e.clientX, y: e.clientY })
+              }}
+            >
+            <RailButton
               testId="project-tile"
               label={p.missing ? `${p.name} · cartella mancante` : p.name}
               short={p.name}
@@ -113,9 +199,20 @@ export function Rail() {
             >
               <span data-initials className={`text-[14px] font-semibold tracking-tight ${p.missing ? 'opacity-55' : ''}`}>{initials(p.name)}</span>
             </RailButton>
+            </div>
           )
         })}
         {projects.length === 0 && <p className="px-2 text-center text-[10.5px] leading-tight text-muted">Nessuno</p>}
+        <button
+          type="button"
+          onClick={() => void addProject()}
+          disabled={!writable}
+          title={writable ? 'Aggiungi progetto' : 'Sola lettura'}
+          aria-label="Aggiungi progetto"
+          className="mt-1 grid size-10 place-items-center rounded-2xl border border-dashed border-line text-muted transition-colors duration-150 hover:border-fg/40 hover:text-fg disabled:opacity-40"
+        >
+          <Plus className="size-4" aria-hidden />
+        </button>
 
         <RailDivider label="Bot" />
         <p className="px-2 text-center text-[10.5px] leading-tight text-muted">I bot arrivano più avanti</p>
@@ -148,6 +245,7 @@ export function Rail() {
         </button>
       </div>
       {settingsOpen && <Settings />}
+      {menu && <ProjectMenu project={menu.project} at={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)} />}
     </aside>
   )
 }

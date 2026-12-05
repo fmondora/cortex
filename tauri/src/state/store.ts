@@ -4,7 +4,7 @@
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
-import type { AppSettings, AppSettingsPatch, BootInfo, CortexError, Project } from '../ipc/types'
+import type { AppSettings, AppSettingsPatch, BootInfo, CortexError, DataDirInfo, Project } from '../ipc/types'
 
 export type Selection = { kind: 'project'; id: string } | { kind: 'attention' } | { kind: 'running' } | { kind: 'none' }
 
@@ -20,6 +20,8 @@ export type AppState = {
   /** Ultimo errore di salvataggio (non in sola lettura). */
   saveError: string | null
   settingsOpen: boolean
+  /** Ultimo errore di un'azione sui progetti. */
+  projectError: string | null
 
   init(boot: BootInfo, api: IpcClient): void
   failBoot(err: CortexError): void
@@ -28,6 +30,15 @@ export type AppState = {
   updateSettings(patch: AppSettingsPatch): void
   setPrefersDark(dark: boolean): void
   setSettingsOpen(open: boolean): void
+  /** Rilegge `projects.json` (dopo una modifica o se è cambiato su disco). */
+  refreshProjects(): Promise<void>
+  /** Sceglie una cartella e la aggiunge; restituisce il progetto nuovo. */
+  addProject(): Promise<Project | null>
+  removeProject(id: string): Promise<void>
+  renameProject(id: string, name: string): Promise<void>
+  setProjectTheme(id: string, themeId: string | null): Promise<void>
+  /** La cartella è passata in sola lettura durante la sessione (es. app Swift aperta). */
+  setDataDir(info: DataDirInfo): void
 }
 
 export const DEFAULT_SETTINGS: AppSettings = { version: 1, themeId: 'system', variant: 'auto', sidebar2Collapsed: false, lastLocation: null }
@@ -51,6 +62,7 @@ export const useApp = create<AppState>()((set, get) => ({
   sessionOnly: false,
   saveError: null,
   settingsOpen: false,
+  projectError: null,
 
   init(boot, api) {
     set({ boot, api, settings: boot.settings, selection: initialSelection(boot.projects.projects, boot.settings), bootError: null })
@@ -92,6 +104,79 @@ export const useApp = create<AppState>()((set, get) => ({
 
   setSettingsOpen(open) {
     set({ settingsOpen: open })
+  },
+
+  async refreshProjects() {
+    const { api, boot } = get()
+    if (!api || !boot) return
+    try {
+      const projects = await api.listProjects()
+      const b = get().boot
+      if (!b) return
+      const sel = get().selection
+      const gone = sel.kind === 'project' && !projects.projects.some((p) => p.id === sel.id)
+      set({ boot: { ...b, projects }, ...(gone ? { selection: initialSelection(projects.projects, get().settings) } : {}) })
+    } catch (e) {
+      set({ projectError: (e as CortexError).message })
+    }
+  },
+
+  async addProject() {
+    const api = get().api
+    if (!api) return null
+    try {
+      const path = await api.pickFolder()
+      if (!path) return null
+      const p = await api.addProject(path)
+      await get().refreshProjects()
+      set({ projectError: null })
+      get().select({ kind: 'project', id: p.id })
+      return p
+    } catch (e) {
+      set({ projectError: (e as CortexError).message })
+      return null
+    }
+  },
+
+  async removeProject(id) {
+    const api = get().api
+    if (!api) return
+    try {
+      await api.removeProject(id)
+      set({ projectError: null })
+      await get().refreshProjects()
+    } catch (e) {
+      set({ projectError: (e as CortexError).message })
+    }
+  },
+
+  async renameProject(id, name) {
+    const api = get().api
+    if (!api) return
+    try {
+      await api.renameProject(id, name)
+      set({ projectError: null })
+      await get().refreshProjects()
+    } catch (e) {
+      set({ projectError: (e as CortexError).message })
+    }
+  },
+
+  async setProjectTheme(id, themeId) {
+    const api = get().api
+    if (!api) return
+    try {
+      await api.setProjectTheme(id, themeId)
+      set({ projectError: null })
+      await get().refreshProjects()
+    } catch (e) {
+      set({ projectError: (e as CortexError).message })
+    }
+  },
+
+  setDataDir(info) {
+    const b = get().boot
+    if (b) set({ boot: { ...b, dataDir: info } })
   },
 }))
 

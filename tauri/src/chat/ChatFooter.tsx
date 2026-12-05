@@ -1,0 +1,147 @@
+// Il piè discreto: «cartella: <progetto o Sessione> · <modalità> ▾», con il proprietario del lock.
+// Il menu cambia modalità e spazio di lavoro; Modifica sulla cartella principale chiede conferma.
+
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, Lock } from 'lucide-react'
+import type { ChatMode, ChatWorkspace, Conversation, LockOwner } from '../ipc/types'
+
+export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Lettura', plan: 'Plan', edit: 'Modifica' }
+const MODE_HINT: Record<ChatMode, string> = {
+  readOnly: 'Legge e cerca, non scrive.',
+  plan: 'Propone un piano, non scrive.',
+  edit: 'Può modificare i file della cartella.',
+}
+
+export function folderLabel(conv: Conversation, projectName: string): string {
+  return conv.workspace.sessionID ? `Sessione «${conv.workspace.title ?? 'senza titolo'}»` : projectName
+}
+
+export function ChatFooter({
+  conv,
+  projectName,
+  lockedBy,
+  disabled,
+  workspaces,
+  onOpenMenu,
+  onMode,
+  onWorkspace,
+}: {
+  conv: Conversation
+  projectName: string
+  /** Chi tiene la cartella, se non è questa chat. */
+  lockedBy: LockOwner | null
+  disabled: boolean
+  workspaces: ChatWorkspace[]
+  onOpenMenu(): void
+  /** `conflict` se serve la conferma: allora il menu la chiede. */
+  onMode(mode: ChatMode, confirm: boolean): Promise<boolean>
+  onWorkspace(ws: ChatWorkspace): void
+}) {
+  const [open, setOpen] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const pick = async (mode: ChatMode) => {
+    const needsConfirm = await onMode(mode, false)
+    if (needsConfirm) setConfirming(true)
+    else setOpen(false)
+  }
+
+  const sameWs = (a: ChatWorkspace, b: ChatWorkspace) => (a.sessionID ?? '') === (b.sessionID ?? '')
+
+  return (
+    <div ref={box} className="relative mx-auto w-full max-w-[var(--read)] px-6 pb-1 text-[12px] text-muted" data-testid="chat-footer">
+      {conv.workspaceLost && (
+        <p className="mb-1.5 rounded-lg border border-line bg-bubble px-3 py-1.5 text-[12.5px] text-fg">
+          La Sessione di questa chat è stata unita o scartata: l'invio è bloccato.{' '}
+          <button type="button" className="underline underline-offset-2" onClick={() => onWorkspace({})}>
+            Passa alla cartella principale
+          </button>
+        </p>
+      )}
+      <button
+        type="button"
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          if (!open) onOpenMenu()
+          setOpen(!open)
+          setConfirming(false)
+        }}
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover hover:text-fg disabled:opacity-60"
+      >
+        <span>
+          cartella: <span className="text-fg">{folderLabel(conv, projectName)}</span> · {MODE_LABEL[conv.mode]}
+        </span>
+        <ChevronDown className="size-3" aria-hidden />
+      </button>
+      {lockedBy && (
+        <span className="ml-1 inline-flex items-center gap-1" data-testid="lock-owner">
+          <Lock className="size-3" aria-hidden />
+          sola lettura: la cartella è occupata dalla {lockedBy.kind} «{lockedBy.title}»
+        </span>
+      )}
+      {open && (
+        <div role="menu" className="absolute bottom-7 left-6 z-20 w-[300px] rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
+          <p className="px-2 pt-1 pb-0.5 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">Modalità</p>
+          {(['readOnly', 'plan', 'edit'] as ChatMode[]).map((m) => (
+            <button key={m} type="button" role="menuitemradio" aria-checked={conv.mode === m} onClick={() => void pick(m)} className="flex w-full flex-col items-start rounded-lg px-2 py-1 text-left hover:bg-hover">
+              <span className={conv.mode === m ? 'font-medium' : ''}>{MODE_LABEL[m]}</span>
+              <span className="text-[11.5px] text-muted">{MODE_HINT[m]}</span>
+            </button>
+          ))}
+          {confirming && (
+            <div className="m-1 rounded-lg border border-line bg-bubble px-2.5 py-2 text-[12.5px]">
+              Claude potrà scrivere nella cartella principale del progetto, non in un worktree.
+              <div className="mt-1.5 flex gap-2">
+                <button
+                  type="button"
+                  className="rounded-full bg-accent px-2.5 py-0.5 text-on-accent"
+                  onClick={() => {
+                    void onMode('edit', true).then(() => setOpen(false))
+                  }}
+                >
+                  Conferma
+                </button>
+                <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={() => setConfirming(false)}>
+                  Annulla
+                </button>
+              </div>
+            </div>
+          )}
+          <p className="px-2 pt-2 pb-0.5 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">Cartella</p>
+          {workspaces.map((ws) => (
+            <button
+              key={ws.sessionID ?? 'main'}
+              type="button"
+              role="menuitemradio"
+              aria-checked={sameWs(ws, conv.workspace)}
+              onClick={() => {
+                onWorkspace(ws)
+                setOpen(false)
+              }}
+              className="flex w-full rounded-lg px-2 py-1 text-left hover:bg-hover"
+            >
+              <span className={sameWs(ws, conv.workspace) ? 'font-medium' : ''}>{ws.sessionID ? `Sessione «${ws.title ?? ''}»` : `${projectName} (principale)`}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

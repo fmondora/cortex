@@ -1,0 +1,123 @@
+[
+  {
+    "type": "turnStarted",
+    "turnId": "E139043B-8FAA-4CCF-8EC3-EBCF69080EE3",
+    "chatId": "9A0FE1A5-D22C-4668-A3B0-01B1EA5E4EA4",
+    "readOnlyBecauseLocked": false,
+    "lockOwner": null,
+    "userMessageId": "9C349BE8-D83E-4B2C-93D1-D5A767497697"
+  },
+  {
+    "type": "toolStarted",
+    "messageId": "BD404642-7BEF-404E-B96E-2282387CCEE3",
+    "tool": {
+      "id": "toolu_01",
+      "name": "Read",
+      "summary": ""
+    }
+  },
+  {
+    "type": "toolStarted",
+    "messageId": "BD404642-7BEF-404E-B96E-2282387CCEE3",
+    "tool": {
+      "id": "toolu_01",
+      "name": "Read",
+      "summary": "README.md"
+    }
+  },
+  {
+    "type": "toolFinished",
+    "messageId": "BD404642-7BEF-404E-B96E-2282387CCEE3",
+    "tool": {
+      "id": "toolu_01",
+      "name": "Read",
+      "summary": "README.md",
+      "isError": false,
+      "resultPreview": "# Progetto\nprima riga"
+    },
+    "status": "complete"
+  },
+  {
+    "type": "toolStarted",
+    "messageId": "AC6E7590-E6A2-437F-AD5E-BC0F52F2F225",
+    "tool": {
+      "id": "toolu_02",
+      "name": "Glob",
+      "summary": ""
+    }
+  },
+  {
+    "type": "toolStarted",
+    "messageId": "AC6E7590-E6A2-437F-AD5E-BC0F52F2F225",
+    "tool": {
+      "id": "toolu_02",
+      "name": "Glob",
+      "summary": "**/*.md"
+    }
+  },
+  {
+    "type": "toolFinished",
+    "messageId": "AC6E7590-E6A2-437F-AD5E-BC0F52F2F225",
+    "tool": {
+      "id": "toolu_02",
+      "name": "Glob",
+      "summary": "**/*.md",
+      "isError": false,
+      "resultPreview": "README.md\nNOTE.md"
+    },
+    "status": "complete"
+  },
+  {
+    "type": "textDelta",
+    "messageId": "2B3122A6-C6B2-411A-BEF1-E4741F7A56EE",
+    "text": "Ho letto",
+    "replace": false
+  },
+  {
+    "type": "textDelta",
+    "messageId": "2B3122A6-C6B2-411A-BEF1-E4741F7A56EE",
+    "text": " il README",
+    "replace": false
+  },
+  {
+    "type": "textDelta",
+    "messageId": "2B3122A6-C6B2-411A-BEF1-E4741F7A56EE",
+    "text": " e trovato due file.",
+    "replace": false
+  },
+  {
+    "type": "finished",
+    "status": "complete"
+  },
+  {
+    "type": "permissionDenied",
+    "messageId": "D5D5C3C0-8BF9-41E7-98F2-B568A7C4DF79",
+    "notice": {
+      "denials": [
+        {
+          "toolName": "Bash",
+          "toolUseID": "te",
+          "detail": "echo ciao",
+          "kind": "denied"
+        }
+      ],
+      "state": "pending",
+      "added": []
+    }
+  },
+  {
+    "type": "failed",
+    "messageId": "68098011-289B-412C-A0A8-57702002744E",
+    "failure": {
+      "lines": [
+        "Not logged in · Please run /login"
+      ],
+      "hint": "Esegui `claude` nel Terminale e accedi con /login.",
+      "kind": "notAuthenticated"
+    }
+  },
+  {
+    "type": "stalled",
+    "seconds": 120
+  }
+]

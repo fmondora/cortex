@@ -1,0 +1,101 @@
+{
+  "id": "8C1CC2B5-7E06-45C9-877D-451B2FB589EC",
+  "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+  "title": "esegui",
+  "claudeSessionID": "4cec5aae-aa41-4119-a471-32606b09713e",
+  "sessionStarted": true,
+  "createdAt": "2026-12-05T15:08:05Z",
+  "updatedAt": "2026-12-05T15:08:05Z",
+  "mode": "readOnly",
+  "workspace": {},
+  "permissions": {
+    "bash": "off",
+    "bashRules": [],
+    "projectServers": false,
+    "mcp": "none",
+    "mcpRules": []
+  },
+  "knownMCPServers": [],
+  "model": "modello-finto",
+  "lastTurnDirectory": "/tmp/cortex-tauri-test-0rMmpa/progetto",
+  "lastRun": {
+    "arguments": [
+      "-p",
+      "esegui",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--include-partial-messages",
+      "--session-id",
+      "4cec5aae-aa41-4119-a471-32606b09713e",
+      "--permission-mode",
+      "default",
+      "--setting-sources",
+      "user",
+      "--tools",
+      "Read,Glob,Grep",
+      "--allowedTools",
+      "Read Glob Grep",
+      "--disallowedTools",
+      "Edit Write MultiEdit NotebookEdit Bash"
+    ],
+    "workingDirectory": "/tmp/cortex-tauri-test-0rMmpa/progetto",
+    "startedAt": "2026-12-05T15:08:05Z",
+    "endedAt": "2026-12-05T15:08:05Z",
+    "exitCode": 0,
+    "stopped": false,
+    "killed": false,
+    "stderrTail": [],
+    "unrecognizedLines": 0
+  },
+  "messages": [
+    {
+      "id": "118CD328-0025-432E-9840-12E9F7E3645E",
+      "role": "user",
+      "text": "esegui",
+      "date": "2026-12-05T15:08:05Z",
+      "status": "complete"
+    },
+    {
+      "id": "B4804DBD-3F7A-45D7-83AE-9849099352C7",
+      "role": "tool",
+      "text": "",
+      "date": "2026-12-05T15:08:05Z",
+      "status": "error",
+      "tool": {
+        "id": "te",
+        "name": "Bash",
+        "summary": "echo ciao",
+        "isError": true,
+        "resultPreview": "This command requires approval",
+        "denial": "denied"
+      }
+    },
+    {
+      "id": "DF2DB6FA-21F6-4DE3-AE53-2B762C87A08E",
+      "role": "assistant",
+      "text": "Non ho potuto.",
+      "date": "2026-12-05T15:08:05Z",
+      "status": "complete"
+    },
+    {
+      "id": "D5D5C3C0-8BF9-41E7-98F2-B568A7C4DF79",
+      "role": "system",
+      "text": "Permessi negati: Claude non ha potuto usare Bash (echo ciao).",
+      "date": "2026-12-05T15:08:05Z",
+      "status": "complete",
+      "permissionNotice": {
+        "denials": [
+          {
+            "toolName": "Bash",
+            "toolUseID": "te",
+            "detail": "echo ciao",
+            "kind": "denied"
+          }
+        ],
+        "state": "pending",
+        "added": []
+      }
+    }
+  ]
+}

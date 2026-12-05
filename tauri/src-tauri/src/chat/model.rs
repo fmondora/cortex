@@ -1,0 +1,694 @@
+//! Il modello delle chat, identico su disco a `Cortex/Models/Conversation.swift`.
+//!
+//! Le chiavi sono quelle di Swift (anche `projectID`, `claudeSessionID`, `sessionID`, `toolUseID`,
+//! `knownMCPServers`): il frontend riceve gli stessi oggetti. Date: nel file della chat come
+//! `.iso8601` (al secondo, troncate), nell'indice al millisecondo (`indexEncoder`). UUID maiuscoli
+//! come li scrive Swift; in lettura si accettano anche minuscoli. Le tolleranze in lettura sono
+//! quelle dei `init(from:)` Swift: modalità sconosciuta → `readOnly`, permessi illeggibili →
+//! sicuri, `lastRun` illeggibile → assente, tipo d'errore sconosciuto → `generic`.
+
+use super::permissions::ChatPermissions;
+use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+pub type Date = DateTime<Utc>;
+
+/// Adesso, al millisecondo (come lo conserva l'indice).
+pub fn now() -> Date {
+    let ms = Utc::now().timestamp_millis();
+    Utc.timestamp_millis_opt(ms)
+        .single()
+        .unwrap_or_else(Utc::now)
+}
+
+/// Un UUID nuovo, maiuscolo come `UUID().uuidString`.
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string().to_uppercase()
+}
+
+pub fn is_uuid(s: &str) -> bool {
+    crate::projects::is_uuid(s)
+}
+
+/// Date come `JSONEncoder.dateEncodingStrategy = .iso8601`: al secondo, troncate, `Z`.
+pub mod iso_secs {
+    use super::*;
+
+    pub fn format(d: &Date) -> String {
+        d.to_rfc3339_opts(SecondsFormat::Secs, true)
+    }
+
+    /// Come `ISO8601DateFormatter` di default: niente frazioni di secondo.
+    pub fn parse(s: &str) -> Option<Date> {
+        if s.contains('.') {
+            return None;
+        }
+        DateTime::parse_from_rfc3339(s)
+            .ok()
+            .map(|d| d.with_timezone(&Utc))
+    }
+
+    pub fn serialize<S: Serializer>(d: &Date, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&format(d))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Date, D::Error> {
+        let s = String::deserialize(d)?;
+        parse(&s).ok_or_else(|| serde::de::Error::custom(format!("data non ISO 8601: {s}")))
+    }
+
+    pub mod opt {
+        use super::*;
+        pub fn serialize<S: Serializer>(d: &Option<Date>, s: S) -> Result<S::Ok, S::Error> {
+            match d {
+                Some(d) => s.serialize_str(&format(d)),
+                None => s.serialize_none(),
+            }
+        }
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Date>, D::Error> {
+            match Option::<String>::deserialize(d)? {
+                Some(s) => parse(&s)
+                    .map(Some)
+                    .ok_or_else(|| serde::de::Error::custom(format!("data non ISO 8601: {s}"))),
+                None => Ok(None),
+            }
+        }
+    }
+}
+
+/// Date dell'indice: al millisecondo (`.withFractionalSeconds`); in lettura anche al secondo.
+pub mod iso_ms {
+    use super::*;
+
+    pub fn format(d: &Date) -> String {
+        d.to_rfc3339_opts(SecondsFormat::Millis, true)
+    }
+
+    pub fn parse(s: &str) -> Option<Date> {
+        DateTime::parse_from_rfc3339(s)
+            .ok()
+            .map(|d| d.with_timezone(&Utc))
+    }
+
+    pub fn serialize<S: Serializer>(d: &Date, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&format(d))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Date, D::Error> {
+        let s = String::deserialize(d)?;
+        parse(&s).ok_or_else(|| serde::de::Error::custom(format!("data non ISO 8601: {s}")))
+    }
+}
+
+/// UUID come `JSONDecoder`: maiuscole o minuscole in lettura, maiuscolo in memoria e su disco.
+pub mod uuid_str {
+    use super::*;
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+        let s = String::deserialize(d)?;
+        if is_uuid(&s) {
+            Ok(s.to_uppercase())
+        } else {
+            Err(serde::de::Error::custom(format!("UUID non valido: {s}")))
+        }
+    }
+    pub mod opt {
+        use super::*;
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+            match Option::<String>::deserialize(d)? {
+                Some(s) if is_uuid(&s) => Ok(Some(s.to_uppercase())),
+                Some(s) => Err(serde::de::Error::custom(format!("UUID non valido: {s}"))),
+                None => Ok(None),
+            }
+        }
+    }
+}
+
+/// `(try? decodeIfPresent(...)) ?? default`: un valore illeggibile diventa quello di default.
+pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+    d: D,
+) -> Result<T, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(T::deserialize(v).unwrap_or_default())
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// Modalità della chat: quali strumenti ha Claude (mai `bypassPermissions`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatMode {
+    #[default]
+    ReadOnly,
+    Plan,
+    Edit,
+}
+
+impl ChatMode {
+    pub fn permission_mode(self) -> &'static str {
+        match self {
+            ChatMode::ReadOnly => "default",
+            ChatMode::Plan => "plan",
+            ChatMode::Edit => "acceptEdits",
+        }
+    }
+
+    pub fn writes(self) -> bool {
+        self == ChatMode::Edit
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            ChatMode::ReadOnly => "Lettura",
+            ChatMode::Plan => "Plan",
+            ChatMode::Edit => "Modifica",
+        }
+    }
+
+    pub fn tools(self) -> Vec<&'static str> {
+        match self {
+            ChatMode::ReadOnly | ChatMode::Plan => vec!["Read", "Glob", "Grep"],
+            ChatMode::Edit => vec!["Read", "Glob", "Grep", "Edit", "Write"],
+        }
+    }
+
+    pub fn disallowed_tools(self) -> Vec<&'static str> {
+        match self {
+            ChatMode::ReadOnly | ChatMode::Plan => {
+                vec!["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]
+            }
+            ChatMode::Edit => vec!["MultiEdit", "NotebookEdit", "Bash"],
+        }
+    }
+}
+
+/// Dove lavora la chat: la cartella del progetto (`sessionID` assente) o il worktree di una Sessione.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub struct ChatWorkspace {
+    #[serde(
+        rename = "sessionID",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "uuid_str::opt::deserialize"
+    )]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+impl ChatWorkspace {
+    pub fn is_main(&self) -> bool {
+        self.session_id.is_none()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    User,
+    Assistant,
+    System,
+    Tool,
+}
+
+impl Role {
+    pub fn label(self) -> &'static str {
+        match self {
+            Role::User => "Tu",
+            Role::Assistant => "Claude",
+            Role::System => "Sistema",
+            Role::Tool => "Strumento",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MessageStatus {
+    Streaming,
+    Complete,
+    Interrupted,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DenialKind {
+    Denied,
+    Unavailable,
+}
+
+/// Uno strumento usato da Claude.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tool {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    #[serde(rename = "isError", default, skip_serializing_if = "Option::is_none")]
+    pub is_error: Option<bool>,
+    #[serde(
+        rename = "resultPreview",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub result_preview: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denial: Option<DenialKind>,
+}
+
+/// Tipo di errore di un turno. `malformedOutput` e `network` sono di Tauri: Swift li legge come
+/// `generic` (tipo sconosciuto), il messaggio resta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum FailureKind {
+    #[default]
+    Generic,
+    ClaudeNotFound,
+    NotAuthenticated,
+    RateLimited,
+    SessionNotFound,
+    Launch,
+    ExitCode,
+    Signal,
+    StderrOnly,
+    WorkspaceMissing,
+    SessionInUse,
+    MalformedOutput,
+    Network,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+    #[serde(default, deserialize_with = "lenient")]
+    pub lines: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub kind: FailureKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatPermissionDenial {
+    #[serde(rename = "toolName")]
+    pub tool_name: String,
+    #[serde(rename = "toolUseID")]
+    pub tool_use_id: String,
+    /// Bash: il comando; Write/Edit: il percorso; MCP: il nome completo.
+    pub detail: String,
+    pub kind: DenialKind,
+}
+
+impl ChatPermissionDenial {
+    pub fn id(&self) -> String {
+        if self.tool_use_id.is_empty() {
+            format!("{}|{}", self.tool_name, self.detail)
+        } else {
+            self.tool_use_id.clone()
+        }
+    }
+
+    pub fn is_file_edit(&self) -> bool {
+        matches!(
+            self.tool_name.as_str(),
+            "Write" | "Edit" | "MultiEdit" | "NotebookEdit"
+        )
+    }
+
+    /// «Bash (./bin/x.sh gmail)», «mcp__fx__ping», «Write (b.txt)».
+    pub fn title(&self) -> String {
+        if self.tool_name.starts_with("mcp__")
+            || self.detail.is_empty()
+            || self.detail == self.tool_name
+        {
+            return self.tool_name.clone();
+        }
+        let shown = if self.is_file_edit() {
+            super::stream::abbreviated(&self.detail)
+        } else {
+            self.detail.clone()
+        };
+        format!(
+            "{} ({})",
+            self.tool_name,
+            super::stream::truncate(&super::stream::one_line(&shown), 80)
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeState {
+    Pending,
+    Allowed,
+    Dismissed,
+    Resent,
+}
+
+/// Riquadro dei permessi negati nel turno.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionNotice {
+    pub denials: Vec<ChatPermissionDenial>,
+    pub state: NoticeState,
+    pub added: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    #[serde(deserialize_with = "uuid_str::deserialize")]
+    pub id: String,
+    pub role: Role,
+    pub text: String,
+    #[serde(with = "iso_secs")]
+    pub date: Date,
+    pub status: MessageStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<Tool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<Failure>,
+    #[serde(
+        rename = "permissionNotice",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub permission_notice: Option<PermissionNotice>,
+}
+
+impl Message {
+    pub fn new(role: Role, text: impl Into<String>, status: MessageStatus) -> Self {
+        Message {
+            id: new_id(),
+            role,
+            text: text.into(),
+            date: now(),
+            status,
+            tool: None,
+            failure: None,
+            permission_notice: None,
+        }
+    }
+
+    pub fn system(text: impl Into<String>) -> Self {
+        Message::new(Role::System, text, MessageStatus::Complete)
+    }
+
+    /// Anteprima di una riga per l'elenco.
+    pub fn preview_text(&self) -> String {
+        if let Some(t) = &self.tool {
+            return format!("{} · {}", t.name, t.summary);
+        }
+        self.text.lines().next().unwrap_or("").to_string()
+    }
+}
+
+/// Diagnostica di un turno: mai variabili d'ambiente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatRunDiagnostics {
+    pub arguments: Vec<String>,
+    #[serde(rename = "workingDirectory")]
+    pub working_directory: String,
+    #[serde(rename = "startedAt", with = "iso_secs")]
+    pub started_at: Date,
+    #[serde(
+        rename = "endedAt",
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "iso_secs::opt"
+    )]
+    pub ended_at: Option<Date>,
+    #[serde(rename = "exitCode", default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<i32>,
+    pub stopped: bool,
+    pub killed: bool,
+    #[serde(rename = "stderrTail")]
+    pub stderr_tail: Vec<String>,
+    #[serde(
+        rename = "lockHolder",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub lock_holder: Option<String>,
+    #[serde(rename = "unrecognizedLines")]
+    pub unrecognized_lines: i64,
+}
+
+fn lenient_run<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ChatRunDiagnostics>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(ChatRunDiagnostics::deserialize(v).ok())
+}
+
+/// Chat di progetto, persistita in `conversations/<projectID>/<id>.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conversation {
+    #[serde(deserialize_with = "uuid_str::deserialize")]
+    pub id: String,
+    #[serde(rename = "projectID", deserialize_with = "uuid_str::deserialize")]
+    pub project_id: String,
+    pub title: String,
+    #[serde(
+        rename = "claudeSessionID",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub claude_session_id: Option<String>,
+    #[serde(rename = "sessionStarted", default)]
+    pub session_started: bool,
+    #[serde(rename = "createdAt", with = "iso_secs")]
+    pub created_at: Date,
+    /// Se manca vale `createdAt` (vedi `fix_defaults`).
+    #[serde(
+        rename = "updatedAt",
+        default,
+        serialize_with = "ser_updated",
+        deserialize_with = "iso_secs::opt::deserialize"
+    )]
+    pub updated_at: Option<Date>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub mode: ChatMode,
+    #[serde(default)]
+    pub workspace: ChatWorkspace,
+    #[serde(default, deserialize_with = "lenient")]
+    pub permissions: ChatPermissions,
+    #[serde(rename = "knownMCPServers", default, deserialize_with = "lenient")]
+    pub known_mcp_servers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(
+        rename = "lastTurnDirectory",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_turn_directory: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub archived: bool,
+    #[serde(
+        rename = "resumeSummaryPending",
+        default,
+        skip_serializing_if = "is_false"
+    )]
+    pub resume_summary_pending: bool,
+    #[serde(rename = "workspaceLost", default, skip_serializing_if = "is_false")]
+    pub workspace_lost: bool,
+    #[serde(
+        rename = "lastRun",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_run"
+    )]
+    pub last_run: Option<ChatRunDiagnostics>,
+    #[serde(rename = "turnActive", default, skip_serializing_if = "is_false")]
+    pub turn_active: bool,
+    #[serde(default)]
+    pub messages: Vec<Message>,
+}
+
+fn ser_updated<S: Serializer>(d: &Option<Date>, s: S) -> Result<S::Ok, S::Error> {
+    match d {
+        Some(d) => iso_secs::serialize(d, s),
+        None => s.serialize_none(),
+    }
+}
+
+pub const DEFAULT_TITLE: &str = "Nuova conversazione";
+pub const TITLE_LENGTH: usize = 50;
+pub const PREVIEW_LENGTH: usize = 120;
+
+/// Stato dell'ultimo turno (nell'indice).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatTurnState {
+    #[default]
+    None,
+    Running,
+    Complete,
+    Interrupted,
+    Error,
+}
+
+impl Conversation {
+    pub fn new(
+        project_id: &str,
+        mode: ChatMode,
+        workspace: ChatWorkspace,
+        permissions: ChatPermissions,
+    ) -> Self {
+        let created = now();
+        Conversation {
+            id: new_id(),
+            project_id: project_id.to_uppercase(),
+            title: DEFAULT_TITLE.into(),
+            claude_session_id: None,
+            session_started: false,
+            created_at: created,
+            updated_at: Some(created),
+            mode,
+            workspace,
+            permissions,
+            known_mcp_servers: vec![],
+            model: None,
+            last_turn_directory: None,
+            archived: false,
+            resume_summary_pending: false,
+            workspace_lost: false,
+            last_run: None,
+            turn_active: false,
+            messages: vec![],
+        }
+    }
+
+    /// Dopo la lettura: `updatedAt` mancante = `createdAt` (come Swift).
+    pub fn fix_defaults(&mut self) {
+        if self.updated_at.is_none() {
+            self.updated_at = Some(self.created_at);
+        }
+    }
+
+    pub fn updated(&self) -> Date {
+        self.updated_at.unwrap_or(self.created_at)
+    }
+
+    pub fn touch(&mut self) {
+        self.updated_at = Some(now());
+    }
+
+    pub fn last_turn_state(&self) -> ChatTurnState {
+        if self.turn_active {
+            return ChatTurnState::Running;
+        }
+        let Some(last_user) = self.messages.iter().rposition(|m| m.role == Role::User) else {
+            return ChatTurnState::None;
+        };
+        let after = &self.messages[last_user + 1..];
+        if after.iter().any(|m| m.status == MessageStatus::Streaming) {
+            return ChatTurnState::Running;
+        }
+        if after.iter().any(|m| m.failure.is_some()) {
+            return ChatTurnState::Error;
+        }
+        if after.is_empty() || after.iter().any(|m| m.status == MessageStatus::Interrupted) {
+            return ChatTurnState::Interrupted;
+        }
+        ChatTurnState::Complete
+    }
+
+    pub fn summary(&self) -> ChatSummary {
+        ChatSummary {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            workspace: self.workspace.clone(),
+            mode: self.mode,
+            created_at: self.created_at,
+            updated_at: self.updated(),
+            archived: self.archived,
+            last_turn: self.last_turn_state(),
+            preview: self
+                .messages
+                .last()
+                .map(|m| ChatSummary::preview(m.role, &m.preview_text())),
+            permissions: self.permissions.clone(),
+            known_mcp_servers: self.known_mcp_servers.clone(),
+        }
+    }
+
+    pub fn last_user_message(&self) -> Option<&Message> {
+        self.messages.iter().rev().find(|m| m.role == Role::User)
+    }
+
+    /// Titolo dai primi caratteri del primo messaggio, su una riga.
+    pub fn title_from(text: &str) -> String {
+        let line = text
+            .lines()
+            .map(|l| l.trim_matches(|c: char| c == ' ' || c == '\t'))
+            .find(|l| !l.is_empty())
+            .unwrap_or("");
+        if line.is_empty() {
+            return DEFAULT_TITLE.into();
+        }
+        if line.chars().count() > TITLE_LENGTH {
+            let head: String = line.chars().take(TITLE_LENGTH - 1).collect();
+            format!("{}…", head.trim_matches(|c: char| c == ' ' || c == '\t'))
+        } else {
+            line.to_string()
+        }
+    }
+}
+
+/// Riga di `conversations/<projectID>/index.json`: ciò che serve alla lista, senza la storia.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSummary {
+    #[serde(deserialize_with = "uuid_str::deserialize")]
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub workspace: ChatWorkspace,
+    #[serde(default, deserialize_with = "lenient")]
+    pub mode: ChatMode,
+    #[serde(rename = "createdAt", with = "iso_ms")]
+    pub created_at: Date,
+    #[serde(rename = "updatedAt", with = "iso_ms")]
+    pub updated_at: Date,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(rename = "lastTurn", default, deserialize_with = "lenient")]
+    pub last_turn: ChatTurnState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub permissions: ChatPermissions,
+    #[serde(rename = "knownMCPServers", default, deserialize_with = "lenient")]
+    pub known_mcp_servers: Vec<String>,
+}
+
+impl ChatSummary {
+    pub fn preview(role: Role, text: &str) -> String {
+        let line = format!("{}: {}", role.label(), text);
+        if line.chars().count() > PREVIEW_LENGTH {
+            let head: String = line.chars().take(PREVIEW_LENGTH - 1).collect();
+            format!("{head}…")
+        } else {
+            line
+        }
+    }
+}
+
+/// Lettura di un `ChatSummary` con `updatedAt` facoltativo (Swift: `?? createdAt`).
+pub fn decode_summaries(chats: Vec<serde_json::Value>) -> Result<Vec<ChatSummary>, String> {
+    chats
+        .into_iter()
+        .map(|mut v| {
+            if let Some(obj) = v.as_object_mut() {
+                if !obj.contains_key("updatedAt") {
+                    if let Some(c) = obj.get("createdAt").cloned() {
+                        obj.insert("updatedAt".into(), c);
+                    }
+                }
+            }
+            ChatSummary::deserialize(v).map_err(|e| e.to_string())
+        })
+        .collect()
+}

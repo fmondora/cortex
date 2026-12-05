@@ -1,0 +1,24 @@
+{
+  "chats": [
+    {
+      "id": "9A0FE1A5-D22C-4668-A3B0-01B1EA5E4EA4",
+      "title": "elenca i file",
+      "workspace": {},
+      "mode": "readOnly",
+      "createdAt": "2026-12-05T15:08:05.778Z",
+      "updatedAt": "2026-12-05T15:08:05.859Z",
+      "archived": false,
+      "lastTurn": "complete",
+      "preview": "Claude: Ho letto il README e trovato due file.",
+      "permissions": {
+        "bash": "off",
+        "bashRules": [],
+        "projectServers": false,
+        "mcp": "none",
+        "mcpRules": []
+      },
+      "knownMCPServers": []
+    }
+  ],
+  "warnings": []
+}

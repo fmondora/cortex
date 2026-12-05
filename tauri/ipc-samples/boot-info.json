@@ -41,5 +41,6 @@
     { "id": "sacredspace", "name": "SacredSpace", "custom": false },
     { "id": "notte-blu", "name": "Notte blu", "custom": true }
   ],
-  "smoke": false
+  "smoke": false,
+  "smokeMode": null
 }

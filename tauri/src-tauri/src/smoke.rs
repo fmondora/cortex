@@ -8,9 +8,18 @@ use std::time::Duration;
 
 pub const ENV_SMOKE: &str = "CORTEX_SMOKE";
 pub const TIMEOUT: Duration = Duration::from_secs(15);
+/// La prova della chat (`CORTEX_SMOKE=chat`) deve finire entro 30 s.
+pub const CHAT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn enabled() -> bool {
     std::env::var(ENV_SMOKE).is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0")
+}
+
+/// `Some("chat")` con `CORTEX_SMOKE=chat`, solo nelle build di debug (la prova della chat non
+/// esiste nelle build di rilascio).
+pub fn mode() -> Option<String> {
+    let v = std::env::var(ENV_SMOKE).ok()?;
+    (cfg!(debug_assertions) && v.trim() == "chat").then(|| "chat".to_string())
 }
 
 /// Ciò che il frontend ha davvero disegnato.

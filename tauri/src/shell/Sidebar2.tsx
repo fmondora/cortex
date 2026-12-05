@@ -1,8 +1,9 @@
-// Barra 2, contestuale al progetto: File · Agenti · Chat (stati vuoti onesti in T0) e la riga Tema.
+// Barra 2, contestuale al progetto: File · Agenti · Chat e la riga Tema (modificabile da T1).
 // Prende il tema del progetto, come il riquadro. ⌘B la chiude e la riapre.
 
 import { useState } from 'react'
 import { Palette } from 'lucide-react'
+import { ChatList } from '../chat/ChatList'
 import type { Project } from '../ipc/types'
 import { useApp, useSelectedProject } from '../state/store'
 import { ThemeMark } from '../themes/marks'
@@ -14,19 +15,21 @@ type Tab = 'files' | 'agents' | 'chat'
 const TABS: { value: Tab; label: string; empty: string }[] = [
   { value: 'files', label: 'File', empty: "L'albero dei file e le note arrivano in T4." },
   { value: 'agents', label: 'Agenti', empty: 'Agenti, terminali e Sessioni arrivano in T2.' },
-  { value: 'chat', label: 'Chat', empty: 'Le chat del progetto arrivano in T1.' },
+  { value: 'chat', label: 'Chat', empty: '' },
 ]
 
 function ThemeRow({ project }: { project: Project }) {
   const themes = useApp((s) => s.boot?.themes ?? [])
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const setProjectTheme = useApp((s) => s.setProjectTheme)
   const r = useThemeFor(project.themeId)
   const id = project.themeId
   const label = id ? themeName(id, themes) : "Come l'app"
   const unavailable = id !== null && !isBuiltIn(id)
   return (
-    <div
-      className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px]"
-      title={unavailable ? 'Tema non ancora disponibile in Cortex Tauri: si usa quello dell’app.' : 'Il tema del progetto: vale per il riquadro e per questa barra. Si cambia da T1.'}
+    <label
+      className="relative flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] hover:bg-hover"
+      title={unavailable ? 'Tema non ancora disponibile in Cortex Tauri: si usa quello dell’app.' : 'Il tema del progetto: vale per il riquadro e per questa barra.'}
     >
       <Palette className="size-3.5 text-muted" aria-hidden />
       <span className="flex-1 text-muted">Tema</span>
@@ -35,7 +38,24 @@ function ThemeRow({ project }: { project: Project }) {
         {label}
         {unavailable && <span className="text-muted"> (non disponibile)</span>}
       </span>
-    </div>
+      <select
+        aria-label="Tema del progetto"
+        disabled={!writable}
+        value={id ?? ''}
+        onChange={(e) => void setProjectTheme(project.id, e.target.value || null)}
+        className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+      >
+        <option value="">Come l'app</option>
+        {themes
+          .filter((t) => isBuiltIn(t.id))
+          .map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        {unavailable && <option value={id}>{label} (non disponibile)</option>}
+      </select>
+    </label>
   )
 }
 
@@ -80,9 +100,13 @@ export function Sidebar2() {
             </div>
           </div>
           <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-4">
-            <p key={tab} className="fade-in text-[13px] leading-5 text-muted">
-              {TABS.find((t) => t.value === tab)?.empty}
-            </p>
+            {tab === 'chat' ? (
+              <ChatList projectId={project.id} />
+            ) : (
+              <p key={tab} className="fade-in text-[13px] leading-5 text-muted">
+                {TABS.find((t) => t.value === tab)?.empty}
+              </p>
+            )}
           </div>
           <div className="border-t border-line px-2 pt-2 pb-3">
             <ThemeRow project={project} />

@@ -1,13 +1,16 @@
 // Dati finti solo per i test: nessun dato finto vive nel codice dell'app.
 import { vi } from 'vitest'
-import type { IpcClient } from '../ipc/client'
-import type { BootInfo, Project } from '../ipc/types'
+import type { IpcClient, OnChatEvent } from '../ipc/client'
+import type { BootInfo, ChatSummary, Conversation, Message, Project } from '../ipc/types'
+import { useChats } from '../state/chats'
 import { DEFAULT_SETTINGS, useApp } from '../state/store'
 
 const initial = useApp.getState()
+const initialChats = useChats.getState()
 
 export function resetStore() {
-  useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false })
+  useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false, projectError: null })
+  useChats.setState({ ...initialChats, api: null, indexes: {}, convs: {}, current: {}, turns: {}, errors: {}, drafts: {}, locks: {}, lockVersion: 0 })
 }
 
 export const project = (id: string, name: string, extra: Partial<Project> = {}): Project => ({
@@ -39,16 +42,128 @@ export function makeBoot(over: Partial<BootInfo> = {}): BootInfo {
       { id: 'sacredspace', name: 'SacredSpace', custom: false },
     ],
     smoke: false,
+    smokeMode: null,
     ...over,
   }
 }
 
-export function fakeApi(boot: BootInfo = makeBoot()) {
+const PERMS = { bash: 'off', bashRules: [], projectServers: false, mcp: 'none', mcpRules: [] } as const
+
+export function conversation(id: string, projectID: string, messages: Message[] = [], extra: Partial<Conversation> = {}): Conversation {
+  return {
+    id,
+    projectID,
+    title: messages.find((m) => m.role === 'user')?.text ?? 'Nuova conversazione',
+    sessionStarted: messages.length > 0,
+    createdAt: '2026-12-05T10:00:00Z',
+    updatedAt: '2026-12-05T10:00:00Z',
+    mode: 'readOnly',
+    workspace: {},
+    permissions: { ...PERMS, bashRules: [], mcpRules: [] },
+    knownMCPServers: [],
+    archived: false,
+    messages,
+    ...extra,
+  }
+}
+
+export const msg = (id: string, role: Message['role'], text: string, extra: Partial<Message> = {}): Message => ({ id, role, text, date: '2026-12-05T10:00:00Z', status: 'complete', ...extra })
+
+export function summaryOf(c: Conversation): ChatSummary {
+  return {
+    id: c.id,
+    title: c.title,
+    workspace: c.workspace,
+    mode: c.mode,
+    createdAt: '2026-12-05T10:00:00.000Z',
+    updatedAt: c.updatedAt ? c.updatedAt.replace('Z', '.000Z') : '2026-12-05T10:00:00.000Z',
+    archived: c.archived,
+    lastTurn: 'complete',
+    permissions: c.permissions,
+    knownMCPServers: [],
+  }
+}
+
+/** Backend finto: chat in memoria; i turni restano aperti finché il test non manda gli eventi. */
+export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] = []) {
+  const db = new Map(chats.map((c) => [c.id, structuredClone(c)]))
+  const channels = new Map<string, OnChatEvent>()
+  let n = 0
   const api = {
     bootInfo: vi.fn(async () => boot),
     listProjects: vi.fn(async () => boot.projects),
     setSettings: vi.fn(async (patch) => ({ ...boot.settings, ...patch })),
     smokeReport: vi.fn(async () => undefined),
+    pickFolder: vi.fn(async () => null as string | null),
+    addProject: vi.fn(async (path: string) => project('NEW', path)),
+    removeProject: vi.fn(async () => undefined),
+    renameProject: vi.fn(async (id: string, name: string) => project(id, name)),
+    setProjectTheme: vi.fn(async (id: string, themeId: string | null) => project(id, 'x', { themeId })),
+    listChats: vi.fn(async (projectId: string) => ({ chats: [...db.values()].filter((c) => c.projectID === projectId).map(summaryOf), warnings: [] })),
+    loadChat: vi.fn(async (_p: string, chatId: string) => {
+      const c = db.get(chatId)
+      if (!c) throw { kind: 'notFound', message: 'Chat non trovata.' }
+      return structuredClone(c)
+    }),
+    createChat: vi.fn(async (projectId: string) => {
+      const c = conversation(`CHAT-${++n}`, projectId)
+      db.set(c.id, c)
+      return summaryOf(c)
+    }),
+    renameChat: vi.fn(async (_p: string, chatId: string, title: string) => {
+      const c = db.get(chatId)!
+      c.title = title
+      return summaryOf(c)
+    }),
+    archiveChat: vi.fn(async (_p: string, chatId: string) => {
+      const c = db.get(chatId)!
+      c.archived = true
+      return summaryOf(c)
+    }),
+    unarchiveChat: vi.fn(async (_p: string, chatId: string) => {
+      const c = db.get(chatId)!
+      c.archived = false
+      return summaryOf(c)
+    }),
+    duplicateChat: vi.fn(async (_p: string, chatId: string) => {
+      const c = { ...structuredClone(db.get(chatId)!), id: `CHAT-${++n}` }
+      c.title += ' (copia)'
+      db.set(c.id, c)
+      return summaryOf(c)
+    }),
+    setChatMode: vi.fn(async (_p: string, chatId: string, mode: Conversation['mode']) => {
+      const c = db.get(chatId)!
+      c.mode = mode
+      return summaryOf(c)
+    }),
+    setChatWorkspace: vi.fn(async (_p: string, chatId: string) => summaryOf(db.get(chatId)!)),
+    listWorkspaces: vi.fn(async () => [{}]),
+    sendMessage: vi.fn(async (_p: string, chatId: string, text: string, onEvent: OnChatEvent) => {
+      const c = db.get(chatId)!
+      c.messages.push(msg(`U-${++n}`, 'user', text))
+      channels.set(chatId, onEvent)
+      return `TURN-${n}`
+    }),
+    retryTurn: vi.fn(async (_p: string, chatId: string, onEvent: OnChatEvent) => {
+      channels.set(chatId, onEvent)
+      return 'TURN-R'
+    }),
+    stopTurn: vi.fn(async () => undefined),
+    continueWaiting: vi.fn(async () => undefined),
+    allowDenied: vi.fn(async (_p: string, chatId: string, _n: string, _r: unknown, _s: unknown, _c: boolean, onEvent: OnChatEvent) => {
+      channels.set(chatId, onEvent)
+      return 'TURN-A' as string | null
+    }),
+    dismissNotice: vi.fn(async () => undefined),
+    noticeSuggestions: vi.fn(async () => [{ kind: 'rule', rule: 'Bash(echo ciao)', alternative: null, note: null }] as const as never),
+    restartWithSummary: vi.fn(async (_p: string, chatId: string, onEvent: OnChatEvent) => {
+      channels.set(chatId, onEvent)
+      return 'TURN-S' as string | null
+    }),
+    lockStatus: vi.fn(async () => null),
+    smokeChatReport: vi.fn(async () => undefined),
+    subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return api
+  return { api, db, channels }
 }
+export const fakeApi = (boot: BootInfo = makeBoot()) => fakeBackend(boot).api

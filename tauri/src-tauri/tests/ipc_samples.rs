@@ -1,6 +1,8 @@
 //! Gli stessi esempi JSON di `tauri/ipc-samples/` letti dai test TS (`src/test/ipc.test.ts`):
 //! ogni esempio si deserializza nel tipo Rust e si riserializza identico.
 
+use cortex_tauri_lib::chat::model::Conversation;
+use cortex_tauri_lib::chat::store::{ChatEvent, ChatIndex};
 use cortex_tauri_lib::data_dir::DataDirInfo;
 use cortex_tauri_lib::error::CortexError;
 use cortex_tauri_lib::projects::ProjectsLoad;
@@ -72,4 +74,20 @@ fn errore() {
 fn smoke_report() {
     let r: SmokeReport = round_trip("smoke-report.json");
     assert_eq!((r.projects, r.missing), (3, 1));
+}
+
+#[test]
+fn chat() {
+    let ev: Vec<ChatEvent> = round_trip("chat-events.json");
+    assert!(matches!(ev.first(), Some(ChatEvent::TurnStarted { .. })));
+    assert!(ev
+        .iter()
+        .any(|e| matches!(e, ChatEvent::PermissionDenied { .. })));
+    assert!(ev.iter().any(|e| matches!(e, ChatEvent::Failed { .. })));
+    let i: ChatIndex = round_trip("chat-index.json");
+    assert_eq!(i.chats.len(), 1);
+    let c: Conversation = round_trip("conversation.json");
+    assert!(c.messages.iter().any(|m| m.permission_notice.is_some()));
+    let e: CortexError = round_trip("error-conflict.json");
+    assert!(matches!(e, CortexError::Conflict(_)));
 }

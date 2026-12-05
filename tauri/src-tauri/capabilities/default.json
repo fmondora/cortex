@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Finestra principale: solo i permessi di base, nessun plugin.",
+  "description": "Finestra principale: permessi di base e la sola finestra di scelta cartella (Aggiungi progetto).",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open"]
 }

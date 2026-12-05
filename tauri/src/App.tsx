@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { IpcClient } from './ipc/client'
 import { toCortexError } from './ipc/client'
 import { useApp } from './state/store'
+import { useChats } from './state/chats'
 import { MainPane } from './shell/MainPane'
 import { Rail } from './shell/Rail'
 import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
@@ -30,7 +31,7 @@ function useSmokeReport() {
   const theme = useAppTheme()
   const sent = useRef(false)
   useEffect(() => {
-    if (!boot?.smoke || !api || sent.current) return
+    if (!boot?.smoke || boot.smokeMode || !api || sent.current) return
     sent.current = true
     // setTimeout e non requestAnimationFrame: con la finestra nascosta rAF può non arrivare mai.
     setTimeout(() => {
@@ -42,9 +43,65 @@ function useSmokeReport() {
   }, [boot, api, theme.id])
 }
 
+/** Eventi globali da Rust: progetti e chat cambiati, lock, sola lettura. */
+function useAppEvents() {
+  const api = useApp((s) => s.api)
+  useEffect(() => {
+    if (!api) return
+    useChats.getState().setApi(api)
+    let off: (() => void) | null = null
+    let alive = true
+    api
+      .subscribe({
+        projectsChanged: () => void useApp.getState().refreshProjects(),
+        chatsChanged: (projectId) => {
+          const chats = useChats.getState()
+          void chats.loadIndex(projectId)
+          const current = chats.current[projectId]
+          if (current && !chats.turns[current]) void chats.openChat(projectId, current)
+        },
+        lockChanged: (path, owner) => useChats.getState().setLock(path, owner),
+        readonlyChanged: (info) => useApp.getState().setDataDir(info),
+      })
+      .then(
+        (f) => (alive ? (off = f) : f()),
+        () => undefined,
+      )
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [api])
+}
+
+/**
+ * Con CORTEX_SMOKE=chat (solo debug): crea una chat nel primo progetto, invia «ciao» dall'interfaccia,
+ * aspetta la fine del turno e chiede a Rust di rileggere la chat dal disco e stampare l'esito.
+ */
+function useChatSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'chat' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    useChats.getState().setApi(api)
+    void (async () => {
+      const chats = useChats.getState()
+      const id = await chats.newChat(project.id)
+      if (!id) return
+      await chats.send(project.id, id, 'ciao', () => void api.smokeChatReport(project.id, id))
+    })()
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
+  useAppEvents()
+  useChatSmoke()
   return (
     <div className="flex h-full flex-col">
       <ReadOnlyBanner />

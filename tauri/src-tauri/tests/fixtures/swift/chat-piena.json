@@ -1,0 +1,155 @@
+{
+  "conversation" : {
+    "archived" : true,
+    "claudeSessionID" : "fba32e28-2fd8-4a66-adc6-09f6e29ea229",
+    "createdAt" : "2026-12-02T08:00:00Z",
+    "id" : "0F0E0D0C-0B0A-0908-0706-050403020100",
+    "knownMCPServers" : [
+      "mcp__fx",
+      "mcp__plugin_p_s"
+    ],
+    "lastRun" : {
+      "arguments" : [
+        "-p",
+        "ciao",
+        "--resume",
+        "x"
+      ],
+      "exitCode" : 1,
+      "killed" : false,
+      "lockHolder" : "questa chat",
+      "startedAt" : "2026-12-02T08:00:01Z",
+      "stderrTail" : [
+        "err"
+      ],
+      "stopped" : false,
+      "unrecognizedLines" : 2,
+      "workingDirectory" : "/tmp/wt/sessione uno"
+    },
+    "lastTurnDirectory" : "/tmp/wt/sessione uno",
+    "messages" : [
+      {
+        "date" : "2026-12-02T08:00:01Z",
+        "id" : "00000000-0000-0000-0000-000000000001",
+        "role" : "user",
+        "status" : "complete",
+        "text" : "ciao\n\"virgolette\" \\ tab\t ctrl\u0001 emoji 🙂"
+      },
+      {
+        "date" : "2026-12-02T08:00:02Z",
+        "id" : "00000000-0000-0000-0000-000000000002",
+        "role" : "tool",
+        "status" : "error",
+        "text" : "",
+        "tool" : {
+          "denial" : "denied",
+          "id" : "toolu_01",
+          "isError" : true,
+          "name" : "Bash",
+          "resultPreview" : "This command requires approval",
+          "summary" : "ls -la"
+        }
+      },
+      {
+        "date" : "2026-12-02T08:00:03Z",
+        "id" : "00000000-0000-0000-0000-000000000003",
+        "role" : "tool",
+        "status" : "streaming",
+        "text" : "",
+        "tool" : {
+          "id" : "toolu_02",
+          "name" : "Read",
+          "summary" : ""
+        }
+      },
+      {
+        "date" : "2026-12-02T08:00:04Z",
+        "id" : "00000000-0000-0000-0000-000000000004",
+        "role" : "assistant",
+        "status" : "interrupted",
+        "text" : "Fatto.\n\n◇"
+      },
+      {
+        "date" : "2026-12-02T08:00:05Z",
+        "id" : "00000000-0000-0000-0000-000000000005",
+        "permissionNotice" : {
+          "added" : [
+            "Bash(ls -la)"
+          ],
+          "denials" : [
+            {
+              "detail" : "ls -la",
+              "kind" : "denied",
+              "toolName" : "Bash",
+              "toolUseID" : "toolu_01"
+            },
+            {
+              "detail" : "mcp__x__y",
+              "kind" : "unavailable",
+              "toolName" : "mcp__x__y",
+              "toolUseID" : ""
+            }
+          ],
+          "state" : "allowed"
+        },
+        "role" : "system",
+        "status" : "complete",
+        "text" : "Permessi negati: Claude non ha potuto usare Bash (ls -la)."
+      },
+      {
+        "date" : "2026-12-02T08:00:06Z",
+        "failure" : {
+          "hint" : "Riparti",
+          "kind" : "sessionNotFound",
+          "lines" : [
+            "No conversation found with session ID: x"
+          ]
+        },
+        "id" : "00000000-0000-0000-0000-000000000006",
+        "role" : "system",
+        "status" : "error",
+        "text" : "No conversation found"
+      },
+      {
+        "date" : "2026-12-02T08:00:07Z",
+        "failure" : {
+          "kind" : "generic",
+          "lines" : [
+
+          ]
+        },
+        "id" : "00000000-0000-0000-0000-000000000007",
+        "role" : "system",
+        "status" : "error",
+        "text" : "x"
+      }
+    ],
+    "mode" : "edit",
+    "model" : "claude-opus-5-5",
+    "permissions" : {
+      "bash" : "rules",
+      "bashRules" : [
+        "Bash(./bin/x.sh:*)"
+      ],
+      "mcp" : "allowlist",
+      "mcpRules" : [
+        "mcp__fx",
+        "mcp__fx__ping"
+      ],
+      "projectServers" : true
+    },
+    "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "resumeSummaryPending" : true,
+    "sessionStarted" : true,
+    "title" : "Leggi «README» / test",
+    "turnActive" : true,
+    "updatedAt" : "2026-12-02T08:00:07Z",
+    "workspace" : {
+      "path" : "/tmp/wt/sessione uno",
+      "sessionID" : "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+      "title" : "Sessione uno"
+    },
+    "workspaceLost" : true
+  },
+  "version" : 1
+}

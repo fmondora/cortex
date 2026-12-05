@@ -50,12 +50,109 @@ export type BootInfo = {
   settingsWarning: string | null
   themes: ThemeMeta[]
   smoke: boolean
+  /** `"chat"` con `CORTEX_SMOKE=chat` (solo build di debug). */
+  smokeMode: string | null
 }
 
 export type SmokeReport = { rendered: boolean; theme: string; projects: number; missing: number }
 
-export type CortexErrorKind = 'readOnly' | 'io' | 'invalidData' | 'notAvailable'
+export type CortexErrorKind = 'readOnly' | 'io' | 'invalidData' | 'notAvailable' | 'notFound' | 'conflict'
+const ERROR_KINDS: CortexErrorKind[] = ['readOnly', 'io', 'invalidData', 'notAvailable', 'notFound', 'conflict']
 export type CortexError = { kind: CortexErrorKind; message: string }
+
+/* ---------- Chat (chiavi come i file Swift: projectID, claudeSessionID, …) ---------- */
+
+export type ChatMode = 'readOnly' | 'plan' | 'edit'
+export type ChatWorkspace = { sessionID?: string; path?: string; title?: string }
+export type Role = 'user' | 'assistant' | 'system' | 'tool'
+export type MessageStatus = 'streaming' | 'complete' | 'interrupted' | 'error'
+export type DenialKind = 'denied' | 'unavailable'
+export type Tool = { id: string; name: string; summary: string; isError?: boolean; resultPreview?: string; denial?: DenialKind }
+export type FailureKind =
+  | 'generic'
+  | 'claudeNotFound'
+  | 'notAuthenticated'
+  | 'rateLimited'
+  | 'sessionNotFound'
+  | 'launch'
+  | 'exitCode'
+  | 'signal'
+  | 'stderrOnly'
+  | 'workspaceMissing'
+  | 'sessionInUse'
+  | 'malformedOutput'
+  | 'network'
+export type Failure = { lines: string[]; hint?: string; kind: FailureKind }
+export type ChatPermissionDenial = { toolName: string; toolUseID: string; detail: string; kind: DenialKind }
+export type NoticeState = 'pending' | 'allowed' | 'dismissed' | 'resent'
+export type PermissionNotice = { denials: ChatPermissionDenial[]; state: NoticeState; added: string[] }
+export type Message = {
+  id: string
+  role: Role
+  text: string
+  date: string
+  status: MessageStatus
+  tool?: Tool
+  failure?: Failure
+  permissionNotice?: PermissionNotice
+}
+export type ChatPermissions = { bash: 'off' | 'rules' | 'full'; bashRules: string[]; projectServers: boolean; mcp: 'none' | 'all' | 'allowlist'; mcpRules: string[] }
+export type Conversation = {
+  id: string
+  projectID: string
+  title: string
+  claudeSessionID?: string
+  sessionStarted: boolean
+  createdAt: string
+  updatedAt?: string
+  mode: ChatMode
+  workspace: ChatWorkspace
+  permissions: ChatPermissions
+  knownMCPServers: string[]
+  model?: string
+  lastTurnDirectory?: string
+  archived: boolean
+  resumeSummaryPending?: boolean
+  workspaceLost?: boolean
+  turnActive?: boolean
+  lastRun?: Record<string, unknown>
+  messages: Message[]
+}
+export type ChatTurnState = 'none' | 'running' | 'complete' | 'interrupted' | 'error'
+export type ChatSummary = {
+  id: string
+  title: string
+  workspace: ChatWorkspace
+  mode: ChatMode
+  createdAt: string
+  updatedAt: string
+  archived: boolean
+  lastTurn: ChatTurnState
+  preview?: string
+  permissions: ChatPermissions
+  knownMCPServers: string[]
+}
+export type ChatIndex = { chats: ChatSummary[]; warnings: string[] }
+export type LockOwner = { kind: string; id: string; title: string }
+export type TurnStatus = 'complete' | 'stopped' | 'failed' | 'interrupted'
+export type ChatEvent =
+  | { type: 'turnStarted'; turnId: string; chatId: string; readOnlyBecauseLocked: boolean; lockOwner: LockOwner | null; userMessageId: string | null }
+  | { type: 'textDelta'; messageId: string; text: string; replace: boolean }
+  | { type: 'toolStarted'; messageId: string; tool: Tool }
+  | { type: 'toolFinished'; messageId: string; tool: Tool; status: MessageStatus }
+  | { type: 'permissionDenied'; messageId: string; notice: PermissionNotice }
+  | { type: 'stalled'; seconds: number }
+  | { type: 'failed'; messageId: string; failure: Failure }
+  | { type: 'finished'; status: TurnStatus }
+export type CreateChatOpts = { mode?: ChatMode; workspace?: ChatWorkspace }
+export type PermissionGrant = { kind: 'rule'; rule: string } | { kind: 'projectServers' } | { kind: 'editMode' }
+export type GrantScope = 'chat' | 'project'
+export type Suggestion =
+  | { kind: 'rule'; rule: string; alternative: string | null; note: string | null }
+  | { kind: 'enableProjectServers'; server: string }
+  | { kind: 'switchToEdit' }
+  | { kind: 'alreadyAllowed'; text: string }
+  | { kind: 'explain'; text: string }
 
 /* ---------- Validatori (piccoli, senza dipendenze) ---------- */
 
@@ -142,7 +239,7 @@ const isThemeMeta = (v: unknown): v is ThemeMeta => isObj(v) && keys(v, ['id', '
 export function isBootInfo(v: unknown): v is BootInfo {
   return (
     isObj(v) &&
-    keys(v, ['appVersion', 'dataDir', 'projects', 'settings', 'settingsWarning', 'themes', 'smoke']) &&
+    keys(v, ['appVersion', 'dataDir', 'projects', 'settings', 'settingsWarning', 'themes', 'smoke', 'smokeMode']) &&
     isStr(v.appVersion) &&
     isDataDirInfo(v.dataDir) &&
     isProjectsLoad(v.projects) &&
@@ -150,7 +247,8 @@ export function isBootInfo(v: unknown): v is BootInfo {
     orNull(isStr)(v.settingsWarning) &&
     Array.isArray(v.themes) &&
     v.themes.every(isThemeMeta) &&
-    isBool(v.smoke)
+    isBool(v.smoke) &&
+    orNull(isStr)(v.smokeMode)
   )
 }
 
@@ -159,5 +257,87 @@ export function isSmokeReport(v: unknown): v is SmokeReport {
 }
 
 export function isCortexError(v: unknown): v is CortexError {
-  return isObj(v) && keys(v, ['kind', 'message']) && ['readOnly', 'io', 'invalidData', 'notAvailable'].includes(v.kind as string) && isStr(v.message)
+  return isObj(v) && keys(v, ['kind', 'message']) && ERROR_KINDS.includes(v.kind as CortexErrorKind) && isStr(v.message)
+}
+
+/* ---------- Chat: validatori di forma per gli esempi condivisi ---------- */
+
+const oneOf = <T extends string>(...xs: T[]) => (v: unknown): v is T => typeof v === 'string' && (xs as string[]).includes(v)
+const isRole = oneOf<Role>('user', 'assistant', 'system', 'tool')
+const isStatus = oneOf<MessageStatus>('streaming', 'complete', 'interrupted', 'error')
+const isMode = oneOf<ChatMode>('readOnly', 'plan', 'edit')
+const isFailureKind = oneOf<FailureKind>('generic', 'claudeNotFound', 'notAuthenticated', 'rateLimited', 'sessionNotFound', 'launch', 'exitCode', 'signal', 'stderrOnly', 'workspaceMissing', 'sessionInUse', 'malformedOutput', 'network')
+const isStrArray = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr)
+/** Solo chiavi permesse, quelle richieste presenti. */
+const only = (v: Obj, required: string[], optional: string[] = []) => required.every((k) => k in v) && Object.keys(v).every((k) => required.includes(k) || optional.includes(k))
+
+const isTool = (v: unknown): v is Tool => isObj(v) && only(v, ['id', 'name', 'summary'], ['isError', 'resultPreview', 'denial']) && isStr(v.id) && isStr(v.name) && isStr(v.summary)
+const isFailure = (v: unknown): v is Failure => isObj(v) && only(v, ['lines', 'kind'], ['hint']) && isStrArray(v.lines) && isFailureKind(v.kind)
+const isNotice = (v: unknown): v is PermissionNotice =>
+  isObj(v) &&
+  keys(v, ['denials', 'state', 'added']) &&
+  Array.isArray(v.denials) &&
+  v.denials.every((d) => isObj(d) && keys(d, ['toolName', 'toolUseID', 'detail', 'kind'])) &&
+  oneOf<NoticeState>('pending', 'allowed', 'dismissed', 'resent')(v.state) &&
+  isStrArray(v.added)
+const isWorkspace = (v: unknown): v is ChatWorkspace => isObj(v) && only(v, [], ['sessionID', 'path', 'title'])
+const isPermissions = (v: unknown): v is ChatPermissions => isObj(v) && keys(v, ['bash', 'bashRules', 'projectServers', 'mcp', 'mcpRules'])
+
+export const isMessage = (v: unknown): v is Message =>
+  isObj(v) &&
+  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice']) &&
+  isStr(v.id) &&
+  isRole(v.role) &&
+  isStr(v.text) &&
+  isStatus(v.status) &&
+  (v.tool === undefined || isTool(v.tool)) &&
+  (v.failure === undefined || isFailure(v.failure)) &&
+  (v.permissionNotice === undefined || isNotice(v.permissionNotice))
+
+export const isConversation = (v: unknown): v is Conversation =>
+  isObj(v) &&
+  only(
+    v,
+    ['id', 'projectID', 'title', 'sessionStarted', 'createdAt', 'mode', 'workspace', 'permissions', 'knownMCPServers', 'messages'],
+    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun'],
+  ) &&
+  isMode(v.mode) &&
+  isWorkspace(v.workspace) &&
+  isPermissions(v.permissions) &&
+  Array.isArray(v.messages) &&
+  v.messages.every(isMessage)
+
+export const isChatSummary = (v: unknown): v is ChatSummary =>
+  isObj(v) &&
+  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview']) &&
+  isStr(v.id) &&
+  isMode(v.mode) &&
+  isWorkspace(v.workspace) &&
+  isBool(v.archived) &&
+  oneOf<ChatTurnState>('none', 'running', 'complete', 'interrupted', 'error')(v.lastTurn)
+
+export const isChatIndex = (v: unknown): v is ChatIndex => isObj(v) && keys(v, ['chats', 'warnings']) && Array.isArray(v.chats) && v.chats.every(isChatSummary) && isStrArray(v.warnings)
+
+export function isChatEvent(v: unknown): v is ChatEvent {
+  if (!isObj(v)) return false
+  switch (v.type) {
+    case 'turnStarted':
+      return keys(v, ['type', 'turnId', 'chatId', 'readOnlyBecauseLocked', 'lockOwner', 'userMessageId']) && isBool(v.readOnlyBecauseLocked) && orNull(isStr)(v.userMessageId)
+    case 'textDelta':
+      return keys(v, ['type', 'messageId', 'text', 'replace']) && isStr(v.text) && isBool(v.replace)
+    case 'toolStarted':
+      return keys(v, ['type', 'messageId', 'tool']) && isTool(v.tool)
+    case 'toolFinished':
+      return keys(v, ['type', 'messageId', 'tool', 'status']) && isTool(v.tool) && isStatus(v.status)
+    case 'permissionDenied':
+      return keys(v, ['type', 'messageId', 'notice']) && isNotice(v.notice)
+    case 'stalled':
+      return keys(v, ['type', 'seconds']) && isNum(v.seconds)
+    case 'failed':
+      return keys(v, ['type', 'messageId', 'failure']) && isFailure(v.failure)
+    case 'finished':
+      return keys(v, ['type', 'status']) && oneOf<TurnStatus>('complete', 'stopped', 'failed', 'interrupted')(v.status)
+    default:
+      return false
+  }
 }

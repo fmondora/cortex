@@ -1,0 +1,32 @@
+{
+  "conversation" : {
+    "createdAt" : "2026-12-01T10:00:00Z",
+    "id" : "11111111-2222-3333-4444-555555555555",
+    "knownMCPServers" : [
+
+    ],
+    "messages" : [
+
+    ],
+    "mode" : "readOnly",
+    "permissions" : {
+      "bash" : "off",
+      "bashRules" : [
+
+      ],
+      "mcp" : "none",
+      "mcpRules" : [
+
+      ],
+      "projectServers" : false
+    },
+    "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "sessionStarted" : false,
+    "title" : "Nuova conversazione",
+    "updatedAt" : "2026-12-01T10:00:00Z",
+    "workspace" : {
+
+    }
+  },
+  "version" : 1
+}

@@ -1,0 +1,314 @@
+/* TeamSystem Board Deck System — tokens
+ * Compiled from the design system at claude.ai/artifact/2bLJrYnCBzcjSV4pYVjKF1
+ * Source: the 28-slide TeamSystem ESG board deck + the 2025 identity master.
+ * Stage 960x540: 1pt in PowerPoint = 1px here.
+ */
+
+@import url("https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap");
+
+:root {
+  --brand-900: #0d2b6b;
+  --brand-800: #12448b;
+  --brand-600: #3065ab;
+  --accent-cyan: #0a9cd8;
+  --accent-cyan-light: #63bbe8;
+  --accent-magenta: #bc0d6d;
+  --accent-pink: #e63076;
+  --accent-coral: #ee7054;
+  --accent-amber: #f8ad3e;
+  --on-brand: #ffffff;
+  --on-amber: #282a36;
+  --text-accent: #1462ad;
+  --tint-blue: #cfe8fa;
+  --tint-blue-soft: #e8f4fc;
+  --tint-magenta: #fbe9f2;
+  --tint-amber: #fef3de;
+  --surface: #ffffff;
+  --surface-muted: #f1f5f9;
+  --surface-sunken: #f6f6f6;
+  --ink: #282a36;
+  --ink-2: #454545;
+  --ink-3: #6b6f76;
+  --rule: #d9dce1;
+  --rule-strong: #78818f;
+  --status-done: var(--accent-cyan);
+  --status-progress: var(--accent-pink);
+  --status-none: #dcdcdc;
+  --status-good: #00b050;
+  --status-good-soft: #92d050;
+  --status-watch: var(--accent-amber);
+  --chart-1: var(--accent-cyan);
+  --chart-2: var(--accent-pink);
+  --chart-3: var(--brand-600);
+  --chart-4: var(--accent-amber);
+  --chart-5: var(--accent-coral);
+  --chart-6: var(--accent-cyan-light);
+  --stripe-1: #63bbe8;
+  --stripe-2: #0a9cd8;
+  --stripe-3: #3065ab;
+  --stripe-4: #12448b;
+  --stripe-5: #bc0d6d;
+  --stripe-6: #e63076;
+  --stripe-7: #ee7054;
+  --stripe-8: #f8ad3e;
+  --shadow-none: none;
+  --shadow-card: 0 1px 2px rgba(40,42,54,0.06), 0 2px 8px rgba(40,42,54,0.06);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --space-9: 64px;
+  --stage-margin: 36px;
+  --stage-gutter: 18px;
+  --stage-col: 283px;
+  --stage-footer: 34px;
+  --radius-xs: 3px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --font-sans: Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --brand-900: #0d2b6b;
+    --brand-800: #12448b;
+    --brand-600: #3065ab;
+    --accent-cyan: #0a9cd8;
+    --accent-cyan-light: #63bbe8;
+    --accent-magenta: #bc0d6d;
+    --accent-pink: #e63076;
+    --accent-coral: #ee7054;
+    --accent-amber: #f8ad3e;
+    --on-brand: #ffffff;
+    --on-amber: #282a36;
+    --text-accent: #7ec4ee;
+    --tint-blue: #17304a;
+    --tint-blue-soft: #111e2c;
+    --tint-magenta: #3a1229;
+    --tint-amber: #3a2a10;
+    --surface: #14161e;
+    --surface-muted: #1c1f29;
+    --surface-sunken: #0f1117;
+    --ink: #edeff3;
+    --ink-2: #c4c9d4;
+    --ink-3: #98a1b0;
+    --rule: #2e3340;
+    --rule-strong: #6b7382;
+    --status-done: var(--accent-cyan);
+    --status-progress: var(--accent-pink);
+    --status-none: #3a3f4c;
+    --status-good: #00b050;
+    --status-good-soft: #92d050;
+    --status-watch: var(--accent-amber);
+    --chart-1: var(--accent-cyan);
+    --chart-2: var(--accent-pink);
+    --chart-3: var(--brand-600);
+    --chart-4: var(--accent-amber);
+    --chart-5: var(--accent-coral);
+    --chart-6: var(--accent-cyan-light);
+    --stripe-1: #63bbe8;
+    --stripe-2: #0a9cd8;
+    --stripe-3: #3065ab;
+    --stripe-4: #12448b;
+    --stripe-5: #bc0d6d;
+    --stripe-6: #e63076;
+    --stripe-7: #ee7054;
+    --stripe-8: #f8ad3e;
+    --shadow-none: none;
+    --shadow-card: 0 1px 2px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.4);
+  }
+}
+
+:root[data-theme="dark"] {
+  --brand-900: #0d2b6b;
+  --brand-800: #12448b;
+  --brand-600: #3065ab;
+  --accent-cyan: #0a9cd8;
+  --accent-cyan-light: #63bbe8;
+  --accent-magenta: #bc0d6d;
+  --accent-pink: #e63076;
+  --accent-coral: #ee7054;
+  --accent-amber: #f8ad3e;
+  --on-brand: #ffffff;
+  --on-amber: #282a36;
+  --text-accent: #7ec4ee;
+  --tint-blue: #17304a;
+  --tint-blue-soft: #111e2c;
+  --tint-magenta: #3a1229;
+  --tint-amber: #3a2a10;
+  --surface: #14161e;
+  --surface-muted: #1c1f29;
+  --surface-sunken: #0f1117;
+  --ink: #edeff3;
+  --ink-2: #c4c9d4;
+  --ink-3: #98a1b0;
+  --rule: #2e3340;
+  --rule-strong: #6b7382;
+  --status-done: var(--accent-cyan);
+  --status-progress: var(--accent-pink);
+  --status-none: #3a3f4c;
+  --status-good: #00b050;
+  --status-good-soft: #92d050;
+  --status-watch: var(--accent-amber);
+  --chart-1: var(--accent-cyan);
+  --chart-2: var(--accent-pink);
+  --chart-3: var(--brand-600);
+  --chart-4: var(--accent-amber);
+  --chart-5: var(--accent-coral);
+  --chart-6: var(--accent-cyan-light);
+  --stripe-1: #63bbe8;
+  --stripe-2: #0a9cd8;
+  --stripe-3: #3065ab;
+  --stripe-4: #12448b;
+  --stripe-5: #bc0d6d;
+  --stripe-6: #e63076;
+  --stripe-7: #ee7054;
+  --stripe-8: #f8ad3e;
+  --shadow-none: none;
+  --shadow-card: 0 1px 2px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.4);
+}
+
+/* Type roles. Deck styles are sized for the 960x540 stage; Screen styles for web. */
+/* --- Deck --- */
+.deck-title {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 700;
+}
+.deck-title-sm {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+}
+.deck-hero-figure {
+  font-family: var(--font-sans);
+  font-size: 52px;
+  line-height: 54px;
+  font-weight: 700;
+}
+.deck-figure {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 700;
+}
+.deck-section {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+}
+.deck-subhead {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+.deck-eyebrow {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.deck-body {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 400;
+}
+.deck-body-strong {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 700;
+}
+.deck-caption {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 400;
+}
+.deck-footnote {
+  font-family: var(--font-sans);
+  font-size: 9px;
+  line-height: 12px;
+  font-weight: 400;
+}
+/* --- Screen --- */
+.screen-display {
+  font-family: var(--font-sans);
+  font-size: 44px;
+  line-height: 50px;
+  font-weight: 700;
+}
+.screen-h1 {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 700;
+}
+.screen-h2 {
+  font-family: var(--font-sans);
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+}
+.screen-h3 {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+}
+.screen-eyebrow {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.screen-body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+.screen-body-strong {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+}
+.screen-small {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+.screen-caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+
+/* The brand stripe: eight fixed bands of unequal width. Never re-space or reorder. */
+.ts-brand-stripe {
+  height: var(--stage-footer);
+  background-image: linear-gradient(90deg,
+    var(--stripe-1) 0 9.6%, var(--stripe-2) 9.6% 23.5%, var(--stripe-3) 23.5% 37.35%,
+    var(--stripe-4) 37.35% 50.5%, var(--stripe-5) 50.5% 65.1%, var(--stripe-6) 65.1% 78.65%,
+    var(--stripe-7) 78.65% 90.7%, var(--stripe-8) 90.7% 100%);
+}

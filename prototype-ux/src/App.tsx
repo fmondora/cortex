@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 import { AgentsView, RunningView } from './components/Agentic'
 import type * as D from './data'
-import { useStore } from './store'
+import { projectOf, useStore } from './store'
+import { themeAttrs } from './themes/theme'
+import { BrandStripe, useAppTheme, useThemeFor } from './themes/ThemeUI'
 import { Sidebar } from './components/Sidebar'
 import { Rail, Side2 } from './components/TwoColumns'
 import { ChatView } from './components/ChatView'
@@ -35,8 +37,11 @@ function viewKey(v: D.View) {
 }
 
 export function App() {
-  const { view, chats, layout, toggleSide2, newBotOpen } = useStore()
+  const { view, chats, jobs, layout, toggleSide2, newBotOpen } = useStore()
   const chatProject = view.kind === 'chat' ? chats.find((c) => c.id === view.chatId)?.project : undefined
+  // Il riquadro principale prende il tema della cosa aperta (progetto o cartella bot); la radice quello dell'app.
+  const app = useAppTheme()
+  const here = useThemeFor(projectOf(view, chats, jobs))
 
   // ⌘B (o Ctrl+B) apre e chiude la seconda barra, anche mentre si scrive.
   useEffect(() => {
@@ -52,7 +57,8 @@ export function App() {
   }, [layout, toggleSide2])
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full flex-col">
+    <div className="flex min-h-0 flex-1">
       {layout === 'one' ? (
         <Sidebar />
       ) : (
@@ -61,8 +67,8 @@ export function App() {
           <Side2 />
         </>
       )}
-      <main className="min-w-0 flex-1 bg-bg">
-        <div key={viewKey(view)} className="view-enter h-full">
+      <main {...themeAttrs(here)} className="flex min-w-0 flex-1 flex-col bg-bg">
+        <div key={viewKey(view)} className="view-enter min-h-0 flex-1">
           {view.kind === 'attention' && <AttentionView />}
           {view.kind === 'chat' && (
             // Stessa struttura con o senza split: la chat resta montata e lo streaming non si interrompe.
@@ -89,9 +95,13 @@ export function App() {
           {view.kind === 'agents' && <AgentsView project={view.project} page={view.page} />}
           {view.kind === 'running' && <RunningView />}
         </div>
+        {/* TeamSystem: la striscia di marca. A tutta finestra se è il tema dell'app, se no sotto il riquadro. */}
+        {here.look === 'teamsystem' && app.look !== 'teamsystem' && <BrandStripe />}
       </main>
       <QuickOpen />
       {newBotOpen && <NewBotSheet />}
+    </div>
+    {app.look === 'teamsystem' && <BrandStripe />}
     </div>
   )
 }

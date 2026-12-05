@@ -35,7 +35,7 @@ larghezza (salvo lo split file + chat).
     adesso** (pallino verde), quelli **con Attenzioni che disturbano** (pallino d'accento) e quello che hai aperto.
     Sotto, **«Tutti (50)»** apre la pagina «Tutti i bot» (il numero è quello vero) e **+ Nuovo bot**.
 
-  In fondo il pulsante della seconda barra e **Impostazioni** (Layout, Terminale, Tema), in un pannellino che si
+  In fondo il pulsante della seconda barra e **Impostazioni** (Tema con le schede dal vivo, Layout, Terminale), in un pannellino che si
   chiude con Esc. Clic su un progetto o su un bot: riprende la sua ultima chat; se ci sei già, riapre la seconda barra.
 - **Barra 2, contestuale**, si apre e chiude con **⌘B** (o **Ctrl+B**, anche mentre scrivi) o con il pulsante
   in fondo alla barra 1:
@@ -338,9 +338,96 @@ Per bot, la riga ha anche «disturbo: tutto», che porta al Modulo.
 Il badge conta solo quelle in cima: all'avvio 12 (poi 14 con la sveglia del Tester). Prova a mettere il Revisore
 su «riepilogo giornaliero»: le sue 6 escono dai gruppi, il badge scende di 6 e il suo pallino sparisce dalla barra.
 
+## Temi
+
+Quattro aspetti più «Come il sistema»: **Chiaro** e **Scuro** (Cortex, quelli di prima), **TeamSystem** e
+**SacredSpace**. Un tema non è solo una palette: porta con sé un *template* (caratteri, raggi, spazi, misura di
+lettura, maiuscole, logo, movimento) che vale per tutta l'interfaccia, chat e anteprima markdown comprese.
+
+### Come si distinguono
+
+| | Chiaro / Scuro | TeamSystem | SacredSpace |
+|---|---|---|---|
+| Caratteri | di sistema | Roboto (se installato), altrimenti Helvetica Neue | Jost per interfaccia e titoli, EB Garamond per chat e note (in locale) |
+| Colore | carta calda, accento indaco | bianco/ink, accento brand-600 `#3065ab` (scuro: `#63bbe8`), selezione tint-blue | solo inchiostro e carta più tre grigi; l'inchiostro è l'accento |
+| Angoli | morbidi | xs 3 · sm 6 · md 10 · lg 16 | vivi, raggio 0 ovunque; tondo resta solo il punto |
+| Barra 1 | come il fondo | **blu brand-900** con testo on-brand, simbolo «ts» in cima | carta, simbolo piccolo in cima |
+| Firma | — | striscia di marca a otto bande (8 px) in fondo alla finestra | il punto accanto alla voce scelta; maiuscolo abolito |
+| Lettura | 720 px | 760 px, corpo 16/24, titoli 700 (32/24/18) | 62 battute, Garamond 1,2 rem / 1,6, titoli Jost 300 |
+| Movimento | 180 ms | sotto i 150 ms | 200 ms, solo dissolvenza |
+
+TeamSystem segue anche le regole di contenuto della guida: eyebrow in maiuscolo con 0,08em solo sulle etichette,
+niente ombre se non `shadow-card`, testo blu a misura di corpo in `text-accent` e mai in ciano. SacredSpace: niente
+colore acceso nemmeno per i bot (gradi d'inchiostro, li distinguono le icone), interruttori con tratto da 2 px e
+posizione, campi e pulsanti pieni con tratto da 2 px, fuoco da 3 px d'inchiostro, contrasto del testo ≥ 4,5:1
+(pietra su carta 5,3:1, pietra chiara su nero 8,8:1). Con SacredSpace come tema dell'app cambia anche la favicon.
+
+**Variante chiara/scura.** Chiaro e Scuro sono il tema stesso; «Come il sistema» segue macOS. TeamSystem e
+SacredSpace hanno una variante: in Impostazioni, sotto le schede, compare **Variante**: Auto (segue il sistema) ·
+Chiara · Scura (per SacredSpace: Carta · Inversa, cioè il `[data-theme="inverse"]` del design system). La
+variante è una sola, globale, e vale anche dove TeamSystem o SacredSpace sono il tema di un progetto: è lo stesso
+modello dell'app Swift, dove `theme-teamsystem.json` ha i colori `light`/`dark` e l'aspetto è uno solo.
+
+### Dove si sceglie
+
+- **Tema dell'app**: **Impostazioni** (barra 1 → ingranaggio in fondo; con una colonna: in fondo alla sidebar).
+  Cinque schede che *sono* già il tema: una finestra in miniatura disegnata con le stesse variabili, il simbolo del
+  tema e un pulsante d'accento. Clic per scegliere; la scelta ha la spunta, non solo il bordo.
+- **Tema di un progetto**: barra 2 del progetto → in fondo, sopra «Bot abilitati», la riga **Tema** (si apre sulle
+  schede); oppure vista **File** del progetto, il riquadro **Tema** sotto il titolo. «Come l'app» oppure uno dei
+  quattro temi.
+- **Tema di una cartella bot**: **Impostazioni bot** (il Modulo di `bot.json`) → sezione **Tema della cartella**,
+  subito sotto le azioni; anche dalla barra 2 del bot (riga **Tema**, sopra «Impostazioni bot») e dalla sua vista File.
+
+Come nell'app Swift (`ThemeResolver`): prima il tema del progetto, poi quello dell'app.
+
+**Chi segue cosa.** Il **riquadro principale** e la **barra 2** prendono il tema della cosa aperta (progetto o
+cartella bot). La **barra 1** resta sul tema dell'app: elenca tutti i progetti e tutti i bot, non appartiene a
+nessuno di loro, e cambiarle colore a ogni clic sarebbe rumore. Lo stesso per la sidebar unica (una colonna), per il
+pannello Impostazioni, per ⌘P e per il foglio «Nuovo bot». Attenzioni, «Tutti i bot» e «In esecuzione ora» non
+sono di un progetto: usano il tema dell'app. La striscia TeamSystem corre a tutta finestra se TeamSystem è il tema
+dell'app, solo sotto il riquadro se è il tema del progetto aperto.
+
+### Nuova nota da template
+
+Vista **File** di un progetto o di una cartella bot → in alto a destra **Nuova nota da template**; nella barra 2,
+scheda File, la stessa voce sotto l'albero. Il menu propone prima i template del tema attivo («Per TeamSystem»),
+poi gli altri. La nota nasce in `note/…md` e si apre **già in Modifica**, dentro la sua cornice.
+
+- **Nota ariosa** (Chiaro e Scuro): titolo e corpo, niente altro.
+- **Nota di progetto · copertina** (TeamSystem): lastra `orb-blue` con il lockup bianco e il titolo che dice la
+  conclusione, la linguetta con il nome del progetto in alto a destra (eyebrow su brand-900), corpo con le
+  affermazioni in grassetto, «Fonte:» in fondo, striscia di marca.
+- **Pagina su carta intestata** (SacredSpace): logo orizzontale in alto a sinistra (ingresso animato una volta,
+  statico con «riduci movimento»), testo in Garamond a 62 battute sotto il logo, piede in Jost pietra.
+
+Sono **letture dei design system, non file ufficiali**: SacredSpace descrive carta intestata, biglietto e busta ma
+non un template markdown; TeamSystem ha lastre di copertina e stile da board deck ma nessun template di nota. La
+cornice resta della sua famiglia (una pagina SacredSpace è SacredSpace anche in un progetto TeamSystem); chiaro o
+scuro segue il tema di chi la guarda.
+
+### Da dove arrivano gli asset
+
+Copiati dentro `src/themes/` (a runtime nessun percorso in `~/wip`):
+
+- `src/themes/teamsystem/`, da `~/wip/teamsystem/designsystem/`: `teamsystem-tokens.css` (fonte dei valori, non
+  importato: chiede Google Fonts e scrive su `:root`), `assets/teamsystem-logo.svg` (lockup senza `fill`, usato con
+  `currentColor`; il simbolo è lo stesso file ritagliato), `assets/orb-blue.jpg` (la lastra di copertina di
+  default, solo nella copertina della nota e nel suo francobollo).
+- `src/themes/sacredspace/`, da `~/wip/personal/designsystem/`: `tokens/sacredspace-tokens.css` (fonte, non
+  importato), `favicon/favicon.svg`, `fonts/web/*.woff2` (Jost 300/400/500/700, EB Garamond 400/500/400 corsivo)
+  con `OFL-Jost.txt` e `OFL-EBGaramond.txt`, e da `logo/svg/`: simbolo piccolo, logo orizzontale, le loro versioni
+  inverse e l'orizzontale animato (normale e inverso).
+
+I valori stanno in `src/themes/themes.css`; la logica (risoluzione, variante) in `src/themes/theme.ts`; loghi,
+schede, selettori e cornici in `src/themes/ThemeUI.tsx`; i template in `src/themes/templates.ts`. Le regole di
+template usano `@scope (…) to ([data-look])`: si fermano al primo contenitore con un tema suo, così un progetto
+SacredSpace dentro un'app TeamSystem non eredita le maiuscole TeamSystem. Il marchio SacredSpace e i loghi non sono
+coperti dalla OFL; il marchio TeamSystem è di TeamSystem.
+
 ## Cosa provare
 
-- **Impostazioni**: dove sta il terminale (nella chat o nella barra) e il tema (Auto, Chiaro, Scuro).
+- **Impostazioni**: il tema dell'app (cinque schede dal vivo, vedi «Temi»), dove sta il terminale (nella chat o nella barra).
 - **Chat**: Invio invia, ⇧Invio va a capo. La risposta arriva a pezzi, simulata.
   Sali a leggere durante lo streaming: non ti riporta giù, compare «Vai in fondo».
   La prima risposta della chat «Bozze del manifesto lorem» ha la riga «3 strumenti usati».
@@ -500,4 +587,11 @@ L'albero della scheda File (barra 2) ha la stessa tastiera; le cartelle aperte s
 - La barra 1 non si riordina e i progetti non si rinominano. Il terminale è uno solo per progetto.
 - Con la seconda barra chiusa, le schede di progetti e bot non sono raggiungibili (File con ⌘P o dalla vista File,
   Chat e Lavori dalle Attenzioni o riaprendo con ⌘B).
-
+- Temi: Roboto non è incluso (il design system TeamSystem non distribuisce file e la guida lo carica da Google
+  Fonts, che qui non si usa): senza Roboto installato si vede Helvetica Neue, come prevede la guida. Il template
+  arriva fin dove arrivano le variabili e alcune regole mirate: dimensioni in px scritte nei componenti restano
+  quelle, e qualche raggio arbitrario (`rounded-[…]`) in TeamSystem resta Cortex. Il tema del progetto non si
+  applica a ⌘P, al foglio «Nuovo bot» né ai popover che si aprono dalla barra 1. Le schede di anteprima dei temi
+  sono disegni semplificati, non schermate. La variante chiara/scura è globale: un progetto non può essere
+  «TeamSystem scuro» con l'app «TeamSystem chiaro». Il tema per progetto e la nota da template si perdono
+  ricaricando, come tutto il resto. Supporto `@scope`: browser recenti (Safari 17.4, Chrome 118, Firefox 146).

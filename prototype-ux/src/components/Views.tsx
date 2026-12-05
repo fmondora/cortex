@@ -21,6 +21,7 @@ import { loudness, useStore, type Attention, type AttentionKind } from '../store
 import { Markdown } from './Markdown'
 import { TerminalMock } from './TerminalMock'
 import { Collapse, PageHeader, RunningDot, Segmented } from './ui'
+import { TemplateFrame, useThemeFor } from '../themes/ThemeUI'
 
 /* ---------- Nota (un file .md) ---------- */
 
@@ -28,7 +29,10 @@ import { Collapse, PageHeader, RunningDot, Segmented } from './ui'
 export function NoteView({ noteId, left, actions }: { noteId: string; left?: ReactNode; actions?: ReactNode }) {
   const s = useStore()
   const note = s.notes.find((n) => n.id === noteId)
-  const [mode, setMode] = useState<'read' | 'edit'>('read')
+  // Una nota appena nata da template si apre già in Modifica.
+  const [mode, setMode] = useState<'read' | 'edit'>(() => (s.freshNote === noteId ? 'edit' : 'read'))
+  const r = useThemeFor(note?.project)
+  const bot = note ? s.bots.find((b) => D.botKey(b.id) === note.project) : undefined
   const taRef = useRef<HTMLTextAreaElement>(null)
 
   useLayoutEffect(() => {
@@ -66,10 +70,12 @@ export function NoteView({ noteId, left, actions }: { noteId: string; left?: Rea
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <article className="mx-auto w-full max-w-[720px] px-8 pt-10 pb-24">
+        <article>
+          <TemplateFrame template={note.template} mode={r.mode} space={bot?.name ?? note.project} title={note.title}>
           {mode === 'read' ? (
-            <div className="md view-enter text-[17px]">
-              <Markdown text={note.body} />
+            <div className="md md-note view-enter">
+              {/* Nella copertina il titolo sta sulla lastra: qui non si ripete. */}
+              <Markdown text={note.template === 'ts-copertina' ? note.body.replace(/^#\s+.*\n+/, '') : note.body} />
             </div>
           ) : (
             <textarea
@@ -81,6 +87,7 @@ export function NoteView({ noteId, left, actions }: { noteId: string; left?: Rea
               className="view-enter block w-full resize-none overflow-hidden bg-transparent font-mono text-[15px] leading-[1.8] focus:outline-none"
             />
           )}
+          </TemplateFrame>
         </article>
       </div>
     </div>

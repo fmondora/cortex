@@ -4,8 +4,11 @@ import * as A from './agentic'
 import { memoryPool, ruleDiff, timeLabel, withName, type BotDraft } from './bots'
 import { recentSeed } from './files'
 import { botNotes, DEFAULT_LIMIT, fleet, GROUP_LOOK, limitsSeed, logPath, queueSeed, seedAttentions, slugify } from './fleet'
+import { resolveTheme, type ThemeId, type Variant } from './themes/theme'
+import { templateById } from './themes/templates'
+import ssFavicon from './themes/sacredspace/favicon.svg'
 
-export type Theme = 'system' | 'light' | 'dark'
+export type Theme = ThemeId
 export type TerminalMode = 'tab' | 'sidebar'
 /** «Una colonna»: la sidebar unica di prima. «Due colonne»: barra stretta + barra contestuale. */
 export type Layout = 'one' | 'two'
@@ -81,6 +84,17 @@ interface Store {
   openProject(id: string): void
   setTerminalMode(m: TerminalMode): void
   setTheme(t: Theme): void
+  /** La variante chiara/scura di TeamSystem e SacredSpace. */
+  themeVariant: Variant
+  setThemeVariant(v: Variant): void
+  /** Il tema per progetto o per cartella bot (`bot:<id>`). Assente: come l'app. */
+  themeOf: Record<string, Theme>
+  setThemeOf(key: string, t: Theme | undefined): void
+  prefersDark: boolean
+  /** «Nuova nota da template»: crea la nota e la apre nell'editor. */
+  newNoteFromTemplate(project: string, templateId: string): void
+  /** La nota appena creata da template: si apre in Modifica. */
+  freshNote: string | null
   setLayout(l: Layout): void
   toggleSide2(open?: boolean): void
   /** Un progetto nuovo: nessun bot può agire su di lui finché non lo spunti. */
@@ -207,6 +221,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ cortex: true, gittana: false, finance: false })
   const [terminalMode, setTerminalModeRaw] = useState<TerminalMode>('tab')
   const [theme, setTheme] = useState<Theme>('system')
+  const [themeVariant, setThemeVariant] = useState<Variant>('auto')
+  const [themeOf, setThemeOfState] = useState<Record<string, Theme>>({})
+  const [freshNote, setFreshNote] = useState<string | null>(null)
+  const [prefersDark, setPrefersDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
   const [recentFiles, setRecentFiles] = useState<Record<string, string[]>>(recentSeed)
   const [projects, setProjects] = useState<Project[]>(D.projects)
   const [layout, setLayout] = useState<Layout>('two')
@@ -237,12 +255,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const memSeq = useRef<Record<string, number>>({})
   const queueRef = useRef(queue)
   queueRef.current = queue
+  const notesRef = useRef(notes)
+  notesRef.current = notes
 
   useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const on = () => setPrefersDark(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+
+  // La radice prende il tema globale: barra 1, popover, ⌘P e tutto ciò che non ha un tema suo.
+  useEffect(() => {
     const el = document.documentElement
-    if (theme === 'system') delete el.dataset.theme
-    else el.dataset.theme = theme
-  }, [theme])
+    const r = resolveTheme(theme, themeVariant, prefersDark)
+    el.dataset.look = r.look
+    el.dataset.mode = r.mode
+    // Con SacredSpace anche la favicon è la sua.
+    let icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (r.look === 'sacredspace') {
+      if (!icon) {
+        icon = document.createElement('link')
+        icon.rel = 'icon'
+        icon.type = 'image/svg+xml'
+        document.head.appendChild(icon)
+      }
+      icon.href = ssFavicon
+    } else icon?.remove()
+  }, [theme, themeVariant, prefersDark])
+
+  const setThemeOf = useCallback((key: string, t: Theme | undefined) => {
+    setThemeOfState((all) => {
+      const next = { ...all }
+      if (t) next[key] = t
+      else delete next[key]
+      return next
+    })
+  }, [])
 
   const go = useCallback(
     (v: D.View) => {
@@ -333,6 +382,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }),
     )
   }, [])
+
+  const newNoteFromTemplate = useCallback(
+    (project: string, templateId: string) => {
+      const tpl = templateById(templateId)
+      if (!tpl) return
+      const taken = new Set(notesRef.current.filter((n) => n.project === project).map((n) => n.path))
+      let path = `note/${tpl.slug}.md`
+      for (let i = 2; taken.has(path); i++) path = `note/${tpl.slug}-${i}.md`
+      const bot = botsRef.current.find((b) => D.botKey(b.id) === project)
+      const space = bot ? bot.name : (projectsRef.current.find((p) => p.id === project)?.name ?? project)
+      const today = new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })
+      const body = tpl.body(space, today)
+      const id = uid(`${project}-nota`)
+      setNotes((ns) => [...ns, { id, project, path, title: /^#\s+(.+)$/m.exec(body)?.[1] ?? tpl.name, body, template: tpl.id }])
+      setFreshNote(id)
+      setExpanded((e) => ({ ...e, [project]: true }))
+      setView({ kind: 'file', project, path })
+      setRecentFiles((r) => ({ ...r, [project]: [path, ...(r[project] ?? []).filter((x) => x !== path)].slice(0, RECENT_FILES) }))
+    },
+    [],
+  )
 
   const setJobStatus = useCallback((id: string, s: D.JobStatus) => {
     setJobs((js) => js.map((j) => (j.id === id ? { ...j, status: s } : j)))
@@ -986,6 +1056,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openProject,
       setTerminalMode,
       setTheme,
+      themeVariant,
+      setThemeVariant,
+      themeOf,
+      setThemeOf,
+      prefersDark,
+      newNoteFromTemplate,
+      freshNote,
       appendMessage,
       newChat,
       touchChat,
@@ -1026,6 +1103,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateNote, setJobStatus, updateBot, toggleBotProject, runBot, resolveAttention, newBotOpen, openNewBot, createBot,
       duplicateBot, setPaused, setArchived, deleteBot, simulateMemory, resolveMemory, applySoulRule, setCard,
       runs, stopRun, ackRun, installed, setPlugin, agentRaw, setAgentRaw, pipeDecisions, decideGate, answerQuestion, extraPipelines, acceptPipeline,
+      themeVariant, themeOf, setThemeOf, prefersDark, newNoteFromTemplate, freshNote,
     ],
   )
 

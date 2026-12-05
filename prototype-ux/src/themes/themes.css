@@ -1,0 +1,398 @@
+/*
+ * I temi del prototipo. Un tema è una coppia di attributi su un elemento qualsiasi:
+ *   data-look="cortex | teamsystem | sacredspace"   data-mode="light | dark"
+ * La radice prende il tema globale; il riquadro principale e la barra 2 quello della cosa aperta.
+ * Le variabili (--bg, --fg, --accent…) sono le stesse per tutti: cambia il valore, non i componenti.
+ * Il «template» di ogni tema (caratteri, raggi, spazi, misura di lettura, maiuscole) sta sotto i colori.
+ *
+ * Fonti dei valori:
+ *   TeamSystem  → teamsystem/teamsystem-tokens.css (copia) e Cortex/Resources/Themes/theme-teamsystem.json
+ *   SacredSpace → sacredspace/sacredspace-tokens.css (copia)
+ */
+
+/* ---------- SacredSpace: Jost ed EB Garamond in locale (OFL, licenze in sacredspace/fonts/) ---------- */
+@font-face { font-family: "Jost"; src: url("./sacredspace/fonts/Jost-Light-latin.woff2") format("woff2"); font-weight: 300; font-style: normal; font-display: swap; }
+@font-face { font-family: "Jost"; src: url("./sacredspace/fonts/Jost-Regular-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Jost"; src: url("./sacredspace/fonts/Jost-Medium-latin.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Jost"; src: url("./sacredspace/fonts/Jost-Bold-latin.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "EB Garamond"; src: url("./sacredspace/fonts/EBGaramond-Regular-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "EB Garamond"; src: url("./sacredspace/fonts/EBGaramond-Medium-latin.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "EB Garamond"; src: url("./sacredspace/fonts/EBGaramond-Italic-latin.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+
+/* ---------- Valori comuni (Cortex chiaro): anche prima che React metta gli attributi ---------- */
+:root,
+[data-look="cortex"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #fbfaf8;
+  --side: #f4f2ee;
+  --panel: #ffffff;
+  --bubble: #efece6;
+  --fg: #1f1d1a;
+  --muted: #67625a;
+  --line: #e5e1d9;
+  --hover: rgb(0 0 0 / 0.045);
+  --active: rgb(0 0 0 / 0.08);
+  --accent: #5250cc;
+  --on-accent: #ffffff;
+  --ring: #6d6bf0;
+  --run: #1f9d63;
+  --add-bg: rgb(34 160 90 / 0.1);
+  --add-fg: #17603a;
+  --del-bg: rgb(220 60 60 / 0.09);
+  --del-fg: #9b2424;
+  --term-bg: #f1efea;
+  --tok-num: #a3561b;
+  --tok-type: #2a6f97;
+}
+
+[data-look="cortex"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #1a1918;
+  --side: #141312;
+  --panel: #232120;
+  --bubble: #2b2927;
+  --fg: #ecebe7;
+  --muted: #a7a298;
+  --line: #2f2d2a;
+  --hover: rgb(255 255 255 / 0.05);
+  --active: rgb(255 255 255 / 0.09);
+  --accent: #9b9afc;
+  --on-accent: #16151f;
+  --ring: #a5a4ff;
+  --run: #4ad08c;
+  --add-bg: rgb(60 200 120 / 0.12);
+  --add-fg: #8fe3b4;
+  --del-bg: rgb(240 90 90 / 0.12);
+  --del-fg: #f6a9a9;
+  --term-bg: #121110;
+  --tok-num: #f0b27a;
+  --tok-type: #8cc8ea;
+}
+
+/* Template Cortex: caratteri di sistema, angoli morbidi, misura 720 px. */
+:root,
+[data-look="cortex"] {
+  --ui-font: system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --display-font: var(--ui-font);
+  --text-font: var(--ui-font);
+  --mono-font: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --read: 720px;
+  --md-size: 16px;
+  --md-leading: 1.75;
+  --stroke: 1px;
+  /* I valori di Tailwind, ripetuti: un riquadro Cortex dentro una radice di un altro tema torna a questi. */
+  --spacing: 0.25rem;
+  --radius-xs: 0.125rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.5rem;
+  --tracking-tight: -0.025em;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --bot-indigo: light-dark(#5250cc, #a5a4ff);
+  --bot-teal: light-dark(#0f766e, #5fd8c8);
+  --bot-amber: light-dark(#b45309, #f5c062);
+  --bot-pink: light-dark(#be185d, #f5a3cb);
+  --bot-green: light-dark(#15803d, #86e0a6);
+  --bot-slate: light-dark(#57534e, #d0ccc6);
+}
+
+/* ---------- TeamSystem ---------- */
+/* Colori: teamsystem-tokens.css. Accento come theme-teamsystem.json (brand-600 / accent-cyan-light). */
+[data-look="teamsystem"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #ffffff;              /* surface */
+  --side: #f1f5f9;            /* surface-muted */
+  --panel: #ffffff;           /* surface */
+  --bubble: #e8f4fc;          /* tint-blue-soft */
+  --fg: #282a36;              /* ink */
+  --muted: #6b6f76;           /* ink-3 */
+  --line: #d9dce1;            /* rule */
+  --hover: rgb(18 68 139 / 0.06);
+  --active: #cfe8fa;          /* tint-blue */
+  --accent: #3065ab;          /* brand-600 */
+  --on-accent: #ffffff;       /* on-brand */
+  --ring: #0a9cd8;            /* accent-cyan */
+  --run: #00b050;             /* status-good */
+  --add-bg: rgb(0 176 80 / 0.1);
+  --add-fg: #006b31;
+  --del-bg: #fbe9f2;          /* tint-magenta */
+  --del-fg: #bc0d6d;          /* accent-magenta */
+  --term-bg: #f6f6f6;         /* surface-sunken */
+  --tok-num: #bc0d6d;
+  --tok-type: #1462ad;        /* text-accent */
+  --text-accent: #1462ad;
+  --brand: #12448b;           /* brand-800 */
+  --brand-ink: #0d2b6b;       /* brand-900 */
+  --amber: #f8ad3e;
+  --on-amber: #282a36;
+  --shadow-card: 0 1px 2px rgba(40, 42, 54, 0.06), 0 2px 8px rgba(40, 42, 54, 0.06);
+}
+
+[data-look="teamsystem"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #14161e;
+  --side: #1c1f29;
+  --panel: #1c1f29;
+  --bubble: #111e2c;
+  --fg: #edeff3;
+  --muted: #98a1b0;
+  --line: #2e3340;
+  --hover: rgb(126 196 238 / 0.07);
+  --active: #17304a;
+  --accent: #63bbe8;          /* accent-cyan-light, come il JSON Swift */
+  --on-accent: #0d2b6b;
+  --ring: #63bbe8;
+  --run: #00b050;
+  --add-bg: rgb(0 176 80 / 0.14);
+  --add-fg: #92d050;
+  --del-bg: #3a1229;
+  --del-fg: #f38ab9;
+  --term-bg: #0f1117;
+  --tok-num: #ee7054;
+  --tok-type: #7ec4ee;
+  --text-accent: #7ec4ee;
+  --brand: #12448b;
+  --brand-ink: #0d2b6b;
+  --amber: #f8ad3e;
+  --on-amber: #282a36;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* Template TeamSystem: Roboto (o Helvetica Neue, metricamente vicina), titoli 700, raggi xs 3 · sm 6 · md 10 · lg 16. */
+[data-look="teamsystem"] {
+  --ui-font: Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --display-font: var(--ui-font);
+  --text-font: var(--ui-font);
+  --mono-font: "Roboto Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --read: 760px;
+  --md-size: 16px;
+  --md-leading: 1.5;          /* screen-body 16/24 */
+  --stroke: 1px;
+  --spacing: 0.25rem;         /* 4 · 8 · 12 · 16 … come il JSON Swift */
+  --radius-xs: 3px;
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 10px;
+  --radius-2xl: 10px;
+  --radius-3xl: 16px;
+  --tracking-tight: 0;
+  --font-weight-semibold: 700;
+  --font-weight-medium: 500;
+  --bot-indigo: light-dark(#3065ab, #63bbe8);
+  --bot-teal: light-dark(#0a7fb0, #63bbe8);
+  --bot-amber: light-dark(#a56300, #f8ad3e);
+  --bot-pink: light-dark(#bc0d6d, #f38ab9);
+  --bot-green: light-dark(#007a37, #92d050);
+  --bot-slate: light-dark(#454545, #c4c9d4);
+}
+
+/* Regole di template TeamSystem: valgono fino al prossimo contenitore con un tema suo. */
+@scope ([data-look="teamsystem"]) to ([data-look]) {
+/* La barra 1 in TeamSystem è una «kicker tab» lunga: brand-900 con testo on-brand. */
+.rail {
+  --side: #0d2b6b;
+  --fg: #ffffff;
+  --muted: #b8c7e3;
+  --line: rgb(255 255 255 / 0.14);
+  --hover: rgb(255 255 255 / 0.09);
+  --active: rgb(255 255 255 / 0.18);
+  --accent: #ffffff;
+  --on-accent: #0d2b6b;
+  --panel: #12448b;
+  color: var(--fg);
+  --bot-indigo: #cfe8fa;
+  --bot-teal: #63bbe8;
+  --bot-amber: #f8ad3e;
+  --bot-pink: #f7a8c9;
+  --bot-green: #92d050;
+  --bot-slate: #e8f4fc;
+}
+/* …ma il pannello Impostazioni che si apre dalla barra torna ai colori del tema. */
+:scope[data-mode="light"] .rail [role="dialog"] { --panel: #ffffff; --fg: #282a36; --muted: #6b6f76; --line: #d9dce1; --hover: rgb(18 68 139 / 0.06); --active: #cfe8fa; --accent: #3065ab; --on-accent: #ffffff; --text-accent: #1462ad; }
+:scope[data-mode="dark"] .rail [role="dialog"] { --panel: #1c1f29; --fg: #edeff3; --muted: #98a1b0; --line: #2e3340; --hover: rgb(126 196 238 / 0.07); --active: #17304a; --accent: #63bbe8; --on-accent: #0d2b6b; --text-accent: #7ec4ee; }
+.rail [role="dialog"] { color: var(--fg); }
+
+:is(h1, h2, h3) { font-weight: 700; letter-spacing: 0; }
+/* Eyebrow: l'unico maiuscolo ammesso, 0,08em, 700. */
+.uppercase { letter-spacing: 0.08em; font-weight: 700; }
+/* Piatto: niente ombre decorative, solo shadow-card dove una superficie si sovrappone. */
+[class*="shadow"] { box-shadow: var(--shadow-card); }
+.rounded-\[22px\], .rounded-\[26px\] { border-radius: 16px; }
+.view-enter { animation-duration: 140ms; }
+/* Il testo blu a misura di corpo è text-accent, mai il ciano. */
+.text-accent { color: var(--text-accent); }
+.rail .text-accent { color: var(--accent); }
+.md h1 { font-size: 32px; line-height: 38px; letter-spacing: 0; }
+.md h2 { font-size: 24px; line-height: 30px; }
+.md h3 { font-size: 18px; line-height: 24px; }
+.md blockquote { border-left: 0; padding: 12px 16px; border-radius: 16px; background: var(--active); color: var(--fg); }
+.md pre { border-radius: 10px; }
+.md code { border-radius: 3px; }
+}
+
+/* La striscia di marca: otto bande di larghezza diversa, mai ridistribuite. 8 px sul web. */
+.ts-brand-stripe {
+  height: 8px;
+  flex: none;
+  background-image: linear-gradient(90deg,
+    #63bbe8 0 9.6%, #0a9cd8 9.6% 23.5%, #3065ab 23.5% 37.35%,
+    #12448b 37.35% 50.5%, #bc0d6d 50.5% 65.1%, #e63076 65.1% 78.65%,
+    #ee7054 78.65% 90.7%, #f8ad3e 90.7% 100%);
+}
+
+/* ---------- SacredSpace ---------- */
+/* Inchiostro e carta, più tre neutri. Il tema inverso del sistema è la variante scura. */
+[data-look="sacredspace"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #ffffff;              /* paper */
+  --side: #f2f2f2;            /* mist */
+  --panel: #ffffff;
+  --bubble: #f2f2f2;          /* mist */
+  --fg: #000000;              /* ink */
+  --muted: #6b6b6b;           /* stone, 5,3:1 su carta */
+  --line: #d9d9d9;            /* ash */
+  --hover: rgb(0 0 0 / 0.05);
+  --active: #d9d9d9;
+  --accent: #000000;          /* l'inchiostro è l'accento */
+  --on-accent: #ffffff;
+  --ring: #000000;
+  --run: #000000;
+  --add-bg: #f2f2f2;
+  --add-fg: #000000;
+  --del-bg: #ffffff;
+  --del-fg: #6b6b6b;
+  --term-bg: #f2f2f2;
+  --tok-num: #6b6b6b;
+  --tok-type: #000000;
+}
+
+[data-look="sacredspace"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --side: #141414;
+  --panel: #000000;
+  --bubble: #141414;
+  --fg: #ffffff;
+  --muted: #a8a8a8;           /* 8,8:1 su nero */
+  --line: #3a3a3a;
+  --hover: rgb(255 255 255 / 0.07);
+  --active: #3a3a3a;
+  --accent: #ffffff;
+  --on-accent: #000000;
+  --ring: #ffffff;
+  --run: #ffffff;
+  --add-bg: #141414;
+  --add-fg: #ffffff;
+  --del-bg: #000000;
+  --del-fg: #a8a8a8;
+  --term-bg: #141414;
+  --tok-num: #a8a8a8;
+  --tok-type: #ffffff;
+}
+
+/* Template SacredSpace: Jost per interfaccia e titoli, EB Garamond per i testi lunghi, misura 62ch, griglia da 8. */
+[data-look="sacredspace"] {
+  --ui-font: "Jost", "Futura", "Century Gothic", "Avenir Next", sans-serif;
+  --display-font: var(--ui-font);
+  --text-font: "EB Garamond", "Garamond", "Georgia", serif;
+  --mono-font: ui-monospace, Menlo, Consolas, monospace;
+  --read: calc(62ch + 4rem);
+  --md-size: 1.2rem;
+  --md-leading: 1.6;
+  --stroke: 2px;
+  --spacing: 0.265rem;
+  --tracking-tight: 0.005em;
+  --font-weight-semibold: 500;
+  --ss-ease: cubic-bezier(0.2, 0, 0, 1);
+  /* Nessun colore acceso nemmeno per i bot: gradi d'inchiostro. Le icone li distinguono. */
+  --bot-indigo: light-dark(#000000, #ffffff);
+  --bot-teal: light-dark(#3a3a3a, #d9d9d9);
+  --bot-amber: light-dark(#6b6b6b, #a8a8a8);
+  --bot-pink: light-dark(#000000, #ffffff);
+  --bot-green: light-dark(#3a3a3a, #d9d9d9);
+  --bot-slate: light-dark(#6b6b6b, #a8a8a8);
+}
+
+/* Angoli vivi, sempre. Solo il punto resta tondo. In @layer base perché vinca anche sui `!rounded-*`. */
+@layer base {
+  @scope ([data-look="sacredspace"]) to ([data-look]) {
+    :scope, *, *::before, *::after { border-radius: 0 !important; }
+    .rounded-full:is(.size-1, .size-1\.5, .size-2), .ss-dot,
+    :is(button[aria-current="page"], [role="treeitem"][aria-selected="true"])::before { border-radius: 50% !important; }
+  }
+}
+
+@scope ([data-look="sacredspace"]) to ([data-look]) {
+/* Titoli grandi in Jost 300; i titoletti dell'interfaccia restano 500. */
+h1 { font-family: var(--display-font); font-weight: 300; letter-spacing: 0.01em; }
+:is(h2, h3) { font-family: var(--display-font); }
+/* Il tutto maiuscolo non fa parte del sistema: le etichette tornano in minuscolo con l'iniziale. */
+.uppercase { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; }
+.rail .uppercase { font-size: 11px; }
+/* Niente ombre: si separa con lo spazio e con il filetto. */
+[class*="shadow"] { box-shadow: none; }
+[role="dialog"] { border: var(--stroke) solid var(--fg); }
+/* Il fuoco: 3 px d'inchiostro, staccato di 3 px. */
+:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+/* Il punto dice dove sei: lo stato non dipende dal solo colore. */
+:is(button[aria-current="page"], [role="treeitem"][aria-selected="true"]):not(.rail *) { position: relative; }
+:is(button[aria-current="page"], [role="treeitem"][aria-selected="true"]):not(.rail *)::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* Pulsanti pieni e campi: tratto da 2 px d'inchiostro. */
+button.bg-accent { outline: var(--stroke) solid var(--accent); outline-offset: -2px; }
+label.border, .border:has(> textarea, > input, > div > textarea) { border-width: var(--stroke); border-color: var(--fg); }
+/* I controlli segmentati: filetto, e la scelta in negativo. Le schede dei temi hanno la loro spunta. */
+.inline-flex[role="radiogroup"] { outline: 1px solid var(--line); outline-offset: -1px; background: transparent; }
+.inline-flex[role="radiogroup"] > [role="radio"][aria-checked="true"] { background: var(--fg); color: var(--bg); }
+/* L'interruttore: posizione e riempimento, non solo colore. */
+[role="switch"] { border: var(--stroke) solid var(--fg); background: var(--bg); }
+[role="switch"][aria-checked="true"] { background: var(--fg); }
+[role="switch"] > span { background: var(--fg); top: 1px; left: 1px; width: 16px; height: 16px; }
+[role="switch"][aria-checked="true"] > span { background: var(--bg); }
+.bg-white { background: var(--bg); }
+/* Il bianco fisso su fondi d'inchiostro o di pietra: nel tema inverso diventa carta nera. */
+.text-white { color: var(--bg); }
+/* Il movimento: un'unità da 200 ms, solo dissolvenza, nessuna animazione decorativa. */
+.view-enter, .fade-in, .item-enter { animation: ss-fade 200ms cubic-bezier(0.2, 0, 0, 1) both; }
+.pulse-soft { animation-duration: 2.4s; }
+/* Codice: grassetto al posto dei colori. */
+.tok-kw, .md .kw { font-weight: 600; }
+.md h1 { font-size: 2.441rem; line-height: 1.1; font-weight: 300; }
+.md h2 { font-size: 1.563rem; line-height: 1.2; font-weight: 300; }
+.md h3 { font-size: 1.25rem; font-weight: 500; }
+.md strong { font-weight: 500; }
+.md li::marker { color: var(--fg); }
+.md blockquote { border-left: var(--stroke) solid var(--fg); color: var(--fg); font-style: italic; }
+.md pre { border: 0; background: var(--term-bg); }
+.md code { background: var(--term-bg); }
+.md :is(p, li, blockquote) { max-width: 62ch; }
+}
+@keyframes ss-fade { from { opacity: 0; } }
+
+/* ---------- Ogni contenitore con un tema prende subito testo e carattere del tema ---------- */
+[data-look] {
+  color: var(--fg);
+  font-family: var(--ui-font);
+}
+
+/* Il testo lungo (chat e note) usa il carattere da lettura del tema e la sua misura. */
+.md {
+  font-family: var(--text-font);
+}
+.md :is(h1, h2, h3) {
+  font-family: var(--display-font);
+}

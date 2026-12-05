@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Activity, Archive, Bell, ChevronRight, FolderTree, LayoutGrid, Pause, Plus, Settings, SquareTerminal, Workflow } from 'lucide-react'
 import * as D from '../data'
-import { projectOf, splitChats, useRailBots, useStore, type Layout, type TerminalMode, type Theme } from '../store'
+import { projectOf, splitChats, useRailBots, useStore, type Layout, type TerminalMode } from '../store'
 import { useLiveCount } from './Agentic'
 import { BotGlyph } from './Bots'
 import { Collapse, RunningDot, Segmented } from './ui'
+import { SacredSpaceLogo, TeamSystemLogo, ThemeGallery, useAppTheme } from '../themes/ThemeUI'
 
 const sameView = (a: D.View, b: D.View) => JSON.stringify({ ...a, tab: undefined }) === JSON.stringify({ ...b, tab: undefined })
 
@@ -13,12 +14,26 @@ export function Sidebar() {
   const n = s.loudCount
   const { list, busy, calling } = useRailBots()
   const live = useLiveCount()
+  const app = useAppTheme()
   return (
     <aside aria-label="Navigazione" className="flex w-[288px] shrink-0 flex-col border-r border-line bg-side">
-      <div className="flex items-baseline justify-between px-6 pt-5 pb-4">
-        <span className="text-[15px] font-semibold tracking-tight">Cortex</span>
-        <span className="text-[12px] text-muted">prototipo · dati finti</span>
-      </div>
+      {app.look === 'sacredspace' ? (
+        // Orizzontale, con l'ingresso animato una volta: c'è spazio, e il file supera la misura minima.
+        <div className="px-6 pt-6 pb-4">
+          <SacredSpaceLogo key={app.mode} mode={app.mode} side={25} animate />
+          <p className="mt-4 text-[12.5px] text-muted">Cortex · prototipo, dati finti</p>
+        </div>
+      ) : app.look === 'teamsystem' ? (
+        <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-4">
+          <TeamSystemLogo className="h-[18px] w-auto text-fg" />
+          <span className="text-[12px] text-muted">Cortex · dati finti</span>
+        </div>
+      ) : (
+        <div className="flex items-baseline justify-between px-6 pt-5 pb-4">
+          <span className="text-[15px] font-semibold tracking-tight">Cortex</span>
+          <span className="text-[12px] text-muted">prototipo · dati finti</span>
+        </div>
+      )}
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
         <button
@@ -84,7 +99,7 @@ export function Sidebar() {
       </nav>
 
       <div className="border-t border-line px-5 pt-4 pb-5">
-        <SettingsPanel />
+        <SettingsPanel compact />
       </div>
     </aside>
   )
@@ -158,10 +173,14 @@ function BotTree({ bot, busy, calling }: { bot: D.Bot; busy: boolean; calling: b
 }
 
 /** Le impostazioni: in fondo alla sidebar unica, o nel pannello di Impostazioni della barra stretta. */
-export function SettingsPanel() {
+export function SettingsPanel({ compact }: { compact?: boolean }) {
   const s = useStore()
   return (
     <div className="space-y-4">
+      <div>
+        <p className="mb-2 text-[12.5px] text-muted">Tema dell'app</p>
+        <ThemeGallery compact={compact} />
+      </div>
       <SettingRow label="Layout">
         <Segmented<Layout>
           label="Layout"
@@ -183,19 +202,6 @@ export function SettingsPanel() {
           options={[
             { value: 'tab', label: 'Nella chat' },
             { value: 'sidebar', label: 'Nella barra' },
-          ]}
-        />
-      </SettingRow>
-      <SettingRow label="Tema">
-        <Segmented<Theme>
-          label="Tema"
-          size="sm"
-          value={s.theme}
-          onChange={s.setTheme}
-          options={[
-            { value: 'system', label: 'Auto' },
-            { value: 'light', label: 'Chiaro' },
-            { value: 'dark', label: 'Scuro' },
           ]}
         />
       </SettingRow>

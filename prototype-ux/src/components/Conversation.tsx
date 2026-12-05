@@ -139,7 +139,7 @@ export function Conversation({
   if (list.length === 0 && !stream) {
     return (
       <div className="flex h-full flex-col items-center justify-center overflow-y-auto px-8 pb-[12vh]">
-        <div className="w-full max-w-[720px]">
+        <div className="w-full max-w-[var(--read)]">
           {intro}
           <h2 className="text-center text-[28px] font-semibold tracking-tight">{emptyTitle ?? 'Di cosa parliamo?'}</h2>
           <p className="mt-3 text-center leading-7 text-muted">
@@ -174,7 +174,7 @@ export function Conversation({
           }
         }}
         className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
-        <div className="mx-auto w-full max-w-[720px] px-8 pt-8 pb-12">
+        <div className="mx-auto w-full max-w-[var(--read)] px-8 pt-8 pb-12">
           {intro}
           <ol className="space-y-9" aria-label="Messaggi">
             {items.map(({ m, streaming, thinking }) => (
@@ -206,7 +206,7 @@ export function Conversation({
         >
           <ArrowDown className="size-3.5" aria-hidden /> Vai in fondo
         </button>
-        <div className="mx-auto max-w-[720px]">
+        <div className="mx-auto max-w-[var(--read)]">
           {composer}
           {footer && <div className="mt-2.5">{footer}</div>}
         </div>

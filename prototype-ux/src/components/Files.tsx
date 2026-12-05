@@ -29,6 +29,7 @@ import { BOTS_ROOT, botIdOf } from '../data'
 import { Collapse, FileIcon, PageHeader } from './ui'
 import { NoteView } from './Views'
 import { ConfigView, FreshFolder, LogFileView, MemoryFileView, SoulFileView, useBot } from './BotSpace'
+import { NewNoteFromTemplate, ThemeOverrideCompact } from '../themes/ThemeUI'
 
 export const QUICK_OPEN_EVENT = 'cortex:quick-open'
 export const openQuickOpen = () => window.dispatchEvent(new Event(QUICK_OPEN_EVENT))
@@ -152,13 +153,16 @@ export function FilesBrowser({ project, dir }: { project: string; dir?: string }
       <PageHeader
         left={<Breadcrumb project={project} path={dir} />}
         right={
-          <button
-            type="button"
-            onClick={openQuickOpen}
-            className="flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
-          >
-            Apri veloce <kbd className="rounded-md bg-hover px-1.5 py-px font-sans text-[11.5px]">⌘P</kbd>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={openQuickOpen}
+              className="flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+            >
+              Apri veloce <kbd className="rounded-md bg-hover px-1.5 py-px font-sans text-[11.5px]">⌘P</kbd>
+            </button>
+            <NewNoteFromTemplate project={project} />
+          </div>
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -175,6 +179,10 @@ export function FilesBrowser({ project, dir }: { project: string; dir?: string }
             </p>
           )}
           {bot && <FreshFolder bot={bot} />}
+          {/* Il tema di questo progetto (o di questa cartella bot), a portata di mano: vale per tutto ciò che si apre qui. */}
+          <div className="mt-4 max-w-[420px] rounded-xl border border-line">
+            <ThemeOverrideCompact target={project} what={bot ? bot.name : project} />
+          </div>
           <FileTree project={project} dir={dir} />
           <p className="mt-8 text-[12.5px] leading-6 text-muted/80">
             ↑↓ per muoversi · → apre la cartella · ← la chiude · Invio apre il file · ⌘P apre veloce

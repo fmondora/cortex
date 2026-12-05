@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import * as D from '../data'
+import { ThemeOverrideGrid } from '../themes/ThemeUI'
 import { DEFAULT_LIMIT, euro, logPath, RUN_COST } from '../fleet'
 import { activeBotIds, loudness, useStore } from '../store'
 import {
@@ -247,7 +248,7 @@ export function SoulFileView({ bot, left, actions }: { bot: D.Bot; left: ReactNo
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <article className="mx-auto w-full max-w-[720px] px-8 pt-8 pb-24">
+        <article className="mx-auto w-full max-w-[var(--read)] px-8 pt-8 pb-24">
           {histOpen && (
             <section aria-label="Cronologia di SOUL.md" className="item-enter mb-10 overflow-hidden rounded-2xl border border-line bg-panel">
               <header className="flex items-center justify-between border-b border-line px-5 py-2.5 text-[13px]">
@@ -326,7 +327,7 @@ export function SoulFileView({ bot, left, actions }: { bot: D.Bot; left: ReactNo
             </p>
           )}
           {mode === 'read' || peek ? (
-            <div key={peek ?? 'now'} className="md view-enter text-[17px]">
+            <div key={peek ?? 'now'} className="md md-note view-enter">
               <Markdown text={shown} />
             </div>
           ) : (
@@ -352,7 +353,7 @@ export function MemoryFileView({ bot, left, actions }: { bot: D.Bot; left: React
     <div className="flex h-full flex-col">
       <PageHeader left={left} right={actions} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <article className="mx-auto w-full max-w-[720px] px-8 pt-8 pb-24">
+        <article className="mx-auto w-full max-w-[var(--read)] px-8 pt-8 pb-24">
           <h1 className="text-[28px] font-semibold tracking-tight">Memoria di {bot.name}</h1>
           <p className="mt-2 mb-8 text-[15px] leading-7 text-muted">
             Quello che ha imparato dai giri. Non è l'anima: sono fatti piccoli, che si possono togliere.
@@ -374,12 +375,12 @@ export function LogFileView({ bot, body, path, left }: { bot: D.Bot; body: strin
     <div className="flex h-full flex-col">
       <PageHeader left={left} right={<RunButton bot={bot} />} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <article className="mx-auto w-full max-w-[720px] px-8 pt-6 pb-24">
+        <article className="mx-auto w-full max-w-[var(--read)] px-8 pt-6 pb-24">
           <p className="mb-6 flex items-center gap-2 text-[13px] text-muted">
             <span className="rounded-full bg-hover px-2.5 py-0.5 text-[12px]">sola lettura</span>
             lo scrive {bot.name} a ogni giro
           </p>
-          <div className="md view-enter text-[16px]">
+          <div className="md view-enter">
             <Markdown text={body} />
           </div>
           {links.length > 0 && (
@@ -493,6 +494,10 @@ export function BotSettingsForm({ bot }: { bot: D.Bot }) {
       <IdleSuggestion bot={bot} />
       <div className="space-y-14">
         <BotActions bot={bot} />
+
+        <Section title="Tema della cartella" hint="Come si vedono la sua chat, i suoi file e le sue Impostazioni. «Come l'app» segue il tema scelto in Impostazioni.">
+          <ThemeOverrideGrid target={D.botKey(bot.id)} />
+        </Section>
 
         <Section title="Quanto può disturbarti" hint="Decide dove finiscono le sue Attenzioni. Non cambia cosa fa: cambia quanto ti interrompe.">
           <NotifyPicker bot={bot} />

@@ -9,6 +9,8 @@ import { BotAgentsTab, SettingsLink, useBot } from './BotSpace'
 import { FileTree, useSpaceName } from './Files'
 import { ChatList, SettingsPanel } from './Sidebar'
 import { AccessCheck, RunningDot, Segmented } from './ui'
+import { themeAttrs } from '../themes/theme'
+import { NewNoteFromTemplate, ThemeMark, ThemeOverrideCompact, useAppTheme, useThemeFor } from '../themes/ThemeUI'
 
 /*
  * Layout «due colonne»: una barra stretta (Attenzioni, progetti, bot, Impostazioni) e una barra
@@ -26,10 +28,17 @@ export function Rail() {
   const [settings, setSettings] = useState(false)
   const { list, busy, calling } = useRailBots()
   const live = useLiveCount()
+  const app = useAppTheme()
 
   return (
-    <aside aria-label="Navigazione" className="relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
+    <aside aria-label="Navigazione" className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
       <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-4 pb-3">
+        {/* Il segno del tema dell'app, discreto: il simbolo, non il lockup (la barra è larga 76 px). */}
+        {app.look !== 'cortex' && (
+          <div className="mb-2 grid h-8 place-items-center" title={app.look === 'teamsystem' ? 'Tema TeamSystem' : 'Tema SacredSpace'}>
+            <ThemeMark r={app} size={20} className={app.look === 'teamsystem' ? 'h-7 w-auto text-fg' : ''} />
+          </div>
+        )}
         <RailButton
           label="Attenzioni"
           short="Attenzioni"
@@ -291,11 +300,13 @@ function SettingsPopover({ onClose }: { onClose(): void }) {
       ref={ref}
       role="dialog"
       aria-label="Impostazioni"
-      className="palette-enter absolute bottom-4 left-full z-40 ml-2 w-[340px] rounded-2xl border border-line bg-panel p-5 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
+      className="palette-enter absolute bottom-4 left-full z-40 ml-2 w-[380px] rounded-2xl border border-line bg-panel p-5 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
     >
       <h2 className="mb-4 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">Impostazioni</h2>
       <SettingsPanel />
-      <p className="mt-4 text-[12px] leading-5 text-muted">⌘B apre e chiude la seconda barra. Tutto resta solo in memoria.</p>
+      <p className="mt-4 text-[12px] leading-5 text-muted">
+        Il tema di un progetto o di un bot si sceglie nella sua barra (riga «Tema») e vale per il riquadro principale. ⌘B apre e chiude la seconda barra. Tutto resta solo in memoria.
+      </p>
     </div>
   )
 }
@@ -309,9 +320,12 @@ export function Side2() {
   const sel = useSelection()
   // Le Attenzioni e «Tutti i bot» non hanno una seconda barra: la lista sta nel riquadro principale.
   const open = s.side2Open && (sel.kind === 'project' || sel.kind === 'bot')
+  // La barra 2 è della cosa aperta: prende il suo tema, come il riquadro principale.
+  const r = useThemeFor(sel.kind === 'project' ? sel.id : sel.kind === 'bot' ? D.botKey(sel.id) : undefined)
   return (
     <div
       inert={!open}
+      {...themeAttrs(r)}
       className={`shrink-0 overflow-hidden border-line bg-side transition-[width] duration-200 ease-out ${open ? 'w-[280px] border-r' : 'w-0'}`}
     >
       <aside aria-label="Barra contestuale" className={`flex h-full w-[280px] flex-col transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0'}`}>
@@ -322,11 +336,14 @@ export function Side2() {
   )
 }
 
-function SideHeader({ title, sub, trailing }: { title: string; sub?: string; trailing?: ReactNode }) {
+function SideHeader({ title, sub, trailing, mark }: { title: string; sub?: string; trailing?: ReactNode; mark?: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-2 px-5 pt-5 pb-3">
       <div className="min-w-0">
-        <h2 className="truncate text-[16px] font-semibold tracking-tight">{title}</h2>
+        <h2 className="flex min-w-0 items-center gap-2 text-[16px] font-semibold tracking-tight">
+          {mark}
+          <span className="truncate">{title}</span>
+        </h2>
         {sub && <p className="truncate text-[12.5px] text-muted">{sub}</p>}
       </div>
       {trailing}
@@ -357,11 +374,13 @@ function SpaceSide({ id }: { id: string }) {
     s.runs.filter((r) => r.status === 'running' && (bot ? r.by.type === 'bot' && r.by.botId === bot.id : r.project === id)).length
   const noteCount = s.notes.filter((n) => n.project === id).length
   const waitsInChat = s.attentions.some((a) => a.target.kind === 'chat' && s.chats.find((c) => c.id === (a.target as { chatId: string }).chatId)?.project === id)
+  const r = useThemeFor(id)
 
   return (
     <>
       <SideHeader
         title={name}
+        mark={r.look !== 'cortex' ? <ThemeMark r={r} size={14} className={r.look === 'teamsystem' ? 'h-4 w-auto shrink-0 text-accent' : 'shrink-0'} /> : undefined}
         sub={
           bot
             ? `${bot.group} · ${bot.archived ? 'archiviato' : bot.paused ? 'in pausa' : running ? 'al lavoro' : modeOf(bot.mode).short}`
@@ -411,6 +430,7 @@ function SpaceSide({ id }: { id: string }) {
                 <span className="flex-1">Vista File a tutta larghezza</span>
                 {!bot && noteCount > 0 && <span className="tabular-nums">{noteCount} note</span>}
               </button>
+              <NewNoteFromTemplate project={id} compact />
             </>
           )}
           {tab === 'agents' && (bot ? <BotAgentsTab bot={bot} /> : <ProjectAgentsTab id={id} />)}
@@ -448,6 +468,7 @@ function ProjectBots({ id }: { id: string }) {
     : []
   return (
     <section aria-label="Bot su questo progetto" className="border-t border-line px-3 pt-2 pb-3">
+      <ThemeOverrideCompact target={id} what={id} />
       <button
         type="button"
         aria-expanded={open}
@@ -538,6 +559,7 @@ function BotProjects({ bot }: { bot: D.Bot }) {
         ))}
       </ul>
       <div className="mt-1 border-t border-line pt-1">
+        <ThemeOverrideCompact target={D.botKey(bot.id)} what={bot.name} />
         <SettingsLink bot={bot} />
       </div>
     </section>

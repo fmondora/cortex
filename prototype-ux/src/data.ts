@@ -7,7 +7,8 @@ export type Message = { id: string; role: 'user' | 'assistant'; text: string; to
 export type Reply = { text: string; tools?: ToolCall[]; card?: SoulCard }
 export type ChatMeta = { id: string; project: string; title: string; lastActive: string }
 /** Una nota è un file `.md` del progetto: `path` la colloca nell'albero dei File. */
-export type Note = { id: string; project: string; path: string; title: string; body: string }
+/** `template`: la nota è nata da «Nuova nota da template» e si mostra nella sua cornice. */
+export type Note = { id: string; project: string; path: string; title: string; body: string; template?: string }
 export type JobStatus = 'running' | 'ready' | 'approved' | 'discarded'
 export type DiffLine = ['ctx' | 'add' | 'del', string]
 export type DiffFile = { path: string; oldStart: number; newStart: number; lines: DiffLine[] }

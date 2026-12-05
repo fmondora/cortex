@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as D from './data'
 import { memoryPool, ruleDiff, timeLabel, withName, type BotDraft } from './bots'
 import { recentSeed } from './files'
+import { botNotes, DEFAULT_LIMIT, fleet, GROUP_LOOK, limitsSeed, logPath, queueSeed, seedAttentions, slugify } from './fleet'
 
 export type Theme = 'system' | 'light' | 'dark'
 export type TerminalMode = 'tab' | 'sidebar'
@@ -20,21 +21,24 @@ export type Attention = {
   target: D.View
   botId?: string
   at?: number
+  urgent?: boolean
 }
 
-/** Proposte, segnalazioni e risultati che arrivano dai bot. */
-type BotAttention = {
-  id: string
-  botId: string
-  project: string
-  kind: 'proposal' | 'signal' | 'result'
-  title: string
-  detail: string
-  at: number
-  draft?: D.JobDraft
-  jobId?: string
-  status: 'open' | 'approved' | 'discarded'
+type BotAttention = D.BotAttention
+
+/**
+ * «Quanto può disturbarti» applicato a un'Attenzione: `loud` sta in cima e conta nel badge;
+ * `quiet` è non urgente di un bot «solo urgenti»; `digest` finisce nel riepilogo giornaliero.
+ */
+export function loudness(a: Attention, bots: D.Bot[]): 'loud' | 'quiet' | 'digest' {
+  const b = a.botId ? bots.find((x) => x.id === a.botId) : undefined
+  if (!b || b.notify === 'all') return 'loud'
+  if (b.notify === 'digest') return 'digest'
+  return a.urgent ? 'loud' : 'quiet'
 }
+
+/** I bot con un Lavoro in corso adesso. */
+export const activeBotIds = (jobs: D.Job[]) => new Set(jobs.filter((j) => j.status === 'running' && j.botId).map((j) => j.botId!))
 
 interface Store {
   chats: D.ChatMeta[]
@@ -47,7 +51,25 @@ interface Store {
   terminalMode: TerminalMode
   theme: Theme
   attentions: Attention[]
+  /** Le Attenzioni che disturbano davvero: quelle che fanno il badge. */
+  loudCount: number
   projects: Project[]
+  /** Per progetto, quanti bot possono lavorare insieme. */
+  limits: Record<string, number>
+  /** Per progetto, i bot in attesa di un posto. */
+  queue: Record<string, D.QueueEntry[]>
+  setLimit(project: string, n: number): void
+  unqueue(project: string, entryId: string): void
+  /** Un bot si apre come un progetto: riprende la sua ultima chat. */
+  openBot(id: string): void
+  togglePin(id: string): void
+  /** «Inattivo da 3 settimane: archiviare?» → Ignora. */
+  dismissIdle(id: string): void
+  /** Una versione nuova di SOUL.md, se è cambiato dall'ultima. */
+  snapshotSoul(botId: string, msg: string): void
+  restoreSoul(botId: string, versionId: string): void
+  /** Il bot appena creato: la sua cartella mostra «Cartella creata». */
+  fresh: string | null
   layout: Layout
   /** La seconda barra (solo con «due colonne»): ⌘B la apre e la chiude. */
   side2Open: boolean
@@ -88,7 +110,7 @@ interface Store {
   resolveAttention(id: string, action: 'approve' | 'discard'): void
 }
 
-export type BotPatch = Partial<Omit<D.Bot, 'id' | 'feed' | 'memory'>>
+export type BotPatch = Partial<Omit<D.Bot, 'id' | 'feed' | 'memory' | 'history'>>
 
 const Ctx = createContext<Store | null>(null)
 
@@ -131,12 +153,33 @@ export function splitChats(chats: D.ChatMeta[], project: string, now = Date.now(
 export const lastChatOf = (chats: D.ChatMeta[], project: string) =>
   chats.filter((c) => c.project === project).sort(byRecent)[0]
 
+/** Ogni Attenzione di partenza ha la sua riga nel registro del bot: così il registro di oggi esiste. */
+function seedState() {
+  const atts = seedAttentions(fleet)
+  const bots = fleet.map((b) => {
+    const mine = atts.filter((a) => a.botId === b.id)
+    if (!mine.length) return b
+    const feed: D.FeedItem[] = mine.map((a) => ({
+      id: `feed-${a.id}`,
+      at: a.at,
+      text: `${a.kind === 'proposal' ? `Su **${a.project}** ti propone un Lavoro` : `Su **${a.project}** ha visto una cosa`}: ${a.detail}`,
+      run: { trigger: 'sveglia', project: a.project, outcome: a.kind === 'proposal' ? 'proposta' : 'segnalazione', ms: 22_000, attId: a.id },
+    }))
+    return { ...b, feed: [...feed, ...b.feed].sort((x, y) => y.at - x.at) }
+  })
+  return { atts, bots }
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const [seed] = useState(seedState)
   const [chats, setChats] = useState(D.chats)
-  const [notes, setNotes] = useState(D.notes)
+  const [notes, setNotes] = useState(() => [...D.notes, ...botNotes])
   const [jobs, setJobs] = useState(D.jobs)
-  const [bots, setBots] = useState(D.bots)
-  const [botAtt, setBotAtt] = useState<BotAttention[]>([])
+  const [bots, setBots] = useState(seed.bots)
+  const [botAtt, setBotAtt] = useState<BotAttention[]>(seed.atts)
+  const [limits, setLimits] = useState(limitsSeed)
+  const [queue, setQueue] = useState(queueSeed)
+  const [fresh, setFresh] = useState<string | null>(null)
   const [messages, setMessages] = useState(D.messages)
   // «L'ultimo posto»: l'ultima chat di cortex.
   const [view, setView] = useState<D.View>(() => ({ kind: 'chat', chatId: lastChatOf(D.chats, 'cortex').id }))
@@ -161,7 +204,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const roundRef = useRef(0)
   const projectsRef = useRef(projects)
   projectsRef.current = projects
+  const jobsRef = useRef(jobs)
+  jobsRef.current = jobs
+  const limitsRef = useRef(limits)
+  limitsRef.current = limits
   const memSeq = useRef<Record<string, number>>({})
+  const queueRef = useRef(queue)
+  queueRef.current = queue
 
   useEffect(() => {
     const el = document.documentElement
@@ -233,6 +282,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [newChat],
   )
 
+  const openBot = useCallback(
+    (id: string) => {
+      openProject(D.botKey(id))
+      setSide2Open(true)
+    },
+    [openProject],
+  )
+
   // Ogni messaggio inviato rinfresca la chat; il primo le dà anche il titolo.
   const touchChat = useCallback((id: string, text: string) => {
     const now = new Date().toISOString()
@@ -267,14 +324,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const openNewBot = useCallback((open: boolean) => setNewBotOpen(open), [])
 
+  /** Uno slug libero tra le cartelle dei bot: `giardiniere`, poi `giardiniere-2`… */
+  const freeSlug = (base: string) => {
+    const taken = new Set(botsRef.current.map((b) => b.id))
+    let id = base
+    for (let i = 2; taken.has(id); i++) id = `${base}-${i}`
+    return id
+  }
+
+  // «Crea bot» crea la cartella: SOUL.md, MEMORY.md vuota, bot.json, le istruzioni del gruppo e il registro.
   const createBot = useCallback((d: BotDraft) => {
-    const id = uid('bot')
     const name = d.name.trim() || 'Senza nome'
+    const id = freeSlug(slugify(name))
+    const soul = withName(d.soul, name)
+    const now = Date.now()
     const bot: D.Bot = {
       id,
       name,
       role: d.role.trim() || 'Un bot nuovo, ancora da raccontare.',
-      soul: withName(d.soul, name),
+      group: d.group,
+      slug: id,
+      soul,
+      history: [{ id: uid('ver'), at: now, msg: 'Creata con «Nuovo bot»', soul }],
+      pinned: true,
+      notify: 'all',
+      budget: { runs: 10, used: 0 },
       mode: d.mode,
       platform: d.platform,
       icon: d.icon,
@@ -283,34 +357,54 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       enabled: { ...d.enabled },
       memory: [],
       memoryMode: d.memoryMode,
-      feed: [{ id: uid('feed'), at: Date.now(), text: 'È nato adesso. Ancora nessun giro.' }],
+      feed: [{ id: uid('feed'), at: now, text: `Cartella creata in \`${D.BOTS_ROOT}/${id}/\`. Ancora nessun giro.` }],
     }
+    const key = D.botKey(id)
     setBots((bs) => [...bs, bot])
-    setMessages((all) => ({ ...all, [`bot:${id}`]: [] }))
+    setNotes((ns) => [
+      ...ns,
+      ...Object.entries(GROUP_LOOK[d.group].istruzioni).map(([file, body]) => ({
+        id: `${id}:${file}`,
+        project: key,
+        path: `istruzioni/${file}`,
+        title: /^#\s+(.+)$/m.exec(body)?.[1] ?? file,
+        body,
+      })),
+    ])
     setNewBotOpen(false)
-    setView({ kind: 'bot', botId: id, tab: 'profile' })
+    setFresh(id)
+    setView({ kind: 'files', project: key })
     setSide2Open(true)
   }, [])
 
-  // Stessa anima, stessi permessi, stessi trigger. La memoria e il registro ripartono vuoti.
+  // Stessa anima, stessi permessi, stesse istruzioni. La memoria, le chat e il registro ripartono vuoti.
   const duplicateBot = useCallback((id: string) => {
     const src = botsRef.current.find((b) => b.id === id)
     if (!src) return
-    const nid = uid('bot')
+    const nid = freeSlug(`${src.id}-copia`)
+    const now = Date.now()
     const copy: D.Bot = {
       ...src,
       id: nid,
+      slug: nid,
       name: `${src.name} (copia)`,
       enabled: { ...src.enabled },
       triggers: { chat: src.triggers.chat, times: src.triggers.times.map((t) => ({ ...t, id: uid('tt') })) },
+      history: [{ id: uid('ver'), at: now, msg: `Copiata da ${src.name}`, soul: src.soul }],
+      budget: { ...src.budget, used: 0 },
       memory: [],
       paused: false,
       archived: false,
-      feed: [{ id: uid('feed'), at: Date.now(), text: `È nato come copia di **${src.name}**. La memoria non si copia.` }],
+      idleDays: undefined,
+      feed: [{ id: uid('feed'), at: now, text: `È nato come copia di **${src.name}**, in \`${D.BOTS_ROOT}/${nid}/\`. La memoria non si copia.` }],
     }
     setBots((bs) => [...bs, copy])
-    setMessages((all) => ({ ...all, [`bot:${nid}`]: [] }))
-    setView({ kind: 'bot', botId: nid, tab: 'profile' })
+    setNotes((ns) => [
+      ...ns,
+      ...ns.filter((n) => n.project === D.botKey(id)).map((n) => ({ ...n, id: `${nid}:${n.path}`, project: D.botKey(nid) })),
+    ])
+    setFresh(nid)
+    setView({ kind: 'files', project: D.botKey(nid) })
   }, [])
 
   const setPaused = useCallback(
@@ -323,21 +417,47 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const setArchived = useCallback(
     (id: string, archived: boolean) => {
-      updateBot(id, { archived })
+      updateBot(id, { archived, ...(archived ? {} : { idleDays: undefined }) })
       addFeed(id, archived ? 'Archiviato: non compare più nella barra e non gira.' : 'Ripristinato dall\'archivio.')
     },
     [updateBot, addFeed],
   )
 
+  // Sparisce la cartella intera: anima, memoria, istruzioni, registro e chat.
   const deleteBot = useCallback((id: string) => {
+    const key = D.botKey(id)
+    const gone = new Set(chatsRef.current.filter((c) => c.project === key).map((c) => c.id))
     setBots((bs) => bs.filter((b) => b.id !== id))
     setBotAtt((as) => as.filter((a) => a.botId !== id))
-    setMessages((all) => {
-      const rest = { ...all }
-      delete rest[`bot:${id}`]
-      return rest
-    })
-    setView((v) => (v.kind === 'bot' && v.botId === id ? { kind: 'attention' } : v))
+    setNotes((ns) => ns.filter((n) => n.project !== key))
+    setChats((cs) => cs.filter((c) => c.project !== key))
+    setQueue((q) => Object.fromEntries(Object.entries(q).map(([p, es]) => [p, es.filter((e) => e.botId !== id)])))
+    setMessages((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !gone.has(k))))
+    setView((v) => (projectOf(v, chatsRef.current, jobsRef.current) === key ? { kind: 'bots' } : v))
+  }, [])
+
+  const togglePin = useCallback((id: string) => setBots((bs) => bs.map((b) => (b.id === id ? { ...b, pinned: !b.pinned } : b))), [])
+  const dismissIdle = useCallback((id: string) => updateBot(id, { idleDismissed: true }), [updateBot])
+
+  const pushVersion = (b: D.Bot, msg: string, soul = b.soul): D.Bot => ({
+    ...b,
+    soul,
+    history: [...b.history, { id: uid('ver'), at: Date.now(), msg, soul }],
+  })
+
+  const snapshotSoul = useCallback((botId: string, msg: string) => {
+    setBots((bs) => bs.map((b) => (b.id === botId && b.history.at(-1)?.soul !== b.soul ? pushVersion(b, msg) : b)))
+  }, [])
+
+  // Ripristinare non cancella niente: la versione vecchia torna come versione nuova, come un revert.
+  const restoreSoul = useCallback((botId: string, versionId: string) => {
+    setBots((bs) =>
+      bs.map((b) => {
+        const v = b.history.find((x) => x.id === versionId)
+        if (b.id !== botId || !v) return b
+        return pushVersion(b, `Ripristinata la versione del ${D.clock(v.at)}: «${v.msg}»`, v.soul)
+      }),
+    )
   }, [])
 
   const simulateMemory = useCallback((id: string) => {
@@ -366,7 +486,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const applySoulRule = useCallback((botId: string, rule: string) => {
-    setBots((bs) => bs.map((b) => (b.id === botId ? { ...b, soul: ruleDiff(b.soul, rule).next } : b)))
+    setBots((bs) => bs.map((b) => (b.id === botId ? pushVersion(b, `Regola dalla chat: «${rule.replace(/\.$/, '')}»`, ruleDiff(b.soul, rule).next) : b)))
   }, [])
 
   const setCard = useCallback((convKey: string, msgId: string, status: D.SoulCard['status']) => {
@@ -384,7 +504,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Il lavoro di un bot gira qualche secondo, poi diventa «da rivedere» con un diff finto.
   // `apply`: con «Accesso completo» il Lavoro si applica da solo, senza passare dalla revisione.
-  const startJob = useCallback((project: string, draft: D.JobDraft, by: string, apply = false) => {
+  const startJob = useCallback((project: string, draft: D.JobDraft, by: string, apply = false, botId?: string) => {
     const id = uid(`${project}-j`)
     setJobs((js) => [
       ...js,
@@ -396,6 +516,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         status: 'running',
         when: 'iniziato adesso',
         by,
+        botId,
         steps: draft.steps.map((label, i) => ({ label, done: i === 0 })),
       },
     ])
@@ -411,7 +532,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return id
   }, [])
 
-  // Un giro fatto a mano: legge gli interruttori così come sono adesso. In pausa non parte.
+  // Il progetto ha un massimo di bot contemporanei: oltre, il bot aspetta in coda. Undefined: è in coda.
+  const launch = useCallback(
+    (project: string, draft: D.JobDraft, bot: D.Bot, apply = false) => {
+      const running = jobsRef.current.filter((j) => j.project === project && j.status === 'running').length
+      if (running >= (limitsRef.current[project] ?? DEFAULT_LIMIT)) {
+        setQueue((q) => ({ ...q, [project]: [...(q[project] ?? []), { id: uid('q'), botId: bot.id, draft, apply, at: Date.now() }] }))
+        return undefined
+      }
+      return startJob(project, draft, bot.name, apply, bot.id)
+    },
+    [startJob],
+  )
+
+  // Si libera un posto (un Lavoro finisce, o alzi il massimo): parte il primo della coda.
+  useEffect(() => {
+    for (const [p, entries] of Object.entries(queue)) {
+      if (!entries.length) continue
+      const running = jobs.filter((j) => j.project === p && j.status === 'running').length
+      const free = (limits[p] ?? DEFAULT_LIMIT) - running
+      if (free <= 0) continue
+      const take = entries.slice(0, free)
+      setQueue((q) => ({ ...q, [p]: (q[p] ?? []).filter((e) => !take.some((t) => t.id === e.id)) }))
+      for (const e of take) {
+        const bot = botsRef.current.find((b) => b.id === e.botId)
+        if (!bot) continue
+        startJob(p, e.draft, bot.name, e.apply, bot.id)
+        addFeed(bot.id, `Si è liberato un posto su **${p}**: è uscito dalla coda e ha avviato «${e.draft.title}».`, {
+          trigger: 'dalla coda',
+          project: p,
+          outcome: 'Lavoro aperto',
+          ms: Date.now() - e.at,
+        })
+      }
+    }
+  }, [queue, jobs, limits, startJob, addFeed])
+
+  const setLimit = useCallback((project: string, n: number) => setLimits((l) => ({ ...l, [project]: Math.max(1, Math.min(9, n)) })), [])
+  const unqueue = useCallback((project: string, entryId: string) => {
+    const e = queueRef.current[project]?.find((x) => x.id === entryId)
+    setQueue((q) => ({ ...q, [project]: (q[project] ?? []).filter((x) => x.id !== entryId) }))
+    if (e) addFeed(e.botId, `L'hai tolto dalla coda di **${project}**: «${e.draft.title}» non parte.`)
+  }, [addFeed])
+
+  // Un giro fatto a mano: legge gli interruttori così come sono adesso. In pausa o senza budget non parte.
   const runBot = useCallback(
     (botId: string) => {
       const bot = botsRef.current.find((b) => b.id === botId)
@@ -419,6 +583,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const ms = RUN_MS[roundRef.current % RUN_MS.length]
       if (bot.paused || bot.archived)
         return addFeed(botId, `${bot.archived ? 'È archiviato' : 'È in pausa'}: il giro non è partito.`, { trigger: 'a mano', outcome: 'non partito', ms: 0 })
+      if (bot.budget.used >= bot.budget.runs)
+        return addFeed(botId, `Budget di oggi finito (${bot.budget.runs} giri): il giro non è partito. Riparte domani, o alza il budget.`, {
+          trigger: 'a mano',
+          outcome: 'non partito',
+          ms: 0,
+        })
+      updateBot(botId, { budget: { ...bot.budget, used: bot.budget.used + 1 } })
       const all = projectsRef.current
       const on = all.filter((p) => bot.enabled[p.id]).map((p) => p.id)
       const off = all.filter((p) => !bot.enabled[p.id]).map((p) => p.id)
@@ -437,7 +608,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         addFeed(botId, `${seen} Su **${project}** ti propone «${draft.title}».${offNote}`, { ...run, outcome: 'proposta' })
       } else {
         const full = bot.mode === 'full'
-        const jobId = startJob(project, draft, bot.name, full)
+        const jobId = launch(project, draft, bot, full)
+        if (!jobId) {
+          const ahead = (queueRef.current[project]?.length ?? 0) + 1
+          return addFeed(botId, `${seen} Su **${project}** i posti sono pieni: «${draft.title}» aspetta in coda (${ahead}º).${offNote}`, {
+            ...run,
+            attId: undefined,
+            outcome: 'in coda',
+          })
+        }
         const title = full ? `${bot.name} ha applicato un Lavoro senza chiederti` : `${bot.name} ha aperto un Lavoro`
         const detail = full ? `«${draft.title}»: già applicato, puoi solo rileggerlo.` : `«${draft.title}»: rivedilo quando è pronto.`
         setBotAtt((as) => [{ ...base, kind: 'result', title, detail, jobId }, ...as])
@@ -449,7 +628,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         )
       }
     },
-    [addFeed, startJob],
+    [addFeed, launch, updateBot],
   )
 
   // La sveglia della demo: una volta sola. Rilegge le caselle al momento del risveglio:
@@ -477,7 +656,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           parts.push(`su **${x.project}** propone «${x.draft.title}»`)
         } else {
           const detail = x === w.signal ? w.signal.detail : `${x.detail.replace(/»$/, '')} Non ho il permesso su ${x.project}: te lo segnalo e basta.»`
-          items.push({ ...base, kind: 'signal', title: `${name} ha visto qualcosa, ma non può agire`, detail })
+          items.push({ ...base, kind: 'signal', title: `${name} ha visto qualcosa, ma non può agire`, detail, urgent: x === w.signal })
           parts.push(`su **${x.project}** ha visto qualcosa, ma lì non ha il permesso: te l'ha solo segnalato`)
         }
       }
@@ -515,15 +694,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const a = botAttRef.current.find((x) => x.id === id)
       if (!a || a.status !== 'open') return
       const bot = botsRef.current.find((b) => b.id === a.botId)
-      const name = bot?.name ?? 'Il bot'
       setBotAtt((as) => as.map((x) => (x.id === id ? { ...x, status: action === 'approve' ? 'approved' : 'discarded' } : x)))
 
       if (a.kind === 'proposal' && a.draft) {
         // Il permesso si ricontrolla al momento del sì: un progetto spento nel frattempo non si tocca.
         if (action === 'approve' && !bot?.enabled[a.project]) {
           addFeed(a.botId, `Non ha più il permesso su **${a.project}**: la proposta «${a.draft.title}» è caduta.`)
-        } else if (action === 'approve') {
-          const jobId = startJob(a.project, a.draft, name)
+        } else if (action === 'approve' && bot) {
+          const jobId = launch(a.project, a.draft, bot)
+          if (!jobId) {
+            addFeed(a.botId, `Hai approvato «${a.draft.title}», ma su **${a.project}** i posti sono pieni: aspetta in coda.`)
+            return
+          }
           addFeed(a.botId, `Hai approvato: ha avviato «${a.draft.title}» su **${a.project}**.`)
           setExpanded((e) => ({ ...e, [a.project]: true }))
           setView({ kind: 'job', jobId })
@@ -538,7 +720,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [addFeed, startJob, setJobStatus, resolveMemory],
+    [addFeed, launch, setJobStatus, resolveMemory],
   )
 
   const attentions = useMemo(() => {
@@ -554,7 +736,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         project: a.project,
         botId: a.botId,
         at: a.at,
-        target: a.kind === 'result' && a.jobId ? { kind: 'job', jobId: a.jobId } : { kind: 'bot', botId: a.botId },
+        urgent: a.urgent,
+        target: a.kind === 'result' && a.jobId ? { kind: 'job', jobId: a.jobId } : { kind: 'file', project: D.botKey(a.botId), path: logPath(a.at) },
       })
     }
     const j = jobs.find((j) => j.id === 'gittana-j1')
@@ -578,9 +761,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             detail: `«${m.text}»`,
             botId: b.id,
             at: m.at,
-            target: { kind: 'bot', botId: b.id, tab: 'profile' },
+            target: { kind: 'file', project: D.botKey(b.id), path: 'MEMORY.md' },
           })
-    const rev = messages['bot:revisore'] ?? []
+    const rev = messages['bot:revisore-c1'] ?? []
     if (alive.has('revisore') && rev.at(-1)?.role === 'assistant' && rev.length === 1)
       out.push({
         id: 'a2',
@@ -588,10 +771,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         title: 'Il Revisore aspetta una risposta',
         detail: '«Teniamo l\'ordine alfabetico o per peso?»',
         botId: 'revisore',
-        target: { kind: 'bot', botId: 'revisore', tab: 'chat' },
+        project: 'gittana',
+        target: { kind: 'chat', chatId: 'bot:revisore-c1' },
       })
-    return out
+    return out.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
   }, [botAtt, bots, jobs, messages])
+
+  const loudCount = useMemo(() => attentions.filter((a) => loudness(a, bots) === 'loud').length, [attentions, bots])
 
   const value = useMemo<Store>(
     () => ({
@@ -605,6 +791,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       terminalMode,
       theme,
       attentions,
+      loudCount,
+      limits,
+      queue,
+      setLimit,
+      unqueue,
+      openBot,
+      togglePin,
+      dismissIdle,
+      snapshotSoul,
+      restoreSoul,
+      fresh,
       recentFiles,
       projects,
       layout,
@@ -639,7 +836,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCard,
     }),
     [
-      chats, notes, jobs, bots, messages, view, expanded, terminalMode, theme, attentions, recentFiles,
+      chats, notes, jobs, bots, messages, view, expanded, terminalMode, theme, attentions, loudCount, limits, queue, setLimit,
+      unqueue, openBot, togglePin, dismissIdle, snapshotSoul, restoreSoul, fresh, recentFiles,
       projects, layout, side2Open, toggleSide2, addProject, go, toggleProject, openProject, setTerminalMode, appendMessage, newChat, touchChat,
       updateNote, setJobStatus, updateBot, toggleBotProject, runBot, resolveAttention, newBotOpen, openNewBot, createBot,
       duplicateBot, setPaused, setArchived, deleteBot, simulateMemory, resolveMemory, applySoulRule, setCard,
@@ -647,6 +845,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+export type Selection = { kind: 'attention' } | { kind: 'bots' } | { kind: 'project'; id: string } | { kind: 'bot'; id: string }
+
+/** Cosa è scelto nella barra stretta: si deduce dalla vista, così non c'è uno stato in più da tenere allineato. */
+export function useSelection(): Selection {
+  const s = useStore()
+  if (s.view.kind === 'attention') return { kind: 'attention' }
+  if (s.view.kind === 'bots') return { kind: 'bots' }
+  const p = projectOf(s.view, s.chats, s.jobs)
+  const bot = D.botIdOf(p)
+  if (bot) return { kind: 'bot', id: bot }
+  return p ? { kind: 'project', id: p } : { kind: 'attention' }
+}
+
+
+/**
+ * I bot della barra 1: non tutti e 50. Solo i fissati, quelli al lavoro adesso, quelli che ti cercano
+ * (Attenzioni che disturbano davvero) e quello che hai aperto.
+ */
+export function useRailBots() {
+  const s = useStore()
+  const sel = useSelection()
+  return useMemo(() => {
+    const busy = activeBotIds(s.jobs)
+    const calling = new Set(s.attentions.filter((a) => a.botId && loudness(a, s.bots) === 'loud').map((a) => a.botId!))
+    const here = sel.kind === 'bot' ? sel.id : undefined
+    const rank = (b: D.Bot) => (b.pinned ? 0 : busy.has(b.id) ? 1 : calling.has(b.id) ? 2 : 3)
+    const list = s.bots.filter((b) => b.id === here || (!b.archived && (b.pinned || busy.has(b.id) || calling.has(b.id))))
+    return { list: list.sort((a, b) => rank(a) - rank(b)), busy, calling }
+  }, [s.bots, s.jobs, s.attentions, sel])
 }
 
 export function useStore() {

@@ -5,7 +5,8 @@ import { Sidebar } from './components/Sidebar'
 import { Rail, Side2 } from './components/TwoColumns'
 import { ChatView } from './components/ChatView'
 import { FilesBrowser, FileView, QuickOpen } from './components/Files'
-import { AttentionView, BotView, JobView, TerminalView } from './components/Views'
+import { AttentionView, JobView, TerminalView } from './components/Views'
+import { AllBotsView } from './components/BotSpace'
 import { NewBotSheet } from './components/Bots'
 
 // Chiave della vista: cambiare scheda Chat/Terminale o aprire uno split non rimonta la chat.
@@ -23,8 +24,8 @@ function viewKey(v: D.View) {
       return `job:${v.jobId}`
     case 'terminal':
       return `terminal:${v.project}`
-    case 'bot':
-      return `bot:${v.botId}`
+    case 'bots':
+      return 'bots'
   }
 }
 
@@ -79,7 +80,7 @@ export function App() {
           {view.kind === 'file' && <FileView project={view.project} path={view.path} />}
           {view.kind === 'job' && <JobView jobId={view.jobId} />}
           {view.kind === 'terminal' && <TerminalView project={view.project} />}
-          {view.kind === 'bot' && <BotView botId={view.botId} tab={view.tab} />}
+          {view.kind === 'bots' && <AllBotsView />}
         </div>
       </main>
       <QuickOpen />

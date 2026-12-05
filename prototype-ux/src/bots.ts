@@ -1,11 +1,13 @@
 // Creazione e manutenzione dei bot: modelli, piattaforme, capacità, regole dalla chat. Tutto finto.
-import { RULES_EMPTY, RULES_HEADING, titleFrom, type BotMode, type DiffLine, type MemoryMode, type Platform, type Triggers } from './data'
+import { RULES_EMPTY, RULES_HEADING, titleFrom, type BotGroup, type BotMode, type DiffLine, type MemoryMode, type Platform, type Triggers } from './data'
 
 export type TemplateKey = 'tester' | 'revisore' | 'documentarista' | 'vuoto'
 
 export type BotDraft = {
   name: string
   role: string
+  /** Il gruppo decide le istruzioni di partenza in `istruzioni/`. */
+  group: BotGroup
   icon: string
   color: string
   platform: Platform
@@ -21,13 +23,14 @@ const rules = `${RULES_HEADING}\n\n${RULES_EMPTY}\n`
 /** `{nome}` si sostituisce con il nome scelto al passo 1. */
 export const templates: Record<
   TemplateKey,
-  { label: string; blurb: string; name: string; role: string; icon: string; color: string; soul: string; triggers: Omit<Triggers, 'times'> & { times: { days: string; at: string }[] } }
+  { label: string; blurb: string; name: string; role: string; group: BotGroup; icon: string; color: string; soul: string; triggers: Omit<Triggers, 'times'> & { times: { days: string; at: string }[] } }
 > = {
   tester: {
     label: 'Tester',
     blurb: 'Prova i Lavori prima che arrivino a te.',
     name: 'Tester',
     role: 'Prova i lavori e ti dice cosa si è rotto.',
+    group: 'Qualità',
     icon: 'flask',
     color: 'indigo',
     triggers: { chat: true, times: [{ days: 'ogni giorno', at: '08:00' }] },
@@ -55,6 +58,7 @@ ${rules}`,
     blurb: 'Rilegge i diff e fa domande.',
     name: 'Revisore',
     role: 'Rilegge i diff con calma e fa domande.',
+    group: 'Qualità',
     icon: 'eye',
     color: 'teal',
     triggers: { chat: true, times: [] },
@@ -78,6 +82,7 @@ ${rules}`,
     blurb: 'Tiene in ordine README e note.',
     name: 'Documentarista',
     role: 'Tiene aggiornati README e note quando il codice cambia.',
+    group: 'Documentazione',
     icon: 'book',
     color: 'amber',
     triggers: { chat: true, times: [{ days: 'nei giorni feriali', at: '18:00' }] },
@@ -105,6 +110,7 @@ ${rules}`,
     blurb: 'Parti da un foglio bianco.',
     name: '',
     role: '',
+    group: 'Ricerca',
     icon: 'bot',
     color: 'slate',
     triggers: { chat: true, times: [] },
@@ -132,6 +138,7 @@ export function draftFrom(key: TemplateKey): BotDraft {
   return {
     name: t.name,
     role: t.role,
+    group: t.group,
     icon: t.icon,
     color: t.color,
     platform: 'claude',
@@ -153,6 +160,7 @@ export function draftFromWords(text: string): BotDraft {
     ...draftFrom('vuoto'),
     name: 'Aiutante',
     role: titleFrom(clean, 70),
+    group: icon === 'flask' || icon === 'eye' ? 'Qualità' : icon === 'book' ? 'Documentazione' : /casa|spesa|bollett|piant/.test(t) ? 'Casa' : 'Ricerca',
     icon,
     color: 'pink',
     soul: `# {nome}

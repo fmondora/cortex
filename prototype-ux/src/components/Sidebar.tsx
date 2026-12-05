@@ -1,15 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Archive, Bell, ChevronRight, FolderTree, Pause, Plus, SquareTerminal } from 'lucide-react'
+import { Archive, Bell, ChevronRight, FolderTree, LayoutGrid, Pause, Plus, Settings, SquareTerminal } from 'lucide-react'
 import * as D from '../data'
-import { projectOf, splitChats, useStore, type Layout, type TerminalMode, type Theme } from '../store'
-import { ArchivedBotsList, BotGlyph } from './Bots'
+import { projectOf, splitChats, useRailBots, useStore, type Layout, type TerminalMode, type Theme } from '../store'
+import { BotGlyph } from './Bots'
 import { Collapse, RunningDot, Segmented } from './ui'
 
 const sameView = (a: D.View, b: D.View) => JSON.stringify({ ...a, tab: undefined }) === JSON.stringify({ ...b, tab: undefined })
 
 export function Sidebar() {
   const s = useStore()
-  const n = s.attentions.length
+  const n = s.loudCount
+  const { list, busy, calling } = useRailBots()
   return (
     <aside aria-label="Navigazione" className="flex w-[288px] shrink-0 flex-col border-r border-line bg-side">
       <div className="flex items-baseline justify-between px-6 pt-5 pb-4">
@@ -42,36 +43,22 @@ export function Sidebar() {
         ))}
 
         <SectionLabel>Bot</SectionLabel>
-        {s.bots
-          .filter((b) => !b.archived)
-          .map((b) => {
-            const active = s.view.kind === 'bot' && s.view.botId === b.id
-            const waiting = s.attentions.some((a) => a.botId === b.id)
-            return (
-              <button
-                key={b.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => s.go({ kind: 'bot', botId: b.id })}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-[14.5px] transition-colors duration-150 ${
-                  active ? 'bg-active font-medium' : 'hover:bg-hover'
-                }`}
-              >
-                <BotGlyph bare icon={b.icon} color={b.color} className={`!size-4 ${b.paused ? 'opacity-45' : ''}`} />
-                <span className={`flex-1 truncate text-left ${b.paused ? 'text-muted' : ''}`}>{b.name}</span>
-                {b.paused && (
-                  <span className="fade-in flex items-center gap-1 text-[12px] font-normal text-muted">
-                    <Pause className="size-3 fill-current" aria-hidden /> in pausa
-                  </span>
-                )}
-                {waiting && (
-                  <span className="fade-in size-1.5 rounded-full bg-accent" title="ha qualcosa per te">
-                    <span className="sr-only">ha qualcosa per te</span>
-                  </span>
-                )}
-              </button>
-            )
-          })}
+        {/* Come nella barra stretta: i fissati, quelli al lavoro e quelli che ti cercano. Gli altri in «Tutti i bot». */}
+        {list.map((b) => (
+          <BotTree key={b.id} bot={b} busy={busy.has(b.id)} calling={calling.has(b.id)} />
+        ))}
+        <button
+          type="button"
+          aria-current={s.view.kind === 'bots' ? 'page' : undefined}
+          onClick={() => s.go({ kind: 'bots' })}
+          className={`mt-0.5 flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[14px] transition-colors duration-150 ${
+            s.view.kind === 'bots' ? 'bg-active font-medium' : 'text-muted hover:bg-hover hover:text-fg'
+          }`}
+        >
+          <LayoutGrid className="size-4" aria-hidden />
+          <span className="flex-1">Tutti i bot</span>
+          <span className="tabular-nums">{s.bots.length}</span>
+        </button>
         <button
           type="button"
           onClick={() => s.openNewBot(true)}
@@ -80,7 +67,6 @@ export function Sidebar() {
           <Plus className="size-4" aria-hidden />
           Nuovo bot
         </button>
-        <ArchivedBotsGroup />
       </nav>
 
       <div className="border-t border-line px-5 pt-4 pb-5">
@@ -90,28 +76,67 @@ export function Sidebar() {
   )
 }
 
-/** I bot archiviati, in fondo alla sezione Bot: richiudibile, come le chat archiviate. */
-function ArchivedBotsGroup() {
+/** Un bot con una colonna: si espande come un progetto (Chat, File, Impostazioni bot). */
+function BotTree({ bot, busy, calling }: { bot: D.Bot; busy: boolean; calling: boolean }) {
   const s = useStore()
-  const [open, setOpen] = useState(false)
-  const n = s.bots.filter((b) => b.archived).length
-  if (n === 0) return null
+  const key = D.botKey(bot.id)
+  const open = !!s.expanded[key]
+  const here = projectOf(s.view, s.chats, s.jobs) === key
+  const filesHere = s.view.kind === 'files' && s.view.project === key
+  const cfgHere = s.view.kind === 'file' && s.view.project === key && s.view.path === 'bot.json'
   return (
-    <div className="pt-1">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-3 rounded-xl px-3 py-1.5 text-left text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
-      >
-        <Archive className="size-4" aria-hidden />
-        <span className="flex-1">Bot archiviati</span>
-        <span className="tabular-nums">{n}</span>
-        <ChevronRight className={`size-3.5 transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden />
-      </button>
+    <div className="mt-0.5">
+      <div className={`flex items-center rounded-xl transition-colors duration-150 ${here && !open ? 'bg-active' : 'hover:bg-hover'}`}>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? `Chiudi ${bot.name}` : `Espandi ${bot.name}`}
+          onClick={() => (open || here ? s.toggleProject(key) : s.openBot(bot.id))}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
+        >
+          <ChevronRight className={`size-4 text-muted transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden />
+        </button>
+        <button type="button" onClick={() => s.openBot(bot.id)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-2 pr-3 text-left text-[14.5px]">
+          <BotGlyph bare icon={bot.icon} color={bot.color} className={`!size-4 ${bot.paused ? 'opacity-45' : ''}`} />
+          <span className={`flex-1 truncate ${bot.paused ? 'text-muted' : ''}`}>{bot.name}</span>
+          {bot.paused && <Pause className="size-3 fill-current text-muted" aria-label="in pausa" />}
+          {busy ? (
+            <RunningDot label="al lavoro" />
+          ) : (
+            calling && (
+              <span className="fade-in size-1.5 rounded-full bg-accent" title="ha qualcosa per te">
+                <span className="sr-only">ha qualcosa per te</span>
+              </span>
+            )
+          )}
+        </button>
+      </div>
       <Collapse open={open}>
-        <div className="pt-1 pl-2">
-          <ArchivedBotsList />
+        <div className="pb-2 pl-6">
+          <Group label="Chat">
+            <ChatList id={key} />
+          </Group>
+          <div className="space-y-0.5 pt-2">
+            <button
+              type="button"
+              aria-current={filesHere ? 'page' : undefined}
+              onClick={() => s.go({ kind: 'files', project: key })}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[14px] transition-colors duration-150 ${filesHere ? 'bg-active font-medium' : 'hover:bg-hover'}`}
+            >
+              <FolderTree className="size-3.5 text-muted" aria-hidden />
+              <span className="flex-1">File</span>
+              <span className="text-[12px] font-normal text-muted">SOUL, MEMORY, registro</span>
+            </button>
+            <button
+              type="button"
+              aria-current={cfgHere ? 'page' : undefined}
+              onClick={() => s.go({ kind: 'file', project: key, path: 'bot.json' })}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[14px] transition-colors duration-150 ${cfgHere ? 'bg-active font-medium' : 'hover:bg-hover'}`}
+            >
+              <Settings className="size-3.5 text-muted" aria-hidden />
+              <span className="flex-1">Impostazioni bot</span>
+            </button>
+          </div>
         </div>
       </Collapse>
     </div>

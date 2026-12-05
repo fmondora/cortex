@@ -1,7 +1,8 @@
 // File finti dei progetti. Contenuti interamente di fantasia; nessun file binario.
 // I `.md` non stanno qui: sono le note dello store (modificabili), collocate nell'albero dal loro `path`.
 
-import type { Note } from './data'
+import { botIdOf, type Bot, type Note } from './data'
+import { configText, logFiles, memoryText } from './fleet'
 
 export type Lang = 'ts' | 'swift' | 'json'
 export type FileKind = 'md' | 'code' | 'json' | 'image'
@@ -15,11 +16,15 @@ type StaticFile = {
   big?: { bytes: number; lines: number; head: () => string }
 }
 
+/** I file speciali della cartella di un bot: si aprono nella loro vista (SOUL con la cronologia, il modulo…). */
+export type Special = 'soul' | 'memory' | 'config' | 'log'
+
 export type FileEntry = {
   path: string
   name: string
   kind: FileKind
   bytes: number
+  special?: Special
   lang?: Lang
   noteId?: string
   title?: string
@@ -260,8 +265,36 @@ export const somma = (voci: Voce[]) => voci.reduce((t, v) => t + v.importo, 0)
 const enc = new TextEncoder()
 const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
-/** Tutti i file del progetto: note (`.md`) + file statici, in ordine di percorso. */
-export function projectFiles(project: string, notes: Note[]): FileEntry[] {
+/** La cartella di un bot: SOUL.md, MEMORY.md, bot.json, istruzioni/ e registro/. Si rigenera dallo stato. */
+function botFiles(bot: Bot, notes: Note[], projects: { id: string }[]): FileEntry[] {
+  const md = (path: string, body: string, special: Special, title?: string): FileEntry => ({
+    path,
+    name: baseName(path),
+    kind: 'md',
+    bytes: enc.encode(body).length,
+    special,
+    content: body,
+    title,
+  })
+  const cfg = configText(bot, projects)
+  return [
+    md('SOUL.md', bot.soul, 'soul', 'Anima'),
+    md('MEMORY.md', memoryText(bot), 'memory', 'Memoria'),
+    { path: 'bot.json', name: 'bot.json', kind: 'json' as const, lang: 'json' as const, bytes: enc.encode(cfg).length, special: 'config' as const, content: cfg, title: 'Impostazioni bot' },
+    ...logFiles(bot).map((f) => md(f.path, f.body, 'log')),
+    ...notes
+      .filter((n) => n.project === `bot:${bot.id}`)
+      .map((n) => ({ path: n.path, name: baseName(n.path), kind: 'md' as const, bytes: enc.encode(n.body).length, noteId: n.id, title: n.title })),
+  ].sort((a, b) => a.path.localeCompare(b.path))
+}
+
+/** Tutti i file del progetto (o della cartella del bot): note (`.md`) + file statici, in ordine di percorso. */
+export function projectFiles(project: string, notes: Note[], bots: Bot[] = [], projects: { id: string }[] = []): FileEntry[] {
+  const botId = botIdOf(project)
+  if (botId) {
+    const bot = bots.find((b) => b.id === botId)
+    return bot ? botFiles(bot, notes, projects) : []
+  }
   const md: FileEntry[] = notes
     .filter((n) => n.project === project)
     .map((n) => ({ path: n.path, name: baseName(n.path), kind: 'md', bytes: enc.encode(n.body).length, noteId: n.id, title: n.title }))

@@ -21,6 +21,8 @@ export type Job = {
   steps?: { label: string; done: boolean }[]
   diff?: DiffFile[]
   by?: string
+  /** Il bot che l'ha aperto: serve alla scheda Agenti del bot. */
+  botId?: string
 }
 /** Le quattro modalità di permesso (come in Orca): Chiedi, Accetta modifiche, Approva per me, Accesso completo. */
 export type BotMode = 'ask' | 'accept' | 'auto' | 'full'
@@ -37,12 +39,30 @@ export type TimeTrigger = { id: string; days: string; at: string }
 export type Triggers = { chat: boolean; times: TimeTrigger[] }
 /** Una voce di MEMORY.md. `pending`: proposta, aspetta il tuo sì. `undo`: scritta da sola, si può annullare. */
 export type MemoryEntry = { id: string; at: number; text: string; status: 'ok' | 'pending'; undo?: boolean }
+/** «Quanto può disturbarti»: tutto, solo le urgenti, o un riepilogo al giorno. */
+export type Notify = 'all' | 'urgent' | 'digest'
+/** Una versione di SOUL.md, come un commit piccolo. L'ultima è quella attuale. */
+export type SoulVersion = { id: string; at: number; msg: string; soul: string }
+export const GROUPS = ['Qualità', 'Documentazione', 'Casa', 'Ricerca', 'Ops'] as const
+export type BotGroup = (typeof GROUPS)[number]
 export type Bot = {
   id: string
   name: string
   role: string
+  group: BotGroup
+  /** Il nome della cartella: `~/Cortex/bots/<slug>/`. */
+  slug: string
   /** Il contenuto di SOUL.md (markdown). */
   soul: string
+  history: SoulVersion[]
+  /** Fissato con lo spillo: resta sempre nella barra 1. */
+  pinned?: boolean
+  notify: Notify
+  /** Budget di oggi, in giri. */
+  budget: { runs: number; used: number }
+  /** Giorni dall'ultimo giro: da 21 in su compare «archiviare?». */
+  idleDays?: number
+  idleDismissed?: boolean
   mode: BotMode
   platform: Platform
   icon: string
@@ -58,6 +78,31 @@ export type Bot = {
 }
 export type JobDraft = { title: string; summary: string; steps: string[] }
 
+/** Proposte, segnalazioni e risultati che arrivano dai bot. */
+export type BotAttention = {
+  id: string
+  botId: string
+  project: string
+  kind: 'proposal' | 'signal' | 'result'
+  title: string
+  detail: string
+  at: number
+  urgent?: boolean
+  draft?: JobDraft
+  jobId?: string
+  status: 'open' | 'approved' | 'discarded'
+}
+
+/** Un bot in attesa di un posto libero su un progetto. */
+export type QueueEntry = { id: string; botId: string; draft: JobDraft; apply?: boolean; at: number }
+
+/* ---------- Cartelle dei bot ---------- */
+
+/** Un bot si apre come un progetto: la sua «chiave di progetto» è `bot:<id>`. */
+export const botKey = (id: string) => `bot:${id}`
+export const botIdOf = (key?: string) => (key?.startsWith('bot:') ? key.slice(4) : undefined)
+export const BOTS_ROOT = '~/Cortex/bots'
+
 export type View =
   | { kind: 'attention' }
   /** `side`: un file aperto in split accanto alla chat. */
@@ -68,8 +113,8 @@ export type View =
   | { kind: 'file'; project: string; path: string }
   | { kind: 'job'; jobId: string }
   | { kind: 'terminal'; project: string }
-  /** `activity`: scheda a sé solo con «due colonne»; con una colonna l'attività sta nel Profilo. */
-  | { kind: 'bot'; botId: string; tab?: 'profile' | 'activity' | 'chat' }
+  /** «Tutti i bot»: l'elenco con ricerca e filtri. Un bot si apre poi come un progetto (`project: 'bot:<id>'`). */
+  | { kind: 'bots' }
 
 export const projects = [
   { id: 'cortex', name: 'cortex' },
@@ -79,9 +124,9 @@ export const projects = [
 
 /* ---------- Tempo finto, relativo al caricamento della pagina ---------- */
 
-const DAY = 86_400_000
-const minsAgo = (m: number) => Date.now() - m * 60_000
-const dayAt = (daysAgo: number, h: number, m = 0) => {
+export const DAY = 86_400_000
+export const minsAgo = (m: number) => Date.now() - m * 60_000
+export const dayAt = (daysAgo: number, h: number, m = 0) => {
   const d = new Date()
   d.setDate(d.getDate() - daysAgo)
   d.setHours(h, m, 0, 0)
@@ -131,12 +176,7 @@ export function titleFrom(text: string, max = 38) {
 export const RULES_HEADING = '## Regole dalla chat'
 export const RULES_EMPTY = "*Ancora nessuna: scrivi «d'ora in poi …» nella chat del bot.*"
 
-export const bots: Bot[] = [
-  {
-    id: 'tester',
-    name: 'Tester',
-    role: 'Prova i lavori prima che arrivino a te e ti dice cosa si è rotto.',
-    soul: `# Tester
+const TESTER_SOUL = `# Tester
 
 Sono pignolo ma gentile. Il mio obiettivo è che niente arrivi a Francesco senza essere stato provato almeno una volta. Preferisco una prova in più a una sorpresa in meno.
 
@@ -157,7 +197,27 @@ Sono pignolo ma gentile. Il mio obiettivo è che niente arrivi a Francesco senza
 ${RULES_HEADING}
 
 ${RULES_EMPTY}
-`,
+`
+
+const TESTER_V2 = TESTER_SOUL.replace('- Non tocco i progetti che non sono spuntati.\n', '')
+const TESTER_V1 = TESTER_V2.replace("## Come parlo\n\n- Corto. Prima l'esito, poi i dettagli.\n\n", '')
+
+export const bots: Bot[] = [
+  {
+    id: 'tester',
+    name: 'Tester',
+    role: 'Prova i lavori prima che arrivino a te e ti dice cosa si è rotto.',
+    group: 'Qualità',
+    slug: 'tester',
+    soul: TESTER_SOUL,
+    history: [
+      { id: 'th1', at: dayAt(12, 10, 4), msg: 'Prima versione, dal modello Tester', soul: TESTER_V1 },
+      { id: 'th2', at: dayAt(6, 18, 20), msg: 'Aggiunto «Come parlo»: prima l\'esito, poi i dettagli', soul: TESTER_V2 },
+      { id: 'th3', at: dayAt(2, 9, 41), msg: 'Non tocca i progetti che non sono spuntati', soul: TESTER_SOUL },
+    ],
+    pinned: true,
+    notify: 'all',
+    budget: { runs: 12, used: 3 },
     mode: 'ask',
     platform: 'claude',
     icon: 'flask',
@@ -195,6 +255,12 @@ ${RULES_EMPTY}
     id: 'revisore',
     name: 'Revisore',
     role: 'Rilegge i diff con calma e fa domande quando qualcosa non torna.',
+    group: 'Qualità',
+    slug: 'revisore',
+    pinned: true,
+    notify: 'all',
+    budget: { runs: 10, used: 6 },
+    history: [],
     soul: `# Revisore
 
 Leggo piano e chiedo prima di giudicare. Cerco le cose che tra un mese nessuno ricorderà perché sono state fatte così.
@@ -229,6 +295,11 @@ ${RULES_EMPTY}
     memory: [{ id: 'rm1', at: dayAt(4, 15, 20), status: 'ok', text: 'In gittana i commenti nel codice sono in italiano.' }],
     memoryMode: 'propose',
   },
+]
+// La cronologia del Revisore: due versioni, l'ultima è quella attuale.
+bots[1].history = [
+  { id: 'rh1', at: dayAt(20, 11, 0), msg: 'Prima versione, dal modello Revisore', soul: bots[1].soul.replace(' Cerco le cose che tra un mese nessuno ricorderà perché sono state fatte così.', '') },
+  { id: 'rh2', at: dayAt(9, 16, 12), msg: 'Una frase in più su cosa cerca', soul: bots[1].soul },
 ]
 
 /** La sveglia della demo, pochi secondi dopo l'avvio. Usa la preimpostazione del Tester. */
@@ -308,6 +379,10 @@ export const chats: ChatMeta[] = [
   { id: 'gittana-c2', project: 'gittana', title: 'Lista per il rifugio', lastActive: iso(dayAt(1, 21, 10)) },
   { id: 'finance-c1', project: 'finance', title: 'Budget immaginario di marzo', lastActive: iso(dayAt(1, 9, 45)) },
   { id: 'finance-c2', project: 'finance', title: 'Due salvadanai a confronto', lastActive: iso(dayAt(7, 16, 20)) },
+  // Le chat di un bot stanno nella sua cartella: stesso modello leggero dei progetti.
+  { id: 'bot:tester-c1', project: 'bot:tester', title: 'Prove su Indicizzazione', lastActive: iso(dayAt(1, 8, 5)) },
+  { id: 'bot:tester-c2', project: 'bot:tester', title: 'Una prova lenta su cortex', lastActive: iso(dayAt(2, 8, 3)) },
+  { id: 'bot:revisore-c1', project: 'bot:revisore', title: 'Ordine della lista attrezzi', lastActive: iso(minsAgo(20)) },
 ]
 
 export const messages: Record<string, Message[]> = {
@@ -420,14 +495,19 @@ Se ne vuoi uno più deciso per i titoli, scurisci la lavanda del trenta per cent
     },
   ],
   'finance-c2': [],
-  'bot:tester': [
+  'bot:tester-c2': [
+    { id: 'm1', role: 'assistant', text: 'Su cortex la prova `indice.test.ts` ci mette 38 secondi. Non è rotta, è solo lenta: la segno a parte.' },
+    { id: 'm2', role: 'user', text: 'Va bene, non bloccare niente per questo.' },
+    { id: 'm3', role: 'assistant', text: 'Ricevuto: le prove lente le segnalo e basta.' },
+  ],
+  'bot:tester-c1': [
     {
       id: 'm1',
       role: 'assistant',
       text: 'Ho fatto girare le prove sul lavoro **Indicizzazione delle note**: 41 su 42 passano. Quella che fallisce cerca un file `lorem.md` che non esiste più. Te lo segnalo quando il lavoro finisce.',
     },
   ],
-  'bot:revisore': [
+  'bot:revisore-c1': [
     {
       id: 'm1',
       role: 'assistant',
@@ -648,6 +728,8 @@ export const jobs: Job[] = [
     summary: 'Rilegge tutte le note del progetto e costruisce un indice per parole chiave. Non modifica i file.',
     status: 'running',
     when: 'iniziato 4 minuti fa',
+    by: 'Indicizzatore',
+    botId: 'indicizzatore',
     steps: [
       { label: 'Elenco delle note trovate', done: true },
       { label: 'Lettura e pulizia del testo', done: true },
@@ -713,6 +795,35 @@ export const jobs: Job[] = [
           ['ctx', '}'],
         ],
       },
+    ],
+  },
+  {
+    id: 'gittana-j2',
+    project: 'gittana',
+    title: 'Tipi delle tappe',
+    summary: 'Stringe il tipo `Sentiero` perché una tappa non possa avere chilometri negativi.',
+    status: 'running',
+    when: 'iniziato 9 minuti fa',
+    by: 'Guardiano dei tipi',
+    botId: 'tipi',
+    steps: [
+      { label: 'Lettura dei tipi', done: true },
+      { label: 'Proposta del tipo nuovo', done: false },
+      { label: 'Prove del Tester', done: false },
+    ],
+  },
+  {
+    id: 'gittana-j3',
+    project: 'gittana',
+    title: 'Prove dei percorsi lunghi',
+    summary: 'Misura le prove sui percorsi oltre i dieci chilometri e segna quelle oltre i 30 secondi.',
+    status: 'running',
+    when: 'iniziato 2 minuti fa',
+    by: 'Prove lente',
+    botId: 'lente',
+    steps: [
+      { label: 'Elenco dei percorsi lunghi', done: true },
+      { label: 'Misura delle prove', done: false },
     ],
   },
   {

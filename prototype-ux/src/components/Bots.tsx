@@ -14,10 +14,12 @@ import {
   Feather,
   FileText,
   FlaskConical,
+  House,
   Minus,
   Pause,
   Play,
   Plus,
+  Server,
   Sparkles,
   Sprout,
   Trash2,
@@ -44,6 +46,7 @@ import {
   type TemplateKey,
 } from '../bots'
 import { useStore } from '../store'
+import { slugify } from '../fleet'
 import { Markdown } from './Markdown'
 import { Segmented, Switch } from './ui'
 
@@ -57,24 +60,29 @@ export const BOT_ICONS: Record<string, typeof BotIcon> = {
   sprout: Sprout,
   compass: Compass,
   feather: Feather,
+  house: House,
+  server: Server,
   bot: BotIcon,
 }
 export const BOT_COLORS = ['indigo', 'teal', 'amber', 'pink', 'green', 'slate']
+const slugOf = (name: string) => slugify(name)
 
 const SIZES = { sm: 'size-9 rounded-xl', md: 'size-10 rounded-2xl', lg: 'size-12 rounded-2xl' } as const
 
-/** L'icona di un bot, nel suo colore. Senza riquadro (`bare`) per la barra stretta. */
+/** L'icona di un bot, nel suo colore. Senza riquadro (`bare`) per la barra stretta; `round` come i bot nella barra. */
 export function BotGlyph({
   icon,
   color,
   size = 'md',
   bare,
+  round,
   className = '',
 }: {
   icon: string
   color: string
   size?: keyof typeof SIZES
   bare?: boolean
+  round?: boolean
   className?: string
 }) {
   const Icon = BOT_ICONS[icon] ?? BotIcon
@@ -82,7 +90,7 @@ export function BotGlyph({
   if (bare) return <Icon className={`size-[18px] ${className}`} style={{ color: c }} aria-hidden />
   return (
     <span
-      className={`grid shrink-0 place-items-center ${SIZES[size]} ${className}`}
+      className={`grid shrink-0 place-items-center ${SIZES[size]} ${round ? '!rounded-full' : ''} ${className}`}
       style={{ background: `color-mix(in oklab, ${c} 14%, transparent)` }}
     >
       <Icon className={size === 'lg' ? 'size-5' : 'size-4'} style={{ color: c }} aria-hidden />
@@ -569,8 +577,9 @@ function ConfirmDelete({ bot, onClose }: { bot: D.Bot; onClose(): void }) {
           Eliminare {bot.name}?
         </h2>
         <p id="del-desc" className="mt-2 text-[14.5px] leading-6 text-muted">
-          Spariscono SOUL.md, MEMORY.md, la chat e il registro dei giri. Le sue Attenzioni aperte si chiudono. I Lavori che ha già
-          aperto restano. Non si può annullare: se vuoi solo toglierlo di mezzo, archivialo.
+          Sparisce la cartella <span className="font-mono text-[13px]">{D.BOTS_ROOT}/{bot.slug}/</span>: SOUL.md con la cronologia, MEMORY.md, le
+          istruzioni, il registro e le chat. Le sue Attenzioni aperte si chiudono, esce dalle code. I Lavori che ha già aperto restano. Non si può
+          annullare: se vuoi solo toglierlo di mezzo, archivialo.
         </p>
         <div className="mt-6 flex justify-end gap-2">
           <button
@@ -603,7 +612,9 @@ export function StatusBanner({ bot }: { bot: D.Bot }) {
     <div role="status" className="fade-in mb-8 flex items-center gap-3 rounded-2xl border border-dashed border-line px-5 py-3 text-[14px]">
       {archived ? <Archive className="size-4 text-muted" aria-hidden /> : <Pause className="size-4 text-muted" aria-hidden />}
       <span className="flex-1 text-muted">
-        {archived ? 'Archiviato: non compare nella barra, non si sveglia e non fa giri.' : 'In pausa: niente sveglia e niente giri. La chat risponde lo stesso.'}
+        {archived
+          ? 'Archiviato: non compare nella barra, non si sveglia e non fa giri. Lo ritrovi in «Tutti i bot».'
+          : 'In pausa: niente sveglia e niente giri. La chat risponde lo stesso.'}
       </span>
       <button
         type="button"
@@ -614,39 +625,6 @@ export function StatusBanner({ bot }: { bot: D.Bot }) {
         {archived ? 'Ripristina' : 'Riprendi'}
       </button>
     </div>
-  )
-}
-
-/** I bot archiviati: nella barra (popover) o nella sidebar unica (sezione richiudibile). */
-export function ArchivedBotsList({ onOpen }: { onOpen?(): void }) {
-  const s = useStore()
-  const list = s.bots.filter((b) => b.archived)
-  if (list.length === 0) return <p className="px-3 py-2 text-[13px] text-muted">Nessun bot archiviato.</p>
-  return (
-    <ul className="space-y-0.5">
-      {list.map((b) => (
-        <li key={b.id} className="flex items-center gap-1 rounded-xl pr-1 transition-colors duration-150 hover:bg-hover">
-          <button
-            type="button"
-            onClick={() => {
-              s.go({ kind: 'bot', botId: b.id, tab: 'profile' })
-              onOpen?.()
-            }}
-            className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-1.5 text-left text-[14px] text-muted"
-          >
-            <BotGlyph icon={b.icon} color={b.color} size="sm" className="opacity-60" />
-            <span className="truncate">{b.name}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => s.setArchived(b.id, false)}
-            className="flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] text-accent transition-colors duration-150 hover:bg-active"
-          >
-            <ArchiveRestore className="size-3.5" aria-hidden /> Ripristina
-          </button>
-        </li>
-      ))}
-    </ul>
   )
 }
 
@@ -715,10 +693,10 @@ export function SoulCardView({ convKey, m }: { convKey: string; m: D.Message }) 
                 <Check className="size-3.5 text-[var(--run)]" aria-hidden /> Applicata: SOUL.md è aggiornato.
                 <button
                   type="button"
-                  onClick={() => s.go({ kind: 'bot', botId: card.botId, tab: 'profile' })}
+                  onClick={() => s.go({ kind: 'file', project: D.botKey(card.botId), path: 'SOUL.md' })}
                   className="rounded-full px-2.5 py-1 font-medium text-accent transition-colors duration-150 hover:bg-hover"
                 >
-                  Vedi nel Profilo
+                  Apri SOUL.md
                 </button>
               </>
             ) : (
@@ -913,8 +891,15 @@ export function NewBotSheet() {
                     className={inputCls}
                   />
                 </Field>
-                <Field label="Cosa fa, in una riga" hint="Si legge sotto il nome, nella pagina del bot.">
+                <Field label="Cosa fa, in una riga" hint="Si legge sotto il nome, in «Tutti i bot».">
                   <input value={draft.role} onChange={(e) => patch({ role: e.target.value })} placeholder="Es.: Pota le note vecchie ogni venerdì." className={inputCls} />
+                </Field>
+                <Field label="Gruppo" hint="Decide le istruzioni di partenza nella sua cartella, in istruzioni/.">
+                  <select value={draft.group} onChange={(e) => patch({ group: e.target.value as D.BotGroup })} className={inputCls}>
+                    {D.GROUPS.map((g) => (
+                      <option key={g}>{g}</option>
+                    ))}
+                  </select>
                 </Field>
                 <div>
                   <span className="mb-3 block text-[13px] font-medium">Icona e colore</span>
@@ -932,7 +917,7 @@ export function NewBotSheet() {
 
             {draft && step === 2 && (
               <div className="space-y-4">
-                <p className="text-[14.5px] leading-6 text-muted">Con quale agente gira. Si può cambiare dopo, dal Profilo.</p>
+                <p className="text-[14.5px] leading-6 text-muted">Con quale agente gira. Si può cambiare dopo, da Impostazioni bot.</p>
                 <PlatformPicker value={draft.platform} onChange={(p) => patch({ platform: p })} />
               </div>
             )}
@@ -1009,6 +994,15 @@ export function NewBotSheet() {
                   <dt className="text-muted">Parte da</dt>
                   <dd>{triggersLabel(draft.triggers)}</dd>
                 </dl>
+                <div className="rounded-2xl border border-line bg-panel px-5 py-4 text-[13.5px]">
+                  <p className="font-medium">«Crea bot» crea questa cartella, e la apre come un progetto:</p>
+                  <pre className="mt-2 font-mono text-[12.5px] leading-6 text-muted">{`${D.BOTS_ROOT}/${slugOf(draft.name || 'senza nome')}/
+├── SOUL.md
+├── MEMORY.md
+├── bot.json
+├── istruzioni/  (dal gruppo ${draft.group})
+└── registro/`}</pre>
+                </div>
               </div>
             )}
           </div>

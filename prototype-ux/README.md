@@ -26,24 +26,103 @@ larghezza (salvo lo split file + chat).
 
 **Due colonne**
 
-- **Barra 1, stretta** (stile Slack/Discord): in cima **Attenzioni** con il badge; poi i **progetti** (iniziali
-  e nome corto sotto, nome intero al passaggio del mouse; pallino verde che pulsa se un agente è al lavoro,
-  pallino d'accento se c'è un'attenzione); **+** crea un progetto nuovo; poi i **bot**. In fondo il pulsante della
-  seconda barra e **Impostazioni** (Layout, Terminale, Tema), in un pannellino che si chiude con Esc.
-  Clic su un progetto: riprende la sua ultima chat; se ci sei già, riapre la seconda barra.
+- **Barra 1, stretta** (stile Slack/Discord): in cima **Attenzioni** con il badge; poi due sezioni distinte,
+  ciascuna con la sua etichetta piccola:
+  - **Progetti**, con le iniziali in un **quadrato** (pallino verde che pulsa se un agente è al lavoro, pallino
+    d'accento se c'è un'attenzione); **+** crea un progetto nuovo;
+  - **Bot**, con le icone **rotonde**. Non ci sono tutti e 50: solo i **fissati** (spillo), quelli **al lavoro
+    adesso** (pallino verde), quelli **con Attenzioni che disturbano** (pallino d'accento) e quello che hai aperto.
+    Sotto, **«Tutti (50)»** apre la pagina «Tutti i bot» (il numero è quello vero) e **+ Nuovo bot**.
+
+  In fondo il pulsante della seconda barra e **Impostazioni** (Layout, Terminale, Tema), in un pannellino che si
+  chiude con Esc. Clic su un progetto o su un bot: riprende la sua ultima chat; se ci sei già, riapre la seconda barra.
 - **Barra 2, contestuale**, si apre e chiude con **⌘B** (o **Ctrl+B**, anche mentre scrivi) o con il pulsante
   in fondo alla barra 1:
   - **progetto**: tre schede **File** (l'albero compatto: stesso filtro, stessa tastiera e stesse cartelle aperte
-    della vista File, «Note» in cima; sotto, il collegamento alla vista File a tutta larghezza), **Agenti** (agenti
-    in esecuzione con il passo corrente, il terminale `zsh`, i Lavori con il loro stato), **Chat** (+ Nuova chat,
-    recenti, Archiviate). La scheda segue ciò che apri: un file porta su File, un Lavoro su Agenti.
-    In fondo, sempre visibile, la sezione **Bot** con le caselle (vedi sotto);
-  - **bot**: **Profilo**, **Attività**, **Chat** (pallino se ti aspetta) e la checklist **Progetti abilitati**;
-  - **Attenzioni**: niente seconda barra. La lista resta nel riquadro principale, a tutta larghezza: le card con
-    Approva e Scarta hanno bisogno di spazio, e un elenco più un dettaglio vuoto sarebbe stato più stretto e più lento.
+    della vista File, «Note» in cima; sotto, il collegamento alla vista File a tutta larghezza), **Agenti** (il
+    riquadro **Bot contemporanei** con la coda, gli agenti in esecuzione con il passo corrente, il terminale `zsh`,
+    i Lavori con il loro stato), **Chat** (+ Nuova chat, recenti, Archiviate). La scheda segue ciò che apri: un file
+    porta su File, un Lavoro su Agenti. In fondo, richiudibile, **Bot abilitati** con le caselle (vedi sotto);
+  - **bot**: **la stessa barra di un progetto** (vedi «Un bot è una cartella»);
+  - **Attenzioni** e **Tutti i bot**: niente seconda barra. La lista resta nel riquadro principale, a tutta larghezza.
 
-**Una colonna**: la sidebar di prima (progetti espandibili con Chat, File, Lavori; bot; Impostazioni in fondo,
-ora con anche l'interruttore Layout). Il Profilo del bot contiene anche l'Attività, come prima.
+**Una colonna**: la sidebar di prima (progetti espandibili con Chat, File, Lavori; Impostazioni in fondo, con
+l'interruttore Layout). I bot sono gli stessi della barra stretta (fissati, al lavoro, che ti cercano), ciascuno
+espandibile come un progetto: Chat, File, Impostazioni bot. Sotto, «Tutti i bot · 50» e «Nuovo bot».
+
+## Un bot è una cartella
+
+Ogni bot ha una cartella finta, `~/Cortex/bots/<nome>/`, e **si apre come un progetto**:
+
+```
+~/Cortex/bots/tester/
+├── SOUL.md            l'anima, con la Cronologia
+├── MEMORY.md          i ricordi, con l'interruttore e «Simula un ricordo»
+├── bot.json           la config leggibile (e il Modulo per modificarla)
+├── istruzioni/        skill e istruzioni, .md modificabili come le note
+└── registro/          un .md per giorno: i giri (era la scheda Attività)
+```
+
+La **barra 2 di un bot è la stessa di un progetto**, con gli stessi componenti:
+
+- **File**: lo stesso albero (filtro, tastiera, ⌘P, breadcrumb `bot / Tester / …`, recenti). Clic su un file:
+  - `SOUL.md` nell'editor arioso (Lettura / Modifica) con **Cronologia** (sotto);
+  - `MEMORY.md`: le voci, l'interruttore «propone / scrive da sola», «Simula un ricordo», Approva / Scarta / Annulla;
+  - `istruzioni/*.md`: l'editor delle note, modificabili;
+  - `registro/AAAA-MM-GG.md`: in sola lettura, con «Fai un giro adesso» e i collegamenti del giorno (Apri il Lavoro,
+    Vedi in Attenzioni);
+  - `bot.json`: **Modulo** (predefinito) o **File** (il JSON, che si riscrive da solo quando cambi il modulo).
+  Anche lo split «Accanto alla chat» funziona: SOUL.md a destra, la chat del bot a sinistra.
+- **Agenti**: «Fai un giro adesso», «Simula un ricordo», il budget di oggi; poi i giri in corso e quelli **in coda**
+  (su quale progetto, in che posizione), i **giri recenti** (clic: il file del registro di quel giorno) e i **Lavori
+  aperti sui progetti** (clic: il Lavoro, nel suo progetto).
+- **Chat**: lo stesso modello leggero dei progetti: riprende l'ultima, «+ Nuova chat» (si riusa se è vuota),
+  auto-titolo, al massimo 5 recenti, Archiviate. Il Tester ne ha due, il Revisore una (quella della domanda).
+- In fondo: **Progetti abilitati** (le caselle) e la voce **Impostazioni bot**, che apre `bot.json` nel Modulo.
+
+La vecchia pagina del bot (Profilo / Attività / Chat) non c'è più: il Profilo è diventato `SOUL.md` + `MEMORY.md` +
+il Modulo, l'Attività è il registro.
+
+### Impostazioni bot (il Modulo di `bot.json`)
+
+Azioni in cima: **Metti in pausa / Riprendi**, **Duplica**, **Archivia / Ripristina**, **Elimina** (conferma rossa:
+dice che sparisce la cartella intera). Poi:
+
+- **Quanto può disturbarti**: *tutto*, *solo urgenti*, *riepilogo giornaliero*. Sotto, cosa succede adesso
+  («6 Attenzioni aperte, 1 in cima, 5 silenziate») e «Vedi in Attenzioni». Vedi «Attenzioni raggruppate».
+- **Budget giornaliero**, in giri, con un costo finto (0,06 € a giro): barra verde, ambra da 80%, rossa a 100%.
+  Finito il budget, «Fai un giro adesso» si spegne fino a domani.
+  − / + cambia i giri al giorno. **Prove lente** è a 9/10 («quasi finito»), **Sorvegliante delle code** a 10/10
+  («budget finito»), **Contatore dei costi** a 18/20.
+- **Permesso** (le quattro modalità), **Memoria**, **Trigger**, **Progetti abilitati**, **Piattaforma**.
+- **Nome, aspetto e gruppo**, e **Fissato nella barra** (lo stesso spillo di «Tutti i bot»).
+- Sui bot fermi da più di 21 giorni, in cima: **«inattivo da 23 giorni (più di 3 settimane): archiviare?»** con
+  **Archivia** e **Ignora**. Succede a Inventario della cantina, Scout delle librerie, Rotatore dei log e Curioso del venerdì.
+
+### Cronologia di SOUL.md
+
+**Cronologia · N** nell'intestazione di `SOUL.md` apre un piccolo git: ogni versione ha data, una riga di messaggio e
+quante righe cambierebbe. **Guarda** mostra una versione vecchia senza toccare niente; **Ripristina** la rimette
+**come versione nuova** («Ripristinata la versione del …»): niente si perde. Il Tester ne ha 3, il Revisore 2, gli
+altri 1. Nascono versioni nuove quando:
+
+- applichi una regola dalla chat («Regola dalla chat: «…»»);
+- modifichi a mano e torni a «Lettura» (o esci dal file): «Modifica a mano»;
+- ripristini.
+
+## Tutti i bot (50)
+
+«Tutti (50)» nella barra 1 (con una colonna, «Tutti i bot») apre l'elenco: **50 bot finti** in cinque gruppi,
+**Qualità** (12, con Tester e Revisore), **Documentazione** (10), **Casa** (9), **Ricerca** (10), **Ops** (9).
+I testi sono brevi e si ripetono per gruppo: anima, istruzioni e registro vengono da un modello per gruppo.
+5 sono in pausa, 5 archiviati, 3 al lavoro (Indicizzatore su cortex, Guardiano dei tipi e Prove lente su gittana).
+
+- **Ricerca** per nome o per cosa fa; filtri per **stato** (Tutti, Attivi, In pausa, Archiviati), **gruppo** e
+  **progetto** («può agire su gittana · 7»).
+- Ogni riga: icona rotonda, nome, stato («al lavoro», «in pausa», «archiviato»), Attenzioni aperte, «quanto può
+  disturbarti» se non è «tutto», cosa fa, dove agisce, il budget di oggi. **Spillo** a destra: fissa o toglie dalla barra 1.
+- In cima, **«Fermi da tre settimane · 4»**: il suggerimento di archivio, con Archivia o Ignora.
+- Clic su una riga: il bot si apre come un progetto (riprende la sua ultima chat, o ne apre una vuota).
 
 ## Bot e progetti: le caselle
 
@@ -53,11 +132,43 @@ parte senza spunte per tutti i bot.
 C'è **uno stato solo** (`bot.enabled` nello store) e tre viste della stessa casella, che si aggiornano insieme:
 
 - barra 2 del **bot** → **Progetti abilitati**: una casella per ogni progetto;
-- barra 2 del **progetto** → sezione **Bot** in fondo: una casella per ogni bot («1 di 2 possono agire»);
-- **Profilo** del bot nel riquadro principale (in entrambi i layout).
+- barra 2 del **progetto** → **Bot abilitati**, in fondo e richiudibile: **solo i bot abilitati lì** (cortex 9,
+  gittana 7, finance 4), non tutti e 50. Un bot che spegni resta in lista finché non cambi progetto, così lo
+  rispunti. **«+ Abilita un altro bot»** cerca tra gli altri e lo spunta;
+- il **Modulo** di `bot.json`.
 
-Spuntare Tester nella barra di cortex è la stessa cosa che spuntare cortex nella barra di Tester.
-«Fai un giro adesso» (scheda Attività) e la sveglia leggono le caselle nel momento in cui girano.
+«Fai un giro adesso» e la sveglia leggono le caselle nel momento in cui girano.
+
+## Coda: massimo bot contemporanei
+
+Ogni progetto ha un **massimo di bot contemporanei**, in cima alla scheda **Agenti** della barra 2:
+«Bot contemporanei: 2 di [− 2 +]». cortex 3, **gittana 2**, finance 1. Oltre il massimo un bot non parte: va
+**in coda**. Su gittana ci sono già due Lavori in corso e **«in coda: 2»** (Cacciatore di flaky, Controllore dei
+link), ciascuno con il Lavoro che aspetta e una × per toglierlo.
+
+- **Alza il massimo a 3**: il primo esce subito dalla coda e apre il suo Lavoro (riga «dalla coda» nel registro);
+  quando finisce (6 secondi) parte il secondo.
+- Un giro o un'approvazione su un progetto pieno finisce in coda («aspetta in coda (3º)» nel registro).
+- La coda del bot si vede anche nella sua scheda Agenti («in coda su gittana · 1º»).
+
+## Attenzioni raggruppate, e «quanto può disturbarti»
+
+In alto, l'interruttore **Per bot / Per progetto**. Ogni gruppo è una riga richiudibile con il riepilogo:
+**«Revisore: 6, 1 urgente»**, «3 da approvare · 2 segnalazioni · 1 domanda in chat». Le righe con qualcosa di
+urgente sono già aperte; aprendo una riga si vedono le card di sempre (Approva, Scarta, Ricevuto, «urgente» in rosso).
+Per bot, la riga ha anche «disturbo: tutto», che porta al Modulo.
+
+«Quanto può disturbarti» ha un effetto visibile:
+
+- **tutto**: le Attenzioni del bot stanno nei gruppi in cima e contano nel badge (Revisore, Sentinella dei backup,
+  Lettore di articoli, Tester);
+- **solo urgenti**: in cima solo le urgenti; le altre vanno in fondo, in **«Non disturbano»**, come
+  «Controllore dei certificati: 2 non urgenti, silenziate». Il Giardiniere non ha niente di urgente: è tutto lì;
+- **riepilogo giornaliero**: niente in cima, una riga sola **«Bibliotecario: 5 novità oggi»** (e Spazzino dei TODO),
+  da aprire quando vuoi.
+
+Il badge conta solo quelle in cima: all'avvio 12 (poi 14 con la sveglia del Tester). Prova a mettere il Revisore
+su «riepilogo giornaliero»: le sue 6 escono dai gruppi, il badge scende di 6 e il suo pallino sparisce dalla barra.
 
 ## Cosa provare
 
@@ -73,13 +184,12 @@ Spuntare Tester nella barra di cortex è la stessa cosa che spuntare cortex nell
 - **Nuova chat**: «+ Nuova chat» in cima alle chat di ogni progetto, un clic. Il titolo «Nuova chat» si
   sostituisce da solo con le prime parole del primo messaggio. «Domande sul glossario» è già vuota.
 - **Lavoro**: diff con Approva e Scarta (e Annulla). Approvare il lavoro di gittana toglie un'attenzione.
-- **Bot**: schede Profilo, Attività (solo con due colonne) e Chat. Creazione e manutenzione sono nella sezione
-  qui sotto, «Bot: creare e mantenere». Il Tester agisce su cortex e gittana, non su finance.
-  Rispondere al Revisore nella scheda Chat toglie la sua attenzione.
+- **Bot**: si aprono come i progetti (sopra). Il Tester agisce su cortex e gittana, non su finance.
+  Rispondere al Revisore nella sua chat «Ordine della lista attrezzi» toglie la sua attenzione.
 - **Sveglia del Tester**: 4 secondi dopo l'avvio (una volta per caricamento) il Tester si sveglia: una riga
-  nel suo feed, il badge sale di due, in Attenzioni arrivano una proposta su cortex (Approva avvia il
-  Lavoro e ci porta lì, Scarta la chiude) e una segnalazione su finance, dove non ha il permesso
-  (Ricevuto o Scarta, nessun Lavoro aperto). Le caselle si rileggono al risveglio: togli cortex o spunta
+  nel registro di oggi (`registro/…md`), il badge sale di due, in Attenzioni arriva il gruppo «Tester: 2, 1 urgente»
+  con una proposta su cortex (Approva avvia il Lavoro e ci porta lì, Scarta la chiude) e una segnalazione urgente
+  su finance, dove non ha il permesso (Ricevuto o Scarta, nessun Lavoro aperto). Le caselle si rileggono al risveglio: togli cortex o spunta
   finance nei primi 4 secondi e la proposta diventa segnalazione, o viceversa. Ricarica per rivederla.
   Se spegni cortex prima di approvare, Approva si disattiva: la proposta si può solo scartare.
   I Lavori aperti dai bot girano 6 secondi, poi diventano «da rivedere» con un diff finto.
@@ -87,71 +197,57 @@ Spuntare Tester nella barra di cortex è la stessa cosa che spuntare cortex nell
 
 ## Bot: creare e mantenere
 
-### Creare
+### Creare: il foglio «Nuovo bot» crea la cartella
 
-**+ Nuovo bot**: in fondo ai bot della barra 1 (con una colonna, «+ Nuovo bot» sotto l'elenco dei bot). Si apre un
-foglio da destra, a passi, che si chiude con Esc o con la ×.
+**+ Nuovo bot**: in fondo ai bot della barra 1, in «Tutti i bot», o con una colonna sotto l'elenco dei bot. Si apre un
+foglio da destra, a passi, che si chiude con Esc o con la ×. È rimasto com'era, con due differenze:
 
-- **Da dove parti**: un modello (**Tester**, **Revisore**, **Documentarista**, **Vuoto**) oppure **«Descrivilo a
-  parole»**: scrivi due righe, «Genera una bozza di SOUL.md» (o ⌘Invio) e dopo un attimo compare una bozza
-  finta che riprende la descrizione. Nessun modello viene chiamato.
-- **1 · Nome e aspetto**: nome (obbligatorio), una riga su cosa fa, icona e colore, con l'anteprima.
-- **2 · Piattaforma**: Claude, Codex, Qwen, Grok, con la tabella delle capacità. «Sì» e «no» vengono dal README
-  di Cortex (provati a mano a fine novembre 2026); il resto è **«da verificare»**. Nel prototipo è solo un'etichetta.
-- **3 · Permesso e memoria**: le quattro modalità di Orca, una riga di aiuto per ciascuna: **Chiedi**,
-  **Accetta modifiche**, **Approva per me**, **Accesso completo** (in rosso). Sotto, la memoria (vedi più giù).
-- **4 · Progetti abilitati**: tutti i progetti, **nessuno spuntato**. Alla creazione diventano le stesse caselle
-  della barra del progetto.
-- **5 · Trigger**: «Messaggi in chat» (interruttore) e gli **orari** («ogni giorno alle 9:00», «nei giorni
-  feriali alle 18:00»…), da aggiungere e togliere.
-- **6 · SOUL.md**: l'anteprima modificabile (Anteprima / Modifica), il riepilogo e **Crea bot**.
+- **1 · Nome e aspetto** ha anche il **Gruppo** (Qualità, Documentazione, Casa, Ricerca, Ops): decide le istruzioni
+  di partenza in `istruzioni/`;
+- **6 · SOUL.md** mostra in fondo l'albero della cartella che verrà creata (`~/Cortex/bots/<nome>/` con SOUL.md,
+  MEMORY.md, bot.json, istruzioni/, registro/).
 
-I pallini in alto portano a un passo già visto. Il bot nuovo compare subito nella barra e si apre il suo Profilo.
+Il resto è uguale: da un modello (**Tester**, **Revisore**, **Documentarista**, **Vuoto**) o **«Descrivilo a
+parole»** (una bozza finta, nessun modello chiamato); poi Piattaforma (con la tabella delle capacità: «sì» e «no»
+dal README di Cortex, il resto «da verificare»), Permesso e memoria, Progetti abilitati (nessuno spuntato),
+Trigger, SOUL.md.
 
-### Mantenere (Profilo)
+**Crea bot** crea la cartella e **apre il bot come un progetto**, sulla vista File: un riquadro «Cartella creata»
+dice cosa c'è dentro, con «Apri SOUL.md», «Impostazioni bot» e «Scrivigli». Il bot nuovo è **fissato** nella barra
+1, così lo ritrovi; ha già una versione in Cronologia («Creata con «Nuovo bot»») e una riga nel registro.
 
-In cima le azioni, poi tutto modificabile:
+### Mantenere
 
-- **Metti in pausa / Riprendi**: in pausa l'icona si sbiadisce e ha un piccolo ⏸ nella barra (con una colonna
-  «in pausa» accanto al nome); un nastro in cima al Profilo dice cosa non fa. Niente sveglia (il Tester in pausa
-  nei primi 4 secondi lo scrive nel registro e non propone niente) e «Fai un giro adesso» è disattivato.
+Tutto sta nella cartella: l'anima in `SOUL.md`, la memoria in `MEMORY.md`, il resto nel Modulo di `bot.json`
+(vedi sopra). Pausa, duplica, archivia ed elimina sono in cima al Modulo:
+
+- **Metti in pausa**: l'icona si sbiadisce con un piccolo ⏸ nella barra; niente sveglia e «Fai un giro adesso» spento.
   La chat risponde lo stesso.
-- **Duplica**: «… (copia)», stessa anima, stessi permessi, caselle e trigger; la memoria e il registro ripartono
-  vuoti. Si apre subito.
-- **Archivia**: sparisce dalla barra e dalle caselle della barra del progetto, non gira. Lo ritrovi nel
-  pulsantino **🗄 N** sotto «Nuovo bot» (un pannellino con «Ripristina»), o con una colonna in **«Bot archiviati»**,
-  richiudibile. Il suo Profilo resta apribile, con «Ripristina» in cima.
-- **Elimina**: dialogo di conferma rosso, che dice cosa sparisce (anima, memoria, chat, registro, Attenzioni
-  aperte) e cosa resta (i Lavori). Poi si torna alle Attenzioni.
-- **SOUL.md**: editor markdown 720px, Anteprima / Modifica.
-- **Memoria**: l'interruttore e MEMORY.md con le voci (il Tester ne ha tre, il Revisore una).
-- **Trigger**, **Permesso**, **Progetti abilitati** (le stesse caselle di sempre), **Piattaforma**, **Nome e aspetto**.
-
-**Attività** è il **registro dei giri**: per ogni giro l'ora, il trigger («sveglia · 8:00», «a mano», «dopo un
-Lavoro pronto»), il progetto, l'esito, la durata e, se c'è, «Apri il Lavoro» o «Vedi in Attenzioni» (che
-diventa «attenzione chiusa» quando l'hai risolta). Le righe senza pallino pieno sono eventi (pausa, approvazioni).
-Ci sono già tre giri del Tester e uno del Revisore; si aggiungono quelli di «Fai un giro adesso» e della sveglia.
-Con «Accesso completo» un giro applica il Lavoro da solo (finisce «approvato», senza revisione).
+- **Duplica**: una cartella nuova `<nome>-copia/`, stessa anima, istruzioni, permessi, caselle e trigger; memoria,
+  chat e registro ripartono vuoti, la Cronologia parte da «Copiata da …». Si apre subito.
+- **Archivia**: esce dalla barra e non gira; lo ritrovi in «Tutti i bot» con il filtro «Archiviati», e lì o nel
+  Modulo c'è «Ripristina».
+- **Elimina**: sparisce la cartella intera, le sue chat, le Attenzioni aperte e i posti in coda. I Lavori restano.
 
 ### Correggere l'anima dalla chat
 
 Nella **Chat** di un bot scrivi qualcosa con **«d'ora in poi …»** (anche «da adesso in poi», «d'ora in avanti»,
 «in futuro», all'inizio o in fondo alla frase), es. «d'ora in poi rispondi con tre righe al massimo».
 Il bot risponde con una **scheda «Proposta per SOUL.md»**: un diff piccolo nella sezione «Regole dalla chat»
-(la prima volta toglie la riga segnaposto e aggiunge la regola, poi aggiunge e basta). **Applica** aggiorna il
-SOUL.md del Profilo («Vedi nel Profilo»); **Scarta** la chiude senza toccare niente. Se fermi la risposta a metà,
-la scheda non arriva.
+(la prima volta toglie la riga segnaposto e aggiunge la regola, poi aggiunge e basta). **Applica** aggiorna
+`SOUL.md` e ne fa **l'ultima versione della Cronologia** («Apri SOUL.md» per vederla); **Scarta** la chiude senza
+toccare niente. Se fermi la risposta a metà, la scheda non arriva.
 
 ### Memoria: scrive da sola o propone? (da provare)
 
-Domanda aperta, quindi è un interruttore per bot, visibile nel Profilo e al passo 3 della creazione:
+Domanda aperta, quindi è un interruttore per bot: in `MEMORY.md`, nel Modulo e al passo 3 della creazione:
 
 - **«Memoria: propone e approvo io»** (predefinito): una voce nuova entra **in attesa**, evidenziata, con Approva
   e Scarta; nasce anche un'**Attenzione** («Tester vuole ricordare una cosa») con gli stessi due pulsanti.
 - **«Memoria: scrive da sola»**: la voce entra subito, «scritta da sola», con **Annulla**.
 
-Per provarlo: **«Simula un ricordo»** nell'intestazione di MEMORY.md (Profilo) o accanto a «Fai un giro adesso»
-(Attività; lì compare anche un riquadro con la voce appena nata). Le voci approvate si tolgono con la × al passaggio.
+Per provarlo: **«Simula un ricordo»** nell'intestazione di `MEMORY.md` o nella scheda Agenti del bot. L'Attenzione
+«vuole ricordare una cosa» porta a `MEMORY.md`. Le voci approvate si tolgono con la × al passaggio.
 
 ## File (e dove sono finite le Note)
 
@@ -208,15 +304,22 @@ L'albero della scheda File (barra 2) ha la stessa tastiera; le cartelle aperte s
 
 ## Limiti
 
-- Tutto finto e in memoria: layout, caselle, progetti nuovi, bot nuovi, anime, memorie e cartelle aperte si
-  azzerano ricaricando.
+- Tutto finto e in memoria: layout, caselle, progetti nuovi, bot nuovi, anime, cronologie, memorie, code, budget e
+  cartelle aperte si azzerano ricaricando. Le cartelle `~/Cortex/bots/…` non esistono su disco.
 - Bot: la piattaforma e la modalità «Approva per me» non cambiano niente nella simulazione (Approva per me si
   comporta come Accetta modifiche, con una riga in più nel registro). Il significato preciso delle quattro modalità
   di Orca è una mia lettura, da verificare. Gli orari dei trigger non fanno partire niente: l'unica sveglia è
   quella della demo, 4 secondi dopo l'avvio. Clic fuori dal foglio «Nuovo bot» lo chiude e perde la bozza.
   I bot nuovi rispondono in chat con due frasi di repertorio.
+- 50 bot: anime, istruzioni e registri sono uguali per gruppo; solo Tester e Revisore hanno testi propri. Il
+  budget non si azzera a mezzanotte e i 6 secondi dei Lavori valgono anche per quelli usciti dalla coda. I Lavori
+  già in corso all'avvio (Indicizzatore, Guardiano dei tipi, Prove lente) non finiscono mai: per vedere la coda
+  scorrere bisogna alzare il massimo di gittana.
+- `bot.json` si legge, non si scrive a mano: si modifica dal Modulo. `registro/` è in sola lettura.
+- «Riepilogo giornaliero» non ha un orario: la riga «N novità oggi» c'è sempre.
+- Il suggerimento «archiviare?» usa giorni di inattività scritti nei dati, non calcolati dai giri.
 - Un progetto nuovo non ha file né lavori; si può solo chattarci e spuntarlo per i bot.
 - La barra 1 non si riordina e i progetti non si rinominano. Il terminale è uno solo per progetto.
-- Con la seconda barra chiusa, le schede del bot restano raggiungibili dall'intestazione del bot; quelle del
-  progetto no (File con ⌘P o dalla vista File, Chat e Lavori dalle Attenzioni o riaprendo con ⌘B).
+- Con la seconda barra chiusa, le schede di progetti e bot non sono raggiungibili (File con ⌘P o dalla vista File,
+  Chat e Lavori dalle Attenzioni o riaprendo con ⌘B).
 

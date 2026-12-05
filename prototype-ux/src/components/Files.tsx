@@ -25,15 +25,26 @@ import {
 } from '../files'
 import { highlightLines } from '../highlight'
 import { lastChatOf, projectOf, useStore } from '../store'
+import { BOTS_ROOT, botIdOf } from '../data'
 import { Collapse, FileIcon, PageHeader } from './ui'
 import { NoteView } from './Views'
+import { ConfigView, FreshFolder, LogFileView, MemoryFileView, SoulFileView, useBot } from './BotSpace'
 
 export const QUICK_OPEN_EVENT = 'cortex:quick-open'
 export const openQuickOpen = () => window.dispatchEvent(new Event(QUICK_OPEN_EVENT))
 
 export function useProjectFiles(project: string) {
-  const { notes } = useStore()
-  return useMemo(() => projectFiles(project, notes), [project, notes])
+  const { notes, bots, projects } = useStore()
+  const isBot = !!botIdOf(project)
+  // Per un bot i file si rigenerano dal suo stato (SOUL, memoria, registro, bot.json).
+  const bot = isBot ? bots.find((b) => `bot:${b.id}` === project) : undefined
+  return useMemo(() => projectFiles(project, notes, bot ? [bot] : [], projects), [project, notes, bot, projects])
+}
+
+/** Il nome da mostrare per un progetto o per la cartella di un bot. */
+export function useSpaceName(project: string) {
+  const bot = useBot(project)
+  return bot ? bot.name : project
 }
 
 const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
@@ -42,12 +53,20 @@ const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) :
 
 export function Breadcrumb({ project, path }: { project: string; path?: string }) {
   const s = useStore()
+  const name = useSpaceName(project)
+  const bot = botIdOf(project)
   const parts = path ? path.split('/') : []
   const crumb = 'shrink-0 rounded-md px-1 transition-colors duration-150 hover:bg-hover hover:text-fg'
   return (
     <nav aria-label="Percorso" className="flex min-w-0 items-center text-[13.5px]">
+      {bot && (
+        <button type="button" className={crumb} onClick={() => s.go({ kind: 'bots' })} title="Tutti i bot">
+          bot
+        </button>
+      )}
+      {bot && <span className="px-0.5 opacity-60">/</span>}
       <button type="button" className={crumb} onClick={() => s.go({ kind: 'files', project })}>
-        {project}
+        {name}
       </button>
       {parts.length === 0 && (
         <>
@@ -93,11 +112,13 @@ const subscribeOpen = (fn: () => void) => {
 }
 function openSnapshot(project: string) {
   let set = openDirs.get(project)
-  if (!set) openDirs.set(project, (set = new Set(DEFAULT_OPEN[project] ?? [SMART])))
+  // La cartella di un bot parte con istruzioni/ e registro/ aperte: è piccola.
+  if (!set) openDirs.set(project, (set = new Set(DEFAULT_OPEN[project] ?? (botIdOf(project) ? ['d:istruzioni', 'd:registro'] : [SMART]))))
   return set
 }
 function useOpenDirs(project: string) {
-  const expanded = useSyncExternalStore(subscribeOpen, () => openSnapshot(project))
+  const snap = () => openSnapshot(project)
+  const expanded = useSyncExternalStore(subscribeOpen, snap, snap)
   const setExpanded = useCallback(
     (fn: (cur: Set<string>) => Set<string>) => {
       openDirs.set(project, fn(openSnapshot(project)))
@@ -125,6 +146,7 @@ function Mark({ text, q }: { text: string; q: string }) {
 
 export function FilesBrowser({ project, dir }: { project: string; dir?: string }) {
   const entries = useProjectFiles(project)
+  const bot = useBot(project)
   return (
     <div className="flex h-full flex-col">
       <PageHeader
@@ -144,9 +166,15 @@ export function FilesBrowser({ project, dir }: { project: string; dir?: string }
           <div className="flex items-baseline justify-between gap-4">
             <h1 className="text-[28px] font-semibold tracking-tight">File</h1>
             <span className="text-[13px] text-muted tabular-nums">
-              {entries.length} file · {entries.filter((e) => e.kind === 'md').length} note
+              {entries.length} file · {entries.filter((e) => e.kind === 'md').length} {bot ? '.md' : 'note'}
             </span>
           </div>
+          {bot && (
+            <p className="mt-1 font-mono text-[13px] text-muted">
+              {BOTS_ROOT}/{bot.slug}/
+            </p>
+          )}
+          {bot && <FreshFolder bot={bot} />}
           <FileTree project={project} dir={dir} />
           <p className="mt-8 text-[12.5px] leading-6 text-muted/80">
             ↑↓ per muoversi · → apre la cartella · ← la chiude · Invio apre il file · ⌘P apre veloce
@@ -195,7 +223,8 @@ export function FileTree({ project, dir, compact }: { project: string; dir?: str
     [entries, q],
   )
   const tree = useMemo(() => buildTree(shown), [shown])
-  const notes = useMemo(() => shown.filter((e) => e.kind === 'md'), [shown])
+  // Nella cartella di un bot niente cartella «Note»: è tutto .md, sarebbe un doppione.
+  const notes = useMemo(() => (botIdOf(project) ? [] : shown.filter((e) => e.kind === 'md')), [shown, project])
   // Filtrando, tutto è aperto: si vede subito dove sta ciò che combacia.
   const isOpen = (key: string) => !!q || expanded.has(key)
 
@@ -365,6 +394,7 @@ export function FileTree({ project, dir, compact }: { project: string; dir?: str
     </>
   )
 
+  const isBot = !!botIdOf(project)
   const recents = (s.recentFiles[project] ?? [])
     .map((p) => entries.find((e) => e.path === p))
     .filter((e): e is FileEntry => !!e)
@@ -431,7 +461,7 @@ export function FileTree({ project, dir, compact }: { project: string; dir?: str
         </div>
       )}
 
-      <div role="tree" aria-label={`File di ${project}`} onKeyDown={onTreeKey} className={compact ? 'mt-3' : 'mt-6 -mx-2'}>
+      <div role="tree" aria-label={`File di ${isBot ? 'questo bot' : project}`} onKeyDown={onTreeKey} className={compact ? 'mt-3' : 'mt-6 -mx-2'}>
         {entries.length === 0 ? (
           <p className="view-enter px-3 py-8 text-center text-[14px] text-muted">Ancora nessun file in {project}.</p>
         ) : (
@@ -525,10 +555,16 @@ const LANG_NAME = { ts: 'TypeScript', swift: 'Swift', json: 'JSON' } as const
 
 export function FileView({ project, path, embedded }: { project: string; path: string; embedded?: boolean }) {
   const entries = useProjectFiles(project)
+  const bot = useBot(project)
   const e = entries.find((x) => x.path === path)
   const crumbs = <Breadcrumb project={project} path={path} />
   const actions = <FileActions project={project} path={path} embedded={embedded} />
   if (e?.kind === 'md' && e.noteId) return <NoteView noteId={e.noteId} left={crumbs} actions={actions} />
+  // I file speciali della cartella di un bot: stessa cornice (breadcrumb, split), vista propria.
+  if (bot && e?.special === 'soul') return <SoulFileView bot={bot} left={crumbs} actions={actions} />
+  if (bot && e?.special === 'memory') return <MemoryFileView bot={bot} left={crumbs} actions={actions} />
+  if (bot && e?.special === 'log') return <LogFileView bot={bot} body={e.content ?? ''} path={e.path} left={crumbs} />
+  if (bot && e?.special === 'config') return <ConfigView bot={bot} left={crumbs} raw={<CodeView e={e} />} />
   return (
     <div className="flex h-full flex-col">
       <PageHeader left={crumbs} right={actions} />

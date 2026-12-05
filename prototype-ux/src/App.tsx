@@ -34,7 +34,7 @@ export function App() {
           {view.kind === 'note' && <NoteView noteId={view.noteId} />}
           {view.kind === 'job' && <JobView jobId={view.jobId} />}
           {view.kind === 'terminal' && <TerminalView project={view.project} />}
-          {view.kind === 'bot' && <BotView botId={view.botId} />}
+          {view.kind === 'bot' && <BotView botId={view.botId} tab={view.tab} />}
         </div>
       </main>
     </div>

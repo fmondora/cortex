@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
-import { Bell, ChevronRight, Eye, FlaskConical, Plus, SquareTerminal } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Archive, Bell, ChevronRight, Eye, FlaskConical, Plus, SquareTerminal } from 'lucide-react'
 import * as D from '../data'
-import { useStore, type TerminalMode, type Theme } from '../store'
+import { projectOf, splitChats, useStore, type TerminalMode, type Theme } from '../store'
 import { Collapse, RunningDot, Segmented } from './ui'
 
 const sameView = (a: D.View, b: D.View) => JSON.stringify({ ...a, tab: undefined }) === JSON.stringify({ ...b, tab: undefined })
@@ -28,7 +28,7 @@ export function Sidebar() {
           <Bell className="size-4 text-muted" aria-hidden />
           <span className="flex-1 text-left">Attenzioni</span>
           {n > 0 && (
-            <span className="min-w-6 rounded-full bg-accent px-2 py-px text-center text-[12px] font-semibold text-on-accent tabular-nums">
+            <span key={n} className="badge-pop min-w-6 rounded-full bg-accent px-2 py-px text-center text-[12px] font-semibold text-on-accent tabular-nums">
               {n}
               <span className="sr-only"> da vedere</span>
             </span>
@@ -41,9 +41,10 @@ export function Sidebar() {
         ))}
 
         <SectionLabel>Bot</SectionLabel>
-        {D.bots.map((b) => {
+        {s.bots.map((b) => {
           const Icon = b.id === 'tester' ? FlaskConical : Eye
           const active = s.view.kind === 'bot' && s.view.botId === b.id
+          const waiting = s.attentions.some((a) => a.botId === b.id)
           return (
             <button
               key={b.id}
@@ -55,7 +56,12 @@ export function Sidebar() {
               }`}
             >
               <Icon className="size-4 text-muted" aria-hidden />
-              {b.name}
+              <span className="flex-1 text-left">{b.name}</span>
+              {waiting && (
+                <span className="fade-in size-1.5 rounded-full bg-accent" title="ha qualcosa per te">
+                  <span className="sr-only">ha qualcosa per te</span>
+                </span>
+              )}
             </button>
           )
         })}
@@ -108,44 +114,88 @@ function SectionLabel({ children }: { children: ReactNode }) {
 function ProjectTree({ id, name }: { id: string; name: string }) {
   const s = useStore()
   const open = !!s.expanded[id]
-  const chats = s.chats.filter((c) => c.project === id)
+  const { recent, archived } = splitChats(s.chats, id)
   const notes = s.notes.filter((n) => n.project === id)
   const jobs = s.jobs.filter((j) => j.project === id)
   const running = jobs.some((j) => j.status === 'running')
   const is = (v: D.View) => sameView(s.view, v)
+  const here = projectOf(s.view, s.chats, s.notes, s.jobs) === id
+
+  const [archOpen, setArchOpen] = useState(false)
+  const activeArchived = s.view.kind === 'chat' && archived.some((c) => c.id === (s.view as { chatId: string }).chatId)
+  useEffect(() => {
+    if (activeArchived) setArchOpen(true)
+  }, [activeArchived])
 
   return (
     <div className="mt-0.5">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => s.toggleProject(id)}
-        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-[14.5px] transition-colors duration-150 hover:bg-hover"
-      >
-        <ChevronRight className={`size-4 text-muted transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden />
-        <span className="flex-1 text-left font-medium">{name}</span>
-        {running && <RunningDot label="Un lavoro è in corso" />}
-      </button>
+      <div className="flex items-center rounded-xl transition-colors duration-150 hover:bg-hover">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? `Chiudi ${name}` : `Espandi ${name}`}
+          // Espandere un progetto riprende anche la sua ultima chat, se non ci sei già.
+          onClick={() => (open || here ? s.toggleProject(id) : s.openProject(id))}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
+        >
+          <ChevronRight className={`size-4 text-muted transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden />
+        </button>
+        <button
+          type="button"
+          title={`Riprendi l'ultima chat di ${name}`}
+          onClick={() => s.openProject(id)}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-2 pr-3 text-left text-[14.5px] font-medium"
+        >
+          <span className="flex-1 truncate">{name}</span>
+          {running && <RunningDot label="Un lavoro è in corso" />}
+        </button>
+      </div>
 
       <Collapse open={open}>
         <div className="pb-2 pl-6">
-          <Group
-            label="Chat"
-            action={
+          <Group label="Chat">
+            <li>
               <button
                 type="button"
-                aria-label={`Nuova chat in ${name}`}
-                title="Nuova chat"
                 onClick={() => s.newChat(id)}
-                className="grid size-6 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[14px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
               >
                 <Plus className="size-3.5" aria-hidden />
+                Nuova chat
               </button>
-            }
-          >
-            {chats.map((c) => (
+            </li>
+            {recent.map((c) => (
               <Leaf key={c.id} label={c.title} active={is({ kind: 'chat', chatId: c.id })} onClick={() => s.go({ kind: 'chat', chatId: c.id })} />
             ))}
+            {archived.length > 0 && (
+              <li className="pt-1">
+                <button
+                  type="button"
+                  aria-expanded={archOpen}
+                  onClick={() => setArchOpen((o) => !o)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+                >
+                  <Archive className="size-3.5" aria-hidden />
+                  <span className="flex-1">Archiviate</span>
+                  <span className="tabular-nums">{archived.length}</span>
+                  <ChevronRight className={`size-3.5 transition-transform duration-200 ${archOpen ? 'rotate-90' : ''}`} aria-hidden />
+                </button>
+                <Collapse open={archOpen}>
+                  <ul className="pl-3">
+                    {archived.map((c) => (
+                      <Leaf
+                        key={c.id}
+                        label={c.title}
+                        muted
+                        active={is({ kind: 'chat', chatId: c.id })}
+                        onClick={() => s.go({ kind: 'chat', chatId: c.id })}
+                        trailing={<span className="shrink-0 text-[11.5px] text-muted tabular-nums">{D.relDay(Date.parse(c.lastActive))}</span>}
+                      />
+                    ))}
+                  </ul>
+                </Collapse>
+              </li>
+            )}
           </Group>
           <Group label="Note">
             {notes.map((n) => (
@@ -204,7 +254,19 @@ function Group({ label, action, children }: { label: string; action?: ReactNode;
   )
 }
 
-function Leaf({ label, active, onClick, trailing }: { label: string; active: boolean; onClick(): void; trailing?: ReactNode }) {
+function Leaf({
+  label,
+  active,
+  onClick,
+  trailing,
+  muted,
+}: {
+  label: string
+  active: boolean
+  onClick(): void
+  trailing?: ReactNode
+  muted?: boolean
+}) {
   return (
     <li>
       <button
@@ -212,10 +274,12 @@ function Leaf({ label, active, onClick, trailing }: { label: string; active: boo
         aria-current={active ? 'page' : undefined}
         onClick={onClick}
         className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[14px] transition-colors duration-150 ${
-          active ? 'bg-active font-medium' : 'hover:bg-hover'
+          active ? 'bg-active font-medium' : muted ? 'text-muted hover:bg-hover hover:text-fg' : 'hover:bg-hover'
         }`}
       >
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span key={label} className="fade-in min-w-0 flex-1 truncate">
+          {label}
+        </span>
         {trailing}
       </button>
     </li>

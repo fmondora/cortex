@@ -3,7 +3,7 @@
 export type ToolCall = { name: string; target: string }
 export type Message = { id: string; role: 'user' | 'assistant'; text: string; tools?: ToolCall[] }
 export type Reply = { text: string; tools?: ToolCall[] }
-export type ChatMeta = { id: string; project: string; title: string }
+export type ChatMeta = { id: string; project: string; title: string; lastActive: string }
 export type Note = { id: string; project: string; title: string; body: string }
 export type JobStatus = 'running' | 'ready' | 'approved' | 'discarded'
 export type DiffLine = ['ctx' | 'add' | 'del', string]
@@ -17,8 +17,22 @@ export type Job = {
   when: string
   steps?: { label: string; done: boolean }[]
   diff?: DiffFile[]
+  by?: string
 }
-export type Bot = { id: string; name: string; role: string }
+export type BotMode = 'ask' | 'accept'
+export type FeedItem = { id: string; at: number; text: string }
+export type Bot = {
+  id: string
+  name: string
+  role: string
+  soul: string
+  schedule: string
+  mode: BotMode
+  /** Progetti su cui può agire. Un progetto assente vale «spento». */
+  enabled: Record<string, boolean>
+  feed: FeedItem[]
+}
+export type JobDraft = { title: string; summary: string; steps: string[] }
 
 export type View =
   | { kind: 'attention' }
@@ -26,7 +40,7 @@ export type View =
   | { kind: 'note'; noteId: string }
   | { kind: 'job'; jobId: string }
   | { kind: 'terminal'; project: string }
-  | { kind: 'bot'; botId: string }
+  | { kind: 'bot'; botId: string; tab?: 'profile' | 'chat' }
 
 export const projects = [
   { id: 'cortex', name: 'cortex' },
@@ -34,19 +48,164 @@ export const projects = [
   { id: 'finance', name: 'finance' },
 ]
 
-export const bots: Bot[] = [
-  { id: 'tester', name: 'Tester', role: 'Prova i lavori prima che arrivino a te e ti dice cosa si è rotto.' },
-  { id: 'revisore', name: 'Revisore', role: 'Rilegge i diff con calma e fa domande quando qualcosa non torna.' },
+/* ---------- Tempo finto, relativo al caricamento della pagina ---------- */
+
+const DAY = 86_400_000
+const minsAgo = (m: number) => Date.now() - m * 60_000
+const dayAt = (daysAgo: number, h: number, m = 0) => {
+  const d = new Date()
+  d.setDate(d.getDate() - daysAgo)
+  d.setHours(h, m, 0, 0)
+  return d.getTime()
+}
+const iso = (t: number) => new Date(t).toISOString()
+
+/** Oltre questa inattività una chat va in «Archiviate». */
+export const ARCHIVE_AFTER_DAYS = 4
+/** Quante chat recenti si vedono per progetto. */
+export const RECENT_MAX = 5
+
+export const isStale = (lastActive: string, now = Date.now()) => now - Date.parse(lastActive) > ARCHIVE_AFTER_DAYS * DAY
+
+export function daysAgo(t: number, now = Date.now()) {
+  const a = new Date(t)
+  const b = new Date(now)
+  a.setHours(0, 0, 0, 0)
+  b.setHours(0, 0, 0, 0)
+  return Math.round((b.getTime() - a.getTime()) / DAY)
+}
+
+export function relDay(t: number) {
+  const d = daysAgo(t)
+  return d <= 0 ? 'oggi' : d === 1 ? 'ieri' : `${d} giorni fa`
+}
+
+export function clock(t: number) {
+  const hm = new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+  const d = daysAgo(t)
+  return d <= 0 ? hm : d === 1 ? `ieri ${hm}` : `${d} giorni fa`
+}
+
+/** Titolo dalla prima frase: poche parole, tagliate a fine parola. */
+export function titleFrom(text: string, max = 38) {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+  if (clean.length <= max) return cap(clean.replace(/[\s.,;:!?…]+$/, '')) || 'Nuova chat'
+  const cut = clean.slice(0, max + 1)
+  const sp = cut.lastIndexOf(' ')
+  const head = (sp >= 12 ? cut.slice(0, sp) : clean.slice(0, max)).replace(/[\s.,;:!?\-–—'«(]+$/, '')
+  return `${cap(head)}…`
+}
+
+/* ---------- Bot ---------- */
+
+export const scheduleOptions = [
+  'ogni mattina alle 8',
+  'ogni ora, in orario d\'ufficio',
+  'dopo ogni lavoro pronto',
+  'solo quando lo chiedo',
 ]
 
+export const bots: Bot[] = [
+  {
+    id: 'tester',
+    name: 'Tester',
+    role: 'Prova i lavori prima che arrivino a te e ti dice cosa si è rotto.',
+    soul: 'Sono pignolo ma gentile. Il mio obiettivo è che niente arrivi a Francesco senza essere stato provato almeno una volta. Preferisco una prova in più a una sorpresa in meno.',
+    schedule: 'ogni mattina alle 8',
+    mode: 'ask',
+    enabled: { cortex: true, gittana: true, finance: false },
+    feed: [
+      { id: 'tf2', at: dayAt(1, 8, 2), text: 'Ha fatto girare le prove su **Indicizzazione delle note** (cortex): 41 su 42 passano.' },
+      { id: 'tf1', at: dayAt(1, 8, 0), text: 'Si è svegliato e ha controllato 3 progetti. Niente di nuovo su gittana.' },
+    ],
+  },
+  {
+    id: 'revisore',
+    name: 'Revisore',
+    role: 'Rilegge i diff con calma e fa domande quando qualcosa non torna.',
+    soul: 'Leggo piano e chiedo prima di giudicare. Cerco le cose che tra un mese nessuno ricorderà perché sono state fatte così.',
+    schedule: 'dopo ogni lavoro pronto',
+    mode: 'ask',
+    enabled: { gittana: true },
+    feed: [
+      { id: 'rf1', at: minsAgo(20), text: 'Ha riletto **Riordino della lista attrezzi** (gittana) e ti ha lasciato una domanda.' },
+    ],
+  },
+]
+
+/** La sveglia della demo, pochi secondi dopo l'avvio. Usa la preimpostazione del Tester. */
+export const wakeDemo = {
+  botId: 'tester',
+  feed: 'Si è svegliato e ha controllato 3 progetti. Su **cortex** propone un Lavoro; su **finance** ha visto un totale che non torna, ma lì non ha il permesso: te l\'ha solo segnalato.',
+  proposal: {
+    project: 'cortex',
+    title: 'Il Tester propone un Lavoro',
+    detail: '«Due note non hanno un titolo: aggiungo una prova che se ne accorga da sola.»',
+    draft: {
+      title: 'Prova per le note senza titolo',
+      summary: 'Aggiunge una prova che fallisce se una nota non comincia con un titolo. Non tocca le note esistenti.',
+      steps: ['Elenco delle note senza titolo', 'Scrittura della prova', 'Prove del Tester'],
+    } satisfies JobDraft,
+  },
+  signal: {
+    project: 'finance',
+    title: 'Il Tester ha visto qualcosa, ma non può agire',
+    detail: '«Su finance il totale di aprile non torna con le tre buste. Non ho il permesso su questo progetto: te lo segnalo e basta.»',
+  },
+}
+
+/** Il diff finto con cui finisce un lavoro aperto da un bot. */
+export function botDiff(draft: JobDraft): DiffFile[] {
+  return [
+    {
+      path: 'prove/note.test.ts',
+      oldStart: 12,
+      newStart: 12,
+      lines: [
+        ['ctx', "describe('note', () => {"],
+        ['add', `  it('${draft.title.toLowerCase()}', () => {`],
+        ['add', "    expect(controlla('appunti/')).toEqual([])"],
+        ['add', '  })'],
+        ['ctx', '})'],
+      ],
+    },
+  ]
+}
+
+/** Proposte di riserva per i giri fatti a mano. */
+export const roundDrafts: JobDraft[] = [
+  {
+    title: 'Link interni che non portano da nessuna parte',
+    summary: 'Cerca i rimandi tra note che puntano a file spariti e propone di correggerli.',
+    steps: ['Raccolta dei link', 'Controllo dei file', 'Proposta di correzione'],
+  },
+  {
+    title: 'Doppioni negli appunti',
+    summary: 'Trova i paragrafi ripetuti in più note e li segnala, senza cancellare niente.',
+    steps: ['Confronto delle note', 'Elenco dei doppioni', 'Prove del Tester'],
+  },
+  {
+    title: 'Prova per le date scritte male',
+    summary: 'Aggiunge una prova che riconosce le date in formati diversi nello stesso file.',
+    steps: ['Ricerca delle date', 'Scrittura della prova', 'Prove del Tester'],
+  },
+]
+
+/* ---------- Chat ---------- */
+
 export const chats: ChatMeta[] = [
-  { id: 'cortex-c1', project: 'cortex', title: 'Bozze del manifesto lorem' },
-  { id: 'cortex-c2', project: 'cortex', title: 'Palette per il quaderno' },
-  { id: 'cortex-c3', project: 'cortex', title: 'Domande sul glossario' },
-  { id: 'gittana-c1', project: 'gittana', title: 'Percorso del sabato' },
-  { id: 'gittana-c2', project: 'gittana', title: 'Lista per il rifugio' },
-  { id: 'finance-c1', project: 'finance', title: 'Budget immaginario di marzo' },
-  { id: 'finance-c2', project: 'finance', title: 'Due salvadanai a confronto' },
+  { id: 'cortex-c1', project: 'cortex', title: 'Bozze del manifesto lorem', lastActive: iso(minsAgo(25)) },
+  { id: 'cortex-c2', project: 'cortex', title: 'Palette per il quaderno', lastActive: iso(minsAgo(170)) },
+  { id: 'cortex-c4', project: 'cortex', title: 'Nomi per le aiuole', lastActive: iso(dayAt(1, 17, 40)) },
+  { id: 'cortex-c3', project: 'cortex', title: 'Domande sul glossario', lastActive: iso(dayAt(1, 10, 15)) },
+  { id: 'cortex-c5', project: 'cortex', title: 'Ricetta del pane di prova', lastActive: iso(dayAt(6, 19, 5)) },
+  { id: 'cortex-c6', project: 'cortex', title: 'Elenco dei semi di primavera', lastActive: iso(dayAt(9, 11, 30)) },
+  { id: 'cortex-c7', project: 'cortex', title: 'Vecchio indice delle idee', lastActive: iso(dayAt(15, 9, 0)) },
+  { id: 'gittana-c1', project: 'gittana', title: 'Percorso del sabato', lastActive: iso(minsAgo(90)) },
+  { id: 'gittana-c2', project: 'gittana', title: 'Lista per il rifugio', lastActive: iso(dayAt(1, 21, 10)) },
+  { id: 'finance-c1', project: 'finance', title: 'Budget immaginario di marzo', lastActive: iso(dayAt(1, 9, 45)) },
+  { id: 'finance-c2', project: 'finance', title: 'Due salvadanai a confronto', lastActive: iso(dayAt(7, 16, 20)) },
 ]
 
 export const messages: Record<string, Message[]> = {
@@ -113,6 +272,22 @@ Se ne vuoi uno più deciso per i titoli, scurisci la lavanda del trenta per cent
     },
   ],
   'cortex-c3': [],
+  'cortex-c4': [
+    { id: 'm1', role: 'user', text: 'Tre nomi corti per le aiuole nuove.' },
+    { id: 'm2', role: 'assistant', text: 'Menta, Sasso e Ritorno. Il terzo è per l\'aiuola vicino al cancello.' },
+  ],
+  'cortex-c5': [
+    { id: 'm1', role: 'user', text: 'Quanta acqua per mezzo chilo di farina immaginaria?' },
+    { id: 'm2', role: 'assistant', text: 'Circa 350 grammi. Se l\'impasto si appiccica alle mani, sei sulla strada giusta.' },
+  ],
+  'cortex-c6': [
+    { id: 'm1', role: 'user', text: 'Quali semi metto a marzo?' },
+    { id: 'm2', role: 'assistant', text: 'Basilico al riparo, lattuga fuori, e i girasoli solo se ti senti ottimista.' },
+  ],
+  'cortex-c7': [
+    { id: 'm1', role: 'user', text: 'Mi ricordi com\'era il vecchio indice?' },
+    { id: 'm2', role: 'assistant', text: 'Tre sezioni: *Aiuole*, *Attrezzi*, *Promesse*. Le Promesse sono poi diventate il manifesto.' },
+  ],
   'gittana-c1': [
     { id: 'm1', role: 'user', text: 'Un giro a piedi di tre ore, con una sosta panoramica.' },
     {

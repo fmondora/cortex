@@ -55,6 +55,25 @@ export function RunningDot({ label }: { label: string }) {
   )
 }
 
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange(): void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onChange}
+      className={`relative h-6 w-10 shrink-0 rounded-full transition-colors duration-200 ${checked ? 'bg-accent' : 'bg-[var(--line)]'}`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+          checked ? 'translate-x-4' : ''
+        }`}
+      />
+    </button>
+  )
+}
+
 export function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
   return (
     <div

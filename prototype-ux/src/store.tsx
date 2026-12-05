@@ -1,22 +1,41 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as D from './data'
 
 export type Theme = 'system' | 'light' | 'dark'
 export type TerminalMode = 'tab' | 'sidebar'
+
+export type AttentionKind = 'job' | 'bot' | 'proposal' | 'signal' | 'result'
 
 export type Attention = {
   id: string
   title: string
   detail: string
   project?: string
-  kind: 'job' | 'bot'
+  kind: AttentionKind
   target: D.View
+  botId?: string
+  at?: number
+}
+
+/** Proposte, segnalazioni e risultati che arrivano dai bot. */
+type BotAttention = {
+  id: string
+  botId: string
+  project: string
+  kind: 'proposal' | 'signal' | 'result'
+  title: string
+  detail: string
+  at: number
+  draft?: D.JobDraft
+  jobId?: string
+  status: 'open' | 'approved' | 'discarded'
 }
 
 interface Store {
   chats: D.ChatMeta[]
   notes: D.Note[]
   jobs: D.Job[]
+  bots: D.Bot[]
   messages: Record<string, D.Message[]>
   view: D.View
   expanded: Record<string, boolean>
@@ -25,19 +44,27 @@ interface Store {
   attentions: Attention[]
   go(v: D.View): void
   toggleProject(id: string): void
+  openProject(id: string): void
   setTerminalMode(m: TerminalMode): void
   setTheme(t: Theme): void
   appendMessage(key: string, m: D.Message): void
   newChat(project: string): void
-  renameChat(id: string, title: string): void
+  touchChat(id: string, text: string): void
   updateNote(id: string, body: string): void
   setJobStatus(id: string, s: D.JobStatus): void
+  updateBot(id: string, patch: Partial<Pick<D.Bot, 'soul' | 'schedule' | 'mode'>>): void
+  toggleBotProject(id: string, project: string): void
+  runBot(id: string): void
+  resolveAttention(id: string, action: 'approve' | 'discard'): void
 }
 
 const Ctx = createContext<Store | null>(null)
 
 let seq = 0
 export const uid = (p: string) => `${p}-${Date.now().toString(36)}-${seq++}`
+
+const WAKE_MS = 4000
+const JOB_MS = 6000
 
 export function projectOf(v: D.View, chats: D.ChatMeta[], notes: D.Note[], jobs: D.Job[]): string | undefined {
   switch (v.kind) {
@@ -54,16 +81,43 @@ export function projectOf(v: D.View, chats: D.ChatMeta[], notes: D.Note[], jobs:
   }
 }
 
+const byRecent = (a: D.ChatMeta, b: D.ChatMeta) => Date.parse(b.lastActive) - Date.parse(a.lastActive)
+
+/** Recenti (al massimo RECENT_MAX, non scadute) e archiviate di un progetto. */
+export function splitChats(chats: D.ChatMeta[], project: string, now = Date.now()) {
+  const all = chats.filter((c) => c.project === project).sort(byRecent)
+  const fresh = all.filter((c) => !D.isStale(c.lastActive, now))
+  const recent = fresh.slice(0, D.RECENT_MAX)
+  const archived = all.filter((c) => !recent.includes(c))
+  return { recent, archived }
+}
+
+export const lastChatOf = (chats: D.ChatMeta[], project: string) =>
+  chats.filter((c) => c.project === project).sort(byRecent)[0]
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [chats, setChats] = useState(D.chats)
   const [notes, setNotes] = useState(D.notes)
   const [jobs, setJobs] = useState(D.jobs)
+  const [bots, setBots] = useState(D.bots)
+  const [botAtt, setBotAtt] = useState<BotAttention[]>([])
   const [messages, setMessages] = useState(D.messages)
-  // «L'ultimo posto»: una chat di cortex.
-  const [view, setView] = useState<D.View>({ kind: 'chat', chatId: 'cortex-c1' })
+  // «L'ultimo posto»: l'ultima chat di cortex.
+  const [view, setView] = useState<D.View>(() => ({ kind: 'chat', chatId: lastChatOf(D.chats, 'cortex').id }))
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ cortex: true, gittana: false, finance: false })
   const [terminalMode, setTerminalModeRaw] = useState<TerminalMode>('tab')
   const [theme, setTheme] = useState<Theme>('system')
+
+  // Letture fresche per le azioni simulate, senza rifare le callback a ogni cambio.
+  const botsRef = useRef(bots)
+  botsRef.current = bots
+  const botAttRef = useRef(botAtt)
+  botAttRef.current = botAtt
+  const chatsRef = useRef(chats)
+  chatsRef.current = chats
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
+  const roundRef = useRef(0)
 
   useEffect(() => {
     const el = document.documentElement
@@ -88,7 +142,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTerminalModeRaw(m)
       setView((v) => {
         if (m === 'tab' && v.kind === 'terminal') {
-          const c = chats.find((c) => c.project === v.project)
+          const c = lastChatOf(chats, v.project)
           return c ? { kind: 'chat', chatId: c.id, tab: 'terminal' } : v
         }
         if (m === 'sidebar' && v.kind === 'chat' && v.tab === 'terminal') {
@@ -105,21 +159,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setMessages((all) => ({ ...all, [key]: [...(all[key] ?? []), m] }))
   }, [])
 
+  // Una chat vuota già aperta si riusa: «+ Nuova chat» non accumula chat vuote.
   const newChat = useCallback((project: string) => {
-    const id = uid(project)
-    setChats((cs) => {
-      const i = cs.findIndex((c) => c.project === project)
-      const next = [...cs]
-      next.splice(i < 0 ? next.length : i, 0, { id, project, title: 'Nuova chat' })
-      return next
-    })
-    setMessages((all) => ({ ...all, [id]: [] }))
+    const now = new Date().toISOString()
+    const empty = chatsRef.current.find(
+      (c) => c.project === project && c.title === 'Nuova chat' && (messagesRef.current[c.id]?.length ?? 0) === 0,
+    )
+    const id = empty?.id ?? uid(project)
+    if (empty) setChats((cs) => cs.map((c) => (c.id === id ? { ...c, lastActive: now } : c)))
+    else {
+      setChats((cs) => [...cs, { id, project, title: 'Nuova chat', lastActive: now }])
+      setMessages((all) => ({ ...all, [id]: [] }))
+    }
     setExpanded((e) => ({ ...e, [project]: true }))
     setView({ kind: 'chat', chatId: id })
   }, [])
 
-  const renameChat = useCallback((id: string, title: string) => {
-    setChats((cs) => cs.map((c) => (c.id === id ? { ...c, title } : c)))
+  const openProject = useCallback(
+    (id: string) => {
+      const c = lastChatOf(chatsRef.current, id)
+      if (!c) return newChat(id)
+      setExpanded((e) => ({ ...e, [id]: true }))
+      setView({ kind: 'chat', chatId: c.id })
+    },
+    [newChat],
+  )
+
+  // Ogni messaggio inviato rinfresca la chat; il primo le dà anche il titolo.
+  const touchChat = useCallback((id: string, text: string) => {
+    const now = new Date().toISOString()
+    setChats((cs) =>
+      cs.map((c) => (c.id === id ? { ...c, lastActive: now, title: c.title === 'Nuova chat' ? D.titleFrom(text) : c.title } : c)),
+    )
   }, [])
 
   const updateNote = useCallback((id: string, body: string) => {
@@ -136,8 +207,138 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setJobs((js) => js.map((j) => (j.id === id ? { ...j, status: s } : j)))
   }, [])
 
+  /* ---------- Bot ---------- */
+
+  const addFeed = useCallback((botId: string, text: string) => {
+    setBots((bs) => bs.map((b) => (b.id === botId ? { ...b, feed: [{ id: uid('feed'), at: Date.now(), text }, ...b.feed] } : b)))
+  }, [])
+
+  const updateBot = useCallback((id: string, patch: Partial<Pick<D.Bot, 'soul' | 'schedule' | 'mode'>>) => {
+    setBots((bs) => bs.map((b) => (b.id === id ? { ...b, ...patch } : b)))
+  }, [])
+
+  const toggleBotProject = useCallback((id: string, project: string) => {
+    setBots((bs) => bs.map((b) => (b.id === id ? { ...b, enabled: { ...b.enabled, [project]: !b.enabled[project] } } : b)))
+  }, [])
+
+  // Il lavoro di un bot gira qualche secondo, poi diventa «da rivedere» con un diff finto.
+  const startJob = useCallback((project: string, draft: D.JobDraft, by: string) => {
+    const id = uid(`${project}-j`)
+    setJobs((js) => [
+      ...js,
+      {
+        id,
+        project,
+        title: draft.title,
+        summary: draft.summary,
+        status: 'running',
+        when: 'iniziato adesso',
+        by,
+        steps: draft.steps.map((label, i) => ({ label, done: i === 0 })),
+      },
+    ])
+    setTimeout(() => {
+      setJobs((js) =>
+        js.map((j) =>
+          j.id === id && j.status === 'running'
+            ? { ...j, status: 'ready', when: 'finito adesso', steps: j.steps?.map((st) => ({ ...st, done: true })), diff: D.botDiff(draft) }
+            : j,
+        ),
+      )
+    }, JOB_MS)
+    return id
+  }, [])
+
+  // Un giro fatto a mano: legge gli interruttori così come sono adesso.
+  const runBot = useCallback(
+    (botId: string) => {
+      const bot = botsRef.current.find((b) => b.id === botId)
+      if (!bot) return
+      const on = D.projects.filter((p) => bot.enabled[p.id]).map((p) => p.id)
+      const off = D.projects.filter((p) => !bot.enabled[p.id]).map((p) => p.id)
+      const seen = `Ha controllato ${D.projects.length} progetti.`
+      const offNote = off.length ? ` Ha visto anche ${off.join(' e ')}, ma lì non ha il permesso: non ha toccato niente.` : ''
+      if (on.length === 0) return addFeed(botId, `${seen} Nessun progetto abilitato: ha solo guardato.`)
+      const project = on[roundRef.current % on.length]
+      const draft = D.roundDrafts[roundRef.current % D.roundDrafts.length]
+      roundRef.current++
+      const base = { id: uid('att'), botId, project, at: Date.now(), status: 'open' as const }
+      if (bot.mode === 'accept') {
+        const jobId = startJob(project, draft, bot.name)
+        setBotAtt((as) => [
+          { ...base, kind: 'result', title: `${bot.name} ha aperto un Lavoro`, detail: `«${draft.title}»: rivedilo quando è pronto.`, jobId },
+          ...as,
+        ])
+        addFeed(botId, `${seen} Ha aperto un Lavoro su **${project}**: «${draft.title}».${offNote}`)
+      } else {
+        setBotAtt((as) => [{ ...base, kind: 'proposal', title: `${bot.name} propone un Lavoro`, detail: `«${draft.title}»`, draft }, ...as])
+        addFeed(botId, `${seen} Su **${project}** ti propone «${draft.title}».${offNote}`)
+      }
+    },
+    [addFeed, startJob],
+  )
+
+  // La sveglia della demo: una volta sola, con la preimpostazione.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const w = D.wakeDemo
+      const now = Date.now()
+      setBotAtt((as) => [
+        { id: 'wake-signal', botId: w.botId, project: w.signal.project, kind: 'signal', title: w.signal.title, detail: w.signal.detail, at: now, status: 'open' },
+        { id: 'wake-proposal', botId: w.botId, project: w.proposal.project, kind: 'proposal', title: w.proposal.title, detail: w.proposal.detail, draft: w.proposal.draft, at: now, status: 'open' },
+        ...as,
+      ])
+      addFeed(w.botId, w.feed)
+    }, WAKE_MS)
+    return () => clearTimeout(t)
+  }, [addFeed])
+
+  const resolveAttention = useCallback(
+    (id: string, action: 'approve' | 'discard') => {
+      const a = botAttRef.current.find((x) => x.id === id)
+      if (!a || a.status !== 'open') return
+      const bot = botsRef.current.find((b) => b.id === a.botId)
+      const name = bot?.name ?? 'Il bot'
+      setBotAtt((as) => as.map((x) => (x.id === id ? { ...x, status: action === 'approve' ? 'approved' : 'discarded' } : x)))
+
+      if (a.kind === 'proposal' && a.draft) {
+        // Il permesso si ricontrolla al momento del sì: un progetto spento nel frattempo non si tocca.
+        if (action === 'approve' && !bot?.enabled[a.project]) {
+          addFeed(a.botId, `Non ha più il permesso su **${a.project}**: la proposta «${a.draft.title}» è caduta.`)
+        } else if (action === 'approve') {
+          const jobId = startJob(a.project, a.draft, name)
+          addFeed(a.botId, `Hai approvato: ha avviato «${a.draft.title}» su **${a.project}**.`)
+          setExpanded((e) => ({ ...e, [a.project]: true }))
+          setView({ kind: 'job', jobId })
+        } else addFeed(a.botId, `Hai scartato la proposta «${a.draft.title}». Non ha toccato niente.`)
+      } else if (a.kind === 'result' && a.jobId) {
+        if (action === 'approve') {
+          setExpanded((e) => ({ ...e, [a.project]: true }))
+          setView({ kind: 'job', jobId: a.jobId })
+        } else {
+          setJobStatus(a.jobId, 'discarded')
+          addFeed(a.botId, `Hai scartato il lavoro su **${a.project}**.`)
+        }
+      }
+    },
+    [addFeed, startJob, setJobStatus],
+  )
+
   const attentions = useMemo(() => {
     const out: Attention[] = []
+    for (const a of botAtt) {
+      if (a.status !== 'open') continue
+      out.push({
+        id: a.id,
+        kind: a.kind,
+        title: a.title,
+        detail: a.detail,
+        project: a.project,
+        botId: a.botId,
+        at: a.at,
+        target: a.kind === 'result' && a.jobId ? { kind: 'job', jobId: a.jobId } : { kind: 'bot', botId: a.botId },
+      })
+    }
     const j = jobs.find((j) => j.id === 'gittana-j1')
     if (j?.status === 'ready')
       out.push({
@@ -155,16 +356,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         kind: 'bot',
         title: 'Il Revisore aspetta una risposta',
         detail: '«Teniamo l\'ordine alfabetico o per peso?»',
-        target: { kind: 'bot', botId: 'revisore' },
+        botId: 'revisore',
+        target: { kind: 'bot', botId: 'revisore', tab: 'chat' },
       })
     return out
-  }, [jobs, messages])
+  }, [botAtt, jobs, messages])
 
   const value = useMemo<Store>(
     () => ({
       chats,
       notes,
       jobs,
+      bots,
       messages,
       view,
       expanded,
@@ -173,15 +376,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       attentions,
       go,
       toggleProject,
+      openProject,
       setTerminalMode,
       setTheme,
       appendMessage,
       newChat,
-      renameChat,
+      touchChat,
       updateNote,
       setJobStatus,
+      updateBot,
+      toggleBotProject,
+      runBot,
+      resolveAttention,
     }),
-    [chats, notes, jobs, messages, view, expanded, terminalMode, theme, attentions, go, toggleProject, setTerminalMode, appendMessage, newChat, renameChat, updateNote, setJobStatus],
+    [
+      chats, notes, jobs, bots, messages, view, expanded, terminalMode, theme, attentions,
+      go, toggleProject, openProject, setTerminalMode, appendMessage, newChat, touchChat,
+      updateNote, setJobStatus, updateBot, toggleBotProject, runBot, resolveAttention,
+    ],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

@@ -1,11 +1,25 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { Bot as BotIcon, Check, ChevronRight, CircleDashed, Eye, FlaskConical, GitPullRequestArrow, MessageCircleQuestion, Undo2, X } from 'lucide-react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Bot as BotIcon,
+  Check,
+  ChevronRight,
+  CircleDashed,
+  Eye,
+  FlaskConical,
+  GitPullRequestArrow,
+  Lightbulb,
+  Lock,
+  MessageCircleQuestion,
+  Play,
+  Undo2,
+  X,
+} from 'lucide-react'
 import * as D from '../data'
-import { useStore } from '../store'
+import { useStore, type Attention, type AttentionKind } from '../store'
 import { Conversation } from './Conversation'
 import { Markdown } from './Markdown'
 import { TerminalMock } from './TerminalMock'
-import { PageHeader, RunningDot, Segmented } from './ui'
+import { PageHeader, RunningDot, Segmented, Switch } from './ui'
 
 /* ---------- Nota ---------- */
 
@@ -98,6 +112,7 @@ export function JobView({ jobId }: { jobId: string }) {
               {st.label}
             </span>
             {job.when}
+            {job.by && <span>· aperto da {job.by}</span>}
           </div>
           <h1 className="mt-4 text-[28px] leading-tight font-semibold tracking-tight">{job.title}</h1>
           <p className="mt-3 text-[16px] leading-7 text-muted">{job.summary}</p>
@@ -214,6 +229,14 @@ function DiffCard({ file }: { file: D.DiffFile }) {
 
 /* ---------- Attenzioni ---------- */
 
+const ATT_ICON: Record<AttentionKind, typeof BotIcon> = {
+  job: GitPullRequestArrow,
+  bot: MessageCircleQuestion,
+  proposal: Lightbulb,
+  signal: Lock,
+  result: GitPullRequestArrow,
+}
+
 export function AttentionView() {
   const s = useStore()
   return (
@@ -230,30 +253,9 @@ export function AttentionView() {
             </div>
           ) : (
             <ul className="mt-10 space-y-3">
-              {s.attentions.map((a) => {
-                const Icon = a.kind === 'job' ? GitPullRequestArrow : MessageCircleQuestion
-                return (
-                  <li key={a.id}>
-                    <button
-                      type="button"
-                      onClick={() => s.go(a.target)}
-                      className="group flex w-full items-center gap-4 rounded-2xl border border-line bg-panel px-5 py-4 text-left transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:shadow-md"
-                    >
-                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-hover">
-                        <Icon className="size-[18px] text-accent" aria-hidden />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[15.5px] font-medium">{a.title}</span>
-                        <span className="mt-0.5 block truncate text-[14px] text-muted">
-                          {a.project ? `${a.project} · ` : ''}
-                          {a.detail}
-                        </span>
-                      </span>
-                      <ChevronRight className="size-4 text-muted transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
-                    </button>
-                  </li>
-                )
-              })}
+              {s.attentions.map((a) => (
+                <AttentionCard key={a.id} a={a} />
+              ))}
             </ul>
           )}
         </div>
@@ -262,38 +264,272 @@ export function AttentionView() {
   )
 }
 
+function AttentionCard({ a }: { a: Attention }) {
+  const s = useStore()
+  const Icon = ATT_ICON[a.kind]
+  const actionable = a.kind === 'proposal' || a.kind === 'signal' || a.kind === 'result'
+  const bot = s.bots.find((b) => b.id === a.botId)
+  const body = (
+    <>
+      <span className="block text-[15.5px] font-medium">{a.title}</span>
+      <span className={`mt-0.5 text-[14px] leading-6 text-muted ${actionable ? 'line-clamp-2' : 'block truncate'}`}>
+        {a.project ? `${a.project} · ` : ''}
+        {a.detail}
+      </span>
+      {actionable && bot && a.at && (
+        <span className="mt-1 block text-[12.5px] text-muted/80">
+          da {bot.name} · {D.clock(a.at)}
+          {a.kind === 'proposal' && a.project && !bot.enabled[a.project] && ' · permesso revocato: puoi solo scartarla'}
+        </span>
+      )}
+    </>
+  )
+  const iconEl = (
+    <span className={`grid size-10 shrink-0 place-items-center rounded-full ${a.kind === 'signal' ? 'bg-[var(--del-bg)]' : 'bg-hover'}`}>
+      <Icon className={`size-[18px] ${a.kind === 'signal' ? 'text-[var(--del-fg)]' : 'text-accent'}`} aria-hidden />
+    </span>
+  )
+
+  if (!actionable)
+    return (
+      <li className="item-enter">
+        <button
+          type="button"
+          onClick={() => s.go(a.target)}
+          className="group flex w-full items-center gap-4 rounded-2xl border border-line bg-panel px-5 py-4 text-left transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:shadow-md"
+        >
+          {iconEl}
+          <span className="min-w-0 flex-1">{body}</span>
+          <ChevronRight className="size-4 text-muted transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+        </button>
+      </li>
+    )
+
+  const approveLabel = a.kind === 'signal' ? 'Ricevuto' : a.kind === 'result' ? 'Apri il lavoro' : 'Approva'
+  const revoked = a.kind === 'proposal' && !!a.project && !bot?.enabled[a.project]
+  return (
+    <li className="item-enter">
+      <div className="flex items-center gap-4 rounded-2xl border border-line bg-panel px-5 py-4 transition-shadow duration-150 hover:shadow-md">
+        {iconEl}
+        <button type="button" onClick={() => s.go(a.target)} className="min-w-0 flex-1 text-left">
+          {body}
+        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-label={`Scarta: ${a.title}`}
+            onClick={() => s.resolveAttention(a.id, 'discard')}
+            className="flex items-center gap-1 rounded-full px-3 py-1.5 text-[13.5px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+          >
+            <X className="size-3.5" aria-hidden /> Scarta
+          </button>
+          <button
+            type="button"
+            aria-label={`${approveLabel}: ${a.title}`}
+            disabled={revoked}
+            title={revoked ? `${bot?.name} non ha più il permesso su ${a.project}` : undefined}
+            onClick={() => s.resolveAttention(a.id, 'approve')}
+            className="flex items-center gap-1 rounded-full bg-accent px-3.5 py-1.5 text-[13.5px] font-medium text-on-accent transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-35"
+          >
+            <Check className="size-3.5" aria-hidden /> {approveLabel}
+          </button>
+        </div>
+      </div>
+    </li>
+  )
+}
+
 /* ---------- Bot ---------- */
 
 const BOT_ICON: Record<string, typeof BotIcon> = { tester: FlaskConical, revisore: Eye }
 
-export function BotView({ botId }: { botId: string }) {
-  const bot = D.bots.find((b) => b.id === botId)
+/** Solo il grassetto: basta per le righe del feed. */
+function Inline({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\*\*[^*]+\*\*)/).map((part, i) =>
+        part.startsWith('**') ? (
+          <strong key={i} className="font-semibold">
+            {part.slice(2, -2)}
+          </strong>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  )
+}
+
+export function BotView({ botId, tab }: { botId: string; tab?: 'profile' | 'chat' }) {
+  const s = useStore()
+  const bot = s.bots.find((b) => b.id === botId)
   if (!bot) return null
   const Icon = BOT_ICON[bot.id] ?? BotIcon
-  return (
-    <div className="flex h-full flex-col">
-      <PageHeader left="bot" />
-      <div className="min-h-0 flex-1">
-        <Conversation
-          key={bot.id}
-          convKey={`bot:${bot.id}`}
-          replies={D.botReplies[bot.id] ?? D.chatReplies}
-          placeholder={`Rispondi a ${bot.name}…`}
-          footer={<p className="text-center text-[12.5px] text-muted">{bot.name} risponde con testi finti</p>}
-          intro={
-            <div className="mb-12 flex items-center gap-4">
-              <span className="grid size-12 place-items-center rounded-2xl bg-hover">
-                <Icon className="size-5 text-accent" aria-hidden />
-              </span>
-              <div>
-                <h1 className="text-[22px] font-semibold tracking-tight">{bot.name}</h1>
-                <p className="text-[15px] leading-6 text-muted">{bot.role}</p>
-              </div>
-            </div>
-          }
-        />
+  const active = tab ?? 'profile'
+  const intro = (
+    <div className="mb-12 flex items-center gap-4">
+      <span className="grid size-12 place-items-center rounded-2xl bg-hover">
+        <Icon className="size-5 text-accent" aria-hidden />
+      </span>
+      <div>
+        <h1 className="text-[22px] font-semibold tracking-tight">{bot.name}</h1>
+        <p className="text-[15px] leading-6 text-muted">{bot.role}</p>
       </div>
     </div>
+  )
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader
+        left="bot"
+        center={
+          <Segmented<'profile' | 'chat'>
+            label="Vista del bot"
+            size="sm"
+            value={active}
+            onChange={(t) => s.go({ kind: 'bot', botId, tab: t })}
+            options={[
+              { value: 'profile', label: 'Profilo' },
+              { value: 'chat', label: 'Chat' },
+            ]}
+          />
+        }
+      />
+      <div className="relative min-h-0 flex-1">
+        {/* Entrambe montate: passare al Profilo non interrompe una risposta in arrivo. */}
+        <div className={`absolute inset-0 ${active === 'chat' ? 'view-enter' : 'hidden'}`}>
+          <Conversation
+            key={bot.id}
+            convKey={`bot:${bot.id}`}
+            replies={D.botReplies[bot.id] ?? D.chatReplies}
+            placeholder={`Rispondi a ${bot.name}…`}
+            footer={<p className="text-center text-[12.5px] text-muted">{bot.name} risponde con testi finti</p>}
+            intro={intro}
+          />
+        </div>
+        {active === 'profile' && (
+          <div className="view-enter absolute inset-0 overflow-y-auto">
+            <div className="mx-auto w-full max-w-[720px] px-8 pt-8 pb-24">
+              {intro}
+              <BotProfile bot={bot} />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function BotProfile({ bot }: { bot: D.Bot }) {
+  const s = useStore()
+  const soulRef = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const t = soulRef.current
+    if (!t) return
+    t.style.height = '0px'
+    t.style.height = `${t.scrollHeight}px`
+  }, [bot.soul])
+
+  return (
+    <div className="space-y-12">
+      <Section title="Soul" hint="Personalità e obiettivo. Si modifica qui; resta solo in memoria.">
+        <textarea
+          ref={soulRef}
+          value={bot.soul}
+          aria-label={`Soul di ${bot.name}`}
+          onChange={(e) => s.updateBot(bot.id, { soul: e.target.value })}
+          spellCheck
+          className="block w-full resize-none overflow-hidden rounded-2xl border border-transparent bg-transparent px-4 py-3 -mx-4 text-[16.5px] leading-7 transition-colors duration-150 hover:border-line focus:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))] focus:bg-panel focus:outline-none"
+        />
+      </Section>
+
+      <div className="grid gap-10 sm:grid-cols-2">
+        <Section title="Pianificazione">
+          <select
+            value={bot.schedule}
+            aria-label={`Quando si sveglia ${bot.name}`}
+            onChange={(e) => s.updateBot(bot.id, { schedule: e.target.value })}
+            className="w-full rounded-xl border border-line bg-panel px-3 py-2 text-[15px] focus:outline-none focus-visible:border-[var(--ring)]"
+          >
+            {D.scheduleOptions.map((o) => (
+              <option key={o} value={o}>
+                {o.charAt(0).toUpperCase() + o.slice(1)}
+              </option>
+            ))}
+          </select>
+        </Section>
+        <Section title="Permesso">
+          <Segmented<D.BotMode>
+            label={`Modalità di permesso di ${bot.name}`}
+            value={bot.mode}
+            onChange={(m) => s.updateBot(bot.id, { mode: m })}
+            options={[
+              { value: 'ask', label: 'Chiedi' },
+              { value: 'accept', label: 'Accetta modifiche' },
+            ]}
+          />
+          <p key={bot.mode} className="fade-in mt-2.5 text-[13.5px] leading-6 text-muted">
+            {bot.mode === 'ask' ? 'Propone e aspetta il tuo sì in Attenzioni.' : 'Apre i Lavori da solo sui progetti abilitati; tu rivedi il diff.'}
+          </p>
+        </Section>
+      </div>
+
+      <Section title="Progetti su cui può agire" hint={`${bot.name} li vede tutti, ma tocca solo quelli accesi. I progetti nuovi partono spenti.`}>
+        <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
+          {D.projects.map((p) => {
+            const on = !!bot.enabled[p.id]
+            return (
+              <li key={p.id} className="flex items-center gap-4 px-5 py-3.5">
+                <span className="flex-1">
+                  <span className="block text-[15px] font-medium">{p.name}</span>
+                  <span key={String(on)} className="fade-in block text-[13px] text-muted">
+                    {on ? 'può agire' : 'vede soltanto'}
+                  </span>
+                </span>
+                <Switch checked={on} onChange={() => s.toggleBotProject(bot.id, p.id)} label={`${bot.name} può agire su ${p.name}`} />
+              </li>
+            )
+          })}
+        </ul>
+      </Section>
+
+      <Section
+        title="Attività"
+        action={
+          <button
+            type="button"
+            onClick={() => s.runBot(bot.id)}
+            className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+          >
+            <Play className="size-3.5" aria-hidden /> Fai un giro adesso
+          </button>
+        }
+      >
+        <ol className="relative space-y-5 border-l border-line pl-6" aria-live="polite">
+          {bot.feed.map((f) => (
+            <li key={f.id} className="item-enter relative">
+              <span className="absolute top-2 -left-[27.5px] size-2 rounded-full bg-accent ring-4 ring-[var(--bg)]" aria-hidden />
+              <span className="block text-[12.5px] text-muted tabular-nums">{D.clock(f.at)}</span>
+              <span className="mt-0.5 block text-[15px] leading-7">
+                <Inline text={f.text} />
+              </span>
+            </li>
+          ))}
+        </ol>
+      </Section>
+    </div>
+  )
+}
+
+function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">{title}</h2>
+        {action}
+      </div>
+      {hint && <p className="-mt-1 mb-4 text-[13.5px] leading-6 text-muted">{hint}</p>}
+      {children}
+    </section>
   )
 }
 

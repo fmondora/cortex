@@ -18,7 +18,10 @@ export function ChatView({ chatId, tab }: { chatId: string; tab?: 'chat' | 'term
       <PageHeader
         left={
           <>
-            {chat.project} <span className="px-1 opacity-60">/</span> <span className="text-fg">{chat.title}</span>
+            {chat.project} <span className="px-1 opacity-60">/</span>{' '}
+            <span key={chat.title} className="fade-in text-fg">
+              {chat.title}
+            </span>
           </>
         }
         center={
@@ -47,12 +50,7 @@ export function ChatView({ chatId, tab }: { chatId: string; tab?: 'chat' | 'term
             convKey={chatId}
             replies={D.chatReplies}
             footer={<FolderMenu project={chat.project} />}
-            onUserMessage={(text, first) => {
-              if (first && chat.title === 'Nuova chat') {
-                const words = text.split(/\s+/).slice(0, 5).join(' ')
-                s.renameChat(chatId, words.length < text.length ? `${words}…` : words)
-              }
-            }}
+            onUserMessage={(text) => s.touchChat(chatId, text)}
           />
         </div>
         {active === 'terminal' && (

@@ -4,7 +4,8 @@ export type ToolCall = { name: string; target: string }
 export type Message = { id: string; role: 'user' | 'assistant'; text: string; tools?: ToolCall[] }
 export type Reply = { text: string; tools?: ToolCall[] }
 export type ChatMeta = { id: string; project: string; title: string; lastActive: string }
-export type Note = { id: string; project: string; title: string; body: string }
+/** Una nota è un file `.md` del progetto: `path` la colloca nell'albero dei File. */
+export type Note = { id: string; project: string; path: string; title: string; body: string }
 export type JobStatus = 'running' | 'ready' | 'approved' | 'discarded'
 export type DiffLine = ['ctx' | 'add' | 'del', string]
 export type DiffFile = { path: string; oldStart: number; newStart: number; lines: DiffLine[] }
@@ -36,11 +37,16 @@ export type JobDraft = { title: string; summary: string; steps: string[] }
 
 export type View =
   | { kind: 'attention' }
-  | { kind: 'chat'; chatId: string; tab?: 'chat' | 'terminal' }
-  | { kind: 'note'; noteId: string }
+  /** `side`: un file aperto in split accanto alla chat. */
+  | { kind: 'chat'; chatId: string; tab?: 'chat' | 'terminal'; side?: string }
+  /** Il browser dei File; `dir` porta il fuoco su una cartella (dal breadcrumb). */
+  | { kind: 'files'; project: string; dir?: string }
+  /** Un file aperto a tutta larghezza. I `.md` si aprono nell'editor delle note. */
+  | { kind: 'file'; project: string; path: string }
   | { kind: 'job'; jobId: string }
   | { kind: 'terminal'; project: string }
-  | { kind: 'bot'; botId: string; tab?: 'profile' | 'chat' }
+  /** `activity`: scheda a sé solo con «due colonne»; con una colonna l'attività sta nel Profilo. */
+  | { kind: 'bot'; botId: string; tab?: 'profile' | 'activity' | 'chat' }
 
 export const projects = [
   { id: 'cortex', name: 'cortex' },
@@ -137,7 +143,6 @@ export const bots: Bot[] = [
 /** La sveglia della demo, pochi secondi dopo l'avvio. Usa la preimpostazione del Tester. */
 export const wakeDemo = {
   botId: 'tester',
-  feed: 'Si è svegliato e ha controllato 3 progetti. Su **cortex** propone un Lavoro; su **finance** ha visto un totale che non torna, ma lì non ha il permesso: te l\'ha solo segnalato.',
   proposal: {
     project: 'cortex',
     title: 'Il Tester propone un Lavoro',
@@ -152,6 +157,12 @@ export const wakeDemo = {
     project: 'finance',
     title: 'Il Tester ha visto qualcosa, ma non può agire',
     detail: '«Su finance il totale di aprile non torna con le tre buste. Non ho il permesso su questo progetto: te lo segnalo e basta.»',
+    /** Se al risveglio finance è spuntato, la segnalazione diventa una proposta con questo Lavoro. */
+    draft: {
+      title: 'Controllo del totale di aprile',
+      summary: 'Aggiunge una prova che somma le tre buste finte e la confronta con il totale. Non cambia i fogli.',
+      steps: ['Lettura delle tre buste', 'Scrittura della prova', 'Prove del Tester'],
+    } satisfies JobDraft,
   },
 }
 
@@ -390,6 +401,7 @@ export const notes: Note[] = [
   {
     id: 'cortex-n1',
     project: 'cortex',
+    path: 'notes/glossario-lorem.md',
     title: 'Glossario lorem',
     body: `# Glossario lorem
 
@@ -421,6 +433,7 @@ function contaVoci(testo: string): number {
   {
     id: 'cortex-n2',
     project: 'cortex',
+    path: 'notes/idee-sparse.md',
     title: 'Idee sparse',
     body: `# Idee sparse
 
@@ -433,6 +446,7 @@ Consectetur adipiscing elit, sed do eiusmod tempor.`,
   {
     id: 'gittana-n1',
     project: 'gittana',
+    path: 'notes/attrezzatura.md',
     title: 'Attrezzatura',
     body: `# Attrezzatura
 
@@ -450,6 +464,7 @@ Consectetur adipiscing elit, sed do eiusmod tempor.`,
   {
     id: 'finance-n1',
     project: 'finance',
+    path: 'notes/regole-del-salvadanaio.md',
     title: 'Regole del salvadanaio',
     body: `# Regole del salvadanaio
 
@@ -458,6 +473,74 @@ Consectetur adipiscing elit, sed do eiusmod tempor.`,
 3. Ogni prelievo si scrive qui sotto, con un motivo.
 
 Lorem ipsum: nessun numero in questa nota è vero.`,
+  },
+  {
+    id: 'cortex-readme',
+    project: 'cortex',
+    path: 'README.md',
+    title: 'Giardino lorem',
+    body: `# Giardino lorem
+
+Un orto di idee finto, per provare l'interfaccia. Niente qui dentro funziona davvero.
+
+## Dove guardare
+
+- \`src/app\`: le schermate, in Swift immaginario.
+- \`src/web\`: gli attrezzi, in TypeScript immaginario.
+- \`docs\`: come è fatto e perché.
+- \`notes\`: le note di tutti i giorni.
+
+> Dolor sit amet: se un file sembra vero, è una coincidenza.`,
+  },
+  {
+    id: 'cortex-doc1',
+    project: 'cortex',
+    path: 'docs/architettura.md',
+    title: 'Architettura del giardino',
+    body: `# Architettura del giardino
+
+Tre parti che si parlano poco e bene.
+
+## Aiuole
+
+Ogni aiuola tiene un gruppo di idee. Non sa niente delle altre.
+
+## Annaffiatoio
+
+Passa ogni mattina, rimette in cima le note dimenticate da più di una settimana.
+
+## Panchina
+
+È dove si decide. Una decisione presa sulla panchina finisce in \`docs/decisioni\`.
+
+\`\`\`ts
+// il giro del mattino (codice finto)
+export function giroDelMattino(aiuole: string[]) {
+  return aiuole.filter((a) => a !== 'incolta')
+}
+\`\`\``,
+  },
+  {
+    id: 'cortex-adr1',
+    project: 'cortex',
+    path: 'docs/decisioni/0001-cassetti.md',
+    title: '0001 · Sezioni a cassetto',
+    body: `# 0001 · Sezioni a cassetto
+
+**Stato:** accettata, lorem ipsum.
+
+## Contesto
+
+Le sezioni lunghe stancano. Si legge meglio una cosa alla volta.
+
+## Decisione
+
+Ogni sezione si apre e si chiude come un cassetto, con un'animazione breve.
+
+## Conseguenze
+
+- meno scorrimento
+- un clic in più, ma uno solo`,
   },
 ]
 

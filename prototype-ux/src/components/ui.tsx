@@ -1,4 +1,7 @@
 import type { ReactNode } from 'react'
+import { Braces, Check, FileCode2, FileText, Image as ImageIcon } from 'lucide-react'
+import type { FileKind } from '../files'
+import { useStore } from '../store'
 
 export function Segmented<T extends string>({
   value,
@@ -84,5 +87,62 @@ export function Collapse({ open, children }: { open: boolean; children: ReactNod
     >
       <div className="min-h-0 overflow-hidden">{children}</div>
     </div>
+  )
+}
+
+export function FileIcon({ entry, className = 'size-4' }: { entry: { kind: FileKind }; className?: string }) {
+  const Icon = entry.kind === 'md' ? FileText : entry.kind === 'json' ? Braces : entry.kind === 'image' ? ImageIcon : FileCode2
+  return <Icon className={`${className} shrink-0 ${entry.kind === 'md' ? 'text-accent' : 'text-muted'}`} aria-hidden />
+}
+
+/**
+ * La casella «questo bot può agire su questo progetto». Uno stato solo (`bot.enabled`), tre viste:
+ * la barra del bot, la barra del progetto e il Profilo del bot. Spuntarla in una la spunta ovunque.
+ */
+export function AccessCheck({
+  botId,
+  project,
+  label,
+  roomy,
+}: {
+  botId: string
+  project: string
+  /** Cosa si legge accanto alla casella: il progetto (lato bot) o il bot (lato progetto). */
+  label: ReactNode
+  roomy?: boolean
+}) {
+  const s = useStore()
+  const bot = s.bots.find((b) => b.id === botId)
+  if (!bot) return null
+  const on = !!bot.enabled[project]
+  const pname = s.projects.find((p) => p.id === project)?.name ?? project
+  return (
+    <label
+      className={`group flex cursor-pointer items-center gap-3 transition-colors duration-150 hover:bg-hover ${
+        roomy ? 'px-5 py-3.5' : 'rounded-lg px-3 py-2'
+      }`}
+    >
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => s.toggleBotProject(botId, project, e.target.checked)}
+        aria-label={`${bot.name} può agire su ${pname}`}
+        className="peer sr-only"
+      />
+      <span
+        aria-hidden
+        className={`grid size-[18px] shrink-0 place-items-center rounded-[6px] border-[1.5px] transition-[background-color,border-color] duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ring)] ${
+          on ? 'border-accent bg-accent' : 'border-[color-mix(in_oklab,var(--muted)_55%,transparent)] bg-panel'
+        }`}
+      >
+        {on && <Check className="check-pop size-3 text-on-accent" strokeWidth={3} />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate ${roomy ? 'text-[15px] font-medium' : 'text-[14px]'}`}>{label}</span>
+        <span key={String(on)} className={`fade-in block text-muted ${roomy ? 'text-[13px]' : 'text-[12px]'}`}>
+          {on ? 'può agire' : 'vede soltanto'}
+        </span>
+      </span>
+    </label>
   )
 }

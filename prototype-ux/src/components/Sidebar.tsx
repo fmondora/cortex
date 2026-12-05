@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Archive, Bell, ChevronRight, Eye, FlaskConical, Plus, SquareTerminal } from 'lucide-react'
+import { Archive, Bell, ChevronRight, Eye, FlaskConical, FolderTree, Plus, SquareTerminal } from 'lucide-react'
 import * as D from '../data'
-import { projectOf, splitChats, useStore, type TerminalMode, type Theme } from '../store'
+import { projectOf, splitChats, useStore, type Layout, type TerminalMode, type Theme } from '../store'
 import { Collapse, RunningDot, Segmented } from './ui'
 
 const sameView = (a: D.View, b: D.View) => JSON.stringify({ ...a, tab: undefined }) === JSON.stringify({ ...b, tab: undefined })
@@ -36,7 +36,7 @@ export function Sidebar() {
         </button>
 
         <SectionLabel>Progetti</SectionLabel>
-        {D.projects.map((p) => (
+        {s.projects.map((p) => (
           <ProjectTree key={p.id} id={p.id} name={p.name} />
         ))}
 
@@ -67,34 +67,56 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="space-y-4 border-t border-line px-5 pt-4 pb-5">
-        <SettingRow label="Terminale">
-          <Segmented<TerminalMode>
-            label="Dove si vede il terminale"
-            size="sm"
-            value={s.terminalMode}
-            onChange={s.setTerminalMode}
-            options={[
-              { value: 'tab', label: 'Nella chat' },
-              { value: 'sidebar', label: 'Nella barra' },
-            ]}
-          />
-        </SettingRow>
-        <SettingRow label="Tema">
-          <Segmented<Theme>
-            label="Tema"
-            size="sm"
-            value={s.theme}
-            onChange={s.setTheme}
-            options={[
-              { value: 'system', label: 'Auto' },
-              { value: 'light', label: 'Chiaro' },
-              { value: 'dark', label: 'Scuro' },
-            ]}
-          />
-        </SettingRow>
+      <div className="border-t border-line px-5 pt-4 pb-5">
+        <SettingsPanel />
       </div>
     </aside>
+  )
+}
+
+/** Le impostazioni: in fondo alla sidebar unica, o nel pannello di Impostazioni della barra stretta. */
+export function SettingsPanel() {
+  const s = useStore()
+  return (
+    <div className="space-y-4">
+      <SettingRow label="Layout">
+        <Segmented<Layout>
+          label="Layout"
+          size="sm"
+          value={s.layout}
+          onChange={s.setLayout}
+          options={[
+            { value: 'one', label: 'Una colonna' },
+            { value: 'two', label: 'Due colonne' },
+          ]}
+        />
+      </SettingRow>
+      <SettingRow label="Terminale">
+        <Segmented<TerminalMode>
+          label="Dove si vede il terminale"
+          size="sm"
+          value={s.terminalMode}
+          onChange={s.setTerminalMode}
+          options={[
+            { value: 'tab', label: 'Nella chat' },
+            { value: 'sidebar', label: 'Nella barra' },
+          ]}
+        />
+      </SettingRow>
+      <SettingRow label="Tema">
+        <Segmented<Theme>
+          label="Tema"
+          size="sm"
+          value={s.theme}
+          onChange={s.setTheme}
+          options={[
+            { value: 'system', label: 'Auto' },
+            { value: 'light', label: 'Chiaro' },
+            { value: 'dark', label: 'Scuro' },
+          ]}
+        />
+      </SettingRow>
+    </div>
   )
 }
 
@@ -114,18 +136,12 @@ function SectionLabel({ children }: { children: ReactNode }) {
 function ProjectTree({ id, name }: { id: string; name: string }) {
   const s = useStore()
   const open = !!s.expanded[id]
-  const { recent, archived } = splitChats(s.chats, id)
-  const notes = s.notes.filter((n) => n.project === id)
-  const jobs = s.jobs.filter((j) => j.project === id)
-  const running = jobs.some((j) => j.status === 'running')
+  const noteCount = s.notes.filter((n) => n.project === id).length
+  const running = s.jobs.some((j) => j.project === id && j.status === 'running')
   const is = (v: D.View) => sameView(s.view, v)
-  const here = projectOf(s.view, s.chats, s.notes, s.jobs) === id
+  const here = projectOf(s.view, s.chats, s.jobs) === id
 
-  const [archOpen, setArchOpen] = useState(false)
-  const activeArchived = s.view.kind === 'chat' && archived.some((c) => c.id === (s.view as { chatId: string }).chatId)
-  useEffect(() => {
-    if (activeArchived) setArchOpen(true)
-  }, [activeArchived])
+  const filesHere = (s.view.kind === 'files' || s.view.kind === 'file') && s.view.project === id
 
   return (
     <div className="mt-0.5">
@@ -154,72 +170,29 @@ function ProjectTree({ id, name }: { id: string; name: string }) {
       <Collapse open={open}>
         <div className="pb-2 pl-6">
           <Group label="Chat">
-            <li>
-              <button
-                type="button"
-                onClick={() => s.newChat(id)}
-                className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[14px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
-              >
-                <Plus className="size-3.5" aria-hidden />
-                Nuova chat
-              </button>
-            </li>
-            {recent.map((c) => (
-              <Leaf key={c.id} label={c.title} active={is({ kind: 'chat', chatId: c.id })} onClick={() => s.go({ kind: 'chat', chatId: c.id })} />
-            ))}
-            {archived.length > 0 && (
-              <li className="pt-1">
-                <button
-                  type="button"
-                  aria-expanded={archOpen}
-                  onClick={() => setArchOpen((o) => !o)}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
-                >
-                  <Archive className="size-3.5" aria-hidden />
-                  <span className="flex-1">Archiviate</span>
-                  <span className="tabular-nums">{archived.length}</span>
-                  <ChevronRight className={`size-3.5 transition-transform duration-200 ${archOpen ? 'rotate-90' : ''}`} aria-hidden />
-                </button>
-                <Collapse open={archOpen}>
-                  <ul className="pl-3">
-                    {archived.map((c) => (
-                      <Leaf
-                        key={c.id}
-                        label={c.title}
-                        muted
-                        active={is({ kind: 'chat', chatId: c.id })}
-                        onClick={() => s.go({ kind: 'chat', chatId: c.id })}
-                        trailing={<span className="shrink-0 text-[11.5px] text-muted tabular-nums">{D.relDay(Date.parse(c.lastActive))}</span>}
-                      />
-                    ))}
-                  </ul>
-                </Collapse>
-              </li>
-            )}
+            <ChatList id={id} />
           </Group>
-          <Group label="Note">
-            {notes.map((n) => (
-              <Leaf key={n.id} label={n.title} active={is({ kind: 'note', noteId: n.id })} onClick={() => s.go({ kind: 'note', noteId: n.id })} />
-            ))}
-          </Group>
+          {/* Le note sono file .md: si trovano in File, nella cartella «Note» fissata in cima. */}
+          <div className="pt-2">
+            <button
+              type="button"
+              aria-current={filesHere ? 'page' : undefined}
+              onClick={() => s.go({ kind: 'files', project: id })}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[14px] transition-colors duration-150 ${
+                filesHere ? 'bg-active font-medium' : 'hover:bg-hover'
+              }`}
+            >
+              <FolderTree className="size-3.5 text-muted" aria-hidden />
+              <span className="flex-1">File</span>
+              {noteCount > 0 && (
+                <span className="text-[12px] font-normal text-muted tabular-nums">
+                  {noteCount} {noteCount === 1 ? 'nota' : 'note'}
+                </span>
+              )}
+            </button>
+          </div>
           <Group label="Lavori">
-            {jobs.map((j) => (
-              <Leaf
-                key={j.id}
-                label={j.title}
-                active={is({ kind: 'job', jobId: j.id })}
-                onClick={() => s.go({ kind: 'job', jobId: j.id })}
-                trailing={
-                  j.status === 'running' ? (
-                    <RunningDot label="in corso" />
-                  ) : j.status === 'ready' ? (
-                    <span className="size-1.5 rounded-full bg-accent" title="da rivedere">
-                      <span className="sr-only">da rivedere</span>
-                    </span>
-                  ) : null
-                }
-              />
-            ))}
+            <JobList id={id} />
           </Group>
           <Collapse open={s.terminalMode === 'sidebar'}>
             <div className="pt-2">
@@ -242,7 +215,93 @@ function ProjectTree({ id, name }: { id: string; name: string }) {
   )
 }
 
-function Group({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
+/** Le chat di un progetto: «+ Nuova chat», le recenti e le Archiviate (richiudibili). */
+export function ChatList({ id }: { id: string }) {
+  const s = useStore()
+  const { recent, archived } = splitChats(s.chats, id)
+  const is = (v: D.View) => sameView(s.view, v)
+  const [archOpen, setArchOpen] = useState(false)
+  const activeArchived = s.view.kind === 'chat' && archived.some((c) => c.id === (s.view as { chatId: string }).chatId)
+  useEffect(() => {
+    if (activeArchived) setArchOpen(true)
+  }, [activeArchived])
+  return (
+    <>
+      <li>
+        <button
+          type="button"
+          onClick={() => s.newChat(id)}
+          className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[14px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+        >
+          <Plus className="size-3.5" aria-hidden />
+          Nuova chat
+        </button>
+      </li>
+      {recent.map((c) => (
+        <Leaf key={c.id} label={c.title} active={is({ kind: 'chat', chatId: c.id })} onClick={() => s.go({ kind: 'chat', chatId: c.id })} />
+      ))}
+      {archived.length > 0 && (
+        <li className="pt-1">
+          <button
+            type="button"
+            aria-expanded={archOpen}
+            onClick={() => setArchOpen((o) => !o)}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
+          >
+            <Archive className="size-3.5" aria-hidden />
+            <span className="flex-1">Archiviate</span>
+            <span className="tabular-nums">{archived.length}</span>
+            <ChevronRight className={`size-3.5 transition-transform duration-200 ${archOpen ? 'rotate-90' : ''}`} aria-hidden />
+          </button>
+          <Collapse open={archOpen}>
+            <ul className="pl-3">
+              {archived.map((c) => (
+                <Leaf
+                  key={c.id}
+                  label={c.title}
+                  muted
+                  active={is({ kind: 'chat', chatId: c.id })}
+                  onClick={() => s.go({ kind: 'chat', chatId: c.id })}
+                  trailing={<span className="shrink-0 text-[11.5px] text-muted tabular-nums">{D.relDay(Date.parse(c.lastActive))}</span>}
+                />
+              ))}
+            </ul>
+          </Collapse>
+        </li>
+      )}
+    </>
+  )
+}
+
+/** I Lavori di un progetto, con il loro stato. */
+export function JobList({ id }: { id: string }) {
+  const s = useStore()
+  const jobs = s.jobs.filter((j) => j.project === id)
+  const is = (v: D.View) => sameView(s.view, v)
+  return (
+    <>
+      {jobs.map((j) => (
+        <Leaf
+          key={j.id}
+          label={j.title}
+          active={is({ kind: 'job', jobId: j.id })}
+          onClick={() => s.go({ kind: 'job', jobId: j.id })}
+          trailing={
+            j.status === 'running' ? (
+              <RunningDot label="in corso" />
+            ) : j.status === 'ready' ? (
+              <span className="size-1.5 rounded-full bg-accent" title="da rivedere">
+                <span className="sr-only">da rivedere</span>
+              </span>
+            ) : null
+          }
+        />
+      ))}
+    </>
+  )
+}
+
+export function Group({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="pt-2">
       <div className="flex h-7 items-center justify-between pr-1 pl-3 text-[12.5px] text-muted">
@@ -254,7 +313,7 @@ function Group({ label, action, children }: { label: string; action?: ReactNode;
   )
 }
 
-function Leaf({
+export function Leaf({
   label,
   active,
   onClick,

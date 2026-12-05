@@ -19,11 +19,12 @@ import { useStore, type Attention, type AttentionKind } from '../store'
 import { Conversation } from './Conversation'
 import { Markdown } from './Markdown'
 import { TerminalMock } from './TerminalMock'
-import { PageHeader, RunningDot, Segmented, Switch } from './ui'
+import { AccessCheck, PageHeader, RunningDot, Segmented } from './ui'
 
-/* ---------- Nota ---------- */
+/* ---------- Nota (un file .md) ---------- */
 
-export function NoteView({ noteId }: { noteId: string }) {
+/** L'editor arioso delle note. `left` e `actions` arrivano dalla vista File (breadcrumb, split). */
+export function NoteView({ noteId, left, actions }: { noteId: string; left?: ReactNode; actions?: ReactNode }) {
   const s = useStore()
   const note = s.notes.find((n) => n.id === noteId)
   const [mode, setMode] = useState<'read' | 'edit'>('read')
@@ -41,21 +42,26 @@ export function NoteView({ noteId }: { noteId: string }) {
     <div className="flex h-full flex-col">
       <PageHeader
         left={
-          <>
-            {note.project} <span className="px-1 opacity-60">/</span> note
-          </>
+          left ?? (
+            <>
+              {note.project} <span className="px-1 opacity-60">/</span> note
+            </>
+          )
         }
         right={
-          <Segmented<'read' | 'edit'>
-            label="Modalità della nota"
-            size="sm"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: 'read', label: 'Lettura' },
-              { value: 'edit', label: 'Modifica' },
-            ]}
-          />
+          <div className="flex items-center gap-1.5">
+            {actions}
+            <Segmented<'read' | 'edit'>
+              label="Modalità della nota"
+              size="sm"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'read', label: 'Lettura' },
+                { value: 'edit', label: 'Modifica' },
+              ]}
+            />
+          </div>
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -360,12 +366,16 @@ function Inline({ text }: { text: string }) {
   )
 }
 
-export function BotView({ botId, tab }: { botId: string; tab?: 'profile' | 'chat' }) {
+type BotTab = 'profile' | 'activity' | 'chat'
+
+export function BotView({ botId, tab }: { botId: string; tab?: BotTab }) {
   const s = useStore()
   const bot = s.bots.find((b) => b.id === botId)
   if (!bot) return null
   const Icon = BOT_ICON[bot.id] ?? BotIcon
-  const active = tab ?? 'profile'
+  // Con una colonna l'Attività sta in fondo al Profilo, come prima; con due ha una scheda sua.
+  const two = s.layout === 'two'
+  const active: BotTab = tab === 'activity' && !two ? 'profile' : (tab ?? 'profile')
   const intro = (
     <div className="mb-12 flex items-center gap-4">
       <span className="grid size-12 place-items-center rounded-2xl bg-hover">
@@ -382,13 +392,14 @@ export function BotView({ botId, tab }: { botId: string; tab?: 'profile' | 'chat
       <PageHeader
         left="bot"
         center={
-          <Segmented<'profile' | 'chat'>
+          <Segmented<BotTab>
             label="Vista del bot"
             size="sm"
             value={active}
             onChange={(t) => s.go({ kind: 'bot', botId, tab: t })}
             options={[
               { value: 'profile', label: 'Profilo' },
+              ...(two ? [{ value: 'activity' as const, label: 'Attività' }] : []),
               { value: 'chat', label: 'Chat' },
             ]}
           />
@@ -406,11 +417,11 @@ export function BotView({ botId, tab }: { botId: string; tab?: 'profile' | 'chat
             intro={intro}
           />
         </div>
-        {active === 'profile' && (
-          <div className="view-enter absolute inset-0 overflow-y-auto">
+        {active !== 'chat' && (
+          <div key={active} className="view-enter absolute inset-0 overflow-y-auto">
             <div className="mx-auto w-full max-w-[720px] px-8 pt-8 pb-24">
               {intro}
-              <BotProfile bot={bot} />
+              {active === 'activity' ? <BotActivity bot={bot} /> : <BotProfile bot={bot} withActivity={!two} />}
             </div>
           </div>
         )}
@@ -419,7 +430,7 @@ export function BotView({ botId, tab }: { botId: string; tab?: 'profile' | 'chat
   )
 }
 
-function BotProfile({ bot }: { bot: D.Bot }) {
+function BotProfile({ bot, withActivity }: { bot: D.Bot; withActivity: boolean }) {
   const s = useStore()
   const soulRef = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
@@ -473,27 +484,32 @@ function BotProfile({ bot }: { bot: D.Bot }) {
         </Section>
       </div>
 
-      <Section title="Progetti su cui può agire" hint={`${bot.name} li vede tutti, ma tocca solo quelli accesi. I progetti nuovi partono spenti.`}>
+      <Section
+        title="Progetti abilitati"
+        hint={`${bot.name} li vede tutti, ma agisce solo su quelli spuntati. I progetti nuovi partono senza spunta. Sono le stesse caselle della barra del progetto.`}
+      >
         <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
-          {D.projects.map((p) => {
-            const on = !!bot.enabled[p.id]
-            return (
-              <li key={p.id} className="flex items-center gap-4 px-5 py-3.5">
-                <span className="flex-1">
-                  <span className="block text-[15px] font-medium">{p.name}</span>
-                  <span key={String(on)} className="fade-in block text-[13px] text-muted">
-                    {on ? 'può agire' : 'vede soltanto'}
-                  </span>
-                </span>
-                <Switch checked={on} onChange={() => s.toggleBotProject(bot.id, p.id)} label={`${bot.name} può agire su ${p.name}`} />
-              </li>
-            )
-          })}
+          {s.projects.map((p) => (
+            <li key={p.id}>
+              <AccessCheck roomy botId={bot.id} project={p.id} label={p.name} />
+            </li>
+          ))}
         </ul>
       </Section>
 
+      {withActivity && <BotActivity bot={bot} />}
+    </div>
+  )
+}
+
+export function BotActivity({ bot }: { bot: D.Bot }) {
+  const s = useStore()
+  const on = s.projects.filter((p) => bot.enabled[p.id]).map((p) => p.name)
+  return (
+    <div className="space-y-12">
       <Section
         title="Attività"
+        hint={on.length ? `Un giro agisce solo su: ${on.join(', ')}. Gli altri li guarda e basta.` : 'Nessun progetto spuntato: un giro guarda e basta.'}
         action={
           <button
             type="button"

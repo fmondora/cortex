@@ -1,14 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import * as D from '../data'
+import { projectFiles } from '../files'
 import { useStore } from '../store'
 import { Conversation } from './Conversation'
 import { TerminalMock } from './TerminalMock'
 import { PageHeader, Segmented } from './ui'
 
-export function ChatView({ chatId, tab }: { chatId: string; tab?: 'chat' | 'terminal' }) {
+export function ChatView({ chatId, tab, side }: { chatId: string; tab?: 'chat' | 'terminal'; side?: string }) {
   const s = useStore()
   const chat = s.chats.find((c) => c.id === chatId)
+  const project = chat?.project ?? ''
+  const { go, notes, recentFiles } = s
+
+  // I file del progetto per «@»: prima i recenti.
+  const mentions = useMemo(() => {
+    const all = projectFiles(project, notes)
+    const rec = (recentFiles[project] ?? []).map((p) => all.find((e) => e.path === p)).filter((e) => !!e)
+    return [...rec, ...all.filter((e) => !rec.includes(e))]
+  }, [project, notes, recentFiles])
+  const openBeside = useCallback((path: string) => go({ kind: 'chat', chatId, tab, side: path }), [go, chatId, tab])
+
   if (!chat) return null
   const tabsOn = s.terminalMode === 'tab'
   const active = tabsOn ? (tab ?? 'chat') : 'chat'
@@ -37,7 +49,7 @@ export function ChatView({ chatId, tab }: { chatId: string; tab?: 'chat' | 'term
                 { value: 'chat', label: 'Chat' },
                 { value: 'terminal', label: 'Terminale' },
               ]}
-              onChange={(t) => s.go({ kind: 'chat', chatId, tab: t })}
+              onChange={(t) => s.go({ kind: 'chat', chatId, tab: t, side })}
             />
           </div>
         }
@@ -51,6 +63,8 @@ export function ChatView({ chatId, tab }: { chatId: string; tab?: 'chat' | 'term
             replies={D.chatReplies}
             footer={<FolderMenu project={chat.project} />}
             onUserMessage={(text) => s.touchChat(chatId, text)}
+            mentions={mentions}
+            onOpenMention={openBeside}
           />
         </div>
         {active === 'terminal' && (

@@ -1,7 +1,9 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, FileText, FolderSearch, PencilLine, Square, Wrench } from 'lucide-react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, AtSign, ChevronRight, FileText, FolderSearch, PencilLine, Square, Wrench } from 'lucide-react'
 import type { Message, Reply, ToolCall } from '../data'
+import { rank, type FileEntry, type Ranked } from '../files'
 import { uid, useStore } from '../store'
+import { FileIcon } from './ui'
 import { Markdown } from './Markdown'
 
 const THINK_MS = 450
@@ -19,11 +21,27 @@ interface Props {
   emptyHint?: string
   placeholder?: string
   onUserMessage?(text: string, isFirst: boolean): void
+  /** File menzionabili con «@» nel compositore (finto: nessun backend). */
+  mentions?: FileEntry[]
+  /** Clic su un chip @file in un messaggio. */
+  onOpenMention?(path: string): void
 }
 
-export function Conversation({ convKey, replies, intro, footer, emptyTitle, emptyHint, placeholder, onUserMessage }: Props) {
+export function Conversation({
+  convKey,
+  replies,
+  intro,
+  footer,
+  emptyTitle,
+  emptyHint,
+  placeholder,
+  onUserMessage,
+  mentions,
+  onOpenMention,
+}: Props) {
   const { messages, appendMessage } = useStore()
   const list = messages[convKey] ?? []
+  const known = useMemo(() => new Set(mentions?.map((m) => m.path)), [mentions])
 
   const [stream, setStream] = useState<Stream | null>(null)
   const streamRef = useRef(stream)
@@ -108,7 +126,7 @@ export function Conversation({ convKey, replies, intro, footer, emptyTitle, empt
   }
 
   const composer = (
-    <Composer onSend={send} onStop={stop} busy={!!stream} placeholder={placeholder ?? 'Scrivi un messaggio…'} />
+    <Composer onSend={send} onStop={stop} busy={!!stream} placeholder={placeholder ?? 'Scrivi un messaggio…'} mentions={mentions} />
   )
 
   if (list.length === 0 && !stream) {
@@ -153,7 +171,7 @@ export function Conversation({ convKey, replies, intro, footer, emptyTitle, empt
           {intro}
           <ol className="space-y-9" aria-label="Messaggi">
             {items.map(({ m, streaming, thinking }) => (
-              <MessageItem key={m.id} m={m} streaming={streaming} thinking={thinking} />
+              <MessageItem key={m.id} m={m} streaming={streaming} thinking={thinking} known={known} onMention={onOpenMention} />
             ))}
           </ol>
           <div role="status" className="sr-only">
@@ -186,15 +204,21 @@ const MessageItem = memo(function MessageItem({
   m,
   streaming,
   thinking,
+  known,
+  onMention,
 }: {
   m: Message
   streaming?: boolean
   thinking?: boolean
+  known?: Set<string>
+  onMention?(path: string): void
 }) {
   if (m.role === 'user')
     return (
       <li className="flex justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-[22px] bg-bubble px-5 py-3 text-[16px] leading-7">{m.text}</div>
+        <div className="max-w-[85%] whitespace-pre-wrap rounded-[22px] bg-bubble px-5 py-3 text-[16px] leading-7">
+          <WithMentions text={m.text} known={known} onMention={onMention} />
+        </div>
       </li>
     )
   return (
@@ -214,6 +238,30 @@ const MessageItem = memo(function MessageItem({
     </li>
   )
 })
+
+/** I `@percorso` noti diventano chip; un clic apre il file accanto alla chat. */
+function WithMentions({ text, known, onMention }: { text: string; known?: Set<string>; onMention?(path: string): void }) {
+  if (!known?.size) return <>{text}</>
+  return (
+    <>
+      {text.split(/((?<![\w@])@[\w./-]*\w)/g).map((part, i) => {
+        const path = part.slice(1)
+        if (!part.startsWith('@') || !known.has(path)) return part
+        return (
+          <button
+            key={i}
+            type="button"
+            title={`Apri ${path} accanto alla chat`}
+            onClick={() => onMention?.(path)}
+            className="mx-px inline-flex items-baseline rounded-md bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] px-1.5 font-mono text-[14px] text-accent transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]"
+          >
+            @{path}
+          </button>
+        )
+      })}
+    </>
+  )
+}
 
 const TOOL_ICON: Record<string, typeof FileText> = { Read: FileText, Glob: FolderSearch, Edit: PencilLine }
 
@@ -258,15 +306,45 @@ function Composer({
   onStop,
   busy,
   placeholder,
+  mentions,
 }: {
   onSend(t: string): void
   onStop(): void
   busy: boolean
   placeholder: string
+  mentions?: FileEntry[]
 }) {
   const [v, setV] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const MAX = 280
+
+  // «@» a inizio parola apre il piccolo elenco dei file del progetto.
+  const [mention, setMention] = useState<{ start: number; q: string } | null>(null)
+  const [msel, setMsel] = useState(0)
+  const detect = (t: HTMLTextAreaElement) => {
+    if (!mentions?.length) return
+    const m = /(^|\s)@([^\s@]*)$/.exec(t.value.slice(0, t.selectionStart))
+    const next = m ? { start: t.selectionStart - m[2].length - 1, q: m[2] } : null
+    setMention((cur) => (cur?.start === next?.start && cur?.q === next?.q ? cur : next))
+    if (next?.q !== mention?.q) setMsel(0)
+  }
+  const found: Ranked[] = !mention || !mentions
+    ? []
+    : mention.q
+      ? rank(mention.q, mentions, 6)
+      : mentions.slice(0, 6).map((entry) => ({ entry, idx: [], score: 0 }))
+  const pickMention = (e: FileEntry) => {
+    const t = ref.current
+    if (!t || !mention) return
+    const ins = `@${e.path} `
+    const pos = mention.start + ins.length
+    setV(v.slice(0, mention.start) + ins + v.slice(t.selectionStart))
+    setMention(null)
+    requestAnimationFrame(() => {
+      t.focus()
+      t.setSelectionRange(pos, pos)
+    })
+  }
 
   useLayoutEffect(() => {
     const t = ref.current
@@ -294,16 +372,70 @@ function Composer({
         e.preventDefault()
         submit()
       }}
-      className="rounded-[26px] border border-line bg-panel px-5 pt-4 pb-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] transition-[border-color,box-shadow] duration-150 focus-within:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))]"
+      className="relative rounded-[26px] border border-line bg-panel px-5 pt-4 pb-3 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] transition-[border-color,box-shadow] duration-150 focus-within:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))]"
     >
+      {found.length > 0 && (
+        <div className="palette-enter absolute bottom-full left-3 mb-2 w-[min(440px,calc(100%-1.5rem))] rounded-2xl border border-line bg-panel p-1.5 shadow-lg">
+          <p className="flex items-center gap-1.5 px-3 pt-1 pb-1.5 text-[12px] text-muted">
+            <AtSign className="size-3" aria-hidden /> Menziona un file · Invio o Tab sceglie, Esc chiude
+          </p>
+          <ul id="mention-list" role="listbox" aria-label="File da menzionare">
+            {found.map((r, i) => (
+              <li
+                key={r.entry.path}
+                id={`mention-${i}`}
+                role="option"
+                aria-selected={i === msel}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  pickMention(r.entry)
+                }}
+                onMouseMove={() => i !== msel && setMsel(i)}
+                className={`flex cursor-default items-center gap-2.5 rounded-xl px-3 py-1.5 text-[14px] ${i === msel ? 'bg-active' : ''}`}
+              >
+                <FileIcon entry={r.entry} className="size-3.5" />
+                <span className="truncate">{r.entry.name}</span>
+                <span className="min-w-0 truncate text-[12.5px] text-muted">{r.entry.path}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <textarea
         ref={ref}
         rows={1}
         value={v}
         aria-label="Messaggio"
         placeholder={placeholder}
-        onChange={(e) => setV(e.target.value)}
+        role={mentions?.length ? 'combobox' : undefined}
+        aria-expanded={mentions?.length ? found.length > 0 : undefined}
+        aria-controls={found.length > 0 ? 'mention-list' : undefined}
+        aria-activedescendant={found.length > 0 ? `mention-${msel}` : undefined}
+        onChange={(e) => {
+          setV(e.target.value)
+          detect(e.target)
+        }}
+        onSelect={(e) => detect(e.currentTarget)}
+        onBlur={() => setMention(null)}
         onKeyDown={(e) => {
+          if (found.length > 0) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              const d = e.key === 'ArrowDown' ? 1 : -1
+              setMsel((i) => (i + d + found.length) % found.length)
+              return
+            }
+            if ((e.key === 'Enter' || e.key === 'Tab') && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              pickMention(found[Math.min(msel, found.length - 1)].entry)
+              return
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              setMention(null)
+              return
+            }
+          }
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             submit()
@@ -312,7 +444,7 @@ function Composer({
         className="block w-full resize-none bg-transparent text-[16px] leading-7 placeholder:text-muted/70 focus:outline-none"
       />
       <div className="mt-2 flex items-center justify-between">
-        <span className="text-[12.5px] text-muted/80">Invio invia · ⇧Invio va a capo</span>
+        <span className="text-[12.5px] text-muted/80">Invio invia · ⇧Invio va a capo{mentions?.length ? ' · @ menziona un file' : ''}</span>
         {busy ? (
           <button
             type="button"

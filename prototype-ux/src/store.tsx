@@ -1,8 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as D from './data'
+import { recentSeed } from './files'
 
 export type Theme = 'system' | 'light' | 'dark'
 export type TerminalMode = 'tab' | 'sidebar'
+/** «Una colonna»: la sidebar unica di prima. «Due colonne»: barra stretta + barra contestuale. */
+export type Layout = 'one' | 'two'
+export type Project = { id: string; name: string }
 
 export type AttentionKind = 'job' | 'bot' | 'proposal' | 'signal' | 'result'
 
@@ -42,18 +46,29 @@ interface Store {
   terminalMode: TerminalMode
   theme: Theme
   attentions: Attention[]
+  projects: Project[]
+  layout: Layout
+  /** La seconda barra (solo con «due colonne»): ⌘B la apre e la chiude. */
+  side2Open: boolean
+  /** Per progetto, i file aperti di recente (il più recente prima). */
+  recentFiles: Record<string, string[]>
   go(v: D.View): void
   toggleProject(id: string): void
   openProject(id: string): void
   setTerminalMode(m: TerminalMode): void
   setTheme(t: Theme): void
+  setLayout(l: Layout): void
+  toggleSide2(open?: boolean): void
+  /** Un progetto nuovo: nessun bot può agire su di lui finché non lo spunti. */
+  addProject(): void
   appendMessage(key: string, m: D.Message): void
   newChat(project: string): void
   touchChat(id: string, text: string): void
   updateNote(id: string, body: string): void
   setJobStatus(id: string, s: D.JobStatus): void
   updateBot(id: string, patch: Partial<Pick<D.Bot, 'soul' | 'schedule' | 'mode'>>): void
-  toggleBotProject(id: string, project: string): void
+  /** Lo stato unico delle caselle bot ↔ progetto. `on` assente: inverte. */
+  toggleBotProject(id: string, project: string, on?: boolean): void
   runBot(id: string): void
   resolveAttention(id: string, action: 'approve' | 'discard'): void
 }
@@ -65,13 +80,16 @@ export const uid = (p: string) => `${p}-${Date.now().toString(36)}-${seq++}`
 
 const WAKE_MS = 4000
 const JOB_MS = 6000
+const RECENT_FILES = 6
+const NEW_NAMES = ['orto', 'cantina', 'soffitta', 'biblioteca', 'serra']
 
-export function projectOf(v: D.View, chats: D.ChatMeta[], notes: D.Note[], jobs: D.Job[]): string | undefined {
+export function projectOf(v: D.View, chats: D.ChatMeta[], jobs: D.Job[]): string | undefined {
   switch (v.kind) {
     case 'chat':
       return chats.find((c) => c.id === v.chatId)?.project
-    case 'note':
-      return notes.find((n) => n.id === v.noteId)?.project
+    case 'files':
+    case 'file':
+      return v.project
     case 'job':
       return jobs.find((j) => j.id === v.jobId)?.project
     case 'terminal':
@@ -107,6 +125,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ cortex: true, gittana: false, finance: false })
   const [terminalMode, setTerminalModeRaw] = useState<TerminalMode>('tab')
   const [theme, setTheme] = useState<Theme>('system')
+  const [recentFiles, setRecentFiles] = useState<Record<string, string[]>>(recentSeed)
+  const [projects, setProjects] = useState<Project[]>(D.projects)
+  const [layout, setLayout] = useState<Layout>('two')
+  const [side2Open, setSide2Open] = useState(true)
 
   // Letture fresche per le azioni simulate, senza rifare le callback a ogni cambio.
   const botsRef = useRef(bots)
@@ -118,6 +140,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const messagesRef = useRef(messages)
   messagesRef.current = messages
   const roundRef = useRef(0)
+  const projectsRef = useRef(projects)
+  projectsRef.current = projects
 
   useEffect(() => {
     const el = document.documentElement
@@ -128,10 +152,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const go = useCallback(
     (v: D.View) => {
       setView(v)
-      const p = projectOf(v, chats, notes, jobs)
+      const p = projectOf(v, chats, jobs)
       if (p) setExpanded((e) => (e[p] ? e : { ...e, [p]: true }))
+      // Aprire un file (a tutta larghezza o in split) lo mette in cima ai recenti.
+      const path = v.kind === 'file' ? v.path : v.kind === 'chat' ? v.side : undefined
+      if (p && path)
+        setRecentFiles((r) => ({ ...r, [p]: [path, ...(r[p] ?? []).filter((x) => x !== path)].slice(0, RECENT_FILES) }))
     },
-    [chats, notes, jobs],
+    [chats, jobs],
   )
 
   const toggleProject = useCallback((id: string) => setExpanded((e) => ({ ...e, [id]: !e[id] })), [])
@@ -217,9 +245,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setBots((bs) => bs.map((b) => (b.id === id ? { ...b, ...patch } : b)))
   }, [])
 
-  const toggleBotProject = useCallback((id: string, project: string) => {
-    setBots((bs) => bs.map((b) => (b.id === id ? { ...b, enabled: { ...b.enabled, [project]: !b.enabled[project] } } : b)))
+  const toggleBotProject = useCallback((id: string, project: string, on?: boolean) => {
+    setBots((bs) => bs.map((b) => (b.id === id ? { ...b, enabled: { ...b.enabled, [project]: on ?? !b.enabled[project] } } : b)))
   }, [])
+
+  const toggleSide2 = useCallback((open?: boolean) => setSide2Open((o) => open ?? !o), [])
 
   // Il lavoro di un bot gira qualche secondo, poi diventa «da rivedere» con un diff finto.
   const startJob = useCallback((project: string, draft: D.JobDraft, by: string) => {
@@ -254,10 +284,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (botId: string) => {
       const bot = botsRef.current.find((b) => b.id === botId)
       if (!bot) return
-      const on = D.projects.filter((p) => bot.enabled[p.id]).map((p) => p.id)
-      const off = D.projects.filter((p) => !bot.enabled[p.id]).map((p) => p.id)
-      const seen = `Ha controllato ${D.projects.length} progetti.`
-      const offNote = off.length ? ` Ha visto anche ${off.join(' e ')}, ma lì non ha il permesso: non ha toccato niente.` : ''
+      const all = projectsRef.current
+      const on = all.filter((p) => bot.enabled[p.id]).map((p) => p.id)
+      const off = all.filter((p) => !bot.enabled[p.id]).map((p) => p.id)
+      const seen = `Ha controllato ${all.length} progetti.`
+      const offList = off.length > 1 ? `${off.slice(0, -1).join(', ')} e ${off.at(-1)}` : off[0]
+      const offNote = off.length ? ` Ha visto anche ${offList}, ma lì non ha il permesso: non ha toccato niente.` : ''
       if (on.length === 0) return addFeed(botId, `${seen} Nessun progetto abilitato: ha solo guardato.`)
       const project = on[roundRef.current % on.length]
       const draft = D.roundDrafts[roundRef.current % D.roundDrafts.length]
@@ -278,20 +310,45 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [addFeed, startJob],
   )
 
-  // La sveglia della demo: una volta sola, con la preimpostazione.
+  // La sveglia della demo: una volta sola. Rilegge le caselle al momento del risveglio:
+  // dove il Tester è spuntato propone un Lavoro, dove non lo è si limita a segnalare.
   useEffect(() => {
     const t = setTimeout(() => {
       const w = D.wakeDemo
+      const bot = botsRef.current.find((b) => b.id === w.botId)
+      const name = bot?.name ?? 'Il bot'
       const now = Date.now()
-      setBotAtt((as) => [
-        { id: 'wake-signal', botId: w.botId, project: w.signal.project, kind: 'signal', title: w.signal.title, detail: w.signal.detail, at: now, status: 'open' },
-        { id: 'wake-proposal', botId: w.botId, project: w.proposal.project, kind: 'proposal', title: w.proposal.title, detail: w.proposal.detail, draft: w.proposal.draft, at: now, status: 'open' },
-        ...as,
-      ])
-      addFeed(w.botId, w.feed)
+      const items: BotAttention[] = []
+      const parts: string[] = []
+      for (const [id, x] of [['wake-proposal', w.proposal], ['wake-signal', w.signal]] as const) {
+        const can = !!bot?.enabled[x.project]
+        const base = { id, botId: w.botId, project: x.project, at: now, status: 'open' as const }
+        if (can) {
+          const detail = x === w.proposal ? w.proposal.detail : `«${x.draft.title}»`
+          items.push({ ...base, kind: 'proposal', title: `${name} propone un Lavoro`, detail, draft: x.draft })
+          parts.push(`su **${x.project}** propone «${x.draft.title}»`)
+        } else {
+          const detail = x === w.signal ? w.signal.detail : `${x.detail.replace(/»$/, '')} Non ho il permesso su ${x.project}: te lo segnalo e basta.»`
+          items.push({ ...base, kind: 'signal', title: `${name} ha visto qualcosa, ma non può agire`, detail })
+          parts.push(`su **${x.project}** ha visto qualcosa, ma lì non ha il permesso: te l'ha solo segnalato`)
+        }
+      }
+      setBotAtt((as) => [...items.reverse(), ...as])
+      addFeed(w.botId, `Si è svegliato e ha controllato ${projectsRef.current.length} progetti: ${parts.join('; ')}.`)
     }, WAKE_MS)
     return () => clearTimeout(t)
   }, [addFeed])
+
+  // Nessun bot ha la casella spuntata sul progetto nuovo: `enabled` non ha la chiave, cioè «spento».
+  const addProject = useCallback(() => {
+    const taken = new Set(projectsRef.current.map((p) => p.id))
+    const base = NEW_NAMES.find((n) => !taken.has(n)) ?? 'progetto'
+    let id = base
+    for (let i = 2; taken.has(id); i++) id = `${base}-${i}`
+    setProjects((ps) => [...ps, { id, name: id }])
+    newChat(id)
+    setSide2Open(true)
+  }, [newChat])
 
   const resolveAttention = useCallback(
     (id: string, action: 'approve' | 'discard') => {
@@ -374,6 +431,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       terminalMode,
       theme,
       attentions,
+      recentFiles,
+      projects,
+      layout,
+      side2Open,
+      setLayout,
+      toggleSide2,
+      addProject,
       go,
       toggleProject,
       openProject,
@@ -390,8 +454,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       resolveAttention,
     }),
     [
-      chats, notes, jobs, bots, messages, view, expanded, terminalMode, theme, attentions,
-      go, toggleProject, openProject, setTerminalMode, appendMessage, newChat, touchChat,
+      chats, notes, jobs, bots, messages, view, expanded, terminalMode, theme, attentions, recentFiles,
+      projects, layout, side2Open, toggleSide2, addProject, go, toggleProject, openProject, setTerminalMode, appendMessage, newChat, touchChat,
       updateNote, setJobStatus, updateBot, toggleBotProject, runBot, resolveAttention,
     ],
   )

@@ -2,7 +2,7 @@
 
 Prototipo cliccabile **a dati finti** per ragionare sul look della futura interfaccia.
 Niente backend, niente agenti, niente persistenza: lo stato vive in memoria e si azzera ricaricando la pagina.
-Note, chat e diff sono inventati; `cortex`, `gittana` e `finance` sono solo etichette.
+Note, file, chat e diff sono inventati (nessun file binario: le immagini sono riquadri grigi); `cortex`, `gittana` e `finance` sono solo etichette.
 
 Stack: Vite, React 19, TypeScript, Tailwind CSS 4, lucide-react (lo stesso previsto per la UI Tauri).
 
@@ -18,10 +18,50 @@ Poi apri <http://localhost:5173> (se la porta è occupata Vite propone la succes
 
 `npm run build` controlla i tipi e produce `dist/`. `npm run preview` serve la build.
 
+## Layout: una colonna o due colonne
+
+Impostazioni → **Layout**. Predefinito **due colonne**; «una colonna» è la sidebar unica di prima, per
+confrontare. Lo stato resta solo in memoria. In entrambi il riquadro principale è una cosa sola a tutta
+larghezza (salvo lo split file + chat).
+
+**Due colonne**
+
+- **Barra 1, stretta** (stile Slack/Discord): in cima **Attenzioni** con il badge; poi i **progetti** (iniziali
+  e nome corto sotto, nome intero al passaggio del mouse; pallino verde che pulsa se un agente è al lavoro,
+  pallino d'accento se c'è un'attenzione); **+** crea un progetto nuovo; poi i **bot**. In fondo il pulsante della
+  seconda barra e **Impostazioni** (Layout, Terminale, Tema), in un pannellino che si chiude con Esc.
+  Clic su un progetto: riprende la sua ultima chat; se ci sei già, riapre la seconda barra.
+- **Barra 2, contestuale**, si apre e chiude con **⌘B** (o **Ctrl+B**, anche mentre scrivi) o con il pulsante
+  in fondo alla barra 1:
+  - **progetto**: tre schede **File** (l'albero compatto: stesso filtro, stessa tastiera e stesse cartelle aperte
+    della vista File, «Note» in cima; sotto, il collegamento alla vista File a tutta larghezza), **Agenti** (agenti
+    in esecuzione con il passo corrente, il terminale `zsh`, i Lavori con il loro stato), **Chat** (+ Nuova chat,
+    recenti, Archiviate). La scheda segue ciò che apri: un file porta su File, un Lavoro su Agenti.
+    In fondo, sempre visibile, la sezione **Bot** con le caselle (vedi sotto);
+  - **bot**: **Profilo**, **Attività**, **Chat** (pallino se ti aspetta) e la checklist **Progetti abilitati**;
+  - **Attenzioni**: niente seconda barra. La lista resta nel riquadro principale, a tutta larghezza: le card con
+    Approva e Scarta hanno bisogno di spazio, e un elenco più un dettaglio vuoto sarebbe stato più stretto e più lento.
+
+**Una colonna**: la sidebar di prima (progetti espandibili con Chat, File, Lavori; bot; Impostazioni in fondo,
+ora con anche l'interruttore Layout). Il Profilo del bot contiene anche l'Attività, come prima.
+
+## Bot e progetti: le caselle
+
+Un bot **vede tutti** i progetti e **agisce solo** su quelli spuntati. Un progetto nuovo (il **+** nella barra 1)
+parte senza spunte per tutti i bot.
+
+C'è **uno stato solo** (`bot.enabled` nello store) e tre viste della stessa casella, che si aggiornano insieme:
+
+- barra 2 del **bot** → **Progetti abilitati**: una casella per ogni progetto;
+- barra 2 del **progetto** → sezione **Bot** in fondo: una casella per ogni bot («1 di 2 possono agire»);
+- **Profilo** del bot nel riquadro principale (in entrambi i layout).
+
+Spuntare Tester nella barra di cortex è la stessa cosa che spuntare cortex nella barra di Tester.
+«Fai un giro adesso» (scheda Attività) e la sveglia leggono le caselle nel momento in cui girano.
+
 ## Cosa provare
 
-- **Sidebar**: Attenzioni (con badge), i tre progetti espandibili (Chat, Note, Lavori), i due bot.
-  In fondo: dove sta il terminale (nella chat o nella barra) e il tema (Auto, Chiaro, Scuro).
+- **Impostazioni**: dove sta il terminale (nella chat o nella barra) e il tema (Auto, Chiaro, Scuro).
 - **Chat**: Invio invia, ⇧Invio va a capo. La risposta arriva a pezzi, simulata.
   Sali a leggere durante lo streaming: non ti riporta giù, compare «Vai in fondo».
   La prima risposta della chat «Bozze del manifesto lorem» ha la riga «3 strumenti usati».
@@ -32,16 +72,79 @@ Poi apri <http://localhost:5173> (se la porta è occupata Vite propone la succes
   Scrivere in una chat archiviata la riporta tra le recenti.
 - **Nuova chat**: «+ Nuova chat» in cima alle chat di ogni progetto, un clic. Il titolo «Nuova chat» si
   sostituisce da solo con le prime parole del primo messaggio. «Domande sul glossario» è già vuota.
-- **Nota**: Lettura e Modifica.
 - **Lavoro**: diff con Approva e Scarta (e Annulla). Approvare il lavoro di gittana toglie un'attenzione.
-- **Bot**: schede Profilo e Chat. Nel Profilo: Soul modificabile, pianificazione, permesso (Chiedi /
-  Accetta modifiche), un interruttore per progetto (il Tester agisce su cortex e gittana, non su finance)
-  e il feed. «Fai un giro adesso» simula un giro rispettando gli interruttori di quel momento.
+- **Bot**: schede Profilo, Attività (solo con due colonne) e Chat. Nel Profilo: Soul modificabile,
+  pianificazione, permesso (Chiedi / Accetta modifiche), le caselle dei progetti (il Tester agisce su cortex e
+  gittana, non su finance). Nell'Attività il feed e «Fai un giro adesso», che simula un giro rispettando le
+  caselle di quel momento.
   Rispondere al Revisore nella scheda Chat toglie la sua attenzione.
 - **Sveglia del Tester**: 4 secondi dopo l'avvio (una volta per caricamento) il Tester si sveglia: una riga
   nel suo feed, il badge sale di due, in Attenzioni arrivano una proposta su cortex (Approva avvia il
   Lavoro e ci porta lì, Scarta la chiude) e una segnalazione su finance, dove non ha il permesso
-  (Ricevuto o Scarta, nessun Lavoro aperto). Ricarica la pagina per rivederla.
+  (Ricevuto o Scarta, nessun Lavoro aperto). Le caselle si rileggono al risveglio: togli cortex o spunta
+  finance nei primi 4 secondi e la proposta diventa segnalazione, o viceversa. Ricarica per rivederla.
   Se spegni cortex prima di approvare, Approva si disattiva: la proposta si può solo scartare.
   I Lavori aperti dai bot girano 6 secondi, poi diventano «da rivedere» con un diff finto.
 - **Terminale**: finto, accetta `echo …`, `pwd`, `clear`.
+
+## File (e dove sono finite le Note)
+
+**Scelta: le Note stanno dentro File.** Una nota è un file `.md` del progetto: ha un percorso
+(`notes/glossario-lorem.md`, `docs/architettura.md`, `README.md`…) e si apre nello stesso editor arioso di
+prima (Lettura / Modifica, 720px). Un solo posto per i contenuti del progetto invece di due elenchi che si
+sovrappongono. Perché restino facili da trovare:
+
+- in cima all'albero c'è la cartella intelligente **«Note»**, aperta di default: raccoglie *tutti* i `.md` del
+  progetto, ovunque siano, con il titolo della nota e il percorso accanto;
+- la voce **File** nella sidebar (una colonna) dice quante note ha il progetto («File · 5 note»); con due
+  colonne la cartella «Note» è anche in cima all'albero della scheda File;
+- **⌘P** trova una nota anche per titolo, non solo per nome del file.
+
+**Vista File** (voce «File» di ogni progetto):
+
+- albero stile editor: cartelle annidate, `.md`, `.swift`, `.ts`, `.json`, due immagini finte e un file
+  grande (`data/registro-semi.json`, «grande · 2,1 MB»). Cortex ha l'albero più ricco; gittana e finance pochi file;
+- le cartelle si aprono e chiudono con un'animazione breve; lo stato dell'albero resta quando apri un file e torni;
+- **filtro** per nome in cima: restringe l'albero mentre scrivi (cerca anche nei percorsi e nei titoli delle
+  note), apre tutte le cartelle che contengono qualcosa e sottolinea dove combacia. Esc lo cancella;
+- **Recenti**: i file aperti di recente, come pastiglie sotto il filtro;
+- **breadcrumb** in alto a sinistra: ogni cartella è cliccabile e riporta all'albero con il fuoco su di lei.
+
+**Aprire un file** lo mostra a tutta larghezza:
+
+- `.md`: l'editor delle note;
+- codice e JSON: sola lettura, numeri di riga, evidenziazione fatta in casa (`src/highlight.ts`, poche
+  decine di righe, nessuna libreria);
+- immagini: un riquadro grigio con nome e dimensioni, niente download;
+- file grande: compare subito, con le prime 300 righe e la lunghezza totale. Nessun caricamento simulato.
+
+**Split accanto alla chat**: «Accanto alla chat» nell'intestazione di un file lo apre a destra dell'ultima
+chat del progetto. Nello split: ⤢ lo riapre a tutta larghezza, «Chiudi» torna alla sola chat. La chat resta
+montata: aprire o chiudere lo split non interrompe una risposta in arrivo.
+
+**@file nella chat**: nel compositore di una chat di progetto, `@` apre un piccolo elenco dei file (prima i
+recenti), filtrato da quello che scrivi. ↑↓ sceglie, Invio o Tab inserisce `@percorso`, Esc chiude. Nel
+messaggio inviato `@percorso` diventa un chip: un clic apre il file nello split. Tutto finto, nessun backend.
+
+### Scorciatoie
+
+| Dove | Tasto | Cosa fa |
+| --- | --- | --- |
+| ovunque | **⌘P** / **Ctrl+P** | apri veloce: ricerca fuzzy sui file del progetto corrente (o dell'ultimo visitato) |
+| due colonne | **⌘B** / **Ctrl+B** | apre e chiude la seconda barra |
+| apri veloce | ↑ ↓ · Invio · ⌘Invio · Esc | sceglie · apre · apre accanto alla chat · chiude |
+| filtro | ↓ · Invio · Esc | entra nell'albero · apre il primo file · cancella |
+| albero | ↑ ↓ · Home / Fine | si muove (↑ sulla prima riga torna al filtro) |
+| albero | → / ← | apre / chiude la cartella (→ su una cartella aperta entra, ← su un file sale alla cartella) |
+| albero | Invio / Spazio | apre il file, o apre/chiude la cartella |
+
+L'albero della scheda File (barra 2) ha la stessa tastiera; le cartelle aperte sono le stesse della vista File.
+
+## Limiti
+
+- Tutto finto e in memoria: layout, caselle, progetti nuovi e cartelle aperte si azzerano ricaricando.
+- Un progetto nuovo non ha file né lavori; si può solo chattarci e spuntarlo per i bot.
+- La barra 1 non si riordina e i progetti non si rinominano. Il terminale è uno solo per progetto.
+- Con la seconda barra chiusa, le schede del bot restano raggiungibili dall'intestazione del bot; quelle del
+  progetto no (File con ⌘P o dalla vista File, Chat e Lavori dalle Attenzioni o riaprendo con ⌘B).
+

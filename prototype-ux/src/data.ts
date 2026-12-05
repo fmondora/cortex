@@ -123,7 +123,9 @@ export type View =
 export type AgentsPage =
   | { type: 'agent'; id: string }
   | { type: 'market'; market?: string; plugin?: string }
-  | { type: 'pipeline'; id: string; run?: string }
+  | { type: 'pipeline'; id: string; run?: string; node?: string }
+  /** «Leggi con l'AI»: inventario degli agenti e pipeline proposta. */
+  | { type: 'read' }
 
 export const projects = [
   { id: 'cortex', name: 'cortex' },

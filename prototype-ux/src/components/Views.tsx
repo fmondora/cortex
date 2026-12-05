@@ -3,6 +3,7 @@ import { RunningBanner } from './Agentic'
 import {
   Bot as BotIcon,
   Brain,
+  DoorOpen,
   Check,
   ChevronRight,
   CircleDashed,
@@ -242,6 +243,7 @@ const ATT_ICON: Record<AttentionKind, typeof BotIcon> = {
   signal: Lock,
   result: GitPullRequestArrow,
   memory: Brain,
+  gate: DoorOpen,
 }
 
 type GroupBy = 'bot' | 'project'
@@ -254,6 +256,7 @@ const KIND_WORD: Record<AttentionKind, [string, string]> = {
   job: ['lavoro da rivedere', 'lavori da rivedere'],
   bot: ['domanda in chat', 'domande in chat'],
   memory: ['ricordo da approvare', 'ricordi da approvare'],
+  gate: ['cancello da decidere', 'cancelli da decidere'],
 }
 
 function kindsLine(items: Attention[]) {
@@ -464,7 +467,7 @@ function AttGroupRow({
 function AttentionCard({ a, showBot }: { a: Attention; showBot?: boolean }) {
   const s = useStore()
   const Icon = ATT_ICON[a.kind]
-  const actionable = a.kind === 'proposal' || a.kind === 'signal' || a.kind === 'result' || a.kind === 'memory'
+  const actionable = a.kind === 'proposal' || a.kind === 'signal' || a.kind === 'result' || a.kind === 'memory' || a.kind === 'gate'
   const bot = s.bots.find((b) => b.id === a.botId)
   const body = (
     <>
@@ -518,11 +521,11 @@ function AttentionCard({ a, showBot }: { a: Attention; showBot?: boolean }) {
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            aria-label={`Scarta: ${a.title}`}
+            aria-label={`${a.kind === 'gate' ? 'Respingi' : 'Scarta'}: ${a.title}`}
             onClick={() => s.resolveAttention(a.id, 'discard')}
             className="flex items-center gap-1 rounded-full px-3 py-1.5 text-[13.5px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
           >
-            <X className="size-3.5" aria-hidden /> Scarta
+            <X className="size-3.5" aria-hidden /> {a.kind === 'gate' ? 'Respingi' : 'Scarta'}
           </button>
           <button
             type="button"

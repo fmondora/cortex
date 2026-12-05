@@ -42,7 +42,7 @@ larghezza (salvo lo split file + chat).
   - **progetto**: tre schede **File** (l'albero compatto: stesso filtro, stessa tastiera e stesse cartelle aperte
     della vista File, «Note» in cima; sotto, il collegamento alla vista File a tutta larghezza), **Agenti** (una
     lista breve: **Mappa del sistema**, il riquadro **Bot contemporanei** con la coda, **In esecuzione ora**, gli
-    agenti principali, le pipeline con il loro stato, il terminale `zsh` e i Lavori, il Marketplace; vedi «Agenti:
+    agenti principali, le pipeline con il loro stato (un'icona a porta se un cancello aspetta te), il terminale `zsh` e i Lavori, «Leggi con l'AI», il Marketplace; vedi «Agenti:
     la mappa del sistema agentico»), **Chat** (+ Nuova chat, recenti, Archiviate). La scheda segue ciò che apri: un file
     porta su File, un Lavoro o una pagina di Agenti su Agenti. In fondo, richiudibile, **Bot abilitati** con le caselle (vedi sotto);
   - **bot**: **la stessa barra di un progetto** (vedi «Un bot è una cartella»);
@@ -158,7 +158,7 @@ link), ciascuno con il Lavoro che aspetta e una × per toglierlo.
 ## Agenti: la mappa del sistema agentico
 
 Tutto **finto**: nessuna cartella vera viene letta. I percorsi (`~/wip/personal/cortex/.claude/agents/reviewer.md`,
-`.mcp.json`, `.github/workflows/ci.yml`…) sono scritti nei dati, in `src/agentic.ts`.
+`.mcp.json`, `.cortex/pipelines/fonderia-cloudflare.yml`…) sono scritti nei dati, in `src/agentic.ts`.
 
 **Dove**: barra 2 di un progetto → scheda **Agenti** → **Mappa del sistema** (con una colonna: la voce «Agenti»
 del progetto). Si apre a tutta larghezza, con le briciole `cortex › Agenti › …` e **Marketplace** in alto a destra.
@@ -166,7 +166,9 @@ del progetto). Si apre a tutta larghezza, con le briciole `cortex › Agenti ›
 ### Panoramica: il sistema scoperto
 
 In cima la striscia **In esecuzione ora** (sotto). Poi le schede, ciascuna con il conteggio, i percorsi di origine e
-i badge di piattaforma (**Claude**, **Codex**, **Qwen**, **Cursor**):
+i badge di piattaforma (**Claude**, **Codex**, **Qwen**, **Cursor**). Su cortex c'è anche un piccolo badge **CI**: il
+file `.github/workflows/ci.yml` esiste, ma la CI non è una pipeline e non compare tra le pipeline. In alto a destra,
+**Leggi con l'AI** (sotto).
 
 - **Istruzioni**: `CLAUDE.md`, `AGENTS.md`, `.cursor/rules/`, e i `CLAUDE.md` annidati;
 - **Agenti**: `.claude/agents/*.md`, `.codex/agents/*.toml`, `.qwen/agents/*.md`, più quelli dei plugin installati.
@@ -176,17 +178,21 @@ i badge di piattaforma (**Claude**, **Codex**, **Qwen**, **Cursor**):
 - **Server MCP** da `.mcp.json`: stato **connesso** / **errore** (`xcode-build`, con il messaggio), clic per gli
   strumenti;
 - **Plugin e Marketplace**: i plugin installati, con marketplace di origine, versione e «aggiornamento 1.5.0»;
-- **Pipeline**: stato dell'ultimo giro o barra di avanzamento se gira.
+- **Pipeline · cooperazione agentica**: passi, cancelli, sfide, se c'è il notaio; barra di avanzamento e «aspetta
+  te» se un cancello è tuo. In fondo alla scheda, **Leggi con l'AI**.
 
 Le schede con più di 5 voci hanno «Altri N». I dati cambiano per progetto:
 
 - **cortex**: ricco. 5 istruzioni (2 annidate), 6 agenti nel repo (Claude, Codex, Qwen) + `security-auditor` dal
-  plugin del team, 4 comandi, 3 skill (+ 2 da `design-kit`, 1 da `note-cortex`), 4 hook, 3 server MCP (uno in
-  errore), 3 plugin installati (uno da aggiornare), 4 pipeline;
-- **gittana**: minimale. Un `CLAUDE.md`, l'agente `ordinatore`, la pipeline `Test`; sotto, «Non trovati in questo
-  repo: Comandi, Skill, Hook, Server MCP»;
+  plugin del team + i 9 agenti del Foundry (`AIPlanner`, `AIEngineer`, `AIInformationArchitect`, `AIUxer`,
+  `AICyberSec`, `AIAgentOps`, `AIFinOps`, `AIGreenOps`, `AINotary`) dal plugin **ai-native** del marketplace
+  **agentic-foundry**, 4 comandi, 3 skill (+ quelle dei plugin), 4 hook, 3 server MCP (uno in errore), 4 plugin
+  installati (uno da aggiornare), 2 pipeline (**Fonderia** e **Review notturna**);
+- **gittana**: minimale. Un `CLAUDE.md`, l'agente `ordinatore`, una pipeline piccola (**Lista del rifugio in
+  ordine**: tre nodi, un cancello); sotto, «Non trovati in questo repo: Comandi, Skill, Hook, Server MCP»;
 - **finance** (e ogni progetto nuovo): **«Nessun sistema agentico trovato»**, con il suggerimento di aggiungere un
-  `CLAUDE.md` o un agente in `.claude/agents/`, e un collegamento al Marketplace.
+  `CLAUDE.md` o un agente in `.claude/agents/`, **Leggi con l'AI** e un collegamento al Marketplace. Nessuna
+  pipeline.
 
 ### Dettaglio di un agente
 
@@ -196,42 +202,110 @@ Clic su un agente (dalla mappa, dalla barra 2, da «Usato da», da un passo di p
   permessi, memoria); a destra il **file grezzo**, modificabile. I campi si rileggono dal testo mentre scrivi
   (prova a cambiare `model:`). «Modificato a mano · solo in memoria», e **Ripristina**;
 - **Provenienza**: file nel repo, oppure «Dal plugin X del marketplace Y» con **Vedi nel Marketplace**;
-- **Usato da**: bot, chat, pipeline e altri agenti che lo invocano; ognuno porta lì;
+- **Usato da**: bot, chat, pipeline e altri agenti che lo invocano; ognuno porta lì. Le pipeline si aggiungono da
+  sole: un agente che ha un passo (o un cancello, o fa da notaio) in una pipeline la vede in «Usato da», anche se
+  la pipeline l'hai appena accettata da «Leggi con l'AI»;
 - **Memorie**: le voci con la data e il file da cui vengono, con **ricerca** (evidenzia la parola);
 - **Giri recenti**: stato, chi l'ha avviato, durata, quando. I giri dal vivo finiti in questa sessione si aggiungono.
 
 ### Marketplace
 
 Dalla scheda «Plugin e Marketplace», da Provenienza o dalla barra 2. A sinistra i marketplace configurati:
-**ufficiale**, **team** e, solo dove il repo ha `.claude-plugin/marketplace.json` (cortex), **locale**. A destra i
+**ufficiale**, **team**, **agentic-foundry** (il plugin **ai-native**) e, solo dove il repo ha `.claude-plugin/marketplace.json` (cortex), **locale**. A destra i
 plugin, filtrabili **Tutti / Installati / Disponibili**; clic su un plugin per vedere dentro (agenti, skill,
 comandi, MCP). **Installa**, **Aggiorna**, **Rimuovi** mostrano un attimo «Installo…» e poi cambiano lo stato in
 memoria: un plugin installato compare nella mappa (i suoi agenti tra gli Agenti, le skill tra le Skill). Prova
 `browser-finto` su cortex: arriva un quarto server MCP.
 
-### Pipeline
+### Pipeline: cooperazione agentica, non CI
 
-Su cortex: **CI** e **Build prototipo** (GitHub Actions, `.github/workflows/*.yml`), **Review notturna** e
-**Indice delle note** (pipeline Cortex, `.cortex/pipelines/*.yml`). Su gittana: **Test**. Il dettaglio mostra il
-**grafo dei passi** (i passi che sono agenti si aprono), un log finto, **Ferma** se gira, e gli **ultimi giri**:
-clic su un giro lo mostra (riuscita, fallita al passo X, fermata).
+Una pipeline non è una GitHub Action: è un **grafo di passi**, ognuno di un agente (del progetto, di un plugin, un
+bot o un sotto-agente), come in AIPlanner del Foundry agentico. Tra i passi ci sono frecce di **consegna** (chi
+legge l'output di chi, linea piena; verde quando è già avvenuta) e di **sfida** (chi mette in discussione chi,
+tratteggio rosso con l'etichetta). In mezzo, **cancelli** con un **proprietario** e uno **schema**: **HITL**
+(decide una persona), **HOTL** (una persona guarda e può intervenire), **COMMAND** (decide un comando, per esempio
+`wrangler deploy --dry-run`). Sui passi, i controlli **IN** (prima di partire) e **ON** (mentre lavora).
+
+**Dove**: scheda «Pipeline» della mappa, o barra 2 → Agenti → Pipeline. La pagina ha:
+
+- **Lavagna**, tipo Miro: nodi e frecce su fondo a puntini, la legenda in alto a destra. Clic su un nodo: il
+  riquadro sotto dice chi è, da dove viene (repo, plugin, bot, sotto-agente), cosa riceve e consegna, chi lo
+  sfida, chi lo sta eseguendo e, per un cancello, la regola e i pulsanti **Approva** / **Respingi**;
+- **il notaio a lato** (AINotary): «**Dove siamo, adesso**» calcolato dallo stato del giro, e il registro con le
+  voci **incatenate con hash** (passo, cancello, sfida, richiesta **accettata** o **respinta**, «dove siamo»).
+  Ogni voce mostra il suo hash e quello della precedente; le tue decisioni aggiungono voci nuove alla catena.
+  Clic su una voce: il nodo sulla lavagna. Senza notaio, un riquadro tratteggiato lo dice;
+- **Linea del tempo** del giro in corso: ogni passo con **fatto** / **in corso** / **in attesa del cancello** /
+  **bloccato** / **da fare**, **chi lo esegue** (chip: bot, chat, tu da terminale, tu da un cancello, orario, un
+  altro agente) e l'orario. Clic sul passo: l'agente o il bot; clic sulla chip: la fonte. I cancelli in attesa
+  hanno Approva / Respingi lì. **Ferma** in alto;
+- **Specifica viva** (spec.md, chi l'ha aggiornata e quando) e **questions.md**: domande bloccanti, ciascuna col
+  suo default e il passo che blocca. **Tieni il default** o scrivi una risposta: il passo si sblocca e il notaio
+  lo registra;
+- **Ultimi giri**: clic su un giro passato lo ricostruisce sulla lavagna (riuscito, fermato al nodo X, fermato).
+
+Un passo parte quando tutti quelli che gli consegnano sono fatti e nessuna domanda di questions.md lo blocca.
+Approvare un cancello lo chiude; respingerlo blocca i passi dopo.
+
+**Esempio, su cortex: «Fonderia: portare un progetto su Cloudflare multiutente»**. AIPlanner → cancello
+**Validatore del piano** (HITL, tu, già approvato) → AIEngineer → AIInformationArchitect → AIUxer (**in corso**,
+dalla chat «Bozze del manifesto lorem») → **Revisione dei flussi** (HOTL); in parallelo AIEngineer → AICyberSec →
+**Sicurezza multiutente** (HITL, **aspetta te**); poi AIAgentOps → **Deploy di prova** (COMMAND) → AIFinOps →
+**Budget mensile** (HITL). Due sfide: AICyberSec → AIEngineer («chiave KV condivisa tra utenti») e AIFinOps →
+AIPlanner («costo per utente non stimato»). Il notaio ha 10 voci, con una richiesta accettata (un Worker solo) e
+una respinta (AIUxer che voleva scrivere `wrangler.toml`). questions.md ha 3 domande: D1 per utente o condiviso
+(blocca AIAgentOps), accesso con link o fornitore d'identità (blocca la revisione dei flussi), sottodominio o
+percorso. Accanto, la **Review notturna** (un sotto-agente `diff-del-giorno` di orchestrator, test-runner, reviewer,
+security-auditor che sfida il reviewer, un cancello HOTL), senza notaio e con tre giri passati.
+
+Su **gittana**: **Lista del rifugio in ordine**: `ordinatore` → **Va bene così?** (HITL, aspetta te) → il bot
+**Revisore**, che sfida l'ordinatore («la giacca sparita da «Se piove»»); una domanda in questions.md (peso o
+alfabetico). Su **finance**: niente.
+
+**I cancelli che aspettano te** si vedono anche nelle **Attenzioni** («Un cancello aspetta te: …», con **Approva** /
+**Respingi**), nella striscia **In esecuzione ora** (una chip ambra «… · aspetta te» che porta al cancello) e nella
+barra 2 (l'icona a porta accanto alla pipeline).
+
+### Leggi con l'AI
+
+Il pulsante è in alto nella mappa, nella scheda Pipeline, in cima a ogni pipeline, nella barra 2 (Altro) e nello
+stato vuoto. Un'AI **finta** (nessun backend, nessuna lettura del disco) «legge» uno per uno i file del mock di
+quella cartella (istruzioni, agenti, plugin, comandi, script degli hook, pipeline), poi mostra:
+
+- l'**inventario** di ogni agente: ruolo, dati che legge, strumenti, chi lo avvia, cosa consegna; clic sul nome:
+  il dettaglio;
+- la **pipeline proposta**, sulla stessa lavagna, dedotta dagli agenti che ci sono **senza cambiare gli id**;
+- le **Debolezze trovate** (per esempio: l'MCP `xcode-build` in errore, doc-writer e traduttore che non ricevono
+  consegne, AIGreenOps installato ma mai usato, la Review notturna senza notaio, CLAUDE.md e la memoria
+  dell'ordinatore che si contraddicono su gittana).
+
+**Accetta** la mette tra le pipeline del progetto (con l'etichetta «dall'AI») e la apre; **Scarta** la chiude;
+**Modifica** permette, in memoria, di cambiare il nome, togliere un passo (le consegne si ricuciono) o
+aggiungerne uno in coda, prima di accettare. Su cortex, dato che la Fonderia c'è già, la proposta è **«Dal piano
+alla build verde»** (planner → cancello HITL → orchestrator → test-runner → reviewer → cancello COMMAND
+`npm run build` → doc-writer → traduttore, con security-auditor che sfida il reviewer e il reviewer che sfida il
+planner, e AINotary come notaio). Su gittana, **«Lista in ordine, verificata»** (tre nodi). Su finance, inventario
+vuoto e un suggerimento: nessuna pipeline inventata dal nulla.
 
 ### In esecuzione ora
 
 In cima alla mappa, e per tutti i progetti nella vista **In esecuzione ora** (barra 1 → **In corso**, o il riquadro
 verde in cima alle **Attenzioni**). Ogni cosa in corso ha: cosa è (agente, pipeline, sessione, Lavoro), il passo,
-**chi l'ha avviata** (chip: bot, chat, «tu, da terminale», orario, push/CI, un altro agente), il tempo trascorso e
-la barra. Clic sulla riga: il giro (pagina dell'agente o giro della pipeline; la sessione da terminale apre il
+**chi l'ha avviata** (chip: bot, chat, «tu, da terminale», «tu, da un cancello», orario, un altro agente), il
+tempo trascorso e la barra. Per una pipeline, il passo è quello in corso, la barra conta i nodi fatti e una chip
+ambra dice quale cancello **aspetta te** (clic: il cancello sulla lavagna). Clic sulla riga: il giro (pagina dell'agente o giro della pipeline; la sessione da terminale apre il
 terminale; un Lavoro apre il Lavoro). Clic sulla chip: la fonte (il bot, la chat, l'agente). **Ferma**: il giro si
 ferma («fermata» nei giri recenti); su un Lavoro lo chiude come scartato.
 
-All'avvio girano, e **finiscono da sole in 30–60 secondi**:
+All'avvio girano (gli agenti **finiscono da soli in 30–60 secondi**; le pipeline restano aperte, perché aspettano i
+cancelli):
 
 - cortex: `test-runner` avviato dal bot **Tester** (40 s), `reviewer` dalla chat **«Bozze del manifesto lorem»**
-  (50 s), **CI** da un push (58 s, **fallisce** al passo Test), `planner` avviato dall'agente **orchestrator**
-  (34 s), **Indice delle note** dall'orario (31 s); più una **sessione da terminale** (7 minuti) e il Lavoro
+  (50 s), `planner` avviato dall'agente **orchestrator** (34 s), la **Fonderia** avviata da te da terminale (il
+  cancello «Sicurezza multiutente» aspetta te); più una **sessione da terminale** (7 minuti) e il Lavoro
   dell'Indicizzatore;
-- gittana: **Test** da una pull request (44 s), più i due Lavori di sempre e **«in coda: 2»**.
+- gittana: **Lista del rifugio in ordine** dalla chat «Lista per il rifugio» (il cancello «Va bene così?» aspetta
+  te), più i due Lavori di sempre e **«in coda: 2»**.
 
 Finito, un giro sparisce dalla striscia e resta tra i giri recenti. La CI fallita diventa un'**Attenzione** («CI ·
 push su ux-prototipo: fallita», gruppo «Senza bot»): si spegne con **Ricevuto**/**Scarta** o aprendo il giro.
@@ -415,8 +489,14 @@ L'albero della scheda File (barra 2) ha la stessa tastiera; le cartelle aperte s
 - Un progetto nuovo non ha file né lavori; si può solo chattarci e spuntarlo per i bot.
 - Agenti: la mappa è scritta nei dati, non scoperta; i plugin installati non portano hook né istruzioni, e un
   agente modificato a mano non cambia i giri. I giri dal vivo partono solo all'avvio (ricarica per rivederli) e
-  «Fai un giro adesso» apre Lavori, non giri di agenti. Lo stato MCP non si ricontrolla. La pipeline «fermata»
-  non sa a che passo si è fermata se viene dai dati. Il log è inventato.
+  «Fai un giro adesso» apre Lavori, non giri di agenti. Lo stato MCP non si ricontrolla.
+- Pipeline: i passi «in corso» non finiscono mai da soli (AIUxer resta in corso, quindi il cancello HOTL non
+  arriva); un HOTL non passa da solo dopo 30 minuti; un COMMAND non gira davvero. Approvare tutto quello che si può
+  sblocca solo i nodi i cui predecessori sono già fatti. Non si avvia un giro nuovo, né di una pipeline accettata
+  da «Leggi con l'AI». La lavagna non si trascina: le posizioni sono scritte nei dati, e un passo aggiunto con
+  Modifica può finire sotto una freccia di sfida. Gli hash del notaio sono FNV finti, ricalcolati a ogni
+  caricamento. «Leggi con l'AI» è una tabella scritta a mano per cortex e gittana; per altri progetti con agenti
+  li mette in fila.
 - La barra 1 non si riordina e i progetti non si rinominano. Il terminale è uno solo per progetto.
 - Con la seconda barra chiusa, le schede di progetti e bot non sono raggiungibili (File con ⌘P o dalla vista File,
   Chat e Lavori dalle Attenzioni o riaprendo con ⌘B).

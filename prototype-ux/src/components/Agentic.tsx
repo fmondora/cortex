@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleAlert,
   Clock3,
+  DoorOpen,
   Download,
   FileText,
   GitBranch,
@@ -21,6 +22,8 @@ import {
   SquareTerminal,
   Store,
   Trash2,
+  UserRound,
+  WandSparkles,
   Webhook,
   Workflow,
   X,
@@ -32,6 +35,7 @@ import { BotGlyph } from './Bots'
 import { ProjectQueue, useBot } from './BotSpace'
 import { Group, JobList, Leaf } from './Sidebar'
 import { PageHeader, RunningDot, Segmented } from './ui'
+import { PipelineView, ReadView } from './Pipelines'
 
 /*
  * La sezione Agenti: la mappa del sistema agentico «trovato» in un progetto (o nella cartella di un bot),
@@ -39,21 +43,22 @@ import { PageHeader, RunningDot, Segmented } from './ui'
  * Tutto finto: niente viene letto dal disco.
  */
 
-const pill =
+export const pill =
   'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40'
-const pillSolid =
+export const pillSolid =
   'inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-[13px] font-medium text-on-accent transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98]'
-const mono = 'font-mono text-[12px] text-muted'
+export const mono = 'font-mono text-[12px] text-muted'
 
-/** Il sistema di un progetto, con i plugin installati adesso. */
+/** Il sistema di un progetto, con i plugin installati adesso e le pipeline accettate da «Leggi con l'AI». */
 export function useSystem(project: string) {
   const s = useStore()
   const inst = s.installed[project]
-  return useMemo(() => A.systemOf(project, inst), [project, inst])
+  const extra = s.extraPipelines[project]
+  return useMemo(() => A.systemOf(project, inst, extra), [project, inst, extra])
 }
 
 /** Un orologio per chi mostra tempi che scorrono. */
-function useNow(every = 1000) {
+export function useNow(every = 1000) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), every)
@@ -63,7 +68,7 @@ function useNow(every = 1000) {
 }
 
 /** Un percorso finto, accorciato rispetto alla radice del repo. */
-const short = (path: string, root: string) => (path.startsWith(root + '/') ? path.slice(root.length + 1) : path)
+export const short = (path: string, root: string) => (path.startsWith(root + '/') ? path.slice(root.length + 1) : path)
 
 /* ---------- Piccoli pezzi ---------- */
 
@@ -93,7 +98,7 @@ function Plats({ list }: { list: A.Plat[] }) {
 
 const STATUS_LABEL: Record<A.RunStatus, string> = { running: 'in esecuzione', success: 'riuscita', failed: 'fallita', stopped: 'fermata' }
 
-function StatusChip({ status }: { status: A.RunStatus }) {
+export function StatusChip({ status }: { status: A.RunStatus }) {
   const tone =
     status === 'running'
       ? 'bg-[color-mix(in_oklab,var(--run)_14%,transparent)] text-[var(--run)]'
@@ -110,7 +115,7 @@ function StatusChip({ status }: { status: A.RunStatus }) {
   )
 }
 
-function Bar({ value, tone = 'var(--run)' }: { value: number; tone?: string }) {
+export function Bar({ value, tone = 'var(--run)' }: { value: number; tone?: string }) {
   return (
     <span className="block h-1.5 w-full overflow-hidden rounded-full bg-hover" role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
       <span className="block h-full rounded-full transition-[width] duration-1000 ease-linear" style={{ width: `${Math.round(value * 100)}%`, background: tone }} />
@@ -130,7 +135,7 @@ function useOpenTerminal() {
 }
 
 /** Chi ha avviato: icona, nome, che tipo di fonte, e dove porta il clic. */
-function useStarter() {
+export function useStarter() {
   const s = useStore()
   const openTerminal = useOpenTerminal()
   return (by: A.Starter, project: string): { icon: ReactNode; label: string; kind: string; go?: () => void } => {
@@ -152,8 +157,8 @@ function useStarter() {
         return { icon: <SquareTerminal className="size-3.5" aria-hidden />, label: 'tu, da terminale', kind: by.cmd, go: () => openTerminal(project) }
       case 'schedule':
         return { icon: <Clock3 className="size-3.5" aria-hidden />, label: by.label, kind: 'orario' }
-      case 'ci':
-        return { icon: <GitBranch className="size-3.5" aria-hidden />, label: by.label, kind: 'push / CI' }
+      case 'user':
+        return { icon: <UserRound className="size-3.5" aria-hidden />, label: 'tu', kind: 'da un cancello' }
       case 'agent':
         return {
           icon: <BotIcon className="size-3.5" aria-hidden />,
@@ -165,7 +170,7 @@ function useStarter() {
   }
 }
 
-function StarterChip({ by, project }: { by: A.Starter; project: string }) {
+export function StarterChip({ by, project }: { by: A.Starter; project: string }) {
   const info = useStarter()(by, project)
   const body = (
     <>
@@ -243,14 +248,17 @@ function LiveRow({ item, showProject }: { item: LiveItem; showProject?: boolean 
     )
   }
   const r = item.run
-  const sys = A.systemOf(r.project)
-  const pipe = r.target.type === 'pipeline' ? sys.pipelines.find((p) => p.id === (r.target as { pipelineId: string }).pipelineId) : undefined
-  const prog = A.runProgress(r, now)
-  const step = pipe ? pipe.steps[Math.min(pipe.steps.length - 1, Math.floor(prog * pipe.steps.length))] : undefined
+  const pid = r.target.type === 'pipeline' ? r.target.pipelineId : undefined
+  const pipe = pid ? A.systemOf(r.project, {}, s.extraPipelines[r.project]).pipelines.find((p) => p.id === pid) : undefined
+  const derived = pipe?.current?.runId === r.id ? A.deriveRun(pipe, s.pipeDecisions[`${r.project}:${pipe.id}`]) : undefined
+  const prog = pipe && derived ? A.progressOf(pipe, derived.nodes) : A.runProgress(r, now)
+  const nodes = pipe && derived ? pipe.nodes.filter((n) => derived.nodes[n.id]?.state === 'running') : []
+  const waiting = pipe && derived ? pipe.nodes.filter((n) => n.kind === 'gate' && derived.nodes[n.id]?.state === 'gate') : []
+  const step = nodes.length ? `in corso: ${nodes.map((n) => nodeName(n, s.bots)).join(', ')}` : undefined
   return (
     <LiveShell
       icon={TARGET_ICON[r.target.type]}
-      what={r.target.type === 'pipeline' ? `pipeline ${pipe?.kind === 'github' ? 'GitHub Actions' : 'Cortex'}` : r.target.type === 'agent' ? `agente ${r.target.agentId}` : 'sessione'}
+      what={pipe ? 'pipeline agentica' : r.target.type === 'agent' ? `agente ${r.target.agentId}` : 'sessione'}
       title={r.title}
       project={showProject ? r.project : undefined}
       onOpen={() => (r.target.type === 'session' && r.by.type === 'terminal' ? openTerminal(r.project) : s.go(runTarget(r)))}
@@ -259,6 +267,25 @@ function LiveRow({ item, showProject }: { item: LiveItem; showProject?: boolean 
       time={A.elapsed(now - r.startedAt)}
       step={step}
       onStop={() => s.stopRun(r.id)}
+      alert={
+        waiting.length > 0 && (
+          <span className="mt-2 flex flex-wrap gap-1.5">
+            {waiting.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  s.go({ kind: 'agents', project: r.project, page: { type: 'pipeline', id: pipe!.id, run: r.id, node: g.id } })
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_oklab,var(--bot-amber)_16%,transparent)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--bot-amber)] transition-opacity duration-150 hover:opacity-80"
+              >
+                <DoorOpen className="size-3.5" aria-hidden /> {g.kind === 'gate' ? g.label : ''} · aspetta te
+              </button>
+            ))}
+          </span>
+        )
+      }
     />
   )
 }
@@ -274,6 +301,7 @@ function LiveShell({
   time,
   step,
   onStop,
+  alert,
 }: {
   icon: typeof BotIcon
   what: string
@@ -285,6 +313,7 @@ function LiveShell({
   time: string
   step?: string
   onStop(): void
+  alert?: ReactNode
 }) {
   return (
     <li className="item-enter group/live relative rounded-2xl border border-line bg-panel transition-shadow duration-150 hover:shadow-md">
@@ -308,6 +337,7 @@ function LiveShell({
             </span>
           </span>
         </span>
+        {alert}
         <span className="mt-2.5 flex items-center gap-2">
           <span className="min-w-0 flex-1">{starter}</span>
           <span className="shrink-0 text-[12px] text-muted tabular-nums">{time}</span>
@@ -430,7 +460,7 @@ export function RunningView() {
 
 /* ---------- Intestazione e briciole ---------- */
 
-function AgentsHeader({ project, crumbs }: { project: string; crumbs: { label: string; view?: D.View }[] }) {
+export function AgentsHeader({ project, crumbs }: { project: string; crumbs: { label: string; view?: D.View }[] }) {
   const s = useStore()
   const bot = useBot(project)
   const name = bot ? bot.name : project
@@ -472,13 +502,14 @@ export function AgentsView({ project, page }: { project: string; page?: D.Agents
   if (!page) return <SystemMap project={project} />
   if (page.type === 'agent') return <AgentDetail project={project} id={page.id} />
   if (page.type === 'market') return <MarketView project={project} market={page.market} plugin={page.plugin} />
-  return <PipelineView project={project} id={page.id} run={page.run} />
+  if (page.type === 'read') return <ReadView project={project} />
+  return <PipelineView project={project} id={page.id} run={page.run} node={page.node} />
 }
 
-function Scroll({ children, wide }: { children: ReactNode; wide?: boolean }) {
+export function Scroll({ children, wide, wider }: { children: ReactNode; wide?: boolean; wider?: boolean }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className={`mx-auto w-full ${wide ? 'max-w-[1120px]' : 'max-w-[900px]'} px-8 pt-6 pb-24`}>{children}</div>
+      <div className={`mx-auto w-full ${wider ? 'max-w-[1400px]' : wide ? 'max-w-[1120px]' : 'max-w-[900px]'} px-8 pt-6 pb-24`}>{children}</div>
     </div>
   )
 }
@@ -493,6 +524,7 @@ function SystemMap({ project }: { project: string }) {
   const installed = s.installed[project] ?? {}
   const plugs = A.PLUGINS.filter((p) => installed[p.id])
   const toAgent = (id: string) => s.go({ kind: 'agents', project, page: { type: 'agent', id } })
+  const readAI = () => s.go({ kind: 'agents', project, page: { type: 'read' } })
   const toPlugin = (id: string) => {
     const p = A.pluginById(id)
     s.go({ kind: 'agents', project, page: { type: 'market', market: p?.market, plugin: id } })
@@ -504,7 +536,6 @@ function SystemMap({ project }: { project: string }) {
     !sys.skills.length && 'Skill',
     !sys.hooks.length && 'Hook',
     !sys.mcp.length && 'Server MCP',
-    !sys.pipelines.length && 'Pipeline',
   ].filter(Boolean) as string[]
 
   return (
@@ -519,7 +550,20 @@ function SystemMap({ project }: { project: string }) {
               {found ? ' · istruzioni, agenti, strumenti e pipeline, con il file da cui vengono.' : ''}
             </p>
           </div>
-          {plats.length > 0 && <Plats list={plats} />}
+          <div className="flex flex-wrap items-center gap-2">
+            {plats.length > 0 && <Plats list={plats} />}
+            {sys.ciFile && (
+              <span
+                className="rounded-full border border-line px-1.5 py-px font-mono text-[10.5px] font-semibold text-muted"
+                title={`${short(sys.ciFile, sys.root)}: la CI c'è, ma non è una pipeline agentica`}
+              >
+                CI
+              </span>
+            )}
+            <button type="button" onClick={readAI} className={pillSolid}>
+              <WandSparkles className="size-3.5" aria-hidden /> Leggi con l'AI
+            </button>
+          </div>
         </div>
 
         <div className="mt-6">
@@ -536,9 +580,14 @@ function SystemMap({ project }: { project: string }) {
               Qui non ci sono istruzioni, agenti né pipeline. Aggiungi un <span className="font-mono text-[13.5px] text-fg">CLAUDE.md</span> o un agente in{' '}
               <span className="font-mono text-[13.5px] text-fg">.claude/agents/</span>, e comparirà in questa mappa.
             </p>
-            <button type="button" onClick={() => s.go({ kind: 'agents', project, page: { type: 'market' } })} className={`${pill} mt-5`}>
-              <Store className="size-3.5" aria-hidden /> Oppure sfoglia il Marketplace
-            </button>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <button type="button" onClick={readAI} className={pill}>
+                <WandSparkles className="size-3.5" aria-hidden /> Leggi con l'AI
+              </button>
+              <button type="button" onClick={() => s.go({ kind: 'agents', project, page: { type: 'market' } })} className={pill}>
+                <Store className="size-3.5" aria-hidden /> Oppure sfoglia il Marketplace
+              </button>
+            </div>
           </div>
         ) : (
           <>
@@ -627,13 +676,22 @@ function SystemMap({ project }: { project: string }) {
                   )
                 })}
               </MapCard>
-              {sys.pipelines.length > 0 && (
-                <MapCard icon={Workflow} title="Pipeline" count={sys.pipelines.length} sources={['.github/workflows/', '.cortex/pipelines/']}>
-                  {sys.pipelines.map((p) => (
-                    <PipelineRow key={p.id} project={project} p={p} root={sys.root} />
-                  ))}
-                </MapCard>
-              )}
+              <MapCard
+                icon={Workflow}
+                title="Pipeline · cooperazione agentica"
+                count={sys.pipelines.length}
+                sources={['.cortex/pipelines/', 'agenti, cancelli, notaio']}
+                action={
+                  <button type="button" onClick={readAI} className={pill}>
+                    <WandSparkles className="size-3.5" aria-hidden /> Leggi con l'AI
+                  </button>
+                }
+              >
+                {sys.pipelines.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">Nessuna pipeline. «Leggi con l'AI» prova a dedurla dagli agenti che ci sono.</li>}
+                {sys.pipelines.map((p) => (
+                  <PipelineRow key={p.id} project={project} p={p} root={sys.root} />
+                ))}
+              </MapCard>
             </div>
             {missing.length > 0 && <p className="mt-4 px-1 text-[13px] text-muted">Non trovati in questo repo: {missing.join(', ')}.</p>}
           </>
@@ -784,19 +842,35 @@ function McpRow({ m, root }: { m: A.McpServer; root: string }) {
 }
 
 /** Lo stato di una pipeline: il giro dal vivo se c'è, altrimenti l'ultimo. */
-function usePipelineState(project: string, p: A.Pipeline) {
+export function usePipelineState(project: string, p: A.Pipeline) {
   const s = useStore()
   const live = s.runs.filter((r) => r.project === project && r.target.type === 'pipeline' && r.target.pipelineId === p.id)
   const running = live.find((r) => r.status === 'running')
   const past = [...live.filter((r) => r.status !== 'running').map(A.asPast), ...p.runs].sort((a, b) => b.at - a.at)
-  return { running, past, live }
+  const dec = s.pipeDecisions[`${project}:${p.id}`]
+  const derived = useMemo(() => A.deriveRun(p, dec), [p, dec])
+  const current = running && p.current?.runId === running.id ? derived : undefined
+  const waiting = current ? p.nodes.filter((n) => n.kind === 'gate' && current.nodes[n.id]?.state === 'gate') : []
+  return { running, past, live, derived, current, waiting }
+}
+
+/** Il nome di un nodo: l'agente, il bot, il sotto-agente o il cancello. */
+export function nodeName(n: A.PipeNode, bots: D.Bot[]) {
+  if (n.kind === 'gate') return n.label
+  if (n.actor.type === 'bot') {
+    const id = n.actor.botId
+    return bots.find((b) => b.id === id)?.name ?? id
+  }
+  if (n.actor.type === 'sub') return n.actor.name
+  return n.actor.agentId
 }
 
 function PipelineRow({ project, p, root }: { project: string; p: A.Pipeline; root: string }) {
   const s = useStore()
-  const now = useNow()
-  const { running, past } = usePipelineState(project, p)
+  const { running, past, current, waiting } = usePipelineState(project, p)
   const last = past[0]
+  const gates = p.nodes.filter((n) => n.kind === 'gate').length
+  const steps = p.nodes.length - gates
   return (
     <li>
       <button
@@ -806,16 +880,21 @@ function PipelineRow({ project, p, root }: { project: string; p: A.Pipeline; roo
       >
         <span className="flex items-center gap-2">
           <span className="min-w-0 truncate text-[14px] font-medium">{p.name}</span>
-          <span className="rounded-full bg-hover px-1.5 py-px text-[11px] text-muted">{p.kind === 'github' ? 'GitHub Actions' : 'Cortex'}</span>
+          {p.proposed && <span className="shrink-0 rounded-full bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] px-1.5 py-px text-[11px] font-medium text-accent">dall'AI</span>}
           <span className="flex-1" />
+          {waiting.length > 0 && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_oklab,var(--bot-amber)_16%,transparent)] px-2 py-px text-[11.5px] font-medium text-[var(--bot-amber)]">
+              <DoorOpen className="size-3" aria-hidden /> aspetta te
+            </span>
+          )}
           {running ? <StatusChip status="running" /> : last && <StatusChip status={last.status} />}
         </span>
         <span className="block truncate text-[12.5px] text-muted">
-          {p.trigger} · {p.steps.length} passi
+          {steps} passi · {gates} cancelli · {p.edges.filter((e) => e.kind === 'challenge').length} sfide{p.notary ? ' · notaio' : ''}
         </span>
-        {running ? (
+        {current ? (
           <span className="mt-1.5 block">
-            <Bar value={A.runProgress(running, now)} />
+            <Bar value={A.progressOf(p, current.nodes)} />
           </span>
         ) : (
           <span className={`block truncate ${mono} text-[11.5px] opacity-80`}>{short(p.path, root)}</span>
@@ -1035,7 +1114,7 @@ function highlight(text: string, needle: string) {
   )
 }
 
-function Block({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
+export function Block({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-8">
       <div className="mb-2.5 flex items-center justify-between gap-3">
@@ -1297,179 +1376,6 @@ function Contents({ title, items }: { title: string; items: { name: string; sub:
   )
 }
 
-/* ---------- 4. Pipeline ---------- */
-
-type StepState = 'done' | 'running' | 'failed' | 'pending' | 'skipped'
-
-function stepStates(n: number, run: { status: A.RunStatus; failStep?: number } | undefined, progress: number): StepState[] {
-  return Array.from({ length: n }, (_, i) => {
-    if (!run) return 'pending'
-    if (run.status === 'running') {
-      const at = Math.min(n - 1, Math.floor(progress * n))
-      return i < at ? 'done' : i === at ? 'running' : 'pending'
-    }
-    if (run.status === 'success') return 'done'
-    if (run.status === 'failed') {
-      const f = run.failStep ?? n - 1
-      return i < f ? 'done' : i === f ? 'failed' : 'skipped'
-    }
-    const at = Math.min(n - 1, Math.floor(progress * n))
-    return i < at ? 'done' : 'skipped'
-  })
-}
-
-function PipelineView({ project, id, run }: { project: string; id: string; run?: string }) {
-  const s = useStore()
-  const sys = useSystem(project)
-  const now = useNow()
-  const p = sys.pipelines.find((x) => x.id === id)
-  const state = usePipelineState(project, p ?? { id, name: id, kind: 'cortex', path: '', trigger: '', steps: [], runs: [] })
-  const liveSel = state.live.find((r) => r.id === run)
-  const pastSel = state.past.find((r) => r.id === run)
-  const selLive = liveSel ?? (!run ? state.running : undefined)
-  const selPast = selLive ? undefined : (pastSel ?? state.past[0])
-  // Guardare un giro fallito vale come «visto»: l'Attenzione si spegne.
-  const watched = liveSel ?? state.live.find((r) => r.id === (selLive?.id ?? selPast?.id))
-  useEffect(() => {
-    if (watched && watched.status === 'failed' && !watched.acked) s.ackRun(watched.id)
-  }, [watched, s])
-  if (!p)
-    return (
-      <div className="flex h-full flex-col">
-        <AgentsHeader project={project} crumbs={[{ label: id }]} />
-        <Scroll>
-          <p className="mt-10 text-center text-muted">Questa pipeline non c'è.</p>
-        </Scroll>
-      </div>
-    )
-  const status: A.RunStatus | undefined = selLive?.status ?? selPast?.status
-  const progress = selLive ? A.runProgress(selLive, now) : selPast?.status === 'stopped' ? 0.5 : 1
-  const steps = stepStates(p.steps.length, selLive ?? selPast, progress)
-  const by = selLive?.by ?? selPast?.by
-  const totalMs = selLive ? (selLive.status === 'running' ? now - selLive.startedAt : (selLive.endedAt ?? now) - selLive.startedAt) : (selPast?.ms ?? 0)
-  const stepMs = (selLive?.ms ?? selPast?.ms ?? 0) / Math.max(1, p.steps.length)
-  const runs = [...state.live.filter((r) => r.status === 'running').map((r) => ({ ...A.asPast(r), status: 'running' as A.RunStatus })), ...state.past]
-  const selId = selLive?.id ?? selPast?.id
-  const openRun = (rid: string) => s.go({ kind: 'agents', project, page: { type: 'pipeline', id, run: rid } })
-
-  return (
-    <div className="flex h-full flex-col">
-      <AgentsHeader project={project} crumbs={[{ label: p.name }]} />
-      <Scroll wide>
-        <div className="flex flex-wrap items-start gap-4">
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-hover">
-            <Workflow className="size-5 text-accent" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="flex flex-wrap items-center gap-2 text-[26px] font-semibold tracking-tight">
-              {p.name}
-              <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-muted">{p.kind === 'github' ? 'GitHub Actions' : 'pipeline Cortex'}</span>
-            </h1>
-            <p className="mt-1 text-[15px] text-muted">Parte con: {p.trigger}</p>
-            <p className={`${mono} mt-0.5`}>{p.path}</p>
-          </div>
-        </div>
-
-        <Block
-          title={selLive?.status === 'running' ? 'Giro in corso' : 'Giro scelto'}
-          action={
-            selLive?.status === 'running' && (
-              <button type="button" onClick={() => s.stopRun(selLive.id)} className={`${pill} hover:!bg-[var(--del-bg)] hover:!text-[var(--del-fg)]`}>
-                <Square className="size-3 fill-current" aria-hidden /> Ferma
-              </button>
-            )
-          }
-        >
-          <div className="rounded-3xl border border-line bg-panel p-5">
-            <div className="mb-4 flex flex-wrap items-center gap-2.5">
-              {status && <StatusChip status={status} />}
-              {by && <StarterChip by={by} project={project} />}
-              <span className="flex-1" />
-              <span className="text-[12.5px] text-muted tabular-nums">{A.elapsed(totalMs)}</span>
-            </div>
-            {/* Il piccolo grafo dei passi. */}
-            <ol className="flex flex-wrap items-center gap-y-3">
-              {p.steps.map((label, i) => {
-                const st = steps[i]
-                const agent = sys.agents.find((a) => a.id === label)
-                return (
-                  <li key={i} className="flex items-center">
-                    {i > 0 && <span className={`mx-1.5 h-px w-6 ${steps[i - 1] === 'done' ? 'bg-[var(--run)]' : 'bg-line'}`} aria-hidden />}
-                    <button
-                      type="button"
-                      disabled={!agent}
-                      onClick={() => agent && s.go({ kind: 'agents', project, page: { type: 'agent', id: agent.id } })}
-                      className={`flex items-center gap-2 rounded-2xl border px-3 py-2 text-[13px] transition-colors duration-150 disabled:pointer-events-none ${STEP_CLS[st]} ${agent ? 'hover:shadow-sm' : ''}`}
-                      title={agent ? `Apri l'agente ${agent.name}` : undefined}
-                    >
-                      <StepIcon st={st} />
-                      <span className={agent ? 'font-mono' : ''}>{label}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ol>
-            {selLive?.status === 'running' && (
-              <div className="mt-4">
-                <Bar value={progress} />
-              </div>
-            )}
-            <pre className="mt-4 overflow-x-auto rounded-2xl bg-term px-4 py-3 font-mono text-[12px] leading-6 text-muted">
-              {p.steps
-                .map((label, i) => {
-                  const st = steps[i]
-                  const mark = st === 'done' ? '✓' : st === 'failed' ? '✗' : st === 'running' ? '…' : '·'
-                  const t = st === 'done' || st === 'failed' ? ` (${A.elapsed(stepMs)})` : st === 'running' ? ' (in corso)' : st === 'skipped' ? ' (saltato)' : ''
-                  const extra = st === 'failed' ? `\n    errore: ${label === 'Test' ? '2 prove fallite in ChatViewTests (finto)' : 'uscita 1 (finto)'}` : ''
-                  return `${mark} ${label}${t}${extra}`
-                })
-                .join('\n')}
-            </pre>
-          </div>
-        </Block>
-
-        <Block title={`Ultimi giri · ${runs.length}`}>
-          <ul className="divide-y divide-line rounded-2xl border border-line bg-panel">
-            {runs.map((r) => (
-              <li key={r.id}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  aria-current={r.id === selId ? 'true' : undefined}
-                  onClick={() => openRun(r.id)}
-                  onKeyDown={(e) => e.key === 'Enter' && openRun(r.id)}
-                  className={`flex cursor-pointer items-center gap-3 px-4 py-2.5 text-[13.5px] transition-colors duration-150 ${r.id === selId ? 'bg-active' : 'hover:bg-hover'}`}
-                >
-                  <StatusChip status={r.status} />
-                  <span className="min-w-0 flex-1 truncate">{r.title ?? p.name}</span>
-                  <StarterChip by={r.by} project={project} />
-                  <span className="w-24 shrink-0 text-right text-[12.5px] text-muted tabular-nums">{r.status === 'running' ? A.elapsed(now - r.at) : A.elapsed(r.ms)}</span>
-                  <span className="w-28 shrink-0 text-right text-[12.5px] text-muted">{now - r.at < 90_000 ? 'adesso' : `${D.relDay(r.at)}, ${D.clock(r.at)}`}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Block>
-      </Scroll>
-    </div>
-  )
-}
-
-const STEP_CLS: Record<StepState, string> = {
-  done: 'border-[color-mix(in_oklab,var(--run)_35%,transparent)] bg-[color-mix(in_oklab,var(--run)_8%,transparent)]',
-  running: 'border-[var(--run)] bg-panel shadow-sm',
-  failed: 'border-[color-mix(in_oklab,var(--del-fg)_45%,transparent)] bg-[var(--del-bg)] text-[var(--del-fg)]',
-  pending: 'border-line bg-panel text-muted',
-  skipped: 'border-dashed border-line text-muted/70',
-}
-
-function StepIcon({ st }: { st: StepState }) {
-  if (st === 'done') return <Check className="size-3.5 text-[var(--run)]" aria-hidden />
-  if (st === 'failed') return <X className="size-3.5" aria-hidden />
-  if (st === 'running') return <RunningDot label="in corso" />
-  return <span className="size-1.5 rounded-full bg-current opacity-50" aria-hidden />
-}
-
 /* ---------- Cartella di un bot ---------- */
 
 function BotFolderMap({ bot }: { bot: D.Bot }) {
@@ -1633,6 +1539,7 @@ export function ProjectAgentsTab({ id }: { id: string }) {
         <JobList id={id} />
       </Group>
       <Group label="Altro">
+        <Leaf label="Leggi con l'AI" active={is({ type: 'read' })} onClick={() => s.go({ kind: 'agents', project: id, page: { type: 'read' } })} trailing={<WandSparkles className="size-3.5 text-muted" aria-hidden />} />
         <Leaf label="Marketplace" active={is({ type: 'market' })} onClick={() => s.go({ kind: 'agents', project: id, page: { type: 'market' } })} trailing={<Store className="size-3.5 text-muted" aria-hidden />} />
       </Group>
     </>
@@ -1672,7 +1579,7 @@ function SideLive({ item }: { item: LiveItem }) {
 
 function SidePipeline({ project, p }: { project: string; p: A.Pipeline }) {
   const s = useStore()
-  const { running, past } = usePipelineState(project, p)
+  const { running, past, waiting } = usePipelineState(project, p)
   const v = s.view
   const active = v.kind === 'agents' && v.project === project && v.page?.type === 'pipeline' && v.page.id === p.id
   const last = past[0]
@@ -1682,7 +1589,12 @@ function SidePipeline({ project, p }: { project: string; p: A.Pipeline }) {
       active={active}
       onClick={() => s.go({ kind: 'agents', project, page: { type: 'pipeline', id: p.id, run: running?.id } })}
       trailing={
-        running ? (
+        waiting.length > 0 ? (
+          <span title="Un cancello aspetta te">
+            <DoorOpen className="size-3.5 text-[var(--bot-amber)]" aria-hidden />
+            <span className="sr-only">un cancello aspetta te</span>
+          </span>
+        ) : running ? (
           <RunningDot label="in esecuzione" />
         ) : last ? (
           <span className={`size-1.5 rounded-full ${last.status === 'failed' ? 'bg-[var(--del-fg)]' : last.status === 'success' ? 'bg-[var(--run)]' : 'bg-[var(--line)]'}`} title={STATUS_LABEL[last.status]}>

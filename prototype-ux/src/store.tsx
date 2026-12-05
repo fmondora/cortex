@@ -11,7 +11,7 @@ export type TerminalMode = 'tab' | 'sidebar'
 export type Layout = 'one' | 'two'
 export type Project = { id: string; name: string }
 
-export type AttentionKind = 'job' | 'bot' | 'proposal' | 'signal' | 'result' | 'memory'
+export type AttentionKind = 'job' | 'bot' | 'proposal' | 'signal' | 'result' | 'memory' | 'gate'
 
 export type Attention = {
   id: string
@@ -121,6 +121,13 @@ interface Store {
   /** Il file grezzo di un agente, modificato a mano (`<progetto>:<agente>`). Solo in memoria. */
   agentRaw: Record<string, string>
   setAgentRaw(key: string, raw?: string): void
+  /** Per pipeline (`<progetto>:<pipeline>`): cancelli decisi, risposte a questions.md, voci nuove del notaio. */
+  pipeDecisions: Record<string, A.PipeDecisions>
+  decideGate(project: string, pipelineId: string, nodeId: string, verdict: 'approved' | 'rejected'): void
+  answerQuestion(project: string, pipelineId: string, qId: string, text: string): void
+  /** Le pipeline accettate da «Leggi con l'AI», per progetto. */
+  extraPipelines: Record<string, A.Pipeline[]>
+  acceptPipeline(project: string, p: A.Pipeline): void
 }
 
 export type BotPatch = Partial<Omit<D.Bot, 'id' | 'feed' | 'memory' | 'history'>>
@@ -208,6 +215,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [runs, setRuns] = useState<A.LiveRun[]>(() => A.liveSeed())
   const [installed, setInstalled] = useState(A.installedSeed)
   const [agentRaw, setAgentRawState] = useState<Record<string, string>>({})
+  const [pipeDecisions, setPipeDecisions] = useState<Record<string, A.PipeDecisions>>({})
+  const [extraPipelines, setExtraPipelines] = useState<Record<string, A.Pipeline[]>>({})
 
   // Letture fresche per le azioni simulate, senza rifare le callback a ogni cambio.
   const botsRef = useRef(bots)
@@ -702,11 +711,73 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSide2Open(true)
   }, [newChat])
 
+  /* ---------- Pipeline: cancelli, domande, proposte ---------- */
+
+  const pipeOf = useCallback(
+    (project: string, id: string) => A.systemOf(project, {}, extraPipelines[project] ?? []).pipelines.find((p) => p.id === id),
+    [extraPipelines],
+  )
+
+  const decideGate = useCallback(
+    (project: string, pipelineId: string, nodeId: string, verdict: 'approved' | 'rejected') => {
+      const p = pipeOf(project, pipelineId)
+      const g = p?.nodes.find((n) => n.id === nodeId)
+      if (!p || !g || g.kind !== 'gate') return
+      const at = Date.now()
+      const key = `${project}:${pipelineId}`
+      setPipeDecisions((all) => {
+        const d = all[key] ?? { gates: {}, answers: {}, log: [] }
+        if (d.gates[nodeId]) return all
+        const text = verdict === 'approved' ? `${g.label}: approvato da te.` : `${g.label}: respinto da te. I passi dopo restano fermi.`
+        return {
+          ...all,
+          [key]: { ...d, gates: { ...d.gates, [nodeId]: { verdict, at } }, log: [...d.log, { id: uid('n'), at, kind: 'cancello', nodeId, text, verdict: verdict === 'approved' ? 'accettata' : 'respinta' }] },
+        }
+      })
+    },
+    [pipeOf],
+  )
+
+  const answerQuestion = useCallback(
+    (project: string, pipelineId: string, qId: string, text: string) => {
+      const q = pipeOf(project, pipelineId)?.questions.find((x) => x.id === qId)
+      if (!q || !text.trim()) return
+      const at = Date.now()
+      const key = `${project}:${pipelineId}`
+      setPipeDecisions((all) => {
+        const d = all[key] ?? { gates: {}, answers: {}, log: [] }
+        if (d.answers[qId]) return all
+        const own = text.trim() !== q.default
+        return {
+          ...all,
+          [key]: {
+            ...d,
+            answers: { ...d.answers, [qId]: { text: text.trim(), at } },
+            log: [...d.log, { id: uid('n'), at, kind: 'richiesta', nodeId: q.blocks, verdict: 'accettata', text: `questions.md ${qId}: ${own ? `rispondi tu: «${text.trim()}»` : 'tieni il default'}. Il passo si sblocca.` }],
+          },
+        }
+      })
+    },
+    [pipeOf],
+  )
+
+  const acceptPipeline = useCallback((project: string, p: A.Pipeline) => {
+    setExtraPipelines((all) => {
+      const mine = all[project] ?? []
+      if (mine.some((x) => x.id === p.id)) return all
+      return { ...all, [project]: [...mine, { ...p, proposed: true }] }
+    })
+  }, [])
+
   const ackRun = useCallback((id: string) => setRuns((rs) => (rs.some((r) => r.id === id && !r.acked) ? rs.map((r) => (r.id === id ? { ...r, acked: true } : r)) : rs)), [])
 
   const resolveAttention = useCallback(
     (id: string, action: 'approve' | 'discard') => {
       if (id.startsWith('run:')) return ackRun(id.slice(4))
+      if (id.startsWith('gate:')) {
+        const [, project, pipelineId, nodeId] = id.split(':')
+        return decideGate(project, pipelineId, nodeId, action === 'approve' ? 'approved' : 'rejected')
+      }
       if (id.startsWith('mem:')) {
         const [, botId, memId] = id.split(':')
         return resolveMemory(botId, memId, action)
@@ -740,7 +811,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [addFeed, launch, setJobStatus, resolveMemory, ackRun],
+    [addFeed, launch, setJobStatus, resolveMemory, ackRun, decideGate],
   )
 
   /* ---------- In esecuzione ora ---------- */
@@ -845,6 +916,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 ? { kind: 'agents', project: r.project, page: { type: 'agent', id: r.target.agentId } }
                 : { kind: 'agents', project: r.project },
         })
+    // Un cancello che aspetta te, in un giro in corso: decidi da qui o dalla lavagna.
+    for (const r of runs) {
+      if (r.status !== 'running' || r.target.type !== 'pipeline') continue
+      const pid = r.target.pipelineId
+      const p = A.systemOf(r.project).pipelines.find((x) => x.id === pid)
+      if (!p?.current || p.current.runId !== r.id) continue
+      const { nodes } = A.deriveRun(p, pipeDecisions[`${r.project}:${pid}`])
+      for (const n of p.nodes)
+        if (n.kind === 'gate' && nodes[n.id]?.state === 'gate')
+          out.push({
+            id: `gate:${r.project}:${pid}:${n.id}`,
+            kind: 'gate',
+            title: `Un cancello aspetta te: ${n.label}`,
+            detail: `${p.name} · ${n.schema} · ${n.rule}`,
+            project: r.project,
+            at: nodes[n.id].at,
+            target: { kind: 'agents', project: r.project, page: { type: 'pipeline', id: pid, run: r.id, node: n.id } },
+          })
+    }
     const rev = messages['bot:revisore-c1'] ?? []
     if (alive.has('revisore') && rev.at(-1)?.role === 'assistant' && rev.length === 1)
       out.push({
@@ -857,7 +947,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         target: { kind: 'chat', chatId: 'bot:revisore-c1' },
       })
     return out.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
-  }, [botAtt, bots, jobs, messages, runs])
+  }, [botAtt, bots, jobs, messages, runs, pipeDecisions])
 
   const loudCount = useMemo(() => attentions.filter((a) => loudness(a, bots) === 'loud').length, [attentions, bots])
 
@@ -923,6 +1013,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPlugin,
       agentRaw,
       setAgentRaw,
+      pipeDecisions,
+      decideGate,
+      answerQuestion,
+      extraPipelines,
+      acceptPipeline,
     }),
     [
       chats, notes, jobs, bots, messages, view, expanded, terminalMode, theme, attentions, loudCount, limits, queue, setLimit,
@@ -930,7 +1025,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       projects, layout, side2Open, toggleSide2, addProject, go, toggleProject, openProject, setTerminalMode, appendMessage, newChat, touchChat,
       updateNote, setJobStatus, updateBot, toggleBotProject, runBot, resolveAttention, newBotOpen, openNewBot, createBot,
       duplicateBot, setPaused, setArchived, deleteBot, simulateMemory, resolveMemory, applySoulRule, setCard,
-      runs, stopRun, ackRun, installed, setPlugin, agentRaw, setAgentRaw,
+      runs, stopRun, ackRun, installed, setPlugin, agentRaw, setAgentRaw, pipeDecisions, decideGate, answerQuestion, extraPipelines, acceptPipeline,
     ],
   )
 

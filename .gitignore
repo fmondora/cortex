@@ -21,3 +21,7 @@ xcuserdata/
 
 # Claude Code (impostazioni locali)
 .claude/settings.local.json
+
+# Prototipo UX (Vite)
+prototype-ux/node_modules/
+prototype-ux/dist/

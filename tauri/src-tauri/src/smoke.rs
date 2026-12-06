@@ -26,8 +26,8 @@ pub fn resting() -> bool {
 /// `agentic` (T6), `pipeline` (T7), `t9` (T9: tables and local plugin agents), `chat-terminal`
 /// (T10a), `terminal-theme` (T10b: palette and shell marks), `restore` (T11: two launches, the restore),
 /// `bot-session-proposal` (T12: a bot-started Session waits for Approve), `english` (T13a: no Italian
-/// on any screen).
-pub const MODES: [&str; 14] = [
+/// on any screen), `review` (T14: forged workspaces and a held worktree through the real IPC).
+pub const MODES: [&str; 15] = [
     "chat",
     "terminal",
     "session",
@@ -42,6 +42,7 @@ pub const MODES: [&str; 14] = [
     "restore",
     "bot-session-proposal",
     "english",
+    "review",
 ];
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.

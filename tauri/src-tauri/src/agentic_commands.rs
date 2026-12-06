@@ -383,6 +383,8 @@ pub async fn probe_mcp(
     server_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<McpProbe> {
+    // T14 (R-7): read-only Cortex starts nothing, as the UI already says.
+    state.gate.check()?;
     let (p, opts) = scan_place(&state, &project_id)?;
     let probe =
         blocking(move || mcp_probe::probe(&root_of(&p), &server_id, opts.plugins_dir.as_deref()))

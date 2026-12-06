@@ -957,8 +957,11 @@ async fn folder_check(
     let p = state.project(&project_id)?;
     let store = Arc::clone(&state.sessions);
     let lock = Arc::clone(&state.chats.lock);
+    let data = state.data().path.clone();
     blocking(move || {
-        let ws = workspace.unwrap_or_default();
+        // T14 (R-2): the worktree's path comes from its Session.
+        let ws = sessions::resolve_workspace(&data, &p.id, &workspace.unwrap_or_default())
+            .map_err(CortexError::Conflict)?;
         let path = match (&ws.session_id, &ws.path) {
             (Some(_), Some(path)) => path.clone(),
             _ => p.root_path.clone(),
@@ -2329,6 +2332,95 @@ fn smoke_english_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T14 smoke (debug builds only) ---------- */
+
+/// T14: after the webview sent forged workspaces and tried Discard on a held worktree, rereads the chat
+/// and `sessions.json` from disk: the chat and the terminal are in the Session's worktree, Discard was
+/// refused, the worktree is still there and held by the terminal.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_review_report(
+    report: serde_json::Value,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("review") || state.smoke_done.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let s = |k: &str| {
+        report
+            .get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let session = state.sessions.session(&s("sessionId"));
+    let worktree = session
+        .as_ref()
+        .map(|x| x.worktree_path.clone())
+        .unwrap_or_default();
+    let project_id = session
+        .as_ref()
+        .map(|x| x.project_id.clone())
+        .unwrap_or_default();
+    let on_disk = state
+        .chats
+        .open(&project_id, &s("chatId"))
+        .ok()
+        .and_then(|c| c.workspace.path);
+    let holder = state.chats.lock.holder(&worktree).map(|o| o.kind);
+    let chat_ok = !worktree.is_empty()
+        && s("chatPath") == worktree
+        && on_disk.as_deref() == Some(worktree.as_str());
+    let terminal_ok = !worktree.is_empty() && s("terminalPath") == worktree;
+    let refused = report.get("discardRefused").and_then(|v| v.as_bool()) == Some(true);
+    let kept = !worktree.is_empty() && std::path::Path::new(&worktree).is_dir();
+    let ok = report.get("error").is_none()
+        && chat_ok
+        && terminal_ok
+        && refused
+        && kept
+        && holder.as_deref() == Some("terminale");
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Line {
+        smoke: &'static str,
+        chat_in_worktree: bool,
+        terminal_in_worktree: bool,
+        discard_refused: bool,
+        worktree_kept: bool,
+        held_by: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        report: Option<serde_json::Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+    }
+    let line = Line {
+        smoke: if ok { "ok" } else { "error" },
+        chat_in_worktree: chat_ok,
+        terminal_in_worktree: terminal_ok,
+        discard_refused: refused,
+        worktree_kept: kept,
+        held_by: holder,
+        report: (!ok).then(|| report.clone()),
+        worktree: (!ok).then_some(worktree),
+    };
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    print_line(&serde_json::to_string(&line).unwrap_or_default());
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_review_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T14 test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T11 smoke (debug builds only) ---------- */
 
 /// The geometry the `restore` smoke moves the window to at the first launch (points).
@@ -2895,6 +2987,7 @@ pub fn run() {
             smoke_pipeline_report,
             smoke_t9_report,
             smoke_english_report,
+            smoke_review_report,
             continue_in_terminal,
             return_to_chat,
             claude_session_owner,

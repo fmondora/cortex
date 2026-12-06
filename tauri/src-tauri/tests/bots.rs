@@ -2167,3 +2167,59 @@ fn pipeline_step_given_to_a_bot_goes_through_the_runner() {
     let r = steps.turn(&ghost, &StopToken::new());
     assert!(!r.ok && r.error.unwrap().contains("The bot is not there"));
 }
+
+/// T14 (R-6): a chat with project MCP servers or MCP access reaches outside its folder: bots in
+/// «Accept edits» and «Approve for me» must propose before driving it.
+#[test]
+fn t14_chat_with_mcp_access_counts_as_writing_for_bots() {
+    use cortex_tauri_lib::bot_host::chat_writes_main;
+    use cortex_tauri_lib::chat::model::{ChatMode, ChatWorkspace, Conversation};
+    use cortex_tauri_lib::chat::permissions::{ChatPermissions, McpAccess};
+    let worktree = ChatWorkspace {
+        session_id: Some("S".into()),
+        path: Some("/tmp/x".into()),
+        title: None,
+    };
+    let chat = |mode, ws: ChatWorkspace, p: ChatPermissions| Conversation::new(A, mode, ws, p);
+    let servers = ChatPermissions {
+        project_servers: true,
+        ..ChatPermissions::default()
+    };
+    let mcp_all = ChatPermissions {
+        mcp: McpAccess::All,
+        ..ChatPermissions::default()
+    };
+    let mcp_rules = ChatPermissions {
+        mcp: McpAccess::Allowlist,
+        mcp_rules: vec!["mcp__mail".into()],
+        ..ChatPermissions::default()
+    };
+    for p in [servers, mcp_all, mcp_rules] {
+        for (mode, ws) in [
+            (ChatMode::ReadOnly, ChatWorkspace::default()),
+            (ChatMode::Edit, worktree.clone()),
+        ] {
+            let c = chat(mode, ws, p.clone());
+            let w = chat_writes_main(&c);
+            assert!(w, "{p:?} counted as not writing");
+            for m in [PermissionMode::AcceptEdits, PermissionMode::ApproveForMe] {
+                assert!(
+                    matches!(
+                        decide(m, ActionKind::SendToChat { writes_main: w }, true),
+                        Decision::Propose(_)
+                    ),
+                    "{m:?} {p:?}"
+                );
+            }
+        }
+    }
+    // Plain read-only chat, and Edit in a worktree: no proposal needed.
+    let plain = chat(
+        ChatMode::ReadOnly,
+        ChatWorkspace::default(),
+        ChatPermissions::default(),
+    );
+    assert!(!chat_writes_main(&plain));
+    let wt = chat(ChatMode::Edit, worktree, ChatPermissions::default());
+    assert!(!chat_writes_main(&wt));
+}

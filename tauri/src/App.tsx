@@ -28,6 +28,7 @@ import { getEntry } from './terminal/registry'
 import { runTerminalThemeSmoke } from './terminal/smoke'
 import { TempDataBanner } from './shell/TempDataBanner'
 import { runRestoreSmoke } from './shell/smokeRestore'
+import { runReviewSmoke } from './shell/smokeReview'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
 
@@ -533,6 +534,18 @@ function useRestoreSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=review (T14, debug only): forged workspaces and a held worktree (see `shell/smokeReview.ts`). */
+function useReviewSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'review' || !api || started.current) return
+    started.current = true
+    void runReviewSmoke(api, boot.projects.projects)
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
@@ -551,6 +564,7 @@ export function Shell() {
   useEnglishSmoke()
   useTerminalThemeSmoke()
   useRestoreSmoke()
+  useReviewSmoke()
   useFocusReport()
 
   return (

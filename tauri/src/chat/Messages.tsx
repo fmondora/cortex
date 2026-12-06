@@ -151,7 +151,7 @@ function suggestionText(s: Suggestion): string {
 /** The confirmation text, or `null` if the grant does not ask for one (like Swift). */
 export function confirmText(s: Suggestion, scope: 'chat' | 'project', mainFolder: boolean): string | null {
   if (s.kind === 'rule' && scope === 'project') return `Adds ${s.rule} to the project defaults: it will apply to new chats, not to existing ones.`
-  if (s.kind === 'enableProjectServers') return `Loads the project settings in this chat: MCP servers (${s.server}), but also the project's hooks and permissions.`
+  if (s.kind === 'enableProjectServers') return `Loads the project settings in this chat: MCP servers (${s.server}), but also the project's hooks and permissions (and its environment variables): hooks run commands at every prompt.`
   if (s.kind === 'switchToEdit' && mainFolder) return "Switch to Edit: Claude will be able to write in the project's main folder, not in a worktree."
   return null
 }

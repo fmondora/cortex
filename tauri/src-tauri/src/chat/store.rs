@@ -756,6 +756,8 @@ impl ChatStore {
         self.gate.check()?;
         let pid = up(project_id);
         self.ensure_loaded(&pid);
+        let workspace = sessions::resolve_workspace(&self.data_dir, &pid, &workspace)
+            .map_err(CortexError::Conflict)?;
         let mut mode = self.prefs().default_mode.unwrap_or_default();
         if mode.writes() && workspace.is_main() {
             mode = ChatMode::ReadOnly;
@@ -792,6 +794,8 @@ impl ChatStore {
         self.gate.check()?;
         let src = self.open(project_id, chat_id)?;
         let cid = up(chat_id);
+        let workspace = sessions::resolve_workspace(&self.data_dir, &src.project_id, &workspace)
+            .map_err(CortexError::Conflict)?;
         self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
@@ -1369,7 +1373,9 @@ impl ChatStore {
         self.gate.check()?;
         let pid = up(&project.id);
         self.ensure_loaded(&pid);
-        let workspace = opts.workspace.unwrap_or_default();
+        let workspace =
+            sessions::resolve_workspace(&self.data_dir, &pid, &opts.workspace.unwrap_or_default())
+                .map_err(CortexError::Conflict)?;
         let mut mode = opts
             .mode
             .unwrap_or_else(|| self.prefs().default_mode.unwrap_or_default());
@@ -1509,7 +1515,11 @@ impl ChatStore {
         if c.mode == mode {
             return self.summary_or_err(&cid);
         }
-        if mode.writes() && c.workspace.is_main() && !confirm_main_folder_write {
+        // A lost (or forged) worktree is not a worktree: same confirmation as the main folder.
+        if mode.writes()
+            && (c.workspace.is_main() || c.workspace_lost)
+            && !confirm_main_folder_write
+        {
             return Err(CortexError::Conflict(
                 "Writing in the main project folder needs a confirmation.".into(),
             ));
@@ -1530,6 +1540,9 @@ impl ChatStore {
         self.gate.check()?;
         let c = self.open(project_id, chat_id)?;
         let cid = up(chat_id);
+        // T14 (R-2): the path comes from the Session, never from the caller.
+        let workspace = sessions::resolve_workspace(&self.data_dir, &c.project_id, &workspace)
+            .map_err(CortexError::Conflict)?;
         if c.workspace == workspace && !c.workspace_lost {
             return self.summary_or_err(&cid);
         }
@@ -1563,14 +1576,14 @@ impl ChatStore {
     /// If the worktree is gone the chat says so (once) and blocks sending. It does not change folder by
     /// itself.
     pub fn refresh_workspace_state(&self, chat_id: &str) {
-        let ws = {
+        let (ws, project_id) = {
             let inner = self.inner();
             match inner.loaded.get(chat_id) {
-                Some(c) if !c.workspace_lost => c.workspace.clone(),
+                Some(c) if !c.workspace_lost => (c.workspace.clone(), c.project_id.clone()),
                 _ => return,
             }
         };
-        let Some(issue) = sessions::workspace_issue(&self.data_dir, &ws) else {
+        let Some(issue) = sessions::workspace_issue(&self.data_dir, &project_id, &ws) else {
             return;
         };
         self.interrupt_turn(chat_id, Some(format!("Turn interrupted: {issue}")));
@@ -1768,7 +1781,9 @@ impl ChatStore {
         self.check_session_free(&cid)?;
         // Like `set_mode` (and like the Swift UI's confirmation): Edit on the main folder only with an
         // explicit confirmation.
-        if grant == PermissionGrant::EditMode && c.workspace.is_main() && !confirm_main_folder_write
+        if grant == PermissionGrant::EditMode
+            && (c.workspace.is_main() || c.workspace_lost)
+            && !confirm_main_folder_write
         {
             return Err(CortexError::Conflict(
                 "Switching to Edit on the main project folder needs a confirmation.".into(),
@@ -1987,7 +2002,7 @@ impl ChatStore {
         }
         if current.workspace_lost {
             sink(started(false, None));
-            let issue = sessions::workspace_issue(&self.data_dir, &current.workspace)
+            let issue = sessions::workspace_issue(&self.data_dir, &pid, &current.workspace)
                 .unwrap_or_else(|| "This chat's worktree no longer exists.".into());
             self.fail_before_start(
                 cid,
@@ -2111,6 +2126,7 @@ impl ChatStore {
                     &perms,
                     &known,
                     self.cfg.model.as_deref(),
+                    current.workspace.session_id.is_some(),
                 )
             }
         };

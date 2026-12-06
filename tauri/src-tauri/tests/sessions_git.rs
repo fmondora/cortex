@@ -647,3 +647,197 @@ fn git_does_not_follow_a_gitdir_inside_the_working_folder() {
         .unwrap_err()
         .contains("symbolic link"));
 }
+
+/* ---------- T14: review fixes ---------- */
+
+/// T14 (R-4): Approve and Discard are refused while someone else (a chat, a terminal agent) holds
+/// the worktree's lock; the worktree survives.
+#[test]
+fn t14_approve_and_discard_refused_while_the_worktree_is_held() {
+    let e = env();
+    let v = e
+        .store
+        .create_workspace_session(PID, "alfa", e.repo.to_str().unwrap(), "Lavoro")
+        .unwrap();
+    let id = v.session.id.clone();
+    let wt = v.session.worktree_path.clone();
+    std::fs::write(Path::new(&wt).join("bozza.md"), "lavoro in corso\n").unwrap();
+    let held = e
+        .lock
+        .acquire(&wt, LockOwner::chat("CHAT-1", "Chat al lavoro"))
+        .unwrap();
+    let err = e.store.approve(&id).unwrap_err();
+    assert_eq!(err.kind(), "conflict", "{}", err.message());
+    assert!(
+        err.message().contains("Chat al lavoro"),
+        "{}",
+        err.message()
+    );
+    let err = e.store.discard(&id).unwrap_err();
+    assert_eq!(err.kind(), "conflict", "{}", err.message());
+    assert!(Path::new(&wt).join("bozza.md").exists(), "work destroyed");
+    assert_eq!(e.lock.holder(&wt).map(|o| o.id), Some("CHAT-1".into()));
+    drop(held);
+    e.store.discard(&id).unwrap();
+    assert!(!Path::new(&wt).exists());
+    assert!(e.lock.holder(&wt).is_none());
+}
+
+/// T14 (R-4, R-5): a pipeline run holds its worktree's lock until it ends; meanwhile no Approve or
+/// Discard.
+#[test]
+fn t14_pipeline_run_holds_the_worktree_lock_until_it_ends() {
+    let e = env();
+    let s = e
+        .store
+        .create_for_pipeline(PID, "alfa", e.repo.to_str().unwrap(), "Pipeline prova")
+        .unwrap();
+    let wt = s.worktree_path.clone();
+    assert_eq!(
+        e.lock.holder(&wt).map(|o| (o.kind, o.id)),
+        Some(("sessione".to_string(), s.id.clone()))
+    );
+    let err = e.store.discard(&s.id).unwrap_err();
+    assert_eq!(err.kind(), "conflict", "{}", err.message());
+    assert!(Path::new(&wt).exists());
+    let err = e.store.approve(&s.id).unwrap_err();
+    assert_eq!(err.kind(), "conflict", "{}", err.message());
+    e.store.pipeline_ended(&s.id, true);
+    assert!(e.lock.holder(&wt).is_none());
+    e.store.discard(&s.id).unwrap();
+    assert!(!Path::new(&wt).exists());
+}
+
+/// T14 (R-5): a Session agent does not start in a worktree someone else holds.
+#[test]
+fn t14_session_agent_does_not_start_in_a_held_worktree() {
+    let e = env();
+    let real_repo = std::fs::canonicalize(&e.repo).unwrap();
+    let predicted = real_repo
+        .parent()
+        .unwrap()
+        .join(".cortex-worktrees/alfa/crea-la-pagina");
+    let held = e
+        .lock
+        .acquire(
+            predicted.to_str().unwrap(),
+            LockOwner::terminal("TERM-1", "Claude Code"),
+        )
+        .unwrap();
+    let v = e
+        .store
+        .start(
+            PID,
+            "alfa",
+            e.repo.to_str().unwrap(),
+            None,
+            "crea la pagina",
+            AgentKind::Custom,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        std::fs::canonicalize(&v.session.worktree_path).unwrap(),
+        predicted
+    );
+    assert!(e.store.wait_for_agent(&v.session.id, WAIT));
+    let view = e.store.view(&v.session.id).unwrap();
+    assert_eq!(view.session.status, SessionStatus::Failed);
+    assert!(
+        view.failure_lines
+            .iter()
+            .any(|l| l.contains("the terminal “Claude Code”")),
+        "{:?}",
+        view.failure_lines
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !predicted.join("pagina.md").exists(),
+        "the agent ran in a held worktree"
+    );
+    assert_eq!(
+        e.lock.holder(predicted.to_str().unwrap()).map(|o| o.id),
+        Some("TERM-1".into())
+    );
+    drop(held);
+}
+
+/// T14 (R-8): Discard deletes the agent's log only inside `logs/`, never a file an edited
+/// sessions.json points at.
+#[test]
+fn t14_discard_never_deletes_a_log_outside_the_logs_folder() {
+    let e = env();
+    let id = e.start("crea la pagina");
+    let outside = e.data.parent().unwrap().join("note.md");
+    std::fs::write(&outside, "mie note\n").unwrap();
+    let file = e.data.join("sessions.json");
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let s = v["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["id"] == id.as_str())
+        .unwrap();
+    s["agent"]["logPath"] = outside.to_string_lossy().into_owned().into();
+    std::fs::write(&file, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    e.store.load();
+    e.store.discard(&id).unwrap();
+    assert!(outside.exists(), "a file outside logs/ was deleted");
+    // A log inside logs/ is still deleted.
+    let id = e.start("crea la pagina");
+    let log = e.store.session(&id).unwrap().agent.unwrap().log_path;
+    assert!(Path::new(&log).exists());
+    e.store.discard(&id).unwrap();
+    assert!(!Path::new(&log).exists());
+}
+
+/// T14 (R-8): a branch or a worktree path in sessions.json that is not a Cortex Session's is never
+/// merged, force-removed or deleted.
+#[test]
+fn t14_discard_and_approve_refuse_foreign_branch_or_worktree() {
+    let e = env();
+    git(&e.repo, &["branch", "importante"]);
+    let other = e.repo.parent().unwrap().join("altro-worktree");
+    git(
+        &e.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            other.to_str().unwrap(),
+            "importante",
+        ],
+    );
+    std::fs::write(other.join("lavoro.md"), "non salvato\n").unwrap();
+    let v = e
+        .store
+        .create_workspace_session(PID, "alfa", e.repo.to_str().unwrap(), "Lavoro")
+        .unwrap();
+    let id = v.session.id.clone();
+    let file = e.data.join("sessions.json");
+    let edit = |key: &str, value: &str| {
+        let mut j: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let s = j["sessions"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|s| s["id"] == id.as_str())
+            .unwrap();
+        s[key] = value.into();
+        std::fs::write(&file, serde_json::to_vec_pretty(&j).unwrap()).unwrap();
+        e.store.load();
+    };
+    edit("worktreePath", other.to_str().unwrap());
+    edit("branch", "importante");
+    assert!(e.store.discard(&id).is_err());
+    assert!(e.store.approve(&id).is_err());
+    assert!(
+        other.join("lavoro.md").exists(),
+        "a foreign worktree was removed"
+    );
+    assert!(!git(&e.repo, &["branch", "--list", "importante"]).is_empty());
+    edit("branch", "-D");
+    assert!(e.store.discard(&id).is_err());
+    assert!(other.join("lavoro.md").exists());
+}

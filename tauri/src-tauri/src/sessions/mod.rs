@@ -73,21 +73,86 @@ pub fn available_workspaces(data_dir: &Path, project_id: &str) -> Vec<ChatWorksp
     out
 }
 
-/// Why the chat's worktree is not usable (`None` = it is, or it is the main folder).
-pub fn workspace_issue(data_dir: &Path, ws: &ChatWorkspace) -> Option<String> {
+/// The sessions as far as a workspace check is concerned: a missing file = no sessions at all;
+/// `None` = unreadable or newer (nothing can be checked).
+pub fn load_for_check(data_dir: &Path) -> Option<Vec<SessionInfo>> {
+    if !data_dir.join(SESSIONS_FILE).exists() {
+        return Some(vec![]);
+    }
+    load(data_dir)
+}
+
+/// T14 (R-2): a workspace chosen by the webview (or read from a file) is trusted only through its
+/// Session: the id must be a live Session of the same project, and the path and title are taken from
+/// `sessions.json`, never from the caller. The main folder passes as it is.
+pub fn resolve_workspace(
+    data_dir: &Path,
+    project_id: &str,
+    ws: &ChatWorkspace,
+) -> Result<ChatWorkspace, String> {
+    let Some(session_id) = ws.session_id.as_ref() else {
+        return Ok(ChatWorkspace::default());
+    };
+    let Some(sessions) = load_for_check(data_dir) else {
+        return Err("The Sessions file cannot be read: the worktree cannot be checked.".into());
+    };
+    let s = sessions
+        .iter()
+        .find(|s| s.id.eq_ignore_ascii_case(session_id))
+        .ok_or_else(|| "The Session was discarded or deleted: its worktree is gone.".to_string())?;
+    if !s.project_id.eq_ignore_ascii_case(project_id) {
+        return Err(format!(
+            "The Session “{}” belongs to another project.",
+            s.title
+        ));
+    }
+    if s.status == "completed" {
+        return Err(format!(
+            "The Session “{}” was merged: its worktree is gone.",
+            s.title
+        ));
+    }
+    if !Path::new(&s.worktree_path).is_dir() {
+        return Err(format!(
+            "The worktree of the Session “{}” no longer exists ({}).",
+            s.title,
+            crate::chat::stream::abbreviated(&s.worktree_path)
+        ));
+    }
+    Ok(ChatWorkspace {
+        session_id: Some(s.id.clone()),
+        path: Some(s.worktree_path.clone()),
+        title: Some(s.title.clone()),
+    })
+}
+
+/// Why the chat's worktree is not usable (`None` = it is, or it is the main folder). T14 (R-2): a
+/// workspace whose path or project does not match its Session is not usable either.
+pub fn workspace_issue(data_dir: &Path, project_id: &str, ws: &ChatWorkspace) -> Option<String> {
     let session_id = ws.session_id.as_ref()?;
     let title = ws.title.clone().unwrap_or_else(|| "session".into());
     let path = ws.path.clone().unwrap_or_default();
     let shown = crate::chat::stream::abbreviated(&path);
-    let Some(sessions) = load(data_dir) else {
+    let Some(sessions) = load_for_check(data_dir) else {
         return (!Path::new(&path).is_dir())
             .then(|| format!("The worktree “{title}” no longer exists ({shown})."));
     };
-    let Some(s) = sessions.iter().find(|s| &s.id == session_id) else {
+    let Some(s) = sessions
+        .iter()
+        .find(|s| s.id.eq_ignore_ascii_case(session_id))
+    else {
         return Some(format!(
             "The Session “{title}” was discarded or deleted: its worktree is gone."
         ));
     };
+    // Same folder written differently (`/tmp` = `/private/tmp`, trailing slash) is the same folder.
+    let same_folder =
+        s.worktree_path == path || crate::lock::key(&s.worktree_path) == crate::lock::key(&path);
+    if !s.project_id.eq_ignore_ascii_case(project_id) || !same_folder {
+        return Some(format!(
+            "The workspace “{title}” does not match its Session ({shown} is not the Session's worktree)."
+        ));
+    }
     if s.status == "completed" {
         return Some(format!(
             "The Session “{title}” was merged: its worktree is gone."

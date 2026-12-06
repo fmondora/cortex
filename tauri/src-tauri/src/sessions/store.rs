@@ -108,6 +108,8 @@ struct Inner {
     /// T12: Sessions whose first agent turn has not started yet (it carries `origin`; follow-ups
     /// and retries are yours).
     first_launch: HashSet<String>,
+    /// T14 (R-5): the worktree lock of each pipeline run in progress (released when the run ends).
+    pipeline_locks: HashMap<String, LockGuard>,
 }
 
 pub struct SessionStore {
@@ -457,6 +459,28 @@ impl SessionStore {
         root: &str,
         title: &str,
     ) -> CortexResult<WorktreeSession> {
+        let session = self.create_worktree(project_id, project_name, root, title)?;
+        // T14 (R-5): the run holds the worktree's lock until it ends: no chat, terminal or agent
+        // writes there between its steps, and Approve/Discard wait for it.
+        if let Ok(guard) = self.lock.acquire(
+            &session.worktree_path,
+            LockOwner::session(&session.id, &session.title),
+        ) {
+            self.inner()
+                .pipeline_locks
+                .insert(session.id.clone(), guard);
+        }
+        Ok(session)
+    }
+
+    /// Branch and worktree without an agent (status `running`), saved.
+    fn create_worktree(
+        &self,
+        project_id: &str,
+        project_name: &str,
+        root: &str,
+        title: &str,
+    ) -> CortexResult<WorktreeSession> {
         self.gate.check()?;
         if self.inner().newer_file {
             return Err(CortexError::ReadOnly(
@@ -500,7 +524,7 @@ impl SessionStore {
         root: &str,
         title: &str,
     ) -> CortexResult<SessionView> {
-        let mut session = self.create_for_pipeline(project_id, project_name, root, title)?;
+        let mut session = self.create_worktree(project_id, project_name, root, title)?;
         {
             let mut inner = self.inner();
             if let Some(s) = inner.sessions.iter_mut().find(|s| s.id == session.id) {
@@ -524,6 +548,7 @@ impl SessionStore {
     pub fn pipeline_ended(&self, id: &str, ok: bool) {
         let (pid, title) = {
             let mut inner = self.inner();
+            inner.pipeline_locks.remove(id);
             let Some(s) = inner.sessions.iter_mut().find(|s| s.id == id) else {
                 return;
             };
@@ -604,45 +629,54 @@ impl SessionStore {
             inner.live.insert(id.into(), (start, String::new()));
         }
         let turn = run.last_turn().clone();
-        let result = self
-            .agents
-            .command(
-                run.provider,
-                &turn.prompt,
+        // T14 (R-5): the agent writes in the worktree only with its lock; if a chat, a terminal or a
+        // pipeline holds it, the agent does not start.
+        let lock = self
+            .lock
+            .acquire(
                 &session.worktree_path,
-                turn.is_follow_up,
+                LockOwner::session(id, &session.title),
             )
-            .and_then(|cmd| {
-                let weak_out = Arc::downgrade(self);
-                let weak_exit = Arc::downgrade(self);
-                let sid = id.to_string();
-                let sid2 = id.to_string();
-                AgentProcess::start(
-                    &cmd,
-                    &run.log_path,
-                    self.config.kill_timeout,
-                    self.config.drain,
-                    Arc::new(move |text| {
-                        if let Some(s) = weak_out.upgrade() {
-                            s.emit(&sid, SessionLogEvent::Log { text: text.into() });
-                        }
-                    }),
-                    Box::new(move |o| {
-                        if let Some(s) = weak_exit.upgrade() {
-                            s.agent_did_exit(&sid2, o);
-                        }
-                    }),
+            .map_err(|owner| {
+                format!(
+                    "The worktree is in use by {}: the agent did not start. Try again when it is free.",
+                    owner.description()
                 )
             });
-        let status = match result {
-            Ok(process) => {
-                let guard = self
-                    .lock
-                    .acquire(
-                        &session.worktree_path,
-                        LockOwner::session(id, &session.title),
+        let result = lock.and_then(|guard| {
+            self.agents
+                .command(
+                    run.provider,
+                    &turn.prompt,
+                    &session.worktree_path,
+                    turn.is_follow_up,
+                )
+                .and_then(|cmd| {
+                    let weak_out = Arc::downgrade(self);
+                    let weak_exit = Arc::downgrade(self);
+                    let sid = id.to_string();
+                    let sid2 = id.to_string();
+                    AgentProcess::start(
+                        &cmd,
+                        &run.log_path,
+                        self.config.kill_timeout,
+                        self.config.drain,
+                        Arc::new(move |text| {
+                            if let Some(s) = weak_out.upgrade() {
+                                s.emit(&sid, SessionLogEvent::Log { text: text.into() });
+                            }
+                        }),
+                        Box::new(move |o| {
+                            if let Some(s) = weak_exit.upgrade() {
+                                s.agent_did_exit(&sid2, o);
+                            }
+                        }),
                     )
-                    .ok();
+                })
+                .map(|process| (process, guard))
+        });
+        let status = match result {
+            Ok((process, guard)) => {
                 let mut inner = self.inner();
                 if let Some(s) = inner.sessions.iter_mut().find(|s| s.id == id) {
                     s.status = SessionStatus::Running;
@@ -652,7 +686,7 @@ impl SessionStore {
                     id.into(),
                     Running {
                         process,
-                        _lock: guard,
+                        _lock: Some(guard),
                     },
                 );
                 drop(inner);
@@ -855,7 +889,9 @@ impl SessionStore {
         Ok(d)
     }
 
-    fn begin_busy(&self, id: &str) -> CortexResult<WorktreeSession> {
+    /// T14 (R-4): a merge or a discard holds the worktree's lock for its whole duration, and is
+    /// refused while a chat, a terminal agent or a pipeline run holds it.
+    fn begin_busy(&self, id: &str) -> CortexResult<(WorktreeSession, Option<LockGuard>)> {
         let mut inner = self.inner();
         let s = inner
             .sessions
@@ -871,14 +907,37 @@ impl SessionStore {
                 "The agent is working: wait for it to finish or stop it.".into(),
             ));
         }
+        if inner.pipeline_locks.contains_key(id) {
+            return Err(CortexError::Conflict(
+                "The pipeline run is working in this worktree: wait for it to finish or stop it."
+                    .into(),
+            ));
+        }
         if inner.repo_busy.contains(&s.repository_path) {
             return Err(CortexError::Conflict(
                 "Another git operation is running in this repository: try again shortly.".into(),
             ));
         }
+        // A merged Session has no worktree to protect.
+        let guard = if s.status == SessionStatus::Completed {
+            None
+        } else {
+            match self
+                .lock
+                .acquire(&s.worktree_path, LockOwner::session(id, &s.title))
+            {
+                Ok(g) => Some(g),
+                Err(owner) => {
+                    return Err(CortexError::Conflict(format!(
+                        "The worktree is in use by {}: close it (or wait for it to finish), then try again.",
+                        owner.description()
+                    )))
+                }
+            }
+        };
         inner.busy.insert(id.into());
         inner.repo_busy.insert(s.repository_path.clone());
-        Ok(s)
+        Ok((s, guard))
     }
 
     fn end_busy(&self, s: &WorktreeSession) {
@@ -890,7 +949,7 @@ impl SessionStore {
     /// «Approve» (after confirmation): merge `--no-ff`. On error nothing changes.
     pub fn approve(&self, id: &str) -> CortexResult<ApproveResult> {
         self.gate.check()?;
-        let s = self.begin_busy(id)?;
+        let (s, _guard) = self.begin_busy(id)?;
         if s.status == SessionStatus::Completed {
             self.end_busy(&s);
             return Err(CortexError::Conflict(
@@ -930,7 +989,7 @@ impl SessionStore {
     /// «Discard» (after confirmation): removes worktree and branch, and the Session from the list.
     pub fn discard(&self, id: &str) -> CortexResult<()> {
         self.gate.check()?;
-        let s = self.begin_busy(id)?;
+        let (s, guard) = self.begin_busy(id)?;
         if let Err(e) = worktree::discard(&self.config.git, &s) {
             self.end_busy(&s);
             return Err(svc(e));
@@ -942,8 +1001,17 @@ impl SessionStore {
             inner.diffs.remove(id);
             inner.failure.remove(id);
         }
+        drop(guard);
+        // T14 (R-8): only a log inside `logs/` (an edited sessions.json cannot delete other files).
         if let Some(a) = &s.agent {
-            let _ = std::fs::remove_file(&a.log_path);
+            if let (Ok(log), Ok(logs)) = (
+                Path::new(&a.log_path).canonicalize(),
+                self.logs_dir().canonicalize(),
+            ) {
+                if log.starts_with(&logs) {
+                    let _ = std::fs::remove_file(&log);
+                }
+            }
         }
         let _ = self.persist();
         if let Some(hub) = self.hub() {

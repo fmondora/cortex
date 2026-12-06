@@ -263,6 +263,7 @@ describe('12. tools and denials', () => {
     fireEvent.click(within(n).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(be.api.allowDenied).toHaveBeenCalledWith(P, 'C1', 'N', { kind: 'editMode' }, 'chat', true, expect.any(Function)))
     expect(confirmText({ kind: 'enableProjectServers', server: 'github' }, 'chat', true)).toMatch(/hooks and permissions/)
+    expect(confirmText({ kind: 'enableProjectServers', server: 'github' }, 'chat', true)).toMatch(/environment variables/)
     expect(confirmText({ kind: 'switchToEdit' }, 'chat', false)).toBeNull()
   })
 

@@ -285,6 +285,7 @@ export type IpcClient = {
   smokeT9Report(report: Record<string, unknown>, projectId: string): Promise<void>
   /** T13a: the `english` smoke report (debug only). */
   smokeEnglishReport(report: Record<string, unknown>): Promise<void>
+  smokeReviewReport(report: Record<string, unknown>): Promise<void>
 
   /* T10a: chat and terminal, busy folder */
   /** «Continue in terminal»: Claude terminal bound to the chat (same session). */
@@ -524,6 +525,7 @@ export const tauriClient: IpcClient = {
     call<void>('smoke_pipeline_report', { report, projectId, pipelineId, runId, gateId, acceptedId }),
   smokeT9Report: (report, projectId) => call<void>('smoke_t9_report', { report, projectId }),
   smokeEnglishReport: (report) => call<void>('smoke_english_report', { report }),
+  smokeReviewReport: (report) => call<void>('smoke_review_report', { report }),
 
   continueInTerminal: (projectId, chatId, cols, rows, force, onData) =>
     call<TerminalInfo>('continue_in_terminal', { projectId, chatId, cols, rows, force, onData: bytesChannel(onData) }),

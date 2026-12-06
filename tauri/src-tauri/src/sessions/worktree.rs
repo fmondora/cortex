@@ -259,10 +259,46 @@ pub fn create_session(
     })
 }
 
+/// T14 (R-8): before a merge or a removal, the values read from `sessions.json` must be those of a
+/// Cortex Session: branch `cortex/…` (never an option or another branch), worktree inside
+/// `<repo>/../.cortex-worktrees/`.
+fn check_session_values(s: &WorktreeSession) -> Result<(), ServiceError> {
+    let b = &s.branch;
+    let branch_ok = b.starts_with(BRANCH_PREFIX)
+        && b.len() > BRANCH_PREFIX.len()
+        && !b.contains("..")
+        && !b.chars().any(|c| c.is_whitespace() || c.is_control());
+    if !branch_ok {
+        return Err(ServiceError::Git(format!(
+            "The Session's branch “{b}” is not a Cortex branch ({BRANCH_PREFIX}…): nothing was touched."
+        )));
+    }
+    let repo = Path::new(&s.repository_path);
+    let folder = repo.parent().unwrap_or(repo).join(WORKTREES_FOLDER);
+    let wt = Path::new(&s.worktree_path);
+    let inside = |w: &Path, f: &Path| {
+        w.starts_with(f) && w != f && !w.components().any(|c| c.as_os_str() == "..")
+    };
+    let ok = inside(wt, &folder)
+        || match (wt.canonicalize(), folder.canonicalize()) {
+            (Ok(w), Ok(f)) => inside(&w, &f),
+            _ => false,
+        };
+    if !ok && wt.exists() {
+        return Err(ServiceError::Git(format!(
+            "The Session's worktree {} is not inside {}: nothing was touched.",
+            s.worktree_path,
+            folder.display()
+        )));
+    }
+    Ok(())
+}
+
 /// «Approve»: merge `--no-ff` into the main repository's base branch. If it fails (conflicts
 /// included) it is aborted and nothing else is touched; if it succeeds worktree and branch are
 /// removed. Returns the merge commit and a possible warning about the cleanup.
 pub fn merge(git: &Git, s: &WorktreeSession) -> Result<(String, Option<String>), ServiceError> {
+    check_session_values(s)?;
     let repo = Path::new(&s.repository_path);
     if is_dirty(git, repo, false)? {
         return Err(ServiceError::MainRepositoryDirty);
@@ -304,6 +340,7 @@ pub fn merge(git: &Git, s: &WorktreeSession) -> Result<(String, Option<String>),
 
 /// «Discard»: removes worktree (even with changes) and branch.
 pub fn discard(git: &Git, s: &WorktreeSession) -> Result<(), ServiceError> {
+    check_session_values(s)?;
     let wt_exists = Path::new(&s.worktree_path).exists();
     match remove_worktree_and_branch(git, s, true, wt_exists) {
         None => Ok(()),

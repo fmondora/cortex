@@ -798,6 +798,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokePipelineReport: vi.fn(async () => undefined),
     smokeT9Report: vi.fn(async () => undefined),
     smokeEnglishReport: vi.fn(async () => undefined),
+    smokeReviewReport: vi.fn(async () => undefined),
     continueInTerminal: vi.fn(async (): Promise<TerminalInfo> => {
       throw { kind: 'notAvailable', message: 'no PTY in the tests' }
     }),

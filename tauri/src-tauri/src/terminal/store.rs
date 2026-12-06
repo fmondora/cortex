@@ -672,6 +672,15 @@ impl TerminalStore {
     ) -> CortexResult<TerminalInfo> {
         self.gate.check()?;
         self.ensure_loaded(&project.id);
+        // T14 (R-2): the path comes from the Session, never from the caller. A Session that is gone
+        // keeps only its id and title: at the start the terminal goes back to the main folder and
+        // says so (`validate_workspace`).
+        let workspace = crate::sessions::resolve_workspace(&self.data_dir, &project.id, &workspace)
+            .unwrap_or_else(|_| ChatWorkspace {
+                session_id: workspace.session_id.clone(),
+                path: None,
+                title: workspace.title.clone(),
+            });
         let path = Self::workspace_path(&workspace, &project.root_path);
         if program.is_agent() && !force {
             if let Some(owner) = self.lock.holder(&path) {
@@ -749,14 +758,30 @@ impl TerminalStore {
         let Some(sid) = record.workspace.session_id.clone() else {
             return;
         };
-        let ok = match crate::sessions::load(&self.data_dir) {
+        // A missing sessions.json = no Sessions: the worktree is not trusted (T14, R-2).
+        let ok = match crate::sessions::load_for_check(&self.data_dir) {
             Some(sessions) => {
-                let s = sessions.iter().find(|s| s.id == sid);
+                let s = sessions.iter().find(|s| s.id.eq_ignore_ascii_case(&sid));
                 let path = s
                     .map(|s| s.worktree_path.clone())
                     .or_else(|| record.workspace.path.clone())
                     .unwrap_or_default();
-                s.is_some_and(|s| s.status != "completed") && Path::new(&path).is_dir()
+                // T14 (R-2): a record whose path or project does not match its Session (edited
+                // file, bug) starts in the Session's worktree, never in the path it claims.
+                if let Some(s) = s.filter(|s| {
+                    s.project_id.eq_ignore_ascii_case(&record.project_id)
+                        && record.workspace.path.as_deref() != Some(s.worktree_path.as_str())
+                }) {
+                    let fixed = ChatWorkspace {
+                        session_id: Some(s.id.clone()),
+                        path: Some(s.worktree_path.clone()),
+                        title: Some(s.title.clone()),
+                    };
+                    self.mutate(id, |r| r.workspace = fixed.clone());
+                }
+                s.is_some_and(|s| {
+                    s.status != "completed" && s.project_id.eq_ignore_ascii_case(&record.project_id)
+                }) && Path::new(&path).is_dir()
             }
             // sessions.json missing or unreadable: only whether the folder still exists is checked.
             None => record

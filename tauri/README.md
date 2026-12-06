@@ -3,7 +3,24 @@
 The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and processes). Specs: `../docs/impl/`
 (common rules in `00-regole-comuni.md`, one file per round). Plan: `../docs/piano-tauri.md`.
 
-**Status: round T13c**: **the docs speak English**. Try it by hand in «Try T13c by hand»; deviations in
+**Status: round T14**: **fixes from the critical review** (`../docs/impl/T14-review.md`). Outcome per
+finding in «T14 review outcome»; try it by hand in «Try T14 by hand»; deviations in «Deviations from the
+T14 spec».
+1. **Workspaces come from their Session** (R-2): a chat or terminal workspace sent by the webview, or
+   read from a chat or terminal file, is trusted only through `sessions.json`: the id must be a live
+   Session of the same project, the path and title are the Session's. A chat whose saved path does not
+   match is a lost worktree (no Edit without the main-folder confirmation, no sending).
+2. **Edit chats in a worktree stay in the worktree** (R-3): `Edit(./**) Write(./**)` instead of bare
+   grants, and `.git` denied. Main-folder Edit chats are unchanged (Swift parity).
+3. **The worktree lock is respected** (R-4, R-5): Approve and Discard are refused while a chat, a
+   terminal agent or a pipeline run holds the worktree, and hold the lock while they run; a pipeline run
+   holds its worktree's lock until it ends; a Session agent does not start in a held worktree.
+4. **MCP access counts as writing for bots** (R-6): a chat with project MCP servers or MCP access needs
+   a proposal in «Accept edits» and «Approve for me».
+5. **Owner decision (6 Dec 2026)**: R-1 (bot turns can read any file) is **not** fixed; bot reads stay
+   as they are, and the broad Bash rules inherited from Swift are not tightened.
+
+Round T13c: **the docs speak English**. Try it by hand in «Try T13c by hand»; deviations in
 «Deviations from the T13c spec».
 1. **Translated**: this README, `PARITA.md`, `UI.md`, every spec in `../docs/impl/`,
    `../docs/improvements.md`, `../docs/piano-tauri.md`, `../docs/spec-bot-v1.md`. Same content, same
@@ -1304,6 +1321,28 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T14 by hand
+
+Isolated data and a test repo in `/tmp`, the fake Claude, never the real data:
+
+```sh
+D=/tmp/cortex-tauri-t14-try; H=$D-home; P=$D-repo; rm -rf $D $H $P /tmp/.cortex-worktrees/t14-try
+mkdir -p $D $H $P && echo "# try" > $P/README.md
+env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git -C $P init -q -b main
+env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git -C $P add -A
+env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 /usr/bin/git -C $P -c user.name=T -c user.email=t@example.invalid commit -q -m start
+HOME=$H GIT_CONFIG_GLOBAL=/dev/null CORTEX_DATA_DIR=$D CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  FAKE_CLAUDE_SCENARIO=ok src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P` as a project (name `t14-try`). Open a Claude terminal «in a new Session»: the Session's
+Discard and Approve now answer «The worktree is in use by the terminal …» until the terminal is closed.
+Open a chat in that worktree, switch it to Edit and send: in the chat's diagnostics the arguments show
+`Edit(./**) Write(./**)` and the `.git` deny rules. Quit, edit the chat's file under
+`$D/conversations/<project>/<chat>.json` so that `workspace.path` is `$P`, run again: the chat says its
+worktree does not match its Session and sending is blocked. At the end
+`rm -rf $D $H $P /tmp/.cortex-worktrees/t14-try`.
+
 ### Try T13c by hand
 
 Nothing to click: T13c changes only docs and the check. Check the docs and the check itself:
@@ -1685,6 +1724,16 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=review` (T14, debug only; `scripts/smoke-t14.sh`): data in `/tmp/cortex-tauri-t14`, fake
+HOME, a git repo in `/tmp`, shell `/bin/sh`, the fake Claude. The WebView creates a workspace Session,
+then sends a **forged** workspace (the Session's id with the main folder's path) to `set_chat_workspace`
+and `open_terminal`: both land in the Session's worktree; the Claude terminal now holds the worktree,
+so `discard_session` is refused. Rust rereads the chat and the Session and prints
+`{"smoke":"ok","chatInWorktree":true,"terminalInWorktree":true,"discardRefused":true,"worktreeKept":true,"heldBy":"terminale"}`.
+The script checks from outside that the terminal and chat files point at the worktree, runs the nine
+`t14_*` regression tests and checks that the bot read grants are unchanged (R-1, owner decision). Last
+line `t14: ok`.
+
 `scripts/smoke-t13c.sh` (T13c, starts no app): runs `scripts/check-english.sh --docs` on the tree
 (every English doc must pass: no Italian prose, every relative link and anchor resolves), then copies
 the checker to `/tmp/cortex-tauri-t13c` with a small `tauri/` + `docs/` tree. A clean doc (an Italian
@@ -1980,6 +2029,26 @@ jsdom 29, TypeScript 5.9. Vitest 5 and jsdom 30+ require Node 22.
 
 ## Known issues
 
+- **T14, R-1 not fixed (owner decision of 6 Dec 2026)**: bot turns keep `Read Glob Grep` granted with
+  no path limit. Risk: a prompt-injected bot can read files outside its enabled projects (other
+  projects, the data folder, `~/.ssh`) and pass them on through its `cortex_*` tools. The broad Bash
+  rules inherited from Swift are not tightened either.
+- **T14, R-7 (low, partly fixed)**: `probe_mcp` now refuses in read-only mode like the UI. Not done:
+  binding the confirmation to a hash of the server definition and showing the full command plus env
+  keys (it needs a scan change and a new confirmation UI).
+- **T14, R-9 (low)**: on app exit pipeline steps get SIGTERM but no synchronous wait and SIGKILL
+  before the instance lock is released, unlike Session agents. Needs the engine to collect its step
+  process controls; left for a later round.
+- **T14, R-11 (low)**: the Swift app drops `chatID` and `stopReason` when it rewrites a terminals
+  file. Rebuilding the link from `claudeSessionID` at load is a behavior change in the T10a owner
+  registry; left for a later round.
+- **Smokes share fixed `/tmp` paths** (`/tmp/cortex-tauri-t1`, …): two checkouts running the smokes at
+  the same time (for example another worktree's verification) break each other (seen during T14:
+  `rendered:false`, timeouts, files from the other run). Run them one checkout at a time.
+- **T14, R-3 assumption**: confining a worktree Edit chat relies on Claude Code's rule semantics
+  (`Edit(./**)` with `--permission-mode acceptEdits` does not reach outside the folder), the same
+  assumption pipelines already rely on. Not verified with the real CLI (never launched in tests).
+
 - **T13a, fake Claude left over by `cargo test`**: once, a fake Claude started by an integration
   test (prompt `scrivi`, “write”, cwd in `/tmp/cortex-tauri-test-*`) was still alive 30 minutes
   later; `smoke-t10a.sh` counts every fake process on the machine and failed until it was stopped.
@@ -2131,6 +2200,38 @@ jsdom 29, TypeScript 5.9. Vitest 5 and jsdom 30+ require Node 22.
   start with a profile without Bash. In the same check a real race: a «Stop»
   that arrived while the process was still starting was lost (now it is remembered and stops the
   process as soon as it is there; `queue_per_project_and_one_turn_per_bot` showed it under load).
+## T14 review outcome
+
+Findings of `../docs/impl/T14-review.md` (reviewed commit `ab85c11`). Every fixed high/medium finding
+has a regression test that fails on the old code and passes now. Checked by running the nine `t14_*`
+tests in a `/tmp` worktree of `fc3bb58`: all nine fail on an assertion. Two tests call functions that
+did not exist then, so two shims were added there that keep the old behaviour: `bot_host::chat_writes_main`
+(the old rule, extracted unchanged) and `sessions::resolve_workspace` (returns the workspace as given).
+
+| Id | Severity | Outcome | Tests |
+|----|----------|---------|-------|
+| R-1 | high | **Not fixed: owner decision of 6 Dec 2026, bot reads stay as they are.** Risk listed in «Known issues». No change to `BOT_TOOLS`, `--allowedTools`, `--disallowedTools`. | `smoke-t14.sh` checks the grants are unchanged |
+| R-2 | medium | **Fixed.** `sessions::resolve_workspace` takes path and title from `sessions.json` (live Session, same project) in `create`, `create_linked`, `move_to_session`, `set_workspace`, `folder_check` and `open_terminal`; `workspace_issue` also flags a path or project that does not match, so a forged chat file is a lost worktree (Edit needs the main-folder confirmation, sending is blocked); a terminal record with a forged path restarts in the Session's worktree (or the main folder if the Session is gone or `sessions.json` is missing). | `t14_forged_workspace_path_is_replaced_by_the_sessions_worktree`, `t14_chat_file_with_a_forged_worktree_path_is_not_trusted` (`tests/t10a_chat_terminale.rs`) |
+| R-3 | medium | **Fixed.** Edit chats in a worktree get `Edit(./**) Write(./**)` and deny `Edit/Write(./.git[/**])`; main-folder chats unchanged. | `t14_edit_chat_in_a_worktree_is_confined_to_the_worktree` |
+| R-4 | medium | **Fixed.** Approve and Discard take the worktree lock for their whole run and are refused (Conflict, with the holder) while a chat, a terminal agent or a pipeline run holds it. | `t14_approve_and_discard_refused_while_the_worktree_is_held`, `t14_pipeline_run_holds_the_worktree_lock_until_it_ends` (`tests/sessions_git.rs`) |
+| R-5 | medium | **Fixed.** A Session agent takes the lock before it is spawned; if it is held the Session fails with «The worktree is in use by …» and nothing runs. A pipeline run holds its worktree's lock from creation until `pipeline_ended`. | `t14_session_agent_does_not_start_in_a_held_worktree`, `t14_pipeline_run_holds_the_worktree_lock_until_it_ends` |
+| R-6 | medium | **Fixed.** `bot_host::chat_writes_main` counts project MCP servers and MCP access (`has_extras`) as writing; so does `new_chat_writes_main` for the project defaults. | `t14_chat_with_mcp_access_counts_as_writing_for_bots` (`tests/bots.rs`) |
+| R-7 | low | **Partly fixed**: `probe_mcp` checks the write gate. Hash binding and env display in «Known issues». | — |
+| R-8 | low | **Fixed.** Discard deletes the log only inside `logs/`; merge and discard refuse a branch that is not `cortex/…` (so never an option) and a worktree outside `<repo>/../.cortex-worktrees/`. | `t14_discard_never_deletes_a_log_outside_the_logs_folder`, `t14_discard_and_approve_refuse_foreign_branch_or_worktree` |
+| R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
+| R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
+| R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T14 spec
+
+- R-5's «follow-up to S's agent» does not exist in the Tauri app yet (`launch_agent` runs only at
+  Session start); the lock check sits in `launch_agent`, so it will cover follow-ups and retries when
+  they arrive. The test holds the lock on the worktree path the Session will get.
+- R-4's pipeline case is tested on `SessionStore` (`create_for_pipeline`/`pipeline_ended`, the same
+  calls `AppPipelineHost` makes) rather than through a full pipeline run with a gate.
+- Opening a terminal with a Session that is gone still opens it in the main folder with the existing
+  notice (as before), instead of failing: only the forged path is dropped.
+
 ## Names kept for compatibility
 
 Italian names that stay because they are on disk, shared with the Swift app or read back:

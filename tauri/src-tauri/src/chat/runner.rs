@@ -28,8 +28,25 @@ pub fn safe_prompt(prompt: &str) -> String {
     }
 }
 
-/// `--tools`/`--allowedTools`/`--disallowedTools`: the mode decides Edit/Write, the Bash and MCP permissions.
-pub fn tool_arguments(mode: ChatMode, p: &ChatPermissions, known_mcp: &[String]) -> Vec<String> {
+/// Edit and Write granted only inside the working folder, and never on its `.git` (T14, R-3): for an
+/// Edit chat in a Session's worktree, which bots treat as a safe target.
+pub const WORKTREE_EDIT_GRANTS: [&str; 2] = ["Edit(./**)", "Write(./**)"];
+pub const WORKTREE_GIT_DENY: [&str; 4] = [
+    "Edit(./.git)",
+    "Edit(./.git/**)",
+    "Write(./.git)",
+    "Write(./.git/**)",
+];
+
+/// `--tools`/`--allowedTools`/`--disallowedTools`: the mode decides Edit/Write, the Bash and MCP
+/// permissions. `in_worktree`: Edit and Write are granted only inside the folder (T14, R-3); in the
+/// main folder they stay as in Swift.
+pub fn tool_arguments(
+    mode: ChatMode,
+    p: &ChatPermissions,
+    known_mcp: &[String],
+    in_worktree: bool,
+) -> Vec<String> {
     let mut tools: Vec<String> = mode.tools().into_iter().map(String::from).collect();
     let mut allowed = tools.clone();
     let mut disallowed: Vec<String> = mode
@@ -37,6 +54,11 @@ pub fn tool_arguments(mode: ChatMode, p: &ChatPermissions, known_mcp: &[String])
         .into_iter()
         .map(String::from)
         .collect();
+    if in_worktree && mode.writes() {
+        allowed.retain(|t| t != "Edit" && t != "Write");
+        allowed.extend(WORKTREE_EDIT_GRANTS.iter().map(|s| s.to_string()));
+        disallowed.extend(WORKTREE_GIT_DENY.iter().map(|s| s.to_string()));
+    }
     match p.bash {
         BashAccess::Off => {}
         BashAccess::Rules => {
@@ -62,6 +84,7 @@ pub fn tool_arguments(mode: ChatMode, p: &ChatPermissions, known_mcp: &[String])
 }
 
 /// A turn's arguments. `Err` with the problems (invalid rules, invalid model).
+#[allow(clippy::too_many_arguments)]
 pub fn arguments(
     prompt: &str,
     session_id: &str,
@@ -70,6 +93,7 @@ pub fn arguments(
     permissions: &ChatPermissions,
     known_mcp: &[String],
     model: Option<&str>,
+    in_worktree: bool,
 ) -> Result<Vec<String>, Vec<String>> {
     let mut issues = permissions.issues();
     let model = model.map(str::trim).filter(|m| !m.is_empty());
@@ -107,7 +131,7 @@ pub fn arguments(
         }
         .into(),
     ];
-    args.extend(tool_arguments(mode, permissions, known_mcp));
+    args.extend(tool_arguments(mode, permissions, known_mcp, in_worktree));
     if let Some(m) = model {
         args.push("--model".into());
         args.push(m.into());

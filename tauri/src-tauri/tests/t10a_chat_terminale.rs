@@ -1380,3 +1380,195 @@ fn started_chat_moves_to_the_session_according_to_step_zero() {
     );
     assert_eq!(cwd, t.real(Path::new(ws2.path.as_deref().unwrap())));
 }
+
+/* ---------- T14: review fixes ---------- */
+
+fn t14_files_named(dir: &Path, name: &str, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            t14_files_named(&p, name, out);
+        } else if p.file_name().is_some_and(|n| n == name) {
+            out.push(p);
+        }
+    }
+}
+
+/// T14 (R-2): a workspace sent by the webview with a forged path gets the Session's worktree: Edit
+/// without confirmation and the turn both happen in the worktree, never in the claimed folder.
+#[test]
+fn t14_forged_workspace_path_is_replaced_by_the_sessions_worktree() {
+    let t = env(Opts {
+        git: true,
+        ..Opts::default()
+    });
+    let root = t.root.display().to_string();
+    let v = t
+        .sessions
+        .create_workspace_session(PID, "alfa", &root, "Lavoro")
+        .unwrap();
+    let forged = ChatWorkspace {
+        session_id: Some(v.session.id.clone()),
+        path: Some(root.clone()),
+        title: Some("Lavoro".into()),
+    };
+    let chat = t.new_chat(None, None);
+    t.chats.set_workspace(PID, &chat, forged.clone()).unwrap();
+    assert_eq!(
+        t.conv(&chat).workspace.path.as_deref(),
+        Some(v.session.worktree_path.as_str())
+    );
+    t.chats.set_mode(PID, &chat, ChatMode::Edit, false).unwrap();
+    t.turn(&chat, "scrivi");
+    let (_, cwd) = t.print_calls().last().cloned().unwrap();
+    assert_eq!(cwd, t.real(Path::new(&v.session.worktree_path)));
+    // The same at creation.
+    let created = t.new_chat(None, Some(forged.clone()));
+    assert_eq!(
+        t.conv(&created).workspace.path.as_deref(),
+        Some(v.session.worktree_path.as_str())
+    );
+    // A terminal opened with the forged workspace starts in the worktree.
+    let info = t
+        .terminals
+        .open(
+            &t.project(),
+            TerminalProgram::Shell,
+            forged,
+            80,
+            24,
+            false,
+            Screen::default().sink(),
+        )
+        .unwrap();
+    assert_eq!(
+        info.terminal.workspace.path.as_deref(),
+        Some(v.session.worktree_path.as_str())
+    );
+    assert_eq!(info.working_path, v.session.worktree_path);
+    // A Session of another project is refused.
+    let other = ChatWorkspace {
+        session_id: Some(v.session.id.clone()),
+        path: Some(v.session.worktree_path.clone()),
+        title: None,
+    };
+    let e = cortex_tauri_lib::sessions::resolve_workspace(
+        &t.data,
+        "11111111-2222-3333-4444-555555555555",
+        &other,
+    )
+    .unwrap_err();
+    assert!(e.contains("another project"), "{e}");
+}
+
+/// T14 (R-2): a chat file whose worktree path does not match its Session (edited by hand, a bug) is
+/// a lost worktree: no Edit without the main-folder confirmation, no sending, and bots treat it as
+/// writing in the main folder.
+#[test]
+fn t14_chat_file_with_a_forged_worktree_path_is_not_trusted() {
+    let t = env(Opts {
+        git: true,
+        ..Opts::default()
+    });
+    let root = t.root.display().to_string();
+    let v = t
+        .sessions
+        .create_workspace_session(PID, "alfa", &root, "Lavoro")
+        .unwrap();
+    let ws = ChatWorkspace {
+        session_id: Some(v.session.id.clone()),
+        path: Some(v.session.worktree_path.clone()),
+        title: Some(v.session.title.clone()),
+    };
+    let chat = t.new_chat(None, Some(ws));
+    let mut files = vec![];
+    t14_files_named(&t.data, &format!("{chat}.json"), &mut files);
+    assert_eq!(files.len(), 1, "{files:?}");
+    let text = std::fs::read_to_string(&files[0]).unwrap();
+    let escaped = |p: &str| p.replace('/', "\\/");
+    let wt = &v.session.worktree_path;
+    let edited = if text.contains(&escaped(wt)) {
+        text.replace(&escaped(wt), &escaped(&root))
+    } else {
+        text.replace(wt.as_str(), &root)
+    };
+    assert_ne!(edited, text, "path not found in the chat file");
+    std::fs::write(&files[0], edited).unwrap();
+    // Cortex restarts.
+    let gate = common::isolated_gate(&t.data);
+    let chats = ChatStore::new(gate, EditLock::new(), common::config("ok", &t.log));
+    let c = chats.open(PID, &chat).unwrap();
+    assert!(c.workspace_lost, "a forged worktree was trusted");
+    let e = chats
+        .set_mode(PID, &chat, ChatMode::Edit, false)
+        .unwrap_err();
+    assert_eq!(e.kind(), "conflict");
+    let e = chats
+        .send(&t.project(), &chat, "scrivi", ChatCollector::new().sink())
+        .unwrap_err();
+    assert_eq!(e.kind(), "conflict");
+    // Edit only with the explicit confirmation; then bots treat it as writing in the main folder.
+    chats.set_mode(PID, &chat, ChatMode::Edit, true).unwrap();
+    assert!(cortex_tauri_lib::bot_host::chat_writes_main(
+        &chats.open(PID, &chat).unwrap()
+    ));
+}
+
+/// T14 (R-3): an Edit chat in a worktree gets Edit and Write only inside its folder (never a bare
+/// grant) and never on `.git`; in the main folder they stay as in Swift.
+#[test]
+fn t14_edit_chat_in_a_worktree_is_confined_to_the_worktree() {
+    let t = env(Opts {
+        git: true,
+        ..Opts::default()
+    });
+    let root = t.root.display().to_string();
+    let v = t
+        .sessions
+        .create_workspace_session(PID, "alfa", &root, "Lavoro")
+        .unwrap();
+    let ws = ChatWorkspace {
+        session_id: Some(v.session.id.clone()),
+        path: Some(v.session.worktree_path.clone()),
+        title: Some(v.session.title.clone()),
+    };
+    let chat = t.new_chat(Some(ChatMode::Edit), Some(ws));
+    t.chats.set_mode(PID, &chat, ChatMode::Edit, false).unwrap();
+    t.turn(&chat, "scrivi");
+    let (args, _) = t.print_calls().last().cloned().unwrap();
+    let allowed = arg_after(&args, "--allowedTools").unwrap();
+    let rules: Vec<&str> = allowed.split(' ').collect();
+    assert!(
+        !rules.contains(&"Edit") && !rules.contains(&"Write"),
+        "bare grant: {allowed}"
+    );
+    assert!(
+        rules.contains(&"Edit(./**)") && rules.contains(&"Write(./**)"),
+        "{allowed}"
+    );
+    let denied = arg_after(&args, "--disallowedTools").unwrap();
+    for r in [
+        "Edit(./.git)",
+        "Edit(./.git/**)",
+        "Write(./.git)",
+        "Write(./.git/**)",
+    ] {
+        assert!(
+            denied.split(' ').any(|x| x == r),
+            "{r} not denied: {denied}"
+        );
+    }
+    assert_eq!(
+        arg_after(&args, "--tools").as_deref(),
+        Some("Read,Glob,Grep,Edit,Write")
+    );
+    // Main folder, Edit confirmed: unchanged (Swift parity).
+    let main = t.new_chat(None, None);
+    t.chats.set_mode(PID, &main, ChatMode::Edit, true).unwrap();
+    t.turn(&main, "scrivi");
+    let (args, _) = t.print_calls().last().cloned().unwrap();
+    assert_eq!(
+        arg_after(&args, "--allowedTools").as_deref(),
+        Some("Read Glob Grep Edit Write")
+    );
+}

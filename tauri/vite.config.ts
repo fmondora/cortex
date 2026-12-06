@@ -13,5 +13,10 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // I test d'integrazione più lunghi (labels «progetto», bots «Tutti i bot», files) stanno sui
+    // 0,4–0,6 s; con la macchina carica la suite rallenta di 10–12 volte e il limite predefinito
+    // di 5 s li faceva scadere (e il test scaduto, ancora vivo, sporcava quello dopo). Il limite è
+    // solo una rete contro i test appesi: i tempi da rispettare stanno nei bench, che non cambiano.
+    testTimeout: 30_000,
   },
 })

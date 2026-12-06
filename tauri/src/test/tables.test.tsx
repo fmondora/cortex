@@ -2,6 +2,7 @@
 // note in Live e Lettura, file accanto alla chat; in Sorgente restano i `|`. Le celle sono testo
 // con la formattazione in linea: un `<script>` o un tag HTML resta testo, non entra nel DOM.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { forceParsing } from '@codemirror/language'
 import { Compartment } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -128,7 +129,12 @@ describe('note (CodeMirror)', () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const view = new EditorView({ parent: host, state: noteState(text, mode, false, new Compartment()) })
-    act(() => view.dispatch({ selection: { anchor } }))
+    // CodeMirror analizza a fette di tempo e finisce in background: sotto carico, al montaggio
+    // l'albero può essere a metà (niente tabella ancora). Qui si vuole il risultato a parse finito.
+    act(() => {
+      forceParsing(view, text.length, 10_000)
+      view.dispatch({ selection: { anchor } })
+    })
     return { view, host }
   }
 

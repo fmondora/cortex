@@ -902,6 +902,41 @@ fn piattaforme_non_verificate_non_girano() {
 
 /* ---------- Chat col bot ---------- */
 
+/// Quando la chat dice «finito» il bot è già libero: chi scrive subito il messaggio dopo non
+/// trova «sta già lavorando» (il posto si liberava dopo `Finished`, e sotto carico si vedeva).
+#[test]
+fn chat_col_bot_libero_quando_il_turno_finisce() {
+    use cortex_tauri_lib::chat::store::{ChatEvent, EventSink};
+    let e = env_with("ok");
+    let bot = e.bot("Svelto", PermissionMode::Ask, &[A]);
+    let dir = e.store.dir(&bot.id).unwrap();
+    let place = cortex_tauri_lib::chat::store::ProjectRef {
+        id: bot.id.clone(),
+        root_path: dir.to_string_lossy().into_owned(),
+    };
+    let chats = Arc::clone(&e.service.chats);
+    let s = chats.create(&place, Default::default()).unwrap();
+    let c = Collector::new();
+    let busy_at_finish: Arc<Mutex<Option<bool>>> = Arc::default();
+    let (inner, runner, id, seen) = (
+        c.sink(),
+        Arc::clone(&e.runner),
+        bot.id.clone(),
+        Arc::clone(&busy_at_finish),
+    );
+    let sink: EventSink = Arc::new(move |ev| {
+        if matches!(ev, ChatEvent::Finished { .. }) {
+            *seen.lock().unwrap() = Some(runner.is_active(&id));
+        }
+        inner(ev)
+    });
+    chats.send(&place, &s.id, "ciao", sink).unwrap();
+    c.wait_finished(Duration::from_secs(20));
+    assert_eq!(*busy_at_finish.lock().unwrap(), Some(false));
+    // Il registro del turno è già scritto.
+    assert_eq!(e.store.logs(&bot.id).len(), 1);
+}
+
 #[test]
 fn chat_col_bot_nella_sua_cartella_con_ripresa() {
     let e = env_with("ok");

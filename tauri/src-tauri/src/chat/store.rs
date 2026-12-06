@@ -2234,7 +2234,7 @@ impl ChatStore {
         if let Ok(mut g) = ctx.shared.tx.lock() {
             *g = None;
         }
-        self.finish(&ctx, end, &sink);
+        self.finish(&mut ctx, end, &sink);
     }
 
     /// Una riga: `true` se la chat è cambiata (salvataggio differito).
@@ -2305,7 +2305,7 @@ impl ChatStore {
         }
     }
 
-    fn finish(&self, ctx: &TurnCtx, end: RunEnd, sink: &EventSink) {
+    fn finish(&self, ctx: &mut TurnCtx, end: RunEnd, sink: &EventSink) {
         let cid = ctx.chat_id.as_str();
         {
             let mut inner = self.inner();
@@ -2411,6 +2411,9 @@ impl ChatStore {
             };
             (None, None, status)
         });
+        // L'ultima scrittura della chat è fatta: il planner libera ciò che teneva (il posto del
+        // bot, il suo registro) prima di `Finished`, così il messaggio dopo non lo trova occupato.
+        drop(ctx._plan_guard.take());
         if dir_gone {
             self.refresh_workspace_state(cid);
         }

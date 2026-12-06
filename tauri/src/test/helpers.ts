@@ -258,6 +258,19 @@ export function summaryOf(c: Conversation): ChatSummary {
   }
 }
 
+export const BOT_GROUPS = ['Qualità', 'Documentazione', 'Ricerca']
+
+/** 50 bot (T5): 3 gruppi, 5 fissati, uno archiviato, uno inattivo, uno che «rilegge i diff». */
+export function fiftyBots(): BotView[] {
+  return Array.from({ length: 50 }, (_, i) =>
+    makeBot(
+      i,
+      { group: BOT_GROUPS[i % 3], pinned: i % 10 === 0, enabledProjects: i % 4 === 0 ? [THREE[0].id] : [], archived: i === 49, role: i === 7 ? 'Rilegge i diff con calma' : 'Fa cose utili.' },
+      { activity: i === 3 ? 'running' : i === 5 ? 'queued' : i === 9 ? 'seeking' : 'idle', pendingMemory: i === 11 ? 2 : 0, lastActiveAt: i === 13 ? '2026-10-01T09:00:00Z' : '2026-12-05T09:00:00Z' },
+    ),
+  )
+}
+
 /** Backend finto: chat in memoria; i turni restano aperti finché il test non manda gli eventi. */
 /** Un bot finto come lo manda Rust (`BotView`). */
 export function makeBot(i: number, over: Partial<BotConfig> = {}, view: Partial<Omit<BotView, 'config'>> = {}): BotView {

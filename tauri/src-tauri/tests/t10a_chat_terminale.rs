@@ -660,6 +660,9 @@ fn terminale_claude_da_zero_diventa_chat_alla_prima_riga() {
     assert_eq!(t.record(&tid).chat_id.as_deref(), Some(list[0].id.as_str()));
     // Rinominabile come le altre.
     t.chats.rename(PID, &list[0].id, "Dal terminale").unwrap();
+    // Il finto scrive l'eco e poi lancia l'hook Stop: si torna alla chat a turno chiuso, come
+    // fa chi legge la risposta (altrimenti la chiusura arriva prima della riga di Stop).
+    eventually("2 righe degli hook", || t.turns_lines(&tid) >= 2);
     t.ct.return_to_chat(&list[0].id).unwrap();
     let c = t.conv(&list[0].id);
     assert_eq!(c.messages.iter().filter(|m| m.via.is_some()).count(), 2);

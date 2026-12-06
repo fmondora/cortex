@@ -11,19 +11,7 @@ import { EMPTY_FILTER, filterBots, inRail, isStale, railBots } from '../bots/mod
 import type { Attention, BootInfo, BotView } from '../ipc/types'
 import { useBots } from '../state/bots'
 import { useApp } from '../state/store'
-import { fakeBackend, makeBoot, makeBot, resetStore, THREE } from './helpers'
-
-const GROUPS = ['Qualità', 'Documentazione', 'Ricerca']
-
-function fifty(): BotView[] {
-  return Array.from({ length: 50 }, (_, i) =>
-    makeBot(
-      i,
-      { group: GROUPS[i % 3], pinned: i % 10 === 0, enabledProjects: i % 4 === 0 ? [THREE[0].id] : [], archived: i === 49, role: i === 7 ? 'Rilegge i diff con calma' : 'Fa cose utili.' },
-      { activity: i === 3 ? 'running' : i === 5 ? 'queued' : i === 9 ? 'seeking' : 'idle', pendingMemory: i === 11 ? 2 : 0, lastActiveAt: i === 13 ? '2026-10-01T09:00:00Z' : '2026-12-05T09:00:00Z' },
-    ),
-  )
-}
+import { fakeBackend, fiftyBots as fifty, makeBoot, makeBot, resetStore, THREE } from './helpers'
 
 async function start(bots: BotView[] = [], boot: BootInfo = makeBoot(), attentions: Attention[] = []) {
   const back = fakeBackend(boot, [], [], attentions, [], {}, bots)
@@ -95,10 +83,9 @@ describe('bot: interfaccia', () => {
     fireEvent.click(screen.getByTestId('all-bots'))
     expect(screen.getByRole('heading', { name: 'Tutti i bot (49)' })).toBeInTheDocument()
     expect(screen.getAllByTestId('bot-row')).toHaveLength(49)
-    const t0 = performance.now()
+    // Il tempo della ricerca nella pagina si misura in bots-bench.test.tsx (in serie, coi bench).
     fireEvent.change(screen.getByLabelText('Cerca bot'), { target: { value: 'rilegge' } })
     await waitFor(() => expect(screen.getAllByTestId('bot-row')).toHaveLength(1))
-    expect(performance.now() - t0).toBeLessThan(500)
     fireEvent.change(screen.getByLabelText('Cerca bot'), { target: { value: '' } })
     fireEvent.change(screen.getByLabelText('Gruppo'), { target: { value: 'Ricerca' } })
     await waitFor(() => expect(screen.getAllByTestId('bot-row')).toHaveLength(16))

@@ -1484,6 +1484,16 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
 
 ## Noti
 
+- **Verifica su macchina carica** (correzioni dopo T10a). Subito dopo `npm ci` Spotlight reindicizza
+  `node_modules` e la suite vitest gira 10–15 volte più lenta (load average fino a 138 su 18 core).
+  Per questo: `testTimeout` a 30 s (`vite.config.ts`) e `asyncUtilTimeout` a 10 s (`src/test/setup.ts`),
+  che sono solo reti contro i test appesi (i test più lunghi stanno sui 0,4–0,6 s); il test delle
+  tabelle in Live forza l'analisi completa di CodeMirror (`forceParsing`) invece di contare sulla
+  prima fetta di tempo; la misura «ricerca fra 49 bot < 500 ms» passa dal test d'interfaccia ai
+  bench in serie (`src/test/bots-bench.test.tsx`), con la soglia invariata. Lo smoke T4 ha dato
+  per qualche minuto un primo fotogramma a 2 MB di 105–135 ms (soglia 100). Il binario di prima di
+  T10a, alternato a quello nuovo, dà gli stessi valori (53–76 ms), quindi non è una regressione: la
+  soglia resta com'è e il fenomeno è transitorio, con causa non accertata.
 - **T8, verifica e Swift**: la verifica legge ogni file ma decodifica solo quelli che Cortex conosce;
   gli altri (note dei bot, log) sono «letti». Un indice delle chat illeggibile è un avviso (l'app lo
   ricostruisce), non un errore. Il lock di istanza trovato nella cartella è un avviso. `genera-t8.swift`

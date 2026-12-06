@@ -12,6 +12,7 @@
 | `T6-mappa-agenti.md` | mappa del sistema agentico, Marketplace |
 | `T7-pipeline.md` | pipeline di cooperazione (cancelli, notaio, «Leggi con l'AI») |
 | `T8-parita-release.md` | parità, misure, release, installazione |
+| `T9-correzioni.md` | tabelle Markdown GFM; origine marketplace distinta dal luogo di esecuzione |
 
 Piano: `../piano-tauri.md` rev. 3. Bot: `../spec-bot-v1.md` rev. 2.
 

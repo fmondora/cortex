@@ -139,3 +139,130 @@ project. You never write app code: Claude Code writes it, in a Session you propo
    only; `main` untouched; push only after a second approval.
 4. Two failed verifications → the bot stops and raises one Attention with the cause.
 5. The bot never calls tools outside the cortex project (test with a second project: denied).
+
+## I4 · Seed/import command to create a project and a bot from a script · `workflow`
+
+*Gap found on 6 Dec 2026 while setting up the Cortex Dev bot (I3).*
+
+**Today.**
+- A project and a bot can only be created through the UI. A scripted setup (the dev bot, a test fixture, a
+  new machine) has to write `projects.json` and the bot folder by hand, which skips validation, the
+  write-access marker and the Swift-open check.
+
+**What Francesco wants.** To set up a project and a bot from a script, repeatably, without clicking.
+
+**What is in the code.**
+- Stores with atomic writes and validation behind the IPC commands; the data-dir resolution
+  (`CORTEX_DATA_DIR`) and the real-data protection (`tauri-scrittura.json`).
+- No headless entry point: the app starts a window, or a smoke mode that exits.
+
+**Proposal.**
+- A headless CLI mode of the same executable: `cortex-tauri --seed <manifest.json>` (also `--import`) that
+  reads a manifest (projects: name and folder; bots: name, platform, mode, enabled projects, SOUL.md and
+  MEMORY.md text or file) and creates what is missing, through the same store code the UI uses. Idempotent:
+  running it twice changes nothing; an existing item with different settings is reported, never overwritten.
+- Honors `CORTEX_DATA_DIR`; on the real data folder it refuses unless write access is enabled and no Swift
+  app is open, exactly like the app. Prints a JSON report and exits non-zero on conflicts.
+- A `--dry-run` that prints what it would create.
+
+**Acceptance criteria.**
+1. A manifest in a `/tmp` data dir creates one project and one bot that the UI then lists.
+2. Running it twice is a no-op (second report: everything «exists»).
+3. A conflicting existing bot is reported and left untouched.
+4. On a data dir without write access it refuses with a clear error; nothing is written.
+5. Files written are byte-compatible with what the UI writes (round-trip with the Swift fixtures).
+
+## I5 · The bot can run checks, write docs and get a «To triage» input · `bots`
+
+*Gap found on 6 Dec 2026; detailed in I3.*
+
+**Today.**
+- A bot turn is read-only: its tools are `Read Glob Grep` plus `cortex_*`. It cannot run a build or the
+  tests, and it cannot write files such as `docs/` entries; everything that changes files has to go
+  through a Session started by an agent.
+- The «To triage» inbox is not an input for bots.
+
+**What Francesco wants.** A bot that can do the project-manager loop of I3 in the cortex project: read a
+note, write the spec, run the verification and report.
+
+**What is in the code.**
+- `cortex_start_session`, `cortex_session_diff`, `cortex_merge_session`, `cortex_open_terminal`,
+  `cortex_propose`, `cortex_handoff`, `cortex_task_reply`; after T12, Sessions started by bots are proposals.
+
+**Proposal.**
+- `cortex_run_check { projectID, sessionID?, check }`: runs a check **declared by the repo** (a manifest in
+  the project, for example `.cortex/checks.json`, listing check name → fixed command and timeout), in the
+  project folder or in a Session worktree, with a timeout and no network assumptions. It never takes a
+  command from the bot. Returns `{ steps:[{name, exit, summary}], testsPassed, testsFailed }`. In «Ask» it is
+  a proposal; in «Accept edits» it runs inside Sessions only.
+- Writing docs: the bot writes through a Session (worktree) and proposes the merge; no tool writes to the
+  main checkout.
+- «To triage» as a bot input: a bot can be set to receive new «To triage» items as tasks (opt-in per bot),
+  and mark them as handled.
+
+**Acceptance criteria.**
+1. A check declared in a `/tmp` fixture repo runs in a Session worktree and returns structured steps.
+2. A command not declared in the manifest is refused.
+3. A timeout kills the whole process group and reports `timeout`.
+4. A project not enabled for the bot is denied.
+5. A new «To triage» item becomes a task for an opted-in bot, and never for others.
+
+## I6 · The bot's fixed system prompt and section labels follow the English-only rule · `i18n`
+
+*Gap found on 6 Dec 2026 after the English-only decision.*
+
+**Today.**
+- The fixed system prompt of bot turns says «parli in italiano» and the generated sections of
+  `SOUL.md` / `MEMORY.md` and the state summary use Italian labels. T13a made the bot answer in the
+  language of the person writing, but the prompt text and the section labels are still partly Italian.
+
+**What Francesco wants.** Cortex entirely in English, while the bots keep replying to Francesco in Italian
+when he writes in Italian.
+
+**What is in the code.**
+- The bot prompt builder and the memory/summary generators in `src-tauri/src/bots/`.
+
+**Proposal.**
+- The fixed prompt and every generated label (section headers, state summary, task and proposal notices
+  addressed to the bot) are written in English.
+- Reply language: an explicit per-bot setting «Reply language» (default: the language of the last message;
+  Francesco's bots set to Italian) that adds one line to the prompt. No Italian text in the prompt itself.
+- Existing `SOUL.md` / `MEMORY.md` files are user data: they are not rewritten. The parser that reads
+  sections accepts both the old Italian headers and the new English ones, and writes the English ones.
+
+**Acceptance criteria.**
+1. A rendered bot prompt contains no Italian (heuristic of T13a) and has the reply-language line when set.
+2. A `MEMORY.md` with Italian headers is read correctly and an appended entry uses the English header,
+   leaving the old content untouched.
+3. A fake-bot turn with reply language Italian shows the line in the argv log of the fake CLI.
+4. Swift still reads the files (T8 round trip).
+
+## I7 · Bot timers run under a smoke mode, so scheduled turns can be tested · `testability`
+
+*Gap found on 6 Dec 2026.*
+
+**Today.**
+- The bot scheduler does not run when `CORTEX_SMOKE` is set, so scheduled turns (and their Attentions,
+  the «Do not disturb» window, catch-up after sleep) cannot be exercised by a smoke script.
+
+**What Francesco wants.** Confidence that schedules work, proven by a script, not by waiting for a
+clock.
+
+**What is in the code.**
+- A timer thread in the bots module, `Trigger::Schedule`, the runner with the fake Claude, smoke modes
+  in `smoke.rs`.
+
+**Proposal.**
+- A smoke mode `CORTEX_SMOKE=bot-schedule` that starts the scheduler with an injectable clock
+  (`CORTEX_FAKE_NOW`, step in seconds) and a short interval, in a `/tmp` data dir with the fake Claude.
+  Normal smokes still do not start timers.
+- A test of the scheduler logic with a fake clock: due time, catch-up once after sleep, no double run,
+  disturb window.
+
+**Acceptance criteria.**
+1. `scripts/smoke-bot-schedule.sh` runs one scheduled turn with the fake Claude and prints
+   `{"smoke":"ok","scheduledRuns":1}`.
+2. A second tick inside the same slot does not run again.
+3. After a simulated sleep of several slots, exactly one catch-up turn runs.
+4. Under a disturb window the turn still runs but its Attention is silent.
+5. No timer starts in any other smoke mode.

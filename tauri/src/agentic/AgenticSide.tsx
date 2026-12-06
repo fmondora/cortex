@@ -1,10 +1,11 @@
-// Barra 2 › Agenti: l'ingresso alla mappa del sistema agentico (T6), con i conteggi, i primi agenti
-// e il Marketplace. Un clic apre il riquadro Agenti a destra.
+// Barra 2 › Agenti: la Mappa del sistema agentico (T6), con i conteggi, i primi agenti e il
+// Marketplace. Progetto e bot hanno la stessa voce «Mappa». Un clic apre il riquadro Agenti a destra.
 
 import { useEffect } from 'react'
 import { ChevronRight, Store, Workflow } from 'lucide-react'
 import { useAgentic, type AgenticPage } from '../state/agentic'
 import { useWork } from '../state/work'
+import { L } from '../ui/labels'
 
 const leaf = 'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-hover'
 
@@ -34,13 +35,15 @@ export function AgenticSide({ placeId, bot = false }: { placeId: string; bot?: b
       >
         <Workflow className="size-4 text-accent" aria-hidden />
         <span className="min-w-0 flex-1">
-          <span className="block text-[14px] font-medium">{bot ? 'Mappa della cartella' : 'Mappa del sistema'}</span>
+          <span className="block text-[14px] font-medium" data-nav>
+            {L.map}
+          </span>
           <span className="block truncate text-[12px] text-muted">{summary}</span>
         </span>
         <ChevronRight className="size-3.5 text-muted" aria-hidden />
       </button>
       {map && map.agents.length > 0 && (
-        <ul aria-label="Agenti del progetto" className="mt-2">
+        <ul aria-label={L.projectAgents} className="mt-2">
           {map.agents.slice(0, 6).map((a) => (
             <li key={a.path}>
               <button type="button" onClick={() => open({ type: 'agent', path: a.path })} className={`${leaf} ${pane === 'agents' && page?.type === 'agent' && page.path === a.path ? 'bg-active font-medium' : ''}`}>
@@ -61,7 +64,9 @@ export function AgenticSide({ placeId, bot = false }: { placeId: string; bot?: b
       {!bot && (
         <button type="button" onClick={() => open({ type: 'market' })} className={`${leaf} mt-1 text-muted`}>
           <Store className="size-3.5" aria-hidden />
-          <span className="flex-1">Marketplace</span>
+          <span className="flex-1" data-nav>
+            {L.marketplace}
+          </span>
         </button>
       )}
     </div>

@@ -22,6 +22,7 @@ import { Rail } from './shell/Rail'
 import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
 import { Sidebar2 } from './shell/Sidebar2'
 import { ThemeProvider, useAppTheme } from './themes/ThemeProvider'
+import { L } from './ui/labels'
 
 /** ⌘B (o Ctrl+B) apre e chiude la barra 2. */
 export function useSidebarShortcut() {
@@ -408,7 +409,7 @@ export default function App({ api }: { api: IpcClient }) {
     <ThemeProvider>
       {bootError ? (
         <div role="alert" className="mx-auto max-w-[560px] px-8 py-24 text-[15px] leading-7">
-          <h1 className="text-[22px] font-semibold">Cortex non è partito</h1>
+          <h1 className="text-[22px] font-semibold">{L.notStarted}</h1>
           <p className="mt-2 text-muted">{bootError.message}</p>
         </div>
       ) : boot ? (

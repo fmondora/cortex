@@ -6,6 +6,7 @@ import { Children, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   Bot as BotIcon,
+  ChevronLeft,
   ChevronRight,
   Download,
   FileText,
@@ -28,6 +29,7 @@ import type { AgentDef, AgentDetail, AgenticMap, McpServer, Platform, PluginInfo
 import { detailKey, useAgentic, type AgenticPage } from '../state/agentic'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
+import { L, T } from '../ui/labels'
 import { useChats } from '../state/chats'
 import { useBotList } from '../state/bots'
 import { ConfirmButton } from '../shell/ConfirmButton'
@@ -64,32 +66,27 @@ export function Scroll({ children }: { children: ReactNode }) {
   )
 }
 
-export function Header({ place, name, crumbs, onMarket }: { place: string; name: string; crumbs: string[]; onMarket?: () => void }) {
+/** Sopra le pagine Agenti. Le briciole partono dal livello sotto il tab: sulla Mappa non ce ne sono,
+ *  sotto c'è solo il ritorno alla Mappa (il nome della pagina è già nel titolo, non si ripete). */
+export function Header({ place, back, onMarket }: { place: string; back: boolean; onMarket?: () => void }) {
   const go = useAgentic((s) => s.go)
   const loading = useAgentic((s) => s.loading[place] ?? false)
-  const all = [name, 'Agenti', ...crumbs]
   return (
     <div className="flex items-center gap-3 border-b border-line px-6 py-2.5 text-[13px] text-muted">
-      <nav aria-label="Percorso" className="flex min-w-0 flex-1 items-center gap-1">
-        {all.map((c, i) => (
-          <span key={i} className="flex min-w-0 items-center gap-1">
-            {i > 0 && <ChevronRight className="size-3.5 shrink-0" aria-hidden />}
-            {i === 1 && crumbs.length > 0 ? (
-              <button type="button" onClick={() => go(place, { type: 'map' })} className="truncate hover:text-fg hover:underline">
-                {c}
-              </button>
-            ) : (
-              <span className={`truncate ${i === all.length - 1 ? 'text-fg' : ''}`}>{c}</span>
-            )}
-          </span>
-        ))}
+      <nav aria-label={L.path} className="flex min-w-0 flex-1 items-center gap-1">
+        {back && (
+          <button type="button" data-crumb onClick={() => go(place, { type: 'map' })} className="inline-flex min-w-0 items-center gap-1 truncate hover:text-fg hover:underline">
+            <ChevronLeft className="size-3.5 shrink-0" aria-hidden />
+            {L.map}
+          </button>
+        )}
       </nav>
       <button type="button" onClick={() => void useAgentic.getState().load(place)} className={pill} aria-label="Rileggi la cartella">
         <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden /> Rileggi
       </button>
       {onMarket && (
         <button type="button" onClick={onMarket} className={pill}>
-          <Store className="size-3.5" aria-hidden /> Marketplace
+          <Store className="size-3.5" aria-hidden /> {L.marketplace}
         </button>
       )}
     </div>
@@ -308,11 +305,11 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
 
   return (
     <div data-testid="agentic-map" className="flex h-full flex-col">
-      <Header place={place} name={name} crumbs={[]} onMarket={map.bot ? undefined : () => go(place, { type: 'market' })} />
+      <Header place={place} back={false} onMarket={map.bot ? undefined : () => go(place, { type: 'market' })} />
       <Scroll>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-[26px] font-semibold tracking-tight">{map.bot ? `Cosa c'è nella cartella di ${name}` : `Il sistema agentico di ${name}`}</h1>
+            <h1 className="text-[26px] font-semibold tracking-tight">{map.bot ? T.folderTitle(name) : T.agenticTitle(name)}</h1>
             <p className="mt-1 text-[14px] text-muted">
               Trovato in <span className="font-mono text-[12.5px] break-all text-fg">{map.root}/</span>
               {!empty && ' · con il file da cui viene ogni cosa.'}
@@ -327,7 +324,7 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
         </div>
 
         <section aria-label="In esecuzione ora" data-testid="running-strip" className="mt-6 rounded-2xl border border-line bg-panel/60 px-4 py-3">
-          <h2 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">In esecuzione ora</h2>
+          <h2 className="mb-2 text-[12.5px] font-semibold text-muted">In esecuzione ora</h2>
           <RunningList filter={filter} emptyText="Niente in esecuzione qui, adesso." />
         </section>
 
@@ -612,7 +609,7 @@ function highlight(text: string, needle: string) {
   )
 }
 
-function AgentDetailView({ place, name, path }: { place: string; name: string; path: string }) {
+function AgentDetailView({ place, path }: { place: string; path: string }) {
   const key = detailKey(place, path)
   const d = useAgentic((s) => s.details[key])
   const error = useAgentic((s) => s.detailErrors[key] ?? null)
@@ -625,7 +622,7 @@ function AgentDetailView({ place, name, path }: { place: string; name: string; p
   if (!d) {
     return (
       <div className="flex h-full flex-col">
-        <Header place={place} name={name} crumbs={[path.split('/').pop() ?? path]} />
+        <Header place={place} back />
         <Scroll>{error ? <p className="mt-10 text-center text-muted">{error}</p> : <p className="mt-10 text-center text-muted">Leggo l’agente…</p>}</Scroll>
       </div>
     )
@@ -636,7 +633,7 @@ function AgentDetailView({ place, name, path }: { place: string; name: string; p
   const names = bots.map((b) => ({ id: b.config.id, name: b.config.name }))
   return (
     <div data-testid="agent-detail" className="flex h-full flex-col">
-      <Header place={place} name={name} crumbs={[a.name]} onMarket={isBotPlace(place) ? undefined : () => go(place, { type: 'market' })} />
+      <Header place={place} back onMarket={isBotPlace(place) ? undefined : () => go(place, { type: 'market' })} />
       <Scroll>
         <div className="flex flex-wrap items-start gap-4">
           <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-hover">
@@ -744,7 +741,7 @@ function AgentDetailView({ place, name, path }: { place: string; name: string; p
           )}
         </Block>
 
-        <Block title="Giri recenti" hint="Dal registro «in esecuzione» di questa sessione, dalle Sessioni e dal registro dei bot che lo citano.">
+        <Block title="Giri recenti" hint="Dal registro «in esecuzione» di questa apertura, dalle Sessioni e dal registro dei bot che lo citano.">
           {d.runs.length === 0 ? (
             <p className="text-[13.5px] text-muted">Ancora nessun giro.</p>
           ) : (
@@ -854,7 +851,7 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
               .filter(([, xs]) => xs.length > 0)
               .map(([t, xs]) => (
                 <div key={t}>
-                  <h3 className="mb-1 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">{t}</h3>
+                  <h3 className="mb-1 text-[12.5px] font-semibold text-muted">{t}</h3>
                   <p>{xs.join(', ')}</p>
                 </div>
               ))
@@ -882,9 +879,9 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
   const all = markets.flatMap((m) => m.plugins)
   return (
     <div data-testid="marketplace" className="flex h-full flex-col">
-      <Header place={place} name={name} crumbs={['Marketplace']} />
+      <Header place={place} back />
       <Scroll>
-        <h1 className="text-[26px] font-semibold tracking-tight">Marketplace</h1>
+        <h1 className="text-[26px] font-semibold tracking-tight">{L.marketplace}</h1>
         <p className="mt-1 text-[14px] text-muted">
           {markets.length} marketplace per {name} · {all.filter((p) => p.installed).length} plugin installati nel progetto. Installa e Rimuovi scrivono solo <span className="font-mono text-[12.5px]">.claude/settings.json</span> del progetto, dopo una conferma.
         </p>
@@ -894,7 +891,7 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
           </p>
         )}
         <div className="mt-6 grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-          <nav aria-label="Marketplace configurati" className="space-y-1.5">
+          <nav aria-label={L.configuredMarketplaces} className="space-y-1.5">
             <button type="button" aria-current={!page.market ? 'page' : undefined} onClick={() => go(place, { type: 'market' })} className={`block w-full rounded-2xl px-3.5 py-2.5 text-left ${!page.market ? 'bg-active' : 'hover:bg-hover'}`}>
               <span className="block text-[14.5px] font-medium">Tutti</span>
               <span className="block text-[12.5px] text-muted">{all.length} plugin</span>
@@ -959,14 +956,14 @@ export function AgenticPane({ project: place }: { project: Project }) {
   useEffect(() => {
     if (api) void useAgentic.getState().load(id)
   }, [api, id])
-  if (page.type === 'agent') return <AgentDetailView key={page.path} place={id} name={place.name} path={page.path} />
+  if (page.type === 'agent') return <AgentDetailView key={page.path} place={id} path={page.path} />
   if (page.type === 'market') return <MarketView place={id} name={place.name} page={page} />
-  if (page.type === 'pipeline' && !map?.bot) return <PipelinePage key={page.id} place={id} name={place.name} id={page.id} runId={page.run} node={page.node} />
+  if (page.type === 'pipeline' && !map?.bot) return <PipelinePage key={page.id} place={id} id={page.id} runId={page.run} node={page.node} />
   if (page.type === 'read' && !map?.bot) return <ReadWithAI place={place} />
   if (!map) {
     return (
       <div className="flex h-full flex-col">
-        <Header place={id} name={place.name} crumbs={[]} />
+        <Header place={id} back={false} />
         <Scroll>
           <p className="mt-10 text-center text-muted">{error ?? 'Leggo la cartella…'}</p>
         </Scroll>

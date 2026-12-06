@@ -7,6 +7,7 @@ import { useApp } from '../state/store'
 import { useBotList, useBots } from '../state/bots'
 import { EMPTY_FILTER, filterBots, groupsOf, isStale, stateLabel, type BotFilter, type BotStateFilter } from './model'
 import { BotGlyph } from './BotIcon'
+import { T } from '../ui/labels'
 
 const STATES: { value: BotStateFilter; label: string }[] = [
   { value: 'all', label: 'Tutti' },
@@ -37,7 +38,7 @@ export function AllBots() {
   return (
     <div className="mx-auto w-full max-w-[var(--read)] px-10 py-12">
       <div className="flex items-baseline gap-3">
-        <h1 className="flex-1 text-[26px] leading-tight font-semibold tracking-tight">Tutti i bot ({total})</h1>
+        <h1 className="flex-1 text-[26px] leading-tight font-semibold tracking-tight">{T.allBotsCount(total)}</h1>
         <button
           type="button"
           disabled={!writable}

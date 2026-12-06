@@ -13,6 +13,7 @@ import { Composer } from './Composer'
 import { FileLinksContext, type FileLinks } from './Markdown'
 import { MessageList } from './MessageList'
 import { toItems, type MessageActions } from './Messages'
+import { chatTitle, L } from '../ui/labels'
 
 const NO_WARNINGS: string[] = []
 
@@ -111,9 +112,14 @@ export function ChatPane({ project }: { project: Project }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="mx-auto flex w-full max-w-[var(--read)] items-baseline gap-3 px-6 pt-5 pb-2">
-        <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-tight" data-testid="chat-title">
-          {conv?.title ?? 'Chat'}
-        </h1>
+        {/* Il tab è già «Chat»: qui il titolo della chat, mai di nuovo «Chat». Senza chat il titolo è lo stato vuoto. */}
+        {chatId ? (
+          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-tight" data-testid="chat-title">
+            {conv ? chatTitle(conv.title) : ''}
+          </h1>
+        ) : (
+          <span className="flex-1" />
+        )}
         <span className="truncate text-[12.5px] text-muted" data-testid="project-title">
           {project.name}
         </span>
@@ -135,12 +141,12 @@ export function ChatPane({ project }: { project: Project }) {
       )}
       {!chatId ? (
         <div className="mx-auto flex w-full max-w-[var(--read)] flex-1 flex-col justify-center px-10">
-          <h2 className="text-[22px] font-semibold tracking-tight">Nessuna chat, ancora</h2>
+          <h1 className="text-[22px] font-semibold tracking-tight">{L.noChat}</h1>
           <p className="mt-2 text-[14.5px] leading-6 text-muted">{pid.startsWith('bot:') ? 'Parla con il bot: risponde con il suo carattere (SOUL) e la sua memoria.' : 'Una chat parla con Claude nella cartella del progetto. Parte in modalità Lettura: legge e cerca, non scrive.'}</p>
           <div>
             <button type="button" disabled={!writable} onClick={newChat} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-[13.5px] text-on-accent hover:opacity-90 disabled:opacity-40">
               <Plus className="size-4" aria-hidden />
-              Nuova chat
+              {L.newChat}
             </button>
           </div>
         </div>

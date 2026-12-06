@@ -10,6 +10,7 @@ import { ACTION_LABEL, disturbs, groupAttentions, headline, isQuiet, kindsLine, 
 import { openSource } from './navigate'
 import { useBotList } from '../state/bots'
 import { RunningList } from './RunningList'
+import { L } from '../ui/labels'
 
 const when = (iso: string) => new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -88,7 +89,7 @@ export function AttentionsPage() {
 
   return (
     <div className="mx-auto w-full max-w-[var(--read)] px-10 py-12">
-      <h1 className="text-[26px] leading-tight font-semibold tracking-tight">Attenzioni</h1>
+      <h1 className="text-[26px] leading-tight font-semibold tracking-tight">{L.attention}</h1>
       <p className="mt-2 mb-6 text-[14px] text-muted">{headline(loud)}</p>
       {[warning, error].filter(Boolean).map((w) => (
         <p key={w} role="alert" className="mb-4 rounded-xl border border-line bg-bubble px-4 py-2.5 text-[13px]">
@@ -103,7 +104,7 @@ export function AttentionsPage() {
       {loud.length > 0 && (
         <>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">Aspettano te</h2>
+            <h2 className="text-[12.5px] font-semibold text-muted">Aspettano te</h2>
             <div role="radiogroup" aria-label="Raggruppa" className="flex rounded-full bg-hover p-0.5">
               {(['project', 'bot'] as const).map((v) => (
                 <button
@@ -131,7 +132,7 @@ export function AttentionsPage() {
 
       {quiet.length > 0 && (
         <section aria-label="Non disturbano" className="mt-10 border-t border-line pt-4">
-          <h2 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">Non disturbano · {quiet.length}</h2>
+          <h2 className="mb-2 text-[12.5px] font-semibold text-muted">Non disturbano · {quiet.length}</h2>
           <ul className="flex flex-col gap-2 opacity-80">
             {quiet.map((a) => (
               <Card key={a.id} a={a} />

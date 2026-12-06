@@ -16,7 +16,7 @@ const STEPS = ['Inizio', 'Nome e aspetto', 'Piattaforma', 'Permessi e memoria', 
 const CAP_ROWS: { key: keyof Capability; label: string }[] = [
   { key: 'headless', label: 'Turno senza terminale' },
   { key: 'streamJson', label: 'Output strutturato' },
-  { key: 'resume', label: 'Riprende la conversazione' },
+  { key: 'resume', label: 'Riprende la chat' },
   { key: 'mcpPerTurn', label: 'Strumenti Cortex per turno' },
   { key: 'readOnlyTurn', label: 'Turno in sola lettura' },
   { key: 'structuredDenials', label: 'Rifiuti leggibili' },
@@ -128,7 +128,7 @@ export function NewBotSheet() {
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <h3 className="mb-3 text-[13px] font-semibold tracking-wide text-muted uppercase">{STEPS[step]}</h3>
+          <h3 className="mb-3 text-[13px] font-semibold text-muted">{STEPS[step]}</h3>
           {step === 0 && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-2">

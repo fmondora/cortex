@@ -13,6 +13,7 @@ import { BotGlyph, StatusDot } from '../bots/BotIcon'
 import { ThemeMark } from '../themes/marks'
 import { useAppTheme } from '../themes/ThemeProvider'
 import { Settings } from './Settings'
+import { L, T } from '../ui/labels'
 
 /** Le iniziali del quadrato: prima lettera maiuscola + la seconda della prima parola, o le iniziali di due parole. */
 export function initials(name: string): string {
@@ -27,7 +28,7 @@ function RailDivider({ label }: { label: string }) {
   return (
     <div className="mt-3 mb-1 w-full px-3" role="separator" aria-label={label}>
       <div className="h-px bg-line" />
-      <p className="mt-1.5 text-center text-[9.5px] font-semibold tracking-[0.12em] text-muted/80 uppercase" aria-hidden>
+      <p className="mt-1.5 text-center text-[10.5px] font-medium text-muted/80" aria-hidden>
         {label}
       </p>
     </div>
@@ -52,7 +53,7 @@ function RailButton({
   testId?: string
 }) {
   return (
-    <button type="button" title={label} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick} data-testid={testId} className="group relative flex w-full flex-col items-center gap-1 px-1.5 py-1">
+    <button type="button" title={label} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick} data-testid={testId} data-label={short} className="group relative flex w-full flex-col items-center gap-1 px-1.5 py-1">
       <span
         aria-hidden
         className={`absolute top-1/2 left-0 w-1 -translate-y-1/2 rounded-r-full bg-fg transition-[height,opacity] duration-200 ${active ? 'h-7 opacity-100' : 'h-2 opacity-0 group-hover:opacity-40'}`}
@@ -177,6 +178,7 @@ function RailBots() {
             key={v.config.id}
             type="button"
             data-testid="bot-tile"
+            data-label={v.config.name}
             title={`${v.config.name} · ${stateLabel(v)}`}
             aria-label={`${v.config.name} · ${stateLabel(v)}`}
             aria-current={here ? 'page' : undefined}
@@ -199,20 +201,24 @@ function RailBots() {
         data-testid="all-bots"
         onClick={() => select({ kind: 'bots' })}
         aria-current={selection.kind === 'bots' ? 'page' : undefined}
-        title={`Tutti i bot (${total})`}
+        title={T.allBotsCount(total)}
+        aria-label={T.allBotsCount(total)}
+        data-label={L.allBots}
         className={`flex w-full flex-col items-center gap-1 px-1.5 py-1 ${selection.kind === 'bots' ? 'text-fg' : 'text-muted hover:text-fg'}`}
       >
         <span className={`grid size-10 place-items-center rounded-full ${selection.kind === 'bots' ? 'bg-active' : 'bg-hover'}`}>
           <LayoutGrid className="size-4" aria-hidden />
         </span>
-        <span className="text-[10.5px] leading-tight">Tutti ({total})</span>
+        <span aria-hidden className="text-[10.5px] leading-tight">
+          {L.allBotsShort} ({total})
+        </span>
       </button>
       <button
         type="button"
         onClick={() => setNewOpen(true)}
         disabled={!writable}
-        title={writable ? 'Nuovo bot' : 'Sola lettura'}
-        aria-label="Nuovo bot"
+        title={writable ? L.newBot : 'Sola lettura'}
+        aria-label={L.newBot}
         className="mt-1 grid size-10 place-items-center rounded-full border border-dashed border-line text-muted transition-colors duration-150 hover:border-fg/40 hover:text-fg disabled:opacity-40"
       >
         <Plus className="size-4" aria-hidden />
@@ -239,7 +245,7 @@ export function Rail() {
   const running = useAttention((s) => s.running.length)
 
   return (
-    <aside aria-label="Navigazione" className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
+    <aside aria-label={L.navigation} className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
       <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-4 pb-3">
         {app.look !== 'cortex' && (
           <div className="mb-2 grid h-8 place-items-center" title={app.look === 'teamsystem' ? 'Tema TeamSystem' : 'Tema SacredSpace'}>
@@ -247,8 +253,8 @@ export function Rail() {
           </div>
         )}
         <RailButton
-          label={loud === 0 ? 'Attenzioni: nessuna' : `Attenzioni: ${loud}${urgent ? `, ${urgent} urgent${urgent === 1 ? 'e' : 'i'}` : ''}`}
-          short="Attenzioni"
+          label={T.attentionAria(loud, urgent)}
+          short={L.attention}
           active={selection.kind === 'attention'}
           onClick={() => select({ kind: 'attention' })}
           badge={loud > 0 && <Count n={loud} strong={urgent > 0} testId="attention-badge" />}
@@ -256,8 +262,8 @@ export function Rail() {
           <Bell className="size-[18px]" aria-hidden />
         </RailButton>
         <RailButton
-          label={running === 0 ? 'Niente in esecuzione' : `In esecuzione: ${running}`}
-          short="In corso"
+          label={T.runningAria(running)}
+          short={L.running}
           active={selection.kind === 'running'}
           onClick={() => select({ kind: 'running' })}
           badge={running > 0 && <Count n={running} testId="running-badge" />}
@@ -265,7 +271,7 @@ export function Rail() {
           <Activity className="size-[18px]" aria-hidden />
         </RailButton>
 
-        <RailDivider label="Progetti" />
+        <RailDivider label={L.projects} />
         {projects.map((p) => {
           const here = selection.kind === 'project' && selection.id === p.id
           return (
@@ -303,14 +309,14 @@ export function Rail() {
           type="button"
           onClick={() => void addProject()}
           disabled={!writable}
-          title={writable ? 'Aggiungi progetto' : 'Sola lettura'}
-          aria-label="Aggiungi progetto"
+          title={writable ? L.addProject : 'Sola lettura'}
+          aria-label={L.addProject}
           className="mt-1 grid size-10 place-items-center rounded-2xl border border-dashed border-line text-muted transition-colors duration-150 hover:border-fg/40 hover:text-fg disabled:opacity-40"
         >
           <Plus className="size-4" aria-hidden />
         </button>
 
-        <RailDivider label="Bot" />
+        <RailDivider label={L.bots} />
         <RailBots />
       </nav>
 
@@ -331,13 +337,13 @@ export function Rail() {
           onClick={() => setSettingsOpen(!settingsOpen)}
           aria-expanded={settingsOpen}
           aria-haspopup="dialog"
-          title="Impostazioni"
+          title={L.settings}
           className={`flex w-full flex-col items-center gap-1 px-1.5 py-1 transition-colors duration-150 ${settingsOpen ? 'text-fg' : 'text-muted hover:text-fg'}`}
         >
           <span className={`grid size-10 place-items-center rounded-2xl ${settingsOpen ? 'bg-active' : 'hover:bg-hover'}`}>
             <SettingsIcon className="size-[18px]" aria-hidden />
           </span>
-          <span className="text-[10.5px] leading-tight">Impostazioni</span>
+          <span className="text-[10.5px] leading-tight">{L.settings}</span>
         </button>
       </div>
       {settingsOpen && <Settings />}

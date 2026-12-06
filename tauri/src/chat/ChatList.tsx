@@ -5,11 +5,13 @@ import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
 import type { ChatSummary } from '../ipc/types'
 import { useApp } from '../state/store'
 import { splitChats, useChats } from '../state/chats'
+import { chatTitle, L, T } from '../ui/labels'
 
 function Row({ projectId, chat, current, active, writable }: { projectId: string; chat: ChatSummary; current: boolean; active: boolean; writable: boolean }) {
   const [menu, setMenu] = useState(false)
   const [editing, setEditing] = useState(false)
-  const [title, setTitle] = useState(chat.title)
+  const shown = chatTitle(chat.title)
+  const [title, setTitle] = useState(shown)
   const box = useRef<HTMLLIElement>(null)
   const s = useChats.getState()
 
@@ -23,8 +25,8 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
   const commit = () => {
     setEditing(false)
     const t = title.trim()
-    if (t && t !== chat.title) void s.rename(projectId, chat.id, t)
-    else setTitle(chat.title)
+    if (t && t !== shown) void s.rename(projectId, chat.id, t)
+    else setTitle(shown)
   }
 
   return (
@@ -39,7 +41,7 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit()
             if (e.key === 'Escape') {
-              setTitle(chat.title)
+              setTitle(shown)
               setEditing(false)
             }
           }}
@@ -53,13 +55,13 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
           className={`flex w-full items-center gap-2 rounded-lg py-1.5 pr-8 pl-2.5 text-left text-[13px] transition-colors duration-150 ${current ? 'bg-active text-fg' : 'text-fg/85 hover:bg-hover'}`}
         >
           {active && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" data-testid="answering" aria-label="sta rispondendo" />}
-          <span className="truncate">{chat.title}</span>
+          <span className="truncate">{shown}</span>
         </button>
       )}
       {!editing && writable && (
         <button
           type="button"
-          aria-label={`Azioni per ${chat.title}`}
+          aria-label={`Azioni per ${shown}`}
           aria-haspopup="menu"
           aria-expanded={menu}
           onClick={() => setMenu(!menu)}
@@ -129,27 +131,28 @@ export function ChatList({ projectId }: { projectId: string }) {
       <button
         type="button"
         disabled={!writable}
-        title={writable ? 'Nuova chat' : 'Sola lettura'}
+        title={writable ? L.newChat : 'Sola lettura'}
+        data-nav
         onClick={() => void useChats.getState().newChat(projectId)}
         className="mb-2 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-45"
       >
         <Plus className="size-3.5" aria-hidden />
-        Nuova chat
+        {L.newChat}
       </button>
       {index?.loaded && recent.length === 0 && archived.length === 0 && <p className="px-2.5 text-[13px] leading-5 text-muted">Nessuna chat in questo progetto.</p>}
-      <ul aria-label="Chat recenti" className="space-y-0.5">
+      <ul aria-label={L.recentChats} className="space-y-0.5">
         {recent.map((c) => (
           <Row key={c.id} projectId={projectId} chat={c} current={c.id === current} active={!!turns[c.id]} writable={writable} />
         ))}
       </ul>
       {archived.length > 0 && (
         <div className="mt-3">
-          <button type="button" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)} className="flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-semibold tracking-[0.06em] text-muted uppercase hover:text-fg">
+          <button type="button" data-nav aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)} className="flex items-center gap-1 px-2.5 py-1 text-[12.5px] font-semibold text-muted hover:text-fg">
             <ChevronRight className={`size-3 transition-transform duration-150 ${showArchived ? 'rotate-90' : ''}`} aria-hidden />
-            Archiviate ({archived.length})
+            {T.archivedCount(archived.length)}
           </button>
           {showArchived && (
-            <ul aria-label="Chat archiviate" className="mt-0.5 space-y-0.5">
+            <ul aria-label={L.archivedChats} className="mt-0.5 space-y-0.5">
               {archived.map((c) => (
                 <Row key={c.id} projectId={projectId} chat={c} current={c.id === current} active={false} writable={writable} />
               ))}

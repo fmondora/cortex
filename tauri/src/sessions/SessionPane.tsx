@@ -139,10 +139,10 @@ export function SessionPane({ project, view }: { project: Project; view: Session
           </p>
         )}
 
-        <h2 className="mt-6 mb-2 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">Passi</h2>
+        <h2 className="mt-6 mb-2 text-[12.5px] font-semibold text-muted">Passi</h2>
         <Log text={log} />
 
-        <h2 className="mt-6 mb-2 flex items-baseline gap-2 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">
+        <h2 className="mt-6 mb-2 flex items-baseline gap-2 text-[12.5px] font-semibold text-muted">
           Modifiche
           <span className="font-normal tracking-normal normal-case" data-testid="diff-summary">
             {diff?.text ?? view.diffText ?? ''}

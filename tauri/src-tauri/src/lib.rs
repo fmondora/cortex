@@ -1786,6 +1786,7 @@ fn smoke_t9_report(
             "inventoryAgent",
             "nodeOrigin",
             "noRemoteText",
+            "noRepeats",
         ]
         .iter()
         .all(|k| b(k));

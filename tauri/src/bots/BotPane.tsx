@@ -1,4 +1,4 @@
-// Il riquadro del bot: Chat · File · Impostazioni. La chat è quella dei progetti sulla cartella del
+// Il riquadro del bot: Chat · File · Agenti · Impostazioni (l'ordine del progetto, senza Terminale). La chat è quella dei progetti sulla cartella del
 // bot; sopra, la proposta di regola nata da «d'ora in poi …» (diff, Applica/Scarta). Impostazioni:
 // modulo su bot.json e file grezzo, SOUL con Cronologia e Ripristina, MEMORY con le voci in attesa
 // (Approva/Scarta) o scritte da sole (Annulla), e le azioni Pausa/Duplica/Archivia/Elimina.
@@ -12,18 +12,13 @@ import { SideSplit } from '../files/SideSplit'
 import { useApp } from '../state/store'
 import { useBots } from '../state/bots'
 import { useFiles } from '../state/files'
-import { useWork, type Pane } from '../state/work'
+import { useWork } from '../state/work'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { botPlace, MODE_HELP, MODE_LABEL, supportsMode } from './model'
 import { ScheduleEditor } from './NewBotSheet'
 import { AgenticPane } from '../agentic/AgenticPane'
+import { BOT_PANE_TABS, L } from '../ui/labels'
 
-const PANES: { value: Pane; label: string }[] = [
-  { value: 'chat', label: 'Chat' },
-  { value: 'files', label: 'File' },
-  { value: 'agents', label: 'Agenti' },
-  { value: 'settings', label: 'Impostazioni' },
-]
 
 const input = 'w-full rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[13.5px] outline-none focus:border-fg/40'
 const pill = 'rounded-full border border-line px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40'
@@ -461,7 +456,7 @@ function Actions({ v }: { v: BotView }) {
 function BotSettings({ v }: { v: BotView }) {
   return (
     <div className="mx-auto w-full max-w-[var(--read)] px-10 py-8">
-      <h1 className="text-[22px] font-semibold tracking-tight">Impostazioni di {v.config.name}</h1>
+      <h1 className="text-[22px] font-semibold tracking-tight">{v.config.name}</h1>
       <p className="mt-1 mb-5 font-mono text-[12px] break-all text-muted">{v.path}</p>
       <Actions v={v} />
       <Section title="bot.json">
@@ -489,8 +484,8 @@ export function BotPane({ v }: { v: BotView }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex justify-center pt-2.5">
-        <div role="tablist" aria-label="Riquadro del bot" className="flex rounded-full bg-hover p-0.5">
-          {PANES.map((t) => (
+        <div role="tablist" aria-label={L.botPane} className="flex rounded-full bg-hover p-0.5">
+          {BOT_PANE_TABS.map((t) => (
             <button
               key={t.value}
               type="button"

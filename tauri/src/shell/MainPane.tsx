@@ -21,6 +21,7 @@ import { AllBots } from '../bots/AllBots'
 import { BotPane } from '../bots/BotPane'
 import { useBot } from '../state/bots'
 import { AgenticPane } from '../agentic/AgenticPane'
+import { L, PROJECT_PANE_TABS, type Tab } from '../ui/labels'
 
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -52,13 +53,6 @@ function Warnings() {
 // xterm (e WebGL) solo quando serve: l'avvio resta leggero.
 const TerminalPane = lazy(() => import('../terminal/TerminalPane').then((m) => ({ default: m.TerminalPane })))
 
-const PANES: { value: Pane; label: string }[] = [
-  { value: 'chat', label: 'Chat' },
-  { value: 'terminal', label: 'Terminale' },
-  { value: 'files', label: 'File' },
-  { value: 'agents', label: 'Agenti' },
-]
-
 /** La chat, con il file affiancato se ce n'è uno. */
 function ChatWithSide({ project }: { project: Project }) {
   const side = useFiles((s) => s.side[project.id] ?? null)
@@ -66,17 +60,19 @@ function ChatWithSide({ project }: { project: Project }) {
   return <SideSplit left={<ChatPane project={project} />} right={side ? <FileView key={side} project={project} path={side} embedded /> : null} />
 }
 
-/** Chat · Terminale · File (e la Sessione aperta): la scheda scelta resta per progetto. */
+/** Chat · Terminale · File · Agenti (e la Sessione aperta): la scheda scelta resta per progetto. Il
+ *  tab della Sessione si chiama sempre «Sessione»: il titolo sotto è quello della Sessione o «Nuova
+ *  sessione», mai di nuovo il nome del tab. */
 function ProjectPane({ project }: { project: Project }) {
   const pid = project.id
   const pane = useWork((s) => s.pane[pid] ?? 'chat')
   const sessionId = useWork((s) => s.currentSession[pid] ?? null)
   const view = useWork((s) => (sessionId ? s.sessions[pid]?.sessions.find((v) => v.session.id === sessionId) : undefined))
-  const tabs = pane === 'session' ? [...PANES, { value: 'session' as Pane, label: view ? 'Sessione' : 'Nuova sessione' }] : PANES
+  const tabs: Tab[] = pane === 'session' ? [...PROJECT_PANE_TABS, { value: 'session' as Pane, label: L.session }] : PROJECT_PANE_TABS
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex justify-center pt-2.5">
-        <div role="tablist" aria-label="Riquadro del progetto" className="flex rounded-full bg-hover p-0.5">
+        <div role="tablist" aria-label={L.projectPane} className="flex rounded-full bg-hover p-0.5">
           {tabs.map((t) => (
             <button
               key={t.value}
@@ -129,7 +125,7 @@ export function MainPane() {
     body = bot ? (
       <BotPane key={bot.config.id} v={bot} />
     ) : (
-      <Empty title="Bot non trovato">
+      <Empty title={L.botNotFound}>
         <p>Forse è stato eliminato o archiviato. Lo trovi in «Tutti i bot».</p>
       </Empty>
     )
@@ -141,7 +137,7 @@ export function MainPane() {
     body = <ProjectPane project={project} />
   } else if (count === 0) {
     body = (
-      <Empty title="Nessun progetto, ancora">
+      <Empty title={L.noProjects}>
         <p>
           Cortex Tauri legge i progetti dell'app Swift da <span className="font-mono text-[13px] break-all">{dataPath}/projects.json</span>. Qui non ce ne sono.
         </p>
@@ -150,7 +146,7 @@ export function MainPane() {
     )
   } else {
     body = (
-      <Empty title="Scegli un progetto">
+      <Empty title={L.pickProject}>
         <p>Dalla barra a sinistra.</p>
       </Empty>
     )

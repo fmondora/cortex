@@ -1,5 +1,5 @@
-// Barra 2 del bot: gli stessi componenti del progetto (File, Chat) sulla cartella del bot, «Agenti»
-// del bot (giri, coda, registro, compiti), Progetti abilitati, Impostazioni bot, Tema. E la sezione
+// Barra 2 del bot: gli stessi tab del progetto (Chat · File · Agenti) sulla cartella del bot, con in
+// Agenti i giri, il registro e i compiti; poi Progetti abilitati, Impostazioni, Tema. E la sezione
 // Bot nella barra 2 del progetto, con le stesse spunte e la riga della coda.
 
 import { useEffect, useState } from 'react'
@@ -17,15 +17,11 @@ import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { botPlace, MODE_LABEL, stateLabel } from './model'
 import { BotGlyph } from './BotIcon'
 import { AgenticSide } from '../agentic/AgenticSide'
+import { L, SIDEBAR_TABS, T } from '../ui/labels'
 
-type Tab = 'files' | 'agents' | 'chat'
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'files', label: 'File' },
-  { value: 'agents', label: 'Agenti' },
-  { value: 'chat', label: 'Chat' },
-]
+type Tab = (typeof SIDEBAR_TABS)[number]['value']
 
-const heading = 'mb-1.5 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase'
+export const heading = 'mb-1.5 text-[12.5px] font-semibold text-muted'
 const pill = 'inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 text-[12px] hover:bg-hover disabled:opacity-40'
 
 /** Giri, registro, compiti e proposte del bot. */
@@ -65,7 +61,7 @@ function BotWork({ v, place }: { v: BotView; place: Project }) {
   return (
     <div className="space-y-5 text-[13px]">
       <section>
-        <h3 className={heading}>Ora</h3>
+        <h3 className={heading}>{L.now}</h3>
         <p className="text-muted">
           {stateLabel(v)} · {MODE_LABEL[v.config.permissionMode]}
         </p>
@@ -84,7 +80,7 @@ function BotWork({ v, place }: { v: BotView; place: Project }) {
       </section>
       {pending.length > 0 && (
         <section>
-          <h3 className={heading}>Proposte in attesa · {pending.length}</h3>
+          <h3 className={heading}>{T.proposalsCount(pending.length)}</h3>
           <ul className="space-y-1">
             {pending.map((p) => (
               <li key={p.id} className="text-[12.5px] leading-5">
@@ -97,7 +93,7 @@ function BotWork({ v, place }: { v: BotView; place: Project }) {
         </section>
       )}
       <section>
-        <h3 className={heading}>Compiti</h3>
+        <h3 className={heading}>{L.tasks}</h3>
         {tasks.received.length + tasks.sent.length === 0 && <p className="text-muted">Nessuno.</p>}
         <ul className="space-y-1">
           {[...tasks.received.map((t) => ({ t, dir: 'da fare' })), ...tasks.sent.map((t) => ({ t, dir: 'passato' }))].slice(0, 12).map(({ t, dir }) => (
@@ -123,7 +119,7 @@ function BotWork({ v, place }: { v: BotView; place: Project }) {
         </form>
       </section>
       <section>
-        <h3 className={heading}>Registro</h3>
+        <h3 className={heading}>{L.log}</h3>
         {logs.length === 0 && <p className="text-muted">Ancora nessun giro.</p>}
         <ul>
           {logs.slice(0, 15).map((l) => (
@@ -147,7 +143,7 @@ function EnabledProjects({ v }: { v: BotView }) {
   const on = (pid: string) => v.config.enabledProjects.some((x) => x.toUpperCase() === pid.toUpperCase())
   return (
     <section className="px-3 pb-2">
-      <h3 className={`${heading} px-2`}>Progetti abilitati</h3>
+      <h3 className={`${heading} px-2`}>{L.enabledProjects}</h3>
       {projects.length === 0 && <p className="px-2 text-[12.5px] text-muted">Nessun progetto.</p>}
       {projects.map((p) => (
         <label key={p.id} className="flex items-center gap-2 rounded-lg px-2 py-0.5 text-[13px] hover:bg-hover">
@@ -169,7 +165,7 @@ function BotThemeRow({ v }: { v: BotView }) {
   return (
     <label className="relative flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] hover:bg-hover" title="Il tema del bot: vale per il riquadro e per questa barra.">
       <Palette className="size-3.5 text-muted" aria-hidden />
-      <span className="flex-1 text-muted">Tema</span>
+      <span className="flex-1 text-muted">{L.theme}</span>
       <span className="flex items-center gap-1.5 text-fg">
         {r.look !== 'cortex' && <ThemeMark r={r} size={12} className="size-3" />}
         {id ? themeName(id, themes) : "Come l'app"}
@@ -207,7 +203,7 @@ export function BotSidebar({ v, open }: { v: BotView; open: boolean }) {
       {...themeAttrs(r)}
       className={`shrink-0 overflow-hidden border-line bg-side transition-[width] duration-200 ease-out ${open ? 'w-[280px] border-r' : 'w-0'}`}
     >
-      <aside aria-label="Barra del bot" className="flex h-full w-[280px] flex-col">
+      <aside aria-label={L.botBar} className="flex h-full w-[280px] flex-col">
         <div className="flex items-center gap-3 px-5 pt-5 pb-3">
           <BotGlyph symbol={v.config.symbol} color={v.config.color} size={34} />
           <div className="min-w-0">
@@ -216,8 +212,8 @@ export function BotSidebar({ v, open }: { v: BotView; open: boolean }) {
           </div>
         </div>
         <div className="px-4 pb-2">
-          <div role="tablist" aria-label="Sezione del bot" className="flex rounded-full bg-hover p-0.5">
-            {TABS.map((t) => (
+          <div role="tablist" aria-label={L.botSections} className="flex rounded-full bg-hover p-0.5">
+            {SIDEBAR_TABS.map((t) => (
               <button
                 key={t.value}
                 type="button"
@@ -243,7 +239,7 @@ export function BotSidebar({ v, open }: { v: BotView; open: boolean }) {
             <div>
               <div className="mb-2 flex items-center gap-1">
                 <button type="button" onClick={openQuickOpen} className="flex flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-fg">
-                  Apri veloce <kbd className="rounded bg-hover px-1 font-sans text-[11px]">⌘P</kbd>
+                  <span data-nav>{L.quickOpen}</span> <kbd className="rounded bg-hover px-1 font-sans text-[11px]">⌘P</kbd>
                 </button>
                 <NewNoteMenu project={place} compact />
               </div>
@@ -257,10 +253,11 @@ export function BotSidebar({ v, open }: { v: BotView; open: boolean }) {
         <div className="border-t border-line px-2 pt-2 pb-3">
           <button
             type="button"
+            data-nav
             onClick={() => useWork.getState().setPane(place.id, 'settings')}
             className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-muted hover:bg-hover hover:text-fg"
           >
-            <Settings2 className="size-3.5" aria-hidden /> Impostazioni bot
+            <Settings2 className="size-3.5" aria-hidden /> {L.settings}
           </button>
           <BotThemeRow v={v} />
         </div>
@@ -283,8 +280,8 @@ export function ProjectBots({ project }: { project: Project }) {
   const live = bots.filter((b) => !b.config.archived)
   const on = (v: BotView) => v.config.enabledProjects.some((x) => x.toUpperCase() === project.id.toUpperCase())
   return (
-    <section className="px-3 pb-2" aria-label="Bot del progetto">
-      <h3 className={`${heading} px-2`}>Bot</h3>
+    <section className="px-3 pb-2" aria-label={L.projectBots}>
+      <h3 className={`${heading} px-2`}>{L.bots}</h3>
       {live.length === 0 && <p className="px-2 text-[12.5px] text-muted">Nessun bot.</p>}
       {live.map((v) => (
         <div key={v.config.id} className="flex items-center gap-2 rounded-lg px-2 py-0.5 text-[13px] hover:bg-hover">

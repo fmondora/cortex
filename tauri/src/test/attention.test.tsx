@@ -139,7 +139,7 @@ describe('pagina Attenzioni e barra', () => {
     // Aprire non la risolve: la risolve la chat a schermo (set_focus).
     expect(be.api.resolveAttention).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: /^In esecuzione/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^In corso: 1$/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Ferma Claude Code · Pagina' }))
     expect(be.api.stopRunning).toHaveBeenCalledWith('session:S9')
   })

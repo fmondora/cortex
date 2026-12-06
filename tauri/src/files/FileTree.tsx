@@ -7,6 +7,7 @@ import { Fragment, memo, useEffect, useMemo, useRef, useState, type KeyboardEven
 import { ChevronRight, Clock, File, FileCode, Folder, FolderOpen, Image as ImageIcon, NotebookText, Search, X } from 'lucide-react'
 import type { TreeNode } from '../ipc/types'
 import { useFiles } from '../state/files'
+import { L, T } from '../ui/labels'
 import { ancestors, collectNotes, dirKey, fileIndex, filterTree, fmtBytes, SMART, SMART_OPEN_LIMIT, visibleRows, type Row } from './tree'
 
 const EMPTY: TreeNode[] = []
@@ -32,24 +33,17 @@ function Mark({ text, q }: { text: string; q: string }) {
   )
 }
 
-/** Briciole: progetto / cartella / … / file. Le cartelle riportano all'albero aperto lì. */
+/** Briciole: progetto / cartella / … / file. Le cartelle riportano all'albero aperto lì. Partono dal
+ *  livello sotto il tab File: la cartella del progetto, senza un «file» che ripeta il tab. */
 export function Breadcrumb({ projectId, projectName, path, isFile }: { projectId: string; projectName: string; path: string | null; isFile: boolean }) {
   const browse = useFiles((s) => s.browse)
   const parts = path ? path.split('/') : []
   const crumb = 'shrink-0 rounded-md px-1 transition-colors duration-150 hover:bg-hover hover:text-fg'
   return (
-    <nav aria-label="Percorso" className="flex min-w-0 items-center text-[13.5px] text-muted">
-      <button type="button" className={crumb} onClick={() => browse(projectId, null)}>
+    <nav aria-label={L.path} className="flex min-w-0 items-center text-[13.5px] text-muted">
+      <button type="button" data-crumb aria-current={parts.length === 0 ? 'page' : undefined} className={`${crumb} ${parts.length === 0 ? 'text-fg' : ''}`} onClick={() => browse(projectId, null)}>
         {projectName}
       </button>
-      {parts.length === 0 && (
-        <>
-          <span className="px-0.5 opacity-60">/</span>
-          <span aria-current="page" className="px-1 text-fg">
-            file
-          </span>
-        </>
-      )}
       {parts.map((p, i) => {
         const sub = parts.slice(0, i + 1).join('/')
         const last = i === parts.length - 1
@@ -57,11 +51,11 @@ export function Breadcrumb({ projectId, projectName, path, isFile }: { projectId
           <Fragment key={sub}>
             <span className="px-0.5 opacity-60">/</span>
             {last && isFile ? (
-              <span aria-current="page" className="min-w-0 truncate px-1 text-fg">
+              <span data-crumb aria-current="page" className="min-w-0 truncate px-1 text-fg">
                 {p}
               </span>
             ) : (
-              <button type="button" className={crumb} onClick={() => browse(projectId, sub)}>
+              <button type="button" data-crumb className={crumb} onClick={() => browse(projectId, sub)}>
                 {p}
               </button>
             )}
@@ -408,7 +402,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
         </p>
       )}
 
-      <div role="tree" aria-label={`File di ${projectName}`} onKeyDown={onTreeKey} className={compact ? 'mt-3' : 'mt-6 -mx-2'}>
+      <div role="tree" aria-label={T.filesOf(projectName)} onKeyDown={onTreeKey} className={compact ? 'mt-3' : 'mt-6 -mx-2'}>
         {error ? (
           <p role="alert" className="px-3 py-6 text-[13.5px] text-muted">
             {error}

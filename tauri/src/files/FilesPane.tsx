@@ -118,7 +118,7 @@ export function NewNoteMenu({ project, compact }: { project: Project; compact?: 
       {open && (
         <div role="menu" aria-label="Template" className="palette-enter absolute top-full right-0 z-30 mt-1.5 w-72 rounded-2xl border border-line bg-panel p-1.5 shadow-lg">
           {mine.map(item)}
-          {rest.length > 0 && <p className="px-3 pt-2 pb-1 text-[11.5px] tracking-wide text-muted uppercase">Altri temi</p>}
+          {rest.length > 0 && <p className="px-3 pt-2 pb-1 text-[12.5px] text-muted">Altri temi</p>}
           {rest.map(item)}
         </div>
       )}
@@ -371,8 +371,8 @@ export function FilesPane({ project }: { project: Project }) {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[760px] px-8 pt-8 pb-24">
-          <div className="flex items-baseline justify-between gap-4">
-            <h1 className="text-[28px] font-semibold tracking-tight">File</h1>
+          {/* Il tab è già «File»: niente titolo che lo ripeta, la cartella è nelle briciole. */}
+          <div className="flex items-baseline justify-end gap-4">
             {tree && (
               <span className="text-[13px] text-muted tabular-nums" data-testid="files-count">
                 {tree.files} file · {tree.notes} note

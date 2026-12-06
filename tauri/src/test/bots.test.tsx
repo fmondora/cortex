@@ -184,10 +184,14 @@ describe('bot: interfaccia', () => {
     await waitFor(() => expect(screen.queryByTestId('soul-proposal')).toBeNull())
   })
 
-  it('Impostazioni bot: modulo su bot.json, Cronologia SOUL con Ripristina, Elimina nel Cestino', async () => {
+  it('Impostazioni del bot: modulo su bot.json, Cronologia SOUL con Ripristina, Elimina nel Cestino', async () => {
     const back = await start([makeBot(1, { name: 'Formale', pinned: true })])
     fireEvent.click(screen.getByTestId('bot-tile'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Impostazioni bot' }))
+    // Nella barra del bot la voce si chiama «Impostazioni», non «Impostazioni bot»: il contesto basta.
+    expect(screen.queryByRole('button', { name: 'Impostazioni bot' })).toBeNull()
+    fireEvent.click(await within(screen.getByTestId('sidebar2')).findByRole('button', { name: 'Impostazioni' }))
+    expect(within(screen.getByRole('tablist', { name: 'Riquadro del bot' })).getByRole('tab', { name: 'Impostazioni' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { level: 1, name: 'Formale' })).toBeInTheDocument()
     const form = await screen.findByRole('form', { name: 'Impostazioni del bot' })
     fireEvent.change(within(form).getByLabelText('Modalità di permesso'), { target: { value: 'acceptEdits' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Salva' }))

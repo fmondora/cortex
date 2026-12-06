@@ -30,7 +30,7 @@ export function ReadOnlyBanner() {
       <Lock className="size-3.5 shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1">
         {readonlyMessage(data.readonlyReason)}
-        {sessionOnly && <span className="text-muted"> Le modifiche valgono solo per questa sessione.</span>}
+        {sessionOnly && <span className="text-muted"> Le modifiche valgono solo per questa apertura.</span>}
       </span>
     </div>
   )

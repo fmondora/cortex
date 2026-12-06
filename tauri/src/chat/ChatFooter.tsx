@@ -98,7 +98,7 @@ export function ChatFooter({
       )}
       {open && (
         <div role="menu" className="absolute bottom-7 left-6 z-20 w-[300px] rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
-          <p className="px-2 pt-1 pb-0.5 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">Modalità</p>
+          <p className="px-2 pt-1 pb-0.5 text-[12.5px] font-semibold text-muted">Modalità</p>
           {(['readOnly', 'plan', 'edit'] as ChatMode[]).map((m) => (
             <button key={m} type="button" role="menuitemradio" aria-checked={conv.mode === m} onClick={() => void pick(m)} className="flex w-full flex-col items-start rounded-lg px-2 py-1 text-left hover:bg-hover">
               <span className={conv.mode === m ? 'font-medium' : ''}>{MODE_LABEL[m]}</span>
@@ -124,7 +124,7 @@ export function ChatFooter({
               </div>
             </div>
           )}
-          <p className="px-2 pt-2 pb-0.5 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">Cartella</p>
+          <p className="px-2 pt-2 pb-0.5 text-[12.5px] font-semibold text-muted">Cartella</p>
           {workspaces.map((ws) => (
             <button
               key={ws.sessionID ?? 'main'}

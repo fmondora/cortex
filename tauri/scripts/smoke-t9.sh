@@ -4,7 +4,8 @@
 # di Claude Code finta (`.claude/plugins/installed_plugins.json` + `cache/bottega/revisori/2.1.0`) e,
 # accanto, un `.claude/projects` trappola (raggiunto anche da un link nella cache) che non va mai letto.
 # Dall'interfaccia: la nota con una tabella GFM è una <table> in Live e Lettura (in Sorgente restano i
-# `|`); la mappa elenca l'agente del plugin con «da marketplace bottega · locale», nessun «remoto»;
+# `|`); in Chat, File, Mappa, «Leggi con l'AI» e Nuova sessione nessun tab ha il nome del titolo
+# né un livello ripete il padre (T9 §3); la mappa elenca l'agente del plugin con «da marketplace bottega · locale», nessun «remoto»;
 # «Leggi con l'AI» (risposta del Claude finto) lo usa e la proposta è valida. Rust ricontrolla dal
 # disco (scansione dell'app con la cache del HOME finto, agente eseguibile da un giro); qui, da fuori:
 # un solo turno del finto, in sola lettura, nella cartella del progetto, senza il testo della trappola;
@@ -147,7 +148,7 @@ try:
     r = json.loads(line)
 except Exception:
     print("no rapporto illeggibile"); sys.exit()
-for k in ("noteTableLive", "noteTableRead", "sourcePipes", "mapAgent", "noRemoteBadge", "proposalValid", "inventoryAgent", "nodeOrigin", "noRemoteText", "originMarketplace", "locationLocal", "runnable"):
+for k in ("noteTableLive", "noteTableRead", "sourcePipes", "mapAgent", "noRemoteBadge", "proposalValid", "inventoryAgent", "nodeOrigin", "noRemoteText", "noRepeats", "originMarketplace", "locationLocal", "runnable"):
     if r.get(k) is not True: problems.append(f"{k}={r.get(k)}")
 if os.path.realpath(r.get("pluginsDir", "")) != os.path.realpath(os.path.join(home, ".claude/plugins")):
     problems.append(f"pluginsDir={r.get('pluginsDir')}")

@@ -1,4 +1,5 @@
-// Barra 2, contestuale al progetto: File (T4) · Agenti (T2) · Chat e la riga Tema (modificabile da T1).
+// Barra 2, contestuale al progetto: Chat · File · Agenti (l'ordine del riquadro, senza Terminale), la
+// sezione Bot e la riga Tema.
 // Prende il tema del progetto, come il riquadro. ⌘B la chiude e la riapre.
 
 import { useEffect, useState } from 'react'
@@ -14,14 +15,9 @@ import { useThemeFor } from '../themes/ThemeProvider'
 import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { BotSidebar, ProjectBots } from '../bots/BotSidebar'
 import { useBot } from '../state/bots'
+import { L, SIDEBAR_TABS } from '../ui/labels'
 
-type Tab = 'files' | 'agents' | 'chat'
-
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'files', label: 'File' },
-  { value: 'agents', label: 'Agenti' },
-  { value: 'chat', label: 'Chat' },
-]
+type Tab = (typeof SIDEBAR_TABS)[number]['value']
 
 /** File nella barra 2: albero compatto, «Apri veloce» e «Nuova nota». Un clic apre nel riquadro. */
 function FilesSection({ project }: { project: Project }) {
@@ -30,7 +26,7 @@ function FilesSection({ project }: { project: Project }) {
     <div>
       <div className="mb-2 flex items-center gap-1">
         <button type="button" onClick={openQuickOpen} className="flex flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-fg">
-          Apri veloce <kbd className="rounded bg-hover px-1 font-sans text-[11px]">⌘P</kbd>
+          <span data-nav>{L.quickOpen}</span> <kbd className="rounded bg-hover px-1 font-sans text-[11px]">⌘P</kbd>
         </button>
         <NewNoteMenu project={project} compact />
       </div>
@@ -54,7 +50,7 @@ function ThemeRow({ project }: { project: Project }) {
       title={unavailable ? 'Tema non disponibile (sconosciuto o non valido): si usa quello dell’app.' : 'Il tema del progetto: vale per il riquadro e per questa barra.'}
     >
       <Palette className="size-3.5 text-muted" aria-hidden />
-      <span className="flex-1 text-muted">Tema</span>
+      <span className="flex-1 text-muted">{L.theme}</span>
       <span className="flex items-center gap-1.5 text-fg" data-testid="project-theme">
         {r.look !== 'cortex' && <ThemeMark r={r} size={12} className="size-3" />}
         {label}
@@ -100,7 +96,7 @@ export function Sidebar2() {
       className={`shrink-0 overflow-hidden border-line bg-side transition-[width] duration-200 ease-out ${open ? 'w-[280px] border-r' : 'w-0'}`}
     >
       {project && (
-        <aside aria-label="Barra del progetto" className={`flex h-full w-[280px] flex-col transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0'}`}>
+        <aside aria-label={L.projectBar} className={`flex h-full w-[280px] flex-col transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0'}`}>
           <div className="px-5 pt-5 pb-3">
             <h2 className="flex min-w-0 items-center gap-2 text-[16px] font-semibold tracking-tight">
               {r.look !== 'cortex' && <ThemeMark r={r} size={14} className={r.look === 'teamsystem' ? 'h-4 w-auto shrink-0 text-accent' : 'shrink-0'} />}
@@ -109,8 +105,8 @@ export function Sidebar2() {
             <p className="truncate text-[12.5px] text-muted">{project.missing ? 'cartella mancante' : 'progetto'}</p>
           </div>
           <div className="px-4 pb-2">
-            <div role="tablist" aria-label="Sezione del progetto" className="flex rounded-full bg-hover p-0.5">
-              {TABS.map((t) => (
+            <div role="tablist" aria-label={L.projectSections} className="flex rounded-full bg-hover p-0.5">
+              {SIDEBAR_TABS.map((t) => (
                 <button
                   key={t.value}
                   type="button"

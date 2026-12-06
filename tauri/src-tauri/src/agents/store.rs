@@ -468,7 +468,7 @@ impl AgentStore {
     ) -> Result<AgentCommand, String> {
         let provider = self.provider(kind);
         if continuing && !provider.can_continue() {
-            return Err(format!("{} non ha argomenti per continuare la conversazione: impostali in Impostazioni › Agenti.", provider.name));
+            return Err(format!("{} non ha argomenti per continuare la Sessione: impostali in Impostazioni › Agenti.", provider.name));
         }
         let (provider, path, launch) = self.resolved(kind)?;
         // Sui modelli, prima della sostituzione: un prompt che contiene «--yolo» non è un flag.

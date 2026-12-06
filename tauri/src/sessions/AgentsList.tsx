@@ -1,5 +1,5 @@
-// Barra 2 › Agenti: la mappa del sistema agentico (T6), ciò che è in esecuzione, le Sessioni (stato,
-// branch) e i terminali aperti.
+// Barra 2 › Agenti: la Mappa del sistema agentico (T6), «In esecuzione ora», le Sessioni (stato,
+// branch) e i Terminali aperti.
 
 import { useEffect } from 'react'
 import { GitBranch, Plus, SquareTerminal } from 'lucide-react'
@@ -8,12 +8,14 @@ import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { StatusBadge } from './SessionPane'
 import { AgenticSide } from '../agentic/AgenticSide'
+import { heading } from '../bots/BotSidebar'
+import { L } from '../ui/labels'
 
 const NO_SESSIONS: SessionView[] = []
 const NO_TERMINALS: TerminalInfo[] = []
 
 function Heading({ children }: { children: string }) {
-  return <h3 className="mt-4 mb-1.5 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase first:mt-0">{children}</h3>
+  return <h3 className={`${heading} mt-4 first:mt-0`}>{children}</h3>
 }
 
 function TerminalRow({ t, onOpen }: { t: TerminalInfo; onOpen(): void }) {
@@ -70,7 +72,7 @@ export function AgentsList({ project }: { project: Project }) {
   return (
     <div className="text-[13px]">
       <AgenticSide placeId={pid} />
-      <Heading>In esecuzione</Heading>
+      <Heading>{L.runningNow}</Heading>
       {liveTerminals.length + liveSessions.length === 0 ? (
         <p className="px-2 text-[12.5px] text-muted">Niente in esecuzione.</p>
       ) : (
@@ -84,13 +86,13 @@ export function AgentsList({ project }: { project: Project }) {
         </ul>
       )}
 
-      <Heading>Sessioni</Heading>
+      <Heading>{L.sessions}</Heading>
       {warning && <p className="mb-1 px-2 text-[12px] text-muted">{warning}</p>}
       {!repository ? (
         <p className="px-2 text-[12.5px] text-muted">Il progetto non è un repository git.</p>
       ) : (
         <>
-          <ul aria-label="Sessioni">
+          <ul aria-label={L.sessions}>
             {open.map((v) => (
               <SessionRow key={v.session.id} v={v} onOpen={() => w.openSession(pid, v.session.id)} />
             ))}
@@ -101,6 +103,7 @@ export function AgentsList({ project }: { project: Project }) {
           {sessions.length === 0 && <p className="px-2 text-[12.5px] text-muted">Nessuna sessione.</p>}
           <button
             type="button"
+            data-nav
             disabled={!writable || project.missing}
             onClick={() => {
               useWork.setState({ currentSession: { ...useWork.getState().currentSession, [pid]: null } })
@@ -109,13 +112,13 @@ export function AgentsList({ project }: { project: Project }) {
             className="mt-1 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-40"
           >
             <Plus className="size-3.5" aria-hidden />
-            Nuova sessione
+            {L.newSession}
           </button>
         </>
       )}
 
-      <Heading>Terminali</Heading>
-      <ul aria-label="Terminali aperti">
+      <Heading>{L.terminals}</Heading>
+      <ul aria-label={L.openTerminals}>
         {terminals.map((t) => (
           <TerminalRow key={t.terminal.id} t={t} onOpen={() => w.selectTerminal(pid, t.terminal.id)} />
         ))}
@@ -123,12 +126,13 @@ export function AgentsList({ project }: { project: Project }) {
       {terminals.length === 0 && <p className="px-2 text-[12.5px] text-muted">Nessun terminale.</p>}
       <button
         type="button"
+        data-nav
         disabled={!writable || project.missing}
         onClick={() => w.newTerminal(pid, 'shell')}
         className="mt-1 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-40"
       >
         <Plus className="size-3.5" aria-hidden />
-        Nuovo terminale
+        {L.newTerminal}
       </button>
     </div>
   )

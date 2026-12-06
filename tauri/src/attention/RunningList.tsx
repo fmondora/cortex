@@ -9,6 +9,7 @@ import { useApp } from '../state/store'
 import { elapsed, RUNNING_KIND_LABEL, starterLabel } from './model'
 import { openSource } from './navigate'
 import { useBotList } from '../state/bots'
+import { L } from '../ui/labels'
 
 /** Un orologio che batte ogni secondo, solo finché la lista è a schermo. */
 function useNow(active: boolean) {
@@ -56,8 +57,8 @@ export function RunningList({ compact = false, filter, emptyText }: { compact?: 
   const now = useNow(running.length > 0)
   if (running.length === 0) return compact ? null : <p className="text-[14px] text-muted">{emptyText ?? 'Niente in esecuzione adesso.'}</p>
   return (
-    <section aria-label="In esecuzione ora">
-      {compact && <h2 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">In esecuzione ora · {running.length}</h2>}
+    <section aria-label={L.runningNow}>
+      {compact && <h2 className="mb-2 text-[12.5px] font-semibold text-muted">{L.runningNow} · {running.length}</h2>}
       <ul className="flex flex-col gap-1.5">
         {running.map((r) => (
           <Row key={r.id} item={r} now={now} />
@@ -72,7 +73,7 @@ export function RunningPage() {
   const n = useAttention((s) => s.running.length)
   return (
     <div className="mx-auto w-full max-w-[var(--read)] px-10 py-12">
-      <h1 className="text-[26px] leading-tight font-semibold tracking-tight">In corso</h1>
+      <h1 className="text-[26px] leading-tight font-semibold tracking-tight">{L.running}</h1>
       <p className="mt-2 mb-6 text-[14px] text-muted">{n === 0 ? 'Turni di chat, agenti nei terminali e Sessioni che lavorano: qui, con Ferma.' : `${n} ${n === 1 ? 'cosa lavora' : 'cose lavorano'} adesso.`}</p>
       {error && (
         <p role="alert" className="mb-4 rounded-xl border border-line bg-bubble px-4 py-2.5 text-[13px]">

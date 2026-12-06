@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import type { AgentKind, Project } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
+import { L } from '../ui/labels'
 
 export function NewSession({ project }: { project: Project }) {
   const pid = project.id
@@ -41,7 +42,7 @@ export function NewSession({ project }: { project: Project }) {
             .finally(() => setStarting(false))
         }}
       >
-        <h1 className="text-[22px] font-semibold tracking-tight">Nuova sessione</h1>
+        <h1 className="text-[22px] font-semibold tracking-tight">{L.newSession}</h1>
         <p className="mt-1 text-[13.5px] leading-6 text-muted">Un agente lavora in un worktree a parte, sul branch cortex/…: tu rivedi il diff e decidi se unirlo.</p>
         {!repository && <p className="mt-3 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px]">Il progetto non è un repository git: le Sessioni non sono disponibili.</p>}
         <label className="mt-5 block text-[13px] font-medium" htmlFor="session-prompt">

@@ -181,7 +181,7 @@ pub fn load(dir: &Path, writable: bool) -> (AppSettings, Option<String>) {
 pub fn save(dir: &Path, writable: bool, settings: &AppSettings) -> CortexResult<()> {
     if !writable {
         return Err(CortexError::ReadOnly(
-            "Sola lettura: le impostazioni valgono solo per questa sessione.".into(),
+            "Sola lettura: le impostazioni valgono solo per questa apertura.".into(),
         ));
     }
     json_io::write_json_atomic(&settings_path(dir), settings)

@@ -10,6 +10,7 @@ import { useWork } from '../state/work'
 import { webglBrokenReason } from '../terminal/renderer'
 import { readonlyMessage } from './ReadOnlyBanner'
 import { ThemePicker } from './ThemePicker'
+import { L } from '../ui/labels'
 
 const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
   { value: 'auto', label: 'Automatico (decide Claude Code)' },
@@ -321,7 +322,7 @@ function RealDataSwitch() {
   }
   let note: ReactNode
   if (st.isolated) note = "Cartella isolata (CORTEX_DATA_DIR): qui si scrive sempre. L'interruttore vale solo per i dati reali."
-  else if (st.source === 'env') note = 'Accesa da CORTEX_WRITE_REAL_DATA=1, solo per questa sessione.'
+  else if (st.source === 'env') note = 'Accesa da CORTEX_WRITE_REAL_DATA=1, solo per questa apertura.'
   else if (st.source === 'passaggio' && markerOn && !d.writable)
     // Il marcatore è acceso ma adesso non si scrive (es. app Swift aperta): non è «spenta».
     note = (
@@ -385,7 +386,7 @@ function DataSection({ full }: { full: FullSettings | null }) {
         {d?.isolated ? 'Isolata (CORTEX_DATA_DIR)' : 'Cartella reale'} · {d?.writable ? 'scrivibile' : 'sola lettura'}
       </p>
       {d && !d.writable && d.readonlyReason && <Note>{readonlyMessage(d.readonlyReason)}</Note>}
-      {d && !d.writable && sessionOnly && <Note>Le modifiche valgono solo per questa sessione.</Note>}
+      {d && !d.writable && sessionOnly && <Note>Le modifiche valgono solo per questa apertura.</Note>}
       <RealDataSwitch />
       <Note>Il tema di un progetto si sceglie dalla sua barra. ⌘B apre e chiude la seconda barra.</Note>
     </section>
@@ -460,10 +461,10 @@ export function Settings() {
     <div
       ref={ref}
       role="dialog"
-      aria-label="Impostazioni"
+      aria-label={L.settings}
       className="palette-enter absolute bottom-4 left-full z-40 ml-2 max-h-[calc(100vh-2rem)] w-[440px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 text-left shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
     >
-      <h2 className="mb-3 text-[11px] font-semibold tracking-[0.09em] text-muted uppercase">Impostazioni</h2>
+      <h2 className="mb-3 text-[15px] font-semibold">{L.settings}</h2>
       <div role="tablist" aria-label="Sezioni delle Impostazioni" className="mb-4 flex flex-wrap gap-0.5 rounded-full bg-hover p-0.5">
         {TABS.map((t) => (
           <button

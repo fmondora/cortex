@@ -11,6 +11,7 @@ import { useAgentic } from '../state/agentic'
 import { useBotList } from '../state/bots'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
+import { T } from '../ui/labels'
 import { Board } from './PipelinePane'
 import { agentsIn, nodeName, orderOf, withoutNode, withStep } from './layout'
 import { marketOf, originTag } from '../agentic/origin'
@@ -52,14 +53,14 @@ export function ReadWithAI({ place }: { place: Project }) {
 
   return (
     <div className="flex h-full flex-col" data-testid="read-with-ai">
-      <Header place={pid} name={place.name} crumbs={["Leggi con l'AI"]} />
+      <Header place={pid} back />
       <Scroll>
         <div className="flex flex-wrap items-start gap-4">
           <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[color-mix(in_oklab,var(--accent)_12%,transparent)]">
             <WandSparkles className="size-5 text-accent" aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="text-[26px] font-semibold tracking-tight">Leggi con l'AI · {place.name}</h1>
+            <h1 className="text-[26px] font-semibold tracking-tight">{T.readWithAITitle(place.name)}</h1>
             <p className="mt-1 max-w-[760px] text-[15px] leading-7 text-muted">
               Un turno di agente in sola lettura (Read, Glob, Grep) legge le istruzioni e gli agenti di questa cartella, fa l'inventario e propone come potrebbero cooperare. Niente viene scritto finché non
               accetti; gli id che ci sono restano quelli.

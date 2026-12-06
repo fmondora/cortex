@@ -384,7 +384,7 @@ function NotaryPanel({ place, pipelineId, run, onSelect }: { place: string; pipe
         </button>
       </div>
       <div className="mt-3 rounded-2xl bg-[color-mix(in_oklab,var(--run)_7%,transparent)] px-3 py-2">
-        <p className="text-[11px] font-semibold tracking-[0.08em] text-[var(--run)] uppercase">Dove siamo, adesso</p>
+        <p className="text-[12.5px] font-semibold text-[var(--run)]">Dove siamo, adesso</p>
         <p data-testid="where-now" className="mt-0.5 text-[13px] leading-5">
           {run.whereNow}
         </p>
@@ -674,7 +674,7 @@ function elapsedMs(ms: number) {
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`
 }
 
-export function PipelinePage({ place, name, id, runId, node }: { place: string; name: string; id: string; runId?: string; node?: string }) {
+export function PipelinePage({ place, id, runId, node }: { place: string; id: string; runId?: string; node?: string }) {
   const key = pipelineKey(place, id)
   const view = usePipelines((s) => s.views[key])
   const error = usePipelines((s) => s.viewErrors[key] ?? null)
@@ -700,7 +700,7 @@ export function PipelinePage({ place, name, id, runId, node }: { place: string; 
   if (!view) {
     return (
       <div className="flex h-full flex-col">
-        <Header place={place} name={name} crumbs={[id]} />
+        <Header place={place} back />
         <Scroll>
           <p className="mt-10 text-center text-muted">{error ?? 'Leggo la pipeline…'}</p>
         </Scroll>
@@ -711,7 +711,7 @@ export function PipelinePage({ place, name, id, runId, node }: { place: string; 
   if (!p) {
     return (
       <div className="flex h-full flex-col">
-        <Header place={place} name={name} crumbs={[id]} />
+        <Header place={place} back />
         <Scroll>
           <p role="alert" className="mt-10 rounded-2xl border border-line bg-bubble px-4 py-3 text-[13.5px]">
             {view.error ?? 'Questa pipeline non si legge.'} <span className={mono}>{view.path}</span>
@@ -738,7 +738,7 @@ export function PipelinePage({ place, name, id, runId, node }: { place: string; 
 
   return (
     <div className="flex h-full flex-col" data-testid="pipeline-page" data-pipeline={p.id}>
-      <Header place={place} name={name} crumbs={[p.name]} />
+      <Header place={place} back />
       <Scroll>
         <div className="flex flex-wrap items-start gap-4">
           <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-hover">

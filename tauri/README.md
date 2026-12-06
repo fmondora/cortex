@@ -14,10 +14,21 @@ L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). S
    **cache dei plugin di Claude Code** (`$HOME/.claude/plugins`, solo quella) è «da marketplace X ·
    locale»: si legge, i suoi agenti entrano nella mappa, nell'inventario e nei giri della pipeline.
    «remoto» si dice solo di ciò che gira fuori. Dettagli e limiti sotto, «Plugin installati (T9)».
+3. **Uniformità dell'interfaccia** (secondo passaggio): glossario unico in `src/ui/labels.ts`, da cui
+   vengono tutte le voci di navigazione (barra 1 e 2, tab, briciole, `h1`, `aria-label` di quelle
+   regioni). Un livello non ripete il padre: niente più Chat › Chat («Nessuna chat, ancora» o il titolo
+   della chat, «Nuova chat» per il titolo predefinito), File › File, briciole Agenti › Agenti (sotto il
+   tab si torna con «‹ Mappa»), tab «Nuova sessione» uguale al titolo (il tab è «Sessione»). Stesso
+   ordine dei tab ovunque: **Chat · Terminale · File · Agenti** (la barra 2 e il bot saltano Terminale;
+   il riquadro del bot ha Impostazioni in coda, e nella barra del bot la voce è «Impostazioni», non
+   «Impostazioni bot»). Sentence case al posto del maiuscoletto. Inventario prima/dopo in
+   **[`UI.md`](UI.md)**; test in `src/test/labels.test.tsx`, controllo dal vivo nello smoke T9.
 
 Build **Release di T9** in `src-tauri/target/release-t9/release/bundle/macos/Cortex Tauri.app` (quella
 in `target/release/bundle/` era in uso da Francesco: non sovrascritta). Si prova come una nuova istanza,
 con `CORTEX_DATA_DIR` nuovo in `/tmp` (vedi «Provare tabelle e plugin locali a mano (T9)»).
+La Release di T9 è del primo passaggio: il secondo (uniformità) non è stato ricostruito in Release (si
+prova col binario di debug, stessa riga di comando).
 
 T8: **parità, release, passaggio ai dati veri** (preparato, **non** eseguito).
 Checklist di parità riga per riga del piano §4 in **[`PARITA.md`](PARITA.md)** (stato, test che lo
@@ -342,7 +353,11 @@ dentro: torna testo), Lettura (sempre tabella), Sorgente (i `|`); una chat il cu
 con «da marketplace bottega · locale»; il dettaglio dice Origine: marketplace bottega · Luogo: questo
 Mac; **Marketplace** → «bottega», plugin «revisori» con il contenuto letto dalla cache. **Leggi con
 l'AI** → inventario con l'agente del plugin, proposta valida, nodo «rivedi» con l'origine; Accetta e
-Avvia: il passo parte col Claude finto. Per un progetto vero con i plugin installati da Claude Code
+Avvia: il passo parte col Claude finto. **Etichette** (T9 §3): barra 2 con Chat · File · Agenti,
+riquadro con Chat · Terminale · File · Agenti; in Chat senza chat il titolo è «Nessuna chat, ancora»
+(mai «Chat»); in File nessun titolo «File» e le briciole partono da «bottega»; in Agenti le pagine sotto
+la Mappa hanno solo «‹ Mappa»; Agenti › Nuova sessione apre il tab «Sessione» col titolo «Nuova
+sessione». Per un progetto vero con i plugin installati da Claude Code
 basta l'avvio normale (HOME vero): l'app legge solo `~/.claude/plugins` (`CORTEX_CLAUDE_PLUGINS_DIR`
 per indicarne un'altra).
 
@@ -916,7 +931,7 @@ rifiuto, dire «basta rimandare»).
    Come Claude Code divida davvero i nomi con più `__` non l'ho verificato sulla CLI: la regola si
    scarta per prudenza.
 
-## Attenzioni e «In esecuzione»
+## Attenzioni e «In esecuzione ora»
 
 - `hub.rs` è il punto d'incontro: le sorgenti (terminale, chat, Sessioni) chiamano `hub.terminal_waiting`,
   `chat_failed`, `session_ready`, `started`/`ended`… e non sanno nulla di file o eventi. Il hub sa anche
@@ -1136,7 +1151,10 @@ bottega · locale», nessun badge «remoto»), «Leggi con l'AI» (proposta vali
 e nodo con l'origine, nessun «remoto»/«agente mancante»); Rust rifà la scansione dell'app dal disco
 (origine marketplace, luogo locale, l'agente c'è fra quelli che un giro può far partire) e stampa la riga.
 Lo script controlla da fuori: un solo turno del finto, in sola lettura, nella cartella del progetto, con
-l'agente nel prompt e senza il testo della trappola; HOME finto e progetto invariati.
+l'agente nel prompt e senza il testo della trappola; HOME finto e progetto invariati. In più (T9 §3)
+`noRepeats`: in Chat, File, Mappa, «Leggi con l'AI» e Nuova sessione il WebView passa il DOM a
+`ui/navCheck.ts` (nessun tab con il nome del titolo, nessun livello uguale al padre); `levels` riporta
+cosa si vedeva (cosa, sezione, tab, briciole, titolo) e `repeats` gli eventuali problemi.
 
 ## Dipendenze oltre lo stack fisso
 
@@ -1220,6 +1238,11 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   origine e luogo). Bench con il campo delle tabelle attivo: tasti nella nota da 2 MB
   mediana 0,35 ms (massimo 3,8), primo fotogramma 2 MB 7,2 ms; streaming 0,32 ms di media, 206 analisi per
   206 blocchi. Smoke T9 ~2 s.
+  Secondo passaggio (uniformità): nessuna dipendenza nuova; vitest 192 + 7 bench (7 nuovi in
+  `src/test/labels.test.tsx`: glossario, ordine dei tab, `chatTitle`, il controllo che trova Chat ›
+  Chat su un DOM costruito apposta, e tre giri sull'interfaccia vera: progetto in Chat/File/Agenti/
+  Sessione, bot in tutti i tab, pagine della barra 1); `cargo test` invariato (358). Smoke T9 ~3 s
+  (cinque viste in più).
 
 - **T8**: nessuna dipendenza nuova. In `Cargo.toml` il profilo Release ha `strip`, `lto` e
   `codegen-units = 1` (senza: `.app` da 18,4 MB). `cargo test`: 351 test (10 sul passaggio, 1 di andata e
@@ -1379,6 +1402,28 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   carico, `coda_per_progetto_e_un_turno_per_bot`).
 
 ## Scostamenti dalla spec T9
+
+Secondo passaggio (§3, uniformità):
+
+- **Nome della voce che apre la mappa: «Mappa»** (progetto e bot), non «Agenti»: è il figlio del tab
+  «Agenti» e non può ripeterlo. Il tab resta «Agenti» come da glossario; «Mappa» è anche l'unica briciola
+  sotto il tab (ritorno), perché ogni pagina degli Agenti oggi sta un livello sotto la Mappa: le
+  briciole non ripetono il nome della pagina, che sta nell'`h1`.
+- **Briciole dei file**: partono dalla cartella del progetto (il nome del progetto), che è la radice
+  dell'albero, non un livello di navigazione: nessun «file» che ripeta il tab.
+- **`h1` delle Impostazioni del bot** = nome del bot (prima «Impostazioni di X», che ripeteva il tab).
+- **Titolo predefinito delle chat**: su disco resta «Nuova conversazione» (formato Swift, non si
+  tocca); l'interfaccia lo mostra «Nuova chat» (`chatTitle`), anche in barra 2 e nel campo Rinomina.
+- **Sentence case anche fuori dalla navigazione**: i titoletti in maiuscoletto del riquadro (Passi,
+  Modifiche, Aspettano te, menu della chat…) sono passati in sentence case per coerenza; resta in
+  maiuscolo solo il badge «Urgente».
+- **Glossario, oltre la tabella minima**: «Sezioni del progetto/bot» (prima «Sezione …») per i tablist
+  della barra 2, «Marketplace configurati», «In corso: N» come `aria-label` della voce di barra 1. Il test
+  confronta le voci di navigazione con le costanti, i modelli delle etichette composte e i dati della
+  fixture (nomi, titoli); le schede della mappa («Agenti», «Comandi»…) sono `h2` di contenuto e restano
+  fuori dal controllo (vedi `UI.md`).
+
+Primo passaggio (tabelle, origine e luogo):
 
 - **L'estensione Table di `@lezer/markdown` era già attiva**: `markdownLanguage` di
   `@codemirror/lang-markdown` include GFM (tabelle comprese). Mancava solo il disegno: ora un widget a

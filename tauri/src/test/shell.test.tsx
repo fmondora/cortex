@@ -72,7 +72,7 @@ describe('⌘B', () => {
     fireEvent.keyDown(window, { key: 'b', metaKey: true })
     expect(screen.getByTestId('sidebar2')).toHaveAttribute('data-open', 'false')
     expect(api.setSettings).not.toHaveBeenCalled()
-    expect(screen.getAllByText(/valgono solo per questa sessione/)).toHaveLength(1)
+    expect(screen.getAllByText(/valgono solo per questa apertura/)).toHaveLength(1)
   })
 
   it('ignora B senza ⌘', () => {

@@ -1255,7 +1255,7 @@ impl ChatStore {
                 ""
             };
             c.messages.push(Message::system(format!(
-                "Spazio di lavoro: {}{ro}. Claude continua la stessa conversazione.{bash}",
+                "Spazio di lavoro: {}{ro}. Si continua la stessa sessione di Claude.{bash}",
                 workspace_description(&workspace)
             )));
             c.touch();

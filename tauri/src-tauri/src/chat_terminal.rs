@@ -140,6 +140,8 @@ impl ChatTerminals {
                     chat_id: Some(c.id.clone()),
                     claude_session_id: Some(sid),
                     claude_session_used: started,
+                    // Your click; the title already is the chat's (no «from chat» repetition).
+                    started_by: None,
                 },
             ),
         }

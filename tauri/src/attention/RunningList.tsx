@@ -6,9 +6,8 @@ import { Square } from 'lucide-react'
 import type { RunningItem } from '../ipc/types'
 import { useAttention } from '../state/attention'
 import { useApp } from '../state/store'
-import { elapsed, RUNNING_KIND_LABEL, starterLabel } from './model'
-import { openSource } from './navigate'
-import { useBotList } from '../state/bots'
+import { elapsed, groupByStarter, runningTitle, startedByText, whereText } from './model'
+import { canOpenStarter, openSource, openStarter } from './navigate'
 import { L, T } from '../ui/labels'
 import { useWork } from '../state/work'
 import { DEFAULT_MAX_LIVE_AGENTS } from '../ipc/types'
@@ -24,26 +23,38 @@ function useNow(active: boolean) {
   return now
 }
 
+/** T12: three lines. 1 what (the title, never «X · X»), 2 who started it (clickable to the
+ *  source), 3 where (project · folder) and for how long. */
 function Row({ item, now }: { item: RunningItem; now: number }) {
   const stop = useAttention((s) => s.stop)
   const project = useApp((s) => (item.projectId ? s.boot?.projects.projects.find((p) => p.id.toUpperCase() === item.projectId!.toUpperCase()) : undefined))
-  const bots = useBotList()
-  const bot = item.botId ? bots.find((b) => b.config.id.toUpperCase() === item.botId!.toUpperCase()) : undefined
-  const names = bots.map((b) => ({ id: b.config.id, name: b.config.name }))
-  const where = [RUNNING_KIND_LABEL[item.kind], bot?.config.name, project?.name].filter(Boolean).join(' · ')
+  const title = runningTitle(item.title)
+  const who = startedByText(item)
+  const where = whereText(item, project?.name)
   return (
     <li data-testid="running-row" className="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-2.5">
       <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--run)]" />
-      <button type="button" onClick={() => openSource(item.projectId, { type: item.kind, id: item.sourceId }, item.botId)} className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-[13.5px] font-medium">{item.title}</span>
-        <span className="block truncate text-[12px] text-muted">
-          {where} · {starterLabel(item.startedBy, { bots: names })} · da {elapsed(item.startedAt, now)}
+      <div className="min-w-0 flex-1">
+        <button type="button" data-testid="running-title" onClick={() => openSource(item.projectId, { type: item.kind, id: item.sourceId }, item.botId)} className="block max-w-full truncate text-left text-[13.5px] font-medium hover:underline">
+          {title}
+        </button>
+        {canOpenStarter(item) ? (
+          <button type="button" data-testid="running-starter" onClick={() => openStarter(item)} className="block max-w-full truncate text-left text-[12px] text-muted hover:text-fg hover:underline">
+            {who}
+          </button>
+        ) : (
+          <span data-testid="running-starter" className="block truncate text-[12px] text-muted">
+            {who}
+          </span>
+        )}
+        <span data-testid="running-where" className="block truncate text-[12px] text-muted">
+          {[where, T.runningFor(elapsed(item.startedAt, now))].filter(Boolean).join(' · ')}
         </span>
-      </button>
+      </div>
       <button
         type="button"
         onClick={() => void stop(item.id)}
-        aria-label={`Ferma ${item.title}`}
+        aria-label={`Ferma ${title}`}
         className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[12px] text-muted transition-colors hover:border-fg/40 hover:text-fg"
       >
         <Square className="size-3" aria-hidden />
@@ -53,19 +64,52 @@ function Row({ item, now }: { item: RunningItem; now: number }) {
   )
 }
 
+function Rows({ items, now }: { items: RunningItem[]; now: number }) {
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {items.map((r) => (
+        <Row key={r.id} item={r} now={now} />
+      ))}
+    </ul>
+  )
+}
+
 export function RunningList({ compact = false, filter, emptyText }: { compact?: boolean; filter?: (r: RunningItem) => boolean; emptyText?: string }) {
   const all = useAttention((s) => s.running)
+  const [grouped, setGrouped] = useState(false)
   const running = filter ? all.filter(filter) : all
   const now = useNow(running.length > 0)
   if (running.length === 0) return compact ? null : <p className="text-[14px] text-muted">{emptyText ?? 'Niente in esecuzione adesso.'}</p>
+  const toggle = running.length > 1 && (
+    <button
+      type="button"
+      aria-pressed={grouped}
+      onClick={() => setGrouped(!grouped)}
+      className={`rounded-full px-2.5 py-0.5 text-[12px] transition-colors ${grouped ? 'bg-active text-fg' : 'text-muted hover:text-fg'}`}
+    >
+      {L.groupByStarter}
+    </button>
+  )
   return (
     <section aria-label={L.runningNow}>
-      {compact && <h2 className="mb-2 text-[12.5px] font-semibold text-muted">{L.runningNow} · {running.length}</h2>}
-      <ul className="flex flex-col gap-1.5">
-        {running.map((r) => (
-          <Row key={r.id} item={r} now={now} />
-        ))}
-      </ul>
+      {(compact || toggle) && (
+        <div className="mb-2 flex items-center justify-between gap-2">
+          {compact ? <h2 className="text-[12.5px] font-semibold text-muted">{L.runningNow} · {running.length}</h2> : <span />}
+          {toggle}
+        </div>
+      )}
+      {grouped ? (
+        <div className="flex flex-col gap-3">
+          {groupByStarter(running).map((g) => (
+            <section key={g.group} aria-label={g.label} data-testid="running-group">
+              <h3 className="mb-1.5 text-[12px] font-semibold text-muted">{T.starterGroup(g.label, g.items.length)}</h3>
+              <Rows items={g.items} now={now} />
+            </section>
+          ))}
+        </div>
+      ) : (
+        <Rows items={running} now={now} />
+      )}
     </section>
   )
 }

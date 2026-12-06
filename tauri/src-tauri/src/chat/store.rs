@@ -22,7 +22,7 @@ use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
 use crate::hub::Hub;
 use crate::lock::{self, EditLock, LockGuard, LockOwner};
-use crate::running::{RunningKind, Starter};
+use crate::running::{RunningItem, RunningKind, Starter, Workdir};
 use crate::sessions;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -859,7 +859,15 @@ impl ChatStore {
 
     /// Il sink di un turno, osservato: «In esecuzione» dall'inizio alla fine, Attenzioni per gli
     /// errori e i rifiuti di una chat che non hai davanti, risolte quando la chat riparte.
-    fn observed(self: &Arc<Self>, pid: &str, cid: &str, title: &str, sink: EventSink) -> EventSink {
+    fn observed(
+        self: &Arc<Self>,
+        pid: &str,
+        cid: &str,
+        title: &str,
+        by: Starter,
+        workdir: Workdir,
+        sink: EventSink,
+    ) -> EventSink {
         let Some(hub) = self.hub() else {
             return sink;
         };
@@ -870,10 +878,13 @@ impl ChatStore {
                 match &e {
                     ChatEvent::TurnStarted { .. } => {
                         let (w, c) = (weak.clone(), cid.clone());
+                        // You wrote to the bot in its chat.
                         hub.bot_started(
                             &pid,
                             &format!("Chat «{title}»"),
                             Starter::User,
+                            None,
+                            None,
                             Arc::new(move || {
                                 if let Some(s) = w.upgrade() {
                                     s.stop(&c);
@@ -903,12 +914,15 @@ impl ChatStore {
                 ChatEvent::TurnStarted { .. } => {
                     hub.chat_resumed(&cid);
                     let (w, c) = (weak.clone(), cid.clone());
-                    hub.started(
-                        RunningKind::ChatTurn,
-                        &cid,
-                        Some(&pid),
-                        &title,
-                        Starter::User,
+                    hub.start_item(
+                        RunningItem::new(
+                            RunningKind::ChatTurn,
+                            &cid,
+                            Some(&pid),
+                            &title,
+                            by.clone(),
+                        )
+                        .with_workdir(Some(workdir.clone())),
                         Arc::new(move || {
                             if let Some(s) = w.upgrade() {
                                 s.stop(&c);
@@ -1604,6 +1618,18 @@ impl ChatStore {
         text: &str,
         sink: EventSink,
     ) -> CortexResult<String> {
+        self.send_by(project, chat_id, text, sink, Starter::User)
+    }
+
+    /// T12: like `send`, with who started the turn (a bot through `cortex_send_to_chat`).
+    pub fn send_by(
+        self: &Arc<Self>,
+        project: &ProjectRef,
+        chat_id: &str,
+        text: &str,
+        sink: EventSink,
+        by: Starter,
+    ) -> CortexResult<String> {
         self.gate.check()?;
         let trimmed = text.trim();
         if trimmed.is_empty() {
@@ -1636,7 +1662,7 @@ impl ChatStore {
             c.touch();
             id
         })?;
-        self.launch(project, &cid, trimmed.to_string(), Some(user_id), sink)
+        self.launch(project, &cid, trimmed.to_string(), Some(user_id), sink, by)
     }
 
     /// «Riprova»: rilancia l'ultimo messaggio dell'utente senza duplicarlo (via l'errore).
@@ -1665,7 +1691,7 @@ impl ChatStore {
             }
         })?;
         self.refresh_workspace_state(&cid);
-        self.launch(project, &cid, prompt, None, sink)
+        self.launch(project, &cid, prompt, None, sink, Starter::User)
     }
 
     /// «Riparti con un riassunto»: nuova sessione di Claude e, davanti all'ultimo messaggio, il
@@ -1699,7 +1725,9 @@ impl ChatStore {
             c.last_user_message().map(|m| m.text.clone())
         })?;
         match prompt {
-            Some(p) => self.launch(project, &cid, p, None, sink).map(Some),
+            Some(p) => self
+                .launch(project, &cid, p, None, sink, Starter::User)
+                .map(Some),
             None => Ok(None),
         }
     }
@@ -1806,9 +1834,9 @@ impl ChatStore {
             }
         }
         match resend {
-            Some(prompt) if !self.is_active(&cid) => {
-                self.launch(project, &cid, prompt, None, sink).map(Some)
-            }
+            Some(prompt) if !self.is_active(&cid) => self
+                .launch(project, &cid, prompt, None, sink, Starter::User)
+                .map(Some),
             _ => Ok(None),
         }
     }
@@ -1878,6 +1906,7 @@ impl ChatStore {
         prompt: String,
         user_message_id: Option<String>,
         sink: EventSink,
+        by: Starter,
     ) -> CortexResult<String> {
         let pid = up(&project.id);
         let turn_id = new_id();
@@ -1906,8 +1935,12 @@ impl ChatStore {
             c
         };
         self.notify_chats(&pid);
-        let sink = self.observed(&pid, cid, &current.title, sink);
         let directory = Self::working_path(&current, project);
+        let workdir = match &current.workspace.session_id {
+            Some(_) => Workdir::of_workspace(&current.workspace, &project.root_path),
+            None => Workdir::project(&directory),
+        };
+        let sink = self.observed(&pid, cid, &current.title, by, workdir, sink);
         let started = |ro: bool, owner: Option<LockOwner>| ChatEvent::TurnStarted {
             turn_id: turn_id.clone(),
             chat_id: cid.into(),

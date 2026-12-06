@@ -787,6 +787,8 @@ export type Starter =
   | { type: 'bot'; id: string }
   | { type: 'agent'; id: string }
   | { type: 'pipeline'; id: string }
+/** T12: where a running item works: the project folder or a Session worktree `cortex/<slug>`. */
+export type Workdir = { kind: 'project' | 'session'; path: string; sessionSlug: string | null }
 export type RunningItem = {
   id: string
   kind: RunningKind
@@ -795,6 +797,9 @@ export type RunningItem = {
   botId: string | null
   title: string
   startedBy: Starter
+  /** T12: who, by name (null only for `user`); resolved in Rust, never an id. */
+  startedByName: string | null
+  workdir: Workdir | null
   startedAt: string
 }
 
@@ -867,9 +872,14 @@ const isStarter = (v: unknown): v is Starter => {
   return oneOf('chat', 'terminal', 'bot', 'agent', 'pipeline')(v.type) && keys(v, ['type', 'id']) && isStr(v.id)
 }
 
+const isWorkdir = (v: unknown): v is Workdir =>
+  isObj(v) && keys(v, ['kind', 'path', 'sessionSlug']) && oneOf('project', 'session')(v.kind) && isStr(v.path) && orNull(isStr)(v.sessionSlug)
+
 export const isRunningItem = (v: unknown): v is RunningItem =>
   isObj(v) &&
-  keys(v, ['id', 'kind', 'sourceId', 'projectId', 'botId', 'title', 'startedBy', 'startedAt']) &&
+  keys(v, ['id', 'kind', 'sourceId', 'projectId', 'botId', 'title', 'startedBy', 'startedByName', 'workdir', 'startedAt']) &&
+  orNull(isStr)(v.startedByName) &&
+  orNull(isWorkdir)(v.workdir) &&
   isStr(v.id) &&
   oneOf<RunningKind>('chatTurn', 'terminal', 'session', 'bot', 'pipeline')(v.kind) &&
   isStr(v.sourceId) &&

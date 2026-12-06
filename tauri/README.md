@@ -3,7 +3,26 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T11**: **riparti da dove eri**. Dettagli in «Riparti da dove eri (T11)»; il passo zero
+**Status: round T12**: **«Running» says who started what, and bot Sessions become proposals**.
+Details in «Who started what (T12)»; try it by hand in «Try T12 by hand».
+1. **Who, what, where.** Every item of «Running» (the page, the «Running now» strip, the agentic
+   map's list) has three lines: the title without repeating the program («Claude Code», «T10 review ·
+   Claude Code»); who started it, by name and clickable to the source («by you», «by bot Reviewer»,
+   «from chat "Spec T10"», «by pipeline Release, step 3», «by the 9:00 schedule», «by agent x»); where
+   (project · project folder or `cortex/<slug>` · for how long). «Group by who started it» groups by
+   You · Bots · Pipelines · Schedules · Other with counts. The bar-1 badge tooltip: «2 running: 2
+   terminals started by you». Names are resolved in Rust when the list is read
+   (`src-tauri/src/starter_names.rs`): a renamed bot shows its new name, a deleted one «a bot», never
+   an id.
+2. **Bot Sessions are proposals.** `cortex_start_session` is a `botProposal` Attention («Reviewer wants
+   to start a Session in alfa: fix the tests», with the agent, Approve/Reject) in «Ask», «Accept
+   edits» and «Approve for me»; only «Full access» starts directly. The bot gets a structured result
+   (`status: "pendingApproval"`, `proposalId`, also as MCP `structuredContent`); identical calls
+   while pending return the same proposal. Approve starts the Session exactly as before, started by
+   the bot; Reject starts nothing and the bot reads «Rejected by the user: no Session was started.» in
+   its next turn. The bot settings card says so in one line.
+
+Round T11: **riparti da dove eri**. Dettagli in «Riparti da dove eri (T11)»; il passo zero
 resta **da verificare a mano** (i sei punti più la nota T11, coi comandi, in «Passo zero (da verificare a
 mano)»).
 1. **Il posto.** Cortex si riapre sul progetto (o bot, o pagina) dove eri, e ogni progetto e bot ricorda
@@ -1207,6 +1226,70 @@ File, l'albero e la riga ««note.md» non c'è più». Massimizza (doppio clic 
 si riapre massimizzata. La cartella in `/tmp` fa vedere il banner giallo (chiudibile) e la riga in
 Impostazioni › Dati, con «Mostra nel Finder». Alla fine `rm -rf $P`.
 
+### Try T12 by hand
+
+Isolated data in `/tmp` (never the real folder), fake Claude, a git repo in `/tmp`:
+
+```sh
+P=/tmp/cortex-tauri-t12-try
+mkdir -p $P/home $P/alfa && echo '# alfa' > $P/alfa/README.md
+git -C $P/alfa init -q -b main && git -C $P/alfa add -A && \
+  git -C $P/alfa -c user.name=Test -c user.email=test@example.invalid commit -q -m start
+echo '{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"cortex_start_session","arguments":{"projectID":"<PROJECT ID>","prompt":"fix the tests [scenario:slow]"}}}' > $P/mcp-in.jsonl
+run() { HOME=$P/home SHELL=/bin/sh CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=bot_mcp \
+  FAKE_CLAUDE_LOG=$P/fake.log FAKE_CLAUDE_MCP=$P/mcp-in.jsonl CORTEX_DATA_DIR=$P/data \
+  src-tauri/target/debug/cortex-tauri }
+run
+```
+
+Add `alfa` as a project, copy its id (Settings › Data shows the folder; `projects.json` has the id)
+into `mcp-in.jsonl` in place of `<PROJECT ID>`. New bot from «Tester», mode «Accept edits» (the card
+says Sessions wait for approval except in «Full access»), enable it on alfa, «Run now». Attention
+shows «… wants to start a Session in alfa: fix the tests [scenario:slow]» with Approve and Reject;
+`git -C $P/alfa worktree list` still shows one folder. Approve: «Running» shows the Session for ~2 s,
+«by bot <name>» (click it: the bot opens), «alfa · cortex/<slug> · for 1 s». Open a Claude Code
+terminal: «Claude Code», «by you», «alfa · project folder». Hover the «Running» icon in bar 1 for the
+summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.cortex-worktrees/alfa`.
+
+## Who started what (T12)
+
+- **Model** (`src-tauri/src/running.rs`): `RunningItem` gains `startedByName` (string or null; null
+  only for `user`) and `workdir` (`{ kind: "project" | "session", path, sessionSlug }`, null for a
+  bot turn, which runs in the bot folder). In memory only, as before; `ipc-samples/running.json`
+  updated. A `Namer` installed by the app resolves names when the list (or the recent list) is read,
+  never in `start` (a pipeline run registers its item under its own lock, and the namer reads the
+  run). Order: the namer's current name, else the name given at start (schedule time), else a generic
+  label («a bot», «a chat», «a pipeline»…).
+- **Starter audit** (every place that starts something), tested in
+  `tests/t12_running_bot_sessions.rs::starter_audit_every_start_path`:
+  - chat turn you send, Retry, «Restart with a summary», a resent turn after Allow → `User` (your
+    actions); a chat turn sent by a bot (`cortex_send_to_chat`) → `Bot{id}` (`ChatStore::send_by`);
+  - a message in a bot's own chat → `User` (you wrote to the bot);
+  - terminal you open, Reopen, T11 «reopen live terminals», «Continue in terminal» → `User` (your
+    click; the continued terminal's title already is the chat's, so «from chat» would repeat it);
+    terminal opened by a bot (`cortex_open_terminal`) → `Bot{id}` (`OpenSpec.started_by`, first start
+    only);
+  - Session you start → `User`; Session started by a bot (directly in «Full access» or on Approve) →
+    `Bot{id}` (`SessionStore::start_by`), first agent turn only: follow-ups and retries are `User`;
+  - bot turn: «Run now» and chat → `User`, schedule → `Schedule` named by its cron time («0 9 * * 1-5»
+    → «9:00», other crons verbatim), task from a bot → `Bot{from}`, task result → `Bot{self}`,
+    pipeline step → `Pipeline{run}` with the node, named «<pipeline>, step N» (N = position of the
+    node) while the run is live;
+  - pipeline run started from the UI → `User` (`pipeline_commands.rs`: only the UI starts runs);
+  - «Recent runs» of the agentic map: a Session's starter is the one known in this app run, else the
+    bot that recorded it in `launchedSessions`, else `User`.
+- **UI** (`src/attention/RunningList.tsx`, `model.ts`, `navigate.ts`): line 1 `runningTitle` (drops a
+  repeated part), line 2 `startedByText` (a button when there is a source: bot → the bot, chat → the
+  chat, pipeline → the run on the Agents tab, schedule → the bot's settings; plain text for you and
+  agents), line 3 `whereText` + «for N min». Strings in `src/ui/labels.ts`: navigation-like labels in
+  `L` (sentence case, checked by the T9 test), sentence fragments in the new `P`, composed ones in `T`.
+- **Proposals** (`src-tauri/src/bots/mcp.rs`): `decide(StartSession)` is `Propose` unless «Full
+  access»; not enabled → `Deny` (unchanged). Same file `proposte.json` and fields; one new optional
+  field `taskID` (the task the bot was on: on Approve the Session is linked to it). Dedupe for a
+  Session: same project + same full prompt + same agent (default `claude`); for other tools the action
+  text, as before. Approve/Reject keep recording the decision under the lock before acting.
+
 ## Riparti da dove eri (T11)
 
 - **File**: `<data>/tauri-state.json` (`src-tauri/src/app_state.rs`), chiavi `version` (1), `window`
@@ -1467,6 +1550,16 @@ raggi; i colori `system:` con un valore fisso su macOS (red, blue, …) prendono
 progetto, nella barra 2.
 
 ## Smoke
+`CORTEX_SMOKE=bot-session-proposal` (T12, debug only; `scripts/smoke-t12.sh`): data, HOME, Trash and
+a git repo in `/tmp`, fake Claude for the bot turn and the Session agent. The UI creates «Reviewer»
+from «Tester» in «Accept edits», enables it, «Run now»; the fake bot calls `cortex_start_session`
+twice with the same prompt through the relay. The UI waits for the `botProposal` Attention, asks the
+worktree count, approves via `resolve_attention`; Rust waits for the Session item and prints
+`{"smoke":"ok","proposal":true,"worktreesBefore":0,"approved":true,"worktreesAfter":1,"startedBy":"bot","startedByName":"Reviewer"}`.
+The script also checks from outside: both MCP answers are `pendingApproval` with the same proposal
+id (the second `created: false`), two fake processes in all (bot turn + Session agent after Approve),
+two `git worktree list` entries, the proposal `approved`, nothing left in `.run/`, Trash untouched.
+
 
 `CORTEX_SMOKE=chat` (solo build di debug: `smoke_chat_report` non esiste in release): il frontend
 crea una chat nel primo progetto, invia «ciao» dall'interfaccia, aspetta `finished`; Rust rilegge la
@@ -1876,6 +1969,24 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
   carico, `coda_per_progetto_e_un_turno_per_bot`).
+
+## Deviations from the T12 spec
+
+- **«Continue in terminal» stays `User`**, not `Chat{id}`: it is your click, and the terminal's title
+  already is the chat's title, so «from chat "X"» under «X» would be the parent = child repetition T9
+  forbids. Nothing in the app starts work *from* a chat today; `Chat{id}` keeps its label and link.
+- **«Bot notified»** is the existing channel: the decided proposal (status and outcome) is in the
+  bot's state summary at its next turn («Session started: <id>» or «Rejected by the user: no Session
+  was started.»). No extra bot turn is launched on Approve/Reject (it would run Claude for a notice).
+- **Pipeline names** are resolved only while the run is live (the engine knows the run); after it
+  ends a recent bot step says «by a pipeline». A schedule's name is its cron as a time when it is one.
+- **Grouping** has a fifth group, «Other» (chat, terminal, agent starters), shown only when present.
+- **Session titles in «Running»** are now «<title> · <agent>» (was «<agent> · <title>»), like
+  terminals («T10 review · Claude Code»).
+- **The Attention buttons stay «Approva»/«Rifiuta»** (existing strings, translated in T13a); the new
+  proposal title and detail are English. The «Accept edits» help text changed (no longer «starts
+  Sessions») and is therefore English.
+- No new dependency (npm or cargo).
 
 ## Scostamenti dalla spec T11
 

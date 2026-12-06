@@ -283,7 +283,7 @@ fn runs(state: &AppState, used: &[UsedBy]) -> Vec<RecentRun> {
                 } else {
                     session_status(s.status)
                 },
-                started_by: Some(crate::running::Starter::User),
+                started_by: Some(session_starter(state, &s.id)),
                 started_at: Some(iso_ms::format(&s.created_at)),
                 ended_at: s.completed_at.map(|d| iso_ms::format(&d)),
             });
@@ -390,4 +390,28 @@ pub async fn probe_mcp(
 /// Il registro di un bot letto come «giro» (anche per i test).
 pub fn parse_bot_log(bot_id: &str, name: &str, rel: &str, text: &str) -> RecentRun {
     bot_log_run(bot_id, name, rel, text)
+}
+
+/// T12: who started a Session: known in this app run, else a bot that recorded it among its
+/// launched Sessions, else you.
+fn session_starter(state: &AppState, session_id: &str) -> crate::running::Starter {
+    if let Some(by) = state.sessions.origin(session_id) {
+        return by;
+    }
+    state
+        .bots
+        .store
+        .list()
+        .into_iter()
+        .find(|(_, b)| {
+            state
+                .bots
+                .store
+                .state(&b.id)
+                .launched_sessions
+                .iter()
+                .any(|x| x.eq_ignore_ascii_case(session_id))
+        })
+        .map(|(_, b)| crate::running::Starter::Bot { id: b.id })
+        .unwrap_or(crate::running::Starter::User)
 }

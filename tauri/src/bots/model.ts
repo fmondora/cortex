@@ -87,7 +87,7 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
 
 export const MODE_HELP: Record<PermissionMode, string> = {
   ask: 'Legge tutto nei progetti abilitati; ogni azione diventa una proposta da approvare.',
-  acceptEdits: 'Avvia Sessioni e scrive nei worktree; terminali e chat nella cartella principale, e i merge, li propone.',
+  acceptEdits: 'Works in Session worktrees; proposes new Sessions, terminals and chats in the main folder, and merges.',
   approveForMe: 'Come «Accetta modifiche», e in più fa il merge delle Sessioni che ha avviato lui.',
   fullAccess: 'Fa tutto nei progetti abilitati, anche nella cartella principale. Mai fuori da quelli.',
 }

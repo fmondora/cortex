@@ -19,7 +19,7 @@ use crate::hub::Hub;
 use crate::json_io;
 use crate::lock::{EditLock, LockGuard, LockOwner};
 use crate::pty::{PtyEvent, PtyOptions, PtyProcess};
-use crate::running::{RunningKind, Starter};
+use crate::running::{RunningItem, RunningKind, Starter, Workdir};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -78,6 +78,8 @@ pub struct OpenSpec {
     /// Claude: l'id della sessione (altrimenti uno nuovo, minuscolo).
     pub claude_session_id: Option<String>,
     pub claude_session_used: bool,
+    /// T12: who opens it (a bot, a chat continuing here) and its name; `None` = you.
+    pub started_by: Option<(Starter, Option<String>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,6 +242,8 @@ struct Inner {
     pending_notices: HashMap<String, Vec<String>>,
     /// Avvii in corso: un secondo avvio dello stesso terminale è rifiutato.
     starting: std::collections::HashSet<String>,
+    /// T12: who opened it, for its first start only (a later «Reopen» is yours).
+    starters: HashMap<String, (Starter, Option<String>)>,
     generation: u64,
 }
 
@@ -707,11 +711,17 @@ impl TerminalStore {
                 last_activity: now,
             }
         };
-        self.inner()
-            .records
-            .entry(project.id.to_uppercase())
-            .or_default()
-            .push(record.clone());
+        {
+            let mut inner = self.inner();
+            inner
+                .records
+                .entry(project.id.to_uppercase())
+                .or_default()
+                .push(record.clone());
+            if let Some(by) = spec.started_by.clone() {
+                inner.starters.insert(record.id.clone(), by);
+            }
+        }
         self.save(&project.id)?;
         self.changed(&project.id);
         if let Err(e) = self.start(project, &record.id, cols, rows, true, sink) {
@@ -720,6 +730,7 @@ impl TerminalStore {
                 let mut inner = self.inner();
                 inner.runtimes.remove(&record.id);
                 inner.pending_notices.remove(&record.id);
+                inner.starters.remove(&record.id);
                 if let Some(l) = inner.records.get_mut(&project.id.to_uppercase()) {
                     l.retain(|r| r.id != record.id);
                 }
@@ -779,6 +790,7 @@ impl TerminalStore {
 
     fn fail(&self, id: &str, program: TerminalProgram, path: &str, message: String) -> CortexError {
         let mut inner = self.inner();
+        inner.starters.remove(id);
         inner.generation += 1;
         let generation = inner.generation;
         inner.runtimes.insert(
@@ -982,6 +994,8 @@ impl TerminalStore {
         match PtyProcess::spawn(&cmd, cols, rows, opts, on_event) {
             Ok(p) => {
                 let p = Arc::new(p);
+                // T12: who opened it counts for this first start only (shells included).
+                let starter = self.inner().starters.remove(id);
                 let orphan = {
                     let mut inner = self.inner();
                     let gone = !inner.records.values().any(|l| l.iter().any(|r| r.id == id));
@@ -1003,15 +1017,24 @@ impl TerminalStore {
                         p.terminate(&[libc::SIGHUP, libc::SIGTERM, libc::SIGKILL], interval)
                     });
                 } else if record.program.is_agent() {
+                    let (by, name) = starter.unwrap_or((Starter::User, None));
                     if let Some(hub) = self.hub() {
                         let weak = Arc::downgrade(self);
                         let tid = id.to_string();
-                        hub.started(
-                            RunningKind::Terminal,
-                            id,
-                            Some(&project.id),
-                            &format!("{} · {}", record.program.label(), record.title),
-                            Starter::User,
+                        let workdir = match record.workspace.session_id {
+                            Some(_) => Workdir::of_workspace(&record.workspace, &path),
+                            None => Workdir::project(&path),
+                        };
+                        hub.start_item(
+                            RunningItem::new(
+                                RunningKind::Terminal,
+                                id,
+                                Some(&project.id),
+                                &running_title(record.program.label(), &record.title),
+                                by,
+                            )
+                            .with_name(name)
+                            .with_workdir(Some(workdir)),
                             Arc::new(move || {
                                 if let Some(s) = weak.upgrade() {
                                     s.interrupt(&tid);
@@ -1814,4 +1837,18 @@ impl TerminalStore {
 fn now_secs() -> crate::chat::model::Date {
     let n = crate::chat::model::now();
     iso_secs::parse(&iso_secs::format(&n)).unwrap_or(n)
+}
+
+/// T12: the title in «Running»: the terminal title, then the program only when it says more
+/// («Claude Code», not «Claude Code · Claude Code»; «T10 review · Claude Code»).
+pub fn running_title(program: &str, title: &str) -> String {
+    let t = title.trim();
+    if t.is_empty() || t.eq_ignore_ascii_case(program) {
+        program.to_string()
+    } else if t.to_lowercase().starts_with(&program.to_lowercase()) {
+        // Default titles like «Claude Code 2» already name the program.
+        t.to_string()
+    } else {
+        format!("{t} · {program}")
+    }
 }

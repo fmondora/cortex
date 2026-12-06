@@ -10,6 +10,7 @@ import { useApp } from '../state/store'
 import { useBots } from '../state/bots'
 import { BOT_COLORS, MODE_HELP, MODE_LABEL } from './model'
 import { BotGlyph, SYMBOLS } from './BotIcon'
+import { P } from '../ui/labels'
 
 const STEPS = ['Inizio', 'Nome e aspetto', 'Piattaforma', 'Permessi e memoria', 'Progetti', 'Trigger', 'SOUL'] as const
 
@@ -233,6 +234,7 @@ export function NewBotSheet() {
                     </span>
                   </label>
                 ))}
+                <p className="px-2 text-[12px] text-muted">{P.sessionsWaitForApproval}</p>
               </fieldset>
               <fieldset className="space-y-1.5">
                 <legend className="mb-1 text-[13px] font-medium">Memoria</legend>

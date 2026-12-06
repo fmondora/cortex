@@ -252,6 +252,9 @@ export type IpcClient = {
   projectBotQueue(projectId: string): Promise<ProjectQueue>
   setProjectMaxBots(projectId: string, max: number): Promise<ProjectQueue>
   smokeBotReport(botId: string, projectId: string): Promise<void>
+  /** T12 smoke (debug): Cortex worktrees of the project's repo. */
+  smokeWorktrees(projectId: string): Promise<number>
+  smokeBotSessionReport(botId: string, projectId: string, proposal: boolean, worktreesBefore: number, approved: boolean): Promise<void>
 
   scanAgentic(projectId: string): Promise<AgenticMap>
   readAgent(projectId: string, path: string): Promise<AgentDetail>
@@ -484,6 +487,8 @@ export const tauriClient: IpcClient = {
   projectBotQueue: (projectId) => call<ProjectQueue>('project_bot_queue', { projectId }),
   setProjectMaxBots: (projectId, max) => call<ProjectQueue>('set_project_max_bots', { projectId, max }),
   smokeBotReport: (botId, projectId) => call<void>('smoke_bot_report', { botId, projectId }),
+  smokeWorktrees: (projectId) => call<number>('smoke_worktrees', { projectId }),
+  smokeBotSessionReport: (botId, projectId, proposal, worktreesBefore, approved) => call<void>('smoke_bot_session_report', { botId, projectId, proposal, worktreesBefore, approved }),
 
   scanAgentic: (projectId) => call<AgenticMap>('scan_agentic', { projectId }),
   readAgent: (projectId, path) => call<AgentDetail>('read_agent', { projectId, path }),

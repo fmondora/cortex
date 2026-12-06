@@ -104,6 +104,14 @@ export const L = {
   enabledProjects: 'Progetti abilitati',
   theme: 'Tema',
 
+  // T12: «Running» says who started what, and where (English: the rest is translated in T13a)
+  groupByStarter: 'Group by who started it',
+  starterYou: 'You',
+  starterBots: 'Bots',
+  starterPipelines: 'Pipelines',
+  starterSchedules: 'Schedules',
+  starterOther: 'Other',
+
   // Titoli di pagina senza dati
   botNotFound: 'Bot non trovato',
   noProjects: 'Nessun progetto, ancora',
@@ -112,6 +120,14 @@ export const L = {
 } as const
 
 export type LabelKey = keyof typeof L
+
+/** T12: fixed phrases and sentence fragments (not navigation, so not in sentence case). */
+export const P = {
+  byYou: 'by you',
+  projectFolder: 'project folder',
+  botFolder: 'bot folder',
+  sessionsWaitForApproval: 'Sessions this bot starts always wait for your approval, except in «Full access».',
+} as const
 
 /** Le etichette composte con un dato (nome, numero). Ognuna ha il suo modello per il test. */
 export const T = {
@@ -125,6 +141,17 @@ export const T = {
   readWithAITitle: (name: string) => `${L.readWithAI} · ${name}`,
   filesOf: (name: string) => `File di ${name}`,
   liveAgents: (n: number, max: number) => `${L.liveAgents}: ${n} di ${max}`,
+  // T12
+  byBot: (name: string) => `by bot ${name}`,
+  fromChat: (title: string) => `from chat "${title}"`,
+  byPipeline: (name: string) => `by pipeline ${name}`,
+  bySchedule: (time: string) => `by the ${time} schedule`,
+  byAgent: (name: string) => `by agent ${name}`,
+  fromTerminal: (title: string) => `from terminal "${title}"`,
+  byGeneric: (what: string) => `by ${what}`,
+  runningFor: (elapsed: string) => `for ${elapsed}`,
+  starterGroup: (label: string, n: number) => `${label} · ${n}`,
+  runningSummary: (n: number, parts: string[]) => (n === 0 ? 'Nothing running' : `${n} running: ${parts.join(', ')}`),
 } as const
 
 /** Le stesse etichette composte, come espressioni regolari: per riconoscerle nel DOM. */

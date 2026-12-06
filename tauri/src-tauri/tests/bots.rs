@@ -387,10 +387,11 @@ fn matrice_modalita_azione_pura() {
         Propose,
     ];
     // Attese per progetto abilitato: A = Allow, P = proposta. (Riga per modalità, colonna per azione.)
+    // T12: a bot-started Session (third column) is a proposal in every mode but «Full access».
     let expect = [
         (Ask, "AAPPPPPPPA"),
-        (AcceptEdits, "AAAAPAPPPA"),
-        (ApproveForMe, "AAAAPAPAPA"),
+        (AcceptEdits, "AAPAPAPPPA"),
+        (ApproveForMe, "AAPAPAPAPA"),
         (FullAccess, "AAAAAAAAAA"),
     ];
     for (mode, row) in expect {
@@ -502,7 +503,7 @@ fn matrice_via_server_jsonrpc() {
                 }
                 Decision::Propose(_) => {
                     assert!(!err, "{mode:?} {tool}: {text}");
-                    assert!(text.contains("Proposta creata"), "{text}");
+                    assert!(text.contains("\"pendingApproval\""), "{text}");
                     assert_eq!(
                         e.host.calls().len(),
                         before_calls,
@@ -562,7 +563,7 @@ fn proposta_approvata_esegue_l_azione_e_rifiutata_no() {
         "cortex_start_session",
         json!({ "projectID": A, "prompt": "sistema i test" }),
     );
-    assert!(text.contains("Proposta creata"));
+    assert!(text.contains("\"pendingApproval\""), "{text}");
     let att = e
         .hub
         .attentions
@@ -1741,7 +1742,7 @@ fn chat_nuova_con_bash_del_progetto_conta_come_cartella_principale() {
         "cortex_send_to_chat",
         json!({ "projectID": A, "text": "ciao" }),
     );
-    assert!(!err && !text.contains("Proposta"), "{text}");
+    assert!(!err && !text.contains("pendingApproval"), "{text}");
     assert_eq!(e.host.calls().len(), 1);
     // Predefiniti con Bash: scriverebbe nella principale, quindi è una proposta.
     e.host
@@ -1752,7 +1753,7 @@ fn chat_nuova_con_bash_del_progetto_conta_come_cartella_principale() {
         "cortex_send_to_chat",
         json!({ "projectID": A, "text": "scrivi" }),
     );
-    assert!(text.contains("Proposta creata"), "{text}");
+    assert!(text.contains("\"pendingApproval\""), "{text}");
     assert_eq!(e.host.calls().len(), 1);
     // In «Accesso completo» sì.
     e.store
@@ -1763,7 +1764,7 @@ fn chat_nuova_con_bash_del_progetto_conta_come_cartella_principale() {
         "cortex_send_to_chat",
         json!({ "projectID": A, "text": "scrivi" }),
     );
-    assert!(!text.contains("Proposta"), "{text}");
+    assert!(!text.contains("pendingApproval"), "{text}");
     assert_eq!(e.host.calls().len(), 2);
 }
 

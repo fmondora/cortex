@@ -13,7 +13,7 @@ use crate::gate::WriteGate;
 use crate::hub::Hub;
 use crate::json_io;
 use crate::lock::{EditLock, LockGuard, LockOwner};
-use crate::running::{RunningKind, Starter};
+use crate::running::{RunningItem, RunningKind, Starter, Workdir};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -103,6 +103,11 @@ struct Inner {
     repo_busy: HashSet<String>,
     /// `sessions.json` di una versione più recente: mai sovrascritto.
     newer_file: bool,
+    /// T12: who started the Session (in memory: `sessions.json` keeps Swift's format).
+    origin: HashMap<String, Starter>,
+    /// T12: Sessions whose first agent turn has not started yet (it carries `origin`; follow-ups
+    /// and retries are yours).
+    first_launch: HashSet<String>,
 }
 
 pub struct SessionStore {
@@ -332,6 +337,11 @@ impl SessionStore {
         list
     }
 
+    /// T12: who started the Session in this app run (`None` = unknown: before a restart).
+    pub fn origin(&self, id: &str) -> Option<Starter> {
+        self.inner().origin.get(id).cloned()
+    }
+
     pub fn is_agent_running(&self, id: &str) -> bool {
         self.inner().running.contains_key(id)
     }
@@ -350,6 +360,31 @@ impl SessionStore {
         prompt: &str,
         agent: AgentKind,
         sink: Option<LogSink>,
+    ) -> CortexResult<SessionView> {
+        self.start_by(
+            project_id,
+            project_name,
+            root,
+            title,
+            prompt,
+            agent,
+            sink,
+            Starter::User,
+        )
+    }
+
+    /// T12: like `start`, with who started it (a bot through `cortex_start_session`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_by(
+        self: &Arc<Self>,
+        project_id: &str,
+        project_name: &str,
+        root: &str,
+        title: Option<&str>,
+        prompt: &str,
+        agent: AgentKind,
+        sink: Option<LogSink>,
+        by: Starter,
     ) -> CortexResult<SessionView> {
         self.gate.check()?;
         if self.inner().newer_file {
@@ -405,6 +440,8 @@ impl SessionStore {
             if let Some(s) = sink {
                 inner.sinks.insert(id.clone(), s);
             }
+            inner.origin.insert(id.clone(), by);
+            inner.first_launch.insert(id.clone());
         }
         self.persist()?;
         self.launch_agent(&id);
@@ -546,6 +583,14 @@ impl SessionStore {
         if self.is_agent_running(id) {
             return;
         }
+        // T12: the first turn carries who started the Session; follow-ups and retries are yours.
+        let by = {
+            let mut inner = self.inner();
+            match inner.first_launch.remove(id) {
+                true => inner.origin.get(id).cloned().unwrap_or(Starter::User),
+                false => Starter::User,
+            }
+        };
         {
             let t = run.last_turn_mut();
             t.started_at = Some(whole_seconds_now());
@@ -618,12 +663,18 @@ impl SessionStore {
                     hub.session_closed(id);
                     let weak = Arc::downgrade(self);
                     let sid = id.to_string();
-                    hub.started(
-                        RunningKind::Session,
-                        id,
-                        Some(&session.project_id),
-                        &format!("{} · {}", run.provider_name, session.title),
-                        Starter::User,
+                    hub.start_item(
+                        RunningItem::new(
+                            RunningKind::Session,
+                            id,
+                            Some(&session.project_id),
+                            &format!("{} · {}", session.title, run.provider_name),
+                            by,
+                        )
+                        .with_workdir(Some(Workdir::session(
+                            &session.worktree_path,
+                            &session.slug,
+                        ))),
                         Arc::new(move || {
                             if let Some(s) = weak.upgrade() {
                                 s.stop_agent(&sid);

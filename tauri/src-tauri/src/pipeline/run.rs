@@ -24,7 +24,7 @@ use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
 use crate::hub::Hub;
 use crate::json_io;
-use crate::running::{RunningItem, RunningKind, Starter};
+use crate::running::{RunningItem, RunningKind, Starter, Workdir};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -546,6 +546,19 @@ impl Engine {
         lock(&self.runs).get(run_id).cloned()
     }
 
+    /// T12: who a pipeline run is, for «Running»: «Release», or «Release, step 3» for a node.
+    pub fn starter_name(&self, run_id: &str, node: Option<&str>) -> Option<String> {
+        let live = self.live(run_id)?;
+        let l = lock(&live);
+        let name = l.pipeline.name.clone();
+        Some(
+            match node.and_then(|n| l.pipeline.nodes.iter().position(|x| x.id() == n)) {
+                Some(i) => format!("{name}, step {}", i + 1),
+                None => name,
+            },
+        )
+    }
+
     pub fn is_live(&self, run_id: &str) -> bool {
         self.live(run_id).is_some()
     }
@@ -749,7 +762,17 @@ impl Engine {
             Some(&l.record.project_id),
             &running_title(l),
             l.record.started_by.clone(),
-        );
+        )
+        .with_workdir(Some(match l.record.session_id {
+            Some(_) => {
+                let slug = Path::new(&l.record.workdir)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                Workdir::session(&l.record.workdir, &slug)
+            }
+            None => Workdir::project(&l.record.workdir),
+        }));
         if let Some(d) = iso_ms::parse(&l.record.started_at) {
             item.started_at = d;
         }

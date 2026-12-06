@@ -70,6 +70,13 @@ pub enum Decision {
     Deny(String),
 }
 
+/// Why a bot-started Session waits (T12).
+pub const SESSION_WAITS: &str =
+    "Sessions started by a bot wait for your approval, except in «Full access».";
+
+/// The `status` of a tool result that became a proposal (T12): the bot reads it and stops.
+pub const PENDING_APPROVAL: &str = "pendingApproval";
+
 pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decision {
     use ActionKind::*;
     use PermissionMode::*;
@@ -84,10 +91,13 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
     }
     match action {
         ReadStatus | ReadContent | Propose => Decision::Allow,
+        // T12: a Session (worktree + agent) started by a bot waits for you in every mode but
+        // «Full access», where you explicitly gave the bot full access.
+        StartSession if mode == FullAccess => Decision::Allow,
+        StartSession => Decision::Propose(SESSION_WAITS.into()),
         _ if mode == Ask => {
             Decision::Propose("In «Chiedi» il bot propone e aspetta il tuo sì.".into())
         }
-        StartSession => Decision::Allow,
         OpenTerminal { main: true } | SendToChat { writes_main: true } if mode != FullAccess => {
             Decision::Propose(format!(
                 "In «{}» il bot modifica i file solo nel worktree di una Sessione.",
@@ -184,6 +194,10 @@ pub struct Proposal {
     pub created_at: Date,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
+    /// T12: the task the bot was working on when it proposed (optional, new): on Approve the
+    /// started Session is linked to it.
+    #[serde(rename = "taskID", default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,7 +351,15 @@ impl McpServer {
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
                 Ok(match self.call(name, &args) {
                     Ok(text) => {
-                        json!({ "content": [{ "type": "text", "text": text }], "isError": false })
+                        let mut r = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
+                        // T12: a proposal is also a structured result, so the bot can tell the
+                        // user and stop instead of retrying.
+                        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                            if v.get("status").and_then(|s| s.as_str()) == Some(PENDING_APPROVAL) {
+                                r["structuredContent"] = v;
+                            }
+                        }
+                        r
                     }
                     Err(ToolError(text)) => {
                         json!({ "content": [{ "type": "text", "text": text }], "isError": true })
@@ -404,7 +426,7 @@ impl McpServer {
                 let pid = need(args, &P)?;
                 let prompt = need(args, &["prompt"])?;
                 let p = self.project_known(pid)?;
-                let what = format!("Sessione: {}", one_line(prompt));
+                let what = format!("start a Session in {}: {}", p.name, one_line(prompt));
                 if let Some(r) =
                     self.gate(&bot, ActionKind::StartSession, &p.id, name, args, &what)?
                 {
@@ -513,7 +535,7 @@ impl McpServer {
                 ) {
                     Decision::Deny(why) => Err(ToolError(format!("Rifiutato: {why}"))),
                     _ => {
-                        let id = self.propose(&bot, &p.id, None, json!({}), action, reason)?;
+                        let (id, _) = self.propose(&bot, &p.id, None, json!({}), action, reason)?;
                         Ok(format!(
                             "Proposta creata ({id}): l'utente la vedrà in Attenzioni."
                         ))
@@ -633,23 +655,35 @@ impl McpServer {
             Decision::Allow => Ok(None),
             Decision::Deny(why) => Err(ToolError(format!("Rifiutato: {why}"))),
             Decision::Propose(why) => {
-                let id = self.propose(bot, project_id, Some(tool), args.clone(), what, &why)?;
-                Ok(Some(format!("Non l'ho fatto da solo: {why} Proposta creata ({id}), l'utente la vedrà in Attenzioni.")))
+                let (id, created) =
+                    self.propose(bot, project_id, Some(tool), args.clone(), what, &why)?;
+                Ok(Some(pending_text(&id, created, &why)))
             }
         }
     }
 
     fn do_start_session(&self, bot: &BotConfig, project_id: &str, args: &Value) -> ToolResult {
+        self.start_session_for(bot, project_id, args, self.current_task.as_deref())
+    }
+
+    /// Starts the Session (started by the bot) and links it to `task`, if any.
+    fn start_session_for(
+        &self,
+        bot: &BotConfig,
+        project_id: &str,
+        args: &Value,
+        task: Option<&str>,
+    ) -> ToolResult {
         let prompt = need(args, &["prompt"])?;
         let sid = self
             .host
             .start_session(bot, project_id, prompt, arg(args, &["agent"]))?;
         self.store
             .update_state(&bot.id, |s| s.launched_sessions.push(sid.clone()))?;
-        if let Some(t) = &self.current_task {
+        if let Some(t) = task {
             let _ = self.tasks.add_link(t, "session", &sid);
         }
-        Ok(format!("Sessione avviata: {sid}"))
+        Ok(format!("Session started: {sid}"))
     }
 
     /// Un'unione fatta dal bot: Attenzione informativa con il diff da rivedere (§6.2).
@@ -666,7 +700,8 @@ impl McpServer {
         );
     }
 
-    /// Una proposta: su disco (per eseguirla con Approva) e come Attenzione.
+    /// Una proposta: su disco (per eseguirla con Approva) e come Attenzione. `(id, created)`:
+    /// the same proposal still pending is returned, not duplicated.
     fn propose(
         &self,
         bot: &BotConfig,
@@ -675,18 +710,18 @@ impl McpServer {
         arguments: Value,
         action: &str,
         reason: &str,
-    ) -> CortexResult<String> {
+    ) -> CortexResult<(String, bool)> {
         let dir = self.dir()?;
         let _one = self.store.files_lock();
         let mut f = proposals(&dir);
-        // Deduplica: la stessa proposta ancora in attesa non si ripete.
+        let key = dedupe_key(tool, &arguments, action);
         if let Some(p) = f.items.iter().find(|p| {
             p.status == ProposalStatus::Pending
                 && p.project_id.eq_ignore_ascii_case(project_id)
-                && p.action == action
                 && p.tool.as_deref() == tool
+                && dedupe_key(p.tool.as_deref(), &p.arguments, &p.action) == key
         }) {
-            return Ok(p.id.clone());
+            return Ok((p.id.clone(), false));
         }
         let p = Proposal {
             id: new_id(),
@@ -698,13 +733,49 @@ impl McpServer {
             status: ProposalStatus::Pending,
             created_at: super::store::secs_now(),
             outcome: None,
+            task_id: self.current_task.clone(),
         };
         let id = p.id.clone();
         f.items.push(p.clone());
         save_proposals(&self.store, &dir, f)?;
         raise_proposal(&self.hub, bot, &p);
-        Ok(id)
+        Ok((id, true))
     }
+}
+
+/// What makes two pending proposals the same (T12): for a Session the project (compared by the
+/// caller), the full prompt and the agent; for the other tools the action text.
+fn dedupe_key(tool: Option<&str>, args: &Value, action: &str) -> String {
+    match tool {
+        Some("cortex_start_session") => format!(
+            "{}\u{1f}{}",
+            arg(args, &["prompt"]).unwrap_or(""),
+            arg(args, &["agent"]).unwrap_or("claude").to_lowercase()
+        ),
+        _ => action.to_string(),
+    }
+}
+
+/// The tool result of a proposal (T12): JSON, also sent as `structuredContent`.
+fn pending_text(id: &str, created: bool, why: &str) -> String {
+    let message = if created {
+        format!(
+            "Not done yet: {why} Proposal {id} created: the user sees it in Cortex › Attention \
+             with Approve and Reject. Tell the user and stop; do not call the tool again."
+        )
+    } else {
+        format!(
+            "Already waiting for approval as proposal {id}: nothing new was created. Tell the \
+             user and stop; do not call the tool again."
+        )
+    };
+    serde_json::to_string_pretty(&json!({
+        "status": PENDING_APPROVAL,
+        "proposalId": id,
+        "created": created,
+        "message": message,
+    }))
+    .unwrap_or_default()
 }
 
 fn one_line(s: &str) -> String {
@@ -719,6 +790,14 @@ fn one_line(s: &str) -> String {
 /// Il motivo e, per una proposta con strumento, **tutti** gli argomenti che Approva eseguirà: il
 /// titolo ne mostra solo l'inizio.
 fn proposal_detail(p: &Proposal) -> String {
+    if p.tool.as_deref() == Some("cortex_start_session") {
+        return format!(
+            "Agent: {}. {}\n\nPrompt:\n{}",
+            arg(&p.arguments, &["agent"]).unwrap_or("claude"),
+            p.reason,
+            arg(&p.arguments, &["prompt"]).unwrap_or("")
+        );
+    }
     match &p.tool {
         Some(tool) => format!(
             "{}\n\nCon Approva: {tool}\n{}",
@@ -729,12 +808,20 @@ fn proposal_detail(p: &Proposal) -> String {
     }
 }
 
+/// T12: «Reviewer wants to start a Session in alfa: fix the tests».
+fn proposal_title(bot: &BotConfig, p: &Proposal) -> String {
+    match p.tool.as_deref() {
+        Some("cortex_start_session") => format!("{} wants to {}", bot.name, p.action),
+        _ => format!("«{}» propone: {}", bot.name, p.action),
+    }
+}
+
 pub fn raise_proposal(hub: &Hub, bot: &BotConfig, p: &Proposal) {
     hub.attentions.raise(
         Attention::new(
             AttentionKind::BotProposal,
             AttentionSource::new(SourceType::Bot, &p.id),
-            &format!("«{}» propone: {}", bot.name, p.action),
+            &proposal_title(bot, p),
             &proposal_detail(p),
         )
         .project(&p.project_id)
@@ -773,6 +860,13 @@ pub fn decide_proposal(
         }
         if !approve {
             p.status = ProposalStatus::Rejected;
+            // T12: what the bot reads among its decided proposals in its next turn.
+            p.outcome = Some(match p.tool.as_deref() {
+                Some("cortex_start_session") => {
+                    "Rejected by the user: no Session was started.".into()
+                }
+                _ => "Rejected by the user.".into(),
+            });
         } else if !bot.is_enabled_on(&p.project_id) {
             p.status = ProposalStatus::Failed;
             p.outcome = Some("Il progetto non è più abilitato per il bot.".into());
@@ -792,7 +886,10 @@ pub fn decide_proposal(
         let args = p.arguments.clone();
         let outcome: Result<String, ToolError> = match p.tool.as_deref() {
             None => Ok("Approvata.".into()),
-            Some("cortex_start_session") => server.do_start_session(&bot, &p.project_id, &args),
+            // Linked to the task the bot was working on when it proposed.
+            Some("cortex_start_session") => {
+                server.start_session_for(&bot, &p.project_id, &args, p.task_id.as_deref())
+            }
             Some("cortex_open_terminal") => server
                 .host
                 .open_terminal(

@@ -400,6 +400,52 @@ function useBotSmoke() {
   }, [boot, api])
 }
 
+/**
+ * With CORTEX_SMOKE=bot-session-proposal (T12, debug only): a bot in «Accept edits» enabled on the
+ * first project asks `cortex_start_session` (fake Claude, through the MCP relay). Nothing starts:
+ * a botProposal Attention appears; Approve it through IPC, then Rust checks the Session, the
+ * worktree and who «Running» says started it.
+ */
+function useBotSessionSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'bot-session-proposal' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    void (async () => {
+      const bots = useBots.getState()
+      bots.setApi(api)
+      await bots.loadCatalog()
+      const tester = useBots.getState().templates.find((t) => t.key === 'tester')
+      if (!tester) throw new Error('tester template missing')
+      const v = await bots.create({ ...tester.draft, name: 'Reviewer', permissionMode: 'acceptEdits', enabledProjects: [], triggers: { ...tester.draft.triggers, schedules: [] } })
+      if (!v) throw new Error(useBots.getState().error ?? 'bot not created')
+      await bots.setEnabled(v.config.id, project.id, true)
+      await api.runBotNow(v.config.id, 'Start a Session to fix the tests.')
+      const deadline = Date.now() + 20_000
+      let proposalId: string | null = null
+      while (!proposalId && Date.now() < deadline) {
+        const b = await api.getBot(v.config.id)
+        const list = await api.listAttentions()
+        const a = list.attentions.find((x) => x.kind === 'botProposal' && x.botId === v.config.id && !x.resolvedAt)
+        if (a && b.activity !== 'running' && b.activity !== 'queued') proposalId = a.id
+        else await new Promise((r) => setTimeout(r, 200))
+      }
+      const before = await api.smokeWorktrees(project.id)
+      let approved = false
+      if (proposalId) {
+        const a = (await api.listAttentions()).attentions.find((x) => x.id === proposalId)
+        const buttons = a?.actions.includes('approve') && a.actions.includes('reject')
+        if (buttons) approved = !!(await api.resolveAttention(proposalId, 'approve')).resolvedAt
+      }
+      await api.smokeBotSessionReport(v.config.id, project.id, !!proposalId, before, approved)
+    })().catch((e) => console.error('smoke bot-session-proposal', e))
+  }, [boot, api])
+}
+
 /** Con CORTEX_SMOKE=files (T4, solo debug): le misure della scheda File (vedi `files/smoke.ts`). */
 function useFilesSmoke() {
   const boot = useApp((s) => s.boot)
@@ -485,6 +531,7 @@ export function Shell() {
   useAttentionSmoke()
   useFilesSmoke()
   useBotSmoke()
+  useBotSessionSmoke()
   useAgenticSmoke()
   usePipelineSmoke()
   useT9Smoke()

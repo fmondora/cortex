@@ -3,6 +3,7 @@
 // su «solo urgenti» o «riepilogo» le mettono fra quelle che non disturbano).
 
 import type { Attention, AttentionAction, AttentionKind, RunningItem, Starter } from '../ipc/types'
+import { L, P, T } from '../ui/labels'
 
 export type GroupBy = 'project' | 'bot'
 export type AttentionGroup = { key: string; label: string; items: Attention[]; urgent: number }
@@ -76,6 +77,92 @@ export function headline(loud: Attention[]): string {
 }
 
 /* ---------- In esecuzione ora ---------- */
+
+/** Names Rust sends when the source is gone (`Starter::generic_name`): never an id. */
+const GENERIC_NAMES = new Set(['a chat', 'a terminal', 'a schedule', 'a bot', 'an agent', 'a pipeline'])
+
+/** T12, line 2: who started it, by name («by you», «by bot Reviewer», «from chat "Spec T10"»,
+ *  «by pipeline Release, step 3», «by the 9:00 schedule», «by agent x»). */
+export function startedByText(item: Pick<RunningItem, 'startedBy' | 'startedByName'>): string {
+  const s = item.startedBy
+  if (s.type === 'user') return P.byYou
+  const name = item.startedByName?.trim()
+  if (!name || GENERIC_NAMES.has(name)) return T.byGeneric(name || 'someone else')
+  switch (s.type) {
+    case 'bot':
+      return T.byBot(name)
+    case 'chat':
+      return T.fromChat(name)
+    case 'terminal':
+      return T.fromTerminal(name)
+    case 'pipeline':
+      return T.byPipeline(name)
+    case 'schedule':
+      return T.bySchedule(name)
+    case 'agent':
+      return T.byAgent(name)
+  }
+}
+
+/** T12, line 1: the title, never «X · X» (the program is not repeated when it is the title). */
+export function runningTitle(title: string): string {
+  const parts = title.split(' · ').map((p) => p.trim()).filter(Boolean)
+  const out: string[] = []
+  for (const p of parts) if (!out.some((o) => o.toLowerCase() === p.toLowerCase())) out.push(p)
+  return out.join(' · ')
+}
+
+/** T12, line 3 without the time: project · folder (project folder or `cortex/<slug>`). */
+export function whereText(item: Pick<RunningItem, 'kind' | 'workdir'>, project?: string): string {
+  const folder = item.workdir ? (item.workdir.kind === 'session' && item.workdir.sessionSlug ? `cortex/${item.workdir.sessionSlug}` : P.projectFolder) : item.kind === 'bot' ? P.botFolder : null
+  return [project, folder].filter(Boolean).join(' · ')
+}
+
+export type StarterGroup = 'you' | 'bots' | 'pipelines' | 'schedules' | 'other'
+export const STARTER_GROUPS: StarterGroup[] = ['you', 'bots', 'pipelines', 'schedules', 'other']
+export const STARTER_GROUP_LABEL: Record<StarterGroup, string> = { you: L.starterYou, bots: L.starterBots, pipelines: L.starterPipelines, schedules: L.starterSchedules, other: L.starterOther }
+
+export function starterGroup(s: Starter): StarterGroup {
+  switch (s.type) {
+    case 'user':
+      return 'you'
+    case 'bot':
+      return 'bots'
+    case 'pipeline':
+      return 'pipelines'
+    case 'schedule':
+      return 'schedules'
+    default:
+      return 'other'
+  }
+}
+
+/** Grouping by starter (You · Bots · Pipelines · Schedules · Other), only the groups present. */
+export function groupByStarter(items: RunningItem[]): { group: StarterGroup; label: string; items: RunningItem[] }[] {
+  return STARTER_GROUPS.map((g) => ({ group: g, label: STARTER_GROUP_LABEL[g], items: items.filter((i) => starterGroup(i.startedBy) === g) })).filter((g) => g.items.length > 0)
+}
+
+const KIND_NOUN: Record<RunningItem['kind'], [string, string]> = {
+  chatTurn: ['chat turn', 'chat turns'],
+  terminal: ['terminal', 'terminals'],
+  session: ['Session', 'Sessions'],
+  bot: ['bot turn', 'bot turns'],
+  pipeline: ['pipeline run', 'pipeline runs'],
+}
+
+/** T12, the bar-1 badge tooltip: «2 running: 2 terminals started by you». */
+export function runningSummary(items: RunningItem[]): string {
+  const m = new Map<string, { kind: RunningItem['kind']; who: string; n: number }>()
+  for (const i of items) {
+    const who = startedByText(i)
+    const k = `${i.kind}\u0000${who}`
+    const e = m.get(k) ?? { kind: i.kind, who, n: 0 }
+    e.n += 1
+    m.set(k, e)
+  }
+  const parts = [...m.values()].sort((a, b) => b.n - a.n).map((e) => `${e.n} ${KIND_NOUN[e.kind][e.n === 1 ? 0 : 1]} started ${e.who}`)
+  return T.runningSummary(items.length, parts)
+}
 
 /** Chi l'ha avviata, a parole. */
 export function starterLabel(s: Starter, names: { bots?: Named[] } = {}): string {

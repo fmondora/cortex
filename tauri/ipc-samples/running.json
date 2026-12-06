@@ -7,6 +7,8 @@
     "botId": null,
     "title": "Rivedi il README",
     "startedBy": { "type": "user" },
+    "startedByName": null,
+    "workdir": { "kind": "project", "path": "/tmp/alfa", "sessionSlug": null },
     "startedAt": "2026-12-05T10:00:00.000Z"
   },
   {
@@ -15,8 +17,10 @@
     "sourceId": "A1B2C3D4-0000-4000-8000-000000000001",
     "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
     "botId": "revisore",
-    "title": "Claude Code · Pagina",
+    "title": "Pagina · Claude Code",
     "startedBy": { "type": "bot", "id": "revisore" },
+    "startedByName": "Revisore",
+    "workdir": { "kind": "session", "path": "/tmp/.cortex-worktrees/alfa/pagina", "sessionSlug": "pagina" },
     "startedAt": "2026-12-05T10:01:30.250Z"
   },
   {
@@ -27,6 +31,8 @@
     "botId": null,
     "title": "Rilascio",
     "startedBy": { "type": "schedule" },
+    "startedByName": "9:00",
+    "workdir": null,
     "startedAt": "2026-12-05T10:02:00.000Z"
   }
 ]

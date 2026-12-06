@@ -88,7 +88,7 @@ describe('pagina Attenzioni e barra', () => {
   ]
 
   async function open(boot: BootInfo = makeBoot()) {
-    const be = fakeBackend(boot, [], [], list, [runningItem('session', 'S9', { projectId: ALFA.id, title: 'Claude Code · Pagina', startedBy: { type: 'bot', id: 'revisore' } })])
+    const be = fakeBackend(boot, [], [], list, [runningItem('session', 'S9', { projectId: ALFA.id, title: 'Claude Code · Pagina', startedBy: { type: 'bot', id: 'revisore' }, startedByName: 'Revisore' })])
     render(<App api={be.api} />)
     await screen.findAllByTestId('project-tile')
     await waitFor(() => expect(useAttention.getState().attentions).toHaveLength(4))
@@ -107,7 +107,7 @@ describe('pagina Attenzioni e barra', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Attenzioni/ }))
     const running = await screen.findByRole('region', { name: 'In esecuzione ora' })
     expect(within(running).getByText('Claude Code · Pagina')).toBeInTheDocument()
-    expect(within(running).getByText(/dal bot revisore/)).toBeInTheDocument()
+    expect(within(running).getByText('by bot Revisore')).toBeInTheDocument()
     const groups = screen.getAllByTestId('attention-group')
     expect(groups.map((g) => g.textContent)).toEqual([expect.stringContaining('alfa: 2, 1 urgente'), expect.stringContaining('beta: 1')])
     expect(screen.getAllByTestId('attention-card')).toHaveLength(4)

@@ -10,8 +10,10 @@ use crate::chat::store::{ChatStore, CreateChatOpts, EventSink, ProjectRef};
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
 use crate::projects;
+use crate::running::Starter;
 use crate::sessions::store::SessionStore;
 use crate::tasks::Task;
+use crate::terminal::store::OpenSpec;
 use crate::terminal::{TerminalProgram, TerminalStore};
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
@@ -50,6 +52,11 @@ impl AppHost {
             root_path: p.root_path,
         })
     }
+}
+
+/// T12: what a bot starts carries its id (the name is resolved when «Running» is listed).
+fn bot_starter(bot: &BotConfig) -> Starter {
+    Starter::Bot { id: bot.id.clone() }
 }
 
 fn quiet_sink() -> EventSink {
@@ -183,7 +190,7 @@ impl BotHost for AppHost {
             bot.name,
             crate::chat::model::Conversation::title_from(prompt)
         );
-        let v = self.sessions.start(
+        let v = self.sessions.start_by(
             &p.id,
             &p.name,
             &p.root_path,
@@ -191,13 +198,14 @@ impl BotHost for AppHost {
             prompt,
             kind,
             None,
+            bot_starter(bot),
         )?;
         Ok(v.session.id)
     }
 
     fn open_terminal(
         &self,
-        _bot: &BotConfig,
+        bot: &BotConfig,
         project_id: &str,
         program: &str,
         session_id: Option<&str>,
@@ -219,9 +227,19 @@ impl BotHost for AppHost {
             None => ChatWorkspace::default(),
         };
         // Nessuna vista attaccata: il terminale compare nell'elenco del progetto (Riapri lo mostra).
-        let info = self
-            .terminals
-            .open(&p, program, workspace, 120, 32, false, Arc::new(|_| {}))?;
+        let info = self.terminals.open_spec(
+            &p,
+            program,
+            workspace,
+            120,
+            32,
+            false,
+            Arc::new(|_| {}),
+            OpenSpec {
+                started_by: Some((bot_starter(bot), Some(bot.name.clone()))),
+                ..OpenSpec::default()
+            },
+        )?;
         Ok(info.terminal.id)
     }
 
@@ -246,7 +264,8 @@ impl BotHost for AppHost {
                 s.id
             }
         };
-        self.chats.send(&p, &cid, text, quiet_sink())?;
+        self.chats
+            .send_by(&p, &cid, text, quiet_sink(), bot_starter(bot))?;
         Ok(cid)
     }
 

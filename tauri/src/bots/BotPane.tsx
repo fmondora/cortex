@@ -18,7 +18,7 @@ import { ConfirmButton } from '../shell/ConfirmButton'
 import { botPlace, MODE_HELP, MODE_LABEL, supportsMode } from './model'
 import { ScheduleEditor } from './NewBotSheet'
 import { AgenticPane } from '../agentic/AgenticPane'
-import { BOT_PANE_TABS, L } from '../ui/labels'
+import { BOT_PANE_TABS, L, P } from '../ui/labels'
 
 
 const input = 'w-full rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[13.5px] outline-none focus:border-fg/40'
@@ -158,6 +158,9 @@ function ConfigForm({ v }: { v: BotView }) {
           ))}
         </select>
         <span className="mt-1 block text-[12px] text-muted">{MODE_HELP[c.permissionMode]}</span>
+        <span data-testid="sessions-wait" className="mt-0.5 block text-[12px] text-muted">
+          {P.sessionsWaitForApproval}
+        </span>
       </label>
       <div className="grid grid-cols-3 gap-3">
         <label className="block">

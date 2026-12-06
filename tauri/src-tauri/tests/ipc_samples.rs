@@ -178,6 +178,15 @@ fn attenzioni_in_esecuzione_e_impostazioni() {
         }
     );
     assert_eq!(r[2].started_by, Starter::Schedule);
+    // T12: the starter's name and the working folder.
+    assert_eq!(r[1].started_by_name.as_deref(), Some("Revisore"));
+    assert_eq!(
+        r[1].workdir
+            .as_ref()
+            .and_then(|w| w.session_slug.as_deref()),
+        Some("pagina")
+    );
+    assert!(r[0].started_by_name.is_none() && r[2].workdir.is_none());
     let s: FullSettings = round_trip("app-settings.json");
     assert_eq!(s.agents[1].environment_names, vec!["OPENAI_API_KEY"]);
     assert_eq!(s.themes.errors.len(), 1);

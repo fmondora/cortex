@@ -6,7 +6,7 @@ import { Activity, Bell, FolderX, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plu
 import type { Project } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useAttention } from '../state/attention'
-import { badgeCount } from '../attention/model'
+import { badgeCount, runningSummary } from '../attention/model'
 import { useBotList, useBots } from '../state/bots'
 import { railBots, stateLabel } from '../bots/model'
 import { BotGlyph, StatusDot } from '../bots/BotIcon'
@@ -43,8 +43,11 @@ function RailButton({
   badge,
   children,
   testId,
+  tooltip,
 }: {
   label: string
+  /** T12: a tooltip that says more than the label (the «Running» summary). */
+  tooltip?: string
   short: string
   active: boolean
   onClick(): void
@@ -53,7 +56,7 @@ function RailButton({
   testId?: string
 }) {
   return (
-    <button type="button" title={label} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick} data-testid={testId} data-label={short} className="group relative flex w-full flex-col items-center gap-1 px-1.5 py-1">
+    <button type="button" title={tooltip ?? label} aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClick} data-testid={testId} data-label={short} className="group relative flex w-full flex-col items-center gap-1 px-1.5 py-1">
       <span
         aria-hidden
         className={`absolute top-1/2 left-0 w-1 -translate-y-1/2 rounded-r-full bg-fg transition-[height,opacity] duration-200 ${active ? 'h-7 opacity-100' : 'h-2 opacity-0 group-hover:opacity-40'}`}
@@ -242,7 +245,8 @@ export function Rail() {
   const attentions = useAttention((s) => s.attentions)
   const loud = badgeCount(attentions)
   const urgent = attentions.filter((a) => a.urgent && !a.resolvedAt && a.kind !== 'info').length
-  const running = useAttention((s) => s.running.length)
+  const runningItems = useAttention((s) => s.running)
+  const running = runningItems.length
 
   return (
     <aside aria-label={L.navigation} className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
@@ -263,6 +267,7 @@ export function Rail() {
         </RailButton>
         <RailButton
           label={T.runningAria(running)}
+          tooltip={runningSummary(runningItems)}
           short={L.running}
           active={selection.kind === 'running'}
           onClick={() => select({ kind: 'running' })}

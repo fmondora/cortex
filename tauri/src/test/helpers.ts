@@ -139,7 +139,7 @@ export function attention(id: string, extra: Partial<Attention> = {}): Attention
 
 /** Una voce finta di «In esecuzione ora». */
 export function runningItem(kind: RunningItem['kind'], sourceId: string, extra: Partial<RunningItem> = {}): RunningItem {
-  return { id: `${kind}:${sourceId}`, kind, sourceId, projectId: null, botId: null, title: `${kind} ${sourceId}`, startedBy: { type: 'user' }, startedAt: '2026-12-05T10:00:00.000Z', ...extra }
+  return { id: `${kind}:${sourceId}`, kind, sourceId, projectId: null, botId: null, title: `${kind} ${sourceId}`, startedBy: { type: 'user' }, startedByName: null, workdir: null, startedAt: '2026-12-05T10:00:00.000Z', ...extra }
 }
 
 /** Una Sessione finta (forma di `SessionView`). */
@@ -676,6 +676,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       return q
     }),
     smokeBotReport: vi.fn(async () => undefined),
+    smokeWorktrees: vi.fn(async () => 0),
+    smokeBotSessionReport: vi.fn(async () => undefined),
     scanAgentic: vi.fn(async (projectId: string): Promise<AgenticMap> => structuredClone(agentic.maps.get(projectId) ?? emptyMap(projectId))),
     readAgent: vi.fn(async (projectId: string, path: string): Promise<AgentDetail> => {
       const key = `${projectId}|${path}`

@@ -1298,6 +1298,15 @@ fn ferma_un_giro_e_un_giro_alla_volta() {
         .into_iter()
         .find(|i| i.kind == RunningKind::Pipeline)
         .unwrap();
+    // T12: a live run names itself, and a node by its position; the run works in the project.
+    let name = e.engine.starter_name(&run, None).unwrap();
+    assert_eq!(
+        e.engine.starter_name(&run, Some("b")),
+        Some(format!("{name}, step 2"))
+    );
+    assert!(e.engine.starter_name("nessuno", None).is_none());
+    let w = item.workdir.clone().expect("workdir of the run");
+    assert_eq!(w.kind, cortex_tauri_lib::running::WorkdirKind::Project);
     e.hub.running.stop(&item.id).unwrap();
     let v = e.wait_status(&run, RunStatus::Stopped);
     assert_eq!(v.record.nodes["b"].state, NodeState::Pending);

@@ -217,8 +217,19 @@ impl Hub {
     /* ---------- Bot (T5) ---------- */
 
     /// Un giro di un bot parte: una voce per bot (al massimo un turno attivo per bot).
-    pub fn bot_started(&self, bot_id: &str, title: &str, by: Starter, stopper: Stopper) {
-        let mut item = RunningItem::new(RunningKind::Bot, bot_id, None, title, by);
+    /// `name`/`step`: what the starter knows of itself (a schedule time, a pipeline node).
+    pub fn bot_started(
+        &self,
+        bot_id: &str,
+        title: &str,
+        by: Starter,
+        name: Option<String>,
+        step: Option<String>,
+        stopper: Stopper,
+    ) {
+        let mut item = RunningItem::new(RunningKind::Bot, bot_id, None, title, by)
+            .with_name(name)
+            .with_step(step);
         item.bot_id = Some(bot_id.to_string());
         self.running.start(item, stopper);
     }
@@ -248,10 +259,15 @@ impl Hub {
         by: Starter,
         stopper: Stopper,
     ) {
-        self.running.start(
+        self.start_item(
             RunningItem::new(kind, source_id, project_id, title, by),
             stopper,
         );
+    }
+
+    /// T12: an item already built (with its workdir and the starter's name).
+    pub fn start_item(&self, item: RunningItem, stopper: Stopper) {
+        self.running.start(item, stopper);
     }
 
     pub fn ended(&self, kind: RunningKind, source_id: &str) {

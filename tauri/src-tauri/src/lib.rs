@@ -36,6 +36,7 @@ pub mod running;
 pub mod sessions;
 pub mod settings;
 pub mod smoke;
+pub mod starter_names;
 pub mod tasks;
 pub mod terminal;
 pub mod themes;
@@ -2402,6 +2403,147 @@ fn smoke_restore_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T12 smoke (debug builds only) ---------- */
+
+/// Cortex worktrees of a project's repo (`git worktree list` minus the main folder).
+#[cfg(debug_assertions)]
+fn smoke_count_worktrees(root: &str) -> u32 {
+    std::process::Command::new("/usr/bin/git")
+        .args(["worktree", "list", "--porcelain"])
+        .current_dir(root)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .ok()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .filter(|l| l.starts_with("worktree "))
+                .count()
+                .saturating_sub(1) as u32
+        })
+        .unwrap_or(0)
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_worktrees(project_id: String, state: State<'_, AppState>) -> CortexResult<u32> {
+    if state.smoke_mode.as_deref() != Some("bot-session-proposal") {
+        return Err(CortexError::NotAvailable(
+            "only with CORTEX_SMOKE=bot-session-proposal".into(),
+        ));
+    }
+    let root = state.project(&project_id)?.root_path;
+    blocking(move || Ok(smoke_count_worktrees(&root))).await
+}
+
+/// After Approve: one Session and one worktree, the «Running» item started by the bot (by name),
+/// the proposal approved. Prints the line and exits once the Session agent (fake) is done.
+#[cfg(debug_assertions)]
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn smoke_bot_session_report(
+    bot_id: String,
+    project_id: String,
+    proposal: bool,
+    worktrees_before: u32,
+    approved: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("bot-session-proposal")
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    let root = state.project(&project_id)?.root_path;
+    let (hub, sessions, store) = (
+        Arc::clone(&state.hub),
+        Arc::clone(&state.sessions),
+        Arc::clone(&state.bots.store),
+    );
+    let (item, after, n_sessions, name, decided) = blocking(move || {
+        let want = running::Starter::Bot { id: bot_id.clone() };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let item = loop {
+            let hit = hub
+                .running
+                .list()
+                .into_iter()
+                .chain(hub.running.recent().into_iter().map(|f| f.item))
+                .find(|i| i.kind == running::RunningKind::Session && i.started_by == want);
+            if hit.is_some() || std::time::Instant::now() > deadline {
+                break hit;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        let list = sessions.list(&project_id);
+        for s in &list {
+            sessions.wait_for_agent(&s.session.id, std::time::Duration::from_secs(10));
+        }
+        let name = store.get(&bot_id).map(|b| b.name).unwrap_or_default();
+        let decided = store
+            .dir(&bot_id)
+            .map(|d| {
+                bots::mcp::proposals(&d).items.iter().any(|p| {
+                    p.status == bots::mcp::ProposalStatus::Approved
+                        && p.tool.as_deref() == Some("cortex_start_session")
+                })
+            })
+            .unwrap_or(false);
+        Ok((
+            item,
+            smoke_count_worktrees(&root),
+            list.len(),
+            name,
+            decided,
+        ))
+    })
+    .await?;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let by = item.as_ref().map(|i| match i.started_by {
+        running::Starter::Bot { .. } => "bot",
+        _ => "other",
+    });
+    let item_name = item.as_ref().and_then(|i| i.started_by_name.clone());
+    let ok = proposal
+        && worktrees_before == 0
+        && approved
+        && decided
+        && after == 1
+        && n_sessions == 1
+        && by == Some("bot")
+        && item_name.as_deref() == Some(name.as_str());
+    let q = |s: Option<&str>| serde_json::to_string(&s).unwrap_or_else(|_| "null".into());
+    print_line(&format!(
+        "{{\"smoke\":\"{}\",\"proposal\":{proposal},\"worktreesBefore\":{worktrees_before},\"approved\":{},\"worktreesAfter\":{after},\"startedBy\":{},\"startedByName\":{}}}",
+        if ok { "ok" } else { "error" },
+        approved && decided,
+        q(by),
+        q(item_name.as_deref()),
+    ));
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_worktrees() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T12 smoke exists only in debug builds".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_bot_session_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T12 smoke exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- Avvio ---------- */
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2509,6 +2651,12 @@ pub fn run() {
         sessions: Arc::clone(&session_store),
         bots: Arc::clone(&bot_store),
     }));
+    // T12: the names behind the starters of «Running», resolved when the list is read.
+    hub.running.set_namer(starter_names::namer(
+        &bot_store,
+        &chats,
+        Some(&pipeline_engine),
+    ));
     let pipelines_service = pipeline::PipelineService::new(
         Arc::clone(&gate),
         Arc::clone(&pipeline_engine),
@@ -2703,7 +2851,9 @@ pub fn run() {
             take_live_terminals,
             reveal_data_dir,
             smoke_restore_first,
-            smoke_restore_report
+            smoke_restore_report,
+            smoke_worktrees,
+            smoke_bot_session_report
         ])
         .setup(move |app| {
             // T11: la geometria salvata, confrontata con gli schermi di adesso, prima di creare la

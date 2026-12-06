@@ -138,7 +138,24 @@ impl Trigger {
             },
             Trigger::TaskResult { .. } => Starter::Bot { id: bot_id.into() },
             Trigger::Pipeline { run_id, .. } => Starter::Pipeline { id: run_id.clone() },
-            _ => Starter::User,
+            // A message in the bot chat and «Run now» are yours.
+            Trigger::Chat { .. } | Trigger::Manual => Starter::User,
+        }
+    }
+
+    /// What the starter knows of itself (T12): the schedule time, the pipeline node.
+    fn starter_detail(&self, bot: &BotConfig) -> (Option<String>, Option<String>) {
+        match self {
+            Trigger::Schedule { schedule_id } => (
+                bot.triggers
+                    .schedules
+                    .iter()
+                    .find(|s| &s.id == schedule_id)
+                    .map(|s| crate::running::schedule_name(&s.cron)),
+                None,
+            ),
+            Trigger::Pipeline { node_id, .. } => (None, Some(node_id.clone())),
+            _ => (None, None),
         }
     }
 }
@@ -879,10 +896,13 @@ impl BotRunner {
         }
         let control = Arc::clone(&running.control);
         let weak = self.me.lock().map(|w| w.clone()).unwrap_or_default();
+        let (name, step) = req.trigger.starter_detail(bot);
         self.hub.bot_started(
             &up(&bot.id),
             &format!("{} · {}", bot.name, req.trigger.label()),
             req.trigger.starter(&bot.id, &self.tasks),
+            name,
+            step,
             Arc::new(move || control.stop()),
         );
         // Conta nel budget appena parte.

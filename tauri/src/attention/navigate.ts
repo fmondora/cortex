@@ -2,6 +2,7 @@
 // (il terminale, la chat, la Sessione), al bot (T5) o alla pipeline del giro (T7).
 
 import type { AttentionSource, RunningItem } from '../ipc/types'
+import { useAttention } from '../state/attention'
 import { useChats } from '../state/chats'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
@@ -49,5 +50,42 @@ export function openSource(projectId: string | null | undefined, source: { type:
     case 'pipeline':
       void openRun(pid, source.id)
       break
+  }
+}
+
+/** T12: line 2 of a running item leads to whoever started it (the bot, the chat, the pipeline
+ *  run, the bot of a schedule). `false` when there is nowhere to go (you, an agent). */
+export function canOpenStarter(item: Pick<RunningItem, 'startedBy' | 'botId' | 'projectId'>): boolean {
+  const s = item.startedBy
+  if (s.type === 'user' || s.type === 'agent') return false
+  if (s.type === 'schedule') return !!item.botId
+  if (s.type === 'chat' || s.type === 'terminal') return !!item.projectId
+  return true
+}
+
+export function openStarter(item: Pick<RunningItem, 'startedBy' | 'botId' | 'projectId'>) {
+  const s = item.startedBy
+  switch (s.type) {
+    case 'bot':
+      openSource(null, { type: 'bot', id: s.id }, s.id)
+      return
+    case 'schedule':
+      if (item.botId) {
+        useApp.getState().select({ kind: 'bot', id: botIdOf(item.botId) ?? item.botId })
+        useWork.getState().setPane(placeId(botIdOf(item.botId) ?? item.botId), 'settings')
+      }
+      return
+    case 'chat':
+      openSource(item.projectId, { type: 'chat', id: s.id })
+      return
+    case 'terminal':
+      openSource(item.projectId, { type: 'terminal', id: s.id })
+      return
+    case 'pipeline': {
+      // A bot step has no project of its own: the run's project is on the pipeline item.
+      const run = useAttention.getState().running.find((r) => r.kind === 'pipeline' && r.sourceId === s.id)
+      openSource(item.projectId ?? run?.projectId, { type: 'pipeline', id: s.id })
+      return
+    }
   }
 }

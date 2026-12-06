@@ -14,6 +14,7 @@ Notes for this round:
 - Fix every **high** and **medium** finding, each with a regression test that fails before the fix. Low ones: fix if trivial, else list them in `tauri/README.md` «Known».
 - Write the outcome per finding in `tauri/README.md` section «T14 review outcome».
 - No persisted format change.
+- **Owner decisions that override the review (6 Dec 2026, Francesco):** (1) finding **R-1** (bot turns can read any file) is **NOT to be fixed**: he chose to leave bot reads as they are. Do not add path-limited `Read` grants, deny rules or any change to `BOT_TOOLS` / `--allowedTools` / `--disallowedTools` of bot turns. If your working tree already contains R-1 changes (for example `bot_allowed_tools`, `bot_disallowed_tools` and their tests in `bots/runner.rs`, `bot_host.rs`, `tests/bots.rs`), **revert exactly those**, keep every other fix. (2) Do not tighten the broad Bash rules inherited from Swift. In `tauri/README.md` «T14 review outcome» list R-1 as «not fixed: owner decision of 6 Dec 2026, bot reads stay as they are» and mention the risk as a known item. All other high and medium findings (R-2…R-6) are fixed with tests as described above.
 
 Rules for this work (they apply to every round):
 - Language: Cortex is entirely in English. Everything you write (UI text, user-facing and error strings, identifiers, comments, README, commit message, final summary) is in English. Do NOT rename persisted formats (on-disk keys, file names, JSON fields): compatibility with real data and the Swift app comes first.

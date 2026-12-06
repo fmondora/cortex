@@ -40,8 +40,7 @@ import {
   isSessionsLoad,
   isSmokeReport,
   isTerminalSettings,
-  isTerminalsLoad,
-} from '../ipc/types'
+  isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult } from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
@@ -170,6 +169,18 @@ describe('esempi IPC condivisi con Rust', () => {
     const att = sample('attentions-bots.json')
     expect(isAttentionsLoad(att)).toBe(true)
     expect(isAttention({ ...att.attentions[1], quiet: false })).toBe(false)
+  })
+  it('mappa agentica (T6)', () => {
+    const map = sample('agentic-map.json')
+    expect(isAgenticMap(map)).toBe(true)
+    expect(isAgenticMap({ ...map, agents: [{ ...map.agents[0], platforms: ['copilot'] }] })).toBe(false)
+    expect(isAgenticMap({ ...map, mcp: [{ ...map.mcp[0], env: {} }] })).toBe(false)
+    const d = sample('agent-detail.json')
+    expect(isAgentDetail(d)).toBe(true)
+    expect(isAgentDetail({ ...d, runs: [{ ...d.runs[0], status: 'boh' }] })).toBe(false)
+    expect(isMarketplacesView(sample('marketplaces.json'))).toBe(true)
+    expect((sample('mcp-probes.json') as unknown as unknown[]).every(isMcpProbe)).toBe(true)
+    expect((sample('plugin-actions.json') as unknown as unknown[]).every(isPluginActionResult)).toBe(true)
   })
   it('byte del PTY dal Channel grezzo', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

@@ -1,0 +1,69 @@
+// Barra 2 › Agenti: l'ingresso alla mappa del sistema agentico (T6), con i conteggi, i primi agenti
+// e il Marketplace. Un clic apre il riquadro Agenti a destra.
+
+import { useEffect } from 'react'
+import { ChevronRight, Store, Workflow } from 'lucide-react'
+import { useAgentic, type AgenticPage } from '../state/agentic'
+import { useWork } from '../state/work'
+
+const leaf = 'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-hover'
+
+export function AgenticSide({ placeId, bot = false }: { placeId: string; bot?: boolean }) {
+  const map = useAgentic((s) => s.maps[placeId])
+  const api = useAgentic((s) => s.api)
+  const pane = useWork((s) => s.pane[placeId])
+  const page = useAgentic((s) => s.page[placeId])
+  useEffect(() => {
+    if (api && !useAgentic.getState().maps[placeId]) void useAgentic.getState().load(placeId)
+  }, [api, placeId])
+  const open = (p: AgenticPage) => {
+    useWork.getState().setPane(placeId, 'agents')
+    useAgentic.getState().go(placeId, p)
+  }
+  const onMap = pane === 'agents' && (!page || page.type === 'map')
+  const found = map ? map.instructions.length + map.agents.length + map.mcp.length + map.commands.length + map.skills.length + map.hooks.length + map.plugins.length + map.pipelines.length : 0
+  const summary = !map ? 'leggo la cartella…' : found === 0 ? 'nessun sistema agentico trovato' : `${map.agents.length} agenti · ${map.mcp.length} MCP · ${map.instructions.length} istruzioni`
+  return (
+    <div className="mb-4 text-[13px]">
+      <button
+        type="button"
+        aria-current={onMap ? 'page' : undefined}
+        onClick={() => open({ type: 'map' })}
+        data-testid="open-agentic-map"
+        className={`flex w-full items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 text-left transition-colors duration-150 ${onMap ? 'bg-active' : 'bg-panel hover:bg-hover'}`}
+      >
+        <Workflow className="size-4 text-accent" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-medium">{bot ? 'Mappa della cartella' : 'Mappa del sistema'}</span>
+          <span className="block truncate text-[12px] text-muted">{summary}</span>
+        </span>
+        <ChevronRight className="size-3.5 text-muted" aria-hidden />
+      </button>
+      {map && map.agents.length > 0 && (
+        <ul aria-label="Agenti del progetto" className="mt-2">
+          {map.agents.slice(0, 6).map((a) => (
+            <li key={a.path}>
+              <button type="button" onClick={() => open({ type: 'agent', path: a.path })} className={`${leaf} ${pane === 'agents' && page?.type === 'agent' && page.path === a.path ? 'bg-active font-medium' : ''}`}>
+                <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                <span className="shrink-0 text-[11.5px] text-muted">{a.plugin ? 'plugin' : a.platforms.join(', ')}</span>
+              </button>
+            </li>
+          ))}
+          {map.agents.length > 6 && (
+            <li>
+              <button type="button" onClick={() => open({ type: 'map' })} className={`${leaf} text-muted`}>
+                Tutti e {map.agents.length}…
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+      {!bot && (
+        <button type="button" onClick={() => open({ type: 'market' })} className={`${leaf} mt-1 text-muted`}>
+          <Store className="size-3.5" aria-hidden />
+          <span className="flex-1">Marketplace</span>
+        </button>
+      )}
+    </div>
+  )
+}

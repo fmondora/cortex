@@ -208,7 +208,7 @@ async function shellWithSessions(views = [sessionView('S1', P), sessionView('S2'
   const be = fakeBackend(boot, [], views)
   act(() => useApp.getState().init(boot, be.api))
   render(<Shell />)
-  fireEvent.click(screen.getByRole('tab', { name: 'Agenti' }))
+  fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agenti' }))
   await screen.findByRole('list', { name: 'Sessioni' })
   return be
 }

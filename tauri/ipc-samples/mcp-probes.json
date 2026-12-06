@@ -1,0 +1,21 @@
+[
+  {
+    "serverId": ".mcp.json#docs",
+    "ok": true,
+    "serverName": "docs",
+    "tools": [
+      "cerca",
+      "leggi"
+    ],
+    "message": "Connesso: 2 strumenti.",
+    "elapsedMs": 182.5
+  },
+  {
+    "serverId": ".mcp.json#muto",
+    "ok": false,
+    "serverName": null,
+    "tools": [],
+    "message": "Nessuna risposta a «initialize» entro 10 s.",
+    "elapsedMs": 10003.1
+  }
+]

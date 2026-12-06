@@ -16,6 +16,7 @@ import { ThemeMark } from '../themes/marks'
 import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { botPlace, MODE_LABEL, stateLabel } from './model'
 import { BotGlyph } from './BotIcon'
+import { AgenticSide } from '../agentic/AgenticSide'
 
 type Tab = 'files' | 'agents' | 'chat'
 const TABS: { value: Tab; label: string }[] = [
@@ -234,7 +235,10 @@ export function BotSidebar({ v, open }: { v: BotView; open: boolean }) {
           {tab === 'chat' ? (
             <ChatList projectId={place.id} />
           ) : tab === 'agents' ? (
-            <BotWork v={v} place={place} />
+            <>
+              <AgenticSide placeId={place.id} bot />
+              <BotWork v={v} place={place} />
+            </>
           ) : (
             <div>
               <div className="mb-2 flex items-center gap-1">

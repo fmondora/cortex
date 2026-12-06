@@ -3,7 +3,22 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T5**: **bot come cartella**. Ogni bot è `<data>/bots/<slug>/` (`bot.json`, `SOUL.md`,
+**Stato: round T6**: **mappa del sistema agentico**. La scheda **Agenti** del riquadro di un progetto
+(e di una cartella bot) mostra cosa c'è davvero nella cartella: istruzioni (`CLAUDE.md` anche annidati,
+`AGENTS.md`, `QWEN.md`, `GEMINI.md`, `.cursor/rules`), agenti (`.claude/agents`, `.qwen/agents`; Codex e
+Gemini «da verificare»), comandi, skill, hook, server MCP (`.mcp.json` e gli equivalenti di Cursor, Qwen,
+Gemini, Codex), plugin e marketplace del repo, pipeline, con conteggi, percorsi, badge di piattaforma e
+avvisi; in cima **In esecuzione ora** del solo progetto; stato vuoto «Nessun sistema agentico trovato».
+Dettaglio di un agente: Configurazione (frontmatter + file grezzo modificabile, salvataggio con conferma
+e banner di conflitto: niente sovrascritto), Provenienza, **Usato da** (chat, bot, Sessioni, pipeline e
+altri agenti che lo citano, dai dati veri), Memorie con ricerca, **Giri recenti** (registro «in
+esecuzione» di T3 con i giri finiti, Sessioni, registro dei bot). **Marketplace**: installati/
+disponibili, Installa e Rimuovi con conferma (solo `.claude/settings.json` del progetto), Aggiorna
+spento. **Prova di connessione MCP** solo su richiesta e con conferma. Barra 2 › Agenti: ingresso alla
+mappa con i conteggi e i primi agenti. La scansione legge **solo dentro la cartella** (mai `~/.claude/`,
+link compresi), gira fuori dal thread della UI e si rifà a ogni `agentic-changed` dall'osservatore di T4.
+
+T5: **bot come cartella**. Ogni bot è `<data>/bots/<slug>/` (`bot.json`, `SOUL.md`,
 `MEMORY.md`, `istruzioni/`, `registro/`, `chats/`) e si apre come un progetto: barra 2 con File, Agenti
 (giri, coda, registro, compiti) e Chat, più **Progetti abilitati** (le stesse spunte della sezione Bot
 nella barra del progetto) e **Impostazioni bot** (modulo su `bot.json` e file grezzo, SOUL con
@@ -66,6 +81,7 @@ scripts/smoke-t2.sh                          # terminale /bin/sh e Sessione con 
 CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 scripts/smoke-t3.sh   # campanella → Attenzione su disco → risolta
 scripts/smoke-t4.sh                          # scheda File: 2.000 note, primo fotogramma, tasti, osservatore (solo /tmp)
 scripts/smoke-t5.sh                          # bot da template, abilitato, giro col Claude finto che chiama cortex_* (solo /tmp)
+scripts/smoke-t6.sh                          # mappa agentica: conteggi, Usato da, conflitto, vuoto, 5.000 file (solo /tmp)
 ```
 
 `npm test` esegue i bench (streaming T1, CodeMirror T4) a parte, dopo gli altri test e uno alla volta:
@@ -197,6 +213,28 @@ sezione Bot: la spunta del Tester e «Bot contemporanei: 0 di [– 2 +]»; **+ N
 altri sono «da verificare» e non si scelgono); «Tutti i bot» › Elimina finisce in
 `/tmp/cortex-tauri-t5-cestino`. Senza `FAKE_CLAUDE_SCENARIO=bot_mcp` il finto risponde senza usare
 gli strumenti (scenario `ok`).
+
+### Provare la mappa agentica a mano (T6)
+
+Con le cartelle di `smoke-t6.sh` (dopo averlo eseguito ci sono i progetti «ricco», «minimale», «vuoto»
+e «grande» in `/tmp`, la chat «Giro col revisore» e il bot Tester abilitato su «ricco»). HOME finto con
+un `~/.claude/agents/utente.md` che **non** deve comparire:
+
+```sh
+HOME=/tmp/cortex-tauri-t6-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude CORTEX_TRASH_DIR=/tmp/cortex-tauri-t6-cestino \
+  CORTEX_DATA_DIR=/tmp/cortex-tauri-t6 src-tauri/target/debug/cortex-tauri
+```
+
+Prove: «ricco» › riquadro **Agenti** (schede, badge Qwen, `.claude/agents/utente.md` che porta in HOME
+scartato); clic su **revisore** → Usato da (chat e bot), Memorie (cerca «pagamenti»); modifica il file
+grezzo, cambia `/tmp/cortex-tauri-t6-ricco/.claude/agents/revisore.md` da un altro terminale, **Salva** →
+banner «il file è cambiato su disco: non ho sovrascritto niente» (Ricarica dal disco / Mantieni la mia);
+server **docs** → «Prova la connessione» chiede conferma (il server della fixture fa solo `touch
+/tmp/cortex-tauri-t6-mcp-partito` e chiude: la prova finisce in errore, e il file segnala che è
+partito *solo* su richiesta); «vuoto» › Agenti → stato vuoto; barra 1 › Tester › Agenti → mappa della
+cartella del bot (SOUL.md e MEMORY.md tra le istruzioni). Per il Marketplace serve un
+`.claude-plugin/marketplace.json` nel progetto (vedi `ricco()` in `src-tauri/tests/agentic.rs`).
 
 ## Dati
 
@@ -362,6 +400,18 @@ Campioni generati dai tipi Rust: `bots-load.json`, `bot-templates.json`, `bot-ca
 `project-queue.json`, `attentions-bots.json`. Il campione degli esiti ha trovato un `run_id` non in
 camelCase negli enum con campi (ora `rename_all_fields`).
 
+T6: `scan_agentic(projectId) -> AgenticMap`, `read_agent(projectId, path) -> AgentDetail` (frontmatter,
+file grezzo con impronta, memorie, provenienza, Usato da, Giri recenti), `write_agent(projectId, path,
+text, expectedHash) -> WriteOutcome` (`conflict` se il disco è cambiato: niente scritto),
+`list_marketplaces(projectId) -> MarketplacesView`, `plugin_action(projectId, pluginId, action,
+expectedHash?) -> { status: done | conflict, message, settingsHash }`, `probe_mcp(projectId, serverId)
+-> McpProbe`, più `smoke_agentic_report` (solo debug). Tutti accettano anche `bot:<UUID>` (tranne
+`plugin_action`). Evento `agentic-changed { projectId }` dall'osservatore di T4 quando cambia un file
+agentico (`.claude/`, `.mcp.json`, `CLAUDE.md`, …); i salvataggi di Cortex stesso (file temporanei) non
+contano. Campioni generati dai tipi Rust su fixture `/tmp`: `agentic-map.json`, `agent-detail.json`,
+`marketplaces.json`, `mcp-probes.json`, `plugin-actions.json`. Il registro «in esecuzione» di T3 ora
+tiene anche gli ultimi 200 giri finiti (`recent()`, in memoria), per «Giri recenti».
+
 ## Bot (T5)
 
 - **Turno.** `claude -p <prompt> --output-format stream-json --verbose --include-partial-messages
@@ -425,6 +475,49 @@ camelCase negli enum con campi (ora `rename_all_fields`).
 - **Elimina.** La cartella va nel Cestino (`$HOME/.Trash`, nome `<slug> (bot Cortex)`, con un numero
   se c'è già; nei test e negli smoke `CORTEX_TRASH_DIR` in `/tmp`); le sue Attenzioni si chiudono.
   Duplica: `<slug>-copia`, id nuovo, stesso SOUL e istruzioni, senza memoria, registro e chat.
+
+## Mappa agentica (T6)
+
+- **Confinamento.** Ogni lettura passa da `agentic::confined::Confined`: il percorso relativo non può
+  uscire con `..`, ogni symlink si legge (`read_link`) e si risolve **in modo lessicale prima di
+  seguirlo**; se porta fuori dalla cartella reale del progetto, il file non si apre e l'elenco della
+  cartella lo scarta. Poi un secondo controllo su `canonicalize`. I test registrano ogni percorso
+  aperto (`Confined::with_log`) e falliscono se ce n'è uno fuori (`nessun_accesso_fuori_dalla_cartella_link_compresi`:
+  link a file, a cartella, a `~/.claude` finto, `..` nei marketplace, `.claude` intero che porta fuori).
+- **Niente file utente globali**: `~/.claude/` (agenti, plugin, `projects/`, settings) non si legge mai.
+  Gli agenti con `memory: user` mostrano una nota («memoria a livello utente: non la leggo») invece del
+  contenuto. Plugin installati = `enabledPlugins` di `.claude/settings.json` (+ `settings.local.json`)
+  del progetto; i loro contenuti si vedono solo se il marketplace sta **nel repo**.
+- **Limiti**: profondità 8, 100.000 voci, 256 KB per file letto; cartelle pesanti saltate
+  (le stesse di T4: `.git`, `node_modules`, `target`, `.venv`, `.next`, `Pods`, …; e le cartelle nascoste
+  fuori da quelle agentiche). Oltre i limiti: `truncated` e una riga nella mappa.
+- **Lettori tolleranti**: frontmatter senza crate YAML (scalari, liste `[a, b]` e `- a`, virgolette);
+  frontmatter rotto, JSON rotti, TOML di Codex letto riga per riga → **avviso** sul file, mai panico.
+- **Segreti**: argomenti, URL e comandi degli hook con valori che sembrano chiavi mascherati (`•••`);
+  per `env`/`headers` solo i nomi.
+- **Codex e Gemini**: agenti in `.codex/agents`, `.gemini/agents` mostrati «da verificare» (formato non
+  documentato con certezza); comandi di Qwen/Gemini (TOML) letti; MCP di Codex da `.codex/config.toml`
+  (`[mcp_servers.x]`). Le memorie `project`/`local` sotto `.claude/agent-memory[-local]/<nome>/` seguono
+  la convenzione di Claude Code che conosco: «da verificare» col CLI vero.
+- **Prova MCP** (`probe_mcp`): solo su clic + conferma. Server stdio avviato nel proprio gruppo di
+  processi, `initialize` → `notifications/initialized` → `tools/list`, 10 s di limite, poi SIGTERM e
+  SIGKILL al gruppo; stderr buttato. Server remoti (http/sse): niente prova, nessuna rete.
+- **Marketplace**: Installa/Rimuovi = accendere/spegnere la voce in `enabledPlugins` di
+  `.claude/settings.json` del progetto, con conferma e controllo d'impronta (se il file è cambiato nel
+  frattempo: `conflict`, niente scritto). Il file si riscrive conservando **il testo originale** delle
+  altre chiavi (`serde_json` con la feature `raw_value`). Nessun download: Aggiorna è spento con il
+  motivo (rete). Un `.claude` che è un link verso fuori fa rifiutare la scrittura.
+- **Modifica di un agente**: solo file scansionati e non di plugin; scrittura atomica di T4 con
+  `expectedHash` (stessa codifica/BOM/a capo). La bozza resta dopo un conflitto; «Mantieni la mia»
+  chiede conferma e scrive sull'impronta attuale.
+- **Usato da**: nome dell'agente (≥ 3 caratteri) come parola intera, o il suo percorso, in: chat del
+  posto (titolo e file della chat, fino a 200 chat / 2 MB), bot abilitati sul progetto (ruolo,
+  SOUL.md, `istruzioni/`), Sessioni (titolo, prompt, turni), pipeline, altri agenti. Tutto in Rust,
+  fuori dal thread della UI.
+- **Giri recenti**: giri in corso e finiti dal registro di T3 (chat e bot che citano l'agente), Sessioni
+  che lo citano con il loro stato, file del registro dei bot (`- Inizio:`/`- Fine:`/`- Esito:`). Al
+  massimo 30, i più nuovi prima. I giri finiti stanno in memoria: dopo un riavvio restano Sessioni e
+  registro dei bot.
 
 ## Permessi: più stretti di Swift (T4)
 
@@ -663,6 +756,18 @@ Lo script ricontrolla da fuori: un turno solo, cwd = cartella del bot, `--tools 
 `initialize` del server «cortex», proposta accettata, **«altro» rifiutato**, `.run/` vuota, Cestino
 intatto.
 
+`CORTEX_SMOKE=agentic` (T6, solo debug): `scripts/smoke-t6.sh` prepara in `/tmp` un HOME finto con
+`~/.claude/agents/utente.md` («fuori-segreto-utente»), i progetti «ricco» (istruzioni, agenti Claude e
+Qwen, un link in `.claude/agents` che porta nel HOME, comando, skill, hook, memoria del revisore, un
+server MCP che se partisse lascerebbe `/tmp/cortex-tauri-t6-mcp-partito`), «minimale», «vuoto» e
+«grande» (5.000 file + 3 agenti). Il WebView crea una chat «Giro col revisore» e il bot Tester abilitato
+su «ricco» con «revisore» nella SOUL.md, apre la mappa, il dettaglio del revisore (Usato da), fa una
+bozza, cambia il file da fuori, salva (→ banner), apre «vuoto», misura la scansione di «grande» (IPC
+compreso). Rust ricontrolla dal disco che il file in conflitto sia quello scritto da fuori e stampa
+`{"smoke":"ok","conflictKept":true,"bigScanMs":10,"counts":{"agents":3,"instructions":2,"mcp":1,…},"homeLeak":false,"mcpStates":["non provato"],"usedBy":["chat","bot"],…}`.
+Lo script ricontrolla da fuori conteggi, nessuna fuga dal HOME, server MCP mai partito, link intatto,
+Cestino intatto, lock rimosso.
+
 ## Dipendenze oltre lo stack fisso
 
 | Pacchetto | Versione | Perché |
@@ -725,6 +830,12 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   Elenco di 50 bot da disco (`list_bots`): **3,7 ms** (test `cinquanta_bot_elenco_veloce`); filtri e
   ricerca su 50 bot nel WebView: 107 filtri in **< 50 ms** (`50 bot: filtri e ricerca in meno di 50
   ms`). Smoke T5 ~0,5 s.
+
+- **T6**: nessuna dipendenza nuova; a `serde_json` (MIT/Apache-2.0, già presente) si aggiunge la
+  feature `raw_value`. Bundle JS principale 548 kB / **166 kB gzip** (T5: 154). `cargo test`: 307 test
+  (13 di integrazione sulla mappa); vitest: 155 (10 sulla mappa). Scansione del repo da 5.000 file:
+  **~6–10 ms** in Rust (`repo_grande_sotto_300_ms_fuori_dal_thread`, in `spawn_blocking`), **~10–12 ms**
+  dal WebView con l'IPC (smoke). Smoke T6 ~0,5–1 s.
 
 ## Noti
 
@@ -822,6 +933,21 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
   carico, `coda_per_progetto_e_un_turno_per_bot`).
+
+## Scostamenti dalla spec T6
+
+- La scheda Agenti è un riquadro del progetto (accanto a Chat, Terminale, File) e del bot; la barra 2 ›
+  Agenti ha in cima l'ingresso alla mappa (conteggi e primi 6 agenti), sopra In esecuzione/Sessioni/
+  Terminali di T2.
+- `plugin_action` prende anche `expectedHash` (facoltativo) per il controllo di conflitto su
+  `settings.json`; comando in più `probe_mcp` per la prova di connessione (spec: «solo su richiesta»).
+- Aggiorna non c'è: i plugin del repo sono già all'ultima versione, quelli remoti richiedono la rete.
+  Installa/Rimuovi agiscono solo su `enabledPlugins` del progetto, niente download.
+- Oltre a quanto chiede la spec: MCP di Cursor, Qwen, Gemini e Codex; comandi di Cursor, Qwen, Gemini;
+  istruzioni `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.cursorrules`; per i bot anche SOUL.md, MEMORY.md,
+  `istruzioni/`. «Usato da» guarda anche Sessioni e altri agenti.
+- I giri finiti del registro di T3 sono in memoria (gli ultimi 200): dopo un riavvio i Giri recenti
+  vengono solo da Sessioni e registro dei bot.
 
 ## Scostamenti dalla spec T5
 

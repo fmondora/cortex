@@ -58,11 +58,19 @@ pub struct Changes {
     /// Cartelle create, cancellate o rinominate.
     pub moved_folders: BTreeSet<String>,
     pub rescan: bool,
+    /// Toccato un file del sistema agentico (istruzioni, `.claude/`, `.mcp.json`…): T6 rilegge la
+    /// mappa (`agentic-changed`). Vale anche per i file nascosti che l'albero ignora.
+    pub agentic: bool,
 }
 
 impl Changes {
     pub fn is_empty(&self) -> bool {
-        self.paths.is_empty() && !self.rescan
+        self.paths.is_empty() && !self.rescan && !self.agentic
+    }
+
+    /// Qualcosa per l'albero dei file (non solo per la mappa agentica).
+    pub fn touches_tree(&self) -> bool {
+        !self.paths.is_empty() || self.rescan
     }
 
     /// Percorsi in cui può essere finita `path` se è stata spostata in questo gruppo: i file comparsi
@@ -119,6 +127,11 @@ pub fn collect(events: &[RawEvent], roots: &[PathBuf]) -> Changes {
         };
         if rel.is_empty() {
             continue;
+        }
+        if !is_own_temp(rel.rsplit('/').next().unwrap_or(""))
+            && crate::agentic::scan::is_agentic_path(&rel)
+        {
+            c.agentic = true;
         }
         let comps: Vec<&str> = rel.split('/').collect();
         if comps.iter().any(|p| EXCLUDED.contains(p) || is_own_temp(p)) {

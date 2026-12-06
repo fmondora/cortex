@@ -13,6 +13,8 @@ import { QuickOpen } from './files/QuickOpen'
 import { runFilesSmoke } from './files/smoke'
 import type { Focus } from './ipc/types'
 import { MainPane } from './shell/MainPane'
+import { useAgentic } from './state/agentic'
+import { runAgenticSmoke } from './agentic/smoke'
 import { Rail } from './shell/Rail'
 import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
 import { Sidebar2 } from './shell/Sidebar2'
@@ -62,6 +64,7 @@ function useAppEvents() {
     useAttention.getState().setApi(api)
     useFiles.getState().setApi(api)
     useBots.getState().setApi(api)
+    useAgentic.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
     api
@@ -88,6 +91,7 @@ function useAppEvents() {
             .catch(() => undefined)
             .finally(() => void api.filesFlushed().catch(() => undefined)),
         botsChanged: () => void useBots.getState().refresh(),
+        agenticChanged: (projectId) => useAgentic.getState().onChanged(projectId),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -317,6 +321,18 @@ function useFilesSmoke() {
   }, [boot, api])
 }
 
+/** Con CORTEX_SMOKE=agentic (T6, solo debug): la mappa dal vivo (vedi `agentic/smoke.ts`). */
+function useAgenticSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'agentic' || !api || started.current) return
+    started.current = true
+    void runAgenticSmoke(api, boot.projects.projects)
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
@@ -327,6 +343,7 @@ export function Shell() {
   useAttentionSmoke()
   useFilesSmoke()
   useBotSmoke()
+  useAgenticSmoke()
   useFocusReport()
 
   return (

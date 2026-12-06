@@ -20,6 +20,7 @@ import { themeAttrs } from '../themes/theme'
 import { AllBots } from '../bots/AllBots'
 import { BotPane } from '../bots/BotPane'
 import { useBot } from '../state/bots'
+import { AgenticPane } from '../agentic/AgenticPane'
 
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -55,6 +56,7 @@ const PANES: { value: Pane; label: string }[] = [
   { value: 'chat', label: 'Chat' },
   { value: 'terminal', label: 'Terminale' },
   { value: 'files', label: 'File' },
+  { value: 'agents', label: 'Agenti' },
 ]
 
 /** La chat, con il file affiancato se ce n'è uno. */
@@ -102,6 +104,8 @@ function ProjectPane({ project }: { project: Project }) {
           )
         ) : pane === 'files' ? (
           <FilesPane project={project} />
+        ) : pane === 'agents' ? (
+          <AgenticPane project={project} />
         ) : (
           <ChatWithSide project={project} />
         )}

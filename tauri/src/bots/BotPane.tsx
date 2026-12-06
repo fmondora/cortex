@@ -16,10 +16,12 @@ import { useWork, type Pane } from '../state/work'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { botPlace, MODE_HELP, MODE_LABEL, supportsMode } from './model'
 import { ScheduleEditor } from './NewBotSheet'
+import { AgenticPane } from '../agentic/AgenticPane'
 
 const PANES: { value: Pane; label: string }[] = [
   { value: 'chat', label: 'Chat' },
   { value: 'files', label: 'File' },
+  { value: 'agents', label: 'Agenti' },
   { value: 'settings', label: 'Impostazioni' },
 ]
 
@@ -482,7 +484,7 @@ export function BotPane({ v }: { v: BotView }) {
   const place = botPlace(v)
   const pid = place.id
   const raw = useWork((s) => s.pane[pid] ?? 'chat')
-  const pane = raw === 'files' || raw === 'settings' ? raw : 'chat'
+  const pane = raw === 'files' || raw === 'settings' || raw === 'agents' ? raw : 'chat'
   const side = useFiles((s) => s.side[pid] ?? null)
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -507,6 +509,8 @@ export function BotPane({ v }: { v: BotView }) {
           <BotSettings v={v} />
         ) : pane === 'files' ? (
           <FilesPane project={place} />
+        ) : pane === 'agents' ? (
+          <AgenticPane project={place} />
         ) : (
           <div className="flex h-full min-h-0 flex-col">
             <SoulProposalCard v={v} />

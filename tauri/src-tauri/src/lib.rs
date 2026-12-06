@@ -1,8 +1,11 @@
 //! Cortex Tauri: cartella dati, lock di istanza, progetti, impostazioni, temi (T0); chat di
 //! progetto con Claude Code, lock di scrittura per cartella, osservazione dei file (T1);
 //! terminali nel PTY, registro degli agenti e Sessioni su worktree git (T2); Attenzioni unificate,
-//! «In esecuzione ora», Impostazioni complete e temi personalizzati (T3).
+//! «In esecuzione ora», Impostazioni complete e temi personalizzati (T3); file e note (T4); bot
+//! come cartella (T5); mappa del sistema agentico (T6).
 
+pub mod agentic;
+pub mod agentic_commands;
 pub mod agents;
 pub mod app_settings;
 pub mod attentions;
@@ -1368,9 +1371,9 @@ async fn smoke_files_write(
     text: String,
     state: State<'_, AppState>,
 ) -> CortexResult<()> {
-    if state.smoke_mode.as_deref() != Some("files") {
+    if !matches!(state.smoke_mode.as_deref(), Some("files" | "agentic")) {
         return Err(CortexError::NotAvailable(
-            "solo con CORTEX_SMOKE=files".into(),
+            "solo con CORTEX_SMOKE=files o agentic".into(),
         ));
     }
     let project = state.place(&project_id)?;
@@ -1543,6 +1546,68 @@ fn smoke_bot_report(
 fn smoke_bot_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
         "la prova dei bot esiste solo nelle build di debug".into(),
+    ))
+}
+
+/* ---------- Smoke di T6 (solo build di debug) ---------- */
+
+/// Soglia del criterio 4 di T6 (ms): scansione di un repo da 5.000 file.
+#[cfg(debug_assertions)]
+const AGENTIC_SCAN_LIMIT_MS: f64 = 300.0;
+
+/// Il rapporto del WebView (mappa disegnata, conflitto, stato vuoto, «Usato da»): Rust ricontrolla
+/// dal disco che il file in conflitto non sia stato sovrascritto, stampa la riga, esce.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_agentic_report(
+    report: serde_json::Value,
+    conflict_project: String,
+    conflict_path: String,
+    outside_text: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) {
+    if state.smoke_mode.as_deref() != Some("agentic")
+        || state.smoke_done.swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let kept = state
+        .place(&conflict_project)
+        .ok()
+        .and_then(|p| files::doc::resolve(std::path::Path::new(&p.root_path), &conflict_path).ok())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .is_some_and(|t| t == outside_text);
+    let b = |k: &str| report.get(k).and_then(|v| v.as_bool()) == Some(true);
+    let big = report.get("bigScanMs").and_then(|v| v.as_f64());
+    let ok = report.get("error").is_none()
+        && kept
+        && b("mapRendered")
+        && b("conflictBanner")
+        && b("emptyState")
+        && b("usedByChat")
+        && b("usedByBot")
+        && b("runningStrip")
+        && big.is_some_and(|v| v < AGENTIC_SCAN_LIMIT_MS);
+    let mut line = format!(
+        "{{\"smoke\":\"{}\",\"conflictKept\":{kept}",
+        if ok { "ok" } else { "error" }
+    );
+    if let Some(o) = report.as_object() {
+        for (k, v) in o {
+            line.push_str(&format!(",{}:{v}", serde_json::Value::String(k.clone())));
+        }
+    }
+    line.push('}');
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_agentic_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova della mappa esiste solo nelle build di debug".into(),
     ))
 }
 
@@ -1750,7 +1815,14 @@ pub fn run() {
             bot_commands::bot_proposals,
             bot_commands::project_bot_queue,
             bot_commands::set_project_max_bots,
-            smoke_bot_report
+            smoke_bot_report,
+            agentic_commands::scan_agentic,
+            agentic_commands::read_agent,
+            agentic_commands::write_agent,
+            agentic_commands::list_marketplaces,
+            agentic_commands::plugin_action,
+            agentic_commands::probe_mcp,
+            smoke_agentic_report
         ])
         .setup(move |app| {
             let mut window =
@@ -1806,6 +1878,15 @@ pub fn run() {
                 let h = handle.clone();
                 files_service.set_on_changed(Arc::new(move |e| {
                     let _ = h.emit("files-changed", e);
+                }));
+                // T6: un file del sistema agentico è cambiato → la mappa di quel luogo si rilegge.
+                let h = handle.clone();
+                files_service.set_on_agentic_changed(Arc::new(move |pid| {
+                    let id = match pid.get(..4) {
+                        Some(p) if p.eq_ignore_ascii_case("bot:") => bots::place_id(&pid[4..]),
+                        _ => pid,
+                    };
+                    let _ = h.emit("agentic-changed", serde_json::json!({ "projectId": id }));
                 }));
                 let h = handle.clone();
                 bot_chats.set_on_chats_changed(Arc::new(move |bid| {

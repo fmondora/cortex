@@ -3,6 +3,8 @@ import { vi } from 'vitest'
 import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
 import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue } from '../ipc/types'
 import { useBots } from '../state/bots'
+import { useAgentic } from '../state/agentic'
+import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
 import { useChats } from '../state/chats'
@@ -16,6 +18,7 @@ const initialWork = useWork.getState()
 const initialAttention = useAttention.getState()
 const initialFiles = useFiles.getState()
 const initialBots = useBots.getState()
+const initialAgentic = useAgentic.getState()
 
 export function resetStore() {
   useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false, projectError: null })
@@ -41,6 +44,7 @@ export function resetStore() {
   })
   useAttention.setState({ ...initialAttention, api: null, attentions: [], running: [], warning: null, error: null })
   useBots.setState({ ...initialBots, api: null, load: null, error: null, notice: null, caps: [], templates: [], queues: {}, newOpen: false })
+  useAgentic.setState({ ...initialAgentic, api: null, maps: {}, loading: {}, errors: {}, page: {}, details: {}, detailErrors: {}, drafts: {}, base: {}, conflicts: {}, saving: {}, notices: {}, markets: {}, marketErrors: {}, busyPlugin: {}, probes: {} })
   useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
 }
 
@@ -329,6 +333,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const channels = new Map<string, OnChatEvent>()
   const sessions = new Map(sessionsInit.map((s) => [s.session.id, structuredClone(s)]))
   const logs = new Map<string, OnSessionLog>()
+  /** Mappa agentica finta (T6): mappe e dettagli per luogo, «disco» degli agenti, marketplace. */
+  const agentic = { maps: new Map<string, AgenticMap>(), details: new Map<string, AgentDetail>(), disk: new Map<string, string>(), markets: new Map<string, MarketplacesView>() }
   let n = 0
   const api = {
     bootInfo: vi.fn(async () => boot),
@@ -600,8 +606,37 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       return q
     }),
     smokeBotReport: vi.fn(async () => undefined),
+    scanAgentic: vi.fn(async (projectId: string): Promise<AgenticMap> => structuredClone(agentic.maps.get(projectId) ?? emptyMap(projectId))),
+    readAgent: vi.fn(async (projectId: string, path: string): Promise<AgentDetail> => {
+      const key = `${projectId}|${path}`
+      const d = agentic.details.get(key)
+      if (!d) throw { kind: 'notFound', message: 'Questo agente non c’è più.' }
+      const raw = agentic.disk.get(key) ?? d.raw
+      return { ...structuredClone(d), raw, hash: fakeHash(raw) }
+    }),
+    writeAgent: vi.fn(async (projectId: string, path: string, text: string, expectedHash: string): Promise<WriteOutcome> => {
+      const key = `${projectId}|${path}`
+      const cur = agentic.disk.get(key) ?? agentic.details.get(key)?.raw ?? ''
+      if (fakeHash(cur) !== expectedHash) return { status: 'conflict', hash: fakeHash(cur), mtime: 0, encoding: 'utf8', bom: false }
+      agentic.disk.set(key, text)
+      return { status: 'saved', hash: fakeHash(text), mtime: 1, encoding: 'utf8', bom: false }
+    }),
+    listMarketplaces: vi.fn(async (projectId: string): Promise<MarketplacesView> => structuredClone(agentic.markets.get(projectId) ?? { marketplaces: [], settingsFile: '.claude/settings.json', settingsHash: null, warnings: [] })),
+    pluginAction: vi.fn(async (projectId: string, pluginId: string, action: string): Promise<PluginActionResult> => {
+      const v = agentic.markets.get(projectId)
+      const p = v?.marketplaces.flatMap((m) => m.plugins).find((x) => x.id === pluginId)
+      if (!v || !p) throw { kind: 'notFound', message: 'Plugin sconosciuto.' }
+      p.installed = action === 'install'
+      v.settingsHash = `h${++n}`
+      return { status: 'done', message: 'fatto', settingsHash: v.settingsHash }
+    }),
+    probeMcp: vi.fn(async (_p: string, serverId: string): Promise<McpProbe> => ({ serverId, ok: true, serverName: 'finto', tools: ['cerca'], message: 'Connesso: 1 strumento.', elapsedMs: 5 })),
+    smokeAgenticReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic }
+}
+export function emptyMap(placeId: string): AgenticMap {
+  return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }
 }
 export const fakeApi = (boot: BootInfo = makeBoot()) => fakeBackend(boot).api

@@ -1,0 +1,123 @@
+{
+  "agent": {
+    "path": ".claude/agents/revisore.md",
+    "name": "revisore",
+    "platforms": [
+      "claude"
+    ],
+    "description": "Rivede il codice prima del merge",
+    "model": "sonnet",
+    "tools": [
+      "Read",
+      "Grep",
+      "Glob"
+    ],
+    "permission": null,
+    "memory": "project",
+    "plugin": null,
+    "toVerify": false,
+    "warnings": []
+  },
+  "raw": "---\nname: revisore\ndescription: Rivede il codice prima del merge\nmodel: sonnet\ntools: Read, Grep, Glob\nmemory: project\n---\nSei il revisore. Chiedi al tester se serve.\n",
+  "hash": "8db0fd1c0fed155a25e1be990a43130e8f629bada2652cb17aecbaba2d68719a",
+  "fields": [
+    {
+      "key": "name",
+      "value": "revisore"
+    },
+    {
+      "key": "description",
+      "value": "Rivede il codice prima del merge"
+    },
+    {
+      "key": "model",
+      "value": "sonnet"
+    },
+    {
+      "key": "tools",
+      "value": "Read, Grep, Glob"
+    },
+    {
+      "key": "memory",
+      "value": "project"
+    }
+  ],
+  "memories": [
+    {
+      "path": ".claude/agent-memory/revisore/MEMORY.md",
+      "line": 3,
+      "text": "Il modulo pagamenti è fragile"
+    },
+    {
+      "path": ".claude/agent-memory/revisore/MEMORY.md",
+      "line": 4,
+      "text": "Preferire test di integrazione"
+    }
+  ],
+  "memoryNote": null,
+  "provenance": {
+    "kind": "repo",
+    "path": ".claude/agents/revisore.md",
+    "plugin": null,
+    "marketplace": null
+  },
+  "usedBy": [
+    {
+      "kind": "chat",
+      "id": "9C1F0B6E-2A4D-4E8B-9F3C-1D2E3F4A5B6C",
+      "title": "Giro col revisore",
+      "where": null
+    },
+    {
+      "kind": "bot",
+      "id": "5B0C7A1E-2D3F-4A5B-8C6D-7E8F9A0B1C2D",
+      "title": "Tester",
+      "where": "SOUL.md"
+    },
+    {
+      "kind": "session",
+      "id": "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D",
+      "title": "Rivedi pagamenti",
+      "where": "task"
+    }
+  ],
+  "runs": [
+    {
+      "id": "chatTurn:9C1F0B6E-2A4D-4E8B-9F3C-1D2E3F4A5B6C@2026-12-06T10:00:00.000Z",
+      "kind": "chat",
+      "sourceId": "9C1F0B6E-2A4D-4E8B-9F3C-1D2E3F4A5B6C",
+      "title": "Giro col revisore",
+      "status": "running",
+      "startedBy": {
+        "type": "user"
+      },
+      "startedAt": "2026-12-06T10:00:00.000Z",
+      "endedAt": null
+    },
+    {
+      "id": "session:0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D",
+      "kind": "session",
+      "sourceId": "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D",
+      "title": "Rivedi pagamenti",
+      "status": "done",
+      "startedBy": {
+        "type": "user"
+      },
+      "startedAt": "2026-12-05T09:00:00.000Z",
+      "endedAt": "2026-12-05T09:10:00.000Z"
+    },
+    {
+      "id": "bot:5B0C7A1E-2D3F-4A5B-8C6D-7E8F9A0B1C2D:registro/2026-12-04-x.md",
+      "kind": "bot",
+      "sourceId": "5B0C7A1E-2D3F-4A5B-8C6D-7E8F9A0B1C2D",
+      "title": "Tester · orario",
+      "status": "failed",
+      "startedBy": {
+        "type": "schedule"
+      },
+      "startedAt": "2026-12-04T08:00:00.000Z",
+      "endedAt": "2026-12-04T08:02:00.000Z"
+    }
+  ],
+  "editable": true
+}

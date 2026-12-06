@@ -1,6 +1,9 @@
 //! Gli stessi esempi JSON di `tauri/ipc-samples/` letti dai test TS (`src/test/ipc.test.ts`):
 //! ogni esempio si deserializza nel tipo Rust e si riserializza identico.
 
+use cortex_tauri_lib::agentic::mcp_probe::McpProbe;
+use cortex_tauri_lib::agentic::plugins::{MarketplacesView, PluginActionResult};
+use cortex_tauri_lib::agentic::{AgentDetail, AgenticMap, RunStatus, UsedByKind};
 use cortex_tauri_lib::agents::store::AgentInfo;
 use cortex_tauri_lib::app_settings::{FullSettings, FullSettingsPatch};
 use cortex_tauri_lib::attentions::{AttentionKind, AttentionsLoad, SourceType};
@@ -219,4 +222,25 @@ fn bot_samples() {
     let a: AttentionsLoad = round_trip("attentions-bots.json");
     assert_eq!(a.attentions[0].kind, AttentionKind::BotFailed);
     assert!(a.attentions[1].quiet && !a.attentions[0].quiet);
+}
+
+/* ---------- T6: mappa agentica ---------- */
+
+#[test]
+fn mappa_agentica() {
+    let m: AgenticMap = round_trip("agentic-map.json");
+    assert_eq!(m.agents.len(), 4);
+    assert!(m.agents.iter().any(|a| a.to_verify));
+    assert!(m.agents.iter().any(|a| a.plugin.is_some()));
+    assert!(!m.mcp.is_empty() && !m.warnings.is_empty());
+    let d: AgentDetail = round_trip("agent-detail.json");
+    assert_eq!(d.used_by.len(), 3);
+    assert_eq!(d.used_by[1].kind, UsedByKind::Bot);
+    assert_eq!(d.runs[2].status, RunStatus::Failed);
+    let v: MarketplacesView = round_trip("marketplaces.json");
+    assert_eq!(v.marketplaces.len(), 2);
+    let p: Vec<McpProbe> = round_trip("mcp-probes.json");
+    assert!(p[0].ok && !p[1].ok);
+    let a: Vec<PluginActionResult> = round_trip("plugin-actions.json");
+    assert_eq!(a[1].status, "conflict");
 }

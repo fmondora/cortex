@@ -18,8 +18,8 @@ import type {
   TerminalSettings,
 } from '../ipc/types'
 
-/** `settings` solo per i bot (Impostazioni bot). */
-export type Pane = 'chat' | 'terminal' | 'session' | 'files' | 'settings'
+/** `settings` solo per i bot (Impostazioni bot); `agents`: la mappa del sistema agentico (T6). */
+export type Pane = 'chat' | 'terminal' | 'session' | 'files' | 'settings' | 'agents'
 
 /** Un terminale da aprire appena la vista conosce la sua griglia. */
 export type PendingOpen = { program: TerminalProgram; workspace: ChatWorkspace; force: boolean }

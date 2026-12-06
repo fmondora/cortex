@@ -68,6 +68,12 @@ import {
   type SoulProposal,
   type SoulVersion,
   type Task,
+  type AgentDetail,
+  type AgenticMap,
+  type MarketplacesView,
+  type McpProbe,
+  type PluginAction,
+  type PluginActionResult,
 } from './types'
 
 export type OnChatEvent = (e: ChatEvent) => void
@@ -91,6 +97,8 @@ export type AppEvents = {
   flushFiles(): void
   /** Elenco, stato o file di un bot cambiati (T5). */
   botsChanged(): void
+  /** Un file del sistema agentico di un luogo è cambiato (T6). */
+  agenticChanged(projectId: string): void
 }
 
 export type IpcClient = {
@@ -215,6 +223,16 @@ export type IpcClient = {
   projectBotQueue(projectId: string): Promise<ProjectQueue>
   setProjectMaxBots(projectId: string, max: number): Promise<ProjectQueue>
   smokeBotReport(botId: string, projectId: string): Promise<void>
+
+  scanAgentic(projectId: string): Promise<AgenticMap>
+  readAgent(projectId: string, path: string): Promise<AgentDetail>
+  /** Con l'impronta letta: file cambiato su disco → `conflict`, niente scritto. */
+  writeAgent(projectId: string, path: string, text: string, expectedHash: string): Promise<WriteOutcome>
+  listMarketplaces(projectId: string): Promise<MarketplacesView>
+  pluginAction(projectId: string, pluginId: string, action: PluginAction, expectedHash: string | null): Promise<PluginActionResult>
+  /** Avvia il server MCP per provarlo: solo dopo una conferma esplicita. */
+  probeMcp(projectId: string, serverId: string): Promise<McpProbe>
+  smokeAgenticReport(report: Record<string, unknown>, conflictProject: string, conflictPath: string, outsideText: string): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -389,6 +407,14 @@ export const tauriClient: IpcClient = {
   setProjectMaxBots: (projectId, max) => call<ProjectQueue>('set_project_max_bots', { projectId, max }),
   smokeBotReport: (botId, projectId) => call<void>('smoke_bot_report', { botId, projectId }),
 
+  scanAgentic: (projectId) => call<AgenticMap>('scan_agentic', { projectId }),
+  readAgent: (projectId, path) => call<AgentDetail>('read_agent', { projectId, path }),
+  writeAgent: (projectId, path, text, expectedHash) => call<WriteOutcome>('write_agent', { projectId, path, text, expectedHash }),
+  listMarketplaces: (projectId) => call<MarketplacesView>('list_marketplaces', { projectId }),
+  pluginAction: (projectId, pluginId, action, expectedHash) => call<PluginActionResult>('plugin_action', { projectId, pluginId, action, expectedHash }),
+  probeMcp: (projectId, serverId) => call<McpProbe>('probe_mcp', { projectId, serverId }),
+  smokeAgenticReport: (report, conflictProject, conflictPath, outsideText) => call<void>('smoke_agentic_report', { report, conflictProject, conflictPath, outsideText }),
+
   async subscribe(h) {
     const offs = await Promise.all([
       listen('projects-changed', () => h.projectsChanged()),
@@ -403,6 +429,7 @@ export const tauriClient: IpcClient = {
       listen<FilesChanged>('files-changed', (e) => h.filesChanged(e.payload)),
       listen('flush-files', () => h.flushFiles()),
       listen('bots-changed', () => h.botsChanged()),
+      listen<{ projectId: string }>('agentic-changed', (e) => h.agenticChanged(e.payload.projectId)),
     ])
     return () => offs.forEach((off) => off())
   },

@@ -1,0 +1,89 @@
+{
+  "marketplaces": [
+    {
+      "id": "casa",
+      "name": "casa",
+      "source": ".claude-plugin/marketplace.json",
+      "file": ".claude-plugin/marketplace.json",
+      "local": true,
+      "plugins": [
+        {
+          "id": "lint@casa",
+          "name": "lint",
+          "version": "1.2.0",
+          "description": "Controlli di stile",
+          "author": "Team",
+          "installed": true,
+          "local": true,
+          "source": "plugins/lint",
+          "contents": {
+            "agents": [
+              "linter"
+            ],
+            "skills": [
+              "stile"
+            ],
+            "commands": [
+              "/fix"
+            ],
+            "mcp": []
+          }
+        },
+        {
+          "id": "altro@casa",
+          "name": "altro",
+          "version": "0.1.0",
+          "description": "Non installato",
+          "author": null,
+          "installed": false,
+          "local": true,
+          "source": "plugins/altro",
+          "contents": {
+            "agents": [
+              "a"
+            ],
+            "skills": [],
+            "commands": [],
+            "mcp": []
+          }
+        },
+        {
+          "id": "remoto@casa",
+          "name": "remoto",
+          "version": null,
+          "description": "Fuori",
+          "author": null,
+          "installed": false,
+          "local": false,
+          "source": "github: org/remoto",
+          "contents": null
+        }
+      ],
+      "note": null
+    },
+    {
+      "id": "altrove",
+      "name": "altrove",
+      "source": "github: org/plugins",
+      "file": ".claude/settings.json",
+      "local": false,
+      "plugins": [
+        {
+          "id": "remoto@altrove",
+          "name": "remoto",
+          "version": null,
+          "description": "",
+          "author": null,
+          "installed": true,
+          "local": false,
+          "source": "github: org/plugins",
+          "contents": null
+        }
+      ],
+      "note": "Elenco non letto: sta fuori dal progetto (servirebbe la rete o ~/.claude)."
+    }
+  ],
+  "settingsFile": ".claude/settings.json",
+  "settingsHash": "c58f825423ad960b31d0b49df8afbbb4711e84c145da5c3d97c4adb2e6f90464",
+  "warnings": []
+}

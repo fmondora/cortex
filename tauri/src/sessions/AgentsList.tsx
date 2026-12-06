@@ -1,4 +1,5 @@
-// Barra 2 › Agenti: ciò che è in esecuzione, le Sessioni (stato, branch) e i terminali aperti.
+// Barra 2 › Agenti: la mappa del sistema agentico (T6), ciò che è in esecuzione, le Sessioni (stato,
+// branch) e i terminali aperti.
 
 import { useEffect } from 'react'
 import { GitBranch, Plus, SquareTerminal } from 'lucide-react'
@@ -6,6 +7,7 @@ import type { Project, SessionView, TerminalInfo } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { StatusBadge } from './SessionPane'
+import { AgenticSide } from '../agentic/AgenticSide'
 
 const NO_SESSIONS: SessionView[] = []
 const NO_TERMINALS: TerminalInfo[] = []
@@ -67,6 +69,7 @@ export function AgentsList({ project }: { project: Project }) {
 
   return (
     <div className="text-[13px]">
+      <AgenticSide placeId={pid} />
       <Heading>In esecuzione</Heading>
       {liveTerminals.length + liveSessions.length === 0 ? (
         <p className="px-2 text-[12.5px] text-muted">Niente in esecuzione.</p>

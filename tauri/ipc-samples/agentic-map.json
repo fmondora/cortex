@@ -1,0 +1,254 @@
+{
+  "placeId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+  "root": "/tmp/progetti/ricco",
+  "bot": false,
+  "instructions": [
+    {
+      "path": "AGENTS.md",
+      "name": "AGENTS.md",
+      "platforms": [
+        "codex",
+        "cursor"
+      ],
+      "lines": 1,
+      "summary": "Per Codex",
+      "nested": false
+    },
+    {
+      "path": "CLAUDE.md",
+      "name": "CLAUDE.md",
+      "platforms": [
+        "claude"
+      ],
+      "lines": 3,
+      "summary": "Regole",
+      "nested": false
+    },
+    {
+      "path": "pkg/api/CLAUDE.md",
+      "name": "CLAUDE.md",
+      "platforms": [
+        "claude"
+      ],
+      "lines": 2,
+      "summary": "API",
+      "nested": true
+    }
+  ],
+  "agents": [
+    {
+      "path": ".claude/agents/revisore.md",
+      "name": "revisore",
+      "platforms": [
+        "claude"
+      ],
+      "description": "Rivede il codice prima del merge",
+      "model": "sonnet",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "permission": null,
+      "memory": "project",
+      "plugin": null,
+      "toVerify": false,
+      "warnings": []
+    },
+    {
+      "path": ".claude/agents/rotto.md",
+      "name": "rotto",
+      "platforms": [
+        "claude"
+      ],
+      "description": "name: rotto",
+      "model": null,
+      "tools": [],
+      "permission": null,
+      "memory": null,
+      "plugin": null,
+      "toVerify": false,
+      "warnings": [
+        "Il frontmatter non è chiuso da «---»: letto come testo.",
+        "Manca «name» nel frontmatter.",
+        "Manca «description» nel frontmatter."
+      ]
+    },
+    {
+      "path": ".codex/agents/pianificatore.md",
+      "name": "pianificatore",
+      "platforms": [
+        "codex"
+      ],
+      "description": "Pianifica",
+      "model": null,
+      "tools": [],
+      "permission": null,
+      "memory": null,
+      "plugin": null,
+      "toVerify": true,
+      "warnings": []
+    },
+    {
+      "path": "plugins/lint/agents/linter.md",
+      "name": "linter",
+      "platforms": [
+        "claude"
+      ],
+      "description": "Controlla lo stile",
+      "model": null,
+      "tools": [],
+      "permission": null,
+      "memory": null,
+      "plugin": "lint@casa",
+      "toVerify": false,
+      "warnings": []
+    }
+  ],
+  "commands": [
+    {
+      "path": ".claude/commands/git/commit.md",
+      "name": "git:commit",
+      "platforms": [
+        "claude"
+      ],
+      "description": "Fai il commit con un buon messaggio.",
+      "plugin": null
+    },
+    {
+      "path": ".claude/commands/review.md",
+      "name": "review",
+      "platforms": [
+        "claude"
+      ],
+      "description": "Rivedi il diff",
+      "plugin": null
+    }
+  ],
+  "skills": [
+    {
+      "path": ".claude/skills/pdf/SKILL.md",
+      "name": "pdf",
+      "platforms": [
+        "claude"
+      ],
+      "description": "Legge i PDF",
+      "plugin": null
+    },
+    {
+      "path": "plugins/lint/skills/stile/SKILL.md",
+      "name": "stile",
+      "platforms": [
+        "claude"
+      ],
+      "description": "Guida di stile",
+      "plugin": "lint@casa"
+    }
+  ],
+  "hooks": [
+    {
+      "id": ".claude/settings.json#PostToolUse#0#0",
+      "event": "PostToolUse",
+      "matcher": null,
+      "command": "npm run lint",
+      "path": ".claude/settings.json",
+      "plugin": null
+    },
+    {
+      "id": ".claude/settings.json#PreToolUse#0#0",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "command": "scripts/controlla.sh --token •••",
+      "path": ".claude/settings.json",
+      "plugin": null
+    }
+  ],
+  "mcp": [
+    {
+      "id": ".mcp.json#docs",
+      "name": "docs",
+      "path": ".mcp.json",
+      "platforms": [
+        "claude"
+      ],
+      "transport": "stdio",
+      "command": "npx -y docs-server --api-key •••",
+      "envKeys": [
+        "API_KEY"
+      ],
+      "plugin": null
+    },
+    {
+      "id": ".mcp.json#web",
+      "name": "web",
+      "path": ".mcp.json",
+      "platforms": [
+        "claude"
+      ],
+      "transport": "http",
+      "command": "https://mcp.example.invalid/mcp?•••",
+      "envKeys": [],
+      "plugin": null
+    },
+    {
+      "id": ".cursor/mcp.json#cursore",
+      "name": "cursore",
+      "path": ".cursor/mcp.json",
+      "platforms": [
+        "cursor"
+      ],
+      "transport": "stdio",
+      "command": "node srv.js",
+      "envKeys": [],
+      "plugin": null
+    }
+  ],
+  "plugins": [
+    {
+      "id": "lint@casa",
+      "name": "lint",
+      "marketplace": "casa",
+      "enabled": true,
+      "local": true,
+      "version": "1.2.0",
+      "description": "Controlli di stile"
+    },
+    {
+      "id": "remoto@altrove",
+      "name": "remoto",
+      "marketplace": "altrove",
+      "enabled": true,
+      "local": false,
+      "version": null,
+      "description": ""
+    }
+  ],
+  "marketplaceFile": ".claude-plugin/marketplace.json",
+  "pipelines": [
+    {
+      "id": "rilascio",
+      "name": "Rilascio",
+      "path": ".cortex/pipelines/rilascio/pipeline.json",
+      "steps": 2,
+      "gates": 1
+    }
+  ],
+  "platforms": [
+    "claude",
+    "codex",
+    "qwen",
+    "cursor"
+  ],
+  "warnings": [
+    {
+      "path": ".claude/agents/rotto.md",
+      "message": "Il frontmatter non è chiuso da «---»: letto come testo."
+    },
+    {
+      "path": ".claude/agents/rotto.md",
+      "message": "Manca «name» nel frontmatter."
+    }
+  ],
+  "truncated": false,
+  "elapsedMs": 4.2
+}

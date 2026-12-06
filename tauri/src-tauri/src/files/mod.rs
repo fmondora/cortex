@@ -66,6 +66,8 @@ pub struct FileStatus {
 }
 
 pub type ChangedSink = Arc<dyn Fn(FilesChanged) + Send + Sync>;
+/// `agentic-changed` (T6): l'id del luogo la cui mappa agentica va riletta.
+pub type AgenticSink = Arc<dyn Fn(String) + Send + Sync>;
 
 /// File aperti tenuti d'occhio per progetto: il WebView ne mostra al massimo due (riquadro e
 /// accanto alla chat); qualche voce in più copre i cambi rapidi.
@@ -103,6 +105,7 @@ pub struct FilesService {
     gate: Arc<WriteGate>,
     projects: Projects,
     sink: Arc<Mutex<Option<ChangedSink>>>,
+    agentic_sink: Arc<Mutex<Option<AgenticSink>>>,
     options: ScanOptions,
     seq: std::sync::atomic::AtomicU64,
     /// Nei test l'osservatore si può spegnere.
@@ -127,6 +130,7 @@ impl FilesService {
             gate,
             projects: Arc::new(Mutex::new(HashMap::new())),
             sink: Arc::new(Mutex::new(None)),
+            agentic_sink: Arc::new(Mutex::new(None)),
             options,
             seq: std::sync::atomic::AtomicU64::new(0),
             watch_enabled,
@@ -136,6 +140,21 @@ impl FilesService {
     pub fn set_on_changed(&self, sink: ChangedSink) {
         if let Ok(mut g) = self.sink.lock() {
             *g = Some(sink);
+        }
+    }
+
+    pub fn set_on_agentic_changed(&self, sink: AgenticSink) {
+        if let Ok(mut g) = self.agentic_sink.lock() {
+            *g = Some(sink);
+        }
+    }
+
+    /// Avvia l'osservatore della cartella se non c'è ancora (la mappa agentica lo usa senza
+    /// passare dalla scansione dei file).
+    pub fn ensure_watch(&self, project: &ProjectRef) {
+        let needs = self.with_project(project, |p| self.watch_enabled && p.watcher.is_none());
+        if needs {
+            self.start_watch(project);
         }
     }
 
@@ -198,9 +217,19 @@ impl FilesService {
         let root = PathBuf::from(&project.root_path);
         let projects = Arc::clone(&self.projects);
         let sink = Arc::clone(&self.sink);
+        let agentic = Arc::clone(&self.agentic_sink);
         let r = root.clone();
         let p = pid.clone();
         let Ok(w) = watch::watch(&root, move |changes| {
+            if changes.agentic || changes.rescan {
+                let s = agentic.lock().ok().and_then(|g| g.clone());
+                if let Some(s) = s {
+                    s(p.clone());
+                }
+            }
+            if !changes.touches_tree() {
+                return;
+            }
             let moved = follow_moves(&projects, &p, &r, &changes);
             let event = FilesChanged {
                 project_id: p.clone(),

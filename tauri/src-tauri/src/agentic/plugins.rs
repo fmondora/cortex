@@ -1,0 +1,637 @@
+//! Plugin e marketplace **a livello di progetto** (formato di Claude Code):
+//!
+//! - `.claude-plugin/marketplace.json` nel repo: `{ name, owner?, plugins: [{ name, source,
+//!   version?, description?, author? }] }`. `source` è un percorso nel repo (`./plugins/x`, letto) o
+//!   un oggetto/URL remoto (non letto: servirebbe la rete).
+//! - `.claude/settings.json` (+ `.local`): `enabledPlugins: { "nome@marketplace": true }` (i plugin
+//!   installati nel progetto) e `extraKnownMarketplaces: { nome: { source: {…} } }`.
+//!
+//! I file a livello utente (`~/.claude/plugins/…`) **non** si leggono in v1 (*default, modificabile*:
+//! servirebbe il consenso esplicito). `plugin_action` scrive solo `enabledPlugins` in
+//! `.claude/settings.json` del progetto, conservando il resto del file com'è.
+
+use super::confined::{join, Confined};
+use super::scan::{self, Ctx, ScanOptions};
+use super::*;
+use crate::error::{CortexError, CortexResult};
+use crate::files::doc;
+use serde::de::{MapAccess, Visitor};
+use serde::Deserializer;
+use serde_json::value::RawValue;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub const MARKETPLACE_FILE: &str = ".claude-plugin/marketplace.json";
+pub const SETTINGS_FILE: &str = ".claude/settings.json";
+const SETTINGS_LOCAL: &str = ".claude/settings.local.json";
+
+#[derive(Debug, Clone, Default)]
+pub struct ProjectSettings {
+    /// Unione dei due file (il `.local` vince).
+    pub enabled: BTreeMap<String, bool>,
+    /// Marketplace dichiarati: nome → sorgente da mostrare.
+    pub extra_markets: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MarketPlugin {
+    pub name: String,
+    pub version: Option<String>,
+    pub description: String,
+    pub author: Option<String>,
+    /// Cartella del plugin nel repo, se la sorgente è locale (e dentro il progetto).
+    pub local_dir: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Marketplace {
+    pub name: String,
+    pub file: String,
+    pub plugins: Vec<MarketPlugin>,
+}
+
+fn source_label(v: &serde_json::Value) -> String {
+    if let Some(s) = v.as_str() {
+        return s.to_string();
+    }
+    let kind = v.get("source").and_then(|s| s.as_str()).unwrap_or("");
+    let target = v
+        .get("repo")
+        .or_else(|| v.get("url"))
+        .or_else(|| v.get("path"))
+        .and_then(|s| s.as_str())
+        .unwrap_or("");
+    match (kind, target) {
+        ("", "") => "sorgente sconosciuta".into(),
+        ("", t) => t.into(),
+        (k, "") => k.into(),
+        (k, t) => format!("{k}: {t}"),
+    }
+}
+
+pub(crate) fn read_settings(ctx: &mut Ctx) -> ProjectSettings {
+    let mut s = ProjectSettings::default();
+    for f in [SETTINGS_FILE, SETTINGS_LOCAL] {
+        let Some(v) = ctx.json(f) else {
+            continue;
+        };
+        if let Some(m) = v.get("enabledPlugins").and_then(|e| e.as_object()) {
+            for (k, b) in m {
+                s.enabled.insert(k.clone(), b.as_bool().unwrap_or(false));
+            }
+        }
+        if let Some(m) = v.get("extraKnownMarketplaces").and_then(|e| e.as_object()) {
+            for (k, m) in m {
+                let src = m.get("source").map(source_label).unwrap_or_default();
+                s.extra_markets.insert(k.clone(), src);
+            }
+        }
+    }
+    s
+}
+
+pub(crate) fn read_marketplace(ctx: &mut Ctx) -> Option<Marketplace> {
+    if !ctx.c.is_file(MARKETPLACE_FILE) {
+        return None;
+    }
+    let Some(v) = ctx.json(MARKETPLACE_FILE) else {
+        return Some(Marketplace {
+            name: "repo".into(),
+            file: MARKETPLACE_FILE.into(),
+            plugins: vec![],
+        });
+    };
+    let name = v
+        .get("name")
+        .and_then(|n| n.as_str())
+        .unwrap_or("repo")
+        .to_string();
+    let root = v
+        .get("metadata")
+        .and_then(|m| m.get("pluginRoot"))
+        .and_then(|r| r.as_str())
+        .unwrap_or("");
+    let mut plugins = vec![];
+    for p in v
+        .get("plugins")
+        .and_then(|p| p.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(pname) = p.get("name").and_then(|n| n.as_str()) else {
+            ctx.warn(MARKETPLACE_FILE, "Un plugin senza «name»: saltato.");
+            continue;
+        };
+        let source = p.get("source").cloned().unwrap_or(serde_json::Value::Null);
+        let local_dir = source
+            .as_str()
+            .filter(|s| !s.contains("://"))
+            .map(|s| {
+                let base = if s.starts_with("./") || s.starts_with("../") || root.is_empty() {
+                    s.to_string()
+                } else {
+                    format!("{}/{s}", root.trim_end_matches('/'))
+                };
+                normalize(&base)
+            })
+            .and_then(|rel| rel.filter(|r| ctx.c.is_dir(r)));
+        if source.as_str().is_some_and(|s| !s.contains("://")) && local_dir.is_none() {
+            ctx.warn(
+                MARKETPLACE_FILE,
+                format!(
+                    "Il plugin «{pname}» punta a una cartella che non c'è (o fuori dal progetto)."
+                ),
+            );
+        }
+        let manifest = local_dir.as_ref().and_then(|d| {
+            let f = join(d, ".claude-plugin/plugin.json");
+            ctx.c.is_file(&f).then(|| ctx.json(&f)).flatten()
+        });
+        let field = |k: &str| {
+            p.get(k)
+                .and_then(|x| x.as_str())
+                .or_else(|| {
+                    manifest
+                        .as_ref()
+                        .and_then(|m| m.get(k))
+                        .and_then(|x| x.as_str())
+                })
+                .map(str::to_string)
+        };
+        let author = p
+            .get("author")
+            .or_else(|| manifest.as_ref().and_then(|m| m.get("author")))
+            .and_then(|a| {
+                a.get("name")
+                    .and_then(|n| n.as_str())
+                    .or_else(|| a.as_str())
+            })
+            .map(str::to_string);
+        plugins.push(MarketPlugin {
+            name: pname.to_string(),
+            version: field("version"),
+            description: field("description").unwrap_or_default(),
+            author,
+            source: if local_dir.is_some() {
+                local_dir.clone().unwrap_or_default()
+            } else {
+                source_label(&source)
+            },
+            local_dir,
+        });
+    }
+    Some(Marketplace {
+        name,
+        file: MARKETPLACE_FILE.into(),
+        plugins,
+    })
+}
+
+/// `./a/../b` → `b`; `None` se esce dalla root.
+fn normalize(rel: &str) -> Option<String> {
+    let mut out: Vec<&str> = vec![];
+    for c in rel.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                out.pop()?;
+            }
+            x => out.push(x),
+        }
+    }
+    Some(out.join("/"))
+}
+
+fn split_id(id: &str) -> (String, String) {
+    match id.rsplit_once('@') {
+        Some((n, m)) => (n.to_string(), m.to_string()),
+        None => (id.to_string(), String::new()),
+    }
+}
+
+/// I plugin abilitati nel progetto (anche quelli di marketplace remoti, senza contenuto).
+pub(crate) fn plugin_refs(s: &ProjectSettings, market: Option<&Marketplace>) -> Vec<PluginRef> {
+    s.enabled
+        .iter()
+        .filter(|(_, on)| **on)
+        .map(|(id, _)| {
+            let (name, mkt) = split_id(id);
+            let found = market
+                .filter(|m| m.name == mkt)
+                .and_then(|m| m.plugins.iter().find(|p| p.name == name));
+            PluginRef {
+                id: id.clone(),
+                name: name.clone(),
+                marketplace: mkt,
+                enabled: true,
+                local: found.is_some_and(|p| p.local_dir.is_some()),
+                version: found.and_then(|p| p.version.clone()),
+                description: found.map(|p| p.description.clone()).unwrap_or_default(),
+            }
+        })
+        .collect()
+}
+
+/// Il contenuto di un plugin nel repo: agenti, comandi, skill, hook, MCP.
+#[derive(Debug, Clone, Default)]
+pub struct Contents {
+    pub agents: Vec<AgentDef>,
+    pub commands: Vec<CommandDef>,
+    pub skills: Vec<SkillDef>,
+    pub hooks: Vec<HookDef>,
+    pub mcp: Vec<McpServer>,
+}
+
+pub(crate) fn contents(ctx: &mut Ctx, dir: &str, id: &str) -> Contents {
+    let mut out = Contents::default();
+    for rel in ctx.files_under(&join(dir, "agents"), "md", 3) {
+        if let Some(a) = scan::agent(ctx, &rel, Platform::Claude, false, Some(id)) {
+            out.agents.push(a);
+        }
+    }
+    let cmd_dir = join(dir, "commands");
+    for rel in ctx.files_under(&cmd_dir, "md", 3) {
+        out.commands.push(scan::command(
+            ctx,
+            &cmd_dir,
+            &rel,
+            Platform::Claude,
+            Some(id),
+        ));
+    }
+    for rel in ctx.files_under(&join(dir, "skills"), "md", 4) {
+        if rel.ends_with("/SKILL.md") {
+            out.skills.push(scan::skill(ctx, &rel, Some(id)));
+        }
+    }
+    let hooks = join(dir, "hooks/hooks.json");
+    if ctx.c.is_file(&hooks) {
+        if let Some(v) = ctx.json(&hooks) {
+            out.hooks = scan::hooks_of(&v, &hooks, Some(id));
+        }
+    }
+    let mcp = join(dir, ".mcp.json");
+    if ctx.c.is_file(&mcp) {
+        if let Some(v) = ctx.json(&mcp) {
+            out.mcp = scan::mcp_of(&v, &mcp, Platform::Claude, Some(id));
+        }
+    }
+    out
+}
+
+/* ---------- Esploratore Marketplace ---------- */
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginContents {
+    pub agents: Vec<String>,
+    pub skills: Vec<String>,
+    pub commands: Vec<String>,
+    pub mcp: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInfo {
+    pub id: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub description: String,
+    pub author: Option<String>,
+    pub installed: bool,
+    pub local: bool,
+    pub source: String,
+    /// Solo per i plugin nel repo.
+    pub contents: Option<PluginContents>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketplaceInfo {
+    pub id: String,
+    pub name: String,
+    pub source: String,
+    /// Il file del repo che lo dichiara.
+    pub file: Option<String>,
+    pub local: bool,
+    pub plugins: Vec<PluginInfo>,
+    /// Perché l'elenco è vuoto o parziale.
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketplacesView {
+    pub marketplaces: Vec<MarketplaceInfo>,
+    /// `.claude/settings.json`: dove si scrive.
+    pub settings_file: String,
+    /// Impronta di `.claude/settings.json` (`None` se manca): `plugin_action` la controlla.
+    pub settings_hash: Option<String>,
+    pub warnings: Vec<ScanWarning>,
+}
+
+pub fn list_marketplaces(root: &Path) -> CortexResult<MarketplacesView> {
+    let c = Confined::new(root)?;
+    let opts = ScanOptions::default();
+    let mut ctx = Ctx::new(&c, &opts);
+    let settings = read_settings(&mut ctx);
+    let market = read_marketplace(&mut ctx);
+    let mut out = vec![];
+    if let Some(m) = &market {
+        let mut plugins = vec![];
+        for p in &m.plugins {
+            let id = format!("{}@{}", p.name, m.name);
+            let contents = p.local_dir.as_ref().map(|d| {
+                let found = contents(&mut ctx, d, &id);
+                PluginContents {
+                    agents: found.agents.into_iter().map(|a| a.name).collect(),
+                    skills: found.skills.into_iter().map(|s| s.name).collect(),
+                    commands: found
+                        .commands
+                        .into_iter()
+                        .map(|c| format!("/{}", c.name))
+                        .collect(),
+                    mcp: found.mcp.into_iter().map(|m| m.name).collect(),
+                }
+            });
+            plugins.push(PluginInfo {
+                installed: settings.enabled.get(&id).copied().unwrap_or(false),
+                id,
+                name: p.name.clone(),
+                version: p.version.clone(),
+                description: p.description.clone(),
+                author: p.author.clone(),
+                local: p.local_dir.is_some(),
+                source: p.source.clone(),
+                contents,
+            });
+        }
+        out.push(MarketplaceInfo {
+            id: m.name.clone(),
+            name: m.name.clone(),
+            source: m.file.clone(),
+            file: Some(m.file.clone()),
+            local: true,
+            plugins,
+            note: None,
+        });
+    }
+    // Marketplace dichiarati in settings o citati da un plugin abilitato: il loro elenco sta fuori.
+    let mut remote: BTreeMap<String, String> = settings.extra_markets.clone();
+    for id in settings.enabled.keys() {
+        let (_, m) = split_id(id);
+        if !m.is_empty() && market.as_ref().is_none_or(|x| x.name != m) {
+            remote
+                .entry(m)
+                .or_insert_with(|| "non dichiarato nel progetto".into());
+        }
+    }
+    for (name, source) in remote {
+        if market.as_ref().is_some_and(|m| m.name == name) {
+            continue;
+        }
+        let plugins = settings
+            .enabled
+            .iter()
+            .filter(|(id, _)| split_id(id).1 == name)
+            .map(|(id, on)| PluginInfo {
+                id: id.clone(),
+                name: split_id(id).0,
+                version: None,
+                description: String::new(),
+                author: None,
+                installed: *on,
+                local: false,
+                source: source.clone(),
+                contents: None,
+            })
+            .collect();
+        out.push(MarketplaceInfo {
+            id: name.clone(),
+            name,
+            source,
+            file: Some(SETTINGS_FILE.into()),
+            local: false,
+            plugins,
+            note: Some(
+                "Elenco non letto: sta fuori dal progetto (servirebbe la rete o ~/.claude).".into(),
+            ),
+        });
+    }
+    let settings_hash = c
+        .resolve(SETTINGS_FILE)
+        .filter(|p| p.is_file())
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|b| doc::hash(&b));
+    Ok(MarketplacesView {
+        marketplaces: out,
+        settings_file: SETTINGS_FILE.into(),
+        settings_hash,
+        warnings: ctx.warnings,
+    })
+}
+
+/* ---------- Installa / Aggiorna / Rimuovi ---------- */
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginAction {
+    Install,
+    Update,
+    Remove,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginActionResult {
+    /// `done` o `conflict` (il file è cambiato su disco: niente scritto).
+    pub status: String,
+    pub message: String,
+    pub settings_hash: Option<String>,
+}
+
+/// Le chiavi di primo livello di un oggetto JSON con il **testo originale** dei valori: si riscrive
+/// solo ciò che cambia, il resto resta com'era (ordine e forma).
+struct Entries(Vec<(String, Box<RawValue>)>);
+
+impl<'de> Deserialize<'de> for Entries {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Entries;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("un oggetto JSON")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Entries, A::Error> {
+                let mut out = vec![];
+                while let Some((k, v)) = map.next_entry::<String, Box<RawValue>>()? {
+                    out.push((k, v));
+                }
+                Ok(Entries(out))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// Riscrive `enabledPlugins` in `text` (oggetto JSON), lasciando il resto com'è.
+pub fn set_enabled_plugin(text: &str, id: &str, on: bool) -> CortexResult<String> {
+    let mut entries = if text.trim().is_empty() {
+        vec![]
+    } else {
+        serde_json::from_str::<Entries>(text)
+            .map_err(|e| {
+                CortexError::InvalidData(format!(
+                    "{SETTINGS_FILE} non è un oggetto JSON valido (riga {}): non lo tocco.",
+                    e.line()
+                ))
+            })?
+            .0
+    };
+    let pos = entries.iter().position(|(k, _)| k == "enabledPlugins");
+    let mut map: serde_json::Map<String, serde_json::Value> = match pos {
+        Some(i) => serde_json::from_str(entries[i].1.get()).map_err(|_| {
+            CortexError::InvalidData(format!(
+                "«enabledPlugins» in {SETTINGS_FILE} non è un oggetto: non lo tocco."
+            ))
+        })?,
+        None => serde_json::Map::new(),
+    };
+    if on {
+        map.insert(id.to_string(), serde_json::Value::Bool(true));
+    } else {
+        map.remove(id);
+    }
+    let pretty = serde_json::to_string_pretty(&map)
+        .map_err(|e| CortexError::Io(format!("JSON non scritto: {e}")))?
+        .replace('\n', "\n  ");
+    let raw = RawValue::from_string(pretty)
+        .map_err(|e| CortexError::Io(format!("JSON non scritto: {e}")))?;
+    match pos {
+        Some(i) if map.is_empty() => {
+            entries.remove(i);
+        }
+        Some(i) => entries[i].1 = raw,
+        None if map.is_empty() => {}
+        None => entries.push(("enabledPlugins".into(), raw)),
+    }
+    let body: Vec<String> = entries
+        .iter()
+        .map(|(k, v)| {
+            format!(
+                "  {}: {}",
+                serde_json::to_string(k).unwrap_or_default(),
+                v.get()
+            )
+        })
+        .collect();
+    Ok(if body.is_empty() {
+        "{}\n".into()
+    } else {
+        format!("{{\n{}\n}}\n", body.join(",\n"))
+    })
+}
+
+/// Esegue l'azione su `.claude/settings.json` del progetto. `expected`: l'impronta letta da
+/// `list_marketplaces` (`None` = il file non c'era): se il file è cambiato, niente scrittura.
+pub fn plugin_action(
+    root: &Path,
+    plugin_id: &str,
+    action: PluginAction,
+    expected: Option<&str>,
+) -> CortexResult<PluginActionResult> {
+    let view = list_marketplaces(root)?;
+    let info = view
+        .marketplaces
+        .iter()
+        .flat_map(|m| m.plugins.iter())
+        .find(|p| p.id == plugin_id)
+        .cloned();
+    let Some(info) = info else {
+        return Err(CortexError::NotFound(
+            "Plugin sconosciuto: non è in nessun marketplace del progetto.".into(),
+        ));
+    };
+    let on = match action {
+        PluginAction::Update => {
+            return Err(CortexError::NotAvailable(if info.local {
+                "Il plugin sta nel repo: è già all'ultima versione.".into()
+            } else {
+                "Aggiornare un plugin remoto richiede la rete: in v1 non si fa da Cortex.".into()
+            }))
+        }
+        PluginAction::Install => true,
+        PluginAction::Remove => false,
+    };
+    if view.settings_hash.as_deref() != expected {
+        return Ok(PluginActionResult {
+            status: "conflict".into(),
+            message: format!("{SETTINGS_FILE} è cambiato su disco: ricarica e riprova."),
+            settings_hash: view.settings_hash,
+        });
+    }
+    let c = Confined::new(root)?;
+    // Il file (o la cartella `.claude`) deve stare dentro il progetto: niente link che escono.
+    if !c.is_dir(".claude") {
+        if std::fs::symlink_metadata(root.join(".claude")).is_ok() {
+            return Err(CortexError::InvalidData(
+                ".claude porta fuori dal progetto: non si scrive.".into(),
+            ));
+        }
+        std::fs::create_dir(root.join(".claude"))
+            .map_err(|e| CortexError::io("Cartella .claude non creata", &e))?;
+    }
+    let target = match c.resolve(SETTINGS_FILE) {
+        Some(p) => p,
+        None if std::fs::symlink_metadata(root.join(SETTINGS_FILE)).is_ok() => {
+            return Err(CortexError::InvalidData(format!(
+                "{SETTINGS_FILE} porta fuori dal progetto: non si scrive."
+            )))
+        }
+        None => c
+            .resolve(".claude")
+            .map(|d| d.join("settings.json"))
+            .ok_or_else(|| CortexError::InvalidData("Percorso non valido.".into()))?,
+    };
+    let current = std::fs::read_to_string(&target).unwrap_or_default();
+    let next = set_enabled_plugin(&current, plugin_id, on)?;
+    doc::write_atomic(&target, next.as_bytes())
+        .map_err(|e| CortexError::io("Salvataggio non riuscito", &e))?;
+    let name = info.name;
+    Ok(PluginActionResult {
+        status: "done".into(),
+        message: if on {
+            format!("«{name}» abilitato nel progetto ({SETTINGS_FILE}).")
+        } else {
+            format!("«{name}» tolto dal progetto ({SETTINGS_FILE}).")
+        },
+        settings_hash: Some(doc::hash(next.as_bytes())),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn riscrive_solo_enabled_plugins() {
+        let text =
+            "{\n  \"permissions\": {\n    \"allow\": [\"Bash(ls)\"]\n  },\n  \"hooks\": {}\n}\n";
+        let out = set_enabled_plugin(text, "rev@repo", true).unwrap();
+        assert_eq!(
+            out,
+            "{\n  \"permissions\": {\n    \"allow\": [\"Bash(ls)\"]\n  },\n  \"hooks\": {},\n  \"enabledPlugins\": {\n    \"rev@repo\": true\n  }\n}\n"
+        );
+        let back = set_enabled_plugin(&out, "rev@repo", false).unwrap();
+        assert_eq!(back, text);
+        assert_eq!(set_enabled_plugin("", "a@b", false).unwrap(), "{}\n");
+        assert!(set_enabled_plugin("[1]", "a@b", true).is_err());
+    }
+
+    #[test]
+    fn normalizza() {
+        assert_eq!(normalize("./plugins/x").as_deref(), Some("plugins/x"));
+        assert_eq!(normalize("../fuori"), None);
+    }
+}

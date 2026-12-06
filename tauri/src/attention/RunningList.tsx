@@ -50,10 +50,11 @@ function Row({ item, now }: { item: RunningItem; now: number }) {
   )
 }
 
-export function RunningList({ compact = false }: { compact?: boolean }) {
-  const running = useAttention((s) => s.running)
+export function RunningList({ compact = false, filter, emptyText }: { compact?: boolean; filter?: (r: RunningItem) => boolean; emptyText?: string }) {
+  const all = useAttention((s) => s.running)
+  const running = filter ? all.filter(filter) : all
   const now = useNow(running.length > 0)
-  if (running.length === 0) return compact ? null : <p className="text-[14px] text-muted">Niente in esecuzione adesso.</p>
+  if (running.length === 0) return compact ? null : <p className="text-[14px] text-muted">{emptyText ?? 'Niente in esecuzione adesso.'}</p>
   return (
     <section aria-label="In esecuzione ora">
       {compact && <h2 className="mb-2 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">In esecuzione ora · {running.length}</h2>}

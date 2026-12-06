@@ -1,0 +1,12 @@
+[
+  {
+    "status": "done",
+    "message": "«lint» abilitato nel progetto (.claude/settings.json).",
+    "settingsHash": "ab12"
+  },
+  {
+    "status": "conflict",
+    "message": ".claude/settings.json è cambiato su disco: ricarica e riprova.",
+    "settingsHash": null
+  }
+]

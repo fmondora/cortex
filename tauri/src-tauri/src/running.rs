@@ -101,9 +101,22 @@ pub fn running_id(kind: RunningKind, source_id: &str) -> String {
 pub type Stopper = Arc<dyn Fn() + Send + Sync>;
 pub type OnChanged = Arc<dyn Fn() + Send + Sync>;
 
+/// Una voce finita, con l'ora di fine: i «Giri recenti» della mappa degli agenti (T6). Solo in
+/// memoria, le ultime [`RECENT_LIMIT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishedItem {
+    pub item: RunningItem,
+    #[serde(with = "iso_ms")]
+    pub ended_at: Date,
+}
+
+pub const RECENT_LIMIT: usize = 200;
+
 #[derive(Default)]
 pub struct RunningRegistry {
     items: Mutex<Vec<(RunningItem, Stopper)>>,
+    recent: Mutex<std::collections::VecDeque<FinishedItem>>,
     on_changed: Mutex<Option<OnChanged>>,
 }
 
@@ -139,15 +152,36 @@ impl RunningRegistry {
 
     /// È finita (da sola, fermata, fallita). Nessun effetto se non c'era.
     pub fn finish(&self, id: &str) {
-        let removed = {
+        let removed: Vec<RunningItem> = {
             let mut items = self.items();
-            let before = items.len();
-            items.retain(|(i, _)| i.id != id);
-            items.len() != before
+            let (gone, keep): (Vec<_>, Vec<_>) = items.drain(..).partition(|(i, _)| i.id == id);
+            *items = keep;
+            gone.into_iter().map(|(i, _)| i).collect()
         };
-        if removed {
-            self.changed();
+        if removed.is_empty() {
+            return;
         }
+        {
+            let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+            for item in removed {
+                recent.push_front(FinishedItem {
+                    item,
+                    ended_at: crate::chat::model::now(),
+                });
+            }
+            recent.truncate(RECENT_LIMIT);
+        }
+        self.changed();
+    }
+
+    /// Le voci finite in questa sessione dell'app, dalla più recente.
+    pub fn recent(&self) -> Vec<FinishedItem> {
+        self.recent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect()
     }
 
     /// Dalla più vecchia.

@@ -68,6 +68,11 @@ export const L = {
   paused: 'In pausa',
   pausedIdle: 'In pausa · inattivo',
   pausedLimit: 'In pausa · tetto',
+  // T11: riparti da dove eri
+  pausedRestart: 'In pausa · riavvio',
+  reopenLiveTerminals: 'Riapri i terminali che erano vivi',
+  showInFinder: 'Mostra nel Finder',
+  dataFolder: 'Cartella dati',
   continueInTerminal: 'Continua nel terminale',
   returnToChat: 'Torna alla chat',
   goToTerminal: 'Vai al terminale',

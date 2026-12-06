@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App, { Shell } from '../App'
 import { initials } from '../shell/Rail'
@@ -44,11 +44,13 @@ describe('barra 1', () => {
     expect(screen.queryAllByTestId('bot-tile')).toHaveLength(0)
   })
 
-  it('clic su un progetto lo apre e lo ricorda', () => {
+  it('clic su un progetto lo apre e lo ricorda', async () => {
     const api = start()
     fireEvent.click(screen.getAllByTestId('project-tile')[1])
     expect(screen.getByTestId('project-title')).toHaveTextContent('beta')
-    expect(api.setSettings).toHaveBeenCalledWith({ lastLocation: { kind: 'project', id: THREE[1].id } })
+    // T11: il luogo va in `tauri-state.json`, non più in `lastLocation`.
+    await waitFor(() => expect(api.updateState).toHaveBeenCalledWith(expect.objectContaining({ location: { kind: 'project', id: THREE[1].id } })))
+    expect(api.setSettings).not.toHaveBeenCalledWith(expect.objectContaining({ lastLocation: expect.anything() }))
   })
 })
 

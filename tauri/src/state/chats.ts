@@ -5,6 +5,7 @@
 
 import { create } from 'zustand'
 import { useApp } from './store'
+import { takeRestoredChat } from './restoreSeed'
 import type { IpcClient, OnChatEvent } from '../ipc/client'
 import type { ChatEvent, ChatMode, ChatSummary, ChatWorkspace, Conversation, CortexError, GrantScope, LockOwner, Message, PermissionGrant } from '../ipc/types'
 
@@ -305,6 +306,9 @@ export const useChats = create<ChatsState>()((set, get) => {
         if (id && !get().convs[id]) await get().openChat(projectId, id)
         return
       }
+      // T11: la chat che avevi davanti, se esiste ancora (anche archiviata); cancellata, l'ultima attiva.
+      const wanted = takeRestoredChat(projectId)
+      if (wanted && get().indexes[projectId]?.chats.some((c) => c.id === wanted)) return get().openChat(projectId, wanted)
       const { recent } = splitChats(get().indexes[projectId]?.chats ?? [], Date.now(), undefined, useApp.getState().settings.chatAutoArchiveDays)
       if (recent[0]) await get().openChat(projectId, recent[0].id)
       else set((s) => ({ current: { ...s.current, [projectId]: null } }))

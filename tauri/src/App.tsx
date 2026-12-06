@@ -25,6 +25,10 @@ import { ThemeProvider, useAppTheme } from './themes/ThemeProvider'
 import { L } from './ui/labels'
 import { getEntry } from './terminal/registry'
 import { runTerminalThemeSmoke } from './terminal/smoke'
+import { TempDataBanner } from './shell/TempDataBanner'
+import { runRestoreSmoke } from './shell/smokeRestore'
+// T11: la ripresa dello stato si aggancia all'avvio (`onBoot`) appena il modulo è caricato.
+import './state/resume'
 
 /** ⌘B (o Ctrl+B) apre e chiude la barra 2. */
 export function useSidebarShortcut() {
@@ -458,6 +462,18 @@ function useTerminalThemeSmoke() {
   }, [boot, api])
 }
 
+/** Con CORTEX_SMOKE=restore (T11, solo debug): due avvii, la ripresa (vedi `shell/smokeRestore.ts`). */
+function useRestoreSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'restore' || !api || started.current) return
+    started.current = true
+    void runRestoreSmoke(api, boot)
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
@@ -473,11 +489,13 @@ export function Shell() {
   usePipelineSmoke()
   useT9Smoke()
   useTerminalThemeSmoke()
+  useRestoreSmoke()
   useFocusReport()
 
   return (
     <div className="flex h-full flex-col">
       <ReadOnlyBanner />
+      <TempDataBanner />
       <div className="flex min-h-0 flex-1">
         <Rail />
         <Sidebar2 />

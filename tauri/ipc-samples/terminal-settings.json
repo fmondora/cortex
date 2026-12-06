@@ -9,5 +9,6 @@
   "maxLiveAgents": 4,
   "colors": "classic",
   "claudeThemeColors": false,
-  "shellMarks": false
+  "shellMarks": false,
+  "reopenLiveTerminals": true
 }

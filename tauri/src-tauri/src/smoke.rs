@@ -24,8 +24,8 @@ pub fn resting() -> bool {
 /// Le prove dal vivo, solo nelle build di debug (non esistono in quelle di rilascio):
 /// `chat` (T1), `terminal` e `session` (T2), `attention` (T3), `files` (T4), `bot` (T5),
 /// `agentic` (T6), `pipeline` (T7), `t9` (T9: tabelle e agenti dei plugin locali), `chat-terminal`
-/// (T10a), `terminal-theme` (T10b: palette e segni della shell).
-pub const MODES: [&str; 11] = [
+/// (T10a), `terminal-theme` (T10b: palette e segni della shell), `restore` (T11: due avvii, la ripresa).
+pub const MODES: [&str; 12] = [
     "chat",
     "terminal",
     "session",
@@ -37,6 +37,7 @@ pub const MODES: [&str; 11] = [
     "t9",
     "chat-terminal",
     "terminal-theme",
+    "restore",
 ];
 
 /// `Some(modo)` con `CORTEX_SMOKE=<modo>` (uno di [`MODES`]), solo nelle build di debug.

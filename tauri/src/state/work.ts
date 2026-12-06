@@ -39,6 +39,8 @@ export function pausedLabel(t: TerminalInfo): string | null {
   if (live) return null
   if (t.terminal.stopReason === 'idle') return L.pausedIdle
   if (t.terminal.stopReason === 'limit') return L.pausedLimit
+  // T11: era vivo quando Cortex si è chiuso; non riparte da solo.
+  if (t.terminal.stopReason === 'restart') return L.pausedRestart
   return null
 }
 

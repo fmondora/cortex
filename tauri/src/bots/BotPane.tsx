@@ -13,6 +13,7 @@ import { useApp } from '../state/store'
 import { useBots } from '../state/bots'
 import { useFiles } from '../state/files'
 import { useWork } from '../state/work'
+import { RestoreNotice } from '../shell/RestoreNotice'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { botPlace, MODE_HELP, MODE_LABEL, supportsMode } from './model'
 import { ScheduleEditor } from './NewBotSheet'
@@ -499,6 +500,7 @@ export function BotPane({ v }: { v: BotView }) {
           ))}
         </div>
       </div>
+      <RestoreNotice place={pid} />
       <div className={`min-h-0 flex-1 ${pane === 'settings' ? 'overflow-y-auto' : ''}`}>
         {pane === 'settings' ? (
           <BotSettings v={v} />

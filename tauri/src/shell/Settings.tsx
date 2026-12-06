@@ -9,6 +9,7 @@ import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { webglBrokenReason } from '../terminal/renderer'
 import { readonlyMessage } from './ReadOnlyBanner'
+import { tempDataText } from './TempDataBanner'
 import { ThemePicker } from './ThemePicker'
 import { L } from '../ui/labels'
 import { AGENT_IDLE_RANGE, DEFAULT_AGENT_IDLE_MINUTES, DEFAULT_MAX_LIVE_AGENTS, MAX_LIVE_AGENTS_RANGE } from '../ipc/types'
@@ -213,6 +214,13 @@ export function AgentLimits() {
           }}
           className="w-16 rounded-lg border border-line bg-bg px-2 py-0.5 text-right"
         />
+      </label>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>
+          {L.reopenLiveTerminals}
+          <span className="block text-[11.5px] text-muted">All'apertura del progetto, fino al tetto. Spento: restano «in pausa · riavvio», con Riapri.</span>
+        </span>
+        <input type="checkbox" role="switch" aria-label={L.reopenLiveTerminals} checked={ts.reopenLiveTerminals ?? false} onChange={(e) => save({ reopenLiveTerminals: e.target.checked })} />
       </label>
       <p className="mt-1 text-[11.5px] leading-4 text-muted">
         Un agente che ti aspetta da tanti minuti, in un tab che non guardi, va in pausa: il processo si chiude, la conversazione no. Riapri e Claude riprende da dove era. Oltre il tetto va in pausa il più fermo; se lavorano tutti non si chiude niente.
@@ -509,13 +517,28 @@ function RealDataSwitch() {
 
 function DataSection({ full }: { full: FullSettings | null }) {
   const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
   const sessionOnly = useApp((s) => s.sessionOnly)
+  const [revealError, setRevealError] = useState<string | null>(null)
   const d = boot?.dataDir ?? full?.data
   return (
     <section aria-label="Dati" className="text-[12.5px] leading-5">
-      <p>
-        Cartella dati: <span className="font-mono break-all">{d?.path || '—'}</span>
+      <p className="flex items-start gap-2">
+        <span className="min-w-0 flex-1">
+          {L.dataFolder}: <span className="font-mono break-all">{d?.path || '—'}</span>
+        </span>
+        {d?.path && (
+          <button type="button" className={button} onClick={() => void api?.revealDataDir().then(() => setRevealError(null), (e) => setRevealError(msg(e)))}>
+            {L.showInFinder}
+          </button>
+        )}
       </p>
+      {boot?.tempDataDir && d?.path && (
+        <p role="note" data-testid="temp-data-row" className="mt-1 rounded-lg bg-[var(--warn-bg,rgb(250_204_21/0.18))] px-2 py-1 text-[11.5px] leading-4">
+          {tempDataText(d.path)}
+        </p>
+      )}
+      {revealError && <Note alert>{revealError}</Note>}
       <p className="text-muted">
         {d?.isolated ? 'Isolata (CORTEX_DATA_DIR)' : 'Cartella reale'} · {d?.writable ? 'scrivibile' : 'sola lettura'}
       </p>

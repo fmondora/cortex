@@ -1,0 +1,7 @@
+{
+  "location": { "kind": "bots" },
+  "places": {
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301": { "pane": "files", "sidebarTab": "files", "file": "README.md" },
+    "bot:6BA7B810-9DAD-11D1-80B4-00C04FD430C8": { "pane": "settings" }
+  }
+}

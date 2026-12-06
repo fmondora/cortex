@@ -1121,7 +1121,9 @@ impl TerminalStore {
                 } else {
                     self.mutate(id, |r| {
                         r.last_activity = now_secs();
-                        r.stop_reason = program.is_agent().then_some(reason);
+                        // T11: «riavvio» anche per le shell (erano vive alla chiusura di Cortex).
+                        r.stop_reason =
+                            (program.is_agent() || reason == StopReason::Restart).then_some(reason);
                     });
                 }
                 if program == TerminalProgram::Claude {
@@ -1679,6 +1681,111 @@ impl TerminalStore {
         }
         self.start(project, id, cols, rows, force, sink)?;
         self.info(project, id)
+    }
+
+    /* ---------- T11: ripresa ---------- */
+
+    /// Prima di chiudere l'app: i terminali vivi diventano «in pausa · riavvio» (`stopReason:
+    /// "restart"`, scritto subito sul disco, prima dei segnali) e la loro uscita lo conferma.
+    /// Restituisce `(progetto, terminale)` dei vivi, dal più recente.
+    pub fn mark_restart_all(&self) -> Vec<(String, String)> {
+        let live: Vec<(String, String, crate::chat::model::Date)> = {
+            let mut inner = self.inner();
+            let ids: Vec<String> = inner
+                .runtimes
+                .iter()
+                .filter(|(id, r)| {
+                    matches!(r.state, RunState::Running)
+                        && r.process.is_some()
+                        && !inner.closing.contains(id.as_str())
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &ids {
+                if let Some(rt) = inner.runtimes.get_mut(id) {
+                    rt.stop_request = Some(StopReason::Restart);
+                }
+            }
+            let mut out = vec![];
+            for (pid, list) in inner.records.iter_mut() {
+                for r in list.iter_mut().filter(|r| ids.contains(&r.id)) {
+                    r.stop_reason = Some(StopReason::Restart);
+                    out.push((pid.clone(), r.id.clone(), r.last_activity));
+                }
+            }
+            out
+        };
+        let mut projects: Vec<&String> = live.iter().map(|(p, _, _)| p).collect();
+        projects.sort();
+        projects.dedup();
+        for p in projects {
+            let _ = self.save(p);
+        }
+        let mut live = live;
+        live.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.cmp(&b.1)));
+        live.into_iter().map(|(p, id, _)| (p, id)).collect()
+    }
+
+    /// I terminali fermi «in pausa · riavvio» di un progetto (per tenerli nella lista dei vivi
+    /// finché nessuno li riapre).
+    pub fn restart_pending(&self, project_id: &str) -> Vec<String> {
+        self.ensure_loaded(project_id);
+        let inner = self.inner();
+        inner
+            .records
+            .get(&project_id.to_uppercase())
+            .map(|l| {
+                l.iter()
+                    .filter(|r| {
+                        r.stop_reason == Some(StopReason::Restart)
+                            && !Self::status_in(&inner, &r.id).is_live()
+                    })
+                    .map(|r| r.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// «Riapri i terminali che erano vivi»: fra `candidates` (la lista `liveTerminals` del
+    /// progetto), quelli ancora fermi, dal più recente; gli agenti fino al tetto di T10a contando
+    /// quelli già vivi, le shell sempre. Non avvia niente: lo fa la vista, con la sua griglia.
+    pub fn live_resume_plan(&self, project_id: &str, candidates: &[String]) -> Vec<String> {
+        self.ensure_loaded(project_id);
+        let max = self.settings().max_live_agents.max(1) as usize;
+        let mut room = max.saturating_sub(self.live_agents());
+        let mut list: Vec<TerminalRecord> = {
+            let inner = self.inner();
+            inner
+                .records
+                .get(&project_id.to_uppercase())
+                .map(|l| {
+                    l.iter()
+                        .filter(|r| {
+                            candidates.iter().any(|c| c.eq_ignore_ascii_case(&r.id))
+                                && !Self::status_in(&inner, &r.id).is_live()
+                                && !inner.starting.contains(&r.id)
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        list.sort_by(|a, b| {
+            b.last_activity
+                .cmp(&a.last_activity)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let mut out = vec![];
+        for r in list {
+            if r.program.is_agent() {
+                if room == 0 {
+                    continue;
+                }
+                room -= 1;
+            }
+            out.push(r.id);
+        }
+        out
     }
 
     /// All'uscita dall'app: chiude tutti i processi e aspetta al massimo `limit`.

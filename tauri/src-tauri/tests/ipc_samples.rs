@@ -137,6 +137,7 @@ fn terminali_e_agenti() {
             colors: cortex_tauri_lib::terminal::model::TerminalColors::Classic,
             claude_theme_colors: false,
             shell_marks: false,
+            reopen_live_terminals: true,
             ..TerminalSettings::default()
         }
     );
@@ -366,4 +367,24 @@ fn t10a_chat_e_terminale() {
     assert!(t.terminals[1].terminal.chat_id.is_some());
     let s: TerminalSettings = round_trip("terminal-settings.json");
     assert_eq!((s.agent_idle_minutes, s.max_live_agents), (45, 4));
+}
+
+#[test]
+fn t11_stato_della_finestra() {
+    use cortex_tauri_lib::app_state::{AppStateFile, AppStatePatch, LocationKind};
+    let s: AppStateFile = round_trip("app-state.json");
+    assert_eq!(s.window.as_ref().unwrap().width, 1440);
+    assert_eq!(s.location.as_ref().unwrap().kind, LocationKind::Project);
+    let p = &s.projects["3F2504E0-4F89-11D3-9A0C-0305E82C3301"];
+    assert_eq!(p.side_file.as_deref(), Some("README.md"));
+    assert_eq!(p.live_terminals.len(), 1);
+    // Il lettore tollerante dà lo stesso risultato del formato rigido.
+    let bytes = serde_json::to_vec(&sample("app-state.json")).unwrap();
+    assert_eq!(cortex_tauri_lib::app_state::parse(&bytes), Some(s));
+    let patch: AppStatePatch = round_trip("app-state-patch.json");
+    assert_eq!(patch.location.unwrap().kind, LocationKind::Bots);
+    assert_eq!(patch.places.len(), 2);
+    let b: BootInfo = round_trip("boot-info.json");
+    assert!(b.temp_data_dir);
+    assert_eq!(b.state.projects.len(), 1);
 }

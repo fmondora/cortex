@@ -22,6 +22,7 @@ import { BotPane } from '../bots/BotPane'
 import { useBot } from '../state/bots'
 import { AgenticPane } from '../agentic/AgenticPane'
 import { L, PROJECT_PANE_TABS, type Tab } from '../ui/labels'
+import { RestoreNotice } from './RestoreNotice'
 
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -68,6 +69,8 @@ function ProjectPane({ project }: { project: Project }) {
   const pane = useWork((s) => s.pane[pid] ?? 'chat')
   const sessionId = useWork((s) => s.currentSession[pid] ?? null)
   const view = useWork((s) => (sessionId ? s.sessions[pid]?.sessions.find((v) => v.session.id === sessionId) : undefined))
+  // T11: la Sessione ripresa si mostra quando l'elenco è arrivato (niente «Nuova sessione» di passaggio).
+  const sessionsLoaded = useWork((s) => !!s.sessions[pid])
   const tabs: Tab[] = pane === 'session' ? [...PROJECT_PANE_TABS, { value: 'session' as Pane, label: L.session }] : PROJECT_PANE_TABS
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -87,6 +90,7 @@ function ProjectPane({ project }: { project: Project }) {
           ))}
         </div>
       </div>
+      <RestoreNotice place={pid} />
       <div className="min-h-0 flex-1">
         {pane === 'terminal' ? (
           <Suspense fallback={null}>
@@ -95,7 +99,7 @@ function ProjectPane({ project }: { project: Project }) {
         ) : pane === 'session' ? (
           view ? (
             <SessionPane project={project} view={view} />
-          ) : (
+          ) : sessionId && !sessionsLoaded ? null : (
             <NewSession project={project} />
           )
         ) : pane === 'files' ? (

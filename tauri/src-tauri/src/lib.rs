@@ -2,12 +2,14 @@
 //! progetto con Claude Code, lock di scrittura per cartella, osservazione dei file (T1);
 //! terminali nel PTY, registro degli agenti e Sessioni su worktree git (T2); Attenzioni unificate,
 //! «In esecuzione ora», Impostazioni complete e temi personalizzati (T3); file e note (T4); bot
-//! come cartella (T5); mappa del sistema agentico (T6).
+//! come cartella (T5); mappa del sistema agentico (T6); riparti da dove eri (T11, `app_state.rs`,
+//! `window_geometry.rs`).
 
 pub mod agentic;
 pub mod agentic_commands;
 pub mod agents;
 pub mod app_settings;
+pub mod app_state;
 pub mod attentions;
 pub mod bot_commands;
 pub mod bot_host;
@@ -39,6 +41,7 @@ pub mod terminal;
 pub mod themes;
 pub mod verify;
 pub mod watcher;
+pub mod window_geometry;
 
 use agents::{AgentInfo, AgentKind};
 use app_settings::{FullSettings, FullSettingsPatch};
@@ -84,6 +87,11 @@ pub struct BootInfo {
     pub smoke: bool,
     /// `chat`, `terminal` o `session` con `CORTEX_SMOKE=<modo>` (solo build di debug): le prove dal vivo.
     pub smoke_mode: Option<String>,
+    /// T11: dove eri rimasto (`tauri-state.json`, o la migrazione da `lastLocation`).
+    pub state: app_state::AppStateFile,
+    pub state_warning: Option<String>,
+    /// T11: la cartella dati sta sotto `/tmp`, `/private/tmp` o `$TMPDIR`.
+    pub temp_data_dir: bool,
 }
 
 pub struct AppState {
@@ -115,6 +123,10 @@ pub struct AppState {
     pub pipelines: Arc<pipeline::PipelineService>,
     /// T10a: chat e terminale sulla stessa sessione di Claude.
     pub chat_terminals: Arc<chat_terminal::ChatTerminals>,
+    /// T11: stato della finestra e dei luoghi, scrittura accorpata.
+    pub ui_state: Arc<app_state::StateStore>,
+    /// T11: la finestra si è aperta nella geometria salvata (`None` = non c'era).
+    pub window_restored: Mutex<Option<bool>>,
 }
 
 /// In uscita il WebView salva le note modificate (`flushAll`) prima che la finestra sparisca: Rust
@@ -275,7 +287,134 @@ fn boot_info(app: AppHandle, state: State<'_, AppState>) -> CortexResult<BootInf
         settings_warning: state.settings_warning.clone(),
         smoke: state.smoke,
         smoke_mode: state.smoke_mode.clone(),
+        state: state.ui_state.snapshot(),
+        state_warning: state.ui_state.warning(),
+        temp_data_dir: data_dir::is_temporary(
+            &data.path,
+            std::env::var_os("TMPDIR")
+                .map(std::path::PathBuf::from)
+                .as_deref(),
+        ),
     })
+}
+
+/* ---------- T11: riparti da dove eri ---------- */
+
+#[tauri::command]
+fn load_state(state: State<'_, AppState>) -> app_state::AppStateFile {
+    state.ui_state.snapshot()
+}
+
+/// Selezione, tab, chat, file, terminale o Sessione cambiati: Rust accorpa le scritture.
+#[tauri::command]
+fn update_state(patch: app_state::AppStatePatch, state: State<'_, AppState>) -> CortexResult<()> {
+    state.ui_state.update(patch)
+}
+
+/// All'apertura di un progetto, con «Riapri i terminali che erano vivi» acceso: i terminali da
+/// riaprire (dal più recente, sotto il tetto), tolti dalla lista. Spento: nessuno. Li avvia la UI
+/// con `reopen_terminal`, uno per uno con la sua griglia; nessun processo parte da qui.
+#[tauri::command]
+fn take_live_terminals(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<Vec<String>> {
+    let p = state.project(&project_id)?;
+    Ok(take_live(&state.terminals, &state.ui_state, &p.id))
+}
+
+/// La logica di `take_live_terminals` (anche per i test).
+pub fn take_live(
+    terminals: &Arc<terminal::TerminalStore>,
+    ui_state: &Arc<app_state::StateStore>,
+    project_id: &str,
+) -> Vec<String> {
+    if !terminals.settings().reopen_live_terminals {
+        return vec![];
+    }
+    let candidates = ui_state.live_terminals(project_id);
+    let plan = terminals.live_resume_plan(project_id, &candidates);
+    ui_state.consume_live(project_id, &plan);
+    plan
+}
+
+/// «Mostra nel Finder» della cartella dati.
+#[tauri::command]
+fn reveal_data_dir(state: State<'_, AppState>) -> CortexResult<()> {
+    let path = state.data().path;
+    if !path.is_dir() {
+        return Err(CortexError::NotFound("La cartella dati non esiste.".into()));
+    }
+    std::process::Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(&path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| CortexError::io("Finder", &e))
+}
+
+/// La geometria attuale della finestra, in punti. Massimizzata o a schermo intero tiene la
+/// posizione e la dimensione «normali» di prima; ridotta a icona non si salva.
+fn window_geometry(
+    w: &tauri::WebviewWindow,
+    prev: Option<&app_state::WindowGeometry>,
+) -> Option<app_state::WindowGeometry> {
+    if w.is_minimized().unwrap_or(false) {
+        return None;
+    }
+    let maximized = w.is_maximized().unwrap_or(false);
+    let fullscreen = w.is_fullscreen().unwrap_or(false);
+    if maximized || fullscreen {
+        if let Some(p) = prev {
+            return Some(app_state::WindowGeometry {
+                maximized,
+                fullscreen,
+                ..p.clone()
+            });
+        }
+    }
+    let scale = w.scale_factor().ok()?;
+    let pos = w.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = w.inner_size().ok()?.to_logical::<f64>(scale);
+    Some(app_state::WindowGeometry {
+        x: pos.x.round() as i32,
+        y: pos.y.round() as i32,
+        width: size.width.round().max(1.0) as u32,
+        height: size.height.round().max(1.0) as u32,
+        maximized,
+        fullscreen,
+    })
+}
+
+/// Salva la geometria della finestra principale (accorpata come il resto dello stato).
+fn save_window_geometry(handle: &AppHandle) {
+    let Some(w) = handle.get_webview_window("main") else {
+        return;
+    };
+    let state = handle.state::<AppState>();
+    if let Some(g) = window_geometry(&w, state.ui_state.window().as_ref()) {
+        state.ui_state.set_window(g);
+    }
+}
+
+/// Le zone utili degli schermi di adesso e quella del principale, in punti.
+fn screens(app: &tauri::App) -> (Vec<window_geometry::Rect>, Option<window_geometry::Rect>) {
+    let rect = |m: &tauri::Monitor| {
+        let s = m.scale_factor().max(0.1);
+        let a = m.work_area();
+        window_geometry::Rect {
+            x: a.position.x as f64 / s,
+            y: a.position.y as f64 / s,
+            width: a.size.width as f64 / s,
+            height: a.size.height as f64 / s,
+        }
+    };
+    let all = app
+        .available_monitors()
+        .map(|l| l.iter().map(rect).collect())
+        .unwrap_or_default();
+    let primary = app.primary_monitor().ok().flatten().map(|m| rect(&m));
+    (all, primary)
 }
 
 /* ---------- T8: passaggio ai dati veri ---------- */
@@ -2132,6 +2271,137 @@ fn smoke_t9_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- Smoke di T11 (solo build di debug) ---------- */
+
+/// La geometria in cui lo smoke `restore` sposta la finestra al primo avvio (punti).
+#[cfg(debug_assertions)]
+const SMOKE_WINDOW: (f64, f64, f64, f64) = (140.0, 120.0, 1100.0, 700.0);
+
+/// Primo avvio dello smoke `restore`: il frontend ha scelto progetto, File e un file e ha aperto una
+/// shell viva; qui si sposta e ridimensiona la finestra (nascosta), si salva lo stato e si esce.
+/// All'uscita la shell diventa «in pausa · riavvio» ed entra in `liveTerminals`.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_restore_first(
+    error: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("restore") || state.smoke_done.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let mut geometry = None;
+    if let Some(w) = app.get_webview_window("main") {
+        let (x, y, width, height) = SMOKE_WINDOW;
+        let _ = w.set_position(tauri::LogicalPosition::new(x, y));
+        let _ = w.set_size(tauri::LogicalSize::new(width, height));
+        let _ = blocking(|| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            Ok(())
+        })
+        .await;
+        geometry = window_geometry(&w, None);
+    }
+    if let Some(g) = &geometry {
+        state.ui_state.set_window(g.clone());
+    }
+    state.ui_state.flush();
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let live = state.terminals.live_count();
+    let ok = error.is_none() && geometry.is_some() && live == 1;
+    let text = match error {
+        Some(e) => serde_json::json!({ "smoke": "error", "phase": 1, "message": e }).to_string(),
+        None => format!(
+            "{{\"smoke\":\"{}\",\"phase\":1,\"terminalsLive\":{live},\"window\":{}}}",
+            if ok { "ok" } else { "error" },
+            serde_json::to_string(&geometry).unwrap_or_default()
+        ),
+    };
+    print_line(&text);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+/// Secondo avvio: il frontend dice dove si è riaperto; qui si contano i processi dei terminali
+/// (nessuno deve essere ripartito), quelli «in pausa · riavvio», e se la finestra si è aperta
+/// nella geometria salvata.
+#[cfg(debug_assertions)]
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn smoke_restore_report(
+    project_id: String,
+    location: String,
+    pane: String,
+    file: bool,
+    error: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("restore") || state.smoke_done.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let terminals = Arc::clone(&state.terminals);
+    let (live, paused) = blocking(move || {
+        // Un attimo ancora: se qualcosa dovesse ripartire da solo, lo si vedrebbe qui.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let paused = terminals
+            .records(&project_id)
+            .iter()
+            .filter(|r| {
+                r.stop_reason == Some(terminal::model::StopReason::Restart)
+                    && !terminals.is_running(&r.id)
+            })
+            .count();
+        Ok((terminals.live_count(), paused))
+    })
+    .await?;
+    let restored = state
+        .window_restored
+        .lock()
+        .map(|g| *g == Some(true))
+        .unwrap_or(false);
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let ok = error.is_none()
+        && location == "project"
+        && pane == "files"
+        && file
+        && live == 0
+        && paused == 1
+        && restored;
+    let text = match error {
+        Some(e) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+        None => format!(
+            "{{\"smoke\":\"{}\",\"location\":{},\"pane\":{},\"file\":{file},\"terminalsLive\":{live},\"terminalsPaused\":{paused},\"windowRestored\":{restored}}}",
+            if ok { "ok" } else { "error" },
+            serde_json::Value::String(location),
+            serde_json::Value::String(pane),
+        ),
+    };
+    print_line(&text);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_restore_first() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova di T11 esiste solo nelle build di debug".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_restore_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova di T11 esiste solo nelle build di debug".into(),
+    ))
+}
+
 /* ---------- Avvio ---------- */
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2244,6 +2514,27 @@ pub fn run() {
         Arc::clone(&pipeline_engine),
         pipeline_exec,
     );
+    // T11: dove eri rimasto. Le voci di progetti e bot spariti si tolgono alla scrittura (non se
+    // `projects.json` è illeggibile: meglio tenerle che perderle).
+    let ui_state = app_state::StateStore::open(
+        Arc::clone(&gate),
+        loaded_settings.last_location.as_ref(),
+        app_state::STATE_DEBOUNCE,
+    );
+    {
+        let dir = gate.path();
+        let bs = Arc::clone(&bot_store);
+        ui_state.set_known(Arc::new(move || {
+            let p = projects::load(&dir, false);
+            if p.warning.is_some() && p.projects.is_empty() {
+                return None;
+            }
+            Some(app_state::Known {
+                projects: p.projects.into_iter().map(|p| p.id).collect(),
+                bots: bs.list().into_iter().map(|(_, c)| c.id).collect(),
+            })
+        }));
+    }
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
@@ -2265,6 +2556,8 @@ pub fn run() {
         bots: Arc::clone(&bots_service),
         pipelines: Arc::clone(&pipelines_service),
         chat_terminals,
+        ui_state: Arc::clone(&ui_state),
+        window_restored: Mutex::new(None),
     };
 
     let app = tauri::Builder::default()
@@ -2404,15 +2697,34 @@ pub fn run() {
             chat_to_new_session,
             smoke_chat_terminal_report,
             set_terminal_appearance,
-            smoke_terminal_theme_report
+            smoke_terminal_theme_report,
+            load_state,
+            update_state,
+            take_live_terminals,
+            reveal_data_dir,
+            smoke_restore_first,
+            smoke_restore_report
         ])
         .setup(move |app| {
+            // T11: la geometria salvata, confrontata con gli schermi di adesso, prima di creare la
+            // finestra: si apre già lì, senza saltare.
+            let saved = ui_state.window();
+            let (all, primary) = screens(app);
+            let placement = window_geometry::choose(saved.as_ref(), &all, primary);
+            let (w, h) = window_geometry::DEFAULT_SIZE;
             let mut window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("Cortex")
-                    .inner_size(1280.0, 820.0)
-                    .min_inner_size(900.0, 600.0)
+                    .inner_size(w, h)
+                    .min_inner_size(window_geometry::MIN_SIZE.0, window_geometry::MIN_SIZE.1)
                     .visible(!smoke);
+            if let Some(p) = &placement {
+                window = window
+                    .inner_size(p.width, p.height)
+                    .position(p.x, p.y)
+                    .maximized(p.maximized)
+                    .fullscreen(p.fullscreen);
+            }
             if smoke {
                 // A finestra nascosta WebKit strozza i timer della pagina: le prove che durano
                 // più di un attimo (autosalvataggio, misure di T4) si fermerebbero.
@@ -2420,7 +2732,25 @@ pub fn run() {
                     tauri::utils::config::BackgroundThrottlingPolicy::Disabled,
                 );
             }
-            window.build()?;
+            let built = window.build()?;
+            if let (Some(p), true) = (&placement, saved.is_some()) {
+                let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
+                let ok = p.restored
+                    && if p.maximized || p.fullscreen {
+                        built.is_maximized().unwrap_or(false) == p.maximized
+                            && built.is_fullscreen().unwrap_or(false) == p.fullscreen
+                    } else {
+                        window_geometry(&built, None).is_some_and(|g| {
+                            near(g.x as f64, p.x)
+                                && near(g.y as f64, p.y)
+                                && near(g.width as f64, p.width)
+                                && near(g.height as f64, p.height)
+                        })
+                    };
+                if let Ok(mut r) = app.state::<AppState>().window_restored.lock() {
+                    *r = Some(ok);
+                }
+            }
             let handle = app.handle().clone();
             {
                 let h = handle.clone();
@@ -2566,6 +2896,7 @@ pub fn run() {
                 event: tauri::WindowEvent::CloseRequested { api, .. },
                 ..
             } if label == "main" => {
+                save_window_geometry(handle);
                 let l = label.clone();
                 if flush_before(handle, move |h| {
                     if let Some(w) = h.get_webview_window(&l) {
@@ -2576,6 +2907,7 @@ pub fn run() {
                 }
             }
             RunEvent::ExitRequested { api, code, .. } => {
+                save_window_geometry(handle);
                 let code = code.unwrap_or(0);
                 if flush_before(handle, move |h| h.exit(code)) {
                     api.prevent_exit();
@@ -2586,12 +2918,26 @@ pub fn run() {
                 event: tauri::WindowEvent::Focused(true),
                 ..
             } => handle.state::<AppState>().bots.scheduler.wake(),
+            // T11: posizione e dimensione, accorpate con il resto dello stato.
+            RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_),
+                ..
+            } if label == "main" => save_window_geometry(handle),
             _ => {}
         }
         // All'uscita: si fermano i turni (il testo arrivato resta), i terminali (SIGHUP → SIGTERM →
         // SIGKILL) e gli agenti delle Sessioni, poi si toglie il lock.
         if let RunEvent::Exit = event {
             let state = handle.state::<AppState>();
+            // T11: chi è vivo adesso torna «in pausa · riavvio» (scritto prima dei segnali) ed entra
+            // in `liveTerminals`; lo stato si scrive subito. Al prossimo avvio nessuno riparte da solo.
+            let live = state.terminals.mark_restart_all();
+            let t = Arc::clone(&state.terminals);
+            state
+                .ui_state
+                .set_live_terminals(&live, |pid| t.restart_pending(pid));
+            state.ui_state.flush();
             let limit = std::time::Duration::from_secs(3);
             let terminals = Arc::clone(&state.terminals);
             let sessions = Arc::clone(&state.sessions);

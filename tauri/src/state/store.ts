@@ -4,7 +4,7 @@
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
-import type { AppSettings, AppSettingsPatch, BootInfo, CortexError, DataDirInfo, Project, ThemeMeta } from '../ipc/types'
+import type { AppSettings, AppSettingsPatch, AppStateFile, BootInfo, CortexError, DataDirInfo, Project, ThemeMeta } from '../ipc/types'
 
 export type Selection = { kind: 'project'; id: string } | { kind: 'bot'; id: string } | { kind: 'bots' } | { kind: 'attention' } | { kind: 'running' } | { kind: 'none' }
 
@@ -56,11 +56,39 @@ export const DEFAULT_SETTINGS: AppSettings = {
   chatAutoArchiveDays: 4,
 }
 
-/** Dove riaprire: l'ultimo progetto se esiste ancora, altrimenti il primo, altrimenti niente. */
-export function initialSelection(projects: Project[], settings: AppSettings): Selection {
-  const last = settings.lastLocation
-  if (last?.kind === 'project' && projects.some((p) => p.id === last.id)) return { kind: 'project', id: last.id }
-  return projects[0] ? { kind: 'project', id: projects[0].id } : { kind: 'none' }
+/** Il primo progetto, altrimenti niente. */
+export const fallbackSelection = (projects: Project[]): Selection => (projects[0] ? { kind: 'project', id: projects[0].id } : { kind: 'none' })
+
+/**
+ * Dove riaprire (T11): l'ultimo posto di `tauri-state.json` (progetto, bot, Tutti i bot, Attenzioni,
+ * In corso) se regge, altrimenti il primo progetto, altrimenti niente. Senza stato (versione
+ * precedente) vale `lastLocation` delle impostazioni, che da T11 si legge soltanto. Un bot si
+ * verifica quando arriva l'elenco dei bot (`resume.ts`).
+ */
+export function initialSelection(projects: Project[], settings: AppSettings, state?: AppStateFile | null): Selection {
+  const fallback = fallbackSelection(projects)
+  const loc = state ? state.location : settings.lastLocation
+  if (!loc) return fallback
+  switch (loc.kind) {
+    case 'project':
+      return loc.id && projects.some((p) => p.id === loc.id) ? { kind: 'project', id: loc.id } : fallback
+    case 'bot':
+      return loc.id ? { kind: 'bot', id: loc.id } : fallback
+    case 'bots':
+    case 'attention':
+    case 'running':
+      return { kind: loc.kind }
+    default:
+      return fallback
+  }
+}
+
+/** Chi deve sapere dell'avvio (T11: la ripresa dello stato), subito dopo `init`, prima del disegno. */
+type BootListener = (boot: BootInfo, api: IpcClient) => void
+const bootListeners = new Set<BootListener>()
+export function onBoot(f: BootListener): () => void {
+  bootListeners.add(f)
+  return () => bootListeners.delete(f)
 }
 
 const prefersDarkNow = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -78,7 +106,8 @@ export const useApp = create<AppState>()((set, get) => ({
   projectError: null,
 
   init(boot, api) {
-    set({ boot, api, settings: boot.settings, selection: initialSelection(boot.projects.projects, boot.settings), bootError: null })
+    set({ boot, api, settings: boot.settings, selection: initialSelection(boot.projects.projects, boot.settings, boot.state), bootError: null })
+    for (const f of bootListeners) f(boot, api)
   },
 
   failBoot(err) {
@@ -86,11 +115,8 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 
   select(sel) {
+    // T11: il posto lo salva `resume.ts` in `tauri-state.json`; `lastLocation` non si aggiorna più.
     set({ selection: sel })
-    if (sel.kind === 'project') {
-      const last = get().settings.lastLocation
-      if (last?.kind !== 'project' || last.id !== sel.id) get().updateSettings({ lastLocation: { kind: 'project', id: sel.id } })
-    }
   },
 
   toggleSidebar2() {
@@ -137,7 +163,7 @@ export const useApp = create<AppState>()((set, get) => ({
       if (!b) return
       const sel = get().selection
       const gone = sel.kind === 'project' && !projects.projects.some((p) => p.id === sel.id)
-      set({ boot: { ...b, projects }, ...(gone ? { selection: initialSelection(projects.projects, get().settings) } : {}) })
+      set({ boot: { ...b, projects }, ...(gone ? { selection: fallbackSelection(projects.projects) } : {}) })
     } catch (e) {
       set({ projectError: (e as CortexError).message })
     }

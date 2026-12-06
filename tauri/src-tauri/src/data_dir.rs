@@ -219,6 +219,23 @@ pub fn is_within_real(path: &Path, homes: &[&Path]) -> bool {
     })
 }
 
+/// T11: la cartella sta sotto `/tmp`, `/private/tmp` o `$TMPDIR`: progetti, chat e stato si
+/// perdono al riavvio del Mac. Si guarda il percorso com'è e risolto (symlink compresi).
+pub fn is_temporary(path: &Path, tmpdir: Option<&Path>) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    let mut roots: Vec<PathBuf> = vec!["/tmp".into(), "/private/tmp".into()];
+    if let Some(t) = tmpdir.filter(|t| t.is_absolute() && t.components().count() > 1) {
+        roots.push(t.to_path_buf());
+        roots.push(canonical_lenient(t));
+    }
+    let resolved = canonical_lenient(path);
+    roots
+        .iter()
+        .any(|r| path.starts_with(r) || resolved.starts_with(r))
+}
+
 /// Il percorso e se è isolato. `None` se non si sa dove sia (niente `$HOME` per la reale o per `~`).
 /// Una `CORTEX_DATA_DIR` che punta alla cartella reale (o dentro) **non** è isolata.
 pub fn resolve_path(env: &EnvSnapshot) -> Option<(PathBuf, bool)> {

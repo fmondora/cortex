@@ -3,7 +3,29 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T10b**: **il terminale prende il tema, e trovi i tuoi messaggi**. Dettagli in
+**Stato: round T11**: **riparti da dove eri**. Dettagli in «Riparti da dove eri (T11)»; il passo zero
+resta **da verificare a mano** (i sei punti più la nota T11, coi comandi, in «Passo zero (da verificare a
+mano)»).
+1. **Il posto.** Cortex si riapre sul progetto (o bot, o pagina) dove eri, e ogni progetto e bot ricorda
+   il suo tab (Chat, Terminale, File, Agenti, Sessione), il tab della barra 2, la chat, il terminale, la
+   Sessione, il file aperto e quello accanto alla chat. Tutto in `<data>/tauri-state.json`, scritto da
+   Rust 500 ms dopo l'ultimo cambio e alla chiusura, in modo atomico. Senza il file si parte da
+   `lastLocation` (che si legge ancora ma non si aggiorna più).
+2. **Ricadute senza errori.** Ciò che non c'è più scende di un livello: chat eliminata → l'ultima attiva
+   (una archiviata si riapre); file sparito → tab File con l'albero e la riga «… non c'è più»; terminale
+   chiuso → l'elenco; Sessione unita o scartata, o assente → tab Chat; progetto o bot spariti → il primo
+   progetto. File illeggibile → copia accanto e si riparte dai predefiniti.
+3. **Nessun processo riparte da solo.** I terminali vivi alla chiusura tornano «in pausa · riavvio», con
+   Riapri. Impostazioni › Terminale › «**Riapri i terminali che erano vivi**» (spento di serie): acceso,
+   aprendo il progetto ripartono, il più recente per primo, fino al tetto degli agenti di T10a (Claude
+   con `--resume <id>`).
+4. **La finestra** si apre già nella posizione e misura dell'ultima volta (decise in Rust prima di
+   crearla, con l'API di Tauri, nessun plugin), massimizzata o a schermo intero se lo era; fuori da ogni
+   schermo → centrata sul principale, ridotta se serve.
+5. **Cartella dati** in Impostazioni › Dati, con «Mostra nel Finder». Se sta sotto `/tmp`,
+   `/private/tmp` o `$TMPDIR`: riga gialla lì e un banner chiudibile (mai negli smoke).
+
+T10b: **il terminale prende il tema, e trovi i tuoi messaggi**. Dettagli in
 «Terminale: tema e segni (T10b)»; i punti 5 e 6 del passo zero (tema di Claude) sono **da verificare a
 mano**, coi comandi in «Passo zero (da verificare a mano)».
 1. **Palette dal tema.** I 16 colori ANSI, lo sfondo, il cursore, la selezione e la barra di scorrimento
@@ -195,6 +217,7 @@ scripts/smoke-t8.sh                          # passaggio su un HOME finto + anda
 scripts/smoke-t9.sh                          # tabelle nella nota, agente di plugin dalla cache finta, «Leggi con l'AI» (solo /tmp)
 scripts/smoke-t10a.sh                        # chat → terminale → chat col Claude finto, hook e turni (solo /tmp)
 scripts/smoke-t10b.sh                        # zsh con HOME finto: palette, due segni OSC 133 (uno d'errore), HOME intatto (solo /tmp)
+scripts/smoke-t11.sh                         # due avvii: posto, file, finestra ripresi; shell «in pausa · riavvio», nessun processo ripartito (solo /tmp)
 npm run tauri build                          # Release: src-tauri/target/release/bundle/macos/Cortex Tauri.app (firma ad hoc)
 CARGO_TARGET_DIR=$PWD/src-tauri/target/release-t9 npm run tauri build   # Release in un'altra cartella (se quella sopra è aperta)
 scripts/misure-t8.sh                         # dimensione, avvio e RAM a riposo del binario Release (solo /tmp)
@@ -1157,6 +1180,81 @@ primo invio. Alla fine `ls -lA /tmp/cortex-tauri-t10b-prova/home`: solo il `.zsh
 - **Bordo**: il terminale sta in un riquadro col raggio del tema e un margine sullo sfondo del terminale,
   invece di toccare i bordi.
 
+### Provare la ripresa a mano (T11)
+
+Dati isolati in `/tmp` (mai la cartella vera), shell `/bin/sh`, Claude finto:
+
+```sh
+P=/tmp/cortex-tauri-t11-prova
+mkdir -p $P/home $P/progetti/alfa $P/progetti/beta
+echo '# alfa' > $P/progetti/alfa/README.md; echo '# beta' > $P/progetti/beta/note.md
+run() { HOME=$P/home SHELL=/bin/sh CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=ok \
+  FAKE_CLAUDE_LOG=$P/finto.log CORTEX_DATA_DIR=$P/dati src-tauri/target/debug/cortex-tauri }
+run
+```
+
+Aggiungi i due progetti. In **alfa**: tab Terminale, + Nuovo terminale › Shell (lascialo vivo) e un
+secondo › Claude Code; scegli la shell. In **beta**: tab File, apri `note.md`; barra 2 › File. Sposta e
+ridimensiona la finestra. Passa da alfa a beta e indietro: ognuno ha il suo posto. Esci (⌘Q) e rilancia
+`run`: la finestra si apre già lì, sei su beta con `note.md` aperto, alfa ha il tab Terminale con i due
+terminali «In pausa · riavvio» e **nessun processo** (`pgrep -fl $P` non mostra né `sh` né il finto).
+`cat $P/dati/tauri-state.json` mostra il posto di ciascuno e `liveTerminals`. Poi Impostazioni ›
+Terminale › «Riapri i terminali che erano vivi», esci e rilancia: aprendo alfa ripartono entrambi (con
+il tetto a 1, Impostazioni › Terminale › «Agenti vivi al massimo», parte solo il più recente fra gli
+agenti; nel log del finto `--resume <id>`). Ricadute: a Cortex chiuso cancella `note.md`, rilancia: tab
+File, l'albero e la riga ««note.md» non c'è più». Massimizza (doppio clic sulla barra), esci, rilancia:
+si riapre massimizzata. La cartella in `/tmp` fa vedere il banner giallo (chiudibile) e la riga in
+Impostazioni › Dati, con «Mostra nel Finder». Alla fine `rm -rf $P`.
+
+## Riparti da dove eri (T11)
+
+- **File**: `<data>/tauri-state.json` (`src-tauri/src/app_state.rs`), chiavi `version` (1), `window`
+  (`x`, `y`, `width`, `height` in punti, `maximized`, `fullscreen`), `location` (`kind` più `id` per
+  progetto e bot), `projects` e `bots` (per UUID: `pane`, `sidebarTab`, `chatID`, `terminalID`,
+  `sessionID`, `file`, `sideFile`, `liveTerminals`; le chiavi vuote non si scrivono). Campione completo in
+  `ipc-samples/app-state.json`. Lettura indulgente campo per campo: una chiave sconosciuta o un valore
+  sbagliato si scarta da solo, il resto regge; un file che non si legge (JSON rotto, versione più nuova)
+  va in `tauri-state.json.illeggibile-<data>` e si parte dai predefiniti, con un avviso. `file` e
+  `sideFile` solo relativi alla cartella del progetto (niente assoluti, `..`, `~`). Le voci di progetti e
+  bot che non ci sono più si tolgono alla scrittura successiva (non se `projects.json` è illeggibile:
+  meglio tenerle che perderle). In sola lettura lo stato resta in memoria.
+- **Scritture**: un thread `cortex-stato` le accorpa, 500 ms dopo l'ultimo cambio (`STATE_DEBOUNCE`),
+  più una alla chiusura (`RunEvent::Exit`), atomiche (`json_io::write_json_atomic`). La vista manda solo
+  i luoghi cambiati (`update_state`, confronto per riferimento sugli store, niente polling); `liveTerminals`
+  li scrive solo Rust.
+- **Migrazione**: senza `tauri-state.json` la `location` viene da `lastLocation` di `tauri-settings.json`;
+  il primo salvataggio scrive lo stato e non tocca `tauri-settings.json`. `select` non scrive più
+  `lastLocation`.
+- **Ripresa** (`src/state/resume.ts`): all'avvio lo stato semina gli store (tab, terminale, Sessione,
+  tab della barra 2, chat da riaprire). La prima volta che apri un luogo se ne verificano i riferimenti
+  (`file_status` per i file, `list_sessions` per la Sessione, l'indice delle chat, l'elenco dei terminali)
+  e si scende di livello come da tabella della spec, con al massimo una riga richiudibile
+  (`RestoreNotice`) sotto i tab. Un luogo mai aperto in questa apertura resta su disco com'era.
+- **Terminali**: all'uscita (`RunEvent::Exit`), **prima** di qualunque segnale, Rust segna ogni terminale
+  vivo `stopReason: restart` (record salvato), mette gli id in `liveTerminals` del suo progetto (shell e
+  agenti) e scrive lo stato; poi chiude i processi come prima. Al riavvio quei terminali sono «In pausa
+  · riavvio» e **nessuno riparte**: Rust non avvia PTY all'avvio. Con l'interruttore
+  (`reopenLiveTerminals` in `terminal-settings.json`) acceso, aprendo il progetto la vista chiede
+  `take_live_terminals`: Rust sceglie (non vivi, più recenti prima, agenti fino a `maxLiveAgents` meno i
+  vivi, shell sempre) e li toglie dall'elenco; la vista li riapre con `reopen_terminal` (Claude con
+  `--resume <id>`, come Riapri di T10a), ognuno col suo canale. Spento: `take_live_terminals` risponde
+  vuoto e `liveTerminals` resta per la volta che lo accendi.
+- **Finestra** (`src-tauri/src/window_geometry.rs`): in `setup`, prima di `WebviewWindowBuilder`, Rust
+  legge `window` e gli schermi (`available_monitors`, `primary_monitor`, `work_area`, in punti con
+  `scale_factor`). Visibile se una striscia della barra del titolo (30 pt) tocca uno schermo per almeno
+  100×20 pt; altrimenti centrata sul principale e ridotta all'area utile (minimo 900×600). Massimizzata e
+  schermo intero si passano al builder; la misura «normale» resta quella di prima. Si salva su `Moved`,
+  `Resized`, `CloseRequested` e all'uscita. **Nessun plugin** (`tauri-plugin-window-state` non serve:
+  bastano le API di Tauri).
+- **Cartella temporanea** (`data_dir::is_temporary`): `/tmp`, `/private/tmp`, `$TMPDIR` e le loro forme
+  canoniche. `BootInfo.tempDataDir`; banner `TempDataBanner` (nascosto con `CORTEX_SMOKE`) e riga gialla in
+  Impostazioni › Dati, accanto al percorso e a «Mostra nel Finder» (`reveal_data_dir`, `open -R`).
+- **IPC**: `load_state` → `AppStateFile`; `update_state(patch)` con `{location?, places}` (chiavi
+  `<UUID>` o `bot:<UUID>`; `null`/assente = «niente»); `take_live_terminals(projectId)` → id;
+  `reveal_data_dir`. `BootInfo` porta `state`, `stateWarning`, `tempDataDir`. Campioni:
+  `ipc-samples/app-state.json`, `app-state-patch.json`, `boot-info.json`.
+
 ## Passo zero (da verificare a mano)
 
 Non verificato col CLI vero (né i test né gli smoke lo lanciano). Gli esiti in uso sono le costanti di
@@ -1251,6 +1349,18 @@ JSON
    `<data>/claude-theme/` (mai sotto `~/.claude`) e passa `--plugin-dir` più
    `"theme": "custom:cortex:cortex-chiaro"` / `cortex-scuro`. **Ripiego** in uso: `light-ansi` /
    `dark-ansi` più le barrette di xterm sulle righe `❯ `.
+
+**Nota T11** (nessuna costante nuova: la ripresa usa gli esiti sopra). «Riapri i terminali che erano
+vivi» e Riapri di un terminale «in pausa · riavvio» passano `--resume <id>` come Riapri di T10a: per le
+chat iniziate con `-p` vale il **punto 3**. In più, una sessione nata **nella TUI** e chiusa da Cortex
+all'uscita (SIGHUP, poi SIGTERM e SIGKILL a intervalli) deve riprendere:
+`ID=$(uuidgen | tr A-Z a-z); cd $T/repo && claude --session-id $ID`, scrivi `ricorda la parola
+mandarino, rispondi solo ok`, aspetta la risposta; da un altro terminale (stessi `HOME` e
+`CLAUDE_CONFIG_DIR`) `pkill -HUP -f "session-id $ID"`; poi `claude --resume $ID` e chiedi `che parola ti
+ho chiesto di ricordare?`. **Regge** se risponde «mandarino». Se non regge, il terminale si riapre con
+una sessione vuota (nessun dato perso: la chat e i turni catturati restano); il ripiego sarebbe
+`RESUME_FROM_PRINT = false` in `compat.rs`, che però spegne anche «Continua nel terminale» delle chat
+iniziate.
 
 Alla fine: `unset HOME CLAUDE_CONFIG_DIR` (o chiudi il terminale) e `rm -rf $T`.
 
@@ -1493,6 +1603,18 @@ confronta HOME con la foto e stampa
 `{"smoke":"ok","ansi16":true,"marks":2,"errorMarks":1,"homeUntouched":true}`. Lo script controlla da
 fuori: gli script in `<data>/shell-integration/zsh/`, HOME identico anche dopo l'uscita (`ls -lAT`),
 lock rimosso, nessun processo rimasto. Nessun agente, nessun `claude`.
+
+`CORTEX_SMOKE=restore` (T11, solo debug; `scripts/smoke-t11.sh`): due avvii con dati in
+`/tmp/cortex-tauri-t11`, HOME finto in `/tmp/cortex-tauri-t11-home`, shell `/bin/sh`. Primo avvio: il
+WebView sceglie il progetto, apre una shell e la lascia viva, passa al tab File e apre `README.md`;
+Rust sposta e ridimensiona la finestra (nascosta) a 140,120 1100×700, salva ed esce (riga
+`{"smoke":"ok","phase":1,"terminalsLive":1,…}`); all'uscita la shell diventa «in pausa · riavvio».
+Lo script controlla `tauri-state.json` (`liveTerminals`, `file`), il record del terminale con
+`stopReason: restart`, nessun processo rimasto. Secondo avvio: la finestra si crea già nella geometria
+salvata (confronto ±2 pt dopo `build`), il WebView aspetta `README.md` aperto e Rust, dopo 500 ms, conta
+i processi PTY vivi e i terminali «in pausa · riavvio» del progetto:
+`{"smoke":"ok","location":"project","pane":"files","file":true,"terminalsLive":0,"terminalsPaused":1,"windowRestored":true}`.
+Lock rimosso, nessun processo rimasto. Nessun agente, nessun `claude`.
 
 ## Dipendenze oltre lo stack fisso
 
@@ -1748,6 +1870,25 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
   carico, `coda_per_progetto_e_un_turno_per_bot`).
+
+## Scostamenti dalla spec T11
+
+- **`liveTerminals` comprende anche le shell**, non solo gli agenti: l'interruttore dice «terminali», e
+  una shell lasciata viva è un terminale vivo. Il tetto di T10a conta solo gli agenti (le shell non vi
+  rientrano, come in T10a); la shell riparte nella cartella di prima, senza la storia dei comandi.
+- **Il percorso della cartella dati, «Mostra nel Finder» e la riga gialla stanno in Impostazioni ›
+  Dati**: non c'è un tab «Generali».
+- **Un crash** (niente `RunEvent::Exit`) non segna `restart` né scrive `liveTerminals`: al riavvio quei
+  terminali risultano «terminato» (il PTY è morto col processo), e l'interruttore non li riapre. Il
+  resto dello stato è quello dell'ultima scrittura (al più 500 ms prima).
+- **Terminale salvato chiuso**: tab Terminale con l'elenco, e il terminale selezionato è il primo
+  dell'elenco (comportamento di sempre del riquadro), non nessuno.
+- **Il progetto iniziale conta come «aperto»**: con l'interruttore acceso, i suoi terminali ripartono
+  subito all'avvio (è il progetto che stai aprendo); quelli degli altri progetti solo quando li apri.
+- **Il passo zero non è verificabile qui**: la ripresa con `--resume` usa gli esiti di T10a (punto 3);
+  la verifica in più per le sessioni nate nella TUI è nella nota T11 di «Passo zero (da verificare a
+  mano)».
+- Nessuna nuova dipendenza (né npm né cargo): finestra e schermi con l'API di Tauri.
 
 ## Scostamenti dalla spec T10b
 

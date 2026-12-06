@@ -50,6 +50,34 @@ function hooks(rendererChanged: (s: RendererState) => void): EntryHooks {
   }
 }
 
+/**
+ * T11, «Riapri i terminali che erano vivi»: riapre in sottofondo i terminali che Rust ha scelto
+ * (sotto il tetto, dal più recente), ognuno nella sua istanza xterm (che la vista poi monta e
+ * adatta). Claude riprende con `--resume`, la shell ne apre una nuova. Uno che non parte (cartella
+ * occupata, agente mancante) resta in pausa, con l'errore nell'elenco.
+ */
+export async function reopenInBackground(projectId: string, ids: string[]) {
+  const api = useWork.getState().api
+  if (!api) return
+  const preference = useApp.getState().settings.terminalRenderer
+  for (const id of ids) {
+    let entry = getEntry(id)
+    if (!entry) {
+      entry = createEntry(projectId, useWork.getState().terminalSettings, preference, document.documentElement, hooks(() => undefined))
+      setEntry(id, entry)
+    }
+    const e = entry
+    e.target = null
+    try {
+      await api.reopenTerminal(projectId, id, e.term.cols, e.term.rows, false, (b) => e.write(b))
+      e.target = id
+    } catch (err) {
+      useWork.setState({ errors: { ...useWork.getState().errors, [`terminals:${projectId}`]: (err as CortexError).message } })
+    }
+  }
+  await useWork.getState().loadTerminals(projectId)
+}
+
 const statusDot = (t: TerminalInfo) =>
   t.status.kind === 'running' ? 'bg-[var(--run)]' : t.status.kind === 'waiting' ? 'bg-accent' : 'bg-line'
 

@@ -71,6 +71,10 @@ pub enum StopReason {
     User,
     /// L'agente è uscito da solo (`/exit`, crash).
     Exited,
+    /// T11: era vivo quando Cortex si è chiuso. Torna «in pausa · riavvio», con Riapri; nessun
+    /// processo riparte da solo (solo con «Riapri i terminali che erano vivi», all'apertura del
+    /// progetto e sotto il tetto). Vale anche per le shell.
+    Restart,
 }
 
 impl StopReason {
@@ -220,6 +224,10 @@ pub struct TerminalSettings {
     /// T10b: integrazione della shell (OSC 133) e segni sulle righe tue (acceso per default).
     #[serde(skip_serializing_if = "is_true")]
     pub shell_marks: bool,
+    /// T11: all'apertura di un progetto riparte chi era vivo alla chiusura di Cortex (spento per
+    /// default). Chiave solo di Tauri, scritta solo se accesa.
+    #[serde(skip_serializing_if = "is_false")]
+    pub reopen_live_terminals: bool,
 }
 
 /// T10b: da dove vengono i 16 colori ANSI del terminale.
@@ -239,6 +247,10 @@ impl TerminalColors {
 
 fn is_true(v: &bool) -> bool {
     *v
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 fn is_default_idle(v: &u32) -> bool {
@@ -283,6 +295,7 @@ impl Default for TerminalSettings {
             colors: TerminalColors::Theme,
             claude_theme_colors: true,
             shell_marks: true,
+            reopen_live_terminals: false,
         }
     }
 }
@@ -345,6 +358,10 @@ impl<'de> Deserialize<'de> for TerminalSettings {
                 .get("shellMarks")
                 .and_then(Value::as_bool)
                 .unwrap_or(f.shell_marks),
+            reopen_live_terminals: o
+                .get("reopenLiveTerminals")
+                .and_then(Value::as_bool)
+                .unwrap_or(f.reopen_live_terminals),
         }
         .normalized())
     }

@@ -2,7 +2,7 @@
 // sezione Bot e la riga Tema.
 // Prende il tema del progetto, come il riquadro. ⌘B la chiude e la riapre.
 
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Palette } from 'lucide-react'
 import { ChatList } from '../chat/ChatList'
 import { AgentsList } from '../sessions/AgentsList'
@@ -16,6 +16,7 @@ import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { BotSidebar, ProjectBots } from '../bots/BotSidebar'
 import { useBot } from '../state/bots'
 import { L, SIDEBAR_TABS } from '../ui/labels'
+import { useResume } from '../state/resume'
 
 type Tab = (typeof SIDEBAR_TABS)[number]['value']
 
@@ -83,7 +84,9 @@ export function Sidebar2() {
   const botId = useApp((s) => (s.selection.kind === 'bot' ? s.selection.id : null))
   const bot = useBot(botId)
   const r = useThemeFor(project?.themeId)
-  const [tab, setTab] = useState<Tab>('chat')
+  // T11: il tab resta per progetto (e si ricorda alla riapertura).
+  const tab: Tab = useResume((s) => (project ? s.sidebarTab[project.id] : undefined) ?? 'chat')
+  const setTab = (t: Tab) => project && useResume.getState().setSidebarTab(project.id, t)
   const open = !collapsed && project !== null
   if (bot) return <BotSidebar key={bot.config.id} v={bot} open={!collapsed} />
 

@@ -32,16 +32,31 @@
     "themeId": "system",
     "variant": "auto",
     "sidebar2Collapsed": false,
-    "lastLocation": { "kind": "project", "id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301" },
+    "lastLocation": {
+      "kind": "project",
+      "id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+    },
     "terminalRenderer": "webgl",
     "claudeRenderer": "auto",
     "chatAutoArchiveDays": 4
   },
   "settingsWarning": null,
   "themes": [
-    { "id": "system", "name": "Chiaro e Scuro", "custom": false },
-    { "id": "teamsystem", "name": "TeamSystem", "custom": false },
-    { "id": "sacredspace", "name": "SacredSpace", "custom": false },
+    {
+      "id": "system",
+      "name": "Chiaro e Scuro",
+      "custom": false
+    },
+    {
+      "id": "teamsystem",
+      "name": "TeamSystem",
+      "custom": false
+    },
+    {
+      "id": "sacredspace",
+      "name": "SacredSpace",
+      "custom": false
+    },
     {
       "id": "notte-blu",
       "name": "Notte blu",
@@ -216,5 +231,22 @@
     }
   ],
   "smoke": false,
-  "smokeMode": null
+  "smokeMode": null,
+  "state": {
+    "version": 1,
+    "window": null,
+    "location": {
+      "kind": "project",
+      "id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+    },
+    "projects": {
+      "3F2504E0-4F89-11D3-9A0C-0305E82C3301": {
+        "pane": "files",
+        "file": "README.md"
+      }
+    },
+    "bots": {}
+  },
+  "stateWarning": null,
+  "tempDataDir": true
 }

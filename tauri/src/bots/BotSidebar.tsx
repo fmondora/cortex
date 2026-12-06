@@ -11,6 +11,7 @@ import type { BotTasks, BotView, Project, Proposal } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useBotList, useBots } from '../state/bots'
 import { useWork } from '../state/work'
+import { useResume } from '../state/resume'
 import { useThemeFor } from '../themes/ThemeProvider'
 import { ThemeMark } from '../themes/marks'
 import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
@@ -194,7 +195,9 @@ function BotThemeRow({ v }: { v: BotView }) {
 export function BotSidebar({ v, open }: { v: BotView; open: boolean }) {
   const place = botPlace(v)
   const r = useThemeFor(v.config.themeId ?? null)
-  const [tab, setTab] = useState<Tab>('chat')
+  // T11: il tab resta per bot (e si ricorda alla riapertura).
+  const tab: Tab = useResume((s) => s.sidebarTab[place.id] ?? 'chat')
+  const setTab = (t: Tab) => useResume.getState().setSidebarTab(place.id, t)
   return (
     <div
       inert={!open}

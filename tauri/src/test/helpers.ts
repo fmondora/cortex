@@ -8,6 +8,8 @@ import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionR
 import type { FolderCheck } from '../ipc/types'
 import type { InferProgress, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineQuestion, PipelineView, RunView, SaveOutcome } from '../ipc/types'
 import { usePipelines } from '../state/pipelines'
+import type { AppStateFile, AppStatePatch } from '../ipc/types'
+import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
 import { useChats } from '../state/chats'
@@ -25,6 +27,7 @@ const initialAgentic = useAgentic.getState()
 const initialPipelines = usePipelines.getState()
 
 export function resetStore() {
+  resetResume()
   useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false, projectError: null })
   useChats.setState({ ...initialChats, api: null, indexes: {}, convs: {}, current: {}, turns: {}, errors: {}, drafts: {}, locks: {}, lockVersion: 0 })
   useWork.setState({
@@ -204,6 +207,8 @@ export const THREE = [
 ]
 
 export function makeBoot(over: Partial<BootInfo> = {}): BootInfo {
+  // Come la migrazione di Rust: senza `tauri-state.json` il luogo viene da `lastLocation`.
+  const migrated = over.settings?.lastLocation ? { ...emptyState(), location: over.settings.lastLocation as AppStateFile['location'] } : emptyState()
   return {
     appVersion: '0.1.0',
     dataDir: { path: '/tmp/cortex-test', isolated: true, writable: true, readonlyReason: null },
@@ -217,7 +222,26 @@ export function makeBoot(over: Partial<BootInfo> = {}): BootInfo {
     ],
     smoke: false,
     smokeMode: null,
+    state: migrated,
+    stateWarning: null,
+    tempDataDir: false,
     ...over,
+  }
+}
+
+export const emptyState = (): AppStateFile => ({ version: 1, window: null, location: null, projects: {}, bots: {} })
+
+/** Come `app_state::apply_patch` di Rust (senza i controlli): lo stato «su disco» del backend finto. */
+export function applyStatePatch(state: AppStateFile, patch: AppStatePatch) {
+  if (patch.location) state.location = patch.location
+  for (const [key, place] of Object.entries(patch.places ?? {})) {
+    const bot = key.startsWith('bot:')
+    const map = bot ? state.bots : state.projects
+    const id = bot ? key.slice(4) : key
+    const live = map[id]?.liveTerminals
+    const next = { ...place, ...(live?.length ? { liveTerminals: live } : {}) }
+    if (Object.keys(next).length) map[id] = next
+    else delete map[id]
   }
 }
 
@@ -374,6 +398,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     status: { isolated: boot.dataDir.isolated, source: null, marker: null, backupExists: false, enableCommand: 'scripts/passaggio-dati.sh --esegui --abilita' },
   }
   let n = 0
+  /** T11: lo stato che Rust terrebbe (le patch di `updateState` applicate). */
+  const appState: AppStateFile = structuredClone(boot.state ?? emptyState())
   const api = {
     bootInfo: vi.fn(async () => boot),
     realDataStatus: vi.fn(async () => structuredClone(realData.status)),
@@ -784,9 +810,15 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeChatTerminalReport: vi.fn(async () => undefined),
     setTerminalAppearance: vi.fn(async () => undefined),
     smokeTerminalThemeReport: vi.fn(async () => undefined),
+    loadState: vi.fn(async () => structuredClone(appState)),
+    updateState: vi.fn(async (patch: AppStatePatch) => applyStatePatch(appState, patch)),
+    takeLiveTerminals: vi.fn(async (_p: string) => [] as string[]),
+    revealDataDir: vi.fn(async () => undefined),
+    smokeRestoreFirst: vi.fn(async () => undefined),
+    smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

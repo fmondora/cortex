@@ -87,7 +87,35 @@ export type BootInfo = {
   smoke: boolean
   /** `chat`, `terminal` o `session` con `CORTEX_SMOKE=<modo>` (solo build di debug). */
   smokeMode: string | null
+  /** T11: dove eri rimasto (`tauri-state.json`, o la migrazione da `lastLocation`). */
+  state: AppStateFile
+  stateWarning: string | null
+  /** T11: la cartella dati sta sotto `/tmp`, `/private/tmp` o `$TMPDIR`. */
+  tempDataDir: boolean
 }
+
+/* ---------- T11: riparti da dove eri ---------- */
+
+/** Gli stessi casi di `Selection`. */
+export type LocationKind = 'project' | 'bot' | 'bots' | 'attention' | 'running' | 'none'
+export type StateLocation = { kind: LocationKind; id?: string }
+/** In punti; posizione esterna, dimensione interna. La salva Rust. */
+export type WindowGeometry = { x: number; y: number; width: number; height: number; maximized: boolean; fullscreen: boolean }
+/** Lo stato di un progetto o di un bot; `file` e `sideFile` relativi alla sua cartella. */
+export type PlaceState = {
+  pane?: string
+  sidebarTab?: string
+  chatID?: string
+  terminalID?: string
+  sessionID?: string
+  file?: string
+  sideFile?: string
+  /** I terminali vivi alla chiusura (lo scrive solo Rust). */
+  liveTerminals?: string[]
+}
+export type AppStateFile = { version: number; window: WindowGeometry | null; location: StateLocation | null; projects: Record<string, PlaceState>; bots: Record<string, PlaceState> }
+/** Il posto e, per luogo (id del progetto o `bot:<UUID>`), il suo stato intero. */
+export type AppStatePatch = { location?: StateLocation; places?: Record<string, PlaceState> }
 
 export type SmokeReport = { rendered: boolean; theme: string; projects: number; missing: number }
 
@@ -215,7 +243,8 @@ export type TerminalRecord = {
   createdAt: string
   lastActivity: string
 }
-export type StopReason = 'idle' | 'limit' | 'user' | 'exited'
+/** `restart` (T11): era vivo quando Cortex si è chiuso. */
+export type StopReason = 'idle' | 'limit' | 'user' | 'exited' | 'restart'
 export type TerminalStatus =
   | { kind: 'notStarted' }
   | { kind: 'running' }
@@ -241,6 +270,8 @@ export type TerminalSettings = {
   claudeThemeColors?: boolean
   /** T10b: segni sulle righe tue (integrazione della shell); assente = sì. */
   shellMarks?: boolean
+  /** T11: all'apertura del progetto riparte chi era vivo alla chiusura; assente = no. */
+  reopenLiveTerminals?: boolean
 }
 export type TerminalColorsSetting = 'theme' | 'classic'
 /** T10b: ciò che il frontend dice a Rust dell'aspetto (per il tema di Claude). */
@@ -455,10 +486,30 @@ const isThemeMeta = (v: unknown): v is ThemeMeta =>
   isObj(v) && only(v, ['id', 'name', 'custom'], ['tokens']) && isStr(v.id) && isStr(v.name) && isBool(v.custom) && (v.tokens === undefined || isDesignTokens(v.tokens))
 export const isThemesLoad = (v: unknown): v is ThemesLoad => isObj(v) && keys(v, ['themes', 'errors']) && Array.isArray(v.themes) && v.themes.every(isThemeMeta) && Array.isArray(v.errors) && v.errors.every(isStr)
 
+const LOCATION_KINDS: LocationKind[] = ['project', 'bot', 'bots', 'attention', 'running', 'none']
+export const isStateLocation = (v: unknown): v is StateLocation =>
+  isObj(v) && only(v, ['kind'], ['id']) && LOCATION_KINDS.includes(v.kind as LocationKind) && (v.id === undefined || isStr(v.id))
+export const isWindowGeometry = (v: unknown): v is WindowGeometry =>
+  isObj(v) && keys(v, ['x', 'y', 'width', 'height', 'maximized', 'fullscreen']) && isNum(v.x) && isNum(v.y) && isNum(v.width) && isNum(v.height) && isBool(v.maximized) && isBool(v.fullscreen)
+const PLACE_STR_KEYS = ['pane', 'sidebarTab', 'chatID', 'terminalID', 'sessionID', 'file', 'sideFile']
+export const isPlaceState = (v: unknown): v is PlaceState =>
+  isObj(v) &&
+  only(v, [], [...PLACE_STR_KEYS, 'liveTerminals']) &&
+  PLACE_STR_KEYS.every((k) => v[k] === undefined || isStr(v[k])) &&
+  (v.liveTerminals === undefined || (Array.isArray(v.liveTerminals) && v.liveTerminals.every(isStr)))
+const isPlaces = (v: unknown): v is Record<string, PlaceState> => isObj(v) && Object.values(v).every(isPlaceState)
+export const isAppStateFile = (v: unknown): v is AppStateFile =>
+  isObj(v) && keys(v, ['version', 'window', 'location', 'projects', 'bots']) && isNum(v.version) && orNull(isWindowGeometry)(v.window) && orNull(isStateLocation)(v.location) && isPlaces(v.projects) && isPlaces(v.bots)
+export const isAppStatePatch = (v: unknown): v is AppStatePatch =>
+  isObj(v) && only(v, [], ['location', 'places']) && (v.location === undefined || isStateLocation(v.location)) && (v.places === undefined || isPlaces(v.places))
+
 export function isBootInfo(v: unknown): v is BootInfo {
   return (
     isObj(v) &&
-    keys(v, ['appVersion', 'dataDir', 'projects', 'settings', 'settingsWarning', 'themes', 'smoke', 'smokeMode']) &&
+    keys(v, ['appVersion', 'dataDir', 'projects', 'settings', 'settingsWarning', 'themes', 'smoke', 'smokeMode', 'state', 'stateWarning', 'tempDataDir']) &&
+    isAppStateFile(v.state) &&
+    orNull(isStr)(v.stateWarning) &&
+    isBool(v.tempDataDir) &&
     isStr(v.appVersion) &&
     isDataDirInfo(v.dataDir) &&
     isProjectsLoad(v.projects) &&
@@ -566,7 +617,7 @@ export function isChatEvent(v: unknown): v is ChatEvent {
 /* ---------- T2: validatori di forma per gli esempi condivisi ---------- */
 
 const isProgram = oneOf<TerminalProgram>(...TERMINAL_PROGRAMS)
-const isStopReason = oneOf<StopReason>('idle', 'limit', 'user', 'exited')
+const isStopReason = oneOf<StopReason>('idle', 'limit', 'user', 'exited', 'restart')
 const isAgentKind = oneOf<AgentKind>('claude', 'codex', 'qwen', 'gemini', 'grok', 'custom')
 
 export const isTerminalRecord = (v: unknown): v is TerminalRecord =>
@@ -605,7 +656,8 @@ export const isTerminalsLoad = (v: unknown): v is TerminalsLoad =>
 
 export const isTerminalSettings = (v: unknown): v is TerminalSettings =>
   isObj(v) &&
-  only(v, ['fontName', 'fontSize', 'scrollback', 'optionAsMeta', 'shellPath', 'defaultProgram'], ['agentIdleMinutes', 'maxLiveAgents', 'colors', 'claudeThemeColors', 'shellMarks']) &&
+  only(v, ['fontName', 'fontSize', 'scrollback', 'optionAsMeta', 'shellPath', 'defaultProgram'], ['agentIdleMinutes', 'maxLiveAgents', 'colors', 'claudeThemeColors', 'shellMarks', 'reopenLiveTerminals']) &&
+  (v.reopenLiveTerminals === undefined || isBool(v.reopenLiveTerminals)) &&
   (v.agentIdleMinutes === undefined || isNum(v.agentIdleMinutes)) &&
   (v.colors === undefined || v.colors === 'theme' || v.colors === 'classic') &&
   (v.claudeThemeColors === undefined || isBool(v.claudeThemeColors)) &&

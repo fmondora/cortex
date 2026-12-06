@@ -21,6 +21,8 @@ import {
   type ApproveResult,
   type AppSettings,
   type AppSettingsPatch,
+  type AppStateFile,
+  type AppStatePatch,
   type BootInfo,
   type ChatEvent,
   type ChatIndex,
@@ -296,6 +298,17 @@ export type IpcClient = {
   setTerminalAppearance(appearance: TerminalAppearance): Promise<void>
   /** T10b (solo debug): palette e segni della shell dello smoke `terminal-theme`. */
   smokeTerminalThemeReport(ansi16: boolean, marks: number, errorMarks: number, error: string | null): Promise<void>
+  /** T11: lo stato salvato (lo stesso di `BootInfo.state`). */
+  loadState(): Promise<AppStateFile>
+  /** T11: selezione, tab, chat, file, terminale o Sessione cambiati (Rust accorpa le scritture). */
+  updateState(patch: AppStatePatch): Promise<void>
+  /** T11: i terminali da riaprire all'apertura del progetto (vuoto se l'interruttore è spento). */
+  takeLiveTerminals(projectId: string): Promise<string[]>
+  /** T11: «Mostra nel Finder» della cartella dati. */
+  revealDataDir(): Promise<void>
+  /** T11 (solo debug): primo e secondo avvio dello smoke `restore`. */
+  smokeRestoreFirst(error: string | null): Promise<void>
+  smokeRestoreReport(projectId: string, location: string, pane: string, file: boolean, error: string | null): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -514,6 +527,12 @@ export const tauriClient: IpcClient = {
   smokeChatTerminalReport: (projectId, chatId, error) => call<void>('smoke_chat_terminal_report', { projectId, chatId, error }),
   setTerminalAppearance: (appearance) => call<void>('set_terminal_appearance', { appearance }),
   smokeTerminalThemeReport: (ansi16, marks, errorMarks, error) => call<void>('smoke_terminal_theme_report', { ansi16, marks, errorMarks, error }),
+  loadState: () => call<AppStateFile>('load_state'),
+  updateState: (patch) => call<void>('update_state', { patch }),
+  takeLiveTerminals: (projectId) => call<string[]>('take_live_terminals', { projectId }),
+  revealDataDir: () => call<void>('reveal_data_dir'),
+  smokeRestoreFirst: (error) => call<void>('smoke_restore_first', { error }),
+  smokeRestoreReport: (projectId, location, pane, file, error) => call<void>('smoke_restore_report', { projectId, location, pane, file, error }),
 
   async subscribe(h) {
     const offs = await Promise.all([

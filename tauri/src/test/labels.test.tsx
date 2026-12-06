@@ -73,7 +73,7 @@ describe('glossario', () => {
   it('nomi unici, sentence case, niente sinonimi vietati', () => {
     const values = Object.values(L)
     expect(new Set(values).size).toBe(values.length)
-    const proper = new Set(['AI', 'MCP', 'SOUL', 'MEMORY', 'TeamSystem', 'Cortex'])
+    const proper = new Set(['AI', 'MCP', 'SOUL', 'MEMORY', 'TeamSystem', 'Cortex', 'Finder'])
     for (const v of values) {
       expect(v.charAt(0), v).toBe(v.charAt(0).toLocaleUpperCase('it'))
       for (const w of v.split(/[\s'·(),]+/).slice(1)) if (w && !proper.has(w)) expect(w, `«${v}»: «${w}» in maiuscolo`).toBe(w.toLocaleLowerCase('it'))

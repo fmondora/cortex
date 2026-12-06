@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "window": { "x": 120, "y": 80, "width": 1440, "height": 900, "maximized": false, "fullscreen": false },
+  "location": { "kind": "project", "id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301" },
+  "projects": {
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301": {
+      "pane": "terminal",
+      "sidebarTab": "chat",
+      "chatID": "11111111-2222-4333-8444-555555555555",
+      "terminalID": "22222222-3333-4444-8555-666666666666",
+      "sessionID": "33333333-4444-4555-8666-777777777777",
+      "file": "docs/impl/T10a-chat-terminale.md",
+      "sideFile": "README.md",
+      "liveTerminals": ["22222222-3333-4444-8555-666666666666"]
+    }
+  },
+  "bots": {
+    "6BA7B810-9DAD-11D1-80B4-00C04FD430C8": { "pane": "chat", "sidebarTab": "chat", "chatID": "44444444-5555-4666-8777-888888888888", "file": "SOUL.md" }
+  }
+}

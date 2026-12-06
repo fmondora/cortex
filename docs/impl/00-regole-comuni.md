@@ -2,6 +2,14 @@
 
 *5/12/2026, rev. 1. Valgono per tutti i round T0–T8. Piano: `../piano-tauri.md` rev. 3. Bot: `../spec-bot-v1.md` rev. 2. Riferimento visivo: `prototype-ux/` sul branch `ux-prototipo`.*
 
+## Language (decision of 6 Dec 2026, supersedes every older rule on language)
+
+Cortex is entirely in English: UI text, user-facing and error strings, code identifiers, code comments,
+docs, specs, prompts and commit messages. Every new or changed text is written in English. Older Italian
+text is translated in round T13 (T13a: UI, strings, comments; T13b: docs and specs). Persisted formats
+are NOT renamed: on-disk keys, file names and JSON fields stay as they are, for compatibility with the
+real data and the Swift app. Script flags keep working (English aliases may be added, old flags stay).
+
 ## Ruoli
 
 - **Francesco** decide. **PM/tester** (Grok Bot) scrive spec e prompt, verifica, riporta.
@@ -35,7 +43,7 @@ Tauri 2, Rust stabile, React 19, Vite, TypeScript strict, Tailwind 4, lucide-rea
 
 - `invoke` per i comandi, **`Channel`** per stream (chat, PTY, log), **eventi** solo per cambi rari (`projects-changed`, `chats-changed`, `lock-changed`, `attentions-changed`). Niente polling.
 - Tipi condivisi: struct Rust con `serde(rename_all = "camelCase")` e i corrispondenti tipi TS in `tauri/src/ipc/types.ts`, scritti a mano e verificati da un test che deserializza gli stessi esempi JSON in Rust e in TS (cartella `tauri/ipc-samples/`).
-- Errori: `enum CortexError` serializzato come `{ kind, message }`, messaggi in italiano, mai segreti.
+- Errors: `enum CortexError` serialized as `{ kind, message }`, messages in English, never secrets.
 
 ## Verifica standard di ogni round
 
@@ -52,8 +60,8 @@ cd ..
 npm run tauri build -- --debug --no-bundle   # binario in src-tauri/target/debug/
 ```
 
-Poi la prova **smoke** del round (`CORTEX_SMOKE=…`, finestra nascosta, rapporto JSON su stdout, uscita da sola) con `CORTEX_DATA_DIR=/tmp/cortex-tauri-Tn`. Ogni round chiude con: commit sul branch `tauri` (messaggio in italiano), README di `tauri/` aggiornato, resoconto con numeri.
+Poi la prova **smoke** del round (`CORTEX_SMOKE=…`, finestra nascosta, rapporto JSON su stdout, uscita da sola) con `CORTEX_DATA_DIR=/tmp/cortex-tauri-Tn`. Every round ends with: a commit on the `tauri` branch (message in English), `tauri/README.md` updated, a summary with numbers.
 
 ## Interfaccia
 
-Testi in italiano. Aspetto e comportamento come `../piano-tauri.md` §5 e il prototipo. Si possono riprendere componenti del prototipo, ma ripuliti: niente dati finti nel codice dell'app (solo nei test e nelle fixture).
+All UI text in English (see «Language» above). Aspetto e comportamento come `../piano-tauri.md` §5 e il prototipo. Si possono riprendere componenti del prototipo, ma ripuliti: niente dati finti nel codice dell'app (solo nei test e nelle fixture).

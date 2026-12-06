@@ -237,7 +237,9 @@ impl PipelineService {
             Ok(p) => (Some(p), None),
             Err(e) => (None, Some(format!("pipeline.json non si legge: {e}"))),
         };
-        let agents: Vec<String> = run::agent_definitions(root).into_keys().collect();
+        let agents: Vec<String> = run::agent_definitions(root, self.engine.plugins_dir())
+            .into_keys()
+            .collect();
         let questions = run::read_questions(&pdir);
         let mut issues = vec![];
         if let Some(p) = &pipeline {
@@ -318,7 +320,9 @@ impl PipelineService {
         questions: Option<&[Question]>,
     ) -> CortexResult<SaveOutcome> {
         self.gate.check()?;
-        let agents: Vec<String> = run::agent_definitions(root).into_keys().collect();
+        let agents: Vec<String> = run::agent_definitions(root, self.engine.plugins_dir())
+            .into_keys()
+            .collect();
         let mut issues = model::validate(
             p,
             &model::Known {

@@ -14,6 +14,30 @@ pub mod usage;
 
 use serde::{Deserialize, Serialize};
 
+/// Da dove viene un agente o un plugin (T9). **Non** dice dove gira: per quello c'è [`Location`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    /// File del progetto (anche un plugin del marketplace del repo, con la cartella nel repo).
+    #[default]
+    Repo,
+    /// Un plugin installato da un marketplace (il nome sta nell'id `plugin@marketplace`).
+    Marketplace,
+}
+
+/// Dove gira (T9). Un plugin «da marketplace» con i file su questo Mac è `Local`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Location {
+    /// I file stanno su questo Mac e il processo parte qui.
+    #[default]
+    Local,
+    /// Gira davvero fuori (server MCP `http`/`sse`, agente cloud).
+    Remote,
+    /// Abilitato nel progetto ma i file non sono né nel repo né nella cache dei plugin.
+    Missing,
+}
+
 /// Le piattaforme che sanno leggere un file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +77,12 @@ pub struct AgentDef {
     pub memory: Option<String>,
     /// `nome@marketplace` se viene da un plugin.
     pub plugin: Option<String>,
+    /// Repo o marketplace (T9).
+    #[serde(default)]
+    pub origin: Origin,
+    /// Dove gira: un agente letto dal disco è sempre locale (T9).
+    #[serde(default)]
+    pub location: Location,
     /// Formato non documentato per quella piattaforma: letto «alla Claude», da verificare.
     pub to_verify: bool,
     pub warnings: Vec<String>,
@@ -124,8 +154,13 @@ pub struct PluginRef {
     pub marketplace: String,
     /// Abilitato in `.claude/settings.json` (o `.local`): installato a livello di progetto.
     pub enabled: bool,
-    /// Il contenuto sta nel repo (letto); altrimenti è fuori dal progetto e non si legge.
-    pub local: bool,
+    /// `Repo` se la cartella del plugin sta nel progetto, `Marketplace` se viene dalla cache dei
+    /// plugin di Claude Code (o non c'è ancora).
+    pub origin: Origin,
+    /// `Local` se i file sono su questo Mac (letti), `Missing` se non ci sono.
+    pub location: Location,
+    /// Dove sono stati letti i file (`plugins/x` o `~/.claude/plugins/cache/…`).
+    pub dir: Option<String>,
     pub version: Option<String>,
     pub description: String,
 }
@@ -211,6 +246,10 @@ pub struct Provenance {
     pub path: String,
     pub plugin: Option<String>,
     pub marketplace: Option<String>,
+    #[serde(default)]
+    pub origin: Origin,
+    #[serde(default)]
+    pub location: Location,
 }
 
 /// Chi cita l'agente.

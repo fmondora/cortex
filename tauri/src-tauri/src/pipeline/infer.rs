@@ -5,7 +5,7 @@
 
 use super::model::{self, Actor, EdgeKind, GateSchema, Issue, Known, Node, Pipeline, Question};
 use super::run::{Executor, StopToken, TurnJob};
-use crate::agentic::AgenticMap;
+use crate::agentic::{AgenticMap, Location, Origin};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -25,6 +25,12 @@ pub struct InventoryItem {
     pub model: Option<String>,
     pub tools: Vec<String>,
     pub plugin: Option<String>,
+    /// Repo o marketplace (T9): da dove viene, non dove gira.
+    #[serde(default)]
+    pub origin: Origin,
+    /// Dove gira: gli agenti letti dal disco (repo o plugin installati) sono locali.
+    #[serde(default)]
+    pub location: Location,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,9 +94,12 @@ pub fn inventory(map: &AgenticMap, bots: &[BotBrief]) -> (Vec<String>, Vec<Inven
             read.push(m.path.clone());
         }
     }
+    // A parità di nome vale il primo (il repo prima dei plugin), come nei giri.
+    let mut names = HashSet::new();
     let mut inv: Vec<InventoryItem> = map
         .agents
         .iter()
+        .filter(|a| names.insert(a.name.clone()))
         .map(|a| InventoryItem {
             id: a.name.clone(),
             kind: "agent".into(),
@@ -100,6 +109,8 @@ pub fn inventory(map: &AgenticMap, bots: &[BotBrief]) -> (Vec<String>, Vec<Inven
             model: a.model.clone(),
             tools: a.tools.clone(),
             plugin: a.plugin.clone(),
+            origin: a.origin,
+            location: a.location,
         })
         .collect();
     inv.extend(bots.iter().map(|b| InventoryItem {
@@ -111,6 +122,8 @@ pub fn inventory(map: &AgenticMap, bots: &[BotBrief]) -> (Vec<String>, Vec<Inven
         model: None,
         tools: vec![],
         plugin: None,
+        origin: Origin::Repo,
+        location: Location::Local,
     }));
     (read, inv)
 }

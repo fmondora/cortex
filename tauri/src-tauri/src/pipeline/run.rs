@@ -244,15 +244,24 @@ pub struct AgentDefinition {
     pub model: Option<String>,
 }
 
-pub fn agent_definitions(root: &Path) -> HashMap<String, AgentDefinition> {
+/// Gli agenti che un passo può far partire: quelli del repo **e** quelli dei plugin abilitati con i
+/// file su questo Mac (nel repo o nella cache dei plugin di Claude Code, `plugins_dir`). A parità di
+/// nome vince il primo della mappa (il repo prima dei plugin).
+pub fn agent_definitions(
+    root: &Path,
+    plugins_dir: Option<&Path>,
+) -> HashMap<String, AgentDefinition> {
+    use crate::agentic::{confined::Places, scan, Location};
     let mut out = HashMap::new();
-    let Ok(map) = crate::agentic::scan::scan(root, "", &Default::default()) else {
+    let opts = scan::ScanOptions {
+        plugins_dir: plugins_dir.map(Path::to_path_buf),
+        ..Default::default()
+    };
+    let Ok(c) = Places::open(root, plugins_dir) else {
         return out;
     };
-    let Ok(c) = crate::agentic::confined::Confined::new(root) else {
-        return out;
-    };
-    for a in map.agents.iter().filter(|a| a.plugin.is_none()) {
+    let map = scan::scan_with(&c, "", &opts);
+    for a in map.agents.iter().filter(|a| a.location == Location::Local) {
         let Some(text) = c.read_text(&a.path, crate::agentic::detail::MAX_AGENT_FILE) else {
             continue;
         };
@@ -275,6 +284,9 @@ pub struct EngineConfig {
     pub timer: bool,
     /// Dove tenere le ancore del notaio (fuori dal repo, nei dati dell'app). `None` = niente ancore.
     pub anchors: Option<PathBuf>,
+    /// La cache dei plugin di Claude Code da cui prendere gli agenti dei plugin installati (T9).
+    /// `None` = solo il repo (default, e sempre nei test che non la preparano in `/tmp`).
+    pub plugins_dir: Option<PathBuf>,
 }
 
 impl Default for EngineConfig {
@@ -283,6 +295,7 @@ impl Default for EngineConfig {
             clock: Arc::new(Utc::now),
             timer: true,
             anchors: None,
+            plugins_dir: None,
         }
     }
 }
@@ -464,6 +477,11 @@ pub fn where_now(p: &Pipeline, r: &RunRecord) -> String {
 }
 
 impl Engine {
+    /// La cache dei plugin di Claude Code che il motore legge (vedi [`EngineConfig::plugins_dir`]).
+    pub fn plugins_dir(&self) -> Option<&Path> {
+        self.cfg.plugins_dir.as_deref()
+    }
+
     pub fn new(
         gate: Arc<WriteGate>,
         hub: Arc<Hub>,
@@ -604,7 +622,7 @@ impl Engine {
                 "pipeline.json è cambiato dopo che l'hai aperto: rileggi la pipeline prima di avviarla.".into(),
             ));
         }
-        let agents = agent_definitions(root);
+        let agents = agent_definitions(root, self.cfg.plugins_dir.as_deref());
         let host = lock(&self.host).clone();
         let known = model::Known {
             agents: Some(agents.keys().cloned().collect()),

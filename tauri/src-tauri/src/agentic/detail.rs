@@ -6,7 +6,7 @@
 //! Claude Code, *da verificare*), oppure un percorso nel repo. `user` sta in `~/.claude/`: non si
 //! legge in v1.
 
-use super::confined::{join, Confined};
+use super::confined::{join, Confined, Places};
 use super::frontmatter;
 use super::scan::{self, ScanOptions};
 use super::*;
@@ -18,13 +18,10 @@ use std::path::Path;
 pub const MAX_AGENT_FILE: usize = 256 * 1024;
 const MAX_MEMORIES: usize = 500;
 
-fn find_agent(root: &Path, rel: &str, bot: bool) -> CortexResult<(Confined, AgentDef)> {
-    let c = Confined::new(root)?;
-    let opts = ScanOptions {
-        bot,
-        ..ScanOptions::default()
-    };
-    let map = scan::scan_with(&c, "", &opts);
+/// L'agente `rel` fra quelli della mappa (anche dalla cache dei plugin, se `opts.plugins_dir`).
+fn find_agent(root: &Path, rel: &str, opts: &ScanOptions) -> CortexResult<(Places, AgentDef)> {
+    let c = Places::open(root, opts.plugins_dir.as_deref())?;
+    let map = scan::scan_with(&c, "", opts);
     let rel = rel.trim_matches('/');
     let a = map
         .agents
@@ -119,8 +116,13 @@ pub fn memories(c: &Confined, a: &AgentDef) -> (Vec<AgentMemory>, Option<String>
 }
 
 /// Il dettaglio senza «Usato da» e «Giri recenti».
-pub fn read_agent(root: &Path, rel: &str, bot: bool, writable: bool) -> CortexResult<AgentDetail> {
-    let (c, agent) = find_agent(root, rel, bot)?;
+pub fn read_agent(
+    root: &Path,
+    rel: &str,
+    opts: &ScanOptions,
+    writable: bool,
+) -> CortexResult<AgentDetail> {
+    let (c, agent) = find_agent(root, rel, opts)?;
     let size = c.size(&agent.path).unwrap_or(0) as usize;
     let raw = c
         .read_text(&agent.path, MAX_AGENT_FILE)
@@ -138,7 +140,8 @@ pub fn read_agent(root: &Path, rel: &str, bot: bool, writable: bool) -> CortexRe
             value: v.text(),
         })
         .collect();
-    let (memories, memory_note) = memories(&c, &agent);
+    // Le memorie di progetto stanno nel progetto, anche per un agente di plugin.
+    let (memories, memory_note) = memories(&c.project, &agent);
     let provenance = match &agent.plugin {
         Some(id) => {
             let (name, market) = id.rsplit_once('@').unwrap_or((id.as_str(), ""));
@@ -147,6 +150,8 @@ pub fn read_agent(root: &Path, rel: &str, bot: bool, writable: bool) -> CortexRe
                 path: agent.path.clone(),
                 plugin: Some(name.to_string()),
                 marketplace: (!market.is_empty()).then(|| market.to_string()),
+                origin: agent.origin,
+                location: agent.location,
             }
         }
         None => Provenance {
@@ -154,6 +159,8 @@ pub fn read_agent(root: &Path, rel: &str, bot: bool, writable: bool) -> CortexRe
             path: agent.path.clone(),
             plugin: None,
             marketplace: None,
+            origin: agent.origin,
+            location: agent.location,
         },
     };
     Ok(AgentDetail {
@@ -179,7 +186,12 @@ pub fn write_agent(
     expected: &str,
     bot: bool,
 ) -> CortexResult<WriteOutcome> {
-    let (_, agent) = find_agent(root, rel, bot)?;
+    // Solo agenti del repo: la cache dei plugin non si legge (né si scrive) da qui.
+    let opts = ScanOptions {
+        bot,
+        ..ScanOptions::default()
+    };
+    let (_, agent) = find_agent(root, rel, &opts)?;
     if agent.plugin.is_some() {
         return Err(CortexError::NotAvailable(
             "L'agente viene da un plugin: si modifica nel plugin.".into(),

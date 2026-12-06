@@ -36,6 +36,7 @@ import { starterLabel } from '../attention/model'
 import { botIdOf, isBotPlace } from '../bots/model'
 import { PipelinePage } from '../pipelines/PipelinePane'
 import { ReadWithAI } from '../pipelines/ReadWithAI'
+import { marketOf, originTag } from './origin'
 
 export const pill = 'inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] transition-colors duration-150 hover:bg-hover disabled:opacity-40'
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
@@ -135,7 +136,26 @@ function MapCard({ id, icon: Icon, title, count, sources, plats, action, childre
   )
 }
 
-function Row({ title, sub, path, plats, tag, warn, onClick }: { title: string; sub?: string; path?: string; plats?: Platform[]; tag?: string; warn?: string; onClick?: () => void }) {
+function Row({
+  title,
+  sub,
+  path,
+  plats,
+  tag,
+  origin,
+  warn,
+  onClick,
+}: {
+  title: string
+  sub?: string
+  path?: string
+  plats?: Platform[]
+  tag?: string
+  /** Origine e luogo (T9), come badge a parte. */
+  origin?: string
+  warn?: string
+  onClick?: () => void
+}) {
   const body = (
     <>
       <span className="flex items-center gap-2">
@@ -147,6 +167,11 @@ function Row({ title, sub, path, plats, tag, warn, onClick }: { title: string; s
         )}
         <span className="flex-1" />
         {plats && plats.length > 0 && <Plats list={plats} />}
+        {origin && (
+          <span data-testid="origin-badge" className="shrink-0 rounded-full bg-hover px-1.5 py-px text-[11px] text-muted">
+            {origin}
+          </span>
+        )}
         {tag && <span className="shrink-0 rounded-full bg-hover px-1.5 py-px text-[11px] text-muted">{tag}</span>}
       </span>
       {sub && <span className="block truncate text-[12.5px] text-muted">{sub}</span>}
@@ -336,7 +361,17 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
               {map.agents.length > 0 && (
                 <MapCard id="agents" icon={BotIcon} title="Agenti" count={map.agents.length} sources={['.claude/agents/', '.qwen/agents/', 'plugin']} plats={uniq(map.agents.flatMap((a) => a.platforms))}>
                   {map.agents.map((a) => (
-                    <Row key={a.path} title={a.name} sub={a.description} path={a.plugin ? `plugin ${a.plugin}` : a.path} plats={a.platforms} tag={a.toVerify ? 'da verificare' : (a.model ?? undefined)} warn={a.warnings.join(' ') || undefined} onClick={() => toAgent(a)} />
+                    <Row
+                      key={a.path}
+                      title={a.name}
+                      sub={a.description}
+                      path={a.plugin ? `plugin ${a.plugin}` : a.path}
+                      plats={a.platforms}
+                      origin={a.origin === 'repo' && a.location === 'local' ? undefined : originTag(a.origin, a.location, marketOf(a.plugin))}
+                      tag={a.toVerify ? 'da verificare' : (a.model ?? undefined)}
+                      warn={a.warnings.join(' ') || undefined}
+                      onClick={() => toAgent(a)}
+                    />
                   ))}
                 </MapCard>
               )}
@@ -394,9 +429,9 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
                     <Row
                       key={p.id}
                       title={p.name}
-                      sub={p.description || (p.local ? undefined : 'Contenuto fuori dal progetto: non letto.')}
-                      path={`marketplace ${p.marketplace}${p.version ? ` · v${p.version}` : ''}`}
-                      tag={p.local ? 'nel repo' : 'remoto'}
+                      sub={p.description || (p.location === 'missing' ? 'File non trovati su questo Mac (né nel repo né nella cache dei plugin di Claude Code).' : undefined)}
+                      path={`${p.dir ?? `marketplace ${p.marketplace}`}${p.version ? ` · v${p.version}` : ''}`}
+                      origin={originTag(p.origin, p.location, p.marketplace)}
                       onClick={() => go(place, { type: 'market', market: p.marketplace, plugin: p.id })}
                     />
                   ))}
@@ -633,6 +668,14 @@ function AgentDetailView({ place, name, path }: { place: string; name: string; p
                       </>
                     )}
                   </p>
+                  <p className="mt-1 flex flex-wrap gap-1.5 text-[12px]" data-testid="provenance-tags">
+                    <span className="rounded-full bg-hover px-2 py-px text-muted" data-origin={d.provenance.origin}>
+                      Origine: {d.provenance.origin === 'repo' ? 'repo' : `marketplace ${d.provenance.marketplace ?? ''}`.trim()}
+                    </span>
+                    <span className="rounded-full bg-hover px-2 py-px text-muted" data-location={d.provenance.location}>
+                      Luogo: {d.provenance.location === 'local' ? 'questo Mac' : d.provenance.location === 'remote' ? 'remoto' : 'non su questo Mac'}
+                    </span>
+                  </p>
                   <p className={`${mono} mt-0.5`}>{d.provenance.path}</p>
                   <button type="button" onClick={() => go(place, { type: 'market', market: d.provenance.marketplace ?? undefined, plugin: a.plugin ?? undefined })} className={`${pill} mt-2`}>
                     <Store className="size-3.5" aria-hidden /> Vedi nel Marketplace
@@ -746,11 +789,13 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
               ) : (
                 <span className="text-[12px] text-muted">{p.version ? `v${p.version} · ` : ''}disponibile</span>
               )}
-              <span className="rounded-full bg-hover px-1.5 py-px text-[11px] text-muted">{p.local ? 'nel repo' : 'remoto'}</span>
+              <span data-testid="origin-badge" className="rounded-full bg-hover px-1.5 py-px text-[11px] text-muted">
+                {originTag(p.origin, p.location, marketOf(p.id))}
+              </span>
             </span>
             {p.description && <span className="mt-0.5 block text-[13.5px] text-muted">{p.description}</span>}
             <span className={`mt-1 block ${mono}`}>
-              {p.source}
+              {p.dir && p.origin === 'marketplace' ? `${p.dir} · da ${p.source}` : p.source}
               {p.author ? ` · di ${p.author}` : ''}
             </span>
           </span>
@@ -762,7 +807,7 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
             </span>
           ) : p.installed ? (
             <>
-              <button type="button" disabled title={p.local ? 'Il plugin sta nel repo: è già all’ultima versione.' : 'Aggiornare un plugin remoto richiede la rete: in v1 non si fa da Cortex.'} className={pill}>
+              <button type="button" disabled title={p.origin === 'repo' ? 'Il plugin sta nel repo: è già all’ultima versione.' : 'Aggiornare un plugin da marketplace richiede la rete: in v1 non si fa da Cortex.'} className={pill}>
                 <RefreshCw className="size-3.5" aria-hidden /> Aggiorna
               </button>
               <ConfirmButton
@@ -786,7 +831,7 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
                   <Download className="size-3.5" aria-hidden /> Installa
                 </>
               }
-              question={p.local ? `Abilito «${p.name}» nel progetto (.claude/settings.json)?` : `Abilito «${p.name}» nel progetto? Claude Code lo scaricherà da ${p.source} al prossimo avvio.`}
+              question={p.location === 'local' ? `Abilito «${p.name}» nel progetto (.claude/settings.json)?` : `Abilito «${p.name}» nel progetto? Claude Code lo scaricherà da ${p.source} al prossimo avvio.`}
               confirmLabel="Installa"
               disabled={!writable}
               onConfirm={() => act('install')}
@@ -814,7 +859,7 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
                 </div>
               ))
           ) : (
-            <p className="text-muted sm:col-span-2">Il contenuto sta fuori dal progetto: non si legge (né rete né ~/.claude).</p>
+            <p className="text-muted sm:col-span-2">File non trovati su questo Mac (né nel repo né nella cache dei plugin di Claude Code): Cortex non li scarica.</p>
           )}
         </div>
       )}
@@ -866,7 +911,7 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
                 {m.note && <span className="block text-[11.5px] text-muted">{m.note}</span>}
               </button>
             ))}
-            {!markets.some((m) => m.local) && (
+            {!markets.some((m) => m.inRepo) && (
               <p className="px-3 pt-2 text-[12.5px] leading-5 text-muted">
                 Nessun marketplace nel repo: si aggiunge con <span className="font-mono">.claude-plugin/marketplace.json</span>.
               </p>

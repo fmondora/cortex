@@ -2,15 +2,23 @@
 //!
 //! - `.claude-plugin/marketplace.json` nel repo: `{ name, owner?, plugins: [{ name, source,
 //!   version?, description?, author? }] }`. `source` è un percorso nel repo (`./plugins/x`, letto) o
-//!   un oggetto/URL remoto (non letto: servirebbe la rete).
+//!   un oggetto/URL di un marketplace fuori dal repo (l'elenco non si legge: servirebbe la rete).
 //! - `.claude/settings.json` (+ `.local`): `enabledPlugins: { "nome@marketplace": true }` (i plugin
 //!   installati nel progetto) e `extraKnownMarketplaces: { nome: { source: {…} } }`.
 //!
-//! I file a livello utente (`~/.claude/plugins/…`) **non** si leggono in v1 (*default, modificabile*:
-//! servirebbe il consenso esplicito). `plugin_action` scrive solo `enabledPlugins` in
-//! `.claude/settings.json` del progetto, conservando il resto del file com'è.
+//! Dove stanno i file di un plugin abilitato (T9), in quest'ordine:
+//! 1. la cartella dichiarata dal marketplace del progetto (`source` percorso nel repo);
+//! 2. la cache dei plugin di Claude Code (`ScanOptions::plugins_dir`, `$HOME/.claude/plugins`):
+//!    `installed_plugins.json` → `installPath` (formato v1 `{ id: {…} }` e v2 `{ id: [{…}] }`),
+//!    altrimenti `cache/<marketplace>/<plugin>/[<versione>/]`.
+//!
+//! Solo quella cache, confinata come il progetto (link e `..` che escono non si seguono). Mai
+//! `~/.claude/projects` né altri file dell'utente, mai la rete. **Origine** (`repo` / `marketplace`)
+//! e **luogo** (`local` / `missing`) sono due campi distinti: un plugin «da marketplace» installato
+//! su questo Mac è locale. `plugin_action` scrive solo `enabledPlugins` in `.claude/settings.json`
+//! del progetto, conservando il resto del file com'è.
 
-use super::confined::{join, Confined};
+use super::confined::{join, Places};
 use super::scan::{self, Ctx, ScanOptions};
 use super::*;
 use crate::error::{CortexError, CortexResult};
@@ -24,6 +32,9 @@ use std::path::Path;
 pub const MARKETPLACE_FILE: &str = ".claude-plugin/marketplace.json";
 pub const SETTINGS_FILE: &str = ".claude/settings.json";
 const SETTINGS_LOCAL: &str = ".claude/settings.local.json";
+/// L'indice degli installati nella cache dei plugin di Claude Code.
+const INSTALLED_FILE: &str = "~/.claude/plugins/installed_plugins.json";
+const CACHE_DIR: &str = "~/.claude/plugins/cache";
 
 #[derive(Debug, Clone, Default)]
 pub struct ProjectSettings {
@@ -135,7 +146,8 @@ pub(crate) fn read_marketplace(ctx: &mut Ctx) -> Option<Marketplace> {
                 };
                 normalize(&base)
             })
-            .and_then(|rel| rel.filter(|r| ctx.c.is_dir(r)));
+            // `~…` è il prefisso della cache dei plugin: un percorso del repo non ci arriva.
+            .and_then(|rel| rel.filter(|r| !r.starts_with('~') && ctx.c.is_dir(r)));
         if source.as_str().is_some_and(|s| !s.contains("://")) && local_dir.is_none() {
             ctx.warn(
                 MARKETPLACE_FILE,
@@ -210,30 +222,192 @@ fn split_id(id: &str) -> (String, String) {
     }
 }
 
-/// I plugin abilitati nel progetto (anche quelli di marketplace remoti, senza contenuto).
-pub(crate) fn plugin_refs(s: &ProjectSettings, market: Option<&Marketplace>) -> Vec<PluginRef> {
-    s.enabled
-        .iter()
-        .filter(|(_, on)| **on)
-        .map(|(id, _)| {
-            let (name, mkt) = split_id(id);
-            let found = market
-                .filter(|m| m.name == mkt)
-                .and_then(|m| m.plugins.iter().find(|p| p.name == name));
-            PluginRef {
-                id: id.clone(),
-                name: name.clone(),
-                marketplace: mkt,
-                enabled: true,
-                local: found.is_some_and(|p| p.local_dir.is_some()),
-                version: found.and_then(|p| p.version.clone()),
-                description: found.map(|p| p.description.clone()).unwrap_or_default(),
-            }
-        })
+/// Un nome usabile come cartella (niente `/`, `.`, `..`, `~`).
+fn safe_component(s: &str) -> bool {
+    !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', '\0']) && !s.starts_with('~')
+}
+
+/// `1.10.0` > `1.9.2`: confronto per pezzi numerici, il resto come testo.
+fn version_key(s: &str) -> Vec<(u64, String)> {
+    s.split(['.', '-', '+'])
+        .map(|p| (p.parse::<u64>().unwrap_or(0), p.to_string()))
         .collect()
 }
 
-/// Il contenuto di un plugin nel repo: agenti, comandi, skill, hook, MCP.
+/// Gli `installPath` di `id` in `installed_plugins.json` (prima quelli di questo progetto).
+fn install_paths(index: &serde_json::Value, id: &str, root: &Path) -> Vec<String> {
+    let Some(entry) = index.get("plugins").and_then(|p| p.get(id)) else {
+        return vec![];
+    };
+    let list: Vec<&serde_json::Value> = match entry.as_array() {
+        Some(a) => a.iter().collect(),
+        None => vec![entry],
+    };
+    let real = std::fs::canonicalize(root).ok();
+    let mine = |e: &serde_json::Value| {
+        e.get("projectPath")
+            .and_then(|p| p.as_str())
+            .is_some_and(|p| Path::new(p) == root || real.as_deref() == Some(Path::new(p)))
+    };
+    let mut out: Vec<(bool, String)> = list
+        .iter()
+        .filter_map(|e| {
+            let p = e.get("installPath")?.as_str()?;
+            Some((!mine(e), p.to_string()))
+        })
+        .collect();
+    out.sort_by_key(|(other, _)| *other);
+    out.into_iter().map(|(_, p)| p).collect()
+}
+
+/// La cartella di un plugin installato da Claude Code, nella cache (`~/.claude/plugins/…`).
+pub(crate) fn installed_dir(
+    ctx: &mut Ctx,
+    index: Option<&serde_json::Value>,
+    id: &str,
+) -> Option<String> {
+    ctx.c.plugins.as_ref()?;
+    let (name, mkt) = split_id(id);
+    for abs in index
+        .map(|v| install_paths(v, id, ctx.c.root()))
+        .unwrap_or_default()
+    {
+        if let Some(rel) = ctx.c.plugins_rel(Path::new(&abs)) {
+            if ctx.c.is_dir(&rel) {
+                return Some(rel);
+            }
+        }
+    }
+    if !safe_component(&name) || !safe_component(&mkt) {
+        return None;
+    }
+    let base = format!("{CACHE_DIR}/{mkt}/{name}");
+    if !ctx.c.is_dir(&base) {
+        return None;
+    }
+    let is_plugin = |c: &Places, d: &str| {
+        c.is_file(&join(d, ".claude-plugin/plugin.json"))
+            || ["agents", "commands", "skills"]
+                .iter()
+                .any(|x| c.is_dir(&join(d, x)))
+    };
+    if is_plugin(ctx.c, &base) {
+        return Some(base);
+    }
+    // `cache/<marketplace>/<plugin>/<versione>/`: la versione più alta; se le cartelle non sono
+    // versioni numeriche (es. commit git), la più recente.
+    let mut versions: Vec<String> = ctx
+        .c
+        .read_dir(&base)
+        .into_iter()
+        .filter(|e| e.is_dir && !e.name.starts_with('.'))
+        .map(|e| e.name)
+        .collect();
+    if versions
+        .iter()
+        .all(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+    {
+        versions.sort_by_key(|v| version_key(v));
+    } else {
+        let mtime = |v: &String| {
+            ctx.c
+                .resolve(&join(&base, v))
+                .and_then(|p| std::fs::metadata(p).ok())
+                .and_then(|m| m.modified().ok())
+        };
+        versions.sort_by_cached_key(mtime);
+    }
+    versions
+        .into_iter()
+        .rev()
+        .map(|v| join(&base, &v))
+        .find(|d| is_plugin(ctx.c, d))
+}
+
+/// L'indice degli installati di Claude Code, se c'è la cache dei plugin.
+pub(crate) fn installed_index(ctx: &mut Ctx) -> Option<serde_json::Value> {
+    ctx.c.plugins.as_ref()?;
+    ctx.c
+        .is_file(INSTALLED_FILE)
+        .then(|| ctx.json(INSTALLED_FILE))
+        .flatten()
+}
+
+/// Il manifesto `.claude-plugin/plugin.json` di una cartella di plugin.
+fn manifest_of(ctx: &mut Ctx, dir: &str) -> Option<serde_json::Value> {
+    let f = join(dir, ".claude-plugin/plugin.json");
+    ctx.c.is_file(&f).then(|| ctx.json(&f)).flatten()
+}
+
+/// Dove stanno i file di un plugin: cartella del repo (origine `repo`) o cache dei plugin di
+/// Claude Code (origine `marketplace`); `None` se non sono su questo Mac.
+pub(crate) fn locate(
+    ctx: &mut Ctx,
+    index: Option<&serde_json::Value>,
+    id: &str,
+    found: Option<&MarketPlugin>,
+) -> (Origin, Option<String>) {
+    if let Some(d) = found.and_then(|p| p.local_dir.clone()) {
+        return (Origin::Repo, Some(d));
+    }
+    (Origin::Marketplace, installed_dir(ctx, index, id))
+}
+
+/// I plugin abilitati nel progetto, con origine e luogo. Il contenuto lo legge chi chiama da `dir`.
+pub(crate) fn plugin_refs(
+    ctx: &mut Ctx,
+    s: &ProjectSettings,
+    market: Option<&Marketplace>,
+) -> Vec<PluginRef> {
+    let index = if s.enabled.values().any(|on| *on) {
+        installed_index(ctx)
+    } else {
+        None
+    };
+    let mut out = vec![];
+    for (id, _) in s.enabled.iter().filter(|(_, on)| **on) {
+        let (name, mkt) = split_id(id);
+        let found = market
+            .filter(|m| m.name == mkt)
+            .and_then(|m| m.plugins.iter().find(|p| p.name == name));
+        let (origin, dir) = locate(ctx, index.as_ref(), id, found);
+        let manifest = match (&dir, origin) {
+            (Some(d), Origin::Marketplace) => manifest_of(ctx, d),
+            _ => None,
+        };
+        let from_manifest = |k: &str| {
+            manifest
+                .as_ref()
+                .and_then(|m| m.get(k))
+                .and_then(|x| x.as_str())
+                .map(str::to_string)
+        };
+        out.push(PluginRef {
+            id: id.clone(),
+            name: name.clone(),
+            marketplace: mkt,
+            enabled: true,
+            origin,
+            location: if dir.is_some() {
+                Location::Local
+            } else {
+                Location::Missing
+            },
+            version: found
+                .and_then(|p| p.version.clone())
+                .or_else(|| from_manifest("version")),
+            description: found
+                .map(|p| p.description.clone())
+                .filter(|d| !d.is_empty())
+                .or_else(|| from_manifest("description"))
+                .unwrap_or_default(),
+            dir,
+        });
+    }
+    out
+}
+
+/// Il contenuto di un plugin (nel repo o nella cache): agenti, comandi, skill, hook, MCP.
 #[derive(Debug, Clone, Default)]
 pub struct Contents {
     pub agents: Vec<AgentDef>,
@@ -300,9 +474,14 @@ pub struct PluginInfo {
     pub description: String,
     pub author: Option<String>,
     pub installed: bool,
-    pub local: bool,
+    /// `repo` (cartella nel progetto) o `marketplace`.
+    pub origin: Origin,
+    /// `local` se i file sono su questo Mac (repo o cache dei plugin), `missing` se no.
+    pub location: Location,
+    /// Dove sono stati letti i file.
+    pub dir: Option<String>,
     pub source: String,
-    /// Solo per i plugin nel repo.
+    /// Solo per i plugin con i file su questo Mac.
     pub contents: Option<PluginContents>,
 }
 
@@ -314,7 +493,8 @@ pub struct MarketplaceInfo {
     pub source: String,
     /// Il file del repo che lo dichiara.
     pub file: Option<String>,
-    pub local: bool,
+    /// L'elenco del marketplace sta nel repo (`.claude-plugin/marketplace.json`).
+    pub in_repo: bool,
     pub plugins: Vec<PluginInfo>,
     /// Perché l'elenco è vuoto o parziale.
     pub note: Option<String>,
@@ -331,30 +511,38 @@ pub struct MarketplacesView {
     pub warnings: Vec<ScanWarning>,
 }
 
-pub fn list_marketplaces(root: &Path) -> CortexResult<MarketplacesView> {
-    let c = Confined::new(root)?;
+fn summary_of(c: Contents) -> PluginContents {
+    PluginContents {
+        agents: c.agents.into_iter().map(|a| a.name).collect(),
+        skills: c.skills.into_iter().map(|s| s.name).collect(),
+        commands: c
+            .commands
+            .into_iter()
+            .map(|c| format!("/{}", c.name))
+            .collect(),
+        mcp: c.mcp.into_iter().map(|m| m.name).collect(),
+    }
+}
+
+/// I marketplace del progetto. `plugins_dir`: la cache dei plugin di Claude Code (`None` = non si
+/// legge), da cui si leggono i plugin installati su questo Mac.
+pub fn list_marketplaces(
+    root: &Path,
+    plugins_dir: Option<&Path>,
+) -> CortexResult<MarketplacesView> {
+    let c = Places::open(root, plugins_dir)?;
     let opts = ScanOptions::default();
     let mut ctx = Ctx::new(&c, &opts);
     let settings = read_settings(&mut ctx);
     let market = read_marketplace(&mut ctx);
+    let index = installed_index(&mut ctx);
     let mut out = vec![];
     if let Some(m) = &market {
         let mut plugins = vec![];
         for p in &m.plugins {
             let id = format!("{}@{}", p.name, m.name);
-            let contents = p.local_dir.as_ref().map(|d| {
-                let found = contents(&mut ctx, d, &id);
-                PluginContents {
-                    agents: found.agents.into_iter().map(|a| a.name).collect(),
-                    skills: found.skills.into_iter().map(|s| s.name).collect(),
-                    commands: found
-                        .commands
-                        .into_iter()
-                        .map(|c| format!("/{}", c.name))
-                        .collect(),
-                    mcp: found.mcp.into_iter().map(|m| m.name).collect(),
-                }
-            });
+            let (origin, dir) = locate(&mut ctx, index.as_ref(), &id, Some(p));
+            let contents = dir.as_ref().map(|d| summary_of(contents(&mut ctx, d, &id)));
             plugins.push(PluginInfo {
                 installed: settings.enabled.get(&id).copied().unwrap_or(false),
                 id,
@@ -362,7 +550,13 @@ pub fn list_marketplaces(root: &Path) -> CortexResult<MarketplacesView> {
                 version: p.version.clone(),
                 description: p.description.clone(),
                 author: p.author.clone(),
-                local: p.local_dir.is_some(),
+                origin,
+                location: if dir.is_some() {
+                    Location::Local
+                } else {
+                    Location::Missing
+                },
+                dir,
                 source: p.source.clone(),
                 contents,
             });
@@ -372,54 +566,81 @@ pub fn list_marketplaces(root: &Path) -> CortexResult<MarketplacesView> {
             name: m.name.clone(),
             source: m.file.clone(),
             file: Some(m.file.clone()),
-            local: true,
+            in_repo: true,
             plugins,
             note: None,
         });
     }
     // Marketplace dichiarati in settings o citati da un plugin abilitato: il loro elenco sta fuori.
-    let mut remote: BTreeMap<String, String> = settings.extra_markets.clone();
+    let mut outside: BTreeMap<String, String> = settings.extra_markets.clone();
     for id in settings.enabled.keys() {
         let (_, m) = split_id(id);
         if !m.is_empty() && market.as_ref().is_none_or(|x| x.name != m) {
-            remote
+            outside
                 .entry(m)
                 .or_insert_with(|| "non dichiarato nel progetto".into());
         }
     }
-    for (name, source) in remote {
+    for (name, source) in outside {
         if market.as_ref().is_some_and(|m| m.name == name) {
             continue;
         }
-        let plugins = settings
+        let mut plugins = vec![];
+        for (id, on) in settings
             .enabled
             .iter()
             .filter(|(id, _)| split_id(id).1 == name)
-            .map(|(id, on)| PluginInfo {
+        {
+            let dir = installed_dir(&mut ctx, index.as_ref(), id);
+            let manifest = dir.as_ref().and_then(|d| manifest_of(&mut ctx, d));
+            let field = |k: &str| {
+                manifest
+                    .as_ref()
+                    .and_then(|m| m.get(k))
+                    .and_then(|x| x.as_str())
+                    .map(str::to_string)
+            };
+            let contents = dir.as_ref().map(|d| summary_of(contents(&mut ctx, d, id)));
+            plugins.push(PluginInfo {
                 id: id.clone(),
                 name: split_id(id).0,
-                version: None,
-                description: String::new(),
-                author: None,
+                version: field("version"),
+                description: field("description").unwrap_or_default(),
+                author: manifest
+                    .as_ref()
+                    .and_then(|m| m.get("author"))
+                    .and_then(|a| {
+                        a.get("name")
+                            .and_then(|n| n.as_str())
+                            .or_else(|| a.as_str())
+                    })
+                    .map(str::to_string),
                 installed: *on,
-                local: false,
+                origin: Origin::Marketplace,
+                location: if dir.is_some() {
+                    Location::Local
+                } else {
+                    Location::Missing
+                },
+                dir,
                 source: source.clone(),
-                contents: None,
-            })
-            .collect();
+                contents,
+            });
+        }
         out.push(MarketplaceInfo {
             id: name.clone(),
             name,
             source,
             file: Some(SETTINGS_FILE.into()),
-            local: false,
+            in_repo: false,
             plugins,
             note: Some(
-                "Elenco non letto: sta fuori dal progetto (servirebbe la rete o ~/.claude).".into(),
+                "Elenco completo non letto: il marketplace sta fuori dal progetto (servirebbe la rete). I plugin installati su questo Mac si leggono dalla cache di Claude Code.".into(),
             ),
         });
     }
     let settings_hash = c
+        .project
         .resolve(SETTINGS_FILE)
         .filter(|p| p.is_file())
         .and_then(|p| std::fs::read(p).ok())
@@ -541,7 +762,8 @@ pub fn plugin_action(
     action: PluginAction,
     expected: Option<&str>,
 ) -> CortexResult<PluginActionResult> {
-    let view = list_marketplaces(root)?;
+    // Solo `enabledPlugins`: la cache dei plugin non serve (né si legge) per scrivere.
+    let view = list_marketplaces(root, None)?;
     let info = view
         .marketplaces
         .iter()
@@ -555,10 +777,11 @@ pub fn plugin_action(
     };
     let on = match action {
         PluginAction::Update => {
-            return Err(CortexError::NotAvailable(if info.local {
+            return Err(CortexError::NotAvailable(if info.origin == Origin::Repo {
                 "Il plugin sta nel repo: è già all'ultima versione.".into()
             } else {
-                "Aggiornare un plugin remoto richiede la rete: in v1 non si fa da Cortex.".into()
+                "Aggiornare un plugin da marketplace richiede la rete: in v1 non si fa da Cortex."
+                    .into()
             }))
         }
         PluginAction::Install => true,
@@ -571,7 +794,7 @@ pub fn plugin_action(
             settings_hash: view.settings_hash,
         });
     }
-    let c = Confined::new(root)?;
+    let c = super::confined::Confined::new(root)?;
     // Il file (o la cartella `.claude`) deve stare dentro il progetto: niente link che escono.
     if !c.is_dir(".claude") {
         if std::fs::symlink_metadata(root.join(".claude")).is_ok() {

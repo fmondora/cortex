@@ -11,11 +11,13 @@
 mod common;
 
 use common::tmp;
-use cortex_tauri_lib::agentic::confined::Confined;
+use cortex_tauri_lib::agentic::confined::{Confined, Places};
 use cortex_tauri_lib::agentic::mcp_probe;
 use cortex_tauri_lib::agentic::plugins::{self, PluginAction};
 use cortex_tauri_lib::agentic::scan::{self, ScanOptions};
-use cortex_tauri_lib::agentic::{detail, AgenticMap, McpTransport, Platform, RunStatus};
+use cortex_tauri_lib::agentic::{
+    detail, AgenticMap, Location, McpTransport, Origin, Platform, RunStatus,
+};
 use cortex_tauri_lib::error::CortexError;
 use cortex_tauri_lib::files::doc::WriteStatus;
 use cortex_tauri_lib::files::watch::{collect, RawEvent, RawKind};
@@ -285,7 +287,16 @@ fn progetto_ricco_conteggi_e_percorsi() {
         paths(&m.plugins, |p| &p.id),
         vec!["lint@casa", "remoto@altrove"]
     );
-    assert!(m.plugins[0].local && !m.plugins[1].local);
+    // Origine e luogo distinti (T9): il plugin del repo è nel repo e locale; quello del marketplace
+    // remoto, senza cache dei plugin, non è su questo Mac (non «remoto»: non gira altrove).
+    assert_eq!(
+        (m.plugins[0].origin, m.plugins[0].location),
+        (Origin::Repo, Location::Local)
+    );
+    assert_eq!(
+        (m.plugins[1].origin, m.plugins[1].location),
+        (Origin::Marketplace, Location::Missing)
+    );
     assert_eq!(m.plugins[0].version.as_deref(), Some("1.2.0"));
     assert_eq!(
         m.marketplace_file.as_deref(),
@@ -421,7 +432,7 @@ fn nessun_accesso_fuori_dalla_cartella_link_compresi() {
     );
 
     let (c, log) = Confined::with_log(p).unwrap();
-    let m = scan::scan_with(&c, "P", &ScanOptions::default());
+    let m = scan::scan_with(&Places::project(c), "P", &ScanOptions::default());
     let real = std::fs::canonicalize(p).unwrap();
     let opened = log.lock().unwrap().clone();
     assert!(!opened.is_empty());
@@ -441,12 +452,13 @@ fn nessun_accesso_fuori_dalla_cartella_link_compresi() {
     assert!(m.mcp.is_empty() && m.commands.is_empty() && m.skills.is_empty());
 
     // Il dettaglio (memorie comprese) resta dentro: `memory: ../fuori` non si segue.
-    let det = detail::read_agent(p, ".claude/agents/dentro.md", false, true).unwrap();
+    let det =
+        detail::read_agent(p, ".claude/agents/dentro.md", &ScanOptions::default(), true).unwrap();
     assert!(det.memories.is_empty());
     assert!(det.memory_note.unwrap().contains("porta fuori"));
     // Un link che porta fuori non si apre nemmeno come agente.
     assert!(matches!(
-        detail::read_agent(p, ".claude/agents/link.md", false, true),
+        detail::read_agent(p, ".claude/agents/link.md", &ScanOptions::default(), true),
         Err(CortexError::NotFound(_))
     ));
 }
@@ -476,7 +488,7 @@ fn modifica_con_conflitto_non_sovrascrive() {
     let d = tmp();
     ricco(d.path());
     let rel = ".claude/agents/revisore.md";
-    let det = detail::read_agent(d.path(), rel, false, true).unwrap();
+    let det = detail::read_agent(d.path(), rel, &ScanOptions::default(), true).unwrap();
     assert!(det.editable);
     assert_eq!(det.fields[0].key, "name");
     assert_eq!(det.memories.len(), 2);
@@ -491,7 +503,7 @@ fn modifica_con_conflitto_non_sovrascrive() {
         "cambiato da fuori\n"
     );
     // Con l'impronta giusta si salva.
-    let fresh = detail::read_agent(d.path(), rel, false, true).unwrap();
+    let fresh = detail::read_agent(d.path(), rel, &ScanOptions::default(), true).unwrap();
     let out = detail::write_agent(
         d.path(),
         rel,
@@ -502,7 +514,13 @@ fn modifica_con_conflitto_non_sovrascrive() {
     .unwrap();
     assert_eq!(out.status, WriteStatus::Saved);
     // Un agente di plugin non si modifica qui.
-    let plug = detail::read_agent(d.path(), "plugins/lint/agents/linter.md", false, true).unwrap();
+    let plug = detail::read_agent(
+        d.path(),
+        "plugins/lint/agents/linter.md",
+        &ScanOptions::default(),
+        true,
+    )
+    .unwrap();
     assert!(!plug.editable);
     assert_eq!(plug.provenance.plugin.as_deref(), Some("lint"));
     assert!(matches!(
@@ -558,26 +576,26 @@ fn repo_grande_sotto_300_ms_fuori_dal_thread() {
 fn marketplace_e_azioni_sui_plugin() {
     let d = tmp();
     ricco(d.path());
-    let v = plugins::list_marketplaces(d.path()).unwrap();
+    let v = plugins::list_marketplaces(d.path(), None).unwrap();
     assert_eq!(v.marketplaces.len(), 2);
     let casa = &v.marketplaces[0];
     assert_eq!(casa.id, "casa");
     assert_eq!(
         casa.plugins
             .iter()
-            .map(|p| (p.id.as_str(), p.installed, p.local))
+            .map(|p| (p.id.as_str(), p.installed, p.origin, p.location))
             .collect::<Vec<_>>(),
         vec![
-            ("lint@casa", true, true),
-            ("altro@casa", false, true),
-            ("remoto@casa", false, false)
+            ("lint@casa", true, Origin::Repo, Location::Local),
+            ("altro@casa", false, Origin::Repo, Location::Local),
+            ("remoto@casa", false, Origin::Marketplace, Location::Missing)
         ]
     );
     let lint = &casa.plugins[0];
     assert_eq!(lint.contents.as_ref().unwrap().agents, vec!["linter"]);
     assert_eq!(lint.contents.as_ref().unwrap().commands, vec!["/fix"]);
     let altrove = &v.marketplaces[1];
-    assert!(!altrove.local && altrove.note.is_some());
+    assert!(!altrove.in_repo && altrove.note.is_some());
     assert_eq!(altrove.source, "github: org/plugins");
 
     // Installa: solo `.claude/settings.json`, il resto resta com'era.
@@ -617,7 +635,7 @@ fn marketplace_e_azioni_sui_plugin() {
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), after);
 
     // Rimuovi con l'impronta giusta.
-    let v2 = plugins::list_marketplaces(d.path()).unwrap();
+    let v2 = plugins::list_marketplaces(d.path(), None).unwrap();
     let r = plugins::plugin_action(
         d.path(),
         "lint@casa",
@@ -695,16 +713,16 @@ fn prova_mcp_con_server_finto() {
             server.display()
         ),
     );
-    let p = mcp_probe::probe(d.path(), ".mcp.json#finto").unwrap();
+    let p = mcp_probe::probe(d.path(), ".mcp.json#finto", None).unwrap();
     assert!(p.ok, "{p:?}");
     assert_eq!(p.server_name.as_deref(), Some("finto"));
     assert_eq!(p.tools, vec!["cerca", "leggi"]);
     assert!(matches!(
-        mcp_probe::probe(d.path(), ".mcp.json#web"),
+        mcp_probe::probe(d.path(), ".mcp.json#web", None),
         Err(CortexError::NotAvailable(_))
     ));
     assert!(matches!(
-        mcp_probe::probe(d.path(), ".mcp.json#assente"),
+        mcp_probe::probe(d.path(), ".mcp.json#assente", None),
         Err(CortexError::NotFound(_))
     ));
 }

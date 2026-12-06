@@ -52,6 +52,8 @@
       "permission": null,
       "memory": "project",
       "plugin": null,
+      "origin": "repo",
+      "location": "local",
       "toVerify": false,
       "warnings": []
     },
@@ -67,6 +69,8 @@
       "permission": null,
       "memory": null,
       "plugin": null,
+      "origin": "repo",
+      "location": "local",
       "toVerify": false,
       "warnings": [
         "Il frontmatter non è chiuso da «---»: letto come testo.",
@@ -86,6 +90,8 @@
       "permission": null,
       "memory": null,
       "plugin": null,
+      "origin": "repo",
+      "location": "local",
       "toVerify": true,
       "warnings": []
     },
@@ -101,6 +107,28 @@
       "permission": null,
       "memory": null,
       "plugin": "lint@casa",
+      "origin": "repo",
+      "location": "local",
+      "toVerify": false,
+      "warnings": []
+    },
+    {
+      "path": "~/.claude/plugins/cache/bottega/revisori/2.1.0/agents/revisore-sicurezza.md",
+      "name": "revisore-sicurezza",
+      "platforms": [
+        "claude"
+      ],
+      "description": "Cerca falle di sicurezza",
+      "model": null,
+      "tools": [
+        "Read",
+        "Grep"
+      ],
+      "permission": null,
+      "memory": null,
+      "plugin": "revisori@bottega",
+      "origin": "marketplace",
+      "location": "local",
       "toVerify": false,
       "warnings": []
     }
@@ -209,7 +237,9 @@
       "name": "lint",
       "marketplace": "casa",
       "enabled": true,
-      "local": true,
+      "origin": "repo",
+      "location": "local",
+      "dir": "plugins/lint",
       "version": "1.2.0",
       "description": "Controlli di stile"
     },
@@ -218,9 +248,22 @@
       "name": "remoto",
       "marketplace": "altrove",
       "enabled": true,
-      "local": false,
+      "origin": "marketplace",
+      "location": "missing",
+      "dir": null,
       "version": null,
       "description": ""
+    },
+    {
+      "id": "revisori@bottega",
+      "name": "revisori",
+      "marketplace": "bottega",
+      "enabled": true,
+      "origin": "marketplace",
+      "location": "local",
+      "dir": "~/.claude/plugins/cache/bottega/revisori/2.1.0",
+      "version": "2.1.0",
+      "description": "Revisori dal marketplace"
     }
   ],
   "marketplaceFile": ".claude-plugin/marketplace.json",

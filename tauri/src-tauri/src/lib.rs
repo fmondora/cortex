@@ -1738,6 +1738,84 @@ fn smoke_pipeline_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- Smoke di T9 ---------- */
+
+/// Il rapporto del WebView (tabella nella nota, mappa e «Leggi con l'AI» con l'agente del plugin):
+/// Rust ricontrolla dal disco che la scansione dell'app (con la cache dei plugin del HOME finto)
+/// trovi l'agente con origine marketplace e luogo locale e che un giro lo possa far partire.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_t9_report(
+    report: serde_json::Value,
+    project_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) {
+    if state.smoke_mode.as_deref() != Some("t9") || state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let plugins_dir = agentic::scan::app_plugins_dir();
+    let root = state
+        .project(&project_id)
+        .map(|p| std::path::PathBuf::from(p.root_path))
+        .ok();
+    let map = root.as_ref().and_then(|r| {
+        agentic::scan::scan(r, &project_id, &agentic::scan::ScanOptions::for_app(false)).ok()
+    });
+    let agent = map
+        .as_ref()
+        .and_then(|m| m.agents.iter().find(|a| a.name == "revisore-sicurezza"));
+    let origin = agent.map(|a| a.origin) == Some(agentic::Origin::Marketplace);
+    let local = agent.map(|a| a.location) == Some(agentic::Location::Local);
+    let runnable = root.as_ref().is_some_and(|r| {
+        pipeline::run::agent_definitions(r, plugins_dir.as_deref())
+            .contains_key("revisore-sicurezza")
+    });
+    let b = |k: &str| report.get(k).and_then(|v| v.as_bool()) == Some(true);
+    let ok = report.get("error").is_none()
+        && origin
+        && local
+        && runnable
+        && [
+            "noteTableLive",
+            "noteTableRead",
+            "sourcePipes",
+            "mapAgent",
+            "noRemoteBadge",
+            "proposalValid",
+            "inventoryAgent",
+            "nodeOrigin",
+            "noRemoteText",
+        ]
+        .iter()
+        .all(|k| b(k));
+    let mut line = format!(
+        "{{\"smoke\":\"{}\",\"originMarketplace\":{origin},\"locationLocal\":{local},\"runnable\":{runnable},\"pluginsDir\":{}",
+        if ok { "ok" } else { "error" },
+        serde_json::Value::String(
+            plugins_dir
+                .map(|d| d.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        )
+    );
+    if let Some(o) = report.as_object() {
+        for (k, v) in o {
+            line.push_str(&format!(",{}:{v}", serde_json::Value::String(k.clone())));
+        }
+    }
+    line.push('}');
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_t9_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova di T9 esiste solo nelle build di debug".into(),
+    ))
+}
+
 /* ---------- Avvio ---------- */
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1828,6 +1906,8 @@ pub fn run() {
         Arc::clone(&pipeline_exec),
         pipeline::run::EngineConfig {
             anchors: Some(gate.path().join("pipeline-anchors")),
+            // Gli agenti dei plugin installati su questo Mac (T9).
+            plugins_dir: agentic::scan::app_plugins_dir(),
             ..Default::default()
         },
     );
@@ -1990,7 +2070,8 @@ pub fn run() {
             pipeline_commands::answer_question,
             pipeline_commands::verify_notary,
             pipeline_commands::infer_pipeline,
-            smoke_pipeline_report
+            smoke_pipeline_report,
+            smoke_t9_report
         ])
         .setup(move |app| {
             let mut window =

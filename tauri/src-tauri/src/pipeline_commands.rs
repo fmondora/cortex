@@ -2,6 +2,7 @@
 //! che cambia emette `pipelines-changed { projectId, pipelineId, runId }` (e il `Channel` di chi l'ha
 //! avviato riceve la vista intera del giro).
 
+use crate::agentic::scan;
 use crate::error::{CortexError, CortexResult};
 use crate::pipeline::infer::{self, BotBrief, InferProgress, Proposal};
 use crate::pipeline::model::{self, Issue, Pipeline, Question};
@@ -102,7 +103,9 @@ pub async fn validate_pipeline(
         .map(|b| b.config.id)
         .collect();
     blocking(move || {
-        let agents = run::agent_definitions(&root).into_keys().collect();
+        let agents = run::agent_definitions(&root, scan::app_plugins_dir().as_deref())
+            .into_keys()
+            .collect();
         let mut issues = model::validate(
             &pipeline,
             &model::Known {
@@ -242,7 +245,7 @@ pub async fn infer_pipeline(
         })
         .collect();
     blocking(move || {
-        let map = crate::agentic::scan::scan(&root, &project_id, &Default::default())?;
+        let map = scan::scan(&root, &project_id, &scan::ScanOptions::for_app(false))?;
         let (read, inv) = infer::inventory(&map, &briefs);
         let total = read.len() as u32;
         for (i, path) in read.iter().enumerate() {

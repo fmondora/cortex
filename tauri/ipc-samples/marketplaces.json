@@ -5,7 +5,7 @@
       "name": "casa",
       "source": ".claude-plugin/marketplace.json",
       "file": ".claude-plugin/marketplace.json",
-      "local": true,
+      "inRepo": true,
       "plugins": [
         {
           "id": "lint@casa",
@@ -14,7 +14,9 @@
           "description": "Controlli di stile",
           "author": "Team",
           "installed": true,
-          "local": true,
+          "origin": "repo",
+          "location": "local",
+          "dir": "plugins/lint",
           "source": "plugins/lint",
           "contents": {
             "agents": [
@@ -36,7 +38,9 @@
           "description": "Non installato",
           "author": null,
           "installed": false,
-          "local": true,
+          "origin": "repo",
+          "location": "local",
+          "dir": "plugins/altro",
           "source": "plugins/altro",
           "contents": {
             "agents": [
@@ -54,7 +58,9 @@
           "description": "Fuori",
           "author": null,
           "installed": false,
-          "local": false,
+          "origin": "marketplace",
+          "location": "missing",
+          "dir": null,
           "source": "github: org/remoto",
           "contents": null
         }
@@ -66,21 +72,30 @@
       "name": "altrove",
       "source": "github: org/plugins",
       "file": ".claude/settings.json",
-      "local": false,
+      "inRepo": false,
       "plugins": [
         {
           "id": "remoto@altrove",
           "name": "remoto",
-          "version": null,
-          "description": "",
+          "version": "1.0.0",
+          "description": "Installato su questo Mac",
           "author": null,
           "installed": true,
-          "local": false,
+          "origin": "marketplace",
+          "location": "local",
+          "dir": "~/.claude/plugins/cache/altrove/remoto/1.0.0",
           "source": "github: org/plugins",
-          "contents": null
+          "contents": {
+            "agents": [
+              "revisore"
+            ],
+            "skills": [],
+            "commands": [],
+            "mcp": []
+          }
         }
       ],
-      "note": "Elenco non letto: sta fuori dal progetto (servirebbe la rete o ~/.claude)."
+      "note": "Elenco completo non letto: il marketplace sta fuori dal progetto (servirebbe la rete). I plugin installati su questo Mac si leggono dalla cache di Claude Code."
     }
   ],
   "settingsFile": ".claude/settings.json",

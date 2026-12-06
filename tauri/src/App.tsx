@@ -17,6 +17,7 @@ import { useAgentic } from './state/agentic'
 import { usePipelines } from './state/pipelines'
 import { runAgenticSmoke } from './agentic/smoke'
 import { runPipelineSmoke } from './pipelines/smoke'
+import { runT9Smoke } from './agentic/smokeT9'
 import { Rail } from './shell/Rail'
 import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
 import { Sidebar2 } from './shell/Sidebar2'
@@ -349,6 +350,18 @@ function usePipelineSmoke() {
   }, [boot, api])
 }
 
+/** Con CORTEX_SMOKE=t9 (T9, solo debug): tabelle e agenti dei plugin locali (vedi `agentic/smokeT9.ts`). */
+function useT9Smoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 't9' || !api || started.current) return
+    started.current = true
+    void runT9Smoke(api, boot.projects.projects)
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
@@ -361,6 +374,7 @@ export function Shell() {
   useBotSmoke()
   useAgenticSmoke()
   usePipelineSmoke()
+  useT9Smoke()
   useFocusReport()
 
   return (

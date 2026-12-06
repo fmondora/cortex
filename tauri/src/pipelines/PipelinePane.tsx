@@ -2,7 +2,7 @@
 // layout calcolato dal grafo, il notaio a lato con «Dove siamo, adesso», il nodo scelto, la linea
 // del tempo del giro, la specifica viva e questions.md, gli ultimi giri. Tutto dal motore in Rust.
 
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Ban, Bot as BotIcon, Check, DoorOpen, FileText, Link2, MessageCircleQuestion, Play, ShieldAlert, Square, Stamp, Swords, WandSparkles, Workflow, X } from 'lucide-react'
 import type { GateNode, GateOwner, GateSchema, NodeRun, NodeState, NotaryEntry, Pipeline, PipelineNode, PipelineRunStatus, PipelineView, RunView } from '../ipc/types'
 import { pipelineKey, usePipelines } from '../state/pipelines'
@@ -13,6 +13,7 @@ import { ConfirmButton } from '../shell/ConfirmButton'
 import { starterLabel } from '../attention/model'
 import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
 import { layout, nodeName, orderOf, progressOf, stateOf } from './layout'
+import { marketOf, originTag } from '../agentic/origin'
 
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
 const mono = 'font-mono text-[11.5px] text-muted'
@@ -166,7 +167,22 @@ function route(kind: 'handoff' | 'challenge', a: Box, b: Box, bottom: number) {
   return { d: `M${p0[0]},${p0[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p3[0]},${p3[1]}`, mid: cubic(p0, c1, c2, p3, 0.5) }
 }
 
-export function Board({ p, states, agents, selected, onSelect }: { p: Pipeline; states: Record<string, NodeRun>; agents: string[] | null; selected?: string; onSelect?: (id: string) => void }) {
+export function Board({
+  p,
+  states,
+  agents,
+  origins,
+  selected,
+  onSelect,
+}: {
+  p: Pipeline
+  states: Record<string, NodeRun>
+  agents: string[] | null
+  /** Origine e luogo degli agenti che non stanno nel repo (T9): `agentId → «da marketplace X · locale»`. */
+  origins?: Record<string, string>
+  selected?: string
+  onSelect?: (id: string) => void
+}) {
   const bots = useBotList().map((b) => ({ id: b.config.id, name: b.config.name }))
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const placed = layout(p)
@@ -237,17 +253,19 @@ export function Board({ p, states, agents, selected, onSelect }: { p: Pipeline; 
           const st = stateOf(states, n.id)
           const sel = selected === n.id
           const missing = n.kind === 'step' && n.actor.type !== 'bot' && agents !== null && !agents.includes(n.actor.agentId)
+          const origin = n.kind === 'step' && n.actor.type !== 'bot' && !missing ? origins?.[n.actor.agentId] : undefined
           return (
             <button
               key={n.id}
               type="button"
               data-testid={`node-${n.id}`}
               data-state={st}
+              data-origin={origin}
               onClick={() => onSelect?.(n.id)}
               disabled={!onSelect}
               aria-pressed={sel}
               aria-label={`${nodeName(n, bots)} · ${STATE_LABEL[st]}`}
-              title={missing ? 'Agente non trovato in questa cartella' : n.kind === 'gate' ? `${n.schema} · ${SCHEMA_HINT[n.schema]}` : n.role}
+              title={missing ? 'Agente non trovato in questa cartella' : n.kind === 'gate' ? `${n.schema} · ${SCHEMA_HINT[n.schema]}` : origin ? `${n.role} · ${origin}` : n.role}
               className={`absolute z-20 flex flex-col justify-center border bg-panel px-2.5 text-left transition-[box-shadow,transform] duration-150 disabled:cursor-default ${
                 n.kind === 'gate' ? 'rounded-xl border-2' : 'rounded-2xl'
               } ${NODE_BORDER[st]} ${missing ? '!border-dashed opacity-60' : ''} ${sel ? 'ring-2 ring-[var(--ring)] ring-offset-2 ring-offset-[var(--panel)]' : ''} ${onSelect ? 'hover:-translate-y-px hover:shadow-md' : ''}`}
@@ -286,6 +304,7 @@ export function Board({ p, states, agents, selected, onSelect }: { p: Pipeline; 
                     <NodeMark st={st} />
                   </span>
                   <span className="mt-0.5 line-clamp-2 text-[11px] leading-[14px] text-muted">
+                    {origin && <span className="text-accent">{origin} · </span>}
                     {missing ? 'agente mancante' : n.actor.type === 'sub' ? `sotto-agente di ${n.actor.agentId}` : n.access === 'edit' ? `✎ ${n.role}` : n.role}
                   </span>
                 </>
@@ -423,6 +442,22 @@ function GateActions({ place, pipelineId, run, gate, className = '' }: { place: 
       </button>
     </span>
   )
+}
+
+/** Origine e luogo degli agenti che non stanno nel repo, dalla mappa (T9). A parità di nome vale il
+ *  primo (il repo prima dei plugin), come per i giri in Rust (`agent_definitions`). */
+export function useAgentOrigins(place: string): Record<string, string> {
+  const map = useAgentic((s) => s.maps[place])
+  return useMemo(() => {
+    const out: Record<string, string> = {}
+    const seen = new Set<string>()
+    for (const a of map?.agents ?? []) {
+      if (seen.has(a.name)) continue
+      seen.add(a.name)
+      if (a.origin !== 'repo' || a.location !== 'local') out[a.name] = originTag(a.origin, a.location, marketOf(a.plugin))
+    }
+    return out
+  }, [map])
 }
 
 function useAgentPath(place: string) {
@@ -648,6 +683,7 @@ export function PipelinePage({ place, name, id, runId, node }: { place: string; 
   const api = usePipelines((s) => s.api)
   const bots = useBotList().map((b) => ({ id: b.config.id, name: b.config.name }))
   const source = useNodeSource(place)
+  const origins = useAgentOrigins(place)
   const selId = runId ?? view?.current?.record.id ?? view?.runs[0]?.id
   const run = usePipelines((s) => (selId ? s.runs[selId] : undefined)) ?? null
 
@@ -771,7 +807,7 @@ export function PipelinePage({ place, name, id, runId, node }: { place: string; 
         <Block title="Lavagna" action={<Legend />}>
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0">
-              <Board p={p} states={states} agents={view.agents} selected={node} onSelect={select} />
+              <Board p={p} states={states} agents={view.agents} origins={origins} selected={node} onSelect={select} />
               <p className="mt-1.5 px-1 text-[12px] text-muted">Clic su un nodo: chi è, cosa riceve e consegna, chi lo sfida. Le frecce verdi sono consegne già fatte.</p>
               {selected && <Inspector place={place} p={p} n={selected} run={run} onClose={() => go({ node: undefined })} />}
             </div>

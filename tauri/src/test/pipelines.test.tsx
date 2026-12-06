@@ -174,6 +174,24 @@ describe("Leggi con l'AI", () => {
     await waitFor(() => expect(useAgentic.getState().page[P]).toEqual({ type: 'pipeline', id: 'fonderia-cloudflare' }))
   })
 
+  it('T9: un agente da marketplace installato è locale nell’inventario e nella lavagna, mai «remoto» o «mancante»', async () => {
+    const { be } = start()
+    const prop = sample<PipelineProposal>('proposal.json')
+    prop.inventory = prop.inventory.map((x) => (x.id === 'AIFinOps' ? { ...x, path: '~/.claude/plugins/cache/bottega/finops/1.0.0/agents/AIFinOps.md', plugin: 'finops@bottega', origin: 'marketplace', location: 'local' } : x))
+    be.pipes.proposals.set(P, prop)
+    const card = await screen.findByTestId('card-pipelines')
+    fireEvent.click(within(card).getByRole('button', { name: /Leggi con l'AI/ }))
+    const page = await screen.findByTestId('read-with-ai')
+    const inv = await within(page).findByTestId('inventory')
+    const fin = within(inv).getByText('AIFinOps').closest('li')!
+    expect(within(fin).getByTestId('origin-badge')).toHaveTextContent('da marketplace bottega · locale')
+    expect(within(page).getByTestId('proposal')).toHaveAttribute('data-valid', 'true')
+    const node = within(page).getByTestId('node-fin')
+    expect(node).toHaveAttribute('data-origin', 'da marketplace bottega · locale')
+    expect(node).not.toHaveTextContent('agente mancante')
+    expect(page.textContent).not.toMatch(/remoto|non trovato/)
+  })
+
   it('Modifica rivalida; con problemi Accetta resta spento', async () => {
     const { be } = start({ page: 'read' })
     const page = await screen.findByTestId('read-with-ai')

@@ -5,7 +5,8 @@
 //! risposte (al massimo [`PROBE_TIMEOUT`]) e si chiude il gruppo (SIGTERM, poi SIGKILL).
 //! L'uscita d'errore del server non si mostra (può contenere segreti).
 
-use super::confined::Confined;
+use super::confined::Places;
+use super::scan::{self, ScanOptions};
 use super::McpTransport;
 use crate::error::{CortexError, CortexResult};
 use crate::process_group;
@@ -40,8 +41,9 @@ pub struct Launch {
     pub env: Vec<(String, String)>,
 }
 
-/// Rilegge `<file>#<nome>` (formato `mcpServers`) dentro il progetto.
-pub fn launch_of(c: &Confined, server_id: &str) -> CortexResult<Launch> {
+/// Rilegge `<file>#<nome>` (formato `mcpServers`) dentro il progetto o, per i plugin installati,
+/// nella cache dei plugin (`~/.claude/plugins/…`, T9).
+pub fn launch_of(c: &Places, server_id: &str) -> CortexResult<Launch> {
     let (file, name) = server_id
         .rsplit_once('#')
         .ok_or_else(|| CortexError::InvalidData("Server MCP non valido.".into()))?;
@@ -95,9 +97,24 @@ fn rpc(id: u64, method: &str, params: serde_json::Value) -> String {
         .to_string()
 }
 
-/// Avvia il server e chiede l'elenco degli strumenti.
-pub fn probe(root: &Path, server_id: &str) -> CortexResult<McpProbe> {
-    let c = Confined::new(root)?;
+/// Avvia il server e chiede l'elenco degli strumenti. Solo un server che sta nella mappa del
+/// progetto (con la cache dei plugin `plugins_dir`, se c'è): l'id si rilegge da dove l'ha trovato la
+/// scansione, così ciò che si avvia è ciò che la conferma ha mostrato.
+pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> CortexResult<McpProbe> {
+    let c = Places::open(root, plugins_dir)?;
+    let opts = ScanOptions {
+        plugins_dir: plugins_dir.map(Path::to_path_buf),
+        ..ScanOptions::default()
+    };
+    if !scan::scan_with(&c, "", &opts)
+        .mcp
+        .iter()
+        .any(|m| m.id == server_id)
+    {
+        return Err(CortexError::NotFound(
+            "Questo server MCP non è (più) nella mappa del progetto.".into(),
+        ));
+    }
     let l = launch_of(&c, server_id)?;
     if l.transport != McpTransport::Stdio {
         return Err(CortexError::NotAvailable(
@@ -120,7 +137,7 @@ pub fn probe(root: &Path, server_id: &str) -> CortexResult<McpProbe> {
     };
     let mut cmd = Command::new(&l.command);
     cmd.args(&l.args)
-        .current_dir(c.real_root())
+        .current_dir(c.project.real_root())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

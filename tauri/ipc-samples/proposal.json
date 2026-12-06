@@ -12,7 +12,9 @@
         "Read",
         "Glob",
         "Grep"
-      ]
+      ],
+      "origin": "repo",
+      "location": "local"
     },
     {
       "description": "Isolamento, segreti, permessi",
@@ -26,7 +28,9 @@
         "Read",
         "Glob",
         "Grep"
-      ]
+      ],
+      "origin": "repo",
+      "location": "local"
     },
     {
       "description": "Worker, Durable Object per spazio, D1",
@@ -40,7 +44,9 @@
         "Read",
         "Glob",
         "Grep"
-      ]
+      ],
+      "origin": "repo",
+      "location": "local"
     },
     {
       "description": "Costo per utente e soglie di spesa",
@@ -54,7 +60,9 @@
         "Read",
         "Glob",
         "Grep"
-      ]
+      ],
+      "origin": "repo",
+      "location": "local"
     },
     {
       "description": "Modello dei dati e confini tra utenti",
@@ -68,7 +76,9 @@
         "Read",
         "Glob",
         "Grep"
-      ]
+      ],
+      "origin": "repo",
+      "location": "local"
     },
     {
       "description": "Piano e specifica viva",
@@ -82,7 +92,9 @@
         "Read",
         "Glob",
         "Grep"
-      ]
+      ],
+      "origin": "repo",
+      "location": "local"
     },
     {
       "description": "Accesso e scelta dello spazio di lavoro",
@@ -96,7 +108,9 @@
         "Read",
         "Glob",
         "Grep"
-      ]
+      ],
+      "origin": "repo",
+      "location": "local"
     }
   ],
   "issues": [],

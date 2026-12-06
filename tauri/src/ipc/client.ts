@@ -268,6 +268,7 @@ export type IpcClient = {
   /** «Leggi con l'AI»: un turno in sola lettura; nessun file scritto. */
   inferPipeline(projectId: string, onProgress: (p: InferProgress) => void): Promise<PipelineProposal>
   smokePipelineReport(report: Record<string, unknown>, projectId: string, pipelineId: string, runId: string, gateId: string, acceptedId: string): Promise<void>
+  smokeT9Report(report: Record<string, unknown>, projectId: string): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -474,6 +475,7 @@ export const tauriClient: IpcClient = {
   },
   smokePipelineReport: (report, projectId, pipelineId, runId, gateId, acceptedId) =>
     call<void>('smoke_pipeline_report', { report, projectId, pipelineId, runId, gateId, acceptedId }),
+  smokeT9Report: (report, projectId) => call<void>('smoke_t9_report', { report, projectId }),
 
   async subscribe(h) {
     const offs = await Promise.all([

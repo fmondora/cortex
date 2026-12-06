@@ -245,6 +245,7 @@ fn env_with(pipeline: serde_json::Value, questions: Option<&str>) -> Env {
             clock: Arc::new(move || *c2.lock().unwrap()),
             timer: false,
             anchors: Some(data.join("ancore")),
+            plugins_dir: None,
         },
     );
     let host = Arc::new(FakeHost::default());
@@ -461,7 +462,7 @@ fn fonderia_valida_ordine_e_questions() {
     let p =
         cortex_tauri_lib::pipeline::load_file(&root.join(".cortex/pipelines/fonderia-cloudflare"))
             .unwrap();
-    let agents: Vec<String> = cortex_tauri_lib::pipeline::run::agent_definitions(&root)
+    let agents: Vec<String> = cortex_tauri_lib::pipeline::run::agent_definitions(&root, None)
         .into_keys()
         .collect();
     assert_eq!(agents.len(), 7);
@@ -1386,6 +1387,7 @@ fn real_engine(e: &Env, log: &Path) -> Arc<Engine> {
             clock: Arc::new(Utc::now),
             timer: false,
             anchors: Some(data.join("ancore")),
+            plugins_dir: None,
         },
     );
     engine.set_host(e.host.clone() as Arc<dyn RunHost>);

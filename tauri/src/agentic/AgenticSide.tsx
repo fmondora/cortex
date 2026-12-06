@@ -45,7 +45,7 @@ export function AgenticSide({ placeId, bot = false }: { placeId: string; bot?: b
             <li key={a.path}>
               <button type="button" onClick={() => open({ type: 'agent', path: a.path })} className={`${leaf} ${pane === 'agents' && page?.type === 'agent' && page.path === a.path ? 'bg-active font-medium' : ''}`}>
                 <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                <span className="shrink-0 text-[11.5px] text-muted">{a.plugin ? 'plugin' : a.platforms.join(', ')}</span>
+                <span className="shrink-0 text-[11.5px] text-muted">{a.origin === 'marketplace' ? 'marketplace' : a.plugin ? 'plugin' : a.platforms.join(', ')}</span>
               </button>
             </li>
           ))}

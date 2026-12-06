@@ -754,6 +754,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       return structuredClone(p)
     }),
     smokePipelineReport: vi.fn(async () => undefined),
+    smokeT9Report: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
   return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData }

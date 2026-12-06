@@ -3,7 +3,7 @@
 //! registro «in esecuzione» (T3), bot e loro registro (T5). Le scritture (agente, plugin) passano
 //! dal cancello della cartella dati: in sola lettura non si tocca nessun file, nemmeno del progetto.
 
-use crate::agentic::confined::{join, Confined};
+use crate::agentic::confined::{join, Confined, Places};
 use crate::agentic::mcp_probe::{self, McpProbe};
 use crate::agentic::plugins::{self, MarketplacesView, PluginAction, PluginActionResult};
 use crate::agentic::scan::{self, ScanOptions};
@@ -28,11 +28,9 @@ fn is_bot(place_id: &str) -> bool {
     bots::place_bot_id(place_id).is_some()
 }
 
+/// Le opzioni dell'app: anche la cache dei plugin di Claude Code (T9).
 fn options(place_id: &str) -> ScanOptions {
-    ScanOptions {
-        bot: is_bot(place_id),
-        ..ScanOptions::default()
-    }
+    ScanOptions::for_app(is_bot(place_id))
 }
 
 fn root_of(p: &ProjectRef) -> PathBuf {
@@ -150,7 +148,11 @@ fn sources(state: &AppState, place_id: &str, map: &AgenticMap) -> Vec<Source> {
             });
         }
     }
-    if let Ok(c) = Confined::new(std::path::Path::new(&map.root)) {
+    // Anche gli agenti dei plugin installati (cache dei plugin, T9): stessi posti della scansione.
+    if let Ok(c) = Places::open(
+        std::path::Path::new(&map.root),
+        scan::app_plugins_dir().as_deref(),
+    ) {
         for p in &map.pipelines {
             if let Some(t) = c.read_text(&p.path, 512 * 1024) {
                 out.push(Source {
@@ -317,7 +319,7 @@ pub async fn read_agent(
     blocking(move || {
         let state = app.state::<AppState>();
         let root = root_of(&p);
-        let mut d = detail::read_agent(&root, &path, opts.bot, writable)?;
+        let mut d = detail::read_agent(&root, &path, &opts, writable)?;
         let map = scan::scan(&root, &p.id, &opts)?;
         let srcs = sources(&state, &project_id, &map);
         d.used_by = usage::used_by(&d.agent.name, &d.agent.path, &srcs);
@@ -346,8 +348,8 @@ pub async fn list_marketplaces(
     project_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<MarketplacesView> {
-    let (p, _) = scan_place(&state, &project_id)?;
-    blocking(move || plugins::list_marketplaces(&root_of(&p))).await
+    let (p, opts) = scan_place(&state, &project_id)?;
+    blocking(move || plugins::list_marketplaces(&root_of(&p), opts.plugins_dir.as_deref())).await
 }
 
 #[tauri::command]
@@ -378,8 +380,10 @@ pub async fn probe_mcp(
     server_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<McpProbe> {
-    let (p, _) = scan_place(&state, &project_id)?;
-    let probe = blocking(move || mcp_probe::probe(&root_of(&p), &server_id)).await?;
+    let (p, opts) = scan_place(&state, &project_id)?;
+    let probe =
+        blocking(move || mcp_probe::probe(&root_of(&p), &server_id, opts.plugins_dir.as_deref()))
+            .await?;
     Ok(probe)
 }
 

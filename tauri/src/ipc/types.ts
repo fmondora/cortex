@@ -1177,6 +1177,10 @@ export const isBotCapabilityList = (v: unknown): v is Capability[] => Array.isAr
 /* ---------- T6: mappa del sistema agentico ---------- */
 
 export type Platform = 'claude' | 'codex' | 'qwen' | 'gemini' | 'cursor'
+/** Da dove viene (T9): file del progetto o plugin installato da un marketplace. Non dice dove gira. */
+export type Origin = 'repo' | 'marketplace'
+/** Dove gira (T9): `local` = file su questo Mac; `remote` solo se gira davvero fuori; `missing` = non c'è. */
+export type AgentLocation = 'local' | 'remote' | 'missing'
 export type Instruction = { path: string; name: string; platforms: Platform[]; lines: number; summary: string; nested: boolean }
 export type AgentDef = {
   path: string
@@ -1188,6 +1192,8 @@ export type AgentDef = {
   permission: string | null
   memory: string | null
   plugin: string | null
+  origin: Origin
+  location: AgentLocation
   toVerify: boolean
   warnings: string[]
 }
@@ -1196,7 +1202,18 @@ export type SkillDef = CommandDef
 export type HookDef = { id: string; event: string; matcher: string | null; command: string; path: string; plugin: string | null }
 export type McpTransport = 'stdio' | 'http' | 'sse'
 export type McpServer = { id: string; name: string; path: string; platforms: Platform[]; transport: McpTransport; command: string; envKeys: string[]; plugin: string | null }
-export type PluginRef = { id: string; name: string; marketplace: string; enabled: boolean; local: boolean; version: string | null; description: string }
+export type PluginRef = {
+  id: string
+  name: string
+  marketplace: string
+  enabled: boolean
+  origin: Origin
+  location: AgentLocation
+  /** Dove sono stati letti i file (`plugins/x` o `~/.claude/plugins/cache/…`). */
+  dir: string | null
+  version: string | null
+  description: string
+}
 export type PipelineRef = { id: string; name: string; path: string; steps: number; gates: number }
 export type ScanWarning = { path: string; message: string }
 export type AgenticMap = {
@@ -1219,7 +1236,7 @@ export type AgenticMap = {
 }
 export type FmField = { key: string; value: string }
 export type AgentMemory = { path: string; line: number; text: string }
-export type Provenance = { kind: 'repo' | 'plugin'; path: string; plugin: string | null; marketplace: string | null }
+export type Provenance = { kind: 'repo' | 'plugin'; path: string; plugin: string | null; marketplace: string | null; origin: Origin; location: AgentLocation }
 export type UsedByKind = 'chat' | 'bot' | 'session' | 'pipeline' | 'agent'
 export type UsedBy = { kind: UsedByKind; id: string; title: string; where: string | null }
 export type RunStatus = 'running' | 'done' | 'failed' | 'stopped' | 'ended'
@@ -1253,17 +1270,21 @@ export type PluginInfo = {
   description: string
   author: string | null
   installed: boolean
-  local: boolean
+  origin: Origin
+  location: AgentLocation
+  dir: string | null
   source: string
   contents: PluginContents | null
 }
-export type MarketplaceInfo = { id: string; name: string; source: string; file: string | null; local: boolean; plugins: PluginInfo[]; note: string | null }
+export type MarketplaceInfo = { id: string; name: string; source: string; file: string | null; inRepo: boolean; plugins: PluginInfo[]; note: string | null }
 export type MarketplacesView = { marketplaces: MarketplaceInfo[]; settingsFile: string; settingsHash: string | null; warnings: ScanWarning[] }
 export type PluginAction = 'install' | 'update' | 'remove'
 export type PluginActionResult = { status: 'done' | 'conflict'; message: string; settingsHash: string | null }
 export type McpProbe = { serverId: string; ok: boolean; serverName: string | null; tools: string[]; message: string; elapsedMs: number }
 
 const isPlatform = oneOf<Platform>('claude', 'codex', 'qwen', 'gemini', 'cursor')
+const isOrigin = oneOf<Origin>('repo', 'marketplace')
+const isAgentLocation = oneOf<AgentLocation>('local', 'remote', 'missing')
 const isPlatforms = (v: unknown): v is Platform[] => Array.isArray(v) && v.every(isPlatform)
 const strOrNull = orNull(isStr)
 const listOf =
@@ -1275,7 +1296,7 @@ const isInstruction = (v: unknown): v is Instruction =>
   isObj(v) && keys(v, ['path', 'name', 'platforms', 'lines', 'summary', 'nested']) && isStr(v.path) && isStr(v.name) && isPlatforms(v.platforms) && isNum(v.lines) && isStr(v.summary) && isBool(v.nested)
 export const isAgentDef = (v: unknown): v is AgentDef =>
   isObj(v) &&
-  keys(v, ['path', 'name', 'platforms', 'description', 'model', 'tools', 'permission', 'memory', 'plugin', 'toVerify', 'warnings']) &&
+  keys(v, ['path', 'name', 'platforms', 'description', 'model', 'tools', 'permission', 'memory', 'plugin', 'origin', 'location', 'toVerify', 'warnings']) &&
   isStr(v.path) &&
   isStr(v.name) &&
   isPlatforms(v.platforms) &&
@@ -1285,6 +1306,8 @@ export const isAgentDef = (v: unknown): v is AgentDef =>
   strOrNull(v.permission) &&
   strOrNull(v.memory) &&
   strOrNull(v.plugin) &&
+  isOrigin(v.origin) &&
+  isAgentLocation(v.location) &&
   isBool(v.toVerify) &&
   isStrArray(v.warnings)
 const isCommandDef = (v: unknown): v is CommandDef =>
@@ -1304,12 +1327,14 @@ const isMcpServer = (v: unknown): v is McpServer =>
   strOrNull(v.plugin)
 const isPluginRef = (v: unknown): v is PluginRef =>
   isObj(v) &&
-  keys(v, ['id', 'name', 'marketplace', 'enabled', 'local', 'version', 'description']) &&
+  keys(v, ['id', 'name', 'marketplace', 'enabled', 'origin', 'location', 'dir', 'version', 'description']) &&
   isStr(v.id) &&
   isStr(v.name) &&
   isStr(v.marketplace) &&
   isBool(v.enabled) &&
-  isBool(v.local) &&
+  isOrigin(v.origin) &&
+  isAgentLocation(v.location) &&
+  strOrNull(v.dir) &&
   strOrNull(v.version) &&
   isStr(v.description)
 const isPipelineRef = (v: unknown): v is PipelineRef => isObj(v) && keys(v, ['id', 'name', 'path', 'steps', 'gates']) && isStr(v.id) && isStr(v.name) && isStr(v.path) && isNum(v.steps) && isNum(v.gates)
@@ -1359,22 +1384,26 @@ export const isAgentDetail = (v: unknown): v is AgentDetail =>
   listOf((m: unknown): m is AgentMemory => isObj(m) && keys(m, ['path', 'line', 'text']) && isStr(m.path) && isNum(m.line) && isStr(m.text))(v.memories) &&
   strOrNull(v.memoryNote) &&
   isObj(v.provenance) &&
-  keys(v.provenance, ['kind', 'path', 'plugin', 'marketplace']) &&
+  keys(v.provenance, ['kind', 'path', 'plugin', 'marketplace', 'origin', 'location']) &&
   oneOf('repo', 'plugin')(v.provenance.kind) &&
+  isOrigin(v.provenance.origin) &&
+  isAgentLocation(v.provenance.location) &&
   listOf(isUsedBy)(v.usedBy) &&
   listOf(isRecentRun)(v.runs) &&
   isBool(v.editable)
 
 const isPluginInfo = (v: unknown): v is PluginInfo =>
   isObj(v) &&
-  keys(v, ['id', 'name', 'version', 'description', 'author', 'installed', 'local', 'source', 'contents']) &&
+  keys(v, ['id', 'name', 'version', 'description', 'author', 'installed', 'origin', 'location', 'dir', 'source', 'contents']) &&
   isStr(v.id) &&
   isStr(v.name) &&
   strOrNull(v.version) &&
   isStr(v.description) &&
   strOrNull(v.author) &&
   isBool(v.installed) &&
-  isBool(v.local) &&
+  isOrigin(v.origin) &&
+  isAgentLocation(v.location) &&
+  strOrNull(v.dir) &&
   isStr(v.source) &&
   (v.contents === null || (isObj(v.contents) && keys(v.contents, ['agents', 'skills', 'commands', 'mcp']) && ['agents', 'skills', 'commands', 'mcp'].every((k) => isStrArray((v.contents as Obj)[k]))))
 export const isMarketplacesView = (v: unknown): v is MarketplacesView =>
@@ -1382,7 +1411,7 @@ export const isMarketplacesView = (v: unknown): v is MarketplacesView =>
   keys(v, ['marketplaces', 'settingsFile', 'settingsHash', 'warnings']) &&
   listOf(
     (m: unknown): m is MarketplaceInfo =>
-      isObj(m) && keys(m, ['id', 'name', 'source', 'file', 'local', 'plugins', 'note']) && isStr(m.id) && isStr(m.name) && isStr(m.source) && strOrNull(m.file) && isBool(m.local) && listOf(isPluginInfo)(m.plugins) && strOrNull(m.note),
+      isObj(m) && keys(m, ['id', 'name', 'source', 'file', 'inRepo', 'plugins', 'note']) && isStr(m.id) && isStr(m.name) && isStr(m.source) && strOrNull(m.file) && isBool(m.inRepo) && listOf(isPluginInfo)(m.plugins) && strOrNull(m.note),
   )(v.marketplaces) &&
   isStr(v.settingsFile) &&
   strOrNull(v.settingsHash) &&
@@ -1452,7 +1481,7 @@ export type PipelineView = {
   agents: string[]
 }
 export type SaveOutcome = { status: 'saved'; hash: string } | { status: 'conflict'; hash: string | null } | { status: 'invalid'; issues: PipelineIssue[] }
-export type InventoryItem = { id: string; kind: string; name: string; path: string; description: string; model: string | null; tools: string[]; plugin: string | null }
+export type InventoryItem = { id: string; kind: string; name: string; path: string; description: string; model: string | null; tools: string[]; plugin: string | null; origin: Origin; location: AgentLocation }
 export type InferProgress = { stage: 'reading'; path: string; done: number; total: number } | { stage: 'asking' } | { stage: 'done' }
 export type PipelineProposal = {
   read: string[]
@@ -1594,11 +1623,13 @@ export const isInferProgress = (v: unknown): v is InferProgress =>
     ((v.stage === 'asking' || v.stage === 'done') && keys(v, ['stage'])))
 const isInventoryItem = (v: unknown): v is InventoryItem =>
   isObj(v) &&
-  keys(v, ['id', 'kind', 'name', 'path', 'description', 'model', 'tools', 'plugin']) &&
+  keys(v, ['id', 'kind', 'name', 'path', 'description', 'model', 'tools', 'plugin', 'origin', 'location']) &&
   ['id', 'kind', 'name', 'path', 'description'].every((k) => isStr(v[k])) &&
   strOrNull(v.model) &&
   isStrArray(v.tools) &&
-  strOrNull(v.plugin)
+  strOrNull(v.plugin) &&
+  isOrigin(v.origin) &&
+  isAgentLocation(v.location)
 export const isPipelineProposal = (v: unknown): v is PipelineProposal =>
   isObj(v) &&
   keys(v, ['read', 'inventory', 'pipeline', 'spec', 'questions', 'weaknesses', 'note', 'issues', 'valid', 'updates', 'renamed']) &&

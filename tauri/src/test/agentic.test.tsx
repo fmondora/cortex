@@ -37,15 +37,25 @@ describe('mappa', () => {
     const map = await screen.findByTestId('agentic-map')
     expect(be.api.scanAgentic).toHaveBeenCalledWith(P)
     const card = (id: string) => within(map).getByTestId(`card-${id}`)
-    expect(card('agents')).toHaveAttribute('data-count', '4')
+    expect(card('agents')).toHaveAttribute('data-count', '5')
     expect(card('instructions')).toHaveAttribute('data-count', '3')
     expect(card('mcp')).toHaveAttribute('data-count', '3')
-    expect(card('plugins')).toHaveAttribute('data-count', '2')
+    expect(card('plugins')).toHaveAttribute('data-count', '3')
     expect(card('pipelines')).toHaveAttribute('data-count', '1')
     expect(within(card('agents')).getByText('.claude/agents/revisore.md')).toBeInTheDocument()
     expect(within(card('agents')).getByText('plugin lint@casa')).toBeInTheDocument()
     expect(within(card('agents')).getByText('da verificare')).toBeInTheDocument()
     expect(within(card('agents')).getAllByText('avviso').length).toBeGreaterThan(0)
+    // T9: origine e luogo distinti. L'agente del plugin installato dal marketplace è locale; il
+    // plugin abilitato ma assente non è «remoto»; nessun badge «remoto» nella mappa.
+    const rev = within(card('agents')).getByText('revisore-sicurezza').closest('li')!
+    expect(within(rev).getByTestId('origin-badge')).toHaveTextContent('da marketplace bottega · locale')
+    const plugins = within(card('plugins'))
+    const badges = plugins.getAllByTestId('origin-badge').map((b) => b.textContent)
+    expect(badges).toEqual(['nel repo', 'da marketplace altrove · non su questo Mac', 'da marketplace bottega · locale'])
+    expect(within(map).getAllByTestId('origin-badge').every((b) => !/remoto/.test(b.textContent ?? ''))).toBe(true)
+    expect(within(map).queryByText(/non letto/)).toBeNull()
+    expect(plugins.getByText('~/.claude/plugins/cache/bottega/revisori/2.1.0 · v2.1.0')).toBeInTheDocument()
     // Badge con il nome (non solo il colore).
     expect(within(map).getAllByText('Codex').length).toBeGreaterThan(0)
     // MCP: «non provato» finché non lo chiedi.
@@ -71,7 +81,7 @@ describe('mappa', () => {
     start({ pane: false })
     fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agenti' }))
     const open = await screen.findByTestId('open-agentic-map')
-    await waitFor(() => expect(open).toHaveTextContent('4 agenti · 3 MCP · 3 istruzioni'))
+    await waitFor(() => expect(open).toHaveTextContent('5 agenti · 3 MCP · 3 istruzioni'))
     fireEvent.click(open)
     expect(useWork.getState().pane[P]).toBe('agents')
     expect(await screen.findByTestId('agentic-map')).toBeInTheDocument()

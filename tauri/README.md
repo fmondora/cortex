@@ -3,7 +3,23 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T8**: **parità, release, passaggio ai dati veri** (preparato, **non** eseguito).
+**Stato: round T9**: **correzioni**, nessuna funzione nuova.
+1. **Tabelle GFM** ovunque si rende Markdown: chat (messaggio finito e in streaming: la tabella diventa
+   blocco quando si chiude con una riga vuota, prima resta testo) e note in **Live** e **Lettura**
+   (anche il file accanto alla chat, che è lo stesso editor); in **Sorgente** restano i `|`. Allineamenti
+   `:---` / `:---:` / `---:`, `codice`, grassetto e corsivo nelle celle; mai HTML dell'utente nel DOM.
+2. **Origine e luogo** degli agenti e dei plugin sono due campi distinti (`origin`: `repo` |
+   `marketplace`; `location`: `local` | `remote` | `missing`), in mappa, dettaglio, Marketplace,
+   inventario di «Leggi con l'AI» e nodi della lavagna. Un plugin abilitato nel progetto con i file nella
+   **cache dei plugin di Claude Code** (`$HOME/.claude/plugins`, solo quella) è «da marketplace X ·
+   locale»: si legge, i suoi agenti entrano nella mappa, nell'inventario e nei giri della pipeline.
+   «remoto» si dice solo di ciò che gira fuori. Dettagli e limiti sotto, «Plugin installati (T9)».
+
+Build **Release di T9** in `src-tauri/target/release-t9/release/bundle/macos/Cortex Tauri.app` (quella
+in `target/release/bundle/` era in uso da Francesco: non sovrascritta). Si prova come una nuova istanza,
+con `CORTEX_DATA_DIR` nuovo in `/tmp` (vedi «Provare tabelle e plugin locali a mano (T9)»).
+
+T8: **parità, release, passaggio ai dati veri** (preparato, **non** eseguito).
 Checklist di parità riga per riga del piano §4 in **[`PARITA.md`](PARITA.md)** (stato, test che lo
 prova o prova a mano, gap: manca solo l'elenco dei **wikilink** sotto le note; da firmare). **Andata e
 ritorno con Swift** su una cartella dati completa in `/tmp`: gli store Swift veri (`ProjectStore`,
@@ -120,7 +136,9 @@ scripts/smoke-t5.sh                          # bot da template, abilitato, giro 
 scripts/smoke-t6.sh                          # mappa agentica: conteggi, Usato da, conflitto, vuoto, 5.000 file (solo /tmp)
 scripts/smoke-t7.sh                          # pipeline: Fonderia fino al primo cancello, «Leggi con l'AI» (solo /tmp)
 scripts/smoke-t8.sh                          # passaggio su un HOME finto + andata e ritorno con Swift (solo /tmp)
+scripts/smoke-t9.sh                          # tabelle nella nota, agente di plugin dalla cache finta, «Leggi con l'AI» (solo /tmp)
 npm run tauri build                          # Release: src-tauri/target/release/bundle/macos/Cortex Tauri.app (firma ad hoc)
+CARGO_TARGET_DIR=$PWD/src-tauri/target/release-t9 npm run tauri build   # Release in un'altra cartella (se quella sopra è aperta)
 scripts/misure-t8.sh                         # dimensione, avvio e RAM a riposo del binario Release (solo /tmp)
 ```
 
@@ -301,6 +319,32 @@ compare tra le Sessioni (pronta da rivedere o interrotta). Notaio: **Verifica**;
 `.cortex/pipelines/fonderia-cloudflare/runs/<giro>/notary.jsonl` e riverifica → «La voce N è stata
 alterata». **Leggi con l'AI** (dalla mappa o dalla pagina) → inventario, proposta da
 `FAKE_CLAUDE_PROPOSAL`, Modifica (togli un passo: rivalida), Scarta, Accetta.
+
+### Provare tabelle e plugin locali a mano (T9)
+
+Dopo `scripts/smoke-t9.sh` ci sono il progetto «bottega» in `/tmp/cortex-tauri-t9-bottega` (nota
+`note/costi.md` con una tabella, plugin `revisori@bottega` abilitato) e un HOME finto con la cache dei
+plugin (`/tmp/cortex-tauri-t9-home/.claude/plugins`, più un `.claude/projects` trappola che non deve
+comparire da nessuna parte). Con il binario di debug o con la Release di T9:
+
+```sh
+HOME=/tmp/cortex-tauri-t9-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude CORTEX_TRASH_DIR=/tmp/cortex-tauri-t9-cestino \
+  FAKE_CLAUDE_SCENARIO=pipeline FAKE_CLAUDE_PROPOSAL=/tmp/cortex-tauri-t9-proposta.txt \
+  CORTEX_DATA_DIR=/tmp/cortex-tauri-t9-prova src-tauri/target/debug/cortex-tauri
+# Release: ".../target/release-t9/release/bundle/macos/Cortex Tauri.app/Contents/MacOS/cortex-tauri"
+```
+
+(`CORTEX_DATA_DIR` nuovo: aggiungi il progetto `/tmp/cortex-tauri-t9-bottega` dall'app, o copia
+`/tmp/cortex-tauri-t9/projects.json`.) Prove: **File** › `note/costi.md` → tabella in Live (cursore
+dentro: torna testo), Lettura (sempre tabella), Sorgente (i `|`); una chat il cui messaggio ha una tabella
+(con il Claude vero, fuori da questa prova) la mostra come tabella. **Agenti** → «revisore-sicurezza»
+con «da marketplace bottega · locale»; il dettaglio dice Origine: marketplace bottega · Luogo: questo
+Mac; **Marketplace** → «bottega», plugin «revisori» con il contenuto letto dalla cache. **Leggi con
+l'AI** → inventario con l'agente del plugin, proposta valida, nodo «rivedi» con l'origine; Accetta e
+Avvia: il passo parte col Claude finto. Per un progetto vero con i plugin installati da Claude Code
+basta l'avvio normale (HOME vero): l'app legge solo `~/.claude/plugins` (`CORTEX_CLAUDE_PLUGINS_DIR`
+per indicarne un'altra).
 
 ## Passaggio ai dati veri (T8: da approvare, non eseguito)
 
@@ -722,10 +766,53 @@ con `CORTEX_WRITE_REAL_DATA=1` o se è già spenta; dopo, `readonly-changed`). C
   cartella lo scarta. Poi un secondo controllo su `canonicalize`. I test registrano ogni percorso
   aperto (`Confined::with_log`) e falliscono se ce n'è uno fuori (`nessun_accesso_fuori_dalla_cartella_link_compresi`:
   link a file, a cartella, a `~/.claude` finto, `..` nei marketplace, `.claude` intero che porta fuori).
-- **Niente file utente globali**: `~/.claude/` (agenti, plugin, `projects/`, settings) non si legge mai.
-  Gli agenti con `memory: user` mostrano una nota («memoria a livello utente: non la leggo») invece del
+- **Niente file utente globali**: di `~/.claude/` si legge **solo** la cache dei plugin
+  (`~/.claude/plugins`, da T9, sotto); agenti dell'utente, `projects/`, settings e memorie mai. Gli
+  agenti con `memory: user` mostrano una nota («memoria a livello utente: non la leggo») invece del
   contenuto. Plugin installati = `enabledPlugins` di `.claude/settings.json` (+ `settings.local.json`)
-  del progetto; i loro contenuti si vedono solo se il marketplace sta **nel repo**.
+  del progetto; i contenuti si leggono dalla cartella nel repo o dalla cache dei plugin.
+
+### Plugin installati (T9)
+
+- **Origine ≠ luogo.** `origin` = `repo` (cartella del plugin nel progetto) o `marketplace` (installato da
+  un marketplace: il nome sta nell'id `plugin@marketplace`); `location` = `local` (file su questo Mac,
+  letti), `missing` (abilitato ma i file non ci sono: «non su questo Mac», mai «remoto»), `remote` (solo
+  per ciò che gira fuori; nessun agente o plugin lo è oggi: i server MCP `http`/`sse` restano
+  «Server remoto» nella loro riga). Badge: «nel repo», «da marketplace X · locale», «da marketplace X ·
+  non su questo Mac». Il vecchio booleano `local` (= «nel repo») è sparito da `PluginRef`/`PluginInfo`;
+  `MarketplaceInfo.local` è diventato `inRepo`.
+- **Dove si cercano i file** di un plugin abilitato, in quest'ordine: la cartella dichiarata dal
+  marketplace del progetto (`source` percorso nel repo); poi la cache di Claude Code:
+  `installed_plugins.json` → `installPath` (formato v1 `{id: {…}}` e v2 `{id: [{…}]}`, prima le voci con
+  `projectPath` = questo progetto), altrimenti `cache/<marketplace>/<plugin>/` (o la sua versione più
+  alta, `1.10.0` > `1.9.0`). Formato della cache: quello che Claude Code usa oggi (`~/.claude/plugins/
+  {installed_plugins.json,cache/…}`), **da verificare** su una nuova versione del CLI.
+- **Confinamento**: `Places` = progetto + cache dei plugin, ciascuno un `Confined` (link e `..` che escono
+  non si seguono: un `installPath` con `..`, un link nella cache verso `~/.claude/projects`, una cartella
+  della cache che è un link fuori → plugin «non su questo Mac», niente letto). I percorsi dei file della
+  cache si mostrano come `~/.claude/plugins/…`. Il test `la_scansione_apre_solo_progetto_e_cache_dei_plugin`
+  registra ogni percorso aperto e fallisce se uno sta fuori da progetto e cache o dentro `projects`.
+- **Da dove**: `CORTEX_CLAUDE_PLUGINS_DIR` se impostata (assoluta, senza `..`, e deve chiamarsi
+  `plugins`: non si allarga a `~/.claude` né alla HOME), altrimenti `$HOME/.claude/plugins`; in una prova
+  `CORTEX_SMOKE` la cache si legge solo se sta in `/tmp` (le prove non toccano mai i plugin veri). I test
+  passano sempre la cartella a mano (default: nessuna cache). Un percorso del progetto non comincia mai
+  con il componente `~` (una cartella `~` nel repo che ricalca la cache non si legge al suo posto).
+- **Agenti con lo stesso nome** (es. `code-reviewer` nel repo e in un plugin): la mappa li mostra tutti e
+  due, con un avviso sul secondo; nei giri, nell'inventario di «Leggi con l'AI» e nei badge della lavagna
+  vale il **primo** (il repo prima dei plugin, poi i plugin in ordine di id). Niente namespace
+  `plugin:agente` per ora.
+- **Prova MCP** dei server di un plugin installato: il server si rilegge dalla cache, e solo se sta nella
+  mappa (la prova non avvia un id che la scansione non ha trovato). «Usato da» legge anche gli agenti
+  della cache.
+- **La cache non è osservata**: dopo un'installazione o un aggiornamento fatto con Claude Code, la mappa
+  si aggiorna al prossimo «Rileggi» o cambio di file del progetto. Senza `installed_plugins.json`, fra
+  più versioni nella cache vince la più alta (`1.10.0` > `1.9.0`) o, se non sono numeri (commit), la più
+  recente. Un `installPath` fuori da `~/.claude/plugins` (marketplace «cartella locale») non si legge:
+  il plugin risulta «non su questo Mac».
+- **Pipeline**: `agent_definitions(root, plugins_dir)` prende tutti gli agenti locali della mappa (prima
+  solo `plugin.is_none()`); il motore riceve la cache in `EngineConfig::plugins_dir`. Gli agenti dei
+  plugin non si modificano da Cortex (si modificano nel plugin) e le loro memorie `project`/`local`
+  restano quelle del progetto.
 - **Limiti**: profondità 8, 100.000 voci, 256 KB per file letto; cartelle pesanti saltate
   (le stesse di T4: `.git`, `node_modules`, `target`, `.venv`, `.next`, `Pods`, …; e le cartelle nascoste
   fuori da quelle agentiche). Oltre i limiti: `truncated` e una riga nella mappa.
@@ -1042,6 +1129,15 @@ e confronta i due riassunti.
 `CORTEX_SMOKE=riposo` (T8, anche in Release): come `CORTEX_SMOKE=1`, ma dopo il rapporto l'app resta
 aperta (finestra nascosta) per misurare la RAM; `scripts/misure-t8.sh` la chiude.
 
+`CORTEX_SMOKE=t9` (T9, solo debug; `scripts/smoke-t9.sh`): progetto e HOME finto in `/tmp` con la cache
+dei plugin finta e una trappola in `.claude/projects`. Il WebView apre `note/costi.md` in Live, Lettura e
+Sorgente (tabella vera nelle prime due, `|` nella terza), la mappa (agente del plugin «da marketplace
+bottega · locale», nessun badge «remoto»), «Leggi con l'AI» (proposta valida col Claude finto, inventario
+e nodo con l'origine, nessun «remoto»/«agente mancante»); Rust rifà la scansione dell'app dal disco
+(origine marketplace, luogo locale, l'agente c'è fra quelli che un giro può far partire) e stampa la riga.
+Lo script controlla da fuori: un solo turno del finto, in sola lettura, nella cartella del progetto, con
+l'agente nel prompt e senza il testo della trappola; HOME finto e progetto invariati.
+
 ## Dipendenze oltre lo stack fisso
 
 | Pacchetto | Versione | Perché |
@@ -1116,6 +1212,14 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   Claude finto vero: Fonderia fino al primo HITL e oltre, «Leggi con l'AI»; 1 sul passo di bot via
   `BotRunner`); vitest: 170 (14 sulle pipeline). I 29 test delle pipeline girano in ~2,1 s.
   Smoke T7 ~3,5 s (avvio, worktree, turni).
+
+- **T9**: nessuna dipendenza nuova. `cargo test`: 358 test (7 nuovi in `tests/t9_plugin_locali.rs`:
+  mappa, confinamento con registro dei percorsi, dettaglio e Marketplace, «Leggi con l'AI» + giro col
+  Claude finto, cartella della cache dall'ambiente, cartella `~` del repo, agenti omonimi). vitest:
+  185 + 7 bench (14 nuovi in `src/test/tables.test.tsx`, 1 in `pipelines`, la mappa in `agentic` con
+  origine e luogo). Bench con il campo delle tabelle attivo: tasti nella nota da 2 MB
+  mediana 0,35 ms (massimo 3,8), primo fotogramma 2 MB 7,2 ms; streaming 0,32 ms di media, 206 analisi per
+  206 blocchi. Smoke T9 ~2 s.
 
 - **T8**: nessuna dipendenza nuova. In `Cargo.toml` il profilo Release ha `strip`, `lto` e
   `codegen-units = 1` (senza: `.app` da 18,4 MB). `cargo test`: 351 test (10 sul passaggio, 1 di andata e
@@ -1273,6 +1377,30 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
   carico, `coda_per_progetto_e_un_turno_per_bot`).
+
+## Scostamenti dalla spec T9
+
+- **L'estensione Table di `@lezer/markdown` era già attiva**: `markdownLanguage` di
+  `@codemirror/lang-markdown` include GFM (tabelle comprese). Mancava solo il disegno: ora un widget a
+  blocco in un campo di stato (un ViewPlugin non può sostituire più righe). Le celle passano dal parser
+  della chat (`chat/blocks.ts`), così chat e note leggono le tabelle allo stesso modo.
+- **Restano testo grezzo** (non sono un renderer Markdown, e così restano): Attenzioni, anteprima di
+  SOUL.md/MEMORY.md e versioni di SOUL, specifica della pipeline (`spec.md` nella pagina), messaggi
+  scritti dall'utente in chat. Se un giorno si rendono, si usa `FinishedText`.
+- **Tabelle in note dentro citazioni o elenchi** restano righe di testo in Live/Lettura (il prefisso `>`
+  o il rientro sta su ogni riga). **Chat più tollerante delle note**: in chat una tabella attaccata a un
+  paragrafo sopra (senza riga vuota) o con un numero di colonne diverso fra intestazione e allineamento è
+  ancora una tabella; nelle note decide `@lezer/markdown` (GFM rigido) e lì resta testo. Le celle con
+  HTML si vedono come testo.
+- **Parser tollerante**: le colonne sono quelle dell'intestazione (righe corte allungate, lunghe
+  tagliate), basta una riga di allineamento minima (`-|-`); un `---` senza `|` resta una riga
+  orizzontale e `titolo | x` + `---` un paragrafo.
+- **`Location::Missing`** in più rispetto ai due valori della spec: un plugin abilitato i cui file non
+  ci sono non è né locale né remoto. **Smoke**: modalità `t9` invece di una chat con tabella dal vivo
+  (la tabella si prova nella nota; la chat è coperta dai test vitest, finito e in streaming).
+- **Release**: costruita in `target/release-t9/` perché il bundle in `target/release/` era aperto.
+- La **memoria** di un agente di plugin (`memory: project`) si cerca nel progetto, come per gli altri;
+  `memory: user` resta non letta.
 
 ## Scostamenti dalla spec T8
 

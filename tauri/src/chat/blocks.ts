@@ -1,4 +1,4 @@
-// Testo di un messaggio diviso in blocchi (paragrafi, codice, titoli, elenchi, citazioni).
+// Testo di un messaggio diviso in blocchi (paragrafi, codice, titoli, elenchi, citazioni, tabelle).
 // Durante lo streaming i blocchi già chiusi stanno in cache e non si rianalizzano: a ogni delta si
 // guarda solo il testo dopo l'ultimo blocco chiuso, e la coda aperta si mostra così com'è.
 
@@ -9,6 +9,60 @@ export type Block =
   | { kind: 'list'; ordered: boolean; items: string[] }
   | { kind: 'quote'; text: string }
   | { kind: 'hr' }
+  | { kind: 'table'; align: Align[]; head: string[]; rows: string[][] }
+
+/** Allineamento di una colonna (riga `:---`, `:---:`, `---:`); `null` = quello di default. */
+export type Align = 'left' | 'center' | 'right' | null
+
+/** Le celle di una riga di tabella GFM: `|` iniziale e finale facoltativi, `\|` resta un `|`. */
+export function tableCells(line: string): string[] {
+  let t = line.trim()
+  if (t.startsWith('|')) t = t.slice(1)
+  if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1)
+  const out: string[] = []
+  let cur = ''
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]
+    if (c === '\\' && t[i + 1] === '|') {
+      cur += '|'
+      i++
+    } else if (c === '|') {
+      out.push(cur.trim())
+      cur = ''
+    } else cur += c
+  }
+  out.push(cur.trim())
+  return out
+}
+
+const DELIM_CELL = /^:?-+:?$/
+
+/** La riga di allineamento (`|---|:--:|`): gli allineamenti, o `null` se non lo è. */
+function delimiterRow(line: string): Align[] | null {
+  if (!line.includes('-') || !/^[\s|:-]+$/.test(line)) return null
+  const cells = tableCells(line)
+  if (!cells.every((c) => DELIM_CELL.test(c))) return null
+  // Senza `|` serve almeno una seconda colonna (`--- | ---` sì, `---` no: è una riga).
+  if (!line.includes('|')) return null
+  return cells.map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : null))
+}
+
+/** Una tabella GFM che comincia a `lines[0]` (intestazione, allineamento, righe), o `null`. */
+function table(lines: string[]): Extract<Block, { kind: 'table' }> | null {
+  if (lines.length < 2 || !lines[0].includes('|')) return null
+  const align = delimiterRow(lines[1])
+  if (!align) return null
+  const head = tableCells(lines[0])
+  // Tollerante: le colonne sono quelle dell'intestazione; righe corte si allungano, lunghe si tagliano.
+  const n = head.length
+  const fit = (cells: string[]) => Array.from({ length: n }, (_, i) => cells[i] ?? '')
+  return {
+    kind: 'table',
+    align: Array.from({ length: n }, (_, i) => align[i] ?? null),
+    head,
+    rows: lines.slice(2).filter((l) => l.trim()).map((l) => fit(tableCells(l))),
+  }
+}
 
 /** Contatore delle analisi: il bench verifica che i blocchi chiusi si analizzino una volta sola. */
 export const parserStats = { calls: 0 }
@@ -24,6 +78,8 @@ export function parseBlock(raw: string): Block {
     if (body.length > 0 && FENCE.exec(body[body.length - 1])?.[1] === fence[1]) body.pop()
     return { kind: 'code', lang: fence[2], text: body.join('\n') }
   }
+  const t = table(lines)
+  if (t) return t
   const h = /^(#{1,6})\s+(.*)$/.exec(raw)
   if (h && lines.length === 1) return { kind: 'h', level: h[1].length, text: h[2] }
   if (/^ {0,3}([-*_])( *\1){2,} *$/.test(raw)) return { kind: 'hr' }
@@ -49,6 +105,26 @@ export function parseBlock(raw: string): Block {
     }
   }
   return { kind: 'p', text: raw }
+}
+
+/**
+ * Come `parseBlock`, ma un paragrafo seguito senza riga vuota da una tabella («Ecco:\n| a | b |\n|---|---|»)
+ * diventa due blocchi: il paragrafo e la tabella. Un'analisi sola per blocco di testo.
+ */
+export function parseBlocks(raw: string): Block[] {
+  const lines = raw.split('\n')
+  // Un blocco che comincia già con una tabella è una tabella sola (anche con righe `|---|` in mezzo).
+  if (!FENCE.test(lines[0]) && lines.length > 2 && !table(lines)) {
+    for (let i = 1; i < lines.length - 1; i++) {
+      if (lines[i].includes('|') && delimiterRow(lines[i + 1])) {
+        const t = table(lines.slice(i))
+        if (!t) break
+        const before = parseBlock(lines.slice(0, i).join('\n'))
+        return [before, t]
+      }
+    }
+  }
+  return [parseBlock(raw)]
 }
 
 /** Dove finisce il prossimo blocco chiuso a partire da `pos`: `[inizio, fine, ripresa]` o `null`. */
@@ -102,7 +178,7 @@ export class BlockCache {
       if (!next) break
       const [s, e, resume] = next
       const raw = text.slice(s, e)
-      if (raw.trim()) (added ??= []).push(parseBlock(raw))
+      if (raw.trim()) (added ??= []).push(...parseBlocks(raw))
       this.end = resume
     }
     if (added) this.blocks = [...this.blocks, ...added]
@@ -114,7 +190,7 @@ export class BlockCache {
 export function parseAll(text: string): Block[] {
   const c = new BlockCache()
   const { closed, tail } = c.update(text)
-  return tail.trim() ? [...closed, parseBlock(tail)] : closed
+  return tail.trim() ? [...closed, ...parseBlocks(tail)] : closed
 }
 
 export type Inline = { kind: 'text' | 'code' | 'bold' | 'em'; text: string }

@@ -396,3 +396,43 @@ label.border, .border:has(> textarea, > input, > div > textarea) { border-width:
 .md :is(h1, h2, h3) {
   font-family: var(--display-font);
 }
+
+/* ---------- Tabelle GFM (T9): chat e note in Live/Lettura, stesso aspetto in ogni tema ---------- */
+.md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.md-table table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 0.94em;
+  line-height: 1.45;
+}
+.md-table :is(th, td) {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.md-table :is(th, td) + :is(th, td) {
+  border-left: 1px solid var(--line);
+}
+.md-table th {
+  font-weight: 600;
+  background: var(--hover);
+}
+.md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.md-table tbody tr:nth-child(even) td {
+  background: color-mix(in oklab, var(--hover) 45%, transparent);
+}
+.md-table code {
+  font-family: var(--mono-font);
+  font-size: 0.9em;
+  background: var(--hover);
+  border-radius: 4px;
+  padding: 0 3px;
+}

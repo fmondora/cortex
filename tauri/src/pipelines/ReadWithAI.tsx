@@ -13,6 +13,7 @@ import { ConfirmButton } from '../shell/ConfirmButton'
 import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
 import { Board } from './PipelinePane'
 import { agentsIn, nodeName, orderOf, withoutNode, withStep } from './layout'
+import { marketOf, originTag } from '../agentic/origin'
 
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
 const mono = 'font-mono text-[11.5px] text-muted'
@@ -108,6 +109,11 @@ export function ReadWithAI({ place }: { place: Project }) {
                           <span className="font-mono text-[13.5px] font-medium">{x.name}</span>
                         )}
                         <span className="ml-2 rounded-full bg-hover px-1.5 py-px text-[11px] text-muted">{x.kind}</span>
+                        {x.kind === 'agent' && (
+                          <span data-testid="origin-badge" className="ml-1 rounded-full bg-hover px-1.5 py-px text-[11px] text-muted">
+                            {originTag(x.origin, x.location, marketOf(x.plugin))}
+                          </span>
+                        )}
                         <p className={`truncate ${mono} text-[11px]`}>{x.plugin ? `plugin ${x.plugin}` : x.path}</p>
                         <p className="mt-1.5 line-clamp-3 text-[12.5px] leading-5">{x.description || '—'}</p>
                         {x.tools.length > 0 && <p className={`mt-1 truncate ${mono}`}>{x.tools.join(', ')}</p>}
@@ -197,7 +203,12 @@ export function ReadWithAI({ place }: { place: Project }) {
                     {draft.nodes.filter((n) => n.kind === 'gate').length} cancelli · {draft.edges.filter((e) => e.kind === 'challenge').length} sfide
                   </p>
                   <div className="mt-3">
-                    <Board p={draft} states={{}} agents={r.proposal.inventory.filter((x) => x.kind === 'agent').map((x) => x.id)} />
+                    <Board
+                      p={draft}
+                      states={{}}
+                      agents={r.proposal.inventory.filter((x) => x.kind === 'agent').map((x) => x.id)}
+                      origins={Object.fromEntries(r.proposal.inventory.filter((x) => x.kind === 'agent' && (x.origin !== 'repo' || x.location !== 'local')).map((x) => [x.id, originTag(x.origin, x.location, marketOf(x.plugin))]))}
+                    />
                   </div>
                   {r.issues.length > 0 ? (
                     <div role="alert" data-testid="proposal-issues" className="mt-3 rounded-2xl border border-[var(--del-fg)] bg-[var(--del-bg)] px-3 py-2 text-[13px] text-[var(--del-fg)]">

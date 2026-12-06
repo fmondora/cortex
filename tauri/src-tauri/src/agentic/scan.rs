@@ -13,15 +13,19 @@
 //! - Server MCP: `.mcp.json`, `.cursor/mcp.json`, `.qwen/settings.json`, `.gemini/settings.json`
 //!   (`mcpServers`), `.codex/config.toml` (`[mcp_servers.x]`). Stato sempre «non provato».
 //! - Plugin e marketplace: vedi [`super::plugins`]. Pipeline: `.cortex/pipelines/*/pipeline.json`.
+//!
+//! Fuori dalla cartella si legge **solo** la cache dei plugin di Claude Code
+//! (`ScanOptions::plugins_dir`, di solito `$HOME/.claude/plugins`), e solo per i plugin abilitati
+//! nel progetto (T9). Mai `~/.claude/projects` né altri file dell'utente.
 
-use super::confined::{join, Confined};
+use super::confined::{join, Places};
 use super::frontmatter::{self, Frontmatter};
 use super::plugins;
 use super::*;
 use crate::error::CortexResult;
 use crate::files::scanner::EXCLUDED;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -33,6 +37,9 @@ pub struct ScanOptions {
     /// Byte letti al massimo per file.
     pub max_file: usize,
     pub bot: bool,
+    /// La cache dei plugin di Claude Code (`$HOME/.claude/plugins`). `None` = non si legge (default:
+    /// i test non toccano mai la vera; l'app la imposta con [`app_plugins_dir`]).
+    pub plugins_dir: Option<PathBuf>,
 }
 
 impl Default for ScanOptions {
@@ -42,8 +49,52 @@ impl Default for ScanOptions {
             max_entries: 100_000,
             max_file: 256 * 1024,
             bot: false,
+            plugins_dir: None,
         }
     }
+}
+
+impl ScanOptions {
+    /// Le opzioni dell'app: con la cache dei plugin di [`app_plugins_dir`].
+    pub fn for_app(bot: bool) -> Self {
+        ScanOptions {
+            bot,
+            plugins_dir: app_plugins_dir(),
+            ..ScanOptions::default()
+        }
+    }
+}
+
+/// La cache dei plugin di Claude Code che l'app legge: `CORTEX_CLAUDE_PLUGINS_DIR` se impostata,
+/// altrimenti `$HOME/.claude/plugins`. In una prova `CORTEX_SMOKE` la cache si legge solo se sta in
+/// `/tmp` (HOME finto): una prova non tocca mai i plugin veri.
+pub fn app_plugins_dir() -> Option<PathBuf> {
+    plugins_dir_from(
+        std::env::var_os("CORTEX_CLAUDE_PLUGINS_DIR"),
+        std::env::var_os("HOME"),
+        std::env::var_os("CORTEX_SMOKE").is_some_and(|s| !s.is_empty()),
+    )
+}
+
+/// La regola di [`app_plugins_dir`], senza leggere l'ambiente (per i test). La variabile deve
+/// indicare una cartella che si chiama `plugins` (mai `~/.claude` intera né la HOME: niente
+/// `projects` dentro), senza `..`.
+pub fn plugins_dir_from(
+    var: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+    smoke: bool,
+) -> Option<PathBuf> {
+    let dir = match var.filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d),
+        None => PathBuf::from(home.filter(|h| !h.is_empty())?).join(".claude/plugins"),
+    };
+    let ok_name = dir.file_name().is_some_and(|n| n == "plugins")
+        && dir.is_absolute()
+        && !dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir));
+    let in_tmp = dir.starts_with("/tmp") || dir.starts_with("/private/tmp");
+    (ok_name && (!smoke || in_tmp)).then_some(dir)
 }
 
 /// Le istruzioni riconosciute per nome, a qualunque profondità.
@@ -82,7 +133,7 @@ const MCP_FILES: &[(&str, Platform)] = &[
 
 /// Il raccoglitore di una scansione.
 pub(crate) struct Ctx<'a> {
-    pub c: &'a Confined,
+    pub c: &'a Places,
     pub opts: &'a ScanOptions,
     pub warnings: Vec<ScanWarning>,
     pub truncated: bool,
@@ -90,7 +141,7 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(c: &'a Confined, opts: &'a ScanOptions) -> Self {
+    pub fn new(c: &'a Places, opts: &'a ScanOptions) -> Self {
         Ctx {
             c,
             opts,
@@ -176,11 +227,12 @@ fn stem(name: &str) -> &str {
 }
 
 pub fn scan(root: &Path, place_id: &str, opts: &ScanOptions) -> CortexResult<AgenticMap> {
-    let c = Confined::new(root)?;
+    let c = Places::open(root, opts.plugins_dir.as_deref())?;
     Ok(scan_with(&c, place_id, opts))
 }
 
-pub fn scan_with(c: &Confined, place_id: &str, opts: &ScanOptions) -> AgenticMap {
+/// La scansione su un progetto già confinato (e, se c'è, la cache dei plugin in `c.plugins`).
+pub fn scan_with(c: &Places, place_id: &str, opts: &ScanOptions) -> AgenticMap {
     let t0 = Instant::now();
     let mut ctx = Ctx::new(c, opts);
     let instructions = instructions(&mut ctx);
@@ -220,16 +272,13 @@ pub fn scan_with(c: &Confined, place_id: &str, opts: &ScanOptions) -> AgenticMap
         mcp.extend(codex_mcp(&text, ".codex/config.toml"));
     }
 
-    // Plugin: quelli abilitati nel progetto, con il contenuto se sta nel repo.
+    // Plugin: quelli abilitati nel progetto, con il contenuto se i file sono su questo Mac (nel
+    // repo o nella cache dei plugin di Claude Code).
     let settings = plugins::read_settings(&mut ctx);
     let market = plugins::read_marketplace(&mut ctx);
-    let plugin_refs = plugins::plugin_refs(&settings, market.as_ref());
-    for p in plugin_refs.iter().filter(|p| p.enabled && p.local) {
-        if let Some(dir) = market
-            .as_ref()
-            .and_then(|m| m.plugins.iter().find(|x| x.name == p.name))
-            .and_then(|x| x.local_dir.clone())
-        {
+    let plugin_refs = plugins::plugin_refs(&mut ctx, &settings, market.as_ref());
+    for p in plugin_refs.iter().filter(|p| p.enabled) {
+        if let Some(dir) = p.dir.clone() {
             let found = plugins::contents(&mut ctx, &dir, &p.id);
             agents.extend(found.agents);
             commands.extend(found.commands);
@@ -237,6 +286,28 @@ pub fn scan_with(c: &Confined, place_id: &str, opts: &ScanOptions) -> AgenticMap
             hooks.extend(found.hooks);
             mcp.extend(found.mcp);
         }
+    }
+
+    // Due agenti con lo stesso nome: nei giri e nell'inventario vale il primo (il repo prima dei
+    // plugin), come in `pipeline::run::agent_definitions`. Si dice sull'altro.
+    let mut seen: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    let mut shadowed = vec![];
+    for a in &agents {
+        match seen.get(a.name.as_str()) {
+            Some(first) => shadowed.push((
+                a.path.clone(),
+                format!(
+                    "Un altro agente si chiama «{}» ({first}): nelle pipeline e in «Leggi con l'AI» vale quello.",
+                    a.name
+                ),
+            )),
+            None => {
+                seen.insert(&a.name, &a.path);
+            }
+        }
+    }
+    for (path, msg) in shadowed {
+        ctx.warn(&path, msg);
     }
 
     let pipelines = pipelines(&mut ctx);
@@ -404,6 +475,13 @@ pub fn agent_from_text(
             .or_else(|| fm.text("approval_policy")),
         memory: fm.text("memory"),
         plugin: plugin.map(str::to_string),
+        // Dal repo o dalla cache dei plugin di Claude Code: in tutti e due i casi gira qui.
+        origin: if rel.starts_with(super::confined::PLUGINS_PREFIX) {
+            Origin::Marketplace
+        } else {
+            Origin::Repo
+        },
+        location: Location::Local,
         to_verify,
         warnings,
     }

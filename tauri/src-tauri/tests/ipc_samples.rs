@@ -244,7 +244,31 @@ fn bot_samples() {
 #[test]
 fn mappa_agentica() {
     let m: AgenticMap = round_trip("agentic-map.json");
-    assert_eq!(m.agents.len(), 4);
+    assert_eq!(m.agents.len(), 5);
+    // T9: origine e luogo distinti; un plugin da marketplace nella cache è locale.
+    {
+        use cortex_tauri_lib::agentic::{Location, Origin};
+        let rev = m
+            .agents
+            .iter()
+            .find(|a| a.name == "revisore-sicurezza")
+            .unwrap();
+        assert_eq!(
+            (rev.origin, rev.location),
+            (Origin::Marketplace, Location::Local)
+        );
+        let p = m
+            .plugins
+            .iter()
+            .find(|p| p.id == "revisori@bottega")
+            .unwrap();
+        assert_eq!(
+            (p.origin, p.location),
+            (Origin::Marketplace, Location::Local)
+        );
+        let r = m.plugins.iter().find(|p| p.id == "remoto@altrove").unwrap();
+        assert_eq!(r.location, Location::Missing);
+    }
     assert!(m.agents.iter().any(|a| a.to_verify));
     assert!(m.agents.iter().any(|a| a.plugin.is_some()));
     assert!(!m.mcp.is_empty() && !m.warnings.is_empty());

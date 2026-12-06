@@ -78,6 +78,34 @@ export const BlockView = memo(function BlockView({ block }: { block: Block }) {
       )
     case 'hr':
       return <hr className="my-3 border-line" />
+    case 'table':
+      // Celle solo come testo con la formattazione in linea: niente HTML dell'utente nel DOM.
+      return (
+        <div className="md-table my-2" data-testid="md-table">
+          <table>
+            <thead>
+              <tr>
+                {block.head.map((c, i) => (
+                  <th key={i} style={block.align[i] ? { textAlign: block.align[i] ?? undefined } : undefined}>
+                    <Inline text={c} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((r, j) => (
+                <tr key={j}>
+                  {r.map((c, i) => (
+                    <td key={i} style={block.align[i] ? { textAlign: block.align[i] ?? undefined } : undefined}>
+                      <Inline text={c} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
     case 'p':
       return (
         <p className="my-1.5 whitespace-pre-wrap">

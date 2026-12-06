@@ -1,7 +1,8 @@
 //! Lettura **confinata** alla cartella del progetto (o del bot): ogni file e ogni cartella passa da
 //! qui, e qui si controlla che il percorso reale stia dentro la root reale. I link simbolici si
 //! guardano prima **senza seguirli** (`read_link`, confronto sul testo): un link che porta fuori non
-//! si apre e nemmeno si interroga. Mai `~/.claude/` né altri file dell'utente (*default* di v1).
+//! si apre e nemmeno si interroga. Fuori dal progetto si legge solo la cache dei plugin di Claude Code
+//! ([`Places`], T9), confinata allo stesso modo; mai `~/.claude/projects` né altri file dell'utente.
 //!
 //! Per i test c'è un registro di ogni percorso aperto (`opened`): il criterio 2 di T6 controlla che
 //! contenga solo percorsi dentro la root.
@@ -216,5 +217,109 @@ pub fn join(dir: &str, name: &str) -> String {
         name.to_string()
     } else {
         format!("{dir}/{name}")
+    }
+}
+
+/// Il prefisso con cui la mappa mostra i file della cache dei plugin di Claude Code (T9): un
+/// percorso che comincia così non è del progetto, si legge da [`Places::plugins`].
+pub const PLUGINS_PREFIX: &str = "~/.claude/plugins/";
+
+/// I due posti che la scansione può leggere: la cartella del progetto e, se c'è, **solo** la cache
+/// dei plugin di Claude Code (`$HOME/.claude/plugins`). Ciascuno confinato per conto suo: un link o
+/// un `..` che esce dall'uno non entra nell'altro (né in `~/.claude/projects`, né altrove).
+#[derive(Clone)]
+pub struct Places {
+    pub project: Confined,
+    pub plugins: Option<Confined>,
+}
+
+impl Places {
+    pub fn new(project: Confined, plugins: Option<Confined>) -> Self {
+        Places { project, plugins }
+    }
+
+    /// Solo il progetto (nessuna cache dei plugin).
+    pub fn project(project: Confined) -> Self {
+        Places {
+            project,
+            plugins: None,
+        }
+    }
+
+    /// Il progetto più la cache dei plugin, se `plugins_dir` è una cartella.
+    pub fn open(root: &Path, plugins_dir: Option<&Path>) -> CortexResult<Self> {
+        Ok(Places {
+            project: Confined::new(root)?,
+            plugins: plugins_dir.and_then(|d| Confined::new(d).ok()),
+        })
+    }
+
+    /// Il confinamento giusto per `rel` e il percorso dentro di esso. Un percorso del progetto non
+    /// comincia mai con il componente `~`: così un `~/.claude/plugins/…` della mappa non si può
+    /// reinterpretare come una cartella `~` del repo (né il contrario).
+    fn pick<'a>(&self, rel: &'a str) -> Option<(&Confined, &'a str)> {
+        match rel.strip_prefix(PLUGINS_PREFIX) {
+            Some(inner) => self.plugins.as_ref().map(|c| (c, inner)),
+            None if rel == PLUGINS_PREFIX.trim_end_matches('/') => {
+                self.plugins.as_ref().map(|c| (c, ""))
+            }
+            None if rel.trim_start_matches('/').split('/').next() == Some("~") => None,
+            None => Some((&self.project, rel)),
+        }
+    }
+
+    pub fn root(&self) -> &Path {
+        self.project.root()
+    }
+
+    pub fn resolve(&self, rel: &str) -> Option<PathBuf> {
+        let (c, r) = self.pick(rel)?;
+        c.resolve(r)
+    }
+
+    pub fn is_dir(&self, rel: &str) -> bool {
+        self.pick(rel).is_some_and(|(c, r)| c.is_dir(r))
+    }
+
+    pub fn is_file(&self, rel: &str) -> bool {
+        self.pick(rel).is_some_and(|(c, r)| c.is_file(r))
+    }
+
+    pub fn read_text(&self, rel: &str, limit: usize) -> Option<String> {
+        let (c, r) = self.pick(rel)?;
+        c.read_text(r, limit)
+    }
+
+    pub fn size(&self, rel: &str) -> Option<u64> {
+        let (c, r) = self.pick(rel)?;
+        c.size(r)
+    }
+
+    pub fn read_dir(&self, rel: &str) -> Vec<DirEntry> {
+        match self.pick(rel) {
+            Some((c, r)) => c.read_dir(r),
+            None => vec![],
+        }
+    }
+
+    /// Un percorso assoluto dentro la cache dei plugin → il suo percorso da mostrare
+    /// (`~/.claude/plugins/…`), se ci sta dentro sul testo (senza `..`).
+    pub fn plugins_rel(&self, abs: &Path) -> Option<String> {
+        let c = self.plugins.as_ref()?;
+        if abs.components().any(|x| matches!(x, Component::ParentDir)) {
+            return None;
+        }
+        let inner = abs
+            .strip_prefix(c.root())
+            .or_else(|_| abs.strip_prefix(c.real_root()))
+            .ok()?;
+        let parts: Vec<String> = inner
+            .components()
+            .map(|x| match x {
+                Component::Normal(s) => s.to_str().map(str::to_string),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(format!("{PLUGINS_PREFIX}{}", parts.join("/")))
     }
 }

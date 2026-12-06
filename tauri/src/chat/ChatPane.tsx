@@ -1,10 +1,11 @@
 // Il riquadro della chat di progetto: intestazione minima, messaggi, «bloccato?», piè, compositore.
 
 import { useEffect, useMemo, useState } from 'react'
-import { FolderX, Plus } from 'lucide-react'
-import type { ChatMode, ChatWorkspace, LockOwner, Project, Suggestion } from '../ipc/types'
+import { FolderX, Plus, SquareTerminal } from 'lucide-react'
+import type { ChatMode, ChatWorkspace, FolderCheck, LockOwner, Project, Suggestion } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useChats } from '../state/chats'
+import { useWork } from '../state/work'
 import { useFiles } from '../state/files'
 import { openBeside } from '../files/FilesPane'
 import { fileIndex } from '../files/tree'
@@ -34,6 +35,56 @@ function StalledBar({ seconds, onWait, onStop }: { seconds: number; onWait(): vo
   )
 }
 
+/** T10a: la chat è aperta in un terminale vivo; il compositore resta spento finché non torna. */
+export function OpenInTerminalBar({ onGo, onReturn }: { onGo(): void; onReturn(): void }) {
+  return (
+    <div className="mx-auto mb-2 flex w-full max-w-[var(--read)] items-center gap-3 px-6 text-[13px]" data-testid="open-in-terminal">
+      <span className="flex flex-1 items-center gap-1.5 text-muted">
+        <SquareTerminal className="size-3.5" aria-hidden />
+        {L.openInTerminal}
+      </span>
+      <button type="button" onClick={onGo} className="rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover">
+        {L.goToTerminal}
+      </button>
+      <button type="button" onClick={onReturn} className="rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg hover:opacity-85">
+        {L.returnToChat}
+      </button>
+    </div>
+  )
+}
+
+/** T10a: chat in Modifica con la cartella occupata. Prima la nuova Sessione, poi la sola lettura;
+ *  niente opzione per scrivere senza lock (la chat passa dal runner di Cortex). */
+export function FolderBusyRow({ owner, check, onNewSession, onReadOnly }: { owner: LockOwner; check: FolderCheck | null; onNewSession(): void; onReadOnly(): void }) {
+  const noGit = check?.repository === false
+  const dirty = check?.dirtyFiles ?? 0
+  return (
+    <div className="mx-auto mb-2 w-full max-w-[var(--read)] px-6 text-[12.5px]" data-testid="chat-folder-busy">
+      <div className="rounded-xl border border-line bg-bubble px-3 py-2">
+        <p>
+          La cartella è occupata dalla {owner.kind} «{owner.title}»: in Modifica Claude non può scriverci.
+        </p>
+        {!noGit && dirty > 0 && (
+          <p className="mt-1 text-muted" data-testid="dirty-files">
+            {dirty === 1 ? '1 file modificato non è nella nuova Sessione' : `${dirty} file modificati non sono nella nuova Sessione`} (la Sessione nasce dall'ultimo commit).
+          </p>
+        )}
+        {noGit && <p className="mt-1 text-muted">Il progetto non è un repository git: niente Sessione, perché una Sessione è un worktree git.</p>}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {!noGit && (
+            <button type="button" autoFocus onClick={onNewSession} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
+              {L.useNewSession}
+            </button>
+          )}
+          <button type="button" autoFocus={noGit} onClick={onReadOnly} className="rounded-full border border-line px-3 py-0.5 hover:bg-hover">
+            {L.readOnlyTurn}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ChatPane({ project }: { project: Project }) {
   const pid = project.id
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
@@ -50,6 +101,10 @@ export function ChatPane({ project }: { project: Project }) {
   const [workspaces, setWorkspaces] = useState<ChatWorkspace[]>([{}])
   const [sentAt, setSentAt] = useState(0)
   const [heldBy, setHeldBy] = useState<LockOwner | null>(null)
+  const [check, setCheck] = useState<FolderCheck | null>(null)
+  /** «Questo turno in sola lettura» scelto per questo proprietario della cartella. */
+  const [readOnlyFor, setReadOnlyFor] = useState<string | null>(null)
+  const liveTerminal = useChats((s) => (chatId ? (s.indexes[pid]?.chats.find((c) => c.id === chatId)?.liveTerminalId ?? null) : null))
 
   useEffect(() => {
     if (api) void useChats.getState().openLatest(pid)
@@ -72,6 +127,23 @@ export function ChatPane({ project }: { project: Project }) {
       live = false
     }
   }, [api, editing, workPath, chatId, lockVersion])
+
+  // Cartella occupata: c'è un repository? Quanti file modificati restano fuori dalla Sessione?
+  useEffect(() => {
+    const ws = chatId ? useChats.getState().convs[chatId]?.workspace : undefined
+    if (!api || !heldBy || !ws) {
+      setCheck(null)
+      return
+    }
+    let live = true
+    api.folderCheck(pid, ws).then(
+      (c) => live && setCheck(c),
+      () => live && setCheck(null),
+    )
+    return () => {
+      live = false
+    }
+  }, [api, heldBy, pid, chatId, workPath])
 
   const mainFolder = !conv?.workspace.sessionID
   const actions = useMemo<MessageActions>(
@@ -96,9 +168,10 @@ export function ChatPane({ project }: { project: Project }) {
     return { has: (p) => idx.has(p), open: (p) => openBeside(pid, p) }
   }, [tree, pid])
 
-  const items = useMemo(() => (conv ? toItems(conv.messages) : []), [conv])
+  const items = useMemo(() => (conv ? toItems(conv.messages, conv.terminalSpans) : []), [conv])
   const lastMsg = conv?.messages[conv.messages.length - 1]
-  const version = `${conv?.messages.length ?? 0}:${lastMsg?.id ?? ''}:${lastMsg?.text.length ?? 0}:${lastMsg?.status ?? ''}`
+  const spans = conv?.terminalSpans ?? []
+  const version = `${conv?.messages.length ?? 0}:${lastMsg?.id ?? ''}:${lastMsg?.text.length ?? 0}:${lastMsg?.status ?? ''}:${spans.length}:${spans[spans.length - 1]?.endedAt ?? ''}`
 
   const running = !!turn
   const lockedBy = turn?.lockedBy ?? heldBy
@@ -106,8 +179,23 @@ export function ChatPane({ project }: { project: Project }) {
   if (!writable) disabledReason = 'Sola lettura: puoi leggere la chat, non inviare.'
   else if (project.missing) disabledReason = 'La cartella del progetto non c’è più: invio non disponibile.'
   else if (conv?.workspaceLost) disabledReason = 'Invio bloccato: la Sessione di questa chat non c’è più.'
+  else if (liveTerminal) disabledReason = 'Aperta nel terminale: scrivi lì, o torna alla chat.'
 
   const newChat = () => void store.newChat(pid)
+  const continueInTerminal = () => chatId && conv && useWork.getState().continueInTerminal(pid, chatId, conv.workspace)
+  const goToTerminal = () => liveTerminal && useWork.getState().selectTerminal(pid, liveTerminal)
+  const returnToChat = () => chatId && void useWork.getState().returnToChat(pid, chatId)
+  const useNewSession = async () => {
+    if (!api || !chatId) return
+    try {
+      const summary = await api.chatToNewSession(pid, chatId)
+      await store.loadIndex(pid)
+      await store.openChat(pid, summary.id)
+    } catch (e) {
+      useChats.setState({ errors: { ...useChats.getState().errors, [chatId]: (e as { message?: string })?.message ?? String(e) } })
+    }
+  }
+  const showBusyRow = !!heldBy && editing && !running && !liveTerminal && readOnlyFor !== heldBy.id
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -158,6 +246,8 @@ export function ChatPane({ project }: { project: Project }) {
             <MessageList key={chatId} items={items} version={version} busy={running} actions={actions} sentAt={sentAt} />
           </FileLinksContext.Provider>
           {turn?.stalled != null && <StalledBar seconds={turn.stalled} onWait={() => store.continueWaiting(chatId)} onStop={() => store.stop(chatId)} />}
+          {liveTerminal && <OpenInTerminalBar onGo={goToTerminal} onReturn={returnToChat} />}
+          {showBusyRow && heldBy && <FolderBusyRow owner={heldBy} check={check} onNewSession={() => void useNewSession()} onReadOnly={() => setReadOnlyFor(heldBy.id)} />}
           {error && (
             <p role="alert" className="mx-auto mb-1.5 w-full max-w-[var(--read)] px-6 text-[12.5px] text-fg">
               {error}
@@ -172,7 +262,7 @@ export function ChatPane({ project }: { project: Project }) {
             conv={conv}
             projectName={project.name}
             lockedBy={lockedBy}
-            disabled={running || !writable}
+            disabled={running || !writable || !!liveTerminal}
             workspaces={workspaces}
             onOpenMenu={() => api?.listWorkspaces(pid).then(setWorkspaces, () => setWorkspaces([{}]))}
             onMode={async (mode: ChatMode, confirm: boolean) => {
@@ -180,6 +270,7 @@ export function ChatPane({ project }: { project: Project }) {
               return err?.kind === 'conflict'
             }}
             onWorkspace={(ws) => void store.setWorkspace(pid, chatId, ws)}
+            onContinueInTerminal={writable && !project.missing ? continueInTerminal : undefined}
           />
           )}
           <Composer

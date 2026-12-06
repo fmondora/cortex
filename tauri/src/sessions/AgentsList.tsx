@@ -5,7 +5,7 @@ import { useEffect } from 'react'
 import { GitBranch, Plus, SquareTerminal } from 'lucide-react'
 import type { Project, SessionView, TerminalInfo } from '../ipc/types'
 import { useApp } from '../state/store'
-import { useWork } from '../state/work'
+import { pausedLabel, terminalLabel, useWork } from '../state/work'
 import { StatusBadge } from './SessionPane'
 import { AgenticSide } from '../agentic/AgenticSide'
 import { heading } from '../bots/BotSidebar'
@@ -19,13 +19,20 @@ function Heading({ children }: { children: string }) {
 }
 
 function TerminalRow({ t, onOpen }: { t: TerminalInfo; onOpen(): void }) {
+  const paused = pausedLabel(t)
   return (
-    <li>
-      <button type="button" onClick={onOpen} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-hover">
+    <li className="flex items-center">
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-hover" data-paused={paused ? t.terminal.stopReason : undefined}>
         <SquareTerminal className="size-3.5 shrink-0 text-muted" aria-hidden />
         <span className="min-w-0 flex-1 truncate">{t.terminal.title}</span>
-        <span className="shrink-0 text-[11.5px] text-muted">{t.label}</span>
+        <span className="shrink-0 text-[11.5px] text-muted">{terminalLabel(t)}</span>
       </button>
+      {/* T10a: in pausa, Riapri porta al terminale (che riprende con --resume). */}
+      {paused && (
+        <button type="button" onClick={onOpen} className="ml-1 shrink-0 rounded-full border border-line px-2 py-0.5 text-[11.5px] text-muted hover:text-fg">
+          Riapri
+        </button>
+      )}
     </li>
   )
 }

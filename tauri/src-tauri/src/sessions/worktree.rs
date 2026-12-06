@@ -175,6 +175,16 @@ pub fn is_dirty(git: &Git, dir: &Path, include_untracked: bool) -> Result<bool, 
     Ok(!git.check(&args, dir)?.stdout.trim().is_empty())
 }
 
+/// T10a: quanti file hanno modifiche non committate (non tracciati compresi).
+pub fn dirty_count(git: &Git, dir: &Path) -> Result<usize, String> {
+    Ok(git
+        .check(&["status", "--porcelain"], dir)?
+        .stdout
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .count())
+}
+
 pub fn parse_worktree_list(output: &str) -> std::collections::HashSet<String> {
     output
         .lines()

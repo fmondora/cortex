@@ -1,0 +1,10 @@
+{
+  "path": "/tmp/x y/alfa",
+  "owner": {
+    "kind": "chat",
+    "id": "9A0FE1A5-D22C-4668-A3B0-01B1EA5E4EA4",
+    "title": "elenca i file"
+  },
+  "repository": true,
+  "dirtyFiles": 3
+}

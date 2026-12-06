@@ -13,6 +13,8 @@ pub mod bot_commands;
 pub mod bot_host;
 pub mod bots;
 pub mod chat;
+pub mod chat_terminal;
+pub mod claude_session;
 pub mod data_dir;
 pub mod error;
 pub mod files;
@@ -111,6 +113,8 @@ pub struct AppState {
     pub bots: Arc<bots::BotsService>,
     /// Pipeline di cooperazione agentica (T7).
     pub pipelines: Arc<pipeline::PipelineService>,
+    /// T10a: chat e terminale sulla stessa sessione di Claude.
+    pub chat_terminals: Arc<chat_terminal::ChatTerminals>,
 }
 
 /// In uscita il WebView salva le note modificate (`flushAll`) prima che la finestra sparisca: Rust
@@ -732,7 +736,126 @@ fn set_terminal_settings(
     settings: TerminalSettings,
     state: State<'_, AppState>,
 ) -> CortexResult<TerminalSettings> {
-    state.terminals.update_settings(settings)
+    let s = state.terminals.update_settings(settings)?;
+    state.terminals.wake_idle();
+    Ok(s)
+}
+
+/* ---------- T10a: chat e terminale, cartella occupata ---------- */
+
+/// «Continua nel terminale»: terminale Claude legato alla chat, stessa sessione.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn continue_in_terminal(
+    project_id: String,
+    chat_id: String,
+    cols: u16,
+    rows: u16,
+    force: Option<bool>,
+    on_data: Channel<InvokeResponseBody>,
+    state: State<'_, AppState>,
+) -> CortexResult<TerminalInfo> {
+    let p = state.project(&project_id)?;
+    let ct = Arc::clone(&state.chat_terminals);
+    blocking(move || {
+        ct.continue_in_terminal(
+            &p,
+            &chat_id,
+            cols,
+            rows,
+            force.unwrap_or(false),
+            bytes_sink(on_data),
+        )
+    })
+    .await
+}
+
+/// «Torna alla chat»: chiude con garbo il terminale legato e libera la sessione.
+#[tauri::command]
+async fn return_to_chat(chat_id: String, state: State<'_, AppState>) -> CortexResult<()> {
+    let ct = Arc::clone(&state.chat_terminals);
+    blocking(move || ct.return_to_chat(&chat_id)).await
+}
+
+#[tauri::command]
+fn claude_session_owner(
+    claude_session_id: String,
+    state: State<'_, AppState>,
+) -> Option<claude_session::SessionOwner> {
+    state.chat_terminals.owner(&claude_session_id)
+}
+
+/// Una Sessione «vuota» come cartella di lavoro (cartella occupata).
+#[tauri::command]
+async fn create_workspace_session(
+    project_id: String,
+    title: String,
+    state: State<'_, AppState>,
+) -> CortexResult<SessionView> {
+    let p = state.project_full(&project_id)?;
+    let store = Arc::clone(&state.sessions);
+    blocking(move || store.create_workspace_session(&p.id, &p.name, &p.root_path, &title)).await
+}
+
+/// Com'è la cartella di lavoro: chi la tiene, se è un repository, quanti file modificati.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderCheck {
+    pub path: String,
+    pub owner: Option<LockOwner>,
+    pub repository: bool,
+    pub dirty_files: u32,
+}
+
+#[tauri::command]
+async fn folder_check(
+    project_id: String,
+    workspace: Option<ChatWorkspace>,
+    state: State<'_, AppState>,
+) -> CortexResult<FolderCheck> {
+    let p = state.project(&project_id)?;
+    let store = Arc::clone(&state.sessions);
+    let lock = Arc::clone(&state.chats.lock);
+    blocking(move || {
+        let ws = workspace.unwrap_or_default();
+        let path = match (&ws.session_id, &ws.path) {
+            (Some(_), Some(path)) => path.clone(),
+            _ => p.root_path.clone(),
+        };
+        let dirty = store.dirty_files(&path);
+        Ok(FolderCheck {
+            owner: lock.holder(&path),
+            repository: dirty.is_some(),
+            dirty_files: dirty.unwrap_or(0) as u32,
+            path,
+        })
+    })
+    .await
+}
+
+/// «Usa una nuova Sessione» per una chat: crea la Sessione e ci porta la chat (o una sua copia
+/// con il riassunto, secondo il passo zero). Restituisce la chat in cui scrivere.
+#[tauri::command]
+async fn chat_to_new_session(
+    project_id: String,
+    chat_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<ChatSummary> {
+    let p = state.project_full(&project_id)?;
+    let store = Arc::clone(&state.sessions);
+    let chats = Arc::clone(&state.chats);
+    let across = state.chat_terminals.compat().resume_across_worktrees;
+    blocking(move || {
+        let c = chats.open(&p.id, &chat_id)?;
+        let v = store.create_workspace_session(&p.id, &p.name, &p.root_path, &c.title)?;
+        let ws = ChatWorkspace {
+            session_id: Some(v.session.id.clone()),
+            path: Some(v.session.worktree_path.clone()),
+            title: Some(v.session.title.clone()),
+        };
+        chats.move_to_session(&p.id, &chat_id, ws, across)
+    })
+    .await
 }
 
 /* ---------- Sessioni (T2) ---------- */
@@ -881,6 +1004,8 @@ fn set_focus(focus: Focus, state: State<'_, AppState>) {
     if let Some(t) = terminal {
         state.terminals.shown(&t);
     }
+    // T10a: il fuoco cambia chi può andare in pausa.
+    state.terminals.wake_idle();
 }
 
 /* ---------- Impostazioni complete e temi (T3) ---------- */
@@ -1809,6 +1934,104 @@ fn smoke_t9_report(
     app.exit(if ok { 0 } else { 1 });
 }
 
+/// T10a: dopo chat, «ciao», Continua nel terminale, riga nel PTY, Torna alla chat e secondo
+/// turno, rilegge la chat **dal disco** e il log del Claude finto.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_chat_terminal_report(
+    project_id: String,
+    chat_id: String,
+    error: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("chat-terminal")
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    let archive = chat::archive::Archive::new(&state.data().path);
+    let (pid, cid) = (project_id.to_uppercase(), chat_id.to_uppercase());
+    let terminals = Arc::clone(&state.terminals);
+    let chats = Arc::clone(&state.chats);
+    let line = blocking(move || {
+        // Il turno appena finito chiude il suo processo: un attimo per lasciarlo andare.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while (terminals.live_count() > 0 || chats.active_count() > 0)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let c = archive
+            .load_chat(&pid, &cid, false)
+            .map_err(|_| CortexError::NotFound("Chat non trovata sul disco.".into()))?;
+        let sid = c.claude_session_id.clone().unwrap_or_default();
+        let log = std::env::var("FAKE_CLAUDE_LOG")
+            .ok()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default();
+        let blocks: Vec<Vec<&str>> = log
+            .split("--fine--\n")
+            .filter(|b| !b.trim().is_empty())
+            .map(|b| b.lines().collect())
+            .collect();
+        let resumes = |b: &Vec<&str>| {
+            b.windows(2)
+                .any(|w| w[0] == "--resume" && w[1].eq_ignore_ascii_case(&sid))
+        };
+        let print = |b: &Vec<&str>| b.contains(&"-p");
+        let resume_in_terminal = blocks.iter().any(|b| !print(b) && resumes(b));
+        let resume_in_chat = blocks.last().is_some_and(|b| print(b) && resumes(b));
+        let spans = c
+            .terminal_spans
+            .iter()
+            .filter(|s| s.ended_at.is_some())
+            .count();
+        let via = c
+            .messages
+            .iter()
+            .filter(|m| m.via.as_deref() == Some("terminal"))
+            .count();
+        let leftover = terminals.live_count() + chats.active_count();
+        Ok((resume_in_terminal, resume_in_chat, spans, via / 2, leftover))
+    })
+    .await;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let (text, ok) = match (line, error) {
+        (Ok((rt, rc, spans, turns, left)), None) => {
+            let ok = rt && rc && spans == 1 && turns == 1 && left == 0;
+            (
+                format!(
+                    "{{\"smoke\":\"{}\",\"resumeInTerminal\":{rt},\"resumeInChat\":{rc},\"spans\":{spans},\"turnsCaptured\":{turns},\"leftoverProcesses\":{left}}}",
+                    if ok { "ok" } else { "error" }
+                ),
+                ok,
+            )
+        }
+        (Err(e), _) => (
+            serde_json::json!({ "smoke": "error", "message": e.to_string() }).to_string(),
+            false,
+        ),
+        (_, Some(e)) => (
+            serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+            false,
+        ),
+    };
+    print_line(&text);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_chat_terminal_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova di T10a esiste solo nelle build di debug".into(),
+    ))
+}
+
 #[cfg(not(debug_assertions))]
 #[tauri::command]
 fn smoke_t9_report() -> CortexResult<()> {
@@ -1896,6 +2119,10 @@ pub fn run() {
     chats.set_hub(Arc::clone(&hub));
     terminals.set_hub(Arc::clone(&hub));
     session_store.set_hub(Arc::clone(&hub));
+    // T10a: un solo proprietario vivo per sessione di Claude, fra chat e terminali.
+    let owners = claude_session::OwnerRegistry::new();
+    let chat_terminals =
+        chat_terminal::ChatTerminals::install(Arc::clone(&chats), &terminals, Arc::clone(&owners));
     // Pipeline (T7): passi come turni di Claude Code o giri dei bot, worktree come Sessioni.
     let pipeline_exec = Arc::new(pipeline::exec::CortexExecutor::default());
     let bot_steps = pipeline_host::BotSteps::new(&bot_runner, Arc::clone(&bot_store));
@@ -1942,6 +2169,7 @@ pub fn run() {
         flush: Arc::new(FlushOnExit::default()),
         bots: Arc::clone(&bots_service),
         pipelines: Arc::clone(&pipelines_service),
+        chat_terminals,
     };
 
     let app = tauri::Builder::default()
@@ -2072,7 +2300,14 @@ pub fn run() {
             pipeline_commands::verify_notary,
             pipeline_commands::infer_pipeline,
             smoke_pipeline_report,
-            smoke_t9_report
+            smoke_t9_report,
+            continue_in_terminal,
+            return_to_chat,
+            claude_session_owner,
+            create_workspace_session,
+            folder_check,
+            chat_to_new_session,
+            smoke_chat_terminal_report
         ])
         .setup(move |app| {
             let mut window =
@@ -2110,6 +2345,24 @@ pub fn run() {
                     );
                 }));
                 let h = handle.clone();
+                {
+                    let h = handle.clone();
+                    owners.set_on_change(Box::new(move |sid, owner| {
+                        let _ = h.emit(
+                            "session-owner-changed",
+                            claude_session::OwnerChanged {
+                                claude_session_id: sid.to_string(),
+                                owner: owner.cloned(),
+                            },
+                        );
+                    }));
+                }
+                {
+                    let h = handle.clone();
+                    terminals.set_on_paused(Arc::new(move |n| {
+                        let _ = h.emit("agent-paused", n);
+                    }));
+                }
                 terminals.set_on_changed(Arc::new(move |pid| {
                     let _ = h.emit("terminals-changed", serde_json::json!({ "projectId": pid }));
                 }));

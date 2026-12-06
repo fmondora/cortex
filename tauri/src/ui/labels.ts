@@ -64,6 +64,22 @@ export const L = {
   newTerminal: 'Nuovo terminale',
   projectAgents: 'Agenti del progetto',
 
+  // T10a: chat e terminale, pausa, cartella occupata
+  paused: 'In pausa',
+  pausedIdle: 'In pausa · inattivo',
+  pausedLimit: 'In pausa · tetto',
+  continueInTerminal: 'Continua nel terminale',
+  returnToChat: 'Torna alla chat',
+  goToTerminal: 'Vai al terminale',
+  openInTerminal: 'Aperta nel terminale',
+  openInNewSession: 'Apri in una nuova sessione',
+  startAnyway: 'Parti comunque nella cartella del progetto',
+  useNewSession: 'Usa una nuova sessione',
+  readOnlyTurn: 'Questo turno in sola lettura',
+  agentIdle: 'Pausa degli agenti fermi',
+  maxLiveAgents: 'Agenti vivi al massimo',
+  liveAgents: 'Agenti vivi',
+
   // Barra 2 › File
   quickOpen: 'Apri veloce',
 
@@ -95,6 +111,7 @@ export const T = {
   folderTitle: (name: string) => `Cosa c'è nella cartella di ${name}`,
   readWithAITitle: (name: string) => `${L.readWithAI} · ${name}`,
   filesOf: (name: string) => `File di ${name}`,
+  liveAgents: (n: number, max: number) => `${L.liveAgents}: ${n} di ${max}`,
 } as const
 
 /** Le stesse etichette composte, come espressioni regolari: per riconoscerle nel DOM. */
@@ -108,6 +125,7 @@ export const TEMPLATES: RegExp[] = [
   /^Cosa c'è nella cartella di .+$/,
   /^Leggi con l'AI · .+$/,
   /^File di .+$/,
+  /^Agenti vivi: \d+ di \d+$/,
 ]
 
 /** Il titolo di una chat come si mostra: quello predefinito su disco diventa «Nuova chat». */

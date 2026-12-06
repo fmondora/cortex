@@ -365,6 +365,7 @@ fn env() -> Env {
             pty: opts(),
             app_version: "0.0.0-test".into(),
             claude_grace: Duration::from_millis(300),
+            ..TerminalConfig::default()
         },
     );
     Env {

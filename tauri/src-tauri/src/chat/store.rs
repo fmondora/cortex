@@ -17,6 +17,7 @@ use super::permissions::{self, ChatPermissions, PermissionDefaults, Suggestion};
 use super::runner::{self, ProcControl, RunMsg, Running};
 use super::stream::{self, RunEnd, StreamEvent, StreamLine};
 use super::summary;
+use crate::claude_session::{OwnerGuard, OwnerRegistry, SessionOwner};
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
 use crate::hub::Hub;
@@ -506,6 +507,10 @@ pub struct ChatStore {
     /// «In esecuzione» e Attenzioni parlano del bot, non di un progetto.
     planner: Mutex<Option<TurnPlanner>>,
     bot_mode: bool,
+    /// T10a: i proprietari delle sessioni di Claude (condiviso con i terminali).
+    owners: Mutex<Option<Arc<OwnerRegistry>>>,
+    /// T10a: chat (id maiuscolo) → terminale vivo che la tiene. Solo in memoria.
+    live_terminals: Mutex<HashMap<String, String>>,
 }
 
 /// Le impostazioni della chat che la cambiano dal vivo (quelle di Swift, in `agents.json`).
@@ -568,7 +573,267 @@ impl ChatStore {
             prefs: Mutex::new(ChatPrefs::default()),
             planner: Mutex::new(None),
             bot_mode,
+            owners: Mutex::new(None),
+            live_terminals: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub fn set_owners(&self, owners: Arc<OwnerRegistry>) {
+        *self.owners.lock().unwrap_or_else(|e| e.into_inner()) = Some(owners);
+    }
+
+    fn owners(&self) -> Option<Arc<OwnerRegistry>> {
+        self.owners.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// T10a: il terminale vivo che tiene la chat, se c'è.
+    pub fn live_terminal(&self, chat_id: &str) -> Option<String> {
+        self.live_terminals
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&up(chat_id)).cloned())
+    }
+
+    /// T10a: la chat è (o non è più) aperta in un terminale.
+    pub fn set_live_terminal(&self, chat_id: &str, terminal_id: Option<&str>) {
+        let cid = up(chat_id);
+        {
+            let mut m = self
+                .live_terminals
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            match terminal_id {
+                Some(t) => {
+                    m.insert(cid.clone(), t.to_string());
+                }
+                None => {
+                    m.remove(&cid);
+                }
+            }
+        }
+        let pid = self.inner().loaded.get(&cid).map(|c| c.project_id.clone());
+        if let Some(p) = pid {
+            self.notify_chats(&p);
+        }
+    }
+
+    fn decorate(&self, mut s: ChatSummary) -> ChatSummary {
+        s.live_terminal_id = self.live_terminal(&s.id);
+        s
+    }
+
+    /// T10a: rifiuta se la sessione della chat è tenuta da un terminale vivo (`sessionBusy`).
+    pub fn check_session_free(&self, chat_id: &str) -> CortexResult<()> {
+        let cid = up(chat_id);
+        let sid = self
+            .inner()
+            .loaded
+            .get(&cid)
+            .and_then(|c| c.claude_session_id.clone());
+        let owner = sid
+            .and_then(|s| self.owners().and_then(|r| r.owner(&s)))
+            .filter(|o| o.kind == "terminal");
+        if let Some(o) = owner {
+            return Err(CortexError::SessionBusy(format!(
+                "Questa chat è aperta nel{}: torna alla chat per scrivere qui.",
+                o.description().trim_start_matches("il")
+            )));
+        }
+        if self.live_terminal(&cid).is_some() {
+            return Err(CortexError::SessionBusy(
+                "Questa chat è aperta nel terminale: torna alla chat per scrivere qui.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// T10a: l'id della sessione di Claude della chat, assegnato ora (sotto il lock) se manca, e
+    /// se la sessione è già iniziata. Chat e terminale usano così lo stesso id.
+    pub fn ensure_session_id(&self, chat_id: &str) -> CortexResult<(String, bool)> {
+        let cid = up(chat_id);
+        let (sid, started, assigned) = {
+            let mut inner = self.inner();
+            let c = inner
+                .loaded
+                .get_mut(&cid)
+                .ok_or_else(|| not_found("Chat"))?;
+            match c.claude_session_id.clone() {
+                Some(s) => (s, c.session_started, false),
+                None => {
+                    let s = uuid::Uuid::new_v4().to_string().to_lowercase();
+                    c.claude_session_id = Some(s.clone());
+                    (s, c.session_started, true)
+                }
+            }
+        };
+        if assigned {
+            self.mutate(&cid, Save::Now, |_| {})?;
+        }
+        Ok((sid, started))
+    }
+
+    /// T10a: apre un tratto nel terminale (chiude quelli rimasti aperti).
+    pub fn open_span(&self, chat_id: &str, terminal_id: &str) -> CortexResult<()> {
+        let cid = up(chat_id);
+        let tid = terminal_id.to_uppercase();
+        self.mutate(&cid, Save::Now, |c| {
+            let at = now();
+            for s in c.terminal_spans.iter_mut() {
+                if s.ended_at.is_none() {
+                    s.ended_at = Some(at);
+                }
+            }
+            c.terminal_spans.push(TerminalSpan {
+                terminal_id: tid,
+                started_at: at,
+                ended_at: None,
+            });
+            c.touch();
+        })?;
+        let pid = self.inner().loaded.get(&cid).map(|c| c.project_id.clone());
+        if let Some(p) = pid {
+            self.notify_chats(&p);
+        }
+        Ok(())
+    }
+
+    /// T10a: chiude il tratto del terminale e aggiunge i turni catturati dagli hook
+    /// (`via: "terminal"`). `used` = nel terminale è stata inviata almeno una riga.
+    pub fn close_span(
+        &self,
+        project_id: &str,
+        chat_id: &str,
+        terminal_id: &str,
+        turns: Vec<Message>,
+        used: bool,
+    ) -> CortexResult<()> {
+        let cid = up(chat_id);
+        self.open_loaded(project_id, &cid)?;
+        let tid = terminal_id.to_uppercase();
+        self.mutate(&cid, Save::Now, |c| {
+            let at = now();
+            for s in c.terminal_spans.iter_mut() {
+                if s.ended_at.is_none() && s.terminal_id.eq_ignore_ascii_case(&tid) {
+                    s.ended_at = Some(at);
+                }
+            }
+            let any = !turns.is_empty();
+            c.messages.extend(turns);
+            if used || any {
+                c.session_started = true;
+                c.resume_summary_pending = false;
+            }
+            c.touch();
+        })?;
+        self.notify_chats(&up(project_id));
+        Ok(())
+    }
+
+    /// T10a: la chat nata da un terminale Claude aperto da zero (stesso id di sessione, già
+    /// iniziata, titolo del terminale).
+    pub fn create_linked(
+        &self,
+        project_id: &str,
+        title: &str,
+        workspace: ChatWorkspace,
+        claude_session_id: &str,
+    ) -> CortexResult<ChatSummary> {
+        self.gate.check()?;
+        let pid = up(project_id);
+        self.ensure_loaded(&pid);
+        let mut mode = self.prefs().default_mode.unwrap_or_default();
+        if mode.writes() && workspace.is_main() {
+            mode = ChatMode::ReadOnly;
+        }
+        let mut c = Conversation::new(&pid, mode, workspace, self.project_defaults(&pid));
+        c.title = title.trim().to_string();
+        if c.title.is_empty() {
+            c.title = DEFAULT_TITLE.into();
+        }
+        c.claude_session_id = Some(claude_session_id.to_lowercase());
+        c.session_started = true;
+        let id = c.id.clone();
+        {
+            let mut inner = self.inner();
+            inner.loaded.insert(id.clone(), c);
+            *inner.versions.entry(id.clone()).or_default() += 1;
+            Self::update_summary_locked(&mut inner, &id);
+        }
+        self.save_now(&id)?;
+        self.summary_or_err(&id)
+    }
+
+    /// T10a: «Usa una nuova Sessione» per una chat (cartella occupata). Non iniziata: cambia
+    /// cartella e basta. Iniziata: con `resume_across` (passo zero, punto 4) passa alla Sessione e
+    /// riprende; altrimenti nasce una chat nuova nella Sessione con «Riparti con un riassunto» e
+    /// la vecchia resta com'era. Restituisce la chat da usare.
+    pub fn move_to_session(
+        &self,
+        project_id: &str,
+        chat_id: &str,
+        workspace: ChatWorkspace,
+        resume_across: bool,
+    ) -> CortexResult<ChatSummary> {
+        self.gate.check()?;
+        let src = self.open(project_id, chat_id)?;
+        let cid = up(chat_id);
+        self.check_session_free(&cid)?;
+        if self.is_active(&cid) {
+            return Err(CortexError::Conflict(
+                "Turno in corso: aspetta che finisca o Ferma.".into(),
+            ));
+        }
+        let place = workspace_description(&workspace);
+        if !src.session_started || resume_across {
+            let started = src.session_started;
+            self.mutate(&cid, Save::Now, |c| {
+                c.workspace = workspace.clone();
+                c.workspace_lost = false;
+                let tail = if started {
+                    " Si continua la stessa sessione di Claude."
+                } else {
+                    ""
+                };
+                c.messages
+                    .push(Message::system(format!("Spazio di lavoro: {place}.{tail}")));
+                c.touch();
+            })?;
+            return self.summary_or_err(&cid);
+        }
+        let mut copy = Conversation::new(
+            &src.project_id,
+            src.mode,
+            workspace.clone(),
+            src.permissions.clone(),
+        );
+        copy.title = src.title.clone();
+        copy.messages = src
+            .messages
+            .iter()
+            .filter(|m| m.permission_notice.is_none())
+            .map(|m| {
+                let mut n = m.clone();
+                n.id = new_id();
+                if n.status == MessageStatus::Streaming {
+                    n.status = MessageStatus::Interrupted;
+                }
+                n
+            })
+            .collect();
+        copy.known_mcp_servers = src.known_mcp_servers.clone();
+        copy.resume_summary_pending = true;
+        copy.messages.push(Message::system(format!(
+            "Spostata in {place} con un riassunto: Claude parte con una sessione nuova in quella cartella. La chat di prima resta com'era."
+        )));
+        let id = copy.id.clone();
+        {
+            let mut inner = self.inner();
+            inner.loaded.insert(id.clone(), copy);
+            *inner.versions.entry(id.clone()).or_default() += 1;
+            Self::update_summary_locked(&mut inner, &id);
+        }
+        self.save_now(&id)?;
+        self.summary_or_err(&id)
     }
 
     pub fn set_hub(&self, hub: Arc<Hub>) {
@@ -966,21 +1231,24 @@ impl ChatStore {
         let inner = self.inner();
         let mut chats = inner.summaries.get(&pid).cloned().unwrap_or_default();
         chats.sort_by(|a, b| (b.updated_at, &b.id).cmp(&(a.updated_at, &a.id)));
+        let warnings = inner.warnings.get(&pid).cloned().unwrap_or_default();
+        drop(inner);
         ChatIndex {
-            chats,
-            warnings: inner.warnings.get(&pid).cloned().unwrap_or_default(),
+            chats: chats.into_iter().map(|s| self.decorate(s)).collect(),
+            warnings,
         }
     }
 
     pub fn summary(&self, chat_id: &str) -> Option<ChatSummary> {
-        let inner = self.inner();
         let cid = up(chat_id);
-        inner
+        let s = self
+            .inner()
             .summaries
             .values()
             .flat_map(|l| l.iter())
             .find(|s| s.id == cid)
-            .cloned()
+            .cloned();
+        s.map(|s| self.decorate(s))
     }
 
     fn summary_or_err(&self, chat_id: &str) -> CortexResult<ChatSummary> {
@@ -1343,6 +1611,7 @@ impl ChatStore {
         }
         let cid = up(chat_id);
         self.open(&project.id, &cid)?;
+        self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
                 "Claude sta già rispondendo in questa chat.".into(),
@@ -1380,6 +1649,7 @@ impl ChatStore {
         self.gate.check()?;
         let cid = up(chat_id);
         let c = self.open(&project.id, &cid)?;
+        self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
                 "Claude sta già rispondendo in questa chat.".into(),
@@ -1409,6 +1679,7 @@ impl ChatStore {
         self.gate.check()?;
         let cid = up(chat_id);
         self.open(&project.id, &cid)?;
+        self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
                 "Claude sta già rispondendo in questa chat.".into(),
@@ -1451,6 +1722,7 @@ impl ChatStore {
         let cid = up(chat_id);
         let mid = up(notice_id);
         let c = self.open(&project.id, &cid)?;
+        self.check_session_free(&cid)?;
         // Come `set_mode` (e come la conferma della UI Swift): Modifica sulla cartella principale
         // solo con una conferma esplicita.
         if grant == PermissionGrant::EditMode && c.workspace.is_main() && !confirm_main_folder_write
@@ -1623,11 +1895,12 @@ impl ChatStore {
                     "Claude sta già rispondendo in questa chat.".into(),
                 ));
             }
-            let c = inner
-                .loaded
-                .get(cid)
-                .cloned()
-                .ok_or_else(|| not_found("Chat"))?;
+            let c = inner.loaded.get_mut(cid).ok_or_else(|| not_found("Chat"))?;
+            // T10a: l'id si fissa qui, sotto il lock, così un terminale usa lo stesso.
+            if c.claude_session_id.is_none() {
+                c.claude_session_id = Some(uuid::Uuid::new_v4().to_string().to_lowercase());
+            }
+            let c = c.clone();
             inner.turns.insert(cid.into(), Arc::clone(&shared));
             Self::update_summary_locked(&mut inner, cid);
             c
@@ -1643,6 +1916,28 @@ impl ChatStore {
             user_message_id: user_message_id.clone(),
         };
 
+        // T10a: un solo proprietario vivo per sessione (un terminale può averla presa ora).
+        let mut owner: Option<OwnerGuard> = None;
+        if let (Some(sid), Some(reg)) = (&current.claude_session_id, self.owners()) {
+            match reg.claim(sid, SessionOwner::chat(cid, &current.title)) {
+                Ok(g) => owner = Some(g),
+                Err(o) => {
+                    sink(started(false, None));
+                    self.fail_before_start(
+                        cid,
+                        &pid,
+                        vec![format!(
+                            "La sessione di Claude è già aperta in {}.",
+                            o.description()
+                        )],
+                        FailureKind::SessionInUse,
+                        Some("Torna alla chat dal terminale, poi «Riprova».".into()),
+                        &sink,
+                    );
+                    return Ok(turn_id);
+                }
+            }
+        }
         if current.workspace_lost {
             sink(started(false, None));
             let issue = sessions::workspace_issue(&self.data_dir, &current.workspace)
@@ -1730,6 +2025,10 @@ impl ChatStore {
                 .rposition(|m| m.role == Role::User)
                 .unwrap_or(current.messages.len());
             message = summary::prompt_after(&message, &current.messages[..last_user]);
+            let silent = summary::spans_without_text(&current.terminal_spans, &current.messages);
+            if silent > 0 {
+                message = format!("{}\n\n{message}", summary::spans_note(silent));
+            }
         }
         if resume {
             if let Some(prev) = &current.last_turn_directory {
@@ -1830,6 +2129,7 @@ impl ChatStore {
             previous,
             shared,
             _plan_guard: plan_guard,
+            owner,
         };
         std::thread::Builder::new()
             .name(format!("turno-{cid}"))
@@ -1840,7 +2140,7 @@ impl ChatStore {
 
     fn run_turn(
         self: Arc<Self>,
-        ctx: TurnCtx,
+        mut ctx: TurnCtx,
         running: Running,
         guard: Option<LockGuard>,
         sink: EventSink,
@@ -1928,8 +2228,9 @@ impl ChatStore {
             stopped,
             killed,
         };
-        // Rilascio del lock: qualunque sia l'esito del processo.
+        // Rilascio del lock e della sessione: qualunque sia l'esito del processo.
         drop(guard);
+        drop(ctx.owner.take());
         if let Ok(mut g) = ctx.shared.tx.lock() {
             *g = None;
         }
@@ -2148,4 +2449,6 @@ struct TurnCtx {
     /// Ciò che il planner tiene vivo per il turno (server MCP dei bot, posto nella coda): si
     /// lascia andare a turno finito, dopo l'ultima scrittura della chat.
     _plan_guard: Option<PlanGuard>,
+    /// T10a: la sessione di Claude è di questo turno finché il processo non esce.
+    owner: Option<OwnerGuard>,
 }

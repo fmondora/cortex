@@ -9,7 +9,9 @@ import { useApp } from '../state/store'
 import { elapsed, RUNNING_KIND_LABEL, starterLabel } from './model'
 import { openSource } from './navigate'
 import { useBotList } from '../state/bots'
-import { L } from '../ui/labels'
+import { L, T } from '../ui/labels'
+import { useWork } from '../state/work'
+import { DEFAULT_MAX_LIVE_AGENTS } from '../ipc/types'
 
 /** Un orologio che batte ogni secondo, solo finché la lista è a schermo. */
 function useNow(active: boolean) {
@@ -68,6 +70,20 @@ export function RunningList({ compact = false, filter, emptyText }: { compact?: 
   )
 }
 
+/** T10a: «Agenti vivi: 3 di 6», più i turni di chat in corso. */
+export function LiveAgents() {
+  const running = useAttention((s) => s.running)
+  const max = useWork((s) => s.terminalSettings.maxLiveAgents ?? DEFAULT_MAX_LIVE_AGENTS)
+  const agents = running.filter((r) => r.kind === 'terminal').length
+  const chats = running.filter((r) => r.kind === 'chatTurn').length
+  return (
+    <p className="mb-4 text-[13px] text-muted" data-testid="live-agents">
+      {T.liveAgents(agents, max)}
+      {chats > 0 && ` · ${chats === 1 ? '1 turno di chat in corso' : `${chats} turni di chat in corso`}`}
+    </p>
+  )
+}
+
 export function RunningPage() {
   const error = useAttention((s) => s.error)
   const n = useAttention((s) => s.running.length)
@@ -80,6 +96,7 @@ export function RunningPage() {
           {error}
         </p>
       )}
+      <LiveAgents />
       <RunningList />
     </div>
   )

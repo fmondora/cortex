@@ -11,6 +11,7 @@ import { webglBrokenReason } from '../terminal/renderer'
 import { readonlyMessage } from './ReadOnlyBanner'
 import { ThemePicker } from './ThemePicker'
 import { L } from '../ui/labels'
+import { AGENT_IDLE_RANGE, DEFAULT_AGENT_IDLE_MINUTES, DEFAULT_MAX_LIVE_AGENTS, MAX_LIVE_AGENTS_RANGE } from '../ipc/types'
 
 const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
   { value: 'auto', label: 'Automatico (decide Claude Code)' },
@@ -83,7 +84,61 @@ export function TerminalSettingsSection() {
         <input type="checkbox" aria-label="Option come Meta" checked={ts.optionAsMeta} onChange={(e) => void useWork.getState().saveTerminalSettings({ ...ts, optionAsMeta: e.target.checked })} />
       </label>
       <p className="mt-1 text-[11.5px] leading-4 text-muted">Il disegno vale per i terminali aperti da qui in poi; il renderer di Claude dal prossimo avvio di Claude Code.</p>
+      <AgentLimits />
     </section>
+  )
+}
+
+/** T10a: pausa degli agenti fermi e tetto degli agenti vivi (chiavi solo di Tauri). */
+export function AgentLimits() {
+  const ts = useWork((s) => s.terminalSettings)
+  const idle = ts.agentIdleMinutes ?? DEFAULT_AGENT_IDLE_MINUTES
+  const max = ts.maxLiveAgents ?? DEFAULT_MAX_LIVE_AGENTS
+  const save = (patch: Partial<typeof ts>) => void useWork.getState().saveTerminalSettings({ ...ts, ...patch })
+  return (
+    <div className="mt-3 border-t border-line pt-2" data-testid="agent-limits">
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>{L.agentIdle}</span>
+        <span className="flex items-center gap-2">
+          <input
+            type="number"
+            aria-label="Minuti prima della pausa"
+            min={AGENT_IDLE_RANGE[0]}
+            max={AGENT_IDLE_RANGE[1]}
+            disabled={idle === 0}
+            value={idle === 0 ? DEFAULT_AGENT_IDLE_MINUTES : idle}
+            onChange={(e) => {
+              const n = Number(e.target.value)
+              if (Number.isFinite(n) && n >= AGENT_IDLE_RANGE[0] && n <= AGENT_IDLE_RANGE[1]) save({ agentIdleMinutes: n })
+            }}
+            className="w-16 rounded-lg border border-line bg-bg px-2 py-0.5 text-right disabled:opacity-50"
+          />
+          <span className="text-muted">min</span>
+          <label className="flex items-center gap-1 text-muted">
+            <input type="checkbox" aria-label="Mai in pausa" checked={idle === 0} onChange={(e) => save({ agentIdleMinutes: e.target.checked ? 0 : DEFAULT_AGENT_IDLE_MINUTES })} />
+            mai
+          </label>
+        </span>
+      </label>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>{L.maxLiveAgents}</span>
+        <input
+          type="number"
+          aria-label="Tetto degli agenti vivi"
+          min={MAX_LIVE_AGENTS_RANGE[0]}
+          max={MAX_LIVE_AGENTS_RANGE[1]}
+          value={max}
+          onChange={(e) => {
+            const n = Number(e.target.value)
+            if (Number.isFinite(n) && n >= MAX_LIVE_AGENTS_RANGE[0] && n <= MAX_LIVE_AGENTS_RANGE[1]) save({ maxLiveAgents: n })
+          }}
+          className="w-16 rounded-lg border border-line bg-bg px-2 py-0.5 text-right"
+        />
+      </label>
+      <p className="mt-1 text-[11.5px] leading-4 text-muted">
+        Un agente che ti aspetta da tanti minuti, in un tab che non guardi, va in pausa: il processo si chiude, la conversazione no. Riapri e Claude riprende da dove era. Oltre il tetto va in pausa il più fermo; se lavorano tutti non si chiude niente.
+      </p>
+    </div>
   )
 }
 

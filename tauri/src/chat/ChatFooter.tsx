@@ -2,8 +2,9 @@
 // Il menu cambia modalità e spazio di lavoro; Modifica sulla cartella principale chiede conferma.
 
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Lock } from 'lucide-react'
+import { ChevronDown, Lock, SquareTerminal } from 'lucide-react'
 import type { ChatMode, ChatWorkspace, Conversation, LockOwner } from '../ipc/types'
+import { L } from '../ui/labels'
 
 export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Lettura', plan: 'Plan', edit: 'Modifica' }
 const MODE_HINT: Record<ChatMode, string> = {
@@ -16,6 +17,15 @@ export function folderLabel(conv: Conversation, projectName: string): string {
   return conv.workspace.sessionID ? `Sessione «${conv.workspace.title ?? 'senza titolo'}»` : projectName
 }
 
+/** T10a: l'ultimo turno della chat è passato dal terminale (catturato dagli hook). */
+export function lastTurnInTerminal(conv: Conversation): boolean {
+  for (let i = conv.messages.length - 1; i >= 0; i--) {
+    const m = conv.messages[i]
+    if (m.role === 'user' || m.role === 'assistant') return m.via === 'terminal'
+  }
+  return false
+}
+
 export function ChatFooter({
   conv,
   projectName,
@@ -25,6 +35,7 @@ export function ChatFooter({
   onOpenMenu,
   onMode,
   onWorkspace,
+  onContinueInTerminal,
 }: {
   conv: Conversation
   projectName: string
@@ -36,6 +47,8 @@ export function ChatFooter({
   /** `conflict` se serve la conferma: allora il menu la chiede. */
   onMode(mode: ChatMode, confirm: boolean): Promise<boolean>
   onWorkspace(ws: ChatWorkspace): void
+  /** T10a: «Continua nel terminale»; assente dove non si può (bot). */
+  onContinueInTerminal?(): void
 }) {
   const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -90,6 +103,23 @@ export function ChatFooter({
         </span>
         <ChevronDown className="size-3" aria-hidden />
       </button>
+      {lastTurnInTerminal(conv) && (
+        <span className="ml-1" data-testid="last-turn-terminal" title="I permessi del terminale erano quelli interattivi di Claude, non le regole di Cortex.">
+          · ultimo turno: terminale
+        </span>
+      )}
+      {onContinueInTerminal && (
+        <button
+          type="button"
+          disabled={disabled || conv.workspaceLost}
+          onClick={onContinueInTerminal}
+          className="ml-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover hover:text-fg disabled:opacity-60"
+          data-testid="continue-in-terminal"
+        >
+          <SquareTerminal className="size-3" aria-hidden />
+          {L.continueInTerminal}
+        </button>
+      )}
       {lockedBy && (
         <span className="ml-1 inline-flex items-center gap-1" data-testid="lock-owner">
           <Lock className="size-3" aria-hidden />

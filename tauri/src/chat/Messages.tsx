@@ -2,23 +2,64 @@
 // avviso di sistema, errore con la sua azione, riquadro dei permessi negati.
 
 import { memo, useEffect, useState } from 'react'
-import { AlertTriangle, ChevronRight, ShieldAlert, Wrench } from 'lucide-react'
-import type { FailureKind, Message, Suggestion } from '../ipc/types'
+import { AlertTriangle, ChevronRight, ShieldAlert, SquareTerminal, Wrench } from 'lucide-react'
+import type { FailureKind, Message, Suggestion, TerminalSpan } from '../ipc/types'
 import { FinishedText, StreamingText } from './Markdown'
 
-export type Item = { kind: 'msg'; message: Message } | { kind: 'tools'; id: string; tools: Message[] }
+export type Item =
+  | { kind: 'msg'; message: Message }
+  | { kind: 'tools'; id: string; tools: Message[] }
+  /** T10a: un tratto nel terminale; `turns` se gli hook ne hanno catturato il testo. */
+  | { kind: 'span'; id: string; span: TerminalSpan; turns: boolean }
 
-/** Gli strumenti consecutivi di un turno diventano una riga sola. */
-export function toItems(messages: Message[]): Item[] {
+const time = (iso: string) => Date.parse(iso)
+/** I turni del terminale hanno l'ora degli hook: un secondo di tolleranza ai bordi del tratto. */
+const SPAN_SLACK_MS = 1000
+
+function inSpan(m: Message, s: TerminalSpan): boolean {
+  if (m.via !== 'terminal') return false
+  const t = time(m.date)
+  return t >= time(s.startedAt) - SPAN_SLACK_MS && (!s.endedAt || t <= time(s.endedAt) + SPAN_SLACK_MS)
+}
+
+/** Gli strumenti consecutivi di un turno diventano una riga sola; ogni tratto nel terminale
+ *  diventa un segnaposto prima del primo messaggio venuto dopo il suo inizio. */
+export function toItems(messages: Message[], spans: TerminalSpan[] = []): Item[] {
   const out: Item[] = []
+  const queue = [...spans].sort((a, b) => time(a.startedAt) - time(b.startedAt))
+  const pushSpan = (s: TerminalSpan) => out.push({ kind: 'span', id: `span-${s.terminalID}-${s.startedAt}`, span: s, turns: messages.some((m) => inSpan(m, s)) })
   for (const m of messages) {
+    while (queue.length && time(queue[0].startedAt) - SPAN_SLACK_MS <= time(m.date)) pushSpan(queue.shift()!)
     const last = out[out.length - 1]
     if (m.role === 'tool') {
       if (last?.kind === 'tools') last.tools.push(m)
       else out.push({ kind: 'tools', id: `tools-${m.id}`, tools: [m] })
     } else out.push({ kind: 'msg', message: m })
   }
+  for (const s of queue) pushSpan(s)
   return out
+}
+
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+
+/** «Nel terminale · 11:25–11:52», o «Nel terminale da 11:25» se il tratto è aperto. */
+export function spanLabel(s: TerminalSpan): string {
+  return s.endedAt ? `Nel terminale · ${hhmm(s.startedAt)}–${hhmm(s.endedAt)}` : `Nel terminale da ${hhmm(s.startedAt)}`
+}
+
+export const SPAN_NOTE = 'I turni di questo tratto stanno nella sessione di Claude: li vedi riaprendo il terminale.'
+export const SPAN_NOTE_TURNS = 'Qui c’è il testo dei turni, non i passaggi: strumenti e permessi stanno nella sessione di Claude, li vedi riaprendo il terminale.'
+
+export function SpanRow({ span, turns }: { span: TerminalSpan; turns: boolean }) {
+  return (
+    <div className="my-3 text-center" data-testid="terminal-span" data-open={span.endedAt ? undefined : 'true'}>
+      <p className="inline-flex items-center gap-1.5 text-[12.5px] text-muted">
+        <SquareTerminal className="size-3.5" aria-hidden />
+        {spanLabel(span)}
+      </p>
+      <p className="text-[11.5px] text-muted/80">{turns ? SPAN_NOTE_TURNS : SPAN_NOTE}</p>
+    </div>
+  )
 }
 
 export function ToolGroup({ tools }: { tools: Message[] }) {
@@ -221,6 +262,7 @@ type RowProps = { item: Item; last: boolean; busy: boolean; actions: MessageActi
 export function sameItem(a: Item, b: Item): boolean {
   if (a.kind === 'msg' && b.kind === 'msg') return a.message === b.message
   if (a.kind === 'tools' && b.kind === 'tools') return a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i])
+  if (a.kind === 'span' && b.kind === 'span') return a.id === b.id && a.span.endedAt === b.span.endedAt && a.turns === b.turns
   return false
 }
 
@@ -228,6 +270,7 @@ const sameRow = (a: RowProps, b: RowProps) => a.last === b.last && a.busy === b.
 
 export const MessageRow = memo(function MessageRow({ item, last, busy, actions }: RowProps) {
   if (item.kind === 'tools') return <ToolGroup tools={item.tools} />
+  if (item.kind === 'span') return <SpanRow span={item.span} turns={item.turns} />
   const m = item.message
   if (m.role === 'user')
     return (

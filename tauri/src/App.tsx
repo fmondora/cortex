@@ -98,6 +98,13 @@ function useAppEvents() {
         botsChanged: () => void useBots.getState().refresh(),
         agenticChanged: (projectId) => useAgentic.getState().onChanged(projectId),
         pipelinesChanged: (projectId, pipelineId, runId) => usePipelines.getState().onChanged(projectId, pipelineId, runId),
+        // T10a: chi tiene una sessione di Claude è cambiato (chat ⇄ terminale): elenchi e «In corso».
+        sessionOwnerChanged: () => {
+          const chats = useChats.getState()
+          for (const [pid, idx] of Object.entries(chats.indexes)) if (idx.loaded) void chats.loadIndex(pid)
+          void useAttention.getState().loadRunning()
+        },
+        agentPaused: (n) => useWork.getState().agentPaused(n),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -175,6 +182,76 @@ function useChatSmoke() {
       if (!id) return
       await chats.send(project.id, id, 'ciao', () => void api.smokeChatReport(project.id, id))
     })()
+  }, [boot, api])
+}
+
+/**
+ * Con CORTEX_SMOKE=chat-terminal (solo debug, CLI finto): chat, «ciao», Continua nel terminale,
+ * una riga nel PTY, Torna alla chat, secondo turno; Rust rilegge chat e log del finto e stampa l'esito.
+ */
+function useChatTerminalSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'chat-terminal' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    useChats.getState().setApi(api)
+    let chatId = ''
+    const turn = (text: string) =>
+      new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`turno «${text}» senza fine`)), 20_000)
+        void useChats
+          .getState()
+          .send(project.id, chatId, text, () => {
+            clearTimeout(timer)
+            resolve()
+          })
+          .then((ok) => {
+            if (!ok) {
+              clearTimeout(timer)
+              reject(new Error(`turno «${text}» rifiutato`))
+            }
+          })
+      })
+    void (async () => {
+      const id = await useChats.getState().newChat(project.id)
+      if (!id) throw new Error('chat non creata')
+      chatId = id
+      await turn('ciao')
+      const decoder = new TextDecoder()
+      let text = ''
+      let wanted: (t: string) => boolean = () => false
+      let hit: () => void = () => undefined
+      const until = (pred: (t: string) => boolean) =>
+        new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('il terminale non risponde')), 10_000)
+          wanted = pred
+          hit = () => {
+            clearTimeout(timer)
+            resolve()
+          }
+          if (pred(text)) hit()
+        })
+      const PROMPT = 'claude-finto pronto> '
+      const count = (t: string) => t.split(PROMPT).length - 1
+      const ready = until((t) => count(t) >= 1)
+      const info = await api.continueInTerminal(project.id, id, 80, 24, false, (b) => {
+        text += decoder.decode(b, { stream: true })
+        if (wanted(text)) hit()
+      })
+      await ready
+      const echoed = until((t) => t.includes('eco: riga dal terminale') && count(t) >= 2)
+      await api.writeTerminal(info.terminal.id, 'riga dal terminale\r')
+      await echoed
+      await api.returnToChat(id)
+      await useChats.getState().loadIndex(project.id)
+      await useChats.getState().openChat(project.id, id)
+      await turn('di nuovo in chat')
+      await api.smokeChatTerminalReport(project.id, id, null)
+    })().catch((e) => void api.smokeChatTerminalReport(project.id, chatId, String((e as Error)?.message ?? e)).catch(() => undefined))
   }, [boot, api])
 }
 
@@ -368,6 +445,7 @@ export function Shell() {
   useSmokeReport()
   useAppEvents()
   useChatSmoke()
+  useChatTerminalSmoke()
   useTerminalSmoke()
   useSessionSmoke()
   useAttentionSmoke()

@@ -456,6 +456,35 @@ impl SessionStore {
         Ok(session)
     }
 
+    /// T10a: una Sessione «vuota» da usare come cartella di lavoro (chat o terminale): worktree
+    /// `cortex/<slug>` dal branch corrente, senza agente, con gli stessi controlli di
+    /// `create_session`. Approva e Scarta funzionano come per le altre.
+    pub fn create_workspace_session(
+        &self,
+        project_id: &str,
+        project_name: &str,
+        root: &str,
+        title: &str,
+    ) -> CortexResult<SessionView> {
+        let mut session = self.create_for_pipeline(project_id, project_name, root, title)?;
+        {
+            let mut inner = self.inner();
+            if let Some(s) = inner.sessions.iter_mut().find(|s| s.id == session.id) {
+                s.status = SessionStatus::Waiting;
+                session = s.clone();
+            }
+        }
+        self.persist()?;
+        self.changed(&session.project_id);
+        self.view(&session.id)
+    }
+
+    /// T10a: file con modifiche non committate nella cartella (`None` se non è un repository).
+    pub fn dirty_files(&self, root: &str) -> Option<usize> {
+        let repo = worktree::repository_root(&self.config.git, Path::new(root))?;
+        worktree::dirty_count(&self.config.git, &repo).ok()
+    }
+
     /// T7: il giro della pipeline è finito: `ok` → «ti aspetta» (diff, Approva, Scarta), altrimenti
     /// «interrotta» (si può comunque rivedere o scartare).
     pub fn pipeline_ended(&self, id: &str, ok: bool) {

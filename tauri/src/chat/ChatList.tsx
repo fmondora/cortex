@@ -1,10 +1,11 @@
 // Barra 2 › Chat: + Nuova chat, le recenti, Archiviate (richiudibile), menu Rinomina / Archivia / Duplica.
 
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
+import { ChevronRight, MoreHorizontal, Plus, SquareTerminal } from 'lucide-react'
 import type { ChatSummary } from '../ipc/types'
 import { useApp } from '../state/store'
 import { splitChats, useChats } from '../state/chats'
+import { useWork } from '../state/work'
 import { chatTitle, L, T } from '../ui/labels'
 
 function Row({ projectId, chat, current, active, writable }: { projectId: string; chat: ChatSummary; current: boolean; active: boolean; writable: boolean }) {
@@ -51,9 +52,12 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
         <button
           type="button"
           aria-current={current ? 'true' : undefined}
-          onClick={() => void s.openChat(projectId, chat.id)}
+          onClick={() => (chat.liveTerminalId ? useWork.getState().selectTerminal(projectId, chat.liveTerminalId) : void s.openChat(projectId, chat.id))}
+          title={chat.liveTerminalId ? L.openInTerminal : undefined}
+          data-live-terminal={chat.liveTerminalId ? 'true' : undefined}
           className={`flex w-full items-center gap-2 rounded-lg py-1.5 pr-8 pl-2.5 text-left text-[13px] transition-colors duration-150 ${current ? 'bg-active text-fg' : 'text-fg/85 hover:bg-hover'}`}
         >
+          {chat.liveTerminalId && <SquareTerminal className="size-3.5 shrink-0 text-muted" data-testid="chat-terminal-icon" aria-label={L.openInTerminal} />}
           {active && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" data-testid="answering" aria-label="sta rispondendo" />}
           <span className="truncate">{shown}</span>
         </button>
@@ -71,7 +75,7 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
         </button>
       )}
       {menu && (
-        <div role="menu" className="absolute top-8 right-1 z-20 w-40 rounded-xl border border-line bg-panel p-1 text-[13px] shadow-lg">
+        <div role="menu" className="absolute top-8 right-1 z-20 w-48 rounded-xl border border-line bg-panel p-1 text-[13px] shadow-lg">
           <button
             type="button"
             role="menuitem"
@@ -105,6 +109,20 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
           >
             Duplica
           </button>
+          {!projectId.startsWith('bot:') && !chat.archived && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={active}
+              className="w-full rounded-lg px-2.5 py-1 text-left hover:bg-hover disabled:opacity-45"
+              onClick={() => {
+                setMenu(false)
+                useWork.getState().continueInTerminal(projectId, chat.id, chat.workspace)
+              }}
+            >
+              {L.continueInTerminal}
+            </button>
+          )}
         </div>
       )}
     </li>

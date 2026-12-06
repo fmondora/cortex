@@ -129,7 +129,14 @@ fn terminali_e_agenti() {
         TerminalStatus::Exited { code: Some(0) }
     );
     let s: TerminalSettings = round_trip("terminal-settings.json");
-    assert_eq!(s, TerminalSettings::default());
+    assert_eq!(
+        s,
+        TerminalSettings {
+            agent_idle_minutes: 45,
+            max_live_agents: 4,
+            ..TerminalSettings::default()
+        }
+    );
     let a: Vec<AgentInfo> = round_trip("agent-infos.json");
     assert_eq!(a.len(), 3);
     assert!(a[2].detection.is_none());
@@ -316,4 +323,44 @@ fn pipeline_samples() {
     assert_eq!(g.len(), 3);
     let s: Vec<SaveOutcome> = round_trip("save-outcomes.json");
     assert!(matches!(s[2], SaveOutcome::Invalid { .. }));
+}
+
+/* ---------- T10a ---------- */
+
+#[test]
+fn t10a_chat_e_terminale() {
+    use cortex_tauri_lib::claude_session::OwnerChanged;
+    use cortex_tauri_lib::terminal::model::StopReason;
+    use cortex_tauri_lib::terminal::store::PausedNotice;
+    let busy: CortexError = round_trip("error-session-busy.json");
+    assert_eq!(busy.kind(), "sessionBusy");
+    let limit: CortexError = round_trip("error-agent-limit.json");
+    assert_eq!(limit.kind(), "agentLimit");
+    let o: OwnerChanged = round_trip("session-owner.json");
+    assert_eq!(o.owner.unwrap().kind, "terminal");
+    let f: cortex_tauri_lib::FolderCheck = round_trip("folder-check.json");
+    assert_eq!(f.dirty_files, 3);
+    let p: PausedNotice = round_trip("agent-paused.json");
+    assert_eq!(p.reason, StopReason::Limit);
+    assert_eq!(
+        p.text(),
+        "Messo in pausa «Claude Code 2» (fermo da 14 min) · Riapri"
+    );
+    let c: Conversation = round_trip("conversation.json");
+    assert_eq!(c.terminal_spans.len(), 2);
+    assert!(c.terminal_spans[1].ended_at.is_none());
+    assert_eq!(
+        c.messages
+            .iter()
+            .filter(|m| m.via.as_deref() == Some("terminal"))
+            .count(),
+        2
+    );
+    let i: ChatIndex = round_trip("chat-index.json");
+    assert!(i.chats[0].live_terminal_id.is_some());
+    let t: TerminalsLoad = round_trip("terminals-load.json");
+    assert_eq!(t.terminals[1].terminal.stop_reason, Some(StopReason::Idle));
+    assert!(t.terminals[1].terminal.chat_id.is_some());
+    let s: TerminalSettings = round_trip("terminal-settings.json");
+    assert_eq!((s.agent_idle_minutes, s.max_live_agents), (45, 4));
 }

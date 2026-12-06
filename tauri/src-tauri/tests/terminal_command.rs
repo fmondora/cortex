@@ -68,6 +68,7 @@ impl B {
             executable_path: self.executable,
             search_path: Some(PATH),
             claude: self.claude,
+            claude_extra: vec![],
             claude_renderer: self.renderer,
             base_environment: &base,
             default_locale: "it_IT.UTF-8",
@@ -439,6 +440,7 @@ fn lo_script_di_lancio_passa_gli_argomenti_alla_lettera() {
         executable_path: agent.to_str(),
         search_path: Some("/usr/bin:/bin"),
         claude: ClaudeLaunch::ContinueLatest,
+        claude_extra: vec![],
         claude_renderer: ClaudeRenderer::Auto,
         base_environment: &base,
         default_locale: "en_US.UTF-8",
@@ -477,6 +479,8 @@ fn titoli_lancio_e_regole_pure() {
         claude_session_used: used,
         created_at: chrono::Utc::now(),
         last_activity: chrono::Utc::now(),
+        chat_id: None,
+        stop_reason: None,
     };
     assert_eq!(
         rec(false, Some("id-1")).claude_launch(),

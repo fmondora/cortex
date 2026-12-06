@@ -59,6 +59,26 @@ impl TerminalProgram {
     }
 }
 
+/// T10a: perché un terminale agente non ha più il processo (`stopReason`, chiave nuova).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StopReason {
+    /// In pausa: aspettava te da troppo tempo e non era a schermo.
+    Idle,
+    /// In pausa: serviva posto sotto il tetto dei terminali agente vivi.
+    Limit,
+    /// Fermato da te (Torna alla chat, Ferma).
+    User,
+    /// L'agente è uscito da solo (`/exit`, crash).
+    Exited,
+}
+
+impl StopReason {
+    pub fn is_pause(self) -> bool {
+        matches!(self, StopReason::Idle | StopReason::Limit)
+    }
+}
+
 /// Come avviare Claude: nuova sessione con l'id di Cortex, ripresa per id o «l'ultima».
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaudeLaunch {
@@ -85,6 +105,12 @@ pub struct TerminalRecord {
     pub created_at: Date,
     #[serde(with = "iso_secs")]
     pub last_activity: Date,
+    /// T10a: la chat legata (stessa sessione di Claude). Chiave nuova, Swift la ignora.
+    #[serde(rename = "chatID", skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// T10a: perché il processo non c'è più (pausa, tu, uscita). Chiave nuova.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<StopReason>,
 }
 
 impl<'de> Deserialize<'de> for TerminalRecord {
@@ -108,6 +134,10 @@ impl<'de> Deserialize<'de> for TerminalRecord {
             created_at: Date,
             #[serde(default, with = "iso_secs::opt")]
             last_activity: Option<Date>,
+            #[serde(rename = "chatID", default)]
+            chat_id: Option<Value>,
+            #[serde(default)]
+            stop_reason: Option<Value>,
         }
         let r = Raw::deserialize(d)?;
         Ok(TerminalRecord {
@@ -120,6 +150,13 @@ impl<'de> Deserialize<'de> for TerminalRecord {
             claude_session_used: r.claude_session_used.unwrap_or(false),
             created_at: r.created_at,
             last_activity: r.last_activity.unwrap_or(r.created_at),
+            // Tolleranti: un valore illeggibile vale «assente», il record si legge lo stesso.
+            chat_id: r
+                .chat_id
+                .and_then(|v| v.as_str().map(String::from))
+                .filter(|s| crate::chat::model::is_uuid(s))
+                .map(|s| s.to_uppercase()),
+            stop_reason: r.stop_reason.and_then(|v| serde_json::from_value(v).ok()),
         })
     }
 }
@@ -164,6 +201,23 @@ pub struct TerminalSettings {
     /// Vuoto = `$SHELL` (ripiego /bin/zsh).
     pub shell_path: String,
     pub default_program: TerminalProgram,
+    /// T10a: minuti di attesa dopo cui un terminale agente non a schermo va in pausa (0 = mai).
+    /// Chiave solo di Tauri: se l'app Swift riscrive il file la perde e torna il predefinito.
+    /// Scritta solo se diversa dal predefinito (il file di Swift resta identico).
+    #[serde(skip_serializing_if = "is_default_idle")]
+    pub agent_idle_minutes: u32,
+    /// T10a: tetto dei terminali agente vivi in tutta l'app. Chiave solo di Tauri, scritta solo se
+    /// diversa dal predefinito.
+    #[serde(skip_serializing_if = "is_default_max")]
+    pub max_live_agents: u32,
+}
+
+fn is_default_idle(v: &u32) -> bool {
+    *v == DEFAULT_AGENT_IDLE_MINUTES
+}
+
+fn is_default_max(v: &u32) -> bool {
+    *v == DEFAULT_MAX_LIVE_AGENTS
 }
 
 /// `Double` come lo scrive `JSONEncoder`: `13`, non `13.0`.
@@ -179,6 +233,12 @@ pub const SYSTEM_FONT: &str = "SF Mono";
 pub const DEFAULT_FONT_SIZE: f64 = 13.0;
 pub const FONT_SIZE_RANGE: (f64, f64) = (8.0, 36.0);
 pub const SCROLLBACK_RANGE: (i64, i64) = (1_000, 100_000);
+/// T10a: pausa per inattività, *default, modificabile*: 30 minuti, da 5 a 240 (0 = mai).
+pub const DEFAULT_AGENT_IDLE_MINUTES: u32 = 30;
+pub const AGENT_IDLE_RANGE: (u32, u32) = (5, 240);
+/// T10a: tetto dei terminali agente vivi, *default, modificabile*: 6, da 1 a 20.
+pub const DEFAULT_MAX_LIVE_AGENTS: u32 = 6;
+pub const MAX_LIVE_AGENTS_RANGE: (u32, u32) = (1, 20);
 
 impl Default for TerminalSettings {
     fn default() -> Self {
@@ -189,6 +249,8 @@ impl Default for TerminalSettings {
             option_as_meta: false,
             shell_path: String::new(),
             default_program: TerminalProgram::Shell,
+            agent_idle_minutes: DEFAULT_AGENT_IDLE_MINUTES,
+            max_live_agents: DEFAULT_MAX_LIVE_AGENTS,
         }
     }
 }
@@ -229,6 +291,16 @@ impl<'de> Deserialize<'de> for TerminalSettings {
                 .get("defaultProgram")
                 .and_then(|p| serde_json::from_value(p.clone()).ok())
                 .unwrap_or(f.default_program),
+            agent_idle_minutes: o
+                .get("agentIdleMinutes")
+                .and_then(Value::as_u64)
+                .map(|v| v.min(u32::MAX as u64) as u32)
+                .unwrap_or(f.agent_idle_minutes),
+            max_live_agents: o
+                .get("maxLiveAgents")
+                .and_then(Value::as_u64)
+                .map(|v| v.min(u32::MAX as u64) as u32)
+                .unwrap_or(f.max_live_agents),
         }
         .normalized())
     }
@@ -243,6 +315,14 @@ impl TerminalSettings {
         self.scrollback = self
             .scrollback
             .clamp(SCROLLBACK_RANGE.0, SCROLLBACK_RANGE.1);
+        if self.agent_idle_minutes != 0 {
+            self.agent_idle_minutes = self
+                .agent_idle_minutes
+                .clamp(AGENT_IDLE_RANGE.0, AGENT_IDLE_RANGE.1);
+        }
+        self.max_live_agents = self
+            .max_live_agents
+            .clamp(MAX_LIVE_AGENTS_RANGE.0, MAX_LIVE_AGENTS_RANGE.1);
         self
     }
 }

@@ -169,6 +169,31 @@ else
   $S/genera-t8 leggi $T/dati $T/riassunto-swift.json | sed 's/^/   swift /' || ko "Swift non rilegge i file di Tauri (o non li riscrive identici)"
   diff $T/riassunto-tauri.json $T/riassunto-swift.json && echo "   Swift legge esattamente ciò che Tauri ha scritto" || ko "riassunti diversi"
   ls -d /tmp/cortex-t8-progetti >/dev/null
+
+  echo "== 9. chiavi di T10a lette da Swift"
+  # I dati di Swift con le chiavi nuove (chatID, stopReason, terminalSpans, via, agentIdleMinutes,
+  # maxLiveAgents): Swift li decodifica tutti, con lo stesso riassunto; riscrivendo le perde (atteso).
+  N=/tmp/cortex-t10a-swift; rm -rf $N && mkdir -p $N && cp -R $S/dati $N/dati
+  python3 - $N/dati <<'PY'
+import json, sys
+d = sys.argv[1]; P = '3F2504E0-4F89-11D3-9A0C-0305E82C3301'
+def edit(path, f):
+    v = json.load(open(path)); f(v); json.dump(v, open(path, 'w'), indent=2, sort_keys=True)
+def term(v):
+    for r in v['terminals']: r['chatID'] = '22222222-3333-4444-5555-666666666666'; r['stopReason'] = 'idle'
+def conv(v):
+    v['conversation']['terminalSpans'] = [{'terminalID': 'AAAAAAAA-0000-4000-8000-000000000001',
+        'startedAt': '2026-12-03T09:00:00Z', 'endedAt': '2026-12-03T09:30:00Z'}]
+    for m in v['conversation']['messages']: m['via'] = 'terminal'
+edit(f'{d}/terminals/{P}.json', term)
+edit(f'{d}/conversations/{P}/22222222-3333-4444-5555-666666666666.json', conv)
+edit(f'{d}/terminal-settings.json', lambda v: v.update(agentIdleMinutes=30, maxLiveAgents=6))
+PY
+  out=$($S/genera-t8 leggi $N/dati $N/riassunto.json 2>&1); print -r -- "$out" | tail -1 | sed 's/^/   swift /'
+  bad=$(print -r -- "$out" | grep -v 'non si riscrive identico' | grep -v 'pre-v11' | grep -E 'PROBLEMA|errore')
+  [[ -z $bad ]] || ko "Swift non decodifica le chiavi di T10a: $bad"
+  diff -q $N/riassunto.json $S/riassunto.json >/dev/null && echo "   Swift legge i file con le chiavi di T10a (e riscrivendo le perde, come previsto)" \
+    || ko "con le chiavi di T10a Swift legge altro"
 fi
 
 [[ $fail == 0 ]] && echo "smoke T8: ok" || echo "smoke T8: FALLITO"

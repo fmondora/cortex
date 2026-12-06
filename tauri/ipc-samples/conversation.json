@@ -48,6 +48,17 @@
     "stderrTail": [],
     "unrecognizedLines": 0
   },
+  "terminalSpans": [
+    {
+      "terminalID": "10000000-0000-0000-0000-000000000002",
+      "startedAt": "2026-12-05T15:10:00Z",
+      "endedAt": "2026-12-05T15:25:00Z"
+    },
+    {
+      "terminalID": "10000000-0000-0000-0000-000000000002",
+      "startedAt": "2026-12-05T15:40:00Z"
+    }
+  ],
   "messages": [
     {
       "id": "118CD328-0025-432E-9840-12E9F7E3645E",
@@ -96,6 +107,22 @@
         "state": "pending",
         "added": []
       }
+    },
+    {
+      "id": "6A1B2C3D-0000-4000-8000-000000000001",
+      "role": "user",
+      "text": "aggiungi un test",
+      "date": "2026-12-05T15:11:00Z",
+      "status": "complete",
+      "via": "terminal"
+    },
+    {
+      "id": "6A1B2C3D-0000-4000-8000-000000000002",
+      "role": "assistant",
+      "text": "Fatto: ho aggiunto il test.",
+      "date": "2026-12-05T15:12:00Z",
+      "status": "complete",
+      "via": "terminal"
     }
   ]
 }

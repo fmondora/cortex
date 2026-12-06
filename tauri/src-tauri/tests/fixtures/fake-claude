@@ -33,6 +33,76 @@ if [ -n "$FAKE_CLAUDE_LOG" ]; then
   printf '%s--cwd--\n%s\n--fine--\n' "$log" "$(pwd -P)" >> "$FAKE_CLAUDE_LOG"
   rmdir "$FAKE_CLAUDE_LOG.lock" 2>/dev/null
 fi
+
+# ---------- T10a: modalità interattiva (senza -p), come la TUI nel terminale ----------
+#   Prompt «claude-finto pronto> », eco delle righe («eco: <riga>»), /exit esce con 0, /crash con 3,
+#   /permesso chiede un permesso (hook Notification permission_prompt).
+#   FAKE_CLAUDE_SPINNER=1   un carattere ogni 200 ms (anche da fermo)
+#   FAKE_CLAUDE_IDLE_MS     dopo l'eco, Notification idle_prompt se non scrivi niente per tanto
+#   FAKE_CLAUDE_WORK_MS     «lavora» in silenzio tanto, fra UserPromptSubmit e Stop
+#   Con --settings <file> lancia gli hook dichiarati (UserPromptSubmit, Stop, Notification con matcher)
+#   con un JSON su stdin (session_id, prompt, last_assistant_message); il file va in $FAKE_CLAUDE_LOG.settings.
+interactive=1
+for a in "$@"; do case "$a" in -p|--print) interactive=0 ;; esac; done
+if [ $interactive = 1 ]; then
+  settings=""; prev=""
+  for a in "$@"; do [ "$prev" = "--settings" ] && settings="$a"; prev="$a"; done
+  if [ -n "$settings" ] && [ -n "$FAKE_CLAUDE_LOG" ]; then
+    { printf -- '--settings--\n'; cat "$settings" 2>/dev/null; printf '\n--fine-settings--\n'; } >> "$FAKE_CLAUDE_LOG.settings"
+  fi
+  jesc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+  # Il comando di un hook dal file --settings (JSON con le chiavi in ordine, come lo scrive Cortex):
+  # evento, matcher facoltativo (che segue il suo comando).
+  hook_cmd() { # evento [matcher]
+    [ -n "$settings" ] && [ -f "$settings" ] || return 0
+    awk -v ev="$1" -v want="$2" '
+      /^    "[A-Za-z]+": \[/ { cur=$1; gsub(/[":]/, "", cur); next }
+      /"command": "/ { c=$0; sub(/^[^:]*: "/, "", c); sub(/",?[[:space:]]*$/, "", c); gsub(/\\"/, "\"", c); gsub(/\\\\/, "\\", c); last=c; if (cur==ev && want=="") print c; next }
+      /"matcher": "/ { m=$0; sub(/^[^:]*: "/, "", m); sub(/",?[[:space:]]*$/, "", m); if (cur==ev && m==want) print last; next }
+    ' "$settings"
+  }
+  run_hook() { # evento matcher json
+    cmd=$(hook_cmd "$1" "$2")
+    [ -n "$cmd" ] || return 0
+    printf '%s\n' "$cmd" | while IFS= read -r c; do printf '%s' "$3" | sh -c "$c" >/dev/null 2>&1; done
+    return 0
+  }
+  spin=""; idle=""
+  cleanup() { [ -n "$spin" ] && kill "$spin" 2>/dev/null; [ -n "$idle" ] && kill "$idle" 2>/dev/null; }
+  trap cleanup EXIT
+  trap 'cleanup; exit 130' INT
+  trap 'cleanup; exit 129' HUP
+  trap 'cleanup; exit 143' TERM
+  if [ "$FAKE_CLAUDE_SPINNER" = 1 ]; then
+    ( while :; do printf '.'; sleep 0.2; done ) &
+    spin=$!
+  fi
+  printf 'claude-finto pronto> '
+  while IFS= read -r line; do
+    line=$(printf '%s' "$line" | tr -d '\r')
+    [ -n "$idle" ] && { kill "$idle" 2>/dev/null; idle=""; }
+    case "$line" in
+      /exit) exit 0 ;;
+      /crash) exit 3 ;;
+      /permesso)
+        run_hook Notification permission_prompt "{\"session_id\":\"$sid\",\"hook_event_name\":\"Notification\",\"notification_type\":\"permission_prompt\",\"message\":\"Claude needs your permission\"}"
+        printf 'Permesso? (finto)\n'
+        continue ;;
+      "") printf 'claude-finto pronto> '; continue ;;
+    esac
+    run_hook UserPromptSubmit "" "{\"session_id\":\"$sid\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"$(jesc "$line")\"}"
+    if [ -n "$FAKE_CLAUDE_WORK_MS" ]; then sleep "$(awk "BEGIN{print $FAKE_CLAUDE_WORK_MS/1000}")"; fi
+    printf 'eco: %s\n' "$line"
+    run_hook Stop "" "{\"session_id\":\"$sid\",\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"eco: $(jesc "$line")\"}"
+    if [ -n "$FAKE_CLAUDE_IDLE_MS" ]; then
+      ( sleep "$(awk "BEGIN{print $FAKE_CLAUDE_IDLE_MS/1000}")"; run_hook Notification idle_prompt "{\"session_id\":\"$sid\",\"hook_event_name\":\"Notification\",\"notification_type\":\"idle_prompt\",\"message\":\"Claude is waiting for your input\"}" ) &
+      idle=$!
+    fi
+    printf 'claude-finto pronto> '
+  done
+  exit 0
+fi
+
 scenario="${FAKE_CLAUDE_SCENARIO:-ok}"
 case "$prompt" in
   *"[scenario:"*) scenario=$(printf '%s' "$prompt" | sed -n 's/.*\[scenario:\([a-z_]*\)\].*/\1/p' | head -n 1) ;;

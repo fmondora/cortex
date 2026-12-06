@@ -4,5 +4,7 @@
   "scrollback": 10000,
   "optionAsMeta": false,
   "shellPath": "",
-  "defaultProgram": "shell"
+  "defaultProgram": "shell",
+  "agentIdleMinutes": 45,
+  "maxLiveAgents": 4
 }

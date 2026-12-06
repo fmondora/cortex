@@ -5,6 +5,7 @@ import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue, RealDataSt
 import { useBots } from '../state/bots'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
+import type { FolderCheck } from '../ipc/types'
 import type { InferProgress, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineQuestion, PipelineView, RunView, SaveOutcome } from '../ipc/types'
 import { usePipelines } from '../state/pipelines'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
@@ -755,6 +756,19 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     smokePipelineReport: vi.fn(async () => undefined),
     smokeT9Report: vi.fn(async () => undefined),
+    continueInTerminal: vi.fn(async (): Promise<TerminalInfo> => {
+      throw { kind: 'notAvailable', message: 'niente PTY nei test' }
+    }),
+    returnToChat: vi.fn(async () => undefined),
+    claudeSessionOwner: vi.fn(async () => null),
+    createWorkspaceSession: vi.fn(async (projectId: string, title: string) => {
+      const v = sessionView(`S${++n}`, projectId, { title, status: 'waiting' }, { agentRunning: false, diffText: null })
+      sessions.set(v.session.id, v)
+      return structuredClone(v)
+    }),
+    folderCheck: vi.fn(async (_p: string, _w: unknown): Promise<FolderCheck> => ({ path: '/tmp/x', owner: null, repository: true, dirtyFiles: 0 })),
+    chatToNewSession: vi.fn(async (_p: string, chatId: string) => summaryOf(db.get(chatId)!)),
+    smokeChatTerminalReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
   return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData }

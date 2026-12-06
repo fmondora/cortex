@@ -1,0 +1,21 @@
+{
+  "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+  "terminals" : [
+    {
+      "chatID" : "22222222-3333-4444-5555-666666666666",
+      "claudeSessionID" : "0b9e7c4e-1d2a-4f00-9a51-3f4f5e6d7c8b",
+      "claudeSessionUsed" : true,
+      "createdAt" : "2026-12-03T09:00:00Z",
+      "id" : "AAAAAAAA-0000-4000-8000-000000000001",
+      "lastActivity" : "2026-12-03T09:30:00Z",
+      "program" : "claude",
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "stopReason" : "idle",
+      "title" : "Claude Code",
+      "workspace" : {
+
+      }
+    }
+  ],
+  "version" : 1
+}

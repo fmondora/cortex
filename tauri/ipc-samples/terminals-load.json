@@ -30,6 +30,8 @@
         },
         "claudeSessionID": "6f1c3c1e-2b1a-4c55-9a0e-1d2c3b4a5f60",
         "claudeSessionUsed": true,
+        "chatID": "B2C3D4E5-0000-4000-8000-000000000001",
+        "stopReason": "idle",
         "createdAt": "2026-12-01T10:00:00Z",
         "lastActivity": "2026-12-01T10:00:00Z"
       },
@@ -48,6 +50,7 @@
         "program": "codex",
         "workspace": {},
         "claudeSessionUsed": false,
+        "stopReason": "limit",
         "createdAt": "2026-12-01T10:00:00Z",
         "lastActivity": "2026-12-01T10:00:00Z"
       },

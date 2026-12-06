@@ -234,6 +234,9 @@ pub struct BuildInput<'a> {
     /// PATH della shell di login dal registro (`None` = quello dell'app).
     pub search_path: Option<&'a str>,
     pub claude: ClaudeLaunch,
+    /// T10a: argomenti in più per Claude dopo quelli della sessione (`--permission-mode`, `--model`,
+    /// `--settings`). Passano dal controllo degli argomenti pericolosi come gli altri.
+    pub claude_extra: Vec<String>,
     pub claude_renderer: ClaudeRenderer,
     pub base_environment: &'a BTreeMap<String, String>,
     pub default_locale: &'a str,
@@ -283,7 +286,10 @@ pub fn build(i: BuildInput<'_>) -> Result<TerminalCommand, BuildError> {
         Some(p) if p.starts_with('/') => p.to_string(),
         _ => return Err(BuildError::MissingExecutable(name)),
     };
-    let args = interactive_arguments(i.program, i.provider, &i.claude);
+    let mut args = interactive_arguments(i.program, i.provider, &i.claude);
+    if i.program == TerminalProgram::Claude {
+        args.extend(i.claude_extra.iter().cloned());
+    }
     let dangerous = dangerous_arguments(&args);
     if !dangerous.is_empty() {
         return Err(BuildError::DangerousArguments(dangerous));

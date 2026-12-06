@@ -3,7 +3,7 @@
 //! «Riparti con un riassunto» e a «Duplica». Qui anche il marcatore «◇» e la pulizia degli
 //! argomenti salvati nella diagnostica (`ChatDiagnostics.redacted`).
 
-use super::model::{Message, MessageStatus, Role};
+use super::model::{Message, MessageStatus, Role, TerminalSpan};
 
 pub const HEADER: &str = "[Contesto ripreso da Cortex]";
 pub const FOOTER: &str = "[Fine del contesto ripreso]";
@@ -156,6 +156,30 @@ pub fn prompt_after(prompt: &str, messages: &[Message]) -> String {
         Some(s) => format!("{s}\n\n{prompt}"),
         None => prompt.to_string(),
     }
+}
+
+/// T10a: tratti nel terminale senza testo catturato (nessun messaggio `via: "terminal"` dentro).
+pub fn spans_without_text(spans: &[TerminalSpan], messages: &[Message]) -> usize {
+    spans
+        .iter()
+        .filter(|s| {
+            !messages.iter().any(|m| {
+                m.via.as_deref() == Some("terminal")
+                    && m.date >= s.started_at - chrono::Duration::seconds(1)
+                    && s.ended_at.is_none_or(|e| m.date <= e)
+            })
+        })
+        .count()
+}
+
+/// T10a: la riga del riassunto che segnala i tratti senza testo.
+pub fn spans_note(count: usize) -> String {
+    let what = if count == 1 {
+        "un tratto".to_string()
+    } else {
+        format!("{count} tratti")
+    };
+    format!("[Nota di Cortex: questa conversazione ha anche {what} nel terminale di cui il riassunto non ha il testo.]")
 }
 
 /* ---------- Diagnostica ripulita ---------- */

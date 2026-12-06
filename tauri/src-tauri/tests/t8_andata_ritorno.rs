@@ -304,6 +304,7 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
             },
             app_version: "0.0.0-test".into(),
             claude_grace: Duration::from_millis(300),
+            ..TerminalConfig::default()
         },
     );
     terminals.ensure_loaded(ALFA);

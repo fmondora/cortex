@@ -1,0 +1,4 @@
+{
+  "kind": "agentLimit",
+  "message": "Ci sono già 2 agenti vivi su 2, e lavorano tutti: «Claude Code», «Codex 2». Ferma uno di loro, poi riprova."
+}

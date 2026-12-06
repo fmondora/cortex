@@ -42,7 +42,8 @@ import {
   isSmokeReport,
   isTerminalSettings,
   isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult,
-  isPipelineSummary, isPipelineView, isRunView, isNotaryCheck, isPipelineProposal, isInferProgress, isSaveOutcome } from '../ipc/types'
+  isPipelineSummary, isPipelineView, isRunView, isNotaryCheck, isPipelineProposal, isInferProgress, isSaveOutcome,
+  isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord } from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
@@ -204,6 +205,29 @@ describe('esempi IPC condivisi con Rust', () => {
     expect((sample('infer-progress.json') as unknown as unknown[]).every(isInferProgress)).toBe(true)
     expect((sample('save-outcomes.json') as unknown as unknown[]).every(isSaveOutcome)).toBe(true)
     expect(isSaveOutcome({ status: 'saved' })).toBe(false)
+  })
+  it('T10a: chat e terminale, pausa, cartella occupata', () => {
+    expect(isCortexError(sample('error-session-busy.json'))).toBe(true)
+    expect(isCortexError(sample('error-agent-limit.json'))).toBe(true)
+    expect(isOwnerChanged(sample('session-owner.json'))).toBe(true)
+    expect(isOwnerChanged({ claudeSessionId: 'x', owner: null })).toBe(true)
+    expect(isFolderCheck(sample('folder-check.json'))).toBe(true)
+    expect(isPausedNotice(sample('agent-paused.json'))).toBe(true)
+    expect(isPausedNotice({ ...sample('agent-paused.json'), reason: 'boh' })).toBe(false)
+    const c = sample('conversation.json')
+    expect(isConversation(c)).toBe(true)
+    expect(c.terminalSpans).toHaveLength(2)
+    expect(isConversation({ ...c, terminalSpans: [{ terminalID: 'x' }] })).toBe(false)
+    expect(isConversation({ ...c, messages: [{ ...c.messages[0], via: 'altro' }] })).toBe(false)
+    expect(isChatIndex(sample('chat-index.json'))).toBe(true)
+    const t = sample('terminals-load.json')
+    expect(isTerminalsLoad(t)).toBe(true)
+    expect(t.terminals[1].terminal.chatID).toBeTruthy()
+    expect(isTerminalRecord({ ...t.terminals[1].terminal, stopReason: 'boh' })).toBe(false)
+    const s = sample('terminal-settings.json')
+    expect(s.agentIdleMinutes).toBe(45)
+    const { agentIdleMinutes: _a, maxLiveAgents: _m, ...old } = s
+    expect(isTerminalSettings(old)).toBe(true)
   })
   it('byte del PTY dal Channel grezzo', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

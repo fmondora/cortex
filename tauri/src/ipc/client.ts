@@ -86,6 +86,10 @@ import {
   type PipelineView,
   type RunView,
   type SaveOutcome,
+  type FolderCheck,
+  type OwnerChanged,
+  type PausedNotice,
+  type SessionOwner,
 } from './types'
 
 export type OnChatEvent = (e: ChatEvent) => void
@@ -113,6 +117,10 @@ export type AppEvents = {
   agenticChanged(projectId: string): void
   /** Un giro di pipeline (o il suo stato) è cambiato (T7). */
   pipelinesChanged(projectId: string, pipelineId: string, runId: string): void
+  /** T10a: una sessione di Claude ha cambiato proprietario (chat o terminale). */
+  sessionOwnerChanged?(e: OwnerChanged): void
+  /** T10a: un terminale agente è andato in pausa. */
+  agentPaused?(n: PausedNotice): void
 }
 
 export type IpcClient = {
@@ -269,6 +277,20 @@ export type IpcClient = {
   inferPipeline(projectId: string, onProgress: (p: InferProgress) => void): Promise<PipelineProposal>
   smokePipelineReport(report: Record<string, unknown>, projectId: string, pipelineId: string, runId: string, gateId: string, acceptedId: string): Promise<void>
   smokeT9Report(report: Record<string, unknown>, projectId: string): Promise<void>
+
+  /* T10a: chat e terminale, cartella occupata */
+  /** «Continua nel terminale»: terminale Claude legato alla chat (stessa sessione). */
+  continueInTerminal(projectId: string, chatId: string, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
+  /** «Torna alla chat»: chiude con garbo il terminale legato. */
+  returnToChat(chatId: string): Promise<void>
+  claudeSessionOwner(claudeSessionId: string): Promise<SessionOwner | null>
+  /** Una Sessione senza agente, come cartella di lavoro. */
+  createWorkspaceSession(projectId: string, title: string): Promise<SessionView>
+  /** Chi tiene la cartella, se è un repository, quanti file modificati. */
+  folderCheck(projectId: string, workspace: ChatWorkspace | null): Promise<FolderCheck>
+  /** «Usa una nuova Sessione» per una chat: la chat in cui scrivere (la stessa o una copia). */
+  chatToNewSession(projectId: string, chatId: string): Promise<ChatSummary>
+  smokeChatTerminalReport(projectId: string, chatId: string, error: string | null): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -477,6 +499,15 @@ export const tauriClient: IpcClient = {
     call<void>('smoke_pipeline_report', { report, projectId, pipelineId, runId, gateId, acceptedId }),
   smokeT9Report: (report, projectId) => call<void>('smoke_t9_report', { report, projectId }),
 
+  continueInTerminal: (projectId, chatId, cols, rows, force, onData) =>
+    call<TerminalInfo>('continue_in_terminal', { projectId, chatId, cols, rows, force, onData: bytesChannel(onData) }),
+  returnToChat: (chatId) => call<void>('return_to_chat', { chatId }),
+  claudeSessionOwner: (claudeSessionId) => call<SessionOwner | null>('claude_session_owner', { claudeSessionId }),
+  createWorkspaceSession: (projectId, title) => call<SessionView>('create_workspace_session', { projectId, title }),
+  folderCheck: (projectId, workspace) => call<FolderCheck>('folder_check', { projectId, workspace }),
+  chatToNewSession: (projectId, chatId) => call<ChatSummary>('chat_to_new_session', { projectId, chatId }),
+  smokeChatTerminalReport: (projectId, chatId, error) => call<void>('smoke_chat_terminal_report', { projectId, chatId, error }),
+
   async subscribe(h) {
     const offs = await Promise.all([
       listen('projects-changed', () => h.projectsChanged()),
@@ -493,6 +524,8 @@ export const tauriClient: IpcClient = {
       listen('bots-changed', () => h.botsChanged()),
       listen<{ projectId: string }>('agentic-changed', (e) => h.agenticChanged(e.payload.projectId)),
       listen<{ projectId: string; pipelineId: string; runId: string }>('pipelines-changed', (e) => h.pipelinesChanged(e.payload.projectId, e.payload.pipelineId, e.payload.runId)),
+      listen<OwnerChanged>('session-owner-changed', (e) => h.sessionOwnerChanged?.(e.payload)),
+      listen<PausedNotice>('agent-paused', (e) => h.agentPaused?.(e.payload)),
     ])
     return () => offs.forEach((off) => off())
   },

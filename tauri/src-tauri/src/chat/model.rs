@@ -375,6 +375,9 @@ pub struct Message {
         skip_serializing_if = "Option::is_none"
     )]
     pub permission_notice: Option<PermissionNotice>,
+    /// T10a: `terminal` per i turni arrivati da un tratto nel terminale (hook). Swift lo ignora.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 impl Message {
@@ -388,6 +391,7 @@ impl Message {
             tool: None,
             failure: None,
             permission_notice: None,
+            via: None,
         }
     }
 
@@ -440,6 +444,34 @@ pub struct ChatRunDiagnostics {
 fn lenient_run<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ChatRunDiagnostics>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(ChatRunDiagnostics::deserialize(v).ok())
+}
+
+/// T10a: un tratto della chat passato nel terminale (`terminalSpans`). Il formato di `Message` non
+/// cambia: il segnaposto nella chat si disegna da qui.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSpan {
+    #[serde(rename = "terminalID", deserialize_with = "uuid_str::deserialize")]
+    pub terminal_id: String,
+    #[serde(rename = "startedAt", with = "iso_secs")]
+    pub started_at: Date,
+    #[serde(
+        rename = "endedAt",
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "iso_secs::opt"
+    )]
+    pub ended_at: Option<Date>,
+}
+
+fn lenient_spans<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<TerminalSpan>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(match v {
+        serde_json::Value::Array(items) => items
+            .into_iter()
+            .filter_map(|i| TerminalSpan::deserialize(i).ok())
+            .collect(),
+        _ => vec![],
+    })
 }
 
 /// Chat di progetto, persistita in `conversations/<projectID>/<id>.json`.
@@ -503,6 +535,14 @@ pub struct Conversation {
     pub last_run: Option<ChatRunDiagnostics>,
     #[serde(rename = "turnActive", default, skip_serializing_if = "is_false")]
     pub turn_active: bool,
+    /// T10a: i tratti nel terminale. Chiave nuova: Swift la ignora (e riscrivendo la perde).
+    #[serde(
+        rename = "terminalSpans",
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient_spans"
+    )]
+    pub terminal_spans: Vec<TerminalSpan>,
     #[serde(default)]
     pub messages: Vec<Message>,
 }
@@ -557,8 +597,17 @@ impl Conversation {
             workspace_lost: false,
             last_run: None,
             turn_active: false,
+            terminal_spans: vec![],
             messages: vec![],
         }
+    }
+
+    /// Il tratto aperto nel terminale, se c'è.
+    pub fn open_span(&self) -> Option<&TerminalSpan> {
+        self.terminal_spans
+            .iter()
+            .rev()
+            .find(|s| s.ended_at.is_none())
     }
 
     /// Dopo la lettura: `updatedAt` mancante = `createdAt` (come Swift).
@@ -612,6 +661,7 @@ impl Conversation {
                 .map(|m| ChatSummary::preview(m.role, &m.preview_text())),
             permissions: self.permissions.clone(),
             known_mcp_servers: self.known_mcp_servers.clone(),
+            live_terminal_id: None,
         }
     }
 
@@ -662,6 +712,13 @@ pub struct ChatSummary {
     pub permissions: ChatPermissions,
     #[serde(rename = "knownMCPServers", default, deserialize_with = "lenient")]
     pub known_mcp_servers: Vec<String>,
+    /// T10a: il terminale vivo sulla sessione di questa chat (solo IPC: mai nell'indice su disco).
+    #[serde(
+        rename = "liveTerminalId",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub live_terminal_id: Option<String>,
 }
 
 impl ChatSummary {

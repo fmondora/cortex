@@ -89,8 +89,8 @@ export type BootInfo = {
 
 export type SmokeReport = { rendered: boolean; theme: string; projects: number; missing: number }
 
-export type CortexErrorKind = 'readOnly' | 'io' | 'invalidData' | 'notAvailable' | 'notFound' | 'conflict'
-const ERROR_KINDS: CortexErrorKind[] = ['readOnly', 'io', 'invalidData', 'notAvailable', 'notFound', 'conflict']
+export type CortexErrorKind = 'readOnly' | 'io' | 'invalidData' | 'notAvailable' | 'notFound' | 'conflict' | 'sessionBusy' | 'agentLimit'
+const ERROR_KINDS: CortexErrorKind[] = ['readOnly', 'io', 'invalidData', 'notAvailable', 'notFound', 'conflict', 'sessionBusy', 'agentLimit']
 export type CortexError = { kind: CortexErrorKind; message: string }
 
 /* ---------- Chat (chiavi come i file Swift: projectID, claudeSessionID, …) ---------- */
@@ -128,7 +128,11 @@ export type Message = {
   tool?: Tool
   failure?: Failure
   permissionNotice?: PermissionNotice
+  /** T10a: turno catturato nel terminale dagli hook. */
+  via?: 'terminal'
 }
+/** T10a: un tratto della conversazione passato nel terminale. */
+export type TerminalSpan = { terminalID: string; startedAt: string; endedAt?: string }
 export type ChatPermissions = { bash: 'off' | 'rules' | 'full'; bashRules: string[]; projectServers: boolean; mcp: 'none' | 'all' | 'allowlist'; mcpRules: string[] }
 export type Conversation = {
   id: string
@@ -149,6 +153,7 @@ export type Conversation = {
   workspaceLost?: boolean
   turnActive?: boolean
   lastRun?: Record<string, unknown>
+  terminalSpans?: TerminalSpan[]
   messages: Message[]
 }
 export type ChatTurnState = 'none' | 'running' | 'complete' | 'interrupted' | 'error'
@@ -164,6 +169,8 @@ export type ChatSummary = {
   preview?: string
   permissions: ChatPermissions
   knownMCPServers: string[]
+  /** T10a: la chat è aperta in questo terminale (solo in memoria). */
+  liveTerminalId?: string
 }
 export type ChatIndex = { chats: ChatSummary[]; warnings: string[] }
 export type LockOwner = { kind: string; id: string; title: string }
@@ -199,9 +206,14 @@ export type TerminalRecord = {
   workspace: ChatWorkspace
   claudeSessionID?: string
   claudeSessionUsed: boolean
+  /** T10a: la chat legata (stessa sessione di Claude). */
+  chatID?: string
+  /** T10a: perché il processo non c'è più. */
+  stopReason?: StopReason
   createdAt: string
   lastActivity: string
 }
+export type StopReason = 'idle' | 'limit' | 'user' | 'exited'
 export type TerminalStatus =
   | { kind: 'notStarted' }
   | { kind: 'running' }
@@ -210,8 +222,30 @@ export type TerminalStatus =
   | { kind: 'failed'; message: string }
 export type TerminalInfo = { terminal: TerminalRecord; status: TerminalStatus; label: string; workingPath: string }
 export type TerminalsLoad = { terminals: TerminalInfo[]; warning: string | null }
-export type TerminalSettings = { fontName: string; fontSize: number; scrollback: number; optionAsMeta: boolean; shellPath: string; defaultProgram: TerminalProgram }
-export type TerminalActivityKind = 'bell' | 'silence8s' | 'exited'
+export type TerminalSettings = {
+  fontName: string
+  fontSize: number
+  scrollback: number
+  optionAsMeta: boolean
+  shellPath: string
+  defaultProgram: TerminalProgram
+  /** T10a: minuti prima della pausa (0 = mai); assente = predefinito (30). */
+  agentIdleMinutes?: number
+  /** T10a: tetto dei terminali agente vivi; assente = predefinito (6). */
+  maxLiveAgents?: number
+}
+export const DEFAULT_AGENT_IDLE_MINUTES = 30
+export const AGENT_IDLE_RANGE: [number, number] = [5, 240]
+export const DEFAULT_MAX_LIVE_AGENTS = 6
+export const MAX_LIVE_AGENTS_RANGE: [number, number] = [1, 20]
+export type TerminalActivityKind = 'bell' | 'silence8s' | 'exited' | 'permission'
+/** T10a: chi tiene viva una sessione di Claude. */
+export type SessionOwner = { kind: 'chat' | 'terminal'; id: string; title: string; chatId?: string }
+export type OwnerChanged = { claudeSessionId: string; owner: SessionOwner | null }
+/** T10a: com'è la cartella di lavoro prima di partire. */
+export type FolderCheck = { path: string; owner: LockOwner | null; repository: boolean; dirtyFiles: number }
+/** T10a: evento `agent-paused`. */
+export type PausedNotice = { terminalId: string; projectId: string; title: string; reason: StopReason; idleMinutes: number }
 
 export type AgentKind = 'claude' | 'codex' | 'qwen' | 'gemini' | 'grok' | 'custom'
 export type Detection = { state: 'available'; path: string; version: string | null; timedOut: boolean } | { state: 'unavailable'; reason: string }
@@ -451,11 +485,14 @@ const isNotice = (v: unknown): v is PermissionNotice =>
   oneOf<NoticeState>('pending', 'allowed', 'dismissed', 'resent')(v.state) &&
   isStrArray(v.added)
 const isWorkspace = (v: unknown): v is ChatWorkspace => isObj(v) && only(v, [], ['sessionID', 'path', 'title'])
+const isTerminalSpan = (v: unknown): v is TerminalSpan =>
+  isObj(v) && only(v, ['terminalID', 'startedAt'], ['endedAt']) && isStr(v.terminalID) && isStr(v.startedAt) && (v.endedAt === undefined || isStr(v.endedAt))
 const isPermissions = (v: unknown): v is ChatPermissions => isObj(v) && keys(v, ['bash', 'bashRules', 'projectServers', 'mcp', 'mcpRules'])
 
 export const isMessage = (v: unknown): v is Message =>
   isObj(v) &&
-  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice']) &&
+  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice', 'via']) &&
+  (v.via === undefined || v.via === 'terminal') &&
   isStr(v.id) &&
   isRole(v.role) &&
   isStr(v.text) &&
@@ -469,8 +506,9 @@ export const isConversation = (v: unknown): v is Conversation =>
   only(
     v,
     ['id', 'projectID', 'title', 'sessionStarted', 'createdAt', 'mode', 'workspace', 'permissions', 'knownMCPServers', 'messages'],
-    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun'],
+    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans'],
   ) &&
+  (v.terminalSpans === undefined || (Array.isArray(v.terminalSpans) && v.terminalSpans.every(isTerminalSpan))) &&
   isMode(v.mode) &&
   isWorkspace(v.workspace) &&
   isPermissions(v.permissions) &&
@@ -479,7 +517,8 @@ export const isConversation = (v: unknown): v is Conversation =>
 
 export const isChatSummary = (v: unknown): v is ChatSummary =>
   isObj(v) &&
-  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview']) &&
+  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview', 'liveTerminalId']) &&
+  (v.liveTerminalId === undefined || isStr(v.liveTerminalId)) &&
   isStr(v.id) &&
   isMode(v.mode) &&
   isWorkspace(v.workspace) &&
@@ -515,11 +554,14 @@ export function isChatEvent(v: unknown): v is ChatEvent {
 /* ---------- T2: validatori di forma per gli esempi condivisi ---------- */
 
 const isProgram = oneOf<TerminalProgram>(...TERMINAL_PROGRAMS)
+const isStopReason = oneOf<StopReason>('idle', 'limit', 'user', 'exited')
 const isAgentKind = oneOf<AgentKind>('claude', 'codex', 'qwen', 'gemini', 'grok', 'custom')
 
 export const isTerminalRecord = (v: unknown): v is TerminalRecord =>
   isObj(v) &&
-  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID']) &&
+  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason']) &&
+  (v.chatID === undefined || isStr(v.chatID)) &&
+  (v.stopReason === undefined || isStopReason(v.stopReason)) &&
   isStr(v.id) &&
   isStr(v.projectID) &&
   isStr(v.title) &&
@@ -551,7 +593,9 @@ export const isTerminalsLoad = (v: unknown): v is TerminalsLoad =>
 
 export const isTerminalSettings = (v: unknown): v is TerminalSettings =>
   isObj(v) &&
-  keys(v, ['fontName', 'fontSize', 'scrollback', 'optionAsMeta', 'shellPath', 'defaultProgram']) &&
+  only(v, ['fontName', 'fontSize', 'scrollback', 'optionAsMeta', 'shellPath', 'defaultProgram'], ['agentIdleMinutes', 'maxLiveAgents']) &&
+  (v.agentIdleMinutes === undefined || isNum(v.agentIdleMinutes)) &&
+  (v.maxLiveAgents === undefined || isNum(v.maxLiveAgents)) &&
   isStr(v.fontName) &&
   isNum(v.fontSize) &&
   isNum(v.scrollback) &&
@@ -1645,3 +1689,25 @@ export const isPipelineProposal = (v: unknown): v is PipelineProposal =>
   strOrNull(v.updates) &&
   Array.isArray(v.renamed) &&
   v.renamed.every((r) => Array.isArray(r) && r.length === 2 && r.every(isStr))
+
+/* ---------- T10a: validatori di forma per gli esempi condivisi ---------- */
+
+export const isSessionOwner = (v: unknown): v is SessionOwner =>
+  isObj(v) && only(v, ['kind', 'id', 'title'], ['chatId']) && (v.kind === 'chat' || v.kind === 'terminal') && isStr(v.id) && isStr(v.title) && (v.chatId === undefined || isStr(v.chatId))
+export const isOwnerChanged = (v: unknown): v is OwnerChanged =>
+  isObj(v) && keys(v, ['claudeSessionId', 'owner']) && isStr(v.claudeSessionId) && orNull(isSessionOwner)(v.owner)
+export const isFolderCheck = (v: unknown): v is FolderCheck =>
+  isObj(v) &&
+  keys(v, ['path', 'owner', 'repository', 'dirtyFiles']) &&
+  isStr(v.path) &&
+  (v.owner === null || (isObj(v.owner) && keys(v.owner, ['kind', 'id', 'title']))) &&
+  isBool(v.repository) &&
+  isNum(v.dirtyFiles)
+export const isPausedNotice = (v: unknown): v is PausedNotice =>
+  isObj(v) &&
+  keys(v, ['terminalId', 'projectId', 'title', 'reason', 'idleMinutes']) &&
+  isStr(v.terminalId) &&
+  isStr(v.projectId) &&
+  isStr(v.title) &&
+  isStopReason(v.reason) &&
+  isNum(v.idleMinutes)

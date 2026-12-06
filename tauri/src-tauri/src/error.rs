@@ -19,6 +19,10 @@ pub enum CortexError {
     NotFound(String),
     /// Non ora: un turno in corso, una conferma che manca, uno spazio di lavoro sparito.
     Conflict(String),
+    /// T10a: la sessione di Claude ha già un proprietario vivo (un turno di chat o un terminale).
+    SessionBusy(String),
+    /// T10a: il tetto dei terminali agente vivi è raggiunto e lavorano tutti.
+    AgentLimit(String),
 }
 
 impl CortexError {
@@ -30,6 +34,8 @@ impl CortexError {
             CortexError::NotAvailable(_) => "notAvailable",
             CortexError::NotFound(_) => "notFound",
             CortexError::Conflict(_) => "conflict",
+            CortexError::SessionBusy(_) => "sessionBusy",
+            CortexError::AgentLimit(_) => "agentLimit",
         }
     }
 
@@ -40,7 +46,9 @@ impl CortexError {
             | CortexError::InvalidData(m)
             | CortexError::NotAvailable(m)
             | CortexError::NotFound(m)
-            | CortexError::Conflict(m) => m,
+            | CortexError::Conflict(m)
+            | CortexError::SessionBusy(m)
+            | CortexError::AgentLimit(m) => m,
         }
     }
 
@@ -81,6 +89,8 @@ impl<'de> serde::Deserialize<'de> for CortexError {
             "notAvailable" => CortexError::NotAvailable(raw.message),
             "notFound" => CortexError::NotFound(raw.message),
             "conflict" => CortexError::Conflict(raw.message),
+            "sessionBusy" => CortexError::SessionBusy(raw.message),
+            "agentLimit" => CortexError::AgentLimit(raw.message),
             other => {
                 return Err(serde::de::Error::unknown_variant(
                     other,
@@ -91,6 +101,8 @@ impl<'de> serde::Deserialize<'de> for CortexError {
                         "notAvailable",
                         "notFound",
                         "conflict",
+                        "sessionBusy",
+                        "agentLimit",
                     ],
                 ))
             }

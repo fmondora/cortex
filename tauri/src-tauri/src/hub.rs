@@ -93,6 +93,38 @@ impl Hub {
         );
     }
 
+    /// T10a: Claude nel terminale aspetta un permesso (`Notification` / `permission_prompt`).
+    pub fn terminal_permission(&self, project_id: &str, terminal_id: &str, title: &str) {
+        self.attentions.raise(
+            Attention::new(
+                AttentionKind::TerminalBell,
+                AttentionSource::new(SourceType::Terminal, terminal_id),
+                &format!("«{title}» chiede un permesso"),
+                &format!("Claude Code nel terminale «{title}» aspetta che tu consenta o rifiuti un'azione."),
+            )
+            .project(project_id)
+            .urgent(true),
+        );
+    }
+
+    /// T10a: il terminale va in pausa. Un'Attenzione aperta resta, col testo della pausa; se non ce
+    /// n'era una, non se ne crea.
+    pub fn terminal_paused(&self, project_id: &str, terminal_id: &str, title: &str) {
+        let Some(open) = self.attentions.open_for(SourceType::Terminal, terminal_id) else {
+            return;
+        };
+        self.attentions.raise(
+            Attention::new(
+                open.kind,
+                AttentionSource::new(SourceType::Terminal, terminal_id),
+                &format!("«{title}» in pausa"),
+                "Messo in pausa mentre aspettava te · Riapri. Riaprendo, Claude riprende il contesto; una richiesta di permesso in sospeso può essersi persa.",
+            )
+            .project(project_id)
+            .urgent(open.urgent),
+        );
+    }
+
     pub fn terminal_resumed(&self, terminal_id: &str) {
         self.attentions
             .resolve_source(SourceType::Terminal, terminal_id);

@@ -4,12 +4,16 @@
 
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
-import { Plus, RotateCcw, Search, X } from 'lucide-react'
+import { MessageSquare, Plus, RotateCcw, Search, X } from 'lucide-react'
 import type { ChatWorkspace, CortexError, Project, TerminalInfo, TerminalProgram } from '../ipc/types'
 import { TERMINAL_PROGRAMS } from '../ipc/types'
 import { useApp } from '../state/store'
-import { useWork, type PendingOpen } from '../state/work'
+import { pausedText, terminalLabel, useWork, type OpenConflict, type PendingOpen } from '../state/work'
+import { useChats } from '../state/chats'
+import { L } from '../ui/labels'
 import { ConfirmButton } from '../shell/ConfirmButton'
+import { RunningList } from '../attention/RunningList'
+import { useAttention } from '../state/attention'
 import { createEntry, dropEntry, entriesOf, getEntry, setEntry, xtermTheme, type EntryHooks, type TermEntry } from './registry'
 import type { RendererState } from './renderer'
 
@@ -115,12 +119,19 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
     if (!pending || !entry || !api || opening.has(pid)) return
     opening.add(pid)
     const { cols, rows } = entry.term
-    api.openTerminal(pid, pending.program, pending.workspace, cols, rows, pending.force, (b) => entry.write(b)).then(
+    const sink = (b: Uint8Array) => entry.write(b)
+    const start = pending.chatId ? api.continueInTerminal(pid, pending.chatId, cols, rows, pending.force, sink) : api.openTerminal(pid, pending.program, pending.workspace, cols, rows, pending.force, sink)
+    start.then(
       (t) => {
         opening.delete(pid)
-        entry.target = t.terminal.id
-        setEntry(t.terminal.id, entry)
+        // Già aperta in un terminale vivo (Continua nel terminale due volte): si usa la sua vista.
+        if (getEntry(t.terminal.id)) entry.dispose()
+        else {
+          entry.target = t.terminal.id
+          setEntry(t.terminal.id, entry)
+        }
         useWork.getState().pendingDone(pid, t)
+        if (pending.chatId) void useChats.getState().loadIndex(pid)
       },
       (err: CortexError) => {
         opening.delete(pid)
@@ -196,13 +207,19 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
       {info && (
         <div className="flex items-center gap-3 border-b border-line px-4 py-1.5 text-[12.5px]" data-testid="terminal-bar">
           <span className="min-w-0 flex-1 truncate text-muted">
-            <span className="text-fg">{info.terminal.title}</span> · {info.label}
+            <span className="text-fg">{info.terminal.title}</span> · {terminalLabel(info)}
             {info.terminal.workspace.title ? ` · ${info.terminal.workspace.title}` : ''}
           </span>
           {entry && (
             <span className="text-[11px] text-muted" title={entry.renderer.reason ?? undefined} data-testid="renderer">
               {entry.renderer.kind === 'webgl' ? 'WebGL' : 'DOM'}
             </span>
+          )}
+          {live && info.terminal.chatID && (
+            <button type="button" onClick={() => void useWork.getState().returnToChat(pid, info.terminal.chatID!)} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 hover:bg-hover" data-testid="return-to-chat">
+              <MessageSquare className="size-3" aria-hidden />
+              {L.returnToChat}
+            </button>
           )}
           <button type="button" aria-label="Cerca" onClick={() => setSearching(true)} className="rounded p-1 hover:bg-hover">
             <Search className="size-3.5" aria-hidden />
@@ -300,6 +317,64 @@ function NewTerminalMenu({ project }: { project: Project }) {
   )
 }
 
+/** T10a: la cartella è occupata. Prima una nuova Sessione (Invio), poi «Parti comunque», poi Annulla. */
+export function FolderBusy({ projectId, conflict }: { projectId: string; conflict: OpenConflict }) {
+  const check = conflict.check
+  const noGit = check?.repository === false
+  const dirty = check?.dirtyFiles ?? 0
+  return (
+    <div role="alert" className="mx-3 mb-1.5 rounded-xl border border-line bg-bubble px-3 py-2 text-[12.5px]" data-testid="folder-busy">
+      <p>{conflict.message}</p>
+      {!noGit && dirty > 0 && (
+        <p className="mt-1 text-muted" data-testid="dirty-files">
+          {dirty === 1 ? '1 file modificato non è nella nuova Sessione' : `${dirty} file modificati non sono nella nuova Sessione`} (la Sessione nasce dall'ultimo commit).
+        </p>
+      )}
+      {noGit && <p className="mt-1 text-muted">Il progetto non è un repository git: niente Sessione, perché una Sessione è un worktree git.</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {!noGit && (
+          <button type="button" autoFocus onClick={() => void useWork.getState().openInNewSession(projectId)} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
+            {L.openInNewSession}
+          </button>
+        )}
+        <button
+          type="button"
+          autoFocus={noGit}
+          onClick={() => (conflict.chatId ? useWork.getState().continueInTerminal(projectId, conflict.chatId, conflict.workspace, true) : useWork.getState().newTerminal(projectId, conflict.program, conflict.workspace, true))}
+          className="rounded-full border border-line px-3 py-0.5 hover:bg-hover"
+        >
+          {L.startAnyway}
+        </button>
+        <button type="button" onClick={() => useWork.getState().dismissConflict(projectId)} className="rounded-full px-3 py-0.5 text-muted hover:text-fg">
+          Annulla
+        </button>
+      </div>
+      <p className="mt-1 text-[11.5px] text-muted">Due agenti potranno modificare gli stessi file.</p>
+    </div>
+  )
+}
+
+/** T10a: tetto degli agenti vivi raggiunto e tutti al lavoro. Non si chiude niente da soli: qui
+ *  l'elenco degli agenti vivi, ciascuno con Ferma. */
+export function AgentLimitBox({ projectId, message }: { projectId: string; message: string }) {
+  useEffect(() => {
+    void useAttention.getState().loadRunning()
+  }, [])
+  return (
+    <div role="alert" className="mx-3 mb-1.5 rounded-xl border border-line bg-bubble px-3 py-2 text-[12.5px]" data-testid="agent-limit">
+      <p className="flex items-start gap-2">
+        <span className="flex-1">{message}</span>
+        <button type="button" aria-label="Chiudi l'avviso" onClick={() => useWork.setState({ errors: { ...useWork.getState().errors, [`agentLimit:${projectId}`]: null } })} className="rounded p-0.5 hover:bg-hover">
+          <X className="size-3.5" aria-hidden />
+        </button>
+      </p>
+      <div className="mt-2">
+        <RunningList filter={(r) => r.kind === 'terminal'} emptyText="Nessun agente vivo adesso: riprova." />
+      </div>
+    </div>
+  )
+}
+
 const NO_TERMINALS: TerminalInfo[] = []
 
 export function TerminalPane({ project }: { project: Project }) {
@@ -311,6 +386,8 @@ export function TerminalPane({ project }: { project: Project }) {
   const conflict = useWork((s) => s.conflict[pid] ?? null)
   const error = useWork((s) => s.errors[`terminals:${pid}`] ?? null)
   const warning = useWork((s) => s.terminalWarnings[pid] ?? null)
+  const paused = useWork((s) => s.paused[pid] ?? null)
+  const limit = useWork((s) => s.errors[`agentLimit:${pid}`] ?? null)
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
 
   useEffect(() => {
@@ -349,17 +426,26 @@ export function TerminalPane({ project }: { project: Project }) {
           {warning ?? error}
         </p>
       )}
-      {conflict && (
-        <div role="alert" className="mx-3 mb-1.5 flex items-center gap-2 rounded-xl border border-line bg-bubble px-3 py-1.5 text-[12.5px]">
-          <span className="flex-1">{conflict.message}</span>
-          <button type="button" onClick={() => useWork.getState().newTerminal(pid, conflict.program, conflict.workspace, true)} className="rounded-full bg-fg px-3 py-0.5 text-bg">
-            Avvia comunque
+      {paused && (
+        <div role="status" className="mx-3 mb-1.5 flex items-center gap-2 rounded-xl border border-line bg-bubble px-3 py-1.5 text-[12.5px]" data-testid="paused-notice">
+          <span className="flex-1">{pausedText(paused)}</span>
+          <button
+            type="button"
+            onClick={() => {
+              useWork.getState().selectTerminal(pid, paused.terminalId)
+              useWork.getState().dismissPaused(pid)
+            }}
+            className="rounded-full border border-line px-3 py-0.5 hover:bg-hover"
+          >
+            Riapri
           </button>
-          <button type="button" onClick={() => useWork.getState().dismissConflict(pid)} className="rounded-full border border-line px-3 py-0.5">
-            Annulla
+          <button type="button" aria-label="Chiudi l'avviso" onClick={() => useWork.getState().dismissPaused(pid)} className="rounded p-0.5 hover:bg-hover">
+            <X className="size-3.5" aria-hidden />
           </button>
         </div>
       )}
+      {limit && <AgentLimitBox projectId={pid} message={limit} />}
+      {conflict && <FolderBusy projectId={pid} conflict={conflict} />}
       {pending ? (
         <TerminalView key="pending" project={project} pending={pending} />
       ) : info ? (

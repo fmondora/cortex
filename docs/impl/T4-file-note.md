@@ -1,35 +1,35 @@
-# T4: File e note
+# T4: Files and notes
 
-*Spec di implementazione, rev. 1, 5/12/2026. Regole comuni: `00-regole-comuni.md`.*
+*Implementation spec, rev. 1, 5 Dec 2026. Common rules: `00-regole-comuni.md`.*
 
-## Obiettivo
+## Goal
 
-La scheda **File** di un progetto (e poi di un bot): albero, filtro, tastiera, ⌘P, briciole, recenti; apertura istantanea; note in **CodeMirror 6** (Live/Sorgente/Lettura), codice in sola lettura con evidenziazione; **nota da template** per tema. Risolve la lentezza misurata il 5/12 (styling sul thread principale).
+The **Files** tab of a project (and later of a bot): tree, filter, keyboard, ⌘P, breadcrumbs, recents; instant opening; notes in **CodeMirror 6** (Live/Source/Read), code read-only with highlighting; **note from a template** per theme. Fixes the slowness measured on 5 Dec (styling on the main thread).
 
-## Fuori scope
+## Out of scope
 
-Grafo dei wikilink, ricerca full-text, editing del codice (solo lettura in v1).
+Wikilink graph, full-text search, code editing (read-only in v1).
 
-## Fonti da portare
+## Sources to port
 
-`KnowledgeScanner.swift`, `KnowledgeTree.swift`, `NoteDocument.swift`, `NoteFileService.swift`, `NoteParser.swift`, `ProjectWatcher.swift`; test `KnowledgeScanner*`, `KnowledgeTree*`, `NoteDocument*`, `NoteFileService*`, `ConflictGuard*`, `RenameFollow*`, `NoSpuriousWrite*`, `EmptyFolder*`.
+`KnowledgeScanner.swift`, `KnowledgeTree.swift`, `NoteDocument.swift`, `NoteFileService.swift`, `NoteParser.swift`, `ProjectWatcher.swift`; tests `KnowledgeScanner*`, `KnowledgeTree*`, `NoteDocument*`, `NoteFileService*`, `ConflictGuard*`, `RenameFollow*`, `NoSpuriousWrite*`, `EmptyFolder*`.
 
 ## Rust
 
-`files/scanner.rs` (fuori dal thread UI, limiti come Swift: 5.000 note, file > 2 MB saltati per i metadati, primi 16 KB), `files/tree.rs`, `files/watch.rs` (`notify` + `notify-debouncer-full`, eventi `files-changed { projectId, paths }`), `files/doc.rs` (lettura con newline/BOM/encoding preservati, scrittura atomica, controllo di conflitto su mtime+hash, rinomina che segue il file). Comandi: `scan_files(projectId) -> Tree`, `read_file(projectId, path) -> FileContent { text | binary | tooLarge, encoding, newline, bom, mtime, hash }`, `write_note(projectId, path, text, expectedHash)`, `rename_path`, `create_note(projectId, dir, templateId)`, `quick_open(projectId, query) -> Vec<Hit>`.
+`files/scanner.rs` (off the UI thread, limits as in Swift: 5,000 notes, files > 2 MB skipped for metadata, first 16 KB), `files/tree.rs`, `files/watch.rs` (`notify` + `notify-debouncer-full`, events `files-changed { projectId, paths }`), `files/doc.rs` (reading with newline/BOM/encoding preserved, atomic writes, conflict check on mtime+hash, rename that follows the file). Commands: `scan_files(projectId) -> Tree`, `read_file(projectId, path) -> FileContent { text | binary | tooLarge, encoding, newline, bom, mtime, hash }`, `write_note(projectId, path, text, expectedHash)`, `rename_path`, `create_note(projectId, dir, templateId)`, `quick_open(projectId, query) -> Vec<Hit>`.
 
 ## Frontend
 
-Albero con espansione animata, filtro, frecce/Invio, ⌘P fuzzy, briciole, recenti. CodeMirror 6 + `@codemirror/lang-markdown`: Live (marcatori nascosti, titoli stilizzati, decorazioni **incrementali** solo sul viewport), Sorgente, Lettura. Autosave con debounce, banner di conflitto («il file è cambiato su disco»). Codice: evidenziazione leggera in sola lettura. **Nuova nota da template** (template per tema dal prototipo, `themes/templates.ts`). **@file** nel compositore della chat e apertura affiancata alla chat.
+Tree with animated expansion, filter, arrows/Enter, fuzzy ⌘P, breadcrumbs, recents. CodeMirror 6 + `@codemirror/lang-markdown`: Live (hidden markers, styled headings, **incremental** decorations on the viewport only), Source, Read. Debounced autosave, conflict banner («the file changed on disk»). Code: light read-only highlighting. **New note from a template** (templates per theme from the prototype, `themes/templates.ts`). **@file** in the chat composer and side-by-side opening next to the chat.
 
-## Criteri di accettazione
+## Acceptance criteria
 
-1. **Primo fotogramma < 100 ms** per una nota da 200 KB e da 2 MB (bench automatico: dal comando di apertura al testo nel DOM, finestra di prova; più un bench vitest dello stato iniziale di CodeMirror).
-2. Modifica in una nota da 2 MB: mediana per tasto < 16 ms (misurata).
-3. Scansione di 2.000 note fixture fuori dal thread UI; l'interfaccia resta reattiva (nessun task > 50 ms sul main durante la scansione).
-4. `cargo test` con i casi Swift portati: conflitti, rinomina che segue, nessuna scrittura spuria, cartelle vuote, encoding/BOM/newline.
-5. Watcher: un file modificato fuori da Cortex aggiorna albero e nota aperta (se non sporca) entro 300 ms.
+1. **First frame < 100 ms** for a 200 KB and a 2 MB note (automatic bench: from the open command to the text in the DOM, test window; plus a vitest bench of CodeMirror's initial state).
+2. Editing in a 2 MB note: median per keystroke < 16 ms (measured).
+3. Scan of 2,000 fixture notes off the UI thread; the interface stays responsive (no task > 50 ms on the main thread during the scan).
+4. `cargo test` with the ported Swift cases: conflicts, rename that follows, no spurious writes, empty folders, encoding/BOM/newline.
+5. Watcher: a file changed outside Cortex updates the tree and the open note (if not dirty) within 300 ms.
 
-## Rischi
+## Risks
 
-Decorazioni Live costose: solo viewport e incrementali. File enormi non di testo: anteprima «troppo grande».
+Costly Live decorations: viewport only and incremental. Huge non-text files: «too large» preview.

@@ -2,6 +2,8 @@
 // T13b: the code speaks English. Scans the comments (and doc comments) of tauri/src, tauri/src-tauri
 // (src, tests, Cargo.toml, build.rs) and tauri/scripts, the names of Rust functions and of vitest tests,
 // and the messages the scripts print, and fails on anything that looks Italian.
+// T13c: the docs too (tauri/README.md, PARITA.md, UI.md, docs/**/*.md): their prose, the comments of
+// their shell blocks, and the links between them (files and #anchors must resolve).
 //
 // Looks Italian: an accented Italian letter, an elision («l'agente») or a common Italian word that is
 // not an English word. Not checked: code spans in backticks (they name code, files or stored values)
@@ -9,7 +11,8 @@
 // README «Names kept for compatibility»). Fixture data (string literals, JSON, Markdown fixtures) is
 // user data and is not checked.
 //
-// Usage: node scripts/check-english.mjs [--count]   (exit 1 with one line per finding; --count: per file)
+// Usage: node scripts/check-english.mjs [--count] [--code | --docs]
+//   exit 1 with one line per finding; --count: findings per file; --code / --docs: only that half.
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, extname, basename } from 'node:path'
@@ -314,7 +317,114 @@ function itemsOf(path) {
   return [] // data: JSON, Markdown, logs
 }
 
-const files = [...DIRS.flatMap((d) => walk(join(ROOT, d), [])), ...FILES.map((f) => join(ROOT, f)).filter((p) => existsSync(p))]
+// ---------- docs (T13c) ----------
+
+/** Blank out a match but keep its newlines, so that line numbers stay right. */
+const blank = (s) => s.replace(/[^\n]/g, ' ')
+
+/** Prose of a Markdown file: [{ line, text }]. Fenced code blocks are commands and stay as they are,
+ *  except the `#` comments of shell blocks (prose). Code spans, link targets, URLs and paths are names.
+ *  Italian quoted on purpose (Francesco's words, the user's data) is accepted only with its English
+ *  translation right after it, in parentheses and curly quotes: `«…» (“…”)`, as in
+ *  `«d'ora in poi rispondi corto» (“from now on, answer briefly”)`. */
+function mdItems(src) {
+  const out = []
+  const lines = src.split('\n')
+  let fence = null // { marker, lang, start, body: [] }
+  const prose = []
+  lines.forEach((l, k) => {
+    const m = /^\s*(```+|~~~+)\s*([\w-]*)/.exec(l)
+    if (fence) {
+      if (m && m[1][0] === fence.marker[0] && m[1].length >= fence.marker.length && !m[2]) {
+        if (['', 'sh', 'zsh', 'bash', 'shell', 'console'].includes(fence.lang)) {
+          for (const c of shComments(fence.body.join('\n'), true)) out.push({ line: fence.start + c.line, text: c.text })
+        }
+        fence = null
+      } else fence.body.push(l)
+      prose.push('')
+      return
+    }
+    if (m) { fence = { marker: m[1], lang: m[2].toLowerCase(), start: k + 1, body: [] }; prose.push(''); return }
+    prose.push(l)
+  })
+  let text = prose.join('\n')
+  text = text
+    .replace(/<!--[\s\S]*?-->/g, blank)
+    .replace(/(`+)(?:(?!\n\s*\n)[\s\S])*?\1/g, blank) // code spans, also across a line break
+    .replace(/«[^«»]*»\s*\(“([^”]*)”\)/g, (all, en) => blank(all.slice(0, all.length - en.length - 3)) + ' ' + en + '  ')
+    .replace(/\]\([^)\s]*(?:\s+"[^"]*")?\)/g, (s) => ']' + blank(s.slice(1)))
+    .replace(/<?https?:\/\/[^\s>)]+>?/g, blank)
+    .replace(/(^|[\s(«“"'])[~.]?[\w.@~<>*$-]*\/[\w./@~<>*$:{}-]*/g, (s, pre) => pre + blank(s.slice(pre.length))) // paths
+    .replace(/\b[\w-]+\.(?:md|json|jsonl|sh|rs|ts|tsx|mjs|swift|toml|log|txt|plist|app|yml|yaml|lock)\b/g, blank) // file names
+  text.split('\n').forEach((l, k) => { if (l.trim()) out.push({ line: k + 1, text: l }) })
+  return out
+}
+
+/** GitHub's heading anchor. */
+function slug(h) {
+  return h.trim().replace(/`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
+}
+
+function headings(path) {
+  const set = new Set()
+  let inFence = false
+  for (const l of readFileSync(path, 'utf8').split('\n')) {
+    if (/^\s*(```|~~~)/.test(l)) inFence = !inFence
+    const m = !inFence && /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(l)
+    if (m) {
+      let s = slug(m[1])
+      for (let n = 1; set.has(s); n++) s = `${slug(m[1])}-${n}`
+      set.add(s)
+    }
+  }
+  return set
+}
+
+/** Paths a spec names as the output of a future round: they do not exist yet. */
+const FUTURE_DOCS = new Set(['docs/impl/T14-review.md'])
+
+/** Links between docs: every relative Markdown link (and its #anchor) and every backticked doc path
+ *  (`../piano-tauri.md`, `docs/impl/…`, `impl/…`, `tauri/…`) must resolve. */
+function linkFindings(path, repo) {
+  const out = []
+  const src = readFileSync(path, 'utf8')
+  const dir = join(path, '..')
+  let inFence = false
+  src.split('\n').forEach((l, k) => {
+    if (/^\s*(```|~~~)/.test(l)) { inFence = !inFence; return }
+    if (inFence) return
+    for (const m of l.matchAll(/\]\(([^)\s]+)\)/g)) {
+      const target = m[1]
+      if (/^(?:https?|mailto):/.test(target)) continue
+      const [file, anchor] = target.split('#')
+      const p = file ? join(dir, file) : path
+      if (!existsSync(p)) { out.push(`${k + 1}: broken link «${target}»`); continue }
+      if (anchor && p.endsWith('.md') && !headings(p).has(anchor)) out.push(`${k + 1}: missing anchor «${target}»`)
+    }
+    for (const m of l.replace(/\]\([^)]*\)/g, ']').matchAll(/`((?:\.\.\/)*(?:docs\/|impl\/|tauri\/)?[\w./-]*\.md)`/g)) {
+      const ref = m[1]
+      if (!/^(?:\.\.\/|docs\/|impl\/|tauri\/)/.test(ref) || FUTURE_DOCS.has(ref)) continue
+      if (![join(dir, ref), join(repo, ref), join(repo, 'docs', ref)].some((p) => existsSync(p))) {
+        out.push(`${k + 1}: doc path does not resolve «${ref}»`)
+      }
+    }
+  })
+  return out
+}
+
+const docsOnly = process.argv.includes('--docs')
+const codeOnly = process.argv.includes('--code')
+/** The repository root (docs live in ../docs); a copy of the checker without it checks only tauri/. */
+const REPO = join(ROOT, '..')
+const DOCS = docsOnly || !codeOnly
+  ? [
+      ...['README.md', 'PARITA.md', 'UI.md'].map((f) => join(ROOT, f)),
+      ...(existsSync(join(REPO, 'docs')) && existsSync(join(REPO, 'tauri')) ? walk(join(REPO, 'docs'), []) : []),
+    ].filter((p) => p.endsWith('.md') && existsSync(p))
+  : []
+
+const files = (docsOnly ? [] : [...DIRS.flatMap((d) => walk(join(ROOT, d), [])), ...FILES.map((f) => join(ROOT, f)).filter((p) => existsSync(p))])
   // fixtures are data, except the code that builds them (Swift generators, fake CLIs, scripts)
   .filter((p) => !/\/tests\/fixtures\//.test(p) || /\.(swift|sh)$/.test(p) || basename(p) === 'fake-claude')
   .filter((p) => !/\/tests\/fixtures\/pipelines\//.test(p))
@@ -326,6 +436,15 @@ for (const f of files) {
     if (why) findings.push(`${relative(ROOT, f)}:${it.line}: ${why}${it.what ? ` (${it.what})` : ''}: ${it.text.trim().slice(0, 110)}`)
   }
 }
+for (const f of DOCS) {
+  const src = readFileSync(f, 'utf8')
+  for (const it of mdItems(src)) {
+    const why = looksItalian(it.text)
+    if (why) findings.push(`${relative(ROOT, f)}:${it.line}: ${why}: ${it.text.trim().slice(0, 110)}`)
+  }
+  for (const l of linkFindings(f, REPO)) findings.push(`${relative(ROOT, f)}:${l}`)
+}
+files.push(...DOCS)
 
 if (process.argv.includes('--count')) {
   const per = new Map()

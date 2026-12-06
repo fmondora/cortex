@@ -1,11 +1,29 @@
 # Cortex Tauri
 
-L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
-(regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
+The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and processes). Specs: `../docs/impl/`
+(common rules in `00-regole-comuni.md`, one file per round). Plan: `../docs/piano-tauri.md`.
 
-**Status: round T13b**: **the code speaks English**. Try it by hand in «Try T13b by hand»; what stays
-Italian (on disk, shared with Swift, read back) is in «Names kept for compatibility»; deviations in
-«Deviations from the T13b spec». The docs (this README included, T13c) are still mostly Italian.
+**Status: round T13c**: **the docs speak English**. Try it by hand in «Try T13c by hand»; deviations in
+«Deviations from the T13c spec».
+1. **Translated**: this README, `PARITA.md`, `UI.md`, every spec in `../docs/impl/`,
+   `../docs/improvements.md`, `../docs/piano-tauri.md`, `../docs/spec-bot-v1.md`. Same content, same
+   commands, flags, paths and code identifiers; file names unchanged (links from commits and prompts).
+   Rust test names and vitest titles quoted in the docs are the current ones (renamed to English in
+   T13b). What stays Italian on purpose: the commands of the «try it by hand» blocks (fixture paths and
+   names such as `/tmp/cortex-prova/progetti/alfa`, `agente-finto`, kept exactly as they run), the
+   on-disk names (`istruzioni/`, `registro/`, `tauri-scrittura.json`, `passaggio-dati.sh --esegui`…), the
+   old Italian labels in `UI.md`'s glossary (as code spans) and Francesco's original requests in the specs,
+   each quoted with its English translation next to it: «…» (“…”).
+2. **Check**: `scripts/check-english.sh` now scans the docs too (`--docs` for the docs only, `--code`
+   for the code only): the prose of every Markdown file, the `#` comments of their shell blocks, and the
+   links between them (every relative link and `#anchor`, every backticked doc path such as
+   `../docs/piano-tauri.md` or `impl/T0-scaffold.md` must resolve). `scripts/smoke-t13c.sh` runs it on the
+   tree and proves it bites on planted Italian prose, a planted Italian shell comment and a broken link,
+   while a translated quote, code spans and fenced commands pass.
+
+Round T13b: **the code speaks English**. Try it by hand in «Try T13b by hand»; what stays Italian (on
+disk, shared with Swift, read back) is in «Names kept for compatibility»; deviations in «Deviations from
+the T13b spec».
 1. **Comments and doc comments are English** in `src/`, `src-tauri/src`, `src-tauri/tests` (fixtures
    included: `fake-claude`, the Swift generators), `scripts/`, `Cargo.toml`, `build.rs`,
    `vite.config.ts`. The embedded hook and shell-integration scripts that Cortex writes to disk have
@@ -33,7 +51,7 @@ Round T13a: **the interface speaks English**. Try it by hand in «Try T13a by ha
    English label. Where Cortex both writes and reads a text (bot log fields, SOUL.md rules section,
    MCP tool argument names, questions.md), the reader accepts both languages.
 3. **Prompts are English** and the bot no longer forces Italian: it answers in the language the user
-   writes in. «From now on …» and the old «d'ora in poi …» both make a rule proposal.
+   writes in. «From now on …» and the old «d'ora in poi …» (“from now on …”) both make a rule proposal.
 4. **Checks**: after every vitest test, nothing on screen may look Italian except the fixture data
    (`src/ui/italian.ts`, `src/test/setup.ts`); `labels.test.tsx` adds it to the glossary check;
    `tests/english_errors.rs` scans every string literal of `src-tauri/src` (every `CortexError`
@@ -59,201 +77,206 @@ Details in «Who started what (T12)»; try it by hand in «Try T12 by hand».
    the bot; Reject starts nothing and the bot reads «Rejected by the user: no Session was started.» in
    its next turn. The bot settings card says so in one line.
 
-Round T11: **riparti da dove eri**. Dettagli in «Riparti da dove eri (T11)»; il passo zero
-resta **da verificare a mano** (i sei punti più la nota T11, coi comandi, in «Passo zero (da verificare a
-mano)»).
-1. **Il posto.** Cortex si riapre sul progetto (o bot, o pagina) dove eri, e ogni progetto e bot ricorda
-   il suo tab (Chat, Terminale, File, Agenti, Sessione), il tab della barra 2, la chat, il terminale, la
-   Sessione, il file aperto e quello accanto alla chat. Tutto in `<data>/tauri-state.json`, scritto da
-   Rust 500 ms dopo l'ultimo cambio e alla chiusura, in modo atomico. Senza il file si parte da
-   `lastLocation` (che si legge ancora ma non si aggiorna più).
-2. **Ricadute senza errori.** Ciò che non c'è più scende di un livello: chat eliminata → l'ultima attiva
-   (una archiviata si riapre); file sparito → tab File con l'albero e la riga «… non c'è più»; terminale
-   chiuso → l'elenco; Sessione unita o scartata, o assente → tab Chat; progetto o bot spariti → il primo
-   progetto. File illeggibile → copia accanto e si riparte dai predefiniti.
-3. **Nessun processo riparte da solo.** I terminali vivi alla chiusura tornano «in pausa · riavvio», con
-   Riapri. Impostazioni › Terminale › «**Riapri i terminali che erano vivi**» (spento di serie): acceso,
-   aprendo il progetto ripartono, il più recente per primo, fino al tetto degli agenti di T10a (Claude
-   con `--resume <id>`).
-4. **La finestra** si apre già nella posizione e misura dell'ultima volta (decise in Rust prima di
-   crearla, con l'API di Tauri, nessun plugin), massimizzata o a schermo intero se lo era; fuori da ogni
-   schermo → centrata sul principale, ridotta se serve.
-5. **Cartella dati** in Impostazioni › Dati, con «Mostra nel Finder». Se sta sotto `/tmp`,
-   `/private/tmp` o `$TMPDIR`: riga gialla lì e un banner chiudibile (mai negli smoke).
+*Rounds T11 to T0 below were written when the UI was Italian; their labels are given in English, as the
+app shows them since T13a (see `UI.md`, glossary).*
 
-T10b: **il terminale prende il tema, e trovi i tuoi messaggi**. Dettagli in
-«Terminale: tema e segni (T10b)»; i punti 5 e 6 del passo zero (tema di Claude) sono **da verificare a
-mano**, coi comandi in «Passo zero (da verificare a mano)».
-1. **Palette dal tema.** I 16 colori ANSI, lo sfondo, il cursore, la selezione e la barra di scorrimento
-   vengono dal tema del progetto (Cortex, TeamSystem, SacredSpace, chiari e scuri, e i personalizzati),
-   con `minimumContrastRatio` 4,5. Un tema importato può dare i suoi con la chiave `terminal`.
-   Impostazioni › Terminale › **Colori**: «Dal tema» o «Classici» (xterm puro), con l'anteprima. Il
-   terminale ha il bordo e i margini del riquadro.
-2. **Claude usa i colori del tema** (interruttore, acceso): il file `--settings` del terminale Claude
-   porta `"theme": "light-ansi"` o `"dark-ansi"` secondo la variante effettiva, così la TUI usa la
-   palette sopra. Il tema personalizzato via plugin (punto 6) è pronto ma spento.
-3. **Segni sulle righe tue.** Shell zsh, bash e fish: integrazione OSC 133 dalla cartella dati
-   (`<data>/shell-integration/`, mai un file dell'utente), barretta d'accento a ogni comando, rossa se è
-   uscito con errore. Claude: barretta sulle righe `❯ `, un ripiego che si spegne da solo se la TUI non le
-   scrive. **⌘↑/⌘↓** saltano fra i segni; nella ricerca (⌘F) «**Solo i miei**» cerca solo lì.
+Round T11: **pick up where you left off**. Details in «Pick up where you left off (T11)»; step zero
+stays **to be checked by hand** (the six points plus the T11 note, with the commands, in «Step zero (to
+be checked by hand)»).
+1. **The place.** Cortex reopens on the project (or bot, or page) where you were, and every project and
+   bot remembers its tab (Chat, Terminal, Files, Agents, Session), the bar 2 tab, the chat, the terminal,
+   the Session, the open file and the one next to the chat. All in `<data>/tauri-state.json`, written by
+   Rust 500 ms after the last change and on close, atomically. Without the file it starts from
+   `lastLocation` (still read but no longer updated).
+2. **Fallbacks without errors.** What is gone falls back one level: deleted chat → the last active one
+   (an archived one reopens); vanished file → Files tab with the tree and the line «… is gone»; closed
+   terminal → the list; Session merged or discarded, or missing → Chat tab; project or bot gone → the
+   first project. Unreadable file → copy next to it and start again from the defaults.
+3. **No process restarts by itself.** The terminals alive at close come back «paused · restart», with
+   Reopen. Settings › Terminal › «**Reopen the terminals that were live**» (off by default): on, opening
+   the project restarts them, the most recent first, up to T10a's agent limit (Claude with
+   `--resume <id>`).
+4. **The window** opens already in the position and size of last time (decided in Rust before creating
+   it, with Tauri's API, no plugin), maximized or full screen if it was; outside every screen → centered
+   on the main one, reduced if needed.
+5. **Data folder** in Settings › Data, with «Show in Finder». If it is under `/tmp`, `/private/tmp` or
+   `$TMPDIR`: a yellow line there and a closable banner (never in the smokes).
 
-T10a: **la chat che diventa terminale, un tetto ai processi agente, la cartella
-occupata**. Dettagli in «Chat e terminale (T10a)»; il **passo zero** (che cosa regge il CLI vero) è
-**da verificare a mano** da Francesco: i sei punti, con i comandi, in «Passo zero (da verificare a mano)».
-1. **Una chat, due viste.** «Continua nel terminale» (menu della chat e piè) apre la TUI di Claude Code
-   nel PTY sulla **stessa sessione** (`--resume <id>` se la chat è iniziata, altrimenti `--session-id
-   <id>`), nella stessa cartella, con `--permission-mode` dalla modalità e `--model` se impostato; in
-   Modifica prende il lock come in T2. Mentre il terminale vive la chat mostra «Aperta nel terminale ·
-   Vai al terminale · Torna alla chat» col compositore spento, e `send_chat` risponde `sessionBusy`.
-   «Torna alla chat» (o `/exit`, crash, SIGKILL) chiude il PTY, libera proprietario e lock, chiude il
-   **tratto** (`terminalSpans`) e il turno dopo parte con `-p --resume <id>`. Un registro in memoria
-   (`claude_session/owner.rs`, guardia con `Drop`) garantisce **un solo processo vivo per sessione**.
-   I turni del terminale arrivano nella chat (`via: "terminal"`) dagli **hook** di Claude Code iniettati
-   con `--settings` e scritti da `cortex-hook` in `<data>/terminal-turns/`; il transcript di Claude non
-   si legge mai. Un terminale Claude aperto da zero diventa una chat alla prima riga.
-2. **Pausa e tetto.** Un terminale agente che aspetta te da N minuti (30, Impostazioni › Terminale, 5–240
-   o «mai») e non è a schermo va **in pausa** (processo chiuso, record con `stopReason: "idle"`,
-   «Riapri» riprende con `--resume`). Al massimo 6 terminali agente vivi (1–20): oltre, va in pausa il più
-   fermo (`stopReason: "limit"`, avviso «Messo in pausa … · Riapri»); se lavorano tutti, `agentLimit` con
-   l'elenco e Ferma accanto a ciascuno, e nessun processo si chiude. Le shell e i turni di chat non
-   contano. Per Claude «aspetta te» viene dagli hook (`Stop`, `Notification` `idle_prompt` /
-   `permission_prompt`, che crea anche un'Attenzione); per gli altri agenti dal silenzio.
-3. **Cartella occupata: prima una nuova Sessione.** Terminale agente: «Apri in una nuova sessione»
-   (predefinito, crea `cortex/<slug>` con `create_workspace_session` e prende il lock della worktree),
-   «Parti comunque nella cartella del progetto» (il `force` di prima), «Annulla». Chat in Modifica: «Usa
-   una nuova sessione» o «Questo turno in sola lettura», mai scrittura senza lock. La conferma conta i file
-   modificati che la worktree non avrà; senza git niente Sessione, e lo dice. Una chat già iniziata che
-   passa alla Sessione, finché il punto 4 del passo zero non è verificato, **riparte con un riassunto**
-   (nuova chat e nuova sessione di Claude nella worktree; la vecchia resta com'era).
+T10b: **the terminal takes the theme, and you find your messages**. Details in «Terminal: theme and
+marks (T10b)»; points 5 and 6 of step zero (Claude's theme) are **to be checked by hand**, with the
+commands in «Step zero (to be checked by hand)».
+1. **Palette from the theme.** The 16 ANSI colors, background, cursor, selection and scrollbar come
+   from the project's theme (Cortex, TeamSystem, SacredSpace, light and dark, and the custom ones), with
+   `minimumContrastRatio` 4.5. An imported theme can give its own with the `terminal` key.
+   Settings › Terminal › **Colors**: «From the theme» or «Classic» (pure xterm), with the preview. The
+   terminal has the pane's border and margins.
+2. **Claude uses the theme colors** (switch, on): the `--settings` file of the Claude terminal carries
+   `"theme": "light-ansi"` or `"dark-ansi"` according to the effective variant, so the TUI uses the
+   palette above. The custom theme via plugin (point 6) is ready but off.
+3. **Marks on your lines.** zsh, bash and fish shells: OSC 133 integration from the data folder
+   (`<data>/shell-integration/`, never a user file), an accent bar at every command, red if it exited
+   with an error. Claude: a bar on the `❯ ` lines, a fallback that switches itself off if the TUI does
+   not write them. **⌘↑/⌘↓** jump between the marks; in the search (⌘F) «**Only mine**» searches only
+   there.
 
-T9: **correzioni**, nessuna funzione nuova.
-1. **Tabelle GFM** ovunque si rende Markdown: chat (messaggio finito e in streaming: la tabella diventa
-   blocco quando si chiude con una riga vuota, prima resta testo) e note in **Live** e **Lettura**
-   (anche il file accanto alla chat, che è lo stesso editor); in **Sorgente** restano i `|`. Allineamenti
-   `:---` / `:---:` / `---:`, `codice`, grassetto e corsivo nelle celle; mai HTML dell'utente nel DOM.
-2. **Origine e luogo** degli agenti e dei plugin sono due campi distinti (`origin`: `repo` |
-   `marketplace`; `location`: `local` | `remote` | `missing`), in mappa, dettaglio, Marketplace,
-   inventario di «Leggi con l'AI» e nodi della lavagna. Un plugin abilitato nel progetto con i file nella
-   **cache dei plugin di Claude Code** (`$HOME/.claude/plugins`, solo quella) è «da marketplace X ·
-   locale»: si legge, i suoi agenti entrano nella mappa, nell'inventario e nei giri della pipeline.
-   «remoto» si dice solo di ciò che gira fuori. Dettagli e limiti sotto, «Plugin installati (T9)».
-3. **Uniformità dell'interfaccia** (secondo passaggio): glossario unico in `src/ui/labels.ts`, da cui
-   vengono tutte le voci di navigazione (barra 1 e 2, tab, briciole, `h1`, `aria-label` di quelle
-   regioni). Un livello non ripete il padre: niente più Chat › Chat («Nessuna chat, ancora» o il titolo
-   della chat, «Nuova chat» per il titolo predefinito), File › File, briciole Agenti › Agenti (sotto il
-   tab si torna con «‹ Mappa»), tab «Nuova sessione» uguale al titolo (il tab è «Sessione»). Stesso
-   ordine dei tab ovunque: **Chat · Terminale · File · Agenti** (la barra 2 e il bot saltano Terminale;
-   il riquadro del bot ha Impostazioni in coda, e nella barra del bot la voce è «Impostazioni», non
-   «Impostazioni bot»). Sentence case al posto del maiuscoletto. Inventario prima/dopo in
-   **[`UI.md`](UI.md)**; test in `src/test/labels.test.tsx`, controllo dal vivo nello smoke T9.
+T10a: **the chat that becomes a terminal, a limit on agent processes, the busy folder**. Details in
+«Chat and terminal (T10a)»; **step zero** (what the real CLI supports) is **to be checked by hand** by
+Francesco: the six points, with the commands, in «Step zero (to be checked by hand)».
+1. **One chat, two views.** «Continue in terminal» (chat menu and footer) opens Claude Code's TUI in
+   the PTY on the **same session** (`--resume <id>` if the chat has started, otherwise `--session-id
+   <id>`), in the same folder, with `--permission-mode` from the mode and `--model` if set; in Edit it
+   takes the lock as in T2. While the terminal lives the chat shows «Open in the terminal · Go to
+   terminal · Back to chat» with the composer off, and `send_chat` answers `sessionBusy`. «Back to chat»
+   (or `/exit`, crash, SIGKILL) closes the PTY, releases owner and lock, closes the **span**
+   (`terminalSpans`) and the next turn starts with `-p --resume <id>`. An in-memory registry
+   (`claude_session/owner.rs`, guard with `Drop`) guarantees **a single live process per session**.
+   The terminal's turns reach the chat (`via: "terminal"`) through Claude Code's **hooks**, injected
+   with `--settings` and written by `cortex-hook` to `<data>/terminal-turns/`; Claude's transcript is
+   never read. A Claude terminal opened from scratch becomes a chat at its first line.
+2. **Pause and limit.** An agent terminal that has been waiting for you for N minutes (30, Settings ›
+   Terminal, 5–240 or «never») and is not on screen **pauses** (process closed, record with
+   `stopReason: "idle"`, «Reopen» resumes with `--resume`). At most 6 live agent terminals (1–20):
+   beyond, the most idle one pauses (`stopReason: "limit"`, notice «Paused … · Reopen»); if they all
+   work, `agentLimit` with the list and Stop next to each, and no process is closed. Shells and chat
+   turns do not count. For Claude «waiting for you» comes from the hooks (`Stop`, `Notification`
+   `idle_prompt` / `permission_prompt`, which also creates an Attention); for the other agents from
+   silence.
+3. **Busy folder: a new Session first.** Agent terminal: «Open in a new session» (default, creates
+   `cortex/<slug>` with `create_workspace_session` and takes the worktree's lock), «Start anyway in the
+   project folder» (the old `force`), «Cancel». Chat in Edit: «Use a new session» or «Read-only for this
+   turn», never writing without a lock. The confirmation counts the changed files the worktree will not
+   have; without git no Session, and it says so. A chat already started that moves to the Session,
+   until point 4 of step zero is verified, **restarts with a summary** (new chat and new Claude session
+   in the worktree; the old one stays as it was).
 
-Build **Release di T9** in `src-tauri/target/release-t9/release/bundle/macos/Cortex Tauri.app` (quella
-in `target/release/bundle/` era in uso da Francesco: non sovrascritta). Si prova come una nuova istanza,
-con `CORTEX_DATA_DIR` nuovo in `/tmp` (vedi «Provare tabelle e plugin locali a mano (T9)»).
-La Release di T9 è del primo passaggio: il secondo (uniformità) non è stato ricostruito in Release (si
-prova col binario di debug, stessa riga di comando).
+T9: **fixes**, no new feature.
+1. **GFM tables** wherever Markdown is rendered: chat (finished and streaming message: the table
+   becomes a block when it closes with an empty line, before that it stays text) and notes in **Live**
+   and **Read** (also the file next to the chat, which is the same editor); in **Source** the `|` stay.
+   Alignments `:---` / `:---:` / `---:`, `code`, bold and italic in the cells; never user HTML in the DOM.
+2. **Origin and location** of agents and plugins are two separate fields (`origin`: `repo` |
+   `marketplace`; `location`: `local` | `remote` | `missing`), in the map, the detail, the Marketplace,
+   the «Read with AI» inventory and the whiteboard nodes. A plugin enabled in the project with its files
+   in **Claude Code's plugin cache** (`$HOME/.claude/plugins`, only that) is «from marketplace X ·
+   local»: it is read, its agents enter the map, the inventory and the pipeline runs. «remote» is said
+   only of what runs elsewhere. Details and limits below, «Installed plugins (T9)».
+3. **Interface uniformity** (second pass): a single glossary in `src/ui/labels.ts`, where every
+   navigation item comes from (bars 1 and 2, tabs, breadcrumbs, `h1`, `aria-label` of those regions). A
+   level does not repeat its parent: no more Chat › Chat («No chats yet» or the chat's title, «New chat»
+   for the default title), Files › Files, Agents › Agents breadcrumbs (below the tab you go back with
+   «‹ Map»), a «New session» tab equal to the title (the tab is «Session»). The same tab order
+   everywhere: **Chat · Terminal · Files · Agents** (bar 2 and the bot skip Terminal; the bot pane has
+   Settings at the end, and in the bot's bar the item is «Settings», not «Bot settings»). Sentence case
+   instead of small caps. Before/after inventory in **[`UI.md`](UI.md)**; tests in
+   `src/test/labels.test.tsx`, live check in the T9 smoke.
 
-T8: **parità, release, passaggio ai dati veri** (preparato, **non** eseguito).
-Checklist di parità riga per riga del piano §4 in **[`PARITA.md`](PARITA.md)** (stato, test che lo
-prova o prova a mano, gap: manca solo l'elenco dei **wikilink** sotto le note; da firmare). **Andata e
-ritorno con Swift** su una cartella dati completa in `/tmp`: gli store Swift veri (`ProjectStore`,
-`ConversationArchive`, `ChatPermissionDefaults`, compilati da `src-tauri/tests/fixtures/swift/genera-t8.swift`)
-scrivono, Tauri legge senza perdite, ci lavora (migrazione pre-v11, una chat nuova con un turno del
-Claude finto, rinomine, archivio, permessi, un terminale, Sessione interrotta, impostazioni) e
-riscrive; Swift rilegge tutto e lo **riscrive identico byte per byte**. **Verifica dei dati**
-(`cortex-tauri --verifica-dati <cartella>`): legge e decodifica ogni file con i decoder dell'app, senza
-scrivere nulla. **Script del passaggio** `scripts/passaggio-dati.sh` (prova per default; con
-`--esegui` backup completo e datato con impronta SHA-256, verifica del backup, poi, con `--abilita`, il
-marcatore `tauri-scrittura.json` che accende la scrittura; `--disabilita`, `--ripristina`). In
-Impostazioni › Dati l'interruttore **«Scrivi sui dati reali»**: spento e protetto come prima; si
-accende solo dallo script, dall'app si può solo spegnere. **Build Release** firmata ad hoc: `.app` da
-10,3 MB, primo disegno ~285 ms (ma fino a 1,17 s al primo avvio dopo una build), RAM a riposo 112 MB (footprint; misure sotto). Nessuna installazione
-fatta: i passi da approvare sono in «Passaggio ai dati veri».
+T9 **Release build** in `src-tauri/target/release-t9/release/bundle/macos/Cortex Tauri.app` (the one
+in `target/release/bundle/` was in use by Francesco: not overwritten). It is tried as a new instance,
+with a new `CORTEX_DATA_DIR` in `/tmp` (see «Try tables and local plugins by hand (T9)»).
+The T9 Release is from the first pass: the second (uniformity) was not rebuilt in Release (it is tried
+with the debug binary, same command line).
 
-T7: **pipeline di cooperazione agentica** (non CI). Una pipeline è un grafo in
-`.cortex/pipelines/<id>/pipeline.json`: passi di agenti (definizioni della cartella) o di bot, frecce di
-**consegna** e di **sfida**, **cancelli** HITL (decidi tu), HOTL (guardi e puoi fermare; al timeout
-passa) e COMMAND (un comando nel repo: passa se esce 0), con controllo IN (blocca chi viene dopo) o ON
-(guarda da sopra). Accanto, `spec.md` (specifica viva, entra in ogni prompt) e `questions.md` (domande
-bloccanti, ognuna con un default). Il motore è in Rust, guidato dagli eventi: un passo di agente è un
-turno di Claude Code (sola lettura, o Edit/Write nel **worktree** del giro per i passi `edit`; mai
-Bash) con la definizione dell'agente come system prompt; un passo di bot è un giro del bot (T5); le
-consegne indipendenti girano in parallelo; una sfida («SFIDA: …») fa rifare il passo sfidato una volta.
-Budget di turni e di tempo. Cortex fa da **notaio**: ogni giro ha `notary.jsonl` in catena SHA-256
-(verificabile, una voce alterata/tolta/spostata si vede) e «Dove siamo, adesso». I cancelli in attesa
-sono **Attenzioni** (Approva/Respingi anche da lì) e il giro sta in **«In esecuzione ora»** con Ferma.
-UI: dalla mappa di T6, la **lavagna** (layout calcolato dal grafo, frecce verdi sulle consegne fatte,
-sfide tratteggiate), il notaio a lato, il nodo scelto, la linea del tempo, spec e questions.md (Tieni il
-default / Rispondi), gli ultimi giri, **Avvia** (conferma se ci sono comandi) e Ferma. **«Leggi con
-l'AI»** parte dalla mappa di T6: inventario, un turno in sola lettura che propone una pipeline (JSON),
-id esistenti conservati, **validazione di Rust** prima di Accetta (anche dopo ogni Modifica), debolezze
-trovate (dell'AI e di Cortex). La «Fonderia» è solo un esempio nei test e nei dati di prova.
+T8: **parity, release, switch to the real data** (prepared, **not** run).
+Row-by-row parity checklist of plan §4 in **[`PARITA.md`](PARITA.md)** (state, the test that proves it
+or the check by hand, gaps: only the list of **wikilinks** under the notes is missing; to be signed).
+**Round trip with Swift** on a complete data folder in `/tmp`: the real Swift stores (`ProjectStore`,
+`ConversationArchive`, `ChatPermissionDefaults`, compiled from `src-tauri/tests/fixtures/swift/genera-t8.swift`)
+write, Tauri reads without losses, works on it (pre-v11 migration, a new chat with a turn of the fake
+Claude, renames, archive, permissions, a terminal, interrupted Session, settings) and rewrites; Swift
+reads everything back and **rewrites it identical byte for byte**. **Data check**
+(`cortex-tauri --verifica-dati <folder>`): reads and decodes every file with the app's decoders, without
+writing anything. **Switch script** `scripts/passaggio-dati.sh` (dry run by default; with `--esegui` a
+complete, dated backup with a SHA-256 fingerprint, a check of the backup, then, with `--abilita`, the
+`tauri-scrittura.json` marker that turns writing on; `--disabilita`, `--ripristina`). In Settings › Data
+the **«Write to real data»** switch: off and protected as before; it turns on only from the
+script, from the app it can only be turned off. Ad hoc signed **Release build**: a 10.3 MB `.app`, first
+draw ~285 ms (but up to 1.17 s at the first start after a build), idle RAM 112 MB (footprint;
+measurements below). Nothing installed: the steps to approve are in «Switching to the real data».
 
-T6: **mappa del sistema agentico**. La scheda **Agenti** del riquadro di un progetto
-(e di una cartella bot) mostra cosa c'è davvero nella cartella: istruzioni (`CLAUDE.md` anche annidati,
-`AGENTS.md`, `QWEN.md`, `GEMINI.md`, `.cursor/rules`), agenti (`.claude/agents`, `.qwen/agents`; Codex e
-Gemini «da verificare»), comandi, skill, hook, server MCP (`.mcp.json` e gli equivalenti di Cursor, Qwen,
-Gemini, Codex), plugin e marketplace del repo, pipeline, con conteggi, percorsi, badge di piattaforma e
-avvisi; in cima **In esecuzione ora** del solo progetto; stato vuoto «Nessun sistema agentico trovato».
-Dettaglio di un agente: Configurazione (frontmatter + file grezzo modificabile, salvataggio con conferma
-e banner di conflitto: niente sovrascritto), Provenienza, **Usato da** (chat, bot, Sessioni, pipeline e
-altri agenti che lo citano, dai dati veri), Memorie con ricerca, **Giri recenti** (registro «in
-esecuzione» di T3 con i giri finiti, Sessioni, registro dei bot). **Marketplace**: installati/
-disponibili, Installa e Rimuovi con conferma (solo `.claude/settings.json` del progetto), Aggiorna
-spento. **Prova di connessione MCP** solo su richiesta e con conferma. Barra 2 › Agenti: ingresso alla
-mappa con i conteggi e i primi agenti. La scansione legge **solo dentro la cartella** (mai `~/.claude/`,
-link compresi), gira fuori dal thread della UI e si rifà a ogni `agentic-changed` dall'osservatore di T4.
+T7: **agentic cooperation pipelines** (not CI). A pipeline is a graph in
+`.cortex/pipelines/<id>/pipeline.json`: steps by agents (definitions of the folder) or by bots,
+**handoff** and **challenge** arrows, HITL **gates** (you decide), HOTL (you watch and can stop; at the
+timeout it passes) and COMMAND (a command in the repo: passes if it exits 0), with IN control (blocks
+whoever comes after) or ON (watches from above). Next to it, `spec.md` (living spec, enters every
+prompt) and `questions.md` (blocking questions, each with a default). The engine is in Rust, event
+driven: an agent step is a Claude Code turn (read-only, or Edit/Write in the run's **worktree** for
+`edit` steps; never Bash) with the agent's definition as system prompt; a bot step is a bot run (T5);
+independent handoffs run in parallel; a challenge (`SFIDA: …`) makes the challenged step run again,
+once. Turn and time budgets. Cortex acts as a **notary**: every run has a `notary.jsonl` in a SHA-256
+chain (verifiable, an altered/removed/moved entry shows) and «Where we are, now». Waiting gates are
+**Attention** items (Approve/Reject from there too) and the run sits in **«Running now»** with Stop.
+UI: from the T6 map, the **whiteboard** (layout computed from the graph, green arrows on the handoffs
+done, dashed challenges), the notary on the side, the chosen node, the timeline, spec and questions.md
+(Keep the default / Answer), the latest runs, **Start** (confirmation if there are commands) and Stop.
+**«Read with AI»** starts from the T6 map: inventory, a read-only turn that proposes a pipeline (JSON),
+existing ids kept, **Rust validation** before Accept (also after every Edit), weaknesses found (by the
+AI and by Cortex). The «Fonderia» is only an example in the tests and the test data.
 
-T5: **bot come cartella**. Ogni bot è `<data>/bots/<slug>/` (`bot.json`, `SOUL.md`,
-`MEMORY.md`, `istruzioni/`, `registro/`, `chats/`) e si apre come un progetto: barra 2 con File, Agenti
-(giri, coda, registro, compiti) e Chat, più **Progetti abilitati** (le stesse spunte della sezione Bot
-nella barra del progetto) e **Impostazioni bot** (modulo su `bot.json` e file grezzo, SOUL con
-**Cronologia** e Ripristina, MEMORY con le voci in attesa o scritte da sole, Pausa/Duplica/Archivia/
-Elimina nel Cestino). Barra 1: icone rotonde solo per i bot fissati, al lavoro o che cercano te,
-«Tutti i bot (N)» (cerca, filtri per gruppo, progetto e stato, fissa, «inattivo da 3 settimane:
-archiviare?»), «+ Nuovo bot» (foglio a passi: template o «Descrivilo a parole», nome e aspetto,
-piattaforma con la tabella delle capacità, permessi e memoria, progetti nessuno spuntato, trigger,
-SOUL). Un turno di bot lancia Claude Code **in sola lettura** nella cartella del bot, con un server
-MCP `cortex_*` **solo per quel turno** (stdio, attraverso un relay dell'app verso un socket del
-turno): legge stato e contenuti dei progetti abilitati, avvia Sessioni, apre terminali, scrive in
-chat, propone, passa compiti ad altri bot, ricorda. La **matrice modalità × azione** (spec bot §6.2)
-decide: fatto, proposta da approvare (Attenzione) o rifiutato. Memoria «propone e approvo io»
-(predefinita) o «scrive da sola» con Annulla; «d'ora in poi …» in chat → proposta di regola per
-SOUL.md con diff, Applica/Scarta. Orari cron con un solo timer, budget giornaliero, coda per progetto
-(«Bot contemporanei: N di [– M +] · in coda: K»), compiti tra bot con al massimo 3 passaggi a catena.
+T6: **agentic system map**. The **Agents** tab of a project's pane (and of a bot folder) shows what
+is really in the folder: instructions (`CLAUDE.md` nested ones too, `AGENTS.md`, `QWEN.md`, `GEMINI.md`,
+`.cursor/rules`), agents (`.claude/agents`, `.qwen/agents`; Codex and Gemini «to be verified»),
+commands, skills, hooks, MCP servers (`.mcp.json` and the Cursor, Qwen, Gemini, Codex equivalents),
+plugins and marketplaces of the repo, pipelines, with counts, paths, platform badges and warnings; at
+the top **Running now** for the project only; empty state «No agentic system found». Agent detail:
+Configuration (frontmatter + editable raw file, saving with confirmation and a conflict banner: nothing
+overwritten), Provenance, **Used by** (chats, bots, Sessions, pipelines and other agents that mention
+it, from the real data), Memories with search, **Recent runs** (T3's «running» registry with the
+finished runs, Sessions, bot logs). **Marketplace**: installed/available, Install and Remove with
+confirmation (only the project's `.claude/settings.json`), Update off. **MCP connection test** only on
+request and with confirmation. Bar 2 › Agents: entry to the map with counts and the first agents. The
+scan reads **only inside the folder** (never `~/.claude/`, links included), runs off the UI thread and
+is redone at every `agentic-changed` from T4's watcher.
 
-T4: scheda **File** di un progetto: albero (fuori dal thread della UI, cartelle
-vuote comprese, cartella «Note» con tutti i `.md`), filtro per nome/titolo/tag, tastiera, briciole,
-recenti, **⌘P** fuzzy (in Rust). Note in **CodeMirror 6** con **Live** (marcatori nascosti fuori dalla
-riga del cursore, titoli stilizzati, decorazioni solo sul viewport), **Sorgente** e **Lettura**;
-autosalvataggio (~1 s) con controllo di conflitto sull'impronta, banner «il file è cambiato su disco»
-(Ricarica / Mantieni la mia / Salva come copia), file sparito che resta nell'editor, rinomina che segue
-la nota (anche un `mv` fatto fuori), codifica/BOM/a capo conservati; codice in sola lettura con
-evidenziazione leggera; binari e file troppo grandi senza anteprima; **nuova nota da template** per
-tema. **@file** nel compositore (stessa ricerca di ⌘P, il file entra come percorso tra backtick) e
-**file affiancato** alla chat (riquadro diviso ridimensionabile, chiudibile; i percorsi tra backtick
-nei messaggi lo aprono). Regole **Bash e MCP dei permessi più strette** di Swift (sotto, «Permessi»).
+T5: **bot as a folder**. Every bot is `<data>/bots/<slug>/` (`bot.json`, `SOUL.md`,
+`MEMORY.md`, `istruzioni/`, `registro/`, `chats/`) and opens like a project: bar 2 with Files, Agents
+(runs, queue, log, tasks) and Chat, plus **Enabled projects** (the same checkboxes as the Bots section
+in the project's bar) and **Bot settings** (a form on `bot.json` and the raw file, SOUL with
+**History** and Restore, MEMORY with the pending entries or the ones written by itself,
+Pause/Duplicate/Archive/Delete to the Trash). Bar 1: round icons only for the bots that are pinned, at
+work or looking for you, «All bots (N)» (search, filters by group, project and state, pin, «idle for 3
+weeks: archive?»), «+ New bot» (a step sheet: template or «Describe it in words», name and look,
+platform with the capability table, permissions and memory, projects none checked, triggers, SOUL). A
+bot turn starts Claude Code **read-only** in the bot's folder, with a `cortex_*` MCP server **for that
+turn only** (stdio, through an app relay to a socket of the turn): it reads state and contents of the
+enabled projects, starts Sessions, opens terminals, writes in chats, proposes, hands tasks to other
+bots, remembers. The **mode × action matrix** (bot spec §6.2) decides: done, a proposal to approve
+(Attention) or refused. Memory «proposes and I approve» (default) or «writes by itself» with Undo;
+«from now on …» in chat → a rule proposal for SOUL.md with a diff, Apply/Discard. Cron schedules with a
+single timer, daily budget, per-project queue («Concurrent bots: N of [– M +] · queued: K»), tasks
+between bots with at most 3 chained handoffs.
 
-T3: **Attenzioni** (`attentions.json`, una per sorgente, risolvibili) create dalle
-sorgenti vere: terminale (campanella, 8 s di silenzio), chat non a schermo (errore, permesso
-rifiutato), Sessione (pronta, fallita). Registro **«In esecuzione ora»** (turni di chat, agenti nei
-terminali, Sessioni; tipi pronti per bot e pipeline) con chi l'ha avviata, da quanto e Ferma. Pagina
-Attenzioni (in esecuzione in testa, per progetto o per bot, righe di riepilogo che si aprono, azioni sul
-posto, «Non disturbano» in fondo), badge nella barra 1 (solo ciò che disturba) e «In corso» col numero.
-Impostazioni a sezioni (Aspetto, Chat, Terminale, Agenti, Dati) e **temi personalizzati** importati e
-applicati, validati come `DesignTokens.validate`.
+T4: the **Files** tab of a project: tree (off the UI thread, empty folders included, a «Notes» folder
+with every `.md`), filter by name/title/tag, keyboard, breadcrumbs, recents, fuzzy **⌘P** (in Rust).
+Notes in **CodeMirror 6** with **Live** (markers hidden outside the cursor's line, styled headings,
+decorations on the viewport only), **Source** and **Read**; autosave (~1 s) with a conflict check on
+the fingerprint, banner «the file changed on disk» (Reload / Keep mine / Save as a copy), a vanished
+file that stays in the editor, rename that follows the note (also an `mv` done outside),
+encoding/BOM/line endings kept; code read-only with light highlighting; binaries and files too large
+without preview; **new note from a template** per theme. **@file** in the composer (same search as
+⌘P, the file enters as a path in backticks) and a **file side by side** with the chat (split pane,
+resizable, closable; the paths in backticks in the messages open it). **Bash and MCP permission rules
+stricter** than Swift (below, «Permissions»).
 
-T2: **terminale** come scheda accanto alla chat (Chat · Terminale), con shell di login
-o agenti (Claude, Codex, Qwen, Gemini, Grok, personalizzato), più terminali per progetto, xterm 6 con
-WebGL e ripiego automatico al DOM, ⇧Invio = ESC+CR, Riapri (Claude con `--resume`), ricerca,
-copia/incolla. Poi le **Sessioni**: worktree su `cortex/<slug>`, agente al lavoro nel worktree, log dal
-vivo, diff a blocchi per file, Approva (`merge --no-ff`) e Scarta con conferma. Barra 2 › Agenti con
-In esecuzione, Sessioni e Terminali. File `terminals/`, `terminal-settings.json`, `agents.json`,
-`sessions.json` e `logs/` nel formato Swift, verificato nei due sensi con un generatore Swift.
-T1: progetti e chat di progetto con Claude Code. T0: scaffold, cartella dati protetta, lock di istanza,
-guscio a due barre, temi.
+T3: **Attention** (`attentions.json`, one per source, resolvable) created from the real sources:
+terminal (bell, 8 s of silence), chat not on screen (error, permission denied), Session (ready,
+failed). A **«Running now»** registry (chat turns, agents in terminals, Sessions; kinds ready for bots
+and pipelines) with who started it, for how long and Stop. Attention page (running at the top, by
+project or by bot, summary rows that open, actions in place, «Not disturbing» at the bottom), badge in
+bar 1 (only what disturbs) and «Running» with the number. Settings in sections (Appearance, Chat,
+Terminal, Agents, Data) and **custom themes** imported and applied, validated like
+`DesignTokens.validate`.
 
-## Comandi
+T2: **terminal** as a tab next to the chat (Chat · Terminal), with a login shell or agents (Claude,
+Codex, Qwen, Gemini, Grok, custom), several terminals per project, xterm 6 with WebGL and automatic
+fallback to the DOM, ⇧Enter = ESC+CR, Reopen (Claude with `--resume`), search, copy/paste. Then the
+**Sessions**: worktree on `cortex/<slug>`, agent at work in the worktree, live log, diff in blocks per
+file, Approve (`merge --no-ff`) and Discard with confirmation. Bar 2 › Agents with Running, Sessions
+and Terminals. Files `terminals/`, `terminal-settings.json`, `agents.json`, `sessions.json` and `logs/`
+in the Swift format, verified both ways with a Swift generator.
+T1: projects and project chats with Claude Code. T0: scaffold, protected data folder, instance lock,
+two-bar shell, themes.
+
+## Commands
 
 ```sh
 npm ci
@@ -261,40 +284,43 @@ npm run build                                # tsc + vite → dist/
 npm test                                     # vitest
 cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cd ..
 npm run tauri build -- --debug --no-bundle   # → src-tauri/target/debug/cortex-tauri
-scripts/smoke-t0.sh                          # smoke isolato e protetto (solo /tmp)
-scripts/smoke-t1.sh                          # la chat dal vivo con il Claude finto (solo /tmp)
-scripts/smoke-t2.sh                          # terminale /bin/sh e Sessione con agente finto (solo /tmp)
-CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 scripts/smoke-t3.sh   # campanella → Attenzione su disco → risolta
-scripts/smoke-t4.sh                          # scheda File: 2.000 note, primo fotogramma, tasti, osservatore (solo /tmp)
-scripts/smoke-t5.sh                          # bot da template, abilitato, giro col Claude finto che chiama cortex_* (solo /tmp)
-scripts/smoke-t6.sh                          # mappa agentica: conteggi, Usato da, conflitto, vuoto, 5.000 file (solo /tmp)
-scripts/smoke-t7.sh                          # pipeline: Fonderia fino al primo cancello, «Leggi con l'AI» (solo /tmp)
-scripts/smoke-t8.sh                          # passaggio su un HOME finto + andata e ritorno con Swift (solo /tmp)
-scripts/smoke-t9.sh                          # tabelle nella nota, agente di plugin dalla cache finta, «Leggi con l'AI» (solo /tmp)
-scripts/smoke-t10a.sh                        # chat → terminale → chat col Claude finto, hook e turni (solo /tmp)
-scripts/smoke-t10b.sh                        # zsh con HOME finto: palette, due segni OSC 133 (uno d'errore), HOME intatto (solo /tmp)
-scripts/smoke-t11.sh                         # due avvii: posto, file, finestra ripresi; shell «in pausa · riavvio», nessun processo ripartito (solo /tmp)
+scripts/smoke-t0.sh                          # isolated and protected smoke (only /tmp)
+scripts/smoke-t1.sh                          # the live chat with the fake Claude (only /tmp)
+scripts/smoke-t2.sh                          # /bin/sh terminal and Session with a fake agent (only /tmp)
+CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 scripts/smoke-t3.sh   # bell → Attention on disk → resolved
+scripts/smoke-t4.sh                          # Files tab: 2,000 notes, first frame, keys, watcher (only /tmp)
+scripts/smoke-t5.sh                          # bot from a template, enabled, a run with the fake Claude calling cortex_* (only /tmp)
+scripts/smoke-t6.sh                          # agentic map: counts, Used by, conflict, empty, 5,000 files (only /tmp)
+scripts/smoke-t7.sh                          # pipeline: Fonderia up to the first gate, «Read with AI» (only /tmp)
+scripts/smoke-t8.sh                          # switch on a fake HOME + round trip with Swift (only /tmp)
+scripts/smoke-t9.sh                          # tables in the note, plugin agent from the fake cache, «Read with AI» (only /tmp)
+scripts/smoke-t10a.sh                        # chat → terminal → chat with the fake Claude, hooks and turns (only /tmp)
+scripts/smoke-t10b.sh                        # zsh with a fake HOME: palette, two OSC 133 marks (one an error), HOME intact (only /tmp)
+scripts/smoke-t11.sh                         # two starts: place, file, window restored; shell «paused · restart», no process restarted (only /tmp)
 scripts/smoke-t12.sh                         # bot Session proposal: Attention, Approve, one worktree (only /tmp)
 scripts/smoke-t13a.sh                        # 18 screens of the real window, no Italian on screen (only /tmp)
-scripts/check-english.sh                     # no Italian in comments, Rust test names, vitest titles, script messages
+scripts/check-english.sh                     # no Italian in comments, Rust test names, vitest titles, script messages, docs; doc links resolve
+scripts/check-english.sh --docs              # the same, docs only (--code: code only; --count: findings per file)
 scripts/smoke-t13b.sh                        # check-english on the tree + proof it catches planted Italian (only /tmp)
-npm run tauri build                          # Release: src-tauri/target/release/bundle/macos/Cortex Tauri.app (firma ad hoc)
-CARGO_TARGET_DIR=$PWD/src-tauri/target/release-t9 npm run tauri build   # Release in un'altra cartella (se quella sopra è aperta)
-scripts/misure-t8.sh                         # dimensione, avvio e RAM a riposo del binario Release (solo /tmp)
+scripts/smoke-t13c.sh                        # check-english on the docs + proof it catches planted Italian prose and broken links (only /tmp)
+npm run tauri build                          # Release: src-tauri/target/release/bundle/macos/Cortex Tauri.app (ad hoc signature)
+CARGO_TARGET_DIR=$PWD/src-tauri/target/release-t9 npm run tauri build   # Release in another folder (if the one above is open)
+scripts/misure-t8.sh                         # size, startup and idle RAM of the Release binary (only /tmp)
 ```
 
-`npm test` esegue i bench (streaming T1, CodeMirror T4) a parte, dopo gli altri test e uno alla volta:
-misurano tempi al millisecondo e, in parallelo con i test di xterm, i picchi superavano le soglie.
+`npm test` runs the benches (T1 streaming, T4 CodeMirror) apart, after the other tests and one at a
+time: they measure times to the millisecond and, in parallel with the xterm tests, the peaks went over
+the thresholds.
 
-Per provarla a mano, **sempre** con dati isolati:
+To try it by hand, **always** with isolated data:
 
 ```sh
 CORTEX_DATA_DIR=/tmp/cortex-prova src-tauri/target/debug/cortex-tauri
 ```
 
-### Provare la chat a mano
+### Try the chat by hand
 
-Con il **Claude finto** (nessuna rete, nessun account): cartella dati e progetto in `/tmp`.
+With the **fake Claude** (no network, no account): data folder and project in `/tmp`.
 
 ```sh
 mkdir -p /tmp/cortex-prova/progetti/alfa && echo '# alfa' > /tmp/cortex-prova/progetti/alfa/README.md
@@ -304,21 +330,21 @@ FAKE_CLAUDE_SCENARIO=tools \
   src-tauri/target/debug/cortex-tauri
 ```
 
-Poi **+** in barra 1 → scegli `/tmp/cortex-prova/progetti/alfa` → **+ Nuova chat** → scrivi. Lo
-scenario si cambia per un messaggio scrivendo `[scenario:nome]` nel testo: `ok`, `tools`, `denial`
-(rifiuto di `Bash(echo ciao)`: prova Consenti), `session_missing` (al secondo turno: prova «Riparti
-con un riassunto»), `silence` (aspetta 120 s il «bloccato?»), `crash`, `malformed`, `login_expired`,
-`network`, `slow` (20 KB in streaming), `ignore_term` (Stop deve arrivare al SIGKILL).
+Then **+** in bar 1 → choose `/tmp/cortex-prova/progetti/alfa` → **+ New chat** → write. The scenario
+changes for one message by writing `[scenario:name]` in the text: `ok`, `tools`, `denial` (refusal of
+`Bash(echo ciao)`: try Allow), `session_missing` (at the second turn: try «Restart with a summary»),
+`silence` (waits 120 s for the «stuck?»), `crash`, `malformed`, `login_expired`, `network`, `slow`
+(20 KB streaming), `ignore_term` (Stop must get to SIGKILL).
 
-Con il **Claude vero** basta togliere `CORTEX_CLAUDE_BIN` e `FAKE_CLAUDE_SCENARIO`: l'app cerca
-`claude` nel PATH della shell di login. I dati di Cortex restano in `/tmp/cortex-prova`; Claude Code
-lavora nella cartella del progetto scelto (in Lettura non scrive) e usa il suo account e la sua
-`~/.claude` come da terminale.
+With the **real Claude**, just remove `CORTEX_CLAUDE_BIN` and `FAKE_CLAUDE_SCENARIO`: the app looks for
+`claude` in the login shell's PATH. Cortex's data stay in `/tmp/cortex-prova`; Claude Code works in the
+chosen project's folder (in Read it does not write) and uses its account and its `~/.claude` as from a
+terminal.
 
-### Provare terminale e Sessioni a mano (criterio 6)
+### Try the terminal and Sessions by hand (criterion 6)
 
-Il criterio 6 (WebGL o DOM, nessun ghosting evidente con l'output di un agente) va verificato a mano:
-non l'ho fatto io. Tutto in `/tmp`, con un HOME finto e un agente finto, mai il `claude` vero:
+Criterion 6 (WebGL or DOM, no visible ghosting with an agent's output) must be checked by hand: I did
+not do it. Everything in `/tmp`, with a fake HOME and a fake agent, never the real `claude`:
 
 ```sh
 P=/tmp/cortex-prova-t2; rm -rf $P; mkdir -p $P/home $P/bin $P/progetti/alfa
@@ -327,7 +353,7 @@ cd $P/progetti/alfa && git init -q -b main && git config user.name Prova \
   && echo '# alfa' > README.md && git add -A && git commit -qm iniziale && cd -
 cat > $P/bin/agente-finto <<'SH'
 #!/bin/sh
-# Agente finto: tanto output colorato (per il ghosting), poi un file e un commit nel worktree.
+# Fake agent: lots of colored output (for the ghosting), then a file and a commit in the worktree.
 [ "$1" = "--version" ] && { echo "agente-finto 1.0"; exit 0; }
 i=1; while [ $i -le 400 ]; do printf '\033[3%dmriga %d di output dell agente finto\033[0m\n' $((i % 7 + 1)) $i; i=$((i+1)); sleep 0.01; done
 printf 'ciao\n' > pagina.md && git add -A && git commit -qm "Pagina" && echo fatto
@@ -343,36 +369,36 @@ env HOME=$P/home SHELL=/bin/sh GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   src-tauri/target/debug/cortex-tauri
 ```
 
-Poi: **+** in barra 1 → `/tmp/cortex-prova-t2/progetti/alfa` → scheda **Terminale** → *Nuovo
-terminale › Shell* (o *Agente finto*). Nella barra del terminale l'etichetta **WebGL** o **DOM** dice
-il renderer (passandoci sopra, il motivo del ripiego). Prove: `for i in $(seq 2000); do echo "riga
-$i"; done`, ridimensionare la finestra, ⇧Invio, ⌘F, chiudere con il programma vivo (conferma),
-Impostazioni › Terminale › WebGL spento (vale per i terminali nuovi). Sessioni: barra 2 › Agenti ›
-**Nuova sessione** → un task qualsiasi → l'agente finto scrive 400 righe a colori nel log e committa
-`pagina.md` → diff → **Approva e unisci** (o **Scarta**). Con `CORTEX_AGENTS_PATH=/usr/bin:/bin` gli
-agenti veri non si trovano: compare solo l'agente finto, e «Claude» nel terminale è il finto.
+Then: **+** in bar 1 → `/tmp/cortex-prova-t2/progetti/alfa` → **Terminal** tab → *New terminal ›
+Shell* (or `Agente finto`, the fake agent's name in `agents.json`). In the terminal's bar the **WebGL**
+or **DOM** label says the renderer (on hover, the reason for the fallback). Checks:
+`for i in $(seq 2000); do echo "riga $i"; done`, resize the window, ⇧Enter, ⌘F, close with the program
+alive (confirmation), Settings › Terminal › WebGL off (applies to new terminals). Sessions: bar 2 ›
+Agents › **New session** → any task → the fake agent writes 400 colored lines in the log and commits
+`pagina.md` → diff → **Approve and merge** (or **Discard**). With `CORTEX_AGENTS_PATH=/usr/bin:/bin` the
+real agents are not found: only the fake agent appears, and «Claude» in the terminal is the fake.
 
-### Provare Attenzioni, «In corso» e Impostazioni a mano (T3)
+### Try Attention, «Running» and Settings by hand (T3)
 
-Con la stessa cartella di `smoke-t3.sh` (dopo averlo eseguito c'è già il `gemini` finto che suona la
-campanella):
+With the same folder as `smoke-t3.sh` (after running it the fake `gemini` that rings the bell is already
+there):
 
 ```sh
 HOME=/tmp/cortex-tauri-t3-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
   CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 src-tauri/target/debug/cortex-tauri
 ```
 
-Progetto alfa › Terminale › `+` › Gemini: il finto suona e tace. Torna alla chat (il terminale non è più
-a schermo) e aspetta 8 s, o passa a un'altra app: compare l'Attenzione «Gemini» ti aspetta, badge nella
-barra 1; «In corso» mostra il terminale con Ferma. Apri → torni al terminale e l'Attenzione si risolve.
-Un tema: Impostazioni › Aspetto › Importa tema… con un JSON in `/tmp` (es. una copia del campione in
-`ipc-samples/boot-info.json`, la chiave `tokens` di «Notte blu»); un JSON senza `id` dà «Manca la
-chiave «id».».
+Project alfa › Terminal › `+` › Gemini: the fake rings and goes silent. Go back to the chat (the terminal
+is no longer on screen) and wait 8 s, or switch to another app: the Attention «Gemini» is waiting for
+you appears, a badge in bar 1; «Running» shows the terminal with Stop. Open → you are back at the
+terminal and the Attention resolves. A theme: Settings › Appearance › Import theme… with a JSON in
+`/tmp` (e.g. a copy of the sample in `ipc-samples/boot-info.json`, the `tokens` key of `Notte blu`); a
+JSON without `id` gives the «missing id key» error.
 
-### Provare file e note a mano (T4)
+### Try files and notes by hand (T4)
 
-Con la stessa cartella di `smoke-t4.sh` (dopo averlo eseguito: progetto `note` con 2.000 note, una da
-200 KB e una da 2 MB):
+With the same folder as `smoke-t4.sh` (after running it: project `note` with 2,000 notes, one of
+200 KB and one of 2 MB):
 
 ```sh
 HOME=/tmp/cortex-tauri-t4-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
@@ -380,20 +406,20 @@ HOME=/tmp/cortex-tauri-t4-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
   CORTEX_DATA_DIR=/tmp/cortex-tauri-t4 src-tauri/target/debug/cortex-tauri
 ```
 
-Progetto «note» → scheda **File** (in alto) o barra 2 › File. Prove: filtro («0042», un titolo, il tag
-`c3`), ↑↓ → ← Invio nell'albero, ⌘P e ⌘Invio (accanto alla chat), `big/2m.md` (apertura e scrittura),
-Live/Sorgente/Lettura, **Nuova nota** (il template del tema per primo; cambia tema al progetto nella
-barra 2 per vedere gli altri in testa). Conflitto: scrivi in una nota e, entro un secondo, da un
-terminale `echo altro >> /tmp/cortex-tauri-t4/progetti/note/watch.md` → banner. Osservatore: con la
-nota aperta e salvata, modificala da fuori → si aggiorna; `mv` della nota aperta → la segue. In chat:
-`@wat` → Invio → `` `watch.md` `` nel messaggio; un percorso tra backtick in una risposta (es. scenario
-`ok` del finto) si apre accanto; il separatore si trascina o si sposta con ← →.
+Project `note` → **Files** tab (at the top) or bar 2 › Files. Checks: filter («0042», a title, the tag
+`c3`), ↑↓ → ← Enter in the tree, ⌘P and ⌘Enter (next to the chat), `big/2m.md` (opening and typing),
+Live/Source/Read, **New note** (the theme's template first; change the project's theme in bar 2 to see
+the others at the top). Conflict: type in a note and, within a second, from a terminal
+`echo altro >> /tmp/cortex-tauri-t4/progetti/note/watch.md` → banner. Watcher: with the note open and
+saved, change it from outside → it updates; `mv` of the open note → it follows. In the chat: `@wat` →
+Enter → `` `watch.md` `` in the message; a path in backticks in an answer (e.g. the fake's `ok`
+scenario) opens next to it; the separator can be dragged or moved with ← →.
 
-### Provare i bot a mano (T5)
+### Try the bots by hand (T5)
 
-Con la stessa cartella di `smoke-t5.sh` (dopo averlo eseguito c'è già il bot «Tester», abilitato sul
-progetto «prova», con un giro nel registro, una proposta e una memoria in attesa). Sempre il Claude
-finto, Cestino finto in `/tmp`:
+With the same folder as `smoke-t5.sh` (after running it there is already the bot «Tester», enabled on
+the project `prova`, with a run in the log, a proposal and a pending memory). Always the fake Claude, a
+fake Trash in `/tmp`:
 
 ```sh
 HOME=/tmp/cortex-tauri-t5-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
@@ -402,22 +428,22 @@ HOME=/tmp/cortex-tauri-t5-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
   CORTEX_DATA_DIR=/tmp/cortex-tauri-t5 src-tauri/target/debug/cortex-tauri
 ```
 
-Prove: Attenzioni (la proposta «Aggiorna il README»: Approva la registra; la memoria in attesa:
-Approva la scrive in MEMORY.md); barra 1 › Tester → barra 2 › Agenti › **Esegui ora** (ogni giro
-del finto ripete le richieste di `FAKE_CLAUDE_MCP`: proposta, rifiuto su «altro», memoria) → Registro;
-Chat del bot: scrivi «d'ora in poi rispondi corto» → la proposta di regola compare sopra la chat,
-**Applica** → Impostazioni bot › SOUL · Cronologia ha la versione di prima, **Ripristina**;
-Impostazioni bot › Memoria (interruttore «scrive da sola», Annulla); barra del progetto «prova» ›
-sezione Bot: la spunta del Tester e «Bot contemporanei: 0 di [– 2 +]»; **+ Nuovo bot** (Codex e gli
-altri sono «da verificare» e non si scelgono); «Tutti i bot» › Elimina finisce in
-`/tmp/cortex-tauri-t5-cestino`. Senza `FAKE_CLAUDE_SCENARIO=bot_mcp` il finto risponde senza usare
-gli strumenti (scenario `ok`).
+Checks: Attention (the proposal `Aggiorna il README` (“Update the README”): Approve records it; the
+pending memory: Approve writes it to MEMORY.md); bar 1 › Tester → bar 2 › Agents › **Run now** (every
+run of the fake repeats the requests of `FAKE_CLAUDE_MCP`: proposal, refusal on `altro`, memory) → Log;
+the bot's Chat: write «d'ora in poi rispondi corto» (“from now on, answer briefly”) → the rule proposal
+appears above the chat, **Apply** → Bot settings › SOUL · History has the previous version,
+**Restore**; Bot settings › Memory («writes by itself» switch, Undo); the bar of project `prova` › Bots
+section: the Tester's checkbox and «Concurrent bots: 0 of [– 2 +]»; **+ New bot** (Codex and the others
+are «to be verified» and cannot be chosen); «All bots» › Delete ends up in
+`/tmp/cortex-tauri-t5-cestino`. Without `FAKE_CLAUDE_SCENARIO=bot_mcp` the fake answers without using
+the tools (scenario `ok`).
 
-### Provare la mappa agentica a mano (T6)
+### Try the agentic map by hand (T6)
 
-Con le cartelle di `smoke-t6.sh` (dopo averlo eseguito ci sono i progetti «ricco», «minimale», «vuoto»
-e «grande» in `/tmp`, la chat «Giro col revisore» e il bot Tester abilitato su «ricco»). HOME finto con
-un `~/.claude/agents/utente.md` che **non** deve comparire:
+With the folders of `smoke-t6.sh` (after running it there are the projects `ricco`, `minimale`, `vuoto`
+and `grande` in `/tmp`, the chat «Giro col revisore» and the bot Tester enabled on `ricco`). A fake HOME
+with a `~/.claude/agents/utente.md` that must **not** appear:
 
 ```sh
 HOME=/tmp/cortex-tauri-t6-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
@@ -425,22 +451,23 @@ HOME=/tmp/cortex-tauri-t6-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
   CORTEX_DATA_DIR=/tmp/cortex-tauri-t6 src-tauri/target/debug/cortex-tauri
 ```
 
-Prove: «ricco» › riquadro **Agenti** (schede, badge Qwen, `.claude/agents/utente.md` che porta in HOME
-scartato); clic su **revisore** → Usato da (chat e bot), Memorie (cerca «pagamenti»); modifica il file
-grezzo, cambia `/tmp/cortex-tauri-t6-ricco/.claude/agents/revisore.md` da un altro terminale, **Salva** →
-banner «il file è cambiato su disco: non ho sovrascritto niente» (Ricarica dal disco / Mantieni la mia);
-server **docs** → «Prova la connessione» chiede conferma (il server della fixture fa solo `touch
-/tmp/cortex-tauri-t6-mcp-partito` e chiude: la prova finisce in errore, e il file segnala che è
-partito *solo* su richiesta); «vuoto» › Agenti → stato vuoto; barra 1 › Tester › Agenti → mappa della
-cartella del bot (SOUL.md e MEMORY.md tra le istruzioni). Per il Marketplace serve un
-`.claude-plugin/marketplace.json` nel progetto (vedi `ricco()` in `src-tauri/tests/agentic.rs`).
+Checks: `ricco` › **Agents** pane (cards, Qwen badge, `.claude/agents/utente.md` that points into HOME
+discarded); click on `revisore` → Used by (chat and bot), Memories (search `pagamenti`); edit the raw
+file, change `/tmp/cortex-tauri-t6-ricco/.claude/agents/revisore.md` from another terminal, **Save** →
+banner «the file changed on disk: nothing was overwritten» (Reload from disk / Keep mine); server
+`docs` → «Test the connection» asks for confirmation (the fixture's server only does
+`touch /tmp/cortex-tauri-t6-mcp-partito` and closes: the test ends in an error, and the file shows that
+it started *only* on request); `vuoto` › Agents → empty state; bar 1 › Tester › Agents → map of the
+bot's folder (SOUL.md and MEMORY.md among the instructions). The Marketplace needs a
+`.claude-plugin/marketplace.json` in the project (see `ricco()` in `src-tauri/tests/agentic.rs`).
 
-### Provare le pipeline a mano (T7)
+### Try the pipelines by hand (T7)
 
-Dopo `scripts/smoke-t7.sh` c'è la «Fonderia» in un repo git in `/tmp/cortex-tauri-t7-fonderia`, con
-un giro fermato e la pipeline «Revisione di sicurezza» accettata. Claude finto con lo scenario
-`pipeline` (risponde «Consegna di <nodo>: fatto.»; `FAKE_CLAUDE_STEPS=<cartella>` con `<nodo>.txt`,
-`.exit`, `.sleep` per cambiare risposta, esito, durata, ad es. una riga `SFIDA: …` nell'uscita di `sec`):
+After `scripts/smoke-t7.sh` there is the «Fonderia» in a git repo in `/tmp/cortex-tauri-t7-fonderia`,
+with a stopped run and the pipeline `Revisione di sicurezza` (“Security review”) accepted. The fake
+Claude with the `pipeline` scenario (answers `Consegna di <nodo>: fatto.` (“Handoff of <node>: done.”);
+`FAKE_CLAUDE_STEPS=<folder>` with `<node>.txt`, `.exit`, `.sleep` to change answer, outcome, duration,
+e.g. a `SFIDA: …` line in the output of `sec`):
 
 ```sh
 HOME=/tmp/cortex-tauri-t7-home CORTEX_AGENTS_PATH=/usr/bin:/bin GIT_CONFIG_GLOBAL=/dev/null \
@@ -449,24 +476,24 @@ HOME=/tmp/cortex-tauri-t7-home CORTEX_AGENTS_PATH=/usr/bin:/bin GIT_CONFIG_GLOBA
   CORTEX_DATA_DIR=/tmp/cortex-tauri-t7 src-tauri/target/debug/cortex-tauri
 ```
 
-Prove: «fonderia» › **Agenti** › scheda Pipeline › «Fonderia…» → lavagna; **Avvia** chiede conferma
-(c'è `sh scripts/deploy-prova.sh`); il piano finisce, «Validatore del piano» aspetta (Attenzione
-urgente, voce in «In corso»); **Approva** → AIEngineer scrive nel worktree, poi AIInformationArchitect
-e AICyberSec in parallelo; «Validatore UX» resta bloccato da q2 in questions.md finché non premi
-**Tieni il default** o **Rispondi**; g-sec aspetta te; il deploy esce 3 finché non crei
-`/tmp/.cortex-worktrees/fonderia/<worktree>/deploy-ok`, e il giro si ferma lì con l'uscita in
-`runs/<giro>/g-deploy.log`. **Ferma** in qualsiasi momento; a fine giro la Sessione del worktree
-compare tra le Sessioni (pronta da rivedere o interrotta). Notaio: **Verifica**; cambia un carattere in
-`.cortex/pipelines/fonderia-cloudflare/runs/<giro>/notary.jsonl` e riverifica → «La voce N è stata
-alterata». **Leggi con l'AI** (dalla mappa o dalla pagina) → inventario, proposta da
-`FAKE_CLAUDE_PROPOSAL`, Modifica (togli un passo: rivalida), Scarta, Accetta.
+Checks: `fonderia` › **Agents** › Pipeline card › «Fonderia…» → whiteboard; **Start** asks for
+confirmation (there is `sh scripts/deploy-prova.sh`); the plan finishes, «Validatore del piano» waits
+(urgent Attention, an item in «Running»); **Approve** → AIEngineer writes in the worktree, then
+AIInformationArchitect and AICyberSec in parallel; `Validatore UX` stays blocked by q2 in questions.md
+until you press **Keep the default** or **Answer**; g-sec waits for you; the deploy exits 3 until you
+create `/tmp/.cortex-worktrees/fonderia/<worktree>/deploy-ok`, and the run stops there with the output
+in `runs/<run>/g-deploy.log`. **Stop** at any time; at the end of the run the worktree's Session appears
+among the Sessions (ready for review or interrupted). Notary: **Verify**; change one character in
+`.cortex/pipelines/fonderia-cloudflare/runs/<run>/notary.jsonl` and verify again → «Entry N was
+altered». **Read with AI** (from the map or the page) → inventory, proposal from
+`FAKE_CLAUDE_PROPOSAL`, Edit (remove a step: it validates again), Discard, Accept.
 
-### Provare tabelle e plugin locali a mano (T9)
+### Try tables and local plugins by hand (T9)
 
-Dopo `scripts/smoke-t9.sh` ci sono il progetto «bottega» in `/tmp/cortex-tauri-t9-bottega` (nota
-`note/costi.md` con una tabella, plugin `revisori@bottega` abilitato) e un HOME finto con la cache dei
-plugin (`/tmp/cortex-tauri-t9-home/.claude/plugins`, più un `.claude/projects` trappola che non deve
-comparire da nessuna parte). Con il binario di debug o con la Release di T9:
+After `scripts/smoke-t9.sh` there are the project `bottega` in `/tmp/cortex-tauri-t9-bottega` (note
+`note/costi.md` with a table, plugin `revisori@bottega` enabled) and a fake HOME with the plugin cache
+(`/tmp/cortex-tauri-t9-home/.claude/plugins`, plus a trap `.claude/projects` that must not appear
+anywhere). With the debug binary or with the T9 Release:
 
 ```sh
 HOME=/tmp/cortex-tauri-t9-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
@@ -476,638 +503,648 @@ HOME=/tmp/cortex-tauri-t9-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
 # Release: ".../target/release-t9/release/bundle/macos/Cortex Tauri.app/Contents/MacOS/cortex-tauri"
 ```
 
-(`CORTEX_DATA_DIR` nuovo: aggiungi il progetto `/tmp/cortex-tauri-t9-bottega` dall'app, o copia
-`/tmp/cortex-tauri-t9/projects.json`.) Prove: **File** › `note/costi.md` → tabella in Live (cursore
-dentro: torna testo), Lettura (sempre tabella), Sorgente (i `|`); una chat il cui messaggio ha una tabella
-(con il Claude vero, fuori da questa prova) la mostra come tabella. **Agenti** → «revisore-sicurezza»
-con «da marketplace bottega · locale»; il dettaglio dice Origine: marketplace bottega · Luogo: questo
-Mac; **Marketplace** → «bottega», plugin «revisori» con il contenuto letto dalla cache. **Leggi con
-l'AI** → inventario con l'agente del plugin, proposta valida, nodo «rivedi» con l'origine; Accetta e
-Avvia: il passo parte col Claude finto. **Etichette** (T9 §3): barra 2 con Chat · File · Agenti,
-riquadro con Chat · Terminale · File · Agenti; in Chat senza chat il titolo è «Nessuna chat, ancora»
-(mai «Chat»); in File nessun titolo «File» e le briciole partono da «bottega»; in Agenti le pagine sotto
-la Mappa hanno solo «‹ Mappa»; Agenti › Nuova sessione apre il tab «Sessione» col titolo «Nuova
-sessione». Per un progetto vero con i plugin installati da Claude Code
-basta l'avvio normale (HOME vero): l'app legge solo `~/.claude/plugins` (`CORTEX_CLAUDE_PLUGINS_DIR`
-per indicarne un'altra).
+(A new `CORTEX_DATA_DIR`: add the project `/tmp/cortex-tauri-t9-bottega` from the app, or copy
+`/tmp/cortex-tauri-t9/projects.json`.) Checks: **Files** › `note/costi.md` → table in Live (cursor
+inside: it goes back to text), Read (always a table), Source (the `|`); a chat whose message has a
+table (with the real Claude, outside this check) shows it as a table. **Agents** → `revisore-sicurezza`
+with «from marketplace bottega · local»; the detail says Origin: marketplace bottega · Location: this
+Mac; **Marketplace** → `bottega`, plugin `revisori` with the content read from the cache. **Read with
+AI** → inventory with the plugin's agent, a valid proposal, node `rivedi` with its origin; Accept and
+Start: the step starts with the fake Claude. **Labels** (T9 §3): bar 2 with Chat · Files · Agents, pane
+with Chat · Terminal · Files · Agents; in Chat without chats the title is «No chats yet» (never
+«Chat»); in Files no «Files» title and the breadcrumbs start from `bottega`; in Agents the pages under
+the Map have only «‹ Map»; Agents › New session opens the «Session» tab with the title «New session».
+For a real project with plugins installed by Claude Code a normal start (real HOME) is enough: the app
+reads only `~/.claude/plugins` (`CORTEX_CLAUDE_PLUGINS_DIR` to point to another one).
 
-## Passaggio ai dati veri (T8: da approvare, non eseguito)
+## Switching to the real data (T8: to be approved, not run)
 
-Niente di questo è stato fatto sui dati veri: la cartella `~/Library/Application Support/Cortex` non
-è stata letta né toccata, l'app Swift non è stata toccata, nulla è installato. Sono i passi da
-approvare e lanciare **a mano**, nell'ordine, dalla cartella `tauri/` del repo (branch `tauri`).
+*Written in T8. Since then Francesco ran the switch: write access on the real data was enabled on 6 Dec
+2026 (backup `Cortex-20261206-160436`).*
 
-0. **Prima**, prove a mano di `PARITA.md` (con dati in `/tmp`) e firma della checklist.
-1. Build Release: `npm ci && npm run tauri build`. Il bundle è
-   `src-tauri/target/release/bundle/macos/Cortex Tauri.app` (firma ad hoc, nessuna notarizzazione).
-2. **Chiudi l'app Cortex (Swift)** (⌘Q) e ogni Cortex Tauri aperto.
-3. Prova, senza scrivere nulla: `scripts/passaggio-dati.sh`
-   Controlla che Swift e Tauri siano chiusi (solo `ps`), legge e decodifica **ogni** file della cartella
-   reale con i decoder di Tauri (sola lettura) e dice che cosa farebbe. Guarda gli errori: un file
-   `corrupt` l'app lo metterebbe da parte con un backup accanto, uno `newer` lo lascerebbe stare;
-   `legacy` (chat pre-v11) si migra da solo alla prima apertura, con backup.
-4. Backup e verifica, senza ancora accendere la scrittura: `scripts/passaggio-dati.sh --esegui`
-   Copia la cartella con `ditto` in `~/Library/Application Support/Cortex-backup-tauri/Cortex-<data>`,
-   controlla che backup e dati abbiano la stessa impronta SHA-256 (prima e dopo la copia: se qualcuno li
-   ha cambiati intanto si ferma), salva l'impronta in `Cortex-<data>.sha256` e il rapporto della
-   verifica in `Cortex-<data>.verifica.json`. Se vuoi una seconda copia altrove, `--backup-in <cartella>`.
-5. Accendi la scrittura per Cortex Tauri: `scripts/passaggio-dati.sh --esegui --abilita`
-   Rifà il backup (uno nuovo, datato) e la verifica; se la verifica trova errori **non** accende nulla
-   (uscita 3; `--accetta-avvisi` per accenderla lo stesso dopo aver letto il rapporto). Poi scrive
-   `tauri-scrittura.json` nella cartella dati (Swift lo ignora). Da lì Cortex Tauri, al prossimo avvio,
-   scrive sui dati veri: sempre **mai con l'app Swift aperta** (ricontrollata prima di ogni scrittura),
-   mai con un'altra istanza.
-6. (Facoltativo, separato) installazione affiancata: copiare il bundle in `~/Applications/Cortex
+None of this was done on the real data: the folder `~/Library/Application Support/Cortex` was neither
+read nor touched, the Swift app was not touched, nothing is installed. These are the steps to approve
+and run **by hand**, in order, from the repo's `tauri/` folder (branch `tauri`).
+
+0. **First**, the checks by hand of `PARITA.md` (with data in `/tmp`) and the signature of the
+   checklist.
+1. Release build: `npm ci && npm run tauri build`. The bundle is
+   `src-tauri/target/release/bundle/macos/Cortex Tauri.app` (ad hoc signature, no notarization).
+2. **Quit the Cortex app (Swift)** (⌘Q) and every open Cortex Tauri.
+3. Dry run, without writing anything: `scripts/passaggio-dati.sh`
+   It checks that Swift and Tauri are closed (only `ps`), reads and decodes **every** file of the real
+   folder with Tauri's decoders (read-only) and says what it would do. Look at the errors: the app
+   would set a `corrupt` file aside with a backup next to it, would leave a `newer` one alone; `legacy`
+   (pre-v11 chat) migrates by itself at the first opening, with a backup.
+4. Backup and check, without turning writing on yet: `scripts/passaggio-dati.sh --esegui`
+   It copies the folder with `ditto` to `~/Library/Application Support/Cortex-backup-tauri/Cortex-<date>`,
+   checks that backup and data have the same SHA-256 fingerprint (before and after the copy: if someone
+   changed them meanwhile it stops), saves the fingerprint in `Cortex-<date>.sha256` and the check's
+   report in `Cortex-<date>.verifica.json`. For a second copy elsewhere, `--backup-in <folder>`.
+5. Turn writing on for Cortex Tauri: `scripts/passaggio-dati.sh --esegui --abilita`
+   It redoes the backup (a new, dated one) and the check; if the check finds errors it turns **nothing**
+   on (exit 3; `--accetta-avvisi` to turn it on anyway after reading the report). Then it writes
+   `tauri-scrittura.json` in the data folder (Swift ignores it). From there Cortex Tauri, at the next
+   start, writes to the real data: always **never with the Swift app open** (checked again before every
+   write), never with another instance.
+6. (Optional, separate) side-by-side installation: copy the bundle to `~/Applications/Cortex
    Tauri.app` (`ditto "src-tauri/target/release/bundle/macos/Cortex Tauri.app" ~/Applications/"Cortex
-   Tauri.app"`). L'app Swift resta dov'è. Al primo avvio macOS può chiedere l'ok in Privacy e sicurezza
-   (firma ad hoc).
-7. Le due app **non** vanno tenute aperte insieme: si usa l'una o l'altra (Tauri si mette da sola in sola
-   lettura se vede Swift aperta).
+   Tauri.app"`). The Swift app stays where it is. At the first start macOS may ask for an ok in Privacy
+   & Security (ad hoc signature).
+7. The two apps must **not** be kept open together: use one or the other (Tauri goes read-only by
+   itself if it sees Swift open).
 
-Tornare indietro:
+Going back:
 
-- spegnere la scrittura: Impostazioni › Dati › **Spegni la scrittura** (sola lettura subito), oppure
-  `scripts/passaggio-dati.sh --esegui --disabilita` con l'app chiusa;
-- rimettere i dati com'erano al backup: `scripts/passaggio-dati.sh --esegui --ripristina
-  ~/Library/Application\ Support/Cortex-backup-tauri/Cortex-<data>` (prima senza `--esegui` per la
-  prova). Controlla l'impronta del backup, sposta i dati di adesso in `Cortex.prima-del-ripristino-<data>`
-  (mai cancellati), copia il backup e ricontrolla l'impronta. Il backup non ha il marcatore: Tauri torna
-  in sola lettura.
+- turn writing off: Settings › Data › **Turn off writing** (read-only at once), or
+  `scripts/passaggio-dati.sh --esegui --disabilita` with the app closed;
+- put the data back as they were at the backup: `scripts/passaggio-dati.sh --esegui --ripristina
+  ~/Library/Application\ Support/Cortex-backup-tauri/Cortex-<date>` (first without `--esegui` for the
+  dry run). It checks the backup's fingerprint, moves today's data to `Cortex.prima-del-ripristino-<date>`
+  (never deleted), copies the backup and checks the fingerprint again. The backup has no marker: Tauri
+  goes back to read-only.
 
-Lo script, in breve: prova per default (scrive solo con `--esegui`); uscita 0 fatto, 1 condizioni non
-rispettate (Swift o Tauri aperti, cartella mancante), 2 uso sbagliato, 3 verifica con errori (scrittura
-non accesa), 4 backup che non coincide. Il binario per la verifica è quello del bundle Release (o
-`--bin`). Il marcatore vale solo se il backup che indica esiste ancora, fuori dalla cartella dati. Per
-le prove, `PASSAGGIO_SOLO_TMP=1` rifiuta ogni cartella fuori da `/tmp` e `PASSAGGIO_PS_FILE` sostituisce
-`ps` (così `smoke-t8.sh` simula l'app Swift aperta senza toccarla).
+The script, in short: dry run by default (writes only with `--esegui`); exit 0 done, 1 conditions not
+met (Swift or Tauri open, folder missing), 2 wrong usage, 3 check with errors (writing not turned on),
+4 backup that does not match. The binary for the check is the Release bundle's (or `--bin`). The marker
+holds only if the backup it names still exists, outside the data folder. For tests,
+`PASSAGGIO_SOLO_TMP=1` refuses every folder outside `/tmp` and `PASSAGGIO_PS_FILE` replaces `ps` (so
+`smoke-t8.sh` simulates the Swift app open without touching it).
 
-Provarlo a mano, sempre in `/tmp` (dopo `scripts/smoke-t8.sh` c'è un HOME finto con i dati di Swift):
+Try it by hand, always in `/tmp` (after `scripts/smoke-t8.sh` there is a fake HOME with Swift's data):
 
 ```sh
-export PASSAGGIO_SOLO_TMP=1 PASSAGGIO_PS_FILE=/dev/null   # /dev/null = nessuna app aperta
+export PASSAGGIO_SOLO_TMP=1 PASSAGGIO_PS_FILE=/dev/null   # /dev/null = no app open
 H=/tmp/cortex-tauri-t8-home
 scripts/passaggio-dati.sh --dati "$H/Library/Application Support/Cortex" --backup-in /tmp/cortex-tauri-t8-backup
 scripts/passaggio-dati.sh --dati "$H/Library/Application Support/Cortex" --backup-in /tmp/cortex-tauri-t8-backup --esegui --abilita --accetta-avvisi
-HOME=$H CORTEX_AGENTS_PATH=/usr/bin:/bin src-tauri/target/debug/cortex-tauri   # senza CORTEX_DATA_DIR: «reale» del HOME finto, in scrittura
+HOME=$H CORTEX_AGENTS_PATH=/usr/bin:/bin src-tauri/target/debug/cortex-tauri   # without CORTEX_DATA_DIR: the fake HOME's «real» folder, writable
 ```
 
-Impostazioni › Dati mostra «Scrivi sui dati reali» acceso, con il backup; **Spegni la scrittura** →
-banner di sola lettura.
+Settings › Data shows «Write to real data» on, with the backup; **Turn off writing** → read-only
+banner.
 
-## Dati
+## Data
 
-- Cartella: `CORTEX_DATA_DIR` (con `~` espanso, percorso normalizzato; se manca si crea), altrimenti
-  `$HOME/Library/Application Support/Cortex` (letto da `$HOME`, mai `appDataDir()`). Una
-  `CORTEX_DATA_DIR` che punta alla cartella reale o dentro di essa (anche via symlink, e anche quella
-  della home di sistema quando `$HOME` è finto) **non** conta come isolata: resta protetta.
-- **La cartella reale è protetta**: senza `CORTEX_DATA_DIR` l'app è in sola lettura (banner),
-  non crea né modifica alcun file. Si scrive solo con `CORTEX_DATA_DIR`, con
-  `CORTEX_WRITE_REAL_DATA=1` o (T8) con il marcatore `tauri-scrittura.json` del passaggio
-  (`{ backup, enabled, enabledAt, verifiedFiles, version: 1 }`, valido solo con `enabled` e un backup
-  che esiste fuori dalla cartella), e mai se l'app Swift è aperta (`ps`, sola osservazione) o se un'altra
-  istanza viva tiene `.instance.lock`. Con `CORTEX_WRITE_REAL_DATA=1` la cartella reale **non** si crea
-  se manca (la crea l'app Swift): in quel caso sola lettura con motivo `notWritable`.
-- `.instance.lock`: `{ "app": "tauri", "pid", "startedAt" }`, solo se scrivibile. L'istanza Tauri
-  tiene un `flock` esclusivo sul file per tutta la vita: un'altra istanza Tauri viva → sola lettura
-  (`otherInstance`), anche se partono insieme; un lock Tauri senza flock è di un'istanza morta e si
-  sostituisce (anche se il suo pid è stato riusato). Per un lock di chi non usa `flock` (`app` diverso
-  da `tauri`, cioè Swift quando lo scriverà) conta il pid (`kill(pid, 0)`): vivo → sola lettura, morto
-  → si sostituisce. Si toglie all'uscita (`RunEvent::Exit`, quindi anche chiudendo la finestra), solo se
-  è ancora nostro.
-- `projects.json`: formato Swift (`{ projects: [{ dateAdded, id, name, rootPath, themeID? }], version }`).
-  UUID e date ISO 8601 (senza frazioni di secondo) validati come farebbe `JSONDecoder`. File illeggibile
-  → avviso (che resta per la sessione); spostato in `projects.corrupt-<unix>.json` (`-1`, `-2`… se il
-  nome c'è già) **solo se** scrivibile, altrimenti lasciato dov'è.
-- `tauri-settings.json` (solo Tauri): `{ version: 1, themeId, variant, sidebar2Collapsed, lastLocation }`,
-  con `lastLocation = { kind: "project", id }` o `null`. In sola lettura le modifiche restano in memoria
-  e il banner lo dice una volta.
-- Scritture: JSON come `JSONEncoder` Swift, file temporaneo + `rename` (`src-tauri/src/json_io.rs`).
-  **Verificato in T1 contro un `JSONEncoder` vero** (Swift 6.4, i modelli Swift dell'app compilati in
-  `/tmp` con un generatore, copia in `src-tauri/tests/fixtures/swift/genera.swift`): chiavi ordinate
-  per byte, `" : "`, rientro di 2 spazi, **nessun a capo finale**, array e oggetti vuoti come
-  `[\n\n  ]` / `{\n\n  }`, caratteri di controllo come Swift. `projects.json` scrive `/` come `\/`
-  (`ProjectStore` non usa `.withoutEscapingSlashes`); chat, indice e `chat-permissions.json` no. Le
-  uscite Swift sono fixture (`tests/fixtures/swift/`) e `tests/chat_format.rs` confronta byte per byte.
-- **Ogni scrittura passa da `gate.rs`** (`WriteGate::check`): in sola lettura non si scrive; sulla
-  cartella reale (solo con `CORTEX_WRITE_REAL_DATA=1`) l'app Swift si ricontrolla **prima di ogni
-  scrittura** e, se è aperta, la scrittura non avviene, la cartella passa in sola lettura per il resto
-  della sessione e l'evento `readonly-changed` accende il banner. Sulla cartella isolata l'app Swift
-  lavora altrove e non conta (come in T0).
-- Chat (formato Swift, `ConversationArchive`): `conversations/<projectID>/<chatID>.json`
-  (`{ conversation, version }`, date al secondo), `conversations/<projectID>/index.json` (date al
-  millisecondo, come `indexEncoder`), migrazione una volta dal file unico `conversations/<projectID>.json`
-  con backup `<projectID>.pre-v11-<stamp>.bak.json`; file corrotto o di versione più recente → messo
-  da parte (solo se scrivibile) e le altre chat restano; indice mancante o rotto → ricostruito.
-  Testo in streaming salvato al massimo ogni 2 s; all'apertura un messaggio `streaming` diventa
-  `interrupted` con l'avviso «Cortex si è chiuso…».
-- `chat-permissions.json`: regole predefinite per progetto (valgono per le chat **nuove**).
-- `sessions.json` (T2, formato Swift `WorktreeSession`, `/` scritto `\/` come `SessionStore`):
-  scritto dalle Sessioni; v1 senza turni si legge (turno sintetizzato dal prompt); una Sessione
-  `running` con agente al riavvio diventa `interrupted`. File illeggibile → `sessions.corrupt-<unix>.json`;
-  di versione più recente → non caricato, **mai sovrascritto** (le Sessioni restano in sola lettura e
-  non se ne avviano). Log dell'agente in `logs/<sessionID>.log`.
-- `terminals/<projectID>.json` (formato `TerminalStore`, senza scrollback, ordinati per
-  `createdAt, id`), `terminal-settings.json`, `agents.json` (con la migrazione dal formato vecchio e
-  il backup dei file rotti, come Swift): scritti senza `\/` (`.withoutEscapingSlashes`).
-- **Verifica nei due sensi** (criterio 3): `src-tauri/tests/fixtures/swift/genera-t2.swift` (i
-  modelli Swift dell'app compilati in `/tmp`, istruzioni in testa al file) ha scritto le fixture di
-  `tests/fixtures/swift/t2/`; `tests/t2_format.rs` le decodifica e le riscrive byte per byte. Il test
-  `files_for_the_reverse_check_with_swift` scrive i file di Tauri in `$CORTEX_T2_SWIFT_CHECK` (in
-  `/tmp`), e il generatore Swift li rilegge tutti con i suoi decoder.
-- `attentions.json` (T3): `{ items: [Attention], version: 1 }`, JSON come Swift, scritto da
-  `attentions.rs`. Una sola Attenzione per sorgente (`source = { type, id }`): se si ripresenta si
-  aggiorna, se era risolta si riapre. Le risolte restano 7 giorni, le `info` 24 ore. File di versione più
-  recente → non caricato e **mai sovrascritto** (avviso); file rotto → `attentions.corrupt-<unix>.json`
-  solo se scrivibile. In sola lettura restano in memoria. «In esecuzione ora» non ha file: è in memoria
-  (`running.rs`), si svuota a ogni avvio.
-- Impostazioni della chat: in `agents.json` sotto la chiave `chat`, come `ChatSettings` Swift
-  (`defaultMode`, `inactivityTimeout` 30…3600): Tauri modifica solo quelle due chiavi, lascia il resto.
-  L'archiviazione automatica (giorni, 0 = mai, predefinito 4) non esiste in Swift: è
-  `chatAutoArchiveDays` in `tauri-settings.json`.
-- Temi importati: `Themes/<id>.json`, copia byte per byte del file scelto, solo dopo la validazione.
-- **File dei progetti (T4).** Cortex scrive solo le note (`.md`) aperte e modificate, le note nuove e
-  le rinomine, sempre attraverso `WriteGate` (in sola lettura nessun file del progetto si tocca). Come
-  `NoteFileService` Swift: scrittura atomica (`.cortex-tmp-<uuid>` nella stessa cartella, permessi
-  dell'originale, `rename`), codifica (UTF-8, Windows-1252, Latin-1), BOM e a capo (LF, CRLF, CR,
-  misti) dell'originale; un testo non rappresentabile nella codifica originale passa a UTF-8. Prima di
-  scrivere si confronta l'impronta SHA-256 del disco con quella dell'ultima lettura: diversa →
-  conflitto, nessuna scrittura; uguale al testo → nessuna scrittura (né mtime toccato). Un file
-  sparito non si ricrea da solo. Nessun percorso fuori dalla cartella del progetto (`..`, assoluti,
-  symlink che escono). Limiti della scansione come Swift: 5.000 note, metadati dai primi 16 KB, niente
-  metadati oltre 2 MB; oltre 2 MB di testo l'anteprima è «troppo grande» (`tooLarge`).
-- **Bot (T5)**, solo Tauri (Swift non ha i bot): `bots/<slug>/` con `bot.json` (JSON come Swift:
-  `version`, `id` UUID, `name`, `role`, `symbol`, `color`, `group`, `agent { provider, model }`,
+- Folder: `CORTEX_DATA_DIR` (with `~` expanded, path normalized; created if missing), otherwise
+  `$HOME/Library/Application Support/Cortex` (read from `$HOME`, never `appDataDir()`). A
+  `CORTEX_DATA_DIR` pointing to the real folder or inside it (also via a symlink, and also the system
+  home's one when `$HOME` is fake) does **not** count as isolated: it stays protected.
+- **The real folder is protected**: without `CORTEX_DATA_DIR` the app is read-only (banner), it
+  creates or changes no file. It writes only with `CORTEX_DATA_DIR`, with `CORTEX_WRITE_REAL_DATA=1` or
+  (T8) with the switch's `tauri-scrittura.json` marker (`{ backup, enabled, enabledAt, verifiedFiles,
+  version: 1 }`, valid only with `enabled` and a backup that exists outside the folder), and never if
+  the Swift app is open (`ps`, observation only) or if another live instance holds `.instance.lock`.
+  With `CORTEX_WRITE_REAL_DATA=1` the real folder is **not** created if missing (the Swift app creates
+  it): in that case read-only with reason `notWritable`.
+- `.instance.lock`: `{ "app": "tauri", "pid", "startedAt" }`, only if writable. The Tauri instance
+  holds an exclusive `flock` on the file for its whole life: another live Tauri instance → read-only
+  (`otherInstance`), even if they start together; a Tauri lock without a flock belongs to a dead
+  instance and is replaced (even if its pid was reused). For a lock from someone who does not use
+  `flock` (`app` other than `tauri`, that is Swift when it writes one) the pid counts (`kill(pid, 0)`):
+  alive → read-only, dead → replaced. Removed on exit (`RunEvent::Exit`, so also when closing the
+  window), only if it is still ours.
+- `projects.json`: Swift format (`{ projects: [{ dateAdded, id, name, rootPath, themeID? }], version }`).
+  UUIDs and ISO 8601 dates (without fractional seconds) validated as `JSONDecoder` would. Unreadable
+  file → a warning (that stays for the session); moved to `projects.corrupt-<unix>.json` (`-1`, `-2`… if
+  the name exists) **only if** writable, otherwise left where it is.
+- `tauri-settings.json` (Tauri only): `{ version: 1, themeId, variant, sidebar2Collapsed, lastLocation }`,
+  with `lastLocation = { kind: "project", id }` or `null`. When read-only, changes stay in memory and
+  the banner says so once.
+- Writes: JSON like Swift's `JSONEncoder`, temporary file + `rename` (`src-tauri/src/json_io.rs`).
+  **Verified in T1 against a real `JSONEncoder`** (Swift 6.4, the app's Swift models compiled in
+  `/tmp` with a generator, copy in `src-tauri/tests/fixtures/swift/genera.swift`): keys sorted by byte,
+  `" : "`, 2-space indent, **no final newline**, empty arrays and objects as `[\n\n  ]` / `{\n\n  }`,
+  control characters as Swift does. `projects.json` writes `/` as `\/` (`ProjectStore` does not use
+  `.withoutEscapingSlashes`); chats, index and `chat-permissions.json` do not. The Swift outputs are
+  fixtures (`tests/fixtures/swift/`) and `tests/chat_format.rs` compares byte for byte.
+- **Every write goes through `gate.rs`** (`WriteGate::check`): read-only means no writes; on the real
+  folder (only with `CORTEX_WRITE_REAL_DATA=1`) the Swift app is checked again **before every write**
+  and, if it is open, the write does not happen, the folder goes read-only for the rest of the session
+  and the `readonly-changed` event turns on the banner. On the isolated folder the Swift app works
+  elsewhere and does not count (as in T0).
+- Chats (Swift format, `ConversationArchive`): `conversations/<projectID>/<chatID>.json`
+  (`{ conversation, version }`, dates to the second), `conversations/<projectID>/index.json` (dates to
+  the millisecond, like `indexEncoder`), one-time migration from the single file
+  `conversations/<projectID>.json` with a `<projectID>.pre-v11-<stamp>.bak.json` backup; a corrupt file
+  or one of a newer version → set aside (only if writable) and the other chats stay; missing or broken
+  index → rebuilt. Streaming text saved at most every 2 s; on opening, a `streaming` message becomes
+  `interrupted` with the notice «Cortex closed…».
+- `chat-permissions.json`: default rules per project (they apply to **new** chats).
+- `sessions.json` (T2, Swift `WorktreeSession` format, `/` written `\/` like `SessionStore`): written
+  by the Sessions; v1 without turns is read (a turn synthesized from the prompt); a `running` Session
+  with an agent becomes `interrupted` at restart. Unreadable file → `sessions.corrupt-<unix>.json`; of
+  a newer version → not loaded, **never overwritten** (Sessions stay read-only and none can be
+  started). The agent's log in `logs/<sessionID>.log`.
+- `terminals/<projectID>.json` (`TerminalStore` format, without scrollback, sorted by
+  `createdAt, id`), `terminal-settings.json`, `agents.json` (with the migration from the old format and
+  the backup of broken files, as Swift does): written without `\/` (`.withoutEscapingSlashes`).
+- **Verification both ways** (criterion 3): `src-tauri/tests/fixtures/swift/genera-t2.swift` (the
+  app's Swift models compiled in `/tmp`, instructions at the top of the file) wrote the fixtures of
+  `tests/fixtures/swift/t2/`; `tests/t2_format.rs` decodes them and rewrites them byte for byte. The
+  test `files_for_the_reverse_check_with_swift` writes Tauri's files to `$CORTEX_T2_SWIFT_CHECK` (in
+  `/tmp`), and the Swift generator reads them all back with its decoders.
+- `attentions.json` (T3): `{ items: [Attention], version: 1 }`, JSON as Swift writes it, written by
+  `attentions.rs`. One Attention per source (`source = { type, id }`): if it comes back it is updated,
+  if it was resolved it reopens. Resolved ones stay 7 days, `info` ones 24 hours. A file of a newer
+  version → not loaded and **never overwritten** (warning); broken file → `attentions.corrupt-<unix>.json`
+  only if writable. When read-only they stay in memory. «Running now» has no file: it is in memory
+  (`running.rs`), emptied at every start.
+- Chat settings: in `agents.json` under the `chat` key, like Swift's `ChatSettings` (`defaultMode`,
+  `inactivityTimeout` 30…3600): Tauri changes only those two keys, leaves the rest. Automatic archiving
+  (days, 0 = never, default 4) does not exist in Swift: it is `chatAutoArchiveDays` in
+  `tauri-settings.json`.
+- Imported themes: `Themes/<id>.json`, a byte-for-byte copy of the chosen file, only after validation.
+- **Project files (T4).** Cortex writes only the notes (`.md`) opened and changed, new notes and
+  renames, always through `WriteGate` (read-only: no project file is touched). Like Swift's
+  `NoteFileService`: atomic write (`.cortex-tmp-<uuid>` in the same folder, the original's
+  permissions, `rename`), the original's encoding (UTF-8, Windows-1252, Latin-1), BOM and line endings
+  (LF, CRLF, CR, mixed); a text that cannot be represented in the original encoding switches to UTF-8.
+  Before writing, the SHA-256 fingerprint on disk is compared with the one of the last read: different
+  → conflict, no write; equal to the text → no write (and mtime untouched). A vanished file is not
+  recreated by itself. No path outside the project folder (`..`, absolute, symlinks that leave). Scan
+  limits as in Swift: 5,000 notes, metadata from the first 16 KB, no metadata beyond 2 MB; beyond 2 MB
+  of text the preview is «too large» (`tooLarge`).
+- **Bots (T5)**, Tauri only (Swift has no bots): `bots/<slug>/` with `bot.json` (JSON as Swift writes
+  it: `version`, `id` UUID, `name`, `role`, `symbol`, `color`, `group`, `agent { provider, model }`,
   `permissionMode` `ask|acceptEdits|approveForMe|fullAccess`, `enabledProjects`, `triggers { chat,
   schedules: [{ id, cron, prompt, enabled }] }`, `allowedHandoffTo`, `createdAt`, `pinned`, `paused`,
   `archived`, `memoryMode` `propose|auto`, `disturb` `all|urgent|digest`, `dailyBudget { runs }`,
-  `themeId?`), `SOUL.md` (con la sezione «## Regole dalla chat»), `MEMORY.md`, `istruzioni/*.md` (entrano
-  nel prompt), `registro/<AAAA-MM-GG>-<runId>.md` (un file per giro: richiesta, risposta, esito,
-  strumenti `cortex_*` chiamati), `chats/` (stesso formato delle chat dei progetti, `index.json` e un
-  file per chat), `.history/SOUL/<n>.md` (ogni versione precedente; `proposta.json` per la regola in
-  attesa), `proposte.json` (proposte del bot con stato ed esito), `memoria-in-attesa.json` (voci in
-  attesa e ultime scritte da sole, per Annulla), `.stato.json` (ultimo giro, ultimo scatto di ogni
-  orario, giri per giorno, Sessioni lanciate dal bot). Slug dal nome (`-2`, `-3`… se c'è già); un
-  `bot.json` illeggibile va nel backup accanto (come gli altri JSON) e gli altri bot restano.
-  `bots/impostazioni.json`: «Pausa bot» (ferma orari, compiti ed esiti di tutti i bot; «Esegui ora» e chat restano). `project-settings.json`: per progetto
-  `maxConcurrentBots` (1…10, predefinito 2). `tasks/<id>.json`: compiti tra bot (`from`, `to`,
-  `title`, `body`, `projectID?`, `parentTaskID?`, `depth`, `status`
-  `queued|running|waitingUser|done|failed|cancelled`, `result`, `links`). `.run/` (0700): socket e
-  configurazione MCP di un turno (file 0600), tolti a fine turno.
-- `tauri-settings.json` ha due chiavi in più: `terminalRenderer` (`webgl` | `dom`, l'interruttore di
-  Impostazioni › Terminale) e `claudeRenderer` (`auto` | `classic` | `fullscreen`, spec bot §12).
-- **T10a, chiavi nuove, tutte facoltative** (senza, i file si leggono e si riscrivono come prima; un
-  valore illeggibile vale «assente»): `TerminalRecord.chatID` (UUID maiuscolo) e `stopReason`
+  `themeId?`), `SOUL.md` (with the `## Regole dalla chat` section, «Rules from the chat» in new files
+  since T13a), `MEMORY.md`, `istruzioni/*.md` (they enter the prompt), `registro/<AAAA-MM-GG>-<runId>.md`
+  (one file per run: request, answer, outcome, `cortex_*` tools called), `chats/` (same format as the
+  project chats, `index.json` and one file per chat), `.history/SOUL/<n>.md` (every previous version;
+  `proposta.json` for the pending rule), `proposte.json` (the bot's proposals with state and outcome),
+  `memoria-in-attesa.json` (pending entries and the latest written by itself, for Undo), `.stato.json`
+  (last run, last firing of every schedule, runs per day, Sessions started by the bot). Slug from the
+  name (`-2`, `-3`… if it exists); an unreadable `bot.json` goes to the backup next to it (like the
+  other JSON files) and the other bots stay. `bots/impostazioni.json`: «Pause bots» (stops schedules,
+  tasks and outcomes of every bot; «Run now» and chats stay). `project-settings.json`: per project
+  `maxConcurrentBots` (1…10, default 2). `tasks/<id>.json`: tasks between bots (`from`, `to`, `title`,
+  `body`, `projectID?`, `parentTaskID?`, `depth`, `status`
+  `queued|running|waitingUser|done|failed|cancelled`, `result`, `links`). `.run/` (0700): socket and
+  MCP configuration of a turn (files 0600), removed at the end of the turn.
+- `tauri-settings.json` has two more keys: `terminalRenderer` (`webgl` | `dom`, the switch of
+  Settings › Terminal) and `claudeRenderer` (`auto` | `classic` | `fullscreen`, bot spec §12).
+- **T10a, new keys, all optional** (without them, the files are read and rewritten as before; an
+  unreadable value counts as «absent»): `TerminalRecord.chatID` (uppercase UUID) and `stopReason`
   (`idle | limit | user | exited`); `Conversation.terminalSpans` (`[{ terminalID, startedAt, endedAt? }]`,
-  ISO 8601) e `Message.via` (`"terminal"`); `terminal-settings.json` `agentIdleMinutes` (0 = mai, 5–240)
-  e `maxLiveAgents` (1–20), scritte **solo se diverse dal predefinito** (30 e 6), così il file di Swift
-  resta identico. **Se l'app Swift riscrive uno di questi file, le chiavi nuove si perdono senza errore**
-  (tornano i predefiniti, i tratti spariscono, il legame chat ↔ terminale si scioglie): accettato. Swift
-  le decodifica (le ignora): provato con gli store Swift veri nello smoke T8, passo 9.
-- `hooks/` (T10a): `cortex-hook` (0755) e un `<TERMINALID>.json` (`--settings`) per terminale Claude
-  vivo; `terminal-turns/<TERMINALID>.jsonl`: le righe degli hook. I due file del terminale si tolgono a
-  tratto chiuso.
+  ISO 8601) and `Message.via` (`"terminal"`); `terminal-settings.json` `agentIdleMinutes` (0 = never,
+  5–240) and `maxLiveAgents` (1–20), written **only if different from the default** (30 and 6), so
+  Swift's file stays identical. **If the Swift app rewrites one of these files, the new keys are lost
+  without an error** (the defaults come back, the spans disappear, the chat ↔ terminal link is
+  dissolved): accepted. Swift decodes them (ignores them): proven with the real Swift stores in the T8
+  smoke, step 9.
+- `hooks/` (T10a): `cortex-hook` (0755) and a `<TERMINALID>.json` (`--settings`) per live Claude
+  terminal; `terminal-turns/<TERMINALID>.jsonl`: the hooks' lines. The terminal's two files are removed
+  when the span closes.
 
 ## IPC
 
-T0: `boot_info`, `list_projects`, `set_settings`, `smoke_report`. T1: i comandi della spec
+T0: `boot_info`, `list_projects`, `set_settings`, `smoke_report`. T1: the spec's commands
 (`add_project`, `remove_project`, `rename_project`, `set_project_theme`, `list_chats`, `load_chat`,
 `create_chat`, `rename_chat`, `archive_chat`, `unarchive_chat`, `duplicate_chat`, `set_chat_mode`,
 `set_chat_workspace`, `send_message`, `stop_turn`, `allow_denied`, `restart_with_summary`,
-`lock_status`) più quelli elencati negli scostamenti. Eventi: `projects-changed`,
+`lock_status`) plus the ones listed in the deviations. Events: `projects-changed`,
 `chats-changed { projectId }`, `lock-changed { path, owner }`, `readonly-changed` (DataDirInfo).
-Gli eventi di un turno viaggiano su un `Channel<ChatEvent>` per turno, in ordine.
+The events of a turn travel on a `Channel<ChatEvent>` per turn, in order.
 
-Tipi Rust con `serde(rename_all = "camelCase")`, specchio TS in `src/ipc/types.ts` con validatori; gli
-esempi in `ipc-samples/` (T1: `chat-events.json`, `chat-index.json`, `conversation.json`,
-`error-conflict.json`, generati da un turno vero con il Claude finto) sono letti da
-`src-tauri/tests/ipc_samples.rs` (andata e ritorno identica) e da `src/test/ipc.test.ts`. Le chat
-viaggiano con le chiavi dei file Swift (`projectID`, `claudeSessionID`, …): un solo formato.
-Errori: `{ kind, message }` in italiano; `kind` in più da T1: `notFound`, `conflict`. Da T2 `conflict`
-vuol dire solo «cartella già in scrittura, avviare comunque?»; agente mancante, cartella sparita o
-terminale già vivo sono `notAvailable`.
+Rust types with `serde(rename_all = "camelCase")`, a TS mirror in `src/ipc/types.ts` with validators;
+the examples in `ipc-samples/` (T1: `chat-events.json`, `chat-index.json`, `conversation.json`,
+`error-conflict.json`, generated by a real turn with the fake Claude) are read by
+`src-tauri/tests/ipc_samples.rs` (identical round trip) and by `src/test/ipc.test.ts`. Chats travel
+with the keys of the Swift files (`projectID`, `claudeSessionID`, …): a single format.
+Errors: `{ kind, message }` (messages in Italian until T13a, English since); extra `kind`s since T1:
+`notFound`, `conflict`. Since T2 `conflict` only means «folder already being written, start anyway?»;
+missing agent, vanished folder or terminal already alive are `notAvailable`.
 
 T2: `list_agents`, `detect_agents(force)`, `list_terminals`, `open_terminal`, `reopen_terminal`,
 `write_terminal`, `resize_terminal`, `close_terminal`, `terminal_settings`, `set_terminal_settings`,
 `list_sessions`, `start_session`, `attach_session_log`, `session_diff`, `approve_session`,
-`discard_session`, `stop_session`. Eventi: `terminal-activity { id, kind }`, `terminals-changed
-{ projectId }`, `sessions-changed`, `lock-changed`. I byte del PTY viaggiano su un
-`Channel<InvokeResponseBody::Raw>` (in JS un `ArrayBuffer`, niente JSON), accorpati ~8 ms e mai
-tagliati a metà di un carattere UTF-8. Campioni in `ipc-samples/` (`terminals-load.json`,
+`discard_session`, `stop_session`. Events: `terminal-activity { id, kind }`, `terminals-changed
+{ projectId }`, `sessions-changed`, `lock-changed`. The PTY bytes travel on a
+`Channel<InvokeResponseBody::Raw>` (in JS an `ArrayBuffer`, no JSON), batched ~8 ms and never cut in
+the middle of a UTF-8 character. Samples in `ipc-samples/` (`terminals-load.json`,
 `terminal-settings.json`, `agent-infos.json`, `sessions-load.json`, `session-diff.json`,
-`session-log-events.json`, `approve-result.json`), generati dai tipi Rust.
+`session-log-events.json`, `approve-result.json`), generated from the Rust types.
 
 T3: `list_attentions`, `resolve_attention(id, action)`, `list_running`, `stop_running(id)`,
-`get_app_settings`, `set_app_settings(patch)` (patch con `app`, `chat`, `terminal`, `agent`,
-`resetAgent`), `import_theme(path)`, più `set_focus`, `list_themes` e gli smoke (vedi scostamenti).
-Eventi `attentions-changed` e `running-changed` (senza dati: la UI rilegge). Campioni
-`attentions-load.json`, `running.json`, `app-settings.json`, `settings-full-patch.json`; `boot-info.json`
-ha ora i `tokens` del tema personalizzato e `chatAutoArchiveDays`. Gli agenti viaggiano con i soli
-**nomi** delle variabili d'ambiente, mai i valori.
+`get_app_settings`, `set_app_settings(patch)` (patch with `app`, `chat`, `terminal`, `agent`,
+`resetAgent`), `import_theme(path)`, plus `set_focus`, `list_themes` and the smokes (see deviations).
+Events `attentions-changed` and `running-changed` (without data: the UI reads again). Samples
+`attentions-load.json`, `running.json`, `app-settings.json`, `settings-full-patch.json`;
+`boot-info.json` now has the custom theme's `tokens` and `chatAutoArchiveDays`. Agents travel with only
+the **names** of the environment variables, never the values.
 
 T4: `scan_files`, `read_file`, `file_status`, `write_note(projectId, path, text, expectedHash,
 format)`, `rename_path(projectId, path, newName)`, `create_note(projectId, dir, templateId, title,
-body)`, `quick_open(projectId, query, limit)`, più gli smoke `smoke_files_write`,
-`smoke_files_contains`, `smoke_files_report` (solo debug). Evento `files-changed { projectId, paths,
-moved: [{ from, to }], rescan }` (osservatore `notify` + `notify-debouncer-full`, FSEvents, 50 ms di
-raccolta). Campioni generati dai tipi Rust su un progetto vero in `/tmp`: `files-tree.json`,
+body)`, `quick_open(projectId, query, limit)`, plus the smokes `smoke_files_write`,
+`smoke_files_contains`, `smoke_files_report` (debug only). Event `files-changed { projectId, paths,
+moved: [{ from, to }], rescan }` (`notify` + `notify-debouncer-full` watcher, FSEvents, 50 ms of
+collection). Samples generated from the Rust types on a real project in `/tmp`: `files-tree.json`,
 `file-contents.json`, `write-outcomes.json`, `files-changed.json`, `quick-open.json`,
 `file-status.json`.
 
 T5: `list_bots`, `get_bot`, `bot_templates`, `bot_draft_from_words(text)`, `bot_capabilities`,
-`create_bot(draft)`, `update_bot(id, config)` (→ `{ bot, notice }`: la modalità si abbassa se la
-piattaforma non la regge, e lo dice), `bot_raw`, `write_bot_raw`, `set_bot_flags(id, pinned?, paused?,
-archived?)`, `duplicate_bot`, `delete_bot` (→ dove è finita la cartella), `set_bot_enabled(botId,
+`create_bot(draft)`, `update_bot(id, config)` (→ `{ bot, notice }`: the mode is lowered if the platform
+does not support it, and it says so), `bot_raw`, `write_bot_raw`, `set_bot_flags(id, pinned?, paused?,
+archived?)`, `duplicate_bot`, `delete_bot` (→ where the folder ended up), `set_bot_enabled(botId,
 projectId, enabled)`, `set_bots_paused`, `run_bot_now(id, prompt?)` (→ `started | queued | alreadyQueued`),
 `stop_bot`, `bot_logs`, `soul_history`, `soul_version`, `restore_soul`, `soul_proposal`,
 `apply_soul_proposal`, `discard_soul_proposal`, `bot_memory`, `write_bot_memory`, `approve_memory(id,
 entryId?)`, `reject_memory`, `undo_memory`, `bot_tasks`, `assign_task`, `bot_proposals`,
-`project_bot_queue`, `set_project_max_bots`, più `smoke_bot_report` (solo debug). Il bot è un «posto»
-`bot:<UUID>`: i comandi di chat e file (T1, T4) accettano quell'id e lavorano nella cartella del bot
-(`list_chats("bot:…")`, `scan_files("bot:…")`, …); salvare `SOUL.md` dalla scheda File ne mette in
-cronologia la versione di prima. Eventi: `bots-changed` (la UI rilegge), `chats-changed { projectId:
-"bot:…" }`. Attention: tipo in più `botFailed`, campo facoltativo `quiet` (vedi Attenzioni).
-Campioni generati dai tipi Rust: `bots-load.json`, `bot-templates.json`, `bot-capabilities.json`,
-`bot-memory.json`, `soul-history.json`, `soul-proposal.json`, `bot-tasks.json`, `bot-outcomes.json`,
-`project-queue.json`, `attentions-bots.json`. Il campione degli esiti ha trovato un `run_id` non in
-camelCase negli enum con campi (ora `rename_all_fields`).
+`project_bot_queue`, `set_project_max_bots`, plus `smoke_bot_report` (debug only). The bot is a
+«place» `bot:<UUID>`: the chat and file commands (T1, T4) accept that id and work in the bot's folder
+(`list_chats("bot:…")`, `scan_files("bot:…")`, …); saving `SOUL.md` from the Files tab puts its
+previous version in the history. Events: `bots-changed` (the UI reads again), `chats-changed
+{ projectId: "bot:…" }`. Attention: an extra kind `botFailed`, an optional field `quiet` (see
+Attention). Samples generated from the Rust types: `bots-load.json`, `bot-templates.json`,
+`bot-capabilities.json`, `bot-memory.json`, `soul-history.json`, `soul-proposal.json`, `bot-tasks.json`,
+`bot-outcomes.json`, `project-queue.json`, `attentions-bots.json`. The outcomes sample found a `run_id`
+not in camelCase in the enums with fields (now `rename_all_fields`).
 
-T6: `scan_agentic(projectId) -> AgenticMap`, `read_agent(projectId, path) -> AgentDetail` (frontmatter,
-file grezzo con impronta, memorie, provenienza, Usato da, Giri recenti), `write_agent(projectId, path,
-text, expectedHash) -> WriteOutcome` (`conflict` se il disco è cambiato: niente scritto),
-`list_marketplaces(projectId) -> MarketplacesView`, `plugin_action(projectId, pluginId, action,
-expectedHash?) -> { status: done | conflict, message, settingsHash }`, `probe_mcp(projectId, serverId)
--> McpProbe`, più `smoke_agentic_report` (solo debug). Tutti accettano anche `bot:<UUID>` (tranne
-`plugin_action`). Evento `agentic-changed { projectId }` dall'osservatore di T4 quando cambia un file
-agentico (`.claude/`, `.mcp.json`, `CLAUDE.md`, …); i salvataggi di Cortex stesso (file temporanei) non
-contano. Campioni generati dai tipi Rust su fixture `/tmp`: `agentic-map.json`, `agent-detail.json`,
-`marketplaces.json`, `mcp-probes.json`, `plugin-actions.json`. Il registro «in esecuzione» di T3 ora
-tiene anche gli ultimi 200 giri finiti (`recent()`, in memoria), per «Giri recenti».
+T6: `scan_agentic(projectId) -> AgenticMap`, `read_agent(projectId, path) -> AgentDetail`
+(frontmatter, raw file with fingerprint, memories, provenance, Used by, Recent runs),
+`write_agent(projectId, path, text, expectedHash) -> WriteOutcome` (`conflict` if the disk changed:
+nothing written), `list_marketplaces(projectId) -> MarketplacesView`, `plugin_action(projectId,
+pluginId, action, expectedHash?) -> { status: done | conflict, message, settingsHash }`,
+`probe_mcp(projectId, serverId) -> McpProbe`, plus `smoke_agentic_report` (debug only). All accept
+`bot:<UUID>` too (except `plugin_action`). Event `agentic-changed { projectId }` from T4's watcher when
+an agentic file changes (`.claude/`, `.mcp.json`, `CLAUDE.md`, …); Cortex's own saves (temporary files)
+do not count. Samples generated from the Rust types on `/tmp` fixtures: `agentic-map.json`,
+`agent-detail.json`, `marketplaces.json`, `mcp-probes.json`, `plugin-actions.json`. T3's «running»
+registry now also keeps the last 200 finished runs (`recent()`, in memory), for «Recent runs».
 
 T7: `list_pipelines(projectId) -> PipelineSummary[]`, `load_pipeline(projectId, pipelineId) ->
-PipelineView` (pipeline, impronta, problemi, spec, domande, giri, giro attuale, agenti della cartella),
-`load_run(projectId, pipelineId, runId) -> RunView`, `save_pipeline(projectId, pipeline,
-expectedHash?, spec?, questions?) -> SaveOutcome` (`saved | conflict | invalid`: sempre validata, niente
-scritto se non lo è o se il file è cambiato), `validate_pipeline(projectId, pipeline, questions?) ->
-Issue[]`, `start_run(projectId, pipelineId, expectedHash?, onEvent: Channel<RunView>) -> RunView`
-(`conflict` se `pipeline.json` non è più quello che hai visto e confermato), `stop_run(runId)`,
+PipelineView` (pipeline, fingerprint, issues, spec, questions, runs, current run, agents of the
+folder), `load_run(projectId, pipelineId, runId) -> RunView`, `save_pipeline(projectId, pipeline,
+expectedHash?, spec?, questions?) -> SaveOutcome` (`saved | conflict | invalid`: always validated,
+nothing written if it is not valid or if the file changed), `validate_pipeline(projectId, pipeline,
+questions?) -> Issue[]`, `start_run(projectId, pipelineId, expectedHash?, onEvent: Channel<RunView>) ->
+RunView` (`conflict` if `pipeline.json` is no longer the one you saw and confirmed), `stop_run(runId)`,
 `gate_decision(runId, gateId, approve | reject, note?)`, `answer_question(projectId, pipelineId,
-questionId, answer?)` (assente = Tieni il default), `verify_notary(projectId, pipelineId, runId) ->
-NotaryCheck`, `infer_pipeline(projectId, onProgress: Channel<InferProgress>) -> Proposal`, più
-`smoke_pipeline_report` (solo debug). I luoghi `bot:` sono rifiutati (le pipeline stanno nei
-progetti). Evento `pipelines-changed { projectId, pipelineId, runId }` a ogni cambio di un giro.
-`Starter` ha in più `{ type: "pipeline", id }` (i giri dei bot avviati da un passo). Attenzione
-`pipelineGate` con sorgente `{ type: "pipeline", id: "<runId>:<gateId>" }`, azioni Approve/Reject/Open;
-voce di «In esecuzione» `kind: "pipeline"`, `sourceId` = id del giro. Campioni generati dai tipi Rust:
-`pipelines-list.json`, `pipeline-view.json`, `run-view.json` (catena del notaio vera, ricontrollata nei
-test), `notary-check.json`, `proposal.json`, `infer-progress.json`, `save-outcomes.json`.
+questionId, answer?)` (absent = Keep the default), `verify_notary(projectId, pipelineId, runId) ->
+NotaryCheck`, `infer_pipeline(projectId, onProgress: Channel<InferProgress>) -> Proposal`, plus
+`smoke_pipeline_report` (debug only). `bot:` places are refused (pipelines live in projects). Event
+`pipelines-changed { projectId, pipelineId, runId }` at every change of a run. `Starter` has an extra
+`{ type: "pipeline", id }` (the bot runs started by a step). Attention `pipelineGate` with source
+`{ type: "pipeline", id: "<runId>:<gateId>" }`, actions Approve/Reject/Open; «Running» item
+`kind: "pipeline"`, `sourceId` = the run's id. Samples generated from the Rust types:
+`pipelines-list.json`, `pipeline-view.json`, `run-view.json` (a real notary chain, checked again in
+the tests), `notary-check.json`, `proposal.json`, `infer-progress.json`, `save-outcomes.json`.
 
-T8: `real_data_status() -> RealDataStatus { isolated, source: env | passaggio | null, marker, backupExists,
-enableCommand }` e `disable_real_data_writing() -> RealDataStatus` (`notAvailable` sulla cartella isolata,
-con `CORTEX_WRITE_REAL_DATA=1` o se è già spenta; dopo, `readonly-changed`). Campione
-`real-data-status.json`.
+T8: `real_data_status() -> RealDataStatus { isolated, source: env | passaggio | null, marker,
+backupExists, enableCommand }` and `disable_real_data_writing() -> RealDataStatus` (`notAvailable` on
+the isolated folder, with `CORTEX_WRITE_REAL_DATA=1` or if it is already off; afterwards,
+`readonly-changed`). Sample `real-data-status.json`.
 
 T10a: `continue_in_terminal(projectId, chatId, cols, rows, force?, onData: Channel<Bytes>) ->
 TerminalInfo`, `return_to_chat(chatId)`, `claude_session_owner(claudeSessionId) -> SessionOwner | null`
 (`{ kind: chat | terminal, id, title, chatId? }`), `create_workspace_session(projectId, title) ->
 SessionView`, `folder_check(projectId, workspace?) -> FolderCheck { path, owner, repository, dirtyFiles }`
-(per le conferme), `chat_to_new_session(projectId, chatId) -> ChatSummary` («Usa una nuova sessione»:
-la chat stessa o la sua copia con il riassunto, secondo il passo zero), più
-`smoke_chat_terminal_report` (solo debug). Eventi `session-owner-changed { claudeSessionId, owner }` e
+(for the confirmations), `chat_to_new_session(projectId, chatId) -> ChatSummary` («Use a new session»:
+the chat itself or its copy with the summary, depending on step zero), plus
+`smoke_chat_terminal_report` (debug only). Events `session-owner-changed { claudeSessionId, owner }` and
 `agent-paused { terminalId, projectId, title, reason, idleMinutes }`. `ChatSummary.liveTerminalId?`,
-`TerminalRecord.chatId?`/`stopReason?`, `Conversation.terminalSpans?`, `Message.via?`. Errori nuovi
-`sessionBusy` e `agentLimit`. Campioni: `session-owner.json`, `folder-check.json`, `agent-paused.json`,
-`error-session-busy.json`, `error-agent-limit.json`, più le chiavi nuove in `conversation.json`,
+`TerminalRecord.chatId?`/`stopReason?`, `Conversation.terminalSpans?`, `Message.via?`. New errors
+`sessionBusy` and `agentLimit`. Samples: `session-owner.json`, `folder-check.json`, `agent-paused.json`,
+`error-session-busy.json`, `error-agent-limit.json`, plus the new keys in `conversation.json`,
 `chat-index.json`, `terminals-load.json`, `terminal-settings.json`.
 
-## Pipeline (T7)
+## Pipelines (T7)
 
-- **File.** `.cortex/pipelines/<id>/pipeline.json` (`version`, `id`, `name`, `goal`, `trigger`,
-  `nodes`, `edges`, `budget`), `spec.md`, `questions.md` (`## q1 · testo` poi `- blocca:`, `- default:`,
-  `- risposta:`, `- risposta il:`; si riscrive conservando il resto). I giri in `runs/<YYYYMMDD-HHMMSS-xxxx>/`:
-  `run.json`, `notary.jsonl`, `consegne/<nodo>.md`, `<cancello>.log` per i COMMAND. Consiglio: `runs/` nel
-  `.gitignore` del progetto (Cortex non lo tocca).
-- **Validazione** (in Rust, per salvare, avviare e accettare): id validi e unici, frecce tra nodi che
-  esistono, consegne senza giri (le sfide sì, all'indietro), sfide solo tra passi, cancelli con
-  proprietario (HITL/HOTL di una persona, COMMAND con un comando e solo lì), agenti e bot che esistono,
-  domande che bloccano nodi veri.
-- **Esecuzione.** Un thread per passo o comando; un giro alla volta per pipeline. Passo di agente:
-  `claude -p` in stream-json con `--append-system-prompt` = corpo del `.md` dell'agente + regole del
-  passo, `--setting-sources user`, `--tools Read,Glob,Grep` e `--permission-mode default`; con `access:
-  edit` anche `Edit,Write` e `acceptEdits`; `--disallowedTools` col resto di `Bash Edit Write MultiEdit
-  NotebookEdit WebFetch WebSearch`. Il prompt: obiettivo, ruolo, controlli IN/ON, spec.md, domande
-  risposte, consegne di chi viene prima, esiti dei cancelli. Passo di bot: un giro del `BotRunner` con
-  `Trigger::Pipeline` (coda, budget e modalità del bot). COMMAND: `/bin/sh -c` nella cartella di lavoro
-  (avviato e fermato come i turni di T1), tempo massimo (`timeout`, predefinito 600 s), uscita in un log.
-- **Worktree.** Una pipeline con passi `edit` lavora in un worktree creato come **Sessione** di T2 senza
-  agente (`create_for_pipeline`): a fine giro la Sessione va «in attesa» (Attenzione sessionReady: diff,
-  Approva, Scarta come sempre) o «interrotta». Serve un repo git; senza passi `edit` si lavora nella
-  cartella del progetto.
-- **Comandi in una pipeline che scrive.** Un passo `edit` può cambiare qualunque file del worktree (che è
-  uno solo per giro, su tutti i rami), anche lo script di un cancello COMMAND: sarebbe Bash dalla porta
-  di servizio. Perciò in una pipeline con passi `edit` **ogni COMMAND aspetta il tuo sì** (Attenzione
-  urgente, «Approva ed esegui» dopo aver visto il diff della Sessione), e il sì si rifiuta finché un
-  passo `edit` sta ancora lavorando. Se un passo `edit` finisce dopo la richiesta, il sì successivo si
-  rifiuta una volta («riguarda il diff e approva di nuovo», voce nel notaio) e il seguente vale per i
-  file di adesso; mentre il comando approvato gira, nessun passo `edit` parte nello
-  stesso worktree (aspetta che finisca). Respingi ferma il giro senza eseguire niente. Il sì fa solo partire
-  il comando: passa comunque se esce 0. Lo stesso vale con passi affidati a **bot**: lavorano coi permessi
-  loro, che possono comprendere i file del progetto. Senza passi `edit` e senza bot il comando parte da
-  solo (gira su file che nessuno può aver toccato).
-- **Permessi dei turni.** `--allowedTools` dà i permessi solo dentro la cartella di lavoro del passo:
-  `Read(./**)`, e per i passi `edit` anche `Edit(./**) Write(./**)`; Glob e Grep restano disponibili
-  ma senza permesso preso, e fuori dalla cartella chiederebbero un sì che in `-p` nessuno dà. Nessun
-  server MCP: `--mcp-config '{"mcpServers":{}}' --strict-mcp-config`, come i bot.
-- **`.git` del worktree.** I passi hanno il divieto `Edit/Write(./.git)` e `(./.git/**)`; in più, dopo
-  ogni passo che scrive, Cortex confronta il file `.git` del worktree con quello dell'avvio: se è
-  cambiato (un gitdir scelto dall'agente porterebbe i comandi git della Sessione su una config sua) lo
-  rimette com'era e il passo fallisce, quindi il giro si ferma. Lo stesso controllo c'è a fine passo anche
-  se il giro è già fermo, e a fine giro prima di passare il worktree alla Sessione (che allora va
-  «interrotta», non «in attesa»). Anche un `.git` più giù (maiuscole comprese: macOS non le distingue)
-  viene tolto e fa fallire il passo. Tutti i comandi git di Cortex girano con `-c core.fsmonitor=false` e, prima di
-  partire, rifiutano un `.git` che è un link o un file `gitdir:` che porta dentro la cartella stessa o fuori
-  da un `.git/worktrees/…` (o `.git/modules/…`)
-  (così anche un diff aperto mentre il passo scrive non segue un gitdir fatto dall'agente).
-- **Link che portano fuori.** Prima del primo passo, se il worktree ha un link simbolico che porta fuori
-  (o non si risolve), il giro non parte e la Sessione si chiude: Edit/Write ci passerebbero attraverso.
-- **Ancora del notaio.** Dopo ogni voce Cortex scrive `{seq, hash}` dell'ultima in
-  `<dati>/pipeline-anchors/<runId>.json`, fuori dal repo. Verifica (e la vista del giro) confronta la
-  fine del registro con l'ancora: un taglio delle ultime voci o una riscrittura con gli hash ricalcolati
-  si vedono. Senza ancora (giro fatto altrove) la catena può tornare, ma lo si dice.
-- **Timeout dei cancelli** al massimo 7 giorni: oltre, la pipeline non è valida (e il motore lo limita
-  comunque).
-- **Bot nei passi.** Solo bot abilitati sul progetto e non archiviati: controllato alla validazione
-  (salva, avvia, Accetta) e di nuovo al momento del turno.
-- **Link simbolici.** Se `.cortex`, `.cortex/pipelines`, la cartella della pipeline, `runs/`,
-  `pipeline.json`, `spec.md` o `questions.md` sono link (un repo clonato può portarli), Cortex non li
-  segue: la pipeline non compare, non si salva né si avvia (`conflict` con il percorso). I giri che sono
-  link non si leggono né si riscrivono.
-- **Avvio di ciò che hai visto.** Avvia manda l'impronta di `pipeline.json` della pagina (e della
-  conferma dei comandi); il motore legge il file una volta sola e, se l'impronta è cambiata, rifiuta.
-- **Cancelli.** HITL: aspetta te (Attenzione urgente). HOTL: Attenzione non urgente, passa al timeout
-  (predefinito 30 min) con l'orologio iniettabile e un solo timer (al massimo 15 min di sonno). COMMAND:
-  passa se esce 0, altrimenti è respinto. Un no ferma il giro. `control: ON`: chi viene dopo non aspetta.
-- **Domande.** Una domanda aperta blocca il suo nodo; «Tieni il default» o una risposta la chiudono in
-  `questions.md`, sbloccano il giro e finiscono nel notaio e nei prompt.
-- **Notaio.** Voci `giro`, `passo`, `cancello`, `sfida`, `domanda`, `dove`; `hash` = SHA-256 di
-  `prevHash` + corpo canonico, `prevHash` della prima = 64 zeri. `verify` segnala la prima voce
-  illeggibile, tolta (`seq` che salta), alterata o che non si aggancia. Scritto in append con `sync_data`.
-- **Budget.** `maxSteps` (predefinito passi × 3) conta i turni, correzioni comprese; `maxMinutes`
-  (predefinito 120). Oltre: il giro si ferma con la nota.
-- **Riavvio.** Un giro rimasto `running` su disco senza motore vivo si legge `interrupted`.
-- **«Leggi con l'AI».** Inventario dalla mappa di T6 (agenti della cartella, non di plugin) più i bot
-  abilitati sul progetto; il turno (sola lettura, cartella del progetto) riceve inventario, istruzioni e
-  pipeline esistenti, e risponde solo JSON `{pipeline, spec, questions, weaknesses, note}`. Cortex estrae
-  il JSON (anche dentro un blocco ```), normalizza gli attori (maiuscole, nomi → id), **tiene gli id**
-  esistenti (pipeline con lo stesso nome = aggiornamento; nodi dello stesso attore = stesso id;
-  `renamed` dice cosa ha cambiato), valida e aggiunge le debolezze sue (nessuna sfida, nessun cancello HITL,
-  agenti della cartella non usati, passi `edit` senza un COMMAND dopo, ogni comando da controllare,
-  passi che nessuno riceve). Niente scritto fino ad Accetta.
+- **Files.** `.cortex/pipelines/<id>/pipeline.json` (`version`, `id`, `name`, `goal`, `trigger`,
+  `nodes`, `edges`, `budget`), `spec.md`, `questions.md` (`## q1 · text` then `- blocca:`, `- default:`,
+  `- risposta:`, `- risposta il:`; rewritten keeping the rest). Runs in `runs/<YYYYMMDD-HHMMSS-xxxx>/`:
+  `run.json`, `notary.jsonl`, `consegne/<nodo>.md`, `<gate>.log` for the COMMANDs. Advice: `runs/` in
+  the project's `.gitignore` (Cortex does not touch it).
+- **Validation** (in Rust, to save, start and accept): valid and unique ids, arrows between nodes that
+  exist, handoffs without cycles (challenges yes, backwards), challenges only between steps, gates with
+  an owner (HITL/HOTL a person's, COMMAND with a command and only there), agents and bots that exist,
+  questions that block real nodes.
+- **Running.** One thread per step or command; one run at a time per pipeline. Agent step:
+  `claude -p` in stream-json with `--append-system-prompt` = body of the agent's `.md` + the step's
+  rules, `--setting-sources user`, `--tools Read,Glob,Grep` and `--permission-mode default`; with
+  `access: edit` also `Edit,Write` and `acceptEdits`; `--disallowedTools` with the rest of `Bash Edit
+  Write MultiEdit NotebookEdit WebFetch WebSearch`. The prompt: goal, role, IN/ON controls, spec.md,
+  answered questions, handoffs of whoever comes before, gate outcomes. Bot step: a run of the
+  `BotRunner` with `Trigger::Pipeline` (the bot's queue, budget and mode). COMMAND: `/bin/sh -c` in the
+  working folder (started and stopped like T1's turns), maximum time (`timeout`, default 600 s), output
+  in a log.
+- **Worktree.** A pipeline with `edit` steps works in a worktree created as a T2 **Session** without an
+  agent (`create_for_pipeline`): at the end of the run the Session goes «waiting» (sessionReady
+  Attention: diff, Approve, Discard as always) or «interrupted». A git repo is needed; without `edit`
+  steps the work happens in the project folder.
+- **Commands in a pipeline that writes.** An `edit` step can change any file of the worktree (which is
+  a single one per run, on every branch), also the script of a COMMAND gate: that would be Bash through
+  the back door. So in a pipeline with `edit` steps **every COMMAND waits for your yes** (urgent
+  Attention, «Approve and run» after seeing the Session's diff), and the yes is refused while an `edit`
+  step is still working. If an `edit` step finishes after the request, the next yes is refused once
+  («review the diff and approve again», an entry in the notary) and the following one applies to the
+  current files; while the approved command runs, no `edit` step starts in the same worktree (it waits
+  for it to finish). Reject stops the run without running anything. The yes only starts the command: it
+  still passes only if it exits 0. The same holds with steps given to **bots**: they work with their own
+  permissions, which may include the project's files. Without `edit` steps and without bots the command
+  starts by itself (it runs on files nobody can have touched).
+- **Turn permissions.** `--allowedTools` grants permissions only inside the step's working folder:
+  `Read(./**)`, and for `edit` steps also `Edit(./**) Write(./**)`; Glob and Grep stay available but
+  without a granted permission, and outside the folder they would ask for a yes that nobody gives in
+  `-p`. No MCP server: `--mcp-config '{"mcpServers":{}}' --strict-mcp-config`, like the bots.
+- **The worktree's `.git`.** The steps have the ban `Edit/Write(./.git)` and `(./.git/**)`; besides,
+  after every step that writes, Cortex compares the worktree's `.git` file with the one at the start:
+  if it changed (a gitdir chosen by the agent would lead the Session's git commands to a config of its
+  own) it puts it back and the step fails, so the run stops. The same check runs at the end of a step
+  even if the run is already stopped, and at the end of the run before handing the worktree to the
+  Session (which then goes «interrupted», not «waiting»). A `.git` further down too (capitals included:
+  macOS does not tell them apart) is removed and makes the step fail. Every git command of Cortex runs
+  with `-c core.fsmonitor=false` and, before starting, refuses a `.git` that is a link or a `gitdir:`
+  file pointing inside the folder itself or outside a `.git/worktrees/…` (or `.git/modules/…`) (so even
+  a diff opened while the step writes does not follow a gitdir made by the agent).
+- **Links that lead outside.** Before the first step, if the worktree has a symbolic link that leads
+  outside (or does not resolve), the run does not start and the Session closes: Edit/Write would go
+  through it.
+- **The notary's anchor.** After every entry Cortex writes `{seq, hash}` of the last one to
+  `<data>/pipeline-anchors/<runId>.json`, outside the repo. Verify (and the run's view) compares the end
+  of the log with the anchor: cutting the last entries or rewriting them with recomputed hashes shows.
+  Without an anchor (a run made elsewhere) the chain may add up, but it says so.
+- **Gate timeouts** at most 7 days: beyond, the pipeline is not valid (and the engine caps it anyway).
+- **Bots in the steps.** Only bots enabled on the project and not archived: checked at validation
+  (save, start, Accept) and again at the time of the turn.
+- **Symbolic links.** If `.cortex`, `.cortex/pipelines`, the pipeline's folder, `runs/`,
+  `pipeline.json`, `spec.md` or `questions.md` are links (a cloned repo can bring them), Cortex does not
+  follow them: the pipeline does not appear, is not saved nor started (`conflict` with the path). Runs
+  that are links are neither read nor rewritten.
+- **Starting what you saw.** Start sends the fingerprint of the page's `pipeline.json` (and of the
+  commands' confirmation); the engine reads the file only once and, if the fingerprint changed,
+  refuses.
+- **Gates.** HITL: waits for you (urgent Attention). HOTL: non-urgent Attention, passes at the timeout
+  (default 30 min) with the injectable clock and a single timer (at most 15 min of sleep). COMMAND:
+  passes if it exits 0, otherwise it is rejected. A no stops the run. `control: ON`: whoever comes
+  after does not wait.
+- **Questions.** An open question blocks its node; «Keep the default» or an answer closes it in
+  `questions.md`, unblocks the run and ends up in the notary and in the prompts.
+- **Notary.** Entries `giro`, `passo`, `cancello`, `sfida`, `domanda`, `dove` (run, step, gate,
+  challenge, question, where); `hash` = SHA-256 of `prevHash` + canonical body, `prevHash` of the first
+  = 64 zeros. `verify` reports the first entry that is unreadable, removed (`seq` that skips), altered
+  or that does not chain. Written in append with `sync_data`.
+- **Budget.** `maxSteps` (default steps × 3) counts the turns, corrections included; `maxMinutes`
+  (default 120). Beyond: the run stops with a note.
+- **Restart.** A run left `running` on disk without a live engine reads as `interrupted`.
+- **«Read with AI».** Inventory from the T6 map (agents of the folder, not of plugins) plus the bots
+  enabled on the project; the turn (read-only, project folder) gets inventory, instructions and
+  existing pipelines, and answers only JSON `{pipeline, spec, questions, weaknesses, note}`. Cortex
+  extracts the JSON (also inside a ``` block), normalizes the actors (capitals, names → ids), **keeps
+  the existing ids** (a pipeline with the same name = an update; nodes of the same actor = same id;
+  `renamed` says what it changed), validates and adds its own weaknesses (no challenge, no HITL gate,
+  unused agents of the folder, `edit` steps without a COMMAND after, every command to check, steps
+  nobody receives). Nothing written until Accept.
 
-## Bot (T5)
+## Bots (T5)
 
-- **Turno.** `claude -p <prompt> --output-format stream-json --verbose --include-partial-messages
-  [--session-id | --resume] --append-system-prompt <SOUL + MEMORY + istruzioni + stato di Cortex +
-  regole> --permission-mode default --setting-sources user --mcp-config <file del turno>
+- **Turn.** `claude -p <prompt> --output-format stream-json --verbose --include-partial-messages
+  [--session-id | --resume] --append-system-prompt <SOUL + MEMORY + instructions + Cortex state +
+  rules> --permission-mode default --setting-sources user --mcp-config <turn file>
   --strict-mcp-config --tools Read,Glob,Grep --allowedTools "Read Glob Grep mcp__cortex"
-  --disallowedTools "Bash Edit Write MultiEdit NotebookEdit WebFetch WebSearch" [--add-dir <radice di
-  ogni progetto abilitato>] [--model]`, cwd = cartella del bot. Il bot non scrive mai da sé: agisce
-  solo con gli strumenti `cortex_*`, che Cortex esegue con i controlli. Le chat col bot usano lo stesso
-  turno (con ripresa della sessione) attraverso il `ChatStore` dei bot.
-- **Server `cortex_*`.** In-app (`bots/mcp.rs`), JSON-RPC 2.0 (`initialize` con 2025-06-18,
-  2025-03-26, 2024-11-05; `ping`; `tools/list`; `tools/call`; notifiche senza risposta; metodo
-  sconosciuto −32601; JSON rotto −32700). Claude lancia `cortex-tauri --cortex-mcp <socket>` (stesso
-  eseguibile, `main.rs` lo riconosce prima di Tauri): copia stdio ↔ socket Unix del turno, con un
-  gettone casuale in `CORTEX_MCP_TOKEN` controllato sulla prima riga. Socket e configurazione nascono
-  per il turno in `<data>/.run/` (o in una cartella temporanea se il percorso supera il limite dei
-  socket) e spariscono quando il turno finisce. Strumenti: `cortex_list_projects`,
-  `cortex_project_status` (titoli e stati, anche dei non abilitati), `cortex_read_chat`,
-  `cortex_read_session_diff`, `cortex_start_session`, `cortex_open_terminal`, `cortex_send_to_chat`,
-  `cortex_merge_session`, `cortex_propose`, `cortex_handoff`, `cortex_task_reply`, `cortex_remember`.
-- **Matrice modalità × azione** (`decide`, §6.2): stato dei progetti sempre; contenuti solo dei
-  progetti abilitati; fuori dai progetti abilitati ogni altra azione è **rifiutata** (né azione né
-  Attenzione). Chiedi → ogni azione è una proposta. Accetta modifiche → Sessioni, terminali nei
-  worktree, chat che non scrivono nella cartella principale; il resto proposta. Approva per me → in più
-  il merge delle Sessioni lanciate da lui. Accesso completo → tutto, nei progetti abilitati. Una chat
-  con Bash acceso conta come «scrive nella principale» ovunque sia (Bash esce dal worktree), e così
-  una chat nuova se i predefiniti chat del progetto hanno Bash acceso. Una proposta è un'Attenzione (Approva/Rifiuta/Apri): Approva esegue l'azione con i dati della
-  proposta, solo se il progetto è ancora abilitato, e una volta sola (lo stato si segna prima di
-  eseguire).
-- **Piattaforme.** Tabella delle capacità (`bot_capabilities`): solo Claude Code gira; Codex, Qwen e
-  Grok sono «da verificare» (non selezionabili, e un `bot.json` scritto a mano con quelle non parte:
-  Attenzione `botFailed`). Le modalità che la piattaforma non regge sono disattivate.
-- **Orari.** Cron a 5 campi (liste, intervalli, passi, nomi no; giorno del mese *o* della settimana
-  come cron), ora locale. Un solo timer per tutti i bot: dorme fino alla prossima scadenza, al più
-  15 minuti, e si sveglia quando la finestra torna in primo piano; un orario perso (app chiusa, Mac
-  addormentato) parte **una volta**. Un orario nuovo, cambiato, riacceso, o un bot che esce dalla
-  pausa ripartono «da adesso» (niente giri persi recuperati).
-- **Budget e coda.** `dailyBudget.runs` giri automatici al giorno (orari, compiti, esiti, «Esegui
-  ora»; le chat no): oltre, il giro non parte e c'è un'Attenzione. Un turno alla volta per bot; per
-  ogni progetto abilitato al più `maxConcurrentBots` bot insieme; gli altri in coda, nell'ordine
-  d'arrivo; lo stesso orario si accoda una volta sola. «Ferma» toglie anche i giri in coda.
-- **Compiti.** `cortex_handoff` crea un compito per un altro bot (ammesso da `allowedHandoffTo`, mai verso un bot con una modalità più ampia della
-  propria o abilitato su progetti che chi passa il compito non ha, su un progetto solo se abilitato
-  per chi passa il compito, mai
-  a sé stesso, al più 3 passaggi a catena dallo stesso compito originale: anche i giri «esito di un
-  compito» ereditano la catena). Il destinatario fa un giro col compito; se finisce senza
-  `cortex_task_reply`, il compito si chiude col testo del giro. Il mittente fa un giro con l'esito.
-  Un compito che non può partire (bot in pausa, Claude assente, tolto dalla coda) si chiude e il
-  mittente lo sa.
-- **Memoria.** «Propone e approvo io» (predefinita): le voci aspettano in `memoria-in-attesa.json`
-  con **una** Attenzione per bot («vuole ricordare N cose»), Approva/Scarta una per una nella pagina
-  del bot o tutte dall'Attenzione. «Scrive da sola»: riga `- AAAA-MM-GG · testo` in MEMORY.md, Annulla
-  toglie esattamente quella riga. Doppioni scartati. Oltre 20 KB: Attenzione che propone di compattare
-  (Cortex non taglia mai).
-- **SOUL.** Ogni salvataggio (dalla scheda File, dal ripristino, dall'applicazione di una regola)
-  mette in `.history/SOUL/` la versione di prima; Ripristina non perde mai la versione attuale. «D'ora
-  in poi …» (anche «d'ora in avanti», «da ora / da adesso / da oggi in poi», «d'ora innanzi») in un messaggio della chat del bot
-  → proposta di regola con diff piccolo; Applica la aggiunge a «## Regole dalla chat».
-- **Disturba.** `all`: le Attenzioni del bot contano nel badge. `urgent` e `digest`: le sue proposte e
-  memorie sono `quiet` (in fondo, «Non disturbano», fuori dal badge); i guasti restano urgenti.
-- **Elimina.** La cartella va nel Cestino (`$HOME/.Trash`, nome `<slug> (bot Cortex)`, con un numero
-  se c'è già; nei test e negli smoke `CORTEX_TRASH_DIR` in `/tmp`); le sue Attenzioni si chiudono.
-  Duplica: `<slug>-copia`, id nuovo, stesso SOUL e istruzioni, senza memoria, registro e chat.
+  --disallowedTools "Bash Edit Write MultiEdit NotebookEdit WebFetch WebSearch" [--add-dir <root of
+  every enabled project>] [--model]`, cwd = the bot's folder. The bot never writes by itself: it acts
+  only with the `cortex_*` tools, which Cortex runs with the checks. Chats with the bot use the same
+  turn (with session resume) through the bots' `ChatStore`.
+- **`cortex_*` server.** In-app (`bots/mcp.rs`), JSON-RPC 2.0 (`initialize` with 2025-06-18,
+  2025-03-26, 2024-11-05; `ping`; `tools/list`; `tools/call`; notifications without an answer; unknown
+  method −32601; broken JSON −32700). Claude launches `cortex-tauri --cortex-mcp <socket>` (same
+  executable, `main.rs` recognizes it before Tauri): copies stdio ↔ the turn's Unix socket, with a
+  random token in `CORTEX_MCP_TOKEN` checked on the first line. Socket and configuration are born for
+  the turn in `<data>/.run/` (or in a temporary folder if the path exceeds the socket length limit) and
+  disappear when the turn ends. Tools: `cortex_list_projects`, `cortex_project_status` (titles and
+  states, also of the projects not enabled), `cortex_read_chat`, `cortex_read_session_diff`,
+  `cortex_start_session`, `cortex_open_terminal`, `cortex_send_to_chat`, `cortex_merge_session`,
+  `cortex_propose`, `cortex_handoff`, `cortex_task_reply`, `cortex_remember`.
+- **Mode × action matrix** (`decide`, §6.2): state of the projects always; contents only of the
+  enabled projects; outside the enabled projects every other action is **refused** (neither action nor
+  Attention). Ask → every action is a proposal. Accept edits → Sessions, terminals in worktrees, chats
+  that do not write in the main folder; the rest a proposal. Approve for me → in addition the merge of
+  the Sessions it started. Full access → everything, in the enabled projects. A chat with Bash on counts
+  as «writes in the main folder» wherever it is (Bash leaves the worktree), and so does a new chat if
+  the project's chat defaults have Bash on. A proposal is an Attention (Approve/Reject/Open): Approve
+  runs the action with the proposal's data, only if the project is still enabled, and only once (the
+  state is marked before running).
+- **Platforms.** Capability table (`bot_capabilities`): only Claude Code runs; Codex, Qwen and Grok are
+  «to be verified» (not selectable, and a `bot.json` written by hand with them does not start:
+  `botFailed` Attention). Modes the platform does not support are disabled.
+- **Schedules.** 5-field cron (lists, ranges, steps; no names; day of the month *or* of the week as
+  in cron), local time. A single timer for every bot: it sleeps until the next deadline, at most 15
+  minutes, and wakes up when the window comes back to the foreground; a missed schedule (app closed,
+  Mac asleep) starts **once**. A new, changed or re-enabled schedule, or a bot leaving the pause, start
+  «from now» (no missed runs recovered).
+- **Budget and queue.** `dailyBudget.runs` automatic runs per day (schedules, tasks, outcomes, «Run
+  now»; chats do not count): beyond, the run does not start and there is an Attention. One turn at a
+  time per bot; per enabled project at most `maxConcurrentBots` bots together; the others queued, in
+  order of arrival; the same schedule is queued only once. «Stop» also removes the queued runs.
+- **Tasks.** `cortex_handoff` creates a task for another bot (allowed by `allowedHandoffTo`, never
+  toward a bot with a wider mode than one's own or enabled on projects the sender does not have, on a
+  project only if it is enabled for the sender, never to oneself, at most 3 chained handoffs from the
+  same original task: the «outcome of a task» runs inherit the chain too). The recipient runs with the
+  task; if it ends without `cortex_task_reply`, the task closes with the run's text. The sender runs with
+  the outcome. A task that cannot start (bot paused, Claude missing, removed from the queue) closes and
+  the sender knows.
+- **Memory.** «Proposes and I approve» (default): entries wait in `memoria-in-attesa.json` with
+  **one** Attention per bot («wants to remember N things»), Approve/Discard one by one in the bot's
+  page or all from the Attention. «Writes by itself»: a line `- AAAA-MM-GG · text` in MEMORY.md, Undo
+  removes exactly that line. Duplicates discarded. Beyond 20 KB: an Attention that proposes compacting
+  (Cortex never cuts).
+- **SOUL.** Every save (from the Files tab, from a restore, from applying a rule) puts the previous
+  version in `.history/SOUL/`; Restore never loses the current version. «From now on …» in a message of
+  the bot's chat (and the Italian forms the bot still recognizes: `d'ora in poi`, `d'ora in avanti`,
+  `da ora / da adesso / da oggi in poi`, `d'ora innanzi`, all meaning “from now on”) → a rule proposal
+  with a small diff; Apply adds it to the rules section (`## Regole dalla chat` in older files, «## Rules
+  from the chat» in new ones).
+- **Disturb.** `all`: the bot's Attention items count in the badge. `urgent` and `digest`: its
+  proposals and memories are `quiet` (at the bottom, «Not disturbing», outside the badge); failures stay
+  urgent.
+- **Delete.** The folder goes to the Trash (`$HOME/.Trash`, name `<slug> (bot Cortex)`, with a number
+  if it exists; in tests and smokes `CORTEX_TRASH_DIR` in `/tmp`); its Attention items close.
+  Duplicate: `<slug>-copia`, new id, same SOUL and instructions, without memory, log and chats.
 
-## Mappa agentica (T6)
+## Agentic map (T6)
 
-- **Confinamento.** Ogni lettura passa da `agentic::confined::Confined`: il percorso relativo non può
-  uscire con `..`, ogni symlink si legge (`read_link`) e si risolve **in modo lessicale prima di
-  seguirlo**; se porta fuori dalla cartella reale del progetto, il file non si apre e l'elenco della
-  cartella lo scarta. Poi un secondo controllo su `canonicalize`. I test registrano ogni percorso
-  aperto (`Confined::with_log`) e falliscono se ce n'è uno fuori (`no_access_outside_the_folder_links_included`:
-  link a file, a cartella, a `~/.claude` finto, `..` nei marketplace, `.claude` intero che porta fuori).
-- **Niente file utente globali**: di `~/.claude/` si legge **solo** la cache dei plugin
-  (`~/.claude/plugins`, da T9, sotto); agenti dell'utente, `projects/`, settings e memorie mai. Gli
-  agenti con `memory: user` mostrano una nota («memoria a livello utente: non la leggo») invece del
-  contenuto. Plugin installati = `enabledPlugins` di `.claude/settings.json` (+ `settings.local.json`)
-  del progetto; i contenuti si leggono dalla cartella nel repo o dalla cache dei plugin.
+- **Confinement.** Every read goes through `agentic::confined::Confined`: the relative path cannot
+  leave with `..`, every symlink is read (`read_link`) and resolved **lexically before following it**;
+  if it leads outside the project's real folder, the file is not opened and the folder listing discards
+  it. Then a second check on `canonicalize`. The tests record every path opened
+  (`Confined::with_log`) and fail if one is outside (`no_access_outside_the_folder_links_included`:
+  links to a file, to a folder, to a fake `~/.claude`, `..` in the marketplaces, a whole `.claude` that
+  leads outside).
+- **No global user files**: of `~/.claude/` **only** the plugin cache is read (`~/.claude/plugins`,
+  since T9, below); the user's agents, `projects/`, settings and memories never. Agents with
+  `memory: user` show a note («user-level memory: not read») instead of the content. Installed plugins
+  = `enabledPlugins` of the project's `.claude/settings.json` (+ `settings.local.json`); their contents
+  are read from the folder in the repo or from the plugin cache.
 
-### Plugin installati (T9)
+### Installed plugins (T9)
 
-- **Origine ≠ luogo.** `origin` = `repo` (cartella del plugin nel progetto) o `marketplace` (installato da
-  un marketplace: il nome sta nell'id `plugin@marketplace`); `location` = `local` (file su questo Mac,
-  letti), `missing` (abilitato ma i file non ci sono: «non su questo Mac», mai «remoto»), `remote` (solo
-  per ciò che gira fuori; nessun agente o plugin lo è oggi: i server MCP `http`/`sse` restano
-  «Server remoto» nella loro riga). Badge: «nel repo», «da marketplace X · locale», «da marketplace X ·
-  non su questo Mac». Il vecchio booleano `local` (= «nel repo») è sparito da `PluginRef`/`PluginInfo`;
-  `MarketplaceInfo.local` è diventato `inRepo`.
-- **Dove si cercano i file** di un plugin abilitato, in quest'ordine: la cartella dichiarata dal
-  marketplace del progetto (`source` percorso nel repo); poi la cache di Claude Code:
-  `installed_plugins.json` → `installPath` (formato v1 `{id: {…}}` e v2 `{id: [{…}]}`, prima le voci con
-  `projectPath` = questo progetto), altrimenti `cache/<marketplace>/<plugin>/` (o la sua versione più
-  alta, `1.10.0` > `1.9.0`). Formato della cache: quello che Claude Code usa oggi (`~/.claude/plugins/
-  {installed_plugins.json,cache/…}`), **da verificare** su una nuova versione del CLI.
-- **Confinamento**: `Places` = progetto + cache dei plugin, ciascuno un `Confined` (link e `..` che escono
-  non si seguono: un `installPath` con `..`, un link nella cache verso `~/.claude/projects`, una cartella
-  della cache che è un link fuori → plugin «non su questo Mac», niente letto). I percorsi dei file della
-  cache si mostrano come `~/.claude/plugins/…`. Il test `scan_opens_only_project_and_plugin_cache`
-  registra ogni percorso aperto e fallisce se uno sta fuori da progetto e cache o dentro `projects`.
-- **Da dove**: `CORTEX_CLAUDE_PLUGINS_DIR` se impostata (assoluta, senza `..`, e deve chiamarsi
-  `plugins`: non si allarga a `~/.claude` né alla HOME), altrimenti `$HOME/.claude/plugins`; in una prova
-  `CORTEX_SMOKE` la cache si legge solo se sta in `/tmp` (le prove non toccano mai i plugin veri). I test
-  passano sempre la cartella a mano (default: nessuna cache). Un percorso del progetto non comincia mai
-  con il componente `~` (una cartella `~` nel repo che ricalca la cache non si legge al suo posto).
-- **Agenti con lo stesso nome** (es. `code-reviewer` nel repo e in un plugin): la mappa li mostra tutti e
-  due, con un avviso sul secondo; nei giri, nell'inventario di «Leggi con l'AI» e nei badge della lavagna
-  vale il **primo** (il repo prima dei plugin, poi i plugin in ordine di id). Niente namespace
-  `plugin:agente` per ora.
-- **Prova MCP** dei server di un plugin installato: il server si rilegge dalla cache, e solo se sta nella
-  mappa (la prova non avvia un id che la scansione non ha trovato). «Usato da» legge anche gli agenti
-  della cache.
-- **La cache non è osservata**: dopo un'installazione o un aggiornamento fatto con Claude Code, la mappa
-  si aggiorna al prossimo «Rileggi» o cambio di file del progetto. Senza `installed_plugins.json`, fra
-  più versioni nella cache vince la più alta (`1.10.0` > `1.9.0`) o, se non sono numeri (commit), la più
-  recente. Un `installPath` fuori da `~/.claude/plugins` (marketplace «cartella locale») non si legge:
-  il plugin risulta «non su questo Mac».
-- **Pipeline**: `agent_definitions(root, plugins_dir)` prende tutti gli agenti locali della mappa (prima
-  solo `plugin.is_none()`); il motore riceve la cache in `EngineConfig::plugins_dir`. Gli agenti dei
-  plugin non si modificano da Cortex (si modificano nel plugin) e le loro memorie `project`/`local`
-  restano quelle del progetto.
-- **Limiti**: profondità 8, 100.000 voci, 256 KB per file letto; cartelle pesanti saltate
-  (le stesse di T4: `.git`, `node_modules`, `target`, `.venv`, `.next`, `Pods`, …; e le cartelle nascoste
-  fuori da quelle agentiche). Oltre i limiti: `truncated` e una riga nella mappa.
-- **Lettori tolleranti**: frontmatter senza crate YAML (scalari, liste `[a, b]` e `- a`, virgolette);
-  frontmatter rotto, JSON rotti, TOML di Codex letto riga per riga → **avviso** sul file, mai panico.
-- **Segreti**: argomenti, URL e comandi degli hook con valori che sembrano chiavi mascherati (`•••`);
-  per `env`/`headers` solo i nomi.
-- **Codex e Gemini**: agenti in `.codex/agents`, `.gemini/agents` mostrati «da verificare» (formato non
-  documentato con certezza); comandi di Qwen/Gemini (TOML) letti; MCP di Codex da `.codex/config.toml`
-  (`[mcp_servers.x]`). Le memorie `project`/`local` sotto `.claude/agent-memory[-local]/<nome>/` seguono
-  la convenzione di Claude Code che conosco: «da verificare» col CLI vero.
-- **Prova MCP** (`probe_mcp`): solo su clic + conferma. Server stdio avviato nel proprio gruppo di
-  processi, `initialize` → `notifications/initialized` → `tools/list`, 10 s di limite, poi SIGTERM e
-  SIGKILL al gruppo; stderr buttato. Server remoti (http/sse): niente prova, nessuna rete.
-- **Marketplace**: Installa/Rimuovi = accendere/spegnere la voce in `enabledPlugins` di
-  `.claude/settings.json` del progetto, con conferma e controllo d'impronta (se il file è cambiato nel
-  frattempo: `conflict`, niente scritto). Il file si riscrive conservando **il testo originale** delle
-  altre chiavi (`serde_json` con la feature `raw_value`). Nessun download: Aggiorna è spento con il
-  motivo (rete). Un `.claude` che è un link verso fuori fa rifiutare la scrittura.
-- **Modifica di un agente**: solo file scansionati e non di plugin; scrittura atomica di T4 con
-  `expectedHash` (stessa codifica/BOM/a capo). La bozza resta dopo un conflitto; «Mantieni la mia»
-  chiede conferma e scrive sull'impronta attuale.
-- **Usato da**: nome dell'agente (≥ 3 caratteri) come parola intera, o il suo percorso, in: chat del
-  posto (titolo e file della chat, fino a 200 chat / 2 MB), bot abilitati sul progetto (ruolo,
-  SOUL.md, `istruzioni/`), Sessioni (titolo, prompt, turni), pipeline, altri agenti. Tutto in Rust,
-  fuori dal thread della UI.
-- **Giri recenti**: giri in corso e finiti dal registro di T3 (chat e bot che citano l'agente), Sessioni
-  che lo citano con il loro stato, file del registro dei bot (`- Inizio:`/`- Fine:`/`- Esito:`). Al
-  massimo 30, i più nuovi prima. I giri finiti stanno in memoria: dopo un riavvio restano Sessioni e
-  registro dei bot.
+- **Origin ≠ location.** `origin` = `repo` (the plugin's folder in the project) or `marketplace`
+  (installed from a marketplace: the name is in the id `plugin@marketplace`); `location` = `local`
+  (files on this Mac, read), `missing` (enabled but the files are not there: «not on this Mac», never
+  «remote»), `remote` (only for what runs elsewhere; no agent or plugin is today: `http`/`sse` MCP
+  servers stay «Remote server» on their row). Badges: «in the repo», «from marketplace X · local»,
+  «from marketplace X · not on this Mac». The old boolean `local` (= «in the repo») is gone from
+  `PluginRef`/`PluginInfo`; `MarketplaceInfo.local` became `inRepo`.
+- **Where the files of an enabled plugin are looked for**, in this order: the folder declared by the
+  project's marketplace (`source` a path in the repo); then Claude Code's cache:
+  `installed_plugins.json` → `installPath` (format v1 `{id: {…}}` and v2 `{id: [{…}]}`, first the entries
+  with `projectPath` = this project), otherwise `cache/<marketplace>/<plugin>/` (or its highest
+  version, `1.10.0` > `1.9.0`). Cache format: the one Claude Code uses today (`~/.claude/plugins/
+  {installed_plugins.json,cache/…}`), **to be verified** on a new version of the CLI.
+- **Confinement**: `Places` = project + plugin cache, each one a `Confined` (links and `..` that leave
+  are not followed: an `installPath` with `..`, a link in the cache to `~/.claude/projects`, a cache
+  folder that is a link outside → plugin «not on this Mac», nothing read). Cache file paths are shown as
+  `~/.claude/plugins/…`. The test `scan_opens_only_project_and_plugin_cache` records every path opened
+  and fails if one is outside project and cache or inside `projects`.
+- **From where**: `CORTEX_CLAUDE_PLUGINS_DIR` if set (absolute, without `..`, and it must be called
+  `plugins`: it does not widen to `~/.claude` nor to HOME), otherwise `$HOME/.claude/plugins`; in a
+  `CORTEX_SMOKE` run the cache is read only if it is in `/tmp` (the checks never touch the real
+  plugins). The tests always pass the folder by hand (default: no cache). A project path never starts
+  with the `~` component (a `~` folder in the repo mimicking the cache is not read in its place).
+- **Agents with the same name** (e.g. `code-reviewer` in the repo and in a plugin): the map shows both,
+  with a warning on the second; in runs, in the «Read with AI» inventory and in the whiteboard badges
+  the **first** wins (the repo before the plugins, then the plugins in id order). No `plugin:agent`
+  namespace for now.
+- **MCP test** of the servers of an installed plugin: the server is read again from the cache, and
+  only if it is in the map (the test does not start an id the scan did not find). «Used by» reads the
+  cache's agents too.
+- **The cache is not watched**: after an installation or an update done with Claude Code, the map
+  updates at the next «Reload» or change of a project file. Without `installed_plugins.json`, among
+  several versions in the cache the highest wins (`1.10.0` > `1.9.0`) or, if they are not numbers
+  (commits), the most recent. An `installPath` outside `~/.claude/plugins` («local folder»
+  marketplace) is not read: the plugin shows «not on this Mac».
+- **Pipelines**: `agent_definitions(root, plugins_dir)` takes every local agent of the map (before:
+  only `plugin.is_none()`); the engine gets the cache in `EngineConfig::plugins_dir`. Plugin agents are
+  not edited from Cortex (they are edited in the plugin) and their `project`/`local` memories stay the
+  project's.
+- **Limits**: depth 8, 100,000 entries, 256 KB per file read; heavy folders skipped (the same as T4:
+  `.git`, `node_modules`, `target`, `.venv`, `.next`, `Pods`, …; and the hidden folders other than the
+  agentic ones). Beyond the limits: `truncated` and a line in the map.
+- **Tolerant readers**: frontmatter without a YAML crate (scalars, lists `[a, b]` and `- a`, quotes);
+  broken frontmatter, broken JSON, Codex's TOML read line by line → a **warning** on the file, never a
+  panic.
+- **Secrets**: arguments, URLs and hook commands with values that look like keys are masked (`•••`);
+  for `env`/`headers` only the names.
+- **Codex and Gemini**: agents in `.codex/agents`, `.gemini/agents` shown «to be verified» (format not
+  documented for sure); Qwen/Gemini commands (TOML) read; Codex's MCP from `.codex/config.toml`
+  (`[mcp_servers.x]`). The `project`/`local` memories under `.claude/agent-memory[-local]/<name>/`
+  follow the Claude Code convention I know: «to be verified» with the real CLI.
+- **MCP test** (`probe_mcp`): only on click + confirmation. A stdio server started in its own process
+  group, `initialize` → `notifications/initialized` → `tools/list`, a 10 s limit, then SIGTERM and
+  SIGKILL to the group; stderr discarded. Remote servers (http/sse): no test, no network.
+- **Marketplace**: Install/Remove = turning on/off the entry in `enabledPlugins` of the project's
+  `.claude/settings.json`, with confirmation and a fingerprint check (if the file changed meanwhile:
+  `conflict`, nothing written). The file is rewritten keeping **the original text** of the other keys
+  (`serde_json` with the `raw_value` feature). No download: Update is off with the reason (network). A
+  `.claude` that is a link to the outside makes the write refused.
+- **Editing an agent**: only scanned files and not plugin ones; T4's atomic write with `expectedHash`
+  (same encoding/BOM/line endings). The draft stays after a conflict; «Keep mine» asks for confirmation
+  and writes on the current fingerprint.
+- **Used by**: the agent's name (≥ 3 characters) as a whole word, or its path, in: the place's chats
+  (title and chat file, up to 200 chats / 2 MB), bots enabled on the project (role, SOUL.md,
+  `istruzioni/`), Sessions (title, prompt, turns), pipelines, other agents. All in Rust, off the UI
+  thread.
+- **Recent runs**: running and finished runs from T3's registry (chats and bots that mention the
+  agent), Sessions that mention it with their state, files of the bots' logs (`- Inizio:`/`- Fine:`/
+  `- Esito:`, start/end/outcome). At most 30, the newest first. Finished runs live in memory: after a
+  restart, Sessions and bot logs remain.
 
-## Permessi: più stretti di Swift (T4)
+## Permissions: stricter than Swift (T4)
 
-Il **formato** di `chat-permissions.json` e dei permessi nelle chat è identico a Swift (stesse chiavi,
-stessi valori). Cambia solo la semantica, più stretta. Differenze da portare anche nell'app Swift
-(`ChatPermissions.swift`), una per una, con il test che la prova (`src-tauri/tests/permissions.rs`).
+The **format** of `chat-permissions.json` and of the permissions in chats is identical to Swift (same
+keys, same values). Only the semantics change, stricter. Differences to bring to the Swift app too
+(`ChatPermissions.swift`), one by one, with the test that proves it (`src-tauri/tests/permissions.rs`).
 
-Chi applica davvero le regole è **Claude Code**: Cortex gli passa le regole valide con
-`--allowedTools`. Il cancello di sicurezza è quindi **quali regole Cortex accetta** (`issue_bash`,
-`issue_mcp`, punti 2–4); il confronto del punto 1 serve all'interfaccia (chiudere un riquadro di
-rifiuto, dire «basta rimandare»).
+Who really enforces the rules is **Claude Code**: Cortex passes it the valid rules with
+`--allowedTools`. The security gate is therefore **which rules Cortex accepts** (`issue_bash`,
+`issue_mcp`, points 2–4); the comparison of point 1 serves the interface (closing a denial box, saying
+«no need to postpone»).
 
-1. **Copertura di un comando Bash** (`bash_rule_covers`, solo interfaccia). Swift: `command == prefisso ||
-   command.hasPrefix(prefisso + " ")`, quindi `Bash(git status:*)` copriva `git status && rm -rf ~`.
-   Tauri: il comando dev'essere **uno solo e semplice**: nessun `;`, `&`, `&&`, `|`, `||`, `$`, `$(`,
-   backtick, `<`, `>`, `(`, `)`, `{`, `}`, `[`, `]`, `*`, `?`, `!`, `#`, `\`, a capo, nemmeno fra
-   virgolette (test `concatenations_do_not_pass_behind_a_prefix`, `substitutions_do_not_pass`,
-   `redirections_do_not_pass`, `subshells_groups_globs_and_comments_do_not_pass`); niente assegnazioni in
-   testa (`FOO=1 git status`, `leading_assignments_do_not_pass`); confronto **a parole intere** dopo
-   aver tolto le virgolette (`Bash(git log:*)` non copre `git logx`, `prefix_holds_on_whole_words`);
-   una regola esatta copre solo quel comando (`an_exact_rule_covers_only_that_command`); dopo un
-   prefisso non sono coperte le opzioni che eseguono comandi o scrivono file (`--config`, `--exec`,
-   `--upload-pack`, `--output`, `--script-shell`, `--ext-diff`, `--textconv`, …,
-   `options_that_run_commands_are_not_covered_by_the_prefix`); una regola non valida non copre nulla
-   (`an_invalid_rule_covers_nothing`). Vale per «basta rimandare», per chiudere un riquadro di
-   rifiuto e per `allows_bash` (`allows_bash_segue_le_regole_rigorose`).
-2. **`:*` è un elenco di cose ammesse, non di divieti** (`issue_bash`). Swift accettava col prefisso
-   tutto ciò che non era vietato: alias (`cargo t:*`, `npm rum:*`), toolchain (`cargo +nightly:*`),
-   sottocomandi non elencati (`git rebase:*` con `--exec`, `npm init:*`, `brew ruby:*`, `gh ext:*`,
-   `docker container:*`), e proponeva `Bash(cargo test:*)`, `Bash(npm test:*)`, `Bash(swift build:*)`
-   (eseguono codice del progetto). Tauri, per i programmi con sottocomandi (`git`, `gh`, `npm`,
-   `pnpm`, `yarn`, `cargo`, `docker`, `docker-compose`, `brew`, `go`, `uv`, `pip`, `poetry`, `swift`,
-   `bun`, `deno`, `gem`, `bundle`, …), ammette `:*` **solo** per `git status` e `git blame`; tutto il
-   resto solo come comando esatto, con un messaggio che dice perché
-   (`prefixes_worth_full_bash_are_not_valid_rules`,
-   `project_build_and_test_only_as_exact_command`,
-   `build_and_test_proposals_are_exact_commands`, `narrow_rules_stay_valid`). Un
-   interprete (`python3`, `bash`, `node`, `deno`, `npx`, `pnpx`, …) con `:*` solo se dopo c'è il
-   percorso di uno script (`Bash(python3 scripts/x.py:*)`): `bash +x:*`, `deno eval:*`, `bun x:*`
-   no. Programmi di build (`make`, `gnumake`, `cmake`, `just`, `gradle`, `xcodebuild`, …) e programmi
-   che eseguono comandi con le loro opzioni (`rg --pre`, `fd -x`, `vim -c`, `sqlite3 .shell`, `lldb`,
-   `gdb`, `man -P`, `zip -TT`, `busybox`, `gsed`, `less`) solo come comando esatto; `corepack` come
-   `env`/`xargs` (mai). `sed`, `tee`, `ln`, `truncate`, `install` si aggiungono a quelli che modificano
-   (solo esatti).
-3. **Interpreti e lanciatori riconosciuti anche con la versione**: `python3.12`, `node20`, `pip3.11`
-   sono `python`, `node`, `pip` (Swift: solo per nome esatto, e `Bash(python3.12:*)` passava). Elenco
-   degli interpreti allargato (`pypy`, `julia`, `Rscript`, `irb`, `ts-node`, `tsx`, `powershell`, `mawk`…)
+1. **Coverage of a Bash command** (`bash_rule_covers`, interface only). Swift: `command == prefix ||
+   command.hasPrefix(prefix + " ")`, so `Bash(git status:*)` covered `git status && rm -rf ~`. Tauri:
+   the command must be **a single, simple one**: no `;`, `&`, `&&`, `|`, `||`, `$`, `$(`, backtick,
+   `<`, `>`, `(`, `)`, `{`, `}`, `[`, `]`, `*`, `?`, `!`, `#`, `\`, newline, not even inside quotes
+   (tests `concatenations_do_not_pass_behind_a_prefix`, `substitutions_do_not_pass`,
+   `redirections_do_not_pass`, `subshells_groups_globs_and_comments_do_not_pass`); no leading
+   assignments (`FOO=1 git status`, `leading_assignments_do_not_pass`); comparison **on whole words**
+   after removing the quotes (`Bash(git log:*)` does not cover `git logx`,
+   `prefix_holds_on_whole_words`); an exact rule covers only that command
+   (`an_exact_rule_covers_only_that_command`); after a prefix, options that run commands or write files
+   are not covered (`--config`, `--exec`, `--upload-pack`, `--output`, `--script-shell`, `--ext-diff`,
+   `--textconv`, …, `options_that_run_commands_are_not_covered_by_the_prefix`); an invalid rule covers
+   nothing (`an_invalid_rule_covers_nothing`). It holds for «no need to postpone», for closing a denial
+   box and for `allows_bash` (`allows_bash_segue_le_regole_rigorose`).
+2. **`:*` is a list of allowed things, not of bans** (`issue_bash`). Swift accepted with the prefix
+   everything that was not banned: aliases (`cargo t:*`, `npm rum:*`), toolchains (`cargo +nightly:*`),
+   unlisted subcommands (`git rebase:*` with `--exec`, `npm init:*`, `brew ruby:*`, `gh ext:*`,
+   `docker container:*`), and proposed `Bash(cargo test:*)`, `Bash(npm test:*)`, `Bash(swift build:*)`
+   (they run the project's code). Tauri, for programs with subcommands (`git`, `gh`, `npm`, `pnpm`,
+   `yarn`, `cargo`, `docker`, `docker-compose`, `brew`, `go`, `uv`, `pip`, `poetry`, `swift`, `bun`,
+   `deno`, `gem`, `bundle`, …), allows `:*` **only** for `git status` and `git blame`; everything else
+   only as an exact command, with a message saying why (`prefixes_worth_full_bash_are_not_valid_rules`,
+   `project_build_and_test_only_as_exact_command`, `build_and_test_proposals_are_exact_commands`,
+   `narrow_rules_stay_valid`). An interpreter (`python3`, `bash`, `node`, `deno`, `npx`, `pnpx`, …) with
+   `:*` only if a script path follows (`Bash(python3 scripts/x.py:*)`): `bash +x:*`, `deno eval:*`,
+   `bun x:*` no. Build programs (`make`, `gnumake`, `cmake`, `just`, `gradle`, `xcodebuild`, …) and
+   programs that run commands through their options (`rg --pre`, `fd -x`, `vim -c`, `sqlite3 .shell`,
+   `lldb`, `gdb`, `man -P`, `zip -TT`, `busybox`, `gsed`, `less`) only as an exact command; `corepack`
+   like `env`/`xargs` (never). `sed`, `tee`, `ln`, `truncate`, `install` join the ones that modify
+   (exact only).
+3. **Interpreters and launchers recognized with the version too**: `python3.12`, `node20`, `pip3.11`
+   are `python`, `node`, `pip` (Swift: only by exact name, and `Bash(python3.12:*)` passed). The list of
+   interpreters widened (`pypy`, `julia`, `Rscript`, `irb`, `ts-node`, `tsx`, `powershell`, `mawk`…)
    (`interpreters_and_launchers_recognized_with_the_version_too`,
-   `programs_that_edit_with_the_version`). Una regola che contiene un'opzione pericolosa non è
-   valida.
-4. **MCP confrontato esattamente server + strumento** (`mcp_rule_covers`). `mcp__srv__tool` copre solo
-   quello strumento; `mcp__srv` (o `mcp__srv__*`) copre gli strumenti `mcp__srv__x`, mai
-   `mcp__srv_bis__x` né `mcp__srv__altro__x`. Un nome con più di un `__` dopo il server è **ambiguo** e
-   non è una regola valida (né un server di cui proporre le impostazioni); con «tutti i server» i
-   server noti con nome ambiguo non si aggiungono a `--allowedTools` (`mcp_strumento_esatto`,
+   `programs_that_edit_with_the_version`). A rule containing a dangerous option is not valid.
+4. **MCP compared exactly server + tool** (`mcp_rule_covers`). `mcp__srv__tool` covers only that tool;
+   `mcp__srv` (or `mcp__srv__*`) covers the tools `mcp__srv__x`, never `mcp__srv_bis__x` nor
+   `mcp__srv__altro__x`. A name with more than one `__` after the server is **ambiguous** and is not a
+   valid rule (nor a server whose settings to propose); with «all servers» the known servers with an
+   ambiguous name are not added to `--allowedTools` (`mcp_strumento_esatto`,
    `mcp_server_copre_solo_i_suoi_strumenti`, `mcp_ambiguous_names_are_not_valid_rules`,
    `mcp_server_of_a_tool_only_if_not_ambiguous`, `mcp_all_does_not_include_ambiguous_known_servers`).
-5. **Server di plugin**: un `mcp__plugin_*` negato propone «carica le impostazioni del progetto» solo
-   se `.claude/settings.json` o `settings.local.json` **del progetto** abilitano almeno un plugin
-   (Swift: sempre, caricando hook e permessi del progetto senza motivo)
-   (`plugin_server_proposes_project_settings_only_if_they_enable_it`,
-   `disabled_plugins_do_not_count`). Le impostazioni dell'utente (`~/.claude`) non si leggono.
-6. **Regole già salvate da Swift che ora non sono valide** (es. `Bash(cargo test:*)`,
-   `Bash(python3.12:*)`, `mcp__a__b__c`) si scartano alla lettura, come Swift scarta quelle che per lui
-   non sono valide: alla prossima scrittura spariscono dal file
-   (`broad_rules_saved_by_swift_are_dropped_on_read`). Con l'app Swift corretta allo stesso
-   modo non c'è differenza.
-7. **Regole MCP ambigue per Claude Code non si passano**: `mcp__srv` (o `mcp__srv__*`) se fra i server
-   noti ce n'è uno chiamato `srv__qualcosa`, e `mcp__srv__x` se `srv__x` è un server noto: Claude Code
-   potrebbe leggerle come un altro server (`mcp_ambiguous_rules_with_known_servers_do_not_go_to_claude`).
-   Come Claude Code divida davvero i nomi con più `__` non l'ho verificato sulla CLI: la regola si
-   scarta per prudenza.
+5. **Plugin servers**: a denied `mcp__plugin_*` proposes «load the project's settings» only if the
+   **project's** `.claude/settings.json` or `settings.local.json` enable at least one plugin (Swift:
+   always, loading the project's hooks and permissions for no reason)
+   (`plugin_server_proposes_project_settings_only_if_they_enable_it`, `disabled_plugins_do_not_count`).
+   The user's settings (`~/.claude`) are not read.
+6. **Rules already saved by Swift that are now invalid** (e.g. `Bash(cargo test:*)`,
+   `Bash(python3.12:*)`, `mcp__a__b__c`) are dropped on read, as Swift drops the ones it considers
+   invalid: at the next write they disappear from the file
+   (`broad_rules_saved_by_swift_are_dropped_on_read`). With the Swift app fixed the same way there is no
+   difference.
+7. **MCP rules ambiguous for Claude Code are not passed**: `mcp__srv` (or `mcp__srv__*`) if among the
+   known servers there is one called `srv__something`, and `mcp__srv__x` if `srv__x` is a known server:
+   Claude Code might read them as another server
+   (`mcp_ambiguous_rules_with_known_servers_do_not_go_to_claude`). How Claude Code really splits names
+   with several `__` I have not verified on the CLI: the rule is dropped out of caution.
 
-## Attenzioni e «In esecuzione ora»
+## Attention and «Running now»
 
-- `hub.rs` è il punto d'incontro: le sorgenti (terminale, chat, Sessioni) chiamano `hub.terminal_waiting`,
-  `chat_failed`, `session_ready`, `started`/`ended`… e non sanno nulla di file o eventi. Il hub sa anche
-  che cosa è **a schermo** (`set_focus` dalla UI: terminale o chat correnti, solo con la finestra in
-  primo piano e visibile): un terminale che suona mentre lo guardi, o una chat che fallisce mentre è
-  aperta, non creano Attenzioni; tornare a schermo le risolve.
-- Terminale (testi come `TerminalStore` Swift): campanella → `terminalBell`, 8 s di silenzio di un
-  agente → `terminalSilence`; tornare all'output o chiudere risolve. Chat: errore del turno
-  (`chatFailed`, urgente) o permesso negato (`chatDenied`, «Claude non ha potuto usare Bash (…)»); un
-  nuovo turno risolve. Sessione: agente finito → `sessionReady` (azione Apri; Approva o Scarta
-  risolvono), fallito → `sessionFailed` (urgente, ultima riga d'errore).
-- «In esecuzione»: `RunningItem { id: "<kind>:<sourceId>", kind, sourceId, projectId, botId, title,
-  startedBy, startedAt }`, `startedBy` = `user | chat | terminal | schedule | bot | agent` (gli ultimi
-  per T5/T7). Ferma chiama lo stop della sorgente (Stop del turno, chiusura del terminale, Ferma
-  l'agente della Sessione); la voce sparisce quando il processo finisce davvero.
-- Il badge della barra 1 conta solo ciò che **disturba**: aperte e non `info` (con T5 anche i bot in
-  riepilogo o silenziati andranno fra «Non disturbano»).
+- `hub.rs` is the meeting point: the sources (terminal, chat, Sessions) call `hub.terminal_waiting`,
+  `chat_failed`, `session_ready`, `started`/`ended`… and know nothing of files or events. The hub also
+  knows what is **on screen** (`set_focus` from the UI: current terminal or chat, only with the window
+  in the foreground and visible): a terminal that rings while you watch it, or a chat that fails while
+  it is open, create no Attention; coming back on screen resolves them.
+- Terminal (texts as in Swift's `TerminalStore`): bell → `terminalBell`, 8 s of silence of an agent →
+  `terminalSilence`; going back to the output or closing resolves. Chat: turn error (`chatFailed`,
+  urgent) or permission denied (`chatDenied`, «Claude could not use Bash (…)»); a new turn resolves.
+  Session: agent finished → `sessionReady` (action Open; Approve or Discard resolve), failed →
+  `sessionFailed` (urgent, last error line).
+- «Running»: `RunningItem { id: "<kind>:<sourceId>", kind, sourceId, projectId, botId, title,
+  startedBy, startedAt }`, `startedBy` = `user | chat | terminal | schedule | bot | agent` (the last
+  ones for T5/T7). Stop calls the source's stop (the turn's Stop, closing the terminal, stopping the
+  Session's agent); the item disappears when the process really ends.
+- The bar-1 badge counts only what **disturbs**: open and not `info` (with T5 the bots in digest or
+  silenced go among «Not disturbing» too).
 
-### Provare chat e terminale a mano (T10a)
+### Try chat and terminal by hand (T10a)
 
-Col Claude finto, dati e HOME in `/tmp` (il finto in modalità interattiva fa da TUI: prompt, eco delle
-righe, `/exit`, `/crash`, `/permesso`; gli hook di `--settings` li lancia davvero):
+With the fake Claude, data and HOME in `/tmp` (the fake in interactive mode acts as a TUI: prompt, echo
+of the lines, `/exit`, `/crash`, `/permesso`; it really runs the hooks of `--settings`):
 
 ```sh
 R=/tmp/cortex-tauri-t10a-repo; rm -rf $R && mkdir -p $R && git -C $R init -q && echo ciao > $R/README.md \
@@ -1119,65 +1156,65 @@ HOME=/tmp/cortex-tauri-t10a-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
   CORTEX_DATA_DIR=/tmp/cortex-tauri-t10a-prova src-tauri/target/debug/cortex-tauri
 ```
 
-Aggiungi il progetto `/tmp/cortex-tauri-t10a-repo`. Prove: una chat, «ciao», poi **Continua nel
-terminale** (piè o menu della chat): tab Terminale, nel log del finto `--resume <id>` e
-`--permission-mode`; in Chat il riquadro «Aperta nel terminale» col compositore spento, in barra 2 l'icona
-del terminale accanto alla chat. Scrivi una riga nel terminale, poi **Torna alla chat**: il segnaposto
-«Nel terminale · hh:mm–hh:mm» e i due messaggi catturati; il turno dopo ha `-p --resume <stesso id>`.
-**+ Nuovo terminale › Claude Code**, una riga: in barra 2 › Chat nasce una chat con quel titolo.
-**Pausa**: Impostazioni › Terminale › «Pausa degli agenti fermi» a 5 min, un terminale Claude con una riga
-e un altro tab a schermo: dopo 5 min «In pausa · inattivo» in barra 2 › Agenti › Terminali, con Riapri.
-**Tetto**: «Agenti vivi al massimo» a 1, due terminali Claude: il primo va in pausa dopo 60 s di silenzio,
-altrimenti `agentLimit`. **Cartella occupata**: chat in Modifica con un turno lungo
-(`[scenario:slow]` nel prompt), intanto + Nuovo terminale › Claude Code: la conferma propone per prima
-la nuova Sessione. In «In corso» la riga «Agenti vivi: n di m».
+Add the project `/tmp/cortex-tauri-t10a-repo`. Checks: a chat, «hello», then **Continue in terminal**
+(footer or chat menu): Terminal tab, in the fake's log `--resume <id>` and `--permission-mode`; in Chat
+the «Open in the terminal» box with the composer off, in bar 2 the terminal icon next to the chat. Type
+a line in the terminal, then **Back to chat**: the placeholder «In the terminal · hh:mm–hh:mm» and the
+two captured messages; the next turn has `-p --resume <same id>`. **+ New terminal › Claude Code**, one
+line: in bar 2 › Chat a chat with that title is born. **Pause**: Settings › Terminal › «Pause idle
+agents» at 5 min, a Claude terminal with one line and another tab on screen: after 5 min «Paused ·
+idle» in bar 2 › Agents › Terminals, with Reopen. **Limit**: «Live agents at most» at 1, two Claude
+terminals: the first pauses after 60 s of silence, otherwise `agentLimit`. **Busy folder**: a chat in
+Edit with a long turn (`[scenario:slow]` in the prompt), meanwhile + New terminal › Claude Code: the
+confirmation proposes the new Session first. In «Running» the line «Live agents: n of m».
 
-## Chat e terminale (T10a)
+## Chat and terminal (T10a)
 
-- **Sessione di Claude con un proprietario.** `claude_session/owner.rs`: registro in memoria, chiave il
-  session-id in minuscolo. Un turno di chat prende la sessione quando parte (la guardia vive col turno),
-  un terminale Claude quando parte il PTY (la guardia vive nel runtime e cade quando `waitid` vede
-  l'uscita: fine, `/exit`, crash, SIGKILL). Chi trova la sessione presa riceve `sessionBusy` col
-  proprietario («Turno in corso: aspetta che finisca o Ferma.» / «La sessione di Claude è già aperta nel
-  terminale «…»»). Cambio di proprietario: evento `session-owner-changed { claudeSessionId, owner }`.
-- **Coordinatore** `chat_terminal.rs` (`ChatTerminals`): «Continua nel terminale» (riusa il terminale
-  legato fermo, altrimenti ne apre uno nuovo con `chatID`), «Torna alla chat» (chiusura gentile come T2,
-  poi attesa che proprietario e tratto siano liberi, al massimo 5 s), tratti aperti e chiusi, turni
-  catturati, chat nata da un terminale da zero (`claude_session_used` → `Conversation` con lo stesso
-  `claudeSessionID` e `sessionStarted`). I record `ContinueLatest` (senza id) non si legano.
-- **Hook** (`claude_session/hooks.rs`): un terminale Claude con un session-id parte con
-  `--settings <data>/hooks/<TERMINALID>.json`. Il file dichiara `UserPromptSubmit`, `Stop`,
-  `Notification` con matcher `idle_prompt` e con `permission_prompt`; ogni comando è
-  `'<data>/hooks/cortex-hook' <tipo> '<data>/terminal-turns/<TERMINALID>.jsonl'` (quotato: la cartella
-  dati può avere spazi), timeout 10 s. Il file è costruito come un oggetto JSON da `settings_value`:
-  **T10b ci aggiunge `theme`** (`ClaudeSettings`, `write_claude_settings`) senza toccare gli hook. A tratto chiuso
-  Cortex legge i turni (testo tuo e `last_assistant_message`, non strumenti né permessi), li accoda alla
-  chat con `via: "terminal"` e toglie i due file del terminale. Il segnaposto del tratto resta e dice
-  «testo dei turni, non i passaggi»; senza turni (hook spenti, `cortex-hook` che fallisce) dice che i
-  turni si vedono riaprendo il terminale.
-- **`cortex-hook`: uno script `sh` dentro il binario** (`hooks::SCRIPT`), scritto (0755, scrittura
-  atomica) in `<data>/hooks/cortex-hook` al primo terminale Claude e riscritto solo se diverso. Perché
-  non un secondo binario Rust: un eseguibile in più nel bundle va firmato, cercato nelle risorse (che in
-  `tauri build --no-bundle` e in `cargo test` non ci sono) e tenuto allineato alla versione dell'app;
-  lo script ha un solo sorgente, c'è in ogni build, e non fa niente che serva Rust (accoda una riga
-  JSON con `printf`, `tr`, `sed`, `date`). Niente rete, ed **esce sempre con 0** anche senza argomenti,
-  con stdin rotto o con il file impossibile da scrivere (test `cortex_hook_script_always_exits_zero`).
-- **Pausa** (`terminal/store.rs`, `idle_tick`): un timer solo (thread `cortex-idle`, `recv_timeout`),
-  svegliato da nuovi agenti, impostazioni e fuoco. Claude con hook: il conto parte dall'ultimo `Stop` /
-  `idle_prompt` / `permission_prompt` (o dall'ultimo input, se dopo); tra `UserPromptSubmit` e `Stop`
-  non va mai in pausa. Senza hook: dall'ultimo byte in uscita o input. «A schermo» è il `Focus` di T3
-  (tab visibile in una finestra a fuoco): quello non va in pausa. La pausa è la chiusura di «Torna alla
-  chat», con `stopReason` sul record; un'Attenzione aperta resta, col testo «Messo in pausa mentre
-  aspettava te · Riapri…» (e che una richiesta di permesso può essersi persa).
-- **Tetto** (`make_room`, prima di prendere lock e sessione): conta i terminali agente vivi (Claude,
-  Codex, Qwen, Grok, Gemini, personalizzato), sceglie il più fermo fra i non visibili, senza output da
-  60 s e non al lavoro secondo gli hook. Evento `agent-paused` per l'avviso nel riquadro.
-- **Passo zero commutabile in un punto**: `src-tauri/src/claude_session/compat.rs` (costanti; i test
-  passano un `Compat` diverso in `TerminalConfig`). Vedi sotto.
+- **A Claude session with an owner.** `claude_session/owner.rs`: an in-memory registry, keyed by the
+  lowercase session-id. A chat turn takes the session when it starts (the guard lives with the turn), a
+  Claude terminal when the PTY starts (the guard lives in the runtime and drops when `waitid` sees the
+  exit: end, `/exit`, crash, SIGKILL). Whoever finds the session taken gets `sessionBusy` with the
+  owner («Turn running: wait for it to finish or Stop.» / «The Claude session is already open in the
+  terminal "…"»). Owner change: event `session-owner-changed { claudeSessionId, owner }`.
+- **Coordinator** `chat_terminal.rs` (`ChatTerminals`): «Continue in terminal» (reuses the stopped
+  linked terminal, otherwise opens a new one with `chatID`), «Back to chat» (gentle close as in T2, then
+  a wait until owner and span are free, at most 5 s), open and closed spans, captured turns, chat born
+  from a terminal opened from scratch (`claude_session_used` → a `Conversation` with the same
+  `claudeSessionID` and `sessionStarted`). `ContinueLatest` records (without an id) are not linked.
+- **Hooks** (`claude_session/hooks.rs`): a Claude terminal with a session-id starts with
+  `--settings <data>/hooks/<TERMINALID>.json`. The file declares `UserPromptSubmit`, `Stop`,
+  `Notification` with the `idle_prompt` matcher and with `permission_prompt`; every command is
+  `'<data>/hooks/cortex-hook' <kind> '<data>/terminal-turns/<TERMINALID>.jsonl'` (quoted: the data
+  folder may have spaces), timeout 10 s. The file is built as a JSON object by `settings_value`:
+  **T10b adds `theme` to it** (`ClaudeSettings`, `write_claude_settings`) without touching the hooks.
+  When the span closes Cortex reads the turns (your text and `last_assistant_message`, not tools nor
+  permissions), appends them to the chat with `via: "terminal"` and removes the terminal's two files.
+  The span's placeholder stays and says «text of the turns, not the steps»; without turns (hooks off,
+  `cortex-hook` failing) it says the turns can be seen by reopening the terminal.
+- **`cortex-hook`: an `sh` script inside the binary** (`hooks::SCRIPT`), written (0755, atomic write)
+  to `<data>/hooks/cortex-hook` at the first Claude terminal and rewritten only if different. Why not a
+  second Rust binary: one more executable in the bundle must be signed, looked up in the resources
+  (which do not exist in `tauri build --no-bundle` and in `cargo test`) and kept in line with the app's
+  version; the script has a single source, is in every build, and does nothing that needs Rust (it
+  appends a JSON line with `printf`, `tr`, `sed`, `date`). No network, and it **always exits with 0**
+  even without arguments, with a broken stdin or with a file it cannot write (test
+  `cortex_hook_script_always_exits_zero`).
+- **Pause** (`terminal/store.rs`, `idle_tick`): a single timer (thread `cortex-idle`, `recv_timeout`),
+  woken by new agents, settings and focus. Claude with hooks: the count starts from the last `Stop` /
+  `idle_prompt` / `permission_prompt` (or from the last input, if later); between `UserPromptSubmit`
+  and `Stop` it never pauses. Without hooks: from the last output byte or input. «On screen» is T3's
+  `Focus` (the visible tab in a focused window): that one does not pause. The pause is the close of
+  «Back to chat», with `stopReason` on the record; an open Attention stays, with the text «Paused while
+  it was waiting for you · Reopen…» (and that a permission request may have been lost).
+- **Limit** (`make_room`, before taking lock and session): counts the live agent terminals (Claude,
+  Codex, Qwen, Grok, Gemini, custom), picks the most idle among the non-visible ones, without output for
+  60 s and not working according to the hooks. Event `agent-paused` for the notice in the pane.
+- **Step zero switchable in one place**: `src-tauri/src/claude_session/compat.rs` (constants; the tests
+  pass a different `Compat` in `TerminalConfig`). See below.
 
-### Provare tema e segni a mano (T10b)
+### Try theme and marks by hand (T10b)
 
-Shell con un `HOME` finto (il tuo `.zshrc` non si legge, e nessun file vero si tocca):
+A shell with a fake `HOME` (your `.zshrc` is not read, and no real file is touched):
 
 ```sh
 mkdir -p /tmp/cortex-tauri-t10b-prova/home /tmp/cortex-tauri-t10b-prova/progetti/alfa
@@ -1188,61 +1225,61 @@ HOME=/tmp/cortex-tauri-t10b-prova/home SHELL=/bin/zsh CORTEX_AGENTS_PATH=/usr/bi
   CORTEX_DATA_DIR=/tmp/cortex-tauri-t10b-prova/dati src-tauri/target/debug/cortex-tauri
 ```
 
-Aggiungi il progetto `/tmp/cortex-tauri-t10b-prova/progetti/alfa`. **+ Nuovo terminale › Shell**:
-`echo $CORTEX_PROVA_ZSHRC` stampa `1` (il tuo `.zshrc` è caricato), ogni comando ha una barretta
-d'accento a sinistra, `false` la ha rossa; i link (`echo https://example.com`) hanno il colore
-dell'accento. **⌘↑/⌘↓** saltano fra i comandi; **⌘F** con «Solo i miei» cerca solo nelle righe segnate.
-Cambia tema e variante (Impostazioni › Aspetto, o il tema del progetto in barra 2): sfondo, cursore,
-selezione, barra di scorrimento e 16 colori cambiano subito (`printf '\e[31mrosso \e[32mverde
-\e[34mblu\e[0m\n'`). Impostazioni › Terminale › **Colori**: «Classici» = xterm puro, con l'anteprima;
-«Segni sulle righe tue» spento vale per le shell nuove. **+ Nuovo terminale › Claude Code** (il finto):
-ogni riga scritta torna come `❯ <riga>` con la barretta; nel log `$FAKE_CLAUDE_LOG.settings` c'è
-`"theme": "light-ansi"` o `"dark-ansi"` secondo la variante, e nessun `theme` con «Claude usa i colori
-del tema» spento. Con `FAKE_CLAUDE_NO_ECHO=1` le righe `❯` non arrivano e il ripiego si spegne dopo il
-primo invio. Alla fine `ls -lA /tmp/cortex-tauri-t10b-prova/home`: solo il `.zshrc` (più l'eventuale
-`.zsh_history`, che scrive `/etc/zshrc` di macOS uscendo, non Cortex).
+Add the project `/tmp/cortex-tauri-t10b-prova/progetti/alfa`. **+ New terminal › Shell**:
+`echo $CORTEX_PROVA_ZSHRC` prints `1` (your `.zshrc` is loaded), every command has an accent bar on the
+left, `false` has a red one; links (`echo https://example.com`) have the accent color. **⌘↑/⌘↓** jump
+between the commands; **⌘F** with «Only mine» searches only in the marked lines. Change theme and
+variant (Settings › Appearance, or the project's theme in bar 2): background, cursor, selection,
+scrollbar and the 16 colors change at once (`printf '\e[31mrosso \e[32mverde \e[34mblu\e[0m\n'`).
+Settings › Terminal › **Colors**: «Classic» = pure xterm, with the preview; «Marks on your lines» off
+applies to new shells. **+ New terminal › Claude Code** (the fake): every line typed comes back as
+`❯ <line>` with the bar; in the log `$FAKE_CLAUDE_LOG.settings` there is `"theme": "light-ansi"` or
+`"dark-ansi"` according to the variant, and no `theme` with «Claude uses the theme colors» off. With
+`FAKE_CLAUDE_NO_ECHO=1` the `❯` lines do not arrive and the fallback switches itself off after the first
+send. At the end `ls -lA /tmp/cortex-tauri-t10b-prova/home`: only the `.zshrc` (plus possibly
+`.zsh_history`, written by macOS's `/etc/zshrc` on exit, not by Cortex).
 
-## Terminale: tema e segni (T10b)
+## Terminal: theme and marks (T10b)
 
-- **Palette** (`src/terminal/palette.ts`): per ogni look (Cortex, TeamSystem, SacredSpace) e variante
-  una base dai colori di `themes.css` (rosso = errore, verde = successo, magenta = accento, grigi =
-  inchiostri secondari; giallo, blu e ciano scelti sulla stessa tavolozza); `ansiFromBase` ne ricava i
-  16 colori (i bright: più chiari sui temi scuri, più scuri sui chiari) e alza il contrasto fino a 4,5
-  sullo sfondo (`ensureContrast`), tranne il nero o il bianco che coincide con lo sfondo. Un tema
-  personalizzato usa i suoi colori (accento, superfici, inchiostro, successo, errore) e, per chiave, la
-  sua mappa `terminal` (16 nomi di xterm: `black` … `brightWhite`, `"#RRGGBB"` o `{light, dark}`):
-  vince sempre sulla corrispondenza. `themes.rs` la valida dopo i controlli di Swift (Swift la ignora).
-  `xtermThemeOf` aggiunge cursore, selezione (accento al 30%), barra di scorrimento e righello. Il tema
-  si legge dagli attributi `data-look`, `data-mode`, `data-theme` più vicini al terminale, quindi segue
-  il tema del **progetto**, e si riapplica a ogni cambio. «Classici» = `CLASSIC_ANSI` (xterm) e
-  `minimumContrastRatio` 1.
-- **Tema di Claude** (`claude_session/theme.rs`): il frontend dice a Rust la variante effettiva, l'accento
-  e lo sfondo (`set_terminal_appearance`, a ogni cambio di tema); un terminale Claude nuovo con
-  l'interruttore acceso riceve `theme` nel file `--settings` (`hooks::ClaudeSettings`), lo stesso degli
-  hook. Senza hook (punto 1 a `false` o Claude senza session-id) il file ha il solo `theme`. Shell e altri
-  agenti non ricevono mai `--settings`. Il tema vale per i terminali che partono dopo: uno già aperto
-  tiene quello con cui è nato.
-- **Integrazione della shell** (`terminal/shell_integration.rs`): solo per il programma Shell e con
-  «Segni sulle righe tue» acceso. Gli script sono costanti nel binario, scritti in
-  `<data>/shell-integration/` (riscritti solo se cambiano). zsh: `ZDOTDIR` puntata lì; il nostro
-  `.zshenv` rimette la tua `ZDOTDIR` (o la toglie), carica il tuo `.zshenv`, e i nostri `precmd` /
-  `preexec` si aggiungono al primo prompt, dopo `.zprofile`, `.zshrc` e `.zlogin`, senza togliere i
-  tuoi. bash: `--init-file` con uno script che fa ciò che fa il login e poi aggiunge `PROMPT_COMMAND` e
-  una trap `DEBUG` (se ne hai già una, niente segni). fish: `-l --init-command`. Altre shell: niente.
-- **Segni** (`src/terminal/marks.ts`): xterm riceve OSC 133 `A`/`B` (prompt), `C` (comando partito: il
-  segno si mette sulla riga del prompt), `D;n` (n ≠ 0: rosso). Una decorazione per segno (classe
-  `cortex-mark`, barretta in `index.css`) e un segno nel righello. Per Claude, senza OSC 133: le righe
-  che cominciano con `❯ ` fuori dal riquadro d'input (fra due righe `─`). Il ripiego si spegne da solo
-  (`promptSubmitted`, evento `terminal-activity` dall'hook `UserPromptSubmit`): se 600 ms dopo un tuo
-  invio non è arrivata nessuna riga `❯ ` nuova, quel terminale non le scrive e non si cercano più.
-  ⌘↑/⌘↓: il segno prima o dopo la riga in cima alla vista, portato in alto. «Solo i miei» nella barra
-  di ricerca: cerca il testo solo sulle righe segnate (dalla vista corrente in giù o in su).
-- **Bordo**: il terminale sta in un riquadro col raggio del tema e un margine sullo sfondo del terminale,
-  invece di toccare i bordi.
+- **Palette** (`src/terminal/palette.ts`): for every look (Cortex, TeamSystem, SacredSpace) and variant
+  a base from the colors of `themes.css` (red = error, green = success, magenta = accent, grays =
+  secondary inks; yellow, blue and cyan chosen on the same palette); `ansiFromBase` derives the 16
+  colors from it (the bright ones: lighter on dark themes, darker on light ones) and raises the contrast
+  up to 4.5 on the background (`ensureContrast`), except the black or white that equals the background.
+  A custom theme uses its own colors (accent, surfaces, ink, success, error) and, per key, its `terminal`
+  map (16 xterm names: `black` … `brightWhite`, `"#RRGGBB"` or `{light, dark}`): it always wins over the
+  mapping. `themes.rs` validates it after Swift's checks (Swift ignores it). `xtermThemeOf` adds cursor,
+  selection (accent at 30%), scrollbar and ruler. The theme is read from the `data-look`, `data-mode`,
+  `data-theme` attributes closest to the terminal, so it follows the **project's** theme, and is applied
+  again at every change. «Classic» = `CLASSIC_ANSI` (xterm) and `minimumContrastRatio` 1.
+- **Claude's theme** (`claude_session/theme.rs`): the frontend tells Rust the effective variant, the
+  accent and the background (`set_terminal_appearance`, at every theme change); a new Claude terminal
+  with the switch on gets `theme` in the `--settings` file (`hooks::ClaudeSettings`), the same as the
+  hooks. Without hooks (point 1 at `false` or Claude without a session-id) the file has only `theme`.
+  Shells and other agents never get `--settings`. The theme applies to terminals that start afterwards:
+  one already open keeps the one it was born with.
+- **Shell integration** (`terminal/shell_integration.rs`): only for the Shell program and with «Marks
+  on your lines» on. The scripts are constants in the binary, written to `<data>/shell-integration/`
+  (rewritten only if they change). zsh: `ZDOTDIR` pointed there; our `.zshenv` puts your `ZDOTDIR` back
+  (or removes it), loads your `.zshenv`, and our `precmd` / `preexec` are added at the first prompt,
+  after `.zprofile`, `.zshrc` and `.zlogin`, without removing yours. bash: `--init-file` with a script
+  that does what the login does and then adds `PROMPT_COMMAND` and a `DEBUG` trap (if you already have
+  one, no marks). fish: `-l --init-command`. Other shells: nothing.
+- **Marks** (`src/terminal/marks.ts`): xterm gets OSC 133 `A`/`B` (prompt), `C` (command started: the
+  mark goes on the prompt's line), `D;n` (n ≠ 0: red). One decoration per mark (class `cortex-mark`, the
+  bar in `index.css`) and a mark in the ruler. For Claude, without OSC 133: the lines starting with
+  `❯ ` outside the input box (between two `─` lines). The fallback switches itself off
+  (`promptSubmitted`, a `terminal-activity` event from the `UserPromptSubmit` hook): if 600 ms after a
+  send of yours no new `❯ ` line arrived, that terminal does not write them and they are no longer
+  looked for. ⌘↑/⌘↓: the mark before or after the line at the top of the view, brought to the top.
+  «Only mine» in the search bar: searches the text only on the marked lines (from the current view down
+  or up).
+- **Border**: the terminal sits in a box with the theme's radius and a margin on the terminal's
+  background, instead of touching the edges.
 
-### Provare la ripresa a mano (T11)
+### Try the restore by hand (T11)
 
-Dati isolati in `/tmp` (mai la cartella vera), shell `/bin/sh`, Claude finto:
+Isolated data in `/tmp` (never the real folder), shell `/bin/sh`, fake Claude:
 
 ```sh
 P=/tmp/cortex-tauri-t11-prova
@@ -1254,18 +1291,33 @@ run() { HOME=$P/home SHELL=/bin/sh CORTEX_AGENTS_PATH=/usr/bin:/bin \
 run
 ```
 
-Aggiungi i due progetti. In **alfa**: tab Terminale, + Nuovo terminale › Shell (lascialo vivo) e un
-secondo › Claude Code; scegli la shell. In **beta**: tab File, apri `note.md`; barra 2 › File. Sposta e
-ridimensiona la finestra. Passa da alfa a beta e indietro: ognuno ha il suo posto. Esci (⌘Q) e rilancia
-`run`: la finestra si apre già lì, sei su beta con `note.md` aperto, alfa ha il tab Terminale con i due
-terminali «In pausa · riavvio» e **nessun processo** (`pgrep -fl $P` non mostra né `sh` né il finto).
-`cat $P/dati/tauri-state.json` mostra il posto di ciascuno e `liveTerminals`. Poi Impostazioni ›
-Terminale › «Riapri i terminali che erano vivi», esci e rilancia: aprendo alfa ripartono entrambi (con
-il tetto a 1, Impostazioni › Terminale › «Agenti vivi al massimo», parte solo il più recente fra gli
-agenti; nel log del finto `--resume <id>`). Ricadute: a Cortex chiuso cancella `note.md`, rilancia: tab
-File, l'albero e la riga ««note.md» non c'è più». Massimizza (doppio clic sulla barra), esci, rilancia:
-si riapre massimizzata. La cartella in `/tmp` fa vedere il banner giallo (chiudibile) e la riga in
-Impostazioni › Dati, con «Mostra nel Finder». Alla fine `rm -rf $P`.
+Add the two projects. In **alfa**: Terminal tab, + New terminal › Shell (leave it alive) and a second
+one › Claude Code; pick the shell. In **beta**: Files tab, open `note.md`; bar 2 › Files. Move and
+resize the window. Switch from alfa to beta and back: each has its own place. Quit (⌘Q) and run `run`
+again: the window opens already there, you are on beta with `note.md` open, alfa has the Terminal tab
+with the two terminals «Paused · restart» and **no process** (`pgrep -fl $P` shows neither `sh` nor the
+fake). `cat $P/dati/tauri-state.json` shows each one's place and `liveTerminals`. Then Settings ›
+Terminal › «Reopen the terminals that were live», quit and run again: opening alfa both restart (with
+the limit at 1, Settings › Terminal › «Live agents at most», only the most recent among the agents
+starts; in the fake's log `--resume <id>`). Fallbacks: with Cortex closed delete `note.md`, run again:
+Files tab, the tree and the line «"note.md" is gone». Maximize (double click on the title bar), quit,
+run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
+Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
+
+### Try T13c by hand
+
+Nothing to click: T13c changes only docs and the check. Check the docs and the check itself:
+
+```sh
+scripts/check-english.sh --docs     # check-english: ok, N files, no Italian in comments, names or script messages
+scripts/check-english.sh --docs --count   # on failure: findings per file
+T=/tmp/cortex-tauri-t13c-try; rm -rf $T; mkdir -p $T/tauri/scripts $T/docs
+cp scripts/check-english.mjs $T/tauri/scripts/
+printf '# Doc\n\nLa cartella dei dati.\n' > $T/docs/a.md
+printf '# Doc\n\nFrancesco: «tutto in inglese» (“everything in English”). See [b](b.md) and `passaggio-dati.sh --esegui`.\n' > $T/docs/b.md
+node $T/tauri/scripts/check-english.mjs --docs   # exit 1: ../docs/a.md:3 word `cartella`; b.md passes (translated quote, link, code span)
+rm -rf $T
+```
 
 ### Try T13b by hand
 
@@ -1278,7 +1330,7 @@ T=/tmp/cortex-tauri-t13b-try; rm -rf $T; mkdir -p $T/scripts $T/src
 cp scripts/check-english.mjs $T/scripts/
 echo '// Salva la chat sul disco.' > $T/src/a.ts
 echo '// Writes `registro/<date>.md` via --esegui.' > $T/src/b.ts
-node $T/scripts/check-english.mjs   # exit 1: src/a.ts:1 word «salva»; b.ts passes (backticks, --flag)
+node $T/scripts/check-english.mjs   # exit 1: src/a.ts:1 word `salva`; b.ts passes (backticks, --flag)
 rm -rf $T
 ```
 
@@ -1305,7 +1357,6 @@ Marketplace, New session (the folder is not a git repository: the page says so i
 Attention, Running, All bots, New bot (templates Tester, Reviewer, Documentarian, Blank), every
 Settings tab. Old Italian data (chat titles, messages, notary entries of old runs) is shown as it is;
 the interface around it is English. At the end `rm -rf $P`.
-
 ### Try T12 by hand
 
 Isolated data in `/tmp` (never the real folder), fake Claude, a git repo in `/tmp`:
@@ -1370,60 +1421,62 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   Session: same project + same full prompt + same agent (default `claude`); for other tools the action
   text, as before. Approve/Reject keep recording the decision under the lock before acting.
 
-## Riparti da dove eri (T11)
 
-- **File**: `<data>/tauri-state.json` (`src-tauri/src/app_state.rs`), chiavi `version` (1), `window`
-  (`x`, `y`, `width`, `height` in punti, `maximized`, `fullscreen`), `location` (`kind` più `id` per
-  progetto e bot), `projects` e `bots` (per UUID: `pane`, `sidebarTab`, `chatID`, `terminalID`,
-  `sessionID`, `file`, `sideFile`, `liveTerminals`; le chiavi vuote non si scrivono). Campione completo in
-  `ipc-samples/app-state.json`. Lettura indulgente campo per campo: una chiave sconosciuta o un valore
-  sbagliato si scarta da solo, il resto regge; un file che non si legge (JSON rotto, versione più nuova)
-  va in `tauri-state.json.illeggibile-<data>` e si parte dai predefiniti, con un avviso. `file` e
-  `sideFile` solo relativi alla cartella del progetto (niente assoluti, `..`, `~`). Le voci di progetti e
-  bot che non ci sono più si tolgono alla scrittura successiva (non se `projects.json` è illeggibile:
-  meglio tenerle che perderle). In sola lettura lo stato resta in memoria.
-- **Scritture**: un thread `cortex-stato` le accorpa, 500 ms dopo l'ultimo cambio (`STATE_DEBOUNCE`),
-  più una alla chiusura (`RunEvent::Exit`), atomiche (`json_io::write_json_atomic`). La vista manda solo
-  i luoghi cambiati (`update_state`, confronto per riferimento sugli store, niente polling); `liveTerminals`
-  li scrive solo Rust.
-- **Migrazione**: senza `tauri-state.json` la `location` viene da `lastLocation` di `tauri-settings.json`;
-  il primo salvataggio scrive lo stato e non tocca `tauri-settings.json`. `select` non scrive più
-  `lastLocation`.
-- **Ripresa** (`src/state/resume.ts`): all'avvio lo stato semina gli store (tab, terminale, Sessione,
-  tab della barra 2, chat da riaprire). La prima volta che apri un luogo se ne verificano i riferimenti
-  (`file_status` per i file, `list_sessions` per la Sessione, l'indice delle chat, l'elenco dei terminali)
-  e si scende di livello come da tabella della spec, con al massimo una riga richiudibile
-  (`RestoreNotice`) sotto i tab. Un luogo mai aperto in questa apertura resta su disco com'era.
-- **Terminali**: all'uscita (`RunEvent::Exit`), **prima** di qualunque segnale, Rust segna ogni terminale
-  vivo `stopReason: restart` (record salvato), mette gli id in `liveTerminals` del suo progetto (shell e
-  agenti) e scrive lo stato; poi chiude i processi come prima. Al riavvio quei terminali sono «In pausa
-  · riavvio» e **nessuno riparte**: Rust non avvia PTY all'avvio. Con l'interruttore
-  (`reopenLiveTerminals` in `terminal-settings.json`) acceso, aprendo il progetto la vista chiede
-  `take_live_terminals`: Rust sceglie (non vivi, più recenti prima, agenti fino a `maxLiveAgents` meno i
-  vivi, shell sempre) e li toglie dall'elenco; la vista li riapre con `reopen_terminal` (Claude con
-  `--resume <id>`, come Riapri di T10a), ognuno col suo canale. Spento: `take_live_terminals` risponde
-  vuoto e `liveTerminals` resta per la volta che lo accendi.
-- **Finestra** (`src-tauri/src/window_geometry.rs`): in `setup`, prima di `WebviewWindowBuilder`, Rust
-  legge `window` e gli schermi (`available_monitors`, `primary_monitor`, `work_area`, in punti con
-  `scale_factor`). Visibile se una striscia della barra del titolo (30 pt) tocca uno schermo per almeno
-  100×20 pt; altrimenti centrata sul principale e ridotta all'area utile (minimo 900×600). Massimizzata e
-  schermo intero si passano al builder; la misura «normale» resta quella di prima. Si salva su `Moved`,
-  `Resized`, `CloseRequested` e all'uscita. **Nessun plugin** (`tauri-plugin-window-state` non serve:
-  bastano le API di Tauri).
-- **Cartella temporanea** (`data_dir::is_temporary`): `/tmp`, `/private/tmp`, `$TMPDIR` e le loro forme
-  canoniche. `BootInfo.tempDataDir`; banner `TempDataBanner` (nascosto con `CORTEX_SMOKE`) e riga gialla in
-  Impostazioni › Dati, accanto al percorso e a «Mostra nel Finder» (`reveal_data_dir`, `open -R`).
-- **IPC**: `load_state` → `AppStateFile`; `update_state(patch)` con `{location?, places}` (chiavi
-  `<UUID>` o `bot:<UUID>`; `null`/assente = «niente»); `take_live_terminals(projectId)` → id;
-  `reveal_data_dir`. `BootInfo` porta `state`, `stateWarning`, `tempDataDir`. Campioni:
+## Pick up where you left off (T11)
+
+- **File**: `<data>/tauri-state.json` (`src-tauri/src/app_state.rs`), keys `version` (1), `window`
+  (`x`, `y`, `width`, `height` in points, `maximized`, `fullscreen`), `location` (`kind` plus `id` for
+  project and bot), `projects` and `bots` (per UUID: `pane`, `sidebarTab`, `chatID`, `terminalID`,
+  `sessionID`, `file`, `sideFile`, `liveTerminals`; empty keys are not written). A complete sample in
+  `ipc-samples/app-state.json`. Lenient reading field by field: an unknown key or a wrong value is
+  dropped by itself, the rest holds; a file that cannot be read (broken JSON, newer version) goes to
+  `tauri-state.json.illeggibile-<date>` and it starts from the defaults, with a warning. `file` and
+  `sideFile` only relative to the project's folder (no absolute paths, `..`, `~`). Entries of projects
+  and bots that no longer exist are removed at the next write (not if `projects.json` is unreadable:
+  better to keep them than to lose them). When read-only the state stays in memory.
+- **Writes**: a `cortex-stato` thread batches them, 500 ms after the last change (`STATE_DEBOUNCE`),
+  plus one on close (`RunEvent::Exit`), atomic (`json_io::write_json_atomic`). The view sends only the
+  places that changed (`update_state`, comparison by reference on the stores, no polling);
+  `liveTerminals` is written only by Rust.
+- **Migration**: without `tauri-state.json` the `location` comes from `lastLocation` of
+  `tauri-settings.json`; the first save writes the state and does not touch `tauri-settings.json`.
+  `select` no longer writes `lastLocation`.
+- **Restore** (`src/state/resume.ts`): at startup the state seeds the stores (tab, terminal, Session,
+  bar 2 tab, chat to reopen). The first time you open a place its references are checked
+  (`file_status` for files, `list_sessions` for the Session, the chat index, the terminal list) and it
+  falls back a level as in the spec's table, with at most one closable line (`RestoreNotice`) under the
+  tabs. A place never opened in this launch stays on disk as it was.
+- **Terminals**: on exit (`RunEvent::Exit`), **before** any signal, Rust marks every live terminal
+  `stopReason: restart` (record saved), puts the ids in its project's `liveTerminals` (shells and
+  agents) and writes the state; then it closes the processes as before. At restart those terminals are
+  «Paused · restart» and **none restarts**: Rust starts no PTY at startup. With the switch
+  (`reopenLiveTerminals` in `terminal-settings.json`) on, opening the project the view asks for
+  `take_live_terminals`: Rust chooses (not alive, most recent first, agents up to `maxLiveAgents` minus
+  the live ones, shells always) and removes them from the list; the view reopens them with
+  `reopen_terminal` (Claude with `--resume <id>`, like T10a's Reopen), each with its channel. Off:
+  `take_live_terminals` answers empty and `liveTerminals` stays for the time you turn it on.
+- **Window** (`src-tauri/src/window_geometry.rs`): in `setup`, before `WebviewWindowBuilder`, Rust
+  reads `window` and the screens (`available_monitors`, `primary_monitor`, `work_area`, in points with
+  `scale_factor`). Visible if a strip of the title bar (30 pt) touches a screen for at least 100×20 pt;
+  otherwise centered on the main one and reduced to the work area (minimum 900×600). Maximized and full
+  screen are passed to the builder; the «normal» size stays the previous one. Saved on `Moved`,
+  `Resized`, `CloseRequested` and on exit. **No plugin** (`tauri-plugin-window-state` is not needed:
+  Tauri's APIs are enough).
+- **Temporary folder** (`data_dir::is_temporary`): `/tmp`, `/private/tmp`, `$TMPDIR` and their
+  canonical forms. `BootInfo.tempDataDir`; banner `TempDataBanner` (hidden with `CORTEX_SMOKE`) and a
+  yellow line in Settings › Data, next to the path and to «Show in Finder» (`reveal_data_dir`,
+  `open -R`).
+- **IPC**: `load_state` → `AppStateFile`; `update_state(patch)` with `{location?, places}` (keys
+  `<UUID>` or `bot:<UUID>`; `null`/absent = «nothing»); `take_live_terminals(projectId)` → ids;
+  `reveal_data_dir`. `BootInfo` carries `state`, `stateWarning`, `tempDataDir`. Samples:
   `ipc-samples/app-state.json`, `app-state-patch.json`, `boot-info.json`.
 
-## Passo zero (da verificare a mano)
+## Step zero (to be checked by hand)
 
-Non verificato col CLI vero (né i test né gli smoke lo lanciano). Gli esiti in uso sono le costanti di
-`src-tauri/src/claude_session/compat.rs`; se un punto non regge si cambia **solo** lì e si ricostruisce.
-Prima, una volta, l'ambiente di prova (tutto in `/tmp`; il primo `claude` chiede il login **in questa
-configurazione di prova**, non tocca `~/.claude`):
+Not verified with the real CLI (neither the tests nor the smokes run it). The outcomes in use are the
+constants of `src-tauri/src/claude_session/compat.rs`; if a point does not hold, change it **only**
+there and rebuild. First, once, the test environment (everything in `/tmp`; the first `claude` asks for
+the login **in this test configuration**, it does not touch `~/.claude`):
 
 ```sh
 export T=/tmp/cortex-passo-zero
@@ -1431,9 +1484,9 @@ rm -rf $T && mkdir -p $T/home $T/cfg $T/out $T/repo
 export HOME=$T/home CLAUDE_CONFIG_DIR=$T/cfg
 cd $T/repo && git init -q && echo ciao > README.md && git add . \
   && git -c user.name=prova -c user.email=prova@local commit -qm inizio
-# cortex-hook vero (lo lascia lì ogni avvio con un terminale Claude, anche scripts/smoke-t10a.sh):
+# The real cortex-hook (every start with a Claude terminal leaves it there, scripts/smoke-t10a.sh too):
 H=/tmp/cortex-tauri-t10a/hooks/cortex-hook; ls -l $H
-# Il file --settings come lo scrive Cortex (stessa forma di hooks::settings_value):
+# The --settings file as Cortex writes it (same shape as hooks::settings_value):
 cat > $T/settings.json <<JSON
 { "hooks": {
   "UserPromptSubmit": [ { "hooks": [ { "type": "command", "command": "'$H' user-prompt-submit '$T/out/turni.jsonl'", "timeout": 10 } ] } ],
@@ -1442,62 +1495,66 @@ cat > $T/settings.json <<JSON
     { "matcher": "idle_prompt", "hooks": [ { "type": "command", "command": "'$H' idle-prompt '$T/out/turni.jsonl'", "timeout": 10 } ] },
     { "matcher": "permission_prompt", "hooks": [ { "type": "command", "command": "'$H' permission-prompt '$T/out/turni.jsonl'", "timeout": 10 } ] } ] } }
 JSON
-# Un hook «dell'utente» nella configurazione di prova (per il punto 2):
+# A «user» hook in the test configuration (for point 2):
 cat > $CLAUDE_CONFIG_DIR/settings.json <<JSON
 { "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "echo stop-utente >> '$T/out/utente.txt'" } ] } ] } }
 JSON
 ```
 
-1. **`--settings` con `hooks` in modalità interattiva** (`HOOKS_VIA_SETTINGS`, ora `true`).
-   `cd $T/repo && claude --settings $T/settings.json`, scrivi `ciao`, aspetta la risposta, poi
-   **non scrivere niente per 70 s**, poi `crea il file prova.txt con scritto ok` (in modalità default
-   chiede il permesso: non rispondere subito), poi `/exit`. Osserva `cat $T/out/turni.jsonl`: una riga
-   `user-prompt-submit` con `"prompt":"ciao"`, una `stop` con `last_assistant_message`, una `idle-prompt`
-   dopo ~60 s, una `permission-prompt`; tutte con lo stesso `session_id`. **Regge** se ci sono.
-   **Ripiego** (`false`): niente `--settings`, niente cattura (resta il segnaposto «I turni di questo
-   tratto stanno nella sessione di Claude»), pausa a silenzio come gli altri agenti.
-2. **Gli hook dell'utente restano attivi** (`USER_HOOKS_KEPT`, ora `true`). Nello stesso giro del punto 1:
-   `cat $T/out/utente.txt` deve avere una riga `stop-utente` per ogni risposta, **oltre** alle righe
-   `stop` di `turni.jsonl`. Se c'è solo uno dei due, `--settings` sostituisce invece di sommare:
-   **ripiego** `false` (come il punto 1: Cortex non deve spegnere i tuoi hook).
-3. **`--resume <id>` interattivo riprende una sessione nata con `-p`** (`RESUME_FROM_PRINT`, ora `true`).
-   `ID=$(uuidgen | tr A-Z a-z); cd $T/repo && claude -p --session-id $ID "ricorda la parola mandarino, rispondi solo ok"`,
-   poi `claude --resume $ID` e chiedi `che parola ti ho chiesto di ricordare?`. **Regge** se vedi il
-   turno di prima nella storia e la risposta è «mandarino». **Ripiego** (`false`): «Continua nel
-   terminale» di una chat già iniziata risponde `notAvailable` e la chat resta in chat (le chat mai
-   iniziate si aprono comunque, con `--session-id`).
-4. **`--resume <id>` da un'altra cartella (worktree)** (`RESUME_ACROSS_WORKTREES`, ora `false`, cioè
-   il ripiego). `git -C $T/repo worktree add -q $T/wt -b prova && cd $T/wt && claude --resume $ID`,
-   stessa domanda del punto 3. **Regge** se riprende (risponde «mandarino»); non regge se dice che la
-   sessione non c'è o ne apre una vuota. Se regge: `true`, e una chat già iniziata che passa a una nuova
-   Sessione la segue e riprende con `--resume` nella worktree. **Ripiego** in uso: «Riparti con un
-   riassunto» (nuova chat, nuovo id, nella worktree; la vecchia chat resta intatta).
-5. **(T10b) `--settings` con `theme`** (`THEME_VIA_SETTINGS`, ora **`true`**, come dice la
-   documentazione: è la strada principale di T10b). Prima annota il tema memorizzato:
-   `grep -rho '"theme": *"[^"]*"' $CLAUDE_CONFIG_DIR > $T/out/tema-prima.txt`. Poi, nel Terminale di
-   macOS (o in iTerm) con un profilo dalla palette ANSI riconoscibile:
-   `cd $T/repo && claude --settings '{"theme":"light-ansi"}'`, `/exit`, e
-   `claude --settings '{"theme":"dark-ansi"}'`, `/exit`. **Regge** se: la TUI usa i 16 colori del
-   profilo invece dei suoi (cambiando il profilo cambiano anche i colori di Claude), `/config` mostra
-   `light-ansi` / `dark-ansi`, e dopo l'uscita `grep -rho '"theme": *"[^"]*"' $CLAUDE_CONFIG_DIR | diff
-   $T/out/tema-prima.txt -` non stampa niente (il tema non si è memorizzato). Prova anche il file come lo
-   scrive Cortex, con gli hook **e** il tema insieme: `jq '. + {theme:"dark-ansi"}' $T/settings.json >
-   $T/settings-tema.json && claude --settings $T/settings-tema.json`: tema applicato e righe in
-   `$T/out/turni.jsonl` come al punto 1. Prova dentro Cortex (nessun dato vero: tutto in `/tmp`):
+1. **`--settings` with `hooks` in interactive mode** (`HOOKS_VIA_SETTINGS`, now `true`).
+   `cd $T/repo && claude --settings $T/settings.json`, type `ciao`, wait for the answer, then **type
+   nothing for 70 s**, then `crea il file prova.txt con scritto ok` (“create the file prova.txt
+   containing ok”; in default mode it asks for permission: do not answer right away), then `/exit`.
+   Look at `cat $T/out/turni.jsonl`: a `user-prompt-submit` line with `"prompt":"ciao"`, a `stop` one
+   with `last_assistant_message`, an `idle-prompt` one after ~60 s, a `permission-prompt` one; all with
+   the same `session_id`. **It holds** if they are there. **Fallback** (`false`): no `--settings`, no
+   capture (the placeholder «The turns of this span are in the Claude session» stays), pause on silence
+   like the other agents.
+2. **The user's hooks stay active** (`USER_HOOKS_KEPT`, now `true`). In the same run as point 1:
+   `cat $T/out/utente.txt` must have a `stop-utente` line for every answer, **besides** the `stop`
+   lines of `turni.jsonl`. If only one of the two is there, `--settings` replaces instead of adding up:
+   **fallback** `false` (like point 1: Cortex must not switch off your hooks).
+3. **Interactive `--resume <id>` resumes a session born with `-p`** (`RESUME_FROM_PRINT`, now `true`).
+   `ID=$(uuidgen | tr A-Z a-z); cd $T/repo && claude -p --session-id $ID "ricorda la parola mandarino, rispondi solo ok"`
+   (“remember the word mandarino, answer only ok”), then `claude --resume $ID` and ask
+   `che parola ti ho chiesto di ricordare?` (“which word did I ask you to remember?”). **It holds** if
+   you see the previous turn in the history and the answer is «mandarino». **Fallback** (`false`):
+   «Continue in terminal» of a chat already started answers `notAvailable` and the chat stays in chat
+   (chats never started open anyway, with `--session-id`).
+4. **`--resume <id>` from another folder (worktree)** (`RESUME_ACROSS_WORKTREES`, now `false`, that
+   is the fallback). `git -C $T/repo worktree add -q $T/wt -b prova && cd $T/wt && claude --resume $ID`,
+   the same question as point 3. **It holds** if it resumes (answers «mandarino»); it does not hold if
+   it says the session does not exist or opens an empty one. If it holds: `true`, and a chat already
+   started that moves to a new Session follows it and resumes with `--resume` in the worktree.
+   **Fallback** in use: «Restart with a summary» (new chat, new id, in the worktree; the old chat stays
+   intact).
+5. **(T10b) `--settings` with `theme`** (`THEME_VIA_SETTINGS`, now **`true`**, as the documentation
+   says: it is T10b's main way). First note the stored theme:
+   `grep -rho '"theme": *"[^"]*"' $CLAUDE_CONFIG_DIR > $T/out/tema-prima.txt`. Then, in macOS's
+   Terminal (or in iTerm) with a profile with a recognizable ANSI palette:
+   `cd $T/repo && claude --settings '{"theme":"light-ansi"}'`, `/exit`, and
+   `claude --settings '{"theme":"dark-ansi"}'`, `/exit`. **It holds** if: the TUI uses the profile's 16
+   colors instead of its own (changing the profile changes Claude's colors too), `/config` shows
+   `light-ansi` / `dark-ansi`, and after exiting `grep -rho '"theme": *"[^"]*"' $CLAUDE_CONFIG_DIR | diff
+   $T/out/tema-prima.txt -` prints nothing (the theme was not stored). Also try the file as Cortex
+   writes it, with the hooks **and** the theme together: `jq '. + {theme:"dark-ansi"}' $T/settings.json >
+   $T/settings-tema.json && claude --settings $T/settings-tema.json`: theme applied and lines in
+   `$T/out/turni.jsonl` as in point 1. Try it inside Cortex (no real data: everything in `/tmp`):
    ```sh
    CORTEX_CLAUDE_BIN=$(command -v claude) CORTEX_DATA_DIR=$T/cortex \
      ~/wip/personal/cortex/tauri/src-tauri/target/debug/cortex-tauri
    ```
-   (con `HOME` e `CLAUDE_CONFIG_DIR` di prova già esportati; `command -v claude` va lanciato **prima**
-   di cambiare `HOME`, se il PATH dipende dal tuo profilo). Aggiungi il progetto `$T/repo`, + Nuovo
-   terminale › Claude Code: i colori di Claude seguono il tema del progetto; Impostazioni › Terminale ›
-   Colori › «Classici» e un terminale Claude nuovo: colori di xterm. **Ripiego** (`false`): niente
-   `theme` nel file, Claude usa il suo tema; il terminale prende comunque la palette (la TUI disegna in
-   truecolor sopra, e restano i segni sulle righe `❯ `).
-6. **(T10b) Tema personalizzato senza scrivere in `~/.claude`** (`THEME_PLUGIN_DIR`, ora `false`). Il
-   formato che Cortex scriverebbe sta in `src-tauri/src/claude_session/theme.rs` (costanti
-   `PLUGIN_MANIFEST`, `PLUGIN_THEMES`, `USER_MESSAGE_KEY`), **non verificato**. Prima guarda se esiste:
-   `claude --help | grep -i -E 'plugin-dir|theme'` e, nella TUI, `/theme`. Poi lo stesso plugin a mano:
+   (with the test `HOME` and `CLAUDE_CONFIG_DIR` already exported; run `command -v claude` **before**
+   changing `HOME`, if the PATH depends on your profile). Add the project `$T/repo`, + New terminal ›
+   Claude Code: Claude's colors follow the project's theme; Settings › Terminal › Colors › «Classic» and
+   a new Claude terminal: xterm's colors. **Fallback** (`false`): no `theme` in the file, Claude uses
+   its own theme; the terminal takes the palette anyway (the TUI draws in truecolor on top, and the
+   marks on the `❯ ` lines stay).
+6. **(T10b) A custom theme without writing in `~/.claude`** (`THEME_PLUGIN_DIR`, now `false`). The
+   format Cortex would write is in `src-tauri/src/claude_session/theme.rs` (constants
+   `PLUGIN_MANIFEST`, `PLUGIN_THEMES`, `USER_MESSAGE_KEY`), **not verified**. First check whether it
+   exists: `claude --help | grep -i -E 'plugin-dir|theme'` and, in the TUI, `/theme`. Then the same
+   plugin by hand:
    ```sh
    P=$T/plugin; mkdir -p $P/.claude-plugin $P/themes
    echo '{"name":"cortex","version":"1.0.0"}' > $P/.claude-plugin/plugin.json
@@ -1505,131 +1562,135 @@ JSON
    ls -R $CLAUDE_CONFIG_DIR > $T/out/cfg-prima.txt
    cd $T/repo && claude --plugin-dir $P --settings '{"theme":"custom:cortex:cortex-chiaro"}'
    ```
-   Scrivi una riga. **Regge** se il tuo messaggio ha la fascia lilla tenue (o comunque lo sfondo
-   cambia), `/theme` elenca «Cortex chiaro», e dopo `/exit` `ls -R $CLAUDE_CONFIG_DIR | diff
-   $T/out/cfg-prima.txt -` non mostra file del tema. Se il formato è un altro, correggi le costanti in
-   `theme.rs` e rifai il giro con quello. Se regge: `THEME_PLUGIN_DIR = true`; Cortex scrive il plugin in
-   `<data>/claude-theme/` (mai sotto `~/.claude`) e passa `--plugin-dir` più
-   `"theme": "custom:cortex:cortex-chiaro"` / `cortex-scuro`. **Ripiego** in uso: `light-ansi` /
-   `dark-ansi` più le barrette di xterm sulle righe `❯ `.
+   Type a line. **It holds** if your message has the faint lilac band (or anyway the background
+   changes), `/theme` lists «Cortex chiaro», and after `/exit` `ls -R $CLAUDE_CONFIG_DIR | diff
+   $T/out/cfg-prima.txt -` shows no theme file. If the format is a different one, fix the constants in
+   `theme.rs` and run it again with that. If it holds: `THEME_PLUGIN_DIR = true`; Cortex writes the
+   plugin to `<data>/claude-theme/` (never under `~/.claude`) and passes `--plugin-dir` plus
+   `"theme": "custom:cortex:cortex-chiaro"` / `cortex-scuro`. **Fallback** in use: `light-ansi` /
+   `dark-ansi` plus xterm's bars on the `❯ ` lines.
 
-**Nota T11** (nessuna costante nuova: la ripresa usa gli esiti sopra). «Riapri i terminali che erano
-vivi» e Riapri di un terminale «in pausa · riavvio» passano `--resume <id>` come Riapri di T10a: per le
-chat iniziate con `-p` vale il **punto 3**. In più, una sessione nata **nella TUI** e chiusa da Cortex
-all'uscita (SIGHUP, poi SIGTERM e SIGKILL a intervalli) deve riprendere:
-`ID=$(uuidgen | tr A-Z a-z); cd $T/repo && claude --session-id $ID`, scrivi `ricorda la parola
-mandarino, rispondi solo ok`, aspetta la risposta; da un altro terminale (stessi `HOME` e
-`CLAUDE_CONFIG_DIR`) `pkill -HUP -f "session-id $ID"`; poi `claude --resume $ID` e chiedi `che parola ti
-ho chiesto di ricordare?`. **Regge** se risponde «mandarino». Se non regge, il terminale si riapre con
-una sessione vuota (nessun dato perso: la chat e i turni catturati restano); il ripiego sarebbe
-`RESUME_FROM_PRINT = false` in `compat.rs`, che però spegne anche «Continua nel terminale» delle chat
-iniziate.
+**T11 note** (no new constant: the restore uses the outcomes above). «Reopen the terminals that were
+live» and Reopen of a «paused · restart» terminal pass `--resume <id>` like T10a's Reopen: for chats
+started with `-p` **point 3** applies. In addition, a session born **in the TUI** and closed by Cortex
+on exit (SIGHUP, then SIGTERM and SIGKILL at intervals) must resume:
+`ID=$(uuidgen | tr A-Z a-z); cd $T/repo && claude --session-id $ID`, type `ricorda la parola
+mandarino, rispondi solo ok`, wait for the answer; from another terminal (same `HOME` and
+`CLAUDE_CONFIG_DIR`) `pkill -HUP -f "session-id $ID"`; then `claude --resume $ID` and ask `che parola ti
+ho chiesto di ricordare?`. **It holds** if it answers «mandarino». If it does not hold, the terminal
+reopens with an empty session (no data lost: the chat and the captured turns stay); the fallback would
+be `RESUME_FROM_PRINT = false` in `compat.rs`, which however also switches off «Continue in terminal»
+for chats already started.
 
-Alla fine: `unset HOME CLAUDE_CONFIG_DIR` (o chiudi il terminale) e `rm -rf $T`.
+At the end: `unset HOME CLAUDE_CONFIG_DIR` (or close the terminal) and `rm -rf $T`.
 
 ## Chat
 
-- Eseguibile: `CORTEX_CLAUDE_BIN`, altrimenti `claude` dal PATH della shell di login (`$SHELL -l -c
-  'command -v claude'`, una volta, timeout 5 s, l'ambiente non si stampa). Argomenti come
-  `ClaudeChatRunner` (prompt come argomento di `-p`; `--setting-sources user` o `user,project,local`
-  con i server MCP del progetto; `--tools`/`--allowedTools`/`--disallowedTools` dalla modalità e dai
-  permessi).
-- Processo nel suo gruppo (`process_group(0)`), stdout e stderr sulla stessa pipe; Stop = SIGTERM al
-  gruppo, SIGKILL dopo 1,5 s; timeout di inattività 120 s con un solo timer (`recv_timeout`) →
-  «bloccato?» con Attendi (riarma) e Stop. All'uscita dell'app: Stop di tutti i turni (al massimo 3 s).
-- Lock (`lock.rs`): per percorso canonico, guardia con `Drop` (rilascio su fine, Stop, crash, SIGKILL).
-  In Modifica, se la cartella è occupata, il turno gira in sola lettura e la chat lo scrive.
-- Riquadro: compositore che cresce fino al 40% della finestra (Invio invia, ⇧Invio a capo, IME
-  rispettata), messaggio dell'utente subito visibile, eventi accodati e applicati **una volta per
-  fotogramma** (`requestAnimationFrame`, con un timer di 50 ms di riserva perché a finestra nascosta
-  rAF può non arrivare), blocchi chiusi del messaggio in cache (`src/chat/blocks.ts`, la coda aperta
-  è testo semplice), lista virtualizzata oltre 200 elementi, strumenti consecutivi in una riga
-  «▸ N strumenti usati», scroll che segue il fondo solo se eri in fondo («↓ nuovi messaggi»), piè
-  «cartella: … · modalità ▾» con il proprietario del lock. A fine turno la chat si rilegge dal disco.
-- Barra 2 › Chat: + Nuova chat, 5 recenti per ultima attività, Archiviate richiudibile (archiviate a
-  mano, ferme da 4 giorni — regola di **vista**, nessun file cambia — e quelle oltre le prime 5),
-  menu Rinomina / Archivia / Duplica, pallino se risponde. Aprire un progetto riapre la chat più
-  recente.
+- Executable: `CORTEX_CLAUDE_BIN`, otherwise `claude` from the login shell's PATH (`$SHELL -l -c
+  'command -v claude'`, once, timeout 5 s, the environment is not printed). Arguments like
+  `ClaudeChatRunner` (the prompt as the argument of `-p`; `--setting-sources user` or
+  `user,project,local` with the project's MCP servers; `--tools`/`--allowedTools`/`--disallowedTools`
+  from the mode and the permissions).
+- Process in its own group (`process_group(0)`), stdout and stderr on the same pipe; Stop = SIGTERM to
+  the group, SIGKILL after 1.5 s; inactivity timeout 120 s with a single timer (`recv_timeout`) →
+  «stuck?» with Wait (re-arms) and Stop. On app exit: Stop of every turn (at most 3 s).
+- Lock (`lock.rs`): per canonical path, a guard with `Drop` (release on end, Stop, crash, SIGKILL). In
+  Edit, if the folder is busy, the turn runs read-only and the chat says so.
+- Pane: a composer that grows up to 40% of the window (Enter sends, ⇧Enter new line, IME respected),
+  the user's message visible at once, events queued and applied **once per frame**
+  (`requestAnimationFrame`, with a 50 ms backup timer because with a hidden window rAF may not arrive),
+  closed blocks of the message cached (`src/chat/blocks.ts`, the open tail is plain text), the list
+  virtualized beyond 200 items, consecutive tools in one row «▸ N tools used», scroll that follows the
+  bottom only if you were at the bottom («↓ new messages»), footer «folder: … · mode ▾» with the lock
+  owner. At the end of a turn the chat is read again from disk.
+- Bar 2 › Chat: + New chat, 5 recent ones by last activity, a collapsible Archived (archived by hand,
+  idle for 4 days — a **view** rule, no file changes — and the ones beyond the first 5), menu Rename /
+  Archive / Duplicate, a dot while answering. Opening a project reopens the most recent chat.
 
-## Terminale
+## Terminal
 
-- `pty/`: `portable-pty`, figlio capogruppo (`setsid`), dimensioni fissate prima dell'avvio, `TERM=
-  xterm-256color`, `TERM_PROGRAM=Cortex`, `COLORTERM=truecolor`. L'uscita si legge con
-  `waitid(WNOWAIT)`: il pid resta del figlio finché i segnali possono servire. Chiusura: SIGHUP →
-  SIGTERM → SIGKILL ogni 2 s, al gruppo del figlio e a quello del job in primo piano; dopo la raccolta
-  del figlio solo ai gruppi (un pid riusato non viene mai colpito). Claude riceve prima due Ctrl+C e
-  2 s di tempo (spec bot §12.3). All'uscita dall'app: tutti chiusi entro 3 s, poi SIGKILL a chi resta.
-- Comando come `TerminalCommandBuilder`: la shell di login (`$SHELL -l`, o quella delle impostazioni)
-  esegue lo script di lancio; gli agenti con il PATH del rilevamento; Claude con `--session-id` la prima
-  volta e `--resume` dopo il primo invio (⇧Invio non conta), renderer da `claudeRenderer`.
-- Lock: un terminale con un agente prende il lock della cartella (`terminale <id>`) e lo rende
-  all'uscita; cartella occupata → «avviare comunque?» prima di creare qualcosa. Un worktree sparito →
-  il terminale riparte nella cartella principale con un avviso.
-- Vista: un'istanza xterm per terminale, che sopravvive al cambio di scheda o progetto; aperta solo
-  quando la vista conosce la sua griglia vera. WebGL se regge, DOM al primo errore (anche a contesto
-  perso) e per tutti i terminali dopo; l'interruttore delle Impostazioni vale per quelli nuovi.
-  ⌘C copia se c'è una selezione, ⌘V incolla, ⌘F cerca, ⌘+/⌘− dimensione del carattere.
+- `pty/`: `portable-pty`, child as group leader (`setsid`), size set before the start,
+  `TERM=xterm-256color`, `TERM_PROGRAM=Cortex`, `COLORTERM=truecolor`. The exit is read with
+  `waitid(WNOWAIT)`: the pid stays the child's as long as the signals may be needed. Close: SIGHUP →
+  SIGTERM → SIGKILL every 2 s, to the child's group and to the foreground job's; after the child is
+  reaped only to the groups (a reused pid is never hit). Claude first gets two Ctrl+C and 2 s of time
+  (bot spec §12.3). On app exit: all closed within 3 s, then SIGKILL to whoever remains.
+- Command like `TerminalCommandBuilder`: the login shell (`$SHELL -l`, or the one of the settings) runs
+  the launch script; agents with the detection's PATH; Claude with `--session-id` the first time and
+  `--resume` after the first send (⇧Enter does not count), renderer from `claudeRenderer`.
+- Lock: a terminal with an agent takes the folder's lock (`terminale <id>`) and gives it back on exit;
+  busy folder → «start anyway?» before creating anything. A vanished worktree → the terminal restarts
+  in the main folder with a notice.
+- View: one xterm instance per terminal, which survives tab or project changes; opened only when the
+  view knows its real grid. WebGL if it holds up, DOM at the first error (also on a lost context) and
+  for every terminal after; the Settings switch applies to new ones. ⌘C copies if there is a selection,
+  ⌘V pastes, ⌘F searches, ⌘+/⌘− font size.
 
-## Sessioni
+## Sessions
 
-- Come `WorktreeService`/`SessionStore`: progetto git obbligatorio; branch `cortex/<slug>` (slug dal
-  titolo o dalla prima riga del task; `-2`, `-3`… se occupato), worktree in
-  `<repo>/../.cortex-worktrees/<progetto>/<slug>`; agente nel worktree con il lock `sessione <id>`,
-  stdout e stderr nel log e sul Channel. Gli argomenti con flag che saltano i permessi si rifiutano
-  (controllati sui modelli del provider, prima di sostituire prompt e worktree).
-- Diff: il worktree contro il merge-base con il branch di partenza (commit, modifiche non committate
-  e file nuovi non tracciati), per file e a blocchi, troncato oltre 4.000 righe per file; worktree
-  sparito → `git diff <base>...<branch>`.
-- Approva: worktree e repository principale puliti, poi `git merge --no-ff` nel branch di partenza;
-  conflitto → `merge --abort` e nulla cambia. Dopo il merge: worktree e branch rimossi, Sessione
-  `completed` con il commit di merge. Scarta: worktree e branch via anche con modifiche. Una sola
-  operazione git alla volta per repository.
-- Log: un solo ascoltatore per Sessione; riaprendo il riquadro si riceve la coda del log (dal file e
-  dalla memoria per il turno in corso) più il seguito sul Channel, senza buchi né doppioni.
+- Like `WorktreeService`/`SessionStore`: a git project is required; branch `cortex/<slug>` (slug from
+  the title or the first line of the task; `-2`, `-3`… if taken), worktree in
+  `<repo>/../.cortex-worktrees/<project>/<slug>`; agent in the worktree with the lock `sessione <id>`,
+  stdout and stderr in the log and on the Channel. Arguments with flags that skip permissions are
+  refused (checked on the provider's templates, before replacing prompt and worktree).
+- Diff: the worktree against the merge-base with the starting branch (commits, uncommitted changes and
+  new untracked files), per file and in blocks, truncated beyond 4,000 lines per file; vanished
+  worktree → `git diff <base>...<branch>`.
+- Approve: worktree and main repository clean, then `git merge --no-ff` into the starting branch;
+  conflict → `merge --abort` and nothing changes. After the merge: worktree and branch removed, Session
+  `completed` with the merge commit. Discard: worktree and branch gone even with changes. A single git
+  operation at a time per repository.
+- Log: a single listener per Session; reopening the pane you get the tail of the log (from the file and
+  from memory for the running turn) plus what follows on the Channel, without gaps or duplicates.
 
-### Claude finto
+### Fake Claude
 
-`src-tauri/tests/fixtures/fake-claude` (solo `sh`): scrive righe stream-json prese dai campioni dei
-test Swift. Scenari: `ok`, `tools`, `denial`, `session_missing`, `silence`, `crash`, `malformed`,
-`login_expired`, `slow` (un delta ogni 50 ms, 20 KB), più `network` e `ignore_term` (ignora SIGTERM).
-`FAKE_CLAUDE_SCENARIO` o `[scenario:nome]` nel prompt; argv e cwd in `FAKE_CLAUDE_LOG` (a capo
-interni a un argomento scritti come `\036`). Il caso «CLI assente» usa un percorso inesistente. Né i
-test né gli smoke lanciano mai il `claude` vero.
+`src-tauri/tests/fixtures/fake-claude` (`sh` only): writes stream-json lines taken from the samples of
+the Swift tests. Scenarios: `ok`, `tools`, `denial`, `session_missing`, `silence`, `crash`,
+`malformed`, `login_expired`, `slow` (a delta every 50 ms, 20 KB), plus `network` and `ignore_term`
+(ignores SIGTERM). `FAKE_CLAUDE_SCENARIO` or `[scenario:name]` in the prompt; argv and cwd in
+`FAKE_CLAUDE_LOG` (newlines inside an argument written as `\036`). The «CLI missing» case uses a path
+that does not exist. Neither the tests nor the smokes ever run the real `claude`.
 
-T10a, **modalità interattiva** (senza `-p`, come la TUI nel PTY): registra argv e cwd, stampa
-`claude-finto pronto> `, fa l'eco delle righe (`eco: <riga>`), esce su `/exit` (0) e `/crash` (3),
-`/permesso` chiede un permesso; tace da fermo, con `FAKE_CLAUDE_SPINNER=1` scrive un carattere ogni 200
-ms, con `FAKE_CLAUDE_WORK_MS` «lavora» in silenzio fra `UserPromptSubmit` e `Stop`. Con `--settings
-<file>` copia il file in `$FAKE_CLAUDE_LOG.settings` e lancia gli hook dichiarati con un JSON su stdin
-come quello documentato (`session_id`, `prompt`, `last_assistant_message`, `message`):
-`UserPromptSubmit` a ogni riga, `Stop` dopo l'eco, `Notification` `idle_prompt` dopo
-`FAKE_CLAUDE_IDLE_MS`, `permission_prompt` su `/permesso`.
+T10a, **interactive mode** (without `-p`, like the TUI in the PTY): records argv and cwd, prints
+`claude-finto pronto> `, echoes the lines (`eco: <line>`), exits on `/exit` (0) and `/crash` (3),
+`/permesso` asks for a permission; silent when idle, with `FAKE_CLAUDE_SPINNER=1` writes a character
+every 200 ms, with `FAKE_CLAUDE_WORK_MS` it «works» silently between `UserPromptSubmit` and `Stop`.
+With `--settings <file>` it copies the file to `$FAKE_CLAUDE_LOG.settings` and runs the declared hooks
+with a JSON on stdin like the documented one (`session_id`, `prompt`, `last_assistant_message`,
+`message`): `UserPromptSubmit` at every line, `Stop` after the echo, `Notification` `idle_prompt` after
+`FAKE_CLAUDE_IDLE_MS`, `permission_prompt` on `/permesso`.
 
-T10b: dopo `UserPromptSubmit` e prima dell'eco stampa la riga com'è, `❯ <riga>` (come la TUI vera
-mostra i tuoi messaggi), salvo con `FAKE_CLAUDE_NO_ECHO=1`; il file `--settings` copiato nel log porta
-anche `theme`.
+T10b: after `UserPromptSubmit` and before the echo it prints the line as it is, `❯ <line>` (as the real
+TUI shows your messages), except with `FAKE_CLAUDE_NO_ECHO=1`; the `--settings` file copied to the log
+carries `theme` too.
 
-## Temi
+## Themes
 
-`src/themes/themes.css` e gli asset (font Jost ed EB Garamond woff2 con licenze OFL, loghi, token
-TeamSystem e SacredSpace) sono copiati da `prototype-ux/src/themes/`. Incorporati: `system` (Cortex
-Chiaro/Scuro), `teamsystem`, `sacredspace`. Risoluzione come `ThemeResolver` Swift: progetto → app →
-`system`, saltando gli id che non si sanno disegnare (sconosciuti, o personalizzati senza token validi). La
-variante globale (Auto/Chiara/Scura; per SacredSpace Auto/Carta/Inversa) vale per tutti. Il selettore
-mostra cinque schede dal vivo: «Come il sistema», Chiaro, Scuro (= `system` + variante), TeamSystem,
-SacredSpace. La radice e la barra 1 seguono il tema dell'app; barra 2 e riquadro quello del progetto.
-**Temi personalizzati (T3).** `themes.rs` valida i JSON di `<data>/Themes/` come `DesignTokens.decode`
-+ `validate` di Swift (stesso ordine dei controlli, stessi messaggi e percorsi, es. «colors.accent.light:
-«rosso» non va bene, serve un colore «#RRGGBB» o «system:nome».»), con i ripieghi di `system` per le
-chiavi mancanti; i file non validi finiscono negli errori elencati in Impostazioni › Aspetto.
-`import_theme` rifiuta gli id riservati (`system`, `teamsystem`, `sacredspace`) e la sola lettura.
-Nel WebView un tema personalizzato si disegna sul look Cortex con `data-theme="<id>"` e un `<style>`
-generato (`src/themes/custom.ts`): accento, superfici, inchiostro, righe, successo, errore, carattere,
-raggi; i colori `system:` con un valore fisso su macOS (red, blue, …) prendono quel valore, i semantici
-(`secondary`, `separator`, …) lasciano il colore di Cortex. Si sceglie fra le schede del selettore e, per
-progetto, nella barra 2.
+`src/themes/themes.css` and the assets (Jost and EB Garamond woff2 fonts with OFL licenses, logos,
+TeamSystem and SacredSpace tokens) are copied from `prototype-ux/src/themes/`. Built in: `system`
+(Cortex Light/Dark), `teamsystem`, `sacredspace`. Resolution like Swift's `ThemeResolver`: project →
+app → `system`, skipping the ids that cannot be drawn (unknown, or custom without valid tokens). The
+global variant (Auto/Light/Dark; for SacredSpace Auto/Paper/Inverse) applies to all. The picker shows
+five live cards: «Same as the system», Light, Dark (= `system` + variant), TeamSystem, SacredSpace. The
+root and bar 1 follow the app's theme; bar 2 and the pane the project's. **Custom themes (T3).**
+`themes.rs` validates the JSON files of `<data>/Themes/` like Swift's `DesignTokens.decode` + `validate`
+(same order of checks, same messages and paths, English since T13a), with `system`'s fallbacks for the
+missing keys; invalid files end up in the errors listed in Settings › Appearance. `import_theme`
+refuses the reserved ids (`system`, `teamsystem`, `sacredspace`) and read-only mode. In the WebView a
+custom theme is drawn on the Cortex look with `data-theme="<id>"` and a generated `<style>`
+(`src/themes/custom.ts`): accent, surfaces, ink, lines, success, error, font, radii; `system:` colors
+with a fixed value on macOS (red, blue, …) take that value, the semantic ones (`secondary`,
+`separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`scripts/smoke-t13c.sh` (T13c, starts no app): runs `scripts/check-english.sh --docs` on the tree
+(every English doc must pass: no Italian prose, every relative link and anchor resolves), then copies
+the checker to `/tmp/cortex-tauri-t13c` with a small `tauri/` + `docs/` tree. A clean doc (an Italian
+quote with its translation, Italian names in code spans, a fenced command with Italian data, a valid
+link and anchor) must pass; a dirty tree must fail on exactly its four planted problems: Italian prose,
+an Italian `#` comment in a shell block, a broken link, a missing anchor. Last line `t13c: ok`.
 
 `scripts/smoke-t13b.sh` (T13b, starts no app): runs `scripts/check-english.sh` on the tree (must
 print `check-english: ok, …`), then copies the checker to `/tmp/cortex-tauri-t13b` with a tree that
@@ -1656,422 +1717,420 @@ The script also checks from outside: both MCP answers are `pendingApproval` with
 id (the second `created: false`), two fake processes in all (bot turn + Session agent after Approve),
 two `git worktree list` entries, the proposal `approved`, nothing left in `.run/`, Trash untouched.
 
+`CORTEX_SMOKE=chat` (debug build only: `smoke_chat_report` does not exist in release): the frontend
+creates a chat in the first project, sends `ciao` (“hi”) from the interface, waits for `finished`;
+Rust reads the chat back **from disk** and prints
+`{"smoke":"ok","chatFile":true,"messages":2,"tools":2,"resumeNext":true}` (`messages` = user +
+Claude), exit 0; timeout 30 s. `scripts/smoke-t1.sh` also checks the fake's log (one call,
+`--session-id`, Read, cwd = the project's folder) and the files written.
 
-`CORTEX_SMOKE=chat` (solo build di debug: `smoke_chat_report` non esiste in release): il frontend
-crea una chat nel primo progetto, invia «ciao» dall'interfaccia, aspetta `finished`; Rust rilegge la
-chat **dal disco** e stampa `{"smoke":"ok","chatFile":true,"messages":2,"tools":2,"resumeNext":true}`
-(`messages` = utente + Claude), uscita 0; timeout 30 s. `scripts/smoke-t1.sh` controlla anche il log
-del finto (una chiamata, `--session-id`, Lettura, cwd = cartella del progetto) e i file scritti.
+`CORTEX_SMOKE=1`: hidden window (`visible(false)`, WKWebView's JS starts anyway: verified), the
+frontend counts the project squares and the «missing» marks in the DOM and calls `smoke_report`; Rust
+prints a JSON line and exits with 0. One field more than the spec: `lock` (the lock existed at the
+time of the report). If the frontend does not answer within 15 s: `{"smoke":"timeout",…}` and exit 1
+(verified with a binary without the embedded frontend).
 
-`CORTEX_SMOKE=1`: finestra nascosta (`visible(false)`, il JS di WKWebView parte lo stesso: verificato),
-il frontend conta nel DOM i quadrati dei progetti e i segni «mancante» e chiama `smoke_report`; Rust
-stampa una riga JSON ed esce con 0. Campo in più rispetto alla spec: `lock` (il lock esisteva al
-momento del rapporto). Se il frontend non risponde in 15 s: `{"smoke":"timeout",…}` e uscita 1
-(verificato con un binario senza frontend incorporato).
-
-`CORTEX_SMOKE=terminal` (T2, solo debug): il frontend apre un terminale `/bin/sh` nel primo progetto
-dall'interfaccia, scrive `echo cortex-ok` e aspetta l'output dal Channel, poi lo chiude; Rust stampa
-`{"smoke":"ok","received":true,"closed":true,"terminalsFile":true}`. `CORTEX_SMOKE=session`: con un
-agente finto (provider personalizzato in `agents.json`) crea una Sessione, aspetta la fine, chiede il
-diff, approva; Rust rilegge `sessions.json` dal disco e stampa
+`CORTEX_SMOKE=terminal` (T2, debug only): the frontend opens a `/bin/sh` terminal in the first
+project from the interface, writes `echo cortex-ok` and waits for the output on the Channel, then
+closes it; Rust prints `{"smoke":"ok","received":true,"closed":true,"terminalsFile":true}`.
+`CORTEX_SMOKE=session`: with a fake agent (a custom provider in `agents.json`) it creates a Session,
+waits for the end, asks for the diff, approves; Rust reads `sessions.json` back from disk and prints
 `{"smoke":"ok","status":"completed","diffFiles":1,"mergeParents":2,"worktreeRemoved":true,"branchRemoved":true}`.
-`scripts/smoke-t2.sh` controlla anche il file dei terminali, i processi rimasti, il merge (primo
-genitore = base), il log della Sessione e il repo pulito. HOME finto, git senza configurazione
-globale, PATH degli agenti fisso a `/usr/bin:/bin`.
+`scripts/smoke-t2.sh` also checks the terminals file, the processes left, the merge (first parent =
+base), the Session log and the clean repo. Fake HOME, git without global configuration, the agents'
+PATH fixed to `/usr/bin:/bin`.
 
-`CORTEX_SMOKE=attention` (T3, solo debug): il frontend apre nel primo progetto un terminale `gemini`,
-che in `agents.json` punta a un agente finto in `/tmp` (stampa, BEL, `sleep`); aspetta l'Attenzione di
-quel terminale, la fa rileggere dal disco a Rust (`smoke_attention_file`: deve essere aperta), la
-risolve con «Ho visto»; Rust rilegge `attentions.json`, chiude il terminale e stampa
+`CORTEX_SMOKE=attention` (T3, debug only): the frontend opens a `gemini` terminal in the first
+project, which in `agents.json` points to a fake agent in `/tmp` (prints, BEL, `sleep`); it waits for
+that terminal's Attention, has Rust read it back from disk (`smoke_attention_file`: it must be open),
+resolves it with «Seen»; Rust reads `attentions.json` back, closes the terminal and prints
 `{"smoke":"ok","created":true,"persistedOpen":true,"resolved":true,"kind":"terminalBell"}`.
-`scripts/smoke-t3.sh` ricontrolla il file da fuori (una sola Attenzione, del terminale, del progetto,
-risolta, formato Swift) e che non restino agenti finti vivi.
+`scripts/smoke-t3.sh` checks the file again from outside (a single Attention, of the terminal, of the
+project, resolved, Swift format) and that no fake agent is left alive.
 
-`CORTEX_SMOKE=files` (T4, solo debug): `scripts/smoke-t4.sh` prepara in `/tmp` un progetto con 2.000
-note in 20 cartelle, `big/200k.md`, `big/2m.md` e `watch.md`; il WebView (finestra nascosta, codice in
-`src/files/smoke.ts`) seleziona il progetto, apre la scheda File e misura: task più lungo sul thread
-della UI durante scansione e disegno dell'albero (`scanMaxTaskMs`, battito su MessageChannel, con il
-numero di battiti), primo fotogramma da `openFile` al testo nel DOM di CodeMirror a 200 KB e 2 MB,
-40 tasti nella nota da 2 MB (transazione + layout forzato, mediana e massimo), autosalvataggio su
-disco, un file scritto da fuori (senza rename) → nota aperta aggiornata e file nuovo nell'albero.
-Rust controlla le soglie dei criteri (50, 100, 100, 16, 300, 300 ms, ≥ 2.000 note, salvato) e stampa
-`{"smoke":"ok",…}` con le misure; lo script ricontrolla da fuori la nota grande (40 caratteri in
-testa, nient'altro di cambiato, niente CR), il file nuovo e l'assenza di temporanei. In modalità smoke
-la finestra ha `background_throttling` disattivato; i `setTimeout` restano comunque allineati a ~1 s a
-finestra nascosta (WebKit), per questo le misure non usano timer.
+`CORTEX_SMOKE=files` (T4, debug only): `scripts/smoke-t4.sh` prepares in `/tmp` a project with 2,000
+notes in 20 folders, `big/200k.md`, `big/2m.md` and `watch.md`; the WebView (hidden window, code in
+`src/files/smoke.ts`) selects the project, opens the Files tab and measures: the longest task on the
+UI thread while scanning and drawing the tree (`scanMaxTaskMs`, a heartbeat on MessageChannel, with
+the number of beats), the first frame from `openFile` to the text in CodeMirror's DOM at 200 KB and
+2 MB, 40 keystrokes in the 2 MB note (transaction + forced layout, median and maximum), autosave to
+disk, a file written from outside (without rename) → open note updated and new file in the tree. Rust
+checks the criteria's thresholds (50, 100, 100, 16, 300, 300 ms, ≥ 2,000 notes, saved) and prints
+`{"smoke":"ok",…}` with the measurements; the script checks again from outside the big note (40
+characters at the top, nothing else changed, no CR), the new file and that no temporary files are
+left. In smoke mode the window has `background_throttling` turned off; `setTimeout`s still align to
+~1 s with a hidden window (WebKit), which is why the measurements use no timers.
 
-`CORTEX_SMOKE=bot` (T5, solo debug): `scripts/smoke-t5.sh` prepara in `/tmp` due progetti («prova» e
-«altro»), un HOME finto, un Cestino finto e le richieste del finto (`FAKE_CLAUDE_MCP`: stato di
-«prova», `cortex_propose` su «prova», `cortex_start_session` su «altro», `cortex_remember`). Il
-WebView crea il bot dal template «Tester» (`create_bot`), lo abilita su «prova», «Esegui ora»;
-il Claude finto (scenario `bot_mcp`) legge `--mcp-config` e parla con il server attraverso il relay
-dell'app. Rust rilegge registro, `attentions.json` e `bot.json` e stampa
+`CORTEX_SMOKE=bot` (T5, debug only): `scripts/smoke-t5.sh` prepares in `/tmp` two projects (`prova`
+and `altro`), a fake HOME, a fake Trash and the fake's requests (`FAKE_CLAUDE_MCP`: status of `prova`,
+`cortex_propose` on `prova`, `cortex_start_session` on `altro`, `cortex_remember`). The WebView
+creates the bot from the «Tester» template (`create_bot`), enables it on `prova`, «Run now»; the fake
+Claude (scenario `bot_mcp`) reads `--mcp-config` and talks to the server through the app's relay.
+Rust reads back the log, `attentions.json` and `bot.json` and prints
 `{"smoke":"ok","completed":true,"created":true,"enabled":true,"mcpCalls":true,"memoryAttention":true,"proposalAttention":true,"registro":1}`.
-Lo script ricontrolla da fuori: un turno solo, cwd = cartella del bot, `--tools Read,Glob,Grep`,
-`--strict-mcp-config`, Bash/Edit/Write vietati, `--add-dir` = solo «prova», configurazione MCP sparita,
-`initialize` del server «cortex», proposta accettata, **«altro» rifiutato**, `.run/` vuota, Cestino
-intatto.
+The script checks again from outside: a single turn, cwd = the bot's folder, `--tools Read,Glob,Grep`,
+`--strict-mcp-config`, Bash/Edit/Write forbidden, `--add-dir` = `prova` only, MCP configuration gone,
+`initialize` of the «cortex» server, proposal accepted, **`altro` refused**, `.run/` empty, Trash
+untouched.
 
-`CORTEX_SMOKE=agentic` (T6, solo debug): `scripts/smoke-t6.sh` prepara in `/tmp` un HOME finto con
-`~/.claude/agents/utente.md` («fuori-segreto-utente»), i progetti «ricco» (istruzioni, agenti Claude e
-Qwen, un link in `.claude/agents` che porta nel HOME, comando, skill, hook, memoria del revisore, un
-server MCP che se partisse lascerebbe `/tmp/cortex-tauri-t6-mcp-partito`), «minimale», «vuoto» e
-«grande» (5.000 file + 3 agenti). Il WebView crea una chat «Giro col revisore» e il bot Tester abilitato
-su «ricco» con «revisore» nella SOUL.md, apre la mappa, il dettaglio del revisore (Usato da), fa una
-bozza, cambia il file da fuori, salva (→ banner), apre «vuoto», misura la scansione di «grande» (IPC
-compreso). Rust ricontrolla dal disco che il file in conflitto sia quello scritto da fuori e stampa
+`CORTEX_SMOKE=agentic` (T6, debug only): `scripts/smoke-t6.sh` prepares in `/tmp` a fake HOME with
+`~/.claude/agents/utente.md` (`fuori-segreto-utente`), the projects `ricco` (instructions, Claude and
+Qwen agents, a link in `.claude/agents` that leads into HOME, a command, a skill, a hook, the
+reviewer's memory, an MCP server that, if it started, would leave `/tmp/cortex-tauri-t6-mcp-partito`),
+`minimale`, `vuoto` and `grande` (5,000 files + 3 agents). The WebView creates a chat
+«Giro col revisore» (“A run with the reviewer”) and the Tester bot enabled on `ricco` with `revisore`
+in its SOUL.md, opens the map, the reviewer's detail (Used by), makes a draft, changes the file from
+outside, saves (→ banner), opens `vuoto`, measures the scan of `grande` (IPC included). Rust checks
+again from disk that the file in conflict is the one written from outside and prints
 `{"smoke":"ok","conflictKept":true,"bigScanMs":10,"counts":{"agents":3,"instructions":2,"mcp":1,…},"homeLeak":false,"mcpStates":["non provato"],"usedBy":["chat","bot"],…}`.
-Lo script ricontrolla da fuori conteggi, nessuna fuga dal HOME, server MCP mai partito, link intatto,
-Cestino intatto, lock rimosso.
+The script checks again from outside the counts, no leak from HOME, MCP server never started, link
+intact, Trash intact, lock removed.
 
-`CORTEX_SMOKE=pipeline` (T7, solo debug): `scripts/smoke-t7.sh` copia la Fonderia dei test in un repo
-git in `/tmp/cortex-tauri-t7-fonderia` (HOME finto, `GIT_CONFIG_GLOBAL=/dev/null`). Il WebView apre la
-mappa e la pipeline (12 nodi sulla lavagna), Avvia con la conferma del COMMAND, aspetta «Validatore del
-piano» in attesa con Approva/Respingi, l'Attenzione e la voce di «In corso», poi «Leggi con l'AI» con
-la proposta del finto (nuova pipeline «Revisione di sicurezza», con testo intorno al JSON e un id
-d'agente in minuscolo), validata, Accetta. Rust ricontrolla dal disco catena del notaio, `run.json`,
-Attenzione e pipeline accettata e stampa
+`CORTEX_SMOKE=pipeline` (T7, debug only): `scripts/smoke-t7.sh` copies the test Foundry into a git
+repo in `/tmp/cortex-tauri-t7-fonderia` (fake HOME, `GIT_CONFIG_GLOBAL=/dev/null`). The WebView opens
+the map and the pipeline (12 nodes on the board), Starts with the COMMAND confirmation, waits for the
+plan validator waiting with Approve/Reject, the Attention and the «Running» item, then «Read with AI»
+with the fake's proposal (a new pipeline «Revisione di sicurezza» (“Security review”), with text
+around the JSON and an agent id in lowercase), validated, Accept. Rust checks again from disk the
+notary chain, `run.json`, the Attention and the accepted pipeline and prints
 `{"smoke":"ok","notaryOk":true,"notaryEntries":4,"gateWaiting":true,"stepsDone":1,"attention":true,"accepted":true,…}`.
-Lo script ricontrolla da fuori: due turni (il piano nel worktree, con il prompt di AIPlanner; la
-lettura nel progetto), entrambi `--tools Read,Glob,Grep`, Bash vietato; catena ricucita in Python;
-deploy mai eseguito; consegna del piano; giro non più `running` dopo l'uscita; pipeline accettata con
-id dell'agente normalizzato, `spec.md` e `questions.md`; repo principale pulito; niente `~/.claude`.
+The script checks again from outside: two turns (the plan in the worktree, with AIPlanner's prompt;
+the reading in the project), both `--tools Read,Glob,Grep`, Bash forbidden; the chain re-stitched in
+Python; deploy never run; the plan's handoff; the run no longer `running` after exit; pipeline accepted
+with the agent id normalized, `spec.md` and `questions.md`; main repo clean; no `~/.claude`.
 
-`scripts/smoke-t8.sh` (T8, solo `/tmp`): la «cartella reale» è quella di un HOME finto
-(`/tmp/cortex-tauri-t8-home/Library/Application Support/Cortex`), riempita con i dati scritti dagli
-store Swift (fixture `tests/fixtures/swift/t8/dati`) più una chat rotta; l'app Swift «aperta» è
-un'uscita di `ps` finta (`PASSAGGIO_PS_FILE`), l'istanza viva sul lock è un nostro `sleep`. Controlla:
-la prova non cambia nulla e non fa backup; con Swift «aperta» o un'istanza viva rifiuta (uscita 1)
-senza scrivere; `--esegui --abilita` con la chat rotta fa un backup identico ma non accende (uscita 3);
-l'app di debug senza `CORTEX_DATA_DIR` resta `realDataProtected` e non tocca nulla; con
-`--accetta-avvisi` il marcatore si accende e l'app parte `writable:true` (o `swiftAppRunning` se l'app
-Swift vera è aperta sul Mac: guardata con `ps`, mai toccata) e toglie il lock all'uscita;
-`--abilita` rilanciato a scrittura già accesa con un file rotto esce 3 e dice che la scrittura **resta
-accesa**; `--disabilita` → di nuovo protetta; `--ripristina` in prova non cambia nulla, vero rimette i
-dati del primo backup (impronta identica, marcatore sparito, i dati di prima messi da parte); un backup
-alterato si rifiuta (uscita 4); un ripristino che fallisce a metà (un `ditto` finto in `/tmp` che copia e
-poi esce 1) da un backup col marcatore acceso lascia il marcatore **spento** e l'app in sola lettura.
-Ogni avvio dell'app deve dare `"smoke":"ok"` (primo disegno), non solo i campi giusti. Infine, se c'è `swiftc`, l'andata e ritorno: compila `genera-t8.swift` con i
-sorgenti dell'app in `/tmp/cortex-t8-swift`, controlla che le fixture del repo siano quelle che Swift
-scrive oggi, `cargo test --test t8_andata_ritorno` con `CORTEX_T8_SWIFT_DIR`/`CORTEX_T8_TAURI_DIR`,
-`genera-t8 leggi` sui file di Tauri (0 problemi = ogni file letto dagli store Swift e riscritto identico)
-e confronta i due riassunti.
+`scripts/smoke-t8.sh` (T8, `/tmp` only): the «real folder» is the one of a fake HOME
+(`/tmp/cortex-tauri-t8-home/Library/Application Support/Cortex`), filled with the data written by the
+Swift stores (fixture `tests/fixtures/swift/t8/dati`) plus a broken chat; the «open» Swift app is a
+fake `ps` output (`PASSAGGIO_PS_FILE`), the live instance on the lock is a `sleep` of ours. It checks:
+the dry run changes nothing and makes no backup; with Swift «open» or a live instance it refuses
+(exit 1) without writing; `--esegui --abilita` with the broken chat makes an identical backup but does
+not turn on (exit 3); the debug app without `CORTEX_DATA_DIR` stays `realDataProtected` and touches
+nothing; with `--accetta-avvisi` the marker turns on and the app starts `writable:true` (or
+`swiftAppRunning` if the real Swift app is open on the Mac: looked at with `ps`, never touched) and
+removes the lock on exit; `--abilita` run again with writing already on and a broken file exits 3 and
+says writing **stays on**; `--disabilita` → protected again; `--ripristina` as a dry run changes
+nothing, for real it puts back the data of the first backup (identical fingerprint, marker gone, the
+previous data set aside); an altered backup is refused (exit 4); a restore that fails halfway (a fake
+`ditto` in `/tmp` that copies and then exits 1) from a backup with the marker on leaves the marker
+**off** and the app read-only. Every app start must give `"smoke":"ok"` (first paint), not just the
+right fields. Finally, if `swiftc` is there, the round trip: it compiles `genera-t8.swift` with the
+app's sources in `/tmp/cortex-t8-swift`, checks that the repo's fixtures are the ones Swift writes
+today, `cargo test --test t8_andata_ritorno` with `CORTEX_T8_SWIFT_DIR`/`CORTEX_T8_TAURI_DIR`,
+`genera-t8 leggi` on Tauri's files (0 problems = every file read by the Swift stores and written back
+identical) and compares the two summaries.
 
-`CORTEX_SMOKE=idle` (T8, anche in Release; il vecchio `riposo` vale ancora): come `CORTEX_SMOKE=1`, ma dopo il rapporto l'app resta
-aperta (finestra nascosta) per misurare la RAM; `scripts/misure-t8.sh` la chiude.
+`CORTEX_SMOKE=idle` (T8, Release too; the old `riposo` still works): like `CORTEX_SMOKE=1`, but after
+the report the app stays open (hidden window) to measure the RAM; `scripts/misure-t8.sh` closes it.
 
-`CORTEX_SMOKE=t9` (T9, solo debug; `scripts/smoke-t9.sh`): progetto e HOME finto in `/tmp` con la cache
-dei plugin finta e una trappola in `.claude/projects`. Il WebView apre `note/costi.md` in Live, Lettura e
-Sorgente (tabella vera nelle prime due, `|` nella terza), la mappa (agente del plugin «da marketplace
-bottega · locale», nessun badge «remoto»), «Leggi con l'AI» (proposta valida col Claude finto, inventario
-e nodo con l'origine, nessun «remoto»/«agente mancante»); Rust rifà la scansione dell'app dal disco
-(origine marketplace, luogo locale, l'agente c'è fra quelli che un giro può far partire) e stampa la riga.
-Lo script controlla da fuori: un solo turno del finto, in sola lettura, nella cartella del progetto, con
-l'agente nel prompt e senza il testo della trappola; HOME finto e progetto invariati. In più (T9 §3)
-`noRepeats`: in Chat, File, Mappa, «Leggi con l'AI» e Nuova sessione il WebView passa il DOM a
-`ui/navCheck.ts` (nessun tab con il nome del titolo, nessun livello uguale al padre); `levels` riporta
-cosa si vedeva (cosa, sezione, tab, briciole, titolo) e `repeats` gli eventuali problemi.
+`CORTEX_SMOKE=t9` (T9, debug only; `scripts/smoke-t9.sh`): project and fake HOME in `/tmp` with the
+fake plugin cache and a trap in `.claude/projects`. The WebView opens `note/costi.md` in Live, Reading
+and Source (a real table in the first two, `|` in the third), the map (the plugin's agent «from
+marketplace `bottega` · local», no «remote» badge), «Read with AI» (a valid proposal with the fake
+Claude, inventory and node with the origin, no «remote»/«missing agent»); Rust redoes the app's scan
+from disk (marketplace origin, local place, the agent is among those a run can start) and prints the
+line. The script checks from outside: a single turn of the fake, read-only, in the project's folder,
+with the agent in the prompt and without the trap's text; fake HOME and project unchanged. In addition
+(T9 §3) `noRepeats`: in Chat, Files, Map, «Read with AI» and New session the WebView passes the DOM to
+`ui/navCheck.ts` (no tab with the title's name, no level equal to its parent); `levels` reports what
+was shown (what, section, tab, breadcrumbs, title) and `repeats` any problems.
 
-`CORTEX_SMOKE=chat-terminal` (T10a, solo debug; `scripts/smoke-t10a.sh`): dati in
-`/tmp/cortex-tauri-t10a`, HOME finto, Claude finto. Il WebView crea una chat, invia «ciao», fa
-«Continua nel terminale», scrive una riga nel PTY, «Torna alla chat», secondo turno; Rust rilegge chat e
-log del finto e stampa `{"smoke":"ok","resumeInTerminal":true,"resumeInChat":true,"spans":1,
-"turnsCaptured":1,"leftoverProcesses":0}`. Lo script controlla da fuori: tre chiamate al finto, il
-terminale con `--settings`, nessun file di hook o turni rimasto, niente scritto in `$HOME/.claude`, nessun
-processo del finto vivo. Lo smoke T8 ha un **passo 9**: i dati scritti dagli store Swift, con le chiavi
-di T10a aggiunte, riletti con `genera-t8 leggi`: stesso riassunto (Swift le ignora), e le uniche
-differenze sono le chiavi perse riscrivendo.
+`CORTEX_SMOKE=chat-terminal` (T10a, debug only; `scripts/smoke-t10a.sh`): data in
+`/tmp/cortex-tauri-t10a`, fake HOME, fake Claude. The WebView creates a chat, sends `ciao`, does
+«Continue in terminal», writes a line in the PTY, «Back to chat», a second turn; Rust reads back the
+chat and the fake's log and prints `{"smoke":"ok","resumeInTerminal":true,"resumeInChat":true,"spans":1,
+"turnsCaptured":1,"leftoverProcesses":0}`. The script checks from outside: three calls to the fake,
+the terminal with `--settings`, no hook or turns file left, nothing written in `$HOME/.claude`, no fake
+process alive. The T8 smoke has a **step 9**: the data written by the Swift stores, with T10a's keys
+added, read back with `genera-t8 leggi`: same summary (Swift ignores them), and the only differences
+are the keys lost when writing back.
 
-`CORTEX_SMOKE=terminal-theme` (T10b, solo debug; `scripts/smoke-t10b.sh`): dati in
-`/tmp/cortex-tauri-t10b`, HOME finto in `/tmp/cortex-tauri-t10b-home` con un `.zshrc` suo, shell
-`/bin/zsh`. Rust fotografa HOME all'avvio (solo se sta sotto `/tmp`). Il WebView apre la shell in
-un'istanza xterm vera (non montata: parser, marcatori e decorazioni funzionano lo stesso) col tema del
-progetto, controlla i 16 colori (validi, dal tema e non quelli di xterm, con `minimumContrastRatio`
-4,5; il contrasto di ciascuno lo provano i test vitest del criterio 1), scrive `echo a` e `false` e conta i segni; Rust
-confronta HOME con la foto e stampa
-`{"smoke":"ok","ansi16":true,"marks":2,"errorMarks":1,"homeUntouched":true}`. Lo script controlla da
-fuori: gli script in `<data>/shell-integration/zsh/`, HOME identico anche dopo l'uscita (`ls -lAT`),
-lock rimosso, nessun processo rimasto. Nessun agente, nessun `claude`.
+`CORTEX_SMOKE=terminal-theme` (T10b, debug only; `scripts/smoke-t10b.sh`): data in
+`/tmp/cortex-tauri-t10b`, fake HOME in `/tmp/cortex-tauri-t10b-home` with its own `.zshrc`, shell
+`/bin/zsh`. Rust takes a snapshot of HOME at startup (only if it is under `/tmp`). The WebView opens
+the shell in a real xterm instance (not mounted: parser, markers and decorations work all the same)
+with the project's theme, checks the 16 colors (valid, from the theme and not xterm's, with
+`minimumContrastRatio` 4.5; each one's contrast is proven by the vitest tests of criterion 1), writes
+`echo a` and `false` and counts the marks; Rust compares HOME with the snapshot and prints
+`{"smoke":"ok","ansi16":true,"marks":2,"errorMarks":1,"homeUntouched":true}`. The script checks from
+outside: the scripts in `<data>/shell-integration/zsh/`, HOME identical after exit too (`ls -lAT`),
+lock removed, no process left. No agent, no `claude`.
 
-`CORTEX_SMOKE=restore` (T11, solo debug; `scripts/smoke-t11.sh`): due avvii con dati in
-`/tmp/cortex-tauri-t11`, HOME finto in `/tmp/cortex-tauri-t11-home`, shell `/bin/sh`. Primo avvio: il
-WebView sceglie il progetto, apre una shell e la lascia viva, passa al tab File e apre `README.md`;
-Rust sposta e ridimensiona la finestra (nascosta) a 140,120 1100×700, salva ed esce (riga
-`{"smoke":"ok","phase":1,"terminalsLive":1,…}`); all'uscita la shell diventa «in pausa · riavvio».
-Lo script controlla `tauri-state.json` (`liveTerminals`, `file`), il record del terminale con
-`stopReason: restart`, nessun processo rimasto. Secondo avvio: la finestra si crea già nella geometria
-salvata (confronto ±2 pt dopo `build`), il WebView aspetta `README.md` aperto e Rust, dopo 500 ms, conta
-i processi PTY vivi e i terminali «in pausa · riavvio» del progetto:
+`CORTEX_SMOKE=restore` (T11, debug only; `scripts/smoke-t11.sh`): two starts with data in
+`/tmp/cortex-tauri-t11`, fake HOME in `/tmp/cortex-tauri-t11-home`, shell `/bin/sh`. First start: the
+WebView picks the project, opens a shell and leaves it alive, moves to the Files tab and opens
+`README.md`; Rust moves and resizes the (hidden) window to 140,120 1100×700, saves and exits (line
+`{"smoke":"ok","phase":1,"terminalsLive":1,…}`); on exit the shell becomes «paused · restart». The
+script checks `tauri-state.json` (`liveTerminals`, `file`), the terminal record with
+`stopReason: restart`, no process left. Second start: the window is created already in the saved
+geometry (compared ±2 pt after `build`), the WebView waits for `README.md` to be open and Rust, after
+500 ms, counts the live PTY processes and the project's «paused · restart» terminals:
 `{"smoke":"ok","location":"project","pane":"files","file":true,"terminalsLive":0,"terminalsPaused":1,"windowRestored":true}`.
-Lock rimosso, nessun processo rimasto. Nessun agente, nessun `claude`.
+Lock removed, no process left. No agent, no `claude`.
 
-## Dipendenze oltre lo stack fisso
+## Dependencies beyond the fixed stack
 
-| Pacchetto | Versione | Perché |
+| Package | Version | Why |
 |---|---|---|
-| `chrono` (Rust) | 0.4, solo `std`+`clock` | date ISO 8601: validare `dateAdded` come Swift, scrivere `startedAt` |
-| `libc` (Rust) | 0.2 | `kill(pid, 0)` per sapere se il pid del lock è vivo (nessun segnale) |
-| `tempfile` (Rust, dev) | 3 | cartelle di test, create solo sotto `/tmp` |
+| `chrono` (Rust) | 0.4, `std`+`clock` only | ISO 8601 dates: validate `dateAdded` like Swift, write `startedAt` |
+| `libc` (Rust) | 0.2 | `kill(pid, 0)` to know whether the lock's pid is alive (no signal) |
+| `tempfile` (Rust, dev) | 3 | test folders, created only under `/tmp` |
 | `@tauri-apps/api` | ^2.13 | `invoke` |
-| `@tauri-apps/cli` (dev) | ^2.13 | build locale, niente installazioni globali |
-| `@testing-library/react`, `/dom`, `/jest-dom` (dev) | 16 / 10 / 6 | test dei componenti |
-| `jsdom` (dev) | ^29 | DOM per vitest |
-| `@types/node` (dev) | ^20 | i test leggono `ipc-samples/` con `node:fs` |
-| `notify` (Rust, T1) | 8 | watcher di `projects.json` e `sessions.json` (FSEvents), con debounce nostro |
-| `uuid` (Rust, T1) | 1, `v4` | id di chat e messaggi, id di sessione di Claude |
-| `tauri-plugin-dialog` (Rust, T1) | 2 | finestra di sistema per scegliere la cartella del progetto (porta con sé `tauri-plugin-fs`); permesso `dialog:allow-open` |
-| `@tauri-apps/plugin-dialog` (T1) | ^2.9 | lato JS del plugin |
-| `@tanstack/react-virtual` (T1) | ^3.14 | lista dei messaggi virtualizzata oltre 200 elementi (prevista dalla spec) |
-| `portable-pty` (Rust, T2) | 0.9, MIT | PTY (prevista dalla spec); transitive tutte MIT, Apache-2.0 o BSD-2-Clause (`nix`, `filedescriptor`, `serial2`, `shell-words`, `downcast-rs`, `shared_library`, `lazy_static`, `bitflags`, `cfg_aliases`, `winreg` solo Windows) |
-| `@xterm/xterm` (T2) | 6.0.0, MIT | terminale nel WebView (previsto dalla spec) |
-| `@xterm/addon-webgl` (T2) | 0.19.0, MIT | renderer WebGL, con ripiego al DOM |
-| `@xterm/addon-fit` (T2) | 0.11.0, MIT | griglia dalla dimensione della vista |
-| `@xterm/addon-search` (T2) | 0.16.0, MIT | ricerca nel terminale (⌘F) |
-| `@codemirror/state`, `view`, `commands`, `language` (T4) | 6.7 / 6.44 / 6.11 / 6.13, MIT | editor delle note (previsto dalla spec) |
-| `@codemirror/lang-markdown` (T4) | 6.5.3, MIT | sintassi markdown (prevista dalla spec); porta con sé `lang-html`, `lang-css`, `lang-javascript`, `autocomplete`, `lint`, `@lezer/*`, `style-mod`, `w3c-keyname`, `crelt`, `@marijn/find-cluster-break`, tutte MIT |
-| `@lezer/highlight`, `@lezer/markdown` (T4) | 1.2.5 / 1.8.3, MIT | tag dei colori e nodi del markdown per le decorazioni Live |
-| `notify-debouncer-full` (Rust, T4) | 0.6, MIT o Apache-2.0 | osservatore dei file (previsto dalla spec), con `file-id` (MIT o Apache-2.0) per seguire le rinomine |
-| `sha2` (Rust, T4) | 0.11, MIT o Apache-2.0 | impronta delle note per i conflitti; ottimizzato anche in debug (`[profile.dev.package.sha2]`) |
+| `@tauri-apps/cli` (dev) | ^2.13 | local build, no global installs |
+| `@testing-library/react`, `/dom`, `/jest-dom` (dev) | 16 / 10 / 6 | component tests |
+| `jsdom` (dev) | ^29 | DOM for vitest |
+| `@types/node` (dev) | ^20 | the tests read `ipc-samples/` with `node:fs` |
+| `notify` (Rust, T1) | 8 | watcher of `projects.json` and `sessions.json` (FSEvents), with our own debounce |
+| `uuid` (Rust, T1) | 1, `v4` | chat and message ids, Claude session ids |
+| `tauri-plugin-dialog` (Rust, T1) | 2 | system dialog to pick the project folder (brings `tauri-plugin-fs` along); permission `dialog:allow-open` |
+| `@tauri-apps/plugin-dialog` (T1) | ^2.9 | JS side of the plugin |
+| `@tanstack/react-virtual` (T1) | ^3.14 | message list virtualized beyond 200 items (planned by the spec) |
+| `portable-pty` (Rust, T2) | 0.9, MIT | PTY (planned by the spec); transitive ones all MIT, Apache-2.0 or BSD-2-Clause (`nix`, `filedescriptor`, `serial2`, `shell-words`, `downcast-rs`, `shared_library`, `lazy_static`, `bitflags`, `cfg_aliases`, `winreg` Windows only) |
+| `@xterm/xterm` (T2) | 6.0.0, MIT | terminal in the WebView (planned by the spec) |
+| `@xterm/addon-webgl` (T2) | 0.19.0, MIT | WebGL renderer, with fallback to the DOM |
+| `@xterm/addon-fit` (T2) | 0.11.0, MIT | grid from the view's size |
+| `@xterm/addon-search` (T2) | 0.16.0, MIT | search in the terminal (⌘F) |
+| `@codemirror/state`, `view`, `commands`, `language` (T4) | 6.7 / 6.44 / 6.11 / 6.13, MIT | note editor (planned by the spec) |
+| `@codemirror/lang-markdown` (T4) | 6.5.3, MIT | markdown syntax (planned by the spec); brings along `lang-html`, `lang-css`, `lang-javascript`, `autocomplete`, `lint`, `@lezer/*`, `style-mod`, `w3c-keyname`, `crelt`, `@marijn/find-cluster-break`, all MIT |
+| `@lezer/highlight`, `@lezer/markdown` (T4) | 1.2.5 / 1.8.3, MIT | color tags and markdown nodes for the Live decorations |
+| `notify-debouncer-full` (Rust, T4) | 0.6, MIT or Apache-2.0 | file watcher (planned by the spec), with `file-id` (MIT or Apache-2.0) to follow renames |
+| `sha2` (Rust, T4) | 0.11, MIT or Apache-2.0 | note fingerprint for conflicts; optimized in debug too (`[profile.dev.package.sha2]`) |
 
-`rust-version` portata a **1.87** per `std::io::pipe` (stdout e stderr del processo sulla stessa pipe,
-come Swift).
+`rust-version` raised to **1.87** for `std::io::pipe` (the process's stdout and stderr on the same
+pipe, like Swift).
 
-Versioni scelte per **Node 20.20** (quello installato): Vite 7, `@vitejs/plugin-react` 5, Vitest 4,
-jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
+Versions chosen for **Node 20.20** (the installed one): Vite 7, `@vitejs/plugin-react` 5, Vitest 4,
+jsdom 29, TypeScript 5.9. Vitest 5 and jsdom 30+ require Node 22.
 
-## Misure
+## Measurements
 
-- T1, bundle JS: 345 kB, **108 kB gzip** (T0: 82 kB). CSS 8 kB gzip.
-- **Bench streaming** (`src/test/bench.test.tsx`, vitest + jsdom, M-series): 20 KB in 400 delta, per
-  delta evento applicato + render della coda: **media 0,3–0,5 ms, massimo 1,6–3,8 ms** su più giri (soglie 2 / 8 ms);
-  206 analisi per 206 blocchi chiusi (nessuna rianalisi).
-- Smoke T0 isolato < 1 s; smoke T1 (chat completa con il finto) ~0,4 s.
-- `cargo test`: 85 test, di cui 22 sui turni con il Claude finto (~3,4 s).
-- T2, bundle JS: principale 373 kB / **116 kB gzip**; xterm e la scheda Terminale in un pezzo
-  caricato a richiesta, 484 kB / 125 kB gzip. `cargo test`: 155 test; vitest: 86.
-- Smoke T2: terminale ~0,9 s, Sessione completa (crea, agente, diff, Approva) ~1,5 s.
-- **T4, smoke nel WebView** (binario di debug, finestra nascosta, M-series, più giri): scansione di
-  2.004 note 75 ms, task più lungo sul thread della UI **3–5 ms**; primo fotogramma **16–18 ms** a
-  200 KB e **51–63 ms** a 2 MB; tasti nella nota da 2 MB **mediana 1 ms**, massimo 7–8 ms; file
-  modificato da fuori → nota aperta **66–224 ms** (il margine più stretto: FSEvents + 50 ms di
-  raccolta + lettura), file nuovo → albero **76–110 ms**. Smoke completo ~2 s.
-- **T4, bench vitest** (`src/test/files-bench.test.ts`, jsdom, senza layout): stato iniziale di
-  CodeMirror 1,4 ms (200 KB) e 2,2 ms (2 MB), montaggio 6–7 ms; tasti nella nota da 2 MB mediana
-  0,33 ms.
-- T4, bundle JS: principale 446 kB / **139 kB gzip**; l'editor (CodeMirror + markdown) in un pezzo a
-  parte, 528 kB / 183 kB gzip, precaricato quando si apre la scheda File. `cargo test`: 253 test;
-  vitest: 131.
+- T1, JS bundle: 345 kB, **108 kB gzip** (T0: 82 kB). CSS 8 kB gzip.
+- **Streaming bench** (`src/test/bench.test.tsx`, vitest + jsdom, M-series): 20 KB in 400 deltas, per
+  delta event applied + render of the tail: **mean 0.3–0.5 ms, maximum 1.6–3.8 ms** over several runs
+  (thresholds 2 / 8 ms); 206 parses for 206 closed blocks (no reparsing).
+- Isolated T0 smoke < 1 s; T1 smoke (full chat with the fake) ~0.4 s.
+- `cargo test`: 85 tests, 22 of them on turns with the fake Claude (~3.4 s).
+- T2, JS bundle: main 373 kB / **116 kB gzip**; xterm and the Terminal tab in a chunk loaded on
+  demand, 484 kB / 125 kB gzip. `cargo test`: 155 tests; vitest: 86.
+- T2 smoke: terminal ~0.9 s, full Session (create, agent, diff, Approve) ~1.5 s.
+- **T4, smoke in the WebView** (debug binary, hidden window, M-series, several runs): scan of 2,004
+  notes 75 ms, longest task on the UI thread **3–5 ms**; first frame **16–18 ms** at 200 KB and
+  **51–63 ms** at 2 MB; keystrokes in the 2 MB note **median 1 ms**, maximum 7–8 ms; file changed from
+  outside → open note **66–224 ms** (the tightest margin: FSEvents + 50 ms of batching + read), new
+  file → tree **76–110 ms**. Full smoke ~2 s.
+- **T4, vitest bench** (`src/test/files-bench.test.ts`, jsdom, no layout): CodeMirror's initial state
+  1.4 ms (200 KB) and 2.2 ms (2 MB), mount 6–7 ms; keystrokes in the 2 MB note median 0.33 ms.
+- T4, JS bundle: main 446 kB / **139 kB gzip**; the editor (CodeMirror + markdown) in a separate
+  chunk, 528 kB / 183 kB gzip, preloaded when the Files tab opens. `cargo test`: 253 tests; vitest: 131.
 
-- **T5**: nessuna dipendenza nuova. Bundle JS principale 503 kB / **154 kB gzip** (T4: 139).
-  `cargo test`: 283 test (29 sui bot, con turni veri del finto attraverso il relay); vitest: 144.
-  Elenco di 50 bot da disco (`list_bots`): **3,7 ms** (test `cinquanta_bot_elenco_veloce`); filtri e
-  ricerca su 50 bot nel WebView: 107 filtri in **< 50 ms** (`50 bot: filtri e ricerca in meno di 50
-  ms`). Smoke T5 ~0,5 s.
+- **T5**: no new dependency. Main JS bundle 503 kB / **154 kB gzip** (T4: 139). `cargo test`: 283
+  tests (29 on the bots, with real turns of the fake through the relay); vitest: 144. List of 50 bots
+  from disk (`list_bots`): **3.7 ms** (test `cinquanta_bot_elenco_veloce`, a name still Italian in the
+  code); filters and search on 50 bots in the WebView: 107 filters in **< 50 ms** (`50 bots: filters
+  and search in under 50 ms`). T5 smoke ~0.5 s.
 
-- **T6**: nessuna dipendenza nuova; a `serde_json` (MIT/Apache-2.0, già presente) si aggiunge la
-  feature `raw_value`. Bundle JS principale 548 kB / **166 kB gzip** (T5: 154). `cargo test`: 307 test
-  (13 di integrazione sulla mappa); vitest: 155 (10 sulla mappa). Scansione del repo da 5.000 file:
-  **~6–10 ms** in Rust (`big_repo_under_300_ms_off_the_thread`, in `spawn_blocking`), **~10–12 ms**
-  dal WebView con l'IPC (smoke). Smoke T6 ~0,5–1 s.
+- **T6**: no new dependency; `serde_json` (MIT/Apache-2.0, already present) gains the `raw_value`
+  feature. Main JS bundle 548 kB / **166 kB gzip** (T5: 154). `cargo test`: 307 tests (13 integration
+  tests on the map); vitest: 155 (10 on the map). Scan of the 5,000-file repo: **~6–10 ms** in Rust
+  (`big_repo_under_300_ms_off_the_thread`, in `spawn_blocking`), **~10–12 ms** from the WebView with
+  the IPC (smoke). T6 smoke ~0.5–1 s.
 
-- **T7**: nessuna dipendenza nuova (`sha2` per la catena del notaio c'era già). Bundle JS principale
-  605 kB / **181 kB gzip** (T6: 166). `cargo test`: 339 test (29 sulle pipeline, di cui 3 con il
-  Claude finto vero: Fonderia fino al primo HITL e oltre, «Leggi con l'AI»; 1 sul passo di bot via
-  `BotRunner`); vitest: 170 (14 sulle pipeline). I 29 test delle pipeline girano in ~2,1 s.
-  Smoke T7 ~3,5 s (avvio, worktree, turni).
+- **T7**: no new dependency (`sha2` for the notary chain was already there). Main JS bundle 605 kB /
+  **181 kB gzip** (T6: 166). `cargo test`: 339 tests (29 on pipelines, 3 of them with the real fake
+  Claude: Foundry up to the first HITL and beyond, «Read with AI»; 1 on the bot step via `BotRunner`);
+  vitest: 170 (14 on pipelines). The 29 pipeline tests run in ~2.1 s. T7 smoke ~3.5 s (startup,
+  worktree, turns).
 
-- **T9**: nessuna dipendenza nuova. `cargo test`: 358 test (7 nuovi in `tests/t9_plugin_locali.rs`:
-  mappa, confinamento con registro dei percorsi, dettaglio e Marketplace, «Leggi con l'AI» + giro col
-  Claude finto, cartella della cache dall'ambiente, cartella `~` del repo, agenti omonimi). vitest:
-  185 + 7 bench (14 nuovi in `src/test/tables.test.tsx`, 1 in `pipelines`, la mappa in `agentic` con
-  origine e luogo). Bench con il campo delle tabelle attivo: tasti nella nota da 2 MB
-  mediana 0,35 ms (massimo 3,8), primo fotogramma 2 MB 7,2 ms; streaming 0,32 ms di media, 206 analisi per
-  206 blocchi. Smoke T9 ~2 s.
-  Secondo passaggio (uniformità): nessuna dipendenza nuova; vitest 192 + 7 bench (7 nuovi in
-  `src/test/labels.test.tsx`: glossario, ordine dei tab, `chatTitle`, il controllo che trova Chat ›
-  Chat su un DOM costruito apposta, e tre giri sull'interfaccia vera: progetto in Chat/File/Agenti/
-  Sessione, bot in tutti i tab, pagine della barra 1); `cargo test` invariato (358). Smoke T9 ~3 s
-  (cinque viste in più).
+- **T9**: no new dependency. `cargo test`: 358 tests (7 new in `tests/t9_plugin_locali.rs`: map,
+  confinement with the path registry, detail and Marketplace, «Read with AI» + a run with the fake
+  Claude, cache folder from the environment, the repo's `~` folder, agents with the same name).
+  vitest: 185 + 7 bench (14 new in `src/test/tables.test.tsx`, 1 in `pipelines`, the map in `agentic`
+  with origin and place). Bench with the tables field on: keystrokes in the 2 MB note median 0.35 ms
+  (maximum 3.8), 2 MB first frame 7.2 ms; streaming 0.32 ms mean, 206 parses for 206 blocks. T9 smoke
+  ~2 s. Second pass (consistency): no new dependency; vitest 192 + 7 bench (7 new in
+  `src/test/labels.test.tsx`: glossary, tab order, `chatTitle`, the check that finds Chat › Chat on a
+  DOM built for it, and three walks over the real interface: project in Chat/Files/Agents/Session, bot
+  in every tab, bar 1 pages); `cargo test` unchanged (358). T9 smoke ~3 s (five more views).
 
-- **T8**: nessuna dipendenza nuova. In `Cargo.toml` il profilo Release ha `strip`, `lto` e
-  `codegen-units = 1` (senza: `.app` da 18,4 MB). `cargo test`: 351 test (10 sul passaggio, 1 di andata e
-  ritorno con Swift, 1 campione IPC); vitest: 177 (6 sull'interruttore, 1 sul campione).
-  **Misure sul binario Release** (`scripts/misure-t8.sh`, M-series, macOS 27, `CORTEX_DATA_DIR` e HOME
-  in `/tmp`, un progetto, finestra nascosta):
-  - `.app`: **10,3 MB** (eseguibile 10,25 MB, firma ad hoc) — target < 20 MB.
-  - Avvio fino al primo disegno con l'albero dei progetti nel DOM (dall'`exec` alla riga del rapporto):
-    **~285 ms** dal secondo avvio in poi (mediana di 6: 282–292 ms in quattro serie, giri da 274 a
-    299 ms). Il **primo avvio subito dopo una build** è più lento: 682–743 ms in tre build, **1.169 ms**
-    nell'ultima (**sopra** il target). Ipotesi, non verificata: è il primo controllo di macOS sul binario
-    appena firmato, più le cache del disco vuote; capita una volta per binario, quindi anche al primo
-    avvio dopo un'installazione. Non è un vero avvio «a freddo» misurato (senza `sudo purge` le cache
-    restano calde) e la finestra è nascosta: il disegno visibile aggiunge la composizione. Target < 1 s:
-    rispettato a regime, non garantito al primo avvio di un binario nuovo.
-  - RAM a riposo dopo 5 s: **110–112 MB di footprint** (la colonna «Memoria» di Monitoraggio Attività:
-    processo 29 MB + WebContent 56 + GPU 22 + Networking 5); **183–190 MB sommando gli RSS** (che contano
-    più volte le librerie condivise). I processi WebKit sono quelli nati insieme all'app (stima: un
-    Safari che apre una pagina nello stesso secondo finirebbe nel conto). Finestra nascosta: con la
-    finestra visibile il GPU e il WebContent crescono (non misurato). Target < 200 MB.
-  - Streaming (bench vitest, jsdom): 20 KB in 400 delta, **media 0,31–0,34 ms, massimo 1,5–1,6 ms** per
-    delta (target < 8 ms a fotogramma); 206 analisi per 206 blocchi. I 60 fps nel WebView vero non sono misurati: è un'inferenza dal lavoro per delta, ben sotto i 16 ms di un fotogramma.
-  - Nota da 2 MB: primo fotogramma **49–52 ms** nel WebView (`smoke-t4.sh`, binario **di debug**: lo smoke
-    dei file non c'è in Release), bench vitest stato 2,3–2,5 ms e montaggio 7–9 ms; tasti mediana
-    0,35 ms. Target < 100 ms. In Release non misurato: **stima** uguale o migliore.
+- **T8**: no new dependency. In `Cargo.toml` the Release profile has `strip`, `lto` and
+  `codegen-units = 1` (without them: an 18.4 MB `.app`). `cargo test`: 351 tests (10 on the switch, 1
+  round trip with Swift, 1 IPC sample); vitest: 177 (6 on the switch, 1 on the sample).
+  **Measurements on the Release binary** (`scripts/misure-t8.sh`, M-series, macOS 27, `CORTEX_DATA_DIR`
+  and HOME in `/tmp`, one project, hidden window):
+  - `.app`: **10.3 MB** (executable 10.25 MB, ad hoc signature) — target < 20 MB.
+  - Startup to the first paint with the project tree in the DOM (from `exec` to the report line):
+    **~285 ms** from the second start on (median of 6: 282–292 ms in four series, runs from 274 to
+    299 ms). The **first start right after a build** is slower: 682–743 ms in three builds, **1,169 ms**
+    in the last one (**above** the target). Hypothesis, not verified: it is macOS's first check of the
+    freshly signed binary, plus empty disk caches; it happens once per binary, so also at the first
+    start after an install. It is not a real measured «cold» start (without `sudo purge` the caches
+    stay warm) and the window is hidden: the visible paint adds compositing. Target < 1 s: met in
+    steady state, not guaranteed at the first start of a new binary.
+  - Idle RAM after 5 s: **110–112 MB footprint** (the «Memory» column of Activity Monitor: process
+    29 MB + WebContent 56 + GPU 22 + Networking 5); **183–190 MB summing the RSS** (which counts the
+    shared libraries several times). The WebKit processes are the ones born with the app (estimate: a
+    Safari opening a page in the same second would end up in the count). Hidden window: with the
+    window visible GPU and WebContent grow (not measured). Target < 200 MB.
+  - Streaming (vitest bench, jsdom): 20 KB in 400 deltas, **mean 0.31–0.34 ms, maximum 1.5–1.6 ms** per
+    delta (target < 8 ms per frame); 206 parses for 206 blocks. 60 fps in the real WebView is not
+    measured: it is an inference from the work per delta, well under the 16 ms of a frame.
+  - 2 MB note: first frame **49–52 ms** in the WebView (`smoke-t4.sh`, **debug** binary: the files
+    smoke is not in Release), vitest bench state 2.3–2.5 ms and mount 7–9 ms; keystrokes median
+    0.35 ms. Target < 100 ms. In Release not measured: **estimate** equal or better.
 
-## Noti
+## Known issues
 
 - **T13a, fake Claude left over by `cargo test`**: once, a fake Claude started by an integration
-  test (prompt «scrivi», cwd in `/tmp/cortex-tauri-test-*`) was still alive 30 minutes
+  test (prompt `scrivi`, “write”, cwd in `/tmp/cortex-tauri-test-*`) was still alive 30 minutes
   later; `smoke-t10a.sh` counts every fake process on the machine and failed until it was stopped.
   Not reproduced on the next full run; if `smoke-t10a.sh` reports leftover processes, check
   `pgrep -fl fake-claude` first.
 
-- **Verifica su macchina carica** (correzioni dopo T10a). Subito dopo `npm ci` Spotlight reindicizza
-  `node_modules` e la suite vitest gira 10–15 volte più lenta (load average fino a 138 su 18 core).
-  Per questo: `testTimeout` a 30 s (`vite.config.ts`) e `asyncUtilTimeout` a 10 s (`src/test/setup.ts`),
-  che sono solo reti contro i test appesi (i test più lunghi stanno sui 0,4–0,6 s); il test delle
-  tabelle in Live forza l'analisi completa di CodeMirror (`forceParsing`) invece di contare sulla
-  prima fetta di tempo; la misura «ricerca fra 49 bot < 500 ms» passa dal test d'interfaccia ai
-  bench in serie (`src/test/bots-bench.test.tsx`), con la soglia invariata. Lo smoke T4 ha dato
-  per qualche minuto un primo fotogramma a 2 MB di 105–135 ms (soglia 100). Il binario di prima di
-  T10a, alternato a quello nuovo, dà gli stessi valori (53–76 ms), quindi non è una regressione: la
-  soglia resta com'è e il fenomeno è transitorio, con causa non accertata.
-- **Sfida e chi viene dopo** (correzioni dopo T11). In `eng → sec → ops` con `sec` che sfida `eng`,
-  `ops` partiva appena `sec` consegnava, insieme alla correzione di `eng`: l'ordine dei turni dipendeva
-  dallo scheduler e `challenge_makes_one_correction` (`tests/pipeline.rs`) cadeva circa 1 volta su 12
-  con la macchina carica. Ora un passo non parte finché un passo a monte (lungo i passaggi) ha una
-  correzione in sospeso (`upstream_correcting` in `pipeline/run.rs`), come dice il modello: chi parte
-  dopo riceve la correzione. Con la correzione 0 su 25 nelle stesse condizioni; test invariato.
-- **T8, verifica e Swift**: la verifica legge ogni file ma decodifica solo quelli che Cortex conosce;
-  gli altri (note dei bot, log) sono «letti». Un indice delle chat illeggibile è un avviso (l'app lo
-  ricostruisce), non un errore. Il lock di istanza trovato nella cartella è un avviso. `genera-t8.swift`
-  usa gli store veri dove si compilano da soli (`ProjectStore`, `ConversationArchive`,
-  `ChatPermissionDefaults`); `SessionStore`, `TerminalStore` (AppKit) e `AgentStore` si portano dietro
-  mezza app, quindi per Sessioni, terminali e agenti usa gli `StoredFile` ricopiati con gli stessi campi
-  ed encoder (come `genera-t2.swift`).
-- **T8, il passaggio non sa di un Cortex Tauri aperto in sola lettura** sulla cartella reale (non tiene
-  il lock): accendere la scrittura con l'app aperta vale dal prossimo avvio. Un Cortex Tauri
-  *installato* aperto si vede da `ps` e ferma lo script; uno lanciato da `target/` no.
-- **T8, il marcatore è nella cartella dati** e quindi finisce nei backup fatti dopo; il backup del
-  passaggio è fatto prima di scriverlo, così `--ripristina` riporta anche la protezione.
-- **T8, `cargo test` e il binario di debug**: `cargo test` ricompila anche `target/debug/cortex-tauri`,
-  ma senza `tauri/custom-protocol`: quel binario cerca il server di Vite e gli smoke vanno in timeout.
-  Dopo `cargo test` serve di nuovo `npm run tauri build -- --debug --no-bundle`; `smoke-t8.sh` lancia il
-  suo `cargo test` con `--features tauri/custom-protocol` per non rovinarlo.
-- **T8, verifica come l'app**: `chat-permissions.json` si decodifica con la stessa struttura di
-  `PermissionDefaults::load` (struttura sbagliata = `corrupt`, voci scartate = avviso); le chat dei bot
-  si confrontano con l'`id` del loro `bot.json`.
-- **T8, `kill` nel passaggio**: lo script non manda segnali a nessuno; l'istanza sul lock si guarda con
-  `ps -p`. `misure-t8.sh` chiude (SIGTERM) solo l'app che ha avviato lui.
+- **Verification on a loaded machine** (fixes after T10a). Right after `npm ci` Spotlight reindexes
+  `node_modules` and the vitest suite runs 10–15 times slower (load average up to 138 on 18 cores).
+  Hence: `testTimeout` at 30 s (`vite.config.ts`) and `asyncUtilTimeout` at 10 s
+  (`src/test/setup.ts`), which are only nets against hung tests (the longest tests take about
+  0.4–0.6 s); the test of tables in Live forces CodeMirror's full parse (`forceParsing`) instead of
+  relying on the first time slice; the measurement «search among 49 bots < 500 ms» moved from the
+  interface test to the serial benches (`src/test/bots-bench.test.tsx`), with the same threshold. For
+  a few minutes the T4 smoke gave a 2 MB first frame of 105–135 ms (threshold 100). The binary from
+  before T10a, alternated with the new one, gives the same values (53–76 ms), so it is not a
+  regression: the threshold stays as it is and the effect is transient, with an unknown cause.
+- **Challenge and who comes next** (fixes after T11). In `eng → sec → ops` with `sec` challenging
+  `eng`, `ops` started as soon as `sec` delivered, together with `eng`'s correction: the order of the
+  turns depended on the scheduler and `challenge_makes_one_correction` (`tests/pipeline.rs`) failed
+  about 1 time in 12 on a loaded machine. Now a step does not start while a step upstream (along the
+  handoffs) has a pending correction (`upstream_correcting` in `pipeline/run.rs`), as the model says:
+  whoever starts later receives the correction. With the fix 0 in 25 under the same conditions; test
+  unchanged.
+- **T8, verification and Swift**: the verification reads every file but decodes only the ones Cortex
+  knows; the others (bot notes, logs) are «read». An unreadable chat index is a warning (the app
+  rebuilds it), not an error. The instance lock found in the folder is a warning. `genera-t8.swift`
+  uses the real stores where they compile by themselves (`ProjectStore`, `ConversationArchive`,
+  `ChatPermissionDefaults`); `SessionStore`, `TerminalStore` (AppKit) and `AgentStore` drag half the
+  app along, so for Sessions, terminals and agents it uses the copied `StoredFile`s with the same
+  fields and encoders (like `genera-t2.swift`).
+- **T8, the switch does not know about a Cortex Tauri open read-only** on the real folder (it does not
+  hold the lock): turning writing on with the app open applies from the next start. An *installed*
+  Cortex Tauri that is open shows in `ps` and stops the script; one launched from `target/` does not.
+- **T8, the marker is in the data folder** and therefore ends up in backups made later; the switch's
+  backup is made before writing it, so `--ripristina` brings back the protection too.
+- **T8, `cargo test` and the debug binary**: `cargo test` also recompiles `target/debug/cortex-tauri`,
+  but without `tauri/custom-protocol`: that binary looks for Vite's server and the smokes time out.
+  After `cargo test`, `npm run tauri build -- --debug --no-bundle` is needed again; `smoke-t8.sh` runs
+  its `cargo test` with `--features tauri/custom-protocol` so as not to spoil it.
+- **T8, verification like the app**: `chat-permissions.json` is decoded with the same structure as
+  `PermissionDefaults::load` (wrong structure = `corrupt`, dropped entries = warning); bot chats are
+  compared with the `id` of their `bot.json`.
+- **T8, `kill` in the switch**: the script sends signals to no one; the instance on the lock is looked
+  at with `ps -p`. `misure-t8.sh` closes (SIGTERM) only the app it started itself.
 
-- **T7, argomenti di Claude Code da verificare col CLI vero**: `--tools` (strumenti disponibili) insieme
-  a `--allowedTools`/`--disallowedTools` e `--append-system-prompt` sono quelli che conosco; le regole
-  con percorso (`Read(./**)`) e il fatto che valgano anche per Glob e Grep sono da confermare; i test
-  provano solo che arrivano al finto. Il Claude finto scrive il suo log sotto un lucchetto (`mkdir`)
-  perché i passi paralleli lo scrivevano a pezzi mescolati.
-- **T7, consegne e notaio nel repo** (`.cortex/pipelines/<id>/runs/<runId>/`), come chiede la spec: si
-  versionano con il codice. Ciò che un agente scrive nella consegna (anche un file letto nella cartella
-  di lavoro) può finire in un commit: guardarle prima di versionare i giri.
-- **T7, worktree del giro** accanto al repo come le Sessioni di T2 (`<genitore>/.cortex-worktrees/<progetto>/`):
-  per la Fonderia in `/tmp` è `/tmp/.cortex-worktrees/fonderia/`, che `smoke-t7.sh` pulisce.
-- **T7, Ferma su un passo di bot** ferma il giro del bot (`BotRunner::stop`), compreso ciò che il bot
-  aveva in coda per quel passo.
+- **T7, Claude Code arguments to verify with the real CLI**: `--tools` (available tools) together with
+  `--allowedTools`/`--disallowedTools` and `--append-system-prompt` are the ones I know; rules with a
+  path (`Read(./**)`) and whether they also apply to Glob and Grep are to be confirmed; the tests only
+  prove that they reach the fake. The fake Claude writes its log under a lock (`mkdir`) because
+  parallel steps wrote it in mixed pieces.
+- **T7, handoffs and notary in the repo** (`.cortex/pipelines/<id>/runs/<runId>/`), as the spec asks:
+  they are versioned with the code. What an agent writes in its handoff (even a file read in the
+  working folder) may end up in a commit: look at them before versioning the runs.
+- **T7, the run's worktree** next to the repo like T2's Sessions
+  (`<parent>/.cortex-worktrees/<project>/`): for the Foundry in `/tmp` it is
+  `/tmp/.cortex-worktrees/fonderia/`, which `smoke-t7.sh` cleans up.
+- **T7, Stop on a bot step** stops the bot's run (`BotRunner::stop`), including what the bot had
+  queued for that step.
 
-- WKWebView di un binario non impacchettato crea le sue cache in `~/Library/WebKit/cortex-tauri` e
-  `~/Library/Caches/cortex-tauri` dell'utente vero (non segue `$HOME`). Non è la cartella dati di
-  Cortex, che resta intatta; con il bundle (T8) prenderanno il nome dell'identifier.
-- `version: 1.0` in `projects.json` si legge in Swift ma non qui: caso teorico.
-- Il controllo «app Swift aperta» prima di ogni scrittura vale solo per la cartella reale
-  (`CORTEX_WRITE_REAL_DATA=1`): sulla cartella isolata l'app Swift non usa quei file. Così test e
-  smoke non dipendono da un'app Swift eventualmente aperta sulla macchina.
-- Il test «app Swift che si apre a metà sessione» usa una sonda finta (`ProcessProbe`): nessun
-  processo vero viene cercato o toccato nei test.
-- Permessi, come Swift (`ChatPermissions.swift`, `PermissionNoticeBox.swift`): «Per il progetto»,
-  «impostazioni del progetto» e Modifica sulla cartella principale chiedono una conferma nel riquadro;
-  Modifica sulla cartella principale è rifiutata anche da Rust senza conferma (`allow_denied` con
-  `confirmMainFolderWrite`, come `set_chat_mode`). Le regole Bash e MCP lasciate aperte in T1 sono
-  chiuse in T4: vedi «Permessi».
+- An unbundled binary's WKWebView creates its caches in `~/Library/WebKit/cortex-tauri` and
+  `~/Library/Caches/cortex-tauri` of the real user (it does not follow `$HOME`). It is not Cortex's
+  data folder, which stays intact; with the bundle (T8) they take the identifier's name.
+- `version: 1.0` in `projects.json` is read by Swift but not here: a theoretical case.
+- The «Swift app open» check before every write applies only to the real folder
+  (`CORTEX_WRITE_REAL_DATA=1`): on the isolated folder the Swift app does not use those files. So
+  tests and smokes do not depend on a Swift app that may be open on the machine.
+- The test «Swift app that opens in the middle of a session» uses a fake probe (`ProcessProbe`): no
+  real process is searched for or touched in the tests.
+- Permissions, like Swift (`ChatPermissions.swift`, `PermissionNoticeBox.swift`): «For the project»,
+  «project settings» and Edit on the main folder ask for a confirmation in the notice; Edit on the
+  main folder is refused by Rust too without confirmation (`allow_denied` with
+  `confirmMainFolderWrite`, like `set_chat_mode`). The Bash and MCP rules left open in T1 are closed in
+  T4: see «Permissions».
 
-- T4: l'editor (CodeMirror) non usa `React.lazy` + Suspense: React 19 ritarda di ~300 ms il contenuto
-  che sostituisce un ripiego (misurato: primo fotogramma 333 ms invece di 17). Il pezzo si precarica e
-  si monta appena c'è.
-- T4: l'evidenziazione del codice e le decorazioni Live si calcolano solo sulle righe visibili; una
-  riga di codice oltre 2.000 caratteri (file minificati) non si colora.
-- T4, revisione automatica del diff finito (corretta prima del commit): regole `:*` aggirabili con
-  alias, `+toolchain` e sottocomandi non elencati (ora elenco di cose ammesse); una rinomina o uno
-  spostamento esterno durante un salvataggio lasciavano la nota bloccata («Salvataggio…» per sempre:
-  ora timer, salvataggi in volo e controlli del disco vanno per identità della nota, `uid`, e una
-  rinomina aspetta il salvataggio in corso); nessun salvataggio all'uscita (ora `flush-files`); una
-  rinomina solo di maiuscole su un volume che le distingue poteva sostituire un altro file (ora
-  controllo dell'inode, verificato solo dal codice: `/tmp` non distingue le maiuscole); un evento del
-  disco durante il proprio salvataggio poteva dare un conflitto falso (ora si ricontrolla dopo).
-  Resta: fra il controllo «esiste già» e la `rename` di una rinomina normale c'è una piccola finestra
-  (nessun `renamex_np(RENAME_EXCL)`).
+- T4: the editor (CodeMirror) does not use `React.lazy` + Suspense: React 19 delays by ~300 ms the
+  content that replaces a fallback (measured: first frame 333 ms instead of 17). The chunk is
+  preloaded and mounted as soon as it is there.
+- T4: code highlighting and Live decorations are computed only on the visible lines; a line of code
+  beyond 2,000 characters (minified files) is not colored.
+- T4, automatic review of the finished diff (fixed before the commit): `:*` rules could be bypassed
+  with aliases, `+toolchain` and unlisted subcommands (now a list of allowed things); a rename or an
+  external move during a save left the note stuck («Saving…» forever: now timers, saves in flight
+  and disk checks go by the note's identity, `uid`, and a rename waits for the save in progress); no
+  save on exit (now `flush-files`); a case-only rename on a case-sensitive volume could replace another
+  file (now an inode check, verified only from the code: `/tmp` is not case-sensitive); a disk event
+  during our own save could give a false conflict (now it checks again afterwards). Left: between the
+  «already exists» check and the `rename` of a normal rename there is a small window (no
+  `renamex_np(RENAME_EXCL)`).
 
-- Non fatti in T2: nessuna contropressione PTY → WebView (un programma che scrive senza sosta riempie
-  la coda del Channel; xterm regge decine di MB/s, ma non c'è un tetto); il locale predefinito dei
-  terminali viene da `LC_ALL`/`LANG` (lanciata dal Finder l'app non li ha → `en_US.UTF-8`, mentre
-  Swift usa `Locale.current`); se il WebView si ricarica, un terminale vivo perde la vista e
-  **Riapri** riavvia il processo (non si riattacca). Attenzioni persistenti da campanella e silenzio:
-  T3 (qui solo l'evento `terminal-activity`).
-- Diff e controlli di una Sessione eseguono `git` nel worktree, quindi con la sua configurazione
-  (il file `.git` del worktree decide la cartella git: `core.fsmonitor`, filtri e `textconv` possono
-  eseguire comandi). Una revisione automatica l'ha segnalato. Non è un confine che regge: l'agente
-  gira senza sandbox, con i permessi dell'utente, e può già scrivere `.git/config` del repo
-  principale o qualunque altro file. Come Swift. Da rivedere se in futuro gli agenti delle Sessioni
-  gireranno in una sandbox (allora: `GIT_DIR`/`GIT_WORK_TREE` ricavati dal repo e
-  `-c core.fsmonitor=false`).
-- Claude nelle Sessioni parte, come in Swift (`AgentProvider.swift`), con `--permission-mode
-  acceptEdits --allowedTools "Bash Edit Write Read Glob Grep"`: `Bash` senza restrizioni è
-  pre-approvato. Segnalato dalla revisione automatica; lasciato per parità, da decidere insieme
-  all'app Swift (regole `Bash(...)` circoscritte, o avviso rosso per un `Bash` nudo in
-  `--allowedTools`). Gli agenti delle Sessioni, come i terminali, non ereditano le variabili di una
-  sessione di Claude Code da cui Cortex è stato lanciato (`CLAUDECODE`, …): Swift sì.
+- Not done in T2: no PTY → WebView back-pressure (a program that writes nonstop fills the Channel's
+  queue; xterm handles tens of MB/s, but there is no cap); the terminals' default locale comes from
+  `LC_ALL`/`LANG` (launched from the Finder the app does not have them → `en_US.UTF-8`, while Swift
+  uses `Locale.current`); if the WebView reloads, a live terminal loses its view and **Reopen**
+  restarts the process (it does not reattach). Persistent Attention from bell and silence: T3 (here
+  only the `terminal-activity` event).
+- A Session's diff and checks run `git` in the worktree, so with its configuration (the worktree's
+  `.git` file decides the git folder: `core.fsmonitor`, filters and `textconv` can run commands). An
+  automatic review flagged it. It is not a boundary that holds: the agent runs without a sandbox, with
+  the user's permissions, and can already write the main repo's `.git/config` or any other file. Like
+  Swift. To revisit if Session agents run in a sandbox in the future (then: `GIT_DIR`/`GIT_WORK_TREE`
+  derived from the repo and `-c core.fsmonitor=false`).
+- Claude in Sessions starts, as in Swift (`AgentProvider.swift`), with `--permission-mode
+  acceptEdits --allowedTools "Bash Edit Write Read Glob Grep"`: unrestricted `Bash` is pre-approved.
+  Flagged by the automatic review; left for parity, to decide together with the Swift app (narrow
+  `Bash(...)` rules, or a red warning for a bare `Bash` in `--allowedTools`). Session agents, like
+  terminals, do not inherit the variables of a Claude Code session Cortex was launched from
+  (`CLAUDECODE`, …): Swift does.
 
-- **T5, da verificare col CLI vero** (qui mai lanciato): la sola lettura dei turni dei bot si regge
-  su `--tools Read,Glob,Grep` e `--disallowedTools`, provati con il finto (argomenti) ma non con
-  Claude Code. Claude Code può leggere file **fuori** da cwd e `--add-dir` (lo dice la sua
-  documentazione sulla sicurezza), e `Read` in `--allowedTools` non ha percorso: un bot potrebbe quindi
-  leggere file di progetti non abilitati con `Read`, anche se gli strumenti `cortex_*` glieli negano.
-  Segnalato dalla revisione automatica; la correzione (regole `Read(<percorso>/**)` per progetto, o
-  `--disallowedTools` con percorsi) va scritta dopo averne provato la sintassi sul CLI vero.
-- **T5, Cestino**: il bot eliminato va in `$HOME/.Trash` con un `rename` (o copia + rimozione fra
-  volumi), non con l'API del Finder: niente «Rimetti a posto», e su macOS recenti `~/.Trash` può
-  essere protetta da TCC senza Accesso completo al disco (allora Elimina dà un errore e il bot resta).
-  Non provato sul Cestino vero (regola del round: solo cartelle finte in `/tmp`).
-- **T5, revisione automatica del diff finito** (corretta prima del commit, ogni punto con un test):
-  una chat nuova aperta dal bot ereditava il Bash del progetto e scriveva nella cartella principale in
-  «Accetta modifiche» (ora conta come scrittura nella principale →
-  `new_chat_with_project_bash_counts_as_main_folder`); compiti che restavano «in corso»
-  per sempre se il giro non partiva (→ `task_that_does_not_start_is_closed_and_the_sender_knows`);
-  anti-ciclo aggirabile dai giri «esito di un compito» (→ `ping_pong_between_two_bots_stops_at_three_handoffs`,
-  che senza la correzione arriva a 40 giri); proposte e memoria lette e riscritte senza lock fra turno
-  e UI, con una proposta eseguibile due volte (→ `proposal_approved_twice_at_once_runs_once`);
-  orari che partivano subito dopo una modifica del cron o una ripresa dalla pausa (→
-  `changing_a_schedule_or_resuming_from_pause_does_not_start_missed_runs`); modulo delle impostazioni
-  che perdeva le modifiche a ogni `bots-changed`; Approva di una proposta sul thread principale (ora
-  `resolve_attention` è asincrono); id dei compiti dal modello non validati (ora solo UUID); pausa,
-  archivio ed elimina non fermavano un turno di chat del bot; giri accodati per compiti già chiusi;
-  modalità non supportate non disattivate nel modulo.
-- **T5, controllo di sicurezza automatico dopo il commit** (corretto): `cortex_project_status`
-  portava il diff delle Sessioni anche dei progetti non abilitati (ora solo titoli e stati; il diff con
-  `cortex_read_session_diff`, sui progetti abilitati); un bot in «Chiedi» poteva passare compiti a uno
-  in «Accesso completo», a bot abilitati su progetti non suoi e su progetti non suoi; l'Attenzione di
-  una proposta mostrava solo i primi 80 caratteri del testo che Approva manda (ora il dettaglio ha
-  tutti gli argomenti) (→ `task_handoff_does_not_widen_permissions`); la «Pausa bot» globale
-  fermava solo gli orari (ora anche compiti ed esiti, → `global_pause_stops_automatic_runs`);
-  una chat con Bash in un worktree contava come «non scrive nella principale» anche se Bash ne esce
-  (ora una chat con Bash conta come principale ovunque sia); la cartella del turno di ripiego in
-  `$TMPDIR` non controllava di chi fosse (ora niente link simbolici, `chmod 0700` riuscito e riletto,
-  altrimenti il turno non parte → `turn_folder_only_for_the_user`). Rilievo ripetuto e già
-  noto: `Read` senza percorso nei turni (vedi sopra, da verificare col CLI vero). Rilievo non
-  accolto, da decidere: in «Accetta modifiche» `cortex_start_session` parte senza proposta, come
-  vuole la matrice §6.2; l'agente della Sessione ha però i permessi di una Sessione (T2), Bash
-  compreso, che dal worktree può uscire. Se va stretto, la Sessione lanciata da un bot dovrebbe
-  diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
-  partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
-  carico, `queue_per_project_and_one_turn_per_bot`).
-
+- **T5, to verify with the real CLI** (never launched here): the bots' read-only turns rely on
+  `--tools Read,Glob,Grep` and `--disallowedTools`, tested with the fake (arguments) but not with
+  Claude Code. Claude Code can read files **outside** cwd and `--add-dir` (its security documentation
+  says so), and `Read` in `--allowedTools` has no path: a bot could therefore read files of projects
+  not enabled with `Read`, even though the `cortex_*` tools deny them. Flagged by the automatic review;
+  the fix (`Read(<path>/**)` rules per project, or `--disallowedTools` with paths) is to be written
+  after trying its syntax on the real CLI.
+- **T5, Trash**: a deleted bot goes to `$HOME/.Trash` with a `rename` (or copy + removal across
+  volumes), not with the Finder's API: no «Put Back», and on recent macOS `~/.Trash` may be protected
+  by TCC without Full Disk Access (then Delete gives an error and the bot stays). Not tried on the real
+  Trash (round rule: only fake folders in `/tmp`).
+- **T5, automatic review of the finished diff** (fixed before the commit, each point with a test): a
+  new chat opened by the bot inherited the project's Bash and wrote in the main folder in «Accept
+  edits» (now it counts as writing in the main folder →
+  `new_chat_with_project_bash_counts_as_main_folder`); tasks that stayed «running» forever if the run
+  did not start (→ `task_that_does_not_start_is_closed_and_the_sender_knows`); the anti-loop could be
+  bypassed by «outcome of a task» runs (→ `ping_pong_between_two_bots_stops_at_three_handoffs`, which
+  without the fix reaches 40 runs); proposals and memory read and written back without a lock between
+  turn and UI, with a proposal executable twice (→ `proposal_approved_twice_at_once_runs_once`);
+  schedules that started right after a cron change or a resume from pause (→
+  `changing_a_schedule_or_resuming_from_pause_does_not_start_missed_runs`); the settings form that
+  lost its changes at every `bots-changed`; Approve of a proposal on the main thread (now
+  `resolve_attention` is async); task ids from the model not validated (now UUIDs only); pause,
+  archive and delete did not stop a bot chat turn; runs queued for tasks already closed; unsupported
+  modes not disabled in the form.
+- **T5, automatic security check after the commit** (fixed): `cortex_project_status` carried the
+  Sessions' diff of projects not enabled too (now only titles and states; the diff with
+  `cortex_read_session_diff`, on enabled projects); a bot in «Ask» could hand tasks to one in «Full
+  access», to bots enabled on projects not its own and on projects not its own; the Attention of a
+  proposal showed only the first 80 characters of the text Approve sends (now the detail has all the
+  arguments) (→ `task_handoff_does_not_widen_permissions`); the global «Pause bots» stopped only the
+  schedules (now tasks and outcomes too, → `global_pause_stops_automatic_runs`); a chat with Bash in a
+  worktree counted as «does not write in the main folder» even though Bash gets out of it (now a chat
+  with Bash counts as main wherever it is); the fallback turn folder in `$TMPDIR` did not check whose
+  it was (now no symbolic links, `chmod 0700` succeeded and read back, otherwise the turn does not
+  start → `turn_folder_only_for_the_user`). Repeated and already known finding: `Read` without a path
+  in turns (see above, to verify with the real CLI). Finding not accepted, to decide: in «Accept
+  edits» `cortex_start_session` starts without a proposal, as the §6.2 matrix wants; the Session's
+  agent however has a Session's permissions (T2), Bash included, which can get out of the worktree.
+  If it is too loose, a Session launched by a bot should become a proposal outside «Full access», or
+  start with a profile without Bash. In the same check a real race: a «Stop»
+  that arrived while the process was still starting was lost (now it is remembered and stops the
+  process as soon as it is there; `queue_per_project_and_one_turn_per_bot` showed it under load).
 ## Names kept for compatibility
 
 Italian names that stay because they are on disk, shared with the Swift app or read back:
@@ -2089,11 +2148,11 @@ Italian names that stay because they are on disk, shared with the Swift app or r
   (with the decimal comma): `AgentProcess.swift` parses `avvio`.
 - **Formats read back**: `questions.md` keys `- blocca:`, `- risposta:`, `- risposta il:` and its
   preamble (written as before; the parser also accepts `blocks`, `answer`, `answered at`); the SOUL.md
-  section «Regole dalla chat» (new files get «Rules from the chat», both are read); bot log fields
+  section `Regole dalla chat` (new files get «Rules from the chat», both are read); bot log fields
   (now written in English, the «Recent runs» reader accepts the Italian ones of old logs); MCP tool
   arguments (`reason`, `text`, `result` advertised, `motivo`, `testo`, `esito` still accepted); a
-  chat title ending in «(copia)» counts as a copy like «(copy)»; the bot `SOUL.md` placeholder
-  `{nome}` next to `{name}`; the «SFIDA:» challenge marker next to «CHALLENGE:».
+  chat title ending in `(copia)` counts as a copy like «(copy)»; the bot `SOUL.md` placeholder
+  `{nome}` next to `{name}`; the `SFIDA:` challenge marker next to `CHALLENGE:`.
 - **Command-line flags**: `--verifica-dati` and every `scripts/passaggio-dati.sh` flag (`--esegui`,
   `--abilita`, `--disabilita`, `--ripristina`, `--dati`, `--backup-in`, `--accetta-avvisi`): unchanged,
   no English aliases (optional in the spec; not added, so nothing to test twice).
@@ -2113,6 +2172,35 @@ Italian names that stay because they are on disk, shared with the Swift app or r
 - **How the check knows them**: `scripts/check-english.mjs` skips code spans in backticks (a comment
   names a stored value as `` `istruzioni/` ``), `--flags`, string literals and heredoc fixture data;
   the few bare names it must allow are in `ALLOW` and `ALLOW_PHRASES` at the top of the file.
+
+## Deviations from the T13c spec
+
+- **File names kept** (`T1-progetti-chat.md`, `T10a-chat-terminale.md`, `piano-tauri.md`,
+  `PARITA.md`, …): the spec allows it, and every prompt, script and old round note points to them.
+- **Old UI labels translated to the current English ones**: the T0–T11 specs, the plan and the bot
+  spec were written when the interface was Italian; they now quote the English labels of today's UI
+  (`src/ui/labels.ts`, the glossary in `UI.md`), with a note at the top of the affected specs. The old
+  Italian labels survive only in `UI.md`'s glossary, as code spans, so the map between the two stays.
+- **Persisted and stored Italian names stay** in code spans (see «Names kept for compatibility»), and
+  so do the test functions that are still Italian in the code (`cinquanta_bot_elenco_veloce`,
+  `projects_json_identico_a_swift`, `chat_permissions_identico_a_swift`,
+  `allows_bash_segue_le_regole_rigorose`, `mcp_strumento_esatto`,
+  `mcp_server_copre_solo_i_suoi_strumenti`): the docs quote names as they are in the code.
+- **Italian user data and Francesco's historical quotes** stay quoted, with the English next to them:
+  `«ciao» (“hi”)`. Fixture names that are Italian words (`prova`, `vuoto`, `ricco`, `bottega`, …) are
+  in code spans. Command blocks are verbatim; only their `#` comments are translated.
+- **`00-regole-comuni.md`**: its Language note now says what each English round covers (T13a: UI and
+  strings; T13b: code comments and identifiers; T13c: docs and specs).
+- **«Switching to the real data»** gains one line: writing was enabled on 6 Dec 2026 (backup
+  `Cortex-20261206-160436`), so the section is now history plus the way back.
+- **The link check** is part of `check-english.mjs --docs`, not a separate script: relative links and
+  `#anchors` (GitHub-style slugs), plus backticked doc paths (`docs/…`, `impl/…`, `../…`) that must
+  exist. One doc not written yet is allowed by name (`FUTURE_DOCS`: `docs/impl/T14-review.md`, the
+  output of round T14).
+- **The heuristic** is the T13b one (accents, elisions, a list of Italian words), applied to the
+  Markdown prose after removing code blocks, code spans, link targets, URLs and paths: an Italian
+  sentence made only of words outside the list can still slip through.
+- No new dependency (npm or cargo).
 
 ## Deviations from the T13b spec
 
@@ -2160,10 +2248,10 @@ Italian names that stay because they are on disk, shared with the Swift app or r
   The smoke scripts whose checks read UI text were updated (`smoke-t5.sh`, `smoke-t6.sh`,
   `smoke-t7.sh`, `smoke-t9.sh`); `smoke-t8.sh` still matches the Italian message of
   `passaggio-dati.sh`, unchanged.
-- **Seen while verifying**: a fake Claude started by `cargo test` (prompt «scrivi», in
+- **Seen while verifying**: a fake Claude started by `cargo test` (prompt `scrivi`, “write”, in
   `/tmp/cortex-tauri-test-*`) was still alive half an hour later, and `smoke-t10a.sh` counts every
   fake process on the machine, so it failed until that orphan was stopped. Not caused by T13a; noted
-  in «Noti».
+  in «Known issues».
 - No new dependency (npm or cargo).
 
 ## Deviations from the T12 spec
@@ -2184,303 +2272,307 @@ Italian names that stay because they are on disk, shared with the Swift app or r
   Sessions») and is therefore English.
 - No new dependency (npm or cargo).
 
-## Scostamenti dalla spec T11
+## Deviations from the T11 spec
 
-- **`liveTerminals` comprende anche le shell**, non solo gli agenti: l'interruttore dice «terminali», e
-  una shell lasciata viva è un terminale vivo. Il tetto di T10a conta solo gli agenti (le shell non vi
-  rientrano, come in T10a); la shell riparte nella cartella di prima, senza la storia dei comandi.
-- **Il percorso della cartella dati, «Mostra nel Finder» e la riga gialla stanno in Impostazioni ›
-  Dati**: non c'è un tab «Generali».
-- **Un crash** (niente `RunEvent::Exit`) non segna `restart` né scrive `liveTerminals`: al riavvio quei
-  terminali risultano «terminato» (il PTY è morto col processo), e l'interruttore non li riapre. Il
-  resto dello stato è quello dell'ultima scrittura (al più 500 ms prima).
-- **Terminale salvato chiuso**: tab Terminale con l'elenco, e il terminale selezionato è il primo
-  dell'elenco (comportamento di sempre del riquadro), non nessuno.
-- **Il progetto iniziale conta come «aperto»**: con l'interruttore acceso, i suoi terminali ripartono
-  subito all'avvio (è il progetto che stai aprendo); quelli degli altri progetti solo quando li apri.
-- **Il passo zero non è verificabile qui**: la ripresa con `--resume` usa gli esiti di T10a (punto 3);
-  la verifica in più per le sessioni nate nella TUI è nella nota T11 di «Passo zero (da verificare a
-  mano)».
-- Nessuna nuova dipendenza (né npm né cargo): finestra e schermi con l'API di Tauri.
+- **`liveTerminals` includes shells too**, not just agents: the switch says «terminals», and a shell
+  left alive is a live terminal. T10a's cap counts only agents (shells do not count, as in T10a); the
+  shell restarts in the same folder as before, without the command history.
+- **The data folder path, «Show in Finder» and the yellow line are in Settings › Data**: there is no
+  «General» tab.
+- **A crash** (no `RunEvent::Exit`) does not mark `restart` nor write `liveTerminals`: at restart those
+  terminals show as «ended» (the PTY died with the process), and the switch does not reopen them. The
+  rest of the state is that of the last write (at most 500 ms before).
+- **Terminal saved closed**: Terminal tab with the list, and the selected terminal is the first in the
+  list (the pane's usual behavior), not none.
+- **The initial project counts as «opened»**: with the switch on, its terminals restart right at
+  startup (it is the project you are opening); those of the other projects only when you open them.
+- **Step zero cannot be verified here**: the restore with `--resume` uses T10a's outcomes (point 3);
+  the extra check for sessions born in the TUI is in the T11 note of «Step zero (to be checked by
+  hand)».
+- No new dependency (neither npm nor cargo): window and screens with Tauri's API.
 
-## Scostamenti dalla spec T10b
+## Deviations from the T10b spec
 
-- **Passo zero, punti 5 e 6, non verificati** (vincolo del round): punto 5 acceso **come dice la
-  documentazione** (`THEME_VIA_SETTINGS = true`), punto 6 **col ripiego** (`THEME_PLUGIN_DIR = false`,
-  formato del plugin in `theme.rs` dedotto, non verificato). Rischio del punto 5 a `true`: se il CLI
-  rifiutasse `theme` nel file `--settings`, o lo memorizzasse in `~/.claude`, il terminale Claude ne
-  risentirebbe finché la costante non passa a `false` (o l'interruttore «Claude usa i colori del tema»
-  non si spegne, che fa lo stesso senza ricostruire).
-- **Il plugin del tema (punto 6) si scrive nella cartella dati** (`<data>/claude-theme/`), non nel
-  bundle: per la stessa ragione di `cortex-hook` (le risorse non ci sono in `--no-bundle` né in
-  `cargo test`), e così porta i colori dell'accento del tema corrente. Mai sotto `HOME`.
-- **Nero e bianco sui temi scuri**: la spec dice nero = inchiostro, bianco = superficie. Vale sui temi
-  chiari; sui temi scuri sono scambiati (il nero è il più scuro dei due), altrimenti il «bianco» dei
-  programmi coinciderebbe con lo sfondo e il «nero» sarebbe chiaro. Esente dal contrasto resta quello
-  col colore dello sfondo.
-- **Giallo, blu e ciano dei temi incorporati** scelti nel codice (`BUILT_IN_BASE`) sulla tavolozza del
-  CSS, che non ha quei colori; per SacredSpace toni spenti (rosso, verde, giallo, blu, ciano), come il
-  resto del tema.
-- **Il ripiego `❯ ` si spegne a ogni invio senza righe nuove**, non solo al primo: il criterio 4 chiede il
-  primo `UserPromptSubmit`, ed è quello che spegne (il ripiego non si riaccende).
-- **Smoke con un'istanza xterm non montata**: a finestra nascosta il renderer non serve, e il parser, i
-  marcatori e le decorazioni (che contano lo smoke) sono gli stessi della vista.
-- **bash**: l'integrazione passa da `--init-file`, che salta i file di login; lo script li carica lui
-  (`/etc/profile`, poi il primo fra `~/.bash_profile`, `~/.bash_login`, `~/.profile`). Con una trap
-  `DEBUG` già impostata dall'utente: niente segni (non la si sovrascrive).
-- **Il controllo di HOME nei test Rust avviene prima di chiudere la shell**: uscendo, `/etc/zshrc` di
-  macOS scrive `.zsh_history` in HOME; non è Cortex. Lo smoke fa entrambi i controlli, col suo `.zshrc`
-  che spegne `HISTFILE`.
-- **Release**: non ricostruita (come T10a); si prova col binario di debug, righe di comando sopra.
+- **Step zero, points 5 and 6, not verified** (round constraint): point 5 on **as the documentation
+  says** (`THEME_VIA_SETTINGS = true`), point 6 **with the fallback** (`THEME_PLUGIN_DIR = false`, the
+  plugin format in `theme.rs` deduced, not verified). Risk of point 5 at `true`: if the CLI refused
+  `theme` in the `--settings` file, or stored it in `~/.claude`, the Claude terminal would suffer until
+  the constant goes to `false` (or the «Claude uses the theme's colors» switch is turned off, which
+  does the same without rebuilding).
+- **The theme plugin (point 6) is written in the data folder** (`<data>/claude-theme/`), not in the
+  bundle: for the same reason as `cortex-hook` (the resources are not there in `--no-bundle` nor in
+  `cargo test`), and so it carries the current theme's accent colors. Never under `HOME`.
+- **Black and white on dark themes**: the spec says black = ink, white = surface. That holds on light
+  themes; on dark themes they are swapped (black is the darker of the two), otherwise the programs'
+  «white» would coincide with the background and «black» would be light. Exempt from the contrast stays
+  the one with the background's color.
+- **Yellow, blue and cyan of the built-in themes** chosen in the code (`BUILT_IN_BASE`) on the CSS
+  palette, which does not have those colors; for SacredSpace muted tones (red, green, yellow, blue,
+  cyan), like the rest of the theme.
+- **The `❯ ` fallback turns off at every send without new lines**, not only at the first: criterion 4
+  asks for the first `UserPromptSubmit`, and that is the one that turns it off (the fallback does not
+  turn back on).
+- **Smoke with an unmounted xterm instance**: with a hidden window the renderer is not needed, and the
+  parser, markers and decorations (which the smoke counts) are the same as the view's.
+- **bash**: the integration goes through `--init-file`, which skips the login files; the script loads
+  them itself (`/etc/profile`, then the first of `~/.bash_profile`, `~/.bash_login`, `~/.profile`). With
+  a `DEBUG` trap already set by the user: no marks (it is not overwritten).
+- **The HOME check in the Rust tests happens before closing the shell**: on exit, macOS's `/etc/zshrc`
+  writes `.zsh_history` in HOME; that is not Cortex. The smoke does both checks, with its own `.zshrc`
+  that turns `HISTFILE` off.
+- **Release**: not rebuilt (like T10a); try it with the debug binary, command lines above.
 
-## Scostamenti dalla spec T10a
+## Deviations from the T10a spec
 
-- **Passo zero non verificato col CLI vero** (vincolo del round): i sei punti sono «da verificare» con i
-  comandi in «Passo zero (da verificare a mano)». Esiti in uso: punti 1, 2 e 3 **come dice la documentazione** citata
-  dalla spec (hook via `--settings`, che si sommano a quelli dell'utente; `--resume` interattivo di una
-  sessione nata con `-p`), punto 4 **col ripiego** («Riparti con un riassunto»), punti 5 e 6 non usati
-  (sono di T10b). Tutti si cambiano in `claude_session/compat.rs`. Rischio dei punti 1–2 lasciati a
-  `true`: se `--settings` sostituisse gli hook invece di sommarli, nei soli terminali Claude aperti da
-  Cortex i tuoi hook sarebbero spenti finché la costante non passa a `false`.
-- **`continue_in_terminal` ha più argomenti** della firma della spec: `projectId` (come tutti i comandi
-  dei terminali), `cols`/`rows` (il PTY parte con la griglia vera, come `open_terminal`) e `force?` (la
-  conferma della cartella occupata, §3 ultimo punto). Comandi in più: `folder_check` (chi tiene la
-  cartella, se è un repository, quanti file modificati: serve alle conferme prima di aprire) e
-  `chat_to_new_session`; evento in più `agent-paused` (l'avviso «Messo in pausa … · Riapri»).
-- **Il file dei turni si rilegge a ogni giro del timer delle pause** (al più ogni 2 s, solo finché vive un
-  terminale Claude con gli hook, e solo se è cresciuto: `metadata().len()`), non con un osservatore di
-  file. È un file di Cortex e ne basta la dimensione; l'IPC resta senza polling. Con «mai» il giro
-  continua solo per i permessi.
-- **Durate corte nei test**: `TerminalConfig.idle_minute` (quanto vale un «minuto» delle impostazioni) e
-  `limit_quiet` (i 60 s del tetto) iniettabili, invece di impostazioni in secondi nelle build di test.
-- **Quattro hook** nel file `--settings` (la §1 ne nomina due, la §2 aggiunge `Notification` con
-  `idle_prompt` e `permission_prompt`): uno stesso file per cattura e pausa.
-- **I file del terminale (`hooks/<id>.json`, `terminal-turns/<id>.jsonl`) si tolgono a tratto chiuso**,
-  dopo aver portato i turni nella chat (la spec non lo dice): così la cartella dati non cresce e un tratto
-  riaperto non rilegge turni vecchi. `cortex-hook` resta.
-- **L'Attenzione del permesso** usa il tipo `terminalBell` (urgente, testo «… chiede un permesso»):
-  nessun tipo nuovo in `attentions.json`, che resta nel formato di Swift.
-- **Etichette in sentence case** come vuole il glossario di T9: «Apri in una nuova sessione», «Usa una
-  nuova sessione» (la spec scrive «Sessione» maiuscolo).
-- **Riaprire un terminale legato** («Continua nel terminale» una seconda volta) riusa il record fermo più
-  recente della chat invece di crearne uno nuovo: un terminale per chat in barra 2, un tratto nuovo a ogni
-  apertura.
-- **Personalizzato** conta come agente per pausa e tetto (come in T2 conta per il lock): è un agente nel
-  PTY, e il tetto serve proprio a quelli.
-- Il criterio 7 «una fixture in stile Swift si decodifica» è provato due volte: in Rust
-  (`old_and_new_formats`, fixture `tests/fixtures/t10a/`) e con gli store Swift veri (smoke T8 passo 9).
+- **Step zero not verified with the real CLI** (round constraint): the six points are «to be checked»
+  with the commands in «Step zero (to be checked by hand)». Outcomes in use: points 1, 2 and 3 **as the
+  documentation** cited by the spec **says** (hooks via `--settings`, which add up to the user's;
+  interactive `--resume` of a session born with `-p`), point 4 **with the fallback** («Restart with a
+  summary»), points 5 and 6 not used (they belong to T10b). All of them are changed in
+  `claude_session/compat.rs`. Risk of points 1–2 left at `true`: if `--settings` replaced the hooks
+  instead of adding to them, in the Claude terminals opened by Cortex only your hooks would be off
+  until the constant goes to `false`.
+- **`continue_in_terminal` has more arguments** than the spec's signature: `projectId` (like every
+  terminal command), `cols`/`rows` (the PTY starts with the real grid, like `open_terminal`) and
+  `force?` (the busy-folder confirmation, §3 last point). Extra commands: `folder_check` (who holds the
+  folder, whether it is a repository, how many files changed: it serves the confirmations before
+  opening) and `chat_to_new_session`; extra event `agent-paused` (the «Paused … · Reopen» notice).
+- **The turns file is read again at every tick of the pause timer** (at most every 2 s, only while a
+  Claude terminal with hooks is alive, and only if it grew: `metadata().len()`), not with a file
+  watcher. It is a Cortex file and its size is enough; the IPC stays without polling. With «never» the
+  tick goes on only for permissions.
+- **Short durations in tests**: `TerminalConfig.idle_minute` (what a settings «minute» is worth) and
+  `limit_quiet` (the cap's 60 s) injectable, instead of settings in seconds in test builds.
+- **Four hooks** in the `--settings` file (§1 names two, §2 adds `Notification` with `idle_prompt` and
+  `permission_prompt`): one and the same file for capture and pause.
+- **The terminal's files (`hooks/<id>.json`, `terminal-turns/<id>.jsonl`) are removed when a span
+  closes**, after bringing the turns into the chat (the spec does not say so): so the data folder does
+  not grow and a reopened span does not read old turns again. `cortex-hook` stays.
+- **The permission Attention** uses the `terminalBell` kind (urgent, text «… asks for a permission»):
+  no new kind in `attentions.json`, which stays in Swift's format.
+- **Labels in sentence case** as T9's glossary wants: «Open in a new session», «Use a new session»
+  (the spec writes «Session» capitalized).
+- **Reopening a linked terminal** («Continue in terminal» a second time) reuses the chat's most recent
+  stopped record instead of creating a new one: one terminal per chat in bar 2, a new span at every
+  opening.
+- **Custom** counts as an agent for pause and cap (as in T2 it counts for the lock): it is an agent in
+  the PTY, and the cap exists precisely for those.
+- Criterion 7 «a Swift-style fixture decodes» is proven twice: in Rust (`old_and_new_formats`,
+  fixture `tests/fixtures/t10a/`) and with the real Swift stores (T8 smoke step 9).
 
-## Scostamenti dalla spec T9
+## Deviations from the T9 spec
 
-Secondo passaggio (§3, uniformità):
+Second pass (§3, consistency):
 
-- **Nome della voce che apre la mappa: «Mappa»** (progetto e bot), non «Agenti»: è il figlio del tab
-  «Agenti» e non può ripeterlo. Il tab resta «Agenti» come da glossario; «Mappa» è anche l'unica briciola
-  sotto il tab (ritorno), perché ogni pagina degli Agenti oggi sta un livello sotto la Mappa: le
-  briciole non ripetono il nome della pagina, che sta nell'`h1`.
-- **Briciole dei file**: partono dalla cartella del progetto (il nome del progetto), che è la radice
-  dell'albero, non un livello di navigazione: nessun «file» che ripeta il tab.
-- **`h1` delle Impostazioni del bot** = nome del bot (prima «Impostazioni di X», che ripeteva il tab).
-- **Titolo predefinito delle chat**: su disco resta «Nuova conversazione» (formato Swift, non si
-  tocca); l'interfaccia lo mostra «Nuova chat» (`chatTitle`), anche in barra 2 e nel campo Rinomina.
-- **Sentence case anche fuori dalla navigazione**: i titoletti in maiuscoletto del riquadro (Passi,
-  Modifiche, Aspettano te, menu della chat…) sono passati in sentence case per coerenza; resta in
-  maiuscolo solo il badge «Urgente».
-- **Glossario, oltre la tabella minima**: «Sezioni del progetto/bot» (prima «Sezione …») per i tablist
-  della barra 2, «Marketplace configurati», «In corso: N» come `aria-label` della voce di barra 1. Il test
-  confronta le voci di navigazione con le costanti, i modelli delle etichette composte e i dati della
-  fixture (nomi, titoli); le schede della mappa («Agenti», «Comandi»…) sono `h2` di contenuto e restano
-  fuori dal controllo (vedi `UI.md`).
+- **Name of the item that opens the map: «Map»** (project and bot), not «Agents»: it is the child of
+  the «Agents» tab and cannot repeat it. The tab stays «Agents» as in the glossary; «Map» is also the
+  only breadcrumb under the tab (the way back), because every Agents page today sits one level under
+  the Map: breadcrumbs do not repeat the page's name, which is in the `h1`.
+- **File breadcrumbs**: they start from the project's folder (the project's name), which is the root
+  of the tree, not a navigation level: no «files» repeating the tab.
+- **`h1` of the bot's Settings** = the bot's name (before «Settings of X», which repeated the tab).
+- **Default chat title**: on disk it stays `Nuova conversazione` (Swift format, not to be touched);
+  the interface shows it as «New chat» (`chatTitle`), in bar 2 and in the Rename field too.
+- **Sentence case outside navigation too**: the pane's small-caps headings (Steps, Changes, Waiting
+  for you, the chat menu…) moved to sentence case for consistency; only the «Urgent» badge stays in
+  uppercase.
+- **Glossary, beyond the minimal table**: «Project/bot sections» (before «Section …») for bar 2's
+  tablists, «Configured marketplaces», «Running: N» as the `aria-label` of the bar 1 item. The test
+  compares the navigation items with the constants, the templates of the composed labels and the
+  fixture data (names, titles); the map's cards («Agents», «Commands»…) are content `h2`s and stay
+  outside the check (see `UI.md`).
 
-Primo passaggio (tabelle, origine e luogo):
+First pass (tables, origin and place):
 
-- **L'estensione Table di `@lezer/markdown` era già attiva**: `markdownLanguage` di
-  `@codemirror/lang-markdown` include GFM (tabelle comprese). Mancava solo il disegno: ora un widget a
-  blocco in un campo di stato (un ViewPlugin non può sostituire più righe). Le celle passano dal parser
-  della chat (`chat/blocks.ts`), così chat e note leggono le tabelle allo stesso modo.
-- **Restano testo grezzo** (non sono un renderer Markdown, e così restano): Attenzioni, anteprima di
-  SOUL.md/MEMORY.md e versioni di SOUL, specifica della pipeline (`spec.md` nella pagina), messaggi
-  scritti dall'utente in chat. Se un giorno si rendono, si usa `FinishedText`.
-- **Tabelle in note dentro citazioni o elenchi** restano righe di testo in Live/Lettura (il prefisso `>`
-  o il rientro sta su ogni riga). **Chat più tollerante delle note**: in chat una tabella attaccata a un
-  paragrafo sopra (senza riga vuota) o con un numero di colonne diverso fra intestazione e allineamento è
-  ancora una tabella; nelle note decide `@lezer/markdown` (GFM rigido) e lì resta testo. Le celle con
-  HTML si vedono come testo.
-- **Parser tollerante**: le colonne sono quelle dell'intestazione (righe corte allungate, lunghe
-  tagliate), basta una riga di allineamento minima (`-|-`); un `---` senza `|` resta una riga
-  orizzontale e `titolo | x` + `---` un paragrafo.
-- **`Location::Missing`** in più rispetto ai due valori della spec: un plugin abilitato i cui file non
-  ci sono non è né locale né remoto. **Smoke**: modalità `t9` invece di una chat con tabella dal vivo
-  (la tabella si prova nella nota; la chat è coperta dai test vitest, finito e in streaming).
-- **Release**: costruita in `target/release-t9/` perché il bundle in `target/release/` era aperto.
-- La **memoria** di un agente di plugin (`memory: project`) si cerca nel progetto, come per gli altri;
-  `memory: user` resta non letta.
+- **`@lezer/markdown`'s Table extension was already on**: `markdownLanguage` of
+  `@codemirror/lang-markdown` includes GFM (tables included). Only the drawing was missing: now a block
+  widget in a state field (a ViewPlugin cannot replace several lines). The cells go through the chat's
+  parser (`chat/blocks.ts`), so chat and notes read tables the same way.
+- **Left as raw text** (they are not a Markdown renderer, and so they stay): Attention, the preview of
+  SOUL.md/MEMORY.md and SOUL versions, the pipeline's specification (`spec.md` in the page), messages
+  written by the user in the chat. If one day they are rendered, `FinishedText` is used.
+- **Tables in notes inside quotes or lists** stay lines of text in Live/Reading (the `>` prefix or the
+  indent is on every line). **The chat is more tolerant than notes**: in the chat a table attached to
+  a paragraph above (without a blank line) or with a different number of columns between header and
+  alignment is still a table; in notes `@lezer/markdown` (strict GFM) decides and there it stays text.
+  Cells with HTML show as text.
+- **Tolerant parser**: the columns are the header's (short rows lengthened, long ones cut), a minimal
+  alignment row is enough (`-|-`); a `---` without `|` stays a horizontal rule and `titolo | x` +
+  `---` a paragraph.
+- **`Location::Missing`** besides the spec's two values: an enabled plugin whose files are not there
+  is neither local nor remote. **Smoke**: the `t9` mode instead of a chat with a live table (the table
+  is tried in the note; the chat is covered by the vitest tests, finished and streaming).
+- **Release**: built in `target/release-t9/` because the bundle in `target/release/` was open.
+- The **memory** of a plugin agent (`memory: project`) is looked for in the project, as for the
+  others; `memory: user` stays unread.
 
-## Scostamenti dalla spec T8
+## Deviations from the T8 spec
 
-- **Installazione non fatta** e **dati veri non toccati** (decisione di Francesco per questo round): la
-  spec chiede l'installazione in `~/Applications` «con l'ok di Francesco»; qui ci sono solo i passi da
-  approvare (sopra, «Passaggio ai dati veri»). Per lo stesso motivo la checklist non è «firmata»: è
-  pronta per la firma, con le prove a mano elencate in fondo a `PARITA.md`.
-- **Parità non chiusa del tutto**: mancano i wikilink sotto le note (Swift li elenca e li apre); i
-  server MCP stanno nella mappa Agenti invece che nell'elenco della Knowledge. Detto in `PARITA.md`.
-- L'interruttore «Scrivi sui dati reali» **non si accende dall'app**: solo dallo script (che rifà il
-  backup e la verifica ogni volta). Dall'app si spegne (sola lettura subito, lock rilasciato). Comandi
-  IPC `real_data_status` e `disable_real_data_writing`; campione `ipc-samples/real-data-status.json`.
-- Comando in più nel binario: `--verifica-dati <cartella>` (rapporto JSON, uscita 0/1/2), usato dallo
-  script con il binario del bundle; modalità `CORTEX_SMOKE=riposo` per la RAM.
-- Avvio misurato a finestra nascosta e fino al primo disegno nel DOM (non «dal click»): un clic vero
-  sul Finder aprirebbe una finestra sullo schermo di Francesco.
-- Avvio a freddo: < 1 s a regime (~285 ms), ma il primo avvio di un binario appena costruito è arrivato
-  una volta a 1,17 s (vedi le misure). Da riprovare dopo l'installazione, al primo avvio vero.
+- **Install not done** and **real data not touched** (Francesco's decision for this round): the spec
+  asks for the install in `~/Applications` «with Francesco's ok»; here there are only the steps to
+  approve (above, «Switching to the real data»). For the same reason the checklist is not «signed»: it
+  is ready for signing, with the manual checks listed at the end of `PARITA.md`.
+- **Parity not fully closed**: the wikilinks under the notes are missing (Swift lists and opens them);
+  the MCP servers are in the Agents map instead of the Knowledge list. Said in `PARITA.md`.
+- The «Write to real data» switch **does not turn on from the app**: only from the script (which redoes
+  the backup and the verification every time). From the app it turns off (read-only at once, lock
+  released). IPC commands `real_data_status` and `disable_real_data_writing`; sample
+  `ipc-samples/real-data-status.json`.
+- An extra command in the binary: `--verifica-dati <folder>` (JSON report, exit 0/1/2), used by the
+  script with the bundle's binary; mode `CORTEX_SMOKE=riposo` for the RAM.
+- Startup measured with a hidden window and up to the first paint in the DOM (not «from the click»): a
+  real click in the Finder would open a window on Francesco's screen.
+- Cold start: < 1 s in steady state (~285 ms), but the first start of a freshly built binary once
+  reached 1.17 s (see the measurements). To try again after the install, at the first real start.
 
-## Scostamenti dalla spec T7
+## Deviations from the T7 spec
 
-- In una pipeline con passi `edit` ogni cancello COMMAND chiede prima il sì di una persona (la spec dice
-  solo «passa se esce 0»): senza, un agente con Edit/Write potrebbe far eseguire codice suo riscrivendo lo
-  script. `start_run` prende `expectedHash` (l'impronta confermata).
-- Comandi in più: `validate_pipeline` (la proposta modificata a mano si rivalida prima di Accetta) e
-  `load_run` (un giro passato). `load_run` e `verify_notary` prendono anche `projectId`/`pipelineId`
-  (il giro sta dentro la cartella della pipeline).
-- Le consegne di ogni passo stanno in `runs/<giro>/consegne/<nodo>.md`, l'uscita dei COMMAND in
-  `runs/<giro>/<cancello>.log`.
-- Nessuna posizione nel file: la lavagna calcola colonne (cammino di consegne più lungo) e righe
-  (vicino a chi consegna).
-- Il notaio è sempre Cortex (nessun agente notaio da configurare): il registro c'è per ogni giro.
-- Le «richieste» accettate/respinte del notaio sono le decisioni dei cancelli, le domande chiuse e le
-  sfide (`verdict` sulle voci `cancello`).
-- Il worktree del giro è una Sessione di T2 (stessa revisione, Approva, Scarta) invece di un worktree a
-  parte.
-- La «Fonderia» esiste solo come dati di prova (`src-tauri/tests/fixtures/pipelines/fonderia/`), copiata
-  dagli smoke in `/tmp`.
+- In a pipeline with `edit` steps every COMMAND gate first asks for a person's yes (the spec only says
+  «passes if it exits 0»): without it, an agent with Edit/Write could get its own code run by
+  rewriting the script. `start_run` takes `expectedHash` (the confirmed fingerprint).
+- Extra commands: `validate_pipeline` (the proposal edited by hand is validated again before Accept)
+  and `load_run` (a past run). `load_run` and `verify_notary` also take `projectId`/`pipelineId` (the
+  run sits inside the pipeline's folder).
+- Each step's handoffs are in `runs/<run>/consegne/<node>.md`, the COMMAND output in
+  `runs/<run>/<gate>.log`.
+- No positions in the file: the board computes columns (longest handoff path) and rows (near whoever
+  delivers).
+- The notary is always Cortex (no notary agent to configure): the log is there for every run.
+- The notary's accepted/rejected «requests» are the gates' decisions, the closed questions and the
+  challenges (`verdict` on the `cancello` entries).
+- The run's worktree is a T2 Session (same review, Approve, Discard) instead of a separate worktree.
+- The «Foundry» exists only as test data (`src-tauri/tests/fixtures/pipelines/fonderia/`), copied by
+  the smokes into `/tmp`.
 
-## Scostamenti dalla spec T6
+## Deviations from the T6 spec
 
-- La scheda Agenti è un riquadro del progetto (accanto a Chat, Terminale, File) e del bot; la barra 2 ›
-  Agenti ha in cima l'ingresso alla mappa (conteggi e primi 6 agenti), sopra In esecuzione/Sessioni/
-  Terminali di T2.
-- `plugin_action` prende anche `expectedHash` (facoltativo) per il controllo di conflitto su
-  `settings.json`; comando in più `probe_mcp` per la prova di connessione (spec: «solo su richiesta»).
-- Aggiorna non c'è: i plugin del repo sono già all'ultima versione, quelli remoti richiedono la rete.
-  Installa/Rimuovi agiscono solo su `enabledPlugins` del progetto, niente download.
-- Oltre a quanto chiede la spec: MCP di Cursor, Qwen, Gemini e Codex; comandi di Cursor, Qwen, Gemini;
-  istruzioni `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.cursorrules`; per i bot anche SOUL.md, MEMORY.md,
-  `istruzioni/`. «Usato da» guarda anche Sessioni e altri agenti.
-- I giri finiti del registro di T3 sono in memoria (gli ultimi 200): dopo un riavvio i Giri recenti
-  vengono solo da Sessioni e registro dei bot.
+- The Agents tab is a pane of the project (next to Chat, Terminal, Files) and of the bot; bar 2 ›
+  Agents has the entry to the map at the top (counts and the first 6 agents), above T2's Running/
+  Sessions/Terminals.
+- `plugin_action` also takes `expectedHash` (optional) for the conflict check on `settings.json`; an
+  extra command `probe_mcp` for the connection test (spec: «only on request»).
+- There is no Update: the repo's plugins are already at the latest version, the remote ones need the
+  network. Install/Remove act only on the project's `enabledPlugins`, no download.
+- Beyond what the spec asks: MCP of Cursor, Qwen, Gemini and Codex; commands of Cursor, Qwen, Gemini;
+  instructions `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.cursorrules`; for bots also SOUL.md,
+  MEMORY.md, `istruzioni/`. «Used by» also looks at Sessions and other agents.
+- The finished runs of T3's registry are in memory (the last 200): after a restart the Recent runs
+  come only from Sessions and the bots' log.
 
-## Scostamenti dalla spec T5
+## Deviations from the T5 spec
 
-- Defaults confermati da Francesco: memoria «propone e approvo io», bot in `<data>/bots/<slug>/`.
-- Registro dei giri in `registro/<giorno>-<runId>.md` (Markdown leggibile dalla scheda File) invece
-  di `runs/<id>.log`; orari dentro `triggers.schedules` di `bot.json`; «Pausa bot» globale in
-  `bots/impostazioni.json`; coda per progetto in `project-settings.json`.
-- `cortex_handoff` più stretto della spec (che ha `allowedHandoffTo: ["*"]` senza altri limiti):
-  niente compiti verso bot con permessi più ampi o con progetti in più, né su progetti non abilitati
-  per chi li passa. «Pausa bot» ferma anche compiti ed esiti (la spec dice le pianificazioni).
-- Strumento in più `cortex_merge_session` (per «Approva per me»: il merge di una Sessione lanciata dal
-  bot), con un'Attenzione informativa sul merge fatto.
-- `cortex_read_chat` e `cortex_read_session_diff` solo sui progetti abilitati; `--add-dir` solo per i
-  progetti abilitati.
-- Le chat col bot non passano da budget e coda per progetto (sono tue, a schermo), ma un bot fa un
-  turno alla volta: scrivergli mentre lavora dà «sta già lavorando, riprova quando ha finito».
-- Una proposta senza strumento (`cortex_propose` a parole) approvata si registra soltanto: il bot la
-  vede nel riassunto dello stato al giro dopo.
-- Attenzioni in più: `botFailed` (giro non riuscito, budget esaurito, piattaforma da verificare) e il
-  campo `quiet` per «Disturba: solo urgenti / riepilogo». Non c'è ancora un riepilogo giornaliero
-  vero: le Attenzioni silenziose stanno in «Non disturbano».
-- Compattare MEMORY.md: un'Attenzione con Apri (il file si accorcia a mano); nessuna compattazione
-  automatica.
-- Un terminale aperto dal bot (`cortex_open_terminal`) non ha una vista attaccata: compare
-  nell'elenco del progetto e si apre con Riapri.
-- Risveglio dal sonno senza API di sistema: timer al più di 15 minuti e sveglia al ritorno della
-  finestra in primo piano. Ora legale provata solo con fusi fissi (niente `chrono-tz`): una scadenza
-  in un'ora che non esiste passa alla prima ora valida dopo.
-- «Descrivilo a parole» prepara la bozza con regole semplici (parole chiave → simbolo, gruppo, SOUL di
-  partenza), senza chiamare un modello: niente rete né `claude` dall'app per una bozza.
-- Gli smoke T0–T4 restano verdi; con `CORTEX_SMOKE` diverso da `bot` lo scheduler dei bot non parte.
+- Defaults confirmed by Francesco: memory «proposes and I approve», bots in `<data>/bots/<slug>/`.
+- Run log in `registro/<day>-<runId>.md` (Markdown readable from the Files tab) instead of
+  `runs/<id>.log`; schedules inside `triggers.schedules` of `bot.json`; global «Pause bots» in
+  `bots/impostazioni.json`; per-project queue in `project-settings.json`.
+- `cortex_handoff` stricter than the spec (which has `allowedHandoffTo: ["*"]` without other limits):
+  no tasks to bots with wider permissions or with more projects, nor on projects not enabled for the
+  one handing them over. «Pause bots» also stops tasks and outcomes (the spec says the schedules).
+- An extra tool `cortex_merge_session` (for «Approve for me»: the merge of a Session launched by the
+  bot), with an informational Attention on the merge done.
+- `cortex_read_chat` and `cortex_read_session_diff` only on enabled projects; `--add-dir` only for
+  the enabled projects.
+- Chats with the bot do not go through the per-project budget and queue (they are yours, on screen),
+  but a bot does one turn at a time: writing to it while it works gives «already working, try again
+  when it has finished».
+- A proposal without a tool (`cortex_propose` in words) that is approved is only recorded: the bot
+  sees it in the state summary at the next run.
+- Extra Attention: `botFailed` (run failed, budget exhausted, platform to check) and the `quiet` field
+  for «Disturb: only urgent / digest». There is no real daily digest yet: quiet Attention sits in «Not
+  disturbing».
+- Compacting MEMORY.md: an Attention with Open (the file is shortened by hand); no automatic
+  compaction.
+- A terminal opened by the bot (`cortex_open_terminal`) has no view attached: it appears in the
+  project's list and opens with Reopen.
+- Wake from sleep without system APIs: timers of at most 15 minutes and a wake-up when the window
+  comes back to the front. Daylight saving time tried only with fixed time zones (no `chrono-tz`): a
+  deadline in an hour that does not exist moves to the first valid hour after.
+- «Describe it in words» prepares the draft with simple rules (keywords → symbol, group, starting
+  SOUL), without calling a model: no network nor `claude` from the app for a draft.
+- The T0–T4 smokes stay green; with `CORTEX_SMOKE` other than `bot` the bot scheduler does not start.
 
-## Scostamenti dalla spec T4
+## Deviations from the T4 spec
 
-- Comandi in più: `file_status` (c'è? che impronta ha? per decidere fra ricarica e conflitto senza
-  rileggere tutto il file), `smoke_files_*` (solo debug). `write_note` riceve anche `format` (codifica,
-  BOM, a capo da conservare) e restituisce `WriteOutcome { status: saved | unchanged | conflict |
-  missing, hash, mtime, encoding, bom }`. `create_note` riceve anche `title` e `body`: i template
-  stanno nel WebView (`themes/templates.ts`, come chiede la spec), Rust riceve il testo; `templateId`
-  resta nella firma ma non serve a Rust. `quick_open` ha un `limit` facoltativo. `rename_path` riceve il
-  nuovo nome (l'estensione resta) e restituisce il nuovo percorso.
-- Evento `files-changed` con `moved` (note aperte seguite fuori da Cortex) e `rescan` oltre a `paths`.
-- **@file**: l'app Swift non lo ha; il file scelto entra nel messaggio come percorso relativo tra
-  backtick (`` `note/idee.md` ``), come chiede il prompt. I percorsi tra backtick che sono file del
-  progetto, nelle risposte, diventano pulsanti che aprono il file accanto alla chat.
-- La scheda File sta sia nel riquadro (Chat · Terminale · **File**) sia nella barra 2 (albero compatto):
-  un clic nella barra 2 apre il file nel riquadro.
-- Codice: evidenziazione leggera a espressioni regolari (commenti, stringhe, numeri, parole chiave),
-  solo sulle righe visibili, senza grammatiche per linguaggio: dipendenze in meno per una vista che
-  non modifica. Immagini: nessuna anteprima in v1 («file binario»), come per gli altri binari.
-- Una nota rinominata o spostata segue il nuovo percorso con il suo testo (anche non salvato), ma
-  l'editor si ricrea: annulla/ripeti ricominciano da lì.
-- Recenti e cartelle aperte sono in memoria (per sessione), non su disco.
-- **Uscita** (⌘Q o chiusura della finestra, solo con la cartella scrivibile e fuori dagli smoke): Rust
-  trattiene la chiusura, emette `flush-files`, il WebView salva le note modificate (`flushAll`) e,
-  per quelle che non si possono salvare (conflitto, file sparito, errore), scrive una copia di
-  recupero «Nome (copia).md» accanto alla nota o nella radice del progetto, come
-  `NoteDocument.close` di Swift; poi `files_flushed` e si chiude (al massimo 2 s di attesa). Cambiando
-  nota, invece, una nota non salvabile resta in memoria col suo banner (Swift scrive subito la copia);
-  la copia di recupero si scrive in UTF-8 (Swift nella codifica della nota). Non verificato dal vivo
-  con ⌘Q (lo smoke esce senza passare di qui): provato dai test `flushAll` e dal codice.
-- Primo fotogramma misurato nel WebView di prova a finestra nascosta (`CORTEX_SMOKE=files`); il bench
-  vitest misura stato e montaggio di CodeMirror in jsdom (senza layout).
+- Extra commands: `file_status` (is it there? what fingerprint does it have? to decide between reload
+  and conflict without reading the whole file again), `smoke_files_*` (debug only). `write_note` also
+  receives `format` (encoding, BOM, line endings to keep) and returns `WriteOutcome { status: saved |
+  unchanged | conflict | missing, hash, mtime, encoding, bom }`. `create_note` also receives `title`
+  and `body`: the templates are in the WebView (`themes/templates.ts`, as the spec asks), Rust receives
+  the text; `templateId` stays in the signature but Rust does not need it. `quick_open` has an optional
+  `limit`. `rename_path` receives the new name (the extension stays) and returns the new path.
+- `files-changed` event with `moved` (open notes followed outside Cortex) and `rescan` besides
+  `paths`.
+- **@file**: the Swift app does not have it; the chosen file enters the message as a relative path in
+  backticks (`` `note/idee.md` ``), as the prompt asks. Backticked paths in the answers that are
+  project files become buttons that open the file next to the chat.
+- The Files tab is both in the pane (Chat · Terminal · **Files**) and in bar 2 (compact tree): a click
+  in bar 2 opens the file in the pane.
+- Code: light highlighting with regular expressions (comments, strings, numbers, keywords), only on
+  the visible lines, without per-language grammars: fewer dependencies for a view that does not edit.
+  Images: no preview in v1 («binary file»), as for other binaries.
+- A renamed or moved note follows the new path with its text (unsaved too), but the editor is
+  recreated: undo/redo start over from there.
+- Recent files and open folders are in memory (per session), not on disk.
+- **Exit** (⌘Q or closing the window, only with the folder writable and outside the smokes): Rust holds
+  the close, emits `flush-files`, the WebView saves the modified notes (`flushAll`) and, for those that
+  cannot be saved (conflict, file gone, error), writes a recovery copy «Name (copy).md» next to the
+  note or in the project's root, like Swift's `NoteDocument.close`; then `files_flushed` and it closes
+  (at most 2 s of waiting). Switching note, instead, a note that cannot be saved stays in memory with
+  its banner (Swift writes the copy at once); the recovery copy is written in UTF-8 (Swift in the
+  note's encoding). Not verified live with ⌘Q (the smoke exits without passing here): proven by the
+  `flushAll` tests and by the code.
+- First frame measured in the test WebView with a hidden window (`CORTEX_SMOKE=files`); the vitest
+  bench measures CodeMirror's state and mount in jsdom (without layout).
 
-## Scostamenti dalla spec T3
+## Deviations from the T3 spec
 
-- Comandi in più: `set_focus` (che cosa è a schermo: senza, Rust non sa se un terminale o una chat
-  sono davanti all'utente), `list_themes` (rielencare dopo un import), `smoke_attention_file` e
-  `smoke_attention_report` (solo debug). Il tema di un progetto resta `set_project_theme` (T1).
-- `get_app_settings`/`set_app_settings` raccolgono tutte le sezioni in un `FullSettings`; il terminale
-  passa anche da lì (oltre a `set_terminal_settings` di T2). WebGL resta in `tauri-settings.json`.
-- L'archiviazione automatica delle chat è solo di Tauri (`chatAutoArchiveDays`): Swift non la ha.
-- Urgenti: `chatFailed` e `sessionFailed`. Campanella, silenzio, permesso negato e Sessione pronta no
-  (aspettano, non sono guasti). Sessione pronta ha solo Apri: si chiude approvando o scartando.
-- «Apri» porta alla sorgente senza risolvere: la risolve tornare a schermo (terminale, chat) o la
-  decisione (Sessione); «Ho visto» risolve sempre.
-- Il raggruppamento per bot (da T5 con i nomi dei bot); `pipelineGate` e `Starter` `agent` sono
-  pronti ma nessuna sorgente li crea ancora (T7).
-- Il tema personalizzato si traduce nelle variabili CSS di Cortex: tipografia per stile (`title`, `h1`…)
-  e spaziature non si applicano una per una, solo famiglia del carattere e raggi.
+- Extra commands: `set_focus` (what is on screen: without it, Rust does not know whether a terminal or
+  a chat is in front of the user), `list_themes` (list again after an import), `smoke_attention_file`
+  and `smoke_attention_report` (debug only). A project's theme stays `set_project_theme` (T1).
+- `get_app_settings`/`set_app_settings` gather all the sections in a `FullSettings`; the terminal goes
+  through there too (besides T2's `set_terminal_settings`). WebGL stays in `tauri-settings.json`.
+- Automatic archiving of chats is Tauri-only (`chatAutoArchiveDays`): Swift does not have it.
+- Urgent: `chatFailed` and `sessionFailed`. Bell, silence, denied permission and Session ready are
+  not (they wait, they are not failures). Session ready has only Open: it closes by approving or
+  discarding.
+- «Open» takes you to the source without resolving: coming back on screen (terminal, chat) or the
+  decision (Session) resolves it; «Seen» always resolves.
+- Grouping by bot (from T5 with the bots' names); `pipelineGate` and `Starter` `agent` are ready but
+  no source creates them yet (T7).
+- The custom theme is translated into Cortex's CSS variables: typography per style (`title`, `h1`…)
+  and spacing are not applied one by one, only the font family and the radii.
 
-## Scostamenti dalla spec T2
+## Deviations from the T2 spec
 
-- `open_terminal` riceve anche `cols`, `rows` (la griglia vera della vista: il programma parte già
-  della dimensione giusta, come vuole il renderer di Claude) e `force` (conferma del lock); restituisce
-  il `TerminalInfo` intero. `reopen_terminal` riceve gli stessi argomenti e un nuovo Channel.
-- Comandi in più: `terminal_settings`/`set_terminal_settings` (Impostazioni › Terminale),
-  `attach_session_log` (riaprire il riquadro di una Sessione), `stop_session` («Ferma l'agente»),
-  `smoke_terminal_report`/`smoke_session_report` (solo debug). Evento in più `terminals-changed`.
-- `TERM_PROGRAM=Cortex` come chiede la spec (Swift non lo imposta).
-- Lo slug non traslittera le scritture non latine (Swift usa `applyingTransform(.toLatin)`): un titolo
-  in cirillico o in cinese dà `sessione` (lo stesso ripiego di Swift per uno slug vuoto).
-- `ByteRoundTripTests` non si porta: prova i byte di SwiftTerm, che qui non c'è; il suo equivalente
-  è `pty_4_byte_character_split_between_two_reads`.
-- La scheda iniziale del riquadro (Chat) non è ancora modificabile: l'impostazione arriva con le
-  Impostazioni complete.
-- Renderer del terminale e di Claude salvati in `tauri-settings.json` (nell'app Swift non ci sono:
-  vengono dalla spec, §T2 e bot §12.5).
+- `open_terminal` also receives `cols`, `rows` (the view's real grid: the program starts already at
+  the right size, as Claude's renderer wants) and `force` (lock confirmation); it returns the whole
+  `TerminalInfo`. `reopen_terminal` receives the same arguments and a new Channel.
+- Extra commands: `terminal_settings`/`set_terminal_settings` (Settings › Terminal),
+  `attach_session_log` (reopen a Session's pane), `stop_session` («Stop the agent»),
+  `smoke_terminal_report`/`smoke_session_report` (debug only). Extra event `terminals-changed`.
+- `TERM_PROGRAM=Cortex` as the spec asks (Swift does not set it).
+- The slug does not transliterate non-Latin scripts (Swift uses `applyingTransform(.toLatin)`): a title
+  in Cyrillic or Chinese gives `sessione` (the same fallback as Swift for an empty slug).
+- `ByteRoundTripTests` is not ported: it tests SwiftTerm's bytes, which is not here; its equivalent is
+  `pty_4_byte_character_split_between_two_reads`.
+- The pane's initial tab (Chat) cannot be changed yet: the setting comes with the complete Settings.
+- Terminal and Claude renderers saved in `tauri-settings.json` (the Swift app does not have them: they
+  come from the spec, §T2 and bot §12.5).
 
-## Scostamenti dalla spec T1
+## Deviations from the T1 spec
 
-- Comandi in più: `retry_turn` (azione «Riprova» degli errori), `continue_waiting` («Attendi»),
-  `dismiss_notice` («Rimanda» persistito), `notice_suggestions` (la regola proposta, calcolata in
-  Rust come Swift), `list_workspaces` (menu del piè), `smoke_chat_report` (solo debug).
-- `allow_denied` riceve anche `noticeId` (quale riquadro), `confirmMainFolderWrite` e un
-  `PermissionGrant` (`rule` / `projectServers` / `editMode`) al posto di `PermissionRule`;
-  restituisce l'id del turno rilanciato o `null`.
-- `ChatEvent`: `TurnStarted` ha anche `chatId`, `lockOwner`, `userMessageId`; `TextDelta` ha `replace`
-  (il blocco completo sostituisce i delta); `ToolStarted`/`ToolFinished`/`PermissionDenied`/`Failed`
-  hanno `messageId` (il messaggio a cui appartengono); `PermissionDenied` porta il riquadro intero
+- Extra commands: `retry_turn` (the errors' «Retry» action), `continue_waiting` («Wait»),
+  `dismiss_notice` (persisted «Later»), `notice_suggestions` (the proposed rule, computed in Rust like
+  Swift), `list_workspaces` (the footer menu), `smoke_chat_report` (debug only).
+- `allow_denied` also receives `noticeId` (which notice), `confirmMainFolderWrite` and a
+  `PermissionGrant` (`rule` / `projectServers` / `editMode`) instead of `PermissionRule`; it returns
+  the id of the relaunched turn or `null`.
+- `ChatEvent`: `TurnStarted` also has `chatId`, `lockOwner`, `userMessageId`; `TextDelta` has
+  `replace` (the complete block replaces the deltas); `ToolStarted`/`ToolFinished`/`PermissionDenied`/
+  `Failed` have `messageId` (the message they belong to); `PermissionDenied` carries the whole notice
   (`notice`); `Stalled { seconds }`.
-- Evento in più `readonly-changed`; `BootInfo.smokeMode`; `FailureKind` in più rispetto a Swift:
-  `malformedOutput`, `network` (con suggerimento proprio).
-- Watcher in `watcher.rs` (non dentro `projects.rs`), cancello delle scritture in `gate.rs`.
-- Al primo disegno la radice non ha ancora gli attributi del tema (vale il chiaro di `:root`): un
-  istante, con il tema scuro si vede un lampo.
+- Extra event `readonly-changed`; `BootInfo.smokeMode`; `FailureKind` beyond Swift: `malformedOutput`,
+  `network` (with its own suggestion).
+- Watcher in `watcher.rs` (not inside `projects.rs`), write gate in `gate.rs`.
+- At first paint the root does not yet have the theme's attributes (`:root`'s light applies): for an
+  instant, with the dark theme, a flash shows.

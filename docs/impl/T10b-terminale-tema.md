@@ -1,88 +1,90 @@
-# T10b: il terminale prende il tema, e trovi i tuoi messaggi
+# T10b: the terminal takes the theme, and you find your messages
 
-*Spec di implementazione, rev. 1, 6/12/2026. Regole comuni: `00-regole-comuni.md`. Dipende da T10a: il file `--settings` dei terminali Claude, gli hook e il passo zero. Richiesta di Francesco: «far prendere al terminale le caratteristiche del tema, non il font ma i colori», «portare i colori della shell vicini a quelli del tema: oggi faccio confusione a capire e trovare i messaggi che ho scritto io».*
+*Implementation spec, rev. 1, 6 Dec 2026. Common rules: `00-regole-comuni.md`. Depends on T10a: the `--settings` file of the Claude terminals, the hooks and step zero. Francesco's request: «far prendere al terminale le caratteristiche del tema, non il font ma i colori» (“make the terminal take the theme's features: not the font, the colors”), «portare i colori della shell vicini a quelli del tema: oggi faccio confusione a capire e trovare i messaggi che ho scritto io» (“bring the shell's colors close to the theme's: today I get confused telling apart and finding the messages I wrote”).*
 
-## Obiettivo
+*The UI was Italian at the time; the labels below are given in English (see `tauri/UI.md`, glossary).*
 
-1. **Il terminale prende i colori del tema** (non il carattere): palette ANSI, contrasto, contorno, e la TUI di Claude in modalità ANSI.
-2. **Nel terminale trovi subito quello che hai scritto tu**, nella shell e in Claude, e puoi scegliere se i colori seguono il tema.
+## Goal
 
-## Fuori scope
+1. **The terminal takes the theme's colors** (not the font): ANSI palette, contrast, outline, and Claude's TUI in ANSI mode.
+2. **In the terminal you immediately find what you wrote**, in the shell and in Claude, and you can choose whether the colors follow the theme.
 
-Carattere del terminale (resta in Impostazioni › Terminale). Editor colore per colore. Scrivere in `~/.claude` (temi, impostazioni) o nei file della shell dell'utente.
+## Out of scope
 
-## 1. Il terminale prende il tema
+The terminal font (stays in Settings › Terminal). A color-by-color editor. Writing in `~/.claude` (themes, settings) or in the user's shell files.
 
-### Stato di partenza
+## 1. The terminal takes the theme
 
-`xtermTheme` (`tauri/src/terminal/registry.ts`) prende dal tema solo sfondo (`--term-bg`), testo (`--fg`), cursore e selezione (`--accent`). La palette ANSI è quella standard di xterm, che sui temi chiari si legge male. Il carattere resta com'è: lo decide Impostazioni › Terminale.
+### Starting state
 
-### Da fare
+`xtermTheme` (`tauri/src/terminal/registry.ts`) takes from the theme only the background (`--term-bg`), text (`--fg`), cursor and selection (`--accent`). The ANSI palette is xterm's standard one, which reads badly on light themes. The font stays as it is: Settings › Terminal decides it.
 
-- **Palette ANSI a 16 colori dal tema**, ricalcolata a ogni cambio di tema o variante come oggi. Corrispondenza di partenza (*default, modificabile*):
-  - nero = `ink`, bianco = `surface`;
-  - rosso = `danger`, verde = `success`, giallo = `warning`, blu = `info`, magenta = `accent`, ciano = `wikilinkForeground` (o `info` schiarito);
-  - versioni «bright»: lo stesso colore, più chiaro sui temi scuri e più scuro sui temi chiari;
-  - grigi = `ink2`/`ink3`.
-  - Un tema importato può dichiarare una sua chiave `terminal` con i 16 colori, che vince sulla corrispondenza.
-- **Contrasto minimo**: `minimumContrastRatio` di xterm a 4,5. Corregge anche i colori RGB scritti direttamente dai programmi.
-- **Contorno**: padding interno dagli spazi del tema, raggio dai `radii`, colori della scrollbar e della testata dal tema, colore dei link (OSC 8 e URL riconosciuti) da `accent`.
-- **La TUI di Claude.** Dalla documentazione (code.claude.com/docs/en/settings-reference, voce `theme`, e /terminal-config):
-  - i temi `dark` e `light` di Claude Code usano colori propri, che la palette ANSI non tocca;
-  - i temi `dark-ansi` e `light-ansi` usano «only your terminal's ANSI color palette»;
-  - `--settings` applica chiavi per una sola esecuzione, senza toccare `~/.claude/settings.json`.
-  - Quindi i terminali Claude aperti da Cortex aggiungono `"theme": "light-ansi"` o `"dark-ansi"`, secondo la variante effettiva di Cortex, allo stesso file `--settings` degli hook (T10a). Così Claude prende i colori del tema.
-  - Interruttore in Impostazioni › Terminale: «Claude usa i colori del tema», acceso per default. Spento, Claude usa il tema dell'utente.
-  - Se cambi variante mentre un terminale è vivo, il tema di Claude non cambia fino a Riapri. La palette ANSI invece cambia subito, quindi il cambio si vede comunque.
-  - L'uso di `theme` dentro `--settings` non è un esempio documentato: è il punto 5 del passo zero di T10a.
+### To do
 
-## 2. Trovare i tuoi messaggi nel terminale
+- **16-color ANSI palette from the theme**, recomputed at every theme or variant change as today. Starting mapping (*default, changeable*):
+  - black = `ink`, white = `surface`;
+  - red = `danger`, green = `success`, yellow = `warning`, blue = `info`, magenta = `accent`, cyan = `wikilinkForeground` (or a lighter `info`);
+  - «bright» versions: the same color, lighter on dark themes and darker on light themes;
+  - grays = `ink2`/`ink3`.
+  - An imported theme can declare its own `terminal` key with the 16 colors, which wins over the mapping.
+- **Minimum contrast**: xterm's `minimumContrastRatio` at 4.5. It also corrects the RGB colors written directly by programs.
+- **Outline**: inner padding from the theme's spacing, radius from `radii`, scrollbar and header colors from the theme, link color (OSC 8 and recognized URLs) from `accent`.
+- **Claude's TUI.** From the documentation (code.claude.com/docs/en/settings-reference, `theme` entry, and /terminal-config):
+  - Claude Code's `dark` and `light` themes use their own colors, which the ANSI palette does not touch;
+  - the `dark-ansi` and `light-ansi` themes use «only your terminal's ANSI color palette»;
+  - `--settings` applies keys for a single run, without touching `~/.claude/settings.json`.
+  - So the Claude terminals Cortex opens add `"theme": "light-ansi"` or `"dark-ansi"`, according to Cortex's effective variant, to the same `--settings` file as the hooks (T10a). This way Claude takes the theme's colors.
+  - A switch in Settings › Terminal: «Claude uses the theme colors», on by default. Off, Claude uses the user's theme.
+  - If you change the variant while a terminal is alive, Claude's theme does not change until Reopen. The ANSI palette changes immediately instead, so the change shows anyway.
+  - Using `theme` inside `--settings` is not a documented example: it is point 5 of T10a's step zero.
 
-Francesco: «faccio confusione a capire e trovare i messaggi che ho scritto io». Oggi nella TUI di Claude il tuo messaggio (`❯ …`) e la risposta hanno lo stesso colore. Nella shell, i comandi si perdono nell'output.
+## 2. Finding your messages in the terminal
 
-### Colori regolabili
+Francesco: «faccio confusione a capire e trovare i messaggi che ho scritto io» (“I get confused telling apart and finding the messages I wrote”). Today in Claude's TUI your message (`❯ …`) and the answer have the same color. In the shell, the commands get lost in the output.
 
-- Impostazioni › Terminale › **Colori**:
-  - «Dal tema» (predefinito): parte 1;
-  - «Classici»: la palette di xterm di oggi.
-- Accanto, un'anteprima dei 16 colori sullo sfondo del tema e una riga d'esempio con prompt, output, errore e messaggio tuo.
-- Un tema importato può ridefinire i colori con la chiave `terminal` (parte 1). Non c'è un editor colore per colore in T10b.
+### Adjustable colors
 
-### Segni sulle righe tue
+- Settings › Terminal › **Colors**:
+  - «From the theme» (default): part 1;
+  - «Classic»: today's xterm palette.
+- Next to it, a preview of the 16 colors on the theme's background and a sample line with prompt, output, error and your message.
+- An imported theme can redefine the colors with the `terminal` key (part 1). There is no color-by-color editor in T10b.
 
-- **Shell (zsh, bash, fish).** Integrazione con le sequenze OSC 133 (inizio prompt, inizio comando, fine comando con codice d'uscita), come fanno altri terminali.
-  - Cortex la inietta all'avvio senza toccare i file dell'utente. Per zsh un `ZDOTDIR` in `<data>/shell-integration/` carica **prima** i file dell'utente (`.zshenv`, `.zprofile`, `.zshrc`, `.zlogin` dalla `ZDOTDIR` originale o da `$HOME`) e poi aggiunge i propri `precmd`/`preexec`. Per bash `--rcfile` con lo stesso schema, per fish `--init-command`.
-  - Ogni riga di comando ha una barretta a sinistra nel colore `accent`, con le decorazioni di xterm. Un comando uscito con errore ha la barretta `danger`.
-  - Interruttore in Impostazioni › Terminale, acceso per default. Se l'integrazione non si carica (shell esotica, configurazione che la sovrascrive), il terminale funziona come oggi, senza segni.
-- **Claude.** Due strade. La prima che il passo zero di T10a conferma diventa quella usata, e la seconda resta come ripiego.
-  1. **Tema di Claude con lo sfondo del messaggio utente.** I temi personalizzati di Claude Code si basano su un tema di partenza (`"base": "light-ansi"`) e ridefiniscono singoli colori (code.claude.com/docs/en/terminal-config, «Create a custom theme»). Se fra i colori ridefinibili c'è quello del messaggio utente, Cortex porta un **suo** tema, con il messaggio utente su una fascia tenue di `accent`. Il tema va caricato senza scrivere in `~/.claude/themes`: per esempio come plugin di Cortex con `--plugin-dir` e `"theme": "custom:cortex:<slug>"` in `--settings`. Che un plugin caricato così possa portare un tema, e quali colori si ridefiniscono, è il punto 6 del passo zero di T10a.
-  2. **Ripiego: decorazioni di xterm** sulle righe che Claude stampa come messaggio utente (prefisso `❯ ` a inizio riga, fuori dal riquadro di input in fondo), con la stessa barretta `accent` della shell. È un'euristica legata all'aspetto della TUI: si spegne da sola se in un terminale non trova nessuna riga dopo un `UserPromptSubmit` (hook di T10a), e lo dice nel README.
-- **Navigazione:** ⌘↑ / ⌘↓ salta al tuo comando o messaggio precedente o successivo (marcatori di xterm, scroll con la riga in alto). Funziona in tutti e due i casi. Nella barra di ricerca del terminale, un filtro «solo i miei».
+### Marks on your lines
 
-## CLI finto
+- **Shell (zsh, bash, fish).** Integration with the OSC 133 sequences (prompt start, command start, command end with exit code), as other terminals do.
+  - Cortex injects it at startup without touching the user's files. For zsh a `ZDOTDIR` in `<data>/shell-integration/` loads the user's files **first** (`.zshenv`, `.zprofile`, `.zshrc`, `.zlogin` from the original `ZDOTDIR` or from `$HOME`) and then adds its own `precmd`/`preexec`. For bash `--rcfile` with the same scheme, for fish `--init-command`.
+  - Every command line has a bar on the left in the `accent` color, with xterm decorations. A command that exited with an error has a `danger` bar.
+  - A switch in Settings › Terminal, on by default. If the integration does not load (exotic shell, a configuration that overrides it), the terminal works as today, without marks.
+- **Claude.** Two ways. The first one T10a's step zero confirms becomes the one used, and the second stays as a fallback.
+  1. **Claude theme with the user message background.** Claude Code's custom themes are based on a starting theme (`"base": "light-ansi"`) and redefine single colors (code.claude.com/docs/en/terminal-config, «Create a custom theme»). If the user message color is among the redefinable colors, Cortex brings **its own** theme, with the user message on a faint band of `accent`. The theme must be loaded without writing in `~/.claude/themes`: for example as a Cortex plugin with `--plugin-dir` and `"theme": "custom:cortex:<slug>"` in `--settings`. Whether a plugin loaded this way can bring a theme, and which colors can be redefined, is point 6 of T10a's step zero.
+  2. **Fallback: xterm decorations** on the lines Claude prints as the user message (prefix `❯ ` at the start of the line, outside the input box at the bottom), with the same `accent` bar as the shell. It is a heuristic tied to the TUI's look: it switches itself off if in a terminal it finds no line after a `UserPromptSubmit` (T10a hook), and the README says so.
+- **Navigation:** ⌘↑ / ⌘↓ jump to your previous or next command or message (xterm markers, scrolling with the line at the top). It works in both cases. In the terminal's search bar, an «only mine» filter.
 
-Quello di T10a, più:
-- una modalità che stampa righe `❯ <testo>` come messaggio utente dopo ogni riga ricevuta;
-- con `FAKE_CLAUDE_NO_ECHO=1` non le stampa (per il ripiego che si spegne).
+## Fake CLI
 
-## Criteri di accettazione
+T10a's, plus:
+- a mode that prints `❯ <text>` lines as the user message after every line received;
+- with `FAKE_CLAUDE_NO_ECHO=1` it does not print them (for the fallback that switches itself off).
 
-1. **Palette.** Per ogni tema incluso, chiaro e scuro, i 16 colori ANSI hanno contrasto ≥ 4,5 sullo sfondo, tranne nero e bianco del colore dello sfondo (test vitest su `xtermTheme`). Una chiave `terminal` in un tema importato vince sulla corrispondenza. `minimumContrastRatio` = 4,5. «Classici» ripristina la palette di xterm.
-2. **Tema di Claude.** L'argv di un terminale Claude contiene `--settings` con `"theme"` uguale a `light-ansi` o `dark-ansi` secondo la variante effettiva, e niente `theme` se l'interruttore è spento. Shell e altri agenti non ricevono `--settings`. Se il passo zero ha confermato il punto 6, `"theme": "custom:cortex:<slug>"` e il plugin del tema dal bundle, senza file scritti sotto il `HOME` finto.
-3. **Shell.** `/bin/zsh` con un `HOME` finto che ha un `.zshrc` suo (che imposta una variabile): la variabile c'è (i file dell'utente sono stati caricati), e dopo `echo a` e `false` ci sono due marcatori, il secondo con errore. Nessun file in `HOME` viene creato o modificato. Una `ZDOTDIR` dell'utente già impostata viene rispettata. Interruttore spento: nessuna integrazione, nessun marcatore.
-4. **Claude, ripiego.** Col finto, le righe `❯ ` hanno la decorazione. Con `FAKE_CLAUDE_NO_ECHO=1` il ripiego si spegne dopo il primo `UserPromptSubmit` senza righe.
-5. **Navigazione.** ⌘↑/⌘↓ portano ai marcatori nell'ordine giusto; il filtro «solo i miei» trova solo righe con marcatore.
-6. **vitest.** Anteprima dei colori in Impostazioni; interruttori; etichette dal glossario (il test di T9 resta verde).
-7. **Smoke `CORTEX_SMOKE=terminal-theme`** (dati e `HOME` in `/tmp`): apre `/bin/zsh`, scrive `echo a` e `false`, stampa `{"smoke":"ok","ansi16":true,"marks":2,"errorMarks":1,"homeUntouched":true}` ed esce con 0.
-8. Gli smoke T0–T10a restano verdi. Verifica standard di `00-regole-comuni.md`.
+## Acceptance criteria
 
-## Rischi
+1. **Palette.** For every included theme, light and dark, the 16 ANSI colors have contrast ≥ 4.5 on the background, except the black and white that equal the background color (vitest test on `xtermTheme`). A `terminal` key in an imported theme wins over the mapping. `minimumContrastRatio` = 4.5. «Classic» restores xterm's palette.
+2. **Claude's theme.** The argv of a Claude terminal contains `--settings` with `"theme"` equal to `light-ansi` or `dark-ansi` according to the effective variant, and no `theme` if the switch is off. Shells and other agents get no `--settings`. If step zero confirmed point 6, `"theme": "custom:cortex:<slug>"` and the theme plugin from the bundle, without files written under the fake `HOME`.
+3. **Shell.** `/bin/zsh` with a fake `HOME` that has its own `.zshrc` (which sets a variable): the variable is there (the user's files were loaded), and after `echo a` and `false` there are two markers, the second with an error. No file in `HOME` is created or changed. A user `ZDOTDIR` already set is respected. Switch off: no integration, no marker.
+4. **Claude, fallback.** With the fake, the `❯ ` lines have the decoration. With `FAKE_CLAUDE_NO_ECHO=1` the fallback switches itself off after the first `UserPromptSubmit` without lines.
+5. **Navigation.** ⌘↑/⌘↓ go to the markers in the right order; the «only mine» filter finds only lines with a marker.
+6. **vitest.** Color preview in Settings; switches; labels from the glossary (the T9 test stays green).
+7. **Smoke `CORTEX_SMOKE=terminal-theme`** (data and `HOME` in `/tmp`): opens `/bin/zsh`, writes `echo a` and `false`, prints `{"smoke":"ok","ansi16":true,"marks":2,"errorMarks":1,"homeUntouched":true}` and exits with 0.
+8. The T0–T10a smokes stay green. Standard verification of `00-regole-comuni.md`.
 
-- **Tema via `--settings`** dedotto dalla documentazione: passo zero, e ripiego sulla sola palette.
-- **Integrazione della shell**: l'ordine di caricamento di zsh è delicato. Prima i file dell'utente, poi Cortex. Mai sovrascrivere i `precmd` dell'utente: si aggiungono. Una configurazione che rompe l'integrazione deve lasciare un terminale funzionante, senza segni.
-- **Euristica `❯ `** per Claude: dipende dalla TUI. Si spegne da sola, e il tema di Claude (strada 1) è la soluzione vera.
-- **Contrasto minimo** che altera colori scelti apposta da un programma: è il prezzo della leggibilità; con «Classici» si torna a xterm puro.
+## Risks
 
-## Release e processi
+- **Theme via `--settings`** inferred from the documentation: step zero, and fallback to the palette only.
+- **Shell integration**: zsh's load order is delicate. The user's files first, then Cortex. Never overwrite the user's `precmd`: add to them. A configuration that breaks the integration must leave a working terminal, without marks.
+- **The `❯ ` heuristic** for Claude: it depends on the TUI. It switches itself off, and Claude's theme (way 1) is the real solution.
+- **Minimum contrast** that alters colors a program chose on purpose: the price of readability; with «Classic» you go back to pure xterm.
 
-Come T10a. Se il bundle Release è in uso, costruisci in `src-tauri/target/release-t10b/`.
+## Release and processes
+
+As in T10a. If the Release bundle is in use, build in `src-tauri/target/release-t10b/`.

@@ -1,42 +1,42 @@
-# T5: bot come cartella
+# T5: bot as a folder
 
-*Spec di implementazione, rev. 1, 5/12/2026. Regole comuni: `00-regole-comuni.md`. Contenuto: `../spec-bot-v1.md` rev. 2 (§6–§10) + prototipo (piano §5.6). Parte solo con l'ok di Francesco dopo T1–T4.*
+*Implementation spec, rev. 1, 5 Dec 2026. Common rules: `00-regole-comuni.md`. Content: `../spec-bot-v1.md` rev. 2 (§6–§10) + prototype (plan §5.6). Starts only with Francesco's ok after T1–T4.*
 
-## Obiettivo
+## Goal
 
-Bot che vedono tutti i progetti e agiscono solo su quelli abilitati, ognuno **una cartella che si apre come un progetto** (stessa barra 2: File, Agenti, Chat + Progetti abilitati + Impostazioni bot), creazione guidata, manutenzione, memoria con interruttore, trigger a tempo, compiti tra bot, scala a 50.
+Bots that see every project and act only on the enabled ones, each **a folder that opens like a project** (same bar 2: Files, Agents, Chat + Enabled projects + Bot settings), guided creation, maintenance, memory with a switch, timed triggers, tasks between bots, scale to 50.
 
-## Fuori scope
+## Out of scope
 
-Pipeline (T7). Piattaforme diverse da Claude per l'**esecuzione** dei turni del bot: si scelgono e si salvano, ma girano solo se l'adattatore è verificato (tabella §6.3 della spec bot); le altre restano «da verificare» e disattivate nella UI.
+Pipelines (T7). Platforms other than Claude for **running** the bot's turns: they can be chosen and saved, but they run only if the adapter is verified (table §6.3 of the bot spec); the others stay «to be verified» and disabled in the UI.
 
-## Dati
+## Data
 
-Cartella: **`<data>/bots/<slug>/`** (*default, modificabile*: nel prototipo era `~/Cortex/bots/`; tenerla nella cartella dati la rende isolabile con `CORTEX_DATA_DIR`). Dentro: `SOUL.md`, `MEMORY.md`, `bot.json` (schema spec bot §6.1 esteso con `group`, `pinned`, `paused`, `archived`, `memoryMode: "propose" | "auto"`, `disturb: "all" | "urgent" | "digest"`, `dailyBudget: { runs }`, `themeId?`, `triggers: { chat: bool, schedules: [...] }`), `istruzioni/*.md`, `registro/<data>-<runId>.md`, `chats/<chatID>.json` (formato chat di T1), `.history/SOUL/<n>.md` (cronologia locale di SOUL.md). Per progetto: `maxConcurrentBots` in un file Tauri nuovo `project-settings.json` (non in `projects.json`, che è di Swift).
+Folder: **`<data>/bots/<slug>/`** (*default, changeable*: in the prototype it was `~/Cortex/bots/`; keeping it in the data folder makes it isolatable with `CORTEX_DATA_DIR`). Inside: `SOUL.md`, `MEMORY.md`, `bot.json` (bot spec §6.1 schema extended with `group`, `pinned`, `paused`, `archived`, `memoryMode: "propose" | "auto"`, `disturb: "all" | "urgent" | "digest"`, `dailyBudget: { runs }`, `themeId?`, `triggers: { chat: bool, schedules: [...] }`), `istruzioni/*.md`, `registro/<data>-<runId>.md`, `chats/<chatID>.json` (T1 chat format), `.history/SOUL/<n>.md` (local history of SOUL.md). Per project: `maxConcurrentBots` in a new Tauri file `project-settings.json` (not in `projects.json`, which belongs to Swift).
 
 ## Rust
 
-- `bots/store.rs`: elenco, crea (da modello o da descrizione → bozza SOUL), duplica (`<slug>-copia`, senza memoria né registro), archivia/ripristina, elimina (cartella nel Cestino di macOS, non `rm`), pausa.
-- `bots/runner.rs`: un turno = processo non interattivo con cwd `bots/<slug>/`, SOUL + MEMORY + riassunto di stato, `--mcp-config` con il server **`cortex_*`** interno (stdio, avviato per il solo turno), strumenti di sola lettura sui progetti. Budget e coda per progetto applicati prima di partire.
-- `bots/mcp.rs`: `cortex_list_projects`, `cortex_project_status`, `cortex_read_chat`, `cortex_read_session_diff`, `cortex_start_session`, `cortex_open_terminal`, `cortex_send_to_chat`, `cortex_propose`, `cortex_handoff`, `cortex_task_reply`, `cortex_remember`. Ogni chiamata controlla progetto abilitato e modalità (tabella §6.2).
-- `bots/schedule.rs`: trigger a tempo con timer (nessun polling), recupero dei trigger persi al risveglio secondo la spec §8.
-- `bots/memory.rs`: `cortex_remember` → in «propone» voce in attesa + Attenzione `memoryPending`; in «auto» voce scritta con Annulla. **Default «propone e approvo io»** (*modificabile*). Compattazione proposta oltre 20 KB.
-- `bots/soul.rs`: proposta di modifica da chat («d'ora in poi…») come diff; Applica crea una versione in `.history`.
-- `tasks/`: compiti tra bot (spec §7), `tasks/<taskID>.json`.
+- `bots/store.rs`: list, create (from a template or from a description → SOUL draft), duplicate (`<slug>-copia`, without memory or log), archive/restore, delete (folder to the macOS Trash, not `rm`), pause.
+- `bots/runner.rs`: a turn = a non-interactive process with cwd `bots/<slug>/`, SOUL + MEMORY + a state summary, `--mcp-config` with the internal **`cortex_*`** server (stdio, started for that turn only), read-only tools on the projects. Budget and per-project queue applied before starting.
+- `bots/mcp.rs`: `cortex_list_projects`, `cortex_project_status`, `cortex_read_chat`, `cortex_read_session_diff`, `cortex_start_session`, `cortex_open_terminal`, `cortex_send_to_chat`, `cortex_propose`, `cortex_handoff`, `cortex_task_reply`, `cortex_remember`. Every call checks the enabled project and the mode (table §6.2).
+- `bots/schedule.rs`: timed triggers with a timer (no polling), recovery of the triggers missed while asleep as in spec §8.
+- `bots/memory.rs`: `cortex_remember` → in «propose» a pending entry + a `memoryPending` Attention; in «auto» the entry is written, with Undo. **Default «proposes and I approve»** (*changeable*). Compaction proposed beyond 20 KB.
+- `bots/soul.rs`: change proposal from the chat («from now on…») as a diff; Apply creates a version in `.history`.
+- `tasks/`: tasks between bots (spec §7), `tasks/<taskID>.json`.
 
 ## Frontend
 
-Barra 1: sezione Bot con icone rotonde (fissati, al lavoro, che ti cercano), «Tutti i bot (N)» (ricerca, filtri gruppo/progetto/stato, spillo, «inattivo da 3 settimane: archiviare?»), «+ Nuovo bot» (foglio a passi del prototipo). Barra 2 del bot = componenti di progetto riusati. Impostazioni bot = modulo su `bot.json` + file grezzo. Progetti abilitati: caselle sincronizzate con la sezione Bot della barra 2 del progetto. Coda «Bot contemporanei: N di [– M +] · in coda: K». Tema per cartella bot.
+Bar 1: Bots section with round icons (pinned, at work, looking for you), «All bots (N)» (search, group/project/state filters, pin, «idle for 3 weeks: archive?»), «+ New bot» (the prototype's step sheet). The bot's bar 2 = reused project components. Bot settings = a form on `bot.json` + the raw file. Enabled projects: checkboxes synced with the Bots section of the project's bar 2. Queue «Concurrent bots: N of [– M +] · queued: K». Theme per bot folder.
 
-## Criteri di accettazione
+## Acceptance criteria
 
-1. Matrice modalità × azione (spec §6.2) come test del server `cortex_*` con CLI finto: ogni azione fuori progetto abilitato o oltre la modalità è rifiutata o diventa Attenzione.
-2. Turno del bot: argomenti, cwd, MCP config, strumenti in sola lettura (log del finto).
-3. Memoria nelle due modalità; SOUL con cronologia e Ripristina; duplica/archivia/elimina (Cestino).
-4. Trigger a tempo con orologio finto; budget e coda per progetto.
-5. 50 bot fixture: «Tutti i bot» filtra e cerca in < 50 ms; barra 1 mostra solo fissati/attivi/che cercano.
-6. Smoke `CORTEX_SMOKE=bot`: crea un bot da modello, lo abilita su un progetto fixture, lancia un giro con il finto, verifica registro e Attenzione.
+1. Mode × action matrix (spec §6.2) as a test of the `cortex_*` server with the fake CLI: every action outside an enabled project or beyond the mode is refused or becomes an Attention.
+2. Bot turn: arguments, cwd, MCP config, read-only tools (log of the fake).
+3. Memory in both modes; SOUL with history and Restore; duplicate/archive/delete (Trash).
+4. Timed triggers with a fake clock; budget and per-project queue.
+5. 50 fixture bots: «All bots» filters and searches in < 50 ms; bar 1 shows only pinned/active/looking for you.
+6. Smoke `CORTEX_SMOKE=bot`: creates a bot from a template, enables it on a fixture project, runs a turn with the fake, checks the log and the Attention.
 
-## Rischi
+## Risks
 
-Sicurezza del server MCP interno (solo stdio, solo per il turno). Bot rumorosi: «quanto può disturbarti», deduplica Attenzioni. Piattaforme non verificate.
+Security of the internal MCP server (stdio only, for the turn only). Noisy bots: «how much may it disturb you», Attention dedupe. Unverified platforms.

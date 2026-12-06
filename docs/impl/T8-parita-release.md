@@ -1,24 +1,24 @@
-# T8: parità, prestazioni, release
+# T8: parity, performance, release
 
-*Spec di implementazione, rev. 1, 5/12/2026. Regole comuni: `00-regole-comuni.md`.*
+*Implementation spec, rev. 1, 5 Dec 2026. Common rules: `00-regole-comuni.md`.*
 
-## Obiettivo
+## Goal
 
-Chiudere la parità con l'app Swift (piano §4), misurare i target (piano §1), fare la build Release firmata ad hoc e decidere con Francesco l'installazione affiancata. Togliere la protezione «sola lettura sui dati reali» solo con il suo ok.
+Close parity with the Swift app (plan §4), measure the targets (plan §1), make the ad hoc signed Release build and decide with Francesco on the side-by-side installation. Remove the «read-only on the real data» protection only with his ok.
 
-## Contenuto
+## Content
 
-- **Checklist di parità** riga per riga (piano §4), ciascuna con test o prova a mano documentata.
-- **Misure** sul binario Release: avvio a freddo < 1 s, RAM a riposo < 200 MB, nota 2 MB < 100 ms, streaming 60 fps / < 8 ms, `.app` < 20 MB. Numeri veri nel resoconto, stime segnate come tali.
-- **Andata e ritorno con Swift** su una copia in `/tmp` dei dati di prova: Tauri scrive, Swift legge, e viceversa (chat, progetti, terminali, Sessioni).
-- **Build Release** `npm run tauri build` con `signingIdentity: "-"`; nessuna notarizzazione salvo richiesta.
-- **Installazione** in `~/Applications/Cortex Tauri.app` solo con l'ok di Francesco, solo se l'app Swift non è aperta, con backup; l'app Swift resta.
-- Interruttore «scrivi sui dati reali» in Impostazioni › Dati, attivo solo dopo questa fase.
+- **Parity checklist** row by row (plan §4), each with a test or a documented check by hand.
+- **Measurements** on the Release binary: cold start < 1 s, idle RAM < 200 MB, 2 MB note < 100 ms, streaming 60 fps / < 8 ms, `.app` < 20 MB. Real numbers in the report, estimates marked as such.
+- **Round trip with Swift** on a `/tmp` copy of the test data: Tauri writes, Swift reads, and vice versa (chats, projects, terminals, Sessions).
+- **Release build** `npm run tauri build` with `signingIdentity: "-"`; no notarization unless asked.
+- **Installation** in `~/Applications/Cortex Tauri.app` only with Francesco's ok, only if the Swift app is not open, with a backup; the Swift app stays.
+- A «write to the real data» switch in Settings › Data, active only after this phase.
 
-## Criteri di accettazione
+## Acceptance criteria
 
-Checklist firmata da Francesco; misure entro i target o spiegate; andata e ritorno senza perdite; app installata e avviata senza toccare l'app Swift.
+Checklist signed by Francesco; measurements within the targets or explained; round trip without losses; app installed and started without touching the Swift app.
 
-## Rischi
+## Risks
 
-Differenze di comportamento nascoste: la checklist si fa con le sue chat e i suoi progetti reali **solo** quando lo decide lui.
+Hidden differences in behavior: the checklist is done with his real chats and projects **only** when he decides so.

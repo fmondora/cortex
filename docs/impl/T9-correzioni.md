@@ -1,139 +1,141 @@
-# T9: tabelle Markdown e origine degli agenti
+# T9: Markdown tables and the origin of agents
 
-*Spec di correzione, rev. 1, 6/12/2026. Regole comuni: `00-regole-comuni.md`. Segnalazioni di Francesco (t88u).*
+*Fix spec, rev. 1, 6 Dec 2026. Common rules: `00-regole-comuni.md`. Reports by Francesco (t88u).*
 
-## Obiettivo
+*The UI was Italian at the time; the labels below are given in English (the Italian originals are in `tauri/UI.md`, glossary).*
 
-Due correzioni, nessuna funzione nuova:
+## Goal
 
-1. Le tabelle GitHub Flavored Markdown si vedono come tabelle, in ogni punto in cui si rende Markdown.
-2. Origine e luogo di esecuzione di un agente sono due cose distinte: un agente «da marketplace» installato sul disco è **locale**, non «remoto». La rigenerazione della pipeline li include e li usa senza avvisi spuri.
+Two fixes, no new feature:
 
-## 1. Tabelle Markdown
+1. GitHub Flavored Markdown tables are shown as tables, everywhere Markdown is rendered.
+2. The origin of an agent and where it runs are two different things: an agent «from a marketplace» installed on disk is **local**, not «remote». Regenerating the pipeline includes them and uses them without spurious warnings.
 
-### Causa (accertata sul codice di T8)
+## 1. Markdown tables
 
-Non manca un sanitizer che le toglie. Il renderer **non le riconosce**:
+### Cause (established on the T8 code)
 
-- Chat (e ogni altro testo che passa da lì): parser proprio in `tauri/src/chat/blocks.ts`. I tipi di blocco sono paragrafo, titolo, codice, elenco, citazione, riga. Una tabella GFM diventa un paragrafo con i `|`. `Markdown.tsx` non ha un caso `table`. Nessuno stile CSS per `table`/`th`/`td`.
-- Note in Live e Lettura (`tauri/src/files/live.ts`, stesso editor per il file accanto alla chat): decorazioni di CodeMirror per titoli, grassetto, corsivo, link, citazioni, recinzioni, riga. Niente per le tabelle GFM (va attivato anche l'estensione Table di `@lezer/markdown` / `@codemirror/lang-markdown`, oggi assente). In Sorgente i `|` restano visibili, com'è giusto.
-- Attenzioni, anteprima SOUL/MEMORY, specifica della pipeline: oggi sono testo grezzo (`<pre>` o `whitespace-pre-wrap`), non un renderer Markdown. Se restano grezzi, documentalo nel README; se in uno di questi punti si decide di rendere Markdown, usano lo **stesso** parser/componente della chat, con le tabelle.
+There is no sanitizer removing them. The renderer **does not recognize them**:
 
-### Da fare
+- Chat (and every other text that goes through it): our own parser in `tauri/src/chat/blocks.ts`. The block kinds are paragraph, heading, code, list, quote, rule. A GFM table becomes a paragraph with the `|`. `Markdown.tsx` has no `table` case. No CSS style for `table`/`th`/`td`.
+- Notes in Live and Read (`tauri/src/files/live.ts`, same editor for the file next to the chat): CodeMirror decorations for headings, bold, italic, links, quotes, fences, rules. Nothing for GFM tables (the Table extension of `@lezer/markdown` / `@codemirror/lang-markdown` must be enabled too, missing today). In Source the `|` stay visible, as they should.
+- Attention, SOUL/MEMORY preview, pipeline spec: today they are raw text (`<pre>` or `whitespace-pre-wrap`), not a Markdown renderer. If they stay raw, document it in the README; if one of them is to render Markdown, it uses the **same** parser/component as the chat, with tables.
 
-- Estendere il parser della chat con il blocco tabella GFM (riga di intestazione, riga di allineamento `:---`, righe di celle; allineamento sinistra/centro/destra). `BlockView` lo disegna come `<table>`. Stili nel foglio dei temi: bordi, celle, intestazione, scorrimento orizzontale, niente overflow del riquadro.
-- Note Live/Lettura: tabelle GFM come tabella vera (widget o equivalente), non come righe di `|`. Sorgente invariato. File accanto alla chat = stesso editor.
-- Streaming della chat: una tabella chiusa (riga vuota dopo) diventa un blocco; la coda aperta resta testo, come gli altri blocchi.
-- Niente HTML grezzo dell'utente nelle celle: solo la formattazione in linea già prevista (`codice`, grassetto, corsivo, e i pulsanti `@file` dove già ci sono).
+### To do
 
-## 2. Origine e luogo di esecuzione
+- Extend the chat parser with the GFM table block (header row, `:---` alignment row, cell rows; left/center/right alignment). `BlockView` draws it as a `<table>`. Styles in the theme sheet: borders, cells, header, horizontal scrolling, no overflow of the pane.
+- Live/Read notes: GFM tables as a real table (widget or equivalent), not as rows of `|`. Source unchanged. File next to the chat = same editor.
+- Chat streaming: a closed table (empty line after it) becomes a block; the open tail stays text, like the other blocks.
+- No raw user HTML in the cells: only the inline formatting already supported (`code`, bold, italic, and the `@file` buttons where they already exist).
 
-### Causa (accertata sul codice di T8)
+## 2. Origin and where it runs
 
-`local` oggi significa «la cartella del plugin sta **nel repo**», non «gira su questo Mac»:
+### Cause (established on the T8 code)
 
-- `plugins.rs`: `local` / `local_dir` solo se `source` è un percorso dentro il progetto. Un plugin del marketplace con sorgente remota (git/url) ha `local: false` anche se i suoi file sono già sul disco.
-- `AgenticPane.tsx`: il badge è `p.local ? 'nel repo' : 'remoto'`. Quindi «installato da marketplace, sul disco» viene etichettato **remoto**.
-- `scan.rs` legge il contenuto solo di `enabled && local`: gli agenti dei plugin di marketplace **non entrano** nella mappa.
-- `pipeline/run.rs` `agent_definitions` tiene solo `a.plugin.is_none()`: anche un agente di plugin già in mappa non ha definizione per i giri.
-- T6 aveva come default di non leggere `~/.claude/…`. Resta vietato leggere `~/.claude/projects` e qualsiasi memoria/chat utente. Per gli **installati dei plugin**, Francesco chiede ora di considerarli locali se stanno sul disco.
+`local` today means «the plugin folder is **in the repo**», not «runs on this Mac»:
 
-### Modello
+- `plugins.rs`: `local` / `local_dir` only if `source` is a path inside the project. A marketplace plugin with a remote source (git/url) has `local: false` even if its files are already on disk.
+- `AgenticPane.tsx`: the badge is `p.local ? 'in the repo' : 'remote'`. So «installed from a marketplace, on disk» is labeled **remote**.
+- `scan.rs` reads the content only of `enabled && local`: the agents of marketplace plugins **do not enter** the map.
+- `pipeline/run.rs` `agent_definitions` keeps only `a.plugin.is_none()`: even a plugin agent already in the map has no definition for the runs.
+- T6 had the default of not reading `~/.claude/…`. Reading `~/.claude/projects` and any user memory/chat stays forbidden. For **installed plugins**, Francesco now asks to consider them local if they are on disk.
 
-Due campi distinti, visibili in mappa, dettaglio, inventario e pipeline:
+### Model
 
-- **Origine:** `repo` (file del progetto) oppure `marketplace` (nome del marketplace, e plugin). Non è il luogo in cui gira.
-- **Luogo:** `local` se i file dell'agente/plugin stanno su questo Mac e il processo parte qui; `remote` **solo** se gira davvero fuori (server MCP `http`/`sse`, agente cloud). Un plugin «da marketplace X» installato sul disco è `origine: marketplace X` e `luogo: local`.
+Two separate fields, visible in the map, the detail, the inventory and the pipeline:
 
-### Da fare
+- **Origin:** `repo` (project files) or `marketplace` (name of the marketplace, and plugin). It is not where it runs.
+- **Location:** `local` if the agent/plugin files are on this Mac and the process starts here; `remote` **only** if it really runs elsewhere (`http`/`sse` MCP server, cloud agent). A plugin «from marketplace X» installed on disk is `origin: marketplace X` and `location: local`.
 
-- Classificare così plugin e agenti. Badge e testi: «nel repo», «da marketplace \<nome\>», e «remoto» solo per il luogo remoto. Niente avviso «Contenuto fuori dal progetto: non letto» su un plugin i cui file stanno sul disco e sono stati letti.
-- Scansione: i plugin **abilitati nel progetto** i cui file sono sul disco vengono letti, anche se la sorgente del marketplace non è un percorso del repo. Percorsi ammessi, in quest'ordine: cartella dichiarata nel progetto; cache/installazione nota di Claude Code sotto `$HOME/.claude/plugins` (o il percorso documentato equivalente). **Solo quella cache dei plugin**, mai `~/.claude/projects`, mai altri file utente. Nei test e negli smoke: solo `HOME` finto in `/tmp`. Nessuna rete, nessun download.
-- Inventario e «Leggi con l'AI»: gli agenti dei plugin installati ci sono, con origine marketplace e luogo locale. La proposta può usarli. Nessuna debolezza o badge «remoto» / «non trovato in questa cartella» per loro.
-- Esecuzione: `agent_definitions` (e ogni altro filtro simile) include gli agenti dei plugin locali. Un giro di pipeline può farli partire col CLI finto nei test.
+### To do
 
-## Fuori scope
+- Classify plugins and agents this way. Badges and texts: «in the repo», «from marketplace \<name\>», and «remote» only for the remote location. No «Content outside the project: not read» warning on a plugin whose files are on disk and were read.
+- Scan: the plugins **enabled in the project** whose files are on disk are read, even if the marketplace source is not a repo path. Allowed paths, in this order: folder declared in the project; known Claude Code cache/installation under `$HOME/.claude/plugins` (or the equivalent documented path). **Only that plugin cache**, never `~/.claude/projects`, never other user files. In tests and smokes: only a fake `HOME` in `/tmp`. No network, no download.
+- Inventory and «Read with AI»: the agents of installed plugins are there, with marketplace origin and local location. The proposal may use them. No weakness or «remote» / «not found in this folder» badge for them.
+- Running: `agent_definitions` (and any other similar filter) includes the agents of local plugins. A pipeline run can start them with the fake CLI in the tests.
 
-Wikilink (gap di T8). Editor grafico delle pipeline. Scaricare o aggiornare plugin dalla rete. Leggere memorie e progetti in `~/.claude/projects`. Installazione, dati veri, merge su `main`.
+## Out of scope
 
-## Criteri di accettazione
+Wikilinks (T8 gap). Graphical pipeline editor. Downloading or updating plugins from the network. Reading memories and projects in `~/.claude/projects`. Installation, real data, merge into `main`.
 
-1. **Tabelle in ogni renderer Markdown.** Un fixture con una tabella GFM di almeno tre righe e due colonne, più una cella con `codice` e allineamento a destra, viene resa come `<table>` (intestazione e celle giuste) in: messaggio di chat finito, messaggio in streaming dopo la chiusura del blocco, nota in Live, nota in Lettura, file aperto accanto alla chat. Test vitest per ciascuno. In Sorgente restano i `|`.
-2. **Niente HTML iniettato.** Una cella che contiene `<script>` o tag HTML si vede come testo, non come DOM.
-3. **Plugin di marketplace locale.** Fixture in `HOME` finto (`/tmp`): progetto con marketplace, plugin abilitato, file dell'agente nella cache/installazione finta (non nel repo). La mappa lo elenca; origine = marketplace (nome giusto); luogo = locale; nessun badge «remoto». Test Rust che fallisce se la scansione apre qualcosa fuori da progetto e cache dei plugin (symlink e `..` compresi), e che non legge un `projects` messo apposta sotto il HOME finto.
-4. **Pipeline.** «Leggi con l'AI» (agente finto) include quell'agente nell'inventario e, se la proposta lo usa, la pipeline è valida, senza debolezze o nodi «non trovato» / «remoto». Un giro con il CLI finto esegue il passo di quell'agente.
-5. **Smoke `CORTEX_SMOKE` (o script `smoke-t9.sh`).** HOME e dati solo in `/tmp`: chat o nota con tabella visibile nel DOM; mappa con l'agente del plugin `local` + origine marketplace; proposta di pipeline che lo contiene, senza «remoto». Uscita 0.
-6. Gli smoke T0–T8 restano verdi. Verifica standard di `00-regole-comuni.md`.
+## Acceptance criteria
 
-## Rischi
+1. **Tables in every Markdown renderer.** A fixture with a GFM table of at least three rows and two columns, plus a cell with `code` and right alignment, is rendered as a `<table>` (right header and cells) in: finished chat message, streaming message after the block closes, note in Live, note in Read, file opened next to the chat. A vitest test for each. In Source the `|` stay.
+2. **No injected HTML.** A cell containing `<script>` or HTML tags shows as text, not as DOM.
+3. **Local marketplace plugin.** Fixture in a fake `HOME` (`/tmp`): project with a marketplace, enabled plugin, agent file in the fake cache/installation (not in the repo). The map lists it; origin = marketplace (right name); location = local; no «remote» badge. A Rust test that fails if the scan opens anything outside the project and the plugin cache (symlinks and `..` included), and that does not read a `projects` placed on purpose under the fake HOME.
+4. **Pipeline.** «Read with AI» (fake agent) includes that agent in the inventory and, if the proposal uses it, the pipeline is valid, without weaknesses or «not found» / «remote» nodes. A run with the fake CLI runs that agent's step.
+5. **Smoke `CORTEX_SMOKE` (or script `smoke-t9.sh`).** HOME and data only in `/tmp`: chat or note with a table visible in the DOM; map with the plugin agent `local` + marketplace origin; pipeline proposal containing it, without «remote». Exit 0.
+6. The T0–T8 smokes stay green. Standard verification of `00-regole-comuni.md`.
 
-- Confondere ancora origine e luogo: i test devono asserire tutti e due i campi, non un booleano solo.
-- Allargare la lettura a `~/.claude` intero: solo la cache dei plugin, percorsi confinati, test che lo dimostrano.
-- Tabelle GFM ambigue (elenco che contiene `|`): il parser è tollerante, i test coprono il caso canonico e uno leggermente storto (riga di allineamento minima).
+## Risks
 
-## Release e processi
+- Confusing origin and location again: the tests must assert both fields, not a single boolean.
+- Widening the reading to the whole `~/.claude`: only the plugin cache, confined paths, tests that prove it.
+- Ambiguous GFM tables (a list containing `|`): the parser is tolerant, the tests cover the canonical case and a slightly crooked one (minimal alignment row).
 
-C'è già un'istanza Release aperta da Francesco (`Cortex Tauri.app`, dati in `/tmp/cortex-prova`). **Non chiuderla e non toccare i suoi processi.** Se `npm run tauri build` non può sovrascrivere quel bundle perché è in uso, costruisci in un'altra cartella (es. `src-tauri/target/release-t9/`) e documenta il percorso. Per provarla: nuova istanza, `CORTEX_DATA_DIR` nuovo in `/tmp`.
+## Release and processes
 
-## 3. Uniformità dell'interfaccia (aggiunta t89u)
+A Release instance opened by Francesco is already running (`Cortex Tauri.app`, data in `/tmp/cortex-prova`). **Do not close it and do not touch its processes.** If `npm run tauri build` cannot overwrite that bundle because it is in use, build in another folder (e.g. `src-tauri/target/release-t9/`) and document the path. To try it: a new instance, a new `CORTEX_DATA_DIR` in `/tmp`.
 
-Francesco vede spesso etichette ripetute in cascata, in particolare **Chat › Chat**. Prima di toccare i testi, fai un inventario completo (e mettilo nel README o in un file di lavoro committato, «prima» e «dopo»).
+## 3. Interface uniformity (added t89u)
 
-### Inventario di partenza (letto sul codice di T8, da verificare e completare)
+Francesco often sees labels repeated in cascade, in particular **Chat › Chat**. Before touching the texts, make a complete inventory (and put it in the README or in a committed working file, «before» and «after»).
 
-**Barra 1** (`Rail.tsx`): Attenzioni, In corso, Progetti, Bot, Tutti (N) / titolo «Tutti i bot (N)», + Nuovo bot, Impostazioni.
+### Starting inventory (read on the T8 code, to be checked and completed)
 
-**Barra 2 progetto** (`Sidebar2.tsx`): titolo = nome del progetto; tab **File · Agenti · Chat**; sotto Chat: «Nuova chat», «Chat recenti», «Archiviate»; sotto Agenti: «In esecuzione», «Sessioni», «Terminali», ingresso mappa, Marketplace; riga Tema; sezione Bot.
+**Bar 1** (`Rail.tsx`): Attention, Running, Projects, Bots, All (N) / title «All bots (N)», + New bot, Settings.
 
-**Barra 2 bot** (`BotSidebar.tsx`): stessi tab **File · Agenti · Chat**; in più «Impostazioni bot», Progetti abilitati, Tema. Ordine dei tab uguale alla barra 2 del progetto, **diverso** dal riquadro.
+**Project bar 2** (`Sidebar2.tsx`): title = project name; tabs **Files · Agents · Chat**; under Chat: «New chat», «Recent chats», «Archived»; under Agents: «Running», «Sessions», «Terminals», map entry, Marketplace; Theme row; Bots section.
 
-**Tab del riquadro, progetto** (`MainPane.tsx`): **Chat · Terminale · File · Agenti**, più «Sessione» / «Nuova sessione» se aperta.
+**Bot bar 2** (`BotSidebar.tsx`): the same tabs **Files · Agents · Chat**; in addition «Bot settings», Enabled projects, Theme. Tab order the same as the project's bar 2, **different** from the pane.
 
-**Tab del riquadro, bot** (`BotPane.tsx`): **Chat · File · Agenti · Impostazioni**.
+**Pane tabs, project** (`MainPane.tsx`): **Chat · Terminal · Files · Agents**, plus «Session» / «New session» if open.
 
-**Titoli nel riquadro:**
-- Chat: `<h1>{titolo della chat ?? 'Chat'}</h1>` — se non c'è titolo, il tab e il titolo dicono entrambi «Chat». La barra 2 è già sulla sezione Chat. È il caso Chat › Chat (e a volte Chat › Chat › Chat).
-- File: `<h1>File</h1>` con il tab già «File».
-- Agenti: briciole `[nome del progetto, 'Agenti', …]` con il tab già «Agenti» → Progetto › Agenti › Agenti, o comunque un «Agenti» di troppo.
-- Pagine Attenzioni / In corso: un solo `h1`, a posto.
-- «Nuova sessione»: `h1` uguale al tab.
+**Pane tabs, bot** (`BotPane.tsx`): **Chat · Files · Agents · Settings**.
 
-**Sinonimi e maiuscole:**
-- «Chat» ovunque nell'interfaccia, ma «Riprende la conversazione» nel foglio del bot; in Rust/TS il tipo si chiama `Conversation` (va bene nel codice, non in UI).
-- «Sessione» (worktree di Cortex, da tenere) vs «sessione» di Claude («non trova la sessione») vs «questa sessione» dell'app aperta. Tre sensi, non sempre distinguibili.
-- «In corso» (barra 1 e pagina) vs «In esecuzione» (barra 2) vs «In esecuzione ora» (striscia e Attenzioni, in maiuscoletto).
-- «Impostazioni» vs «Impostazioni bot».
-- «Marketplace» vs «Plugin e Marketplace».
-- «Tutti i bot (N)» nel titolo, «Tutti (N)» visibile.
-- Sezioni in maiuscoletto (`uppercase tracking`) mescolate a sentence case («Nuova chat», «Archiviate»).
+**Titles in the pane:**
+- Chat: `<h1>{chat title ?? 'Chat'}</h1>`: without a title, the tab and the title both say «Chat». Bar 2 is already on the Chat section. This is the Chat › Chat case (and sometimes Chat › Chat › Chat).
+- Files: `<h1>Files</h1>` with the tab already «Files».
+- Agents: breadcrumbs `[project name, 'Agents', …]` with the tab already «Agents» → Project › Agents › Agents, or anyway one «Agents» too many.
+- Attention / Running pages: a single `h1`, fine.
+- «New session»: `h1` equal to the tab.
 
-**Icone:** `MessageSquare` per una chat in «Usato da»; altrove le chat in elenco non hanno la stessa icona. `Sparkles` e `WandSparkles` vicini (skill vs «Leggi con l'AI»). Da unificare solo dove rappresentano lo stesso concetto.
+**Synonyms and capitals:**
+- «Chat» everywhere in the interface, but «Resumes the conversation» in the bot sheet; in Rust/TS the type is called `Conversation` (fine in the code, not in the UI).
+- «Session» (Cortex worktree, to keep) vs Claude's «session» («cannot find the session») vs «this session» of the open app. Three meanings, not always distinguishable.
+- «Running» (bar 1 and page) vs «Running» as a different word in bar 2 vs «Running now» (strip and Attention, in small caps).
+- «Settings» vs «Bot settings».
+- «Marketplace» vs «Plugins and Marketplace».
+- «All bots (N)» in the title, «All (N)» visible.
+- Sections in small caps (`uppercase tracking`) mixed with sentence case («New chat», «Archived»).
 
-### Regole (da applicare ovunque)
+**Icons:** `MessageSquare` for a chat in «Used by»; elsewhere the chats in a list do not have the same icon. `Sparkles` and `WandSparkles` next to each other (skill vs «Read with AI»). Unify only where they stand for the same concept.
 
-1. **Un nome per concetto**, in un glossario centrale (es. `tauri/src/ui/labels.ts`, costanti TypeScript, non un sistema i18n completo). L'interfaccia importa da lì, non scrive le etichette di navigazione in chiaro. Un test fallisce se una stringa di navigazione (tab, voci della barra 1 e 2, briciole, `h1` di pagina, `aria-label` di quelle stesse regioni) non viene dal glossario, e se un'etichetta figlia è uguale a quella del padre (tab + titolo, briciola + tab, due livelli consecutivi).
-2. **Un livello non ripete il nome del padre.** Se il tab è «Chat», il titolo è quello della chat, o «Nuova chat» / lo stato vuoto, mai di nuovo «Chat». Se il tab è «File» o «Agenti», niente `h1` o briciola con lo stesso nome. Le briciole partono dal livello sotto il tab.
-3. **Stessa struttura della barra 2** per progetto e bot: stessi tab, stesso ordine, stesse sezioni di base; le sezioni in più del bot (progetti abilitati, impostazioni) vengono dopo, senza rinominare «Impostazioni» in «Impostazioni bot» se si è già nel bot (il contesto basta).
-4. **Stesso ordine dei tab** nel riquadro e nella barra 2, saltando quelli che nella barra non ci sono (Terminale sta nel riquadro). Ordine unico: **Chat · Terminale · File · Agenti** (il bot salta Terminale e, nel riquadro, aggiunge Impostazioni in coda).
-5. **Sentence case** per le voci di menu, i tab e i titoli di pagina: «Nuova chat», «In corso», non «NUOVA CHAT» né maiuscoletto sulle voci di navigazione. I nomi propri restano (SOUL, MEMORY, TeamSystem).
-6. **Glossario minimo da rispettare** (salvo proposta migliore, documentata):
+### Rules (to apply everywhere)
 
-| Concetto | Etichetta unica | Non usare in UI |
+1. **One name per concept**, in a central glossary (e.g. `tauri/src/ui/labels.ts`, TypeScript constants, not a full i18n system). The interface imports from there, it does not write navigation labels inline. A test fails if a navigation string (tabs, bar 1 and 2 items, breadcrumbs, page `h1`, `aria-label` of those same regions) does not come from the glossary, and if a child label equals its parent's (tab + title, breadcrumb + tab, two consecutive levels).
+2. **A level does not repeat its parent's name.** If the tab is «Chat», the title is the chat's, or «New chat» / the empty state, never «Chat» again. If the tab is «Files» or «Agents», no `h1` or breadcrumb with the same name. Breadcrumbs start from the level below the tab.
+3. **Same bar 2 structure** for project and bot: same tabs, same order, same base sections; the bot's extra sections (enabled projects, settings) come after, without renaming «Settings» to «Bot settings» when you are already in the bot (the context is enough).
+4. **Same tab order** in the pane and in bar 2, skipping the ones the bar does not have (Terminal lives in the pane). One order: **Chat · Terminal · Files · Agents** (the bot skips Terminal and, in the pane, adds Settings at the end).
+5. **Sentence case** for menu items, tabs and page titles: «New chat», «Running», not «NEW CHAT» nor small caps on navigation items. Proper names stay (SOUL, MEMORY, TeamSystem).
+6. **Minimum glossary to respect** (unless a better, documented proposal):
+
+| Concept | Single label | Do not use in the UI |
 |---|---|---|
-| Conversazione con Claude o con un bot | Chat | Conversazione (in UI) |
-| Worktree + agente di Cortex | Sessione | «sessione» minuscolo per questa cosa |
-| Processo Claude sotto una chat | (in messaggi d'errore:) sessione di Claude | Sessione, da sola |
-| Avvio corrente dell'app | questa apertura | «questa sessione» se crea ambiguità |
-| Pagina / voce della barra 1 per ciò che gira | In corso | In esecuzione (come voce di menu) |
-| Striscia di ciò che gira adesso | In esecuzione ora | — |
-| Mappa del sistema agentico | Agenti | — |
-| Cooperazione fra agenti | Pipeline | — |
-| Bot di Cortex | Bot | — |
-| Impostazioni (app o bot) | Impostazioni | Impostazioni bot |
-| Elenco di tutti i bot | Tutti i bot | Tutti (da solo, se c'è spazio si può accorciare in barra 1, ma lo `aria-label` resta «Tutti i bot») |
+| Conversation with Claude or a bot | Chat | Conversation (in the UI) |
+| Worktree + Cortex agent | Session | lowercase «session» for this thing |
+| Claude process under a chat | (in error messages:) Claude session | Session, alone |
+| Current launch of the app | this launch | «this session» if it creates ambiguity |
+| Page / bar 1 item for what runs | Running | the bar-2 synonym (as a menu item) |
+| Strip of what runs right now | Running now | — |
+| Agentic system map | Agents | — |
+| Cooperation between agents | Pipeline | — |
+| Cortex bot | Bot | — |
+| Settings (app or bot) | Settings | Bot settings |
+| List of all bots | All bots | All (alone; it may be shortened in bar 1 if space is short, but the `aria-label` stays «All bots») |
 
-### Criteri in più
+### Extra criteria
 
-7. Inventario «prima» e «dopo» nel README (o `tauri/UI.md`): ogni voce di navigazione, con il file. Il dopo non ha ripetizioni padre/figlio né sinonimi fuori glossario.
-8. Test automatico del glossario e del «figlio ≠ padre» (criterio 1). I test esistenti sulle etichette (tab, «Nuova sessione», ecc.) si aggiornano alle nuove stringhe, senza indebolirli.
-9. Lo smoke T9, se apre l'interfaccia, non deve mostrare un tab e un titolo identici visibili insieme.
+7. «Before» and «after» inventory in the README (or `tauri/UI.md`): every navigation item, with its file. The after has no parent/child repetitions nor synonyms outside the glossary.
+8. Automatic test of the glossary and of «child ≠ parent» (criterion 1). The existing tests on labels (tabs, «New session», etc.) are updated to the new strings, without weakening them.
+9. The T9 smoke, if it opens the interface, must not show an identical tab and title visible together.

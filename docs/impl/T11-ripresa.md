@@ -1,34 +1,36 @@
-# T11: riparti da dove eri
+# T11: pick up where you left off
 
-*Spec di implementazione, rev. 1, 6/12/2026. Regole comuni: `00-regole-comuni.md`. Dipende da T10a (pausa e tetto dei terminali). Richiesta di Francesco: «una configurazione dei repo aperti etc., così quando riparte si riparte da lì».*
+*Implementation spec, rev. 1, 6 Dec 2026. Common rules: `00-regole-comuni.md`. Depends on T10a (pause and limit of the terminals). Francesco's request: «una configurazione dei repo aperti etc., così quando riparte si riparte da lì» (“a configuration of the open repos etc., so that when it restarts it restarts from there”).*
 
-## Obiettivo
+*The UI was Italian at the time; the labels below are given in English (see `tauri/UI.md`, glossary).*
 
-Riaprendo Cortex ritrovi tutto com'era: la finestra, il posto in cui eri (progetto, bot o pagina) e, per ogni progetto e bot, il tab, la chat, il file, il terminale e la Sessione che avevi davanti. Riprendere uno stato non avvia nessun processo da solo.
+## Goal
 
-## Stato di partenza (accertato sul codice di T9)
+Reopening Cortex you find everything as it was: the window, the place you were in (project, bot or page) and, for every project and bot, the tab, the chat, the file, the terminal and the Session you had in front of you. Restoring a state starts no process by itself.
 
-- Si ricorda:
-  - l'elenco dei progetti (`projects.json`);
-  - `tauri-settings.json` con tema, variante, barra 2 chiusa o aperta e `lastLocation`, che però conosce **solo** `{ kind: "project", id }` (`settings.rs`, `state/store.ts` `initialSelection`);
-  - aprendo un progetto, l'ultima chat attiva (`state/chats.ts`);
-  - i record dei terminali, senza scrollback: il processo riparte solo aprendo il tab.
-- Non si ricorda:
-  - bot, Tutti i bot, Attenzioni e In corso come ultimo posto: `Selection` ne ha cinque tipi (`state/store.ts`), `lastLocation` uno solo;
-  - per progetto: il tab del riquadro (Chat · Terminale · File · Agenti · Sessione), il tab della barra 2, il file aperto, il file accanto alla chat, il terminale selezionato, la Sessione aperta;
-  - dimensione e posizione della finestra, sempre 1280×820 (`lib.rs`, `WebviewWindowBuilder`).
-- Se Cortex gira con `CORTEX_DATA_DIR` sotto `/tmp`, tutto si perde al riavvio del Mac. Nessun avviso lo dice.
+## Starting state (established on the T9 code)
 
-## Fuori scope
+- Remembered:
+  - the list of projects (`projects.json`);
+  - `tauri-settings.json` with theme, variant, bar 2 closed or open and `lastLocation`, which however knows **only** `{ kind: "project", id }` (`settings.rs`, `state/store.ts` `initialSelection`);
+  - opening a project, the last active chat (`state/chats.ts`);
+  - the terminal records, without scrollback: the process restarts only when the tab is opened.
+- Not remembered:
+  - bot, All bots, Attention and Running as the last place: `Selection` has five kinds of them (`state/store.ts`), `lastLocation` only one;
+  - per project: the pane tab (Chat · Terminal · Files · Agents · Session), the bar 2 tab, the open file, the file next to the chat, the selected terminal, the open Session;
+  - size and position of the window, always 1280×820 (`lib.rs`, `WebviewWindowBuilder`).
+- If Cortex runs with `CORTEX_DATA_DIR` under `/tmp`, everything is lost when the Mac restarts. No notice says so.
 
-- Scrollback dei terminali: resta senza, come Swift e T2.
-- Posizione di scorrimento e cursore dentro chat e file. La chat riapre in fondo, il file in cima. Si può fare dopo.
-- Più finestre e spazi di lavoro con nome («profili»).
-- Sincronizzare fra Mac diversi.
+## Out of scope
 
-## Dati
+- Terminal scrollback: stays without, as in Swift and T2.
+- Scroll position and cursor inside chats and files. The chat reopens at the bottom, the file at the top. It can be done later.
+- Several windows and named workspaces («profiles»).
+- Syncing between different Macs.
 
-Nuovo file `<data>/tauri-state.json`, separato da `tauri-settings.json`: le impostazioni sono scelte, lo stato cambia di continuo. Scrittura atomica, accorpata (500 ms dall'ultima modifica e alla chiusura), formato come le regole comuni:
+## Data
+
+New file `<data>/tauri-state.json`, separate from `tauri-settings.json`: settings are choices, state changes all the time. Atomic write, batched (500 ms after the last change and on close), format as in the common rules:
 
 ```json
 {
@@ -51,71 +53,71 @@ Nuovo file `<data>/tauri-state.json`, separato da `tauri-settings.json`: le impo
 }
 ```
 
-- `location.kind`: `project | bot | bots | attention | running | none`, cioè gli stessi casi di `Selection`.
-- `file` e `sideFile` sono **relativi** alla cartella del progetto o del bot. Mai assoluti, mai fuori dalla cartella (stessi controlli di confine dei file di T4).
-- `liveTerminals`: i terminali agente che erano vivi alla chiusura (serve a «Riapri i terminali», sotto).
-- **Migrazione:** se `tauri-state.json` manca, `location` viene da `lastLocation` di `tauri-settings.json`. Da lì in poi vince lo stato. `lastLocation` resta letto ma non si aggiorna più (lo dice un commento nel codice). Così una versione precedente di Tauri non si rompe.
-- File illeggibile: backup accanto, e si riparte dai predefiniti (regola comune). Chiavi sconosciute ignorate, voci di progetti o bot che non esistono più tolte alla scrittura successiva.
-- In sola lettura (cartella dati protetta o non scrivibile) lo stato resta in memoria, come fanno già le impostazioni (`sessionOnly`).
+- `location.kind`: `project | bot | bots | attention | running | none`, that is the same cases as `Selection`.
+- `file` and `sideFile` are **relative** to the folder of the project or bot. Never absolute, never outside the folder (same boundary checks as the T4 files).
+- `liveTerminals`: the agent terminals that were alive at close (used by «Reopen the terminals», below).
+- **Migration:** if `tauri-state.json` is missing, `location` comes from `lastLocation` of `tauri-settings.json`. From there on the state wins. `lastLocation` is still read but no longer updated (a comment in the code says so). This way an earlier version of Tauri does not break.
+- Unreadable file: backup next to it, and start again from the defaults (common rule). Unknown keys ignored, entries of projects or bots that no longer exist removed at the next write.
+- Read-only (protected or non-writable data folder): the state stays in memory, as the settings already do (`sessionOnly`).
 
-## Ripresa all'avvio
+## Restore at startup
 
-Ogni riferimento si verifica prima di usarlo. Se non regge, si scende al livello sopra **senza finestre d'errore**, con al massimo una riga discreta nel riquadro.
+Every reference is checked before use. If it does not hold, fall back to the level above **without error dialogs**, with at most a discreet line in the pane.
 
-| Salvato | Se non c'è più | Si apre |
+| Saved | If it is gone | Opens |
 |---|---|---|
-| progetto o bot in `location` | rimosso | il primo progetto, poi niente (come oggi) |
-| `chatID` | cancellata o archiviata | l'ultima chat attiva del progetto; un'archiviata si apre lo stesso se esiste |
-| `file` | spostato o cancellato | tab File con l'albero e la riga «`<file>` non c'è più» |
-| `terminalID` | record chiuso | tab Terminale con l'elenco |
-| `sessionID` | unita o scartata | tab Chat; la Sessione resta nell'elenco con il suo stato |
-| `pane: "session"` senza Sessione | — | tab Chat |
-| `window` | fuori da ogni schermo (monitor staccato) | centrata sullo schermo principale, con la stessa dimensione ridotta allo schermo |
+| project or bot in `location` | removed | the first project, then nothing (as today) |
+| `chatID` | deleted or archived | the project's last active chat; an archived one opens anyway if it exists |
+| `file` | moved or deleted | Files tab with the tree and the line «`<file>` is gone» |
+| `terminalID` | record closed | Terminal tab with the list |
+| `sessionID` | merged or discarded | Chat tab; the Session stays in the list with its state |
+| `pane: "session"` without a Session | — | Chat tab |
+| `window` | outside every screen (monitor unplugged) | centered on the main screen, with the same size reduced to the screen |
 
-- **Nessun processo riparte da solo.** I terminali che erano vivi tornano come «in pausa · riavvio» (lo `stopReason` di T10a diventa `restart`), ciascuno con Riapri. Claude riprende con `--resume`, le shell aprono una shell nuova.
-- **«Riapri i terminali che erano vivi»**: Impostazioni › Terminale, spento per default. Acceso, all'avvio riparte la lista `liveTerminals`, fino al tetto di T10a e nell'ordine di ultima attività, solo quando si apre quel progetto e non all'avvio dell'app. Quelli oltre il tetto restano in pausa.
-- Nessuna chat riparte da sola: un turno interrotto dalla chiusura resta interrotto, come oggi.
-- La finestra si apre **già** nella posizione e dimensione salvate, senza saltare: si leggono da Rust prima di `WebviewWindowBuilder`, non dopo dalla UI. Massimizzata e schermo intero si ripristinano.
+- **No process restarts by itself.** The terminals that were alive come back as «paused · restart» (T10a's `stopReason` becomes `restart`), each with Reopen. Claude resumes with `--resume`, shells open a new shell.
+- **«Reopen the terminals that were live»**: Settings › Terminal, off by default. On, at startup the `liveTerminals` list restarts, up to T10a's limit and in order of last activity, only when that project is opened and not at app startup. Those beyond the limit stay paused.
+- No chat restarts by itself: a turn interrupted by the close stays interrupted, as today.
+- The window opens **already** in the saved position and size, without jumping: they are read from Rust before `WebviewWindowBuilder`, not afterwards from the UI. Maximized and full screen are restored.
 
-## Avviso sulla cartella dati
+## Notice about the data folder
 
-- Impostazioni › Generali mostra il percorso della cartella dati, con «Mostra nel Finder».
-- Se il percorso sta sotto `/tmp`, `/private/tmp` o `$TMPDIR`, una riga gialla in Impostazioni e un banner richiudibile al primo avvio di ogni apertura: «Cortex sta usando una cartella temporanea (`<percorso>`): progetti, chat e stato si perdono al riavvio del Mac.» Il banner non compare negli smoke (`CORTEX_SMOKE`).
+- Settings › General shows the path of the data folder, with «Show in Finder».
+- If the path is under `/tmp`, `/private/tmp` or `$TMPDIR`, a yellow line in Settings and a closable banner at the first start of every launch: «Cortex is using a temporary folder (`<path>`): projects, chats and state are lost when the Mac restarts.» The banner does not appear in the smokes (`CORTEX_SMOKE`).
 
 ## IPC
 
-- `load_state() -> AppStateFile`, dentro `BootInfo` per il primo disegno, in un solo giro.
-- `update_state(patch: AppStatePatch)`: accorpata lato Rust. La UI la chiama a ogni cambio di selezione, tab, chat, file o terminale. Niente polling.
-- La geometria della finestra la salva Rust con gli eventi della finestra (`Moved`, `Resized`, accorpati) e alla chiusura. La UI non la tocca.
-- Tipi in `ipc/types.ts` ed esempi in `ipc-samples/`, come da regole.
+- `load_state() -> AppStateFile`, inside `BootInfo` for the first draw, in a single round trip.
+- `update_state(patch: AppStatePatch)`: batched on the Rust side. The UI calls it at every change of selection, tab, chat, file or terminal. No polling.
+- Rust saves the window geometry with the window events (`Moved`, `Resized`, batched) and on close. The UI does not touch it.
+- Types in `ipc/types.ts` and examples in `ipc-samples/`, as the rules say.
 
-## Interfaccia
+## Interface
 
-- Nessun elemento nuovo, tranne l'interruttore «Riapri i terminali che erano vivi», la riga sulla cartella dati e il banner `/tmp`.
-- Cambiare progetto riporta il riquadro dove l'avevi lasciato **in quel progetto**, non sul tab dell'altro. Questo vale anche senza riavvio, ed è il cambiamento più visibile.
-- Etichette dal glossario di T9.
+- No new element, except the «Reopen the terminals that were live» switch, the line about the data folder and the `/tmp` banner.
+- Switching project brings the pane back where you left it **in that project**, not on the other's tab. This also holds without a restart, and it is the most visible change.
+- Labels from the T9 glossary.
 
-## Criteri di accettazione
+## Acceptance criteria
 
-1. **Giro completo, test Rust.** Lo stato con tutte le chiavi si scrive e si rilegge identico. Chiavi sconosciute ignorate. File illeggibile → backup e predefiniti. Percorsi assoluti o con `..` in `file` rifiutati.
-2. **Migrazione.** Senza `tauri-state.json` e con `lastLocation` impostato, la `location` iniziale è quel progetto. Dopo la prima scrittura c'è lo stato, e `tauri-settings.json` non è stato riscritto per questo.
-3. **Ripresa per progetto, vitest.** Progetto A su Terminale con il terminale T, progetto B su File con il file F. Passare da A a B e tornare riporta T e F. Lo stesso dopo un «riavvio» (nuovo store con lo stato salvato).
-4. **Ricadute.** Per ogni riga della tabella «se non c'è più», un test: nessuna finestra d'errore, si apre il livello giusto, al massimo una riga.
-5. **Nessun processo all'avvio.** Con due terminali in `liveTerminals` e l'interruttore spento: zero processi PTY dopo l'avvio e dopo l'apertura del progetto, e i due terminali sono «in pausa · riavvio». Con l'interruttore acceso e il tetto = 1: all'apertura del progetto parte un solo processo, quello con l'ultima attività più recente, e Claude con `--resume <id>` (argv del finto).
-6. **Finestra.** La geometria salvata si applica prima di mostrare la finestra (test della funzione che sceglie la geometria). Uno schermo che non c'è più → finestra centrata sul principale, dimensione ridotta allo schermo. Massimizzata → massimizzata.
-7. **Cartella temporanea.** Con `CORTEX_DATA_DIR=/tmp/...` la riga in Impostazioni c'è sempre. Il banner c'è fuori dagli smoke e manca con `CORTEX_SMOKE`.
-8. **Smoke `CORTEX_SMOKE=restore`**, due avvii con lo stesso `CORTEX_DATA_DIR` in `/tmp`.
-   - Il primo seleziona un progetto fixture, apre File su un file, apre un terminale `/bin/sh` e lo lascia vivo, sposta e ridimensiona la finestra, poi esce.
-   - Il secondo stampa `{"smoke":"ok","location":"project","pane":"files","file":true,"terminalsLive":0,"terminalsPaused":1,"windowRestored":true}` ed esce con 0.
-9. Gli smoke T0–T10b restano verdi. Verifica standard di `00-regole-comuni.md`.
+1. **Full round trip, Rust test.** The state with every key is written and read back identical. Unknown keys ignored. Unreadable file → backup and defaults. Absolute paths or paths with `..` in `file` refused.
+2. **Migration.** Without `tauri-state.json` and with `lastLocation` set, the initial `location` is that project. After the first write the state exists, and `tauri-settings.json` was not rewritten because of it.
+3. **Restore per project, vitest.** Project A on Terminal with terminal T, project B on Files with file F. Going from A to B and back brings back T and F. The same after a «restart» (new store with the saved state).
+4. **Fallbacks.** For every row of the «if it is gone» table, a test: no error dialog, the right level opens, at most one line.
+5. **No process at startup.** With two terminals in `liveTerminals` and the switch off: zero PTY processes after startup and after opening the project, and the two terminals are «paused · restart». With the switch on and limit = 1: on opening the project a single process starts, the one with the most recent activity, and Claude with `--resume <id>` (argv of the fake).
+6. **Window.** The saved geometry is applied before showing the window (test of the function that chooses the geometry). A screen that is gone → window centered on the main one, size reduced to the screen. Maximized → maximized.
+7. **Temporary folder.** With `CORTEX_DATA_DIR=/tmp/...` the line in Settings is always there. The banner is there outside the smokes and missing with `CORTEX_SMOKE`.
+8. **Smoke `CORTEX_SMOKE=restore`**, two starts with the same `CORTEX_DATA_DIR` in `/tmp`.
+   - The first selects a fixture project, opens Files on a file, opens a `/bin/sh` terminal and leaves it alive, moves and resizes the window, then exits.
+   - The second prints `{"smoke":"ok","location":"project","pane":"files","file":true,"terminalsLive":0,"terminalsPaused":1,"windowRestored":true}` and exits with 0.
+9. The T0–T10b smokes stay green. Standard verification of `00-regole-comuni.md`.
 
-## Rischi
+## Risks
 
-- **Troppe scritture**: ogni clic cambia lo stato. Le scritture si accorpano in Rust, e un test conta al massimo una scrittura per raffica di 50 cambi in 200 ms.
-- **Riferimenti scaduti** che aprono cose sbagliate. Ogni riferimento si verifica, e la tabella delle ricadute è il contratto.
-- **Finestra fuori schermo** con più monitor: si confronta con gli schermi attuali da Rust prima di mostrarla.
-- **Riaprire processi per sbaglio**: è il punto che non si negozia. I test lo misurano contando i processi, non leggendo il codice.
+- **Too many writes**: every click changes the state. Writes are batched in Rust, and a test counts at most one write per burst of 50 changes in 200 ms.
+- **Stale references** that open the wrong things. Every reference is checked, and the fallback table is the contract.
+- **Window off screen** with several monitors: compared with the current screens from Rust before showing it.
+- **Reopening processes by mistake**: this is the non-negotiable point. The tests measure it by counting processes, not by reading the code.
 
-## Release e processi
+## Release and processes
 
-Come T9 e T10a: non chiudere l'istanza Release di Francesco e non toccarne i processi. Se il bundle è in uso, costruisci in `src-tauri/target/release-t11/`.
+As in T9 and T10a: do not close Francesco's Release instance and do not touch its processes. If the bundle is in use, build in `src-tauri/target/release-t11/`.

@@ -1,50 +1,50 @@
-# T2: terminale e Sessioni
+# T2: terminal and Sessions
 
-*Spec di implementazione, rev. 1, 5/12/2026. Regole comuni: `00-regole-comuni.md`.*
+*Implementation spec, rev. 1, 5 Dec 2026. Common rules: `00-regole-comuni.md`.*
 
-## Obiettivo
+## Goal
 
-Terminale vero (shell di login e agenti) come **scheda accanto alla chat** (Chat · Terminale, *default, modificabile*) e **Sessioni** (worktree + agente + log + diff + Approva/Scarta), con gli stessi file dell'app Swift.
+A real terminal (login shell and agents) as a **tab next to the chat** (Chat · Terminal, *default, changeable*) and **Sessions** (worktree + agent + log + diff + Approve/Discard), with the same files as the Swift app.
 
-## Fuori scope
+## Out of scope
 
-Attenzioni persistenti da campanella/silenzio (qui si emette solo l'evento; la lista arriva in T3). Bot che lanciano Sessioni (T5). Libgit2.
+Persistent Attention from bell/silence (here only the event is emitted; the list comes in T3). Bots that start Sessions (T5). Libgit2.
 
-## Fonti da portare
+## Sources to port
 
-`TerminalSession.swift`, `TerminalStore.swift`, `TerminalCommandBuilder.swift`, `TerminalActivity.swift`, `AgentProvider.swift`, `AgentDetector.swift`, `AgentProcess.swift`, `ProcessGroup.swift`, `WorktreeSession.swift`, `WorktreeService.swift`, `Git.swift`, `SessionStore.swift`; test `TerminalCommandBuilderTests`, `TerminalStoreTests`, `WorktreeSessionTests`, `AgentProviderTests`, `AgentSessionTests`, `ByteRoundTripTests`. Renderer di Claude a schermo intero: spec bot §12.
+`TerminalSession.swift`, `TerminalStore.swift`, `TerminalCommandBuilder.swift`, `TerminalActivity.swift`, `AgentProvider.swift`, `AgentDetector.swift`, `AgentProcess.swift`, `ProcessGroup.swift`, `WorktreeSession.swift`, `WorktreeService.swift`, `Git.swift`, `SessionStore.swift`; tests `TerminalCommandBuilderTests`, `TerminalStoreTests`, `WorktreeSessionTests`, `AgentProviderTests`, `AgentSessionTests`, `ByteRoundTripTests`. Claude's full-screen renderer: bot spec §12.
 
-## Dati
+## Data
 
-`terminals/<projectID>.json` (senza scrollback), `terminal-settings.json`, `agents.json`, `sessions.json`, `logs/<sessionID>.log`: formati Swift.
+`terminals/<projectID>.json` (without scrollback), `terminal-settings.json`, `agents.json`, `sessions.json`, `logs/<sessionID>.log`: Swift formats.
 
 ## Rust
 
-- `pty/`: modulo nostro su `portable-pty` (non un plugin come unica dipendenza). Spawn in gruppo di processi, `TERM=xterm-256color`, `TERM_PROGRAM=Cortex`, dimensioni iniziali **prima** dell'avvio del programma, resize, UTF-8 senza tagli a metà carattere, chiusura gentile (SIGHUP → SIGTERM → SIGKILL).
-- Byte del PTY verso la UI su **Channel** (accorpati ~8 ms), input dalla UI via `invoke`.
-- `agents/`: registro (`agents.json`), rilevamento PATH della shell di login, rifiuto dei flag pericolosi come Swift.
-- `sessions/`: `git worktree add` su branch `cortex/<slug>`, agente nella worktree, log su Channel e su file, `git diff` strutturato, Approva = `merge --no-ff` nel branch di partenza, Scarta = rimozione worktree e branch, con gli stessi controlli di Swift (repo sporco, conflitti).
-- Lock: un terminale con un agente in modifica e una Sessione prendono il `WorkspaceEditLock` (proprietari `terminale <id>`, `sessione <id>`).
+- `pty/`: our own module on `portable-pty` (not a plugin as the only dependency). Spawn in a process group, `TERM=xterm-256color`, `TERM_PROGRAM=Cortex`, initial size **before** the program starts, resize, UTF-8 never cut in the middle of a character, gentle close (SIGHUP → SIGTERM → SIGKILL).
+- PTY bytes to the UI on a **Channel** (batched ~8 ms), input from the UI via `invoke`.
+- `agents/`: registry (`agents.json`), PATH detection through the login shell, dangerous flags refused as Swift does.
+- `sessions/`: `git worktree add` on branch `cortex/<slug>`, agent in the worktree, log on a Channel and to a file, structured `git diff`, Approve = `merge --no-ff` into the starting branch, Discard = removal of worktree and branch, with the same checks as Swift (dirty repo, conflicts).
+- Lock: a terminal with an editing agent and a Session take the `WorkspaceEditLock` (owners `terminale <id>`, `sessione <id>`).
 
-Comandi: `open_terminal(projectId, program, workspace, onData: Channel<Bytes>) -> TerminalId`, `write_terminal(id, data)`, `resize_terminal(id, cols, rows)`, `close_terminal(id)`, `reopen_terminal(id)` (agente con `--resume`), `list_terminals(projectId)`, `start_session(projectId, prompt, agentId, onLog: Channel) -> Session`, `list_sessions(projectId)`, `session_diff(sessionId) -> Diff`, `approve_session`, `discard_session`, `list_agents`, `detect_agents`. Eventi: `terminal-activity { id, kind: bell | silence8s | exited }`, `sessions-changed`, `lock-changed`.
+Commands: `open_terminal(projectId, program, workspace, onData: Channel<Bytes>) -> TerminalId`, `write_terminal(id, data)`, `resize_terminal(id, cols, rows)`, `close_terminal(id)`, `reopen_terminal(id)` (agent with `--resume`), `list_terminals(projectId)`, `start_session(projectId, prompt, agentId, onLog: Channel) -> Session`, `list_sessions(projectId)`, `session_diff(sessionId) -> Diff`, `approve_session`, `discard_session`, `list_agents`, `detect_agents`. Events: `terminal-activity { id, kind: bell | silence8s | exited }`, `sessions-changed`, `lock-changed`.
 
 ## Frontend
 
-- Scheda **Terminale** accanto a Chat nel riquadro; più terminali per progetto (elenco in barra 2 › Agenti). xterm.js 6, addon WebGL se regge, **fallback automatico al DOM** al primo errore o con l'interruttore in Impostazioni › Terminale. Niente trasparenza.
-- **⇧Invio = ESC+CR**. Riapri con `--resume`. Copia/incolla, ricerca, dimensione font dal tema.
-- Barra 2 › **Agenti**: In esecuzione, **Sessioni** (stato, branch), terminali aperti.
-- Riquadro **Sessione**: passi/log, **diff** a blocchi per file, **Approva** e **Scarta** chiari (conferma su Scarta).
-- Chat (T1): lo spazio di lavoro può ora essere una Sessione creata qui; l'avviso «unita/scartata» diventa reale.
+- **Terminal** tab next to Chat in the pane; several terminals per project (list in bar 2 › Agents). xterm.js 6, WebGL addon if it holds up, **automatic fallback to the DOM** at the first error or with the switch in Settings › Terminal. No transparency.
+- **⇧Enter = ESC+CR**. Reopen with `--resume`. Copy/paste, search, font size from the theme.
+- Bar 2 › **Agents**: Running, **Sessions** (state, branch), open terminals.
+- **Session** pane: steps/log, **diff** in blocks per file, clear **Approve** and **Discard** (confirmation on Discard).
+- Chat (T1): the workspace can now be a Session created here; the «merged/discarded» notice becomes real.
 
-## Criteri di accettazione
+## Acceptance criteria
 
-1. `cargo test`: costruzione dei comandi come `TerminalCommandBuilder` (casi dei test Swift), PTY con `/bin/sh` in `/tmp` (eco, resize, UTF-8 a 4 byte spezzato tra due letture, chiusura che non lascia figli), ciclo di vita, ⇧Invio → `\x1b\r`.
-2. `cargo test` su git in un repo fixture `/tmp`: crea Sessione, l'agente finto modifica un file, diff atteso, Approva unisce con merge `--no-ff`, Scarta rimuove worktree e branch; repo sporco e conflitto producono errori leggibili.
-3. File `terminals/`, `sessions.json`, `agents.json` scritti da Tauri si leggono con i decoder portati da Swift e viceversa (fixture).
-4. vitest: fallback WebGL → DOM simulato; ⇧Invio; elenco Sessioni e pulsanti.
-5. Smoke `CORTEX_SMOKE=terminal`: apre `/bin/sh` nel progetto fixture, scrive `echo cortex-ok`, legge l'output dal Channel, chiude; `CORTEX_SMOKE=session` con agente finto: crea, diffa, approva in un repo fixture.
-6. Verifica a mano (se il Mac è libero, sola finestra): WebGL o DOM, nessun ghosting evidente con l'output di un agente finto.
+1. `cargo test`: command building like `TerminalCommandBuilder` (cases from the Swift tests), PTY with `/bin/sh` in `/tmp` (echo, resize, a 4-byte UTF-8 character split across two reads, a close that leaves no children), life cycle, ⇧Enter → `\x1b\r`.
+2. `cargo test` on git in a fixture repo in `/tmp`: create a Session, the fake agent changes a file, expected diff, Approve merges with `--no-ff`, Discard removes worktree and branch; a dirty repo and a conflict produce readable errors.
+3. `terminals/`, `sessions.json`, `agents.json` files written by Tauri are read by the decoders ported from Swift and vice versa (fixtures).
+4. vitest: simulated WebGL → DOM fallback; ⇧Enter; Session list and buttons.
+5. Smoke `CORTEX_SMOKE=terminal`: opens `/bin/sh` in the fixture project, writes `echo cortex-ok`, reads the output from the Channel, closes; `CORTEX_SMOKE=session` with a fake agent: creates, diffs, approves in a fixture repo.
+6. Check by hand (if the Mac is free, only the window): WebGL or DOM, no visible ghosting with the output of a fake agent.
 
-## Rischi
+## Risks
 
-WebGL in WKWebView (xterm #5847); PTY e gruppi di processi; renderer di Claude a schermo intero (dimensioni all'avvio); merge con hook del repo.
+WebGL in WKWebView (xterm #5847); PTY and process groups; Claude's full-screen renderer (size at startup); merge with the repo's hooks.

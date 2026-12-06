@@ -1,135 +1,135 @@
-# Cortex Tauri: checklist di parità con l'app Swift (T8)
+# Cortex Tauri: parity checklist with the Swift app (T8)
 
-*6/12/2026, round T8. Fonte delle righe: `../docs/piano-tauri.md` §4. Parità = stesso comportamento
-osservabile, stessi file, stesse scorciatoie dove ha senso. Da firmare: Francesco, dopo le prove a mano
-(tutte con dati isolati in `/tmp`; con i suoi dati veri solo quando lo decide lui, dopo il passaggio).*
+*6 Dec 2026, round T8. Source of the rows: `../docs/piano-tauri.md` §4. Parity = same observable
+behavior, same files, same shortcuts where it makes sense. To be signed: Francesco, after the checks by
+hand (all with isolated data in `/tmp`; with his real data only when he decides so, after the switch).*
 
-Stato: **fatto** (c'è, con un test automatico) · **parziale** (c'è, ma un pezzo manca o si prova solo a
-mano) · **mancante**. I test Rust sono in `src-tauri/tests/<file>.rs` (nome della funzione), quelli
-dell'interfaccia in `src/test/<file>` (titolo del caso). «A mano» = prova da fare, non ancora fatta da
-me se non dove è detto.
+State: **done** (it is there, with an automatic test) · **partial** (it is there, but a piece is missing
+or it is checked only by hand) · **missing**. The Rust tests are in `src-tauri/tests/<file>.rs` (function
+name), the interface ones in `src/test/<file>` (title of the case; names as of T13b, when the tests were
+renamed to English). «By hand» = a check to do, not done by me yet unless said so.
 
-## Progetti
+## Projects
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Elenco da `projects.json` identico a Swift | fatto | `chat_format.rs` `projects_json_identico_a_swift`, `projects_json_scritto_da_tauri_ha_il_formato_swift`; `projects.rs` `legge_il_file_scritto_da_swift`; `t8_andata_ritorno.rs` (Swift → Tauri → Swift, `ProjectStore` vero) | — |
-| Aggiungi cartella | fatto | `chat.test.tsx` «+ aggiunge un progetto scelto con la finestra di sistema»; `t8_andata_ritorno.rs` (`projects::add`, poi letto da `ProjectStore` Swift) | — |
-| Tema per progetto | fatto | `chat.test.tsx` «il tema del progetto si cambia dalla barra 2»; `projects.rs` `ipc_usa_camel_case_themeid` | `sacredspace` è solo Tauri: Swift ripiega su `system` (piano §5.8) |
-| Cartella mancante | fatto | `shell.test.tsx` «mostra 3 progetti … segna quello mancante»; `smoke-t0.sh` (`missing:1`) | — |
-| File rotto → backup, mai sovrascritto | fatto | `projects.rs` `corrotto_scrivibile_va_in_backup`, `corrotto_in_sola_lettura_resta_dov_e` | — |
+| List from `projects.json` identical to Swift | done | `chat_format.rs` `projects_json_identico_a_swift`, `projects_json_written_by_tauri_has_the_swift_format`; `projects.rs` `reads_the_file_written_by_swift`; `t8_andata_ritorno.rs` (Swift → Tauri → Swift, the real `ProjectStore`) | — |
+| Add a folder | done | `chat.test.tsx` «+ adds a project chosen with the system dialog»; `t8_andata_ritorno.rs` (`projects::add`, then read by Swift's `ProjectStore`) | — |
+| Theme per project | done | `chat.test.tsx` «the project's theme is changed from sidebar 2»; `projects.rs` `ipc_uses_camel_case_themeid` | `sacredspace` is Tauri only: Swift falls back to `system` (plan §5.8) |
+| Missing folder | done | `shell.test.tsx` «shows 3 projects with initials in a square and marks the missing one»; `smoke-t0.sh` (`missing:1`) | — |
+| Broken file → backup, never overwritten | done | `projects.rs` `corrupt_writable_goes_to_backup`, `corrupt_read_only_stays_where_it_is` | — |
 
-## Knowledge (scheda File)
+## Knowledge (Files tab)
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Albero, filtro, cartelle vuote | fatto | `files.rs` `cartelle_vuote_si_ma_non_nascoste_ne_escluse`; `files.test.tsx` «albero, filtro, tastiera…», «il filtro tiene i file che combaciano…»; `smoke-t4.sh` | — |
-| Scanner in Rust fuori dal thread UI, 5.000 note al massimo | fatto | `files.rs` `segnala_il_troncamento_oltre_il_massimo_di_note`; `smoke-t4.sh` (2.004 note, task più lungo sul thread UI 4 ms) | — |
-| Metadati dai primi 16 KB, file > 2 MB saltati | fatto | `files.rs` `metadati_solo_dal_prefisso_e_niente_oltre_2_mb`, `binari_e_troppo_grandi_non_portano_testo` | — |
-| **Wikilink** (`[[Nota]]`: elenco sotto la nota, risolti, cliccabili) | **mancante** | — | Swift (`NoteParser.wikilinks`, `NoteDetailView`) li mostra e li apre; Tauri li ignora (T4: «niente grafo»). Da fare: parser + risoluzione per titolo/nome + elenco e clic in Lettura/Live |
-| Server MCP «in lista» | parziale | `agentic.rs` `progetto_ricco_conteggi_e_percorsi`, `prova_mcp_con_server_finto`, `la_scansione_non_avvia_i_server_mcp` | In Tauri stanno nella mappa Agenti (T6), non nell'elenco della Knowledge come in Swift; lo stato si vede solo dopo «Prova la connessione» |
+| Tree, filter, empty folders | done | `files.rs` `empty_folders_yes_but_not_hidden_or_excluded`; `files.test.tsx` «tree, filter, keyboard: Enter opens the note in CodeMirror», «the filter keeps the matching files (path, title, tag) and the folders containing them»; `smoke-t4.sh` | — |
+| Scanner in Rust off the UI thread, 5,000 notes at most | done | `files.rs` `reports_truncation_beyond_the_note_limit`; `smoke-t4.sh` (2,004 notes, longest task on the UI thread 4 ms) | — |
+| Metadata from the first 16 KB, files > 2 MB skipped | done | `files.rs` `metadata_only_from_the_prefix_and_nothing_beyond_2_mb`, `binary_and_too_big_carry_no_text` | — |
+| **Wikilinks** (`[[Note]]`: list under the note, resolved, clickable) | **missing** | — | Swift (`NoteParser.wikilinks`, `NoteDetailView`) shows and opens them; Tauri ignores them (T4: «no graph»). To do: parser + resolution by title/name + list and click in Read/Live |
+| MCP servers «in the list» | partial | `agentic.rs` `rich_project_counts_and_paths`, `mcp_probe_with_fake_server`, `scan_does_not_start_mcp_servers` | In Tauri they live in the Agents map (T6), not in the Knowledge list as in Swift; their state shows only after «Test the connection» |
 
 ## Editor
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Live / Sorgente / Lettura | fatto | `files.test.tsx` «Live, Sorgente e Lettura cambiano l'editor senza ricrearlo» | Live «abbastanza Obsidian», non identico allo styler Swift: **a mano** |
-| Autosave, ricarica da disco, conflitti | fatto | `files.rs` `una_modifica_esterna_fra_lettura_e_salvataggio_e_un_conflitto`, `un_touch_non_e_un_conflitto`, `modifica_scrive_una_volta_e_poi_piu_niente`; `files.test.tsx` «cambiato fuori con modifiche locali: banner di conflitto…» | — |
-| Rinomina che segue il file | fatto | `files.rs` `segue_lo_stesso_file_per_identita`, `una_nota_aperta_segue_lo_spostamento_di_una_cartella`; `files.test.tsx` «una nota rinominata fuori segue il nuovo percorso…» | — |
-| Newline / BOM / codifica | fatto | `files.rs` `bom_e_a_capo_si_conservano`, `legge_file_non_utf8`, `testo_non_rappresentabile_passa_a_utf8` | — |
-| Primo fotogramma < 100 ms anche a 2 MB | fatto | `smoke-t4.sh` (WebView, debug): 17–18 ms a 200 KB, 49–52 ms a 2 MB; bench `files-bench.test.ts`: montaggio 7–9 ms | misurato sul binario **di debug** (lo smoke dei file non esiste in Release); Release sarà uguale o meglio: **stima** |
+| Live / Source / Read | done | `files.test.tsx` «Live, Source and Reading switch the editor without recreating it» | Live is «Obsidian enough», not identical to the Swift styler: **by hand** |
+| Autosave, reload from disk, conflicts | done | `files.rs` `an_external_change_between_read_and_save_is_a_conflict`, `a_touch_is_not_a_conflict`, `edit_writes_once_and_then_nothing_more`; `files.test.tsx` «changed outside with local edits: conflict banner, Reload / Keep mine / copy» | — |
+| Rename that follows the file | done | `files.rs` `follows_the_same_file_by_identity`, `an_open_note_follows_a_folder_move`; `files.test.tsx` «a note renamed outside follows the new path, with the unsaved edits» | — |
+| Newline / BOM / encoding | done | `files.rs` `bom_and_line_endings_are_kept`, `reads_non_utf8_files`, `unrepresentable_text_switches_to_utf8` | — |
+| First frame < 100 ms even at 2 MB | done | `smoke-t4.sh` (WebView, debug): 17–18 ms at 200 KB, 49–52 ms at 2 MB; bench `files-bench.test.ts`: mount 7–9 ms | measured on the **debug** binary (the files smoke does not exist in Release); Release will be the same or better: **estimate** |
 
 ## Chat
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Tante chat per progetto, un file + indice | fatto | `chat_turns.rs` `tre_chat_con_turni_alternati_restano_separate`; `chat_format.rs` `le_chat_swift_si_leggono_e_si_riscrivono_identiche`, `l_indice_swift_si_legge_e_si_riscrive_identico`; `t8_andata_ritorno.rs` | — |
-| Migrazione dal file unico (pre-v11) | fatto | `chat_format.rs` `migrazione_dal_file_unico_senza_perdite_e_idempotente`; `t8_andata_ritorno.rs` (pre-v11 scritto da Swift, migrato da Tauri, riletto da `ConversationArchive` Swift) | — |
-| Ripresa `--session-id` / `--resume` | fatto | `chat_turns.rs` `session_id_poi_resume_anche_dopo_il_riavvio`; `smoke-t1.sh` | col CLI vero: **a mano** |
-| «Riparti con un riassunto» locale | fatto | `chat_turns.rs` `sessione_sparita_poi_riparti_con_un_riassunto`; `chat.test.tsx` «sessione sparita → Riparti con un riassunto» | — |
-| Spazio di lavoro, lock | fatto | `chat_turns.rs` `il_processo_gira_nella_cartella_mostrata`, `seconda_chat_in_modifica_gira_in_sola_lettura_e_lo_dice`, `il_lock_si_libera_su_fine_stop_crash_e_sigkill` | — |
-| Permessi Bash/MCP, riquadro Consenti/Rimanda | fatto (più stretti di Swift) | `permissions.rs` (25 test); `chat_turns.rs` `un_rifiuto_un_evento_poi_consenti_rilancia_con_la_regola`, `rimanda_chiude_il_riquadro_senza_rilanciare`; `chat.test.tsx` «un solo riquadro sotto il messaggio giusto…» | regole larghe salvate da Swift si scartano alla lettura (`regole_larghe_salvate_da_swift_si_scartano_alla_lettura`): voluto, ma è una differenza |
-| Timeout 120 s, Stop | fatto | `chat_turns.rs` `silenzio_produce_stalled_poi_attendi_e_stop`, `stop_entro_2_secondi_e_conserva_il_testo`; `chat.test.tsx` ««bloccato?» con Attendi e Stop» | — |
-| Diagnostica senza segreti | fatto | `chat_turns.rs` `ogni_errore_ha_tipo_e_suggerimento`; argomenti e stderr passati da `summary::redacted_*` | — |
-| `CORTEX_DATA_DIR` | fatto | `data_dir.rs` (21 test); tutti gli smoke | — |
-| Claude Code vero | **a mano** | — | mai lanciato nei round (regola): argomenti provati solo col finto. Prima prova vera con un progetto in `/tmp` |
+| Many chats per project, one file + index | done | `chat_turns.rs` `three_chats_with_alternating_turns_stay_separate`; `chat_format.rs` `swift_chats_are_read_and_rewritten_identical`, `swift_index_is_read_and_rewritten_identical`; `t8_andata_ritorno.rs` | — |
+| Migration from the single file (pre-v11) | done | `chat_format.rs` `migration_from_the_single_file_lossless_and_idempotent`; `t8_andata_ritorno.rs` (pre-v11 written by Swift, migrated by Tauri, read back by Swift's `ConversationArchive`) | — |
+| Resume `--session-id` / `--resume` | done | `chat_turns.rs` `session_id_then_resume_even_after_restart`; `smoke-t1.sh` | with the real CLI: **by hand** |
+| Local «Restart with a summary» | done | `chat_turns.rs` `gone_session_then_restart_with_a_summary`; `chat.test.tsx` «session gone → Restart with a summary» | — |
+| Workspace, lock | done | `chat_turns.rs` `process_runs_in_the_shown_folder`, `second_edit_chat_runs_read_only_and_says_so`, `lock_is_released_on_end_stop_crash_and_sigkill` | — |
+| Bash/MCP permissions, Allow/Later box | done (stricter than Swift) | `permissions.rs` (25 tests); `chat_turns.rs` `one_denial_one_event_then_allow_relaunches_with_the_rule`, `later_closes_the_pane_without_relaunching`; `chat.test.tsx` «a single box under the right message, with Allow and Not now» | broad rules saved by Swift are dropped on read (`broad_rules_saved_by_swift_are_dropped_on_read`): intended, but it is a difference |
+| 120 s timeout, Stop | done | `chat_turns.rs` `silence_produces_stalled_then_wait_and_stop`, `stop_within_2_seconds_and_keeps_the_text`; `chat.test.tsx` ««stuck?» with Wait and Stop» | — |
+| Diagnostics without secrets | done | `chat_turns.rs` `every_error_has_kind_and_hint`; arguments and stderr passed through `summary::redacted_*` | — |
+| `CORTEX_DATA_DIR` | done | `data_dir.rs` (21 tests); every smoke | — |
+| Real Claude Code | **by hand** | — | never started in the rounds (rule): arguments checked only with the fake. First real check with a project in `/tmp` |
 
-## Terminale
+## Terminal
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Shell di login e agenti | fatto | `terminal_command.rs` `shell_di_login_nella_cartella`, `claude_nuova_ripresa_e_continua`, `codex_e_qwen_tengono_solo_il_modello_locale`, `grok_e_gemini_partono_nudi`; `terminal_pty.rs` `pty_echo_e_uscita`; `smoke-t2.sh` | agenti veri: **a mano** |
-| ⇧Invio = ESC+CR | fatto | `terminal_pty.rs` `maiusc_invio_arriva_come_esc_cr` | — |
-| session-id / Riapri con `--resume` | fatto | `terminal_pty.rs` `riapri_dopo_il_riavvio_riprende_claude` | — |
-| Persistenza senza scrollback | fatto | `t2_format.rs` `lo_store_dei_terminali_riscrive_il_file_swift_identico`; `t8_andata_ritorno.rs` (terminale aperto da Tauri letto da Swift) | — |
-| Campanella / 8 s di silenzio → Attenzione | fatto | `terminal_pty.rs` `campanella_di_un_agente_crea_un_attenzione_e_tornare_la_risolve`; unit `silenzio_dopo_output_vuol_dire_attesa`; `smoke-t3.sh` | — |
-| Lock se è un agente | fatto | `terminal_pty.rs` `agente_prende_il_lock_e_lo_rilascia_all_uscita` | — |
-| WebGL o DOM senza ghosting | parziale | `terminal.test.tsx` (ripiego al DOM) | ghosting con l'output di un agente vero: **a mano** (criterio 6 di T2, mai fatto) |
+| Login shell and agents | done | `terminal_command.rs` `login_shell_in_the_folder`, `claude_new_resume_and_continue`, `codex_and_qwen_keep_only_the_local_model`, `grok_and_gemini_start_bare`; `terminal_pty.rs` `pty_echo_and_exit`; `smoke-t2.sh` | real agents: **by hand** |
+| ⇧Enter = ESC+CR | done | `terminal_pty.rs` `shift_enter_arrives_as_esc_cr` | — |
+| session-id / Reopen with `--resume` | done | `terminal_pty.rs` `reopen_after_restart_resumes_claude` | — |
+| Persistence without scrollback | done | `t2_format.rs` `terminal_store_rewrites_the_swift_file_identical`; `t8_andata_ritorno.rs` (terminal opened by Tauri read by Swift) | — |
+| Bell / 8 s of silence → Attention | done | `terminal_pty.rs` `agent_bell_creates_an_attention_and_coming_back_resolves_it`; unit `silence_after_output_means_waiting`; `smoke-t3.sh` | — |
+| Lock if it is an agent | done | `terminal_pty.rs` `agent_takes_the_lock_and_releases_it_on_exit` | — |
+| WebGL or DOM without ghosting | partial | `terminal.test.tsx` (fallback to the DOM) | ghosting with the output of a real agent: **by hand** (T2 criterion 6, never done) |
 
-## Sessioni
+## Sessions
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| `cortex/<slug>`, worktree, agente, log, diff | fatto | `sessions_git.rs` `crea_diff_e_approva_con_merge_no_ff`, `log_riagganciato_a_meta_senza_buchi_ne_doppioni`; `smoke-t2.sh` | — |
-| Approva (`merge --no-ff`) / Scarta | fatto | `sessions_git.rs` `crea_diff_e_approva…`, `scarta_toglie_worktree_e_branch_anche_con_modifiche`, `conflitto_annullato_e_nulla_cambia` | — |
-| Stesso `sessions.json` | fatto | `t2_format.rs` `sessioni_swift_lette_e_riscritte_identiche`, `sessioni_v1_senza_turni_e_agenti_interrotti_al_riavvio`; `t8_andata_ritorno.rs` (in corso → interrotta, riletta da Swift) | — |
-| Codex / Qwen / Grok / Gemini | parziale | `terminal_command.rs` (comandi); `sessions_git.rs` con agente finto | con gli agenti veri: **a mano** |
+| `cortex/<slug>`, worktree, agent, log, diff | done | `sessions_git.rs` `create_diff_and_approve_with_merge_no_ff`, `log_reattached_midway_without_gaps_or_duplicates`; `smoke-t2.sh` | — |
+| Approve (`merge --no-ff`) / Discard | done | `sessions_git.rs` `create_diff_and_approve_with_merge_no_ff`, `discard_removes_worktree_and_branch_even_with_changes`, `conflict_aborted_and_nothing_changes` | — |
+| Same `sessions.json` | done | `t2_format.rs` `swift_sessions_read_and_rewritten_identical`, `v1_sessions_without_turns_and_agents_interrupted_on_restart`; `t8_andata_ritorno.rs` (running → interrupted, read back by Swift) | — |
+| Codex / Qwen / Grok / Gemini | partial | `terminal_command.rs` (commands); `sessions_git.rs` with a fake agent | with the real agents: **by hand** |
 
-## Attenzioni
+## Attention
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Elenco (terminali, chat, Sessioni) | fatto (più di Swift: file `attentions.json`) | `attentions.rs` (10 test); `attention.test.tsx`; `smoke-t3.sh` | Swift non legge `attentions.json`: le Attenzioni create in Tauri non si vedono in Swift (e viceversa le sue restano in memoria) |
+| List (terminals, chats, Sessions) | done (more than Swift: an `attentions.json` file) | `attentions.rs` (10 tests); `attention.test.tsx`; `smoke-t3.sh` | Swift does not read `attentions.json`: the Attention items created in Tauri do not show in Swift (and Swift's stay in memory) |
 
-## Impostazioni
+## Settings
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Tema | fatto | `shell.test.tsx` «le Impostazioni cambiano il tema subito»; `themes.rs` | — |
-| Agenti (`agents.json`) | fatto | `t2_format.rs` `agenti_swift_letti_e_riscritti_identici`, `agenti_legacy_migrati_e_file_rotto_messo_da_parte`; `t8_andata_ritorno.rs` | — |
-| Chat (modo predefinito, timeout) in `agents.json` | fatto | `attentions.rs` `impostazioni_chat_in_agents_json_senza_toccare_il_resto` | archiviazione automatica (giorni) solo Tauri (`tauri-settings.json`) |
-| Terminale (`terminal-settings.json`) | fatto | `t2_format.rs` `impostazioni_del_terminale_come_swift`; `t8_andata_ritorno.rs` (cambiata da Tauri, letta da Swift) | — |
-| Permessi predefiniti (`chat-permissions.json`) | fatto | `chat_format.rs` `chat_permissions_identico_a_swift`; `t8_andata_ritorno.rs` (`ChatPermissionDefaults` Swift vero nei due sensi) | — |
-| **Dati › Scrivi sui dati reali** (T8) | fatto | `passaggio.rs` (7 test sul marcatore, 3 sulla verifica); `passaggio.test.tsx` (6 casi); `smoke-t8.sh` | spento; si accende solo con `scripts/passaggio-dati.sh --esegui --abilita` |
+| Theme | done | `shell.test.tsx` «Settings change the theme at once»; `themes.rs` | — |
+| Agents (`agents.json`) | done | `t2_format.rs` `swift_agents_read_and_rewritten_identical`, `legacy_agents_migrated_and_broken_file_set_aside`; `t8_andata_ritorno.rs` | — |
+| Chat (default mode, timeout) in `agents.json` | done | `attentions.rs` `chat_settings_in_agents_json_without_touching_the_rest` | automatic archiving (days) is Tauri only (`tauri-settings.json`) |
+| Terminal (`terminal-settings.json`) | done | `t2_format.rs` `terminal_settings_like_swift`; `t8_andata_ritorno.rs` (changed by Tauri, read by Swift) | — |
+| Default permissions (`chat-permissions.json`) | done | `chat_format.rs` `chat_permissions_identico_a_swift`; `t8_andata_ritorno.rs` (the real Swift `ChatPermissionDefaults` both ways) | — |
+| **Data › Write to the real data** (T8) | done | `passaggio.rs` (7 tests on the marker, 3 on the check); `passaggio.test.tsx` (6 cases); `smoke-t8.sh` | off; it turns on only with `scripts/passaggio-dati.sh --esegui --abilita` |
 
-## Agenti
+## Agents
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Rilevamento dal PATH della shell di login | parziale | usato da tutti i test con `fixed_search_path` | la shell di login vera (`login_shell_path`) non ha un test automatico: **a mano** (Impostazioni › Agenti › Rileva di nuovo, con HOME finto) |
-| Modelli locali (Codex, Qwen) | fatto | `terminal_command.rs` `codex_e_qwen_tengono_solo_il_modello_locale` | — |
-| Flag pericolosi rifiutati | fatto | `terminal_command.rs` `nessun_programma_salta_i_permessi`; unit `nessun_default_salta_i_permessi`; `sessions_git.rs` `un_flag_nel_prompt_non_e_un_argomento_pericoloso` | — |
+| Detection from the login shell's PATH | partial | used by every test with `fixed_search_path` | the real login shell (`login_shell_path`) has no automatic test: **by hand** (Settings › Agents › Detect again, with a fake HOME) |
+| Local models (Codex, Qwen) | done | `terminal_command.rs` `codex_and_qwen_keep_only_the_local_model` | — |
+| Dangerous flags refused | done | `terminal_command.rs` `no_program_skips_permissions`; unit `no_default_skips_permissions`; `sessions_git.rs` `a_flag_in_the_prompt_is_not_a_dangerous_argument` | — |
 
-## Temi
+## Themes
 
-| Cosa | Stato | Prova | Gap |
+| What | State | Proof | Gap |
 |---|---|---|---|
-| Token JSON, system + TeamSystem, chiaro/scuro, `Themes/` | fatto | `themes.rs` `tema_valido_con_ripieghi_di_sistema`, `temi_non_validi_con_i_messaggi_di_swift`, `import_valido_si_installa_e_si_elenca_non_valido_no`; `theme.test.ts` | aspetto fianco a fianco con Swift: **a mano** |
+| JSON tokens, system + TeamSystem, light/dark, `Themes/` | done | `themes.rs` `valid_theme_with_system_fallbacks`, `invalid_themes_with_swift_messages`, `valid_import_is_installed_and_listed_invalid_not`; `theme.test.ts` | look side by side with Swift: **by hand** |
 
-## Stub che restano stub
+## Stubs that stay stubs
 
-| Cosa | Stato | Note |
+| What | State | Notes |
 |---|---|---|
-| Server MCP «veri» dentro Cortex | come Swift | in Tauri c'è il server `cortex_*` dei bot (T5), solo per i loro turni |
-| Titolare delle Attenzioni oltre ai terminali | superato | Tauri le ha per chat, Sessioni, bot, pipeline (T3–T7) |
+| «Real» MCP servers inside Cortex | as in Swift | Tauri has the bots' `cortex_*` server (T5), only for their turns |
+| Attention owner beyond terminals | surpassed | Tauri has them for chats, Sessions, bots, pipelines (T3–T7) |
 
-## Dati e passaggio (T8)
+## Data and switch (T8)
 
-| Cosa | Stato | Prova |
+| What | State | Proof |
 |---|---|---|
-| Andata e ritorno Swift ↔ Tauri (chat, indice, pre-v11, progetti, terminali, Sessioni, permessi, agenti, impostazioni) | fatto | `t8_andata_ritorno.rs`; `smoke-t8.sh` punto 8: `genera-t8.swift` (store Swift veri) scrive, Tauri legge (stesso riassunto) e lavora, Swift rilegge **e riscrive ogni file identico byte per byte** |
-| Verifica di una cartella dati in sola lettura | fatto | `passaggio.rs` `verifica_trova_rotti_piu_recenti_legacy_e_link_senza_toccare_nulla`, `verifica_permessi_e_chat_dei_bot_con_le_regole_dell_app`, `verifica_della_cartella_swift_pulita_e_del_cli` |
-| Backup, verifica, marcatore, spegnimento, ripristino (anche fallito a metà) | fatto | `smoke-t8.sh` punti 1–7 (solo `/tmp`) |
-| Due app sugli stessi dati | fatto (lato Tauri) | `instance.rs`, `data_dir.rs`, `chat_turns.rs` `app_swift_aperta_prima_di_una_scrittura_blocca_e_lo_dice`. Swift non scrive `.instance.lock`: Tauri la vede solo da `ps` |
+| Round trip Swift ↔ Tauri (chats, index, pre-v11, projects, terminals, Sessions, permissions, agents, settings) | done | `t8_andata_ritorno.rs`; `smoke-t8.sh` point 8: `genera-t8.swift` (real Swift stores) writes, Tauri reads (same summary) and works, Swift reads back **and rewrites every file identical byte for byte** |
+| Read-only check of a data folder | done | `passaggio.rs` `check_finds_broken_newer_legacy_and_links_without_touching_anything`, `check_permissions_and_bot_chats_with_the_app_rules`, `check_of_the_clean_swift_folder_and_the_cli` |
+| Backup, check, marker, switching off, restore (also failed halfway) | done | `smoke-t8.sh` points 1–7 (`/tmp` only) |
+| Two apps on the same data | done (Tauri side) | `instance.rs`, `data_dir.rs`, `chat_turns.rs` `swift_app_open_before_a_write_blocks_and_says_so`. Swift does not write `.instance.lock`: Tauri sees it only through `ps` |
 
-## Prove a mano da fare (Francesco)
+## Checks by hand to do (Francesco)
 
-1. Chat con il **Claude vero** su un progetto in `/tmp` (README › Provare la chat a mano, senza
-   `CORTEX_CLAUDE_BIN`): ripresa, rifiuto di un permesso, Stop.
-2. Terminale con Claude/Codex veri: ghosting WebGL, ⇧Invio, Riapri.
-3. Sessione con un agente vero, Approva e Scarta.
-4. Impostazioni › Agenti › Rileva di nuovo (PATH della shell di login).
-5. Live di una nota vera (copiata in `/tmp`) accanto a Swift.
-6. Il passaggio (`README` › Passaggio ai dati veri) prima in prova, poi solo se tutto torna.
+1. Chat with the **real Claude** on a project in `/tmp` (README › Try the chat by hand, without
+   `CORTEX_CLAUDE_BIN`): resume, a denied permission, Stop.
+2. Terminal with the real Claude/Codex: WebGL ghosting, ⇧Enter, Reopen.
+3. Session with a real agent, Approve and Discard.
+4. Settings › Agents › Detect again (login shell's PATH).
+5. Live view of a real note (copied to `/tmp`) next to Swift.
+6. The switch (`README` › Switching to the real data) first as a dry run, then only if everything adds up.
 
-Firma: ______________________ data: __________
+Signature: ______________________ date: __________

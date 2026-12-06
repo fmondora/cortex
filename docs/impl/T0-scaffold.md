@@ -1,27 +1,27 @@
-# T0: scaffold Tauri 2, cartella dati, temi, guscio a due barre
+# T0: Tauri 2 scaffold, data folder, themes, two-bar shell
 
-*Spec di implementazione, rev. 1, 5/12/2026. Regole comuni: `00-regole-comuni.md`.*
+*Implementation spec, rev. 1, 5 Dec 2026. Common rules: `00-regole-comuni.md`.*
 
-## Obiettivo
+## Goal
 
-Un'app Tauri 2 che parte, trova la cartella dati giusta senza mai rovinare quella reale, legge `projects.json` dell'app Swift, mostra il **guscio a due barre** (piano §5.1) con i progetti veri della cartella scelta, e applica i **quattro temi** (Chiaro, Scuro, TeamSystem, SacredSpace) con i loro template. È la base su cui T1 mette le chat.
+A Tauri 2 app that starts, finds the right data folder without ever damaging the real one, reads the Swift app's `projects.json`, shows the **two-bar shell** (plan §5.1) with the real projects of the chosen folder, and applies the **four themes** (Light, Dark, TeamSystem, SacredSpace) with their templates. It is the base on which T1 puts the chats.
 
-## Fuori scope
+## Out of scope
 
-Chat (T1), terminale e Sessioni (T2), Attenzioni vere (T3), albero dei file ed editor (T4), bot (T5), mappa agenti (T6), pipeline (T7). Aggiungere o modificare progetti (T1). Spike PTY: spostato in T2. Firma e installazione (T8).
+Chat (T1), terminal and Sessions (T2), real Attention (T3), file tree and editor (T4), bots (T5), agent map (T6), pipelines (T7). Adding or changing projects (T1). PTY spike: moved to T2. Signing and installation (T8).
 
-## Struttura dei file
+## File layout
 
 ```
 tauri/
   package.json  vite.config.ts  tsconfig.json  index.html  README.md
-  ipc-samples/            # esempi JSON dei tipi IPC, letti dai test Rust e TS
+  ipc-samples/            # JSON examples of the IPC types, read by the Rust and TS tests
   src/
     main.tsx  App.tsx
-    ipc/{types.ts, client.ts}        # wrapper tipizzati di invoke
-    state/store.ts                   # Zustand: boot info, selezione, barra 2, tema
+    ipc/{types.ts, client.ts}        # typed invoke wrappers
+    state/store.ts                   # Zustand: boot info, selection, bar 2, theme
     shell/{Rail.tsx, Sidebar2.tsx, MainPane.tsx, ReadOnlyBanner.tsx, Settings.tsx, ThemePicker.tsx}
-    themes/{theme.ts, themes.css, ThemeProvider.tsx, assets…}   # dal prototipo
+    themes/{theme.ts, themes.css, ThemeProvider.tsx, assets…}   # from the prototype
     test/…                           # vitest
   src-tauri/
     Cargo.toml  tauri.conf.json  build.rs  capabilities/default.json
@@ -30,10 +30,10 @@ tauri/
     tests/fixtures/…
 ```
 
-- `tauri.conf.json`: `productName` **«Cortex Tauri»**, `identifier` **`dev.mondora.cortex.tauri`** (default, modificabile), finestra 1280×820 min 900×600, titolo «Cortex», CSP stretta (niente sorgenti remote), nessun plugin oltre a quelli usati.
-- Asset dei temi copiati da `prototype-ux/src/themes/` (token, font woff2 con le licenze OFL, loghi, favicon). Nessun file preso fuori dal repo.
+- `tauri.conf.json`: `productName` **«Cortex Tauri»**, `identifier` **`dev.mondora.cortex.tauri`** (default, changeable), window 1280×820 min 900×600, title «Cortex», strict CSP (no remote sources), no plugin beyond the ones used.
+- Theme assets copied from `prototype-ux/src/themes/` (tokens, woff2 fonts with their OFL licenses, logos, favicon). No file taken from outside the repo.
 
-## Rust: moduli e comandi
+## Rust: modules and commands
 
 **`data_dir.rs`**
 
@@ -42,65 +42,65 @@ pub struct DataDirInfo { path: PathBuf, isolated: bool, writable: bool, readonly
 pub enum ReadonlyReason { RealDataProtected, OtherInstance { app: String, pid: u32 }, SwiftAppRunning, NotWritable }
 ```
 
-- `isolated` = `CORTEX_DATA_DIR` impostata (con `~` espanso, percorso normalizzato).
-- Senza `CORTEX_DATA_DIR`: `$HOME/Library/Application Support/Cortex`, `writable = false` con `RealDataProtected`, salvo `CORTEX_WRITE_REAL_DATA=1`.
-- In ogni caso `writable = false` se l'app Swift è in esecuzione (osservando i processi: eseguibile che termina in `Cortex.app/Contents/MacOS/Cortex`, sola lettura, nessun segnale) **e** la cartella è quella reale, o se un'altra istanza Tauri tiene il lock.
-- Se la cartella isolata non esiste, si crea (solo se isolata).
+- `isolated` = `CORTEX_DATA_DIR` set (with `~` expanded, path normalized).
+- Without `CORTEX_DATA_DIR`: `$HOME/Library/Application Support/Cortex`, `writable = false` with `RealDataProtected`, unless `CORTEX_WRITE_REAL_DATA=1`.
+- In any case `writable = false` if the Swift app is running (by observing the processes: an executable ending in `Cortex.app/Contents/MacOS/Cortex`, read-only, no signal) **and** the folder is the real one, or if another Tauri instance holds the lock.
+- If the isolated folder does not exist, it is created (only if isolated).
 
-**`instance.rs`**: file `<data>/.instance.lock` `{ "app": "tauri", "pid": 123, "startedAt": "…" }`. Si crea solo se `writable`. Se c'è e il pid è vivo (`kill(pid, 0)`), la nuova istanza va in sola lettura con `OtherInstance`. Se il pid è morto, il file si sostituisce. Si rimuove all'uscita (anche su chiusura finestra).
+**`instance.rs`**: file `<data>/.instance.lock` `{ "app": "tauri", "pid": 123, "startedAt": "…" }`. Created only if `writable`. If it exists and the pid is alive (`kill(pid, 0)`), the new instance goes read-only with `OtherInstance`. If the pid is dead, the file is replaced. Removed on exit (window close included).
 
-**`projects.rs`**: porta `Cortex/Models/Project.swift` e `Cortex/Stores/ProjectStore.swift` (leggere la forma esatta della radice del JSON). `Project { id, name, root_path, date_added, theme_id: Option<String> }` + `missing: bool` calcolato (cartella che non esiste). File illeggibile: avviso nel risultato; lo sposta in backup **solo se** `writable` (come Swift), altrimenti lo lascia dov'è.
+**`projects.rs`**: ports `Cortex/Models/Project.swift` and `Cortex/Stores/ProjectStore.swift` (read the exact shape of the JSON root). `Project { id, name, root_path, date_added, theme_id: Option<String> }` + computed `missing: bool` (folder that does not exist). Unreadable file: a warning in the result; moved to a backup **only if** `writable` (as Swift does), otherwise left where it is.
 
-**`settings.rs`**: file nuovo, solo Tauri, `<data>/tauri-settings.json`:
+**`settings.rs`**: new file, Tauri only, `<data>/tauri-settings.json`:
 
 ```json
 { "version": 1, "themeId": "system", "variant": "auto", "sidebar2Collapsed": false, "lastLocation": null }
 ```
 
-Se non `writable`, le modifiche restano in memoria per la sessione e la UI lo dice una volta.
+If not `writable`, changes stay in memory for the session and the UI says so once.
 
-**`themes.rs`**: temi incorporati `system` (Chiaro/Scuro/come il sistema), `teamsystem`, `sacredspace`, più l'elenco dei JSON in `<data>/Themes/` (solo id e nome in T0, mostrati come «personalizzato, arriva in T3»).
+**`themes.rs`**: built-in themes `system` (Light/Dark/as the system), `teamsystem`, `sacredspace`, plus the list of JSON files in `<data>/Themes/` (only id and name in T0, shown as «custom, coming in T3»).
 
-**`smoke.rs`**: con `CORTEX_SMOKE=1` la finestra parte nascosta (`visible: false`), il frontend chiama `smoke_report` dopo il primo render, Rust stampa **una riga JSON** su stdout ed esce con codice 0 (o 1 se il frontend non risponde entro 15 s).
+**`smoke.rs`**: with `CORTEX_SMOKE=1` the window starts hidden (`visible: false`), the frontend calls `smoke_report` after the first render, Rust prints **one JSON line** on stdout and exits with code 0 (or 1 if the frontend does not answer within 15 s).
 
-**Comandi `invoke`**
+**`invoke` commands**
 
-| Comando | Firma | Note |
+| Command | Signature | Notes |
 |---|---|---|
-| `boot_info` | `() -> BootInfo { appVersion, dataDir: DataDirInfo, projects: ProjectsLoad, settings: AppSettings, themes: Vec<ThemeMeta> }` | un solo giro all'avvio |
+| `boot_info` | `() -> BootInfo { appVersion, dataDir: DataDirInfo, projects: ProjectsLoad, settings: AppSettings, themes: Vec<ThemeMeta> }` | a single round trip at startup |
 | `list_projects` | `() -> ProjectsLoad { projects: Vec<Project>, warning: Option<String> }` | |
-| `set_settings` | `(patch: AppSettingsPatch) -> AppSettings` | `CortexError::ReadOnly` se non scrivibile (la UI tiene il valore in memoria) |
-| `smoke_report` | `(report: SmokeReport)` | solo con `CORTEX_SMOKE` |
+| `set_settings` | `(patch: AppSettingsPatch) -> AppSettings` | `CortexError::ReadOnly` if not writable (the UI keeps the value in memory) |
+| `smoke_report` | `(report: SmokeReport)` | only with `CORTEX_SMOKE` |
 
-Nessun evento in T0 (il watcher su `projects.json` arriva in T1).
+No events in T0 (the watcher on `projects.json` comes in T1).
 
 ## Frontend
 
-- **Barra 1** (≈76 px): Attenzioni (0, vuota), In corso (0), **Progetti** (iniziali in un quadrato, nome al passaggio, segno «cartella mancante»), **Bot** (icone rotonde; in T0 sezione vuota con una riga discreta «I bot arrivano più avanti»), Impostazioni in fondo.
-- **Barra 2** contestuale al progetto: schede **File · Agenti · Chat** con stati vuoti onesti («arriva in T1/T2/T4»), riga **Tema** in fondo (sola lettura in T0, mostra il tema del progetto o «Come l'app»). **⌘B** la chiude e la riapre (stato salvato in `tauri-settings.json` se scrivibile).
-- **Riquadro**: nome e percorso del progetto, stato «cartella mancante» se serve. Senza progetti: stato vuoto arioso.
-- **Banner sola lettura** in cima quando `writable = false`, con il motivo in italiano (es. «Dati reali protetti: questa è un'anteprima di Cortex Tauri. Per provare usa CORTEX_DATA_DIR.»; «Cortex (Swift) è aperto: sola lettura»).
-- **Impostazioni**: selettore di tema con **schede di anteprima dal vivo** per i quattro temi e la variante (Auto/Chiara/Scura; per SacredSpace Carta/Inversa). Si applica subito a tutta l'interfaccia.
-- **Temi**: variabili CSS per tema (colori, font, raggi, spazi, misura di lettura, logo in barra 1, accento), risoluzione progetto → app → `system`; id sconosciuto → `system`. Riprendere `prototype-ux/src/themes/` (themes.css, theme.ts, ThemeUI) ripulito.
-- Riapre l'ultimo progetto selezionato (`lastLocation`).
+- **Bar 1** (≈76 px): Attention (0, empty), Running (0), **Projects** (initials in a square, name on hover, «missing folder» mark), **Bots** (round icons; in T0 an empty section with a discreet line «Bots come later»), Settings at the bottom.
+- **Bar 2**, contextual to the project: tabs **Files · Agents · Chat** with honest empty states («coming in T1/T2/T4»), a **Theme** row at the bottom (read-only in T0, shows the project's theme or «Same as the app»). **⌘B** closes and reopens it (state saved in `tauri-settings.json` if writable).
+- **Pane**: name and path of the project, «missing folder» state when needed. Without projects: an airy empty state.
+- **Read-only banner** at the top when `writable = false`, with the reason in Italian (English since T13a), e.g. «Real data protected: this is a preview of Cortex Tauri. To try it, use CORTEX_DATA_DIR.»; «Cortex (Swift) is open: read-only».
+- **Settings**: theme picker with **live preview cards** for the four themes and the variant (Auto/Light/Dark; for SacredSpace Paper/Inverse). Applied immediately to the whole interface.
+- **Themes**: CSS variables per theme (colors, fonts, radii, spacing, reading measure, logo in bar 1, accent), resolution project → app → `system`; unknown id → `system`. Take `prototype-ux/src/themes/` (themes.css, theme.ts, ThemeUI), cleaned up.
+- Reopens the last selected project (`lastLocation`).
 
-## Criteri di accettazione
+## Acceptance criteria
 
-1. Verifica standard (00) tutta verde, incluso `npm run tauri build -- --debug --no-bundle`.
-2. `cargo test` copre: risoluzione cartella (con e senza `CORTEX_DATA_DIR`, `~`, `$HOME` finto), matrice `writable` (isolata; reale protetta; reale con `CORTEX_WRITE_REAL_DATA=1`; altra istanza viva; pid morto), lock di istanza (crea, rifiuta, sostituisce, rimuove), `projects.json` (fixture scritta come Swift con e senza `themeID`, cartella mancante, file corrotto: avviso, e spostato in backup solo se scrivibile), impostazioni (giro andata/ritorno; rifiuto in sola lettura).
-3. vitest copre: risoluzione del tema (progetto > app > system, id sconosciuto), ⌘B, barra 1 con 3 progetti (iniziali quadrate, mancante segnato), banner con i vari motivi.
-4. **Smoke isolato**: fixture `/tmp/cortex-tauri-t0/projects.json` con 3 progetti (cartelle in `/tmp/cortex-tauri-t0/progetti/…`, una mancante):
+1. Standard verification (00) all green, `npm run tauri build -- --debug --no-bundle` included.
+2. `cargo test` covers: folder resolution (with and without `CORTEX_DATA_DIR`, `~`, fake `$HOME`), the `writable` matrix (isolated; real protected; real with `CORTEX_WRITE_REAL_DATA=1`; other instance alive; dead pid), the instance lock (create, refuse, replace, remove), `projects.json` (fixture written as Swift does with and without `themeID`, missing folder, corrupt file: warning, and moved to a backup only if writable), settings (round trip; refusal when read-only).
+3. vitest covers: theme resolution (project > app > system, unknown id), ⌘B, bar 1 with 3 projects (square initials, missing one marked), banner with the various reasons.
+4. **Isolated smoke**: fixture `/tmp/cortex-tauri-t0/projects.json` with 3 projects (folders in `/tmp/cortex-tauri-t0/progetti/…`, one missing):
 
    ```sh
    CORTEX_DATA_DIR=/tmp/cortex-tauri-t0 CORTEX_SMOKE=1 src-tauri/target/debug/cortex-tauri
    ```
 
-   stampa una riga come `{"smoke":"ok","isolated":true,"writable":true,"projects":3,"missing":1,"theme":"system","rendered":true}` ed esce 0 in meno di 15 s; `.instance.lock` è stato creato e rimosso.
-5. **Smoke protetto** (finta Application Support, mai la vera): `HOME=/tmp/cortex-tauri-t0-home`, nessun `CORTEX_DATA_DIR`, fixture in `/tmp/cortex-tauri-t0-home/Library/Application Support/Cortex/projects.json`: il rapporto dice `"writable":false,"readonlyReason":"realDataProtected"` e **nessun file** cambia o nasce in quella cartella (confronto dell'elenco e degli mtime prima e dopo).
-6. Il bundle JS di T0 sta sotto i 300 kB gzip (valore indicativo; se lo supera, il resoconto spiega perché).
+   prints a line like `{"smoke":"ok","isolated":true,"writable":true,"projects":3,"missing":1,"theme":"system","rendered":true}` and exits 0 in less than 15 s; `.instance.lock` was created and removed.
+5. **Protected smoke** (fake Application Support, never the real one): `HOME=/tmp/cortex-tauri-t0-home`, no `CORTEX_DATA_DIR`, fixture in `/tmp/cortex-tauri-t0-home/Library/Application Support/Cortex/projects.json`: the report says `"writable":false,"readonlyReason":"realDataProtected"` and **no file** changes or appears in that folder (comparison of the listing and the mtimes before and after).
+6. The T0 JS bundle stays under 300 kB gzip (indicative value; if it goes over, the report explains why).
 
-## Rischi
+## Risks
 
-- WKWebView con finestra nascosta potrebbe non far partire il JS: in quel caso finestra minuscola fuori schermo, documentato.
-- Rilevare l'app Swift via processi è un'euristica: va solo a favore della prudenza (più sola lettura, mai meno).
-- Download di crate e pacchetti npm alla prima build (rete necessaria sul Mac, nessun `sudo`).
+- WKWebView with a hidden window might not start the JS: in that case a tiny off-screen window, documented.
+- Detecting the Swift app through processes is a heuristic: it only errs on the side of caution (more read-only, never less).
+- Crates and npm packages are downloaded at the first build (network needed on the Mac, no `sudo`).

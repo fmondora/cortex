@@ -1,120 +1,120 @@
-# T1: progetti e chat di progetto stabili
+# T1: projects and stable project chats
 
-*Spec di implementazione, rev. 1, 5/12/2026. Regole comuni: `00-regole-comuni.md`. Priorità: **le chat vengono prima dei bot** (spec bot rev. 2, §5).*
+*Implementation spec, rev. 1, 5 Dec 2026. Common rules: `00-regole-comuni.md`. Priority: **chats come before bots** (bot spec rev. 2, §5).*
 
-## Obiettivo
+## Goal
 
-Portare in Tauri le chat di progetto del round 11 Swift, **affidabili in ogni caso** e con l'interazione di Claude Desktop (piano §5.2). Stessi file su disco dell'app Swift, così si passa dall'una all'altra.
+Bring the project chats of Swift round 11 to Tauri, **reliable in every case** and with the interaction of Claude Desktop (plan §5.2). Same files on disk as the Swift app, so one can switch between the two.
 
-## Fuori scope
+## Out of scope
 
-Terminale e Sessioni (T2: in T1 lo spazio di lavoro può essere una Sessione **già esistente** in `sessions.json`, solo letta). Attenzioni persistenti (T3). Albero dei file, @file, apertura affiancata (T4). Bot (T5). Altri CLI oltre Claude per le chat (restano come oggi: solo Claude).
+Terminal and Sessions (T2: in T1 the workspace can be an **already existing** Session in `sessions.json`, only read). Persistent Attention (T3). File tree, @file, side-by-side opening (T4). Bots (T5). CLIs other than Claude for chats (they stay as today: Claude only).
 
-## Fonti da portare (leggere, non modificare)
+## Sources to port (read, do not modify)
 
-`Cortex/Models/Conversation.swift`, `Cortex/Stores/ConversationArchive.swift`, `Cortex/Stores/ConversationStore.swift`, `Cortex/Services/ClaudeChatRunner.swift`, `Cortex/Services/ClaudeStreamParser.swift`, `Cortex/Services/ChatContextSummary.swift`, `Cortex/Models/ChatPermissions.swift`, `Cortex/Stores/ChatPermissionStore.swift` (se c'è), `WorkspaceEditLock` (cercarlo), `Cortex/Services/ProcessGroup.swift`, `Cortex/Models/WorktreeSession.swift`, `Cortex/Stores/ProjectStore.swift`. Test come specifica del comportamento: `CortexTests/ChatStabilityTests.swift`, `ConversationStoreTests.swift`, `ClaudeStreamParserTests.swift`, `ClaudeStreamFixture.swift`, `ClaudeFailureSamples.swift`, `ChatPermissions*Tests.swift`, `WorkspaceEditLockTests.swift`, `ProjectStoreTests.swift`.
+`Cortex/Models/Conversation.swift`, `Cortex/Stores/ConversationArchive.swift`, `Cortex/Stores/ConversationStore.swift`, `Cortex/Services/ClaudeChatRunner.swift`, `Cortex/Services/ClaudeStreamParser.swift`, `Cortex/Services/ChatContextSummary.swift`, `Cortex/Models/ChatPermissions.swift`, `Cortex/Stores/ChatPermissionStore.swift` (if it exists), `WorkspaceEditLock` (look for it), `Cortex/Services/ProcessGroup.swift`, `Cortex/Models/WorktreeSession.swift`, `Cortex/Stores/ProjectStore.swift`. Tests as the specification of the behavior: `CortexTests/ChatStabilityTests.swift`, `ConversationStoreTests.swift`, `ClaudeStreamParserTests.swift`, `ClaudeStreamFixture.swift`, `ClaudeFailureSamples.swift`, `ChatPermissions*Tests.swift`, `WorkspaceEditLockTests.swift`, `ProjectStoreTests.swift`.
 
-## Dati (identici a Swift)
+## Data (identical to Swift)
 
 ```
 <data>/projects.json
 <data>/chat-permissions.json
 <data>/conversations/<projectID>/index.json      {version, projectID, chats: [ChatSummary]}
 <data>/conversations/<projectID>/<chatID>.json   {version, conversation}
-<data>/conversations/<projectID>.json            # formato vecchio: migrazione una volta, backup <projectID>.pre-v11-<stamp>.bak.json
-<data>/sessions.json                             # solo lettura in T1
+<data>/conversations/<projectID>.json            # old format: migrated once, backup <projectID>.pre-v11-<stamp>.bak.json
+<data>/sessions.json                             # read-only in T1
 ```
 
-Stesse versioni (`chatVersion`, `indexVersion`), stesse date (la chat con `.iso8601`, l'indice con frazioni di secondo come `indexEncoder`), stesso ordine delle chiavi, stessi backup per file corrotti o di versione più recente, ricostruzione dell'indice dai file se manca o è rotto. Se il testo in streaming è parziale, si salva al massimo ogni 2 s; all'avvio un messaggio `streaming` diventa `interrupted`.
+Same versions (`chatVersion`, `indexVersion`), same dates (the chat with `.iso8601`, the index with fractional seconds like `indexEncoder`), same key order, same backups for corrupt files or files of a newer version, the index rebuilt from the files if missing or broken. While text is streaming, it is saved at most every 2 s; at startup a `streaming` message becomes `interrupted`.
 
-## Rust: moduli
+## Rust: modules
 
 ```
 src-tauri/src/
-  projects.rs           # + add/remove/rename/set_theme, watcher su projects.json (notify, con debounce)
-  chat/archive.rs       # file per chat, indice, migrazione, backup
+  projects.rs           # + add/remove/rename/set_theme, watcher on projects.json (notify, debounced)
+  chat/archive.rs       # file per chat, index, migration, backups
   chat/model.rs         # Conversation, Message, Tool, Failure, ChatMode, ChatWorkspace, ChatPermissions
-  chat/runner.rs        # costruzione argomenti, spawn in gruppo di processi, cwd, timeout, stop
-  chat/stream.rs        # parser stream-json (porta di ClaudeStreamParser), eventi di dominio
-  chat/summary.rs       # riassunto locale per «Riparti con un riassunto» e «Duplica»
-  chat/permissions.rs   # chat-permissions.json, regole Bash e mcp__server(__tool)
-  lock.rs               # WorkspaceEditLock per percorso canonico, proprietario visibile, rilascio garantito (Drop)
-  sessions.rs           # lettura di sessions.json (per lo spazio di lavoro)
+  chat/runner.rs        # argument building, spawn in a process group, cwd, timeout, stop
+  chat/stream.rs        # stream-json parser (port of ClaudeStreamParser), domain events
+  chat/summary.rs       # local summary for «Restart with a summary» and «Duplicate»
+  chat/permissions.rs   # chat-permissions.json, Bash and mcp__server(__tool) rules
+  lock.rs               # WorkspaceEditLock per canonical path, visible owner, guaranteed release (Drop)
+  sessions.rs           # reading sessions.json (for the workspace)
 ```
 
-- Eseguibile: `CORTEX_CLAUDE_BIN` se impostata, altrimenti `claude` cercato nel PATH della shell di login (come `AgentDetector`, senza stampare l'ambiente).
-- Argomenti **come `ClaudeChatRunner`**: `-p`, `--output-format stream-json --verbose --include-partial-messages`, `--session-id <uuid>` al primo turno e `--resume <uuid>` dopo, `--permission-mode` dalla modalità (Lettura `default`, Plan `plan`, Modifica `acceptEdits`), `--tools`/`--allowedTools`/`--disallowedTools` come Swift, `--setting-sources`, `--model` se impostato, regole MCP come round 9. Prompt via stdin o argomento come Swift.
-- Processo nel **suo gruppo**; Stop = SIGTERM al gruppo, SIGKILL dopo 1,5 s; il testo arrivato resta.
-- **Timeout di inattività** 120 s (un solo timer riarmato a ogni evento): il turno passa a «bloccato?» con Stop o Attendi.
-- Lock: in Modifica la chat prende il lock della cartella di lavoro; se è occupato, il turno gira in **sola lettura** e lo dice. Rilascio garantito su fine, Stop, crash, SIGKILL. Proprietario: `chat <id>` (in futuro `terminale`, `sessione`, `bot`).
+- Executable: `CORTEX_CLAUDE_BIN` if set, otherwise `claude` looked up in the login shell's PATH (like `AgentDetector`, without printing the environment).
+- Arguments **like `ClaudeChatRunner`**: `-p`, `--output-format stream-json --verbose --include-partial-messages`, `--session-id <uuid>` on the first turn and `--resume <uuid>` after, `--permission-mode` from the mode (Read `default`, Plan `plan`, Edit `acceptEdits`), `--tools`/`--allowedTools`/`--disallowedTools` as Swift does, `--setting-sources`, `--model` if set, MCP rules as in round 9. Prompt via stdin or argument as Swift does.
+- Process in **its own group**; Stop = SIGTERM to the group, SIGKILL after 1.5 s; the text that arrived stays.
+- **Inactivity timeout** 120 s (a single timer re-armed at every event): the turn goes to «stuck?» with Stop or Wait.
+- Lock: in Edit the chat takes the lock of the working folder; if it is taken, the turn runs **read-only** and says so. Release guaranteed on end, Stop, crash, SIGKILL. Owner: `chat <id>` (in the future `terminale`, `sessione`, `bot`).
 
-## Comandi `invoke`
+## `invoke` commands
 
-| Comando | Firma |
+| Command | Signature |
 |---|---|
-| `add_project` | `(path: String) -> Project` (finestra di scelta cartella: `tauri-plugin-dialog`) |
+| `add_project` | `(path: String) -> Project` (folder picker: `tauri-plugin-dialog`) |
 | `remove_project` / `rename_project` / `set_project_theme` | `(id, …) -> Project` / `()` |
 | `list_chats` | `(projectId) -> ChatIndex { chats: Vec<ChatSummary>, warnings: Vec<String> }` |
 | `load_chat` | `(projectId, chatId) -> Conversation` |
 | `create_chat` | `(projectId, opts: { mode?, workspace? }) -> ChatSummary` |
 | `rename_chat` / `archive_chat` / `unarchive_chat` | `(projectId, chatId, …) -> ChatSummary` |
-| `duplicate_chat` | `(projectId, chatId) -> ChatSummary` (nuovo id di sessione + riassunto) |
-| `set_chat_mode` / `set_chat_workspace` | `(projectId, chatId, …) -> ChatSummary` (cambio di workspace solo su conferma, nessun cambio automatico) |
+| `duplicate_chat` | `(projectId, chatId) -> ChatSummary` (new session id + summary) |
+| `set_chat_mode` / `set_chat_workspace` | `(projectId, chatId, …) -> ChatSummary` (workspace change only on confirmation, no automatic change) |
 | `send_message` | `(projectId, chatId, text, onEvent: Channel<ChatEvent>) -> TurnId` |
 | `stop_turn` | `(chatId)` |
-| `allow_denied` | `(projectId, chatId, rule: PermissionRule, scope: Chat \| Project)` → aggiunge la regola e rilancia il turno |
-| `restart_with_summary` | `(projectId, chatId)` → nuova sessione Claude con il riassunto locale |
+| `allow_denied` | `(projectId, chatId, rule: PermissionRule, scope: Chat \| Project)` → adds the rule and reruns the turn |
+| `restart_with_summary` | `(projectId, chatId)` → new Claude session with the local summary |
 | `lock_status` | `(path) -> Option<LockOwner>` |
 
-`ChatEvent` (sul Channel, in ordine): `TurnStarted { turnId, readOnlyBecauseLocked }`, `TextDelta { messageId, text }`, `ToolStarted { tool }`, `ToolFinished { tool }`, `PermissionDenied { denial }`, `Stalled`, `Failed { failure }`, `Finished { status }`.
+`ChatEvent` (on the Channel, in order): `TurnStarted { turnId, readOnlyBecauseLocked }`, `TextDelta { messageId, text }`, `ToolStarted { tool }`, `ToolFinished { tool }`, `PermissionDenied { denial }`, `Stalled`, `Failed { failure }`, `Finished { status }`.
 
-Eventi: `projects-changed`, `chats-changed { projectId }`, `lock-changed { path, owner }`.
+Events: `projects-changed`, `chats-changed { projectId }`, `lock-changed { path, owner }`.
 
 ## Frontend
 
-- **Barra 2 › Chat**: **+ Nuova chat** (un clic), 3–5 chat recenti per ultima attività, **Archiviate** richiudibile (archiviazione automatica dopo 4 giorni di inattività, *default, modificabile*), menu Rinomina / Archivia / Duplica, pallino se sta rispondendo. Aprire un progetto riapre la sua ultima chat. Titolo dal primo messaggio.
-- **Riquadro chat** (piano §5.2): compositore che cresce (fino a ~40% dell'altezza), **Invio invia, ⇧Invio va a capo**, composizione IME rispettata (niente invio durante la composizione), messaggio dell'utente **subito** visibile, Stop sempre attivo durante un turno.
-- **Streaming senza salti**: i blocchi già chiusi di un messaggio sono in cache e non si rianalizzano; si aggiorna solo la coda; aggiornamenti accorpati per fotogramma (`requestAnimationFrame`). Lista lunga virtualizzata (`@tanstack/react-virtual`) se oltre ~200 messaggi.
-- **Strumenti** del turno in una riga chiusa «▸ N strumenti usati», apribile.
-- **Scroll ancorato in alto**: segue il fondo solo se eri già in fondo; altrimenti compare «↓ nuovi messaggi».
-- **Rifiuti**: riquadro una sola volta sotto il messaggio giusto, **Consenti** (per questa chat / per il progetto) e **Rimanda**.
-- **Errori leggibili** con azione: CLI assente, login scaduto, rete giù, processo morto, JSON malformato, sessione Claude sparita («Riparti con un riassunto»), «bloccato?» dopo 120 s.
-- **Piè discreto**: «cartella: <progetto o Sessione> · <modalità> ▾», con il proprietario del lock se la chat è in sola lettura per lock. Avviso (senza cambio automatico) se la Sessione dello spazio di lavoro è stata unita o scartata.
-- **Barra 1 / progetti**: aggiungi progetto (+ in fondo alla sezione Progetti), rimuovi, rinomina, tema per progetto (riga Tema in barra 2 ora modificabile).
-- Tutto ciò che scrive rispetta `writable` di T0: in sola lettura la chat si può **leggere** ma non inviare, e lo dice.
+- **Bar 2 › Chat**: **+ New chat** (one click), 3–5 recent chats by last activity, a collapsible **Archived** (automatic archiving after 4 days of inactivity, *default, changeable*), menu Rename / Archive / Duplicate, a dot while it is answering. Opening a project reopens its last chat. Title from the first message.
+- **Chat pane** (plan §5.2): a composer that grows (up to ~40% of the height), **Enter sends, ⇧Enter starts a new line**, IME composition respected (no sending during composition), the user's message visible **immediately**, Stop always active during a turn.
+- **Streaming without jumps**: the already closed blocks of a message are cached and not parsed again; only the tail updates; updates batched per frame (`requestAnimationFrame`). Long list virtualized (`@tanstack/react-virtual`) beyond ~200 messages.
+- **Tools** of the turn in one closed row «▸ N tools used», expandable.
+- **Scroll anchored at the top**: follows the bottom only if you were already at the bottom; otherwise «↓ new messages» appears.
+- **Denials**: one box, once, under the right message, **Allow** (for this chat / for the project) and **Later**.
+- **Readable errors** with an action: CLI missing, login expired, network down, process dead, malformed JSON, Claude session gone («Restart with a summary»), «stuck?» after 120 s.
+- **Discreet footer**: «folder: <project or Session> · <mode> ▾», with the lock owner if the chat is read-only because of a lock. A notice (without automatic change) if the workspace's Session was merged or discarded.
+- **Bar 1 / projects**: add project (+ at the bottom of the Projects section), remove, rename, theme per project (Theme row in bar 2 now editable).
+- Everything that writes respects T0's `writable`: when read-only the chat can be **read** but not sent, and it says so.
 
-## CLI finto per i test
+## Fake CLI for the tests
 
-`tauri/src-tauri/tests/fixtures/fake-claude` (script eseguibile, solo `sh`): legge `FAKE_CLAUDE_SCENARIO` e scrive su stdout righe stream-json prese dai campioni dei test Swift. Scenari minimi: `ok`, `tools`, `denial`, `session_missing`, `silence` (non scrive niente), `crash` (esce 1 a metà), `malformed`, `login_expired`, `slow` (un delta ogni 50 ms per 20 KB). Registra argv e cwd in `FAKE_CLAUDE_LOG` per verificare `--session-id`/`--resume`, modalità, strumenti e cartella. Il caso «CLI assente» usa un percorso inesistente.
+`tauri/src-tauri/tests/fixtures/fake-claude` (executable script, `sh` only): reads `FAKE_CLAUDE_SCENARIO` and writes on stdout stream-json lines taken from the samples of the Swift tests. Minimum scenarios: `ok`, `tools`, `denial`, `session_missing`, `silence` (writes nothing), `crash` (exits 1 halfway), `malformed`, `login_expired`, `slow` (one delta every 50 ms for 20 KB). Records argv and cwd in `FAKE_CLAUDE_LOG` to check `--session-id`/`--resume`, mode, tools and folder. The «CLI missing» case uses a path that does not exist.
 
-## Criteri di accettazione (= spec bot §5, come test)
+## Acceptance criteria (= bot spec §5, as tests)
 
-Rust (`cargo test`, CLI finto, fixture in una tempdir sotto `/tmp`):
+Rust (`cargo test`, fake CLI, fixtures in a tempdir under `/tmp`):
 
-1. **Chat multiple**: 3 chat nello stesso progetto, turni alternati: storie e id di sessione separati, nessuna risposta nella chat sbagliata.
-2. **Persistenza**: chiusura durante uno streaming (processo finto ucciso) e riapertura: chat, titoli e storie intatte, messaggio `interrupted`; file corrotto → backup e le altre chat restano; indice mancante o rotto → ricostruito; migrazione dal file unico con backup `pre-v11`, nessun messaggio perso, idempotente.
-3. **Compatibilità con Swift**: fixture scritte nel formato Swift (anche prese dai test Swift) si leggono; i file scritti da Tauri hanno le stesse chiavi, lo stesso ordine e lo stesso formato delle date (confronto con un file atteso).
-4. **Ripresa**: primo turno `--session-id`, turni dopo `--resume` con lo stesso id, anche dopo un «riavvio» (nuova istanza dello store); `session_missing` → errore con «Riparti con un riassunto», che parte con una nuova sessione e il riassunto.
-5. **Spazio di lavoro**: il processo gira nella cartella mostrata (cwd registrata dal finto); una Sessione unita/scartata produce l'avviso e nessun cambio senza conferma.
-6. **Permessi e rifiuti**: un rifiuto produce un solo evento sotto il messaggio giusto; `allow_denied` aggiunge la regola e il turno rilanciato la contiene negli argomenti; le regole di progetto valgono per le chat nuove, non cambiano quelle esistenti.
-7. **Lock**: due chat in Modifica sulla stessa cartella: la seconda è in sola lettura e lo dice; il lock si libera su fine, Stop, `crash` e SIGKILL del finto.
-8. **Errori**: ogni scenario d'errore produce un `Failed` con tipo e suggerimento; `silence` produce `Stalled` dopo il timeout (nei test un timeout ridotto via configurazione); Stop termina entro 2 s e conserva il testo.
-9. **Concorrenza**: 3 chat in streaming insieme (`slow`) finiscono tutte, eventi ordinati per chat.
+1. **Multiple chats**: 3 chats in the same project, alternating turns: separate histories and session ids, no answer in the wrong chat.
+2. **Persistence**: closing during a stream (fake process killed) and reopening: chats, titles and histories intact, message `interrupted`; corrupt file → backup and the other chats stay; missing or broken index → rebuilt; migration from the single file with a `pre-v11` backup, no message lost, idempotent.
+3. **Swift compatibility**: fixtures written in the Swift format (also taken from the Swift tests) are read; the files Tauri writes have the same keys, the same order and the same date format (comparison with an expected file).
+4. **Resume**: first turn `--session-id`, later turns `--resume` with the same id, also after a «restart» (new instance of the store); `session_missing` → error with «Restart with a summary», which starts a new session with the summary.
+5. **Workspace**: the process runs in the folder shown (cwd recorded by the fake); a merged/discarded Session produces the notice and no change without confirmation.
+6. **Permissions and denials**: a denial produces a single event under the right message; `allow_denied` adds the rule and the rerun turn has it in its arguments; project rules apply to new chats, they do not change existing ones.
+7. **Lock**: two chats in Edit on the same folder: the second is read-only and says so; the lock is released on end, Stop, `crash` and SIGKILL of the fake.
+8. **Errors**: every error scenario produces a `Failed` with a kind and a hint; `silence` produces `Stalled` after the timeout (in the tests a shorter timeout via configuration); Stop ends within 2 s and keeps the text.
+9. **Concurrency**: 3 chats streaming together (`slow`) all finish, events ordered per chat.
 
 Frontend (vitest):
 
-10. Invio / ⇧Invio / composizione IME; compositore che cresce; messaggio utente subito visibile.
-11. Scroll: segue il fondo solo se in fondo; «↓ nuovi messaggi» altrimenti.
-12. Strumenti raggruppati; riquadro rifiuto unico con Consenti/Rimanda.
-13. **Bench streaming**: messaggio da 20 KB in 400 delta: lavoro medio per aggiornamento **< 2 ms** e massimo < 8 ms nel render della coda (misurato con `performance.now` in vitest), nessuna rianalisi dei blocchi già chiusi (contatore di chiamate al parser).
+10. Enter / ⇧Enter / IME composition; composer that grows; user message visible immediately.
+11. Scroll: follows the bottom only if at the bottom; «↓ new messages» otherwise.
+12. Tools grouped; a single denial box with Allow/Later.
+13. **Streaming bench**: a 20 KB message in 400 deltas: average work per update **< 2 ms** and maximum < 8 ms in the render of the tail (measured with `performance.now` in vitest), no re-parsing of already closed blocks (counter of calls to the parser).
 
-Smoke dal vivo:
+Live smoke:
 
-14. `CORTEX_DATA_DIR=/tmp/cortex-tauri-t1 CORTEX_CLAUDE_BIN=<fake> FAKE_CLAUDE_SCENARIO=tools CORTEX_SMOKE=chat src-tauri/target/debug/cortex-tauri`: il frontend crea una chat nel progetto fixture, invia «ciao», aspetta `Finished`, ricarica la chat dal disco e stampa `{"smoke":"ok","chatFile":true,"messages":2,"tools":N,"resumeNext":true}`; uscita 0 entro 30 s. Il codice smoke esiste solo in build di debug.
+14. `CORTEX_DATA_DIR=/tmp/cortex-tauri-t1 CORTEX_CLAUDE_BIN=<fake> FAKE_CLAUDE_SCENARIO=tools CORTEX_SMOKE=chat src-tauri/target/debug/cortex-tauri`: the frontend creates a chat in the fixture project, sends «ciao» (“hello”), waits for `Finished`, reloads the chat from disk and prints `{"smoke":"ok","chatFile":true,"messages":2,"tools":N,"resumeNext":true}`; exit 0 within 30 s. The smoke code exists only in debug builds.
 
-## Rischi
+## Risks
 
-- Differenze sottili nel formato delle date o dei UUID tra Swift e serde: coperte dal criterio 3.
-- `--include-partial-messages` e formati stream-json cambiano tra versioni del CLI: il parser ignora i tipi sconosciuti, come Swift.
-- Shell di login per trovare `claude`: lenta o rumorosa; va fatta una volta, in background, con timeout.
-- Più chat in streaming: un Channel per turno, nessun lock globale tenuto durante l'I/O.
+- Subtle differences in the format of dates or UUIDs between Swift and serde: covered by criterion 3.
+- `--include-partial-messages` and stream-json formats change between CLI versions: the parser ignores unknown types, as Swift does.
+- Login shell to find `claude`: slow or noisy; done once, in the background, with a timeout.
+- Several chats streaming: one Channel per turn, no global lock held during I/O.

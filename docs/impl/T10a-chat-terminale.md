@@ -1,180 +1,182 @@
-# T10a: la chat che diventa terminale, un limite ai processi agente, la cartella occupata
+# T10a: the chat that becomes a terminal, a limit on agent processes, the busy folder
 
-*Spec di implementazione, rev. 1, 6/12/2026. Regole comuni: `00-regole-comuni.md`. Seguito: `T10b-terminale-tema.md` (colori e messaggi tuoi), che usa il file `--settings` e il passo zero di questa spec. Richiesta di Francesco: «perché una chat non può essere anche terminale?», «per non avere 1000 processi claude attivi», «se ci sono due processi nello stesso repo sono su worktree diversi?».*
+*Implementation spec, rev. 1, 6 Dec 2026. Common rules: `00-regole-comuni.md`. Follow-up: `T10b-terminale-tema.md` (colors and your messages), which uses the `--settings` file and the step zero of this spec. Francesco's requests: «perché una chat non può essere anche terminale?» (“why can't a chat also be a terminal?”), «per non avere 1000 processi claude attivi» (“so as not to have 1000 claude processes running”), «se ci sono due processi nello stesso repo sono su worktree diversi?» (“if there are two processes in the same repo, are they on different worktrees?”).*
 
-## Obiettivo
+*The UI was Italian at the time; the labels below are given in English (see `tauri/UI.md`, glossary).*
 
-1. **Una chat è una sessione di Claude, con due viste.** La stessa conversazione si apre come Chat (resa da Cortex) o come Terminale (la TUI di Claude Code nel PTY). Si passa da una vista all'altra senza perdere il filo, perché sotto c'è lo stesso session-id.
-2. **Un limite ai processi agente vivi.** Un agente fermo da troppo tempo va in pausa da solo, e oltre una soglia non se ne aprono altri senza mettere in pausa il più fermo. In pausa vuol dire che il processo è chiuso e il record resta: «Riapri» riprende con `--resume`.
-3. **Due agenti nello stesso repo lavorano su worktree diversi, salvo scelta esplicita.** Se la cartella è occupata, la prima proposta è una nuova Sessione.
+## Goal
 
-## Stato di partenza (accertato sul codice di T9)
+1. **A chat is a Claude session, with two views.** The same conversation opens as Chat (rendered by Cortex) or as Terminal (Claude Code's TUI in the PTY). You switch from one view to the other without losing the thread, because underneath there is the same session-id.
+2. **A limit on live agent processes.** An agent idle for too long pauses by itself, and beyond a threshold no more are opened without pausing the most idle one. Paused means the process is closed and the record stays: «Reopen» resumes with `--resume`.
+3. **Two agents in the same repo work on different worktrees, unless explicitly chosen.** If the folder is busy, the first proposal is a new Session.
 
-- Chat: `Conversation.claude_session_id` + `session_started` (`chat/model.rs`). Ogni turno è un `claude -p` che **esce alla fine del turno** (`chat/runner.rs`): una chat ferma non tiene processi vivi.
-- Terminale: `TerminalRecord.claude_session_id` + `claude_session_used`, `ClaudeLaunch::{New, Resume, ContinueLatest}` (`terminal/model.rs`). `interactive_arguments` passa `--session-id` / `--resume` / `--continue` (`terminal/command.rs`). I terminali Claude nuovi nascono già con un uuid minuscolo (`terminal/store.rs`).
-- Un terminale agente **resta vivo finché non lo si chiude** o finché l'agente non esce. Non c'è nessuna chiusura per inattività: il silenzio di 8 s (`PtyEvent::Silence`) serve solo alle Attenzioni.
-- Quindi i processi da limitare sono i **terminali agente**, non le chat.
+## Starting state (established on the T9 code)
 
-## Fuori scope
+- Chat: `Conversation.claude_session_id` + `session_started` (`chat/model.rs`). Every turn is a `claude -p` that **exits at the end of the turn** (`chat/runner.rs`): an idle chat keeps no live process.
+- Terminal: `TerminalRecord.claude_session_id` + `claude_session_used`, `ClaudeLaunch::{New, Resume, ContinueLatest}` (`terminal/model.rs`). `interactive_arguments` passes `--session-id` / `--resume` / `--continue` (`terminal/command.rs`). New Claude terminals are born with a lowercase uuid already (`terminal/store.rs`).
+- An agent terminal **stays alive until it is closed** or until the agent exits. There is no close for inactivity: the 8 s silence (`PtyEvent::Silence`) only serves Attention.
+- So the processes to limit are the **agent terminals**, not the chats.
 
-- Leggere i transcript di Claude Code (`~/.claude/projects/…/<id>.jsonl`). Il divieto di `00-regole-comuni.md` e di T9 resta valido, e il formato è dichiarato interno (vedi «Testo dei turni nel terminale»).
-- Codex, Qwen, Grok e Gemini come chat: il runner della chat è solo Claude. I loro terminali rientrano però nel limite della parte 2.
-- Chat dei bot (i bot hanno già «Bot contemporanei» con la coda).
-- Chat e terminale vivi **insieme** sulla stessa sessione.
-- Shell semplici come chat.
-- Colori del terminale, tema di Claude, segni sui messaggi tuoi: sono in T10b.
+## Out of scope
 
-## 0. Passo zero (prima del resto, risultato nel README di `tauri/`)
+- Reading Claude Code's transcripts (`~/.claude/projects/…/<id>.jsonl`). The ban of `00-regole-comuni.md` and T9 stays, and the format is declared internal (see «Text of the turns in the terminal»).
+- Codex, Qwen, Grok and Gemini as chats: the chat runner is Claude only. Their terminals do fall under the limit of part 2.
+- Bot chats (bots already have «Concurrent bots» with the queue).
+- Chat and terminal alive **together** on the same session.
+- Plain shells as chats.
+- Terminal colors, Claude's theme, marks on your messages: they are in T10b.
 
-Si verifica con la documentazione e con un giro a mano del CLI vero, fatto da Francesco o col Mac libero, con `HOME` e `CLAUDE_CONFIG_DIR` di prova in `/tmp`. Vale anche per T10b.
+## 0. Step zero (before the rest, result in the README of `tauri/`)
 
-1. `--settings` con un blocco `hooks`, in modalità interattiva.
-2. Gli hook dell'utente restano attivi: si sommano a quelli di `--settings` invece di essere sostituiti.
-3. `--resume <id>` interattivo riprende una sessione nata con `-p`.
-4. `--resume <id>` funziona lanciato da un'altra cartella (worktree) rispetto a quella in cui la sessione è nata.
-5. (per T10b) `--settings` con `"theme": "light-ansi"` / `"dark-ansi"`.
-6. (per T10b) Un tema personalizzato di Claude può ridefinire lo sfondo o il colore del messaggio utente, e si può caricare senza scrivere in `~/.claude` (plugin con `--plugin-dir` o altro).
+Checked with the documentation and with a run by hand of the real CLI, done by Francesco or with the Mac free, with test `HOME` and `CLAUDE_CONFIG_DIR` in `/tmp`. It holds for T10b too.
 
-Ogni punto che non regge ha un ripiego scritto: segnaposto senza testo (1, 2), pausa a silenzio (1, 2), «Riparti con un riassunto» (4), palette senza tema di Claude (5), decorazioni di xterm (6).
+1. `--settings` with a `hooks` block, in interactive mode.
+2. The user's hooks stay active: they add up with the ones of `--settings` instead of being replaced.
+3. Interactive `--resume <id>` resumes a session born with `-p`.
+4. `--resume <id>` works when started from a folder (worktree) other than the one the session was born in.
+5. (for T10b) `--settings` with `"theme": "light-ansi"` / `"dark-ansi"`.
+6. (for T10b) A custom Claude theme can redefine the background or the color of the user message, and can be loaded without writing in `~/.claude` (plugin with `--plugin-dir` or other).
 
-## 1. Chat ⇄ Terminale
+Every point that does not hold has a written fallback: placeholder without text (1, 2), pause on silence (1, 2), «Restart with a summary» (4), palette without Claude's theme (5), xterm decorations (6).
 
-### Modello
+## 1. Chat ⇄ Terminal
 
-- Una **sessione di Claude** (session-id, confrontato senza distinguere maiuscole e minuscole) ha al massimo **un proprietario vivo** alla volta: un turno di chat in corso oppure un terminale vivo. Il registro dei proprietari vive in memoria, in Rust (`claude_session/owner.rs` o simile), con rilascio garantito (`Drop`) quando il processo finisce, viene fermato, va in crash o riceve SIGKILL. Motivo, dalla documentazione: due processi sulla stessa sessione scrivono nello stesso transcript, e alla ripresa «messages from one of them can be missing» (code.claude.com/docs/en/sessions). `--fork-session` non serve qui, perché la conversazione deve restare una.
-- Le sessioni create con `-p` non compaiono nel selettore `/resume` né in `--continue`, ma si riprendono per id (stessa pagina). Cortex riprende sempre per id. Il passo zero verifica che un `claude --resume <id>` interattivo riprenda una sessione nata con `-p`.
-- **Legame chat ↔ terminale**: nuova chiave opzionale `chatID` in `TerminalRecord`. Se manca, il comportamento è quello di oggi. Swift ignora le chiavi che non conosce: verificalo con una fixture.
-- **Tratti nel terminale**: nuova chiave opzionale `terminalSpans` in `Conversation`, elenco di `{ terminalID, startedAt, endedAt? }` in ISO 8601. Serve a disegnare il segnaposto nella chat (sotto). Il formato di `Message` non cambia.
+### Model
 
-### Comportamento
+- A **Claude session** (session-id, compared case-insensitively) has at most **one live owner** at a time: a running chat turn or a live terminal. The owner registry lives in memory, in Rust (`claude_session/owner.rs` or similar), with guaranteed release (`Drop`) when the process ends, is stopped, crashes or gets SIGKILL. Reason, from the documentation: two processes on the same session write to the same transcript, and on resume «messages from one of them can be missing» (code.claude.com/docs/en/sessions). `--fork-session` is not needed here, because the conversation must stay one.
+- Sessions created with `-p` do not appear in the `/resume` picker nor in `--continue`, but they can be resumed by id (same page). Cortex always resumes by id. Step zero checks that an interactive `claude --resume <id>` resumes a session born with `-p`.
+- **Chat ↔ terminal link**: new optional key `chatID` in `TerminalRecord`. If missing, the behavior is today's. Swift ignores keys it does not know: check it with a fixture.
+- **Spans in the terminal**: new optional key `terminalSpans` in `Conversation`, a list of `{ terminalID, startedAt, endedAt? }` in ISO 8601. It is used to draw the placeholder in the chat (below). The `Message` format does not change.
 
-- **«Continua nel terminale»** (azione della chat, nel menu della chat e nel piè):
-  - apre un terminale Claude legato alla chat, nella **stessa cartella di lavoro** (progetto o Sessione);
-  - lancia `Resume(id)` se `session_started`, altrimenti `New(id)` con l'id della chat;
-  - usa la stessa modalità: `--permission-mode` (Lettura `default`, Plan `plan`, Modifica `acceptEdits`) e `--model` se impostato. Allowed/disallowed tools non si passano, perché nel terminale chiede Claude;
-  - in Modifica prende il `WorkspaceEditLock` come in T2 (proprietario `terminale <id>`);
-  - porta il riquadro sul tab Terminale e apre un tratto in `terminalSpans`.
-  - Se c'è un turno in corso: rifiuto chiaro, «Turno in corso: aspetta che finisca o Ferma». Nessuna attesa automatica.
-- **Mentre il terminale è vivo**, la chat mostra in fondo un riquadro «Aperta nel terminale · Vai al terminale · Torna alla chat», con il compositore disattivato. `send_chat` su quella sessione risponde `CortexError { kind: "sessionBusy" }`, con il proprietario.
-- **«Torna alla chat»** (dal riquadro nella chat o dalla testata del terminale): chiusura gentile del PTY (SIGHUP → SIGTERM → SIGKILL, come T2), poi rilascio del proprietario e del lock, chiusura del tratto, compositore attivo. Il turno dopo parte con `-p --resume <id>`. Se l'agente esce da solo (`/exit`, crash), succede la stessa cosa senza clic.
-- **Terminale Claude aperto da zero** (+ Nuovo terminale › Claude Code): alla prima riga inviata (`claude_session_used = true`) Cortex crea una `Conversation` con lo stesso `claudeSessionID` e `session_started = true`. Il titolo è quello del terminale, rinominabile, e il tratto è aperto. Da lì è una chat come le altre. I record vecchi con `ContinueLatest` (senza id) non si legano.
-- **Elenco delle chat** (barra 2 › Chat): una chat con un terminale vivo ha l'icona `SquareTerminal` al posto di quella della chat. Il clic apre il tab Terminale su quel terminale. Le altre si aprono come oggi.
-- **Segnaposto nella chat** per ogni tratto: una riga discreta fra i messaggi, «Nel terminale · 11:25–11:52». Sotto, in piccolo: «I turni di questo tratto stanno nella sessione di Claude: li vedi riaprendo il terminale.» Un tratto ancora aperto dice «Nel terminale da 11:25». Il riassunto locale di «Riparti con un riassunto» segnala che ci sono tratti senza testo.
-- **Piè della chat**: se l'ultimo turno è stato nel terminale, «ultimo turno: terminale». I permessi del terminale erano quelli interattivi di Claude, non le regole di Cortex.
+### Behavior
+
+- **«Continue in terminal»** (a chat action, in the chat menu and in the footer):
+  - opens a Claude terminal linked to the chat, in the **same working folder** (project or Session);
+  - starts `Resume(id)` if `session_started`, otherwise `New(id)` with the chat's id;
+  - uses the same mode: `--permission-mode` (Read `default`, Plan `plan`, Edit `acceptEdits`) and `--model` if set. Allowed/disallowed tools are not passed, because in the terminal Claude asks;
+  - in Edit it takes the `WorkspaceEditLock` as in T2 (owner `terminale <id>`);
+  - brings the pane to the Terminal tab and opens a span in `terminalSpans`.
+  - If a turn is running: a clear refusal, «Turn running: wait for it to finish or Stop». No automatic wait.
+- **While the terminal is alive**, the chat shows at the bottom a box «Open in the terminal · Go to terminal · Back to chat», with the composer disabled. `send_chat` on that session answers `CortexError { kind: "sessionBusy" }`, with the owner.
+- **«Back to chat»** (from the box in the chat or from the terminal's header): gentle close of the PTY (SIGHUP → SIGTERM → SIGKILL, as in T2), then release of the owner and of the lock, the span closed, composer active. The next turn starts with `-p --resume <id>`. If the agent exits by itself (`/exit`, crash), the same happens without a click.
+- **Claude terminal opened from scratch** (+ New terminal › Claude Code): at the first line sent (`claude_session_used = true`) Cortex creates a `Conversation` with the same `claudeSessionID` and `session_started = true`. The title is the terminal's, renamable, and the span is open. From there it is a chat like the others. Old records with `ContinueLatest` (without an id) are not linked.
+- **Chat list** (bar 2 › Chat): a chat with a live terminal has the `SquareTerminal` icon instead of the chat's. A click opens the Terminal tab on that terminal. The others open as today.
+- **Placeholder in the chat** for every span: a discreet line between the messages, «In the terminal · 11:25–11:52». Below, small: «The turns of this span are in the Claude session: you see them by reopening the terminal.» A span still open says «In the terminal since 11:25». The local summary of «Restart with a summary» notes that there are spans without text.
+- **Chat footer**: if the last turn was in the terminal, «last turn: terminal». The terminal's permissions were Claude's interactive ones, not Cortex's rules.
 
 ### IPC
 
-Comandi:
+Commands:
 - `continue_in_terminal(chatId, onData: Channel<Bytes>) -> TerminalId`
 - `return_to_chat(chatId)`
 - `claude_session_owner(claudeSessionId) -> Option<SessionOwner>`
 
-Evento raro: `session-owner-changed { claudeSessionId, owner }`. `ChatSummary` porta `liveTerminalId?` e `TerminalRecord` porta `chatId?`. I tipi e gli esempi vanno in `ipc-samples/`, come da regole.
+Rare event: `session-owner-changed { claudeSessionId, owner }`. `ChatSummary` carries `liveTerminalId?` and `TerminalRecord` carries `chatId?`. Types and examples go in `ipc-samples/`, as the rules say.
 
-### Testo dei turni nel terminale: con gli hook, non col transcript
+### Text of the turns in the terminal: with hooks, not with the transcript
 
-Cosa dice la documentazione di Claude Code (verificato il 6/12/2026):
-- Il formato dei transcript `~/.claude/projects/…/<id>.jsonl` è **interno** e cambia tra versioni: «scripts that parse these files directly can break on any release» (code.claude.com/docs/en/sessions). Il file quindi non si legge, nemmeno con un'eccezione al divieto.
-- La via ufficiale per leggere i messaggi è l'Agent SDK (`getSessionMessages()`), ma richiede Node o Python accanto all'app. Non si adotta in T10a.
-- Gli hook ricevono `session_id` in input. `UserPromptSubmit` riceve il prompt, `Stop` riceve `last_assistant_message` (code.claude.com/docs/en/hooks). `--settings <file-o-json>` aggiunge chiavi per una sola esecuzione (code.claude.com/docs/en/cli-reference).
+What Claude Code's documentation says (checked on 6 Dec 2026):
+- The format of the transcripts `~/.claude/projects/…/<id>.jsonl` is **internal** and changes between versions: «scripts that parse these files directly can break on any release» (code.claude.com/docs/en/sessions). So the file is not read, not even with an exception to the ban.
+- The official way to read the messages is the Agent SDK (`getSessionMessages()`), but it needs Node or Python next to the app. Not adopted in T10a.
+- Hooks get `session_id` as input. `UserPromptSubmit` gets the prompt, `Stop` gets `last_assistant_message` (code.claude.com/docs/en/hooks). `--settings <file-or-json>` adds keys for a single run (code.claude.com/docs/en/cli-reference).
 
-Da fare (*default, modificabile*):
-- Il terminale Claude legato a una chat parte con `--settings <file in <data>/hooks/<terminalID>.json>`. Il file dichiara due hook, `UserPromptSubmit` e `Stop`, che lanciano `cortex-hook`, un piccolo eseguibile nel bundle senza rete. `cortex-hook` aggiunge una riga JSON (`kind`, `sessionId`, testo, ora) a `<data>/terminal-turns/<terminalID>.jsonl`. Cortex legge quel file, che è **suo**, quando il tratto si chiude, e mette i turni nella chat come messaggi con la chiave opzionale `via: "terminal"`. Gli strumenti usati e i permessi non vengono catturati: il segnaposto del tratto resta e dice «testo dei turni, non i passaggi».
-- **Passo zero, prima di scrivere il resto:** prova col CLI finto e con la documentazione che (a) `--settings` accetta un blocco `hooks` in modalità interattiva e (b) gli hook dell'utente restano attivi, cioè si sommano invece di essere sostituiti. Il punto (a) non è dichiarato in modo esplicito: lo si deduce da una frase su `--bare` in code.claude.com/docs/en/headless. Se uno dei due non regge, niente cattura: resta il segnaposto e il README spiega perché.
-- Se `cortex-hook` fallisce o il file manca, la chat mostra il segnaposto. Gli hook non bloccano mai Claude: escono con 0 anche se la scrittura fallisce.
+To do (*default, changeable*):
+- The Claude terminal linked to a chat starts with `--settings <file in <data>/hooks/<terminalID>.json>`. The file declares two hooks, `UserPromptSubmit` and `Stop`, that run `cortex-hook`, a small executable in the bundle with no network. `cortex-hook` appends a JSON line (`kind`, `sessionId`, text, time) to `<data>/terminal-turns/<terminalID>.jsonl`. Cortex reads that file, which is **its own**, when the span closes, and puts the turns in the chat as messages with the optional key `via: "terminal"`. The tools used and the permissions are not captured: the span's placeholder stays and says «text of the turns, not the steps».
+- **Step zero, before writing the rest:** prove with the fake CLI and with the documentation that (a) `--settings` accepts a `hooks` block in interactive mode and (b) the user's hooks stay active, that is they add up instead of being replaced. Point (a) is not stated explicitly: it is inferred from a sentence about `--bare` in code.claude.com/docs/en/headless. If either does not hold, no capture: the placeholder stays and the README explains why.
+- If `cortex-hook` fails or the file is missing, the chat shows the placeholder. Hooks never block Claude: they exit with 0 even if the write fails.
 
-## 2. Limite ai processi agente
+## 2. Limit on agent processes
 
-### Regole
+### Rules
 
-- **Si contano solo i terminali agente vivi** (Claude, Codex, Qwen, Grok, Gemini). Le shell no: possono girare un build lungo senza scrivere niente. I turni di chat nemmeno: sono brevi, finiscono da soli, hanno già lo Stop e il timeout. Si vedono però nel conteggio di «In corso».
-- **Pausa per inattività.** Un terminale agente va in pausa quando aspetta te da N minuti (default **30**, Impostazioni › Terminale, da 5 a 240 oppure «mai») e intanto **non** è il tab visibile in una finestra a fuoco. La pausa è una chiusura gentile, come «Torna alla chat», e il record ha `stopReason: "idle"`.
-  - **Claude:** «aspetta te» si ricava dagli hook ufficiali, iniettati con lo stesso `--settings` della parte 1. Il conto parte da `Stop` (fine della risposta) o da `Notification` con matcher `idle_prompt`, che scatta circa 60 s dopo la risposta se non hai scritto niente. Si azzera con qualunque input o con `UserPromptSubmit`. Con `Notification` / `permission_prompt` il terminale aspetta un permesso: si crea un'Attenzione e il conto parte da lì. Mentre Claude lavora (`UserPromptSubmit` arrivato e nessuno `Stop`) il terminale **non va mai in pausa**, nemmeno se tace.
-  - **Senza hook** (gli altri agenti, oppure un passo zero fallito): N minuti senza byte in uscita e senza input. Mentre lavora, la TUI aggiorna lo spinner, quindi il silenzio dovrebbe voler dire che aspetta te. È un'ipotesi, da verificare.
-- **Tetto.** Al massimo **6** terminali agente vivi in tutta l'app (Impostazioni › Terminale, da 1 a 20). La documentazione non fissa nessun limite di processi o sessioni per macchina: il tetto è una scelta di Cortex. Per il lavoro in parallelo la documentazione consiglia worktree separati, e questo in Cortex sono le Sessioni. Se se ne apre uno oltre il tetto:
-  - va in pausa il più fermo fra quelli in silenzio da almeno 60 s e non visibili (`stopReason: "limit"`). Avviso breve: «Messo in pausa «Claude Code 2» (fermo da 14 min) · Riapri»;
-  - se sono tutti attivi (output negli ultimi 60 s), **non si chiude niente**. Errore `agentLimit` con l'elenco e «Ferma» accanto a ciascuno. Mai uccidere un agente che sta lavorando.
-- **Attenzione aperta** su un terminale che va in pausa (campanella, attesa di te): l'Attenzione resta e il testo diventa «Messo in pausa mentre aspettava te · Riapri». Riprendere ricostruisce il contesto, ma una richiesta di permesso in sospeso può essersi persa: lo dice il testo.
-- **Riapri** usa `Resume(id)` per Claude e il comando di oggi per gli altri. Se il terminale è legato a una chat, riaprirlo apre un nuovo tratto.
-- `stopReason` (`idle | limit | user | exited`) è una chiave opzionale in `TerminalRecord`. Le impostazioni nuove (`agentIdleMinutes`, `maxLiveAgents`) vanno in `terminal-settings.json`: se l'app Swift riscrive quel file, le perde e tornano i predefiniti. Documentalo.
+- **Only live agent terminals count** (Claude, Codex, Qwen, Grok, Gemini). Shells do not: they can run a long build without writing anything. Chat turns do not either: they are short, end by themselves, already have Stop and the timeout. They are visible, though, in the «Running» count.
+- **Pause for inactivity.** An agent terminal pauses when it has been waiting for you for N minutes (default **30**, Settings › Terminal, from 5 to 240 or «never») and meanwhile is **not** the visible tab in a focused window. The pause is a gentle close, like «Back to chat», and the record has `stopReason: "idle"`.
+  - **Claude:** «waiting for you» comes from the official hooks, injected with the same `--settings` of part 1. The count starts from `Stop` (end of the answer) or from `Notification` with the `idle_prompt` matcher, which fires about 60 s after the answer if you have not written anything. It resets with any input or with `UserPromptSubmit`. With `Notification` / `permission_prompt` the terminal is waiting for a permission: an Attention is created and the count starts from there. While Claude works (`UserPromptSubmit` arrived and no `Stop`) the terminal **never pauses**, even if it is silent.
+  - **Without hooks** (the other agents, or a failed step zero): N minutes without output bytes and without input. While it works, the TUI updates the spinner, so silence should mean it is waiting for you. It is a hypothesis, to be verified.
+- **Limit.** At most **6** live agent terminals in the whole app (Settings › Terminal, from 1 to 20). The documentation sets no limit on processes or sessions per machine: the limit is Cortex's choice. For parallel work the documentation recommends separate worktrees, and in Cortex these are the Sessions. If one is opened beyond the limit:
+  - the most idle among those silent for at least 60 s and not visible pauses (`stopReason: "limit"`). Short notice: «Paused "Claude Code 2" (idle for 14 min) · Reopen»;
+  - if they are all active (output in the last 60 s), **nothing is closed**. Error `agentLimit` with the list and «Stop» next to each. Never kill an agent that is working.
+- **Open Attention** on a terminal that pauses (bell, waiting for you): the Attention stays and its text becomes «Paused while it was waiting for you · Reopen». Resuming rebuilds the context, but a pending permission request may have been lost: the text says so.
+- **Reopen** uses `Resume(id)` for Claude and today's command for the others. If the terminal is linked to a chat, reopening it opens a new span.
+- `stopReason` (`idle | limit | user | exited`) is an optional key in `TerminalRecord`. The new settings (`agentIdleMinutes`, `maxLiveAgents`) go in `terminal-settings.json`: if the Swift app rewrites that file, it loses them and the defaults come back. Document it.
 
-### Interfaccia
+### Interface
 
-- Barra 2 › Agenti › Terminali: stato «in pausa · inattivo» o «in pausa · tetto», con Riapri.
-- «In corso»: «Agenti vivi: 3 di 6», più i turni di chat in corso.
-- Impostazioni › Terminale: le due voci, con una riga che spiega che in pausa non si perde la conversazione.
-- Le etichette nuove passano dal glossario di T9 (`tauri/src/ui/labels.ts`): «In pausa», «Continua nel terminale», «Torna alla chat».
+- Bar 2 › Agents › Terminals: state «paused · idle» or «paused · limit», with Reopen.
+- «Running»: «Live agents: 3 of 6», plus the running chat turns.
+- Settings › Terminal: the two items, with a line explaining that a pause does not lose the conversation.
+- The new labels go through the T9 glossary (`tauri/src/ui/labels.ts`): «Paused», «Continue in terminal», «Back to chat».
 
-## 3. Cartella occupata: prima una nuova Sessione
+## 3. Busy folder: a new Session first
 
-### Stato di partenza
+### Starting state
 
-- Chat in Modifica con la cartella occupata: il turno gira in **sola lettura** e lo dice (T1).
-- Terminale agente con la cartella occupata: conferma, e con `force` parte **senza lock** (`terminal/store.rs`, `open`). Da lì Cortex non può impedirgli di scrivere.
-- Le Sessioni nascono solo con un prompt e un agente (`start_session`) o da una pipeline (`create_for_pipeline`). Non esiste una Sessione «vuota» da usare come cartella di lavoro.
+- Chat in Edit with the folder busy: the turn runs **read-only** and says so (T1).
+- Agent terminal with the folder busy: confirmation, and with `force` it starts **without a lock** (`terminal/store.rs`, `open`). From there Cortex cannot stop it from writing.
+- Sessions are born only with a prompt and an agent (`start_session`) or from a pipeline (`create_for_pipeline`). There is no «empty» Session to use as a working folder.
 
-### Da fare
+### To do
 
-- **`create_workspace_session(projectId, title) -> Session`**: worktree `cortex/<slug>` dal branch corrente, senza agente, con gli stessi controlli di `create_session` (repo git, nomi unici). Il titolo viene dalla chat o dal terminale. Approva e Scarta funzionano come per le altre Sessioni.
-- **Conferma del terminale agente** con la cartella occupata da `<proprietario>`. Tre pulsanti, in quest'ordine:
-  1. **«Apri in una nuova Sessione»** (predefinito, Invio): crea la Sessione e apre lì il terminale, con il lock della worktree;
-  2. «Parti comunque nella cartella del progetto» (il `force` di oggi), con il testo «Due agenti potranno modificare gli stessi file»;
-  3. «Annulla».
-- **Chat in Modifica con la cartella occupata**: prima del turno, una riga con «Usa una nuova Sessione» (predefinito) e «Questo turno in sola lettura». Non c'è un'opzione per scrivere senza lock: la chat passa dal runner di Cortex, quindi il lock vale davvero.
-- **Modifiche non salvate in git**: la worktree nasce da `HEAD`, quindi le modifiche non committate nella cartella del progetto non ci sono. Se la cartella è sporca, la conferma lo dice in una riga («3 file modificati non sono nella nuova Sessione»). Non si fanno stash o copie automatiche.
-- **Progetto senza git**: niente Sessione. Restano «Parti comunque» o la sola lettura, come oggi, e un testo che spiega perché manca la Sessione.
-- **Una chat già iniziata non cambia cartella in silenzio.** Claude salva le sessioni per cartella di lavoro, e il passo zero verifica se `--resume <id>` funziona da un'altra cartella. Se funziona, la chat passa alla Sessione e riprende. Se non funziona, passa alla Sessione con «Riparti con un riassunto»: nuova sessione di Claude nella worktree, e la vecchia chat resta com'era. Una chat non ancora iniziata cambia cartella e basta.
-- Lo stesso vale per «Continua nel terminale» (parte 1): il terminale eredita la cartella della chat. Se quella cartella è occupata da un altro, vale la conferma qui sopra.
+- **`create_workspace_session(projectId, title) -> Session`**: worktree `cortex/<slug>` from the current branch, without an agent, with the same checks as `create_session` (git repo, unique names). The title comes from the chat or the terminal. Approve and Discard work as for the other Sessions.
+- **Agent terminal confirmation** with the folder busy because of `<owner>`. Three buttons, in this order:
+  1. **«Open in a new Session»** (default, Enter): creates the Session and opens the terminal there, with the worktree's lock;
+  2. «Start anyway in the project folder» (today's `force`), with the text «Two agents will be able to change the same files»;
+  3. «Cancel».
+- **Chat in Edit with the folder busy**: before the turn, a line with «Use a new Session» (default) and «Read-only for this turn». There is no option to write without a lock: the chat goes through Cortex's runner, so the lock really holds.
+- **Changes not saved in git**: the worktree is born from `HEAD`, so the uncommitted changes in the project folder are not there. If the folder is dirty, the confirmation says so in one line («3 changed files are not in the new Session»). No automatic stash or copy.
+- **Project without git**: no Session. «Start anyway» or read-only remain, as today, and a text explains why the Session is missing.
+- **A chat already started does not change folder silently.** Claude stores sessions per working folder, and step zero checks whether `--resume <id>` works from another folder. If it works, the chat moves to the Session and resumes. If it does not, it moves to the Session with «Restart with a summary»: a new Claude session in the worktree, and the old chat stays as it was. A chat not yet started just changes folder.
+- The same holds for «Continue in terminal» (part 1): the terminal inherits the chat's folder. If that folder is busy because of someone else, the confirmation above applies.
 
-## CLI finto
+## Fake CLI
 
-Estendere `tests/fixtures/fake-claude` con una modalità interattiva (senza `-p`), che:
-- registra argv e cwd in `FAKE_CLAUDE_LOG`;
-- stampa un prompt e fa l'eco delle righe;
-- esce su `/exit`;
-- con `FAKE_CLAUDE_SPINNER=1` scrive un carattere ogni 200 ms;
-- altrimenti tace quando è fermo;
-- se riceve `--settings <file>`, lo registra nel log e lancia i comandi degli hook dichiarati (`UserPromptSubmit` a ogni riga, `Stop` dopo l'eco, `Notification` con `idle_prompt` dopo `FAKE_CLAUDE_IDLE_MS`), con un JSON su stdin come quello documentato (`session_id`, `prompt`, `last_assistant_message`).
+Extend `tests/fixtures/fake-claude` with an interactive mode (without `-p`), which:
+- records argv and cwd in `FAKE_CLAUDE_LOG`;
+- prints a prompt and echoes the lines;
+- exits on `/exit`;
+- with `FAKE_CLAUDE_SPINNER=1` writes a character every 200 ms;
+- otherwise stays silent when idle;
+- if it gets `--settings <file>`, records it in the log and runs the commands of the declared hooks (`UserPromptSubmit` at every line, `Stop` after the echo, `Notification` with `idle_prompt` after `FAKE_CLAUDE_IDLE_MS`), with a JSON on stdin like the documented one (`session_id`, `prompt`, `last_assistant_message`).
 
-Durate corte nei test con un orologio iniettabile o con impostazioni in secondi solo nelle build di test.
+Short durations in the tests with an injectable clock or with settings in seconds only in test builds.
 
-## Criteri di accettazione
+## Acceptance criteria
 
-1. **Passo zero** scritto nel README, punto per punto, con l'esito e il ripiego scelto.
-2. **Continua nel terminale.** Chat con `session_started`: l'argv del finto contiene `--resume <id>` e `--permission-mode` secondo la modalità, il cwd è la cartella di lavoro della chat, il record ha `chatID`, c'è un tratto aperto. `send_chat` risponde `sessionBusy`. Chat nuova: `--session-id <id>`.
-3. **Torna alla chat.** Il PTY si chiude senza lasciare figli, il proprietario e il lock si liberano, il tratto si chiude. Il turno dopo ha `-p --resume <stesso id>`. Stesso risultato quando il finto esce da solo con `/exit`, va in crash o riceve SIGKILL.
-4. **Mai due processi sulla stessa sessione.** Turno in corso → `continue_in_terminal` rifiuta. Terminale vivo → `send_chat` rifiuta. Test Rust con processi finti concorrenti.
-5. **Terminale da zero.** Alla prima riga nasce una chat con lo stesso id, visibile in `list_chats` con `liveTerminalId`. Un record `ContinueLatest` non crea chat.
-6. **Turni catturati.** Col finto, due righe nel terminale legato producono due coppie di messaggi nella chat con `via: "terminal"` alla chiusura del tratto. Il file degli hook sta solo in `<data>/hooks/`, i turni solo in `<data>/terminal-turns/`. Se `cortex-hook` esce con errore, Claude va avanti e la chat mostra il segnaposto.
-7. **Formati.** `Conversation` e `TerminalRecord` senza le chiavi nuove si leggono come prima. Con le chiavi nuove fanno il giro completo in Rust, e una fixture in stile Swift (chiavi sconosciute) si decodifica.
-8. **Nessuna lettura di `~/.claude/projects`.** Come in T9: HOME finto in `/tmp` con un `projects/` piantato apposta, test che fallisce se viene aperto.
-9. **Pausa per inattività** (N = 1 s nei test).
-   - Claude con hook: dopo `Stop` più N senza input, il terminale va in pausa con `stopReason: idle`, poi Riapri → `--resume`. Tra `UserPromptSubmit` e `Stop`, se tace, non va in pausa.
-   - Senza hook: un agente silenzioso, senza input e non visibile va in pausa.
-   - Non vanno mai in pausa: una shell silenziosa, un agente con `FAKE_CLAUDE_SPINNER=1`, un agente visibile in una finestra a fuoco. Con «mai» non va in pausa niente.
-   - `permission_prompt` crea un'Attenzione.
-10. **Tetto** (tetto = 2). Due agenti silenziosi: aprire il terzo mette in pausa il più fermo (`stopReason: limit`). Due agenti con lo spinner: il terzo riceve `agentLimit` e nessun processo viene chiuso.
-11. **Cartella occupata.** In un repo fixture `/tmp` con la cartella presa da `chat <id>`:
-    - un terminale agente propone la nuova Sessione per prima; sceglierla crea `cortex/<slug>`, apre il PTY con cwd nella worktree e prende il lock della worktree;
-    - «Parti comunque» si comporta come il `force` di oggi;
-    - una chat in Modifica propone la Sessione o la sola lettura, e non ha un'opzione per scrivere senza lock;
-    - repo sporco: la conferma conta i file modificati; progetto senza git: nessuna opzione Sessione;
-    - chat già iniziata: secondo l'esito del passo zero, ripresa con `--resume` nella worktree oppure «Riparti con un riassunto» con un nuovo id; la vecchia chat resta intatta.
-12. **vitest.** Riquadro «Aperta nel terminale» con il compositore disattivato; icona nell'elenco; segnaposto del tratto (chiuso e aperto); stati «in pausa» in barra 2; conferma della cartella occupata con la Sessione per prima; voci in Impostazioni. Le etichette vengono dal glossario (il test di T9 resta verde).
-13. **Smoke `CORTEX_SMOKE=chat-terminal`** (dati in `/tmp`, CLI finto): chat, «ciao», Continua nel terminale, riga nel PTY, Torna alla chat, secondo turno. Stampa `{"smoke":"ok","resumeInTerminal":true,"resumeInChat":true,"spans":1,"turnsCaptured":1,"leftoverProcesses":0}` ed esce con 0.
-14. Gli smoke T0–T9 restano verdi. Verifica standard di `00-regole-comuni.md`.
+1. **Step zero** written in the README, point by point, with the outcome and the chosen fallback.
+2. **Continue in terminal.** Chat with `session_started`: the fake's argv contains `--resume <id>` and `--permission-mode` according to the mode, the cwd is the chat's working folder, the record has `chatID`, there is an open span. `send_chat` answers `sessionBusy`. New chat: `--session-id <id>`.
+3. **Back to chat.** The PTY closes without leaving children, the owner and the lock are released, the span closes. The next turn has `-p --resume <same id>`. Same result when the fake exits by itself with `/exit`, crashes or gets SIGKILL.
+4. **Never two processes on the same session.** Running turn → `continue_in_terminal` refuses. Live terminal → `send_chat` refuses. Rust test with concurrent fake processes.
+5. **Terminal from scratch.** At the first line a chat with the same id is born, visible in `list_chats` with `liveTerminalId`. A `ContinueLatest` record does not create a chat.
+6. **Captured turns.** With the fake, two lines in the linked terminal produce two pairs of messages in the chat with `via: "terminal"` when the span closes. The hooks file lives only in `<data>/hooks/`, the turns only in `<data>/terminal-turns/`. If `cortex-hook` exits with an error, Claude goes on and the chat shows the placeholder.
+7. **Formats.** `Conversation` and `TerminalRecord` without the new keys are read as before. With the new keys they make the full round trip in Rust, and a Swift-style fixture (unknown keys) decodes.
+8. **No reading of `~/.claude/projects`.** As in T9: fake HOME in `/tmp` with a `projects/` planted on purpose, a test that fails if it is opened.
+9. **Pause for inactivity** (N = 1 s in the tests).
+   - Claude with hooks: after `Stop` plus N without input, the terminal pauses with `stopReason: idle`, then Reopen → `--resume`. Between `UserPromptSubmit` and `Stop`, if silent, it does not pause.
+   - Without hooks: a silent agent, without input and not visible, pauses.
+   - Never paused: a silent shell, an agent with `FAKE_CLAUDE_SPINNER=1`, an agent visible in a focused window. With «never» nothing pauses.
+   - `permission_prompt` creates an Attention.
+10. **Limit** (limit = 2). Two silent agents: opening the third pauses the most idle one (`stopReason: limit`). Two agents with the spinner: the third gets `agentLimit` and no process is closed.
+11. **Busy folder.** In a `/tmp` fixture repo with the folder taken by `chat <id>`:
+    - an agent terminal proposes the new Session first; choosing it creates `cortex/<slug>`, opens the PTY with cwd in the worktree and takes the worktree's lock;
+    - «Start anyway» behaves like today's `force`;
+    - a chat in Edit proposes the Session or read-only, and has no option to write without a lock;
+    - dirty repo: the confirmation counts the changed files; project without git: no Session option;
+    - chat already started: depending on the outcome of step zero, resumed with `--resume` in the worktree or «Restart with a summary» with a new id; the old chat stays intact.
+12. **vitest.** The «Open in the terminal» box with the composer disabled; icon in the list; span placeholder (closed and open); «paused» states in bar 2; busy-folder confirmation with the Session first; items in Settings. The labels come from the glossary (the T9 test stays green).
+13. **Smoke `CORTEX_SMOKE=chat-terminal`** (data in `/tmp`, fake CLI): chat, «ciao» (“hello”), Continue in terminal, a line in the PTY, Back to chat, second turn. Prints `{"smoke":"ok","resumeInTerminal":true,"resumeInChat":true,"spans":1,"turnsCaptured":1,"leftoverProcesses":0}` and exits with 0.
+14. The T0–T9 smokes stay green. Standard verification of `00-regole-comuni.md`.
 
-## Rischi
+## Risks
 
-- **Due processi sulla stessa sessione** = transcript corrotto o biforcato. L'unica difesa è il registro dei proprietari. Va testato con concorrenza vera, non solo con una sequenza.
-- **Hook via `--settings`** sono dedotti dalla documentazione, non esempi espliciti. Il passo zero li verifica, e ognuno ha un ripiego.
-- **Gli hook di Cortex accanto a quelli dell'utente**: se `--settings` li sostituisse invece di sommarli, Cortex spegnerebbe gli hook dell'utente. In quel caso niente hook, e si torna al silenzio.
-- **Lo spinner come segnale di lavoro** resta un'ipotesi solo per i terminali senza hook. Mitigazioni: soglia alta di default (30 min) e «mai» disponibile.
-- **`idle_prompt` scatta dopo circa 60 s e non è configurabile** (code.claude.com/docs/en/hooks): per la pausa basta, perché N si misura in minuti.
-- **Una richiesta di permesso in sospeso** persa alla pausa: Claude riprende il contesto ma non il prompt interattivo. Lo dice l'Attenzione.
-- **Worktree da `HEAD`** senza le modifiche non committate: è il comportamento giusto per isolare, ma sorprende. La conferma lo dice, e non si copia niente in automatico.
-- **Chiavi nuove riscritte dall'app Swift**: si perdono senza errore. Accettato e documentato.
+- **Two processes on the same session** = a corrupt or forked transcript. The only defense is the owner registry. It must be tested with real concurrency, not just with a sequence.
+- **Hooks via `--settings`** are inferred from the documentation, not explicit examples. Step zero checks them, and each has a fallback.
+- **Cortex's hooks next to the user's**: if `--settings` replaced them instead of adding up, Cortex would switch off the user's hooks. In that case no hooks, and back to silence.
+- **The spinner as a sign of work** stays a hypothesis only for terminals without hooks. Mitigations: a high default threshold (30 min) and «never» available.
+- **`idle_prompt` fires after about 60 s and is not configurable** (code.claude.com/docs/en/hooks): enough for the pause, because N is measured in minutes.
+- **A pending permission request** lost at the pause: Claude resumes the context but not the interactive prompt. The Attention says so.
+- **Worktree from `HEAD`** without the uncommitted changes: it is the right behavior for isolation, but it surprises. The confirmation says so, and nothing is copied automatically.
+- **New keys rewritten by the Swift app**: lost without an error. Accepted and documented.
 
-## Release e processi
+## Release and processes
 
-Come T9: non chiudere l'istanza Release di Francesco né toccare i suoi processi. Nessun `claude` vero nei test. Se il bundle Release è in uso, costruisci in `src-tauri/target/release-t10a/`.
+As in T9: do not close Francesco's Release instance nor touch its processes. No real `claude` in the tests. If the Release bundle is in use, build in `src-tauri/target/release-t10a/`.

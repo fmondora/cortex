@@ -1,51 +1,53 @@
-# Cortex: piano di migrazione a Tauri 2
+# Cortex: migration plan to Tauri 2
 
-*Bozza da rivedere con Francesco. 5/12/2026, rev. 3. Decisione: t64u, «Tauri». Rev. 3: §5 UX definita sul prototipo `ux-prototipo`; §6 round riordinati (chat prima di tutto, poi terminale e Sessioni, bot dopo la parità); una spec di implementazione per round in `impl/` (copiata nel repo in `docs/impl/`, branch `tauri`).*
+*Draft to review with Francesco. 5 Dec 2026, rev. 3. Decision: t64u, «Tauri». Rev. 3: §5 UX defined on the `ux-prototipo` prototype; §6 rounds reordered (chat before everything, then terminal and Sessions, bots after parity); one implementation spec per round in `impl/` (copied into the repo in `docs/impl/`, branch `tauri`).*
 
-Base di partenza: repo Swift `~/wip/personal/cortex` su `c01e6a5` (round 11, nel repo, **non ancora installato** in `~/Applications`). Specifica bot: `spec-bot-v1.md` rev. 2. Diagnosi del 5/12: l’apertura delle note è lenta perché `styleAll` gira sul main prima del primo fotogramma (200 KB: 53 ms in Release, 2 MB: 595 ms Release / 1,24 s Debug); la chat rianalizza tutto il messaggio a ogni delta (~3,7 ms su 20 KB, 30 volte al secondo).
+*The UI was Italian at the time; the labels below are given in English (see `tauri/UI.md`, glossary).*
 
-Questa scelta **sostituisce** il vincolo «solo SwiftUI, niente WebView». L’app resta nativa nel guscio (finestra, processi, file, PTY), con l’interfaccia in WebKit di sistema. I bot della specifica arrivano **dopo** la parità delle funzioni di oggi.
+Starting point: Swift repo `~/wip/personal/cortex` at `c01e6a5` (round 11, in the repo, **not yet installed** in `~/Applications`). Bot spec: `spec-bot-v1.md` rev. 2. Diagnosis of 5 Dec: opening notes is slow because `styleAll` runs on the main thread before the first frame (200 KB: 53 ms in Release, 2 MB: 595 ms Release / 1.24 s Debug); the chat re-parses the whole message at every delta (~3.7 ms on 20 KB, 30 times a second).
+
+This choice **replaces** the «SwiftUI only, no WebView» constraint. The app stays native in its shell (window, processes, files, PTY), with the interface in the system WebKit. The spec's bots come **after** parity with today's features.
 
 ---
 
-## 1. Obiettivi e target misurabili
+## 1. Goals and measurable targets
 
-Ricostruire Cortex in Tauri 2 (backend Rust + UI web in WKWebView su macOS) perché sia **liscio, leggero, arioso**, fluida come Claude Desktop e Orca, senza perdere i dati né la possibilità di tornare all’app Swift finché la parità non c’è.
+Rebuild Cortex in Tauri 2 (Rust backend + web UI in WKWebView on macOS) so that it is **smooth, light, airy**, fluid like Claude Desktop and Orca, without losing data or the possibility of going back to the Swift app until parity is there.
 
-| Target (Release, Mac Apple Silicon, fixture `/tmp`) | Valore | Come si misura |
+| Target (Release, Apple Silicon Mac, `/tmp` fixture) | Value | How it is measured |
 |---|---|---|
-| Primo fotogramma dopo l’avvio a freddo | **< 1 s** | dal click all’albero dei progetti visibile |
-| RAM a riposo (un progetto, nessuna chat aperta) | **< 200 MB** | Activity Monitor, da verificare sul binario reale |
-| Apertura nota, primo fotogramma (anche 2 MB) | **< 100 ms** | testo visibile e scorrevole; lo stile completo può arrivare dopo, senza bloccare la digitazione |
-| Streaming della chat | **60 fps**, **< 8 ms** di lavoro JS a fotogramma su un messaggio da 20 KB | test di layout + `performance.now` |
-| Dimensione dell’`.app` | **< 20 MB** | `du` sul bundle Release |
-| Nessun polling | watcher e stream solo a eventi / canali | revisione del codice e test |
+| First frame after a cold start | **< 1 s** | from the click to the project tree visible |
+| Idle RAM (one project, no chat open) | **< 200 MB** | Activity Monitor, to be checked on the real binary |
+| Opening a note, first frame (2 MB too) | **< 100 ms** | text visible and scrollable; full styling may come later, without blocking typing |
+| Chat streaming | **60 fps**, **< 8 ms** of JS work per frame on a 20 KB message | layout test + `performance.now` |
+| Size of the `.app` | **< 20 MB** | `du` on the Release bundle |
+| No polling | watchers and streams only by events / channels | code review and tests |
 
-I numeri della diagnosi restano il metro: una nota da 200 KB deve comparire prima dei 53–130 ms di freeze di oggi; una da 2 MB non deve più fermare l’interfaccia per 0,6–1,3 s.
+The diagnosis numbers stay the yardstick: a 200 KB note must appear before today's 53–130 ms freeze; a 2 MB one must no longer stop the interface for 0.6–1.3 s.
 
 ---
 
-## 2. Architettura
+## 2. Architecture
 
 ```mermaid
 flowchart LR
   subgraph UI["WKWebView (React)"]
-    R[Knowledge / Chat / Terminale / Sessioni]
+    R[Knowledge / Chat / Terminal / Sessions]
     S[Zustand]
   end
-  subgraph RUST["Processo Rust"]
-    CMD[comandi invoke]
-    CH[Channel Tauri]
-    EV[eventi]
-    FS[file + notify]
+  subgraph RUST["Rust process"]
+    CMD[invoke commands]
+    CH[Tauri Channel]
+    EV[events]
+    FS[files + notify]
     PTY[PTY portable-pty]
-    PR[processi claude/codex/…]
+    PR[claude/codex/… processes]
     GIT[git CLI]
     LOCK[WorkspaceEditLock]
   end
-  R -- "invoke (comandi tipizzati)" --> CMD
-  CH -- "stream ordinato: chat, PTY, log" --> R
-  EV -- "fs-changed, lock, attenzioni" --> S
+  R -- "invoke (typed commands)" --> CMD
+  CH -- "ordered stream: chat, PTY, logs" --> R
+  EV -- "fs-changed, lock, attention" --> S
   CMD --> FS
   CMD --> PR
   CMD --> GIT
@@ -55,21 +57,21 @@ flowchart LR
   FS --> EV
 ```
 
-**Un processo, una finestra** in v1 (come oggi). Il Rust possiede i file, i processi, il PTY, il lock e i watcher. Il WebView non legge i dischi dei progetti in autonomia, a parte ciò che Rust gli passa.
+**One process, one window** in v1 (as today). Rust owns the files, the processes, the PTY, the lock and the watchers. The WebView does not read the project disks on its own, apart from what Rust passes it.
 
-**IPC, senza polling** (documentazione Tauri 2, `v2.tauri.app/develop/calling-frontend`, aggiornata a settembre 2026):
+**IPC, without polling** (Tauri 2 documentation, `v2.tauri.app/develop/calling-frontend`, updated September 2026):
 
-- **`invoke`**: comandi sincroni o asincroni (`open_note`, `send_chat`, `start_session`, …).
-- **`Channel`**: stream ordinati e ad alto volume (delta della chat, byte del PTY, log delle Sessioni, progresso). La documentazione dice esplicitamente che gli **eventi non sono adatti** a bassa latenza o ad alto volume (payload sempre JSON, niente capabilities). Per la chat e il terminale si usano i Channel, non `emit` a ogni chunk.
-- **Eventi**: cambiamenti rari e fan-out (file cambiato, lock preso o lasciato, nuova Attenzione, progetto selezionato).
+- **`invoke`**: synchronous or asynchronous commands (`open_note`, `send_chat`, `start_session`, …).
+- **`Channel`**: ordered, high-volume streams (chat deltas, PTY bytes, Session logs, progress). The documentation says explicitly that **events are not suited** to low latency or high volume (payload always JSON, no capabilities). For the chat and the terminal Channels are used, not `emit` at every chunk.
+- **Events**: rare changes and fan-out (file changed, lock taken or released, new Attention, project selected).
 
-**Stato.** Zustand tiene ciò che si vede: progetto corrente, albero Knowledge (solo metadati), chat aperta, elenco sessioni. Il testo di una nota vive nell’editor (CodeMirror). La storia di una chat si carica al momento, come nel round 11. Niente store globale con tutti i corpi delle note.
+**State.** Zustand holds what is shown: current project, Knowledge tree (metadata only), open chat, list of sessions. The text of a note lives in the editor (CodeMirror). A chat's history is loaded on demand, as in round 11. No global store with every note body.
 
-**Dati: stessa cartella dell’app Swift**, così si può passare dall’una all’altra.
+**Data: the same folder as the Swift app**, so one can switch from one to the other.
 
-Percorso: `CORTEX_DATA_DIR` se è impostata, altrimenti **`~/Library/Application Support/Cortex`**. Non si usa il default di Tauri `appDataDir()` (`~/Library/Application Support/<bundleIdentifier>`), che sarebbe una cartella diversa.
+Path: `CORTEX_DATA_DIR` if set, otherwise **`~/Library/Application Support/Cortex`**. Tauri's default `appDataDir()` (`~/Library/Application Support/<bundleIdentifier>`) is not used: it would be a different folder.
 
-Layout da conservare (formati del round 11):
+Layout to keep (round 11 formats):
 
 ```
 ~/Library/Application Support/Cortex/
@@ -81,183 +83,183 @@ Layout da conservare (formati del round 11):
   conversations/<projectID>/index.json
   conversations/<projectID>/<chatID>.json
   terminals/<projectID>.json
-  terminals/…                  # impostazioni già previste
+  terminals/…                  # settings already planned
   logs/<sessionID>.log
   Themes/
 ```
 
-Regole:
+Rules:
 
-- Stesse versioni dei JSON, stesse date ISO 8601, stessa migrazione dal file unico delle chat (già nel codice Swift: se manca, Tauri la rifà in modo idempotente).
-- Scritture atomiche, come oggi.
-- Un file di lock avviso `Cortex/.instance.lock` (pid + app: `swift` o `tauri`): se l’altra istanza è viva, si avvisa e si apre in sola lettura sui dati condivisi. Oggi il `WorkspaceEditLock` è solo in memoria: **due app aperte insieme possono sovrascriversi**. È un rischio da chiudere nel primo round utile.
-- Preferenze isolate: con `CORTEX_DATA_DIR` anche i default stanno lì, come la suite `cortex-data-dir` del round 11.
-- I test e le prove dal vivo usano **solo** `CORTEX_DATA_DIR=/tmp/...` e fixture `/tmp`. Niente Application Support reale, niente vault, niente `~/wip/teamsystem/second-me`.
+- Same JSON versions, same ISO 8601 dates, same migration from the single chat file (already in the Swift code: if missing, Tauri does it again, idempotently).
+- Atomic writes, as today.
+- An advisory lock file `Cortex/.instance.lock` (pid + app: `swift` or `tauri`): if the other instance is alive, it warns and opens read-only on the shared data. Today the `WorkspaceEditLock` lives only in memory: **two apps open together can overwrite each other**. A risk to close in the first useful round.
+- Isolated preferences: with `CORTEX_DATA_DIR` the defaults live there too, like round 11's `cortex-data-dir` suite.
+- Tests and live checks use **only** `CORTEX_DATA_DIR=/tmp/...` and `/tmp` fixtures. No real Application Support, no vault, no `~/wip/teamsystem/second-me`.
 
 ---
 
-## 3. Scelte di stack
+## 3. Stack choices
 
-| Pezzo | Scelta | Perché |
+| Piece | Choice | Why |
 |---|---|---|
-| Guscio | **Tauri 2** (WKWebView su macOS) | processo piccolo, IPC a canali, plugin ufficiali `fs`, `shell`, `notification`, `path` |
-| UI | **React 19**, **Vite**, **Tailwind 4**, **Radix / shadcn**, **lucide**, **Zustand** | stesso filone di Orca, componenti già «leggeri», un solo design system |
-| Note (Live e Sorgente) | **CodeMirror 6** + `@codemirror/lang-markdown` | documento incrementale (albero a frammenti): è fatto per file da 2 MB. Decorazioni per nascondere i marcatori e stilizzare titoli, come Obsidian. Un solo editor, due modalità |
-| Note (Lettura) | **react-markdown** + virtualizzazione se serve | niente editor, prima schermata veloce |
-| Chat | blocchi in cache + aggiornamento **solo della coda**; lista con **@tanstack/react-virtual** | evita il ricalcolo di tutto a 30 Hz misurato oggi. Non `AttributedString` / `react-markdown` sull’intero messaggio a ogni token |
-| Terminale | **xterm.js 6**, addon **WebGL se regge**, altrimenti renderer DOM | niente `node-pty` (è Node, nel WebView non c’è). PTY in Rust con **`portable-pty`**. WebGL in WKWebView ha bug aperti (ghosting, issue xterm #5847, aprile–agosto 2026): niente sfondi trasparenti e fallback automatico al DOM |
-| PTY | modulo **nostro** (`portable-pty` + Channel), non un plugin di terze parti come dipendenza unica | `tauri-plugin-pty` (crates.io 0.3.1, si basa su `portable-pty` 0.9, aggiornato luglio 2026) esiste ma si dichiara ancora «Developing!»: si può valutare, è **da verificare** in un spike |
-| Watcher | crate **`notify` 8/9** + **`notify-debouncer-full`** (lo usa anche il plugin `fs` di Tauri 2.8) | FSEvents su macOS, senza polling, fuori dal thread dell’UI |
-| Git / Sessioni | **`git` CLI** (`worktree`, `diff`, `merge --no-ff`), come `Git.swift` / `WorktreeService` | niente libgit2 in v1, stessi limiti e hook del repo |
-| Agenti | spawn da Rust (`std::process` o tokio), parser `stream-json` in Rust (port del `ClaudeStreamParser`) | un Channel per turno; SIGTERM/SIGKILL al gruppo di processi, come oggi |
-| Test | **vitest** (logica UI), **`cargo test`** (scanner, lock, git, parser, persistenza), E2E: vedi sotto | |
+| Shell | **Tauri 2** (WKWebView on macOS) | small process, channel IPC, official plugins `fs`, `shell`, `notification`, `path` |
+| UI | **React 19**, **Vite**, **Tailwind 4**, **Radix / shadcn**, **lucide**, **Zustand** | same line as Orca, components already «light», a single design system |
+| Notes (Live and Source) | **CodeMirror 6** + `@codemirror/lang-markdown` | incremental document (a tree of fragments): it is made for 2 MB files. Decorations to hide markers and style headings, like Obsidian. One editor, two modes |
+| Notes (Read) | **react-markdown** + virtualization if needed | no editor, fast first screen |
+| Chat | cached blocks + update of **the tail only**; list with **@tanstack/react-virtual** | avoids recomputing everything at 30 Hz as measured today. Not `AttributedString` / `react-markdown` on the whole message at every token |
+| Terminal | **xterm.js 6**, **WebGL addon if it holds up**, otherwise the DOM renderer | no `node-pty` (it is Node, and the WebView has none). PTY in Rust with **`portable-pty`**. WebGL in WKWebView has open bugs (ghosting, xterm issue #5847, April–August 2026): no transparent backgrounds and automatic fallback to the DOM |
+| PTY | **our own** module (`portable-pty` + Channel), not a third-party plugin as the only dependency | `tauri-plugin-pty` (crates.io 0.3.1, based on `portable-pty` 0.9, updated July 2026) exists but still declares itself «Developing!»: it can be evaluated, it is **to be verified** in a spike |
+| Watcher | crate **`notify` 8/9** + **`notify-debouncer-full`** (Tauri 2.8's `fs` plugin uses it too) | FSEvents on macOS, no polling, off the UI thread |
+| Git / Sessions | **`git` CLI** (`worktree`, `diff`, `merge --no-ff`), like `Git.swift` / `WorktreeService` | no libgit2 in v1, same limits and repo hooks |
+| Agents | spawn from Rust (`std::process` or tokio), `stream-json` parser in Rust (port of `ClaudeStreamParser`) | one Channel per turn; SIGTERM/SIGKILL to the process group, as today |
+| Tests | **vitest** (UI logic), **`cargo test`** (scanner, lock, git, parser, persistence), E2E: see below | |
 
-**Perché non Tiptap o Monaco per le note.** Tiptap (ProseMirror), usato da Orca, tiene il documento intero in un modello WYSIWYG: su 2 MB è un rischio, e la diagnosi parte proprio da lì. Monaco è pensato per il codice, parte lento, pesa sul bundle. CodeMirror 6 è il compromesso giusto: Live «abbastanza Obsidian», Sorgente monospazio, stesso stato, primo fotogramma sotto i 100 ms come obiettivo.
+**Why not Tiptap or Monaco for the notes.** Tiptap (ProseMirror), used by Orca, holds the whole document in a WYSIWYG model: on 2 MB it is a risk, and the diagnosis starts right there. Monaco is meant for code, starts slow, weighs on the bundle. CodeMirror 6 is the right compromise: Live «Obsidian enough», monospace Source, same state, first frame under 100 ms as the goal.
 
-**E2E, verificato (documentazione Tauri 2, 25/11/2026):** la via ufficiale è **WebdriverIO + `@wdio/tauri-service`**, con server WebDriver **embedded** (è il modo supportato su macOS). `tauri-driver` da solo **non guida WKWebView**. **Playwright ufficiale non si collega** al WebView su macOS/Linux (niente CDP; CDP c’è solo su WebView2/Windows). Si può usare Playwright in **modalità browser** (Chromium + IPC finto, utili e veloci). Un ponte community (`@srsholmes/tauri-playwright`) esiste: **da verificare**, non è la base del piano.
+**E2E, verified (Tauri 2 documentation, 25 Nov 2026):** the official way is **WebdriverIO + `@wdio/tauri-service`**, with an **embedded** WebDriver server (the supported way on macOS). `tauri-driver` alone **does not drive WKWebView**. **Official Playwright does not connect** to the WebView on macOS/Linux (no CDP; CDP exists only on WebView2/Windows). Playwright can be used in **browser mode** (Chromium + fake IPC, useful and fast). A community bridge (`@srsholmes/tauri-playwright`) exists: **to be verified**, it is not the base of the plan.
 
 ---
 
-## 4. Mappa delle funzioni (Swift → Tauri)
+## 4. Feature map (Swift → Tauri)
 
-Parità = stesso comportamento osservabile, stessi file, stesse scorciatoie dove ha senso. L’app Swift resta quella usabile finché la riga non è verde in Tauri.
+Parity = same observable behavior, same files, same shortcuts where it makes sense. The Swift app stays the usable one until the row is green in Tauri.
 
-| Area | Cosa deve esserci | Note |
+| Area | What must be there | Notes |
 |---|---|---|
-| **Progetti** | elenco, aggiungi cartella, tema per progetto, cartella mancante | `projects.json` identico |
-| **Knowledge** | albero, filtro, cartelle vuote, wikilink, 5.000 note max, file > 2 MB saltati, MCP in lista | scanner in Rust, fuori dal thread UI; metadati = primi 16 KB |
-| **Editor** | Live / Sorgente / Lettura, autosave, ricarica da disco, conflitti, rinomina che segue il file, newline/BOM/encoding | primo fotogramma < 100 ms anche a 2 MB |
-| **Chat** | tante chat per progetto, un file + indice, ripresa `--session-id` / `--resume`, «Riparti con un riassunto» locale, spazio di lavoro, lock, permessi Bash/MCP, riquadro Consenti/Rimanda, timeout 120 s, Stop, diagnostica senza segreti, `CORTEX_DATA_DIR` | criteri della §5 di `spec-bot-v1.md` + prompt 11 |
-| **Terminale** | shell di login e agenti, Shift+Invio = ESC+CR, session-id / Riapri `--resume`, persistenza senza scrollback, bell / 8 s → Attenzione, lock se è un agente | PTY Rust + xterm; niente `node-pty` |
-| **Sessioni** | `cortex/<slug>`, worktree, agente, log, diff, Approva (merge `--no-ff`) / Scarta, Codex/Qwen/Grok/Gemini | stesso `sessions.json`, stesso git CLI |
-| **Attenzioni** | elenco (oggi soprattutto terminali; le altre in memoria) | unificare in un file sarà un passo verso i bot, non un blocco della parità |
-| **Impostazioni** | tema, Agenti, Chat (default, timeout), Terminale | `agents.json`, `chat-permissions.json`, `terminal-settings.json` |
-| **Agenti** | rilevamento PATH della login shell, modelli locali, flag pericolosi rifiutati | logica in Rust, port di `AgentProvider` / `AgentDetector` |
-| **Temi** | token JSON, system + TeamSystem, chiaro/scuro | stessi file in `Themes/` |
-| **Stub che restano stub** | server MCP «veri» dentro Cortex, titolare delle Attenzioni oltre ai terminali | come oggi; si affrontano con i bot |
+| **Projects** | list, add a folder, theme per project, missing folder | identical `projects.json` |
+| **Knowledge** | tree, filter, empty folders, wikilinks, 5,000 notes max, files > 2 MB skipped, MCP in the list | scanner in Rust, off the UI thread; metadata = first 16 KB |
+| **Editor** | Live / Source / Read, autosave, reload from disk, conflicts, rename that follows the file, newline/BOM/encoding | first frame < 100 ms even at 2 MB |
+| **Chat** | many chats per project, one file + index, resume `--session-id` / `--resume`, local «Restart with a summary», workspace, lock, Bash/MCP permissions, Allow/Later box, 120 s timeout, Stop, diagnostics without secrets, `CORTEX_DATA_DIR` | criteria of §5 of `spec-bot-v1.md` + prompt 11 |
+| **Terminal** | login shell and agents, Shift+Enter = ESC+CR, session-id / Reopen `--resume`, persistence without scrollback, bell / 8 s → Attention, lock if it is an agent | Rust PTY + xterm; no `node-pty` |
+| **Sessions** | `cortex/<slug>`, worktree, agent, log, diff, Approve (merge `--no-ff`) / Discard, Codex/Qwen/Grok/Gemini | same `sessions.json`, same git CLI |
+| **Attention** | list (today mostly terminals; the others in memory) | unifying them in a file will be a step toward bots, not a blocker of parity |
+| **Settings** | theme, Agents, Chat (defaults, timeout), Terminal | `agents.json`, `chat-permissions.json`, `terminal-settings.json` |
+| **Agents** | PATH detection through the login shell, local models, dangerous flags refused | logic in Rust, port of `AgentProvider` / `AgentDetector` |
+| **Themes** | JSON tokens, system + TeamSystem, light/dark | same files in `Themes/` |
+| **Stubs that stay stubs** | «real» MCP servers inside Cortex, Attention owner beyond terminals | as today; tackled with the bots |
 
-Fuori dalla parità, **dopo**: bot a livello di app (`spec-bot-v1.md`: SOUL/MEMORY, progetti abilitati, modalità, compiti tra bot, trigger a tempo).
-
----
-
-## 5. UX (definita con Francesco sul prototipo)
-
-*Rev. 3. Fonte: prototipo cliccabile `prototype-ux/` sul branch `ux-prototipo` (5/12/2026, commit da `713c9a9` a `ddc281c`), provato da Francesco giro per giro. Il prototipo è il riferimento visivo: i componenti React si possono riprendere, i dati finti no. Dove sotto c'è scritto **default, modificabile** è una scelta nostra in attesa di conferma.*
-
-### 5.1 Struttura della finestra: due barre e un riquadro
-
-- **Barra 1, stretta** (≈76 px, stile Slack/Discord), dall'alto: **Attenzioni** (badge con il numero), **In corso** (conteggio di ciò che gira adesso), poi la sezione **Progetti** (iniziali in un **quadrato**, pallino se qualcosa gira), la sezione **Bot** (icone **rotonde**; solo i fissati, quelli al lavoro e quelli che ti cercano, poi **«Tutti i bot (N)»** e **+ Nuovo bot**), in fondo **Impostazioni**. Il nome compare al passaggio e come etichetta breve.
-- **Barra 2, contestuale** (richiudibile con **⌘B**). Per un progetto ha tre schede: **File**, **Agenti**, **Chat**. Sotto, la riga **Tema** e la sezione **Bot** (solo i bot abilitati su quel progetto, con le caselle). Per un bot è **la stessa barra**: File, Agenti, Chat, più **Progetti abilitati** (caselle) e **Impostazioni bot**.
-- **Riquadro principale** a tutta larghezza: mostra **una cosa sola** (una chat, un file, una Sessione, la mappa Agenti, le Attenzioni) con molta aria. Larghezza di lettura ~720 px (dipende dal tema).
-- Si riapre **dove eri rimasto**. Le Attenzioni sono evidenziate se ce ne sono.
-- La vecchia sidebar unica **non** si porta in Tauri (nel prototipo serviva solo al confronto). *Default, modificabile.*
-
-### 5.2 Chat di progetto (nello spirito di Claude Desktop)
-
-- **Tante chat per progetto, leggere**: aprire un progetto riprende l'ultima chat; **+ Nuova chat** è un clic; il titolo nasce dal primo messaggio (rinominabile); in barra 2 si vedono **3–5 chat recenti**, le altre in **Archiviate** (richiudibile; si archiviano da sole dopo 4 giorni di inattività o a mano). Azioni: Rinomina, Archivia, **Duplica** («riparti da qui» con un riassunto).
-- **Compositore che cresce**, **Invio invia, ⇧Invio va a capo**, il messaggio dell'utente compare **subito**, lo streaming è liscio e **senza salti di layout** (si aggiorna solo la coda del messaggio).
-- Gli strumenti di un turno stanno in **una riga chiusa** («▸ 3 strumenti usati»), che si apre su richiesta.
-- **Scroll ancorato in alto**: si segue il fondo solo se eri già in fondo.
-- **Intestazione minima** (titolo); in basso un piè discreto: **«cartella: progetto · Lettura ▾»** (spazio di lavoro e modalità), con il proprietario del lock quando serve.
-- Rifiuti di permesso: riquadro sotto il messaggio giusto, con **Consenti** e **Rimanda**, una volta sola.
-- **@file** dal compositore per citare un file del progetto; un file si può aprire **affiancato** alla chat.
-
-### 5.3 Terminale
-
-- **Scheda separata accanto alla chat** (Chat · Terminale), non una voce a sé nella barra. *Default, modificabile* (nel prototipo c'era un interruttore per provare entrambe le soluzioni).
-- Shell di login o agente (Claude, Codex, Qwen, Grok), **⇧Invio = ESC+CR**, Riapri con `--resume`, campanella o 8 s di silenzio → Attenzione.
-
-### 5.4 Agenti e Sessioni
-
-- La scheda **Agenti** in barra 2 è una lista breve: **In esecuzione** (con chi l'ha avviato), **Sessioni** (worktree, chiamate così: *default, modificabile*), terminali aperti, «Bot contemporanei» con coda, voci principali della mappa. Clic → dettaglio a destra.
-- **Sessione** = worktree `cortex/<slug>` + agente + log + **diff**; **Approva** (merge `--no-ff`) / **Scarta**. Nel riquadro: passi, diff a blocchi, due pulsanti chiari.
-- **Mappa del sistema agentico** (riquadro): schede raggruppate con conteggio e percorsi d'origine (Istruzioni, Agenti, Comandi, Skill, Hook, Server MCP con stato, Plugin e Marketplace, Pipeline), badge per piattaforma (Claude, Codex, Qwen, Cursor), stato vuoto «Nessun sistema agentico trovato». Dettaglio agente: Configurazione (frontmatter + file grezzo modificabile), Memorie (ricerca), Provenienza, Usato da, Giri recenti. Esploratore **Marketplace** (installati/disponibili, Installa/Aggiorna/Rimuovi).
-- **In esecuzione ora**: striscia in cima alla mappa, vista globale da «In corso» e riquadro in cima alle Attenzioni. Per ogni cosa: **chi l'ha avviata** (bot, chat, utente da terminale, orario, altro agente), tempo trascorso, **Ferma**, clic → fonte.
-
-### 5.5 Pipeline = cooperazione agentica
-
-Non sono CI. Una pipeline è un **grafo di passi**, ognuno di un agente (del progetto, un bot, un sotto-agente), con frecce di **consegna** e frecce di **sfida** (es. AICyberSec → AIEngineer), **cancelli** con proprietario e schema **HITL / HOTL / COMMAND** (controlli IN/ON), **specifica viva**, **questions.md** (domande bloccanti con default) e **registro del notaio** (AINotary, voci incatenate con hash, «dove siamo»). Si vede come **lavagna** (nodi e frecce) più **linea del tempo** del giro in corso (fatto / in corso / in attesa del gate / bloccato, e chi lo esegue). **«Leggi con l'AI»**: inventario degli agenti di una cartella e pipeline proposta, con Accetta / Modifica / Scarta e «Debolezze trovate». Riferimento: AIPlanner del Foundry (plugin ai-native, marketplace agentic-foundry).
-
-### 5.6 Bot
-
-- **Un bot è una cartella** (`bots/<nome>/`: SOUL.md, MEMORY.md, bot.json, `istruzioni/`, `registro/`, `chats/`) e **si apre come un progetto** (stessa barra 2). Le impostazioni sono un modulo sopra `bot.json` (con il file grezzo accanto): piattaforma, modalità di permesso (Chiedi, Accetta modifiche, Approva per me, Accesso completo), trigger (chat + orari), memoria, budget giornaliero, «quanto può disturbarti» (tutto / solo urgenti / riepilogo giornaliero), tema, Pausa/Duplica/Archivia/Elimina.
-- **Creazione**: «+ Nuovo bot» apre un foglio a passi (modello o «Descrivilo a parole» → bozza di SOUL.md; nome e aspetto; piattaforma con tabella delle capacità; permessi e memoria; progetti, **nessuno spuntato**; trigger; anteprima SOUL.md) che crea la cartella e apre il bot.
-- **SOUL.md** ha una **Cronologia** (versioni con Ripristina). Dalla chat del bot, «d'ora in poi…» produce una **proposta di modifica** a SOUL.md (diff, Applica/Scarta).
-- **MEMORY.md**: interruttore per bot, **default «propone e approvo io»** (le voci nuove restano in attesa con Approva/Scarta e un'Attenzione; l'altra modalità, «scrive da sola», le aggiunge con Annulla). *Default, modificabile.*
-- **Scala a 50**: elenco «Tutti i bot» con ricerca, filtri (gruppo, progetto, stato attivo/in pausa/archiviato), spillo; per progetto un **massimo di bot contemporanei** con coda visibile; budget giornaliero; suggerimento «inattivo da 3 settimane: archiviare?».
-
-### 5.7 Attenzioni unificate
-
-Una sola pagina con tutto ciò che aspetta te (proposte dei bot, cancelli delle pipeline, memorie in attesa, terminali fermi, errori). Interruttore **per bot / per progetto**, righe di riepilogo richiudibili («Revisore: 6, 1 urgente»), in fondo «Non disturbano» (riepiloghi giornalieri e bot silenziati). In cima, il riquadro **In esecuzione ora**.
-
-### 5.8 Temi con template
-
-- Temi: **Chiaro**, **Scuro** (anche «come il sistema»), **TeamSystem** (token `teamsystem-tokens.css`, Roboto se installato, barra 1 blu brand, striscia di marca), **SacredSpace** (token `sacredspace-tokens.css`, Jost + EB Garamond locali, solo inchiostro e carta, angoli vivi, misura 62ch, variante Inversa, logo animato una volta).
-- Scelta **globale** in Impostazioni con **schede di anteprima dal vivo**; **sovrascrivibile per progetto e per cartella bot** («Come l'app» o un tema). Il riquadro e la barra 2 seguono la cosa aperta; la barra 1 resta sul tema dell'app.
-- Il tema porta il suo **template**: tipografia, raggi, spazi, logo, accento, applicati anche all'anteprima markdown e alla chat. **«Nuova nota da template»** per tema (letture dei design system, non file ufficiali).
-- Compatibilità: gli id `system` e `teamsystem` sono quelli dell'app Swift; `sacredspace` è nuovo (l'app Swift, se lo trova in `projects.json`, ripiega su `system`).
-
-### 5.9 Principi che restano vincoli
-
-Arioso e leggero; etichette accanto alle icone; transizioni brevi (150–200 ms), niente scatti; nessun polling; nessun lavoro pesante sul thread dell'interfaccia; ogni stato non dipende dal solo colore.
+Outside parity, **later**: app-level bots (`spec-bot-v1.md`: SOUL/MEMORY, enabled projects, modes, tasks between bots, timed triggers).
 
 ---
 
-## 6. Round (ognuno un prompt per Claude, spec in `impl/`)
+## 5. UX (defined with Francesco on the prototype)
 
-Ordine deciso il 5/12 (t83u e spec bot rev. 2): **prima le chat di progetto stabili**, poi terminale e Sessioni, poi Attenzioni e file; i bot e la mappa agenti solo dopo. Ogni round ha la sua spec in `impl/Tn-*.md` con obiettivo, fuori scope, comandi IPC e tipi, struttura dei file, criteri di accettazione verificabili e rischi. Regole comuni in `impl/00-regole-comuni.md`.
+*Rev. 3. Source: clickable prototype `prototype-ux/` on the `ux-prototipo` branch (5 Dec 2026, commits from `713c9a9` to `ddc281c`), tried by Francesco round by round. The prototype is the visual reference: its React components may be reused, its fake data may not. Where it says **default, changeable** below, it is our choice awaiting confirmation.*
 
-| Round | Spec | Contenuto | Accettazione in breve |
+### 5.1 Window structure: two bars and a pane
+
+- **Bar 1, narrow** (≈76 px, Slack/Discord style), from the top: **Attention** (badge with the number), **Running** (count of what runs right now), then the **Projects** section (initials in a **square**, a dot if something runs), the **Bots** section (**round** icons; only the pinned ones, the ones at work and the ones looking for you, then **«All bots (N)»** and **+ New bot**), at the bottom **Settings**. The name appears on hover and as a short label.
+- **Bar 2, contextual** (closable with **⌘B**). For a project it has three tabs: **Files**, **Agents**, **Chat**. Below, the **Theme** row and the **Bots** section (only the bots enabled on that project, with checkboxes). For a bot it is **the same bar**: Files, Agents, Chat, plus **Enabled projects** (checkboxes) and **Bot settings**.
+- **Main pane**, full width: shows **one thing only** (a chat, a file, a Session, the Agents map, Attention) with plenty of air. Reading width ~720 px (depends on the theme).
+- It reopens **where you left off**. Attention is highlighted if there is any.
+- The old single sidebar is **not** brought to Tauri (in the prototype it was there only for comparison). *Default, changeable.*
+
+### 5.2 Project chat (in the spirit of Claude Desktop)
+
+- **Many light chats per project**: opening a project resumes the last chat; **+ New chat** is one click; the title comes from the first message (renamable); bar 2 shows **3–5 recent chats**, the others in **Archived** (collapsible; they archive themselves after 4 days of inactivity, or by hand). Actions: Rename, Archive, **Duplicate** («start again from here» with a summary).
+- **A composer that grows**, **Enter sends, ⇧Enter starts a new line**, the user's message appears **immediately**, streaming is smooth and **without layout jumps** (only the tail of the message updates).
+- The tools of a turn sit in **one closed row** («▸ 3 tools used»), which opens on request.
+- **Scroll anchored at the top**: the bottom is followed only if you were already at the bottom.
+- **Minimal header** (title); at the bottom a discreet footer: **«folder: project · Read ▾»** (workspace and mode), with the lock owner when needed.
+- Permission denials: a box under the right message, with **Allow** and **Later**, only once.
+- **@file** from the composer to cite a project file; a file can be opened **side by side** with the chat.
+
+### 5.3 Terminal
+
+- **A separate tab next to the chat** (Chat · Terminal), not an item of its own in the bar. *Default, changeable* (the prototype had a switch to try both solutions).
+- Login shell or agent (Claude, Codex, Qwen, Grok), **⇧Enter = ESC+CR**, Reopen with `--resume`, bell or 8 s of silence → Attention.
+
+### 5.4 Agents and Sessions
+
+- The **Agents** tab in bar 2 is a short list: **Running** (with who started it), **Sessions** (worktrees, called this way: *default, changeable*), open terminals, «Concurrent bots» with the queue, main items of the map. Click → detail on the right.
+- **Session** = worktree `cortex/<slug>` + agent + log + **diff**; **Approve** (merge `--no-ff`) / **Discard**. In the pane: steps, diff in blocks, two clear buttons.
+- **Agentic system map** (pane): cards grouped with a count and the paths of origin (Instructions, Agents, Commands, Skills, Hooks, MCP servers with state, Plugins and Marketplace, Pipelines), badges per platform (Claude, Codex, Qwen, Cursor), empty state «No agentic system found». Agent detail: Configuration (frontmatter + editable raw file), Memories (search), Provenance, Used by, Recent runs. **Marketplace** explorer (installed/available, Install/Update/Remove).
+- **Running now**: a strip at the top of the map, a global view from «Running» and a box at the top of Attention. For each thing: **who started it** (bot, chat, user from a terminal, schedule, another agent), elapsed time, **Stop**, click → source.
+
+### 5.5 Pipelines = agentic cooperation
+
+They are not CI. A pipeline is a **graph of steps**, each one by an agent (of the project, a bot, a sub-agent), with **handoff** arrows and **challenge** arrows (e.g. AICyberSec → AIEngineer), **gates** with an owner and a **HITL / HOTL / COMMAND** schema (IN/ON controls), a **living spec**, **questions.md** (blocking questions with defaults) and the **notary's log** (AINotary, entries chained with hashes, «where we are»). It shows as a **whiteboard** (nodes and arrows) plus a **timeline** of the current run (done / running / waiting for the gate / blocked, and who runs it). **«Read with AI»**: inventory of a folder's agents and a proposed pipeline, with Accept / Edit / Discard and «Weaknesses found». Reference: the Foundry's AIPlanner (ai-native plugin, agentic-foundry marketplace).
+
+### 5.6 Bots
+
+- **A bot is a folder** (`bots/<name>/`: SOUL.md, MEMORY.md, bot.json, `istruzioni/`, `registro/`, `chats/`) and **opens like a project** (same bar 2). Its settings are a form over `bot.json` (with the raw file next to it): platform, permission mode (Ask, Accept edits, Approve for me, Full access), triggers (chat + schedules), memory, daily budget, «how much may it disturb you» (everything / urgent only / daily digest), theme, Pause/Duplicate/Archive/Delete.
+- **Creation**: «+ New bot» opens a step sheet (template or «Describe it in words» → SOUL.md draft; name and look; platform with a capability table; permissions and memory; projects, **none checked**; triggers; SOUL.md preview) that creates the folder and opens the bot.
+- **SOUL.md** has a **History** (versions with Restore). From the bot's chat, «from now on…» produces a **change proposal** to SOUL.md (diff, Apply/Discard).
+- **MEMORY.md**: a switch per bot, **default «proposes and I approve»** (new entries stay pending with Approve/Discard and an Attention; the other mode, «writes by itself», adds them with Undo). *Default, changeable.*
+- **Scale to 50**: an «All bots» list with search, filters (group, project, state active/paused/archived), pin; per project a **maximum of concurrent bots** with a visible queue; daily budget; the hint «idle for 3 weeks: archive?».
+
+### 5.7 Unified Attention
+
+A single page with everything waiting for you (bot proposals, pipeline gates, pending memories, stopped terminals, errors). A **by bot / by project** switch, collapsible summary rows («Reviewer: 6, 1 urgent»), at the bottom «Not disturbing» (daily digests and silenced bots). At the top, the **Running now** box.
+
+### 5.8 Themes with templates
+
+- Themes: **Light**, **Dark** (also «as the system»), **TeamSystem** (tokens `teamsystem-tokens.css`, Roboto if installed, brand-blue bar 1, brand strip), **SacredSpace** (tokens `sacredspace-tokens.css`, local Jost + EB Garamond, only ink and paper, sharp corners, 62ch measure, Inverse variant, logo animated once).
+- A **global** choice in Settings with **live preview cards**; **overridable per project and per bot folder** («Same as the app» or a theme). The pane and bar 2 follow the open thing; bar 1 stays on the app's theme.
+- The theme brings its **template**: typography, radii, spacing, logo, accent, applied to the markdown preview and the chat too. **«New note from a template»** per theme (readings of the design systems, not official files).
+- Compatibility: the ids `system` and `teamsystem` are the Swift app's; `sacredspace` is new (the Swift app, if it finds it in `projects.json`, falls back to `system`).
+
+### 5.9 Principles that stay constraints
+
+Airy and light; labels next to the icons; short transitions (150–200 ms), no jerks; no polling; no heavy work on the interface thread; no state depends on color alone.
+
+---
+
+## 6. Rounds (each one a prompt for Claude, specs in `impl/`)
+
+Order decided on 5 Dec (t83u and bot spec rev. 2): **stable project chats first**, then terminal and Sessions, then Attention and files; bots and the agent map only after. Every round has its spec in `impl/Tn-*.md` with goal, out of scope, IPC commands and types, file layout, verifiable acceptance criteria and risks. Common rules in `impl/00-regole-comuni.md`.
+
+| Round | Spec | Content | Acceptance in short |
 |---|---|---|---|
-| **T0** | `impl/T0-scaffold.md` | Tauri 2 + Vite/React/Tailwind in `tauri/`, cartella dati (`CORTEX_DATA_DIR`), protezione dei dati reali, lock di istanza, lettura `projects.json`, temi Chiaro/Scuro/TeamSystem/SacredSpace con token, guscio a due barre, modalità smoke | build e test verdi; smoke su `/tmp` che stampa il rapporto; nessuna scrittura fuori da `/tmp` |
-| **T1** | `impl/T1-progetti-chat.md` | Progetti (aggiungi, rimuovi, tema) e **chat di progetto stabili**: un file per chat + indice, migrazione, stream-json via Channel, ripresa, riassunto, lock, permessi e rifiuti, timeout, Stop, UI stile Claude Desktop | i criteri della §5 di `spec-bot-v1.md` come test con CLI finto; bench streaming |
-| **T2** | `impl/T2-terminale-sessioni.md` | PTY Rust + xterm.js (scheda accanto alla chat), agenti, resume, ⇧Invio; Sessioni worktree + log + diff + Approva/Scarta | test PTY e git su `/tmp`; stessi file `terminals/`, `sessions.json` |
-| **T3** | `impl/T3-attenzioni-impostazioni.md` | Attenzioni unificate (`attentions.json`), raggruppamento, «In esecuzione ora»; Impostazioni (agenti, chat, terminale, temi con anteprima) | test di persistenza e raggruppamento; registro agenti come Swift |
-| **T4** | `impl/T4-file-note.md` | File: albero, filtro, ⌘P, CodeMirror 6 (Live/Sorgente/Lettura), autosave, conflitti, watcher, note da template | primo fotogramma < 100 ms a 200 KB e 2 MB; 2000 note fuori dal thread UI |
-| **T5** | `impl/T5-bot-cartella.md` | Bot come cartella (stessa barra 2), creazione, impostazioni, MEMORY con interruttore, SOUL con cronologia, MCP `cortex_*`, trigger a tempo, modalità, coda e budget, «Tutti i bot» | spec bot rev. 2 + prototipo; test sulle modalità con CLI finto |
-| **T6** | `impl/T6-mappa-agenti.md` | Scoperta del sistema agentico nella cartella (istruzioni, agenti, comandi, skill, hook, MCP, plugin/marketplace), dettaglio agente, Marketplace, In esecuzione ora | scanner su fixture `/tmp`; nessuna rete; nessuna scrittura senza conferma |
-| **T7** | `impl/T7-pipeline.md` | Pipeline di cooperazione (grafo, cancelli HITL/HOTL/COMMAND, questions.md, notaio), lavagna + linea del tempo, «Leggi con l'AI» | modello e notaio testati in Rust; esecuzione con CLI finto |
-| **T8** | `impl/T8-parita-release.md` | Checklist di parità, prestazioni misurate, build Release, installazione affiancata | checklist firmata da Francesco; `.app` < 20 MB; RAM e avvio misurati |
+| **T0** | `impl/T0-scaffold.md` | Tauri 2 + Vite/React/Tailwind in `tauri/`, data folder (`CORTEX_DATA_DIR`), protection of the real data, instance lock, reading `projects.json`, Light/Dark/TeamSystem/SacredSpace themes with tokens, two-bar shell, smoke mode | build and tests green; smoke on `/tmp` that prints the report; no write outside `/tmp` |
+| **T1** | `impl/T1-progetti-chat.md` | Projects (add, remove, theme) and **stable project chats**: one file per chat + index, migration, stream-json via Channel, resume, summary, lock, permissions and denials, timeout, Stop, Claude Desktop-style UI | the criteria of §5 of `spec-bot-v1.md` as tests with the fake CLI; streaming bench |
+| **T2** | `impl/T2-terminale-sessioni.md` | Rust PTY + xterm.js (tab next to the chat), agents, resume, ⇧Enter; worktree Sessions + log + diff + Approve/Discard | PTY and git tests on `/tmp`; same `terminals/`, `sessions.json` files |
+| **T3** | `impl/T3-attenzioni-impostazioni.md` | Unified Attention (`attentions.json`), grouping, «Running now»; Settings (agents, chat, terminal, themes with preview) | persistence and grouping tests; agent registry as in Swift |
+| **T4** | `impl/T4-file-note.md` | Files: tree, filter, ⌘P, CodeMirror 6 (Live/Source/Read), autosave, conflicts, watcher, notes from templates | first frame < 100 ms at 200 KB and 2 MB; 2,000 notes off the UI thread |
+| **T5** | `impl/T5-bot-cartella.md` | Bot as a folder (same bar 2), creation, settings, MEMORY with a switch, SOUL with history, `cortex_*` MCP, timed triggers, modes, queue and budget, «All bots» | bot spec rev. 2 + prototype; tests on the modes with the fake CLI |
+| **T6** | `impl/T6-mappa-agenti.md` | Discovery of the agentic system in the folder (instructions, agents, commands, skills, hooks, MCP, plugins/marketplaces), agent detail, Marketplace, Running now | scanner on `/tmp` fixtures; no network; no write without confirmation |
+| **T7** | `impl/T7-pipeline.md` | Cooperation pipelines (graph, HITL/HOTL/COMMAND gates, questions.md, notary), whiteboard + timeline, «Read with AI» | model and notary tested in Rust; runs with the fake CLI |
+| **T8** | `impl/T8-parita-release.md` | Parity checklist, measured performance, Release build, side-by-side installation | checklist signed by Francesco; `.app` < 20 MB; RAM and startup measured |
 
-Installazione dell’`.app` Tauri **solo dopo T8** e solo se l’app Swift non è in esecuzione, con backup. Fino ad allora si gira in build di debug con `CORTEX_DATA_DIR=/tmp/...`. Fino a T8 l'app Tauri **non scrive** nella cartella dati reale (sola lettura, vedi T0), salvo consenso esplicito.
-
----
-
-## 7. Strategia del repo
-
-**Raccomandazione: una cartella `tauri/` nello stesso repo** `fmondora/cortex`, senza toccare `Cortex/`, `CortexTests/`, `Cortex.xcodeproj`. Un’unica storia, stesse regole di sicurezza, README aggiornato in testa («due gusci, stessi dati»). Non si crea un repo nuovo finché non lo chiedi.
-
-L’app Swift in `~/Applications/Cortex.app` **resta quella quotidiana** fino alla parità (T8). Il round 11, se vorrai, si può installare nel frattempo (oggi non lo è). Le due app non vanno tenute aperte insieme in scrittura sulla stessa cartella dati (vedi lock di istanza).
-
-**Firma (documentazione Tauri 2, `v2.tauri.app/distribute/sign/macos`):** per uso **locale** basta la firma *ad hoc* (`signingIdentity: "-"`, niente Apple ID). Su Apple Silicon l’app parte; a volte macOS chiede l’ok in Privacy e sicurezza. Per **darla ad altri** servono Developer ID e notarizzazione (`APPLE_ID`, password per app, `APPLE_TEAM_ID`). In v1 si resta sulla firma ad hoc, salvo che tu voglia già notarizzare.
+Installation of the Tauri `.app` **only after T8** and only if the Swift app is not running, with a backup. Until then it runs as a debug build with `CORTEX_DATA_DIR=/tmp/...`. Until T8 the Tauri app **does not write** to the real data folder (read-only, see T0), unless explicitly allowed.
 
 ---
 
-## 8. Rischi e domande aperte
+## 7. Repo strategy
 
-**Rischi tecnici**
+**Recommendation: a `tauri/` folder in the same repo** `fmondora/cortex`, without touching `Cortex/`, `CortexTests/`, `Cortex.xcodeproj`. A single history, the same security rules, the README updated at the top («two shells, same data»). No new repo is created unless you ask for it.
 
-- **WKWebView / xterm WebGL.** Issue aperte su ghosting con output tipo Claude Code in Tauri (xterm #5847, anche senza trasparenza in alcuni report) e rendering rotto su beta macOS in Safari (#5816; in xterm 6 l’addon Canvas non c’è più). Mitigazione: niente `allowTransparency`, prova WebGL, fallback immediato al renderer DOM, spike già in T0/T6.
-- **`node-pty` non esiste qui.** Il PTY è solo in Rust. È un pezzo da fare bene (resize, segnali, `TERM`, UTF-8, gruppo di processi).
-- **Renderer fullscreen di Claude** nel terminale (il messaggio «didn't finish starting»): resta un tema di PTY (dimensioni all’avvio, chiusura gentile, `TERM_PROGRAM=Cortex`, variabili). Va ripreso dal piano del prompt 11 / specifica, non sparisce da solo.
-- **MCP.** Si continua a passarlo a Claude via flag e `.mcp.json` del progetto, come oggi. Non si reimplementa un host MCP nel WebView.
-- **Eventi Tauri usati per sbaglio come stream.** La documentazione lo sconsiglia: chat e PTY solo su Channel.
-- **Due app sui stessi JSON.** Senza lock di istanza si corrompono i file. Va messo prima delle prove «andata e ritorno».
-- **`tauri-plugin-pty` immaturo.** Meglio un modulo nostro; il plugin è solo uno spike, **da verificare**.
-- **Playwright sull’app vera, su macOS, non è ufficiale.** E2E reale = WebdriverIO. Playwright resta per i test veloci con IPC finto.
+The Swift app in `~/Applications/Cortex.app` **stays the everyday one** until parity (T8). Round 11, if you want, can be installed in the meantime (today it is not). The two apps must not be kept open together writing to the same data folder (see the instance lock).
 
-**Domande aperte (rev. 3: ciò che era aperto ha ora un default, modificabile)**
-
-1. Note: **CodeMirror 6** (default). Tiptap solo se lo chiedi, accettando il rischio sulle note grandi.
-2. **`tauri/` nello stesso repo**, su un branch `tauri` nato da `ux-prototipo` (= `main` + prototipo) (default).
-3. v1 **solo macOS** (default).
-4. Bundle id `dev.mondora.cortex.tauri`, nome «Cortex Tauri», affiancata alla Swift fino a T8 (default).
-5. **Firma ad hoc** in locale (default); Developer ID e notarizzazione solo se servirà distribuirla.
-6. Round 11 nell'app Swift: resta da decidere se installarlo (oggi non lo è). Tauri legge comunque sia il formato nuovo sia il vecchio.
-7. Dopo T8: le due app **affiancate per un periodo**, poi si decide (default).
-8. WebGL nel terminale: **fallback automatico al DOM**, con interruttore in Impostazioni › Terminale (default).
-9. UX: definita sul prototipo (§5). Restano da confermare i *default, modificabili* segnati in §5: nome «Sessioni», terminale come scheda accanto alla chat, MEMORY.md «propone e approvo io», niente sidebar unica.
+**Signing (Tauri 2 documentation, `v2.tauri.app/distribute/sign/macos`):** for **local** use an *ad hoc* signature is enough (`signingIdentity: "-"`, no Apple ID). On Apple Silicon the app starts; sometimes macOS asks for an ok in Privacy & Security. To **give it to others** a Developer ID and notarization are needed (`APPLE_ID`, app-specific password, `APPLE_TEAM_ID`). In v1 we stay on the ad hoc signature, unless you want to notarize already.
 
 ---
 
-*Riferimenti verificati: Tauri 2 docs (eventi, Channel, plugin `shell`/`fs`/`notification`/`path`, WebDriver, firma macOS); crate `notify` / `notify-debouncer-full`; `portable-pty` via `tauri-plugin-pty` 0.3.1; issue xterm.js #5847 e #5816. Non verificato su una build nostra: RAM a riposo, avvio a freddo reale, WebGL sul tuo Mac, maturità quotidiana di `tauri-plugin-pty`, ponte Playwright community.*
+## 8. Risks and open questions
+
+**Technical risks**
+
+- **WKWebView / xterm WebGL.** Open issues about ghosting with Claude Code-like output in Tauri (xterm #5847, even without transparency in some reports) and broken rendering on macOS betas in Safari (#5816; in xterm 6 the Canvas addon is gone). Mitigation: no `allowTransparency`, try WebGL, immediate fallback to the DOM renderer, spike already in T0/T6.
+- **`node-pty` does not exist here.** The PTY is Rust only. It is a piece to do well (resize, signals, `TERM`, UTF-8, process group).
+- **Claude's full-screen renderer** in the terminal (the «didn't finish starting» message): it stays a PTY topic (size at startup, gentle close, `TERM_PROGRAM=Cortex`, variables). It must be taken from the plan of prompt 11 / the spec, it does not go away by itself.
+- **MCP.** It keeps being passed to Claude via flags and the project's `.mcp.json`, as today. No MCP host is reimplemented in the WebView.
+- **Tauri events used as streams by mistake.** The documentation advises against it: chat and PTY only on Channels.
+- **Two apps on the same JSON files.** Without an instance lock the files get corrupted. It must be in place before the «round trip» checks.
+- **Immature `tauri-plugin-pty`.** Better our own module; the plugin is only a spike, **to be verified**.
+- **Playwright on the real app, on macOS, is not official.** Real E2E = WebdriverIO. Playwright stays for the fast tests with fake IPC.
+
+**Open questions (rev. 3: what was open now has a default, changeable)**
+
+1. Notes: **CodeMirror 6** (default). Tiptap only if you ask for it, accepting the risk on large notes.
+2. **`tauri/` in the same repo**, on a `tauri` branch born from `ux-prototipo` (= `main` + prototype) (default).
+3. v1 **macOS only** (default).
+4. Bundle id `dev.mondora.cortex.tauri`, name «Cortex Tauri», side by side with the Swift app until T8 (default).
+5. **Ad hoc signature** locally (default); Developer ID and notarization only if it ever needs to be distributed.
+6. Round 11 in the Swift app: whether to install it is still to be decided (today it is not). Tauri reads both the new and the old format anyway.
+7. After T8: the two apps **side by side for a while**, then we decide (default).
+8. WebGL in the terminal: **automatic fallback to the DOM**, with a switch in Settings › Terminal (default).
+9. UX: defined on the prototype (§5). Still to confirm, the *defaults, changeable* marked in §5: the name «Sessions», the terminal as a tab next to the chat, MEMORY.md «proposes and I approve», no single sidebar.
+
+---
+
+*Verified references: Tauri 2 docs (events, Channel, `shell`/`fs`/`notification`/`path` plugins, WebDriver, macOS signing); crates `notify` / `notify-debouncer-full`; `portable-pty` via `tauri-plugin-pty` 0.3.1; xterm.js issues #5847 and #5816. Not verified on a build of ours: idle RAM, real cold start, WebGL on your Mac, everyday maturity of `tauri-plugin-pty`, community Playwright bridge.*

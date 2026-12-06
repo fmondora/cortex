@@ -1,40 +1,40 @@
-# T6: mappa del sistema agentico
+# T6: agentic system map
 
-*Spec di implementazione, rev. 1, 5/12/2026. Regole comuni: `00-regole-comuni.md`. Riferimento: piano §5.4, prototipo commit `987785f`.*
+*Implementation spec, rev. 1, 5 Dec 2026. Common rules: `00-regole-comuni.md`. Reference: plan §5.4, prototype commit `987785f`.*
 
-## Obiettivo
+## Goal
 
-La scheda **Agenti** di un progetto (e di una cartella bot) mostra il sistema agentico **scoperto davvero** nella cartella: istruzioni, agenti, comandi, skill, hook, server MCP, plugin e marketplace, pipeline (T7), più **In esecuzione ora**.
+The **Agents** tab of a project (and of a bot folder) shows the agentic system **actually found** in the folder: instructions, agents, commands, skills, hooks, MCP servers, plugins and marketplaces, pipelines (T7), plus **Running now**.
 
-## Fuori scope
+## Out of scope
 
-Installare plugin dalla rete senza conferma; avviare server MCP per testarli in automatico (solo su richiesta, con conferma).
+Installing plugins from the network without confirmation; starting MCP servers to test them automatically (only on request, with confirmation).
 
 ## Rust
 
-`agentic/scan.rs`, sola lettura, nessuna rete, limiti di profondità e dimensione:
+`agentic/scan.rs`, read-only, no network, depth and size limits:
 
-- Istruzioni: `CLAUDE.md` (anche annidati), `AGENTS.md`, `.cursor/rules/**`, `QWEN.md`/`GEMINI.md` se presenti.
-- Agenti: `.claude/agents/*.md` (frontmatter: nome, descrizione, modello, strumenti), equivalenti Codex/Qwen se documentati (altrimenti «da verificare»).
-- Comandi: `.claude/commands/**`. Skill: `.claude/skills/**/SKILL.md`, skill dei plugin.
-- Hook: `.claude/settings.json` (+ `settings.local.json`) → `hooks`.
-- Server MCP: `.mcp.json` (nome, comando, stato «non provato»; prova di connessione solo su richiesta).
-- Plugin e marketplace: `.claude-plugin/marketplace.json` nel repo, plugin installati a livello progetto. I file a livello utente (`~/.claude/…`) **non** si leggono in v1 (*default, modificabile*: servirebbe il consenso esplicito di Francesco).
-- Memorie degli agenti: file di memoria nel repo dichiarati dagli agenti (nessuna lettura di `~/.claude/projects`).
+- Instructions: `CLAUDE.md` (nested ones too), `AGENTS.md`, `.cursor/rules/**`, `QWEN.md`/`GEMINI.md` if present.
+- Agents: `.claude/agents/*.md` (frontmatter: name, description, model, tools), Codex/Qwen equivalents if documented (otherwise «to be verified»).
+- Commands: `.claude/commands/**`. Skills: `.claude/skills/**/SKILL.md`, plugin skills.
+- Hooks: `.claude/settings.json` (+ `settings.local.json`) → `hooks`.
+- MCP servers: `.mcp.json` (name, command, state «not tried»; connection test only on request).
+- Plugins and marketplaces: `.claude-plugin/marketplace.json` in the repo, plugins installed at project level. User-level files (`~/.claude/…`) are **not** read in v1 (*default, changeable*: it would need Francesco's explicit consent).
+- Agent memories: memory files in the repo declared by the agents (no reading of `~/.claude/projects`).
 
-Comandi: `scan_agentic(projectId) -> AgenticMap`, `read_agent(projectId, path) -> AgentDetail`, `write_agent(projectId, path, text, expectedHash)` (con conferma), `list_marketplaces(projectId)`, `plugin_action(projectId, pluginId, action)` (solo con conferma, solo file del progetto). Evento `agentic-changed` dal watcher di T4.
+Commands: `scan_agentic(projectId) -> AgenticMap`, `read_agent(projectId, path) -> AgentDetail`, `write_agent(projectId, path, text, expectedHash)` (with confirmation), `list_marketplaces(projectId)`, `plugin_action(projectId, pluginId, action)` (only with confirmation, only project files). Event `agentic-changed` from the T4 watcher.
 
 ## Frontend
 
-Mappa a schede con conteggi, percorsi, badge piattaforma; stato vuoto «Nessun sistema agentico trovato» con suggerimento. Dettaglio agente: Configurazione (frontmatter + file grezzo modificabile), Memorie (ricerca), Provenienza, Usato da (chat, bot, pipeline che lo citano), Giri recenti (dal registro «in esecuzione» di T3). Marketplace: installati/disponibili, Installa/Aggiorna/Rimuovi con conferma. In cima, **In esecuzione ora**.
+Map of cards with counts, paths, platform badges; empty state «No agentic system found» with a hint. Agent detail: Configuration (frontmatter + editable raw file), Memories (search), Provenance, Used by (chats, bots, pipelines that mention it), Recent runs (from the T3 «running» registry). Marketplace: installed/available, Install/Update/Remove with confirmation. At the top, **Running now**.
 
-## Criteri di accettazione
+## Acceptance criteria
 
-1. Fixture `/tmp` con tre progetti: ricco, minimale, vuoto → conteggi e percorsi attesi; frontmatter malformato → avviso, non crash.
-2. Nessun accesso fuori dalla cartella del progetto (test che fallisce se lo scanner apre percorsi esterni, symlink compresi).
-3. Modifica di un agente con conflitto → banner, nessuna sovrascrittura.
-4. Scansione di un repo fixture grande (5.000 file) < 300 ms fuori dal thread UI.
+1. `/tmp` fixture with three projects: rich, minimal, empty → expected counts and paths; malformed frontmatter → warning, not a crash.
+2. No access outside the project folder (a test that fails if the scanner opens outside paths, symlinks included).
+3. Editing an agent with a conflict → banner, nothing overwritten.
+4. Scan of a large fixture repo (5,000 files) < 300 ms off the UI thread.
 
-## Rischi
+## Risks
 
-Formati di Codex/Qwen/Cursor che cambiano: lettori tolleranti, «da verificare» esplicito. Privacy: niente file utente globali senza consenso.
+Codex/Qwen/Cursor formats that change: tolerant readers, explicit «to be verified». Privacy: no global user files without consent.

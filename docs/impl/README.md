@@ -1,22 +1,25 @@
-# Spec di implementazione Cortex Tauri
+# Cortex Tauri implementation specs
 
 | File | Round |
 |---|---|
-| `00-regole-comuni.md` | regole valide per tutti i round |
-| `T0-scaffold.md` | scaffold Tauri 2, cartella dati protetta, temi, guscio a due barre |
-| `T1-progetti-chat.md` | progetti e chat di progetto stabili (priorità) |
-| `T2-terminale-sessioni.md` | terminale (scheda accanto alla chat) e Sessioni worktree/diff |
-| `T3-attenzioni-impostazioni.md` | Attenzioni unificate, In esecuzione ora, Impostazioni |
-| `T4-file-note.md` | albero dei file, CodeMirror 6, note da template |
-| `T5-bot-cartella.md` | bot come cartella, creazione, memoria, trigger, scala a 50 |
-| `T6-mappa-agenti.md` | mappa del sistema agentico, Marketplace |
-| `T7-pipeline.md` | pipeline di cooperazione (cancelli, notaio, «Leggi con l'AI») |
-| `T8-parita-release.md` | parità, misure, release, installazione |
-| `T9-correzioni.md` | tabelle Markdown GFM; origine marketplace distinta dal luogo di esecuzione |
-| `T10a-chat-terminale.md` | una chat = una sessione di Claude con due viste (Chat · Terminale); passo zero; pausa e tetto dei terminali agente; cartella occupata → nuova Sessione |
-| `T10b-terminale-tema.md` | colori del tema nel terminale (palette ANSI, tema ANSI di Claude); i tuoi messaggi riconoscibili, ⌘↑/⌘↓ |
-| `T11-ripresa.md` | riparti da dove eri: finestra, posto, tab/chat/file/terminale per progetto e bot; nessun processo all'avvio; avviso cartella dati in `/tmp` |
+| `00-regole-comuni.md` | common rules for every round |
+| `T0-scaffold.md` | Tauri 2 scaffold, protected data folder, themes, two-bar shell |
+| `T1-progetti-chat.md` | projects and stable project chats (priority) |
+| `T2-terminale-sessioni.md` | terminal (tab next to the chat) and worktree/diff Sessions |
+| `T3-attenzioni-impostazioni.md` | unified Attention, Running now, Settings |
+| `T4-file-note.md` | file tree, CodeMirror 6, notes from templates |
+| `T5-bot-cartella.md` | bot as a folder, creation, memory, triggers, scale to 50 |
+| `T6-mappa-agenti.md` | agentic system map, Marketplace |
+| `T7-pipeline.md` | cooperation pipelines (gates, notary, «Read with AI») |
+| `T8-parita-release.md` | parity, measurements, release, installation |
+| `T9-correzioni.md` | GFM Markdown tables; marketplace origin distinct from where it runs |
+| `T10a-chat-terminale.md` | one chat = one Claude session with two views (Chat · Terminal); step zero; pause and limit of agent terminals; busy folder → new Session |
+| `T10b-terminale-tema.md` | theme colors in the terminal (ANSI palette, Claude's ANSI theme); your messages recognizable, ⌘↑/⌘↓ |
+| `T11-ripresa.md` | pick up where you left off: window, place, tab/chat/file/terminal per project and bot; no process at startup; notice for a data folder in `/tmp` |
+| `T12-running-and-bot-sessions.md` | «Running» says who started what; bot Sessions are proposals |
+| `T13-english.md` | Cortex in English (T13a UI and strings, T13b comments and identifiers, T13c docs) |
+| `T14-critical-review.md` | critical review of the whole app |
 
-Piano: `../piano-tauri.md` rev. 3. Bot: `../spec-bot-v1.md` rev. 2.
+Plan: `../piano-tauri.md` rev. 3. Bot: `../spec-bot-v1.md` rev. 2.
 
-**Default, modificabili** (da confermare con Francesco): MEMORY.md «propone e approvo io»; nome «Sessioni»; terminale come scheda accanto alla chat; niente sidebar unica; bot in `<data>/bots/<slug>/`; pipeline in `.cortex/pipelines/` nel repo; archiviazione automatica delle chat dopo 4 giorni; nessuna lettura dei file utente globali (`~/.claude/…`) nella mappa agenti; app Tauri in sola lettura sui dati reali fino a T8; bundle id `dev.mondora.cortex.tauri`; terminale agente in pausa dopo 30 min di inattività, al massimo 6 vivi; all'avvio i terminali tornano in pausa, «Riapri i terminali che erano vivi» spento.
+**Defaults, changeable** (to be confirmed with Francesco): MEMORY.md «proposes and I approve»; the name «Sessions»; the terminal as a tab next to the chat; no single sidebar; bots in `<data>/bots/<slug>/`; pipelines in `.cortex/pipelines/` in the repo; chats archived automatically after 4 days; no reading of the user's global files (`~/.claude/…`) in the agent map; the Tauri app read-only on the real data until T8; bundle id `dev.mondora.cortex.tauri`; an agent terminal paused after 30 min of inactivity, at most 6 live; at startup terminals come back paused, «Reopen the terminals that were live» off.

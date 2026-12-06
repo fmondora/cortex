@@ -1,0 +1,14 @@
+[
+  {
+    "brokenAt": null,
+    "entries": 4,
+    "ok": true,
+    "problem": null
+  },
+  {
+    "brokenAt": 1,
+    "entries": 0,
+    "ok": false,
+    "problem": "La voce 1 è stata alterata: il suo hash non torna."
+  }
+]

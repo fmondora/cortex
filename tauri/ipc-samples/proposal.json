@@ -1,0 +1,224 @@
+{
+  "inventory": [
+    {
+      "description": "Ambiente di prova e osservabilità",
+      "id": "AIAgentOps",
+      "kind": "agent",
+      "model": "sonnet",
+      "name": "AIAgentOps",
+      "path": ".claude/agents/AIAgentOps.md",
+      "plugin": null,
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    {
+      "description": "Isolamento, segreti, permessi",
+      "id": "AICyberSec",
+      "kind": "agent",
+      "model": "sonnet",
+      "name": "AICyberSec",
+      "path": ".claude/agents/AICyberSec.md",
+      "plugin": null,
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    {
+      "description": "Worker, Durable Object per spazio, D1",
+      "id": "AIEngineer",
+      "kind": "agent",
+      "model": "sonnet",
+      "name": "AIEngineer",
+      "path": ".claude/agents/AIEngineer.md",
+      "plugin": null,
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    {
+      "description": "Costo per utente e soglie di spesa",
+      "id": "AIFinOps",
+      "kind": "agent",
+      "model": "sonnet",
+      "name": "AIFinOps",
+      "path": ".claude/agents/AIFinOps.md",
+      "plugin": null,
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    {
+      "description": "Modello dei dati e confini tra utenti",
+      "id": "AIInformationArchitect",
+      "kind": "agent",
+      "model": "sonnet",
+      "name": "AIInformationArchitect",
+      "path": ".claude/agents/AIInformationArchitect.md",
+      "plugin": null,
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    {
+      "description": "Piano e specifica viva",
+      "id": "AIPlanner",
+      "kind": "agent",
+      "model": "sonnet",
+      "name": "AIPlanner",
+      "path": ".claude/agents/AIPlanner.md",
+      "plugin": null,
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    {
+      "description": "Accesso e scelta dello spazio di lavoro",
+      "id": "AIUxer",
+      "kind": "agent",
+      "model": "sonnet",
+      "name": "AIUxer",
+      "path": ".claude/agents/AIUxer.md",
+      "plugin": null,
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    }
+  ],
+  "issues": [],
+  "note": "Ho tenuto la Fonderia.",
+  "pipeline": {
+    "edges": [
+      {
+        "from": "plan",
+        "kind": "handoff",
+        "to": "g-valida"
+      },
+      {
+        "from": "g-valida",
+        "kind": "handoff",
+        "to": "fin"
+      },
+      {
+        "from": "fin",
+        "kind": "handoff",
+        "to": "sec"
+      },
+      {
+        "from": "sec",
+        "kind": "challenge",
+        "label": "costi",
+        "to": "plan"
+      }
+    ],
+    "goal": "Rifatta dall'AI",
+    "id": "fonderia-cloudflare",
+    "name": "Fonderia: portare un progetto su Cloudflare multiutente",
+    "nodes": [
+      {
+        "actor": {
+          "agentId": "AIPlanner",
+          "type": "agent"
+        },
+        "id": "plan",
+        "kind": "step",
+        "role": "Piano"
+      },
+      {
+        "control": "IN",
+        "id": "g-valida",
+        "kind": "gate",
+        "label": "Validatore del piano",
+        "owner": {
+          "type": "user"
+        },
+        "schema": "HITL"
+      },
+      {
+        "actor": {
+          "agentId": "AIFinOps",
+          "type": "agent"
+        },
+        "id": "fin",
+        "kind": "step",
+        "role": "Costi"
+      },
+      {
+        "actor": {
+          "agentId": "AICyberSec",
+          "type": "agent"
+        },
+        "id": "sec",
+        "kind": "step",
+        "role": "Sfida"
+      }
+    ],
+    "trigger": "",
+    "version": 1
+  },
+  "questions": [
+    {
+      "blocks": "fin",
+      "default": "50",
+      "id": "q9",
+      "text": "Quanti utenti?"
+    }
+  ],
+  "read": [
+    "CLAUDE.md",
+    ".claude/agents/AIAgentOps.md",
+    ".claude/agents/AICyberSec.md",
+    ".claude/agents/AIEngineer.md",
+    ".claude/agents/AIFinOps.md",
+    ".claude/agents/AIInformationArchitect.md",
+    ".claude/agents/AIPlanner.md",
+    ".claude/agents/AIUxer.md"
+  ],
+  "renamed": [
+    [
+      "Fonderia Nuova!",
+      "fonderia-portare-un-progetto-su-cloudflare-multi"
+    ],
+    [
+      "fonderia-portare-un-progetto-su-cloudflare-multi",
+      "fonderia-cloudflare"
+    ],
+    [
+      "piano",
+      "plan"
+    ],
+    [
+      "g1",
+      "g-valida"
+    ],
+    [
+      "g-deploy",
+      "fin"
+    ],
+    [
+      "sicurezza",
+      "sec"
+    ]
+  ],
+  "spec": "# Spec proposta",
+  "updates": "fonderia-cloudflare",
+  "valid": true,
+  "weaknesses": [
+    "AIUxer non riceve consegne da nessuno.",
+    "Agenti della cartella che la pipeline non usa: AIAgentOps, AIEngineer, AIInformationArchitect, AIUxer."
+  ]
+}

@@ -1,0 +1,19 @@
+[
+  {
+    "hash": "51cddafc56e0f7c0988192ed4b24a7a547d9a5fe3e88ec61703c85bca05cc620",
+    "status": "saved"
+  },
+  {
+    "hash": "51cddafc56e0f7c0988192ed4b24a7a547d9a5fe3e88ec61703c85bca05cc620",
+    "status": "conflict"
+  },
+  {
+    "issues": [
+      {
+        "message": "L'agente «fantasma» non c'è in questa cartella.",
+        "node": "x"
+      }
+    ],
+    "status": "invalid"
+  }
+]

@@ -3,7 +3,26 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T6**: **mappa del sistema agentico**. La scheda **Agenti** del riquadro di un progetto
+**Stato: round T7**: **pipeline di cooperazione agentica** (non CI). Una pipeline è un grafo in
+`.cortex/pipelines/<id>/pipeline.json`: passi di agenti (definizioni della cartella) o di bot, frecce di
+**consegna** e di **sfida**, **cancelli** HITL (decidi tu), HOTL (guardi e puoi fermare; al timeout
+passa) e COMMAND (un comando nel repo: passa se esce 0), con controllo IN (blocca chi viene dopo) o ON
+(guarda da sopra). Accanto, `spec.md` (specifica viva, entra in ogni prompt) e `questions.md` (domande
+bloccanti, ognuna con un default). Il motore è in Rust, guidato dagli eventi: un passo di agente è un
+turno di Claude Code (sola lettura, o Edit/Write nel **worktree** del giro per i passi `edit`; mai
+Bash) con la definizione dell'agente come system prompt; un passo di bot è un giro del bot (T5); le
+consegne indipendenti girano in parallelo; una sfida («SFIDA: …») fa rifare il passo sfidato una volta.
+Budget di turni e di tempo. Cortex fa da **notaio**: ogni giro ha `notary.jsonl` in catena SHA-256
+(verificabile, una voce alterata/tolta/spostata si vede) e «Dove siamo, adesso». I cancelli in attesa
+sono **Attenzioni** (Approva/Respingi anche da lì) e il giro sta in **«In esecuzione ora»** con Ferma.
+UI: dalla mappa di T6, la **lavagna** (layout calcolato dal grafo, frecce verdi sulle consegne fatte,
+sfide tratteggiate), il notaio a lato, il nodo scelto, la linea del tempo, spec e questions.md (Tieni il
+default / Rispondi), gli ultimi giri, **Avvia** (conferma se ci sono comandi) e Ferma. **«Leggi con
+l'AI»** parte dalla mappa di T6: inventario, un turno in sola lettura che propone una pipeline (JSON),
+id esistenti conservati, **validazione di Rust** prima di Accetta (anche dopo ogni Modifica), debolezze
+trovate (dell'AI e di Cortex). La «Fonderia» è solo un esempio nei test e nei dati di prova.
+
+T6: **mappa del sistema agentico**. La scheda **Agenti** del riquadro di un progetto
 (e di una cartella bot) mostra cosa c'è davvero nella cartella: istruzioni (`CLAUDE.md` anche annidati,
 `AGENTS.md`, `QWEN.md`, `GEMINI.md`, `.cursor/rules`), agenti (`.claude/agents`, `.qwen/agents`; Codex e
 Gemini «da verificare»), comandi, skill, hook, server MCP (`.mcp.json` e gli equivalenti di Cursor, Qwen,
@@ -65,7 +84,7 @@ vivo, diff a blocchi per file, Approva (`merge --no-ff`) e Scarta con conferma. 
 In esecuzione, Sessioni e Terminali. File `terminals/`, `terminal-settings.json`, `agents.json`,
 `sessions.json` e `logs/` nel formato Swift, verificato nei due sensi con un generatore Swift.
 T1: progetti e chat di progetto con Claude Code. T0: scaffold, cartella dati protetta, lock di istanza,
-guscio a due barre, temi. Le pipeline arrivano con T7.
+guscio a due barre, temi.
 
 ## Comandi
 
@@ -235,6 +254,32 @@ server **docs** → «Prova la connessione» chiede conferma (il server della fi
 partito *solo* su richiesta); «vuoto» › Agenti → stato vuoto; barra 1 › Tester › Agenti → mappa della
 cartella del bot (SOUL.md e MEMORY.md tra le istruzioni). Per il Marketplace serve un
 `.claude-plugin/marketplace.json` nel progetto (vedi `ricco()` in `src-tauri/tests/agentic.rs`).
+
+### Provare le pipeline a mano (T7)
+
+Dopo `scripts/smoke-t7.sh` c'è la «Fonderia» in un repo git in `/tmp/cortex-tauri-t7-fonderia`, con
+un giro fermato e la pipeline «Revisione di sicurezza» accettata. Claude finto con lo scenario
+`pipeline` (risponde «Consegna di <nodo>: fatto.»; `FAKE_CLAUDE_STEPS=<cartella>` con `<nodo>.txt`,
+`.exit`, `.sleep` per cambiare risposta, esito, durata, ad es. una riga `SFIDA: …` nell'uscita di `sec`):
+
+```sh
+HOME=/tmp/cortex-tauri-t7-home CORTEX_AGENTS_PATH=/usr/bin:/bin GIT_CONFIG_GLOBAL=/dev/null \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude CORTEX_TRASH_DIR=/tmp/cortex-tauri-t7-cestino \
+  FAKE_CLAUDE_SCENARIO=pipeline FAKE_CLAUDE_PROPOSAL=/tmp/cortex-tauri-t7-proposta.txt \
+  CORTEX_DATA_DIR=/tmp/cortex-tauri-t7 src-tauri/target/debug/cortex-tauri
+```
+
+Prove: «fonderia» › **Agenti** › scheda Pipeline › «Fonderia…» → lavagna; **Avvia** chiede conferma
+(c'è `sh scripts/deploy-prova.sh`); il piano finisce, «Validatore del piano» aspetta (Attenzione
+urgente, voce in «In corso»); **Approva** → AIEngineer scrive nel worktree, poi AIInformationArchitect
+e AICyberSec in parallelo; «Validatore UX» resta bloccato da q2 in questions.md finché non premi
+**Tieni il default** o **Rispondi**; g-sec aspetta te; il deploy esce 3 finché non crei
+`/tmp/.cortex-worktrees/fonderia/<worktree>/deploy-ok`, e il giro si ferma lì con l'uscita in
+`runs/<giro>/g-deploy.log`. **Ferma** in qualsiasi momento; a fine giro la Sessione del worktree
+compare tra le Sessioni (pronta da rivedere o interrotta). Notaio: **Verifica**; cambia un carattere in
+`.cortex/pipelines/fonderia-cloudflare/runs/<giro>/notary.jsonl` e riverifica → «La voce N è stata
+alterata». **Leggi con l'AI** (dalla mappa o dalla pagina) → inventario, proposta da
+`FAKE_CLAUDE_PROPOSAL`, Modifica (togli un passo: rivalida), Scarta, Accetta.
 
 ## Dati
 
@@ -411,6 +456,108 @@ agentico (`.claude/`, `.mcp.json`, `CLAUDE.md`, …); i salvataggi di Cortex ste
 contano. Campioni generati dai tipi Rust su fixture `/tmp`: `agentic-map.json`, `agent-detail.json`,
 `marketplaces.json`, `mcp-probes.json`, `plugin-actions.json`. Il registro «in esecuzione» di T3 ora
 tiene anche gli ultimi 200 giri finiti (`recent()`, in memoria), per «Giri recenti».
+
+T7: `list_pipelines(projectId) -> PipelineSummary[]`, `load_pipeline(projectId, pipelineId) ->
+PipelineView` (pipeline, impronta, problemi, spec, domande, giri, giro attuale, agenti della cartella),
+`load_run(projectId, pipelineId, runId) -> RunView`, `save_pipeline(projectId, pipeline,
+expectedHash?, spec?, questions?) -> SaveOutcome` (`saved | conflict | invalid`: sempre validata, niente
+scritto se non lo è o se il file è cambiato), `validate_pipeline(projectId, pipeline, questions?) ->
+Issue[]`, `start_run(projectId, pipelineId, expectedHash?, onEvent: Channel<RunView>) -> RunView`
+(`conflict` se `pipeline.json` non è più quello che hai visto e confermato), `stop_run(runId)`,
+`gate_decision(runId, gateId, approve | reject, note?)`, `answer_question(projectId, pipelineId,
+questionId, answer?)` (assente = Tieni il default), `verify_notary(projectId, pipelineId, runId) ->
+NotaryCheck`, `infer_pipeline(projectId, onProgress: Channel<InferProgress>) -> Proposal`, più
+`smoke_pipeline_report` (solo debug). I luoghi `bot:` sono rifiutati (le pipeline stanno nei
+progetti). Evento `pipelines-changed { projectId, pipelineId, runId }` a ogni cambio di un giro.
+`Starter` ha in più `{ type: "pipeline", id }` (i giri dei bot avviati da un passo). Attenzione
+`pipelineGate` con sorgente `{ type: "pipeline", id: "<runId>:<gateId>" }`, azioni Approve/Reject/Open;
+voce di «In esecuzione» `kind: "pipeline"`, `sourceId` = id del giro. Campioni generati dai tipi Rust:
+`pipelines-list.json`, `pipeline-view.json`, `run-view.json` (catena del notaio vera, ricontrollata nei
+test), `notary-check.json`, `proposal.json`, `infer-progress.json`, `save-outcomes.json`.
+
+## Pipeline (T7)
+
+- **File.** `.cortex/pipelines/<id>/pipeline.json` (`version`, `id`, `name`, `goal`, `trigger`,
+  `nodes`, `edges`, `budget`), `spec.md`, `questions.md` (`## q1 · testo` poi `- blocca:`, `- default:`,
+  `- risposta:`, `- risposta il:`; si riscrive conservando il resto). I giri in `runs/<YYYYMMDD-HHMMSS-xxxx>/`:
+  `run.json`, `notary.jsonl`, `consegne/<nodo>.md`, `<cancello>.log` per i COMMAND. Consiglio: `runs/` nel
+  `.gitignore` del progetto (Cortex non lo tocca).
+- **Validazione** (in Rust, per salvare, avviare e accettare): id validi e unici, frecce tra nodi che
+  esistono, consegne senza giri (le sfide sì, all'indietro), sfide solo tra passi, cancelli con
+  proprietario (HITL/HOTL di una persona, COMMAND con un comando e solo lì), agenti e bot che esistono,
+  domande che bloccano nodi veri.
+- **Esecuzione.** Un thread per passo o comando; un giro alla volta per pipeline. Passo di agente:
+  `claude -p` in stream-json con `--append-system-prompt` = corpo del `.md` dell'agente + regole del
+  passo, `--setting-sources user`, `--tools Read,Glob,Grep` e `--permission-mode default`; con `access:
+  edit` anche `Edit,Write` e `acceptEdits`; `--disallowedTools` col resto di `Bash Edit Write MultiEdit
+  NotebookEdit WebFetch WebSearch`. Il prompt: obiettivo, ruolo, controlli IN/ON, spec.md, domande
+  risposte, consegne di chi viene prima, esiti dei cancelli. Passo di bot: un giro del `BotRunner` con
+  `Trigger::Pipeline` (coda, budget e modalità del bot). COMMAND: `/bin/sh -c` nella cartella di lavoro
+  (avviato e fermato come i turni di T1), tempo massimo (`timeout`, predefinito 600 s), uscita in un log.
+- **Worktree.** Una pipeline con passi `edit` lavora in un worktree creato come **Sessione** di T2 senza
+  agente (`create_for_pipeline`): a fine giro la Sessione va «in attesa» (Attenzione sessionReady: diff,
+  Approva, Scarta come sempre) o «interrotta». Serve un repo git; senza passi `edit` si lavora nella
+  cartella del progetto.
+- **Comandi in una pipeline che scrive.** Un passo `edit` può cambiare qualunque file del worktree (che è
+  uno solo per giro, su tutti i rami), anche lo script di un cancello COMMAND: sarebbe Bash dalla porta
+  di servizio. Perciò in una pipeline con passi `edit` **ogni COMMAND aspetta il tuo sì** (Attenzione
+  urgente, «Approva ed esegui» dopo aver visto il diff della Sessione), e il sì si rifiuta finché un
+  passo `edit` sta ancora lavorando. Se un passo `edit` finisce dopo la richiesta, il sì successivo si
+  rifiuta una volta («riguarda il diff e approva di nuovo», voce nel notaio) e il seguente vale per i
+  file di adesso; mentre il comando approvato gira, nessun passo `edit` parte nello
+  stesso worktree (aspetta che finisca). Respingi ferma il giro senza eseguire niente. Il sì fa solo partire
+  il comando: passa comunque se esce 0. Lo stesso vale con passi affidati a **bot**: lavorano coi permessi
+  loro, che possono comprendere i file del progetto. Senza passi `edit` e senza bot il comando parte da
+  solo (gira su file che nessuno può aver toccato).
+- **Permessi dei turni.** `--allowedTools` dà i permessi solo dentro la cartella di lavoro del passo:
+  `Read(./**)`, e per i passi `edit` anche `Edit(./**) Write(./**)`; Glob e Grep restano disponibili
+  ma senza permesso preso, e fuori dalla cartella chiederebbero un sì che in `-p` nessuno dà. Nessun
+  server MCP: `--mcp-config '{"mcpServers":{}}' --strict-mcp-config`, come i bot.
+- **`.git` del worktree.** I passi hanno il divieto `Edit/Write(./.git)` e `(./.git/**)`; in più, dopo
+  ogni passo che scrive, Cortex confronta il file `.git` del worktree con quello dell'avvio: se è
+  cambiato (un gitdir scelto dall'agente porterebbe i comandi git della Sessione su una config sua) lo
+  rimette com'era e il passo fallisce, quindi il giro si ferma. Lo stesso controllo c'è a fine passo anche
+  se il giro è già fermo, e a fine giro prima di passare il worktree alla Sessione (che allora va
+  «interrotta», non «in attesa»). Anche un `.git` più giù (maiuscole comprese: macOS non le distingue)
+  viene tolto e fa fallire il passo. Tutti i comandi git di Cortex girano con `-c core.fsmonitor=false` e, prima di
+  partire, rifiutano un `.git` che è un link o un file `gitdir:` che porta dentro la cartella stessa o fuori
+  da un `.git/worktrees/…` (o `.git/modules/…`)
+  (così anche un diff aperto mentre il passo scrive non segue un gitdir fatto dall'agente).
+- **Link che portano fuori.** Prima del primo passo, se il worktree ha un link simbolico che porta fuori
+  (o non si risolve), il giro non parte e la Sessione si chiude: Edit/Write ci passerebbero attraverso.
+- **Ancora del notaio.** Dopo ogni voce Cortex scrive `{seq, hash}` dell'ultima in
+  `<dati>/pipeline-anchors/<runId>.json`, fuori dal repo. Verifica (e la vista del giro) confronta la
+  fine del registro con l'ancora: un taglio delle ultime voci o una riscrittura con gli hash ricalcolati
+  si vedono. Senza ancora (giro fatto altrove) la catena può tornare, ma lo si dice.
+- **Timeout dei cancelli** al massimo 7 giorni: oltre, la pipeline non è valida (e il motore lo limita
+  comunque).
+- **Bot nei passi.** Solo bot abilitati sul progetto e non archiviati: controllato alla validazione
+  (salva, avvia, Accetta) e di nuovo al momento del turno.
+- **Link simbolici.** Se `.cortex`, `.cortex/pipelines`, la cartella della pipeline, `runs/`,
+  `pipeline.json`, `spec.md` o `questions.md` sono link (un repo clonato può portarli), Cortex non li
+  segue: la pipeline non compare, non si salva né si avvia (`conflict` con il percorso). I giri che sono
+  link non si leggono né si riscrivono.
+- **Avvio di ciò che hai visto.** Avvia manda l'impronta di `pipeline.json` della pagina (e della
+  conferma dei comandi); il motore legge il file una volta sola e, se l'impronta è cambiata, rifiuta.
+- **Cancelli.** HITL: aspetta te (Attenzione urgente). HOTL: Attenzione non urgente, passa al timeout
+  (predefinito 30 min) con l'orologio iniettabile e un solo timer (al massimo 15 min di sonno). COMMAND:
+  passa se esce 0, altrimenti è respinto. Un no ferma il giro. `control: ON`: chi viene dopo non aspetta.
+- **Domande.** Una domanda aperta blocca il suo nodo; «Tieni il default» o una risposta la chiudono in
+  `questions.md`, sbloccano il giro e finiscono nel notaio e nei prompt.
+- **Notaio.** Voci `giro`, `passo`, `cancello`, `sfida`, `domanda`, `dove`; `hash` = SHA-256 di
+  `prevHash` + corpo canonico, `prevHash` della prima = 64 zeri. `verify` segnala la prima voce
+  illeggibile, tolta (`seq` che salta), alterata o che non si aggancia. Scritto in append con `sync_data`.
+- **Budget.** `maxSteps` (predefinito passi × 3) conta i turni, correzioni comprese; `maxMinutes`
+  (predefinito 120). Oltre: il giro si ferma con la nota.
+- **Riavvio.** Un giro rimasto `running` su disco senza motore vivo si legge `interrupted`.
+- **«Leggi con l'AI».** Inventario dalla mappa di T6 (agenti della cartella, non di plugin) più i bot
+  abilitati sul progetto; il turno (sola lettura, cartella del progetto) riceve inventario, istruzioni e
+  pipeline esistenti, e risponde solo JSON `{pipeline, spec, questions, weaknesses, note}`. Cortex estrae
+  il JSON (anche dentro un blocco ```), normalizza gli attori (maiuscole, nomi → id), **tiene gli id**
+  esistenti (pipeline con lo stesso nome = aggiornamento; nodi dello stesso attore = stesso id;
+  `renamed` dice cosa ha cambiato), valida e aggiunge le debolezze sue (nessuna sfida, nessun cancello HITL,
+  agenti della cartella non usati, passi `edit` senza un COMMAND dopo, ogni comando da controllare,
+  passi che nessuno riceve). Niente scritto fino ad Accetta.
 
 ## Bot (T5)
 
@@ -768,6 +915,19 @@ compreso). Rust ricontrolla dal disco che il file in conflitto sia quello scritt
 Lo script ricontrolla da fuori conteggi, nessuna fuga dal HOME, server MCP mai partito, link intatto,
 Cestino intatto, lock rimosso.
 
+`CORTEX_SMOKE=pipeline` (T7, solo debug): `scripts/smoke-t7.sh` copia la Fonderia dei test in un repo
+git in `/tmp/cortex-tauri-t7-fonderia` (HOME finto, `GIT_CONFIG_GLOBAL=/dev/null`). Il WebView apre la
+mappa e la pipeline (12 nodi sulla lavagna), Avvia con la conferma del COMMAND, aspetta «Validatore del
+piano» in attesa con Approva/Respingi, l'Attenzione e la voce di «In corso», poi «Leggi con l'AI» con
+la proposta del finto (nuova pipeline «Revisione di sicurezza», con testo intorno al JSON e un id
+d'agente in minuscolo), validata, Accetta. Rust ricontrolla dal disco catena del notaio, `run.json`,
+Attenzione e pipeline accettata e stampa
+`{"smoke":"ok","notaryOk":true,"notaryEntries":4,"gateWaiting":true,"stepsDone":1,"attention":true,"accepted":true,…}`.
+Lo script ricontrolla da fuori: due turni (il piano nel worktree, con il prompt di AIPlanner; la
+lettura nel progetto), entrambi `--tools Read,Glob,Grep`, Bash vietato; catena ricucita in Python;
+deploy mai eseguito; consegna del piano; giro non più `running` dopo l'uscita; pipeline accettata con
+id dell'agente normalizzato, `spec.md` e `questions.md`; repo principale pulito; niente `~/.claude`.
+
 ## Dipendenze oltre lo stack fisso
 
 | Pacchetto | Versione | Perché |
@@ -837,7 +997,26 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   **~6–10 ms** in Rust (`repo_grande_sotto_300_ms_fuori_dal_thread`, in `spawn_blocking`), **~10–12 ms**
   dal WebView con l'IPC (smoke). Smoke T6 ~0,5–1 s.
 
+- **T7**: nessuna dipendenza nuova (`sha2` per la catena del notaio c'era già). Bundle JS principale
+  605 kB / **181 kB gzip** (T6: 166). `cargo test`: 339 test (29 sulle pipeline, di cui 3 con il
+  Claude finto vero: Fonderia fino al primo HITL e oltre, «Leggi con l'AI»; 1 sul passo di bot via
+  `BotRunner`); vitest: 170 (14 sulle pipeline). I 29 test delle pipeline girano in ~2,1 s.
+  Smoke T7 ~3,5 s (avvio, worktree, turni).
+
 ## Noti
+
+- **T7, argomenti di Claude Code da verificare col CLI vero**: `--tools` (strumenti disponibili) insieme
+  a `--allowedTools`/`--disallowedTools` e `--append-system-prompt` sono quelli che conosco; le regole
+  con percorso (`Read(./**)`) e il fatto che valgano anche per Glob e Grep sono da confermare; i test
+  provano solo che arrivano al finto. Il Claude finto scrive il suo log sotto un lucchetto (`mkdir`)
+  perché i passi paralleli lo scrivevano a pezzi mescolati.
+- **T7, consegne e notaio nel repo** (`.cortex/pipelines/<id>/runs/<runId>/`), come chiede la spec: si
+  versionano con il codice. Ciò che un agente scrive nella consegna (anche un file letto nella cartella
+  di lavoro) può finire in un commit: guardarle prima di versionare i giri.
+- **T7, worktree del giro** accanto al repo come le Sessioni di T2 (`<genitore>/.cortex-worktrees/<progetto>/`):
+  per la Fonderia in `/tmp` è `/tmp/.cortex-worktrees/fonderia/`, che `smoke-t7.sh` pulisce.
+- **T7, Ferma su un passo di bot** ferma il giro del bot (`BotRunner::stop`), compreso ciò che il bot
+  aveva in coda per quel passo.
 
 - WKWebView di un binario non impacchettato crea le sue cache in `~/Library/WebKit/cortex-tauri` e
   `~/Library/Caches/cortex-tauri` dell'utente vero (non segue `$HOME`). Non è la cartella dati di
@@ -933,6 +1112,26 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
   carico, `coda_per_progetto_e_un_turno_per_bot`).
+
+## Scostamenti dalla spec T7
+
+- In una pipeline con passi `edit` ogni cancello COMMAND chiede prima il sì di una persona (la spec dice
+  solo «passa se esce 0»): senza, un agente con Edit/Write potrebbe far eseguire codice suo riscrivendo lo
+  script. `start_run` prende `expectedHash` (l'impronta confermata).
+- Comandi in più: `validate_pipeline` (la proposta modificata a mano si rivalida prima di Accetta) e
+  `load_run` (un giro passato). `load_run` e `verify_notary` prendono anche `projectId`/`pipelineId`
+  (il giro sta dentro la cartella della pipeline).
+- Le consegne di ogni passo stanno in `runs/<giro>/consegne/<nodo>.md`, l'uscita dei COMMAND in
+  `runs/<giro>/<cancello>.log`.
+- Nessuna posizione nel file: la lavagna calcola colonne (cammino di consegne più lungo) e righe
+  (vicino a chi consegna).
+- Il notaio è sempre Cortex (nessun agente notaio da configurare): il registro c'è per ogni giro.
+- Le «richieste» accettate/respinte del notaio sono le decisioni dei cancelli, le domande chiuse e le
+  sfide (`verdict` sulle voci `cancello`).
+- Il worktree del giro è una Sessione di T2 (stessa revisione, Approva, Scarta) invece di un worktree a
+  parte.
+- La «Fonderia» esiste solo come dati di prova (`src-tauri/tests/fixtures/pipelines/fonderia/`), copiata
+  dagli smoke in `/tmp`.
 
 ## Scostamenti dalla spec T6
 

@@ -3,10 +3,14 @@
 # Scrive righe stream-json prese dai campioni dei test Swift (ClaudeStreamFixture,
 # ClaudeFailureSamples, FakeClaude di ConversationStoreTests).
 #   FAKE_CLAUDE_SCENARIO  ok | tools | denial | session_missing | silence | crash | malformed |
-#                         login_expired | network | slow | ignore_term   (default: ok)
+#                         login_expired | network | slow | ignore_term | pipeline   (default: ok)
 #                         Un prompt che contiene «[scenario:nome]» sceglie lo scenario per quel turno.
 #   FAKE_CLAUDE_LOG       file in cui accodare argv (uno per riga, a capo interni come \\036), cwd e «--fine--».
 #   FAKE_CLAUDE_DELTA_BYTES  dimensione di un delta in `slow` (default 512: 40 delta da 50 ms = 20 KB).
+#   pipeline (T7): un passo risponde «Consegna di <nodo>: fatto.» (il nodo dalla riga «Passo: <id>» del
+#                         prompt); in FAKE_CLAUDE_STEPS, <nodo>.txt = la risposta, <nodo>.exit = codice
+#                         d'uscita, <nodo>.sleep = secondi d'attesa. Il prompt di «Leggi con l'AI» riceve
+#                         il contenuto di FAKE_CLAUDE_PROPOSAL (un file).
 if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code finto)"; exit 0; fi
 prompt="$2"
 sid=""; prev=""; resume=0; allowed=""
@@ -23,7 +27,11 @@ if [ -n "$FAKE_CLAUDE_LOG" ]; then
   # Un argomento per riga; gli a capo dentro un argomento diventano \036 (RS).
   for a in "$@"; do log="$log$(printf '%s' "$a" | tr '\n' '\036')
 "; done
+  # Turni in parallelo (passi di una pipeline): un lucchetto con mkdir, così i blocchi non si mescolano.
+  n=0
+  while ! mkdir "$FAKE_CLAUDE_LOG.lock" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.01; n=$((n + 1)); done
   printf '%s--cwd--\n%s\n--fine--\n' "$log" "$(pwd -P)" >> "$FAKE_CLAUDE_LOG"
+  rmdir "$FAKE_CLAUDE_LOG.lock" 2>/dev/null
 fi
 scenario="${FAKE_CLAUDE_SCENARIO:-ok}"
 case "$prompt" in
@@ -35,6 +43,8 @@ hook() { printf '{"type":"system","subtype":"hook_started","hook_id":"h1","hook_
 delta() { printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}},"session_id":"%s","parent_tool_use_id":null}\n' "$1" "$sid"; }
 full() { printf '{"type":"assistant","message":{"id":"msg_x","type":"message","role":"assistant","content":[{"type":"text","text":"%s"}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$1" "$sid"; }
 result() { printf '{"type":"result","subtype":"success","is_error":false,"duration_ms":5,"num_turns":1,"result":"%s","session_id":"%s","total_cost_usd":0.01,"permission_denials":[],"terminal_reason":"completed"}\n' "$1" "$sid"; }
+# Un file come stringa JSON (barre, virgolette, tab e a capo).
+json_escape() { awk 'BEGIN{ORS=""} {gsub(/\\/,"\\\\"); gsub(/"/,"\\\""); gsub(/\t/,"\\t"); if (NR>1) printf "\\n"; printf "%s", $0}'; }
 tool() { # id nome input risultato
   printf '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"%s","name":"%s","input":{}}},"session_id":"%s","parent_tool_use_id":null}\n' "$1" "$2" "$sid"
   printf '{"type":"assistant","message":{"id":"msg_t","type":"message","role":"assistant","content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$1" "$2" "$3" "$sid"
@@ -58,6 +68,20 @@ case "$scenario" in
     delta "Ho parlato con Cortex"
     full "Ho parlato con Cortex: $n risposte."
     result "Ho parlato con Cortex: $n risposte." ;;
+  pipeline)
+    init
+    case "$prompt" in
+      "Leggi con l'AI"*)
+        if [ -n "$FAKE_CLAUDE_PROPOSAL" ] && [ -f "$FAKE_CLAUDE_PROPOSAL" ]; then txt=$(json_escape < "$FAKE_CLAUDE_PROPOSAL"); else txt="Non ho una proposta."; fi
+        full "$txt"; result "$txt"; exit 0 ;;
+    esac
+    node=$(printf '%s\n' "$prompt" | sed -n 's/^Passo: \(.*\)$/\1/p' | head -n 1)
+    d="$FAKE_CLAUDE_STEPS"
+    if [ -n "$d" ] && [ -f "$d/$node.sleep" ]; then sleep "$(cat "$d/$node.sleep")"; fi
+    if [ -n "$d" ] && [ -f "$d/$node.txt" ]; then txt=$(json_escape < "$d/$node.txt"); else txt="Consegna di $node: fatto."; fi
+    case "$prompt" in *"## Correzione richiesta"*) txt="Consegna di $node corretta dopo la sfida." ;; esac
+    delta "$txt"; full "$txt"; result "$txt"
+    if [ -n "$d" ] && [ -f "$d/$node.exit" ]; then exit "$(cat "$d/$node.exit")"; fi ;;
   ok)
     hook; init
     printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796024400,"rateLimitType":"five_hour"},"session_id":"%s"}\n' "$sid"

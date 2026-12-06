@@ -19,6 +19,7 @@ import {
   SquareSlash,
   Store,
   Trash2,
+  WandSparkles,
   Webhook,
   Workflow,
   X,
@@ -33,6 +34,8 @@ import { ConfirmButton } from '../shell/ConfirmButton'
 import { RunningList } from '../attention/RunningList'
 import { starterLabel } from '../attention/model'
 import { botIdOf, isBotPlace } from '../bots/model'
+import { PipelinePage } from '../pipelines/PipelinePane'
+import { ReadWithAI } from '../pipelines/ReadWithAI'
 
 export const pill = 'inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] transition-colors duration-150 hover:bg-hover disabled:opacity-40'
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
@@ -52,7 +55,7 @@ function Plats({ list }: { list: Platform[] }) {
   )
 }
 
-function Scroll({ children }: { children: ReactNode }) {
+export function Scroll({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[1120px] px-8 pt-6 pb-24">{children}</div>
@@ -60,7 +63,7 @@ function Scroll({ children }: { children: ReactNode }) {
   )
 }
 
-function Header({ place, name, crumbs, onMarket }: { place: string; name: string; crumbs: string[]; onMarket?: () => void }) {
+export function Header({ place, name, crumbs, onMarket }: { place: string; name: string; crumbs: string[]; onMarket?: () => void }) {
   const go = useAgentic((s) => s.go)
   const loading = useAgentic((s) => s.loading[place] ?? false)
   const all = [name, 'Agenti', ...crumbs]
@@ -400,10 +403,21 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
                 </MapCard>
               )}
               {!map.bot && (
-                <MapCard id="pipelines" icon={Workflow} title="Pipeline · cooperazione agentica" count={map.pipelines.length} sources={['.cortex/pipelines/']}>
-                  {map.pipelines.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">Nessuna pipeline. Arrivano con il prossimo round.</li>}
+                <MapCard
+                  id="pipelines"
+                  icon={Workflow}
+                  title="Pipeline · cooperazione agentica"
+                  count={map.pipelines.length}
+                  sources={['.cortex/pipelines/']}
+                  action={
+                    <button type="button" onClick={() => go(place, { type: 'read' })} className={pill}>
+                      <WandSparkles className="size-3.5" aria-hidden /> Leggi con l'AI
+                    </button>
+                  }
+                >
+                  {map.pipelines.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">Nessuna pipeline. «Leggi con l'AI» ne propone una dagli agenti che ci sono.</li>}
                   {map.pipelines.map((p) => (
-                    <Row key={p.id} title={p.name} sub={`${p.steps} passi · ${p.gates} cancelli`} path={p.path} />
+                    <Row key={p.id} title={p.name} sub={`${p.steps} passi · ${p.gates} cancelli`} path={p.path} onClick={() => go(place, { type: 'pipeline', id: p.id })} />
                   ))}
                 </MapCard>
               )}
@@ -438,7 +452,7 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
 
 /* ---------- Dettaglio agente ---------- */
 
-function Block({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
+export function Block({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-8">
       <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
@@ -902,6 +916,8 @@ export function AgenticPane({ project: place }: { project: Project }) {
   }, [api, id])
   if (page.type === 'agent') return <AgentDetailView key={page.path} place={id} name={place.name} path={page.path} />
   if (page.type === 'market') return <MarketView place={id} name={place.name} page={page} />
+  if (page.type === 'pipeline' && !map?.bot) return <PipelinePage key={page.id} place={id} name={place.name} id={page.id} runId={page.run} node={page.node} />
+  if (page.type === 'read' && !map?.bot) return <ReadWithAI place={place} />
   if (!map) {
     return (
       <div className="flex h-full flex-col">

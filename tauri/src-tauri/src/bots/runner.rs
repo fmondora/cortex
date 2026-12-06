@@ -35,6 +35,8 @@ use std::time::Duration;
 
 pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 pub type OnChanged = Arc<dyn Fn() + Send + Sync>;
+/// T7: un giro è finito (`Some`) o non partirà più (`None`: tolto dalla coda, avvio fallito).
+pub type OnRunEnd = Arc<dyn Fn(&RunRequest, Option<&TurnOutcome>) + Send + Sync>;
 
 /// Strumenti di Claude per il turno del bot: sola lettura più i `cortex_*`.
 pub const BOT_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
@@ -84,11 +86,24 @@ impl Default for RunnerConfig {
     rename_all_fields = "camelCase"
 )]
 pub enum Trigger {
-    Chat { chat_id: String },
-    Schedule { schedule_id: String },
-    Task { task_id: String },
-    TaskResult { task_id: String },
+    Chat {
+        chat_id: String,
+    },
+    Schedule {
+        schedule_id: String,
+    },
+    Task {
+        task_id: String,
+    },
+    TaskResult {
+        task_id: String,
+    },
     Manual,
+    /// T7: un passo di una pipeline eseguito da questo bot.
+    Pipeline {
+        run_id: String,
+        node_id: String,
+    },
 }
 
 impl Trigger {
@@ -99,6 +114,7 @@ impl Trigger {
             Trigger::Task { task_id } => format!("compito:{task_id}"),
             Trigger::TaskResult { task_id } => format!("esito:{task_id}"),
             Trigger::Manual => "manuale".into(),
+            Trigger::Pipeline { run_id, node_id } => format!("pipeline:{run_id}:{node_id}"),
         }
     }
 
@@ -109,6 +125,7 @@ impl Trigger {
             Trigger::Task { .. } => "compito ricevuto",
             Trigger::TaskResult { .. } => "esito di un compito",
             Trigger::Manual => "giro a mano",
+            Trigger::Pipeline { .. } => "passo di una pipeline",
         }
     }
 
@@ -120,6 +137,7 @@ impl Trigger {
                 None => Starter::User,
             },
             Trigger::TaskResult { .. } => Starter::Bot { id: bot_id.into() },
+            Trigger::Pipeline { run_id, .. } => Starter::Pipeline { id: run_id.clone() },
             _ => Starter::User,
         }
     }
@@ -185,6 +203,7 @@ pub struct BotRunner {
     on_changed: Mutex<Option<OnChanged>>,
     data_dir: PathBuf,
     me: Mutex<Weak<BotRunner>>,
+    on_run_end: Mutex<Option<OnRunEnd>>,
 }
 
 fn up(s: &str) -> String {
@@ -209,6 +228,7 @@ impl BotRunner {
             on_changed: Mutex::new(None),
             data_dir,
             me: Mutex::new(Weak::new()),
+            on_run_end: Mutex::new(None),
         });
         *r.me.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&r);
         r
@@ -220,6 +240,17 @@ impl BotRunner {
 
     pub fn set_on_changed(&self, f: OnChanged) {
         *self.on_changed.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub fn set_on_run_end(&self, f: OnRunEnd) {
+        *self.on_run_end.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn run_ended(&self, req: &RunRequest, out: Option<&TurnOutcome>) {
+        let f = self.on_run_end.lock().ok().and_then(|g| g.clone());
+        if let Some(f) = f {
+            f(req, out);
+        }
     }
 
     fn changed(&self) {
@@ -425,6 +456,7 @@ impl BotRunner {
             self.hub
                 .bot_failed(&bot.id, req.trigger.label(), e.message());
             self.close_task(req, e.message());
+            self.run_ended(req, None);
             return Err(e);
         }
         self.changed();
@@ -506,6 +538,7 @@ impl BotRunner {
                 r,
                 "Giro tolto dalla coda (bot fermato, in pausa o archiviato).",
             );
+            self.run_ended(r, None);
         }
         if let Some(c) = control {
             c.stop();
@@ -934,6 +967,7 @@ impl BotRunner {
                 }
             }
         }
+        self.run_ended(req, Some(&out));
         self.finish_active(&bot.id, run_id);
     }
 
@@ -1171,7 +1205,7 @@ impl TurnOutcome {
     }
 }
 
-fn read_turn(running: chat_runner::Running, timeout: Duration) -> TurnOutcome {
+pub fn read_turn(running: chat_runner::Running, timeout: Duration) -> TurnOutcome {
     let mut out = TurnOutcome::default();
     let mut streamed = String::new();
     let mut final_text: Option<String> = None;

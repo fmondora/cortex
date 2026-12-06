@@ -14,7 +14,9 @@ import { runFilesSmoke } from './files/smoke'
 import type { Focus } from './ipc/types'
 import { MainPane } from './shell/MainPane'
 import { useAgentic } from './state/agentic'
+import { usePipelines } from './state/pipelines'
 import { runAgenticSmoke } from './agentic/smoke'
+import { runPipelineSmoke } from './pipelines/smoke'
 import { Rail } from './shell/Rail'
 import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
 import { Sidebar2 } from './shell/Sidebar2'
@@ -65,6 +67,7 @@ function useAppEvents() {
     useFiles.getState().setApi(api)
     useBots.getState().setApi(api)
     useAgentic.getState().setApi(api)
+    usePipelines.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
     api
@@ -92,6 +95,7 @@ function useAppEvents() {
             .finally(() => void api.filesFlushed().catch(() => undefined)),
         botsChanged: () => void useBots.getState().refresh(),
         agenticChanged: (projectId) => useAgentic.getState().onChanged(projectId),
+        pipelinesChanged: (projectId, pipelineId, runId) => usePipelines.getState().onChanged(projectId, pipelineId, runId),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -333,6 +337,18 @@ function useAgenticSmoke() {
   }, [boot, api])
 }
 
+/** Con CORTEX_SMOKE=pipeline (T7, solo debug): la Fonderia dal vivo (vedi `pipelines/smoke.ts`). */
+function usePipelineSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'pipeline' || !api || started.current) return
+    started.current = true
+    void runPipelineSmoke(api, boot.projects.projects)
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
@@ -344,6 +360,7 @@ export function Shell() {
   useFilesSmoke()
   useBotSmoke()
   useAgenticSmoke()
+  usePipelineSmoke()
   useFocusReport()
 
   return (

@@ -5,6 +5,8 @@ import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue } from '../
 import { useBots } from '../state/bots'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
+import type { InferProgress, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineQuestion, PipelineView, RunView, SaveOutcome } from '../ipc/types'
+import { usePipelines } from '../state/pipelines'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
 import { useChats } from '../state/chats'
@@ -19,6 +21,7 @@ const initialAttention = useAttention.getState()
 const initialFiles = useFiles.getState()
 const initialBots = useBots.getState()
 const initialAgentic = useAgentic.getState()
+const initialPipelines = usePipelines.getState()
 
 export function resetStore() {
   useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false, projectError: null })
@@ -45,6 +48,7 @@ export function resetStore() {
   useAttention.setState({ ...initialAttention, api: null, attentions: [], running: [], warning: null, error: null })
   useBots.setState({ ...initialBots, api: null, load: null, error: null, notice: null, caps: [], templates: [], queues: {}, newOpen: false })
   useAgentic.setState({ ...initialAgentic, api: null, maps: {}, loading: {}, errors: {}, page: {}, details: {}, detailErrors: {}, drafts: {}, base: {}, conflicts: {}, saving: {}, notices: {}, markets: {}, marketErrors: {}, busyPlugin: {}, probes: {} })
+  usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
   useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
 }
 
@@ -335,6 +339,22 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const logs = new Map<string, OnSessionLog>()
   /** Mappa agentica finta (T6): mappe e dettagli per luogo, «disco» degli agenti, marketplace. */
   const agentic = { maps: new Map<string, AgenticMap>(), details: new Map<string, AgentDetail>(), disk: new Map<string, string>(), markets: new Map<string, MarketplacesView>() }
+  /** Pipeline finte: viste per `projectId|pipelineId`, giri per id, la proposta di «Leggi con l'AI». */
+  const pipes = {
+    views: new Map<string, PipelineView>(),
+    runs: new Map<string, RunView>(),
+    proposals: new Map<string, PipelineProposal>(),
+    /** I problemi che `validatePipeline` trova (per id di pipeline). */
+    issues: new Map<string, PipelineIssue[]>(),
+    /** Il giro che `startRun` restituisce (per id di pipeline). */
+    starts: new Map<string, RunView>(),
+    saved: [] as { projectId: string; pipeline: Pipeline; expectedHash: string | null }[],
+  }
+  const pipeView = (projectId: string, id: string) => {
+    const v = pipes.views.get(`${projectId}|${id}`)
+    if (!v) throw { kind: 'notFound', message: 'Pipeline non trovata.' }
+    return v
+  }
   let n = 0
   const api = {
     bootInfo: vi.fn(async () => boot),
@@ -632,9 +652,101 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     probeMcp: vi.fn(async (_p: string, serverId: string): Promise<McpProbe> => ({ serverId, ok: true, serverName: 'finto', tools: ['cerca'], message: 'Connesso: 1 strumento.', elapsedMs: 5 })),
     smokeAgenticReport: vi.fn(async () => undefined),
+    listPipelines: vi.fn(async (projectId: string) =>
+      [...pipes.views.entries()]
+        .filter(([k]) => k.startsWith(`${projectId}|`))
+        .map(([, v]) => ({
+          id: v.id,
+          name: v.pipeline?.name ?? v.id,
+          goal: v.pipeline?.goal ?? '',
+          path: v.path,
+          steps: v.pipeline?.nodes.filter((x) => x.kind === 'step').length ?? 0,
+          gates: v.pipeline?.nodes.filter((x) => x.kind === 'gate').length ?? 0,
+          challenges: v.pipeline?.edges.filter((e) => e.kind === 'challenge').length ?? 0,
+          lastRun: v.runs[0] ? { id: v.runs[0].id, status: v.runs[0].status, startedAt: v.runs[0].startedAt } : null,
+          waiting: 0,
+          error: v.error,
+        })),
+    ),
+    loadPipeline: vi.fn(async (projectId: string, id: string): Promise<PipelineView> => structuredClone(pipeView(projectId, id))),
+    loadRun: vi.fn(async (_p: string, _id: string, runId: string): Promise<RunView> => {
+      const r = pipes.runs.get(runId)
+      if (!r) throw { kind: 'notFound', message: 'Giro non trovato.' }
+      return structuredClone(r)
+    }),
+    savePipeline: vi.fn(async (projectId: string, pipeline: Pipeline, expectedHash: string | null, spec?: string | null, questions?: PipelineQuestion[] | null): Promise<SaveOutcome> => {
+      const issues = pipes.issues.get(pipeline.id) ?? []
+      if (issues.length) return { status: 'invalid', issues }
+      const key = `${projectId}|${pipeline.id}`
+      const cur = pipes.views.get(key)
+      if (cur && cur.hash !== expectedHash) return { status: 'conflict', hash: cur.hash }
+      const hash = fakeHash(JSON.stringify(pipeline))
+      pipes.saved.push({ projectId, pipeline, expectedHash })
+      pipes.views.set(key, {
+        id: pipeline.id,
+        path: `.cortex/pipelines/${pipeline.id}/pipeline.json`,
+        pipeline,
+        hash,
+        error: null,
+        issues: [],
+        spec: cur?.spec ?? spec ?? null,
+        specPath: `.cortex/pipelines/${pipeline.id}/spec.md`,
+        questions: cur?.questions ?? questions ?? [],
+        questionsPath: `.cortex/pipelines/${pipeline.id}/questions.md`,
+        runs: cur?.runs ?? [],
+        current: null,
+        agents: cur?.agents ?? [],
+      })
+      return { status: 'saved', hash }
+    }),
+    validatePipeline: vi.fn(async (_p: string, pipeline: Pipeline): Promise<PipelineIssue[]> => pipes.issues.get(pipeline.id) ?? []),
+    startRun: vi.fn(async (projectId: string, id: string, expectedHash: string | null, onEvent: (v: RunView) => void): Promise<RunView> => {
+      const r = pipes.starts.get(id)
+      if (!r) throw { kind: 'conflict', message: 'Non parte.' }
+      if (expectedHash !== null && expectedHash !== pipeView(projectId, id).hash) throw { kind: 'conflict', message: 'pipeline.json è cambiato dopo che l’hai aperto.' }
+      pipes.runs.set(r.record.id, r)
+      const v = pipeView(projectId, id)
+      v.current = r
+      v.runs = [r.record, ...v.runs.filter((x) => x.id !== r.record.id)]
+      onEvent(structuredClone(r))
+      return structuredClone(r)
+    }),
+    stopRun: vi.fn(async (runId: string): Promise<RunView> => {
+      const r = pipes.runs.get(runId)
+      if (!r) throw { kind: 'notFound', message: 'Giro non trovato.' }
+      r.record.status = 'stopped'
+      r.live = false
+      return structuredClone(r)
+    }),
+    gateDecision: vi.fn(async (runId: string, gateId: string, decision: 'approve' | 'reject'): Promise<RunView> => {
+      const r = pipes.runs.get(runId)
+      if (!r) throw { kind: 'notFound', message: 'Giro non trovato.' }
+      r.record.nodes[gateId] = { ...r.record.nodes[gateId], state: decision === 'approve' ? 'done' : 'rejected' }
+      if (decision === 'reject') {
+        r.record.status = 'failed'
+        r.live = false
+      }
+      r.whereNow = decision === 'approve' ? 'avanti' : 'respinto'
+      return structuredClone(r)
+    }),
+    answerQuestion: vi.fn(async (projectId: string, id: string, questionId: string, answer: string | null): Promise<PipelineQuestion[]> => {
+      const v = pipeView(projectId, id)
+      v.questions = v.questions.map((q) => (q.id === questionId ? { ...q, answer: answer ?? q.default, answeredAt: '2026-12-07T10:05:00.000Z' } : q))
+      return structuredClone(v.questions)
+    }),
+    verifyNotary: vi.fn(async (_p: string, _id: string, runId: string): Promise<NotaryCheck> => structuredClone(pipes.runs.get(runId)?.check ?? { ok: true, entries: 0, brokenAt: null, problem: null })),
+    inferPipeline: vi.fn(async (projectId: string, onProgress: (p: InferProgress) => void): Promise<PipelineProposal> => {
+      const p = pipes.proposals.get(projectId)
+      if (!p) throw { kind: 'conflict', message: 'La lettura non è riuscita.' }
+      p.read.forEach((path, i) => onProgress({ stage: 'reading', path, done: i + 1, total: p.read.length }))
+      onProgress({ stage: 'asking' })
+      onProgress({ stage: 'done' })
+      return structuredClone(p)
+    }),
+    smokePipelineReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

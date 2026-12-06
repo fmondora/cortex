@@ -2069,3 +2069,65 @@ fn cartella_del_turno_solo_dell_utente() {
     assert_eq!(mode & 0o777, 0o700);
     drop(ts);
 }
+
+/* ---------- T7: un passo di pipeline affidato a un bot ---------- */
+
+#[test]
+fn passo_di_pipeline_affidato_a_un_bot_passa_dal_runner() {
+    use cortex_tauri_lib::pipeline::model::Access;
+    use cortex_tauri_lib::pipeline::run::{StopToken, TurnJob};
+    use cortex_tauri_lib::pipeline_host::BotSteps;
+    use cortex_tauri_lib::running::{RunningKind, Starter};
+    let e = env_with("pipeline");
+    let bot = e.bot("Revisore", PermissionMode::Ask, &[A]);
+    let steps = BotSteps::new(&e.runner, Arc::clone(&e.store));
+    let job = TurnJob {
+        project_id: A.into(),
+        pipeline_id: "prova".into(),
+        run_id: "20261207-100000-abcd".into(),
+        node_id: "rev".into(),
+        cwd: e.data.clone(),
+        prompt: "Pipeline «Prova»\nPasso: rev\nRivedi la consegna.".into(),
+        system: String::new(),
+        access: Access::Read,
+        model: None,
+        bot_id: Some(bot.id.clone()),
+    };
+    let r = steps.turn(&job, &StopToken::new());
+    assert!(r.ok, "{r:?}");
+    assert!(r.text.contains("Consegna di rev"), "{}", r.text);
+    // È un giro del bot come gli altri: compare fra i recenti, avviato dalla pipeline.
+    // Il risultato arriva al passo appena c'è; il runner chiude il giro subito dopo.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let recent = loop {
+        let r = e.hub.running.recent();
+        if r.iter().any(|f| f.item.kind == RunningKind::Bot) || std::time::Instant::now() > deadline
+        {
+            break r;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let item = recent
+        .iter()
+        .find(|f| f.item.kind == RunningKind::Bot)
+        .expect("giro del bot fra i recenti");
+    assert!(
+        matches!(&item.item.started_by, Starter::Pipeline { .. }),
+        "{:?}",
+        item.item.started_by
+    );
+    let calls = e.calls();
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].0.iter().any(|a| a.contains("Passo: rev")));
+    // Un progetto su cui il bot non è abilitato: il passo fallisce, niente giro.
+    let mut other = job.clone();
+    other.project_id = B.into();
+    let r = steps.turn(&other, &StopToken::new());
+    assert!(!r.ok && r.error.unwrap().contains("non è abilitato"));
+    assert_eq!(e.calls().len(), 1);
+    // Un bot che non c'è: il passo fallisce senza aspettare.
+    let mut ghost = job.clone();
+    ghost.bot_id = Some("nessuno".into());
+    let r = steps.turn(&ghost, &StopToken::new());
+    assert!(!r.ok && r.error.unwrap().contains("Il bot non c"));
+}

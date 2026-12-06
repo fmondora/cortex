@@ -35,11 +35,23 @@ impl RunningKind {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Starter {
     User,
-    Chat { id: String },
-    Terminal { id: String },
+    Chat {
+        id: String,
+    },
+    Terminal {
+        id: String,
+    },
     Schedule,
-    Bot { id: String },
-    Agent { id: String },
+    Bot {
+        id: String,
+    },
+    Agent {
+        id: String,
+    },
+    /// T7: un giro di pipeline (un bot che fa un passo).
+    Pipeline {
+        id: String,
+    },
 }
 
 impl Starter {
@@ -52,6 +64,7 @@ impl Starter {
             Starter::Schedule => "schedule".into(),
             Starter::Bot { id } => format!("bot {id}"),
             Starter::Agent { id } => format!("agent {id}"),
+            Starter::Pipeline { id } => format!("pipeline {id}"),
         }
     }
 }

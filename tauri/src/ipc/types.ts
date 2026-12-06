@@ -646,6 +646,7 @@ export type Starter =
   | { type: 'terminal'; id: string }
   | { type: 'bot'; id: string }
   | { type: 'agent'; id: string }
+  | { type: 'pipeline'; id: string }
 export type RunningItem = {
   id: string
   kind: RunningKind
@@ -723,7 +724,7 @@ export const isAttentionsLoad = (v: unknown): v is AttentionsLoad =>
 const isStarter = (v: unknown): v is Starter => {
   if (!isObj(v)) return false
   if (v.type === 'user' || v.type === 'schedule') return keys(v, ['type'])
-  return oneOf('chat', 'terminal', 'bot', 'agent')(v.type) && keys(v, ['type', 'id']) && isStr(v.id)
+  return oneOf('chat', 'terminal', 'bot', 'agent', 'pipeline')(v.type) && keys(v, ['type', 'id']) && isStr(v.id)
 }
 
 export const isRunningItem = (v: unknown): v is RunningItem =>
@@ -1361,3 +1362,226 @@ export const isPluginActionResult = (v: unknown): v is PluginActionResult =>
   isObj(v) && keys(v, ['status', 'message', 'settingsHash']) && oneOf('done', 'conflict')(v.status) && isStr(v.message) && strOrNull(v.settingsHash)
 export const isMcpProbe = (v: unknown): v is McpProbe =>
   isObj(v) && keys(v, ['serverId', 'ok', 'serverName', 'tools', 'message', 'elapsedMs']) && isStr(v.serverId) && isBool(v.ok) && strOrNull(v.serverName) && isStrArray(v.tools) && isStr(v.message) && isNum(v.elapsedMs)
+
+/* ---------- T7: pipeline di cooperazione agentica ---------- */
+
+export type PipelineActor = { type: 'agent'; agentId: string } | { type: 'bot'; botId: string } | { type: 'sub'; agentId: string; name: string }
+export type GateSchema = 'HITL' | 'HOTL' | 'COMMAND'
+export type GateControl = 'IN' | 'ON'
+export type GateOwner = { type: 'user' } | { type: 'agent'; agentId: string }
+export type StepAccess = 'read' | 'edit'
+export type StepCheck = { kind: GateControl; label: string }
+export type StepNode = { kind: 'step'; id: string; actor: PipelineActor; role: string; access?: StepAccess; checks?: StepCheck[] }
+export type GateNode = { kind: 'gate'; id: string; label: string; owner?: GateOwner; schema: GateSchema; control: GateControl; rule?: string; command?: string; timeout?: number }
+export type PipelineNode = StepNode | GateNode
+export type EdgeKind = 'handoff' | 'challenge'
+export type PipelineEdge = { from: string; to: string; kind: EdgeKind; label?: string }
+export type PipelineBudget = { maxSteps?: number; maxMinutes?: number }
+export type Pipeline = { version: number; id: string; name: string; goal: string; trigger: string; nodes: PipelineNode[]; edges: PipelineEdge[]; budget?: PipelineBudget }
+export type PipelineIssue = { node: string | null; message: string }
+export type PipelineQuestion = { id: string; text: string; default: string; blocks: string; answer?: string; answeredAt?: string }
+
+export type PipelineRunStatus = 'running' | 'done' | 'failed' | 'stopped' | 'interrupted'
+export type NodeState = 'pending' | 'running' | 'gate' | 'blocked' | 'done' | 'rejected' | 'failed'
+export type NodeRun = { state: NodeState; executor?: string; startedAt?: string; endedAt?: string; note?: string; deadline?: string; attempts: number }
+export type RunRecord = {
+  version: number
+  id: string
+  pipelineId: string
+  pipelineName: string
+  projectId: string
+  status: PipelineRunStatus
+  startedBy: Starter
+  startedAt: string
+  endedAt?: string
+  workdir: string
+  sessionId?: string
+  nodes: Record<string, NodeRun>
+  turnsUsed: number
+  maxTurns: number
+  note?: string
+}
+export type NotaryKind = 'giro' | 'passo' | 'cancello' | 'sfida' | 'domanda' | 'dove'
+export type NotaryEntry = { seq: number; at: string; kind: NotaryKind; nodeId?: string; outcome?: string; verdict?: 'accettata' | 'respinta'; by?: string; text: string; prevHash: string; hash: string }
+export type NotaryCheck = { ok: boolean; entries: number; brokenAt: number | null; problem: string | null }
+export type RunView = { record: RunRecord; notary: NotaryEntry[]; check: NotaryCheck; whereNow: string; live: boolean }
+export type RunBrief = { id: string; status: PipelineRunStatus; startedAt: string }
+export type PipelineSummary = { id: string; name: string; goal: string; path: string; steps: number; gates: number; challenges: number; lastRun: RunBrief | null; waiting: number; error: string | null }
+export type PipelineView = {
+  id: string
+  path: string
+  pipeline: Pipeline | null
+  hash: string | null
+  error: string | null
+  issues: PipelineIssue[]
+  spec: string | null
+  specPath: string
+  questions: PipelineQuestion[]
+  questionsPath: string
+  runs: RunRecord[]
+  current: RunView | null
+  agents: string[]
+}
+export type SaveOutcome = { status: 'saved'; hash: string } | { status: 'conflict'; hash: string | null } | { status: 'invalid'; issues: PipelineIssue[] }
+export type InventoryItem = { id: string; kind: string; name: string; path: string; description: string; model: string | null; tools: string[]; plugin: string | null }
+export type InferProgress = { stage: 'reading'; path: string; done: number; total: number } | { stage: 'asking' } | { stage: 'done' }
+export type PipelineProposal = {
+  read: string[]
+  inventory: InventoryItem[]
+  pipeline: Pipeline | null
+  spec: string | null
+  questions: PipelineQuestion[]
+  weaknesses: string[]
+  note: string
+  issues: PipelineIssue[]
+  valid: boolean
+  updates: string | null
+  renamed: [string, string][]
+}
+export type GateDecision = 'approve' | 'reject'
+
+const optStr = (v: unknown) => v === undefined || isStr(v)
+const optNum = (v: unknown) => v === undefined || isNum(v)
+const isControl = oneOf<GateControl>('IN', 'ON')
+const isActor = (v: unknown): v is PipelineActor => {
+  if (!isObj(v)) return false
+  if (v.type === 'agent') return keys(v, ['type', 'agentId']) && isStr(v.agentId)
+  if (v.type === 'bot') return keys(v, ['type', 'botId']) && isStr(v.botId)
+  return v.type === 'sub' && keys(v, ['type', 'agentId', 'name']) && isStr(v.agentId) && isStr(v.name)
+}
+const isOwner = (v: unknown): v is GateOwner => isObj(v) && (v.type === 'user' ? keys(v, ['type']) : v.type === 'agent' && keys(v, ['type', 'agentId']) && isStr(v.agentId))
+const isPipelineNode = (v: unknown): v is PipelineNode => {
+  if (!isObj(v) || !isStr(v.id)) return false
+  if (v.kind === 'step')
+    return (
+      only(v, ['kind', 'id', 'actor', 'role'], ['access', 'checks']) &&
+      isActor(v.actor) &&
+      isStr(v.role) &&
+      (v.access === undefined || oneOf<StepAccess>('read', 'edit')(v.access)) &&
+      (v.checks === undefined || listOf((c: unknown): c is StepCheck => isObj(c) && keys(c, ['kind', 'label']) && isControl(c.kind) && isStr(c.label))(v.checks))
+    )
+  return (
+    v.kind === 'gate' &&
+    only(v, ['kind', 'id', 'label', 'schema', 'control'], ['owner', 'rule', 'command', 'timeout']) &&
+    isStr(v.label) &&
+    (v.owner === undefined || isOwner(v.owner)) &&
+    oneOf<GateSchema>('HITL', 'HOTL', 'COMMAND')(v.schema) &&
+    isControl(v.control) &&
+    optStr(v.rule) &&
+    optStr(v.command) &&
+    optNum(v.timeout)
+  )
+}
+const isEdge = (v: unknown): v is PipelineEdge =>
+  isObj(v) && only(v, ['from', 'to', 'kind'], ['label']) && isStr(v.from) && isStr(v.to) && oneOf<EdgeKind>('handoff', 'challenge')(v.kind) && optStr(v.label)
+export const isPipeline = (v: unknown): v is Pipeline =>
+  isObj(v) &&
+  only(v, ['version', 'id', 'name', 'goal', 'trigger', 'nodes', 'edges'], ['budget']) &&
+  isNum(v.version) &&
+  isStr(v.id) &&
+  isStr(v.name) &&
+  isStr(v.goal) &&
+  isStr(v.trigger) &&
+  listOf(isPipelineNode)(v.nodes) &&
+  listOf(isEdge)(v.edges) &&
+  (v.budget === undefined || (isObj(v.budget) && only(v.budget, [], ['maxSteps', 'maxMinutes']) && optNum(v.budget.maxSteps) && optNum(v.budget.maxMinutes)))
+const isIssue = (v: unknown): v is PipelineIssue => isObj(v) && keys(v, ['node', 'message']) && strOrNull(v.node) && isStr(v.message)
+const isQuestion = (v: unknown): v is PipelineQuestion =>
+  isObj(v) && only(v, ['id', 'text', 'default', 'blocks'], ['answer', 'answeredAt']) && isStr(v.id) && isStr(v.text) && isStr(v.default) && isStr(v.blocks) && optStr(v.answer) && optStr(v.answeredAt)
+const isRunStatus = oneOf<PipelineRunStatus>('running', 'done', 'failed', 'stopped', 'interrupted')
+const isNodeRun = (v: unknown): v is NodeRun =>
+  isObj(v) &&
+  only(v, ['state', 'attempts'], ['executor', 'startedAt', 'endedAt', 'note', 'deadline']) &&
+  oneOf<NodeState>('pending', 'running', 'gate', 'blocked', 'done', 'rejected', 'failed')(v.state) &&
+  isNum(v.attempts) &&
+  ['executor', 'startedAt', 'endedAt', 'note', 'deadline'].every((k) => optStr(v[k]))
+const isRunRecord = (v: unknown): v is RunRecord =>
+  isObj(v) &&
+  only(v, ['version', 'id', 'pipelineId', 'pipelineName', 'projectId', 'status', 'startedBy', 'startedAt', 'workdir', 'nodes', 'turnsUsed', 'maxTurns'], ['endedAt', 'sessionId', 'note']) &&
+  ['id', 'pipelineId', 'pipelineName', 'projectId', 'startedAt', 'workdir'].every((k) => isStr(v[k])) &&
+  isRunStatus(v.status) &&
+  isStarter(v.startedBy) &&
+  isObj(v.nodes) &&
+  Object.values(v.nodes).every(isNodeRun) &&
+  isNum(v.turnsUsed) &&
+  isNum(v.maxTurns) &&
+  optStr(v.endedAt) &&
+  optStr(v.sessionId) &&
+  optStr(v.note)
+const isNotaryEntry = (v: unknown): v is NotaryEntry =>
+  isObj(v) &&
+  only(v, ['seq', 'at', 'kind', 'text', 'prevHash', 'hash'], ['nodeId', 'outcome', 'verdict', 'by']) &&
+  isNum(v.seq) &&
+  isStr(v.at) &&
+  oneOf<NotaryKind>('giro', 'passo', 'cancello', 'sfida', 'domanda', 'dove')(v.kind) &&
+  isStr(v.text) &&
+  isStr(v.prevHash) &&
+  isStr(v.hash) &&
+  optStr(v.nodeId) &&
+  optStr(v.outcome) &&
+  optStr(v.by) &&
+  (v.verdict === undefined || oneOf('accettata', 'respinta')(v.verdict))
+export const isNotaryCheck = (v: unknown): v is NotaryCheck =>
+  isObj(v) && keys(v, ['ok', 'entries', 'brokenAt', 'problem']) && isBool(v.ok) && isNum(v.entries) && orNull(isNum)(v.brokenAt) && strOrNull(v.problem)
+export const isRunView = (v: unknown): v is RunView =>
+  isObj(v) && keys(v, ['record', 'notary', 'check', 'whereNow', 'live']) && isRunRecord(v.record) && listOf(isNotaryEntry)(v.notary) && isNotaryCheck(v.check) && isStr(v.whereNow) && isBool(v.live)
+export const isPipelineSummary = (v: unknown): v is PipelineSummary =>
+  isObj(v) &&
+  keys(v, ['id', 'name', 'goal', 'path', 'steps', 'gates', 'challenges', 'lastRun', 'waiting', 'error']) &&
+  isStr(v.id) &&
+  isStr(v.name) &&
+  isStr(v.goal) &&
+  isStr(v.path) &&
+  isNum(v.steps) &&
+  isNum(v.gates) &&
+  isNum(v.challenges) &&
+  (v.lastRun === null || (isObj(v.lastRun) && keys(v.lastRun, ['id', 'status', 'startedAt']) && isStr(v.lastRun.id) && isRunStatus(v.lastRun.status) && isStr(v.lastRun.startedAt))) &&
+  isNum(v.waiting) &&
+  strOrNull(v.error)
+export const isPipelineView = (v: unknown): v is PipelineView =>
+  isObj(v) &&
+  keys(v, ['id', 'path', 'pipeline', 'hash', 'error', 'issues', 'spec', 'specPath', 'questions', 'questionsPath', 'runs', 'current', 'agents']) &&
+  isStr(v.id) &&
+  isStr(v.path) &&
+  orNull(isPipeline)(v.pipeline) &&
+  strOrNull(v.hash) &&
+  strOrNull(v.error) &&
+  listOf(isIssue)(v.issues) &&
+  strOrNull(v.spec) &&
+  isStr(v.specPath) &&
+  listOf(isQuestion)(v.questions) &&
+  isStr(v.questionsPath) &&
+  listOf(isRunRecord)(v.runs) &&
+  orNull(isRunView)(v.current) &&
+  isStrArray(v.agents)
+export const isSaveOutcome = (v: unknown): v is SaveOutcome =>
+  isObj(v) &&
+  ((v.status === 'saved' && keys(v, ['status', 'hash']) && isStr(v.hash)) ||
+    (v.status === 'conflict' && keys(v, ['status', 'hash']) && strOrNull(v.hash)) ||
+    (v.status === 'invalid' && keys(v, ['status', 'issues']) && listOf(isIssue)(v.issues)))
+export const isInferProgress = (v: unknown): v is InferProgress =>
+  isObj(v) &&
+  ((v.stage === 'reading' && keys(v, ['stage', 'path', 'done', 'total']) && isStr(v.path) && isNum(v.done) && isNum(v.total)) ||
+    ((v.stage === 'asking' || v.stage === 'done') && keys(v, ['stage'])))
+const isInventoryItem = (v: unknown): v is InventoryItem =>
+  isObj(v) &&
+  keys(v, ['id', 'kind', 'name', 'path', 'description', 'model', 'tools', 'plugin']) &&
+  ['id', 'kind', 'name', 'path', 'description'].every((k) => isStr(v[k])) &&
+  strOrNull(v.model) &&
+  isStrArray(v.tools) &&
+  strOrNull(v.plugin)
+export const isPipelineProposal = (v: unknown): v is PipelineProposal =>
+  isObj(v) &&
+  keys(v, ['read', 'inventory', 'pipeline', 'spec', 'questions', 'weaknesses', 'note', 'issues', 'valid', 'updates', 'renamed']) &&
+  isStrArray(v.read) &&
+  listOf(isInventoryItem)(v.inventory) &&
+  orNull(isPipeline)(v.pipeline) &&
+  strOrNull(v.spec) &&
+  listOf(isQuestion)(v.questions) &&
+  isStrArray(v.weaknesses) &&
+  isStr(v.note) &&
+  listOf(isIssue)(v.issues) &&
+  isBool(v.valid) &&
+  strOrNull(v.updates) &&
+  Array.isArray(v.renamed) &&
+  v.renamed.every((r) => Array.isArray(r) && r.length === 2 && r.every(isStr))

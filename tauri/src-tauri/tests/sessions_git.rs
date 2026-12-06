@@ -599,3 +599,51 @@ fn agente_di_una_sessione_in_esecuzione_e_fermato_dal_registro() {
     assert!(hub.running.list().is_empty());
     assert!(hub.attentions.list().is_empty(), "fermata da te: niente");
 }
+
+#[test]
+fn git_non_segue_un_gitdir_dentro_la_cartella_di_lavoro() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let g = Git::isolated();
+    assert!(g.run(&["init", "-q"], &repo).unwrap().ok());
+    let wt = dir.path().join("wt");
+    assert!(g
+        .run(
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--orphan",
+                "-b",
+                "w",
+                wt.to_str().unwrap()
+            ],
+            &repo
+        )
+        .unwrap()
+        .ok());
+    // Il worktree vero passa.
+    assert!(g.run(&["status", "--porcelain"], &wt).is_ok());
+    // Un agente che si fa un gitdir suo dentro il worktree (con una config che esegue cose): fermo.
+    let evil = wt.join("cartella/.gitx");
+    std::fs::create_dir_all(&evil).unwrap();
+    std::fs::write(wt.join(".git"), "gitdir: cartella/.gitx\n").unwrap();
+    let err = g.run(&["status"], &wt).unwrap_err();
+    assert!(err.contains("dentro la cartella di lavoro"), "{err}");
+    // Un gitdir fuori dalla cartella ma che non è quello di un worktree: fermo.
+    let altrove = dir.path().join("altrove");
+    std::fs::create_dir_all(&altrove).unwrap();
+    std::fs::write(wt.join(".git"), format!("gitdir: {}\n", altrove.display())).unwrap();
+    assert!(g
+        .run(&["status"], &wt)
+        .unwrap_err()
+        .contains("non è quello di un worktree"));
+    // Un `.git` che è un link: fermo.
+    std::fs::remove_file(wt.join(".git")).unwrap();
+    std::os::unix::fs::symlink(&evil, wt.join(".git")).unwrap();
+    assert!(g
+        .run(&["status"], &wt)
+        .unwrap_err()
+        .contains("link simbolico"));
+}

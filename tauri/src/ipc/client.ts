@@ -74,6 +74,17 @@ import {
   type McpProbe,
   type PluginAction,
   type PluginActionResult,
+  type GateDecision,
+  type InferProgress,
+  type NotaryCheck,
+  type Pipeline,
+  type PipelineIssue,
+  type PipelineProposal,
+  type PipelineQuestion,
+  type PipelineSummary,
+  type PipelineView,
+  type RunView,
+  type SaveOutcome,
 } from './types'
 
 export type OnChatEvent = (e: ChatEvent) => void
@@ -99,6 +110,8 @@ export type AppEvents = {
   botsChanged(): void
   /** Un file del sistema agentico di un luogo è cambiato (T6). */
   agenticChanged(projectId: string): void
+  /** Un giro di pipeline (o il suo stato) è cambiato (T7). */
+  pipelinesChanged(projectId: string, pipelineId: string, runId: string): void
 }
 
 export type IpcClient = {
@@ -233,6 +246,23 @@ export type IpcClient = {
   /** Avvia il server MCP per provarlo: solo dopo una conferma esplicita. */
   probeMcp(projectId: string, serverId: string): Promise<McpProbe>
   smokeAgenticReport(report: Record<string, unknown>, conflictProject: string, conflictPath: string, outsideText: string): Promise<void>
+
+  listPipelines(projectId: string): Promise<PipelineSummary[]>
+  loadPipeline(projectId: string, pipelineId: string): Promise<PipelineView>
+  loadRun(projectId: string, pipelineId: string, runId: string): Promise<RunView>
+  /** Sempre validata; con l'impronta letta: file cambiato → `conflict`, niente scritto. */
+  savePipeline(projectId: string, pipeline: Pipeline, expectedHash: string | null, spec?: string | null, questions?: PipelineQuestion[] | null): Promise<SaveOutcome>
+  validatePipeline(projectId: string, pipeline: Pipeline, questions?: PipelineQuestion[] | null): Promise<PipelineIssue[]>
+  /** `expectedHash`: l'impronta di pipeline.json che l'utente ha visto; se è cambiato, `conflict`. */
+  startRun(projectId: string, pipelineId: string, expectedHash: string | null, onEvent: (v: RunView) => void): Promise<RunView>
+  stopRun(runId: string): Promise<RunView>
+  gateDecision(runId: string, gateId: string, decision: GateDecision, note?: string | null): Promise<RunView>
+  /** `answer` assente o `null` = «Tieni il default». */
+  answerQuestion(projectId: string, pipelineId: string, questionId: string, answer: string | null): Promise<PipelineQuestion[]>
+  verifyNotary(projectId: string, pipelineId: string, runId: string): Promise<NotaryCheck>
+  /** «Leggi con l'AI»: un turno in sola lettura; nessun file scritto. */
+  inferPipeline(projectId: string, onProgress: (p: InferProgress) => void): Promise<PipelineProposal>
+  smokePipelineReport(report: Record<string, unknown>, projectId: string, pipelineId: string, runId: string, gateId: string, acceptedId: string): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -415,6 +445,29 @@ export const tauriClient: IpcClient = {
   probeMcp: (projectId, serverId) => call<McpProbe>('probe_mcp', { projectId, serverId }),
   smokeAgenticReport: (report, conflictProject, conflictPath, outsideText) => call<void>('smoke_agentic_report', { report, conflictProject, conflictPath, outsideText }),
 
+  listPipelines: (projectId) => call<PipelineSummary[]>('list_pipelines', { projectId }),
+  loadPipeline: (projectId, pipelineId) => call<PipelineView>('load_pipeline', { projectId, pipelineId }),
+  loadRun: (projectId, pipelineId, runId) => call<RunView>('load_run', { projectId, pipelineId, runId }),
+  savePipeline: (projectId, pipeline, expectedHash, spec, questions) =>
+    call<SaveOutcome>('save_pipeline', { projectId, pipeline, expectedHash, spec: spec ?? null, questions: questions ?? null }),
+  validatePipeline: (projectId, pipeline, questions) => call<PipelineIssue[]>('validate_pipeline', { projectId, pipeline, questions: questions ?? null }),
+  startRun(projectId, pipelineId, expectedHash, onEvent) {
+    const ch = new Channel<RunView>()
+    ch.onmessage = onEvent
+    return call<RunView>('start_run', { projectId, pipelineId, expectedHash, onEvent: ch })
+  },
+  stopRun: (runId) => call<RunView>('stop_run', { runId }),
+  gateDecision: (runId, gateId, decision, note) => call<RunView>('gate_decision', { runId, gateId, decision, note: note ?? null }),
+  answerQuestion: (projectId, pipelineId, questionId, answer) => call<PipelineQuestion[]>('answer_question', { projectId, pipelineId, questionId, answer }),
+  verifyNotary: (projectId, pipelineId, runId) => call<NotaryCheck>('verify_notary', { projectId, pipelineId, runId }),
+  inferPipeline(projectId, onProgress) {
+    const ch = new Channel<InferProgress>()
+    ch.onmessage = onProgress
+    return call<PipelineProposal>('infer_pipeline', { projectId, onProgress: ch })
+  },
+  smokePipelineReport: (report, projectId, pipelineId, runId, gateId, acceptedId) =>
+    call<void>('smoke_pipeline_report', { report, projectId, pipelineId, runId, gateId, acceptedId }),
+
   async subscribe(h) {
     const offs = await Promise.all([
       listen('projects-changed', () => h.projectsChanged()),
@@ -430,6 +483,7 @@ export const tauriClient: IpcClient = {
       listen('flush-files', () => h.flushFiles()),
       listen('bots-changed', () => h.botsChanged()),
       listen<{ projectId: string }>('agentic-changed', (e) => h.agenticChanged(e.payload.projectId)),
+      listen<{ projectId: string; pipelineId: string; runId: string }>('pipelines-changed', (e) => h.pipelinesChanged(e.payload.projectId, e.payload.pipelineId, e.payload.runId)),
     ])
     return () => offs.forEach((off) => off())
   },

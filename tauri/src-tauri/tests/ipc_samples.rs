@@ -244,3 +244,37 @@ fn mappa_agentica() {
     let a: Vec<PluginActionResult> = round_trip("plugin-actions.json");
     assert_eq!(a[1].status, "conflict");
 }
+
+/* ---------- T7: pipeline ---------- */
+
+#[test]
+fn pipeline_samples() {
+    use cortex_tauri_lib::pipeline::infer::{InferProgress, Proposal};
+    use cortex_tauri_lib::pipeline::notary::{self, NotaryCheck};
+    use cortex_tauri_lib::pipeline::run::{NodeState, RunView};
+    use cortex_tauri_lib::pipeline::{PipelineSummary, PipelineView, SaveOutcome};
+    let l: Vec<PipelineSummary> = round_trip("pipelines-list.json");
+    assert_eq!(l[0].waiting, 1);
+    let v: PipelineView = round_trip("pipeline-view.json");
+    assert_eq!(v.questions.len(), 1);
+    assert!(v.current.is_some());
+    let r: RunView = round_trip("run-view.json");
+    assert_eq!(r.record.nodes["g-piano"].state, NodeState::Gate);
+    // Il registro del campione è una catena vera.
+    let text: String = r
+        .notary
+        .iter()
+        .map(|e| serde_json::to_string(e).unwrap() + "\n")
+        .collect();
+    let check = notary::verify_text(&text);
+    assert!(check.ok, "{check:?}");
+    assert_eq!(check.entries, 4);
+    let c: Vec<NotaryCheck> = round_trip("notary-check.json");
+    assert!(c[0].ok && !c[1].ok && c[1].broken_at == Some(1));
+    let p: Proposal = round_trip("proposal.json");
+    assert!(p.valid && p.updates.as_deref() == Some("fonderia-cloudflare"));
+    let g: Vec<InferProgress> = round_trip("infer-progress.json");
+    assert_eq!(g.len(), 3);
+    let s: Vec<SaveOutcome> = round_trip("save-outcomes.json");
+    assert!(matches!(s[2], SaveOutcome::Invalid { .. }));
+}

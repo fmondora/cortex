@@ -1,0 +1,18 @@
+[
+  {
+    "challenges": 1,
+    "error": null,
+    "gates": 2,
+    "goal": "provare",
+    "id": "consegna",
+    "lastRun": {
+      "id": "20261207-110000-2f99",
+      "startedAt": "2026-12-07T10:00:00.000Z",
+      "status": "running"
+    },
+    "name": "Prova consegna",
+    "path": ".cortex/pipelines/consegna/pipeline.json",
+    "steps": 3,
+    "waiting": 1
+  }
+]

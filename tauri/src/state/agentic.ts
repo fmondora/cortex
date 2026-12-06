@@ -6,7 +6,14 @@ import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
 import type { AgentDetail, AgenticMap, CortexError, MarketplacesView, McpProbe, PluginAction } from '../ipc/types'
 
-export type AgenticPage = { type: 'map' } | { type: 'agent'; path: string } | { type: 'market'; market?: string; plugin?: string }
+export type AgenticPage =
+  | { type: 'map' }
+  | { type: 'agent'; path: string }
+  | { type: 'market'; market?: string; plugin?: string }
+  /** Una pipeline (T7): la lavagna, il giro scelto (`run`) e il nodo aperto. */
+  | { type: 'pipeline'; id: string; run?: string; node?: string }
+  /** «Leggi con l'AI» (T7). */
+  | { type: 'read' }
 
 const MAP: AgenticPage = { type: 'map' }
 const msg = (e: unknown) => (e as CortexError)?.message ?? String(e)

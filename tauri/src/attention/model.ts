@@ -92,6 +92,8 @@ export function starterLabel(s: Starter, names: { bots?: Named[] } = {}): string
       return `dal bot ${names.bots?.find((b) => b.id === s.id)?.name ?? s.id}`
     case 'agent':
       return `da un altro agente (${s.id})`
+    case 'pipeline':
+      return `da una pipeline (${s.id})`
   }
 }
 

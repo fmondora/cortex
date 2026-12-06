@@ -1,0 +1,882 @@
+// La pagina di una pipeline (T7, piano §5.5): la lavagna (passi, consegne, sfide, cancelli) con il
+// layout calcolato dal grafo, il notaio a lato con «Dove siamo, adesso», il nodo scelto, la linea
+// del tempo del giro, la specifica viva e questions.md, gli ultimi giri. Tutto dal motore in Rust.
+
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { Ban, Bot as BotIcon, Check, DoorOpen, FileText, Link2, MessageCircleQuestion, Play, ShieldAlert, Square, Stamp, Swords, WandSparkles, Workflow, X } from 'lucide-react'
+import type { GateNode, GateOwner, GateSchema, NodeRun, NodeState, NotaryEntry, Pipeline, PipelineNode, PipelineRunStatus, PipelineView, RunView } from '../ipc/types'
+import { pipelineKey, usePipelines } from '../state/pipelines'
+import { useAgentic } from '../state/agentic'
+import { useBotList } from '../state/bots'
+import { useApp } from '../state/store'
+import { ConfirmButton } from '../shell/ConfirmButton'
+import { starterLabel } from '../attention/model'
+import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
+import { layout, nodeName, orderOf, progressOf, stateOf } from './layout'
+
+const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
+const mono = 'font-mono text-[11.5px] text-muted'
+
+/* ---------- Stati e toni ---------- */
+
+export const STATE_LABEL: Record<NodeState, string> = {
+  done: 'fatto',
+  running: 'in corso',
+  gate: 'in attesa del cancello',
+  blocked: 'bloccato',
+  pending: 'da fare',
+  rejected: 'respinto',
+  failed: 'non riuscito',
+}
+
+const STATE_TONE: Record<NodeState, string> = {
+  done: 'bg-[var(--add-bg)] text-[var(--add-fg)]',
+  running: 'bg-[color-mix(in_oklab,var(--run)_14%,transparent)] text-[var(--run)]',
+  gate: 'bg-[color-mix(in_oklab,var(--bot-amber)_16%,transparent)] text-[var(--bot-amber)]',
+  blocked: 'bg-[var(--del-bg)] text-[var(--del-fg)]',
+  rejected: 'bg-[var(--del-bg)] text-[var(--del-fg)]',
+  failed: 'bg-[var(--del-bg)] text-[var(--del-fg)]',
+  pending: 'bg-hover text-muted',
+}
+
+const NODE_BORDER: Record<NodeState, string> = {
+  done: 'border-[color-mix(in_oklab,var(--run)_45%,transparent)]',
+  running: 'border-[var(--run)] shadow-sm',
+  gate: 'border-[var(--bot-amber)] shadow-[0_0_0_4px_color-mix(in_oklab,var(--bot-amber)_18%,transparent)]',
+  blocked: 'border-dashed border-[var(--del-fg)]',
+  rejected: 'border-[var(--del-fg)]',
+  failed: 'border-[var(--del-fg)]',
+  pending: 'border-line',
+}
+
+const SCHEMA_TONE: Record<GateSchema, string> = { HITL: 'var(--bot-amber)', HOTL: 'var(--bot-teal)', COMMAND: 'var(--bot-slate)' }
+export const SCHEMA_HINT: Record<GateSchema, string> = {
+  HITL: 'decide una persona: senza il suo sì non si passa',
+  HOTL: 'una persona guarda e può intervenire; altrimenti passa',
+  COMMAND: 'decide un comando: passa se esce 0',
+}
+
+const RUN_LABEL: Record<PipelineRunStatus, string> = { running: 'in corso', done: 'riuscito', failed: 'non riuscito', stopped: 'fermato', interrupted: 'interrotto' }
+const RUN_TONE: Record<PipelineRunStatus, string> = {
+  running: STATE_TONE.running,
+  done: STATE_TONE.done,
+  failed: STATE_TONE.failed,
+  stopped: 'bg-hover text-muted',
+  interrupted: 'bg-hover text-muted',
+}
+
+const ownerName = (o?: GateOwner) => (!o ? '—' : o.type === 'user' ? 'tu' : o.agentId)
+const waitFor = (o?: GateOwner) => (!o || o.type === 'user' ? 'te' : o.agentId)
+
+export function clock(iso?: string | null) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+}
+
+function when(iso: string) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}, ${clock(iso)}`
+}
+
+function StateChip({ st }: { st: NodeState }) {
+  return (
+    <span data-testid="state-chip" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-px text-[11.5px] font-medium ${STATE_TONE[st]}`}>
+      {st === 'running' && <span className="pulse-soft size-1.5 rounded-full bg-current" aria-hidden />}
+      {STATE_LABEL[st]}
+    </span>
+  )
+}
+
+function RunChip({ status }: { status: PipelineRunStatus }) {
+  return <span className={`inline-flex shrink-0 items-center rounded-full px-2 py-px text-[11.5px] font-medium ${RUN_TONE[status]}`}>{RUN_LABEL[status]}</span>
+}
+
+function SchemaChip({ schema }: { schema: GateSchema }) {
+  const c = SCHEMA_TONE[schema]
+  return (
+    <span className="rounded-full px-1.5 py-px font-mono text-[10.5px] font-semibold" style={{ color: c, background: `color-mix(in oklab, ${c} 14%, transparent)` }} title={SCHEMA_HINT[schema]}>
+      {schema}
+    </span>
+  )
+}
+
+function NodeMark({ st }: { st: NodeState }) {
+  if (st === 'done') return <Check className="size-3.5 shrink-0 text-[var(--run)]" aria-label="fatto" />
+  if (st === 'running') return <span className="pulse-soft size-2 shrink-0 rounded-full bg-[var(--run)]" aria-label="in corso" />
+  if (st === 'blocked') return <Ban className="size-3.5 shrink-0 text-[var(--del-fg)]" aria-label="bloccato" />
+  if (st === 'rejected' || st === 'failed') return <X className="size-3.5 shrink-0 text-[var(--del-fg)]" aria-label={STATE_LABEL[st]} />
+  return null
+}
+
+/* ---------- La lavagna ---------- */
+
+const COLW = 158
+const ROWH = 116
+const NW = 136
+const NH = 62
+const GH = 52
+const PAD = 20
+
+type Box = { x: number; y: number; w: number; h: number }
+type Pt = [number, number]
+
+function cubic(p0: Pt, c1: Pt, c2: Pt, p3: Pt, t: number): Pt {
+  const u = 1 - t
+  const f = (i: 0 | 1) => u * u * u * p0[i] + 3 * u * u * t * c1[i] + 3 * u * t * t * c2[i] + t * t * t * p3[i]
+  return [f(0), f(1)]
+}
+
+/** Le consegne vanno da lato a lato; le sfide escono dall'alto o dal basso, e quelle lunghe passano sotto. */
+function route(kind: 'handoff' | 'challenge', a: Box, b: Box, bottom: number) {
+  const ac: Pt = [a.x + a.w / 2, a.y + a.h / 2]
+  const bc: Pt = [b.x + b.w / 2, b.y + b.h / 2]
+  let p0: Pt, p3: Pt, c1: Pt, c2: Pt
+  if (kind === 'handoff') {
+    const dx = bc[0] - ac[0]
+    const dy = bc[1] - ac[1]
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const sx = Math.sign(dx) || 1
+      p0 = [ac[0] + (sx * a.w) / 2, ac[1]]
+      p3 = [bc[0] - (sx * b.w) / 2, bc[1]]
+      const k = Math.max(24, Math.abs(p3[0] - p0[0]) / 2)
+      c1 = [p0[0] + sx * k, p0[1]]
+      c2 = [p3[0] - sx * k, p3[1]]
+    } else {
+      const sy = Math.sign(dy) || 1
+      p0 = [ac[0], ac[1] + (sy * a.h) / 2]
+      p3 = [bc[0], bc[1] - (sy * b.h) / 2]
+      const k = Math.max(20, Math.abs(p3[1] - p0[1]) / 2)
+      c1 = [p0[0], p0[1] + sy * k]
+      c2 = [p3[0], p3[1] - sy * k]
+    }
+  } else if (Math.abs(bc[0] - ac[0]) <= COLW + 1) {
+    const up = bc[1] <= ac[1]
+    p0 = [ac[0] + 26, up ? a.y : a.y + a.h]
+    p3 = [bc[0] + 26, up ? b.y + b.h : b.y]
+    c1 = [p0[0] + 30, p0[1] + (up ? -22 : 22)]
+    c2 = [p3[0] + 30, p3[1] + (up ? 22 : -22)]
+  } else {
+    p0 = [ac[0], a.y + a.h]
+    p3 = [bc[0] + 24, b.y + b.h]
+    c1 = [p0[0], bottom + 70]
+    c2 = [p3[0], bottom]
+  }
+  return { d: `M${p0[0]},${p0[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p3[0]},${p3[1]}`, mid: cubic(p0, c1, c2, p3, 0.5) }
+}
+
+export function Board({ p, states, agents, selected, onSelect }: { p: Pipeline; states: Record<string, NodeRun>; agents: string[] | null; selected?: string; onSelect?: (id: string) => void }) {
+  const bots = useBotList().map((b) => ({ id: b.config.id, name: b.config.name }))
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const placed = layout(p)
+  const box = new Map<string, Box>(
+    placed.map(({ node, col, row }) => {
+      const h = node.kind === 'gate' ? GH : NH
+      return [node.id, { x: PAD + col * COLW, y: PAD + row * ROWH + (NH - h) / 2, w: NW, h }]
+    }),
+  )
+  const colOf = new Map(placed.map((x) => [x.node.id, x.col]))
+  const maxCol = Math.max(0, ...placed.map((x) => x.col))
+  const maxRow = Math.max(0, ...placed.map((x) => x.row))
+  const bottom = PAD + maxRow * ROWH + NH
+  const longDare = p.edges.some((e) => e.kind === 'challenge' && colOf.has(e.from) && colOf.has(e.to) && Math.abs(colOf.get(e.from)! - colOf.get(e.to)!) > 1)
+  const width = PAD * 2 + maxCol * COLW + NW + 30
+  const height = bottom + (longDare ? 60 : 28)
+  const edges = p.edges.filter((e) => box.has(e.from) && box.has(e.to)).map((e) => ({ e, ...route(e.kind, box.get(e.from)!, box.get(e.to)!, bottom) }))
+  const lit = (from: string, kind: string) => kind === 'handoff' && states[from]?.state === 'done'
+
+  return (
+    <div
+      data-testid="pipeline-board"
+      className="overflow-x-auto rounded-3xl border border-line bg-panel"
+      style={{ backgroundImage: 'radial-gradient(color-mix(in oklab, var(--muted) 30%, transparent) 1px, transparent 1px)', backgroundSize: '16px 16px' }}
+    >
+      <div className="relative" style={{ width, height }}>
+        <svg className="pointer-events-none absolute inset-0" width={width} height={height} aria-hidden>
+          <defs>
+            <marker id={`h-${uid}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)" />
+            </marker>
+            <marker id={`hl-${uid}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--run)" />
+            </marker>
+            <marker id={`c-${uid}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+              <path d="M0,0 L10,5 L0,10 L3,5 z" fill="var(--del-fg)" />
+            </marker>
+          </defs>
+          {edges.map(({ e, d }, i) =>
+            e.kind === 'handoff' ? (
+              <path
+                key={i}
+                d={d}
+                fill="none"
+                stroke={lit(e.from, e.kind) ? 'var(--run)' : 'color-mix(in oklab, var(--muted) 55%, transparent)'}
+                strokeWidth={lit(e.from, e.kind) ? 2 : 1.5}
+                markerEnd={`url(#${lit(e.from, e.kind) ? 'hl' : 'h'}-${uid})`}
+              />
+            ) : (
+              <path key={i} d={d} fill="none" stroke="var(--del-fg)" strokeWidth={1.5} strokeDasharray="6 5" markerEnd={`url(#c-${uid})`} opacity={0.85} />
+            ),
+          )}
+        </svg>
+        {edges
+          .filter(({ e }) => e.kind === 'challenge')
+          .map(({ e, mid }, i) => (
+            <span
+              key={i}
+              className="absolute z-10 inline-flex max-w-[180px] -translate-x-1/2 -translate-y-1/2 items-center gap-1 truncate rounded-full border border-[color-mix(in_oklab,var(--del-fg)_35%,transparent)] bg-panel px-2 py-px text-[11px] text-[var(--del-fg)]"
+              style={{ left: mid[0], top: mid[1] }}
+              title={`Sfida: ${e.from} → ${e.to}${e.label ? ` · ${e.label}` : ''}`}
+            >
+              <Swords className="size-3 shrink-0" aria-hidden /> <span className="truncate">{e.label ?? 'sfida'}</span>
+            </span>
+          ))}
+        {p.nodes.map((n) => {
+          const b = box.get(n.id)!
+          const st = stateOf(states, n.id)
+          const sel = selected === n.id
+          const missing = n.kind === 'step' && n.actor.type !== 'bot' && agents !== null && !agents.includes(n.actor.agentId)
+          return (
+            <button
+              key={n.id}
+              type="button"
+              data-testid={`node-${n.id}`}
+              data-state={st}
+              onClick={() => onSelect?.(n.id)}
+              disabled={!onSelect}
+              aria-pressed={sel}
+              aria-label={`${nodeName(n, bots)} · ${STATE_LABEL[st]}`}
+              title={missing ? 'Agente non trovato in questa cartella' : n.kind === 'gate' ? `${n.schema} · ${SCHEMA_HINT[n.schema]}` : n.role}
+              className={`absolute z-20 flex flex-col justify-center border bg-panel px-2.5 text-left transition-[box-shadow,transform] duration-150 disabled:cursor-default ${
+                n.kind === 'gate' ? 'rounded-xl border-2' : 'rounded-2xl'
+              } ${NODE_BORDER[st]} ${missing ? '!border-dashed opacity-60' : ''} ${sel ? 'ring-2 ring-[var(--ring)] ring-offset-2 ring-offset-[var(--panel)]' : ''} ${onSelect ? 'hover:-translate-y-px hover:shadow-md' : ''}`}
+              style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
+            >
+              {st === 'gate' && n.kind === 'gate' && (
+                <span className="absolute -top-2.5 left-2 rounded-full bg-[var(--bot-amber)] px-1.5 py-px text-[10.5px] font-semibold text-white">{n.schema === 'COMMAND' ? 'aspetta te prima del comando' : `aspetta ${waitFor(n.owner)}`}</span>
+              )}
+              {n.kind === 'step' && n.checks && n.checks.length > 0 && (
+                <span className="absolute -top-2 right-2 flex gap-0.5" title={n.checks.map((c) => `${c.kind}: ${c.label}`).join('\n')}>
+                  {n.checks.map((c, i) => (
+                    <span key={i} className="rounded-md border border-line bg-panel px-1 font-mono text-[9.5px] font-semibold text-muted">
+                      {c.kind}
+                    </span>
+                  ))}
+                </span>
+              )}
+              {n.kind === 'gate' ? (
+                <>
+                  <span className="flex items-center gap-1.5">
+                    <DoorOpen className="size-3.5 shrink-0" style={{ color: SCHEMA_TONE[n.schema] }} aria-hidden />
+                    <span className="min-w-0 truncate text-[12.5px] font-medium">{n.label}</span>
+                  </span>
+                  <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted">
+                    <SchemaChip schema={n.schema} /> <span className="truncate">{ownerName(n.owner)}</span>
+                    {n.control === 'ON' && <span className="rounded-md border border-line px-1 font-mono text-[9.5px] font-semibold">ON</span>}
+                    <span className="flex-1" />
+                    <NodeMark st={st} />
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="flex items-center gap-1.5">
+                    <BotIcon className={`size-3.5 shrink-0 ${n.actor.type === 'bot' ? 'text-[var(--bot-teal)]' : n.actor.type === 'sub' ? 'text-muted' : 'text-accent'}`} aria-hidden />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[12px] font-medium">{nodeName(n, bots)}</span>
+                    <NodeMark st={st} />
+                  </span>
+                  <span className="mt-0.5 line-clamp-2 text-[11px] leading-[14px] text-muted">
+                    {missing ? 'agente mancante' : n.actor.type === 'sub' ? `sotto-agente di ${n.actor.agentId}` : n.access === 'edit' ? `✎ ${n.role}` : n.role}
+                  </span>
+                </>
+              )}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export function Legend() {
+  return (
+    <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-0.5 w-5 rounded bg-[color-mix(in_oklab,var(--muted)_60%,transparent)]" aria-hidden /> consegna
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-5 border-t-2 border-dashed border-[var(--del-fg)]" aria-hidden /> sfida
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <DoorOpen className="size-3.5" aria-hidden /> cancello <SchemaChip schema="HITL" /> <SchemaChip schema="HOTL" /> <SchemaChip schema="COMMAND" />
+      </span>
+      <span>✎ modifica file</span>
+    </span>
+  )
+}
+
+/* ---------- Il notaio ---------- */
+
+const NOTARY_TONE: Record<NotaryEntry['kind'], string> = {
+  giro: 'bg-hover text-muted',
+  passo: 'bg-hover text-muted',
+  cancello: 'bg-[color-mix(in_oklab,var(--bot-amber)_16%,transparent)] text-[var(--bot-amber)]',
+  sfida: 'bg-[var(--del-bg)] text-[var(--del-fg)]',
+  domanda: 'bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] text-accent',
+  dove: 'bg-[color-mix(in_oklab,var(--run)_14%,transparent)] text-[var(--run)]',
+}
+
+function NotaryPanel({ place, pipelineId, run, onSelect }: { place: string; pipelineId: string; run: RunView | null; onSelect(id: string): void }) {
+  const check = usePipelines((s) => (run ? s.checks[run.record.id] : undefined)) ?? run?.check
+  if (!run) {
+    return (
+      <aside className="rounded-3xl border border-dashed border-line p-4">
+        <h3 className="flex items-center gap-2 text-[14px] font-semibold">
+          <Stamp className="size-4 text-muted" aria-hidden /> Il notaio
+        </h3>
+        <p className="mt-1.5 text-[13px] leading-6 text-muted">Cortex tiene il registro di ogni giro: passi, cancelli, sfide e domande, in una catena di hash che si può verificare. Nessun giro ancora.</p>
+      </aside>
+    )
+  }
+  return (
+    <aside data-testid="notary" className="flex max-h-[640px] flex-col rounded-3xl border border-line bg-panel p-4">
+      <div className="flex items-start gap-2">
+        <Stamp className="mt-0.5 size-4 text-accent" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[14px] font-semibold">
+            Cortex <span className="font-normal text-muted">· il notaio, a lato</span>
+          </h3>
+          <p className={`truncate ${mono} text-[11px]`}>.cortex/pipelines/{pipelineId}/runs/{run.record.id}/notary.jsonl</p>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {check?.ok ? (
+          <span data-testid="notary-check" data-ok="true" className="inline-flex items-center gap-1.5 text-[12px] text-[var(--add-fg)]">
+            <Link2 className="size-3.5" aria-hidden /> catena integra · {check.entries} voci
+            {check.problem && <span className="text-muted"> · senza ancora in Cortex</span>}
+          </span>
+        ) : (
+          <span data-testid="notary-check" data-ok="false" role="alert" className="inline-flex items-center gap-1.5 text-[12px] text-[var(--del-fg)]">
+            <ShieldAlert className="size-3.5" aria-hidden /> {check?.problem ?? 'catena rotta'}
+          </span>
+        )}
+        <button type="button" onClick={() => void usePipelines.getState().verify(place, pipelineId, run.record.id)} className={`${pill} !px-2 !py-0.5 !text-[11.5px]`}>
+          Verifica
+        </button>
+      </div>
+      <div className="mt-3 rounded-2xl bg-[color-mix(in_oklab,var(--run)_7%,transparent)] px-3 py-2">
+        <p className="text-[11px] font-semibold tracking-[0.08em] text-[var(--run)] uppercase">Dove siamo, adesso</p>
+        <p data-testid="where-now" className="mt-0.5 text-[13px] leading-5">
+          {run.whereNow}
+        </p>
+      </div>
+      <ol className="-mx-1 mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto px-1">
+        {[...run.notary].reverse().map((e) => (
+          <li key={e.seq}>
+            <button
+              type="button"
+              disabled={!e.nodeId}
+              onClick={() => e.nodeId && onSelect(e.nodeId)}
+              className={`block w-full rounded-xl px-2 py-1.5 text-left transition-colors duration-150 hover:bg-hover disabled:pointer-events-none ${check?.brokenAt === e.seq ? 'bg-[var(--del-bg)]' : ''}`}
+            >
+              <span className="flex items-center gap-1.5">
+                <span className={`rounded-full px-1.5 py-px text-[10.5px] font-medium ${NOTARY_TONE[e.kind]}`}>{e.kind}</span>
+                {e.verdict && (
+                  <span className={`rounded-full px-1.5 py-px text-[10.5px] font-medium ${e.verdict === 'accettata' ? 'bg-[var(--add-bg)] text-[var(--add-fg)]' : 'bg-[var(--del-bg)] text-[var(--del-fg)]'}`}>{e.verdict}</span>
+                )}
+                <span className="flex-1" />
+                <span className="text-[11px] text-muted tabular-nums">{clock(e.at)}</span>
+              </span>
+              <span className="mt-0.5 block text-[12.5px] leading-5 break-words">{e.text}</span>
+              <span className="mt-0.5 block truncate font-mono text-[10.5px] text-muted" title={`hash ${e.hash} · precedente ${e.prevHash}`}>
+                #{e.seq} {e.hash.slice(0, 10)} ← {e.prevHash.slice(0, 6)}…
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </aside>
+  )
+}
+
+/* ---------- Il nodo scelto ---------- */
+
+function InfoRow({ k, v }: { k: string; v: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[110px_1fr] gap-2">
+      <dt className="text-[12.5px] text-muted">{k}</dt>
+      <dd className="min-w-0 break-words">{v}</dd>
+    </div>
+  )
+}
+
+function GateActions({ place, pipelineId, run, gate, className = '' }: { place: string; pipelineId: string; run: RunView; gate: GateNode; className?: string }) {
+  const busy = usePipelines((s) => s.busy[`${run.record.id}:${gate.id}`] ?? false)
+  const decide = (d: 'approve' | 'reject') => void usePipelines.getState().decide(place, pipelineId, run.record.id, gate.id, d)
+  return (
+    <span className={`inline-flex items-center gap-1.5 ${className}`} data-testid={`gate-actions-${gate.id}`}>
+      <button type="button" disabled={busy} onClick={() => decide('reject')} className={`${pill} hover:!bg-[var(--del-bg)] hover:!text-[var(--del-fg)]`}>
+        <X className="size-3.5" aria-hidden /> Respingi
+      </button>
+      <button type="button" disabled={busy} onClick={() => decide('approve')} className={pillSolid}>
+        <Check className="size-3.5" aria-hidden /> {gate.schema === 'COMMAND' ? 'Approva ed esegui' : 'Approva'}
+      </button>
+    </span>
+  )
+}
+
+function useAgentPath(place: string) {
+  const map = useAgentic((s) => s.maps[place])
+  return (agentId: string) => map?.agents.find((a) => a.name === agentId || a.path.split('/').pop()?.replace(/\.md$/, '') === agentId)?.path ?? null
+}
+
+/** Dove porta un nodo: l'agente o il bot. */
+function useNodeSource(place: string) {
+  const pathOf = useAgentPath(place)
+  return (n: PipelineNode): (() => void) | undefined => {
+    if (n.kind === 'gate') return undefined
+    const a = n.actor
+    if (a.type === 'bot') return () => useApp.getState().select({ kind: 'bot', id: a.botId })
+    const path = pathOf(a.agentId)
+    return path ? () => useAgentic.getState().go(place, { type: 'agent', path }) : undefined
+  }
+}
+
+function Inspector({ place, p, n, run, onClose }: { place: string; p: Pipeline; n: PipelineNode; run: RunView | null; onClose(): void }) {
+  const bots = useBotList().map((b) => ({ id: b.config.id, name: b.config.name }))
+  const source = useNodeSource(place)(n)
+  const nr = run?.record.nodes[n.id]
+  const st = nr?.state ?? 'pending'
+  const name = (id: string) => {
+    const x = p.nodes.find((m) => m.id === id)
+    return x ? nodeName(x, bots) : id
+  }
+  const from = p.edges.filter((e) => e.kind === 'handoff' && e.to === n.id).map((e) => name(e.from))
+  const to = p.edges.filter((e) => e.kind === 'handoff' && e.from === n.id).map((e) => name(e.to))
+  const dares = p.edges.filter((e) => e.kind === 'challenge' && (e.from === n.id || e.to === n.id))
+  const entries = run?.notary.filter((e) => e.nodeId === n.id) ?? []
+  const live = !!run?.live && run.record.status === 'running'
+  return (
+    <section data-testid="inspector" className="fade-in mt-3 rounded-3xl border border-line bg-panel p-5">
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-hover">
+          {n.kind === 'gate' ? <DoorOpen className="size-4" style={{ color: SCHEMA_TONE[n.schema] }} aria-hidden /> : <BotIcon className="size-4 text-accent" aria-hidden />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="flex flex-wrap items-center gap-2 text-[17px] font-semibold tracking-tight">
+            <span className={n.kind === 'step' ? 'font-mono text-[15px]' : ''}>{nodeName(n, bots)}</span>
+            <StateChip st={st} />
+            {n.kind === 'gate' && <SchemaChip schema={n.schema} />}
+          </h3>
+          <p className={`${mono} mt-0.5`}>
+            {n.kind === 'gate'
+              ? `cancello ${n.schema} · ${SCHEMA_HINT[n.schema]}${n.control === 'ON' ? ' · ON: chi viene dopo non aspetta' : ''}`
+              : n.actor.type === 'bot'
+                ? 'un bot di Cortex'
+                : n.actor.type === 'sub'
+                  ? `sotto-agente di ${n.actor.agentId}`
+                  : `agente · id ${n.id}${n.access === 'edit' ? ' · modifica file nel worktree' : ' · sola lettura'}`}
+          </p>
+        </div>
+        {source && (
+          <button type="button" onClick={source} className={pill}>
+            {n.kind === 'step' && n.actor.type === 'bot' ? 'Apri il bot' : "Apri l'agente"}
+          </button>
+        )}
+        <button type="button" onClick={onClose} aria-label="Chiudi il riquadro" className="grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <dl className="space-y-1.5 text-[13.5px]">
+          {n.kind === 'gate' ? (
+            <>
+              <InfoRow k="proprietario" v={ownerName(n.owner)} />
+              {n.rule && <InfoRow k="regola" v={n.rule} />}
+              {n.command && <InfoRow k="comando" v={<span className="font-mono text-[12.5px]">$ {n.command}</span>} />}
+              {n.timeout !== undefined && <InfoRow k="tempo" v={`${Math.round(n.timeout / 60) || 1} min`} />}
+            </>
+          ) : (
+            <>
+              <InfoRow k="ruolo" v={n.role || '—'} />
+              {n.checks?.map((c, i) => <InfoRow key={i} k={`controllo ${c.kind}`} v={c.label} />)}
+            </>
+          )}
+          <InfoRow k="riceve da" v={from.length ? from.join(', ') : '— parte da qui'} />
+          <InfoRow k="consegna a" v={to.length ? to.join(', ') : '— finisce qui'} />
+          {dares.map((e, i) => (
+            <InfoRow key={i} k={e.from === n.id ? 'sfida' : 'è sfidato da'} v={<span className="text-[var(--del-fg)]">{e.from === n.id ? name(e.to) : name(e.from)}{e.label ? ` · ${e.label}` : ''}</span>} />
+          ))}
+        </dl>
+        <div>
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            {nr?.executor ? <span className="rounded-full bg-hover px-2 py-px text-[12px]">{nr.executor}</span> : <span className="text-muted">nessuno ancora</span>}
+            {nr?.startedAt && <span className="text-muted tabular-nums">· {clock(nr.startedAt)}</span>}
+            {nr && nr.attempts > 1 && <span className="text-muted">· {nr.attempts} tentativi</span>}
+          </div>
+          {nr?.note && <p className="mt-1.5 text-[13px] whitespace-pre-wrap text-muted">{nr.note}</p>}
+          {nr?.deadline && st === 'gate' && <p className="mt-1 text-[12.5px] text-muted">Passa da solo alle {clock(nr.deadline)} se nessuno interviene.</p>}
+          {run && live && n.kind === 'gate' && st === 'gate' && <GateActions place={place} pipelineId={p.id} run={run} gate={n} className="mt-3" />}
+          {entries.length > 0 && (
+            <ul className="mt-3 space-y-1 border-t border-line pt-2">
+              {entries.map((e) => (
+                <li key={e.seq} className="text-[12.5px] leading-5 text-muted">
+                  <span className="tabular-nums">{clock(e.at)}</span> · {e.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ---------- Specifica viva e questions.md ---------- */
+
+function SpecCard({ v }: { v: PipelineView }) {
+  if (!v.spec)
+    return (
+      <div className="rounded-3xl border border-dashed border-line p-4 text-[13.5px] text-muted">
+        <p className="flex items-center gap-2 font-medium text-fg">
+          <FileText className="size-4 text-muted" aria-hidden /> Nessuna specifica viva
+        </p>
+        <p className="mt-1">Non c'è {v.specPath}: chi lavora si basa sulla consegna di chi viene prima.</p>
+      </div>
+    )
+  return (
+    <div className="rounded-3xl border border-line bg-panel p-4">
+      <p className="flex items-center gap-2 text-[14px] font-semibold">
+        <FileText className="size-4 text-accent" aria-hidden /> Specifica viva
+      </p>
+      <p className={`${mono} text-[11px]`}>{v.specPath} · entra nel prompt di ogni passo</p>
+      <pre className="mt-2.5 max-h-[320px] overflow-y-auto font-sans text-[13.5px] leading-6 whitespace-pre-wrap">{v.spec}</pre>
+    </div>
+  )
+}
+
+function QuestionsCard({ place, v, p }: { place: string; v: PipelineView; p: Pipeline }) {
+  const bots = useBotList().map((b) => ({ id: b.config.id, name: b.config.name }))
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const open = v.questions.filter((q) => q.answer === undefined).length
+  const name = (id: string) => {
+    const n = p.nodes.find((x) => x.id === id)
+    return n ? nodeName(n, bots) : id
+  }
+  const answer = (qid: string, a: string | null) => void usePipelines.getState().answer(place, p.id, qid, a)
+  return (
+    <div data-testid="questions" className="rounded-3xl border border-line bg-panel p-4">
+      <p className="flex items-center gap-2 text-[14px] font-semibold">
+        <MessageCircleQuestion className="size-4 text-accent" aria-hidden /> questions.md
+        <span className={`rounded-full px-2 py-px text-[11.5px] font-medium ${open ? 'bg-[var(--del-bg)] text-[var(--del-fg)]' : 'bg-hover text-muted'}`}>{open ? `${open} ${open === 1 ? 'bloccante' : 'bloccanti'}` : 'nessuna aperta'}</span>
+      </p>
+      <p className={`${mono} text-[11px]`}>{v.questionsPath} · ogni domanda ha un default</p>
+      {v.questions.length === 0 && <p className="mt-2 text-[13.5px] text-muted">Nessuna domanda: nessun passo aspetta una risposta.</p>}
+      <ul className="mt-2.5 space-y-2.5">
+        {v.questions.map((q) => (
+          <li key={q.id} className="rounded-2xl border border-line px-3 py-2.5">
+            <p className="flex items-start gap-2 text-[13.5px] font-medium">
+              <span className="font-mono text-[12px] text-muted">{q.id}</span>
+              <span className="flex-1">{q.text}</span>
+            </p>
+            <p className="mt-1 text-[12.5px] text-muted">
+              default: <span className="text-fg">{q.default}</span>
+            </p>
+            <p className="mt-0.5 text-[12px] text-muted">
+              {q.answer !== undefined ? 'bloccava' : 'blocca'}: <span className="font-mono">{name(q.blocks)}</span>
+            </p>
+            {q.answer !== undefined ? (
+              <p className="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-[var(--add-fg)]">
+                <Check className="size-3.5" aria-hidden /> {q.answer === q.default ? 'Tenuto il default' : `Risposta: ${q.answer}`}
+                {q.answeredAt && <span className="text-muted tabular-nums">· {clock(q.answeredAt)}</span>}
+              </p>
+            ) : (
+              <form
+                className="mt-2 flex flex-wrap items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const a = draft[q.id]?.trim()
+                  if (a) answer(q.id, a)
+                }}
+              >
+                <input
+                  value={draft[q.id] ?? ''}
+                  onChange={(e) => setDraft((d) => ({ ...d, [q.id]: e.target.value }))}
+                  placeholder="La tua risposta…"
+                  aria-label={`Risposta a ${q.id}`}
+                  className="min-w-0 flex-1 rounded-full border border-line bg-bg px-3 py-1 text-[13px] outline-none focus-visible:border-[var(--ring)]"
+                />
+                <button type="submit" disabled={!draft[q.id]?.trim()} className={pill}>
+                  Rispondi
+                </button>
+                <button type="button" onClick={() => answer(q.id, null)} className={pillSolid}>
+                  Tieni il default
+                </button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/* ---------- La pagina ---------- */
+
+function Bar({ value }: { value: number }) {
+  return (
+    <div className="h-1.5 overflow-hidden rounded-full bg-hover" role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
+      <div className="h-full rounded-full bg-[var(--run)] transition-[width] duration-300" style={{ width: `${Math.round(value * 100)}%` }} />
+    </div>
+  )
+}
+
+function elapsedMs(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  if (s < 60) return `${s} s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m} min`
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`
+}
+
+export function PipelinePage({ place, name, id, runId, node }: { place: string; name: string; id: string; runId?: string; node?: string }) {
+  const key = pipelineKey(place, id)
+  const view = usePipelines((s) => s.views[key])
+  const error = usePipelines((s) => s.viewErrors[key] ?? null)
+  const notice = usePipelines((s) => s.notices[key] ?? null)
+  const starting = usePipelines((s) => s.busy[key] ?? false)
+  const api = usePipelines((s) => s.api)
+  const bots = useBotList().map((b) => ({ id: b.config.id, name: b.config.name }))
+  const source = useNodeSource(place)
+  const selId = runId ?? view?.current?.record.id ?? view?.runs[0]?.id
+  const run = usePipelines((s) => (selId ? s.runs[selId] : undefined)) ?? null
+
+  useEffect(() => {
+    if (api) void usePipelines.getState().load(place, id)
+  }, [api, place, id])
+  useEffect(() => {
+    if (api && selId && !usePipelines.getState().runs[selId]) void usePipelines.getState().loadRun(place, id, selId)
+  }, [api, place, id, selId])
+
+  const go = (patch: { run?: string; node?: string }) => useAgentic.getState().go(place, { type: 'pipeline', id, run: selId, node, ...patch })
+  const select = (nid: string) => go({ node: nid === node ? undefined : nid })
+
+  if (!view) {
+    return (
+      <div className="flex h-full flex-col">
+        <Header place={place} name={name} crumbs={[id]} />
+        <Scroll>
+          <p className="mt-10 text-center text-muted">{error ?? 'Leggo la pipeline…'}</p>
+        </Scroll>
+      </div>
+    )
+  }
+  const p = view.pipeline
+  if (!p) {
+    return (
+      <div className="flex h-full flex-col">
+        <Header place={place} name={name} crumbs={[id]} />
+        <Scroll>
+          <p role="alert" className="mt-10 rounded-2xl border border-line bg-bubble px-4 py-3 text-[13.5px]">
+            {view.error ?? 'Questa pipeline non si legge.'} <span className={mono}>{view.path}</span>
+          </p>
+        </Scroll>
+      </div>
+    )
+  }
+  const states = run?.record.nodes ?? {}
+  const live = !!run?.live && run.record.status === 'running'
+  const anyLive = !!view.current?.live && view.current.record.status === 'running'
+  const order = orderOf(p)
+  const selected = node ? p.nodes.find((n) => n.id === node) : undefined
+  const steps = p.nodes.filter((n) => n.kind === 'step').length
+  const gates = p.nodes.length - steps
+  const dares = p.edges.filter((e) => e.kind === 'challenge').length
+  const commands = p.nodes.flatMap((n) => (n.kind === 'gate' && n.schema === 'COMMAND' && n.command ? [n.command] : []))
+  const edits = p.nodes.some((n) => n.kind === 'step' && n.access === 'edit')
+  // Un bot lavora coi permessi suoi: anche lui può cambiare file, quindi i comandi aspettano te.
+  const writers = edits || p.nodes.some((n) => n.kind === 'step' && n.actor.type === 'bot')
+  const invalid = view.issues.length > 0
+  const startedMs = run ? Date.parse(run.record.startedAt) : 0
+  const endedMs = run?.record.endedAt ? Date.parse(run.record.endedAt) : Date.now()
+
+  return (
+    <div className="flex h-full flex-col" data-testid="pipeline-page" data-pipeline={p.id}>
+      <Header place={place} name={name} crumbs={[p.name]} />
+      <Scroll>
+        <div className="flex flex-wrap items-start gap-4">
+          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-hover">
+            <Workflow className="size-5 text-accent" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="flex flex-wrap items-center gap-2 text-[26px] font-semibold tracking-tight">
+              {p.name}
+              <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-muted">cooperazione agentica</span>
+            </h1>
+            {p.goal && <p className="mt-1 text-[15px] leading-7 text-muted">{p.goal}</p>}
+            <p className="text-[13.5px] text-muted">
+              {p.trigger ? `Parte con: ${p.trigger} · ` : ''}
+              {steps} {steps === 1 ? 'passo' : 'passi'} · {gates} {gates === 1 ? 'cancello' : 'cancelli'} · {dares} {dares === 1 ? 'sfida' : 'sfide'} · notaio Cortex
+              {edits ? ' · lavora in un worktree' : ''}
+            </p>
+            <p className={`${mono} mt-0.5`}>{view.path}</p>
+          </div>
+          <span className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => useAgentic.getState().go(place, { type: 'read' })} className={pill}>
+              <WandSparkles className="size-3.5" aria-hidden /> Leggi con l'AI
+            </button>
+            {anyLive && view.current ? (
+              <button type="button" onClick={() => void usePipelines.getState().stop(view.current!.record.id)} className={`${pill} hover:!bg-[var(--del-bg)] hover:!text-[var(--del-fg)]`}>
+                <Square className="size-3 fill-current" aria-hidden /> Ferma
+              </button>
+            ) : (
+              <ConfirmButton
+                label={
+                  <>
+                    <Play className="size-3.5" aria-hidden /> Avvia
+                  </>
+                }
+                question={`Esegue ${commands.length === 1 ? 'un comando' : `${commands.length} comandi`} nel ${edits ? 'worktree' : 'progetto'}: ${commands.join(' · ')}${writers ? ' (ci sono passi che possono modificare file: ogni comando aspetta il tuo sì)' : ''}. Avvio?`}
+                confirmLabel="Avvia"
+                needsConfirm={commands.length > 0}
+                disabled={starting || invalid}
+                onConfirm={() =>
+                  void usePipelines
+                    .getState()
+                    .start(place, id)
+                    .then((v) => v && go({ run: v.record.id, node: undefined }))
+                }
+                className={pillSolid}
+              />
+            )}
+          </span>
+        </div>
+
+        {(notice || invalid) && (
+          <div role="alert" className="mt-4 rounded-2xl border border-line bg-bubble px-4 py-2.5 text-[13px]">
+            {notice && <p>{notice}</p>}
+            {invalid && (
+              <>
+                <p className="font-medium">La pipeline non si può avviare:</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {view.issues.map((i, n) => (
+                    <li key={n}>{i.message}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
+
+        <Block title="Lavagna" action={<Legend />}>
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="min-w-0">
+              <Board p={p} states={states} agents={view.agents} selected={node} onSelect={select} />
+              <p className="mt-1.5 px-1 text-[12px] text-muted">Clic su un nodo: chi è, cosa riceve e consegna, chi lo sfida. Le frecce verdi sono consegne già fatte.</p>
+              {selected && <Inspector place={place} p={p} n={selected} run={run} onClose={() => go({ node: undefined })} />}
+            </div>
+            <NotaryPanel place={place} pipelineId={p.id} run={run} onSelect={select} />
+          </div>
+        </Block>
+
+        <Block
+          title={live ? 'Giro in corso · linea del tempo' : run ? 'Giro scelto · linea del tempo' : 'Linea del tempo'}
+          action={
+            live && run ? (
+              <button type="button" onClick={() => void usePipelines.getState().stop(run.record.id)} className={`${pill} hover:!bg-[var(--del-bg)] hover:!text-[var(--del-fg)]`}>
+                <Square className="size-3 fill-current" aria-hidden /> Ferma
+              </button>
+            ) : undefined
+          }
+        >
+          <div data-testid="timeline" className="rounded-3xl border border-line bg-panel p-4">
+            <div className="mb-3 flex flex-wrap items-center gap-2.5 px-1">
+              {run ? (
+                <>
+                  <RunChip status={run.record.status} />
+                  <span className="text-[12.5px] text-muted">{starterLabel(run.record.startedBy, { bots })}</span>
+                  {run.record.note && <span className="text-[12.5px] text-muted">· {run.record.note}</span>}
+                  <span className="flex-1" />
+                  <span className="text-[12.5px] text-muted tabular-nums">
+                    {run.record.turnsUsed}/{run.record.maxTurns} turni · {elapsedMs(endedMs - startedMs)}
+                  </span>
+                </>
+              ) : (
+                <span className="text-[13px] text-muted">Nessun giro ancora: la pipeline non è mai partita.</span>
+              )}
+            </div>
+            {run && (
+              <div className="mb-3 px-1">
+                <Bar value={progressOf(p, states)} />
+              </div>
+            )}
+            <ol className="relative space-y-0.5">
+              {order.map((n, i) => {
+                const r = states[n.id]
+                const st = r?.state ?? 'pending'
+                const src = source(n)
+                return (
+                  <li key={n.id} data-testid={`step-${n.id}`} data-state={st} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl px-2 py-2 ${node === n.id ? 'bg-active' : st === 'gate' ? 'bg-[color-mix(in_oklab,var(--bot-amber)_8%,transparent)]' : ''}`}>
+                    <span className="w-5 shrink-0 text-right font-mono text-[11.5px] text-muted tabular-nums">{i + 1}</span>
+                    <span className="w-[150px] shrink-0">
+                      <StateChip st={st} />
+                    </span>
+                    <button type="button" onClick={() => select(n.id)} title="Mostra sulla lavagna" className="min-w-0 flex-1 text-left hover:underline">
+                      <span className={`block truncate text-[14px] ${n.kind === 'step' ? 'font-mono text-[13px] font-medium' : 'font-medium'}`}>
+                        {n.kind === 'gate' && <DoorOpen className="mr-1 inline size-3.5 align-[-2px]" style={{ color: SCHEMA_TONE[n.schema] }} aria-hidden />}
+                        {nodeName(n, bots)}
+                        {n.kind === 'gate' && (
+                          <span className="ml-1.5 font-sans text-[11.5px] font-normal text-muted">
+                            {n.schema} · {ownerName(n.owner)}
+                          </span>
+                        )}
+                      </span>
+                      <span className="block truncate text-[12px] text-muted">{r?.note ?? (n.kind === 'gate' ? n.rule : n.role)}</span>
+                    </button>
+                    {src && (
+                      <button type="button" onClick={src} className="text-[12px] text-muted hover:text-fg hover:underline">
+                        fonte
+                      </button>
+                    )}
+                    <span className="text-[12px] text-muted">{r?.executor ?? '—'}</span>
+                    <span className="w-12 shrink-0 text-right text-[12px] text-muted tabular-nums">{clock(r?.startedAt)}</span>
+                    {run && live && n.kind === 'gate' && st === 'gate' && <GateActions place={place} pipelineId={p.id} run={run} gate={n} />}
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+        </Block>
+
+        <div className="mt-8 grid gap-3 lg:grid-cols-2">
+          <SpecCard v={view} />
+          <QuestionsCard place={place} v={view} p={p} />
+        </div>
+
+        <Block title={`Ultimi giri · ${view.runs.length}`} hint="Ogni giro sta in .cortex/pipelines/<id>/runs/: run.json, notary.jsonl e le consegne.">
+          {view.runs.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">Ancora nessun giro.</p>
+          ) : (
+            <ul className="divide-y divide-line rounded-2xl border border-line bg-panel">
+              {view.runs.map((r) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    aria-current={r.id === selId ? 'true' : undefined}
+                    onClick={() => go({ run: r.id, node: undefined })}
+                    className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13.5px] transition-colors duration-150 ${r.id === selId ? 'bg-active' : 'hover:bg-hover'}`}
+                  >
+                    <RunChip status={r.status} />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{r.id}</span>
+                    <span className="text-[12.5px] text-muted">{starterLabel(r.startedBy, { bots })}</span>
+                    <span className="w-28 shrink-0 text-right text-[12.5px] text-muted">{when(r.startedAt)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Block>
+      </Scroll>
+    </div>
+  )
+}

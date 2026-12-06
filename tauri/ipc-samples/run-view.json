@@ -1,0 +1,96 @@
+{
+  "check": {
+    "brokenAt": null,
+    "entries": 4,
+    "ok": true,
+    "problem": null
+  },
+  "live": true,
+  "notary": [
+    {
+      "at": "2026-12-07T10:00:00.000Z",
+      "by": "te",
+      "hash": "d74950886d37cfa5fbe3d6a002654279d8c35a1cd4b6b1834bc441a33647617a",
+      "kind": "giro",
+      "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "seq": 1,
+      "text": "Giro avviato da te · 3 passi, 2 cancelli, 1 sfida · lavora in /tmp/cortex-tauri-test-6ZGZzf/worktree-giro"
+    },
+    {
+      "at": "2026-12-07T10:00:00.000Z",
+      "by": "agente a1",
+      "hash": "2a23f91731949de53ac70b7ca3de04628da906137e125f75c72b02a8f7c619fd",
+      "kind": "passo",
+      "nodeId": "plan",
+      "outcome": "fatto",
+      "prevHash": "d74950886d37cfa5fbe3d6a002654279d8c35a1cd4b6b1834bc441a33647617a",
+      "seq": 2,
+      "text": "a1 consegna: Consegna di plan."
+    },
+    {
+      "at": "2026-12-07T10:00:00.000Z",
+      "by": "Cortex",
+      "hash": "202a1949200095b7af287fd5dea3d47f7760a145915fbd27a7f879bba8532aef",
+      "kind": "cancello",
+      "nodeId": "g-piano",
+      "outcome": "in attesa",
+      "prevHash": "2a23f91731949de53ac70b7ca3de04628da906137e125f75c72b02a8f7c619fd",
+      "seq": 3,
+      "text": "«Cancello g-piano» (HITL) aspetta te: senza il tuo sì non si passa."
+    },
+    {
+      "at": "2026-12-07T10:00:00.000Z",
+      "by": "Cortex",
+      "hash": "d9806c6c973d3e59a6e8d549cd46ebe81ce7ddd681e1bfae6c668be8175e68ab",
+      "kind": "dove",
+      "prevHash": "202a1949200095b7af287fd5dea3d47f7760a145915fbd27a7f879bba8532aef",
+      "seq": 4,
+      "text": "Dove siamo: «Cancello g-piano» aspetta te"
+    }
+  ],
+  "record": {
+    "id": "20261207-110000-2f99",
+    "maxTurns": 9,
+    "nodes": {
+      "eng": {
+        "attempts": 0,
+        "state": "pending"
+      },
+      "g-piano": {
+        "attempts": 0,
+        "executor": "tu",
+        "startedAt": "2026-12-07T10:00:00.000Z",
+        "state": "gate"
+      },
+      "g-test": {
+        "attempts": 0,
+        "state": "pending"
+      },
+      "plan": {
+        "attempts": 1,
+        "endedAt": "2026-12-07T10:00:00.000Z",
+        "executor": "agente a1",
+        "note": "Consegna di plan.",
+        "startedAt": "2026-12-07T10:00:00.000Z",
+        "state": "done"
+      },
+      "sec": {
+        "attempts": 0,
+        "state": "pending"
+      }
+    },
+    "pipelineId": "consegna",
+    "pipelineName": "Prova consegna",
+    "projectId": "AAAAAAAA-0000-4000-8000-0000000000AA",
+    "sessionId": "SESSIONE-FINTA",
+    "startedAt": "2026-12-07T10:00:00.000Z",
+    "startedBy": {
+      "type": "user"
+    },
+    "status": "running",
+    "turnsUsed": 1,
+    "version": 1,
+    "workdir": "/tmp/cortex-tauri-test-6ZGZzf/worktree-giro"
+  },
+  "whereNow": "«Cancello g-piano» aspetta te"
+}

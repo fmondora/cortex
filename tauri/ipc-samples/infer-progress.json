@@ -1,0 +1,14 @@
+[
+  {
+    "done": 1,
+    "path": "CLAUDE.md",
+    "stage": "reading",
+    "total": 8
+  },
+  {
+    "stage": "asking"
+  },
+  {
+    "stage": "done"
+  }
+]

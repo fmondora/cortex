@@ -21,6 +21,9 @@ pub mod hub;
 pub mod instance;
 pub mod json_io;
 pub mod lock;
+pub mod pipeline;
+pub mod pipeline_commands;
+pub mod pipeline_host;
 pub mod process_group;
 pub mod projects;
 pub mod pty;
@@ -102,6 +105,8 @@ pub struct AppState {
     pub flush: Arc<FlushOnExit>,
     /// Bot, compiti, orari (T5).
     pub bots: Arc<bots::BotsService>,
+    /// Pipeline di cooperazione agentica (T7).
+    pub pipelines: Arc<pipeline::PipelineService>,
 }
 
 /// In uscita il WebView salva le note modificate (`flushAll`) prima che la finestra sparisca: Rust
@@ -814,12 +819,15 @@ async fn resolve_attention(
 ) -> CortexResult<Attention> {
     let hub = Arc::clone(&state.hub);
     let bots = Arc::clone(&state.bots);
+    let pipelines = Arc::clone(&state.pipelines);
     tauri::async_runtime::spawn_blocking(move || {
         // Proposte dei bot e memorie in attesa: Approva/Rifiuta hanno un effetto prima di risolvere.
+        // Cancelli delle pipeline (T7): Approva/Respingi decidono il cancello.
         if let Some(a) = hub.attentions.get(&id).filter(|a| a.is_open()) {
             if bots.on_attention(&a, action)? {
                 let _ = app.emit("bots-changed", ());
             }
+            pipelines.on_attention(&a, action)?;
         }
         hub.attentions.resolve(&id, action)
     })
@@ -1611,6 +1619,98 @@ fn smoke_agentic_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- Smoke delle pipeline (T7) ---------- */
+
+/// Il rapporto del WebView (lavagna, giro avviato fino al primo cancello HITL, proposta di «Leggi
+/// con l'AI» accettata): Rust ricontrolla dal disco il registro del notaio, `run.json`, l'Attenzione
+/// del cancello e la pipeline accettata, stampa la riga ed esce.
+#[cfg(debug_assertions)]
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+fn smoke_pipeline_report(
+    report: serde_json::Value,
+    project_id: String,
+    pipeline_id: String,
+    run_id: String,
+    gate_id: String,
+    accepted_id: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) {
+    if state.smoke_mode.as_deref() != Some("pipeline")
+        || state.smoke_done.swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let root = state
+        .project(&project_id)
+        .map(|p| std::path::PathBuf::from(p.root_path));
+    let check = root
+        .as_ref()
+        .ok()
+        .and_then(|r| state.pipelines.verify(r, &pipeline_id, &run_id).ok());
+    let view = root.as_ref().ok().and_then(|r| {
+        let pdir = pipeline::run::checked_pipeline_dir(r, &pipeline_id).ok()?;
+        pipeline::run::load_run(&pdir, &run_id).ok()
+    });
+    let gate_waiting = view
+        .as_ref()
+        .and_then(|v| v.record.nodes.get(&gate_id))
+        .is_some_and(|n| n.state == pipeline::run::NodeState::Gate);
+    let steps_done = view
+        .as_ref()
+        .map(|v| {
+            v.record
+                .nodes
+                .values()
+                .filter(|n| n.state == pipeline::run::NodeState::Done)
+                .count()
+        })
+        .unwrap_or(0);
+    let attention = state.hub.attentions.stored_file().items.iter().any(|a| {
+        a.kind == attentions::AttentionKind::PipelineGate
+            && a.is_open()
+            && a.source.id == format!("{run_id}:{gate_id}")
+    });
+    let accepted = match (&accepted_id, root.as_ref().ok()) {
+        (Some(id), Some(r)) => pipeline::run::checked_pipeline_dir(r, id)
+            .and_then(|d| pipeline::load_file(&d))
+            .is_ok(),
+        _ => false,
+    };
+    let chain = check.as_ref().is_some_and(|c| c.ok);
+    let entries = check.as_ref().map(|c| c.entries).unwrap_or(0);
+    let b = |k: &str| report.get(k).and_then(|v| v.as_bool()) == Some(true);
+    let ok = report.get("error").is_none()
+        && chain
+        && gate_waiting
+        && attention
+        && accepted
+        && b("boardRendered")
+        && b("gateShown")
+        && b("proposalValid");
+    let mut line = format!(
+        "{{\"smoke\":\"{}\",\"notaryOk\":{chain},\"notaryEntries\":{entries},\"gateWaiting\":{gate_waiting},\"stepsDone\":{steps_done},\"attention\":{attention},\"accepted\":{accepted}",
+        if ok { "ok" } else { "error" }
+    );
+    if let Some(o) = report.as_object() {
+        for (k, v) in o {
+            line.push_str(&format!(",{}:{v}", serde_json::Value::String(k.clone())));
+        }
+    }
+    line.push('}');
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_pipeline_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova delle pipeline esiste solo nelle build di debug".into(),
+    ))
+}
+
 /* ---------- Avvio ---------- */
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1689,6 +1789,30 @@ pub fn run() {
     chats.set_hub(Arc::clone(&hub));
     terminals.set_hub(Arc::clone(&hub));
     session_store.set_hub(Arc::clone(&hub));
+    // Pipeline (T7): passi come turni di Claude Code o giri dei bot, worktree come Sessioni.
+    let pipeline_exec = Arc::new(pipeline::exec::CortexExecutor::default());
+    let bot_steps = pipeline_host::BotSteps::new(&bot_runner, Arc::clone(&bot_store));
+    pipeline_exec.set_bot_bridge(Arc::new(move |job, stop| bot_steps.turn(job, stop)));
+    let pipeline_exec: Arc<dyn pipeline::run::Executor> = pipeline_exec;
+    let pipeline_engine = pipeline::run::Engine::new(
+        Arc::clone(&gate),
+        Arc::clone(&hub),
+        Arc::clone(&pipeline_exec),
+        pipeline::run::EngineConfig {
+            anchors: Some(gate.path().join("pipeline-anchors")),
+            ..Default::default()
+        },
+    );
+    pipeline_engine.set_host(Arc::new(pipeline_host::AppPipelineHost {
+        gate: Arc::clone(&gate),
+        sessions: Arc::clone(&session_store),
+        bots: Arc::clone(&bot_store),
+    }));
+    let pipelines_service = pipeline::PipelineService::new(
+        Arc::clone(&gate),
+        Arc::clone(&pipeline_engine),
+        pipeline_exec,
+    );
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
@@ -1707,6 +1831,7 @@ pub fn run() {
         files: Arc::clone(&files_service),
         flush: Arc::new(FlushOnExit::default()),
         bots: Arc::clone(&bots_service),
+        pipelines: Arc::clone(&pipelines_service),
     };
 
     let app = tauri::Builder::default()
@@ -1822,7 +1947,19 @@ pub fn run() {
             agentic_commands::list_marketplaces,
             agentic_commands::plugin_action,
             agentic_commands::probe_mcp,
-            smoke_agentic_report
+            smoke_agentic_report,
+            pipeline_commands::list_pipelines,
+            pipeline_commands::load_pipeline,
+            pipeline_commands::load_run,
+            pipeline_commands::save_pipeline,
+            pipeline_commands::validate_pipeline,
+            pipeline_commands::start_run,
+            pipeline_commands::stop_run,
+            pipeline_commands::gate_decision,
+            pipeline_commands::answer_question,
+            pipeline_commands::verify_notary,
+            pipeline_commands::infer_pipeline,
+            smoke_pipeline_report
         ])
         .setup(move |app| {
             let mut window =
@@ -1898,6 +2035,13 @@ pub fn run() {
                 let h = handle.clone();
                 bot_runner.set_on_changed(Arc::new(move || {
                     let _ = h.emit("bots-changed", ());
+                }));
+                let h = handle.clone();
+                pipeline_engine.set_on_changed(Arc::new(move |pid, pipeline, run| {
+                    let _ = h.emit(
+                        "pipelines-changed",
+                        serde_json::json!({ "projectId": pid, "pipelineId": pipeline, "runId": run }),
+                    );
                 }));
                 let h = handle.clone();
                 gate.set_on_change(Box::new(move |info| {
@@ -1996,6 +2140,7 @@ pub fn run() {
                 bots.runner.stop_all(limit);
                 bots.chats.stop_all(limit);
             });
+            state.pipelines.engine.stop_all();
             state.chats.stop_all(limit);
             let _ = b.join();
             let _ = t.join();

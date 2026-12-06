@@ -412,6 +412,77 @@ impl SessionStore {
         self.view(&id)
     }
 
+    /// T7: branch e worktree per un giro di pipeline che modifica file, **senza** agente (i passi
+    /// li lancia la pipeline). La Sessione resta `running` finché il giro non finisce
+    /// ([`SessionStore::pipeline_ended`]); poi si rivede, si approva o si scarta come le altre.
+    pub fn create_for_pipeline(
+        &self,
+        project_id: &str,
+        project_name: &str,
+        root: &str,
+        title: &str,
+    ) -> CortexResult<WorktreeSession> {
+        self.gate.check()?;
+        if self.inner().newer_file {
+            return Err(CortexError::ReadOnly(
+                "sessions.json è di una versione più recente di Cortex: niente Sessioni nuove."
+                    .into(),
+            ));
+        }
+        let taken: HashSet<String> = self
+            .inner()
+            .sessions
+            .iter()
+            .map(|s| s.slug.clone())
+            .collect();
+        let session = worktree::create_session(
+            &self.config.git,
+            title,
+            project_id,
+            project_name,
+            Path::new(root),
+            |c| taken.contains(c),
+        )
+        .map_err(svc)?;
+        {
+            let mut inner = self.inner();
+            inner.sessions.push(session.clone());
+            inner
+                .diffs
+                .insert(session.id.clone(), SessionDiff::new(vec![]).text);
+        }
+        self.persist()?;
+        self.changed(&project_id.to_uppercase());
+        Ok(session)
+    }
+
+    /// T7: il giro della pipeline è finito: `ok` → «ti aspetta» (diff, Approva, Scarta), altrimenti
+    /// «interrotta» (si può comunque rivedere o scartare).
+    pub fn pipeline_ended(&self, id: &str, ok: bool) {
+        let (pid, title) = {
+            let mut inner = self.inner();
+            let Some(s) = inner.sessions.iter_mut().find(|s| s.id == id) else {
+                return;
+            };
+            if s.status != SessionStatus::Running || s.agent.is_some() {
+                return;
+            }
+            s.status = if ok {
+                SessionStatus::Waiting
+            } else {
+                SessionStatus::Interrupted
+            };
+            (s.project_id.clone(), s.title.clone())
+        };
+        let _ = self.persist();
+        if ok {
+            if let Some(hub) = self.hub() {
+                hub.session_ready(&pid, id, &title, "");
+            }
+        }
+        self.changed(&pid);
+    }
+
     /// Consegna un evento del log. Il testo entra nel log «vivo» sotto lo stesso lock in cui si legge
     /// chi ascolta: `attach_log` vede ogni blocco o nella coda restituita o sul Channel, mai in
     /// entrambi né in nessuno dei due.

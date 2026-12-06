@@ -40,7 +40,8 @@ import {
   isSessionsLoad,
   isSmokeReport,
   isTerminalSettings,
-  isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult } from '../ipc/types'
+  isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult,
+  isPipelineSummary, isPipelineView, isRunView, isNotaryCheck, isPipelineProposal, isInferProgress, isSaveOutcome } from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
@@ -181,6 +182,23 @@ describe('esempi IPC condivisi con Rust', () => {
     expect(isMarketplacesView(sample('marketplaces.json'))).toBe(true)
     expect((sample('mcp-probes.json') as unknown as unknown[]).every(isMcpProbe)).toBe(true)
     expect((sample('plugin-actions.json') as unknown as unknown[]).every(isPluginActionResult)).toBe(true)
+  })
+  it('pipeline (T7)', () => {
+    const list = sample('pipelines-list.json') as unknown as unknown[]
+    expect(list.every(isPipelineSummary)).toBe(true)
+    const v = sample('pipeline-view.json')
+    expect(isPipelineView(v)).toBe(true)
+    expect(isPipelineView({ ...v, pipeline: { ...v.pipeline, nodes: [{ ...v.pipeline.nodes[1], schema: 'BOH' }] } })).toBe(false)
+    expect(isPipelineView({ ...v, pipeline: { ...v.pipeline, nodes: [{ ...v.pipeline.nodes[0], extra: 1 }] } })).toBe(false)
+    const r = sample('run-view.json')
+    expect(isRunView(r)).toBe(true)
+    expect(isRunView({ ...r, record: { ...r.record, status: 'boh' } })).toBe(false)
+    expect(isRunView({ ...r, record: { ...r.record, startedBy: { type: 'pipeline', id: 'x' } } })).toBe(true)
+    expect((sample('notary-check.json') as unknown as unknown[]).every(isNotaryCheck)).toBe(true)
+    expect(isPipelineProposal(sample('proposal.json'))).toBe(true)
+    expect((sample('infer-progress.json') as unknown as unknown[]).every(isInferProgress)).toBe(true)
+    expect((sample('save-outcomes.json') as unknown as unknown[]).every(isSaveOutcome)).toBe(true)
+    expect(isSaveOutcome({ status: 'saved' })).toBe(false)
   })
   it('byte del PTY dal Channel grezzo', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

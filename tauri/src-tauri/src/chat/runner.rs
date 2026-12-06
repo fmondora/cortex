@@ -76,12 +76,12 @@ pub fn arguments(
     if let Some(m) = model {
         if m.contains(char::is_whitespace) || m.starts_with('-') {
             issues.push(
-                "Il modello deve essere un solo nome, senza spazi (es. sonnet, opus).".into(),
+                "The model must be a single name, without spaces (e.g. sonnet, opus).".into(),
             );
         }
         if !dangerous_arguments(&[m.to_string()]).is_empty() {
             issues.push(format!(
-                "Argomenti non ammessi nella chat (saltano i permessi): {m}."
+                "Arguments not allowed in the chat (they skip permissions): {m}."
             ));
         }
     }
@@ -171,7 +171,7 @@ pub fn resolve_claude(configured: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(v) = std::env::var_os(ENV_CLAUDE_BIN).filter(|v| !v.is_empty()) {
         return Ok(PathBuf::from(v));
     }
-    claude_from_login_shell().ok_or_else(|| "claude (PATH della shell di login)".into())
+    claude_from_login_shell().ok_or_else(|| "claude (login shell PATH)".into())
 }
 
 /* ---------- Processo ---------- */

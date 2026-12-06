@@ -1,0 +1,117 @@
+// CORTEX_SMOKE=english (T13a, debug only): in the hidden test window, with the data prepared by
+// `scripts/smoke-t13a.sh` in /tmp (two projects, one with a missing folder, and the fake Claude),
+// it walks the screens and looks for Italian in everything on screen (`ui/italian.ts`): project rail,
+// empty chat, a new chat, terminal, files, agent map, marketplace, new Session, Attention, Running,
+// All bots, the New bot sheet, every Settings tab, a project with a missing folder and an error from
+// Rust. The data shown (project names and paths) is the only allowlist. Then it asks Rust
+// (`smoke_english_report`) to print the line and quit.
+
+import type { IpcClient } from '../ipc/client'
+import type { Project } from '../ipc/types'
+import { useAgentic } from '../state/agentic'
+import { useChats } from '../state/chats'
+import { useApp } from '../state/store'
+import { useWork } from '../state/work'
+import { italianStrings, looksItalian } from '../ui/italian'
+import { L } from '../ui/labels'
+
+function until(cond: () => boolean, ms = 15_000): Promise<boolean> {
+  if (cond()) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    const start = Date.now()
+    const iv = setInterval(() => {
+      if (cond()) {
+        clearInterval(iv)
+        resolve(true)
+      } else if (Date.now() - start > ms) {
+        clearInterval(iv)
+        resolve(false)
+      }
+    }, 25)
+  })
+}
+
+const q = (sel: string) => document.querySelector<HTMLElement>(sel)
+const settle = () => new Promise((r) => setTimeout(r, 150))
+
+export async function runEnglishSmoke(api: IpcClient, projects: Project[]) {
+  const seen: string[] = []
+  const missing: string[] = []
+  const found: { screen: string; text: string; why: string }[] = []
+  const allowed = projects.flatMap((p) => [p.name, p.rootPath])
+  // A screen: wait for its mark, give it a moment to load, then look for Italian.
+  const screen = async (name: string, ready: () => boolean) => {
+    if (!(await until(ready))) {
+      missing.push(name)
+      return
+    }
+    await settle()
+    seen.push(name)
+    for (const f of italianStrings(document.body, allowed)) found.push({ screen: name, ...f })
+  }
+  let error: string | undefined
+  try {
+    const project = projects.find((p) => !p.missing)
+    const gone = projects.find((p) => p.missing)
+    if (!project || !gone) throw new Error('the smoke projects are missing')
+    const pid = project.id
+    const select = (s: Parameters<ReturnType<typeof useApp.getState>['select']>[0]) => useApp.getState().select(s)
+
+    select({ kind: 'project', id: pid })
+    await screen('projects · empty chat', () => q('main h1')?.textContent === L.noChat)
+
+    useChats.getState().setApi(api)
+    const chatId = await useChats.getState().newChat(pid)
+    await screen('chat', () => !!chatId && !!q('textarea[aria-label]'))
+
+    useWork.getState().setPane(pid, 'terminal')
+    await screen('terminal', () => (q('main')?.textContent ?? '').includes('No terminals open'))
+
+    useWork.getState().setPane(pid, 'files')
+    await screen('files', () => !!q('[data-testid=files-browser]'))
+
+    useWork.getState().setPane(pid, 'agents')
+    useAgentic.getState().go(pid, { type: 'map' })
+    await screen('agents · map', () => !!q('[data-testid=agentic-map]') || !!q('[data-testid=agentic-empty]'))
+    useAgentic.getState().go(pid, { type: 'market' })
+    await screen('agents · marketplace', () => !!q('[data-testid=marketplace]'))
+
+    useWork.setState({ currentSession: { ...useWork.getState().currentSession, [pid]: null } })
+    useWork.getState().setPane(pid, 'session')
+    await screen('new Session', () => q('main h1')?.textContent === L.newSession)
+
+    select({ kind: 'attention' })
+    await screen('attention', () => !!q('main h1'))
+    select({ kind: 'running' })
+    await screen('running', () => !!q('main h1'))
+    select({ kind: 'bots' })
+    await screen('all bots', () => (q('main h1')?.textContent ?? '').startsWith(L.allBots))
+    q(`button[aria-label="${L.newBot}"]`)?.click()
+    await screen('new bot', () => !!q(`[role=dialog][aria-label="${L.newBot}"]`))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await until(() => !q(`[role=dialog][aria-label="${L.newBot}"]`), 3000)
+
+    useApp.getState().setSettingsOpen(true)
+    for (const tab of [L.appearance, L.chat, L.terminal, L.agents, L.data]) {
+      await until(() => !!q('[role=dialog] [role=tab]'))
+      const button = [...document.querySelectorAll<HTMLElement>('[role=dialog] [role=tab]')].find((t) => t.textContent === tab)
+      button?.click()
+      await screen(`settings · ${tab}`, () => button?.getAttribute('aria-selected') === 'true')
+    }
+    useApp.getState().setSettingsOpen(false)
+
+    // A project whose folder is gone, and an error that comes from Rust.
+    select({ kind: 'project', id: gone.id })
+    await screen('missing folder', () => !!q('main'))
+    const rustError = await api.renameProject('00000000-0000-4000-8000-000000000000', 'x').then(
+      () => null,
+      (e: { message?: string }) => e?.message ?? String(e),
+    )
+    seen.push('error from Rust')
+    const why = rustError ? looksItalian(rustError) : 'no error'
+    if (why) found.push({ screen: 'error from Rust', text: rustError ?? '', why })
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e)
+  }
+  await api.smokeEnglishReport({ screens: seen.length, seen, missing, found, ...(error ? { error } : {}) })
+}

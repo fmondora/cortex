@@ -1,4 +1,4 @@
-// Il banner in cima quando la cartella dati non si può scrivere, con il motivo in italiano.
+// The banner at the top when the data folder cannot be written, with the reason.
 
 import { Lock } from 'lucide-react'
 import type { ReadonlyReason } from '../ipc/types'
@@ -7,17 +7,17 @@ import { useApp } from '../state/store'
 export function readonlyMessage(reason: ReadonlyReason | null): string {
   switch (reason?.kind) {
     case 'realDataProtected':
-      return "Dati reali protetti: Cortex Tauri li legge ma non li cambia finché non fai il passaggio (Impostazioni › Dati). Per provare usa CORTEX_DATA_DIR."
+      return 'Real data protected: Cortex Tauri reads it but does not change it until you do the switch-over (Settings › Data). To try things out, use CORTEX_DATA_DIR.'
     case 'swiftAppRunning':
-      return 'Cortex (Swift) è aperto: sola lettura.'
+      return 'Cortex (Swift) is open: read-only.'
     case 'otherInstance':
       return reason.app === 'swift'
-        ? `Cortex (Swift) sta usando questi dati (pid ${reason.pid}): sola lettura.`
-        : `Un'altra istanza di Cortex Tauri sta usando questi dati (pid ${reason.pid}): sola lettura.`
+        ? `Cortex (Swift) is using this data (pid ${reason.pid}): read-only.`
+        : `Another instance of Cortex Tauri is using this data (pid ${reason.pid}): read-only.`
     case 'notWritable':
-      return 'La cartella dati non è scrivibile: sola lettura.'
+      return 'The data folder is not writable: read-only.'
     default:
-      return 'Sola lettura.'
+      return 'Read-only.'
   }
 }
 
@@ -30,7 +30,7 @@ export function ReadOnlyBanner() {
       <Lock className="size-3.5 shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1">
         {readonlyMessage(data.readonlyReason)}
-        {sessionOnly && <span className="text-muted"> Le modifiche valgono solo per questa apertura.</span>}
+        {sessionOnly && <span className="text-muted"> Changes last only for this launch.</span>}
       </span>
     </div>
   )

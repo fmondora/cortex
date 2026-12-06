@@ -451,7 +451,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       if (!api || !d || text === null) return
       try {
         const stem = baseName(d.path).replace(/\.(md|markdown)$/i, '')
-        const copy = await api.createNote(d.projectId, dirName(d.path), '', `${stem} (copia)`, text)
+        const copy = await api.createNote(d.projectId, dirName(d.path), '', `${stem} (copy)`, text)
         const c = await api.readFile(d.projectId, copy)
         relocate(d.projectId, d.path, copy)
         const k2 = docKey(d.projectId, copy)
@@ -539,7 +539,7 @@ export const useFiles = create<FilesState>()((set, get) => {
         const stem = baseName(d.path).replace(/\.(md|markdown)$/i, '')
         for (const dir of [...new Set([dirName(d.path), ''])]) {
           try {
-            await api.createNote(d.projectId, dir, '', `${stem} (copia)`, text)
+            await api.createNote(d.projectId, dir, '', `${stem} (copy)`, text)
             break
           } catch {
             // Cartella sparita o non scrivibile: si prova nella radice del progetto.

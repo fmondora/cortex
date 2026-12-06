@@ -189,7 +189,7 @@ pub fn apply(cmd: &mut TerminalCommand, data: &Path) -> bool {
     let path = match ensure(data, kind) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("cortex: integrazione della shell non scritta: {e}");
+            eprintln!("cortex: shell integration not written: {e}");
             return false;
         }
     };

@@ -31,7 +31,7 @@ describe('risoluzione del tema', () => {
     expect(selectedChoice('system', 'light')).toBe('light')
     expect(selectedChoice('sacredspace', 'dark')).toBe('sacredspace')
     expect(selectedChoice('sconosciuto', 'dark')).toBe('dark')
-    expect(variantLabels('sacredspace').dark).toBe('Inversa')
+    expect(variantLabels('sacredspace').dark).toBe('Inverse')
     expect(themeName('notte-blu', [{ id: 'notte-blu', name: 'Notte blu' }])).toBe('Notte blu')
   })
 })

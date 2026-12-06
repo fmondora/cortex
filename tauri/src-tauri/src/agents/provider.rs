@@ -242,7 +242,7 @@ impl AgentProvider {
                 ]),
                 BTreeMap::new(),
             ),
-            AgentKind::Custom => ("Personalizzato", "", s(&[PROMPT]), vec![], BTreeMap::new()),
+            AgentKind::Custom => ("Custom", "", s(&[PROMPT]), vec![], BTreeMap::new()),
         };
         AgentProvider {
             kind,
@@ -342,16 +342,15 @@ impl AgentProvider {
     pub fn configuration_issues(&self) -> Vec<String> {
         let mut issues = vec![];
         if self.executable.trim().is_empty() {
-            issues.push("Manca l'eseguibile.".into());
+            issues.push("The executable is missing.".into());
         }
         if !self.arguments.iter().any(|a| a.contains(PROMPT)) {
             issues.push(
-                "Nessun argomento contiene {prompt}: il prompt non verrà passato all'agente."
-                    .into(),
+                "No argument contains {prompt}: the prompt will not be passed to the agent.".into(),
             );
         }
         if self.can_continue() && !self.continue_arguments.iter().any(|a| a.contains(PROMPT)) {
-            issues.push("Nessun argomento per continuare contiene {prompt}: i messaggi di seguito non verranno passati all'agente.".into());
+            issues.push("No continue argument contains {prompt}: follow-up messages will not be passed to the agent.".into());
         }
         issues
     }

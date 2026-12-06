@@ -23,7 +23,7 @@
     "readOnlyTurn": "yes",
     "structuredDenials": "toVerify",
     "runs": false,
-    "note": "Codex: server MCP per turno e output strutturato da verificare."
+    "note": "Codex: per-turn MCP server and structured output still to verify."
   },
   {
     "provider": "qwen",
@@ -36,7 +36,7 @@
     "readOnlyTurn": "toVerify",
     "structuredDenials": "toVerify",
     "runs": false,
-    "note": "Qwen Code: server MCP per turno e sola lettura da verificare."
+    "note": "Qwen Code: per-turn MCP server and read-only still to verify."
   },
   {
     "provider": "grok",
@@ -49,6 +49,6 @@
     "readOnlyTurn": "toVerify",
     "structuredDenials": "toVerify",
     "runs": false,
-    "note": "Grok Build: server MCP per turno e sola lettura da verificare."
+    "note": "Grok Build: per-turn MCP server and read-only still to verify."
   }
 ]

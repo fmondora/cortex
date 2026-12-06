@@ -1,4 +1,4 @@
-// La lista dei messaggi. Segue il fondo solo se eri già in fondo; altrimenti «↓ nuovi messaggi».
+// The message list. It follows the bottom only if you were already there; otherwise «↓ new messages».
 // Oltre VIRTUAL_THRESHOLD elementi si virtualizza (@tanstack/react-virtual).
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -108,7 +108,7 @@ export function MessageList({ items, version, busy, actions, sentAt, footer }: P
           className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] shadow-md hover:bg-hover"
         >
           <ArrowDown className="size-3.5" aria-hidden />
-          nuovi messaggi
+          new messages
         </button>
       )}
     </div>

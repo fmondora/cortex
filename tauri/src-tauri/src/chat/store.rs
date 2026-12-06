@@ -179,12 +179,26 @@ pub enum PermissionGrant {
     EditMode,
 }
 
+/// The two fixed grant labels are stored in `PermissionNotice.added` (chat files shared with Swift):
+/// they stay Italian on disk and are rendered in English by `grant_display` and in the UI.
+pub const GRANT_PROJECT_SERVERS: &str = "Server MCP del progetto";
+pub const GRANT_EDIT_MODE: &str = "Modifica";
+
+/// English rendering of a stored grant label (rules are shown as they are).
+pub fn grant_display(item: &str) -> &str {
+    match item {
+        GRANT_PROJECT_SERVERS => "Project MCP servers",
+        GRANT_EDIT_MODE => "Edit",
+        other => other,
+    }
+}
+
 impl PermissionGrant {
     pub fn label(&self) -> String {
         match self {
             PermissionGrant::Rule { rule } => rule.clone(),
-            PermissionGrant::ProjectServers => "Server MCP del progetto".into(),
-            PermissionGrant::EditMode => "Modifica".into(),
+            PermissionGrant::ProjectServers => GRANT_PROJECT_SERVERS.into(),
+            PermissionGrant::EditMode => GRANT_EDIT_MODE.into(),
         }
     }
 }
@@ -199,10 +213,10 @@ pub enum GrantScope {
 /// Un rifiuto è coperto da ciò che è già stato aggiunto da un riquadro.
 pub fn is_granted(d: &ChatPermissionDenial, added: &[String]) -> bool {
     added.iter().any(|item| {
-        if item == "Server MCP del progetto" {
+        if item == GRANT_PROJECT_SERVERS {
             return d.kind == DenialKind::Unavailable && d.tool_name.starts_with("mcp__");
         }
-        if item == "Modifica" {
+        if item == GRANT_EDIT_MODE {
             return d.is_file_edit();
         }
         if permissions::is_bash(item) {
@@ -440,16 +454,17 @@ pub fn turn_denials(
 }
 
 pub fn copy_title(title: &str) -> String {
-    if title.ends_with("(copia)") {
+    // «(copia)»: copies made before T13a.
+    if title.ends_with("(copy)") || title.ends_with("(copia)") {
         title.into()
     } else {
-        format!("{title} (copia)")
+        format!("{title} (copy)")
     }
 }
 
 pub fn workspace_description(ws: &ChatWorkspace) -> String {
     if ws.is_main() {
-        return "cartella principale del progetto".into();
+        return "the main project folder".into();
     }
     let path = ws
         .path
@@ -457,8 +472,8 @@ pub fn workspace_description(ws: &ChatWorkspace) -> String {
         .map(stream::abbreviated)
         .unwrap_or_default();
     format!(
-        "worktree «{}» ({path})",
-        ws.title.as_deref().unwrap_or("sessione")
+        "worktree “{}” ({path})",
+        ws.title.as_deref().unwrap_or("session")
     )
 }
 
@@ -523,7 +538,7 @@ pub struct ChatPrefs {
 }
 
 fn not_found(what: &str) -> CortexError {
-    CortexError::NotFound(format!("{what} non trovata."))
+    CortexError::NotFound(format!("{what} not found."))
 }
 
 /// Chiave di un'entità (UUID maiuscolo).
@@ -635,13 +650,13 @@ impl ChatStore {
             .filter(|o| o.kind == "terminal");
         if let Some(o) = owner {
             return Err(CortexError::SessionBusy(format!(
-                "Questa chat è aperta nel{}: torna alla chat per scrivere qui.",
-                o.description().trim_start_matches("il")
+                "This chat is open in {}: go back to the chat to write here.",
+                o.description()
             )));
         }
         if self.live_terminal(&cid).is_some() {
             return Err(CortexError::SessionBusy(
-                "Questa chat è aperta nel terminale: torna alla chat per scrivere qui.".into(),
+                "This chat is open in the terminal: go back to the chat to write here.".into(),
             ));
         }
         Ok(())
@@ -780,7 +795,7 @@ impl ChatStore {
         self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
-                "Turno in corso: aspetta che finisca o Ferma.".into(),
+                "A turn is running: wait for it to finish or Stop it.".into(),
             ));
         }
         let place = workspace_description(&workspace);
@@ -790,12 +805,12 @@ impl ChatStore {
                 c.workspace = workspace.clone();
                 c.workspace_lost = false;
                 let tail = if started {
-                    " Si continua la stessa sessione di Claude."
+                    " The same Claude session continues."
                 } else {
                     ""
                 };
                 c.messages
-                    .push(Message::system(format!("Spazio di lavoro: {place}.{tail}")));
+                    .push(Message::system(format!("Workspace: {place}.{tail}")));
                 c.touch();
             })?;
             return self.summary_or_err(&cid);
@@ -823,7 +838,7 @@ impl ChatStore {
         copy.known_mcp_servers = src.known_mcp_servers.clone();
         copy.resume_summary_pending = true;
         copy.messages.push(Message::system(format!(
-            "Spostata in {place} con un riassunto: Claude parte con una sessione nuova in quella cartella. La chat di prima resta com'era."
+            "Moved to {place} with a summary: Claude starts a new session in that folder. The previous chat stays as it was."
         )));
         let id = copy.id.clone();
         {
@@ -898,7 +913,7 @@ impl ChatStore {
                             .iter()
                             .find(|l| !l.trim().is_empty())
                             .cloned()
-                            .unwrap_or_else(|| "Il turno non è andato a buon fine.".into());
+                            .unwrap_or_else(|| "The turn did not succeed.".into());
                         if !hub.chat_focused(&cid) {
                             hub.bot_failed(&pid, &format!("la chat «{title}»"), &reason);
                         }
@@ -936,7 +951,7 @@ impl ChatStore {
                         .iter()
                         .find(|l| !l.trim().is_empty())
                         .cloned()
-                        .unwrap_or_else(|| "Il turno non è andato a buon fine.".into());
+                        .unwrap_or_else(|| "The turn did not succeed.".into());
                     hub.chat_failed(&pid, &cid, &title, &reason);
                 }
                 ChatEvent::PermissionDenied { notice, .. } => {
@@ -1178,7 +1193,7 @@ impl ChatStore {
                     if c.turn_active {
                         c.messages.push(Message::new(
                             Role::System,
-                            "Turno interrotto: Cortex si è chiuso mentre Claude rispondeva. Il testo arrivato fin lì è stato salvato.",
+                            "Turn interrupted: Cortex closed while Claude was answering. The text received so far was saved.",
                             MessageStatus::Interrupted,
                         ));
                         if let Some(run) = c.last_run.as_mut() {
@@ -1220,7 +1235,7 @@ impl ChatStore {
                     LoadFailure::Corrupt(b) => corrupt_warning(b.as_deref()),
                     LoadFailure::Newer { backup, .. } => newer_warning(backup.as_deref()),
                     LoadFailure::Missing => {
-                        "Una chat non aveva più il suo file: è stata tolta dall'elenco.".into()
+                        "A chat no longer had its file: it was removed from the list.".into()
                     }
                 };
                 {
@@ -1336,7 +1351,7 @@ impl ChatStore {
             .iter()
             .find(|m| m.id == up(message_id))
             .and_then(|m| m.permission_notice.clone())
-            .ok_or_else(|| not_found("Riquadro"))?;
+            .ok_or_else(|| not_found("Notice"))?;
         let dir = Self::working_path(&c, project);
         let known = self.known_mcp_servers(&c, &dir);
         let declared = permissions::project_mcp_servers(&dir);
@@ -1383,7 +1398,7 @@ impl ChatStore {
         let t = title.trim().to_string();
         if t.is_empty() {
             return Err(CortexError::InvalidData(
-                "Il titolo non può essere vuoto.".into(),
+                "The title cannot be empty.".into(),
             ));
         }
         self.open(project_id, chat_id)?;
@@ -1420,7 +1435,7 @@ impl ChatStore {
         let cid = up(chat_id);
         self.interrupt_turn(
             &cid,
-            Some("Turno interrotto: la chat è stata archiviata.".into()),
+            Some("Turn interrupted: the chat was archived.".into()),
         );
         self.mutate(&cid, Save::Now, |c| c.archived = true)?;
         self.summary_or_err(&cid)
@@ -1466,7 +1481,7 @@ impl ChatStore {
         copy.workspace_lost = src.workspace_lost;
         copy.resume_summary_pending = true;
         copy.messages.push(Message::system(format!(
-            "Duplicata da «{}». Al primo messaggio Claude parte con una sessione nuova e riceve un riassunto degli ultimi scambi.",
+            "Duplicated from “{}”. At the first message Claude starts a new session and receives a summary of the latest exchanges.",
             src.title
         )));
         let id = copy.id.clone();
@@ -1496,7 +1511,7 @@ impl ChatStore {
         }
         if mode.writes() && c.workspace.is_main() && !confirm_main_folder_write {
             return Err(CortexError::Conflict(
-                "Scrivere nella cartella principale del progetto richiede una conferma.".into(),
+                "Writing in the main project folder needs a confirmation.".into(),
             ));
         }
         self.stop(&cid);
@@ -1526,18 +1541,18 @@ impl ChatStore {
                 c.mode = ChatMode::ReadOnly;
             }
             let bash = if c.permissions.writes() {
-                " Bash è stato spento (le regole restano)."
+                " Bash was turned off (the rules stay)."
             } else {
                 ""
             };
             c.permissions.bash = permissions::BashAccess::Off;
             let ro = if workspace.is_main() {
-                " in sola lettura"
+                " read-only"
             } else {
                 ""
             };
             c.messages.push(Message::system(format!(
-                "Spazio di lavoro: {}{ro}. Si continua la stessa sessione di Claude.{bash}",
+                "Workspace: {}{ro}. The same Claude session continues.{bash}",
                 workspace_description(&workspace)
             )));
             c.touch();
@@ -1558,12 +1573,12 @@ impl ChatStore {
         let Some(issue) = sessions::workspace_issue(&self.data_dir, &ws) else {
             return;
         };
-        self.interrupt_turn(chat_id, Some(format!("Turno interrotto: {issue}")));
+        self.interrupt_turn(chat_id, Some(format!("Turn interrupted: {issue}")));
         let _ = self.mutate(chat_id, Save::Now, |c| {
             c.workspace_lost = true;
             c.messages.push(Message::new(
                 Role::System,
-                format!("{issue} L'invio è bloccato: passa alla cartella principale (sola lettura) o scegli un altro worktree."),
+                format!("{issue} Sending is blocked: switch to the main folder (read-only) or pick another worktree."),
                 MessageStatus::Interrupted,
             ));
         });
@@ -1633,14 +1648,14 @@ impl ChatStore {
         self.gate.check()?;
         let trimmed = text.trim();
         if trimmed.is_empty() {
-            return Err(CortexError::InvalidData("Scrivi un messaggio.".into()));
+            return Err(CortexError::InvalidData("Write a message.".into()));
         }
         let cid = up(chat_id);
         self.open(&project.id, &cid)?;
         self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
-                "Claude sta già rispondendo in questa chat.".into(),
+                "Claude is already answering in this chat.".into(),
             ));
         }
         self.refresh_workspace_state(&cid);
@@ -1650,7 +1665,7 @@ impl ChatStore {
             .get(&cid)
             .is_some_and(|c| c.workspace_lost)
         {
-            return Err(CortexError::Conflict("Il worktree di questa chat non esiste più: passa alla cartella principale o scegli un altro worktree.".into()));
+            return Err(CortexError::Conflict("This chat's worktree no longer exists: switch to the main folder or pick another worktree.".into()));
         }
         let user_id = self.mutate(&cid, Save::Now, |c| {
             if !c.messages.iter().any(|m| m.role == Role::User) && c.title == DEFAULT_TITLE {
@@ -1678,13 +1693,13 @@ impl ChatStore {
         self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
-                "Claude sta già rispondendo in questa chat.".into(),
+                "Claude is already answering in this chat.".into(),
             ));
         }
         let prompt = c
             .last_user_message()
             .map(|m| m.text.clone())
-            .ok_or_else(|| CortexError::InvalidData("Nessun messaggio da rilanciare.".into()))?;
+            .ok_or_else(|| CortexError::InvalidData("No message to send again.".into()))?;
         self.mutate(&cid, Save::Now, |c| {
             while c.messages.last().is_some_and(|m| m.failure.is_some()) {
                 c.messages.pop();
@@ -1708,7 +1723,7 @@ impl ChatStore {
         self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
-                "Claude sta già rispondendo in questa chat.".into(),
+                "Claude is already answering in this chat.".into(),
             ));
         }
         let prompt = self.mutate(&cid, Save::Now, |c| {
@@ -1720,7 +1735,7 @@ impl ChatStore {
             c.last_turn_directory = None;
             c.resume_summary_pending = true;
             c.messages.push(Message::system(
-                "Nuova sessione di Claude con un riassunto degli ultimi scambi (costruito da Cortex, senza modello).",
+                "New Claude session with a summary of the latest exchanges (built by Cortex, without a model).",
             ));
             c.last_user_message().map(|m| m.text.clone())
         })?;
@@ -1756,8 +1771,7 @@ impl ChatStore {
         if grant == PermissionGrant::EditMode && c.workspace.is_main() && !confirm_main_folder_write
         {
             return Err(CortexError::Conflict(
-                "Passare a Modifica sulla cartella principale del progetto richiede una conferma."
-                    .into(),
+                "Switching to Edit on the main project folder needs a confirmation.".into(),
             ));
         }
         let mut perms = c.permissions.clone();
@@ -1806,13 +1820,13 @@ impl ChatStore {
                         .and_then(|i| c.messages[i].permission_notice.as_mut())
                         .map(|n| {
                             n.state = NoticeState::Resent;
-                            n.added.join(", ")
+                            n.added.iter().map(|a| grant_display(a)).collect::<Vec<_>>().join(", ")
                         })
                         .unwrap_or_default();
                     c.messages.push(Message::system(format!(
-                        "Permesso aggiunto: {added}. Rimando l'ultimo messaggio."
+                        "Permission added: {added}. Sending the last message again."
                     )));
-                    return Some(format!("[Nota di Cortex: permessi aggiunti in questa chat: {added}. Riprova la richiesta.]\n\n{p}"));
+                    return Some(format!("[Cortex note: permissions added in this chat: {added}. Try the request again.]\n\n{p}"));
                 }
             }
             None
@@ -1921,7 +1935,7 @@ impl ChatStore {
             let mut inner = self.inner();
             if inner.turns.contains_key(cid) {
                 return Err(CortexError::Conflict(
-                    "Claude sta già rispondendo in questa chat.".into(),
+                    "Claude is already answering in this chat.".into(),
                 ));
             }
             let c = inner.loaded.get_mut(cid).ok_or_else(|| not_found("Chat"))?;
@@ -1960,11 +1974,11 @@ impl ChatStore {
                         cid,
                         &pid,
                         vec![format!(
-                            "La sessione di Claude è già aperta in {}.",
+                            "The Claude session is already open in {}.",
                             o.description()
                         )],
                         FailureKind::SessionInUse,
-                        Some("Torna alla chat dal terminale, poi «Riprova».".into()),
+                        Some("Go back to the chat from the terminal, then “Retry”.".into()),
                         &sink,
                     );
                     return Ok(turn_id);
@@ -1974,7 +1988,7 @@ impl ChatStore {
         if current.workspace_lost {
             sink(started(false, None));
             let issue = sessions::workspace_issue(&self.data_dir, &current.workspace)
-                .unwrap_or_else(|| "Il worktree di questa chat non esiste più.".into());
+                .unwrap_or_else(|| "This chat's worktree no longer exists.".into());
             self.fail_before_start(
                 cid,
                 &pid,
@@ -1990,7 +2004,7 @@ impl ChatStore {
             self.fail_before_start(
                 cid,
                 &pid,
-                vec![format!("La cartella di lavoro non esiste: {directory}")],
+                vec![format!("The working folder does not exist: {directory}")],
                 FailureKind::WorkspaceMissing,
                 Some(stream::HINT_WORKSPACE_MISSING.into()),
                 &sink,
@@ -2004,7 +2018,7 @@ impl ChatStore {
                 self.fail_before_start(
                     cid,
                     &pid,
-                    vec![format!("Claude Code non trovato: {searched}.")],
+                    vec![format!("Claude Code not found: {searched}.")],
                     FailureKind::ClaudeNotFound,
                     Some(stream::HINT_CLAUDE_NOT_FOUND.into()),
                     &sink,
@@ -2026,16 +2040,16 @@ impl ChatStore {
             {
                 Ok(g) => {
                     guard = Some(g);
-                    lock_holder = Some("questa chat".into());
+                    lock_holder = Some("this chat".into());
                 }
                 Err(owner) => {
-                    let without_bash = if perms.writes() { ", senza Bash" } else { "" };
+                    let without_bash = if perms.writes() { ", without Bash" } else { "" };
                     if mode.writes() {
                         mode = ChatMode::ReadOnly;
                     }
                     perms.bash = permissions::BashAccess::Off;
                     lock_holder = Some(owner.description());
-                    let text = format!("La scrittura in questa cartella è occupata {}: questo turno parte in sola lettura{without_bash}. Quando si libera, il turno successivo torna a scrivere da solo.", owner.by_description());
+                    let text = format!("Writing in this folder is taken {}: this turn starts read-only{without_bash}. When it frees up, the next turn writes again by itself.", owner.by_description());
                     let _ =
                         self.mutate(cid, Save::None, |c| c.messages.push(Message::system(text)));
                     locked_by = Some(owner);
@@ -2066,7 +2080,7 @@ impl ChatStore {
         if resume {
             if let Some(prev) = &current.last_turn_directory {
                 if lock::key(prev) != lock::key(&directory) {
-                    message = format!("[Nota di Cortex: la cartella di lavoro ora è {directory}. Lavora qui.]\n\n{message}");
+                    message = format!("[Cortex note: the working folder is now {directory}. Work here.]\n\n{message}");
                 }
             }
         }
@@ -2116,10 +2130,17 @@ impl ChatStore {
                     (
                         FailureKind::ClaudeNotFound,
                         Some(stream::HINT_CLAUDE_NOT_FOUND.to_string()),
-                        format!("Claude Code non trovato: {}", bin.display()),
+                        format!("Claude Code not found: {}", bin.display()),
                     )
                 } else {
-                    (FailureKind::Launch, Some("Controlla che il percorso di Claude Code sia eseguibile, poi «Riprova».".to_string()), format!("Avvio di Claude Code non riuscito: {e}"))
+                    (
+                        FailureKind::Launch,
+                        Some(
+                            "Check that the Claude Code path is executable, then “Retry”."
+                                .to_string(),
+                        ),
+                        format!("Claude Code failed to start: {e}"),
+                    )
                 };
                 self.fail_before_start(cid, &pid, vec![line], kind, hint, &sink);
                 return Ok(turn_id);
@@ -2167,7 +2188,7 @@ impl ChatStore {
         std::thread::Builder::new()
             .name(format!("turno-{cid}"))
             .spawn(move || me.run_turn(ctx, running, guard, sink))
-            .map_err(|e| CortexError::io("thread del turno non avviato", &e))?;
+            .map_err(|e| CortexError::io("turn thread not started", &e))?;
         Ok(turn_id)
     }
 
@@ -2362,16 +2383,30 @@ impl ChatStore {
             let status;
             // Prima dell'esito: l'errore resta l'ultimo messaggio, con le sue azioni.
             if end.unrecognized >= stream::UNRECOGNIZED_WARNING_THRESHOLD {
-                c.messages.push(Message::system(format!("Claude Code ha scritto {} righe JSON malformate o di tipo sconosciuto: sono state saltate.", end.unrecognized)));
+                c.messages.push(Message::system(format!(
+                    "Claude Code wrote {} malformed or unknown JSON lines: they were skipped.",
+                    end.unrecognized
+                )));
             }
             if let Some(reason) = &interruption {
-                c.messages.push(Message::new(Role::System, reason.clone(), MessageStatus::Interrupted));
+                c.messages.push(Message::new(
+                    Role::System,
+                    reason.clone(),
+                    MessageStatus::Interrupted,
+                ));
                 status = TurnStatus::Interrupted;
             } else if end.process.stopped {
-                c.messages.push(Message::new(Role::System, "Interrotto.", MessageStatus::Interrupted));
+                c.messages.push(Message::new(
+                    Role::System,
+                    "Interrupted.",
+                    MessageStatus::Interrupted,
+                ));
                 status = TurnStatus::Stopped;
             } else if dir_gone {
-                let mut lines = vec![format!("La cartella di lavoro non esiste più: {}", ctx.directory)];
+                let mut lines = vec![format!(
+                    "The working folder no longer exists: {}",
+                    ctx.directory
+                )];
                 if let Some(f) = &failure {
                     lines.extend(f.lines.iter().take(stream::FAILURE_LINE_COUNT - 1).cloned());
                 }
@@ -2397,16 +2432,26 @@ impl ChatStore {
                     .iter()
                     .filter(|m| !ctx.previous.contains(&m.id))
                     .collect();
-                let result_denials = end.result.as_ref().map(|r| r.denials.clone()).unwrap_or_default();
+                let result_denials = end
+                    .result
+                    .as_ref()
+                    .map(|r| r.denials.clone())
+                    .unwrap_or_default();
                 let denials = turn_denials(&result_denials, &new_messages);
                 if !denials.is_empty() {
-                    let names = denials.iter().map(|d| d.title()).collect::<Vec<_>>().join(", ");
+                    let names = denials
+                        .iter()
+                        .map(|d| d.title())
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     let n = PermissionNotice {
                         denials,
                         state: NoticeState::Pending,
                         added: vec![],
                     };
-                    let mut m = Message::system(format!("Permessi negati: Claude non ha potuto usare {names}."));
+                    let mut m = Message::system(format!(
+                        "Permissions denied: Claude could not use {names}."
+                    ));
                     m.permission_notice = Some(n.clone());
                     notice = Some((m.id.clone(), n));
                     c.messages.push(m);
@@ -2414,10 +2459,11 @@ impl ChatStore {
                 status = TurnStatus::Complete;
             }
             c.last_turn_directory = Some(ctx.directory.clone());
-            if failure
-                .as_ref()
-                .is_some_and(|f| f.lines.iter().any(|l| l.to_lowercase().contains("already in use")))
-            {
+            if failure.as_ref().is_some_and(|f| {
+                f.lines
+                    .iter()
+                    .any(|l| l.to_lowercase().contains("already in use"))
+            }) {
                 c.session_started = true;
             }
             c.turn_active = false;
@@ -2427,7 +2473,11 @@ impl ChatStore {
                 run.signal = end.process.signal;
                 run.stopped = end.process.stopped;
                 run.killed = end.process.killed;
-                run.stderr_tail = end.stderr_tail.iter().map(|l| summary::redacted_text(l)).collect();
+                run.stderr_tail = end
+                    .stderr_tail
+                    .iter()
+                    .map(|l| summary::redacted_text(l))
+                    .collect();
                 run.unrecognized_lines = end.unrecognized;
             }
             c.touch();

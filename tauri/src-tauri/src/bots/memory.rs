@@ -99,7 +99,7 @@ pub fn view(dir: &Path) -> MemoryView {
 fn clean(text: &str) -> CortexResult<String> {
     let t = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.is_empty() {
-        return Err(CortexError::InvalidData("Niente da ricordare.".into()));
+        return Err(CortexError::InvalidData("Nothing to remember.".into()));
     }
     Ok(t.chars().take(MAX_ENTRY).collect())
 }
@@ -180,16 +180,16 @@ pub fn raise_pending(hub: &Hub, bot: &BotConfig, n: usize) {
         return;
     }
     let title = if n == 1 {
-        format!("«{}» vuole ricordare una cosa", bot.name)
+        format!("“{}” wants to remember one thing", bot.name)
     } else {
-        format!("«{}» vuole ricordare {n} cose", bot.name)
+        format!("“{}” wants to remember {n} things", bot.name)
     };
     hub.attentions.raise(
         Attention::new(
             AttentionKind::MemoryPending,
             AttentionSource::new(SourceType::Memory, &bot.id),
             &title,
-            "Approva per aggiungerle a MEMORY.md, Scarta per lasciarle perdere; una per una nella pagina del bot.",
+            "Approve to add them to MEMORY.md, Reject to let them go; one by one on the bot's page.",
         )
         .bot(&bot.id)
         .quiet(quiet(bot))
@@ -209,8 +209,8 @@ pub fn check_size(store: &BotStore, hub: &Hub, bot: &BotConfig) -> CortexResult<
             Attention::new(
                 AttentionKind::Info,
                 AttentionSource::new(SourceType::Memory, &source),
-                &format!("La memoria di «{}» supera 20 KB", bot.name),
-                "Aprila e accorciala tenendo l'essenziale: Cortex non la taglia mai da solo.",
+                &format!("The memory of “{}” is over 20 KB", bot.name),
+                "Open it and shorten it, keeping what matters: Cortex never cuts it by itself.",
             )
             .bot(&bot.id)
             .actions(&[AttentionAction::Open, AttentionAction::Ack]),
@@ -237,7 +237,7 @@ pub fn approve(
         .partition(|e| id.is_none_or(|i| e.id.eq_ignore_ascii_case(i)));
     f.pending = keep;
     if take.is_empty() {
-        return Err(CortexError::NotFound("Voce di memoria non trovata.".into()));
+        return Err(CortexError::NotFound("Memory entry not found.".into()));
     }
     for e in &take {
         append_line(store, &dir, &line_for(e))?;
@@ -263,7 +263,7 @@ pub fn reject(
         .retain(|e| !id.is_none_or(|i| e.id.eq_ignore_ascii_case(i)));
     let n = before - f.pending.len();
     if n == 0 {
-        return Err(CortexError::NotFound("Voce di memoria non trovata.".into()));
+        return Err(CortexError::NotFound("Memory entry not found.".into()));
     }
     save(store, &dir, &f)?;
     raise_pending(hub, bot, f.pending.len());
@@ -280,7 +280,7 @@ pub fn undo(store: &BotStore, bot: &BotConfig, id: &str) -> CortexResult<()> {
         .recent
         .iter()
         .position(|e| e.id.eq_ignore_ascii_case(id))
-        .ok_or_else(|| CortexError::NotFound("Voce di memoria non trovata.".into()))?;
+        .ok_or_else(|| CortexError::NotFound("Memory entry not found.".into()))?;
     let entry = f.recent.remove(pos);
     if let Some(line) = &entry.line {
         let path = dir.join(MEMORY_FILE);

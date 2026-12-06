@@ -384,12 +384,12 @@ fn link_in(root: &Path, id: &str) -> Option<PathBuf> {
 /// La cartella della pipeline, se nessun pezzo della strada è un link.
 pub fn checked_pipeline_dir(root: &Path, id: &str) -> CortexResult<PathBuf> {
     if !model::valid_pipeline_id(id) {
-        return Err(CortexError::NotFound("Pipeline non trovata.".into()));
+        return Err(CortexError::NotFound("Pipeline not found.".into()));
     }
     if let Some(p) = link_in(root, id) {
         let shown = p.strip_prefix(root).unwrap_or(&p).display().to_string();
         return Err(CortexError::Conflict(format!(
-            "{shown} è un link simbolico: per sicurezza Cortex non lo segue (potrebbe portare fuori dal progetto)."
+            "{shown} is a symbolic link: for safety Cortex does not follow it (it could lead outside the project)."
         )));
     }
     Ok(pipeline_dir(root, id))
@@ -410,7 +410,7 @@ fn cap(s: &str, limit: usize) -> String {
     while !s.is_char_boundary(cut) {
         cut -= 1;
     }
-    format!("{}\n…(tagliato)", &s[..cut])
+    format!("{}\n…(cut)", &s[..cut])
 }
 
 fn short(s: &str, n: usize) -> String {
@@ -422,13 +422,15 @@ fn short(s: &str, n: usize) -> String {
     }
 }
 
-/// Le righe «SFIDA: …» di una risposta.
+/// The «CHALLENGE: …» lines of an answer («SFIDA: …», the marker before T13a, still counts).
 pub fn challenges_in(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
             let t = l.trim().trim_start_matches(['-', '*', ' ']);
-            let up = t.get(..6)?.to_uppercase();
-            (up == "SFIDA:").then(|| t[6..].trim().to_string())
+            ["CHALLENGE:", "SFIDA:"].iter().find_map(|m| {
+                let up = t.get(..m.len())?.to_uppercase();
+                (up == *m).then(|| t[m.len()..].trim().to_string())
+            })
         })
         .filter(|s| !s.is_empty())
         .collect()
@@ -445,13 +447,13 @@ pub fn where_now(p: &Pipeline, r: &RunRecord) -> String {
         .map(|n| n.name())
         .collect();
     if !running.is_empty() {
-        parts.push(format!("{} in corso", running.join(", ")));
+        parts.push(format!("{} running", running.join(", ")));
     }
     for n in p.nodes.iter().filter(|n| st(n.id()) == NodeState::Gate) {
         if let Node::Gate { schema, .. } = n {
             parts.push(match schema {
-                GateSchema::Hotl => format!("«{}» aspetta te (passa da solo)", n.name()),
-                _ => format!("«{}» aspetta te", n.name()),
+                GateSchema::Hotl => format!("“{}” waits for you (passes by itself)", n.name()),
+                _ => format!("“{}” waits for you", n.name()),
             });
         }
     }
@@ -461,18 +463,18 @@ pub fn where_now(p: &Pipeline, r: &RunRecord) -> String {
             .get(n.id())
             .and_then(|x| x.note.clone())
             .unwrap_or_default();
-        parts.push(format!("{} bloccato ({why})", n.name()));
+        parts.push(format!("{} blocked ({why})", n.name()));
     }
     match r.status {
-        RunStatus::Running if parts.is_empty() => "Il giro va avanti.".into(),
+        RunStatus::Running if parts.is_empty() => "The run is moving on.".into(),
         RunStatus::Running => parts.join(" · "),
-        RunStatus::Done => "Fatto: tutti i passi sono chiusi.".into(),
+        RunStatus::Done => "Done: all steps are closed.".into(),
         RunStatus::Failed => format!(
-            "Giro fermo: {}",
-            r.note.clone().unwrap_or_else(|| "non riuscito".into())
+            "Run stopped: {}",
+            r.note.clone().unwrap_or_else(|| "failed".into())
         ),
-        RunStatus::Stopped => "Giro fermato.".into(),
-        RunStatus::Interrupted => "Giro interrotto: l'app si è chiusa mentre girava.".into(),
+        RunStatus::Stopped => "Run stopped.".into(),
+        RunStatus::Interrupted => "Run interrupted: the app closed while it was running.".into(),
     }
 }
 
@@ -632,7 +634,7 @@ impl Engine {
         let (p, hash) = super::load_file_hashed(&pdir)?;
         if expected_hash.is_some_and(|h| h != hash) {
             return Err(CortexError::Conflict(
-                "pipeline.json è cambiato dopo che l'hai aperto: rileggi la pipeline prima di avviarla.".into(),
+                "pipeline.json changed after you opened it: reload the pipeline before starting it.".into(),
             ));
         }
         let agents = agent_definitions(root, self.cfg.plugins_dir.as_deref());
@@ -645,7 +647,7 @@ impl Engine {
         issues.extend(model::validate_questions(&p, &read_questions(&pdir)));
         if !issues.is_empty() {
             return Err(CortexError::Conflict(format!(
-                "La pipeline non è valida: {}",
+                "The pipeline is not valid: {}",
                 issues
                     .iter()
                     .map(|i| i.message.as_str())
@@ -655,12 +657,12 @@ impl Engine {
         }
         if !self.live_runs(project_id, pipeline_id).is_empty() {
             return Err(CortexError::Conflict(
-                "C'è già un giro in corso di questa pipeline: aspettalo o fermalo.".into(),
+                "A run of this pipeline is already in progress: wait for it or stop it.".into(),
             ));
         }
         let (workdir, session_id) = if p.needs_worktree() {
             let host = host.ok_or_else(|| {
-                CortexError::NotAvailable("Worktree non disponibili in questa prova.".into())
+                CortexError::NotAvailable("Worktrees not available in this test.".into())
             })?;
             let (dir, sid) =
                 host.open_worktree(project_id, root, &format!("Pipeline {}", p.name))?;
@@ -682,7 +684,7 @@ impl Engine {
         );
         let rdir = pdir.join(RUNS_DIR).join(&run_id);
         std::fs::create_dir_all(rdir.join(HANDOFFS_DIR))
-            .map_err(|e| CortexError::io("cartella del giro", &e))?;
+            .map_err(|e| CortexError::io("run folder", &e))?;
         let nodes = p
             .nodes
             .iter()
@@ -726,11 +728,11 @@ impl Engine {
         let count =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let text = format!(
-            "Giro avviato da {} · {}, {}, {} · lavora in {}",
+            "Run started by {} · {}, {}, {} · works in {}",
             starter_text(&by),
-            count(live.pipeline.steps(), "passo", "passi"),
-            count(live.pipeline.gates(), "cancello", "cancelli"),
-            count(live.pipeline.challenges(), "sfida", "sfide"),
+            count(live.pipeline.steps(), "step", "steps"),
+            count(live.pipeline.gates(), "gate", "gates"),
+            count(live.pipeline.challenges(), "challenge", "challenges"),
             live.record.workdir
         );
         self.note(
@@ -898,7 +900,7 @@ impl Engine {
                     continue;
                 }
                 if let Some(q) = questions.iter().find(|q| q.blocks == id && q.open()) {
-                    let why = format!("aspetta la risposta a {} di questions.md", q.id);
+                    let why = format!("waits for the answer to {} in questions.md", q.id);
                     self.set(l, &id, |n| {
                         n.state = NodeState::Blocked;
                         n.note = Some(why);
@@ -944,7 +946,7 @@ impl Engine {
                 l.last_where = w.clone();
                 self.note(
                     l,
-                    Draft::new(NotaryKind::Dove, format!("Dove siamo: {w}")).by("Cortex"),
+                    Draft::new(NotaryKind::Dove, format!("Where we are: {w}")).by("Cortex"),
                 );
             }
         }
@@ -959,7 +961,7 @@ impl Engine {
             Node::Step { actor, access, .. } => {
                 if l.record.turns_used >= l.record.max_turns {
                     let why = format!(
-                        "budget esaurito: {} turni di agente su {}",
+                        "budget used up: {} agent turns out of {}",
                         l.record.turns_used, l.record.max_turns
                     );
                     self.fail(l, &why);
@@ -1009,28 +1011,28 @@ impl Engine {
                     });
                     self.set(l, id, |n| {
                         n.state = NodeState::Gate;
-                        n.executor = Some("tu".into());
+                        n.executor = Some("you".into());
                         n.started_at = Some(at);
                         n.deadline = deadline.map(|d| iso_ms::format(&d));
                     });
                     let name = node_name(l, id);
                     let text = match deadline {
                         Some(d) => format!(
-                            "«{name}» (HOTL) aspetta te: passa da solo alle {} se nessuno interviene.",
+                            "“{name}” (HOTL) waits for you: it passes by itself at {} if nobody steps in.",
                             d.with_timezone(&chrono::Local).format("%H:%M")
                         ),
-                        None => format!("«{name}» (HITL) aspetta te: senza il tuo sì non si passa."),
+                        None => format!("“{name}” (HITL) waits for you: without your yes it does not pass."),
                     };
                     self.note(
                         l,
                         Draft::new(NotaryKind::Cancello, text)
                             .node(id)
-                            .outcome("in attesa")
+                            .outcome("waiting")
                             .by("Cortex"),
                     );
                     let mut detail = if rule.trim().is_empty() {
                         format!(
-                            "Cancello {} della pipeline «{}».",
+                            "Gate {} of the pipeline “{}”.",
                             schema.as_str(),
                             l.pipeline.name
                         )
@@ -1039,7 +1041,7 @@ impl Engine {
                     };
                     if let Some(d) = deadline {
                         detail.push_str(&format!(
-                            " Se non intervieni passa da solo alle {}.",
+                            " If you do not step in it passes by itself at {}.",
                             d.with_timezone(&chrono::Local).format("%H:%M")
                         ));
                     }
@@ -1050,7 +1052,7 @@ impl Engine {
                                 SourceType::Pipeline,
                                 &gate_source(&l.record.id, id),
                             ),
-                            &format!("«{}» aspetta te: {name}", l.pipeline.name),
+                            &format!("“{}” waits for you: {name}", l.pipeline.name),
                             &detail,
                         )
                         .project(&l.record.project_id)
@@ -1072,19 +1074,19 @@ impl Engine {
                     l.gate_edits.insert(id.to_string(), edits);
                     self.set(l, id, |n| {
                         n.state = NodeState::Gate;
-                        n.executor = Some("tu".into());
+                        n.executor = Some("you".into());
                         n.started_at = Some(at);
-                        n.note = Some(format!("prima di eseguire «{cmd}» serve il tuo sì"));
+                        n.note = Some(format!("your yes is needed before running “{cmd}”"));
                     });
                     let name = node_name(l, id);
                     self.note(
                         l,
                         Draft::new(
                             NotaryKind::Cancello,
-                            format!("«{name}» (COMMAND) aspetta te: «{cmd}» girerebbe su file che agenti o bot possono aver cambiato."),
+                            format!("“{name}” (COMMAND) waits for you: “{cmd}” would run on files that agents or bots may have changed."),
                         )
                         .node(id)
-                        .outcome("in attesa")
+                        .outcome("waiting")
                         .by("Cortex"),
                     );
                     self.hub.attentions.raise(
@@ -1094,11 +1096,11 @@ impl Engine {
                                 SourceType::Pipeline,
                                 &gate_source(&l.record.id, id),
                             ),
-                            &format!("«{}» aspetta te: {name}", l.pipeline.name),
+                            &format!("“{}” waits for you: {name}", l.pipeline.name),
                             &if l.pipeline.needs_worktree() {
-                                format!("Sta per eseguire «{cmd}» nella cartella di lavoro, dove agenti o bot possono aver cambiato file. Guarda il diff della Sessione prima di approvare.")
+                                format!("It is about to run “{cmd}” in the working folder, where agents or bots may have changed files. Look at the Session diff before approving.")
                             } else {
-                                format!("Sta per eseguire «{cmd}» nel progetto, dopo passi affidati a bot che possono aver cambiato file. Guarda lo stato del repo prima di approvare.")
+                                format!("It is about to run “{cmd}” in the project, after steps given to bots that may have changed files. Look at the state of the repo before approving.")
                             },
                         )
                         .project(&l.record.project_id)
@@ -1115,7 +1117,7 @@ impl Engine {
                     let cmd = command.unwrap_or_default();
                     self.set(l, id, |n| {
                         n.state = NodeState::Running;
-                        n.executor = Some("comando".into());
+                        n.executor = Some("command".into());
                         n.started_at = Some(at);
                         n.note = Some(format!("$ {cmd}"));
                     });
@@ -1150,35 +1152,35 @@ impl Engine {
     fn job_for(&self, l: &Live, id: &str, actor: &Actor, access: Access) -> TurnJob {
         let p = &l.pipeline;
         let Some(Node::Step { role, checks, .. }) = p.node(id) else {
-            unreachable!("job_for su un cancello")
+            unreachable!("job_for on a gate")
         };
         let mut prompt = format!(
-            "Pipeline «{}» · giro {}\nPasso: {id}\nRuolo: {}\n",
+            "Pipeline “{}” · run {}\nStep: {id}\nRole: {}\n",
             p.name,
             l.record.id,
             if role.trim().is_empty() {
-                "(non dichiarato)"
+                "(not declared)"
             } else {
                 role
             }
         );
         if !p.goal.trim().is_empty() {
-            prompt.push_str(&format!("Obiettivo della pipeline: {}\n", p.goal.trim()));
+            prompt.push_str(&format!("Pipeline goal: {}\n", p.goal.trim()));
         }
         for c in checks {
             prompt.push_str(&format!(
-                "Controllo {}: {}\n",
+                "Check {}: {}\n",
                 match c.kind {
-                    Control::In => "IN (prima di cominciare)",
-                    Control::On => "ON (sulla tua uscita)",
+                    Control::In => "IN (before starting)",
+                    Control::On => "ON (on your output)",
                 },
                 c.label
             ));
         }
         let spec = std::fs::read_to_string(l.pdir.join(model::SPEC_FILE)).unwrap_or_default();
-        prompt.push_str("\n## Specifica viva (spec.md)\n\n");
+        prompt.push_str("\n## Living spec (spec.md)\n\n");
         prompt.push_str(if spec.trim().is_empty() {
-            "(nessuna)"
+            "(none)"
         } else {
             spec.trim()
         });
@@ -1188,7 +1190,7 @@ impl Engine {
             .filter(|q| !q.open())
             .collect();
         if !qs.is_empty() {
-            prompt.push_str("\n## Decisioni di questions.md\n\n");
+            prompt.push_str("\n## Decisions from questions.md\n\n");
             for q in qs {
                 prompt.push_str(&format!(
                     "- {} {} → {}\n",
@@ -1199,14 +1201,14 @@ impl Engine {
             }
         }
         let preds = p.preds(id);
-        prompt.push_str("\n## Consegne ricevute\n");
+        prompt.push_str("\n## Handoffs received\n");
         if preds.is_empty() {
-            prompt.push_str("\nNessuna: parti da qui.\n");
+            prompt.push_str("\nNone: start from here.\n");
         }
         for pr in preds {
             let text = handoff_of(l, pr);
             prompt.push_str(&format!(
-                "\n### da {pr} ({})\n\n{}\n",
+                "\n### from {pr} ({})\n\n{}\n",
                 node_name(l, pr),
                 cap(text.trim(), HANDOFF_LIMIT)
             ));
@@ -1219,7 +1221,7 @@ impl Engine {
             .filter(|t| l.outputs.contains_key(*t))
             .collect();
         if !targets.is_empty() {
-            prompt.push_str("\n## Da sfidare\n\nMetti in discussione il lavoro qui sotto. Per ogni problema scrivi una riga che comincia con «SFIDA:»; se non ne trovi, non scriverne.\n");
+            prompt.push_str("\n## To challenge\n\nQuestion the work below. For every problem write a line that starts with “CHALLENGE:”; if you find none, do not write any.\n");
             for t in targets {
                 let label = p
                     .edges
@@ -1244,12 +1246,10 @@ impl Engine {
         }
         if let Some(c) = l.corrections.get(id) {
             prompt.push_str(&format!(
-                "\n## Correzione richiesta\n\nIl tuo lavoro è stato sfidato:\n\n{c}\n\nRivedi la tua consegna tenendone conto.\n"
+                "\n## Correction requested\n\nYour work was challenged:\n\n{c}\n\nRevise your handoff taking it into account.\n"
             ));
         }
-        prompt.push_str(
-            "\nRispondi con la tua consegna per chi viene dopo: concreta, in italiano.\n",
-        );
+        prompt.push_str("\nAnswer with your handoff for whoever comes next: concrete.\n");
 
         let (agent_id, sub) = match actor {
             Actor::Agent { agent_id } => (Some(agent_id.as_str()), None),
@@ -1260,23 +1260,23 @@ impl Engine {
         let mut system = String::new();
         if let Some(d) = def {
             system.push_str(&format!(
-                "Sei l'agente «{}» ({}).",
+                "You are the agent “{}” ({}).",
                 agent_id.unwrap_or(""),
                 d.path
             ));
             if let Some(s) = sub {
-                system.push_str(&format!(" In questo passo fai il sotto-agente «{s}»."));
+                system.push_str(&format!(" In this step you act as the sub-agent “{s}”."));
             }
             system.push_str("\n\n");
             system.push_str(&cap(&d.body, SPEC_LIMIT));
             system.push_str("\n\n");
         }
         system.push_str(&format!(
-            "Lavori in un passo della pipeline «{}» di Cortex: cooperazione fra agenti, non una CI. {}",
+            "You work in a step of the Cortex pipeline “{}”: cooperation between agents, not a CI. {}",
             p.name,
             match access {
-                Access::Read => "In questo passo leggi e basta: non modificare file.",
-                Access::Edit => "In questo passo puoi modificare i file della cartella di lavoro (un worktree git): niente comandi di shell.",
+                Access::Read => "In this step you only read: do not edit files.",
+                Access::Edit => "In this step you can edit the files of the working folder (a git worktree): no shell commands.",
             }
         ));
         TurnJob {
@@ -1325,10 +1325,7 @@ impl Engine {
             })
             .unwrap_or_default();
         if !r.ok {
-            let why = r
-                .error
-                .clone()
-                .unwrap_or_else(|| "turno non riuscito".into());
+            let why = r.error.clone().unwrap_or_else(|| "turn failed".into());
             self.set(&mut l, id, |n| {
                 n.state = NodeState::Failed;
                 n.ended_at = Some(at);
@@ -1337,12 +1334,12 @@ impl Engine {
             let name = node_name(&l, id);
             self.note(
                 &mut l,
-                Draft::new(NotaryKind::Passo, format!("{name} non è riuscito: {why}"))
+                Draft::new(NotaryKind::Passo, format!("{name} failed: {why}"))
                     .node(id)
-                    .outcome("fallito")
+                    .outcome("failed")
                     .by(&by),
             );
-            let msg = format!("il passo «{}» non è riuscito", node_name(&l, id));
+            let msg = format!("the step “{}” failed", node_name(&l, id));
             self.fail(&mut l, &msg);
             self.changed(&mut l);
             return;
@@ -1364,15 +1361,15 @@ impl Engine {
                 format!(
                     "{name} {}: {}",
                     if corrected {
-                        "corregge dopo la sfida e consegna"
+                        "corrects after the challenge and hands off"
                     } else {
-                        "consegna"
+                        "hands off"
                     },
                     short(&r.text, 240)
                 ),
             )
             .node(id)
-            .outcome(if corrected { "corretto" } else { "fatto" })
+            .outcome(if corrected { "corrected" } else { "done" })
             .by(&by),
         );
         // Le sfide di questo passo verso passi già fatti.
@@ -1394,10 +1391,10 @@ impl Engine {
                     &mut l,
                     Draft::new(
                         NotaryKind::Sfida,
-                        format!("{name} non ha obiezioni su {tname}."),
+                        format!("{name} has no objections to {tname}."),
                     )
                     .node(id)
-                    .outcome("nessuna obiezione")
+                    .outcome("no objections")
                     .verdict(Verdict::Accettata)
                     .by(&by),
                 );
@@ -1410,23 +1407,23 @@ impl Engine {
                 Draft::new(
                     NotaryKind::Sfida,
                     format!(
-                        "{name} sfida {tname}: {joined}{}",
+                        "{name} challenges {tname}: {joined}{}",
                         if first {
-                            ". Si corregge."
+                            ". It gets corrected."
                         } else {
-                            ". Già corretto una volta: resta agli atti."
+                            ". Already corrected once: it stays on record."
                         }
                     ),
                 )
                 .node(id)
-                .outcome("sfida")
+                .outcome("challenge")
                 .by(&by),
             );
             if first {
                 l.corrections.insert(t.clone(), lines.join("\n"));
                 self.set(&mut l, &t, |n| {
                     n.state = NodeState::Pending;
-                    n.note = Some(format!("sfidato da {name}: si corregge"));
+                    n.note = Some(format!("challenged by {name}: it gets corrected"));
                 });
             }
         }
@@ -1455,29 +1452,29 @@ impl Engine {
             self.set(&mut l, id, |n| {
                 n.state = NodeState::Done;
                 n.ended_at = Some(at);
-                n.note = Some(format!("$ {cmd} → esce 0"));
+                n.note = Some(format!("$ {cmd} → exits 0"));
             });
             self.note(
                 &mut l,
                 Draft::new(
                     NotaryKind::Cancello,
-                    format!("«{name}»: $ {cmd} esce 0, passa."),
+                    format!("“{name}”: $ {cmd} exits 0, passes."),
                 )
                 .node(id)
-                .outcome("esce 0")
+                .outcome("exits 0")
                 .verdict(Verdict::Accettata)
-                .by("comando"),
+                .by("command"),
             );
             self.advance(arc, &mut l);
         } else {
             let how = if r.timed_out {
-                "fermato: troppo lungo".to_string()
+                "stopped: too long".to_string()
             } else if r.stopped {
-                "fermato".to_string()
+                "stopped".to_string()
             } else {
                 match r.code {
-                    Some(c) => format!("esce {c}"),
-                    None => "terminato da un segnale".into(),
+                    Some(c) => format!("exits {c}"),
+                    None => "terminated by a signal".into(),
                 }
             };
             self.set(&mut l, id, |n| {
@@ -1497,7 +1494,7 @@ impl Engine {
                 Draft::new(
                     NotaryKind::Cancello,
                     format!(
-                        "«{name}»: $ {cmd} {how}{}. Respinto.",
+                        "“{name}”: $ {cmd} {how}{}. Rejected.",
                         if tail.is_empty() {
                             String::new()
                         } else {
@@ -1508,9 +1505,9 @@ impl Engine {
                 .node(id)
                 .outcome(&how)
                 .verdict(Verdict::Respinta)
-                .by("comando"),
+                .by("command"),
             );
-            let msg = format!("il cancello «{name}» ha respinto il giro ({how})");
+            let msg = format!("the gate “{name}” rejected the run ({how})");
             self.fail(&mut l, &msg);
         }
         self.changed(&mut l);
@@ -1529,10 +1526,12 @@ impl Engine {
         self.gate.check()?;
         let arc = self
             .live(run_id)
-            .ok_or_else(|| CortexError::NotFound("Il giro non è più in corso.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("The run is no longer in progress.".into()))?;
         let mut l = lock(&arc);
         if l.record.status != RunStatus::Running {
-            return Err(CortexError::Conflict("Il giro non è più in corso.".into()));
+            return Err(CortexError::Conflict(
+                "The run is no longer in progress.".into(),
+            ));
         }
         let is_command = matches!(
             l.pipeline.node(gate_id),
@@ -1544,7 +1543,7 @@ impl Engine {
         let is_gate = is_command || matches!(l.pipeline.node(gate_id), Some(Node::Gate { .. }));
         if !is_gate || Self::state(&l, gate_id) != NodeState::Gate {
             return Err(CortexError::Conflict(
-                "Questo cancello non aspetta una decisione.".into(),
+                "This gate is not waiting for a decision.".into(),
             ));
         }
         let at = self.stamp();
@@ -1566,7 +1565,7 @@ impl Engine {
                 .collect();
             if !writing.is_empty() {
                 return Err(CortexError::Conflict(format!(
-                    "{} sta ancora modificando file: approva il comando quando ha finito.",
+                    "{} is still editing files: approve the command when it has finished.",
                     writing.join(", ")
                 )));
             }
@@ -1579,14 +1578,14 @@ impl Engine {
                     &mut l,
                     Draft::new(
                         NotaryKind::Cancello,
-                        format!("«{name}»: sì non usato, i file sono cambiati dopo la richiesta."),
+                        format!("“{name}”: yes not used, the files changed after the request."),
                     )
                     .node(gate_id)
-                    .outcome("da riguardare")
+                    .outcome("to review again")
                     .by("Cortex"),
                 );
                 return Err(CortexError::Conflict(
-                    "Un passo che scrive ha cambiato file dopo la richiesta: riguarda il diff e approva di nuovo.".into(),
+                    "A step that writes changed files after the request: look at the diff again and approve again.".into(),
                 ));
             }
         }
@@ -1600,12 +1599,12 @@ impl Engine {
                 &mut l,
                 Draft::new(
                     NotaryKind::Cancello,
-                    format!("«{name}»: comando approvato da te{extra}, parte."),
+                    format!("“{name}”: command approved by you{extra}, it starts."),
                 )
                 .node(gate_id)
-                .outcome("comando approvato")
+                .outcome("command approved")
                 .verdict(Verdict::Accettata)
-                .by("tu"),
+                .by("you"),
             );
             self.start_node(&arc, &mut l, gate_id);
             self.register_running(&l);
@@ -1614,18 +1613,18 @@ impl Engine {
                 n.state = NodeState::Done;
                 n.ended_at = Some(at);
                 n.deadline = None;
-                n.note = Some(format!("approvato da te{extra}"));
+                n.note = Some(format!("approved by you{extra}"));
             });
             self.note(
                 &mut l,
                 Draft::new(
                     NotaryKind::Cancello,
-                    format!("«{name}»: approvato da te{extra}."),
+                    format!("“{name}”: approved by you{extra}."),
                 )
                 .node(gate_id)
-                .outcome("approvato")
+                .outcome("approved")
                 .verdict(Verdict::Accettata)
-                .by("tu"),
+                .by("you"),
             );
             self.register_running(&l);
             self.advance(&arc, &mut l);
@@ -1634,20 +1633,20 @@ impl Engine {
                 n.state = NodeState::Rejected;
                 n.ended_at = Some(at);
                 n.deadline = None;
-                n.note = Some(format!("respinto da te{extra}"));
+                n.note = Some(format!("rejected by you{extra}"));
             });
             self.note(
                 &mut l,
                 Draft::new(
                     NotaryKind::Cancello,
-                    format!("«{name}»: respinto da te{extra}."),
+                    format!("“{name}”: rejected by you{extra}."),
                 )
                 .node(gate_id)
-                .outcome("respinto")
+                .outcome("rejected")
                 .verdict(Verdict::Respinta)
-                .by("tu"),
+                .by("you"),
             );
-            let msg = format!("respinto al cancello «{name}»");
+            let msg = format!("rejected at the gate “{name}”");
             self.fail(&mut l, &msg);
         }
         self.changed(&mut l);
@@ -1663,9 +1662,9 @@ impl Engine {
                 continue;
             }
             let how = if q.kept_default() {
-                format!("tenuto il default «{}»", q.default)
+                format!("kept the default “{}”", q.default)
             } else {
-                format!("risposta «{}»", q.answer.clone().unwrap_or_default())
+                format!("answer “{}”", q.answer.clone().unwrap_or_default())
             };
             self.note(
                 &mut l,
@@ -1674,10 +1673,10 @@ impl Engine {
                     .outcome(if q.kept_default() {
                         "default"
                     } else {
-                        "risposta"
+                        "answer"
                     })
                     .verdict(Verdict::Accettata)
-                    .by("tu"),
+                    .by("you"),
             );
             self.advance(&arc, &mut l);
             self.changed(&mut l);
@@ -1701,10 +1700,7 @@ impl Engine {
             if let Some(start) = iso_ms::parse(&l.record.started_at) {
                 let limit = start + chrono::Duration::minutes(l.pipeline.max_minutes() as i64);
                 if now >= limit {
-                    let msg = format!(
-                        "budget di tempo esaurito ({} minuti)",
-                        l.pipeline.max_minutes()
-                    );
+                    let msg = format!("time budget used up ({} minutes)", l.pipeline.max_minutes());
                     self.fail(&mut l, &msg);
                     self.changed(&mut l);
                     continue;
@@ -1732,18 +1728,18 @@ impl Engine {
                     n.state = NodeState::Done;
                     n.ended_at = Some(at);
                     n.deadline = None;
-                    n.note = Some("passato al timeout: nessuno è intervenuto".into());
+                    n.note = Some("passed at the timeout: nobody stepped in".into());
                 });
                 self.note(
                     &mut l,
                     Draft::new(
                         NotaryKind::Cancello,
-                        format!("«{name}» (HOTL): nessuno è intervenuto, passa al timeout."),
+                        format!("“{name}” (HOTL): nobody stepped in, it passes at the timeout."),
                     )
                     .node(&id)
-                    .outcome("passato al timeout")
+                    .outcome("passed at the timeout")
                     .verdict(Verdict::Accettata)
-                    .by("tempo"),
+                    .by("timer"),
                 );
                 changed = true;
             }
@@ -1762,10 +1758,10 @@ impl Engine {
     pub fn stop(&self, run_id: &str) -> CortexResult<RunView> {
         let arc = self
             .live(run_id)
-            .ok_or_else(|| CortexError::NotFound("Il giro non è più in corso.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("The run is no longer in progress.".into()))?;
         let mut l = lock(&arc);
         if l.record.status == RunStatus::Running {
-            self.end(&mut l, RunStatus::Stopped, Some("fermato da te".into()));
+            self.end(&mut l, RunStatus::Stopped, Some("stopped by you".into()));
             self.changed(&mut l);
         }
         Ok(self.view_of(&l))
@@ -1780,7 +1776,7 @@ impl Engine {
                 self.end(
                     &mut l,
                     RunStatus::Interrupted,
-                    Some("l'app si è chiusa".into()),
+                    Some("the app closed".into()),
                 );
                 self.changed(&mut l);
             }
@@ -1821,21 +1817,21 @@ impl Engine {
                 self.set(l, &id, |n| {
                     n.state = NodeState::Pending;
                     n.deadline = None;
-                    n.note = Some("il giro si è fermato qui".into());
+                    n.note = Some("the run stopped here".into());
                 });
             }
         }
         let text = match status {
-            RunStatus::Done => "Giro finito: tutti i passi sono chiusi.".to_string(),
-            RunStatus::Stopped => "Giro fermato da te.".into(),
-            RunStatus::Interrupted => "Giro interrotto: l'app si è chiusa.".into(),
-            _ => format!("Giro fallito: {}.", note.unwrap_or_default()),
+            RunStatus::Done => "Run finished: all steps are closed.".to_string(),
+            RunStatus::Stopped => "Run stopped by you.".into(),
+            RunStatus::Interrupted => "Run interrupted: the app closed.".into(),
+            _ => format!("Run failed: {}.", note.unwrap_or_default()),
         };
         let outcome = match status {
-            RunStatus::Done => "finito",
-            RunStatus::Stopped => "fermato",
-            RunStatus::Interrupted => "interrotto",
-            _ => "fallito",
+            RunStatus::Done => "finished",
+            RunStatus::Stopped => "stopped",
+            RunStatus::Interrupted => "interrupted",
+            _ => "failed",
         };
         self.note(
             l,
@@ -1850,9 +1846,9 @@ impl Engine {
                 l,
                 Draft::new(
                     NotaryKind::Giro,
-                    ".git della cartella di lavoro era cambiato: rimesso com'era.",
+                    "The working folder's .git had changed: put back as it was.",
                 )
-                .outcome(".git rimesso")
+                .outcome(".git restored")
                 .by("Cortex"),
             );
         }
@@ -1936,7 +1932,7 @@ fn stray_git(root: &Path) -> Result<Vec<PathBuf>, ()> {
 /// Il primo link simbolico del worktree che porta fuori (o che non si risolve), se c'è.
 fn links_out_of(root: &Path) -> Option<String> {
     let Ok(base) = root.canonicalize() else {
-        return Some("Cartella di lavoro illeggibile.".into());
+        return Some("Working folder unreadable.".into());
     };
     let mut stack = vec![root.to_path_buf()];
     let mut seen = 0usize;
@@ -1948,7 +1944,7 @@ fn links_out_of(root: &Path) -> Option<String> {
             seen += 1;
             if seen > STRAY_SCAN_LIMIT {
                 return Some(format!(
-                    "Il repo ha più di {STRAY_SCAN_LIMIT} voci: Cortex non può controllare i link, niente passi che scrivono."
+                    "The repo has more than {STRAY_SCAN_LIMIT} entries: Cortex cannot check the links, no steps that write."
                 ));
             }
             let path = entry.path();
@@ -1960,7 +1956,7 @@ fn links_out_of(root: &Path) -> Option<String> {
                     .unwrap_or(false);
                 if !inside {
                     return Some(format!(
-                        "Nel repo c'è un link che porta fuori ({}): un passo che scrive ci passerebbe attraverso. Niente giro.",
+                        "The repo has a link that leads outside ({}): a step that writes would go through it. No run.",
                         path.strip_prefix(root).unwrap_or(&path).display()
                     ));
                 }
@@ -2006,7 +2002,7 @@ fn restore_git_marker(l: &Live) -> Option<String> {
         Ok(s) => s,
         Err(()) => {
             return Some(format!(
-                "La cartella di lavoro ha più di {STRAY_SCAN_LIMIT} voci: Cortex non può controllare .git, giro fermato."
+                "The working folder has more than {STRAY_SCAN_LIMIT} entries: Cortex cannot check .git, run stopped."
             ))
         }
     };
@@ -2015,13 +2011,12 @@ fn restore_git_marker(l: &Live) -> Option<String> {
     }
     if !same {
         return Some(
-            "Il passo ha cambiato .git della cartella di lavoro: rimesso com'era, giro fermato."
-                .into(),
+            "The step changed the working folder's .git: put back as it was, run stopped.".into(),
         );
     }
     (!stray.is_empty()).then(|| {
         format!(
-            "Il passo ha creato un repo git dentro la cartella di lavoro ({}): tolto, giro fermato.",
+            "The step created a git repo inside the working folder ({}): removed, run stopped.",
             stray
                 .iter()
                 .map(|p| p.strip_prefix(root).unwrap_or(p).display().to_string())
@@ -2066,7 +2061,7 @@ fn handoff_of(l: &Live, id: &str) -> String {
                 .get(id)
                 .and_then(|n| n.note.clone())
                 .unwrap_or_default();
-            s.push_str(&format!("\n(Cancello «{}»: {note})", node_name(l, id)));
+            s.push_str(&format!("\n(Gate “{}”: {note})", node_name(l, id)));
             s
         }
         _ => String::new(),
@@ -2082,10 +2077,10 @@ fn running_title(l: &Live) -> String {
         .map(|n| n.name())
         .collect();
     if waiting.is_empty() {
-        format!("Pipeline «{}»", l.pipeline.name)
+        format!("Pipeline “{}”", l.pipeline.name)
     } else {
         format!(
-            "Pipeline «{}» · aspetta te: {}",
+            "Pipeline “{}” · waits for you: {}",
             l.pipeline.name,
             waiting.join(", ")
         )
@@ -2094,7 +2089,7 @@ fn running_title(l: &Live) -> String {
 
 fn starter_text(by: &Starter) -> String {
     match by {
-        Starter::User => "te".into(),
+        Starter::User => "you".into(),
         other => other.label(),
     }
 }
@@ -2153,7 +2148,7 @@ pub fn list_runs(pdir: &Path, live: &dyn Fn(&str) -> bool, writable: bool) -> Ve
         };
         if r.status == RunStatus::Running && !live(&r.id) {
             r.status = RunStatus::Interrupted;
-            r.note = Some("l'app si è chiusa mentre girava".into());
+            r.note = Some("the app closed while it was running".into());
             if writable {
                 let _ = json_io::write_json_atomic_unescaped(&file, &r);
             }
@@ -2167,16 +2162,16 @@ pub fn list_runs(pdir: &Path, live: &dyn Fn(&str) -> bool, writable: bool) -> Ve
 /// Un giro dal disco (per un giro non vivo).
 pub fn load_run(pdir: &Path, run_id: &str) -> CortexResult<RunView> {
     if !valid_run_id(run_id) {
-        return Err(CortexError::NotFound("Giro non trovato.".into()));
+        return Err(CortexError::NotFound("Run not found.".into()));
     }
     let rdir = pdir.join(RUNS_DIR).join(run_id);
     if std::fs::symlink_metadata(&rdir).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(CortexError::NotFound("Giro non trovato.".into()));
+        return Err(CortexError::NotFound("Run not found.".into()));
     }
     let record: RunRecord = std::fs::read_to_string(rdir.join(RUN_FILE))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
-        .ok_or_else(|| CortexError::NotFound("Giro non trovato.".into()))?;
+        .ok_or_else(|| CortexError::NotFound("Run not found.".into()))?;
     let path = rdir.join(notary::NOTARY_FILE);
     let pipeline = super::load_file(pdir).ok();
     Ok(RunView {

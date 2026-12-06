@@ -510,15 +510,15 @@ fn titoli_lancio_e_regole_pure() {
     );
     assert_eq!(
         close_confirmation(true),
-        Some("Il programma è ancora in esecuzione: chiuderlo?")
+        Some("The program is still running: close it?")
     );
     assert_eq!(close_confirmation(false), None);
     assert_eq!(
         conflict_message(&LockOwner::chat("x", "Refactor")),
-        "Un'altra chat sta scrivendo in questa cartella («Refactor»): avviare comunque?"
+        "Another chat is writing in this folder (“Refactor”): start anyway?"
     );
     assert_eq!(
         LockOwner::terminal("x", "Claude Code").by_description(),
-        "dal terminale «Claude Code»"
+        "by the terminal “Claude Code”"
     );
 }

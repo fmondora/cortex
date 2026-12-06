@@ -518,7 +518,7 @@ fn nuova_nota_con_nome_unico_dal_titolo() {
     );
     assert_eq!(
         doc::create_note(d.path(), "", "   ", "").unwrap(),
-        "Senza titolo.md"
+        "Untitled.md"
     );
 }
 

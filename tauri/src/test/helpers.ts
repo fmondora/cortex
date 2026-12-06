@@ -79,7 +79,7 @@ export function fakeTree(projectId: string, fs: Map<string, string>, folders: Se
     at(comps.slice(0, -1)).files.push(p)
   }
   for (const f of folders) at(f.split('/'))
-  const cmp = new Intl.Collator('it', { numeric: true, sensitivity: 'base' }).compare
+  const cmp = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
   const nodes = (f: F, prefix: string): TreeNode[] => {
     const dirs = [...f.folders.entries()].sort((a, b) => cmp(a[0], b[0])).map(([name, sub]) => {
       const path = prefix ? `${prefix}/${name}` : name
@@ -177,7 +177,7 @@ export const DIFF: SessionDiff = {
       removed: 0,
       binary: false,
       truncated: false,
-      hunks: [{ header: '@@ -0,0 +1,2 @@', oldStart: 0, newStart: 1, lines: [{ kind: 'add', text: 'ciao' }, { kind: 'add', text: 'mondo' }] }],
+      hunks: [{ header: '@@ -0,0 +1,2 @@', oldStart: 0, newStart: 1, lines: [{ kind: 'add', text: 'hello' }, { kind: 'add', text: 'mondo' }] }],
     },
   ],
   added: 2,
@@ -186,7 +186,7 @@ export const DIFF: SessionDiff = {
 }
 
 export const AGENTS: AgentInfo[] = [
-  { kind: 'claude', name: 'Claude Code', executable: 'claude', canContinue: true, dangerous: [], detection: { state: 'unavailable', reason: 'non trovato nel PATH' } },
+  { kind: 'claude', name: 'Claude Code', executable: 'claude', canContinue: true, dangerous: [], detection: { state: 'unavailable', reason: 'not found in PATH' } },
   { kind: 'custom', name: 'Agente finto', executable: '/tmp/agente', canContinue: false, dangerous: [], detection: { state: 'available', path: '/tmp/agente', version: null, timedOut: false } },
 ]
 
@@ -216,7 +216,7 @@ export function makeBoot(over: Partial<BootInfo> = {}): BootInfo {
     settings: DEFAULT_SETTINGS,
     settingsWarning: null,
     themes: [
-      { id: 'system', name: 'Chiaro e Scuro', custom: false },
+      { id: 'system', name: 'Light and Dark', custom: false },
       { id: 'teamsystem', name: 'TeamSystem', custom: false },
       { id: 'sacredspace', name: 'SacredSpace', custom: false },
     ],
@@ -326,7 +326,7 @@ export function makeBot(i: number, over: Partial<BotConfig> = {}, view: Partial<
 
 export const FAKE_CAPS: Capability[] = [
   { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: false, note: 'da verificare' },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
 ]
 
 export const FAKE_DRAFT: BotDraft = {
@@ -349,7 +349,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const queues = new Map<string, ProjectQueue>()
   const findBot = (id: string) => {
     const b = bots.find((x) => x.config.id === id)
-    if (!b) throw { kind: 'notFound', message: 'Bot non trovato.' }
+    if (!b) throw { kind: 'notFound', message: 'Bot not found.' }
     return b
   }
   /** File di tutti i progetti (stesso albero per ognuno): percorso → testo. */
@@ -363,7 +363,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     chat: { defaultMode: 'readOnly', inactivityTimeout: 120, autoArchiveDays: boot.settings.chatAutoArchiveDays },
     terminal: DEFAULT_TERMINAL_SETTINGS,
     agents: [
-      { kind: 'claude', name: 'Claude Code', executable: 'claude', arguments: ['-p', '{prompt}'], continueArguments: ['--continue', '-p', '{prompt}'], environmentNames: [], dangerous: [], issues: [], isDefault: true, detection: { state: 'unavailable', reason: 'non trovato nel PATH' } },
+      { kind: 'claude', name: 'Claude Code', executable: 'claude', arguments: ['-p', '{prompt}'], continueArguments: ['--continue', '-p', '{prompt}'], environmentNames: [], dangerous: [], issues: [], isDefault: true, detection: { state: 'unavailable', reason: 'not found in PATH' } },
       { kind: 'custom', name: 'Agente finto', executable: '/tmp/agente', arguments: ['{prompt}'], continueArguments: [], environmentNames: ['OPENAI_API_KEY'], dangerous: [], issues: [], isDefault: false, detection: null },
     ],
     searchPath: '/usr/bin:/bin',
@@ -390,7 +390,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   }
   const pipeView = (projectId: string, id: string) => {
     const v = pipes.views.get(`${projectId}|${id}`)
-    if (!v) throw { kind: 'notFound', message: 'Pipeline non trovata.' }
+    if (!v) throw { kind: 'notFound', message: 'Pipeline not found.' }
     return v
   }
   /** T8: «Scrivi sui dati reali» (i test lo cambiano da `realData.status`). */
@@ -404,7 +404,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     bootInfo: vi.fn(async () => boot),
     realDataStatus: vi.fn(async () => structuredClone(realData.status)),
     disableRealDataWriting: vi.fn(async () => {
-      if (realData.status.source !== 'passaggio') throw { kind: 'notAvailable', message: 'La scrittura sui dati reali è già spenta.' }
+      if (realData.status.source !== 'passaggio') throw { kind: 'notAvailable', message: 'Writing to the real data is already off.' }
       realData.status = { ...realData.status, marker: realData.status.marker && { ...realData.status.marker, enabled: false } }
       return structuredClone(realData.status)
     }),
@@ -419,7 +419,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     listChats: vi.fn(async (projectId: string) => ({ chats: [...db.values()].filter((c) => c.projectID === projectId).map(summaryOf), warnings: [] })),
     loadChat: vi.fn(async (_p: string, chatId: string) => {
       const c = db.get(chatId)
-      if (!c) throw { kind: 'notFound', message: 'Chat non trovata.' }
+      if (!c) throw { kind: 'notFound', message: 'Chat not found.' }
       return structuredClone(c)
     }),
     createChat: vi.fn(async (projectId: string) => {
@@ -444,7 +444,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     duplicateChat: vi.fn(async (_p: string, chatId: string) => {
       const c = { ...structuredClone(db.get(chatId)!), id: `CHAT-${++n}` }
-      c.title += ' (copia)'
+      c.title += ' (copy)'
       db.set(c.id, c)
       return summaryOf(c)
     }),
@@ -483,10 +483,10 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     detectAgents: vi.fn(async () => AGENTS),
     listTerminals: vi.fn(async () => ({ terminals: [] as TerminalInfo[], warning: null as string | null })),
     openTerminal: vi.fn(async (): Promise<TerminalInfo> => {
-      throw { kind: 'notAvailable', message: 'niente PTY nei test' }
+      throw { kind: 'notAvailable', message: 'no PTY in the tests' }
     }),
     reopenTerminal: vi.fn(async (): Promise<TerminalInfo> => {
-      throw { kind: 'notAvailable', message: 'niente PTY nei test' }
+      throw { kind: 'notAvailable', message: 'no PTY in the tests' }
     }),
     writeTerminal: vi.fn(async () => undefined),
     resizeTerminal: vi.fn(async () => undefined),
@@ -524,21 +524,21 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     listAttentions: vi.fn(async () => ({ attentions: attentions.filter((a) => !a.resolvedAt).map((a) => structuredClone(a)), warning: null as string | null })),
     resolveAttention: vi.fn(async (id: string, action: AttentionAction) => {
       const a = attentions.find((x) => x.id === id)
-      if (!a) throw { kind: 'notFound', message: 'Attenzione non trovata.' }
-      if (action !== 'ack' && !a.actions.includes(action)) throw { kind: 'conflict', message: 'Azione non prevista.' }
+      if (!a) throw { kind: 'notFound', message: 'Attention not found.' }
+      if (action !== 'ack' && !a.actions.includes(action)) throw { kind: 'conflict', message: 'Unexpected action.' }
       a.resolvedAt = '2026-12-05T11:00:00Z'
       return structuredClone(a)
     }),
     listRunning: vi.fn(async () => running.map((r) => structuredClone(r))),
     stopRunning: vi.fn(async (id: string) => {
       const i = running.findIndex((r) => r.id === id)
-      if (i < 0) throw { kind: 'notFound', message: 'Non è più in esecuzione.' }
+      if (i < 0) throw { kind: 'notFound', message: 'It is no longer running.' }
       running.splice(i, 1)
     }),
     setFocus: vi.fn(async () => undefined),
     getAppSettings: vi.fn(async () => structuredClone(full)),
     setAppSettings: vi.fn(async (patch: FullSettingsPatch) => {
-      if (patch.chat && (patch.chat.inactivityTimeout < 30 || patch.chat.inactivityTimeout > 3600)) throw { kind: 'conflict', message: "L'avviso di inattività va da 30 secondi a un'ora." }
+      if (patch.chat && (patch.chat.inactivityTimeout < 30 || patch.chat.inactivityTimeout > 3600)) throw { kind: 'conflict', message: 'The inactivity notice goes from 30 seconds to one hour.' }
       full = {
         ...full,
         app: patch.app ? { ...full.app, ...patch.app } : full.app,
@@ -552,14 +552,14 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     listThemes: vi.fn(async () => ({ themes: [...boot.themes.filter((t) => !t.custom), ...customThemes], errors: [] as string[] })),
     pickThemeFile: vi.fn(async () => null as string | null),
     importTheme: vi.fn(async (path: string): Promise<ThemeMeta> => {
-      throw { kind: 'invalidData', message: `Tema non valido (${path}): Manca la chiave «id».` }
+      throw { kind: 'invalidData', message: `Invalid theme (${path}): The key “id” is missing.` }
     }),
     smokeAttentionFile: vi.fn(async () => null as Attention | null),
     smokeAttentionReport: vi.fn(async () => undefined),
     scanFiles: vi.fn(async (projectId: string) => fakeTree(projectId, fs, folders)),
     readFile: vi.fn(async (_p: string, path: string) => {
       const t = fs.get(path)
-      if (t === undefined) throw { kind: 'notFound', message: `«${path}» non esiste.` }
+      if (t === undefined) throw { kind: 'notFound', message: `“${path}” does not exist.` }
       return fakeContent(path, t)
     }),
     fileStatus: vi.fn(async (_p: string, path: string) => {
@@ -579,13 +579,13 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''
       const ext = path.match(/\.[^./]+$/)?.[0] ?? ''
       const to = `${dir}${newName.endsWith(ext) ? newName : newName + ext}`
-      if (fs.has(to)) throw { kind: 'invalidData', message: `Esiste già un elemento chiamato «${newName}».` }
+      if (fs.has(to)) throw { kind: 'invalidData', message: `An item called “${newName}” already exists.` }
       fs.set(to, fs.get(path) ?? '')
       fs.delete(path)
       return to
     }),
     createNote: vi.fn(async (_p: string, dir: string, _t: string, title: string, body: string) => {
-      const stem = title.trim() || 'Senza titolo'
+      const stem = title.trim() || 'Untitled'
       let path = `${dir ? `${dir}/` : ''}${stem}.md`
       for (let n = 2; fs.has(path); n++) path = `${dir ? `${dir}/` : ''}${stem} ${n}.md`
       fs.set(path, body)
@@ -624,7 +624,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       return structuredClone(b)
     }),
     duplicateBot: vi.fn(async (id: string) => {
-      const v = makeBot(bots.length + 200, { ...findBot(id).config, name: `${findBot(id).config.name} (copia)` })
+      const v = makeBot(bots.length + 200, { ...findBot(id).config, name: `${findBot(id).config.name} (copy)` })
       v.config.id = `D${v.config.id.slice(1)}`
       bots.push(v)
       return structuredClone(v)
@@ -665,12 +665,12 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     undoMemory: vi.fn(async () => ({ text: '', bytes: 0, pending: [], recent: [], tooBig: false })),
     botTasks: vi.fn(async () => ({ received: [], sent: [] })),
     assignTask: vi.fn(async (): Promise<never> => {
-      throw { kind: 'notAvailable', message: 'non nei test' }
+      throw { kind: 'notAvailable', message: 'not in the tests' }
     }),
     botProposals: vi.fn(async () => []),
     projectBotQueue: vi.fn(async (projectId: string) => queues.get(projectId) ?? { running: 0, max: 2, queued: 0 }),
     setProjectMaxBots: vi.fn(async (projectId: string, max: number) => {
-      if (max < 1 || max > 10) throw { kind: 'invalidData', message: 'Da 1 a 10.' }
+      if (max < 1 || max > 10) throw { kind: 'invalidData', message: 'From 1 to 10.' }
       const q = { ...(queues.get(projectId) ?? { running: 0, max: 2, queued: 0 }), max }
       queues.set(projectId, q)
       return q
@@ -682,7 +682,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     readAgent: vi.fn(async (projectId: string, path: string): Promise<AgentDetail> => {
       const key = `${projectId}|${path}`
       const d = agentic.details.get(key)
-      if (!d) throw { kind: 'notFound', message: 'Questo agente non c’è più.' }
+      if (!d) throw { kind: 'notFound', message: 'This agent is no longer there.' }
       const raw = agentic.disk.get(key) ?? d.raw
       return { ...structuredClone(d), raw, hash: fakeHash(raw) }
     }),
@@ -697,12 +697,12 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     pluginAction: vi.fn(async (projectId: string, pluginId: string, action: string): Promise<PluginActionResult> => {
       const v = agentic.markets.get(projectId)
       const p = v?.marketplaces.flatMap((m) => m.plugins).find((x) => x.id === pluginId)
-      if (!v || !p) throw { kind: 'notFound', message: 'Plugin sconosciuto.' }
+      if (!v || !p) throw { kind: 'notFound', message: 'Unknown plugin.' }
       p.installed = action === 'install'
       v.settingsHash = `h${++n}`
-      return { status: 'done', message: 'fatto', settingsHash: v.settingsHash }
+      return { status: 'done', message: 'done', settingsHash: v.settingsHash }
     }),
-    probeMcp: vi.fn(async (_p: string, serverId: string): Promise<McpProbe> => ({ serverId, ok: true, serverName: 'finto', tools: ['cerca'], message: 'Connesso: 1 strumento.', elapsedMs: 5 })),
+    probeMcp: vi.fn(async (_p: string, serverId: string): Promise<McpProbe> => ({ serverId, ok: true, serverName: 'finto', tools: ['cerca'], message: 'Connected: 1 tool.', elapsedMs: 5 })),
     smokeAgenticReport: vi.fn(async () => undefined),
     listPipelines: vi.fn(async (projectId: string) =>
       [...pipes.views.entries()]
@@ -723,7 +723,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     loadPipeline: vi.fn(async (projectId: string, id: string): Promise<PipelineView> => structuredClone(pipeView(projectId, id))),
     loadRun: vi.fn(async (_p: string, _id: string, runId: string): Promise<RunView> => {
       const r = pipes.runs.get(runId)
-      if (!r) throw { kind: 'notFound', message: 'Giro non trovato.' }
+      if (!r) throw { kind: 'notFound', message: 'Run not found.' }
       return structuredClone(r)
     }),
     savePipeline: vi.fn(async (projectId: string, pipeline: Pipeline, expectedHash: string | null, spec?: string | null, questions?: PipelineQuestion[] | null): Promise<SaveOutcome> => {
@@ -754,8 +754,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     validatePipeline: vi.fn(async (_p: string, pipeline: Pipeline): Promise<PipelineIssue[]> => pipes.issues.get(pipeline.id) ?? []),
     startRun: vi.fn(async (projectId: string, id: string, expectedHash: string | null, onEvent: (v: RunView) => void): Promise<RunView> => {
       const r = pipes.starts.get(id)
-      if (!r) throw { kind: 'conflict', message: 'Non parte.' }
-      if (expectedHash !== null && expectedHash !== pipeView(projectId, id).hash) throw { kind: 'conflict', message: 'pipeline.json è cambiato dopo che l’hai aperto.' }
+      if (!r) throw { kind: 'conflict', message: 'It does not start.' }
+      if (expectedHash !== null && expectedHash !== pipeView(projectId, id).hash) throw { kind: 'conflict', message: 'pipeline.json changed after you opened it.' }
       pipes.runs.set(r.record.id, r)
       const v = pipeView(projectId, id)
       v.current = r
@@ -765,20 +765,20 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     stopRun: vi.fn(async (runId: string): Promise<RunView> => {
       const r = pipes.runs.get(runId)
-      if (!r) throw { kind: 'notFound', message: 'Giro non trovato.' }
+      if (!r) throw { kind: 'notFound', message: 'Run not found.' }
       r.record.status = 'stopped'
       r.live = false
       return structuredClone(r)
     }),
     gateDecision: vi.fn(async (runId: string, gateId: string, decision: 'approve' | 'reject'): Promise<RunView> => {
       const r = pipes.runs.get(runId)
-      if (!r) throw { kind: 'notFound', message: 'Giro non trovato.' }
+      if (!r) throw { kind: 'notFound', message: 'Run not found.' }
       r.record.nodes[gateId] = { ...r.record.nodes[gateId], state: decision === 'approve' ? 'done' : 'rejected' }
       if (decision === 'reject') {
         r.record.status = 'failed'
         r.live = false
       }
-      r.whereNow = decision === 'approve' ? 'avanti' : 'respinto'
+      r.whereNow = decision === 'approve' ? 'avanti' : 'rejected'
       return structuredClone(r)
     }),
     answerQuestion: vi.fn(async (projectId: string, id: string, questionId: string, answer: string | null): Promise<PipelineQuestion[]> => {
@@ -789,7 +789,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     verifyNotary: vi.fn(async (_p: string, _id: string, runId: string): Promise<NotaryCheck> => structuredClone(pipes.runs.get(runId)?.check ?? { ok: true, entries: 0, brokenAt: null, problem: null })),
     inferPipeline: vi.fn(async (projectId: string, onProgress: (p: InferProgress) => void): Promise<PipelineProposal> => {
       const p = pipes.proposals.get(projectId)
-      if (!p) throw { kind: 'conflict', message: 'La lettura non è riuscita.' }
+      if (!p) throw { kind: 'conflict', message: 'The reading failed.' }
       p.read.forEach((path, i) => onProgress({ stage: 'reading', path, done: i + 1, total: p.read.length }))
       onProgress({ stage: 'asking' })
       onProgress({ stage: 'done' })
@@ -797,8 +797,9 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     smokePipelineReport: vi.fn(async () => undefined),
     smokeT9Report: vi.fn(async () => undefined),
+    smokeEnglishReport: vi.fn(async () => undefined),
     continueInTerminal: vi.fn(async (): Promise<TerminalInfo> => {
-      throw { kind: 'notAvailable', message: 'niente PTY nei test' }
+      throw { kind: 'notAvailable', message: 'no PTY in the tests' }
     }),
     returnToChat: vi.fn(async () => undefined),
     claudeSessionOwner: vi.fn(async () => null),

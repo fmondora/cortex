@@ -46,7 +46,7 @@ impl<'de> Deserialize<'de> for ChatPermissions {
         let v = serde_json::Value::deserialize(d)?;
         let obj = v
             .as_object()
-            .ok_or_else(|| serde::de::Error::custom("permessi non validi"))?;
+            .ok_or_else(|| serde::de::Error::custom("invalid permissions"))?;
         fn get<T: serde::de::DeserializeOwned + Default>(
             o: &serde_json::Map<String, serde_json::Value>,
             k: &str,
@@ -172,16 +172,16 @@ impl ChatPermissions {
         let mut parts = vec![];
         match self.bash {
             BashAccess::Off => {}
-            BashAccess::Rules => parts.push(format!("Bash: regole ({})", self.bash_rules.len())),
-            BashAccess::Full => parts.push("Bash: completo".into()),
+            BashAccess::Rules => parts.push(format!("Bash: rules ({})", self.bash_rules.len())),
+            BashAccess::Full => parts.push("Bash: full".into()),
         }
         match self.mcp {
             McpAccess::None => {}
-            McpAccess::All => parts.push("MCP: tutti".into()),
-            McpAccess::Allowlist => parts.push(format!("MCP: regole ({})", self.mcp_rules.len())),
+            McpAccess::All => parts.push("MCP: all".into()),
+            McpAccess::Allowlist => parts.push(format!("MCP: rules ({})", self.mcp_rules.len())),
         }
         if self.project_servers {
-            parts.push("Progetto: impostazioni caricate".into());
+            parts.push("Project: settings loaded".into());
         }
         parts.join(" · ")
     }
@@ -571,13 +571,13 @@ pub fn is_mcp(rule: &str) -> bool {
 
 fn common_issue(rule: &str) -> Option<String> {
     if rule.trim().is_empty() {
-        return Some("regola vuota.".into());
+        return Some("empty rule.".into());
     }
     if rule.chars().any(|c| c.is_control()) {
-        return Some("la regola non può andare a capo né contenere caratteri di controllo.".into());
+        return Some("the rule cannot contain line breaks or control characters.".into());
     }
     if !dangerous_arguments(&[rule.to_string()]).is_empty() {
-        return Some("non ammessa: salta i permessi.".into());
+        return Some("not allowed: it skips permissions.".into());
     }
     None
 }
@@ -588,7 +588,7 @@ pub fn issue_bash(rule: &str) -> Option<String> {
         return Some(i);
     }
     if !(rule.starts_with("Bash(") && rule.ends_with(')') && rule.chars().count() > 6) {
-        return Some("una regola Bash si scrive Bash(prefisso:*) o Bash(comando).".into());
+        return Some("a Bash rule is written Bash(prefix:*) or Bash(command).".into());
     }
     let inner = &rule[5..rule.len() - 1];
     let wildcard = inner.ends_with(":*") || inner.ends_with(" *");
@@ -599,14 +599,14 @@ pub fn issue_bash(rule: &str) -> Option<String> {
     };
     let trimmed = prefix.trim_matches(|c: char| c == ' ' || c == '\t');
     if trimmed.is_empty() || trimmed == "*" || trimmed == ":" {
-        return Some("Bash(*) è Bash completo: sceglilo come «Completo», non come regola.".into());
+        return Some("Bash(*) is full Bash: choose it as “Full”, not as a rule.".into());
     }
     if trimmed != prefix {
-        return Some("niente spazi all'inizio o alla fine del comando.".into());
+        return Some("no spaces at the start or end of the command.".into());
     }
     if prefix.chars().any(|c| SHELL_META.contains(c)) {
         return Some(
-            "metacaratteri di shell non ammessi: usa Bash(prefisso:*) con un comando semplice."
+            "shell metacharacters are not allowed: use Bash(prefix:*) with a simple command."
                 .into(),
         );
     }
@@ -614,35 +614,35 @@ pub fn issue_bash(rule: &str) -> Option<String> {
     let program = words.first().copied().unwrap_or(prefix);
     let name = program_name(program);
     if program.contains('=') {
-        return Some(format!("comincia con un'assegnazione di variabile ({program}): cambia l'ambiente del comando, non ammessa."));
+        return Some(format!("it starts with a variable assignment ({program}): it changes the command's environment, not allowed."));
     }
     if listed(&name, WRAPPERS) {
-        return Some(format!("«{program}» esegue altri comandi: una regola che comincia con «{program}» equivale a Bash completo."));
+        return Some(format!("“{program}” runs other commands: a rule that starts with “{program}” is the same as full Bash."));
     }
     if let Some(opt) = words.iter().find(|w| dangerous_option(w)) {
         return Some(format!(
-            "l'opzione «{opt}» può eseguire comandi o scrivere file qualunque: non ammessa in una regola."
+            "the option “{opt}” can run commands or write any file: not allowed in a rule."
         ));
     }
     if wildcard && listed(&name, BUILD_RUNNERS) {
-        return Some(format!("«{program}» esegue le ricette del progetto qualunque sia l'argomento: consenti solo il comando esatto, senza «:*»."));
+        return Some(format!("“{program}” runs the project's recipes whatever the argument: allow only the exact command, without “:*”."));
     }
     if wildcard && listed(&name, COMMAND_RUNNING_PROGRAMS) {
-        return Some(format!("«{program}» può eseguire altri comandi con le sue opzioni: consenti solo il comando esatto, senza «:*»."));
+        return Some(format!("“{program}” can run other commands through its options: allow only the exact command, without “:*”."));
     }
     if wildcard && listed(&name, INTERPRETERS) && !words.get(1).is_some_and(|w| is_script_arg(w)) {
-        return Some(format!("«{program}» senza uno script esegue codice arbitrario: equivale a Bash completo. Indica lo script (es. Bash({program} scripts/x.py:*))."));
+        return Some(format!("“{program}” without a script runs arbitrary code: it is the same as full Bash. Name the script (e.g. Bash({program} scripts/x.py:*))."));
     }
     if wildcard && listed(&name, SUBCOMMAND_PROGRAMS) {
         if words.len() == 1 || words[1].starts_with('-') || words[1].starts_with('+') {
-            return Some(format!("troppo larga: indica il sottocomando subito dopo «{program}» (es. Bash({program} status:*))."));
+            return Some(format!("too broad: name the subcommand right after “{program}” (e.g. Bash({program} status:*))."));
         }
         let pair = format!("{} {}", program_family(&name), words[1].to_lowercase());
         let exact_pair = format!("{name} {}", words[1].to_lowercase());
         if PROJECT_CODE_SUBCOMMANDS.contains(&pair.as_str())
             || PROJECT_CODE_SUBCOMMANDS.contains(&exact_pair.as_str())
         {
-            return Some(format!("«{program} {}» esegue codice del progetto o dei pacchetti, con opzioni che possono lanciare altri comandi: consenti solo il comando esatto, senza «:*».", words[1]));
+            return Some(format!("“{program} {}” runs project or package code, with options that can launch other commands: allow only the exact command, without “:*”.", words[1]));
         }
         let pair = if CODE_RUNNING_SUBCOMMANDS.contains(&exact_pair.as_str())
             || EXACT_SUBCOMMANDS.contains(&exact_pair.as_str())
@@ -653,31 +653,31 @@ pub fn issue_bash(rule: &str) -> Option<String> {
         };
         if CODE_RUNNING_SUBCOMMANDS.contains(&pair.as_str()) {
             return Some(format!(
-                "«{program} {}» esegue comandi o pacchetti qualunque: equivale a Bash completo.",
+                "“{program} {}” runs any command or package: it is the same as full Bash.",
                 words[1]
             ));
         }
         if EXACT_SUBCOMMANDS.contains(&pair.as_str()) {
-            return Some(format!("«{program} {}» parla con i remoti (opzioni come --upload-pack eseguono comandi): consenti solo il comando esatto.", words[1]));
+            return Some(format!("“{program} {}” talks to remotes (options like --upload-pack run commands): allow only the exact command.", words[1]));
         }
         // Elenco di cose ammesse: alias, abbreviazioni e sottocomandi non elencati restano fuori.
         if !PREFIX_SAFE_SUBCOMMANDS.contains(&pair.as_str()) {
             let safe = PREFIX_SAFE_SUBCOMMANDS
                 .iter()
                 .filter(|p| p.starts_with(&format!("{} ", program_family(&name))))
-                .map(|p| format!("«{p}»"))
+                .map(|p| format!("“{p}”"))
                 .collect::<Vec<_>>();
             let hint = if safe.is_empty() {
                 String::new()
             } else {
-                format!(" (col prefisso solo {})", safe.join(", "))
+                format!(" (with a prefix only {})", safe.join(", "))
             };
-            return Some(format!("«{program} {}» con «:*» potrebbe eseguire comandi o modificare file con le sue opzioni: consenti solo il comando esatto{hint}.", words[1]));
+            return Some(format!("“{program} {}” with “:*” could run commands or edit files through its options: allow only the exact command{hint}.", words[1]));
         }
     }
     if wildcard && listed(&name, EXACT_PROGRAMS) {
         return Some(format!(
-            "«{program}» modifica o cancella: consenti solo il comando esatto, senza «:*»."
+            "“{program}” edits or deletes: allow only the exact command, without “:*”."
         ));
     }
     None
@@ -718,21 +718,21 @@ pub fn issue_mcp(rule: &str) -> Option<String> {
         return Some(i);
     }
     if rule == "mcp__*" || rule == "mcp__" {
-        return Some("non esiste un jolly per tutti i server: scegli «Tutti».".into());
+        return Some("there is no wildcard for all servers: choose “All”.".into());
     }
     let Some(mut body) = rule.strip_prefix("mcp__") else {
-        return Some("una regola MCP si scrive mcp__server o mcp__server__strumento.".into());
+        return Some("an MCP rule is written mcp__server or mcp__server__tool.".into());
     };
     let wildcard = body.ends_with("__*");
     if let Some(b) = body.strip_suffix("__*") {
         body = b;
     }
     if body.matches("__").count() > usize::from(!wildcard) {
-        return Some("nome ambiguo: si scrive mcp__server o mcp__server__strumento, con un solo «__» fra server e strumento.".into());
+        return Some("ambiguous name: write mcp__server or mcp__server__tool, with a single “__” between server and tool.".into());
     }
     if mcp_parts(&format!("mcp__{body}")).is_none() {
         return Some(
-            "nome non valido: solo lettere, cifre, «_» e «-», senza «_» all'inizio o alla fine (es. mcp__server__strumento).".into(),
+            "invalid name: only letters, digits, “_” and “-”, without “_” at the start or end (e.g. mcp__server__tool).".into(),
         );
     }
     None
@@ -750,7 +750,7 @@ pub fn issue(rule: &str) -> Option<String> {
     if let Some(i) = common_issue(rule) {
         return Some(i);
     }
-    Some("regola non riconosciuta: usa Bash(prefisso:*) o mcp__server[__strumento].".into())
+    Some("rule not recognized: use Bash(prefix:*) or mcp__server[__tool].".into())
 }
 
 /// Server di uno strumento MCP: `mcp__fx__ping` → `mcp__fx`. `None` se il nome non è
@@ -979,15 +979,15 @@ pub fn simple_commands(command: &str) -> Option<Vec<Vec<String>>> {
 pub fn bash_proposal(command: &str) -> (Option<String>, Option<String>) {
     let command = command.trim();
     if command.is_empty() {
-        return (None, Some("Comando vuoto.".into()));
+        return (None, Some("Empty command.".into()));
     }
     if command.contains("$(") || command.contains('`') {
-        return (None, Some("Il comando contiene sostituzioni ($(…) o `…`): scrivi la regola a mano nei Permessi.".into()));
+        return (None, Some("The command contains substitutions ($(…) or `…`): write the rule by hand in Permissions.".into()));
     }
     let Some(parts) = simple_commands(command) else {
         return (
             None,
-            Some("Virgolette non chiuse: scrivi la regola a mano nei Permessi.".into()),
+            Some("Unclosed quotes: write the rule by hand in Permissions.".into()),
         );
     };
     let meaningful: Vec<&Vec<String>> = parts
@@ -995,15 +995,15 @@ pub fn bash_proposal(command: &str) -> (Option<String>, Option<String>) {
         .filter(|p| p.first().map(String::as_str) != Some("cd"))
         .collect();
     let Some(first) = meaningful.first() else {
-        return (None, Some("Nessun comando da consentire.".into()));
+        return (None, Some("No command to allow.".into()));
     };
     let program = &first[0];
     if program.contains('=') {
-        return (None, Some(format!("Il comando imposta variabili d'ambiente ({program}): scrivi la regola a mano nei Permessi.")));
+        return (None, Some(format!("The command sets environment variables ({program}): write the rule by hand in Permissions.")));
     }
     let name = program_name(program);
     if listed(&name, WRAPPERS) || listed(&name, INTERPRETERS) {
-        return (None, Some(format!("«{program}» esegue altri comandi: una regola su «{program}» equivarrebbe a Bash completo. Scrivi a mano una regola più stretta nei Permessi.")));
+        return (None, Some(format!("“{program}” runs other commands: a rule on “{program}” would be the same as full Bash. Write a narrower rule by hand in Permissions.")));
     }
     let (prefix, rule) = if is_workspace_script(program) {
         (program.clone(), format!("Bash({program}:*)"))
@@ -1014,7 +1014,7 @@ pub fn bash_proposal(command: &str) -> (Option<String>, Option<String>) {
         (p.clone(), format!("Bash({p}:*)"))
     } else {
         if command.contains(['\'', '"', '\\']) {
-            return (None, Some(format!("Per «{program}» si propone solo il comando esatto, e questo ha virgolette o escape. Scrivi la regola a mano nei Permessi.")));
+            return (None, Some(format!("For “{program}” only the exact command is proposed, and this one has quotes or escapes. Write the rule by hand in Permissions.")));
         }
         let p = first.join(" ");
         (p.clone(), format!("Bash({p})"))
@@ -1023,11 +1023,11 @@ pub fn bash_proposal(command: &str) -> (Option<String>, Option<String>) {
         return (
             None,
             Some(format!(
-                "Nessuna regola sicura da proporre ({i}) Scrivila a mano nei Permessi."
+                "No safe rule to propose ({i}) Write it by hand in Permissions."
             )),
         );
     }
-    let note = (meaningful.len() > 1).then(|| format!("Comando composto: la regola copre solo «{prefix}»; le altre parti possono richiedere altre regole."));
+    let note = (meaningful.len() > 1).then(|| format!("Compound command: the rule covers only “{prefix}”; the other parts may need other rules."));
     (Some(rule), note)
 }
 
@@ -1056,15 +1056,15 @@ pub fn suggestion(
         }
         if name == "Bash" && permissions.bash == BashAccess::Off {
             return explain(
-                "Bash è spento in questa chat: abilitalo da Permessi (Solo regole… o Completo)."
+                "Bash is off in this chat: turn it on from Permissions (Rules only… or Full)."
                     .into(),
             );
         }
-        return explain(format!("Lo strumento {name} non esiste in questa sessione di Claude Code: nessuna regola lo rende disponibile."));
+        return explain(format!("The tool {name} does not exist in this Claude Code session: no rule makes it available."));
     }
     if name == "Bash" {
         if permissions.allows_bash(&denial.detail) {
-            return explain("Claude Code ha chiesto conferma per questo comando anche se le regole lo consentono (controlli propri di Claude Code): Cortex non può approvarlo.".into());
+            return explain("Claude Code asked for confirmation of this command even though the rules allow it (Claude Code's own checks): Cortex cannot approve it.".into());
         }
         let (rule, note) = bash_proposal(&denial.detail);
         return match rule {
@@ -1073,17 +1073,17 @@ pub fn suggestion(
                 alternative: None,
                 note,
             },
-            None => explain(note.unwrap_or_else(|| "Nessuna regola da proporre.".into())),
+            None => explain(note.unwrap_or_else(|| "No rule to propose.".into())),
         };
     }
     if name.starts_with("mcp__") {
         if permissions.allows_mcp(name, known) {
             return Suggestion::AlreadyAllowed {
-                text: format!("{name} ora è consentito (server noto da questo turno): basta rimandare il messaggio."),
+                text: format!("{name} is now allowed (server known from this turn): just send the message again."),
             };
         }
         if issue_mcp(name).is_some() {
-            return explain(format!("Nome di strumento MCP non valido: {name}."));
+            return explain(format!("Invalid MCP tool name: {name}."));
         }
         let alternative = mcp_server_of_tool(name).filter(|s| issue_mcp(s).is_none());
         return Suggestion::Rule {
@@ -1094,11 +1094,11 @@ pub fn suggestion(
     }
     if denial.is_file_edit() {
         if mode.writes() {
-            return explain("La modalità è già Modifica: Claude Code non scrive fuori dallo spazio di lavoro, oppure la scrittura era occupata da un'altra chat o sessione.".into());
+            return explain("The mode is already Edit: Claude Code does not write outside the workspace, or writing was taken by another chat or session.".into());
         }
         return Suggestion::SwitchToEdit;
     }
-    explain(format!("{name} non è gestito dai permessi della chat."))
+    explain(format!("{name} is not handled by the chat permissions."))
 }
 
 /* ---------- chat-permissions.json ---------- */
@@ -1171,7 +1171,7 @@ impl PermissionDefaults {
         match serde_json::from_slice::<StoredDefaults>(&bytes) {
             Ok(stored) if stored.version > DEFAULTS_VERSION => {
                 out.newer = true;
-                out.warning = Some(format!("{DEFAULTS_FILE} è di una versione più recente di Cortex: si usano i permessi sicuri."));
+                out.warning = Some(format!("{DEFAULTS_FILE} is from a newer version of Cortex: the safe permissions are used."));
             }
             Ok(stored) => {
                 for (key, value) in stored.projects {
@@ -1188,14 +1188,14 @@ impl PermissionDefaults {
                 let backup = side_name(dir, &format!("chat-permissions.corrotto-{stamp}"), "json");
                 let _ = std::fs::rename(&path, &backup);
                 out.warning = Some(format!(
-                    "{DEFAULTS_FILE} non era leggibile ed è stato rinominato in {}: si usano i permessi sicuri.",
+                    "{DEFAULTS_FILE} was not readable and was renamed to {}: the safe permissions are used.",
                     backup.file_name().unwrap_or_default().to_string_lossy()
                 ));
             }
             Err(_) => {
                 out.newer = true;
                 out.warning = Some(format!(
-                    "{DEFAULTS_FILE} non è leggibile: si usano i permessi sicuri."
+                    "{DEFAULTS_FILE} is not readable: the safe permissions are used."
                 ));
             }
         }
@@ -1240,7 +1240,7 @@ impl PermissionDefaults {
     pub fn save(&self, dir: &Path) -> CortexResult<()> {
         if self.newer {
             return Err(CortexError::ReadOnly(format!(
-                "{DEFAULTS_FILE} non si sovrascrive (versione più recente o illeggibile)."
+                "{DEFAULTS_FILE} is not overwritten (newer version or unreadable)."
             )));
         }
         let projects = self

@@ -129,7 +129,7 @@ pub fn chat_view(agents: &AgentStore, app: &AppSettings) -> ChatSettingsView {
 pub fn validate_chat(c: &ChatSettingsView) -> CortexResult<()> {
     if !INACTIVITY_RANGE.contains(&c.inactivity_timeout) {
         return Err(CortexError::Conflict(
-            "L'avviso di inattività va da 30 secondi a un'ora.".into(),
+            "The inactivity notice goes from 30 seconds to one hour.".into(),
         ));
     }
     Ok(())

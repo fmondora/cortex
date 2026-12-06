@@ -136,7 +136,7 @@ impl PtyProcess {
                 pixel_width: 0,
                 pixel_height: 0,
             })
-            .map_err(|e| format!("PTY non disponibile: {e}"))?;
+            .map_err(|e| format!("PTY not available: {e}"))?;
         let mut builder = CommandBuilder::new(&cmd.executable);
         builder.args(&cmd.arguments);
         builder.env_clear();
@@ -147,18 +147,18 @@ impl PtyProcess {
         let mut child = pair
             .slave
             .spawn_command(builder)
-            .map_err(|e| format!("Il terminale non è partito: {e}"))?;
+            .map_err(|e| format!("The terminal did not start: {e}"))?;
         // Lo slave resta solo al figlio: così la lettura finisce quando il programma chiude.
         drop(pair.slave);
         let pid = child.process_id().map(|p| p as i32).unwrap_or(0);
         let mut reader = pair
             .master
             .try_clone_reader()
-            .map_err(|e| format!("PTY non leggibile: {e}"))?;
+            .map_err(|e| format!("PTY not readable: {e}"))?;
         let mut pty_writer = pair
             .master
             .take_writer()
-            .map_err(|e| format!("PTY non scrivibile: {e}"))?;
+            .map_err(|e| format!("PTY not writable: {e}"))?;
 
         let (tx, rx) = std::sync::mpsc::channel::<Msg>();
         let exit: Arc<(Mutex<ExitState>, Condvar)> = Arc::default();
@@ -263,7 +263,7 @@ impl PtyProcess {
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
-        let m = self.master.lock().map_err(|_| "PTY non disponibile")?;
+        let m = self.master.lock().map_err(|_| "PTY not available")?;
         m.resize(PtySize {
             rows: rows.max(1),
             cols: cols.max(1),

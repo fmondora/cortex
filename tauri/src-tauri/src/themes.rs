@@ -43,7 +43,7 @@ pub struct ThemesLoad {
 }
 
 pub const BUILT_IN: [(&str, &str); 3] = [
-    ("system", "Chiaro e Scuro"),
+    ("system", "Light and Dark"),
     ("teamsystem", "TeamSystem"),
     ("sacredspace", "SacredSpace"),
 ];
@@ -240,7 +240,7 @@ pub fn system_tokens() -> DesignTokens {
     .collect();
     DesignTokens {
         id: "system".into(),
-        name: "Sistema macOS".into(),
+        name: "macOS System".into(),
         colors,
         typography: Typography {
             family: None,
@@ -284,23 +284,22 @@ pub enum ThemeError {
 impl fmt::Display for ThemeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ThemeError::NotJson(d) => write!(f, "Il file non è un JSON valido: {d}"),
-            ThemeError::MissingKey(p) => write!(f, "Manca la chiave «{p}»."),
-            ThemeError::UnknownKey(p) => write!(
-                f,
-                "Chiave sconosciuta «{p}»: controlla che non sia un refuso."
-            ),
+            ThemeError::NotJson(d) => write!(f, "The file is not valid JSON: {d}"),
+            ThemeError::MissingKey(p) => write!(f, "The key “{p}” is missing."),
+            ThemeError::UnknownKey(p) => {
+                write!(f, "Unknown key “{p}”: check that it is not a typo.")
+            }
             ThemeError::InvalidValue {
                 path,
                 value,
                 expected,
             } => write!(
                 f,
-                "Valore non valido per «{path}»: «{value}». Atteso {expected}."
+                "Invalid value for “{path}”: “{value}”. Expected {expected}."
             ),
             ThemeError::ReservedId(id) => write!(
                 f,
-                "L'id «{id}» appartiene a un tema incluso in Cortex: scegline un altro."
+                "The id “{id}” belongs to a theme included in Cortex: pick another one."
             ),
         }
     }
@@ -312,7 +311,7 @@ impl From<ThemeError> for CortexError {
     }
 }
 
-const COLOR_EXPECTED: &str = "un colore «#RRGGBB» o «system:nome»";
+const COLOR_EXPECTED: &str = "a color “#RRGGBB” or “system:name”";
 
 fn invalid(path: &str, value: &str, expected: &str) -> ThemeError {
     ThemeError::InvalidValue {
@@ -324,7 +323,7 @@ fn invalid(path: &str, value: &str, expected: &str) -> ThemeError {
 
 /// `DecodingError.typeMismatch` come lo traduce `DesignTokens.decode`.
 fn mismatch(path: &str) -> ThemeError {
-    invalid(path, "tipo errato", "il tipo previsto dallo schema")
+    invalid(path, "wrong type", "the type the schema expects")
 }
 
 fn join(path: &str, key: &str) -> String {
@@ -434,7 +433,7 @@ fn color_token(v: &Value, path: &str) -> R<ColorToken> {
                     return Err(invalid(
                         &join(path, "opacity"),
                         &swift_double(o),
-                        "un numero tra 0 e 1",
+                        "a number between 0 and 1",
                     ));
                 }
             }
@@ -586,7 +585,7 @@ pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
             .chars()
             .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
     {
-        return Err(invalid("id", &id, "lettere, cifre, «-» o «_»"));
+        return Err(invalid("id", &id, "letters, digits, “-” or “_”"));
     }
     let t = &typography;
     for (role, token) in [
@@ -605,7 +604,7 @@ pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
                 return Err(invalid(
                     &format!("typography.{role}.textStyle"),
                     style,
-                    "uno stile di testo di sistema (es. «body»)",
+                    "a system text style (e.g. “body”)",
                 ));
             }
         }
@@ -614,7 +613,7 @@ pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
                 return Err(invalid(
                     &format!("typography.{role}.weight"),
                     w,
-                    "«regular», «bold» o un peso CSS (400, 700…)",
+                    "“regular”, “bold” or a CSS weight (400, 700…)",
                 ));
             }
         }
@@ -623,7 +622,7 @@ pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
                 return Err(invalid(
                     &format!("typography.{role}.size"),
                     &swift_double(size),
-                    "una dimensione tra 6 e 96 punti",
+                    "a size between 6 and 96 points",
                 ));
             }
         }
@@ -736,7 +735,7 @@ pub fn import(gate: &WriteGate, source: &Path) -> CortexResult<ThemeMeta> {
     }
     gate.check()?;
     let dir = gate.path().join(THEMES_DIR);
-    std::fs::create_dir_all(&dir).map_err(|e| CortexError::io("cartella dei temi", &e))?;
+    std::fs::create_dir_all(&dir).map_err(|e| CortexError::io("themes folder", &e))?;
     json_io::write_atomic(&dir.join(format!("{}.json", tokens.id)), &bytes)?;
     Ok(ThemeMeta {
         id: tokens.id.clone(),

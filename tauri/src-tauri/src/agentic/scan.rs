@@ -164,7 +164,7 @@ impl<'a> Ctx<'a> {
                 self.warn(
                     rel,
                     format!(
-                        "File oltre {} KB: letti solo i primi.",
+                        "File over {} KB: only the beginning was read.",
                         self.opts.max_file / 1024
                     ),
                 );
@@ -178,7 +178,7 @@ impl<'a> Ctx<'a> {
         match serde_json::from_str::<serde_json::Value>(&text) {
             Ok(v) => Some(v),
             Err(e) => {
-                self.warn(rel, format!("JSON non valido (riga {}).", e.line()));
+                self.warn(rel, format!("Invalid JSON (line {}).", e.line()));
                 None
             }
         }
@@ -297,7 +297,7 @@ pub fn scan_with(c: &Places, place_id: &str, opts: &ScanOptions) -> AgenticMap {
             Some(first) => shadowed.push((
                 a.path.clone(),
                 format!(
-                    "Un altro agente si chiama «{}» ({first}): nelle pipeline e in «Leggi con l'AI» vale quello.",
+                    "Another agent is called “{}” ({first}): in pipelines and in “Read with AI” that one counts.",
                     a.name
                 ),
             )),
@@ -434,15 +434,14 @@ fn agent_warnings(fm: &Frontmatter) -> Vec<String> {
     let mut w = fm.warnings.clone();
     if !fm.present {
         w.push(
-            "Manca il frontmatter (name, description): l'agente potrebbe non essere caricato."
-                .into(),
+            "The frontmatter is missing (name, description): the agent may not be loaded.".into(),
         );
     } else {
         if fm.text("name").is_none() {
-            w.push("Manca «name» nel frontmatter.".into());
+            w.push("“name” is missing in the frontmatter.".into());
         }
         if fm.text("description").is_none() {
-            w.push("Manca «description» nel frontmatter.".into());
+            w.push("“description” is missing in the frontmatter.".into());
         }
     }
     w

@@ -17,7 +17,7 @@ export async function runTerminalThemeSmoke(api: IpcClient, projects: Project[])
   let errorMarks = 0
   try {
     const project = projects.find((p) => !p.missing)
-    if (!project) throw new Error('nessun progetto')
+    if (!project) throw new Error('no project')
     const settings = await api.terminalSettings()
     useWork.setState({ terminalSettings: settings })
     const entry = createEntry(project.id, settings, 'dom', document.documentElement, {
@@ -43,20 +43,20 @@ export async function runTerminalThemeSmoke(api: IpcClient, projects: Project[])
     const until = async (what: string, pred: () => boolean, ms = 10_000) => {
       const deadline = Date.now() + ms
       while (!pred()) {
-        if (Date.now() > deadline) throw new Error(`in attesa di ${what}`)
+        if (Date.now() > deadline) throw new Error(`waiting for ${what}`)
         await new Promise((r) => setTimeout(r, 50))
       }
     }
     // Il prompt: qualcosa è arrivato e poi 400 ms di quiete.
-    await until('il prompt', () => entry.term.buffer.active.length > 0 && Date.now() - last > 400)
+    await until('the prompt', () => entry.term.buffer.active.length > 0 && Date.now() - last > 400)
     const count = () => {
       const l = entry.marks.list('shell')
       return { n: l.length, err: l.filter((m) => m.error).length }
     }
     await api.writeTerminal(id, 'echo a\r')
-    await until('il segno di «echo a»', () => count().n >= 1)
+    await until('the mark of «echo a»', () => count().n >= 1)
     await api.writeTerminal(id, 'false\r')
-    await until('il segno di «false» con errore', () => count().n >= 2 && count().err >= 1)
+    await until('the mark of «false» with an error', () => count().n >= 2 && count().err >= 1)
     // Un attimo: niente segni in più dopo il prompt nuovo.
     await new Promise((r) => setTimeout(r, 300))
     ;({ n: marks, err: errorMarks } = count())

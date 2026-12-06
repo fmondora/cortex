@@ -293,7 +293,7 @@ describe('criterio 6: Impostazioni › Terminale › Colori', () => {
     expect(swatches()).toHaveLength(16)
     expect(swatches()[1]).toBe(BUILT_IN_BASE.cortex.light.danger)
     expect(screen.getByTestId('terminal-preview')).toHaveStyle({ background: BUILT_IN_BASE.cortex.light.background })
-    expect(screen.getByTestId('preview-error')).toHaveTextContent('errore')
+    expect(screen.getByTestId('preview-error')).toHaveTextContent('error')
     expect(screen.getByTestId('preview-mine')).toHaveTextContent('❯')
     fireEvent.click(within(group).getByRole('radio', { name: L.colorsClassic }))
     await waitFor(() => expect(be.api.setTerminalSettings).toHaveBeenCalledWith(expect.objectContaining({ colors: 'classic' })))

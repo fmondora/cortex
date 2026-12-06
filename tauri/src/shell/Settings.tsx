@@ -1,5 +1,5 @@
-// Impostazioni: si aprono dalla barra 1, a sezioni. Aspetto (temi con anteprima, import di un tema
-// personalizzato), Chat, Terminale, Agenti (registro degli eseguibili), Dati.
+// Settings: opened from the rail, in sections. Appearance (themes with preview, import of a custom
+// theme), Chat, Terminal, Agents (registry of executables), Data.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MODE_LABEL } from '../chat/ChatFooter'
@@ -17,12 +17,12 @@ import { ANSI_KEYS, terminalLook, type TerminalColors } from '../terminal/palett
 import { useAppTheme, useCustomThemes } from '../themes/ThemeProvider'
 
 const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
-  { value: 'auto', label: 'Automatico (decide Claude Code)' },
-  { value: 'fullscreen', label: 'Schermo intero' },
-  { value: 'classic', label: 'Classico (scorrimento)' },
+  { value: 'auto', label: 'Automatic (Claude Code decides)' },
+  { value: 'fullscreen', label: 'Full screen' },
+  { value: 'classic', label: 'Classic (scrolling)' },
 ]
 
-/** Impostazioni › Terminale: disegno (WebGL o DOM), renderer di Claude, carattere. */
+/** Settings › Terminal: drawing (WebGL or DOM), Claude renderer, font. */
 export function TerminalSettingsSection() {
   const renderer = useApp((s) => s.settings.terminalRenderer)
   const claude = useApp((s) => s.settings.claudeRenderer)
@@ -30,23 +30,23 @@ export function TerminalSettingsSection() {
   const ts = useWork((s) => s.terminalSettings)
   const broken = webglBrokenReason()
   return (
-    <section aria-label="Terminale">
+    <section aria-label={L.terminal}>
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
         <span>
-          Disegno con WebGL
-          <span className="block text-[11.5px] text-muted">{broken ?? 'Spento: disegno DOM, più lento ma sempre disponibile.'}</span>
+          Draw with WebGL
+          <span className="block text-[11.5px] text-muted">{broken ?? 'Off: DOM drawing, slower but always available.'}</span>
         </span>
         <input
           type="checkbox"
           role="switch"
-          aria-label="Disegno con WebGL"
+          aria-label="Draw with WebGL"
           checked={renderer === 'webgl'}
           onChange={(e) => update({ terminalRenderer: (e.target.checked ? 'webgl' : 'dom') as TerminalRenderer })}
         />
       </label>
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
-        <span>Claude Code nel terminale</span>
-        <select aria-label="Renderer di Claude Code" value={claude} onChange={(e) => update({ claudeRenderer: e.target.value as ClaudeRenderer })} className="rounded-lg border border-line bg-bg px-2 py-0.5">
+        <span>Claude Code in the terminal</span>
+        <select aria-label="Claude Code renderer" value={claude} onChange={(e) => update({ claudeRenderer: e.target.value as ClaudeRenderer })} className="rounded-lg border border-line bg-bg px-2 py-0.5">
           {CLAUDE_RENDERERS.map((r) => (
             <option key={r.value} value={r.value}>
               {r.label}
@@ -55,9 +55,9 @@ export function TerminalSettingsSection() {
         </select>
       </label>
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
-        <span>Carattere</span>
+        <span>Font</span>
         <input
-          aria-label="Carattere del terminale"
+          aria-label="Terminal font"
           defaultValue={ts.fontName}
           key={ts.fontName}
           onBlur={(e) => {
@@ -68,10 +68,10 @@ export function TerminalSettingsSection() {
         />
       </label>
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
-        <span>Dimensione del carattere</span>
+        <span>Font size</span>
         <input
           type="number"
-          aria-label="Dimensione del carattere del terminale"
+          aria-label="Terminal font size"
           min={8}
           max={36}
           value={ts.fontSize}
@@ -83,10 +83,10 @@ export function TerminalSettingsSection() {
         />
       </label>
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
-        <span>Option come Meta</span>
-        <input type="checkbox" aria-label="Option come Meta" checked={ts.optionAsMeta} onChange={(e) => void useWork.getState().saveTerminalSettings({ ...ts, optionAsMeta: e.target.checked })} />
+        <span>Option as Meta</span>
+        <input type="checkbox" aria-label="Option as Meta" checked={ts.optionAsMeta} onChange={(e) => void useWork.getState().saveTerminalSettings({ ...ts, optionAsMeta: e.target.checked })} />
       </label>
-      <p className="mt-1 text-[11.5px] leading-4 text-muted">Il disegno vale per i terminali aperti da qui in poi; il renderer di Claude dal prossimo avvio di Claude Code.</p>
+      <p className="mt-1 text-[11.5px] leading-4 text-muted">Drawing applies to terminals opened from now on; the Claude renderer from the next start of Claude Code.</p>
       <TerminalColorsSettings />
       <AgentLimits />
     </section>
@@ -98,7 +98,7 @@ const COLOR_CHOICES: { value: TerminalColors; label: string }[] = [
   { value: 'classic', label: L.colorsClassic },
 ]
 
-/** T10b: Colori (dal tema o classici) con l'anteprima, il tema di Claude e i segni sulle righe tue. */
+/** T10b: Colors (from the theme or classic) with the preview, Claude's theme and the marks on your lines. */
 export function TerminalColorsSettings() {
   const ts = useWork((s) => s.terminalSettings)
   const app = useAppTheme()
@@ -129,7 +129,7 @@ export function TerminalColorsSettings() {
         </div>
       </div>
       <div className="mt-1 rounded-[var(--radius-lg)] px-3 py-2 font-[family-name:var(--mono-font)] text-[12px] leading-5" style={{ background: base.background, color: base.foreground }} data-testid="terminal-preview">
-        <div className="mb-1.5 grid grid-cols-8 gap-1" aria-label="I 16 colori del terminale" role="img">
+        <div className="mb-1.5 grid grid-cols-8 gap-1" aria-label="The 16 terminal colors" role="img">
           {ANSI_KEYS.map((k) => (
             <span key={k} title={k} data-testid="ansi-swatch" data-color={ansi[k]} className="h-3.5 rounded-sm" style={{ background: ansi[k] }} />
           ))}
@@ -138,30 +138,30 @@ export function TerminalColorsSettings() {
           <span style={{ color: ansi.blue }}>~/alfa</span> <span style={{ color: ansi.magenta }}>%</span> git status
         </div>
         <div style={{ paddingLeft: 10 }}>
-          Sul branch <span style={{ color: ansi.green }}>main</span>, <span style={{ color: ansi.brightBlack }}>niente da committare</span>
+          On branch <span style={{ color: ansi.green }}>main</span>, <span style={{ color: ansi.brightBlack }}>nothing to commit</span>
         </div>
         <div style={bar(look.danger)}>
           <span style={{ color: ansi.blue }}>~/alfa</span> <span style={{ color: ansi.magenta }}>%</span> git push
         </div>
         <div style={{ paddingLeft: 10, color: ansi.red }} data-testid="preview-error">
-          errore: nessun remoto configurato
+          error: no remote configured
         </div>
         <div style={bar(look.accent)} data-testid="preview-mine">
-          ❯ rifai i test e dimmi cosa fallisce
+          ❯ rerun the tests and tell me what fails
         </div>
-        <div style={{ paddingLeft: 10, color: ansi.brightBlack }}>Claude: due test falliscono in auth.rs</div>
+        <div style={{ paddingLeft: 10, color: ansi.brightBlack }}>Claude: two tests fail in auth.rs</div>
       </div>
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
         <span>
           {L.claudeThemeColors}
-          <span className="block text-[11.5px] text-muted">Spento, Claude Code usa il tuo tema. Vale dal prossimo avvio di Claude (Riapri).</span>
+          <span className="block text-[11.5px] text-muted">Off: Claude Code uses your theme. Applies from the next start of Claude (Reopen).</span>
         </span>
         <input type="checkbox" role="switch" aria-label={L.claudeThemeColors} checked={ts.claudeThemeColors ?? true} onChange={(e) => save({ claudeThemeColors: e.target.checked })} />
       </label>
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
         <span>
           {L.shellMarks}
-          <span className="block text-[11.5px] text-muted">Una barretta sui comandi della shell (rossa se il comando fallisce) e sui tuoi messaggi a Claude. ⌘↑ / ⌘↓ per saltare fra le righe tue. Vale per le shell aperte da qui in poi.</span>
+          <span className="block text-[11.5px] text-muted">A small bar on shell commands (red if the command fails) and on your messages to Claude. ⌘↑ / ⌘↓ to jump between your lines. Applies to shells opened from now on.</span>
         </span>
         <input type="checkbox" role="switch" aria-label={L.shellMarks} checked={ts.shellMarks ?? true} onChange={(e) => save({ shellMarks: e.target.checked })} />
       </label>
@@ -169,7 +169,7 @@ export function TerminalColorsSettings() {
   )
 }
 
-/** T10a: pausa degli agenti fermi e tetto degli agenti vivi (chiavi solo di Tauri). */
+/** T10a: pause of idle agents and limit of live agents (Tauri-only keys). */
 export function AgentLimits() {
   const ts = useWork((s) => s.terminalSettings)
   const idle = ts.agentIdleMinutes ?? DEFAULT_AGENT_IDLE_MINUTES
@@ -182,7 +182,7 @@ export function AgentLimits() {
         <span className="flex items-center gap-2">
           <input
             type="number"
-            aria-label="Minuti prima della pausa"
+            aria-label="Minutes before the pause"
             min={AGENT_IDLE_RANGE[0]}
             max={AGENT_IDLE_RANGE[1]}
             disabled={idle === 0}
@@ -195,8 +195,8 @@ export function AgentLimits() {
           />
           <span className="text-muted">min</span>
           <label className="flex items-center gap-1 text-muted">
-            <input type="checkbox" aria-label="Mai in pausa" checked={idle === 0} onChange={(e) => save({ agentIdleMinutes: e.target.checked ? 0 : DEFAULT_AGENT_IDLE_MINUTES })} />
-            mai
+            <input type="checkbox" aria-label="Never pause" checked={idle === 0} onChange={(e) => save({ agentIdleMinutes: e.target.checked ? 0 : DEFAULT_AGENT_IDLE_MINUTES })} />
+            never
           </label>
         </span>
       </label>
@@ -204,7 +204,7 @@ export function AgentLimits() {
         <span>{L.maxLiveAgents}</span>
         <input
           type="number"
-          aria-label="Tetto degli agenti vivi"
+          aria-label="Limit of live agents"
           min={MAX_LIVE_AGENTS_RANGE[0]}
           max={MAX_LIVE_AGENTS_RANGE[1]}
           value={max}
@@ -218,12 +218,12 @@ export function AgentLimits() {
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
         <span>
           {L.reopenLiveTerminals}
-          <span className="block text-[11.5px] text-muted">All'apertura del progetto, fino al tetto. Spento: restano «in pausa · riavvio», con Riapri.</span>
+          <span className="block text-[11.5px] text-muted">When the project opens, up to the limit. Off: they stay “paused · restart”, with Reopen.</span>
         </span>
         <input type="checkbox" role="switch" aria-label={L.reopenLiveTerminals} checked={ts.reopenLiveTerminals ?? false} onChange={(e) => save({ reopenLiveTerminals: e.target.checked })} />
       </label>
       <p className="mt-1 text-[11.5px] leading-4 text-muted">
-        Un agente che ti aspetta da tanti minuti, in un tab che non guardi, va in pausa: il processo si chiude, la conversazione no. Riapri e Claude riprende da dove era. Oltre il tetto va in pausa il più fermo; se lavorano tutti non si chiude niente.
+        An agent that has been waiting for you for many minutes, in a tab you are not looking at, is paused: the process closes, the chat does not. Reopen and Claude picks up where it was. Over the limit, the idlest one is paused; if all are working, nothing closes.
       </p>
     </div>
   )
@@ -242,7 +242,7 @@ function Note({ children, alert }: { children: ReactNode; alert?: boolean }) {
   )
 }
 
-/** Aspetto: i temi incorporati e personalizzati (con anteprima) e l'import di un tema JSON. */
+/** Appearance: built-in and custom themes (with preview) and the import of a JSON theme. */
 function AppearanceSection({ full, writable, onSaved }: { full: FullSettings | null; writable: boolean; onSaved(): void }) {
   const api = useApp((s) => s.api)
   const [error, setError] = useState<string | null>(null)
@@ -265,19 +265,19 @@ function AppearanceSection({ full, writable, onSaved }: { full: FullSettings | n
   }
   const loadErrors = full?.themes.errors ?? []
   return (
-    <section aria-label="Aspetto">
+    <section aria-label={L.appearance}>
       <ThemePicker />
       <div className="mt-4 flex items-center justify-between gap-2">
-        <span className="text-[12px] text-muted">Un tema JSON come quelli dell'app Swift (Themes/&lt;id&gt;.json).</span>
+        <span className="text-[12px] text-muted">A JSON theme like the Swift app's (Themes/&lt;id&gt;.json).</span>
         <button type="button" className={button} disabled={!writable} onClick={() => void importTheme()}>
-          Importa tema…
+          Import theme…
         </button>
       </div>
-      {imported && <Note>Tema «{imported}» importato: lo trovi fra le schede.</Note>}
+      {imported && <Note>Theme “{imported}” imported: you will find it among the cards.</Note>}
       {error && <Note alert>{error}</Note>}
       {loadErrors.length > 0 && (
         <div className="mt-2">
-          <Note>Temi non caricati:</Note>
+          <Note>Themes not loaded:</Note>
           <ul className="mt-1 list-disc pl-4 text-[11.5px] leading-4 text-muted">
             {loadErrors.map((e) => (
               <li key={e}>{e}</li>
@@ -289,11 +289,11 @@ function AppearanceSection({ full, writable, onSaved }: { full: FullSettings | n
   )
 }
 
-/** Chat: modo di partenza, avviso di inattività, archiviazione automatica (dopo N giorni). */
+/** Chat: starting mode, inactivity warning, automatic archiving (after N days). */
 function ChatSection({ full, writable, save }: { full: FullSettings | null; writable: boolean; save(p: FullSettingsPatch): Promise<boolean> }) {
   const [draft, setDraft] = useState<ChatSettingsView | null>(full?.chat ?? null)
   useEffect(() => setDraft(full?.chat ?? null), [full?.chat])
-  if (!draft) return <Note>Caricamento…</Note>
+  if (!draft) return <Note>{L.loading}</Note>
   const commit = (next: ChatSettingsView) => {
     setDraft(next)
     void save({ chat: next })
@@ -301,8 +301,8 @@ function ChatSection({ full, writable, save }: { full: FullSettings | null; writ
   return (
     <section aria-label="Chat">
       <label className={row}>
-        <span>Modo delle chat nuove</span>
-        <select aria-label="Modo delle chat nuove" disabled={!writable} value={draft.defaultMode} onChange={(e) => commit({ ...draft, defaultMode: e.target.value as ChatMode })} className={input}>
+        <span>Mode of new chats</span>
+        <select aria-label="Mode of new chats" disabled={!writable} value={draft.defaultMode} onChange={(e) => commit({ ...draft, defaultMode: e.target.value as ChatMode })} className={input}>
           {(Object.keys(MODE_LABEL) as ChatMode[]).map((m) => (
             <option key={m} value={m}>
               {MODE_LABEL[m]}
@@ -312,12 +312,12 @@ function ChatSection({ full, writable, save }: { full: FullSettings | null; writ
       </label>
       <label className={row}>
         <span>
-          Avviso di inattività (secondi)
-          <span className="block text-[11.5px] text-muted">Da 30 a 3600: poi la chat chiede se aspettare ancora.</span>
+          Inactivity warning (seconds)
+          <span className="block text-[11.5px] text-muted">From 30 to 3600: then the chat asks whether to keep waiting.</span>
         </span>
         <input
           type="number"
-          aria-label="Avviso di inattività"
+          aria-label="Inactivity warning"
           min={30}
           max={3600}
           disabled={!writable}
@@ -329,12 +329,12 @@ function ChatSection({ full, writable, save }: { full: FullSettings | null; writ
       </label>
       <label className={row}>
         <span>
-          Archivia le chat dopo (giorni)
-          <span className="block text-[11.5px] text-muted">0: mai. Le archiviate restano in fondo all'elenco.</span>
+          Archive chats after (days)
+          <span className="block text-[11.5px] text-muted">0: never. Archived chats stay at the bottom of the list.</span>
         </span>
         <input
           type="number"
-          aria-label="Archivia le chat dopo"
+          aria-label="Archive chats after"
           min={0}
           max={365}
           disabled={!writable}
@@ -369,37 +369,37 @@ function AgentCard({ a, writable, save }: { a: AgentEntry; writable: boolean; sa
       <div className="flex items-center justify-between gap-2">
         <span className="text-[13px] font-medium">{a.name}</span>
         <span className="text-[11.5px] text-muted">
-          {d === null ? 'non rilevato' : d.state === 'available' ? `trovato${d.version ? ` · ${d.version}` : ''}` : `non trovato · ${d.reason}`}
-          {a.isDefault ? '' : ' · modificato'}
+          {d === null ? 'not detected' : d.state === 'available' ? `found${d.version ? ` · ${d.version}` : ''}` : `not found · ${d.reason}`}
+          {a.isDefault ? '' : ' · modified'}
         </span>
       </div>
       {a.kind === 'custom' && (
         <label className={row}>
-          <span>Nome</span>
-          <input aria-label={`Nome di ${a.name}`} disabled={!writable} value={name} onChange={(e) => setName(e.target.value)} className={`w-52 ${input}`} />
+          <span>Name</span>
+          <input aria-label={`Name of ${a.name}`} disabled={!writable} value={name} onChange={(e) => setName(e.target.value)} className={`w-52 ${input}`} />
         </label>
       )}
       <label className={row}>
-        <span>Eseguibile</span>
-        <input aria-label={`Eseguibile di ${a.name}`} disabled={!writable} value={exe} onChange={(e) => setExe(e.target.value)} className={`w-52 font-mono text-[12px] ${input}`} />
+        <span>Executable</span>
+        <input aria-label={`Executable of ${a.name}`} disabled={!writable} value={exe} onChange={(e) => setExe(e.target.value)} className={`w-52 font-mono text-[12px] ${input}`} />
       </label>
       <label className="block py-1 text-[12.5px]">
-        <span>Argomenti (uno per riga, {'{prompt}'} per il testo)</span>
-        <textarea aria-label={`Argomenti di ${a.name}`} disabled={!writable} rows={2} value={args} onChange={(e) => setArgs(e.target.value)} className={`mt-1 w-full font-mono text-[12px] ${input}`} />
+        <span>Arguments (one per line, {'{prompt}'} for the text)</span>
+        <textarea aria-label={`Arguments of ${a.name}`} disabled={!writable} rows={2} value={args} onChange={(e) => setArgs(e.target.value)} className={`mt-1 w-full font-mono text-[12px] ${input}`} />
       </label>
       <label className="block py-1 text-[12.5px]">
-        <span>Argomenti per continuare</span>
-        <textarea aria-label={`Argomenti per continuare di ${a.name}`} disabled={!writable} rows={2} value={cont} onChange={(e) => setCont(e.target.value)} className={`mt-1 w-full font-mono text-[12px] ${input}`} />
+        <span>Arguments to continue</span>
+        <textarea aria-label={`Arguments to continue of ${a.name}`} disabled={!writable} rows={2} value={cont} onChange={(e) => setCont(e.target.value)} className={`mt-1 w-full font-mono text-[12px] ${input}`} />
       </label>
-      {a.environmentNames.length > 0 && <Note>Variabili d'ambiente: {a.environmentNames.join(', ')} (i valori restano in agents.json, qui non si mostrano).</Note>}
-      {[...a.issues, ...a.dangerous.map((x) => `Argomento pericoloso: ${x}`)].map((x) => (
+      {a.environmentNames.length > 0 && <Note>Environment variables: {a.environmentNames.join(', ')} (the values stay in agents.json and are not shown here).</Note>}
+      {[...a.issues, ...a.dangerous.map((x) => `Dangerous argument: ${x}`)].map((x) => (
         <Note key={x} alert>
           {x}
         </Note>
       ))}
       <div className="mt-2 flex justify-end gap-2">
         <button type="button" className={button} disabled={!writable || a.isDefault} onClick={() => void save({ resetAgent: a.kind })}>
-          Ripristina
+          Reset
         </button>
         <button
           type="button"
@@ -407,24 +407,24 @@ function AgentCard({ a, writable, save }: { a: AgentEntry; writable: boolean; sa
           disabled={!writable || !dirty || !exe.trim()}
           onClick={() => void save({ agent: { kind: a.kind, name: name.trim() || a.name, executable: exe.trim(), arguments: unlines(args), continueArguments: unlines(cont) } })}
         >
-          Salva
+          {L.save}
         </button>
       </div>
     </li>
   )
 }
 
-/** Agenti: il registro di agents.json (eseguibile, argomenti), con rilevamento. */
+/** Agents: the agents.json registry (executable, arguments), with detection. */
 function AgentsSection({ full, writable, save, reload }: { full: FullSettings | null; writable: boolean; save(p: FullSettingsPatch): Promise<boolean>; reload(detect: boolean): Promise<void> }) {
-  if (!full) return <Note>Caricamento…</Note>
+  if (!full) return <Note>{L.loading}</Note>
   return (
-    <section aria-label="Agenti">
+    <section aria-label={L.agents}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[11.5px] text-muted" title={full.searchPath ?? ''}>
-          Cercati in: <span className="font-mono">{full.searchPath ?? 'PATH di sistema'}</span>
+          Looked up in: <span className="font-mono">{full.searchPath ?? 'system PATH'}</span>
         </span>
         <button type="button" className={button} onClick={() => void reload(true)}>
-          Rileva di nuovo
+          Detect again
         </button>
       </div>
       {full.agentsWarning && <Note alert>{full.agentsWarning}</Note>}
@@ -437,8 +437,8 @@ function AgentsSection({ full, writable, save, reload }: { full: FullSettings | 
   )
 }
 
-/** «Scrivi sui dati reali» (T8): acceso solo dallo script del passaggio (backup verificato) o da
- * `CORTEX_WRITE_REAL_DATA=1`; da qui si può soltanto spegnere. Sulla cartella isolata non conta. */
+/** «Write to real data» (T8): turned on only by the switch-over script (verified backup) or by
+ * `CORTEX_WRITE_REAL_DATA=1`; from here it can only be turned off. It does not count on the isolated folder. */
 function RealDataSwitch() {
   const api = useApp((s) => s.api)
   const d = useApp((s) => s.boot?.dataDir)
@@ -463,30 +463,30 @@ function RealDataSwitch() {
     }
   }
   let note: ReactNode
-  if (st.isolated) note = "Cartella isolata (CORTEX_DATA_DIR): qui si scrive sempre. L'interruttore vale solo per i dati reali."
-  else if (st.source === 'env') note = 'Accesa da CORTEX_WRITE_REAL_DATA=1, solo per questa apertura.'
+  if (st.isolated) note = 'Isolated folder (CORTEX_DATA_DIR): writing is always on here. The switch applies only to the real data.'
+  else if (st.source === 'env') note = 'On from CORTEX_WRITE_REAL_DATA=1, only for this launch.'
   else if (st.source === 'passaggio' && markerOn && !d.writable)
-    // Il marcatore è acceso ma adesso non si scrive (es. app Swift aperta): non è «spenta».
+    // The marker is on but nothing is written right now (e.g. the Swift app is open): it is not «off».
     note = (
       <>
-        Accesa dal passaggio del {st.marker?.enabledAt}, ma adesso Cortex Tauri è in sola lettura (vedi sopra): tornerà a scrivere quando lo riapri con l'app Swift chiusa. Per spegnerla del tutto: chiudi l'app Swift, riapri Cortex Tauri e usa «Spegni la scrittura», oppure lancia <span className="font-mono">scripts/passaggio-dati.sh --esegui --disabilita</span>.
+        On since the switch-over of {st.marker?.enabledAt}, but Cortex Tauri is read-only right now (see above): it will write again when you reopen it with the Swift app closed. To turn it off completely: close the Swift app, reopen Cortex Tauri and use “Turn off writing”, or run <span className="font-mono">scripts/passaggio-dati.sh --esegui --disabilita</span>.
       </>
     )
   else if (on)
     note = (
       <>
-        Accesa dal passaggio del {st.marker?.enabledAt}. Backup: <span className="font-mono break-all">{st.marker?.backup}</span>
-        {!st.backupExists && ' (non lo trovo più)'}
+        On since the switch-over of {st.marker?.enabledAt}. Backup: <span className="font-mono break-all">{st.marker?.backup}</span>
+        {!st.backupExists && ' (no longer found)'}
       </>
     )
   else
     note = (
       <>
-        Spenta: Cortex Tauri legge i tuoi dati ma non li cambia. Per accenderla chiudi l'app Swift e, dalla cartella <span className="font-mono">tauri/</span> del repo, lancia <span className="font-mono">{st.enableCommand}</span>: fa un backup completo, lo verifica e solo allora accende la scrittura. Prima, senza <span className="font-mono">--esegui</span>, vedi che cosa farebbe.
+        Off: Cortex Tauri reads your data but does not change it. To turn it on, close the Swift app and, from the repo's <span className="font-mono">tauri/</span> folder, run <span className="font-mono">{st.enableCommand}</span>: it makes a full backup, verifies it and only then turns writing on. First, without <span className="font-mono">--esegui</span>, you see what it would do.
         {st.marker && !markerOn && (
           <>
             {' '}
-            Ultimo backup: <span className="font-mono break-all">{st.marker.backup}</span>.
+            Last backup: <span className="font-mono break-all">{st.marker.backup}</span>.
           </>
         )}
       </>
@@ -494,16 +494,16 @@ function RealDataSwitch() {
   return (
     <div className="mt-3 border-t border-line pt-3">
       <div className={row}>
-        <span>Scrivi sui dati reali</span>
-        <input type="checkbox" role="switch" aria-label="Scrivi sui dati reali" checked={on} disabled readOnly />
+        <span>Write to real data</span>
+        <input type="checkbox" role="switch" aria-label="Write to real data" checked={on} disabled readOnly />
       </div>
       <Note>{note}</Note>
       {canTurnOff && (
         <div className="mt-2 flex justify-end">
           <ConfirmButton
-            label="Spegni la scrittura"
-            question="Torna in sola lettura subito?"
-            confirmLabel="Spegni"
+            label="Turn off writing"
+            question="Go back to read-only now?"
+            confirmLabel="Turn off"
             onConfirm={() => void turnOff()}
             className={button}
             danger
@@ -522,7 +522,7 @@ function DataSection({ full }: { full: FullSettings | null }) {
   const [revealError, setRevealError] = useState<string | null>(null)
   const d = boot?.dataDir ?? full?.data
   return (
-    <section aria-label="Dati" className="text-[12.5px] leading-5">
+    <section aria-label={L.data} className="text-[12.5px] leading-5">
       <p className="flex items-start gap-2">
         <span className="min-w-0 flex-1">
           {L.dataFolder}: <span className="font-mono break-all">{d?.path || '—'}</span>
@@ -540,23 +540,23 @@ function DataSection({ full }: { full: FullSettings | null }) {
       )}
       {revealError && <Note alert>{revealError}</Note>}
       <p className="text-muted">
-        {d?.isolated ? 'Isolata (CORTEX_DATA_DIR)' : 'Cartella reale'} · {d?.writable ? 'scrivibile' : 'sola lettura'}
+        {d?.isolated ? 'Isolated (CORTEX_DATA_DIR)' : 'Real folder'} · {d?.writable ? 'writable' : 'read-only'}
       </p>
       {d && !d.writable && d.readonlyReason && <Note>{readonlyMessage(d.readonlyReason)}</Note>}
-      {d && !d.writable && sessionOnly && <Note>Le modifiche valgono solo per questa apertura.</Note>}
+      {d && !d.writable && sessionOnly && <Note>Changes last only for this launch.</Note>}
       <RealDataSwitch />
-      <Note>Il tema di un progetto si sceglie dalla sua barra. ⌘B apre e chiude la seconda barra.</Note>
+      <Note>A project's theme is chosen from its bar. ⌘B opens and closes the sidebar.</Note>
     </section>
   )
 }
 
 export type SettingsTab = 'appearance' | 'chat' | 'terminal' | 'agents' | 'data'
 const TABS: { value: SettingsTab; label: string }[] = [
-  { value: 'appearance', label: 'Aspetto' },
-  { value: 'chat', label: 'Chat' },
-  { value: 'terminal', label: 'Terminale' },
-  { value: 'agents', label: 'Agenti' },
-  { value: 'data', label: 'Dati' },
+  { value: 'appearance', label: L.appearance },
+  { value: 'chat', label: L.chat },
+  { value: 'terminal', label: L.terminal },
+  { value: 'agents', label: L.agents },
+  { value: 'data', label: L.data },
 ]
 
 export function Settings() {
@@ -622,7 +622,7 @@ export function Settings() {
       className="palette-enter absolute bottom-4 left-full z-40 ml-2 max-h-[calc(100vh-2rem)] w-[440px] overflow-y-auto rounded-2xl border border-line bg-panel p-5 text-left shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
     >
       <h2 className="mb-3 text-[15px] font-semibold">{L.settings}</h2>
-      <div role="tablist" aria-label="Sezioni delle Impostazioni" className="mb-4 flex flex-wrap gap-0.5 rounded-full bg-hover p-0.5">
+      <div role="tablist" aria-label="Settings sections" className="mb-4 flex flex-wrap gap-0.5 rounded-full bg-hover p-0.5">
         {TABS.map((t) => (
           <button
             key={t.value}

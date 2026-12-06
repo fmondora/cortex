@@ -68,7 +68,7 @@ fn same_file(file: &fs::File, path: &Path) -> bool {
 }
 
 fn io_err(e: std::io::Error) -> AcquireError {
-    AcquireError::Io(CortexError::io("lock di istanza", &e))
+    AcquireError::Io(CortexError::io("instance lock", &e))
 }
 
 impl InstanceLock {
@@ -122,7 +122,7 @@ impl InstanceLock {
             });
         }
         Err(AcquireError::Io(CortexError::Io(
-            "lock di istanza conteso, riprova".into(),
+            "instance lock contended, try again".into(),
         )))
     }
 
@@ -141,7 +141,7 @@ impl InstanceLock {
                 .and_then(|b| serde_json::from_slice::<LockInfo>(&b).ok())
                 .is_some_and(|l| l.pid == self.pid);
         let res = if ours {
-            fs::remove_file(&self.path).map_err(|e| CortexError::io("rimozione del lock", &e))
+            fs::remove_file(&self.path).map_err(|e| CortexError::io("removing the lock", &e))
         } else {
             Ok(())
         };

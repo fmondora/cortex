@@ -165,16 +165,16 @@ impl NotaryWriter {
         };
         e.hash = hash_of(&e);
         let mut line = serde_json::to_vec(&e)
-            .map_err(|err| CortexError::InvalidData(format!("voce del notaio: {err}")))?;
+            .map_err(|err| CortexError::InvalidData(format!("notary entry: {err}")))?;
         line.push(b'\n');
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)
-            .map_err(|err| CortexError::io("registro del notaio", &err))?;
+            .map_err(|err| CortexError::io("notary log", &err))?;
         f.write_all(&line)
             .and_then(|_| f.sync_data())
-            .map_err(|err| CortexError::io("registro del notaio", &err))?;
+            .map_err(|err| CortexError::io("notary log", &err))?;
         self.seq = e.seq;
         self.last = e.hash.clone();
         self.entries.push(e.clone());
@@ -215,7 +215,7 @@ pub fn with_anchor(
     let Some(a) = anchor else {
         return NotaryCheck {
             problem: Some(
-                "Nessuna ancora in Cortex per questo giro: la catena torna, ma una riscrittura completa non si vedrebbe."
+                "No anchor in Cortex for this run: the chain adds up, but a complete rewrite would not show."
                     .into(),
             ),
             ..check
@@ -228,7 +228,7 @@ pub fn with_anchor(
             entries: check.entries,
             broken_at: Some(a.seq.min(check.entries + 1).max(1)),
             problem: Some(format!(
-                "Il registro non corrisponde all'ancora che Cortex tiene fuori dal repo (voce {}): è stato riscritto o tagliato.",
+                "The log does not match the anchor Cortex keeps outside the repo (entry {}): it was rewritten or cut.",
                 a.seq
             )),
         },
@@ -261,7 +261,7 @@ pub fn verify(path: &Path) -> NotaryCheck {
                 ok: false,
                 entries: 0,
                 broken_at: Some(1),
-                problem: Some(format!("Registro illeggibile: {e}")),
+                problem: Some(format!("Log unreadable: {e}")),
             }
         }
     };
@@ -284,13 +284,13 @@ pub fn verify_text(text: &str) -> NotaryCheck {
         n += 1;
         let e: NotaryEntry = match serde_json::from_str(line) {
             Ok(e) => e,
-            Err(_) => return broken(n, format!("La voce {n} è illeggibile.")),
+            Err(_) => return broken(n, format!("Entry {n} is unreadable.")),
         };
         if e.seq != n {
             return broken(
                 n,
                 format!(
-                    "La voce {n} porta il numero {}: una voce è stata tolta, aggiunta o spostata.",
+                    "Entry {n} carries the number {}: an entry was removed, added or moved.",
                     e.seq
                 ),
             );
@@ -298,13 +298,13 @@ pub fn verify_text(text: &str) -> NotaryCheck {
         if e.prev_hash != prev {
             return broken(
                 n,
-                format!("La voce {n} non si aggancia alla precedente: la catena è stata cambiata."),
+                format!("Entry {n} does not link to the previous one: the chain was changed."),
             );
         }
         if hash_of(&e) != e.hash {
             return broken(
                 n,
-                format!("La voce {n} è stata alterata: il suo hash non torna."),
+                format!("Entry {n} was altered: its hash does not add up."),
             );
         }
         prev = e.hash;

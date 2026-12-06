@@ -12,9 +12,9 @@ export type Mode = 'light' | 'dark'
 export type Resolved = { id: string; look: Look; mode: Mode; custom?: true }
 
 export const BUILT_IN: { id: BuiltInThemeId; name: string; hint: string }[] = [
-  { id: 'system', name: 'Chiaro e Scuro', hint: 'Cortex, carta calda o di sera' },
-  { id: 'teamsystem', name: 'TeamSystem', hint: 'Roboto, blu di marca, piatto' },
-  { id: 'sacredspace', name: 'SacredSpace', hint: 'Jost e Garamond, solo inchiostro' },
+  { id: 'system', name: 'Light and Dark', hint: 'Cortex, warm paper or evening' },
+  { id: 'teamsystem', name: 'TeamSystem', hint: 'Roboto, brand blue, flat' },
+  { id: 'sacredspace', name: 'SacredSpace', hint: 'Jost and Garamond, ink only' },
 ]
 
 export const isBuiltIn = (id: string | null | undefined): id is BuiltInThemeId => BUILT_IN.some((t) => t.id === id)
@@ -37,7 +37,7 @@ export const themeAttrs = (r: Pick<Resolved, 'look' | 'mode'> & Partial<Pick<Res
 
 /** Come si chiamano le varianti in ciascun tema. */
 export const variantLabels = (look: Look): Record<Variant, string> =>
-  look === 'sacredspace' ? { auto: 'Auto', light: 'Carta', dark: 'Inversa' } : { auto: 'Auto', light: 'Chiara', dark: 'Scura' }
+  look === 'sacredspace' ? { auto: 'Auto', light: 'Paper', dark: 'Inverse' } : { auto: 'Auto', light: 'Light', dark: 'Dark' }
 
 /** Il nome da mostrare di un id di tema (incorporato o personalizzato). */
 export function themeName(id: string, custom: { id: string; name: string }[] = []): string {
@@ -48,11 +48,11 @@ export function themeName(id: string, custom: { id: string; name: string }[] = [
 export type ThemeChoice = { key: string; name: string; hint: string; themeId: string; variant?: Variant }
 
 export const THEME_CHOICES: ThemeChoice[] = [
-  { key: 'auto', name: 'Come il sistema', hint: 'Chiaro o scuro, come macOS', themeId: 'system', variant: 'auto' },
-  { key: 'light', name: 'Chiaro', hint: 'Cortex, carta calda', themeId: 'system', variant: 'light' },
-  { key: 'dark', name: 'Scuro', hint: 'Cortex, di sera', themeId: 'system', variant: 'dark' },
-  { key: 'teamsystem', name: 'TeamSystem', hint: 'Roboto, blu di marca', themeId: 'teamsystem' },
-  { key: 'sacredspace', name: 'SacredSpace', hint: 'Jost e Garamond', themeId: 'sacredspace' },
+  { key: 'auto', name: 'Same as the system', hint: 'Light or dark, like macOS', themeId: 'system', variant: 'auto' },
+  { key: 'light', name: 'Light', hint: 'Cortex, warm paper', themeId: 'system', variant: 'light' },
+  { key: 'dark', name: 'Dark', hint: 'Cortex, for the evening', themeId: 'system', variant: 'dark' },
+  { key: 'teamsystem', name: 'TeamSystem', hint: 'Roboto, brand blue', themeId: 'teamsystem' },
+  { key: 'sacredspace', name: 'SacredSpace', hint: 'Jost and Garamond', themeId: 'sacredspace' },
 ]
 
 /** Quale scheda è scelta per queste impostazioni. */

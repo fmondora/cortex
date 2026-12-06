@@ -47,11 +47,11 @@ fn lexical(path: &Path) -> PathBuf {
 impl Confined {
     pub fn new(root: &Path) -> CortexResult<Self> {
         let real = std::fs::canonicalize(root).map_err(|_| {
-            CortexError::NotFound(format!("La cartella {} non esiste.", root.display()))
+            CortexError::NotFound(format!("The folder {} does not exist.", root.display()))
         })?;
         if !real.is_dir() {
             return Err(CortexError::NotFound(format!(
-                "{} non è una cartella.",
+                "{} is not a folder.",
                 root.display()
             )));
         }

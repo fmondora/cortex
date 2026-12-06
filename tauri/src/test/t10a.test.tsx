@@ -78,17 +78,17 @@ async function startChat(chats: Conversation[], live: Record<string, string> = {
   }))
   act(() => useApp.getState().init(boot, be.api))
   render(<Shell />)
-  await screen.findByRole('textbox', { name: 'Messaggio' })
+  await screen.findByRole('textbox', { name: 'Message' })
   return be
 }
 
 describe('chat aperta nel terminale', () => {
   it('riquadro «Aperta nel terminale · Vai al terminale · Torna alla chat» e compositore spento', async () => {
-    const be = await startChat([conversation('C1', P, [msg('m1', 'user', 'ciao'), msg('m2', 'assistant', 'eco')], { title: 'Lavoro' })], { C1: 'T1' })
+    const be = await startChat([conversation('C1', P, [msg('m1', 'user', 'hello'), msg('m2', 'assistant', 'eco')], { title: 'Lavoro' })], { C1: 'T1' })
     const bar = await screen.findByTestId('open-in-terminal')
     expect(bar).toHaveTextContent(L.openInTerminal)
     expect(within(bar).getByRole('button', { name: L.goToTerminal })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Messaggio' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled()
     expect(screen.getByTestId('continue-in-terminal')).toBeDisabled()
 
     fireEvent.click(within(bar).getByRole('button', { name: L.goToTerminal }))
@@ -101,9 +101,9 @@ describe('chat aperta nel terminale', () => {
   })
 
   it('senza terminale vivo: niente riquadro, «Continua nel terminale» nel piè apre il terminale legato', async () => {
-    await startChat([conversation('C1', P, [msg('m1', 'user', 'ciao')])])
+    await startChat([conversation('C1', P, [msg('m1', 'user', 'hello')])])
     expect(screen.queryByTestId('open-in-terminal')).toBeNull()
-    expect(screen.getByRole('textbox', { name: 'Messaggio' })).toBeEnabled()
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled()
     fireEvent.click(screen.getByTestId('continue-in-terminal'))
     expect(useWork.getState().pending[P]).toMatchObject({ program: 'claude', chatId: 'C1' })
     expect(useWork.getState().pane[P]).toBe('terminal')
@@ -122,12 +122,12 @@ describe('chat aperta nel terminale', () => {
   })
 
   it('piè: «ultimo turno: terminale» solo se l’ultimo turno è passato dal terminale', async () => {
-    const viaTerm = conversation('C1', P, [msg('m1', 'user', 'ciao'), msg('m2', 'user', 'riga', { via: 'terminal' }), msg('m3', 'assistant', 'eco: riga', { via: 'terminal' })])
+    const viaTerm = conversation('C1', P, [msg('m1', 'user', 'hello'), msg('m2', 'user', 'riga', { via: 'terminal' }), msg('m3', 'assistant', 'eco: riga', { via: 'terminal' })])
     expect(lastTurnInTerminal(viaTerm)).toBe(true)
-    expect(lastTurnInTerminal(conversation('C2', P, [msg('m1', 'user', 'ciao'), msg('m2', 'assistant', 'ok')]))).toBe(false)
+    expect(lastTurnInTerminal(conversation('C2', P, [msg('m1', 'user', 'hello'), msg('m2', 'assistant', 'ok')]))).toBe(false)
     await startChat([viaTerm])
-    expect(await screen.findByTestId('last-turn-terminal')).toHaveTextContent('ultimo turno: terminale')
-    expect(screen.getByTestId('last-turn-terminal')).toHaveAttribute('title', expect.stringContaining('interattivi di Claude'))
+    expect(await screen.findByTestId('last-turn-terminal')).toHaveTextContent('last turn: terminal')
+    expect(screen.getByTestId('last-turn-terminal')).toHaveAttribute('title', expect.stringContaining("Claude's interactive ones"))
   })
 })
 
@@ -136,8 +136,8 @@ describe('segnaposto dei tratti nel terminale', () => {
   const open = { terminalID: 'T2', startedAt: '2026-12-05T11:00:00Z' }
 
   it('chiuso «Nel terminale · 11:25–11:52», aperto «Nel terminale da 11:25», con la nota piccola', () => {
-    expect(spanLabel(closed)).toBe(`Nel terminale · ${hhmm(closed.startedAt)}–${hhmm(closed.endedAt)}`)
-    expect(spanLabel(open)).toBe(`Nel terminale da ${hhmm(open.startedAt)}`)
+    expect(spanLabel(closed)).toBe(`In the terminal · ${hhmm(closed.startedAt)}–${hhmm(closed.endedAt)}`)
+    expect(spanLabel(open)).toBe(`In the terminal since ${hhmm(open.startedAt)}`)
     const { unmount } = render(<SpanRow span={closed} turns={false} />)
     expect(screen.getByTestId('terminal-span')).toHaveTextContent(SPAN_NOTE)
     expect(screen.getByTestId('terminal-span')).not.toHaveAttribute('data-open')
@@ -159,7 +159,7 @@ describe('segnaposto dei tratti nel terminale', () => {
     expect(first.kind === 'span' && first.turns).toBe(true)
     render(<SpanRow span={closed} turns />)
     expect(screen.getByTestId('terminal-span')).toHaveTextContent(SPAN_NOTE_TURNS)
-    expect(SPAN_NOTE_TURNS).toContain('testo dei turni, non i passaggi')
+    expect(SPAN_NOTE_TURNS).toContain('text of the turns, not the steps')
   })
 
   it('nella chat vera: un tratto chiuso e uno aperto', async () => {
@@ -171,7 +171,7 @@ describe('segnaposto dei tratti nel terminale', () => {
   })
 })
 
-describe('in pausa', () => {
+describe('paused', () => {
   it('barra 2 › Agenti › Terminali: «In pausa · inattivo/tetto» con Riapri', async () => {
     const boot = makeBoot()
     const be = fakeBackend(boot)
@@ -180,11 +180,11 @@ describe('in pausa', () => {
     be.api.listTerminals.mockImplementation(async () => ({ terminals, warning: null }))
     act(() => useApp.getState().init(boot, be.api))
     render(<Shell />)
-    fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agenti' }))
+    fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agents' }))
     expect(await screen.findByText(L.pausedIdle)).toBeInTheDocument()
     expect(screen.getByText(L.pausedLimit)).toBeInTheDocument()
     const idle = screen.getByText(L.pausedIdle).closest('li')!
-    fireEvent.click(within(idle).getByRole('button', { name: 'Riapri' }))
+    fireEvent.click(within(idle).getByRole('button', { name: 'Reopen' }))
     expect(useWork.getState().pane[P]).toBe('terminal')
     expect(useWork.getState().currentTerminal[P]).toBe(terminals[1].terminal.id)
   })
@@ -195,9 +195,9 @@ describe('in pausa', () => {
       useAttention.setState({ running: [runningItem('terminal', 'T1'), runningItem('terminal', 'T2'), runningItem('terminal', 'T3'), runningItem('chatTurn', 'C1')] })
     })
     render(<LiveAgents />)
-    expect(screen.getByTestId('live-agents')).toHaveTextContent('Agenti vivi: 3 di 6 · 1 turno di chat in corso')
+    expect(screen.getByTestId('live-agents')).toHaveTextContent('Live agents: 3 of 6 · 1 chat turn in progress')
     act(() => useWork.setState({ terminalSettings: { ...DEFAULT_TERMINAL_SETTINGS, maxLiveAgents: 4 } }))
-    expect(screen.getByTestId('live-agents')).toHaveTextContent('Agenti vivi: 3 di 4')
+    expect(screen.getByTestId('live-agents')).toHaveTextContent('Live agents: 3 of 4')
   })
 })
 
@@ -213,18 +213,18 @@ describe('Impostazioni › Terminale', () => {
     const box = screen.getByTestId('agent-limits')
     expect(box).toHaveTextContent(L.agentIdle)
     expect(box).toHaveTextContent(L.maxLiveAgents)
-    expect(box).toHaveTextContent('la conversazione no')
-    const minutes = screen.getByRole('spinbutton', { name: 'Minuti prima della pausa' })
+    expect(box).toHaveTextContent('the chat does not')
+    const minutes = screen.getByRole('spinbutton', { name: 'Minutes before the pause' })
     expect(minutes).toHaveValue(30)
     expect(minutes).toHaveAttribute('min', '5')
     expect(minutes).toHaveAttribute('max', '240')
-    const cap = screen.getByRole('spinbutton', { name: 'Tetto degli agenti vivi' })
+    const cap = screen.getByRole('spinbutton', { name: 'Limit of live agents' })
     expect(cap).toHaveValue(6)
     expect(cap).toHaveAttribute('min', '1')
     expect(cap).toHaveAttribute('max', '20')
     fireEvent.change(cap, { target: { value: '3' } })
     await waitFor(() => expect(be.api.setTerminalSettings).toHaveBeenCalledWith(expect.objectContaining({ maxLiveAgents: 3 })))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Mai in pausa' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Never pause' }))
     await waitFor(() => expect(be.api.setTerminalSettings).toHaveBeenCalledWith(expect.objectContaining({ agentIdleMinutes: 0 })))
   })
 })
@@ -237,10 +237,10 @@ describe('cartella occupata', () => {
     render(<FolderBusy projectId={P} conflict={conflict} />)
     const box = screen.getByTestId('folder-busy')
     const buttons = within(box).getAllByRole('button').map((b) => b.textContent)
-    expect(buttons).toEqual([L.openInNewSession, L.startAnyway, 'Annulla'])
+    expect(buttons).toEqual([L.openInNewSession, L.startAnyway, L.cancel])
     expect(within(box).getByRole('button', { name: L.openInNewSession })).toHaveFocus()
-    expect(box).toHaveTextContent('Due agenti potranno modificare gli stessi file')
-    expect(screen.getByTestId('dirty-files')).toHaveTextContent('2 file modificati non sono nella nuova Sessione')
+    expect(box).toHaveTextContent('Two agents will be able to edit the same files')
+    expect(screen.getByTestId('dirty-files')).toHaveTextContent('2 modified files are not in the new Session')
   })
 
   it('progetto senza git: niente Sessione, e il perché', () => {
@@ -248,7 +248,7 @@ describe('cartella occupata', () => {
     render(<FolderBusy projectId={P} conflict={conflict} />)
     expect(screen.queryByRole('button', { name: L.openInNewSession })).toBeNull()
     expect(screen.getByRole('button', { name: L.startAnyway })).toHaveFocus()
-    expect(screen.getByTestId('folder-busy')).toHaveTextContent('non è un repository git')
+    expect(screen.getByTestId('folder-busy')).toHaveTextContent('is not a git repository')
   })
 
   it('chat in Modifica: «Usa una nuova sessione» (predefinita) o «Questo turno in sola lettura», niente scrittura senza lock', () => {
@@ -257,7 +257,7 @@ describe('cartella occupata', () => {
     const row = screen.getByTestId('chat-folder-busy')
     expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual([L.useNewSession, L.readOnlyTurn])
     expect(within(row).getByRole('button', { name: L.useNewSession })).toHaveFocus()
-    expect(screen.getByTestId('dirty-files')).toHaveTextContent('1 file modificato')
+    expect(screen.getByTestId('dirty-files')).toHaveTextContent('1 modified file')
     fireEvent.click(within(row).getByRole('button', { name: L.readOnlyTurn }))
     fireEvent.click(within(row).getByRole('button', { name: L.useNewSession }))
     expect(calls).toEqual(['ro', 'new'])
@@ -274,7 +274,7 @@ describe('cartella occupata', () => {
     await waitFor(() => expect(be.api.folderCheck).toHaveBeenCalled())
     fireEvent.click(within(row).getByRole('button', { name: L.readOnlyTurn }))
     expect(screen.queryByTestId('chat-folder-busy')).toBeNull()
-    expect(screen.getByRole('textbox', { name: 'Messaggio' })).toBeEnabled()
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled()
   })
 })
 
@@ -286,13 +286,13 @@ describe('tetto con tutti al lavoro', () => {
       useAttention.getState().setApi(be.api)
       useWork.getState().setApi(be.api)
       useWork.setState({ pending: { [P]: { program: 'claude', workspace: {}, force: false } } })
-      useWork.getState().pendingDone(P, null, { kind: 'agentLimit', message: 'Ci sono già 2 agenti vivi su 2, e lavorano tutti: «Claude Code 1», «Codex 2». Ferma uno di loro, poi riprova.' })
+      useWork.getState().pendingDone(P, null, { kind: 'agentLimit', message: 'There are already 2 live agents out of 2, and all are working: “Claude Code 1”, “Codex 2”. Stop one of them, then try again.' })
     })
     render(<AgentLimitBox projectId={P} message={useWork.getState().errors[`agentLimit:${P}`]!} />)
     const box = screen.getByTestId('agent-limit')
-    expect(box).toHaveTextContent('lavorano tutti')
-    await waitFor(() => expect(within(box).getAllByRole('button', { name: /^Ferma / })).toHaveLength(2))
-    fireEvent.click(within(box).getByRole('button', { name: 'Ferma Codex 2' }))
+    expect(box).toHaveTextContent('all are working')
+    await waitFor(() => expect(within(box).getAllByRole('button', { name: /^Stop / })).toHaveLength(2))
+    fireEvent.click(within(box).getByRole('button', { name: 'Stop Codex 2' }))
     await waitFor(() => expect(be.api.stopRunning).toHaveBeenCalled())
     expect(useWork.getState().errors[`terminals:${P}`] ?? null).toBeNull()
   })

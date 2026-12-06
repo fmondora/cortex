@@ -1,6 +1,7 @@
-// Pulsante con conferma in linea (niente finestre di sistema): il primo clic chiede, il secondo fa.
+// Button with inline confirmation (no system dialogs): the first click asks, the second one acts.
 
 import { useState, type ReactNode } from 'react'
+import { L } from '../ui/labels'
 
 export function ConfirmButton({
   label,
@@ -37,7 +38,7 @@ export function ConfirmButton({
           {confirmLabel}
         </button>
         <button type="button" onClick={() => setAsking(false)} className="rounded-full border border-line px-3 py-1 hover:bg-hover">
-          Annulla
+          {L.cancel}
         </button>
       </span>
     )

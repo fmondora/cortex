@@ -107,7 +107,7 @@ pub struct WriteOutcome {
 }
 
 fn invalid_path() -> CortexError {
-    CortexError::InvalidData("Percorso non valido.".into())
+    CortexError::InvalidData("Invalid path.".into())
 }
 
 /// Percorso relativo pulito: niente assoluti, `..`, `.`, componenti vuote o caratteri nulli.
@@ -136,13 +136,13 @@ pub fn clean_relative(rel: &str) -> CortexResult<&str> {
 pub fn resolve(root: &Path, rel: &str) -> CortexResult<PathBuf> {
     let rel = clean_relative(rel)?;
     let root_real = std::fs::canonicalize(root).map_err(|_| {
-        CortexError::NotFound(format!("La cartella {} non esiste.", root.display()))
+        CortexError::NotFound(format!("The folder {} does not exist.", root.display()))
     })?;
     let path = root.join(rel);
     let parent = path.parent().ok_or_else(invalid_path)?;
     let parent_real = std::fs::canonicalize(parent).map_err(|_| {
         CortexError::NotFound(format!(
-            "«{}» non esiste più su disco.",
+            "“{}” no longer exists on disk.",
             parent.file_name().unwrap_or_default().to_string_lossy()
         ))
     })?;
@@ -163,7 +163,7 @@ pub fn real_target(root: &Path, path: &Path) -> CortexResult<PathBuf> {
     }
     let root_real = std::fs::canonicalize(root).map_err(|_| invalid_path())?;
     let target = scanner::contained_target(path, &root_real).ok_or_else(|| {
-        CortexError::InvalidData("Il collegamento porta fuori dal progetto: non si apre.".into())
+        CortexError::InvalidData("The link leads outside the project: it does not open.".into())
     })?;
     let name = |p: &Path| {
         p.file_name()
@@ -172,7 +172,7 @@ pub fn real_target(root: &Path, path: &Path) -> CortexResult<PathBuf> {
     };
     if name(path) == Some(true) && name(&target) != Some(true) {
         return Err(CortexError::InvalidData(
-            "Il collegamento non porta a una nota: non si apre.".into(),
+            "The link does not lead to a note: it does not open.".into(),
         ));
     }
     Ok(target)
@@ -186,7 +186,7 @@ fn file_name(path: &Path) -> String {
 }
 
 fn not_found(path: &Path) -> CortexError {
-    CortexError::NotFound(format!("«{}» non esiste più su disco.", file_name(path)))
+    CortexError::NotFound(format!("“{}” no longer exists on disk.", file_name(path)))
 }
 
 /// Legge `rel`: contenuto, formato, impronta e identità (per seguirlo se viene rinominato).
@@ -196,7 +196,7 @@ pub fn read(root: &Path, rel: &str) -> CortexResult<(FileContent, Option<FileIde
     let meta = std::fs::metadata(&target).map_err(|_| not_found(&path))?;
     if !meta.is_file() {
         return Err(CortexError::InvalidData(format!(
-            "«{}» non è un file.",
+            "“{}” is not a file.",
             file_name(&path)
         )));
     }
@@ -228,7 +228,7 @@ pub fn read(root: &Path, rel: &str) -> CortexResult<(FileContent, Option<FileIde
             identity,
         ));
     }
-    let bytes = std::fs::read(&target).map_err(|e| CortexError::io("Lettura non riuscita", &e))?;
+    let bytes = std::fs::read(&target).map_err(|e| CortexError::io("Reading failed", &e))?;
     let digest = hash(&bytes);
     let binary = scanner::kind_of(&name) == scanner::FileKind::Image
         || bytes[..bytes.len().min(SNIFF)].contains(&0);
@@ -265,13 +265,13 @@ pub fn disk_hash(root: &Path, rel: &str) -> CortexResult<Option<String>> {
 pub fn ensure_dir(root: &Path, dir: &str) -> CortexResult<PathBuf> {
     let dir = clean_relative(dir)?;
     let root_real = std::fs::canonicalize(root).map_err(|_| {
-        CortexError::NotFound(format!("La cartella {} non esiste.", root.display()))
+        CortexError::NotFound(format!("The folder {} does not exist.", root.display()))
     })?;
     let mut cur = root.to_path_buf();
     for comp in dir.split('/') {
         cur.push(comp);
         if std::fs::symlink_metadata(&cur).is_err() {
-            std::fs::create_dir(&cur).map_err(|e| CortexError::io("Cartella non creata", &e))?;
+            std::fs::create_dir(&cur).map_err(|e| CortexError::io("Folder not created", &e))?;
         }
         let real = std::fs::canonicalize(&cur).map_err(|_| invalid_path())?;
         if !real.starts_with(&root_real) || !real.is_dir() {
@@ -339,7 +339,7 @@ pub fn write(
         match &current {
             None if target.exists() => {
                 return Err(CortexError::Io(format!(
-                    "«{}» non si legge (permessi?).",
+                    "“{}” cannot be read (permissions?).",
                     file_name(&path)
                 )))
             }
@@ -370,13 +370,13 @@ pub fn write(
     }
     let with_newlines = encoding::apply_newline(text, format.newline);
     let (bytes, enc, bom) = encoding::encode(&with_newlines, format.encoding, format.bom);
-    write_atomic(&target, &bytes).map_err(|e| CortexError::io("Salvataggio non riuscito", &e))?;
+    write_atomic(&target, &bytes).map_err(|e| CortexError::io("Saving failed", &e))?;
     Ok(outcome(WriteStatus::Saved, Some(&bytes), enc, bom))
 }
 
 /* ---------- Nomi ---------- */
 
-pub const UNTITLED: &str = "Senza titolo";
+pub const UNTITLED: &str = "Untitled";
 
 /// Nome di file da un titolo: niente separatori, niente punto iniziale, al massimo 120 caratteri.
 pub fn file_stem_from_title(title: &str) -> String {
@@ -446,7 +446,7 @@ pub fn create_note(root: &Path, dir: &str, title: &str, body: &str) -> CortexRes
     let dir_path = if dir.trim_matches('/').is_empty() {
         if !root.is_dir() {
             return Err(CortexError::NotFound(format!(
-                "La cartella {} non esiste.",
+                "The folder {} does not exist.",
                 root.display()
             )));
         }
@@ -463,7 +463,7 @@ pub fn create_note(root: &Path, dir: &str, title: &str, body: &str) -> CortexRes
         {
             Ok(mut f) => {
                 f.write_all(body.as_bytes())
-                    .map_err(|e| CortexError::io("Nota non scritta", &e))?;
+                    .map_err(|e| CortexError::io("Note not written", &e))?;
                 let name = file_name(&path);
                 let d = dir.trim_matches('/');
                 return Ok(if d.is_empty() {
@@ -473,10 +473,10 @@ pub fn create_note(root: &Path, dir: &str, title: &str, body: &str) -> CortexRes
                 });
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(CortexError::io("Nota non creata", &e)),
+            Err(e) => return Err(CortexError::io("Note not created", &e)),
         }
     }
-    Err(CortexError::Io("Nessun nome libero per la nota.".into()))
+    Err(CortexError::Io("No free name for the note.".into()))
 }
 
 /// Rinomina file o cartella restando nella stessa cartella; un file mantiene l'estensione. Solo
@@ -492,7 +492,7 @@ pub fn rename(root: &Path, rel: &str, new_name: &str) -> CortexResult<String> {
         removing_markdown_extension(new_name)
     });
     if stem.is_empty() {
-        return Err(CortexError::InvalidData("Il nome non è valido.".into()));
+        return Err(CortexError::InvalidData("The name is not valid.".into()));
     }
     let old_name = file_name(&path);
     let new_file = if is_dir {
@@ -520,25 +520,25 @@ pub fn rename(root: &Path, rel: &str, new_name: &str) -> CortexResult<String> {
         if let Ok(d) = std::fs::symlink_metadata(&dest) {
             if (d.dev(), d.ino()) != (meta.dev(), meta.ino()) {
                 return Err(CortexError::InvalidData(format!(
-                    "Esiste già un elemento chiamato «{new_file}»."
+                    "An item called “{new_file}” already exists."
                 )));
             }
         }
         let tmp = parent.join(format!(".cortex-rename-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::rename(&path, &tmp).map_err(|e| CortexError::io("Rinomina non riuscita", &e))?;
+        std::fs::rename(&path, &tmp).map_err(|e| CortexError::io("Rename failed", &e))?;
         if let Err(e) = std::fs::rename(&tmp, &dest) {
             // Il nome di prima torna al suo posto: niente file nascosto col nome temporaneo.
             let _ = std::fs::rename(&tmp, &path);
-            return Err(CortexError::io("Rinomina non riuscita", &e));
+            return Err(CortexError::io("Rename failed", &e));
         }
         return Ok(new_rel);
     }
     if std::fs::symlink_metadata(&dest).is_ok() {
         return Err(CortexError::InvalidData(format!(
-            "Esiste già un elemento chiamato «{new_file}»."
+            "An item called “{new_file}” already exists."
         )));
     }
-    std::fs::rename(&path, &dest).map_err(|e| CortexError::io("Rinomina non riuscita", &e))?;
+    std::fs::rename(&path, &dest).map_err(|e| CortexError::io("Rename failed", &e))?;
     Ok(new_rel)
 }
 

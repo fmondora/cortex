@@ -55,8 +55,8 @@ impl SessionOwner {
     /// «il terminale «Claude Code»», «un turno della chat «Titolo»».
     pub fn description(&self) -> String {
         match self.kind.as_str() {
-            "terminal" => format!("il terminale «{}»", self.title),
-            _ => format!("un turno della chat «{}»", self.title),
+            "terminal" => format!("the terminal “{}”", self.title),
+            _ => format!("a turn of the chat “{}”", self.title),
         }
     }
 }

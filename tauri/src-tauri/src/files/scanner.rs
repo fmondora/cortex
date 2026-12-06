@@ -154,12 +154,12 @@ pub fn scan(
 ) -> CortexResult<ScanResult> {
     if !root.is_dir() {
         return Err(CortexError::NotFound(format!(
-            "La cartella {} non esiste.",
+            "The folder {} does not exist.",
             root.display()
         )));
     }
     let containment = std::fs::canonicalize(root)
-        .map_err(|e| CortexError::io(&format!("Impossibile leggere {}", root.display()), &e))?;
+        .map_err(|e| CortexError::io(&format!("Cannot read {}", root.display()), &e))?;
     let mut out = ScanResult::default();
     let mut notes = 0usize;
     // (cartella assoluta, percorso relativo, dentro una cartella nascosta)

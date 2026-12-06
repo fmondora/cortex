@@ -311,7 +311,7 @@ pub fn load(dir: &Path, writable: bool, last_location: Option<&Location>) -> Loa
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return fresh(None, false),
-        Err(e) => return fresh(Some(format!("{STATE_FILE} non leggibile: {e}")), true),
+        Err(e) => return fresh(Some(format!("{STATE_FILE} not readable: {e}")), true),
     };
     match parse(&bytes) {
         Some(state) => Loaded {
@@ -322,10 +322,10 @@ pub fn load(dir: &Path, writable: bool, last_location: Option<&Location>) -> Loa
         None if writable => {
             let warning = match json_io::move_to_backup(&path) {
                 Ok(b) => format!(
-                    "{STATE_FILE} illeggibile, spostato in {}: si riparte dai predefiniti.",
+                    "{STATE_FILE} unreadable, moved to {}: starting again from the defaults.",
                     b.file_name().unwrap_or_default().to_string_lossy()
                 ),
-                Err(_) => format!("{STATE_FILE} illeggibile e non spostabile."),
+                Err(_) => format!("{STATE_FILE} unreadable and cannot be moved."),
             };
             Loaded {
                 state: AppStateFile::default(),
@@ -335,7 +335,7 @@ pub fn load(dir: &Path, writable: bool, last_location: Option<&Location>) -> Loa
         }
         None => Loaded {
             state: AppStateFile::default(),
-            warning: Some(format!("{STATE_FILE} illeggibile, lasciato dov'è.")),
+            warning: Some(format!("{STATE_FILE} unreadable, left where it is.")),
             existed: true,
         },
     }
@@ -346,7 +346,7 @@ pub fn load(dir: &Path, writable: bool, last_location: Option<&Location>) -> Loa
 pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResult<bool> {
     let location = match patch.location {
         Some(l) => Some(l.validated().ok_or_else(|| {
-            CortexError::InvalidData("Posto non valido nello stato della finestra.".into())
+            CortexError::InvalidData("Invalid place in the window state.".into())
         })?),
         None => None,
     };
@@ -355,7 +355,7 @@ pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResu
         for f in [&place.file, &place.side_file].into_iter().flatten() {
             if !is_safe_relative(f) {
                 return Err(CortexError::InvalidData(format!(
-                    "Percorso non valido nello stato: «{f}» (solo relativo, dentro la cartella)."
+                    "Invalid path in the state: “{f}” (relative only, inside the folder)."
                 )));
             }
         }
@@ -364,7 +364,7 @@ pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResu
             None if crate::chat::model::is_uuid(&key) => (false, key),
             None => {
                 return Err(CortexError::InvalidData(format!(
-                    "Luogo sconosciuto nello stato: «{key}»."
+                    "Unknown place in the state: “{key}”."
                 )))
             }
         };
@@ -679,7 +679,7 @@ impl StateStore {
             Ok(()) => {
                 self.writes.fetch_add(1, Ordering::SeqCst);
             }
-            Err(e) => eprintln!("cortex: {STATE_FILE} non scritto: {e}"),
+            Err(e) => eprintln!("cortex: {STATE_FILE} not written: {e}"),
         }
     }
 }

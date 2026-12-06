@@ -121,11 +121,11 @@ impl Trigger {
     fn label(&self) -> &'static str {
         match self {
             Trigger::Chat { .. } => "chat",
-            Trigger::Schedule { .. } => "giro pianificato",
-            Trigger::Task { .. } => "compito ricevuto",
-            Trigger::TaskResult { .. } => "esito di un compito",
-            Trigger::Manual => "giro a mano",
-            Trigger::Pipeline { .. } => "passo di una pipeline",
+            Trigger::Schedule { .. } => "scheduled run",
+            Trigger::Task { .. } => "task received",
+            Trigger::TaskResult { .. } => "task result",
+            Trigger::Manual => "manual run",
+            Trigger::Pipeline { .. } => "pipeline step",
         }
     }
 
@@ -282,7 +282,7 @@ impl BotRunner {
             .lock()
             .ok()
             .and_then(|h| h.clone())
-            .ok_or_else(|| CortexError::NotAvailable("I bot non sono pronti.".into()))
+            .ok_or_else(|| CortexError::NotAvailable("The bots are not ready.".into()))
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -358,16 +358,16 @@ impl BotRunner {
         let bot = self.store.get(&req.bot_id)?;
         if bot.archived {
             return Err(CortexError::Conflict(format!(
-                "«{}» è archiviato.",
+                "“{}” is archived.",
                 bot.name
             )));
         }
         if bot.paused {
-            return Err(CortexError::Conflict(format!("«{}» è in pausa.", bot.name)));
+            return Err(CortexError::Conflict(format!("“{}” is paused.", bot.name)));
         }
         if self.globally_paused(&req) {
             return Err(CortexError::Conflict(
-                "«Pausa bot» è accesa: partono solo i giri chiesti a mano.".into(),
+                "“Pause bots” is on: only runs asked by hand start.".into(),
             ));
         }
         let cap = capability(bot.agent.provider);
@@ -375,11 +375,11 @@ impl BotRunner {
             let why = cap
                 .note
                 .clone()
-                .unwrap_or_else(|| "piattaforma da verificare".into());
+                .unwrap_or_else(|| "platform still to verify".into());
             self.hub.bot_failed(
                 &bot.id,
                 req.trigger.label(),
-                &format!("{why} Il giro non è partito."),
+                &format!("{why} The run did not start."),
             );
             return Err(CortexError::NotAvailable(why));
         }
@@ -400,11 +400,11 @@ impl BotRunner {
             .count() as u32;
         if used + queued_same >= bot.daily_budget.runs {
             let msg = format!(
-                "Budget giornaliero esaurito ({} giri): il {} non è partito. Riparte domani, o alza il budget nelle impostazioni del bot.",
+                "Daily budget used up ({} runs): the {} did not start. It starts again tomorrow, or raise the budget in the bot's settings.",
                 bot.daily_budget.runs,
                 req.trigger.label()
             );
-            self.hub.bot_failed(&bot.id, "budget giornaliero", &msg);
+            self.hub.bot_failed(&bot.id, "daily budget", &msg);
             return Err(CortexError::Conflict(msg));
         }
         let key = req.trigger.key();
@@ -515,7 +515,7 @@ impl BotRunner {
                 }
             };
             if bot.paused || bot.archived || self.globally_paused(&req) {
-                self.close_task(&req, &format!("«{}» è in pausa o archiviato.", bot.name));
+                self.close_task(&req, &format!("“{}” is paused or archived.", bot.name));
                 continue;
             }
             if !self.task_still_open(&req) {
@@ -553,7 +553,7 @@ impl BotRunner {
         for r in &dropped {
             self.close_task(
                 r,
-                "Giro tolto dalla coda (bot fermato, in pausa o archiviato).",
+                "Run removed from the queue (bot stopped, paused or archived).",
             );
             self.run_ended(r, None);
         }
@@ -620,9 +620,7 @@ impl BotRunner {
 
     fn relay(&self) -> CortexResult<PathBuf> {
         self.cfg.relay.clone().ok_or_else(|| {
-            CortexError::NotAvailable(
-                "Eseguibile di Cortex non trovato: niente server cortex_*.".into(),
-            )
+            CortexError::NotAvailable("Cortex executable not found: no cortex_* server.".into())
         })
     }
 
@@ -657,7 +655,7 @@ impl BotRunner {
                     end -= 1;
                 }
                 format!(
-                    "{}\n[… troncato nel prompt: il file è più lungo]",
+                    "{}\n[… truncated in the prompt: the file is longer]",
                     &s[..end]
                 )
             } else {
@@ -687,23 +685,23 @@ impl BotRunner {
         }
         let instructions = clip(instructions);
         format!(
-            "Sei «{name}», un bot di Cortex. Ti chiami così e parli in italiano.\n\
-             Lavori con la cartella `{dir}` come cartella di lavoro. Puoi leggere i file dei progetti abilitati (Read, Glob, Grep) ma non scriverli: per agire usi solo gli strumenti `cortex_*`, che Cortex controlla (progetto abilitato? modalità?). Per modificare file lanci una Sessione (worktree), mai la cartella principale. Niente sudo, niente push, niente segreti.\n\
-             Modalità di permesso: {mode}.{mode_help}\n\
-             Per ricordare qualcosa usa `cortex_remember`; per passare un compito a un altro bot `cortex_handoff`; per chiudere un compito ricevuto `cortex_task_reply`.\n\n\
-             # SOUL.md\n\n{soul}\n\n# MEMORY.md\n\n{memory}\n{instr}\n# Stato di Cortex (adesso)\n\n{state}",
+            "You are “{name}”, a Cortex bot. That is your name; answer in the language the user writes in.\n\
+             You work with the folder `{dir}` as your working folder. You can read the files of the enabled projects (Read, Glob, Grep) but not write them: to act you use only the `cortex_*` tools, which Cortex checks (project enabled? mode?). To edit files you start a Session (worktree), never the main folder. No sudo, no push, no secrets.\n\
+             Permission mode: {mode}.{mode_help}\n\
+             To remember something use `cortex_remember`; to hand a task to another bot `cortex_handoff`; to close a task you received `cortex_task_reply`.\n\n\
+             # SOUL.md\n\n{soul}\n\n# MEMORY.md\n\n{memory}\n{instr}\n# Cortex state (now)\n\n{state}",
             name = bot.name,
             dir = dir.display(),
             mode = bot.permission_mode.label(),
             mode_help = match bot.permission_mode {
-                PermissionMode::Ask => " Non lanci niente da solo: proponi (`cortex_propose`) e aspetti il sì.",
-                PermissionMode::AcceptEdits => " Lanci da solo chat, terminali e Sessioni nei progetti abilitati; le modifiche ai file solo nel worktree di una Sessione; l'unione aspetta l'utente.",
-                PermissionMode::ApproveForMe => " Come «Accetta modifiche», e puoi unire le Sessioni che hai lanciato tu.",
-                PermissionMode::FullAccess => " Lanci da solo e puoi unire le Sessioni; anche nella cartella principale.",
+                PermissionMode::Ask => " You do not start anything by yourself: you propose (`cortex_propose`) and wait for the yes.",
+                PermissionMode::AcceptEdits => " You start chats, terminals and Sessions by yourself in the enabled projects; file edits only in a Session's worktree; merging waits for the user.",
+                PermissionMode::ApproveForMe => " Like “Accept edits”, and you can merge the Sessions you started.",
+                PermissionMode::FullAccess => " You start things by yourself and can merge Sessions; also in the main folder.",
             },
             soul = soul.trim_end(),
             memory = memory.trim_end(),
-            instr = if instructions.is_empty() { String::new() } else { format!("\n# Istruzioni\n{instructions}") },
+            instr = if instructions.is_empty() { String::new() } else { format!("\n# Instructions\n{instructions}") },
             state = self.state_summary(bot),
         )
     }
@@ -713,10 +711,10 @@ impl BotRunner {
     pub fn state_summary(&self, bot: &BotConfig) -> String {
         let mut out = String::new();
         if let Ok(host) = self.host() {
-            out.push_str("Progetti:\n");
+            out.push_str("Projects:\n");
             let projects = host.projects();
             if projects.is_empty() {
-                out.push_str("- nessuno\n");
+                out.push_str("- none\n");
             }
             for p in projects {
                 let enabled = bot.is_enabled_on(&p.id);
@@ -730,19 +728,15 @@ impl BotRunner {
                         .unwrap_or(0)
                 };
                 out.push_str(&format!(
-                    "- {} (id {}) · {}{} · {} chat, {} terminali, {} Sessioni\n",
+                    "- {} (id {}) · {}{} · {} chats, {} terminals, {} Sessions\n",
                     p.name,
                     p.id,
                     if enabled {
-                        "abilitato"
+                        "enabled"
                     } else {
-                        "non abilitato (solo lettura dello stato)"
+                        "not enabled (state read-only)"
                     },
-                    if p.missing {
-                        " · cartella mancante"
-                    } else {
-                        ""
-                    },
+                    if p.missing { " · missing folder" } else { "" },
                     n("chats"),
                     n("terminals"),
                     n("sessions"),
@@ -756,7 +750,7 @@ impl BotRunner {
             .filter(|t| t.status.is_open())
             .collect();
         if !open.is_empty() {
-            out.push_str("\nCompiti aperti per te:\n");
+            out.push_str("\nOpen tasks for you:\n");
             for t in open.iter().take(10) {
                 out.push_str(&format!(
                     "- {} (id {}): {}\n",
@@ -775,7 +769,7 @@ impl BotRunner {
                 .take(5)
                 .collect();
             if !decided.is_empty() {
-                out.push_str("\nLe tue proposte decise di recente:\n");
+                out.push_str("\nYour recently decided proposals:\n");
                 for p in decided {
                     out.push_str(&format!(
                         "- {} → {:?}{}\n",
@@ -850,7 +844,7 @@ impl BotRunner {
 
     fn bin(&self) -> CortexResult<PathBuf> {
         chat_runner::resolve_claude(self.cfg.claude_bin.as_deref())
-            .map_err(|s| CortexError::NotAvailable(format!("Claude Code non trovato: {s}.")))
+            .map_err(|s| CortexError::NotAvailable(format!("Claude Code not found: {s}.")))
     }
 
     /// Un giro automatico: processo, lettura, registro, compiti.
@@ -874,9 +868,7 @@ impl BotRunner {
             &self.cfg.env,
             self.cfg.kill_timeout,
         )
-        .map_err(|e| {
-            CortexError::NotAvailable(format!("Avvio di Claude Code non riuscito: {e}"))
-        })?;
+        .map_err(|e| CortexError::NotAvailable(format!("Claude Code failed to start: {e}")))?;
         // In corso solo a processo partito: se l'avvio fallisce il compito si chiude (try_start).
         if let Some(t) = &task_id {
             let _ = self.tasks.transition(t, TaskStatus::Running, None);
@@ -924,7 +916,7 @@ impl BotRunner {
                     me.after_run(&bot, &req, &run_id, started, outcome, calls);
                 }
             })
-            .map_err(|e| CortexError::io("thread del bot", &e))?;
+            .map_err(|e| CortexError::io("bot thread", &e))?;
         Ok(())
     }
 
@@ -940,16 +932,16 @@ impl BotRunner {
         let ended = self.now();
         let ok = out.ok();
         let text = format!(
-            "# {name} · {label}\n\n- Giro: `{run_id}`\n- Inizio: {start}\n- Fine: {end}\n- Esito: {esito}\n- Strumenti `cortex_*`: {calls}\n\n## Richiesta\n\n{prompt}\n\n## Risposta\n\n{answer}\n{errors}",
+            "# {name} · {label}\n\n- Run: `{run_id}`\n- Start: {start}\n- End: {end}\n- Outcome: {outcome}\n- `cortex_*` tools: {calls}\n\n## Request\n\n{prompt}\n\n## Answer\n\n{answer}\n{errors}",
             name = bot.name,
             label = req.trigger.label(),
             start = started.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S"),
             end = ended.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S"),
-            esito = out.describe(),
-            calls = if calls.is_empty() { "nessuno".into() } else { calls.join(", ") },
+            outcome = out.describe(),
+            calls = if calls.is_empty() { "none".into() } else { calls.join(", ") },
             prompt = req.prompt.trim(),
-            answer = if out.text.trim().is_empty() { "*(nessun testo)*".to_string() } else { out.text.trim().to_string() },
-            errors = if out.errors.is_empty() { String::new() } else { format!("\n## Errori\n\n```\n{}\n```\n", out.errors.join("\n")) },
+            answer = if out.text.trim().is_empty() { "*(no text)*".to_string() } else { out.text.trim().to_string() },
+            errors = if out.errors.is_empty() { String::new() } else { format!("\n## Errors\n\n```\n{}\n```\n", out.errors.join("\n")) },
         );
         let _ = self
             .store
@@ -1006,7 +998,7 @@ impl BotRunner {
                 .map(|b| b.name)
                 .unwrap_or_default();
         let prompt = format!(
-            "Il compito «{}» (id {}) che avevi passato a «{}» è finito: {:?}.\n\nEsito:\n{}",
+            "The task “{}” (id {}) you had handed to “{}” is finished: {:?}.\n\nOutcome:\n{}",
             t.title,
             t.id,
             to_name,
@@ -1026,17 +1018,17 @@ impl BotRunner {
     pub fn task_created(&self, t: &Task) {
         let Some(to) = t.to.id.clone() else { return };
         let from = match t.from.kind {
-            PartyKind::User => "da te".to_string(),
+            PartyKind::User => "from the user".to_string(),
             PartyKind::Bot => t
                 .from
                 .id
                 .as_deref()
                 .and_then(|id| self.store.get(id).ok())
-                .map(|b| format!("da «{}»", b.name))
+                .map(|b| format!("from “{}”", b.name))
                 .unwrap_or_default(),
         };
         let prompt = format!(
-            "Hai ricevuto un compito {from}: «{}» (id {}).\n\n{}\n\nQuando hai finito chiudilo con `cortex_task_reply`.",
+            "You received a task {from}: “{}” (id {}).\n\n{}\n\nWhen you are done close it with `cortex_task_reply`.",
             t.title, t.id, t.body
         );
         let req = RunRequest {
@@ -1060,7 +1052,7 @@ impl BotRunner {
         Arc::new(
             move |req: &TurnPlanRequest| -> Result<TurnPlan, Vec<String>> {
                 let Some(me) = weak.upgrade() else {
-                    return Err(vec!["I bot non sono pronti.".into()]);
+                    return Err(vec!["The bots are not ready.".into()]);
                 };
                 me.plan_chat(req).map_err(|e| vec![e.message().to_string()])
             },
@@ -1071,13 +1063,13 @@ impl BotRunner {
         let bot = self.store.get(&req.owner_id)?;
         if bot.archived {
             return Err(CortexError::Conflict(format!(
-                "«{}» è archiviato: ripristinalo per scrivergli.",
+                "“{}” is archived: restore it to write to it.",
                 bot.name
             )));
         }
         if !bot.triggers.chat {
             return Err(CortexError::Conflict(format!(
-                "«{}» non risponde in chat (trigger «chat» spento nelle impostazioni).",
+                "“{}” does not answer in chat (the “chat” trigger is off in its settings).",
                 bot.name
             )));
         }
@@ -1085,7 +1077,7 @@ impl BotRunner {
         if !cap.runs {
             return Err(CortexError::NotAvailable(
                 cap.note
-                    .unwrap_or_else(|| "Piattaforma da verificare.".into()),
+                    .unwrap_or_else(|| "Platform still to verify.".into()),
             ));
         }
         let run_id = crate::chat::model::new_id();
@@ -1093,7 +1085,7 @@ impl BotRunner {
             let mut inner = self.inner();
             if inner.active.contains_key(&up(&bot.id)) {
                 return Err(CortexError::Conflict(format!(
-                    "«{}» sta già lavorando: riprova quando ha finito.",
+                    "“{}” is already working: try again when it has finished.",
                     bot.name
                 )));
             }
@@ -1174,12 +1166,12 @@ impl Drop for ChatTurnGuard {
             return;
         };
         let text = format!(
-            "# {} · chat\n\n- Giro: `{}`\n- Chat: `chats/{}.json`\n- Inizio: {}\n- Strumenti `cortex_*`: {}\n\n## Messaggio\n\n{}\n\nLa risposta è nella chat.\n",
+            "# {} · chat\n\n- Run: `{}`\n- Chat: `chats/{}.json`\n- Start: {}\n- `cortex_*` tools: {}\n\n## Message\n\n{}\n\nThe answer is in the chat.\n",
             self.bot_name,
             self.run_id,
             self.chat_id,
             self.started.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S"),
-            if calls.is_empty() { "nessuno".into() } else { calls.join(", ") },
+            if calls.is_empty() { "none".into() } else { calls.join(", ") },
             self.prompt.trim()
         );
         let _ = r
@@ -1210,17 +1202,17 @@ impl TurnOutcome {
 
     pub fn describe(&self) -> String {
         if self.timed_out {
-            "fermato: troppo lungo".into()
+            "stopped: too long".into()
         } else if self.stopped {
-            "fermato".into()
+            "stopped".into()
         } else if self.ok() {
-            "completato".into()
+            "completed".into()
         } else if let Some(c) = self.exit_code {
-            format!("errore (uscita {c})")
+            format!("error (exit {c})")
         } else if let Some(s) = self.signal {
-            format!("terminato dal segnale {s}")
+            format!("terminated by signal {s}")
         } else {
-            "errore".into()
+            "error".into()
         }
     }
 }

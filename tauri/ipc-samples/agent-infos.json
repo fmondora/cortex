@@ -22,7 +22,7 @@
     ],
     "detection": {
       "state": "unavailable",
-      "reason": "non trovato nel PATH"
+      "reason": "not found in PATH"
     }
   },
   {

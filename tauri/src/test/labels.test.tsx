@@ -1,8 +1,8 @@
-// T9 §3: uniformità dell'interfaccia. Il glossario (`ui/labels.ts`) ha nomi unici in sentence case e
-// un ordine unico dei tab; nel DOM vero, per progetto, bot e pagine della barra 1, ogni voce di
-// navigazione (barra 1, barra 2, tab, briciole, `h1`, `aria-label` di quelle regioni) viene dal
-// glossario o è un dato (nome, titolo), e nessun livello ripete il padre (`ui/navCheck.ts`, lo stesso
-// controllo che fa lo smoke T9 nella finestra di prova).
+// T9 §3: a uniform interface. The glossary (`ui/labels.ts`) has unique names in sentence case and one
+// tab order; in the real DOM, for project, bot and rail pages, every navigation item (rail, sidebar,
+// tabs, breadcrumbs, `h1`, `aria-label` of those regions) comes from the glossary or is data (name,
+// title), and no level repeats its parent (`ui/navCheck.ts`, the same check the T9 smoke does in the
+// test window). T13a: and nothing on screen is Italian except the data (`ui/italian.ts`).
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,7 +16,9 @@ import { useChats } from '../state/chats'
 import { useFiles } from '../state/files'
 import { useWork, type Pane } from '../state/work'
 import { BOT_PANE_TABS, chatTitle, fromGlossary, GLOSSARY, L, PROJECT_PANE_TABS, SIDEBAR_TABS, TAB_ORDER, TEMPLATES } from '../ui/labels'
+import { italianStrings, looksItalian } from '../ui/italian'
 import { navLevels, ownText, repeatedLabels } from '../ui/navCheck'
+import { fixtureData } from './fixtureData'
 import { conversation, fakeBackend, makeBoot, makeBot, msg, resetStore, sessionView, THREE } from './helpers'
 
 const P = THREE[0].id
@@ -46,7 +48,7 @@ function navStrings(): { where: string; text: string }[] {
     for (const e of side.querySelectorAll('h2, h3, [role=tab], [data-nav]')) add(`barra 2 · ${e.tagName.toLowerCase()}`, ownText(e))
   }
   const main = document.querySelector('main')!
-  for (const e of main.querySelectorAll('[role=tablist][aria-label="Riquadro del progetto"], [role=tablist][aria-label="Riquadro del bot"]')) {
+  for (const e of main.querySelectorAll(`[role=tablist][aria-label="${L.projectPane}"], [role=tablist][aria-label="${L.botPane}"]`)) {
     add('riquadro · aria-label', e.getAttribute('aria-label'))
     for (const t of e.querySelectorAll('[role=tab]')) add('riquadro · tab', t.textContent)
   }
@@ -56,12 +58,16 @@ function navStrings(): { where: string; text: string }[] {
   return out
 }
 
-/** Nessuna voce fuori glossario e nessun livello che ripete il padre. */
+/** No item outside the glossary, no level repeating its parent, no Italian outside the data. */
 function expectUniform(data: string[], label: string) {
-  const outside = navStrings().filter((s) => !fromGlossary(s.text, data))
-  expect(outside, `${label}: voci fuori glossario`).toEqual([])
-  expect(repeatedLabels(document), `${label}: ripetizioni`).toEqual([])
+  const outside = navStrings().filter((s) => !fromGlossary(s.text, data) || (looksItalian(s.text) && !data.includes(s.text)))
+  expect(outside, `${label}: items outside the glossary`).toEqual([])
+  expect(repeatedLabels(document), `${label}: repetitions`).toEqual([])
+  expect(italianStrings(document.body, [...data, ...FIXTURE_TEXT]), `${label}: Italian on screen`).toEqual([])
 }
+
+/** The Italian data the tests show (agent descriptions, file names…): see `fixtureData.ts`. */
+const FIXTURE_TEXT = fixtureData()
 
 const flush = () => act(async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
@@ -75,26 +81,26 @@ describe('glossario', () => {
     expect(new Set(values).size).toBe(values.length)
     const proper = new Set(['AI', 'MCP', 'SOUL', 'MEMORY', 'TeamSystem', 'Cortex', 'Finder'])
     for (const v of values) {
-      expect(v.charAt(0), v).toBe(v.charAt(0).toLocaleUpperCase('it'))
-      for (const w of v.split(/[\s'·(),]+/).slice(1)) if (w && !proper.has(w)) expect(w, `«${v}»: «${w}» in maiuscolo`).toBe(w.toLocaleLowerCase('it'))
+      expect(v.charAt(0), v).toBe(v.charAt(0).toLocaleUpperCase('en'))
+      for (const w of v.split(/[\s'·(),]+/).slice(1)) if (w && !proper.has(w)) expect(w, `«${v}»: «${w}» in maiuscolo`).toBe(w.toLocaleLowerCase('en'))
       expect(v).not.toMatch(/^[A-ZÀ-Ý\s]{4,}$/)
     }
-    expect(values).not.toContain('Impostazioni bot')
-    expect(values).not.toContain('In esecuzione')
-    expect(values.some((v) => /conversazion/i.test(v))).toBe(false)
-    expect(L.settings).toBe('Impostazioni')
-    expect(L.running).toBe('In corso')
-    expect(L.runningNow).toBe('In esecuzione ora')
-    expect(GLOSSARY.has('Tutti i bot')).toBe(true)
+    expect(values).not.toContain('Bot settings')
+    expect(values.some((v) => typeof v === 'string' && /conversation/i.test(v))).toBe(false)
+    for (const v of values) if (typeof v === 'string') expect(looksItalian(v), v).toBeNull()
+    expect(L.settings).toBe('Settings')
+    expect(L.running).toBe('Running')
+    expect(L.runningNow).toBe('Running now')
+    expect(GLOSSARY.has('All bots')).toBe(true)
   })
 
   it('un ordine unico dei tab: Chat · Terminale · File · Agenti', () => {
     expect(TAB_ORDER).toEqual(['chat', 'terminal', 'files', 'agents'])
-    expect(PROJECT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Terminale', 'File', 'Agenti'])
+    expect(PROJECT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Terminal', 'Files', 'Agents'])
     // Il bot salta Terminale; nel riquadro aggiunge Impostazioni in coda.
-    expect(BOT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'File', 'Agenti', 'Impostazioni'])
+    expect(BOT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Files', 'Agents', 'Settings'])
     // La barra 2 (progetto e bot) salta Terminale, che sta solo nel riquadro.
-    expect(SIDEBAR_TABS.map((t) => t.label)).toEqual(['Chat', 'File', 'Agenti'])
+    expect(SIDEBAR_TABS.map((t) => t.label)).toEqual(['Chat', 'Files', 'Agents'])
     const order = (xs: Pane[]) => xs.filter((x) => TAB_ORDER.includes(x)).map((x) => TAB_ORDER.indexOf(x))
     for (const tabs of [PROJECT_PANE_TABS, BOT_PANE_TABS, SIDEBAR_TABS]) {
       const idx = order(tabs.map((t) => t.value))
@@ -103,32 +109,32 @@ describe('glossario', () => {
   })
 
   it('le etichette composte hanno il loro modello; il titolo predefinito su disco si mostra «Nuova chat»', () => {
-    expect(fromGlossary('Tutti i bot (49)')).toBe(true)
-    expect(fromGlossary('Attenzioni: 3, 1 urgente')).toBe(true)
-    expect(fromGlossary('In corso: niente')).toBe(true)
-    expect(fromGlossary('Il sistema agentico di alfa')).toBe(true)
-    expect(fromGlossary('Impostazioni bot')).toBe(false)
-    expect(fromGlossary('In esecuzione')).toBe(false)
-    expect(fromGlossary('Mappa del sistema')).toBe(false)
+    expect(fromGlossary('All bots (49)')).toBe(true)
+    expect(fromGlossary('Attention: 3, 1 urgent')).toBe(true)
+    expect(fromGlossary('Running: nothing')).toBe(true)
+    expect(fromGlossary('The agentic system of alfa')).toBe(true)
+    expect(fromGlossary('Bot settings')).toBe(false)
+    expect(fromGlossary('Tutti i bot (49)')).toBe(false)
+    expect(fromGlossary('System map')).toBe(false)
     expect(fromGlossary('alfa', ['alfa'])).toBe(true)
     expect(TEMPLATES.length).toBeGreaterThan(0)
-    expect(chatTitle('Nuova conversazione')).toBe('Nuova chat')
-    expect(chatTitle('')).toBe('Nuova chat')
+    expect(chatTitle('Nuova conversazione')).toBe('New chat')
+    expect(chatTitle('')).toBe('New chat')
     expect(chatTitle('Come funziona il parser?')).toBe('Come funziona il parser?')
   })
 
   it('il controllo trova Chat › Chat, File › File, Agenti › Agenti e la briciola uguale al titolo', () => {
     const page = (inner: string) => {
-      document.body.innerHTML = `<aside aria-label="Navigazione"><button aria-current="page" data-label="alfa"></button></aside>
-        <div data-testid="sidebar2" data-open="true"><h2>alfa</h2><div role="tablist"><button role="tab" aria-selected="true">Chat</button><button role="tab" aria-selected="false">File</button></div></div>
+      document.body.innerHTML = `<aside aria-label="Navigation"><button aria-current="page" data-label="alfa"></button></aside>
+        <div data-testid="sidebar2" data-open="true"><h2>alfa</h2><div role="tablist"><button role="tab" aria-selected="true">Chat</button><button role="tab" aria-selected="false">Files</button></div></div>
         <main>${inner}</main>`
       return repeatedLabels(document)
     }
-    const tabs = (sel: string) => `<div role="tablist" aria-label="Riquadro del progetto">${['Chat', 'Terminale', 'File', 'Agenti'].map((t) => `<button role="tab" aria-selected="${t === sel}">${t}</button>`).join('')}</div>`
-    expect(page(`${tabs('Chat')}<h1>Chat</h1>`)).toContain('«Chat» ripete il tab «Chat»')
-    expect(page(`${tabs('File')}<nav aria-label="Percorso"><button data-crumb>alfa</button></nav><h1>File</h1>`)).toContain('tab e titolo identici: «File»')
-    expect(page(`${tabs('Agenti')}<nav aria-label="Percorso"><span data-crumb>Agenti</span></nav><h1>Il sistema agentico di alfa</h1>`)).toContain('«Agenti» ripete il tab «Agenti»')
-    expect(page(`${tabs('Agenti')}<nav aria-label="Percorso"><span data-crumb>Marketplace</span></nav><h1>Marketplace</h1>`)).toContain('«Marketplace» ripete «Marketplace»')
+    const tabs = (sel: string) => `<div role="tablist" aria-label="Project pane">${['Chat', 'Terminal', 'Files', 'Agents'].map((t) => `<button role="tab" aria-selected="${t === sel}">${t}</button>`).join('')}</div>`
+    expect(page(`${tabs('Chat')}<h1>Chat</h1>`)).toContain('«Chat» repeats the tab «Chat»')
+    expect(page(`${tabs('Files')}<nav aria-label="Path"><button data-crumb>alfa</button></nav><h1>Files</h1>`)).toContain('tab and title are the same: «Files»')
+    expect(page(`${tabs('Agents')}<nav aria-label="Path"><span data-crumb>Agents</span></nav><h1>The agentic system of alfa</h1>`)).toContain('«Agents» repeats the tab «Agents»')
+    expect(page(`${tabs('Agents')}<nav aria-label="Path"><span data-crumb>Marketplace</span></nav><h1>Marketplace</h1>`)).toContain('«Marketplace» repeats «Marketplace»')
     expect(page(`${tabs('Chat')}<h1>Come funziona il parser?</h1>`)).toEqual([])
     expect(navLevels(document)).toMatchObject({ thing: ['alfa', 'alfa'], section: ['Chat', 'Chat'], title: 'Come funziona il parser?' })
     document.body.innerHTML = ''
@@ -154,13 +160,13 @@ describe('interfaccia: nessuna voce fuori glossario, nessun livello che ripete i
 
     // Barra 2: stesso ordine del riquadro, senza Terminale; si apre su Chat.
     const side = () => within(screen.getByTestId('sidebar2'))
-    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'File', 'Agenti'])
+    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Files', 'Agents'])
     expect(side().getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
-    const pane = () => within(screen.getByRole('tablist', { name: 'Riquadro del progetto' }))
-    expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Terminale', 'File', 'Agenti'])
+    const pane = () => within(screen.getByRole('tablist', { name: 'Project pane' }))
+    expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Terminal', 'Files', 'Agents'])
 
     // Chat senza chat aperta: il titolo è lo stato vuoto, non «Chat».
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Nessuna chat, ancora')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('No chats yet')
     expect(screen.queryByRole('heading', { level: 1, name: 'Chat' })).toBeNull()
     expectUniform(data, 'chat vuota')
     act(() => useApp.getState().select({ kind: 'project', id: P }))
@@ -169,19 +175,19 @@ describe('interfaccia: nessuna voce fuori glossario, nessun livello che ripete i
     // Una chat col titolo predefinito su disco: «Nuova chat», in barra 2 e nel titolo.
     await act(() => useChats.getState().openChat(P, 'C1'))
     await flush()
-    expect(screen.getByTestId('chat-title')).toHaveTextContent(/^Nuova chat$/)
+    expect(screen.getByTestId('chat-title')).toHaveTextContent(/^New chat$/)
     expect(side().queryByText('Nuova conversazione')).toBeNull()
-    expect(navLevels(document)).toMatchObject({ section: ['Chat', 'Chat'], title: 'Nuova chat' })
+    expect(navLevels(document)).toMatchObject({ section: ['Chat', 'Chat'], title: 'New chat' })
     expectUniform(data, 'chat nuova')
     await act(() => useChats.getState().openChat(P, 'C2'))
     await flush()
     expectUniform(data, 'chat con titolo')
 
     // File: niente «File» come titolo né come briciola, le briciole partono dalla cartella.
-    fireEvent.click(side().getByRole('tab', { name: 'File' }))
+    fireEvent.click(side().getByRole('tab', { name: 'Files' }))
     act(() => useWork.getState().setPane(P, 'files'))
     await flush()
-    expect(within(screen.getByRole('main')).queryByRole('heading', { level: 1, name: 'File' })).toBeNull()
+    expect(within(screen.getByRole('main')).queryByRole('heading', { level: 1, name: 'Files' })).toBeNull()
     expect(navLevels(document).crumbs).toEqual(['alfa'])
     expectUniform(data, 'file')
     act(() => useFiles.getState().browse(P, 'note'))
@@ -190,19 +196,19 @@ describe('interfaccia: nessuna voce fuori glossario, nessun livello che ripete i
     expectUniform(data, 'file › note')
 
     // Agenti: la Mappa senza briciole; sotto, solo «Mappa» per tornare, mai «Agenti».
-    fireEvent.click(side().getByRole('tab', { name: 'Agenti' }))
-    expect(side().getByTestId('open-agentic-map')).toHaveTextContent(/^Mappa/)
+    fireEvent.click(side().getByRole('tab', { name: 'Agents' }))
+    expect(side().getByTestId('open-agentic-map')).toHaveTextContent(/^Map/)
     act(() => useWork.getState().setPane(P, 'agents'))
     await screen.findByTestId('agentic-map')
-    expect(navLevels(document)).toMatchObject({ section: ['Agenti', 'Agenti'], crumbs: [], title: 'Il sistema agentico di alfa' })
+    expect(navLevels(document)).toMatchObject({ section: ['Agents', 'Agents'], crumbs: [], title: 'The agentic system of alfa' })
     expectUniform(data, 'mappa')
     act(() => useAgentic.getState().go(P, { type: 'agent', path: REV }))
     await screen.findByTestId('agent-detail')
-    expect(navLevels(document).crumbs).toEqual(['Mappa'])
-    expectUniform(data, 'agente')
+    expect(navLevels(document).crumbs).toEqual(['Map'])
+    expectUniform(data, 'agent')
     act(() => useAgentic.getState().go(P, { type: 'market' }))
     await screen.findByTestId('marketplace')
-    expect(navLevels(document)).toMatchObject({ crumbs: ['Mappa'], title: 'Marketplace' })
+    expect(navLevels(document)).toMatchObject({ crumbs: ['Map'], title: 'Marketplace' })
     expectUniform(data, 'marketplace')
 
     // Nuova sessione: il tab è «Sessione», il titolo «Nuova sessione»; aperta, il titolo della Sessione.
@@ -211,14 +217,14 @@ describe('interfaccia: nessuna voce fuori glossario, nessun livello che ripete i
       useWork.getState().setPane(P, 'session')
     })
     await flush()
-    expect(pane().getByRole('tab', { name: 'Sessione' })).toHaveAttribute('aria-selected', 'true')
-    expect(pane().queryByRole('tab', { name: 'Nuova sessione' })).toBeNull()
-    expect(screen.getByRole('heading', { level: 1, name: 'Nuova sessione' })).toBeInTheDocument()
+    expect(pane().getByRole('tab', { name: 'Session' })).toHaveAttribute('aria-selected', 'true')
+    expect(pane().queryByRole('tab', { name: 'New session' })).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'New session' })).toBeInTheDocument()
     expectUniform(data, 'nuova sessione')
     act(() => useWork.getState().openSession(P, 'S1'))
     await flush()
     expect(navLevels(document).title).toBe('Sessione S1')
-    expectUniform(data, 'sessione')
+    expectUniform(data, 'Session')
   })
 
   it('bot: stessi tab della barra 2, Impostazioni in coda nel riquadro, nessun «Impostazioni bot»', async () => {
@@ -233,20 +239,20 @@ describe('interfaccia: nessuna voce fuori glossario, nessun livello che ripete i
     await flush()
     const data = ['alfa', 'beta', 'gamma mancante', 'Formale']
     const side = () => within(screen.getByTestId('sidebar2'))
-    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'File', 'Agenti'])
-    const pane = () => within(screen.getByRole('tablist', { name: 'Riquadro del bot' }))
-    expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'File', 'Agenti', 'Impostazioni'])
-    expect(screen.queryByText('Impostazioni bot')).toBeNull()
+    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Files', 'Agents'])
+    const pane = () => within(screen.getByRole('tablist', { name: 'Bot pane' }))
+    expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Files', 'Agents', 'Settings'])
+    expect(screen.queryByText('Bot settings')).toBeNull()
     expectUniform(data, 'bot · chat')
-    for (const tab of ['File', 'Agenti'] as const) {
+    for (const tab of ['Files', 'Agents'] as const) {
       fireEvent.click(side().getByRole('tab', { name: tab }))
       fireEvent.click(pane().getByRole('tab', { name: tab }))
       await flush()
       expectUniform(data, `bot · ${tab}`)
     }
-    fireEvent.click(side().getByRole('button', { name: 'Impostazioni' }))
+    fireEvent.click(side().getByRole('button', { name: 'Settings' }))
     await flush()
-    expect(pane().getByRole('tab', { name: 'Impostazioni' })).toHaveAttribute('aria-selected', 'true')
+    expect(pane().getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true')
     expect(navLevels(document).title).toBe('Formale')
     expectUniform(data, 'bot · impostazioni')
   })
@@ -257,15 +263,15 @@ describe('interfaccia: nessuna voce fuori glossario, nessun livello che ripete i
     render(<Shell />)
     await flush()
     const data = ['alfa', 'beta', 'gamma mancante']
-    const rail = within(screen.getByRole('complementary', { name: 'Navigazione' }))
-    expect(rail.getByTestId('all-bots')).toHaveAccessibleName('Tutti i bot (2)')
-    expect(rail.getByTestId('all-bots')).toHaveTextContent('Tutti (2)')
-    expect(rail.getByRole('button', { name: 'In corso: niente' })).toBeInTheDocument()
+    const rail = within(screen.getByRole('complementary', { name: 'Navigation' }))
+    expect(rail.getByTestId('all-bots')).toHaveAccessibleName('All bots (2)')
+    expect(rail.getByTestId('all-bots')).toHaveTextContent('All (2)')
+    expect(rail.getByRole('button', { name: 'Running: nothing' })).toBeInTheDocument()
     for (const kind of ['attention', 'running', 'bots'] as const) {
       act(() => useApp.getState().select({ kind }))
       await flush()
       expectUniform(data, kind)
     }
-    expect(screen.getByRole('heading', { level: 1, name: 'Tutti i bot (2)' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'All bots (2)' })).toBeInTheDocument()
   })
 })

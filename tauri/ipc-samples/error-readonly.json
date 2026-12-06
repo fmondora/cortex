@@ -1,1 +1,1 @@
-{ "kind": "readOnly", "message": "Sola lettura: le impostazioni valgono solo per questa sessione." }
+{ "kind": "readOnly", "message": "Read-only: the settings apply only until Cortex closes." }

@@ -54,11 +54,11 @@ function Row({ item, now }: { item: RunningItem; now: number }) {
       <button
         type="button"
         onClick={() => void stop(item.id)}
-        aria-label={`Ferma ${title}`}
+        aria-label={`Stop ${title}`}
         className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[12px] text-muted transition-colors hover:border-fg/40 hover:text-fg"
       >
         <Square className="size-3" aria-hidden />
-        Ferma
+        Stop
       </button>
     </li>
   )
@@ -79,7 +79,7 @@ export function RunningList({ compact = false, filter, emptyText }: { compact?: 
   const [grouped, setGrouped] = useState(false)
   const running = filter ? all.filter(filter) : all
   const now = useNow(running.length > 0)
-  if (running.length === 0) return compact ? null : <p className="text-[14px] text-muted">{emptyText ?? 'Niente in esecuzione adesso.'}</p>
+  if (running.length === 0) return compact ? null : <p className="text-[14px] text-muted">{emptyText ?? 'Nothing running right now.'}</p>
   const toggle = running.length > 1 && (
     <button
       type="button"
@@ -114,7 +114,7 @@ export function RunningList({ compact = false, filter, emptyText }: { compact?: 
   )
 }
 
-/** T10a: «Agenti vivi: 3 di 6», più i turni di chat in corso. */
+/** T10a: «Live agents: 3 of 6», plus the chat turns in progress. */
 export function LiveAgents() {
   const running = useAttention((s) => s.running)
   const max = useWork((s) => s.terminalSettings.maxLiveAgents ?? DEFAULT_MAX_LIVE_AGENTS)
@@ -123,7 +123,7 @@ export function LiveAgents() {
   return (
     <p className="mb-4 text-[13px] text-muted" data-testid="live-agents">
       {T.liveAgents(agents, max)}
-      {chats > 0 && ` · ${chats === 1 ? '1 turno di chat in corso' : `${chats} turni di chat in corso`}`}
+      {chats > 0 && ` · ${chats === 1 ? '1 chat turn in progress' : `${chats} chat turns in progress`}`}
     </p>
   )
 }
@@ -134,7 +134,7 @@ export function RunningPage() {
   return (
     <div className="mx-auto w-full max-w-[var(--read)] px-10 py-12">
       <h1 className="text-[26px] leading-tight font-semibold tracking-tight">{L.running}</h1>
-      <p className="mt-2 mb-6 text-[14px] text-muted">{n === 0 ? 'Turni di chat, agenti nei terminali e Sessioni che lavorano: qui, con Ferma.' : `${n} ${n === 1 ? 'cosa lavora' : 'cose lavorano'} adesso.`}</p>
+      <p className="mt-2 mb-6 text-[14px] text-muted">{n === 0 ? 'Chat turns, agents in terminals and Sessions at work: here, with Stop.' : `${n} ${n === 1 ? 'thing is' : 'things are'} working right now.`}</p>
       {error && (
         <p role="alert" className="mb-4 rounded-xl border border-line bg-bubble px-4 py-2.5 text-[13px]">
           {error}

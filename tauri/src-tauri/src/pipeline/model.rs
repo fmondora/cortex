@@ -42,9 +42,9 @@ impl Actor {
     /// Come si legge nella linea del tempo: «agente planner», «bot <id>».
     pub fn label(&self) -> String {
         match self {
-            Actor::Agent { agent_id } => format!("agente {agent_id}"),
+            Actor::Agent { agent_id } => format!("agent {agent_id}"),
             Actor::Bot { bot_id } => format!("bot {bot_id}"),
-            Actor::Sub { agent_id, name } => format!("sotto-agente {name} di {agent_id}"),
+            Actor::Sub { agent_id, name } => format!("sub-agent {name} of {agent_id}"),
         }
     }
 
@@ -432,7 +432,7 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
         out.push(issue(
             None,
             format!(
-                "Versione {} del formato: questa Cortex legge fino alla {PIPELINE_VERSION}.",
+                "Format version {}: this Cortex reads up to {PIPELINE_VERSION}.",
                 p.version
             ),
         ));
@@ -441,16 +441,16 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
         out.push(issue(
             None,
             format!(
-                "L'id «{}» non va bene: solo lettere minuscole, cifre e trattini.",
+                "The id “{}” is not valid: only lowercase letters, digits and hyphens.",
                 p.id
             ),
         ));
     }
     if p.name.trim().is_empty() {
-        out.push(issue(None, "Manca il nome della pipeline.".into()));
+        out.push(issue(None, "The pipeline name is missing.".into()));
     }
     if p.nodes.is_empty() {
-        out.push(issue(None, "La pipeline non ha passi.".into()));
+        out.push(issue(None, "The pipeline has no steps.".into()));
     }
     let mut seen = HashSet::new();
     for n in &p.nodes {
@@ -458,13 +458,13 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
         if !valid_node_id(id) {
             out.push(issue(
                 Some(id),
-                format!("L'id «{id}» non va bene: solo lettere, cifre, «-» e «_»."),
+                format!("The id “{id}” is not valid: only letters, digits, “-” and “_”."),
             ));
         }
         if !seen.insert(id.to_string()) {
             out.push(issue(
                 Some(id),
-                format!("Due nodi con lo stesso id «{id}»."),
+                format!("Two nodes with the same id “{id}”."),
             ));
         }
         match n {
@@ -479,13 +479,13 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
                 match (owner, schema) {
                     (None, _) => out.push(issue(
                         Some(id),
-                        format!("Il cancello «{}» non ha un proprietario.", n.name()),
+                        format!("The gate “{}” has no owner.", n.name()),
                     )),
                     (Some(Owner::Agent { .. }), GateSchema::Hitl | GateSchema::Hotl) => {
                         out.push(issue(
                             Some(id),
                             format!(
-                                "Il cancello «{}» è {}: il proprietario è una persona (tu), non un agente.",
+                                "The gate “{}” is {}: the owner is a person (you), not an agent.",
                                 n.name(),
                                 schema.as_str()
                             ),
@@ -496,7 +496,7 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
                     {
                         out.push(issue(
                             Some(id),
-                            format!("Il cancello «{}» ha un proprietario senza nome.", n.name()),
+                            format!("The gate “{}” has an owner without a name.", n.name()),
                         ))
                     }
                     _ => {}
@@ -505,14 +505,14 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
                 if *schema == GateSchema::Command && cmd.is_empty() {
                     out.push(issue(
                         Some(id),
-                        format!("Il cancello COMMAND «{}» non ha un comando.", n.name()),
+                        format!("The COMMAND gate “{}” has no command.", n.name()),
                     ));
                 }
                 if *schema != GateSchema::Command && !cmd.is_empty() {
                     out.push(issue(
                         Some(id),
                         format!(
-                            "Il cancello «{}» ha un comando ma è {}: solo i COMMAND eseguono comandi.",
+                            "The gate “{}” has a command but is {}: only COMMAND gates run commands.",
                             n.name(),
                             schema.as_str()
                         ),
@@ -521,13 +521,13 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
                 if *timeout == Some(0) {
                     out.push(issue(
                         Some(id),
-                        format!("Il timeout del cancello «{}» è zero.", n.name()),
+                        format!("The timeout of the gate “{}” is zero.", n.name()),
                     ));
                 }
                 if timeout.is_some_and(|t| t > MAX_GATE_TIMEOUT_SECS) {
                     out.push(issue(
                         Some(id),
-                        format!("Il timeout del cancello «{}» supera i 7 giorni.", n.name()),
+                        format!("The timeout of the gate “{}” is over 7 days.", n.name()),
                     ));
                 }
             }
@@ -540,20 +540,20 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
             if !ids.contains(end.as_str()) {
                 out.push(issue(
                     Some(end),
-                    format!("Una freccia porta a «{end}», che non è un nodo della pipeline."),
+                    format!("An arrow leads to “{end}”, which is not a node of the pipeline."),
                 ));
             }
         }
         if e.from == e.to {
             out.push(issue(
                 Some(&e.from),
-                format!("«{}» non può consegnare o sfidare sé stesso.", e.from),
+                format!("“{}” cannot hand off to or challenge itself.", e.from),
             ));
         }
         if !edges.insert((e.from.as_str(), e.to.as_str(), e.kind)) {
             out.push(issue(
                 Some(&e.from),
-                format!("Freccia ripetuta: {} → {}.", e.from, e.to),
+                format!("Repeated arrow: {} → {}.", e.from, e.to),
             ));
         }
         if e.kind == EdgeKind::Challenge {
@@ -564,7 +564,7 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
                 out.push(issue(
                     Some(&e.from),
                     format!(
-                        "La sfida {} → {} tocca un cancello: si sfidano solo i passi.",
+                        "The challenge {} → {} touches a gate: only steps are challenged.",
                         e.from, e.to
                     ),
                 ));
@@ -574,7 +574,7 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
     if let Some(cycle) = handoff_cycle(p) {
         out.push(issue(
             Some(&cycle[0]),
-            format!("Le consegne fanno un giro: {}.", cycle.join(" → ")),
+            format!("The handoffs form a cycle: {}.", cycle.join(" → ")),
         ));
     }
     out
@@ -586,13 +586,13 @@ fn validate_actor(id: &str, actor: &Actor, known: &Known, out: &mut Vec<Issue>) 
             if agent_id.trim().is_empty() {
                 out.push(issue(
                     Some(id),
-                    format!("Il passo «{id}» non dice chi lo fa."),
+                    format!("The step “{id}” does not say who does it."),
                 ));
             } else if let Some(list) = &known.agents {
                 if !list.iter().any(|a| a == agent_id) {
                     out.push(issue(
                         Some(id),
-                        format!("L'agente «{agent_id}» non c'è in questa cartella."),
+                        format!("The agent “{agent_id}” is not in this folder."),
                     ));
                 }
             }
@@ -600,7 +600,7 @@ fn validate_actor(id: &str, actor: &Actor, known: &Known, out: &mut Vec<Issue>) 
                 if name.trim().is_empty() {
                     out.push(issue(
                         Some(id),
-                        format!("Il sotto-agente del passo «{id}» non ha un nome."),
+                        format!("The sub-agent of the step “{id}” has no name."),
                     ));
                 }
             }
@@ -609,13 +609,13 @@ fn validate_actor(id: &str, actor: &Actor, known: &Known, out: &mut Vec<Issue>) 
             if bot_id.trim().is_empty() {
                 out.push(issue(
                     Some(id),
-                    format!("Il passo «{id}» non dice quale bot."),
+                    format!("The step “{id}” does not say which bot."),
                 ));
             } else if let Some(list) = &known.bots {
                 if !list.iter().any(|b| b.eq_ignore_ascii_case(bot_id)) {
                     out.push(issue(
                         Some(id),
-                        format!("Il bot «{bot_id}» non esiste (o è stato eliminato)."),
+                        format!("The bot “{bot_id}” does not exist (or was deleted)."),
                     ));
                 }
             }
@@ -795,10 +795,14 @@ pub fn parse_questions(text: &str) -> QuestionsDoc {
                 let v = v.trim().to_string();
                 used = true;
                 match k.trim().to_lowercase().as_str() {
-                    "blocca" => q.blocks = v,
+                    // The questions.md keys are a file format (kept in Italian when written);
+                    // the English ones are read too.
+                    "blocca" | "blocks" => q.blocks = v,
                     "default" => q.default = v,
-                    "risposta" => q.answer = (!v.is_empty()).then_some(v),
-                    "risposta il" | "risposto il" => q.answered_at = (!v.is_empty()).then_some(v),
+                    "risposta" | "answer" => q.answer = (!v.is_empty()).then_some(v),
+                    "risposta il" | "risposto il" | "answered at" => {
+                        q.answered_at = (!v.is_empty()).then_some(v)
+                    }
                     _ => used = false,
                 }
             }
@@ -852,14 +856,14 @@ pub fn validate_questions(p: &Pipeline, qs: &[Question]) -> Vec<Issue> {
         if q.id.is_empty() || !seen.insert(q.id.clone()) {
             out.push(issue(
                 None,
-                format!("questions.md: id «{}» vuoto o ripetuto.", q.id),
+                format!("questions.md: id “{}” empty or repeated.", q.id),
             ));
         }
         if p.node(&q.blocks).is_none() {
             out.push(issue(
                 None,
                 format!(
-                    "questions.md: la domanda {} blocca «{}», che non è un nodo della pipeline.",
+                    "questions.md: the question {} blocks “{}”, which is not a node of the pipeline.",
                     q.id, q.blocks
                 ),
             ));
@@ -867,7 +871,7 @@ pub fn validate_questions(p: &Pipeline, qs: &[Question]) -> Vec<Issue> {
         if q.default.trim().is_empty() {
             out.push(issue(
                 None,
-                format!("questions.md: la domanda {} non ha un default.", q.id),
+                format!("questions.md: the question {} has no default.", q.id),
             ));
         }
     }

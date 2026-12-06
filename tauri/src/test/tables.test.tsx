@@ -192,10 +192,10 @@ describe('note (CodeMirror)', () => {
     const view = editorOf(docKey(P, 'note/costi.md'))!.view as EditorView
     act(() => view.dispatch({ selection: { anchor: 0 } }))
     expectFixtureTable(editor()!.querySelector('[data-testid="md-table"]') as HTMLElement)
-    fireEvent.click(screen.getByRole('radio', { name: 'Lettura' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Read' }))
     await waitFor(() => expect(editor()?.querySelector('.cm-content')).toHaveAttribute('contenteditable', 'false'))
     expectFixtureTable(editor()!.querySelector('[data-testid="md-table"]') as HTMLElement)
-    fireEvent.click(screen.getByRole('radio', { name: 'Sorgente' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Source' }))
     await waitFor(() => expect(editor()?.querySelector('table')).toBeNull())
     expect(editor()?.textContent).toContain('| gamma |')
     unmount()

@@ -15,7 +15,7 @@
     "ok": false,
     "serverName": null,
     "tools": [],
-    "message": "Nessuna risposta a «initialize» entro 10 s.",
+    "message": "No answer to “initialize” within 10 s.",
     "elapsedMs": 10003.1
   }
 ]

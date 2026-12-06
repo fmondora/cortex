@@ -18,6 +18,7 @@ import { usePipelines } from './state/pipelines'
 import { runAgenticSmoke } from './agentic/smoke'
 import { runPipelineSmoke } from './pipelines/smoke'
 import { runT9Smoke } from './agentic/smokeT9'
+import { runEnglishSmoke } from './shell/smokeEnglish'
 import { Rail } from './shell/Rail'
 import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
 import { Sidebar2 } from './shell/Sidebar2'
@@ -58,7 +59,7 @@ function useSmokeReport() {
     setTimeout(() => {
       const projects = document.querySelectorAll('[data-testid="project-tile"]').length
       const missing = document.querySelectorAll('[data-testid="missing-mark"]').length
-      const rendered = document.querySelector('[aria-label="Navigazione"]') !== null
+      const rendered = document.querySelector(`[aria-label="${L.navigation}"]`) !== null
       void api.smokeReport({ rendered, theme: theme.id, projects, missing })
     }, 0)
   }, [boot, api, theme.id])
@@ -212,7 +213,7 @@ function useChatTerminalSmoke() {
     let chatId = ''
     const turn = (text: string) =>
       new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`turno «${text}» senza fine`)), 20_000)
+        const timer = setTimeout(() => reject(new Error(`turn «${text}» never ended`)), 20_000)
         void useChats
           .getState()
           .send(project.id, chatId, text, () => {
@@ -222,13 +223,13 @@ function useChatTerminalSmoke() {
           .then((ok) => {
             if (!ok) {
               clearTimeout(timer)
-              reject(new Error(`turno «${text}» rifiutato`))
+              reject(new Error(`turn «${text}» refused`))
             }
           })
       })
     void (async () => {
       const id = await useChats.getState().newChat(project.id)
-      if (!id) throw new Error('chat non creata')
+      if (!id) throw new Error('chat not created')
       chatId = id
       await turn('ciao')
       const decoder = new TextDecoder()
@@ -237,7 +238,7 @@ function useChatTerminalSmoke() {
       let hit: () => void = () => undefined
       const until = (pred: (t: string) => boolean) =>
         new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error('il terminale non risponde')), 10_000)
+          const timer = setTimeout(() => reject(new Error('the terminal does not answer')), 10_000)
           wanted = pred
           hit = () => {
             clearTimeout(timer)
@@ -382,12 +383,12 @@ function useBotSmoke() {
       bots.setApi(api)
       await bots.loadCatalog()
       const tester = useBots.getState().templates.find((t) => t.key === 'tester')
-      if (!tester) throw new Error('template tester mancante')
+      if (!tester) throw new Error('tester template missing')
       const v = await bots.create({ ...tester.draft, enabledProjects: [], triggers: { ...tester.draft.triggers, schedules: [] } })
-      if (!v) throw new Error(useBots.getState().error ?? 'bot non creato')
+      if (!v) throw new Error(useBots.getState().error ?? 'bot not created')
       await bots.setEnabled(v.config.id, project.id, true)
       useApp.getState().select({ kind: 'bot', id: v.config.id })
-      await api.runBotNow(v.config.id, 'Fai il giro di prova.')
+      await api.runBotNow(v.config.id, 'Do the test round.')
       const deadline = Date.now() + 20_000
       while (Date.now() < deadline) {
         const b = await api.getBot(v.config.id)
@@ -496,6 +497,18 @@ function useT9Smoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=english (T13a, debug only): no Italian on any screen (see `shell/smokeEnglish.ts`). */
+function useEnglishSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'english' || !api || started.current) return
+    started.current = true
+    void runEnglishSmoke(api, boot.projects.projects)
+  }, [boot, api])
+}
+
 /** Con CORTEX_SMOKE=terminal-theme (T10b, solo debug): palette e segni della shell (vedi `terminal/smoke.ts`). */
 function useTerminalThemeSmoke() {
   const boot = useApp((s) => s.boot)
@@ -535,6 +548,7 @@ export function Shell() {
   useAgenticSmoke()
   usePipelineSmoke()
   useT9Smoke()
+  useEnglishSmoke()
   useTerminalThemeSmoke()
   useRestoreSmoke()
   useFocusReport()

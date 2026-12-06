@@ -1,23 +1,28 @@
-// Il piè discreto: «cartella: <progetto o Sessione> · <modalità> ▾», con il proprietario del lock.
-// Il menu cambia modalità e spazio di lavoro; Modifica sulla cartella principale chiede conferma.
+// The quiet footer: «folder: <project or Session> · <mode> ▾», with the lock owner.
+// The menu changes mode and workspace; Edit on the main folder asks for confirmation.
 
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Lock, SquareTerminal } from 'lucide-react'
 import type { ChatMode, ChatWorkspace, Conversation, LockOwner } from '../ipc/types'
 import { L } from '../ui/labels'
 
-export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Lettura', plan: 'Plan', edit: 'Modifica' }
+export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'Plan', edit: 'Edit' }
 const MODE_HINT: Record<ChatMode, string> = {
-  readOnly: 'Legge e cerca, non scrive.',
-  plan: 'Propone un piano, non scrive.',
-  edit: 'Può modificare i file della cartella.',
+  readOnly: 'Reads and searches, does not write.',
+  plan: 'Proposes a plan, does not write.',
+  edit: 'Can edit the files in the folder.',
+}
+
+/** Lock owner kinds are codes shared with Rust (`chat`, `terminale`, `sessione`): only the rendering is English. */
+export function lockKindLabel(kind: string): string {
+  return kind === 'terminale' ? 'terminal' : kind === 'sessione' ? 'session' : kind
 }
 
 export function folderLabel(conv: Conversation, projectName: string): string {
-  return conv.workspace.sessionID ? `Sessione «${conv.workspace.title ?? 'senza titolo'}»` : projectName
+  return conv.workspace.sessionID ? `Session “${conv.workspace.title ?? 'untitled'}”` : projectName
 }
 
-/** T10a: l'ultimo turno della chat è passato dal terminale (catturato dagli hook). */
+/** T10a: the chat's last turn went through the terminal (captured by the hooks). */
 export function lastTurnInTerminal(conv: Conversation): boolean {
   for (let i = conv.messages.length - 1; i >= 0; i--) {
     const m = conv.messages[i]
@@ -80,9 +85,9 @@ export function ChatFooter({
     <div ref={box} className="relative mx-auto w-full max-w-[var(--read)] px-6 pb-1 text-[12px] text-muted" data-testid="chat-footer">
       {conv.workspaceLost && (
         <p className="mb-1.5 rounded-lg border border-line bg-bubble px-3 py-1.5 text-[12.5px] text-fg">
-          La Sessione di questa chat è stata unita o scartata: l'invio è bloccato.{' '}
+          This chat's Session was merged or discarded: sending is blocked.{' '}
           <button type="button" className="underline underline-offset-2" onClick={() => onWorkspace({})}>
-            Passa alla cartella principale
+            Switch to the main folder
           </button>
         </p>
       )}
@@ -99,13 +104,13 @@ export function ChatFooter({
         className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover hover:text-fg disabled:opacity-60"
       >
         <span>
-          cartella: <span className="text-fg">{folderLabel(conv, projectName)}</span> · {MODE_LABEL[conv.mode]}
+          folder: <span className="text-fg">{folderLabel(conv, projectName)}</span> · {MODE_LABEL[conv.mode]}
         </span>
         <ChevronDown className="size-3" aria-hidden />
       </button>
       {lastTurnInTerminal(conv) && (
-        <span className="ml-1" data-testid="last-turn-terminal" title="I permessi del terminale erano quelli interattivi di Claude, non le regole di Cortex.">
-          · ultimo turno: terminale
+        <span className="ml-1" data-testid="last-turn-terminal" title="The terminal permissions were Claude's interactive ones, not Cortex's rules.">
+          · last turn: terminal
         </span>
       )}
       {onContinueInTerminal && (
@@ -123,12 +128,12 @@ export function ChatFooter({
       {lockedBy && (
         <span className="ml-1 inline-flex items-center gap-1" data-testid="lock-owner">
           <Lock className="size-3" aria-hidden />
-          sola lettura: la cartella è occupata dalla {lockedBy.kind} «{lockedBy.title}»
+          read-only: the folder is busy with the {lockKindLabel(lockedBy.kind)} “{lockedBy.title}”
         </span>
       )}
       {open && (
         <div role="menu" className="absolute bottom-7 left-6 z-20 w-[300px] rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
-          <p className="px-2 pt-1 pb-0.5 text-[12.5px] font-semibold text-muted">Modalità</p>
+          <p className="px-2 pt-1 pb-0.5 text-[12.5px] font-semibold text-muted">Mode</p>
           {(['readOnly', 'plan', 'edit'] as ChatMode[]).map((m) => (
             <button key={m} type="button" role="menuitemradio" aria-checked={conv.mode === m} onClick={() => void pick(m)} className="flex w-full flex-col items-start rounded-lg px-2 py-1 text-left hover:bg-hover">
               <span className={conv.mode === m ? 'font-medium' : ''}>{MODE_LABEL[m]}</span>
@@ -137,7 +142,7 @@ export function ChatFooter({
           ))}
           {confirming && (
             <div className="m-1 rounded-lg border border-line bg-bubble px-2.5 py-2 text-[12.5px]">
-              Claude potrà scrivere nella cartella principale del progetto, non in un worktree.
+              Claude will be able to write in the project's main folder, not in a worktree.
               <div className="mt-1.5 flex gap-2">
                 <button
                   type="button"
@@ -146,15 +151,15 @@ export function ChatFooter({
                     void onMode('edit', true).then(() => setOpen(false))
                   }}
                 >
-                  Conferma
+                  Confirm
                 </button>
                 <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={() => setConfirming(false)}>
-                  Annulla
+                  {L.cancel}
                 </button>
               </div>
             </div>
           )}
-          <p className="px-2 pt-2 pb-0.5 text-[12.5px] font-semibold text-muted">Cartella</p>
+          <p className="px-2 pt-2 pb-0.5 text-[12.5px] font-semibold text-muted">Folder</p>
           {workspaces.map((ws) => (
             <button
               key={ws.sessionID ?? 'main'}
@@ -167,7 +172,7 @@ export function ChatFooter({
               }}
               className="flex w-full rounded-lg px-2 py-1 text-left hover:bg-hover"
             >
-              <span className={sameWs(ws, conv.workspace) ? 'font-medium' : ''}>{ws.sessionID ? `Sessione «${ws.title ?? ''}»` : `${projectName} (principale)`}</span>
+              <span className={sameWs(ws, conv.workspace) ? 'font-medium' : ''}>{ws.sessionID ? `Session “${ws.title ?? ''}”` : `${projectName} (main)`}</span>
             </button>
           ))}
         </div>

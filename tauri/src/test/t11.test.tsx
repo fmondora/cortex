@@ -74,7 +74,7 @@ function term(id: string, projectID: string, extra: Partial<TerminalInfo['termin
   return {
     terminal: { id, projectID, title: 'Shell', program: 'shell', workspace: {}, claudeSessionUsed: false, createdAt: '2026-12-05T09:00:00Z', lastActivity: '2026-12-05T09:05:00Z', ...extra },
     status,
-    label: 'in esecuzione',
+    label: 'running',
     workingPath: '/tmp/cortex-test/alfa',
   }
 }
@@ -158,8 +158,8 @@ describe('criterio 3: ogni progetto ha il suo posto', () => {
     const state: AppStateFile = { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { sidebarTab: 'files' } } }
     const be = start({ state })
     expect(useResume.getState().sidebarTab[A]).toBe('files')
-    expect(screen.getByTestId('sidebar2').querySelector('[role="tab"][aria-selected="true"]')).toHaveTextContent('File')
-    fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agenti' }))
+    expect(screen.getByTestId('sidebar2').querySelector('[role="tab"][aria-selected="true"]')).toHaveTextContent('Files')
+    fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agents' }))
     await savedState(be, (s) => s.projects[A]?.sidebarTab === 'agents')
   })
 })
@@ -182,7 +182,7 @@ describe('criterio 4: le ricadute', () => {
     expect(await screen.findByTestId('restore-notice')).toHaveTextContent(missingFileNotice('sparito.md'))
     expect(useWork.getState().pane[A]).toBe('files')
     expect(useFiles.getState().open[A]).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: "Chiudi l'avviso" }))
+    fireEvent.click(screen.getByRole('button', { name: L.closeNotice }))
     expect(screen.queryByTestId('restore-notice')).toBeNull()
   })
 
@@ -310,7 +310,7 @@ describe('criterio 7: cartella dati temporanea', () => {
   it('Impostazioni › Dati: percorso, «Mostra nel Finder» e riga gialla', async () => {
     const be = start({ boot: { tempDataDir: true, dataDir: tmp } })
     render(<Settings />)
-    fireEvent.click(await screen.findByRole('tab', { name: 'Dati' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Data' }))
     expect(await screen.findByTestId('temp-data-row')).toHaveTextContent('/tmp/cortex-prova')
     fireEvent.click(screen.getByRole('button', { name: L.showInFinder }))
     await waitFor(() => expect(be.api.revealDataDir).toHaveBeenCalled())

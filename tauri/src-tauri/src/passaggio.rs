@@ -109,19 +109,19 @@ pub fn disable_writing(
     let info = gate.info();
     if info.isolated {
         return Err(CortexError::NotAvailable(
-            "La cartella è isolata (CORTEX_DATA_DIR): qui si scrive sempre, l'interruttore vale solo per i dati reali.".into(),
+            "The folder is isolated (CORTEX_DATA_DIR): writing is always on here, the switch applies only to the real data.".into(),
         ));
     }
     match source {
         Some(WriteSource::Passaggio) => {}
         Some(WriteSource::Env) => {
             return Err(CortexError::NotAvailable(
-                "La scrittura è accesa da CORTEX_WRITE_REAL_DATA=1: si spegne riaprendo l'app senza la variabile.".into(),
+                "Writing is on because of CORTEX_WRITE_REAL_DATA=1: reopen the app without the variable to turn it off.".into(),
             ))
         }
         None => {
             return Err(CortexError::NotAvailable(
-                "La scrittura sui dati reali è già spenta.".into(),
+                "Writing to the real data is already off.".into(),
             ))
         }
     }
@@ -139,7 +139,7 @@ pub fn disable_writing(
 pub fn disable_marker(dir: &Path) -> crate::error::CortexResult<WriteMarker> {
     let mut m = read_marker(dir).ok_or_else(|| {
         crate::error::CortexError::NotAvailable(
-            "Nessun passaggio registrato: la scrittura sui dati reali non è accesa dal marcatore."
+            "No switch-over recorded: writing to the real data is not turned on by the marker."
                 .into(),
         )
     })?;

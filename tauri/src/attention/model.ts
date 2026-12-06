@@ -1,6 +1,6 @@
-// Attenzioni e «In esecuzione ora»: funzioni pure (raggruppamento, conteggi, etichette), testate.
-// Il badge conta solo quelle che **disturbano**: aperte, non informative e non `quiet` (T5: i bot
-// su «solo urgenti» o «riepilogo» le mettono fra quelle che non disturbano).
+// Attention and «Running now»: pure functions (grouping, counts, labels), tested.
+// The badge counts only the ones that **disturb**: open, not informational and not `quiet` (T5: bots
+// on «urgent only» or «digest» put them among the ones that do not disturb).
 
 import type { Attention, AttentionAction, AttentionKind, RunningItem, Starter } from '../ipc/types'
 import { L, P, T } from '../ui/labels'
@@ -9,24 +9,24 @@ export type GroupBy = 'project' | 'bot'
 export type AttentionGroup = { key: string; label: string; items: Attention[]; urgent: number }
 export type Named = { id: string; name: string }
 
-/** Aperta e non informativa: conta nel badge e sta nella lista principale. */
+/** Open and not informational: counts in the badge and sits in the main list. */
 export const disturbs = (a: Attention) => !a.resolvedAt && a.kind !== 'info' && !a.quiet
-/** Aperta ma silenziosa: in fondo, «Non disturbano». */
+/** Open but quiet: at the bottom, «Not disturbing». */
 export const isQuiet = (a: Attention) => !a.resolvedAt && !disturbs(a)
 
 export const badgeCount = (list: Attention[]) => list.filter(disturbs).length
 
-/** «4, 1 urgente» / «3, 2 urgenti» / «2». */
+/** «4, 1 urgent» / «3, 2 urgent» / «2». */
 export function countText(n: number, urgent: number): string {
-  return `${n}${urgent ? `, ${urgent} urgent${urgent === 1 ? 'e' : 'i'}` : ''}`
+  return `${n}${urgent ? `, ${urgent} urgent` : ''}`
 }
 
-/** La riga di riepilogo di un gruppo: «cortex: 4, 1 urgente». */
+/** A group's summary line: «cortex: 4, 1 urgent». */
 export const summaryLine = (g: AttentionGroup) => `${g.label}: ${countText(g.items.length, g.urgent)}`
 
 const byUrgencyThenRecent = (a: Attention, b: Attention) => Number(b.urgent) - Number(a.urgent) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
 
-/** Raggruppa per progetto o per bot: dentro, urgenti prima e poi le più recenti; i gruppi con più urgenti in cima. */
+/** Groups by project or by bot: inside, urgent first and then the most recent; groups with more urgent ones on top. */
 export function groupAttentions(items: Attention[], by: GroupBy, projects: Named[] = [], bots: Named[] = []): AttentionGroup[] {
   const m = new Map<string, Attention[]>()
   for (const a of items) {
@@ -38,7 +38,7 @@ export function groupAttentions(items: Attention[], by: GroupBy, projects: Named
   return [...m.entries()]
     .map(([key, list]) => ({
       key,
-      label: key === '_' ? (by === 'bot' ? 'Senza bot' : 'Nessun progetto') : ((by === 'bot' ? named(bots, key) : named(projects, key)) ?? key.toLowerCase()),
+      label: key === '_' ? (by === 'bot' ? 'No bot' : 'No project') : ((by === 'bot' ? named(bots, key) : named(projects, key)) ?? key.toLowerCase()),
       items: [...list].sort(byUrgencyThenRecent),
       urgent: list.filter((a) => a.urgent).length,
     }))
@@ -46,37 +46,37 @@ export function groupAttentions(items: Attention[], by: GroupBy, projects: Named
 }
 
 const KIND_WORD: Record<AttentionKind, [string, string]> = {
-  terminalBell: ['terminale che ti aspetta', 'terminali che ti aspettano'],
-  terminalSilence: ['terminale fermo', 'terminali fermi'],
-  chatFailed: ['chat con un errore', 'chat con un errore'],
-  chatDenied: ['permesso da decidere', 'permessi da decidere'],
-  sessionReady: ['Sessione da rivedere', 'Sessioni da rivedere'],
-  sessionFailed: ['Sessione fallita', 'Sessioni fallite'],
-  botProposal: ['proposta da approvare', 'proposte da approvare'],
-  memoryPending: ['ricordo da approvare', 'ricordi da approvare'],
-  pipelineGate: ['cancello da decidere', 'cancelli da decidere'],
-  botFailed: ['giro di bot non riuscito', 'giri di bot non riusciti'],
-  info: ['informativa', 'informative'],
+  terminalBell: ['terminal waiting for you', 'terminals waiting for you'],
+  terminalSilence: ['idle terminal', 'idle terminals'],
+  chatFailed: ['chat with an error', 'chats with an error'],
+  chatDenied: ['permission to decide', 'permissions to decide'],
+  sessionReady: ['Session to review', 'Sessions to review'],
+  sessionFailed: ['failed Session', 'failed Sessions'],
+  botProposal: ['proposal to approve', 'proposals to approve'],
+  memoryPending: ['memory to approve', 'memories to approve'],
+  pipelineGate: ['gate to decide', 'gates to decide'],
+  botFailed: ['failed bot run', 'failed bot runs'],
+  info: ['notice', 'notices'],
 }
 
-/** «2 terminali che ti aspettano · 1 Sessione da rivedere». */
+/** «2 terminals waiting for you · 1 Session to review». */
 export function kindsLine(items: Attention[]): string {
   const n = new Map<AttentionKind, number>()
   for (const a of items) n.set(a.kind, (n.get(a.kind) ?? 0) + 1)
   return [...n.entries()].map(([k, c]) => `${c} ${KIND_WORD[k][c === 1 ? 0 : 1]}`).join(' · ')
 }
 
-export const ACTION_LABEL: Record<AttentionAction, string> = { open: 'Apri', ack: 'Ho visto', approve: 'Approva', reject: 'Rifiuta' }
+export const ACTION_LABEL: Record<AttentionAction, string> = { open: L.open, ack: 'Seen', approve: L.approve, reject: L.reject }
 
-/** La frase in testa alla pagina. */
+/** The sentence at the top of the page. */
 export function headline(loud: Attention[]): string {
-  if (loud.length === 0) return 'Le cose che aspettano te. Il resto può aspettare.'
+  if (loud.length === 0) return 'The things waiting for you. The rest can wait.'
   const urgent = loud.filter((a) => a.urgent).length
-  const what = loud.length === 1 ? 'Una cosa aspetta te' : `${loud.length} cose aspettano te`
-  return `${what}${urgent ? `, ${urgent} urgent${urgent === 1 ? 'e' : 'i'}` : ''}.`
+  const what = loud.length === 1 ? 'One thing is waiting for you' : `${loud.length} things are waiting for you`
+  return `${what}${urgent ? `, ${urgent} urgent` : ''}.`
 }
 
-/* ---------- In esecuzione ora ---------- */
+/* ---------- Running now ---------- */
 
 /** Names Rust sends when the source is gone (`Starter::generic_name`): never an id. */
 const GENERIC_NAMES = new Set(['a chat', 'a terminal', 'a schedule', 'a bot', 'an agent', 'a pipeline'])
@@ -120,7 +120,7 @@ export function whereText(item: Pick<RunningItem, 'kind' | 'workdir'>, project?:
 
 export type StarterGroup = 'you' | 'bots' | 'pipelines' | 'schedules' | 'other'
 export const STARTER_GROUPS: StarterGroup[] = ['you', 'bots', 'pipelines', 'schedules', 'other']
-export const STARTER_GROUP_LABEL: Record<StarterGroup, string> = { you: L.starterYou, bots: L.starterBots, pipelines: L.starterPipelines, schedules: L.starterSchedules, other: L.starterOther }
+export const STARTER_GROUP_LABEL: Record<StarterGroup, string> = { you: L.starterYou, bots: L.bots, pipelines: L.starterPipelines, schedules: L.starterSchedules, other: L.starterOther }
 
 export function starterGroup(s: Starter): StarterGroup {
   switch (s.type) {
@@ -164,35 +164,35 @@ export function runningSummary(items: RunningItem[]): string {
   return T.runningSummary(items.length, parts)
 }
 
-/** Chi l'ha avviata, a parole. */
+/** Who started it, in words. */
 export function starterLabel(s: Starter, names: { bots?: Named[] } = {}): string {
   switch (s.type) {
     case 'user':
-      return 'avviato da te'
+      return 'started by you'
     case 'schedule':
-      return 'da un orario'
+      return 'by a schedule'
     case 'chat':
-      return 'da una chat'
+      return 'from a chat'
     case 'terminal':
-      return 'da un terminale'
+      return 'from a terminal'
     case 'bot':
-      return `dal bot ${names.bots?.find((b) => b.id === s.id)?.name ?? s.id}`
+      return `by bot ${names.bots?.find((b) => b.id === s.id)?.name ?? s.id}`
     case 'agent':
-      return `da un altro agente (${s.id})`
+      return `by another agent (${s.id})`
     case 'pipeline':
-      return `da una pipeline (${s.id})`
+      return `by a pipeline (${s.id})`
   }
 }
 
 export const RUNNING_KIND_LABEL: Record<RunningItem['kind'], string> = {
-  chatTurn: 'Chat',
-  terminal: 'Terminale',
-  session: 'Sessione',
+  chatTurn: L.chat,
+  terminal: L.terminal,
+  session: L.session,
   bot: 'Bot',
   pipeline: 'Pipeline',
 }
 
-/** Da quanto gira: «12 s», «3 min», «1 h 05 min». */
+/** How long it has been running: «12 s», «3 min», «1 h 05 min». */
 export function elapsed(startedAt: string, now: number): string {
   const s = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000))
   if (s < 60) return `${s} s`

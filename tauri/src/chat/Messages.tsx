@@ -5,6 +5,7 @@ import { memo, useEffect, useState } from 'react'
 import { AlertTriangle, ChevronRight, ShieldAlert, SquareTerminal, Wrench } from 'lucide-react'
 import type { FailureKind, Message, Suggestion, TerminalSpan } from '../ipc/types'
 import { FinishedText, StreamingText } from './Markdown'
+import { L } from '../ui/labels'
 
 export type Item =
   | { kind: 'msg'; message: Message }
@@ -15,6 +16,10 @@ export type Item =
 const time = (iso: string) => Date.parse(iso)
 /** I turni del terminale hanno l'ora degli hook: un secondo di tolleranza ai bordi del tratto. */
 const SPAN_SLACK_MS = 1000
+
+/** Fixed grant labels are stored in Italian in the chat files (shared with Swift): English rendering. */
+const GRANT_LABEL: Record<string, string> = { 'Server MCP del progetto': 'Project MCP servers', Modifica: 'Edit' }
+const grantLabel = (item: string) => GRANT_LABEL[item] ?? item
 
 function inSpan(m: Message, s: TerminalSpan): boolean {
   if (m.via !== 'terminal') return false
@@ -40,15 +45,15 @@ export function toItems(messages: Message[], spans: TerminalSpan[] = []): Item[]
   return out
 }
 
-const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
-/** «Nel terminale · 11:25–11:52», o «Nel terminale da 11:25» se il tratto è aperto. */
+/** «In the terminal · 11:25–11:52», or «In the terminal since 11:25» if the span is open. */
 export function spanLabel(s: TerminalSpan): string {
-  return s.endedAt ? `Nel terminale · ${hhmm(s.startedAt)}–${hhmm(s.endedAt)}` : `Nel terminale da ${hhmm(s.startedAt)}`
+  return s.endedAt ? `In the terminal · ${hhmm(s.startedAt)}–${hhmm(s.endedAt)}` : `In the terminal since ${hhmm(s.startedAt)}`
 }
 
-export const SPAN_NOTE = 'I turni di questo tratto stanno nella sessione di Claude: li vedi riaprendo il terminale.'
-export const SPAN_NOTE_TURNS = 'Qui c’è il testo dei turni, non i passaggi: strumenti e permessi stanno nella sessione di Claude, li vedi riaprendo il terminale.'
+export const SPAN_NOTE = 'The turns of this span live in the Claude session: you see them by reopening the terminal.'
+export const SPAN_NOTE_TURNS = 'Here is the text of the turns, not the steps: tools and permissions live in the Claude session, you see them by reopening the terminal.'
 
 export function SpanRow({ span, turns }: { span: TerminalSpan; turns: boolean }) {
   return (
@@ -72,18 +77,18 @@ export function ToolGroup({ tools }: { tools: Message[] }) {
         <ChevronRight className={`size-3.5 transition-transform duration-150 ${open ? 'rotate-90' : ''}`} aria-hidden />
         <Wrench className="size-3" aria-hidden />
         <span>
-          {n} {n === 1 ? 'strumento usato' : 'strumenti usati'}
-          {running && ' · in corso'}
+          {n} {n === 1 ? 'tool used' : 'tools used'}
+          {running && ' · in progress'}
         </span>
       </button>
       {open && (
         <ul className="mt-1 ml-6 space-y-1 border-l border-line pl-3">
           {tools.map((t) => (
             <li key={t.id} className="text-[12.5px] leading-5">
-              <span className="font-medium">{t.tool?.name ?? 'Strumento'}</span>
+              <span className="font-medium">{t.tool?.name ?? 'Tool'}</span>
               {t.tool?.summary && <span className="ml-1.5 font-mono text-muted">{t.tool.summary}</span>}
-              {t.tool?.denial && <span className="ml-1.5 text-muted">({t.tool.denial === 'denied' ? 'negato' : 'non disponibile'})</span>}
-              {t.tool?.isError && !t.tool.denial && <span className="ml-1.5 text-muted">(errore)</span>}
+              {t.tool?.denial && <span className="ml-1.5 text-muted">({t.tool.denial === 'denied' ? 'denied' : 'not available'})</span>}
+              {t.tool?.isError && !t.tool.denial && <span className="ml-1.5 text-muted">(error)</span>}
               {t.tool?.resultPreview && <pre className="mt-0.5 max-h-24 overflow-hidden font-mono text-[11.5px] whitespace-pre-wrap text-muted">{t.tool.resultPreview}</pre>}
             </li>
           ))}
@@ -93,7 +98,7 @@ export function ToolGroup({ tools }: { tools: Message[] }) {
   )
 }
 
-/** L'azione che risolve un errore. */
+/** The action that resolves a failure. */
 export function failureAction(kind: FailureKind): 'restart' | 'retry' {
   return kind === 'sessionNotFound' ? 'restart' : 'retry'
 }
@@ -104,7 +109,7 @@ export type MessageActions = {
   allow(noticeId: string, suggestion: Suggestion, scope: 'chat' | 'project'): void
   dismiss(noticeId: string): void
   suggestions(noticeId: string): Promise<Suggestion[]>
-  /** La chat lavora nella cartella principale (non in un worktree). */
+  /** The chat works in the main folder (not in a worktree). */
   mainFolder: boolean
 }
 
@@ -121,7 +126,7 @@ function FailureBox({ message, last, busy, actions }: { message: Message; last: 
       {last && !busy && (
         <div className="mt-2">
           <button type="button" onClick={action === 'restart' ? actions.restart : actions.retry} className="rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover">
-            {action === 'restart' ? 'Riparti con un riassunto' : 'Riprova'}
+            {action === 'restart' ? 'Start over with a summary' : L.retry}
           </button>
         </div>
       )}
@@ -134,27 +139,27 @@ function suggestionText(s: Suggestion): string {
     case 'rule':
       return s.rule
     case 'enableProjectServers':
-      return `impostazioni del progetto (${s.server})`
+      return `project settings (${s.server})`
     case 'switchToEdit':
-      return 'modalità Modifica'
+      return 'Edit mode'
     case 'alreadyAllowed':
     case 'explain':
       return s.text
   }
 }
 
-/** Il testo della conferma, o `null` se il consenso non ne chiede (come Swift). */
+/** The confirmation text, or `null` if the grant does not ask for one (like Swift). */
 export function confirmText(s: Suggestion, scope: 'chat' | 'project', mainFolder: boolean): string | null {
-  if (s.kind === 'rule' && scope === 'project') return `Aggiunge ${s.rule} ai predefiniti del progetto: varrà per le chat nuove, non per quelle che esistono.`
-  if (s.kind === 'enableProjectServers') return `Carica le impostazioni del progetto in questa chat: server MCP (${s.server}), ma anche hook e permessi del progetto.`
-  if (s.kind === 'switchToEdit' && mainFolder) return 'Passa a Modifica: Claude potrà scrivere nella cartella principale del progetto, non in un worktree.'
+  if (s.kind === 'rule' && scope === 'project') return `Adds ${s.rule} to the project defaults: it will apply to new chats, not to existing ones.`
+  if (s.kind === 'enableProjectServers') return `Loads the project settings in this chat: MCP servers (${s.server}), but also the project's hooks and permissions.`
+  if (s.kind === 'switchToEdit' && mainFolder) return "Switch to Edit: Claude will be able to write in the project's main folder, not in a worktree."
   return null
 }
 
 export function NoticeBox({ message, busy, actions }: { message: Message; busy: boolean; actions: MessageActions }) {
   const n = message.permissionNotice!
   const [sugg, setSugg] = useState<Suggestion[] | null>(null)
-  /** Conferma in attesa, come nella PermissionNoticeBox Swift. */
+  /** Pending confirmation, like in Swift's PermissionNoticeBox. */
   const [confirm, setConfirm] = useState<{ scope: 'chat' | 'project'; text: string } | null>(null)
   const pending = n.state === 'pending'
   useEffect(() => {
@@ -174,14 +179,14 @@ export function NoticeBox({ message, busy, actions }: { message: Message; busy: 
     <div className="my-2 rounded-xl border border-line bg-bubble px-4 py-3 text-[13.5px] leading-6" data-testid="permission-notice" data-state={n.state}>
       <p className="flex items-center gap-2 font-medium">
         <ShieldAlert className="size-3.5 shrink-0" aria-hidden />
-        Claude non ha potuto usare:
+        Claude could not use:
       </p>
       <ul className="mt-1 ml-5 list-disc">
         {n.denials.map((d) => (
           <li key={d.toolUseID || d.toolName + d.detail}>
             <span className="font-medium">{d.toolName}</span>
             {d.detail && <span className="ml-1.5 font-mono text-[12.5px] text-muted">{d.detail}</span>}
-            {d.kind === 'unavailable' && <span className="ml-1.5 text-muted">(non disponibile in questa modalità)</span>}
+            {d.kind === 'unavailable' && <span className="ml-1.5 text-muted">(not available in this mode)</span>}
           </li>
         ))}
       </ul>
@@ -197,7 +202,7 @@ export function NoticeBox({ message, busy, actions }: { message: Message; busy: 
             {grantable && !confirm && (
               <>
                 <span className="text-muted">
-                  Consenti <span className="font-mono text-[12.5px] text-fg">{suggestionText(grantable)}</span>
+                  Allow <span className="font-mono text-[12.5px] text-fg">{suggestionText(grantable)}</span>
                 </span>
                 <button
                   type="button"
@@ -209,7 +214,7 @@ export function NoticeBox({ message, busy, actions }: { message: Message; busy: 
                   }}
                   className="rounded-full bg-accent px-3 py-1 text-[12.5px] text-on-accent hover:opacity-90 disabled:opacity-40"
                 >
-                  Per questa chat
+                  For this chat
                 </button>
                 {grantable.kind === 'rule' && (
                   <button
@@ -218,7 +223,7 @@ export function NoticeBox({ message, busy, actions }: { message: Message; busy: 
                     onClick={() => setConfirm({ scope: 'project', text: confirmText(grantable, 'project', actions.mainFolder)! })}
                     className="rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40"
                   >
-                    Per il progetto
+                    For the project
                   </button>
                 )}
               </>
@@ -235,21 +240,21 @@ export function NoticeBox({ message, busy, actions }: { message: Message; busy: 
                   }}
                   className="rounded-full bg-accent px-3 py-1 text-[12.5px] text-on-accent hover:opacity-90 disabled:opacity-40"
                 >
-                  Conferma
+                  Confirm
                 </button>
                 <button type="button" onClick={() => setConfirm(null)} className="rounded-full px-3 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg">
-                  Annulla
+                  {L.cancel}
                 </button>
               </span>
             )}
             <button type="button" onClick={() => actions.dismiss(message.id)} className="rounded-full px-3 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg">
-              Rimanda
+              Later
             </button>
           </div>
         </>
       ) : (
         <p className="mt-1 text-[12.5px] text-muted">
-          {n.state === 'dismissed' ? 'Rimandato.' : n.state === 'resent' ? `Consentito (${n.added.join(', ') || 'modalità'}): turno rilanciato.` : `Consentito: ${n.added.join(', ')}.`}
+          {n.state === 'dismissed' ? 'Postponed.' : n.state === 'resent' ? `Allowed (${n.added.map(grantLabel).join(', ') || 'mode'}): turn sent again.` : `Allowed: ${n.added.map(grantLabel).join(', ')}.`}
         </p>
       )}
     </div>
@@ -258,7 +263,7 @@ export function NoticeBox({ message, busy, actions }: { message: Message; busy: 
 
 type RowProps = { item: Item; last: boolean; busy: boolean; actions: MessageActions }
 
-/** Gli elementi si ricostruiscono a ogni aggiornamento: conta l'identità dei messaggi, non dell'elemento. */
+/** Items are rebuilt on every update: what counts is the identity of the messages, not of the item. */
 export function sameItem(a: Item, b: Item): boolean {
   if (a.kind === 'msg' && b.kind === 'msg') return a.message === b.message
   if (a.kind === 'tools' && b.kind === 'tools') return a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i])
@@ -289,7 +294,7 @@ export const MessageRow = memo(function MessageRow({ item, last, busy, actions }
   return (
     <div className="my-2 text-[14.5px] leading-[1.65]" data-role="assistant" data-status={m.status}>
       {m.status === 'streaming' ? <StreamingText text={m.text} /> : <FinishedText text={m.text} />}
-      {m.status === 'interrupted' && <p className="text-[12px] text-muted">(interrotto)</p>}
+      {m.status === 'interrupted' && <p className="text-[12px] text-muted">(interrupted)</p>}
     </div>
   )
 }, sameRow)

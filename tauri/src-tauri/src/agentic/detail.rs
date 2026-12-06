@@ -27,7 +27,7 @@ fn find_agent(root: &Path, rel: &str, opts: &ScanOptions) -> CortexResult<(Place
         .agents
         .into_iter()
         .find(|a| a.path == rel)
-        .ok_or_else(|| CortexError::NotFound("Questo agente non c'è più.".into()))?;
+        .ok_or_else(|| CortexError::NotFound("This agent is no longer there.".into()))?;
     Ok((c, a))
 }
 
@@ -77,7 +77,7 @@ pub fn memories(c: &Confined, a: &AgentDef) -> (Vec<AgentMemory>, Option<String>
             return (
                 out,
                 Some(format!(
-                    "Memoria dell'utente (~/.claude/agent-memory/{name}/): fuori dal progetto, non si legge."
+                    "User memory (~/.claude/agent-memory/{name}/): outside the project, not read."
                 )),
             )
         }
@@ -100,16 +100,16 @@ pub fn memories(c: &Confined, a: &AgentDef) -> (Vec<AgentMemory>, Option<String>
             } else {
                 return (
                     out,
-                    Some(format!("«{p}» non c'è nel progetto (o porta fuori).")),
+                    Some(format!("“{p}” is not in the project (or leads outside).")),
                 );
             }
         }
     }
     let note = out.is_empty().then(|| {
         if decl.is_empty() {
-            "Nessuna memoria: questo agente riparte da zero a ogni giro.".to_string()
+            "No memory: this agent starts from zero on every run.".to_string()
         } else {
-            "Memoria dichiarata, ancora vuota.".to_string()
+            "Memory declared, still empty.".to_string()
         }
     });
     (out, note)
@@ -126,7 +126,7 @@ pub fn read_agent(
     let size = c.size(&agent.path).unwrap_or(0) as usize;
     let raw = c
         .read_text(&agent.path, MAX_AGENT_FILE)
-        .ok_or_else(|| CortexError::NotFound("Questo agente non c'è più.".into()))?;
+        .ok_or_else(|| CortexError::NotFound("This agent is no longer there.".into()))?;
     let bytes = c
         .resolve(&agent.path)
         .and_then(|p| std::fs::read(p).ok())
@@ -194,12 +194,12 @@ pub fn write_agent(
     let (_, agent) = find_agent(root, rel, &opts)?;
     if agent.plugin.is_some() {
         return Err(CortexError::NotAvailable(
-            "L'agente viene da un plugin: si modifica nel plugin.".into(),
+            "The agent comes from a plugin: edit it in the plugin.".into(),
         ));
     }
     if text.len() > MAX_AGENT_FILE {
         return Err(CortexError::InvalidData(
-            "Testo troppo lungo per un agente.".into(),
+            "Text too long for an agent.".into(),
         ));
     }
     let (content, _) = doc::read(root, &agent.path)?;

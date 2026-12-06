@@ -1,5 +1,5 @@
-// Nuova Sessione: prompt del task, agente (tra quelli rilevati), titolo facoltativo. Cortex crea il
-// branch `cortex/<slug>` e il worktree e lancia l'agente lì.
+// New Session: task prompt, agent (among the detected ones), optional title. Cortex creates the
+// branch `cortex/<slug>` and the worktree and launches the agent there.
 
 import { useEffect, useState } from 'react'
 import type { AgentKind, Project } from '../ipc/types'
@@ -43,10 +43,10 @@ export function NewSession({ project }: { project: Project }) {
         }}
       >
         <h1 className="text-[22px] font-semibold tracking-tight">{L.newSession}</h1>
-        <p className="mt-1 text-[13.5px] leading-6 text-muted">Un agente lavora in un worktree a parte, sul branch cortex/…: tu rivedi il diff e decidi se unirlo.</p>
-        {!repository && <p className="mt-3 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px]">Il progetto non è un repository git: le Sessioni non sono disponibili.</p>}
+        <p className="mt-1 text-[13.5px] leading-6 text-muted">An agent works in a separate worktree, on the cortex/… branch: you review the diff and decide whether to merge it.</p>
+        {!repository && <p className="mt-3 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px]">The project is not a git repository: Sessions are not available.</p>}
         <label className="mt-5 block text-[13px] font-medium" htmlFor="session-prompt">
-          Il task
+          The task
         </label>
         <textarea
           id="session-prompt"
@@ -54,18 +54,18 @@ export function NewSession({ project }: { project: Project }) {
           onChange={(e) => setPrompt(e.target.value)}
           rows={6}
           className="mt-1.5 w-full resize-y rounded-xl border border-line bg-panel px-3 py-2 text-[14px] leading-6 outline-none focus:border-accent"
-          placeholder="Cosa deve fare l'agente?"
+          placeholder="What should the agent do?"
         />
         <div className="mt-3 grid grid-cols-2 gap-3">
           <label className="text-[13px] font-medium">
-            Agente
+            Agent
             <select
-              aria-label="Agente"
+              aria-label="Agent"
               value={chosen}
               onChange={(e) => setAgent(e.target.value as AgentKind)}
               className="mt-1.5 block w-full rounded-xl border border-line bg-panel px-2.5 py-1.5 text-[13.5px] font-normal"
             >
-              {available.length === 0 && <option value="">{detecting ? 'Rilevamento…' : 'Nessun agente disponibile'}</option>}
+              {available.length === 0 && <option value="">{detecting ? 'Detecting…' : 'No agent available'}</option>}
               {available.map((a) => (
                 <option key={a.kind} value={a.kind}>
                   {a.name}
@@ -74,12 +74,12 @@ export function NewSession({ project }: { project: Project }) {
             </select>
           </label>
           <label className="text-[13px] font-medium">
-            Titolo (facoltativo)
+            Title (optional)
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="mt-1.5 block w-full rounded-xl border border-line bg-panel px-2.5 py-1.5 text-[13.5px] font-normal"
-              placeholder="dalla prima riga del task"
+              placeholder="from the first line of the task"
             />
           </label>
         </div>
@@ -90,7 +90,7 @@ export function NewSession({ project }: { project: Project }) {
         )}
         <div className="mt-5 flex justify-end">
           <button type="submit" disabled={!canStart} className="rounded-full bg-accent px-4 py-1.5 text-[13.5px] text-on-accent hover:opacity-90 disabled:opacity-40">
-            {starting ? 'Avvio…' : 'Avvia la sessione'}
+            {starting ? 'Starting…' : 'Start the session'}
           </button>
         </div>
       </form>

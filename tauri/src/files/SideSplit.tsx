@@ -51,7 +51,7 @@ export function SideSplit({ left, right }: { left: ReactNode; right: ReactNode |
           <div
             role="separator"
             aria-orientation="vertical"
-            aria-label="Larghezza del file accanto alla chat"
+            aria-label="Width of the file beside the chat"
             aria-valuemin={25}
             aria-valuemax={70}
             aria-valuenow={pct}

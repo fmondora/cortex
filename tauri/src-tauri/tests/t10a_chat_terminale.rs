@@ -550,7 +550,7 @@ fn turno_in_corso_e_terminale_vivo_si_escludono() {
         t.ct.continue_in_terminal(&t.project(), &chat, 80, 24, false, Screen::default().sink())
             .unwrap_err();
     assert_eq!(e.kind(), "sessionBusy");
-    assert!(e.message().contains("Turno in corso"), "{}", e.message());
+    assert!(e.message().contains("A turn is running"), "{}", e.message());
     c.wait_finished(WAIT);
     eventually("turno chiuso", || {
         !t.chats.is_active(&chat) && t.owners.is_empty()
@@ -1101,7 +1101,7 @@ fn permission_prompt_crea_un_attenzione_che_resta_in_pausa() {
         t.hub
             .attentions
             .open_for(SourceType::Terminal, &tid)
-            .is_some_and(|a| a.title.contains("permesso"))
+            .is_some_and(|a| a.title.contains("permission"))
     });
     // Il conto parte dal permesso: in pausa, e l'Attenzione resta col testo della pausa.
     eventually("in pausa", || {
@@ -1112,9 +1112,9 @@ fn permission_prompt_crea_un_attenzione_che_resta_in_pausa() {
         .attentions
         .open_for(SourceType::Terminal, &tid)
         .expect("l'Attenzione resta");
-    assert!(a.title.contains("in pausa"), "{}", a.title);
-    assert!(a.detail.contains("Messo in pausa mentre aspettava te"));
-    assert!(a.detail.contains("permesso"));
+    assert!(a.title.contains("paused"), "{}", a.title);
+    assert!(a.detail.contains("Paused while it was waiting for you"));
+    assert!(a.detail.contains("permission"));
 }
 
 /* ---------- Criterio 10: tetto ---------- */
@@ -1362,7 +1362,7 @@ fn chat_iniziata_passa_alla_sessione_secondo_il_passo_zero() {
     assert_eq!(cwd, t.real(Path::new(ws.path.as_deref().unwrap())));
     assert!(
         args.iter()
-            .any(|a| a.contains("[Contesto ripreso da Cortex]")),
+            .any(|a| a.contains("[Context resumed by Cortex]")),
         "{args:?}"
     );
     // Con il punto 4 verificato: la stessa chat passa alla Sessione e riprende.

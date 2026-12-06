@@ -16,7 +16,7 @@ pub fn untrusted_gitdir(dir: &Path) -> Option<String> {
     let meta = std::fs::symlink_metadata(&marker).ok()?;
     if meta.file_type().is_symlink() {
         return Some(format!(
-            "{} è un link simbolico: git non parte.",
+            "{} is a symbolic link: git does not start.",
             marker.display()
         ));
     }
@@ -28,13 +28,13 @@ pub fn untrusted_gitdir(dir: &Path) -> Option<String> {
     let target = dir.join(target);
     let (Ok(target), Ok(root)) = (target.canonicalize(), dir.canonicalize()) else {
         return Some(format!(
-            "{}: gitdir non trovato, git non parte.",
+            "{}: gitdir not found, git does not start.",
             marker.display()
         ));
     };
     if target.starts_with(&root) {
         return Some(format!(
-            "{}: il gitdir sta dentro la cartella di lavoro, git non parte.",
+            "{}: the gitdir is inside the working folder, git does not start.",
             marker.display()
         ));
     }
@@ -45,7 +45,7 @@ pub fn untrusted_gitdir(dir: &Path) -> Option<String> {
         .any(|w| w[0] == ".git" && (w[1] == "worktrees" || w[1] == "modules"));
     (!known).then(|| {
         format!(
-            "{}: il gitdir non è quello di un worktree, git non parte.",
+            "{}: the gitdir is not a worktree's one, git does not start.",
             marker.display()
         )
     })
@@ -111,9 +111,7 @@ impl Git {
         for (k, v) in &self.extra_env {
             cmd.env(k, v);
         }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
+        let mut child = cmd.spawn().map_err(|e| format!("Cannot run git: {e}"))?;
         // Le due pipe in parallelo: una piena bloccherebbe git per sempre.
         let mut out = child.stdout.take();
         let reader = std::thread::spawn(move || {
@@ -128,9 +126,7 @@ impl Git {
             let _ = e.read_to_end(&mut err);
         }
         let stdout = reader.join().unwrap_or_default();
-        let status = child
-            .wait()
-            .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
+        let status = child.wait().map_err(|e| format!("Cannot run git: {e}"))?;
         Ok(GitResult {
             status: status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&stdout).into_owned(),
@@ -147,9 +143,9 @@ impl Git {
             let m = r.message();
             let cmd = args.first().copied().unwrap_or("");
             Err(if m.is_empty() {
-                format!("«git {cmd}» non è riuscito.")
+                format!("“git {cmd}” failed.")
             } else {
-                format!("«git {cmd}» non è riuscito: {m}")
+                format!("“git {cmd}” failed: {m}")
             })
         }
     }

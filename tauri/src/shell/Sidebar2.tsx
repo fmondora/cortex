@@ -15,12 +15,12 @@ import { useThemeFor } from '../themes/ThemeProvider'
 import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { BotSidebar, ProjectBots } from '../bots/BotSidebar'
 import { useBot } from '../state/bots'
-import { L, SIDEBAR_TABS } from '../ui/labels'
+import { L, P, SIDEBAR_TABS } from '../ui/labels'
 import { useResume } from '../state/resume'
 
 type Tab = (typeof SIDEBAR_TABS)[number]['value']
 
-/** File nella barra 2: albero compatto, «Apri veloce» e «Nuova nota». Un clic apre nel riquadro. */
+/** Files in the sidebar: compact tree, «Quick open» and «New note». A click opens in the pane. */
 function FilesSection({ project }: { project: Project }) {
   useEffect(() => preloadEditor(), [])
   return (
@@ -42,29 +42,29 @@ function ThemeRow({ project }: { project: Project }) {
   const setProjectTheme = useApp((s) => s.setProjectTheme)
   const r = useThemeFor(project.themeId)
   const id = project.themeId
-  const label = id ? themeName(id, themes) : "Come l'app"
+  const label = id ? themeName(id, themes) : 'Same as the app'
   const drawable = (t: { id: string; custom: boolean; tokens?: unknown }) => isBuiltIn(t.id) || (t.custom && !!t.tokens)
   const unavailable = id !== null && !themes.some((t) => t.id === id && drawable(t))
   return (
     <label
       className="relative flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] hover:bg-hover"
-      title={unavailable ? 'Tema non disponibile (sconosciuto o non valido): si usa quello dell’app.' : 'Il tema del progetto: vale per il riquadro e per questa barra.'}
+      title={unavailable ? 'Theme not available (unknown or invalid): the app theme is used.' : 'The project theme: it applies to the pane and to this bar.'}
     >
       <Palette className="size-3.5 text-muted" aria-hidden />
       <span className="flex-1 text-muted">{L.theme}</span>
       <span className="flex items-center gap-1.5 text-fg" data-testid="project-theme">
         {r.look !== 'cortex' && <ThemeMark r={r} size={12} className="size-3" />}
         {label}
-        {unavailable && <span className="text-muted"> (non disponibile)</span>}
+        {unavailable && <span className="text-muted"> (not available)</span>}
       </span>
       <select
-        aria-label="Tema del progetto"
+        aria-label="Project theme"
         disabled={!writable}
         value={id ?? ''}
         onChange={(e) => void setProjectTheme(project.id, e.target.value || null)}
         className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
       >
-        <option value="">Come l'app</option>
+        <option value="">Same as the app</option>
         {themes
           .filter(drawable)
           .map((t) => (
@@ -72,7 +72,7 @@ function ThemeRow({ project }: { project: Project }) {
               {t.name}
             </option>
           ))}
-        {unavailable && <option value={id}>{label} (non disponibile)</option>}
+        {unavailable && <option value={id}>{label} (not available)</option>}
       </select>
     </label>
   )
@@ -84,7 +84,7 @@ export function Sidebar2() {
   const botId = useApp((s) => (s.selection.kind === 'bot' ? s.selection.id : null))
   const bot = useBot(botId)
   const r = useThemeFor(project?.themeId)
-  // T11: il tab resta per progetto (e si ricorda alla riapertura).
+  // T11: the tab is kept per project (and remembered on reopen).
   const tab: Tab = useResume((s) => (project ? s.sidebarTab[project.id] : undefined) ?? 'chat')
   const setTab = (t: Tab) => project && useResume.getState().setSidebarTab(project.id, t)
   const open = !collapsed && project !== null
@@ -105,7 +105,7 @@ export function Sidebar2() {
               {r.look !== 'cortex' && <ThemeMark r={r} size={14} className={r.look === 'teamsystem' ? 'h-4 w-auto shrink-0 text-accent' : 'shrink-0'} />}
               <span className="truncate">{project.name}</span>
             </h2>
-            <p className="truncate text-[12.5px] text-muted">{project.missing ? 'cartella mancante' : 'progetto'}</p>
+            <p className="truncate text-[12.5px] text-muted">{project.missing ? P.missingFolder : 'project'}</p>
           </div>
           <div className="px-4 pb-2">
             <div role="tablist" aria-label={L.projectSections} className="flex rounded-full bg-hover p-0.5">

@@ -72,7 +72,7 @@ pub enum Decision {
 
 /// Why a bot-started Session waits (T12).
 pub const SESSION_WAITS: &str =
-    "Sessions started by a bot wait for your approval, except in «Full access».";
+    "Sessions started by a bot wait for your approval, except in “Full access”.";
 
 /// The `status` of a tool result that became a proposal (T12): the bot reads it and stops.
 pub const PENDING_APPROVAL: &str = "pendingApproval";
@@ -85,8 +85,7 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
     }
     if !enabled {
         return Decision::Deny(
-            "Il progetto non è abilitato per questo bot: niente lavoro fuori dai progetti abilitati."
-                .into(),
+            "The project is not enabled for this bot: no work outside the enabled projects.".into(),
         );
     }
     match action {
@@ -96,11 +95,11 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
         StartSession if mode == FullAccess => Decision::Allow,
         StartSession => Decision::Propose(SESSION_WAITS.into()),
         _ if mode == Ask => {
-            Decision::Propose("In «Chiedi» il bot propone e aspetta il tuo sì.".into())
+            Decision::Propose("In “Ask” the bot proposes and waits for your yes.".into())
         }
         OpenTerminal { main: true } | SendToChat { writes_main: true } if mode != FullAccess => {
             Decision::Propose(format!(
-                "In «{}» il bot modifica i file solo nel worktree di una Sessione.",
+                "In “{}” the bot edits files only in a Session's worktree.",
                 mode.label()
             ))
         }
@@ -109,9 +108,9 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
         MergeSession { own: true } if mode == ApproveForMe => Decision::Allow,
         MergeSession { .. } => Decision::Propose(match mode {
             ApproveForMe => {
-                "In «Approva per me» il bot unisce solo le Sessioni che ha lanciato lui.".into()
+                "In “Approve for me” the bot merges only the Sessions it started.".into()
             }
-            _ => format!("In «{}» l'unione di una Sessione ti aspetta.", mode.label()),
+            _ => format!("In “{}” merging a Session waits for you.", mode.label()),
         }),
     }
 }
@@ -273,7 +272,7 @@ fn arg<'a>(args: &'a Value, names: &[&str]) -> Option<&'a str> {
 }
 
 fn need<'a>(args: &'a Value, names: &[&str]) -> Result<&'a str, ToolError> {
-    arg(args, names).ok_or_else(|| ToolError(format!("Manca l'argomento «{}».", names[0])))
+    arg(args, names).ok_or_else(|| ToolError(format!("The argument “{}” is missing.", names[0])))
 }
 
 const P: [&str; 3] = ["projectID", "projectId", "project_id"];
@@ -282,18 +281,18 @@ pub fn tool_list() -> Value {
     let s = |props: Value, req: &[&str]| json!({ "type": "object", "properties": props, "required": req });
     let str_ = |d: &str| json!({ "type": "string", "description": d });
     json!([
-        { "name": "cortex_list_projects", "description": "Elenco di tutti i progetti di Cortex, con quelli abilitati per te.", "inputSchema": s(json!({}), &[]) },
-        { "name": "cortex_project_status", "description": "Stato di un progetto: chat, terminali e Sessioni con titoli e stato.", "inputSchema": s(json!({ "projectID": str_("id del progetto") }), &["projectID"]) },
-        { "name": "cortex_read_chat", "description": "Legge una chat di un progetto abilitato.", "inputSchema": s(json!({ "projectID": str_("id del progetto"), "chatID": str_("id della chat") }), &["projectID", "chatID"]) },
-        { "name": "cortex_read_session_diff", "description": "Il diff di una Sessione di un progetto abilitato.", "inputSchema": s(json!({ "sessionID": str_("id della Sessione") }), &["sessionID"]) },
-        { "name": "cortex_start_session", "description": "Lancia una Sessione (worktree + agente) in un progetto abilitato. In «Chiedi» diventa una proposta.", "inputSchema": s(json!({ "projectID": str_("id del progetto"), "prompt": str_("il compito per l'agente"), "agent": str_("agente del registro (claude, codex, qwen, gemini, grok, custom)") }), &["projectID", "prompt"]) },
-        { "name": "cortex_open_terminal", "description": "Apre un terminale in un progetto abilitato (nel worktree di una Sessione, salvo «Accesso completo»).", "inputSchema": s(json!({ "projectID": str_("id del progetto"), "program": str_("shell o un agente"), "workspace": str_("id della Sessione, o vuoto per la cartella principale") }), &["projectID", "program"]) },
-        { "name": "cortex_send_to_chat", "description": "Scrive in una chat di un progetto abilitato (senza chatID ne apre una nuova).", "inputSchema": s(json!({ "projectID": str_("id del progetto"), "chatID": str_("id della chat (facoltativo)"), "text": str_("il messaggio") }), &["projectID", "text"]) },
-        { "name": "cortex_merge_session", "description": "Unisce una Sessione pronta (solo «Approva per me» per le tue Sessioni, o «Accesso completo»).", "inputSchema": s(json!({ "sessionID": str_("id della Sessione") }), &["sessionID"]) },
-        { "name": "cortex_propose", "description": "Propone all'utente un'azione su un progetto abilitato: crea un'Attenzione con Approva/Rifiuta.", "inputSchema": s(json!({ "projectID": str_("id del progetto"), "action": str_("che cosa proponi"), "motivo": str_("perché") }), &["projectID", "action", "motivo"]) },
-        { "name": "cortex_handoff", "description": "Passa un compito a un altro bot (per nome o id).", "inputSchema": s(json!({ "toBot": str_("nome o id del bot"), "testo": str_("il compito"), "title": str_("titolo breve"), "projectID": str_("progetto (facoltativo)") }), &["toBot", "testo"]) },
-        { "name": "cortex_task_reply", "description": "Chiude un compito ricevuto con l'esito.", "inputSchema": s(json!({ "taskID": str_("id del compito"), "esito": str_("l'esito") }), &["taskID", "esito"]) },
-        { "name": "cortex_remember", "description": "Aggiunge una cosa alla tua MEMORY.md (o la propone, se l'utente approva).", "inputSchema": s(json!({ "testo": str_("che cosa ricordare") }), &["testo"]) }
+        { "name": "cortex_list_projects", "description": "List of all Cortex projects, with the ones enabled for you.", "inputSchema": s(json!({}), &[]) },
+        { "name": "cortex_project_status", "description": "State of a project: chats, terminals and Sessions with titles and status.", "inputSchema": s(json!({ "projectID": str_("project id") }), &["projectID"]) },
+        { "name": "cortex_read_chat", "description": "Reads a chat of an enabled project.", "inputSchema": s(json!({ "projectID": str_("project id"), "chatID": str_("chat id") }), &["projectID", "chatID"]) },
+        { "name": "cortex_read_session_diff", "description": "The diff of a Session of an enabled project.", "inputSchema": s(json!({ "sessionID": str_("Session id") }), &["sessionID"]) },
+        { "name": "cortex_start_session", "description": "Starts a Session (worktree + agent) in an enabled project. It waits for the user's approval, except in “Full access”.", "inputSchema": s(json!({ "projectID": str_("project id"), "prompt": str_("the task for the agent"), "agent": str_("agent from the registry (claude, codex, qwen, gemini, grok, custom)") }), &["projectID", "prompt"]) },
+        { "name": "cortex_open_terminal", "description": "Opens a terminal in an enabled project (in a Session's worktree, unless “Full access”).", "inputSchema": s(json!({ "projectID": str_("project id"), "program": str_("shell or an agent"), "workspace": str_("Session id, or empty for the main folder") }), &["projectID", "program"]) },
+        { "name": "cortex_send_to_chat", "description": "Writes in a chat of an enabled project (without chatID it opens a new one).", "inputSchema": s(json!({ "projectID": str_("project id"), "chatID": str_("chat id (optional)"), "text": str_("the message") }), &["projectID", "text"]) },
+        { "name": "cortex_merge_session", "description": "Merges a ready Session (only “Approve for me” for your Sessions, or “Full access”).", "inputSchema": s(json!({ "sessionID": str_("Session id") }), &["sessionID"]) },
+        { "name": "cortex_propose", "description": "Proposes an action on an enabled project to the user: creates an Attention item with Approve/Reject.", "inputSchema": s(json!({ "projectID": str_("project id"), "action": str_("what you propose"), "reason": str_("why") }), &["projectID", "action", "reason"]) },
+        { "name": "cortex_handoff", "description": "Hands a task to another bot (by name or id).", "inputSchema": s(json!({ "toBot": str_("bot name or id"), "text": str_("the task"), "title": str_("short title"), "projectID": str_("project (optional)") }), &["toBot", "text"]) },
+        { "name": "cortex_task_reply", "description": "Closes a received task with its result.", "inputSchema": s(json!({ "taskID": str_("task id"), "result": str_("the result") }), &["taskID", "result"]) },
+        { "name": "cortex_remember", "description": "Adds one thing to your MEMORY.md (or proposes it, if the user approves).", "inputSchema": s(json!({ "text": str_("what to remember") }), &["text"]) }
     ])
 }
 
@@ -311,7 +310,7 @@ impl McpServer {
             .projects()
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(id))
-            .ok_or_else(|| ToolError(format!("Progetto sconosciuto: {id}.")))
+            .ok_or_else(|| ToolError(format!("Unknown project: {id}.")))
     }
 
     /// Una riga JSON-RPC: la risposta (se è una richiesta) come riga.
@@ -319,7 +318,7 @@ impl McpServer {
         let msg: Value = match serde_json::from_str(line) {
             Ok(v) => v,
             Err(_) => {
-                return Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "JSON non valido" } }).to_string())
+                return Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "invalid JSON" } }).to_string())
             }
         };
         let id = msg.get("id").cloned();
@@ -341,7 +340,7 @@ impl McpServer {
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Strumenti di Cortex: leggi lo stato dei progetti e agisci solo su quelli abilitati, nei limiti della tua modalità."
+                    "instructions": "Cortex tools: read the state of the projects and act only on the enabled ones, within the limits of your mode."
                 }))
             }
             "ping" => Ok(json!({})),
@@ -366,7 +365,7 @@ impl McpServer {
                     }
                 })
             }
-            _ => Err((-32601, format!("Metodo sconosciuto: {method}"))),
+            _ => Err((-32601, format!("Unknown method: {method}"))),
         };
         Some(match result {
             Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }).to_string(),
@@ -382,7 +381,7 @@ impl McpServer {
         let bot = self.bot()?;
         if bot.paused || bot.archived {
             return Err(ToolError(
-                "Il bot è in pausa o archiviato: nessuna azione.".into(),
+                "The bot is paused or archived: no action.".into(),
             ));
         }
         match name {
@@ -417,7 +416,7 @@ impl McpServer {
                 let pid = self
                     .host
                     .session_project(sid)
-                    .ok_or_else(|| ToolError("Sessione non trovata.".into()))?;
+                    .ok_or_else(|| ToolError("Session not found.".into()))?;
                 self.gate(&bot, ActionKind::ReadContent, &pid, name, args, "")?;
                 let v = self.host.session_diff(sid)?;
                 Ok(serde_json::to_string_pretty(&v).unwrap_or_default())
@@ -446,16 +445,16 @@ impl McpServer {
                         .is_none_or(|sp| !sp.eq_ignore_ascii_case(&p.id))
                     {
                         return Err(ToolError(
-                            "Rifiutato: la Sessione non è di questo progetto.".into(),
+                            "Refused: the Session is not from this project.".into(),
                         ));
                     }
                 }
                 let what = format!(
-                    "Terminale «{program}»{}",
+                    "Terminal “{program}”{}",
                     if ws.is_some() {
-                        " nel worktree"
+                        " in the worktree"
                     } else {
-                        " nella cartella principale"
+                        " in the main folder"
                     }
                 );
                 if let Some(r) = self.gate(
@@ -469,7 +468,7 @@ impl McpServer {
                     return Ok(r);
                 }
                 let id = self.host.open_terminal(&bot, &p.id, program, ws)?;
-                Ok(format!("Terminale aperto: {id}"))
+                Ok(format!("Terminal opened: {id}"))
             }
             "cortex_send_to_chat" => {
                 let pid = need(args, &P)?;
@@ -482,7 +481,7 @@ impl McpServer {
                     // se lì Bash è acceso, scrive come una chat in Modifica.
                     None => self.host.new_chat_writes_main(&p.id),
                 };
-                let what = format!("Messaggio in chat: {}", one_line(text));
+                let what = format!("Message in chat: {}", one_line(text));
                 if let Some(r) = self.gate(
                     &bot,
                     ActionKind::SendToChat { writes_main },
@@ -494,21 +493,21 @@ impl McpServer {
                     return Ok(r);
                 }
                 let id = self.host.send_to_chat(&bot, &p.id, cid, text)?;
-                Ok(format!("Messaggio inviato nella chat {id}"))
+                Ok(format!("Message sent in the chat {id}"))
             }
             "cortex_merge_session" => {
                 let sid = need(args, &["sessionID", "sessionId", "session_id"])?;
                 let pid = self
                     .host
                     .session_project(sid)
-                    .ok_or_else(|| ToolError("Sessione non trovata.".into()))?;
+                    .ok_or_else(|| ToolError("Session not found.".into()))?;
                 let own = self
                     .store
                     .state(&bot.id)
                     .launched_sessions
                     .iter()
                     .any(|s| s.eq_ignore_ascii_case(sid));
-                let what = format!("Unire la Sessione {sid}");
+                let what = format!("Merge the Session {sid}");
                 if let Some(r) = self.gate(
                     &bot,
                     ActionKind::MergeSession { own },
@@ -521,36 +520,37 @@ impl McpServer {
                 }
                 let commit = self.host.merge_session(sid)?;
                 self.merged_notice(&bot, &pid, sid, &commit);
-                Ok(format!("Sessione unita: {commit}"))
+                Ok(format!("Session merged: {commit}"))
             }
             "cortex_propose" => {
                 let pid = need(args, &P)?;
                 let action = need(args, &["action", "azione"])?;
-                let reason = need(args, &["motivo", "reason"])?;
+                // «motivo», «testo», «esito»: the argument names before T13a, still accepted.
+                let reason = need(args, &["reason", "motivo"])?;
                 let p = self.project_known(pid)?;
                 match decide(
                     bot.permission_mode,
                     ActionKind::Propose,
                     bot.is_enabled_on(&p.id),
                 ) {
-                    Decision::Deny(why) => Err(ToolError(format!("Rifiutato: {why}"))),
+                    Decision::Deny(why) => Err(ToolError(format!("Refused: {why}"))),
                     _ => {
                         let (id, _) = self.propose(&bot, &p.id, None, json!({}), action, reason)?;
                         Ok(format!(
-                            "Proposta creata ({id}): l'utente la vedrà in Attenzioni."
+                            "Proposal created ({id}): the user will see it in Attention."
                         ))
                     }
                 }
             }
             "cortex_handoff" => {
                 let to = need(args, &["toBot", "to", "bot"])?;
-                let text = need(args, &["testo", "text"])?;
+                let text = need(args, &["text", "testo"])?;
                 let target = self
                     .store
                     .find(to)
-                    .ok_or_else(|| ToolError(format!("Nessun bot si chiama «{to}».")))?;
+                    .ok_or_else(|| ToolError(format!("No bot is called “{to}”.")))?;
                 if target.archived {
-                    return Err(ToolError(format!("Il bot «{}» è archiviato.", target.name)));
+                    return Err(ToolError(format!("The bot “{}” is archived.", target.name)));
                 }
                 let allowed = bot.allowed_handoff_to.iter().any(|a| {
                     a == "*"
@@ -559,7 +559,7 @@ impl McpServer {
                 });
                 if !allowed {
                     return Err(ToolError(format!(
-                        "Rifiutato: non puoi passare compiti a «{}».",
+                        "Refused: you cannot hand tasks to “{}”.",
                         target.name
                     )));
                 }
@@ -567,8 +567,8 @@ impl McpServer {
                 // uno in «Accesso completo».
                 if target.permission_mode > bot.permission_mode {
                     return Err(ToolError(format!(
-                        "Rifiutato: «{}» lavora in «{}», con permessi più ampi dei tuoi («{}»). \
-                         Proponilo all'utente con cortex_propose.",
+                        "Refused: “{}” works in “{}”, with wider permissions than yours (“{}”). \
+                         Propose it to the user with cortex_propose.",
                         target.name,
                         target.permission_mode.label(),
                         bot.permission_mode.label()
@@ -581,7 +581,7 @@ impl McpServer {
                     .any(|p| !bot.is_enabled_on(p));
                 if foreign {
                     return Err(ToolError(format!(
-                        "Rifiutato: «{}» è abilitato su progetti che non sono tuoi.",
+                        "Refused: “{}” is enabled on projects that are not yours.",
                         target.name
                     )));
                 }
@@ -590,8 +590,8 @@ impl McpServer {
                     let p = self.project_known(p)?;
                     if !bot.is_enabled_on(&p.id) {
                         return Err(ToolError(format!(
-                            "Rifiutato: {}",
-                            "Il progetto non è abilitato per questo bot: niente lavoro fuori dai progetti abilitati."
+                            "Refused: {}",
+                            "The project is not enabled for this bot: no work outside the enabled projects."
                         )));
                     }
                 }
@@ -606,14 +606,14 @@ impl McpServer {
                         .or(self.current_task.as_deref()),
                 )?;
                 self.host.task_created(&task);
-                Ok(format!("Compito {} passato a «{}».", task.id, target.name))
+                Ok(format!("Task {} handed to “{}”.", task.id, target.name))
             }
             "cortex_task_reply" => {
                 let tid = need(args, &["taskID", "taskId", "task_id"])?;
-                let result = need(args, &["esito", "result"])?;
+                let result = need(args, &["result", "esito"])?;
                 let task = self.tasks.get(tid)?;
                 if !task.to.is_bot(&bot.id) {
-                    return Err(ToolError("Rifiutato: il compito non è tuo.".into()));
+                    return Err(ToolError("Refused: the task is not yours.".into()));
                 }
                 if task.status == TaskStatus::Queued {
                     self.tasks.transition(tid, TaskStatus::Running, None)?;
@@ -622,21 +622,21 @@ impl McpServer {
                     .tasks
                     .transition(tid, TaskStatus::Done, Some(result.into()))?;
                 self.host.task_replied(&done);
-                Ok(format!("Compito {} chiuso.", done.id))
+                Ok(format!("Task {} closed.", done.id))
             }
             "cortex_remember" => {
-                let text = need(args, &["testo", "text"])?;
+                let text = need(args, &["text", "testo"])?;
                 Ok(
                     match memory::remember(&self.store, &self.hub, &bot, text)? {
                         memory::RememberOutcome::Pending { .. } => {
-                            "In attesa: l'utente approva le cose da ricordare.".into()
+                            "Pending: the user approves the things to remember.".into()
                         }
-                        memory::RememberOutcome::Written { .. } => "Scritto in MEMORY.md.".into(),
-                        memory::RememberOutcome::Duplicate => "Lo ricordavi già.".into(),
+                        memory::RememberOutcome::Written { .. } => "Written in MEMORY.md.".into(),
+                        memory::RememberOutcome::Duplicate => "You already remembered it.".into(),
                     },
                 )
             }
-            _ => Err(ToolError(format!("Strumento sconosciuto: {name}"))),
+            _ => Err(ToolError(format!("Unknown tool: {name}"))),
         }
     }
 
@@ -653,7 +653,7 @@ impl McpServer {
     ) -> Result<Option<String>, ToolError> {
         match decide(bot.permission_mode, kind, bot.is_enabled_on(project_id)) {
             Decision::Allow => Ok(None),
-            Decision::Deny(why) => Err(ToolError(format!("Rifiutato: {why}"))),
+            Decision::Deny(why) => Err(ToolError(format!("Refused: {why}"))),
             Decision::Propose(why) => {
                 let (id, created) =
                     self.propose(bot, project_id, Some(tool), args.clone(), what, &why)?;
@@ -692,8 +692,10 @@ impl McpServer {
             Attention::new(
                 AttentionKind::Info,
                 AttentionSource::new(SourceType::Session, &format!("{session_id}:unita")),
-                &format!("«{}» ha unito una Sessione", bot.name),
-                &format!("Commit di merge {commit}: rivedi il diff; finché non fai push si può annullare."),
+                &format!("“{}” merged a Session", bot.name),
+                &format!(
+                    "Merge commit {commit}: review the diff; until you push it can be undone."
+                ),
             )
             .project(project_id)
             .bot(&bot.id),
@@ -800,7 +802,7 @@ fn proposal_detail(p: &Proposal) -> String {
     }
     match &p.tool {
         Some(tool) => format!(
-            "{}\n\nCon Approva: {tool}\n{}",
+            "{}\n\nOn Approve: {tool}\n{}",
             p.reason,
             serde_json::to_string_pretty(&p.arguments).unwrap_or_default()
         ),
@@ -812,7 +814,7 @@ fn proposal_detail(p: &Proposal) -> String {
 fn proposal_title(bot: &BotConfig, p: &Proposal) -> String {
     match p.tool.as_deref() {
         Some("cortex_start_session") => format!("{} wants to {}", bot.name, p.action),
-        _ => format!("«{}» propone: {}", bot.name, p.action),
+        _ => format!("“{}” proposes: {}", bot.name, p.action),
     }
 }
 
@@ -854,7 +856,7 @@ pub fn decide_proposal(
             .items
             .iter_mut()
             .find(|p| p.id.eq_ignore_ascii_case(proposal_id))
-            .ok_or_else(|| CortexError::NotFound("Proposta non trovata.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Proposal not found.".into()))?;
         if p.status != ProposalStatus::Pending {
             return Ok(p.clone());
         }
@@ -869,10 +871,10 @@ pub fn decide_proposal(
             });
         } else if !bot.is_enabled_on(&p.project_id) {
             p.status = ProposalStatus::Failed;
-            p.outcome = Some("Il progetto non è più abilitato per il bot.".into());
+            p.outcome = Some("The project is no longer enabled for the bot.".into());
         } else {
             p.status = ProposalStatus::Approved;
-            p.outcome = Some("In esecuzione…".into());
+            p.outcome = Some("Running…".into());
         }
         let out = p.clone();
         save_proposals(&server.store, &dir, f)?;
@@ -885,7 +887,7 @@ pub fn decide_proposal(
     {
         let args = p.arguments.clone();
         let outcome: Result<String, ToolError> = match p.tool.as_deref() {
-            None => Ok("Approvata.".into()),
+            None => Ok("Approved.".into()),
             // Linked to the task the bot was working on when it proposed.
             Some("cortex_start_session") => {
                 server.start_session_for(&bot, &p.project_id, &args, p.task_id.as_deref())
@@ -898,7 +900,7 @@ pub fn decide_proposal(
                     arg(&args, &["program"]).unwrap_or("shell"),
                     arg(&args, &["workspace", "sessionID", "sessionId"]),
                 )
-                .map(|id| format!("Terminale aperto: {id}"))
+                .map(|id| format!("Terminal opened: {id}"))
                 .map_err(Into::into),
             Some("cortex_send_to_chat") => server
                 .host
@@ -908,7 +910,7 @@ pub fn decide_proposal(
                     arg(&args, &["chatID", "chatId", "chat_id"]),
                     arg(&args, &["text", "testo"]).unwrap_or(""),
                 )
-                .map(|id| format!("Messaggio inviato nella chat {id}"))
+                .map(|id| format!("Message sent in the chat {id}"))
                 .map_err(Into::into),
             Some("cortex_merge_session") => {
                 let sid = arg(&args, &["sessionID", "sessionId", "session_id"])
@@ -917,10 +919,10 @@ pub fn decide_proposal(
                 server
                     .host
                     .merge_session(&sid)
-                    .map(|c| format!("Sessione unita: {c}"))
+                    .map(|c| format!("Session merged: {c}"))
                     .map_err(Into::into)
             }
-            Some(other) => Err(ToolError(format!("Azione non eseguibile: {other}"))),
+            Some(other) => Err(ToolError(format!("Action cannot be run: {other}"))),
         };
         match outcome {
             Ok(o) => {
@@ -969,38 +971,37 @@ pub fn run_dir(data_dir: &Path) -> PathBuf {
 fn private_dir(dir: &Path) -> CortexResult<()> {
     let refuse = |why: &str| {
         Err(CortexError::InvalidData(format!(
-            "Cartella del turno {} non sicura: {why}.",
+            "Turn folder {} not safe: {why}.",
             dir.display()
         )))
     };
-    let meta =
-        std::fs::symlink_metadata(dir).map_err(|e| CortexError::io("cartella del turno", &e))?;
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| CortexError::io("turn folder", &e))?;
     if !meta.is_dir() {
-        return refuse("non è una cartella");
+        return refuse("not a folder");
     }
     if std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).is_err() {
-        return refuse("non è dell'utente");
+        return refuse("not owned by the user");
     }
     let mode = std::fs::symlink_metadata(dir)
-        .map_err(|e| CortexError::io("cartella del turno", &e))?
+        .map_err(|e| CortexError::io("turn folder", &e))?
         .permissions()
         .mode();
     if mode & 0o077 != 0 {
-        return refuse("aperta ad altri");
+        return refuse("open to others");
     }
     Ok(())
 }
 
 impl TurnServer {
     pub fn start(run_dir: &Path, relay: &Path, server: Arc<McpServer>) -> CortexResult<TurnServer> {
-        std::fs::create_dir_all(run_dir).map_err(|e| CortexError::io("cartella del turno", &e))?;
+        std::fs::create_dir_all(run_dir).map_err(|e| CortexError::io("turn folder", &e))?;
         private_dir(run_dir)?;
         let short = new_id().replace('-', "")[..12].to_lowercase();
         let socket = run_dir.join(format!("{short}.sock"));
         let config = run_dir.join(format!("{short}.json"));
         let token = new_id();
         let listener =
-            UnixListener::bind(&socket).map_err(|e| CortexError::io("socket del turno", &e))?;
+            UnixListener::bind(&socket).map_err(|e| CortexError::io("turn socket", &e))?;
         let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
         // Configurazione MCP del turno, compatta e in un ordine fisso.
         let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
@@ -1021,7 +1022,7 @@ impl TurnServer {
         };
         if let Err(e) = write_config() {
             let _ = std::fs::remove_file(&socket);
-            return Err(CortexError::io("configurazione MCP del turno", &e));
+            return Err(CortexError::io("turn MCP configuration", &e));
         }
         let stop = Arc::new(AtomicBool::new(false));
         let calls = Arc::new(Mutex::new(vec![]));
@@ -1039,7 +1040,7 @@ impl TurnServer {
                     std::thread::spawn(move || serve(conn, &server, &token, &calls));
                 }
             })
-            .map_err(|e| CortexError::io("thread del server MCP", &e))?;
+            .map_err(|e| CortexError::io("MCP server thread", &e))?;
         Ok(TurnServer {
             socket,
             config,
@@ -1130,12 +1131,12 @@ pub fn relay_main(args: &[String]) -> i32 {
         .position(|a| a == RELAY_FLAG)
         .and_then(|i| args.get(i + 1))
     else {
-        eprintln!("uso: {RELAY_FLAG} <socket>");
+        eprintln!("usage: {RELAY_FLAG} <socket>");
         return 2;
     };
     let token = std::env::var(TOKEN_ENV).unwrap_or_default();
     let Ok(mut stream) = UnixStream::connect(sock) else {
-        eprintln!("server MCP di Cortex non raggiungibile (il turno è finito?)");
+        eprintln!("Cortex MCP server not reachable (has the turn ended?)");
         return 1;
     };
     if stream

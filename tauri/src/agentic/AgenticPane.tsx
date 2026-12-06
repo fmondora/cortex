@@ -1,6 +1,6 @@
-// Scheda Agenti nel riquadro (T6, piano §5.4): la mappa del sistema agentico scoperto davvero nella
-// cartella (progetto o bot), il dettaglio di un agente e l'esploratore Marketplace. In cima,
-// «In esecuzione ora» di quel luogo. Niente dati finti: tutto arriva da Rust.
+// The pane's Agents tab (T6, plan §5.4): the map of the agentic system really found in the folder
+// (project or bot), an agent's detail and the Marketplace explorer. On top, «Running now» for that
+// place. No fake data: everything comes from Rust.
 
 import { Children, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
@@ -66,8 +66,8 @@ export function Scroll({ children }: { children: ReactNode }) {
   )
 }
 
-/** Sopra le pagine Agenti. Le briciole partono dal livello sotto il tab: sulla Mappa non ce ne sono,
- *  sotto c'è solo il ritorno alla Mappa (il nome della pagina è già nel titolo, non si ripete). */
+/** Above the Agents pages. Breadcrumbs start from the level below the tab: there are none on the Map,
+ *  below it there is only the way back to the Map (the page name is already in the title, not repeated). */
 export function Header({ place, back, onMarket }: { place: string; back: boolean; onMarket?: () => void }) {
   const go = useAgentic((s) => s.go)
   const loading = useAgentic((s) => s.loading[place] ?? false)
@@ -81,8 +81,8 @@ export function Header({ place, back, onMarket }: { place: string; back: boolean
           </button>
         )}
       </nav>
-      <button type="button" onClick={() => void useAgentic.getState().load(place)} className={pill} aria-label="Rileggi la cartella">
-        <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden /> Rileggi
+      <button type="button" onClick={() => void useAgentic.getState().load(place)} className={pill} aria-label="Reread the folder">
+        <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden /> Reread
       </button>
       {onMarket && (
         <button type="button" onClick={onMarket} className={pill}>
@@ -93,7 +93,7 @@ export function Header({ place, back, onMarket }: { place: string; back: boolean
   )
 }
 
-/* ---------- Mappa ---------- */
+/* ---------- Map ---------- */
 
 function MapCard({ id, icon: Icon, title, count, sources, plats, action, children }: { id: string; icon: typeof BotIcon; title: string; count: number; sources: string[]; plats?: Platform[]; action?: ReactNode; children: ReactNode }) {
   const [all, setAll] = useState(false)
@@ -121,7 +121,7 @@ function MapCard({ id, icon: Icon, title, count, sources, plats, action, childre
         <div className="mt-1 flex items-center justify-between gap-2 border-t border-line pt-2">
           {list.length > 6 ? (
             <button type="button" onClick={() => setAll((x) => !x)} className={pill}>
-              {all ? 'Meno' : `Altri ${list.length - 6}`}
+              {all ? 'Fewer' : `${list.length - 6} more`}
             </button>
           ) : (
             <span />
@@ -148,7 +148,7 @@ function Row({
   path?: string
   plats?: Platform[]
   tag?: string
-  /** Origine e luogo (T9), come badge a parte. */
+  /** Origin and location (T9), as a separate badge. */
   origin?: string
   warn?: string
   onClick?: () => void
@@ -159,7 +159,7 @@ function Row({
         <span className="min-w-0 truncate text-[14px] font-medium">{title}</span>
         {warn && (
           <span title={warn} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--del-bg)] px-1.5 py-px text-[11px] text-[var(--del-fg)]">
-            <AlertTriangle className="size-3" aria-hidden /> avviso
+            <AlertTriangle className="size-3" aria-hidden /> warning
           </span>
         )}
         <span className="flex-1" />
@@ -193,7 +193,7 @@ function McpRow({ place, m }: { place: string; m: McpServer }) {
   const probe = useAgentic((s) => s.probes[detailKey(place, m.id)])
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const result = probe && probe !== 'running' && !('error' in probe) ? probe : null
-  const state = probe === 'running' ? 'in prova…' : result ? (result.ok ? 'connesso' : 'errore') : probe && 'error' in probe ? 'non provato' : 'non provato'
+  const state = probe === 'running' ? 'testing…' : result ? (result.ok ? 'connected' : 'error') : 'not tested'
   return (
     <li data-testid="mcp-row">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="block w-full rounded-xl px-3 py-2 text-left transition-colors duration-150 hover:bg-hover">
@@ -212,7 +212,7 @@ function McpRow({ place, m }: { place: string; m: McpServer }) {
       {open && (
         <div className="fade-in space-y-1.5 px-3 pb-2">
           <p className={`${mono} break-all`}>{m.transport === 'stdio' ? `$ ${m.command}` : m.command}</p>
-          {m.envKeys.length > 0 && <p className="text-[12px] text-muted">Variabili: {m.envKeys.join(', ')} (valori non mostrati)</p>}
+          {m.envKeys.length > 0 && <p className="text-[12px] text-muted">Variables: {m.envKeys.join(', ')} (values not shown)</p>}
           {result && (
             <p className={`text-[12.5px] ${result.ok ? '' : 'text-[var(--del-fg)]'}`}>
               {result.message}
@@ -224,17 +224,17 @@ function McpRow({ place, m }: { place: string; m: McpServer }) {
             <ConfirmButton
               label={
                 <>
-                  <Plug className="size-3.5" aria-hidden /> Prova la connessione
+                  <Plug className="size-3.5" aria-hidden /> Test the connection
                 </>
               }
-              question={`Avvio «${m.command.split(' ')[0]}» nella cartella del progetto per provarlo?`}
-              confirmLabel="Avvia e prova"
+              question={`Start “${m.command.split(' ')[0]}” in the project folder to test it?`}
+              confirmLabel="Start and test"
               disabled={probe === 'running' || !writable}
               onConfirm={() => void useAgentic.getState().probe(place, m.id)}
               className={pill}
             />
           ) : (
-            <p className="text-[12px] text-muted">Server remoto: niente prova (Cortex non usa la rete).</p>
+            <p className="text-[12px] text-muted">Remote server: no test (Cortex does not use the network).</p>
           )}
         </div>
       )}
@@ -254,9 +254,9 @@ function EnabledProjects({ botId }: { botId: string }) {
   const enabled = projects.filter((p) => bot?.config.enabledProjects.some((e) => e.toUpperCase() === p.id.toUpperCase()))
   return (
     <section className="mt-8">
-      <h2 className="mb-2 text-[13px] font-semibold tracking-tight">Cosa usa sui progetti abilitati · {enabled.length}</h2>
+      <h2 className="mb-2 text-[13px] font-semibold tracking-tight">What it uses in the enabled projects · {enabled.length}</h2>
       {enabled.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">Nessun progetto abilitato: guarda e basta.</p>
+        <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">No enabled projects: it only looks.</p>
       ) : (
         <ul className="space-y-1.5">
           {enabled.map((p) => (
@@ -271,7 +271,7 @@ function EnabledProjects({ botId }: { botId: string }) {
                 className="flex w-full items-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2.5 text-left text-[14px] hover:bg-hover"
               >
                 <span className="flex-1">{p.name}</span>
-                <span className="text-[12.5px] text-muted">Mappa di {p.name}</span>
+                <span className="text-[12.5px] text-muted">Map of {p.name}</span>
                 <ChevronRight className="size-3.5 text-muted" aria-hidden />
               </button>
             </li>
@@ -294,9 +294,9 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
       .map((w) => w.message)
       .join(' ') || undefined
   const missing = [
-    !map.instructions.length && 'Istruzioni',
-    !map.agents.length && 'Agenti',
-    !map.commands.length && 'Comandi',
+    !map.instructions.length && 'Instructions',
+    !map.agents.length && 'Agents',
+    !map.commands.length && 'Commands',
     !map.skills.length && 'Skill',
     !map.hooks.length && 'Hook',
     !map.mcp.length && 'Server MCP',
@@ -311,37 +311,37 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
           <div className="min-w-0">
             <h1 className="text-[26px] font-semibold tracking-tight">{map.bot ? T.folderTitle(name) : T.agenticTitle(name)}</h1>
             <p className="mt-1 text-[14px] text-muted">
-              Trovato in <span className="font-mono text-[12.5px] break-all text-fg">{map.root}/</span>
-              {!empty && ' · con il file da cui viene ogni cosa.'}
+              Found in <span className="font-mono text-[12.5px] break-all text-fg">{map.root}/</span>
+              {!empty && ' · with the file each thing comes from.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
             {map.platforms.length > 0 && <Plats list={map.platforms} />}
-            <span className="text-[12px] text-muted tabular-nums" title="Tempo della scansione">
+            <span className="text-[12px] text-muted tabular-nums" title="Scan time">
               {map.elapsedMs.toFixed(0)} ms
             </span>
           </div>
         </div>
 
-        <section aria-label="In esecuzione ora" data-testid="running-strip" className="mt-6 rounded-2xl border border-line bg-panel/60 px-4 py-3">
-          <h2 className="mb-2 text-[12.5px] font-semibold text-muted">In esecuzione ora</h2>
-          <RunningList filter={filter} emptyText="Niente in esecuzione qui, adesso." />
+        <section aria-label={L.runningNow} data-testid="running-strip" className="mt-6 rounded-2xl border border-line bg-panel/60 px-4 py-3">
+          <h2 className="mb-2 text-[12.5px] font-semibold text-muted">{L.runningNow}</h2>
+          <RunningList filter={filter} emptyText="Nothing running here right now." />
         </section>
 
-        {map.truncated && <p className="mt-4 text-[13px] text-muted">Cartella molto grande: la scansione si è fermata ai limiti, qualcosa può mancare.</p>}
+        {map.truncated && <p className="mt-4 text-[13px] text-muted">Very large folder: the scan stopped at its limits, something may be missing.</p>}
 
         {empty ? (
           <div className="view-enter mx-auto mt-14 max-w-[480px] pb-10 text-center" data-testid="agentic-empty">
             <span className="mx-auto grid size-14 place-items-center rounded-full bg-hover">
               <Sparkles className="size-6 text-muted" aria-hidden />
             </span>
-            <p className="mt-5 text-[20px] font-medium tracking-tight">Nessun sistema agentico trovato</p>
+            <p className="mt-5 text-[20px] font-medium tracking-tight">No agentic system found</p>
             <p className="mt-2 text-[15px] leading-7 text-muted">
-              Qui non ci sono istruzioni, agenti né server MCP. Aggiungi un <span className="font-mono text-[13.5px] text-fg">CLAUDE.md</span> o un agente in <span className="font-mono text-[13.5px] text-fg">.claude/agents/</span>, e comparirà in questa mappa.
+              There are no instructions, agents or MCP servers here. Add a <span className="font-mono text-[13.5px] text-fg">CLAUDE.md</span> or an agent in <span className="font-mono text-[13.5px] text-fg">.claude/agents/</span>, and it will appear on this map.
             </p>
             {!map.bot && (
               <button type="button" onClick={() => go(place, { type: 'market' })} className={`${pill} mt-5`}>
-                <Store className="size-3.5" aria-hidden /> Oppure guarda il Marketplace
+                <Store className="size-3.5" aria-hidden /> Or look at the Marketplace
               </button>
             )}
           </div>
@@ -349,14 +349,14 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
           <>
             <div className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(330px,1fr))] gap-3">
               {map.instructions.length > 0 && (
-                <MapCard id="instructions" icon={FileText} title="Istruzioni" count={map.instructions.length} sources={map.bot ? ['SOUL.md', 'istruzioni/', 'CLAUDE.md'] : ['CLAUDE.md', 'AGENTS.md', '.cursor/rules/']} plats={uniq(map.instructions.flatMap((i) => i.platforms))}>
+                <MapCard id="instructions" icon={FileText} title="Instructions" count={map.instructions.length} sources={map.bot ? ['SOUL.md', 'istruzioni/', 'CLAUDE.md'] : ['CLAUDE.md', 'AGENTS.md', '.cursor/rules/']} plats={uniq(map.instructions.flatMap((i) => i.platforms))}>
                   {map.instructions.map((i) => (
-                    <Row key={i.path} title={i.name} sub={i.summary} path={i.path} plats={i.platforms} tag={i.nested ? 'annidato' : `${i.lines} righe`} />
+                    <Row key={i.path} title={i.name} sub={i.summary} path={i.path} plats={i.platforms} tag={i.nested ? 'nested' : `${i.lines} lines`} />
                   ))}
                 </MapCard>
               )}
               {map.agents.length > 0 && (
-                <MapCard id="agents" icon={BotIcon} title="Agenti" count={map.agents.length} sources={['.claude/agents/', '.qwen/agents/', 'plugin']} plats={uniq(map.agents.flatMap((a) => a.platforms))}>
+                <MapCard id="agents" icon={BotIcon} title="Agents" count={map.agents.length} sources={['.claude/agents/', '.qwen/agents/', 'plugin']} plats={uniq(map.agents.flatMap((a) => a.platforms))}>
                   {map.agents.map((a) => (
                     <Row
                       key={a.path}
@@ -365,7 +365,7 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
                       path={a.plugin ? `plugin ${a.plugin}` : a.path}
                       plats={a.platforms}
                       origin={a.origin === 'repo' && a.location === 'local' ? undefined : originTag(a.origin, a.location, marketOf(a.plugin))}
-                      tag={a.toVerify ? 'da verificare' : (a.model ?? undefined)}
+                      tag={a.toVerify ? 'to be verified' : (a.model ?? undefined)}
                       warn={a.warnings.join(' ') || undefined}
                       onClick={() => toAgent(a)}
                     />
@@ -373,14 +373,14 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
                 </MapCard>
               )}
               {map.commands.length > 0 && (
-                <MapCard id="commands" icon={SquareSlash} title="Comandi" count={map.commands.length} sources={['.claude/commands/', 'plugin']} plats={uniq(map.commands.flatMap((c) => c.platforms))}>
+                <MapCard id="commands" icon={SquareSlash} title="Commands" count={map.commands.length} sources={['.claude/commands/', 'plugin']} plats={uniq(map.commands.flatMap((c) => c.platforms))}>
                   {map.commands.map((c) => (
                     <Row key={c.path} title={`/${c.name}`} sub={c.description} path={c.plugin ? `plugin ${c.plugin}` : c.path} warn={warnOf(c.path)} />
                   ))}
                 </MapCard>
               )}
               {map.skills.length > 0 && (
-                <MapCard id="skills" icon={Sparkles} title="Skill" count={map.skills.length} sources={['.claude/skills/', 'skill dei plugin']} plats={['claude']}>
+                <MapCard id="skills" icon={Sparkles} title="Skill" count={map.skills.length} sources={['.claude/skills/', 'plugin skills']} plats={['claude']}>
                   {map.skills.map((x) => (
                     <Row key={x.path} title={x.name} sub={x.description} path={x.plugin ? `plugin ${x.plugin}` : x.path} />
                   ))}
@@ -402,7 +402,7 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
                 </MapCard>
               )}
               {map.mcp.length > 0 && (
-                <MapCard id="mcp" icon={Plug} title="Server MCP" count={map.mcp.length} sources={['.mcp.json', '.cursor/mcp.json', 'plugin']} plats={uniq(map.mcp.flatMap((m) => m.platforms))}>
+                <MapCard id="mcp" icon={Plug} title="MCP servers" count={map.mcp.length} sources={['.mcp.json', '.cursor/mcp.json', 'plugin']} plats={uniq(map.mcp.flatMap((m) => m.platforms))}>
                   {map.mcp.map((m) => (
                     <McpRow key={m.id} place={place} m={m} />
                   ))}
@@ -412,21 +412,21 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
                 <MapCard
                   id="plugins"
                   icon={Package}
-                  title="Plugin e Marketplace"
+                  title="Plugins and Marketplace"
                   count={map.plugins.length}
-                  sources={[map.marketplaceFile ?? 'nessun marketplace nel repo', 'enabledPlugins in .claude/settings.json']}
+                  sources={[map.marketplaceFile ?? 'no marketplace in the repo', 'enabledPlugins in .claude/settings.json']}
                   action={
                     <button type="button" onClick={() => go(place, { type: 'market' })} className={pill}>
-                      <Store className="size-3.5" aria-hidden /> Apri il Marketplace
+                      <Store className="size-3.5" aria-hidden /> Open the Marketplace
                     </button>
                   }
                 >
-                  {map.plugins.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">Nessun plugin installato nel progetto.</li>}
+                  {map.plugins.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">No plugins installed in the project.</li>}
                   {map.plugins.map((p) => (
                     <Row
                       key={p.id}
                       title={p.name}
-                      sub={p.description || (p.location === 'missing' ? 'File non trovati su questo Mac (né nel repo né nella cache dei plugin di Claude Code).' : undefined)}
+                      sub={p.description || (p.location === 'missing' ? 'Files not found on this Mac (neither in the repo nor in the Claude Code plugin cache).' : undefined)}
                       path={`${p.dir ?? `marketplace ${p.marketplace}`}${p.version ? ` · v${p.version}` : ''}`}
                       origin={originTag(p.origin, p.location, p.marketplace)}
                       onClick={() => go(place, { type: 'market', market: p.marketplace, plugin: p.id })}
@@ -438,30 +438,30 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
                 <MapCard
                   id="pipelines"
                   icon={Workflow}
-                  title="Pipeline · cooperazione agentica"
+                  title="Pipelines · agentic cooperation"
                   count={map.pipelines.length}
                   sources={['.cortex/pipelines/']}
                   action={
                     <button type="button" onClick={() => go(place, { type: 'read' })} className={pill}>
-                      <WandSparkles className="size-3.5" aria-hidden /> Leggi con l'AI
+                      <WandSparkles className="size-3.5" aria-hidden /> {L.readWithAI}
                     </button>
                   }
                 >
-                  {map.pipelines.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">Nessuna pipeline. «Leggi con l'AI» ne propone una dagli agenti che ci sono.</li>}
+                  {map.pipelines.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">No pipelines. “{L.readWithAI}” proposes one from the agents that are there.</li>}
                   {map.pipelines.map((p) => (
-                    <Row key={p.id} title={p.name} sub={`${p.steps} passi · ${p.gates} cancelli`} path={p.path} onClick={() => go(place, { type: 'pipeline', id: p.id })} />
+                    <Row key={p.id} title={p.name} sub={`${p.steps} ${p.steps === 1 ? 'step' : 'steps'} · ${p.gates} ${p.gates === 1 ? 'gate' : 'gates'}`} path={p.path} onClick={() => go(place, { type: 'pipeline', id: p.id })} />
                   ))}
                 </MapCard>
               )}
             </div>
-            {missing.length > 0 && <p className="mt-4 px-1 text-[13px] text-muted">Non trovati qui: {missing.join(', ')}.</p>}
+            {missing.length > 0 && <p className="mt-4 px-1 text-[13px] text-muted">Not found here: {missing.join(', ')}.</p>}
           </>
         )}
 
         {map.warnings.length > 0 && (
           <section className="mt-6">
             <button type="button" aria-expanded={showWarnings} onClick={() => setShowWarnings((x) => !x)} className={pill}>
-              <AlertTriangle className="size-3.5" aria-hidden /> Avvisi · {map.warnings.length}
+              <AlertTriangle className="size-3.5" aria-hidden /> Warnings · {map.warnings.length}
             </button>
             {showWarnings && (
               <ul className="fade-in mt-2 space-y-1 text-[13px]">
@@ -482,7 +482,7 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
   )
 }
 
-/* ---------- Dettaglio agente ---------- */
+/* ---------- Agent detail ---------- */
 
 export function Block({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -499,7 +499,7 @@ export function Block({ title, hint, action, children }: { title: string; hint?:
   )
 }
 
-const KIND_LABEL: Record<UsedBy['kind'], string> = { chat: 'chat', bot: 'bot', session: 'sessione', pipeline: 'pipeline', agent: 'agente' }
+const KIND_LABEL: Record<UsedBy['kind'], string> = { chat: 'chat', bot: 'bot', session: 'Session', pipeline: 'pipeline', agent: 'agent' }
 
 function openUsedBy(place: string, u: UsedBy) {
   const projectPlace = !isBotPlace(place)
@@ -520,12 +520,12 @@ function openUsedBy(place: string, u: UsedBy) {
   }
 }
 
-const STATUS_LABEL: Record<RecentRun['status'], string> = { running: 'in esecuzione', done: 'riuscito', failed: 'fallito', stopped: 'fermato', ended: 'finito' }
+const STATUS_LABEL: Record<RecentRun['status'], string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped', ended: 'ended' }
 
 function when(iso: string | null) {
   if (!iso) return ''
   const d = new Date(iso)
-  return d.toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
 function ConfigBlock({ place, d }: { place: string; d: AgentDetail }) {
@@ -541,20 +541,20 @@ function ConfigBlock({ place, d }: { place: string; d: AgentDetail }) {
   const changedOnDisk = draft !== undefined && base !== undefined && base !== d.hash
   const banner = conflict || changedOnDisk
   return (
-    <Block title="Configurazione" hint={d.editable ? 'Il frontmatter letto dal file; il file grezzo a destra si può modificare.' : 'In sola lettura (plugin, file grande o cartella protetta).'}>
+    <Block title="Configuration" hint={d.editable ? 'The frontmatter read from the file; the raw file on the right can be edited.' : 'Read-only (plugin, large file or protected folder).'}>
       {banner && (
         <div role="alert" data-testid="agent-conflict" className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--del-fg)]/40 bg-[var(--del-bg)] px-4 py-2.5 text-[13.5px]">
           <AlertTriangle className="size-4 shrink-0 text-[var(--del-fg)]" aria-hidden />
-          <span className="min-w-0 flex-1">Il file è cambiato su disco mentre lo modificavi: non ho sovrascritto niente.</span>
+          <span className="min-w-0 flex-1">The file changed on disk while you were editing it: nothing was overwritten.</span>
           <button type="button" onClick={() => void reloadAgent(place, d.agent.path)} className={pill}>
-            Ricarica dal disco
+            Reload from disk
           </button>
-          <ConfirmButton label="Mantieni la mia" question="Sovrascrivo il file su disco con la tua versione?" confirmLabel="Sovrascrivi" danger onConfirm={() => void saveAgent(place, d.agent.path, true)} className={pill} />
+          <ConfirmButton label="Keep mine" question="Overwrite the file on disk with your version?" confirmLabel="Overwrite" danger onConfirm={() => void saveAgent(place, d.agent.path, true)} className={pill} />
         </div>
       )}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <dl className="rounded-2xl border border-line bg-panel px-4 py-2">
-          {d.fields.length === 0 && <p className="py-2 text-[13px] text-muted">Nessun frontmatter.</p>}
+          {d.fields.length === 0 && <p className="py-2 text-[13px] text-muted">No frontmatter.</p>}
           {d.fields.map((f, i) => (
             <div key={f.key} className={`grid grid-cols-[110px_minmax(0,1fr)] gap-3 py-2 text-[13.5px] ${i < d.fields.length - 1 ? 'border-b border-line' : ''}`}>
               <dt className="text-muted">{f.key}</dt>
@@ -576,9 +576,9 @@ function ConfigBlock({ place, d }: { place: string; d: AgentDetail }) {
             {edited && !banner && (
               <>
                 <button type="button" onClick={() => setDraft(place, d.agent.path, null)} className={pill}>
-                  Annulla
+                  {L.cancel}
                 </button>
-                <ConfirmButton label="Salva" question={`Salvo ${d.agent.path.split('/').pop()}?`} confirmLabel="Salva" disabled={saving} onConfirm={() => void saveAgent(place, d.agent.path)} className={pillSolid} />
+                <ConfirmButton label={L.save} question={`Save ${d.agent.path.split('/').pop()}?`} confirmLabel={L.save} disabled={saving} onConfirm={() => void saveAgent(place, d.agent.path)} className={pillSolid} />
               </>
             )}
           </div>
@@ -587,7 +587,7 @@ function ConfigBlock({ place, d }: { place: string; d: AgentDetail }) {
             readOnly={!d.editable}
             onChange={(e) => setDraft(place, d.agent.path, e.target.value)}
             spellCheck={false}
-            aria-label={`File grezzo di ${d.agent.name}`}
+            aria-label={`Raw file of ${d.agent.name}`}
             className="min-h-[260px] flex-1 resize-y bg-transparent px-4 py-3 font-mono text-[12.5px] leading-6 focus:outline-none"
           />
         </div>
@@ -623,7 +623,7 @@ function AgentDetailView({ place, path }: { place: string; path: string }) {
     return (
       <div className="flex h-full flex-col">
         <Header place={place} back />
-        <Scroll>{error ? <p className="mt-10 text-center text-muted">{error}</p> : <p className="mt-10 text-center text-muted">Leggo l’agente…</p>}</Scroll>
+        <Scroll>{error ? <p className="mt-10 text-center text-muted">{error}</p> : <p className="mt-10 text-center text-muted">Reading the agent…</p>}</Scroll>
       </div>
     )
   }
@@ -643,7 +643,7 @@ function AgentDetailView({ place, path }: { place: string; path: string }) {
             <h1 className="flex flex-wrap items-center gap-2 text-[24px] font-semibold tracking-tight">
               {a.name}
               <Plats list={a.platforms} />
-              {a.toVerify && <span className="rounded-full bg-hover px-2 py-px text-[11.5px] text-muted">formato da verificare</span>}
+              {a.toVerify && <span className="rounded-full bg-hover px-2 py-px text-[11.5px] text-muted">format to be verified</span>}
             </h1>
             <p className="mt-1 text-[15px] leading-7 text-muted">{a.description}</p>
           </div>
@@ -652,44 +652,44 @@ function AgentDetailView({ place, path }: { place: string; path: string }) {
         <ConfigBlock place={place} d={d} />
 
         <div className="grid gap-x-6 lg:grid-cols-2">
-          <Block title="Provenienza">
+          <Block title="Provenance">
             <div className="rounded-2xl border border-line bg-panel px-4 py-3.5">
               {d.provenance.kind === 'plugin' ? (
                 <>
                   <p className="text-[14.5px]">
-                    Dal plugin <span className="font-medium">{d.provenance.plugin}</span>
+                    From plugin <span className="font-medium">{d.provenance.plugin}</span>
                     {d.provenance.marketplace && (
                       <>
                         {' '}
-                        del marketplace <span className="font-medium">{d.provenance.marketplace}</span>
+                        of marketplace <span className="font-medium">{d.provenance.marketplace}</span>
                       </>
                     )}
                   </p>
                   <p className="mt-1 flex flex-wrap gap-1.5 text-[12px]" data-testid="provenance-tags">
                     <span className="rounded-full bg-hover px-2 py-px text-muted" data-origin={d.provenance.origin}>
-                      Origine: {d.provenance.origin === 'repo' ? 'repo' : `marketplace ${d.provenance.marketplace ?? ''}`.trim()}
+                      Origin: {d.provenance.origin === 'repo' ? 'repo' : `marketplace ${d.provenance.marketplace ?? ''}`.trim()}
                     </span>
                     <span className="rounded-full bg-hover px-2 py-px text-muted" data-location={d.provenance.location}>
-                      Luogo: {d.provenance.location === 'local' ? 'questo Mac' : d.provenance.location === 'remote' ? 'remoto' : 'non su questo Mac'}
+                      Location: {d.provenance.location === 'local' ? 'this Mac' : d.provenance.location === 'remote' ? 'remote' : 'not on this Mac'}
                     </span>
                   </p>
                   <p className={`${mono} mt-0.5`}>{d.provenance.path}</p>
                   <button type="button" onClick={() => go(place, { type: 'market', market: d.provenance.marketplace ?? undefined, plugin: a.plugin ?? undefined })} className={`${pill} mt-2`}>
-                    <Store className="size-3.5" aria-hidden /> Vedi nel Marketplace
+                    <Store className="size-3.5" aria-hidden /> View in the Marketplace
                   </button>
                 </>
               ) : (
                 <>
-                  <p className="text-[14.5px]">File nel repo</p>
+                  <p className="text-[14.5px]">File in the repo</p>
                   <p className={`${mono} mt-0.5`}>{d.provenance.path}</p>
-                  <p className="mt-1 text-[12.5px] text-muted">Si modifica qui, si versiona con il codice.</p>
+                  <p className="mt-1 text-[12.5px] text-muted">Edited here, versioned with the code.</p>
                 </>
               )}
             </div>
           </Block>
-          <Block title={`Usato da · ${d.usedBy.length}`} hint="Chat, bot, Sessioni e pipeline che lo citano per nome.">
+          <Block title={`Used by · ${d.usedBy.length}`} hint="Chats, bots, Sessions and pipelines that mention it by name.">
             <ul className="rounded-2xl border border-line bg-panel p-1.5" data-testid="used-by">
-              {d.usedBy.length === 0 && <li className="px-3 py-2 text-[13.5px] text-muted">Nessuno lo cita, per ora.</li>}
+              {d.usedBy.length === 0 && <li className="px-3 py-2 text-[13.5px] text-muted">Nobody mentions it, for now.</li>}
               {d.usedBy.map((u) => {
                 const Icon = u.kind === 'chat' ? MessageSquare : u.kind === 'session' ? GitBranch : u.kind === 'pipeline' ? Workflow : BotIcon
                 const can = u.kind !== 'pipeline' && !(u.kind === 'session' && isBotPlace(place))
@@ -710,15 +710,15 @@ function AgentDetailView({ place, path }: { place: string; path: string }) {
         </div>
 
         <Block
-          title={`Memorie · ${d.memories.length}`}
+          title={`Memories · ${d.memories.length}`}
           hint={d.memories.length ? `In ${[...new Set(d.memories.map((m) => m.path))].join(', ')}` : undefined}
           action={
             d.memories.length > 0 && (
               <label className="flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1">
                 <Search className="size-3.5 text-muted" aria-hidden />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cerca nelle memorie…" aria-label="Cerca nelle memorie" className="w-44 bg-transparent text-[13px] focus:outline-none" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the memories…" aria-label="Search the memories" className="w-44 bg-transparent text-[13px] focus:outline-none" />
                 {q && (
-                  <button type="button" onClick={() => setQ('')} aria-label="Pulisci la ricerca">
+                  <button type="button" onClick={() => setQ('')} aria-label="Clear the search">
                     <X className="size-3 text-muted" aria-hidden />
                   </button>
                 )}
@@ -727,13 +727,13 @@ function AgentDetailView({ place, path }: { place: string; path: string }) {
           }
         >
           {d.memories.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">{d.memoryNote ?? 'Nessuna memoria.'}</p>
+            <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">{d.memoryNote ?? 'No memories.'}</p>
           ) : (
             <ul className="space-y-1.5" data-testid="memories">
-              {memories.length === 0 && <li className="px-1 text-[13.5px] text-muted">Nessuna memoria contiene «{q}».</li>}
+              {memories.length === 0 && <li className="px-1 text-[13.5px] text-muted">No memory contains “{q}”.</li>}
               {memories.map((m) => (
                 <li key={`${m.path}:${m.line}`} className="flex items-baseline gap-3 rounded-2xl border border-line bg-panel px-4 py-2.5">
-                  <span className={`${mono} w-14 shrink-0`}>r. {m.line}</span>
+                  <span className={`${mono} w-14 shrink-0`}>l. {m.line}</span>
                   <span className="min-w-0 flex-1 text-[14px] leading-6">{highlight(m.text, needle)}</span>
                 </li>
               ))}
@@ -741,9 +741,9 @@ function AgentDetailView({ place, path }: { place: string; path: string }) {
           )}
         </Block>
 
-        <Block title="Giri recenti" hint="Dal registro «in esecuzione» di questa apertura, dalle Sessioni e dal registro dei bot che lo citano.">
+        <Block title="Recent runs" hint="From this launch's «running» log, from the Sessions and from the log of the bots that mention it.">
           {d.runs.length === 0 ? (
-            <p className="text-[13.5px] text-muted">Ancora nessun giro.</p>
+            <p className="text-[13.5px] text-muted">No runs yet.</p>
           ) : (
             <ul className="divide-y divide-line rounded-2xl border border-line bg-panel" data-testid="runs">
               {d.runs.map((r) => (
@@ -782,9 +782,9 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-[15px] font-medium">{p.name}</span>
               {p.installed ? (
-                <span className="rounded-full bg-[var(--add-bg)] px-2 py-px text-[11.5px] font-medium text-[var(--add-fg)]">installato{p.version ? ` · v${p.version}` : ''}</span>
+                <span className="rounded-full bg-[var(--add-bg)] px-2 py-px text-[11.5px] font-medium text-[var(--add-fg)]">installed{p.version ? ` · v${p.version}` : ''}</span>
               ) : (
-                <span className="text-[12px] text-muted">{p.version ? `v${p.version} · ` : ''}disponibile</span>
+                <span className="text-[12px] text-muted">{p.version ? `v${p.version} · ` : ''}available</span>
               )}
               <span data-testid="origin-badge" className="rounded-full bg-hover px-1.5 py-px text-[11px] text-muted">
                 {originTag(p.origin, p.location, marketOf(p.id))}
@@ -792,29 +792,29 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
             </span>
             {p.description && <span className="mt-0.5 block text-[13.5px] text-muted">{p.description}</span>}
             <span className={`mt-1 block ${mono}`}>
-              {p.dir && p.origin === 'marketplace' ? `${p.dir} · da ${p.source}` : p.source}
-              {p.author ? ` · di ${p.author}` : ''}
+              {p.dir && p.origin === 'marketplace' ? `${p.dir} · from ${p.source}` : p.source}
+              {p.author ? ` · by ${p.author}` : ''}
             </span>
           </span>
         </button>
         <div className="flex shrink-0 items-center gap-1">
           {busy ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] text-muted">
-              <RefreshCw className="size-3.5 animate-spin" aria-hidden /> {busy === 'install' ? 'Installo…' : busy === 'remove' ? 'Rimuovo…' : 'Aggiorno…'}
+              <RefreshCw className="size-3.5 animate-spin" aria-hidden /> {busy === 'install' ? 'Installing…' : busy === 'remove' ? 'Removing…' : 'Updating…'}
             </span>
           ) : p.installed ? (
             <>
-              <button type="button" disabled title={p.origin === 'repo' ? 'Il plugin sta nel repo: è già all’ultima versione.' : 'Aggiornare un plugin da marketplace richiede la rete: in v1 non si fa da Cortex.'} className={pill}>
-                <RefreshCw className="size-3.5" aria-hidden /> Aggiorna
+              <button type="button" disabled title={p.origin === 'repo' ? 'The plugin lives in the repo: it is already at the latest version.' : 'Updating a marketplace plugin needs the network: in v1 Cortex does not do it.'} className={pill}>
+                <RefreshCw className="size-3.5" aria-hidden /> Update
               </button>
               <ConfirmButton
                 label={
                   <>
-                    <Trash2 className="size-3.5" aria-hidden /> Rimuovi
+                    <Trash2 className="size-3.5" aria-hidden /> {L.remove}
                   </>
                 }
-                question={`Tolgo «${p.name}» da .claude/settings.json?`}
-                confirmLabel="Rimuovi"
+                question={`Remove “${p.name}” from .claude/settings.json?`}
+                confirmLabel={L.remove}
                 danger
                 disabled={!writable}
                 onConfirm={() => act('remove')}
@@ -825,11 +825,11 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
             <ConfirmButton
               label={
                 <>
-                  <Download className="size-3.5" aria-hidden /> Installa
+                  <Download className="size-3.5" aria-hidden /> Install
                 </>
               }
-              question={p.location === 'local' ? `Abilito «${p.name}» nel progetto (.claude/settings.json)?` : `Abilito «${p.name}» nel progetto? Claude Code lo scaricherà da ${p.source} al prossimo avvio.`}
-              confirmLabel="Installa"
+              question={p.location === 'local' ? `Enable “${p.name}” in the project (.claude/settings.json)?` : `Enable “${p.name}” in the project? Claude Code will download it from ${p.source} on its next start.`}
+              confirmLabel="Install"
               disabled={!writable}
               onConfirm={() => act('install')}
               className={pillSolid}
@@ -842,10 +842,10 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
           {c ? (
             (
               [
-                ['Agenti', c.agents],
-                ['Skill', c.skills],
-                ['Comandi', c.commands],
-                ['Server MCP', c.mcp],
+                ['Agents', c.agents],
+                ['Skills', c.skills],
+                ['Commands', c.commands],
+                ['MCP servers', c.mcp],
               ] as const
             )
               .filter(([, xs]) => xs.length > 0)
@@ -856,7 +856,7 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
                 </div>
               ))
           ) : (
-            <p className="text-muted sm:col-span-2">File non trovati su questo Mac (né nel repo né nella cache dei plugin di Claude Code): Cortex non li scarica.</p>
+            <p className="text-muted sm:col-span-2">Files not found on this Mac (neither in the repo nor in the Claude Code plugin cache): Cortex does not download them.</p>
           )}
         </div>
       )}
@@ -883,7 +883,7 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
       <Scroll>
         <h1 className="text-[26px] font-semibold tracking-tight">{L.marketplace}</h1>
         <p className="mt-1 text-[14px] text-muted">
-          {markets.length} marketplace per {name} · {all.filter((p) => p.installed).length} plugin installati nel progetto. Installa e Rimuovi scrivono solo <span className="font-mono text-[12.5px]">.claude/settings.json</span> del progetto, dopo una conferma.
+          {markets.length} {markets.length === 1 ? 'marketplace' : 'marketplaces'} for {name} · {all.filter((p) => p.installed).length} plugins installed in the project. Install and Remove only write the project's <span className="font-mono text-[12.5px]">.claude/settings.json</span>, after a confirmation.
         </p>
         {(error || notice) && (
           <p role="status" className="mt-3 rounded-xl border border-line bg-bubble px-4 py-2.5 text-[13px]">
@@ -893,8 +893,8 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
         <div className="mt-6 grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
           <nav aria-label={L.configuredMarketplaces} className="space-y-1.5">
             <button type="button" aria-current={!page.market ? 'page' : undefined} onClick={() => go(place, { type: 'market' })} className={`block w-full rounded-2xl px-3.5 py-2.5 text-left ${!page.market ? 'bg-active' : 'hover:bg-hover'}`}>
-              <span className="block text-[14.5px] font-medium">Tutti</span>
-              <span className="block text-[12.5px] text-muted">{all.length} plugin</span>
+              <span className="block text-[14.5px] font-medium">All</span>
+              <span className="block text-[12.5px] text-muted">{all.length} {all.length === 1 ? 'plugin' : 'plugins'}</span>
             </button>
             {markets.map((m) => (
               <button key={m.id} type="button" aria-current={page.market === m.id ? 'page' : undefined} onClick={() => go(place, { type: 'market', market: m.id })} className={`block w-full rounded-2xl px-3.5 py-2.5 text-left ${page.market === m.id ? 'bg-active' : 'hover:bg-hover'}`}>
@@ -902,7 +902,7 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
                   <Store className="size-3.5 text-muted" aria-hidden /> {m.name}
                 </span>
                 <span className="block text-[12.5px] text-muted">
-                  {m.plugins.length} plugin · {m.plugins.filter((p) => p.installed).length} installati
+                  {m.plugins.length} {m.plugins.length === 1 ? 'plugin' : 'plugins'} · {m.plugins.filter((p) => p.installed).length} installed
                 </span>
                 <span className="block truncate font-mono text-[11px] text-muted/80">{m.source}</span>
                 {m.note && <span className="block text-[11.5px] text-muted">{m.note}</span>}
@@ -910,17 +910,17 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
             ))}
             {!markets.some((m) => m.inRepo) && (
               <p className="px-3 pt-2 text-[12.5px] leading-5 text-muted">
-                Nessun marketplace nel repo: si aggiunge con <span className="font-mono">.claude-plugin/marketplace.json</span>.
+                No marketplace in the repo: add one with <span className="font-mono">.claude-plugin/marketplace.json</span>.
               </p>
             )}
           </nav>
           <div>
-            <div role="radiogroup" aria-label="Filtra i plugin" className="mb-3 inline-flex rounded-full bg-hover p-0.5 text-[12.5px]">
+            <div role="radiogroup" aria-label="Filter the plugins" className="mb-3 inline-flex rounded-full bg-hover p-0.5 text-[12.5px]">
               {(
                 [
-                  ['all', 'Tutti'],
-                  ['installed', `Installati · ${all.filter((p) => p.installed).length}`],
-                  ['available', `Disponibili · ${all.filter((p) => !p.installed).length}`],
+                  ['all', 'All'],
+                  ['installed', `Installed · ${all.filter((p) => p.installed).length}`],
+                  ['available', `Available · ${all.filter((p) => !p.installed).length}`],
                 ] as const
               ).map(([k, l]) => (
                 <button key={k} type="button" role="radio" aria-checked={filter === k} onClick={() => setFilter(k)} className={`rounded-full px-3 py-0.5 ${filter === k ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
@@ -928,8 +928,8 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
                 </button>
               ))}
             </div>
-            {!v && !error && <p className="text-muted">Leggo i marketplace…</p>}
-            {v && plugins.length === 0 && <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-[14px] text-muted">Nessun plugin qui.</p>}
+            {!v && !error && <p className="text-muted">Reading the marketplaces…</p>}
+            {v && plugins.length === 0 && <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-[14px] text-muted">No plugins here.</p>}
             <ul className="space-y-2.5">
               {plugins.map((p) => (
                 <PluginCard key={p.id} place={place} p={p} focused={page.plugin === p.id} />
@@ -942,11 +942,11 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
   )
 }
 
-/* ---------- Riquadro ---------- */
+/* ---------- Pane ---------- */
 
 const MAP_PAGE: AgenticPage = { type: 'map' }
 
-/** Il riquadro Agenti di un luogo (progetto o cartella di un bot). */
+/** The Agents pane of a place (project or bot folder). */
 export function AgenticPane({ project: place }: { project: Project }) {
   const id = place.id
   const map = useAgentic((s) => s.maps[id])
@@ -965,7 +965,7 @@ export function AgenticPane({ project: place }: { project: Project }) {
       <div className="flex h-full flex-col">
         <Header place={id} back={false} />
         <Scroll>
-          <p className="mt-10 text-center text-muted">{error ?? 'Leggo la cartella…'}</p>
+          <p className="mt-10 text-center text-muted">{error ?? 'Reading the folder…'}</p>
         </Scroll>
       </div>
     )

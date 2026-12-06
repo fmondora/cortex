@@ -19,14 +19,14 @@ function MiniWindow({ look, mode, custom }: { look: Look; mode: Mode; custom?: s
       </div>
       <div className="min-w-0 flex-1 px-2 py-1.5">
         <p className="truncate text-[13px] leading-tight font-semibold" style={{ fontFamily: 'var(--display-font)' }}>
-          Una nota
+          A note
         </p>
         <p className="mt-0.5 truncate text-[10px] leading-snug text-muted" style={{ fontFamily: 'var(--text-font)' }}>
-          Il testo lungo, da leggere
+          The long text, to read
         </p>
         <div className="mt-1.5 flex items-center gap-1">
-          <span className="rounded-full bg-bubble px-1.5 py-px text-[8.5px] text-fg">ciao</span>
-          <span className="rounded-lg bg-accent px-1.5 py-px text-[8.5px] font-medium text-on-accent">Invia</span>
+          <span className="rounded-full bg-bubble px-1.5 py-px text-[8.5px] text-fg">hello</span>
+          <span className="rounded-lg bg-accent px-1.5 py-px text-[8.5px] font-medium text-on-accent">Send</span>
         </div>
       </div>
     </div>
@@ -80,7 +80,7 @@ function ThemeCard({ choice, selected, onSelect }: { choice: ThemeChoice; select
 
 function VariantPicker({ value, onChange, labels }: { value: Variant; onChange(v: Variant): void; labels: Record<Variant, string> }) {
   return (
-    <div role="radiogroup" aria-label="Variante del tema" className="inline-flex rounded-full bg-hover p-0.5">
+    <div role="radiogroup" aria-label="Theme variant" className="inline-flex rounded-full bg-hover p-0.5">
       {(['auto', 'light', 'dark'] as const).map((v) => (
         <button
           key={v}
@@ -106,10 +106,10 @@ export function ThemePicker() {
   const id = effectiveThemeId(null, settings.themeId, ids)
   const isCustom = ids.includes(id)
   const look: Look = id === 'system' || isCustom ? 'cortex' : (id as Look)
-  const choices: ThemeChoice[] = [...THEME_CHOICES, ...custom.map((t) => ({ key: `custom:${t.id}`, name: t.name, hint: 'Personalizzato', themeId: t.id }))]
+  const choices: ThemeChoice[] = [...THEME_CHOICES, ...custom.map((t) => ({ key: `custom:${t.id}`, name: t.name, hint: 'Custom', themeId: t.id }))]
   return (
     <div>
-      <div role="radiogroup" aria-label="Tema dell'app" className="grid grid-cols-3 gap-x-2.5 gap-y-3">
+      <div role="radiogroup" aria-label="App theme" className="grid grid-cols-3 gap-x-2.5 gap-y-3">
         {choices.map((c) => (
           <ThemeCard
             key={c.key}
@@ -121,7 +121,7 @@ export function ThemePicker() {
       </div>
       {(look !== 'cortex' || isCustom) && (
         <div className="mt-3 flex items-center justify-between gap-2">
-          <span className="text-[12.5px] text-muted">Variante</span>
+          <span className="text-[12.5px] text-muted">Variant</span>
           <VariantPicker value={settings.variant} onChange={(v) => update({ variant: v })} labels={variantLabels(look)} />
         </div>
       )}

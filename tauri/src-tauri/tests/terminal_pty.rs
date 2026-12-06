@@ -421,7 +421,7 @@ fn shell_nel_progetto_senza_lock_e_chiusa_senza_resti() {
         .contains("\"program\" : \"shell\""));
     let pid = e.store.process(&id).unwrap().pid();
     e.store.close(&id).unwrap();
-    c.wait_text("Processo terminato");
+    c.wait_text("Process ended");
     assert!(gone(pid));
     let deadline = Instant::now() + WAIT;
     while e.store.record(&id).is_some() || std::fs::read_to_string(&file).unwrap().contains(&id) {
@@ -465,7 +465,7 @@ fn agente_prende_il_lock_e_lo_rilascia_all_uscita() {
             Collector::default().sink(),
         )
         .unwrap_err();
-    assert!(err.to_string().contains("ha un agente al lavoro"), "{err}");
+    assert!(err.to_string().contains("has an agent at work"), "{err}");
     assert_eq!(e.store.list(&e.project()).len(), 1);
     // La riga inviata segna la sessione come usata.
     e.store.write(&id, b"ciao\r").unwrap();
@@ -473,7 +473,7 @@ fn agente_prende_il_lock_e_lo_rilascia_all_uscita() {
     assert!(e.store.record(&id).unwrap().claude_session_used);
     // Fine del programma (EOF): il lock si libera.
     e.store.write(&id, b"\x04").unwrap();
-    c.wait_text("Processo terminato (codice 0)");
+    c.wait_text("Process ended (code 0)");
     assert!(e.lock.holder(&e.root_str()).is_none());
     assert_eq!(
         e.store.status(&id),
@@ -539,7 +539,7 @@ fn riapri_dopo_il_riavvio_riprende_claude() {
     let list = store2.list(&e.project());
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].status, TerminalStatus::NotStarted);
-    assert_eq!(list[0].label, "terminato");
+    assert_eq!(list[0].label, "ended");
     let c2 = Collector::default();
     store2
         .reopen(&e.project(), &id, 80, 24, false, c2.sink())
@@ -569,7 +569,7 @@ fn worktree_sparito_riparte_nella_cartella_principale() {
             c.sink(),
         )
         .unwrap();
-    c.wait_text("non esiste più");
+    c.wait_text("no longer exists");
     assert!(info.terminal.workspace.session_id.is_none());
     assert_eq!(info.working_path, e.root_str());
     e.store.terminate_all(Duration::from_secs(5));
@@ -582,7 +582,7 @@ fn file_dei_terminali_rotto_o_piu_recente_messo_da_parte() {
     let file = e.data.join(format!("terminals/{PID}.json"));
     std::fs::write(&file, "{ rotto").unwrap();
     assert!(e.store.list(&e.project()).is_empty());
-    assert!(e.store.warning(PID).unwrap().contains("non era leggibile"));
+    assert!(e.store.warning(PID).unwrap().contains("was not readable"));
     let names: Vec<String> = std::fs::read_dir(e.data.join("terminals"))
         .unwrap()
         .map(|d| d.unwrap().file_name().to_string_lossy().into_owned())
@@ -598,7 +598,7 @@ fn file_dei_terminali_rotto_o_piu_recente_messo_da_parte() {
     )
     .unwrap();
     assert!(e2.store.list(&e2.project()).is_empty());
-    assert!(e2.store.warning(PID).unwrap().contains("più recente"));
+    assert!(e2.store.warning(PID).unwrap().contains("newer version"));
     assert!(!file2.exists());
 }
 
@@ -679,7 +679,7 @@ fn campanella_di_un_agente_crea_un_attenzione_e_tornare_la_risolve() {
         .is_some()));
     let a = hub.attentions.open_for(SourceType::Terminal, &id).unwrap();
     assert_eq!(a.kind, AttentionKind::TerminalBell);
-    assert_eq!(a.title, "«Claude Code» ti aspetta");
+    assert_eq!(a.title, "“Claude Code” is waiting for you");
     assert_eq!(a.project_id.as_deref(), Some(PID));
     let file = std::fs::read_to_string(e.data.join("attentions.json")).unwrap();
     assert!(file.contains(&a.id), "persistita");
@@ -707,7 +707,7 @@ fn campanella_di_un_agente_crea_un_attenzione_e_tornare_la_risolve() {
 
     // Stop dal registro: il processo esce, la voce sparisce, il terminale resta.
     hub.running.stop(&running[0].id).unwrap();
-    c.wait_text("Processo terminato");
+    c.wait_text("Process ended");
     assert!(common::eventually(WAIT, || hub.running.count() == 0));
     assert!(e.store.record(&id).is_some());
 }

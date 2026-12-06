@@ -5,9 +5,9 @@
 
 use super::model::{Message, MessageStatus, Role, TerminalSpan};
 
-pub const HEADER: &str = "[Contesto ripreso da Cortex]";
-pub const FOOTER: &str = "[Fine del contesto ripreso]";
-pub const INTRO: &str = "La sessione precedente di questa chat non è disponibile: questi sono gli ultimi scambi, riassunti da Cortex (testo troncato). Tienine conto per rispondere al messaggio che segue.";
+pub const HEADER: &str = "[Context resumed by Cortex]";
+pub const FOOTER: &str = "[End of resumed context]";
+pub const INTRO: &str = "The previous session of this chat is not available: these are the latest exchanges, summarized by Cortex (truncated text). Take them into account when answering the message that follows.";
 pub const MAX_CHARACTERS: usize = 4_000;
 pub const MAX_EXCHANGES: usize = 6;
 pub const MESSAGE_CHARACTERS: usize = 600;
@@ -79,7 +79,7 @@ pub fn exchanges(messages: &[Message]) -> Vec<Exchange> {
                     continue;
                 };
                 let suffix = if m.status == MessageStatus::Interrupted {
-                    " (interrotto)"
+                    " (interrupted)"
                 } else {
                     ""
                 };
@@ -99,7 +99,7 @@ fn render(ex: &[Exchange]) -> String {
     let body = ex
         .iter()
         .map(|e| {
-            let mut lines = vec![format!("Utente: {}", truncate(&e.user, MESSAGE_CHARACTERS))];
+            let mut lines = vec![format!("User: {}", truncate(&e.user, MESSAGE_CHARACTERS))];
             if !e.assistant.is_empty() {
                 lines.push(format!(
                     "Claude: {}",
@@ -175,16 +175,16 @@ pub fn spans_without_text(spans: &[TerminalSpan], messages: &[Message]) -> usize
 /// T10a: la riga del riassunto che segnala i tratti senza testo.
 pub fn spans_note(count: usize) -> String {
     let what = if count == 1 {
-        "un tratto".to_string()
+        "one stretch".to_string()
     } else {
-        format!("{count} tratti")
+        format!("{count} stretches")
     };
-    format!("[Nota di Cortex: questa conversazione ha anche {what} nel terminale di cui il riassunto non ha il testo.]")
+    format!("[Cortex note: this conversation also has {what} in the terminal whose text the summary does not have.]")
 }
 
 /* ---------- Diagnostica ripulita ---------- */
 
-pub const HIDDEN: &str = "‹nascosto›";
+pub const HIDDEN: &str = "‹hidden›";
 pub const PROMPT_CHARACTERS: usize = 200;
 
 fn token_like(s: &str) -> bool {

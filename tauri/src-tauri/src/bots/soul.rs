@@ -5,7 +5,9 @@
 //! salva prima la versione corrente nella cronologia: nessuna versione si perde.
 
 use super::model::SOUL_FILE;
-use super::store::{BotStore, RULES_EMPTY, RULES_HEADING};
+use super::store::{
+    BotStore, LEGACY_RULES_EMPTY, LEGACY_RULES_HEADING, RULES_EMPTY, RULES_HEADING,
+};
 use crate::chat::model::{iso_secs, Date};
 use crate::error::{CortexError, CortexResult};
 use serde::{Deserialize, Serialize};
@@ -78,7 +80,7 @@ pub fn history(dir: &Path) -> Vec<SoulVersion> {
 
 pub fn read_version(dir: &Path, n: u32) -> CortexResult<String> {
     std::fs::read_to_string(history_dir(dir).join(format!("{n}.md")))
-        .map_err(|_| CortexError::NotFound("Versione di SOUL.md non trovata.".into()))
+        .map_err(|_| CortexError::NotFound("SOUL.md version not found.".into()))
 }
 
 /// Salva la SOUL.md attuale come nuova versione della cronologia (se c'è e non è uguale
@@ -113,7 +115,10 @@ pub fn restore(store: &BotStore, dir: &Path, n: u32) -> CortexResult<String> {
 
 /* ---------- «D'ora in poi …» ---------- */
 
-const MARKERS: [&str; 9] = [
+/// Italian markers stay: bots keep understanding the rules written in Italian.
+const MARKERS: [&str; 11] = [
+    "from now on",
+    "from now onwards",
     "d'ora in poi",
     "d’ora in poi",
     "dora in poi",
@@ -148,7 +153,7 @@ pub fn rule_from(text: &str) -> Option<String> {
         .trim()
         .trim_end_matches(|c: char| c.is_whitespace() || ".!…,;:".contains(c))
         .to_string();
-    for p in ["per favore", "per piacere", "ti prego di"] {
+    for p in ["please", "per favore", "per piacere", "ti prego di"] {
         if r.to_lowercase().starts_with(p) {
             let rest = &r[p.len()..];
             if rest.starts_with(|c: char| c.is_whitespace() || c == ',') {
@@ -172,7 +177,10 @@ pub fn rule_diff(soul: &str, rule: &str) -> (String, Vec<DiffLine>) {
     };
     let trimmed = soul.trim_end();
     let rows: Vec<&str> = trimmed.split('\n').collect();
-    let Some(h) = rows.iter().position(|r| r.trim() == RULES_HEADING) else {
+    let Some(h) = rows
+        .iter()
+        .position(|r| r.trim() == RULES_HEADING || r.trim() == LEGACY_RULES_HEADING)
+    else {
         let last = rows
             .iter()
             .rev()
@@ -195,15 +203,18 @@ pub fn rule_diff(soul: &str, rule: &str) -> (String, Vec<DiffLine>) {
         .enumerate()
         .position(|(i, r)| i > h && r.starts_with("## "))
         .unwrap_or(rows.len());
-    if let Some(ph) = (h + 1..end).find(|&i| rows[i].trim() == RULES_EMPTY) {
+    if let Some(ph) = (h + 1..end)
+        .find(|&i| rows[i].trim() == RULES_EMPTY || rows[i].trim() == LEGACY_RULES_EMPTY)
+    {
         let mut next: Vec<String> = rows.iter().map(|s| s.to_string()).collect();
+        let empty = rows[ph].trim().to_string();
         next[ph] = line.clone();
         return (
             format!("{}\n", next.join("\n")),
             vec![
-                d(DiffKind::Ctx, RULES_HEADING),
+                d(DiffKind::Ctx, rows[h].trim()),
                 d(DiffKind::Ctx, ""),
-                d(DiffKind::Del, RULES_EMPTY),
+                d(DiffKind::Del, &empty),
                 d(DiffKind::Add, &line),
             ],
         );
@@ -261,8 +272,7 @@ pub fn propose_from_message(
 /// «Applica»: la regola entra in SOUL.md (ricalcolata sulla SOUL.md di adesso, se è cambiata) e
 /// la versione precedente va nella cronologia.
 pub fn apply_proposal(store: &BotStore, dir: &Path) -> CortexResult<String> {
-    let p = proposal(dir)
-        .ok_or_else(|| CortexError::NotFound("Nessuna proposta da applicare.".into()))?;
+    let p = proposal(dir).ok_or_else(|| CortexError::NotFound("No proposal to apply.".into()))?;
     let current = std::fs::read_to_string(dir.join(SOUL_FILE)).unwrap_or_default();
     let next = if current == p.base {
         p.next
@@ -279,6 +289,6 @@ pub fn discard_proposal(store: &BotStore, dir: &Path) -> CortexResult<()> {
     match std::fs::remove_file(proposal_path(dir)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(CortexError::io("proposta", &e)),
+        Err(e) => Err(CortexError::io("proposal", &e)),
     }
 }

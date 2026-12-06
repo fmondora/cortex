@@ -74,7 +74,7 @@ fn source_label(v: &serde_json::Value) -> String {
         .and_then(|s| s.as_str())
         .unwrap_or("");
     match (kind, target) {
-        ("", "") => "sorgente sconosciuta".into(),
+        ("", "") => "unknown source".into(),
         ("", t) => t.into(),
         (k, "") => k.into(),
         (k, t) => format!("{k}: {t}"),
@@ -131,7 +131,7 @@ pub(crate) fn read_marketplace(ctx: &mut Ctx) -> Option<Marketplace> {
         .flatten()
     {
         let Some(pname) = p.get("name").and_then(|n| n.as_str()) else {
-            ctx.warn(MARKETPLACE_FILE, "Un plugin senza «name»: saltato.");
+            ctx.warn(MARKETPLACE_FILE, "A plugin without “name”: skipped.");
             continue;
         };
         let source = p.get("source").cloned().unwrap_or(serde_json::Value::Null);
@@ -152,7 +152,7 @@ pub(crate) fn read_marketplace(ctx: &mut Ctx) -> Option<Marketplace> {
             ctx.warn(
                 MARKETPLACE_FILE,
                 format!(
-                    "Il plugin «{pname}» punta a una cartella che non c'è (o fuori dal progetto)."
+                    "The plugin “{pname}” points to a folder that is not there (or outside the project)."
                 ),
             );
         }
@@ -578,7 +578,7 @@ pub fn list_marketplaces(
         if !m.is_empty() && market.as_ref().is_none_or(|x| x.name != m) {
             outside
                 .entry(m)
-                .or_insert_with(|| "non dichiarato nel progetto".into());
+                .or_insert_with(|| "not declared in the project".into());
         }
     }
     for (name, source) in outside {
@@ -635,7 +635,7 @@ pub fn list_marketplaces(
             in_repo: false,
             plugins,
             note: Some(
-                "Elenco completo non letto: il marketplace sta fuori dal progetto (servirebbe la rete). I plugin installati su questo Mac si leggono dalla cache di Claude Code.".into(),
+                "Full list not read: the marketplace is outside the project (it would need the network). The plugins installed on this Mac are read from the Claude Code cache.".into(),
             ),
         });
     }
@@ -682,7 +682,7 @@ impl<'de> Deserialize<'de> for Entries {
         impl<'de> Visitor<'de> for V {
             type Value = Entries;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("un oggetto JSON")
+                f.write_str("a JSON object")
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Entries, A::Error> {
                 let mut out = vec![];
@@ -704,7 +704,7 @@ pub fn set_enabled_plugin(text: &str, id: &str, on: bool) -> CortexResult<String
         serde_json::from_str::<Entries>(text)
             .map_err(|e| {
                 CortexError::InvalidData(format!(
-                    "{SETTINGS_FILE} non è un oggetto JSON valido (riga {}): non lo tocco.",
+                    "{SETTINGS_FILE} is not a valid JSON object (line {}): left untouched.",
                     e.line()
                 ))
             })?
@@ -714,7 +714,7 @@ pub fn set_enabled_plugin(text: &str, id: &str, on: bool) -> CortexResult<String
     let mut map: serde_json::Map<String, serde_json::Value> = match pos {
         Some(i) => serde_json::from_str(entries[i].1.get()).map_err(|_| {
             CortexError::InvalidData(format!(
-                "«enabledPlugins» in {SETTINGS_FILE} non è un oggetto: non lo tocco."
+                "“enabledPlugins” in {SETTINGS_FILE} is not an object: left untouched."
             ))
         })?,
         None => serde_json::Map::new(),
@@ -725,10 +725,10 @@ pub fn set_enabled_plugin(text: &str, id: &str, on: bool) -> CortexResult<String
         map.remove(id);
     }
     let pretty = serde_json::to_string_pretty(&map)
-        .map_err(|e| CortexError::Io(format!("JSON non scritto: {e}")))?
+        .map_err(|e| CortexError::Io(format!("JSON not written: {e}")))?
         .replace('\n', "\n  ");
     let raw = RawValue::from_string(pretty)
-        .map_err(|e| CortexError::Io(format!("JSON non scritto: {e}")))?;
+        .map_err(|e| CortexError::Io(format!("JSON not written: {e}")))?;
     match pos {
         Some(i) if map.is_empty() => {
             entries.remove(i);
@@ -772,15 +772,15 @@ pub fn plugin_action(
         .cloned();
     let Some(info) = info else {
         return Err(CortexError::NotFound(
-            "Plugin sconosciuto: non è in nessun marketplace del progetto.".into(),
+            "Unknown plugin: it is in no marketplace of the project.".into(),
         ));
     };
     let on = match action {
         PluginAction::Update => {
             return Err(CortexError::NotAvailable(if info.origin == Origin::Repo {
-                "Il plugin sta nel repo: è già all'ultima versione.".into()
+                "The plugin is in the repo: it is already at the latest version.".into()
             } else {
-                "Aggiornare un plugin da marketplace richiede la rete: in v1 non si fa da Cortex."
+                "Updating a plugin from a marketplace needs the network: in v1 it is not done from Cortex."
                     .into()
             }))
         }
@@ -790,7 +790,7 @@ pub fn plugin_action(
     if view.settings_hash.as_deref() != expected {
         return Ok(PluginActionResult {
             status: "conflict".into(),
-            message: format!("{SETTINGS_FILE} è cambiato su disco: ricarica e riprova."),
+            message: format!("{SETTINGS_FILE} changed on disk: reload and try again."),
             settings_hash: view.settings_hash,
         });
     }
@@ -799,35 +799,35 @@ pub fn plugin_action(
     if !c.is_dir(".claude") {
         if std::fs::symlink_metadata(root.join(".claude")).is_ok() {
             return Err(CortexError::InvalidData(
-                ".claude porta fuori dal progetto: non si scrive.".into(),
+                ".claude leads outside the project: not written.".into(),
             ));
         }
         std::fs::create_dir(root.join(".claude"))
-            .map_err(|e| CortexError::io("Cartella .claude non creata", &e))?;
+            .map_err(|e| CortexError::io(".claude folder not created", &e))?;
     }
     let target = match c.resolve(SETTINGS_FILE) {
         Some(p) => p,
         None if std::fs::symlink_metadata(root.join(SETTINGS_FILE)).is_ok() => {
             return Err(CortexError::InvalidData(format!(
-                "{SETTINGS_FILE} porta fuori dal progetto: non si scrive."
+                "{SETTINGS_FILE} leads outside the project: not written."
             )))
         }
         None => c
             .resolve(".claude")
             .map(|d| d.join("settings.json"))
-            .ok_or_else(|| CortexError::InvalidData("Percorso non valido.".into()))?,
+            .ok_or_else(|| CortexError::InvalidData("Invalid path.".into()))?,
     };
     let current = std::fs::read_to_string(&target).unwrap_or_default();
     let next = set_enabled_plugin(&current, plugin_id, on)?;
     doc::write_atomic(&target, next.as_bytes())
-        .map_err(|e| CortexError::io("Salvataggio non riuscito", &e))?;
+        .map_err(|e| CortexError::io("Saving failed", &e))?;
     let name = info.name;
     Ok(PluginActionResult {
         status: "done".into(),
         message: if on {
-            format!("«{name}» abilitato nel progetto ({SETTINGS_FILE}).")
+            format!("“{name}” enabled in the project ({SETTINGS_FILE}).")
         } else {
-            format!("«{name}» tolto dal progetto ({SETTINGS_FILE}).")
+            format!("“{name}” removed from the project ({SETTINGS_FILE}).")
         },
         settings_hash: Some(doc::hash(next.as_bytes())),
     })

@@ -9,6 +9,6 @@
     "brokenAt": 1,
     "entries": 0,
     "ok": false,
-    "problem": "La voce 1 è stata alterata: il suo hash non torna."
+    "problem": "Entry 1 was altered: its hash does not add up."
   }
 ]

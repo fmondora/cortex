@@ -3,7 +3,28 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Status: round T12**: **«Running» says who started what, and bot Sessions become proposals**.
+**Status: round T13a**: **the interface speaks English**. Try it by hand in «Try T13a by hand»;
+what stays Italian on disk is in «Names kept for compatibility»; deviations in «Deviations from the
+T13a spec». Code comments (T13b) and docs (T13c) are still mostly Italian.
+1. **Every visible string is English**: navigation, pages, empty and error states, buttons,
+   `aria-label`s and tooltips (catalog for the navigation and the shared labels in `src/ui/labels.ts`,
+   glossary in `UI.md`), and what Rust sends to the screen: `CortexError` messages, warnings,
+   Attention titles and details, notices, bot tool results, Session and terminal states, notary
+   entries of new runs, bot templates. Dates use the English locale.
+2. **Nothing persisted changes**: on-disk keys, enum values, file and folder names, markers, IPC
+   names and stored codes stay as they are; existing Italian data is read and shown as it is. Where a
+   stored code was shown as is (notary kinds, lock kinds, permission grants), the UI now maps it to an
+   English label. Where Cortex both writes and reads a text (bot log fields, SOUL.md rules section,
+   MCP tool argument names, questions.md), the reader accepts both languages.
+3. **Prompts are English** and the bot no longer forces Italian: it answers in the language the user
+   writes in. «From now on …» and the old «d'ora in poi …» both make a rule proposal.
+4. **Checks**: after every vitest test, nothing on screen may look Italian except the fixture data
+   (`src/ui/italian.ts`, `src/test/setup.ts`); `labels.test.tsx` adds it to the glossary check;
+   `tests/english_errors.rs` scans every string literal of `src-tauri/src` (every `CortexError`
+   constructor included) and builds real errors; the `english` smoke walks 18 screens of the real
+   window (`scripts/smoke-t13a.sh`: `{"smoke":"ok","italianStrings":0,"screens":18}`).
+
+Round T12: **«Running» says who started what, and bot Sessions become proposals**.
 Details in «Who started what (T12)»; try it by hand in «Try T12 by hand».
 1. **Who, what, where.** Every item of «Running» (the page, the «Running now» strip, the agentic
    map's list) has three lines: the title without repeating the program («Claude Code», «T10 review ·
@@ -1226,6 +1247,26 @@ File, l'albero e la riga ««note.md» non c'è più». Massimizza (doppio clic 
 si riapre massimizzata. La cartella in `/tmp` fa vedere il banner giallo (chiudibile) e la riga in
 Impostazioni › Dati, con «Mostra nel Finder». Alla fine `rm -rf $P`.
 
+### Try T13a by hand
+
+Isolated data in `/tmp` (never the real folder), a fake HOME, the fake Claude:
+
+```sh
+P=/tmp/cortex-tauri-t13a-try
+mkdir -p $P/home $P/sample/notes && echo '# Sample' > $P/sample/CLAUDE.md
+HOME=$P/home SHELL=/bin/sh CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=ok \
+  FAKE_CLAUDE_LOG=$P/fake.log CORTEX_DATA_DIR=$P/data src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P/sample` as a project and walk: rail (Attention, Running, Projects, Bots, All, New bot, Add
+project, Settings), the tabs Chat · Terminal · Files · Agents, a new chat (send «hello»: the fake
+answers), the mode menu (Read · Plan · Edit), a terminal, the files, the agent map and the
+Marketplace, New session (the folder is not a git repository: the page says so in English),
+Attention, Running, All bots, New bot (templates Tester, Reviewer, Documentarian, Blank), every
+Settings tab. Old Italian data (chat titles, messages, notary entries of old runs) is shown as it is;
+the interface around it is English. At the end `rm -rf $P`.
+
 ### Try T12 by hand
 
 Isolated data in `/tmp` (never the real folder), fake Claude, a git repo in `/tmp`:
@@ -1550,6 +1591,17 @@ raggi; i colori `system:` con un valore fisso su macOS (red, blue, …) prendono
 progetto, nella barra 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=english` (T13a, debug only; `scripts/smoke-t13a.sh`): data, fake HOME and Trash in
+`/tmp`, two projects (one with its folder gone), the fake Claude that nothing calls. The window walks
+18 screens (empty chat, a new chat, terminal, files, agent map, Marketplace, new Session, Attention,
+Running, All bots, the New bot sheet, the five Settings tabs, the project with a missing folder, an
+error from Rust) and looks for Italian in every text node and labelling attribute
+(`src/ui/italian.ts`), with only the project names and paths as allowlist. Rust prints
+`{"smoke":"ok","italianStrings":0,"screens":18}`; otherwise `"smoke":"error"` with what was found,
+which screens did not appear and the error. The script also checks that the fake Claude never ran,
+the missing folder was not created, the Trash is untouched and the lock is gone.
+
 `CORTEX_SMOKE=bot-session-proposal` (T12, debug only; `scripts/smoke-t12.sh`): data, HOME, Trash and
 a git repo in `/tmp`, fake Claude for the bot turn and the Session agent. The UI creates «Reviewer»
 from «Tester» in «Accept edits», enables it, «Run now»; the fake bot calls `cortex_start_session`
@@ -1824,6 +1876,12 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
 
 ## Noti
 
+- **T13a, fake Claude left over by `cargo test`**: once, a fake Claude started by an integration
+  test (prompt «scrivi», cwd in `/tmp/cortex-tauri-test-*`) was still alive 30 minutes
+  later; `smoke-t10a.sh` counts every fake process on the machine and failed until it was stopped.
+  Not reproduced on the next full run; if `smoke-t10a.sh` reports leftover processes, check
+  `pgrep -fl fake-claude` first.
+
 - **Verifica su macchina carica** (correzioni dopo T10a). Subito dopo `npm ci` Spotlight reindicizza
   `node_modules` e la suite vitest gira 10–15 volte più lenta (load average fino a 138 su 18 core).
   Per questo: `testTimeout` a 30 s (`vite.config.ts`) e `asyncUtilTimeout` a 10 s (`src/test/setup.ts`),
@@ -1970,6 +2028,65 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
   carico, `coda_per_progetto_e_un_turno_per_bot`).
 
+## Names kept for compatibility
+
+Italian names that stay because they are on disk, shared with the Swift app or read back:
+
+- **Files and folders**: `registro/` (bot log), `istruzioni/`, `consegne` (pipeline handoffs),
+  `.stato.json`, `impostazioni.json`, `proposte.json`, `proposta.json`, `memoria-in-attesa.json`,
+  `tauri-scrittura.json`; the duplicate bot slug `-copia`; the worktree slug fallback `sessione`.
+- **Stored codes**: notary kinds `giro`, `passo`, `cancello`, `sfida`, `domanda`, `dove` and verdicts
+  `accettata`, `respinta`; lock kinds `terminale`, `sessione`; permission grants
+  `Server MCP del progetto` and `Modifica` in `PermissionNotice.added`; the default chat title
+  `Nuova conversazione` (Swift writes it); Attention source ids `<bot>:giro`, `<bot>:compatta`,
+  `<session>:unita`, `compito:<id>`, `esito:<id>`; executors stored in old run records (`tu`,
+  `agente …`).
+- **Shared with Swift**: the Session agent log markers `avvio`, `cartella`, `fine:` and `durata`
+  (with the decimal comma): `AgentProcess.swift` parses `avvio`.
+- **Formats read back**: `questions.md` keys `- blocca:`, `- risposta:`, `- risposta il:` and its
+  preamble (written as before; the parser also accepts `blocks`, `answer`, `answered at`); the SOUL.md
+  section «Regole dalla chat» (new files get «Rules from the chat», both are read); bot log fields
+  (now written in English, the «Recent runs» reader accepts the Italian ones of old logs); MCP tool
+  arguments (`reason`, `text`, `result` advertised, `motivo`, `testo`, `esito` still accepted); a
+  chat title ending in «(copia)» counts as a copy like «(copy)»; the bot `SOUL.md` placeholder
+  `{nome}` next to `{name}`; the «SFIDA:» challenge marker next to «CHALLENGE:».
+- **Command-line flags**: `--verifica-dati` and every `scripts/passaggio-dati.sh` flag (`--esegui`,
+  `--abilita`, `--disabilita`, `--ripristina`, `--dati`, `--backup-in`, `--accetta-avvisi`): unchanged,
+  no English aliases (optional in the spec; not added, so nothing to test twice).
+- **Internal names** never shown: thread names (`pty-lettura`, …), smoke mode names, test names.
+
+## Deviations from the T13a spec
+
+- **One-off sentences are translated in place**, not moved to `labels.ts`: the catalog holds the
+  navigation and the labels used in more than one place (as in T9); a sentence used once stays next to
+  its component. The «no Italian on screen» check covers both.
+- **The allowlist is derived, not hand-written**: `src/test/fixtureData.ts` takes every string
+  literal of the test files (test titles excluded) and every string of `ipc-samples/`. A UI string
+  that still appeared, in Italian, as a literal in a test would be allowed; none does (`src/` was also
+  scanned for Italian literals, and the remaining ones are stored codes, data or smoke diagnostics).
+- **`ipc-samples/`**: the texts that Cortex generates (errors, warnings, Attention titles, states,
+  template texts, `whereNow`) are English; user data (agent descriptions, chat messages, file
+  contents, pipeline names) and the notary entries of the sample run stay as they are: those entries
+  are hash-chained, so changing them would break `verify` (as it would for a real old run).
+- **Rust test of criterion 2** (`tests/english_errors.rs`): a scan of every string literal in
+  `src-tauri/src` outside `#[cfg(test)]` (with the kept names above as the only exceptions), a check
+  that each `CortexError` variant is constructed in those sources, and real errors built through the
+  code (read-only reasons, I/O, project not found, empty name). Not every variant can be produced
+  from a test without a running app (e.g. `SessionBusy`, `AgentLimit`): the literal scan covers them.
+- **Prompts** sent to Claude and the other agents are English (bot system prompt, pipeline step
+  prompts, «Read with AI», chat summary); the bot is told to answer in the user's language instead of
+  always in Italian. The fake Claude accepts both the old and the new prompt markers.
+- **Left for T13b** (as the spec says): code comments, script messages (`passaggio-dati.sh`, the
+  smoke scripts' own output), smoke mode names and the diagnostics of the frontend smoke runners.
+  The smoke scripts whose checks read UI text were updated (`smoke-t5.sh`, `smoke-t6.sh`,
+  `smoke-t7.sh`, `smoke-t9.sh`); `smoke-t8.sh` still matches the Italian message of
+  `passaggio-dati.sh`, unchanged.
+- **Seen while verifying**: a fake Claude started by `cargo test` (prompt «scrivi», in
+  `/tmp/cortex-tauri-test-*`) was still alive half an hour later, and `smoke-t10a.sh` counts every
+  fake process on the machine, so it failed until that orphan was stopped. Not caused by T13a; noted
+  in «Noti».
+- No new dependency (npm or cargo).
+
 ## Deviations from the T12 spec
 
 - **«Continue in terminal» stays `User`**, not `Chat{id}`: it is your click, and the terminal's title
@@ -1983,7 +2100,7 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
 - **Grouping** has a fifth group, «Other» (chat, terminal, agent starters), shown only when present.
 - **Session titles in «Running»** are now «<title> · <agent>» (was «<agent> · <title>»), like
   terminals («T10 review · Claude Code»).
-- **The Attention buttons stay «Approva»/«Rifiuta»** (existing strings, translated in T13a); the new
+- **The Attention buttons stayed «Approva»/«Rifiuta»** (existing strings, translated in T13a); the new
   proposal title and detail are English. The «Accept edits» help text changed (no longer «starts
   Sessions») and is therefore English.
 - No new dependency (npm or cargo).

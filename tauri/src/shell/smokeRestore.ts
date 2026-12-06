@@ -16,7 +16,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, pred: () => boolean, ms = 10_000) {
   const deadline = Date.now() + ms
   while (!pred()) {
-    if (Date.now() > deadline) throw new Error(`in attesa di ${what}`)
+    if (Date.now() > deadline) throw new Error(`waiting for ${what}`)
     await sleep(50)
   }
 }
@@ -25,7 +25,7 @@ export async function runRestoreSmoke(api: IpcClient, boot: BootInfo) {
   const project = boot.projects.projects.find((p) => !p.missing)
   const first = Object.keys(boot.state.projects).length === 0
   if (!project) {
-    await (first ? api.smokeRestoreFirst('nessun progetto') : api.smokeRestoreReport('', 'none', '', false, 'nessun progetto')).catch(() => undefined)
+    await (first ? api.smokeRestoreFirst('no project') : api.smokeRestoreReport('', 'none', '', false, 'no project')).catch(() => undefined)
     return
   }
   const pid = project.id
@@ -42,7 +42,7 @@ export async function runRestoreSmoke(api: IpcClient, boot: BootInfo) {
       await sleep(200)
       useWork.getState().setPane(pid, 'files')
       useFiles.getState().openFile(pid, FILE)
-      await until('il file aperto', loaded)
+      await until('the open file', loaded)
       await sleep(50)
       await flushStateSync()
       await api.smokeRestoreFirst(null)
@@ -53,7 +53,7 @@ export async function runRestoreSmoke(api: IpcClient, boot: BootInfo) {
   }
   let error: string | null = null
   try {
-    await until('la ripresa del file', loaded)
+    await until('the file to be restored', loaded)
     await useWork.getState().loadTerminals(pid)
   } catch (e) {
     error = String((e as Error)?.message ?? e)

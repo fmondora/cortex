@@ -48,13 +48,13 @@ pub fn load_file_hashed(pdir: &Path) -> CortexResult<(Pipeline, String)> {
     let path = pdir.join(model::PIPELINE_FILE);
     let bytes = std::fs::read(&path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            CortexError::NotFound("Pipeline non trovata.".into())
+            CortexError::NotFound("Pipeline not found.".into())
         } else {
-            CortexError::io("lettura di pipeline.json", &e)
+            CortexError::io("reading pipeline.json", &e)
         }
     })?;
     let p = serde_json::from_slice(&bytes)
-        .map_err(|e| CortexError::InvalidData(format!("pipeline.json non si legge: {e}")))?;
+        .map_err(|e| CortexError::InvalidData(format!("pipeline.json cannot be read: {e}")))?;
     Ok((p, hash_bytes(&bytes)))
 }
 
@@ -227,15 +227,15 @@ impl PipelineService {
         let file = pdir.join(model::PIPELINE_FILE);
         let bytes = std::fs::read(&file).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                CortexError::NotFound("Pipeline non trovata.".into())
+                CortexError::NotFound("Pipeline not found.".into())
             } else {
-                CortexError::io("lettura di pipeline.json", &e)
+                CortexError::io("reading pipeline.json", &e)
             }
         })?;
         let hash = Some(hash_bytes(&bytes));
         let (pipeline, error) = match serde_json::from_slice::<Pipeline>(&bytes) {
             Ok(p) => (Some(p), None),
-            Err(e) => (None, Some(format!("pipeline.json non si legge: {e}"))),
+            Err(e) => (None, Some(format!("pipeline.json cannot be read: {e}"))),
         };
         let agents: Vec<String> = run::agent_definitions(root, self.engine.plugins_dir())
             .into_keys()
@@ -295,14 +295,14 @@ impl PipelineService {
         run_id: &str,
     ) -> CortexResult<notary::NotaryCheck> {
         if !run::valid_run_id(run_id) {
-            return Err(CortexError::NotFound("Giro non trovato.".into()));
+            return Err(CortexError::NotFound("Run not found.".into()));
         }
         let path = Self::pdir(root, pipeline_id)?
             .join(run::RUNS_DIR)
             .join(run_id)
             .join(notary::NOTARY_FILE);
         if !path.exists() {
-            return Err(CortexError::NotFound("Il giro non ha un registro.".into()));
+            return Err(CortexError::NotFound("The run has no log.".into()));
         }
         Ok(self
             .engine
@@ -342,8 +342,7 @@ impl PipelineService {
         if disk.as_deref() != expected_hash {
             return Ok(SaveOutcome::Conflict { hash: disk });
         }
-        std::fs::create_dir_all(&pdir)
-            .map_err(|e| CortexError::io("cartella della pipeline", &e))?;
+        std::fs::create_dir_all(&pdir).map_err(|e| CortexError::io("pipeline folder", &e))?;
         let mut p = p.clone();
         p.version = model::PIPELINE_VERSION;
         let bytes = json_io::to_swift_json_unescaped(&p)?;
@@ -383,20 +382,20 @@ impl PipelineService {
         let pdir = Self::pdir(root, pipeline_id)?;
         let file = pdir.join(model::QUESTIONS_FILE);
         let text = std::fs::read_to_string(&file)
-            .map_err(|_| CortexError::NotFound("questions.md non c'è.".into()))?;
+            .map_err(|_| CortexError::NotFound("questions.md is not there.".into()))?;
         let mut doc = model::parse_questions(&text);
         let q = doc
             .questions
             .iter_mut()
             .find(|q| q.id == question_id)
-            .ok_or_else(|| CortexError::NotFound("Domanda non trovata.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Question not found.".into()))?;
         let a = match answer.map(str::trim).filter(|a| !a.is_empty()) {
             Some(a) => a.to_string(),
             None => q.default.trim().to_string(),
         };
         if a.is_empty() {
             return Err(CortexError::Conflict(
-                "La domanda non ha un default: scrivi una risposta.".into(),
+                "The question has no default: write an answer.".into(),
             ));
         }
         q.answer = Some(a.split_whitespace().collect::<Vec<_>>().join(" "));

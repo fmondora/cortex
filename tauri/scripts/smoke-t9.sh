@@ -162,7 +162,7 @@ after = lambda args, f: args[args.index(f) + 1] if f in args else None
 if len(turns) != 1: problems.append(f"turni={len(turns)}")
 for args, cwd in turns:
     p = after(args, "-p") or ""
-    if not p.startswith("Leggi con l'AI"): problems.append("turno inatteso")
+    if not p.startswith("Read with AI"): problems.append("turno inatteso")
     if "revisore-sicurezza" not in p: problems.append("l'inventario non ha l'agente del plugin")
     if after(args, "--tools") != "Read,Glob,Grep": problems.append(f"tools={after(args, '--tools')}")
     if os.path.realpath(cwd) != os.path.realpath(proj): problems.append(f"lettura in {cwd}")

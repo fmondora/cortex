@@ -130,7 +130,7 @@ export function MainPane() {
       <BotPane key={bot.config.id} v={bot} />
     ) : (
       <Empty title={L.botNotFound}>
-        <p>Forse è stato eliminato o archiviato. Lo trovi in «Tutti i bot».</p>
+        <p>It may have been deleted or archived. You can find it in “{L.allBots}”.</p>
       </Empty>
     )
   } else if (selection.kind === 'attention') {
@@ -143,15 +143,15 @@ export function MainPane() {
     body = (
       <Empty title={L.noProjects}>
         <p>
-          Cortex Tauri legge i progetti dell'app Swift da <span className="font-mono text-[13px] break-all">{dataPath}/projects.json</span>. Qui non ce ne sono.
+          Cortex Tauri reads the Swift app's projects from <span className="font-mono text-[13px] break-all">{dataPath}/projects.json</span>. There are none here.
         </p>
-        <p className="mt-2">Aggiungine uno con il + nella barra a sinistra.</p>
+        <p className="mt-2">Add one with the + in the bar on the left.</p>
       </Empty>
     )
   } else {
     body = (
       <Empty title={L.pickProject}>
-        <p>Dalla barra a sinistra.</p>
+        <p>From the bar on the left.</p>
       </Empty>
     )
   }

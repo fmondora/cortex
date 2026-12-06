@@ -49,10 +49,10 @@
   "data": { "path": "/tmp/cortex-tauri-t3", "isolated": true, "writable": true, "readonlyReason": null },
   "themes": {
     "themes": [
-      { "id": "system", "name": "Chiaro e Scuro", "custom": false },
+      { "id": "system", "name": "Light and Dark", "custom": false },
       { "id": "teamsystem", "name": "TeamSystem", "custom": false },
       { "id": "sacredspace", "name": "SacredSpace", "custom": false }
     ],
-    "errors": ["rotto.json: Manca la chiave «id»."]
+    "errors": ["rotto.json: The key “id” is missing."]
   }
 }

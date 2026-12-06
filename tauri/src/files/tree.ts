@@ -49,7 +49,7 @@ export function collectNotes(nodes: TreeNode[]): TreeNode[] {
     }
   }
   walk(nodes)
-  const cmp = new Intl.Collator('it', { numeric: true, sensitivity: 'base' }).compare
+  const cmp = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
   return out.sort((a, b) => cmp(a.title ?? a.name, b.title ?? b.name) || cmp(a.name, b.name) || cmp(a.path, b.path))
 }
 
@@ -95,7 +95,7 @@ export function ancestors(path: string): string[] {
 export const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 export const dirName = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
 
-const nf1 = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 })
+const nf1 = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 })
 export function fmtBytes(b: number) {
   if (b < 1024) return `${b} B`
   if (b < 1024 * 1024) return `${nf1.format(b / 1024)} kB`

@@ -143,12 +143,7 @@ fn chiusura_durante_lo_streaming_e_riapertura() {
         .unwrap();
     assert_eq!(partial.status, MessageStatus::Interrupted);
     assert!(partial.text.starts_with("xxxx"));
-    assert!(c
-        .messages
-        .last()
-        .unwrap()
-        .text
-        .contains("Cortex si è chiuso"));
+    assert!(c.messages.last().unwrap().text.contains("Cortex closed"));
     let o = reopened.open(&env.project.id, &other).unwrap();
     assert_eq!(o.messages.len(), 2);
     // Riscritto: alla riapertura successiva nulla è più «in corso».
@@ -173,7 +168,7 @@ fn file_corrotto_non_fa_perdere_le_altre_chat() {
     assert!(store.open(&env.project.id, &a).is_err());
     let list = store.list(&env.project.id);
     assert_eq!(list.chats.len(), 1);
-    assert!(list.warnings.iter().any(|w| w.contains("messa da parte")));
+    assert!(list.warnings.iter().any(|w| w.contains("set aside")));
     assert_eq!(store.open(&env.project.id, &b).unwrap().title, "due");
 }
 
@@ -241,7 +236,7 @@ fn sessione_sparita_poi_riparti_con_un_riassunto() {
         })
         .expect("Failed");
     assert_eq!(failure.kind, FailureKind::SessionNotFound);
-    assert!(failure.hint.unwrap().contains("Riparti con un riassunto"));
+    assert!(failure.hint.unwrap().contains("Start over with a summary"));
     let old_sid = env
         .store
         .open(&env.project.id, &id)
@@ -262,10 +257,10 @@ fn sessione_sparita_poi_riparti_con_un_riassunto() {
     assert_ne!(new_sid, old_sid);
     let prompt = arg_after(last, "-p").unwrap();
     assert!(
-        prompt.starts_with("[Contesto ripreso da Cortex]"),
+        prompt.starts_with("[Context resumed by Cortex]"),
         "{prompt}"
     );
-    assert!(prompt.contains("Utente: ricorda il numero 42"), "{prompt}");
+    assert!(prompt.contains("User: ricorda il numero 42"), "{prompt}");
     assert!(prompt.ends_with("\n\nche numero era?"));
     let c = env.store.open(&env.project.id, &id).unwrap();
     assert!(c.session_started && !c.resume_summary_pending);
@@ -312,7 +307,7 @@ fn il_processo_gira_nella_cartella_mostrata() {
     assert!(arg_after(&calls[1].0, "--resume").is_some());
     assert!(arg_after(&calls[1].0, "-p")
         .unwrap()
-        .starts_with("[Nota di Cortex: la cartella di lavoro ora è"));
+        .starts_with("[Cortex note: the working folder is now"));
 }
 
 #[test]
@@ -348,7 +343,7 @@ fn sessione_unita_avviso_e_nessun_cambio_senza_conferma() {
     assert_eq!(
         c.messages
             .iter()
-            .filter(|m| m.text.contains("è stata unita"))
+            .filter(|m| m.text.contains("was merged"))
             .count(),
         1
     );
@@ -358,7 +353,7 @@ fn sessione_unita_avviso_e_nessun_cambio_senza_conferma() {
     assert_eq!(
         c.messages
             .iter()
-            .filter(|m| m.text.contains("è stata unita"))
+            .filter(|m| m.text.contains("was merged"))
             .count(),
         1
     );
@@ -392,7 +387,7 @@ fn sessione_unita_avviso_e_nessun_cambio_senza_conferma() {
         c.workspace_lost
             && c.messages
                 .iter()
-                .any(|m| m.text.contains("scartata o eliminata")),
+                .any(|m| m.text.contains("discarded or deleted")),
         "{:?}",
         c.messages
     );
@@ -636,7 +631,7 @@ fn seconda_chat_in_modifica_gira_in_sola_lettura_e_lo_dice() {
     assert!(c
         .messages
         .iter()
-        .any(|m| m.text.contains("occupata dalla chat") && m.text.contains("sola lettura")));
+        .any(|m| m.text.contains("taken by the chat") && m.text.contains("read-only")));
     assert_eq!(
         c.mode,
         ChatMode::Edit,
@@ -823,7 +818,7 @@ fn stop_entro_2_secondi_e_conserva_il_testo() {
         .unwrap();
     assert_eq!(a.text, "Lavoro");
     assert_eq!(a.status, MessageStatus::Interrupted);
-    assert_eq!(c.messages.last().unwrap().text, "Interrotto.");
+    assert_eq!(c.messages.last().unwrap().text, "Interrupted.");
     let run = c.last_run.unwrap();
     assert!(run.stopped && run.killed);
 }
@@ -1019,7 +1014,7 @@ fn duplica_rinomina_archivia() {
         .unwrap();
     assert_eq!(s.title, "Titolo nuovo");
     let dup = env.store.duplicate(&env.project.id, &id).unwrap();
-    assert_eq!(dup.title, "Titolo nuovo (copia)");
+    assert_eq!(dup.title, "Titolo nuovo (copy)");
     let col = Collector::new();
     env.store
         .send(&env.project, &dup.id, "seguito", col.sink())
@@ -1029,7 +1024,7 @@ fn duplica_rinomina_archivia() {
     assert!(arg_after(&last, "--session-id").is_some(), "nuova sessione");
     assert!(arg_after(&last, "-p")
         .unwrap()
-        .contains("Utente: prima domanda"));
+        .contains("User: prima domanda"));
     let a = env.store.archive_chat(&env.project.id, &id).unwrap();
     assert!(a.archived);
     let u = env.store.unarchive_chat(&env.project.id, &id).unwrap();

@@ -145,7 +145,7 @@ export function applyEvent(conv: Conversation, e: ChatEvent): Conversation {
         messages: upsert(
           conv.messages,
           e.messageId,
-          () => ({ id: e.messageId, role: 'system', text: 'Permessi negati.', date: nowIso(), status: 'complete', permissionNotice: e.notice }),
+          () => ({ id: e.messageId, role: 'system', text: 'Permissions denied.', date: nowIso(), status: 'complete', permissionNotice: e.notice }),
           (m) => ({ ...m, permissionNotice: e.notice }),
         ),
       }
@@ -437,7 +437,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       beginTurn(chatId)
       try {
         const turn = await api.restartWithSummary(projectId, chatId, sink(chatId))
-        if (!turn) failStart(chatId, { message: 'Niente da rilanciare.' })
+        if (!turn) failStart(chatId, { message: 'Nothing to retry.' })
       } catch (e) {
         failStart(chatId, e)
       }

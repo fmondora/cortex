@@ -20,7 +20,7 @@ use tauri::State;
 fn root(state: &AppState, project_id: &str) -> CortexResult<PathBuf> {
     if crate::bots::place_bot_id(project_id).is_some() {
         return Err(CortexError::NotAvailable(
-            "Le pipeline stanno nei progetti, non nelle cartelle dei bot.".into(),
+            "Pipelines live in projects, not in bot folders.".into(),
         ));
     }
     let p = state.project(project_id)?;
@@ -271,8 +271,8 @@ pub async fn infer_pipeline(
         let _ = on_progress.send(InferProgress::Done);
         if !r.ok {
             return Err(CortexError::Conflict(format!(
-                "La lettura non è riuscita: {}",
-                r.error.unwrap_or_else(|| "turno non riuscito".into())
+                "The reading failed: {}",
+                r.error.unwrap_or_else(|| "turn failed".into())
             )));
         }
         Ok(infer::build(

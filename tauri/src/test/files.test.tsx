@@ -74,22 +74,22 @@ describe('albero (funzioni pure, come KnowledgeTree.filter)', () => {
 describe('scheda File', () => {
   it('albero, filtro, tastiera: Invio apre la nota in CodeMirror', async () => {
     const be = await start({ pane: 'files' })
-    const tree = await screen.findByRole('tree', { name: /File di/ })
+    const tree = await screen.findByRole('tree', { name: /Files of/ })
     expect(be.api.scanFiles).toHaveBeenCalledWith(P)
-    expect(await screen.findByTestId('files-count')).toHaveTextContent('5 file · 3 note')
+    expect(await screen.findByTestId('files-count')).toHaveTextContent('5 files · 3 notes')
     // Le note sono poche: la cartella «Note» parte aperta.
     expect(within(tree).getByText('Idee per il trimestre')).toBeInTheDocument()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filtra i file per nome' }), { target: { value: 'main' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter files by name' }), { target: { value: 'main' } })
     expect(within(tree).getByText('main')).toBeInTheDocument()
     expect(within(tree).queryByText('Diario')).toBeNull()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filtra i file per nome' }), { target: { value: '' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter files by name' }), { target: { value: '' } })
     // Frecce e Invio.
     const first = within(tree).getAllByRole('treeitem')[0]
     act(() => first.focus())
     fireEvent.keyDown(tree, { key: 'ArrowDown' })
     fireEvent.keyDown(tree, { key: 'Enter' })
     await waitFor(() => expect(editorText('note/diario.md')).toContain('Diario'))
-    expect(screen.getByRole('navigation', { name: 'Percorso' })).toHaveTextContent('note')
+    expect(screen.getByRole('navigation', { name: 'Path' })).toHaveTextContent('note')
     expect(be.api.readFile).toHaveBeenCalledWith(P, 'note/diario.md')
   })
 
@@ -113,7 +113,7 @@ describe('scheda File', () => {
     await start({ pane: 'files' })
     act(() => useFiles.getState().openFile(P, 'note/idee.md'))
     await waitFor(() => expect(editorText('note/idee.md')).toContain('Idee'))
-    const crumbs = screen.getByRole('navigation', { name: 'Percorso' })
+    const crumbs = screen.getByRole('navigation', { name: 'Path' })
     fireEvent.click(within(crumbs).getByRole('button', { name: 'note' }))
     expect(await screen.findByTestId('files-browser')).toBeInTheDocument()
     expect(screen.getByTestId('recents')).toHaveTextContent('idee.md')
@@ -127,7 +127,7 @@ describe('scheda File', () => {
     expect(code.querySelector('.tok-comment')).toHaveTextContent('// uno')
     expect(code.querySelector('[contenteditable="true"]')).toBeNull()
     act(() => useFiles.getState().openFile(P, 'img/logo.png'))
-    expect(await screen.findByText(/File binario/)).toBeInTheDocument()
+    expect(await screen.findByText(/Binary file/)).toBeInTheDocument()
   })
 
   it('Live, Sorgente e Lettura cambiano l’editor senza ricrearlo', async () => {
@@ -139,9 +139,9 @@ describe('scheda File', () => {
     const view = before!.view as import('@codemirror/view').EditorView
     act(() => view.dispatch({ selection: { anchor: view.state.doc.length } }))
     expect(editorText('README.md').startsWith('Leggimi')).toBe(true)
-    fireEvent.click(screen.getByRole('radio', { name: 'Sorgente' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Source' }))
     await waitFor(() => expect(editorText('README.md').startsWith('# Leggimi')).toBe(true))
-    fireEvent.click(screen.getByRole('radio', { name: 'Lettura' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Read' }))
     await waitFor(() => expect(document.querySelector('.cm-content')).toHaveAttribute('contenteditable', 'false'))
     expect(editorOf(docKey(P, 'README.md'))).toBe(before)
   })
@@ -156,12 +156,12 @@ describe('note: autosalvataggio, conflitti, osservatore', () => {
     const readHash = useFiles.getState().docs[k].hash
     type('note/diario.md', 'Oggi. ')
     expect(useFiles.getState().docs[k].dirty).toBe(true)
-    expect(screen.getByTestId('save-state')).toHaveTextContent('Modificata')
+    expect(screen.getByTestId('save-state')).toHaveTextContent('Edited')
     await act(() => useFiles.getState().save(k))
     expect(be.api.writeNote).toHaveBeenCalledWith(P, 'note/diario.md', 'Oggi. # Diario\n', readHash, { encoding: 'utf8', bom: false, newline: 'lf' })
     expect(be.fs.get('note/diario.md')).toBe('Oggi. # Diario\n')
     expect(useFiles.getState().docs[k].dirty).toBe(false)
-    expect(screen.getByTestId('save-state')).toHaveTextContent('Salvata')
+    expect(screen.getByTestId('save-state')).toHaveTextContent('Saved')
   })
 
   it('cambiato fuori senza modifiche locali: si ricarica in silenzio', async () => {
@@ -181,13 +181,13 @@ describe('note: autosalvataggio, conflitti, osservatore', () => {
     type('README.md', 'Mio. ')
     be.fs.set('README.md', '# Leggimi\n\nLoro.\n')
     act(() => useFiles.getState().onFilesChanged({ projectId: P, paths: ['README.md'], moved: [], rescan: false }))
-    expect(await screen.findByText('Il file è cambiato su disco mentre lo modificavi.')).toBeInTheDocument()
+    expect(await screen.findByText('The file changed on disk while you were editing it.')).toBeInTheDocument()
     // Nessun salvataggio sopra il file degli altri finché non si sceglie.
     await act(() => useFiles.getState().save(docKey(P, 'README.md')))
     expect(be.fs.get('README.md')).toBe('# Leggimi\n\nLoro.\n')
-    fireEvent.click(screen.getByRole('button', { name: 'Mantieni la mia' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
     await waitFor(() => expect(be.fs.get('README.md')).toBe('Mio. # Leggimi\n\nCiao.\n'))
-    expect(screen.queryByText('Il file è cambiato su disco mentre lo modificavi.')).toBeNull()
+    expect(screen.queryByText('The file changed on disk while you were editing it.')).toBeNull()
   })
 
   it('un salvataggio che trova il file cambiato diventa un conflitto (controllo sull’impronta in Rust)', async () => {
@@ -198,8 +198,8 @@ describe('note: autosalvataggio, conflitti, osservatore', () => {
     be.fs.set('README.md', 'altro')
     await act(() => useFiles.getState().save(docKey(P, 'README.md')))
     expect(be.fs.get('README.md')).toBe('altro')
-    expect(await screen.findByText('Il file è cambiato su disco mentre lo modificavi.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Ricarica' }))
+    expect(await screen.findByText('The file changed on disk while you were editing it.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expect(editorText('README.md')).toBe('altro'))
   })
 
@@ -224,16 +224,16 @@ describe('note: autosalvataggio, conflitti, osservatore', () => {
   it('nuova nota da template del tema, nella cartella che si sta guardando', async () => {
     const be = await start({ pane: 'files' })
     await screen.findByTestId('files-count')
-    fireEvent.click(screen.getByRole('button', { name: /Nuova nota/ }))
+    fireEvent.click(screen.getByRole('button', { name: /New note/ }))
     const menu = screen.getByRole('menu', { name: 'Template' })
     // Tema Cortex: la nota ariosa per prima.
-    expect(within(menu).getAllByRole('menuitem')[0]).toHaveTextContent('Nota ariosa')
-    fireEvent.click(within(menu).getByText('Nota ariosa'))
+    expect(within(menu).getAllByRole('menuitem')[0]).toHaveTextContent('Airy note')
+    fireEvent.click(within(menu).getByText('Airy note'))
     await waitFor(() => expect(be.api.createNote).toHaveBeenCalled())
     const [, dir, tid, title, body] = be.api.createNote.mock.calls[0]
-    expect([dir, tid, title]).toEqual(['', 'ariosa', 'Nota'])
+    expect([dir, tid, title]).toEqual(['', 'ariosa', 'Note'])
     expect(body).toContain(`> ${THREE[0].name} · `)
-    await waitFor(() => expect(editorText('Nota.md')).toContain('Titolo'))
+    await waitFor(() => expect(editorText('Note.md')).toContain('Title'))
     expect(templatesFor('teamsystem').mine.map((t) => t.id)).toEqual(['ts-copertina'])
     expect(NOTE_TEMPLATES).toHaveLength(3)
   })
@@ -242,10 +242,10 @@ describe('note: autosalvataggio, conflitti, osservatore', () => {
 describe('⌘P, @file, file accanto alla chat', () => {
   it('⌘P cerca con Rust; Invio apre nel riquadro File, ⌘Invio accanto alla chat', async () => {
     const be = await start()
-    await screen.findByRole('textbox', { name: 'Messaggio' })
+    await screen.findByRole('textbox', { name: 'Message' })
     fireEvent.keyDown(window, { key: 'p', metaKey: true })
-    const dialog = await screen.findByRole('dialog', { name: /Apri veloce/ })
-    const input = within(dialog).getByRole('combobox', { name: 'Nome del file' })
+    const dialog = await screen.findByRole('dialog', { name: /Quick open/ })
+    const input = within(dialog).getByRole('combobox', { name: 'File name' })
     fireEvent.change(input, { target: { value: 'idee' } })
     await waitFor(() => expect(be.api.quickOpen).toHaveBeenCalledWith(P, 'idee', 12))
     await waitFor(() => expect(within(dialog).getAllByRole('option')[0]).toHaveTextContent('idee.md'))
@@ -255,8 +255,8 @@ describe('⌘P, @file, file accanto alla chat', () => {
     await waitFor(() => expect(editorText('note/idee.md')).toContain('Idee'))
 
     fireEvent.keyDown(window, { key: 'p', metaKey: true })
-    const dialog2 = await screen.findByRole('dialog', { name: /Apri veloce/ })
-    const again = within(dialog2).getByRole('combobox', { name: 'Nome del file' })
+    const dialog2 = await screen.findByRole('dialog', { name: /Quick open/ })
+    const again = within(dialog2).getByRole('combobox', { name: 'File name' })
     fireEvent.change(again, { target: { value: 'main' } })
     await waitFor(() => expect(within(dialog2).getAllByRole('option')[0]).toHaveTextContent('main.ts'))
     fireEvent.keyDown(again, { key: 'Enter', metaKey: true })
@@ -267,7 +267,7 @@ describe('⌘P, @file, file accanto alla chat', () => {
 
   it('«@» nel compositore apre i file del progetto; il file scelto entra tra backtick', async () => {
     const be = await start()
-    const box = (await screen.findByRole('textbox', { name: 'Messaggio' })) as HTMLTextAreaElement
+    const box = (await screen.findByRole('textbox', { name: 'Message' })) as HTMLTextAreaElement
     fireEvent.change(box, { target: { value: 'guarda @ide', selectionStart: 11, selectionEnd: 11 } })
     const menu = await screen.findByTestId('mention-menu')
     await waitFor(() => expect(be.api.quickOpen).toHaveBeenCalledWith(P, 'ide', 8))
@@ -289,15 +289,15 @@ describe('⌘P, @file, file accanto alla chat', () => {
     fireEvent.click(link)
     expect(await screen.findByTestId('side-split')).toBeInTheDocument()
     await waitFor(() => expect(editorText('README.md')).toContain('Leggimi'))
-    const sep = screen.getByRole('separator', { name: /Larghezza/ })
+    const sep = screen.getByRole('separator', { name: /Width/ })
     expect(sep).toHaveAttribute('aria-valuenow', '45')
     fireEvent.keyDown(sep, { key: 'ArrowLeft' })
     expect(sep).toHaveAttribute('aria-valuenow', '48')
     fireEvent.keyDown(sep, { key: 'Home' })
     expect(sep).toHaveAttribute('aria-valuenow', '70')
-    fireEvent.click(screen.getByRole('button', { name: 'Chiudi il file accanto alla chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close the file beside the chat' }))
     await waitFor(() => expect(screen.queryByTestId('side-split')).toBeNull())
-    expect(screen.getByRole('textbox', { name: 'Messaggio' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument()
   })
 })
 
@@ -371,21 +371,21 @@ describe('revisione di T4: salvataggi in volo, uscita, split', () => {
     type('note/idee.md', 'Mia. ')
     be.fs.set('note/idee.md', 'loro')
     act(() => useFiles.getState().onFilesChanged({ projectId: P, paths: ['note/idee.md'], moved: [], rescan: false }))
-    await screen.findByText('Il file è cambiato su disco mentre lo modificavi.')
+    await screen.findByText('The file changed on disk while you were editing it.')
     await act(() => useFiles.getState().flushAll())
     expect(be.fs.get('README.md')).toBe('Salvami. # Leggimi\n\nCiao.\n')
     expect(be.fs.get('note/idee.md')).toBe('loro')
-    expect(be.fs.get('note/idee (copia).md')).toContain('Mia. ')
+    expect(be.fs.get('note/idee (copy).md')).toContain('Mia. ')
   })
 
   it('aprire e chiudere il file accanto non rimonta la chat', async () => {
     await start()
-    const box = await screen.findByRole('textbox', { name: 'Messaggio' })
+    const box = await screen.findByRole('textbox', { name: 'Message' })
     act(() => useFiles.getState().openFile(P, 'README.md', true))
     expect(await screen.findByTestId('side-split')).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Messaggio' })).toBe(box)
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBe(box)
     act(() => useFiles.getState().closeSide(P))
     await waitFor(() => expect(screen.queryByTestId('side-split')).toBeNull())
-    expect(screen.getByRole('textbox', { name: 'Messaggio' })).toBe(box)
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBe(box)
   })
 })

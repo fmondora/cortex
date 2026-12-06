@@ -1,6 +1,6 @@
-// Il riquadro di una Sessione: stato e branch, log dell'agente, diff a blocchi per file, Approva
-// (merge --no-ff nel branch di partenza) e Scarta (con conferma). Riferimento visivo: JobView e
-// DiffCard del prototipo.
+// A Session's pane: status and branch, agent log, diff in hunks per file, Approve (merge --no-ff
+// into the base branch) and Discard (with confirmation). Visual reference: the prototype's JobView
+// and DiffCard.
 
 import { useEffect, useRef } from 'react'
 import { ArrowLeft, Check, GitBranch, Square, Trash2 } from 'lucide-react'
@@ -8,13 +8,14 @@ import type { DiffFile, Project, SessionStatus, SessionView } from '../ipc/types
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { ConfirmButton } from '../shell/ConfirmButton'
+import { L } from '../ui/labels'
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
-  running: 'In corso',
-  waiting: 'Ti aspetta',
-  completed: 'Completata',
-  failed: 'Errore',
-  interrupted: 'Interrotta',
+  running: 'Running',
+  waiting: 'Waiting for you',
+  completed: 'Completed',
+  failed: 'Error',
+  interrupted: 'Interrupted',
 }
 
 export function StatusBadge({ status }: { status: SessionStatus }) {
@@ -36,10 +37,10 @@ export function StatusBadge({ status }: { status: SessionStatus }) {
 }
 
 function DiffCard({ file }: { file: DiffFile }) {
-  const counts = file.binary ? 'binario' : `+${file.added ?? 0} −${file.removed ?? 0}`
-  const change = file.change === 'added' ? 'nuovo' : file.change === 'deleted' ? 'eliminato' : 'modificato'
+  const counts = file.binary ? 'binary' : `+${file.added ?? 0} −${file.removed ?? 0}`
+  const change = file.change === 'added' ? 'new' : file.change === 'deleted' ? 'deleted' : 'modified'
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-panel" data-testid="diff-card" aria-label={`Modifiche a ${file.path}`}>
+    <section className="overflow-hidden rounded-xl border border-line bg-panel" data-testid="diff-card" aria-label={`Changes to ${file.path}`}>
       <header className="flex items-center gap-2 border-b border-line px-3 py-2 text-[12.5px]">
         <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
         <span className="text-muted">{change}</span>
@@ -67,7 +68,7 @@ function DiffCard({ file }: { file: DiffFile }) {
           </div>
         )
       })}
-      {file.truncated && <p className="px-3 py-1.5 text-[12px] text-muted">Diff troncato: il file è troppo lungo per mostrarlo tutto.</p>}
+      {file.truncated && <p className="px-3 py-1.5 text-[12px] text-muted">Diff truncated: the file is too long to show in full.</p>}
     </section>
   )
 }
@@ -80,7 +81,7 @@ function Log({ text }: { text: string }) {
   }, [text])
   return (
     <pre ref={ref} className="max-h-[280px] overflow-auto rounded-xl bg-[var(--term-bg)] px-3 py-2 font-mono text-[12px] leading-[1.5] whitespace-pre-wrap" data-testid="session-log">
-      {text || 'Nessun output, ancora.'}
+      {text || 'No output yet.'}
     </pre>
   )
 }
@@ -103,7 +104,7 @@ export function SessionPane({ project, view }: { project: Project; view: Session
       <div className="mx-auto w-full max-w-[var(--read)] px-6 pt-5 pb-10">
         <button type="button" onClick={() => w.setPane(pid, 'chat')} className="mb-3 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-fg">
           <ArrowLeft className="size-3.5" aria-hidden />
-          Torna alla chat
+          {L.returnToChat}
         </button>
         <header className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -125,11 +126,11 @@ export function SessionPane({ project, view }: { project: Project; view: Session
           </p>
         )}
 
-        {view.missingWorktree && !done && <p className="mt-3 text-[13px]">Il worktree della sessione non c'è più: puoi solo scartarla.</p>}
-        {done && <p className="mt-3 text-[13px]">Unita in {s.baseBranch}{s.mergeCommit ? ` (${s.mergeCommit.slice(0, 7)})` : ''}.</p>}
+        {view.missingWorktree && !done && <p className="mt-3 text-[13px]">The session's worktree is gone: you can only discard it.</p>}
+        {done && <p className="mt-3 text-[13px]">Merged into {s.baseBranch}{s.mergeCommit ? ` (${s.mergeCommit.slice(0, 7)})` : ''}.</p>}
         {view.failureLines.length > 0 && (
           <div className="mt-3 rounded-xl border border-line px-3 py-2 text-[12.5px]" role="alert">
-            <p className="mb-1 font-medium">L'agente non ha finito: ultime righe</p>
+            <p className="mb-1 font-medium">The agent did not finish: last lines</p>
             <pre className="font-mono text-[12px] whitespace-pre-wrap">{view.failureLines.join('\n')}</pre>
           </div>
         )}
@@ -139,25 +140,25 @@ export function SessionPane({ project, view }: { project: Project; view: Session
           </p>
         )}
 
-        <h2 className="mt-6 mb-2 text-[12.5px] font-semibold text-muted">Passi</h2>
+        <h2 className="mt-6 mb-2 text-[12.5px] font-semibold text-muted">Steps</h2>
         <Log text={log} />
 
         <h2 className="mt-6 mb-2 flex items-baseline gap-2 text-[12.5px] font-semibold text-muted">
-          Modifiche
+          Changes
           <span className="font-normal tracking-normal normal-case" data-testid="diff-summary">
             {diff?.text ?? view.diffText ?? ''}
           </span>
         </h2>
         <div className="space-y-3">
           {diff?.files.map((f) => <DiffCard key={f.path} file={f} />)}
-          {diff && diff.files.length === 0 && <p className="text-[13px] text-muted">Nessuna modifica rispetto a {s.baseBranch}.</p>}
+          {diff && diff.files.length === 0 && <p className="text-[13px] text-muted">No changes compared to {s.baseBranch}.</p>}
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {view.agentRunning && (
             <button type="button" onClick={() => void w.stop(s.id)} className="inline-flex items-center gap-1.5 rounded-full border border-line px-4 py-1.5 text-[13px] hover:bg-hover">
               <Square className="size-3.5" aria-hidden />
-              Ferma l'agente
+              Stop the agent
             </button>
           )}
           {!done && (
@@ -165,11 +166,11 @@ export function SessionPane({ project, view }: { project: Project; view: Session
               label={
                 <span className="inline-flex items-center gap-1.5">
                   <Trash2 className="size-3.5" aria-hidden />
-                  Scarta
+                  Discard
                 </span>
               }
-              question="Scartare la sessione? Worktree e branch spariscono."
-              confirmLabel="Scarta"
+              question="Discard the session? Worktree and branch go away."
+              confirmLabel="Discard"
               danger
               disabled={!writable || busy || view.agentRunning}
               onConfirm={() => void w.discard(pid, s.id)}
@@ -184,7 +185,7 @@ export function SessionPane({ project, view }: { project: Project; view: Session
               className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-[13px] text-on-accent hover:opacity-90 disabled:opacity-40"
             >
               <Check className="size-3.5" aria-hidden />
-              Approva e unisci
+              Approve and merge
             </button>
           )}
         </div>

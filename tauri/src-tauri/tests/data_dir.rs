@@ -328,8 +328,8 @@ fn avvio_protetto_con_file_corrotti_non_tocca_nulla() {
     let (_, w) = cortex_tauri_lib::settings::load(&info.path, info.writable);
     let themes = cortex_tauri_lib::themes::list(&info.path);
     assert!(lock.is_none());
-    assert!(p.warning.unwrap().contains("lasciato dov'è"));
-    assert!(w.unwrap().contains("lasciato dov'è"));
+    assert!(p.warning.unwrap().contains("left where it is"));
+    assert!(w.unwrap().contains("left where it is"));
     assert_eq!(themes.len(), 3);
     assert_eq!(snapshot(&real), before);
 }

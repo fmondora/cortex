@@ -38,10 +38,10 @@ impl PermissionMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            PermissionMode::Ask => "Chiedi",
-            PermissionMode::AcceptEdits => "Accetta modifiche",
-            PermissionMode::ApproveForMe => "Approva per me",
-            PermissionMode::FullAccess => "Accesso completo",
+            PermissionMode::Ask => "Ask",
+            PermissionMode::AcceptEdits => "Accept edits",
+            PermissionMode::ApproveForMe => "Approve for me",
+            PermissionMode::FullAccess => "Full access",
         }
     }
 
@@ -218,35 +218,35 @@ impl BotConfig {
     pub fn validate(&self) -> CortexResult<()> {
         let bad = |m: &str| Err(CortexError::InvalidData(m.into()));
         if self.version != BOT_VERSION {
-            return bad("bot.json: «version» deve essere 1.");
+            return bad("bot.json: “version” must be 1.");
         }
         if !crate::chat::model::is_uuid(&self.id) {
-            return bad("bot.json: «id» non è un UUID.");
+            return bad("bot.json: “id” is not a UUID.");
         }
         if self.name.trim().is_empty() {
-            return bad("Il nome del bot non può essere vuoto.");
+            return bad("The bot name cannot be empty.");
         }
         if self.name.chars().count() > 60 {
-            return bad("Il nome del bot è troppo lungo (al massimo 60 caratteri).");
+            return bad("The bot name is too long (at most 60 characters).");
         }
         if let Some(m) = &self.agent.model {
             let m = m.trim();
             if !m.is_empty() && (m.contains(char::is_whitespace) || m.starts_with('-')) {
-                return bad("Il modello deve essere un solo nome, senza spazi (es. sonnet, opus).");
+                return bad("The model must be a single name, without spaces (e.g. sonnet, opus).");
             }
         }
         if self.daily_budget.runs == 0 || self.daily_budget.runs > 1000 {
-            return bad("Il budget giornaliero va da 1 a 1000 giri.");
+            return bad("The daily budget goes from 1 to 1000 runs.");
         }
         for p in &self.enabled_projects {
             if !crate::chat::model::is_uuid(p) {
-                return bad("bot.json: «enabledProjects» contiene un id non valido.");
+                return bad("bot.json: “enabledProjects” contains an invalid id.");
             }
         }
         let mut ids = std::collections::HashSet::new();
         for s in &self.triggers.schedules {
             if !ids.insert(s.id.to_uppercase()) {
-                return bad("Due orari hanno lo stesso id.");
+                return bad("Two schedules have the same id.");
             }
             if let Err(e) = super::schedule::Cron::parse(&s.cron) {
                 return Err(CortexError::InvalidData(format!(
@@ -255,12 +255,12 @@ impl BotConfig {
                 )));
             }
             if s.prompt.trim().is_empty() {
-                return bad("Ogni orario ha bisogno di un testo da eseguire.");
+                return bad("Every schedule needs a text to run.");
             }
         }
         if !capability(self.agent.provider).supports(self.permission_mode) {
             return Err(CortexError::InvalidData(format!(
-                "{}: la modalità «{}» non è ancora verificata su questa piattaforma.",
+                "{}: the mode “{}” is not verified yet on this platform.",
                 self.agent.provider.label(),
                 self.permission_mode.label()
             )));
@@ -354,7 +354,7 @@ pub fn capability(p: Provider) -> Capability {
             read_only_turn: Yes,
             structured_denials: ToVerify,
             runs: false,
-            note: Some("Codex: server MCP per turno e output strutturato da verificare.".into()),
+            note: Some("Codex: per-turn MCP server and structured output still to verify.".into()),
         },
         Provider::Qwen => Capability {
             provider: p,
@@ -367,7 +367,7 @@ pub fn capability(p: Provider) -> Capability {
             read_only_turn: ToVerify,
             structured_denials: ToVerify,
             runs: false,
-            note: Some("Qwen Code: server MCP per turno e sola lettura da verificare.".into()),
+            note: Some("Qwen Code: per-turn MCP server and read-only still to verify.".into()),
         },
         Provider::Grok => Capability {
             provider: p,
@@ -380,7 +380,7 @@ pub fn capability(p: Provider) -> Capability {
             read_only_turn: ToVerify,
             structured_denials: ToVerify,
             runs: false,
-            note: Some("Grok Build: server MCP per turno e sola lettura da verificare.".into()),
+            note: Some("Grok Build: per-turn MCP server and read-only still to verify.".into()),
         },
     }
 }

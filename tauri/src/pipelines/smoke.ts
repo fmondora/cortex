@@ -44,10 +44,10 @@ export async function runPipelineSmoke(api: IpcClient, projects: Project[]) {
   let runId = ''
   let accepted = ''
   try {
-    if (!project) throw new Error('progetto fonderia mancante')
+    if (!project) throw new Error('fonderia project missing')
     const pid = project.id
 
-    // La pipeline come la apre l'utente: barra 2 › Agenti › scheda Pipeline.
+    // The pipeline as the user opens it: bar 2 › Agents › Pipeline card.
     useApp.getState().select({ kind: 'project', id: pid })
     useWork.getState().setPane(pid, 'agents')
     useAgentic.getState().go(pid, { type: 'map' })
@@ -55,16 +55,16 @@ export async function runPipelineSmoke(api: IpcClient, projects: Project[]) {
     useAgentic.getState().go(pid, { type: 'pipeline', id: SMOKE_PIPELINE })
     report.boardRendered = await until(() => document.querySelectorAll('[data-testid=pipeline-board] [data-testid^=node-]').length === 12)
 
-    // Avvia: c'è un COMMAND, quindi la conferma in linea.
+    // Start: there is a COMMAND, so the inline confirmation.
     const page = q('[data-testid=pipeline-page]')
-    const avvia = page && button(page, 'Avvia')
-    if (!avvia) throw new Error('Avvia mancante')
-    avvia.click()
-    const confirm = await until(() => !!q('[role=group][aria-label^="Esegue un comando"]'))
+    const start = page && button(page, 'Start')
+    if (!start) throw new Error('Start missing')
+    start.click()
+    const confirm = await until(() => !!q('[role=group][aria-label^="Runs a command"]'))
     report.confirmAsked = confirm
-    const group = q('[role=group][aria-label^="Esegue un comando"]')
-    const ok = group && button(group, 'Avvia')
-    if (!ok) throw new Error('conferma mancante')
+    const group = q('[role=group][aria-label^="Runs a command"]')
+    const ok = group && button(group, 'Start')
+    if (!ok) throw new Error('confirmation missing')
     ok.click()
 
     report.gateShown = await until(() => q(`[data-testid=node-${SMOKE_GATE}]`)?.dataset.state === 'gate' && !!q(`[data-testid=gate-actions-${SMOKE_GATE}]`), 30_000)
@@ -74,17 +74,17 @@ export async function runPipelineSmoke(api: IpcClient, projects: Project[]) {
     report.attentionShown = await until(() => useAttention.getState().attentions.some((a) => a.kind === 'pipelineGate' && a.source.id === `${runId}:${SMOKE_GATE}`))
     report.runningShown = await until(() => useAttention.getState().running.some((r) => r.kind === 'pipeline' && r.sourceId === runId))
 
-    // «Leggi con l'AI» dalla pagina della pipeline: la proposta del finto, validata, si accetta.
-    const leggi = page && button(page, "Leggi con l'AI")
-    if (!leggi) throw new Error("Leggi con l'AI mancante")
-    leggi.click()
+    // «Read with AI» from the pipeline page: the fake's proposal, validated, gets accepted.
+    const read0 = page && button(page, 'Read with AI')
+    if (!read0) throw new Error('Read with AI missing')
+    read0.click()
     report.proposalValid = await until(() => q('[data-testid=proposal]')?.dataset.valid === 'true', 30_000)
     report.weaknesses = document.querySelectorAll('[data-testid=weaknesses] li').length
     report.filesRead = usePipelines.getState().reads[pid]?.files.length ?? 0
     const read = q('[data-testid=read-with-ai]')
-    const accetta = read && button(read, 'Accetta')
-    if (!accetta) throw new Error('Accetta mancante')
-    accetta.click()
+    const accept = read && button(read, 'Accept')
+    if (!accept) throw new Error('Accept missing')
+    accept.click()
     const proposed = usePipelines.getState().reads[pid]?.draft?.id ?? ''
     report.acceptedPage = await until(() => {
       const p = useAgentic.getState().page[pid]

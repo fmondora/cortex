@@ -305,7 +305,7 @@ impl<'de> Deserialize<'de> for TerminalSettings {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v = Value::deserialize(d)?;
         let Some(o) = v.as_object() else {
-            return Err(serde::de::Error::custom("impostazioni non valide"));
+            return Err(serde::de::Error::custom("invalid settings"));
         };
         let f = TerminalSettings::default();
         Ok(TerminalSettings {

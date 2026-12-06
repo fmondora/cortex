@@ -152,7 +152,7 @@ pub fn load(dir: &Path, writable: bool) -> (AppSettings, Option<String>) {
         Err(e) => {
             return (
                 AppSettings::default(),
-                Some(format!("{SETTINGS_FILE} non leggibile: {e}")),
+                Some(format!("{SETTINGS_FILE} not readable: {e}")),
             )
         }
     };
@@ -161,17 +161,17 @@ pub fn load(dir: &Path, writable: bool) -> (AppSettings, Option<String>) {
         Err(err) if writable => {
             let warning = match json_io::move_to_backup(&path) {
                 Ok(b) => format!(
-                    "{SETTINGS_FILE} illeggibile, spostato in {}: {err}",
+                    "{SETTINGS_FILE} unreadable, moved to {}: {err}",
                     b.file_name().unwrap_or_default().to_string_lossy()
                 ),
-                Err(_) => format!("{SETTINGS_FILE} illeggibile e non spostabile: {err}"),
+                Err(_) => format!("{SETTINGS_FILE} unreadable and cannot be moved: {err}"),
             };
             (AppSettings::default(), Some(warning))
         }
         Err(err) => (
             AppSettings::default(),
             Some(format!(
-                "{SETTINGS_FILE} illeggibile, lasciato dov'è: {err}"
+                "{SETTINGS_FILE} unreadable, left where it is: {err}"
             )),
         ),
     }
@@ -181,7 +181,7 @@ pub fn load(dir: &Path, writable: bool) -> (AppSettings, Option<String>) {
 pub fn save(dir: &Path, writable: bool, settings: &AppSettings) -> CortexResult<()> {
     if !writable {
         return Err(CortexError::ReadOnly(
-            "Sola lettura: le impostazioni valgono solo per questa apertura.".into(),
+            "Read-only: the settings apply only until Cortex closes.".into(),
         ));
     }
     json_io::write_json_atomic(&settings_path(dir), settings)

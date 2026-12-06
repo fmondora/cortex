@@ -346,7 +346,7 @@ fn leggi_con_l_ai_e_giro_con_l_agente_del_plugin() {
     let prop = infer::build(&r.text, read, inv, &[], Some(vec![]));
     assert!(prop.valid, "{:?}", prop.issues);
     let text = format!("{:?} {:?}", prop.weaknesses, prop.issues).to_lowercase();
-    for bad in ["remoto", "non trovato", "non c'è", AGENT] {
+    for bad in ["remote", "not found", "is not in", AGENT] {
         assert!(!text.contains(bad), "«{bad}» in {text}");
     }
 
@@ -404,7 +404,7 @@ fn leggi_con_l_ai_e_giro_con_l_agente_del_plugin() {
         calls.contains("Sei il revisore di sicurezza del plugin."),
         "il passo usa il corpo dell'agente del plugin"
     );
-    assert!(calls.contains("Passo: rivedi"));
+    assert!(calls.contains("Step: rivedi"));
     let _ = engine.stop(&id);
 }
 

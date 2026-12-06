@@ -55,7 +55,7 @@ pub mod iso_secs {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Date, D::Error> {
         let s = String::deserialize(d)?;
-        parse(&s).ok_or_else(|| serde::de::Error::custom(format!("data non ISO 8601: {s}")))
+        parse(&s).ok_or_else(|| serde::de::Error::custom(format!("date not ISO 8601: {s}")))
     }
 
     pub mod opt {
@@ -70,7 +70,7 @@ pub mod iso_secs {
             match Option::<String>::deserialize(d)? {
                 Some(s) => parse(&s)
                     .map(Some)
-                    .ok_or_else(|| serde::de::Error::custom(format!("data non ISO 8601: {s}"))),
+                    .ok_or_else(|| serde::de::Error::custom(format!("date not ISO 8601: {s}"))),
                 None => Ok(None),
             }
         }
@@ -97,7 +97,7 @@ pub mod iso_ms {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Date, D::Error> {
         let s = String::deserialize(d)?;
-        parse(&s).ok_or_else(|| serde::de::Error::custom(format!("data non ISO 8601: {s}")))
+        parse(&s).ok_or_else(|| serde::de::Error::custom(format!("date not ISO 8601: {s}")))
     }
 }
 
@@ -109,7 +109,7 @@ pub mod uuid_str {
         if is_uuid(&s) {
             Ok(s.to_uppercase())
         } else {
-            Err(serde::de::Error::custom(format!("UUID non valido: {s}")))
+            Err(serde::de::Error::custom(format!("invalid UUID: {s}")))
         }
     }
     pub mod opt {
@@ -117,7 +117,7 @@ pub mod uuid_str {
         pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
             match Option::<String>::deserialize(d)? {
                 Some(s) if is_uuid(&s) => Ok(Some(s.to_uppercase())),
-                Some(s) => Err(serde::de::Error::custom(format!("UUID non valido: {s}"))),
+                Some(s) => Err(serde::de::Error::custom(format!("invalid UUID: {s}"))),
                 None => Ok(None),
             }
         }
@@ -161,9 +161,9 @@ impl ChatMode {
 
     pub fn short_label(self) -> &'static str {
         match self {
-            ChatMode::ReadOnly => "Lettura",
+            ChatMode::ReadOnly => "Read",
             ChatMode::Plan => "Plan",
-            ChatMode::Edit => "Modifica",
+            ChatMode::Edit => "Edit",
         }
     }
 

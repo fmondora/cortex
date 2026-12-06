@@ -112,7 +112,7 @@
       "lines": [
         "Not logged in · Please run /login"
       ],
-      "hint": "Esegui `claude` nel Terminale e accedi con /login.",
+      "hint": "Run `claude` in Terminal and sign in with /login.",
       "kind": "notAuthenticated"
     }
   },

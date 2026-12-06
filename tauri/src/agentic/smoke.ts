@@ -97,7 +97,7 @@ export async function runAgenticSmoke(api: IpcClient, projects: Project[]) {
     // Progetto vuoto: stato vuoto.
     useApp.getState().select({ kind: 'project', id: vuoto.id })
     useWork.getState().setPane(vuoto.id, 'agents')
-    report.emptyState = await until(() => (q('[data-testid=agentic-empty]')?.textContent ?? '').includes('Nessun sistema agentico trovato'))
+    report.emptyState = await until(() => (q('[data-testid=agentic-empty]')?.textContent ?? '').includes('No agentic system found'))
 
     // Repo grande: la scansione intera, IPC compreso.
     await api.scanAgentic(grande.id)

@@ -19,10 +19,11 @@ import { useFiles } from '../state/files'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { navLevels, repeatedLabels } from '../ui/navCheck'
+import { L } from '../ui/labels'
 
 export const T9_NOTE = 'note/costi.md'
 export const T9_AGENT = 'revisore-sicurezza'
-const BADGE = 'da marketplace bottega · locale'
+const BADGE = 'from marketplace bottega · local'
 
 function until(cond: () => boolean, ms = 15_000): Promise<boolean> {
   if (cond()) return Promise.resolve(true)
@@ -63,7 +64,7 @@ export async function runT9Smoke(api: IpcClient, projects: Project[]) {
     if (!project) throw new Error('progetto bottega mancante')
     const pid = project.id
     useApp.getState().select({ kind: 'project', id: pid })
-    await view('chat', () => q('main h1')?.textContent === 'Nessuna chat, ancora')
+    await view('chat', () => q('main h1')?.textContent === L.noChat)
 
     // 1. La nota con la tabella, dal riquadro File: Live, Lettura, Sorgente.
     report.stage = 'nota'
@@ -91,7 +92,7 @@ export async function runT9Smoke(api: IpcClient, projects: Project[]) {
     })
     const badges = [...document.querySelectorAll('[data-testid=agentic-map] [data-testid=origin-badge]')].map((b) => b.textContent ?? '')
     report.badges = badges
-    report.noRemoteBadge = badges.length > 0 && badges.every((b) => !b.includes('remoto'))
+    report.noRemoteBadge = badges.length > 0 && badges.every((b) => !b.includes('remote'))
     await view('mappa', () => !!q('[data-testid=agentic-map] h1'))
 
     // 3. «Leggi con l'AI»: la proposta del finto usa l'agente del plugin.
@@ -103,14 +104,14 @@ export async function runT9Smoke(api: IpcClient, projects: Project[]) {
     report.inventoryAgent = item?.querySelector('[data-testid=origin-badge]')?.textContent === BADGE
     report.nodeOrigin = q('[data-testid=node-rivedi]')?.dataset.origin === BADGE
     const page = q('[data-testid=read-with-ai]')?.textContent ?? ''
-    report.noRemoteText = !!page && !/remoto|agente mancante|non trovato/.test(page)
+    report.noRemoteText = !!page && !/remote|missing agent|not found/.test(page)
     await view('leggi', () => !!q('[data-testid=read-with-ai] h1') && !!q('main nav [data-crumb]'))
 
-    // 4. Nuova sessione: il tab è «Sessione», il titolo «Nuova sessione».
+    // 4. New session: the tab is «Session», the title «New session».
     report.stage = 'sessione'
     useWork.setState({ currentSession: { ...useWork.getState().currentSession, [pid]: null } })
     useWork.getState().setPane(pid, 'session')
-    await view('sessione', () => q('main h1')?.textContent === 'Nuova sessione')
+    await view('sessione', () => q('main h1')?.textContent === L.newSession)
     report.levels = levels
     report.repeats = repeats
     report.noRepeats = Object.keys(levels).length === 5 && Object.keys(repeats).length === 0

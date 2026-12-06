@@ -48,7 +48,7 @@ export function pausedLabel(t: TerminalInfo): string | null {
 export const terminalLabel = (t: TerminalInfo) => pausedLabel(t) ?? t.label
 
 /** T10a: l'avviso breve di una pausa. */
-export const pausedText = (n: PausedNotice) => `Messo in pausa «${n.title}» (fermo da ${n.idleMinutes} min)`
+export const pausedText = (n: PausedNotice) => `Paused “${n.title}” (idle for ${n.idleMinutes} min)`
 
 export const LOG_LIMIT = 256 * 1024
 

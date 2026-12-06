@@ -43,7 +43,7 @@ export const useResume = create<ResumeState>()((set, get) => ({
 }))
 
 /** La riga di un file che non c'è più. */
-export const missingFileNotice = (path: string) => `«${path}» non c'è più`
+export const missingFileNotice = (path: string) => `“${path}” is no longer there`
 
 /* ---------- Funzioni pure (testate) ---------- */
 

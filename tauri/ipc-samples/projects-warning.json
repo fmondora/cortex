@@ -1,4 +1,4 @@
 {
   "projects": [],
-  "warning": "projects.json illeggibile, lasciato dov'è (sola lettura): expected value at line 1 column 1"
+  "warning": "projects.json unreadable, left where it is (read-only): expected value at line 1 column 1"
 }

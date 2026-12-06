@@ -67,10 +67,7 @@ fn corrotto_scrivibile_va_in_backup() {
     let res = load(d.path(), true);
     assert!(res.projects.is_empty());
     let w = res.warning.unwrap();
-    assert!(
-        w.contains("illeggibile, spostato in projects.corrupt-"),
-        "{w}"
-    );
+    assert!(w.contains("unreadable, moved to projects.corrupt-"), "{w}");
     assert!(!projects_path(d.path()).exists());
     let backups: Vec<_> = std::fs::read_dir(d.path())
         .unwrap()
@@ -93,7 +90,7 @@ fn corrotto_in_sola_lettura_resta_dov_e() {
     let before = snapshot(d.path());
     let res = load(d.path(), false);
     assert!(res.projects.is_empty());
-    assert!(res.warning.unwrap().contains("lasciato dov'è"));
+    assert!(res.warning.unwrap().contains("left where it is"));
     assert_eq!(snapshot(d.path()), before);
 }
 

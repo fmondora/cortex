@@ -238,7 +238,7 @@ impl SessionStore {
             .ok()
             .and_then(|v| v.get("version").and_then(|v| v.as_i64()));
         if version.is_some_and(|v| v > super::SESSIONS_VERSION) {
-            self.set_warning("sessions.json è di una versione più recente di Cortex: le sessioni non sono state caricate e il file non verrà toccato.".into());
+            self.set_warning("sessions.json is from a newer version of Cortex: the sessions were not loaded and the file will not be touched.".into());
             let mut inner = self.inner();
             inner.sessions.clear();
             inner.newer_file = true;
@@ -265,11 +265,11 @@ impl SessionStore {
                     let backup = path.with_file_name(format!("sessions.corrupt-{stamp}.json"));
                     let _ = std::fs::rename(&path, &backup);
                     self.set_warning(format!(
-                        "sessions.json non era leggibile ed è stato rinominato in {}.",
+                        "sessions.json was not readable and was renamed to {}.",
                         backup.file_name().unwrap_or_default().to_string_lossy()
                     ));
                 } else {
-                    self.set_warning("sessions.json non è leggibile.".into());
+                    self.set_warning("sessions.json is not readable.".into());
                 }
             }
         }
@@ -287,11 +287,10 @@ impl SessionStore {
         self.gate.check()?;
         if self.inner().newer_file {
             return Err(CortexError::ReadOnly(
-                "sessions.json è di una versione più recente di Cortex: le Sessioni sono in sola lettura.".into(),
+                "sessions.json is from a newer version of Cortex: Sessions are read-only.".into(),
             ));
         }
-        std::fs::create_dir_all(&self.data_dir)
-            .map_err(|e| CortexError::io("cartella dati", &e))?;
+        std::fs::create_dir_all(&self.data_dir).map_err(|e| CortexError::io("data folder", &e))?;
         json_io::write_json_atomic(&self.file(), &self.stored_file())
     }
 
@@ -320,7 +319,7 @@ impl SessionStore {
             .iter()
             .find(|s| s.id == id)
             .map(|s| Self::view_in(&inner, s))
-            .ok_or_else(|| CortexError::NotFound("Sessione non trovata.".into()))
+            .ok_or_else(|| CortexError::NotFound("Session not found.".into()))
     }
 
     /// Le Sessioni del progetto, dalla più recente.
@@ -389,20 +388,19 @@ impl SessionStore {
         self.gate.check()?;
         if self.inner().newer_file {
             return Err(CortexError::ReadOnly(
-                "sessions.json è di una versione più recente di Cortex: niente Sessioni nuove."
-                    .into(),
+                "sessions.json is from a newer version of Cortex: no new Sessions.".into(),
             ));
         }
         if prompt.trim().is_empty() {
             return Err(CortexError::Conflict(
-                "Scrivi il prompt del task per l'agente.".into(),
+                "Write the task prompt for the agent.".into(),
             ));
         }
         self.agents.ensure_detected();
         // Verifica prima di creare il worktree (il percorso vero arriva dopo).
         self.agents
             .command(agent, prompt, root, false)
-            .map_err(|m| CortexError::Conflict(format!("L'agente non è partito: {m}")))?;
+            .map_err(|m| CortexError::Conflict(format!("The agent did not start: {m}")))?;
         let title = title
             .map(str::trim)
             .filter(|t| !t.is_empty())
@@ -462,8 +460,7 @@ impl SessionStore {
         self.gate.check()?;
         if self.inner().newer_file {
             return Err(CortexError::ReadOnly(
-                "sessions.json è di una versione più recente di Cortex: niente Sessioni nuove."
-                    .into(),
+                "sessions.json is from a newer version of Cortex: no new Sessions.".into(),
             ));
         }
         let taken: HashSet<String> = self
@@ -803,7 +800,7 @@ impl SessionStore {
     pub fn attach_log(&self, id: &str, sink: Option<LogSink>) -> CortexResult<String> {
         let s = self
             .session(id)
-            .ok_or_else(|| CortexError::NotFound("Sessione non trovata.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Session not found.".into()))?;
         let Some(log_path) = s.agent.as_ref().map(|a| a.log_path.clone()) else {
             return Ok(String::new());
         };
@@ -849,7 +846,7 @@ impl SessionStore {
     pub fn diff(&self, id: &str) -> CortexResult<SessionDiff> {
         let s = self
             .session(id)
-            .ok_or_else(|| CortexError::NotFound("Sessione non trovata.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Session not found.".into()))?;
         if s.status == SessionStatus::Completed {
             return Ok(SessionDiff::new(vec![]));
         }
@@ -865,18 +862,18 @@ impl SessionStore {
             .iter()
             .find(|s| s.id == id)
             .cloned()
-            .ok_or_else(|| CortexError::NotFound("Sessione non trovata.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Session not found.".into()))?;
         if inner.busy.contains(id) {
-            return Err(CortexError::Conflict("Operazione git in corso.".into()));
+            return Err(CortexError::Conflict("A git operation is running.".into()));
         }
         if inner.running.contains_key(id) {
             return Err(CortexError::Conflict(
-                "L'agente sta lavorando: aspetta che finisca o fermalo.".into(),
+                "The agent is working: wait for it to finish or stop it.".into(),
             ));
         }
         if inner.repo_busy.contains(&s.repository_path) {
             return Err(CortexError::Conflict(
-                "Un'altra operazione git è in corso in questo repository: riprova tra poco.".into(),
+                "Another git operation is running in this repository: try again shortly.".into(),
             ));
         }
         inner.busy.insert(id.into());
@@ -897,7 +894,7 @@ impl SessionStore {
         if s.status == SessionStatus::Completed {
             self.end_busy(&s);
             return Err(CortexError::Conflict(
-                "La sessione è già unita nel branch base.".into(),
+                "The session is already merged into the base branch.".into(),
             ));
         }
         let r = worktree::merge(&self.config.git, &s);

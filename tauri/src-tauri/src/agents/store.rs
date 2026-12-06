@@ -176,12 +176,12 @@ impl AgentStore {
                         .with_file_name(format!("agents.corrupt-{stamp}.json"));
                     let _ = std::fs::rename(&self.file, &backup);
                     self.set_warning(format!(
-                        "agents.json non era leggibile ed è stato rinominato in {}.",
+                        "agents.json was not readable and was renamed to {}.",
                         backup.file_name().unwrap_or_default().to_string_lossy()
                     ));
                 } else {
                     self.set_warning(
-                        "agents.json non è leggibile: si usano i comandi predefiniti.".into(),
+                        "agents.json is not readable: the default commands are used.".into(),
                     );
                 }
                 return;
@@ -189,7 +189,7 @@ impl AgentStore {
         };
         if stored.version > AGENTS_VERSION {
             self.set_warning(
-                "agents.json è di una versione più recente di Cortex: si usano i comandi predefiniti."
+                "agents.json is from a newer version of Cortex: the default commands are used."
                     .into(),
             );
             return;
@@ -229,7 +229,7 @@ impl AgentStore {
     pub fn persist(&self) -> CortexResult<()> {
         self.gate.check()?;
         if let Some(dir) = self.file.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| CortexError::io("cartella dati", &e))?;
+            std::fs::create_dir_all(dir).map_err(|e| CortexError::io("data folder", &e))?;
         }
         json_io::write_json_atomic_unescaped(&self.file, &self.stored_file())
     }
@@ -430,11 +430,11 @@ impl AgentStore {
         let provider = self.provider(kind);
         let (Some(search_path), Some(detection)) = (self.search_path(), self.detection(kind))
         else {
-            return Err("Rilevamento degli agenti non ancora concluso.".into());
+            return Err("Agent detection not finished yet.".into());
         };
         let Some(path) = detection.path().map(String::from) else {
             return Err(format!(
-                "{} non è disponibile: {}.",
+                "{} is not available: {}.",
                 provider.name,
                 detection.summary()
             ));
@@ -468,7 +468,10 @@ impl AgentStore {
     ) -> Result<AgentCommand, String> {
         let provider = self.provider(kind);
         if continuing && !provider.can_continue() {
-            return Err(format!("{} non ha argomenti per continuare la Sessione: impostali in Impostazioni › Agenti.", provider.name));
+            return Err(format!(
+                "{} has no arguments to continue the Session: set them in Settings › Agents.",
+                provider.name
+            ));
         }
         let (provider, path, launch) = self.resolved(kind)?;
         // Sui modelli, prima della sostituzione: un prompt che contiene «--yolo» non è un flag.
@@ -476,7 +479,7 @@ impl AgentStore {
         let arguments = provider.resolved_arguments(prompt, worktree, continuing);
         if !dangerous.is_empty() {
             return Err(format!(
-                "Argomenti non ammessi: {} (saltano i permessi).",
+                "Arguments not allowed: {} (they skip permissions).",
                 dangerous.join(" ")
             ));
         }

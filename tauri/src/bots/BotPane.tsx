@@ -1,7 +1,7 @@
-// Il riquadro del bot: Chat · File · Agenti · Impostazioni (l'ordine del progetto, senza Terminale). La chat è quella dei progetti sulla cartella del
-// bot; sopra, la proposta di regola nata da «d'ora in poi …» (diff, Applica/Scarta). Impostazioni:
-// modulo su bot.json e file grezzo, SOUL con Cronologia e Ripristina, MEMORY con le voci in attesa
-// (Approva/Scarta) o scritte da sole (Annulla), e le azioni Pausa/Duplica/Archivia/Elimina.
+// The bot pane: Chat · Files · Agents · Settings (the project order, without Terminal). The chat is the
+// project chat on the bot folder; above it, the rule proposal born from «from now on …» (diff,
+// Apply/Discard). Settings: form on bot.json and raw file, SOUL with History and Restore, MEMORY with
+// pending entries (Approve/Discard) or self-written ones (Undo), and Pause/Duplicate/Archive/Delete.
 
 import { useEffect, useState, type ReactNode } from 'react'
 import type { BotConfig, BotView, CortexError, Disturb, MemoryMode, MemoryView, PermissionMode, SoulProposal, SoulVersion } from '../ipc/types'
@@ -34,7 +34,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** «D'ora in poi …» in chat → proposta di regola per SOUL.md: diff piccolo, Applica o Scarta. */
+/** «From now on …» in chat → rule proposal for SOUL.md: small diff, Apply or Discard. */
 function SoulProposalCard({ v }: { v: BotView }) {
   const api = useBots((s) => s.api)
   const [p, setP] = useState<SoulProposal | null>(null)
@@ -63,7 +63,7 @@ function SoulProposalCard({ v }: { v: BotView }) {
   return (
     <div data-testid="soul-proposal" className="mx-auto mt-3 w-full max-w-[var(--read)] px-6">
       <div className="rounded-xl border border-line bg-panel px-4 py-3">
-        <p className="text-[13.5px] font-medium">Nuova regola per {v.config.name}: «{p.rule}»</p>
+        <p className="text-[13.5px] font-medium">New rule for {v.config.name}: “{p.rule}”</p>
         <pre className="mt-2 overflow-x-auto rounded-lg bg-bubble px-3 py-2 font-mono text-[12px] leading-5">
           {p.diff.map((d, i) => (
             <div key={i} className={d.kind === 'add' ? 'text-[var(--add-fg)]' : d.kind === 'del' ? 'text-[var(--del-fg)] line-through' : 'text-muted'}>
@@ -74,10 +74,10 @@ function SoulProposalCard({ v }: { v: BotView }) {
         </pre>
         <div className="mt-2 flex gap-1.5">
           <button type="button" className="rounded-full bg-accent px-3 py-1 text-[12.5px] text-on-accent" onClick={() => void act(() => api.applySoulProposal(id))}>
-            Applica
+            Apply
           </button>
           <button type="button" className={pill} onClick={() => void act(() => api.discardSoulProposal(id))}>
-            Scarta
+            Discard
           </button>
         </div>
         {error && <p className="mt-1.5 text-[12px]">{error}</p>}
@@ -86,7 +86,7 @@ function SoulProposalCard({ v }: { v: BotView }) {
   )
 }
 
-/** Il modulo su bot.json. Salva tutto insieme; Rust valida (cron, nomi) e abbassa la modalità se serve. */
+/** The form on bot.json. Saves everything at once; Rust validates (cron, names) and lowers the mode if needed. */
 function ConfigForm({ v }: { v: BotView }) {
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const caps = useBots((s) => s.caps)
@@ -94,8 +94,8 @@ function ConfigForm({ v }: { v: BotView }) {
   const error = useBots((s) => s.error)
   const { update, loadCatalog } = useBots.getState()
   const [c, setC] = useState<BotConfig>(v.config)
-  // Si riallinea al disco solo se il contenuto cambia davvero e il modulo non ha modifiche tue:
-  // un `bots-changed` qualsiasi (un giro che parte) non cancella ciò che stai scrivendo.
+  // Realigns with the disk only if the content really changes and the form has no edits of yours:
+  // any `bots-changed` (a run starting) does not wipe what you are typing.
   const saved = JSON.stringify(v.config)
   const [base, setBase] = useState(saved)
   useEffect(() => {
@@ -114,46 +114,46 @@ function ConfigForm({ v }: { v: BotView }) {
         void update(c.id, c)
       }}
       className="space-y-3 text-[13px]"
-      aria-label="Impostazioni del bot"
+      aria-label="Bot settings"
     >
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
-          Nome
-          <input aria-label="Nome del bot" value={c.name} onChange={(e) => p({ name: e.target.value })} className={`${input} mt-1`} />
+          Name
+          <input aria-label="Bot name" value={c.name} onChange={(e) => p({ name: e.target.value })} className={`${input} mt-1`} />
         </label>
         <label className="block">
-          Gruppo
-          <input aria-label="Gruppo del bot" value={c.group} onChange={(e) => p({ group: e.target.value })} className={`${input} mt-1`} />
+          Group
+          <input aria-label="Bot group" value={c.group} onChange={(e) => p({ group: e.target.value })} className={`${input} mt-1`} />
         </label>
       </div>
       <label className="block">
-        Ruolo
-        <input aria-label="Ruolo del bot" value={c.role} onChange={(e) => p({ role: e.target.value })} className={`${input} mt-1`} />
+        Role
+        <input aria-label="Bot role" value={c.role} onChange={(e) => p({ role: e.target.value })} className={`${input} mt-1`} />
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
-          Piattaforma
-          <select aria-label="Piattaforma" value={c.agent.provider} onChange={(e) => p({ agent: { ...c.agent, provider: e.target.value as BotConfig['agent']['provider'] } })} className={`${input} mt-1`}>
+          Platform
+          <select aria-label="Platform" value={c.agent.provider} onChange={(e) => p({ agent: { ...c.agent, provider: e.target.value as BotConfig['agent']['provider'] } })} className={`${input} mt-1`}>
             {caps.map((x) => (
               <option key={x.provider} value={x.provider} disabled={!x.runs && x.provider !== c.agent.provider}>
                 {x.label}
-                {x.runs ? '' : ' (da verificare)'}
+                {x.runs ? '' : ' (to be verified)'}
               </option>
             ))}
           </select>
         </label>
         <label className="block">
-          Modello
-          <input aria-label="Modello del bot" value={c.agent.model ?? ''} placeholder="predefinito" onChange={(e) => p({ agent: { ...c.agent, model: e.target.value.trim() || null } })} className={`${input} mt-1`} />
+          Model
+          <input aria-label="Bot model" value={c.agent.model ?? ''} placeholder="default" onChange={(e) => p({ agent: { ...c.agent, model: e.target.value.trim() || null } })} className={`${input} mt-1`} />
         </label>
       </div>
       <label className="block">
-        Permessi
-        <select aria-label="Modalità di permesso" value={c.permissionMode} onChange={(e) => p({ permissionMode: e.target.value as PermissionMode })} className={`${input} mt-1`}>
+        Permissions
+        <select aria-label="Permission mode" value={c.permissionMode} onChange={(e) => p({ permissionMode: e.target.value as PermissionMode })} className={`${input} mt-1`}>
           {PERMISSION_MODES.map((m) => (
-            <option key={m} value={m} disabled={!supportsMode(cap, m)} title={supportsMode(cap, m) ? undefined : (cap?.note ?? 'Non supportata da questa piattaforma')}>
+            <option key={m} value={m} disabled={!supportsMode(cap, m)} title={supportsMode(cap, m) ? undefined : (cap?.note ?? 'Not supported by this platform')}>
               {MODE_LABEL[m]}
-              {supportsMode(cap, m) ? '' : ' (non supportata)'}
+              {supportsMode(cap, m) ? '' : ' (not supported)'}
             </option>
           ))}
         </select>
@@ -164,36 +164,36 @@ function ConfigForm({ v }: { v: BotView }) {
       </label>
       <div className="grid grid-cols-3 gap-3">
         <label className="block">
-          Memoria
-          <select aria-label="Memoria" value={c.memoryMode} onChange={(e) => p({ memoryMode: e.target.value as MemoryMode })} className={`${input} mt-1`}>
-            <option value="propose">Propone, approvo io</option>
-            <option value="auto">Scrive da sola</option>
+          Memory
+          <select aria-label="Memory" value={c.memoryMode} onChange={(e) => p({ memoryMode: e.target.value as MemoryMode })} className={`${input} mt-1`}>
+            <option value="propose">Proposes, I approve</option>
+            <option value="auto">Writes on its own</option>
           </select>
         </label>
         <label className="block">
-          Disturba
-          <select aria-label="Disturba" value={c.disturb} onChange={(e) => p({ disturb: e.target.value as Disturb })} className={`${input} mt-1`}>
-            <option value="all">Sempre</option>
-            <option value="urgent">Solo se urgente</option>
-            <option value="digest">Riepilogo</option>
+          Disturb
+          <select aria-label="Disturb" value={c.disturb} onChange={(e) => p({ disturb: e.target.value as Disturb })} className={`${input} mt-1`}>
+            <option value="all">Always</option>
+            <option value="urgent">Only if urgent</option>
+            <option value="digest">Digest</option>
           </select>
         </label>
         <label className="block">
-          Giri al giorno
-          <input aria-label="Giri al giorno" type="number" min={1} max={500} value={c.dailyBudget.runs} onChange={(e) => p({ dailyBudget: { runs: Math.max(1, Number(e.target.value) || 1) } })} className={`${input} mt-1`} />
+          Runs per day
+          <input aria-label="Runs per day" type="number" min={1} max={500} value={c.dailyBudget.runs} onChange={(e) => p({ dailyBudget: { runs: Math.max(1, Number(e.target.value) || 1) } })} className={`${input} mt-1`} />
         </label>
       </div>
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={c.triggers.chat} onChange={(e) => p({ triggers: { ...c.triggers, chat: e.target.checked } })} /> Risponde in chat
+        <input type="checkbox" checked={c.triggers.chat} onChange={(e) => p({ triggers: { ...c.triggers, chat: e.target.checked } })} /> Answers in chat
       </label>
       <div>
-        <p className="mb-1.5">Orari</p>
+        <p className="mb-1.5">Schedules</p>
         <ScheduleEditor schedules={c.triggers.schedules} onChange={(schedules) => p({ triggers: { ...c.triggers, schedules } })} />
       </div>
       <label className="block">
-        Può passare compiti a (nomi separati da virgola, * = tutti)
+        Can hand off tasks to (comma-separated names, * = all)
         <input
-          aria-label="Passaggi di compito"
+          aria-label="Task handoffs"
           value={c.allowedHandoffTo.join(', ')}
           onChange={(e) =>
             p({
@@ -208,11 +208,11 @@ function ConfigForm({ v }: { v: BotView }) {
       </label>
       <div className="flex items-center gap-2">
         <button type="submit" disabled={!writable || !dirty} className="rounded-full bg-accent px-4 py-1 text-[13px] text-on-accent disabled:opacity-40">
-          Salva
+          {L.save}
         </button>
         {dirty && (
           <button type="button" onClick={() => setC(JSON.parse(saved) as BotConfig)} className="text-[12.5px] text-muted hover:text-fg">
-            Annulla le modifiche
+            Discard changes
           </button>
         )}
       </div>
@@ -225,7 +225,7 @@ function ConfigForm({ v }: { v: BotView }) {
   )
 }
 
-/** bot.json così com'è su disco: per chi preferisce il file. */
+/** bot.json as it is on disk: for those who prefer the file. */
 function RawFile({ v }: { v: BotView }) {
   const api = useBots((s) => s.api)
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
@@ -256,7 +256,7 @@ function RawFile({ v }: { v: BotView }) {
             )
           }
         >
-          Salva il file
+          Save the file
         </button>
         {error && <span className="text-[12.5px]">{error}</span>}
       </div>
@@ -264,7 +264,7 @@ function RawFile({ v }: { v: BotView }) {
   )
 }
 
-/** SOUL: si scrive nella scheda File (SOUL.md); qui la Cronologia, con anteprima e Ripristina. */
+/** SOUL: written in the Files tab (SOUL.md); here the History, with preview and Restore. */
 function SoulHistory({ v }: { v: BotView }) {
   const api = useBots((s) => s.api)
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
@@ -288,25 +288,25 @@ function SoulHistory({ v }: { v: BotView }) {
             useWork.getState().setPane(place.id, 'files')
           }}
         >
-          Modifica SOUL.md
+          Edit SOUL.md
         </button>
       </div>
       {list.length === 0 ? (
-        <p className="text-muted">Ancora nessuna versione precedente.</p>
+        <p className="text-muted">No earlier versions yet.</p>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line" data-testid="soul-history">
           {list.map((s) => (
             <li key={s.n} className="flex items-center gap-2 px-3 py-1.5">
               <span className="flex-1">
-                Versione {s.n} · <span className="text-muted">{new Date(s.savedAt).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                Version {s.n} · <span className="text-muted">{new Date(s.savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
               </span>
               <button type="button" className="text-[12.5px] text-muted hover:text-fg" onClick={() => api?.soulVersion(id, s.n).then((text) => setShown({ n: s.n, text }), () => undefined)}>
-                Vedi
+                View
               </button>
               <ConfirmButton
-                label="Ripristina"
-                question="La versione attuale va in cronologia."
-                confirmLabel="Ripristina"
+                label="Restore"
+                question="The current version goes into the history."
+                confirmLabel="Restore"
                 disabled={!writable}
                 className="text-[12.5px] text-muted hover:text-fg"
                 onConfirm={() => void api?.restoreSoul(id, s.n).then(() => setTick((t) => t + 1), () => undefined)}
@@ -324,7 +324,7 @@ function SoulHistory({ v }: { v: BotView }) {
   )
 }
 
-/** MEMORY: modalità, voci in attesa (Approva/Scarta), voci scritte da sole (Annulla). */
+/** MEMORY: mode, pending entries (Approve/Discard), self-written entries (Undo). */
 function MemorySection({ v }: { v: BotView }) {
   const api = useBots((s) => s.api)
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
@@ -350,16 +350,16 @@ function MemorySection({ v }: { v: BotView }) {
   return (
     <div className="text-[13px]">
       <label className="flex items-center gap-2">
-        <input type="checkbox" role="switch" aria-label="Memoria che scrive da sola" disabled={!writable} checked={auto} onChange={(e) => void update(id, { ...v.config, memoryMode: e.target.checked ? 'auto' : 'propose' })} />
-        {auto ? 'Scrive da sola (puoi annullare ogni voce)' : 'Propone, approvo io'}
+        <input type="checkbox" role="switch" aria-label="Memory that writes on its own" disabled={!writable} checked={auto} onChange={(e) => void update(id, { ...v.config, memoryMode: e.target.checked ? 'auto' : 'propose' })} />
+        {auto ? 'Writes on its own (you can undo every entry)' : 'Proposes, I approve'}
       </label>
-      {m?.tooBig && <p className="mt-2 text-[12.5px]">MEMORY.md supera i 20 KB: conviene compattarla (aprila nella scheda File).</p>}
+      {m?.tooBig && <p className="mt-2 text-[12.5px]">MEMORY.md is over 20 KB: better compact it (open it in the Files tab).</p>}
       {m && m.pending.length > 0 && (
         <div className="mt-3" data-testid="memory-pending">
           <div className="mb-1 flex items-center gap-2">
-            <p className="flex-1 font-medium">In attesa · {m.pending.length}</p>
+            <p className="flex-1 font-medium">Pending · {m.pending.length}</p>
             <button type="button" disabled={!writable || !api} className={pill} onClick={() => void act(() => api!.approveMemory(id))}>
-              Approva tutte
+              Approve all
             </button>
           </div>
           <ul className="space-y-1">
@@ -367,10 +367,10 @@ function MemorySection({ v }: { v: BotView }) {
               <li key={e.id} className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5">
                 <span className="min-w-0 flex-1">{e.text}</span>
                 <button type="button" disabled={!writable} className="text-[12.5px] hover:underline" onClick={() => void act(() => api!.approveMemory(id, e.id))}>
-                  Approva
+                  {L.approve}
                 </button>
                 <button type="button" disabled={!writable} className="text-[12.5px] text-muted hover:text-fg" onClick={() => void act(() => api!.rejectMemory(id, e.id))}>
-                  Scarta
+                  Discard
                 </button>
               </li>
             ))}
@@ -379,13 +379,13 @@ function MemorySection({ v }: { v: BotView }) {
       )}
       {m && m.recent.length > 0 && (
         <div className="mt-3" data-testid="memory-recent">
-          <p className="mb-1 font-medium">Scritte da sola, di recente</p>
+          <p className="mb-1 font-medium">Written on its own, recently</p>
           <ul className="space-y-1">
             {m.recent.map((e) => (
               <li key={e.id} className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5">
                 <span className="min-w-0 flex-1">{e.text}</span>
                 <button type="button" disabled={!writable} className="text-[12.5px] text-muted hover:text-fg" onClick={() => void act(() => api!.undoMemory(id, e.id))}>
-                  Annulla
+                  Undo
                 </button>
               </li>
             ))}
@@ -400,7 +400,7 @@ function MemorySection({ v }: { v: BotView }) {
           useWork.getState().setPane(place.id, 'files')
         }}
       >
-        Apri MEMORY.md
+        Open MEMORY.md
       </button>
       {error && <p className="mt-1.5 text-[12.5px]">{error}</p>}
     </div>
@@ -416,10 +416,10 @@ function Actions({ v }: { v: BotView }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <button type="button" className={pill} disabled={!writable || c.paused || c.archived} onClick={() => void runNow(c.id)}>
-        Esegui ora
+        Run now
       </button>
       <button type="button" className={pill} disabled={!writable} onClick={() => void setFlags(c.id, { paused: !c.paused })}>
-        {c.paused ? 'Riprendi' : 'Pausa'}
+        {c.paused ? 'Resume' : 'Pause'}
       </button>
       <button
         type="button"
@@ -431,15 +431,15 @@ function Actions({ v }: { v: BotView }) {
           })
         }
       >
-        Duplica
+        Duplicate
       </button>
       <button type="button" className={pill} disabled={!writable} onClick={() => void setFlags(c.id, { archived: !c.archived })}>
-        {c.archived ? 'Ripristina' : 'Archivia'}
+        {c.archived ? 'Restore' : 'Archive'}
       </button>
       <ConfirmButton
-        label="Elimina"
-        question={`La cartella di ${c.name} va nel Cestino.`}
-        confirmLabel="Sposta nel Cestino"
+        label={L.delete}
+        question={`The folder of ${c.name} goes to the Trash.`}
+        confirmLabel="Move to Trash"
         danger
         disabled={!writable}
         className={pill}
@@ -452,7 +452,7 @@ function Actions({ v }: { v: BotView }) {
           })
         }
       />
-      {where && <span className="text-[12px] text-muted">Nel Cestino: {where}</span>}
+      {where && <span className="text-[12px] text-muted">In the Trash: {where}</span>}
     </div>
   )
 }
@@ -466,13 +466,13 @@ function BotSettings({ v }: { v: BotView }) {
       <Section title="bot.json">
         <ConfigForm v={v} />
       </Section>
-      <Section title="SOUL · Cronologia">
+      <Section title="SOUL · History">
         <SoulHistory v={v} />
       </Section>
       <Section title="MEMORY">
         <MemorySection v={v} />
       </Section>
-      <Section title="File grezzo">
+      <Section title="Raw file">
         <RawFile v={v} />
       </Section>
     </div>

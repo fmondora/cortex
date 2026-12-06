@@ -109,7 +109,7 @@ for l in (open(out).read().splitlines() if os.path.exists(out) else []):
 if resp.get(0, {}).get("result", {}).get("serverInfo", {}).get("name") != "cortex": problems.append("initialize")
 if resp.get(11, {}).get("result", {}).get("isError") is not False: problems.append("propose")
 r12 = resp.get(12, {}).get("result", {})
-if not (r12.get("isError") and r12["content"][0]["text"].startswith("Rifiutato")): problems.append("rifiuto fuori progetto")
+if not (r12.get("isError") and r12["content"][0]["text"].startswith("Refused")): problems.append("rifiuto fuori progetto")
 run = os.path.join(data, ".run")
 if os.path.isdir(run) and os.listdir(run): problems.append(f".run={os.listdir(run)}")
 if os.listdir(trash): problems.append("Cestino toccato")

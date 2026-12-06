@@ -23,13 +23,13 @@ pub enum ServiceError {
 impl std::fmt::Display for ServiceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ServiceError::NotARepository => write!(f, "Il progetto non è un repository git."),
-            ServiceError::DetachedHead => write!(f, "Il repository non è su un branch (HEAD staccato): passa a un branch prima di avviare una sessione."),
-            ServiceError::EmptyTitle => write!(f, "Scrivi un titolo per il task."),
-            ServiceError::MainRepositoryDirty => write!(f, "Il repository principale ha modifiche non committate: committale o mettile da parte prima di unire."),
-            ServiceError::MainRepositoryOnOtherBranch { current, base } => write!(f, "Il repository principale è su «{current}», non sul branch base «{base}»: passa a «{base}» prima di unire."),
-            ServiceError::WorktreeDirty => write!(f, "Il worktree della sessione ha modifiche non committate: committale prima di unire (o scarta la sessione)."),
-            ServiceError::MergeFailed(m) => write!(f, "Unione non riuscita, il branch base è rimasto com'era.\n{m}"),
+            ServiceError::NotARepository => write!(f, "The project is not a git repository."),
+            ServiceError::DetachedHead => write!(f, "The repository is not on a branch (detached HEAD): switch to a branch before starting a session."),
+            ServiceError::EmptyTitle => write!(f, "Write a title for the task."),
+            ServiceError::MainRepositoryDirty => write!(f, "The main repository has uncommitted changes: commit or stash them before merging."),
+            ServiceError::MainRepositoryOnOtherBranch { current, base } => write!(f, "The main repository is on “{current}”, not on the base branch “{base}”: switch to “{base}” before merging."),
+            ServiceError::WorktreeDirty => write!(f, "The session worktree has uncommitted changes: commit them before merging (or discard the session)."),
+            ServiceError::MergeFailed(m) => write!(f, "Merge failed, the base branch stayed as it was.\n{m}"),
             ServiceError::Git(m) => f.write_str(m),
         }
     }
@@ -278,7 +278,7 @@ pub fn merge(git: &Git, s: &WorktreeSession) -> Result<(String, Option<String>),
     if wt_exists && is_dirty(git, Path::new(&s.worktree_path), true)? {
         return Err(ServiceError::WorktreeDirty);
     }
-    let message = format!("Unisce la sessione «{}» ({})", s.title, s.branch);
+    let message = format!("Merge session “{}” ({})", s.title, s.branch);
     let r = git.run(
         &["merge", "--no-ff", "--no-edit", "-m", &message, &s.branch],
         repo,

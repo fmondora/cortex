@@ -83,10 +83,10 @@ impl std::fmt::Display for BuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BuildError::MissingExecutable(n) => {
-                write!(f, "{n} non è disponibile: controlla Impostazioni › Agenti.")
+                write!(f, "{n} is not available: check Settings › Agents.")
             }
             BuildError::DangerousArguments(a) => {
-                write!(f, "Argomenti non ammessi nel terminale: {}.", a.join(" "))
+                write!(f, "Arguments not allowed in the terminal: {}.", a.join(" "))
             }
         }
     }

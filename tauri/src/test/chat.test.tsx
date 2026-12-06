@@ -17,7 +17,7 @@ async function start(chats: Conversation[] = [conversation('C1', P)], boot = mak
   before?.(be)
   act(() => useApp.getState().init(boot, be.api))
   render(<Shell />)
-  if (chats.length) await screen.findByRole('textbox', { name: 'Messaggio' })
+  if (chats.length) await screen.findByRole('textbox', { name: 'Message' })
   return be
 }
 
@@ -29,7 +29,7 @@ function emit(be: ReturnType<typeof fakeBackend>, chatId: string, ...events: Cha
   })
 }
 
-const box = () => screen.getByRole('textbox', { name: 'Messaggio' }) as HTMLTextAreaElement
+const box = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
 
 beforeEach(() => resetStore())
 
@@ -98,15 +98,15 @@ describe('10. compositore', () => {
     await start([conversation('C1', P, [msg('U1', 'user', 'vecchia domanda'), msg('A1', 'assistant', 'vecchia risposta')])], makeBoot({ dataDir: { path: '/tmp/x', isolated: false, writable: false, readonlyReason: { kind: 'swiftAppRunning' } } }))
     expect(screen.getByText('vecchia risposta')).toBeInTheDocument()
     expect(box()).toBeDisabled()
-    expect(box().placeholder).toMatch(/Sola lettura/)
-    expect(screen.getByRole('button', { name: 'Nuova chat' })).toBeDisabled()
+    expect(box().placeholder).toMatch(/Read-only/)
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeDisabled()
   })
 })
 
 describe('streaming', () => {
   it('i delta si accodano e si applicano per fotogramma, nella risposta giusta', async () => {
     const be = await start()
-    fireEvent.change(box(), { target: { value: 'ciao' } })
+    fireEvent.change(box(), { target: { value: 'hello' } })
     fireEvent.keyDown(box(), { key: 'Enter' })
     await waitFor(() => expect(be.channels.get('C1')).toBeDefined())
     const ch = be.channels.get('C1')!
@@ -129,21 +129,21 @@ describe('streaming', () => {
     await waitFor(() => expect(be.channels.get('C1')).toBeDefined())
     emit(be, 'C1', { type: 'stalled', seconds: 120 })
     const bar = screen.getByTestId('stalled')
-    expect(bar).toHaveTextContent('Nessuna risposta da 120 s. Bloccato?')
-    fireEvent.click(within(bar).getByRole('button', { name: 'Attendi' }))
+    expect(bar).toHaveTextContent('No answer for 120 s. Stuck?')
+    fireEvent.click(within(bar).getByRole('button', { name: 'Wait' }))
     expect(be.api.continueWaiting).toHaveBeenCalledWith('C1')
     expect(screen.queryByTestId('stalled')).toBeNull()
   })
 
   it('a fine turno la chat si rilegge dal disco', async () => {
     const be = await start()
-    fireEvent.change(box(), { target: { value: 'ciao' } })
+    fireEvent.change(box(), { target: { value: 'hello' } })
     fireEvent.keyDown(box(), { key: 'Enter' })
     await waitFor(() => expect(be.channels.get('C1')).toBeDefined())
     be.db.get('C1')!.messages.push(msg('A', 'assistant', 'risposta salvata'))
     emit(be, 'C1', { type: 'textDelta', messageId: 'A', text: 'risposta', replace: false }, { type: 'finished', status: 'complete' })
     expect(await screen.findByText('risposta salvata')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Invia' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
   })
 
   it('lock: la seconda chat in Modifica dice chi tiene la cartella', async () => {
@@ -152,8 +152,8 @@ describe('streaming', () => {
     fireEvent.keyDown(box(), { key: 'Enter' })
     await waitFor(() => expect(be.channels.get('C1')).toBeDefined())
     emit(be, 'C1', { type: 'turnStarted', turnId: 'T', chatId: 'C1', readOnlyBecauseLocked: true, lockOwner: { kind: 'chat', id: 'C0', title: 'Refactoring' }, userMessageId: null })
-    expect(screen.getByTestId('lock-owner')).toHaveTextContent('sola lettura: la cartella è occupata dalla chat «Refactoring»')
-    expect(screen.getByTestId('chat-footer')).toHaveTextContent('cartella: alfa · Modifica')
+    expect(screen.getByTestId('lock-owner')).toHaveTextContent('read-only: the folder is busy with the chat “Refactoring”')
+    expect(screen.getByTestId('chat-footer')).toHaveTextContent('folder: alfa · Edit')
   })
 })
 
@@ -178,16 +178,16 @@ describe('11. scroll', () => {
     d.scrollHeight = 3200
     emit(be, 'C1', { type: 'textDelta', messageId: 'A', text: 'prima parte', replace: false })
     expect(sc.scrollTop).toBe(3200)
-    expect(screen.queryByText('nuovi messaggi')).toBeNull()
+    expect(screen.queryByText('new messages')).toBeNull()
     // Risalito a leggere: non si muove, compare il pulsante.
     sc.scrollTop = 1000
     fireEvent.scroll(sc)
     d.scrollHeight = 3400
     emit(be, 'C1', { type: 'textDelta', messageId: 'A', text: ' seconda parte', replace: false })
     expect(sc.scrollTop).toBe(1000)
-    fireEvent.click(screen.getByRole('button', { name: 'nuovi messaggi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'new messages' }))
     expect(sc.scrollTop).toBe(3400)
-    expect(screen.queryByText('nuovi messaggi')).toBeNull()
+    expect(screen.queryByText('new messages')).toBeNull()
   })
 
   it('in fondo con un margine', () => {
@@ -211,7 +211,7 @@ describe('12. strumenti e rifiuti', () => {
     await start([conversation('C1', P, [msg('U', 'user', 'leggi'), tool('T1', 'Read', 'README.md'), tool('T2', 'Glob', '**/*.md'), msg('A', 'assistant', 'Fatto.')])])
     const groups = screen.getAllByTestId('tool-group')
     expect(groups).toHaveLength(1)
-    const toggle = within(groups[0]).getByRole('button', { name: /2 strumenti usati/ })
+    const toggle = within(groups[0]).getByRole('button', { name: /2 tools used/ })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('README.md')).toBeNull()
     fireEvent.click(toggle)
@@ -240,58 +240,58 @@ describe('12. strumenti e rifiuti', () => {
     expect(n.previousElementSibling).toHaveTextContent('Non ho potuto.')
     expect(n).toHaveTextContent('echo ciao')
     expect(await within(n).findByText('Bash(echo ciao)')).toBeInTheDocument()
-    fireEvent.click(within(n).getByRole('button', { name: 'Per il progetto' }))
+    fireEvent.click(within(n).getByRole('button', { name: 'For the project' }))
     // Per il progetto chiede conferma, come Swift.
-    expect(within(n).getByTestId('notice-confirm')).toHaveTextContent('varrà per le chat nuove')
+    expect(within(n).getByTestId('notice-confirm')).toHaveTextContent('it will apply to new chats')
     expect(be.api.allowDenied).not.toHaveBeenCalled()
-    fireEvent.click(within(n).getByRole('button', { name: 'Conferma' }))
+    fireEvent.click(within(n).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(be.api.allowDenied).toHaveBeenCalledWith(P, 'C1', 'N', { kind: 'rule', rule: 'Bash(echo ciao)' }, 'project', false, expect.any(Function)))
   })
 
   it('Consenti per questa chat', async () => {
     const be = await start([denial()])
     const n = screen.getByTestId('permission-notice')
-    fireEvent.click(await within(n).findByRole('button', { name: 'Per questa chat' }))
+    fireEvent.click(await within(n).findByRole('button', { name: 'For this chat' }))
     await waitFor(() => expect(be.api.allowDenied).toHaveBeenCalledWith(P, 'C1', 'N', { kind: 'rule', rule: 'Bash(echo ciao)' }, 'chat', false, expect.any(Function)))
   })
 
   it('Modifica sulla cartella principale chiede conferma; le impostazioni del progetto dicono cosa caricano', async () => {
     const be = await start([denial()], makeBoot(), (b) => b.api.noticeSuggestions.mockResolvedValue([{ kind: 'switchToEdit' }] as never))
     const n = screen.getByTestId('permission-notice')
-    fireEvent.click(await within(n).findByRole('button', { name: 'Per questa chat' }))
-    expect(within(n).getByTestId('notice-confirm')).toHaveTextContent('cartella principale')
-    fireEvent.click(within(n).getByRole('button', { name: 'Conferma' }))
+    fireEvent.click(await within(n).findByRole('button', { name: 'For this chat' }))
+    expect(within(n).getByTestId('notice-confirm')).toHaveTextContent('main folder')
+    fireEvent.click(within(n).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(be.api.allowDenied).toHaveBeenCalledWith(P, 'C1', 'N', { kind: 'editMode' }, 'chat', true, expect.any(Function)))
-    expect(confirmText({ kind: 'enableProjectServers', server: 'github' }, 'chat', true)).toMatch(/hook e permessi del progetto/)
+    expect(confirmText({ kind: 'enableProjectServers', server: 'github' }, 'chat', true)).toMatch(/hooks and permissions/)
     expect(confirmText({ kind: 'switchToEdit' }, 'chat', false)).toBeNull()
   })
 
   it('Rimanda chiude il riquadro senza rilanciare', async () => {
     const be = await start([denial()])
     be.db.get('C1')!.messages[2].permissionNotice!.state = 'dismissed'
-    fireEvent.click(within(screen.getByTestId('permission-notice')).getByRole('button', { name: 'Rimanda' }))
+    fireEvent.click(within(screen.getByTestId('permission-notice')).getByRole('button', { name: 'Later' }))
     await waitFor(() => expect(be.api.dismissNotice).toHaveBeenCalledWith(P, 'C1', 'N'))
     await waitFor(() => expect(screen.getByTestId('permission-notice')).toHaveAttribute('data-state', 'dismissed'))
-    expect(screen.queryByRole('button', { name: 'Per questa chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'For this chat' })).toBeNull()
     expect(be.api.allowDenied).not.toHaveBeenCalled()
   })
 })
 
 describe('errori leggibili con azione', () => {
   const failed = (kind: 'sessionNotFound' | 'notAuthenticated', hint: string) =>
-    conversation('C1', P, [msg('U', 'user', 'ciao'), msg('F', 'system', 'errore', { status: 'error', failure: { lines: ['Claude Code non trova la sessione.'], hint, kind } })])
+    conversation('C1', P, [msg('U', 'user', 'hello'), msg('F', 'system', 'errore', { status: 'error', failure: { lines: ['Claude Code non trova la sessione.'], hint, kind } })])
 
   it('sessione sparita → Riparti con un riassunto', async () => {
     const be = await start([failed('sessionNotFound', 'Usa «Riparti con un riassunto».')])
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent('Usa «Riparti con un riassunto».')
-    fireEvent.click(within(alert).getByRole('button', { name: 'Riparti con un riassunto' }))
+    fireEvent.click(within(alert).getByRole('button', { name: 'Start over with a summary' }))
     await waitFor(() => expect(be.api.restartWithSummary).toHaveBeenCalledWith(P, 'C1', expect.any(Function)))
   })
 
   it('login scaduto → Riprova', async () => {
     const be = await start([failed('notAuthenticated', 'Esegui claude /login nel terminale.')])
-    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Riprova' }))
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(be.api.retryTurn).toHaveBeenCalled())
   })
 })
@@ -312,8 +312,8 @@ describe('barra 2 › Chat', () => {
 
   it('+ Nuova chat apre una chat vuota; il titolo nasce dal primo messaggio', async () => {
     const be = await start([])
-    fireEvent.click(screen.getAllByRole('button', { name: 'Nuova chat' })[0])
-    await screen.findByRole('textbox', { name: 'Messaggio' })
+    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    await screen.findByRole('textbox', { name: 'Message' })
     expect(be.api.createChat).toHaveBeenCalledWith(P)
     fireEvent.change(box(), { target: { value: 'Come funziona il parser?\naltro' } })
     fireEvent.keyDown(box(), { key: 'Enter' })
@@ -323,24 +323,24 @@ describe('barra 2 › Chat', () => {
 
   it('riapre l’ultima chat del progetto, pallino se risponde, menu Rinomina/Archivia/Duplica', async () => {
     const older = conversation('OLD', P, [msg('u1', 'user', 'vecchia')], { updatedAt: '2026-12-04T10:00:00Z' })
-    const newer = conversation('NEW', P, [msg('u2', 'user', 'recente')], { updatedAt: '2026-12-05T11:00:00Z' })
+    const newer = conversation('NEW', P, [msg('u2', 'user', 'recent')], { updatedAt: '2026-12-05T11:00:00Z' })
     const be = await start([older, newer])
-    expect(screen.getByTestId('chat-title')).toHaveTextContent('recente')
+    expect(screen.getByTestId('chat-title')).toHaveTextContent('recent')
     const rows = await screen.findAllByTestId('chat-row')
     expect(rows).toHaveLength(2)
     fireEvent.change(box(), { target: { value: 'altro' } })
     fireEvent.keyDown(box(), { key: 'Enter' })
     await waitFor(() => expect(screen.getAllByTestId('answering')).toHaveLength(1))
-    fireEvent.click(screen.getByRole('button', { name: 'Azioni per vecchia' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplica' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for vecchia' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
     await waitFor(() => expect(be.api.duplicateChat).toHaveBeenCalledWith(P, 'OLD'))
-    fireEvent.click(screen.getByRole('button', { name: 'Azioni per vecchia' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archivia' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for vecchia' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }))
     await waitFor(() => expect(be.api.archiveChat).toHaveBeenCalledWith(P, 'OLD'))
-    expect(await screen.findByRole('button', { name: /Archiviate \(1\)/ })).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(screen.getByRole('button', { name: 'Azioni per recente' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Rinomina' }))
-    const input = screen.getByRole('textbox', { name: 'Titolo della chat' })
+    expect(await screen.findByRole('button', { name: /Archived \(1\)/ })).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for recent' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = screen.getByRole('textbox', { name: 'Chat title' })
     fireEvent.change(input, { target: { value: 'Titolo nuovo' } })
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => expect(be.api.renameChat).toHaveBeenCalledWith(P, 'NEW', 'Titolo nuovo'))
@@ -351,7 +351,7 @@ describe('progetti', () => {
   it('+ aggiunge un progetto scelto con la finestra di sistema', async () => {
     const be = await start([])
     be.api.pickFolder.mockResolvedValueOnce('/tmp/cortex-test/delta')
-    fireEvent.click(screen.getByRole('button', { name: 'Aggiungi progetto' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
     await waitFor(() => expect(be.api.addProject).toHaveBeenCalledWith('/tmp/cortex-test/delta'))
     expect(be.api.listProjects).toHaveBeenCalled()
   })
@@ -359,21 +359,21 @@ describe('progetti', () => {
   it('clic destro: rinomina e rimuovi', async () => {
     const be = await start([])
     fireEvent.contextMenu(screen.getAllByTestId('project-tile')[1])
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Rinomina' }))
-    const input = screen.getByRole('textbox', { name: 'Nome del progetto' })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = screen.getByRole('textbox', { name: 'Project name' })
     fireEvent.change(input, { target: { value: 'beta due' } })
     fireEvent.submit(input)
     await waitFor(() => expect(be.api.renameProject).toHaveBeenCalledWith(THREE[1].id, 'beta due'))
     fireEvent.contextMenu(screen.getAllByTestId('project-tile')[2])
-    fireEvent.click(screen.getByRole('menuitem', { name: "Rimuovi dall'elenco" }))
-    expect(screen.getByRole('menu')).toHaveTextContent('La cartella e le sue chat restano su disco.')
-    fireEvent.click(screen.getByRole('button', { name: 'Rimuovi' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from the list' }))
+    expect(screen.getByRole('menu')).toHaveTextContent('The folder and its chats stay on disk.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(be.api.removeProject).toHaveBeenCalledWith(THREE[2].id))
   })
 
   it('il tema del progetto si cambia dalla barra 2', async () => {
     const be = await start([])
-    fireEvent.change(screen.getByRole('combobox', { name: 'Tema del progetto' }), { target: { value: 'sacredspace' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Project theme' }), { target: { value: 'sacredspace' } })
     await waitFor(() => expect(be.api.setProjectTheme).toHaveBeenCalledWith(P, 'sacredspace'))
   })
 })

@@ -51,23 +51,23 @@ impl LockOwner {
         format!("{} {}", self.kind, self.id)
     }
 
-    /// «la chat «Titolo»».
+    /// “the chat “Title””. The kinds stay Italian codes (shared with the UI and on disk).
     pub fn description(&self) -> String {
         match self.kind.as_str() {
-            "chat" => format!("la chat «{}»", self.title),
-            "terminale" => format!("il terminale «{}»", self.title),
-            "sessione" => format!("la sessione «{}»", self.title),
-            other => format!("{other} «{}»", self.title),
+            "chat" => format!("the chat “{}”", self.title),
+            "terminale" => format!("the terminal “{}”", self.title),
+            "sessione" => format!("the session “{}”", self.title),
+            other => format!("{other} “{}”", self.title),
         }
     }
 
-    /// «dalla chat «Titolo»».
+    /// “by the chat “Title””.
     pub fn by_description(&self) -> String {
         match self.kind.as_str() {
-            "chat" => format!("dalla chat «{}»", self.title),
-            "terminale" => format!("dal terminale «{}»", self.title),
-            "sessione" => format!("dalla sessione «{}»", self.title),
-            other => format!("da {other} «{}»", self.title),
+            "chat" => format!("by the chat “{}”", self.title),
+            "terminale" => format!("by the terminal “{}”", self.title),
+            "sessione" => format!("by the session “{}”", self.title),
+            other => format!("by {other} “{}”", self.title),
         }
     }
 }

@@ -22,7 +22,7 @@ describe('bench bot (T5)', () => {
     fireEvent.click(screen.getByTestId('all-bots'))
     expect(screen.getAllByTestId('bot-row')).toHaveLength(49)
     const t0 = performance.now()
-    fireEvent.change(screen.getByLabelText('Cerca bot'), { target: { value: 'rilegge' } })
+    fireEvent.change(screen.getByLabelText('Search bots'), { target: { value: 'rilegge' } })
     await waitFor(() => expect(screen.getAllByTestId('bot-row')).toHaveLength(1))
     expect(performance.now() - t0).toBeLessThan(500)
   })

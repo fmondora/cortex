@@ -283,6 +283,8 @@ export type IpcClient = {
   inferPipeline(projectId: string, onProgress: (p: InferProgress) => void): Promise<PipelineProposal>
   smokePipelineReport(report: Record<string, unknown>, projectId: string, pipelineId: string, runId: string, gateId: string, acceptedId: string): Promise<void>
   smokeT9Report(report: Record<string, unknown>, projectId: string): Promise<void>
+  /** T13a: the `english` smoke report (debug only). */
+  smokeEnglishReport(report: Record<string, unknown>): Promise<void>
 
   /* T10a: chat e terminale, cartella occupata */
   /** «Continua nel terminale»: terminale Claude legato alla chat (stessa sessione). */
@@ -361,7 +363,7 @@ function logChannel(onLog: OnSessionLog): Channel<SessionLogEvent> {
 export const tauriClient: IpcClient = {
   async bootInfo() {
     const b = await call<unknown>('boot_info')
-    if (!isBootInfo(b)) throw { kind: 'invalidData', message: 'Risposta di avvio inattesa dal processo Rust.' } satisfies CortexError
+    if (!isBootInfo(b)) throw { kind: 'invalidData', message: 'Unexpected boot answer from the Rust process.' } satisfies CortexError
     return b
   },
   realDataStatus: () => call<RealDataStatus>('real_data_status'),
@@ -371,7 +373,7 @@ export const tauriClient: IpcClient = {
   smokeReport: (report) => call<void>('smoke_report', { report }),
 
   async pickFolder() {
-    const picked = await open({ directory: true, multiple: false, title: 'Scegli la cartella del progetto' })
+    const picked = await open({ directory: true, multiple: false, title: 'Choose the project folder' })
     return typeof picked === 'string' ? picked : null
   },
   addProject: (path) => call<Project>('add_project', { path }),
@@ -434,7 +436,7 @@ export const tauriClient: IpcClient = {
   setAppSettings: (patch) => call<FullSettings>('set_app_settings', { patch }),
   listThemes: () => call<ThemesLoad>('list_themes'),
   async pickThemeFile() {
-    const picked = await open({ directory: false, multiple: false, title: 'Scegli il file JSON del tema', filters: [{ name: 'Tema (JSON)', extensions: ['json'] }] })
+    const picked = await open({ directory: false, multiple: false, title: 'Choose the theme JSON file', filters: [{ name: 'Theme (JSON)', extensions: ['json'] }] })
     return typeof picked === 'string' ? picked : null
   },
   importTheme: (path) => call<ThemeMeta>('import_theme', { path }),
@@ -521,6 +523,7 @@ export const tauriClient: IpcClient = {
   smokePipelineReport: (report, projectId, pipelineId, runId, gateId, acceptedId) =>
     call<void>('smoke_pipeline_report', { report, projectId, pipelineId, runId, gateId, acceptedId }),
   smokeT9Report: (report, projectId) => call<void>('smoke_t9_report', { report, projectId }),
+  smokeEnglishReport: (report) => call<void>('smoke_english_report', { report }),
 
   continueInTerminal: (projectId, chatId, cols, rows, force, onData) =>
     call<TerminalInfo>('continue_in_terminal', { projectId, chatId, cols, rows, force, onData: bytesChannel(onData) }),

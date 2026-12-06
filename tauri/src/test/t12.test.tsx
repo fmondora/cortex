@@ -93,7 +93,7 @@ describe('T12 «Running» page', () => {
     const be = fakeBackend(makeBoot(), [], [], [], items, {}, [BOT])
     render(<App api={be.api} />)
     await screen.findAllByTestId('project-tile')
-    const button = await screen.findByRole('button', { name: `In corso: ${items.length}` })
+    const button = await screen.findByRole('button', { name: `Running: ${items.length}` })
     await waitFor(() => expect(button).toHaveAttribute('title', runningSummary(items)))
     fireEvent.click(button)
     await screen.findAllByTestId('running-row')
@@ -130,17 +130,17 @@ describe('T12 «Running» page', () => {
     fireEvent.click(starter(1))
     expect(useApp.getState().selection).toEqual({ kind: 'bot', id: BOT_ID })
 
-    fireEvent.click(screen.getByRole('button', { name: /^In corso/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Running/ }))
     fireEvent.click(starter(2))
     expect(useApp.getState().selection).toEqual({ kind: 'project', id: ALFA.id })
     expect(be.api.loadChat).toHaveBeenCalledWith(ALFA.id, 'C1')
 
-    fireEvent.click(screen.getByRole('button', { name: /^In corso/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Running/ }))
     fireEvent.click(starter(3))
     // The bot step has no project: the run's project comes from the pipeline item.
     expect(useApp.getState().selection).toEqual({ kind: 'project', id: ALFA.id })
 
-    fireEvent.click(screen.getByRole('button', { name: /^In corso/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Running/ }))
     fireEvent.click(starter(4))
     expect(useApp.getState().selection).toEqual({ kind: 'bot', id: BOT_ID })
   })
@@ -169,20 +169,20 @@ describe('T12 bot Session proposal in Attention', () => {
     const be = fakeBackend(makeBoot(), [], [], [proposal('A1'), proposal('A2')], [], {}, [BOT])
     render(<App api={be.api} />)
     await screen.findAllByTestId('project-tile')
-    fireEvent.click(screen.getByRole('button', { name: /^Attenzioni/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Attention/ }))
     const cards = await screen.findAllByTestId('attention-card')
     expect(cards).toHaveLength(2)
     expect(cards[0]).toHaveTextContent('Reviewer wants to start a Session in alfa: fix the tests')
     expect(cards[0]).toHaveTextContent('Agent: claude')
-    const approve = within(cards[0]).getByRole('button', { name: 'Approva' })
-    expect(within(cards[0]).getByRole('button', { name: 'Rifiuta' })).toBeInTheDocument()
+    const approve = within(cards[0]).getByRole('button', { name: 'Approve' })
+    expect(within(cards[0]).getByRole('button', { name: 'Reject' })).toBeInTheDocument()
     fireEvent.click(approve)
     await waitFor(() => expect(be.api.resolveAttention).toHaveBeenCalledWith(expect.stringMatching(/^A[12]$/), 'approve'))
     const approved = (be.api.resolveAttention as unknown as { mock: { calls: [string, string][] } }).mock.calls[0][0]
     const other = approved === 'A1' ? 'A2' : 'A1'
     const rest = await screen.findAllByTestId('attention-card')
-    const card = rest.find((c) => within(c).queryByRole('button', { name: 'Rifiuta' }))!
-    fireEvent.click(within(card).getByRole('button', { name: 'Rifiuta' }))
+    const card = rest.find((c) => within(c).queryByRole('button', { name: 'Reject' }))!
+    fireEvent.click(within(card).getByRole('button', { name: 'Reject' }))
     await waitFor(() => expect(be.api.resolveAttention).toHaveBeenCalledWith(other, 'reject'))
   })
 })

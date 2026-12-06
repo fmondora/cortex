@@ -357,7 +357,7 @@ fn t10a_chat_e_terminale() {
     assert_eq!(p.reason, StopReason::Limit);
     assert_eq!(
         p.text(),
-        "Messo in pausa «Claude Code 2» (fermo da 14 min) · Riapri"
+        "Paused “Claude Code 2” (idle for 14 min) · Reopen"
     );
     let c: Conversation = round_trip("conversation.json");
     assert_eq!(c.terminal_spans.len(), 2);

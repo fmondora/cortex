@@ -238,13 +238,13 @@ pub fn watch(
         NoCache,
         notify_debouncer_full::notify::Config::default(),
     )
-    .map_err(|e| CortexError::Io(format!("Osservatore dei file non avviato: {e}")))?;
+    .map_err(|e| CortexError::Io(format!("File watcher not started: {e}")))?;
     debouncer
         .watch(
             roots.first().map(PathBuf::as_path).unwrap_or(root),
             RecursiveMode::Recursive,
         )
-        .map_err(|e| CortexError::Io(format!("Osservatore dei file non avviato: {e}")))?;
+        .map_err(|e| CortexError::Io(format!("File watcher not started: {e}")))?;
     Ok(ProjectWatcher {
         _debouncer: debouncer,
     })

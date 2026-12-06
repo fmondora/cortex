@@ -27,7 +27,7 @@ describe('barra 1', () => {
     const missing = screen.getAllByTestId('missing-mark')
     expect(missing).toHaveLength(1)
     expect(tiles[2]).toContainElement(missing[0])
-    expect(tiles[2]).toHaveAccessibleName('gamma mancante · cartella mancante')
+    expect(tiles[2]).toHaveAccessibleName('gamma mancante · missing folder')
   })
 
   it('le iniziali', () => {
@@ -39,8 +39,8 @@ describe('barra 1', () => {
 
   it('la sezione Bot senza bot: «Tutti (0)» e «Nuovo bot»', () => {
     start()
-    expect(screen.getByTestId('all-bots')).toHaveTextContent('Tutti (0)')
-    expect(screen.getByRole('button', { name: 'Nuovo bot' })).toBeInTheDocument()
+    expect(screen.getByTestId('all-bots')).toHaveTextContent('All (0)')
+    expect(screen.getByRole('button', { name: 'New bot' })).toBeInTheDocument()
     expect(screen.queryAllByTestId('bot-tile')).toHaveLength(0)
   })
 
@@ -74,7 +74,7 @@ describe('⌘B', () => {
     fireEvent.keyDown(window, { key: 'b', metaKey: true })
     expect(screen.getByTestId('sidebar2')).toHaveAttribute('data-open', 'false')
     expect(api.setSettings).not.toHaveBeenCalled()
-    expect(screen.getAllByText(/valgono solo per questa apertura/)).toHaveLength(1)
+    expect(screen.getAllByText(/last only for this launch/)).toHaveLength(1)
   })
 
   it('ignora B senza ⌘', () => {
@@ -86,11 +86,11 @@ describe('⌘B', () => {
 
 describe('banner di sola lettura', () => {
   const cases: [ReadonlyReason, RegExp][] = [
-    [{ kind: 'realDataProtected' }, /Dati reali protetti: Cortex Tauri li legge ma non li cambia finché non fai il passaggio \(Impostazioni › Dati\)\. Per provare usa CORTEX_DATA_DIR\./],
-    [{ kind: 'swiftAppRunning' }, /Cortex \(Swift\) è aperto: sola lettura\./],
-    [{ kind: 'otherInstance', app: 'tauri', pid: 4242 }, /Un'altra istanza di Cortex Tauri .*pid 4242.*sola lettura/],
+    [{ kind: 'realDataProtected' }, /Real data protected: Cortex Tauri reads it but does not change it until you do the switch-over \(Settings › Data\)\. To try things out, use CORTEX_DATA_DIR\./],
+    [{ kind: 'swiftAppRunning' }, /Cortex \(Swift\) is open: read-only\./],
+    [{ kind: 'otherInstance', app: 'tauri', pid: 4242 }, /Another instance of Cortex Tauri .*pid 4242.*read-only/],
     [{ kind: 'otherInstance', app: 'swift', pid: 77 }, /Cortex \(Swift\) .*pid 77/],
-    [{ kind: 'notWritable' }, /non è scrivibile/],
+    [{ kind: 'notWritable' }, /is not writable/],
   ]
   it.each(cases)('%o', (reason, text) => {
     expect(readonlyMessage(reason)).toMatch(text)
@@ -118,22 +118,22 @@ describe('riapertura e temi', () => {
     expect(screen.getByTestId('sidebar2')).toHaveAttribute('data-look', 'teamsystem')
     expect(document.documentElement.dataset.look).toBe('sacredspace')
     // La barra 1 non ha un tema suo: eredita dalla radice.
-    expect(screen.getByRole('complementary', { name: 'Navigazione' })).not.toHaveAttribute('data-look')
+    expect(screen.getByRole('complementary', { name: 'Navigation' })).not.toHaveAttribute('data-look')
     fireEvent.click(screen.getAllByTestId('project-tile')[0])
     expect(screen.getByRole('main')).toHaveAttribute('data-look', 'sacredspace')
-    expect(screen.getByTestId('project-theme')).toHaveTextContent("Come l'app")
+    expect(screen.getByTestId('project-theme')).toHaveTextContent("Same as the app")
   })
 
   it('le Impostazioni cambiano il tema subito', async () => {
     const api = fakeApi()
     render(<App api={api} />)
     await screen.findAllByTestId('project-tile')
-    fireEvent.click(screen.getByTitle('Impostazioni'))
-    const dialog = screen.getByRole('dialog', { name: 'Impostazioni' })
+    fireEvent.click(screen.getByTitle('Settings'))
+    const dialog = screen.getByRole('dialog', { name: 'Settings' })
     fireEvent.click(within(dialog).getByRole('radio', { name: /^SacredSpace/ }))
     expect(useApp.getState().settings.themeId).toBe('sacredspace')
     expect(document.documentElement.dataset.look).toBe('sacredspace')
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Inversa' }))
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Inverse' }))
     expect(document.documentElement.dataset.mode).toBe('dark')
     expect(api.setSettings).toHaveBeenLastCalledWith({ variant: 'dark' })
   })

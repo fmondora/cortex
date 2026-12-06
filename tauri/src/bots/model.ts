@@ -18,7 +18,7 @@ export const inRail = (v: BotView) => !v.config.archived && (v.config.pinned || 
 
 /** Ordine della barra 1: fissati prima (per nome), poi gli altri attivi. */
 export function railBots(bots: BotView[]): BotView[] {
-  return bots.filter(inRail).sort((a, b) => Number(b.config.pinned) - Number(a.config.pinned) || a.config.name.localeCompare(b.config.name, 'it'))
+  return bots.filter(inRail).sort((a, b) => Number(b.config.pinned) - Number(a.config.pinned) || a.config.name.localeCompare(b.config.name, 'en'))
 }
 
 export type BotStateFilter = 'all' | 'active' | 'paused' | 'stale' | 'archived'
@@ -54,24 +54,24 @@ export function filterBots(bots: BotView[], f: BotFilter, now: number): BotView[
       const hay = fold(`${c.name} ${c.role} ${c.group}`)
       return words.every((w) => hay.includes(w))
     })
-    .sort((a, b) => Number(b.config.pinned) - Number(a.config.pinned) || a.config.name.localeCompare(b.config.name, 'it'))
+    .sort((a, b) => Number(b.config.pinned) - Number(a.config.pinned) || a.config.name.localeCompare(b.config.name, 'en'))
 }
 
-export const groupsOf = (bots: BotView[]) => [...new Set(bots.map((b) => b.config.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'))
+export const groupsOf = (bots: BotView[]) => [...new Set(bots.map((b) => b.config.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en'))
 
-export const ACTIVITY_LABEL: Record<BotActivity, string> = { idle: 'fermo', running: 'al lavoro', queued: 'in coda', seeking: 'cerca te' }
+export const ACTIVITY_LABEL: Record<BotActivity, string> = { idle: 'idle', running: 'working', queued: 'queued', seeking: 'looking for you' }
 
-/** Lo stato a parole, per la barra 1 e l'elenco. */
+/** The state in words, for the rail and the list. */
 export function stateLabel(v: BotView): string {
-  if (v.config.archived) return 'archiviato'
-  if (v.config.paused) return 'in pausa'
+  if (v.config.archived) return 'archived'
+  if (v.config.paused) return 'paused'
   if (v.activity !== 'idle') return ACTIVITY_LABEL[v.activity]
-  if (v.pendingMemory > 0) return v.pendingMemory === 1 ? 'un ricordo da approvare' : `${v.pendingMemory} ricordi da approvare`
-  if (v.soulProposal) return 'una regola da approvare'
-  return 'fermo'
+  if (v.pendingMemory > 0) return v.pendingMemory === 1 ? 'a memory to approve' : `${v.pendingMemory} memories to approve`
+  if (v.soulProposal) return 'a rule to approve'
+  return 'idle'
 }
 
-/** Come `Capability::supports` in Rust: le modalità che la piattaforma regge davvero (§6.3). */
+/** Like `Capability::supports` in Rust: the modes the platform really supports (§6.3). */
 export function supportsMode(cap: Capability | undefined, mode: PermissionMode): boolean {
   if (!cap || mode === 'ask') return true
   if (mode === 'approveForMe') return cap.mcpPerTurn === 'yes' && cap.structuredDenials === 'yes'
@@ -79,20 +79,20 @@ export function supportsMode(cap: Capability | undefined, mode: PermissionMode):
 }
 
 export const MODE_LABEL: Record<PermissionMode, string> = {
-  ask: 'Chiedi',
-  acceptEdits: 'Accetta modifiche',
-  approveForMe: 'Approva per me',
-  fullAccess: 'Accesso completo',
+  ask: 'Ask',
+  acceptEdits: 'Accept edits',
+  approveForMe: 'Approve for me',
+  fullAccess: 'Full access',
 }
 
 export const MODE_HELP: Record<PermissionMode, string> = {
-  ask: 'Legge tutto nei progetti abilitati; ogni azione diventa una proposta da approvare.',
+  ask: 'Reads everything in the enabled projects; every action becomes a proposal to approve.',
   acceptEdits: 'Works in Session worktrees; proposes new Sessions, terminals and chats in the main folder, and merges.',
-  approveForMe: 'Come «Accetta modifiche», e in più fa il merge delle Sessioni che ha avviato lui.',
-  fullAccess: 'Fa tutto nei progetti abilitati, anche nella cartella principale. Mai fuori da quelli.',
+  approveForMe: 'Like “Accept edits”, and it also merges the Sessions it started itself.',
+  fullAccess: 'Does everything in the enabled projects, the main folder included. Never outside them.',
 }
 
-/** Colori dei bot (nomi, come in bot.json) → variabile CSS del tema o colore fisso leggibile su chiaro e scuro. */
+/** Bot colors (names, as in bot.json) → theme CSS variable or fixed color readable on light and dark. */
 export const BOT_COLORS: Record<string, string> = {
   indigo: '#5b6ee1',
   teal: '#2a9d8f',

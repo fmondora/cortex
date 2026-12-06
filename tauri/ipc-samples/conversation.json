@@ -92,7 +92,7 @@
     {
       "id": "D5D5C3C0-8BF9-41E7-98F2-B568A7C4DF79",
       "role": "system",
-      "text": "Permessi negati: Claude non ha potuto usare Bash (echo ciao).",
+      "text": "Permissions denied: Claude could not use Bash (echo ciao).",
       "date": "2026-12-05T15:08:05Z",
       "status": "complete",
       "permissionNotice": {

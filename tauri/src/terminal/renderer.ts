@@ -42,7 +42,7 @@ export function attachRenderer(
     addon = createWebgl()
     term.loadAddon(addon as never)
   } catch (e) {
-    broken = `WebGL non disponibile (${e instanceof Error ? e.message : String(e)}): disegno DOM.`
+    broken = `WebGL not available (${e instanceof Error ? e.message : String(e)}): DOM drawing.`
     try {
       addon?.dispose()
     } catch {
@@ -52,7 +52,7 @@ export function attachRenderer(
   }
   const live = addon
   const sub = live.onContextLoss(() => {
-    broken = 'Contesto WebGL perso: disegno DOM per il resto della sessione.'
+    broken = 'WebGL context lost: DOM drawing for the rest of this launch.'
     sub.dispose()
     try {
       live.dispose()

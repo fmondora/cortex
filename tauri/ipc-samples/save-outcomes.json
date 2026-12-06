@@ -10,7 +10,7 @@
   {
     "issues": [
       {
-        "message": "L'agente «fantasma» non c'è in questa cartella.",
+        "message": "The agent “fantasma” is not in this folder.",
         "node": "x"
       }
     ],

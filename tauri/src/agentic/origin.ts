@@ -1,24 +1,24 @@
-// Origine e luogo (T9): due cose distinte. L'origine dice da dove viene un agente o un plugin (file
-// del progetto o marketplace); il luogo dice dove gira. Un plugin «da marketplace» con i file su
-// questo Mac è locale: «remoto» si dice solo di ciò che gira davvero fuori.
+// Origin and location (T9): two different things. The origin says where an agent or a plugin comes
+// from (project file or marketplace); the location says where it runs. A plugin «from marketplace»
+// with its files on this Mac is local: «remote» is said only of what really runs elsewhere.
 
 import type { AgentLocation, Origin } from '../ipc/types'
 
 export function originLabel(origin: Origin, marketplace?: string | null): string {
-  return origin === 'repo' ? 'nel repo' : marketplace ? `da marketplace ${marketplace}` : 'da marketplace'
+  return origin === 'repo' ? 'in the repo' : marketplace ? `from marketplace ${marketplace}` : 'from marketplace'
 }
 
 export function locationLabel(location: AgentLocation): string {
-  return location === 'local' ? 'locale' : location === 'remote' ? 'remoto' : 'non su questo Mac'
+  return location === 'local' ? 'local' : location === 'remote' ? 'remote' : 'not on this Mac'
 }
 
-/** «nel repo» · «da marketplace X · locale» · «da marketplace X · non su questo Mac». */
+/** «in the repo» · «from marketplace X · local» · «from marketplace X · not on this Mac». */
 export function originTag(origin: Origin, location: AgentLocation, marketplace?: string | null): string {
   if (origin === 'repo' && location === 'local') return originLabel(origin)
   return `${originLabel(origin, marketplace)} · ${locationLabel(location)}`
 }
 
-/** Il marketplace di un id `plugin@marketplace`. */
+/** The marketplace of a `plugin@marketplace` id. */
 export function marketOf(pluginId: string | null | undefined): string | null {
   if (!pluginId) return null
   const at = pluginId.lastIndexOf('@')

@@ -73,9 +73,9 @@
       "location": "local",
       "toVerify": false,
       "warnings": [
-        "Il frontmatter non è chiuso da «---»: letto come testo.",
-        "Manca «name» nel frontmatter.",
-        "Manca «description» nel frontmatter."
+        "The frontmatter is not closed by “---”: read as text.",
+        "“name” is missing in the frontmatter.",
+        "“description” is missing in the frontmatter."
       ]
     },
     {
@@ -285,11 +285,11 @@
   "warnings": [
     {
       "path": ".claude/agents/rotto.md",
-      "message": "Il frontmatter non è chiuso da «---»: letto come testo."
+      "message": "The frontmatter is not closed by “---”: read as text."
     },
     {
       "path": ".claude/agents/rotto.md",
-      "message": "Manca «name» nel frontmatter."
+      "message": "“name” is missing in the frontmatter."
     }
   ],
   "truncated": false,

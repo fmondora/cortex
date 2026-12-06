@@ -94,7 +94,7 @@ fn file_piu_recente_non_si_tocca_e_file_rotto_va_in_backup() {
     let newer = r#"{ "items" : [], "version" : 2, "futuro" : true }"#;
     std::fs::write(d.path().join(ATTENTIONS_FILE), newer).unwrap();
     let store = AttentionStore::new(isolated_gate(d.path()));
-    assert!(store.warning().unwrap().contains("versione più recente"));
+    assert!(store.warning().unwrap().contains("newer version"));
     store.raise(bell("T1"));
     assert_eq!(store.list().len(), 1, "in memoria sì");
     assert_eq!(
@@ -106,7 +106,7 @@ fn file_piu_recente_non_si_tocca_e_file_rotto_va_in_backup() {
     let d = tmp();
     std::fs::write(d.path().join(ATTENTIONS_FILE), "{ rotto").unwrap();
     let store = AttentionStore::new(isolated_gate(d.path()));
-    assert!(store.warning().unwrap().contains("spostato in"));
+    assert!(store.warning().unwrap().contains("moved to"));
     let names: Vec<String> = std::fs::read_dir(d.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -125,7 +125,7 @@ fn in_sola_lettura_restano_in_memoria() {
     std::fs::write(d.path().join(ATTENTIONS_FILE), "{ rotto").unwrap();
     let before = common::snapshot(d.path());
     let store = AttentionStore::new(readonly_gate(d.path()));
-    assert!(store.warning().unwrap().contains("lasciato dov'è"));
+    assert!(store.warning().unwrap().contains("left where it is"));
     let id = store.raise(bell("T1"));
     store.resolve(&id, AttentionAction::Ack).unwrap();
     assert_eq!(common::snapshot(d.path()), before, "nessun file toccato");

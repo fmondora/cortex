@@ -271,7 +271,7 @@ export const usePipelines = create<PipelinesState>()((set, get) => {
           return null
         }
         if (out.status === 'conflict') {
-          patchRead(projectId, { error: 'La pipeline è cambiata su disco mentre leggevi: niente scritto. Rileggi e riprova.' })
+          patchRead(projectId, { error: 'The pipeline changed on disk while you were reading: nothing written. Reload and try again.' })
           return null
         }
         patchRead(projectId, { accepted: r.draft.id })

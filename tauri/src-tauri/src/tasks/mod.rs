@@ -152,20 +152,18 @@ impl TaskStore {
 
     fn write(&self, t: &Task) -> CortexResult<()> {
         self.gate.check()?;
-        std::fs::create_dir_all(&self.dir)
-            .map_err(|e| CortexError::io("cartella dei compiti", &e))?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| CortexError::io("tasks folder", &e))?;
         json_io::write_atomic(&self.path(&t.id), &json_io::to_swift_json_unescaped(t)?)
     }
 
     pub fn get(&self, id: &str) -> CortexResult<Task> {
         // L'id arriva anche dal modello (`cortex_task_reply`): solo UUID, mai un percorso.
         if !crate::chat::model::is_uuid(id) {
-            return Err(CortexError::NotFound("Compito non trovato.".into()));
+            return Err(CortexError::NotFound("Task not found.".into()));
         }
         let bytes = std::fs::read(self.path(id))
-            .map_err(|_| CortexError::NotFound("Compito non trovato.".into()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| CortexError::InvalidData(format!("compito: {e}")))
+            .map_err(|_| CortexError::NotFound("Task not found.".into()))?;
+        serde_json::from_slice(&bytes).map_err(|e| CortexError::InvalidData(format!("task: {e}")))
     }
 
     /// Tutti i compiti, dal più recente.
@@ -209,7 +207,7 @@ impl TaskStore {
         let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if from.is_bot(to_bot) {
             return Err(CortexError::Conflict(
-                "Un bot non può passare un compito a sé stesso.".into(),
+                "A bot cannot hand a task to itself.".into(),
             ));
         }
         let depth = match parent {
@@ -218,12 +216,12 @@ impl TaskStore {
         };
         if depth > MAX_CHAIN {
             return Err(CortexError::Conflict(format!(
-                "Troppi passaggi a catena (al massimo {MAX_CHAIN} dallo stesso compito)."
+                "Too many chained handoffs (at most {MAX_CHAIN} from the same task)."
             )));
         }
         let body = body.trim();
         if body.is_empty() {
-            return Err(CortexError::InvalidData("Il compito non ha testo.".into()));
+            return Err(CortexError::InvalidData("The task has no text.".into()));
         }
         let title = if title.trim().is_empty() {
             crate::chat::model::Conversation::title_from(body)
@@ -264,7 +262,7 @@ impl TaskStore {
         }
         if !can_transition(t.status, to) {
             return Err(CortexError::Conflict(format!(
-                "Il compito è «{:?}»: non può passare a «{:?}».",
+                "The task is “{:?}”: it cannot move to “{:?}”.",
                 t.status, to
             )));
         }

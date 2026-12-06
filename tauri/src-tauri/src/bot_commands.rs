@@ -23,7 +23,7 @@ async fn blocking<T: Send + 'static>(
 ) -> CortexResult<T> {
     tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|e| CortexError::Io(format!("operazione interrotta: {e}")))?
+        .map_err(|e| CortexError::Io(format!("operation interrupted: {e}")))?
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

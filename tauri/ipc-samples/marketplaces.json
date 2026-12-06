@@ -95,7 +95,7 @@
           }
         }
       ],
-      "note": "Elenco completo non letto: il marketplace sta fuori dal progetto (servirebbe la rete). I plugin installati su questo Mac si leggono dalla cache di Claude Code."
+      "note": "Full list not read: the marketplace is outside the project (it would need the network). The plugins installed on this Mac are read from the Claude Code cache."
     }
   ],
   "settingsFile": ".claude/settings.json",

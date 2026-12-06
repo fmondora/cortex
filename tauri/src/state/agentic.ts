@@ -150,14 +150,14 @@ export const useAgentic = create<AgenticState>()((set, get) => {
         const out = await api.writeAgent(placeId, path, text, expected)
         if (out.status === 'conflict' || out.status === 'missing') {
           patch('conflicts', key, true)
-          patch('notices', key, out.status === 'missing' ? 'Il file non c’è più su disco: niente scritto.' : null)
+          patch('notices', key, out.status === 'missing' ? 'The file is no longer on disk: nothing written.' : null)
           // Il disco com'è adesso, per il banner (la bozza resta).
           await get().loadDetail(placeId, path)
           return false
         }
         get().setDraft(placeId, path, null)
         patch('conflicts', key, false)
-        patch('notices', key, out.status === 'unchanged' ? 'Nessuna modifica da salvare.' : 'Salvato.')
+        patch('notices', key, out.status === 'unchanged' ? 'No changes to save.' : 'Saved.')
         await get().loadDetail(placeId, path)
         set({ base: { ...get().base, [key]: get().details[key]?.hash ?? out.hash ?? '' } })
         return true

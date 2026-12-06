@@ -111,7 +111,7 @@ for k, v in {"agents": 3, "instructions": 2, "mcp": 1}.items():
     if c.get(k) != v:
         problems.append(f"{k}={c.get(k)}")
 if r.get("homeLeak") is not False: problems.append("homeLeak")
-if r.get("mcpStates") != ["non provato"]: problems.append(f"mcp={r.get('mcpStates')}")
+if r.get("mcpStates") != ["not tested"]: problems.append(f"mcp={r.get('mcpStates')}")
 if os.path.exists(mark): problems.append("server MCP partito")
 if r.get("bigAgents") != 3: problems.append(f"bigAgents={r.get('bigAgents')}")
 if not r.get("saveRefused"): problems.append("salvataggio non rifiutato")

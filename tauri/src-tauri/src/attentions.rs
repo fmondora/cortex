@@ -264,7 +264,7 @@ impl AttentionStore {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
             Err(e) => {
-                self.set_warning(format!("{ATTENTIONS_FILE} non leggibile: {e}"));
+                self.set_warning(format!("{ATTENTIONS_FILE} not readable: {e}"));
                 return;
             }
         };
@@ -272,7 +272,7 @@ impl AttentionStore {
             .ok()
             .and_then(|v| v.get("version").and_then(|v| v.as_i64()));
         if version.is_some_and(|v| v > ATTENTIONS_VERSION) {
-            self.set_warning(format!("{ATTENTIONS_FILE} è di una versione più recente di Cortex: le Attenzioni salvate non sono state caricate e il file non verrà toccato."));
+            self.set_warning(format!("{ATTENTIONS_FILE} is from a newer version of Cortex: the saved Attention items were not loaded and the file will not be touched."));
             self.inner().newer_file = true;
             return;
         }
@@ -287,15 +287,17 @@ impl AttentionStore {
                 if self.gate.check().is_ok() {
                     let w = match json_io::move_to_backup(&self.file) {
                         Ok(b) => format!(
-                            "{ATTENTIONS_FILE} illeggibile, spostato in {}: {err}",
+                            "{ATTENTIONS_FILE} unreadable, moved to {}: {err}",
                             b.file_name().unwrap_or_default().to_string_lossy()
                         ),
-                        Err(_) => format!("{ATTENTIONS_FILE} illeggibile e non spostabile: {err}"),
+                        Err(_) => {
+                            format!("{ATTENTIONS_FILE} unreadable and cannot be moved: {err}")
+                        }
                     };
                     self.set_warning(w);
                 } else {
                     self.set_warning(format!(
-                        "{ATTENTIONS_FILE} illeggibile, lasciato dov'è: {err}"
+                        "{ATTENTIONS_FILE} unreadable, left where it is: {err}"
                     ));
                 }
             }
@@ -380,13 +382,13 @@ impl AttentionStore {
                 .items
                 .iter_mut()
                 .find(|a| a.id.eq_ignore_ascii_case(id))
-                .ok_or_else(|| CortexError::NotFound("Attenzione non trovata.".into()))?;
+                .ok_or_else(|| CortexError::NotFound("Attention item not found.".into()))?;
             if !a.is_open() {
                 return Ok(a.clone());
             }
             if action != AttentionAction::Ack && !a.actions.contains(&action) {
                 return Err(CortexError::Conflict(
-                    "Questa Attenzione non ha questa azione.".into(),
+                    "This Attention item has no such action.".into(),
                 ));
             }
             a.resolved_at = Some(now);

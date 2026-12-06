@@ -144,15 +144,15 @@ case "$scenario" in
   pipeline)
     init
     case "$prompt" in
-      "Leggi con l'AI"*)
+      "Read with AI"*|"Leggi con l'AI"*)
         if [ -n "$FAKE_CLAUDE_PROPOSAL" ] && [ -f "$FAKE_CLAUDE_PROPOSAL" ]; then txt=$(json_escape < "$FAKE_CLAUDE_PROPOSAL"); else txt="Non ho una proposta."; fi
         full "$txt"; result "$txt"; exit 0 ;;
     esac
-    node=$(printf '%s\n' "$prompt" | sed -n 's/^Passo: \(.*\)$/\1/p' | head -n 1)
+    node=$(printf '%s\n' "$prompt" | sed -En 's/^(Step|Passo): (.*)$/\2/p' | head -n 1)
     d="$FAKE_CLAUDE_STEPS"
     if [ -n "$d" ] && [ -f "$d/$node.sleep" ]; then sleep "$(cat "$d/$node.sleep")"; fi
     if [ -n "$d" ] && [ -f "$d/$node.txt" ]; then txt=$(json_escape < "$d/$node.txt"); else txt="Consegna di $node: fatto."; fi
-    case "$prompt" in *"## Correzione richiesta"*) txt="Consegna di $node corretta dopo la sfida." ;; esac
+    case "$prompt" in *"## Correction requested"*|*"## Correzione richiesta"*) txt="Consegna di $node corretta dopo la sfida." ;; esac
     delta "$txt"; full "$txt"; result "$txt"
     if [ -n "$d" ] && [ -f "$d/$node.exit" ]; then exit "$(cat "$d/$node.exit")"; fi ;;
   ok)

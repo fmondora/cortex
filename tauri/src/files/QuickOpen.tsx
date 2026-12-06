@@ -10,6 +10,7 @@ import { useApp, useSelectedProject } from '../state/store'
 import { FileIcon } from './FileTree'
 import { openBeside, openInPane, QUICK_OPEN_EVENT } from './FilesPane'
 import { dirName, fileIndex } from './tree'
+import { L } from '../ui/labels'
 
 const LIMIT = 12
 const NO_RECENTS: string[] = []
@@ -123,7 +124,7 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`Apri veloce un file di ${projectName}`}
+        aria-label={`Quick open a file of ${projectName}`}
         className="palette-enter absolute top-[14vh] left-1/2 w-[min(580px,92vw)] -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
       >
         <div className="flex items-center gap-3 px-5">
@@ -149,15 +150,15 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
             aria-expanded
             aria-controls="qo-list"
             aria-activedescendant={results[sel] ? `qo-${sel}` : undefined}
-            aria-label="Nome del file"
-            placeholder={`Apri un file di ${projectName}…`}
+            aria-label="File name"
+            placeholder={`Open a file of ${projectName}…`}
             className="min-w-0 flex-1 bg-transparent py-4 text-[16px] placeholder:text-muted/70 focus:outline-none"
           />
           <kbd className="shrink-0 rounded-md bg-hover px-1.5 py-px text-[11.5px] text-muted">esc</kbd>
         </div>
-        <ul id="qo-list" role="listbox" aria-label="File" className="max-h-[52vh] overflow-y-auto border-t border-line p-1.5">
+        <ul id="qo-list" role="listbox" aria-label={L.files} className="max-h-[52vh] overflow-y-auto border-t border-line p-1.5">
           {results.length === 0 && (
-            <li className="px-3 py-6 text-center text-[14px] text-muted">{q.trim() ? `Nessun file somiglia a «${q.trim()}».` : `Ancora nessun file in ${projectName}.`}</li>
+            <li className="px-3 py-6 text-center text-[14px] text-muted">{q.trim() ? `No file looks like “${q.trim()}”.` : `No files in ${projectName} yet.`}</li>
           )}
           {results.map((h, i) => (
             <li
@@ -171,11 +172,11 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
             >
               <FileIcon node={h} />
               <HitLabel hit={h} />
-              {!q.trim() && recents.has(h.path) && <Clock className="size-3.5 shrink-0 text-muted/70" aria-label="recente" />}
+              {!q.trim() && recents.has(h.path) && <Clock className="size-3.5 shrink-0 text-muted/70" aria-label="recent" />}
             </li>
           ))}
         </ul>
-        <p className="border-t border-line px-5 py-2.5 text-[12px] text-muted">↑↓ sceglie · Invio apre · ⌘Invio accanto alla chat · Esc chiude</p>
+        <p className="border-t border-line px-5 py-2.5 text-[12px] text-muted">↑↓ picks · Return opens · ⌘Return beside the chat · Esc closes</p>
       </div>
     </div>
   )

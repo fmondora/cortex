@@ -1,4 +1,4 @@
-// Il riquadro della chat di progetto: intestazione minima, messaggi, «bloccato?», piè, compositore.
+// The project chat pane: minimal header, messages, «stuck?», footer, composer.
 
 import { useEffect, useMemo, useState } from 'react'
 import { FolderX, Plus, SquareTerminal } from 'lucide-react'
@@ -9,7 +9,7 @@ import { useWork } from '../state/work'
 import { useFiles } from '../state/files'
 import { openBeside } from '../files/FilesPane'
 import { fileIndex } from '../files/tree'
-import { ChatFooter } from './ChatFooter'
+import { ChatFooter, lockKindLabel } from './ChatFooter'
 import { Composer } from './Composer'
 import { FileLinksContext, type FileLinks } from './Markdown'
 import { MessageList } from './MessageList'
@@ -24,9 +24,9 @@ const grantOf = (s: Suggestion) =>
 function StalledBar({ seconds, onWait, onStop }: { seconds: number; onWait(): void; onStop(): void }) {
   return (
     <div className="mx-auto mb-2 flex w-full max-w-[var(--read)] items-center gap-3 px-6 text-[13px]" data-testid="stalled">
-      <span className="flex-1 text-muted">Nessuna risposta da {seconds} s. Bloccato?</span>
+      <span className="flex-1 text-muted">No answer for {seconds} s. Stuck?</span>
       <button type="button" onClick={onWait} className="rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover">
-        Attendi
+        Wait
       </button>
       <button type="button" onClick={onStop} className="rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg hover:opacity-85">
         Stop
@@ -35,7 +35,7 @@ function StalledBar({ seconds, onWait, onStop }: { seconds: number; onWait(): vo
   )
 }
 
-/** T10a: la chat è aperta in un terminale vivo; il compositore resta spento finché non torna. */
+/** T10a: the chat is open in a live terminal; the composer stays off until it comes back. */
 export function OpenInTerminalBar({ onGo, onReturn }: { onGo(): void; onReturn(): void }) {
   return (
     <div className="mx-auto mb-2 flex w-full max-w-[var(--read)] items-center gap-3 px-6 text-[13px]" data-testid="open-in-terminal">
@@ -53,8 +53,8 @@ export function OpenInTerminalBar({ onGo, onReturn }: { onGo(): void; onReturn()
   )
 }
 
-/** T10a: chat in Modifica con la cartella occupata. Prima la nuova Sessione, poi la sola lettura;
- *  niente opzione per scrivere senza lock (la chat passa dal runner di Cortex). */
+/** T10a: chat in Edit with a busy folder. First the new Session, then read-only; no option to
+ *  write without the lock (the chat goes through Cortex's runner). */
 export function FolderBusyRow({ owner, check, onNewSession, onReadOnly }: { owner: LockOwner; check: FolderCheck | null; onNewSession(): void; onReadOnly(): void }) {
   const noGit = check?.repository === false
   const dirty = check?.dirtyFiles ?? 0
@@ -62,14 +62,14 @@ export function FolderBusyRow({ owner, check, onNewSession, onReadOnly }: { owne
     <div className="mx-auto mb-2 w-full max-w-[var(--read)] px-6 text-[12.5px]" data-testid="chat-folder-busy">
       <div className="rounded-xl border border-line bg-bubble px-3 py-2">
         <p>
-          La cartella è occupata dalla {owner.kind} «{owner.title}»: in Modifica Claude non può scriverci.
+          The folder is busy with the {lockKindLabel(owner.kind)} “{owner.title}”: in Edit, Claude cannot write there.
         </p>
         {!noGit && dirty > 0 && (
           <p className="mt-1 text-muted" data-testid="dirty-files">
-            {dirty === 1 ? '1 file modificato non è nella nuova Sessione' : `${dirty} file modificati non sono nella nuova Sessione`} (la Sessione nasce dall'ultimo commit).
+            {dirty === 1 ? '1 modified file is not in the new Session' : `${dirty} modified files are not in the new Session`} (the Session starts from the last commit).
           </p>
         )}
-        {noGit && <p className="mt-1 text-muted">Il progetto non è un repository git: niente Sessione, perché una Sessione è un worktree git.</p>}
+        {noGit && <p className="mt-1 text-muted">The project is not a git repository: no Session, because a Session is a git worktree.</p>}
         <div className="mt-2 flex flex-wrap gap-2">
           {!noGit && (
             <button type="button" autoFocus onClick={onNewSession} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
@@ -102,7 +102,7 @@ export function ChatPane({ project }: { project: Project }) {
   const [sentAt, setSentAt] = useState(0)
   const [heldBy, setHeldBy] = useState<LockOwner | null>(null)
   const [check, setCheck] = useState<FolderCheck | null>(null)
-  /** «Questo turno in sola lettura» scelto per questo proprietario della cartella. */
+  /** «Read-only for this turn» chosen for this folder owner. */
   const [readOnlyFor, setReadOnlyFor] = useState<string | null>(null)
   const liveTerminal = useChats((s) => (chatId ? (s.indexes[pid]?.chats.find((c) => c.id === chatId)?.liveTerminalId ?? null) : null))
 
@@ -110,7 +110,7 @@ export function ChatPane({ project }: { project: Project }) {
     if (api) void useChats.getState().openLatest(pid)
   }, [pid, api])
 
-  // Chi tiene la cartella (solo per chat in Modifica): lo sa Rust, con i percorsi canonici.
+  // Who holds the folder (only for chats in Edit): Rust knows, with canonical paths.
   const workPath = conv?.workspace.path ?? project.rootPath
   const editing = conv?.mode === 'edit'
   useEffect(() => {
@@ -128,7 +128,7 @@ export function ChatPane({ project }: { project: Project }) {
     }
   }, [api, editing, workPath, chatId, lockVersion])
 
-  // Cartella occupata: c'è un repository? Quanti file modificati restano fuori dalla Sessione?
+  // Busy folder: is there a repository? How many modified files stay out of the Session?
   useEffect(() => {
     const ws = chatId ? useChats.getState().convs[chatId]?.workspace : undefined
     if (!api || !heldBy || !ws) {
@@ -158,7 +158,7 @@ export function ChatPane({ project }: { project: Project }) {
     [api, pid, chatId, mainFolder],
   )
 
-  // I file del progetto: per «@» nel compositore e per aprire accanto i percorsi citati.
+  // The project files: for «@» in the composer and to open mentioned paths beside the chat.
   const tree = useFiles((s) => s.trees[pid])
   useEffect(() => {
     if (api && !useFiles.getState().trees[pid]) void useFiles.getState().loadTree(pid)
@@ -176,10 +176,10 @@ export function ChatPane({ project }: { project: Project }) {
   const running = !!turn
   const lockedBy = turn?.lockedBy ?? heldBy
   let disabledReason: string | undefined
-  if (!writable) disabledReason = 'Sola lettura: puoi leggere la chat, non inviare.'
-  else if (project.missing) disabledReason = 'La cartella del progetto non c’è più: invio non disponibile.'
-  else if (conv?.workspaceLost) disabledReason = 'Invio bloccato: la Sessione di questa chat non c’è più.'
-  else if (liveTerminal) disabledReason = 'Aperta nel terminale: scrivi lì, o torna alla chat.'
+  if (!writable) disabledReason = 'Read-only: you can read the chat, not send.'
+  else if (project.missing) disabledReason = 'The project folder is gone: sending not available.'
+  else if (conv?.workspaceLost) disabledReason = 'Sending blocked: this chat’s Session is gone.'
+  else if (liveTerminal) disabledReason = 'Open in the terminal: write there, or go back to the chat.'
 
   const newChat = () => void store.newChat(pid)
   const continueInTerminal = () => chatId && conv && useWork.getState().continueInTerminal(pid, chatId, conv.workspace)
@@ -200,7 +200,7 @@ export function ChatPane({ project }: { project: Project }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="mx-auto flex w-full max-w-[var(--read)] items-baseline gap-3 px-6 pt-5 pb-2">
-        {/* Il tab è già «Chat»: qui il titolo della chat, mai di nuovo «Chat». Senza chat il titolo è lo stato vuoto. */}
+        {/* The tab is already «Chat»: here the chat title, never «Chat» again. Without a chat the title is the empty state. */}
         {chatId ? (
           <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-tight" data-testid="chat-title">
             {conv ? chatTitle(conv.title) : ''}
@@ -217,7 +217,7 @@ export function ChatPane({ project }: { project: Project }) {
           {project.missing && (
             <p className="flex items-start gap-2 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px] leading-5">
               <FolderX className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden />
-              Cartella mancante: Cortex non trova più {project.rootPath}. Le chat si leggono, ma non si invia.
+              Missing folder: Cortex can no longer find {project.rootPath}. Chats can be read, but not sent.
             </p>
           )}
           {[...warnings, ...(projectError ? [projectError] : [])].map((w) => (
@@ -230,7 +230,7 @@ export function ChatPane({ project }: { project: Project }) {
       {!chatId ? (
         <div className="mx-auto flex w-full max-w-[var(--read)] flex-1 flex-col justify-center px-10">
           <h1 className="text-[22px] font-semibold tracking-tight">{L.noChat}</h1>
-          <p className="mt-2 text-[14.5px] leading-6 text-muted">{pid.startsWith('bot:') ? 'Parla con il bot: risponde con il suo carattere (SOUL) e la sua memoria.' : 'Una chat parla con Claude nella cartella del progetto. Parte in modalità Lettura: legge e cerca, non scrive.'}</p>
+          <p className="mt-2 text-[14.5px] leading-6 text-muted">{pid.startsWith('bot:') ? 'Talk to the bot: it answers with its character (SOUL) and its memory.' : 'A chat talks to Claude in the project folder. It starts in Read mode: it reads and searches, it does not write.'}</p>
           <div>
             <button type="button" disabled={!writable} onClick={newChat} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-[13.5px] text-on-accent hover:opacity-90 disabled:opacity-40">
               <Plus className="size-4" aria-hidden />
@@ -255,7 +255,7 @@ export function ChatPane({ project }: { project: Project }) {
           )}
           {pid.startsWith('bot:') ? (
             <p className="mx-auto mb-1 w-full max-w-[var(--read)] px-6 text-[12px] text-muted" data-testid="bot-chat-footer">
-              Il bot legge nella sua cartella e nei progetti abilitati; agisce solo con gli strumenti di Cortex, secondo i suoi permessi. «D'ora in poi …» propone una regola.
+              The bot reads in its folder and in the enabled projects; it acts only with Cortex’s tools, according to its permissions. “From now on …” proposes a rule.
             </p>
           ) : (
           <ChatFooter

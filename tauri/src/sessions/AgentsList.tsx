@@ -1,5 +1,5 @@
-// Barra 2 › Agenti: la Mappa del sistema agentico (T6), «In esecuzione ora», le Sessioni (stato,
-// branch) e i Terminali aperti.
+// Sidebar › Agents: the Map of the agentic system (T6), «Running now», the Sessions (status, branch)
+// and the open Terminals.
 
 import { useEffect } from 'react'
 import { GitBranch, Plus, SquareTerminal } from 'lucide-react'
@@ -27,10 +27,10 @@ function TerminalRow({ t, onOpen }: { t: TerminalInfo; onOpen(): void }) {
         <span className="min-w-0 flex-1 truncate">{t.terminal.title}</span>
         <span className="shrink-0 text-[11.5px] text-muted">{terminalLabel(t)}</span>
       </button>
-      {/* T10a: in pausa, Riapri porta al terminale (che riprende con --resume). */}
+      {/* T10a: when paused, Reopen goes to the terminal (which resumes with --resume). */}
       {paused && (
         <button type="button" onClick={onOpen} className="ml-1 shrink-0 rounded-full border border-line px-2 py-0.5 text-[11.5px] text-muted hover:text-fg">
-          Riapri
+          {L.reopen}
         </button>
       )}
     </li>
@@ -81,7 +81,7 @@ export function AgentsList({ project }: { project: Project }) {
       <AgenticSide placeId={pid} />
       <Heading>{L.runningNow}</Heading>
       {liveTerminals.length + liveSessions.length === 0 ? (
-        <p className="px-2 text-[12.5px] text-muted">Niente in esecuzione.</p>
+        <p className="px-2 text-[12.5px] text-muted">Nothing running.</p>
       ) : (
         <ul>
           {liveSessions.map((v) => (
@@ -96,7 +96,7 @@ export function AgentsList({ project }: { project: Project }) {
       <Heading>{L.sessions}</Heading>
       {warning && <p className="mb-1 px-2 text-[12px] text-muted">{warning}</p>}
       {!repository ? (
-        <p className="px-2 text-[12.5px] text-muted">Il progetto non è un repository git.</p>
+        <p className="px-2 text-[12.5px] text-muted">The project is not a git repository.</p>
       ) : (
         <>
           <ul aria-label={L.sessions}>
@@ -107,7 +107,7 @@ export function AgentsList({ project }: { project: Project }) {
               <SessionRow key={v.session.id} v={v} onOpen={() => w.openSession(pid, v.session.id)} />
             ))}
           </ul>
-          {sessions.length === 0 && <p className="px-2 text-[12.5px] text-muted">Nessuna sessione.</p>}
+          {sessions.length === 0 && <p className="px-2 text-[12.5px] text-muted">No sessions.</p>}
           <button
             type="button"
             data-nav
@@ -130,7 +130,7 @@ export function AgentsList({ project }: { project: Project }) {
           <TerminalRow key={t.terminal.id} t={t} onOpen={() => w.selectTerminal(pid, t.terminal.id)} />
         ))}
       </ul>
-      {terminals.length === 0 && <p className="px-2 text-[12.5px] text-muted">Nessun terminale.</p>}
+      {terminals.length === 0 && <p className="px-2 text-[12.5px] text-muted">No terminals.</p>}
       <button
         type="button"
         data-nav

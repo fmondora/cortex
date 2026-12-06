@@ -76,26 +76,26 @@ pub fn available_workspaces(data_dir: &Path, project_id: &str) -> Vec<ChatWorksp
 /// Perché il worktree della chat non è utilizzabile (`None` = lo è, o è la cartella principale).
 pub fn workspace_issue(data_dir: &Path, ws: &ChatWorkspace) -> Option<String> {
     let session_id = ws.session_id.as_ref()?;
-    let title = ws.title.clone().unwrap_or_else(|| "sessione".into());
+    let title = ws.title.clone().unwrap_or_else(|| "session".into());
     let path = ws.path.clone().unwrap_or_default();
     let shown = crate::chat::stream::abbreviated(&path);
     let Some(sessions) = load(data_dir) else {
         return (!Path::new(&path).is_dir())
-            .then(|| format!("Il worktree «{title}» non esiste più ({shown})."));
+            .then(|| format!("The worktree “{title}” no longer exists ({shown})."));
     };
     let Some(s) = sessions.iter().find(|s| &s.id == session_id) else {
         return Some(format!(
-            "La Sessione «{title}» è stata scartata o eliminata: il suo worktree non c'è più."
+            "The Session “{title}” was discarded or deleted: its worktree is gone."
         ));
     };
     if s.status == "completed" {
         return Some(format!(
-            "La Sessione «{title}» è stata unita: il suo worktree non c'è più."
+            "The Session “{title}” was merged: its worktree is gone."
         ));
     }
     if !Path::new(&s.worktree_path).is_dir() {
         return Some(format!(
-            "Il worktree della Sessione «{title}» non esiste più ({}).",
+            "The worktree of the Session “{title}” no longer exists ({}).",
             crate::chat::stream::abbreviated(&s.worktree_path)
         ));
     }

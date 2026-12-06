@@ -74,10 +74,10 @@ pub fn decode(bytes: &[u8]) -> Result<StoredFile, String> {
     let file: StoredFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     for p in &file.projects {
         if !is_uuid(&p.id) {
-            return Err(format!("id non valido: {}", p.id));
+            return Err(format!("invalid id: {}", p.id));
         }
         if !is_iso8601(&p.date_added) {
-            return Err(format!("data non valida: {}", p.date_added));
+            return Err(format!("invalid date: {}", p.date_added));
         }
     }
     Ok(file)
@@ -113,7 +113,7 @@ pub fn load(dir: &Path, writable: bool) -> ProjectsLoad {
         Err(e) => {
             return ProjectsLoad {
                 projects: vec![],
-                warning: Some(format!("projects.json non leggibile: {e}")),
+                warning: Some(format!("projects.json not readable: {e}")),
             }
         }
     };
@@ -126,21 +126,21 @@ pub fn load(dir: &Path, writable: bool) -> ProjectsLoad {
             Ok(backup) => ProjectsLoad {
                 projects: vec![],
                 warning: Some(format!(
-                    "projects.json illeggibile, spostato in {}: {err}",
+                    "projects.json unreadable, moved to {}: {err}",
                     backup.file_name().unwrap_or_default().to_string_lossy()
                 )),
             },
             Err(_) => ProjectsLoad {
                 projects: vec![],
                 warning: Some(format!(
-                    "projects.json illeggibile e non spostabile, lasciato dov'è: {err}"
+                    "projects.json unreadable and cannot be moved, left where it is: {err}"
                 )),
             },
         },
         Err(err) => ProjectsLoad {
             projects: vec![],
             warning: Some(format!(
-                "projects.json illeggibile, lasciato dov'è (sola lettura): {err}"
+                "projects.json unreadable, left where it is (read-only): {err}"
             )),
         },
     }
@@ -157,7 +157,7 @@ fn read_for_write(dir: &Path) -> CortexResult<StoredFile> {
     match std::fs::read(&path) {
         Ok(bytes) => match decode(&bytes) {
             Ok(f) if f.version > 1 => Err(CortexError::ReadOnly(
-                "projects.json è di una versione più recente di Cortex: non si modifica.".into(),
+                "projects.json is from a newer version of Cortex: it is not modified.".into(),
             )),
             Ok(f) => Ok(f),
             Err(_) => {
@@ -172,14 +172,14 @@ fn read_for_write(dir: &Path) -> CortexResult<StoredFile> {
             version: 1,
             projects: vec![],
         }),
-        Err(e) => Err(CortexError::io("projects.json non leggibile", &e)),
+        Err(e) => Err(CortexError::io("projects.json not readable", &e)),
     }
 }
 
 /// Scrive come `ProjectStore` Swift: `.prettyPrinted` + `.sortedKeys`, barre `\/`, atomico.
 fn write(dir: &Path, gate: &WriteGate, file: &StoredFile) -> CortexResult<()> {
     gate.check()?;
-    std::fs::create_dir_all(dir).map_err(|e| CortexError::io("cartella dei dati", &e))?;
+    std::fs::create_dir_all(dir).map_err(|e| CortexError::io("data folder", &e))?;
     json_io::write_json_atomic(&projects_path(dir), file)
 }
 
@@ -201,19 +201,17 @@ fn find<'a>(file: &'a mut StoredFile, id: &str) -> CortexResult<&'a mut StoredPr
     file.projects
         .iter_mut()
         .find(|p| p.id.eq_ignore_ascii_case(id))
-        .ok_or_else(|| CortexError::NotFound("Progetto non trovato.".into()))
+        .ok_or_else(|| CortexError::NotFound("Project not found.".into()))
 }
 
 /// Aggiunge la cartella come progetto (nome = nome della cartella). Già presente = quello esistente.
 pub fn add(dir: &Path, gate: &WriteGate, folder: &str) -> CortexResult<Project> {
     let root = crate::data_dir::expand_and_normalize(folder, None, None)
         .filter(|p| p.is_absolute())
-        .ok_or_else(|| {
-            CortexError::InvalidData("Serve il percorso assoluto di una cartella.".into())
-        })?;
+        .ok_or_else(|| CortexError::InvalidData("An absolute folder path is needed.".into()))?;
     if !root.is_dir() {
         return Err(CortexError::InvalidData(format!(
-            "{} non è una cartella.",
+            "{} is not a folder.",
             root.display()
         )));
     }
@@ -243,7 +241,7 @@ pub fn remove(dir: &Path, gate: &WriteGate, id: &str) -> CortexResult<()> {
         let before = file.projects.len();
         file.projects.retain(|p| !p.id.eq_ignore_ascii_case(id));
         if file.projects.len() == before {
-            return Err(CortexError::NotFound("Progetto non trovato.".into()));
+            return Err(CortexError::NotFound("Project not found.".into()));
         }
         Ok(((), true))
     })
@@ -252,9 +250,7 @@ pub fn remove(dir: &Path, gate: &WriteGate, id: &str) -> CortexResult<()> {
 pub fn rename(dir: &Path, gate: &WriteGate, id: &str, name: &str) -> CortexResult<Project> {
     let name = name.trim().to_string();
     if name.is_empty() {
-        return Err(CortexError::InvalidData(
-            "Il nome non può essere vuoto.".into(),
-        ));
+        return Err(CortexError::InvalidData("The name cannot be empty.".into()));
     }
     modify(dir, gate, |file| {
         let p = find(file, id)?;

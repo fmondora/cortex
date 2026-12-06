@@ -42,7 +42,7 @@ impl AppHost {
             .projects
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(id))
-            .ok_or_else(|| CortexError::NotFound("Progetto non trovato.".into()))
+            .ok_or_else(|| CortexError::NotFound("Project not found.".into()))
     }
 
     fn pref(&self, id: &str) -> CortexResult<ProjectRef> {
@@ -182,7 +182,7 @@ impl BotHost for AppHost {
         let p = self.project(project_id)?;
         let kind: AgentKind = match agent {
             Some(a) => serde_json::from_value(json!(a.to_lowercase()))
-                .map_err(|_| CortexError::InvalidData(format!("Agente sconosciuto: {a}.")))?,
+                .map_err(|_| CortexError::InvalidData(format!("Unknown agent: {a}.")))?,
             None => AgentKind::Claude,
         };
         let title = format!(
@@ -212,7 +212,7 @@ impl BotHost for AppHost {
     ) -> CortexResult<String> {
         let p = self.pref(project_id)?;
         let program: TerminalProgram = serde_json::from_value(json!(program.to_lowercase()))
-            .map_err(|_| CortexError::InvalidData(format!("Programma sconosciuto: {program}.")))?;
+            .map_err(|_| CortexError::InvalidData(format!("Unknown program: {program}.")))?;
         let workspace = match session_id {
             Some(s) => crate::sessions::available_workspaces(&self.gate.path(), &p.id)
                 .into_iter()
@@ -221,9 +221,7 @@ impl BotHost for AppHost {
                         .as_deref()
                         .is_some_and(|x| x.eq_ignore_ascii_case(s))
                 })
-                .ok_or_else(|| {
-                    CortexError::NotFound("Worktree della Sessione non trovato.".into())
-                })?,
+                .ok_or_else(|| CortexError::NotFound("Session worktree not found.".into()))?,
             None => ChatWorkspace::default(),
         };
         // Nessuna vista attaccata: il terminale compare nell'elenco del progetto (Riapri lo mostra).

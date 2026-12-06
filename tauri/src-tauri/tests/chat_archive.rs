@@ -101,7 +101,7 @@ fn indice_mancante_o_rotto_ricostruito() {
     std::fs::write(a.index_path(PROJECT_ID), "non json").unwrap();
     let idx = a.load_index(PROJECT_ID, true);
     assert_eq!(idx.chats.len(), 3);
-    assert!(idx.warnings[0].contains("ricostruito"));
+    assert!(idx.warnings[0].contains("rebuilt"));
     let mut titles: Vec<String> = idx.chats.iter().map(|s| s.title.clone()).collect();
     titles.sort();
     assert_eq!(titles, ["due", "tre", "uno"]);

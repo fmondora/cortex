@@ -206,7 +206,7 @@ impl AppState {
             .projects
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(id))
-            .ok_or_else(|| CortexError::NotFound("Progetto non trovato.".into()))
+            .ok_or_else(|| CortexError::NotFound("Project not found.".into()))
     }
 
     /// Un «luogo» con file e chat: un progetto, o un bot (`bot:<UUID>`, la sua cartella).
@@ -266,7 +266,7 @@ async fn blocking<T: Send + 'static>(
 ) -> CortexResult<T> {
     tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|e| CortexError::Io(format!("operazione interrotta: {e}")))?
+        .map_err(|e| CortexError::Io(format!("operation interrupted: {e}")))?
 }
 
 /* ---------- T0 ---------- */
@@ -276,7 +276,7 @@ fn boot_info(app: AppHandle, state: State<'_, AppState>) -> CortexResult<BootInf
     let settings = state
         .settings
         .lock()
-        .map_err(|_| CortexError::Io("stato delle impostazioni non disponibile".into()))?
+        .map_err(|_| CortexError::Io("settings state not available".into()))?
         .clone();
     let data = state.data();
     Ok(BootInfo {
@@ -344,7 +344,9 @@ pub fn take_live(
 fn reveal_data_dir(state: State<'_, AppState>) -> CortexResult<()> {
     let path = state.data().path;
     if !path.is_dir() {
-        return Err(CortexError::NotFound("La cartella dati non esiste.".into()));
+        return Err(CortexError::NotFound(
+            "The data folder does not exist.".into(),
+        ));
     }
     std::process::Command::new("/usr/bin/open")
         .arg("-R")
@@ -447,7 +449,7 @@ fn set_settings(patch: AppSettingsPatch, state: State<'_, AppState>) -> CortexRe
     let mut current = state
         .settings
         .lock()
-        .map_err(|_| CortexError::Io("stato delle impostazioni non disponibile".into()))?;
+        .map_err(|_| CortexError::Io("settings state not available".into()))?;
     let mut next = current.clone();
     next.apply(patch);
     settings::save(&state.data().path, state.gate.check().is_ok(), &next)?;
@@ -464,7 +466,7 @@ fn smoke_report(
 ) -> CortexResult<()> {
     if !state.smoke {
         return Err(CortexError::NotAvailable(
-            "smoke_report è disponibile solo con CORTEX_SMOKE".into(),
+            "smoke_report is available only with CORTEX_SMOKE".into(),
         ));
     }
     if state.smoke_done.swap(true, Ordering::SeqCst) {
@@ -1122,7 +1124,7 @@ async fn resolve_attention(
         hub.attentions.resolve(&id, action)
     })
     .await
-    .map_err(|e| CortexError::Io(format!("operazione interrotta: {e}")))?
+    .map_err(|e| CortexError::Io(format!("operation interrupted: {e}")))?
 }
 
 #[tauri::command]
@@ -1203,7 +1205,7 @@ fn set_app_settings(
         let mut current = state
             .settings
             .lock()
-            .map_err(|_| CortexError::Io("stato delle impostazioni non disponibile".into()))?;
+            .map_err(|_| CortexError::Io("settings state not available".into()))?;
         let mut next = current.clone();
         next.apply(app_patch);
         settings::save(&state.data().path, state.gate.check().is_ok(), &next)?;
@@ -1311,7 +1313,7 @@ async fn smoke_attention_report(
 #[tauri::command]
 fn smoke_attention_file() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova delle Attenzioni esiste solo nelle build di debug".into(),
+        "the Attention test exists only in debug builds".into(),
     ))
 }
 
@@ -1319,7 +1321,7 @@ fn smoke_attention_file() -> CortexResult<()> {
 #[tauri::command]
 fn smoke_attention_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova delle Attenzioni esiste solo nelle build di debug".into(),
+        "the Attention test exists only in debug builds".into(),
     ))
 }
 
@@ -1409,7 +1411,7 @@ async fn smoke_session_report(
             .sessions
             .into_iter()
             .find(|s| s.id.eq_ignore_ascii_case(&session_id))
-            .ok_or_else(|| CortexError::NotFound("Sessione non trovata.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Session not found.".into()))?;
         let git = sessions::git::Git::default();
         let repo = std::path::Path::new(&s.repository_path);
         let parents = s
@@ -1464,7 +1466,7 @@ async fn smoke_session_report(
 #[tauri::command]
 fn smoke_terminal_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova del terminale esiste solo nelle build di debug".into(),
+        "the terminal test exists only in debug builds".into(),
     ))
 }
 
@@ -1472,7 +1474,7 @@ fn smoke_terminal_report() -> CortexResult<()> {
 #[tauri::command]
 fn smoke_session_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova delle Sessioni esiste solo nelle build di debug".into(),
+        "the Sessions test exists only in debug builds".into(),
     ))
 }
 
@@ -1499,7 +1501,7 @@ fn smoke_chat_report(
 ) -> CortexResult<()> {
     if state.smoke_mode.as_deref() != Some("chat") {
         return Err(CortexError::NotAvailable(
-            "smoke_chat_report è disponibile solo con CORTEX_SMOKE=chat".into(),
+            "smoke_chat_report is available only with CORTEX_SMOKE=chat".into(),
         ));
     }
     if state.smoke_done.swap(true, Ordering::SeqCst) {
@@ -1547,7 +1549,7 @@ fn smoke_chat_report(
 #[tauri::command]
 fn smoke_chat_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova della chat esiste solo nelle build di debug".into(),
+        "the chat test exists only in debug builds".into(),
     ))
 }
 
@@ -1683,7 +1685,7 @@ async fn smoke_files_write(
 ) -> CortexResult<()> {
     if !matches!(state.smoke_mode.as_deref(), Some("files" | "agentic")) {
         return Err(CortexError::NotAvailable(
-            "solo con CORTEX_SMOKE=files o agentic".into(),
+            "only with CORTEX_SMOKE=files or agentic".into(),
         ));
     }
     let project = state.place(&project_id)?;
@@ -1706,7 +1708,7 @@ async fn smoke_files_contains(
 ) -> CortexResult<bool> {
     if state.smoke_mode.as_deref() != Some("files") {
         return Err(CortexError::NotAvailable(
-            "solo con CORTEX_SMOKE=files".into(),
+            "only with CORTEX_SMOKE=files".into(),
         ));
     }
     let project = state.place(&project_id)?;
@@ -1760,7 +1762,7 @@ fn smoke_files_report(report: serde_json::Value, app: AppHandle, state: State<'_
 #[tauri::command]
 fn smoke_files_write() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova dei file esiste solo nelle build di debug".into(),
+        "the files test exists only in debug builds".into(),
     ))
 }
 
@@ -1768,7 +1770,7 @@ fn smoke_files_write() -> CortexResult<()> {
 #[tauri::command]
 fn smoke_files_contains() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova dei file esiste solo nelle build di debug".into(),
+        "the files test exists only in debug builds".into(),
     ))
 }
 
@@ -1776,7 +1778,7 @@ fn smoke_files_contains() -> CortexResult<()> {
 #[tauri::command]
 fn smoke_files_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova dei file esiste solo nelle build di debug".into(),
+        "the files test exists only in debug builds".into(),
     ))
 }
 
@@ -1808,7 +1810,7 @@ fn smoke_bot_report(
         .and_then(|p| std::fs::read_to_string(p).ok());
     let completed = registro
         .as_deref()
-        .is_some_and(|t| t.contains("Esito: completato"));
+        .is_some_and(|t| t.contains("Outcome: completed"));
     let calls_logged = registro
         .as_deref()
         .is_some_and(|t| t.contains("cortex_propose") && t.contains("cortex_remember"));
@@ -1855,7 +1857,7 @@ fn smoke_bot_report(
 #[tauri::command]
 fn smoke_bot_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova dei bot esiste solo nelle build di debug".into(),
+        "the bot test exists only in debug builds".into(),
     ))
 }
 
@@ -1917,7 +1919,7 @@ fn smoke_agentic_report(
 #[tauri::command]
 fn smoke_agentic_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova della mappa esiste solo nelle build di debug".into(),
+        "the map test exists only in debug builds".into(),
     ))
 }
 
@@ -2009,7 +2011,7 @@ fn smoke_pipeline_report(
 #[tauri::command]
 fn smoke_pipeline_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova delle pipeline esiste solo nelle build di debug".into(),
+        "the pipeline test exists only in debug builds".into(),
     ))
 }
 
@@ -2084,6 +2086,54 @@ fn smoke_t9_report(
     app.exit(if ok { 0 } else { 1 });
 }
 
+/* ---------- T13a smoke ---------- */
+
+/// How many screens the `english` smoke must see (see `shell/smokeEnglish.ts`).
+#[cfg(debug_assertions)]
+const ENGLISH_SCREENS: u64 = 18;
+
+/// The WebView walked the screens looking for Italian: print
+/// `{"smoke":"ok","italianStrings":0,"screens":N}` (with what went wrong otherwise) and quit.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_english_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some("english")
+        || state.smoke_done.swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let screens = report.get("screens").and_then(|v| v.as_u64()).unwrap_or(0);
+    let found = report
+        .get("found")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let missing = report
+        .get("missing")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let ok = report.get("error").is_none()
+        && found.is_empty()
+        && missing.is_empty()
+        && screens >= ENGLISH_SCREENS;
+    let mut line = format!(
+        "{{\"smoke\":\"{}\",\"italianStrings\":{},\"screens\":{screens}",
+        if ok { "ok" } else { "error" },
+        found.len()
+    );
+    if !ok {
+        for k in ["found", "missing", "seen", "error"] {
+            if let Some(v) = report.get(k) {
+                line.push_str(&format!(",\"{k}\":{v}"));
+            }
+        }
+    }
+    line.push('}');
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
 /// T10a: dopo chat, «ciao», Continua nel terminale, riga nel PTY, Torna alla chat e secondo
 /// turno, rilegge la chat **dal disco** e il log del Claude finto.
 #[cfg(debug_assertions)]
@@ -2114,7 +2164,7 @@ async fn smoke_chat_terminal_report(
         }
         let c = archive
             .load_chat(&pid, &cid, false)
-            .map_err(|_| CortexError::NotFound("Chat non trovata sul disco.".into()))?;
+            .map_err(|_| CortexError::NotFound("Chat not found on disk.".into()))?;
         let sid = c.claude_session_id.clone().unwrap_or_default();
         let log = std::env::var("FAKE_CLAUDE_LOG")
             .ok()
@@ -2252,7 +2302,7 @@ async fn smoke_terminal_theme_report(
 #[tauri::command]
 fn smoke_terminal_theme_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova di T10b esiste solo nelle build di debug".into(),
+        "the T10b test exists only in debug builds".into(),
     ))
 }
 
@@ -2260,7 +2310,7 @@ fn smoke_terminal_theme_report() -> CortexResult<()> {
 #[tauri::command]
 fn smoke_chat_terminal_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova di T10a esiste solo nelle build di debug".into(),
+        "the T10a test exists only in debug builds".into(),
     ))
 }
 
@@ -2268,7 +2318,15 @@ fn smoke_chat_terminal_report() -> CortexResult<()> {
 #[tauri::command]
 fn smoke_t9_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova di T9 esiste solo nelle build di debug".into(),
+        "the T9 test exists only in debug builds".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_english_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T13a test exists only in debug builds".into(),
     ))
 }
 
@@ -2391,7 +2449,7 @@ async fn smoke_restore_report(
 #[tauri::command]
 fn smoke_restore_first() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova di T11 esiste solo nelle build di debug".into(),
+        "the T11 test exists only in debug builds".into(),
     ))
 }
 
@@ -2399,7 +2457,7 @@ fn smoke_restore_first() -> CortexResult<()> {
 #[tauri::command]
 fn smoke_restore_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
-        "la prova di T11 esiste solo nelle build di debug".into(),
+        "the T11 test exists only in debug builds".into(),
     ))
 }
 
@@ -2837,6 +2895,7 @@ pub fn run() {
             pipeline_commands::infer_pipeline,
             smoke_pipeline_report,
             smoke_t9_report,
+            smoke_english_report,
             continue_in_terminal,
             return_to_chat,
             claude_session_owner,
@@ -3036,7 +3095,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("avvio di Cortex Tauri non riuscito");
+        .expect("Cortex Tauri failed to start");
 
     app.run(|handle, event| {
         // Prima di chiudere la finestra o uscire: le note modificate si salvano (T4).

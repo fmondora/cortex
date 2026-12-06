@@ -20,29 +20,29 @@ export type NoteTemplate = {
 export const NOTE_TEMPLATES: NoteTemplate[] = [
   {
     id: 'ariosa',
-    name: 'Nota ariosa',
-    hint: 'Titolo e corpo, niente altro',
+    name: 'Airy note',
+    hint: 'Title and body, nothing else',
     look: 'cortex',
-    title: 'Nota',
-    body: (space, today) => `# Titolo\n\nUna riga per dire di cosa parla, poi il resto.\n\n## Appunti\n\n- \n\n> ${space} · ${today}\n`,
+    title: 'Note',
+    body: (space, today) => `# Title\n\nOne line to say what it is about, then the rest.\n\n## Notes\n\n- \n\n> ${space} · ${today}\n`,
   },
   {
     id: 'ts-copertina',
-    name: 'Nota di progetto · copertina',
-    hint: 'Il titolo dice la conclusione, fonte in fondo',
+    name: 'Project note · cover',
+    hint: 'The title states the conclusion, source at the bottom',
     look: 'teamsystem',
-    title: 'Nota di progetto',
+    title: 'Project note',
     body: (space, today) =>
-      `# Il titolo dice la conclusione\n\n**In una frase**: l'argomento va in alto, il titolo dice che cosa si è scoperto.\n\n## Cosa sappiamo\n\n- **Il primo punto in grassetto**: perché conta.\n- **Un limite detto nella stessa frase**: dove non vale.\n\n## Prossimi passi\n\n1. \n\nFonte: ${space}, ${today}.\n`,
+      `# The title states the conclusion\n\n**In one sentence**: the point goes at the top, the title says what was found.\n\n## What we know\n\n- **The first point in bold**: why it matters.\n- **A limit stated in the same sentence**: where it does not hold.\n\n## Next steps\n\n1. \n\nSource: ${space}, ${today}.\n`,
   },
   {
     id: 'ss-carta',
-    name: 'Pagina su carta intestata',
-    hint: 'Una colonna, Garamond a 62 battute, angoli vivi',
+    name: 'Page on letterhead',
+    hint: 'One column, Garamond at 62 characters, sharp corners',
     look: 'sacredspace',
-    title: 'Pagina',
+    title: 'Page',
     body: (space, today) =>
-      `# Una pagina\n\nIl testo comincia qui, allineato a sinistra e mai giustificato. Una colonna sola, non più di sessantadue battute per riga.\n\n## Sezione\n\n> Una citazione, se serve.\n\n${space}, ${today}\n`,
+      `# A page\n\nThe text starts here, left-aligned and never justified. One column only, no more than sixty-two characters per line.\n\n## Section\n\n> A quotation, if needed.\n\n${space}, ${today}\n`,
   },
 ]
 
@@ -54,4 +54,4 @@ export function templatesFor(look: Look) {
 }
 
 /** Data di oggi come la scrive una persona: «5 dicembre 2026». */
-export const todayLabel = (d = new Date()) => d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })
+export const todayLabel = (d = new Date()) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })

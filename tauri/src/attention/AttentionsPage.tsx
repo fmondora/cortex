@@ -1,5 +1,5 @@
-// La pagina Attenzioni: in testa «In esecuzione ora», poi le cose che aspettano te raggruppate per
-// progetto o per bot (righe di riepilogo che si aprono), azioni sul posto; in fondo «Non disturbano».
+// The Attention page: «Running now» on top, then the things waiting for you grouped by project or by
+// bot (summary rows that open), actions in place; at the bottom «Not disturbing».
 
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
@@ -12,13 +12,13 @@ import { useBotList } from '../state/bots'
 import { RunningList } from './RunningList'
 import { L } from '../ui/labels'
 
-const when = (iso: string) => new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function Card({ a }: { a: Attention }) {
   const resolve = useAttention((s) => s.resolve)
   const act = (action: AttentionAction) => {
     if (action === 'open') openSource(a.projectId, a.source, a.botId)
-    // «Apri» porta alla sorgente: la risolve tornare a schermo (o l'approvazione). Le altre chiudono qui.
+    // «Open» goes to the source: coming back on screen resolves it (or the approval). The others close here.
     if (action !== 'open' || a.kind === 'info') void resolve(a.id, action === 'open' ? 'ack' : action)
   }
   const actions = a.actions.includes('ack') ? a.actions : [...a.actions, 'ack' as const]
@@ -26,8 +26,8 @@ function Card({ a }: { a: Attention }) {
     <li data-testid="attention-card" className="rounded-xl border border-line bg-panel px-4 py-3">
       <div className="flex items-start gap-2">
         {a.urgent && (
-          <span className="mt-0.5 shrink-0 rounded-full bg-[var(--del-fg)] px-1.5 text-[10px] leading-4 font-semibold text-white uppercase" title="Urgente">
-            urgente
+          <span className="mt-0.5 shrink-0 rounded-full bg-[var(--del-fg)] px-1.5 text-[10px] leading-4 font-semibold text-white uppercase" title="Urgent">
+            urgent
           </span>
         )}
         <p className="min-w-0 flex-1 text-[14px] leading-5 font-medium">{a.title}</p>
@@ -84,7 +84,7 @@ export function AttentionsPage() {
   const loud = all.filter(disturbs)
   const quiet = all.filter(isQuiet)
   const groups = groupAttentions(loud, by, projects, bots.map((b) => ({ id: b.config.id, name: b.config.name })))
-  // Con pochi gruppi si aprono da soli; con molti restano righe di riepilogo.
+  // With few groups they open by themselves; with many they stay summary rows.
   const openByDefault = groups.length <= 2
 
   return (
@@ -104,8 +104,8 @@ export function AttentionsPage() {
       {loud.length > 0 && (
         <>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-[12.5px] font-semibold text-muted">Aspettano te</h2>
-            <div role="radiogroup" aria-label="Raggruppa" className="flex rounded-full bg-hover p-0.5">
+            <h2 className="text-[12.5px] font-semibold text-muted">Waiting for you</h2>
+            <div role="radiogroup" aria-label="Group" className="flex rounded-full bg-hover p-0.5">
               {(['project', 'bot'] as const).map((v) => (
                 <button
                   key={v}
@@ -115,12 +115,12 @@ export function AttentionsPage() {
                   onClick={() => setBy(v)}
                   className={`rounded-full px-3 py-0.5 text-[12px] ${by === v ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
                 >
-                  {v === 'project' ? 'Per progetto' : 'Per bot'}
+                  {v === 'project' ? 'By project' : 'By bot'}
                 </button>
               ))}
             </div>
           </div>
-          <ul aria-label="Attenzioni per gruppo" className="flex flex-col gap-0.5">
+          <ul aria-label="Attention by group" className="flex flex-col gap-0.5">
             {groups.map((g) => {
               const key = `${by}:${g.key}`
               const open = closed[key] === undefined ? openByDefault : !closed[key]
@@ -131,8 +131,8 @@ export function AttentionsPage() {
       )}
 
       {quiet.length > 0 && (
-        <section aria-label="Non disturbano" className="mt-10 border-t border-line pt-4">
-          <h2 className="mb-2 text-[12.5px] font-semibold text-muted">Non disturbano · {quiet.length}</h2>
+        <section aria-label="Not disturbing" className="mt-10 border-t border-line pt-4">
+          <h2 className="mb-2 text-[12.5px] font-semibold text-muted">Not disturbing · {quiet.length}</h2>
           <ul className="flex flex-col gap-2 opacity-80">
             {quiet.map((a) => (
               <Card key={a.id} a={a} />

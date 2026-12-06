@@ -32,10 +32,10 @@ impl RunHost for AppPipelineHost {
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(project_id))
             .map(|p| p.name)
-            .ok_or_else(|| CortexError::NotFound("Progetto non trovato.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Project not found.".into()))?;
         if !self.sessions.is_repository(&root.to_string_lossy()) {
             return Err(CortexError::Conflict(
-                "Questa pipeline ha passi che modificano file: serve un repository git (il giro lavora in un worktree).".into(),
+                "This pipeline has steps that edit files: a git repository is needed (the run works in a worktree).".into(),
             ));
         }
         let s =
@@ -116,21 +116,21 @@ impl BotSteps {
             error: Some(m),
         };
         let Some(bot_id) = job.bot_id.clone() else {
-            return fail("Passo senza bot.".into());
+            return fail("Step without a bot.".into());
         };
         // Solo un bot abilitato su questo progetto e non archiviato (anche se è cambiato a giro avviato).
         match self.store.get(&bot_id) {
             Ok(b) if !b.archived && b.is_enabled_on(&job.project_id) => {}
             Ok(b) => {
                 return fail(format!(
-                    "«{}» non è abilitato su questo progetto (o è archiviato).",
+                    "“{}” is not enabled on this project (or is archived).",
                     b.name
                 ))
             }
-            Err(e) => return fail(format!("Il bot non c'è: {}", e.message())),
+            Err(e) => return fail(format!("The bot is not there: {}", e.message())),
         }
         let Some(runner) = self.runner.lock().ok().and_then(|r| r.upgrade()) else {
-            return fail("I bot non sono disponibili.".into());
+            return fail("The bots are not available.".into());
         };
         let k = key(&job.run_id, &job.node_id);
         let (tx, rx) = channel();
@@ -149,7 +149,7 @@ impl BotSteps {
             if let Ok(mut w) = self.waiters.lock() {
                 w.remove(&k);
             }
-            return fail(format!("Il bot non è partito: {}", e.message()));
+            return fail(format!("The bot did not start: {}", e.message()));
         }
         let weak = Arc::downgrade(&runner);
         drop(runner);
@@ -163,7 +163,7 @@ impl BotSteps {
             match rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(Some((ok, text, error))) => return TurnResult { ok, text, error },
                 Ok(None) => {
-                    return fail("Il giro del bot non è partito (tolto dalla coda).".into())
+                    return fail("The bot run did not start (removed from the queue).".into())
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     if stop.is_stopped() {
@@ -174,12 +174,12 @@ impl BotSteps {
                         }
                         return match r {
                             Ok(Some((ok, text, error))) => TurnResult { ok, text, error },
-                            _ => fail("fermato".into()),
+                            _ => fail("stopped".into()),
                         };
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    return fail("Il bot non ha risposto.".into())
+                    return fail("The bot did not answer.".into())
                 }
             }
         }

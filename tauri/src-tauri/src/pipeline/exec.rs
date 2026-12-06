@@ -151,7 +151,7 @@ impl CortexExecutor {
                 return TurnResult {
                     ok: false,
                     text: String::new(),
-                    error: Some(format!("Claude Code non trovato: {s}.")),
+                    error: Some(format!("Claude Code not found: {s}.")),
                 }
             }
         };
@@ -168,7 +168,7 @@ impl CortexExecutor {
                 return TurnResult {
                     ok: false,
                     text: String::new(),
-                    error: Some(format!("Avvio di Claude Code non riuscito: {e}")),
+                    error: Some(format!("Claude Code failed to start: {e}")),
                 }
             }
         };
@@ -198,7 +198,7 @@ impl Executor for CortexExecutor {
                 None => TurnResult {
                     ok: false,
                     text: String::new(),
-                    error: Some("I bot non sono disponibili qui.".into()),
+                    error: Some("The bots are not available here.".into()),
                 },
             };
         }
@@ -237,7 +237,7 @@ pub fn run_command(
         Err(e) => {
             return CommandResult {
                 code: None,
-                output: format!("Avvio del comando non riuscito: {e}"),
+                output: format!("The command failed to start: {e}"),
                 timed_out: false,
                 stopped: false,
             }

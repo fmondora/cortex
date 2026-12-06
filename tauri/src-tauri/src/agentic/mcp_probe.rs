@@ -46,16 +46,16 @@ pub struct Launch {
 pub fn launch_of(c: &Places, server_id: &str) -> CortexResult<Launch> {
     let (file, name) = server_id
         .rsplit_once('#')
-        .ok_or_else(|| CortexError::InvalidData("Server MCP non valido.".into()))?;
+        .ok_or_else(|| CortexError::InvalidData("Invalid MCP server.".into()))?;
     let text = c
         .read_text(file, 256 * 1024)
-        .ok_or_else(|| CortexError::NotFound(format!("{file} non c'è più.")))?;
+        .ok_or_else(|| CortexError::NotFound(format!("{file} is no longer there.")))?;
     let v: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| CortexError::InvalidData(format!("{file} non è JSON valido.")))?;
+        .map_err(|_| CortexError::InvalidData(format!("{file} is not valid JSON.")))?;
     let s = v
         .get("mcpServers")
         .and_then(|m| m.get(name))
-        .ok_or_else(|| CortexError::NotFound(format!("«{name}» non è più in {file}.")))?;
+        .ok_or_else(|| CortexError::NotFound(format!("“{name}” is no longer in {file}.")))?;
     let url = s.get("url").or_else(|| s.get("httpUrl"));
     let kind = s.get("type").and_then(|t| t.as_str()).unwrap_or("");
     let transport = if url.is_some() || matches!(kind, "http" | "sse" | "streamable-http") {
@@ -112,18 +112,18 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
         .any(|m| m.id == server_id)
     {
         return Err(CortexError::NotFound(
-            "Questo server MCP non è (più) nella mappa del progetto.".into(),
+            "This MCP server is not (or no longer) in the project map.".into(),
         ));
     }
     let l = launch_of(&c, server_id)?;
     if l.transport != McpTransport::Stdio {
         return Err(CortexError::NotAvailable(
-            "Nessuna rete: i server HTTP non si provano da Cortex.".into(),
+            "No network: HTTP servers are not tried from Cortex.".into(),
         ));
     }
     if l.command.trim().is_empty() {
         return Err(CortexError::InvalidData(
-            "Il server non ha «command».".into(),
+            "The server has no “command”.".into(),
         ));
     }
     let t0 = Instant::now();
@@ -152,7 +152,7 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
                 false,
                 None,
                 vec![],
-                format!("Il server non parte: {e}."),
+                format!("The server does not start: {e}."),
             ))
         }
     };
@@ -196,7 +196,7 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
                 "clientInfo": { "name": "cortex", "version": env!("CARGO_PKG_VERSION") }
             }),
         )) {
-            return done(false, None, vec![], "Il server si è chiuso subito.".into());
+            return done(false, None, vec![], "The server closed right away.".into());
         }
         let Some(init) = wait_for(1) else {
             return done(
@@ -204,7 +204,7 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
                 None,
                 vec![],
                 format!(
-                    "Nessuna risposta a «initialize» entro {} s.",
+                    "No answer to “initialize” within {} s.",
                     PROBE_TIMEOUT.as_secs()
                 ),
             );
@@ -214,7 +214,7 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
                 false,
                 None,
                 vec![],
-                "Il server ha rifiutato «initialize».".into(),
+                "The server refused “initialize”.".into(),
             );
         }
         let name = init
@@ -231,7 +231,7 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
                 false,
                 name,
                 vec![],
-                "Connesso, ma «tools/list» non ha risposto.".into(),
+                "Connected, but “tools/list” did not answer.".into(),
             );
         };
         let tools: Vec<String> = list
@@ -249,10 +249,7 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
             true,
             name,
             tools,
-            format!(
-                "Connesso: {n} {}.",
-                if n == 1 { "strumento" } else { "strumenti" }
-            ),
+            format!("Connected: {n} {}.", if n == 1 { "tool" } else { "tools" }),
         )
     })();
     drop(stdin);

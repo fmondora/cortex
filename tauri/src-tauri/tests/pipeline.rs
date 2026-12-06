@@ -394,7 +394,7 @@ fn validazione_del_grafo() {
     assert!(
         issues
             .iter()
-            .any(|i| i.message.contains("Le consegne fanno un giro")
+            .any(|i| i.message.contains("The handoffs form a cycle")
                 && i.message.contains("a → b → c → a")),
         "{issues:?}"
     );
@@ -425,12 +425,12 @@ fn validazione_del_grafo() {
         .map(|i| i.message)
         .collect();
     let has = |s: &str| msgs.iter().any(|m| m.contains(s));
-    assert!(has("non ha un proprietario"), "{msgs:?}");
-    assert!(has("il proprietario è una persona"), "{msgs:?}");
-    assert!(has("non ha un comando"), "{msgs:?}");
-    assert!(has("solo i COMMAND eseguono comandi"), "{msgs:?}");
-    assert!(has("«zeta», che non è un nodo"), "{msgs:?}");
-    assert!(has("tocca un cancello"), "{msgs:?}");
+    assert!(has("has no owner"), "{msgs:?}");
+    assert!(has("the owner is a person"), "{msgs:?}");
+    assert!(has("has no command"), "{msgs:?}");
+    assert!(has("only COMMAND gates run commands"), "{msgs:?}");
+    assert!(has("“zeta”, which is not a node"), "{msgs:?}");
+    assert!(has("touches a gate"), "{msgs:?}");
 
     let doppi = parse(pipeline(
         "doppi",
@@ -447,9 +447,9 @@ fn validazione_del_grafo() {
     .into_iter()
     .map(|i| i.message)
     .collect();
-    assert!(msgs.iter().any(|m| m.contains("stesso id")), "{msgs:?}");
+    assert!(msgs.iter().any(|m| m.contains("same id")), "{msgs:?}");
     assert!(
-        msgs.iter().any(|m| m.contains("«nessuno» non c'è")),
+        msgs.iter().any(|m| m.contains("“nessuno” is not in")),
         "{msgs:?}"
     );
     let id_brutto = parse(pipeline("Brutto Id", vec![step("a", "a1")], vec![]));
@@ -552,8 +552,8 @@ fn consegne_parallele_e_ordine_di_esecuzione() {
     assert_eq!(order[0], "a");
     assert_eq!(order[3], "d");
     let d = e.exec.call("d");
-    assert!(d.prompt.contains("### da b") && d.prompt.contains("Uscita di B"));
-    assert!(d.prompt.contains("### da c") && d.prompt.contains("Uscita di C"));
+    assert!(d.prompt.contains("### from b") && d.prompt.contains("Uscita di B"));
+    assert!(d.prompt.contains("### from c") && d.prompt.contains("Uscita di C"));
     assert!(
         d.prompt.contains("Obiettivo di prova"),
         "la specifica viva entra nel prompt"
@@ -596,7 +596,7 @@ fn domanda_bloccante_ferma_e_sblocca_col_default() {
     let run = e.start("dom").record.id;
     let v = e.wait_state(&run, "b", NodeState::Blocked);
     assert!(v.record.nodes["b"].note.as_deref().unwrap().contains("q1"));
-    assert!(v.where_now.contains("bloccato"), "{}", v.where_now);
+    assert!(v.where_now.contains("blocked"), "{}", v.where_now);
     assert_eq!(e.exec.calls().len(), 1, "b non è partito");
     let qs = e
         .service
@@ -652,7 +652,7 @@ fn domanda_bloccante_sblocca_con_la_risposta() {
         .iter()
         .find(|n| n.kind == NotaryKind::Domanda)
         .unwrap();
-    assert_eq!(dom.outcome.as_deref(), Some("risposta"));
+    assert_eq!(dom.outcome.as_deref(), Some("answer"));
     // Una domanda già risposta non blocca un giro nuovo.
     let again = e.start("dom2").record.id;
     e.wait_status(&again, RunStatus::Done);
@@ -678,7 +678,7 @@ fn hitl_aspetta_crea_attenzione_e_si_approva() {
     let v = e.wait_state(&run, "g", NodeState::Gate);
     assert_eq!(v.record.status, RunStatus::Running);
     assert_eq!(v.record.nodes["b"].state, NodeState::Pending);
-    assert!(v.where_now.contains("aspetta te"), "{}", v.where_now);
+    assert!(v.where_now.contains("waits for you"), "{}", v.where_now);
     let att = e
         .hub
         .attentions
@@ -694,7 +694,7 @@ fn hitl_aspetta_crea_attenzione_e_si_approva() {
     let running = e.hub.running.list();
     assert_eq!(running.len(), 1);
     assert!(
-        running[0].title.contains("aspetta te"),
+        running[0].title.contains("waits for you"),
         "{}",
         running[0].title
     );
@@ -716,12 +716,12 @@ fn hitl_aspetta_crea_attenzione_e_si_approva() {
         .find(|n| n.kind == NotaryKind::Cancello)
         .unwrap();
     assert_eq!(c.verdict, Some(Verdict::Accettata));
-    assert_eq!(c.by.as_deref(), Some("tu"));
+    assert_eq!(c.by.as_deref(), Some("you"));
     assert!(e
         .exec
         .call("b")
         .prompt
-        .contains("Cancello «Cancello g»: approvato da te"));
+        .contains("Gate “Cancello g”: approved by you"));
 }
 
 #[test]
@@ -747,7 +747,7 @@ fn hitl_respinto_ferma_il_giro() {
     assert_eq!(v.record.status, RunStatus::Failed);
     assert_eq!(v.record.nodes["g"].state, NodeState::Rejected);
     assert_eq!(v.record.nodes["b"].state, NodeState::Pending);
-    assert!(v.record.note.as_deref().unwrap().contains("respinto"));
+    assert!(v.record.note.as_deref().unwrap().contains("rejected"));
     let c = v
         .notary
         .iter()
@@ -799,14 +799,14 @@ fn hotl_passa_al_timeout_con_orologio_finto() {
     let v = e.wait_status(&run, RunStatus::Done);
     assert_eq!(
         v.record.nodes["g"].note.as_deref(),
-        Some("passato al timeout: nessuno è intervenuto")
+        Some("passed at the timeout: nobody stepped in")
     );
     let c = v
         .notary
         .iter()
-        .find(|n| n.outcome.as_deref() == Some("passato al timeout"))
+        .find(|n| n.outcome.as_deref() == Some("passed at the timeout"))
         .unwrap();
-    assert_eq!(c.by.as_deref(), Some("tempo"));
+    assert_eq!(c.by.as_deref(), Some("timer"));
     assert!(e
         .hub
         .attentions
@@ -865,9 +865,9 @@ fn command_esito_zero_e_diverso_da_zero_in_un_repo_di_prova() {
         .iter()
         .find(|n| n.kind == NotaryKind::Cancello)
         .unwrap();
-    assert_eq!(c.outcome.as_deref(), Some("esce 1"));
+    assert_eq!(c.outcome.as_deref(), Some("exits 1"));
     assert_eq!(c.verdict, Some(Verdict::Respinta));
-    assert_eq!(c.by.as_deref(), Some("comando"));
+    assert_eq!(c.by.as_deref(), Some("command"));
     // Esce 0: passa, e l'uscita è nel log del cancello.
     std::fs::write(e.root.join("segnale"), "").unwrap();
     let run = e.start("cmd").record.id;
@@ -877,7 +877,7 @@ fn command_esito_zero_e_diverso_da_zero_in_un_repo_di_prova() {
         .iter()
         .find(|n| n.kind == NotaryKind::Cancello)
         .unwrap();
-    assert_eq!(c.outcome.as_deref(), Some("esce 0"));
+    assert_eq!(c.outcome.as_deref(), Some("exits 0"));
     let log = e
         .root
         .join(".cortex/pipelines/cmd/runs")
@@ -908,7 +908,7 @@ fn command_troppo_lungo_si_ferma() {
         .note
         .as_deref()
         .unwrap()
-        .contains("troppo lungo"));
+        .contains("too long"));
 }
 
 #[test]
@@ -980,7 +980,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     let c = e.service.verify(&e.root, "not", &run).unwrap();
     assert!(!c.ok);
     assert_eq!(c.broken_at, Some(3));
-    assert!(c.problem.unwrap().contains("alterata"));
+    assert!(c.problem.unwrap().contains("altered"));
 
     // Ricalcolare l'hash della voce ritoccata non basta: si rompe l'aggancio della successiva.
     let mut e3: notary::NotaryEntry = serde_json::from_str(&lines[2]).unwrap();
@@ -989,7 +989,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
     let c = e.service.verify(&e.root, "not", &run).unwrap();
     assert_eq!(c.broken_at, Some(4));
-    assert!(c.problem.unwrap().contains("non si aggancia"));
+    assert!(c.problem.unwrap().contains("does not link"));
 
     // Una voce tolta.
     let mut lines: Vec<String> = good.lines().map(String::from).collect();
@@ -997,7 +997,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
     let c = e.service.verify(&e.root, "not", &run).unwrap();
     assert_eq!(c.broken_at, Some(2));
-    assert!(c.problem.unwrap().contains("tolta"));
+    assert!(c.problem.unwrap().contains("removed"));
 
     // Una riga illeggibile.
     std::fs::write(&path, format!("{good}{{rotta\n")).unwrap();
@@ -1011,7 +1011,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     std::fs::write(&path, lines[..lines.len() - 1].join("\n") + "\n").unwrap();
     let c = e.service.verify(&e.root, "not", &run).unwrap();
     assert!(!c.ok, "{c:?}");
-    assert!(c.problem.unwrap().contains("ancora"));
+    assert!(c.problem.unwrap().contains("anchor"));
 
     // Né una riscrittura completa con gli hash ricalcolati.
     let mut prev = notary::GENESIS.to_string();
@@ -1043,7 +1043,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     std::fs::remove_file(anchor).unwrap();
     let c = e.service.verify(&e.root, "not", &run).unwrap();
     assert!(c.ok);
-    assert!(c.problem.unwrap().contains("Nessuna ancora"));
+    assert!(c.problem.unwrap().contains("No anchor"));
 }
 
 #[test]
@@ -1138,7 +1138,7 @@ fn un_passo_che_tocca_git_del_worktree_ferma_il_giro_e_si_rimette() {
     let err = e.start_err("gitdir");
     assert_eq!(err.kind(), "conflict");
     assert!(
-        err.message().contains("link che porta fuori"),
+        err.message().contains("link that leads outside"),
         "{}",
         err.message()
     );
@@ -1179,14 +1179,14 @@ fn sfida_fa_correggere_una_volta() {
     );
     let sec = e.exec.call("sec");
     assert!(
-        sec.prompt.contains("## Da sfidare")
+        sec.prompt.contains("## To challenge")
             && sec.prompt.contains("Schema con chiave KV condivisa.")
     );
     assert!(
         e.exec
             .call("eng")
             .prompt
-            .contains("## Correzione richiesta")
+            .contains("## Correction requested")
             && e.exec
                 .call("eng")
                 .prompt
@@ -1199,14 +1199,14 @@ fn sfida_fa_correggere_una_volta() {
         .find(|n| n.kind == NotaryKind::Sfida)
         .unwrap();
     assert!(
-        sfida.text.contains("sfida a1") || sfida.text.contains("a2 sfida a1"),
+        sfida.text.contains("challenges a1") || sfida.text.contains("a2 challenges a1"),
         "{}",
         sfida.text
     );
     assert!(v
         .notary
         .iter()
-        .any(|n| n.outcome.as_deref() == Some("corretto")));
+        .any(|n| n.outcome.as_deref() == Some("corrected")));
     assert_eq!(v.record.turns_used, 4);
 }
 
@@ -1224,7 +1224,7 @@ fn passo_fallito_ferma_il_giro_e_budget_di_turni() {
     let run = e.start("ko").record.id;
     let v = e.wait_status(&run, RunStatus::Failed);
     assert_eq!(v.record.nodes["a"].state, NodeState::Failed);
-    assert!(v.record.note.as_deref().unwrap().contains("non è riuscito"));
+    assert!(v.record.note.as_deref().unwrap().contains("failed"));
 
     let mut p = pipeline(
         "budget",
@@ -1236,11 +1236,7 @@ fn passo_fallito_ferma_il_giro_e_budget_di_turni() {
     let run = e.start("budget").record.id;
     let v = e.wait_status(&run, RunStatus::Failed);
     assert!(
-        v.record
-            .note
-            .as_deref()
-            .unwrap()
-            .contains("budget esaurito"),
+        v.record.note.as_deref().unwrap().contains("budget used up"),
         "{:?}",
         v.record.note
     );
@@ -1258,12 +1254,7 @@ fn passo_fallito_ferma_il_giro_e_budget_di_turni() {
     e.advance_clock(301);
     e.engine.tick();
     let v = e.wait_status(&run, RunStatus::Failed);
-    assert!(v
-        .record
-        .note
-        .as_deref()
-        .unwrap()
-        .contains("budget di tempo"));
+    assert!(v.record.note.as_deref().unwrap().contains("time budget"));
     assert!(e
         .hub
         .attentions
@@ -1481,9 +1472,9 @@ fn fonderia_col_claude_finto_fino_al_primo_cancello_hitl() {
     assert!(arg_after(args, "--append-system-prompt").contains("Sei AIPlanner della Fonderia"));
     assert_eq!(arg_after(args, "--model"), "sonnet");
     let prompt = arg_after(args, "-p");
-    assert!(prompt.contains("Passo: plan"));
+    assert!(prompt.contains("Step: plan"));
     assert!(prompt.contains("Deciso: un Worker solo; un Durable Object per spazio di lavoro."));
-    assert!(prompt.contains("Controllo IN (prima di cominciare): obiettivo e vincoli in spec.md"));
+    assert!(prompt.contains("Check IN (before starting): obiettivo e vincoli in spec.md"));
     let handoff = e
         .root
         .join(".cortex/pipelines/fonderia-cloudflare/runs")
@@ -1518,7 +1509,7 @@ fn fonderia_col_claude_finto_fino_al_primo_cancello_hitl() {
     let calls = fake_calls(&log);
     let eng = calls
         .iter()
-        .find(|(a, _)| arg_after(a, "-p").contains("Passo: eng"))
+        .find(|(a, _)| arg_after(a, "-p").contains("Step: eng"))
         .unwrap();
     assert_eq!(arg_after(&eng.0, "--tools"), "Read,Glob,Grep,Edit,Write");
     assert_eq!(
@@ -1544,13 +1535,13 @@ fn fonderia_col_claude_finto_fino_al_primo_cancello_hitl() {
     }
     let sec = calls
         .iter()
-        .find(|(a, _)| arg_after(a, "-p").contains("Passo: sec"))
+        .find(|(a, _)| arg_after(a, "-p").contains("Step: sec"))
         .unwrap();
-    assert!(arg_after(&sec.0, "-p").contains("## Da sfidare"));
+    assert!(arg_after(&sec.0, "-p").contains("## To challenge"));
     assert!(v
         .notary
         .iter()
-        .any(|n| n.kind == NotaryKind::Sfida && n.outcome.as_deref() == Some("nessuna obiezione")));
+        .any(|n| n.kind == NotaryKind::Sfida && n.outcome.as_deref() == Some("no objections")));
     assert!(
         calls
             .iter()
@@ -1637,7 +1628,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
     .unwrap()];
     let prompt = infer::prompt(&map, &inv, &existing);
     assert!(
-        prompt.starts_with("Leggi con l'AI")
+        prompt.starts_with("Read with AI")
             && prompt.contains("\"AICyberSec\"")
             && prompt.contains("fonderia-cloudflare")
     );
@@ -1677,7 +1668,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
     assert!(
         prop.weaknesses
             .iter()
-            .any(|w| w.contains("non usa") && w.contains("AIEngineer")),
+            .any(|w| w.contains("does not use") && w.contains("AIEngineer")),
         "{:?}",
         prop.weaknesses
     );
@@ -1743,15 +1734,12 @@ fn leggi_con_l_ai_proposta_non_valida_e_risposta_senza_json() {
     assert!(!prop.valid);
     let msgs: Vec<&str> = prop.issues.iter().map(|i| i.message.as_str()).collect();
     assert!(
-        msgs.iter().any(|m| m.contains("«Fantasma» non c'è")),
+        msgs.iter().any(|m| m.contains("“Fantasma” is not in")),
         "{msgs:?}"
     );
-    assert!(
-        msgs.iter().any(|m| m.contains("non ha un proprietario")),
-        "{msgs:?}"
-    );
-    assert!(msgs.iter().any(|m| m.contains("fanno un giro")), "{msgs:?}");
-    assert!(prop.weaknesses.iter().any(|w| w.contains("Nessuna sfida")));
+    assert!(msgs.iter().any(|m| m.contains("has no owner")), "{msgs:?}");
+    assert!(msgs.iter().any(|m| m.contains("form a cycle")), "{msgs:?}");
+    assert!(prop.weaknesses.iter().any(|w| w.contains("No challenges")));
     assert!(prop.updates.is_none());
 
     let none = infer::build("Non so proprio.", read, inv, &existing, None);
@@ -1805,7 +1793,7 @@ fn command_dopo_un_passo_edit_aspetta_il_tuo_si() {
         .note
         .as_deref()
         .unwrap()
-        .contains("serve il tuo sì"));
+        .contains("your yes is needed"));
     let att = e
         .hub
         .attentions
@@ -1837,7 +1825,7 @@ fn command_dopo_un_passo_edit_approvato_gira_e_decide_lui() {
         .decide(&run, "g", true, Some("visto il diff"))
         .unwrap();
     assert!(v.notary.iter().any(
-        |n| n.outcome.as_deref() == Some("comando approvato") && n.by.as_deref() == Some("tu")
+        |n| n.outcome.as_deref() == Some("command approved") && n.by.as_deref() == Some("you")
     ));
     assert!(e
         .hub
@@ -1851,7 +1839,7 @@ fn command_dopo_un_passo_edit_approvato_gira_e_decide_lui() {
         .rev()
         .find(|n| n.kind == NotaryKind::Cancello)
         .unwrap();
-    assert_eq!(c.outcome.as_deref(), Some("esce 0"));
+    assert_eq!(c.outcome.as_deref(), Some("exits 0"));
     let log = e
         .root
         .join(".cortex/pipelines/edcmd/runs")
@@ -1929,7 +1917,7 @@ fn command_con_un_passo_edit_su_un_altro_ramo_aspetta_e_non_mentre_scrive() {
     let err = e.engine.decide(&run, "g", true, None).unwrap_err();
     assert_eq!(err.kind(), "conflict");
     assert!(
-        err.message().contains("riguarda il diff"),
+        err.message().contains("look at the diff again"),
         "{}",
         err.message()
     );
@@ -1968,7 +1956,7 @@ fn timeout_dei_cancelli_al_massimo_sette_giorni() {
     assert_eq!(
         issues
             .iter()
-            .filter(|i| i.message.contains("supera i 7 giorni"))
+            .filter(|i| i.message.contains("is over 7 days"))
             .count(),
         2,
         "{issues:?}"
@@ -1986,11 +1974,7 @@ fn link_simbolici_nella_pipeline_non_si_seguono() {
     std::os::unix::fs::symlink(&fuori, pdir.join("runs")).unwrap();
     let err = e.start_err("linkata");
     assert_eq!(err.kind(), "conflict");
-    assert!(
-        err.message().contains("link simbolico"),
-        "{}",
-        err.message()
-    );
+    assert!(err.message().contains("symbolic link"), "{}", err.message());
     assert!(
         std::fs::read_dir(&fuori).unwrap().next().is_none(),
         "niente scritto fuori"
@@ -2095,7 +2079,7 @@ fn command_dopo_un_passo_di_bot_aspetta_il_tuo_si() {
     );
     let err = e.engine.decide(&run, "g", true, None).unwrap_err();
     assert!(
-        err.message().contains("sta ancora modificando"),
+        err.message().contains("is still editing"),
         "{}",
         err.message()
     );
@@ -2106,7 +2090,7 @@ fn command_dopo_un_passo_di_bot_aspetta_il_tuo_si() {
         .decide(&run, "g", true, None)
         .unwrap_err()
         .message()
-        .contains("riguarda il diff"));
+        .contains("look at the diff again"));
     e.engine.decide(&run, "g", true, None).unwrap();
     e.wait_status(&run, RunStatus::Done);
 }

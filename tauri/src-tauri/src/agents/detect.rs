@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const BEGIN: &str = "__CORTEX_PATH_BEGIN__";
 pub const END: &str = "__CORTEX_PATH_END__";
-pub const NOT_FOUND: &str = "non trovato nel PATH";
+pub const NOT_FOUND: &str = "not found in PATH";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -48,8 +48,8 @@ impl Detection {
             } => v.clone(),
             Detection::Available {
                 timed_out: true, ..
-            } => "versione non letta (timeout)".into(),
-            Detection::Available { .. } => "versione sconosciuta".into(),
+            } => "version not read (timeout)".into(),
+            Detection::Available { .. } => "unknown version".into(),
             Detection::Unavailable { reason } => reason.clone(),
         }
     }
@@ -232,7 +232,7 @@ pub fn detect(
 ) -> Detection {
     if provider.executable.trim().is_empty() {
         return Detection::Unavailable {
-            reason: "comando non configurato (Impostazioni › Agenti)".into(),
+            reason: "command not configured (Settings › Agents)".into(),
         };
     }
     let known = home
@@ -240,7 +240,7 @@ pub fn detect(
         .unwrap_or_default();
     let Some(path) = locate(&provider.executable, search_path, &known, home) else {
         let reason = if provider.executable.contains('/') {
-            format!("eseguibile non trovato: {}", provider.executable)
+            format!("executable not found: {}", provider.executable)
         } else if let (Some(h), false) = (home, known.is_empty()) {
             let shown: Vec<String> = known
                 .iter()
@@ -249,7 +249,7 @@ pub fn detect(
                     None => k.clone(),
                 })
                 .collect();
-            format!("{NOT_FOUND} né in {}", shown.join(", "))
+            format!("{NOT_FOUND} nor in {}", shown.join(", "))
         } else {
             NOT_FOUND.into()
         };

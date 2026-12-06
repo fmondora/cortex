@@ -73,52 +73,52 @@ fn temi_non_validi_con_i_messaggi_di_swift() {
     assert!(matches!(err("{ non è json"), ThemeError::NotJson(_)));
     assert!(err("{ non è json")
         .to_string()
-        .starts_with("Il file non è un JSON valido: "));
+        .starts_with("The file is not valid JSON: "));
     assert_eq!(
         err(r#"{ "name": "X" }"#),
         ThemeError::MissingKey("id".into())
     );
     assert_eq!(
         err(r#"{ "name": "X" }"#).to_string(),
-        "Manca la chiave «id»."
+        "The key “id” is missing."
     );
     assert_eq!(
         err(r##"{ "id": "x", "name": "X", "colors": { "accent": "blu" } }"##).to_string(),
-        "Valore non valido per «colors.accent»: «blu». Atteso un colore «#RRGGBB» o «system:nome»."
+        "Invalid value for “colors.accent”: “blu”. Expected a color “#RRGGBB” or “system:name”."
     );
     assert_eq!(
         err(r##"{ "id": "x", "name": "X", "colors": { "ink": { "light": "#12" } } }"##).to_string(),
-        "Valore non valido per «colors.ink»: «#12». Atteso un colore «#RRGGBB» o «system:nome»."
+        "Invalid value for “colors.ink”: “#12”. Expected a color “#RRGGBB” or “system:name”."
     );
     assert_eq!(
         err(r##"{ "id": "x", "name": "X", "colors": { "acent": "#112233" } }"##).to_string(),
-        "Chiave sconosciuta «colors.acent»: controlla che non sia un refuso."
+        "Unknown key “colors.acent”: check that it is not a typo."
     );
     assert_eq!(
         err(r#"{ "id": "con spazi", "name": "X" }"#).to_string(),
-        "Valore non valido per «id»: «con spazi». Atteso lettere, cifre, «-» o «_»."
+        "Invalid value for “id”: “con spazi”. Expected letters, digits, “-” or “_”."
     );
     let typography = r#"{ "id": "x", "name": "X", "typography": {
       "title": { "size": 20 }, "h1": { "size": 20 }, "h2": { "size": 18 }, "h3": { "size": 16 },
       "body": { "size": 13, "weight": "grassetto" }, "small": { "size": 11 }, "caption": { "size": 10 } } }"#;
     assert_eq!(
         err(typography).to_string(),
-        "Valore non valido per «typography.body.weight»: «grassetto». Atteso «regular», «bold» o un peso CSS (400, 700…)."
+        "Invalid value for “typography.body.weight”: “grassetto”. Expected “regular”, “bold” or a CSS weight (400, 700…)."
     );
     // Altri controlli di `DesignTokens.init(from:)` e `ColorToken`.
     assert_eq!(
         err(r##"{ "id": "x", "name": "X", "colors": { "ink": { "light": "#112233", "opacity": 2 } } }"##)
             .to_string(),
-        "Valore non valido per «colors.ink.opacity»: «2.0». Atteso un numero tra 0 e 1."
+        "Invalid value for “colors.ink.opacity”: “2.0”. Expected a number between 0 and 1."
     );
     assert_eq!(
         err(r#"{ "id": "x", "name": "X", "typography": { "h1": { "size": 120 } } }"#).to_string(),
-        "Valore non valido per «typography.h1.size»: «120.0». Atteso una dimensione tra 6 e 96 punti."
+        "Invalid value for “typography.h1.size”: “120.0”. Expected a size between 6 and 96 points."
     );
     assert_eq!(
         err(r#"{ "id": "x", "name": "X", "typography": { "caption": { "textStyle": "enorme" } } }"#)
             .to_string(),
-        "Valore non valido per «typography.caption.textStyle»: «enorme». Atteso uno stile di testo di sistema (es. «body»)."
+        "Invalid value for “typography.caption.textStyle”: “enorme”. Expected a system text style (e.g. “body”)."
     );
     assert_eq!(
         err(r##"{ "id": "x", "name": "X", "colors": { "ink": { "dark": "#112233" } } }"##),
@@ -126,20 +126,20 @@ fn temi_non_validi_con_i_messaggi_di_swift() {
     );
     assert_eq!(
         err(r#"{ "id": "x", "name": "X", "spacing": "4" }"#).to_string(),
-        "Valore non valido per «spacing»: «tipo errato». Atteso il tipo previsto dallo schema."
+        "Invalid value for “spacing”: “wrong type”. Expected the type the schema expects."
     );
     assert_eq!(
         err(r##"{ "id": "x", "name": "X", "colors": { "ink": "system:rosa" } }"##).to_string(),
-        "Valore non valido per «colors.ink»: «system:rosa». Atteso un colore «#RRGGBB» o «system:nome»."
+        "Invalid value for “colors.ink”: “system:rosa”. Expected a color “#RRGGBB” or “system:name”."
     );
     assert_eq!(
         err(r#"{ "id": 3, "name": "X" }"#).to_string(),
-        "Valore non valido per «id»: «tipo errato». Atteso il tipo previsto dallo schema."
+        "Invalid value for “id”: “wrong type”. Expected the type the schema expects."
     );
     // Il messaggio di Swift per `reservedID`.
     assert_eq!(
         ThemeError::ReservedId("teamsystem".into()).to_string(),
-        "L'id «teamsystem» appartiene a un tema incluso in Cortex: scegline un altro."
+        "The id “teamsystem” belongs to a theme included in Cortex: pick another one."
     );
 }
 
@@ -186,13 +186,13 @@ fn import_valido_si_installa_e_si_elenca_non_valido_no() {
     assert_eq!(e.kind(), "invalidData");
     assert_eq!(
         e.message(),
-        "Valore non valido per «colors.accent»: «rosso». Atteso un colore «#RRGGBB» o «system:nome»."
+        "Invalid value for “colors.accent”: “rosso”. Expected a color “#RRGGBB” or “system:name”."
     );
     let reserved = src.path().join("finto.json");
     std::fs::write(&reserved, r#"{ "id": "teamsystem", "name": "Finto" }"#).unwrap();
     assert_eq!(
         themes::import(&gate, &reserved).unwrap_err().message(),
-        "L'id «teamsystem» appartiene a un tema incluso in Cortex: scegline un altro."
+        "The id “teamsystem” belongs to a theme included in Cortex: pick another one."
     );
     let names: Vec<String> = std::fs::read_dir(d.path().join("Themes"))
         .unwrap()
@@ -205,7 +205,7 @@ fn import_valido_si_installa_e_si_elenca_non_valido_no() {
     let load = themes::load(d.path());
     assert_eq!(load.themes.len(), 4);
     assert_eq!(load.errors.len(), 1);
-    assert!(load.errors[0].starts_with("a-rotto.json: Il file non è un JSON valido"));
+    assert!(load.errors[0].starts_with("a-rotto.json: The file is not valid JSON"));
 }
 
 #[test]

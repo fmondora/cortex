@@ -51,7 +51,7 @@ pub struct PausedNotice {
 impl PausedNotice {
     pub fn text(&self) -> String {
         format!(
-            "Messo in pausa «{}» (fermo da {} min) · Riapri",
+            "Paused “{}” (idle for {} min) · Reopen",
             self.title, self.idle_minutes
         )
     }
@@ -100,12 +100,12 @@ pub enum TerminalStatus {
 impl TerminalStatus {
     pub fn label(&self) -> String {
         match self {
-            TerminalStatus::NotStarted => "terminato".into(),
-            TerminalStatus::Running => "in esecuzione".into(),
-            TerminalStatus::Waiting => "in attesa di te".into(),
-            TerminalStatus::Exited { code: Some(c) } => format!("terminato (codice {c})"),
-            TerminalStatus::Exited { code: None } => "terminato (segnale)".into(),
-            TerminalStatus::Failed { .. } => "non avviato".into(),
+            TerminalStatus::NotStarted => "ended".into(),
+            TerminalStatus::Running => "running".into(),
+            TerminalStatus::Waiting => "waiting for you".into(),
+            TerminalStatus::Exited { code: Some(c) } => format!("ended (code {c})"),
+            TerminalStatus::Exited { code: None } => "ended (signal)".into(),
+            TerminalStatus::Failed { .. } => "not started".into(),
         }
     }
 
@@ -283,22 +283,22 @@ pub struct TerminalStore {
 pub fn conflict_message(owner: &LockOwner) -> String {
     match owner.kind.as_str() {
         "chat" => format!(
-            "Un'altra chat sta scrivendo in questa cartella («{}»): avviare comunque?",
+            "Another chat is writing in this folder (“{}”): start anyway?",
             owner.title
         ),
         "sessione" => format!(
-            "La sessione «{}» ha un agente al lavoro in questa cartella: avviare comunque?",
+            "The session “{}” has an agent at work in this folder: start anyway?",
             owner.title
         ),
         _ => format!(
-            "Il terminale «{}» ha un agente al lavoro in questa cartella: avviare comunque?",
+            "The terminal “{}” has an agent at work in this folder: start anyway?",
             owner.title
         ),
     }
 }
 
 pub fn close_confirmation(running: bool) -> Option<&'static str> {
-    running.then_some("Il programma è ancora in esecuzione: chiuderlo?")
+    running.then_some("The program is still running: close it?")
 }
 
 fn notice_bytes(text: &str) -> Vec<u8> {
@@ -448,9 +448,9 @@ impl TerminalStore {
         if let Some(v) = version.filter(|v| *v > TERMINALS_VERSION) {
             let w = set_aside(format!("v{v}-{stamp}"), &|b| {
                 if b.is_empty() {
-                    "I terminali sono stati scritti da una versione più recente di Cortex: il file è stato lasciato com'è.".into()
+                    "The terminals were written by a newer version of Cortex: the file was left as it is.".into()
                 } else {
-                    format!("I terminali sono stati scritti da una versione più recente di Cortex: il file è stato messo da parte in {b}.")
+                    format!("The terminals were written by a newer version of Cortex: the file was set aside in {b}.")
                 }
             });
             return (vec![], Some(w));
@@ -460,11 +460,9 @@ impl TerminalStore {
             Err(_) => {
                 let w = set_aside(format!("corrotto-{stamp}"), &|b| {
                     if b.is_empty() {
-                        "Il file dei terminali non era leggibile: lasciato com'è.".into()
+                        "The terminals file was not readable: left as it is.".into()
                     } else {
-                        format!(
-                            "Il file dei terminali non era leggibile ed è stato rinominato in {b}."
-                        )
+                        format!("The terminals file was not readable and was renamed to {b}.")
                     }
                 });
                 (vec![], Some(w))
@@ -512,7 +510,7 @@ impl TerminalStore {
         let file = self.stored_file(project_id);
         let path = self.file_path(project_id);
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| CortexError::io("cartella terminals", &e))?;
+            std::fs::create_dir_all(dir).map_err(|e| CortexError::io("terminals folder", &e))?;
         }
         json_io::write_json_atomic_unescaped(&path, &file)
     }
@@ -618,7 +616,7 @@ impl TerminalStore {
         self.list(project)
             .into_iter()
             .find(|t| t.terminal.id == id)
-            .ok_or_else(|| CortexError::NotFound("Terminale non trovato.".into()))
+            .ok_or_else(|| CortexError::NotFound("Terminal not found.".into()))
     }
 
     /// Terminali con un processo vivo.
@@ -771,13 +769,13 @@ impl TerminalStore {
             return;
         }
         self.mutate(id, |r| r.workspace = ChatWorkspace::default());
-        let title = record.workspace.title.unwrap_or_else(|| "sessione".into());
+        let title = record.workspace.title.unwrap_or_else(|| "session".into());
         self.inner()
             .pending_notices
             .entry(id.into())
             .or_default()
             .push(format!(
-            "Il worktree «{title}» non esiste più: il terminale riparte nella cartella principale."
+            "The worktree “{title}” no longer exists: the terminal restarts in the main folder."
         ));
     }
 
@@ -816,13 +814,13 @@ impl TerminalStore {
         sink: Sink,
     ) -> CortexResult<()> {
         if self.record(id).is_none() {
-            return Err(CortexError::NotFound("Terminale non trovato.".into()));
+            return Err(CortexError::NotFound("Terminal not found.".into()));
         }
         {
             let mut inner = self.inner();
             if Self::status_in(&inner, id).is_live() || !inner.starting.insert(id.into()) {
                 return Err(CortexError::NotAvailable(
-                    "Il terminale è già in esecuzione.".into(),
+                    "The terminal is already running.".into(),
                 ));
             }
         }
@@ -830,14 +828,14 @@ impl TerminalStore {
         self.validate_workspace(id);
         let record = self
             .record(id)
-            .ok_or_else(|| CortexError::NotFound("Terminale non trovato.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Terminal not found.".into()))?;
         let path = Self::workspace_path(&record.workspace, &project.root_path);
         if !Path::new(&path).is_dir() {
             return Err(self.fail(
                 id,
                 record.program,
                 &path,
-                format!("La cartella di lavoro non esiste: {path}"),
+                format!("The working folder does not exist: {path}"),
             ));
         }
         // T10a: il tetto ai terminali agente vivi (prima di prendere qualunque cosa).
@@ -857,7 +855,7 @@ impl TerminalStore {
                 Ok(g) => owner = Some(g),
                 Err(o) => {
                     return Err(CortexError::SessionBusy(format!(
-                        "La sessione di Claude è già aperta in {}.",
+                        "The Claude session is already open in {}.",
                         o.description()
                     )))
                 }
@@ -920,7 +918,7 @@ impl TerminalStore {
                             turns = Some(t);
                         }
                     }
-                    Err(e) => eprintln!("cortex: file --settings del terminale non scritto: {e}"),
+                    Err(e) => eprintln!("cortex: terminal --settings file not written: {e}"),
                 }
             }
             if let Some(t) = theme {
@@ -1125,10 +1123,10 @@ impl TerminalStore {
                     (closing, project, reason, paused_minutes, program)
                 };
                 let message = match (reason, code) {
-                    (StopReason::Idle, _) => "In pausa: fermo da troppo tempo · Riapri".to_string(),
-                    (StopReason::Limit, _) => "In pausa: troppi agenti aperti · Riapri".to_string(),
-                    (_, Some(c)) => format!("Processo terminato (codice {c})"),
-                    (_, None) => "Processo terminato (segnale)".into(),
+                    (StopReason::Idle, _) => "Paused: idle for too long · Reopen".to_string(),
+                    (StopReason::Limit, _) => "Paused: too many agents open · Reopen".to_string(),
+                    (_, Some(c)) => format!("Process ended (code {c})"),
+                    (_, None) => "Process ended (signal)".into(),
                 };
                 sink(notice_bytes(&message));
                 let record = self.record(id);
@@ -1350,7 +1348,7 @@ impl TerminalStore {
                     .filter_map(|(tid, _)| self.record(tid).map(|r| format!("«{}»", r.title)))
                     .collect();
                 Err(CortexError::AgentLimit(format!(
-                    "Ci sono già {} agenti vivi su {max}, e lavorano tutti: {}. Ferma uno di loro, poi riprova.",
+                    "There are already {} live agents out of {max}, and all are working: {}. Stop one of them, then try again.",
                     live.len(),
                     names.join(", ")
                 )))
@@ -1536,9 +1534,7 @@ impl TerminalStore {
                 .runtimes
                 .get(id)
                 .filter(|r| matches!(r.state, RunState::Running))
-                .ok_or_else(|| {
-                    CortexError::NotAvailable("Il terminale non è in esecuzione.".into())
-                })?;
+                .ok_or_else(|| CortexError::NotAvailable("The terminal is not running.".into()))?;
             (rt.process.clone(), rt.program, rt.generation)
         };
         if let Some(rt) = self.inner().runtimes.get_mut(id) {
@@ -1624,7 +1620,7 @@ impl TerminalStore {
     /// all'uscita del processo.
     pub fn close(&self, id: &str) -> CortexResult<()> {
         if self.record(id).is_none() {
-            return Err(CortexError::NotFound("Terminale non trovato.".into()));
+            return Err(CortexError::NotFound("Terminal not found.".into()));
         }
         // Stato e `closing` sotto lo stesso lock dell'uscita: o la vede l'uscita, o è già uscito.
         let running = {

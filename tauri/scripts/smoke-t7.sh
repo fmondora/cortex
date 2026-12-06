@@ -121,9 +121,9 @@ for args, cwd in turns:
     if after(args, "--tools") != "Read,Glob,Grep": problems.append(f"tools={after(args, '--tools')}")
     if "Bash" not in (after(args, "--disallowedTools") or "").split(): problems.append("Bash non vietato")
     if after(args, "--permission-mode") != "default": problems.append("non in sola lettura")
-    if p.startswith("Leggi con l'AI"):
+    if p.startswith("Read with AI"):
         if os.path.realpath(cwd) != real: problems.append(f"lettura in {cwd}")
-    elif "Passo: plan" in p:
+    elif "Step: plan" in p:
         if os.path.realpath(cwd) == real or not os.path.isdir(cwd): problems.append(f"passo fuori dal worktree: {cwd}")
         if "Sei AIPlanner della Fonderia" not in (after(args, "--append-system-prompt") or ""): problems.append("system prompt dell'agente")
     else:

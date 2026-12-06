@@ -101,10 +101,10 @@ fn corrotto_backup_solo_se_scrivibile() {
     let before = snapshot(d.path());
     let (s, w) = load(d.path(), false);
     assert_eq!(s, AppSettings::default());
-    assert!(w.unwrap().contains("lasciato dov'è"));
+    assert!(w.unwrap().contains("left where it is"));
     assert_eq!(snapshot(d.path()), before);
 
     let (_, w) = load(d.path(), true);
-    assert!(w.unwrap().contains("spostato in tauri-settings.corrupt-"));
+    assert!(w.unwrap().contains("moved to tauri-settings.corrupt-"));
     assert!(!settings_path(d.path()).exists());
 }

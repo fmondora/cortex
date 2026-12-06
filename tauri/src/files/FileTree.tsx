@@ -249,8 +249,8 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
           {...common}
           open={isOpen(SMART)}
           icon={<NotebookText className={`${size} shrink-0 text-accent`} aria-hidden />}
-          label={<span className="font-medium">Note</span>}
-          trailing={<span className="shrink-0 text-[12px] text-muted tabular-nums">{compact ? notes.length : `tutti i .md · ${notes.length}`}</span>}
+          label={<span className="font-medium">Notes</span>}
+          trailing={<span className="shrink-0 text-[12px] text-muted tabular-nums">{compact ? notes.length : `all .md · ${notes.length}`}</span>}
         />
       )
     }
@@ -357,8 +357,8 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
               if (q) openRow(rows.find((r) => !r.dir))
             } else if (e.key === 'Escape' && filter) setFilter('')
           }}
-          aria-label="Filtra i file per nome"
-          placeholder={compact ? 'Filtra…' : 'Filtra per nome, titolo o tag…'}
+          aria-label="Filter files by name"
+          placeholder={compact ? 'Filter…' : 'Filter by name, title or tag…'}
           className={`min-w-0 flex-1 bg-transparent placeholder:text-muted/70 focus:outline-none ${compact ? 'text-[13.5px]' : 'text-[15px]'}`}
         />
         {filter && (
@@ -368,7 +368,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
               setFilter('')
               inputRef.current?.focus()
             }}
-            aria-label="Cancella il filtro"
+            aria-label="Clear the filter"
             className="grid size-6 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
           >
             <X className="size-3.5" aria-hidden />
@@ -398,7 +398,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
 
       {tree && (tree.truncated || tree.notesTruncated) && (
         <p className="mt-3 text-[12.5px] leading-5 text-muted">
-          {tree.truncated ? 'Troppi file: ne mostro solo una parte.' : 'Oltre 5.000 note: le altre non compaiono nell’albero.'}
+          {tree.truncated ? 'Too many files: only some are shown.' : 'Over 5,000 notes: the others do not appear in the tree.'}
         </p>
       )}
 
@@ -412,9 +412,9 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
             Leggo i file…
           </p>
         ) : nodes.length === 0 ? (
-          <p className="fade-in px-3 py-8 text-center text-[14px] text-muted">Ancora nessun file in {projectName}.</p>
+          <p className="fade-in px-3 py-8 text-center text-[14px] text-muted">No files in {projectName} yet.</p>
         ) : (
-          rows.length === 0 && <p className="fade-in px-3 py-8 text-center text-[14px] text-muted">Nessun file contiene «{filter.trim()}».</p>
+          rows.length === 0 && <p className="fade-in px-3 py-8 text-center text-[14px] text-muted">No file contains “{filter.trim()}”.</p>
         )}
         {renderLevel(undefined, 0)[0]}
       </div>

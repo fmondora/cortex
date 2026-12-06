@@ -74,9 +74,13 @@ impl SessionDiff {
         let added = files.iter().map(|f| f.added.unwrap_or(0)).sum();
         let removed = files.iter().map(|f| f.removed.unwrap_or(0)).sum();
         let text = if files.is_empty() {
-            "Nessuna modifica".into()
+            "No changes".into()
         } else {
-            format!("{} file · +{added} −{removed}", files.len())
+            let n = files.len();
+            format!(
+                "{n} {} · +{added} −{removed}",
+                if n == 1 { "file" } else { "files" }
+            )
         };
         SessionDiff {
             files,
@@ -353,7 +357,7 @@ mod tests {
         );
         assert_eq!(b[0].path, "x b/y.png");
         let d = SessionDiff::new(f);
-        assert_eq!(d.text, "2 file · +2 −1");
-        assert_eq!(SessionDiff::new(vec![]).text, "Nessuna modifica");
+        assert_eq!(d.text, "2 files · +2 −1");
+        assert_eq!(SessionDiff::new(vec![]).text, "No changes");
     }
 }

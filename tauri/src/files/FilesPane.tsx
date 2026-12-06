@@ -1,6 +1,6 @@
-// La scheda File del riquadro: l'albero (con briciole, ⌘P e «Nuova nota») o il file aperto. Il file
-// si apre anche accanto alla chat (`FileView embedded`). L'editor (CodeMirror) è in un pezzo a parte,
-// precaricato appena si vede un albero: aprire una nota non aspetta la rete del bundle.
+// The pane's Files tab: the tree (with breadcrumbs, ⌘P and «New note») or the open file. A file
+// also opens beside the chat (`FileView embedded`). The editor (CodeMirror) is a separate chunk,
+// preloaded as soon as a tree is visible: opening a note does not wait for the bundle.
 
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Columns2, FilePlus2, Maximize2, Pencil, X } from 'lucide-react'
@@ -12,6 +12,7 @@ import { templatesFor, todayLabel, type NoteTemplate } from '../themes/templates
 import { useThemeFor } from '../themes/ThemeProvider'
 import { Breadcrumb, FileTree } from './FileTree'
 import { baseName, dirName, fmtBytes, langOf } from './tree'
+import { L } from '../ui/labels'
 
 type EditorModule = typeof import('./NoteEditor')
 let editorModule: EditorModule | null = null
@@ -108,17 +109,17 @@ export function NewNoteMenu({ project, compact }: { project: Project; compact?: 
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={!writable || project.missing}
-        title={writable ? 'Nuova nota da template' : 'Sola lettura: niente note nuove'}
+        title={writable ? 'New note from a template' : 'Read-only: no new notes'}
         onClick={() => setOpen((o) => !o)}
         className={compact ? 'grid size-7 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg disabled:opacity-40' : btn}
       >
         <FilePlus2 className="size-3.5" aria-hidden />
-        {compact ? <span className="sr-only">Nuova nota</span> : 'Nuova nota'}
+        {compact ? <span className="sr-only">New note</span> : 'New note'}
       </button>
       {open && (
         <div role="menu" aria-label="Template" className="palette-enter absolute top-full right-0 z-30 mt-1.5 w-72 rounded-2xl border border-line bg-panel p-1.5 shadow-lg">
           {mine.map(item)}
-          {rest.length > 0 && <p className="px-3 pt-2 pb-1 text-[12.5px] text-muted">Altri temi</p>}
+          {rest.length > 0 && <p className="px-3 pt-2 pb-1 text-[12.5px] text-muted">Other themes</p>}
           {rest.map(item)}
         </div>
       )}
@@ -126,19 +127,19 @@ export function NewNoteMenu({ project, compact }: { project: Project; compact?: 
   )
 }
 
-/* ---------- Un file aperto ---------- */
+/* ---------- An open file ---------- */
 
 const MODES: { value: NoteMode; label: string }[] = [
   { value: 'live', label: 'Live' },
-  { value: 'source', label: 'Sorgente' },
-  { value: 'read', label: 'Lettura' },
+  { value: 'source', label: 'Source' },
+  { value: 'read', label: 'Read' },
 ]
 
 function ModeSwitch() {
   const mode = useFiles((s) => s.mode)
   const setMode = useFiles((s) => s.setMode)
   return (
-    <div role="radiogroup" aria-label="Vista della nota" className="flex rounded-full bg-hover p-0.5">
+    <div role="radiogroup" aria-label="Note view" className="flex rounded-full bg-hover p-0.5">
       {MODES.map((m) => (
         <button
           key={m.value}
@@ -158,7 +159,7 @@ function ModeSwitch() {
 function SaveState({ k }: { k: string }) {
   const d = useFiles((s) => s.docs[k])
   if (!d?.content?.note) return null
-  const label = d.saving ? 'Salvataggio…' : d.dirty ? 'Modificata' : 'Salvata'
+  const label = d.saving ? 'Saving…' : d.dirty ? 'Edited' : 'Saved'
   return (
     <span className="shrink-0 text-[12px] text-muted" data-testid="save-state" aria-live="polite">
       {label}
@@ -171,7 +172,7 @@ function RenameField({ path, onDone }: { path: string; onDone(name: string | nul
   return (
     <input
       autoFocus
-      aria-label="Nuovo nome"
+      aria-label="New name"
       value={v}
       onChange={(e) => setV(e.target.value)}
       onFocus={(e) => e.currentTarget.setSelectionRange(0, v.replace(/\.[^.]+$/, '').length)}
@@ -238,9 +239,9 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
       {note && <ModeSwitch />}
       <div className="flex shrink-0 items-center gap-0.5">
         {!embedded && (
-          <button type="button" className={btn} disabled={!writable || renaming} title="Rinomina" onClick={() => setRenaming(true)}>
+          <button type="button" className={btn} disabled={!writable || renaming} title={L.rename} onClick={() => setRenaming(true)}>
             <Pencil className="size-3.5" aria-hidden />
-            <span className="sr-only">Rinomina</span>
+            <span className="sr-only">{L.rename}</span>
           </button>
         )}
         {embedded ? (
@@ -248,22 +249,22 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
             <button
               type="button"
               className={btn}
-              title="Apri a tutta larghezza"
+              title="Open full width"
               onClick={() => {
                 files.closeSide(pid)
                 openInPane(pid, path)
               }}
             >
               <Maximize2 className="size-3.5" aria-hidden />
-              <span className="sr-only">Apri a tutta larghezza</span>
+              <span className="sr-only">Open full width</span>
             </button>
-            <button type="button" className={btn} onClick={() => files.closeSide(pid)} aria-label="Chiudi il file accanto alla chat">
-              <X className="size-3.5" aria-hidden /> Chiudi
+            <button type="button" className={btn} onClick={() => files.closeSide(pid)} aria-label="Close the file beside the chat">
+              <X className="size-3.5" aria-hidden /> {L.close}
             </button>
           </>
         ) : (
-          <button type="button" className={btn} title="Apri accanto alla chat" onClick={() => openBeside(pid, path)}>
-            <Columns2 className="size-3.5" aria-hidden /> Accanto alla chat
+          <button type="button" className={btn} title="Open beside the chat" onClick={() => openBeside(pid, path)}>
+            <Columns2 className="size-3.5" aria-hidden /> Beside the chat
           </button>
         )}
       </div>
@@ -277,13 +278,13 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
   else if (c.kind === 'tooLarge')
     body = (
       <p className="fade-in mx-auto mt-16 max-w-[460px] text-center text-[14px] leading-6 text-muted">
-        File troppo grande per l'anteprima ({fmtBytes(c.size)}). Aprilo con un'altra app.
+        File too large for the preview ({fmtBytes(c.size)}). Open it with another app.
       </p>
     )
   else if (c.kind === 'binary')
     body = (
       <p className="fade-in mx-auto mt-16 max-w-[460px] text-center text-[14px] leading-6 text-muted">
-        File binario ({fmtBytes(c.size)}): niente anteprima in questa versione.
+        Binary file ({fmtBytes(c.size)}): no preview in this version.
       </p>
     )
   else if (!editor) body = <div className="h-full" aria-busy="true" />
@@ -292,7 +293,7 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
     body = (
       <div className="flex h-full min-h-0 flex-col">
         <p className="flex flex-wrap items-center gap-x-2 px-5 pt-3 pb-1 text-[12.5px] text-muted">
-          <span className="rounded-full bg-hover px-2.5 py-0.5 text-[12px]">sola lettura</span>
+          <span className="rounded-full bg-hover px-2.5 py-0.5 text-[12px]">read-only</span>
           {langOf(path) && <span>{langOf(path)}</span>}
           <span>· {fmtBytes(c.size)}</span>
         </p>
@@ -310,29 +311,29 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
           actions={
             <>
               <button type="button" className={smallBtn} onClick={() => void files.reload(k)}>
-                Ricarica
+                Reload
               </button>
               <button type="button" className={smallBtn} onClick={() => void files.keepMine(k)}>
-                Mantieni la mia
+                Keep mine
               </button>
               <button type="button" className={smallBtn} onClick={() => void files.saveAsCopy(k)}>
-                Salva come copia
+                Save as a copy
               </button>
             </>
           }
         >
-          Il file è cambiato su disco mentre lo modificavi.
+          The file changed on disk while you were editing it.
         </Banner>
       )}
       {d?.missing && !d.conflict && (
         <Banner
           actions={
             <button type="button" className={smallBtn} disabled={!writable} onClick={() => void files.recreate(k)}>
-              Ricrea il file
+              Recreate the file
             </button>
           }
         >
-          Il file non c'è più sul disco. Il testo resta qui finché non chiudi.
+          The file is no longer on disk. The text stays here until you close it.
         </Banner>
       )}
       {(d?.saveError || actionError) && (
@@ -340,13 +341,13 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
           {d?.saveError ?? actionError}
         </p>
       )}
-      {note && !writable && <p className="mx-4 mt-2 text-[12.5px] text-muted">Sola lettura: puoi leggere la nota, non modificarla.</p>}
+      {note && !writable && <p className="mx-4 mt-2 text-[12.5px] text-muted">Read-only: you can read the note, not edit it.</p>}
       <div className="min-h-0 flex-1">{body}</div>
     </div>
   )
 }
 
-/* ---------- La scheda File ---------- */
+/* ---------- The Files tab ---------- */
 
 export function FilesPane({ project }: { project: Project }) {
   const pid = project.id
@@ -365,22 +366,22 @@ export function FilesPane({ project }: { project: Project }) {
           <Breadcrumb projectId={pid} projectName={project.name} path={browseDir} isFile={false} />
         </div>
         <button type="button" onClick={openQuickOpen} className={btn}>
-          Apri veloce <kbd className="rounded-md bg-hover px-1.5 py-px font-sans text-[11.5px]">⌘P</kbd>
+          {L.quickOpen} <kbd className="rounded-md bg-hover px-1.5 py-px font-sans text-[11.5px]">⌘P</kbd>
         </button>
         <NewNoteMenu project={project} />
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[760px] px-8 pt-8 pb-24">
-          {/* Il tab è già «File»: niente titolo che lo ripeta, la cartella è nelle briciole. */}
+          {/* The tab is already «Files»: no title repeating it, the folder is in the breadcrumbs. */}
           <div className="flex items-baseline justify-end gap-4">
             {tree && (
               <span className="text-[13px] text-muted tabular-nums" data-testid="files-count">
-                {tree.files} file · {tree.notes} note
+                {tree.files} {tree.files === 1 ? 'file' : 'files'} · {tree.notes} {tree.notes === 1 ? 'note' : 'notes'}
               </span>
             )}
           </div>
           <FileTree projectId={pid} projectName={project.name} onOpen={(p) => openInPane(pid, p)} />
-          <p className="mt-8 text-[12.5px] leading-6 text-muted/80">↑↓ per muoversi · → apre la cartella · ← la chiude · Invio apre il file · ⌘P apre veloce</p>
+          <p className="mt-8 text-[12.5px] leading-6 text-muted/80">↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open</p>
         </div>
       </div>
     </div>

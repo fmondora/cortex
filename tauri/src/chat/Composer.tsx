@@ -1,7 +1,7 @@
-// Il compositore: cresce col testo fino a ~40% dell'altezza, Invio invia, ⇧Invio va a capo,
-// durante la composizione IME Invio conferma la parola e non invia. Stop sempre attivo nel turno.
-// «@» a inizio parola apre i file del progetto (ricerca fuzzy di ⌘P): il file scelto entra nel
-// messaggio come percorso relativo tra backtick (l'app Swift non ha @file).
+// The composer: grows with the text up to ~40% of the height, Return sends, ⇧Return adds a line,
+// during IME composition Return confirms the word and does not send. Stop always active in a turn.
+// «@» at the start of a word opens the project files (⌘P fuzzy search): the chosen file enters the
+// message as a relative path between backticks (the Swift app has no @file).
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
 import { ArrowUp, AtSign, Square } from 'lucide-react'
@@ -29,9 +29,9 @@ function MentionMenu({ projectId, q, sel, setSel, resultsRef, onPick }: { projec
   return (
     <div className="palette-enter absolute bottom-full left-3 mb-2 w-[min(460px,calc(100%-1.5rem))] rounded-2xl border border-line bg-panel p-1.5 shadow-lg" data-testid="mention-menu">
       <p className="flex items-center gap-1.5 px-3 pt-1 pb-1.5 text-[12px] text-muted">
-        <AtSign className="size-3" aria-hidden /> Cita un file · Invio o Tab sceglie, Esc chiude
+        <AtSign className="size-3" aria-hidden /> Mention a file · Return or Tab picks, Esc closes
       </p>
-      <ul id="mention-list" role="listbox" aria-label="File da citare">
+      <ul id="mention-list" role="listbox" aria-label="Files to mention">
         {results.map((h, i) => (
           <li
             key={h.path}
@@ -152,11 +152,11 @@ export function Composer({
           ref={ref}
           rows={1}
           value={value}
-          aria-label="Messaggio"
+          aria-label="Message"
           aria-autocomplete={projectId ? 'list' : undefined}
           aria-controls={mention ? 'mention-list' : undefined}
           aria-activedescendant={mention && results.current[sel] ? `mention-${sel}` : undefined}
-          placeholder={disabled ? (disabledReason ?? 'Invio non disponibile') : projectId ? 'Scrivi a Claude… (@ cita un file)' : 'Scrivi a Claude…'}
+          placeholder={disabled ? (disabledReason ?? 'Sending not available') : projectId ? 'Write to Claude… (@ mentions a file)' : 'Write to Claude…'}
           disabled={disabled}
           onChange={(e) => {
             onChange(e.target.value)
@@ -178,8 +178,8 @@ export function Composer({
             type="button"
             onClick={() => canSend && onSend(value)}
             disabled={!canSend}
-            title="Invia (Invio)"
-            aria-label="Invia"
+            title="Send (Return)"
+            aria-label="Send"
             className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition-opacity hover:opacity-90 disabled:opacity-35"
           >
             <ArrowUp className="size-4" aria-hidden />

@@ -234,7 +234,7 @@ impl BotsService {
         let slug = self
             .store
             .slug_of(id)
-            .ok_or_else(|| CortexError::NotFound("Bot non trovato.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Bot not found.".into()))?;
         let c = self.store.get(id)?;
         Ok(self.view_of(slug, c, &self.hub.attentions.list()))
     }
@@ -367,9 +367,7 @@ impl BotsService {
         enabled: bool,
     ) -> CortexResult<BotView> {
         if !crate::chat::model::is_uuid(project_id) {
-            return Err(CortexError::InvalidData(
-                "Id di progetto non valido.".into(),
-            ));
+            return Err(CortexError::InvalidData("Invalid project id.".into()));
         }
         let pid = project_id.to_uppercase();
         self.store.modify(bot_id, |c| {
@@ -384,7 +382,7 @@ impl BotsService {
     pub fn run_now(&self, id: &str, prompt: Option<String>) -> CortexResult<RequestOutcome> {
         let prompt = prompt
             .filter(|p| !p.trim().is_empty())
-            .unwrap_or_else(|| "Fai un giro: guarda lo stato dei progetti abilitati e dimmi se c'è qualcosa che merita la mia attenzione.".into());
+            .unwrap_or_else(|| "Do a run: look at the state of the enabled projects and tell me if there is anything that deserves my attention.".into());
         self.runner.request(RunRequest {
             bot_id: id.to_uppercase(),
             trigger: Trigger::Manual,
@@ -428,7 +426,7 @@ impl BotsService {
             .lock()
             .ok()
             .and_then(|h| h.clone())
-            .ok_or_else(|| CortexError::NotAvailable("I bot non sono pronti.".into()))
+            .ok_or_else(|| CortexError::NotAvailable("The bots are not ready.".into()))
     }
 
     /// Prima di risolvere un'Attenzione dei bot: Approva/Rifiuta hanno un effetto. `Ok(true)` se
@@ -444,7 +442,7 @@ impl BotsService {
                 let bot = a
                     .bot_id
                     .clone()
-                    .ok_or_else(|| CortexError::NotFound("Bot non trovato.".into()))?;
+                    .ok_or_else(|| CortexError::NotFound("Bot not found.".into()))?;
                 let server = self.approval_server(&bot)?;
                 mcp::decide_proposal(&server, &a.source.id, approve)?;
                 Ok(true)

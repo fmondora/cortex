@@ -23,7 +23,7 @@ export function AgenticSide({ placeId, bot = false }: { placeId: string; bot?: b
   }
   const onMap = pane === 'agents' && (!page || page.type === 'map')
   const found = map ? map.instructions.length + map.agents.length + map.mcp.length + map.commands.length + map.skills.length + map.hooks.length + map.plugins.length + map.pipelines.length : 0
-  const summary = !map ? 'leggo la cartella…' : found === 0 ? 'nessun sistema agentico trovato' : `${map.agents.length} agenti · ${map.mcp.length} MCP · ${map.instructions.length} istruzioni`
+  const summary = !map ? 'reading the folder…' : found === 0 ? 'no agentic system found' : `${map.agents.length} ${map.agents.length === 1 ? 'agent' : 'agents'} · ${map.mcp.length} MCP · ${map.instructions.length} ${map.instructions.length === 1 ? 'instruction file' : 'instruction files'}`
   return (
     <div className="mb-4 text-[13px]">
       <button
@@ -55,7 +55,7 @@ export function AgenticSide({ placeId, bot = false }: { placeId: string; bot?: b
           {map.agents.length > 6 && (
             <li>
               <button type="button" onClick={() => open({ type: 'map' })} className={`${leaf} text-muted`}>
-                Tutti e {map.agents.length}…
+                All {map.agents.length}…
               </button>
             </li>
           )}

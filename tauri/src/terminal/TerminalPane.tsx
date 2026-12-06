@@ -1,6 +1,6 @@
-// La scheda Terminale del riquadro: i terminali del progetto (shell di login e agenti), uno a
-// schermo, con Riapri, Chiudi, ricerca e dimensione del carattere. Il processo parte solo quando la
-// vista conosce la sua griglia (spec bot §12.2); cambiare scheda non lo ferma mai.
+// The pane's Terminal tab: the project terminals (login shell and agents), one on screen, with
+// Reopen, Close, search and font size. The process starts only when the view knows its grid (bot
+// spec §12.2); switching tabs never stops it.
 
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
@@ -99,7 +99,7 @@ function SearchBar({ entry, onClose }: { entry: TermEntry; onClose(): void }) {
       <Search className="size-3.5 text-muted" aria-hidden />
       <input
         autoFocus
-        aria-label="Cerca nel terminale"
+        aria-label="Search in the terminal"
         aria-invalid={missing || undefined}
         value={q}
         onChange={(e) => {
@@ -111,9 +111,9 @@ function SearchBar({ entry, onClose }: { entry: TermEntry; onClose(): void }) {
           if (e.key === 'Escape') onClose()
         }}
         className="min-w-0 flex-1 bg-transparent outline-none"
-        placeholder="Cerca (Invio: successivo, ⇧Invio: precedente)"
+        placeholder="Search (Return: next, ⇧Return: previous)"
       />
-      <label className="flex shrink-0 items-center gap-1 text-muted" title="Solo le righe con un segno: i comandi e i messaggi che hai scritto tu">
+      <label className="flex shrink-0 items-center gap-1 text-muted" title="Only the lines with a mark: the commands and messages you wrote">
         <input
           type="checkbox"
           aria-label={L.onlyMine}
@@ -126,8 +126,8 @@ function SearchBar({ entry, onClose }: { entry: TermEntry; onClose(): void }) {
         />
         {L.onlyMine}
       </label>
-      {missing && <span className="shrink-0 text-muted">Nessuna riga tua</span>}
-      <button type="button" aria-label="Chiudi la ricerca" onClick={onClose} className="rounded p-0.5 hover:bg-hover">
+      {missing && <span className="shrink-0 text-muted">No lines of yours</span>}
+      <button type="button" aria-label="Close the search" onClick={onClose} className="rounded p-0.5 hover:bg-hover">
         <X className="size-3.5" aria-hidden />
       </button>
     </div>
@@ -279,19 +279,19 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
               {L.returnToChat}
             </button>
           )}
-          <button type="button" aria-label="Cerca" onClick={() => setSearching(true)} className="rounded p-1 hover:bg-hover">
+          <button type="button" aria-label="Search" onClick={() => setSearching(true)} className="rounded p-1 hover:bg-hover">
             <Search className="size-3.5" aria-hidden />
           </button>
           {(!live || !attached) && (
             <button type="button" disabled={reopening} onClick={() => reopen(false)} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 hover:bg-hover disabled:opacity-40">
               <RotateCcw className="size-3" aria-hidden />
-              Riapri
+              {L.reopen}
             </button>
           )}
           <ConfirmButton
             label={<X className="size-3.5" aria-hidden />}
-            question="Il programma è ancora in esecuzione: chiuderlo?"
-            confirmLabel="Chiudi"
+            question="The program is still running: close it?"
+            confirmLabel={L.close}
             needsConfirm={live}
             onConfirm={() => void useWork.getState().closeTerminal(pid, info.terminal.id)}
             className="rounded p-1 hover:bg-hover"
@@ -302,10 +302,10 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
         <div className="flex items-center gap-2 border-b border-line px-4 py-1.5 text-[12.5px]" role="alert">
           <span className="flex-1">{reopenConflict}</span>
           <button type="button" onClick={() => reopen(true)} className="rounded-full bg-fg px-3 py-0.5 text-bg">
-            Avvia comunque
+            Start anyway
           </button>
           <button type="button" onClick={() => setReopenConflict(null)} className="rounded-full border border-line px-3 py-0.5">
-            Annulla
+            {L.cancel}
           </button>
         </div>
       )}
@@ -315,7 +315,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
         </p>
       )}
       {info && live && !attached && (
-        <p className="border-b border-line px-4 py-1.5 text-[12.5px] text-muted">La vista è stata ricaricata: Riapri per ricollegarti (il processo riparte).</p>
+        <p className="border-b border-line px-4 py-1.5 text-[12.5px] text-muted">The view was reloaded: Reopen to reconnect (the process restarts).</p>
       )}
       {searching && entry && <SearchBar entry={entry} onClose={() => (setSearching(false), entry.term.focus())} />}
       {/* Contorno dal tema: spazi (`--spacing`) e raggi (`--radius-lg`); a sinistra lo spazio per le barrette dei segni. */}
@@ -343,15 +343,15 @@ function NewTerminalMenu({ project }: { project: Project }) {
         className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-40"
       >
         <Plus className="size-3.5" aria-hidden />
-        Nuovo terminale
+        {L.newTerminal}
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-[240px] rounded-xl border border-line bg-panel p-1.5 shadow-lg">
           {workspaces.length > 1 && (
-            <select aria-label="Cartella del terminale" value={ws} onChange={(e) => setWs(Number(e.target.value))} className="mb-1 w-full rounded-lg border border-line bg-bg px-2 py-1 text-[12.5px]">
+            <select aria-label="Terminal folder" value={ws} onChange={(e) => setWs(Number(e.target.value))} className="mb-1 w-full rounded-lg border border-line bg-bg px-2 py-1 text-[12.5px]">
               {workspaces.map((w, i) => (
                 <option key={w.sessionID ?? 'main'} value={i}>
-                  {w.sessionID ? `Sessione: ${w.title ?? w.path}` : 'Cartella del progetto'}
+                  {w.sessionID ? `Session: ${w.title ?? w.path}` : 'Project folder'}
                 </option>
               ))}
             </select>
@@ -376,7 +376,7 @@ function NewTerminalMenu({ project }: { project: Project }) {
   )
 }
 
-/** T10a: la cartella è occupata. Prima una nuova Sessione (Invio), poi «Parti comunque», poi Annulla. */
+/** T10a: the folder is busy. First a new Session (Return), then «Start anyway», then Cancel. */
 export function FolderBusy({ projectId, conflict }: { projectId: string; conflict: OpenConflict }) {
   const check = conflict.check
   const noGit = check?.repository === false
@@ -386,10 +386,10 @@ export function FolderBusy({ projectId, conflict }: { projectId: string; conflic
       <p>{conflict.message}</p>
       {!noGit && dirty > 0 && (
         <p className="mt-1 text-muted" data-testid="dirty-files">
-          {dirty === 1 ? '1 file modificato non è nella nuova Sessione' : `${dirty} file modificati non sono nella nuova Sessione`} (la Sessione nasce dall'ultimo commit).
+          {dirty === 1 ? '1 modified file is not in the new Session' : `${dirty} modified files are not in the new Session`} (the Session starts from the last commit).
         </p>
       )}
-      {noGit && <p className="mt-1 text-muted">Il progetto non è un repository git: niente Sessione, perché una Sessione è un worktree git.</p>}
+      {noGit && <p className="mt-1 text-muted">The project is not a git repository: no Session, because a Session is a git worktree.</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {!noGit && (
           <button type="button" autoFocus onClick={() => void useWork.getState().openInNewSession(projectId)} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
@@ -405,16 +405,16 @@ export function FolderBusy({ projectId, conflict }: { projectId: string; conflic
           {L.startAnyway}
         </button>
         <button type="button" onClick={() => useWork.getState().dismissConflict(projectId)} className="rounded-full px-3 py-0.5 text-muted hover:text-fg">
-          Annulla
+          {L.cancel}
         </button>
       </div>
-      <p className="mt-1 text-[11.5px] text-muted">Due agenti potranno modificare gli stessi file.</p>
+      <p className="mt-1 text-[11.5px] text-muted">Two agents will be able to edit the same files.</p>
     </div>
   )
 }
 
-/** T10a: tetto degli agenti vivi raggiunto e tutti al lavoro. Non si chiude niente da soli: qui
- *  l'elenco degli agenti vivi, ciascuno con Ferma. */
+/** T10a: the live-agent limit is reached and all are working. Nothing closes by itself: here the
+ *  list of live agents, each one with Stop. */
 export function AgentLimitBox({ projectId, message }: { projectId: string; message: string }) {
   useEffect(() => {
     void useAttention.getState().loadRunning()
@@ -423,12 +423,12 @@ export function AgentLimitBox({ projectId, message }: { projectId: string; messa
     <div role="alert" className="mx-3 mb-1.5 rounded-xl border border-line bg-bubble px-3 py-2 text-[12.5px]" data-testid="agent-limit">
       <p className="flex items-start gap-2">
         <span className="flex-1">{message}</span>
-        <button type="button" aria-label="Chiudi l'avviso" onClick={() => useWork.setState({ errors: { ...useWork.getState().errors, [`agentLimit:${projectId}`]: null } })} className="rounded p-0.5 hover:bg-hover">
+        <button type="button" aria-label={L.closeNotice} onClick={() => useWork.setState({ errors: { ...useWork.getState().errors, [`agentLimit:${projectId}`]: null } })} className="rounded p-0.5 hover:bg-hover">
           <X className="size-3.5" aria-hidden />
         </button>
       </p>
       <div className="mt-2">
-        <RunningList filter={(r) => r.kind === 'terminal'} emptyText="Nessun agente vivo adesso: riprova." />
+        <RunningList filter={(r) => r.kind === 'terminal'} emptyText="No live agents right now: try again." />
       </div>
     </div>
   )
@@ -463,7 +463,7 @@ export function TerminalPane({ project }: { project: Project }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-1 overflow-x-auto px-3 pt-1 pb-1.5" role="tablist" aria-label="Terminali">
+      <div className="flex items-center gap-1 overflow-x-auto px-3 pt-1 pb-1.5" role="tablist" aria-label={L.terminals}>
         {terminals.map((t) => (
           <button
             key={t.terminal.id}
@@ -496,9 +496,9 @@ export function TerminalPane({ project }: { project: Project }) {
             }}
             className="rounded-full border border-line px-3 py-0.5 hover:bg-hover"
           >
-            Riapri
+            {L.reopen}
           </button>
-          <button type="button" aria-label="Chiudi l'avviso" onClick={() => useWork.getState().dismissPaused(pid)} className="rounded p-0.5 hover:bg-hover">
+          <button type="button" aria-label={L.closeNotice} onClick={() => useWork.getState().dismissPaused(pid)} className="rounded p-0.5 hover:bg-hover">
             <X className="size-3.5" aria-hidden />
           </button>
         </div>
@@ -511,8 +511,8 @@ export function TerminalPane({ project }: { project: Project }) {
         <TerminalView key={info.terminal.id} project={project} info={info} />
       ) : (
         <div className="mx-auto flex w-full max-w-[var(--read)] flex-1 flex-col justify-center px-10">
-          <h2 className="text-[22px] font-semibold tracking-tight">Nessun terminale aperto</h2>
-          <p className="mt-2 text-[14.5px] leading-6 text-muted">La shell di login nella cartella del progetto, o un agente interattivo. ⇧Invio va a capo senza inviare.</p>
+          <h2 className="text-[22px] font-semibold tracking-tight">No terminals open</h2>
+          <p className="mt-2 text-[14.5px] leading-6 text-muted">The login shell in the project folder, or an interactive agent. ⇧Return adds a line without sending.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {(['shell', 'claude'] as TerminalProgram[]).map((p) => (
               <button

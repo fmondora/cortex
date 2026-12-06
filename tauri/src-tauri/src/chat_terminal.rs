@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-pub const TURN_RUNNING: &str = "Turno in corso: aspetta che finisca o Ferma.";
+pub const TURN_RUNNING: &str = "A turn is running: wait for it to finish or Stop it.";
 
 pub struct ChatTerminals {
     chats: Arc<ChatStore>,
@@ -50,7 +50,7 @@ impl ChatTerminals {
     fn terminals(&self) -> CortexResult<Arc<TerminalStore>> {
         self.terminals
             .upgrade()
-            .ok_or_else(|| CortexError::NotAvailable("Terminali non disponibili.".into()))
+            .ok_or_else(|| CortexError::NotAvailable("Terminals not available.".into()))
     }
 
     pub fn compat(&self) -> Compat {
@@ -99,7 +99,7 @@ impl ChatTerminals {
         }
         if c.workspace_lost {
             return Err(CortexError::Conflict(
-                "Il worktree di questa chat non esiste più: passa alla cartella principale o scegli un altro worktree.".into(),
+                "This chat's worktree no longer exists: switch to the main folder or pick another worktree.".into(),
             ));
         }
         // Già aperta: si torna a quel terminale.
@@ -113,13 +113,13 @@ impl ChatTerminals {
         // una chat già iniziata non si apre nel terminale (lo dice, invece di perdere il filo).
         if started && !self.compat.resume_from_print {
             return Err(CortexError::NotAvailable(
-                "Questa versione di Claude Code non riprende nel terminale una chat già iniziata: continua qui, o apri una chat nuova nel terminale.".into(),
+                "This version of Claude Code cannot resume a chat already started in the terminal: continue here, or open a new chat in the terminal.".into(),
             ));
         }
         if let Some(o) = self.owners.owner(&sid) {
             return Err(CortexError::SessionBusy(match o.kind.as_str() {
                 "chat" => TURN_RUNNING.into(),
-                _ => format!("La sessione di Claude è già aperta in {}.", o.description()),
+                _ => format!("The Claude session is already open in {}.", o.description()),
             }));
         }
         match self.linked(&project.id, &c.id)? {
@@ -161,7 +161,7 @@ impl ChatTerminals {
         }
         if self.chats.live_terminal(chat_id).is_some() {
             return Err(CortexError::NotAvailable(
-                "Il terminale non si è chiuso: riprova o chiudilo dal suo tab.".into(),
+                "The terminal did not close: try again or close it from its tab.".into(),
             ));
         }
         Ok(())

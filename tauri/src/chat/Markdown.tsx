@@ -14,7 +14,7 @@ function Code({ text }: { text: string }) {
     return (
       <button
         type="button"
-        title={`Apri ${path} accanto alla chat`}
+        title={`Open ${path} beside the chat`}
         onClick={() => links.open(path)}
         className="rounded bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] px-1 py-px font-mono text-[0.9em] text-accent transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]"
       >

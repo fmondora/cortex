@@ -102,7 +102,7 @@ pub fn parse(content: &str) -> (Frontmatter, String) {
         .map(|(i, _)| i)
     else {
         fm.warnings
-            .push("Il frontmatter non è chiuso da «---»: letto come testo.".into());
+            .push("The frontmatter is not closed by “---”: read as text.".into());
         return (fm, text);
     };
     let body = lines[end + 1..].join("\n");
@@ -116,7 +116,7 @@ pub fn parse(content: &str) -> (Frontmatter, String) {
         }
         if line.starts_with([' ', '\t']) || trimmed.starts_with("- ") {
             fm.warnings.push(format!(
-                "Riga {} del frontmatter non letta: «{}».",
+                "Frontmatter line {} not read: “{}”.",
                 i + 1,
                 short(trimmed)
             ));
@@ -125,7 +125,7 @@ pub fn parse(content: &str) -> (Frontmatter, String) {
         }
         let Some((k, v)) = line.split_once(':') else {
             fm.warnings.push(format!(
-                "Riga {} del frontmatter non letta: «{}».",
+                "Frontmatter line {} not read: “{}”.",
                 i + 1,
                 short(trimmed)
             ));
@@ -135,7 +135,7 @@ pub fn parse(content: &str) -> (Frontmatter, String) {
         let key = k.trim();
         if !is_key(key) {
             fm.warnings.push(format!(
-                "Riga {} del frontmatter non letta: «{}».",
+                "Frontmatter line {} not read: “{}”.",
                 i + 1,
                 short(trimmed)
             ));

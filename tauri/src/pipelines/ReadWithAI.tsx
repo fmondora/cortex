@@ -1,7 +1,7 @@
-// «Leggi con l'AI» (T7): parte dalla mappa di T6. Un turno di agente in sola lettura legge le
-// istruzioni e gli agenti della cartella e propone una pipeline; la proposta passa dalla
-// validazione di Rust (anche dopo ogni modifica a mano) prima che si possa accettare.
-// Accetta salva in .cortex/pipelines/<id>/; Scarta e Modifica restano in memoria.
+// «Read with AI» (T7): starts from the T6 map. A read-only agent turn reads the folder's
+// instructions and agents and proposes a pipeline; the proposal goes through Rust validation
+// (also after every manual edit) before it can be accepted.
+// Accept saves in .cortex/pipelines/<id>/; Discard and Edit stay in memory.
 
 import { useEffect, useState } from 'react'
 import { Check, CircleAlert, Pencil, Plus, ScrollText, Trash2, WandSparkles, X } from 'lucide-react'
@@ -29,7 +29,7 @@ export function ReadWithAI({ place }: { place: Project }) {
   const [allInv, setAllInv] = useState(false)
   const [add, setAdd] = useState('')
 
-  // Si legge all'apertura (e con «Rileggi»), non a ogni render.
+  // Read on open (and with «Read again»), not on every render.
   useEffect(() => {
     if (api && !usePipelines.getState().reads[pid]) void usePipelines.getState().read(pid)
   }, [api, pid])
@@ -62,18 +62,18 @@ export function ReadWithAI({ place }: { place: Project }) {
           <div className="min-w-0 flex-1">
             <h1 className="text-[26px] font-semibold tracking-tight">{T.readWithAITitle(place.name)}</h1>
             <p className="mt-1 max-w-[760px] text-[15px] leading-7 text-muted">
-              Un turno di agente in sola lettura (Read, Glob, Grep) legge le istruzioni e gli agenti di questa cartella, fa l'inventario e propone come potrebbero cooperare. Niente viene scritto finché non
-              accetti; gli id che ci sono restano quelli.
+              A read-only agent turn (Read, Glob, Grep) reads the instructions and agents of this folder, takes stock and proposes how they could cooperate. Nothing is written until you
+              accept; the existing ids stay the same.
             </p>
           </div>
           <button type="button" disabled={reading} onClick={() => void st.read(pid)} className={pill}>
-            Rileggi
+            Read again
           </button>
         </div>
 
-        <Block title={reading ? (r?.status === 'asking' ? `Letti ${r.files.length} file · l'agente propone…` : `Sto leggendo… ${r?.files.length ?? 0}/${r?.total ?? '…'}`) : `Letti ${r?.files.length ?? 0} file`}>
+        <Block title={reading ? (r?.status === 'asking' ? `Read ${r.files.length} files · the agent is proposing…` : `Reading… ${r?.files.length ?? 0}/${r?.total ?? '…'}`) : `Read ${r?.files.length ?? 0} files`}>
           {r && r.files.length === 0 && !reading ? (
-            <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">Niente da leggere: in questa cartella non ci sono istruzioni né agenti.</p>
+            <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">Nothing to read: this folder has no instructions and no agents.</p>
           ) : (
             <pre data-testid="read-files" className="max-h-[180px] overflow-y-auto rounded-2xl bg-hover px-4 py-3 font-mono text-[12px] leading-6 text-muted">
               {(r?.files ?? []).map((f, i) => (
@@ -94,9 +94,9 @@ export function ReadWithAI({ place }: { place: Project }) {
 
         {r?.status === 'done' && r.proposal && (
           <div className="view-enter">
-            <Block title={`Inventario · ${r.proposal.inventory.length}`} hint="Dalla mappa del sistema agentico: chi c'è, cosa fa, con quali strumenti.">
+            <Block title={`Inventory · ${r.proposal.inventory.length}`} hint="From the agentic system map: who is there, what they do, with which tools.">
               {r.proposal.inventory.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">Inventario vuoto.</p>
+                <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">Empty inventory.</p>
               ) : (
                 <>
                   <ul data-testid="inventory" className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
@@ -123,7 +123,7 @@ export function ReadWithAI({ place }: { place: Project }) {
                   </ul>
                   {r.proposal.inventory.length > 6 && (
                     <button type="button" onClick={() => setAllInv((v) => !v)} className={`${pill} mt-2`}>
-                      {allInv ? 'Meno' : `Tutti e ${r.proposal.inventory.length}`}
+                      {allInv ? 'Fewer' : `All ${r.proposal.inventory.length}`}
                     </button>
                   )}
                 </>
@@ -131,52 +131,52 @@ export function ReadWithAI({ place }: { place: Project }) {
             </Block>
 
             {!draft ? (
-              <Block title="Pipeline proposta">
+              <Block title="Proposed pipeline">
                 <div className="rounded-3xl border border-dashed border-line p-5">
-                  <p className="text-[15px] font-medium">{r.proposal.pipeline ? 'Proposta scartata' : 'Nessuna proposta'}</p>
-                  <p className="mt-1 max-w-[640px] text-[14px] leading-6 text-muted">{r.proposal.note || (r.proposal.issues[0]?.message ?? 'Niente da proporre.')}</p>
+                  <p className="text-[15px] font-medium">{r.proposal.pipeline ? 'Proposal discarded' : 'No proposal'}</p>
+                  <p className="mt-1 max-w-[640px] text-[14px] leading-6 text-muted">{r.proposal.note || (r.proposal.issues[0]?.message ?? 'Nothing to propose.')}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {r.proposal.pipeline && (
                       <button type="button" onClick={() => void st.setDraft(pid, r.proposal!.pipeline)} className={pill}>
-                        Riprendi la proposta
+                        Bring back the proposal
                       </button>
                     )}
                     <button type="button" onClick={() => useAgentic.getState().go(pid, { type: 'map' })} className={pill}>
-                      Torna alla mappa
+                      Back to the map
                     </button>
                   </div>
                 </div>
               </Block>
             ) : (
               <Block
-                title="Pipeline proposta"
+                title="Proposed pipeline"
                 action={
                   r.accepted === draft.id ? (
                     <button type="button" onClick={() => useAgentic.getState().go(pid, { type: 'pipeline', id: draft.id })} className={pillSolid}>
-                      Già accettata · Apri
+                      Already accepted · Open
                     </button>
                   ) : (
                     <span className="flex items-center gap-1.5">
                       <button type="button" onClick={() => st.discard(pid)} className={`${pill} hover:!bg-[var(--del-bg)] hover:!text-[var(--del-fg)]`}>
-                        <X className="size-3.5" aria-hidden /> Scarta
+                        <X className="size-3.5" aria-hidden /> Discard
                       </button>
                       <button type="button" onClick={() => setEditing((v) => !v)} aria-pressed={editing} className={`${pill} ${editing ? '!bg-active !text-fg' : ''}`}>
-                        <Pencil className="size-3.5" aria-hidden /> {editing ? 'Fatto' : 'Modifica'}
+                        <Pencil className="size-3.5" aria-hidden /> {editing ? 'Done' : 'Edit'}
                       </button>
                       <ConfirmButton
                         label={
                           <>
-                            <Check className="size-3.5" aria-hidden /> Accetta
+                            <Check className="size-3.5" aria-hidden /> Accept
                           </>
                         }
                         question={
                           commands.length > 0
-                            ? `Accetti una pipeline che eseguirà ${commands.length === 1 ? 'un comando' : 'comandi'}: ${commands.join(' · ')}?`
+                            ? `Accept a pipeline that will run ${commands.length === 1 ? 'a command' : 'commands'}: ${commands.join(' · ')}?`
                             : r.proposal.updates
-                              ? `Sostituisce la pipeline «${r.proposal.updates}». Accetti?`
-                              : 'Accetti?'
+                              ? `Replaces the pipeline “${r.proposal.updates}”. Accept?`
+                              : 'Accept?'
                         }
-                        confirmLabel="Accetta"
+                        confirmLabel="Accept"
                         needsConfirm={commands.length > 0 || !!r.proposal.updates}
                         disabled={!valid || r.saving}
                         onConfirm={() => void accept()}
@@ -192,7 +192,7 @@ export function ReadWithAI({ place }: { place: Project }) {
                     <input
                       value={draft.name}
                       onChange={(e) => void st.setDraft(pid, { ...draft, name: e.target.value })}
-                      aria-label="Nome della pipeline"
+                      aria-label="Pipeline name"
                       className="w-full max-w-[560px] rounded-xl border border-line bg-panel px-3 py-1.5 text-[18px] font-semibold tracking-tight outline-none focus-visible:border-[var(--ring)]"
                     />
                   ) : (
@@ -200,8 +200,8 @@ export function ReadWithAI({ place }: { place: Project }) {
                   )}
                   {draft.goal && <p className="mt-0.5 text-[14px] text-muted">{draft.goal}</p>}
                   <p className={`${mono} mt-0.5 text-[11px]`}>
-                    .cortex/pipelines/{draft.id}/pipeline.json{r.proposal.updates ? ' · aggiorna quella che c\'è' : ' · nuova'} · {draft.nodes.filter((n) => n.kind === 'step').length} passi ·{' '}
-                    {draft.nodes.filter((n) => n.kind === 'gate').length} cancelli · {draft.edges.filter((e) => e.kind === 'challenge').length} sfide
+                    .cortex/pipelines/{draft.id}/pipeline.json{r.proposal.updates ? ' · updates the existing one' : ' · new'} · {draft.nodes.filter((n) => n.kind === 'step').length} steps ·{' '}
+                    {draft.nodes.filter((n) => n.kind === 'gate').length} gates · {draft.edges.filter((e) => e.kind === 'challenge').length} challenges
                   </p>
                   <div className="mt-3">
                     <Board
@@ -213,7 +213,7 @@ export function ReadWithAI({ place }: { place: Project }) {
                   </div>
                   {r.issues.length > 0 ? (
                     <div role="alert" data-testid="proposal-issues" className="mt-3 rounded-2xl border border-[var(--del-fg)] bg-[var(--del-bg)] px-3 py-2 text-[13px] text-[var(--del-fg)]">
-                      <p className="font-medium">Non si può accettare finché non è valida:</p>
+                      <p className="font-medium">It cannot be accepted until it is valid:</p>
                       <ul className="mt-1 list-disc pl-5">
                         {r.issues.map((i, n) => (
                           <li key={n}>
@@ -225,7 +225,7 @@ export function ReadWithAI({ place }: { place: Project }) {
                     </div>
                   ) : (
                     <p className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] text-[var(--add-fg)]">
-                      <Check className="size-3.5" aria-hidden /> Validata da Cortex: grafo senza giri, cancelli con proprietario, agenti che esistono.
+                      <Check className="size-3.5" aria-hidden /> Validated by Cortex: graph without cycles, gates with an owner, agents that exist.
                     </p>
                   )}
                   {r.error && (
@@ -234,13 +234,13 @@ export function ReadWithAI({ place }: { place: Project }) {
                     </p>
                   )}
                   {r.proposal.renamed.length > 0 && (
-                    <p className={`mt-2 ${mono}`} title="Gli id proposti dall'AI sono stati riportati a quelli che esistono già.">
-                      id tenuti: {r.proposal.renamed.map(([a, b]) => `${a} → ${b}`).join(' · ')}
+                    <p className={`mt-2 ${mono}`} title="The ids proposed by the AI were mapped back to the existing ones.">
+                      ids kept: {r.proposal.renamed.map(([a, b]) => `${a} → ${b}`).join(' · ')}
                     </p>
                   )}
                   {editing && (
                     <div className="fade-in mt-3 rounded-2xl border border-line bg-panel p-3">
-                      <p className="text-[12.5px] text-muted">Togli un passo (le consegne si ricuciono) o aggiungine uno in coda. Solo in memoria: ogni modifica passa di nuovo dalla validazione.</p>
+                      <p className="text-[12.5px] text-muted">Remove a step (the handoffs are stitched back) or add one at the end. In memory only: every edit goes through validation again.</p>
                       <ul className="mt-2 flex flex-wrap gap-1.5">
                         {orderOf(draft).map((n) => (
                           <li key={n.id} className="inline-flex items-center gap-1 rounded-full border border-line py-0.5 pr-1 pl-2.5 text-[12.5px]">
@@ -249,7 +249,7 @@ export function ReadWithAI({ place }: { place: Project }) {
                               type="button"
                               disabled={draft.nodes.length <= 1}
                               onClick={() => void st.setDraft(pid, withoutNode(draft, n.id))}
-                              aria-label={`Togli ${nodeName(n, bots)}`}
+                              aria-label={`Remove ${nodeName(n, bots)}`}
                               className="grid size-5 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-[var(--del-bg)] hover:text-[var(--del-fg)] disabled:opacity-30"
                             >
                               <Trash2 className="size-3" aria-hidden />
@@ -258,8 +258,8 @@ export function ReadWithAI({ place }: { place: Project }) {
                         ))}
                       </ul>
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                        <select value={add} onChange={(e) => setAdd(e.target.value)} aria-label="Agente da aggiungere" className="rounded-full border border-line bg-bg px-3 py-1 text-[13px]">
-                          <option value="">Aggiungi un passo…</option>
+                        <select value={add} onChange={(e) => setAdd(e.target.value)} aria-label="Agent to add" className="rounded-full border border-line bg-bg px-3 py-1 text-[13px]">
+                          <option value="">Add a step…</option>
                           {addable.map((a) => (
                             <option key={a.id} value={a.id}>
                               {a.name}
@@ -276,11 +276,11 @@ export function ReadWithAI({ place }: { place: Project }) {
                           }}
                           className={pill}
                         >
-                          <Plus className="size-3.5" aria-hidden /> Aggiungi in coda
+                          <Plus className="size-3.5" aria-hidden /> Add at the end
                         </button>
                         <span className="flex-1" />
                         <button type="button" onClick={() => void st.setDraft(pid, r.proposal!.pipeline)} className={pill}>
-                          Ripristina la proposta
+                          Restore the proposal
                         </button>
                       </div>
                     </div>
@@ -290,7 +290,7 @@ export function ReadWithAI({ place }: { place: Project }) {
             )}
 
             {r.proposal.weaknesses.length > 0 && (
-              <Block title={`Debolezze trovate · ${r.proposal.weaknesses.length}`}>
+              <Block title={`Weaknesses found · ${r.proposal.weaknesses.length}`}>
                 <ul data-testid="weaknesses" className="space-y-1.5 rounded-3xl border border-line bg-panel p-4">
                   {r.proposal.weaknesses.map((w, i) => (
                     <li key={i} className="flex items-start gap-2 text-[13.5px] leading-6">
@@ -303,7 +303,7 @@ export function ReadWithAI({ place }: { place: Project }) {
             )}
 
             <p className="mt-6 flex items-center gap-1.5 text-[12.5px] text-muted">
-              <ScrollText className="size-3.5" aria-hidden /> Letto da {map ? 'mappa del sistema agentico' : 'cartella'} · un turno di Claude Code in sola lettura, nella cartella del progetto.
+              <ScrollText className="size-3.5" aria-hidden /> Read from {map ? 'the agentic system map' : 'the folder'} · a read-only Claude Code turn, in the project folder.
             </p>
           </div>
         )}

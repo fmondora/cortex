@@ -23,18 +23,17 @@ pub struct WriteGate {
 pub fn readonly_message(reason: Option<&ReadonlyReason>) -> String {
     match reason {
         Some(ReadonlyReason::RealDataProtected) => {
-            "Sola lettura: i dati reali sono protetti finché non fai il passaggio (Impostazioni › Dati).".into()
+            "Read-only: the real data is protected until you do the switch-over (Settings › Data)."
+                .into()
         }
         Some(ReadonlyReason::OtherInstance { app, pid }) => {
-            format!(
-                "Sola lettura: un'altra istanza di Cortex ({app}, pid {pid}) usa questa cartella."
-            )
+            format!("Read-only: another Cortex instance ({app}, pid {pid}) is using this folder.")
         }
         Some(ReadonlyReason::SwiftAppRunning) => {
-            "Sola lettura: l'app Cortex Swift è aperta su questi dati.".into()
+            "Read-only: the Cortex Swift app is open on this data.".into()
         }
         Some(ReadonlyReason::NotWritable) | None => {
-            "Sola lettura: la cartella dei dati non è scrivibile.".into()
+            "Read-only: the data folder is not writable.".into()
         }
     }
 }

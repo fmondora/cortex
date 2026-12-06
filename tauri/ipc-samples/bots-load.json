@@ -89,7 +89,7 @@
     }
   ],
   "warnings": [
-    "Un bot.json illeggibile è stato messo da parte (rotto/bot.corrupt-1.json)."
+    "An unreadable bot.json was set aside (rotto/bot.corrupt-1.json)."
   ],
   "paused": false
 }

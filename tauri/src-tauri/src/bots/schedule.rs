@@ -29,9 +29,9 @@ fn field(text: &str, min: u32, max: u32, name: &str) -> Result<(BTreeSet<u32>, b
             Some((r, s)) => {
                 let s: u32 = s
                     .parse()
-                    .map_err(|_| format!("passo non valido nel campo {name}"))?;
+                    .map_err(|_| format!("invalid step in the {name} field"))?;
                 if s == 0 {
-                    return Err(format!("passo zero nel campo {name}"));
+                    return Err(format!("zero step in the {name} field"));
                 }
                 (r, s)
             }
@@ -42,19 +42,19 @@ fn field(text: &str, min: u32, max: u32, name: &str) -> Result<(BTreeSet<u32>, b
         } else if let Some((a, b)) = range.split_once('-') {
             let a: u32 = a
                 .parse()
-                .map_err(|_| format!("valore non valido nel campo {name}"))?;
+                .map_err(|_| format!("invalid value in the {name} field"))?;
             let b: u32 = b
                 .parse()
-                .map_err(|_| format!("valore non valido nel campo {name}"))?;
+                .map_err(|_| format!("invalid value in the {name} field"))?;
             (a, b)
         } else {
             let a: u32 = range
                 .parse()
-                .map_err(|_| format!("valore non valido nel campo {name}"))?;
+                .map_err(|_| format!("invalid value in the {name} field"))?;
             (a, if part.contains('/') { max } else { a })
         };
         if a < min || b > max || a > b {
-            return Err(format!("{name}: valori fuori da {min}–{max}"));
+            return Err(format!("{name}: values outside {min}–{max}"));
         }
         let mut v = a;
         while v <= b {
@@ -69,13 +69,13 @@ impl Cron {
     pub fn parse(expr: &str) -> Result<Cron, String> {
         let parts: Vec<&str> = expr.split_whitespace().collect();
         if parts.len() != 5 {
-            return Err("servono 5 campi: minuto ora giorno mese giorno-della-settimana".into());
+            return Err("5 fields are needed: minute hour day month day-of-week".into());
         }
-        let (minutes, _) = field(parts[0], 0, 59, "minuto")?;
-        let (hours, _) = field(parts[1], 0, 23, "ora")?;
-        let (days, any_day) = field(parts[2], 1, 31, "giorno")?;
-        let (months, _) = field(parts[3], 1, 12, "mese")?;
-        let (mut weekdays, any_weekday) = field(parts[4], 0, 7, "giorno della settimana")?;
+        let (minutes, _) = field(parts[0], 0, 59, "minute")?;
+        let (hours, _) = field(parts[1], 0, 23, "hour")?;
+        let (days, any_day) = field(parts[2], 1, 31, "day")?;
+        let (months, _) = field(parts[3], 1, 12, "month")?;
+        let (mut weekdays, any_weekday) = field(parts[4], 0, 7, "day of week")?;
         if weekdays.remove(&7) {
             weekdays.insert(0);
         }

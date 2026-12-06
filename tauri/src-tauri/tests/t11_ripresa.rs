@@ -136,7 +136,7 @@ fn file_illeggibile_va_in_backup_e_si_riparte_dai_predefiniti() {
     std::fs::write(data.join(STATE_FILE), b"{ questo non e' json").unwrap();
     let s = store(data, Duration::from_millis(50));
     assert_eq!(s.snapshot(), AppStateFile::default());
-    assert!(s.warning().unwrap().contains("illeggibile"));
+    assert!(s.warning().unwrap().contains("unreadable"));
     assert!(!data.join(STATE_FILE).exists(), "spostato, non lasciato lì");
     let backups: Vec<String> = std::fs::read_dir(data)
         .unwrap()

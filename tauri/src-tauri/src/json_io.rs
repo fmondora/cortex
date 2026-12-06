@@ -125,13 +125,13 @@ pub fn to_swift_json_unescaped<T: Serialize>(value: &T) -> CortexResult<Vec<u8>>
 
 fn to_swift_json_with<T: Serialize>(value: &T, escape_slashes: bool) -> CortexResult<Vec<u8>> {
     let sorted = serde_json::to_value(value)
-        .map_err(|e| CortexError::InvalidData(format!("serializzazione non riuscita: {e}")))?;
+        .map_err(|e| CortexError::InvalidData(format!("serialization failed: {e}")))?;
     let mut out = Vec::new();
     let mut ser =
         serde_json::Serializer::with_formatter(&mut out, SwiftFormatter::new(escape_slashes));
     sorted
         .serialize(&mut ser)
-        .map_err(|e| CortexError::InvalidData(format!("serializzazione non riuscita: {e}")))?;
+        .map_err(|e| CortexError::InvalidData(format!("serialization failed: {e}")))?;
     Ok(out)
 }
 
@@ -141,7 +141,7 @@ static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> CortexResult<()> {
     let dir = path
         .parent()
-        .ok_or_else(|| CortexError::Io(format!("percorso senza cartella: {}", path.display())))?;
+        .ok_or_else(|| CortexError::Io(format!("path without a folder: {}", path.display())))?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -157,10 +157,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> CortexResult<()> {
     })();
     if let Err(e) = result {
         let _ = fs::remove_file(&tmp);
-        return Err(CortexError::io(
-            &format!("scrittura di {name} non riuscita"),
-            &e,
-        ));
+        return Err(CortexError::io(&format!("writing {name} failed"), &e));
     }
     Ok(())
 }
@@ -198,7 +195,7 @@ pub fn move_to_backup(path: &Path) -> CortexResult<PathBuf> {
         backup = first.with_file_name(format!("{stem}-{n}.json"));
         n += 1;
     }
-    fs::rename(path, &backup).map_err(|e| CortexError::io("backup non riuscito", &e))?;
+    fs::rename(path, &backup).map_err(|e| CortexError::io("backup failed", &e))?;
     Ok(backup)
 }
 

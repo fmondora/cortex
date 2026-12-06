@@ -142,23 +142,23 @@ pub fn prompt(map: &AgenticMap, inv: &[InventoryItem], existing: &[Pipeline]) ->
         .collect();
     let instructions: Vec<&str> = map.instructions.iter().map(|i| i.path.as_str()).collect();
     format!(
-        "Leggi con l'AI · proposta di pipeline\n\n\
-Sei in una cartella di progetto ({root}). Leggi le istruzioni ({instr}) e gli agenti elencati qui sotto, poi proponi \
-UNA pipeline di cooperazione fra questi agenti: chi consegna a chi (handoff), chi sfida chi (challenge), dove serve \
-un cancello (HITL = decide una persona; HOTL = una persona guarda, passa al timeout; COMMAND = un comando che deve uscire 0).\n\n\
-Regole:\n\
-- Usa SOLO gli agenti dell'inventario, con il loro `id` esatto (actor {{\"type\":\"agent\",\"agentId\":…}} o {{\"type\":\"bot\",\"botId\":…}}).\n\
-- Se migliori una pipeline esistente, tieni il suo `id` e gli `id` dei suoi nodi.\n\
-- Niente cicli di consegna. Ogni cancello ha un `owner` ({{\"type\":\"user\"}}).\n\
-- I passi leggono e basta (\"access\":\"read\"), salvo chi deve scrivere codice (\"access\":\"edit\").\n\
-- Elenca le debolezze del sistema agentico che trovi (agenti senza consegne, nessuno che sfida, regole in contraddizione…).\n\n\
-Rispondi SOLO con un oggetto JSON, così:\n\
-{{\"pipeline\": {{\"id\": \"…\", \"name\": \"…\", \"goal\": \"…\", \"trigger\": \"a mano\", \"nodes\": [{{\"kind\":\"step\",\"id\":\"…\",\"actor\":{{\"type\":\"agent\",\"agentId\":\"…\"}},\"role\":\"…\"}}, {{\"kind\":\"gate\",\"id\":\"…\",\"label\":\"…\",\"owner\":{{\"type\":\"user\"}},\"schema\":\"HITL\",\"rule\":\"…\"}}], \"edges\": [{{\"from\":\"…\",\"to\":\"…\",\"kind\":\"handoff\"}}]}}, \
-\"spec\": \"testo di spec.md\", \"questions\": [{{\"id\":\"q1\",\"text\":\"…\",\"default\":\"…\",\"blocks\":\"<id nodo>\"}}], \
+        "Read with AI · pipeline proposal\n\n\
+You are in a project folder ({root}). Read the instructions ({instr}) and the agents listed below, then propose \
+ONE pipeline of cooperation between these agents: who hands off to whom (handoff), who challenges whom (challenge), where \
+a gate is needed (HITL = a person decides; HOTL = a person watches, it passes at the timeout; COMMAND = a command that must exit 0).\n\n\
+Rules:\n\
+- Use ONLY the agents in the inventory, with their exact `id` (actor {{\"type\":\"agent\",\"agentId\":…}} or {{\"type\":\"bot\",\"botId\":…}}).\n\
+- If you improve an existing pipeline, keep its `id` and the `id`s of its nodes.\n\
+- No handoff cycles. Every gate has an `owner` ({{\"type\":\"user\"}}).\n\
+- Steps only read (\"access\":\"read\"), except whoever must write code (\"access\":\"edit\").\n\
+- List the weaknesses of the agentic system you find (agents without handoffs, nobody challenging, contradicting rules…).\n\n\
+Answer ONLY with a JSON object, like this:\n\
+{{\"pipeline\": {{\"id\": \"…\", \"name\": \"…\", \"goal\": \"…\", \"trigger\": \"manual\", \"nodes\": [{{\"kind\":\"step\",\"id\":\"…\",\"actor\":{{\"type\":\"agent\",\"agentId\":\"…\"}},\"role\":\"…\"}}, {{\"kind\":\"gate\",\"id\":\"…\",\"label\":\"…\",\"owner\":{{\"type\":\"user\"}},\"schema\":\"HITL\",\"rule\":\"…\"}}], \"edges\": [{{\"from\":\"…\",\"to\":\"…\",\"kind\":\"handoff\"}}]}}, \
+\"spec\": \"text of spec.md\", \"questions\": [{{\"id\":\"q1\",\"text\":\"…\",\"default\":\"…\",\"blocks\":\"<node id>\"}}], \
 \"weaknesses\": [\"…\"], \"note\": \"…\"}}\n\n\
-## Inventario\n\n{inv_json}\n\n## Pipeline esistenti\n\n{ex}\n",
+## Inventory\n\n{inv_json}\n\n## Existing pipelines\n\n{ex}\n",
         root = map.root,
-        instr = if instructions.is_empty() { "nessuna".into() } else { instructions.join(", ") },
+        instr = if instructions.is_empty() { "none".into() } else { instructions.join(", ") },
         ex = serde_json::to_string_pretty(&ex).unwrap_or_default(),
     )
 }
@@ -225,7 +225,7 @@ pub fn build(
     let Some(v) = extract_json(text) else {
         prop.issues.push(Issue {
             node: None,
-            message: "L'AI non ha risposto con un JSON: nessuna proposta.".into(),
+            message: "The AI did not answer with JSON: no proposal.".into(),
         });
         prop.note = super::super::chat::stream::truncate(text.trim(), 400);
         return prop;
@@ -235,7 +235,7 @@ pub fn build(
         Err(e) => {
             prop.issues.push(Issue {
                 node: None,
-                message: format!("La risposta dell'AI non ha il formato atteso: {e}."),
+                message: format!("The AI's answer does not have the expected format: {e}."),
             });
             return prop;
         }
@@ -246,7 +246,7 @@ pub fn build(
     let Some(pv) = raw.pipeline else {
         prop.issues.push(Issue {
             node: None,
-            message: "L'AI non ha proposto una pipeline.".into(),
+            message: "The AI did not propose a pipeline.".into(),
         });
         return prop;
     };
@@ -255,7 +255,7 @@ pub fn build(
         Err(e) => {
             prop.issues.push(Issue {
                 node: None,
-                message: format!("La pipeline proposta non si legge: {e}."),
+                message: format!("The proposed pipeline cannot be read: {e}."),
             });
             return prop;
         }
@@ -435,7 +435,7 @@ fn keep_ids(
 pub fn weaknesses(p: &Pipeline, inv: &[InventoryItem]) -> Vec<String> {
     let mut out = vec![];
     if p.challenges() == 0 && p.steps() > 1 {
-        out.push("Nessuna sfida: ogni agente si fida di quello prima.".into());
+        out.push("No challenges: every agent trusts the one before.".into());
     }
     if !p.nodes.iter().any(|n| {
         matches!(
@@ -446,9 +446,7 @@ pub fn weaknesses(p: &Pipeline, inv: &[InventoryItem]) -> Vec<String> {
             }
         )
     }) {
-        out.push(
-            "Nessun cancello HITL: nessuna persona decide prima che il giro vada avanti.".into(),
-        );
+        out.push("No HITL gate: no person decides before the run moves on.".into());
     }
     let used: HashSet<&str> = p
         .nodes
@@ -465,7 +463,7 @@ pub fn weaknesses(p: &Pipeline, inv: &[InventoryItem]) -> Vec<String> {
         .collect();
     if !unused.is_empty() {
         out.push(format!(
-            "Agenti della cartella che la pipeline non usa: {}.",
+            "Agents of the folder the pipeline does not use: {}.",
             unused.join(", ")
         ));
     }
@@ -473,12 +471,12 @@ pub fn weaknesses(p: &Pipeline, inv: &[InventoryItem]) -> Vec<String> {
     let has_cmd = !p.commands().is_empty();
     if has_edit && !has_cmd {
         out.push(
-            "Passi che modificano file senza un cancello COMMAND (build o prove) dopo.".into(),
+            "Steps that edit files without a COMMAND gate (build or tests) after them.".into(),
         );
     }
     for (id, cmd) in p.commands() {
         out.push(format!(
-            "Il cancello «{id}» esegue «{cmd}» nella cartella di lavoro: controllalo prima di accettare."
+            "The gate “{id}” runs “{cmd}” in the working folder: check it before accepting."
         ));
     }
     let targets: HashSet<&str> = p
@@ -503,11 +501,11 @@ pub fn weaknesses(p: &Pipeline, inv: &[InventoryItem]) -> Vec<String> {
             .collect();
         if !isolated.is_empty() {
             out.push(format!(
-                "Nodi senza consegne né in entrata né in uscita: {}.",
+                "Nodes without incoming or outgoing handoffs: {}.",
                 isolated.join(", ")
             ));
         } else if starts > 1 {
-            out.push(format!("Il giro parte da {starts} punti insieme."));
+            out.push(format!("The run starts from {starts} points at once."));
         }
     }
     out
@@ -528,7 +526,7 @@ pub fn ask(
         node_id: "leggi-con-l-ai".into(),
         cwd: root.to_path_buf(),
         prompt,
-        system: "Sei l'architetto dei sistemi agentici di Cortex. Leggi e basta: non modificare file. Rispondi solo con il JSON richiesto.".into(),
+        system: "You are the architect of Cortex's agentic systems. Only read: do not edit files. Answer only with the requested JSON.".into(),
         access: model::Access::Read,
         model: None,
         bot_id: None,

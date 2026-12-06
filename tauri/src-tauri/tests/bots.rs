@@ -538,7 +538,7 @@ fn matrice_via_server_jsonrpc() {
                 let (calls, atts) = (e.host.calls().len(), e.hub.attentions.all().len());
                 let (text, err) = call(&srv, tool, off);
                 assert!(err, "{mode:?} {tool} su B: {text}");
-                assert!(text.starts_with("Rifiutato"), "{text}");
+                assert!(text.starts_with("Refused"), "{text}");
                 assert_eq!(
                     (e.host.calls().len(), e.hub.attentions.all().len()),
                     (calls, atts)
@@ -780,11 +780,11 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
     );
     assert!(
         sys.contains("alfa (id")
-            && sys.contains("abilitato")
+            && sys.contains("enabled")
             && sys.contains("beta (id")
-            && sys.contains("non abilitato")
+            && sys.contains("not enabled")
     );
-    assert!(sys.contains("Modalità di permesso: Chiedi"));
+    assert!(sys.contains("Permission mode: Ask"));
     // Configurazione MCP: il relay di Cortex, con il socket del turno; tutto sparito a turno finito.
     let cfg_path = arg_after(args, "--mcp-config").unwrap();
     assert!(
@@ -817,7 +817,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
     assert!(by_id(12)["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
-        .starts_with("Rifiutato"));
+        .starts_with("Refused"));
     let open = e.hub.attentions.list();
     assert!(open
         .iter()
@@ -830,7 +830,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
     assert_eq!(logs.len(), 1);
     let text = std::fs::read_to_string(dir.join(&logs[0])).unwrap();
     assert!(
-        text.contains("Esito: completato")
+        text.contains("Outcome: completed")
             && text.contains("cortex_propose")
             && text.contains("Ho parlato con Cortex"),
         "{text}"
@@ -1037,7 +1037,7 @@ fn memoria_propone_e_approvo_io() {
         .open_for(SourceType::Memory, &bot.id)
         .unwrap();
     assert_eq!(att.kind, AttentionKind::MemoryPending);
-    assert!(att.title.contains("2 cose"));
+    assert!(att.title.contains("2 things"));
     // Una per una: approva la prima, scarta la seconda.
     let v = memory::view(&dir);
     memory::approve(&e.store, &e.hub, &bot, Some(&v.pending[0].id)).unwrap();
@@ -1047,7 +1047,7 @@ fn memoria_propone_e_approvo_io() {
         .open_for(SourceType::Memory, &bot.id)
         .unwrap()
         .title
-        .contains("una cosa"));
+        .contains("one thing"));
     memory::reject(&e.store, &e.hub, &bot, Some(&v.pending[1].id)).unwrap();
     let text = std::fs::read_to_string(dir.join("MEMORY.md")).unwrap();
     assert!(text.contains("· Prima cosa") && !text.contains("Seconda cosa"));
@@ -1198,7 +1198,7 @@ fn duplica_archivia_elimina_nel_cestino() {
     let copy = e.service.duplicate(&bot.id).unwrap();
     assert_eq!(copy.slug, "originale-copia");
     assert_ne!(copy.config.id, bot.id);
-    assert_eq!(copy.config.name, "Originale (copia)");
+    assert_eq!(copy.config.name, "Originale (copy)");
     assert_eq!(copy.config.permission_mode, PermissionMode::AcceptEdits);
     let cdir = PathBuf::from(&copy.path);
     assert!(
@@ -1432,7 +1432,7 @@ fn orari_con_orologio_finto_e_pausa_globale() {
             .join(&e.store.logs(&bot.id)[0]),
     )
     .unwrap();
-    assert!(log.contains("giro pianificato"));
+    assert!(log.contains("scheduled run"));
     // Pausa globale e bot in pausa: niente parte.
     e.store.set_paused_all(true).unwrap();
     assert_eq!(
@@ -1470,7 +1470,7 @@ fn budget_giornaliero() {
             prompt: "giro".into(),
         })
         .unwrap_err();
-    assert!(err.message().contains("Budget giornaliero esaurito"));
+    assert!(err.message().contains("Daily budget used up"));
     assert_eq!(e.calls().len(), 2);
     let att = e
         .hub
@@ -1626,7 +1626,7 @@ fn compiti_stati_e_limiti_anti_ciclo() {
         .tasks
         .create(Party::bot(&b.id), &a.id, "", "quattro", None, Some(&t3.id))
         .unwrap_err();
-    assert!(err.message().contains("passaggi a catena"));
+    assert!(err.message().contains("chained handoffs"));
     assert!(e.tasks.transition(&t1.id, Done, None).is_err());
     let raw =
         std::fs::read_to_string(e.data.join("tasks").join(format!("{}.json", t2.id))).unwrap();
@@ -1678,7 +1678,7 @@ fn passaggio_di_compito_turno_del_destinatario_e_ritorno_al_mittente() {
     e.wait_idle(&a.id);
     assert!(e.calls().iter().any(|(args, _)| arg_after(args, "-p")
         .unwrap_or_default()
-        .contains("è finito")));
+        .contains("is finished")));
     // Verso un bot non ammesso o archiviato: rifiutato.
     let c = e.bot("Terzo", PermissionMode::Ask, &[]);
     let (text, err) = call(
@@ -1686,7 +1686,7 @@ fn passaggio_di_compito_turno_del_destinatario_e_ritorno_al_mittente() {
         "cortex_handoff",
         json!({ "toBot": c.name, "testo": "x" }),
     );
-    assert!(err && text.starts_with("Rifiutato"));
+    assert!(err && text.starts_with("Refused"));
     // cortex_task_reply solo dal destinatario.
     let t = e
         .tasks
@@ -1697,7 +1697,7 @@ fn passaggio_di_compito_turno_del_destinatario_e_ritorno_al_mittente() {
         "cortex_task_reply",
         json!({ "taskID": t.id, "esito": "fatto" }),
     );
-    assert!(err && text.contains("non è tuo"));
+    assert!(err && text.contains("not yours"));
     let (_, err) = call(
         &e.server(&b),
         "cortex_task_reply",
@@ -1996,13 +1996,13 @@ fn passaggio_di_compito_non_allarga_i_permessi() {
         "cortex_handoff",
         json!({ "toBot": "Pieno", "testo": "fai tu" }),
     );
-    assert!(err && text.starts_with("Rifiutato"), "{text}");
+    assert!(err && text.starts_with("Refused"), "{text}");
     let (text, err) = call(
         &srv,
         "cortex_handoff",
         json!({ "toBot": "Pari", "testo": "guarda B", "projectID": B }),
     );
-    assert!(err && text.starts_with("Rifiutato"), "{text}");
+    assert!(err && text.starts_with("Refused"), "{text}");
     assert!(e.tasks.list().is_empty());
     let (text, err) = call(
         &srv,
@@ -2021,7 +2021,7 @@ fn passaggio_di_compito_non_allarga_i_permessi() {
         "cortex_handoff",
         json!({ "toBot": "Largo", "testo": "x" }),
     );
-    assert!(err && text.starts_with("Rifiutato"), "{text}");
+    assert!(err && text.starts_with("Refused"), "{text}");
     assert_eq!(e.tasks.list().len(), 1);
     // L'Attenzione di una proposta mostra tutto il testo che Approva manderà, non solo l'inizio.
     let long = format!("{} FINE-NASCOSTA", "parola ".repeat(30));
@@ -2159,11 +2159,11 @@ fn passo_di_pipeline_affidato_a_un_bot_passa_dal_runner() {
     let mut other = job.clone();
     other.project_id = B.into();
     let r = steps.turn(&other, &StopToken::new());
-    assert!(!r.ok && r.error.unwrap().contains("non è abilitato"));
+    assert!(!r.ok && r.error.unwrap().contains("is not enabled"));
     assert_eq!(e.calls().len(), 1);
     // Un bot che non c'è: il passo fallisce senza aspettare.
     let mut ghost = job.clone();
     ghost.bot_id = Some("nessuno".into());
     let r = steps.turn(&ghost, &StopToken::new());
-    assert!(!r.ok && r.error.unwrap().contains("Il bot non c"));
+    assert!(!r.ok && r.error.unwrap().contains("The bot is not there"));
 }

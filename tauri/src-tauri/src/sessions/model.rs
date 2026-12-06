@@ -23,11 +23,11 @@ pub enum SessionStatus {
 impl SessionStatus {
     pub fn label(self) -> &'static str {
         match self {
-            SessionStatus::Running => "In corso",
-            SessionStatus::Waiting => "Ti aspetta",
-            SessionStatus::Completed => "Completata",
-            SessionStatus::Failed => "Errore",
-            SessionStatus::Interrupted => "Interrotta",
+            SessionStatus::Running => "Running",
+            SessionStatus::Waiting => "Waiting for you",
+            SessionStatus::Completed => "Completed",
+            SessionStatus::Failed => "Error",
+            SessionStatus::Interrupted => "Interrupted",
         }
     }
 
@@ -93,11 +93,11 @@ impl AgentRun {
     }
 
     pub fn last_turn(&self) -> &Turn {
-        self.turns.last().expect("almeno un turno")
+        self.turns.last().expect("at least one turn")
     }
 
     pub fn last_turn_mut(&mut self) -> &mut Turn {
-        self.turns.last_mut().expect("almeno un turno")
+        self.turns.last_mut().expect("at least one turn")
     }
 }
 

@@ -1,6 +1,6 @@
-// La pagina di una pipeline (T7, piano §5.5): la lavagna (passi, consegne, sfide, cancelli) con il
-// layout calcolato dal grafo, il notaio a lato con «Dove siamo, adesso», il nodo scelto, la linea
-// del tempo del giro, la specifica viva e questions.md, gli ultimi giri. Tutto dal motore in Rust.
+// A pipeline's page (T7, plan §5.5): the board (steps, handoffs, challenges, gates) with the layout
+// computed from the graph, the notary on the side with «Where we are now», the selected node, the
+// run's timeline, the living spec and questions.md, the latest runs. All from the Rust engine.
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Ban, Bot as BotIcon, Check, DoorOpen, FileText, Link2, MessageCircleQuestion, Play, ShieldAlert, Square, Stamp, Swords, WandSparkles, Workflow, X } from 'lucide-react'
@@ -14,20 +14,21 @@ import { starterLabel } from '../attention/model'
 import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
 import { layout, nodeName, orderOf, progressOf, stateOf } from './layout'
 import { marketOf, originTag } from '../agentic/origin'
+import { L } from '../ui/labels'
 
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
 const mono = 'font-mono text-[11.5px] text-muted'
 
-/* ---------- Stati e toni ---------- */
+/* ---------- States and tones ---------- */
 
 export const STATE_LABEL: Record<NodeState, string> = {
-  done: 'fatto',
-  running: 'in corso',
-  gate: 'in attesa del cancello',
-  blocked: 'bloccato',
+  done: 'done',
+  running: 'running',
+  gate: 'waiting at the gate',
+  blocked: 'blocked',
   pending: 'da fare',
-  rejected: 'respinto',
-  failed: 'non riuscito',
+  rejected: 'rejected',
+  failed: 'failed',
 }
 
 const STATE_TONE: Record<NodeState, string> = {
@@ -52,12 +53,12 @@ const NODE_BORDER: Record<NodeState, string> = {
 
 const SCHEMA_TONE: Record<GateSchema, string> = { HITL: 'var(--bot-amber)', HOTL: 'var(--bot-teal)', COMMAND: 'var(--bot-slate)' }
 export const SCHEMA_HINT: Record<GateSchema, string> = {
-  HITL: 'decide una persona: senza il suo sì non si passa',
-  HOTL: 'una persona guarda e può intervenire; altrimenti passa',
-  COMMAND: 'decide un comando: passa se esce 0',
+  HITL: 'a person decides: without their yes it does not pass',
+  HOTL: 'a person watches and can step in; otherwise it passes',
+  COMMAND: 'a command decides: it passes if it exits 0',
 }
 
-const RUN_LABEL: Record<PipelineRunStatus, string> = { running: 'in corso', done: 'riuscito', failed: 'non riuscito', stopped: 'fermato', interrupted: 'interrotto' }
+const RUN_LABEL: Record<PipelineRunStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped', interrupted: 'interrupted' }
 const RUN_TONE: Record<PipelineRunStatus, string> = {
   running: STATE_TONE.running,
   done: STATE_TONE.done,
@@ -66,19 +67,19 @@ const RUN_TONE: Record<PipelineRunStatus, string> = {
   interrupted: 'bg-hover text-muted',
 }
 
-const ownerName = (o?: GateOwner) => (!o ? '—' : o.type === 'user' ? 'tu' : o.agentId)
-const waitFor = (o?: GateOwner) => (!o || o.type === 'user' ? 'te' : o.agentId)
+const ownerName = (o?: GateOwner) => (!o ? '—' : o.type === 'user' ? 'you' : o.agentId)
+const waitFor = (o?: GateOwner) => (!o || o.type === 'user' ? 'you' : o.agentId)
 
 export function clock(iso?: string | null) {
   if (!iso) return ''
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 }
 
 function when(iso: string) {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return `${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}, ${clock(iso)}`
+  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${clock(iso)}`
 }
 
 function StateChip({ st }: { st: NodeState }) {
@@ -104,14 +105,14 @@ function SchemaChip({ schema }: { schema: GateSchema }) {
 }
 
 function NodeMark({ st }: { st: NodeState }) {
-  if (st === 'done') return <Check className="size-3.5 shrink-0 text-[var(--run)]" aria-label="fatto" />
-  if (st === 'running') return <span className="pulse-soft size-2 shrink-0 rounded-full bg-[var(--run)]" aria-label="in corso" />
-  if (st === 'blocked') return <Ban className="size-3.5 shrink-0 text-[var(--del-fg)]" aria-label="bloccato" />
+  if (st === 'done') return <Check className="size-3.5 shrink-0 text-[var(--run)]" aria-label={STATE_LABEL.done} />
+  if (st === 'running') return <span className="pulse-soft size-2 shrink-0 rounded-full bg-[var(--run)]" aria-label={STATE_LABEL.running} />
+  if (st === 'blocked') return <Ban className="size-3.5 shrink-0 text-[var(--del-fg)]" aria-label={STATE_LABEL.blocked} />
   if (st === 'rejected' || st === 'failed') return <X className="size-3.5 shrink-0 text-[var(--del-fg)]" aria-label={STATE_LABEL[st]} />
   return null
 }
 
-/* ---------- La lavagna ---------- */
+/* ---------- The board ---------- */
 
 const COLW = 158
 const ROWH = 116
@@ -129,7 +130,7 @@ function cubic(p0: Pt, c1: Pt, c2: Pt, p3: Pt, t: number): Pt {
   return [f(0), f(1)]
 }
 
-/** Le consegne vanno da lato a lato; le sfide escono dall'alto o dal basso, e quelle lunghe passano sotto. */
+/** Handoffs go side to side; challenges leave from the top or the bottom, and long ones pass below. */
 function route(kind: 'handoff' | 'challenge', a: Box, b: Box, bottom: number) {
   const ac: Pt = [a.x + a.w / 2, a.y + a.h / 2]
   const bc: Pt = [b.x + b.w / 2, b.y + b.h / 2]
@@ -178,7 +179,7 @@ export function Board({
   p: Pipeline
   states: Record<string, NodeRun>
   agents: string[] | null
-  /** Origine e luogo degli agenti che non stanno nel repo (T9): `agentId → «da marketplace X · locale»`. */
+  /** Origin and location of the agents not in the repo (T9): `agentId → «from marketplace X · local»`. */
   origins?: Record<string, string>
   selected?: string
   onSelect?: (id: string) => void
@@ -243,9 +244,9 @@ export function Board({
               key={i}
               className="absolute z-10 inline-flex max-w-[180px] -translate-x-1/2 -translate-y-1/2 items-center gap-1 truncate rounded-full border border-[color-mix(in_oklab,var(--del-fg)_35%,transparent)] bg-panel px-2 py-px text-[11px] text-[var(--del-fg)]"
               style={{ left: mid[0], top: mid[1] }}
-              title={`Sfida: ${e.from} → ${e.to}${e.label ? ` · ${e.label}` : ''}`}
+              title={`Challenge: ${e.from} → ${e.to}${e.label ? ` · ${e.label}` : ''}`}
             >
-              <Swords className="size-3 shrink-0" aria-hidden /> <span className="truncate">{e.label ?? 'sfida'}</span>
+              <Swords className="size-3 shrink-0" aria-hidden /> <span className="truncate">{e.label ?? 'challenge'}</span>
             </span>
           ))}
         {p.nodes.map((n) => {
@@ -265,14 +266,14 @@ export function Board({
               disabled={!onSelect}
               aria-pressed={sel}
               aria-label={`${nodeName(n, bots)} · ${STATE_LABEL[st]}`}
-              title={missing ? 'Agente non trovato in questa cartella' : n.kind === 'gate' ? `${n.schema} · ${SCHEMA_HINT[n.schema]}` : origin ? `${n.role} · ${origin}` : n.role}
+              title={missing ? 'Agent not found in this folder' : n.kind === 'gate' ? `${n.schema} · ${SCHEMA_HINT[n.schema]}` : origin ? `${n.role} · ${origin}` : n.role}
               className={`absolute z-20 flex flex-col justify-center border bg-panel px-2.5 text-left transition-[box-shadow,transform] duration-150 disabled:cursor-default ${
                 n.kind === 'gate' ? 'rounded-xl border-2' : 'rounded-2xl'
               } ${NODE_BORDER[st]} ${missing ? '!border-dashed opacity-60' : ''} ${sel ? 'ring-2 ring-[var(--ring)] ring-offset-2 ring-offset-[var(--panel)]' : ''} ${onSelect ? 'hover:-translate-y-px hover:shadow-md' : ''}`}
               style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
             >
               {st === 'gate' && n.kind === 'gate' && (
-                <span className="absolute -top-2.5 left-2 rounded-full bg-[var(--bot-amber)] px-1.5 py-px text-[10.5px] font-semibold text-white">{n.schema === 'COMMAND' ? 'aspetta te prima del comando' : `aspetta ${waitFor(n.owner)}`}</span>
+                <span className="absolute -top-2.5 left-2 rounded-full bg-[var(--bot-amber)] px-1.5 py-px text-[10.5px] font-semibold text-white">{n.schema === 'COMMAND' ? 'waits for you before the command' : `waits for ${waitFor(n.owner)}`}</span>
               )}
               {n.kind === 'step' && n.checks && n.checks.length > 0 && (
                 <span className="absolute -top-2 right-2 flex gap-0.5" title={n.checks.map((c) => `${c.kind}: ${c.label}`).join('\n')}>
@@ -305,7 +306,7 @@ export function Board({
                   </span>
                   <span className="mt-0.5 line-clamp-2 text-[11px] leading-[14px] text-muted">
                     {origin && <span className="text-accent">{origin} · </span>}
-                    {missing ? 'agente mancante' : n.actor.type === 'sub' ? `sotto-agente di ${n.actor.agentId}` : n.access === 'edit' ? `✎ ${n.role}` : n.role}
+                    {missing ? 'missing agent' : n.actor.type === 'sub' ? `sub-agent of ${n.actor.agentId}` : n.access === 'edit' ? `✎ ${n.role}` : n.role}
                   </span>
                 </>
               )}
@@ -321,20 +322,24 @@ export function Legend() {
   return (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
       <span className="inline-flex items-center gap-1.5">
-        <span className="h-0.5 w-5 rounded bg-[color-mix(in_oklab,var(--muted)_60%,transparent)]" aria-hidden /> consegna
+        <span className="h-0.5 w-5 rounded bg-[color-mix(in_oklab,var(--muted)_60%,transparent)]" aria-hidden /> handoff
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="w-5 border-t-2 border-dashed border-[var(--del-fg)]" aria-hidden /> sfida
+        <span className="w-5 border-t-2 border-dashed border-[var(--del-fg)]" aria-hidden /> challenge
       </span>
       <span className="inline-flex items-center gap-1">
-        <DoorOpen className="size-3.5" aria-hidden /> cancello <SchemaChip schema="HITL" /> <SchemaChip schema="HOTL" /> <SchemaChip schema="COMMAND" />
+        <DoorOpen className="size-3.5" aria-hidden /> gate <SchemaChip schema="HITL" /> <SchemaChip schema="HOTL" /> <SchemaChip schema="COMMAND" />
       </span>
-      <span>✎ modifica file</span>
+      <span>✎ edits files</span>
     </span>
   )
 }
 
-/* ---------- Il notaio ---------- */
+/* ---------- The notary ---------- */
+
+/** Notary kinds and verdicts are persisted codes (hash-chained in notary.jsonl): only the rendering is English. */
+export const NOTARY_KIND_LABEL: Record<NotaryEntry['kind'], string> = { giro: 'run', passo: 'step', cancello: 'gate', sfida: 'challenge', domanda: 'question', dove: 'where' }
+export const VERDICT_LABEL: Record<NonNullable<NotaryEntry['verdict']>, string> = { accettata: 'accepted', respinta: 'rejected' }
 
 const NOTARY_TONE: Record<NotaryEntry['kind'], string> = {
   giro: 'bg-hover text-muted',
@@ -351,9 +356,9 @@ function NotaryPanel({ place, pipelineId, run, onSelect }: { place: string; pipe
     return (
       <aside className="rounded-3xl border border-dashed border-line p-4">
         <h3 className="flex items-center gap-2 text-[14px] font-semibold">
-          <Stamp className="size-4 text-muted" aria-hidden /> Il notaio
+          <Stamp className="size-4 text-muted" aria-hidden /> The notary
         </h3>
-        <p className="mt-1.5 text-[13px] leading-6 text-muted">Cortex tiene il registro di ogni giro: passi, cancelli, sfide e domande, in una catena di hash che si può verificare. Nessun giro ancora.</p>
+        <p className="mt-1.5 text-[13px] leading-6 text-muted">Cortex keeps the record of every run: steps, gates, challenges and questions, in a hash chain that can be verified. No runs yet.</p>
       </aside>
     )
   }
@@ -363,7 +368,7 @@ function NotaryPanel({ place, pipelineId, run, onSelect }: { place: string; pipe
         <Stamp className="mt-0.5 size-4 text-accent" aria-hidden />
         <div className="min-w-0 flex-1">
           <h3 className="text-[14px] font-semibold">
-            Cortex <span className="font-normal text-muted">· il notaio, a lato</span>
+            Cortex <span className="font-normal text-muted">· the notary, on the side</span>
           </h3>
           <p className={`truncate ${mono} text-[11px]`}>.cortex/pipelines/{pipelineId}/runs/{run.record.id}/notary.jsonl</p>
         </div>
@@ -371,20 +376,20 @@ function NotaryPanel({ place, pipelineId, run, onSelect }: { place: string; pipe
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {check?.ok ? (
           <span data-testid="notary-check" data-ok="true" className="inline-flex items-center gap-1.5 text-[12px] text-[var(--add-fg)]">
-            <Link2 className="size-3.5" aria-hidden /> catena integra · {check.entries} voci
-            {check.problem && <span className="text-muted"> · senza ancora in Cortex</span>}
+            <Link2 className="size-3.5" aria-hidden /> chain intact · {check.entries} {check.entries === 1 ? 'entry' : 'entries'}
+            {check.problem && <span className="text-muted"> · not yet anchored in Cortex</span>}
           </span>
         ) : (
           <span data-testid="notary-check" data-ok="false" role="alert" className="inline-flex items-center gap-1.5 text-[12px] text-[var(--del-fg)]">
-            <ShieldAlert className="size-3.5" aria-hidden /> {check?.problem ?? 'catena rotta'}
+            <ShieldAlert className="size-3.5" aria-hidden /> {check?.problem ?? 'broken chain'}
           </span>
         )}
         <button type="button" onClick={() => void usePipelines.getState().verify(place, pipelineId, run.record.id)} className={`${pill} !px-2 !py-0.5 !text-[11.5px]`}>
-          Verifica
+          Verify
         </button>
       </div>
       <div className="mt-3 rounded-2xl bg-[color-mix(in_oklab,var(--run)_7%,transparent)] px-3 py-2">
-        <p className="text-[12.5px] font-semibold text-[var(--run)]">Dove siamo, adesso</p>
+        <p className="text-[12.5px] font-semibold text-[var(--run)]">Where we are now</p>
         <p data-testid="where-now" className="mt-0.5 text-[13px] leading-5">
           {run.whereNow}
         </p>
@@ -399,15 +404,15 @@ function NotaryPanel({ place, pipelineId, run, onSelect }: { place: string; pipe
               className={`block w-full rounded-xl px-2 py-1.5 text-left transition-colors duration-150 hover:bg-hover disabled:pointer-events-none ${check?.brokenAt === e.seq ? 'bg-[var(--del-bg)]' : ''}`}
             >
               <span className="flex items-center gap-1.5">
-                <span className={`rounded-full px-1.5 py-px text-[10.5px] font-medium ${NOTARY_TONE[e.kind]}`}>{e.kind}</span>
+                <span className={`rounded-full px-1.5 py-px text-[10.5px] font-medium ${NOTARY_TONE[e.kind]}`}>{NOTARY_KIND_LABEL[e.kind] ?? e.kind}</span>
                 {e.verdict && (
-                  <span className={`rounded-full px-1.5 py-px text-[10.5px] font-medium ${e.verdict === 'accettata' ? 'bg-[var(--add-bg)] text-[var(--add-fg)]' : 'bg-[var(--del-bg)] text-[var(--del-fg)]'}`}>{e.verdict}</span>
+                  <span className={`rounded-full px-1.5 py-px text-[10.5px] font-medium ${e.verdict === 'accettata' ? 'bg-[var(--add-bg)] text-[var(--add-fg)]' : 'bg-[var(--del-bg)] text-[var(--del-fg)]'}`}>{VERDICT_LABEL[e.verdict] ?? e.verdict}</span>
                 )}
                 <span className="flex-1" />
                 <span className="text-[11px] text-muted tabular-nums">{clock(e.at)}</span>
               </span>
               <span className="mt-0.5 block text-[12.5px] leading-5 break-words">{e.text}</span>
-              <span className="mt-0.5 block truncate font-mono text-[10.5px] text-muted" title={`hash ${e.hash} · precedente ${e.prevHash}`}>
+              <span className="mt-0.5 block truncate font-mono text-[10.5px] text-muted" title={`hash ${e.hash} · previous ${e.prevHash}`}>
                 #{e.seq} {e.hash.slice(0, 10)} ← {e.prevHash.slice(0, 6)}…
               </span>
             </button>
@@ -418,7 +423,7 @@ function NotaryPanel({ place, pipelineId, run, onSelect }: { place: string; pipe
   )
 }
 
-/* ---------- Il nodo scelto ---------- */
+/* ---------- The selected node ---------- */
 
 function InfoRow({ k, v }: { k: string; v: ReactNode }) {
   return (
@@ -435,17 +440,17 @@ function GateActions({ place, pipelineId, run, gate, className = '' }: { place: 
   return (
     <span className={`inline-flex items-center gap-1.5 ${className}`} data-testid={`gate-actions-${gate.id}`}>
       <button type="button" disabled={busy} onClick={() => decide('reject')} className={`${pill} hover:!bg-[var(--del-bg)] hover:!text-[var(--del-fg)]`}>
-        <X className="size-3.5" aria-hidden /> Respingi
+        <X className="size-3.5" aria-hidden /> {L.reject}
       </button>
       <button type="button" disabled={busy} onClick={() => decide('approve')} className={pillSolid}>
-        <Check className="size-3.5" aria-hidden /> {gate.schema === 'COMMAND' ? 'Approva ed esegui' : 'Approva'}
+        <Check className="size-3.5" aria-hidden /> {gate.schema === 'COMMAND' ? 'Approve and run' : L.approve}
       </button>
     </span>
   )
 }
 
-/** Origine e luogo degli agenti che non stanno nel repo, dalla mappa (T9). A parità di nome vale il
- *  primo (il repo prima dei plugin), come per i giri in Rust (`agent_definitions`). */
+/** Origin and location of the agents not in the repo, from the map (T9). With the same name the first
+ *  one wins (the repo before plugins), as for runs in Rust (`agent_definitions`). */
 export function useAgentOrigins(place: string): Record<string, string> {
   const map = useAgentic((s) => s.maps[place])
   return useMemo(() => {
@@ -465,7 +470,7 @@ function useAgentPath(place: string) {
   return (agentId: string) => map?.agents.find((a) => a.name === agentId || a.path.split('/').pop()?.replace(/\.md$/, '') === agentId)?.path ?? null
 }
 
-/** Dove porta un nodo: l'agente o il bot. */
+/** Where a node leads: the agent or the bot. */
 function useNodeSource(place: string) {
   const pathOf = useAgentPath(place)
   return (n: PipelineNode): (() => void) | undefined => {
@@ -505,20 +510,20 @@ function Inspector({ place, p, n, run, onClose }: { place: string; p: Pipeline; 
           </h3>
           <p className={`${mono} mt-0.5`}>
             {n.kind === 'gate'
-              ? `cancello ${n.schema} · ${SCHEMA_HINT[n.schema]}${n.control === 'ON' ? ' · ON: chi viene dopo non aspetta' : ''}`
+              ? `gate ${n.schema} · ${SCHEMA_HINT[n.schema]}${n.control === 'ON' ? ' · ON: whoever comes next does not wait' : ''}`
               : n.actor.type === 'bot'
-                ? 'un bot di Cortex'
+                ? 'a Cortex bot'
                 : n.actor.type === 'sub'
-                  ? `sotto-agente di ${n.actor.agentId}`
-                  : `agente · id ${n.id}${n.access === 'edit' ? ' · modifica file nel worktree' : ' · sola lettura'}`}
+                  ? `sub-agent of ${n.actor.agentId}`
+                  : `agent · id ${n.id}${n.access === 'edit' ? ' · edits files in the worktree' : ' · read-only'}`}
           </p>
         </div>
         {source && (
           <button type="button" onClick={source} className={pill}>
-            {n.kind === 'step' && n.actor.type === 'bot' ? 'Apri il bot' : "Apri l'agente"}
+            {n.kind === 'step' && n.actor.type === 'bot' ? 'Open the bot' : 'Open the agent'}
           </button>
         )}
-        <button type="button" onClick={onClose} aria-label="Chiudi il riquadro" className="grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
+        <button type="button" onClick={onClose} aria-label="Close the panel" className="grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-hover hover:text-fg">
           <X className="size-4" aria-hidden />
         </button>
       </div>
@@ -526,31 +531,31 @@ function Inspector({ place, p, n, run, onClose }: { place: string; p: Pipeline; 
         <dl className="space-y-1.5 text-[13.5px]">
           {n.kind === 'gate' ? (
             <>
-              <InfoRow k="proprietario" v={ownerName(n.owner)} />
-              {n.rule && <InfoRow k="regola" v={n.rule} />}
-              {n.command && <InfoRow k="comando" v={<span className="font-mono text-[12.5px]">$ {n.command}</span>} />}
-              {n.timeout !== undefined && <InfoRow k="tempo" v={`${Math.round(n.timeout / 60) || 1} min`} />}
+              <InfoRow k="owner" v={ownerName(n.owner)} />
+              {n.rule && <InfoRow k="rule" v={n.rule} />}
+              {n.command && <InfoRow k="command" v={<span className="font-mono text-[12.5px]">$ {n.command}</span>} />}
+              {n.timeout !== undefined && <InfoRow k="timeout" v={`${Math.round(n.timeout / 60) || 1} min`} />}
             </>
           ) : (
             <>
-              <InfoRow k="ruolo" v={n.role || '—'} />
-              {n.checks?.map((c, i) => <InfoRow key={i} k={`controllo ${c.kind}`} v={c.label} />)}
+              <InfoRow k="role" v={n.role || '—'} />
+              {n.checks?.map((c, i) => <InfoRow key={i} k={`check ${c.kind}`} v={c.label} />)}
             </>
           )}
-          <InfoRow k="riceve da" v={from.length ? from.join(', ') : '— parte da qui'} />
-          <InfoRow k="consegna a" v={to.length ? to.join(', ') : '— finisce qui'} />
+          <InfoRow k="receives from" v={from.length ? from.join(', ') : '— starts here'} />
+          <InfoRow k="hands off to" v={to.length ? to.join(', ') : '— ends here'} />
           {dares.map((e, i) => (
-            <InfoRow key={i} k={e.from === n.id ? 'sfida' : 'è sfidato da'} v={<span className="text-[var(--del-fg)]">{e.from === n.id ? name(e.to) : name(e.from)}{e.label ? ` · ${e.label}` : ''}</span>} />
+            <InfoRow key={i} k={e.from === n.id ? 'challenges' : 'challenged by'} v={<span className="text-[var(--del-fg)]">{e.from === n.id ? name(e.to) : name(e.from)}{e.label ? ` · ${e.label}` : ''}</span>} />
           ))}
         </dl>
         <div>
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
-            {nr?.executor ? <span className="rounded-full bg-hover px-2 py-px text-[12px]">{nr.executor}</span> : <span className="text-muted">nessuno ancora</span>}
+            {nr?.executor ? <span className="rounded-full bg-hover px-2 py-px text-[12px]">{nr.executor}</span> : <span className="text-muted">nobody yet</span>}
             {nr?.startedAt && <span className="text-muted tabular-nums">· {clock(nr.startedAt)}</span>}
-            {nr && nr.attempts > 1 && <span className="text-muted">· {nr.attempts} tentativi</span>}
+            {nr && nr.attempts > 1 && <span className="text-muted">· {nr.attempts} attempts</span>}
           </div>
           {nr?.note && <p className="mt-1.5 text-[13px] whitespace-pre-wrap text-muted">{nr.note}</p>}
-          {nr?.deadline && st === 'gate' && <p className="mt-1 text-[12.5px] text-muted">Passa da solo alle {clock(nr.deadline)} se nessuno interviene.</p>}
+          {nr?.deadline && st === 'gate' && <p className="mt-1 text-[12.5px] text-muted">Passes by itself at {clock(nr.deadline)} if nobody steps in.</p>}
           {run && live && n.kind === 'gate' && st === 'gate' && <GateActions place={place} pipelineId={p.id} run={run} gate={n} className="mt-3" />}
           {entries.length > 0 && (
             <ul className="mt-3 space-y-1 border-t border-line pt-2">
@@ -567,24 +572,24 @@ function Inspector({ place, p, n, run, onClose }: { place: string; p: Pipeline; 
   )
 }
 
-/* ---------- Specifica viva e questions.md ---------- */
+/* ---------- Living spec and questions.md ---------- */
 
 function SpecCard({ v }: { v: PipelineView }) {
   if (!v.spec)
     return (
       <div className="rounded-3xl border border-dashed border-line p-4 text-[13.5px] text-muted">
         <p className="flex items-center gap-2 font-medium text-fg">
-          <FileText className="size-4 text-muted" aria-hidden /> Nessuna specifica viva
+          <FileText className="size-4 text-muted" aria-hidden /> No living spec
         </p>
-        <p className="mt-1">Non c'è {v.specPath}: chi lavora si basa sulla consegna di chi viene prima.</p>
+        <p className="mt-1">There is no {v.specPath}: each worker relies on the handoff of the one before.</p>
       </div>
     )
   return (
     <div className="rounded-3xl border border-line bg-panel p-4">
       <p className="flex items-center gap-2 text-[14px] font-semibold">
-        <FileText className="size-4 text-accent" aria-hidden /> Specifica viva
+        <FileText className="size-4 text-accent" aria-hidden /> Living spec
       </p>
-      <p className={`${mono} text-[11px]`}>{v.specPath} · entra nel prompt di ogni passo</p>
+      <p className={`${mono} text-[11px]`}>{v.specPath} · goes into every step's prompt</p>
       <pre className="mt-2.5 max-h-[320px] overflow-y-auto font-sans text-[13.5px] leading-6 whitespace-pre-wrap">{v.spec}</pre>
     </div>
   )
@@ -603,10 +608,10 @@ function QuestionsCard({ place, v, p }: { place: string; v: PipelineView; p: Pip
     <div data-testid="questions" className="rounded-3xl border border-line bg-panel p-4">
       <p className="flex items-center gap-2 text-[14px] font-semibold">
         <MessageCircleQuestion className="size-4 text-accent" aria-hidden /> questions.md
-        <span className={`rounded-full px-2 py-px text-[11.5px] font-medium ${open ? 'bg-[var(--del-bg)] text-[var(--del-fg)]' : 'bg-hover text-muted'}`}>{open ? `${open} ${open === 1 ? 'bloccante' : 'bloccanti'}` : 'nessuna aperta'}</span>
+        <span className={`rounded-full px-2 py-px text-[11.5px] font-medium ${open ? 'bg-[var(--del-bg)] text-[var(--del-fg)]' : 'bg-hover text-muted'}`}>{open ? `${open} blocking` : 'none open'}</span>
       </p>
-      <p className={`${mono} text-[11px]`}>{v.questionsPath} · ogni domanda ha un default</p>
-      {v.questions.length === 0 && <p className="mt-2 text-[13.5px] text-muted">Nessuna domanda: nessun passo aspetta una risposta.</p>}
+      <p className={`${mono} text-[11px]`}>{v.questionsPath} · every question has a default</p>
+      {v.questions.length === 0 && <p className="mt-2 text-[13.5px] text-muted">No questions: no step is waiting for an answer.</p>}
       <ul className="mt-2.5 space-y-2.5">
         {v.questions.map((q) => (
           <li key={q.id} className="rounded-2xl border border-line px-3 py-2.5">
@@ -618,11 +623,11 @@ function QuestionsCard({ place, v, p }: { place: string; v: PipelineView; p: Pip
               default: <span className="text-fg">{q.default}</span>
             </p>
             <p className="mt-0.5 text-[12px] text-muted">
-              {q.answer !== undefined ? 'bloccava' : 'blocca'}: <span className="font-mono">{name(q.blocks)}</span>
+              {q.answer !== undefined ? 'was blocking' : 'blocks'}: <span className="font-mono">{name(q.blocks)}</span>
             </p>
             {q.answer !== undefined ? (
               <p className="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-[var(--add-fg)]">
-                <Check className="size-3.5" aria-hidden /> {q.answer === q.default ? 'Tenuto il default' : `Risposta: ${q.answer}`}
+                <Check className="size-3.5" aria-hidden /> {q.answer === q.default ? 'Kept the default' : `Answer: ${q.answer}`}
                 {q.answeredAt && <span className="text-muted tabular-nums">· {clock(q.answeredAt)}</span>}
               </p>
             ) : (
@@ -637,15 +642,15 @@ function QuestionsCard({ place, v, p }: { place: string; v: PipelineView; p: Pip
                 <input
                   value={draft[q.id] ?? ''}
                   onChange={(e) => setDraft((d) => ({ ...d, [q.id]: e.target.value }))}
-                  placeholder="La tua risposta…"
-                  aria-label={`Risposta a ${q.id}`}
+                  placeholder="Your answer…"
+                  aria-label={`Answer to ${q.id}`}
                   className="min-w-0 flex-1 rounded-full border border-line bg-bg px-3 py-1 text-[13px] outline-none focus-visible:border-[var(--ring)]"
                 />
                 <button type="submit" disabled={!draft[q.id]?.trim()} className={pill}>
-                  Rispondi
+                  Answer
                 </button>
                 <button type="button" onClick={() => answer(q.id, null)} className={pillSolid}>
-                  Tieni il default
+                  Keep the default
                 </button>
               </form>
             )}
@@ -656,7 +661,7 @@ function QuestionsCard({ place, v, p }: { place: string; v: PipelineView; p: Pip
   )
 }
 
-/* ---------- La pagina ---------- */
+/* ---------- The page ---------- */
 
 function Bar({ value }: { value: number }) {
   return (
@@ -702,7 +707,7 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
       <div className="flex h-full flex-col">
         <Header place={place} back />
         <Scroll>
-          <p className="mt-10 text-center text-muted">{error ?? 'Leggo la pipeline…'}</p>
+          <p className="mt-10 text-center text-muted">{error ?? 'Reading the pipeline…'}</p>
         </Scroll>
       </div>
     )
@@ -714,7 +719,7 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
         <Header place={place} back />
         <Scroll>
           <p role="alert" className="mt-10 rounded-2xl border border-line bg-bubble px-4 py-3 text-[13.5px]">
-            {view.error ?? 'Questa pipeline non si legge.'} <span className={mono}>{view.path}</span>
+            {view.error ?? 'This pipeline cannot be read.'} <span className={mono}>{view.path}</span>
           </p>
         </Scroll>
       </div>
@@ -730,7 +735,7 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
   const dares = p.edges.filter((e) => e.kind === 'challenge').length
   const commands = p.nodes.flatMap((n) => (n.kind === 'gate' && n.schema === 'COMMAND' && n.command ? [n.command] : []))
   const edits = p.nodes.some((n) => n.kind === 'step' && n.access === 'edit')
-  // Un bot lavora coi permessi suoi: anche lui può cambiare file, quindi i comandi aspettano te.
+  // A bot works with its own permissions: it can change files too, so commands wait for you.
   const writers = edits || p.nodes.some((n) => n.kind === 'step' && n.actor.type === 'bot')
   const invalid = view.issues.length > 0
   const startedMs = run ? Date.parse(run.record.startedAt) : 0
@@ -747,33 +752,33 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
           <div className="min-w-0 flex-1">
             <h1 className="flex flex-wrap items-center gap-2 text-[26px] font-semibold tracking-tight">
               {p.name}
-              <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-muted">cooperazione agentica</span>
+              <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-medium text-muted">agentic cooperation</span>
             </h1>
             {p.goal && <p className="mt-1 text-[15px] leading-7 text-muted">{p.goal}</p>}
             <p className="text-[13.5px] text-muted">
-              {p.trigger ? `Parte con: ${p.trigger} · ` : ''}
-              {steps} {steps === 1 ? 'passo' : 'passi'} · {gates} {gates === 1 ? 'cancello' : 'cancelli'} · {dares} {dares === 1 ? 'sfida' : 'sfide'} · notaio Cortex
-              {edits ? ' · lavora in un worktree' : ''}
+              {p.trigger ? `Starts on: ${p.trigger} · ` : ''}
+              {steps} {steps === 1 ? 'step' : 'steps'} · {gates} {gates === 1 ? 'gate' : 'gates'} · {dares} {dares === 1 ? 'challenge' : 'challenges'} · Cortex notary
+              {edits ? ' · works in a worktree' : ''}
             </p>
             <p className={`${mono} mt-0.5`}>{view.path}</p>
           </div>
           <span className="flex flex-wrap items-center gap-1.5">
             <button type="button" onClick={() => useAgentic.getState().go(place, { type: 'read' })} className={pill}>
-              <WandSparkles className="size-3.5" aria-hidden /> Leggi con l'AI
+              <WandSparkles className="size-3.5" aria-hidden /> {L.readWithAI}
             </button>
             {anyLive && view.current ? (
               <button type="button" onClick={() => void usePipelines.getState().stop(view.current!.record.id)} className={`${pill} hover:!bg-[var(--del-bg)] hover:!text-[var(--del-fg)]`}>
-                <Square className="size-3 fill-current" aria-hidden /> Ferma
+                <Square className="size-3 fill-current" aria-hidden /> Stop
               </button>
             ) : (
               <ConfirmButton
                 label={
                   <>
-                    <Play className="size-3.5" aria-hidden /> Avvia
+                    <Play className="size-3.5" aria-hidden /> Start
                   </>
                 }
-                question={`Esegue ${commands.length === 1 ? 'un comando' : `${commands.length} comandi`} nel ${edits ? 'worktree' : 'progetto'}: ${commands.join(' · ')}${writers ? ' (ci sono passi che possono modificare file: ogni comando aspetta il tuo sì)' : ''}. Avvio?`}
-                confirmLabel="Avvia"
+                question={`Runs ${commands.length === 1 ? 'a command' : `${commands.length} commands`} in the ${edits ? 'worktree' : 'project'}: ${commands.join(' · ')}${writers ? ' (some steps can edit files: every command waits for your yes)' : ''}. Start?`}
+                confirmLabel="Start"
                 needsConfirm={commands.length > 0}
                 disabled={starting || invalid}
                 onConfirm={() =>
@@ -793,7 +798,7 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
             {notice && <p>{notice}</p>}
             {invalid && (
               <>
-                <p className="font-medium">La pipeline non si può avviare:</p>
+                <p className="font-medium">The pipeline cannot start:</p>
                 <ul className="mt-1 list-disc pl-5">
                   {view.issues.map((i, n) => (
                     <li key={n}>{i.message}</li>
@@ -804,11 +809,11 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
           </div>
         )}
 
-        <Block title="Lavagna" action={<Legend />}>
+        <Block title="Board" action={<Legend />}>
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0">
               <Board p={p} states={states} agents={view.agents} origins={origins} selected={node} onSelect={select} />
-              <p className="mt-1.5 px-1 text-[12px] text-muted">Clic su un nodo: chi è, cosa riceve e consegna, chi lo sfida. Le frecce verdi sono consegne già fatte.</p>
+              <p className="mt-1.5 px-1 text-[12px] text-muted">Click a node: who it is, what it receives and hands off, who challenges it. Green arrows are handoffs already done.</p>
               {selected && <Inspector place={place} p={p} n={selected} run={run} onClose={() => go({ node: undefined })} />}
             </div>
             <NotaryPanel place={place} pipelineId={p.id} run={run} onSelect={select} />
@@ -816,11 +821,11 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
         </Block>
 
         <Block
-          title={live ? 'Giro in corso · linea del tempo' : run ? 'Giro scelto · linea del tempo' : 'Linea del tempo'}
+          title={live ? 'Run in progress · timeline' : run ? 'Selected run · timeline' : 'Timeline'}
           action={
             live && run ? (
               <button type="button" onClick={() => void usePipelines.getState().stop(run.record.id)} className={`${pill} hover:!bg-[var(--del-bg)] hover:!text-[var(--del-fg)]`}>
-                <Square className="size-3 fill-current" aria-hidden /> Ferma
+                <Square className="size-3 fill-current" aria-hidden /> Stop
               </button>
             ) : undefined
           }
@@ -834,11 +839,11 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
                   {run.record.note && <span className="text-[12.5px] text-muted">· {run.record.note}</span>}
                   <span className="flex-1" />
                   <span className="text-[12.5px] text-muted tabular-nums">
-                    {run.record.turnsUsed}/{run.record.maxTurns} turni · {elapsedMs(endedMs - startedMs)}
+                    {run.record.turnsUsed}/{run.record.maxTurns} turns · {elapsedMs(endedMs - startedMs)}
                   </span>
                 </>
               ) : (
-                <span className="text-[13px] text-muted">Nessun giro ancora: la pipeline non è mai partita.</span>
+                <span className="text-[13px] text-muted">No runs yet: the pipeline has never started.</span>
               )}
             </div>
             {run && (
@@ -857,7 +862,7 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
                     <span className="w-[150px] shrink-0">
                       <StateChip st={st} />
                     </span>
-                    <button type="button" onClick={() => select(n.id)} title="Mostra sulla lavagna" className="min-w-0 flex-1 text-left hover:underline">
+                    <button type="button" onClick={() => select(n.id)} title="Show on the board" className="min-w-0 flex-1 text-left hover:underline">
                       <span className={`block truncate text-[14px] ${n.kind === 'step' ? 'font-mono text-[13px] font-medium' : 'font-medium'}`}>
                         {n.kind === 'gate' && <DoorOpen className="mr-1 inline size-3.5 align-[-2px]" style={{ color: SCHEMA_TONE[n.schema] }} aria-hidden />}
                         {nodeName(n, bots)}
@@ -871,7 +876,7 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
                     </button>
                     {src && (
                       <button type="button" onClick={src} className="text-[12px] text-muted hover:text-fg hover:underline">
-                        fonte
+                        source
                       </button>
                     )}
                     <span className="text-[12px] text-muted">{r?.executor ?? '—'}</span>
@@ -889,9 +894,9 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
           <QuestionsCard place={place} v={view} p={p} />
         </div>
 
-        <Block title={`Ultimi giri · ${view.runs.length}`} hint="Ogni giro sta in .cortex/pipelines/<id>/runs/: run.json, notary.jsonl e le consegne.">
+        <Block title={`Latest runs · ${view.runs.length}`} hint="Every run lives in .cortex/pipelines/<id>/runs/: run.json, notary.jsonl and the handoffs.">
           {view.runs.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">Ancora nessun giro.</p>
+            <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">No runs yet.</p>
           ) : (
             <ul className="divide-y divide-line rounded-2xl border border-line bg-panel">
               {view.runs.map((r) => (

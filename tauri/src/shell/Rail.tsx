@@ -13,7 +13,7 @@ import { BotGlyph, StatusDot } from '../bots/BotIcon'
 import { ThemeMark } from '../themes/marks'
 import { useAppTheme } from '../themes/ThemeProvider'
 import { Settings } from './Settings'
-import { L, T } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
 
 /** Le iniziali del quadrato: prima lettera maiuscola + la seconda della prima parola, o le iniziali di due parole. */
 export function initials(name: string): string {
@@ -89,7 +89,7 @@ function Count({ n, strong, testId }: { n: number; strong?: boolean; testId: str
   )
 }
 
-/** Menu di un progetto (clic destro): Rinomina, Rimuovi dall'elenco (la cartella resta). */
+/** A project's menu (right click): Rename, Remove from the list (the folder stays). */
 function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: number; y: number }; onClose(): void }) {
   const renameProject = useApp((s) => s.renameProject)
   const removeProject = useApp((s) => s.removeProject)
@@ -108,14 +108,14 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
   }, [onClose])
   const item = 'w-full rounded-lg px-2.5 py-1 text-left hover:bg-hover'
   return (
-    <div ref={box} role="menu" aria-label={`Progetto ${project.name}`} style={{ left: at.x, top: at.y }} className="fixed z-30 w-60 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
+    <div ref={box} role="menu" aria-label={`Project ${project.name}`} style={{ left: at.x, top: at.y }} className="fixed z-30 w-60 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
       {step === 'menu' && (
         <>
           <button type="button" role="menuitem" className={item} onClick={() => setStep('rename')}>
-            Rinomina
+            {L.rename}
           </button>
           <button type="button" role="menuitem" className={item} onClick={() => setStep('remove')}>
-            Rimuovi dall'elenco
+            Remove from the list
           </button>
         </>
       )}
@@ -128,23 +128,23 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
             onClose()
           }}
         >
-          <input autoFocus aria-label="Nome del progetto" value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-2 py-1 outline-none" />
+          <input autoFocus aria-label="Project name" value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-2 py-1 outline-none" />
           <div className="mt-1.5 flex justify-end gap-2">
             <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={onClose}>
-              Annulla
+              {L.cancel}
             </button>
             <button type="submit" className="rounded-full bg-accent px-2.5 py-0.5 text-on-accent">
-              Rinomina
+              {L.rename}
             </button>
           </div>
         </form>
       )}
       {step === 'remove' && (
         <div className="p-1.5 text-[12.5px] leading-5">
-          Togliere «{project.name}» da Cortex? La cartella e le sue chat restano su disco.
+          Remove “{project.name}” from Cortex? The folder and its chats stay on disk.
           <div className="mt-1.5 flex justify-end gap-2">
             <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={onClose}>
-              Annulla
+              {L.cancel}
             </button>
             <button
               type="button"
@@ -154,7 +154,7 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
                 onClose()
               }}
             >
-              Rimuovi
+              {L.remove}
             </button>
           </div>
         </div>
@@ -163,7 +163,7 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
   )
 }
 
-/** Bot in barra 1: solo fissati, al lavoro o che cercano te; poi «Tutti i bot (N)» e «+ Nuovo bot». */
+/** Bots in the rail: only pinned, working or looking for you; then «All bots (N)» and «+ New bot». */
 function RailBots() {
   const bots = useBotList()
   const selection = useApp((s) => s.selection)
@@ -220,7 +220,7 @@ function RailBots() {
         type="button"
         onClick={() => setNewOpen(true)}
         disabled={!writable}
-        title={writable ? L.newBot : 'Sola lettura'}
+        title={writable ? L.newBot : L.readOnly}
         aria-label={L.newBot}
         className="mt-1 grid size-10 place-items-center rounded-full border border-dashed border-line text-muted transition-colors duration-150 hover:border-fg/40 hover:text-fg disabled:opacity-40"
       >
@@ -252,7 +252,7 @@ export function Rail() {
     <aside aria-label={L.navigation} className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
       <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto pt-4 pb-3">
         {app.look !== 'cortex' && (
-          <div className="mb-2 grid h-8 place-items-center" title={app.look === 'teamsystem' ? 'Tema TeamSystem' : 'Tema SacredSpace'}>
+          <div className="mb-2 grid h-8 place-items-center" title={app.look === 'teamsystem' ? 'TeamSystem theme' : 'SacredSpace theme'}>
             <ThemeMark r={app} size={20} className={app.look === 'teamsystem' ? 'h-7 w-auto text-fg' : ''} />
           </div>
         )}
@@ -291,7 +291,7 @@ export function Rail() {
             >
             <RailButton
               testId="project-tile"
-              label={p.missing ? `${p.name} · cartella mancante` : p.name}
+              label={p.missing ? `${p.name} · ${P.missingFolder}` : p.name}
               short={p.name}
               active={here}
               onClick={() => (here && collapsed ? toggleSidebar2() : select({ kind: 'project', id: p.id }))}
@@ -299,7 +299,7 @@ export function Rail() {
                 p.missing && (
                   <span data-testid="missing-mark" className="absolute -right-1.5 -bottom-1 grid size-4 place-items-center rounded-full bg-panel text-muted ring-2 ring-[var(--side)]">
                     <FolderX className="size-2.5" aria-hidden />
-                    <span className="sr-only">cartella mancante</span>
+                    <span className="sr-only">{P.missingFolder}</span>
                   </span>
                 )
               }
@@ -309,12 +309,12 @@ export function Rail() {
             </div>
           )
         })}
-        {projects.length === 0 && <p className="px-2 text-center text-[10.5px] leading-tight text-muted">Nessuno</p>}
+        {projects.length === 0 && <p className="px-2 text-center text-[10.5px] leading-tight text-muted">None</p>}
         <button
           type="button"
           onClick={() => void addProject()}
           disabled={!writable}
-          title={writable ? L.addProject : 'Sola lettura'}
+          title={writable ? L.addProject : L.readOnly}
           aria-label={L.addProject}
           className="mt-1 grid size-10 place-items-center rounded-2xl border border-dashed border-line text-muted transition-colors duration-150 hover:border-fg/40 hover:text-fg disabled:opacity-40"
         >
@@ -329,8 +329,8 @@ export function Rail() {
         <button
           type="button"
           onClick={toggleSidebar2}
-          title={`${collapsed ? 'Apri' : 'Chiudi'} la barra laterale (⌘B)`}
-          aria-label={`${collapsed ? 'Apri' : 'Chiudi'} la barra laterale`}
+          title={`${collapsed ? 'Open' : 'Close'} the sidebar (⌘B)`}
+          aria-label={`${collapsed ? 'Open' : 'Close'} the sidebar`}
           aria-keyshortcuts="Meta+B"
           className="grid size-10 place-items-center rounded-2xl text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"
         >

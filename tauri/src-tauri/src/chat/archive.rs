@@ -107,7 +107,7 @@ pub fn decode_chat(bytes: &[u8], project_id: Option<&str>, chat_id: &str) -> Dec
             if f.conversation.id != chat_id
                 || project_id.is_some_and(|p| f.conversation.project_id != p) =>
         {
-            Decoded::Corrupt("id della chat o del progetto diverso dal percorso".into())
+            Decoded::Corrupt("chat or project id differs from the path".into())
         }
         Ok(f) => Decoded::Ok(f.conversation),
         Err(e) => Decoded::Corrupt(e.to_string()),
@@ -186,15 +186,21 @@ fn name_of(p: &Path) -> String {
 
 pub fn corrupt_warning(backup: Option<&str>) -> String {
     match backup {
-        Some(b) => format!("Una chat non era leggibile ed è stata messa da parte in {b}: le altre si aprono normalmente."),
-        None => "Una chat non è leggibile (lasciata dov'è: sola lettura): le altre si aprono normalmente.".into(),
+        Some(b) => {
+            format!("A chat was not readable and was set aside in {b}: the others open normally.")
+        }
+        None => {
+            "A chat is not readable (left where it is: read-only): the others open normally.".into()
+        }
     }
 }
 
 pub fn newer_warning(backup: Option<&str>) -> String {
     match backup {
-        Some(b) => format!("Una chat è stata scritta da una versione più recente di Cortex ed è stata messa da parte in {b}."),
-        None => "Una chat è stata scritta da una versione più recente di Cortex (lasciata dov'è).".into(),
+        Some(b) => {
+            format!("A chat was written by a newer version of Cortex and was set aside in {b}.")
+        }
+        None => "A chat was written by a newer version of Cortex (left where it is).".into(),
     }
 }
 
@@ -291,7 +297,7 @@ impl Archive {
     pub fn write_chat(&self, c: &Conversation) -> CortexResult<()> {
         let dir = self.project_dir(&c.project_id);
         std::fs::create_dir_all(&dir)
-            .map_err(|e| CortexError::io("cartella delle chat non creata", &e))?;
+            .map_err(|e| CortexError::io("chats folder not created", &e))?;
         json_io::write_json_atomic_unescaped(
             &self.chat_path(&c.project_id, &c.id),
             &ChatFile {
@@ -337,8 +343,8 @@ impl Archive {
                         })
                         .flatten();
                     warnings.push(match backup {
-                        Some(b) => format!("L'indice delle chat è di una versione più recente di Cortex: messo da parte in {b} e ricostruito dai file delle chat."),
-                        None => "L'indice delle chat è di una versione più recente di Cortex: ricostruito in memoria dai file delle chat.".into(),
+                        Some(b) => format!("The chat index is from a newer version of Cortex: set aside in {b} and rebuilt from the chat files."),
+                        None => "The chat index is from a newer version of Cortex: rebuilt in memory from the chat files.".into(),
                     });
                 }
                 Some((bytes, _)) => {
@@ -348,15 +354,12 @@ impl Archive {
                     {
                         Ok(chats) => entries = chats,
                         Err(_) => warnings.push(
-                            "L'indice delle chat non era leggibile: ricostruito dai file delle chat."
-                                .into(),
+                            "The chat index was not readable: rebuilt from the chat files.".into(),
                         ),
                     }
                 }
-                None => warnings.push(
-                    "L'indice delle chat non era leggibile: ricostruito dai file delle chat."
-                        .into(),
-                ),
+                None => warnings
+                    .push("The chat index was not readable: rebuilt from the chat files.".into()),
             }
             if entries.is_empty() {
                 dirty = true;
@@ -398,7 +401,7 @@ impl Archive {
     /// Indice ordinato per `(createdAt, id)` come Swift.
     pub fn write_index(&self, project_id: &str, chats: &[ChatSummary]) -> CortexResult<()> {
         std::fs::create_dir_all(self.project_dir(project_id))
-            .map_err(|e| CortexError::io("cartella delle chat non creata", &e))?;
+            .map_err(|e| CortexError::io("chats folder not created", &e))?;
         let mut sorted = chats.to_vec();
         sorted.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
         json_io::write_json_atomic_unescaped(
@@ -425,7 +428,7 @@ impl Archive {
             return Some(Migration {
                 written: 0,
                 backup: None,
-                warning: Some("Le chat di questo progetto sono nel formato precedente: si migrano quando Cortex può scrivere.".into()),
+                warning: Some("The chats of this project are in the previous format: they are migrated when Cortex can write.".into()),
             });
         }
         let bytes = std::fs::read(&legacy).ok();
@@ -438,7 +441,7 @@ impl Archive {
                 let backup = Self::move_aside(&legacy, project_id, &format!("v{v}"), "bak.json");
                 return Some(Migration {
                     written: 0,
-                    warning: Some(format!("Le conversazioni sono state scritte da una versione più recente di Cortex: il file è stato messo da parte in {}.", backup.clone().unwrap_or_default())),
+                    warning: Some(format!("The conversations were written by a newer version of Cortex: the file was set aside in {}.", backup.clone().unwrap_or_default())),
                     backup,
                 });
             }
@@ -450,7 +453,7 @@ impl Archive {
             return Some(Migration {
                 written: 0,
                 warning: Some(format!(
-                    "Il file delle conversazioni non era leggibile ed è stato rinominato in {}.",
+                    "The conversations file was not readable and was renamed to {}.",
                     backup.clone().unwrap_or_default()
                 )),
                 backup,
@@ -474,7 +477,9 @@ impl Archive {
                     return Some(Migration {
                         written: 0,
                         backup: None,
-                        warning: Some(format!("Migrazione delle chat rimandata: impossibile scrivere il backup ({e}).")),
+                        warning: Some(format!(
+                            "Chat migration postponed: the backup could not be written ({e})."
+                        )),
                     });
                 }
                 name_of(&target)
@@ -493,7 +498,7 @@ impl Archive {
                 return Some(Migration {
                     written,
                     backup: Some(backup_name),
-                    warning: Some(format!("Migrazione delle chat interrotta ({e}): riprenderà alla prossima apertura del progetto.")),
+                    warning: Some(format!("Chat migration interrupted ({e}): it will resume the next time the project opens.")),
                 });
             }
             written += 1;

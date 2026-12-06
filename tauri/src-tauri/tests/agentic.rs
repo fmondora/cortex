@@ -455,7 +455,7 @@ fn nessun_accesso_fuori_dalla_cartella_link_compresi() {
     let det =
         detail::read_agent(p, ".claude/agents/dentro.md", &ScanOptions::default(), true).unwrap();
     assert!(det.memories.is_empty());
-    assert!(det.memory_note.unwrap().contains("porta fuori"));
+    assert!(det.memory_note.unwrap().contains("leads outside"));
     // Un link che porta fuori non si apre nemmeno come agente.
     assert!(matches!(
         detail::read_agent(p, ".claude/agents/link.md", &ScanOptions::default(), true),

@@ -31,8 +31,12 @@ pub const PROJECT_SETTINGS_FILE: &str = "project-settings.json";
 /// Bot contemporanei per progetto, se non detto altrimenti. *Default, modificabile.*
 pub const DEFAULT_MAX_CONCURRENT: u32 = 2;
 pub const MAX_CONCURRENT_LIMIT: u32 = 10;
-pub const RULES_HEADING: &str = "## Regole dalla chat";
-pub const RULES_EMPTY: &str = "*Ancora nessuna: scrivi «d'ora in poi …» nella chat del bot.*";
+pub const RULES_HEADING: &str = "## Rules from the chat";
+pub const RULES_EMPTY: &str = "*None yet: write “from now on …” in the bot's chat.*";
+/// The same section in SOUL.md files written before T13a (user data: found, never rewritten).
+pub const LEGACY_RULES_HEADING: &str = "## Regole dalla chat";
+pub const LEGACY_RULES_EMPTY: &str =
+    "*Ancora nessuna: scrivi «d'ora in poi …» nella chat del bot.*";
 
 /// Stato di lavoro di un bot (non configurazione): `.stato.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,10 +123,10 @@ pub fn slugify(name: &str) -> String {
 }
 
 pub fn default_memory(name: &str) -> String {
-    format!("# Memoria di {name}\n\nQui il bot tiene ciò che ha imparato. Puoi correggerla quando vuoi.\n")
+    format!("# Memory of {name}\n\nHere the bot keeps what it has learned. You can correct it whenever you want.\n")
 }
 
-const INSTRUCTIONS_README: &str = "# Istruzioni\n\nI file `.md` di questa cartella si aggiungono alle istruzioni del bot a ogni giro, dopo SOUL.md.\nUsali per procedure lunghe o liste di controllo che non vuoi tenere nell'anima del bot.\n";
+const INSTRUCTIONS_README: &str = "# Instructions\n\nThe `.md` files in this folder are added to the bot's instructions on every run, after SOUL.md.\nUse them for long procedures or checklists you do not want to keep in the bot's soul.\n";
 
 impl BotStore {
     pub fn new(gate: Arc<WriteGate>, cfg: BotStoreConfig) -> Arc<Self> {
@@ -179,20 +183,22 @@ impl BotStore {
                     out.push((name, c));
                 }
                 Ok(_) => self.warn(format!(
-                    "Il bot «{name}» è stato scritto da una versione più recente di Cortex: lasciato dov'è."
+                    "The bot “{name}” was written by a newer version of Cortex: left where it is."
                 )),
                 Err(err) => {
                     if self.gate.check().is_ok() {
                         let w = match json_io::move_to_backup(&file) {
                             Ok(b) => format!(
-                                "bot.json di «{name}» illeggibile, spostato in {}: {err}",
+                                "bot.json of “{name}” unreadable, moved to {}: {err}",
                                 b.file_name().unwrap_or_default().to_string_lossy()
                             ),
-                            Err(_) => format!("bot.json di «{name}» illeggibile: {err}"),
+                            Err(_) => format!("bot.json of “{name}” unreadable: {err}"),
                         };
                         self.warn(w);
                     } else {
-                        self.warn(format!("bot.json di «{name}» illeggibile, lasciato dov'è: {err}"));
+                        self.warn(format!(
+                            "bot.json of “{name}” unreadable, left where it is: {err}"
+                        ));
                     }
                 }
             }
@@ -224,7 +230,7 @@ impl BotStore {
 
     pub fn dir(&self, id: &str) -> CortexResult<PathBuf> {
         self.dir_of(id)
-            .ok_or_else(|| CortexError::NotFound("Bot non trovato.".into()))
+            .ok_or_else(|| CortexError::NotFound("Bot not found.".into()))
     }
 
     pub fn get(&self, id: &str) -> CortexResult<BotConfig> {
@@ -253,7 +259,7 @@ impl BotStore {
     pub fn write_text(&self, path: &Path, text: &str) -> CortexResult<()> {
         self.gate.check()?;
         if let Some(p) = path.parent() {
-            std::fs::create_dir_all(p).map_err(|e| io("cartella del bot", e))?;
+            std::fs::create_dir_all(p).map_err(|e| io("bot folder", e))?;
         }
         json_io::write_atomic(path, text.as_bytes())
     }
@@ -304,9 +310,9 @@ impl BotStore {
         config.validate()?;
         let slug = self.unique_slug(&slugify(&name));
         let dir = self.root.join(&slug);
-        std::fs::create_dir_all(dir.join("istruzioni")).map_err(|e| io("cartella del bot", e))?;
-        std::fs::create_dir_all(dir.join("registro")).map_err(|e| io("cartella del bot", e))?;
-        std::fs::create_dir_all(dir.join("chats")).map_err(|e| io("cartella del bot", e))?;
+        std::fs::create_dir_all(dir.join("istruzioni")).map_err(|e| io("bot folder", e))?;
+        std::fs::create_dir_all(dir.join("registro")).map_err(|e| io("bot folder", e))?;
+        std::fs::create_dir_all(dir.join("chats")).map_err(|e| io("bot folder", e))?;
         let soul = with_name(&draft.soul, &name);
         self.write_text(&dir.join(SOUL_FILE), &soul)?;
         self.write_text(&dir.join(MEMORY_FILE), &default_memory(&name))?;
@@ -342,7 +348,7 @@ impl BotStore {
         if !cap.supports(next.permission_mode) {
             let clamped = cap.clamp(next.permission_mode);
             notice = Some(format!(
-                "{}: «{}» non è ancora verificata, il bot passa a «{}».",
+                "{}: “{}” is not verified yet, the bot switches to “{}”.",
                 cap.label,
                 next.permission_mode.label(),
                 clamped.label()
@@ -358,10 +364,10 @@ impl BotStore {
     pub fn write_raw(&self, id: &str, text: &str) -> CortexResult<BotConfig> {
         let dir = self.dir(id)?;
         let c: BotConfig = serde_json::from_str(text)
-            .map_err(|e| CortexError::InvalidData(format!("bot.json non valido: {e}")))?;
+            .map_err(|e| CortexError::InvalidData(format!("invalid bot.json: {e}")))?;
         if !c.id.eq_ignore_ascii_case(id) {
             return Err(CortexError::InvalidData(
-                "bot.json: l'id non si cambia dal file grezzo.".into(),
+                "bot.json: the id cannot be changed from the raw file.".into(),
             ));
         }
         c.validate()?;
@@ -394,10 +400,10 @@ impl BotStore {
         );
         let slug = self.unique_slug(&base);
         let dir = self.root.join(&slug);
-        std::fs::create_dir_all(dir.join("registro")).map_err(|e| io("cartella del bot", e))?;
-        std::fs::create_dir_all(dir.join("chats")).map_err(|e| io("cartella del bot", e))?;
+        std::fs::create_dir_all(dir.join("registro")).map_err(|e| io("bot folder", e))?;
+        std::fs::create_dir_all(dir.join("chats")).map_err(|e| io("bot folder", e))?;
         copy_dir(&src.join("istruzioni"), &dir.join("istruzioni"))?;
-        let name: String = format!("{} (copia)", c.name).chars().take(60).collect();
+        let name: String = format!("{} (copy)", c.name).chars().take(60).collect();
         let soul = std::fs::read_to_string(src.join(SOUL_FILE)).unwrap_or_default();
         self.write_text(&dir.join(SOUL_FILE), &soul)?;
         self.write_text(&dir.join(MEMORY_FILE), &default_memory(&name))?;
@@ -419,7 +425,7 @@ impl BotStore {
         self.gate.check()?;
         let dir = self.dir(id)?;
         let trash = self.cfg.trash_dir.clone().ok_or_else(|| {
-            CortexError::NotAvailable("Cestino non trovato: il bot non è stato eliminato.".into())
+            CortexError::NotAvailable("Trash not found: the bot was not deleted.".into())
         })?;
         std::fs::create_dir_all(&trash).map_err(|e| io("Cestino", e))?;
         let slug = dir
@@ -436,7 +442,7 @@ impl BotStore {
         if std::fs::rename(&dir, &target).is_err() {
             // Un altro volume: copia completa, poi si toglie l'originale (solo se la copia c'è).
             copy_dir(&dir, &target)?;
-            std::fs::remove_dir_all(&dir).map_err(|e| io("eliminazione del bot", e))?;
+            std::fs::remove_dir_all(&dir).map_err(|e| io("deleting the bot", e))?;
         }
         self.list();
         Ok(target)
@@ -522,7 +528,7 @@ impl BotStore {
 
     pub fn set_paused_all(&self, paused: bool) -> CortexResult<()> {
         self.gate.check()?;
-        std::fs::create_dir_all(&self.root).map_err(|e| io("cartella dei bot", e))?;
+        std::fs::create_dir_all(&self.root).map_err(|e| io("bots folder", e))?;
         let g = GlobalBotSettings { paused, version: 1 };
         json_io::write_atomic(
             &self.root.join(GLOBAL_FILE),
@@ -579,7 +585,7 @@ pub fn secs_now() -> Date {
 
 /// Copia ricorsiva (file e cartelle; i link simbolici si saltano).
 pub fn copy_dir(src: &Path, dst: &Path) -> CortexResult<()> {
-    std::fs::create_dir_all(dst).map_err(|e| io("copia", e))?;
+    std::fs::create_dir_all(dst).map_err(|e| io("copy", e))?;
     let Ok(entries) = std::fs::read_dir(src) else {
         return Ok(());
     };
@@ -592,7 +598,7 @@ pub fn copy_dir(src: &Path, dst: &Path) -> CortexResult<()> {
         if ft.is_dir() {
             copy_dir(&e.path(), &to)?;
         } else if ft.is_file() {
-            std::fs::copy(e.path(), &to).map_err(|e| io("copia", e))?;
+            std::fs::copy(e.path(), &to).map_err(|e| io("copy", e))?;
         }
     }
     Ok(())
@@ -603,11 +609,12 @@ pub fn copy_dir(src: &Path, dst: &Path) -> CortexResult<()> {
 /// Il titolo di SOUL.md segue il nome, finché comincia con «# ».
 pub fn with_name(soul: &str, name: &str) -> String {
     let name = if name.trim().is_empty() {
-        "Senza nome"
+        "Untitled"
     } else {
         name.trim()
     };
-    let s = soul.replace("{nome}", name);
+    // «{nome}»: the placeholder of templates written before T13a.
+    let s = soul.replace("{name}", name).replace("{nome}", name);
     let mut lines: Vec<String> = s.lines().map(String::from).collect();
     if let Some(first) = lines.iter_mut().find(|l| l.starts_with("# ")) {
         *first = format!("# {name}");
@@ -668,54 +675,59 @@ fn schedule(cron: &str, prompt: &str) -> Schedule {
     }
 }
 
-/// I modelli del foglio «+ Nuovo bot» (dal prototipo, con le Sessioni al posto dei Lavori).
+/// The templates of the «+ New bot» sheet (from the prototype, with Sessions instead of Jobs).
+/// Keys are codes (kept); texts are English.
 pub fn templates() -> Vec<BotTemplate> {
     let r = rules_block();
     vec![
         BotTemplate {
             key: "tester".into(),
             label: "Tester".into(),
-            blurb: "Prova le Sessioni prima che arrivino a te.".into(),
-            draft: draft("Tester", "Prova le Sessioni pronte e ti dice cosa si è rotto.", "Qualità", "flask", "indigo", format!("# {{nome}}\n\nSono pignolo ma gentile. Niente ti arriva senza essere stato provato almeno una volta.\n\n## Cosa faccio\n\n- Guardo le Sessioni pronte nei progetti abilitati.\n- Ti dico cosa si è rotto, con il passo per rifarlo.\n\n## Cosa non faccio\n\n- Non correggo il codice degli altri: propongo una Sessione.\n\n## Come parlo\n\n- Corto. Prima l'esito, poi i dettagli.\n\n{r}"), vec![schedule("0 8 * * *", "Controlla le Sessioni pronte nei progetti abilitati e dimmi cosa non va.")]),
+            blurb: "Tries Sessions before they reach you.".into(),
+            draft: draft("Tester", "Tries the ready Sessions and tells you what broke.", "Quality", "flask", "indigo", format!("# {{name}}\n\nI am picky but kind. Nothing reaches you without being tried at least once.\n\n## What I do\n\n- I look at the ready Sessions in the enabled projects.\n- I tell you what broke, with the step to reproduce it.\n\n## What I do not do\n\n- I do not fix other people's code: I propose a Session.\n\n## How I talk\n\n- Short. The outcome first, then the details.\n\n{r}"), vec![schedule("0 8 * * *", "Check the ready Sessions in the enabled projects and tell me what is wrong.")]),
         },
         BotTemplate {
             key: "revisore".into(),
-            label: "Revisore".into(),
-            blurb: "Rilegge i diff e fa domande.".into(),
-            draft: draft("Revisore", "Rilegge i diff con calma e fa domande.", "Qualità", "eye", "teal", format!("# {{nome}}\n\nLeggo piano e chiedo prima di giudicare.\n\n## Cosa faccio\n\n- Rileggo i diff delle Sessioni pronte.\n- Faccio una domanda alla volta, in chat.\n\n## Cosa non faccio\n\n- Non approvo al posto tuo.\n\n{r}"), vec![]),
+            label: "Reviewer".into(),
+            blurb: "Rereads diffs and asks questions.".into(),
+            draft: draft("Reviewer", "Rereads diffs calmly and asks questions.", "Quality", "eye", "teal", format!("# {{name}}\n\nI read slowly and ask before judging.\n\n## What I do\n\n- I reread the diffs of the ready Sessions.\n- I ask one question at a time, in the chat.\n\n## What I do not do\n\n- I do not approve in your place.\n\n{r}"), vec![]),
         },
         BotTemplate {
             key: "documentarista".into(),
-            label: "Documentarista".into(),
-            blurb: "Tiene in ordine README e note.".into(),
-            draft: draft("Documentarista", "Tiene aggiornati README e note quando il codice cambia.", "Documentazione", "book", "amber", format!("# {{nome}}\n\nQuando una Sessione cambia qualcosa, aggiorno la pagina che lo racconta. Scrivo per chi riaprirà il progetto tra sei mesi.\n\n## Cosa faccio\n\n- Propongo di aggiornare README e note dopo le Sessioni unite.\n- Segnalo le note che contraddicono il codice.\n\n## Cosa non faccio\n\n- Non tocco il codice.\n\n## Come parlo\n\n- Frasi corte, un esempio quando serve.\n\n{r}"), vec![schedule("0 18 * * 1-5", "Guarda le Sessioni unite oggi e dimmi quali note andrebbero aggiornate.")]),
+            label: "Documentarian".into(),
+            blurb: "Keeps READMEs and notes in order.".into(),
+            draft: draft("Documentarian", "Keeps READMEs and notes up to date when the code changes.", "Documentation", "book", "amber", format!("# {{name}}\n\nWhen a Session changes something, I update the page that tells about it. I write for whoever reopens the project in six months.\n\n## What I do\n\n- I propose updating READMEs and notes after merged Sessions.\n- I point out notes that contradict the code.\n\n## What I do not do\n\n- I do not touch the code.\n\n## How I talk\n\n- Short sentences, an example when needed.\n\n{r}"), vec![schedule("0 18 * * 1-5", "Look at the Sessions merged today and tell me which notes should be updated.")]),
         },
         BotTemplate {
             key: "vuoto".into(),
-            label: "Vuoto".into(),
-            blurb: "Parti da un foglio bianco.".into(),
-            draft: draft("", "", "Ricerca", "bot", "slate", format!("# {{nome}}\n\n*Chi sono, in due righe.*\n\n## Cosa faccio\n\n-\n\n## Cosa non faccio\n\n-\n\n{r}"), vec![]),
+            label: "Blank".into(),
+            blurb: "Start from a blank page.".into(),
+            draft: draft("", "", "Research", "bot", "slate", format!("# {{name}}\n\n*Who I am, in two lines.*\n\n## What I do\n\n-\n\n## What I do not do\n\n-\n\n{r}"), vec![]),
         },
     ]
 }
 
-/// «Descrivilo a parole»: una bozza che riprende la descrizione. Nessun modello viene chiamato.
+/// «Describe it in words»: a draft that takes up the description. No model is called.
 pub fn draft_from_words(text: &str) -> BotDraft {
     let clean = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let t = clean.to_lowercase();
-    let symbol = if t.contains("prov") || t.contains("test") {
+    let symbol = if t.contains("prov") || t.contains("test") || t.contains("tries") {
         "flask"
     } else if t.contains("doc") || t.contains("readme") || t.contains("not") {
         "book"
-    } else if t.contains("riles") || t.contains("revis") || t.contains("diff") {
+    } else if t.contains("riles")
+        || t.contains("revis")
+        || t.contains("review")
+        || t.contains("diff")
+    {
         "eye"
     } else {
         "sparkles"
     };
     let group = match symbol {
-        "flask" | "eye" => "Qualità",
-        "book" => "Documentazione",
-        _ => "Ricerca",
+        "flask" | "eye" => "Quality",
+        "book" => "Documentation",
+        _ => "Research",
     };
     let doing: String = clean.chars().take(60).collect();
     let role: String = if clean.chars().count() > 70 {
@@ -723,6 +735,6 @@ pub fn draft_from_words(text: &str) -> BotDraft {
     } else {
         clean.clone()
     };
-    let soul = format!("# {{nome}}\n\nMi hai descritto così: «{clean}». Parto da qui e mi correggi strada facendo.\n\n## Cosa faccio\n\n- {doing}.\n- Ti scrivo quando trovo qualcosa che merita la tua attenzione.\n\n## Cosa non faccio\n\n- Non agisco sui progetti che non sono spuntati.\n- Non cambio niente senza dirtelo.\n\n## Come parlo\n\n- Frasi corte, in italiano.\n\n{}", rules_block());
-    draft("Aiutante", &role, group, symbol, "pink", soul, vec![])
+    let soul = format!("# {{name}}\n\nYou described me like this: “{clean}”. I start from here and you correct me along the way.\n\n## What I do\n\n- {doing}.\n- I write to you when I find something that deserves your attention.\n\n## What I do not do\n\n- I do not act on projects that are not ticked.\n- I do not change anything without telling you.\n\n## How I talk\n\n- Short sentences.\n\n{}", rules_block());
+    draft("Helper", &role, group, symbol, "pink", soul, vec![])
 }

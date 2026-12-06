@@ -145,7 +145,7 @@ describe('esempi IPC condivisi con Rust', () => {
   it('T4: albero, contenuti, salvataggi, eventi e ⌘P come li manda Rust', () => {
     const tree = sample('files-tree.json')
     expect(isFileTree(tree)).toBe(true)
-    expect(isFileTree({ ...tree, nodes: [{ ...tree.nodes[0], kind: 'cartella' }] })).toBe(false)
+    expect(isFileTree({ ...tree, nodes: [{ ...tree.nodes[0], kind: 'the folder' }] })).toBe(false)
     const contents = sample('file-contents.json') as unknown as Record<string, unknown>[]
     expect(contents.every(isFileContent)).toBe(true)
     // Testo solo per i contenuti di testo.

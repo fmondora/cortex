@@ -208,10 +208,10 @@ fn crea_diff_e_approva_con_merge_no_ff() {
     assert!(lines
         .iter()
         .any(|l| l.kind == LineKind::Add && l.text == "seconda riga cambiata"));
-    assert_eq!(d.text, "2 file · +3 −1");
+    assert_eq!(d.text, "2 files · +3 −1");
     assert_eq!(
         e.store.view(&id).unwrap().diff_text.as_deref(),
-        Some("2 file · +3 −1")
+        Some("2 files · +3 −1")
     );
 
     let before = e.head();
@@ -269,7 +269,7 @@ fn approva_rifiuta_repository_o_worktree_sporchi() {
     let err = e.store.approve(&id).unwrap_err();
     assert!(
         err.to_string()
-            .contains("Il worktree della sessione ha modifiche non committate"),
+            .contains("The session worktree has uncommitted changes"),
         "{err}"
     );
 
@@ -280,7 +280,7 @@ fn approva_rifiuta_repository_o_worktree_sporchi() {
     let err = e.store.approve(&id).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "Il repository principale ha modifiche non committate: committale o mettile da parte prima di unire."
+        "The main repository has uncommitted changes: commit or stash them before merging."
     );
     assert_eq!(e.head(), head);
     assert_eq!(e.store.session(&id).unwrap().status, SessionStatus::Waiting);
@@ -290,7 +290,7 @@ fn approva_rifiuta_repository_o_worktree_sporchi() {
     let err = e.store.approve(&id).unwrap_err();
     assert!(
         err.to_string()
-            .contains("è su «altro», non sul branch base «main»"),
+            .contains("is on “altro”, not on the base branch “main”"),
         "{err}"
     );
 }
@@ -309,7 +309,7 @@ fn conflitto_annullato_e_nulla_cambia() {
     let err = e.store.approve(&id).unwrap_err();
     let msg = err.to_string();
     assert!(
-        msg.starts_with("Unione non riuscita, il branch base è rimasto com'era."),
+        msg.starts_with("Merge failed, the base branch stayed as it was."),
         "{msg}"
     );
     assert!(msg.contains("CONFLICT"), "{msg}");
@@ -366,7 +366,7 @@ fn ferma_interrompe_e_rilascia_il_lock() {
         .approve(&id)
         .unwrap_err()
         .to_string()
-        .contains("L'agente sta lavorando"));
+        .contains("The agent is working"));
     e.store.stop_agent(&id);
     assert!(e.store.wait_for_agent(&id, WAIT));
     assert_eq!(
@@ -428,7 +428,7 @@ fn progetto_non_git_o_agente_mancante_non_crea_nulla() {
             None,
         )
         .unwrap_err();
-    assert_eq!(err.to_string(), "Il progetto non è un repository git.");
+    assert_eq!(err.to_string(), "The project is not a git repository.");
     let err = e
         .store
         .start(
@@ -442,7 +442,7 @@ fn progetto_non_git_o_agente_mancante_non_crea_nulla() {
         )
         .unwrap_err();
     assert!(
-        err.to_string().starts_with("L'agente non è partito"),
+        err.to_string().starts_with("The agent did not start"),
         "{err}"
     );
     let err = e
@@ -550,7 +550,7 @@ fn sessione_pronta_o_fallita_crea_un_attenzione_approva_la_risolve() {
     assert_eq!(a.kind, AttentionKind::SessionReady);
     assert_eq!(a.actions, vec![AttentionAction::Open]);
     assert_eq!(a.project_id.as_deref(), Some(PID));
-    assert!(a.detail.contains("rivedi il diff"), "{}", a.detail);
+    assert!(a.detail.contains("review the diff"), "{}", a.detail);
     assert!(hub.running.list().is_empty(), "finita: non gira più");
     e.store.approve(&id).unwrap();
     assert!(hub.attentions.open_for(SourceType::Session, &id).is_none());
@@ -630,7 +630,7 @@ fn git_non_segue_un_gitdir_dentro_la_cartella_di_lavoro() {
     std::fs::create_dir_all(&evil).unwrap();
     std::fs::write(wt.join(".git"), "gitdir: cartella/.gitx\n").unwrap();
     let err = g.run(&["status"], &wt).unwrap_err();
-    assert!(err.contains("dentro la cartella di lavoro"), "{err}");
+    assert!(err.contains("inside the working folder"), "{err}");
     // Un gitdir fuori dalla cartella ma che non è quello di un worktree: fermo.
     let altrove = dir.path().join("altrove");
     std::fs::create_dir_all(&altrove).unwrap();
@@ -638,12 +638,12 @@ fn git_non_segue_un_gitdir_dentro_la_cartella_di_lavoro() {
     assert!(g
         .run(&["status"], &wt)
         .unwrap_err()
-        .contains("non è quello di un worktree"));
+        .contains("is not a worktree's one"));
     // Un `.git` che è un link: fermo.
     std::fs::remove_file(wt.join(".git")).unwrap();
     std::os::unix::fs::symlink(&evil, wt.join(".git")).unwrap();
     assert!(g
         .run(&["status"], &wt)
         .unwrap_err()
-        .contains("link simbolico"));
+        .contains("symbolic link"));
 }

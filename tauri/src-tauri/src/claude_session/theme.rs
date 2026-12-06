@@ -91,7 +91,7 @@ pub fn write_plugin(data: &Path, a: &TerminalAppearance) -> std::io::Result<Path
     let text = serde_json::to_string_pretty(&json!({
         "name": PLUGIN_NAME,
         "version": "1.0.0",
-        "description": "Il tema di Cortex per Claude Code (fascia sul messaggio utente).",
+        "description": "The Cortex theme for Claude Code (band on the user message).",
     }))
     .map_err(std::io::Error::other)?;
     write_if_changed(&manifest, &text)?;
@@ -147,7 +147,7 @@ pub fn for_terminal(
                     extra_args: vec!["--plugin-dir".into(), dir.to_string_lossy().into_owned()],
                 })
             }
-            Err(e) => eprintln!("cortex: plugin del tema di Claude non scritto: {e}"),
+            Err(e) => eprintln!("cortex: Claude theme plugin not written: {e}"),
         }
     }
     Some(ClaudeTheme {

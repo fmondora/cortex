@@ -82,7 +82,7 @@ fn version_of(bytes: &[u8]) -> Result<i64, String> {
     let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     v.get("version")
         .and_then(|v| v.as_i64())
-        .ok_or_else(|| "manca «version»".to_string())
+        .ok_or_else(|| "“version” is missing".to_string())
 }
 
 fn is_backup(name: &str) -> bool {
@@ -108,7 +108,7 @@ fn versioned<T: for<'de> Deserialize<'de>>(
         Err(e) => (State::Corrupt, e),
         Ok(v) if v > max => (
             State::Newer,
-            format!("versione {v}: scritto da un Cortex più recente, l'app non lo tocca"),
+            format!("version {v}: written by a newer Cortex, the app does not touch it"),
         ),
         Ok(_) => match serde_json::from_slice::<T>(bytes) {
             Ok(t) => detail(t),
@@ -119,7 +119,7 @@ fn versioned<T: for<'de> Deserialize<'de>>(
 
 fn plain_json(bytes: &[u8]) -> (State, String) {
     match serde_json::from_slice::<serde_json::Value>(bytes) {
-        Ok(_) => (State::Ok, "JSON leggibile".into()),
+        Ok(_) => (State::Ok, "readable JSON".into()),
         Err(e) => (State::Corrupt, e.to_string()),
     }
 }
@@ -133,10 +133,10 @@ fn chat_detail(
             counts.chats += 1;
             (
                 State::Ok,
-                format!("chat «{}», {} messaggi", c.title, c.messages.len()),
+                format!("chat “{}”, {} messages", c.title, c.messages.len()),
             )
         }
-        Decoded::Newer(v) => (State::Newer, format!("chat di versione {v}")),
+        Decoded::Newer(v) => (State::Newer, format!("chat of version {v}")),
         Decoded::Corrupt(e) => (State::Corrupt, e),
     }
 }
@@ -162,7 +162,7 @@ fn check(
         return (
             "backup".into(),
             State::Ok,
-            "copia di sicurezza lasciata da Cortex: letta, non decodificata".into(),
+            "backup copy left by Cortex: read, not decoded".into(),
         );
     }
     let (kind, (state, detail)) = match parts.as_slice() {
@@ -171,7 +171,7 @@ fn check(
             match crate::projects::decode(bytes) {
                 Ok(f) => {
                     counts.projects += f.projects.len();
-                    (State::Ok, format!("{} progetti", f.projects.len()))
+                    (State::Ok, format!("{} projects", f.projects.len()))
                 }
                 Err(e) => (State::Corrupt, e),
             },
@@ -182,14 +182,14 @@ fn check(
                 counts.sessions += f.sessions.len();
                 (
                     State::Ok,
-                    format!("{} Sessioni (versione {})", f.sessions.len(), f.version),
+                    format!("{} Sessions (version {})", f.sessions.len(), f.version),
                 )
             }),
         ),
         ["agents.json"] => (
             "agents",
             versioned::<AgentsFile>(bytes, AGENTS_VERSION, |f| {
-                (State::Ok, format!("{} agenti", f.providers.len()))
+                (State::Ok, format!("{} agents", f.providers.len()))
             }),
         ),
         ["chat-permissions.json"] => (
@@ -198,15 +198,15 @@ fn check(
             // metterebbe da parte), voci non valide o troppo larghe = scartate (permessi sicuri).
             match check_defaults(bytes) {
                 DefaultsCheck::Ok { kept, dropped: 0 } => {
-                    (State::Ok, format!("permessi di {kept} progetti"))
+                    (State::Ok, format!("permissions of {kept} projects"))
                 }
                 DefaultsCheck::Ok { kept, dropped } => (
                     State::Warning,
-                    format!("{dropped} voci non valide: l'app le ignora e usa i permessi sicuri ({kept} tenute)"),
+                    format!("{dropped} invalid entries: the app ignores them and uses the safe permissions ({kept} kept)"),
                 ),
                 DefaultsCheck::Newer(v) => (
                     State::Newer,
-                    format!("versione {v}: scritto da un Cortex più recente, l'app non lo tocca"),
+                    format!("version {v}: written by a newer Cortex, the app does not touch it"),
                 ),
                 DefaultsCheck::Corrupt(e) => (State::Corrupt, e),
             },
@@ -218,20 +218,20 @@ fn check(
                     Ok(s) => (State::Ok, format!("{} {}", s.font_name, s.font_size)),
                     Err(e) => (State::Corrupt, e.to_string()),
                 },
-                Ok(_) => (State::Corrupt, "non è un oggetto JSON".into()),
+                Ok(_) => (State::Corrupt, "not a JSON object".into()),
                 Err(e) => (State::Corrupt, e.to_string()),
             },
         ),
         ["attentions.json"] => (
             "attentions",
             versioned::<AttentionsFile>(bytes, ATTENTIONS_VERSION, |f| {
-                (State::Ok, format!("{} Attenzioni", f.items.len()))
+                (State::Ok, format!("{} Attention items", f.items.len()))
             }),
         ),
         ["tauri-settings.json"] => (
             "tauriSettings",
             match serde_json::from_slice::<AppSettings>(bytes) {
-                Ok(_) => (State::Ok, "impostazioni di Cortex Tauri".into()),
+                Ok(_) => (State::Ok, "Cortex Tauri settings".into()),
                 Err(e) => (State::Corrupt, e.to_string()),
             },
         ),
@@ -241,11 +241,11 @@ fn check(
                 Ok(l) => (
                     State::Warning,
                     format!(
-                        "lock di {} (pid {}): un'istanza è aperta o si è chiusa male",
+                        "lock of {} (pid {}): an instance is open or closed badly",
                         l.app, l.pid
                     ),
                 ),
-                Err(e) => (State::Warning, format!("lock illeggibile: {e}")),
+                Err(e) => (State::Warning, format!("lock unreadable: {e}")),
             },
         ),
         [m] if *m == MARKER_FILE => (
@@ -254,8 +254,8 @@ fn check(
                 Ok(m) => (
                     State::Ok,
                     format!(
-                        "scrittura di Cortex Tauri {} (backup {})",
-                        if m.enabled { "accesa" } else { "spenta" },
+                        "Cortex Tauri writing {} (backup {})",
+                        if m.enabled { "on" } else { "off" },
                         m.backup
                     ),
                 ),
@@ -267,13 +267,13 @@ fn check(
                 "terminals",
                 versioned::<TerminalsFile>(bytes, TERMINALS_VERSION, |f| {
                     if !f.project_id.eq_ignore_ascii_case(pid) {
-                        return (State::Corrupt, "projectID diverso dal nome del file".into());
+                        return (State::Corrupt, "projectID differs from the file name".into());
                     }
                     counts.terminals += f.terminals.len();
-                    (State::Ok, format!("{} terminali", f.terminals.len()))
+                    (State::Ok, format!("{} terminals", f.terminals.len()))
                 }),
             ),
-            None => ("other", (State::Ok, "letto".into())),
+            None => ("other", (State::Ok, "read".into())),
         },
         ["conversations", file] => match is_uuid_name(file) {
             Some(_) => (
@@ -284,25 +284,25 @@ fn check(
                         (
                             State::Legacy,
                             format!(
-                                "formato pre-v11 con {} chat: l'app lo migra alla prima apertura in scrittura (backup pre-v11 accanto)",
+                                "pre-v11 format with {} chats: the app migrates it at the first writable opening (pre-v11 backup next to it)",
                                 list.len()
                             ),
                         )
                     }
-                    Decoded::Newer(v) => (State::Newer, format!("versione {v}")),
+                    Decoded::Newer(v) => (State::Newer, format!("version {v}")),
                     Decoded::Corrupt(e) => (State::Corrupt, e),
                 },
             ),
-            None => ("other", (State::Ok, "letto".into())),
+            None => ("other", (State::Ok, "read".into())),
         },
         ["conversations", pid, "index.json"] if crate::projects::is_uuid(pid) => (
             "chatIndex",
             match archive::decode_index(bytes) {
-                Decoded::Ok(list) => (State::Ok, format!("indice di {} chat", list.len())),
-                Decoded::Newer(v) => (State::Newer, format!("versione {v}")),
+                Decoded::Ok(list) => (State::Ok, format!("index of {} chats", list.len())),
+                Decoded::Newer(v) => (State::Newer, format!("version {v}")),
                 Decoded::Corrupt(e) => (
                     State::Warning,
-                    format!("indice illeggibile ({e}): l'app lo ricostruisce dai file delle chat"),
+                    format!("index unreadable ({e}): the app rebuilds it from the chat files"),
                 ),
             },
         ),
@@ -314,14 +314,14 @@ fn check(
                     counts,
                 ),
             ),
-            None => ("other", (State::Ok, "letto".into())),
+            None => ("other", (State::Ok, "read".into())),
         },
         ["Themes", file] if file.ends_with(".json") => (
             "theme",
             match crate::themes::decode(bytes) {
                 Ok(t) => {
                     counts.themes += 1;
-                    (State::Ok, format!("tema «{}»", t.name))
+                    (State::Ok, format!("theme “{}”", t.name))
                 }
                 Err(e) => (State::Corrupt, format!("{e:?}")),
             },
@@ -332,7 +332,7 @@ fn check(
             versioned::<BotConfig>(bytes, BOT_VERSION, |b| match b.validate() {
                 Ok(()) => {
                     counts.bots += 1;
-                    (State::Ok, format!("bot «{}»", b.name))
+                    (State::Ok, format!("bot “{}”", b.name))
                 }
                 Err(e) => (State::Corrupt, e.to_string()),
             }),
@@ -340,11 +340,11 @@ fn check(
         ["bots", _, "chats", "index.json"] => (
             "chatIndex",
             match archive::decode_index(bytes) {
-                Decoded::Ok(list) => (State::Ok, format!("indice di {} chat", list.len())),
-                Decoded::Newer(v) => (State::Newer, format!("versione {v}")),
+                Decoded::Ok(list) => (State::Ok, format!("index of {} chats", list.len())),
+                Decoded::Newer(v) => (State::Newer, format!("version {v}")),
                 Decoded::Corrupt(e) => (
                     State::Warning,
-                    format!("indice illeggibile ({e}): l'app lo ricostruisce"),
+                    format!("index unreadable ({e}): the app rebuilds it"),
                 ),
             },
         ),
@@ -360,12 +360,12 @@ fn check(
                     counts,
                 ),
             ),
-            None => ("other", (State::Ok, "letto".into())),
+            None => ("other", (State::Ok, "read".into())),
         },
         ["tasks", file] if file.ends_with(".json") => (
             "task",
             versioned::<Task>(bytes, TASK_VERSION, |t| {
-                (State::Ok, format!("compito «{}»", t.title))
+                (State::Ok, format!("task “{}”", t.title))
             }),
         ),
         [.., file] if file.ends_with(".json") => ("json", plain_json(bytes)),
@@ -400,7 +400,7 @@ fn walk(root: &Path, dir: &Path, rel: &mut Vec<String>, out: &mut Vec<Item>, cou
                 kind: "link".into(),
                 state: State::Warning,
                 detail: format!(
-                    "link simbolico verso {}: non seguito",
+                    "symbolic link to {}: not followed",
                     std::fs::read_link(&path)
                         .map(|t| t.display().to_string())
                         .unwrap_or_default()
@@ -429,7 +429,7 @@ fn walk(root: &Path, dir: &Path, rel: &mut Vec<String>, out: &mut Vec<Item>, cou
                 path: shown,
                 kind: "other".into(),
                 state: State::Warning,
-                detail: "né file né cartella: saltato".into(),
+                detail: "neither file nor folder: skipped".into(),
             }),
             Err(e) => out.push(Item {
                 path: shown,
@@ -453,7 +453,7 @@ pub fn verify_data_dir(dir: &Path) -> Report {
             path: String::new(),
             kind: "dir".into(),
             state: State::Unreadable,
-            detail: "la cartella non esiste".into(),
+            detail: "the folder does not exist".into(),
         });
     }
     let errors = items.iter().filter(|i| i.state.is_error()).count();
@@ -476,19 +476,19 @@ pub fn cli_main(args: &[String]) -> i32 {
         return 2;
     };
     let Some(raw) = args.get(pos + 1) else {
-        eprintln!("uso: cortex-tauri {VERIFY_FLAG} <cartella dati>");
+        eprintln!("usage: cortex-tauri {VERIFY_FLAG} <data folder>");
         return 2;
     };
     let dir = PathBuf::from(raw);
     if !dir.is_dir() {
-        eprintln!("cartella dati inesistente: {}", dir.display());
+        eprintln!("data folder does not exist: {}", dir.display());
         return 2;
     }
     let report = verify_data_dir(&dir);
     match serde_json::to_string(&report) {
         Ok(s) => println!("{s}"),
         Err(e) => {
-            eprintln!("rapporto non serializzabile: {e}");
+            eprintln!("report cannot be serialized: {e}");
             return 2;
         }
     }

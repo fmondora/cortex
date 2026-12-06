@@ -480,19 +480,19 @@ pub fn unavailable_tool(text: &str) -> Option<String> {
 
 /* ---------- Errori di fine turno ---------- */
 
-pub const HINT_CLAUDE_NOT_FOUND: &str = "Installa Claude Code o impostane il percorso con CORTEX_CLAUDE_BIN (in Tauri le Impostazioni degli agenti arrivano più avanti).";
-pub const HINT_LOGIN: &str = "Esegui `claude` nel Terminale e accedi con /login.";
-pub const HINT_SESSION_MISSING: &str = "La sessione di Claude non esiste più: «Riparti con un riassunto» apre una sessione nuova e le passa gli ultimi scambi (la cronologia resta visibile).";
-pub const HINT_STDERR_ONLY: &str = "Claude Code ha scritto solo messaggi d'errore, senza eventi: controlla la versione di Claude Code, poi «Riprova».";
+pub const HINT_CLAUDE_NOT_FOUND: &str = "Install Claude Code or set its path with CORTEX_CLAUDE_BIN (in Tauri the agent settings come later).";
+pub const HINT_LOGIN: &str = "Run `claude` in Terminal and sign in with /login.";
+pub const HINT_SESSION_MISSING: &str = "The Claude session no longer exists: “Start over with a summary” opens a new session and passes it the latest exchanges (the history stays visible).";
+pub const HINT_STDERR_ONLY: &str = "Claude Code wrote only error messages, without events: check the Claude Code version, then “Retry”.";
 pub const HINT_SESSION_IN_USE: &str =
-    "Claude Code ha già una sessione con questo id: «Riprova» la riprende (--resume).";
-pub const HINT_WORKSPACE_MISSING: &str = "La cartella di lavoro non esiste più: passa alla cartella principale o scegli un altro worktree, poi «Riprova».";
-pub const HINT_MALFORMED: &str = "Claude Code ha scritto righe JSON che Cortex non riconosce e nessun esito: aggiorna Claude Code o «Riprova».";
+    "Claude Code already has a session with this id: “Retry” resumes it (--resume).";
+pub const HINT_WORKSPACE_MISSING: &str = "The working folder no longer exists: switch to the main folder or pick another worktree, then “Retry”.";
+pub const HINT_MALFORMED: &str = "Claude Code wrote JSON lines that Cortex does not recognize and no result: update Claude Code or “Retry”.";
 pub const HINT_NETWORK: &str =
-    "Sembra un problema di rete: controlla la connessione, poi «Riprova».";
+    "It looks like a network problem: check the connection, then “Retry”.";
 
 pub fn hint_exit_code(code: i32) -> String {
-    format!("Claude Code è uscito con codice {code} senza concludere il turno: «Riprova».")
+    format!("Claude Code exited with code {code} without finishing the turn: “Retry”.")
 }
 
 pub fn signal_name(sig: i32) -> Option<&'static str> {
@@ -512,7 +512,7 @@ pub fn hint_signal(sig: i32) -> String {
     let name = signal_name(sig)
         .map(|n| format!(" ({n})"))
         .unwrap_or_default();
-    format!("Claude Code è stato terminato dal segnale {sig}{name} senza concludere il turno: «Riprova».")
+    format!("Claude Code was terminated by signal {sig}{name} without finishing the turn: “Retry”.")
 }
 
 fn has_401(text: &str) -> bool {
@@ -590,9 +590,9 @@ pub fn hint_for(kind: FailureKind, rate_limit: Option<&RateLimit>) -> Option<Str
                 let t = chrono::DateTime::from_timestamp(ts, 0)
                     .map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string())
                     .unwrap_or_default();
-                format!("Limite di utilizzo di Claude raggiunto: si ripristina alle {t}.")
+                format!("Claude usage limit reached: it resets at {t}.")
             }
-            None => "Limite di utilizzo di Claude raggiunto: riprova più tardi.".into(),
+            None => "Claude usage limit reached: try again later.".into(),
         },
         FailureKind::SessionNotFound => HINT_SESSION_MISSING.into(),
         FailureKind::StderrOnly => HINT_STDERR_ONLY.into(),
@@ -663,9 +663,9 @@ impl RunEnd {
         }
         if lines.is_empty() {
             lines = vec![match (self.process.exit_code, self.process.signal) {
-                (Some(c), _) if c != 0 => format!("Claude Code è uscito con exit code {c}."),
-                (_, Some(sig)) => format!("Claude Code è stato terminato dal segnale {sig}."),
-                _ => "Claude Code è uscito senza concludere il turno.".into(),
+                (Some(c), _) if c != 0 => format!("Claude Code exited with exit code {c}."),
+                (_, Some(sig)) => format!("Claude Code was terminated by signal {sig}."),
+                _ => "Claude Code exited without finishing the turn.".into(),
             }];
         }
         if lines.len() > FAILURE_LINE_COUNT {
@@ -691,15 +691,11 @@ impl RunEnd {
         if hint.is_none() && self.result.is_none() {
             match self.process.exit_code {
                 Some(c) if c != 0 => hint = Some(hint_exit_code(c)),
-                _ => {
-                    hint = Some(
-                        "Claude Code si è fermato senza concludere il turno: «Riprova».".into(),
-                    )
-                }
+                _ => hint = Some("Claude Code stopped without finishing the turn: “Retry”.".into()),
             }
         }
         if hint.is_none() {
-            hint = Some("«Riprova»; se si ripete, controlla Claude Code nel Terminale.".into());
+            hint = Some("“Retry”; if it happens again, check Claude Code in Terminal.".into());
         }
         Some(Failure { lines, hint, kind })
     }

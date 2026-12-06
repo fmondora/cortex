@@ -80,13 +80,13 @@ impl Hub {
             AttentionKind::TerminalSilence
         };
         let detail = format!(
-            "{program} nel terminale «{title}» è fermo: forse aspetta una tua risposta o una conferma."
+            "{program} in the terminal “{title}” is idle: it may be waiting for your answer or a confirmation."
         );
         self.attentions.raise(
             Attention::new(
                 kind,
                 AttentionSource::new(SourceType::Terminal, terminal_id),
-                &format!("«{title}» ti aspetta"),
+                &format!("“{title}” is waiting for you"),
                 &detail,
             )
             .project(project_id),
@@ -99,8 +99,8 @@ impl Hub {
             Attention::new(
                 AttentionKind::TerminalBell,
                 AttentionSource::new(SourceType::Terminal, terminal_id),
-                &format!("«{title}» chiede un permesso"),
-                &format!("Claude Code nel terminale «{title}» aspetta che tu consenta o rifiuti un'azione."),
+                &format!("“{title}” asks for a permission"),
+                &format!("Claude Code in the terminal “{title}” is waiting for you to allow or deny an action."),
             )
             .project(project_id)
             .urgent(true),
@@ -117,8 +117,8 @@ impl Hub {
             Attention::new(
                 open.kind,
                 AttentionSource::new(SourceType::Terminal, terminal_id),
-                &format!("«{title}» in pausa"),
-                "Messo in pausa mentre aspettava te · Riapri. Riaprendo, Claude riprende il contesto; una richiesta di permesso in sospeso può essersi persa.",
+                &format!("“{title}” paused"),
+                "Paused while it was waiting for you · Reopen. On reopening, Claude picks up the context; a pending permission request may have been lost.",
             )
             .project(project_id)
             .urgent(open.urgent),
@@ -141,7 +141,7 @@ impl Hub {
             Attention::new(
                 AttentionKind::ChatFailed,
                 AttentionSource::new(SourceType::Chat, chat_id),
-                &format!("La chat «{title}» si è fermata con un errore"),
+                &format!("The chat “{title}” stopped with an error"),
                 reason,
             )
             .project(project_id)
@@ -158,10 +158,8 @@ impl Hub {
             Attention::new(
                 AttentionKind::ChatDenied,
                 AttentionSource::new(SourceType::Chat, chat_id),
-                &format!("La chat «{title}» chiede un permesso"),
-                &format!(
-                    "Claude non ha potuto usare {what}: apri la chat per consentirlo o rimandare."
-                ),
+                &format!("The chat “{title}” asks for a permission"),
+                &format!("Claude could not use {what}: open the chat to allow it or put it off."),
             )
             .project(project_id),
         );
@@ -175,15 +173,15 @@ impl Hub {
 
     pub fn session_ready(&self, project_id: &str, session_id: &str, title: &str, diff: &str) {
         let detail = if diff.trim().is_empty() {
-            "L'agente ha finito: rivedi il diff, poi approva o scarta.".to_string()
+            "The agent is done: review the diff, then approve or discard.".to_string()
         } else {
-            format!("L'agente ha finito ({diff}): rivedi il diff, poi approva o scarta.")
+            format!("The agent is done ({diff}): review the diff, then approve or discard.")
         };
         self.attentions.raise(
             Attention::new(
                 AttentionKind::SessionReady,
                 AttentionSource::new(SourceType::Session, session_id),
-                &format!("La Sessione «{title}» è pronta"),
+                &format!("The Session “{title}” is ready"),
                 &detail,
             )
             .project(project_id)
@@ -193,7 +191,7 @@ impl Hub {
 
     pub fn session_failed(&self, project_id: &str, session_id: &str, title: &str, reason: &str) {
         let detail = if reason.trim().is_empty() {
-            "L'agente è uscito con un errore: guarda il log.".to_string()
+            "The agent exited with an error: see the log.".to_string()
         } else {
             reason.to_string()
         };
@@ -201,7 +199,7 @@ impl Hub {
             Attention::new(
                 AttentionKind::SessionFailed,
                 AttentionSource::new(SourceType::Session, session_id),
-                &format!("La Sessione «{title}» è fallita"),
+                &format!("The Session “{title}” failed"),
                 &detail,
             )
             .project(project_id)
@@ -240,7 +238,7 @@ impl Hub {
             Attention::new(
                 AttentionKind::BotFailed,
                 AttentionSource::new(SourceType::Bot, &format!("{bot_id}:giro")),
-                &format!("Un giro del bot si è fermato: {what}"),
+                &format!("A bot run stopped: {what}"),
                 reason,
             )
             .bot(bot_id)

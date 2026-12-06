@@ -124,7 +124,7 @@ export const useBots = create<BotsState>()((set, get) => {
     async runNow(id) {
       const r = await run((api) => api.runBotNow(id))
       if (!r) return null
-      const text = r.status === 'started' ? 'Giro avviato.' : r.status === 'queued' ? `In coda (posizione ${r.position}).` : 'Già in coda.'
+      const text = r.status === 'started' ? 'Run started.' : r.status === 'queued' ? `Queued (position ${r.position}).` : 'Already queued.'
       set({ notice: text })
       return text
     },

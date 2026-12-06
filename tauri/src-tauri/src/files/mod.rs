@@ -329,7 +329,7 @@ impl FilesService {
         let rel = doc::clean_relative(path)?.to_string();
         if !scanner::is_markdown(&rel) {
             return Err(CortexError::NotAvailable(
-                "In questa versione si modificano solo le note (.md).".into(),
+                "In this version only notes (.md) can be edited.".into(),
             ));
         }
         let out = doc::write(&root, &rel, text, expected, format)?;

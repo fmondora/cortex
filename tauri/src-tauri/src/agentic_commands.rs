@@ -131,13 +131,13 @@ fn sources(state: &AppState, place_id: &str, map: &AgenticMap) -> Vec<Source> {
     if own_bot.is_none() {
         for v in state.sessions.list(place_id) {
             let s = v.session;
-            let mut texts = vec![(Some("titolo".to_string()), s.title.clone())];
+            let mut texts = vec![(Some("title".to_string()), s.title.clone())];
             if let Some(a) = &s.agent {
                 texts.push((Some("task".into()), a.prompt.clone()));
                 texts.extend(
                     a.turns
                         .iter()
-                        .map(|t| (Some("seguito".to_string()), t.prompt.clone())),
+                        .map(|t| (Some("follow-up".to_string()), t.prompt.clone())),
                 );
             }
             out.push(Source {
@@ -192,18 +192,21 @@ fn local_to_iso(s: &str) -> Option<String> {
     Some(iso_ms::format(&local.with_timezone(&chrono::Utc)))
 }
 
-/// Una voce del registro di un bot: `- Inizio:`, `- Fine:`, `- Esito:`.
+/// A bot log entry: `- Start:`, `- End:`, `- Outcome:` (`- Inizio:`, `- Fine:`, `- Esito:` in the
+/// logs written before T13a, still read).
 fn bot_log_run(bot_id: &str, bot_name: &str, rel: &str, text: &str) -> RecentRun {
-    let field = |k: &str| {
-        text.lines()
-            .find_map(|l| l.strip_prefix(&format!("- {k}: ")))
-            .map(str::trim)
-            .map(str::to_string)
+    let field = |keys: &[&str]| {
+        keys.iter().find_map(|k| {
+            text.lines()
+                .find_map(|l| l.strip_prefix(&format!("- {k}: ")))
+                .map(str::trim)
+                .map(str::to_string)
+        })
     };
-    let esito = field("Esito").unwrap_or_default();
-    let status = if esito.starts_with("completato") {
+    let esito = field(&["Outcome", "Esito"]).unwrap_or_default();
+    let status = if esito.starts_with("completed") || esito.starts_with("completato") {
         RunStatus::Done
-    } else if esito.contains("fermat") {
+    } else if esito.contains("stopped") || esito.contains("fermat") {
         RunStatus::Stopped
     } else {
         RunStatus::Failed
@@ -221,8 +224,8 @@ fn bot_log_run(bot_id: &str, bot_name: &str, rel: &str, text: &str) -> RecentRun
         title,
         status,
         started_by: None,
-        started_at: field("Inizio").and_then(|s| local_to_iso(&s)),
-        ended_at: field("Fine").and_then(|s| local_to_iso(&s)),
+        started_at: field(&["Start", "Inizio"]).and_then(|s| local_to_iso(&s)),
+        ended_at: field(&["End", "Fine"]).and_then(|s| local_to_iso(&s)),
     }
 }
 
@@ -363,7 +366,7 @@ pub async fn plugin_action(
     state.gate.check()?;
     if is_bot(&project_id) {
         return Err(CortexError::NotAvailable(
-            "I plugin si installano nei progetti, non nelle cartelle dei bot.".into(),
+            "Plugins are installed in projects, not in bot folders.".into(),
         ));
     }
     let (p, _) = scan_place(&state, &project_id)?;

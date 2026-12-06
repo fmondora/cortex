@@ -63,6 +63,7 @@ pub fn header(cmd: &AgentCommand, started: chrono::DateTime<chrono::Local>) -> S
         .map(|l| format!("{MARKER}env {}\n", one_line(&l)))
         .collect();
     format!(
+        // The markers («avvio», «cartella», «fine», «durata») are a log format the Swift app reads.
         "{MARKER}avvio {}\n{MARKER}$ {}\n{env}{MARKER}cartella {}\n",
         timestamp(started),
         one_line(&cmd.display_string()),
@@ -87,14 +88,14 @@ pub fn footer(text: &str, d: Duration) -> String {
 pub fn outcome_text(o: &Outcome) -> String {
     if o.stopped {
         return if o.killed {
-            "interrotta dall'utente (SIGKILL dopo il timeout)".into()
+            "interrupted by the user (SIGKILL after the timeout)".into()
         } else {
-            "interrotta dall'utente (SIGTERM)".into()
+            "interrupted by the user (SIGTERM)".into()
         };
     }
     match o.exit_code {
         Some(c) => format!("exit code {c}"),
-        None => format!("terminata dal segnale {}", o.signal.unwrap_or(0)),
+        None => format!("terminated by signal {}", o.signal.unwrap_or(0)),
     }
 }
 
@@ -159,24 +160,23 @@ impl AgentProcess {
         on_exit: OnExit,
     ) -> Result<AgentProcess, String> {
         if let Some(dir) = std::path::Path::new(log_path).parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|e| format!("Impossibile scrivere il log dell'agente: {e}"))?;
+            std::fs::create_dir_all(dir).map_err(|e| format!("Cannot write the agent log: {e}"))?;
         }
         let mut log = OpenOptions::new()
             .create(true)
             .append(true)
             .open(log_path)
-            .map_err(|e| format!("Impossibile scrivere il log dell'agente: {e}"))?;
+            .map_err(|e| format!("Cannot write the agent log: {e}"))?;
         let started = Instant::now();
         let head = header(cmd, chrono::Local::now());
         let _ = log.write_all(head.as_bytes());
         on_output(&head);
 
         let (mut reader, writer) =
-            std::io::pipe().map_err(|e| format!("Impossibile avviare l'agente: {e}"))?;
+            std::io::pipe().map_err(|e| format!("Cannot start the agent: {e}"))?;
         let writer2 = writer
             .try_clone()
-            .map_err(|e| format!("Impossibile avviare l'agente: {e}"))?;
+            .map_err(|e| format!("Cannot start the agent: {e}"))?;
         let mut c = Command::new(&cmd.executable);
         c.args(&cmd.arguments)
             .current_dir(&cmd.working_directory)
@@ -189,11 +189,11 @@ impl AgentProcess {
         let mut child = match c.spawn() {
             Ok(ch) => ch,
             Err(e) => {
-                let msg = format!("Impossibile avviare: {e}\n");
-                let foot = footer("non avviato", Duration::ZERO);
+                let msg = format!("Cannot start: {e}\n");
+                let foot = footer("not started", Duration::ZERO);
                 let _ = log.write_all(msg.as_bytes());
                 let _ = log.write_all(foot.as_bytes());
-                return Err(format!("Impossibile avviare l'agente: {e}"));
+                return Err(format!("Cannot start the agent: {e}"));
             }
         };
         drop(c);

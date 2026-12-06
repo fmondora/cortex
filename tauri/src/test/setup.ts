@@ -1,8 +1,17 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, expect } from 'vitest'
+import { italianStrings } from '../ui/italian'
+import { fixtureData } from './fixtureData'
 
-afterEach(() => cleanup())
+// T13a: no Italian on any screen a test renders. The data the tests use may be Italian (the allowlist
+// in `fixtureData.ts`); the interface may not. The check runs on what is on screen at the end of each
+// test, before the cleanup.
+afterEach(() => {
+  const found = italianStrings(document.body, fixtureData())
+  cleanup()
+  expect(found, 'Italian text on screen').toEqual([])
+})
 
 // `waitFor`/`findBy` aspettano solo quanto serve: il limite predefinito (1 s) non bastava sotto
 // carico (es. Spotlight che reindicizza node_modules dopo `npm ci`) a caricare i chunk lazy come

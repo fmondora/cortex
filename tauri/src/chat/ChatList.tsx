@@ -1,4 +1,4 @@
-// Barra 2 › Chat: + Nuova chat, le recenti, Archiviate (richiudibile), menu Rinomina / Archivia / Duplica.
+// Sidebar › Chat: + New chat, the recent ones, Archived (collapsible), menu Rename / Archive / Duplicate.
 
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, MoreHorizontal, Plus, SquareTerminal } from 'lucide-react'
@@ -35,7 +35,7 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
       {editing ? (
         <input
           autoFocus
-          aria-label="Titolo della chat"
+          aria-label="Chat title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onBlur={commit}
@@ -58,14 +58,14 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
           className={`flex w-full items-center gap-2 rounded-lg py-1.5 pr-8 pl-2.5 text-left text-[13px] transition-colors duration-150 ${current ? 'bg-active text-fg' : 'text-fg/85 hover:bg-hover'}`}
         >
           {chat.liveTerminalId && <SquareTerminal className="size-3.5 shrink-0 text-muted" data-testid="chat-terminal-icon" aria-label={L.openInTerminal} />}
-          {active && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" data-testid="answering" aria-label="sta rispondendo" />}
+          {active && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" data-testid="answering" aria-label="answering" />}
           <span className="truncate">{shown}</span>
         </button>
       )}
       {!editing && writable && (
         <button
           type="button"
-          aria-label={`Azioni per ${shown}`}
+          aria-label={`Actions for ${shown}`}
           aria-haspopup="menu"
           aria-expanded={menu}
           onClick={() => setMenu(!menu)}
@@ -85,7 +85,7 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
               setEditing(true)
             }}
           >
-            Rinomina
+            {L.rename}
           </button>
           <button
             type="button"
@@ -96,7 +96,7 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
               void s.archive(projectId, chat.id, !chat.archived)
             }}
           >
-            {chat.archived ? 'Riporta tra le recenti' : 'Archivia'}
+            {chat.archived ? 'Back to recent chats' : 'Archive'}
           </button>
           <button
             type="button"
@@ -107,7 +107,7 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
               void s.duplicate(projectId, chat.id)
             }}
           >
-            Duplica
+            Duplicate
           </button>
           {!projectId.startsWith('bot:') && !chat.archived && (
             <button
@@ -149,7 +149,7 @@ export function ChatList({ projectId }: { projectId: string }) {
       <button
         type="button"
         disabled={!writable}
-        title={writable ? L.newChat : 'Sola lettura'}
+        title={writable ? L.newChat : L.readOnly}
         data-nav
         onClick={() => void useChats.getState().newChat(projectId)}
         className="mb-2 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-45"
@@ -157,7 +157,7 @@ export function ChatList({ projectId }: { projectId: string }) {
         <Plus className="size-3.5" aria-hidden />
         {L.newChat}
       </button>
-      {index?.loaded && recent.length === 0 && archived.length === 0 && <p className="px-2.5 text-[13px] leading-5 text-muted">Nessuna chat in questo progetto.</p>}
+      {index?.loaded && recent.length === 0 && archived.length === 0 && <p className="px-2.5 text-[13px] leading-5 text-muted">No chats in this project.</p>}
       <ul aria-label={L.recentChats} className="space-y-0.5">
         {recent.map((c) => (
           <Row key={c.id} projectId={projectId} chat={c} current={c.id === current} active={!!turns[c.id]} writable={writable} />

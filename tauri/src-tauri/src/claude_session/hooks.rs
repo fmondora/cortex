@@ -10,8 +10,8 @@
 //!
 //! `cortex-hook` vive nel binario (`SCRIPT`) e si scrive in `<data>/hooks/cortex-hook` alla prima
 //! occorrenza: così c'è sia nel bundle sia nelle build di debug senza bundle, ed è uno solo.
-//! Il file `--settings` è un oggetto JSON costruito qui ([`settings_value`]): T10b ci aggiungerà
-//! `theme` (e forse un plugin di tema) senza toccare il resto.
+//! Il file `--settings` è un oggetto JSON costruito qui ([`settings_json`]): gli hook di T10a e, da
+//! T10b, `theme` ([`ClaudeSettings`]); il file si scrive se almeno uno dei due c'è.
 
 use crate::chat::model::{iso_secs, Date, Message, MessageStatus, Role};
 use serde_json::{json, Value};
@@ -134,7 +134,7 @@ fn entry(command: String, matcher: Option<&str>) -> Value {
     e
 }
 
-/// Il contenuto del file `--settings` (estendibile: T10b ci aggiunge le sue chiavi).
+/// Il blocco `hooks` del file `--settings`.
 pub fn settings_value(script: &Path, turns: &Path) -> Value {
     let c = |k| hook_command(script, k, turns);
     json!({
@@ -149,16 +149,68 @@ pub fn settings_value(script: &Path, turns: &Path) -> Value {
     })
 }
 
-/// Scrive il file `--settings` del terminale (e lo script). Il file dei turni parte vuoto.
-pub fn write_settings(data: &Path, terminal_id: &str) -> std::io::Result<PathBuf> {
-    let script = ensure_script(data)?;
-    let turns = turns_path(data, terminal_id);
-    if let Some(dir) = turns.parent() {
-        std::fs::create_dir_all(dir)?;
+/// Che cosa mettere nel file `--settings` di un terminale Claude.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClaudeSettings {
+    /// Gli hook di T10a (terminale con un session-id e passo zero 1–2).
+    pub hooks: bool,
+    /// T10b: `"theme"` (`light-ansi`, `dark-ansi` o `custom:cortex:<slug>`).
+    pub theme: Option<String>,
+}
+
+impl ClaudeSettings {
+    pub fn is_empty(&self) -> bool {
+        !self.hooks && self.theme.is_none()
     }
+}
+
+/// Il contenuto del file: gli hook (se ci sono) e, accanto, le chiavi di T10b.
+pub fn settings_json(hooks: Option<(&Path, &Path)>, theme: Option<&str>) -> Value {
+    let mut v = match hooks {
+        Some((script, turns)) => settings_value(script, turns),
+        None => json!({}),
+    };
+    if let Some(t) = theme {
+        v["theme"] = Value::String(t.into());
+    }
+    v
+}
+
+/// Scrive il file `--settings` del terminale (solo gli hook, come T10a).
+pub fn write_settings(data: &Path, terminal_id: &str) -> std::io::Result<PathBuf> {
+    write_claude_settings(
+        data,
+        terminal_id,
+        &ClaudeSettings {
+            hooks: true,
+            theme: None,
+        },
+    )
+}
+
+/// Scrive il file `--settings` del terminale (e, con gli hook, lo script e la cartella dei turni).
+/// Il file dei turni parte vuoto.
+pub fn write_claude_settings(
+    data: &Path,
+    terminal_id: &str,
+    what: &ClaudeSettings,
+) -> std::io::Result<PathBuf> {
+    let turns = turns_path(data, terminal_id);
+    let script = if what.hooks {
+        if let Some(dir) = turns.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        Some(ensure_script(data)?)
+    } else {
+        None
+    };
+    std::fs::create_dir_all(hooks_dir(data))?;
     let path = settings_path(data, terminal_id);
-    let text = serde_json::to_string_pretty(&settings_value(&script, &turns))
-        .map_err(std::io::Error::other)?;
+    let value = settings_json(
+        script.as_deref().map(|s| (s, turns.as_path())),
+        what.theme.as_deref(),
+    );
+    let text = serde_json::to_string_pretty(&value).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, &path)?;

@@ -14,7 +14,7 @@ import { L } from '../ui/labels'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { RunningList } from '../attention/RunningList'
 import { useAttention } from '../state/attention'
-import { createEntry, dropEntry, entriesOf, getEntry, setEntry, xtermTheme, type EntryHooks, type TermEntry } from './registry'
+import { createEntry, dropEntry, entriesOf, getEntry, setEntry, type EntryHooks, type TermEntry } from './registry'
 import type { RendererState } from './renderer'
 
 export const PROGRAM_LABEL: Record<TerminalProgram, string> = {
@@ -55,24 +55,50 @@ const statusDot = (t: TerminalInfo) =>
 
 function SearchBar({ entry, onClose }: { entry: TermEntry; onClose(): void }) {
   const [q, setQ] = useState('')
+  // T10b: «solo i miei» cerca solo nelle righe con un segno (comandi e messaggi tuoi).
+  const [mine, setMine] = useState(false)
+  const [missing, setMissing] = useState(false)
+  const find = (text: string, dir: -1 | 1, incremental = false) => {
+    if (mine) setMissing(text !== '' && !entry.marks.find(text, dir, incremental))
+    else {
+      setMissing(false)
+      if (dir > 0) entry.search.findNext(text, { incremental })
+      else entry.search.findPrevious(text)
+    }
+  }
   return (
     <div className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-[12.5px]" role="search">
       <Search className="size-3.5 text-muted" aria-hidden />
       <input
         autoFocus
         aria-label="Cerca nel terminale"
+        aria-invalid={missing || undefined}
         value={q}
         onChange={(e) => {
           setQ(e.target.value)
-          entry.search.findNext(e.target.value, { incremental: true })
+          find(e.target.value, 1, true)
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.shiftKey ? entry.search.findPrevious(q) : entry.search.findNext(q))
+          if (e.key === 'Enter') find(q, e.shiftKey ? -1 : 1)
           if (e.key === 'Escape') onClose()
         }}
         className="min-w-0 flex-1 bg-transparent outline-none"
         placeholder="Cerca (Invio: successivo, ⇧Invio: precedente)"
       />
+      <label className="flex shrink-0 items-center gap-1 text-muted" title="Solo le righe con un segno: i comandi e i messaggi che hai scritto tu">
+        <input
+          type="checkbox"
+          aria-label={L.onlyMine}
+          checked={mine}
+          onChange={(e) => {
+            setMine(e.target.checked)
+            entry.marks.resetFind()
+            setMissing(false)
+          }}
+        />
+        {L.onlyMine}
+      </label>
+      {missing && <span className="shrink-0 text-muted">Nessuna riga tua</span>}
       <button type="button" aria-label="Chiudi la ricerca" onClick={onClose} className="rounded p-0.5 hover:bg-hover">
         <X className="size-3.5" aria-hidden />
       </button>
@@ -107,11 +133,13 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
       else fresh.current = e
     }
     e.mount(el)
+    // T10b: Claude ha il ripiego dei segni sulle righe «❯ » (anche «Continua nel terminale»).
+    e.marks.setProgram(info?.terminal.program ?? (pending?.chatId ? 'claude' : (pending?.program ?? null)))
     setEntryState(e)
     setRenderer(e.renderer)
     if (!pending) e.term.focus()
     // Ok: l'istanza resta nel registro (o è appena stata data a un terminale aperto).
-  }, [id, pid, pending, preference])
+  }, [id, pid, pending, preference, info?.terminal.program])
 
   // Apertura di un terminale nuovo con la griglia vera.
   useEffect(() => {
@@ -156,14 +184,16 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
     return () => ro.disconnect()
   }, [entry])
 
-  // Carattere e colori: dalle impostazioni e dal tema del riquadro.
+  // Carattere e colori: dalle impostazioni e dal tema del riquadro (T10b: palette ANSI dal tema o
+  // classica, contrasto minimo, segni accesi o spenti).
   useEffect(() => {
     const el = box.current
     if (!entry || !el) return
     entry.term.options.fontSize = settings.fontSize
     entry.term.options.scrollback = settings.scrollback
     entry.term.options.macOptionIsMeta = settings.optionAsMeta
-    entry.term.options.theme = xtermTheme(el)
+    entry.applyTheme(el, settings.colors ?? 'theme')
+    entry.marks.shellMarks = settings.shellMarks ?? true
     try {
       entry.fit.fit()
     } catch {
@@ -260,7 +290,8 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
         <p className="border-b border-line px-4 py-1.5 text-[12.5px] text-muted">La vista è stata ricaricata: Riapri per ricollegarti (il processo riparte).</p>
       )}
       {searching && entry && <SearchBar entry={entry} onClose={() => (setSearching(false), entry.term.focus())} />}
-      <div ref={box} className="min-h-0 flex-1 bg-[var(--term-bg)] px-2 py-1.5" data-testid="terminal-host" />
+      {/* Contorno dal tema: spazi (`--spacing`) e raggi (`--radius-lg`); a sinistra lo spazio per le barrette dei segni. */}
+      <div ref={box} className="mx-2 mb-2 min-h-0 flex-1 overflow-hidden rounded-[var(--radius-lg)] bg-[var(--term-bg)] py-2 pr-1 pl-3" data-testid="terminal-host" />
     </div>
   )
 }

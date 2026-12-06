@@ -134,6 +134,9 @@ fn terminali_e_agenti() {
         TerminalSettings {
             agent_idle_minutes: 45,
             max_live_agents: 4,
+            colors: cortex_tauri_lib::terminal::model::TerminalColors::Classic,
+            claude_theme_colors: false,
+            shell_marks: false,
             ..TerminalSettings::default()
         }
     );

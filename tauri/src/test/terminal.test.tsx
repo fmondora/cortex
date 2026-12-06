@@ -19,6 +19,14 @@ vi.mock('@xterm/xterm', () => ({
     options: Record<string, unknown> = {}
     cols = 80
     rows = 24
+    // T10b: i segni (marks.ts) ascoltano il parser e la scrittura.
+    parser = { registerOscHandler: () => ({ dispose() {} }) }
+    onLineFeed() {
+      return { dispose() {} }
+    }
+    onWriteParsed() {
+      return { dispose() {} }
+    }
     attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean) {
       xterm.keyHandler = h
     }

@@ -23,6 +23,8 @@ import { ReadOnlyBanner } from './shell/ReadOnlyBanner'
 import { Sidebar2 } from './shell/Sidebar2'
 import { ThemeProvider, useAppTheme } from './themes/ThemeProvider'
 import { L } from './ui/labels'
+import { getEntry } from './terminal/registry'
+import { runTerminalThemeSmoke } from './terminal/smoke'
 
 /** ⌘B (o Ctrl+B) apre e chiude la barra 2. */
 export function useSidebarShortcut() {
@@ -84,7 +86,11 @@ function useAppEvents() {
         lockChanged: (path, owner) => useChats.getState().setLock(path, owner),
         readonlyChanged: (info) => useApp.getState().setDataDir(info),
         terminalsChanged: (projectId) => void useWork.getState().loadTerminals(projectId),
-        terminalActivity: (id, kind) => useWork.getState().setActivity(id, kind),
+        terminalActivity: (id, kind) => {
+          // T10b: Claude ha ricevuto un tuo messaggio: il ripiego dei segni guarda se la riga «❯ » c'è.
+          if (kind === 'promptSubmitted') getEntry(id)?.marks.promptSubmitted()
+          else useWork.getState().setActivity(id, kind)
+        },
         sessionsChanged: (projectId) => void useWork.getState().loadSessions(projectId),
         attentionsChanged: () => void useAttention.getState().load(),
         runningChanged: () => void useAttention.getState().loadRunning(),
@@ -440,6 +446,18 @@ function useT9Smoke() {
   }, [boot, api])
 }
 
+/** Con CORTEX_SMOKE=terminal-theme (T10b, solo debug): palette e segni della shell (vedi `terminal/smoke.ts`). */
+function useTerminalThemeSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'terminal-theme' || !api || started.current) return
+    started.current = true
+    void runTerminalThemeSmoke(api, boot.projects.projects)
+  }, [boot, api])
+}
+
 export function Shell() {
   useSidebarShortcut()
   useSmokeReport()
@@ -454,6 +472,7 @@ export function Shell() {
   useAgenticSmoke()
   usePipelineSmoke()
   useT9Smoke()
+  useTerminalThemeSmoke()
   useFocusReport()
 
   return (

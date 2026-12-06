@@ -6,5 +6,8 @@
   "shellPath": "",
   "defaultProgram": "shell",
   "agentIdleMinutes": 45,
-  "maxLiveAgents": 4
+  "maxLiveAgents": 4,
+  "colors": "classic",
+  "claudeThemeColors": false,
+  "shellMarks": false
 }

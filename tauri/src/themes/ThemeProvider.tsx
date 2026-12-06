@@ -5,6 +5,7 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { DesignTokens } from '../ipc/types'
 import { useApp } from '../state/store'
+import { terminalLook } from '../terminal/palette'
 import { customThemeCss } from './custom'
 import { effectiveThemeId, resolveTheme, type Resolved } from './theme'
 
@@ -37,6 +38,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const custom = useCustomThemes()
   const css = useMemo(() => custom.map(customThemeCss).join('\n'), [custom])
   const setPrefersDark = useApp((s) => s.setPrefersDark)
+  const api = useApp((s) => s.api)
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
@@ -54,6 +56,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (r.custom) el.dataset.theme = r.id
     else delete el.dataset.theme
   }, [r.look, r.mode, r.custom, r.id])
+
+  // T10b: Rust sceglie il tema di Claude (`light-ansi` / `dark-ansi`) dalla variante effettiva.
+  const tokens = r.custom ? (custom.find((t) => t.id === r.id) ?? null) : null
+  useEffect(() => {
+    if (!api) return
+    const look = terminalLook({ look: r.look, mode: r.mode, tokens })
+    void api.setTerminalAppearance({ dark: r.mode === 'dark', accent: look.accent, background: look.base.background }).catch(() => undefined)
+  }, [api, r.look, r.mode, tokens])
 
   return (
     <>

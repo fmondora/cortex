@@ -92,3 +92,25 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .tree-open, .side-enter { animation: none; }
 }
+
+/* T10b: i segni sulle righe tue nel terminale (decorazioni di xterm, vedi terminal/marks.ts). La
+   barretta sta nel margine a sinistra del terminale, fuori dalle celle: non copre il testo. */
+.xterm .cortex-mark {
+  pointer-events: none;
+}
+.xterm .cortex-mark::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 2px;
+  bottom: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.xterm .cortex-mark.is-error::before {
+  background: var(--del-fg);
+}
+.xterm .cortex-mark.is-stale {
+  display: none;
+}

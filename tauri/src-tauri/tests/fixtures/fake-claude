@@ -40,6 +40,8 @@ fi
 #   FAKE_CLAUDE_SPINNER=1   un carattere ogni 200 ms (anche da fermo)
 #   FAKE_CLAUDE_IDLE_MS     dopo l'eco, Notification idle_prompt se non scrivi niente per tanto
 #   FAKE_CLAUDE_WORK_MS     «lavora» in silenzio tanto, fra UserPromptSubmit e Stop
+#   T10b: dopo ogni riga ricevuta stampa «❯ <riga>» come la TUI mostra il messaggio utente
+#   (prima dell'eco); FAKE_CLAUDE_NO_ECHO=1 non la stampa (il ripiego dei segni si spegne).
 #   Con --settings <file> lancia gli hook dichiarati (UserPromptSubmit, Stop, Notification con matcher)
 #   con un JSON su stdin (session_id, prompt, last_assistant_message); il file va in $FAKE_CLAUDE_LOG.settings.
 interactive=1
@@ -91,6 +93,7 @@ if [ $interactive = 1 ]; then
       "") printf 'claude-finto pronto> '; continue ;;
     esac
     run_hook UserPromptSubmit "" "{\"session_id\":\"$sid\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"$(jesc "$line")\"}"
+    [ "$FAKE_CLAUDE_NO_ECHO" = 1 ] || printf '\342\235\257 %s\n' "$line"
     if [ -n "$FAKE_CLAUDE_WORK_MS" ]; then sleep "$(awk "BEGIN{print $FAKE_CLAUDE_WORK_MS/1000}")"; fi
     printf 'eco: %s\n' "$line"
     run_hook Stop "" "{\"session_id\":\"$sid\",\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"eco: $(jesc "$line")\"}"

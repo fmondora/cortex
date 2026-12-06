@@ -1021,7 +1021,12 @@ fn agente_senza_hook_silenzioso_va_in_pausa() {
     let (tid, s) = t.open(TerminalProgram::Claude);
     s.wait(PROMPT);
     let (args, _) = t.interactive_calls().last().cloned().unwrap();
-    assert!(arg_after(&args, "--settings").is_none());
+    // T10b: il file `--settings` può esserci per il tema di Claude, ma senza hook.
+    if let Some(file) = arg_after(&args, "--settings") {
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        assert!(v.get("hooks").is_none(), "{v}");
+    }
     eventually("in pausa", || {
         t.record(&tid).stop_reason == Some(StopReason::Idle)
     });

@@ -4,6 +4,7 @@
 //   `SHIFT_ENTER` in `src-tauri/src/terminal/mod.rs`).
 // - ⌘C con una selezione: copia (senza selezione passa a xterm, che non fa nulla).
 // - ⌘F: ricerca. ⌘+ / ⌘− / ⌘0: dimensione del carattere.
+// - ⌘↑ / ⌘↓ (T10b): al tuo comando o messaggio precedente o successivo.
 
 export const SHIFT_ENTER = '\x1b\r'
 
@@ -14,6 +15,7 @@ export type KeyAction =
   | { kind: 'copy' }
   | { kind: 'search' }
   | { kind: 'zoom'; delta: -1 | 0 | 1 }
+  | { kind: 'mark'; dir: -1 | 1 }
 
 /** L'azione per un tasto, `null` se lo gestisce xterm. Solo `keydown`. */
 export function keyAction(e: KeyLike, hasSelection: boolean): KeyAction | null {
@@ -26,6 +28,8 @@ export function keyAction(e: KeyLike, hasSelection: boolean): KeyAction | null {
   if (k === '=' || k === '+') return { kind: 'zoom', delta: 1 }
   if (k === '-') return { kind: 'zoom', delta: -1 }
   if (k === '0') return { kind: 'zoom', delta: 0 }
+  if (e.key === 'ArrowUp' && !e.shiftKey) return { kind: 'mark', dir: -1 }
+  if (e.key === 'ArrowDown' && !e.shiftKey) return { kind: 'mark', dir: 1 }
   return null
 }
 

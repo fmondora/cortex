@@ -3,6 +3,7 @@
 pub mod activity;
 pub mod command;
 pub mod model;
+pub mod shell_integration;
 pub mod store;
 
 pub use model::{TerminalProgram, TerminalRecord, TerminalSettings};

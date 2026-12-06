@@ -110,7 +110,31 @@ pub struct DesignTokens {
     pub typography: Typography,
     pub spacing: Vec<f64>,
     pub radii: Radii,
+    /// T10b: i colori ANSI del terminale, se il tema li dichiara (chiave solo di Cortex Tauri:
+    /// Swift la ignora). Vincono sulla corrispondenza dai colori del tema; quelli assenti no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<BTreeMap<String, ColorToken>>,
 }
+
+/// T10b: le 16 chiavi di `terminal` (i nomi di xterm).
+pub const ANSI_KEYS: [&str; 16] = [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "brightBlack",
+    "brightRed",
+    "brightGreen",
+    "brightYellow",
+    "brightBlue",
+    "brightMagenta",
+    "brightCyan",
+    "brightWhite",
+];
 
 pub const COLOR_KEYS: [&str; 16] = [
     "accent",
@@ -238,6 +262,7 @@ pub fn system_tokens() -> DesignTokens {
             lg: 16.0,
             pill: 999.0,
         },
+        terminal: None,
     }
 }
 
@@ -604,6 +629,23 @@ pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
         }
     }
 
+    // T10b: `terminal`, i colori ANSI (stesse regole dei colori; chiavi sconosciute rifiutate),
+    // dopo i controlli di Swift: un file che Swift rifiuta dà lo stesso errore.
+    let terminal = match optional(obj, "terminal") {
+        None => None,
+        Some(v) => {
+            let m = object(v, "terminal")?;
+            let mut parsed = BTreeMap::new();
+            for (k, v) in m {
+                parsed.insert(k.clone(), color_token(v, &join("terminal", k))?);
+            }
+            if let Some(unknown) = parsed.keys().find(|k| !ANSI_KEYS.contains(&k.as_str())) {
+                return Err(ThemeError::UnknownKey(join("terminal", unknown)));
+            }
+            Some(parsed)
+        }
+    };
+
     Ok(DesignTokens {
         id: trimmed.to_string(),
         name,
@@ -611,6 +653,7 @@ pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
         typography,
         spacing,
         radii,
+        terminal,
     })
 }
 

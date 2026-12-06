@@ -3,9 +3,25 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T10a**: **la chat che diventa terminale, un tetto ai processi agente, la cartella
+**Stato: round T10b**: **il terminale prende il tema, e trovi i tuoi messaggi**. Dettagli in
+«Terminale: tema e segni (T10b)»; i punti 5 e 6 del passo zero (tema di Claude) sono **da verificare a
+mano**, coi comandi in «Passo zero (da verificare a mano)».
+1. **Palette dal tema.** I 16 colori ANSI, lo sfondo, il cursore, la selezione e la barra di scorrimento
+   vengono dal tema del progetto (Cortex, TeamSystem, SacredSpace, chiari e scuri, e i personalizzati),
+   con `minimumContrastRatio` 4,5. Un tema importato può dare i suoi con la chiave `terminal`.
+   Impostazioni › Terminale › **Colori**: «Dal tema» o «Classici» (xterm puro), con l'anteprima. Il
+   terminale ha il bordo e i margini del riquadro.
+2. **Claude usa i colori del tema** (interruttore, acceso): il file `--settings` del terminale Claude
+   porta `"theme": "light-ansi"` o `"dark-ansi"` secondo la variante effettiva, così la TUI usa la
+   palette sopra. Il tema personalizzato via plugin (punto 6) è pronto ma spento.
+3. **Segni sulle righe tue.** Shell zsh, bash e fish: integrazione OSC 133 dalla cartella dati
+   (`<data>/shell-integration/`, mai un file dell'utente), barretta d'accento a ogni comando, rossa se è
+   uscito con errore. Claude: barretta sulle righe `❯ `, un ripiego che si spegne da solo se la TUI non le
+   scrive. **⌘↑/⌘↓** saltano fra i segni; nella ricerca (⌘F) «**Solo i miei**» cerca solo lì.
+
+T10a: **la chat che diventa terminale, un tetto ai processi agente, la cartella
 occupata**. Dettagli in «Chat e terminale (T10a)»; il **passo zero** (che cosa regge il CLI vero) è
-**da verificare a mano** da Francesco: i sei punti, con i comandi, in «Passo zero di T10a».
+**da verificare a mano** da Francesco: i sei punti, con i comandi, in «Passo zero (da verificare a mano)».
 1. **Una chat, due viste.** «Continua nel terminale» (menu della chat e piè) apre la TUI di Claude Code
    nel PTY sulla **stessa sessione** (`--resume <id>` se la chat è iniziata, altrimenti `--session-id
    <id>`), nella stessa cartella, con `--permission-mode` dalla modalità e `--model` se impostato; in
@@ -177,6 +193,8 @@ scripts/smoke-t6.sh                          # mappa agentica: conteggi, Usato d
 scripts/smoke-t7.sh                          # pipeline: Fonderia fino al primo cancello, «Leggi con l'AI» (solo /tmp)
 scripts/smoke-t8.sh                          # passaggio su un HOME finto + andata e ritorno con Swift (solo /tmp)
 scripts/smoke-t9.sh                          # tabelle nella nota, agente di plugin dalla cache finta, «Leggi con l'AI» (solo /tmp)
+scripts/smoke-t10a.sh                        # chat → terminale → chat col Claude finto, hook e turni (solo /tmp)
+scripts/smoke-t10b.sh                        # zsh con HOME finto: palette, due segni OSC 133 (uno d'errore), HOME intatto (solo /tmp)
 npm run tauri build                          # Release: src-tauri/target/release/bundle/macos/Cortex Tauri.app (firma ad hoc)
 CARGO_TARGET_DIR=$PWD/src-tauri/target/release-t9 npm run tauri build   # Release in un'altra cartella (se quella sopra è aperta)
 scripts/misure-t8.sh                         # dimensione, avvio e RAM a riposo del binario Release (solo /tmp)
@@ -1049,7 +1067,7 @@ la nuova Sessione. In «In corso» la riga «Agenti vivi: n di m».
   `Notification` con matcher `idle_prompt` e con `permission_prompt`; ogni comando è
   `'<data>/hooks/cortex-hook' <tipo> '<data>/terminal-turns/<TERMINALID>.jsonl'` (quotato: la cartella
   dati può avere spazi), timeout 10 s. Il file è costruito come un oggetto JSON da `settings_value`:
-  **T10b ci aggiunge `theme`** (e l'eventuale plugin di tema) senza toccare gli hook. A tratto chiuso
+  **T10b ci aggiunge `theme`** (`ClaudeSettings`, `write_claude_settings`) senza toccare gli hook. A tratto chiuso
   Cortex legge i turni (testo tuo e `last_assistant_message`, non strumenti né permessi), li accoda alla
   chat con `via: "terminal"` e toglie i due file del terminale. Il segnaposto del tratto resta e dice
   «testo dei turni, non i passaggi»; senza turni (hook spenti, `cortex-hook` che fallisce) dice che i
@@ -1074,7 +1092,72 @@ la nuova Sessione. In «In corso» la riga «Agenti vivi: n di m».
 - **Passo zero commutabile in un punto**: `src-tauri/src/claude_session/compat.rs` (costanti; i test
   passano un `Compat` diverso in `TerminalConfig`). Vedi sotto.
 
-## Passo zero di T10a (da verificare a mano)
+### Provare tema e segni a mano (T10b)
+
+Shell con un `HOME` finto (il tuo `.zshrc` non si legge, e nessun file vero si tocca):
+
+```sh
+mkdir -p /tmp/cortex-tauri-t10b-prova/home /tmp/cortex-tauri-t10b-prova/progetti/alfa
+echo 'export CORTEX_PROVA_ZSHRC=1' > /tmp/cortex-tauri-t10b-prova/home/.zshrc
+HOME=/tmp/cortex-tauri-t10b-prova/home SHELL=/bin/zsh CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=ok \
+  FAKE_CLAUDE_LOG=/tmp/cortex-tauri-t10b-prova/finto.log \
+  CORTEX_DATA_DIR=/tmp/cortex-tauri-t10b-prova/dati src-tauri/target/debug/cortex-tauri
+```
+
+Aggiungi il progetto `/tmp/cortex-tauri-t10b-prova/progetti/alfa`. **+ Nuovo terminale › Shell**:
+`echo $CORTEX_PROVA_ZSHRC` stampa `1` (il tuo `.zshrc` è caricato), ogni comando ha una barretta
+d'accento a sinistra, `false` la ha rossa; i link (`echo https://example.com`) hanno il colore
+dell'accento. **⌘↑/⌘↓** saltano fra i comandi; **⌘F** con «Solo i miei» cerca solo nelle righe segnate.
+Cambia tema e variante (Impostazioni › Aspetto, o il tema del progetto in barra 2): sfondo, cursore,
+selezione, barra di scorrimento e 16 colori cambiano subito (`printf '\e[31mrosso \e[32mverde
+\e[34mblu\e[0m\n'`). Impostazioni › Terminale › **Colori**: «Classici» = xterm puro, con l'anteprima;
+«Segni sulle righe tue» spento vale per le shell nuove. **+ Nuovo terminale › Claude Code** (il finto):
+ogni riga scritta torna come `❯ <riga>` con la barretta; nel log `$FAKE_CLAUDE_LOG.settings` c'è
+`"theme": "light-ansi"` o `"dark-ansi"` secondo la variante, e nessun `theme` con «Claude usa i colori
+del tema» spento. Con `FAKE_CLAUDE_NO_ECHO=1` le righe `❯` non arrivano e il ripiego si spegne dopo il
+primo invio. Alla fine `ls -lA /tmp/cortex-tauri-t10b-prova/home`: solo il `.zshrc` (più l'eventuale
+`.zsh_history`, che scrive `/etc/zshrc` di macOS uscendo, non Cortex).
+
+## Terminale: tema e segni (T10b)
+
+- **Palette** (`src/terminal/palette.ts`): per ogni look (Cortex, TeamSystem, SacredSpace) e variante
+  una base dai colori di `themes.css` (rosso = errore, verde = successo, magenta = accento, grigi =
+  inchiostri secondari; giallo, blu e ciano scelti sulla stessa tavolozza); `ansiFromBase` ne ricava i
+  16 colori (i bright: più chiari sui temi scuri, più scuri sui chiari) e alza il contrasto fino a 4,5
+  sullo sfondo (`ensureContrast`), tranne il nero o il bianco che coincide con lo sfondo. Un tema
+  personalizzato usa i suoi colori (accento, superfici, inchiostro, successo, errore) e, per chiave, la
+  sua mappa `terminal` (16 nomi di xterm: `black` … `brightWhite`, `"#RRGGBB"` o `{light, dark}`):
+  vince sempre sulla corrispondenza. `themes.rs` la valida dopo i controlli di Swift (Swift la ignora).
+  `xtermThemeOf` aggiunge cursore, selezione (accento al 30%), barra di scorrimento e righello. Il tema
+  si legge dagli attributi `data-look`, `data-mode`, `data-theme` più vicini al terminale, quindi segue
+  il tema del **progetto**, e si riapplica a ogni cambio. «Classici» = `CLASSIC_ANSI` (xterm) e
+  `minimumContrastRatio` 1.
+- **Tema di Claude** (`claude_session/theme.rs`): il frontend dice a Rust la variante effettiva, l'accento
+  e lo sfondo (`set_terminal_appearance`, a ogni cambio di tema); un terminale Claude nuovo con
+  l'interruttore acceso riceve `theme` nel file `--settings` (`hooks::ClaudeSettings`), lo stesso degli
+  hook. Senza hook (punto 1 a `false` o Claude senza session-id) il file ha il solo `theme`. Shell e altri
+  agenti non ricevono mai `--settings`. Il tema vale per i terminali che partono dopo: uno già aperto
+  tiene quello con cui è nato.
+- **Integrazione della shell** (`terminal/shell_integration.rs`): solo per il programma Shell e con
+  «Segni sulle righe tue» acceso. Gli script sono costanti nel binario, scritti in
+  `<data>/shell-integration/` (riscritti solo se cambiano). zsh: `ZDOTDIR` puntata lì; il nostro
+  `.zshenv` rimette la tua `ZDOTDIR` (o la toglie), carica il tuo `.zshenv`, e i nostri `precmd` /
+  `preexec` si aggiungono al primo prompt, dopo `.zprofile`, `.zshrc` e `.zlogin`, senza togliere i
+  tuoi. bash: `--init-file` con uno script che fa ciò che fa il login e poi aggiunge `PROMPT_COMMAND` e
+  una trap `DEBUG` (se ne hai già una, niente segni). fish: `-l --init-command`. Altre shell: niente.
+- **Segni** (`src/terminal/marks.ts`): xterm riceve OSC 133 `A`/`B` (prompt), `C` (comando partito: il
+  segno si mette sulla riga del prompt), `D;n` (n ≠ 0: rosso). Una decorazione per segno (classe
+  `cortex-mark`, barretta in `index.css`) e un segno nel righello. Per Claude, senza OSC 133: le righe
+  che cominciano con `❯ ` fuori dal riquadro d'input (fra due righe `─`). Il ripiego si spegne da solo
+  (`promptSubmitted`, evento `terminal-activity` dall'hook `UserPromptSubmit`): se 600 ms dopo un tuo
+  invio non è arrivata nessuna riga `❯ ` nuova, quel terminale non le scrive e non si cercano più.
+  ⌘↑/⌘↓: il segno prima o dopo la riga in cima alla vista, portato in alto. «Solo i miei» nella barra
+  di ricerca: cerca il testo solo sulle righe segnate (dalla vista corrente in giù o in su).
+- **Bordo**: il terminale sta in un riquadro col raggio del tema e un margine sullo sfondo del terminale,
+  invece di toccare i bordi.
+
+## Passo zero (da verificare a mano)
 
 Non verificato col CLI vero (né i test né gli smoke lo lanciano). Gli esiti in uso sono le costanti di
 `src-tauri/src/claude_session/compat.rs`; se un punto non regge si cambia **solo** lì e si ricostruisce.
@@ -1128,19 +1211,46 @@ JSON
    sessione non c'è o ne apre una vuota. Se regge: `true`, e una chat già iniziata che passa a una nuova
    Sessione la segue e riprende con `--resume` nella worktree. **Ripiego** in uso: «Riparti con un
    riassunto» (nuova chat, nuovo id, nella worktree; la vecchia chat resta intatta).
-5. **(T10b) `--settings` con `theme`** (`THEME_VIA_SETTINGS`, ora `false`, non usato in T10a).
-   `cd $T/repo && claude --settings '{"theme":"light-ansi"}'` e poi `claude --settings '{"theme":"dark-ansi"}'`
-   in un terminale con una palette ANSI riconoscibile (es. sfondo chiaro, poi scuro). **Regge** se la TUI
-   usa i 16 colori del terminale invece dei suoi (cambiando la palette del terminale cambiano anche i
-   colori di Claude) e `/config` mostra quel tema; e se dopo l'uscita `$CLAUDE_CONFIG_DIR` non ha
-   memorizzato il tema (`grep -r theme $CLAUDE_CONFIG_DIR`: niente di nuovo). **Ripiego**: palette di
-   xterm senza tema di Claude.
+5. **(T10b) `--settings` con `theme`** (`THEME_VIA_SETTINGS`, ora **`true`**, come dice la
+   documentazione: è la strada principale di T10b). Prima annota il tema memorizzato:
+   `grep -rho '"theme": *"[^"]*"' $CLAUDE_CONFIG_DIR > $T/out/tema-prima.txt`. Poi, nel Terminale di
+   macOS (o in iTerm) con un profilo dalla palette ANSI riconoscibile:
+   `cd $T/repo && claude --settings '{"theme":"light-ansi"}'`, `/exit`, e
+   `claude --settings '{"theme":"dark-ansi"}'`, `/exit`. **Regge** se: la TUI usa i 16 colori del
+   profilo invece dei suoi (cambiando il profilo cambiano anche i colori di Claude), `/config` mostra
+   `light-ansi` / `dark-ansi`, e dopo l'uscita `grep -rho '"theme": *"[^"]*"' $CLAUDE_CONFIG_DIR | diff
+   $T/out/tema-prima.txt -` non stampa niente (il tema non si è memorizzato). Prova anche il file come lo
+   scrive Cortex, con gli hook **e** il tema insieme: `jq '. + {theme:"dark-ansi"}' $T/settings.json >
+   $T/settings-tema.json && claude --settings $T/settings-tema.json`: tema applicato e righe in
+   `$T/out/turni.jsonl` come al punto 1. Prova dentro Cortex (nessun dato vero: tutto in `/tmp`):
+   ```sh
+   CORTEX_CLAUDE_BIN=$(command -v claude) CORTEX_DATA_DIR=$T/cortex \
+     ~/wip/personal/cortex/tauri/src-tauri/target/debug/cortex-tauri
+   ```
+   (con `HOME` e `CLAUDE_CONFIG_DIR` di prova già esportati; `command -v claude` va lanciato **prima**
+   di cambiare `HOME`, se il PATH dipende dal tuo profilo). Aggiungi il progetto `$T/repo`, + Nuovo
+   terminale › Claude Code: i colori di Claude seguono il tema del progetto; Impostazioni › Terminale ›
+   Colori › «Classici» e un terminale Claude nuovo: colori di xterm. **Ripiego** (`false`): niente
+   `theme` nel file, Claude usa il suo tema; il terminale prende comunque la palette (la TUI disegna in
+   truecolor sopra, e restano i segni sulle righe `❯ `).
 6. **(T10b) Tema personalizzato senza scrivere in `~/.claude`** (`THEME_PLUGIN_DIR`, ora `false`). Il
-   formato non è noto a Cortex: `claude --help | grep -i -E 'plugin-dir|theme'` e `/theme` nella TUI
-   dicono se esistono temi personalizzati e se un plugin caricato con `--plugin-dir <cartella in /tmp>`
-   può portarne uno. **Regge** se un tema caricato così cambia lo **sfondo** o il **colore del
-   messaggio utente**, e dopo l'uscita `ls -R $CLAUDE_CONFIG_DIR` non ha file nuovi del tema.
-   **Ripiego**: decorazioni di xterm (T10b).
+   formato che Cortex scriverebbe sta in `src-tauri/src/claude_session/theme.rs` (costanti
+   `PLUGIN_MANIFEST`, `PLUGIN_THEMES`, `USER_MESSAGE_KEY`), **non verificato**. Prima guarda se esiste:
+   `claude --help | grep -i -E 'plugin-dir|theme'` e, nella TUI, `/theme`. Poi lo stesso plugin a mano:
+   ```sh
+   P=$T/plugin; mkdir -p $P/.claude-plugin $P/themes
+   echo '{"name":"cortex","version":"1.0.0"}' > $P/.claude-plugin/plugin.json
+   echo '{"name":"Cortex chiaro","base":"light-ansi","colors":{"userMessageBackground":"#dbd9e6"}}' > $P/themes/cortex-chiaro.json
+   ls -R $CLAUDE_CONFIG_DIR > $T/out/cfg-prima.txt
+   cd $T/repo && claude --plugin-dir $P --settings '{"theme":"custom:cortex:cortex-chiaro"}'
+   ```
+   Scrivi una riga. **Regge** se il tuo messaggio ha la fascia lilla tenue (o comunque lo sfondo
+   cambia), `/theme` elenca «Cortex chiaro», e dopo `/exit` `ls -R $CLAUDE_CONFIG_DIR | diff
+   $T/out/cfg-prima.txt -` non mostra file del tema. Se il formato è un altro, correggi le costanti in
+   `theme.rs` e rifai il giro con quello. Se regge: `THEME_PLUGIN_DIR = true`; Cortex scrive il plugin in
+   `<data>/claude-theme/` (mai sotto `~/.claude`) e passa `--plugin-dir` più
+   `"theme": "custom:cortex:cortex-chiaro"` / `cortex-scuro`. **Ripiego** in uso: `light-ansi` /
+   `dark-ansi` più le barrette di xterm sulle righe `❯ `.
 
 Alla fine: `unset HOME CLAUDE_CONFIG_DIR` (o chiudi il terminale) e `rm -rf $T`.
 
@@ -1221,6 +1331,10 @@ ms, con `FAKE_CLAUDE_WORK_MS` «lavora» in silenzio fra `UserPromptSubmit` e `S
 come quello documentato (`session_id`, `prompt`, `last_assistant_message`, `message`):
 `UserPromptSubmit` a ogni riga, `Stop` dopo l'eco, `Notification` `idle_prompt` dopo
 `FAKE_CLAUDE_IDLE_MS`, `permission_prompt` su `/permesso`.
+
+T10b: dopo `UserPromptSubmit` e prima dell'eco stampa la riga com'è, `❯ <riga>` (come la TUI vera
+mostra i tuoi messaggi), salvo con `FAKE_CLAUDE_NO_ECHO=1`; il file `--settings` copiato nel log porta
+anche `theme`.
 
 ## Temi
 
@@ -1368,6 +1482,17 @@ terminale con `--settings`, nessun file di hook o turni rimasto, niente scritto 
 processo del finto vivo. Lo smoke T8 ha un **passo 9**: i dati scritti dagli store Swift, con le chiavi
 di T10a aggiunte, riletti con `genera-t8 leggi`: stesso riassunto (Swift le ignora), e le uniche
 differenze sono le chiavi perse riscrivendo.
+
+`CORTEX_SMOKE=terminal-theme` (T10b, solo debug; `scripts/smoke-t10b.sh`): dati in
+`/tmp/cortex-tauri-t10b`, HOME finto in `/tmp/cortex-tauri-t10b-home` con un `.zshrc` suo, shell
+`/bin/zsh`. Rust fotografa HOME all'avvio (solo se sta sotto `/tmp`). Il WebView apre la shell in
+un'istanza xterm vera (non montata: parser, marcatori e decorazioni funzionano lo stesso) col tema del
+progetto, controlla i 16 colori (validi, dal tema e non quelli di xterm, con `minimumContrastRatio`
+4,5; il contrasto di ciascuno lo provano i test vitest del criterio 1), scrive `echo a` e `false` e conta i segni; Rust
+confronta HOME con la foto e stampa
+`{"smoke":"ok","ansi16":true,"marks":2,"errorMarks":1,"homeUntouched":true}`. Lo script controlla da
+fuori: gli script in `<data>/shell-integration/zsh/`, HOME identico anche dopo l'uscita (`ls -lAT`),
+lock rimosso, nessun processo rimasto. Nessun agente, nessun `claude`.
 
 ## Dipendenze oltre lo stack fisso
 
@@ -1624,10 +1749,40 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
   carico, `coda_per_progetto_e_un_turno_per_bot`).
 
+## Scostamenti dalla spec T10b
+
+- **Passo zero, punti 5 e 6, non verificati** (vincolo del round): punto 5 acceso **come dice la
+  documentazione** (`THEME_VIA_SETTINGS = true`), punto 6 **col ripiego** (`THEME_PLUGIN_DIR = false`,
+  formato del plugin in `theme.rs` dedotto, non verificato). Rischio del punto 5 a `true`: se il CLI
+  rifiutasse `theme` nel file `--settings`, o lo memorizzasse in `~/.claude`, il terminale Claude ne
+  risentirebbe finché la costante non passa a `false` (o l'interruttore «Claude usa i colori del tema»
+  non si spegne, che fa lo stesso senza ricostruire).
+- **Il plugin del tema (punto 6) si scrive nella cartella dati** (`<data>/claude-theme/`), non nel
+  bundle: per la stessa ragione di `cortex-hook` (le risorse non ci sono in `--no-bundle` né in
+  `cargo test`), e così porta i colori dell'accento del tema corrente. Mai sotto `HOME`.
+- **Nero e bianco sui temi scuri**: la spec dice nero = inchiostro, bianco = superficie. Vale sui temi
+  chiari; sui temi scuri sono scambiati (il nero è il più scuro dei due), altrimenti il «bianco» dei
+  programmi coinciderebbe con lo sfondo e il «nero» sarebbe chiaro. Esente dal contrasto resta quello
+  col colore dello sfondo.
+- **Giallo, blu e ciano dei temi incorporati** scelti nel codice (`BUILT_IN_BASE`) sulla tavolozza del
+  CSS, che non ha quei colori; per SacredSpace toni spenti (rosso, verde, giallo, blu, ciano), come il
+  resto del tema.
+- **Il ripiego `❯ ` si spegne a ogni invio senza righe nuove**, non solo al primo: il criterio 4 chiede il
+  primo `UserPromptSubmit`, ed è quello che spegne (il ripiego non si riaccende).
+- **Smoke con un'istanza xterm non montata**: a finestra nascosta il renderer non serve, e il parser, i
+  marcatori e le decorazioni (che contano lo smoke) sono gli stessi della vista.
+- **bash**: l'integrazione passa da `--init-file`, che salta i file di login; lo script li carica lui
+  (`/etc/profile`, poi il primo fra `~/.bash_profile`, `~/.bash_login`, `~/.profile`). Con una trap
+  `DEBUG` già impostata dall'utente: niente segni (non la si sovrascrive).
+- **Il controllo di HOME nei test Rust avviene prima di chiudere la shell**: uscendo, `/etc/zshrc` di
+  macOS scrive `.zsh_history` in HOME; non è Cortex. Lo smoke fa entrambi i controlli, col suo `.zshrc`
+  che spegne `HISTFILE`.
+- **Release**: non ricostruita (come T10a); si prova col binario di debug, righe di comando sopra.
+
 ## Scostamenti dalla spec T10a
 
 - **Passo zero non verificato col CLI vero** (vincolo del round): i sei punti sono «da verificare» con i
-  comandi in «Passo zero di T10a». Esiti in uso: punti 1, 2 e 3 **come dice la documentazione** citata
+  comandi in «Passo zero (da verificare a mano)». Esiti in uso: punti 1, 2 e 3 **come dice la documentazione** citata
   dalla spec (hook via `--settings`, che si sommano a quelli dell'utente; `--resume` interattivo di una
   sessione nata con `-p`), punto 4 **col ripiego** («Riparti con un riassunto»), punti 5 e 6 non usati
   (sono di T10b). Tutti si cambiano in `claude_session/compat.rs`. Rischio dei punti 1–2 lasciati a

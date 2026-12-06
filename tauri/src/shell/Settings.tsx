@@ -12,6 +12,8 @@ import { readonlyMessage } from './ReadOnlyBanner'
 import { ThemePicker } from './ThemePicker'
 import { L } from '../ui/labels'
 import { AGENT_IDLE_RANGE, DEFAULT_AGENT_IDLE_MINUTES, DEFAULT_MAX_LIVE_AGENTS, MAX_LIVE_AGENTS_RANGE } from '../ipc/types'
+import { ANSI_KEYS, terminalLook, type TerminalColors } from '../terminal/palette'
+import { useAppTheme, useCustomThemes } from '../themes/ThemeProvider'
 
 const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
   { value: 'auto', label: 'Automatico (decide Claude Code)' },
@@ -84,8 +86,85 @@ export function TerminalSettingsSection() {
         <input type="checkbox" aria-label="Option come Meta" checked={ts.optionAsMeta} onChange={(e) => void useWork.getState().saveTerminalSettings({ ...ts, optionAsMeta: e.target.checked })} />
       </label>
       <p className="mt-1 text-[11.5px] leading-4 text-muted">Il disegno vale per i terminali aperti da qui in poi; il renderer di Claude dal prossimo avvio di Claude Code.</p>
+      <TerminalColorsSettings />
       <AgentLimits />
     </section>
+  )
+}
+
+const COLOR_CHOICES: { value: TerminalColors; label: string }[] = [
+  { value: 'theme', label: L.colorsFromTheme },
+  { value: 'classic', label: L.colorsClassic },
+]
+
+/** T10b: Colori (dal tema o classici) con l'anteprima, il tema di Claude e i segni sulle righe tue. */
+export function TerminalColorsSettings() {
+  const ts = useWork((s) => s.terminalSettings)
+  const app = useAppTheme()
+  const custom = useCustomThemes()
+  const colors = ts.colors ?? 'theme'
+  const tokens = app.custom ? (custom.find((t) => t.id === app.id) ?? null) : null
+  const look = terminalLook({ look: app.look, mode: app.mode, tokens }, colors)
+  const { ansi, base } = look
+  const save = (patch: Partial<typeof ts>) => void useWork.getState().saveTerminalSettings({ ...ts, ...patch })
+  const bar = (color: string) => ({ boxShadow: `inset 3px 0 0 ${color}`, paddingLeft: 10 })
+  return (
+    <div className="mt-3 border-t border-line pt-2" data-testid="terminal-colors">
+      <div className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>{L.terminalColors}</span>
+        <div role="radiogroup" aria-label={L.terminalColors} className="inline-flex rounded-full bg-hover p-0.5">
+          {COLOR_CHOICES.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              role="radio"
+              aria-checked={colors === c.value}
+              onClick={() => save({ colors: c.value })}
+              className={`rounded-full px-2.5 py-0.5 ${colors === c.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-1 rounded-[var(--radius-lg)] px-3 py-2 font-[family-name:var(--mono-font)] text-[12px] leading-5" style={{ background: base.background, color: base.foreground }} data-testid="terminal-preview">
+        <div className="mb-1.5 grid grid-cols-8 gap-1" aria-label="I 16 colori del terminale" role="img">
+          {ANSI_KEYS.map((k) => (
+            <span key={k} title={k} data-testid="ansi-swatch" data-color={ansi[k]} className="h-3.5 rounded-sm" style={{ background: ansi[k] }} />
+          ))}
+        </div>
+        <div style={bar(look.accent)} data-testid="preview-prompt">
+          <span style={{ color: ansi.blue }}>~/alfa</span> <span style={{ color: ansi.magenta }}>%</span> git status
+        </div>
+        <div style={{ paddingLeft: 10 }}>
+          Sul branch <span style={{ color: ansi.green }}>main</span>, <span style={{ color: ansi.brightBlack }}>niente da committare</span>
+        </div>
+        <div style={bar(look.danger)}>
+          <span style={{ color: ansi.blue }}>~/alfa</span> <span style={{ color: ansi.magenta }}>%</span> git push
+        </div>
+        <div style={{ paddingLeft: 10, color: ansi.red }} data-testid="preview-error">
+          errore: nessun remoto configurato
+        </div>
+        <div style={bar(look.accent)} data-testid="preview-mine">
+          ❯ rifai i test e dimmi cosa fallisce
+        </div>
+        <div style={{ paddingLeft: 10, color: ansi.brightBlack }}>Claude: due test falliscono in auth.rs</div>
+      </div>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>
+          {L.claudeThemeColors}
+          <span className="block text-[11.5px] text-muted">Spento, Claude Code usa il tuo tema. Vale dal prossimo avvio di Claude (Riapri).</span>
+        </span>
+        <input type="checkbox" role="switch" aria-label={L.claudeThemeColors} checked={ts.claudeThemeColors ?? true} onChange={(e) => save({ claudeThemeColors: e.target.checked })} />
+      </label>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>
+          {L.shellMarks}
+          <span className="block text-[11.5px] text-muted">Una barretta sui comandi della shell (rossa se il comando fallisce) e sui tuoi messaggi a Claude. ⌘↑ / ⌘↓ per saltare fra le righe tue. Vale per le shell aperte da qui in poi.</span>
+        </span>
+        <input type="checkbox" role="switch" aria-label={L.shellMarks} checked={ts.shellMarks ?? true} onChange={(e) => save({ shellMarks: e.target.checked })} />
+      </label>
+    </div>
   )
 }
 

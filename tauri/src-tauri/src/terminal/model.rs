@@ -210,6 +210,35 @@ pub struct TerminalSettings {
     /// diversa dal predefinito.
     #[serde(skip_serializing_if = "is_default_max")]
     pub max_live_agents: u32,
+    /// T10b: colori del terminale, «dal tema» (predefinito) o «classici» (xterm). Chiave solo di
+    /// Tauri, scritta solo se diversa dal predefinito.
+    #[serde(skip_serializing_if = "TerminalColors::is_default")]
+    pub colors: TerminalColors,
+    /// T10b: i terminali Claude ricevono `"theme": "light-ansi" | "dark-ansi"` (acceso per default).
+    #[serde(skip_serializing_if = "is_true")]
+    pub claude_theme_colors: bool,
+    /// T10b: integrazione della shell (OSC 133) e segni sulle righe tue (acceso per default).
+    #[serde(skip_serializing_if = "is_true")]
+    pub shell_marks: bool,
+}
+
+/// T10b: da dove vengono i 16 colori ANSI del terminale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalColors {
+    #[default]
+    Theme,
+    Classic,
+}
+
+impl TerminalColors {
+    fn is_default(&self) -> bool {
+        *self == TerminalColors::Theme
+    }
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 fn is_default_idle(v: &u32) -> bool {
@@ -251,6 +280,9 @@ impl Default for TerminalSettings {
             default_program: TerminalProgram::Shell,
             agent_idle_minutes: DEFAULT_AGENT_IDLE_MINUTES,
             max_live_agents: DEFAULT_MAX_LIVE_AGENTS,
+            colors: TerminalColors::Theme,
+            claude_theme_colors: true,
+            shell_marks: true,
         }
     }
 }
@@ -301,6 +333,18 @@ impl<'de> Deserialize<'de> for TerminalSettings {
                 .and_then(Value::as_u64)
                 .map(|v| v.min(u32::MAX as u64) as u32)
                 .unwrap_or(f.max_live_agents),
+            colors: o
+                .get("colors")
+                .and_then(|p| serde_json::from_value(p.clone()).ok())
+                .unwrap_or(f.colors),
+            claude_theme_colors: o
+                .get("claudeThemeColors")
+                .and_then(Value::as_bool)
+                .unwrap_or(f.claude_theme_colors),
+            shell_marks: o
+                .get("shellMarks")
+                .and_then(Value::as_bool)
+                .unwrap_or(f.shell_marks),
         }
         .normalized())
     }

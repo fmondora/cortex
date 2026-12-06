@@ -80,6 +80,14 @@ export const L = {
   maxLiveAgents: 'Agenti vivi al massimo',
   liveAgents: 'Agenti vivi',
 
+  // T10b: colori del terminale e segni sulle righe tue
+  terminalColors: 'Colori',
+  colorsFromTheme: 'Dal tema',
+  colorsClassic: 'Classici',
+  claudeThemeColors: 'Claude usa i colori del tema',
+  shellMarks: 'Segni sulle righe tue',
+  onlyMine: 'Solo i miei',
+
   // Barra 2 › File
   quickOpen: 'Apri veloce',
 

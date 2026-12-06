@@ -204,6 +204,13 @@
           "md": 8.0,
           "lg": 16.0,
           "pill": 999.0
+        },
+        "terminal": {
+          "red": {
+            "light": "#b00020",
+            "dark": "#ff8a80",
+            "opacity": null
+          }
         }
       }
     }

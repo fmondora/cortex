@@ -70,6 +70,8 @@ export type DesignTokens = {
   }
   spacing: number[]
   radii: { xs: number; sm: number; md: number; lg: number; pill: number }
+  /** T10b: i colori ANSI del terminale (chiavi di xterm: black … brightWhite), se il tema li dichiara. */
+  terminal?: Record<string, ColorToken>
 }
 
 export type ThemeMeta = { id: string; name: string; custom: boolean; tokens?: DesignTokens }
@@ -233,12 +235,21 @@ export type TerminalSettings = {
   agentIdleMinutes?: number
   /** T10a: tetto dei terminali agente vivi; assente = predefinito (6). */
   maxLiveAgents?: number
+  /** T10b: colori del terminale; assente = «theme» (dal tema). */
+  colors?: TerminalColorsSetting
+  /** T10b: Claude usa i colori del tema (`light-ansi`/`dark-ansi`); assente = sì. */
+  claudeThemeColors?: boolean
+  /** T10b: segni sulle righe tue (integrazione della shell); assente = sì. */
+  shellMarks?: boolean
 }
+export type TerminalColorsSetting = 'theme' | 'classic'
+/** T10b: ciò che il frontend dice a Rust dell'aspetto (per il tema di Claude). */
+export type TerminalAppearance = { dark: boolean; accent?: string; background?: string }
 export const DEFAULT_AGENT_IDLE_MINUTES = 30
 export const AGENT_IDLE_RANGE: [number, number] = [5, 240]
 export const DEFAULT_MAX_LIVE_AGENTS = 6
 export const MAX_LIVE_AGENTS_RANGE: [number, number] = [1, 20]
-export type TerminalActivityKind = 'bell' | 'silence8s' | 'exited' | 'permission'
+export type TerminalActivityKind = 'bell' | 'silence8s' | 'exited' | 'permission' | 'promptSubmitted'
 /** T10a: chi tiene viva una sessione di Claude. */
 export type SessionOwner = { kind: 'chat' | 'terminal'; id: string; title: string; chatId?: string }
 export type OwnerChanged = { claudeSessionId: string; owner: SessionOwner | null }
@@ -420,7 +431,8 @@ const isFontToken = (v: unknown): v is FontToken =>
   isObj(v) && keys(v, ['textStyle', 'size', 'weight', 'uppercase', 'tracking']) && orNull(isStr)(v.textStyle) && orNull(isNum)(v.size) && orNull(isStr)(v.weight) && orNull(isBool)(v.uppercase) && orNull(isNum)(v.tracking)
 const ROLES = ['title', 'h1', 'h2', 'h3', 'body', 'small', 'caption'] as const
 export function isDesignTokens(v: unknown): v is DesignTokens {
-  if (!isObj(v) || !keys(v, ['id', 'name', 'colors', 'typography', 'spacing', 'radii']) || !isStr(v.id) || !isStr(v.name)) return false
+  if (!isObj(v) || !only(v, ['id', 'name', 'colors', 'typography', 'spacing', 'radii'], ['terminal']) || !isStr(v.id) || !isStr(v.name)) return false
+  if (v.terminal !== undefined && !(isObj(v.terminal) && Object.values(v.terminal).every(isColorToken))) return false
   const t = v.typography
   const r = v.radii
   return (
@@ -593,8 +605,11 @@ export const isTerminalsLoad = (v: unknown): v is TerminalsLoad =>
 
 export const isTerminalSettings = (v: unknown): v is TerminalSettings =>
   isObj(v) &&
-  only(v, ['fontName', 'fontSize', 'scrollback', 'optionAsMeta', 'shellPath', 'defaultProgram'], ['agentIdleMinutes', 'maxLiveAgents']) &&
+  only(v, ['fontName', 'fontSize', 'scrollback', 'optionAsMeta', 'shellPath', 'defaultProgram'], ['agentIdleMinutes', 'maxLiveAgents', 'colors', 'claudeThemeColors', 'shellMarks']) &&
   (v.agentIdleMinutes === undefined || isNum(v.agentIdleMinutes)) &&
+  (v.colors === undefined || v.colors === 'theme' || v.colors === 'classic') &&
+  (v.claudeThemeColors === undefined || isBool(v.claudeThemeColors)) &&
+  (v.shellMarks === undefined || isBool(v.shellMarks)) &&
   (v.maxLiveAgents === undefined || isNum(v.maxLiveAgents)) &&
   isStr(v.fontName) &&
   isNum(v.fontSize) &&

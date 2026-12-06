@@ -226,8 +226,11 @@ describe('esempi IPC condivisi con Rust', () => {
     expect(isTerminalRecord({ ...t.terminals[1].terminal, stopReason: 'boh' })).toBe(false)
     const s = sample('terminal-settings.json')
     expect(s.agentIdleMinutes).toBe(45)
-    const { agentIdleMinutes: _a, maxLiveAgents: _m, ...old } = s
+    const { agentIdleMinutes: _a, maxLiveAgents: _m, colors: _c, claudeThemeColors: _t, shellMarks: _s, ...old } = s
     expect(isTerminalSettings(old)).toBe(true)
+    // T10b: le chiavi nuove, e un valore sbagliato rifiutato.
+    expect(s.colors).toBe('classic')
+    expect(isTerminalSettings({ ...s, colors: 'arcobaleno' })).toBe(false)
   })
   it('byte del PTY dal Channel grezzo', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

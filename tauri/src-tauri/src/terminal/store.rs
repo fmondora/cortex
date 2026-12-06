@@ -6,10 +6,12 @@
 use super::activity::{Effects, Event, Phase, TerminalActivity};
 use super::command::{self, BuildInput, ClaudeRenderer};
 use super::model::*;
+use super::shell_integration;
 use crate::agents::AgentStore;
 use crate::chat::model::{iso_secs, ChatWorkspace};
 use crate::chat::store::ProjectRef;
 use crate::claude_session::hooks::{self, HookKind};
+use crate::claude_session::theme::{self as claude_theme, TerminalAppearance};
 use crate::claude_session::{compat::Compat, OwnerGuard, OwnerRegistry, SessionOwner};
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
@@ -191,6 +193,8 @@ struct HookState {
     last: Option<(HookKind, SystemTime)>,
     permissions: usize,
     permissions_seen: usize,
+    /// T10b: quanti `UserPromptSubmit` si sono già annunciati alla vista.
+    prompts_seen: usize,
 }
 
 impl Runtime {
@@ -268,6 +272,8 @@ pub struct TerminalStore {
     on_paused: Mutex<Option<OnPaused>>,
     /// T10a: sveglia del timer unico delle pause.
     idle_tx: Mutex<Option<Sender<()>>>,
+    /// T10b: la variante effettiva di Cortex (dal frontend), per il tema di Claude.
+    appearance: Mutex<TerminalAppearance>,
 }
 
 pub fn conflict_message(owner: &LockOwner) -> String {
@@ -323,7 +329,21 @@ impl TerminalStore {
             lifecycle: Mutex::new(None),
             on_paused: Mutex::new(None),
             idle_tx: Mutex::new(None),
+            appearance: Mutex::new(TerminalAppearance::default()),
         })
+    }
+
+    /// T10b: la variante effettiva di Cortex (e accento e sfondo del terminale). Vale per i
+    /// terminali Claude avviati da qui in poi: quelli vivi tengono il tema fino a Riapri.
+    pub fn set_appearance(&self, a: TerminalAppearance) {
+        *self.appearance.lock().unwrap_or_else(|e| e.into_inner()) = a;
+    }
+
+    pub fn appearance(&self) -> TerminalAppearance {
+        self.appearance
+            .lock()
+            .map(|a| a.clone())
+            .unwrap_or_default()
     }
 
     pub fn set_owners(&self, owners: Arc<OwnerRegistry>) {
@@ -860,23 +880,40 @@ impl TerminalStore {
                 Err(m) => return Err(self.fail(id, record.program, &path, m)),
             }
         }
-        // T10a: hook di Claude con `--settings` (la base di T10b) e argomenti della chat legata.
+        // T10a: hook di Claude con `--settings` e argomenti della chat legata. T10b: nello stesso
+        // file il tema di Claude (`light-ansi` / `dark-ansi`) secondo la variante di Cortex.
         let mut claude_extra = Vec::new();
         let mut turns = None;
-        if let Some(sid) = &claude_sid {
-            if self.config.compat.hooks {
+        if record.program == TerminalProgram::Claude {
+            let theme = claude_theme::for_terminal(
+                &self.data_dir,
+                settings.claude_theme_colors,
+                &self.config.compat,
+                &self.appearance(),
+            );
+            let what = hooks::ClaudeSettings {
+                hooks: claude_sid.is_some() && self.config.compat.hooks,
+                theme: theme.as_ref().map(|t| t.theme.clone()),
+            };
+            if !what.is_empty() {
                 let t = hooks::turns_path(&self.data_dir, id);
-                let _ = std::fs::remove_file(&t);
-                match hooks::write_settings(&self.data_dir, id) {
-                    Ok(settings) => {
+                if what.hooks {
+                    let _ = std::fs::remove_file(&t);
+                }
+                match hooks::write_claude_settings(&self.data_dir, id, &what) {
+                    Ok(file) => {
                         claude_extra.push("--settings".to_string());
-                        claude_extra.push(settings.to_string_lossy().into_owned());
-                        turns = Some(t);
+                        claude_extra.push(file.to_string_lossy().into_owned());
+                        if what.hooks {
+                            turns = Some(t);
+                        }
                     }
-                    Err(e) => eprintln!("cortex: hook del terminale non scritti: {e}"),
+                    Err(e) => eprintln!("cortex: file --settings del terminale non scritto: {e}"),
                 }
             }
-            let _ = sid;
+            if let Some(t) = theme {
+                claude_extra.extend(t.extra_args);
+            }
         }
         if record.program == TerminalProgram::Claude && record.chat_id.is_some() {
             if let Some(l) = self.lifecycle() {
@@ -903,6 +940,11 @@ impl TerminalStore {
             app_version: &self.config.app_version,
         })
         .map_err(|e| self.fail(id, record.program, &path, e.to_string()))?;
+        let mut cmd = cmd;
+        // T10b: segni OSC 133 nella Shell (mai negli agenti), senza toccare i file dell'utente.
+        if record.program == TerminalProgram::Shell && settings.shell_marks {
+            shell_integration::apply(&mut cmd, &self.data_dir);
+        }
 
         let notices = self.inner().pending_notices.remove(id).unwrap_or_default();
         for n in notices {
@@ -1334,6 +1376,24 @@ impl TerminalStore {
             .iter()
             .filter(|e| e.kind == HookKind::PermissionPrompt)
             .count();
+        let prompts = mine
+            .iter()
+            .filter(|e| e.kind == HookKind::UserPromptSubmit)
+            .count();
+        let submitted = {
+            let mut inner = self.inner();
+            match inner.runtimes.get_mut(id) {
+                Some(rt) if prompts > rt.hook_state.prompts_seen => {
+                    rt.hook_state.prompts_seen = prompts;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if submitted {
+            // T10b: per il ripiego dei segni sui messaggi tuoi (righe «❯ » nella vista).
+            self.activity(id, "promptSubmitted");
+        }
         let raise = {
             let mut inner = self.inner();
             let Some(rt) = inner.runtimes.get_mut(id) else {

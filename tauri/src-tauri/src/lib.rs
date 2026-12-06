@@ -1008,6 +1008,16 @@ fn set_focus(focus: Focus, state: State<'_, AppState>) {
     state.terminals.wake_idle();
 }
 
+/// T10b: la variante effettiva di Cortex (e accento e sfondo del terminale) per il tema di Claude
+/// dei terminali avviati da qui in poi.
+#[tauri::command]
+fn set_terminal_appearance(
+    appearance: claude_session::theme::TerminalAppearance,
+    state: State<'_, AppState>,
+) {
+    state.terminals.set_appearance(appearance);
+}
+
 /* ---------- Impostazioni complete e temi (T3) ---------- */
 
 fn full_settings(state: &AppState) -> FullSettings {
@@ -2024,6 +2034,88 @@ async fn smoke_chat_terminal_report(
     Ok(())
 }
 
+/// T10b: la cartella `HOME` (finta, in /tmp) com'era all'avvio dello smoke `terminal-theme`.
+static HOME_SNAPSHOT: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
+
+/// Ogni file e cartella sotto `HOME` con dimensione e data di modifica. Solo se `HOME` sta in
+/// `/tmp` (mai la cartella vera): altrimenti `None`.
+fn home_snapshot() -> Option<Vec<String>> {
+    let home = std::path::PathBuf::from(std::env::var("HOME").ok()?);
+    let canonical = home.canonicalize().ok()?;
+    if !(canonical.starts_with("/tmp") || canonical.starts_with("/private/tmp")) {
+        return None;
+    }
+    let mut out = vec![];
+    let mut stack = vec![canonical];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            let Ok(m) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            let mtime = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            out.push(format!("{}|{}|{mtime}", p.display(), m.len()));
+            if m.is_dir() {
+                stack.push(p);
+            }
+        }
+    }
+    out.sort();
+    Some(out)
+}
+
+/// T10b: dopo `echo a` e `false` in `/bin/zsh`, il frontend dice palette e segni; qui si controlla
+/// che nessun file sotto `HOME` sia stato creato o cambiato.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_terminal_theme_report(
+    ansi16: bool,
+    marks: u32,
+    error_marks: u32,
+    error: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some("terminal-theme")
+        || state.smoke_done.swap(true, Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    let before = HOME_SNAPSHOT.get().cloned().flatten();
+    let after = home_snapshot();
+    let home_untouched = before.is_some() && before == after;
+    let text = match error {
+        Some(e) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+        None => {
+            let ok = ansi16 && marks == 2 && error_marks == 1 && home_untouched;
+            format!(
+                "{{\"smoke\":\"{}\",\"ansi16\":{ansi16},\"marks\":{marks},\"errorMarks\":{error_marks},\"homeUntouched\":{home_untouched}}}",
+                if ok { "ok" } else { "error" }
+            )
+        }
+    };
+    let ok = text.starts_with("{\"smoke\":\"ok\"");
+    print_line(&text);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_terminal_theme_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova di T10b esiste solo nelle build di debug".into(),
+    ))
+}
+
 #[cfg(not(debug_assertions))]
 #[tauri::command]
 fn smoke_chat_terminal_report() -> CortexResult<()> {
@@ -2050,6 +2142,9 @@ pub fn run() {
     let (loaded_settings, settings_warning) = settings::load(&data.path, data.writable);
     let smoke = smoke::enabled();
     let smoke_mode = smoke::mode();
+    if smoke_mode.as_deref() == Some("terminal-theme") {
+        let _ = HOME_SNAPSHOT.set(home_snapshot());
+    }
     let gate = Arc::new(WriteGate::new(data, Box::new(SystemProbe)));
     let edit_lock = EditLock::new();
     let chats = ChatStore::new(
@@ -2307,7 +2402,9 @@ pub fn run() {
             create_workspace_session,
             folder_check,
             chat_to_new_session,
-            smoke_chat_terminal_report
+            smoke_chat_terminal_report,
+            set_terminal_appearance,
+            smoke_terminal_theme_report
         ])
         .setup(move |app| {
             let mut window =

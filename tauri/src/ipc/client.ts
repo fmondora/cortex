@@ -43,6 +43,7 @@ import {
   type SmokeReport,
   type Suggestion,
   type TerminalActivityKind,
+  type TerminalAppearance,
   type TerminalInfo,
   type TerminalProgram,
   type TerminalSettings,
@@ -291,6 +292,10 @@ export type IpcClient = {
   /** «Usa una nuova Sessione» per una chat: la chat in cui scrivere (la stessa o una copia). */
   chatToNewSession(projectId: string, chatId: string): Promise<ChatSummary>
   smokeChatTerminalReport(projectId: string, chatId: string, error: string | null): Promise<void>
+  /** T10b: la variante effettiva di Cortex (e accento e sfondo del terminale) per il tema di Claude. */
+  setTerminalAppearance(appearance: TerminalAppearance): Promise<void>
+  /** T10b (solo debug): palette e segni della shell dello smoke `terminal-theme`. */
+  smokeTerminalThemeReport(ansi16: boolean, marks: number, errorMarks: number, error: string | null): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -507,6 +512,8 @@ export const tauriClient: IpcClient = {
   folderCheck: (projectId, workspace) => call<FolderCheck>('folder_check', { projectId, workspace }),
   chatToNewSession: (projectId, chatId) => call<ChatSummary>('chat_to_new_session', { projectId, chatId }),
   smokeChatTerminalReport: (projectId, chatId, error) => call<void>('smoke_chat_terminal_report', { projectId, chatId, error }),
+  setTerminalAppearance: (appearance) => call<void>('set_terminal_appearance', { appearance }),
+  smokeTerminalThemeReport: (ansi16, marks, errorMarks, error) => call<void>('smoke_terminal_theme_report', { ansi16, marks, errorMarks, error }),
 
   async subscribe(h) {
     const offs = await Promise.all([

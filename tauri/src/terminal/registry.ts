@@ -7,7 +7,11 @@ import { SearchAddon } from '@xterm/addon-search'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal } from '@xterm/xterm'
 import type { TerminalRenderer, TerminalSettings } from '../ipc/types'
+import { useApp } from '../state/store'
+import type { Look, Mode } from '../themes/theme'
 import { keyAction, swallowed } from './keys'
+import { Marks } from './marks'
+import { terminalLook, xtermThemeOf, type TerminalColors, type TerminalLook, type ThemeRef } from './palette'
 import { attachRenderer, type RendererState } from './renderer'
 
 export type TermEntry = {
@@ -16,6 +20,12 @@ export type TermEntry = {
   fit: FitAddon
   search: SearchAddon
   renderer: RendererState
+  /** T10b: i segni sulle righe tue (shell e Claude), ⌘↑/⌘↓, «solo i miei». */
+  marks: Marks
+  /** T10b: i colori in uso (dal tema o classici). */
+  look: TerminalLook
+  /** T10b: applica tema e colori del riquadro (a ogni cambio di tema, variante o impostazione). */
+  applyTheme(themeFrom: Element, colors: TerminalColors): void
   /** Elemento su cui xterm è stato aperto (si sposta fra i contenitori). */
   host: HTMLDivElement
   /** Id del terminale in Rust a cui va l'input (`null` finché non è aperto). */
@@ -44,18 +54,23 @@ export function dropEntry(id: string) {
   entries.delete(id)
 }
 
-/** Colori dal tema del riquadro (variabili CSS), sfondo pieno: niente trasparenza. */
-export function xtermTheme(el: Element) {
-  const css = getComputedStyle(el)
-  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
-  const accent = v('--accent', '#5250cc')
-  return {
-    background: v('--term-bg', '#121110'),
-    foreground: v('--fg', '#e8e6e3'),
-    cursor: accent,
-    cursorAccent: v('--term-bg', '#121110'),
-    selectionBackground: `color-mix(in srgb, ${accent} 30%, transparent)`,
-  }
+const LOOKS: Look[] = ['cortex', 'teamsystem', 'sacredspace']
+
+/** Il tema del contenitore (gli attributi `data-look`/`data-mode`/`data-theme` più vicini). Un tema
+ *  personalizzato porta i suoi token dall'avvio. */
+export function themeRefOf(el: Element): ThemeRef {
+  const host = el.closest('[data-look]') ?? document.documentElement
+  const look = (LOOKS as string[]).includes(host.getAttribute('data-look') ?? '') ? (host.getAttribute('data-look') as Look) : 'cortex'
+  const mode: Mode = host.getAttribute('data-mode') === 'dark' ? 'dark' : 'light'
+  const id = host.getAttribute('data-theme')
+  const tokens = id ? (useApp.getState().boot?.themes.find((t) => t.id === id)?.tokens ?? null) : null
+  return { look, mode, tokens }
+}
+
+/** T10b: i colori del terminale dal tema del riquadro: sfondo pieno (niente trasparenza), testo,
+ *  cursore, selezione, scrollbar e i 16 colori ANSI («Dal tema»), o quelli di xterm («Classici»). */
+export function xtermTheme(el: Element, colors: TerminalColors = 'theme') {
+  return xtermThemeOf(terminalLook(themeRefOf(el), colors))
 }
 
 export function monoFont(el: Element) {
@@ -68,6 +83,7 @@ export const entriesOf = (projectId: string) => [...entries.entries()].filter(([
 export function createEntry(projectId: string, settings: TerminalSettings, preference: TerminalRenderer, themeFrom: Element, hooks: EntryHooks): TermEntry {
   const host = document.createElement('div')
   host.className = 'h-full w-full'
+  const look = terminalLook(themeRefOf(themeFrom), settings.colors ?? 'theme')
   const term = new Terminal({
     fontSize: settings.fontSize,
     fontFamily: monoFont(themeFrom),
@@ -76,7 +92,10 @@ export function createEntry(projectId: string, settings: TerminalSettings, prefe
     allowTransparency: false,
     cursorBlink: true,
     allowProposedApi: true,
-    theme: xtermTheme(themeFrom),
+    theme: xtermThemeOf(look),
+    minimumContrastRatio: look.minimumContrastRatio,
+    // Le tacche dei segni accanto alla scrollbar.
+    overviewRuler: { width: 8 },
   })
   const fit = new FitAddon()
   const search = new SearchAddon()
@@ -90,9 +109,20 @@ export function createEntry(projectId: string, settings: TerminalSettings, prefe
     host,
     target: null,
     renderer: { kind: 'dom', reason: null },
+    marks: null as unknown as Marks,
+    look,
+    applyTheme: () => undefined,
     write: (bytes) => term.write(bytes),
     mount: () => undefined,
     dispose: () => undefined,
+  }
+  entry.marks = new Marks(term, () => ({ accent: entry.look.accent, danger: entry.look.danger }))
+  entry.marks.shellMarks = settings.shellMarks ?? true
+  entry.applyTheme = (el, colors) => {
+    entry.look = terminalLook(themeRefOf(el), colors)
+    term.options.theme = xtermThemeOf(entry.look)
+    term.options.minimumContrastRatio = entry.look.minimumContrastRatio
+    entry.marks.recolor()
   }
   term.attachCustomKeyEventHandler((e) => {
     const selection = term.hasSelection()
@@ -113,6 +143,9 @@ export function createEntry(projectId: string, settings: TerminalSettings, prefe
         break
       case 'zoom':
         hooks.zoom(action.delta)
+        break
+      case 'mark':
+        entry.marks.navigate(action.dir)
         break
     }
     return false
@@ -141,6 +174,7 @@ export function createEntry(projectId: string, settings: TerminalSettings, prefe
     }
   }
   entry.dispose = () => {
+    entry.marks.dispose()
     onData.dispose()
     onResize.dispose()
     detach()

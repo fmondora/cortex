@@ -1,0 +1,95 @@
+{
+  "bots": [
+    {
+      "config": {
+        "version": 1,
+        "id": "95231D7C-9E56-4F9C-A633-1C0848E9AB50",
+        "name": "Revisore",
+        "role": "Rilegge i diff con calma e fa domande.",
+        "symbol": "eye",
+        "color": "teal",
+        "group": "Qualità",
+        "agent": {
+          "provider": "codex",
+          "model": null
+        },
+        "permissionMode": "ask",
+        "enabledProjects": [],
+        "triggers": {
+          "chat": true,
+          "schedules": []
+        },
+        "allowedHandoffTo": [
+          "*"
+        ],
+        "createdAt": "2026-12-05T23:28:48Z",
+        "pinned": false,
+        "paused": false,
+        "archived": false,
+        "memoryMode": "propose",
+        "disturb": "all",
+        "dailyBudget": {
+          "runs": 20
+        }
+      },
+      "slug": "revisore",
+      "path": "/tmp/cortex-dati/bots/revisore",
+      "activity": "idle",
+      "pendingMemory": 0,
+      "lastActiveAt": "2026-12-07T09:00:00Z",
+      "soulProposal": false
+    },
+    {
+      "config": {
+        "version": 1,
+        "id": "0F72546B-3CBB-420E-81FF-2C6F543A91AF",
+        "name": "Tester",
+        "role": "Prova le Sessioni pronte e ti dice cosa si è rotto.",
+        "symbol": "flask",
+        "color": "indigo",
+        "group": "Qualità",
+        "agent": {
+          "provider": "claude",
+          "model": null
+        },
+        "permissionMode": "ask",
+        "enabledProjects": [
+          "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+        ],
+        "triggers": {
+          "chat": true,
+          "schedules": [
+            {
+              "id": "49A7CBDD-6843-4CCC-AF4E-5DD9785D038B",
+              "cron": "0 8 * * *",
+              "prompt": "Controlla le Sessioni pronte nei progetti abilitati e dimmi cosa non va.",
+              "enabled": true
+            }
+          ]
+        },
+        "allowedHandoffTo": [
+          "*"
+        ],
+        "createdAt": "2026-12-05T23:28:48Z",
+        "pinned": true,
+        "paused": false,
+        "archived": false,
+        "memoryMode": "propose",
+        "disturb": "all",
+        "dailyBudget": {
+          "runs": 20
+        }
+      },
+      "slug": "tester",
+      "path": "/tmp/cortex-dati/bots/tester",
+      "activity": "running",
+      "pendingMemory": 1,
+      "lastActiveAt": "2026-12-07T09:00:00Z",
+      "soulProposal": true
+    }
+  ],
+  "warnings": [
+    "Un bot.json illeggibile è stato messo da parte (rotto/bot.corrupt-1.json)."
+  ],
+  "paused": false
+}

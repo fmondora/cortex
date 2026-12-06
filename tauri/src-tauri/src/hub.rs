@@ -182,6 +182,29 @@ impl Hub {
             .resolve_source(SourceType::Session, session_id);
     }
 
+    /* ---------- Bot (T5) ---------- */
+
+    /// Un giro di un bot parte: una voce per bot (al massimo un turno attivo per bot).
+    pub fn bot_started(&self, bot_id: &str, title: &str, by: Starter, stopper: Stopper) {
+        let mut item = RunningItem::new(RunningKind::Bot, bot_id, None, title, by);
+        item.bot_id = Some(bot_id.to_string());
+        self.running.start(item, stopper);
+    }
+
+    /// Un giro fallito o non partito. Sorgente `bot:<id>`: un'Attenzione sola per bot (deduplica).
+    pub fn bot_failed(&self, bot_id: &str, what: &str, reason: &str) {
+        self.attentions.raise(
+            Attention::new(
+                AttentionKind::BotFailed,
+                AttentionSource::new(SourceType::Bot, &format!("{bot_id}:giro")),
+                &format!("Un giro del bot si è fermato: {what}"),
+                reason,
+            )
+            .bot(bot_id)
+            .urgent(true),
+        );
+    }
+
     /* ---------- In esecuzione ---------- */
 
     pub fn started(

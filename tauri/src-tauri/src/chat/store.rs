@@ -117,6 +117,33 @@ pub enum ChatEvent {
 }
 
 pub type EventSink = Arc<dyn Fn(ChatEvent) + Send + Sync>;
+
+/* ---------- T5: turni preparati da fuori (chat dei bot) ---------- */
+
+/// Ciò che serve al planner per preparare il turno di una chat di bot.
+#[derive(Debug, Clone)]
+pub struct TurnPlanRequest {
+    pub chat_id: String,
+    /// L'entità della chat (per i bot: l'id del bot).
+    pub owner_id: String,
+    pub message: String,
+    pub session_id: String,
+    pub resume: bool,
+    pub directory: String,
+}
+
+/// Risorse da tenere vive per tutto il turno (si rilasciano con `Drop`).
+pub type PlanGuard = Box<dyn std::any::Any + Send>;
+
+/// Il turno preparato: argomenti, variabili in più, eseguibile (se diverso) e la guardia.
+pub struct TurnPlan {
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub guard: PlanGuard,
+}
+
+/// `Err(problemi)`: il turno non parte e la chat lo dice.
+pub type TurnPlanner = Arc<dyn Fn(&TurnPlanRequest) -> Result<TurnPlan, Vec<String>> + Send + Sync>;
 pub type ChangeSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Il progetto di un comando: id e cartella (letti da `projects.json`).
@@ -475,6 +502,10 @@ pub struct ChatStore {
     hub: Mutex<Option<Arc<Hub>>>,
     /// Impostazioni › Chat (T3): modalità delle chat nuove e avviso di inattività.
     prefs: Mutex<ChatPrefs>,
+    /// T5: le chat dei bot. Il turno lo prepara il planner (SOUL, MEMORY, server `cortex_*`) e
+    /// «In esecuzione» e Attenzioni parlano del bot, non di un progetto.
+    planner: Mutex<Option<TurnPlanner>>,
+    bot_mode: bool,
 }
 
 /// Le impostazioni della chat che la cambiano dal vivo (quelle di Swift, in `agents.json`).
@@ -497,9 +528,34 @@ fn up(s: &str) -> String {
 
 impl ChatStore {
     pub fn new(gate: Arc<WriteGate>, lock: Arc<EditLock>, cfg: ChatConfig) -> Arc<Self> {
+        let archive = Archive::new(&gate.path());
+        Self::build(gate, lock, cfg, archive, false)
+    }
+
+    /// Le chat dei bot (T5): stesso formato, cartelle `bots/<slug>/chats` decise dall'archivio.
+    pub fn new_for_bots(
+        gate: Arc<WriteGate>,
+        lock: Arc<EditLock>,
+        cfg: ChatConfig,
+        archive: Archive,
+    ) -> Arc<Self> {
+        Self::build(gate, lock, cfg, archive, true)
+    }
+
+    pub fn set_planner(&self, planner: TurnPlanner) {
+        *self.planner.lock().unwrap_or_else(|e| e.into_inner()) = Some(planner);
+    }
+
+    fn build(
+        gate: Arc<WriteGate>,
+        lock: Arc<EditLock>,
+        cfg: ChatConfig,
+        archive: Archive,
+        bot_mode: bool,
+    ) -> Arc<Self> {
         let data_dir = gate.path();
         Arc::new(ChatStore {
-            archive: Archive::new(&data_dir),
+            archive,
             data_dir,
             gate,
             lock,
@@ -510,6 +566,8 @@ impl ChatStore {
             index_writers: Mutex::new(HashMap::new()),
             hub: Mutex::new(None),
             prefs: Mutex::new(ChatPrefs::default()),
+            planner: Mutex::new(None),
+            bot_mode,
         })
     }
 
@@ -542,6 +600,39 @@ impl ChatStore {
         };
         let weak = Arc::downgrade(self);
         let (pid, cid, title) = (pid.to_string(), cid.to_string(), title.to_string());
+        if self.bot_mode {
+            return Arc::new(move |e: ChatEvent| {
+                match &e {
+                    ChatEvent::TurnStarted { .. } => {
+                        let (w, c) = (weak.clone(), cid.clone());
+                        hub.bot_started(
+                            &pid,
+                            &format!("Chat «{title}»"),
+                            Starter::User,
+                            Arc::new(move || {
+                                if let Some(s) = w.upgrade() {
+                                    s.stop(&c);
+                                }
+                            }),
+                        );
+                    }
+                    ChatEvent::Failed { failure, .. } => {
+                        let reason = failure
+                            .lines
+                            .iter()
+                            .find(|l| !l.trim().is_empty())
+                            .cloned()
+                            .unwrap_or_else(|| "Il turno non è andato a buon fine.".into());
+                        if !hub.chat_focused(&cid) {
+                            hub.bot_failed(&pid, &format!("la chat «{title}»"), &reason);
+                        }
+                    }
+                    ChatEvent::Finished { .. } => hub.ended(RunningKind::Bot, &pid),
+                    _ => {}
+                }
+                sink(e)
+            });
+        }
         Arc::new(move |e: ChatEvent| {
             match &e {
                 ChatEvent::TurnStarted { .. } => {
@@ -1647,16 +1738,37 @@ impl ChatStore {
                 }
             }
         }
-        let known = self.known_mcp_servers(&current, &directory);
-        let args = match runner::arguments(
-            &message,
-            &session_id,
-            resume,
-            mode,
-            &perms,
-            &known,
-            self.cfg.model.as_deref(),
-        ) {
+        let planner = self.planner.lock().ok().and_then(|g| g.clone());
+        let mut env = self.cfg.env.clone();
+        let mut plan_guard: Option<PlanGuard> = None;
+        let planned = match planner {
+            Some(plan) => plan(&TurnPlanRequest {
+                chat_id: cid.into(),
+                owner_id: pid.clone(),
+                message: message.clone(),
+                session_id: session_id.clone(),
+                resume,
+                directory: directory.clone(),
+            })
+            .map(|p| {
+                env.extend(p.env);
+                plan_guard = Some(p.guard);
+                p.args
+            }),
+            None => {
+                let known = self.known_mcp_servers(&current, &directory);
+                runner::arguments(
+                    &message,
+                    &session_id,
+                    resume,
+                    mode,
+                    &perms,
+                    &known,
+                    self.cfg.model.as_deref(),
+                )
+            }
+        };
+        let args = match planned {
             Ok(a) => a,
             Err(issues) => {
                 drop(guard);
@@ -1664,13 +1776,7 @@ impl ChatStore {
                 return Ok(turn_id);
             }
         };
-        let running = match runner::spawn(
-            &bin,
-            &args,
-            &directory,
-            &self.cfg.env,
-            self.cfg.kill_timeout,
-        ) {
+        let running = match runner::spawn(&bin, &args, &directory, &env, self.cfg.kill_timeout) {
             Ok(r) => r,
             Err(e) => {
                 drop(guard);
@@ -1723,6 +1829,7 @@ impl ChatStore {
             directory,
             previous,
             shared,
+            _plan_guard: plan_guard,
         };
         std::thread::Builder::new()
             .name(format!("turno-{cid}"))
@@ -2038,4 +2145,7 @@ struct TurnCtx {
     directory: String,
     previous: HashSet<String>,
     shared: Arc<TurnShared>,
+    /// Ciò che il planner tiene vivo per il turno (server MCP dei bot, posto nella coda): si
+    /// lascia andare a turno finito, dopo l'ultima scrittura della chat.
+    _plan_guard: Option<PlanGuard>,
 }

@@ -37,9 +37,11 @@ describe('barra 1', () => {
     expect(initials('  ')).toBe('?')
   })
 
-  it('la sezione Bot è vuota e lo dice', () => {
+  it('la sezione Bot senza bot: «Tutti (0)» e «Nuovo bot»', () => {
     start()
-    expect(screen.getByText('I bot arrivano più avanti')).toBeInTheDocument()
+    expect(screen.getByTestId('all-bots')).toHaveTextContent('Tutti (0)')
+    expect(screen.getByRole('button', { name: 'Nuovo bot' })).toBeInTheDocument()
+    expect(screen.queryAllByTestId('bot-tile')).toHaveLength(0)
   })
 
   it('clic su un progetto lo apre e lo ricorda', () => {

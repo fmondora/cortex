@@ -12,6 +12,8 @@ import { useApp, useSelectedProject } from '../state/store'
 import { ThemeMark } from '../themes/marks'
 import { useThemeFor } from '../themes/ThemeProvider'
 import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
+import { BotSidebar, ProjectBots } from '../bots/BotSidebar'
+import { useBot } from '../state/bots'
 
 type Tab = 'files' | 'agents' | 'chat'
 
@@ -82,9 +84,12 @@ function ThemeRow({ project }: { project: Project }) {
 export function Sidebar2() {
   const project = useSelectedProject()
   const collapsed = useApp((s) => s.settings.sidebar2Collapsed)
+  const botId = useApp((s) => (s.selection.kind === 'bot' ? s.selection.id : null))
+  const bot = useBot(botId)
   const r = useThemeFor(project?.themeId)
   const [tab, setTab] = useState<Tab>('chat')
   const open = !collapsed && project !== null
+  if (bot) return <BotSidebar key={bot.config.id} v={bot} open={!collapsed} />
 
   return (
     <div
@@ -127,6 +132,9 @@ export function Sidebar2() {
             ) : (
               <FilesSection key={project.id} project={project} />
             )}
+          </div>
+          <div className="max-h-[30%] overflow-y-auto border-t border-line pt-2">
+            <ProjectBots project={project} />
           </div>
           <div className="border-t border-line px-2 pt-2 pb-3">
             <ThemeRow project={project} />

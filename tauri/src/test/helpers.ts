@@ -1,6 +1,8 @@
 // Dati finti solo per i test: nessun dato finto vive nel codice dell'app.
 import { vi } from 'vitest'
 import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
+import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue } from '../ipc/types'
+import { useBots } from '../state/bots'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
 import { useChats } from '../state/chats'
@@ -13,6 +15,7 @@ const initialChats = useChats.getState()
 const initialWork = useWork.getState()
 const initialAttention = useAttention.getState()
 const initialFiles = useFiles.getState()
+const initialBots = useBots.getState()
 
 export function resetStore() {
   useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false, projectError: null })
@@ -37,6 +40,7 @@ export function resetStore() {
     busy: {},
   })
   useAttention.setState({ ...initialAttention, api: null, attentions: [], running: [], warning: null, error: null })
+  useBots.setState({ ...initialBots, api: null, load: null, error: null, notice: null, caps: [], templates: [], queues: {}, newOpen: false })
   useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
 }
 
@@ -246,7 +250,62 @@ export function summaryOf(c: Conversation): ChatSummary {
 }
 
 /** Backend finto: chat in memoria; i turni restano aperti finché il test non manda gli eventi. */
-export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] = [], sessionsInit: SessionView[] = [], attentionsInit: Attention[] = [], runningInit: RunningItem[] = [], filesInit: Record<string, string> = {}) {
+/** Un bot finto come lo manda Rust (`BotView`). */
+export function makeBot(i: number, over: Partial<BotConfig> = {}, view: Partial<Omit<BotView, 'config'>> = {}): BotView {
+  const id = `B0000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+  const config: BotConfig = {
+    version: 1,
+    id,
+    name: `Bot ${String(i).padStart(2, '0')}`,
+    role: 'Fa cose utili.',
+    symbol: 'bot',
+    color: 'slate',
+    group: '',
+    agent: { provider: 'claude', model: null },
+    permissionMode: 'ask',
+    enabledProjects: [],
+    triggers: { chat: true, schedules: [] },
+    allowedHandoffTo: ['*'],
+    createdAt: '2026-12-01T09:00:00Z',
+    pinned: false,
+    paused: false,
+    archived: false,
+    memoryMode: 'propose',
+    disturb: 'all',
+    dailyBudget: { runs: 20 },
+    ...over,
+  }
+  return { config, slug: config.name.toLowerCase().replace(/\s+/g, '-'), path: `/tmp/cortex-dati/bots/${id}`, activity: 'idle', pendingMemory: 0, lastActiveAt: '2026-12-05T09:00:00Z', soulProposal: false, ...view }
+}
+
+export const FAKE_CAPS: Capability[] = [
+  { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: false, note: 'da verificare' },
+]
+
+export const FAKE_DRAFT: BotDraft = {
+  name: 'Tester',
+  role: 'Prova le Sessioni pronte.',
+  group: 'Qualità',
+  symbol: 'flask',
+  color: 'indigo',
+  agent: { provider: 'claude', model: null },
+  permissionMode: 'ask',
+  memoryMode: 'propose',
+  enabledProjects: [],
+  triggers: { chat: true, schedules: [] },
+  soul: '# Tester\n\nSono pignolo.\n',
+}
+
+export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] = [], sessionsInit: SessionView[] = [], attentionsInit: Attention[] = [], runningInit: RunningItem[] = [], filesInit: Record<string, string> = {}, botsInit: BotView[] = []) {
+  const bots = botsInit.map((b) => structuredClone(b))
+  let botsPaused = false
+  const queues = new Map<string, ProjectQueue>()
+  const findBot = (id: string) => {
+    const b = bots.find((x) => x.config.id === id)
+    if (!b) throw { kind: 'notFound', message: 'Bot non trovato.' }
+    return b
+  }
   /** File di tutti i progetti (stesso albero per ognuno): percorso → testo. */
   const fs = new Map(Object.entries(filesInit))
   const folders = new Set<string>()
@@ -461,8 +520,88 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeFilesContains: vi.fn(async (_p: string, path: string, needle: string) => (fs.get(path) ?? '').includes(needle)),
     smokeFilesReport: vi.fn(async () => undefined),
     filesFlushed: vi.fn(async () => undefined),
+    listBots: vi.fn(async () => ({ bots: bots.map((b) => structuredClone(b)), warnings: [] as string[], paused: botsPaused })),
+    getBot: vi.fn(async (id: string) => structuredClone(findBot(id))),
+    botTemplates: vi.fn(async () => [{ key: 'tester', label: 'Tester', blurb: 'Prova le Sessioni.', draft: structuredClone(FAKE_DRAFT) }]),
+    botDraftFromWords: vi.fn(async (text: string) => ({ ...structuredClone(FAKE_DRAFT), name: 'Aiutante', role: text })),
+    botCapabilities: vi.fn(async () => structuredClone(FAKE_CAPS)),
+    createBot: vi.fn(async (d: BotDraft) => {
+      const v = makeBot(bots.length + 100, { name: d.name, role: d.role, group: d.group, symbol: d.symbol, color: d.color, agent: d.agent, permissionMode: d.permissionMode, memoryMode: d.memoryMode, enabledProjects: d.enabledProjects, triggers: d.triggers })
+      bots.push(v)
+      return structuredClone(v)
+    }),
+    updateBot: vi.fn(async (id: string, config: BotConfig) => {
+      const b = findBot(id)
+      b.config = structuredClone(config)
+      return { bot: structuredClone(b), notice: null as string | null }
+    }),
+    botRaw: vi.fn(async (id: string) => JSON.stringify(findBot(id).config, null, 2)),
+    writeBotRaw: vi.fn(async (id: string, text: string) => {
+      const b = findBot(id)
+      b.config = JSON.parse(text)
+      return structuredClone(b)
+    }),
+    setBotFlags: vi.fn(async (id: string, f: { pinned?: boolean; paused?: boolean; archived?: boolean }) => {
+      const b = findBot(id)
+      b.config = { ...b.config, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }
+      if (f.archived) b.config.pinned = false
+      return structuredClone(b)
+    }),
+    duplicateBot: vi.fn(async (id: string) => {
+      const v = makeBot(bots.length + 200, { ...findBot(id).config, name: `${findBot(id).config.name} (copia)` })
+      v.config.id = `D${v.config.id.slice(1)}`
+      bots.push(v)
+      return structuredClone(v)
+    }),
+    deleteBot: vi.fn(async (id: string) => {
+      const b = findBot(id)
+      bots.splice(bots.indexOf(b), 1)
+      return `/tmp/Cestino/${b.slug} (bot Cortex)`
+    }),
+    setBotEnabled: vi.fn(async (botId: string, projectId: string, enabled: boolean) => {
+      const b = findBot(botId)
+      const rest = b.config.enabledProjects.filter((p) => p.toUpperCase() !== projectId.toUpperCase())
+      b.config.enabledProjects = enabled ? [...rest, projectId] : rest
+      return structuredClone(b)
+    }),
+    setBotsPaused: vi.fn(async (paused: boolean) => {
+      botsPaused = paused
+      return { bots: bots.map((b) => structuredClone(b)), warnings: [] as string[], paused }
+    }),
+    runBotNow: vi.fn(async () => ({ status: 'started' as const, runId: 'R1' })),
+    stopBot: vi.fn(async () => undefined),
+    botLogs: vi.fn(async () => [] as string[]),
+    soulHistory: vi.fn(async () => [{ n: 1, savedAt: '2026-12-05T09:00:00Z', bytes: 20 }]),
+    soulVersion: vi.fn(async () => '# Vecchia\n'),
+    restoreSoul: vi.fn(async () => '# Vecchia\n'),
+    soulProposal: vi.fn(async () => ({ rule: 'Scrivi più corto.', base: '', next: '', diff: [{ kind: 'add' as const, text: '- Scrivi più corto.' }], createdAt: '2026-12-05T09:00:00Z' })),
+    applySoulProposal: vi.fn(async (id: string) => {
+      findBot(id).soulProposal = false
+      return '# Nuova\n'
+    }),
+    discardSoulProposal: vi.fn(async (id: string) => {
+      findBot(id).soulProposal = false
+    }),
+    botMemory: vi.fn(async () => ({ text: '', bytes: 0, pending: [], recent: [], tooBig: false })),
+    writeBotMemory: vi.fn(async () => ({ text: '', bytes: 0, pending: [], recent: [], tooBig: false })),
+    approveMemory: vi.fn(async () => ({ text: '', bytes: 0, pending: [], recent: [], tooBig: false })),
+    rejectMemory: vi.fn(async () => ({ text: '', bytes: 0, pending: [], recent: [], tooBig: false })),
+    undoMemory: vi.fn(async () => ({ text: '', bytes: 0, pending: [], recent: [], tooBig: false })),
+    botTasks: vi.fn(async () => ({ received: [], sent: [] })),
+    assignTask: vi.fn(async (): Promise<never> => {
+      throw { kind: 'notAvailable', message: 'non nei test' }
+    }),
+    botProposals: vi.fn(async () => []),
+    projectBotQueue: vi.fn(async (projectId: string) => queues.get(projectId) ?? { running: 0, max: 2, queued: 0 }),
+    setProjectMaxBots: vi.fn(async (projectId: string, max: number) => {
+      if (max < 1 || max > 10) throw { kind: 'invalidData', message: 'Da 1 a 10.' }
+      const q = { ...(queues.get(projectId) ?? { running: 0, max: 2, queued: 0 }), max }
+      queues.set(projectId, q)
+      return q
+    }),
+    smokeBotReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots }
 }
 export const fakeApi = (boot: BootInfo = makeBoot()) => fakeBackend(boot).api

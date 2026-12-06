@@ -8,6 +8,7 @@ import { useAttention } from '../state/attention'
 import { useApp } from '../state/store'
 import { ACTION_LABEL, disturbs, groupAttentions, headline, isQuiet, kindsLine, summaryLine, type AttentionGroup, type GroupBy } from './model'
 import { openSource } from './navigate'
+import { useBotList } from '../state/bots'
 import { RunningList } from './RunningList'
 
 const when = (iso: string) => new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -15,7 +16,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('it-IT', { day: 'nume
 function Card({ a }: { a: Attention }) {
   const resolve = useAttention((s) => s.resolve)
   const act = (action: AttentionAction) => {
-    if (action === 'open') openSource(a.projectId, a.source)
+    if (action === 'open') openSource(a.projectId, a.source, a.botId)
     // «Apri» porta alla sorgente: la risolve tornare a schermo (o l'approvazione). Le altre chiudono qui.
     if (action !== 'open' || a.kind === 'info') void resolve(a.id, action === 'open' ? 'ack' : action)
   }
@@ -76,11 +77,12 @@ export function AttentionsPage() {
   const warning = useAttention((s) => s.warning)
   const error = useAttention((s) => s.error)
   const projects = useApp((s) => s.boot?.projects.projects ?? [])
+  const bots = useBotList()
   const [by, setBy] = useState<GroupBy>('project')
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const loud = all.filter(disturbs)
   const quiet = all.filter(isQuiet)
-  const groups = groupAttentions(loud, by, projects)
+  const groups = groupAttentions(loud, by, projects, bots.map((b) => ({ id: b.config.id, name: b.config.name })))
   // Con pochi gruppi si aprono da soli; con molti restano righe di riepilogo.
   const openByDefault = groups.length <= 2
 

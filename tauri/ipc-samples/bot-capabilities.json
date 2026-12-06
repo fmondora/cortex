@@ -1,0 +1,54 @@
+[
+  {
+    "provider": "claude",
+    "label": "Claude Code",
+    "model": "yes",
+    "headless": "yes",
+    "streamJson": "yes",
+    "resume": "yes",
+    "mcpPerTurn": "yes",
+    "readOnlyTurn": "yes",
+    "structuredDenials": "yes",
+    "runs": true,
+    "note": null
+  },
+  {
+    "provider": "codex",
+    "label": "Codex",
+    "model": "yes",
+    "headless": "yes",
+    "streamJson": "toVerify",
+    "resume": "toVerify",
+    "mcpPerTurn": "toVerify",
+    "readOnlyTurn": "yes",
+    "structuredDenials": "toVerify",
+    "runs": false,
+    "note": "Codex: server MCP per turno e output strutturato da verificare."
+  },
+  {
+    "provider": "qwen",
+    "label": "Qwen Code",
+    "model": "yes",
+    "headless": "yes",
+    "streamJson": "toVerify",
+    "resume": "toVerify",
+    "mcpPerTurn": "toVerify",
+    "readOnlyTurn": "toVerify",
+    "structuredDenials": "toVerify",
+    "runs": false,
+    "note": "Qwen Code: server MCP per turno e sola lettura da verificare."
+  },
+  {
+    "provider": "grok",
+    "label": "Grok Build",
+    "model": "toVerify",
+    "headless": "yes",
+    "streamJson": "toVerify",
+    "resume": "toVerify",
+    "mcpPerTurn": "toVerify",
+    "readOnlyTurn": "toVerify",
+    "structuredDenials": "toVerify",
+    "runs": false,
+    "note": "Grok Build: server MCP per turno e sola lettura da verificare."
+  }
+]

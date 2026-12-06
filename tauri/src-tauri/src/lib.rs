@@ -6,6 +6,9 @@
 pub mod agents;
 pub mod app_settings;
 pub mod attentions;
+pub mod bot_commands;
+pub mod bot_host;
+pub mod bots;
 pub mod chat;
 pub mod data_dir;
 pub mod error;
@@ -22,6 +25,7 @@ pub mod running;
 pub mod sessions;
 pub mod settings;
 pub mod smoke;
+pub mod tasks;
 pub mod terminal;
 pub mod themes;
 pub mod watcher;
@@ -93,6 +97,8 @@ pub struct AppState {
     pub files: Arc<files::FilesService>,
     /// Salvataggio delle note prima di uscire (T4): richiesto una volta sola.
     pub flush: Arc<FlushOnExit>,
+    /// Bot, compiti, orari (T5).
+    pub bots: Arc<bots::BotsService>,
 }
 
 /// In uscita il WebView salva le note modificate (`flushAll`) prima che la finestra sparisca: Rust
@@ -172,6 +178,33 @@ impl AppState {
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(id))
             .ok_or_else(|| CortexError::NotFound("Progetto non trovato.".into()))
+    }
+
+    /// Un «luogo» con file e chat: un progetto, o un bot (`bot:<UUID>`, la sua cartella).
+    fn place(&self, id: &str) -> CortexResult<ProjectRef> {
+        if let Some(bot) = bots::place_bot_id(id) {
+            let dir = self.bots.store.dir(&bot)?;
+            return Ok(ProjectRef {
+                id: bots::place_id(&bot),
+                root_path: dir.to_string_lossy().into_owned(),
+            });
+        }
+        self.project(id)
+    }
+
+    /// Le chat di un luogo: quelle del progetto o quelle del bot (`bots/<slug>/chats`).
+    fn chat_target(&self, id: &str) -> CortexResult<(Arc<ChatStore>, ProjectRef)> {
+        if let Some(bot) = bots::place_bot_id(id) {
+            let dir = self.bots.store.dir(&bot)?;
+            return Ok((
+                Arc::clone(&self.bots.chats),
+                ProjectRef {
+                    id: bot,
+                    root_path: dir.to_string_lossy().into_owned(),
+                },
+            ));
+        }
+        Ok((Arc::clone(&self.chats), self.project(id)?))
     }
 
     fn lock_present(&self) -> bool {
@@ -319,8 +352,8 @@ fn set_project_theme(
 
 #[tauri::command]
 fn list_chats(project_id: String, state: State<'_, AppState>) -> CortexResult<ChatIndex> {
-    let p = state.project(&project_id)?;
-    Ok(state.chats.list(&p.id))
+    let (chats, p) = state.chat_target(&project_id)?;
+    Ok(chats.list(&p.id))
 }
 
 #[tauri::command]
@@ -329,8 +362,8 @@ fn load_chat(
     chat_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<Conversation> {
-    let p = state.project(&project_id)?;
-    state.chats.open(&p.id, &chat_id)
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.open(&p.id, &chat_id)
 }
 
 #[tauri::command]
@@ -339,8 +372,8 @@ fn create_chat(
     opts: Option<CreateChatOpts>,
     state: State<'_, AppState>,
 ) -> CortexResult<ChatSummary> {
-    let p = state.project(&project_id)?;
-    state.chats.create(&p, opts.unwrap_or_default())
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.create(&p, opts.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -350,8 +383,8 @@ fn rename_chat(
     title: String,
     state: State<'_, AppState>,
 ) -> CortexResult<ChatSummary> {
-    let p = state.project(&project_id)?;
-    state.chats.rename(&p.id, &chat_id, &title)
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.rename(&p.id, &chat_id, &title)
 }
 
 #[tauri::command]
@@ -360,8 +393,8 @@ fn archive_chat(
     chat_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<ChatSummary> {
-    let p = state.project(&project_id)?;
-    state.chats.archive_chat(&p.id, &chat_id)
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.archive_chat(&p.id, &chat_id)
 }
 
 #[tauri::command]
@@ -370,8 +403,8 @@ fn unarchive_chat(
     chat_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<ChatSummary> {
-    let p = state.project(&project_id)?;
-    state.chats.unarchive_chat(&p.id, &chat_id)
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.unarchive_chat(&p.id, &chat_id)
 }
 
 #[tauri::command]
@@ -380,8 +413,8 @@ fn duplicate_chat(
     chat_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<ChatSummary> {
-    let p = state.project(&project_id)?;
-    state.chats.duplicate(&p.id, &chat_id)
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.duplicate(&p.id, &chat_id)
 }
 
 #[tauri::command]
@@ -392,8 +425,8 @@ fn set_chat_mode(
     confirm_main_folder_write: Option<bool>,
     state: State<'_, AppState>,
 ) -> CortexResult<ChatSummary> {
-    let p = state.project(&project_id)?;
-    state.chats.set_mode(
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.set_mode(
         &p.id,
         &chat_id,
         mode,
@@ -408,8 +441,8 @@ fn set_chat_workspace(
     workspace: ChatWorkspace,
     state: State<'_, AppState>,
 ) -> CortexResult<ChatSummary> {
-    let p = state.project(&project_id)?;
-    state.chats.set_workspace(&p.id, &chat_id, workspace)
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.set_workspace(&p.id, &chat_id, workspace)
 }
 
 #[tauri::command]
@@ -417,6 +450,9 @@ fn list_workspaces(
     project_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<Vec<ChatWorkspace>> {
+    if bots::place_bot_id(&project_id).is_some() {
+        return Ok(vec![ChatWorkspace::default()]);
+    }
     let p = state.project(&project_id)?;
     Ok(sessions::available_workspaces(&state.data().path, &p.id))
 }
@@ -427,10 +463,19 @@ fn send_message(
     chat_id: String,
     text: String,
     on_event: Channel<ChatEvent>,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CortexResult<String> {
-    let p = state.project(&project_id)?;
-    state.chats.send(&p, &chat_id, &text, sink(on_event))
+    let (chats, p) = state.chat_target(&project_id)?;
+    if let Some(bot) = bots::place_bot_id(&project_id) {
+        // «D'ora in poi …»: una proposta di modifica a SOUL.md (Applica o Scarta nella chat).
+        if let Ok(dir) = state.bots.store.dir(&bot) {
+            if let Ok(Some(_)) = bots::soul::propose_from_message(&state.bots.store, &dir, &text) {
+                let _ = app.emit("bots-changed", ());
+            }
+        }
+    }
+    chats.send(&p, &chat_id, &text, sink(on_event))
 }
 
 #[tauri::command]
@@ -440,18 +485,20 @@ fn retry_turn(
     on_event: Channel<ChatEvent>,
     state: State<'_, AppState>,
 ) -> CortexResult<String> {
-    let p = state.project(&project_id)?;
-    state.chats.retry(&p, &chat_id, sink(on_event))
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.retry(&p, &chat_id, sink(on_event))
 }
 
 #[tauri::command]
 fn stop_turn(chat_id: String, state: State<'_, AppState>) {
     state.chats.stop(&chat_id);
+    state.bots.chats.stop(&chat_id);
 }
 
 #[tauri::command]
 fn continue_waiting(chat_id: String, state: State<'_, AppState>) {
     state.chats.continue_waiting(&chat_id);
+    state.bots.chats.continue_waiting(&chat_id);
 }
 
 #[tauri::command]
@@ -467,8 +514,8 @@ fn allow_denied(
     on_event: Channel<ChatEvent>,
     state: State<'_, AppState>,
 ) -> CortexResult<Option<String>> {
-    let p = state.project(&project_id)?;
-    state.chats.allow_denied(
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.allow_denied(
         &p,
         &chat_id,
         &notice_id,
@@ -486,8 +533,8 @@ fn dismiss_notice(
     notice_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<()> {
-    let p = state.project(&project_id)?;
-    state.chats.dismiss_notice(&p.id, &chat_id, &notice_id)
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.dismiss_notice(&p.id, &chat_id, &notice_id)
 }
 
 #[tauri::command]
@@ -497,8 +544,8 @@ fn notice_suggestions(
     notice_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<Vec<Suggestion>> {
-    let p = state.project(&project_id)?;
-    state.chats.notice_suggestions(&p, &chat_id, &notice_id)
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.notice_suggestions(&p, &chat_id, &notice_id)
 }
 
 #[tauri::command]
@@ -508,10 +555,8 @@ fn restart_with_summary(
     on_event: Channel<ChatEvent>,
     state: State<'_, AppState>,
 ) -> CortexResult<Option<String>> {
-    let p = state.project(&project_id)?;
-    state
-        .chats
-        .restart_with_summary(&p, &chat_id, sink(on_event))
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.restart_with_summary(&p, &chat_id, sink(on_event))
 }
 
 #[tauri::command]
@@ -756,13 +801,27 @@ fn list_attentions(state: State<'_, AppState>) -> AttentionsLoad {
 }
 
 /// Un'azione su un'Attenzione: la risolve. Che cosa apra «Apri» lo decide la UI.
+/// Fuori dal thread principale: Approva di una proposta può creare un worktree o fare un merge.
 #[tauri::command]
-fn resolve_attention(
+async fn resolve_attention(
     id: String,
     action: AttentionAction,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CortexResult<Attention> {
-    state.hub.attentions.resolve(&id, action)
+    let hub = Arc::clone(&state.hub);
+    let bots = Arc::clone(&state.bots);
+    tauri::async_runtime::spawn_blocking(move || {
+        // Proposte dei bot e memorie in attesa: Approva/Rifiuta hanno un effetto prima di risolvere.
+        if let Some(a) = hub.attentions.get(&id).filter(|a| a.is_open()) {
+            if bots.on_attention(&a, action)? {
+                let _ = app.emit("bots-changed", ());
+            }
+        }
+        hub.attentions.resolve(&id, action)
+    })
+    .await
+    .map_err(|e| CortexError::Io(format!("operazione interrotta: {e}")))?
 }
 
 #[tauri::command]
@@ -1209,7 +1268,7 @@ async fn scan_files(
     project_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<files::FileTree> {
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
     blocking(move || svc.scan(&project)).await
 }
@@ -1220,7 +1279,7 @@ async fn read_file(
     path: String,
     state: State<'_, AppState>,
 ) -> CortexResult<files::doc::FileContent> {
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
     blocking(move || svc.read(&project, &path)).await
 }
@@ -1231,7 +1290,7 @@ async fn file_status(
     path: String,
     state: State<'_, AppState>,
 ) -> CortexResult<files::FileStatus> {
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
     blocking(move || svc.status(&project, &path)).await
 }
@@ -1246,7 +1305,14 @@ async fn write_note(
     format: files::doc::TextFormat,
     state: State<'_, AppState>,
 ) -> CortexResult<files::doc::WriteOutcome> {
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
+    // SOUL.md di un bot: prima di sovrascriverla, la versione attuale va nella cronologia.
+    if let Some(bot) = bots::place_bot_id(&project_id) {
+        if path.trim_start_matches("./") == bots::model::SOUL_FILE {
+            let dir = state.bots.store.dir(&bot)?;
+            bots::soul::snapshot(&state.bots.store, &dir)?;
+        }
+    }
     let svc = Arc::clone(&state.files);
     blocking(move || svc.write(&project, &path, &text, expected_hash.as_deref(), format)).await
 }
@@ -1258,7 +1324,7 @@ async fn rename_path(
     new_name: String,
     state: State<'_, AppState>,
 ) -> CortexResult<String> {
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
     blocking(move || svc.rename(&project, &path, &new_name)).await
 }
@@ -1273,7 +1339,7 @@ async fn create_note(
     state: State<'_, AppState>,
 ) -> CortexResult<String> {
     let _ = template_id; // i template stanno nel WebView (themes/templates.ts): qui arriva il testo
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
     blocking(move || svc.create_note(&project, &dir, &title, &body)).await
 }
@@ -1285,7 +1351,7 @@ async fn quick_open(
     limit: Option<usize>,
     state: State<'_, AppState>,
 ) -> CortexResult<Vec<files::fuzzy::Hit>> {
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
     blocking(move || svc.quick_open(&project, &query, limit.unwrap_or(30))).await
 }
@@ -1307,7 +1373,7 @@ async fn smoke_files_write(
             "solo con CORTEX_SMOKE=files".into(),
         ));
     }
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
     blocking(move || {
         let root = std::path::PathBuf::from(&project.root_path);
         let p = files::doc::resolve(&root, &path)?;
@@ -1330,7 +1396,7 @@ async fn smoke_files_contains(
             "solo con CORTEX_SMOKE=files".into(),
         ));
     }
-    let project = state.project(&project_id)?;
+    let project = state.place(&project_id)?;
     blocking(move || {
         let root = std::path::PathBuf::from(&project.root_path);
         let p = files::doc::resolve(&root, &path)?;
@@ -1401,6 +1467,85 @@ fn smoke_files_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- Smoke di T5 (solo build di debug) ---------- */
+
+/// Dopo il giro del bot (fatto dall'interfaccia): rilegge dal disco registro, Attenzioni e
+/// `bot.json` e stampa la riga della prova.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_bot_report(
+    bot_id: String,
+    project_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) {
+    if state.smoke_mode.as_deref() != Some("bot") || state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let store = &state.bots.store;
+    let config = store.get(&bot_id).ok();
+    let enabled = config
+        .as_ref()
+        .is_some_and(|c| c.is_enabled_on(&project_id));
+    let logs = store.logs(&bot_id);
+    let dir = store.dir_of(&bot_id);
+    let registro = logs
+        .first()
+        .and_then(|l| dir.as_ref().map(|d| d.join(l)))
+        .and_then(|p| std::fs::read_to_string(p).ok());
+    let completed = registro
+        .as_deref()
+        .is_some_and(|t| t.contains("Esito: completato"));
+    let calls_logged = registro
+        .as_deref()
+        .is_some_and(|t| t.contains("cortex_propose") && t.contains("cortex_remember"));
+    let on_disk: Vec<attentions::Attention> = std::fs::read(state.hub.attentions.file())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<attentions::AttentionsFile>(&b).ok())
+        .map(|f| f.items)
+        .unwrap_or_default();
+    let mine = |k: attentions::AttentionKind| {
+        on_disk.iter().any(|a| {
+            a.kind == k
+                && a.is_open()
+                && a.bot_id
+                    .as_deref()
+                    .is_some_and(|b| b.eq_ignore_ascii_case(&bot_id))
+        })
+    };
+    let proposal = mine(attentions::AttentionKind::BotProposal);
+    let memory = mine(attentions::AttentionKind::MemoryPending);
+    let ok = config.is_some() && enabled && completed && calls_logged && proposal && memory;
+    let line = serde_json::json!({
+        "smoke": if ok { "ok" } else { "error" },
+        "created": config.is_some(),
+        "enabled": enabled,
+        "registro": logs.len(),
+        "completed": completed,
+        "mcpCalls": calls_logged,
+        "proposalAttention": proposal,
+        "memoryAttention": memory,
+    });
+    // «smoke» per primo: serde_json ordina le chiavi, lo script cerca `{"smoke":`.
+    let mut text = format!("{{\"smoke\":\"{}\"", if ok { "ok" } else { "error" });
+    if let Some(o) = line.as_object() {
+        for (k, v) in o.iter().filter(|(k, _)| k.as_str() != "smoke") {
+            text.push_str(&format!(",\"{k}\":{v}"));
+        }
+    }
+    text.push('}');
+    print_line(&text);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_bot_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "la prova dei bot esiste solo nelle build di debug".into(),
+    ))
+}
+
 /* ---------- Avvio ---------- */
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1437,6 +1582,45 @@ pub fn run() {
     );
     let hub = Hub::new(Arc::clone(&gate));
     let files_service = files::FilesService::new(Arc::clone(&gate));
+    // Bot (T5): cartelle in `<data>/bots/`, chat dei bot nelle loro cartelle, giri e orari.
+    let bot_store =
+        bots::store::BotStore::new(Arc::clone(&gate), bots::store::BotStoreConfig::from_env());
+    let task_store = tasks::TaskStore::new(Arc::clone(&gate));
+    let bot_runner = bots::runner::BotRunner::new(
+        Arc::clone(&bot_store),
+        Arc::clone(&task_store),
+        Arc::clone(&hub),
+        bots::runner::RunnerConfig::default(),
+    );
+    let bot_chats = {
+        let bs = Arc::clone(&bot_store);
+        let archive = chat::archive::Archive::with_dirs(
+            bot_store.root.clone(),
+            Arc::new(move |id| bs.dir_of(id).map(|d| d.join("chats"))),
+        );
+        ChatStore::new_for_bots(
+            Arc::clone(&gate),
+            Arc::clone(&edit_lock),
+            ChatConfig::default(),
+            archive,
+        )
+    };
+    bot_chats.set_hub(Arc::clone(&hub));
+    bot_chats.set_planner(bot_runner.chat_planner());
+    let bots_service = bots::BotsService::new(
+        Arc::clone(&bot_store),
+        Arc::clone(&task_store),
+        Arc::clone(&bot_runner),
+        Arc::clone(&bot_chats),
+        Arc::clone(&hub),
+    );
+    bots_service.set_host(Arc::new(bot_host::AppHost {
+        gate: Arc::clone(&gate),
+        chats: Arc::clone(&chats),
+        terminals: Arc::clone(&terminals),
+        sessions: Arc::clone(&session_store),
+        runner: Arc::downgrade(&bot_runner),
+    }));
     chats.set_hub(Arc::clone(&hub));
     terminals.set_hub(Arc::clone(&hub));
     session_store.set_hub(Arc::clone(&hub));
@@ -1457,6 +1641,7 @@ pub fn run() {
         hub: Arc::clone(&hub),
         files: Arc::clone(&files_service),
         flush: Arc::new(FlushOnExit::default()),
+        bots: Arc::clone(&bots_service),
     };
 
     let app = tauri::Builder::default()
@@ -1531,7 +1716,41 @@ pub fn run() {
             smoke_files_write,
             smoke_files_contains,
             smoke_files_report,
-            files_flushed
+            files_flushed,
+            bot_commands::list_bots,
+            bot_commands::get_bot,
+            bot_commands::bot_templates,
+            bot_commands::bot_draft_from_words,
+            bot_commands::bot_capabilities,
+            bot_commands::create_bot,
+            bot_commands::update_bot,
+            bot_commands::bot_raw,
+            bot_commands::write_bot_raw,
+            bot_commands::set_bot_flags,
+            bot_commands::duplicate_bot,
+            bot_commands::delete_bot,
+            bot_commands::set_bot_enabled,
+            bot_commands::set_bots_paused,
+            bot_commands::run_bot_now,
+            bot_commands::stop_bot,
+            bot_commands::bot_logs,
+            bot_commands::soul_history,
+            bot_commands::soul_version,
+            bot_commands::restore_soul,
+            bot_commands::soul_proposal,
+            bot_commands::apply_soul_proposal,
+            bot_commands::discard_soul_proposal,
+            bot_commands::bot_memory,
+            bot_commands::write_bot_memory,
+            bot_commands::approve_memory,
+            bot_commands::reject_memory,
+            bot_commands::undo_memory,
+            bot_commands::bot_tasks,
+            bot_commands::assign_task,
+            bot_commands::bot_proposals,
+            bot_commands::project_bot_queue,
+            bot_commands::set_project_max_bots,
+            smoke_bot_report
         ])
         .setup(move |app| {
             let mut window =
@@ -1589,6 +1808,17 @@ pub fn run() {
                     let _ = h.emit("files-changed", e);
                 }));
                 let h = handle.clone();
+                bot_chats.set_on_chats_changed(Arc::new(move |bid| {
+                    let _ = h.emit(
+                        "chats-changed",
+                        serde_json::json!({ "projectId": bots::place_id(bid) }),
+                    );
+                }));
+                let h = handle.clone();
+                bot_runner.set_on_changed(Arc::new(move || {
+                    let _ = h.emit("bots-changed", ());
+                }));
+                let h = handle.clone();
                 gate.set_on_change(Box::new(move |info| {
                     let _ = h.emit("readonly-changed", info);
                 }));
@@ -1612,6 +1842,10 @@ pub fn run() {
                         *g = Some(w);
                     }
                 }
+            }
+            // Un solo timer per tutti gli orari dei bot (nessun polling).
+            if !smoke || smoke_mode.as_deref() == Some("bot") {
+                bots_service.scheduler.spawn();
             }
             if smoke {
                 let limit = if smoke_mode.is_some() {
@@ -1659,6 +1893,11 @@ pub fn run() {
                     api.prevent_exit();
                 }
             }
+            // La finestra torna in primo piano (anche dopo un risveglio): gli orari si ricalcolano.
+            RunEvent::WindowEvent {
+                event: tauri::WindowEvent::Focused(true),
+                ..
+            } => handle.state::<AppState>().bots.scheduler.wake(),
             _ => {}
         }
         // All'uscita: si fermano i turni (il testo arrivato resta), i terminali (SIGHUP → SIGTERM →
@@ -1670,7 +1909,14 @@ pub fn run() {
             let sessions = Arc::clone(&state.sessions);
             let t = std::thread::spawn(move || terminals.terminate_all(limit));
             let s = std::thread::spawn(move || sessions.stop_all(limit));
+            let bots = Arc::clone(&state.bots);
+            let b = std::thread::spawn(move || {
+                bots.scheduler.shutdown();
+                bots.runner.stop_all(limit);
+                bots.chats.stop_all(limit);
+            });
             state.chats.stop_all(limit);
+            let _ = b.join();
             let _ = t.join();
             let _ = s.join();
             state.release_lock();

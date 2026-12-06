@@ -616,6 +616,7 @@ export type AttentionKind =
   | 'botProposal'
   | 'memoryPending'
   | 'pipelineGate'
+  | 'botFailed'
   | 'info'
 export type AttentionAction = 'approve' | 'reject' | 'open' | 'ack'
 export type SourceType = 'terminal' | 'chat' | 'session' | 'bot' | 'memory' | 'pipeline' | 'app'
@@ -628,6 +629,8 @@ export type Attention = {
   title: string
   detail: string
   urgent: boolean
+  /** Il bot ha «Disturba: solo urgenti» o «riepilogo»: in lista, ma niente badge (T5). */
+  quiet?: boolean
   createdAt: string
   source: AttentionSource
   actions: AttentionAction[]
@@ -689,14 +692,14 @@ export type FullSettingsPatch = {
   resetAgent?: AgentKind
 }
 
-const ATTENTION_KINDS: AttentionKind[] = ['terminalBell', 'terminalSilence', 'chatFailed', 'chatDenied', 'sessionReady', 'sessionFailed', 'botProposal', 'memoryPending', 'pipelineGate', 'info']
+const ATTENTION_KINDS: AttentionKind[] = ['terminalBell', 'terminalSilence', 'chatFailed', 'chatDenied', 'sessionReady', 'sessionFailed', 'botProposal', 'memoryPending', 'pipelineGate', 'botFailed', 'info']
 const isAttentionKind = oneOf<AttentionKind>(...ATTENTION_KINDS)
 const isAction = oneOf<AttentionAction>('approve', 'reject', 'open', 'ack')
 const isSourceType = oneOf<SourceType>('terminal', 'chat', 'session', 'bot', 'memory', 'pipeline', 'app')
 
 export const isAttention = (v: unknown): v is Attention =>
   isObj(v) &&
-  only(v, ['id', 'kind', 'title', 'detail', 'urgent', 'createdAt', 'source', 'actions'], ['projectId', 'botId', 'resolvedAt']) &&
+  only(v, ['id', 'kind', 'title', 'detail', 'urgent', 'createdAt', 'source', 'actions'], ['projectId', 'botId', 'resolvedAt', 'quiet']) &&
   isStr(v.id) &&
   isAttentionKind(v.kind) &&
   isStr(v.title) &&
@@ -711,7 +714,8 @@ export const isAttention = (v: unknown): v is Attention =>
   v.actions.every(isAction) &&
   (v.projectId === undefined || isStr(v.projectId)) &&
   (v.botId === undefined || isStr(v.botId)) &&
-  (v.resolvedAt === undefined || isStr(v.resolvedAt))
+  (v.resolvedAt === undefined || isStr(v.resolvedAt)) &&
+  (v.quiet === undefined || v.quiet === true)
 
 export const isAttentionsLoad = (v: unknown): v is AttentionsLoad =>
   isObj(v) && keys(v, ['attentions', 'warning']) && Array.isArray(v.attentions) && v.attentions.every(isAttention) && orNull(isStr)(v.warning)
@@ -896,3 +900,246 @@ export const isHit = (v: unknown): v is Hit =>
   isNumArray(v.indices)
 
 export const isFileStatus = (v: unknown): v is FileStatus => isObj(v) && keys(v, ['exists', 'hash']) && isBool(v.exists) && orNull(isStr)(v.hash)
+
+/* ---------- T5: bot come cartella ---------- */
+
+export type PermissionMode = 'ask' | 'acceptEdits' | 'approveForMe' | 'fullAccess'
+export type Provider = 'claude' | 'codex' | 'qwen' | 'grok'
+export type MemoryMode = 'propose' | 'auto'
+export type Disturb = 'all' | 'urgent' | 'digest'
+export type Schedule = { id: string; cron: string; prompt: string; enabled: boolean }
+export type Triggers = { chat: boolean; schedules: Schedule[] }
+export type BotAgent = { provider: Provider; model: string | null }
+export type BotConfig = {
+  version: number
+  id: string
+  name: string
+  role: string
+  symbol: string
+  color: string
+  group: string
+  agent: BotAgent
+  permissionMode: PermissionMode
+  enabledProjects: string[]
+  triggers: Triggers
+  allowedHandoffTo: string[]
+  createdAt: string
+  pinned: boolean
+  paused: boolean
+  archived: boolean
+  memoryMode: MemoryMode
+  disturb: Disturb
+  dailyBudget: { runs: number }
+  themeId?: string
+}
+export type BotActivity = 'idle' | 'running' | 'queued' | 'seeking'
+export type BotView = {
+  config: BotConfig
+  slug: string
+  path: string
+  activity: BotActivity
+  pendingMemory: number
+  lastActiveAt: string
+  soulProposal: boolean
+}
+export type BotsLoad = { bots: BotView[]; warnings: string[]; paused: boolean }
+export type BotDraft = {
+  name: string
+  role: string
+  group: string
+  symbol: string
+  color: string
+  agent: BotAgent
+  permissionMode: PermissionMode
+  memoryMode: MemoryMode
+  enabledProjects: string[]
+  triggers: Triggers
+  soul: string
+}
+export type BotTemplate = { key: string; label: string; blurb: string; draft: BotDraft }
+export type Cap = 'yes' | 'toVerify' | 'no'
+export type Capability = {
+  provider: Provider
+  label: string
+  model: Cap
+  headless: Cap
+  streamJson: Cap
+  resume: Cap
+  mcpPerTurn: Cap
+  readOnlyTurn: Cap
+  structuredDenials: Cap
+  runs: boolean
+  note: string | null
+}
+export type BotUpdate = { bot: BotView; notice: string | null }
+export type MemoryEntry = { id: string; text: string; createdAt: string; line?: string }
+export type MemoryView = { text: string; bytes: number; pending: MemoryEntry[]; recent: MemoryEntry[]; tooBig: boolean }
+export type SoulVersion = { n: number; savedAt: string; bytes: number }
+export type SoulProposal = { rule: string; base: string; next: string; diff: DiffLine[]; createdAt: string }
+export type Party = { kind: 'bot' | 'user'; id?: string }
+export type TaskStatus = 'queued' | 'running' | 'waitingUser' | 'done' | 'failed' | 'cancelled'
+export type Task = {
+  version: number
+  id: string
+  from: Party
+  to: Party
+  title: string
+  body: string
+  projectID?: string
+  parentTaskID?: string
+  depth: number
+  status: TaskStatus
+  createdAt: string
+  updatedAt: string
+  result: string | null
+  links: { kind: string; id: string }[]
+}
+export type BotTasks = { received: Task[]; sent: Task[] }
+export type RequestOutcome = { status: 'started'; runId: string } | { status: 'queued'; position: number } | { status: 'alreadyQueued' }
+export type ProjectQueue = { running: number; max: number; queued: number }
+export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'failed'
+export type Proposal = {
+  id: string
+  projectID: string
+  tool: string | null
+  arguments: unknown
+  action: string
+  reason: string
+  status: ProposalStatus
+  createdAt: string
+  outcome?: string
+}
+
+export const PERMISSION_MODES: PermissionMode[] = ['ask', 'acceptEdits', 'approveForMe', 'fullAccess']
+const isPermissionMode = oneOf<PermissionMode>(...PERMISSION_MODES)
+const isProvider = oneOf<Provider>('claude', 'codex', 'qwen', 'grok')
+const isCap = oneOf<Cap>('yes', 'toVerify', 'no')
+const isSchedule = (v: unknown): v is Schedule =>
+  isObj(v) && keys(v, ['id', 'cron', 'prompt', 'enabled']) && isStr(v.id) && isStr(v.cron) && isStr(v.prompt) && isBool(v.enabled)
+const isTriggers = (v: unknown): v is Triggers =>
+  isObj(v) && keys(v, ['chat', 'schedules']) && isBool(v.chat) && Array.isArray(v.schedules) && v.schedules.every(isSchedule)
+const isBotAgent = (v: unknown): v is BotAgent => isObj(v) && keys(v, ['provider', 'model']) && isProvider(v.provider) && orNull(isStr)(v.model)
+
+const BOT_KEYS = ['version', 'id', 'name', 'role', 'symbol', 'color', 'group', 'agent', 'permissionMode', 'enabledProjects', 'triggers', 'allowedHandoffTo', 'createdAt', 'pinned', 'paused', 'archived', 'memoryMode', 'disturb', 'dailyBudget']
+export const isBotConfig = (v: unknown): v is BotConfig =>
+  isObj(v) &&
+  only(v, BOT_KEYS, ['themeId']) &&
+  isNum(v.version) &&
+  isStr(v.id) &&
+  isStr(v.name) &&
+  isStr(v.role) &&
+  isStr(v.symbol) &&
+  isStr(v.color) &&
+  isStr(v.group) &&
+  isBotAgent(v.agent) &&
+  isPermissionMode(v.permissionMode) &&
+  isStrArray(v.enabledProjects) &&
+  isTriggers(v.triggers) &&
+  isStrArray(v.allowedHandoffTo) &&
+  isStr(v.createdAt) &&
+  isBool(v.pinned) &&
+  isBool(v.paused) &&
+  isBool(v.archived) &&
+  oneOf<MemoryMode>('propose', 'auto')(v.memoryMode) &&
+  oneOf<Disturb>('all', 'urgent', 'digest')(v.disturb) &&
+  isObj(v.dailyBudget) &&
+  keys(v.dailyBudget, ['runs']) &&
+  isNum(v.dailyBudget.runs) &&
+  (v.themeId === undefined || isStr(v.themeId))
+
+export const isBotView = (v: unknown): v is BotView =>
+  isObj(v) &&
+  keys(v, ['config', 'slug', 'path', 'activity', 'pendingMemory', 'lastActiveAt', 'soulProposal']) &&
+  isBotConfig(v.config) &&
+  isStr(v.slug) &&
+  isStr(v.path) &&
+  oneOf<BotActivity>('idle', 'running', 'queued', 'seeking')(v.activity) &&
+  isNum(v.pendingMemory) &&
+  isStr(v.lastActiveAt) &&
+  isBool(v.soulProposal)
+
+export const isBotsLoad = (v: unknown): v is BotsLoad =>
+  isObj(v) && keys(v, ['bots', 'warnings', 'paused']) && Array.isArray(v.bots) && v.bots.every(isBotView) && isStrArray(v.warnings) && isBool(v.paused)
+
+export const isBotDraft = (v: unknown): v is BotDraft =>
+  isObj(v) &&
+  keys(v, ['name', 'role', 'group', 'symbol', 'color', 'agent', 'permissionMode', 'memoryMode', 'enabledProjects', 'triggers', 'soul']) &&
+  isStr(v.name) &&
+  isStr(v.role) &&
+  isStr(v.group) &&
+  isStr(v.symbol) &&
+  isStr(v.color) &&
+  isBotAgent(v.agent) &&
+  isPermissionMode(v.permissionMode) &&
+  oneOf<MemoryMode>('propose', 'auto')(v.memoryMode) &&
+  isStrArray(v.enabledProjects) &&
+  isTriggers(v.triggers) &&
+  isStr(v.soul)
+
+export const isBotTemplate = (v: unknown): v is BotTemplate =>
+  isObj(v) && keys(v, ['key', 'label', 'blurb', 'draft']) && isStr(v.key) && isStr(v.label) && isStr(v.blurb) && isBotDraft(v.draft)
+
+const CAP_KEYS = ['model', 'headless', 'streamJson', 'resume', 'mcpPerTurn', 'readOnlyTurn', 'structuredDenials'] as const
+export const isCapability = (v: unknown): v is Capability =>
+  isObj(v) &&
+  keys(v, ['provider', 'label', ...CAP_KEYS, 'runs', 'note']) &&
+  isProvider(v.provider) &&
+  isStr(v.label) &&
+  CAP_KEYS.every((k) => isCap(v[k])) &&
+  isBool(v.runs) &&
+  orNull(isStr)(v.note)
+
+const isMemoryEntry = (v: unknown): v is MemoryEntry =>
+  isObj(v) && only(v, ['id', 'text', 'createdAt'], ['line']) && isStr(v.id) && isStr(v.text) && isStr(v.createdAt) && (v.line === undefined || isStr(v.line))
+export const isMemoryView = (v: unknown): v is MemoryView =>
+  isObj(v) &&
+  keys(v, ['text', 'bytes', 'pending', 'recent', 'tooBig']) &&
+  isStr(v.text) &&
+  isNum(v.bytes) &&
+  Array.isArray(v.pending) &&
+  v.pending.every(isMemoryEntry) &&
+  Array.isArray(v.recent) &&
+  v.recent.every(isMemoryEntry) &&
+  isBool(v.tooBig)
+
+export const isSoulVersion = (v: unknown): v is SoulVersion => isObj(v) && keys(v, ['n', 'savedAt', 'bytes']) && isNum(v.n) && isStr(v.savedAt) && isNum(v.bytes)
+export const isSoulProposal = (v: unknown): v is SoulProposal =>
+  isObj(v) &&
+  keys(v, ['rule', 'base', 'next', 'diff', 'createdAt']) &&
+  isStr(v.rule) &&
+  isStr(v.base) &&
+  isStr(v.next) &&
+  isStr(v.createdAt) &&
+  Array.isArray(v.diff) &&
+  v.diff.every((d) => isObj(d) && keys(d, ['kind', 'text']) && oneOf('ctx', 'add', 'del')(d.kind) && isStr(d.text))
+
+const isParty = (v: unknown): v is Party => isObj(v) && only(v, ['kind'], ['id']) && oneOf('bot', 'user')(v.kind) && (v.id === undefined || isStr(v.id))
+export const isTask = (v: unknown): v is Task =>
+  isObj(v) &&
+  only(v, ['version', 'id', 'from', 'to', 'title', 'body', 'depth', 'status', 'createdAt', 'updatedAt', 'result', 'links'], ['projectID', 'parentTaskID']) &&
+  isNum(v.version) &&
+  isStr(v.id) &&
+  isParty(v.from) &&
+  isParty(v.to) &&
+  isStr(v.title) &&
+  isStr(v.body) &&
+  isNum(v.depth) &&
+  oneOf<TaskStatus>('queued', 'running', 'waitingUser', 'done', 'failed', 'cancelled')(v.status) &&
+  isStr(v.createdAt) &&
+  isStr(v.updatedAt) &&
+  orNull(isStr)(v.result) &&
+  Array.isArray(v.links) &&
+  (v.projectID === undefined || isStr(v.projectID)) &&
+  (v.parentTaskID === undefined || isStr(v.parentTaskID))
+export const isBotTasks = (v: unknown): v is BotTasks =>
+  isObj(v) && keys(v, ['received', 'sent']) && Array.isArray(v.received) && v.received.every(isTask) && Array.isArray(v.sent) && v.sent.every(isTask)
+
+export const isRequestOutcome = (v: unknown): v is RequestOutcome => {
+  if (!isObj(v)) return false
+  if (v.status === 'started') return keys(v, ['status', 'runId']) && isStr(v.runId)
+  if (v.status === 'queued') return keys(v, ['status', 'position']) && isNum(v.position)
+  return v.status === 'alreadyQueued' && keys(v, ['status'])
+}
+export const isProjectQueue = (v: unknown): v is ProjectQueue =>
+  isObj(v) && keys(v, ['running', 'max', 'queued']) && isNum(v.running) && isNum(v.max) && isNum(v.queued)
+export const isBotCapabilityList = (v: unknown): v is Capability[] => Array.isArray(v) && v.every(isCapability)

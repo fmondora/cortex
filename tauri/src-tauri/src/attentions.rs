@@ -39,6 +39,8 @@ pub enum AttentionKind {
     BotProposal,
     MemoryPending,
     PipelineGate,
+    /// T5: un giro di un bot è fallito (o non è partito: budget, piattaforma).
+    BotFailed,
     Info,
 }
 
@@ -101,6 +103,10 @@ pub struct Attention {
         skip_serializing_if = "Option::is_none"
     )]
     pub resolved_at: Option<Date>,
+    /// T5: non disturba (bot con «quanto può disturbarti» = solo urgenti o riepilogo): va fra
+    /// «Non disturbano» e non conta nel badge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
 }
 
 impl Attention {
@@ -118,7 +124,13 @@ impl Attention {
             source,
             actions: vec![AttentionAction::Open, AttentionAction::Ack],
             resolved_at: None,
+            quiet: false,
         }
+    }
+
+    pub fn quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
+        self
     }
 
     pub fn project(mut self, id: &str) -> Self {
@@ -154,6 +166,7 @@ impl Attention {
             && self.detail == o.detail
             && self.urgent == o.urgent
             && self.actions == o.actions
+            && self.quiet == o.quiet
     }
 }
 
@@ -334,6 +347,7 @@ impl AttentionStore {
                     x.detail = a.detail;
                     x.urgent = a.urgent;
                     x.actions = a.actions;
+                    x.quiet = a.quiet;
                     if reopen {
                         x.resolved_at = None;
                         x.created_at = now;
@@ -401,6 +415,39 @@ impl AttentionStore {
             self.changed();
         }
         changed
+    }
+
+    /// Un bot eliminato: le sue Attenzioni aperte si chiudono.
+    pub fn resolve_bot(&self, bot_id: &str) -> bool {
+        let now = self.now();
+        let changed = {
+            let mut inner = self.inner();
+            let mut n = 0;
+            for a in inner.items.iter_mut() {
+                if a.is_open()
+                    && a.bot_id
+                        .as_deref()
+                        .is_some_and(|b| b.eq_ignore_ascii_case(bot_id))
+                {
+                    a.resolved_at = Some(now);
+                    n += 1;
+                }
+            }
+            n > 0
+        };
+        if changed {
+            self.changed();
+        }
+        changed
+    }
+
+    /// Un'Attenzione per id (anche risolta).
+    pub fn get(&self, id: &str) -> Option<Attention> {
+        self.inner()
+            .items
+            .iter()
+            .find(|a| a.id.eq_ignore_ascii_case(id))
+            .cloned()
     }
 
     /// Le aperte: prima le urgenti, poi le più recenti.

@@ -136,7 +136,7 @@ export function ChatPane({ project }: { project: Project }) {
       {!chatId ? (
         <div className="mx-auto flex w-full max-w-[var(--read)] flex-1 flex-col justify-center px-10">
           <h2 className="text-[22px] font-semibold tracking-tight">Nessuna chat, ancora</h2>
-          <p className="mt-2 text-[14.5px] leading-6 text-muted">Una chat parla con Claude nella cartella del progetto. Parte in modalità Lettura: legge e cerca, non scrive.</p>
+          <p className="mt-2 text-[14.5px] leading-6 text-muted">{pid.startsWith('bot:') ? 'Parla con il bot: risponde con il suo carattere (SOUL) e la sua memoria.' : 'Una chat parla con Claude nella cartella del progetto. Parte in modalità Lettura: legge e cerca, non scrive.'}</p>
           <div>
             <button type="button" disabled={!writable} onClick={newChat} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-[13.5px] text-on-accent hover:opacity-90 disabled:opacity-40">
               <Plus className="size-4" aria-hidden />
@@ -157,6 +157,11 @@ export function ChatPane({ project }: { project: Project }) {
               {error}
             </p>
           )}
+          {pid.startsWith('bot:') ? (
+            <p className="mx-auto mb-1 w-full max-w-[var(--read)] px-6 text-[12px] text-muted" data-testid="bot-chat-footer">
+              Il bot legge nella sua cartella e nei progetti abilitati; agisce solo con gli strumenti di Cortex, secondo i suoi permessi. «D'ora in poi …» propone una regola.
+            </p>
+          ) : (
           <ChatFooter
             conv={conv}
             projectName={project.name}
@@ -170,6 +175,7 @@ export function ChatPane({ project }: { project: Project }) {
             }}
             onWorkspace={(ws) => void store.setWorkspace(pid, chatId, ws)}
           />
+          )}
           <Composer
             value={draft}
             onChange={(t) => store.setDraft(chatId, t)}

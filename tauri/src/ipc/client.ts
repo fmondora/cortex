@@ -53,6 +53,21 @@ import {
   type Hit,
   type TextFormat,
   type WriteOutcome,
+  type BotConfig,
+  type BotDraft,
+  type BotsLoad,
+  type BotTasks,
+  type BotTemplate,
+  type BotUpdate,
+  type BotView,
+  type Capability,
+  type MemoryView,
+  type ProjectQueue,
+  type Proposal,
+  type RequestOutcome,
+  type SoulProposal,
+  type SoulVersion,
+  type Task,
 } from './types'
 
 export type OnChatEvent = (e: ChatEvent) => void
@@ -74,6 +89,8 @@ export type AppEvents = {
   filesChanged(e: FilesChanged): void
   /** Rust sta per chiudere: salvare le note e rispondere con `filesFlushed`. */
   flushFiles(): void
+  /** Elenco, stato o file di un bot cambiati (T5). */
+  botsChanged(): void
 }
 
 export type IpcClient = {
@@ -162,6 +179,42 @@ export type IpcClient = {
   smokeFilesReport(report: Record<string, unknown>): Promise<void>
   /** Le note sono salvate (o messe in copia): Rust può chiudere. */
   filesFlushed(): Promise<void>
+
+  listBots(): Promise<BotsLoad>
+  getBot(id: string): Promise<BotView>
+  botTemplates(): Promise<BotTemplate[]>
+  botDraftFromWords(text: string): Promise<BotDraft>
+  botCapabilities(): Promise<Capability[]>
+  createBot(draft: BotDraft): Promise<BotView>
+  updateBot(id: string, config: BotConfig): Promise<BotUpdate>
+  botRaw(id: string): Promise<string>
+  writeBotRaw(id: string, text: string): Promise<BotView>
+  setBotFlags(id: string, flags: { pinned?: boolean; paused?: boolean; archived?: boolean }): Promise<BotView>
+  duplicateBot(id: string): Promise<BotView>
+  /** Sposta la cartella nel Cestino; restituisce dove è finita. */
+  deleteBot(id: string): Promise<string>
+  setBotEnabled(botId: string, projectId: string, enabled: boolean): Promise<BotView>
+  setBotsPaused(paused: boolean): Promise<BotsLoad>
+  runBotNow(id: string, prompt?: string): Promise<RequestOutcome>
+  stopBot(id: string): Promise<void>
+  botLogs(id: string): Promise<string[]>
+  soulHistory(id: string): Promise<SoulVersion[]>
+  soulVersion(id: string, n: number): Promise<string>
+  restoreSoul(id: string, n: number): Promise<string>
+  soulProposal(id: string): Promise<SoulProposal | null>
+  applySoulProposal(id: string): Promise<string>
+  discardSoulProposal(id: string): Promise<void>
+  botMemory(id: string): Promise<MemoryView>
+  writeBotMemory(id: string, text: string): Promise<MemoryView>
+  approveMemory(id: string, entryId?: string): Promise<MemoryView>
+  rejectMemory(id: string, entryId?: string): Promise<MemoryView>
+  undoMemory(id: string, entryId: string): Promise<MemoryView>
+  botTasks(id: string): Promise<BotTasks>
+  assignTask(botId: string, title: string, body: string, projectId?: string): Promise<Task>
+  botProposals(id: string): Promise<Proposal[]>
+  projectBotQueue(projectId: string): Promise<ProjectQueue>
+  setProjectMaxBots(projectId: string, max: number): Promise<ProjectQueue>
+  smokeBotReport(botId: string, projectId: string): Promise<void>
 
   /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
   subscribe(handlers: AppEvents): Promise<() => void>
@@ -301,6 +354,41 @@ export const tauriClient: IpcClient = {
   smokeFilesReport: (report) => call<void>('smoke_files_report', { report }),
   filesFlushed: () => call<void>('files_flushed'),
 
+  listBots: () => call<BotsLoad>('list_bots'),
+  getBot: (id) => call<BotView>('get_bot', { id }),
+  botTemplates: () => call<BotTemplate[]>('bot_templates'),
+  botDraftFromWords: (text) => call<BotDraft>('bot_draft_from_words', { text }),
+  botCapabilities: () => call<Capability[]>('bot_capabilities'),
+  createBot: (draft) => call<BotView>('create_bot', { draft }),
+  updateBot: (id, config) => call<BotUpdate>('update_bot', { id, config }),
+  botRaw: (id) => call<string>('bot_raw', { id }),
+  writeBotRaw: (id, text) => call<BotView>('write_bot_raw', { id, text }),
+  setBotFlags: (id, f) => call<BotView>('set_bot_flags', { id, pinned: f.pinned ?? null, paused: f.paused ?? null, archived: f.archived ?? null }),
+  duplicateBot: (id) => call<BotView>('duplicate_bot', { id }),
+  deleteBot: (id) => call<string>('delete_bot', { id }),
+  setBotEnabled: (botId, projectId, enabled) => call<BotView>('set_bot_enabled', { botId, projectId, enabled }),
+  setBotsPaused: (paused) => call<BotsLoad>('set_bots_paused', { paused }),
+  runBotNow: (id, prompt) => call<RequestOutcome>('run_bot_now', { id, prompt: prompt ?? null }),
+  stopBot: (id) => call<void>('stop_bot', { id }),
+  botLogs: (id) => call<string[]>('bot_logs', { id }),
+  soulHistory: (id) => call<SoulVersion[]>('soul_history', { id }),
+  soulVersion: (id, n) => call<string>('soul_version', { id, n }),
+  restoreSoul: (id, n) => call<string>('restore_soul', { id, n }),
+  soulProposal: (id) => call<SoulProposal | null>('soul_proposal', { id }),
+  applySoulProposal: (id) => call<string>('apply_soul_proposal', { id }),
+  discardSoulProposal: (id) => call<void>('discard_soul_proposal', { id }),
+  botMemory: (id) => call<MemoryView>('bot_memory', { id }),
+  writeBotMemory: (id, text) => call<MemoryView>('write_bot_memory', { id, text }),
+  approveMemory: (id, entryId) => call<MemoryView>('approve_memory', { id, entryId: entryId ?? null }),
+  rejectMemory: (id, entryId) => call<MemoryView>('reject_memory', { id, entryId: entryId ?? null }),
+  undoMemory: (id, entryId) => call<MemoryView>('undo_memory', { id, entryId }),
+  botTasks: (id) => call<BotTasks>('bot_tasks', { id }),
+  assignTask: (botId, title, body, projectId) => call<Task>('assign_task', { botId, title, body, projectId: projectId ?? null }),
+  botProposals: (id) => call<Proposal[]>('bot_proposals', { id }),
+  projectBotQueue: (projectId) => call<ProjectQueue>('project_bot_queue', { projectId }),
+  setProjectMaxBots: (projectId, max) => call<ProjectQueue>('set_project_max_bots', { projectId, max }),
+  smokeBotReport: (botId, projectId) => call<void>('smoke_bot_report', { botId, projectId }),
+
   async subscribe(h) {
     const offs = await Promise.all([
       listen('projects-changed', () => h.projectsChanged()),
@@ -314,6 +402,7 @@ export const tauriClient: IpcClient = {
       listen('running-changed', () => h.runningChanged()),
       listen<FilesChanged>('files-changed', (e) => h.filesChanged(e.payload)),
       listen('flush-files', () => h.flushFiles()),
+      listen('bots-changed', () => h.botsChanged()),
     ])
     return () => offs.forEach((off) => off())
   },

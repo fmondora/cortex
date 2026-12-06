@@ -185,3 +185,38 @@ fn files_samples() {
     let s: FileStatus = round_trip("file-status.json");
     assert!(s.exists);
 }
+
+/* ---------- T5: bot come cartella ---------- */
+
+#[test]
+fn bot_samples() {
+    use cortex_tauri_lib::bot_commands::BotTasks;
+    use cortex_tauri_lib::bots::memory::MemoryView;
+    use cortex_tauri_lib::bots::model::{BotActivity, BotsLoad, Capability, Provider};
+    use cortex_tauri_lib::bots::runner::{ProjectQueue, RequestOutcome};
+    use cortex_tauri_lib::bots::soul::{SoulProposal, SoulVersion};
+    use cortex_tauri_lib::bots::store::BotTemplate;
+    let b: BotsLoad = round_trip("bots-load.json");
+    assert_eq!(b.bots.len(), 2);
+    assert_eq!(b.bots[1].activity, BotActivity::Running);
+    assert!(b.bots[1].config.pinned && b.bots[1].soul_proposal);
+    let t: Vec<BotTemplate> = round_trip("bot-templates.json");
+    assert_eq!(t.len(), 4);
+    let c: Vec<Capability> = round_trip("bot-capabilities.json");
+    assert!(c.iter().all(|c| c.runs == (c.provider == Provider::Claude)));
+    let m: MemoryView = round_trip("bot-memory.json");
+    assert_eq!(m.pending.len(), 1);
+    let h: Vec<SoulVersion> = round_trip("soul-history.json");
+    assert_eq!(h[0].n, 1);
+    let p: Option<SoulProposal> = round_trip("soul-proposal.json");
+    assert_eq!(p.unwrap().rule, "Scrivi più corto.");
+    let tasks: BotTasks = round_trip("bot-tasks.json");
+    assert!(tasks.sent[0].project_id.is_some());
+    let o: Vec<RequestOutcome> = round_trip("bot-outcomes.json");
+    assert_eq!(o[2], RequestOutcome::AlreadyQueued);
+    let q: ProjectQueue = round_trip("project-queue.json");
+    assert_eq!(q.queued, 3);
+    let a: AttentionsLoad = round_trip("attentions-bots.json");
+    assert_eq!(a.attentions[0].kind, AttentionKind::BotFailed);
+    assert!(a.attentions[1].quiet && !a.attentions[0].quiet);
+}

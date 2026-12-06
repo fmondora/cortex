@@ -4,6 +4,15 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { toBytes, toCortexError } from '../ipc/client'
 import {
+  isBotCapabilityList,
+  isBotsLoad,
+  isBotTasks,
+  isBotTemplate,
+  isMemoryView,
+  isProjectQueue,
+  isRequestOutcome,
+  isSoulProposal,
+  isSoulVersion,
   isFileContent,
   isFilesChanged,
   isFileStatus,
@@ -143,6 +152,24 @@ describe('esempi IPC condivisi con Rust', () => {
     expect(hits.length).toBe(1)
     expect(hits.every(isHit)).toBe(true)
     expect(isFileStatus(sample('file-status.json'))).toBe(true)
+  })
+  it('bot (T5)', () => {
+    const load = sample('bots-load.json')
+    expect(isBotsLoad(load)).toBe(true)
+    expect(isBotsLoad({ ...load, bots: [{ ...load.bots[0], activity: 'dorme' }] })).toBe(false)
+    expect(isBotsLoad({ ...load, bots: [{ ...load.bots[0], config: { ...load.bots[0].config, extra: 1 } }] })).toBe(false)
+    expect((sample('bot-templates.json') as unknown as unknown[]).every(isBotTemplate)).toBe(true)
+    expect(isBotCapabilityList(sample('bot-capabilities.json'))).toBe(true)
+    expect(isMemoryView(sample('bot-memory.json'))).toBe(true)
+    expect((sample('soul-history.json') as unknown as unknown[]).every(isSoulVersion)).toBe(true)
+    expect(isSoulProposal(sample('soul-proposal.json'))).toBe(true)
+    expect(isBotTasks(sample('bot-tasks.json'))).toBe(true)
+    expect((sample('bot-outcomes.json') as unknown as unknown[]).every(isRequestOutcome)).toBe(true)
+    expect(isRequestOutcome({ status: 'queued' })).toBe(false)
+    expect(isProjectQueue(sample('project-queue.json'))).toBe(true)
+    const att = sample('attentions-bots.json')
+    expect(isAttentionsLoad(att)).toBe(true)
+    expect(isAttention({ ...att.attentions[1], quiet: false })).toBe(false)
   })
   it('byte del PTY dal Channel grezzo', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

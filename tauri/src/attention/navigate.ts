@@ -1,12 +1,22 @@
 // «Apri» un'Attenzione o una voce di «In esecuzione»: porta alla cosa giusta del progetto
-// (il terminale, la chat, la Sessione). Bot e pipeline arrivano con T5 e T7.
+// (il terminale, la chat, la Sessione) o al bot (T5). Le pipeline arrivano con T7.
 
 import type { AttentionSource, RunningItem } from '../ipc/types'
 import { useChats } from '../state/chats'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
+import { botIdOf, isBotPlace, placeId } from '../bots/model'
 
-export function openSource(projectId: string | null | undefined, source: { type: AttentionSource['type'] | RunningItem['kind']; id: string }) {
+export function openSource(projectId: string | null | undefined, source: { type: AttentionSource['type'] | RunningItem['kind']; id: string }, botId?: string | null) {
+  // Bot: si apre il bot (le Impostazioni per la memoria, la chat per il resto).
+  const bot = botId ?? (source.type === 'bot' || source.type === 'memory' ? source.id.split(':')[0] : null)
+  if (bot && (source.type === 'bot' || source.type === 'memory' || !projectId || isBotPlace(projectId))) {
+    const id = botIdOf(bot) ?? bot
+    useApp.getState().select({ kind: 'bot', id })
+    useWork.getState().setPane(placeId(id), source.type === 'memory' ? 'settings' : 'chat')
+    if (source.type === 'chat' || source.type === 'chatTurn') void useChats.getState().openChat(placeId(id), source.id)
+    return
+  }
   if (!projectId) return
   const pid = useApp.getState().boot?.projects.projects.find((p) => p.id.toUpperCase() === projectId.toUpperCase())?.id
   if (!pid) return

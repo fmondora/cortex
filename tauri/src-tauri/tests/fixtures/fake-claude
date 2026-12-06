@@ -42,6 +42,22 @@ tool() { # id nome input risultato
 }
 
 case "$scenario" in
+  bot_mcp)
+    # Turno di un bot: parla con il server `cortex_*` dal --mcp-config, come farebbe Claude Code
+    # (relay stdio avviato con command/args/env della configurazione). Richieste in più da
+    # FAKE_CLAUDE_MCP (una riga JSON-RPC ciascuna); risposte accodate in FAKE_CLAUDE_MCP_OUT.
+    init
+    cfg=""; prev=""
+    for a in "$@"; do [ "$prev" = "--mcp-config" ] && cfg="$a"; prev="$a"; done
+    cmd=$(sed -n 's/.*"command":"\([^"]*\)".*/\1/p' "$cfg")
+    sock=$(sed -n 's/.*"args":\["--cortex-mcp","\([^"]*\)"\].*/\1/p' "$cfg")
+    tok=$(sed -n 's/.*"CORTEX_MCP_TOKEN":"\([^"]*\)".*/\1/p' "$cfg")
+    out=$( { printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"finto","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'; [ -n "$FAKE_CLAUDE_MCP" ] && cat "$FAKE_CLAUDE_MCP"; } | CORTEX_MCP_TOKEN="$tok" "$cmd" --cortex-mcp "$sock")
+    [ -n "$FAKE_CLAUDE_MCP_OUT" ] && printf '%s\n' "$out" >> "$FAKE_CLAUDE_MCP_OUT"
+    n=$(printf '%s\n' "$out" | grep -c '"jsonrpc"')
+    delta "Ho parlato con Cortex"
+    full "Ho parlato con Cortex: $n risposte."
+    result "Ho parlato con Cortex: $n risposte." ;;
   ok)
     hook; init
     printf '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796024400,"rateLimitType":"five_hour"},"session_id":"%s"}\n' "$sid"

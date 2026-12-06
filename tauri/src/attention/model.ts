@@ -1,6 +1,6 @@
 // Attenzioni e «In esecuzione ora»: funzioni pure (raggruppamento, conteggi, etichette), testate.
-// Il badge conta solo quelle che **disturbano**: aperte e non informative (da T5 anche i bot su
-// «riepilogo giornaliero» o silenziati andranno fra quelle che non disturbano).
+// Il badge conta solo quelle che **disturbano**: aperte, non informative e non `quiet` (T5: i bot
+// su «solo urgenti» o «riepilogo» le mettono fra quelle che non disturbano).
 
 import type { Attention, AttentionAction, AttentionKind, RunningItem, Starter } from '../ipc/types'
 
@@ -9,7 +9,7 @@ export type AttentionGroup = { key: string; label: string; items: Attention[]; u
 export type Named = { id: string; name: string }
 
 /** Aperta e non informativa: conta nel badge e sta nella lista principale. */
-export const disturbs = (a: Attention) => !a.resolvedAt && a.kind !== 'info'
+export const disturbs = (a: Attention) => !a.resolvedAt && a.kind !== 'info' && !a.quiet
 /** Aperta ma silenziosa: in fondo, «Non disturbano». */
 export const isQuiet = (a: Attention) => !a.resolvedAt && !disturbs(a)
 
@@ -54,6 +54,7 @@ const KIND_WORD: Record<AttentionKind, [string, string]> = {
   botProposal: ['proposta da approvare', 'proposte da approvare'],
   memoryPending: ['ricordo da approvare', 'ricordi da approvare'],
   pipelineGate: ['cancello da decidere', 'cancelli da decidere'],
+  botFailed: ['giro di bot non riuscito', 'giri di bot non riusciti'],
   info: ['informativa', 'informative'],
 }
 

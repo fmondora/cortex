@@ -1,0 +1,277 @@
+//! Le azioni vere dei bot sui progetti (`BotHost`): chat, terminali e Sessioni dell'app. I
+//! controlli (progetto abilitato, modalità) li ha già fatti il server `cortex_*`: qui si esegue.
+
+use crate::agents::AgentKind;
+use crate::bots::mcp::{BotHost, HostProject};
+use crate::bots::model::BotConfig;
+use crate::bots::runner::BotRunner;
+use crate::chat::model::ChatWorkspace;
+use crate::chat::store::{ChatStore, CreateChatOpts, EventSink, ProjectRef};
+use crate::error::{CortexError, CortexResult};
+use crate::gate::WriteGate;
+use crate::projects;
+use crate::sessions::store::SessionStore;
+use crate::tasks::Task;
+use crate::terminal::{TerminalProgram, TerminalStore};
+use serde_json::{json, Value};
+use std::sync::{Arc, Weak};
+
+pub struct AppHost {
+    pub gate: Arc<WriteGate>,
+    pub chats: Arc<ChatStore>,
+    pub terminals: Arc<TerminalStore>,
+    pub sessions: Arc<SessionStore>,
+    pub runner: Weak<BotRunner>,
+}
+
+fn pick(v: &Value, keys: &[&str]) -> Value {
+    let mut out = serde_json::Map::new();
+    for k in keys {
+        if let Some(x) = v.pointer(k) {
+            out.insert(k.rsplit('/').next().unwrap_or(k).to_string(), x.clone());
+        }
+    }
+    Value::Object(out)
+}
+
+impl AppHost {
+    fn project(&self, id: &str) -> CortexResult<projects::Project> {
+        projects::load(&self.gate.path(), false)
+            .projects
+            .into_iter()
+            .find(|p| p.id.eq_ignore_ascii_case(id))
+            .ok_or_else(|| CortexError::NotFound("Progetto non trovato.".into()))
+    }
+
+    fn pref(&self, id: &str) -> CortexResult<ProjectRef> {
+        let p = self.project(id)?;
+        Ok(ProjectRef {
+            id: p.id.to_uppercase(),
+            root_path: p.root_path,
+        })
+    }
+}
+
+fn quiet_sink() -> EventSink {
+    Arc::new(|_| {})
+}
+
+impl BotHost for AppHost {
+    fn projects(&self) -> Vec<HostProject> {
+        projects::load(&self.gate.path(), false)
+            .projects
+            .into_iter()
+            .map(|p| HostProject {
+                id: p.id.to_uppercase(),
+                name: p.name,
+                root_path: p.root_path,
+                missing: p.missing,
+            })
+            .collect()
+    }
+
+    /// Titoli e stati, niente contenuti: vale anche per i progetti non abilitati.
+    fn project_status(&self, project_id: &str) -> CortexResult<Value> {
+        let p = self.pref(project_id)?;
+        let full = self.project(project_id)?;
+        let chats: Vec<Value> = self
+            .chats
+            .list(&p.id)
+            .chats
+            .iter()
+            .filter_map(|c| serde_json::to_value(c).ok())
+            .map(|v| {
+                pick(
+                    &v,
+                    &[
+                        "/id",
+                        "/title",
+                        "/mode",
+                        "/updatedAt",
+                        "/archived",
+                        "/lastTurn",
+                    ],
+                )
+            })
+            .collect();
+        let terminals: Vec<Value> = self
+            .terminals
+            .list(&p)
+            .iter()
+            .filter_map(|t| serde_json::to_value(t).ok())
+            .map(|v| {
+                pick(
+                    &v,
+                    &[
+                        "/terminal/id",
+                        "/terminal/title",
+                        "/terminal/program",
+                        "/status",
+                    ],
+                )
+            })
+            .collect();
+        let sessions: Vec<Value> = self
+            .sessions
+            .list(&p.id)
+            .iter()
+            .filter_map(|s| serde_json::to_value(s).ok())
+            .map(|v| {
+                pick(
+                    &v,
+                    &[
+                        "/session/id",
+                        "/session/title",
+                        "/session/status",
+                        "/session/branch",
+                        "/agentRunning",
+                    ],
+                )
+            })
+            .collect();
+        Ok(
+            json!({ "id": p.id, "name": full.name, "missing": full.missing, "chats": chats, "terminals": terminals, "sessions": sessions }),
+        )
+    }
+
+    fn read_chat(&self, project_id: &str, chat_id: &str) -> CortexResult<Value> {
+        let p = self.pref(project_id)?;
+        let c = self.chats.open(&p.id, chat_id)?;
+        let messages: Vec<Value> = c
+            .messages
+            .iter()
+            .map(|m| json!({ "role": m.role.label(), "text": m.text }))
+            .collect();
+        Ok(json!({ "id": c.id, "title": c.title, "mode": c.mode, "messages": messages }))
+    }
+
+    fn session_project(&self, session_id: &str) -> Option<String> {
+        self.sessions
+            .session(session_id)
+            .map(|s| s.project_id.to_uppercase())
+    }
+
+    fn session_diff(&self, session_id: &str) -> CortexResult<Value> {
+        let d = self.sessions.diff(session_id)?;
+        Ok(
+            json!({ "summary": format!("{} file · +{} −{}", d.files.len(), d.added, d.removed), "text": d.text }),
+        )
+    }
+
+    fn chat_writes_main(&self, project_id: &str, chat_id: &str) -> CortexResult<bool> {
+        let p = self.pref(project_id)?;
+        let c = self.chats.open(&p.id, chat_id)?;
+        // Bash non resta nel worktree: una chat con Bash conta come principale ovunque sia.
+        Ok(c.permissions.writes() || (c.mode.writes() && c.workspace.is_main()))
+    }
+
+    fn start_session(
+        &self,
+        bot: &BotConfig,
+        project_id: &str,
+        prompt: &str,
+        agent: Option<&str>,
+    ) -> CortexResult<String> {
+        let p = self.project(project_id)?;
+        let kind: AgentKind = match agent {
+            Some(a) => serde_json::from_value(json!(a.to_lowercase()))
+                .map_err(|_| CortexError::InvalidData(format!("Agente sconosciuto: {a}.")))?,
+            None => AgentKind::Claude,
+        };
+        let title = format!(
+            "✦ {} · {}",
+            bot.name,
+            crate::chat::model::Conversation::title_from(prompt)
+        );
+        let v = self.sessions.start(
+            &p.id,
+            &p.name,
+            &p.root_path,
+            Some(&title),
+            prompt,
+            kind,
+            None,
+        )?;
+        Ok(v.session.id)
+    }
+
+    fn open_terminal(
+        &self,
+        _bot: &BotConfig,
+        project_id: &str,
+        program: &str,
+        session_id: Option<&str>,
+    ) -> CortexResult<String> {
+        let p = self.pref(project_id)?;
+        let program: TerminalProgram = serde_json::from_value(json!(program.to_lowercase()))
+            .map_err(|_| CortexError::InvalidData(format!("Programma sconosciuto: {program}.")))?;
+        let workspace = match session_id {
+            Some(s) => crate::sessions::available_workspaces(&self.gate.path(), &p.id)
+                .into_iter()
+                .find(|w| {
+                    w.session_id
+                        .as_deref()
+                        .is_some_and(|x| x.eq_ignore_ascii_case(s))
+                })
+                .ok_or_else(|| {
+                    CortexError::NotFound("Worktree della Sessione non trovato.".into())
+                })?,
+            None => ChatWorkspace::default(),
+        };
+        // Nessuna vista attaccata: il terminale compare nell'elenco del progetto (Riapri lo mostra).
+        let info = self
+            .terminals
+            .open(&p, program, workspace, 120, 32, false, Arc::new(|_| {}))?;
+        Ok(info.terminal.id)
+    }
+
+    fn send_to_chat(
+        &self,
+        bot: &BotConfig,
+        project_id: &str,
+        chat_id: Option<&str>,
+        text: &str,
+    ) -> CortexResult<String> {
+        let p = self.pref(project_id)?;
+        let cid = match chat_id {
+            Some(c) => c.to_uppercase(),
+            None => {
+                let s = self.chats.create(&p, CreateChatOpts::default())?;
+                let title = format!(
+                    "✦ {} · {}",
+                    bot.name,
+                    crate::chat::model::Conversation::title_from(text)
+                );
+                let _ = self.chats.rename(&p.id, &s.id, &title);
+                s.id
+            }
+        };
+        self.chats.send(&p, &cid, text, quiet_sink())?;
+        Ok(cid)
+    }
+
+    fn new_chat_writes_main(&self, project_id: &str) -> bool {
+        self.pref(project_id)
+            .map(|p| self.chats.project_defaults(&p.id).writes())
+            .unwrap_or(true)
+    }
+
+    fn merge_session(&self, session_id: &str) -> CortexResult<String> {
+        Ok(self.sessions.approve(session_id)?.merge_commit)
+    }
+
+    fn task_created(&self, task: &Task) {
+        if let Some(r) = self.runner.upgrade() {
+            let t = task.clone();
+            // Fuori dal thread della chiamata MCP: il turno del destinatario parte da sé.
+            std::thread::spawn(move || r.task_created(&t));
+        }
+    }
+
+    fn task_replied(&self, task: &Task) {
+        if let Some(r) = self.runner.upgrade() {
+            let t = task.clone();
+            std::thread::spawn(move || r.notify_sender(&t));
+        }
+    }
+}

@@ -2,11 +2,14 @@
 // Resta sempre sul tema dell'app.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Activity, Bell, FolderX, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon } from 'lucide-react'
+import { Activity, Bell, FolderX, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon } from 'lucide-react'
 import type { Project } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useAttention } from '../state/attention'
 import { badgeCount } from '../attention/model'
+import { useBotList, useBots } from '../state/bots'
+import { railBots, stateLabel } from '../bots/model'
+import { BotGlyph, StatusDot } from '../bots/BotIcon'
 import { ThemeMark } from '../themes/marks'
 import { useAppTheme } from '../themes/ThemeProvider'
 import { Settings } from './Settings'
@@ -156,6 +159,68 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
   )
 }
 
+/** Bot in barra 1: solo fissati, al lavoro o che cercano te; poi «Tutti i bot (N)» e «+ Nuovo bot». */
+function RailBots() {
+  const bots = useBotList()
+  const selection = useApp((s) => s.selection)
+  const select = useApp((s) => s.select)
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const setNewOpen = useBots((s) => s.setNewOpen)
+  const shown = railBots(bots)
+  const total = bots.filter((b) => !b.config.archived).length
+  return (
+    <>
+      {shown.map((v) => {
+        const here = selection.kind === 'bot' && selection.id === v.config.id
+        return (
+          <button
+            key={v.config.id}
+            type="button"
+            data-testid="bot-tile"
+            title={`${v.config.name} · ${stateLabel(v)}`}
+            aria-label={`${v.config.name} · ${stateLabel(v)}`}
+            aria-current={here ? 'page' : undefined}
+            onClick={() => select({ kind: 'bot', id: v.config.id })}
+            className="group relative flex w-full flex-col items-center gap-1 px-1.5 py-1"
+          >
+            <span aria-hidden className={`absolute top-1/2 left-0 w-1 -translate-y-1/2 rounded-r-full bg-fg transition-[height,opacity] duration-200 ${here ? 'h-7 opacity-100' : 'h-2 opacity-0 group-hover:opacity-40'}`} />
+            <span className={`relative rounded-full ${here ? 'ring-2 ring-fg ring-offset-2 ring-offset-[var(--side)]' : ''} ${v.config.paused ? 'opacity-55' : ''}`}>
+              <BotGlyph symbol={v.config.symbol} color={v.config.color} size={40} />
+              <StatusDot v={v} />
+            </span>
+            <span aria-hidden className={`max-w-full truncate text-[10.5px] leading-tight ${here ? 'font-medium text-fg' : 'text-muted'}`}>
+              {v.config.name}
+            </span>
+          </button>
+        )
+      })}
+      <button
+        type="button"
+        data-testid="all-bots"
+        onClick={() => select({ kind: 'bots' })}
+        aria-current={selection.kind === 'bots' ? 'page' : undefined}
+        title={`Tutti i bot (${total})`}
+        className={`flex w-full flex-col items-center gap-1 px-1.5 py-1 ${selection.kind === 'bots' ? 'text-fg' : 'text-muted hover:text-fg'}`}
+      >
+        <span className={`grid size-10 place-items-center rounded-full ${selection.kind === 'bots' ? 'bg-active' : 'bg-hover'}`}>
+          <LayoutGrid className="size-4" aria-hidden />
+        </span>
+        <span className="text-[10.5px] leading-tight">Tutti ({total})</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setNewOpen(true)}
+        disabled={!writable}
+        title={writable ? 'Nuovo bot' : 'Sola lettura'}
+        aria-label="Nuovo bot"
+        className="mt-1 grid size-10 place-items-center rounded-full border border-dashed border-line text-muted transition-colors duration-150 hover:border-fg/40 hover:text-fg disabled:opacity-40"
+      >
+        <Plus className="size-4" aria-hidden />
+      </button>
+    </>
+  )
+}
+
 export function Rail() {
   const projects = useApp((s) => s.boot?.projects.projects ?? [])
   const selection = useApp((s) => s.selection)
@@ -246,7 +311,7 @@ export function Rail() {
         </button>
 
         <RailDivider label="Bot" />
-        <p className="px-2 text-center text-[10.5px] leading-tight text-muted">I bot arrivano più avanti</p>
+        <RailBots />
       </nav>
 
       <div className="flex w-full flex-col items-center gap-1 border-t border-line pt-3 pb-4">

@@ -17,6 +17,9 @@ import { useApp, useSelectedProject } from '../state/store'
 import { useWork, type Pane } from '../state/work'
 import { useThemeFor } from '../themes/ThemeProvider'
 import { themeAttrs } from '../themes/theme'
+import { AllBots } from '../bots/AllBots'
+import { BotPane } from '../bots/BotPane'
+import { useBot } from '../state/bots'
 
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -112,10 +115,21 @@ export function MainPane() {
   const count = useApp((s) => s.boot?.projects.projects.length ?? 0)
   const dataPath = useApp((s) => s.boot?.dataDir.path ?? '')
   const project = useSelectedProject()
-  const r = useThemeFor(project?.themeId)
+  const bot = useBot(selection.kind === 'bot' ? selection.id : null)
+  const r = useThemeFor(bot ? (bot.config.themeId ?? null) : project?.themeId)
 
   let body: ReactNode
-  if (selection.kind === 'attention') {
+  if (selection.kind === 'bots') {
+    body = <AllBots />
+  } else if (selection.kind === 'bot') {
+    body = bot ? (
+      <BotPane key={bot.config.id} v={bot} />
+    ) : (
+      <Empty title="Bot non trovato">
+        <p>Forse è stato eliminato o archiviato. Lo trovi in «Tutti i bot».</p>
+      </Empty>
+    )
+  } else if (selection.kind === 'attention') {
     body = <AttentionsPage />
   } else if (selection.kind === 'running') {
     body = <RunningPage />
@@ -139,9 +153,9 @@ export function MainPane() {
   }
 
   return (
-    <main {...themeAttrs(r)} className={`relative flex min-w-0 flex-1 flex-col bg-bg ${project && selection.kind === 'project' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+    <main {...themeAttrs(r)} className={`relative flex min-w-0 flex-1 flex-col bg-bg ${(project && selection.kind === 'project') || bot ? 'overflow-hidden' : 'overflow-y-auto'}`}>
       <Warnings />
-      <div key={selection.kind === 'project' ? selection.id : selection.kind} className="view-enter min-h-0 flex-1">
+      <div key={selection.kind === 'project' || selection.kind === 'bot' ? selection.id : selection.kind} className="view-enter min-h-0 flex-1">
         {body}
       </div>
     </main>

@@ -94,10 +94,25 @@ pub struct Migration {
     pub warning: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+/// Dove stanno le chat di un'entità (T5: un bot tiene le sue in `bots/<slug>/chats`).
+pub type DirResolver = std::sync::Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
+#[derive(Clone)]
 pub struct Archive {
     /// `<data>/conversations`.
     pub root: PathBuf,
+    /// Con un risolutore (chat dei bot) la cartella di un'entità la decide lui e non c'è il file
+    /// unico da migrare; `None` = la cartella non esiste (nessuna chat).
+    dirs: Option<DirResolver>,
+}
+
+impl std::fmt::Debug for Archive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Archive")
+            .field("root", &self.root)
+            .field("custom_dirs", &self.dirs.is_some())
+            .finish()
+    }
 }
 
 fn stamp() -> i64 {
@@ -128,10 +143,24 @@ impl Archive {
     pub fn new(data_dir: &Path) -> Self {
         Archive {
             root: data_dir.join("conversations"),
+            dirs: None,
+        }
+    }
+
+    /// Un archivio le cui cartelle sono decise da `dirs` (chat dei bot). `root` serve solo come
+    /// ripiego per un'entità sconosciuta: lì non c'è niente.
+    pub fn with_dirs(root: PathBuf, dirs: DirResolver) -> Self {
+        Archive {
+            root,
+            dirs: Some(dirs),
         }
     }
 
     pub fn project_dir(&self, project_id: &str) -> PathBuf {
+        if let Some(d) = &self.dirs {
+            return d(project_id)
+                .unwrap_or_else(|| self.root.join(".sconosciuto").join(project_id));
+        }
         self.root.join(project_id)
     }
 
@@ -326,6 +355,9 @@ impl Archive {
     /// Migra `conversations/<projectID>.json`, se c'è. Ordine: backup (una volta sola), file delle
     /// chat che mancano, indice, poi cancellazione del file unico. Idempotente. Solo se `writable`.
     pub fn migrate_if_needed(&self, project_id: &str, writable: bool) -> Option<Migration> {
+        if self.dirs.is_some() {
+            return None;
+        }
         let legacy = self.legacy_path(project_id);
         if !legacy.exists() {
             return None;

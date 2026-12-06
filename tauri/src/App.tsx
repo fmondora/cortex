@@ -6,6 +6,9 @@ import { useChats } from './state/chats'
 import { useWork } from './state/work'
 import { useAttention } from './state/attention'
 import { useFiles } from './state/files'
+import { useBots } from './state/bots'
+import { NewBotSheet } from './bots/NewBotSheet'
+import { placeId } from './bots/model'
 import { QuickOpen } from './files/QuickOpen'
 import { runFilesSmoke } from './files/smoke'
 import type { Focus } from './ipc/types'
@@ -58,6 +61,7 @@ function useAppEvents() {
     useWork.getState().setApi(api)
     useAttention.getState().setApi(api)
     useFiles.getState().setApi(api)
+    useBots.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
     api
@@ -83,6 +87,7 @@ function useAppEvents() {
             .flushAll()
             .catch(() => undefined)
             .finally(() => void api.filesFlushed().catch(() => undefined)),
+        botsChanged: () => void useBots.getState().refresh(),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -98,12 +103,14 @@ function useAppEvents() {
 /** Ciò che è a schermo, con la finestra in primo piano: dalla selezione, dal riquadro e dalla chat o dal terminale correnti. */
 export function currentFocus(visible: boolean): Focus {
   const sel = useApp.getState().selection
-  if (!visible || sel.kind !== 'project') return { terminalId: null, chatId: null }
+  if (!visible || (sel.kind !== 'project' && sel.kind !== 'bot')) return { terminalId: null, chatId: null }
+  // Il bot è un «posto» `bot:<UUID>`: la sua chat a schermo non crea Attenzioni, come quelle dei progetti.
+  const pid = sel.kind === 'bot' ? placeId(sel.id) : sel.id
   const work = useWork.getState()
-  const pane = work.pane[sel.id] ?? 'chat'
+  const pane = work.pane[pid] ?? 'chat'
   return {
-    terminalId: pane === 'terminal' ? (work.currentTerminal[sel.id] ?? null) : null,
-    chatId: pane === 'chat' ? (useChats.getState().current[sel.id] ?? null) : null,
+    terminalId: pane === 'terminal' ? (work.currentTerminal[pid] ?? null) : null,
+    chatId: pane === 'chat' ? (useChats.getState().current[pid] ?? null) : null,
   }
 }
 
@@ -259,6 +266,43 @@ function useAttentionSmoke() {
   }, [boot, api])
 }
 
+/**
+ * Con CORTEX_SMOKE=bot (T5, solo debug): crea un bot dal template «Tester» dall'interfaccia, lo
+ * abilita sul primo progetto, lo fa girare (col Claude finto, che chiama gli strumenti Cortex),
+ * aspetta il registro e chiede a Rust di controllare registro, proposta e memoria in attesa.
+ */
+function useBotSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'bot' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    void (async () => {
+      const bots = useBots.getState()
+      bots.setApi(api)
+      await bots.loadCatalog()
+      const tester = useBots.getState().templates.find((t) => t.key === 'tester')
+      if (!tester) throw new Error('template tester mancante')
+      const v = await bots.create({ ...tester.draft, enabledProjects: [], triggers: { ...tester.draft.triggers, schedules: [] } })
+      if (!v) throw new Error(useBots.getState().error ?? 'bot non creato')
+      await bots.setEnabled(v.config.id, project.id, true)
+      useApp.getState().select({ kind: 'bot', id: v.config.id })
+      await api.runBotNow(v.config.id, 'Fai il giro di prova.')
+      const deadline = Date.now() + 20_000
+      while (Date.now() < deadline) {
+        const b = await api.getBot(v.config.id)
+        const logs = await api.botLogs(v.config.id)
+        if (logs.length > 0 && b.activity !== 'running' && b.activity !== 'queued') break
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      await api.smokeBotReport(v.config.id, project.id)
+    })().catch((e) => console.error('smoke bot', e))
+  }, [boot, api])
+}
+
 /** Con CORTEX_SMOKE=files (T4, solo debug): le misure della scheda File (vedi `files/smoke.ts`). */
 function useFilesSmoke() {
   const boot = useApp((s) => s.boot)
@@ -282,6 +326,7 @@ export function Shell() {
   useSessionSmoke()
   useAttentionSmoke()
   useFilesSmoke()
+  useBotSmoke()
   useFocusReport()
 
   return (
@@ -293,6 +338,7 @@ export function Shell() {
         <MainPane />
       </div>
       <QuickOpen />
+      <NewBotSheet />
     </div>
   )
 }

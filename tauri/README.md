@@ -3,7 +3,25 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T4**: scheda **File** di un progetto: albero (fuori dal thread della UI, cartelle
+**Stato: round T5**: **bot come cartella**. Ogni bot è `<data>/bots/<slug>/` (`bot.json`, `SOUL.md`,
+`MEMORY.md`, `istruzioni/`, `registro/`, `chats/`) e si apre come un progetto: barra 2 con File, Agenti
+(giri, coda, registro, compiti) e Chat, più **Progetti abilitati** (le stesse spunte della sezione Bot
+nella barra del progetto) e **Impostazioni bot** (modulo su `bot.json` e file grezzo, SOUL con
+**Cronologia** e Ripristina, MEMORY con le voci in attesa o scritte da sole, Pausa/Duplica/Archivia/
+Elimina nel Cestino). Barra 1: icone rotonde solo per i bot fissati, al lavoro o che cercano te,
+«Tutti i bot (N)» (cerca, filtri per gruppo, progetto e stato, fissa, «inattivo da 3 settimane:
+archiviare?»), «+ Nuovo bot» (foglio a passi: template o «Descrivilo a parole», nome e aspetto,
+piattaforma con la tabella delle capacità, permessi e memoria, progetti nessuno spuntato, trigger,
+SOUL). Un turno di bot lancia Claude Code **in sola lettura** nella cartella del bot, con un server
+MCP `cortex_*` **solo per quel turno** (stdio, attraverso un relay dell'app verso un socket del
+turno): legge stato e contenuti dei progetti abilitati, avvia Sessioni, apre terminali, scrive in
+chat, propone, passa compiti ad altri bot, ricorda. La **matrice modalità × azione** (spec bot §6.2)
+decide: fatto, proposta da approvare (Attenzione) o rifiutato. Memoria «propone e approvo io»
+(predefinita) o «scrive da sola» con Annulla; «d'ora in poi …» in chat → proposta di regola per
+SOUL.md con diff, Applica/Scarta. Orari cron con un solo timer, budget giornaliero, coda per progetto
+(«Bot contemporanei: N di [– M +] · in coda: K»), compiti tra bot con al massimo 3 passaggi a catena.
+
+T4: scheda **File** di un progetto: albero (fuori dal thread della UI, cartelle
 vuote comprese, cartella «Note» con tutti i `.md`), filtro per nome/titolo/tag, tastiera, briciole,
 recenti, **⌘P** fuzzy (in Rust). Note in **CodeMirror 6** con **Live** (marcatori nascosti fuori dalla
 riga del cursore, titoli stilizzati, decorazioni solo sul viewport), **Sorgente** e **Lettura**;
@@ -32,8 +50,7 @@ vivo, diff a blocchi per file, Approva (`merge --no-ff`) e Scarta con conferma. 
 In esecuzione, Sessioni e Terminali. File `terminals/`, `terminal-settings.json`, `agents.json`,
 `sessions.json` e `logs/` nel formato Swift, verificato nei due sensi con un generatore Swift.
 T1: progetti e chat di progetto con Claude Code. T0: scaffold, cartella dati protetta, lock di istanza,
-guscio a due barre, temi. Bot e pipeline arrivano da T5 in poi: la UI lo dice negli stati
-vuoti.
+guscio a due barre, temi. Le pipeline arrivano con T7.
 
 ## Comandi
 
@@ -48,6 +65,7 @@ scripts/smoke-t1.sh                          # la chat dal vivo con il Claude fi
 scripts/smoke-t2.sh                          # terminale /bin/sh e Sessione con agente finto (solo /tmp)
 CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 scripts/smoke-t3.sh   # campanella → Attenzione su disco → risolta
 scripts/smoke-t4.sh                          # scheda File: 2.000 note, primo fotogramma, tasti, osservatore (solo /tmp)
+scripts/smoke-t5.sh                          # bot da template, abilitato, giro col Claude finto che chiama cortex_* (solo /tmp)
 ```
 
 `npm test` esegue i bench (streaming T1, CodeMirror T4) a parte, dopo gli altri test e uno alla volta:
@@ -156,6 +174,30 @@ nota aperta e salvata, modificala da fuori → si aggiorna; `mv` della nota aper
 `@wat` → Invio → `` `watch.md` `` nel messaggio; un percorso tra backtick in una risposta (es. scenario
 `ok` del finto) si apre accanto; il separatore si trascina o si sposta con ← →.
 
+### Provare i bot a mano (T5)
+
+Con la stessa cartella di `smoke-t5.sh` (dopo averlo eseguito c'è già il bot «Tester», abilitato sul
+progetto «prova», con un giro nel registro, una proposta e una memoria in attesa). Sempre il Claude
+finto, Cestino finto in `/tmp`:
+
+```sh
+HOME=/tmp/cortex-tauri-t5-home CORTEX_AGENTS_PATH=/usr/bin:/bin \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=bot_mcp \
+  FAKE_CLAUDE_MCP=/tmp/cortex-tauri-t5-mcp-in.jsonl CORTEX_TRASH_DIR=/tmp/cortex-tauri-t5-cestino \
+  CORTEX_DATA_DIR=/tmp/cortex-tauri-t5 src-tauri/target/debug/cortex-tauri
+```
+
+Prove: Attenzioni (la proposta «Aggiorna il README»: Approva la registra; la memoria in attesa:
+Approva la scrive in MEMORY.md); barra 1 › Tester → barra 2 › Agenti › **Esegui ora** (ogni giro
+del finto ripete le richieste di `FAKE_CLAUDE_MCP`: proposta, rifiuto su «altro», memoria) → Registro;
+Chat del bot: scrivi «d'ora in poi rispondi corto» → la proposta di regola compare sopra la chat,
+**Applica** → Impostazioni bot › SOUL · Cronologia ha la versione di prima, **Ripristina**;
+Impostazioni bot › Memoria (interruttore «scrive da sola», Annulla); barra del progetto «prova» ›
+sezione Bot: la spunta del Tester e «Bot contemporanei: 0 di [– 2 +]»; **+ Nuovo bot** (Codex e gli
+altri sono «da verificare» e non si scelgono); «Tutti i bot» › Elimina finisce in
+`/tmp/cortex-tauri-t5-cestino`. Senza `FAKE_CLAUDE_SCENARIO=bot_mcp` il finto risponde senza usare
+gli strumenti (scenario `ok`).
+
 ## Dati
 
 - Cartella: `CORTEX_DATA_DIR` (con `~` espanso, percorso normalizzato; se manca si crea), altrimenti
@@ -235,6 +277,24 @@ nota aperta e salvata, modificala da fuori → si aggiorna; `mv` della nota aper
   sparito non si ricrea da solo. Nessun percorso fuori dalla cartella del progetto (`..`, assoluti,
   symlink che escono). Limiti della scansione come Swift: 5.000 note, metadati dai primi 16 KB, niente
   metadati oltre 2 MB; oltre 2 MB di testo l'anteprima è «troppo grande» (`tooLarge`).
+- **Bot (T5)**, solo Tauri (Swift non ha i bot): `bots/<slug>/` con `bot.json` (JSON come Swift:
+  `version`, `id` UUID, `name`, `role`, `symbol`, `color`, `group`, `agent { provider, model }`,
+  `permissionMode` `ask|acceptEdits|approveForMe|fullAccess`, `enabledProjects`, `triggers { chat,
+  schedules: [{ id, cron, prompt, enabled }] }`, `allowedHandoffTo`, `createdAt`, `pinned`, `paused`,
+  `archived`, `memoryMode` `propose|auto`, `disturb` `all|urgent|digest`, `dailyBudget { runs }`,
+  `themeId?`), `SOUL.md` (con la sezione «## Regole dalla chat»), `MEMORY.md`, `istruzioni/*.md` (entrano
+  nel prompt), `registro/<AAAA-MM-GG>-<runId>.md` (un file per giro: richiesta, risposta, esito,
+  strumenti `cortex_*` chiamati), `chats/` (stesso formato delle chat dei progetti, `index.json` e un
+  file per chat), `.history/SOUL/<n>.md` (ogni versione precedente; `proposta.json` per la regola in
+  attesa), `proposte.json` (proposte del bot con stato ed esito), `memoria-in-attesa.json` (voci in
+  attesa e ultime scritte da sole, per Annulla), `.stato.json` (ultimo giro, ultimo scatto di ogni
+  orario, giri per giorno, Sessioni lanciate dal bot). Slug dal nome (`-2`, `-3`… se c'è già); un
+  `bot.json` illeggibile va nel backup accanto (come gli altri JSON) e gli altri bot restano.
+  `bots/impostazioni.json`: «Pausa bot» (ferma orari, compiti ed esiti di tutti i bot; «Esegui ora» e chat restano). `project-settings.json`: per progetto
+  `maxConcurrentBots` (1…10, predefinito 2). `tasks/<id>.json`: compiti tra bot (`from`, `to`,
+  `title`, `body`, `projectID?`, `parentTaskID?`, `depth`, `status`
+  `queued|running|waitingUser|done|failed|cancelled`, `result`, `links`). `.run/` (0700): socket e
+  configurazione MCP di un turno (file 0600), tolti a fine turno.
 - `tauri-settings.json` ha due chiavi in più: `terminalRenderer` (`webgl` | `dom`, l'interruttore di
   Impostazioni › Terminale) e `claudeRenderer` (`auto` | `classic` | `fullscreen`, spec bot §12).
 
@@ -283,6 +343,88 @@ moved: [{ from, to }], rescan }` (osservatore `notify` + `notify-debouncer-full`
 raccolta). Campioni generati dai tipi Rust su un progetto vero in `/tmp`: `files-tree.json`,
 `file-contents.json`, `write-outcomes.json`, `files-changed.json`, `quick-open.json`,
 `file-status.json`.
+
+T5: `list_bots`, `get_bot`, `bot_templates`, `bot_draft_from_words(text)`, `bot_capabilities`,
+`create_bot(draft)`, `update_bot(id, config)` (→ `{ bot, notice }`: la modalità si abbassa se la
+piattaforma non la regge, e lo dice), `bot_raw`, `write_bot_raw`, `set_bot_flags(id, pinned?, paused?,
+archived?)`, `duplicate_bot`, `delete_bot` (→ dove è finita la cartella), `set_bot_enabled(botId,
+projectId, enabled)`, `set_bots_paused`, `run_bot_now(id, prompt?)` (→ `started | queued | alreadyQueued`),
+`stop_bot`, `bot_logs`, `soul_history`, `soul_version`, `restore_soul`, `soul_proposal`,
+`apply_soul_proposal`, `discard_soul_proposal`, `bot_memory`, `write_bot_memory`, `approve_memory(id,
+entryId?)`, `reject_memory`, `undo_memory`, `bot_tasks`, `assign_task`, `bot_proposals`,
+`project_bot_queue`, `set_project_max_bots`, più `smoke_bot_report` (solo debug). Il bot è un «posto»
+`bot:<UUID>`: i comandi di chat e file (T1, T4) accettano quell'id e lavorano nella cartella del bot
+(`list_chats("bot:…")`, `scan_files("bot:…")`, …); salvare `SOUL.md` dalla scheda File ne mette in
+cronologia la versione di prima. Eventi: `bots-changed` (la UI rilegge), `chats-changed { projectId:
+"bot:…" }`. Attention: tipo in più `botFailed`, campo facoltativo `quiet` (vedi Attenzioni).
+Campioni generati dai tipi Rust: `bots-load.json`, `bot-templates.json`, `bot-capabilities.json`,
+`bot-memory.json`, `soul-history.json`, `soul-proposal.json`, `bot-tasks.json`, `bot-outcomes.json`,
+`project-queue.json`, `attentions-bots.json`. Il campione degli esiti ha trovato un `run_id` non in
+camelCase negli enum con campi (ora `rename_all_fields`).
+
+## Bot (T5)
+
+- **Turno.** `claude -p <prompt> --output-format stream-json --verbose --include-partial-messages
+  [--session-id | --resume] --append-system-prompt <SOUL + MEMORY + istruzioni + stato di Cortex +
+  regole> --permission-mode default --setting-sources user --mcp-config <file del turno>
+  --strict-mcp-config --tools Read,Glob,Grep --allowedTools "Read Glob Grep mcp__cortex"
+  --disallowedTools "Bash Edit Write MultiEdit NotebookEdit WebFetch WebSearch" [--add-dir <radice di
+  ogni progetto abilitato>] [--model]`, cwd = cartella del bot. Il bot non scrive mai da sé: agisce
+  solo con gli strumenti `cortex_*`, che Cortex esegue con i controlli. Le chat col bot usano lo stesso
+  turno (con ripresa della sessione) attraverso il `ChatStore` dei bot.
+- **Server `cortex_*`.** In-app (`bots/mcp.rs`), JSON-RPC 2.0 (`initialize` con 2025-06-18,
+  2025-03-26, 2024-11-05; `ping`; `tools/list`; `tools/call`; notifiche senza risposta; metodo
+  sconosciuto −32601; JSON rotto −32700). Claude lancia `cortex-tauri --cortex-mcp <socket>` (stesso
+  eseguibile, `main.rs` lo riconosce prima di Tauri): copia stdio ↔ socket Unix del turno, con un
+  gettone casuale in `CORTEX_MCP_TOKEN` controllato sulla prima riga. Socket e configurazione nascono
+  per il turno in `<data>/.run/` (o in una cartella temporanea se il percorso supera il limite dei
+  socket) e spariscono quando il turno finisce. Strumenti: `cortex_list_projects`,
+  `cortex_project_status` (titoli e stati, anche dei non abilitati), `cortex_read_chat`,
+  `cortex_read_session_diff`, `cortex_start_session`, `cortex_open_terminal`, `cortex_send_to_chat`,
+  `cortex_merge_session`, `cortex_propose`, `cortex_handoff`, `cortex_task_reply`, `cortex_remember`.
+- **Matrice modalità × azione** (`decide`, §6.2): stato dei progetti sempre; contenuti solo dei
+  progetti abilitati; fuori dai progetti abilitati ogni altra azione è **rifiutata** (né azione né
+  Attenzione). Chiedi → ogni azione è una proposta. Accetta modifiche → Sessioni, terminali nei
+  worktree, chat che non scrivono nella cartella principale; il resto proposta. Approva per me → in più
+  il merge delle Sessioni lanciate da lui. Accesso completo → tutto, nei progetti abilitati. Una chat
+  con Bash acceso conta come «scrive nella principale» ovunque sia (Bash esce dal worktree), e così
+  una chat nuova se i predefiniti chat del progetto hanno Bash acceso. Una proposta è un'Attenzione (Approva/Rifiuta/Apri): Approva esegue l'azione con i dati della
+  proposta, solo se il progetto è ancora abilitato, e una volta sola (lo stato si segna prima di
+  eseguire).
+- **Piattaforme.** Tabella delle capacità (`bot_capabilities`): solo Claude Code gira; Codex, Qwen e
+  Grok sono «da verificare» (non selezionabili, e un `bot.json` scritto a mano con quelle non parte:
+  Attenzione `botFailed`). Le modalità che la piattaforma non regge sono disattivate.
+- **Orari.** Cron a 5 campi (liste, intervalli, passi, nomi no; giorno del mese *o* della settimana
+  come cron), ora locale. Un solo timer per tutti i bot: dorme fino alla prossima scadenza, al più
+  15 minuti, e si sveglia quando la finestra torna in primo piano; un orario perso (app chiusa, Mac
+  addormentato) parte **una volta**. Un orario nuovo, cambiato, riacceso, o un bot che esce dalla
+  pausa ripartono «da adesso» (niente giri persi recuperati).
+- **Budget e coda.** `dailyBudget.runs` giri automatici al giorno (orari, compiti, esiti, «Esegui
+  ora»; le chat no): oltre, il giro non parte e c'è un'Attenzione. Un turno alla volta per bot; per
+  ogni progetto abilitato al più `maxConcurrentBots` bot insieme; gli altri in coda, nell'ordine
+  d'arrivo; lo stesso orario si accoda una volta sola. «Ferma» toglie anche i giri in coda.
+- **Compiti.** `cortex_handoff` crea un compito per un altro bot (ammesso da `allowedHandoffTo`, mai verso un bot con una modalità più ampia della
+  propria o abilitato su progetti che chi passa il compito non ha, su un progetto solo se abilitato
+  per chi passa il compito, mai
+  a sé stesso, al più 3 passaggi a catena dallo stesso compito originale: anche i giri «esito di un
+  compito» ereditano la catena). Il destinatario fa un giro col compito; se finisce senza
+  `cortex_task_reply`, il compito si chiude col testo del giro. Il mittente fa un giro con l'esito.
+  Un compito che non può partire (bot in pausa, Claude assente, tolto dalla coda) si chiude e il
+  mittente lo sa.
+- **Memoria.** «Propone e approvo io» (predefinita): le voci aspettano in `memoria-in-attesa.json`
+  con **una** Attenzione per bot («vuole ricordare N cose»), Approva/Scarta una per una nella pagina
+  del bot o tutte dall'Attenzione. «Scrive da sola»: riga `- AAAA-MM-GG · testo` in MEMORY.md, Annulla
+  toglie esattamente quella riga. Doppioni scartati. Oltre 20 KB: Attenzione che propone di compattare
+  (Cortex non taglia mai).
+- **SOUL.** Ogni salvataggio (dalla scheda File, dal ripristino, dall'applicazione di una regola)
+  mette in `.history/SOUL/` la versione di prima; Ripristina non perde mai la versione attuale. «D'ora
+  in poi …» (anche «d'ora in avanti», «da ora / da adesso / da oggi in poi», «d'ora innanzi») in un messaggio della chat del bot
+  → proposta di regola con diff piccolo; Applica la aggiunge a «## Regole dalla chat».
+- **Disturba.** `all`: le Attenzioni del bot contano nel badge. `urgent` e `digest`: le sue proposte e
+  memorie sono `quiet` (in fondo, «Non disturbano», fuori dal badge); i guasti restano urgenti.
+- **Elimina.** La cartella va nel Cestino (`$HOME/.Trash`, nome `<slug> (bot Cortex)`, con un numero
+  se c'è già; nei test e negli smoke `CORTEX_TRASH_DIR` in `/tmp`); le sue Attenzioni si chiudono.
+  Duplica: `<slug>-copia`, id nuovo, stesso SOUL e istruzioni, senza memoria, registro e chat.
 
 ## Permessi: più stretti di Swift (T4)
 
@@ -509,6 +651,18 @@ testa, nient'altro di cambiato, niente CR), il file nuovo e l'assenza di tempora
 la finestra ha `background_throttling` disattivato; i `setTimeout` restano comunque allineati a ~1 s a
 finestra nascosta (WebKit), per questo le misure non usano timer.
 
+`CORTEX_SMOKE=bot` (T5, solo debug): `scripts/smoke-t5.sh` prepara in `/tmp` due progetti («prova» e
+«altro»), un HOME finto, un Cestino finto e le richieste del finto (`FAKE_CLAUDE_MCP`: stato di
+«prova», `cortex_propose` su «prova», `cortex_start_session` su «altro», `cortex_remember`). Il
+WebView crea il bot dal template «Tester» (`create_bot`), lo abilita su «prova», «Esegui ora»;
+il Claude finto (scenario `bot_mcp`) legge `--mcp-config` e parla con il server attraverso il relay
+dell'app. Rust rilegge registro, `attentions.json` e `bot.json` e stampa
+`{"smoke":"ok","completed":true,"created":true,"enabled":true,"mcpCalls":true,"memoryAttention":true,"proposalAttention":true,"registro":1}`.
+Lo script ricontrolla da fuori: un turno solo, cwd = cartella del bot, `--tools Read,Glob,Grep`,
+`--strict-mcp-config`, Bash/Edit/Write vietati, `--add-dir` = solo «prova», configurazione MCP sparita,
+`initialize` del server «cortex», proposta accettata, **«altro» rifiutato**, `.run/` vuota, Cestino
+intatto.
+
 ## Dipendenze oltre lo stack fisso
 
 | Pacchetto | Versione | Perché |
@@ -566,6 +720,12 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   parte, 528 kB / 183 kB gzip, precaricato quando si apre la scheda File. `cargo test`: 253 test;
   vitest: 131.
 
+- **T5**: nessuna dipendenza nuova. Bundle JS principale 503 kB / **154 kB gzip** (T4: 139).
+  `cargo test`: 283 test (29 sui bot, con turni veri del finto attraverso il relay); vitest: 144.
+  Elenco di 50 bot da disco (`list_bots`): **3,7 ms** (test `cinquanta_bot_elenco_veloce`); filtri e
+  ricerca su 50 bot nel WebView: 107 filtri in **< 50 ms** (`50 bot: filtri e ricerca in meno di 50
+  ms`). Smoke T5 ~0,5 s.
+
 ## Noti
 
 - WKWebView di un binario non impacchettato crea le sue cache in `~/Library/WebKit/cortex-tauri` e
@@ -619,6 +779,81 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   `--allowedTools`). Gli agenti delle Sessioni, come i terminali, non ereditano le variabili di una
   sessione di Claude Code da cui Cortex è stato lanciato (`CLAUDECODE`, …): Swift sì.
 
+- **T5, da verificare col CLI vero** (qui mai lanciato): la sola lettura dei turni dei bot si regge
+  su `--tools Read,Glob,Grep` e `--disallowedTools`, provati con il finto (argomenti) ma non con
+  Claude Code. Claude Code può leggere file **fuori** da cwd e `--add-dir` (lo dice la sua
+  documentazione sulla sicurezza), e `Read` in `--allowedTools` non ha percorso: un bot potrebbe quindi
+  leggere file di progetti non abilitati con `Read`, anche se gli strumenti `cortex_*` glieli negano.
+  Segnalato dalla revisione automatica; la correzione (regole `Read(<percorso>/**)` per progetto, o
+  `--disallowedTools` con percorsi) va scritta dopo averne provato la sintassi sul CLI vero.
+- **T5, Cestino**: il bot eliminato va in `$HOME/.Trash` con un `rename` (o copia + rimozione fra
+  volumi), non con l'API del Finder: niente «Rimetti a posto», e su macOS recenti `~/.Trash` può
+  essere protetta da TCC senza Accesso completo al disco (allora Elimina dà un errore e il bot resta).
+  Non provato sul Cestino vero (regola del round: solo cartelle finte in `/tmp`).
+- **T5, revisione automatica del diff finito** (corretta prima del commit, ogni punto con un test):
+  una chat nuova aperta dal bot ereditava il Bash del progetto e scriveva nella cartella principale in
+  «Accetta modifiche» (ora conta come scrittura nella principale →
+  `chat_nuova_con_bash_del_progetto_conta_come_cartella_principale`); compiti che restavano «in corso»
+  per sempre se il giro non partiva (→ `compito_che_non_parte_si_chiude_e_il_mittente_lo_sa`);
+  anti-ciclo aggirabile dai giri «esito di un compito» (→ `ping_pong_fra_due_bot_si_ferma_a_tre_passaggi`,
+  che senza la correzione arriva a 40 giri); proposte e memoria lette e riscritte senza lock fra turno
+  e UI, con una proposta eseguibile due volte (→ `proposta_approvata_due_volte_insieme_si_esegue_una_volta`);
+  orari che partivano subito dopo una modifica del cron o una ripresa dalla pausa (→
+  `cambiare_un_orario_o_riprendere_dalla_pausa_non_fa_partire_giri_persi`); modulo delle impostazioni
+  che perdeva le modifiche a ogni `bots-changed`; Approva di una proposta sul thread principale (ora
+  `resolve_attention` è asincrono); id dei compiti dal modello non validati (ora solo UUID); pausa,
+  archivio ed elimina non fermavano un turno di chat del bot; giri accodati per compiti già chiusi;
+  modalità non supportate non disattivate nel modulo.
+- **T5, controllo di sicurezza automatico dopo il commit** (corretto): `cortex_project_status`
+  portava il diff delle Sessioni anche dei progetti non abilitati (ora solo titoli e stati; il diff con
+  `cortex_read_session_diff`, sui progetti abilitati); un bot in «Chiedi» poteva passare compiti a uno
+  in «Accesso completo», a bot abilitati su progetti non suoi e su progetti non suoi; l'Attenzione di
+  una proposta mostrava solo i primi 80 caratteri del testo che Approva manda (ora il dettaglio ha
+  tutti gli argomenti) (→ `passaggio_di_compito_non_allarga_i_permessi`); la «Pausa bot» globale
+  fermava solo gli orari (ora anche compiti ed esiti, → `pausa_globale_ferma_i_giri_automatici`);
+  una chat con Bash in un worktree contava come «non scrive nella principale» anche se Bash ne esce
+  (ora una chat con Bash conta come principale ovunque sia); la cartella del turno di ripiego in
+  `$TMPDIR` non controllava di chi fosse (ora niente link simbolici, `chmod 0700` riuscito e riletto,
+  altrimenti il turno non parte → `cartella_del_turno_solo_dell_utente`). Rilievo ripetuto e già
+  noto: `Read` senza percorso nei turni (vedi sopra, da verificare col CLI vero). Rilievo non
+  accolto, da decidere: in «Accetta modifiche» `cortex_start_session` parte senza proposta, come
+  vuole la matrice §6.2; l'agente della Sessione ha però i permessi di una Sessione (T2), Bash
+  compreso, che dal worktree può uscire. Se va stretto, la Sessione lanciata da un bot dovrebbe
+  diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
+  partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
+  carico, `coda_per_progetto_e_un_turno_per_bot`).
+
+## Scostamenti dalla spec T5
+
+- Defaults confermati da Francesco: memoria «propone e approvo io», bot in `<data>/bots/<slug>/`.
+- Registro dei giri in `registro/<giorno>-<runId>.md` (Markdown leggibile dalla scheda File) invece
+  di `runs/<id>.log`; orari dentro `triggers.schedules` di `bot.json`; «Pausa bot» globale in
+  `bots/impostazioni.json`; coda per progetto in `project-settings.json`.
+- `cortex_handoff` più stretto della spec (che ha `allowedHandoffTo: ["*"]` senza altri limiti):
+  niente compiti verso bot con permessi più ampi o con progetti in più, né su progetti non abilitati
+  per chi li passa. «Pausa bot» ferma anche compiti ed esiti (la spec dice le pianificazioni).
+- Strumento in più `cortex_merge_session` (per «Approva per me»: il merge di una Sessione lanciata dal
+  bot), con un'Attenzione informativa sul merge fatto.
+- `cortex_read_chat` e `cortex_read_session_diff` solo sui progetti abilitati; `--add-dir` solo per i
+  progetti abilitati.
+- Le chat col bot non passano da budget e coda per progetto (sono tue, a schermo), ma un bot fa un
+  turno alla volta: scrivergli mentre lavora dà «sta già lavorando, riprova quando ha finito».
+- Una proposta senza strumento (`cortex_propose` a parole) approvata si registra soltanto: il bot la
+  vede nel riassunto dello stato al giro dopo.
+- Attenzioni in più: `botFailed` (giro non riuscito, budget esaurito, piattaforma da verificare) e il
+  campo `quiet` per «Disturba: solo urgenti / riepilogo». Non c'è ancora un riepilogo giornaliero
+  vero: le Attenzioni silenziose stanno in «Non disturbano».
+- Compattare MEMORY.md: un'Attenzione con Apri (il file si accorcia a mano); nessuna compattazione
+  automatica.
+- Un terminale aperto dal bot (`cortex_open_terminal`) non ha una vista attaccata: compare
+  nell'elenco del progetto e si apre con Riapri.
+- Risveglio dal sonno senza API di sistema: timer al più di 15 minuti e sveglia al ritorno della
+  finestra in primo piano. Ora legale provata solo con fusi fissi (niente `chrono-tz`): una scadenza
+  in un'ora che non esiste passa alla prima ora valida dopo.
+- «Descrivilo a parole» prepara la bozza con regole semplici (parole chiave → simbolo, gruppo, SOUL di
+  partenza), senza chiamare un modello: niente rete né `claude` dall'app per una bozza.
+- Gli smoke T0–T4 restano verdi; con `CORTEX_SMOKE` diverso da `bot` lo scheduler dei bot non parte.
+
 ## Scostamenti dalla spec T4
 
 - Comandi in più: `file_status` (c'è? che impronta ha? per decidere fra ricarica e conflitto senza
@@ -663,9 +898,8 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   (aspettano, non sono guasti). Sessione pronta ha solo Apri: si chiude approvando o scartando.
 - «Apri» porta alla sorgente senza risolvere: la risolve tornare a schermo (terminale, chat) o la
   decisione (Sessione); «Ho visto» risolve sempre.
-- Il raggruppamento per bot mostra per ora solo «Senza bot» (i bot arrivano con T5); i tipi
-  `botProposal`, `memoryPending`, `pipelineGate` e `Starter` `schedule`/`bot`/`agent` sono pronti ma
-  nessuna sorgente li crea ancora.
+- Il raggruppamento per bot (da T5 con i nomi dei bot); `pipelineGate` e `Starter` `agent` sono
+  pronti ma nessuna sorgente li crea ancora (T7).
 - Il tema personalizzato si traduce nelle variabili CSS di Cortex: tipografia per stile (`title`, `h1`…)
   e spaziature non si applicano una per una, solo famiglia del carattere e raggi.
 

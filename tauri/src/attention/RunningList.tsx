@@ -8,6 +8,7 @@ import { useAttention } from '../state/attention'
 import { useApp } from '../state/store'
 import { elapsed, RUNNING_KIND_LABEL, starterLabel } from './model'
 import { openSource } from './navigate'
+import { useBotList } from '../state/bots'
 
 /** Un orologio che batte ogni secondo, solo finché la lista è a schermo. */
 function useNow(active: boolean) {
@@ -23,14 +24,17 @@ function useNow(active: boolean) {
 function Row({ item, now }: { item: RunningItem; now: number }) {
   const stop = useAttention((s) => s.stop)
   const project = useApp((s) => (item.projectId ? s.boot?.projects.projects.find((p) => p.id.toUpperCase() === item.projectId!.toUpperCase()) : undefined))
-  const where = [RUNNING_KIND_LABEL[item.kind], project?.name].filter(Boolean).join(' · ')
+  const bots = useBotList()
+  const bot = item.botId ? bots.find((b) => b.config.id.toUpperCase() === item.botId!.toUpperCase()) : undefined
+  const names = bots.map((b) => ({ id: b.config.id, name: b.config.name }))
+  const where = [RUNNING_KIND_LABEL[item.kind], bot?.config.name, project?.name].filter(Boolean).join(' · ')
   return (
     <li data-testid="running-row" className="flex items-center gap-3 rounded-xl border border-line bg-panel px-3.5 py-2.5">
       <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-[var(--run)]" />
-      <button type="button" onClick={() => openSource(item.projectId, { type: item.kind, id: item.sourceId })} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={() => openSource(item.projectId, { type: item.kind, id: item.sourceId }, item.botId)} className="min-w-0 flex-1 text-left">
         <span className="block truncate text-[13.5px] font-medium">{item.title}</span>
         <span className="block truncate text-[12px] text-muted">
-          {where} · {starterLabel(item.startedBy)} · da {elapsed(item.startedAt, now)}
+          {where} · {starterLabel(item.startedBy, { bots: names })} · da {elapsed(item.startedAt, now)}
         </span>
       </button>
       <button

@@ -1,0 +1,46 @@
+{
+  "received": [
+    {
+      "body": "Controlla i titoli",
+      "createdAt": "2026-12-05T23:28:48Z",
+      "depth": 1,
+      "from": {
+        "kind": "user"
+      },
+      "id": "4267CBB7-1937-411C-B3D7-EA546C57AEF8",
+      "links": [],
+      "result": null,
+      "status": "queued",
+      "title": "Controlla i titoli",
+      "to": {
+        "id": "0F72546B-3CBB-420E-81FF-2C6F543A91AF",
+        "kind": "bot"
+      },
+      "updatedAt": "2026-12-05T23:28:48Z",
+      "version": 1
+    }
+  ],
+  "sent": [
+    {
+      "body": "Rivedi il diff",
+      "createdAt": "2026-12-05T23:28:48Z",
+      "depth": 1,
+      "from": {
+        "id": "0F72546B-3CBB-420E-81FF-2C6F543A91AF",
+        "kind": "bot"
+      },
+      "id": "C1396510-B82F-4837-9C6F-7AFDDB04A6B0",
+      "links": [],
+      "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "result": null,
+      "status": "queued",
+      "title": "Revisione",
+      "to": {
+        "id": "95231D7C-9E56-4F9C-A633-1C0848E9AB50",
+        "kind": "bot"
+      },
+      "updatedAt": "2026-12-05T23:28:48Z",
+      "version": 1
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "agents" : [
+    "claude|Claude Code|claude",
+    "codex|Codex|codex",
+    "custom|Agente «finto»|/tmp/cortex-t8-progetti/agente",
+    "gemini|Gemini CLI|gemini",
+    "grok|Grok Build|grok",
+    "qwen|Qwen Code|qwen"
+  ],
+  "chats" : [
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301|0F0E0D0C-0B0A-0908-0706-050403020100|Leggi «README» / prova|3|false",
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301|11111111-2222-3333-4444-555555555555|Nuova conversazione|0|false",
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301|22222222-3333-4444-5555-666666666666|Vecchia|1|true",
+    "9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D|33333333-4444-5555-6666-777777777777|Legacy uno|2|false",
+    "9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D|44444444-5555-6666-7777-888888888888|Legacy due|0|false"
+  ],
+  "permissions" : [
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301|rules|Bash(git status:*),Bash(./bin/x.sh:*)|false|none|"
+  ],
+  "projects" : [
+    "1B4E28BA-2FA1-11D2-883F-0016D3CCA427|gamma|/tmp/cortex-t8-progetti/gamma|-",
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301|alfa «uno»|/tmp/cortex-t8-progetti/alfa|-",
+    "9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D|beta|/tmp/cortex-t8-progetti/beta|teamsystem"
+  ],
+  "sessions" : [
+    "20000000-0000-0000-0000-000000000001|Solo worktree|waiting",
+    "20000000-0000-0000-0000-000000000002|Con agente|running",
+    "20000000-0000-0000-0000-000000000003|Unita|completed"
+  ],
+  "terminalSettings" : "Menlo|14|20000|/bin/sh|shell",
+  "terminals" : [
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301|10000000-0000-0000-0000-000000000001|Shell|shell",
+    "3F2504E0-4F89-11D3-9A0C-0305E82C3301|10000000-0000-0000-0000-000000000002|Claude Code|claude"
+  ]
+}

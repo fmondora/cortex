@@ -21,6 +21,7 @@ pub mod hub;
 pub mod instance;
 pub mod json_io;
 pub mod lock;
+pub mod passaggio;
 pub mod pipeline;
 pub mod pipeline_commands;
 pub mod pipeline_host;
@@ -34,6 +35,7 @@ pub mod smoke;
 pub mod tasks;
 pub mod terminal;
 pub mod themes;
+pub mod verify;
 pub mod watcher;
 
 use agents::{AgentInfo, AgentKind};
@@ -85,6 +87,8 @@ pub struct BootInfo {
 pub struct AppState {
     pub gate: Arc<WriteGate>,
     pub lock: Mutex<Option<InstanceLock>>,
+    /// Chi ha acceso la scrittura sulla cartella reale all'avvio (T8).
+    pub write_source: Option<passaggio::WriteSource>,
     pub settings: Mutex<AppSettings>,
     pub settings_warning: Option<String>,
     pub smoke: bool,
@@ -270,6 +274,25 @@ fn boot_info(app: AppHandle, state: State<'_, AppState>) -> CortexResult<BootInf
     })
 }
 
+/* ---------- T8: passaggio ai dati veri ---------- */
+
+#[tauri::command]
+fn real_data_status(state: State<'_, AppState>) -> passaggio::RealDataStatus {
+    let info = state.data();
+    passaggio::status(&info.path, info.isolated, state.write_source)
+}
+
+/// «Scrivi sui dati reali» spento da Impostazioni › Dati: marcatore con `enabled: false`, sola
+/// lettura da subito, lock di istanza rilasciato. Si riaccende solo con lo script del passaggio.
+#[tauri::command]
+fn disable_real_data_writing(
+    state: State<'_, AppState>,
+) -> CortexResult<passaggio::RealDataStatus> {
+    let res = passaggio::disable_writing(&state.gate, state.write_source)?;
+    state.release_lock();
+    Ok(res)
+}
+
 #[tauri::command]
 fn list_projects(state: State<'_, AppState>) -> ProjectsLoad {
     state.load_projects()
@@ -305,7 +328,11 @@ fn smoke_report(
     }
     let line = SmokeLine::ok(&state.data(), &report, state.lock_present());
     print_line(&line.to_line());
-    app.exit(0);
+    // `CORTEX_SMOKE=riposo` (T8, misure): dopo il primo disegno l'app resta aperta, a finestra
+    // nascosta, per misurare la RAM a riposo; la chiude chi l'ha avviata.
+    if !smoke::resting() {
+        app.exit(0);
+    }
     Ok(())
 }
 
@@ -1717,6 +1744,7 @@ fn smoke_pipeline_report() -> CortexResult<()> {
 pub fn run() {
     let env = EnvSnapshot::from_process();
     let (data, lock) = data_dir::open(&env, &SystemProbe);
+    let write_source = data_dir::write_source(&env, &data.path, data.isolated);
     let (loaded_settings, settings_warning) = settings::load(&data.path, data.writable);
     let smoke = smoke::enabled();
     let smoke_mode = smoke::mode();
@@ -1816,6 +1844,7 @@ pub fn run() {
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
+        write_source,
         settings: Mutex::new(loaded_settings),
         settings_warning,
         smoke,
@@ -1839,6 +1868,8 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             boot_info,
+            real_data_status,
+            disable_real_data_writing,
             list_projects,
             set_settings,
             smoke_report,

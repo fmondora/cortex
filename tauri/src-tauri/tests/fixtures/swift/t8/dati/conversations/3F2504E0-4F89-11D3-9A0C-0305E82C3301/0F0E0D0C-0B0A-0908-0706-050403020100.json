@@ -1,0 +1,61 @@
+{
+  "conversation" : {
+    "claudeSessionID" : "fba32e28-2fd8-4a66-adc6-09f6e29ea229",
+    "createdAt" : "2026-12-02T08:00:00Z",
+    "id" : "0F0E0D0C-0B0A-0908-0706-050403020100",
+    "knownMCPServers" : [
+
+    ],
+    "messages" : [
+      {
+        "date" : "2026-12-02T08:00:01Z",
+        "id" : "00000000-0000-0000-0000-000000000001",
+        "role" : "user",
+        "status" : "complete",
+        "text" : "ciao\n\"virgolette\" 🙂"
+      },
+      {
+        "date" : "2026-12-02T08:00:02Z",
+        "id" : "00000000-0000-0000-0000-000000000002",
+        "role" : "tool",
+        "status" : "error",
+        "text" : "",
+        "tool" : {
+          "denial" : "denied",
+          "id" : "toolu_01",
+          "isError" : true,
+          "name" : "Bash",
+          "resultPreview" : "This command requires approval",
+          "summary" : "ls -la"
+        }
+      },
+      {
+        "date" : "2026-12-02T08:00:04Z",
+        "id" : "00000000-0000-0000-0000-000000000003",
+        "role" : "assistant",
+        "status" : "complete",
+        "text" : "Fatto.\n\n◇"
+      }
+    ],
+    "mode" : "edit",
+    "permissions" : {
+      "bash" : "rules",
+      "bashRules" : [
+        "Bash(git status:*)"
+      ],
+      "mcp" : "none",
+      "mcpRules" : [
+
+      ],
+      "projectServers" : true
+    },
+    "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "sessionStarted" : true,
+    "title" : "Leggi «README» / prova",
+    "updatedAt" : "2026-12-02T08:00:04Z",
+    "workspace" : {
+
+    }
+  },
+  "version" : 1
+}

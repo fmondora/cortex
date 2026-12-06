@@ -15,6 +15,12 @@ pub fn enabled() -> bool {
     std::env::var(ENV_SMOKE).is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0")
 }
 
+/// `CORTEX_SMOKE=riposo` (T8, anche in Release): come `CORTEX_SMOKE=1`, ma dopo il rapporto l'app
+/// resta aperta (finestra nascosta) per misurare la RAM a riposo.
+pub fn resting() -> bool {
+    std::env::var(ENV_SMOKE).is_ok_and(|v| v.trim() == "riposo")
+}
+
 /// Le prove dal vivo, solo nelle build di debug (non esistono in quelle di rilascio):
 /// `chat` (T1), `terminal` e `session` (T2), `attention` (T3), `files` (T4), `bot` (T5),
 /// `agentic` (T6), `pipeline` (T7).

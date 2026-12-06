@@ -1,0 +1,39 @@
+{
+  "conversation" : {
+    "archived" : true,
+    "createdAt" : "2026-11-01T09:00:00Z",
+    "id" : "22222222-3333-4444-5555-666666666666",
+    "knownMCPServers" : [
+
+    ],
+    "messages" : [
+      {
+        "date" : "2026-11-01T09:00:01Z",
+        "id" : "00000000-0000-0000-0000-000000000010",
+        "role" : "user",
+        "status" : "complete",
+        "text" : "prima"
+      }
+    ],
+    "mode" : "readOnly",
+    "permissions" : {
+      "bash" : "off",
+      "bashRules" : [
+
+      ],
+      "mcp" : "none",
+      "mcpRules" : [
+
+      ],
+      "projectServers" : false
+    },
+    "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "sessionStarted" : false,
+    "title" : "Vecchia",
+    "updatedAt" : "2026-11-01T09:00:01Z",
+    "workspace" : {
+
+    }
+  },
+  "version" : 1
+}

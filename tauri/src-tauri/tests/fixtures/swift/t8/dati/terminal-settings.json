@@ -1,0 +1,8 @@
+{
+  "defaultProgram" : "shell",
+  "fontName" : "Menlo",
+  "fontSize" : 14,
+  "optionAsMeta" : true,
+  "scrollback" : 20000,
+  "shellPath" : "/bin/sh"
+}

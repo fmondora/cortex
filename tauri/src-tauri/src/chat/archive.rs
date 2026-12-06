@@ -69,6 +69,65 @@ struct VersionOnly {
     version: i64,
 }
 
+/// Esito della sola decodifica di un file (verifica del passaggio, T8): niente si sposta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decoded<T> {
+    Ok(T),
+    Newer(i64),
+    Corrupt(String),
+}
+
+/// Decodifica `index.json` come `load_index`, senza toccare nulla.
+pub fn decode_index(bytes: &[u8]) -> Decoded<Vec<ChatSummary>> {
+    match serde_json::from_slice::<VersionOnly>(bytes) {
+        Err(e) => return Decoded::Corrupt(e.to_string()),
+        Ok(v) if v.version > INDEX_VERSION => return Decoded::Newer(v.version),
+        Ok(_) => {}
+    }
+    match serde_json::from_slice::<IndexFileIn>(bytes) {
+        Ok(f) => match decode_summaries(f.chats) {
+            Ok(c) => Decoded::Ok(c),
+            Err(e) => Decoded::Corrupt(e),
+        },
+        Err(e) => Decoded::Corrupt(e.to_string()),
+    }
+}
+
+/// Decodifica un file di chat come `load_chat` (id e progetto devono coincidere con il percorso),
+/// senza toccare nulla.
+/// `project_id` `None` = non controllato (chat di un bot il cui `bot.json` non si legge).
+pub fn decode_chat(bytes: &[u8], project_id: Option<&str>, chat_id: &str) -> Decoded<Conversation> {
+    match serde_json::from_slice::<VersionOnly>(bytes) {
+        Err(e) => return Decoded::Corrupt(e.to_string()),
+        Ok(v) if v.version > CHAT_VERSION => return Decoded::Newer(v.version),
+        Ok(_) => {}
+    }
+    match serde_json::from_slice::<ChatFile>(bytes) {
+        Ok(f)
+            if f.conversation.id != chat_id
+                || project_id.is_some_and(|p| f.conversation.project_id != p) =>
+        {
+            Decoded::Corrupt("id della chat o del progetto diverso dal percorso".into())
+        }
+        Ok(f) => Decoded::Ok(f.conversation),
+        Err(e) => Decoded::Corrupt(e.to_string()),
+    }
+}
+
+/// Decodifica il file unico pre-v11 `conversations/<projectID>.json` come `migrate_if_needed`
+/// (che lo migrerà alla prima apertura in scrittura), senza toccare nulla: le chat che contiene.
+pub fn decode_legacy(bytes: &[u8]) -> Decoded<Vec<Conversation>> {
+    match serde_json::from_slice::<VersionOnly>(bytes) {
+        Err(e) => return Decoded::Corrupt(e.to_string()),
+        Ok(v) if v.version > LEGACY_VERSION => return Decoded::Newer(v.version),
+        Ok(_) => {}
+    }
+    match serde_json::from_slice::<LegacyFile>(bytes) {
+        Ok(f) => Decoded::Ok(f.conversations),
+        Err(e) => Decoded::Corrupt(e.to_string()),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadFailure {
     Missing,

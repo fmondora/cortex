@@ -1,0 +1,29 @@
+[
+  {
+    "isolated": false,
+    "source": "passaggio",
+    "marker": {
+      "version": 1,
+      "enabled": true,
+      "enabledAt": "2026-12-06T10:15:00Z",
+      "backup": "/tmp/finto-home/Library/Application Support/Cortex-backup-tauri/Cortex-20261206-101500",
+      "verifiedFiles": 42
+    },
+    "backupExists": true,
+    "enableCommand": "scripts/passaggio-dati.sh --esegui --abilita"
+  },
+  {
+    "isolated": false,
+    "source": null,
+    "marker": null,
+    "backupExists": false,
+    "enableCommand": "scripts/passaggio-dati.sh --esegui --abilita"
+  },
+  {
+    "isolated": true,
+    "source": null,
+    "marker": null,
+    "backupExists": false,
+    "enableCommand": "scripts/passaggio-dati.sh --esegui --abilita"
+  }
+]

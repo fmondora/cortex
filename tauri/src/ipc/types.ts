@@ -290,6 +290,35 @@ export function isReadonlyReason(v: unknown): v is ReadonlyReason {
   }
 }
 
+/* ---------- T8: passaggio ai dati veri ---------- */
+
+export type WriteMarker = { version: number; enabled: boolean; enabledAt: string; backup: string; verifiedFiles: number }
+export type WriteSource = 'env' | 'passaggio'
+/** Stato dell'interruttore «Scrivi sui dati reali» (Impostazioni › Dati). */
+export type RealDataStatus = {
+  isolated: boolean
+  source: WriteSource | null
+  marker: WriteMarker | null
+  backupExists: boolean
+  enableCommand: string
+}
+
+export function isWriteMarker(v: unknown): v is WriteMarker {
+  return isObj(v) && keys(v, ['version', 'enabled', 'enabledAt', 'backup', 'verifiedFiles']) && isNum(v.version) && isBool(v.enabled) && isStr(v.enabledAt) && isStr(v.backup) && isNum(v.verifiedFiles)
+}
+
+export function isRealDataStatus(v: unknown): v is RealDataStatus {
+  return (
+    isObj(v) &&
+    keys(v, ['isolated', 'source', 'marker', 'backupExists', 'enableCommand']) &&
+    isBool(v.isolated) &&
+    (v.source === null || v.source === 'env' || v.source === 'passaggio') &&
+    orNull(isWriteMarker)(v.marker) &&
+    isBool(v.backupExists) &&
+    isStr(v.enableCommand)
+  )
+}
+
 export function isDataDirInfo(v: unknown): v is DataDirInfo {
   return (
     isObj(v) &&

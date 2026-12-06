@@ -52,6 +52,21 @@ fn boot_info() {
 }
 
 #[test]
+fn passaggio_ai_dati_veri() {
+    let list: Vec<cortex_tauri_lib::passaggio::RealDataStatus> =
+        round_trip("real-data-status.json");
+    assert_eq!(
+        list[0].source,
+        Some(cortex_tauri_lib::passaggio::WriteSource::Passaggio)
+    );
+    assert_eq!(
+        list[0].enable_command,
+        cortex_tauri_lib::passaggio::ENABLE_COMMAND
+    );
+    assert!(list[2].isolated && list[2].marker.is_none());
+}
+
+#[test]
 fn data_dir() {
     let d: DataDirInfo = round_trip("data-dir-other-instance.json");
     assert_eq!(d.readonly_reason.unwrap().kind(), "otherInstance");

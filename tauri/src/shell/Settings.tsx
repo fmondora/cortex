@@ -3,7 +3,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MODE_LABEL } from '../chat/ChatFooter'
-import type { AgentEntry, ChatMode, ChatSettingsView, ClaudeRenderer, CortexError, FullSettings, FullSettingsPatch, TerminalRenderer } from '../ipc/types'
+import type { AgentEntry, ChatMode, ChatSettingsView, ClaudeRenderer, CortexError, FullSettings, FullSettingsPatch, RealDataStatus, TerminalRenderer } from '../ipc/types'
+import { ConfirmButton } from './ConfirmButton'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { webglBrokenReason } from '../terminal/renderer'
@@ -293,10 +294,88 @@ function AgentsSection({ full, writable, save, reload }: { full: FullSettings | 
   )
 }
 
+/** «Scrivi sui dati reali» (T8): acceso solo dallo script del passaggio (backup verificato) o da
+ * `CORTEX_WRITE_REAL_DATA=1`; da qui si può soltanto spegnere. Sulla cartella isolata non conta. */
+function RealDataSwitch() {
+  const api = useApp((s) => s.api)
+  const d = useApp((s) => s.boot?.dataDir)
+  const [st, setSt] = useState<RealDataStatus | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!api) return
+    api.realDataStatus().then(setSt, (e) => setError(msg(e)))
+  }, [api])
+  if (!st || !d) return error ? <Note alert>{error}</Note> : null
+  const markerOn = st.marker?.enabled === true
+  const on = !st.isolated && (st.source === 'env' || (st.source === 'passaggio' && markerOn && d.writable))
+  const canTurnOff = on && st.source === 'passaggio'
+  const turnOff = async () => {
+    if (!api) return
+    setError(null)
+    try {
+      setSt(await api.disableRealDataWriting())
+      useApp.getState().setDataDir({ ...d, writable: false, readonlyReason: { kind: 'realDataProtected' } })
+    } catch (e) {
+      setError(msg(e))
+    }
+  }
+  let note: ReactNode
+  if (st.isolated) note = "Cartella isolata (CORTEX_DATA_DIR): qui si scrive sempre. L'interruttore vale solo per i dati reali."
+  else if (st.source === 'env') note = 'Accesa da CORTEX_WRITE_REAL_DATA=1, solo per questa sessione.'
+  else if (st.source === 'passaggio' && markerOn && !d.writable)
+    // Il marcatore è acceso ma adesso non si scrive (es. app Swift aperta): non è «spenta».
+    note = (
+      <>
+        Accesa dal passaggio del {st.marker?.enabledAt}, ma adesso Cortex Tauri è in sola lettura (vedi sopra): tornerà a scrivere quando lo riapri con l'app Swift chiusa. Per spegnerla del tutto: chiudi l'app Swift, riapri Cortex Tauri e usa «Spegni la scrittura», oppure lancia <span className="font-mono">scripts/passaggio-dati.sh --esegui --disabilita</span>.
+      </>
+    )
+  else if (on)
+    note = (
+      <>
+        Accesa dal passaggio del {st.marker?.enabledAt}. Backup: <span className="font-mono break-all">{st.marker?.backup}</span>
+        {!st.backupExists && ' (non lo trovo più)'}
+      </>
+    )
+  else
+    note = (
+      <>
+        Spenta: Cortex Tauri legge i tuoi dati ma non li cambia. Per accenderla chiudi l'app Swift e, dalla cartella <span className="font-mono">tauri/</span> del repo, lancia <span className="font-mono">{st.enableCommand}</span>: fa un backup completo, lo verifica e solo allora accende la scrittura. Prima, senza <span className="font-mono">--esegui</span>, vedi che cosa farebbe.
+        {st.marker && !markerOn && (
+          <>
+            {' '}
+            Ultimo backup: <span className="font-mono break-all">{st.marker.backup}</span>.
+          </>
+        )}
+      </>
+    )
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <div className={row}>
+        <span>Scrivi sui dati reali</span>
+        <input type="checkbox" role="switch" aria-label="Scrivi sui dati reali" checked={on} disabled readOnly />
+      </div>
+      <Note>{note}</Note>
+      {canTurnOff && (
+        <div className="mt-2 flex justify-end">
+          <ConfirmButton
+            label="Spegni la scrittura"
+            question="Torna in sola lettura subito?"
+            confirmLabel="Spegni"
+            onConfirm={() => void turnOff()}
+            className={button}
+            danger
+          />
+        </div>
+      )}
+      {error && <Note alert>{error}</Note>}
+    </div>
+  )
+}
+
 function DataSection({ full }: { full: FullSettings | null }) {
   const boot = useApp((s) => s.boot)
   const sessionOnly = useApp((s) => s.sessionOnly)
-  const d = full?.data ?? boot?.dataDir
+  const d = boot?.dataDir ?? full?.data
   return (
     <section aria-label="Dati" className="text-[12.5px] leading-5">
       <p>
@@ -307,6 +386,7 @@ function DataSection({ full }: { full: FullSettings | null }) {
       </p>
       {d && !d.writable && d.readonlyReason && <Note>{readonlyMessage(d.readonlyReason)}</Note>}
       {d && !d.writable && sessionOnly && <Note>Le modifiche valgono solo per questa sessione.</Note>}
+      <RealDataSwitch />
       <Note>Il tema di un progetto si sceglie dalla sua barra. ⌘B apre e chiude la seconda barra.</Note>
     </section>
   )

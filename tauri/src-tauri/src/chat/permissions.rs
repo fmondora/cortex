@@ -1112,6 +1112,41 @@ struct StoredDefaults {
     projects: BTreeMap<String, serde_json::Value>,
 }
 
+/// Esito della sola decodifica di `chat-permissions.json` (verifica del passaggio, T8), con le stesse
+/// regole di `PermissionDefaults::load`, senza toccare nulla.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DefaultsCheck {
+    /// Progetti tenuti e voci scartate (chiave non UUID, permessi non validi o troppo larghi).
+    Ok {
+        kept: usize,
+        dropped: usize,
+    },
+    Newer(i64),
+    Corrupt(String),
+}
+
+pub fn check_defaults(bytes: &[u8]) -> DefaultsCheck {
+    match serde_json::from_slice::<StoredDefaults>(bytes) {
+        Ok(s) if s.version > DEFAULTS_VERSION => DefaultsCheck::Newer(s.version),
+        Ok(s) => {
+            let kept = s
+                .projects
+                .iter()
+                .filter(|(k, v)| {
+                    super::model::is_uuid(k)
+                        && ChatPermissions::deserialize((*v).clone())
+                            .is_ok_and(|p| p.issues().is_empty())
+                })
+                .count();
+            DefaultsCheck::Ok {
+                kept,
+                dropped: s.projects.len() - kept,
+            }
+        }
+        Err(e) => DefaultsCheck::Corrupt(e.to_string()),
+    }
+}
+
 /// Predefiniti per progetto. File mancante o illeggibile = sicuri; un file illeggibile si mette da
 /// parte (`chat-permissions.corrotto-<stamp>.json`), mai sovrascritto.
 #[derive(Debug, Default, Clone)]

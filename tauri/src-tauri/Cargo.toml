@@ -32,3 +32,10 @@ tempfile = "3"
 # ottimizzato una nota da 2 MB costava decine di ms a ogni lettura e controllo (smoke di T4).
 [profile.dev.package.sha2]
 opt-level = 3
+
+# Release (T8): bundle più piccolo (target `.app` < 20 MB). Simboli tolti, LTO, un'unità di codice;
+# `opt-level` resta 3 (velocità).
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

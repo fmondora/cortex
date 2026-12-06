@@ -3,7 +3,24 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Stato: round T7**: **pipeline di cooperazione agentica** (non CI). Una pipeline è un grafo in
+**Stato: round T8**: **parità, release, passaggio ai dati veri** (preparato, **non** eseguito).
+Checklist di parità riga per riga del piano §4 in **[`PARITA.md`](PARITA.md)** (stato, test che lo
+prova o prova a mano, gap: manca solo l'elenco dei **wikilink** sotto le note; da firmare). **Andata e
+ritorno con Swift** su una cartella dati completa in `/tmp`: gli store Swift veri (`ProjectStore`,
+`ConversationArchive`, `ChatPermissionDefaults`, compilati da `src-tauri/tests/fixtures/swift/genera-t8.swift`)
+scrivono, Tauri legge senza perdite, ci lavora (migrazione pre-v11, una chat nuova con un turno del
+Claude finto, rinomine, archivio, permessi, un terminale, Sessione interrotta, impostazioni) e
+riscrive; Swift rilegge tutto e lo **riscrive identico byte per byte**. **Verifica dei dati**
+(`cortex-tauri --verifica-dati <cartella>`): legge e decodifica ogni file con i decoder dell'app, senza
+scrivere nulla. **Script del passaggio** `scripts/passaggio-dati.sh` (prova per default; con
+`--esegui` backup completo e datato con impronta SHA-256, verifica del backup, poi, con `--abilita`, il
+marcatore `tauri-scrittura.json` che accende la scrittura; `--disabilita`, `--ripristina`). In
+Impostazioni › Dati l'interruttore **«Scrivi sui dati reali»**: spento e protetto come prima; si
+accende solo dallo script, dall'app si può solo spegnere. **Build Release** firmata ad hoc: `.app` da
+10,3 MB, primo disegno ~285 ms (ma fino a 1,17 s al primo avvio dopo una build), RAM a riposo 112 MB (footprint; misure sotto). Nessuna installazione
+fatta: i passi da approvare sono in «Passaggio ai dati veri».
+
+T7: **pipeline di cooperazione agentica** (non CI). Una pipeline è un grafo in
 `.cortex/pipelines/<id>/pipeline.json`: passi di agenti (definizioni della cartella) o di bot, frecce di
 **consegna** e di **sfida**, **cancelli** HITL (decidi tu), HOTL (guardi e puoi fermare; al timeout
 passa) e COMMAND (un comando nel repo: passa se esce 0), con controllo IN (blocca chi viene dopo) o ON
@@ -101,6 +118,10 @@ CORTEX_DATA_DIR=/tmp/cortex-tauri-t3 scripts/smoke-t3.sh   # campanella → Atte
 scripts/smoke-t4.sh                          # scheda File: 2.000 note, primo fotogramma, tasti, osservatore (solo /tmp)
 scripts/smoke-t5.sh                          # bot da template, abilitato, giro col Claude finto che chiama cortex_* (solo /tmp)
 scripts/smoke-t6.sh                          # mappa agentica: conteggi, Usato da, conflitto, vuoto, 5.000 file (solo /tmp)
+scripts/smoke-t7.sh                          # pipeline: Fonderia fino al primo cancello, «Leggi con l'AI» (solo /tmp)
+scripts/smoke-t8.sh                          # passaggio su un HOME finto + andata e ritorno con Swift (solo /tmp)
+npm run tauri build                          # Release: src-tauri/target/release/bundle/macos/Cortex Tauri.app (firma ad hoc)
+scripts/misure-t8.sh                         # dimensione, avvio e RAM a riposo del binario Release (solo /tmp)
 ```
 
 `npm test` esegue i bench (streaming T1, CodeMirror T4) a parte, dopo gli altri test e uno alla volta:
@@ -281,15 +302,80 @@ compare tra le Sessioni (pronta da rivedere o interrotta). Notaio: **Verifica**;
 alterata». **Leggi con l'AI** (dalla mappa o dalla pagina) → inventario, proposta da
 `FAKE_CLAUDE_PROPOSAL`, Modifica (togli un passo: rivalida), Scarta, Accetta.
 
+## Passaggio ai dati veri (T8: da approvare, non eseguito)
+
+Niente di questo è stato fatto sui dati veri: la cartella `~/Library/Application Support/Cortex` non
+è stata letta né toccata, l'app Swift non è stata toccata, nulla è installato. Sono i passi da
+approvare e lanciare **a mano**, nell'ordine, dalla cartella `tauri/` del repo (branch `tauri`).
+
+0. **Prima**, prove a mano di `PARITA.md` (con dati in `/tmp`) e firma della checklist.
+1. Build Release: `npm ci && npm run tauri build`. Il bundle è
+   `src-tauri/target/release/bundle/macos/Cortex Tauri.app` (firma ad hoc, nessuna notarizzazione).
+2. **Chiudi l'app Cortex (Swift)** (⌘Q) e ogni Cortex Tauri aperto.
+3. Prova, senza scrivere nulla: `scripts/passaggio-dati.sh`
+   Controlla che Swift e Tauri siano chiusi (solo `ps`), legge e decodifica **ogni** file della cartella
+   reale con i decoder di Tauri (sola lettura) e dice che cosa farebbe. Guarda gli errori: un file
+   `corrupt` l'app lo metterebbe da parte con un backup accanto, uno `newer` lo lascerebbe stare;
+   `legacy` (chat pre-v11) si migra da solo alla prima apertura, con backup.
+4. Backup e verifica, senza ancora accendere la scrittura: `scripts/passaggio-dati.sh --esegui`
+   Copia la cartella con `ditto` in `~/Library/Application Support/Cortex-backup-tauri/Cortex-<data>`,
+   controlla che backup e dati abbiano la stessa impronta SHA-256 (prima e dopo la copia: se qualcuno li
+   ha cambiati intanto si ferma), salva l'impronta in `Cortex-<data>.sha256` e il rapporto della
+   verifica in `Cortex-<data>.verifica.json`. Se vuoi una seconda copia altrove, `--backup-in <cartella>`.
+5. Accendi la scrittura per Cortex Tauri: `scripts/passaggio-dati.sh --esegui --abilita`
+   Rifà il backup (uno nuovo, datato) e la verifica; se la verifica trova errori **non** accende nulla
+   (uscita 3; `--accetta-avvisi` per accenderla lo stesso dopo aver letto il rapporto). Poi scrive
+   `tauri-scrittura.json` nella cartella dati (Swift lo ignora). Da lì Cortex Tauri, al prossimo avvio,
+   scrive sui dati veri: sempre **mai con l'app Swift aperta** (ricontrollata prima di ogni scrittura),
+   mai con un'altra istanza.
+6. (Facoltativo, separato) installazione affiancata: copiare il bundle in `~/Applications/Cortex
+   Tauri.app` (`ditto "src-tauri/target/release/bundle/macos/Cortex Tauri.app" ~/Applications/"Cortex
+   Tauri.app"`). L'app Swift resta dov'è. Al primo avvio macOS può chiedere l'ok in Privacy e sicurezza
+   (firma ad hoc).
+7. Le due app **non** vanno tenute aperte insieme: si usa l'una o l'altra (Tauri si mette da sola in sola
+   lettura se vede Swift aperta).
+
+Tornare indietro:
+
+- spegnere la scrittura: Impostazioni › Dati › **Spegni la scrittura** (sola lettura subito), oppure
+  `scripts/passaggio-dati.sh --esegui --disabilita` con l'app chiusa;
+- rimettere i dati com'erano al backup: `scripts/passaggio-dati.sh --esegui --ripristina
+  ~/Library/Application\ Support/Cortex-backup-tauri/Cortex-<data>` (prima senza `--esegui` per la
+  prova). Controlla l'impronta del backup, sposta i dati di adesso in `Cortex.prima-del-ripristino-<data>`
+  (mai cancellati), copia il backup e ricontrolla l'impronta. Il backup non ha il marcatore: Tauri torna
+  in sola lettura.
+
+Lo script, in breve: prova per default (scrive solo con `--esegui`); uscita 0 fatto, 1 condizioni non
+rispettate (Swift o Tauri aperti, cartella mancante), 2 uso sbagliato, 3 verifica con errori (scrittura
+non accesa), 4 backup che non coincide. Il binario per la verifica è quello del bundle Release (o
+`--bin`). Il marcatore vale solo se il backup che indica esiste ancora, fuori dalla cartella dati. Per
+le prove, `PASSAGGIO_SOLO_TMP=1` rifiuta ogni cartella fuori da `/tmp` e `PASSAGGIO_PS_FILE` sostituisce
+`ps` (così `smoke-t8.sh` simula l'app Swift aperta senza toccarla).
+
+Provarlo a mano, sempre in `/tmp` (dopo `scripts/smoke-t8.sh` c'è un HOME finto con i dati di Swift):
+
+```sh
+export PASSAGGIO_SOLO_TMP=1 PASSAGGIO_PS_FILE=/dev/null   # /dev/null = nessuna app aperta
+H=/tmp/cortex-tauri-t8-home
+scripts/passaggio-dati.sh --dati "$H/Library/Application Support/Cortex" --backup-in /tmp/cortex-tauri-t8-backup
+scripts/passaggio-dati.sh --dati "$H/Library/Application Support/Cortex" --backup-in /tmp/cortex-tauri-t8-backup --esegui --abilita --accetta-avvisi
+HOME=$H CORTEX_AGENTS_PATH=/usr/bin:/bin src-tauri/target/debug/cortex-tauri   # senza CORTEX_DATA_DIR: «reale» del HOME finto, in scrittura
+```
+
+Impostazioni › Dati mostra «Scrivi sui dati reali» acceso, con il backup; **Spegni la scrittura** →
+banner di sola lettura.
+
 ## Dati
 
 - Cartella: `CORTEX_DATA_DIR` (con `~` espanso, percorso normalizzato; se manca si crea), altrimenti
   `$HOME/Library/Application Support/Cortex` (letto da `$HOME`, mai `appDataDir()`). Una
   `CORTEX_DATA_DIR` che punta alla cartella reale o dentro di essa (anche via symlink, e anche quella
   della home di sistema quando `$HOME` è finto) **non** conta come isolata: resta protetta.
-- **La cartella reale è protetta fino a T8**: senza `CORTEX_DATA_DIR` l'app è in sola lettura (banner),
-  non crea né modifica alcun file. Si scrive solo con `CORTEX_DATA_DIR` o con
-  `CORTEX_WRITE_REAL_DATA=1`, e mai se l'app Swift è aperta (`ps`, sola osservazione) o se un'altra
+- **La cartella reale è protetta**: senza `CORTEX_DATA_DIR` l'app è in sola lettura (banner),
+  non crea né modifica alcun file. Si scrive solo con `CORTEX_DATA_DIR`, con
+  `CORTEX_WRITE_REAL_DATA=1` o (T8) con il marcatore `tauri-scrittura.json` del passaggio
+  (`{ backup, enabled, enabledAt, verifiedFiles, version: 1 }`, valido solo con `enabled` e un backup
+  che esiste fuori dalla cartella), e mai se l'app Swift è aperta (`ps`, sola osservazione) o se un'altra
   istanza viva tiene `.instance.lock`. Con `CORTEX_WRITE_REAL_DATA=1` la cartella reale **non** si crea
   se manca (la crea l'app Swift): in quel caso sola lettura con motivo `notWritable`.
 - `.instance.lock`: `{ "app": "tauri", "pid", "startedAt" }`, solo se scrivibile. L'istanza Tauri
@@ -474,6 +560,11 @@ progetti). Evento `pipelines-changed { projectId, pipelineId, runId }` a ogni ca
 voce di «In esecuzione» `kind: "pipeline"`, `sourceId` = id del giro. Campioni generati dai tipi Rust:
 `pipelines-list.json`, `pipeline-view.json`, `run-view.json` (catena del notaio vera, ricontrollata nei
 test), `notary-check.json`, `proposal.json`, `infer-progress.json`, `save-outcomes.json`.
+
+T8: `real_data_status() -> RealDataStatus { isolated, source: env | passaggio | null, marker, backupExists,
+enableCommand }` e `disable_real_data_writing() -> RealDataStatus` (`notAvailable` sulla cartella isolata,
+con `CORTEX_WRITE_REAL_DATA=1` o se è già spenta; dopo, `readonly-changed`). Campione
+`real-data-status.json`.
 
 ## Pipeline (T7)
 
@@ -928,6 +1019,29 @@ lettura nel progetto), entrambi `--tools Read,Glob,Grep`, Bash vietato; catena r
 deploy mai eseguito; consegna del piano; giro non più `running` dopo l'uscita; pipeline accettata con
 id dell'agente normalizzato, `spec.md` e `questions.md`; repo principale pulito; niente `~/.claude`.
 
+`scripts/smoke-t8.sh` (T8, solo `/tmp`): la «cartella reale» è quella di un HOME finto
+(`/tmp/cortex-tauri-t8-home/Library/Application Support/Cortex`), riempita con i dati scritti dagli
+store Swift (fixture `tests/fixtures/swift/t8/dati`) più una chat rotta; l'app Swift «aperta» è
+un'uscita di `ps` finta (`PASSAGGIO_PS_FILE`), l'istanza viva sul lock è un nostro `sleep`. Controlla:
+la prova non cambia nulla e non fa backup; con Swift «aperta» o un'istanza viva rifiuta (uscita 1)
+senza scrivere; `--esegui --abilita` con la chat rotta fa un backup identico ma non accende (uscita 3);
+l'app di debug senza `CORTEX_DATA_DIR` resta `realDataProtected` e non tocca nulla; con
+`--accetta-avvisi` il marcatore si accende e l'app parte `writable:true` (o `swiftAppRunning` se l'app
+Swift vera è aperta sul Mac: guardata con `ps`, mai toccata) e toglie il lock all'uscita;
+`--abilita` rilanciato a scrittura già accesa con un file rotto esce 3 e dice che la scrittura **resta
+accesa**; `--disabilita` → di nuovo protetta; `--ripristina` in prova non cambia nulla, vero rimette i
+dati del primo backup (impronta identica, marcatore sparito, i dati di prima messi da parte); un backup
+alterato si rifiuta (uscita 4); un ripristino che fallisce a metà (un `ditto` finto in `/tmp` che copia e
+poi esce 1) da un backup col marcatore acceso lascia il marcatore **spento** e l'app in sola lettura.
+Ogni avvio dell'app deve dare `"smoke":"ok"` (primo disegno), non solo i campi giusti. Infine, se c'è `swiftc`, l'andata e ritorno: compila `genera-t8.swift` con i
+sorgenti dell'app in `/tmp/cortex-t8-swift`, controlla che le fixture del repo siano quelle che Swift
+scrive oggi, `cargo test --test t8_andata_ritorno` con `CORTEX_T8_SWIFT_DIR`/`CORTEX_T8_TAURI_DIR`,
+`genera-t8 leggi` sui file di Tauri (0 problemi = ogni file letto dagli store Swift e riscritto identico)
+e confronta i due riassunti.
+
+`CORTEX_SMOKE=riposo` (T8, anche in Release): come `CORTEX_SMOKE=1`, ma dopo il rapporto l'app resta
+aperta (finestra nascosta) per misurare la RAM; `scripts/misure-t8.sh` la chiude.
+
 ## Dipendenze oltre lo stack fisso
 
 | Pacchetto | Versione | Perché |
@@ -1003,7 +1117,54 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   `BotRunner`); vitest: 170 (14 sulle pipeline). I 29 test delle pipeline girano in ~2,1 s.
   Smoke T7 ~3,5 s (avvio, worktree, turni).
 
+- **T8**: nessuna dipendenza nuova. In `Cargo.toml` il profilo Release ha `strip`, `lto` e
+  `codegen-units = 1` (senza: `.app` da 18,4 MB). `cargo test`: 351 test (10 sul passaggio, 1 di andata e
+  ritorno con Swift, 1 campione IPC); vitest: 177 (6 sull'interruttore, 1 sul campione).
+  **Misure sul binario Release** (`scripts/misure-t8.sh`, M-series, macOS 27, `CORTEX_DATA_DIR` e HOME
+  in `/tmp`, un progetto, finestra nascosta):
+  - `.app`: **10,3 MB** (eseguibile 10,25 MB, firma ad hoc) — target < 20 MB.
+  - Avvio fino al primo disegno con l'albero dei progetti nel DOM (dall'`exec` alla riga del rapporto):
+    **~285 ms** dal secondo avvio in poi (mediana di 6: 282–292 ms in quattro serie, giri da 274 a
+    299 ms). Il **primo avvio subito dopo una build** è più lento: 682–743 ms in tre build, **1.169 ms**
+    nell'ultima (**sopra** il target). Ipotesi, non verificata: è il primo controllo di macOS sul binario
+    appena firmato, più le cache del disco vuote; capita una volta per binario, quindi anche al primo
+    avvio dopo un'installazione. Non è un vero avvio «a freddo» misurato (senza `sudo purge` le cache
+    restano calde) e la finestra è nascosta: il disegno visibile aggiunge la composizione. Target < 1 s:
+    rispettato a regime, non garantito al primo avvio di un binario nuovo.
+  - RAM a riposo dopo 5 s: **110–112 MB di footprint** (la colonna «Memoria» di Monitoraggio Attività:
+    processo 29 MB + WebContent 56 + GPU 22 + Networking 5); **183–190 MB sommando gli RSS** (che contano
+    più volte le librerie condivise). I processi WebKit sono quelli nati insieme all'app (stima: un
+    Safari che apre una pagina nello stesso secondo finirebbe nel conto). Finestra nascosta: con la
+    finestra visibile il GPU e il WebContent crescono (non misurato). Target < 200 MB.
+  - Streaming (bench vitest, jsdom): 20 KB in 400 delta, **media 0,31–0,34 ms, massimo 1,5–1,6 ms** per
+    delta (target < 8 ms a fotogramma); 206 analisi per 206 blocchi. I 60 fps nel WebView vero non sono misurati: è un'inferenza dal lavoro per delta, ben sotto i 16 ms di un fotogramma.
+  - Nota da 2 MB: primo fotogramma **49–52 ms** nel WebView (`smoke-t4.sh`, binario **di debug**: lo smoke
+    dei file non c'è in Release), bench vitest stato 2,3–2,5 ms e montaggio 7–9 ms; tasti mediana
+    0,35 ms. Target < 100 ms. In Release non misurato: **stima** uguale o migliore.
+
 ## Noti
+
+- **T8, verifica e Swift**: la verifica legge ogni file ma decodifica solo quelli che Cortex conosce;
+  gli altri (note dei bot, log) sono «letti». Un indice delle chat illeggibile è un avviso (l'app lo
+  ricostruisce), non un errore. Il lock di istanza trovato nella cartella è un avviso. `genera-t8.swift`
+  usa gli store veri dove si compilano da soli (`ProjectStore`, `ConversationArchive`,
+  `ChatPermissionDefaults`); `SessionStore`, `TerminalStore` (AppKit) e `AgentStore` si portano dietro
+  mezza app, quindi per Sessioni, terminali e agenti usa gli `StoredFile` ricopiati con gli stessi campi
+  ed encoder (come `genera-t2.swift`).
+- **T8, il passaggio non sa di un Cortex Tauri aperto in sola lettura** sulla cartella reale (non tiene
+  il lock): accendere la scrittura con l'app aperta vale dal prossimo avvio. Un Cortex Tauri
+  *installato* aperto si vede da `ps` e ferma lo script; uno lanciato da `target/` no.
+- **T8, il marcatore è nella cartella dati** e quindi finisce nei backup fatti dopo; il backup del
+  passaggio è fatto prima di scriverlo, così `--ripristina` riporta anche la protezione.
+- **T8, `cargo test` e il binario di debug**: `cargo test` ricompila anche `target/debug/cortex-tauri`,
+  ma senza `tauri/custom-protocol`: quel binario cerca il server di Vite e gli smoke vanno in timeout.
+  Dopo `cargo test` serve di nuovo `npm run tauri build -- --debug --no-bundle`; `smoke-t8.sh` lancia il
+  suo `cargo test` con `--features tauri/custom-protocol` per non rovinarlo.
+- **T8, verifica come l'app**: `chat-permissions.json` si decodifica con la stessa struttura di
+  `PermissionDefaults::load` (struttura sbagliata = `corrupt`, voci scartate = avviso); le chat dei bot
+  si confrontano con l'`id` del loro `bot.json`.
+- **T8, `kill` nel passaggio**: lo script non manda segnali a nessuno; l'istanza sul lock si guarda con
+  `ps -p`. `misure-t8.sh` chiude (SIGTERM) solo l'app che ha avviato lui.
 
 - **T7, argomenti di Claude Code da verificare col CLI vero**: `--tools` (strumenti disponibili) insieme
   a `--allowedTools`/`--disallowedTools` e `--append-system-prompt` sono quelli che conosco; le regole
@@ -1112,6 +1273,24 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
   carico, `coda_per_progetto_e_un_turno_per_bot`).
+
+## Scostamenti dalla spec T8
+
+- **Installazione non fatta** e **dati veri non toccati** (decisione di Francesco per questo round): la
+  spec chiede l'installazione in `~/Applications` «con l'ok di Francesco»; qui ci sono solo i passi da
+  approvare (sopra, «Passaggio ai dati veri»). Per lo stesso motivo la checklist non è «firmata»: è
+  pronta per la firma, con le prove a mano elencate in fondo a `PARITA.md`.
+- **Parità non chiusa del tutto**: mancano i wikilink sotto le note (Swift li elenca e li apre); i
+  server MCP stanno nella mappa Agenti invece che nell'elenco della Knowledge. Detto in `PARITA.md`.
+- L'interruttore «Scrivi sui dati reali» **non si accende dall'app**: solo dallo script (che rifà il
+  backup e la verifica ogni volta). Dall'app si spegne (sola lettura subito, lock rilasciato). Comandi
+  IPC `real_data_status` e `disable_real_data_writing`; campione `ipc-samples/real-data-status.json`.
+- Comando in più nel binario: `--verifica-dati <cartella>` (rapporto JSON, uscita 0/1/2), usato dallo
+  script con il binario del bundle; modalità `CORTEX_SMOKE=riposo` per la RAM.
+- Avvio misurato a finestra nascosta e fino al primo disegno nel DOM (non «dal click»): un clic vero
+  sul Finder aprirebbe una finestra sullo schermo di Francesco.
+- Avvio a freddo: < 1 s a regime (~285 ms), ma il primo avvio di un binario appena costruito è arrivato
+  una volta a 1,17 s (vedi le misure). Da riprovare dopo l'installazione, al primo avvio vero.
 
 ## Scostamenti dalla spec T7
 

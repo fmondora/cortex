@@ -1,0 +1,57 @@
+{
+  "sessions" : [
+    {
+      "baseBranch" : "main",
+      "branch" : "cortex\/solo-worktree",
+      "createdAt" : "2026-12-02T08:00:00Z",
+      "id" : "20000000-0000-0000-0000-000000000001",
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "repositoryPath" : "\/tmp\/cortex-t8-progetti\/alfa",
+      "slug" : "solo-worktree",
+      "status" : "waiting",
+      "title" : "Solo worktree",
+      "worktreePath" : "\/tmp\/cortex-t8-progetti\/.cortex-worktrees\/alfa\/solo-worktree"
+    },
+    {
+      "agent" : {
+        "logPath" : "\/tmp\/cortex-t8-swift\/dati\/logs\/20000000-0000-0000-0000-000000000002.log",
+        "prompt" : "scrivi pagina.md",
+        "provider" : "custom",
+        "providerName" : "Agente finto",
+        "startedAt" : "2026-12-02T09:00:00Z",
+        "turns" : [
+          {
+            "isFollowUp" : false,
+            "prompt" : "scrivi pagina.md",
+            "startedAt" : "2026-12-02T09:00:00Z"
+          }
+        ]
+      },
+      "baseBranch" : "main",
+      "branch" : "cortex\/con-agente",
+      "createdAt" : "2026-12-02T09:00:00Z",
+      "id" : "20000000-0000-0000-0000-000000000002",
+      "projectID" : "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "repositoryPath" : "\/tmp\/cortex-t8-progetti\/alfa",
+      "slug" : "con-agente",
+      "status" : "running",
+      "title" : "Con agente",
+      "worktreePath" : "\/tmp\/cortex-t8-progetti\/.cortex-worktrees\/alfa\/con-agente"
+    },
+    {
+      "baseBranch" : "main",
+      "branch" : "cortex\/unita",
+      "completedAt" : "2026-12-02T10:20:00Z",
+      "createdAt" : "2026-12-02T10:00:00Z",
+      "id" : "20000000-0000-0000-0000-000000000003",
+      "mergeCommit" : "0123456789abcdef0123456789abcdef01234567",
+      "projectID" : "9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D",
+      "repositoryPath" : "\/tmp\/cortex-t8-progetti\/beta",
+      "slug" : "unita",
+      "status" : "completed",
+      "title" : "Unita",
+      "worktreePath" : "\/tmp\/cortex-t8-progetti\/.cortex-worktrees\/beta\/unita"
+    }
+  ],
+  "version" : 2
+}

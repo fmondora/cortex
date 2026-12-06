@@ -1,7 +1,7 @@
 // Dati finti solo per i test: nessun dato finto vive nel codice dell'app.
 import { vi } from 'vitest'
 import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
-import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue } from '../ipc/types'
+import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
 import { useBots } from '../state/bots'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
@@ -355,9 +355,19 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     if (!v) throw { kind: 'notFound', message: 'Pipeline non trovata.' }
     return v
   }
+  /** T8: «Scrivi sui dati reali» (i test lo cambiano da `realData.status`). */
+  const realData: { status: RealDataStatus } = {
+    status: { isolated: boot.dataDir.isolated, source: null, marker: null, backupExists: false, enableCommand: 'scripts/passaggio-dati.sh --esegui --abilita' },
+  }
   let n = 0
   const api = {
     bootInfo: vi.fn(async () => boot),
+    realDataStatus: vi.fn(async () => structuredClone(realData.status)),
+    disableRealDataWriting: vi.fn(async () => {
+      if (realData.status.source !== 'passaggio') throw { kind: 'notAvailable', message: 'La scrittura sui dati reali è già spenta.' }
+      realData.status = { ...realData.status, marker: realData.status.marker && { ...realData.status.marker, enabled: false } }
+      return structuredClone(realData.status)
+    }),
     listProjects: vi.fn(async () => boot.projects),
     setSettings: vi.fn(async (patch) => ({ ...boot.settings, ...patch })),
     smokeReport: vi.fn(async () => undefined),
@@ -746,7 +756,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokePipelineReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

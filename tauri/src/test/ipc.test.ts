@@ -34,6 +34,7 @@ import {
   isConversation,
   isCortexError,
   isDataDirInfo,
+  isRealDataStatus,
   isProjectsLoad,
   isSessionDiff,
   isSessionLogEvent,
@@ -60,6 +61,10 @@ describe('esempi IPC condivisi con Rust', () => {
     expect(isDataDirInfo(sample('data-dir-other-instance.json'))).toBe(true)
     expect(isDataDirInfo(sample('data-dir-protected.json'))).toBe(true)
     expect(isDataDirInfo({ ...sample('data-dir-protected.json'), readonlyReason: { kind: 'boh' } })).toBe(false)
+  })
+  it('RealDataStatus (T8)', () => {
+    const list = sample('real-data-status.json') as unknown[]
+    expect(list.every(isRealDataStatus)).toBe(true)
   })
   it('ProjectsLoad', () => {
     expect(isProjectsLoad(sample('projects-warning.json'))).toBe(true)

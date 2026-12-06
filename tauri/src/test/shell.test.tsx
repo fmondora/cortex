@@ -84,7 +84,7 @@ describe('⌘B', () => {
 
 describe('banner di sola lettura', () => {
   const cases: [ReadonlyReason, RegExp][] = [
-    [{ kind: 'realDataProtected' }, /Dati reali protetti: questa è un'anteprima di Cortex Tauri\. Per provare usa CORTEX_DATA_DIR\./],
+    [{ kind: 'realDataProtected' }, /Dati reali protetti: Cortex Tauri li legge ma non li cambia finché non fai il passaggio \(Impostazioni › Dati\)\. Per provare usa CORTEX_DATA_DIR\./],
     [{ kind: 'swiftAppRunning' }, /Cortex \(Swift\) è aperto: sola lettura\./],
     [{ kind: 'otherInstance', app: 'tauri', pid: 4242 }, /Un'altra istanza di Cortex Tauri .*pid 4242.*sola lettura/],
     [{ kind: 'otherInstance', app: 'swift', pid: 77 }, /Cortex \(Swift\) .*pid 77/],

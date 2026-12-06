@@ -2,8 +2,9 @@
 //!
 //! Percorso: `CORTEX_DATA_DIR` (con `~` espanso, normalizzato) oppure
 //! `$HOME/Library/Application Support/Cortex`, letto da `$HOME` così i test possono reindirizzarlo.
-//! Fino a T8 la cartella reale è protetta: senza `CORTEX_DATA_DIR` si apre in sola lettura, salvo
-//! `CORTEX_WRITE_REAL_DATA=1`, e comunque mai se l'app Swift è aperta o un'altra istanza tiene il lock.
+//! La cartella reale è protetta: senza `CORTEX_DATA_DIR` si apre in sola lettura, salvo
+//! `CORTEX_WRITE_REAL_DATA=1` o il marcatore del passaggio (T8, `passaggio.rs`, dopo un backup
+//! verificato), e comunque mai se l'app Swift è aperta o un'altra istanza tiene il lock.
 
 use crate::instance::{AcquireError, InstanceLock};
 use serde::{Deserialize, Serialize};
@@ -234,6 +235,25 @@ pub fn resolve_path(env: &EnvSnapshot) -> Option<(PathBuf, bool)> {
     Some((real_dir(home), false))
 }
 
+/// Chi accende la scrittura sulla cartella reale: `CORTEX_WRITE_REAL_DATA=1` o il marcatore del
+/// passaggio (T8, `passaggio.rs`). Sulla cartella isolata nessuno (si scrive sempre).
+pub fn write_source(
+    env: &EnvSnapshot,
+    path: &Path,
+    isolated: bool,
+) -> Option<crate::passaggio::WriteSource> {
+    use crate::passaggio::{marker_allows, WriteSource};
+    if isolated {
+        None
+    } else if env.write_real {
+        Some(WriteSource::Env)
+    } else if marker_allows(path) {
+        Some(WriteSource::Passaggio)
+    } else {
+        None
+    }
+}
+
 /// Apre la cartella dati: decide se è scrivibile e, se sì, prende il lock di istanza.
 pub fn open(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> (DataDirInfo, Option<InstanceLock>) {
     let Some((path, isolated)) = resolve_path(env) else {
@@ -262,7 +282,7 @@ pub fn open(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> (DataDirInfo, Option
             return readonly(ReadonlyReason::NotWritable);
         }
     } else {
-        if !env.write_real {
+        if write_source(env, &path, isolated).is_none() {
             return readonly(ReadonlyReason::RealDataProtected);
         }
         if probe.swift_app_running() {

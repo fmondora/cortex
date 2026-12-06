@@ -11,5 +11,13 @@ fn main() {
     {
         std::process::exit(cortex_tauri_lib::bots::mcp::relay_main(&args));
     }
+    // `--verifica-dati <cartella>` (T8, passaggio ai dati veri): legge e decodifica ogni file, non
+    // scrive nulla, stampa un rapporto JSON. Niente finestra, niente lock.
+    if args
+        .iter()
+        .any(|a| a == cortex_tauri_lib::verify::VERIFY_FLAG)
+    {
+        std::process::exit(cortex_tauri_lib::verify::cli_main(&args));
+    }
     cortex_tauri_lib::run()
 }

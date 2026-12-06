@@ -23,7 +23,7 @@ pub struct WriteGate {
 pub fn readonly_message(reason: Option<&ReadonlyReason>) -> String {
     match reason {
         Some(ReadonlyReason::RealDataProtected) => {
-            "Sola lettura: i dati reali sono protetti fino a T8.".into()
+            "Sola lettura: i dati reali sono protetti finché non fai il passaggio (Impostazioni › Dati).".into()
         }
         Some(ReadonlyReason::OtherInstance { app, pid }) => {
             format!(
@@ -67,6 +67,25 @@ impl WriteGate {
 
     pub fn writable(&self) -> bool {
         self.info().writable
+    }
+
+    /// Passa in sola lettura per il resto della sessione (es. «Scrivi sui dati reali» spento) e lo
+    /// dice a chi ascolta.
+    pub fn set_readonly(&self, reason: ReadonlyReason) {
+        let changed = {
+            let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
+            if !info.writable && info.readonly_reason.as_ref() == Some(&reason) {
+                return;
+            }
+            info.writable = false;
+            info.readonly_reason = Some(reason);
+            info.clone()
+        };
+        if let Ok(g) = self.on_change.lock() {
+            if let Some(f) = g.as_ref() {
+                f(&changed);
+            }
+        }
     }
 
     /// `Ok` se adesso si può scrivere. Da chiamare subito prima di ogni scrittura.

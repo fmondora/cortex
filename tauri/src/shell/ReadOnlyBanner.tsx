@@ -7,7 +7,7 @@ import { useApp } from '../state/store'
 export function readonlyMessage(reason: ReadonlyReason | null): string {
   switch (reason?.kind) {
     case 'realDataProtected':
-      return "Dati reali protetti: questa è un'anteprima di Cortex Tauri. Per provare usa CORTEX_DATA_DIR."
+      return "Dati reali protetti: Cortex Tauri li legge ma non li cambia finché non fai il passaggio (Impostazioni › Dati). Per provare usa CORTEX_DATA_DIR."
     case 'swiftAppRunning':
       return 'Cortex (Swift) è aperto: sola lettura.'
     case 'otherInstance':

@@ -4,6 +4,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
+  type RealDataStatus,
   isBootInfo,
   isCortexError,
   type AgentInfo,
@@ -116,6 +117,10 @@ export type AppEvents = {
 
 export type IpcClient = {
   bootInfo(): Promise<BootInfo>
+  /** T8: lo stato di «Scrivi sui dati reali». */
+  realDataStatus(): Promise<RealDataStatus>
+  /** T8: spegne la scrittura sui dati reali (si riaccende solo con lo script del passaggio). */
+  disableRealDataWriting(): Promise<RealDataStatus>
   listProjects(): Promise<ProjectsLoad>
   setSettings(patch: AppSettingsPatch): Promise<AppSettings>
   smokeReport(report: SmokeReport): Promise<void>
@@ -315,6 +320,8 @@ export const tauriClient: IpcClient = {
     if (!isBootInfo(b)) throw { kind: 'invalidData', message: 'Risposta di avvio inattesa dal processo Rust.' } satisfies CortexError
     return b
   },
+  realDataStatus: () => call<RealDataStatus>('real_data_status'),
+  disableRealDataWriting: () => call<RealDataStatus>('disable_real_data_writing'),
   listProjects: () => call<ProjectsLoad>('list_projects'),
   setSettings: (patch) => call<AppSettings>('set_settings', { patch }),
   smokeReport: (report) => call<void>('smoke_report', { report }),

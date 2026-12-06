@@ -1741,6 +1741,12 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   per qualche minuto un primo fotogramma a 2 MB di 105–135 ms (soglia 100). Il binario di prima di
   T10a, alternato a quello nuovo, dà gli stessi valori (53–76 ms), quindi non è una regressione: la
   soglia resta com'è e il fenomeno è transitorio, con causa non accertata.
+- **Sfida e chi viene dopo** (correzioni dopo T11). In `eng → sec → ops` con `sec` che sfida `eng`,
+  `ops` partiva appena `sec` consegnava, insieme alla correzione di `eng`: l'ordine dei turni dipendeva
+  dallo scheduler e `sfida_fa_correggere_una_volta` (`tests/pipeline.rs`) cadeva circa 1 volta su 12
+  con la macchina carica. Ora un passo non parte finché un passo a monte (lungo i passaggi) ha una
+  correzione in sospeso (`upstream_correcting` in `pipeline/run.rs`), come dice il modello: chi parte
+  dopo riceve la correzione. Con la correzione 0 su 25 nelle stesse condizioni; test invariato.
 - **T8, verifica e Swift**: la verifica legge ogni file ma decodifica solo quelli che Cortex conosce;
   gli altri (note dei bot, log) sono «letti». Un indice delle chat illeggibile è un avviso (l'app lo
   ricostruisce), non un errore. Il lock di istanza trovato nella cartella è un avviso. `genera-t8.swift`

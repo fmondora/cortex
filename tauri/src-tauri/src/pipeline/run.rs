@@ -827,6 +827,26 @@ impl Engine {
         }
     }
 
+    /// Un passo a monte (lungo i passaggi) sta rifacendo il lavoro dopo una sfida: chi viene dopo
+    /// aspetta la correzione, anche se il suo predecessore diretto ha già consegnato.
+    fn upstream_correcting(l: &Live, id: &str) -> bool {
+        if l.corrections.is_empty() {
+            return false;
+        }
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut todo: Vec<&str> = l.pipeline.preds(id);
+        while let Some(p) = todo.pop() {
+            if !seen.insert(p) {
+                continue;
+            }
+            if l.corrections.contains_key(p) {
+                return true;
+            }
+            todo.extend(l.pipeline.preds(p));
+        }
+        false
+    }
+
     /// Fa partire tutto ciò che può partire, poi guarda se il giro è finito.
     fn advance(&self, arc: &Arc<Mutex<Live>>, l: &mut Live) {
         if l.record.status != RunStatus::Running {
@@ -843,7 +863,8 @@ impl Engine {
                 if st != NodeState::Pending && st != NodeState::Blocked {
                     continue;
                 }
-                let preds_ok = l.pipeline.preds(&id).iter().all(|p| Self::satisfied(l, p));
+                let preds_ok = l.pipeline.preds(&id).iter().all(|p| Self::satisfied(l, p))
+                    && !Self::upstream_correcting(l, &id);
                 if !preds_ok {
                     if st == NodeState::Blocked {
                         self.set(l, &id, |n| {

@@ -77,7 +77,10 @@ done
 [[ -n $paths ]] || { echo "  FAILED: no saved workspace"; fail=1 }
 [[ -e $D/.instance.lock ]] && { echo "  FAILED: .instance.lock not removed"; fail=1 }
 
-tests=$(cd src-tauri && cargo test --quiet --test sessions_git --test t10a_chat_terminale --test bots t14_ 2>&1)
+# `cargo test` also rebuilds target/debug/cortex-tauri: with `tauri/custom-protocol`, as
+# `npm run tauri build -- --debug` does (and smoke-t8 does), so the binary keeps drawing on its own.
+# Without it the binary looks for the Vite dev server and every later smoke times out.
+tests=$(cd src-tauri && cargo test --quiet --features tauri/custom-protocol --test sessions_git --test t10a_chat_terminale --test bots t14_ 2>&1)
 passed=$(print -r -- "$tests" | grep -o '[0-9]* passed' | awk '{s+=$1} END {print s+0}')
 echo "review: T14 regression tests passed: $passed"
 print -r -- "$tests" | grep -q 'FAILED\|error' && { echo "  FAILED:"; print -r -- "$tests" | tail -20; fail=1 }

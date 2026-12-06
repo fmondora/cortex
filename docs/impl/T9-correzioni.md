@@ -74,3 +74,66 @@ Wikilink (gap di T8). Editor grafico delle pipeline. Scaricare o aggiornare plug
 ## Release e processi
 
 C'è già un'istanza Release aperta da Francesco (`Cortex Tauri.app`, dati in `/tmp/cortex-prova`). **Non chiuderla e non toccare i suoi processi.** Se `npm run tauri build` non può sovrascrivere quel bundle perché è in uso, costruisci in un'altra cartella (es. `src-tauri/target/release-t9/`) e documenta il percorso. Per provarla: nuova istanza, `CORTEX_DATA_DIR` nuovo in `/tmp`.
+
+## 3. Uniformità dell'interfaccia (aggiunta t89u)
+
+Francesco vede spesso etichette ripetute in cascata, in particolare **Chat › Chat**. Prima di toccare i testi, fai un inventario completo (e mettilo nel README o in un file di lavoro committato, «prima» e «dopo»).
+
+### Inventario di partenza (letto sul codice di T8, da verificare e completare)
+
+**Barra 1** (`Rail.tsx`): Attenzioni, In corso, Progetti, Bot, Tutti (N) / titolo «Tutti i bot (N)», + Nuovo bot, Impostazioni.
+
+**Barra 2 progetto** (`Sidebar2.tsx`): titolo = nome del progetto; tab **File · Agenti · Chat**; sotto Chat: «Nuova chat», «Chat recenti», «Archiviate»; sotto Agenti: «In esecuzione», «Sessioni», «Terminali», ingresso mappa, Marketplace; riga Tema; sezione Bot.
+
+**Barra 2 bot** (`BotSidebar.tsx`): stessi tab **File · Agenti · Chat**; in più «Impostazioni bot», Progetti abilitati, Tema. Ordine dei tab uguale alla barra 2 del progetto, **diverso** dal riquadro.
+
+**Tab del riquadro, progetto** (`MainPane.tsx`): **Chat · Terminale · File · Agenti**, più «Sessione» / «Nuova sessione» se aperta.
+
+**Tab del riquadro, bot** (`BotPane.tsx`): **Chat · File · Agenti · Impostazioni**.
+
+**Titoli nel riquadro:**
+- Chat: `<h1>{titolo della chat ?? 'Chat'}</h1>` — se non c'è titolo, il tab e il titolo dicono entrambi «Chat». La barra 2 è già sulla sezione Chat. È il caso Chat › Chat (e a volte Chat › Chat › Chat).
+- File: `<h1>File</h1>` con il tab già «File».
+- Agenti: briciole `[nome del progetto, 'Agenti', …]` con il tab già «Agenti» → Progetto › Agenti › Agenti, o comunque un «Agenti» di troppo.
+- Pagine Attenzioni / In corso: un solo `h1`, a posto.
+- «Nuova sessione»: `h1` uguale al tab.
+
+**Sinonimi e maiuscole:**
+- «Chat» ovunque nell'interfaccia, ma «Riprende la conversazione» nel foglio del bot; in Rust/TS il tipo si chiama `Conversation` (va bene nel codice, non in UI).
+- «Sessione» (worktree di Cortex, da tenere) vs «sessione» di Claude («non trova la sessione») vs «questa sessione» dell'app aperta. Tre sensi, non sempre distinguibili.
+- «In corso» (barra 1 e pagina) vs «In esecuzione» (barra 2) vs «In esecuzione ora» (striscia e Attenzioni, in maiuscoletto).
+- «Impostazioni» vs «Impostazioni bot».
+- «Marketplace» vs «Plugin e Marketplace».
+- «Tutti i bot (N)» nel titolo, «Tutti (N)» visibile.
+- Sezioni in maiuscoletto (`uppercase tracking`) mescolate a sentence case («Nuova chat», «Archiviate»).
+
+**Icone:** `MessageSquare` per una chat in «Usato da»; altrove le chat in elenco non hanno la stessa icona. `Sparkles` e `WandSparkles` vicini (skill vs «Leggi con l'AI»). Da unificare solo dove rappresentano lo stesso concetto.
+
+### Regole (da applicare ovunque)
+
+1. **Un nome per concetto**, in un glossario centrale (es. `tauri/src/ui/labels.ts`, costanti TypeScript, non un sistema i18n completo). L'interfaccia importa da lì, non scrive le etichette di navigazione in chiaro. Un test fallisce se una stringa di navigazione (tab, voci della barra 1 e 2, briciole, `h1` di pagina, `aria-label` di quelle stesse regioni) non viene dal glossario, e se un'etichetta figlia è uguale a quella del padre (tab + titolo, briciola + tab, due livelli consecutivi).
+2. **Un livello non ripete il nome del padre.** Se il tab è «Chat», il titolo è quello della chat, o «Nuova chat» / lo stato vuoto, mai di nuovo «Chat». Se il tab è «File» o «Agenti», niente `h1` o briciola con lo stesso nome. Le briciole partono dal livello sotto il tab.
+3. **Stessa struttura della barra 2** per progetto e bot: stessi tab, stesso ordine, stesse sezioni di base; le sezioni in più del bot (progetti abilitati, impostazioni) vengono dopo, senza rinominare «Impostazioni» in «Impostazioni bot» se si è già nel bot (il contesto basta).
+4. **Stesso ordine dei tab** nel riquadro e nella barra 2, saltando quelli che nella barra non ci sono (Terminale sta nel riquadro). Ordine unico: **Chat · Terminale · File · Agenti** (il bot salta Terminale e, nel riquadro, aggiunge Impostazioni in coda).
+5. **Sentence case** per le voci di menu, i tab e i titoli di pagina: «Nuova chat», «In corso», non «NUOVA CHAT» né maiuscoletto sulle voci di navigazione. I nomi propri restano (SOUL, MEMORY, TeamSystem).
+6. **Glossario minimo da rispettare** (salvo proposta migliore, documentata):
+
+| Concetto | Etichetta unica | Non usare in UI |
+|---|---|---|
+| Conversazione con Claude o con un bot | Chat | Conversazione (in UI) |
+| Worktree + agente di Cortex | Sessione | «sessione» minuscolo per questa cosa |
+| Processo Claude sotto una chat | (in messaggi d'errore:) sessione di Claude | Sessione, da sola |
+| Avvio corrente dell'app | questa apertura | «questa sessione» se crea ambiguità |
+| Pagina / voce della barra 1 per ciò che gira | In corso | In esecuzione (come voce di menu) |
+| Striscia di ciò che gira adesso | In esecuzione ora | — |
+| Mappa del sistema agentico | Agenti | — |
+| Cooperazione fra agenti | Pipeline | — |
+| Bot di Cortex | Bot | — |
+| Impostazioni (app o bot) | Impostazioni | Impostazioni bot |
+| Elenco di tutti i bot | Tutti i bot | Tutti (da solo, se c'è spazio si può accorciare in barra 1, ma lo `aria-label` resta «Tutti i bot») |
+
+### Criteri in più
+
+7. Inventario «prima» e «dopo» nel README (o `tauri/UI.md`): ogni voce di navigazione, con il file. Il dopo non ha ripetizioni padre/figlio né sinonimi fuori glossario.
+8. Test automatico del glossario e del «figlio ≠ padre» (criterio 1). I test esistenti sulle etichette (tab, «Nuova sessione», ecc.) si aggiornano alle nuove stringhe, senza indebolirli.
+9. Lo smoke T9, se apre l'interfaccia, non deve mostrare un tab e un titolo identici visibili insieme.

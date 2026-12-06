@@ -26,3 +26,22 @@ Migliorie raccolte man mano, da fare insieme in un round dedicato. Ogni voce ha 
 - Le etichette nuove passano dal glossario di T9.
 
 **Da verificare quando si fa:** che ogni punto che avvia qualcosa (turni di chat, terminali, Sessioni, bot, pipeline, orari) passi il `Starter` giusto e non sempre `User`.
+
+## I2 · Cortex in inglese · `i18n`
+
+*Richiesta di Francesco il 6/12/2026: «perché è tutto in ITA? lo vorrei in ENG».*
+
+**Oggi.**
+- `docs/impl/00-regole-comuni.md` impone «Testi in italiano» e messaggi d'errore (`CortexError`) in italiano.
+- Il glossario di T9 (`tauri/src/ui/labels.ts`) centralizza solo le etichette di navigazione.
+- Il resto è scritto in chiaro: testi italiani in circa 58 file del frontend e circa 250 stringhe accentate nel Rust, più quelle senza accenti. Sono stime da `grep`.
+
+**Proposta.**
+- Un catalogo unico di stringhe con chiavi, esteso a partire da `labels.ts`. Nessun framework i18n pesante, salvo motivarlo.
+- Lingua predefinita **inglese**. L'italiano di oggi diventa il secondo catalogo quasi gratis.
+- Scelta in Impostazioni › Generali, con predefinito la lingua di sistema o l'inglese.
+- I messaggi del Rust (`CortexError`, avvisi, testi delle Attenzioni) passano per chiavi e argomenti, non per frasi già composte, così la UI li rende nella lingua scelta.
+- Test che fallisce se nella UI compare una stringa non presa dal catalogo, estendendo quello di T9, e se le due lingue non hanno le stesse chiavi.
+- Va cambiata la regola «Testi in italiano» in `00-regole-comuni.md`. Specifiche, commenti e messaggi di commit restano in italiano.
+
+**Quando.** Dopo T10a, T10b e T11, che stanno aggiungendo testi italiani adesso. Un round dedicato che estrae tutto in una volta costa meno che inseguire i testi round per round.

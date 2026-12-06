@@ -16,7 +16,7 @@ fn write_lock(dir: &Path, app: &str, pid: u32) {
 }
 
 #[test]
-fn crea_il_lock_in_formato_swift() {
+fn creates_the_lock_in_swift_format() {
     let d = tmp();
     let lock = InstanceLock::acquire(d.path(), &SystemProbe).unwrap();
     let text = std::fs::read_to_string(lock_path(d.path())).unwrap();
@@ -33,11 +33,11 @@ fn crea_il_lock_in_formato_swift() {
 }
 
 #[test]
-fn rifiuta_se_il_proprietario_e_vivo() {
+fn refuses_if_the_owner_is_alive() {
     let d = tmp();
-    // Un processo vivo vero, avviato da noi (e chiuso da noi alla fine).
+    // A real live process, started by us (and closed by us at the end).
     let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
-    // Lock di chi non usa flock (l'app Swift): conta il pid.
+    // Lock of someone not using flock (the Swift app): the pid counts.
     write_lock(d.path(), "swift", child.id());
     let res = InstanceLock::acquire(d.path(), &SystemProbe);
     let _ = child.kill();
@@ -52,7 +52,7 @@ fn rifiuta_se_il_proprietario_e_vivo() {
 }
 
 #[test]
-fn sostituisce_se_il_pid_e_morto() {
+fn replaces_if_the_pid_is_dead() {
     let d = tmp();
     let mut child = Command::new("/usr/bin/true").spawn().unwrap();
     let dead = child.id();
@@ -73,7 +73,7 @@ fn sostituisce_un_lock_illeggibile() {
 }
 
 #[test]
-fn rimuove_all_uscita_e_solo_se_e_nostro() {
+fn removes_on_exit_and_only_if_ours() {
     let d = tmp();
     let mut lock = InstanceLock::acquire(d.path(), &FakeProbe::quiet()).unwrap();
     assert!(lock_path(d.path()).exists());
@@ -81,7 +81,7 @@ fn rimuove_all_uscita_e_solo_se_e_nostro() {
     assert!(!lock_path(d.path()).exists());
     lock.release().unwrap(); // idempotente
 
-    // Se nel frattempo il file è di un altro, non si tocca.
+    // If in the meantime the file belongs to someone else, it is not touched.
     let lock = InstanceLock::acquire(d.path(), &FakeProbe::quiet()).unwrap();
     write_lock(d.path(), "swift", 9999);
     drop(lock);
@@ -89,13 +89,13 @@ fn rimuove_all_uscita_e_solo_se_e_nostro() {
 }
 
 #[test]
-fn pid_alive_su_se_stesso() {
+fn pid_alive_on_itself() {
     assert!(pid_alive(std::process::id()));
     assert!(!pid_alive(0));
 }
 
 #[test]
-fn due_istanze_tauri_la_seconda_e_rifiutata_dal_flock() {
+fn two_tauri_instances_the_second_is_refused_by_flock() {
     let d = tmp();
     let a = FakeProbe {
         own: 1001,
@@ -116,9 +116,9 @@ fn due_istanze_tauri_la_seconda_e_rifiutata_dal_flock() {
 }
 
 #[test]
-fn lock_tauri_senza_flock_si_sostituisce_anche_se_il_pid_e_riusato() {
+fn tauri_lock_without_flock_is_replaced_even_if_the_pid_is_reused() {
     let d = tmp();
-    // Un'istanza Tauri morta il cui pid ora è di un altro processo vivo.
+    // A dead Tauri instance whose pid now belongs to another live process.
     let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
     write_lock(d.path(), "tauri", child.id());
     let res = InstanceLock::acquire(d.path(), &SystemProbe);

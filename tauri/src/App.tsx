@@ -28,10 +28,10 @@ import { getEntry } from './terminal/registry'
 import { runTerminalThemeSmoke } from './terminal/smoke'
 import { TempDataBanner } from './shell/TempDataBanner'
 import { runRestoreSmoke } from './shell/smokeRestore'
-// T11: la ripresa dello stato si aggancia all'avvio (`onBoot`) appena il modulo è caricato.
+// T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
 
-/** ⌘B (o Ctrl+B) apre e chiude la barra 2. */
+/** ⌘B (or Ctrl+B) opens and closes sidebar 2. */
 export function useSidebarShortcut() {
   const toggle = useApp((s) => s.toggleSidebar2)
   useEffect(() => {
@@ -46,7 +46,7 @@ export function useSidebarShortcut() {
   }, [toggle])
 }
 
-/** Con CORTEX_SMOKE: dopo il primo disegno conta ciò che è davvero nel DOM e lo riporta a Rust. */
+/** With CORTEX_SMOKE: after the first paint, counts what is really in the DOM and reports it to Rust. */
 function useSmokeReport() {
   const boot = useApp((s) => s.boot)
   const api = useApp((s) => s.api)
@@ -55,7 +55,7 @@ function useSmokeReport() {
   useEffect(() => {
     if (!boot?.smoke || boot.smokeMode || !api || sent.current) return
     sent.current = true
-    // setTimeout e non requestAnimationFrame: con la finestra nascosta rAF può non arrivare mai.
+    // setTimeout, not requestAnimationFrame: with the window hidden rAF may never fire.
     setTimeout(() => {
       const projects = document.querySelectorAll('[data-testid="project-tile"]').length
       const missing = document.querySelectorAll('[data-testid="missing-mark"]').length
@@ -65,7 +65,7 @@ function useSmokeReport() {
   }, [boot, api, theme.id])
 }
 
-/** Eventi globali da Rust: progetti e chat cambiati, lock, sola lettura. */
+/** Global events from Rust: projects and chats changed, locks, read-only. */
 function useAppEvents() {
   const api = useApp((s) => s.api)
   useEffect(() => {
@@ -92,7 +92,7 @@ function useAppEvents() {
         readonlyChanged: (info) => useApp.getState().setDataDir(info),
         terminalsChanged: (projectId) => void useWork.getState().loadTerminals(projectId),
         terminalActivity: (id, kind) => {
-          // T10b: Claude ha ricevuto un tuo messaggio: il ripiego dei segni guarda se la riga «❯ » c'è.
+          // T10b: Claude received one of your messages: the marks fallback checks whether the «❯ » line is there.
           if (kind === 'promptSubmitted') getEntry(id)?.marks.promptSubmitted()
           else useWork.getState().setActivity(id, kind)
         },
@@ -109,7 +109,7 @@ function useAppEvents() {
         botsChanged: () => void useBots.getState().refresh(),
         agenticChanged: (projectId) => useAgentic.getState().onChanged(projectId),
         pipelinesChanged: (projectId, pipelineId, runId) => usePipelines.getState().onChanged(projectId, pipelineId, runId),
-        // T10a: chi tiene una sessione di Claude è cambiato (chat ⇄ terminale): elenchi e «In corso».
+        // T10a: who holds a Claude session changed (chat ⇄ terminal): lists and «Running».
         sessionOwnerChanged: () => {
           const chats = useChats.getState()
           for (const [pid, idx] of Object.entries(chats.indexes)) if (idx.loaded) void chats.loadIndex(pid)
@@ -128,11 +128,11 @@ function useAppEvents() {
   }, [api])
 }
 
-/** Ciò che è a schermo, con la finestra in primo piano: dalla selezione, dal riquadro e dalla chat o dal terminale correnti. */
+/** What is on screen, with the window in front: from the selection, the pane and the current chat or terminal. */
 export function currentFocus(visible: boolean): Focus {
   const sel = useApp.getState().selection
   if (!visible || (sel.kind !== 'project' && sel.kind !== 'bot')) return { terminalId: null, chatId: null }
-  // Il bot è un «posto» `bot:<UUID>`: la sua chat a schermo non crea Attenzioni, come quelle dei progetti.
+  // A bot is a «place» `bot:<UUID>`: its chat on screen creates no Attention, like project chats.
   const pid = sel.kind === 'bot' ? placeId(sel.id) : sel.id
   const work = useWork.getState()
   const pane = work.pane[pid] ?? 'chat'
@@ -143,8 +143,8 @@ export function currentFocus(visible: boolean): Focus {
 }
 
 /**
- * Riporta a Rust il fuoco (`set_focus`): un terminale che suona mentre lo guardi, o una chat che
- * fallisce mentre è aperta, non creano Attenzioni. Si manda solo quando cambia.
+ * Reports the focus to Rust (`set_focus`): a terminal that rings while you look at it, or a chat that
+ * fails while open, creates no Attention. Sent only when it changes.
  */
 function useFocusReport() {
   const api = useApp((s) => s.api)
@@ -174,8 +174,8 @@ function useFocusReport() {
 }
 
 /**
- * Con CORTEX_SMOKE=chat (solo debug): crea una chat nel primo progetto, invia «ciao» dall'interfaccia,
- * aspetta la fine del turno e chiede a Rust di rileggere la chat dal disco e stampare l'esito.
+ * With CORTEX_SMOKE=chat (debug only): creates a chat in the first project, sends «ciao» from the UI,
+ * waits for the end of the turn and asks Rust to reread the chat from disk and print the outcome.
  */
 function useChatSmoke() {
   const boot = useApp((s) => s.boot)
@@ -197,8 +197,8 @@ function useChatSmoke() {
 }
 
 /**
- * Con CORTEX_SMOKE=chat-terminal (solo debug, CLI finto): chat, «ciao», Continua nel terminale,
- * una riga nel PTY, Torna alla chat, secondo turno; Rust rilegge chat e log del finto e stampa l'esito.
+ * With CORTEX_SMOKE=chat-terminal (debug only, fake CLI): chat, «ciao», Continue in terminal, one line
+ * in the PTY, Back to chat, second turn; Rust rereads the chat and the fake's log and prints the outcome.
  */
 function useChatTerminalSmoke() {
   const boot = useApp((s) => s.boot)
@@ -266,13 +266,13 @@ function useChatTerminalSmoke() {
   }, [boot, api])
 }
 
-/** Riga di un terminale finita: l'output vero, non l'eco di ciò che si è scritto. */
+/** A finished terminal line: the real output, not the echo of what was typed. */
 export const outputLine = (text: string, line: string) => new RegExp(`(^|\\n)${line}\\r?\\n`).test(text)
 
 /**
- * Con CORTEX_SMOKE=terminal (solo debug): apre la shell (`/bin/sh` dalle impostazioni del terminale)
- * nel primo progetto, scrive `echo cortex-ok`, legge l'output dal Channel, chiude e fa controllare a
- * Rust che il terminale sia sparito anche dal file.
+ * With CORTEX_SMOKE=terminal (debug only): opens the shell (`/bin/sh` from the terminal settings) in
+ * the first project, types `echo cortex-ok`, reads the output from the Channel, closes it and has Rust
+ * check that the terminal is gone from the file too.
  */
 function useTerminalSmoke() {
   const boot = useApp((s) => s.boot)
@@ -302,8 +302,8 @@ function useTerminalSmoke() {
 }
 
 /**
- * Con CORTEX_SMOKE=session (solo debug): Sessione con l'agente finto (`custom` in agents.json) nel
- * primo progetto, attesa della fine, diff, Approva; Rust rilegge sessions.json e controlla il merge.
+ * With CORTEX_SMOKE=session (debug only): a Session with the fake agent (`custom` in agents.json) in
+ * the first project, wait for the end, diff, Approve; Rust rereads sessions.json and checks the merge.
  */
 function useSessionSmoke() {
   const boot = useApp((s) => s.boot)
@@ -330,9 +330,9 @@ function useSessionSmoke() {
 }
 
 /**
- * Con CORTEX_SMOKE=attention (solo debug): apre nel primo progetto un terminale `gemini` (l'agente
- * finto in /tmp suona la campanella e tace), aspetta l'Attenzione di quel terminale, la fa rileggere
- * dal disco a Rust (deve essere aperta), la risolve con «Ho visto» e chiede a Rust il rapporto finale.
+ * With CORTEX_SMOKE=attention (debug only): opens a `gemini` terminal in the first project (the fake
+ * agent in /tmp rings the bell and goes quiet), waits for that terminal's Attention, has Rust reread it
+ * from disk (it must be open), resolves it with «Seen» and asks Rust for the final report.
  */
 function useAttentionSmoke() {
   const boot = useApp((s) => s.boot)
@@ -365,9 +365,9 @@ function useAttentionSmoke() {
 }
 
 /**
- * Con CORTEX_SMOKE=bot (T5, solo debug): crea un bot dal template «Tester» dall'interfaccia, lo
- * abilita sul primo progetto, lo fa girare (col Claude finto, che chiama gli strumenti Cortex),
- * aspetta il registro e chiede a Rust di controllare registro, proposta e memoria in attesa.
+ * With CORTEX_SMOKE=bot (T5, debug only): creates a bot from the «Tester» template from the UI, enables
+ * it on the first project, runs it (with the fake Claude, which calls the Cortex tools), waits for the
+ * log and asks Rust to check the log, the proposal and the pending memory.
  */
 function useBotSmoke() {
   const boot = useApp((s) => s.boot)
@@ -447,7 +447,7 @@ function useBotSessionSmoke() {
   }, [boot, api])
 }
 
-/** Con CORTEX_SMOKE=files (T4, solo debug): le misure della scheda File (vedi `files/smoke.ts`). */
+/** With CORTEX_SMOKE=files (T4, debug only): the Files tab measurements (see `files/smoke.ts`). */
 function useFilesSmoke() {
   const boot = useApp((s) => s.boot)
   const api = useApp((s) => s.api)
@@ -461,7 +461,7 @@ function useFilesSmoke() {
   }, [boot, api])
 }
 
-/** Con CORTEX_SMOKE=agentic (T6, solo debug): la mappa dal vivo (vedi `agentic/smoke.ts`). */
+/** With CORTEX_SMOKE=agentic (T6, debug only): the live map (see `agentic/smoke.ts`). */
 function useAgenticSmoke() {
   const boot = useApp((s) => s.boot)
   const api = useApp((s) => s.api)
@@ -473,7 +473,7 @@ function useAgenticSmoke() {
   }, [boot, api])
 }
 
-/** Con CORTEX_SMOKE=pipeline (T7, solo debug): la Fonderia dal vivo (vedi `pipelines/smoke.ts`). */
+/** With CORTEX_SMOKE=pipeline (T7, debug only): the Foundry live (see `pipelines/smoke.ts`). */
 function usePipelineSmoke() {
   const boot = useApp((s) => s.boot)
   const api = useApp((s) => s.api)
@@ -485,7 +485,7 @@ function usePipelineSmoke() {
   }, [boot, api])
 }
 
-/** Con CORTEX_SMOKE=t9 (T9, solo debug): tabelle e agenti dei plugin locali (vedi `agentic/smokeT9.ts`). */
+/** With CORTEX_SMOKE=t9 (T9, debug only): tables and local plugin agents (see `agentic/smokeT9.ts`). */
 function useT9Smoke() {
   const boot = useApp((s) => s.boot)
   const api = useApp((s) => s.api)
@@ -509,7 +509,7 @@ function useEnglishSmoke() {
   }, [boot, api])
 }
 
-/** Con CORTEX_SMOKE=terminal-theme (T10b, solo debug): palette e segni della shell (vedi `terminal/smoke.ts`). */
+/** With CORTEX_SMOKE=terminal-theme (T10b, debug only): palette and shell marks (see `terminal/smoke.ts`). */
 function useTerminalThemeSmoke() {
   const boot = useApp((s) => s.boot)
   const api = useApp((s) => s.api)
@@ -521,7 +521,7 @@ function useTerminalThemeSmoke() {
   }, [boot, api])
 }
 
-/** Con CORTEX_SMOKE=restore (T11, solo debug): due avvii, la ripresa (vedi `shell/smokeRestore.ts`). */
+/** With CORTEX_SMOKE=restore (T11, debug only): two launches, the restore (see `shell/smokeRestore.ts`). */
 function useRestoreSmoke() {
   const boot = useApp((s) => s.boot)
   const api = useApp((s) => s.api)

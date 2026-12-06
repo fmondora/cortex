@@ -1,47 +1,47 @@
-//! Segnali a un gruppo di processi (porta di `ProcessGroup.swift`): lo usano i terminali e gli
-//! agenti delle Sessioni. Il figlio è capogruppo (`setsid` nel PTY, `process_group(0)` per gli
-//! agenti), quindi `kill(-pid, …)` raggiunge anche i nipoti. Nessun timer ricorrente: ogni passo
-//! dell'escalation è un'attesa una tantum su un thread.
+//! Signals to a process group (port of `ProcessGroup.swift`): used by terminals and Session agents. The
+//! child is the group leader (`setsid` in the PTY, `process_group(0)` for agents), so `kill(-pid, …)`
+//! reaches the grandchildren too. No recurring timer: each step of the escalation is a one-off wait on
+//! a thread.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Al gruppo e al capogruppo (se il gruppo non c'è più, almeno al processo).
+/// To the group and to the group leader (if the group is gone, at least to the process).
 pub fn signal(pid: i32, sig: i32) {
     if pid <= 0 {
         return;
     }
-    // SAFETY: segnali a un gruppo che abbiamo creato noi; chi chiama garantisce che il pid non sia
-    // ancora stato raccolto (quindi non riusato).
+    // SAFETY: signals to a group we created; the caller guarantees the pid has not been reaped yet
+    // (so not reused).
     unsafe {
         libc::kill(-pid, sig);
         libc::kill(pid, sig);
     }
 }
 
-/// Qualche membro del gruppo è ancora vivo (anche zombie non ancora raccolti).
+/// Some member of the group is still alive (also zombies not reaped yet).
 pub fn is_alive(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }
-    // SAFETY: segnale 0 = solo controllo d'esistenza.
+    // SAFETY: signal 0 = existence check only.
     unsafe { libc::kill(-pid, 0) == 0 || libc::kill(pid, 0) == 0 }
 }
 
-/// Il gruppo intero (non il capogruppo) ha ancora membri.
+/// The whole group (not the leader) still has members.
 pub fn group_alive(pid: i32) -> bool {
-    // SAFETY: come sopra.
+    // SAFETY: as above.
     pid > 0 && unsafe { libc::kill(-pid, 0) == 0 }
 }
 
 pub type IsDone = Arc<dyn Fn() -> bool + Send + Sync>;
 pub type WillSend = Arc<dyn Fn(i32) + Send + Sync>;
 
-/// Al gruppo; al capogruppo solo finché non è stato raccolto (`reaped()` falso): dopo la raccolta
-/// il suo pid può essere di un altro processo.
+/// To the group; to the leader only until it has been reaped (`reaped()` false): after reaping its pid
+/// may belong to another process.
 fn send(pid: i32, sig: i32, reaped: &Option<IsDone>) {
     if reaped.as_ref().is_some_and(|r| r()) {
-        // SAFETY: solo il gruppo che abbiamo creato noi; se non c'è più, ESRCH.
+        // SAFETY: only the group we created; if it is gone, ESRCH.
         unsafe {
             libc::kill(-pid, sig);
         }
@@ -50,10 +50,10 @@ fn send(pid: i32, sig: i32, reaped: &Option<IsDone>) {
     }
 }
 
-/// Manda i segnali in sequenza: il primo subito, ciascuno dei successivi dopo `interval` e solo se
-/// `is_done()` è ancora falso. `will_send` è chiamato prima di ogni segnale dopo il primo.
-/// `reaped`: vero quando il capogruppo può essere già stato raccolto (da lì solo il gruppo).
-/// Terminali: `[SIGHUP, SIGTERM, SIGKILL]`; agenti: `[SIGTERM, SIGKILL]`.
+/// Sends the signals in sequence: the first at once, each following one after `interval` and only if
+/// `is_done()` is still false. `will_send` is called before every signal after the first.
+/// `reaped`: true when the leader may already have been reaped (from then on only the group).
+/// Terminals: `[SIGHUP, SIGTERM, SIGKILL]`; agents: `[SIGTERM, SIGKILL]`.
 pub fn escalate(
     pid: i32,
     signals: &[i32],

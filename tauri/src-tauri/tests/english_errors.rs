@@ -165,7 +165,7 @@ const WORDS: &[&str] = &[
     "puoi",
 ];
 
-/// Elisions like «l'agente», «un'altra», «c'è».
+/// Elisions like `l'agente`, `un'altra`, `c'è`.
 const ELISIONS: &[&str] = &[
     "l'", "un'", "dell'", "all'", "dall'", "nell'", "sull'", "c'", "d'", "quell'", "po'",
 ];
@@ -213,6 +213,15 @@ const KEPT: &[&str] = &[
     "{nome}",
     "vuoto",
     "revisore-sicurezza",
+    // Notary entry kinds and verdicts (serde names of `NotaryKind` and `Verdict`, stored in runs).
+    "giro",
+    "passo",
+    "cancello",
+    "sfida",
+    "domanda",
+    "dove",
+    "accettata",
+    "respinta",
     // Session agent log markers (the Swift app reads «avvio»).
     "{MARKER}avvio {}\\n{MARKER}$ {}\\n{env}{MARKER}cartella {}\\n",
     "\\n{MARKER}fine: {text} · durata {}\\n",

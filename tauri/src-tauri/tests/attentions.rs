@@ -1,7 +1,7 @@
-//! Criterio 1 di T3: `attentions.json` (persistenza, versioni, file rotto), deduplica per sorgente,
-//! risoluzione, scadenze; sorgente chat simulata con il Claude finto (errore e rifiuto in una chat
-//! non a schermo); registro «in esecuzione» con chi ha avviato e Stop. Le sorgenti terminale e
-//! Sessione sono in `terminal_pty.rs` e `sessions_git.rs` (con i loro ambienti finti). Tutto in /tmp.
+//! T3 criterion 1: `attentions.json` (persistence, versions, broken file), deduplication by source,
+//! resolution, expiry; chat source simulated with the fake Claude (error and denial in a chat not on
+//! screen); «running» registry with who started it and Stop. The terminal and Session sources are in
+//! `terminal_pty.rs` and `sessions_git.rs` (with their fake environments). All in /tmp.
 
 mod common;
 
@@ -51,10 +51,10 @@ fn readonly_gate(data: &Path) -> Arc<WriteGate> {
     ))
 }
 
-/* ---------- Persistenza e versioni ---------- */
+/* ---------- Persistence and versions ---------- */
 
 #[test]
-fn persistenza_formato_e_riapertura() {
+fn persistence_format_and_reopen() {
     let d = tmp();
     let store = AttentionStore::new(isolated_gate(d.path()));
     assert!(
@@ -63,7 +63,7 @@ fn persistenza_formato_e_riapertura() {
     );
     let id = store.raise(bell("T1"));
     let text = std::fs::read_to_string(d.path().join(ATTENTIONS_FILE)).unwrap();
-    // JSON come Swift: chiavi ordinate, `" : "`, versione 1, data ISO 8601 al secondo.
+    // JSON like Swift: sorted keys, `" : "`, version 1, ISO 8601 date to the second.
     assert!(text.starts_with("{\n  \"items\" : ["), "{text}");
     assert!(text.contains("\"version\" : 1"));
     assert!(text.contains("\"kind\" : \"terminalBell\""));
@@ -77,7 +77,7 @@ fn persistenza_formato_e_riapertura() {
     assert_eq!(f.items[0].id, id);
     assert!(iso_secs::parse(&iso_secs::format(&f.items[0].created_at)).is_some());
 
-    // Riavvio: si ricarica uguale, e la risoluzione si salva.
+    // Restart: reloaded the same, and the resolution is saved.
     let again = AttentionStore::new(isolated_gate(d.path()));
     assert_eq!(again.list(), store.list());
     again.resolve(&id, AttentionAction::Ack).unwrap();
@@ -89,7 +89,7 @@ fn persistenza_formato_e_riapertura() {
 }
 
 #[test]
-fn file_piu_recente_non_si_tocca_e_file_rotto_va_in_backup() {
+fn newer_file_untouched_and_broken_file_to_backup() {
     let d = tmp();
     let newer = r#"{ "items" : [], "version" : 2, "futuro" : true }"#;
     std::fs::write(d.path().join(ATTENTIONS_FILE), newer).unwrap();
@@ -120,7 +120,7 @@ fn file_piu_recente_non_si_tocca_e_file_rotto_va_in_backup() {
 }
 
 #[test]
-fn in_sola_lettura_restano_in_memoria() {
+fn read_only_they_stay_in_memory() {
     let d = tmp();
     std::fs::write(d.path().join(ATTENTIONS_FILE), "{ rotto").unwrap();
     let before = common::snapshot(d.path());
@@ -134,7 +134,7 @@ fn in_sola_lettura_restano_in_memoria() {
 /* ---------- Deduplica, risoluzione, scadenze ---------- */
 
 #[test]
-fn una_sola_per_sorgente_aggiornata_o_riaperta() {
+fn one_per_source_updated_or_reopened() {
     let d = tmp();
     let store = AttentionStore::new(isolated_gate(d.path()));
     let events = Arc::new(AtomicUsize::new(0));
@@ -150,16 +150,16 @@ fn una_sola_per_sorgente_aggiornata_o_riaperta() {
         1,
         "uguale: nessuna scrittura né evento"
     );
-    // Stessa sorgente, contenuto nuovo (silenzio invece di campanella): si aggiorna.
+    // Same source, new content (silence instead of bell): it is updated.
     let mut silence = bell("T1");
     silence.kind = AttentionKind::TerminalSilence;
     assert_eq!(store.raise(silence), a);
     assert_eq!(store.list().len(), 1);
     assert_eq!(store.list()[0].kind, AttentionKind::TerminalSilence);
-    // Un'altra sorgente è un'altra Attenzione.
+    // Another source is another Attention.
     store.raise(bell("T2"));
     assert_eq!(store.list().len(), 2);
-    // Risolta e poi di nuovo: la stessa riaperta, non una nuova.
+    // Resolved and then again: the same one reopened, not a new one.
     assert!(store.resolve_source(SourceType::Terminal, "T1"));
     assert!(
         !store.resolve_source(SourceType::Terminal, "T1"),
@@ -172,7 +172,7 @@ fn una_sola_per_sorgente_aggiornata_o_riaperta() {
 }
 
 #[test]
-fn risoluzione_con_le_azioni_dell_attenzione() {
+fn resolution_with_the_attention_actions() {
     let d = tmp();
     let store = AttentionStore::new(isolated_gate(d.path()));
     let id = store.raise(
@@ -192,19 +192,19 @@ fn risoluzione_con_le_azioni_dell_attenzione() {
     ));
     let a = store.resolve(&id, AttentionAction::Approve).unwrap();
     assert!(a.resolved_at.is_some());
-    // Due clic: la seconda volta va bene così.
+    // Two clicks: the second time is fine as well.
     assert!(store.resolve(&id, AttentionAction::Reject).is_ok());
     assert!(matches!(
         store.resolve("NON-ESISTE", AttentionAction::Ack),
         Err(CortexError::NotFound(_))
     ));
-    // «Ho visto» vale sempre.
+    // «Seen» always holds.
     let id = store.raise(bell("T9").actions(&[AttentionAction::Open]));
     assert!(store.resolve(&id, AttentionAction::Ack).is_ok());
 }
 
 #[test]
-fn ordine_urgenti_poi_recenti_e_scadenze() {
+fn order_urgent_then_recent_and_expiry() {
     let d = tmp();
     let now = Arc::new(Mutex::new(iso_secs::parse("2026-12-05T10:00:00Z").unwrap()));
     let n2 = Arc::clone(&now);
@@ -237,7 +237,7 @@ fn ordine_urgenti_poi_recenti_e_scadenze() {
     assert_eq!(order, vec![u.clone(), late, t.clone(), info.clone()]);
     store.resolve(&t, AttentionAction::Ack).unwrap();
 
-    // Dopo 24 ore l'informativa se ne va; la risolta resta fino a 7 giorni, poi sparisce.
+    // After 24 hours the informational one goes; the resolved one stays up to 7 days, then disappears.
     set("2026-12-06T10:00:01Z");
     assert!(store.list().iter().all(|a| a.id != info));
     assert!(store.all().iter().any(|a| a.id == t));
@@ -255,10 +255,10 @@ fn ordine_urgenti_poi_recenti_e_scadenze() {
         .all(|a| a.id != t && a.id != info));
 }
 
-/* ---------- Registro «in esecuzione» ---------- */
+/* ---------- «Running» registry ---------- */
 
 #[test]
-fn registro_con_chi_ha_avviato_e_stop() {
+fn registry_with_who_started_and_stop() {
     let r = RunningRegistry::new();
     let changes = Arc::new(AtomicUsize::new(0));
     let c2 = Arc::clone(&changes);
@@ -304,7 +304,7 @@ fn registro_con_chi_ha_avviato_e_stop() {
     assert_eq!(list[0].id, "chatTurn:C1");
     assert_eq!(list[0].project_id.as_deref(), Some("ABC"));
     assert_eq!(list[2].started_by.label(), "bot revisore");
-    // Come viaggia: chi l'ha avviato con il suo tipo.
+    // How it travels: who started it, with its kind.
     let json = serde_json::to_value(&list[2]).unwrap();
     assert_eq!(
         json["startedBy"],
@@ -315,7 +315,7 @@ fn registro_con_chi_ha_avviato_e_stop() {
         serde_json::to_value(Starter::Agent { id: "x".into() }).unwrap(),
         serde_json::json!({ "type": "agent", "id": "x" })
     );
-    // Stop chiede a chi la fa girare; la voce sparisce quando finisce davvero.
+    // Stop asks whoever runs it; the entry disappears when it really ends.
     r.stop("chatTurn:C1").unwrap();
     assert_eq!(*stopped.lock().unwrap(), vec!["C1"]);
     assert_eq!(r.count(), 3);
@@ -329,7 +329,7 @@ fn registro_con_chi_ha_avviato_e_stop() {
     assert_eq!(changes.load(Ordering::SeqCst), 4, "tre avvii e una fine");
 }
 
-/* ---------- Sorgente chat (Claude finto) ---------- */
+/* ---------- Chat source (fake Claude) ---------- */
 
 fn send(env: &ChatEnv, chat: &str, text: &str) -> Vec<cortex_tauri_lib::chat::store::ChatEvent> {
     let col = Collector::new();
@@ -340,7 +340,7 @@ fn send(env: &ChatEnv, chat: &str, text: &str) -> Vec<cortex_tauri_lib::chat::st
 }
 
 #[test]
-fn chat_errore_e_rifiuto_fuori_schermo_creano_attenzioni() {
+fn chat_error_and_denial_off_screen_create_attentions() {
     let env = ChatEnv::new("ok");
     let hub = Hub::new(isolated_gate(&env.data));
     env.store.set_hub(Arc::clone(&hub));
@@ -350,7 +350,7 @@ fn chat_errore_e_rifiuto_fuori_schermo_creano_attenzioni() {
         .unwrap()
         .id;
 
-    // Errore in una chat che non hai davanti → urgente, nel file.
+    // Error in a chat you do not have in front of you → urgent, in the file.
     send(&env, &chat, "[scenario:crash] ciao");
     let a = hub.attentions.open_for(SourceType::Chat, &chat).unwrap();
     assert_eq!(a.kind, AttentionKind::ChatFailed);
@@ -366,24 +366,24 @@ fn chat_errore_e_rifiuto_fuori_schermo_creano_attenzioni() {
     });
     assert!(hub.attentions.open_for(SourceType::Chat, &chat).is_none());
 
-    // A schermo: un rifiuto non crea nulla (il riquadro è già lì).
+    // On screen: a denial creates nothing (the pane is already there).
     send(&env, &chat, "[scenario:denial] ciao");
     assert!(hub.attentions.open_for(SourceType::Chat, &chat).is_none());
 
-    // Fuori schermo: sì, con il comando rifiutato.
+    // Off screen: yes, with the denied command.
     hub.set_focus(Focus::default());
     send(&env, &chat, "[scenario:denial] di nuovo");
     let a = hub.attentions.open_for(SourceType::Chat, &chat).unwrap();
     assert_eq!(a.kind, AttentionKind::ChatDenied);
     assert!(!a.urgent);
     assert!(a.detail.contains("Bash (echo ciao)"), "{}", a.detail);
-    // Un turno che riparte la risolve (la chat è di nuovo al lavoro).
+    // A turn that restarts resolves it (the chat is at work again).
     send(&env, &chat, "[scenario:ok] va bene");
     assert!(hub.attentions.open_for(SourceType::Chat, &chat).is_none());
 }
 
 #[test]
-fn turno_della_chat_in_esecuzione_e_fermato_dal_registro() {
+fn chat_turn_running_and_stopped_from_the_registry() {
     let env = ChatEnv::new("slow");
     let hub = Hub::new(isolated_gate(&env.data));
     env.store.set_hub(Arc::clone(&hub));
@@ -412,10 +412,10 @@ fn turno_della_chat_in_esecuzione_e_fermato_dal_registro() {
     );
 }
 
-/* ---------- Impostazioni › Chat (in agents.json, come Swift) ---------- */
+/* ---------- Settings › Chat (in agents.json, like Swift) ---------- */
 
 #[test]
-fn impostazioni_chat_in_agents_json_senza_toccare_il_resto() {
+fn chat_settings_in_agents_json_without_touching_the_rest() {
     use cortex_tauri_lib::agents::store::AgentsConfig;
     use cortex_tauri_lib::agents::AgentStore;
     use cortex_tauri_lib::app_settings::{chat_prefs, chat_prefs_from};
@@ -448,12 +448,12 @@ fn impostazioni_chat_in_agents_json_senza_toccare_il_resto() {
     assert_eq!(v["chat"]["model"], "opus", "il resto resta");
     assert_eq!(v["chat"]["extraArguments"][0], "--verbose");
     assert_eq!(v["chat"]["hideEndMarker"], true);
-    // Come Swift: modalità sconosciuta → Sola lettura, inattività fuori scala → 120.
+    // Like Swift: unknown mode → Read only, inactivity out of range → 120.
     let (m, t) =
         chat_prefs_from(&serde_json::json!({ "defaultMode": "x", "inactivityTimeout": 5 }));
     assert_eq!((m, t), (ChatMode::ReadOnly, 120));
 
-    // La chat nuova prende la modalità predefinita (non sulla cartella principale se scrive).
+    // The new chat takes the default mode (not on the main folder if it writes).
     let env = ChatEnv::new("ok");
     env.store
         .set_prefs(cortex_tauri_lib::chat::store::ChatPrefs {

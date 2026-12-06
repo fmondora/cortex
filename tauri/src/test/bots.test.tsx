@@ -1,7 +1,7 @@
-// T5: bot come cartella, lato interfaccia. Barra 1 (solo fissati, al lavoro o che cercano te),
-// «Tutti i bot» (cerca e filtra 50 bot in meno di 50 ms), foglio «Nuovo bot» (nessun progetto
-// spuntato, piattaforme non verificate disattivate), spunte sincronizzate con la barra del
-// progetto e la riga della coda, Attenzioni silenziose fuori dal badge.
+// T5: bots as folders, UI side. Bar 1 (only pinned, working or wanting you), «All bots» (search and
+// filter 50 bots in under 50 ms), «New bot» sheet (no project checked, unverified platforms
+// disabled), checkboxes in sync with the project's bar and the queue row, silent Attention outside
+// the badge.
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -24,7 +24,7 @@ async function start(bots: BotView[] = [], boot: BootInfo = makeBoot(), attentio
 beforeEach(() => resetStore())
 
 describe('bot: funzioni pure', () => {
-  it('50 bot: filtri e ricerca in meno di 50 ms', () => {
+  it('50 bots: filters and search in under 50 ms', () => {
     const bots = fifty()
     const now = Date.parse('2026-12-07T10:00:00Z')
     const t0 = performance.now()
@@ -48,42 +48,42 @@ describe('bot: funzioni pure', () => {
     expect(stale.map((b) => b.config.name)).toEqual(['Bot 13'])
   })
 
-  it('in barra 1 solo fissati, al lavoro o che cercano te', () => {
+  it('bar 1 shows only pinned, working or wanting you', () => {
     const bots = fifty()
     const shown = railBots(bots).map((b) => b.config.name)
-    // Fissati 0,10,20,30,40 (non 49: archiviato); al lavoro 3, in coda 5, cerca te 9, memoria 11.
+    // Pinned 0,10,20,30,40 (not 49: archived); working 3, queued 5, wants you 9, memory 11.
     expect(shown).toEqual(['Bot 00', 'Bot 10', 'Bot 20', 'Bot 30', 'Bot 40', 'Bot 03', 'Bot 05', 'Bot 09', 'Bot 11'])
     expect(inRail(makeBot(1, { pinned: true, archived: true }))).toBe(false)
   })
 
-  it('inattivo da 3 settimane: solo se non fissato e fermo', () => {
+  it('idle for 3 weeks: only if not pinned and stopped', () => {
     const now = Date.parse('2026-12-07T10:00:00Z')
     expect(isStale(makeBot(1, {}, { lastActiveAt: '2026-11-15T10:00:00Z' }), now)).toBe(true)
     expect(isStale(makeBot(1, {}, { lastActiveAt: '2026-11-17T10:00:00Z' }), now)).toBe(false)
     expect(isStale(makeBot(1, { pinned: true }, { lastActiveAt: '2026-01-01T10:00:00Z' }), now)).toBe(false)
   })
 
-  it('le Attenzioni silenziose non contano nel badge', () => {
+  it('silent Attention does not count in the badge', () => {
     const base: Attention = { id: 'A', kind: 'memoryPending', title: 't', detail: '', urgent: false, createdAt: '2026-12-05T10:00:00Z', source: { type: 'memory', id: 'B' }, actions: ['approve', 'reject', 'open'] }
     expect(badgeCount([base, { ...base, id: 'B', quiet: true }, { ...base, id: 'C', kind: 'botFailed', urgent: true }])).toBe(2)
   })
 })
 
 describe('bot: interfaccia', () => {
-  it('barra 1 con 50 bot mostra solo quelli giusti e «Tutti (49)»', async () => {
+  it('bar 1 with 50 bots shows only the right ones and «All (49)»', async () => {
     await start(fifty())
     await waitFor(() => expect(screen.getAllByTestId('bot-tile')).toHaveLength(9))
     expect(screen.getByTestId('all-bots')).toHaveTextContent('All (49)')
-    // Il pallino: al lavoro, in coda, cerca te, memoria in attesa; nessuno per i fissati fermi.
+    // The dot: working, queued, wants you, pending memory; none for stopped pinned ones.
     expect(screen.getAllByTestId('bot-dot')).toHaveLength(4)
   })
 
-  it('«Tutti i bot»: cerca, filtra per gruppo, fissa e propone di archiviare', async () => {
+  it('«All bots»: search, filter by group, pin and offer to archive', async () => {
     const back = await start(fifty())
     fireEvent.click(screen.getByTestId('all-bots'))
     expect(screen.getByRole('heading', { name: 'All bots (49)' })).toBeInTheDocument()
     expect(screen.getAllByTestId('bot-row')).toHaveLength(49)
-    // Il tempo della ricerca nella pagina si misura in bots-bench.test.tsx (in serie, coi bench).
+    // The page's search time is measured in bots-bench.test.tsx (serially, with the benches).
     fireEvent.change(screen.getByLabelText('Search bots'), { target: { value: 'rilegge' } })
     await waitFor(() => expect(screen.getAllByTestId('bot-row')).toHaveLength(1))
     fireEvent.change(screen.getByLabelText('Search bots'), { target: { value: '' } })
@@ -101,7 +101,7 @@ describe('bot: interfaccia', () => {
     await waitFor(() => expect(screen.getAllByTestId('bot-tile')).toHaveLength(10))
   })
 
-  it('«Nuovo bot»: dal template, nessun progetto spuntato, Codex «da verificare», poi si apre il bot', async () => {
+  it('«New bot»: from the template, no project checked, Codex «to verify», then the bot opens', async () => {
     const back = await start()
     fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
     const dialog = await screen.findByRole('dialog', { name: 'New bot' })
@@ -113,7 +113,7 @@ describe('bot: interfaccia', () => {
     expect(codex).toHaveTextContent('to be verified')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
-    // Progetti: nessuno spuntato.
+    // Projects: none checked.
     const boxes = within(dialog).getAllByRole('checkbox')
     expect(boxes).toHaveLength(3)
     boxes.forEach((b) => expect(b).not.toBeChecked())
@@ -128,7 +128,7 @@ describe('bot: interfaccia', () => {
     expect(await screen.findByRole('complementary', { name: 'Bot bar' })).toHaveTextContent('Tester')
   })
 
-  it('«Descrivilo a parole» prepara una bozza', async () => {
+  it('«Describe it in words» prepares a draft', async () => {
     const back = await start()
     fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
     const dialog = await screen.findByRole('dialog', { name: 'New bot' })
@@ -138,9 +138,9 @@ describe('bot: interfaccia', () => {
     expect(back.api.botDraftFromWords).toHaveBeenCalledWith('rilegge i diff')
   })
 
-  it('spunte del bot e della barra del progetto sono le stesse; riga della coda con – M +', async () => {
+  it('the bot and the project bar checkboxes are the same; queue row with – M +', async () => {
     const back = await start([makeBot(1, { name: 'Revisore', pinned: true })])
-    // Barra del progetto (alfa è selezionato all'avvio).
+    // Project bar (alfa is selected at startup).
     const section = await screen.findByRole('region', { name: 'Project bots' })
     const box = within(section).getByRole('checkbox', { name: 'Revisore on this project' })
     expect(box).not.toBeChecked()
@@ -151,7 +151,7 @@ describe('bot: interfaccia', () => {
     fireEvent.click(within(section).getByRole('button', { name: 'One more' }))
     await waitFor(() => expect(within(section).getByTestId('bot-queue')).toHaveTextContent('of 3'))
     expect(back.api.setProjectMaxBots).toHaveBeenCalledWith(THREE[0].id, 3)
-    // Dal bot: la stessa spunta.
+    // From the bot: the same checkbox.
     fireEvent.click(screen.getByTestId('bot-tile'))
     const side = await screen.findByRole('complementary', { name: 'Bot bar' })
     expect(within(side).getByRole('checkbox', { name: 'Enable on alfa' })).toBeChecked()
@@ -159,7 +159,7 @@ describe('bot: interfaccia', () => {
     await waitFor(() => expect(back.api.setBotEnabled).toHaveBeenLastCalledWith('B0000000-0000-4000-8000-000000000001', THREE[0].id, false))
   })
 
-  it('il bot si apre come un progetto: chat della sua cartella, proposta di regola con Applica', async () => {
+  it('the bot opens like a project: chat of its folder, rule proposal with Apply', async () => {
     const back = await start([makeBot(1, { name: 'Anima', pinned: true }, { soulProposal: true })])
     fireEvent.click(screen.getByTestId('bot-tile'))
     const card = await screen.findByTestId('soul-proposal')
@@ -171,10 +171,10 @@ describe('bot: interfaccia', () => {
     await waitFor(() => expect(screen.queryByTestId('soul-proposal')).toBeNull())
   })
 
-  it('Impostazioni del bot: modulo su bot.json, Cronologia SOUL con Ripristina, Elimina nel Cestino', async () => {
+  it('bot Settings: form on bot.json, SOUL History with Restore, Delete to the Trash', async () => {
     const back = await start([makeBot(1, { name: 'Formale', pinned: true })])
     fireEvent.click(screen.getByTestId('bot-tile'))
-    // Nella barra del bot la voce si chiama «Impostazioni», non «Impostazioni bot»: il contesto basta.
+    // In the bot's bar the item is called «Settings», not «Bot settings»: the context is enough.
     expect(screen.queryByRole('button', { name: 'Bot settings' })).toBeNull()
     fireEvent.click(await within(screen.getByTestId('sidebar2')).findByRole('button', { name: 'Settings' }))
     expect(within(screen.getByRole('tablist', { name: 'Bot pane' })).getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true')
@@ -194,7 +194,7 @@ describe('bot: interfaccia', () => {
     await waitFor(() => expect(useApp.getState().selection.kind).toBe('bots'))
   })
 
-  it('Attenzione di un bot: raggruppata col suo nome, «Apri» porta al bot', async () => {
+  it("a bot's Attention: grouped under its name, «Open» goes to the bot", async () => {
     const bot = makeBot(1, { name: 'Tester' })
     const a: Attention = { id: 'A1', kind: 'botFailed', botId: bot.config.id, title: 'Tester: giro non riuscito', detail: 'boh', urgent: true, createdAt: '2026-12-05T10:00:00Z', source: { type: 'bot', id: `${bot.config.id}:giro` }, actions: ['open', 'ack'] }
     const quiet: Attention = { ...a, id: 'A2', kind: 'memoryPending', quiet: true, urgent: false, title: 'Tester vuole ricordare', source: { type: 'memory', id: bot.config.id }, actions: ['approve', 'reject', 'open'] }

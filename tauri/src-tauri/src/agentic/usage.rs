@@ -1,17 +1,17 @@
-//! «Usato da»: chi cita un agente. Le fonti (chat, bot, Sessioni, pipeline, altri agenti) le
-//! raccoglie chi chiama, dai dati veri di T1/T2/T5; qui c'è solo la regola: il nome dell'agente
-//! (o `@nome`, o il suo percorso) compare come **parola intera**, senza badare alle maiuscole.
-//! I nomi di meno di 3 caratteri non si cercano (troppi falsi positivi).
+//! «Used by»: who mentions an agent. The sources (chats, bots, Sessions, pipelines, other agents) are
+//! gathered by the caller, from the real T1/T2/T5 data; here there is only the rule: the agent's name
+//! (or `@name`, or its path) appears as a **whole word**, case-insensitive.
+//! Names shorter than 3 characters are not searched (too many false positives).
 
 use super::{UsedBy, UsedByKind};
 
-/// Un testo da guardare, con chi lo possiede.
+/// A text to look at, with its owner.
 #[derive(Debug, Clone)]
 pub struct Source {
     pub kind: UsedByKind,
     pub id: String,
     pub title: String,
-    /// (dove, testo): es. `("SOUL.md", "…")`.
+    /// (where, text): e.g. `("SOUL.md", "…")`.
     pub texts: Vec<(Option<String>, String)>,
 }
 
@@ -19,7 +19,7 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '-'
 }
 
-/// `needle` (già minuscolo) compare in `hay` come parola intera?
+/// Does `needle` (already lowercase) appear in `hay` as a whole word?
 pub fn mentions(hay: &str, needle: &str) -> bool {
     if needle.chars().count() < 3 {
         return false;
@@ -39,7 +39,7 @@ pub fn mentions(hay: &str, needle: &str) -> bool {
     false
 }
 
-/// Le fonti che citano l'agente `name` (o il suo file `path`). Esclude l'agente stesso.
+/// The sources that mention the agent `name` (or its file `path`). Excludes the agent itself.
 pub fn used_by(name: &str, path: &str, sources: &[Source]) -> Vec<UsedBy> {
     let name = name.trim().to_lowercase();
     let file = path.to_lowercase();

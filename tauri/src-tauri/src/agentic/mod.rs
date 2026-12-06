@@ -1,8 +1,8 @@
-//! La mappa del sistema agentico di una cartella (T6, piano §5.4): istruzioni, agenti, comandi,
-//! skill, hook, server MCP, plugin e marketplace, pipeline. Tutto **in sola lettura**, dentro la
-//! cartella (vedi [`confined`]), senza rete, con limiti di profondità e dimensione. Le uniche
-//! scritture: un agente modificato a mano (`write_agent`, con l'impronta) e l'elenco dei plugin
-//! abilitati in `.claude/settings.json` (`plugin_action`), entrambe confermate dall'utente.
+//! The map of a folder's agentic system (T6, plan §5.4): instructions, agents, commands, skills, hooks,
+//! MCP servers, plugins and marketplaces, pipelines. All **read-only**, inside the folder (see
+//! [`confined`]), without network, with depth and size limits. The only writes: an agent edited by
+//! hand (`write_agent`, with the hash) and the list of enabled plugins in `.claude/settings.json`
+//! (`plugin_action`), both confirmed by the user.
 
 pub mod confined;
 pub mod detail;
@@ -14,31 +14,31 @@ pub mod usage;
 
 use serde::{Deserialize, Serialize};
 
-/// Da dove viene un agente o un plugin (T9). **Non** dice dove gira: per quello c'è [`Location`].
+/// Where an agent or a plugin comes from (T9). It does **not** say where it runs: that is [`Location`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Origin {
-    /// File del progetto (anche un plugin del marketplace del repo, con la cartella nel repo).
+    /// Project files (also a plugin from the repo's marketplace, with its folder in the repo).
     #[default]
     Repo,
-    /// Un plugin installato da un marketplace (il nome sta nell'id `plugin@marketplace`).
+    /// A plugin installed from a marketplace (the name is in the id `plugin@marketplace`).
     Marketplace,
 }
 
-/// Dove gira (T9). Un plugin «da marketplace» con i file su questo Mac è `Local`.
+/// Where it runs (T9). A plugin «from a marketplace» with its files on this Mac is `Local`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Location {
-    /// I file stanno su questo Mac e il processo parte qui.
+    /// The files are on this Mac and the process starts here.
     #[default]
     Local,
-    /// Gira davvero fuori (server MCP `http`/`sse`, agente cloud).
+    /// It really runs elsewhere (`http`/`sse` MCP server, cloud agent).
     Remote,
-    /// Abilitato nel progetto ma i file non sono né nel repo né nella cache dei plugin.
+    /// Enabled in the project but the files are neither in the repo nor in the plugin cache.
     Missing,
 }
 
-/// Le piattaforme che sanno leggere un file.
+/// The platforms that can read a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Platform {
@@ -52,13 +52,13 @@ pub enum Platform {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Instruction {
-    /// Percorso relativo (anche id).
+    /// Relative path (also the id).
     pub path: String,
     pub name: String,
     pub platforms: Vec<Platform>,
     pub lines: u32,
     pub summary: String,
-    /// In una sottocartella (vale solo lì).
+    /// In a subfolder (it applies only there).
     pub nested: bool,
 }
 
@@ -71,19 +71,19 @@ pub struct AgentDef {
     pub description: String,
     pub model: Option<String>,
     pub tools: Vec<String>,
-    /// `permissionMode` (Claude) o simili, se dichiarato.
+    /// `permissionMode` (Claude) or similar, if declared.
     pub permission: Option<String>,
-    /// `memory:` del frontmatter (`project`, `local`, `user` o un percorso).
+    /// The frontmatter's `memory:` (`project`, `local`, `user` or a path).
     pub memory: Option<String>,
-    /// `nome@marketplace` se viene da un plugin.
+    /// `name@marketplace` if it comes from a plugin.
     pub plugin: Option<String>,
     /// Repo o marketplace (T9).
     #[serde(default)]
     pub origin: Origin,
-    /// Dove gira: un agente letto dal disco è sempre locale (T9).
+    /// Where it runs: an agent read from disk is always local (T9).
     #[serde(default)]
     pub location: Location,
-    /// Formato non documentato per quella piattaforma: letto «alla Claude», da verificare.
+    /// Undocumented format for that platform: read «the Claude way», to be verified.
     pub to_verify: bool,
     pub warnings: Vec<String>,
 }
@@ -92,7 +92,7 @@ pub struct AgentDef {
 #[serde(rename_all = "camelCase")]
 pub struct CommandDef {
     pub path: String,
-    /// Senza la barra: `review`, `git:commit`.
+    /// Without the slash: `review`, `git:commit`.
     pub name: String,
     pub platforms: Vec<Platform>,
     pub description: String,
@@ -138,9 +138,9 @@ pub struct McpServer {
     pub path: String,
     pub platforms: Vec<Platform>,
     pub transport: McpTransport,
-    /// Comando e argomenti (o l'URL), con i valori che sembrano segreti mascherati.
+    /// Command and arguments (or the URL), with values that look like secrets masked.
     pub command: String,
-    /// Solo i nomi delle variabili d'ambiente, mai i valori.
+    /// Only the names of the environment variables, never the values.
     pub env_keys: Vec<String>,
     pub plugin: Option<String>,
 }
@@ -152,14 +152,14 @@ pub struct PluginRef {
     pub id: String,
     pub name: String,
     pub marketplace: String,
-    /// Abilitato in `.claude/settings.json` (o `.local`): installato a livello di progetto.
+    /// Enabled in `.claude/settings.json` (or `.local`): installed at project level.
     pub enabled: bool,
-    /// `Repo` se la cartella del plugin sta nel progetto, `Marketplace` se viene dalla cache dei
-    /// plugin di Claude Code (o non c'è ancora).
+    /// `Repo` if the plugin's folder is in the project, `Marketplace` if it comes from Claude Code's
+    /// plugin cache (or is not there yet).
     pub origin: Origin,
-    /// `Local` se i file sono su questo Mac (letti), `Missing` se non ci sono.
+    /// `Local` if the files are on this Mac (read), `Missing` if not.
     pub location: Location,
-    /// Dove sono stati letti i file (`plugins/x` o `~/.claude/plugins/cache/…`).
+    /// Where the files were read (`plugins/x` or `~/.claude/plugins/cache/…`).
     pub dir: Option<String>,
     pub version: Option<String>,
     pub description: String,
@@ -188,7 +188,7 @@ pub struct ScanWarning {
 pub struct AgenticMap {
     pub place_id: String,
     pub root: String,
-    /// Cartella di un bot (SOUL.md, istruzioni/, MEMORY.md tra le istruzioni).
+    /// A bot's folder (`SOUL.md`, `istruzioni/`, `MEMORY.md` among the instructions).
     pub bot: bool,
     pub instructions: Vec<Instruction>,
     pub agents: Vec<AgentDef>,
@@ -197,18 +197,18 @@ pub struct AgenticMap {
     pub hooks: Vec<HookDef>,
     pub mcp: Vec<McpServer>,
     pub plugins: Vec<PluginRef>,
-    /// `.claude-plugin/marketplace.json`, se c'è.
+    /// `.claude-plugin/marketplace.json`, if present.
     pub marketplace_file: Option<String>,
     pub pipelines: Vec<PipelineRef>,
     pub platforms: Vec<Platform>,
     pub warnings: Vec<ScanWarning>,
-    /// Limiti raggiunti (troppe voci o troppa profondità): qualcosa può mancare.
+    /// Limits reached (too many entries or too deep): something may be missing.
     pub truncated: bool,
     pub elapsed_ms: f64,
 }
 
 impl AgenticMap {
-    /// C'è qualcosa da mostrare?
+    /// Is there anything to show?
     pub fn is_empty(&self) -> bool {
         self.instructions.is_empty()
             && self.agents.is_empty()
@@ -222,7 +222,7 @@ impl AgenticMap {
     }
 }
 
-/// Un campo del frontmatter, come lo mostra la Configurazione.
+/// A frontmatter field, as Configuration shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FmField {
@@ -252,7 +252,7 @@ pub struct Provenance {
     pub location: Location,
 }
 
-/// Chi cita l'agente.
+/// Who mentions the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UsedByKind {
@@ -267,10 +267,10 @@ pub enum UsedByKind {
 #[serde(rename_all = "camelCase")]
 pub struct UsedBy {
     pub kind: UsedByKind,
-    /// Id della chat, del bot, della Sessione, della pipeline; percorso per un agente.
+    /// Id of the chat, bot, Session, pipeline; path for an agent.
     pub id: String,
     pub title: String,
-    /// Dove lo cita (`SOUL.md`, `istruzioni/x.md`, `task`…).
+    /// Where it mentions it (`SOUL.md`, `istruzioni/x.md`, `task`…).
     pub r#where: Option<String>,
 }
 
@@ -281,12 +281,12 @@ pub enum RunStatus {
     Done,
     Failed,
     Stopped,
-    /// Finito, esito non registrato (turni di chat e terminali dal registro in memoria).
+    /// Finished, outcome not recorded (chat turns and terminals from the in-memory registry).
     Ended,
 }
 
-/// Un giro di chi cita l'agente: dal registro «in esecuzione» (in corso e finiti in questa
-/// sessione dell'app), dalle Sessioni (`sessions.json`) e dal registro dei bot.
+/// A run by whoever mentions the agent: from the «running» registry (running and finished in this app
+/// session), from the Sessions (`sessions.json`) and from the bots' log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecentRun {
@@ -306,15 +306,15 @@ pub struct RecentRun {
 pub struct AgentDetail {
     pub agent: AgentDef,
     pub raw: String,
-    /// Impronta del file (per `write_agent`).
+    /// Hash of the file (for `write_agent`).
     pub hash: String,
     pub fields: Vec<FmField>,
     pub memories: Vec<AgentMemory>,
-    /// Perché non ci sono memorie (es. «dell'utente: non si leggono»).
+    /// Why there are no memories (e.g. «the user's: not read»).
     pub memory_note: Option<String>,
     pub provenance: Provenance,
     pub used_by: Vec<UsedBy>,
     pub runs: Vec<RecentRun>,
-    /// Si può modificare (file nel repo, non troppo grande, cartella scrivibile).
+    /// It can be edited (file in the repo, not too large, writable folder).
     pub editable: bool,
 }

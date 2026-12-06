@@ -1,5 +1,5 @@
-// «Apri» un'Attenzione o una voce di «In esecuzione»: porta alla cosa giusta del progetto
-// (il terminale, la chat, la Sessione), al bot (T5) o alla pipeline del giro (T7).
+// «Open» an Attention or a «Running» item: goes to the right thing in the project (the terminal, the
+// chat, the Session), to the bot (T5) or to the run's pipeline (T7).
 
 import type { AttentionSource, RunningItem } from '../ipc/types'
 import { useAttention } from '../state/attention'
@@ -10,7 +10,7 @@ import { botIdOf, isBotPlace, placeId } from '../bots/model'
 import { useAgentic } from '../state/agentic'
 import { usePipelines } from '../state/pipelines'
 
-/** Apre la pipeline di un giro, sulla scheda Agenti: `<runId>` o `<runId>:<gateId>`. */
+/** Opens a run's pipeline, on the Agents tab: `<runId>` or `<runId>:<gateId>`. */
 async function openRun(pid: string, source: string) {
   const [runId, gateId] = source.split(':')
   const work = useWork.getState()
@@ -20,7 +20,7 @@ async function openRun(pid: string, source: string) {
 }
 
 export function openSource(projectId: string | null | undefined, source: { type: AttentionSource['type'] | RunningItem['kind']; id: string }, botId?: string | null) {
-  // Bot: si apre il bot (le Impostazioni per la memoria, la chat per il resto).
+  // Bot: open the bot (Settings for memory, the chat for the rest).
   const bot = botId ?? (source.type === 'bot' || source.type === 'memory' ? source.id.split(':')[0] : null)
   if (bot && (source.type === 'bot' || source.type === 'memory' || !projectId || isBotPlace(projectId))) {
     const id = botIdOf(bot) ?? bot

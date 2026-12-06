@@ -1,7 +1,7 @@
-//! Criterio 1 di T2 (seconda parte): PTY con `/bin/sh` in /tmp (echo, resize, UTF-8 a 4 byte
-//! spezzato fra due letture, chiusura senza figli orfani, ⇧Invio) e ciclo di vita dei terminali
-//! (lock degli agenti, conflitto, Riapri con `--resume`, persistenza). Shell sempre `/bin/sh` con
-//! HOME temporanea; l'«agente» è uno script finto in /tmp, mai il `claude` vero.
+//! T2 criterion 1 (second part): PTY with `/bin/sh` in /tmp (echo, resize, 4-byte UTF-8 split
+//! between two reads, close without orphan children, ⇧Enter) and the terminals' life cycle (agent
+//! locks, conflict, Reopen with `--resume`, persistence). Shell always `/bin/sh` with a temporary
+//! HOME; the «agent» is a fake script in /tmp, never the real `claude`.
 
 mod common;
 
@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 const PID: &str = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
 const WAIT: Duration = Duration::from_secs(10);
 
-/* ---------- Raccolta degli eventi ---------- */
+/* ---------- Collecting the events ---------- */
 
 #[derive(Default)]
 struct Seen {
@@ -120,7 +120,7 @@ fn opts() -> PtyOptions {
 fn gone(pid: i32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
-        // SAFETY: solo controllo d'esistenza di processi avviati da questo test.
+        // SAFETY: only an existence check of processes started by this test.
         if unsafe { libc::kill(pid, 0) } != 0 {
             return true;
         }
@@ -132,7 +132,7 @@ fn gone(pid: i32) -> bool {
 /* ---------- PTY ---------- */
 
 #[test]
-fn pty_echo_e_uscita() {
+fn pty_echo_and_exit() {
     let dir = common::tmp();
     let c = Collector::default();
     let p = PtyProcess::spawn(&sh(dir.path(), &["-i"]), 80, 24, opts(), c.on_event()).unwrap();
@@ -145,7 +145,7 @@ fn pty_echo_e_uscita() {
 }
 
 #[test]
-fn pty_dimensioni_iniziali_e_resize() {
+fn pty_initial_size_and_resize() {
     let dir = common::tmp();
     let c = Collector::default();
     let p = PtyProcess::spawn(
@@ -156,7 +156,7 @@ fn pty_dimensioni_iniziali_e_resize() {
         c.on_event(),
     )
     .unwrap();
-    // La griglia vera c'è prima che il programma parta.
+    // The real grid is there before the program starts.
     c.wait_text("33 101");
     p.resize(120, 40).unwrap();
     assert_eq!(p.size(), Some((120, 40)));
@@ -166,10 +166,10 @@ fn pty_dimensioni_iniziali_e_resize() {
 }
 
 #[test]
-fn pty_carattere_di_4_byte_spezzato_fra_due_letture() {
+fn pty_4_byte_character_split_between_two_reads() {
     let dir = common::tmp();
     let c = Collector::default();
-    // 😀 = F0 9F 98 80: due byte, una pausa più lunga dell'accorpamento, gli altri due.
+    // 😀 = F0 9F 98 80: two bytes, a pause longer than the coalescing, the other two.
     let script = r"printf '\360\237'; sleep 0.3; printf '\230\200 fine'";
     let _p = PtyProcess::spawn(
         &sh(dir.path(), &["-c", script]),
@@ -191,10 +191,10 @@ fn pty_carattere_di_4_byte_spezzato_fra_due_letture() {
 }
 
 #[test]
-fn chiusura_a_scalare_senza_figli_orfani() {
+fn escalating_close_without_orphan_children() {
     let dir = common::tmp();
     let c = Collector::default();
-    // Shell e figli ignorano SIGHUP e SIGTERM: serve il SIGKILL al gruppo.
+    // Shell and children ignore SIGHUP and SIGTERM: SIGKILL to the group is needed.
     let script =
         r#"trap '' HUP TERM; sleep 1000 & a=$!; sleep 1000 & b=$!; echo "figli $a $b ."; wait"#;
     let p = PtyProcess::spawn(
@@ -220,7 +220,7 @@ fn chiusura_a_scalare_senza_figli_orfani() {
         Duration::from_millis(200),
     );
     assert!(p.wait_exit(WAIT));
-    // Ci sono voluti i tre passi.
+    // All three steps were needed.
     assert!(started.elapsed() >= Duration::from_millis(350));
     for k in kids {
         assert!(gone(k), "figlio {k} ancora vivo");
@@ -229,14 +229,14 @@ fn chiusura_a_scalare_senza_figli_orfani() {
 }
 
 #[test]
-fn chiusura_raggiunge_il_job_in_primo_piano() {
+fn close_reaches_the_foreground_job() {
     let dir = common::tmp();
     let c = Collector::default();
     let p = PtyProcess::spawn(&sh(dir.path(), &["-i"]), 80, 24, opts(), c.on_event()).unwrap();
     p.write(b"echo pronto-$((1+1))\n");
     c.wait_text("pronto-2");
     p.write(b"sleep 1000\n");
-    // Con il controllo dei job il comando ha un suo gruppo, in primo piano sul PTY.
+    // With job control the command has its own group, in the foreground on the PTY.
     let deadline = Instant::now() + WAIT;
     let fg = loop {
         let fg = p.foreground_group().unwrap_or(0);
@@ -259,7 +259,7 @@ fn chiusura_raggiunge_il_job_in_primo_piano() {
 }
 
 #[test]
-fn maiusc_invio_arriva_come_esc_cr() {
+fn shift_enter_arrives_as_esc_cr() {
     assert_eq!(SHIFT_ENTER, b"\x1b\r");
     let dir = common::tmp();
     let c = Collector::default();
@@ -275,13 +275,13 @@ fn maiusc_invio_arriva_come_esc_cr() {
     p.write(SHIFT_ENTER);
     p.write(b"\x04");
     c.wait("uscita", |s| s.exited.is_some());
-    // od mostra ESC (033) seguito dall'a capo del CR (ICRNL lo traduce in \n).
+    // od shows ESC (033) followed by the CR's newline (ICRNL turns it into \n).
     let text = c.text();
     assert!(text.contains("033  \\n"), "{text:?}");
 }
 
 #[test]
-fn campanella_vera_e_non_quella_degli_osc() {
+fn real_bell_and_not_the_osc_one() {
     let dir = common::tmp();
     let c = Collector::default();
     let _p = PtyProcess::spawn(
@@ -302,7 +302,7 @@ fn campanella_vera_e_non_quella_degli_osc() {
     assert_eq!(c.0 .0.lock().unwrap().bells, 1);
 }
 
-/* ---------- Ciclo di vita dei terminali ---------- */
+/* ---------- Terminals' life cycle ---------- */
 
 struct Env {
     _dir: tempfile::TempDir,
@@ -391,7 +391,7 @@ impl Env {
 }
 
 #[test]
-fn shell_nel_progetto_senza_lock_e_chiusa_senza_resti() {
+fn shell_in_project_without_lock_and_closed_without_leftovers() {
     let e = env();
     let c = Collector::default();
     let info = e
@@ -409,12 +409,12 @@ fn shell_nel_progetto_senza_lock_e_chiusa_senza_resti() {
     assert_eq!(info.status, TerminalStatus::Running);
     assert_eq!(info.terminal.title, "Shell");
     let id = info.terminal.id.clone();
-    // La Shell non prende il lock di scrittura.
+    // The Shell does not take the write lock.
     assert!(e.lock.holder(&e.root_str()).is_none());
     e.store.write(&id, b"echo cortex-$((6*7)) $PWD\n").unwrap();
     c.wait_text("cortex-42");
     c.wait_text("progetto");
-    // Il file del progetto c'è, con il record.
+    // The project's file is there, with the record.
     let file = e.data.join(format!("terminals/{PID}.json"));
     assert!(std::fs::read_to_string(&file)
         .unwrap()
@@ -431,7 +431,7 @@ fn shell_nel_progetto_senza_lock_e_chiusa_senza_resti() {
 }
 
 #[test]
-fn agente_prende_il_lock_e_lo_rilascia_all_uscita() {
+fn agent_takes_the_lock_and_releases_it_on_exit() {
     let e = env();
     let c = Collector::default();
     let info = e
@@ -452,7 +452,7 @@ fn agente_prende_il_lock_e_lo_rilascia_all_uscita() {
     assert!(c.text().contains(&sid));
     let holder = e.lock.holder(&e.root_str()).unwrap();
     assert_eq!(holder, LockOwner::terminal(&id, "Claude Code"));
-    // Un secondo agente nella stessa cartella chiede conferma e non crea nulla.
+    // A second agent in the same folder asks for confirmation and creates nothing.
     let err = e
         .store
         .open(
@@ -467,11 +467,11 @@ fn agente_prende_il_lock_e_lo_rilascia_all_uscita() {
         .unwrap_err();
     assert!(err.to_string().contains("has an agent at work"), "{err}");
     assert_eq!(e.store.list(&e.project()).len(), 1);
-    // La riga inviata segna la sessione come usata.
+    // The line sent marks the session as used.
     e.store.write(&id, b"ciao\r").unwrap();
     c.wait_text("ricevuto:ciao");
     assert!(e.store.record(&id).unwrap().claude_session_used);
-    // Fine del programma (EOF): il lock si libera.
+    // End of the program (EOF): the lock is released.
     e.store.write(&id, b"\x04").unwrap();
     c.wait_text("Process ended (code 0)");
     assert!(e.lock.holder(&e.root_str()).is_none());
@@ -482,7 +482,7 @@ fn agente_prende_il_lock_e_lo_rilascia_all_uscita() {
 }
 
 #[test]
-fn riapri_dopo_il_riavvio_riprende_claude() {
+fn reopen_after_restart_resumes_claude() {
     let e = env();
     let c = Collector::default();
     let info = e
@@ -505,7 +505,7 @@ fn riapri_dopo_il_riavvio_riprende_claude() {
     e.store.terminate_all(Duration::from_secs(5));
     assert!(e.store.wait_exit(&id, WAIT));
 
-    // «Riavvio»: un nuovo store sugli stessi dati vede il terminale fermo.
+    // «Restart»: a new store on the same data sees the stopped terminal.
     let gate = common::isolated_gate(&e.data);
     let agents = AgentStore::new(
         gate.clone(),
@@ -549,7 +549,7 @@ fn riapri_dopo_il_riavvio_riprende_claude() {
 }
 
 #[test]
-fn worktree_sparito_riparte_nella_cartella_principale() {
+fn gone_worktree_restarts_in_the_main_folder() {
     let e = env();
     let c = Collector::default();
     let ws = ChatWorkspace {
@@ -576,7 +576,7 @@ fn worktree_sparito_riparte_nella_cartella_principale() {
 }
 
 #[test]
-fn file_dei_terminali_rotto_o_piu_recente_messo_da_parte() {
+fn broken_or_newer_terminals_file_set_aside() {
     let e = env();
     std::fs::create_dir_all(e.data.join("terminals")).unwrap();
     let file = e.data.join(format!("terminals/{PID}.json"));
@@ -603,7 +603,7 @@ fn file_dei_terminali_rotto_o_piu_recente_messo_da_parte() {
 }
 
 #[test]
-fn shift_invio_non_segna_claude_come_usato_e_avvio_doppio_rifiutato() {
+fn shift_enter_does_not_mark_claude_used_and_double_start_refused() {
     let e = env();
     let c = Collector::default();
     let info = e
@@ -620,7 +620,7 @@ fn shift_invio_non_segna_claude_come_usato_e_avvio_doppio_rifiutato() {
         .unwrap();
     let id = info.terminal.id.clone();
     c.wait_text("claude-finto");
-    // Già in esecuzione: un secondo avvio non crea un secondo processo.
+    // Already running: a second start does not create a second process.
     let again = e.store.start(&e.project(), &id, 80, 24, false, c.sink());
     assert!(
         matches!(
@@ -636,10 +636,10 @@ fn shift_invio_non_segna_claude_come_usato_e_avvio_doppio_rifiutato() {
     e.store.terminate_all(Duration::from_secs(5));
 }
 
-/* ---------- T3: Attenzioni e «In esecuzione» dai terminali ---------- */
+/* ---------- T3: Attentions and «Running» from the terminals ---------- */
 
 #[test]
-fn campanella_di_un_agente_crea_un_attenzione_e_tornare_la_risolve() {
+fn agent_bell_creates_an_attention_and_coming_back_resolves_it() {
     use cortex_tauri_lib::attentions::{AttentionKind, SourceType};
     use cortex_tauri_lib::hub::{Focus, Hub};
     use cortex_tauri_lib::running::{RunningKind, Starter};
@@ -670,7 +670,7 @@ fn campanella_di_un_agente_crea_un_attenzione_e_tornare_la_risolve() {
     assert_eq!(running[0].started_by, Starter::User);
     assert_eq!(running[0].project_id.as_deref(), Some(PID));
 
-    // L'agente suona la campanella (BEL vero nell'output) e non lo stai guardando.
+    // The agent rings the bell (real BEL in the output) and you are not looking at it.
     e.store.write(&id, b"uno\x07\r").unwrap();
     c.wait_text("ricevuto:uno");
     assert!(common::eventually(WAIT, || hub
@@ -683,7 +683,7 @@ fn campanella_di_un_agente_crea_un_attenzione_e_tornare_la_risolve() {
     assert_eq!(a.project_id.as_deref(), Some(PID));
     let file = std::fs::read_to_string(e.data.join("attentions.json")).unwrap();
     assert!(file.contains(&a.id), "persistita");
-    // Di nuovo: sempre una sola.
+    // Again: still only one.
     e.store.write(&id, b"due\x07\r").unwrap();
     c.wait_text("ricevuto:due");
     assert!(common::eventually(WAIT, || hub
@@ -692,20 +692,20 @@ fn campanella_di_un_agente_crea_un_attenzione_e_tornare_la_risolve() {
         .is_some()));
     assert_eq!(hub.attentions.all().len(), 1);
 
-    // Tornare a guardarlo la risolve.
+    // Looking at it again resolves it.
     hub.set_focus(Focus {
         terminal_id: Some(id.clone()),
         chat_id: None,
     });
     e.store.shown(&id);
     assert!(hub.attentions.open_for(SourceType::Terminal, &id).is_none());
-    // A schermo, la campanella non crea nulla.
+    // On screen, the bell creates nothing.
     e.store.write(&id, b"tre\x07\r").unwrap();
     c.wait_text("ricevuto:tre");
     std::thread::sleep(Duration::from_millis(200));
     assert!(hub.attentions.open_for(SourceType::Terminal, &id).is_none());
 
-    // Stop dal registro: il processo esce, la voce sparisce, il terminale resta.
+    // Stop from the registry: the process exits, the entry disappears, the terminal stays.
     hub.running.stop(&running[0].id).unwrap();
     c.wait_text("Process ended");
     assert!(common::eventually(WAIT, || hub.running.count() == 0));

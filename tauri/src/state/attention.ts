@@ -1,5 +1,5 @@
-// Attenzioni e «In esecuzione ora» (T3): gli elenchi vivono in Rust (`attentions.json`, registro
-// in memoria); qui la copia per la UI, riletta a ogni `attentions-changed` / `running-changed`.
+// Attention and «Running now» (T3): the lists live in Rust (`attentions.json`, in-memory registry);
+// here the copy for the UI, reread at every `attentions-changed` / `running-changed`.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
@@ -65,7 +65,7 @@ export const useAttention = create<AttentionState>()((set, get) => {
     async resolve(id, action) {
       const api = get().api
       if (!api) return null
-      // Subito fuori dalla lista: l'evento da Rust conferma (o la rimette).
+      // Out of the list right away: the event from Rust confirms (or puts it back).
       set({ attentions: get().attentions.filter((a) => a.id !== id) })
       try {
         const a = await api.resolveAttention(id, action)

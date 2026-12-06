@@ -1,7 +1,7 @@
-// CORTEX_SMOKE=restore (T11, solo debug): due avvii con la stessa cartella dati in /tmp.
-// Primo: progetto fixture, una shell `/bin/sh` lasciata viva, File su README.md; Rust sposta e
-// ridimensiona la finestra ed esce (la shell diventa «in pausa · riavvio»).
-// Secondo: aspetta la ripresa e chiede a Rust di contare i processi e controllare la finestra.
+// CORTEX_SMOKE=restore (T11, debug only): two launches with the same data folder in /tmp.
+// First: fixture project, a `/bin/sh` shell left alive, Files on README.md; Rust moves and resizes the
+// window and exits (the shell becomes «Paused · restart»).
+// Second: waits for the restore and asks Rust to count the processes and check the window.
 
 import type { IpcClient } from '../ipc/client'
 import type { BootInfo } from '../ipc/types'

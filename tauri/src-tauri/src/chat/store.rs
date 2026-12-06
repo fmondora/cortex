@@ -1,15 +1,15 @@
-//! Le chat di progetto in memoria e i loro turni (porta di `ConversationStore`/`ChatTranscript`).
+//! Project chats in memory and their turns (port of `ConversationStore`/`ChatTranscript`).
 //!
-//! - La lista legge solo l'indice; la storia si carica quando si apre la chat o serve a un turno.
-//! - Ogni modifica passa da `mutate`: si applica in memoria sotto un mutex breve, poi (fuori dal
-//!   mutex) si scrive. Le scritture di una chat sono ordinate per versione: una copia più vecchia
-//!   non sovrascrive mai una più nuova, anche con più thread. Nessun lock tenuto durante l'I/O.
-//! - Un turno per chat; chat diverse girano in parallelo, ognuna con il suo processo, il suo thread
-//!   e il suo `Channel`. Il thread del turno ha **un solo timer** (`recv_timeout`) riarmato a ogni
-//!   riga: scadenza del salvataggio differito (testo parziale al massimo ogni 2 s) e timeout di
-//!   inattività («bloccato?», non uccide nulla).
-//! - Il lock di scrittura è una guardia posseduta dal thread del turno: si rilascia comunque
-//!   finisca (fine, Stop, crash, SIGKILL, panic).
+//! - The list reads only the index; the history is loaded when the chat opens or a turn needs it.
+//! - Every change goes through `mutate`: it is applied in memory under a short mutex, then (outside the
+//!   mutex) written. A chat's writes are ordered by version: an older copy never overwrites a newer
+//!   one, even with several threads. No lock held during I/O.
+//! - One turn per chat; different chats run in parallel, each with its process, its thread and its
+//!   `Channel`. The turn's thread has **a single timer** (`recv_timeout`) re-armed at every line:
+//!   the deferred save's due time (partial text at most every 2 s) and the inactivity timeout
+//!   («stuck?», it kills nothing).
+//! - The write lock is a guard owned by the turn's thread: it is released however the turn ends (end,
+//!   Stop, crash, SIGKILL, panic).
 
 use super::archive::{corrupt_warning, newer_warning, Archive, LoadFailure};
 use super::model::*;
@@ -36,14 +36,14 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub struct ChatConfig {
-    /// `None` = `CORTEX_CLAUDE_BIN`, poi `claude` nel PATH della shell di login.
+    /// `None` = `CORTEX_CLAUDE_BIN`, then `claude` in the login shell PATH.
     pub claude_bin: Option<PathBuf>,
-    /// Variabili in più per il processo (i test passano qui `FAKE_CLAUDE_*`).
+    /// Extra variables for the process (the tests pass `FAKE_CLAUDE_*` here).
     pub env: Vec<(String, String)>,
     pub inactivity: Duration,
     pub kill_timeout: Duration,
     pub save_interval: Duration,
-    /// Dopo l'uscita del processo, quanto si aspetta ancora l'uscita sulla pipe (nipoti).
+    /// After the process exits, how long to still wait for the pipe to close (grandchildren).
     pub drain: Duration,
     pub model: Option<String>,
 }
@@ -71,7 +71,7 @@ pub enum TurnStatus {
     Interrupted,
 }
 
-/// Eventi di un turno sul `Channel`, in ordine.
+/// A turn's events on the `Channel`, in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -86,7 +86,7 @@ pub enum ChatEvent {
         lock_owner: Option<LockOwner>,
         user_message_id: Option<String>,
     },
-    /// `replace`: il blocco completo sostituisce il testo arrivato (o arriva senza delta).
+    /// `replace`: the complete block replaces the text received (or arrives without deltas).
     TextDelta {
         message_id: String,
         text: String,
@@ -119,13 +119,13 @@ pub enum ChatEvent {
 
 pub type EventSink = Arc<dyn Fn(ChatEvent) + Send + Sync>;
 
-/* ---------- T5: turni preparati da fuori (chat dei bot) ---------- */
+/* ---------- T5: turns prepared from outside (bot chats) ---------- */
 
-/// Ciò che serve al planner per preparare il turno di una chat di bot.
+/// What the planner needs to prepare a bot chat's turn.
 #[derive(Debug, Clone)]
 pub struct TurnPlanRequest {
     pub chat_id: String,
-    /// L'entità della chat (per i bot: l'id del bot).
+    /// The chat's entity (for bots: the bot's id).
     pub owner_id: String,
     pub message: String,
     pub session_id: String,
@@ -133,21 +133,21 @@ pub struct TurnPlanRequest {
     pub directory: String,
 }
 
-/// Risorse da tenere vive per tutto il turno (si rilasciano con `Drop`).
+/// Resources kept alive for the whole turn (released with `Drop`).
 pub type PlanGuard = Box<dyn std::any::Any + Send>;
 
-/// Il turno preparato: argomenti, variabili in più, eseguibile (se diverso) e la guardia.
+/// The prepared turn: arguments, extra variables, executable (if different) and the guard.
 pub struct TurnPlan {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub guard: PlanGuard,
 }
 
-/// `Err(problemi)`: il turno non parte e la chat lo dice.
+/// `Err(problems)`: the turn does not start and the chat says so.
 pub type TurnPlanner = Arc<dyn Fn(&TurnPlanRequest) -> Result<TurnPlan, Vec<String>> + Send + Sync>;
 pub type ChangeSink = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// Il progetto di un comando: id e cartella (letti da `projects.json`).
+/// A command's project: id and folder (read from `projects.json`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectRef {
     pub id: String,
@@ -170,7 +170,7 @@ pub struct CreateChatOpts {
     pub workspace: Option<ChatWorkspace>,
 }
 
-/// Cosa si consente da un riquadro dei rifiuti.
+/// What a denial box allows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PermissionGrant {
@@ -210,7 +210,7 @@ pub enum GrantScope {
     Project,
 }
 
-/// Un rifiuto è coperto da ciò che è già stato aggiunto da un riquadro.
+/// A denial is covered by what a box has already added.
 pub fn is_granted(d: &ChatPermissionDenial, added: &[String]) -> bool {
     added.iter().any(|item| {
         if item == GRANT_PROJECT_SERVERS {
@@ -265,7 +265,7 @@ fn tool_finished(m: &Message) -> Option<ChatEvent> {
     })
 }
 
-/// Applica un evento in coda alla cronologia; restituisce gli eventi da mandare alla UI.
+/// Applies an event at the end of the history; returns the events to send to the UI.
 pub fn apply_event(e: &StreamEvent, messages: &mut Vec<Message>) -> Vec<ChatEvent> {
     let streaming_assistant = |ms: &Vec<Message>| {
         ms.last()
@@ -412,8 +412,8 @@ pub fn apply_event(e: &StreamEvent, messages: &mut Vec<Message>) -> Vec<ChatEven
     }
 }
 
-/// A fine turno: ciò che era in corso diventa completo (o interrotto; uno strumento senza
-/// risultato non è mai «completo»).
+/// At the end of the turn: what was in progress becomes complete (or interrupted; a tool without a
+/// result is never «complete»).
 pub fn finish_turn(messages: &mut [Message], interrupted: bool) {
     for m in messages.iter_mut() {
         if m.status == MessageStatus::Streaming {
@@ -426,7 +426,7 @@ pub fn finish_turn(messages: &mut [Message], interrupted: bool) {
     }
 }
 
-/// Rifiuti del turno: quelli del `result` più gli strumenti inesistenti nuovi, una volta ciascuno.
+/// The turn's denials: those of the `result` plus the new nonexistent tools, once each.
 pub fn turn_denials(
     result: &[ChatPermissionDenial],
     new_messages: &[&Message],
@@ -454,7 +454,7 @@ pub fn turn_denials(
 }
 
 pub fn copy_title(title: &str) -> String {
-    // «(copia)»: copies made before T13a.
+    // `(copia)`: copies made before T13a.
     if title.ends_with("(copy)") || title.ends_with("(copia)") {
         title.into()
     } else {
@@ -514,26 +514,26 @@ pub struct ChatStore {
     on_chats_changed: Mutex<Option<ChangeSink>>,
     chat_writers: Mutex<HashMap<String, Arc<Mutex<u64>>>>,
     index_writers: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    /// Attenzioni e «In esecuzione» (T3); senza, la chat va lo stesso.
+    /// Attention and «Running» (T3); without them, the chat works anyway.
     hub: Mutex<Option<Arc<Hub>>>,
-    /// Impostazioni › Chat (T3): modalità delle chat nuove e avviso di inattività.
+    /// Settings › Chat (T3): mode of new chats and inactivity warning.
     prefs: Mutex<ChatPrefs>,
-    /// T5: le chat dei bot. Il turno lo prepara il planner (SOUL, MEMORY, server `cortex_*`) e
-    /// «In esecuzione» e Attenzioni parlano del bot, non di un progetto.
+    /// T5: bot chats. The planner prepares the turn (SOUL, MEMORY, `cortex_*` server) and «Running»
+    /// and Attention talk about the bot, not a project.
     planner: Mutex<Option<TurnPlanner>>,
     bot_mode: bool,
-    /// T10a: i proprietari delle sessioni di Claude (condiviso con i terminali).
+    /// T10a: the owners of Claude sessions (shared with the terminals).
     owners: Mutex<Option<Arc<OwnerRegistry>>>,
-    /// T10a: chat (id maiuscolo) → terminale vivo che la tiene. Solo in memoria.
+    /// T10a: chat (upper-case id) → live terminal holding it. In memory only.
     live_terminals: Mutex<HashMap<String, String>>,
 }
 
-/// Le impostazioni della chat che la cambiano dal vivo (quelle di Swift, in `agents.json`).
+/// The chat settings that change it live (Swift's, in `agents.json`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ChatPrefs {
-    /// `None` = Sola lettura.
+    /// `None` = Read-only.
     pub default_mode: Option<ChatMode>,
-    /// `None` = quella di `ChatConfig` (120 s).
+    /// `None` = the one in `ChatConfig` (120 s).
     pub inactivity: Option<Duration>,
 }
 
@@ -541,7 +541,7 @@ fn not_found(what: &str) -> CortexError {
     CortexError::NotFound(format!("{what} not found."))
 }
 
-/// Chiave di un'entità (UUID maiuscolo).
+/// An entity's key (upper-case UUID).
 fn up(s: &str) -> String {
     s.to_uppercase()
 }
@@ -552,7 +552,7 @@ impl ChatStore {
         Self::build(gate, lock, cfg, archive, false)
     }
 
-    /// Le chat dei bot (T5): stesso formato, cartelle `bots/<slug>/chats` decise dall'archivio.
+    /// Bot chats (T5): same format, `bots/<slug>/chats` folders decided by the archive.
     pub fn new_for_bots(
         gate: Arc<WriteGate>,
         lock: Arc<EditLock>,
@@ -601,7 +601,7 @@ impl ChatStore {
         self.owners.lock().ok().and_then(|g| g.clone())
     }
 
-    /// T10a: il terminale vivo che tiene la chat, se c'è.
+    /// T10a: the live terminal holding the chat, if any.
     pub fn live_terminal(&self, chat_id: &str) -> Option<String> {
         self.live_terminals
             .lock()
@@ -609,7 +609,7 @@ impl ChatStore {
             .and_then(|m| m.get(&up(chat_id)).cloned())
     }
 
-    /// T10a: la chat è (o non è più) aperta in un terminale.
+    /// T10a: the chat is (or no longer is) open in a terminal.
     pub fn set_live_terminal(&self, chat_id: &str, terminal_id: Option<&str>) {
         let cid = up(chat_id);
         {
@@ -637,7 +637,7 @@ impl ChatStore {
         s
     }
 
-    /// T10a: rifiuta se la sessione della chat è tenuta da un terminale vivo (`sessionBusy`).
+    /// T10a: refuses if the chat's session is held by a live terminal (`sessionBusy`).
     pub fn check_session_free(&self, chat_id: &str) -> CortexResult<()> {
         let cid = up(chat_id);
         let sid = self
@@ -662,8 +662,8 @@ impl ChatStore {
         Ok(())
     }
 
-    /// T10a: l'id della sessione di Claude della chat, assegnato ora (sotto il lock) se manca, e
-    /// se la sessione è già iniziata. Chat e terminale usano così lo stesso id.
+    /// T10a: the id of the chat's Claude session, assigned now (under the lock) if missing, and whether
+    /// the session has already started. Chat and terminal thus use the same id.
     pub fn ensure_session_id(&self, chat_id: &str) -> CortexResult<(String, bool)> {
         let cid = up(chat_id);
         let (sid, started, assigned) = {
@@ -687,7 +687,7 @@ impl ChatStore {
         Ok((sid, started))
     }
 
-    /// T10a: apre un tratto nel terminale (chiude quelli rimasti aperti).
+    /// T10a: opens a stretch in the terminal (closes those left open).
     pub fn open_span(&self, chat_id: &str, terminal_id: &str) -> CortexResult<()> {
         let cid = up(chat_id);
         let tid = terminal_id.to_uppercase();
@@ -712,8 +712,8 @@ impl ChatStore {
         Ok(())
     }
 
-    /// T10a: chiude il tratto del terminale e aggiunge i turni catturati dagli hook
-    /// (`via: "terminal"`). `used` = nel terminale è stata inviata almeno una riga.
+    /// T10a: closes the terminal stretch and adds the turns captured by the hooks (`via: "terminal"`).
+    /// `used` = at least one line was sent in the terminal.
     pub fn close_span(
         &self,
         project_id: &str,
@@ -744,8 +744,8 @@ impl ChatStore {
         Ok(())
     }
 
-    /// T10a: la chat nata da un terminale Claude aperto da zero (stesso id di sessione, già
-    /// iniziata, titolo del terminale).
+    /// T10a: the chat born from a Claude terminal opened from scratch (same session id, already
+    /// started, the terminal's title).
     pub fn create_linked(
         &self,
         project_id: &str,
@@ -778,10 +778,10 @@ impl ChatStore {
         self.summary_or_err(&id)
     }
 
-    /// T10a: «Usa una nuova Sessione» per una chat (cartella occupata). Non iniziata: cambia
-    /// cartella e basta. Iniziata: con `resume_across` (passo zero, punto 4) passa alla Sessione e
-    /// riprende; altrimenti nasce una chat nuova nella Sessione con «Riparti con un riassunto» e
-    /// la vecchia resta com'era. Restituisce la chat da usare.
+    /// T10a: «Use a new Session» for a chat (busy folder). Not started: it just changes folder.
+    /// Started: with `resume_across` (step zero, point 4) it moves to the Session and resumes;
+    /// otherwise a new chat is born in the Session with «Restart with a summary» and the old one stays
+    /// as it was. Returns the chat to use.
     pub fn move_to_session(
         &self,
         project_id: &str,
@@ -867,13 +867,13 @@ impl ChatStore {
         *self.prefs.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Il tempo senza eventi dopo cui un turno mostra «bloccato?».
+    /// The time without events after which a turn shows «stuck?».
     pub fn inactivity(&self) -> Duration {
         self.prefs().inactivity.unwrap_or(self.cfg.inactivity)
     }
 
-    /// Il sink di un turno, osservato: «In esecuzione» dall'inizio alla fine, Attenzioni per gli
-    /// errori e i rifiuti di una chat che non hai davanti, risolte quando la chat riparte.
+    /// A turn's sink, observed: «Running» from start to end, Attention for errors and denials of a
+    /// chat you are not looking at, resolved when the chat starts again.
     fn observed(
         self: &Arc<Self>,
         pid: &str,
@@ -1014,7 +1014,7 @@ impl ChatStore {
 
     /* ----- Persistenza ----- */
 
-    /// Apre il progetto (una volta): migrazione, indice (ricostruito se serve).
+    /// Opens the project (once): migration, index (rebuilt if needed).
     fn ensure_loaded(&self, project_id: &str) {
         if self.inner().summaries.contains_key(project_id) {
             return;
@@ -1064,7 +1064,7 @@ impl ChatStore {
         }
     }
 
-    /// Scrive la chat se questa copia è più nuova dell'ultima scritta.
+    /// Writes the chat if this copy is newer than the last one written.
     fn write_chat(&self, c: &Conversation, version: u64) -> CortexResult<()> {
         let w = {
             let mut ws = self.chat_writers.lock().unwrap_or_else(|e| e.into_inner());
@@ -1102,7 +1102,7 @@ impl ChatStore {
         Ok(())
     }
 
-    /// Scrive subito l'ultima versione in memoria della chat (e l'indice se cambia).
+    /// Writes at once the chat's latest in-memory version (and the index if it changes).
     fn save_now(&self, chat_id: &str) -> CortexResult<()> {
         let snap = {
             let inner = self.inner();
@@ -1119,7 +1119,7 @@ impl ChatStore {
         r.and(r2)
     }
 
-    /// Modifica sul posto, poi indice in memoria e (con `Save::Now`) scrittura fuori dal mutex.
+    /// Edits in place, then the in-memory index and (with `Save::Now`) the write outside the mutex.
     fn mutate<R>(
         &self,
         chat_id: &str,
@@ -1143,9 +1143,9 @@ impl ChatStore {
         Ok(r)
     }
 
-    /// Carica la storia della chat (dal disco se serve). Un file illeggibile esce dall'indice con
-    /// un avviso; le altre chat non ne risentono.
-    /// Apre la chat e ricontrolla il suo worktree (unito o scartato → avviso, invio bloccato).
+    /// Loads the chat's history (from disk if needed). An unreadable file leaves the index with a
+    /// warning; the other chats are not affected.
+    /// Opens the chat and rechecks its worktree (merged or discarded → warning, sending blocked).
     pub fn open(&self, project_id: &str, chat_id: &str) -> CortexResult<Conversation> {
         let c = self.open_loaded(project_id, chat_id)?;
         if c.workspace.session_id.is_none() || c.workspace_lost {
@@ -1177,7 +1177,7 @@ impl ChatStore {
         let writable = self.writable_now();
         match self.archive.load_chat(&pid, &cid, writable) {
             Ok(mut c) => {
-                // L'indice tiene le date al millisecondo, il file al secondo: stessa attività.
+                // The index keeps dates to the millisecond, the file to the second: same activity.
                 if indexed.updated_at.timestamp() == c.updated().timestamp() {
                     c.updated_at = Some(indexed.updated_at);
                 }
@@ -1214,7 +1214,7 @@ impl ChatStore {
                 if changed {
                     let _ = self.save_now(&cid);
                 } else if writable {
-                    // Il file appena letto è la versione scritta.
+                    // The file just read is the written version.
                     let v = self.inner().versions.get(&cid).copied().unwrap_or(0);
                     let w = {
                         let mut ws = self.chat_writers.lock().unwrap_or_else(|e| e.into_inner());
@@ -1251,9 +1251,9 @@ impl ChatStore {
         }
     }
 
-    /* ----- Lettura ----- */
+    /* ----- Reading ----- */
 
-    /// Le chat del progetto (archiviate comprese), dalla più recente, e gli avvisi.
+    /// The project's chats (archived included), newest first, and the warnings.
     pub fn list(&self, project_id: &str) -> ChatIndex {
         let pid = up(project_id);
         self.ensure_loaded(&pid);
@@ -1338,7 +1338,7 @@ impl ChatStore {
         servers
     }
 
-    /// Proposte per i rifiuti di un riquadro.
+    /// Proposals for the denials of a box.
     pub fn notice_suggestions(
         &self,
         project: &ProjectRef,
@@ -1406,7 +1406,7 @@ impl ChatStore {
         self.summary_or_err(chat_id)
     }
 
-    /// Ferma il turno (anche prima che il processo parta) con un motivo.
+    /// Stops the turn (even before the process starts) with a reason.
     fn interrupt_turn(&self, chat_id: &str, reason: Option<String>) {
         let shared = self.inner().turns.get(chat_id).cloned();
         let Some(s) = shared else {
@@ -1452,8 +1452,8 @@ impl ChatStore {
         self.summary_or_err(&cid)
     }
 
-    /// «Duplica»: stessa storia visibile (senza riquadri dei permessi), stessi spazio, modalità e
-    /// permessi, nuova sessione di Claude; il primo turno antepone il riassunto.
+    /// «Duplicate»: same visible history (without permission boxes), same workspace, mode and
+    /// permissions, new Claude session; the first turn prepends the summary.
     pub fn duplicate(&self, project_id: &str, chat_id: &str) -> CortexResult<ChatSummary> {
         self.gate.check()?;
         let src = self.open(project_id, chat_id)?;
@@ -1495,7 +1495,7 @@ impl ChatStore {
         self.summary_or_err(&id)
     }
 
-    /// Cambia modalità. La scrittura sulla cartella principale richiede la conferma esplicita.
+    /// Changes mode. Writing to the main folder requires explicit confirmation.
     pub fn set_mode(
         &self,
         project_id: &str,
@@ -1519,8 +1519,8 @@ impl ChatStore {
         self.summary_or_err(&cid)
     }
 
-    /// Cambia spazio di lavoro (solo su richiesta dell'utente): la sessione di Claude continua, la
-    /// scrittura non passa da uno spazio all'altro (sola lettura, Bash spento).
+    /// Changes workspace (only on the user's request): the Claude session continues, writing does not
+    /// carry over from one workspace to the other (read-only, Bash off).
     pub fn set_workspace(
         &self,
         project_id: &str,
@@ -1560,8 +1560,8 @@ impl ChatStore {
         self.summary_or_err(&cid)
     }
 
-    /// Se il worktree non c'è più la chat lo scrive (una volta) e blocca l'invio. Non cambia
-    /// cartella da sola.
+    /// If the worktree is gone the chat says so (once) and blocks sending. It does not change folder by
+    /// itself.
     pub fn refresh_workspace_state(&self, chat_id: &str) {
         let ws = {
             let inner = self.inner();
@@ -1584,7 +1584,7 @@ impl ChatStore {
         });
     }
 
-    /// Ricontrolla lo spazio di lavoro di tutte le chat aperte (es. `sessions.json` cambiato).
+    /// Rechecks the workspace of all open chats (e.g. `sessions.json` changed).
     pub fn refresh_all_workspaces(&self) -> Vec<String> {
         let ids: Vec<(String, String)> = self
             .inner()
@@ -1604,7 +1604,7 @@ impl ChatStore {
         changed
     }
 
-    /// «Rimanda»: il riquadro resta nella storia, chiuso.
+    /// «Not now»: the box stays in the history, closed.
     pub fn dismiss_notice(
         &self,
         project_id: &str,
@@ -1623,9 +1623,9 @@ impl ChatStore {
         })
     }
 
-    /* ----- Turni ----- */
+    /* ----- Turns ----- */
 
-    /// Invia un messaggio: lo aggiunge (subito su disco) e lancia il turno.
+    /// Sends a message: adds it (at once on disk) and launches the turn.
     pub fn send(
         self: &Arc<Self>,
         project: &ProjectRef,
@@ -1680,7 +1680,7 @@ impl ChatStore {
         self.launch(project, &cid, trimmed.to_string(), Some(user_id), sink, by)
     }
 
-    /// «Riprova»: rilancia l'ultimo messaggio dell'utente senza duplicarlo (via l'errore).
+    /// «Retry»: relaunches the user's last message without duplicating it (the error goes away).
     pub fn retry(
         self: &Arc<Self>,
         project: &ProjectRef,
@@ -1709,8 +1709,8 @@ impl ChatStore {
         self.launch(project, &cid, prompt, None, sink, Starter::User)
     }
 
-    /// «Riparti con un riassunto»: nuova sessione di Claude e, davanti all'ultimo messaggio, il
-    /// riassunto locale degli scambi precedenti.
+    /// «Restart with a summary»: new Claude session and, before the last message, the local summary of
+    /// the previous exchanges.
     pub fn restart_with_summary(
         self: &Arc<Self>,
         project: &ProjectRef,
@@ -1747,9 +1747,9 @@ impl ChatStore {
         }
     }
 
-    /// «Consenti»: aggiunge alla chat (e con `Project` ai predefiniti del progetto, che valgono
-    /// per le chat nuove) e, se il riquadro è l'ultimo e ogni rifiuto è coperto, rilancia
-    /// l'ultimo messaggio (`--resume`, stesso id di sessione).
+    /// «Allow»: adds to the chat (and with `Project` to the project's defaults, which apply to new
+    /// chats) and, if the box is the last one and every denial is covered, relaunches the last message
+    /// (`--resume`, same session id).
     #[allow(clippy::too_many_arguments)]
     pub fn allow_denied(
         self: &Arc<Self>,
@@ -1766,8 +1766,8 @@ impl ChatStore {
         let mid = up(notice_id);
         let c = self.open(&project.id, &cid)?;
         self.check_session_free(&cid)?;
-        // Come `set_mode` (e come la conferma della UI Swift): Modifica sulla cartella principale
-        // solo con una conferma esplicita.
+        // Like `set_mode` (and like the Swift UI's confirmation): Edit on the main folder only with an
+        // explicit confirmation.
         if grant == PermissionGrant::EditMode && c.workspace.is_main() && !confirm_main_folder_write
         {
             return Err(CortexError::Conflict(
@@ -1855,7 +1855,7 @@ impl ChatStore {
         }
     }
 
-    /// «Ferma»: SIGTERM al gruppo, SIGKILL dopo il timeout; il testo arrivato resta.
+    /// «Stop»: SIGTERM to the group, SIGKILL after the timeout; the text received stays.
     pub fn stop(&self, chat_id: &str) {
         let s = self.inner().turns.get(&up(chat_id)).cloned();
         if let Some(s) = s {
@@ -1863,7 +1863,7 @@ impl ChatStore {
         }
     }
 
-    /// «Attendi»: toglie «bloccato?» e riarma il timer.
+    /// «Wait»: removes «stuck?» and re-arms the timer.
     pub fn continue_waiting(&self, chat_id: &str) {
         let s = self.inner().turns.get(&up(chat_id)).cloned();
         if let Some(s) = s {
@@ -1873,7 +1873,7 @@ impl ChatStore {
         }
     }
 
-    /// Pid del processo del turno in corso (diagnostica e test).
+    /// Pid of the running turn's process (diagnostics and tests).
     pub fn turn_pid(&self, chat_id: &str) -> Option<i32> {
         let s = self.inner().turns.get(&up(chat_id)).cloned()?;
         let c = s.control.lock().ok()?.clone()?;
@@ -1884,7 +1884,7 @@ impl ChatStore {
         self.lock.holder(path)
     }
 
-    /// Fallimento prima che il processo parta: messaggio d'errore, eventi, turno chiuso.
+    /// Failure before the process starts: error message, events, turn closed.
     fn fail_before_start(
         &self,
         cid: &str,
@@ -1939,7 +1939,7 @@ impl ChatStore {
                 ));
             }
             let c = inner.loaded.get_mut(cid).ok_or_else(|| not_found("Chat"))?;
-            // T10a: l'id si fissa qui, sotto il lock, così un terminale usa lo stesso.
+            // T10a: the id is fixed here, under the lock, so a terminal uses the same one.
             if c.claude_session_id.is_none() {
                 c.claude_session_id = Some(uuid::Uuid::new_v4().to_string().to_lowercase());
             }
@@ -1963,7 +1963,7 @@ impl ChatStore {
             user_message_id: user_message_id.clone(),
         };
 
-        // T10a: un solo proprietario vivo per sessione (un terminale può averla presa ora).
+        // T10a: a single live owner per session (a terminal may have taken it just now).
         let mut owner: Option<OwnerGuard> = None;
         if let (Some(sid), Some(reg)) = (&current.claude_session_id, self.owners()) {
             match reg.claim(sid, SessionOwner::chat(cid, &current.title)) {
@@ -2027,7 +2027,7 @@ impl ChatStore {
             }
         };
 
-        // Scrittura (Modifica o Bash): solo col lock; occupato → questo turno in sola lettura.
+        // Writing (Edit or Bash): only with the lock; busy → this turn read-only.
         let mut mode = current.mode;
         let mut perms = current.permissions.clone();
         let mut guard: Option<LockGuard> = None;
@@ -2265,7 +2265,7 @@ impl ChatStore {
                 });
             }
         }
-        // Il processo può non essere ancora uscito (pipe chiusa ma processo vivo): si aspetta.
+        // The process may not have exited yet (pipe closed but process alive): wait.
         if exited.is_none() {
             while let Ok(msg) = running.rx.recv() {
                 if let RunMsg::Exited { code, signal } = msg {
@@ -2282,7 +2282,7 @@ impl ChatStore {
             stopped,
             killed,
         };
-        // Rilascio del lock e della sessione: qualunque sia l'esito del processo.
+        // Release the lock and the session: whatever the process outcome.
         drop(guard);
         drop(ctx.owner.take());
         if let Ok(mut g) = ctx.shared.tx.lock() {
@@ -2291,7 +2291,7 @@ impl ChatStore {
         self.finish(&mut ctx, end, &sink);
     }
 
-    /// Una riga: `true` se la chat è cambiata (salvataggio differito).
+    /// One line: `true` if the chat changed (deferred save).
     fn handle_line(&self, cid: &str, line: &str, end: &mut RunEnd, sink: &EventSink) -> bool {
         match stream::classify(line) {
             StreamLine::Events(events) => {
@@ -2381,7 +2381,7 @@ impl ChatStore {
             let mut notice: Option<(String, PermissionNotice)> = None;
             let mut failed: Option<(String, Failure)> = None;
             let status;
-            // Prima dell'esito: l'errore resta l'ultimo messaggio, con le sue azioni.
+            // Before the outcome: the error stays the last message, with its actions.
             if end.unrecognized >= stream::UNRECOGNIZED_WARNING_THRESHOLD {
                 c.messages.push(Message::system(format!(
                     "Claude Code wrote {} malformed or unknown JSON lines: they were skipped.",
@@ -2483,7 +2483,7 @@ impl ChatStore {
             c.touch();
             (notice, failed, status)
         });
-        // Se la scrittura non è riuscita (sola lettura) la memoria è comunque aggiornata.
+        // If the write failed (read-only) the memory is updated anyway.
         let (notice, failed, status) = outcome.unwrap_or_else(|_| {
             let status = if end.process.stopped {
                 TurnStatus::Stopped
@@ -2494,8 +2494,8 @@ impl ChatStore {
             };
             (None, None, status)
         });
-        // L'ultima scrittura della chat è fatta: il planner libera ciò che teneva (il posto del
-        // bot, il suo registro) prima di `Finished`, così il messaggio dopo non lo trova occupato.
+        // The chat's last write is done: the planner releases what it held (the bot's slot, its log)
+        // before `Finished`, so the next message does not find it busy.
         drop(ctx._plan_guard.take());
         if dir_gone {
             self.refresh_workspace_state(cid);
@@ -2513,7 +2513,7 @@ impl ChatStore {
         self.notify_chats(&ctx.project_id);
     }
 
-    /// All'uscita dall'app: ferma tutti i turni e aspetta (al massimo `limit`) che finiscano.
+    /// When the app exits: stops all turns and waits (at most `limit`) for them to finish.
     pub fn stop_all(&self, limit: Duration) {
         let all: Vec<Arc<TurnShared>> = self.inner().turns.values().cloned().collect();
         for s in &all {
@@ -2532,9 +2532,9 @@ struct TurnCtx {
     directory: String,
     previous: HashSet<String>,
     shared: Arc<TurnShared>,
-    /// Ciò che il planner tiene vivo per il turno (server MCP dei bot, posto nella coda): si
-    /// lascia andare a turno finito, dopo l'ultima scrittura della chat.
+    /// What the planner keeps alive for the turn (the bots' MCP server, the queue slot): released when
+    /// the turn ends, after the chat's last write.
     _plan_guard: Option<PlanGuard>,
-    /// T10a: la sessione di Claude è di questo turno finché il processo non esce.
+    /// T10a: the Claude session belongs to this turn until the process exits.
     owner: Option<OwnerGuard>,
 }

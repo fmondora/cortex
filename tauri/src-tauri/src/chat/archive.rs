@@ -1,15 +1,15 @@
-//! Le chat su disco, un file per chat (porta di `Cortex/Stores/ConversationArchive.swift`):
+//! Chats on disk, one file per chat (port of `Cortex/Stores/ConversationArchive.swift`):
 //!
 //! ```text
-//! conversations/<projectID>/<chatID>.json   {version, conversation}   (scrittura atomica)
+//! conversations/<projectID>/<chatID>.json   {version, conversation}   (atomic write)
 //! conversations/<projectID>/index.json      {version, projectID, chats: [ChatSummary]}
-//! conversations/<projectID>.json            formato vecchio: migrazione una volta, backup pre-v11
+//! conversations/<projectID>.json            old format: migrated once, pre-v11 backup
 //! ```
 //!
-//! Un file di chat illeggibile si mette da parte (`<id>.corrotto-<stamp>.json`), uno di versione più
-//! recente in `<id>.v<n>-<stamp>.bak.json`; le altre chat restano utilizzabili. Un indice mancante o
-//! illeggibile si ricostruisce dai file. In sola lettura nulla si sposta né si scrive: si legge
-//! quello che si può e lo si dice.
+//! An unreadable chat file is set aside (`<id>.corrotto-<stamp>.json`), one from a newer version as
+//! `<id>.v<n>-<stamp>.bak.json`; the other chats stay usable. A missing or unreadable index is rebuilt
+//! from the files. When read-only nothing is moved or written: what can be read is read, and it says
+//! so.
 
 use super::model::{decode_summaries, ChatSummary, Conversation};
 use super::permissions::side_name;
@@ -69,7 +69,7 @@ struct VersionOnly {
     version: i64,
 }
 
-/// Esito della sola decodifica di un file (verifica del passaggio, T8): niente si sposta.
+/// Outcome of decoding a file only (handover check, T8): nothing is moved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decoded<T> {
     Ok(T),
@@ -77,7 +77,7 @@ pub enum Decoded<T> {
     Corrupt(String),
 }
 
-/// Decodifica `index.json` come `load_index`, senza toccare nulla.
+/// Decodes `index.json` like `load_index`, without touching anything.
 pub fn decode_index(bytes: &[u8]) -> Decoded<Vec<ChatSummary>> {
     match serde_json::from_slice::<VersionOnly>(bytes) {
         Err(e) => return Decoded::Corrupt(e.to_string()),
@@ -93,9 +93,9 @@ pub fn decode_index(bytes: &[u8]) -> Decoded<Vec<ChatSummary>> {
     }
 }
 
-/// Decodifica un file di chat come `load_chat` (id e progetto devono coincidere con il percorso),
-/// senza toccare nulla.
-/// `project_id` `None` = non controllato (chat di un bot il cui `bot.json` non si legge).
+/// Decodes a chat file like `load_chat` (id and project must match the path), without touching
+/// anything.
+/// `project_id` `None` = not checked (chat of a bot whose `bot.json` cannot be read).
 pub fn decode_chat(bytes: &[u8], project_id: Option<&str>, chat_id: &str) -> Decoded<Conversation> {
     match serde_json::from_slice::<VersionOnly>(bytes) {
         Err(e) => return Decoded::Corrupt(e.to_string()),
@@ -114,8 +114,8 @@ pub fn decode_chat(bytes: &[u8], project_id: Option<&str>, chat_id: &str) -> Dec
     }
 }
 
-/// Decodifica il file unico pre-v11 `conversations/<projectID>.json` come `migrate_if_needed`
-/// (che lo migrerà alla prima apertura in scrittura), senza toccare nulla: le chat che contiene.
+/// Decodes the single pre-v11 file `conversations/<projectID>.json` like `migrate_if_needed` (which
+/// will migrate it at the first writable opening), without touching anything: the chats it contains.
 pub fn decode_legacy(bytes: &[u8]) -> Decoded<Vec<Conversation>> {
     match serde_json::from_slice::<VersionOnly>(bytes) {
         Err(e) => return Decoded::Corrupt(e.to_string()),
@@ -131,7 +131,7 @@ pub fn decode_legacy(bytes: &[u8]) -> Decoded<Vec<Conversation>> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadFailure {
     Missing,
-    /// Messo da parte con questo nome (o lasciato dov'è in sola lettura: `None`).
+    /// Set aside with this name (or left where it is when read-only: `None`).
     Corrupt(Option<String>),
     Newer {
         version: i64,
@@ -153,15 +153,15 @@ pub struct Migration {
     pub warning: Option<String>,
 }
 
-/// Dove stanno le chat di un'entità (T5: un bot tiene le sue in `bots/<slug>/chats`).
+/// Where an entity's chats are (T5: a bot keeps its own in `bots/<slug>/chats`).
 pub type DirResolver = std::sync::Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Archive {
     /// `<data>/conversations`.
     pub root: PathBuf,
-    /// Con un risolutore (chat dei bot) la cartella di un'entità la decide lui e non c'è il file
-    /// unico da migrare; `None` = la cartella non esiste (nessuna chat).
+    /// With a resolver (bot chats) the resolver decides an entity's folder and there is no single file
+    /// to migrate; `None` = the folder does not exist (no chats).
     dirs: Option<DirResolver>,
 }
 
@@ -212,8 +212,8 @@ impl Archive {
         }
     }
 
-    /// Un archivio le cui cartelle sono decise da `dirs` (chat dei bot). `root` serve solo come
-    /// ripiego per un'entità sconosciuta: lì non c'è niente.
+    /// An archive whose folders are decided by `dirs` (bot chats). `root` is only a fallback for an
+    /// unknown entity: there is nothing there.
     pub fn with_dirs(root: PathBuf, dirs: DirResolver) -> Self {
         Archive {
             root,
@@ -248,7 +248,7 @@ impl Archive {
         Some(name_of(&target))
     }
 
-    /// Legge una chat. Illeggibile = messa da parte (se `writable`), mai sovrascritta.
+    /// Reads a chat. Unreadable = set aside (if `writable`), never overwritten.
     pub fn load_chat(
         &self,
         project_id: &str,
@@ -307,7 +307,7 @@ impl Archive {
         )
     }
 
-    /// Id delle chat che hanno un file (`<UUID>.json` nella cartella del progetto).
+    /// Ids of the chats that have a file (`<UUID>.json` in the project folder).
     pub fn chat_ids_on_disk(&self, project_id: &str) -> HashSet<String> {
         let Ok(entries) = std::fs::read_dir(self.project_dir(project_id)) else {
             return HashSet::new();
@@ -322,8 +322,8 @@ impl Archive {
             .collect()
     }
 
-    /// Legge l'indice e lo riconcilia con i file presenti. Mancante o illeggibile = ricostruito
-    /// (e riscritto se `writable`).
+    /// Reads the index and reconciles it with the files present. Missing or unreadable = rebuilt (and
+    /// rewritten if `writable`).
     pub fn load_index(&self, project_id: &str, writable: bool) -> IndexLoad {
         let path = self.index_path(project_id);
         let mut warnings = vec![];
@@ -414,8 +414,8 @@ impl Archive {
         )
     }
 
-    /// Migra `conversations/<projectID>.json`, se c'è. Ordine: backup (una volta sola), file delle
-    /// chat che mancano, indice, poi cancellazione del file unico. Idempotente. Solo se `writable`.
+    /// Migrates `conversations/<projectID>.json`, if present. Order: backup (only once), the missing
+    /// chat files, index, then deletion of the single file. Idempotent. Only if `writable`.
     pub fn migrate_if_needed(&self, project_id: &str, writable: bool) -> Option<Migration> {
         if self.dirs.is_some() {
             return None;

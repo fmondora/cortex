@@ -1,10 +1,10 @@
-//! La scheda File (T4): scansione, albero, apertura, note, osservatore, ⌘P.
+//! The Files tab (T4): scan, tree, opening, notes, watcher, ⌘P.
 //!
-//! `FilesService` tiene per progetto i metadati dell'ultima scansione (cache per la successiva),
-//! l'osservatore della cartella e i file aperti nel WebView (identità e impronta: servono a seguire
-//! una nota rinominata fuori da Cortex). Tutto il lavoro su disco gira fuori dal thread della UI
-//! (i comandi lo chiamano da `spawn_blocking`). Ogni scrittura passa da `WriteGate`: in sola
-//! lettura non si tocca nessun file, nemmeno del progetto.
+//! `FilesService` keeps per project the metadata of the last scan (cache for the next one), the
+//! folder watcher and the files open in the WebView (identity and hash: needed to follow a note
+//! renamed outside Cortex). All disk work runs off the UI thread (the commands call it from
+//! `spawn_blocking`). Every write goes through `WriteGate`: when read-only no file is touched, not
+//! even the project's.
 
 pub mod doc;
 pub mod encoding;
@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tree::TreeNode;
 
-/// L'albero di un progetto, come lo riceve il WebView.
+/// A project's tree, as the WebView receives it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileTree {
@@ -33,9 +33,9 @@ pub struct FileTree {
     pub nodes: Vec<TreeNode>,
     pub files: usize,
     pub notes: usize,
-    /// Oltre 20.000 file: gli altri non compaiono.
+    /// Beyond 20,000 files: the others do not show.
     pub truncated: bool,
-    /// Oltre 5.000 note: le altre non compaiono.
+    /// Beyond 5,000 notes: the others do not show.
     pub notes_truncated: bool,
 }
 
@@ -46,8 +46,8 @@ pub struct Moved {
     pub to: String,
 }
 
-/// Evento `files-changed`: percorsi toccati fuori (o dentro) Cortex e note aperte che si sono
-/// spostate. `rescan`: eventi persi, rileggere tutto.
+/// `files-changed` event: paths touched outside (or inside) Cortex and open notes that moved.
+/// `rescan`: events lost, reread everything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesChanged {
@@ -57,7 +57,7 @@ pub struct FilesChanged {
     pub rescan: bool,
 }
 
-/// Il file adesso: c'è? che impronta ha?
+/// The file now: is it there? what hash does it have?
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileStatus {
@@ -66,11 +66,11 @@ pub struct FileStatus {
 }
 
 pub type ChangedSink = Arc<dyn Fn(FilesChanged) + Send + Sync>;
-/// `agentic-changed` (T6): l'id del luogo la cui mappa agentica va riletta.
+/// `agentic-changed` (T6): the id of the place whose agentic map must be reread.
 pub type AgenticSink = Arc<dyn Fn(String) + Send + Sync>;
 
-/// File aperti tenuti d'occhio per progetto: il WebView ne mostra al massimo due (riquadro e
-/// accanto alla chat); qualche voce in più copre i cambi rapidi.
+/// Open files watched per project: the WebView shows at most two (pane and next to the chat); a few
+/// extra entries cover quick switches.
 const OPEN_LIMIT: usize = 8;
 
 struct OpenDoc {
@@ -108,7 +108,7 @@ pub struct FilesService {
     agentic_sink: Arc<Mutex<Option<AgenticSink>>>,
     options: ScanOptions,
     seq: std::sync::atomic::AtomicU64,
-    /// Nei test l'osservatore si può spegnere.
+    /// In the tests the watcher can be turned off.
     watch_enabled: bool,
 }
 
@@ -149,8 +149,8 @@ impl FilesService {
         }
     }
 
-    /// Avvia l'osservatore della cartella se non c'è ancora (la mappa agentica lo usa senza
-    /// passare dalla scansione dei file).
+    /// Starts the folder watcher if it is not there yet (the agentic map uses it without going
+    /// through the file scan).
     pub fn ensure_watch(&self, project: &ProjectRef) {
         let needs = self.with_project(project, |p| self.watch_enabled && p.watcher.is_none());
         if needs {
@@ -170,7 +170,7 @@ impl FilesService {
         f(entry)
     }
 
-    /// Scansione (con la cache della precedente) e albero. Avvia l'osservatore alla prima volta.
+    /// Scan (with the previous one's cache) and tree. Starts the watcher the first time.
     pub fn scan(&self, project: &ProjectRef) -> CortexResult<FileTree> {
         let root = PathBuf::from(&project.root_path);
         let previous = self.with_project(project, |p| std::mem::take(&mut p.cache));
@@ -252,7 +252,7 @@ impl FilesService {
         }
     }
 
-    /// Smette di osservare (progetto tolto).
+    /// Stops watching (project removed).
     pub fn forget(&self, project_id: &str) {
         if let Ok(mut g) = self.projects.lock() {
             g.remove(&up(project_id));
@@ -295,7 +295,7 @@ impl FilesService {
     pub fn read(&self, project: &ProjectRef, path: &str) -> CortexResult<FileContent> {
         let root = PathBuf::from(&project.root_path);
         let (content, identity) = doc::read(&root, path)?;
-        // Un link simbolico non si segue nelle rinomine (come Swift): niente identità.
+        // A symlink is not followed in renames (like Swift): no identity.
         let link = std::fs::symlink_metadata(root.join(&content.path))
             .is_ok_and(|m| m.file_type().is_symlink());
         self.remember_open(
@@ -360,7 +360,7 @@ impl FilesService {
         let new_rel = doc::rename(Path::new(&project.root_path), path, new_name)?;
         let old = doc::clean_relative(path)?.to_string();
         self.with_project(project, |p| {
-            // Un file aperto (o i file aperti dentro una cartella rinominata) seguono.
+            // An open file (or the open files inside a renamed folder) follow.
             let keys: Vec<String> = p.open.keys().cloned().collect();
             for k in keys {
                 let moved = if k == old {
@@ -377,7 +377,7 @@ impl FilesService {
         Ok(new_rel)
     }
 
-    /// ⌘P e `@file`: i migliori `max` file dell'ultima scansione (che si fa se manca).
+    /// ⌘P and `@file`: the best `max` files of the last scan (which runs if missing).
     pub fn quick_open(
         &self,
         project: &ProjectRef,
@@ -394,7 +394,7 @@ impl FilesService {
         Ok(fuzzy::rank(query, &entries, max.clamp(1, 100)))
     }
 
-    /// Per i test: segue gli spostamenti come farebbe l'osservatore.
+    /// For the tests: follows the moves as the watcher would.
     pub fn apply_changes(&self, project: &ProjectRef, changes: &watch::Changes) -> Vec<Moved> {
         follow_moves(
             &self.projects,
@@ -405,8 +405,8 @@ impl FilesService {
     }
 }
 
-/// Le note aperte sparite dal loro percorso ma comparse altrove (rinomina o spostamento fuori da
-/// Cortex) si seguono: per identità del file, o per contenuto fra i file rinominati insieme.
+/// Open notes gone from their path but showing up elsewhere (rename or move outside Cortex) are
+/// followed: by file identity, or by content among the files renamed together.
 fn follow_moves(
     projects: &Projects,
     pid: &str,

@@ -1,7 +1,7 @@
-// Stato delle chat (Zustand): indice per progetto, chat aperte, turni in corso, bozze.
-// Gli eventi di un turno arrivano su un Channel e si accodano; si applicano tutti insieme una volta
-// per fotogramma (requestAnimationFrame, con un timer di riserva se la finestra è nascosta).
-// A fine turno la chat si rilegge dal disco: la verità è il file scritto da Rust.
+// Chat state (Zustand): index per project, open chats, running turns, drafts.
+// A turn's events arrive on a Channel and are queued; they are applied all together once per frame
+// (requestAnimationFrame, with a backup timer if the window is hidden).
+// At the end of the turn the chat is reread from disk: the truth is the file written by Rust.
 
 import { create } from 'zustand'
 import { useApp } from './store'
@@ -10,16 +10,16 @@ import type { IpcClient, OnChatEvent } from '../ipc/client'
 import type { ChatEvent, ChatMode, ChatSummary, ChatWorkspace, Conversation, CortexError, GrantScope, LockOwner, Message, PermissionGrant } from '../ipc/types'
 
 export const DEFAULT_TITLE = 'Nuova conversazione'
-/** Archiviazione automatica (solo vista, nessun file cambia): giorni di inattività. *Default, modificabile.* */
+/** Automatic archiving (view only, no file changes): days of inactivity. *Default, editable.* */
 export const AUTO_ARCHIVE_DAYS = 4
 /** Chat recenti in barra 2. */
 export const RECENT_COUNT = 5
 
 export type Turn = {
   turnId: string | null
-  /** Secondi senza output: «bloccato?». */
+  /** Seconds without output: «stuck?». */
   stalled: number | null
-  /** La cartella era occupata: il turno gira in sola lettura. */
+  /** The folder was busy: the turn runs read-only. */
   lockedBy: LockOwner | null
 }
 
@@ -29,21 +29,21 @@ export type ChatsState = {
   api: IpcClient | null
   indexes: Record<string, ProjectIndex>
   convs: Record<string, Conversation>
-  /** Chat aperta per progetto. */
+  /** Open chat per project. */
   current: Record<string, string | null>
   turns: Record<string, Turn>
-  /** Errore dell'ultima azione su una chat (sola lettura, conflitto, …). */
+  /** Error of the last action on a chat (read-only, conflict, …). */
   errors: Record<string, string | null>
   drafts: Record<string, string>
-  /** Proprietari dei lock per cartella (evento `lock-changed`). */
+  /** Lock owners per folder (`lock-changed` event). */
   locks: Record<string, LockOwner | null>
-  /** Cresce a ogni `lock-changed`: chi mostra un lock lo richiede a Rust (percorsi canonici). */
+  /** Grows at every `lock-changed`: whoever shows a lock asks Rust again (canonical paths). */
   lockVersion: number
 
   setApi(api: IpcClient): void
   loadIndex(projectId: string): Promise<void>
   openChat(projectId: string, chatId: string): Promise<void>
-  /** Apre l'ultima chat attiva del progetto, se c'è. */
+  /** Opens the project's last active chat, if any. */
   openLatest(projectId: string): Promise<void>
   newChat(projectId: string): Promise<string | null>
   rename(projectId: string, chatId: string, title: string): Promise<void>
@@ -65,7 +65,7 @@ export type ChatsState = {
 
 /* ---------- Funzioni pure (testate) ---------- */
 
-/** Il titolo dal primo messaggio, come Swift: prima riga, 50 caratteri. */
+/** The title from the first message, like Swift: first line, 50 characters. */
 export function titleFrom(text: string): string {
   const line = text.trim().split('\n')[0]?.trim() ?? ''
   if (!line) return DEFAULT_TITLE
@@ -73,8 +73,8 @@ export function titleFrom(text: string): string {
 }
 
 /**
- * Recenti e Archiviate: le archiviate a mano, quelle ferme da `days` giorni (Impostazioni › Chat,
- * 4 di default, 0 = mai) e quelle oltre le prime 5.
+ * Recent and Archived: the ones archived by hand, those idle for `days` days (Settings › Chat, 4 by
+ * default, 0 = never) and those beyond the first 5.
  */
 export function splitChats(
   chats: ChatSummary[],
@@ -104,7 +104,7 @@ const upsert = (messages: Message[], id: string, make: () => Message, change: (m
 
 const nowIso = () => new Date().toISOString()
 
-/** Applica un evento del turno alla chat in memoria. Pura. */
+/** Applies a turn event to the in-memory chat. Pure. */
 export function applyEvent(conv: Conversation, e: ChatEvent): Conversation {
   switch (e.type) {
     case 'turnStarted': {
@@ -186,7 +186,7 @@ function schedule(flush: () => void) {
     flush()
   }
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
-  // Riserva: con la finestra nascosta (smoke) rAF può non arrivare.
+  // Backup: with the window hidden (smoke) rAF may not fire.
   setTimeout(run, 50)
 }
 
@@ -249,7 +249,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       return { turns, errors: { ...s.errors, [chatId]: errMessage(e) } }
     })
 
-  /** Aggiorna il riassunto nell'indice senza ricaricarlo. */
+  /** Updates the summary in the index without reloading it. */
   const putSummary = (projectId: string, summary: ChatSummary) =>
     set((s) => {
       const idx = s.indexes[projectId] ?? { chats: [], warnings: [], loaded: true }
@@ -291,7 +291,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       set((s) => ({ current: { ...s.current, [projectId]: chatId } }))
       try {
         const conv = await api.loadChat(projectId, chatId)
-        // Durante un turno la copia in memoria è più avanti del file: non si sovrascrive.
+        // During a turn the in-memory copy is ahead of the file: do not overwrite it.
         if (get().turns[chatId]) return
         set((s) => ({ convs: { ...s.convs, [chatId]: conv }, errors: { ...s.errors, [chatId]: null } }))
       } catch (e) {
@@ -306,7 +306,7 @@ export const useChats = create<ChatsState>()((set, get) => {
         if (id && !get().convs[id]) await get().openChat(projectId, id)
         return
       }
-      // T11: la chat che avevi davanti, se esiste ancora (anche archiviata); cancellata, l'ultima attiva.
+      // T11: the chat you had in front of you, if it still exists (even archived); deleted, the last active one.
       const wanted = takeRestoredChat(projectId)
       if (wanted && get().indexes[projectId]?.chats.some((c) => c.id === wanted)) return get().openChat(projectId, wanted)
       const { recent } = splitChats(get().indexes[projectId]?.chats ?? [], Date.now(), undefined, useApp.getState().settings.chatAutoArchiveDays)
@@ -392,7 +392,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       const api = get().api
       const conv = get().convs[chatId]
       if (!api || !conv || get().turns[chatId] || !text.trim()) return false
-      // Il messaggio dell'utente compare subito; l'id vero arriva con `turnStarted`.
+      // The user's message shows at once; the real id arrives with `turnStarted`.
       const local: Message = { id: `local-${Date.now()}`, role: 'user', text, date: nowIso(), status: 'complete' }
       const first = !conv.messages.some((m) => m.role === 'user')
       set((s) => ({
@@ -407,7 +407,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       } catch (e) {
         finishedCallbacks.delete(chatId)
         failStart(chatId, e)
-        // Rifiutato prima di partire: il testo torna nel compositore.
+        // Refused before starting: the text goes back to the composer.
         set((s) => {
           const c = s.convs[chatId]
           return {
@@ -492,7 +492,7 @@ export const useChats = create<ChatsState>()((set, get) => {
   }
 })
 
-/** Applica subito gli eventi in coda (test e smoke non aspettano il fotogramma). */
+/** Applies the queued events at once (tests and smokes do not wait for the frame). */
 export function flushChatEvents() {
   queueFlush()
 }

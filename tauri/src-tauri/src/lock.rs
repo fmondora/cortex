@@ -1,9 +1,9 @@
-//! Lock di scrittura per spazio di lavoro (porta di `WorkspaceEditLock`): più chat possono puntare
-//! alla stessa cartella, una sola alla volta ci scrive. La chiave è il percorso canonico (symlink
-//! risolti, `/tmp` = `/private/tmp`). Chi lo trova occupato non aspetta: il turno parte in sola
-//! lettura e lo dice. Il rilascio è garantito dal `Drop` della guardia (fine, Stop, crash, SIGKILL
-//! del processo, panic del thread del turno). Proprietari: chat (T1), terminali con un agente e
-//! Sessioni con l'agente al lavoro (T2); i bot arrivano dopo con lo stesso `LockOwner`.
+//! Write lock per workspace (port of `WorkspaceEditLock`): several chats may point to the same folder,
+//! only one at a time writes there. The key is the canonical path (symlinks resolved, `/tmp` =
+//! `/private/tmp`). Whoever finds it busy does not wait: the turn starts read-only and says so. Release
+//! is guaranteed by the guard's `Drop` (end, Stop, crash, SIGKILL of the process, panic of the turn's
+//! thread). Owners: chats (T1), terminals with an agent and Sessions with the agent working (T2); bots
+//! come later with the same `LockOwner`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ impl LockOwner {
         }
     }
 
-    /// Un terminale con un agente vivo (`terminale <id>`).
+    /// A terminal with a live agent (`terminale <id>`: the kind is a stored code).
     pub fn terminal(id: &str, title: &str) -> Self {
         LockOwner {
             kind: "terminale".into(),
@@ -37,7 +37,7 @@ impl LockOwner {
         }
     }
 
-    /// Una Sessione con l'agente al lavoro nel worktree (`sessione <id>`).
+    /// A Session with the agent working in the worktree (`sessione <id>`: the kind is a stored code).
     pub fn session(id: &str, title: &str) -> Self {
         LockOwner {
             kind: "sessione".into(),
@@ -80,7 +80,7 @@ pub struct EditLock {
     on_change: Mutex<Option<OnChange>>,
 }
 
-/// Percorso canonico: symlink risolti (come `realpath`); se non esiste, il percorso normalizzato.
+/// Canonical path: symlinks resolved (like `realpath`); if it does not exist, the normalized path.
 pub fn key(path: &str) -> String {
     match std::fs::canonicalize(path) {
         Ok(p) => p.to_string_lossy().into_owned(),
@@ -90,7 +90,7 @@ pub fn key(path: &str) -> String {
     }
 }
 
-/// La guardia: finché vive, il lock è di chi l'ha preso.
+/// The guard: as long as it lives, the lock belongs to whoever took it.
 pub struct LockGuard {
     lock: Arc<EditLock>,
     key: String,
@@ -133,8 +133,8 @@ impl EditLock {
         self.holders.lock().ok()?.get(&k).cloned()
     }
 
-    /// Prende il lock. `Err(proprietario)` se è di un altro. Chi lo prende rilascia quelli che
-    /// teneva altrove (scrive in un solo spazio alla volta).
+    /// Takes the lock. `Err(owner)` if it belongs to someone else. Whoever takes it releases those it
+    /// held elsewhere (it writes in a single workspace at a time).
     pub fn acquire(self: &Arc<Self>, path: &str, owner: LockOwner) -> Result<LockGuard, LockOwner> {
         let k = key(path);
         let mut released = vec![];
@@ -192,7 +192,7 @@ impl EditLock {
     }
 }
 
-/// Vero se il percorso è una cartella.
+/// True if the path is a folder.
 pub fn is_dir(path: &str) -> bool {
     Path::new(path).is_dir()
 }

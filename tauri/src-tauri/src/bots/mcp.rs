@@ -1,17 +1,17 @@
-//! Il server MCP interno `cortex_*` (spec bot §6.1, §6.2, §10).
+//! The internal `cortex_*` MCP server (bot spec §6.1, §6.2, §10).
 //!
-//! **Come gira.** Claude Code avvia il server dal `--mcp-config` del turno: è lo stesso eseguibile
-//! di Cortex con `--cortex-mcp <socket>`, che fa solo da **relay stdio**: righe JSON-RPC da stdin
-//! al socket Unix del turno, risposte dal socket a stdout. La logica (e ogni controllo) sta
-//! nell'app, in [`McpServer`]: il socket nasce con il turno, in una cartella `0700`, accetta solo
-//! chi presenta il gettone del turno e sparisce a turno finito ([`TurnServer`]). Fuori dal turno
-//! non c'è nessun server.
+//! **How it runs.** Claude Code starts the server from the turn's `--mcp-config`: it is Cortex's own
+//! executable with `--cortex-mcp <socket>`, which is only a **stdio relay**: JSON-RPC lines from stdin
+//! to the turn's Unix socket, answers from the socket to stdout. The logic (and every check) lives in
+//! the app, in [`McpServer`]: the socket is born with the turn, in a `0700` folder, accepts only whoever
+//! presents the turn's token and disappears when the turn ends ([`TurnServer`]). Outside the turn
+//! there is no server.
 //!
-//! **Controlli.** Ogni chiamata guarda, nell'ordine, (1) il progetto è abilitato? (2) la modalità
-//! del bot lo permette? ([`decide`], tabella §6.2). Fuori dai progetti abilitati: rifiutata. Oltre
-//! la modalità: diventa una **proposta** (Attenzione `botProposal` con Approva/Rifiuta; Approva
-//! esegue l'azione proposta). Il bot non ha mai accesso diretto ai file degli altri progetti per
-//! scrivere: gli strumenti di Claude sono `Read Glob Grep` più questi.
+//! **Checks.** Every call looks, in order, at (1) is the project enabled? (2) does the bot's mode allow
+//! it? ([`decide`], table §6.2). Outside the enabled projects: refused. Beyond the mode: it becomes a
+//! **proposal** (`botProposal` Attention with Approve/Reject; Approve carries out the proposed action).
+//! The bot never has direct write access to other projects' files: Claude's tools are
+//! `Read Glob Grep` plus these.
 
 use super::memory;
 use super::model::{BotConfig, Disturb, PermissionMode};
@@ -36,26 +36,26 @@ pub const TOKEN_ENV: &str = "CORTEX_MCP_TOKEN";
 pub const PROPOSALS_FILE: &str = "proposte.json";
 const PROTOCOLS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-/* ---------- Modalità × azione (spec §6.2) ---------- */
+/* ---------- Mode × action (spec §6.2) ---------- */
 
-/// Che cosa vuole fare il bot, con quel che serve per decidere.
+/// What the bot wants to do, with what is needed to decide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionKind {
-    /// Elenco e stato dei progetti: titoli e stati, di tutti.
+    /// List and state of the projects: titles and states, of all of them.
     ReadStatus,
-    /// Contenuto di una chat o diff di una Sessione: solo nei progetti abilitati (*default,
-    /// modificabile*: domanda aperta §14.4).
+    /// Content of a chat or diff of a Session: only in enabled projects (*default, editable*: open
+    /// question §14.4).
     ReadContent,
     StartSession,
-    /// `main` = nella cartella principale (non nel worktree di una Sessione).
+    /// `main` = in the main folder (not in a Session's worktree).
     OpenTerminal {
         main: bool,
     },
-    /// `writes_main` = la chat scrive nella cartella principale (Modifica o Bash senza worktree).
+    /// `writes_main` = the chat writes in the main folder (Edit or Bash without a worktree).
     SendToChat {
         writes_main: bool,
     },
-    /// `own` = una Sessione lanciata da questo bot.
+    /// `own` = a Session started by this bot.
     MergeSession {
         own: bool,
     },
@@ -65,7 +65,7 @@ pub enum ActionKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Allow,
-    /// Diventa un'Attenzione da approvare (il motivo dice perché non l'ha fatto da solo).
+    /// Becomes an Attention to approve (the reason says why it did not do it by itself).
     Propose(String),
     Deny(String),
 }
@@ -115,7 +115,7 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
     }
 }
 
-/* ---------- Ciò che l'app sa fare per il bot ---------- */
+/* ---------- What the app can do for the bot ---------- */
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,17 +126,17 @@ pub struct HostProject {
     pub missing: bool,
 }
 
-/// Le azioni vere (chat, terminali, Sessioni dei progetti), fornite dall'app. I test ne usano una
-/// finta che registra le chiamate.
+/// The real actions (chats, terminals, Sessions of the projects), provided by the app. The tests use a
+/// fake one that records the calls.
 pub trait BotHost: Send + Sync {
     fn projects(&self) -> Vec<HostProject>;
     fn project_status(&self, project_id: &str) -> CortexResult<Value>;
     fn read_chat(&self, project_id: &str, chat_id: &str) -> CortexResult<Value>;
     fn session_project(&self, session_id: &str) -> Option<String>;
     fn session_diff(&self, session_id: &str) -> CortexResult<Value>;
-    /// La chat scrive nella cartella principale (Modifica fuori da un worktree, o Bash ovunque)?
+    /// Does the chat write in the main folder (Edit outside a worktree, or Bash anywhere)?
     fn chat_writes_main(&self, project_id: &str, chat_id: &str) -> CortexResult<bool>;
-    /// Una chat nuova del progetto scriverebbe nella cartella principale (Bash dei predefiniti)?
+    /// Would a new project chat write in the main folder (Bash in the defaults)?
     fn new_chat_writes_main(&self, project_id: &str) -> bool;
     fn start_session(
         &self,
@@ -160,13 +160,13 @@ pub trait BotHost: Send + Sync {
         text: &str,
     ) -> CortexResult<String>;
     fn merge_session(&self, session_id: &str) -> CortexResult<String>;
-    /// Un compito nuovo: il runner fa partire il destinatario.
+    /// A new task: the runner starts the recipient.
     fn task_created(&self, task: &Task);
-    /// Un compito chiuso: il runner avvisa il mittente.
+    /// A task closed: the runner notifies the sender.
     fn task_replied(&self, task: &Task);
 }
 
-/* ---------- Proposte ---------- */
+/* ---------- Proposals ---------- */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -183,7 +183,7 @@ pub struct Proposal {
     pub id: String,
     #[serde(rename = "projectID")]
     pub project_id: String,
-    /// Strumento e argomenti da eseguire con Approva, oppure `null` per una proposta a parole.
+    /// Tool and arguments to run with Approve, or `null` for a proposal in words.
     pub tool: Option<String>,
     pub arguments: Value,
     pub action: String,
@@ -217,7 +217,7 @@ pub fn proposals(dir: &Path) -> ProposalsFile {
 
 fn save_proposals(store: &BotStore, dir: &Path, mut f: ProposalsFile) -> CortexResult<()> {
     f.version = 1;
-    // Le decise più vecchie se ne vanno: restano le ultime 100.
+    // The oldest decided ones go away: the last 100 stay.
     if f.items.len() > 100 {
         let drop = f.items.len() - 100;
         let mut removed = 0;
@@ -236,15 +236,15 @@ fn save_proposals(store: &BotStore, dir: &Path, mut f: ProposalsFile) -> CortexR
     )
 }
 
-/* ---------- Il server ---------- */
+/* ---------- The server ---------- */
 
-/// Un turno di un bot: chi è, che giro è, a quale compito sta lavorando.
+/// A bot's turn: who it is, which run, which task it is working on.
 pub struct McpServer {
     pub bot_id: String,
     pub run_id: String,
     pub current_task: Option<String>,
-    /// Il compito da cui discende il turno (il compito stesso, o quello di cui si legge l'esito):
-    /// i passaggi fatti da qui ereditano la sua profondità (anti-ciclo, §7).
+    /// The task the turn descends from (the task itself, or the one whose outcome is being read): the
+    /// handoffs made from here inherit its depth (anti-loop, §7).
     pub chain_parent: Option<String>,
     pub store: Arc<BotStore>,
     pub tasks: Arc<TaskStore>,
@@ -313,7 +313,7 @@ impl McpServer {
             .ok_or_else(|| ToolError(format!("Unknown project: {id}.")))
     }
 
-    /// Una riga JSON-RPC: la risposta (se è una richiesta) come riga.
+    /// A JSON-RPC line: the answer (if it is a request) as a line.
     pub fn handle_line(&self, line: &str) -> Option<String> {
         let msg: Value = match serde_json::from_str(line) {
             Ok(v) => v,
@@ -323,7 +323,7 @@ impl McpServer {
         };
         let id = msg.get("id").cloned();
         let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
-        let id = id?; // notifiche (senza id): nessuna risposta
+        let id = id?; // notifications (no id): no answer
         let params = msg.get("params").cloned().unwrap_or(Value::Null);
         let result: Result<Value, (i64, String)> = match method {
             "initialize" => {
@@ -376,7 +376,7 @@ impl McpServer {
         })
     }
 
-    /// Uno strumento `cortex_*`, con i controlli di progetto e modalità.
+    /// A `cortex_*` tool, with the project and mode checks.
     fn call(&self, name: &str, args: &Value) -> ToolResult {
         let bot = self.bot()?;
         if bot.paused || bot.archived {
@@ -477,8 +477,8 @@ impl McpServer {
                 let p = self.project_known(pid)?;
                 let writes_main = match cid {
                     Some(c) => self.host.chat_writes_main(&p.id, c)?,
-                    // Una chat nuova nasce nella cartella principale con i predefiniti del progetto:
-                    // se lì Bash è acceso, scrive come una chat in Modifica.
+                    // A new chat is born in the main folder with the project's defaults: if Bash is on
+                    // there, it writes like a chat in Edit.
                     None => self.host.new_chat_writes_main(&p.id),
                 };
                 let what = format!("Message in chat: {}", one_line(text));
@@ -525,7 +525,7 @@ impl McpServer {
             "cortex_propose" => {
                 let pid = need(args, &P)?;
                 let action = need(args, &["action", "azione"])?;
-                // «motivo», «testo», «esito»: the argument names before T13a, still accepted.
+                // `motivo`, `testo`, `esito`: the argument names before T13a, still accepted.
                 let reason = need(args, &["reason", "motivo"])?;
                 let p = self.project_known(pid)?;
                 match decide(
@@ -563,8 +563,8 @@ impl McpServer {
                         target.name
                     )));
                 }
-                // Niente deleghe verso chi può di più: un bot in «Chiedi» non fa agire al posto suo
-                // uno in «Accesso completo».
+                // No delegation towards someone who can do more: a bot in «Ask» does not make one in
+                // «Full access» act on its behalf.
                 if target.permission_mode > bot.permission_mode {
                     return Err(ToolError(format!(
                         "Refused: “{}” works in “{}”, with wider permissions than yours (“{}”). \
@@ -574,7 +574,7 @@ impl McpServer {
                         bot.permission_mode.label()
                     )));
                 }
-                // Né verso un bot che lavora su progetti che chi passa il compito non ha.
+                // Nor towards a bot working on projects the sender does not have.
                 let foreign = target
                     .enabled_projects
                     .iter()
@@ -640,8 +640,8 @@ impl McpServer {
         }
     }
 
-    /// Progetto e modalità: `Ok(None)` = procedi, `Ok(Some(testo))` = è diventata una proposta,
-    /// `Err` = rifiutata.
+    /// Project and mode: `Ok(None)` = go ahead, `Ok(Some(text))` = it became a proposal, `Err` =
+    /// refused.
     fn gate(
         &self,
         bot: &BotConfig,
@@ -686,7 +686,7 @@ impl McpServer {
         Ok(format!("Session started: {sid}"))
     }
 
-    /// Un'unione fatta dal bot: Attenzione informativa con il diff da rivedere (§6.2).
+    /// A merge done by the bot: informational Attention with the diff to review (§6.2).
     fn merged_notice(&self, bot: &BotConfig, project_id: &str, session_id: &str, commit: &str) {
         self.hub.attentions.raise(
             Attention::new(
@@ -702,8 +702,8 @@ impl McpServer {
         );
     }
 
-    /// Una proposta: su disco (per eseguirla con Approva) e come Attenzione. `(id, created)`:
-    /// the same proposal still pending is returned, not duplicated.
+    /// A proposal: on disk (to run it with Approve) and as an Attention. `(id, created)`: the same
+    /// proposal still pending is returned, not duplicated.
     fn propose(
         &self,
         bot: &BotConfig,
@@ -789,8 +789,8 @@ fn one_line(s: &str) -> String {
     }
 }
 
-/// Il motivo e, per una proposta con strumento, **tutti** gli argomenti che Approva eseguirà: il
-/// titolo ne mostra solo l'inizio.
+/// The reason and, for a proposal with a tool, **all** the arguments Approve will run: the title shows
+/// only the start.
 fn proposal_detail(p: &Proposal) -> String {
     if p.tool.as_deref() == Some("cortex_start_session") {
         return format!(
@@ -837,9 +837,9 @@ pub fn raise_proposal(hub: &Hub, bot: &BotConfig, p: &Proposal) {
     );
 }
 
-/// Approva o rifiuta una proposta (dall'Attenzione). Approva esegue l'azione proposta con i
-/// permessi del bot, **senza** il limite della modalità (l'hai approvata tu), ma sempre solo su un
-/// progetto ancora abilitato.
+/// Approves or rejects a proposal (from the Attention). Approve runs the proposed action with the bot's
+/// permissions, **without** the mode's limit (you approved it), but always only on a project that is
+/// still enabled.
 pub fn decide_proposal(
     server: &McpServer,
     proposal_id: &str,
@@ -847,8 +847,8 @@ pub fn decide_proposal(
 ) -> CortexResult<Proposal> {
     let bot = server.bot()?;
     let dir = server.dir()?;
-    // Prima si segna la decisione su disco (sotto lock), poi si esegue fuori dal lock: la stessa
-    // proposta non parte due volte e un turno che scrive proposte nel frattempo non si perde.
+    // First the decision is marked on disk (under the lock), then it runs outside the lock: the same
+    // proposal does not start twice and a turn writing proposals meanwhile is not lost.
     let p = {
         let _one = server.store.files_lock();
         let mut f = proposals(&dir);
@@ -944,9 +944,9 @@ pub fn decide_proposal(
     Ok(p)
 }
 
-/* ---------- Socket del turno e relay ---------- */
+/* ---------- Turn socket and relay ---------- */
 
-/// Il socket di un turno: esiste solo finché esiste questo valore.
+/// A turn's socket: it exists only as long as this value does.
 pub struct TurnServer {
     pub socket: PathBuf,
     pub config: PathBuf,
@@ -955,8 +955,8 @@ pub struct TurnServer {
     pub calls: Arc<Mutex<Vec<String>>>,
 }
 
-/// Dove mettere socket e configurazione: `<data>/.run/` se il percorso è corto (i socket Unix
-/// hanno un limite di ~104 byte), altrimenti la cartella temporanea dell'utente. Cartella `0700`.
+/// Where to put socket and configuration: `<data>/.run/` if the path is short (Unix sockets have a
+/// limit of ~104 bytes), otherwise the user's temporary folder. Folder `0700`.
 pub fn run_dir(data_dir: &Path) -> PathBuf {
     let candidate = data_dir.join(".run");
     if candidate.as_os_str().len() < 60 {
@@ -966,8 +966,8 @@ pub fn run_dir(data_dir: &Path) -> PathBuf {
     }
 }
 
-/// La cartella del turno è nostra e solo nostra: niente link simbolici, `chmod 0700` riuscito
-/// (riesce solo al proprietario) e modo riletto. Altrimenti il turno non parte.
+/// The turn's folder is ours and only ours: no symlinks, `chmod 0700` succeeded (only the owner can)
+/// and mode read back. Otherwise the turn does not start.
 fn private_dir(dir: &Path) -> CortexResult<()> {
     let refuse = |why: &str| {
         Err(CortexError::InvalidData(format!(
@@ -1003,7 +1003,7 @@ impl TurnServer {
         let listener =
             UnixListener::bind(&socket).map_err(|e| CortexError::io("turn socket", &e))?;
         let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
-        // Configurazione MCP del turno, compatta e in un ordine fisso.
+        // The turn's MCP configuration, compact and in a fixed order.
         let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
         let text = format!(
             "{{\"mcpServers\":{{\"{SERVER_NAME}\":{{\"type\":\"stdio\",\"command\":{},\"args\":[{},{}],\"env\":{{\"{TOKEN_ENV}\":{}}}}}}}}}",
@@ -1065,14 +1065,14 @@ impl Mode0600 for std::fs::OpenOptions {
 impl Drop for TurnServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        // Sveglia l'`accept` bloccato, poi via socket e configurazione.
+        // Wake the blocked `accept`, then remove socket and configuration.
         let _ = UnixStream::connect(&self.socket);
         let _ = std::fs::remove_file(&self.socket);
         let _ = std::fs::remove_file(&self.config);
     }
 }
 
-/// Una connessione: prima riga = gettone del turno, poi JSON-RPC riga per riga.
+/// A connection: first line = the turn's token, then JSON-RPC line by line.
 fn serve(conn: UnixStream, server: &McpServer, token: &str, calls: &Mutex<Vec<String>>) {
     let Ok(mut out) = conn.try_clone() else {
         return;
@@ -1123,8 +1123,8 @@ fn serve(conn: UnixStream, server: &McpServer, token: &str, calls: &Mutex<Vec<St
     }
 }
 
-/// `cortex-tauri --cortex-mcp <socket>`: il relay stdio che Claude Code avvia. Restituisce il
-/// codice d'uscita. Niente finestra, niente cartella dati: solo byte avanti e indietro.
+/// `cortex-tauri --cortex-mcp <socket>`: the stdio relay Claude Code starts. Returns the exit code. No
+/// window, no data folder: only bytes back and forth.
 pub fn relay_main(args: &[String]) -> i32 {
     let Some(sock) = args
         .iter()

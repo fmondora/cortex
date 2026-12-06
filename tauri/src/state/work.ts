@@ -1,5 +1,5 @@
-// Stato di terminali, agenti e Sessioni (T2). I processi vivono in Rust: qui ci sono gli elenchi,
-// la scheda scelta nel riquadro (Chat · Terminale, o una Sessione aperta), log e diff delle Sessioni.
+// Terminals, agents and Sessions state (T2). The processes live in Rust: here are the lists, the tab
+// chosen in the pane (Chat · Terminal, or an open Session), Session logs and diffs.
 
 import { create } from 'zustand'
 import { L } from '../ui/labels'
@@ -22,32 +22,32 @@ import type {
   TerminalSettings,
 } from '../ipc/types'
 
-/** `settings` solo per i bot (Impostazioni bot); `agents`: la mappa del sistema agentico (T6). */
+/** `settings` only for bots (bot Settings); `agents`: the map of the agentic system (T6). */
 export type Pane = 'chat' | 'terminal' | 'session' | 'files' | 'settings' | 'agents'
 
-/** Un terminale da aprire appena la vista conosce la sua griglia. `chatId` (T10a): «Continua nel
- *  terminale» di quella chat. */
+/** A terminal to open as soon as the view knows its grid. `chatId` (T10a): «Continue in terminal» of
+ *  that chat. */
 export type PendingOpen = { program: TerminalProgram; workspace: ChatWorkspace; force: boolean; chatId?: string }
 
-/** Un agente in una cartella già in scrittura: serve una conferma. `check` (T10a): repository e file
- *  modificati, per proporre prima una nuova Sessione. */
+/** An agent in a folder already being written: confirmation needed. `check` (T10a): repository and
+ *  modified files, to offer a new Session first. */
 export type OpenConflict = { program: TerminalProgram; workspace: ChatWorkspace; message: string; chatId?: string; check?: FolderCheck | null }
 
-/** T10a: com'è un terminale fermo, se è in pausa. */
+/** T10a: the state of a stopped terminal, if paused. */
 export function pausedLabel(t: TerminalInfo): string | null {
   const live = t.status.kind === 'running' || t.status.kind === 'waiting'
   if (live) return null
   if (t.terminal.stopReason === 'idle') return L.pausedIdle
   if (t.terminal.stopReason === 'limit') return L.pausedLimit
-  // T11: era vivo quando Cortex si è chiuso; non riparte da solo.
+  // T11: it was alive when Cortex closed; it does not restart by itself.
   if (t.terminal.stopReason === 'restart') return L.pausedRestart
   return null
 }
 
-/** T10a: l'etichetta di stato di un terminale (in pausa, o quella di Rust). */
+/** T10a: a terminal's status label (paused, or Rust's one). */
 export const terminalLabel = (t: TerminalInfo) => pausedLabel(t) ?? t.label
 
-/** T10a: l'avviso breve di una pausa. */
+/** T10a: the short notice of a pause. */
 export const pausedText = (n: PausedNotice) => `Paused “${n.title}” (idle for ${n.idleMinutes} min)`
 
 export const LOG_LIMIT = 256 * 1024
@@ -67,9 +67,9 @@ export type WorkState = {
   currentSession: Record<string, string | null>
   pending: Record<string, PendingOpen | null>
   conflict: Record<string, OpenConflict | null>
-  /** Ultimo evento d'attività per terminale (campanella, silenzio, uscita). */
+  /** Last activity event per terminal (bell, silence, exit). */
   activity: Record<string, TerminalActivityKind>
-  /** T10a: l'ultimo terminale messo in pausa, per progetto (avviso breve con Riapri). */
+  /** T10a: the last terminal paused, per project (short notice with Reopen). */
   paused: Record<string, PausedNotice | null>
   logs: Record<string, string>
   diffs: Record<string, SessionDiff>
@@ -83,15 +83,15 @@ export type WorkState = {
   loadTerminals(projectId: string): Promise<void>
   loadSessions(projectId: string): Promise<void>
   setPane(projectId: string, pane: Pane): void
-  /** Chiede un terminale nuovo: lo apre la vista, con la griglia vera. */
+  /** Asks for a new terminal: the view opens it, with the real grid. */
   newTerminal(projectId: string, program: TerminalProgram, workspace?: ChatWorkspace, force?: boolean, chatId?: string): void
-  /** T10a: «Continua nel terminale» di una chat (la vista apre il terminale legato). */
+  /** T10a: «Continue in terminal» of a chat (the view opens the bound terminal). */
   continueInTerminal(projectId: string, chatId: string, workspace: ChatWorkspace, force?: boolean): void
-  /** T10a: «Torna alla chat»: chiude il terminale legato e riapre la chat. */
+  /** T10a: «Back to chat»: closes the bound terminal and reopens the chat. */
   returnToChat(projectId: string, chatId: string): Promise<void>
-  /** T10a: «Apri in una nuova sessione» dalla conferma della cartella occupata. */
+  /** T10a: «Open in a new Session» from the busy-folder confirmation. */
   openInNewSession(projectId: string): Promise<void>
-  /** T10a: un agente è andato in pausa. */
+  /** T10a: an agent was paused. */
   agentPaused(n: PausedNotice): void
   dismissPaused(projectId: string): void
   pendingDone(projectId: string, info: TerminalInfo | null, error?: CortexError): void
@@ -110,7 +110,7 @@ export type WorkState = {
 
 const msgOf = (e: unknown) => (e as CortexError)?.message ?? String(e)
 
-/** Il titolo della Sessione nata da un terminale: il nome del programma. */
+/** The title of a Session born from a terminal: the program's name. */
 const PROGRAM_TITLE: Record<TerminalProgram, string> = { shell: 'Shell', claude: 'Claude Code', codex: 'Codex', grok: 'Grok', qwen: 'Qwen Code', gemini: 'Gemini' }
 
 function trimLog(text: string) {
@@ -118,16 +118,16 @@ function trimLog(text: string) {
 }
 
 export const useWork = create<WorkState>()((set, get) => {
-  /** Fine dell'agente: la Sessione aggiornata e il diff. */
+  /** End of the agent: the updated Session and the diff. */
   const finished = (projectId: string, e: SessionLogEvent) => {
     if (e.kind !== 'finished') return
     upsertSession(projectId, e.session)
     void get().loadDiff(e.session.session.id)
   }
 
-  /** Ultimo aggancio al log per Sessione: i Channel precedenti non scrivono più nel log. */
+  /** Last attach to the log per Session: earlier Channels no longer write to the log. */
   const attachToken: Record<string, number> = {}
-  /** Richieste di elenco dei terminali per progetto: una risposta superata si scarta. */
+  /** Terminal list requests per project: a superseded answer is dropped. */
   const terminalsSeq: Record<string, number> = {}
 
   const upsertSession = (projectId: string, v: SessionView) => {
@@ -186,7 +186,7 @@ export const useWork = create<WorkState>()((set, get) => {
       try {
         set({ terminalSettings: await api.terminalSettings() })
       } catch {
-        /* restano i predefiniti */
+        /* the defaults stay */
       }
     },
 
@@ -210,7 +210,7 @@ export const useWork = create<WorkState>()((set, get) => {
         if (terminalsSeq[projectId] !== seq) return
         const current = get().currentTerminal[projectId]
         const keep = current && r.terminals.some((t) => t.terminal.id === current)
-        // L'elenco arriva dal più recente: senza scelta, si apre l'ultimo creato.
+        // The list comes newest first: with no choice, the last created opens.
         set({
           terminals: { ...get().terminals, [projectId]: r.terminals },
           terminalWarnings: { ...get().terminalWarnings, [projectId]: r.warning },
@@ -246,7 +246,7 @@ export const useWork = create<WorkState>()((set, get) => {
     },
 
     continueInTerminal(projectId, chatId, workspace, force = false) {
-      // Già aperta in un terminale vivo: si va lì.
+      // Already open in a live terminal: go there.
       const live = (get().terminals[projectId] ?? []).find((t) => t.terminal.chatID === chatId && (t.status.kind === 'running' || t.status.kind === 'waiting'))
       if (live) return get().selectTerminal(projectId, live.terminal.id)
       get().newTerminal(projectId, 'claude', workspace, force, chatId)
@@ -275,7 +275,7 @@ export const useWork = create<WorkState>()((set, get) => {
       set({ conflict: { ...get().conflict, [projectId]: null } })
       try {
         if (c.chatId) {
-          // La chat passa alla Sessione (o ne nasce una copia col riassunto): il terminale segue.
+          // The chat moves to the Session (or a copy with the summary is born): the terminal follows.
           const summary = await api.chatToNewSession(projectId, c.chatId)
           get().continueInTerminal(projectId, summary.id, summary.workspace)
           return
@@ -304,12 +304,12 @@ export const useWork = create<WorkState>()((set, get) => {
         const list = (get().terminals[projectId] ?? []).filter((t) => t.terminal.id !== info.terminal.id)
         patch.terminals = { ...get().terminals, [projectId]: [info, ...list] }
         patch.currentTerminal = { ...get().currentTerminal, [projectId]: info.terminal.id }
-        // Un elenco chiesto prima dell'apertura non lo conosce: si scarta e si richiede.
+        // A list requested before the opening does not know it: drop it and ask again.
         terminalsSeq[projectId] = (terminalsSeq[projectId] ?? 0) + 1
         queueMicrotask(() => void get().loadTerminals(projectId))
       } else if (error?.kind === 'conflict' && pending && !pending.force) {
         patch.conflict = { ...get().conflict, [projectId]: { program: pending.program, workspace: pending.workspace, message: error.message, chatId: pending.chatId, check: null } }
-        // Repository e file modificati: per proporre (o no) la nuova Sessione.
+        // Repository and modified files: to offer (or not) the new Session.
         void get()
           .api?.folderCheck(projectId, pending.workspace)
           .then(
@@ -320,7 +320,7 @@ export const useWork = create<WorkState>()((set, get) => {
             () => undefined,
           )
       } else if (error?.kind === 'agentLimit') {
-        // Tetto raggiunto e tutti al lavoro: l'elenco con Ferma accanto a ciascuno (da «In corso»).
+        // Cap reached and all working: the list with Stop next to each one (from «Running»).
         patch.errors = { ...get().errors, [`agentLimit:${projectId}`]: error.message }
       } else if (error) {
         patch.errors = { ...get().errors, [`terminals:${projectId}`]: error.message }
@@ -358,9 +358,9 @@ export const useWork = create<WorkState>()((set, get) => {
       const api = get().api
       set({ currentSession: { ...get().currentSession, [projectId]: id }, pane: { ...get().pane, [projectId]: 'session' } })
       if (!api) return
-      // Coda del log finora e, se l'agente lavora, il seguito sul Channel. Il backend consegna in
-      // modo esatto (tutto ciò che precede l'aggancio sta nel testo, il resto sul Channel); qui gli
-      // eventi arrivati prima della risposta si accodano al testo, quelli dei Channel vecchi no.
+      // Log tail so far and, if the agent is working, the rest on the Channel. The backend delivers
+      // exactly (everything before the attach is in the text, the rest on the Channel); here events
+      // that arrived before the answer are appended to the text, those of old Channels are not.
       const token = (attachToken[id] = (attachToken[id] ?? 0) + 1)
       let queue: string[] | null = []
       const onLog = (e: SessionLogEvent) => {
@@ -385,8 +385,8 @@ export const useWork = create<WorkState>()((set, get) => {
       if (!api) return null
       try {
         setError(`new-session:${projectId}`, null)
-        // Il Channel dell'avvio serve solo per la fine (se arriva prima dell'aggancio): il log lo
-        // dà `openSession`, che si aggancia e riceve tutto quello scritto finora.
+        // The start Channel is only for the end (if it arrives before the attach): the log comes
+        // from `openSession`, which attaches and receives everything written so far.
         const v = await api.startSession(projectId, prompt, agent, title, (e) => finished(projectId, e))
         const id = v.session.id
         upsertSession(projectId, v)

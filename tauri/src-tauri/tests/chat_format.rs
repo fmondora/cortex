@@ -1,6 +1,6 @@
-//! Criterio 3: i file scritti dall'app Swift si leggono e quelli scritti da Tauri sono identici
-//! byte per byte alle uscite di `JSONEncoder` (fixture in `fixtures/swift/`, generate con
-//! `fixtures/swift/genera.swift` compilato contro i modelli veri di `Cortex/`).
+//! Criterion 3: the files written by the Swift app are read and those written by Tauri are identical
+//! byte for byte to `JSONEncoder`'s output (fixtures in `fixtures/swift/`, generated with
+//! `fixtures/swift/genera.swift` compiled against the real models of `Cortex/`).
 
 mod common;
 
@@ -12,9 +12,9 @@ use cortex_tauri_lib::json_io;
 use cortex_tauri_lib::projects;
 use std::path::Path;
 
-const PIENA: &str = "0F0E0D0C-0B0A-0908-0706-050403020100";
-const VUOTA: &str = "11111111-2222-3333-4444-555555555555";
-const FINITA: &str = "22222222-3333-4444-5555-666666666666";
+const FULL_CHAT: &str = "0F0E0D0C-0B0A-0908-0706-050403020100";
+const EMPTY_CHAT: &str = "11111111-2222-3333-4444-555555555555";
+const FINISHED_CHAT: &str = "22222222-3333-4444-5555-666666666666";
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -25,15 +25,15 @@ fn fixture(name: &str) -> String {
     .unwrap()
 }
 
-/// Mette le chat Swift in `data/conversations/<progetto>/`.
+/// Puts the Swift chats in `data/conversations/<project>/`.
 fn swift_data(data: &Path, with_index: bool) -> Archive {
     let a = Archive::new(data);
     let dir = a.project_dir(PROJECT_ID);
     std::fs::create_dir_all(&dir).unwrap();
     for (id, f) in [
-        (PIENA, "chat-piena.json"),
-        (VUOTA, "chat-vuota.json"),
-        (FINITA, "chat-finita.json"),
+        (FULL_CHAT, "chat-piena.json"),
+        (EMPTY_CHAT, "chat-vuota.json"),
+        (FINISHED_CHAT, "chat-finita.json"),
     ] {
         std::fs::write(dir.join(format!("{id}.json")), fixture(f)).unwrap();
     }
@@ -44,14 +44,14 @@ fn swift_data(data: &Path, with_index: bool) -> Archive {
 }
 
 #[test]
-fn le_chat_swift_si_leggono_e_si_riscrivono_identiche() {
+fn swift_chats_are_read_and_rewritten_identical() {
     let d = tmp();
     let a = swift_data(&d.path().join("swift"), true);
     let out = Archive::new(&d.path().join("tauri"));
     for (id, f) in [
-        (PIENA, "chat-piena.json"),
-        (VUOTA, "chat-vuota.json"),
-        (FINITA, "chat-finita.json"),
+        (FULL_CHAT, "chat-piena.json"),
+        (EMPTY_CHAT, "chat-vuota.json"),
+        (FINISHED_CHAT, "chat-finita.json"),
     ] {
         let c = a
             .load_chat(PROJECT_ID, id, false)
@@ -60,7 +60,7 @@ fn le_chat_swift_si_leggono_e_si_riscrivono_identiche() {
         let written = std::fs::read_to_string(out.chat_path(PROJECT_ID, id)).unwrap();
         assert_eq!(written, fixture(f), "{f}: diverso dall'uscita di Swift");
     }
-    let c = a.load_chat(PROJECT_ID, PIENA, false).unwrap();
+    let c = a.load_chat(PROJECT_ID, FULL_CHAT, false).unwrap();
     assert_eq!(c.messages.len(), 7);
     assert_eq!(
         c.messages[0].text,
@@ -76,7 +76,7 @@ fn le_chat_swift_si_leggono_e_si_riscrivono_identiche() {
 }
 
 #[test]
-fn l_indice_swift_si_legge_e_si_riscrive_identico() {
+fn swift_index_is_read_and_rewritten_identical() {
     let d = tmp();
     let a = swift_data(d.path(), true);
     let idx = a.load_index(PROJECT_ID, false);
@@ -90,28 +90,25 @@ fn l_indice_swift_si_legge_e_si_riscrive_identico() {
         fixture("index.json")
     );
     // Millisecondi conservati.
-    let piena = idx.chats.iter().find(|s| s.id == PIENA).unwrap();
-    assert_eq!(
-        iso_ms::format(&piena.updated_at),
-        "2026-12-02T08:00:07.500Z"
-    );
+    let full = idx.chats.iter().find(|s| s.id == FULL_CHAT).unwrap();
+    assert_eq!(iso_ms::format(&full.updated_at), "2026-12-02T08:00:07.500Z");
 }
 
 #[test]
-fn il_riassunto_calcolato_coincide_con_quello_di_swift() {
+fn computed_summary_matches_swift() {
     let d = tmp();
     let a = swift_data(d.path(), true);
     let idx = a.load_index(PROJECT_ID, false);
-    for id in [PIENA, VUOTA, FINITA] {
+    for id in [FULL_CHAT, EMPTY_CHAT, FINISHED_CHAT] {
         let mut c = a.load_chat(PROJECT_ID, id, false).unwrap();
         let swift = idx.chats.iter().find(|s| s.id == id).unwrap().clone();
         c.updated_at = Some(swift.updated_at);
         c.created_at = swift.created_at;
         assert_eq!(c.summary(), swift, "{id}");
     }
-    let piena = idx.chats.iter().find(|s| s.id == PIENA).unwrap();
-    assert_eq!(piena.last_turn, ChatTurnState::Running);
-    assert_eq!(piena.preview.as_deref(), Some("Sistema: x"));
+    let full = idx.chats.iter().find(|s| s.id == FULL_CHAT).unwrap();
+    assert_eq!(full.last_turn, ChatTurnState::Running);
+    assert_eq!(full.preview.as_deref(), Some("Sistema: x"));
 }
 
 #[test]
@@ -124,7 +121,7 @@ fn projects_json_identico_a_swift() {
 }
 
 #[test]
-fn projects_json_scritto_da_tauri_ha_il_formato_swift() {
+fn projects_json_written_by_tauri_has_the_swift_format() {
     let d = tmp();
     let data = d.path().join("dati");
     let folder = d.path().join("x y").join("alfa");
@@ -134,7 +131,7 @@ fn projects_json_scritto_da_tauri_ha_il_formato_swift() {
     let p = projects::add(&data, &gate, &folder.to_string_lossy()).unwrap();
     assert_eq!(p.name, "alfa");
     assert!(projects::is_uuid(&p.id) && p.id == p.id.to_uppercase());
-    // Stessa cartella: stesso progetto.
+    // Same folder: same project.
     assert_eq!(
         projects::add(&data, &gate, &format!("{}/", folder.display()))
             .unwrap()
@@ -174,7 +171,7 @@ fn chat_permissions_identico_a_swift() {
     let out = d.path().join("out");
     std::fs::create_dir_all(&out).unwrap();
     p.save(&out).unwrap();
-    // Il terzo progetto ha i permessi sicuri: Swift lo toglie solo quando lo si salva da `set`.
+    // The third project has safe permissions: Swift removes it only when it is saved from `set`.
     assert_eq!(
         std::fs::read_to_string(out.join("chat-permissions.json")).unwrap(),
         fixture("chat-permissions.json")
@@ -190,7 +187,7 @@ fn chat_permissions_identico_a_swift() {
 }
 
 #[test]
-fn migrazione_dal_file_unico_senza_perdite_e_idempotente() {
+fn migration_from_the_single_file_lossless_and_idempotent() {
     let d = tmp();
     let a = Archive::new(d.path());
     std::fs::create_dir_all(&a.root).unwrap();
@@ -205,22 +202,22 @@ fn migrazione_dal_file_unico_senza_perdite_e_idempotente() {
         fixture("legacy.json")
     );
     assert!(!a.legacy_path(PROJECT_ID).exists());
-    // I file scritti sono quelli che Swift avrebbe scritto per le stesse chat.
+    // The written files are those Swift would have written for the same chats.
     assert_eq!(
-        std::fs::read_to_string(a.chat_path(PROJECT_ID, FINITA)).unwrap(),
+        std::fs::read_to_string(a.chat_path(PROJECT_ID, FINISHED_CHAT)).unwrap(),
         fixture("chat-finita.json")
     );
     assert_eq!(
-        std::fs::read_to_string(a.chat_path(PROJECT_ID, VUOTA)).unwrap(),
+        std::fs::read_to_string(a.chat_path(PROJECT_ID, EMPTY_CHAT)).unwrap(),
         fixture("chat-vuota.json")
     );
     let idx = a.load_index(PROJECT_ID, true);
     assert_eq!(idx.chats.len(), 2);
-    let finita = a.load_chat(PROJECT_ID, FINITA, true).unwrap();
-    assert_eq!(finita.messages.len(), 2);
-    // Di nuovo: niente da fare.
+    let finished = a.load_chat(PROJECT_ID, FINISHED_CHAT, true).unwrap();
+    assert_eq!(finished.messages.len(), 2);
+    // Again: nothing to do.
     assert!(a.migrate_if_needed(PROJECT_ID, true).is_none());
-    // Interrotta e ripresa (file unico rimesso, una chat già scritta): nessun doppione, un solo backup.
+    // Interrupted and resumed (single file put back, one chat already written): no duplicate, one backup only.
     std::fs::write(a.legacy_path(PROJECT_ID), fixture("legacy.json")).unwrap();
     let m = a.migrate_if_needed(PROJECT_ID, true).unwrap();
     assert_eq!(m.written, 0);

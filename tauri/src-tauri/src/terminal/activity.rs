@@ -1,9 +1,9 @@
-//! Attività di un terminale e decisione «ti aspetta» (porta di `TerminalActivity.swift`), più il
-//! riconoscimento della campanella nei byte del PTY. Funzioni pure, testate.
+//! A terminal's activity and the «waiting for you» decision (port of `TerminalActivity.swift`), plus
+//! recognising the bell in the PTY bytes. Pure functions, tested.
 //!
-//! Un agente che suona la campanella (BEL) o resta in silenzio 8 s dopo aver prodotto output è «in
-//! attesa di te». La Shell non genera mai Attenzioni. In T2 si emette solo l'evento
-//! `terminal-activity`; la lista delle Attenzioni arriva in T3.
+//! An agent that rings the bell (BEL) or stays silent 8 s after producing output is «waiting for
+//! you». The Shell never generates Attentions. In T2 only the `terminal-activity` event is emitted;
+//! the Attention list arrives in T3.
 
 use std::time::Duration;
 
@@ -49,7 +49,7 @@ impl TerminalActivity {
                 fx.arm_silence_timer = true;
             }
             Event::SilenceElapsed => {
-                // Solo dopo dell'output: un terminale mai parlato non «aspetta».
+                // Only after some output: a terminal that never spoke does not «wait».
                 if self.phase != Phase::Active {
                     return Effects::default();
                 }
@@ -75,8 +75,8 @@ impl TerminalActivity {
     }
 }
 
-/// Trova la campanella vera nei byte (BEL fuori da OSC, DCS, APC, PM, SOS: lì BEL chiude la
-/// stringa, non suona). Lo stato attraversa i blocchi letti.
+/// Finds the real bell in the bytes (BEL outside OSC, DCS, APC, PM, SOS: there BEL closes the
+/// string, it does not ring). The state crosses the blocks read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BellScanner {
     state: ScanState,
@@ -87,14 +87,14 @@ enum ScanState {
     #[default]
     Ground,
     Escape,
-    /// Dentro una stringa di controllo (OSC, DCS…).
+    /// Inside a control string (OSC, DCS…).
     Str,
-    /// ESC dentro una stringa: `ESC \` la chiude.
+    /// ESC inside a string: `ESC \` closes it.
     StrEscape,
 }
 
 impl BellScanner {
-    /// Vero se nel blocco c'è almeno una campanella.
+    /// True if the block has at least one bell.
     pub fn scan(&mut self, bytes: &[u8]) -> bool {
         let mut bell = false;
         for &b in bytes {
@@ -125,7 +125,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn campanella_solo_per_gli_agenti_non_a_schermo() {
+    fn bell_only_for_agents_not_on_screen() {
         let mut a = TerminalActivity::default();
         assert!(a.handle(Event::Bell, true, false).raise_attention);
         assert_eq!(a.phase, Phase::Waiting);
@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn silenzio_dopo_output_vuol_dire_attesa() {
+    fn silence_after_output_means_waiting() {
         let mut a = TerminalActivity::default();
         assert_eq!(
             a.handle(Event::SilenceElapsed, true, false),
@@ -151,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn digitare_o_tornare_risolve() {
+    fn typing_or_coming_back_resolves() {
         let mut a = TerminalActivity::default();
         a.handle(Event::Bell, true, false);
         assert!(a.handle(Event::UserInput, true, true).resolve_attention);
@@ -163,11 +163,11 @@ mod tests {
     }
 
     #[test]
-    fn bel_dentro_osc_non_suona() {
+    fn bel_inside_osc_does_not_ring() {
         let mut s = BellScanner::default();
         assert!(!s.scan(b"\x1b]0;titolo\x07testo"));
         assert!(s.scan(b"ciao\x07"));
-        // OSC spezzato fra due blocchi, chiuso da ST.
+        // OSC split between two blocks, closed by ST.
         assert!(!s.scan(b"\x1b]2;tit"));
         assert!(!s.scan(b"olo\x07"));
         assert!(!s.scan(b"\x1b]2;x\x1b\\"));

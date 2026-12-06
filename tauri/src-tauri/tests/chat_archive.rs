@@ -1,5 +1,5 @@
-//! Criterio 2 (parte su disco): file corrotti e di versione più recente in backup, le altre chat
-//! restano; indice mancante o rotto ricostruito; in sola lettura nulla si sposta.
+//! Criterion 2 (on-disk part): corrupt files and files of a newer version go to backup, the other
+//! chats stay; missing or broken index rebuilt; read-only, nothing moves.
 
 mod common;
 
@@ -47,7 +47,7 @@ fn names(a: &Archive) -> Vec<String> {
 }
 
 #[test]
-fn file_corrotto_in_backup_le_altre_restano() {
+fn corrupt_file_to_backup_the_others_stay() {
     let (_d, a, chats) = setup();
     std::fs::write(a.chat_path(PROJECT_ID, &chats[1].id), "{ rotto").unwrap();
     match a.load_chat(PROJECT_ID, &chats[1].id, true) {
@@ -57,7 +57,7 @@ fn file_corrotto_in_backup_le_altre_restano() {
         other => panic!("{other:?}"),
     }
     assert!(names(&a).iter().any(|n| n.contains(".corrotto-")));
-    // Il contenuto rotto è conservato.
+    // The broken content is kept.
     let backup = names(&a)
         .into_iter()
         .find(|n| n.contains(".corrotto-"))
@@ -91,7 +91,7 @@ fn versione_piu_recente_in_backup() {
 }
 
 #[test]
-fn indice_mancante_o_rotto_ricostruito() {
+fn missing_or_broken_index_rebuilt() {
     let (_d, a, chats) = setup();
     std::fs::remove_file(a.index_path(PROJECT_ID)).unwrap();
     let idx = a.load_index(PROJECT_ID, true);
@@ -105,7 +105,7 @@ fn indice_mancante_o_rotto_ricostruito() {
     let mut titles: Vec<String> = idx.chats.iter().map(|s| s.title.clone()).collect();
     titles.sort();
     assert_eq!(titles, ["due", "tre", "uno"]);
-    // Voce senza file: tolta. File senza voce: aggiunto.
+    // Entry without a file: removed. File without an entry: added.
     std::fs::remove_file(a.chat_path(PROJECT_ID, &chats[0].id)).unwrap();
     let extra = chat("quattro");
     a.write_chat(&extra).unwrap();
@@ -116,7 +116,7 @@ fn indice_mancante_o_rotto_ricostruito() {
 }
 
 #[test]
-fn in_sola_lettura_nulla_si_sposta() {
+fn read_only_nothing_moves() {
     let (_d, a, chats) = setup();
     std::fs::write(a.chat_path(PROJECT_ID, &chats[1].id), "{ rotto").unwrap();
     std::fs::remove_file(a.index_path(PROJECT_ID)).unwrap();

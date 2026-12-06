@@ -1,6 +1,6 @@
-// Editor delle note (CodeMirror 6), caricato a richiesta e precaricato quando si apre la scheda
-// File. Il testo vivo sta qui: lo store legge `getText()` solo quando salva. Le modalità (Live,
-// Sorgente, Lettura) cambiano un Compartment, senza ricreare l'editor né perdere annulla/ripeti.
+// Note editor (CodeMirror 6), loaded on demand and preloaded when the Files tab opens. The live text
+// lives here: the store reads `getText()` only when it saves. The modes (Live, Source, Reading)
+// switch a Compartment, without recreating the editor or losing undo/redo.
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -13,7 +13,7 @@ import { codeHighlight } from './codeHighlight'
 import { codeTheme, cortexTheme, markdownHighlight, sourceTheme } from './cmTheme'
 import { livePreview } from './live'
 
-/** Le modifiche che arrivano dal disco: non sono dell'utente, non sporcano la nota. */
+/** Changes coming from disk: not the user's, they do not dirty the note. */
 const external = Annotation.define<boolean>()
 
 const live = livePreview(true)
@@ -29,7 +29,7 @@ export function modeExtensions(mode: NoteMode, readOnly: boolean): Extension {
   ]
 }
 
-/** Lo stato iniziale di una nota (esportato per il bench del primo fotogramma). */
+/** A note's initial state (exported for the first-frame bench). */
 export function noteState(text: string, mode: NoteMode, readOnly: boolean, modeSlot: Compartment, extra: Extension = []): EditorState {
   return EditorState.create({
     doc: text,
@@ -47,7 +47,7 @@ export function noteState(text: string, mode: NoteMode, readOnly: boolean, modeS
   })
 }
 
-/** Lo stato iniziale di un file di codice: sola lettura, numeri di riga, evidenziazione leggera. */
+/** A code file's initial state: read-only, line numbers, light highlighting. */
 export function codeState(text: string, path: string): EditorState {
   return EditorState.create({
     doc: text,
@@ -60,15 +60,15 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
   const viewRef = useRef<EditorView | null>(null)
   const modeSlot = useRef(new Compartment())
   const key = docKey(projectId, path)
-  // Il testo iniziale conta solo alla creazione: dopo, le ricariche passano da `replace`.
+  // The initial text only matters at creation: later, reloads go through `replace`.
   const latest = useRef(text)
   latest.current = text
 
   useEffect(() => {
     if (!host.current) return
     let seq = 0
-    // Una nota spostata (rinomina, mv esterno) arriva con l'editor di prima ancora agganciato al
-    // nuovo percorso: si riparte dal suo testo, non da quello letto all'apertura.
+    // A moved note (rename, external mv) arrives with the previous editor still attached to the new
+    // path: start from its text, not from the one read at opening.
     const start = editorOf(key)?.getText() ?? useFiles.getState().docs[key]?.draft ?? latest.current
     const view = new EditorView({
       parent: host.current,
@@ -103,7 +103,7 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
       view.destroy()
       viewRef.current = null
     }
-    // L'editor nasce una volta per nota; modalità e sola lettura cambiano nel Compartment.
+    // The editor is created once per note; mode and read-only change in the Compartment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 

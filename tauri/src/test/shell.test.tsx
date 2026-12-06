@@ -17,12 +17,12 @@ function start(boot: BootInfo = makeBoot()) {
 beforeEach(() => resetStore())
 
 describe('barra 1', () => {
-  it('mostra 3 progetti con le iniziali in un quadrato e segna quello mancante', () => {
+  it('shows 3 projects with initials in a square and marks the missing one', () => {
     start()
     const tiles = screen.getAllByTestId('project-tile')
     expect(tiles).toHaveLength(3)
     expect(tiles.map((t) => t.querySelector('[data-initials]')?.textContent)).toEqual(['Al', 'Be', 'GM'])
-    // Quadrati, non cerchi.
+    // Squares, not circles.
     tiles.forEach((t) => expect(t.querySelector('.rounded-full.size-10')).toBeNull())
     const missing = screen.getAllByTestId('missing-mark')
     expect(missing).toHaveLength(1)
@@ -37,25 +37,25 @@ describe('barra 1', () => {
     expect(initials('  ')).toBe('?')
   })
 
-  it('la sezione Bot senza bot: «Tutti (0)» e «Nuovo bot»', () => {
+  it('the Bots section without bots: «All (0)» and «New bot»', () => {
     start()
     expect(screen.getByTestId('all-bots')).toHaveTextContent('All (0)')
     expect(screen.getByRole('button', { name: 'New bot' })).toBeInTheDocument()
     expect(screen.queryAllByTestId('bot-tile')).toHaveLength(0)
   })
 
-  it('clic su un progetto lo apre e lo ricorda', async () => {
+  it('clicking a project opens it and remembers it', async () => {
     const api = start()
     fireEvent.click(screen.getAllByTestId('project-tile')[1])
     expect(screen.getByTestId('project-title')).toHaveTextContent('beta')
-    // T11: il luogo va in `tauri-state.json`, non più in `lastLocation`.
+    // T11: the place goes into `tauri-state.json`, no longer into `lastLocation`.
     await waitFor(() => expect(api.updateState).toHaveBeenCalledWith(expect.objectContaining({ location: { kind: 'project', id: THREE[1].id } })))
     expect(api.setSettings).not.toHaveBeenCalledWith(expect.objectContaining({ lastLocation: expect.anything() }))
   })
 })
 
 describe('⌘B', () => {
-  it('chiude e riapre la barra 2 e salva se scrivibile', () => {
+  it('closes and reopens sidebar 2 and saves if writable', () => {
     const api = start()
     const side = screen.getByTestId('sidebar2')
     expect(side).toHaveAttribute('data-open', 'true')
@@ -67,7 +67,7 @@ describe('⌘B', () => {
     expect(api.setSettings).toHaveBeenLastCalledWith({ sidebar2Collapsed: false })
   })
 
-  it('in sola lettura resta in memoria e il banner lo dice una volta', () => {
+  it('read-only: stays in memory and the banner says so once', () => {
     const api = start(makeBoot({ dataDir: { path: '/tmp/h', isolated: false, writable: false, readonlyReason: { kind: 'realDataProtected' } } }))
     fireEvent.keyDown(window, { key: 'b', metaKey: true })
     fireEvent.keyDown(window, { key: 'b', metaKey: true })
@@ -77,14 +77,14 @@ describe('⌘B', () => {
     expect(screen.getAllByText(/last only for this launch/)).toHaveLength(1)
   })
 
-  it('ignora B senza ⌘', () => {
+  it('ignores B without ⌘', () => {
     start()
     fireEvent.keyDown(window, { key: 'b' })
     expect(screen.getByTestId('sidebar2')).toHaveAttribute('data-open', 'true')
   })
 })
 
-describe('banner di sola lettura', () => {
+describe('read-only banner', () => {
   const cases: [ReadonlyReason, RegExp][] = [
     [{ kind: 'realDataProtected' }, /Real data protected: Cortex Tauri reads it but does not change it until you do the switch-over \(Settings › Data\)\. To try things out, use CORTEX_DATA_DIR\./],
     [{ kind: 'swiftAppRunning' }, /Cortex \(Swift\) is open: read-only\./],
@@ -98,33 +98,33 @@ describe('banner di sola lettura', () => {
     expect(screen.getByRole('status')).toHaveTextContent(text)
   })
 
-  it('nessun banner se scrivibile', () => {
+  it('no banner if writable', () => {
     start()
     expect(screen.queryByText(/sola lettura/)).toBeNull()
   })
 })
 
-describe('riapertura e temi', () => {
-  it('riapre l’ultimo progetto, o il primo se non c’è più', () => {
+describe('reopening and themes', () => {
+  it('reopens the last project, or the first one if it is gone', () => {
     expect(initialSelection(THREE, { ...DEFAULT_SETTINGS, lastLocation: { kind: 'project', id: THREE[2].id } })).toEqual({ kind: 'project', id: THREE[2].id })
     expect(initialSelection(THREE, { ...DEFAULT_SETTINGS, lastLocation: { kind: 'project', id: 'sparito' } })).toEqual({ kind: 'project', id: THREE[0].id })
     expect(initialSelection([], DEFAULT_SETTINGS)).toEqual({ kind: 'none' })
   })
 
-  it('il riquadro prende il tema del progetto, la radice e la barra 1 quello dell’app', async () => {
+  it("the pane takes the project's theme, the root and bar 1 the app's", async () => {
     render(<App api={fakeApi(makeBoot({ settings: { ...DEFAULT_SETTINGS, themeId: 'sacredspace', lastLocation: { kind: 'project', id: THREE[1].id } } }))} />)
     await screen.findAllByTestId('project-tile')
     expect(screen.getByRole('main')).toHaveAttribute('data-look', 'teamsystem')
     expect(screen.getByTestId('sidebar2')).toHaveAttribute('data-look', 'teamsystem')
     expect(document.documentElement.dataset.look).toBe('sacredspace')
-    // La barra 1 non ha un tema suo: eredita dalla radice.
+    // Bar 1 has no theme of its own: it inherits from the root.
     expect(screen.getByRole('complementary', { name: 'Navigation' })).not.toHaveAttribute('data-look')
     fireEvent.click(screen.getAllByTestId('project-tile')[0])
     expect(screen.getByRole('main')).toHaveAttribute('data-look', 'sacredspace')
     expect(screen.getByTestId('project-theme')).toHaveTextContent("Same as the app")
   })
 
-  it('le Impostazioni cambiano il tema subito', async () => {
+  it('Settings change the theme at once', async () => {
     const api = fakeApi()
     render(<App api={api} />)
     await screen.findAllByTestId('project-tile')
@@ -140,7 +140,7 @@ describe('riapertura e temi', () => {
 })
 
 describe('smoke', () => {
-  it('riporta ciò che è nel DOM', async () => {
+  it('reports what is in the DOM', async () => {
     const boot = makeBoot({ smoke: true })
     const api = fakeApi(boot)
     render(<App api={api} />)
@@ -150,7 +150,7 @@ describe('smoke', () => {
     expect(api.smokeReport).toHaveBeenCalledWith({ rendered: true, theme: 'system', projects: 3, missing: 1 })
   })
 
-  it('senza smoke non riporta nulla', async () => {
+  it('without smoke it reports nothing', async () => {
     const api = fakeApi()
     render(<App api={api} />)
     await screen.findAllByTestId('project-tile')

@@ -1,13 +1,13 @@
-//! Verifica di una cartella dati (T8, passaggio ai dati veri): legge **tutti** i file e decodifica
-//! quelli che Cortex conosce con gli stessi decoder dell'app, **senza scrivere, spostare o creare
-//! nulla** (nemmeno i backup dei file rotti che l'app farebbe all'apertura). La usa
-//! `scripts/passaggio-dati.sh` attraverso `cortex-tauri --verifica-dati <cartella>`.
+//! Check of a data folder (T8, switch to the real data): reads **all** the files and decodes those
+//! Cortex knows with the app's own decoders, **without writing, moving or creating anything** (not
+//! even the backups of broken files the app would make when opening). Used by
+//! `scripts/passaggio-dati.sh` through `cortex-tauri --verifica-dati <folder>`.
 //!
-//! Esiti: `ok`; `legacy` (formato vecchio che l'app migra da sola, con backup, alla prima apertura in
-//! scrittura: il file unico delle chat pre-v11); `warning` (link simbolico non seguito, file che si
-//! legge ma con un'avvertenza); `newer` (scritto da una versione più recente: l'app non lo tocca);
-//! `corrupt` (illeggibile: l'app lo metterebbe da parte); `unreadable` (non si apre). Gli ultimi tre
-//! sono errori.
+//! Outcomes: `ok`; `legacy` (old format the app migrates on its own, with a backup, at the first
+//! writable opening: the single chat file before v11); `warning` (symbolic link not followed, a
+//! file that reads but with a warning); `newer` (written by a newer version: the app does not touch
+//! it); `corrupt` (unreadable: the app would set it aside); `unreadable` (does not open). The last
+//! three are errors.
 
 use crate::agents::store::{AgentsFile, AGENTS_VERSION};
 use crate::attentions::{AttentionsFile, ATTENTIONS_VERSION};
@@ -44,7 +44,7 @@ impl State {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
-    /// Relativo alla cartella dati.
+    /// Relative to the data folder.
     pub path: String,
     pub kind: String,
     pub state: State,
@@ -77,7 +77,7 @@ pub struct Report {
     pub items: Vec<Item>,
 }
 
-/// Il campo `version` (intero) di un JSON, o l'errore di decodifica.
+/// The `version` field (integer) of a JSON, or the decoding error.
 fn version_of(bytes: &[u8]) -> Result<i64, String> {
     let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     v.get("version")
@@ -98,7 +98,7 @@ fn is_uuid_name(name: &str) -> Option<&str> {
     crate::projects::is_uuid(stem).then_some(stem)
 }
 
-/// Decodifica con controllo della versione: `max` è l'ultima che l'app conosce.
+/// Decoding with a version check: `max` is the last one the app knows.
 fn versioned<T: for<'de> Deserialize<'de>>(
     bytes: &[u8],
     max: i64,
@@ -141,15 +141,15 @@ fn chat_detail(
     }
 }
 
-/// L'`id` del bot in `<root>/bots/<cartella>/bot.json`, se si legge: le sue chat devono averlo come
-/// progetto (l'app le carica così). Solo lettura.
+/// The bot's `id` in `<root>/bots/<folder>/bot.json`, if it reads: its chats must have it as their
+/// project (the app loads them that way). Read only.
 fn bot_id(root: &Path, folder: &str) -> Option<String> {
     let bytes = std::fs::read(root.join("bots").join(folder).join("bot.json")).ok()?;
     let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     v.get("id")?.as_str().map(String::from)
 }
 
-/// Classifica e decodifica un file. `root` = cartella dati, `rel` = componenti del percorso relativo.
+/// Classifies and decodes a file. `root` = data folder, `rel` = components of the relative path.
 fn check(
     root: &Path,
     rel: &[String],
@@ -194,8 +194,8 @@ fn check(
         ),
         ["chat-permissions.json"] => (
             "chatPermissions",
-            // Stesse regole di `PermissionDefaults::load`: struttura sbagliata = corrotto (l'app lo
-            // metterebbe da parte), voci non valide o troppo larghe = scartate (permessi sicuri).
+            // Same rules as `PermissionDefaults::load`: wrong structure = corrupt (the app would set
+            // it aside), invalid or too broad entries = dropped (safe permissions).
             match check_defaults(bytes) {
                 DefaultsCheck::Ok { kept, dropped: 0 } => {
                     (State::Ok, format!("permissions of {kept} projects"))
@@ -442,7 +442,7 @@ fn walk(root: &Path, dir: &Path, rel: &mut Vec<String>, out: &mut Vec<Item>, cou
     }
 }
 
-/// Legge e decodifica tutto ciò che sta sotto `dir`. Solo letture.
+/// Reads and decodes everything under `dir`. Reads only.
 pub fn verify_data_dir(dir: &Path) -> Report {
     let mut items = vec![];
     let mut counts = Counts::default();
@@ -469,8 +469,8 @@ pub fn verify_data_dir(dir: &Path) -> Report {
     }
 }
 
-/// `cortex-tauri --verifica-dati <cartella>`: rapporto JSON su stdout. Uscita 0 senza errori, 1 con
-/// errori, 2 se la cartella non c'è o manca l'argomento.
+/// `cortex-tauri --verifica-dati <folder>`: JSON report on stdout. Exit 0 without errors, 1 with
+/// errors, 2 if the folder is not there or the argument is missing.
 pub fn cli_main(args: &[String]) -> i32 {
     let Some(pos) = args.iter().position(|a| a == VERIFY_FLAG) else {
         return 2;

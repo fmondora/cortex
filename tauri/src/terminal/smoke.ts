@@ -1,6 +1,6 @@
-// CORTEX_SMOKE=terminal-theme (T10b, solo debug): apre la shell (`/bin/zsh` dalle impostazioni del
-// terminale, HOME finto in /tmp) in un'istanza xterm vera con i colori del tema, scrive `echo a` e
-// `false`, conta i segni (OSC 133) e chiede a Rust di controllare che HOME sia intatta.
+// CORTEX_SMOKE=terminal-theme (T10b, debug only): opens the shell (`/bin/zsh` from the terminal
+// settings, fake HOME in /tmp) in a real xterm instance with the theme's colors, types `echo a` and
+// `false`, counts the marks (OSC 133) and asks Rust to check that HOME is untouched.
 
 import type { IpcClient } from '../ipc/client'
 import type { Project } from '../ipc/types'
@@ -47,7 +47,7 @@ export async function runTerminalThemeSmoke(api: IpcClient, projects: Project[])
         await new Promise((r) => setTimeout(r, 50))
       }
     }
-    // Il prompt: qualcosa è arrivato e poi 400 ms di quiete.
+    // The prompt: something arrived and then 400 ms of quiet.
     await until('the prompt', () => entry.term.buffer.active.length > 0 && Date.now() - last > 400)
     const count = () => {
       const l = entry.marks.list('shell')
@@ -57,7 +57,7 @@ export async function runTerminalThemeSmoke(api: IpcClient, projects: Project[])
     await until('the mark of «echo a»', () => count().n >= 1)
     await api.writeTerminal(id, 'false\r')
     await until('the mark of «false» with an error', () => count().n >= 2 && count().err >= 1)
-    // Un attimo: niente segni in più dopo il prompt nuovo.
+    // A moment: no extra marks after the new prompt.
     await new Promise((r) => setTimeout(r, 300))
     ;({ n: marks, err: errorMarks } = count())
   } catch (e) {

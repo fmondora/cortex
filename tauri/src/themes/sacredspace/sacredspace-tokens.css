@@ -1,5 +1,5 @@
 :root {
-  /* colore: solo inchiostro e carta, più tre neutri */
+  /* color: only ink and paper, plus three neutrals */
   --ss-ink: #000000;
   --ss-paper: #ffffff;
   --ss-stone: #6b6b6b;
@@ -35,7 +35,7 @@
   --ss-measure: 62ch;
   --ss-focus: 3px;
 
-  /* movimento: un'unità di 200 ms, l'ingresso del logo dura 7 unità */
+  /* motion: a 200 ms unit, the logo entrance lasts 7 units */
   --ss-duration: 200ms;
   --ss-ease: cubic-bezier(.2, 0, 0, 1);
 }
@@ -48,7 +48,7 @@
   --ss-mist: #141414;
 }
 
-/* il contenitore con il tema prende subito fondo e testo del tema */
+/* the container with the theme takes the theme's background and text at once */
 [data-theme] {
   background: var(--ss-paper);
   color: var(--ss-ink);

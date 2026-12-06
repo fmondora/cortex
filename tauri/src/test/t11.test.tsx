@@ -1,7 +1,7 @@
-// T11: riparti da dove eri. Criteri 3 (due progetti, ognuno col suo posto, anche dopo un riavvio),
-// 4 (le ricadute), 5 lato vista (l'interruttore riapre solo ciò che Rust indica, solo per il
-// progetto aperto), 7 (cartella temporanea: banner e riga in Impostazioni, mai negli smoke).
-// Backend finto in memoria: il «riavvio» è un nuovo avvio con lo stato che il backend ha salvato.
+// T11: pick up where you left off. Criteria 3 (two projects, each with its own place, also after a
+// restart), 4 (the fallbacks), 5 view side (the switch reopens only what Rust says, only for the open
+// project), 7 (temporary folder: banner and line in Settings, never in the smokes).
+// Fake in-memory backend: the «restart» is a new launch with the state the backend saved.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -91,7 +91,7 @@ function start(opts: Opts = {}) {
   return be
 }
 
-/** Il «riavvio»: si spegne tutto e si riparte con lo stato salvato dal backend. */
+/** The «restart»: everything shuts down and starts again with the state saved by the backend. */
 function restart(prev: ReturnType<typeof start>, opts: Omit<Opts, 'state'> = {}) {
   const state = structuredClone(prev.appState)
   cleanup()
@@ -102,17 +102,17 @@ function restart(prev: ReturnType<typeof start>, opts: Omit<Opts, 'state'> = {})
 const savedState = async (be: ReturnType<typeof start>, pred: (s: AppStateFile) => boolean) => waitFor(() => expect(pred(be.appState)).toBe(true))
 
 describe('campioni IPC', () => {
-  it('app-state.json, app-state-patch.json e boot-info.json passano i validatori', () => {
+  it('app-state.json, app-state-patch.json and boot-info.json pass the validators', () => {
     expect(isAppStateFile(sample('app-state.json'))).toBe(true)
     expect(isAppStatePatch(sample('app-state-patch.json'))).toBe(true)
     expect(isBootInfo(sample('boot-info.json'))).toBe(true)
-    // Una chiave in più nel file non lo rende illeggibile per la vista (Rust la scarta prima).
+    // An extra key in the file does not make it unreadable for the view (Rust drops it first).
     expect(isAppStateFile({ ...emptyState(), location: { kind: 'project', id: A } })).toBe(true)
   })
 })
 
-describe('criterio 3: ogni progetto ha il suo posto', () => {
-  it('A su Terminale con T, B su File con F: A→B→A, poi un riavvio, ritrovi tutto', async () => {
+describe('criterion 3: every project has its own place', () => {
+  it('A on Terminal with T, B on Files with F: A→B→A, then a restart, everything is there', async () => {
     const terminals = [term(T1, A), term(T2, A, { lastActivity: '2026-12-05T09:01:00Z' })]
     const be = start({ terminals })
     act(() => {
@@ -145,7 +145,7 @@ describe('criterio 3: ogni progetto ha il suo posto', () => {
     expect(useWork.getState().currentTerminal[A]).toBe(T2)
   })
 
-  it('un luogo mai aperto in questa apertura resta com’era su disco', async () => {
+  it('a place never opened in this launch stays as it was on disk', async () => {
     const state: AppStateFile = { ...emptyState(), location: { kind: 'project', id: A }, projects: { [B]: { pane: 'files', file: 'README.md', sidebarTab: 'files' } } }
     const be = start({ state })
     act(() => useWork.getState().setPane(A, 'terminal'))
@@ -154,7 +154,7 @@ describe('criterio 3: ogni progetto ha il suo posto', () => {
     expect(placeStateNow(B)).toEqual({ pane: 'files', file: 'README.md', sidebarTab: 'files' })
   })
 
-  it('il tab della barra 2 si ricorda per luogo', async () => {
+  it('the sidebar 2 tab is remembered per place', async () => {
     const state: AppStateFile = { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { sidebarTab: 'files' } } }
     const be = start({ state })
     expect(useResume.getState().sidebarTab[A]).toBe('files')
@@ -165,19 +165,19 @@ describe('criterio 3: ogni progetto ha il suo posto', () => {
 })
 
 describe('criterio 4: le ricadute', () => {
-  it('la chat salvata è stata eliminata → l’ultima attiva', async () => {
+  it('the saved chat was deleted → the last active one', async () => {
     const chats = [conversation('C1', A, [], { updatedAt: '2026-12-05T08:00:00Z' }), conversation('C2', A, [], { updatedAt: '2026-12-05T11:00:00Z' })]
     start({ chats, state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'chat', chatID: 'C-ELIMINATA' } } } })
     await waitFor(() => expect(useChats.getState().current[A]).toBe('C2'))
   })
 
-  it('la chat salvata esiste: si riapre quella, anche se archiviata', async () => {
+  it('the saved chat exists: that one reopens, even if archived', async () => {
     const chats = [conversation('C1', A, [], { archived: true, updatedAt: '2026-12-05T08:00:00Z' }), conversation('C2', A, [], { updatedAt: '2026-12-05T11:00:00Z' })]
     start({ chats, state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'chat', chatID: 'C1' } } } })
     await waitFor(() => expect(useChats.getState().current[A]).toBe('C1'))
   })
 
-  it('il file salvato non c’è più → tab File con l’albero e la riga «… non c’è più»', async () => {
+  it('the saved file is gone → Files tab with the tree and the line «… is gone»', async () => {
     start({ state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'files', file: 'sparito.md' } } } })
     expect(await screen.findByTestId('restore-notice')).toHaveTextContent(missingFileNotice('sparito.md'))
     expect(useWork.getState().pane[A]).toBe('files')
@@ -186,62 +186,62 @@ describe('criterio 4: le ricadute', () => {
     expect(screen.queryByTestId('restore-notice')).toBeNull()
   })
 
-  it('il file accanto alla chat non c’è più → la chat senza file, con la riga', async () => {
+  it('the file next to the chat is gone → the chat without the file, with the line', async () => {
     start({ state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'chat', sideFile: 'via.md' } } } })
     expect(await screen.findByTestId('restore-notice')).toHaveTextContent(missingFileNotice('via.md'))
     expect(useFiles.getState().side[A]).toBeNull()
   })
 
-  it('il terminale salvato è stato chiuso → tab Terminale con l’elenco', async () => {
+  it('the saved terminal was closed → Terminal tab with the list', async () => {
     start({ terminals: [term(T1, A)], state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'terminal', terminalID: 'CHIUSO' } } } })
     expect(useWork.getState().pane[A]).toBe('terminal')
     await waitFor(() => expect(useWork.getState().terminals[A]?.map((t) => t.terminal.id)).toEqual([T1]))
     expect(useWork.getState().pane[A]).toBe('terminal')
   })
 
-  it('la Sessione salvata è stata unita (o scartata) → tab Chat', async () => {
+  it('the saved Session was merged (or discarded) → Chat tab', async () => {
     start({ sessions: [sessionView('S1', A, { status: 'completed' })], state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'session', sessionID: 'S1' } } } })
     await waitFor(() => expect(useWork.getState().pane[A]).toBe('chat'))
     expect(useWork.getState().currentSession[A]).toBeNull()
   })
 
-  it('la Sessione salvata non esiste più → tab Chat', async () => {
+  it('the saved Session no longer exists → Chat tab', async () => {
     start({ state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'session', sessionID: 'S-VIA' } } } })
     await waitFor(() => expect(useWork.getState().pane[A]).toBe('chat'))
   })
 
-  it('la Sessione salvata è ancora aperta → si riapre', async () => {
+  it('the saved Session is still open → it reopens', async () => {
     start({ sessions: [sessionView('S1', A, { status: 'waiting' })], state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'session', sessionID: 'S1' } } } })
     await waitFor(() => expect(useWork.getState().currentSession[A]).toBe('S1'))
     expect(useWork.getState().pane[A]).toBe('session')
   })
 
-  it('pane «session» senza sessionID → tab Chat', () => {
+  it('pane «session» without sessionID → Chat tab', () => {
     expect(seedPane({ pane: 'session' })).toBe('chat')
     expect(seedPane({ pane: 'qualcosa' })).toBeNull()
     start({ state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { pane: 'session' } } } })
     expect(useWork.getState().pane[A]).toBe('chat')
   })
 
-  it('il progetto salvato non c’è più → il primo progetto, poi niente', () => {
+  it('the saved project is gone → the first project, then nothing', () => {
     const settings = useApp.getState().settings
     expect(initialSelection(THREE, settings, { ...emptyState(), location: { kind: 'project', id: '00000000-0000-0000-0000-000000000000' } })).toEqual({ kind: 'project', id: A })
     expect(initialSelection([], settings, { ...emptyState(), location: { kind: 'project', id: A } })).toEqual({ kind: 'none' })
   })
 
-  it('il bot salvato non c’è più → il primo progetto', async () => {
+  it('the saved bot is gone → the first project', async () => {
     start({ state: { ...emptyState(), location: { kind: 'bot', id: BOT } } })
     await waitFor(() => expect(useApp.getState().selection).toEqual({ kind: 'project', id: A }))
   })
 
-  it('migrazione: senza stato il luogo viene da lastLocation', () => {
+  it('migration: without state the place comes from lastLocation', () => {
     const settings = { ...useApp.getState().settings, lastLocation: { kind: 'project' as const, id: B } }
     expect(initialSelection(THREE, settings)).toEqual({ kind: 'project', id: B })
   })
 })
 
-describe('criterio 5 (vista): nessun processo riparte da solo', () => {
-  it('interruttore spento: Rust non indica nulla e la vista non avvia nulla', async () => {
+describe('criterion 5 (view): no process restarts by itself', () => {
+  it('switch off: Rust indicates nothing and the view starts nothing', async () => {
     const be = start({ state: { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { liveTerminals: [T1] } } } })
     await waitFor(() => expect(be.api.takeLiveTerminals).toHaveBeenCalledWith(A))
     await new Promise((r) => setTimeout(r, 20))
@@ -249,7 +249,7 @@ describe('criterio 5 (vista): nessun processo riparte da solo', () => {
     expect(be.api.openTerminal).not.toHaveBeenCalled()
   })
 
-  it('interruttore acceso: si riaprono quelli indicati, solo del progetto aperto, e solo quando lo apri', async () => {
+  it('switch on: the indicated ones reopen, only for the open project, and only when you open it', async () => {
     const boot = makeBoot({ state: { ...emptyState(), location: { kind: 'project', id: A } } })
     const be = fakeBackend(boot, [], [], [], [], FILES)
     const plan: Record<string, string[]> = { [A]: [T1], [B]: [T2] }
@@ -259,22 +259,22 @@ describe('criterio 5 (vista): nessun processo riparte da solo', () => {
     render(<Shell />)
     await waitFor(() => expect(be.api.reopenTerminal).toHaveBeenCalledTimes(1))
     expect(be.api.reopenTerminal.mock.calls[0].slice(0, 2)).toEqual([A, T1])
-    // B non è stato aperto: niente per B.
+    // B was not opened: nothing for B.
     expect(be.api.takeLiveTerminals).not.toHaveBeenCalledWith(B)
     act(() => useApp.getState().select({ kind: 'project', id: B }))
     await waitFor(() => expect(be.api.reopenTerminal).toHaveBeenCalledTimes(2))
     expect(be.api.reopenTerminal.mock.calls[1].slice(0, 2)).toEqual([B, T2])
-    // Tornare su A non riapre di nuovo.
+    // Going back to A does not reopen again.
     act(() => useApp.getState().select({ kind: 'project', id: A }))
     await new Promise((r) => setTimeout(r, 20))
     expect(be.api.reopenTerminal).toHaveBeenCalledTimes(2)
   })
 
-  it('«in pausa · riavvio» in barra 2', () => {
+  it('«Paused · restart» in sidebar 2', () => {
     expect(pausedLabel(term(T1, A, { stopReason: 'restart' }, { kind: 'exited', code: null } as TerminalInfo['status']))).toBe(L.pausedRestart)
   })
 
-  it('Impostazioni › Terminale: «Riapri i terminali che erano vivi», spento di serie', async () => {
+  it('Settings › Terminal: «Reopen terminals that were alive», off by default', async () => {
     const be = fakeBackend(makeBoot())
     act(() => {
       useWork.setState({ api: be.api, terminalSettings: { ...DEFAULT_TERMINAL_SETTINGS } })
@@ -287,10 +287,10 @@ describe('criterio 5 (vista): nessun processo riparte da solo', () => {
   })
 })
 
-describe('criterio 7: cartella dati temporanea', () => {
+describe('criterion 7: temporary data folder', () => {
   const tmp = { path: '/tmp/cortex-prova', isolated: true, writable: true, readonlyReason: null }
 
-  it('banner chiudibile fuori dagli smoke', () => {
+  it('dismissible banner outside the smokes', () => {
     start({ boot: { tempDataDir: true, dataDir: tmp } })
     const banner = screen.getByTestId('temp-data-banner')
     expect(banner).toHaveTextContent('/tmp/cortex-prova')
@@ -298,7 +298,7 @@ describe('criterio 7: cartella dati temporanea', () => {
     expect(screen.queryByTestId('temp-data-banner')).toBeNull()
   })
 
-  it('mai negli smoke, e niente con una cartella normale', () => {
+  it('never in the smokes, and nothing with a normal folder', () => {
     start({ boot: { tempDataDir: true, dataDir: tmp, smoke: true } })
     expect(screen.queryByTestId('temp-data-banner')).toBeNull()
     cleanup()
@@ -307,7 +307,7 @@ describe('criterio 7: cartella dati temporanea', () => {
     expect(screen.queryByTestId('temp-data-banner')).toBeNull()
   })
 
-  it('Impostazioni › Dati: percorso, «Mostra nel Finder» e riga gialla', async () => {
+  it('Settings › Data: path, «Show in Finder» and yellow line', async () => {
     const be = start({ boot: { tempDataDir: true, dataDir: tmp } })
     render(<Settings />)
     fireEvent.click(await screen.findByRole('tab', { name: 'Data' }))

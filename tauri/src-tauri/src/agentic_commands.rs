@@ -1,7 +1,7 @@
-//! Comandi della mappa agentica (T6). La scansione e le letture girano fuori dal thread della UI;
-//! «Usato da» e «Giri recenti» si costruiscono dai dati veri dell'app: chat (T1), Sessioni (T2),
-//! registro «in esecuzione» (T3), bot e loro registro (T5). Le scritture (agente, plugin) passano
-//! dal cancello della cartella dati: in sola lettura non si tocca nessun file, nemmeno del progetto.
+//! Agentic map commands (T6). The scan and the reads run off the UI thread; «Used by» and «Recent
+//! runs» are built from the app's real data: chats (T1), Sessions (T2), «running» registry (T3), bots
+//! and their log (T5). Writes (agent, plugin) go through the data folder gate: when read-only no file
+//! is touched, not even the project's.
 
 use crate::agentic::confined::{join, Confined, Places};
 use crate::agentic::mcp_probe::{self, McpProbe};
@@ -19,7 +19,7 @@ use crate::{blocking, bots, AppState};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
 
-/// Chat lette al massimo per «Usato da», e byte per chat.
+/// Maximum chats read for «Used by», and bytes per chat.
 const MAX_CHATS: usize = 200;
 const MAX_CHAT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RUNS: usize = 30;
@@ -28,7 +28,7 @@ fn is_bot(place_id: &str) -> bool {
     bots::place_bot_id(place_id).is_some()
 }
 
-/// Le opzioni dell'app: anche la cache dei plugin di Claude Code (T9).
+/// The app's options: also Claude Code's plugin cache (T9).
 fn options(place_id: &str) -> ScanOptions {
     ScanOptions::for_app(is_bot(place_id))
 }
@@ -37,7 +37,7 @@ fn root_of(p: &ProjectRef) -> PathBuf {
     PathBuf::from(&p.root_path)
 }
 
-/// La mappa di un luogo (progetto o cartella di un bot).
+/// The map of a place (project or bot folder).
 pub fn scan_place(state: &AppState, place_id: &str) -> CortexResult<(ProjectRef, ScanOptions)> {
     let p = state.place(place_id)?;
     Ok((p, options(place_id)))
@@ -49,12 +49,12 @@ pub async fn scan_agentic(
     state: State<'_, AppState>,
 ) -> CortexResult<AgenticMap> {
     let (p, opts) = scan_place(&state, &project_id)?;
-    // L'osservatore di T4 tiene d'occhio la cartella (evento `agentic-changed`).
+    // The T4 watcher keeps an eye on the folder (`agentic-changed` event).
     state.files.ensure_watch(&p);
     blocking(move || scan::scan(&root_of(&p), &p.id, &opts)).await
 }
 
-/* ---------- Usato da e Giri recenti ---------- */
+/* ---------- Used by and Recent runs ---------- */
 
 fn read_capped(path: &std::path::Path, limit: usize) -> Option<String> {
     use std::io::Read;
@@ -64,7 +64,7 @@ fn read_capped(path: &std::path::Path, limit: usize) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Testi di un bot che possono citare un agente: ruolo, SOUL.md, istruzioni/.
+/// A bot's texts that may mention an agent: role, `SOUL.md`, `istruzioni/`.
 fn bot_texts(dir: &std::path::Path, role: &str) -> Vec<(Option<String>, String)> {
     let mut texts = vec![(Some("bot.json".to_string()), role.to_string())];
     let Ok(c) = Confined::new(dir) else {
@@ -93,7 +93,7 @@ fn bot_texts(dir: &std::path::Path, role: &str) -> Vec<(Option<String>, String)>
 
 fn sources(state: &AppState, place_id: &str, map: &AgenticMap) -> Vec<Source> {
     let mut out = vec![];
-    // Chat del luogo (progetto o bot): titolo, anteprima e file della conversazione.
+    // The place's chats (project or bot): title, preview and the conversation file.
     if let Ok((chats, p)) = state.chat_target(place_id) {
         for s in chats.list(&p.id).chats.into_iter().take(MAX_CHATS) {
             let file = chats.archive().chat_path(&p.id, &s.id);
@@ -148,7 +148,7 @@ fn sources(state: &AppState, place_id: &str, map: &AgenticMap) -> Vec<Source> {
             });
         }
     }
-    // Anche gli agenti dei plugin installati (cache dei plugin, T9): stessi posti della scansione.
+    // Also the agents of installed plugins (plugin cache, T9): same places as the scan.
     if let Ok(c) = Places::open(
         std::path::Path::new(&map.root),
         scan::app_plugins_dir().as_deref(),
@@ -203,10 +203,10 @@ fn bot_log_run(bot_id: &str, bot_name: &str, rel: &str, text: &str) -> RecentRun
                 .map(str::to_string)
         })
     };
-    let esito = field(&["Outcome", "Esito"]).unwrap_or_default();
-    let status = if esito.starts_with("completed") || esito.starts_with("completato") {
+    let outcome = field(&["Outcome", "Esito"]).unwrap_or_default();
+    let status = if outcome.starts_with("completed") || outcome.starts_with("completato") {
         RunStatus::Done
-    } else if esito.contains("stopped") || esito.contains("fermat") {
+    } else if outcome.contains("stopped") || outcome.contains("fermat") {
         RunStatus::Stopped
     } else {
         RunStatus::Failed
@@ -242,7 +242,7 @@ fn runs(state: &AppState, used: &[UsedBy]) -> Vec<RecentRun> {
         RunningKind::Terminal => None,
     };
     let mut out: Vec<RecentRun> = vec![];
-    // Registro «in esecuzione» di T3: ciò che gira adesso e ciò che è finito in questa sessione.
+    // T3's «running» registry: what runs now and what finished in this session.
     let live = state.hub.running.list().into_iter().map(|i| (i, None));
     let done = state
         .hub
@@ -254,7 +254,7 @@ fn runs(state: &AppState, used: &[UsedBy]) -> Vec<RecentRun> {
         let Some(k) = kind_of(item.kind) else {
             continue;
         };
-        // Le Sessioni hanno già il loro registro su disco, con l'esito vero (sotto).
+        // Sessions already have their log on disk, with the real outcome (below).
         if k == UsedByKind::Session || !cites(k, &item.source_id) {
             continue;
         }
@@ -273,7 +273,7 @@ fn runs(state: &AppState, used: &[UsedBy]) -> Vec<RecentRun> {
             ended_at: ended.map(|d| iso_ms::format(&d)),
         });
     }
-    // Sessioni (`sessions.json`): una per giro, con lo stato vero.
+    // Sessions (`sessions.json`): one per run, with the real status.
     for u in used.iter().filter(|u| u.kind == UsedByKind::Session) {
         if let Some(s) = state.sessions.session(&u.id) {
             out.push(RecentRun {
@@ -292,7 +292,7 @@ fn runs(state: &AppState, used: &[UsedBy]) -> Vec<RecentRun> {
             });
         }
     }
-    // Registro dei bot che lo citano (gli ultimi giri di ciascuno).
+    // Log of the bots that mention it (the last runs of each).
     let store = &state.bots.store;
     for u in used.iter().filter(|u| u.kind == UsedByKind::Bot) {
         let Some(dir) = store.dir_of(&u.id) else {
@@ -318,7 +318,7 @@ pub async fn read_agent(
 ) -> CortexResult<AgentDetail> {
     let (p, opts) = scan_place(&state, &project_id)?;
     let writable = state.gate.check().is_ok();
-    // File dell'agente, chat, bot e Sessioni: tutte letture su disco, fuori dal thread della UI.
+    // Agent file, chats, bots and Sessions: all disk reads, off the UI thread.
     blocking(move || {
         let state = app.state::<AppState>();
         let root = root_of(&p);
@@ -376,7 +376,7 @@ pub async fn plugin_action(
     .await
 }
 
-/// Avvia il server MCP per provarlo: solo su richiesta esplicita (l'interfaccia chiede conferma).
+/// Starts the MCP server to probe it: only on explicit request (the UI asks for confirmation).
 #[tauri::command]
 pub async fn probe_mcp(
     project_id: String,
@@ -390,7 +390,7 @@ pub async fn probe_mcp(
     Ok(probe)
 }
 
-/// Il registro di un bot letto come «giro» (anche per i test).
+/// A bot's log read as a «run» (also for the tests).
 pub fn parse_bot_log(bot_id: &str, name: &str, rel: &str, text: &str) -> RecentRun {
     bot_log_run(bot_id, name, rel, text)
 }

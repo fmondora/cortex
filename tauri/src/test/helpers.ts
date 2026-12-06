@@ -1,4 +1,4 @@
-// Dati finti solo per i test: nessun dato finto vive nel codice dell'app.
+// Fake data only for the tests: no fake data lives in the app's code.
 import { vi } from 'vitest'
 import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
 import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
@@ -56,7 +56,7 @@ export function resetStore() {
   useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
 }
 
-/** Impronta finta (non crittografica): basta che cambi col contenuto. */
+/** Fake hash (not cryptographic): it just has to change with the content. */
 export function fakeHash(text: string) {
   let h = 2166136261
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
@@ -66,7 +66,7 @@ export function fakeHash(text: string) {
 const noteTitle = (path: string, text: string) => text.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '')
 const kindOf = (path: string) => (/\.(md|markdown)$/i.test(path) ? 'note' : /\.(png|jpe?g|gif|webp|svg)$/i.test(path) ? 'image' : 'file') as TreeNode['kind']
 
-/** Albero come lo costruisce Rust (cartelle prima, poi file in ordine naturale). */
+/** Tree as Rust builds it (folders first, then files in natural order). */
 export function fakeTree(projectId: string, fs: Map<string, string>, folders: Set<string> = new Set()): FileTree {
   type F = { folders: Map<string, F>; files: string[] }
   const root: F = { folders: new Map(), files: [] }
@@ -102,7 +102,7 @@ export function fakeContent(path: string, text: string): FileContent {
   return { path, kind: kind === 'image' ? 'binary' : 'text', ...(kind === 'image' ? {} : { text }), encoding: 'utf8', newline: text.includes('\r\n') ? 'crlf' : 'lf', bom: false, size: text.length, mtime: 0, hash: fakeHash(text), note: kind === 'note' }
 }
 
-/** Ricerca fuzzy finta: sottosequenza nel percorso, per lunghezza. */
+/** Fake fuzzy search: subsequence in the path, by length. */
 export function fakeQuickOpen(fs: Map<string, string>, query: string, limit = 30): Hit[] {
   const q = query.toLowerCase()
   const hits: Hit[] = []
@@ -122,7 +122,7 @@ export function fakeQuickOpen(fs: Map<string, string>, query: string, limit = 30
   return hits.sort((a, b) => b.score - a.score).slice(0, limit)
 }
 
-/** Un'Attenzione finta (forma di `Attention`). */
+/** A fake Attention (shape of `Attention`). */
 export function attention(id: string, extra: Partial<Attention> = {}): Attention {
   return {
     id,
@@ -137,12 +137,12 @@ export function attention(id: string, extra: Partial<Attention> = {}): Attention
   }
 }
 
-/** Una voce finta di «In esecuzione ora». */
+/** A fake «Running now» item. */
 export function runningItem(kind: RunningItem['kind'], sourceId: string, extra: Partial<RunningItem> = {}): RunningItem {
   return { id: `${kind}:${sourceId}`, kind, sourceId, projectId: null, botId: null, title: `${kind} ${sourceId}`, startedBy: { type: 'user' }, startedByName: null, workdir: null, startedAt: '2026-12-05T10:00:00.000Z', ...extra }
 }
 
-/** Una Sessione finta (forma di `SessionView`). */
+/** A fake Session (shape of `SessionView`). */
 export function sessionView(id: string, projectID: string, extra: Partial<SessionView['session']> = {}, view: Partial<SessionView> = {}): SessionView {
   return {
     session: {
@@ -207,7 +207,7 @@ export const THREE = [
 ]
 
 export function makeBoot(over: Partial<BootInfo> = {}): BootInfo {
-  // Come la migrazione di Rust: senza `tauri-state.json` il luogo viene da `lastLocation`.
+  // Like Rust's migration: without `tauri-state.json` the place comes from `lastLocation`.
   const migrated = over.settings?.lastLocation ? { ...emptyState(), location: over.settings.lastLocation as AppStateFile['location'] } : emptyState()
   return {
     appVersion: '0.1.0',
@@ -231,7 +231,7 @@ export function makeBoot(over: Partial<BootInfo> = {}): BootInfo {
 
 export const emptyState = (): AppStateFile => ({ version: 1, window: null, location: null, projects: {}, bots: {} })
 
-/** Come `app_state::apply_patch` di Rust (senza i controlli): lo stato «su disco» del backend finto. */
+/** Like Rust's `app_state::apply_patch` (without the checks): the fake backend's state «on disk». */
 export function applyStatePatch(state: AppStateFile, patch: AppStatePatch) {
   if (patch.location) state.location = patch.location
   for (const [key, place] of Object.entries(patch.places ?? {})) {
@@ -284,7 +284,7 @@ export function summaryOf(c: Conversation): ChatSummary {
 
 export const BOT_GROUPS = ['Qualità', 'Documentazione', 'Ricerca']
 
-/** 50 bot (T5): 3 gruppi, 5 fissati, uno archiviato, uno inattivo, uno che «rilegge i diff». */
+/** 50 bots (T5): 3 groups, 5 pinned, one archived, one idle, one that «rereads the diffs». */
 export function fiftyBots(): BotView[] {
   return Array.from({ length: 50 }, (_, i) =>
     makeBot(
@@ -295,8 +295,8 @@ export function fiftyBots(): BotView[] {
   )
 }
 
-/** Backend finto: chat in memoria; i turni restano aperti finché il test non manda gli eventi. */
-/** Un bot finto come lo manda Rust (`BotView`). */
+/** Fake backend: chats in memory; turns stay open until the test sends the events. */
+/** A fake bot as Rust sends it (`BotView`). */
 export function makeBot(i: number, over: Partial<BotConfig> = {}, view: Partial<Omit<BotView, 'config'>> = {}): BotView {
   const id = `B0000000-0000-4000-8000-${String(i).padStart(12, '0')}`
   const config: BotConfig = {
@@ -352,7 +352,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     if (!b) throw { kind: 'notFound', message: 'Bot not found.' }
     return b
   }
-  /** File di tutti i progetti (stesso albero per ognuno): percorso → testo. */
+  /** Files of all projects (same tree for each): path → text. */
   const fs = new Map(Object.entries(filesInit))
   const folders = new Set<string>()
   const attentions = attentionsInit.map((a) => structuredClone(a))
@@ -375,16 +375,16 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const channels = new Map<string, OnChatEvent>()
   const sessions = new Map(sessionsInit.map((s) => [s.session.id, structuredClone(s)]))
   const logs = new Map<string, OnSessionLog>()
-  /** Mappa agentica finta (T6): mappe e dettagli per luogo, «disco» degli agenti, marketplace. */
+  /** Fake agentic map (T6): maps and details per place, the agents' «disk», marketplace. */
   const agentic = { maps: new Map<string, AgenticMap>(), details: new Map<string, AgentDetail>(), disk: new Map<string, string>(), markets: new Map<string, MarketplacesView>() }
-  /** Pipeline finte: viste per `projectId|pipelineId`, giri per id, la proposta di «Leggi con l'AI». */
+  /** Fake pipelines: views by `projectId|pipelineId`, runs by id, the «Read with AI» proposal. */
   const pipes = {
     views: new Map<string, PipelineView>(),
     runs: new Map<string, RunView>(),
     proposals: new Map<string, PipelineProposal>(),
-    /** I problemi che `validatePipeline` trova (per id di pipeline). */
+    /** The problems `validatePipeline` finds (by pipeline id). */
     issues: new Map<string, PipelineIssue[]>(),
-    /** Il giro che `startRun` restituisce (per id di pipeline). */
+    /** The run `startRun` returns (by pipeline id). */
     starts: new Map<string, RunView>(),
     saved: [] as { projectId: string; pipeline: Pipeline; expectedHash: string | null }[],
   }
@@ -393,12 +393,12 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     if (!v) throw { kind: 'notFound', message: 'Pipeline not found.' }
     return v
   }
-  /** T8: «Scrivi sui dati reali» (i test lo cambiano da `realData.status`). */
+  /** T8: «Write to real data» (tests change it via `realData.status`). */
   const realData: { status: RealDataStatus } = {
     status: { isolated: boot.dataDir.isolated, source: null, marker: null, backupExists: false, enableCommand: 'scripts/passaggio-dati.sh --esegui --abilita' },
   }
   let n = 0
-  /** T11: lo stato che Rust terrebbe (le patch di `updateState` applicate). */
+  /** T11: the state Rust would keep (the `updateState` patches applied). */
   const appState: AppStateFile = structuredClone(boot.state ?? emptyState())
   const api = {
     bootInfo: vi.fn(async () => boot),

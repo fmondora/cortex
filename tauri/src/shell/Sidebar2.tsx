@@ -1,6 +1,6 @@
-// Barra 2, contestuale al progetto: Chat · File · Agenti (l'ordine del riquadro, senza Terminale), la
-// sezione Bot e la riga Tema.
-// Prende il tema del progetto, come il riquadro. ⌘B la chiude e la riapre.
+// Sidebar 2, contextual to the project: Chat · Files · Agents (the pane's order, without Terminal), the
+// Bots section and the Theme row.
+// It takes the project's theme, like the pane. ⌘B closes and reopens it.
 
 import { useEffect } from 'react'
 import { Palette } from 'lucide-react'

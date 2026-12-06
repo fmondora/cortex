@@ -1,7 +1,7 @@
-//! T10b: il tema di Claude nel file `--settings` dei terminali Claude (criterio 2), l'integrazione
-//! della shell con OSC 133 su `/bin/zsh` con un HOME finto (criterio 3), l'attività
-//! `promptSubmitted` per il ripiego dei segni di Claude (criterio 4) e la chiave `terminal` dei temi
-//! personalizzati (criterio 1). Tutto in /tmp, col Claude FINTO; mai il `claude` vero.
+//! T10b: Claude's theme in the `--settings` file of the Claude terminals (criterion 2), shell
+//! integration with OSC 133 on `/bin/zsh` with a fake HOME (criterion 3), the `promptSubmitted`
+//! activity for the fallback of Claude's marks (criterion 4) and the `terminal` key of custom
+//! themes (criterion 1). All in /tmp, with the FAKE Claude; never the real `claude`.
 
 mod common;
 
@@ -59,7 +59,7 @@ impl Screen {
     }
 }
 
-/// Un agente finto che non è Claude.
+/// A fake agent that is not Claude.
 const FAKE_CODEX: &str = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"0.0.1 (finto)\"; exit 0; fi\nprintf 'codex-finto> '\nwhile read line; do printf 'ok\\n'; done\n";
 
 struct T {
@@ -165,7 +165,7 @@ impl T {
             .id
     }
 
-    /// Gli argomenti dell'ultima chiamata al finto.
+    /// The arguments of the last call to the fake.
     fn last_args(&self) -> Vec<String> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
         let block = text
@@ -192,7 +192,7 @@ impl T {
     }
 }
 
-/// File e cartelle sotto `dir` con dimensione e data di modifica.
+/// Files and folders under `dir` with size and modification date.
 fn snapshot(dir: &Path) -> Vec<String> {
     let mut out = vec![];
     let mut stack = vec![dir.to_path_buf()];
@@ -214,14 +214,14 @@ fn snapshot(dir: &Path) -> Vec<String> {
     out
 }
 
-/* ---------- Criterio 2: il tema di Claude ---------- */
+/* ---------- Criterion 2: Claude's theme ---------- */
 
 #[test]
-fn claude_riceve_il_tema_secondo_la_variante_e_l_interruttore() {
+fn claude_gets_the_theme_by_variant_and_switch() {
     let t = env(Compat::default(), &[], None);
     let home_before = snapshot(&t.home);
 
-    // Variante chiara (predefinita): light-ansi, accanto agli hook di T10a.
+    // Light variant (default): light-ansi, next to T10a's hooks.
     let s = Screen::default();
     let id = t.open(TerminalProgram::Claude, &s);
     s.wait_count("claude-finto pronto> ", 1);
@@ -231,7 +231,7 @@ fn claude_riceve_il_tema_secondo_la_variante_e_l_interruttore() {
     assert!(v["hooks"]["Stop"].is_array(), "gli hook restano: {v}");
     assert!(t.terminals.stop_and_wait(&id));
 
-    // Variante scura: dark-ansi (dal prossimo avvio).
+    // Dark variant: dark-ansi (from the next start).
     t.terminals.set_appearance(TerminalAppearance {
         dark: true,
         ..Default::default()
@@ -244,7 +244,7 @@ fn claude_riceve_il_tema_secondo_la_variante_e_l_interruttore() {
     assert_eq!(v["theme"], "dark-ansi");
     assert!(t.terminals.stop_and_wait(&id));
 
-    // Interruttore spento: niente `theme` (gli hook sì).
+    // Switch off: no `theme` (the hooks yes).
     let mut ts = t.terminals.settings();
     ts.claude_theme_colors = false;
     t.terminals.update_settings(ts).unwrap();
@@ -257,7 +257,7 @@ fn claude_riceve_il_tema_secondo_la_variante_e_l_interruttore() {
     assert!(v["hooks"].is_object());
     assert!(t.terminals.stop_and_wait(&id));
 
-    // Shell e altri agenti: mai `--settings`.
+    // Shell and other agents: never `--settings`.
     let s2 = Screen::default();
     let codex = t.open(TerminalProgram::Codex, &s2);
     s2.wait_count("codex-finto> ", 1);
@@ -272,15 +272,15 @@ fn claude_riceve_il_tema_secondo_la_variante_e_l_interruttore() {
     for id in [codex, shell] {
         assert!(!hooks::settings_path(&t.data, &id).exists());
     }
-    // Con i processi vivi: all'uscita zsh può scrivere la sua `.zsh_history` (lo fa /etc/zshrc di
-    // macOS), come in ogni terminale; Cortex no.
+    // With live processes: on exit zsh may write its `.zsh_history` (macOS's /etc/zshrc does it),
+    // as in any terminal; Cortex does not.
     assert_eq!(snapshot(&t.home), home_before, "nessun file sotto HOME");
     t.terminals.terminate_all(Duration::from_secs(3));
 }
 
 #[test]
-fn senza_hook_il_tema_da_solo_e_col_punto_6_il_plugin_dalla_cartella_dati() {
-    // Hook spenti (passo zero 1–2 non regge): il file --settings ha solo il tema.
+fn without_hooks_theme_alone_and_with_point_6_plugin_from_data_folder() {
+    // Hooks off (step zero 1–2 does not hold): the --settings file has only the theme.
     let t = env(
         Compat {
             hooks: false,
@@ -296,7 +296,7 @@ fn senza_hook_il_tema_da_solo_e_col_punto_6_il_plugin_dalla_cartella_dati() {
     assert_eq!(v, serde_json::json!({ "theme": "light-ansi" }));
     assert!(t.terminals.stop_and_wait(&id));
 
-    // Punto 5 non regge: niente --settings.
+    // Point 5 does not hold: no --settings.
     let t = env(
         Compat {
             hooks: false,
@@ -312,7 +312,7 @@ fn senza_hook_il_tema_da_solo_e_col_punto_6_il_plugin_dalla_cartella_dati() {
     assert!(arg_after(&t.last_args(), "--settings").is_none());
     assert!(t.terminals.stop_and_wait(&id));
 
-    // Punto 6 confermato: tema personalizzato e plugin dalla cartella dati, niente sotto HOME.
+    // Point 6 confirmed: custom theme and plugin from the data folder, nothing under HOME.
     let t = env(
         Compat {
             theme_plugin: true,
@@ -341,7 +341,7 @@ fn senza_hook_il_tema_da_solo_e_col_punto_6_il_plugin_dalla_cartella_dati() {
 
 /* ---------- Criterio 3: la shell ---------- */
 
-/// I segni OSC 133 nell'output: comandi partiti (`C`) e finiti con il loro codice (`D;n`).
+/// The OSC 133 marks in the output: commands started (`C`) and finished with their code (`D;n`).
 fn osc_marks(text: &str) -> (usize, Vec<String>) {
     let c = text.matches("\x1b]133;C\x07").count();
     let d = text
@@ -355,7 +355,7 @@ fn osc_marks(text: &str) -> (usize, Vec<String>) {
 const ZSHRC: &str = "export CORTEX_PROVA_ZSHRC=caricato\nPS1='prova%# '\nunset HISTFILE\n";
 
 #[test]
-fn zsh_carica_i_file_dell_utente_e_segna_i_comandi() {
+fn zsh_loads_the_user_files_and_marks_commands() {
     let t = env(Compat::default(), &[], Some(ZSHRC));
     let before = snapshot(&t.home);
     let s = Screen::default();
@@ -369,26 +369,26 @@ fn zsh_carica_i_file_dell_utente_e_segna_i_comandi() {
     s.wait_count("prova% ", 3);
     t.terminals.write(&id, b"false\r").unwrap();
     s.wait_count("prova% ", 4);
-    // Un Invio a vuoto non è un comando.
+    // An empty Enter is not a command.
     t.terminals.write(&id, b"\r").unwrap();
     s.wait_count("prova% ", 5);
     let (c, d) = osc_marks(&s.text());
     assert_eq!(c, 3, "tre comandi: {:?}", s.text());
     assert_eq!(d, ["0", "0", "1"], "il terzo (false) con errore");
-    // B in fondo al prompt (la riga dove scrivi).
+    // B at the end of the prompt (the line where you type).
     assert!(s.text().contains("prova% \x1b]133;B\x07"));
     assert_eq!(
         snapshot(&t.home),
         before,
         "nessun file in HOME creato o modificato"
     );
-    // Gli script stanno nella cartella dati.
+    // The scripts live in the data folder.
     assert!(t.data.join("shell-integration/zsh/.zshenv").is_file());
     t.terminals.terminate_all(Duration::from_secs(3));
 }
 
 #[test]
-fn zsh_rispetta_la_zdotdir_dell_utente() {
+fn zsh_respects_the_user_zdotdir() {
     let dir = common::tmp();
     let zdot = dir.path().join("zdot");
     std::fs::create_dir_all(&zdot).unwrap();
@@ -425,7 +425,7 @@ fn zsh_rispetta_la_zdotdir_dell_utente() {
 }
 
 #[test]
-fn interruttore_spento_nessuna_integrazione() {
+fn switch_off_no_integration() {
     let t = env(Compat::default(), &[], Some(ZSHRC));
     let mut ts = t.terminals.settings();
     ts.shell_marks = false;
@@ -442,7 +442,7 @@ fn interruttore_spento_nessuna_integrazione() {
 }
 
 #[test]
-fn una_configurazione_che_azzera_precmd_lascia_un_terminale_funzionante() {
+fn a_config_clearing_precmd_leaves_a_working_terminal() {
     let t = env(
         Compat::default(),
         &[],
@@ -462,7 +462,7 @@ fn una_configurazione_che_azzera_precmd_lascia_un_terminale_funzionante() {
 }
 
 #[test]
-fn bash_con_init_file_carica_il_profilo_e_segna_i_comandi() {
+fn bash_with_init_file_loads_the_profile_and_marks_commands() {
     if !Path::new("/bin/bash").exists() {
         return;
     }
@@ -490,15 +490,15 @@ fn bash_con_init_file_carica_il_profilo_e_segna_i_comandi() {
     let (c, d) = osc_marks(&s.text());
     assert_eq!(c, 2, "{:?}", s.text());
     assert_eq!(d, ["0", "1"]);
-    // bash può scrivere .bash_history all'uscita, non prima.
+    // bash may write .bash_history on exit, not before.
     assert_eq!(snapshot(&t.home), before);
     t.terminals.terminate_all(Duration::from_secs(3));
 }
 
-/* ---------- Criterio 4: `promptSubmitted` dagli hook ---------- */
+/* ---------- Criterion 4: `promptSubmitted` from the hooks ---------- */
 
 #[test]
-fn user_prompt_submit_arriva_alla_vista() {
+fn user_prompt_submit_reaches_the_view() {
     let t = env(Compat::default(), &[("FAKE_CLAUDE_NO_ECHO", "1")], None);
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let sv = Arc::clone(&seen);
@@ -510,9 +510,9 @@ fn user_prompt_submit_arriva_alla_vista() {
     s.wait_count("claude-finto pronto> ", 1);
     t.terminals.write(&id, b"ciao\r").unwrap();
     s.wait_count("eco: ciao", 1);
-    // Con FAKE_CLAUDE_NO_ECHO la riga «❯ ciao» non c'è.
+    // With FAKE_CLAUDE_NO_ECHO the line «❯ ciao» is not there.
     assert!(!s.text().contains("❯ ciao"));
-    // Il timer della pausa rilegge gli hook anche con «mai».
+    // The pause timer re-reads the hooks even with «never».
     let want = format!("{id}:promptSubmitted");
     assert!(
         common::eventually(WAIT, || seen.lock().unwrap().contains(&want)),
@@ -522,7 +522,7 @@ fn user_prompt_submit_arriva_alla_vista() {
     t.terminals.write(&id, b"/exit\r").unwrap();
     t.terminals.terminate_all(Duration::from_secs(3));
 
-    // Senza FAKE_CLAUDE_NO_ECHO il finto stampa la riga del messaggio utente.
+    // Without FAKE_CLAUDE_NO_ECHO the fake prints the user message line.
     let t = env(Compat::default(), &[], None);
     let s = Screen::default();
     let id = t.open(TerminalProgram::Claude, &s);
@@ -532,10 +532,10 @@ fn user_prompt_submit_arriva_alla_vista() {
     t.terminals.terminate_all(Duration::from_secs(3));
 }
 
-/* ---------- Criterio 1: la chiave `terminal` dei temi personalizzati ---------- */
+/* ---------- Criterion 1: the `terminal` key of custom themes ---------- */
 
 #[test]
-fn tema_personalizzato_con_i_colori_del_terminale() {
+fn custom_theme_with_terminal_colours() {
     let ok = themes::decode(
         br##"{"id":"notte","name":"Notte","terminal":{"red":"#b00020","brightBlue":{"light":"#123456","dark":"#abcdef"}}}"##,
     )
@@ -549,11 +549,11 @@ fn tema_personalizzato_con_i_colori_del_terminale() {
     let bad = themes::decode(br##"{"id":"notte","name":"Notte","terminal":{"red":"rosso"}}"##)
         .unwrap_err();
     assert!(bad.to_string().contains("terminal.red"), "{bad}");
-    // Un file che Swift rifiuta dà l'errore di Swift, non quello di `terminal`.
+    // A file Swift rejects gives Swift's error, not the `terminal` one.
     let bad =
         themes::decode(br##"{"id":"no id!","name":"N","terminal":{"rosso":"x"}}"##).unwrap_err();
     assert!(bad.to_string().contains("id"), "{bad}");
-    // Senza `terminal` il tema si riserializza come prima (niente chiave nuova).
+    // Without `terminal` the theme reserializes as before (no new key).
     let plain = themes::decode(br##"{"id":"notte","name":"Notte"}"##).unwrap();
     assert!(serde_json::to_value(&plain)
         .unwrap()

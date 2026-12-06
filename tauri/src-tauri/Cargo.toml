@@ -28,13 +28,13 @@ sha2 = "0.11.0"
 [dev-dependencies]
 tempfile = "3"
 
-# L'impronta delle note (SHA-256) anche nelle build di debug a piena velocità: con sha2 non
-# ottimizzato una nota da 2 MB costava decine di ms a ogni lettura e controllo (smoke di T4).
+# The notes' fingerprint (SHA-256) at full speed in debug builds too: with sha2 unoptimized a 2 MB
+# note cost tens of ms at every read and check (T4 smoke).
 [profile.dev.package.sha2]
 opt-level = 3
 
-# Release (T8): bundle più piccolo (target `.app` < 20 MB). Simboli tolti, LTO, un'unità di codice;
-# `opt-level` resta 3 (velocità).
+# Release (T8): smaller bundle (target `.app` < 20 MB). Symbols stripped, LTO, one codegen unit;
+# `opt-level` stays 3 (speed).
 [profile.release]
 strip = true
 lto = true

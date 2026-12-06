@@ -1,7 +1,7 @@
-//! Criterio 2 di T2: Sessioni su un repository git di prova in /tmp. Un agente finto (script in
-//! /tmp) modifica e committa nel worktree; diff atteso; Approva = merge `--no-ff`; Scarta toglie
-//! worktree e branch; repository sporco e conflitto danno errori leggibili e non cambiano nulla.
-//! git sempre isolato: niente configurazione globale o di sistema dell'utente.
+//! T2 criterion 2: Sessions on a test git repository in /tmp. A fake agent (a script in /tmp) edits
+//! and commits in the worktree; expected diff; Approve = merge `--no-ff`; Discard removes worktree
+//! and branch; a dirty repository and a conflict give readable errors and change nothing.
+//! git always isolated: no global or system configuration of the user.
 
 mod common;
 
@@ -157,7 +157,7 @@ impl Env {
 }
 
 #[test]
-fn crea_diff_e_approva_con_merge_no_ff() {
+fn create_diff_and_approve_with_merge_no_ff() {
     let e = env();
     let events = Arc::new(Mutex::new(Vec::<SessionLogEvent>::new()));
     let ev = events.clone();
@@ -180,7 +180,7 @@ fn crea_diff_e_approva_con_merge_no_ff() {
     assert!(wt.ends_with(".cortex-worktrees/alfa/crea-la-pagina"));
     assert!(e.store.wait_for_agent(&id, WAIT));
 
-    // Log sul Channel e su file; esito «in attesa di revisione».
+    // Log on the Channel and to file; outcome «waiting for review».
     let s = e.store.session(&id).unwrap();
     assert_eq!(s.status, SessionStatus::Waiting);
     let log = std::fs::read_to_string(&s.agent.as_ref().unwrap().log_path).unwrap();
@@ -191,7 +191,7 @@ fn crea_diff_e_approva_con_merge_no_ff() {
         .iter()
         .any(|x| matches!(x, SessionLogEvent::Log { text } if text.contains("fatto"))));
     assert!(matches!(evs.last(), Some(SessionLogEvent::Finished { .. })));
-    // Il lock di scrittura sul worktree c'era solo mentre l'agente lavorava.
+    // The write lock on the worktree was there only while the agent was working.
     assert!(e.lock.holder(&v.session.worktree_path).is_none());
 
     let d = e.store.diff(&id).unwrap();
@@ -219,7 +219,7 @@ fn crea_diff_e_approva_con_merge_no_ff() {
     assert!(r.warning.is_none(), "{:?}", r.warning);
     assert_eq!(r.session.session.status, SessionStatus::Completed);
     assert_eq!(r.merge_commit, e.head());
-    // --no-ff: commit di merge con due genitori, il primo è la base di prima.
+    // --no-ff: merge commit with two parents, the first is the base from before.
     let parents = git(&e.repo, &["rev-list", "--parents", "-n", "1", "HEAD"]);
     let parents: Vec<&str> = parents.split_whitespace().collect();
     assert_eq!(parents.len(), 3);
@@ -230,7 +230,7 @@ fn crea_diff_e_approva_con_merge_no_ff() {
     );
     assert!(!wt.exists());
     assert!(git(&e.repo, &["branch", "--list", "cortex/*"]).is_empty());
-    // Persistito come Swift: completata, con il commit.
+    // Persisted like Swift: completed, with the commit.
     let text = std::fs::read_to_string(e.data.join("sessions.json")).unwrap();
     assert!(text.contains("\"status\" : \"completed\""));
     assert!(text.contains(&r.merge_commit));
@@ -238,7 +238,7 @@ fn crea_diff_e_approva_con_merge_no_ff() {
 }
 
 #[test]
-fn scarta_toglie_worktree_e_branch_anche_con_modifiche() {
+fn discard_removes_worktree_and_branch_even_with_changes() {
     let e = env();
     let id = e.start("sporca il worktree");
     let s = e.store.session(&id).unwrap();
@@ -284,7 +284,7 @@ fn approva_rifiuta_repository_o_worktree_sporchi() {
     );
     assert_eq!(e.head(), head);
     assert_eq!(e.store.session(&id).unwrap().status, SessionStatus::Waiting);
-    // Su un altro branch: messaggio con i nomi.
+    // On another branch: message with the names.
     git(&e.repo, &["checkout", "-q", "--", "README.md"]);
     git(&e.repo, &["checkout", "-q", "-b", "altro"]);
     let err = e.store.approve(&id).unwrap_err();
@@ -296,7 +296,7 @@ fn approva_rifiuta_repository_o_worktree_sporchi() {
 }
 
 #[test]
-fn conflitto_annullato_e_nulla_cambia() {
+fn conflict_aborted_and_nothing_changes() {
     let e = env();
     let id = e.start("conflitto sul titolo");
     std::fs::write(
@@ -319,12 +319,12 @@ fn conflitto_annullato_e_nulla_cambia() {
     let s = e.store.session(&id).unwrap();
     assert_eq!(s.status, SessionStatus::Waiting);
     assert!(Path::new(&s.worktree_path).exists());
-    // I pulsanti tornano attivi.
+    // The buttons are active again.
     assert!(!e.store.view(&id).unwrap().busy);
 }
 
 #[test]
-fn agente_fallito_mostra_le_ultime_righe() {
+fn failed_agent_shows_the_last_lines() {
     let e = env();
     let id = e.start("fallisci subito");
     let v = e.store.view(&id).unwrap();
@@ -339,7 +339,7 @@ fn agente_fallito_mostra_le_ultime_righe() {
 }
 
 #[test]
-fn ferma_interrompe_e_rilascia_il_lock() {
+fn stop_interrupts_and_releases_the_lock() {
     let e = env();
     let v = e
         .store
@@ -360,7 +360,7 @@ fn ferma_interrompe_e_rilascia_il_lock() {
         e.lock.holder(&v.session.worktree_path),
         Some(LockOwner::session(&id, "Lavoro lungo"))
     );
-    // Approva/Scarta non si possono usare mentre l'agente lavora.
+    // Approve/Discard cannot be used while the agent works.
     assert!(e
         .store
         .approve(&id)
@@ -377,7 +377,7 @@ fn ferma_interrompe_e_rilascia_il_lock() {
 }
 
 #[test]
-fn sessioni_ricaricate_dopo_il_riavvio() {
+fn sessions_reloaded_after_restart() {
     let e = env();
     let id = e.start("crea la pagina");
     let gate = common::isolated_gate(&e.data);
@@ -407,12 +407,12 @@ fn sessioni_ricaricate_dopo_il_riavvio() {
     assert_eq!(list[0].session.id, id);
     assert_eq!(list[0].session.status, SessionStatus::Waiting);
     assert!(!list[0].missing_worktree);
-    // Il log si rilegge dal file.
+    // The log is re-read from the file.
     assert!(store2.attach_log(&id, None).unwrap().contains("fatto"));
 }
 
 #[test]
-fn progetto_non_git_o_agente_mancante_non_crea_nulla() {
+fn non_git_project_or_missing_agent_creates_nothing() {
     let e = env();
     let plain = e.data.parent().unwrap().join("non-git");
     std::fs::create_dir_all(&plain).unwrap();
@@ -463,7 +463,7 @@ fn progetto_non_git_o_agente_mancante_non_crea_nulla() {
 }
 
 #[test]
-fn log_riagganciato_a_meta_senza_buchi_ne_doppioni() {
+fn log_reattached_midway_without_gaps_or_duplicates() {
     let e = env();
     let v = e
         .store
@@ -501,7 +501,7 @@ fn log_riagganciato_a_meta_senza_buchi_ne_doppioni() {
 }
 
 #[test]
-fn sessions_json_piu_recente_resta_intatto_e_niente_avvii() {
+fn newer_sessions_json_stays_intact_and_no_starts() {
     let e = env();
     let file = e.data.join("sessions.json");
     let newer = r#"{ "version" : 99, "sessions" : [] }"#;
@@ -528,7 +528,7 @@ fn sessions_json_piu_recente_resta_intatto_e_niente_avvii() {
 }
 
 #[test]
-fn un_flag_nel_prompt_non_e_un_argomento_pericoloso() {
+fn a_flag_in_the_prompt_is_not_a_dangerous_argument() {
     let e = env();
     let id = e.start("spiega --dangerously-skip-permissions");
     let s = e.store.session(&id).unwrap();
@@ -536,10 +536,10 @@ fn un_flag_nel_prompt_non_e_un_argomento_pericoloso() {
     assert!(log.contains("agente finto: spiega --dangerously-skip-permissions"));
 }
 
-/* ---------- T3: Attenzioni e «In esecuzione» dalle Sessioni ---------- */
+/* ---------- T3: Attentions and «Running» from the Sessions ---------- */
 
 #[test]
-fn sessione_pronta_o_fallita_crea_un_attenzione_approva_la_risolve() {
+fn ready_or_failed_session_creates_an_attention_approve_resolves_it() {
     use cortex_tauri_lib::attentions::{AttentionAction, AttentionKind, SourceType};
     use cortex_tauri_lib::hub::Hub;
     let e = env();
@@ -565,7 +565,7 @@ fn sessione_pronta_o_fallita_crea_un_attenzione_approva_la_risolve() {
 }
 
 #[test]
-fn agente_di_una_sessione_in_esecuzione_e_fermato_dal_registro() {
+fn session_agent_running_and_stopped_from_the_registry() {
     use cortex_tauri_lib::hub::Hub;
     use cortex_tauri_lib::running::{RunningKind, Starter};
     let e = env();
@@ -601,7 +601,7 @@ fn agente_di_una_sessione_in_esecuzione_e_fermato_dal_registro() {
 }
 
 #[test]
-fn git_non_segue_un_gitdir_dentro_la_cartella_di_lavoro() {
+fn git_does_not_follow_a_gitdir_inside_the_working_folder() {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
@@ -623,15 +623,15 @@ fn git_non_segue_un_gitdir_dentro_la_cartella_di_lavoro() {
         )
         .unwrap()
         .ok());
-    // Il worktree vero passa.
+    // The real worktree passes.
     assert!(g.run(&["status", "--porcelain"], &wt).is_ok());
-    // Un agente che si fa un gitdir suo dentro il worktree (con una config che esegue cose): fermo.
+    // An agent making its own gitdir inside the worktree (with a config that runs things): stopped.
     let evil = wt.join("cartella/.gitx");
     std::fs::create_dir_all(&evil).unwrap();
     std::fs::write(wt.join(".git"), "gitdir: cartella/.gitx\n").unwrap();
     let err = g.run(&["status"], &wt).unwrap_err();
     assert!(err.contains("inside the working folder"), "{err}");
-    // Un gitdir fuori dalla cartella ma che non è quello di un worktree: fermo.
+    // A gitdir outside the folder but not a worktree's: stopped.
     let altrove = dir.path().join("altrove");
     std::fs::create_dir_all(&altrove).unwrap();
     std::fs::write(wt.join(".git"), format!("gitdir: {}\n", altrove.display())).unwrap();
@@ -639,7 +639,7 @@ fn git_non_segue_un_gitdir_dentro_la_cartella_di_lavoro() {
         .run(&["status"], &wt)
         .unwrap_err()
         .contains("is not a worktree's one"));
-    // Un `.git` che è un link: fermo.
+    // A `.git` that is a link: stopped.
     std::fs::remove_file(wt.join(".git")).unwrap();
     std::os::unix::fs::symlink(&evil, wt.join(".git")).unwrap();
     assert!(g

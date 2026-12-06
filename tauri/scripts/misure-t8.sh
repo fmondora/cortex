@@ -1,14 +1,14 @@
 #!/bin/zsh
-# Misure di T8 sul binario Release del bundle (`npm run tauri build`), sempre con CORTEX_DATA_DIR e
-# HOME finti in /tmp: dimensione dell'`.app`, avvio fino al primo disegno con l'albero dei progetti
-# (CORTEX_SMOKE=1, finestra nascosta), RAM a riposo (CORTEX_SMOKE=riposo: dopo il primo disegno resta
-# aperta a finestra nascosta; processo principale + processi WebKit nati con lei). Non installa nulla,
-# non apre finestre visibili, chiude solo il processo che ha avviato. Rapporto su stdout.
+# T8 measurements on the bundle's Release binary (`npm run tauri build`), always with a fake
+# CORTEX_DATA_DIR and HOME in /tmp: size of the `.app`, start up to the first draw with the projects
+# tree (CORTEX_SMOKE=1, hidden window), idle RAM (CORTEX_SMOKE=idle: after the first draw it stays
+# open with the window hidden; main process + WebKit processes born with it). Installs nothing,
+# opens no visible window, closes only the process it started. Report on stdout.
 set -u
 cd "${0:A:h}/.."
 APP="src-tauri/target/release/bundle/macos/Cortex Tauri.app"
 BIN="$APP/Contents/MacOS/cortex-tauri"
-[[ -x $BIN ]] || { echo "manca $BIN: npm run tauri build"; exit 2 }
+[[ -x $BIN ]] || { echo "missing $BIN: npm run tauri build"; exit 2 }
 D=/tmp/cortex-tauri-t8-misure
 H=/tmp/cortex-tauri-t8-misure-home
 rm -rf $D $H && mkdir -p $D/progetti/alfa $H
@@ -27,30 +27,30 @@ cat > $D/projects.json <<JSON
 JSON
 run() { env -i PATH=/usr/bin:/bin HOME=$H CORTEX_DATA_DIR=$D CORTEX_AGENTS_PATH=/usr/bin:/bin "$@" }
 
-echo "== Dimensione"
+echo "== Size"
 kb=$(du -sk "$APP" | cut -f1)
 bytes=$(stat -f %z "$BIN")
-printf '.app: %.2f MB (%d KB su disco); eseguibile: %.2f MB\n' $(( kb / 1024.0 )) $kb $(( bytes / 1048576.0 ))
+printf '.app: %.2f MB (%d KB on disk); executable: %.2f MB\n' $(( kb / 1024.0 )) $kb $(( bytes / 1048576.0 ))
 
-echo "== Avvio fino al primo disegno (albero dei progetti nel DOM), 6 giri"
+echo "== Start up to the first draw (projects tree in the DOM), 6 runs"
 times=()
 for i in 1 2 3 4 5 6; do
   t=$(run CORTEX_SMOKE=1 perl -MTime::HiRes=time -e '$t0=time; my $pid = open(my $f, "-|") // die; if (!$pid) { exec { $ARGV[0] } @ARGV; die } while(<$f>){ if(/^\{"smoke":"ok"/){ printf "%.0f", (time-$t0)*1000; } } close $f;' -- $BIN)
-  [[ -n $t ]] || { echo "giro $i: nessun rapporto"; exit 1 }
+  [[ -n $t ]] || { echo "run $i: no report"; exit 1 }
   times+=($t)
 done
 sorted=(${(on)times})
-echo "giri (ms): $times  → primo $times[1] ms, mediana $sorted[4] ms, massimo $sorted[-1] ms"
+echo "runs (ms): $times  → first $times[1] ms, median $sorted[4] ms, maximum $sorted[-1] ms"
 
-echo "== RAM a riposo (un progetto, nessuna chat aperta, finestra nascosta), dopo 5 s"
+echo "== Idle RAM (one project, no open chat, hidden window), after 5 s"
 before=(${(f)"$(/bin/ps -axo pid=,comm= | grep 'com.apple.WebKit' | awk '{print $1}')"})
 out=/tmp/cortex-tauri-t8-misure.out
-env -i PATH=/usr/bin:/bin HOME=$H CORTEX_DATA_DIR=$D CORTEX_AGENTS_PATH=/usr/bin:/bin CORTEX_SMOKE=riposo $BIN > $out 2>/dev/null &
+env -i PATH=/usr/bin:/bin HOME=$H CORTEX_DATA_DIR=$D CORTEX_AGENTS_PATH=/usr/bin:/bin CORTEX_SMOKE=idle $BIN > $out 2>/dev/null &
 pid=$!
-# Se lo script si interrompe (Ctrl-C, errore) l'app di misura non deve restare aperta: solo il suo pid.
+# If the script is interrupted (Ctrl-C, error) the measured app must not stay open: only its pid.
 trap 'kill $pid 2>/dev/null' EXIT INT TERM
 for _ in {1..100}; do grep -q '^{"smoke":"ok"' $out 2>/dev/null && break; sleep 0.1; done
-grep -q '^{"smoke":"ok"' $out || { echo "nessun rapporto"; kill $pid; exit 1 }
+grep -q '^{"smoke":"ok"' $out || { echo "no report"; kill $pid; exit 1 }
 sleep 5
 after=(${(f)"$(/bin/ps -axo pid=,comm= | grep 'com.apple.WebKit' | awk '{print $1}')"})
 mine=(${after:|before})
@@ -66,6 +66,6 @@ line() { # $1 pid
 }
 line $pid
 for p in $mine; do line $p; done
-printf 'totale: RSS %.1f MB, footprint %.1f MB (%d processi WebKit nati con l'\''app)\n' $(( total_rss / 1024.0 )) $total_fp ${#mine}
+printf 'total: RSS %.1f MB, footprint %.1f MB (%d WebKit processes born with the app)\n' $(( total_rss / 1024.0 )) $total_fp ${#mine}
 kill $pid; wait $pid 2>/dev/null
 rm -f $out

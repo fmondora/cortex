@@ -1,6 +1,6 @@
-//! Esecuzione di git (porta di `Git.swift`): `/usr/bin/git` con argomenti in array (mai una shell),
-//! stdout e stderr catturati in parallelo, nessuna richiesta interattiva (credenziali, editor).
-//! Niente libgit2.
+//! Running git (port of `Git.swift`): `/usr/bin/git` with arguments in an array (never a shell),
+//! stdout and stderr captured in parallel, no interactive prompts (credentials, editor).
+//! No libgit2.
 
 use std::io::Read;
 use std::path::Path;
@@ -8,9 +8,9 @@ use std::process::{Command, Stdio};
 
 pub const GIT: &str = "/usr/bin/git";
 
-/// Un `.git` che git non deve seguire: un link, o un file `gitdir:` che porta dentro la cartella
-/// stessa (un worktree dove un agente scrive potrebbe essersi fatto un gitdir con la sua config, e
-/// git eseguirebbe ciò che quella config dice). Controllato prima di ogni comando.
+/// A `.git` git must not follow: a link, or a `gitdir:` file leading into the folder itself (a
+/// worktree where an agent writes could have made itself a gitdir with its own config, and git would
+/// run what that config says). Checked before every command.
 pub fn untrusted_gitdir(dir: &Path) -> Option<String> {
     let marker = dir.join(".git");
     let meta = std::fs::symlink_metadata(&marker).ok()?;
@@ -38,7 +38,7 @@ pub fn untrusted_gitdir(dir: &Path) -> Option<String> {
             marker.display()
         ));
     }
-    // Un gitdir vero sta in `<repo>/.git/worktrees/<nome>` (worktree) o `.git/modules/…` (submodule).
+    // A real gitdir lives in `<repo>/.git/worktrees/<name>` (worktree) or `.git/modules/…` (submodule).
     let names: Vec<_> = target.components().map(|c| c.as_os_str()).collect();
     let known = names
         .windows(2)
@@ -63,7 +63,7 @@ impl GitResult {
         self.status == 0
     }
 
-    /// Messaggio leggibile: stdout e stderr (i conflitti di merge escono su stdout).
+    /// Readable message: stdout and stderr (merge conflicts come out on stdout).
     pub fn message(&self) -> String {
         [self.stdout.trim(), self.stderr.trim()]
             .into_iter()
@@ -73,15 +73,15 @@ impl GitResult {
     }
 }
 
-/// Come chiamare git. `extra_env` serve ai test (es. `GIT_CONFIG_GLOBAL=/dev/null`: nessuna
-/// configurazione dell'utente letta).
+/// How to call git. `extra_env` is for the tests (e.g. `GIT_CONFIG_GLOBAL=/dev/null`: no user
+/// configuration read).
 #[derive(Debug, Clone, Default)]
 pub struct Git {
     pub extra_env: Vec<(String, String)>,
 }
 
 impl Git {
-    /// Per i test: niente configurazione globale o di sistema, identità e hook neutri.
+    /// For the tests: no global or system configuration, neutral identity and hooks.
     pub fn isolated() -> Self {
         Git {
             extra_env: vec![
@@ -96,8 +96,8 @@ impl Git {
             return Err(why);
         }
         let mut cmd = Command::new(GIT);
-        // Niente fsmonitor: è un comando che git esegue, e un worktree scritto da un agente non deve
-        // poterne scegliere uno.
+        // No fsmonitor: it is a command git runs, and a worktree written by an agent must not be
+        // able to choose one.
         cmd.args(["-c", "core.fsmonitor=false"])
             .args(args)
             .current_dir(dir)
@@ -112,7 +112,7 @@ impl Git {
             cmd.env(k, v);
         }
         let mut child = cmd.spawn().map_err(|e| format!("Cannot run git: {e}"))?;
-        // Le due pipe in parallelo: una piena bloccherebbe git per sempre.
+        // The two pipes in parallel: a full one would block git forever.
         let mut out = child.stdout.take();
         let reader = std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -134,7 +134,7 @@ impl Git {
         })
     }
 
-    /// Come `run`, ma un esito non zero diventa un errore con il messaggio di git.
+    /// Like `run`, but a non-zero outcome becomes an error with git's message.
     pub fn check(&self, args: &[&str], dir: &Path) -> Result<GitResult, String> {
         let r = self.run(args, dir)?;
         if r.ok() {

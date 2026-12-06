@@ -1,9 +1,9 @@
-//! «Prova la connessione» a un server MCP stdio del progetto: **solo su richiesta esplicita**, con
-//! conferma nell'interfaccia (avvia un comando scritto in un file del repo). Mai in automatico, mai
-//! per i server HTTP (nessuna rete). Il server parte nella cartella del progetto, in un gruppo di
-//! processi suo; si manda `initialize`, `notifications/initialized`, `tools/list`, si leggono le
-//! risposte (al massimo [`PROBE_TIMEOUT`]) e si chiude il gruppo (SIGTERM, poi SIGKILL).
-//! L'uscita d'errore del server non si mostra (può contenere segreti).
+//! «Test the connection» to a project's stdio MCP server: **only on explicit request**, with
+//! confirmation in the UI (it starts a command written in a repo file). Never automatic, never for
+//! HTTP servers (no network). The server starts in the project folder, in its own process group;
+//! `initialize`, `notifications/initialized`, `tools/list` are sent, the answers are read (at most
+//! [`PROBE_TIMEOUT`]) and the group is closed (SIGTERM, then SIGKILL).
+//! The server's stderr is not shown (it may contain secrets).
 
 use super::confined::Places;
 use super::scan::{self, ScanOptions};
@@ -25,14 +25,14 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct McpProbe {
     pub server_id: String,
     pub ok: bool,
-    /// `serverInfo.name` della risposta, se c'è.
+    /// `serverInfo.name` from the answer, if present.
     pub server_name: Option<String>,
     pub tools: Vec<String>,
     pub message: String,
     pub elapsed_ms: f64,
 }
 
-/// La definizione **non mascherata** del server, riletta dal file al momento della prova.
+/// The **unmasked** definition of the server, reread from the file at probe time.
 #[derive(Debug, Clone)]
 pub struct Launch {
     pub transport: McpTransport,
@@ -41,8 +41,8 @@ pub struct Launch {
     pub env: Vec<(String, String)>,
 }
 
-/// Rilegge `<file>#<nome>` (formato `mcpServers`) dentro il progetto o, per i plugin installati,
-/// nella cache dei plugin (`~/.claude/plugins/…`, T9).
+/// Rereads `<file>#<name>` (`mcpServers` format) inside the project or, for installed plugins, in the
+/// plugin cache (`~/.claude/plugins/…`, T9).
 pub fn launch_of(c: &Places, server_id: &str) -> CortexResult<Launch> {
     let (file, name) = server_id
         .rsplit_once('#')
@@ -97,9 +97,9 @@ fn rpc(id: u64, method: &str, params: serde_json::Value) -> String {
         .to_string()
 }
 
-/// Avvia il server e chiede l'elenco degli strumenti. Solo un server che sta nella mappa del
-/// progetto (con la cache dei plugin `plugins_dir`, se c'è): l'id si rilegge da dove l'ha trovato la
-/// scansione, così ciò che si avvia è ciò che la conferma ha mostrato.
+/// Starts the server and asks for the tool list. Only a server that is in the project's map (with the
+/// plugin cache `plugins_dir`, if any): the id is reread from where the scan found it, so what starts
+/// is what the confirmation showed.
 pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> CortexResult<McpProbe> {
     let c = Places::open(root, plugins_dir)?;
     let opts = ScanOptions {
@@ -253,7 +253,7 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
         )
     })();
     drop(stdin);
-    // Chiusura: SIGTERM al gruppo, SIGKILL dopo un secondo se serve; poi si raccoglie il figlio.
+    // Shutdown: SIGTERM to the group, SIGKILL after one second if needed; then reap the child.
     process_group::signal(pid, libc::SIGTERM);
     let limit = Instant::now() + Duration::from_secs(1);
     loop {
@@ -267,9 +267,9 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
             }
         }
     }
-    // Il resto del gruppo (nipoti) se qualcuno è sopravvissuto.
+    // The rest of the group (grandchildren) if someone survived.
     if process_group::group_alive(pid) {
-        // SAFETY: il gruppo l'abbiamo creato noi (`process_group(0)`).
+        // SAFETY: we created the group (`process_group(0)`).
         unsafe {
             libc::kill(-pid, libc::SIGKILL);
         }

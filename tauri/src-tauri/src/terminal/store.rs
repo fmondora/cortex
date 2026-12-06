@@ -1,7 +1,7 @@
-//! Terminali dei progetti (porta di `TerminalStore.swift`): record per progetto in
-//! `terminals/<projectID>.json`, processi vivi, attività, lock di scrittura. Dopo il riavvio
-//! dell'app un terminale compare «terminato» e si riapre con un nuovo processo (Claude con
-//! `--resume` se la sessione è stata usata). La scomparsa della vista non termina mai il processo.
+//! The projects' terminals (port of `TerminalStore.swift`): records per project in
+//! `terminals/<projectID>.json`, live processes, activity, write locks. After the app restarts a
+//! terminal shows up «terminated» and reopens with a new process (Claude with `--resume` if the
+//! session was used). The view going away never terminates the process.
 
 use super::activity::{Effects, Event, Phase, TerminalActivity};
 use super::command::{self, BuildInput, ClaudeRenderer};
@@ -27,16 +27,16 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-/// Byte verso la vista del terminale (il `Channel` dell'apertura).
+/// Bytes to the terminal's view (the `Channel` of the opening).
 pub type Sink = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
 /// `terminal-activity { id, kind }` (kind: `bell`, `silence8s`, `exited`).
 pub type OnActivity = Arc<dyn Fn(&str, &str) + Send + Sync>;
 /// `terminals-changed { projectId }`.
 pub type OnChanged = Arc<dyn Fn(&str) + Send + Sync>;
-/// T10a: un terminale agente è andato in pausa (`agent-paused`).
+/// T10a: an agent terminal was paused (`agent-paused`).
 pub type OnPaused = Arc<dyn Fn(&PausedNotice) + Send + Sync>;
 
-/// T10a: l'avviso breve di una pausa («Messo in pausa «Claude Code 2» (fermo da 14 min) · Riapri»).
+/// T10a: the short notice of a pause («Paused “Claude Code 2” (idle for 14 min) · Reopen»).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PausedNotice {
@@ -44,7 +44,7 @@ pub struct PausedNotice {
     pub project_id: String,
     pub title: String,
     pub reason: StopReason,
-    /// Da quanti minuti era fermo.
+    /// For how many minutes it had been idle.
     pub idle_minutes: u64,
 }
 
@@ -57,25 +57,25 @@ impl PausedNotice {
     }
 }
 
-/// T10a: ciò che la chat aggiunge alla vita di un terminale Claude (vedi `chat_terminal.rs`).
-/// Le chiamate arrivano fuori dai lock dello store.
+/// T10a: what the chat adds to the life of a Claude terminal (see `chat_terminal.rs`).
+/// The calls arrive outside the store's locks.
 pub trait TerminalLifecycle: Send + Sync {
-    /// Argomenti in più per Claude (modalità, modello) di un terminale legato a una chat.
+    /// Extra arguments for Claude (mode, model) of a terminal linked to a chat.
     fn claude_args(&self, record: &TerminalRecord) -> Vec<String>;
-    /// Il processo è partito.
+    /// The process started.
     fn started(&self, record: &TerminalRecord);
-    /// Il processo è uscito (il proprietario della sessione e il lock sono già liberi).
+    /// The process exited (the session owner and the lock are already free).
     fn exited(&self, record: &TerminalRecord, reason: StopReason);
-    /// Prima riga inviata a Claude in questo terminale (`claude_session_used` da falso a vero).
+    /// First line sent to Claude in this terminal (`claude_session_used` from false to true).
     fn first_submit(&self, record: &TerminalRecord);
 }
 
-/// T10a: come aprire un terminale (il predefinito è quello di T2).
+/// T10a: how to open a terminal (the default is T2's).
 #[derive(Debug, Clone, Default)]
 pub struct OpenSpec {
     pub title: Option<String>,
     pub chat_id: Option<String>,
-    /// Claude: l'id della sessione (altrimenti uno nuovo, minuscolo).
+    /// Claude: the session's id (otherwise a new one, lower-case).
     pub claude_session_id: Option<String>,
     pub claude_session_used: bool,
     /// T12: who opens it (a bot, a chat continuing here) and its name; `None` = you.
@@ -85,7 +85,7 @@ pub struct OpenSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum TerminalStatus {
-    /// Dal riavvio dell'app: nessun processo («Riapri»).
+    /// Since the app restarted: no process («Reopen»).
     NotStarted,
     Running,
     Waiting,
@@ -114,7 +114,7 @@ impl TerminalStatus {
     }
 }
 
-/// Un terminale per l'IPC: il record (chiavi Swift) più lo stato del processo.
+/// A terminal for IPC: the record (Swift keys) plus the process state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalInfo {
@@ -126,19 +126,19 @@ pub struct TerminalInfo {
 
 #[derive(Clone)]
 pub struct TerminalConfig {
-    /// Ambiente di base (`None` = quello del processo).
+    /// Base environment (`None` = the process's).
     pub base_env: Option<BTreeMap<String, String>>,
-    /// Intervallo fra SIGHUP, SIGTERM e SIGKILL.
+    /// Interval between SIGHUP, SIGTERM and SIGKILL.
     pub termination_interval: Duration,
     pub pty: PtyOptions,
     pub app_version: String,
-    /// Attesa dopo i due Ctrl+C a Claude prima dei segnali (spec bot §12.3).
+    /// Wait after the two Ctrl+C to Claude before the signals (bot spec §12.3).
     pub claude_grace: Duration,
-    /// T10a: esiti del passo zero (hook con `--settings`).
+    /// T10a: step-zero outcomes (hooks with `--settings`).
     pub compat: Compat,
-    /// T10a: quanto vale un «minuto» delle impostazioni della pausa (i test usano 1 s).
+    /// T10a: how long a «minute» of the pause settings is (the tests use 1 s).
     pub idle_minute: Duration,
-    /// T10a: per il tetto, «in silenzio» vuol dire senza output da almeno tanto (60 s).
+    /// T10a: for the cap, «silent» means without output for at least this long (60 s).
     pub limit_quiet: Duration,
 }
 
@@ -172,30 +172,30 @@ struct Runtime {
     activity: TerminalActivity,
     sink: Option<Sink>,
     generation: u64,
-    /// T10a: la sessione di Claude è di questo processo (rilasciata all'uscita).
+    /// T10a: the Claude session belongs to this process (released on exit).
     owner: Option<OwnerGuard>,
     started_at: SystemTime,
     last_output: SystemTime,
     last_input: SystemTime,
-    /// T10a: perché lo si sta chiudendo (pausa, tu); assente = esce da solo.
+    /// T10a: why it is being closed (pause, you); absent = it exits on its own.
     stop_request: Option<StopReason>,
-    /// T10a: il file dei turni degli hook (Claude con `--settings`) e la sessione.
+    /// T10a: the hooks' turns file (Claude with `--settings`) and the session.
     turns: Option<PathBuf>,
     session_id: Option<String>,
-    /// Lo stato ricavato dagli hook (riletto solo se il file cresce).
+    /// The state derived from the hooks (re-read only if the file grows).
     hook_state: HookState,
-    /// Da quanti «minuti» era fermo quando lo si è messo in pausa (per l'avviso).
+    /// For how many «minutes» it had been idle when it was paused (for the notice).
     paused_minutes: u64,
 }
 
-/// Ciò che dicono gli hook di questo processo: l'ultimo evento e i permessi chiesti.
+/// What this process's hooks say: the last event and the permissions asked.
 #[derive(Default, Clone)]
 struct HookState {
     len: u64,
     last: Option<(HookKind, SystemTime)>,
     permissions: usize,
     permissions_seen: usize,
-    /// T10b: quanti `UserPromptSubmit` si sono già annunciati alla vista.
+    /// T10b: how many `UserPromptSubmit` have already been announced to the view.
     prompts_seen: usize,
 }
 
@@ -240,14 +240,14 @@ struct Inner {
     warnings: HashMap<String, String>,
     closing: std::collections::HashSet<String>,
     pending_notices: HashMap<String, Vec<String>>,
-    /// Avvii in corso: un secondo avvio dello stesso terminale è rifiutato.
+    /// Starts in progress: a second start of the same terminal is refused.
     starting: std::collections::HashSet<String>,
     /// T12: who opened it, for its first start only (a later «Reopen» is yours).
     starters: HashMap<String, (Starter, Option<String>)>,
     generation: u64,
 }
 
-/// Toglie il terminale dagli avvii in corso all'uscita da `start`, in ogni caso.
+/// Removes the terminal from the starts in progress when leaving `start`, in any case.
 struct Starting<'a>(&'a TerminalStore, String);
 
 impl Drop for Starting<'_> {
@@ -267,16 +267,16 @@ pub struct TerminalStore {
     claude_renderer: Mutex<ClaudeRenderer>,
     on_activity: Mutex<Option<OnActivity>>,
     on_changed: Mutex<Option<OnChanged>>,
-    /// Attenzioni e «In esecuzione» (T3); senza, i terminali vanno lo stesso.
+    /// Attentions and «Running» (T3); without them, terminals work anyway.
     hub: Mutex<Option<Arc<Hub>>>,
-    /// T10a: i proprietari delle sessioni di Claude (condiviso con le chat).
+    /// T10a: the owners of the Claude sessions (shared with the chats).
     owners: Mutex<Option<Arc<OwnerRegistry>>>,
-    /// T10a: la chat accanto ai terminali Claude.
+    /// T10a: the chat next to the Claude terminals.
     lifecycle: Mutex<Option<Arc<dyn TerminalLifecycle>>>,
     on_paused: Mutex<Option<OnPaused>>,
-    /// T10a: sveglia del timer unico delle pause.
+    /// T10a: wake-up of the single pause timer.
     idle_tx: Mutex<Option<Sender<()>>>,
-    /// T10b: la variante effettiva di Cortex (dal frontend), per il tema di Claude.
+    /// T10b: Cortex's effective variant (from the frontend), for Claude's theme.
     appearance: Mutex<TerminalAppearance>,
 }
 
@@ -337,8 +337,8 @@ impl TerminalStore {
         })
     }
 
-    /// T10b: la variante effettiva di Cortex (e accento e sfondo del terminale). Vale per i
-    /// terminali Claude avviati da qui in poi: quelli vivi tengono il tema fino a Riapri.
+    /// T10b: Cortex's effective variant (and the terminal's accent and background). Holds for the
+    /// Claude terminals started from now on: the live ones keep their theme until Reopen.
     pub fn set_appearance(&self, a: TerminalAppearance) {
         *self.appearance.lock().unwrap_or_else(|e| e.into_inner()) = a;
     }
@@ -470,7 +470,7 @@ impl TerminalStore {
         }
     }
 
-    /// Carica i terminali del progetto (una volta).
+    /// Loads the project's terminals (once).
     pub fn ensure_loaded(&self, project_id: &str) {
         let pid = project_id.to_uppercase();
         if self.inner().records.contains_key(&pid) {
@@ -491,7 +491,7 @@ impl TerminalStore {
             .cloned()
     }
 
-    /// Il file come lo scrive Swift: ordinati per (createdAt, id), `.withoutEscapingSlashes`.
+    /// The file as Swift writes it: sorted by (createdAt, id), `.withoutEscapingSlashes`.
     pub fn stored_file(&self, project_id: &str) -> TerminalsFile {
         let pid = project_id.to_uppercase();
         let mut list = self.inner().records.get(&pid).cloned().unwrap_or_default();
@@ -532,7 +532,7 @@ impl TerminalStore {
         Some(pid)
     }
 
-    /* ---------- Impostazioni ---------- */
+    /* ---------- Settings ---------- */
 
     pub fn settings(&self) -> TerminalSettings {
         self.settings.lock().map(|s| s.clone()).unwrap_or_default()
@@ -585,7 +585,7 @@ impl TerminalStore {
         }
     }
 
-    /// I terminali del progetto, dal più recente.
+    /// The project's terminals, most recent first.
     pub fn list(&self, project: &ProjectRef) -> Vec<TerminalInfo> {
         self.ensure_loaded(&project.id);
         let inner = self.inner();
@@ -619,7 +619,7 @@ impl TerminalStore {
             .ok_or_else(|| CortexError::NotFound("Terminal not found.".into()))
     }
 
-    /// Terminali con un processo vivo.
+    /// Terminals with a live process.
     pub fn live_count(&self) -> usize {
         let inner = self.inner();
         inner
@@ -629,11 +629,11 @@ impl TerminalStore {
             .count()
     }
 
-    /* ---------- Creazione e avvio ---------- */
+    /* ---------- Creation and start ---------- */
 
-    /// Nuovo terminale, avviato subito nella griglia `cols`×`rows` (quella vera della vista).
-    /// Un agente in uno spazio già in scrittura chiede prima conferma (`force` = confermato):
-    /// senza conferma non si crea nulla.
+    /// New terminal, started at once in the `cols`×`rows` grid (the view's real one).
+    /// An agent in a space already being written asks for confirmation first (`force` = confirmed):
+    /// without confirmation nothing is created.
     #[allow(clippy::too_many_arguments)]
     pub fn open(
         self: &Arc<Self>,
@@ -657,7 +657,7 @@ impl TerminalStore {
         )
     }
 
-    /// Come `open`, con titolo, chat legata e sessione di Claude scelti da chi chiama (T10a).
+    /// Like `open`, with title, linked chat and Claude session chosen by the caller (T10a).
     #[allow(clippy::too_many_arguments)]
     pub fn open_spec(
         self: &Arc<Self>,
@@ -723,7 +723,7 @@ impl TerminalStore {
         self.save(&project.id)?;
         self.changed(&project.id);
         if let Err(e) = self.start(project, &record.id, cols, rows, true, sink) {
-            // Non partito: niente record orfani.
+            // Not started: no orphan records.
             {
                 let mut inner = self.inner();
                 inner.runtimes.remove(&record.id);
@@ -740,8 +740,8 @@ impl TerminalStore {
         self.info(project, &record.id)
     }
 
-    /// Worktree sparito (Sessione scartata, unita, cartella cancellata): si torna alla cartella
-    /// principale con un avviso nel terminale.
+    /// Worktree gone (Session discarded, merged, folder deleted): back to the main folder with a
+    /// notice in the terminal.
     fn validate_workspace(&self, id: &str) {
         let Some(record) = self.record(id) else {
             return;
@@ -758,7 +758,7 @@ impl TerminalStore {
                     .unwrap_or_default();
                 s.is_some_and(|s| s.status != "completed") && Path::new(&path).is_dir()
             }
-            // sessions.json assente o illeggibile: si guarda solo se la cartella c'è ancora.
+            // sessions.json missing or unreadable: only whether the folder still exists is checked.
             None => record
                 .workspace
                 .path
@@ -803,7 +803,7 @@ impl TerminalStore {
         CortexError::NotAvailable(message)
     }
 
-    /// Avvia il processo del terminale (fermo) nel suo spazio di lavoro.
+    /// Starts the terminal's (stopped) process in its workspace.
     pub fn start(
         self: &Arc<Self>,
         project: &ProjectRef,
@@ -838,11 +838,11 @@ impl TerminalStore {
                 format!("The working folder does not exist: {path}"),
             ));
         }
-        // T10a: il tetto ai terminali agente vivi (prima di prendere qualunque cosa).
+        // T10a: the cap on live agent terminals (before taking anything).
         if record.program.is_agent() {
             self.make_room(id)?;
         }
-        // T10a: la sessione di Claude ha un solo proprietario vivo (chat o terminale).
+        // T10a: the Claude session has a single live owner (chat or terminal).
         let claude_sid = (record.program == TerminalProgram::Claude)
             .then(|| record.claude_session_id.clone())
             .flatten();
@@ -861,7 +861,7 @@ impl TerminalStore {
                 }
             }
         }
-        // Lock: un agente prende la cartella; occupata → conferma (con `force` parte comunque).
+        // Lock: an agent takes the folder; busy → confirmation (with `force` it starts anyway).
         let mut guard = None;
         if record.program.is_agent() {
             match self
@@ -890,8 +890,8 @@ impl TerminalStore {
                 Err(m) => return Err(self.fail(id, record.program, &path, m)),
             }
         }
-        // T10a: hook di Claude con `--settings` e argomenti della chat legata. T10b: nello stesso
-        // file il tema di Claude (`light-ansi` / `dark-ansi`) secondo la variante di Cortex.
+        // T10a: Claude hooks with `--settings` and the linked chat's arguments. T10b: in the same
+        // file Claude's theme (`light-ansi` / `dark-ansi`) according to Cortex's variant.
         let mut claude_extra = Vec::new();
         let mut turns = None;
         if record.program == TerminalProgram::Claude {
@@ -951,7 +951,7 @@ impl TerminalStore {
         })
         .map_err(|e| self.fail(id, record.program, &path, e.to_string()))?;
         let mut cmd = cmd;
-        // T10b: segni OSC 133 nella Shell (mai negli agenti), senza toccare i file dell'utente.
+        // T10b: OSC 133 marks in the Shell (never in agents), without touching the user's files.
         if record.program == TerminalProgram::Shell && settings.shell_marks {
             shell_integration::apply(&mut cmd, &self.data_dir);
         }
@@ -978,8 +978,8 @@ impl TerminalStore {
         if !record.program.is_agent() {
             opts.silence = None;
         }
-        // Il runtime si registra prima dello spawn: un programma che esce subito trova già il suo
-        // stato (e il lock) e la sua uscita non si perde.
+        // The runtime registers before the spawn: a program that exits at once already finds its
+        // state (and the lock) and its exit is not lost.
         {
             let mut rt = Runtime::new(RunState::Running, record.program, path.clone(), generation);
             rt.lock = guard;
@@ -1009,7 +1009,7 @@ impl TerminalStore {
                     }
                 };
                 if orphan {
-                    // Chiuso mentre partiva: il processo non resta senza padrone.
+                    // Closed while starting: the process is not left without an owner.
                     let interval = self.config.termination_interval;
                     std::thread::spawn(move || {
                         p.terminate(&[libc::SIGHUP, libc::SIGTERM, libc::SIGKILL], interval)
@@ -1059,7 +1059,7 @@ impl TerminalStore {
         Ok(())
     }
 
-    /// Eventi del PTY di un processo (generazione) di questo terminale.
+    /// PTY events of a process (generation) of this terminal.
     fn pty_event(&self, id: &str, generation: u64, e: PtyEvent, sink: &Sink) {
         match e {
             PtyEvent::Data(bytes) => {
@@ -1071,7 +1071,7 @@ impl TerminalStore {
                     _ => false,
                 };
                 if !current {
-                    return; // un processo precedente (o già sostituito)
+                    return; // an earlier process (or already replaced)
                 }
                 self.handle_activity(id, generation, Event::Output);
                 sink(bytes);
@@ -1107,8 +1107,8 @@ impl TerminalStore {
                     rt.state = RunState::Exited(code);
                     rt.activity
                         .handle(Event::Exited, rt.program.is_agent(), false);
-                    rt.lock = None; // rilascia il lock di scrittura
-                    rt.owner = None; // e la sessione di Claude (T10a)
+                    rt.lock = None; // releases the write lock
+                    rt.owner = None; // and the Claude session (T10a)
                     rt.process = None;
                     rt.sink = None;
                     let reason = rt.stop_request.take().unwrap_or(StopReason::Exited);
@@ -1142,7 +1142,7 @@ impl TerminalStore {
                 } else {
                     self.mutate(id, |r| {
                         r.last_activity = now_secs();
-                        // T11: «riavvio» anche per le shell (erano vive alla chiusura di Cortex).
+                        // T11: «restart» for shells too (they were live when Cortex closed).
                         r.stop_reason =
                             (program.is_agent() || reason == StopReason::Restart).then_some(reason);
                     });
@@ -1172,8 +1172,8 @@ impl TerminalStore {
         }
     }
 
-    /// Applica un evento all'attività. Che cosa sia a schermo lo dice la UI (`set_focus`): un
-    /// terminale che guardi non crea Attenzioni. Le risolte si risolvono qui.
+    /// Applies an event to the activity. What is on screen is said by the UI (`set_focus`): a
+    /// terminal you are looking at does not create Attentions. Resolved ones are resolved here.
     fn handle_activity(&self, id: &str, generation: u64, event: Event) -> Effects {
         let hub = self.hub();
         let focused = hub.as_ref().is_some_and(|h| h.terminal_focused(id));
@@ -1195,7 +1195,7 @@ impl TerminalStore {
         fx
     }
 
-    /// «… ti aspetta»: un'Attenzione per terminale (la deduplica è nell'elenco).
+    /// «… is waiting for you»: one Attention per terminal (deduplication is in the list).
     fn raise_attention(&self, id: &str, bell: bool) {
         let (Some(hub), Some(r)) = (self.hub(), self.record(id)) else {
             return;
@@ -1203,7 +1203,7 @@ impl TerminalStore {
         hub.terminal_waiting(&r.project_id, id, &r.title, r.program.label(), bell);
     }
 
-    /// Il terminale è a schermo, con la finestra in primo piano: come tornare a guardarlo in Swift.
+    /// The terminal is on screen, with the window in front: like coming back to look at it in Swift.
     pub fn shown(&self, id: &str) {
         let generation = self.inner().runtimes.get(id).map(|r| r.generation);
         match generation {
@@ -1218,13 +1218,13 @@ impl TerminalStore {
         }
     }
 
-    /// «Ferma» da «In esecuzione»: termina il processo, il terminale resta (si può riaprire).
+    /// «Stop» from «Running»: terminates the process, the terminal stays (it can be reopened).
     pub fn interrupt(&self, id: &str) {
         self.request_stop(id, StopReason::User, 0);
     }
 
-    /// Segna perché lo si chiude e lo chiude con garbo (Claude: due Ctrl+C, poi i segnali).
-    /// Falso se non c'era niente di vivo o se un'altra chiusura era già in corso.
+    /// Marks why it is being closed and closes it gracefully (Claude: two Ctrl+C, then the signals).
+    /// False if nothing was live or another close was already in progress.
     fn request_stop(&self, id: &str, reason: StopReason, minutes: u64) -> bool {
         {
             let mut inner = self.inner();
@@ -1244,7 +1244,7 @@ impl TerminalStore {
         true
     }
 
-    /// «Torna alla chat»: chiusura gentile, poi aspetta l'uscita (proprietario e lock liberi).
+    /// «Back to chat»: gentle close, then waits for the exit (owner and lock free).
     pub fn stop_and_wait(&self, id: &str) -> bool {
         let process = self.process(id);
         self.request_stop(id, StopReason::User, 0);
@@ -1253,7 +1253,7 @@ impl TerminalStore {
             Some(p) => p.wait_exit(limit + Duration::from_secs(3)),
             None => true,
         };
-        // L'uscita si consegna dopo l'ultimo byte: aspetta che sia stata gestita.
+        // The exit is delivered after the last byte: wait until it has been handled.
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while std::time::Instant::now() < deadline && self.is_running(id) {
             std::thread::sleep(Duration::from_millis(10));
@@ -1261,7 +1261,7 @@ impl TerminalStore {
         ok && !self.is_running(id)
     }
 
-    /// T10a: prepara un terminale Claude fermo a riprendere la sessione della chat.
+    /// T10a: prepares a stopped Claude terminal to resume the chat's session.
     pub fn relink(&self, id: &str, chat_id: &str, session_id: &str, used: bool) {
         if let Some(p) = self.mutate(id, |r| {
             r.chat_id = Some(chat_id.to_uppercase());
@@ -1273,7 +1273,7 @@ impl TerminalStore {
         }
     }
 
-    /// T10a: il terminale da zero è diventato una chat.
+    /// T10a: the terminal started from scratch has become a chat.
     pub fn link_chat(&self, id: &str, chat_id: &str) {
         if let Some(p) = self.mutate(id, |r| r.chat_id = Some(chat_id.to_uppercase())) {
             let _ = self.save(&p);
@@ -1281,7 +1281,7 @@ impl TerminalStore {
         }
     }
 
-    /// T10a: tutti i terminali noti (per trovare quello legato a una chat).
+    /// T10a: all the known terminals (to find the one linked to a chat).
     pub fn records(&self, project_id: &str) -> Vec<TerminalRecord> {
         self.ensure_loaded(project_id);
         self.inner()
@@ -1291,9 +1291,9 @@ impl TerminalStore {
             .unwrap_or_default()
     }
 
-    /* ---------- T10a: tetto e pausa per inattività ---------- */
+    /* ---------- T10a: cap and pause for inactivity ---------- */
 
-    /// Terminali agente vivi (esclusi quelli già in chiusura).
+    /// Live agent terminals (excluding those already closing).
     pub fn live_agents(&self) -> usize {
         self.inner()
             .runtimes
@@ -1302,8 +1302,8 @@ impl TerminalStore {
             .count()
     }
 
-    /// Prima di avviare l'agente `id`: se il tetto è pieno mette in pausa il più fermo fra quelli
-    /// in silenzio da almeno `limit_quiet` e non visibili; se lavorano tutti, `agentLimit`.
+    /// Before starting agent `id`: if the cap is full, pauses the idlest among those silent for at
+    /// least `limit_quiet` and not visible; if they are all working, `agentLimit`.
     fn make_room(&self, id: &str) -> CortexResult<()> {
         let max = self.settings().max_live_agents.max(1) as usize;
         let focused = self.hub().and_then(|h| h.focus().terminal_id);
@@ -1365,13 +1365,13 @@ impl TerminalStore {
         (elapsed / unit) as u64
     }
 
-    /// Claude sta lavorando secondo gli hook (`UserPromptSubmit` senza `Stop` dopo).
+    /// Claude is working according to the hooks (`UserPromptSubmit` without a `Stop` after it).
     fn working(rt: &Runtime) -> bool {
         matches!(rt.hook_state.last, Some((HookKind::UserPromptSubmit, _)))
     }
 
-    /// Rilegge il file dei turni se è cresciuto: ultimo evento e richieste di permesso.
-    /// Una richiesta nuova diventa un'Attenzione.
+    /// Re-reads the turns file if it grew: last event and permission requests.
+    /// A new request becomes an Attention.
     fn check_hooks(&self, id: &str) {
         let (path, sid, len) = {
             let inner = self.inner();
@@ -1414,7 +1414,7 @@ impl TerminalStore {
             }
         };
         if submitted {
-            // T10b: per il ripiego dei segni sui messaggi tuoi (righe «❯ » nella vista).
+            // T10b: for the fallback of the marks on your messages (lines «❯ » in the view).
             self.activity(id, "promptSubmitted");
         }
         let raise = {
@@ -1439,7 +1439,7 @@ impl TerminalStore {
         }
     }
 
-    /// Sveglia il timer delle pause (nuovo agente, impostazioni, fuoco); lo avvia se serve.
+    /// Wakes the pause timer (new agent, settings, focus); starts it if needed.
     pub fn wake_idle(self: &Arc<Self>) {
         let mut tx = self.idle_tx.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t) = tx.as_ref() {
@@ -1465,7 +1465,7 @@ impl TerminalStore {
             .ok();
     }
 
-    /// Un giro del timer: mette in pausa chi aspetta te da N «minuti» e dice quando ripassare.
+    /// A timer round: pauses whoever has been waiting for you for N «minutes» and says when to come back.
     fn idle_tick(&self) -> Duration {
         const IDLE_LONG: Duration = Duration::from_secs(3600);
         let ids: Vec<String> = {
@@ -1485,7 +1485,7 @@ impl TerminalStore {
         }
         let minutes = self.settings().agent_idle_minutes;
         if minutes == 0 {
-            // «mai»: si guardano solo i permessi degli hook.
+            // «never»: only the hooks' permissions are looked at.
             return if ids.is_empty() { IDLE_LONG } else { poll };
         }
         let limit = self.config.idle_minute * minutes;
@@ -1501,7 +1501,7 @@ impl TerminalStore {
                     next = next.min(poll);
                 }
                 match rt.hook_state.last {
-                    // Lavora: non va mai in pausa, nemmeno se tace.
+                    // Working: it never pauses, even if silent.
                     Some((HookKind::UserPromptSubmit, _)) => None,
                     Some((_, at)) => Some(at.max(rt.last_input)),
                     None => Some(rt.started_at.max(rt.last_output).max(rt.last_input)),
@@ -1544,8 +1544,8 @@ impl TerminalStore {
             p.write(data);
         }
         self.handle_activity(id, generation, Event::UserInput);
-        // Claude: dal primo invio la sessione esiste, «Riapri» la riprende con --resume.
-        // ⇧Invio (ESC CR) va a capo nel prompt: non è un invio.
+        // Claude: from the first send the session exists, «Reopen» resumes it with --resume.
+        // ⇧Enter (ESC CR) is a newline in the prompt: not a send.
         let submit = data
             .iter()
             .enumerate()
@@ -1588,8 +1588,8 @@ impl TerminalStore {
 
     /* ---------- Chiusura, riavvio ---------- */
 
-    /// Termina il processo vivo: per Claude prima due Ctrl+C e un'attesa (spec bot §12.3), poi
-    /// SIGHUP, SIGTERM e SIGKILL a intervalli.
+    /// Terminates the live process: for Claude first two Ctrl+C and a wait (bot spec §12.3), then
+    /// SIGHUP, SIGTERM and SIGKILL at intervals.
     fn terminate(&self, id: &str) {
         let (process, program) = {
             let inner = self.inner();
@@ -1616,13 +1616,13 @@ impl TerminalStore {
         });
     }
 
-    /// Chiude il terminale (dopo la conferma della UI se il processo è vivo): il record sparisce
-    /// all'uscita del processo.
+    /// Closes the terminal (after the UI's confirmation if the process is live): the record
+    /// disappears when the process exits.
     pub fn close(&self, id: &str) -> CortexResult<()> {
         if self.record(id).is_none() {
             return Err(CortexError::NotFound("Terminal not found.".into()));
         }
-        // Stato e `closing` sotto lo stesso lock dell'uscita: o la vede l'uscita, o è già uscito.
+        // State and `closing` under the same lock as the exit: either the exit sees it, or it already exited.
         let running = {
             let mut inner = self.inner();
             let live = inner
@@ -1640,7 +1640,7 @@ impl TerminalStore {
         if running {
             self.terminate(id);
         } else {
-            // Anche se sta partendo: senza record, il processo appena nato viene terminato.
+            // Even if starting: without a record, the newborn process is terminated.
             self.finalize_close(id);
         }
         Ok(())
@@ -1674,7 +1674,7 @@ impl TerminalStore {
         }
     }
 
-    /// Aspetta che il processo esca (subito se non gira).
+    /// Waits for the process to exit (at once if not running).
     pub fn wait_exit(&self, id: &str, timeout: Duration) -> bool {
         match self.process(id) {
             Some(p) => p.wait_exit(timeout),
@@ -1682,7 +1682,7 @@ impl TerminalStore {
         }
     }
 
-    /// «Riapri»: termina il processo vivo, aspetta, poi ne avvia uno nuovo (Claude riprende).
+    /// «Reopen»: terminates the live process, waits, then starts a new one (Claude resumes).
     pub fn reopen(
         self: &Arc<Self>,
         project: &ProjectRef,
@@ -1702,11 +1702,11 @@ impl TerminalStore {
         self.info(project, id)
     }
 
-    /* ---------- T11: ripresa ---------- */
+    /* ---------- T11: resume ---------- */
 
-    /// Prima di chiudere l'app: i terminali vivi diventano «in pausa · riavvio» (`stopReason:
-    /// "restart"`, scritto subito sul disco, prima dei segnali) e la loro uscita lo conferma.
-    /// Restituisce `(progetto, terminale)` dei vivi, dal più recente.
+    /// Before closing the app: the live terminals become «paused · restart» (`stopReason:
+    /// "restart"`, written to disk at once, before the signals) and their exit confirms it.
+    /// Returns `(project, terminal)` of the live ones, most recent first.
     pub fn mark_restart_all(&self) -> Vec<(String, String)> {
         let live: Vec<(String, String, crate::chat::model::Date)> = {
             let mut inner = self.inner();
@@ -1745,8 +1745,8 @@ impl TerminalStore {
         live.into_iter().map(|(p, id, _)| (p, id)).collect()
     }
 
-    /// I terminali fermi «in pausa · riavvio» di un progetto (per tenerli nella lista dei vivi
-    /// finché nessuno li riapre).
+    /// A project's stopped «paused · restart» terminals (to keep them in the live list until
+    /// someone reopens them).
     pub fn restart_pending(&self, project_id: &str) -> Vec<String> {
         self.ensure_loaded(project_id);
         let inner = self.inner();
@@ -1765,9 +1765,9 @@ impl TerminalStore {
             .unwrap_or_default()
     }
 
-    /// «Riapri i terminali che erano vivi»: fra `candidates` (la lista `liveTerminals` del
-    /// progetto), quelli ancora fermi, dal più recente; gli agenti fino al tetto di T10a contando
-    /// quelli già vivi, le shell sempre. Non avvia niente: lo fa la vista, con la sua griglia.
+    /// «Reopen the terminals that were live»: among `candidates` (the project's `liveTerminals`
+    /// list), those still stopped, most recent first; agents up to T10a's cap counting those already
+    /// live, shells always. Starts nothing: the view does, with its grid.
     pub fn live_resume_plan(&self, project_id: &str, candidates: &[String]) -> Vec<String> {
         self.ensure_loaded(project_id);
         let max = self.settings().max_live_agents.max(1) as usize;
@@ -1807,7 +1807,7 @@ impl TerminalStore {
         out
     }
 
-    /// All'uscita dall'app: chiude tutti i processi e aspetta al massimo `limit`.
+    /// On app exit: closes all the processes and waits at most `limit`.
     pub fn terminate_all(&self, limit: Duration) {
         let live: Vec<(String, Arc<PtyProcess>)> = {
             let inner = self.inner();
@@ -1824,7 +1824,7 @@ impl TerminalStore {
         for (_, p) in live {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             if !p.wait_exit(left) {
-                p.kill_now(); // scaduto: niente processi orfani dopo l'uscita dall'app
+                p.kill_now(); // expired: no orphan processes after the app exits
             }
         }
     }

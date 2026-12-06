@@ -1,8 +1,8 @@
-// Temi: come l'app Swift (ThemeResolver), prima il tema del progetto, poi quello dell'app, poi
-// `system`. Un id che non si sa disegnare (sconosciuto, o personalizzato senza token validi) si
-// salta. Un tema personalizzato (T3) si disegna sul look Cortex con le sue variabili (custom.ts).
-// `system` è Cortex Chiaro/Scuro; TeamSystem e SacredSpace hanno la variante chiara e scura.
-// La «Variante» globale (auto/chiara/scura) vale per tutti.
+// Themes: like the Swift app (ThemeResolver), first the project's theme, then the app's, then `system`.
+// An id that cannot be drawn (unknown, or custom without valid tokens) is skipped. A custom theme (T3)
+// is drawn on the Cortex look with its variables (custom.ts). `system` is Cortex Light/Dark;
+// TeamSystem and SacredSpace have a light and a dark variant. The global «Variant» (auto/light/dark)
+// applies to all.
 
 import type { Variant } from '../ipc/types'
 
@@ -19,7 +19,7 @@ export const BUILT_IN: { id: BuiltInThemeId; name: string; hint: string }[] = [
 
 export const isBuiltIn = (id: string | null | undefined): id is BuiltInThemeId => BUILT_IN.some((t) => t.id === id)
 
-/** Il tema da usare: progetto > app > `system`. `custom`: gli id dei temi personalizzati disegnabili. */
+/** The theme to use: project > app > `system`. `custom`: the ids of the drawable custom themes. */
 export function effectiveThemeId(projectThemeId: string | null | undefined, appThemeId: string | null | undefined, custom: readonly string[] = []): string {
   for (const id of [projectThemeId, appThemeId]) if (isBuiltIn(id) || (id && custom.includes(id))) return id
   return 'system'
@@ -31,20 +31,20 @@ export function resolveTheme(id: string, variant: Variant, prefersDark: boolean)
   return { id, look: 'cortex', mode, custom: true }
 }
 
-/** Gli attributi che fanno prendere il tema a un contenitore (vedi themes.css e custom.ts). */
+/** The attributes that make a container take the theme (see themes.css and custom.ts). */
 export const themeAttrs = (r: Pick<Resolved, 'look' | 'mode'> & Partial<Pick<Resolved, 'id' | 'custom'>>) =>
   r.custom ? { 'data-look': r.look, 'data-mode': r.mode, 'data-theme': r.id } : { 'data-look': r.look, 'data-mode': r.mode }
 
-/** Come si chiamano le varianti in ciascun tema. */
+/** What the variants are called in each theme. */
 export const variantLabels = (look: Look): Record<Variant, string> =>
   look === 'sacredspace' ? { auto: 'Auto', light: 'Paper', dark: 'Inverse' } : { auto: 'Auto', light: 'Light', dark: 'Dark' }
 
-/** Il nome da mostrare di un id di tema (incorporato o personalizzato). */
+/** The display name of a theme id (built-in or custom). */
 export function themeName(id: string, custom: { id: string; name: string }[] = []): string {
   return BUILT_IN.find((t) => t.id === id)?.name ?? custom.find((t) => t.id === id)?.name ?? id
 }
 
-/** Le cinque schede del selettore: «Come il sistema», Chiaro, Scuro, TeamSystem, SacredSpace. */
+/** The five picker cards: «Match system», Light, Dark, TeamSystem, SacredSpace. */
 export type ThemeChoice = { key: string; name: string; hint: string; themeId: string; variant?: Variant }
 
 export const THEME_CHOICES: ThemeChoice[] = [
@@ -55,7 +55,7 @@ export const THEME_CHOICES: ThemeChoice[] = [
   { key: 'sacredspace', name: 'SacredSpace', hint: 'Jost and Garamond', themeId: 'sacredspace' },
 ]
 
-/** Quale scheda è scelta per queste impostazioni. */
+/** Which card is chosen for these settings. */
 export function selectedChoice(themeId: string, variant: Variant, custom: readonly string[] = []): string {
   const id = effectiveThemeId(null, themeId, custom)
   return id === 'system' ? variant : custom.includes(id) ? `custom:${id}` : id

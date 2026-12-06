@@ -1,6 +1,6 @@
-//! T10a: chat che diventa terminale (stessa sessione di Claude), limite ai processi agente,
-//! cartella occupata. Tutto in /tmp con il Claude FINTO (`tests/fixtures/fake-claude`, modalità
-//! interattiva senza `-p`), HOME finta, shell `/bin/sh`. Mai il `claude` vero.
+//! T10a: a chat that becomes a terminal (same Claude session), cap on agent processes, busy folder.
+//! All in /tmp with the FAKE Claude (`tests/fixtures/fake-claude`, interactive mode without `-p`),
+//! fake HOME, shell `/bin/sh`. Never the real `claude`.
 
 mod common;
 
@@ -28,11 +28,11 @@ use std::time::{Duration, Instant};
 
 const PID: &str = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
 const WAIT: Duration = Duration::from_secs(15);
-/// Un «minuto» delle impostazioni nei test: con 5 minuti (il minimo) la pausa scatta dopo 1 s.
+/// A settings «minute» in the tests: with 5 minutes (the minimum) the pause triggers after 1 s.
 const MINUTE: Duration = Duration::from_millis(200);
 const IDLE_MINUTES: u32 = 5;
 
-/* ---------- Byte del terminale ---------- */
+/* ---------- Terminal bytes ---------- */
 
 #[derive(Clone, Default)]
 struct Screen(Arc<(Mutex<Vec<u8>>, Condvar)>);
@@ -84,7 +84,7 @@ struct T {
     ct: Arc<ChatTerminals>,
 }
 
-/// Un agente finto che non è Claude (niente hook): tace e legge.
+/// A fake agent that is not Claude (no hooks): stays silent and reads.
 const FAKE_CODEX: &str = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"0.0.1 (finto)\"; exit 0; fi\nprintf 'codex-finto> '\nwhile read line; do printf 'ok\\n'; done\n";
 
 struct Opts {
@@ -244,7 +244,7 @@ fn eventually(what: &str, f: impl Fn() -> bool) {
     assert!(common::eventually(WAIT, f), "non è successo: {what}");
 }
 
-/// Non succede per tutto `d`.
+/// Does not happen for the whole of `d`.
 fn never(d: Duration, f: impl Fn() -> bool) -> bool {
     let end = Instant::now() + d;
     while Instant::now() < end {
@@ -258,7 +258,7 @@ fn never(d: Duration, f: impl Fn() -> bool) -> bool {
 
 fn gone(pid: i32) -> bool {
     common::eventually(Duration::from_secs(5), || {
-        // SAFETY: solo controllo d'esistenza di processi avviati da questo test.
+        // SAFETY: only an existence check of processes started by this test.
         unsafe { libc::kill(pid, 0) != 0 }
     })
 }
@@ -275,7 +275,7 @@ impl T {
         std::fs::canonicalize(p).unwrap().display().to_string()
     }
 
-    /// Le chiamate al finto: (argomenti, cwd).
+    /// The calls to the fake: (arguments, cwd).
     fn calls(&self) -> Vec<(Vec<String>, String)> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
         text.split("--fine--\n")
@@ -341,7 +341,7 @@ impl T {
         (info.terminal.id, screen)
     }
 
-    /// Un terminale nella cartella del progetto (`force`: più agenti nella stessa cartella).
+    /// A terminal in the project folder (`force`: several agents in the same folder).
     fn open(&self, program: TerminalProgram) -> (String, Screen) {
         let screen = Screen::default();
         let info = self
@@ -373,7 +373,7 @@ impl T {
             .unwrap_or(0)
     }
 
-    /// Dopo la chiusura: niente proprietario, niente lock, tratto chiuso, processo sparito.
+    /// After the close: no owner, no lock, segment closed, process gone.
     fn assert_released(&self, chat: &str, tid: &str, pid: i32) {
         eventually("chat tornata", || self.chats.live_terminal(chat).is_none());
         assert!(gone(pid), "il processo {pid} è ancora vivo");
@@ -386,10 +386,10 @@ impl T {
     }
 }
 
-/* ---------- Criterio 2: Continua nel terminale ---------- */
+/* ---------- Criterion 2: Continue in terminal ---------- */
 
 #[test]
-fn continua_nel_terminale_riprende_la_sessione_della_chat() {
+fn continue_in_terminal_resumes_the_chat_session() {
     let t = env(Opts::default());
     let chat = t.new_chat(None, None);
     t.turn(&chat, "ciao");
@@ -412,7 +412,7 @@ fn continua_nel_terminale_riprende_la_sessione_della_chat() {
     let c = t.conv(&chat);
     assert_eq!(c.terminal_spans.len(), 1);
     assert!(c.terminal_spans[0].ended_at.is_none());
-    // La chat è occupata dal terminale.
+    // The chat is taken by the terminal.
     let e = t
         .chats
         .send(&t.project(), &chat, "ancora", ChatCollector::new().sink())
@@ -425,10 +425,10 @@ fn continua_nel_terminale_riprende_la_sessione_della_chat() {
     assert_eq!(t.ct.owner(&sid).unwrap().kind, "terminal");
     t.ct.return_to_chat(&chat).unwrap();
 
-    // Chat mai iniziata (Plan): `--session-id` con l'id della chat.
-    let nuova = t.new_chat(Some(ChatMode::Plan), None);
-    let (tid2, _s2) = t.continue_(&nuova);
-    let sid2 = t.conv(&nuova).claude_session_id.unwrap();
+    // Chat never started (Plan): `--session-id` with the chat's id.
+    let created = t.new_chat(Some(ChatMode::Plan), None);
+    let (tid2, _s2) = t.continue_(&created);
+    let sid2 = t.conv(&created).claude_session_id.unwrap();
     let (args, _) = t.interactive_calls().last().cloned().unwrap();
     assert_eq!(
         arg_after(&args, "--session-id").as_deref(),
@@ -443,13 +443,13 @@ fn continua_nel_terminale_riprende_la_sessione_della_chat() {
         t.record(&tid2).claude_session_id.as_deref(),
         Some(sid2.as_str())
     );
-    t.ct.return_to_chat(&nuova).unwrap();
+    t.ct.return_to_chat(&created).unwrap();
 }
 
-/// Passo zero, punto 3, col ripiego: una chat già iniziata non si apre nel terminale (e non parte
-/// nessun processo); una chat mai iniziata sì, con `--session-id`.
+/// Step zero, point 3, with the fallback: an already started chat does not open in the terminal (and
+/// no process starts); a never-started chat does, with `--session-id`.
 #[test]
-fn senza_resume_da_print_la_chat_iniziata_resta_in_chat() {
+fn without_resume_from_print_the_started_chat_stays_in_chat() {
     let t = env(Opts {
         resume_from_print: false,
         ..Opts::default()
@@ -463,17 +463,17 @@ fn senza_resume_da_print_la_chat_iniziata_resta_in_chat() {
     assert_eq!(e.kind(), "notAvailable", "{e:?}");
     assert_eq!(t.interactive_calls().len(), before);
     assert!(t.chats.live_terminal(&chat).is_none());
-    let nuova = t.new_chat(None, None);
-    let (_tid, _s) = t.continue_(&nuova);
+    let created = t.new_chat(None, None);
+    let (_tid, _s) = t.continue_(&created);
     let (args, _) = t.interactive_calls().last().cloned().unwrap();
     assert!(arg_after(&args, "--session-id").is_some());
-    t.ct.return_to_chat(&nuova).unwrap();
+    t.ct.return_to_chat(&created).unwrap();
 }
 
-/* ---------- Criterio 3: Torna alla chat (e uscite da sole) ---------- */
+/* ---------- Criterion 3: Back to chat (and exits on their own) ---------- */
 
 #[test]
-fn torna_alla_chat_libera_tutto_e_il_turno_dopo_riprende() {
+fn back_to_chat_frees_everything_and_the_next_turn_resumes() {
     let t = env(Opts::default());
     let chat = t.new_chat(None, None);
     t.turn(&chat, "ciao");
@@ -503,7 +503,7 @@ fn exit_by_itself(how: &str) {
         "exit" => t.terminals.write(&tid, b"/exit\r").unwrap(),
         "crash" => t.terminals.write(&tid, b"/crash\r").unwrap(),
         _ => {
-            // SAFETY: SIGKILL al processo del finto avviato da questo test.
+            // SAFETY: SIGKILL to the fake's process started by this test.
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }
     }
@@ -519,24 +519,24 @@ fn exit_by_itself(how: &str) {
 }
 
 #[test]
-fn torna_alla_chat_da_solo_con_exit() {
+fn back_to_chat_on_its_own_with_exit() {
     exit_by_itself("exit");
 }
 
 #[test]
-fn torna_alla_chat_da_solo_col_crash() {
+fn back_to_chat_on_its_own_on_crash() {
     exit_by_itself("crash");
 }
 
 #[test]
-fn torna_alla_chat_da_solo_con_sigkill() {
+fn back_to_chat_on_its_own_with_sigkill() {
     exit_by_itself("kill");
 }
 
-/* ---------- Criterio 4: mai due processi sulla stessa sessione ---------- */
+/* ---------- Criterion 4: never two processes on the same session ---------- */
 
 #[test]
-fn turno_in_corso_e_terminale_vivo_si_escludono() {
+fn running_turn_and_live_terminal_exclude_each_other() {
     let t = env(Opts {
         chat_scenario: "slow",
         ..Opts::default()
@@ -572,10 +572,10 @@ fn turno_in_corso_e_terminale_vivo_si_escludono() {
     t.ct.return_to_chat(&chat).unwrap();
 }
 
-/// Concorrenza vera: `send_chat` e `continue_in_terminal` partono insieme (barriera) sulla stessa
-/// chat. Il turno è lento (2 s): se partissero entrambi i processi, sarebbero vivi insieme.
+/// Real concurrency: `send_chat` and `continue_in_terminal` start together (barrier) on the same
+/// chat. The turn is slow (2 s): if both processes started, they would be alive together.
 #[test]
-fn concorrenza_vera_fra_turno_e_terminale() {
+fn real_concurrency_between_turn_and_terminal() {
     let t = Arc::new(env(Opts {
         chat_scenario: "slow",
         ..Opts::default()
@@ -614,7 +614,7 @@ fn concorrenza_vera_fra_turno_e_terminale() {
             collector.wait_finished(WAIT);
         }
         let spawned = t.print_calls().len() > before;
-        // Se il terminale è partito, nessun `claude -p` è stato lanciato su quella sessione.
+        // If the terminal started, no `claude -p` was launched on that session.
         assert!(
             !(terminal.is_some() && spawned),
             "giro {round}: due processi sulla stessa sessione"
@@ -637,10 +637,10 @@ fn concorrenza_vera_fra_turno_e_terminale() {
     eprintln!("vinti: turno {} · terminale {}", won.0, won.1);
 }
 
-/* ---------- Criterio 5: terminale aperto da zero ---------- */
+/* ---------- Criterion 5: terminal opened from scratch ---------- */
 
 #[test]
-fn terminale_claude_da_zero_diventa_chat_alla_prima_riga() {
+fn fresh_claude_terminal_becomes_a_chat_at_the_first_line() {
     let t = env(Opts::default());
     let (tid, s) = t.open(TerminalProgram::Claude);
     s.wait(PROMPT);
@@ -660,8 +660,8 @@ fn terminale_claude_da_zero_diventa_chat_alla_prima_riga() {
     assert_eq!(t.record(&tid).chat_id.as_deref(), Some(list[0].id.as_str()));
     // Rinominabile come le altre.
     t.chats.rename(PID, &list[0].id, "Dal terminale").unwrap();
-    // Il finto scrive l'eco e poi lancia l'hook Stop: si torna alla chat a turno chiuso, come
-    // fa chi legge la risposta (altrimenti la chiusura arriva prima della riga di Stop).
+    // The fake writes the echo and then fires the Stop hook: back to the chat with the turn closed,
+    // as whoever reads the answer does (otherwise the close arrives before the Stop line).
     eventually("2 righe degli hook", || t.turns_lines(&tid) >= 2);
     t.ct.return_to_chat(&list[0].id).unwrap();
     let c = t.conv(&list[0].id);
@@ -669,9 +669,9 @@ fn terminale_claude_da_zero_diventa_chat_alla_prima_riga() {
 }
 
 #[test]
-fn un_record_continue_latest_non_crea_chat() {
+fn a_continue_latest_record_creates_no_chat() {
     let t = env(Opts::default());
-    // Un record vecchio, senza id di sessione: `--continue`.
+    // An old record, without a session id: `--continue`.
     let file = t.terminals.file_path(PID);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let id = "AAAAAAAA-0000-4000-8000-000000000001";
@@ -717,15 +717,15 @@ fn un_record_continue_latest_non_crea_chat() {
     t.terminals.close(id).unwrap();
 }
 
-/* ---------- Criterio 6: turni catturati dagli hook ---------- */
+/* ---------- Criterion 6: turns captured by the hooks ---------- */
 
 #[test]
-fn due_righe_nel_terminale_diventano_due_coppie_nella_chat() {
+fn two_lines_in_the_terminal_become_two_pairs_in_the_chat() {
     let t = env(Opts::default());
     let chat = t.new_chat(None, None);
     t.turn(&chat, "ciao");
     let (tid, s) = t.continue_(&chat);
-    // I file degli hook: solo in <data>/hooks/ e <data>/terminal-turns/.
+    // The hooks' files: only in <data>/hooks/ and <data>/terminal-turns/.
     let settings = hooks::settings_path(&t.data, &tid);
     assert!(settings.is_file());
     assert!(settings.starts_with(t.data.join("hooks")));
@@ -757,10 +757,10 @@ fn due_righe_nel_terminale_diventano_due_coppie_nella_chat() {
             (Role::Assistant, "eco: due \"virgolette\"".to_string()),
         ]
     );
-    // A tratto chiuso i file del terminale non restano.
+    // With the segment closed, the terminal's files do not stay.
     assert!(!settings.exists());
     assert!(!hooks::turns_path(&t.data, &tid).exists());
-    // Nient'altro scritto fuori dalla cartella dati, a parte il log del finto.
+    // Nothing else written outside the data folder, apart from the fake's log.
     let mut outside = vec![];
     for e in std::fs::read_dir(t.dir.path()).unwrap() {
         let n = e.unwrap().file_name().to_string_lossy().into_owned();
@@ -782,12 +782,12 @@ fn due_righe_nel_terminale_diventano_due_coppie_nella_chat() {
 }
 
 #[test]
-fn se_cortex_hook_fallisce_claude_va_avanti_e_resta_il_segnaposto() {
+fn if_cortex_hook_fails_claude_goes_on_and_the_placeholder_stays() {
     let t = env(Opts::default());
     let chat = t.new_chat(None, None);
     t.turn(&chat, "ciao");
     let (tid, s) = t.continue_(&chat);
-    // Lo script degli hook ora esce con errore e non scrive niente.
+    // The hooks' script now exits with an error and writes nothing.
     let script = hooks::script_path(&t.data);
     std::fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
     t.terminals.write(&tid, b"uno\r").unwrap();
@@ -802,7 +802,7 @@ fn se_cortex_hook_fallisce_claude_va_avanti_e_resta_il_segnaposto() {
 }
 
 #[test]
-fn lo_script_cortex_hook_esce_sempre_con_zero() {
+fn cortex_hook_script_always_exits_zero() {
     let t = env(Opts::default());
     let script = hooks::ensure_script(&t.data).unwrap();
     for args in [
@@ -837,7 +837,7 @@ fn fixture(name: &str) -> Vec<u8> {
 
 const CHAT_ID: &str = "22222222-3333-4444-5555-666666666666";
 
-/// Una chat dal file: decodificata, scritta dall'archivio, riletta (byte del file scritto).
+/// A chat from the file: decoded, written by the archive, read back (bytes of the written file).
 fn chat_round_trip(bytes: &[u8]) -> (Conversation, Vec<u8>) {
     use cortex_tauri_lib::chat::archive::{decode_chat, Archive, Decoded};
     let Decoded::Ok(c) = decode_chat(bytes, None, CHAT_ID) else {
@@ -855,10 +855,10 @@ fn chat_round_trip(bytes: &[u8]) -> (Conversation, Vec<u8>) {
 }
 
 #[test]
-fn formati_vecchi_e_nuovi() {
+fn old_and_new_formats() {
     use cortex_tauri_lib::json_io::to_swift_json_unescaped;
     use cortex_tauri_lib::terminal::model::TerminalsFile;
-    // Senza le chiavi nuove (file scritti da Swift): si leggono come prima, riscritti identici.
+    // Without the new keys (files written by Swift): read as before, rewritten identical.
     let old = fixture(&format!("swift/t2/terminals/{PID}.json"));
     let f: TerminalsFile = serde_json::from_slice(&old).unwrap();
     assert!(f
@@ -871,7 +871,7 @@ fn formati_vecchi_e_nuovi() {
     assert!(c.terminal_spans.is_empty());
     assert!(c.messages.iter().all(|m| m.via.is_none()));
     assert_eq!(written, old);
-    // Con le chiavi nuove: giro completo (identico per i terminali, stabile per la chat).
+    // With the new keys: full round trip (identical for the terminals, stable for the chat).
     let new = fixture("t10a/terminals-new.json");
     let f: TerminalsFile = serde_json::from_slice(&new).unwrap();
     assert_eq!(f.terminals[0].stop_reason, Some(StopReason::Idle));
@@ -883,25 +883,25 @@ fn formati_vecchi_e_nuovi() {
     assert_eq!(c.messages.iter().filter(|m| m.via.is_some()).count(), 2);
     let text = String::from_utf8(written).unwrap();
     assert!(text.contains("\"terminalSpans\" : [") && text.contains("\"via\" : \"terminal\""));
-    // In stile Swift, con chiavi sconosciute (che Swift ignora, come noi).
+    // Swift style, with unknown keys (which Swift ignores, like us).
     let f: TerminalsFile =
         serde_json::from_slice(&fixture("t10a/terminals-swift-unknown.json")).unwrap();
     assert_eq!(f.terminals.len(), 1);
     assert_eq!(f.terminals[0].stop_reason, Some(StopReason::Limit));
     let (c, _) = chat_round_trip(&fixture("t10a/conversation-swift-unknown.json"));
     assert_eq!(c.terminal_spans.len(), 1);
-    // Valori strani nelle chiavi nuove: ignorati, non errori.
+    // Odd values in the new keys: ignored, not errors.
     let f: TerminalsFile =
         serde_json::from_slice(&fixture("t10a/terminals-bad-values.json")).unwrap();
     assert!(f.terminals[0].chat_id.is_none() && f.terminals[0].stop_reason.is_none());
 }
 
-/* ---------- Criterio 8: nessuna lettura di ~/.claude/projects ---------- */
+/* ---------- Criterion 8: no reads of ~/.claude/projects ---------- */
 
-/// HOME finta con `.claude/projects/` piantato: il transcript è una FIFO. Chi la aprisse in
-/// lettura resterebbe bloccato (e il test scadrebbe); alla fine nessuno la tiene aperta.
+/// Fake HOME with a planted `.claude/projects/`: the transcript is a FIFO. Whoever opened it for
+/// reading would block (and the test would time out); at the end nobody keeps it open.
 #[test]
-fn nessuna_lettura_di_claude_projects() {
+fn no_reads_of_claude_projects() {
     let t = env(Opts::default());
     let chat = t.new_chat(None, None);
     t.turn(&chat, "ciao");
@@ -910,7 +910,7 @@ fn nessuna_lettura_di_claude_projects() {
     std::fs::create_dir_all(&dir).unwrap();
     let fifo = dir.join(format!("{sid}.jsonl"));
     let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
-    // SAFETY: crea una FIFO in una cartella temporanea del test.
+    // SAFETY: creates a FIFO in a temporary folder of the test.
     assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o644) }, 0);
     std::fs::write(dir.join("segreto.jsonl"), "SEGRETO-DEL-TRANSCRIPT\n").unwrap();
     let t = Arc::new(t);
@@ -927,18 +927,18 @@ fn nessuna_lettura_di_claude_projects() {
     });
     rx.recv_timeout(Duration::from_secs(40))
         .expect("bloccato: qualcuno ha aperto il transcript in ~/.claude/projects");
-    // Nessun lettore sulla FIFO: aprirla in scrittura senza bloccare dà ENXIO.
-    // SAFETY: open/close di una FIFO del test.
+    // No reader on the FIFO: opening it for writing without blocking gives ENXIO.
+    // SAFETY: open/close of a FIFO of the test.
     let fd = unsafe { libc::open(c.as_ptr(), libc::O_WRONLY | libc::O_NONBLOCK) };
     assert!(fd < 0, "la FIFO del transcript ha un lettore");
     let json = serde_json::to_string(&t.conv(&chat)).unwrap();
     assert!(!json.contains("SEGRETO"));
 }
 
-/* ---------- Criterio 9: pausa per inattività ---------- */
+/* ---------- Criterion 9: pause for inactivity ---------- */
 
 #[test]
-fn claude_con_hook_va_in_pausa_dopo_stop_e_riapri_riprende() {
+fn claude_with_hooks_pauses_after_stop_and_reopen_resumes() {
     let t = env(Opts {
         idle_minutes: IDLE_MINUTES,
         ..Opts::default()
@@ -964,9 +964,9 @@ fn claude_con_hook_va_in_pausa_dopo_stop_e_riapri_riprende() {
     assert!(!t.terminals.is_running(&tid));
     eventually("avviso di pausa", || !paused.lock().unwrap().is_empty());
     assert_eq!(paused.lock().unwrap()[0].reason, StopReason::Idle);
-    // La chat torna libera, il tratto è chiuso.
+    // The chat is free again, the segment is closed.
     eventually("chat libera", || t.chats.live_terminal(&chat).is_none());
-    // Riapri: `--resume` e un tratto nuovo.
+    // Reopen: `--resume` and a new segment.
     let s2 = Screen::default();
     t.terminals
         .reopen(&t.project(), &tid, 80, 24, false, s2.sink())
@@ -980,7 +980,7 @@ fn claude_con_hook_va_in_pausa_dopo_stop_e_riapri_riprende() {
 }
 
 #[test]
-fn claude_che_lavora_in_silenzio_non_va_in_pausa() {
+fn claude_working_silently_is_not_paused() {
     let t = env(Opts {
         idle_minutes: IDLE_MINUTES,
         env: vec![("FAKE_CLAUDE_WORK_MS", "3000".into())],
@@ -990,19 +990,19 @@ fn claude_che_lavora_in_silenzio_non_va_in_pausa() {
     s.wait(PROMPT);
     t.terminals.write(&tid, b"lavora\r").unwrap();
     eventually("UserPromptSubmit", || t.turns_lines(&tid) >= 1);
-    // Lavora 3 s in silenzio: con N = 1 s non deve andare in pausa.
+    // Works 3 s silently: with N = 1 s it must not pause.
     assert!(never(Duration::from_millis(2_500), || !t
         .terminals
         .is_running(&tid)));
     s.wait("eco: lavora");
-    // Finito (Stop): ora sì.
+    // Finished (Stop): now yes.
     eventually("in pausa dopo Stop", || {
         t.record(&tid).stop_reason == Some(StopReason::Idle)
     });
 }
 
 #[test]
-fn agente_senza_hook_silenzioso_va_in_pausa() {
+fn silent_agent_without_hooks_is_paused() {
     let t = env(Opts {
         idle_minutes: IDLE_MINUTES,
         ..Opts::default()
@@ -1012,7 +1012,7 @@ fn agente_senza_hook_silenzioso_va_in_pausa() {
     eventually("in pausa", || {
         t.record(&tid).stop_reason == Some(StopReason::Idle)
     });
-    // Anche Claude con gli hook spenti (passo zero fallito): pausa a silenzio.
+    // Claude with hooks off too (step zero failed): pause on silence.
     let t = env(Opts {
         idle_minutes: IDLE_MINUTES,
         hooks: false,
@@ -1021,7 +1021,7 @@ fn agente_senza_hook_silenzioso_va_in_pausa() {
     let (tid, s) = t.open(TerminalProgram::Claude);
     s.wait(PROMPT);
     let (args, _) = t.interactive_calls().last().cloned().unwrap();
-    // T10b: il file `--settings` può esserci per il tema di Claude, ma senza hook.
+    // T10b: the `--settings` file may be there for Claude's theme, but without hooks.
     if let Some(file) = arg_after(&args, "--settings") {
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
@@ -1033,14 +1033,14 @@ fn agente_senza_hook_silenzioso_va_in_pausa() {
 }
 
 #[test]
-fn non_vanno_mai_in_pausa_shell_spinner_e_visibile() {
+fn never_paused_shell_spinner_and_visible() {
     // Shell silenziosa.
     let t = env(Opts {
         idle_minutes: IDLE_MINUTES,
         ..Opts::default()
     });
     let (shell, _s) = t.open(TerminalProgram::Shell);
-    // Agente visibile in una finestra a fuoco.
+    // Agent visible in a focused window.
     let (visible, s) = t.open(TerminalProgram::Codex);
     s.wait("codex-finto> ");
     t.hub.set_focus(Focus {
@@ -1051,7 +1051,7 @@ fn non_vanno_mai_in_pausa_shell_spinner_e_visibile() {
     assert!(never(Duration::from_millis(2_500), || {
         !t.terminals.is_running(&shell) || !t.terminals.is_running(&visible)
     }));
-    // Tolto il fuoco, va in pausa.
+    // Focus removed, it pauses.
     t.hub.set_focus(Focus::default());
     t.terminals.wake_idle();
     eventually("in pausa senza fuoco", || {
@@ -1060,7 +1060,7 @@ fn non_vanno_mai_in_pausa_shell_spinner_e_visibile() {
     assert!(t.terminals.is_running(&shell));
     t.terminals.close(&shell).unwrap();
 
-    // Agente con lo spinner (output continuo).
+    // Agent with the spinner (continuous output).
     let t = env(Opts {
         idle_minutes: IDLE_MINUTES,
         env: vec![("FAKE_CLAUDE_SPINNER", "1".into())],
@@ -1073,7 +1073,7 @@ fn non_vanno_mai_in_pausa_shell_spinner_e_visibile() {
         .is_running(&spin)));
     t.terminals.close(&spin).unwrap();
 
-    // «mai»: niente pausa nemmeno per un agente silenzioso.
+    // «never»: no pause even for a silent agent.
     let t = env(Opts {
         idle_minutes: 0,
         ..Opts::default()
@@ -1087,7 +1087,7 @@ fn non_vanno_mai_in_pausa_shell_spinner_e_visibile() {
 }
 
 #[test]
-fn permission_prompt_crea_un_attenzione_che_resta_in_pausa() {
+fn permission_prompt_creates_an_attention_that_stays_when_paused() {
     use cortex_tauri_lib::attentions::SourceType;
     let t = env(Opts {
         idle_minutes: IDLE_MINUTES,
@@ -1103,7 +1103,7 @@ fn permission_prompt_crea_un_attenzione_che_resta_in_pausa() {
             .open_for(SourceType::Terminal, &tid)
             .is_some_and(|a| a.title.contains("permission"))
     });
-    // Il conto parte dal permesso: in pausa, e l'Attenzione resta col testo della pausa.
+    // The count starts from the permission: paused, and the Attention stays with the pause text.
     eventually("in pausa", || {
         t.record(&tid).stop_reason == Some(StopReason::Idle)
     });
@@ -1120,7 +1120,7 @@ fn permission_prompt_crea_un_attenzione_che_resta_in_pausa() {
 /* ---------- Criterio 10: tetto ---------- */
 
 #[test]
-fn tetto_mette_in_pausa_il_piu_fermo() {
+fn cap_pauses_the_idlest() {
     let t = env(Opts {
         max_live: 2,
         ..Opts::default()
@@ -1131,7 +1131,7 @@ fn tetto_mette_in_pausa_il_piu_fermo() {
     let (b, sb) = t.open(TerminalProgram::Codex);
     sb.wait("codex-finto> ");
     std::thread::sleep(Duration::from_millis(600));
-    // Una shell non conta.
+    // A shell does not count.
     let (_sh, _ss) = t.open(TerminalProgram::Shell);
     let (c, sc) = t.open(TerminalProgram::Claude);
     sc.wait(PROMPT);
@@ -1144,7 +1144,7 @@ fn tetto_mette_in_pausa_il_piu_fermo() {
 }
 
 #[test]
-fn tetto_con_agenti_che_lavorano_rifiuta_e_non_chiude_niente() {
+fn cap_with_working_agents_refuses_and_closes_nothing() {
     let t = env(Opts {
         max_live: 2,
         env: vec![("FAKE_CLAUDE_SPINNER", "1".into())],
@@ -1172,14 +1172,14 @@ fn tetto_con_agenti_che_lavorano_rifiuta_e_non_chiude_niente() {
     assert!(never(Duration::from_millis(800), || {
         !t.terminals.is_running(&a) || !t.terminals.is_running(&b)
     }));
-    // Nessun record orfano del terzo.
+    // No orphan record of the third.
     assert_eq!(t.terminals.records(PID).len(), 2);
 }
 
-/* ---------- Criterio 11: cartella occupata ---------- */
+/* ---------- Criterion 11: busy folder ---------- */
 
 #[test]
-fn cartella_occupata_terminale_nuova_sessione_o_parti_comunque() {
+fn busy_folder_terminal_new_session_or_start_anyway() {
     let t = env(Opts {
         git: true,
         ..Opts::default()
@@ -1189,7 +1189,7 @@ fn cartella_occupata_terminale_nuova_sessione_o_parti_comunque() {
         .lock
         .acquire(&root, LockOwner::chat("CHAT-1", "Altra chat"))
         .unwrap();
-    // Senza conferma: conflitto (la UI propone prima la nuova Sessione).
+    // Without confirmation: conflict (the UI proposes the new Session first).
     let e = t
         .terminals
         .open(
@@ -1204,7 +1204,7 @@ fn cartella_occupata_terminale_nuova_sessione_o_parti_comunque() {
         .unwrap_err();
     assert_eq!(e.kind(), "conflict");
     assert!(e.message().contains("Altra chat"), "{}", e.message());
-    // «Apri in una nuova Sessione».
+    // «Open in a new Session».
     let v = t
         .sessions
         .create_workspace_session(PID, "alfa", &root, "Claude Code")
@@ -1237,7 +1237,7 @@ fn cartella_occupata_terminale_nuova_sessione_o_parti_comunque() {
         t.lock.holder(&v.session.worktree_path).map(|o| o.id),
         Some(info.terminal.id.clone())
     );
-    // «Parti comunque»: il force di oggi, nella cartella del progetto e senza lock.
+    // «Start anyway»: today's force, in the project folder and without a lock.
     let s2 = Screen::default();
     t.terminals
         .open(
@@ -1255,7 +1255,7 @@ fn cartella_occupata_terminale_nuova_sessione_o_parti_comunque() {
 }
 
 #[test]
-fn cartella_sporca_e_progetto_senza_git() {
+fn dirty_folder_and_project_without_git() {
     let t = env(Opts {
         git: true,
         ..Opts::default()
@@ -1276,7 +1276,7 @@ fn cartella_sporca_e_progetto_senza_git() {
 }
 
 #[test]
-fn chat_in_modifica_con_cartella_occupata() {
+fn edit_chat_with_busy_folder() {
     let t = env(Opts {
         git: true,
         ..Opts::default()
@@ -1286,7 +1286,7 @@ fn chat_in_modifica_con_cartella_occupata() {
         .lock
         .acquire(&root, LockOwner::terminal("TERM-1", "Claude Code"))
         .unwrap();
-    // «Questo turno in sola lettura»: com'era in T1, il lock vale davvero.
+    // «This turn read only»: as in T1, the lock really holds.
     let main = t.new_chat(Some(ChatMode::Edit), None);
     t.chats.set_mode(PID, &main, ChatMode::Edit, true).unwrap();
     t.turn(&main, "scrivi");
@@ -1295,7 +1295,7 @@ fn chat_in_modifica_con_cartella_occupata() {
         arg_after(&args, "--permission-mode").as_deref(),
         Some("default")
     );
-    // «Usa una nuova Sessione» per una chat mai iniziata: cambia cartella e basta, resta in Modifica.
+    // «Use a new Session» for a never-started chat: it just changes folder, stays in Edit.
     let fresh = t.new_chat(None, None);
     t.chats.set_mode(PID, &fresh, ChatMode::Edit, true).unwrap();
     let v = t
@@ -1320,7 +1320,7 @@ fn chat_in_modifica_con_cartella_occupata() {
 }
 
 #[test]
-fn chat_iniziata_passa_alla_sessione_secondo_il_passo_zero() {
+fn started_chat_moves_to_the_session_according_to_step_zero() {
     let t = env(Opts {
         git: true,
         ..Opts::default()
@@ -1341,7 +1341,7 @@ fn chat_iniziata_passa_alla_sessione_secondo_il_passo_zero() {
             title: Some(v.session.title.clone()),
         }
     };
-    // Ripiego (resume da un'altra cartella non verificato): chat nuova con il riassunto.
+    // Fallback (resume from another folder not verified): new chat with the summary.
     let ws = session_ws("Ciao");
     let copy = t
         .chats
@@ -1365,7 +1365,7 @@ fn chat_iniziata_passa_alla_sessione_secondo_il_passo_zero() {
             .any(|a| a.contains("[Context resumed by Cortex]")),
         "{args:?}"
     );
-    // Con il punto 4 verificato: la stessa chat passa alla Sessione e riprende.
+    // With point 4 verified: the same chat moves to the Session and resumes.
     let ws2 = session_ws("Ciao due");
     let same = t
         .chats

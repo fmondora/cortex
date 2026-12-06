@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// Porta fissa per `tauri dev` (devUrl in tauri.conf.json). Niente rete a runtime: tutto è in dist/.
+// Fixed port for `tauri dev` (devUrl in tauri.conf.json). No network at runtime: everything is in dist/.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
@@ -13,10 +13,10 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
-    // I test d'integrazione più lunghi (labels «progetto», bots «Tutti i bot», files) stanno sui
-    // 0,4–0,6 s; con la macchina carica la suite rallenta di 10–12 volte e il limite predefinito
-    // di 5 s li faceva scadere (e il test scaduto, ancora vivo, sporcava quello dopo). Il limite è
-    // solo una rete contro i test appesi: i tempi da rispettare stanno nei bench, che non cambiano.
+    // The longest integration tests (labels, bots «All bots», files) take about 0.4–0.6 s; with the
+    // machine under load the suite slows down 10–12 times and the default 5 s limit made them time
+    // out (and the timed-out test, still alive, dirtied the next one). The limit is only a net
+    // against hung tests: the times to meet are in the benches, which do not change.
     testTimeout: 30_000,
   },
 })

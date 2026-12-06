@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Palette e template dei temi: src/themes/themes.css (Cortex chiaro/scuro, TeamSystem, SacredSpace). */
+/* Theme palettes and templates: src/themes/themes.css (Cortex light/dark, TeamSystem, SacredSpace). */
 
 @theme inline {
   --color-bg: var(--bg);
@@ -35,7 +35,7 @@ body {
   transition: background-color 180ms ease, color 180ms ease;
 }
 
-/* Focus da tastiera ben visibile, mai al clic. */
+/* Keyboard focus clearly visible, never on click. */
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -60,7 +60,7 @@ body {
   .view-enter, .fade-in, .palette-enter { animation: none; }
 }
 
-/* T4: albero dei file e note (CodeMirror). */
+/* T4: file tree and notes (CodeMirror). */
 @keyframes tree-open {
   from { opacity: 0; transform: translateY(-3px); }
 }
@@ -93,8 +93,8 @@ body {
   .tree-open, .side-enter { animation: none; }
 }
 
-/* T10b: i segni sulle righe tue nel terminale (decorazioni di xterm, vedi terminal/marks.ts). La
-   barretta sta nel margine a sinistra del terminale, fuori dalle celle: non copre il testo. */
+/* T10b: the marks on your lines in the terminal (xterm decorations, see terminal/marks.ts). The bar
+   sits in the margin left of the terminal, outside the cells: it does not cover the text. */
 .xterm .cortex-mark {
   pointer-events: none;
 }

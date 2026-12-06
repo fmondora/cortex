@@ -1,5 +1,5 @@
-// T11: la chat da riaprire per luogo, letta all'avvio da `tauri-state.json`. Un modulo senza
-// dipendenze, così `chats.ts` la consulta senza importare `resume.ts` (che importa `chats.ts`).
+// T11: the chat to reopen per place, read at startup from `tauri-state.json`. A module without
+// dependencies, so `chats.ts` can consult it without importing `resume.ts` (which imports `chats.ts`).
 
 const restoredChat = new Map<string, string>()
 
@@ -8,7 +8,7 @@ export function setRestoredChat(placeId: string, chatId: string | null | undefin
   else restoredChat.delete(placeId)
 }
 
-/** La chat salvata per il luogo, una volta sola (poi decide l'utente). */
+/** The chat saved for the place, only once (then the user decides). */
 export function takeRestoredChat(placeId: string): string | null {
   const id = restoredChat.get(placeId) ?? null
   restoredChat.delete(placeId)

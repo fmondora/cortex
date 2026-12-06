@@ -1,17 +1,17 @@
-// Fixture T2 scritte dai modelli Swift veri dell'app (JSONEncoder come gli store Swift).
-// Compilazione (in /tmp, i sorgenti dell'app solo letti; il codice al primo livello vuole che il
-// file si chiami main.swift):
+// T2 fixtures written by the app's real Swift models (JSONEncoder like the Swift stores).
+// Build (in /tmp, the app's sources only read; top-level code wants the file to be called
+// main.swift):
 //   C=<repo>/Cortex; mkdir -p /tmp/cortex-t2-swift; cd /tmp/cortex-t2-swift
 //   cp <repo>/tauri/src-tauri/tests/fixtures/swift/genera-t2.swift main.swift
 //   swiftc -o genera-t2 $C/Models/Conversation.swift $C/Models/ChatPermissions.swift \
 //     $C/Models/WorktreeSession.swift $C/Models/AgentProvider.swift $C/Models/TerminalSession.swift \
 //     $C/Services/TerminalCommandBuilder.swift $C/Services/ClaudeStreamParser.swift \
 //     $C/Services/AgentProcess.swift $C/Services/ProcessGroup.swift $C/Services/DateText.swift main.swift
-//   ./genera-t2 <uscita> [<cartella con i file scritti da Tauri da rileggere>]
-// I file per la verifica inversa li scrive
+//   ./genera-t2 <output> [<folder with the files written by Tauri to read back>]
+// The files for the reverse check are written by
 //   CORTEX_T2_SWIFT_CHECK=/tmp/cortex-t2-swift-check cargo test --test t2_format
-// Gli `StoredFile` degli store sono privati o legati ad AppKit: qui sono ricopiati con gli stessi
-// campi e gli stessi encoder.
+// The stores' `StoredFile`s are private or tied to AppKit: here they are copied with the same fields
+// and the same encoders.
 import Foundation
 
 let out = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -38,7 +38,7 @@ let sEnc = JSONEncoder(); sEnc.outputFormatting = [.prettyPrinted, .sortedKeys, 
 try sEnc.encode(TerminalSettings()).write(to: out.appendingPathComponent("terminal-settings-default.json"))
 try sEnc.encode(TerminalSettings(fontName: "Menlo", fontSize: 17, scrollback: 20_000, optionAsMeta: true, shellPath: "~/bin/my shell", defaultProgram: .claude)).write(to: out.appendingPathComponent("terminal-settings.json"))
 
-// --- agents.json (come AgentStore.persist; ChatSettings ricopiato: stessi campi, encode sintetizzato) ---
+// --- agents.json (like AgentStore.persist; ChatSettings copied: same fields, synthesized encode) ---
 struct ChatSettingsCopy: Codable { var defaultMode: ChatMode = .readOnly; var model = ""; var extraArguments: [String] = []; var hideEndMarker = false; var inactivityTimeout = 120 }
 struct StoredAgents: Codable { var version: Int; var providers: [AgentProvider]; var chat: ChatSettingsCopy? }
 var providers = AgentProvider.allDefaults
@@ -51,7 +51,7 @@ providers[providers.count - 1] = custom
 try sEnc.encode(StoredAgents(version: 1, providers: providers, chat: ChatSettingsCopy())).write(to: out.appendingPathComponent("agents.json"))
 try sEnc.encode(StoredAgents(version: 1, providers: AgentProvider.allDefaults, chat: ChatSettingsCopy(defaultMode: .edit, model: "sonnet", extraArguments: ["--verbose"], hideEndMarker: true, inactivityTimeout: 300))).write(to: out.appendingPathComponent("agents-chat.json"))
 
-// --- sessions.json (come SessionStore.persist: niente .withoutEscapingSlashes) ---
+// --- sessions.json (like SessionStore.persist: no .withoutEscapingSlashes) ---
 struct StoredSessions: Codable { var version: Int; var sessions: [WorktreeSession] }
 let wEnc = JSONEncoder(); wEnc.outputFormatting = [.prettyPrinted, .sortedKeys]; wEnc.dateEncodingStrategy = .iso8601
 let plain = WorktreeSession(id: UUID(uuidString: "20000000-0000-0000-0000-000000000001")!, projectID: pid, title: "Solo worktree", slug: "solo-worktree",
@@ -74,7 +74,7 @@ let fresh = WorktreeSession(id: UUID(uuidString: "20000000-0000-0000-0000-000000
 try wEnc.encode(StoredSessions(version: 2, sessions: [plain, merged, failed, fresh])).write(to: out.appendingPathComponent("sessions.json"))
 try wEnc.encode(StoredSessions(version: 2, sessions: [])).write(to: out.appendingPathComponent("sessions-empty.json"))
 
-// --- verifica inversa: i file scritti da Tauri si leggono con i decoder Swift ---
+// --- reverse check: the files written by Tauri are read with the Swift decoders ---
 if CommandLine.arguments.count > 2 {
     let dir = URL(fileURLWithPath: CommandLine.arguments[2])
     let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601

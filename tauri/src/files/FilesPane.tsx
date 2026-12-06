@@ -25,12 +25,12 @@ const loadEditor = () =>
       throw e
     },
   ))
-/** Scarica il pezzo dell'editor in anticipo (idempotente). */
+/** Downloads the editor chunk ahead of time (idempotent). */
 export const preloadEditor = () => void loadEditor().catch(() => undefined)
 
 /**
- * Il modulo dell'editor, appena c'è. Niente `lazy` + Suspense: React 19 ritarda di ~300 ms il
- * contenuto che sostituisce un ripiego, e il primo fotogramma di una nota deve stare sotto i 100.
+ * The editor module, as soon as it is there. No `lazy` + Suspense: React 19 delays by ~300 ms the
+ * content that replaces a fallback, and a note's first frame must stay under 100.
  */
 function useEditorModule(): EditorModule | null {
   const [m, setM] = useState(editorModule)
@@ -51,13 +51,13 @@ function useEditorModule(): EditorModule | null {
 export const QUICK_OPEN_EVENT = 'cortex:quick-open'
 export const openQuickOpen = () => window.dispatchEvent(new Event(QUICK_OPEN_EVENT))
 
-/** Apre un file nel riquadro File del progetto. */
+/** Opens a file in the project's Files pane. */
 export function openInPane(projectId: string, path: string) {
   useFiles.getState().openFile(projectId, path)
   useWork.getState().setPane(projectId, 'files')
 }
 
-/** Apre un file accanto alla chat del progetto. */
+/** Opens a file next to the project's chat. */
 export function openBeside(projectId: string, path: string) {
   useFiles.getState().openFile(projectId, path, true)
   useWork.getState().setPane(projectId, 'chat')
@@ -65,7 +65,7 @@ export function openBeside(projectId: string, path: string) {
 
 const btn = 'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-muted transition-colors duration-150 hover:bg-hover hover:text-fg disabled:opacity-40'
 
-/* ---------- Nuova nota da template ---------- */
+/* ---------- New note from template ---------- */
 
 export function NewNoteMenu({ project, compact }: { project: Project; compact?: boolean }) {
   const [open, setOpen] = useState(false)

@@ -1,5 +1,5 @@
-//! Gli stessi esempi JSON di `tauri/ipc-samples/` letti dai test TS (`src/test/ipc.test.ts`):
-//! ogni esempio si deserializza nel tipo Rust e si riserializza identico.
+//! The same JSON samples of `tauri/ipc-samples/` read by the TS tests (`src/test/ipc.test.ts`):
+//! every sample deserializes into the Rust type and reserializes identical.
 
 use cortex_tauri_lib::agentic::mcp_probe::McpProbe;
 use cortex_tauri_lib::agentic::plugins::{MarketplacesView, PluginActionResult};
@@ -52,7 +52,7 @@ fn boot_info() {
 }
 
 #[test]
-fn passaggio_ai_dati_veri() {
+fn switch_to_real_data() {
     let list: Vec<cortex_tauri_lib::passaggio::RealDataStatus> =
         round_trip("real-data-status.json");
     assert_eq!(
@@ -82,7 +82,7 @@ fn projects_warning() {
 
 #[test]
 fn settings_patch() {
-    // `lastLocation: null` = «metti a null», diverso da campo assente.
+    // `lastLocation: null` = «set to null», different from an absent field.
     let p: AppSettingsPatch = round_trip("settings-patch.json");
     assert_eq!(p.last_location, Some(None));
     assert_eq!(p.theme_id.as_deref(), Some("teamsystem"));
@@ -93,7 +93,7 @@ fn settings_patch() {
 }
 
 #[test]
-fn errore() {
+fn error() {
     let e: CortexError = round_trip("error-readonly.json");
     assert!(matches!(e, CortexError::ReadOnly(_)));
 }
@@ -121,7 +121,7 @@ fn chat() {
 }
 
 #[test]
-fn terminali_e_agenti() {
+fn terminals_and_agents() {
     let t: TerminalsLoad = round_trip("terminals-load.json");
     assert_eq!(t.terminals.len(), 3);
     assert_eq!(
@@ -147,7 +147,7 @@ fn terminali_e_agenti() {
 }
 
 #[test]
-fn sessioni() {
+fn sessions() {
     let s: SessionsLoad = round_trip("sessions-load.json");
     assert!(s.repository);
     assert!(s.sessions[2].agent_running);
@@ -163,7 +163,7 @@ fn sessioni() {
 }
 
 #[test]
-fn attenzioni_in_esecuzione_e_impostazioni() {
+fn attentions_running_and_settings() {
     let a: AttentionsLoad = round_trip("attentions-load.json");
     assert_eq!(a.attentions.len(), 3);
     assert!(a.attentions[0].urgent);
@@ -195,7 +195,7 @@ fn attenzioni_in_esecuzione_e_impostazioni() {
     assert!(p.app.is_none() && p.terminal.is_none());
 }
 
-/* ---------- T4: file e note ---------- */
+/* ---------- T4: files and notes ---------- */
 
 #[test]
 fn files_samples() {
@@ -224,7 +224,7 @@ fn files_samples() {
     assert!(s.exists);
 }
 
-/* ---------- T5: bot come cartella ---------- */
+/* ---------- T5: bots as folders ---------- */
 
 #[test]
 fn bot_samples() {
@@ -265,7 +265,7 @@ fn bot_samples() {
 fn mappa_agentica() {
     let m: AgenticMap = round_trip("agentic-map.json");
     assert_eq!(m.agents.len(), 5);
-    // T9: origine e luogo distinti; un plugin da marketplace nella cache è locale.
+    // T9: origin and place distinct; a marketplace plugin in the cache is local.
     {
         use cortex_tauri_lib::agentic::{Location, Origin};
         let rev = m
@@ -319,7 +319,7 @@ fn pipeline_samples() {
     assert!(v.current.is_some());
     let r: RunView = round_trip("run-view.json");
     assert_eq!(r.record.nodes["g-piano"].state, NodeState::Gate);
-    // Il registro del campione è una catena vera.
+    // The sample's log is a real chain.
     let text: String = r
         .notary
         .iter()
@@ -341,7 +341,7 @@ fn pipeline_samples() {
 /* ---------- T10a ---------- */
 
 #[test]
-fn t10a_chat_e_terminale() {
+fn t10a_chat_and_terminal() {
     use cortex_tauri_lib::claude_session::OwnerChanged;
     use cortex_tauri_lib::terminal::model::StopReason;
     use cortex_tauri_lib::terminal::store::PausedNotice;
@@ -379,7 +379,7 @@ fn t10a_chat_e_terminale() {
 }
 
 #[test]
-fn t11_stato_della_finestra() {
+fn t11_window_state() {
     use cortex_tauri_lib::app_state::{AppStateFile, AppStatePatch, LocationKind};
     let s: AppStateFile = round_trip("app-state.json");
     assert_eq!(s.window.as_ref().unwrap().width, 1440);
@@ -387,7 +387,7 @@ fn t11_stato_della_finestra() {
     let p = &s.projects["3F2504E0-4F89-11D3-9A0C-0305E82C3301"];
     assert_eq!(p.side_file.as_deref(), Some("README.md"));
     assert_eq!(p.live_terminals.len(), 1);
-    // Il lettore tollerante dà lo stesso risultato del formato rigido.
+    // The lenient reader gives the same result as the strict format.
     let bytes = serde_json::to_vec(&sample("app-state.json")).unwrap();
     assert_eq!(cortex_tauri_lib::app_state::parse(&bytes), Some(s));
     let patch: AppStatePatch = round_trip("app-state-patch.json");

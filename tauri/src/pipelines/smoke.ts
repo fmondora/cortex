@@ -1,12 +1,12 @@
-// CORTEX_SMOKE=pipeline (T7, solo debug): nella finestra di prova nascosta, con la «Fonderia»
-// preparata da `scripts/smoke-t7.sh` in un repo git in /tmp e il Claude finto, prova dal vivo:
+// CORTEX_SMOKE=pipeline (T7, debug only): in the hidden test window, with the «Fonderia» prepared by
+// `scripts/smoke-t7.sh` in a git repo in /tmp and the fake Claude, tries live:
 //
-// - boardRendered: la pagina della pipeline disegna la lavagna con tutti i nodi;
-// - Avvia (con la conferma, perché c'è un cancello COMMAND) → il giro parte nel worktree;
-// - gateShown: il primo cancello HITL («Validatore del piano») aspetta, con Approva / Respingi;
-// - attentionShown: l'Attenzione del cancello è arrivata alla UI;
-// - «Leggi con l'AI»: la proposta del finto è validata (proposalValid) e si accetta;
-// poi chiede a Rust (`smoke_pipeline_report`) di ricontrollare dal disco ed uscire.
+// - boardRendered: the pipeline page draws the board with all the nodes;
+// - Start (with the confirmation, because there is a COMMAND gate) → the run starts in the worktree;
+// - gateShown: the first HITL gate («Validatore del piano») waits, with Approve / Reject;
+// - attentionShown: the gate's Attention reached the UI;
+// - «Read with AI»: the fake's proposal is validated (proposalValid) and accepted;
+// then asks Rust (`smoke_pipeline_report`) to recheck from disk and exit.
 
 import type { IpcClient } from '../ipc/client'
 import type { Project } from '../ipc/types'

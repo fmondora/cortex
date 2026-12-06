@@ -1,4 +1,4 @@
-//! Terminali (T2): shell di login e agenti in un PTY, accanto alla chat. Formati Swift.
+//! Terminals (T2): login shell and agents in a PTY, next to the chat. Swift formats.
 
 pub mod activity;
 pub mod command;
@@ -9,6 +9,6 @@ pub mod store;
 pub use model::{TerminalProgram, TerminalRecord, TerminalSettings};
 pub use store::{TerminalInfo, TerminalStatus, TerminalStore};
 
-/// ⇧Invio nel terminale: ESC + CR (a capo senza inviare in Claude Code, come Swift). La vista lo
-/// manda con `write_terminal`; la stessa sequenza è definita in `src/terminal/keys.ts`.
+/// ⇧Enter in the terminal: ESC + CR (newline without sending in Claude Code, like Swift). The view
+/// sends it with `write_terminal`; the same sequence is defined in `src/terminal/keys.ts`.
 pub const SHIFT_ENTER: &[u8] = b"\x1b\r";

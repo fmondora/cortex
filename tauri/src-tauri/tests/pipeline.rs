@@ -1,8 +1,8 @@
-//! T7: pipeline di cooperazione agentica. Validazione del grafo, ordine con consegne parallele,
-//! domande bloccanti (default e risposta), cancelli HITL/HOTL (orologio finto)/COMMAND (comandi
-//! veri in repo di prova in /tmp), notaio (catena e voci alterate), sfide, budget, l'esempio
-//! «Fonderia» con il Claude finto fino al primo cancello HITL, «Leggi con l'AI» con l'agente finto.
-//! Tutto sotto /tmp; nessun `claude` vero.
+//! T7: agentic cooperation pipelines. Graph validation, order with parallel handoffs, blocking
+//! questions (default and answer), HITL/HOTL (fake clock)/COMMAND gates (real commands in test repos
+//! in /tmp), notary (chain and altered entries), challenges, budget, the «Fonderia» example with the
+//! fake Claude up to the first HITL gate, «Read with AI» with the fake agent.
+//! All under /tmp; no real `claude`.
 
 mod common;
 
@@ -31,9 +31,9 @@ use std::time::{Duration, Instant};
 
 const PID: &str = "AAAAAAAA-0000-4000-8000-0000000000AA";
 
-/* ---------- Esecutore finto e host finto ---------- */
+/* ---------- Fake executor and fake host ---------- */
 
-/// Un passo trattenuto finché il test non lo rilascia.
+/// A step held until the test releases it.
 type Hold = Arc<(Mutex<bool>, Condvar)>;
 
 #[derive(Default)]
@@ -127,10 +127,10 @@ impl Executor for FakeExec {
 
 #[derive(Default)]
 struct FakeHost {
-    /// Il worktree da restituire (creato con `git worktree add` dal test).
+    /// The worktree to return (created with `git worktree add` by the test).
     worktree: Mutex<Option<PathBuf>>,
     closed: Mutex<Vec<(String, bool)>>,
-    /// I bot abilitati sul progetto.
+    /// The bots enabled on the project.
     bots: Mutex<Vec<String>>,
 }
 
@@ -368,10 +368,10 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/* ---------- Criterio 1: validazione, ordine, consegne parallele, domande ---------- */
+/* ---------- Criterion 1: validation, order, parallel handoffs, questions ---------- */
 
 #[test]
-fn validazione_del_grafo() {
+fn graph_validation() {
     let ok = parse(pipeline(
         "ok",
         vec![step("a", "a1"), step("b", "a2")],
@@ -399,13 +399,13 @@ fn validazione_del_grafo() {
         "{issues:?}"
     );
 
-    let mut senza = gate("g", "HITL", json!({}));
-    senza.as_object_mut().unwrap().remove("owner");
+    let mut without = gate("g", "HITL", json!({}));
+    without.as_object_mut().unwrap().remove("owner");
     let p = parse(pipeline(
         "cancelli",
         vec![
             step("a", "a1"),
-            senza,
+            without,
             gate(
                 "h",
                 "HITL",
@@ -457,7 +457,7 @@ fn validazione_del_grafo() {
 }
 
 #[test]
-fn fonderia_valida_ordine_e_questions() {
+fn fonderia_valid_order_and_questions() {
     let root = fonderia_src();
     let p =
         cortex_tauri_lib::pipeline::load_file(&root.join(".cortex/pipelines/fonderia-cloudflare"))
@@ -505,7 +505,7 @@ fn fonderia_valida_ordine_e_questions() {
 }
 
 #[test]
-fn consegne_parallele_e_ordine_di_esecuzione() {
+fn parallel_handoffs_and_execution_order() {
     let e = env_with(
         pipeline(
             "par",
@@ -584,7 +584,7 @@ const Q: &str =
     "# Domande\n\n## q1 · Uno o due database?\n- blocca: b\n- default: Uno solo.\n- risposta:\n";
 
 #[test]
-fn domanda_bloccante_ferma_e_sblocca_col_default() {
+fn blocking_question_stops_and_unblocks_with_the_default() {
     let e = env_with(
         pipeline(
             "dom",
@@ -612,7 +612,7 @@ fn domanda_bloccante_ferma_e_sblocca_col_default() {
     let dom = v
         .notary
         .iter()
-        .find(|n| n.kind == NotaryKind::Domanda)
+        .find(|n| n.kind == NotaryKind::Question)
         .unwrap();
     assert_eq!(dom.node_id.as_deref(), Some("b"));
     assert_eq!(dom.outcome.as_deref(), Some("default"));
@@ -624,7 +624,7 @@ fn domanda_bloccante_ferma_e_sblocca_col_default() {
 }
 
 #[test]
-fn domanda_bloccante_sblocca_con_la_risposta() {
+fn blocking_question_unblocks_with_the_answer() {
     let e = env_with(
         pipeline(
             "dom2",
@@ -650,18 +650,18 @@ fn domanda_bloccante_sblocca_con_la_risposta() {
     let dom = v
         .notary
         .iter()
-        .find(|n| n.kind == NotaryKind::Domanda)
+        .find(|n| n.kind == NotaryKind::Question)
         .unwrap();
     assert_eq!(dom.outcome.as_deref(), Some("answer"));
-    // Una domanda già risposta non blocca un giro nuovo.
+    // An already answered question does not block a new run.
     let again = e.start("dom2").record.id;
     e.wait_status(&again, RunStatus::Done);
 }
 
-/* ---------- Criterio 2: cancelli ---------- */
+/* ---------- Criterion 2: gates ---------- */
 
 #[test]
-fn hitl_aspetta_crea_attenzione_e_si_approva() {
+fn hitl_waits_creates_attention_and_is_approved() {
     let e = env_with(
         pipeline(
             "hitl",
@@ -698,7 +698,7 @@ fn hitl_aspetta_crea_attenzione_e_si_approva() {
         "{}",
         running[0].title
     );
-    // Il cancello si decide dall'Attenzione (come `resolve_attention`).
+    // The gate is decided from the Attention (like `resolve_attention`).
     assert!(e
         .service
         .on_attention(&att, AttentionAction::Approve)
@@ -713,9 +713,9 @@ fn hitl_aspetta_crea_attenzione_e_si_approva() {
         .notary
         .iter()
         .rev()
-        .find(|n| n.kind == NotaryKind::Cancello)
+        .find(|n| n.kind == NotaryKind::Gate)
         .unwrap();
-    assert_eq!(c.verdict, Some(Verdict::Accettata));
+    assert_eq!(c.verdict, Some(Verdict::Accepted));
     assert_eq!(c.by.as_deref(), Some("you"));
     assert!(e
         .exec
@@ -725,7 +725,7 @@ fn hitl_aspetta_crea_attenzione_e_si_approva() {
 }
 
 #[test]
-fn hitl_respinto_ferma_il_giro() {
+fn hitl_rejected_stops_the_run() {
     let e = env_with(
         pipeline(
             "no",
@@ -751,7 +751,7 @@ fn hitl_respinto_ferma_il_giro() {
     let c = v
         .notary
         .iter()
-        .find(|n| n.verdict == Some(Verdict::Respinta))
+        .find(|n| n.verdict == Some(Verdict::Rejected))
         .unwrap();
     assert!(c.text.contains("manca il costo"));
     assert_eq!(e.exec.calls().len(), 1, "b non parte");
@@ -762,7 +762,7 @@ fn hitl_respinto_ferma_il_giro() {
 }
 
 #[test]
-fn hotl_passa_al_timeout_con_orologio_finto() {
+fn hotl_passes_at_timeout_with_fake_clock() {
     let e = env_with(
         pipeline(
             "hotl",
@@ -815,7 +815,7 @@ fn hotl_passa_al_timeout_con_orologio_finto() {
 }
 
 #[test]
-fn hotl_si_puo_fermare_prima_del_timeout() {
+fn hotl_can_be_stopped_before_the_timeout() {
     let e = env_with(
         pipeline(
             "hotl2",
@@ -838,7 +838,7 @@ fn hotl_si_puo_fermare_prima_del_timeout() {
 }
 
 #[test]
-fn command_esito_zero_e_diverso_da_zero_in_un_repo_di_prova() {
+fn command_exit_zero_and_non_zero_in_a_test_repo() {
     let e = env_with(
         pipeline(
             "cmd",
@@ -856,26 +856,26 @@ fn command_esito_zero_e_diverso_da_zero_in_un_repo_di_prova() {
         None,
     );
     git(&e.root, &["init", "-q", "-b", "main"]);
-    // Esce ≠ 0: il cancello respinge, il giro si ferma.
+    // Exits ≠ 0: the gate rejects, the run stops.
     let run = e.start("cmd").record.id;
     let v = e.wait_status(&run, RunStatus::Failed);
     assert_eq!(v.record.nodes["g"].state, NodeState::Rejected);
     let c = v
         .notary
         .iter()
-        .find(|n| n.kind == NotaryKind::Cancello)
+        .find(|n| n.kind == NotaryKind::Gate)
         .unwrap();
     assert_eq!(c.outcome.as_deref(), Some("exits 1"));
-    assert_eq!(c.verdict, Some(Verdict::Respinta));
+    assert_eq!(c.verdict, Some(Verdict::Rejected));
     assert_eq!(c.by.as_deref(), Some("command"));
-    // Esce 0: passa, e l'uscita è nel log del cancello.
+    // Exits 0: passes, and the output is in the gate's log.
     std::fs::write(e.root.join("segnale"), "").unwrap();
     let run = e.start("cmd").record.id;
     let v = e.wait_status(&run, RunStatus::Done);
     let c = v
         .notary
         .iter()
-        .find(|n| n.kind == NotaryKind::Cancello)
+        .find(|n| n.kind == NotaryKind::Gate)
         .unwrap();
     assert_eq!(c.outcome.as_deref(), Some("exits 0"));
     let log = e
@@ -887,7 +887,7 @@ fn command_esito_zero_e_diverso_da_zero_in_un_repo_di_prova() {
 }
 
 #[test]
-fn command_troppo_lungo_si_ferma() {
+fn command_too_long_is_stopped() {
     let e = env_with(
         pipeline(
             "lento",
@@ -912,7 +912,7 @@ fn command_troppo_lungo_si_ferma() {
 }
 
 #[test]
-fn cancello_on_non_ferma_chi_viene_dopo() {
+fn on_gate_does_not_stop_what_comes_after() {
     let e = env_with(
         pipeline(
             "on",
@@ -943,7 +943,7 @@ fn cancello_on_non_ferma_chi_viene_dopo() {
 /* ---------- Criterio 3: notaio ---------- */
 
 #[test]
-fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
+fn notary_verifiable_chain_and_altered_entry_reported() {
     let e = env_with(
         pipeline(
             "not",
@@ -973,7 +973,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
         v.notary.len()
     );
 
-    // Una voce alterata (la terza): segnalata lì.
+    // An altered entry (the third): reported there.
     let mut lines: Vec<String> = good.lines().map(String::from).collect();
     lines[2] = lines[2].replacen("\"text\":\"", "\"text\":\"(ritoccato) ", 1);
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
@@ -982,7 +982,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     assert_eq!(c.broken_at, Some(3));
     assert!(c.problem.unwrap().contains("altered"));
 
-    // Ricalcolare l'hash della voce ritoccata non basta: si rompe l'aggancio della successiva.
+    // Recomputing the hash of the touched-up entry is not enough: the link of the next one breaks.
     let mut e3: notary::NotaryEntry = serde_json::from_str(&lines[2]).unwrap();
     e3.hash = notary::hash_of(&e3);
     lines[2] = serde_json::to_string(&e3).unwrap();
@@ -991,7 +991,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     assert_eq!(c.broken_at, Some(4));
     assert!(c.problem.unwrap().contains("does not link"));
 
-    // Una voce tolta.
+    // A removed entry.
     let mut lines: Vec<String> = good.lines().map(String::from).collect();
     lines.remove(1);
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
@@ -999,21 +999,21 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     assert_eq!(c.broken_at, Some(2));
     assert!(c.problem.unwrap().contains("removed"));
 
-    // Una riga illeggibile.
+    // An unreadable line.
     std::fs::write(&path, format!("{good}{{rotta\n")).unwrap();
     let c = e.service.verify(&e.root, "not", &run).unwrap();
     assert_eq!(c.broken_at, Some(v.notary.len() as u64 + 1));
     std::fs::write(&path, &good).unwrap();
     assert!(e.service.verify(&e.root, "not", &run).unwrap().ok);
 
-    // La catena da sola non vede un taglio delle ultime voci: l'ancora fuori dal repo sì.
+    // The chain alone does not see a cut of the last entries: the anchor outside the repo does.
     let lines: Vec<String> = good.lines().map(String::from).collect();
     std::fs::write(&path, lines[..lines.len() - 1].join("\n") + "\n").unwrap();
     let c = e.service.verify(&e.root, "not", &run).unwrap();
     assert!(!c.ok, "{c:?}");
     assert!(c.problem.unwrap().contains("anchor"));
 
-    // Né una riscrittura completa con gli hash ricalcolati.
+    // Nor a complete rewrite with recomputed hashes.
     let mut prev = notary::GENESIS.to_string();
     let rifatta: Vec<String> = lines
         .iter()
@@ -1032,7 +1032,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
     assert!(!c.ok, "{c:?}");
     assert!(!e.service.load_run(&e.root, "not", &run).unwrap().check.ok);
 
-    // Senza ancora (giro fatto altrove): la catena torna, ma lo dice.
+    // Without an anchor (run made elsewhere): the chain checks out, but it says so.
     std::fs::write(&path, &good).unwrap();
     let anchor = e
         .root
@@ -1047,7 +1047,7 @@ fn notaio_catena_verificabile_e_voce_alterata_segnalata() {
 }
 
 #[test]
-fn un_passo_che_tocca_git_del_worktree_ferma_il_giro_e_si_rimette() {
+fn a_step_touching_the_worktree_git_stops_the_run_and_is_restored() {
     let e = env_with(
         pipeline(
             "gitdir",
@@ -1068,7 +1068,7 @@ fn un_passo_che_tocca_git_del_worktree_ferma_il_giro_e_si_rimette() {
     let wt = e.host.worktree.lock().unwrap().clone().unwrap();
     let marker = wt.join(".git");
     let before = std::fs::read(&marker).unwrap();
-    // L'«agente» punta il worktree a un gitdir suo.
+    // The «agent» points the worktree at a gitdir of its own.
     std::fs::write(&marker, "gitdir: /tmp/altrove\n").unwrap();
     e.exec.release("x");
     let v = e.wait_status(&run, RunStatus::Failed);
@@ -1081,7 +1081,7 @@ fn un_passo_che_tocca_git_del_worktree_ferma_il_giro_e_si_rimette() {
     assert_eq!(v.record.nodes["b"].state, NodeState::Pending);
     assert_eq!(std::fs::read(&marker).unwrap(), before, "rimesso com'era");
 
-    // Anche se il giro è fermato mentre il passo scrive: la Sessione riceve il .git di Cortex.
+    // Even if the run is stopped while the step writes: the Session gets Cortex's .git.
     git(
         &e.root,
         &["worktree", "remove", "--force", wt.to_str().unwrap()],
@@ -1099,7 +1099,7 @@ fn un_passo_che_tocca_git_del_worktree_ferma_il_giro_e_si_rimette() {
     e.exec.release("x");
     e.wait_status(&run, RunStatus::Stopped);
 
-    // Un repo annidato (anche `.GIT`) nel worktree: tolto, il passo fallisce.
+    // A nested repo (`.GIT` too) in the worktree: removed, the step fails.
     git(
         &e.root,
         &["worktree", "remove", "--force", wt.to_str().unwrap()],
@@ -1126,7 +1126,7 @@ fn un_passo_che_tocca_git_del_worktree_ferma_il_giro_e_si_rimette() {
     assert!(wt.join(".git").is_file());
     e.wait_status(&run, RunStatus::Failed);
 
-    // Un link nel repo che porta fuori: niente giro con passi che scrivono, Sessione chiusa.
+    // A link in the repo leading outside: no run with writing steps, Session closed.
     git(
         &e.root,
         &["worktree", "remove", "--force", wt.to_str().unwrap()],
@@ -1148,10 +1148,10 @@ fn un_passo_che_tocca_git_del_worktree_ferma_il_giro_e_si_rimette() {
     );
 }
 
-/* ---------- Sfide, fallimenti, budget, Ferma ---------- */
+/* ---------- Challenges, failures, budget, Stop ---------- */
 
 #[test]
-fn sfida_fa_correggere_una_volta() {
+fn challenge_makes_one_correction() {
     let e = env_with(
         pipeline(
             "sfida",
@@ -1193,15 +1193,15 @@ fn sfida_fa_correggere_una_volta() {
                 .contains("la chiave KV è condivisa")
     );
     assert_eq!(v.record.nodes["eng"].attempts, 2);
-    let sfida = v
+    let challenge = v
         .notary
         .iter()
-        .find(|n| n.kind == NotaryKind::Sfida)
+        .find(|n| n.kind == NotaryKind::Challenge)
         .unwrap();
     assert!(
-        sfida.text.contains("challenges a1") || sfida.text.contains("a2 challenges a1"),
+        challenge.text.contains("challenges a1") || challenge.text.contains("a2 challenges a1"),
         "{}",
-        sfida.text
+        challenge.text
     );
     assert!(v
         .notary
@@ -1211,7 +1211,7 @@ fn sfida_fa_correggere_una_volta() {
 }
 
 #[test]
-fn passo_fallito_ferma_il_giro_e_budget_di_turni() {
+fn failed_step_stops_the_run_and_turn_budget() {
     let e = env_with(
         pipeline(
             "ko",
@@ -1263,7 +1263,7 @@ fn passo_fallito_ferma_il_giro_e_budget_di_turni() {
 }
 
 #[test]
-fn ferma_un_giro_e_un_giro_alla_volta() {
+fn stop_a_run_and_one_run_at_a_time() {
     let e = env_with(
         pipeline(
             "ferma",
@@ -1281,7 +1281,7 @@ fn ferma_un_giro_e_un_giro_alla_volta() {
             .is_err(),
         "un giro alla volta"
     );
-    // «Ferma» da «In esecuzione ora».
+    // «Stop» from «Running now».
     let item = e
         .hub
         .running
@@ -1304,7 +1304,7 @@ fn ferma_un_giro_e_un_giro_alla_volta() {
     assert!(e.hub.running.list().is_empty());
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(e.exec.calls().len(), 1, "b non parte dopo Ferma");
-    // Al riavvio un giro rimasto «running» su disco diventa «interrupted».
+    // At restart a run left «running» on disk becomes «interrupted».
     let pdir = e.root.join(".cortex/pipelines/ferma");
     let file = pdir.join("runs").join(&run).join("run.json");
     let mut rec: serde_json::Value =
@@ -1316,7 +1316,7 @@ fn ferma_un_giro_e_un_giro_alla_volta() {
 }
 
 #[test]
-fn salva_valida_e_controlla_l_impronta() {
+fn save_validates_and_checks_the_fingerprint() {
     let e = env_with(pipeline("salva", vec![step("a", "a1")], vec![]), None);
     let view = e.service.load(&e.root, PID, "salva").unwrap();
     let mut p = view.pipeline.unwrap();
@@ -1328,7 +1328,7 @@ fn salva_valida_e_controlla_l_impronta() {
     let SaveOutcome::Saved { hash } = out else {
         panic!("{out:?}")
     };
-    // Con l'impronta vecchia: conflitto, niente scritto.
+    // With the old fingerprint: conflict, nothing written.
     p.name = "Ancora".into();
     let out = e
         .service
@@ -1344,7 +1344,7 @@ fn salva_valida_e_controlla_l_impronta() {
             .name,
         "Rinominata"
     );
-    // Non valida: niente scritto.
+    // Invalid: nothing written.
     p.nodes
         .push(serde_json::from_value(step("b", "inesistente")).unwrap());
     let out = e
@@ -1357,7 +1357,7 @@ fn salva_valida_e_controlla_l_impronta() {
     assert_eq!(list[0].name, "Rinominata");
 }
 
-/* ---------- Criterio 4: «Fonderia» con il Claude finto fino al primo HITL ---------- */
+/* ---------- Criterion 4: «Fonderia» with the fake Claude up to the first HITL ---------- */
 
 fn fonderia_env() -> (Env, PathBuf) {
     let e = env_with(pipeline("vuota", vec![step("a", "a1")], vec![]), None);
@@ -1394,7 +1394,7 @@ fn real_engine(e: &Env, log: &Path) -> Arc<Engine> {
     engine
 }
 
-/// Le chiamate del Claude finto: (argv, cwd).
+/// The fake Claude's calls: (argv, cwd).
 fn fake_calls(log: &Path) -> Vec<(Vec<String>, String)> {
     let text = std::fs::read_to_string(log).unwrap_or_default();
     text.split("--fine--\n")
@@ -1418,7 +1418,7 @@ fn arg_after(args: &[String], flag: &str) -> String {
 }
 
 #[test]
-fn fonderia_col_claude_finto_fino_al_primo_cancello_hitl() {
+fn fonderia_with_fake_claude_up_to_the_first_hitl_gate() {
     let (e, log) = fonderia_env();
     let engine = real_engine(&e, &log);
     let v = engine
@@ -1485,10 +1485,10 @@ fn fonderia_col_claude_finto_fino_al_primo_cancello_hitl() {
         "Consegna di plan: fatto."
     );
     assert!(v.check.ok);
-    assert_eq!(v.notary.last().unwrap().kind, NotaryKind::Dove);
+    assert_eq!(v.notary.last().unwrap().kind, NotaryKind::Where);
 
-    // Oltre il primo cancello: eng scrive (acceptEdits, Edit e Write), poi ia e sec in parallelo;
-    // g-sec aspetta te, g-ux è fermo sulla domanda q2.
+    // Past the first gate: eng writes (acceptEdits, Edit and Write), then ia and sec in parallel;
+    // g-sec waits for you, g-ux is held on question q2.
     engine.decide(&run, "g-valida", true, None).unwrap();
     let t0 = Instant::now();
     let v = loop {
@@ -1541,7 +1541,7 @@ fn fonderia_col_claude_finto_fino_al_primo_cancello_hitl() {
     assert!(v
         .notary
         .iter()
-        .any(|n| n.kind == NotaryKind::Sfida && n.outcome.as_deref() == Some("no objections")));
+        .any(|n| n.kind == NotaryKind::Challenge && n.outcome.as_deref() == Some("no objections")));
     assert!(
         calls
             .iter()
@@ -1562,7 +1562,7 @@ fn fonderia_col_claude_finto_fino_al_primo_cancello_hitl() {
     );
 }
 
-/* ---------- Criterio 5: «Leggi con l'AI» con l'agente finto ---------- */
+/* ---------- Criterion 5: «Read with AI» with the fake agent ---------- */
 
 fn proposal_text(extra_node_id: &str) -> String {
     json!({
@@ -1592,7 +1592,7 @@ fn proposal_text(extra_node_id: &str) -> String {
 }
 
 #[test]
-fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
+fn read_with_ai_valid_proposal_existing_ids_unchanged_and_weaknesses() {
     let (e, log) = fonderia_env();
     let exec: Arc<dyn Executor> = Arc::new(CortexExecutor::new(
         Some(fake_claude()),
@@ -1610,7 +1610,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
             ),
         ],
     ));
-    // L'AI propone `g-deploy` (id esistente, nella Fonderia è un COMMAND) per un passo di AIFinOps.
+    // The AI proposes `g-deploy` (existing id, a COMMAND in the Fonderia) for an AIFinOps step.
     std::fs::write(
         e.root.parent().unwrap().join("proposta.json"),
         format!("Ecco:\n```json\n{}\n```\n", proposal_text("g-deploy")),
@@ -1642,11 +1642,11 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
     let prop = infer::build(&r.text, read, inv, &existing, Some(vec![]));
     assert!(prop.valid, "{:?}", prop.issues);
     let p = prop.pipeline.clone().unwrap();
-    // Stesso nome della Fonderia: è un aggiornamento e tiene l'id della pipeline.
+    // Same name as the Fonderia: it is an update and keeps the pipeline's id.
     assert_eq!(prop.updates.as_deref(), Some("fonderia-cloudflare"));
     assert_eq!(p.id, "fonderia-cloudflare");
-    // Gli id dei nodi esistenti restano: AIPlanner è ancora `plan`, il Validatore `g-valida`,
-    // AIFinOps `fin`, AICyberSec `sec`; `g-deploy` non passa a un nodo con un altro significato.
+    // The ids of existing nodes stay: AIPlanner is still `plan`, the validator `g-valida`,
+    // AIFinOps `fin`, AICyberSec `sec`; `g-deploy` does not move to a node with another meaning.
     let ids: Vec<&str> = p.nodes.iter().map(|n| n.id()).collect();
     assert_eq!(ids, ["plan", "g-valida", "fin", "sec"]);
     assert!(p
@@ -1655,7 +1655,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
         .any(|x| x.from == "plan" && x.to == "g-valida"));
     assert!(p.edges.iter().any(|x| x.from == "sec" && x.to == "plan"));
     assert_eq!(prop.questions[0].blocks, "fin");
-    // L'id dell'agente come lo scrive la cartella.
+    // The agent's id as the folder writes it.
     assert!(
         matches!(&p.nodes[0], model::Node::Step { actor: model::Actor::Agent { agent_id }, .. } if agent_id == "AIPlanner")
     );
@@ -1673,7 +1673,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
         prop.weaknesses
     );
     assert_eq!(prop.note, "Ho tenuto la Fonderia.");
-    // Una proposta è solo una proposta: nessun file toccato.
+    // A proposal is only a proposal: no file touched.
     assert_eq!(
         std::fs::read(
             e.root
@@ -1682,7 +1682,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
         .unwrap(),
         before
     );
-    // Il turno era in sola lettura, nella cartella del progetto.
+    // The turn was read only, in the project folder.
     let calls = fake_calls(&log);
     assert_eq!(calls.len(), 1);
     assert_eq!(arg_after(&calls[0].0, "--tools"), "Read,Glob,Grep");
@@ -1691,7 +1691,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
         std::fs::canonicalize(&e.root).unwrap()
     );
 
-    // Accetta = salva (validata) con l'impronta del file: la proposta aggiorna la Fonderia.
+    // Accept = save (validated) with the file's fingerprint: the proposal updates the Fonderia.
     let view = e.service.load(&e.root, PID, "fonderia-cloudflare").unwrap();
     let out = e
         .service
@@ -1704,7 +1704,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
         )
         .unwrap();
     assert!(matches!(out, SaveOutcome::Saved { .. }), "{out:?}");
-    // spec.md e questions.md c'erano già: non si toccano.
+    // spec.md and questions.md were already there: they are not touched.
     assert!(
         std::fs::read_to_string(e.root.join(".cortex/pipelines/fonderia-cloudflare/spec.md"))
             .unwrap()
@@ -1713,7 +1713,7 @@ fn leggi_con_l_ai_proposta_valida_id_esistenti_invariati_e_debolezze() {
 }
 
 #[test]
-fn leggi_con_l_ai_proposta_non_valida_e_risposta_senza_json() {
+fn read_with_ai_invalid_proposal_and_answer_without_json() {
     let (e, _log) = fonderia_env();
     let existing = vec![];
     let map = cortex_tauri_lib::agentic::scan::scan(&e.root, PID, &Default::default()).unwrap();
@@ -1745,7 +1745,7 @@ fn leggi_con_l_ai_proposta_non_valida_e_risposta_senza_json() {
     let none = infer::build("Non so proprio.", read, inv, &existing, None);
     assert!(!none.valid && none.pipeline.is_none());
     assert!(none.issues[0].message.contains("JSON"));
-    // Salvare una proposta non valida non scrive niente.
+    // Saving an invalid proposal writes nothing.
     let p: Pipeline = serde_json::from_value(bad["pipeline"].clone()).unwrap();
     assert!(matches!(
         e.service.save(&e.root, &p, None, None, None).unwrap(),
@@ -1754,7 +1754,7 @@ fn leggi_con_l_ai_proposta_non_valida_e_risposta_senza_json() {
     assert!(!e.root.join(".cortex/pipelines/nuova").exists());
 }
 
-/* ---------- Sicurezza: comandi dopo passi che scrivono, avvio di ciò che si è visto ---------- */
+/* ---------- Safety: commands after writing steps, starting what was seen ---------- */
 
 fn edit_then_command() -> Env {
     let e = env_with(
@@ -1781,12 +1781,12 @@ fn edit_then_command() -> Env {
 }
 
 #[test]
-fn command_dopo_un_passo_edit_aspetta_il_tuo_si() {
+fn command_after_an_edit_step_waits_for_your_yes() {
     let e = edit_then_command();
     let marker = e.root.parent().unwrap().join("eseguito");
     let run = e.start("edcmd").record.id;
     let v = e.wait_state(&run, "g", NodeState::Gate);
-    // L'agente (con Edit/Write nel worktree) ha riscritto lo script: non parte da solo.
+    // The agent (with Edit/Write in the worktree) rewrote the script: it does not start on its own.
     let wt = e.host.worktree.lock().unwrap().clone().unwrap();
     std::fs::write(wt.join("prova.sh"), format!("touch {}\n", marker.display())).unwrap();
     assert!(v.record.nodes["g"]
@@ -1802,7 +1802,7 @@ fn command_dopo_un_passo_edit_aspetta_il_tuo_si() {
     assert!(att.urgent && att.detail.contains("sh prova.sh"));
     std::thread::sleep(Duration::from_millis(150));
     assert!(!marker.exists(), "il comando non è partito senza il sì");
-    // Respingi: il comando non gira mai.
+    // Reject: the command never runs.
     let v = e.engine.decide(&run, "g", false, None).unwrap();
     assert_eq!(v.record.status, RunStatus::Failed);
     std::thread::sleep(Duration::from_millis(150));
@@ -1816,7 +1816,7 @@ fn command_dopo_un_passo_edit_aspetta_il_tuo_si() {
 }
 
 #[test]
-fn command_dopo_un_passo_edit_approvato_gira_e_decide_lui() {
+fn command_after_an_approved_edit_step_runs_and_decides() {
     let e = edit_then_command();
     let run = e.start("edcmd").record.id;
     e.wait_state(&run, "g", NodeState::Gate);
@@ -1837,7 +1837,7 @@ fn command_dopo_un_passo_edit_approvato_gira_e_decide_lui() {
         .notary
         .iter()
         .rev()
-        .find(|n| n.kind == NotaryKind::Cancello)
+        .find(|n| n.kind == NotaryKind::Gate)
         .unwrap();
     assert_eq!(c.outcome.as_deref(), Some("exits 0"));
     let log = e
@@ -1846,16 +1846,16 @@ fn command_dopo_un_passo_edit_approvato_gira_e_decide_lui() {
         .join(&run)
         .join("g.log");
     assert_eq!(std::fs::read_to_string(log).unwrap(), "innocuo\n");
-    // Un secondo sì sullo stesso cancello non serve più: non aspetta.
+    // A second yes on the same gate is no longer needed: it does not wait.
     assert!(e.engine.decide(&run, "g", true, None).is_err());
 }
 
 #[test]
-fn avvio_solo_della_pipeline_che_hai_visto() {
+fn start_only_the_pipeline_you_saw() {
     let e = env_with(pipeline("vista", vec![step("a", "a1")], vec![]), None);
     let view = e.service.load(&e.root, PID, "vista").unwrap();
     let seen = view.hash.clone().unwrap();
-    // Cambia sotto (per esempio un comando aggiunto da fuori): l'avvio con l'impronta vecchia si rifiuta.
+    // It changes underneath (e.g. a command added from outside): starting with the old fingerprint is refused.
     let file = e.root.join(".cortex/pipelines/vista/pipeline.json");
     let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     v["goal"] = json!("cambiato da fuori");
@@ -1878,8 +1878,8 @@ fn avvio_solo_della_pipeline_che_hai_visto() {
 }
 
 #[test]
-fn command_con_un_passo_edit_su_un_altro_ramo_aspetta_e_non_mentre_scrive() {
-    // Il passo che scrive non viene «prima» del comando, ma il worktree è uno solo.
+fn command_with_an_edit_step_on_another_branch_waits_and_not_while_it_writes() {
+    // The writing step does not come «before» the command, but there is only one worktree.
     let e = env_with(
         pipeline(
             "rami",
@@ -1903,7 +1903,7 @@ fn command_con_un_passo_edit_su_un_altro_ramo_aspetta_e_non_mentre_scrive() {
     let run = e.start("rami").record.id;
     e.wait_state(&run, "g", NodeState::Gate);
     assert_eq!(e.state(&run, "x"), NodeState::Running);
-    // Mentre x scrive, il sì si rifiuta e l'Attenzione resta.
+    // While x writes, the yes is refused and the Attention stays.
     let err = e.engine.decide(&run, "g", true, None).unwrap_err();
     assert_eq!(err.kind(), "conflict");
     assert!(e
@@ -1913,7 +1913,7 @@ fn command_con_un_passo_edit_su_un_altro_ramo_aspetta_e_non_mentre_scrive() {
         .is_some());
     e.exec.release("x");
     e.wait_state(&run, "x", NodeState::Done);
-    // x ha finito dopo la richiesta: i file non sono quelli che c'erano, il primo sì non vale.
+    // x finished after the request: the files are not the ones that were there, the first yes does not hold.
     let err = e.engine.decide(&run, "g", true, None).unwrap_err();
     assert_eq!(err.kind(), "conflict");
     assert!(
@@ -1927,13 +1927,13 @@ fn command_con_un_passo_edit_su_un_altro_ramo_aspetta_e_non_mentre_scrive() {
         .attentions
         .open_for(SourceType::Pipeline, &format!("{run}:g"))
         .is_some());
-    // Il secondo vale per i file di adesso.
+    // The second holds for the files as they are now.
     e.engine.decide(&run, "g", true, None).unwrap();
     e.wait_status(&run, RunStatus::Done);
 }
 
 #[test]
-fn timeout_dei_cancelli_al_massimo_sette_giorni() {
+fn gate_timeouts_at_most_seven_days() {
     let lungo = model::MAX_GATE_TIMEOUT_SECS + 1;
     let p = parse(pipeline(
         "lunga",
@@ -1965,47 +1965,47 @@ fn timeout_dei_cancelli_al_massimo_sette_giorni() {
 
 #[cfg(unix)]
 #[test]
-fn link_simbolici_nella_pipeline_non_si_seguono() {
+fn symlinks_in_the_pipeline_are_not_followed() {
     let e = env_with(pipeline("linkata", vec![step("a", "a1")], vec![]), None);
-    let fuori = e.root.parent().unwrap().join("fuori");
-    std::fs::create_dir_all(&fuori).unwrap();
-    // `runs/` che porta fuori dal progetto: niente giro, niente scritto fuori.
+    let outside = e.root.parent().unwrap().join("fuori");
+    std::fs::create_dir_all(&outside).unwrap();
+    // `runs/` leading outside the project: no run, nothing written outside.
     let pdir = e.root.join(".cortex/pipelines/linkata");
-    std::os::unix::fs::symlink(&fuori, pdir.join("runs")).unwrap();
+    std::os::unix::fs::symlink(&outside, pdir.join("runs")).unwrap();
     let err = e.start_err("linkata");
     assert_eq!(err.kind(), "conflict");
     assert!(err.message().contains("symbolic link"), "{}", err.message());
     assert!(
-        std::fs::read_dir(&fuori).unwrap().next().is_none(),
+        std::fs::read_dir(&outside).unwrap().next().is_none(),
         "niente scritto fuori"
     );
     assert!(e.service.load(&e.root, PID, "linkata").is_err());
     assert!(e.service.list(&e.root, PID).is_empty());
     std::fs::remove_file(pdir.join("runs")).unwrap();
-    // spec.md che è un link a un file di fuori: non entra nel prompt.
-    std::fs::write(fuori.join("segreto.md"), "SEGRETO").unwrap();
+    // spec.md being a link to a file outside: it does not get into the prompt.
+    std::fs::write(outside.join("segreto.md"), "SEGRETO").unwrap();
     std::fs::remove_file(pdir.join("spec.md")).unwrap();
-    std::os::unix::fs::symlink(fuori.join("segreto.md"), pdir.join("spec.md")).unwrap();
+    std::os::unix::fs::symlink(outside.join("segreto.md"), pdir.join("spec.md")).unwrap();
     assert_eq!(e.start_err("linkata").kind(), "conflict");
     assert!(e.exec.calls().is_empty());
-    // L'intera cartella della pipeline che è un link: sparisce dall'elenco, non si salva lì.
+    // The whole pipeline folder being a link: it disappears from the list, nothing is saved there.
     std::fs::remove_dir_all(&pdir).unwrap();
-    std::fs::create_dir_all(fuori.join("p")).unwrap();
+    std::fs::create_dir_all(outside.join("p")).unwrap();
     std::fs::write(
-        fuori.join("p/pipeline.json"),
+        outside.join("p/pipeline.json"),
         serde_json::to_vec(&pipeline("linkata", vec![step("a", "a1")], vec![])).unwrap(),
     )
     .unwrap();
-    std::os::unix::fs::symlink(fuori.join("p"), &pdir).unwrap();
+    std::os::unix::fs::symlink(outside.join("p"), &pdir).unwrap();
     assert!(e.service.list(&e.root, PID).is_empty());
     let p = parse(pipeline("linkata", vec![step("a", "a1")], vec![]));
     assert!(e.service.save(&e.root, &p, None, Some("x"), None).is_err());
-    assert!(!fuori.join("p/spec.md").exists());
+    assert!(!outside.join("p/spec.md").exists());
 }
 
 #[test]
-fn mentre_un_comando_approvato_gira_nessun_passo_scrive() {
-    // a → g (COMMAND lento) ; a → y (lettura) → x (scrive): x diventa pronto mentre il comando gira.
+fn while_an_approved_command_runs_no_step_writes() {
+    // a → g (slow COMMAND) ; a → y (read) → x (writes): x becomes ready while the command runs.
     let e = env_with(
         pipeline(
             "attesa",
@@ -2030,7 +2030,7 @@ fn mentre_un_comando_approvato_gira_nessun_passo_scrive() {
     let run = e.start("attesa").record.id;
     e.wait_state(&run, "g", NodeState::Gate);
     e.wait_state(&run, "y", NodeState::Running);
-    // y legge soltanto: il sì passa e il comando parte.
+    // y only reads: the yes passes and the command starts.
     e.engine.decide(&run, "g", true, None).unwrap();
     assert_eq!(e.state(&run, "g"), NodeState::Running);
     e.exec.release("y");
@@ -2048,9 +2048,9 @@ fn mentre_un_comando_approvato_gira_nessun_passo_scrive() {
 }
 
 #[test]
-fn command_dopo_un_passo_di_bot_aspetta_il_tuo_si() {
-    // Un bot lavora coi permessi suoi (anche sui file del progetto): il comando non parte da solo,
-    // e un sì dato prima che il bot finisca non vale.
+fn command_after_a_bot_step_waits_for_your_yes() {
+    // A bot works with its own permissions (on the project's files too): the command does not start on
+    // its own, and a yes given before the bot finishes does not hold.
     let e = env_with(
         pipeline(
             "bot",

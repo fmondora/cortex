@@ -1,6 +1,6 @@
-// Stato dell'interfaccia (Zustand): ciò che arriva all'avvio, la selezione, la barra 2, il tema.
-// Le impostazioni si salvano in `tauri-settings.json` solo se la cartella è scrivibile; altrimenti
-// restano in memoria per la sessione e la UI lo dice una volta.
+// UI state (Zustand): what arrives at startup, the selection, sidebar 2, the theme.
+// Settings are saved in `tauri-settings.json` only if the folder is writable; otherwise they stay in
+// memory for the session and the UI says so once.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
@@ -15,12 +15,12 @@ export type AppState = {
   settings: AppSettings
   selection: Selection
   prefersDark: boolean
-  /** Vero dopo la prima modifica in sola lettura: il banner lo dice. */
+  /** True after the first change while read-only: the banner says so. */
   sessionOnly: boolean
-  /** Ultimo errore di salvataggio (non in sola lettura). */
+  /** Last save error (not read-only). */
   saveError: string | null
   settingsOpen: boolean
-  /** Ultimo errore di un'azione sui progetti. */
+  /** Last error of an action on projects. */
   projectError: string | null
 
   init(boot: BootInfo, api: IpcClient): void
@@ -30,18 +30,18 @@ export type AppState = {
   updateSettings(patch: AppSettingsPatch): void
   setPrefersDark(dark: boolean): void
   setSettingsOpen(open: boolean): void
-  /** Rilegge `projects.json` (dopo una modifica o se è cambiato su disco). */
+  /** Rereads `projects.json` (after a change or if it changed on disk). */
   refreshProjects(): Promise<void>
-  /** Sceglie una cartella e la aggiunge; restituisce il progetto nuovo. */
+  /** Picks a folder and adds it; returns the new project. */
   addProject(): Promise<Project | null>
   removeProject(id: string): Promise<void>
   renameProject(id: string, name: string): Promise<void>
   setProjectTheme(id: string, themeId: string | null): Promise<void>
-  /** La cartella è passata in sola lettura durante la sessione (es. app Swift aperta). */
+  /** The folder became read-only during the session (e.g. Swift app open). */
   setDataDir(info: DataDirInfo): void
-  /** Temi rielencati (dopo un import): sostituisce `boot.themes`. */
+  /** Themes listed again (after an import): replaces `boot.themes`. */
   setThemes(themes: ThemeMeta[]): void
-  /** Impostazioni già salvate da Rust (es. dalle Impostazioni › Chat): solo la copia locale. */
+  /** Settings already saved by Rust (e.g. from Settings › Chat): only the local copy. */
   applySettings(settings: AppSettings): void
 }
 
@@ -56,14 +56,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   chatAutoArchiveDays: 4,
 }
 
-/** Il primo progetto, altrimenti niente. */
+/** The first project, otherwise nothing. */
 export const fallbackSelection = (projects: Project[]): Selection => (projects[0] ? { kind: 'project', id: projects[0].id } : { kind: 'none' })
 
 /**
- * Dove riaprire (T11): l'ultimo posto di `tauri-state.json` (progetto, bot, Tutti i bot, Attenzioni,
- * In corso) se regge, altrimenti il primo progetto, altrimenti niente. Senza stato (versione
- * precedente) vale `lastLocation` delle impostazioni, che da T11 si legge soltanto. Un bot si
- * verifica quando arriva l'elenco dei bot (`resume.ts`).
+ * Where to reopen (T11): the last place in `tauri-state.json` (project, bot, All bots, Attention,
+ * Running) if it holds, otherwise the first project, otherwise nothing. Without state (previous
+ * version) the settings' `lastLocation` applies, which since T11 is only read. A bot is checked when
+ * the bot list arrives (`resume.ts`).
  */
 export function initialSelection(projects: Project[], settings: AppSettings, state?: AppStateFile | null): Selection {
   const fallback = fallbackSelection(projects)
@@ -83,7 +83,7 @@ export function initialSelection(projects: Project[], settings: AppSettings, sta
   }
 }
 
-/** Chi deve sapere dell'avvio (T11: la ripresa dello stato), subito dopo `init`, prima del disegno. */
+/** Who must know about startup (T11: state restore), right after `init`, before the paint. */
 type BootListener = (boot: BootInfo, api: IpcClient) => void
 const bootListeners = new Set<BootListener>()
 export function onBoot(f: BootListener): () => void {
@@ -115,7 +115,7 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 
   select(sel) {
-    // T11: il posto lo salva `resume.ts` in `tauri-state.json`; `lastLocation` non si aggiorna più.
+    // T11: the place is saved by `resume.ts` in `tauri-state.json`; `lastLocation` is no longer updated.
     set({ selection: sel })
   },
 
@@ -228,7 +228,7 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 }))
 
-/** Il progetto selezionato, se c'è. */
+/** The selected project, if any. */
 export function useSelectedProject(): Project | null {
   return useApp((s) => (s.selection.kind === 'project' ? (s.boot?.projects.projects.find((p) => p.id === (s.selection as { id: string }).id) ?? null) : null))
 }

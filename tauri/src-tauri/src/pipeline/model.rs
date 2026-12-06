@@ -1,11 +1,11 @@
-//! Il formato di una pipeline (piano §5.5, spec T7): `.cortex/pipelines/<id>/pipeline.json` nel
-//! progetto, accanto a `spec.md` (specifica viva) e `questions.md` (domande bloccanti con default).
-//! Una pipeline è un **grafo di passi di agenti**, non una CI: frecce di consegna (`handoff`: chi
-//! legge l'uscita di chi) e di sfida (`challenge`: chi mette in discussione chi), cancelli con un
-//! proprietario e uno schema (HITL, HOTL, COMMAND).
+//! A pipeline's format (plan §5.5, T7 spec): `.cortex/pipelines/<id>/pipeline.json` in the project,
+//! next to `spec.md` (living specification) and `questions.md` (blocking questions with defaults).
+//! A pipeline is a **graph of agent steps**, not a CI: handoff arrows (`handoff`: who reads whose
+//! output) and challenge arrows (`challenge`: who questions whom), gates with an owner and a schema
+//! (HITL, HOTL, COMMAND).
 //!
-//! Qui: tipi, validazione (niente cicli di consegna, cancelli con proprietario, riferimenti
-//! esistenti), ordine di consegna e lettura/scrittura di `questions.md`.
+//! Here: types, validation (no handoff cycles, gates with an owner, existing references), handoff
+//! order and reading/writing `questions.md`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -15,17 +15,17 @@ pub const PIPELINE_FILE: &str = "pipeline.json";
 pub const SPEC_FILE: &str = "spec.md";
 pub const QUESTIONS_FILE: &str = "questions.md";
 pub const PIPELINE_VERSION: i64 = 1;
-/// HOTL senza `timeout`: passa dopo 30 minuti se nessuno interviene.
+/// HOTL without `timeout`: passes after 30 minutes if nobody steps in.
 pub const DEFAULT_HOTL_SECS: u64 = 30 * 60;
-/// Timeout più lungo accettato per un cancello: 7 giorni.
+/// Longest timeout accepted for a gate: 7 days.
 pub const MAX_GATE_TIMEOUT_SECS: u64 = 7 * 24 * 60 * 60;
-/// COMMAND senza `timeout`: fermato dopo 10 minuti (e il cancello è respinto).
+/// COMMAND without `timeout`: stopped after 10 minutes (and the gate is rejected).
 pub const DEFAULT_COMMAND_SECS: u64 = 10 * 60;
-/// Budget predefinito: turni di agente per giro = passi × questo (le correzioni dopo una sfida contano).
+/// Default budget: agent turns per run = steps × this (corrections after a challenge count).
 pub const DEFAULT_STEP_FACTOR: u32 = 3;
 pub const DEFAULT_MAX_MINUTES: u32 = 120;
 
-/// Chi esegue un passo: un agente della cartella, un bot di Cortex, un sotto-agente di un agente.
+/// Who carries out a step: an agent of the folder, a Cortex bot, a sub-agent of an agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -39,7 +39,7 @@ pub enum Actor {
 }
 
 impl Actor {
-    /// Come si legge nella linea del tempo: «agente planner», «bot <id>».
+    /// As it reads in the timeline: «agent planner», «bot <id>».
     pub fn label(&self) -> String {
         match self {
             Actor::Agent { agent_id } => format!("agent {agent_id}"),
@@ -58,13 +58,13 @@ impl Actor {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum GateSchema {
-    /// Decide una persona: senza il suo sì non si passa.
+    /// A person decides: without their yes it does not pass.
     #[serde(rename = "HITL")]
     Hitl,
-    /// Una persona guarda e può intervenire; se nessuno interviene entro il timeout, passa.
+    /// A person watches and may step in; if nobody does within the timeout, it passes.
     #[serde(rename = "HOTL")]
     Hotl,
-    /// Decide un comando: passa se esce 0.
+    /// A command decides: it passes if it exits 0.
     #[serde(rename = "COMMAND")]
     Command,
 }
@@ -79,8 +79,8 @@ impl GateSchema {
     }
 }
 
-/// `IN`: il cancello sta **nel** giro (chi viene dopo aspetta). `ON`: lo guarda **da sopra** (chi
-/// viene dopo parte subito; un no ferma comunque il giro).
+/// `IN`: the gate is **in** the run (whoever comes after waits). `ON`: it watches **from above**
+/// (whoever comes after starts at once; a no stops the run anyway).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Control {
     #[default]
@@ -104,13 +104,13 @@ pub enum Owner {
 impl Owner {
     pub fn label(&self) -> String {
         match self {
-            Owner::User => "tu".into(),
+            Owner::User => "you".into(),
             Owner::Agent { agent_id } => agent_id.clone(),
         }
     }
 }
 
-/// Che cosa può fare un passo: leggere (predefinito) o anche modificare file (solo in un worktree).
+/// What a step may do: read (default) or also edit files (only in a worktree).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Access {
@@ -125,7 +125,7 @@ impl Access {
     }
 }
 
-/// Un controllo dichiarato su un passo (`IN` prima di partire, `ON` sull'uscita): entra nel prompt.
+/// A check declared on a step (`IN` before starting, `ON` on the output): it goes into the prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Check {
@@ -154,8 +154,8 @@ pub enum Node {
         id: String,
         #[serde(default)]
         label: String,
-        /// Facoltativo nel file solo per poter dire «manca il proprietario» invece di un errore
-        /// di formato: la validazione lo esige.
+        /// Optional in the file only to be able to say «owner missing» instead of a format error: the
+        /// validation requires it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owner: Option<Owner>,
         schema: GateSchema,
@@ -165,14 +165,14 @@ pub enum Node {
         rule: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         command: Option<String>,
-        /// Secondi: HOTL = quanto aspettare prima di passare; COMMAND = durata massima del comando.
+        /// Seconds: HOTL = how long to wait before passing; COMMAND = the command's maximum duration.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timeout: Option<u64>,
     },
 }
 
 impl Node {
-    /// Un passo che può cambiare file: `edit`, oppure affidato a un bot.
+    /// A step that may change files: `edit`, or entrusted to a bot.
     pub fn may_write(&self) -> bool {
         matches!(
             self,
@@ -202,7 +202,7 @@ impl Node {
         matches!(self, Node::Gate { .. })
     }
 
-    /// Il nome da mostrare: l'agente (o il bot) per un passo, l'etichetta per un cancello.
+    /// The name to show: the agent (or the bot) for a step, the label for a gate.
     pub fn name(&self) -> String {
         match self {
             Node::Step { actor, .. } => match actor {
@@ -238,14 +238,14 @@ pub struct Edge {
     pub label: Option<String>,
 }
 
-/// Budget di un giro (piano §8: costi e durata dei giri reali).
+/// A run's budget (plan §8: costs and duration of the real runs).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Budget {
-    /// Turni di agente al massimo (passi + correzioni dopo le sfide). Predefinito: passi × 3.
+    /// Maximum agent turns (steps + corrections after challenges). Default: steps × 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_steps: Option<u32>,
-    /// Durata massima del giro in minuti (attese ai cancelli comprese). Predefinito: 120.
+    /// Maximum run duration in minutes (waits at the gates included). Default: 120.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_minutes: Option<u32>,
 }
@@ -265,7 +265,7 @@ pub struct Pipeline {
     pub name: String,
     #[serde(default)]
     pub goal: String,
-    /// Come parte, a parole («a mano», «un bot che la propone»): le pipeline non hanno orari in v1.
+    /// How it starts, in words («by hand», «a bot that proposes it»): pipelines have no schedules in v1.
     #[serde(default)]
     pub trigger: String,
     pub nodes: Vec<Node>,
@@ -299,7 +299,7 @@ impl Pipeline {
             .count()
     }
 
-    /// Chi consegna a `id`.
+    /// Who hands off to `id`.
     pub fn preds(&self, id: &str) -> Vec<&str> {
         self.edges
             .iter()
@@ -318,9 +318,9 @@ impl Pipeline {
         self.budget.max_minutes.unwrap_or(DEFAULT_MAX_MINUTES)
     }
 
-    /// Qualche passo modifica file: il giro ha bisogno di un worktree.
-    /// Qualche passo può cambiare file: un passo `edit`, o un bot (lavora con i permessi suoi, che
-    /// possono includere i file del progetto). Allora ogni COMMAND aspetta il tuo sì.
+    /// Some step edits files: the run needs a worktree.
+    /// Some step may change files: an `edit` step, or a bot (it works with its own permissions, which
+    /// may include the project's files). Then every COMMAND waits for your yes.
     pub fn may_write(&self) -> bool {
         self.nodes.iter().any(Node::may_write)
     }
@@ -337,7 +337,7 @@ impl Pipeline {
         })
     }
 
-    /// I comandi dei cancelli COMMAND (da mostrare prima di avviare o accettare).
+    /// The commands of the COMMAND gates (to show before starting or accepting).
     pub fn commands(&self) -> Vec<(String, String)> {
         self.nodes
             .iter()
@@ -359,7 +359,7 @@ impl Pipeline {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Issue {
-    /// Il nodo (o `null` per la pipeline intera).
+    /// The node (or `null` for the whole pipeline).
     pub node: Option<String>,
     pub message: String,
 }
@@ -371,7 +371,7 @@ fn issue(node: Option<&str>, message: String) -> Issue {
     }
 }
 
-/// Un id di pipeline: lettere minuscole, cifre e trattini (è anche il nome della cartella).
+/// A pipeline id: lower-case letters, digits and dashes (it is also the folder's name).
 pub fn valid_pipeline_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
@@ -381,7 +381,7 @@ pub fn valid_pipeline_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// Un id di nodo: lettere, cifre, `-` e `_` (finisce nei nomi dei file del giro).
+/// A node id: letters, digits, `-` and `_` (it ends up in the run's file names).
 pub fn valid_node_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
@@ -390,7 +390,7 @@ pub fn valid_node_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Un id di pipeline da un nome: «Fonderia: Cloudflare» → `fonderia-cloudflare`.
+/// A pipeline id from a name: «Fonderia: Cloudflare» → `fonderia-cloudflare`.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in name.to_lowercase().chars() {
@@ -417,15 +417,15 @@ pub fn slug(name: &str) -> String {
     }
 }
 
-/// Che cosa c'è nella cartella (dalla mappa di T6) e quali bot esistono: se presenti, un passo che
-/// cita un agente o un bot che non c'è è un errore.
+/// What is in the folder (from the T6 map) and which bots exist: if present, a step mentioning an
+/// agent or a bot that is not there is an error.
 #[derive(Debug, Clone, Default)]
 pub struct Known {
     pub agents: Option<Vec<String>>,
     pub bots: Option<Vec<String>>,
 }
 
-/// I problemi che impediscono di salvare o di avviare la pipeline. Vuoto = valida.
+/// The problems that prevent saving or starting the pipeline. Empty = valid.
 pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
     let mut out = vec![];
     if p.version > PIPELINE_VERSION {
@@ -623,13 +623,13 @@ fn validate_actor(id: &str, actor: &Actor, known: &Known, out: &mut Vec<Issue>) 
     }
 }
 
-/// Un giro nelle consegne, se c'è (le sfide possono tornare indietro: non contano).
+/// A cycle in the handoffs, if any (challenges may go backwards: they do not count).
 pub fn handoff_cycle(p: &Pipeline) -> Option<Vec<String>> {
     let mut next: HashMap<&str, Vec<&str>> = HashMap::new();
     for e in p.edges.iter().filter(|e| e.kind == EdgeKind::Handoff) {
         next.entry(e.from.as_str()).or_default().push(e.to.as_str());
     }
-    // 0 = mai visto, 1 = sulla pila, 2 = chiuso.
+    // 0 = never seen, 1 = on the stack, 2 = closed.
     let mut mark: HashMap<&str, u8> = HashMap::new();
     let mut stack: Vec<&str> = vec![];
     fn visit<'a>(
@@ -671,7 +671,7 @@ pub fn handoff_cycle(p: &Pipeline) -> Option<Vec<String>> {
     None
 }
 
-/// I nodi in ordine di consegna (le sfide non contano); a pari merito, l'ordine del file.
+/// The nodes in handoff order (challenges do not count); on ties, the file's order.
 pub fn order(p: &Pipeline) -> Vec<String> {
     let mut indeg: HashMap<&str, usize> = p.nodes.iter().map(|n| (n.id(), 0)).collect();
     let hand: Vec<&Edge> = p
@@ -706,7 +706,7 @@ pub fn order(p: &Pipeline) -> Vec<String> {
 
 /* ---------- questions.md ---------- */
 
-/// Una domanda bloccante: ha sempre un default e blocca un nodo finché non rispondi.
+/// A blocking question: it always has a default and blocks a node until you answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
@@ -714,7 +714,7 @@ pub struct Question {
     pub text: String,
     #[serde(default)]
     pub default: String,
-    /// Il nodo che resta fermo finché non c'è una risposta.
+    /// The node that stays still until there is an answer.
     #[serde(default)]
     pub blocks: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -738,17 +738,18 @@ impl Question {
     }
 }
 
-/// `questions.md`: il testo prima della prima domanda resta com'è; ogni domanda è
+/// `questions.md`: the text before the first question stays as it is; each question is (the keys are
+/// a file format and are written in Italian; the English ones are read too)
 ///
 /// ```text
-/// ## q1 · Un database per utente, o uno solo?
+/// ## q1 · One database per user, or a single one?
 /// - blocca: ops
-/// - default: Uno solo, con tenant_id.
-/// - risposta: Uno solo.
+/// - default: A single one, with tenant_id.
+/// - risposta: A single one.
 /// - risposta il: 2026-12-06T10:00:00.000Z
 /// ```
 ///
-/// Le righe che non sono chiavi si aggiungono al testo della domanda.
+/// Lines that are not keys are added to the question's text.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QuestionsDoc {
     pub preamble: String,
@@ -848,7 +849,7 @@ pub fn render_questions(doc: &QuestionsDoc) -> String {
     out
 }
 
-/// Problemi delle domande rispetto alla pipeline (un `blocca` che non esiste, id doppi).
+/// Problems of the questions with respect to the pipeline (a `blocca` that does not exist, duplicate ids).
 pub fn validate_questions(p: &Pipeline, qs: &[Question]) -> Vec<Issue> {
     let mut out = vec![];
     let mut seen = HashSet::new();

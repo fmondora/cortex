@@ -1,11 +1,11 @@
-//! Il modello delle chat, identico su disco a `Cortex/Models/Conversation.swift`.
+//! The chat model, identical on disk to `Cortex/Models/Conversation.swift`.
 //!
-//! Le chiavi sono quelle di Swift (anche `projectID`, `claudeSessionID`, `sessionID`, `toolUseID`,
-//! `knownMCPServers`): il frontend riceve gli stessi oggetti. Date: nel file della chat come
-//! `.iso8601` (al secondo, troncate), nell'indice al millisecondo (`indexEncoder`). UUID maiuscoli
-//! come li scrive Swift; in lettura si accettano anche minuscoli. Le tolleranze in lettura sono
-//! quelle dei `init(from:)` Swift: modalità sconosciuta → `readOnly`, permessi illeggibili →
-//! sicuri, `lastRun` illeggibile → assente, tipo d'errore sconosciuto → `generic`.
+//! The keys are Swift's (also `projectID`, `claudeSessionID`, `sessionID`, `toolUseID`,
+//! `knownMCPServers`): the frontend receives the same objects. Dates: in the chat file as `.iso8601`
+//! (to the second, truncated), in the index to the millisecond (`indexEncoder`). Upper-case UUIDs as
+//! Swift writes them; lower-case ones are accepted when reading. The reading tolerances are those of
+//! Swift's `init(from:)`: unknown mode → `readOnly`, unreadable permissions → safe, unreadable
+//! `lastRun` → absent, unknown error kind → `generic`.
 
 use super::permissions::ChatPermissions;
 use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub type Date = DateTime<Utc>;
 
-/// Adesso, al millisecondo (come lo conserva l'indice).
+/// Now, to the millisecond (as the index keeps it).
 pub fn now() -> Date {
     let ms = Utc::now().timestamp_millis();
     Utc.timestamp_millis_opt(ms)
@@ -22,7 +22,7 @@ pub fn now() -> Date {
         .unwrap_or_else(Utc::now)
 }
 
-/// Un UUID nuovo, maiuscolo come `UUID().uuidString`.
+/// A new UUID, upper-case like `UUID().uuidString`.
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string().to_uppercase()
 }
@@ -31,7 +31,7 @@ pub fn is_uuid(s: &str) -> bool {
     crate::projects::is_uuid(s)
 }
 
-/// Date come `JSONEncoder.dateEncodingStrategy = .iso8601`: al secondo, troncate, `Z`.
+/// Dates like `JSONEncoder.dateEncodingStrategy = .iso8601`: to the second, truncated, `Z`.
 pub mod iso_secs {
     use super::*;
 
@@ -39,7 +39,7 @@ pub mod iso_secs {
         d.to_rfc3339_opts(SecondsFormat::Secs, true)
     }
 
-    /// Come `ISO8601DateFormatter` di default: niente frazioni di secondo.
+    /// Like the default `ISO8601DateFormatter`: no fractions of a second.
     pub fn parse(s: &str) -> Option<Date> {
         if s.contains('.') {
             return None;
@@ -77,7 +77,7 @@ pub mod iso_secs {
     }
 }
 
-/// Date dell'indice: al millisecondo (`.withFractionalSeconds`); in lettura anche al secondo.
+/// Index dates: to the millisecond (`.withFractionalSeconds`); to the second is accepted when reading.
 pub mod iso_ms {
     use super::*;
 
@@ -101,7 +101,7 @@ pub mod iso_ms {
     }
 }
 
-/// UUID come `JSONDecoder`: maiuscole o minuscole in lettura, maiuscolo in memoria e su disco.
+/// UUIDs like `JSONDecoder`: upper or lower case when reading, upper-case in memory and on disk.
 pub mod uuid_str {
     use super::*;
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -124,7 +124,7 @@ pub mod uuid_str {
     }
 }
 
-/// `(try? decodeIfPresent(...)) ?? default`: un valore illeggibile diventa quello di default.
+/// `(try? decodeIfPresent(...)) ?? default`: an unreadable value becomes the default one.
 pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
     d: D,
 ) -> Result<T, D::Error> {
@@ -136,7 +136,7 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// Modalità della chat: quali strumenti ha Claude (mai `bypassPermissions`).
+/// Chat mode: which tools Claude has (never `bypassPermissions`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum ChatMode {
@@ -184,7 +184,7 @@ impl ChatMode {
     }
 }
 
-/// Dove lavora la chat: la cartella del progetto (`sessionID` assente) o il worktree di una Sessione.
+/// Where the chat works: the project folder (`sessionID` absent) or a Session's worktree.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub struct ChatWorkspace {
     #[serde(
@@ -242,7 +242,7 @@ pub enum DenialKind {
     Unavailable,
 }
 
-/// Uno strumento usato da Claude.
+/// A tool used by Claude.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tool {
     pub id: String,
@@ -260,8 +260,8 @@ pub struct Tool {
     pub denial: Option<DenialKind>,
 }
 
-/// Tipo di errore di un turno. `malformedOutput` e `network` sono di Tauri: Swift li legge come
-/// `generic` (tipo sconosciuto), il messaggio resta.
+/// A turn's error kind. `malformedOutput` and `network` are Tauri's: Swift reads them as `generic`
+/// (unknown kind), the message stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum FailureKind {
@@ -297,7 +297,7 @@ pub struct ChatPermissionDenial {
     pub tool_name: String,
     #[serde(rename = "toolUseID")]
     pub tool_use_id: String,
-    /// Bash: il comando; Write/Edit: il percorso; MCP: il nome completo.
+    /// Bash: the command; Write/Edit: the path; MCP: the full name.
     pub detail: String,
     pub kind: DenialKind,
 }
@@ -348,7 +348,7 @@ pub enum NoticeState {
     Resent,
 }
 
-/// Riquadro dei permessi negati nel turno.
+/// Box of the permissions denied in the turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionNotice {
     pub denials: Vec<ChatPermissionDenial>,
@@ -375,7 +375,7 @@ pub struct Message {
         skip_serializing_if = "Option::is_none"
     )]
     pub permission_notice: Option<PermissionNotice>,
-    /// T10a: `terminal` per i turni arrivati da un tratto nel terminale (hook). Swift lo ignora.
+    /// T10a: `terminal` for turns coming from a stretch in the terminal (hooks). Swift ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
 }
@@ -399,7 +399,7 @@ impl Message {
         Message::new(Role::System, text, MessageStatus::Complete)
     }
 
-    /// Anteprima di una riga per l'elenco.
+    /// One-line preview for the list.
     pub fn preview_text(&self) -> String {
         if let Some(t) = &self.tool {
             return format!("{} · {}", t.name, t.summary);
@@ -408,7 +408,7 @@ impl Message {
     }
 }
 
-/// Diagnostica di un turno: mai variabili d'ambiente.
+/// A turn's diagnostics: never environment variables.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatRunDiagnostics {
     pub arguments: Vec<String>,
@@ -446,8 +446,8 @@ fn lenient_run<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ChatRunDiagnost
     Ok(ChatRunDiagnostics::deserialize(v).ok())
 }
 
-/// T10a: un tratto della chat passato nel terminale (`terminalSpans`). Il formato di `Message` non
-/// cambia: il segnaposto nella chat si disegna da qui.
+/// T10a: a stretch of the chat spent in the terminal (`terminalSpans`). The `Message` format does not
+/// change: the placeholder in the chat is drawn from here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalSpan {
     #[serde(rename = "terminalID", deserialize_with = "uuid_str::deserialize")]
@@ -474,7 +474,7 @@ fn lenient_spans<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<TerminalSpan>, D
     })
 }
 
-/// Chat di progetto, persistita in `conversations/<projectID>/<id>.json`.
+/// Project chat, persisted in `conversations/<projectID>/<id>.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Conversation {
     #[serde(deserialize_with = "uuid_str::deserialize")]
@@ -492,7 +492,7 @@ pub struct Conversation {
     pub session_started: bool,
     #[serde(rename = "createdAt", with = "iso_secs")]
     pub created_at: Date,
-    /// Se manca vale `createdAt` (vedi `fix_defaults`).
+    /// If missing it is `createdAt` (see `fix_defaults`).
     #[serde(
         rename = "updatedAt",
         default,
@@ -535,7 +535,7 @@ pub struct Conversation {
     pub last_run: Option<ChatRunDiagnostics>,
     #[serde(rename = "turnActive", default, skip_serializing_if = "is_false")]
     pub turn_active: bool,
-    /// T10a: i tratti nel terminale. Chiave nuova: Swift la ignora (e riscrivendo la perde).
+    /// T10a: the stretches in the terminal. New key: Swift ignores it (and drops it when rewriting).
     #[serde(
         rename = "terminalSpans",
         default,
@@ -558,7 +558,7 @@ pub const DEFAULT_TITLE: &str = "Nuova conversazione";
 pub const TITLE_LENGTH: usize = 50;
 pub const PREVIEW_LENGTH: usize = 120;
 
-/// Stato dell'ultimo turno (nell'indice).
+/// State of the last turn (in the index).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum ChatTurnState {
@@ -602,7 +602,7 @@ impl Conversation {
         }
     }
 
-    /// Il tratto aperto nel terminale, se c'è.
+    /// The open stretch in the terminal, if any.
     pub fn open_span(&self) -> Option<&TerminalSpan> {
         self.terminal_spans
             .iter()
@@ -610,7 +610,7 @@ impl Conversation {
             .find(|s| s.ended_at.is_none())
     }
 
-    /// Dopo la lettura: `updatedAt` mancante = `createdAt` (come Swift).
+    /// After reading: missing `updatedAt` = `createdAt` (like Swift).
     pub fn fix_defaults(&mut self) {
         if self.updated_at.is_none() {
             self.updated_at = Some(self.created_at);
@@ -669,7 +669,7 @@ impl Conversation {
         self.messages.iter().rev().find(|m| m.role == Role::User)
     }
 
-    /// Titolo dai primi caratteri del primo messaggio, su una riga.
+    /// Title from the first characters of the first message, on one line.
     pub fn title_from(text: &str) -> String {
         let line = text
             .lines()
@@ -688,7 +688,7 @@ impl Conversation {
     }
 }
 
-/// Riga di `conversations/<projectID>/index.json`: ciò che serve alla lista, senza la storia.
+/// A row of `conversations/<projectID>/index.json`: what the list needs, without the history.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatSummary {
     #[serde(deserialize_with = "uuid_str::deserialize")]
@@ -712,7 +712,7 @@ pub struct ChatSummary {
     pub permissions: ChatPermissions,
     #[serde(rename = "knownMCPServers", default, deserialize_with = "lenient")]
     pub known_mcp_servers: Vec<String>,
-    /// T10a: il terminale vivo sulla sessione di questa chat (solo IPC: mai nell'indice su disco).
+    /// T10a: the live terminal on this chat's session (IPC only: never in the index on disk).
     #[serde(
         rename = "liveTerminalId",
         default,
@@ -733,7 +733,7 @@ impl ChatSummary {
     }
 }
 
-/// Lettura di un `ChatSummary` con `updatedAt` facoltativo (Swift: `?? createdAt`).
+/// Reading a `ChatSummary` with an optional `updatedAt` (Swift: `?? createdAt`).
 pub fn decode_summaries(chats: Vec<serde_json::Value>) -> Result<Vec<ChatSummary>, String> {
     chats
         .into_iter()

@@ -1,9 +1,9 @@
-// Testo dei messaggi: blocchi chiusi memorizzati (non si ridisegnano), coda in streaming come testo.
+// Message text: closed blocks memoized (not redrawn), the streaming tail as text.
 
 import { createContext, memo, useContext, useMemo, useRef } from 'react'
 import { BlockCache, inline, parseAll, type Block } from './blocks'
 
-/** I file del progetto citati tra backtick nei messaggi: un clic li apre accanto alla chat. */
+/** Project files mentioned in backticks in messages: a click opens them next to the chat. */
 export type FileLinks = { has(path: string): boolean; open(path: string): void }
 export const FileLinksContext = createContext<FileLinks | null>(null)
 
@@ -79,7 +79,7 @@ export const BlockView = memo(function BlockView({ block }: { block: Block }) {
     case 'hr':
       return <hr className="my-3 border-line" />
     case 'table':
-      // Celle solo come testo con la formattazione in linea: niente HTML dell'utente nel DOM.
+      // Cells only as text with inline formatting: no user HTML in the DOM.
       return (
         <div className="md-table my-2" data-testid="md-table">
           <table>
@@ -115,7 +115,7 @@ export const BlockView = memo(function BlockView({ block }: { block: Block }) {
   }
 })
 
-/** Messaggio in streaming: solo i blocchi nuovi si analizzano, la coda resta testo semplice. */
+/** Streaming message: only new blocks are parsed, the tail stays plain text. */
 export function StreamingText({ text }: { text: string }) {
   const cache = useRef<BlockCache | null>(null)
   cache.current ??= new BlockCache()
@@ -135,7 +135,7 @@ export function StreamingText({ text }: { text: string }) {
   )
 }
 
-/** Messaggio finito: analizzato una volta per testo. */
+/** Finished message: parsed once per text. */
 export const FinishedText = memo(function FinishedText({ text }: { text: string }) {
   const blocks = useMemo(() => parseAll(text), [text])
   return (

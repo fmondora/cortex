@@ -1,6 +1,6 @@
-// T6: mappa del sistema agentico nel riquadro e nella barra 2, dettaglio di un agente (Usato da,
-// Memorie, Giri recenti, conflitto), Marketplace e prova MCP solo con conferma. Backend finto in
-// memoria, dati di prova dagli stessi campioni JSON di Rust (`ipc-samples/`).
+// T6: map of the agentic system in the pane and in sidebar 2, an agent's detail (Used by, Memories,
+// Recent runs, conflict), Marketplace and MCP probe only after confirmation. Fake in-memory backend,
+// test data from the same JSON samples as Rust (`ipc-samples/`).
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,7 +32,7 @@ function start(opts: { map?: AgenticMap | null; pane?: boolean; running?: Runnin
 beforeEach(() => resetStore())
 
 describe('mappa', () => {
-  it('schede con conteggi, percorsi e badge di piattaforma', async () => {
+  it('cards with counts, paths and platform badges', async () => {
     const be = start()
     const map = await screen.findByTestId('agentic-map')
     expect(be.api.scanAgentic).toHaveBeenCalledWith(P)
@@ -46,8 +46,8 @@ describe('mappa', () => {
     expect(within(card('agents')).getByText('plugin lint@casa')).toBeInTheDocument()
     expect(within(card('agents')).getByText('to be verified')).toBeInTheDocument()
     expect(within(card('agents')).getAllByText('warning').length).toBeGreaterThan(0)
-    // T9: origine e luogo distinti. L'agente del plugin installato dal marketplace è locale; il
-    // plugin abilitato ma assente non è «remoto»; nessun badge «remoto» nella mappa.
+    // T9: origin and location are distinct. The agent of the plugin installed from the marketplace is
+    // local; the plugin enabled but absent is not «remote»; no «remote» badge in the map.
     const rev = within(card('agents')).getByText('revisore-sicurezza').closest('li')!
     expect(within(rev).getByTestId('origin-badge')).toHaveTextContent('from marketplace bottega · local')
     const plugins = within(card('plugins'))
@@ -56,28 +56,28 @@ describe('mappa', () => {
     expect(within(map).getAllByTestId('origin-badge').every((b) => !/remote/.test(b.textContent ?? ''))).toBe(true)
     expect(within(map).queryByText(/not read/)).toBeNull()
     expect(plugins.getByText('~/.claude/plugins/cache/bottega/revisori/2.1.0 · v2.1.0')).toBeInTheDocument()
-    // Badge con il nome (non solo il colore).
+    // Badge with the name (not only the color).
     expect(within(map).getAllByText('Codex').length).toBeGreaterThan(0)
-    // MCP: «non provato» finché non lo chiedi.
+    // MCP: «not probed» until you ask.
     expect(within(card('mcp')).getAllByTestId('mcp-state').map((e) => e.textContent)).toEqual(['not tested', 'not tested', 'not tested'])
     expect(be.api.probeMcp).not.toHaveBeenCalled()
   })
 
-  it('in cima «In esecuzione ora» del solo progetto', async () => {
+  it('«Running now» of this project only at the top', async () => {
     start({ running: [runningItem('chatTurn', 'C1', { projectId: P, title: 'Turno qui' }), runningItem('chatTurn', 'C2', { projectId: THREE[1].id, title: 'Turno altrove' })] })
     const strip = await screen.findByTestId('running-strip')
     expect(await within(strip).findByText('Turno qui')).toBeInTheDocument()
     expect(within(strip).queryByText('Turno altrove')).toBeNull()
   })
 
-  it('cartella vuota: «Nessun sistema agentico trovato» con suggerimento', async () => {
+  it('empty folder: «No agentic system found» with a hint', async () => {
     start({ map: emptyMap(P) })
     const empty = await screen.findByTestId('agentic-empty')
     expect(empty).toHaveTextContent('No agentic system found')
     expect(empty).toHaveTextContent('CLAUDE.md')
   })
 
-  it('barra 2 › Agenti: ingresso alla mappa con i conteggi e i primi agenti', async () => {
+  it('sidebar 2 › Agents: entry to the map with counts and the first agents', async () => {
     start({ pane: false })
     fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agents' }))
     const open = await screen.findByTestId('open-agentic-map')
@@ -89,7 +89,7 @@ describe('mappa', () => {
     expect(await screen.findByTestId('agent-detail')).toBeInTheDocument()
   })
 
-  it('agentic-changed rilegge la mappa aperta', async () => {
+  it('agentic-changed rereads the open map', async () => {
     const be = start()
     await screen.findByTestId('agentic-map')
     const map = { ...sample<AgenticMap>('agentic-map.json'), placeId: P }
@@ -99,7 +99,7 @@ describe('mappa', () => {
   })
 })
 
-describe('dettaglio agente', () => {
+describe('agent detail', () => {
   async function openRev() {
     const be = start()
     fireEvent.click(await within(await screen.findByTestId('card-agents')).findByText('revisore'))
@@ -107,7 +107,7 @@ describe('dettaglio agente', () => {
     return be
   }
 
-  it('configurazione, provenienza, usato da, memorie con ricerca, giri recenti', async () => {
+  it('configuration, provenance, used by, memories with search, recent runs', async () => {
     await openRev()
     const detail = screen.getByTestId('agent-detail')
     expect(within(detail).getByText('sonnet')).toBeInTheDocument()
@@ -122,16 +122,16 @@ describe('dettaglio agente', () => {
     const runs = screen.getByTestId('runs')
     expect(within(runs).getByText('running')).toBeInTheDocument()
     expect(within(runs).getByText('failed')).toBeInTheDocument()
-    // Usato da → la chat si apre nel riquadro Chat.
+    // Used by → the chat opens in the Chat pane.
     fireEvent.click(within(used).getByText('Giro col revisore'))
     expect(useWork.getState().pane[P]).toBe('chat')
   })
 
-  it('salvataggio con conferma; conflitto → banner, niente sovrascritto', async () => {
+  it('save with confirmation; conflict → banner, nothing overwritten', async () => {
     const be = await openRev()
     const box = screen.getByRole('textbox', { name: 'Raw file of revisore' })
     fireEvent.change(box, { target: { value: 'la mia versione\n' } })
-    // Qualcuno cambia il file su disco.
+    // Someone changes the file on disk.
     be.agentic.disk.set(`${P}|${REV}`, 'cambiato da fuori\n')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(be.api.writeAgent).not.toHaveBeenCalled()
@@ -139,16 +139,16 @@ describe('dettaglio agente', () => {
     const banner = await screen.findByTestId('agent-conflict')
     expect(banner).toHaveTextContent('nothing was overwritten')
     expect(be.agentic.disk.get(`${P}|${REV}`)).toBe('cambiato da fuori\n')
-    // La bozza resta.
+    // The draft stays.
     expect(screen.getByRole('textbox', { name: 'Raw file of revisore' })).toHaveValue('la mia versione\n')
-    // «Mantieni la mia» chiede conferma, poi scrive sull'impronta attuale.
+    // «Keep mine» asks for confirmation, then writes over the current hash.
     fireEvent.click(within(banner).getByRole('button', { name: 'Keep mine' }))
     fireEvent.click(within(banner).getByRole('button', { name: 'Overwrite' }))
     await waitFor(() => expect(be.agentic.disk.get(`${P}|${REV}`)).toBe('la mia versione\n'))
     expect(be.api.writeAgent).toHaveBeenLastCalledWith(P, REV, 'la mia versione\n', fakeHash('cambiato da fuori\n'))
   })
 
-  it('«Ricarica dal disco» butta la bozza', async () => {
+  it('«Reload from disk» drops the draft', async () => {
     const be = await openRev()
     fireEvent.change(screen.getByRole('textbox', { name: 'Raw file of revisore' }), { target: { value: 'bozza' } })
     be.agentic.disk.set(`${P}|${REV}`, 'nuovo su disco\n')
@@ -160,8 +160,8 @@ describe('dettaglio agente', () => {
   })
 })
 
-describe('MCP e Marketplace', () => {
-  it('la prova di connessione parte solo dopo la conferma', async () => {
+describe('MCP and Marketplace', () => {
+  it('the connection probe starts only after confirmation', async () => {
     const be = start()
     const card = await screen.findByTestId('card-mcp')
     fireEvent.click(within(card).getByText('docs'))
@@ -170,12 +170,12 @@ describe('MCP e Marketplace', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Start and test' }))
     await waitFor(() => expect(be.api.probeMcp).toHaveBeenCalledWith(P, '.mcp.json#docs'))
     expect(await within(card).findByText('connected')).toBeInTheDocument()
-    // I server remoti non si provano (nessuna rete).
+    // Remote servers are not probed (no network).
     fireEvent.click(within(card).getByText('web'))
     expect(within(card).getByText(/Remote server: no test/)).toBeInTheDocument()
   })
 
-  it('installati/disponibili, Installa e Rimuovi con conferma', async () => {
+  it('installed/available, Install and Remove with confirmation', async () => {
     const be = start()
     fireEvent.click(await within(await screen.findByTestId('agentic-map')).findByRole('button', { name: /Open the Marketplace/ }))
     const market = await screen.findByTestId('marketplace')
@@ -191,7 +191,7 @@ describe('MCP e Marketplace', () => {
     // Filtro «Disponibili».
     fireEvent.click(within(market).getByRole('radio', { name: /Available/ }))
     expect(market.querySelector('[data-plugin="lint@casa"]')).toBeNull()
-    // Aggiorna non c'è senza rete: disattivato, con il motivo.
+    // Update is not there without network: disabled, with the reason.
     fireEvent.click(within(market).getByRole('radio', { name: /Installed/ }))
     expect(within(card('lint@casa')).getByRole('button', { name: /Update/ })).toBeDisabled()
   })

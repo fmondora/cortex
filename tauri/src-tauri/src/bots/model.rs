@@ -1,7 +1,7 @@
-//! `bot.json` (spec bot §6.1, esteso da T5) e la tabella delle capacità per piattaforma (§6.3).
+//! `bot.json` (bot spec §6.1, extended by T5) and the table of capabilities per platform (§6.3).
 //!
-//! Il file è nuovo (Swift non ha bot): JSON come gli altri file di Cortex (chiavi ordinate, due
-//! spazi, `" : "`), date ISO 8601 al secondo, UUID maiuscoli.
+//! The file is new (Swift has no bots): JSON like Cortex's other files (sorted keys, two spaces,
+//! `" : "`), ISO 8601 dates to the second, upper-case UUIDs.
 
 use crate::chat::model::{iso_secs, Date};
 use crate::error::{CortexError, CortexResult};
@@ -11,11 +11,11 @@ pub const BOT_VERSION: i64 = 1;
 pub const BOT_FILE: &str = "bot.json";
 pub const SOUL_FILE: &str = "SOUL.md";
 pub const MEMORY_FILE: &str = "MEMORY.md";
-/// Budget giornaliero predefinito (giri automatici al giorno). *Default, modificabile.*
+/// Default daily budget (automatic runs per day). *Default, editable.*
 pub const DEFAULT_DAILY_RUNS: u32 = 20;
 
-/// Modalità di permesso (spec bot §6.2). Il default per un bot nuovo è «Chiedi».
-/// L'ordine delle varianti è quello dei permessi, dal più stretto al più ampio.
+/// Permission mode (bot spec §6.2). The default for a new bot is «Ask».
+/// The order of the variants is the permissions' order, from the narrowest to the widest.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
@@ -54,7 +54,7 @@ impl PermissionMode {
         }
     }
 
-    /// Lancia da solo chat, terminali e Sessioni nei progetti abilitati.
+    /// Starts chats, terminals and Sessions in the enabled projects by itself.
     pub fn acts(self) -> bool {
         self.rank() >= 1
     }
@@ -96,7 +96,7 @@ pub struct BotAgent {
     pub model: Option<String>,
 }
 
-/// Memoria: «propone e approvo io» (default) o «scrive da sola» (con Annulla).
+/// Memory: «proposes and I approve» (default) or «writes by itself» (with Undo).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MemoryMode {
@@ -105,7 +105,7 @@ pub enum MemoryMode {
     Auto,
 }
 
-/// Quanto può disturbarti: tutto, solo urgenti, riepilogo giornaliero.
+/// How much it may disturb you: everything, urgent only, daily digest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Disturb {
@@ -129,7 +129,7 @@ impl Default for DailyBudget {
     }
 }
 
-/// Un orario: cron a 5 campi (minuto ora giorno mese giorno-della-settimana) e il testo da eseguire.
+/// A schedule: 5-field cron (minute hour day month day-of-week) and the text to run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Schedule {
@@ -142,7 +142,7 @@ pub struct Schedule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Triggers {
-    /// Parte quando gli scrivi.
+    /// Starts when you write to it.
     pub chat: bool,
     #[serde(default)]
     pub schedules: Vec<Schedule>,
@@ -168,10 +168,10 @@ pub struct BotConfig {
     pub version: i64,
     pub id: String,
     pub name: String,
-    /// Una riga: che cosa fa.
+    /// One line: what it does.
     #[serde(default)]
     pub role: String,
-    /// Icona (nome di un'icona lucide fra quelle note alla UI).
+    /// Icon (name of a lucide icon among those the UI knows).
     pub symbol: String,
     #[serde(default = "default_color")]
     pub color: String,
@@ -214,7 +214,7 @@ impl BotConfig {
             .any(|p| p.eq_ignore_ascii_case(project_id))
     }
 
-    /// Controlli prima di scrivere (anche dal file grezzo): messaggi in italiano.
+    /// Checks before writing (also from the raw file): messages in English.
     pub fn validate(&self) -> CortexResult<()> {
         let bad = |m: &str| Err(CortexError::InvalidData(m.into()));
         if self.version != BOT_VERSION {
@@ -269,9 +269,9 @@ impl BotConfig {
     }
 }
 
-/* ---------- Capacità per piattaforma (spec bot §6.3) ---------- */
+/* ---------- Capabilities per platform (bot spec §6.3) ---------- */
 
-/// «sì» solo dopo una verifica reale; il resto «da verificare» (mai una certezza inventata).
+/// «yes» only after a real check; the rest «to verify» (never an invented certainty).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Cap {
@@ -292,15 +292,15 @@ pub struct Capability {
     pub mcp_per_turn: Cap,
     pub read_only_turn: Cap,
     pub structured_denials: Cap,
-    /// I turni del bot girano davvero (adattatore verificato). Le altre si scelgono e si salvano.
+    /// The bot's turns really run (verified adapter). The others can be chosen and saved.
     pub runs: bool,
-    /// Perché una piattaforma è disattivata (tooltip della scheda).
+    /// Why a platform is disabled (the card's tooltip).
     pub note: Option<String>,
 }
 
 impl Capability {
-    /// Le modalità si appoggiano tutte agli strumenti `cortex_*`: senza MCP verificato nessuna è
-    /// sicura; «Approva per me» vuole anche i rifiuti strutturati.
+    /// The modes all rely on the `cortex_*` tools: without verified MCP none is safe; «Approve for me»
+    /// also needs structured refusals.
     pub fn supports(&self, mode: PermissionMode) -> bool {
         match mode {
             PermissionMode::Ask => true,
@@ -311,7 +311,7 @@ impl Capability {
         }
     }
 
-    /// Cambio di piattaforma: si scende alla modalità supportata più vicina, mai si sale.
+    /// Platform change: go down to the nearest supported mode, never up.
     pub fn clamp(&self, mode: PermissionMode) -> PermissionMode {
         let mut m = mode;
         loop {
@@ -391,14 +391,14 @@ pub fn capabilities() -> Vec<Capability> {
 
 /* ---------- Viste per la UI ---------- */
 
-/// Che cosa fa il bot adesso (pallino: grigio, blu, arancione; sempre con l'etichetta).
+/// What the bot is doing now (dot: gray, blue, orange; always with the label).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BotActivity {
     Idle,
     Running,
     Queued,
-    /// Ti cerca: un'Attenzione aperta che disturba.
+    /// Wants you: an open Attention that disturbs.
     Seeking,
 }
 
@@ -410,7 +410,7 @@ pub struct BotView {
     pub path: String,
     pub activity: BotActivity,
     pub pending_memory: usize,
-    /// Ultimo giro (o creazione), ISO 8601: per «inattivo da 3 settimane».
+    /// Last run (or creation), ISO 8601: for «idle for 3 weeks».
     pub last_active_at: String,
     pub soul_proposal: bool,
 }
@@ -420,11 +420,11 @@ pub struct BotView {
 pub struct BotsLoad {
     pub bots: Vec<BotView>,
     pub warnings: Vec<String>,
-    /// «Pausa bot» globale: nessun orario parte.
+    /// Global «Pause bots»: no schedule starts.
     pub paused: bool,
 }
 
-/// Bozza dal foglio «+ Nuovo bot».
+/// Draft from the «+ New bot» sheet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotDraft {

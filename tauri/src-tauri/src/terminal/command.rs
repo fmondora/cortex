@@ -1,13 +1,13 @@
-//! Comando di un terminale (porta di `TerminalCommandBuilder.swift`): cosa lanciare nel PTY
-//! (sempre la shell di login dell'utente), argomenti, ambiente completo e cartella. Funzione pura.
+//! A terminal's command (port of `TerminalCommandBuilder.swift`): what to launch in the PTY (always
+//! the user's login shell), arguments, full environment and folder. Pure function.
 //!
-//! - Shell: `$SHELL -l` in un PTY (interattiva: legge `.zprofile` e `.zshrc`).
-//! - Agenti: `$SHELL -l -i -c 'exec "$@"' cortex-terminal <eseguibile> <argomenti…>`: eseguibile e
-//!   argomenti arrivano come parametri posizionali, nessuna stringa dell'utente è interpolata.
+//! - Shell: `$SHELL -l` in a PTY (interactive: reads `.zprofile` and `.zshrc`).
+//! - Agents: `$SHELL -l -i -c 'exec "$@"' cortex-terminal <executable> <arguments…>`: executable and
+//!   arguments arrive as positional parameters, no user string is interpolated.
 //!
-//! Differenza voluta da Swift (spec bot §12.4): `TERM_PROGRAM=Cortex` e `TERM_PROGRAM_VERSION`
-//! invece di togliere `TERM_PROGRAM`, e il renderer di Claude scelto in Impostazioni (§12.5) passa
-//! solo come variabile d'ambiente del terminale.
+//! Intended difference from Swift (bot spec §12.4): `TERM_PROGRAM=Cortex` and `TERM_PROGRAM_VERSION`
+//! instead of removing `TERM_PROGRAM`, and the Claude renderer chosen in Settings (§12.5) passes
+//! only as an environment variable of the terminal.
 
 use super::model::{ClaudeLaunch, TerminalProgram};
 use crate::agents::provider::{dangerous_arguments, AgentProvider, PROMPT, WORKTREE};
@@ -16,13 +16,13 @@ use std::collections::BTreeMap;
 
 pub const SCRIPT_NAME: &str = "cortex-terminal";
 pub const AGENT_SCRIPT: &str = r#"exec "$@""#;
-/// fish non ha `"$@"`: `$argv` è già una lista.
+/// fish has no `"$@"`: `$argv` is already a list.
 pub const FISH_AGENT_SCRIPT: &str = "exec $argv";
 pub const SUPPORTED_SHELLS: [&str; 6] = ["zsh", "bash", "sh", "ksh", "dash", "fish"];
 pub const FALLBACK_SHELL: &str = "/bin/zsh";
 pub const TERM_PROGRAM: &str = "Cortex";
 
-/// Marcatori di sessione di Claude Code e identità del terminale da cui è partito Cortex.
+/// Claude Code session markers and the identity of the terminal Cortex was started from.
 pub const INHERITED_MARKERS: [&str; 14] = [
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
@@ -40,11 +40,11 @@ pub const INHERITED_MARKERS: [&str; 14] = [
     "ITERM_SESSION_ID",
 ];
 
-/// Renderer di Claude nel terminale (Impostazioni › Terminale, spec bot §12.5).
+/// Claude's renderer in the terminal (Settings › Terminal, bot spec §12.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ClaudeRenderer {
-    /// Non tocca nulla.
+    /// Touches nothing.
     #[default]
     Auto,
     /// `CLAUDE_CODE_NO_FLICKER=1`.
@@ -59,7 +59,7 @@ pub struct TerminalCommand {
     pub arguments: Vec<String>,
     pub environment: BTreeMap<String, String>,
     pub working_directory: String,
-    /// Il programma vero (per la riga «$ …» e i test).
+    /// The real program (for the «$ …» line and the tests).
     pub program: Vec<String>,
 }
 
@@ -92,7 +92,7 @@ impl std::fmt::Display for BuildError {
     }
 }
 
-/// Shell da usare: impostazione esplicita, poi `$SHELL`, poi /bin/zsh.
+/// Shell to use: explicit setting, then `$SHELL`, then /bin/zsh.
 pub fn shell_path(setting: &str, env: &BTreeMap<String, String>) -> String {
     let configured = setting.trim();
     if !configured.is_empty() {
@@ -107,8 +107,8 @@ pub fn shell_path(setting: &str, env: &BTreeMap<String, String>) -> String {
     }
 }
 
-/// Argomenti interattivi di un agente: mai `-p` né il prompt. Dal registro solo quelli che
-/// scelgono il modello locale, da un elenco chiuso.
+/// An agent's interactive arguments: never `-p` nor the prompt. From the registry only those that
+/// choose the local model, from a closed list.
 pub fn interactive_arguments(
     program: TerminalProgram,
     provider: Option<&AgentProvider>,
@@ -129,7 +129,7 @@ pub fn interactive_arguments(
     }
 }
 
-/// Gli argomenti dell'elenco chiuso, nell'ordine in cui compaiono (con il loro valore).
+/// The arguments of the closed list, in the order they appear (with their value).
 pub fn model_arguments(args: &[String], flags: &[&str], options: &[&str]) -> Vec<String> {
     let mut out = vec![];
     let mut i = 0;
@@ -158,7 +158,7 @@ pub fn is_utf8(locale: Option<&str>) -> bool {
     })
 }
 
-/// «it_IT.UTF-8» dal locale; «en_US.UTF-8» se non è una coppia lingua_PAESE installata.
+/// «it_IT.UTF-8» from the locale; «en_US.UTF-8» if it is not an installed language_COUNTRY pair.
 pub fn default_locale(identifier: &str, is_installed: impl Fn(&str) -> bool) -> String {
     let fallback = "en_US.UTF-8".to_string();
     let base = identifier.split('@').next().unwrap_or(identifier);
@@ -175,7 +175,7 @@ pub fn default_locale(identifier: &str, is_installed: impl Fn(&str) -> bool) -> 
     }
 }
 
-/// Il locale di sistema (da `LANG`/`LC_ALL` se ci sono), verificato in /usr/share/locale.
+/// The system locale (from `LANG`/`LC_ALL` if present), checked in /usr/share/locale.
 pub fn system_default_locale(env: &BTreeMap<String, String>) -> String {
     let id = env
         .get("LC_ALL")
@@ -187,8 +187,8 @@ pub fn system_default_locale(env: &BTreeMap<String, String>) -> String {
     })
 }
 
-/// Ambiente del PTY: quello dell'app senza i marcatori ereditati, PATH risolto, xterm a 256 colori
-/// e truecolor, `TERM_PROGRAM=Cortex`, locale UTF-8 se manca, variabili del provider per ultime.
+/// The PTY's environment: the app's without the inherited markers, resolved PATH, 256-colour xterm
+/// and truecolor, `TERM_PROGRAM=Cortex`, UTF-8 locale if missing, provider variables last.
 pub fn environment(
     base: &BTreeMap<String, String>,
     search_path: Option<&str>,
@@ -223,19 +223,19 @@ pub fn environment(
     e
 }
 
-/// Tutto ciò che serve per costruire il comando.
+/// Everything needed to build the command.
 pub struct BuildInput<'a> {
     pub program: TerminalProgram,
     pub working_directory: &'a str,
     pub shell: &'a str,
     pub provider: Option<&'a AgentProvider>,
-    /// Percorso assoluto dell'agente dal registro (ignorato per la Shell).
+    /// Absolute path of the agent from the registry (ignored for the Shell).
     pub executable_path: Option<&'a str>,
-    /// PATH della shell di login dal registro (`None` = quello dell'app).
+    /// PATH of the login shell from the registry (`None` = the app's).
     pub search_path: Option<&'a str>,
     pub claude: ClaudeLaunch,
-    /// T10a: argomenti in più per Claude dopo quelli della sessione (`--permission-mode`, `--model`,
-    /// `--settings`). Passano dal controllo degli argomenti pericolosi come gli altri.
+    /// T10a: extra arguments for Claude after the session's (`--permission-mode`, `--model`,
+    /// `--settings`). They go through the dangerous-arguments check like the others.
     pub claude_extra: Vec<String>,
     pub claude_renderer: ClaudeRenderer,
     pub base_environment: &'a BTreeMap<String, String>,
@@ -334,7 +334,7 @@ fn is_safe(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| SAFE.contains(c))
 }
 
-/// Quoting da shell POSIX: testo sicuro così com'è, altrimenti tra apici con «'» → `'\''`.
+/// POSIX shell quoting: safe text as is, otherwise in single quotes with «'» → `'\''`.
 pub fn quote(text: &str) -> String {
     if is_safe(text) {
         return text.into();
@@ -342,7 +342,7 @@ pub fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// fish: dentro gli apici singoli sono speciali anche le barre inverse.
+/// fish: inside single quotes backslashes are special too.
 pub fn quote_for_fish(text: &str) -> String {
     if is_safe(text) {
         return text.into();
@@ -357,8 +357,8 @@ pub fn has_control_characters(text: &str) -> bool {
     })
 }
 
-/// Percorsi trascinati: quotati, separati da spazio, spazio finale; quelli con caratteri di
-/// controllo scartati (arriverebbero come Invio o sequenze di controllo).
+/// Dragged paths: quoted, space-separated, trailing space; those with control characters dropped
+/// (they would arrive as Enter or control sequences).
 pub fn dropped_paths(paths: &[String], fish: bool) -> String {
     let safe: Vec<String> = paths
         .iter()

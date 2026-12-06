@@ -1,7 +1,7 @@
-//! T11: riparti da dove eri. Stato in `tauri-state.json` (giro completo, chiavi sconosciute,
-//! file illeggibile, percorsi rifiutati, migrazione da `lastLocation`, scritture accorpate, sola
-//! lettura, voci sparite) e la regola che non si negozia: **nessun processo riparte da solo**,
-//! misurata contando i processi. Tutto in /tmp con il Claude FINTO e `/bin/sh`. Mai il `claude` vero.
+//! T11: pick up where you were. State in `tauri-state.json` (full round trip, unknown keys,
+//! unreadable file, refused paths, migration from `lastLocation`, coalesced writes, read only,
+//! gone entries) and the non-negotiable rule: **no process restarts on its own**, measured by
+//! counting processes. All in /tmp with the FAKE Claude and `/bin/sh`. Never the real `claude`.
 
 mod common;
 
@@ -62,10 +62,10 @@ fn patch_place(id: &str, p: PlaceState) -> AppStatePatch {
     }
 }
 
-/* ---------- Criterio 1: giro completo ---------- */
+/* ---------- Criterion 1: full round trip ---------- */
 
 #[test]
-fn lo_stato_con_tutte_le_chiavi_si_rilegge_identico() {
+fn state_with_all_keys_reads_back_identical() {
     let dir = common::tmp();
     let data = dir.path();
     let full = sample_state();
@@ -73,21 +73,21 @@ fn lo_stato_con_tutte_le_chiavi_si_rilegge_identico() {
     let s = store(data, Duration::from_millis(50));
     assert_eq!(s.snapshot(), full);
     assert!(s.warning().is_none());
-    // Una modifica a un altro luogo: si riscrive tutto, il resto identico.
+    // A change to another place: everything is rewritten, the rest identical.
     s.update(patch_place(OTHER, place("agents"))).unwrap();
     s.flush();
     let mut expected = full.clone();
     expected.projects.insert(OTHER.into(), place("agents"));
     let reread = StateStore::open(common::isolated_gate(data), None, Duration::from_millis(50));
     assert_eq!(reread.snapshot(), expected);
-    // Formato delle regole comuni: chiavi ordinate, pretty print.
+    // Format of the common rules: sorted keys, pretty print.
     let text = std::fs::read_to_string(data.join(STATE_FILE)).unwrap();
     assert!(text.contains("\n  \"bots\" : {"), "{text}");
     assert!(text.find("\"bots\"").unwrap() < text.find("\"location\"").unwrap());
 }
 
 #[test]
-fn chiavi_sconosciute_e_valori_sbagliati_si_ignorano() {
+fn unknown_keys_and_wrong_values_are_ignored() {
     let dir = common::tmp();
     let data = dir.path();
     let text = format!(
@@ -130,7 +130,7 @@ fn chiavi_sconosciute_e_valori_sbagliati_si_ignorano() {
 }
 
 #[test]
-fn file_illeggibile_va_in_backup_e_si_riparte_dai_predefiniti() {
+fn unreadable_file_goes_to_backup_and_defaults_restart() {
     let dir = common::tmp();
     let data = dir.path();
     std::fs::write(data.join(STATE_FILE), b"{ questo non e' json").unwrap();
@@ -148,13 +148,13 @@ fn file_illeggibile_va_in_backup_e_si_riparte_dai_predefiniti() {
         std::fs::read(data.join(&backups[0])).unwrap(),
         b"{ questo non e' json"
     );
-    // Una versione più recente non si legge (e non si sovrascrive di nascosto: va in backup).
+    // A newer version is not read (and not overwritten behind its back: it goes to backup).
     std::fs::write(data.join(STATE_FILE), br#"{"version": 9, "projects": {}}"#).unwrap();
     assert!(store(data, Duration::from_millis(50)).warning().is_some());
 }
 
 #[test]
-fn percorsi_assoluti_o_con_punti_rifiutati() {
+fn absolute_or_dotted_paths_refused() {
     let dir = common::tmp();
     let data = dir.path();
     let s = store(data, Duration::from_millis(50));
@@ -178,9 +178,9 @@ fn percorsi_assoluti_o_con_punti_rifiutati() {
         ));
         assert!(matches!(r, Err(CortexError::InvalidData(_))), "{bad}");
     }
-    // Niente è cambiato.
+    // Nothing changed.
     assert_eq!(s.snapshot().projects[PID], place("files"));
-    // Relativo dentro la cartella: va.
+    // Relative inside the folder: fine.
     s.update(patch_place(
         BOT_PLACE.trim(),
         PlaceState {
@@ -200,7 +200,7 @@ const BOT_PLACE: &str = "bot:6BA7B810-9DAD-11D1-80B4-00C04FD430C8";
 /* ---------- Criterio 2: migrazione ---------- */
 
 #[test]
-fn migrazione_da_last_location_senza_riscrivere_le_impostazioni() {
+fn migration_from_last_location_without_rewriting_settings() {
     let dir = common::tmp();
     let data = dir.path();
     let settings_text = format!(
@@ -244,7 +244,7 @@ fn migrazione_da_last_location_senza_riscrivere_le_impostazioni() {
             .unwrap(),
         before
     );
-    // Da qui vince lo stato, anche se lastLocation dice altro.
+    // From here the state wins, even if lastLocation says otherwise.
     let other = settings::Location {
         kind: "project".into(),
         id: OTHER.into(),
@@ -257,10 +257,10 @@ fn migrazione_da_last_location_senza_riscrivere_le_impostazioni() {
     assert_eq!(again.snapshot().location.unwrap().id.as_deref(), Some(PID));
 }
 
-/* ---------- Rischi: troppe scritture, sola lettura, voci sparite ---------- */
+/* ---------- Risks: too many writes, read only, gone entries ---------- */
 
 #[test]
-fn una_raffica_di_50_cambi_in_200_ms_fa_una_scrittura() {
+fn a_burst_of_50_changes_in_200_ms_makes_one_write() {
     let dir = common::tmp();
     let data = dir.path();
     let s = store(data, app_state::STATE_DEBOUNCE);
@@ -274,16 +274,16 @@ fn una_raffica_di_50_cambi_in_200_ms_fa_una_scrittura() {
     assert_eq!(s.writes(), 0, "durante la raffica niente scritture");
     std::thread::sleep(app_state::STATE_DEBOUNCE + Duration::from_millis(400));
     assert_eq!(s.writes(), 1, "una sola scrittura per raffica");
-    // L'ultimo dei 50 (49 % 4 = 1).
+    // The last of the 50 (49 % 4 = 1).
     assert_eq!(read_state(data)["projects"][PID]["pane"], "terminal");
-    // La stessa cosa di nuovo non scrive.
+    // The same thing again does not write.
     s.update(patch_place(PID, place("terminal"))).unwrap();
     std::thread::sleep(app_state::STATE_DEBOUNCE + Duration::from_millis(300));
     assert_eq!(s.writes(), 1);
 }
 
 #[test]
-fn in_sola_lettura_lo_stato_resta_in_memoria() {
+fn read_only_state_stays_in_memory() {
     let dir = common::tmp();
     let data = dir.path();
     let gate = Arc::new(WriteGate::new(
@@ -305,7 +305,7 @@ fn in_sola_lettura_lo_stato_resta_in_memoria() {
 }
 
 #[test]
-fn le_voci_di_progetti_e_bot_spariti_si_tolgono_alla_scrittura() {
+fn entries_of_gone_projects_and_bots_are_removed_on_write() {
     let dir = common::tmp();
     let data = dir.path();
     let s = store(data, Duration::from_millis(20));
@@ -323,17 +323,17 @@ fn le_voci_di_progetti_e_bot_spariti_si_tolgono_alla_scrittura() {
     assert!(v["projects"].get(PID).is_some());
     assert!(v["projects"].get(OTHER).is_none());
     assert!(v["bots"].as_object().unwrap().is_empty());
-    // Senza elenco affidabile (projects.json illeggibile) non si toglie niente.
+    // Without a reliable list (unreadable projects.json) nothing is removed.
     s.update(patch_place(OTHER, place("files"))).unwrap();
     s.set_known(Arc::new(|| None));
     s.flush();
     assert!(read_state(data)["projects"].get(OTHER).is_some());
 }
 
-/* ---------- Criterio 7: cartella temporanea ---------- */
+/* ---------- Criterion 7: temporary folder ---------- */
 
 #[test]
-fn cartella_temporanea() {
+fn temporary_folder() {
     let tmpdir = Path::new("/var/folders/ab/xyz/T/");
     assert!(data_dir::is_temporary(Path::new("/tmp/cortex"), None));
     assert!(data_dir::is_temporary(
@@ -350,12 +350,12 @@ fn cartella_temporanea() {
     ));
     assert!(!data_dir::is_temporary(Path::new("/tmpo/cortex"), None));
     assert!(!data_dir::is_temporary(Path::new("relativo"), None));
-    // Una cartella vera sotto /tmp (con il symlink /tmp → /private/tmp risolto).
+    // A real folder under /tmp (with the /tmp → /private/tmp symlink resolved).
     let dir = common::tmp();
     assert!(data_dir::is_temporary(dir.path(), None));
 }
 
-/* ---------- Criterio 5: nessun processo all'avvio ---------- */
+/* ---------- Criterion 5: no process at start ---------- */
 
 #[derive(Clone, Default)]
 struct Screen(Arc<(Mutex<Vec<u8>>, Condvar)>);
@@ -434,7 +434,7 @@ fn env() -> Env {
     }
 }
 
-/// Un TerminalStore «appena avviato» sulla cartella dati (come dopo un riavvio dell'app).
+/// A «just started» TerminalStore on the data folder (as after an app restart).
 fn terminals(e: &Env, reopen: bool, max_live: u32) -> Arc<TerminalStore> {
     let mut tc = TerminalConfig {
         base_env: Some(e.base.clone()),
@@ -464,8 +464,8 @@ fn terminals(e: &Env, reopen: bool, max_live: u32) -> Arc<TerminalStore> {
 
 const TERM_A: &str = "AAAAAAAA-1111-4111-8111-111111111111";
 const TERM_B: &str = "BBBBBBBB-2222-4222-8222-222222222222";
-/// Le sessioni di Claude dei due terminali, diverse per ogni test (i test girano in parallelo e
-/// i processi si contano dall'argv).
+/// The Claude sessions of the two terminals, different for each test (the tests run in parallel and
+/// the processes are counted from argv).
 fn sids(tag: &str) -> (String, String) {
     (
         format!("aaaaaaaa-5555-4555-8555-t11{tag}a"),
@@ -473,7 +473,7 @@ fn sids(tag: &str) -> (String, String) {
     )
 }
 
-/// Due terminali Claude che erano vivi alla chiusura (B più recente), e lo stato con `liveTerminals`.
+/// Two Claude terminals that were live at close (B more recent), and the state with `liveTerminals`.
 fn after_restart(e: &Env, tag: &str) -> (String, String) {
     let (sid_a, sid_b) = sids(tag);
     let rec = |id: &str, sid: &str, last: &str| {
@@ -504,7 +504,7 @@ fn after_restart(e: &Env, tag: &str) -> (String, String) {
     (sid_a, sid_b)
 }
 
-/// Processi veri del sistema con quella sessione nell'argv (il Claude finto riceve `--resume <id>`).
+/// Real system processes with that session in argv (the fake Claude receives `--resume <id>`).
 fn processes_with(needle: &str) -> usize {
     let out = std::process::Command::new("/bin/ps")
         .args(["-axww", "-o", "command="])
@@ -516,7 +516,7 @@ fn processes_with(needle: &str) -> usize {
         .count()
 }
 
-/// Conta stabile: la stessa per 600 ms.
+/// Stable count: the same for 600 ms.
 fn steady_count(needle: &str) -> usize {
     let first = processes_with(needle);
     let end = Instant::now() + Duration::from_millis(600);
@@ -532,7 +532,7 @@ fn steady_count(needle: &str) -> usize {
 }
 
 #[test]
-fn interruttore_spento_zero_processi_dopo_l_avvio_e_l_apertura() {
+fn switch_off_zero_processes_after_start_and_open() {
     let e = env();
     let (sid_a, sid_b) = after_restart(&e, "spento");
     let ui = StateStore::open(
@@ -541,9 +541,9 @@ fn interruttore_spento_zero_processi_dopo_l_avvio_e_l_apertura() {
         Duration::from_millis(50),
     );
     let t = terminals(&e, false, 6);
-    // Avvio: niente processi.
+    // Start: no processes.
     assert_eq!(t.live_count(), 0);
-    // Apertura del progetto: l'elenco e la richiesta della UI.
+    // Opening the project: the list and the UI's request.
     let list = t.list(&e.project);
     assert_eq!(list.len(), 2);
     let plan = cortex_tauri_lib::take_live(&t, &ui, PID);
@@ -558,13 +558,13 @@ fn interruttore_spento_zero_processi_dopo_l_avvio_e_l_apertura() {
         assert_eq!(info.terminal.stop_reason, Some(StopReason::Restart));
         assert!(!info.status.is_live(), "in pausa · riavvio, non vivo");
     }
-    // La lista resta: niente è stato consumato.
+    // The list stays: nothing was consumed.
     assert_eq!(ui.live_terminals(PID).len(), 2);
     assert!(!e.log.exists(), "il Claude finto non è mai partito");
 }
 
 #[test]
-fn interruttore_acceso_tetto_1_parte_solo_il_piu_recente_con_resume() {
+fn switch_on_cap_1_only_the_most_recent_starts_with_resume() {
     let e = env();
     let (sid_a, sid_b) = after_restart(&e, "acceso");
     let ui = StateStore::open(
@@ -576,7 +576,7 @@ fn interruttore_acceso_tetto_1_parte_solo_il_piu_recente_con_resume() {
     assert_eq!(t.live_count(), 0, "all'avvio dell'app nessuno parte");
     let plan = cortex_tauri_lib::take_live(&t, &ui, PID);
     assert_eq!(plan, vec![TERM_B.to_string()], "il più recente, uno solo");
-    // La UI riapre ciascuno con la sua griglia (come «Riapri»).
+    // The UI reopens each one with its grid (like «Reopen»).
     let screen = Screen::default();
     for id in &plan {
         t.reopen(&e.project, id, 80, 24, false, screen.sink())
@@ -595,16 +595,16 @@ fn interruttore_acceso_tetto_1_parte_solo_il_piu_recente_con_resume() {
     assert_eq!(ui.live_terminals(PID), vec![TERM_A.to_string()]);
     let a = t.record(TERM_A).unwrap();
     assert_eq!(a.stop_reason, Some(StopReason::Restart));
-    // Una seconda richiesta (riapertura del progetto) non fa ripartire nessuno: tetto pieno.
+    // A second request (project reopened) restarts nobody: cap full.
     assert!(cortex_tauri_lib::take_live(&t, &ui, PID).is_empty());
     t.terminate_all(Duration::from_secs(3));
     assert!(common::eventually(WAIT, || processes_with(&sid_b) == 0));
 }
 
-/* ---------- All'uscita: i vivi diventano «in pausa · riavvio» ---------- */
+/* ---------- On exit: the live ones become «paused · restart» ---------- */
 
 #[test]
-fn all_uscita_la_shell_viva_torna_in_pausa_riavvio_e_nessuno_riparte() {
+fn on_exit_live_shell_comes_back_paused_restart_and_nothing_restarts() {
     let e = env();
     let ui = StateStore::open(
         common::isolated_gate(&e.data),
@@ -626,7 +626,7 @@ fn all_uscita_la_shell_viva_torna_in_pausa_riavvio_e_nessuno_riparte() {
         .unwrap();
     let id = info.terminal.id.clone();
     assert!(common::eventually(WAIT, || t.is_running(&id)));
-    // L'uscita dell'app (RunEvent::Exit): segno, stato, segnali.
+    // The app's exit (RunEvent::Exit): mark, state, signals.
     let live = t.mark_restart_all();
     assert_eq!(live, vec![(PID.to_string(), id.clone())]);
     let on_disk: TerminalsFile = serde_json::from_slice(
@@ -651,14 +651,14 @@ fn all_uscita_la_shell_viva_torna_in_pausa_riavvio_e_nessuno_riparte() {
         t.record(&id).unwrap().stop_reason,
         Some(StopReason::Restart)
     );
-    // Riavvio dell'app: il terminale c'è, fermo, «in pausa · riavvio».
+    // App restart: the terminal is there, stopped, «paused · restart».
     let t2 = terminals(&e, false, 6);
     let list = t2.list(&e.project);
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].terminal.stop_reason, Some(StopReason::Restart));
     assert!(!list[0].status.is_live());
     assert_eq!(t2.live_count(), 0);
-    // Alla chiusura successiva, senza averlo riaperto, resta in lista.
+    // At the next close, without having been reopened, it stays in the list.
     let ui2 = StateStore::open(
         common::isolated_gate(&e.data),
         None,
@@ -666,7 +666,7 @@ fn all_uscita_la_shell_viva_torna_in_pausa_riavvio_e_nessuno_riparte() {
     );
     ui2.set_live_terminals(&[], |p| t2.restart_pending(p));
     assert_eq!(ui2.live_terminals(PID), vec![id.clone()]);
-    // Riaperto e chiuso a mano: esce dalla lista.
+    // Reopened and closed by hand: it leaves the list.
     t2.reopen(&e.project, &id, 80, 24, false, Screen::default().sink())
         .unwrap();
     t2.interrupt(&id);

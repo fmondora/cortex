@@ -1,11 +1,11 @@
-// T11: riparti da dove eri. All'avvio lo stato salvato (`BootInfo.state`) semina gli store: tab del
-// riquadro e della barra 2, terminale, Sessione e la chat da riaprire, per ogni progetto e bot. Ogni
-// riferimento si verifica la prima volta che apri quel luogo; se non regge si scende al livello
-// sopra, senza finestre d'errore, con al massimo una riga discreta nel riquadro.
+// T11: pick up where you left off. At startup the saved state (`BootInfo.state`) seeds the stores: pane
+// and sidebar 2 tabs, terminal, Session and the chat to reopen, for every project and bot. Each
+// reference is checked the first time you open that place; if it does not hold, fall back one level,
+// with no error dialogs, at most a quiet line in the pane.
 //
-// Poi ogni cambio di posto, tab, chat, file, terminale o Sessione va a Rust (`update_state`), che
-// accorpa le scritture. Niente polling. Nessun processo riparte da qui: i terminali vivi alla
-// chiusura li riapre (se l'interruttore è acceso) Rust decide quali, la vista li avvia.
+// Then every change of place, tab, chat, file, terminal or Session goes to Rust (`update_state`),
+// which coalesces the writes. No polling. No process restarts from here: Rust decides which of the
+// terminals alive at close to reopen (if the switch is on), the view starts them.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
@@ -23,9 +23,9 @@ const SIDEBAR_TABS: SidebarTab[] = ['chat', 'files', 'agents']
 const PANES: Pane[] = ['chat', 'terminal', 'files', 'agents', 'session', 'settings']
 
 type ResumeState = {
-  /** Il tab della barra 2, per luogo (id del progetto o `bot:<UUID>`). */
+  /** The sidebar 2 tab, per place (project id or `bot:<UUID>`). */
   sidebarTab: Record<string, SidebarTab>
-  /** La riga discreta di una ricaduta («README.md non c'è più»), per luogo. */
+  /** The quiet line of a fallback («README.md is gone»), per place. */
   notice: Record<string, string | null>
   setSidebarTab(place: string, tab: SidebarTab): void
   dismissNotice(place: string): void
@@ -42,16 +42,16 @@ export const useResume = create<ResumeState>()((set, get) => ({
   },
 }))
 
-/** La riga di un file che non c'è più. */
+/** The line for a file that is gone. */
 export const missingFileNotice = (path: string) => `“${path}” is no longer there`
 
 /* ---------- Funzioni pure (testate) ---------- */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-/** Un luogo che Rust accetta: un progetto (UUID) o un bot (`bot:<UUID>`). */
+/** A place Rust accepts: a project (UUID) or a bot (`bot:<UUID>`). */
 export const isPlaceKey = (k: string) => UUID.test(k) || (k.startsWith(BOT_PREFIX) && UUID.test(k.slice(BOT_PREFIX.length)))
 
-/** I luoghi dello stato con le chiavi della UI (`bot:<UUID>` per i bot), senza `liveTerminals`. */
+/** The state's places with the UI keys (`bot:<UUID>` for bots), without `liveTerminals`. */
 export function placesOf(state: AppStateFile | null | undefined): Record<string, PlaceState> {
   const out: Record<string, PlaceState> = {}
   const strip = (p: PlaceState): PlaceState => {
@@ -67,28 +67,28 @@ export function locationOf(sel: Selection): StateLocation {
   return sel.kind === 'project' || sel.kind === 'bot' ? { kind: sel.kind, id: sel.id } : { kind: sel.kind }
 }
 
-/** Il tab del riquadro da cui ripartire: la Sessione solo se c'è la sua id. */
+/** The pane tab to start from: the Session only if its id is there. */
 export function seedPane(p: PlaceState): Pane | null {
   const pane = PANES.find((x) => x === p.pane) ?? null
   if (pane === 'session' && !p.sessionID) return 'chat'
   return pane
 }
 
-/* ---------- Stato del modulo ---------- */
+/* ---------- Module state ---------- */
 
-/** Lo stato letto all'avvio, per luogo: la base su cui si sovrappone ciò che cambia. */
+/** The state read at startup, per place: the base that changes are laid over. */
 let saved: Record<string, PlaceState> = {}
-/** Luoghi già ripresi in questa apertura. */
+/** Places already restored in this launch. */
 const restored = new Set<string>()
-/** Ultimo stato mandato a Rust, per luogo (JSON), e ultimo posto. */
+/** Last state sent to Rust, per place (JSON), and last place. */
 let sent: Record<string, string> = {}
 let sentLocation = ''
-/** La selezione iniziale era un bot: si verifica quando arriva l'elenco. */
+/** The initial selection was a bot: checked when the list arrives. */
 let botToCheck: string | null = null
 let pending: Promise<void> = Promise.resolve()
 let offs: (() => void)[] = []
 
-/** Per i test: si riparte da zero. */
+/** For the tests: start from scratch. */
 export function resetResume() {
   offs.forEach((f) => f())
   offs = []
@@ -102,12 +102,12 @@ export function resetResume() {
   useResume.setState({ sidebarTab: {}, notice: {} })
 }
 
-/** Aspetta che l'ultimo `update_state` sia arrivato a Rust (lo smoke, prima di uscire). */
+/** Waits until the last `update_state` has reached Rust (the smoke, before exiting). */
 export const flushStateSync = () => pending
 
 const note = (place: string, text: string) => useResume.setState({ notice: { ...useResume.getState().notice, [place]: text } })
 
-/* ---------- Semina all'avvio ---------- */
+/* ---------- Seeding at startup ---------- */
 
 function seed(boot: BootInfo, api: IpcClient) {
   resetResume()
@@ -138,7 +138,7 @@ function seed(boot: BootInfo, api: IpcClient) {
 
 onBoot(seed)
 
-/* ---------- Ripresa di un luogo, la prima volta che lo apri ---------- */
+/* ---------- Restoring a place, the first time you open it ---------- */
 
 function restoreSelection(api: IpcClient) {
   const sel = useApp.getState().selection
@@ -146,17 +146,17 @@ function restoreSelection(api: IpcClient) {
   else if (sel.kind === 'bot') void restorePlace(api, placeId(sel.id), false)
 }
 
-/** Verifica i riferimenti salvati del luogo e apre ciò che regge. Una volta per apertura. */
+/** Checks the place's saved references and opens what holds. Once per launch. */
 export async function restorePlace(api: IpcClient, place: string, project: boolean) {
   if (restored.has(place)) return
   restored.add(place)
   const p = saved[place] ?? {}
-  // Gli store possono non avere ancora l'api (gli effetti di Shell girano dopo il primo disegno).
+  // The stores may not have the api yet (Shell's effects run after the first paint).
   useFiles.getState().setApi(api)
   if (!useChats.getState().api) useChats.getState().setApi(api)
   useWork.getState().setApi(api)
   const jobs: Promise<unknown>[] = []
-  // File nel riquadro e accanto alla chat: si aprono solo se esistono ancora.
+  // File in the pane and next to the chat: opened only if they still exist.
   const openIfThere = async (path: string | undefined, beside: boolean) => {
     if (!path) return
     let exists = false
@@ -167,7 +167,7 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
     }
     const files = useFiles.getState()
     const map = beside ? files.side : files.open
-    if (map[place] !== undefined) return // nel frattempo hai scelto tu
+    if (map[place] !== undefined) return // you chose meanwhile
     if (exists) files.openFile(place, path, beside)
     else {
       useFiles.setState(beside ? { side: { ...files.side, [place]: null } } : { open: { ...files.open, [place]: null } })
@@ -175,7 +175,7 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
     }
   }
   jobs.push(openIfThere(p.file, false), openIfThere(p.sideFile, true))
-  // La Sessione aperta: unita o scartata → tab Chat (la Sessione resta nell'elenco col suo stato).
+  // The open Session: merged or discarded → Chat tab (the Session stays in the list with its status).
   if (project && seedPane(p) === 'session' && p.sessionID) {
     jobs.push(
       (async () => {
@@ -188,7 +188,7 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
       })(),
     )
   }
-  // «Riapri i terminali che erano vivi»: Rust dice quali (vuoto se spento), la vista li avvia.
+  // «Reopen terminals that were alive»: Rust says which (empty if off), the view starts them.
   if (project) {
     jobs.push(
       (async () => {
@@ -207,10 +207,10 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
   await Promise.all(jobs)
 }
 
-/* ---------- Verso Rust: ciò che cambia ---------- */
+/* ---------- Towards Rust: what changes ---------- */
 
-/** Lo stato di un luogo adesso: quello salvato, con sopra ciò che gli store sanno di quel luogo
- *  (una chiave presente vale anche se `null`: «niente»). Un luogo mai aperto resta com'era. */
+/** A place's state now: the saved one, with what the stores know about that place on top (a key
+ *  that is present counts even if `null`: «nothing»). A place never opened stays as it was. */
 export function placeStateNow(place: string): PlaceState {
   const out: PlaceState = { ...(saved[place] ?? {}) }
   const w = useWork.getState()
@@ -230,7 +230,7 @@ export function placeStateNow(place: string): PlaceState {
   over('sessionID', w.currentSession)
   over('file', f.open)
   over('sideFile', f.side)
-  // Un id locale (chat non ancora salvata) non si ricorda.
+  // A local id (chat not saved yet) is not remembered.
   if (out.chatID?.startsWith('local-')) delete out.chatID
   return out
 }
@@ -271,7 +271,7 @@ function startSync(api: IpcClient) {
     pending = pending.then(() => api.updateState(patch).catch(() => undefined))
   }
   const check = () => {
-    // Solo se è cambiato uno degli elenchi che contano (lo streaming di una chat non tocca questi).
+    // Only if one of the lists that matter changed (a chat's streaming does not touch these).
     const w = useWork.getState()
     const f = useFiles.getState()
     const next = [useApp.getState().selection, w.pane, w.currentTerminal, w.currentSession, useChats.getState().current, f.open, f.side, useResume.getState().sidebarTab]
@@ -283,7 +283,7 @@ function startSync(api: IpcClient) {
   }
   check()
   offs.push(useApp.subscribe(check), useWork.subscribe(check), useChats.subscribe(check), useFiles.subscribe(check), useResume.subscribe(check))
-  // Un altro luogo aperto: la sua ripresa.
+  // Another place opened: its restore.
   let lastSel = useApp.getState().selection
   offs.push(
     useApp.subscribe((s) => {
@@ -293,7 +293,7 @@ function startSync(api: IpcClient) {
       restoreSelection(api)
     }),
   )
-  // Il bot dell'ultima volta non c'è più: il primo progetto, poi niente.
+  // Last time's bot is gone: the first project, then nothing.
   offs.push(
     useBots.subscribe((s) => {
       if (!botToCheck || !s.load) return

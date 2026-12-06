@@ -1,5 +1,5 @@
-// Bot (T5): l'elenco vive in Rust (`<data>/bots/<slug>/bot.json`); qui la copia per la UI, riletta a
-// ogni `bots-changed`. Le azioni chiamano Rust e rileggono; gli errori restano in `error`.
+// Bots (T5): the list lives in Rust (`<data>/bots/<slug>/bot.json`); here the copy for the UI, reread at
+// every `bots-changed`. Actions call Rust and reread; errors stay in `error`.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
@@ -9,7 +9,7 @@ export type BotsState = {
   api: IpcClient | null
   load: BotsLoad | null
   error: string | null
-  /** Avviso di un salvataggio (es. modalità abbassata perché la piattaforma non la regge). */
+  /** A save's warning (e.g. mode lowered because the platform does not support it). */
   notice: string | null
   caps: Capability[]
   templates: BotTemplate[]
@@ -158,7 +158,7 @@ export const useBots = create<BotsState>()((set, get) => {
 const NONE: BotView[] = []
 export const useBotList = () => useBots((s) => s.load?.bots ?? NONE)
 
-/** Il bot selezionato, se c'è. */
+/** The selected bot, if any. */
 export function useBot(id: string | null): BotView | null {
   return useBots((s) => (id ? (s.load?.bots.find((b) => b.config.id === id) ?? null) : null))
 }

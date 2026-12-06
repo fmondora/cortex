@@ -29,17 +29,17 @@ try cEnc.encode(StoredPerms(version: 1, projects: [
     "1B4E28BA-2FA1-11D2-883F-0016D3CCA427": ChatPermissions(),
 ])).write(to: out.appendingPathComponent("chat-permissions.json"))
 
-// --- chat e indice (ConversationArchive vero) ---
+// --- chats and index (real ConversationArchive) ---
 let root = out.appendingPathComponent("conversations")
 let archive = ConversationArchive(root: root)
 let pid = UUID(uuidString: "3F2504E0-4F89-11D3-9A0C-0305E82C3301")!
 
-// Chat nuova: array vuoti, nessun facoltativo.
+// New chat: empty arrays, no optionals.
 var empty = Conversation(id: UUID(uuidString: "11111111-2222-3333-4444-555555555555")!, projectID: pid, title: "Nuova conversazione", createdAt: date("2026-12-01T10:00:00.250Z"))
 empty.updatedAt = date("2026-12-01T10:00:00.250Z")
 try archive.writeChat(empty)
 
-// Chat piena: ogni campo.
+// Full chat: every field.
 let sid = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!
 var full = Conversation(
     id: UUID(uuidString: "0F0E0D0C-0B0A-0908-0706-050403020100")!, projectID: pid, title: "Leggi «README» / test",
@@ -74,7 +74,7 @@ full.turnActive = true
 full.lastRun = ChatRunDiagnostics(arguments: ["-p", "ciao", "--resume", "x"], workingDirectory: "/tmp/wt/sessione uno", startedAt: date("2026-12-02T08:00:01Z"), endedAt: nil, exitCode: 1, signal: nil, stopped: false, killed: false, stderrTail: ["err"], lockHolder: "questa chat", unrecognizedLines: 2)
 try archive.writeChat(full)
 
-// Seconda chat «finita» con lastRun completo.
+// Second, «finished» chat with a complete lastRun.
 var done = Conversation(id: UUID(uuidString: "22222222-3333-4444-5555-666666666666")!, projectID: pid, title: "Finita", createdAt: date("2026-12-03T09:00:00Z"),
     messages: [.init(id: UUID(uuidString: "00000000-0000-0000-0000-000000000010")!, role: .user, text: "ciao", date: date("2026-12-03T09:00:01Z")),
                .init(id: UUID(uuidString: "00000000-0000-0000-0000-000000000011")!, role: .assistant, text: "Ciao!", date: date("2026-12-03T09:00:02Z"))])
@@ -86,7 +86,7 @@ try archive.writeChat(done)
 
 try archive.writeIndex(pid, [full.summary, empty.summary, done.summary])
 
-// File unico dei round precedenti.
+// Single file of the earlier rounds.
 struct Legacy: Codable { var version: Int; var projectID: UUID; var conversations: [Conversation] }
 try ConversationArchive.encoder().encode(Legacy(version: 1, projectID: pid, conversations: [done, empty])).write(to: out.appendingPathComponent("legacy.json"))
 print("scritto in \(out.path)")

@@ -1,8 +1,8 @@
-// Bench di T5, a parte come quelli dello streaming e di T4: nella pagina «Tutti i bot» la ricerca
-// fra 49 bot mostra il risultato in meno di 500 ms (soglia invariata, prima stava nel test
-// d'interfaccia di bots.test.tsx, dove girava in parallelo con gli altri file e sotto carico
-// misurava la macchina, non la pagina). Il filtro puro (< 50 ms) resta in bots.test.tsx.
-// Come il bench dello streaming: un picco isolato ripete la misura fino a due volte.
+// T5 bench, separate like the streaming and T4 ones: on the «All bots» page the search among 49 bots
+// shows the result in under 500 ms (threshold unchanged; it used to be in the UI test bots.test.tsx,
+// where it ran in parallel with the other files and under load measured the machine, not the page).
+// The pure filter (< 50 ms) stays in bots.test.tsx.
+// Like the streaming bench: an isolated spike repeats the measurement up to twice.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { Shell } from '../App'
@@ -13,7 +13,7 @@ import { fakeBackend, fiftyBots, makeBoot, resetStore } from './helpers'
 beforeEach(() => resetStore())
 
 describe('bench bot (T5)', () => {
-  it('«Tutti i bot»: la ricerca fra 49 bot si vede in meno di 500 ms', { retry: 2 }, async () => {
+  it('«All bots»: the search among 49 bots shows in under 500 ms', { retry: 2 }, async () => {
     const boot = makeBoot()
     const back = fakeBackend(boot, [], [], [], [], {}, fiftyBots())
     act(() => useApp.getState().init(boot, back.api))

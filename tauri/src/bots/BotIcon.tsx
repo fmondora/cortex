@@ -1,4 +1,4 @@
-// L'icona rotonda del bot: simbolo + colore da bot.json, con il pallino di stato.
+// The bot's round icon: symbol + color from bot.json, with the status dot.
 
 import { BookOpen, Bot, Eye, FlaskConical, PenLine, Search, Shield, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
 import type { BotView } from '../ipc/types'
@@ -25,7 +25,7 @@ export function BotGlyph({ symbol, color, size = 32 }: { symbol: string; color: 
   )
 }
 
-/** Pallino: verde al lavoro, giallo in coda, pieno se cerca te; niente se fermo. */
+/** Dot: green while working, yellow when queued, filled if it wants you; none when stopped. */
 export function StatusDot({ v }: { v: BotView }) {
   const seeking = v.activity === 'seeking' || v.pendingMemory > 0 || v.soulProposal
   const cls = v.config.paused

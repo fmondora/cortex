@@ -1,12 +1,12 @@
-//! MEMORY.md di un bot (piano §5.6): `cortex_remember` in due modalità.
+//! A bot's MEMORY.md (plan §5.6): `cortex_remember` in two modes.
 //!
-//! - **Propone e approvo io** (default): la voce resta in attesa in `memoria-in-attesa.json` e c'è
-//!   **un'**Attenzione `memoryPending` per bot («vuole ricordare N cose», Approva tutte / Scarta
-//!   tutte); voce per voce si decide nella pagina del bot.
-//! - **Scrive da sola**: la voce va in coda a MEMORY.md con la data; resta fra le «recenti» con
-//!   Annulla (che toglie esattamente quella riga).
+//! - **Proposes and I approve** (default): the entry waits in `memoria-in-attesa.json` and there is
+//!   **one** `memoryPending` Attention per bot («wants to remember N things», Approve all / Discard
+//!   all); entry by entry is decided on the bot's page.
+//! - **Writes by itself**: the entry is appended to MEMORY.md with the date; it stays among the
+//!   «recent» ones with Undo (which removes exactly that line).
 //!
-//! Oltre 20 KB Cortex propone una compattazione con un'Attenzione e non tronca mai da solo.
+//! Above 20 KB Cortex proposes a compaction with an Attention and never truncates by itself.
 
 use super::model::{BotConfig, Disturb, MemoryMode, MEMORY_FILE};
 use super::store::BotStore;
@@ -19,7 +19,7 @@ use std::path::Path;
 
 pub const PENDING_FILE: &str = "memoria-in-attesa.json";
 pub const COMPACT_LIMIT: u64 = 20 * 1024;
-/// Recenti con Annulla, al massimo.
+/// Recent entries with Undo, at most.
 const RECENT_AUTO: usize = 20;
 const MAX_ENTRY: usize = 2_000;
 
@@ -30,7 +30,7 @@ pub struct MemoryEntry {
     pub text: String,
     #[serde(with = "iso_secs")]
     pub created_at: Date,
-    /// La riga scritta in MEMORY.md (solo per quelle già scritte: serve ad Annulla).
+    /// The line written in MEMORY.md (only for those already written: Undo needs it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
 }
@@ -46,11 +46,11 @@ pub struct MemoryFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "status")]
 pub enum RememberOutcome {
-    /// In attesa della tua approvazione.
+    /// Waiting for your approval.
     Pending { id: String },
-    /// Scritta in MEMORY.md (con Annulla).
+    /// Written in MEMORY.md (with Undo).
     Written { id: String },
-    /// Già in memoria o già in attesa: niente di nuovo.
+    /// Already in memory or already pending: nothing new.
     Duplicate,
 }
 
@@ -112,7 +112,7 @@ fn line_for(entry: &MemoryEntry) -> String {
     format!("- {day} · {}", entry.text)
 }
 
-/// Accoda una riga a MEMORY.md (con un a capo prima, se serve).
+/// Appends a line to MEMORY.md (with a newline before it, if needed).
 fn append_line(store: &BotStore, dir: &Path, line: &str) -> CortexResult<()> {
     let path = dir.join(MEMORY_FILE);
     let mut text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -124,7 +124,7 @@ fn append_line(store: &BotStore, dir: &Path, line: &str) -> CortexResult<()> {
     store.write_text(&path, &text)
 }
 
-/// `cortex_remember`: secondo la modalità del bot.
+/// `cortex_remember`: according to the bot's mode.
 pub fn remember(
     store: &BotStore,
     hub: &Hub,
@@ -173,7 +173,7 @@ fn quiet(bot: &BotConfig) -> bool {
     bot.disturb != Disturb::All
 }
 
-/// L'Attenzione unica «vuole ricordare N cose» (o nessuna se non resta niente in attesa).
+/// The single «wants to remember N things» Attention (or none if nothing is pending).
 pub fn raise_pending(hub: &Hub, bot: &BotConfig, n: usize) {
     if n == 0 {
         hub.attentions.resolve_source(SourceType::Memory, &bot.id);
@@ -197,7 +197,7 @@ pub fn raise_pending(hub: &Hub, bot: &BotConfig, n: usize) {
     );
 }
 
-/// Oltre 20 KB: un'Attenzione che propone di compattare (mai troncare da soli).
+/// Above 20 KB: an Attention proposing to compact (never truncate by ourselves).
 pub fn check_size(store: &BotStore, hub: &Hub, bot: &BotConfig) -> CortexResult<()> {
     let dir = store.dir(&bot.id)?;
     let bytes = std::fs::metadata(dir.join(MEMORY_FILE))
@@ -221,7 +221,7 @@ pub fn check_size(store: &BotStore, hub: &Hub, bot: &BotConfig) -> CortexResult<
     Ok(())
 }
 
-/// Approva le voci in attesa (`None` = tutte): finiscono in MEMORY.md.
+/// Approves the pending entries (`None` = all): they go into MEMORY.md.
 pub fn approve(
     store: &BotStore,
     hub: &Hub,
@@ -248,7 +248,7 @@ pub fn approve(
     Ok(take.len())
 }
 
-/// Scarta le voci in attesa (`None` = tutte).
+/// Discards the pending entries (`None` = all).
 pub fn reject(
     store: &BotStore,
     hub: &Hub,
@@ -270,8 +270,8 @@ pub fn reject(
     Ok(n)
 }
 
-/// «Annulla» di una voce scritta da sola: toglie da MEMORY.md esattamente quella riga (l'ultima
-/// uguale, se ce ne fossero due).
+/// «Undo» of an entry written by itself: removes exactly that line from MEMORY.md (the last equal one,
+/// if there were two).
 pub fn undo(store: &BotStore, bot: &BotConfig, id: &str) -> CortexResult<()> {
     let dir = store.dir(&bot.id)?;
     let _one = store.files_lock();
@@ -294,7 +294,7 @@ pub fn undo(store: &BotStore, bot: &BotConfig, id: &str) -> CortexResult<()> {
     save(store, &dir, &f)
 }
 
-/// MEMORY.md corretta a mano dall'utente.
+/// MEMORY.md corrected by hand by the user.
 pub fn write(store: &BotStore, hub: &Hub, bot: &BotConfig, text: &str) -> CortexResult<()> {
     let dir = store.dir(&bot.id)?;
     {

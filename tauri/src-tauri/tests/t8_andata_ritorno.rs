@@ -1,13 +1,13 @@
-//! T8, andata e ritorno con l'app Swift su una cartella dati completa (solo /tmp).
+//! T8, round trip with the Swift app on a complete data folder (/tmp only).
 //!
-//! Andata: una cartella scritta dai modelli e dagli store Swift veri (`fixtures/swift/genera-t8.swift`;
-//! copia in `fixtures/swift/t8/`, o una fresca con `CORTEX_T8_SWIFT_DIR=<dir>` che contiene `dati/` e
-//! `riassunto.json`) si legge con i decoder di Tauri senza perdite: stesso riassunto di Swift.
-//! Ritorno: gli store di Tauri ci lavorano sopra (migrazione pre-v11, una chat nuova con un turno del
-//! Claude finto, rinomine, archivio, permessi, un terminale `/bin/sh`, Sessione interrotta al riavvio,
-//! impostazioni) e la riscrivono; con `CORTEX_T8_TAURI_DIR=/tmp/<dir>` il risultato resta in
-//! `<dir>/dati` col riassunto di Tauri in `<dir>/riassunto-tauri.json`, che `genera-t8 leggi`
-//! deve ritrovare identico leggendo con gli store Swift (lo fa `scripts/smoke-t8.sh`).
+//! Outward: a folder written by the real Swift models and stores (`fixtures/swift/genera-t8.swift`;
+//! a copy in `fixtures/swift/t8/`, or a fresh one with `CORTEX_T8_SWIFT_DIR=<dir>` containing `dati/`
+//! and `riassunto.json`) is read by Tauri's decoders without losses: same summary as Swift.
+//! Return: Tauri's stores work on it (pre-v11 migration, a new chat with a turn of the fake Claude,
+//! renames, archive, permissions, a `/bin/sh` terminal, a Session interrupted at restart, settings)
+//! and rewrite it; with `CORTEX_T8_TAURI_DIR=/tmp/<dir>` the result stays in `<dir>/dati` with
+//! Tauri's summary in `<dir>/riassunto-tauri.json`, which `genera-t8 leggi` must find identical
+//! when reading with the Swift stores (`scripts/smoke-t8.sh` does it).
 
 mod common;
 
@@ -36,10 +36,10 @@ use std::time::Duration;
 const ALFA: &str = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
 const BETA: &str = "9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D";
 const GAMMA: &str = "1B4E28BA-2FA1-11D2-883F-0016D3CCA427";
-const VUOTA: &str = "11111111-2222-3333-4444-555555555555";
+const EMPTY_CHAT: &str = "11111111-2222-3333-4444-555555555555";
 const ROOTS: &str = "/tmp/cortex-t8-progetti";
 
-/// Lo stesso riassunto di `genera-t8.swift` (`Summary`), calcolato con i decoder di Tauri.
+/// The same summary as `genera-t8.swift` (`Summary`), computed with Tauri's decoders.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Summary {
@@ -173,7 +173,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// La cartella scritta da Swift e il suo riassunto.
+/// The folder written by Swift and its summary.
 fn swift_side() -> (PathBuf, PathBuf) {
     let base = match std::env::var("CORTEX_T8_SWIFT_DIR") {
         Ok(d) => {
@@ -198,10 +198,10 @@ fn agents_config() -> AgentsConfig {
 }
 
 #[test]
-fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
+fn swift_writes_tauri_reads_losslessly_and_rewrites() {
     let (src, expected) = swift_side();
 
-    // --- Andata: Swift → Tauri, sola lettura ---
+    // --- Outward: Swift → Tauri, read only ---
     let report = verify::verify_data_dir(&src);
     assert!(report.ok, "{:#?}", report.items);
     assert_eq!(report.legacy, 1, "il file pre-v11 di beta");
@@ -216,7 +216,7 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
         "Tauri legge gli stessi dati che Swift ha scritto"
     );
 
-    // --- Ritorno: Tauri ci lavora e riscrive ---
+    // --- Return: Tauri works on it and rewrites ---
     let keep = std::env::var("CORTEX_T8_TAURI_DIR").ok();
     let tmp = common::tmp();
     let base = match &keep {
@@ -234,12 +234,12 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
     }
     let gate = common::isolated_gate(&work);
 
-    // Progetti: rinomina e aggiunta.
+    // Projects: rename and addition.
     projects::rename(&work, &gate, GAMMA, "gamma rinominato").unwrap();
     projects::add(&work, &gate, &format!("{ROOTS}/delta")).unwrap();
 
-    // Chat: migrazione pre-v11 di beta, una chat nuova in alfa con un turno vero del finto,
-    // rinominata; la vuota archiviata.
+    // Chats: pre-v11 migration of beta, a new chat in alfa with a real turn of the fake,
+    // renamed; the empty one archived.
     let log = base.join("finto.log");
     let chats = ChatStore::new(gate.clone(), EditLock::new(), common::config("ok", &log));
     assert_eq!(chats.list(BETA).chats.len(), 2);
@@ -249,17 +249,17 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
         id: ALFA.into(),
         root_path: format!("{ROOTS}/alfa"),
     };
-    let nuova = chats.create(&alfa, CreateChatOpts::default()).unwrap();
+    let created = chats.create(&alfa, CreateChatOpts::default()).unwrap();
     let c = common::Collector::new();
     chats
-        .send(&alfa, &nuova.id, "ciao dal giro di ritorno", c.sink())
+        .send(&alfa, &created.id, "ciao dal giro di ritorno", c.sink())
         .unwrap();
     c.wait_finished(Duration::from_secs(20));
     assert_eq!(c.status(), Some(TurnStatus::Complete));
-    chats.rename(ALFA, &nuova.id, "Scritta da Tauri").unwrap();
-    chats.archive_chat(ALFA, VUOTA).unwrap();
+    chats.rename(ALFA, &created.id, "Scritta da Tauri").unwrap();
+    chats.archive_chat(ALFA, EMPTY_CHAT).unwrap();
 
-    // Permessi predefiniti di beta.
+    // Default permissions of beta.
     let mut perms = PermissionDefaults::load(&work, true);
     assert!(perms.set(
         BETA,
@@ -271,7 +271,7 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
     ));
     perms.save(&work).unwrap();
 
-    // Agenti, Sessioni (quella «in corso» con agente diventa interrotta e si riscrive), terminali.
+    // Agents, Sessions (the «in progress» one with an agent becomes interrupted and is rewritten), terminals.
     let agents = AgentStore::new(gate.clone(), agents_config());
     agents.persist().unwrap();
     let lock = EditLock::new();
@@ -320,7 +320,7 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
             Arc::new(|_| {}),
         )
         .unwrap();
-    // La shell esce da sola: il terminale resta nell'elenco (come Swift), salvato su disco.
+    // The shell exits on its own: the terminal stays in the list (like Swift), saved to disk.
     terminals.write(&info.terminal.id, b"exit\n").unwrap();
     assert!(terminals.wait_exit(&info.terminal.id, Duration::from_secs(5)));
     terminals.save(ALFA).unwrap();
@@ -328,7 +328,7 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
     ts.font_size = 15.0;
     terminals.update_settings(ts).unwrap();
 
-    // --- Dopo Tauri: tutto si rilegge, niente pre-v11, niente perso ---
+    // --- After Tauri: everything reads back, no pre-v11, nothing lost ---
     let after = verify::verify_data_dir(&work);
     assert!(after.ok, "{:#?}", after.items);
     assert_eq!(after.legacy, 0, "pre-v11 migrato");
@@ -347,7 +347,7 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
     assert!(s
         .chats
         .iter()
-        .any(|c| c.contains(VUOTA) && c.ends_with("|true")));
+        .any(|c| c.contains(EMPTY_CHAT) && c.ends_with("|true")));
     assert!(s
         .chats
         .iter()
@@ -359,7 +359,7 @@ fn swift_scrive_tauri_legge_senza_perdite_e_riscrive() {
         .iter()
         .any(|x| x.ends_with("|Con agente|interrupted")));
     assert!(s.terminal_settings.starts_with("Menlo|15|"));
-    // Tutto il resto di Swift è arrivato intatto.
+    // Everything else from Swift arrived intact.
     let before = summary(&src);
     for p in before.projects.iter().filter(|p| !p.starts_with(GAMMA)) {
         assert!(s.projects.contains(p), "{p}");

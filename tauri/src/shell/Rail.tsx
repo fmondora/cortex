@@ -1,5 +1,5 @@
-// Barra 1, stretta (76 px): Attenzioni, In corso, Progetti (quadrati), Bot (rotondi), Impostazioni.
-// Resta sempre sul tema dell'app.
+// Bar 1, narrow (76 px): Attention, Running, Projects (squares), Bots (round), Settings.
+// It always keeps the app's theme.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Activity, Bell, FolderX, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon } from 'lucide-react'
@@ -15,7 +15,7 @@ import { useAppTheme } from '../themes/ThemeProvider'
 import { Settings } from './Settings'
 import { L, P, T } from '../ui/labels'
 
-/** Le iniziali del quadrato: prima lettera maiuscola + la seconda della prima parola, o le iniziali di due parole. */
+/** The square's initials: first letter upper-cased + the second of the first word, or the initials of two words. */
 export function initials(name: string): string {
   const words = name.trim().split(/[\s_-]+/).filter(Boolean)
   if (words.length === 0) return '?'
@@ -76,7 +76,7 @@ function RailButton({
   )
 }
 
-/** Il numerino sull'icona: pieno se c'è qualcosa di urgente. */
+/** The small number on the icon: filled if something is urgent. */
 function Count({ n, strong, testId }: { n: number; strong?: boolean; testId: string }) {
   return (
     <span

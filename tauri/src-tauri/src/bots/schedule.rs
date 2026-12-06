@@ -1,15 +1,14 @@
-//! Trigger a tempo (spec bot §8, opzione A): cron a 5 campi, **un solo timer** armato sulla
-//! prossima scadenza di tutti i bot, nessun polling. All'avvio, al risveglio e a ogni scatto si
-//! ricalcola; una scadenza persa (app chiusa, Mac a dormire) parte **una volta**, non una per
-//! ogni scadenza saltata.
+//! Timed triggers (bot spec §8, option A): 5-field cron, **a single timer** armed on the next due time
+//! of all bots, no polling. At startup, at wake-up and at every tick it is recomputed; a missed due
+//! time (app closed, Mac asleep) fires **once**, not once per skipped due time.
 //!
-//! Il calcolo è puro e prende l'ora da fuori (`due`), così i test usano un orologio finto.
+//! The computation is pure and takes the time from outside (`due`), so the tests use a fake clock.
 
 use chrono::{DateTime, Datelike, Duration as CDuration, NaiveDate, TimeZone, Timelike, Utc};
 use std::collections::BTreeSet;
 
-/// Un'espressione cron a 5 campi: minuto, ora, giorno del mese, mese, giorno della settimana
-/// (0 o 7 = domenica). Ammessi `*`, liste `a,b`, intervalli `a-b`, passi `*/n` e `a-b/n`.
+/// A 5-field cron expression: minute, hour, day of month, month, day of week (0 or 7 = Sunday).
+/// Allowed: `*`, lists `a,b`, ranges `a-b`, steps `*/n` and `a-b/n`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cron {
     minutes: BTreeSet<u32>,
@@ -90,7 +89,7 @@ impl Cron {
         })
     }
 
-    /// Il giorno va bene? Come cron: con giorno del mese **e** della settimana ristretti basta uno.
+    /// Is the day fine? Like cron: with both day of month **and** day of week restricted, one is enough.
     fn day_matches(&self, d: NaiveDate) -> bool {
         if !self.months.contains(&d.month()) {
             return false;
@@ -105,8 +104,8 @@ impl Cron {
         }
     }
 
-    /// La prima scadenza **dopo** `after`, nel fuso `tz`. Un'ora che non esiste (passaggio
-    /// all'ora legale) si salta; un'ora doppia vale la prima volta. Al massimo 5 anni avanti.
+    /// The first due time **after** `after`, in time zone `tz`. An hour that does not exist (switch to
+    /// daylight saving time) is skipped; a doubled hour counts the first time. At most 5 years ahead.
     pub fn next_after<Tz: TimeZone>(&self, after: DateTime<Utc>, tz: &Tz) -> Option<DateTime<Utc>> {
         let local = after.with_timezone(tz).naive_local();
         let mut day = local.date();
@@ -134,8 +133,8 @@ impl Cron {
     }
 }
 
-/// Una pianificazione da controllare: bot, orario, ultima volta che è partita (o da quando la si
-/// conosce, se non è mai partita).
+/// A schedule to check: bot, schedule, last time it fired (or since when it is known, if it never
+/// fired).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slot {
     pub bot_id: String,
@@ -144,8 +143,8 @@ pub struct Slot {
     pub since: DateTime<Utc>,
 }
 
-/// Le pianificazioni scadute a `now` (al più una per orario, anche se ne ha perse dieci) e la
-/// prossima scadenza fra tutte (per armare l'unico timer).
+/// The schedules due at `now` (at most one per schedule, even if it missed ten) and the next due time
+/// among all (to arm the single timer).
 pub fn due<Tz: TimeZone>(
     slots: &[Slot],
     now: DateTime<Utc>,
@@ -173,12 +172,12 @@ pub fn due<Tz: TimeZone>(
     (fire, next)
 }
 
-/// Quanto dorme al massimo il timer: il tempo di un Mac che dorme non conta nell'attesa, quindi
-/// dopo un risveglio la scadenza persa parte entro questo ritardo (o subito, se la finestra
-/// torna in primo piano).
+/// The longest the timer sleeps: the time of a sleeping Mac does not count in the wait, so after a
+/// wake-up the missed due time fires within this delay (or at once, if the window comes back to the
+/// front).
 pub const MAX_SLEEP: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
-/// Da ora alla prossima scadenza, con il tetto di [`MAX_SLEEP`].
+/// From now to the next due time, capped at [`MAX_SLEEP`].
 pub fn sleep_for(now: DateTime<Utc>, next: Option<DateTime<Utc>>) -> std::time::Duration {
     match next {
         Some(n) if n > now => (n - now)
@@ -191,21 +190,21 @@ pub fn sleep_for(now: DateTime<Utc>, next: Option<DateTime<Utc>>) -> std::time::
     }
 }
 
-/// Un'ora di un giorno, per i test: `at(2026, 12, 7, 9, 0)` in UTC.
+/// A time of a day, for the tests: `at(2026, 12, 7, 9, 0)` in UTC.
 pub fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(y, mo, d, h, mi, 0)
         .single()
         .unwrap_or_else(Utc::now)
 }
 
-/// Il giorno locale di una data (per il budget giornaliero), come `AAAA-MM-GG`.
+/// The local day of a date (for the daily budget), as `YYYY-MM-DD`.
 pub fn local_day(t: DateTime<Utc>) -> String {
     t.with_timezone(&chrono::Local)
         .format("%Y-%m-%d")
         .to_string()
 }
 
-/// Mezzanotte di oggi più `d` giorni, in UTC (per i test).
+/// Midnight today plus `d` days, in UTC (for the tests).
 pub fn days(d: i64) -> CDuration {
     CDuration::days(d)
 }

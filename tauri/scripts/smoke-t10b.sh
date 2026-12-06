@@ -1,13 +1,13 @@
 #!/bin/zsh
-# Smoke di T10b: il terminale prende il tema e segna le righe tue. Solo /tmp:
-# CORTEX_DATA_DIR=/tmp/cortex-tauri-t10b, HOME finto in /tmp con un suo .zshrc, shell /bin/zsh.
-# Il frontend apre la shell in un'istanza xterm vera con i colori del tema, scrive `echo a` e
-# `false`, conta i segni OSC 133; Rust controlla che nessun file sotto HOME sia stato creato o
-# cambiato mentre la shell gira. Niente agenti, niente `claude`.
+# T10b smoke: the terminal takes the theme and marks your lines. /tmp only:
+# CORTEX_DATA_DIR=/tmp/cortex-tauri-t10b, fake HOME in /tmp with its own .zshrc, shell /bin/zsh.
+# The frontend opens the shell in a real xterm instance with the theme's colours, types `echo a` and
+# `false`, counts the OSC 133 marks; Rust checks that no file under HOME was created or changed
+# while the shell runs. No agents, no `claude`.
 set -u
 cd "${0:A:h}/.."
 BIN=src-tauri/target/debug/cortex-tauri
-[[ -x $BIN ]] || { echo "manca $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
+[[ -x $BIN ]] || { echo "missing $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
 
 PID=3F2504E0-4F89-11D3-9A0C-0305E82C3301
 D=/tmp/cortex-tauri-t10b
@@ -29,8 +29,8 @@ cat > $D/projects.json <<JSON
 }
 JSON
 print -r -- '{ "shellPath" : "/bin/zsh" }' > $D/terminal-settings.json
-# Il .zshrc «dell'utente» finto. HISTFILE spento: all'uscita zsh scriverebbe la sua storia in HOME
-# (lo fa /etc/zshrc di macOS, non Cortex), e il controllo dopo l'uscita la conterebbe.
+# The fake «user's» .zshrc. HISTFILE off: on exit zsh would write its history in HOME
+# (macOS's /etc/zshrc does it, not Cortex), and the check after the exit would count it.
 print -r -- $'export CORTEX_PROVA_ZSHRC=1\nunset HISTFILE' > $H/.zshrc
 before=$(cd $H && ls -lAT)
 
@@ -45,16 +45,16 @@ code=$?
 t1=$(ms)
 line=$(print -r -- "$out" | grep '^{"smoke"')
 echo "terminal-theme: $line"
-echo "terminal-theme: uscita $code in $(( t1 - t0 )) ms"
-[[ $code == 0 ]] || { echo "  FALLITO: codice $code (stderr in $ERR)"; fail=1 }
-[[ $line == '{"smoke":"ok","ansi16":true,"marks":2,"errorMarks":1,"homeUntouched":true}' ]] || { echo "  FALLITO: riga inattesa"; fail=1 }
-(( t1 - t0 < 30000 )) || { echo "  FALLITO: oltre 30 s"; fail=1 }
+echo "terminal-theme: exit $code in $(( t1 - t0 )) ms"
+[[ $code == 0 ]] || { echo "  FAILED: code $code (stderr in $ERR)"; fail=1 }
+[[ $line == '{"smoke":"ok","ansi16":true,"marks":2,"errorMarks":1,"homeUntouched":true}' ]] || { echo "  FAILED: unexpected line"; fail=1 }
+(( t1 - t0 < 30000 )) || { echo "  FAILED: over 30 s"; fail=1 }
 
-# Gli script dell'integrazione stanno nella cartella dati; HOME è come prima anche dopo l'uscita.
-[[ -f $D/shell-integration/zsh/.zshenv && -f $D/shell-integration/zsh/cortex.zsh ]] || { echo "  FALLITO: script dell'integrazione mancanti"; fail=1 }
+# The integration scripts live in the data folder; HOME is as before even after the exit.
+[[ -f $D/shell-integration/zsh/.zshenv && -f $D/shell-integration/zsh/cortex.zsh ]] || { echo "  FAILED: integration scripts missing"; fail=1 }
 after=$(cd $H && ls -lAT)
-[[ $before == $after ]] && echo "terminal-theme: HOME finto identico dopo l'uscita" || { echo "  FALLITO: HOME cambiato"; diff <(print -r -- $before) <(print -r -- $after); fail=1 }
-[[ -e $D/.instance.lock ]] && { echo "  FALLITO: .instance.lock non rimosso"; fail=1 }
+[[ $before == $after ]] && echo "terminal-theme: fake HOME identical after the exit" || { echo "  FAILED: HOME changed"; diff <(print -r -- $before) <(print -r -- $after); fail=1 }
+[[ -e $D/.instance.lock ]] && { echo "  FAILED: .instance.lock not removed"; fail=1 }
 left=$(pgrep -f "$D" | wc -l | tr -d ' ')
-[[ $left == 0 ]] || { echo "  FALLITO: $left processi rimasti"; fail=1 }
+[[ $left == 0 ]] || { echo "  FAILED: $left processes left"; fail=1 }
 exit $fail

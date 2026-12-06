@@ -1,9 +1,9 @@
-//! Sessioni (T2): worktree `cortex/<slug>` + agente + log + diff + Approva/Scarta, con
-//! `sessions.json` e `logs/<id>.log` nel formato dell'app Swift (`store`, `model`, `worktree`).
+//! Sessions (T2): worktree `cortex/<slug>` + agent + log + diff + Approve/Discard, with
+//! `sessions.json` and `logs/<id>.log` in the Swift app's format (`store`, `model`, `worktree`).
 //!
-//! Qui sotto la lettura leggera usata dalle chat (da T1): spazio di lavoro di una chat (worktree di
-//! una Sessione esistente) e avviso quando la Sessione è stata unita, scartata o eliminata. Si
-//! leggono solo i campi utili; un file di versione più recente o illeggibile = nessuna sessione nota.
+//! Below, the light read used by the chats (since T1): a chat's workspace (worktree of an existing
+//! Session) and a notice when the Session was merged, discarded or deleted. Only the useful fields
+//! are read; a file of a newer version or unreadable = no known session.
 
 pub mod agent_process;
 pub mod diff;
@@ -31,7 +31,7 @@ pub struct SessionInfo {
     pub status: String,
 }
 
-/// `None` = file assente, illeggibile o più recente: non si sa nulla delle sessioni.
+/// `None` = file missing, unreadable or newer: nothing is known about the sessions.
 pub fn load(data_dir: &Path) -> Option<Vec<SessionInfo>> {
     let bytes = std::fs::read(data_dir.join(SESSIONS_FILE)).ok()?;
     let v: Value = serde_json::from_slice(&bytes).ok()?;
@@ -55,7 +55,7 @@ pub fn load(data_dir: &Path) -> Option<Vec<SessionInfo>> {
     )
 }
 
-/// Spazi sceglibili: la cartella principale e i worktree delle Sessioni non unite che esistono.
+/// Selectable spaces: the main folder and the worktrees of the unmerged Sessions that exist.
 pub fn available_workspaces(data_dir: &Path, project_id: &str) -> Vec<ChatWorkspace> {
     let mut out = vec![ChatWorkspace::default()];
     for s in load(data_dir).unwrap_or_default() {
@@ -73,7 +73,7 @@ pub fn available_workspaces(data_dir: &Path, project_id: &str) -> Vec<ChatWorksp
     out
 }
 
-/// Perché il worktree della chat non è utilizzabile (`None` = lo è, o è la cartella principale).
+/// Why the chat's worktree is not usable (`None` = it is, or it is the main folder).
 pub fn workspace_issue(data_dir: &Path, ws: &ChatWorkspace) -> Option<String> {
     let session_id = ws.session_id.as_ref()?;
     let title = ws.title.clone().unwrap_or_else(|| "session".into());

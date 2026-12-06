@@ -1,5 +1,5 @@
-// «In esecuzione ora»: chi l'ha avviata, da quanto gira, Ferma. In testa alle Attenzioni e, intera,
-// nella pagina «In corso».
+// «Running now»: who started it, how long it has been running, Stop. At the top of Attention and, in
+// full, on the «Running» page.
 
 import { useEffect, useState } from 'react'
 import { Square } from 'lucide-react'
@@ -12,7 +12,7 @@ import { L, T } from '../ui/labels'
 import { useWork } from '../state/work'
 import { DEFAULT_MAX_LIVE_AGENTS } from '../ipc/types'
 
-/** Un orologio che batte ogni secondo, solo finché la lista è a schermo. */
+/** A clock that ticks every second, only while the list is on screen. */
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {

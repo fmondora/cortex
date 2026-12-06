@@ -1,6 +1,6 @@
-// Mappa del sistema agentico (T6): la scansione vive in Rust; qui la copia per la UI, la pagina
-// aperta per luogo (mappa, dettaglio di un agente, Marketplace), le bozze degli agenti modificati a
-// mano e le prove MCP chieste dall'utente. Si rilegge a ogni `agentic-changed`.
+// Map of the agentic system (T6): the scan lives in Rust; here the copy for the UI, the page open per
+// place (map, an agent's detail, Marketplace), the drafts of agents edited by hand and the MCP probes
+// the user asked for. Reread at every `agentic-changed`.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
@@ -10,9 +10,9 @@ export type AgenticPage =
   | { type: 'map' }
   | { type: 'agent'; path: string }
   | { type: 'market'; market?: string; plugin?: string }
-  /** Una pipeline (T7): la lavagna, il giro scelto (`run`) e il nodo aperto. */
+  /** A pipeline (T7): the board, the chosen run (`run`) and the open node. */
   | { type: 'pipeline'; id: string; run?: string; node?: string }
-  /** «Leggi con l'AI» (T7). */
+  /** «Read with AI» (T7). */
   | { type: 'read' }
 
 const MAP: AgenticPage = { type: 'map' }
@@ -25,14 +25,14 @@ export type AgenticState = {
   loading: Record<string, boolean>
   errors: Record<string, string | null>
   page: Record<string, AgenticPage>
-  /** Ultima lettura dal disco, per `placeId|path`. */
+  /** Last read from disk, by `placeId|path`. */
   details: Record<string, AgentDetail>
   detailErrors: Record<string, string | null>
-  /** Testo modificato e non salvato. */
+  /** Edited, unsaved text. */
   drafts: Record<string, string>
-  /** L'impronta su cui si basa la bozza: se il disco cambia, banner. */
+  /** The hash the draft is based on: if the disk changes, banner. */
   base: Record<string, string>
-  /** Il salvataggio ha trovato il file cambiato: niente scritto. */
+  /** The save found the file changed: nothing written. */
   conflicts: Record<string, boolean>
   saving: Record<string, boolean>
   notices: Record<string, string | null>
@@ -47,9 +47,9 @@ export type AgenticState = {
   pageOf(placeId: string): AgenticPage
   loadDetail(placeId: string, path: string): Promise<void>
   setDraft(placeId: string, path: string, text: string | null): void
-  /** Salva la bozza. `overwrite`: «Mantieni la mia» (sull'impronta attuale del disco, dopo conferma). */
+  /** Saves the draft. `overwrite`: «Keep mine» (on the current disk hash, after confirmation). */
   saveAgent(placeId: string, path: string, overwrite?: boolean): Promise<boolean>
-  /** Ricarica dal disco, buttando la bozza. */
+  /** Reloads from disk, dropping the draft. */
   reloadAgent(placeId: string, path: string): Promise<void>
   loadMarkets(placeId: string): Promise<void>
   pluginAction(placeId: string, pluginId: string, action: PluginAction): Promise<boolean>
@@ -122,7 +122,7 @@ export const useAgentic = create<AgenticState>()((set, get) => {
         set({
           details: { ...get().details, [key]: d },
           detailErrors: { ...get().detailErrors, [key]: null },
-          // Senza bozza la base segue il disco; con la bozza resta quella da cui è partita.
+          // Without a draft the base follows the disk; with a draft it stays the one it started from.
           ...(hasDraft ? {} : { base: { ...get().base, [key]: d.hash } }),
         })
       } catch (e) {
@@ -151,7 +151,7 @@ export const useAgentic = create<AgenticState>()((set, get) => {
         if (out.status === 'conflict' || out.status === 'missing') {
           patch('conflicts', key, true)
           patch('notices', key, out.status === 'missing' ? 'The file is no longer on disk: nothing written.' : null)
-          // Il disco com'è adesso, per il banner (la bozza resta).
+          // The disk as it is now, for the banner (the draft stays).
           await get().loadDetail(placeId, path)
           return false
         }

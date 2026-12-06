@@ -1,4 +1,4 @@
-//! Criteri di accettazione T1 (= spec bot §5) con il Claude FINTO, fixture in /tmp.
+//! T1 acceptance criteria (= bot spec §5) with the FAKE Claude, fixtures in /tmp.
 
 mod common;
 
@@ -39,7 +39,7 @@ fn edit_chat(env: &ChatEnv) -> String {
 /* ---------- 1. Chat multiple ---------- */
 
 #[test]
-fn tre_chat_con_turni_alternati_restano_separate() {
+fn three_chats_with_alternating_turns_stay_separate() {
     let env = ChatEnv::new("ok");
     let ids: Vec<String> = (0..3).map(|_| new_chat(&env)).collect();
     for round in 0..2 {
@@ -102,19 +102,19 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
 }
 
 #[test]
-fn chiusura_durante_lo_streaming_e_riapertura() {
+fn close_during_streaming_and_reopen() {
     let env = ChatEnv::new("slow");
     let other = new_chat(&env);
     send(&env, &other, "prima chat").wait_finished(T);
     let id = new_chat(&env);
     let col = send(&env, &id, "racconta");
-    // Aspetta che il testo parziale sia stato salvato (al massimo ogni save_interval).
+    // Waits until the partial text has been saved (at most every save_interval).
     let chat_file = env.store.archive().chat_path(&env.project.id, &id);
     assert!(eventually(T, || std::fs::read_to_string(&chat_file)
         .is_ok_and(
             |t| t.contains("\"streaming\"") && t.contains("xxxx")
         )));
-    // «Cortex si chiude»: la cartella com'è adesso, mentre il processo gira; poi il finto muore.
+    // «Cortex closes»: the folder as it is now, while the process runs; then the fake dies.
     let snap = env.dir.path().join("dopo-il-crash");
     copy_dir(&env.data, &snap);
     let pid = env.store.turn_pid(&id).unwrap();
@@ -146,13 +146,13 @@ fn chiusura_durante_lo_streaming_e_riapertura() {
     assert!(c.messages.last().unwrap().text.contains("Cortex closed"));
     let o = reopened.open(&env.project.id, &other).unwrap();
     assert_eq!(o.messages.len(), 2);
-    // Riscritto: alla riapertura successiva nulla è più «in corso».
+    // Rewritten: at the next reopen nothing is «in progress» any more.
     let file = std::fs::read_to_string(reopened.archive().chat_path(&env.project.id, &id)).unwrap();
     assert!(!file.contains("\"streaming\"") && !file.contains("turnActive"));
 }
 
 #[test]
-fn file_corrotto_non_fa_perdere_le_altre_chat() {
+fn corrupt_file_does_not_lose_the_other_chats() {
     let env = ChatEnv::new("ok");
     let a = new_chat(&env);
     let b = new_chat(&env);
@@ -172,10 +172,10 @@ fn file_corrotto_non_fa_perdere_le_altre_chat() {
     assert_eq!(store.open(&env.project.id, &b).unwrap().title, "due");
 }
 
-/* ---------- 4. Ripresa ---------- */
+/* ---------- 4. Resume ---------- */
 
 #[test]
-fn session_id_poi_resume_anche_dopo_il_riavvio() {
+fn session_id_then_resume_even_after_restart() {
     let env = ChatEnv::new("ok");
     let id = new_chat(&env);
     send(&env, &id, "primo").wait_finished(T);
@@ -222,7 +222,7 @@ fn session_id_poi_resume_anche_dopo_il_riavvio() {
 }
 
 #[test]
-fn sessione_sparita_poi_riparti_con_un_riassunto() {
+fn gone_session_then_restart_with_a_summary() {
     let env = ChatEnv::new("session_missing");
     let id = new_chat(&env);
     send(&env, &id, "ricorda il numero 42").wait_finished(T);
@@ -270,7 +270,7 @@ fn sessione_sparita_poi_riparti_con_un_riassunto() {
     );
 }
 
-/* ---------- 5. Spazio di lavoro ---------- */
+/* ---------- 5. Workspace ---------- */
 
 fn write_sessions(env: &ChatEnv, status: &str, worktree: &std::path::Path) {
     let json = format!(
@@ -282,7 +282,7 @@ fn write_sessions(env: &ChatEnv, status: &str, worktree: &std::path::Path) {
 }
 
 #[test]
-fn il_processo_gira_nella_cartella_mostrata() {
+fn process_runs_in_the_shown_folder() {
     let env = ChatEnv::new("ok");
     let id = new_chat(&env);
     send(&env, &id, "dove sei?").wait_finished(T);
@@ -303,7 +303,7 @@ fn il_processo_gira_nella_cartella_mostrata() {
         calls[1].1,
         std::fs::canonicalize(&wt).unwrap().to_string_lossy()
     );
-    // Stessa sessione di Claude, e Claude sa che la cartella è cambiata.
+    // Same Claude session, and Claude knows the folder changed.
     assert!(arg_after(&calls[1].0, "--resume").is_some());
     assert!(arg_after(&calls[1].0, "-p")
         .unwrap()
@@ -311,7 +311,7 @@ fn il_processo_gira_nella_cartella_mostrata() {
 }
 
 #[test]
-fn sessione_unita_avviso_e_nessun_cambio_senza_conferma() {
+fn merged_session_notice_and_no_change_without_confirmation() {
     let env = ChatEnv::new("ok");
     let wt = env.dir.path().join("worktree-uno");
     std::fs::create_dir_all(&wt).unwrap();
@@ -347,7 +347,7 @@ fn sessione_unita_avviso_e_nessun_cambio_senza_conferma() {
             .count(),
         1
     );
-    // Riaperta: l'avviso non si ripete.
+    // Reopened: the notice is not repeated.
     let store = env.restart("ok");
     let c = store.open(&env.project.id, &id).unwrap();
     assert_eq!(
@@ -357,7 +357,7 @@ fn sessione_unita_avviso_e_nessun_cambio_senza_conferma() {
             .count(),
         1
     );
-    // Con la conferma (scelta dell'utente) si torna alla cartella principale, in sola lettura.
+    // With the confirmation (the user's choice) it goes back to the main folder, read only.
     store
         .set_workspace(&env.project.id, &id, ChatWorkspace::default())
         .unwrap();
@@ -365,7 +365,7 @@ fn sessione_unita_avviso_e_nessun_cambio_senza_conferma() {
     store.send(&env.project, &id, "ora", col.sink()).unwrap();
     col.wait_finished(T);
     assert_eq!(col.status(), Some(TurnStatus::Complete));
-    // Scartata = sparita da sessions.json: alla riapertura lo dice e non si invia.
+    // Discarded = gone from sessions.json: at reopen it says so and does not send.
     write_sessions(&env, "running", &wt);
     let id2 = store
         .create(
@@ -402,10 +402,10 @@ fn sessione_unita_avviso_e_nessun_cambio_senza_conferma() {
     );
 }
 
-/* ---------- 6. Permessi e rifiuti ---------- */
+/* ---------- 6. Permissions and denials ---------- */
 
 #[test]
-fn un_rifiuto_un_evento_poi_consenti_rilancia_con_la_regola() {
+fn one_denial_one_event_then_allow_relaunches_with_the_rule() {
     let env = ChatEnv::new("denial");
     let id = new_chat(&env);
     let col = send(&env, &id, "esegui echo ciao");
@@ -425,7 +425,7 @@ fn un_rifiuto_un_evento_poi_consenti_rilancia_con_la_regola() {
     assert_eq!(notice.denials[0].detail, "echo ciao");
     let c = env.store.open(&env.project.id, &id).unwrap();
     let pos = c.messages.iter().position(|m| m.id == notice_id).unwrap();
-    // Sotto il messaggio giusto: dopo la risposta di questo turno, l'ultimo della chat.
+    // Under the right message: after this turn's answer, the chat's last one.
     assert_eq!(pos, c.messages.len() - 1);
     assert_eq!(c.messages[pos - 1].text, "Non ho potuto.");
     assert_eq!(
@@ -435,7 +435,7 @@ fn un_rifiuto_un_evento_poi_consenti_rilancia_con_la_regola() {
             .count(),
         1
     );
-    // Proposta: il comando esatto.
+    // Proposal: the exact command.
     let sugg = env
         .store
         .notice_suggestions(&env.project, &id, &notice_id)
@@ -492,14 +492,14 @@ fn un_rifiuto_un_evento_poi_consenti_rilancia_con_la_regola() {
         "il messaggio non si ripete"
     );
 
-    // Le regole del progetto valgono per le chat nuove…
+    // The project's rules hold for new chats…
     let fresh = env.store.open(&env.project.id, &new_chat(&env)).unwrap();
     assert!(fresh.permissions.bash_rules.contains(&rule));
     assert!(env.data.join("chat-permissions.json").exists());
 }
 
 #[test]
-fn le_regole_di_progetto_non_cambiano_le_chat_esistenti() {
+fn project_rules_do_not_change_existing_chats() {
     let env = ChatEnv::new("denial");
     let existing = new_chat(&env);
     let id = new_chat(&env);
@@ -529,7 +529,7 @@ fn le_regole_di_progetto_non_cambiano_le_chat_esistenti() {
     col.wait_finished(T);
     let e = env.store.open(&env.project.id, &existing).unwrap();
     assert!(e.permissions.bash_rules.is_empty());
-    // «Per questa chat»: i predefiniti non cambiano.
+    // «For this chat»: the defaults do not change.
     let env2 = ChatEnv::new("denial");
     let id = new_chat(&env2);
     let events = send(&env2, &id, "esegui").wait_finished(T);
@@ -564,7 +564,7 @@ fn le_regole_di_progetto_non_cambiano_le_chat_esistenti() {
 }
 
 #[test]
-fn rimanda_chiude_il_riquadro_senza_rilanciare() {
+fn later_closes_the_pane_without_relaunching() {
     let env = ChatEnv::new("denial");
     let id = new_chat(&env);
     let events = send(&env, &id, "esegui").wait_finished(T);
@@ -595,7 +595,7 @@ fn rimanda_chiude_il_riquadro_senza_rilanciare() {
 /* ---------- 7. Lock ---------- */
 
 #[test]
-fn seconda_chat_in_modifica_gira_in_sola_lettura_e_lo_dice() {
+fn second_edit_chat_runs_read_only_and_says_so() {
     let env = ChatEnv::new("ignore_term");
     let a = edit_chat(&env);
     let b = edit_chat(&env);
@@ -637,14 +637,14 @@ fn seconda_chat_in_modifica_gira_in_sola_lettura_e_lo_dice() {
         ChatMode::Edit,
         "la modalità della chat resta Modifica"
     );
-    // Stop (SIGTERM ignorato → SIGKILL): libera il lock.
+    // Stop (SIGTERM ignored → SIGKILL): releases the lock.
     env.store.stop(&a);
     col_a.wait_finished(T);
     assert!(env.store.lock_status(&env.project.root_path).is_none());
 }
 
 #[test]
-fn il_lock_si_libera_su_fine_stop_crash_e_sigkill() {
+fn lock_is_released_on_end_stop_crash_and_sigkill() {
     // Fine.
     let env = ChatEnv::new("ok");
     let id = edit_chat(&env);
@@ -675,7 +675,7 @@ fn il_lock_si_libera_su_fine_stop_crash_e_sigkill() {
     col.wait_finished(T);
     assert_eq!(col.status(), Some(TurnStatus::Stopped));
     assert!(env.lock.is_empty());
-    // SIGKILL dall'esterno.
+    // SIGKILL from outside.
     let col = send(&env, &id, "[scenario:ignore_term] vai");
     col.wait_for(T, |e| {
         e.iter().any(|e| matches!(e, ChatEvent::TextDelta { .. }))
@@ -697,7 +697,7 @@ fn il_lock_si_libera_su_fine_stop_crash_e_sigkill() {
     assert!(env.lock.is_empty());
 }
 
-/* ---------- 8. Errori ---------- */
+/* ---------- 8. Errors ---------- */
 
 fn failure_of(scenario: &str) -> cortex_tauri_lib::chat::model::Failure {
     let env = ChatEnv::new(scenario);
@@ -720,7 +720,7 @@ fn failure_of(scenario: &str) -> cortex_tauri_lib::chat::model::Failure {
         f.hint.as_ref().is_some_and(|h| !h.is_empty()),
         "{scenario}: senza suggerimento"
     );
-    // Anche su disco, leggibile.
+    // On disk too, readable.
     let c = env.store.open(&env.project.id, &id).unwrap();
     assert_eq!(
         c.messages.last().unwrap().failure.as_ref(),
@@ -732,14 +732,14 @@ fn failure_of(scenario: &str) -> cortex_tauri_lib::chat::model::Failure {
 }
 
 #[test]
-fn ogni_errore_ha_tipo_e_suggerimento() {
+fn every_error_has_kind_and_hint() {
     assert_eq!(failure_of("crash").kind, FailureKind::Generic);
     assert_eq!(failure_of("malformed").kind, FailureKind::MalformedOutput);
     let login = failure_of("login_expired");
     assert_eq!(login.kind, FailureKind::NotAuthenticated);
     assert!(login.lines.iter().any(|l| l.contains("Not logged in")));
     assert_eq!(failure_of("network").kind, FailureKind::Network);
-    // CLI assente: percorso inesistente.
+    // CLI missing: nonexistent path.
     let env = ChatEnv::with(|c| c.claude_bin = Some("/tmp/cortex-tauri-non-esiste/claude".into()));
     let id = new_chat(&env);
     let col = send(&env, &id, "ciao");
@@ -757,7 +757,7 @@ fn ogni_errore_ha_tipo_e_suggerimento() {
 }
 
 #[test]
-fn il_crash_conserva_il_testo_arrivato() {
+fn crash_keeps_the_text_received() {
     let env = ChatEnv::new("crash");
     let id = new_chat(&env);
     send(&env, &id, "vai").wait_finished(T);
@@ -772,7 +772,7 @@ fn il_crash_conserva_il_testo_arrivato() {
 }
 
 #[test]
-fn silenzio_produce_stalled_poi_attendi_e_stop() {
+fn silence_produces_stalled_then_wait_and_stop() {
     let env = ChatEnv::with(|c| {
         c.env[0].1 = "silence".into();
         c.inactivity = Duration::from_millis(300);
@@ -782,7 +782,7 @@ fn silenzio_produce_stalled_poi_attendi_e_stop() {
     col.wait_for(T, |e| {
         e.iter().any(|e| matches!(e, ChatEvent::Stalled { .. }))
     });
-    // «Attendi»: il timer si riarma e lo dice di nuovo.
+    // «Wait»: the timer re-arms and says it again.
     env.store.continue_waiting(&id);
     col.wait_for(T, |e| {
         e.iter()
@@ -798,7 +798,7 @@ fn silenzio_produce_stalled_poi_attendi_e_stop() {
 }
 
 #[test]
-fn stop_entro_2_secondi_e_conserva_il_testo() {
+fn stop_within_2_seconds_and_keeps_the_text() {
     let env = ChatEnv::new("ignore_term");
     let id = new_chat(&env);
     let col = send(&env, &id, "lavora");
@@ -826,7 +826,7 @@ fn stop_entro_2_secondi_e_conserva_il_testo() {
 /* ---------- 9. Concorrenza ---------- */
 
 #[test]
-fn tre_chat_in_streaming_insieme_finiscono_tutte_in_ordine() {
+fn three_chats_streaming_together_all_finish_in_order() {
     let env = ChatEnv::new("slow");
     let ids: Vec<String> = (0..3).map(|_| new_chat(&env)).collect();
     let t0 = Instant::now();
@@ -838,7 +838,7 @@ fn tre_chat_in_streaming_insieme_finiscono_tutte_in_ordine() {
         col.wait_finished(Duration::from_secs(20));
         assert_eq!(col.status(), Some(TurnStatus::Complete));
     }
-    // In parallelo: ~2 s ciascuna, non 6.
+    // In parallel: ~2 s each, not 6.
     assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
     for (id, col) in ids.iter().zip(&cols) {
         let ev = col.events();
@@ -871,10 +871,10 @@ fn tre_chat_in_streaming_insieme_finiscono_tutte_in_ordine() {
     }
 }
 
-/* ---------- Altro ---------- */
+/* ---------- Other ---------- */
 
 #[test]
-fn il_testo_parziale_si_salva_al_massimo_ogni_intervallo() {
+fn partial_text_is_saved_at_most_every_interval() {
     let env = ChatEnv::with(|c| {
         c.env[0].1 = "slow".into();
         c.save_interval = Duration::from_millis(500);
@@ -893,12 +893,12 @@ fn il_testo_parziale_si_salva_al_massimo_ogni_intervallo() {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    // ~2 s di streaming con salvataggi ogni 0,5 s: poche scritture, non 40.
+    // ~2 s of streaming with saves every 0.5 s: few writes, not 40.
     assert!(mtimes.len() <= 8, "{} scritture", mtimes.len());
 }
 
 #[test]
-fn sola_lettura_si_legge_ma_non_si_invia() {
+fn read_only_is_read_but_not_sent() {
     let env = ChatEnv::new("ok");
     let id = new_chat(&env);
     send(&env, &id, "ciao").wait_finished(T);
@@ -939,7 +939,7 @@ fn sola_lettura_si_legge_ma_non_si_invia() {
 }
 
 #[test]
-fn app_swift_aperta_prima_di_una_scrittura_blocca_e_lo_dice() {
+fn swift_app_open_before_a_write_blocks_and_says_so() {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     struct Toggle(Arc<AtomicBool>);
@@ -994,7 +994,7 @@ fn app_swift_aperta_prima_di_una_scrittura_blocca_e_lo_dice() {
         gate.info().readonly_reason,
         Some(cortex_tauri_lib::data_dir::ReadonlyReason::SwiftAppRunning)
     );
-    // Anche se l'app Swift si chiude, per questa sessione si resta in sola lettura.
+    // Even if the Swift app closes, this session stays read only.
     swift.store(false, Ordering::SeqCst);
     assert!(gate.check().is_err());
     assert_eq!(
@@ -1004,7 +1004,7 @@ fn app_swift_aperta_prima_di_una_scrittura_blocca_e_lo_dice() {
 }
 
 #[test]
-fn duplica_rinomina_archivia() {
+fn duplicate_rename_archive() {
     let env = ChatEnv::new("ok");
     let id = new_chat(&env);
     send(&env, &id, "prima domanda").wait_finished(T);
@@ -1029,7 +1029,7 @@ fn duplica_rinomina_archivia() {
     assert!(a.archived);
     let u = env.store.unarchive_chat(&env.project.id, &id).unwrap();
     assert!(!u.archived && u.updated_at > a.updated_at);
-    // Modifica sulla cartella principale: serve la conferma.
+    // Edit on the main folder: confirmation needed.
     assert_eq!(
         env.store
             .set_mode(&env.project.id, &id, ChatMode::Edit, false)
@@ -1040,11 +1040,11 @@ fn duplica_rinomina_archivia() {
 }
 
 #[test]
-fn passare_a_modifica_da_un_rifiuto_sulla_cartella_principale_chiede_conferma() {
+fn switching_to_edit_from_a_denial_on_the_main_folder_asks_confirmation() {
     let env = ChatEnv::new("ok");
     let id = new_chat(&env);
     send(&env, &id, "ciao").wait_finished(T);
-    // Un riquadro qualunque basta: il controllo viene prima.
+    // Any pane is enough: the check comes first.
     let col = Collector::new();
     let err = env
         .store

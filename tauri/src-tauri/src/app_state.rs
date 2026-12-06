@@ -1,14 +1,14 @@
-//! T11: dove eri rimasto, in `<data>/tauri-state.json`.
+//! T11: where you left off, in `<data>/tauri-state.json`.
 //!
-//! Separato da `tauri-settings.json`: le impostazioni sono scelte, lo stato cambia di continuo.
-//! Finestra, ultimo posto (`location`, gli stessi casi di `Selection` nella UI) e, per ogni
-//! progetto e bot, tab del riquadro e della barra 2, chat, terminale, Sessione, file e file accanto.
-//! `liveTerminals` (i terminali vivi alla chiusura) lo scrive solo Rust.
+//! Separate from `tauri-settings.json`: settings are choices, the state changes all the time.
+//! Window, last place (`location`, the same cases as `Selection` in the UI) and, for every project
+//! and bot, pane and sidebar 2 tabs, chat, terminal, Session, file and side file.
+//! `liveTerminals` (the terminals alive at close) is written only by Rust.
 //!
-//! Scrittura atomica e **accorpata**: [`STATE_DEBOUNCE`] dopo l'ultima modifica, e alla chiusura
-//! ([`StateStore::flush`]). In sola lettura lo stato resta in memoria. File illeggibile: backup
-//! accanto e predefiniti. Chiavi sconosciute ignorate, valori sbagliati scartati uno per uno, voci
-//! di progetti o bot che non esistono più tolte alla scrittura successiva.
+//! Atomic, **coalesced** writes: [`STATE_DEBOUNCE`] after the last change, and at close
+//! ([`StateStore::flush`]). When read-only the state stays in memory. Unreadable file: backup beside
+//! it and defaults. Unknown keys ignored, wrong values dropped one by one, entries of projects or bots
+//! that no longer exist removed at the next write.
 
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
@@ -25,12 +25,12 @@ use std::time::Duration;
 
 pub const STATE_FILE: &str = "tauri-state.json";
 pub const STATE_VERSION: u32 = 1;
-/// Quanto aspettare dall'ultima modifica prima di scrivere.
+/// How long to wait after the last change before writing.
 pub const STATE_DEBOUNCE: Duration = Duration::from_millis(500);
 
-/// I tab del riquadro che si ricordano (`settings` è la pagina Impostazioni di un bot).
+/// The pane tabs that are remembered (`settings` is a bot's Settings page).
 pub const PANES: [&str; 6] = ["chat", "terminal", "files", "agents", "session", "settings"];
-/// I tab della barra 2.
+/// The sidebar 2 tabs.
 pub const SIDEBAR_TABS: [&str; 3] = ["chat", "files", "agents"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,7 +44,7 @@ pub enum LocationKind {
     None,
 }
 
-/// L'ultimo posto: `id` solo per progetto e bot.
+/// The last place: `id` only for project and bot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StateLocation {
@@ -54,7 +54,7 @@ pub struct StateLocation {
 }
 
 impl StateLocation {
-    /// Coerente: progetto e bot con un UUID, gli altri senza id.
+    /// Consistent: project and bot with a UUID, the others without an id.
     pub fn validated(self) -> Option<StateLocation> {
         match self.kind {
             LocationKind::Project | LocationKind::Bot => {
@@ -72,8 +72,8 @@ impl StateLocation {
     }
 }
 
-/// Posizione e dimensione in punti (logici), come `WebviewWindowBuilder::position`/`inner_size`.
-/// La posizione è quella esterna (con la barra del titolo), la dimensione quella interna.
+/// Position and size in (logical) points, like `WebviewWindowBuilder::position`/`inner_size`.
+/// The position is the outer one (with the title bar), the size the inner one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowGeometry {
@@ -87,7 +87,7 @@ pub struct WindowGeometry {
     pub fullscreen: bool,
 }
 
-/// Lo stato di un progetto o di un bot. Tutto facoltativo: ciò che manca si apre come sempre.
+/// The state of a project or a bot. All optional: what is missing opens as usual.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaceState {
@@ -105,12 +105,12 @@ pub struct PlaceState {
     pub terminal_id: Option<String>,
     #[serde(rename = "sessionID", default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
-    /// Relativo alla cartella del progetto o del bot, mai assoluto né con `..`.
+    /// Relative to the project's or bot's folder, never absolute nor with `..`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_file: Option<String>,
-    /// I terminali vivi alla chiusura, dal più recente. Lo scrive solo Rust.
+    /// The terminals alive at close, newest first. Written only by Rust.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live_terminals: Vec<String>,
 }
@@ -127,9 +127,9 @@ pub struct AppStateFile {
     pub version: u32,
     pub window: Option<WindowGeometry>,
     pub location: Option<StateLocation>,
-    /// Per id del progetto.
+    /// By project id.
     pub projects: BTreeMap<String, PlaceState>,
-    /// Per id del bot (senza `bot:`).
+    /// By bot id (without `bot:`).
     pub bots: BTreeMap<String, PlaceState>,
 }
 
@@ -145,8 +145,8 @@ impl Default for AppStateFile {
     }
 }
 
-/// Le modifiche della UI: il posto e, per luogo (id del progetto o `bot:<UUID>`), il suo stato
-/// intero (sostituisce quello salvato; `liveTerminals` resta quello di Rust).
+/// The UI's changes: the place and, per place (project id or `bot:<UUID>`), its whole state (it
+/// replaces the saved one; `liveTerminals` stays Rust's).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppStatePatch {
@@ -158,8 +158,8 @@ pub struct AppStatePatch {
 
 /* ---------- Controlli ---------- */
 
-/// Un percorso relativo che resta dentro la cartella: niente assoluti, niente `..`, niente `~`
-/// iniziale, niente byte nulli (stessi confini di `files::doc::resolve`, senza toccare il disco).
+/// A relative path that stays inside the folder: no absolute paths, no `..`, no leading `~`, no null
+/// bytes (same bounds as `files::doc::resolve`, without touching the disk).
 pub fn is_safe_relative(path: &str) -> bool {
     if path.is_empty() || path.len() > 4096 || path.contains('\0') || path.starts_with('~') {
         return false;
@@ -183,7 +183,7 @@ fn uuid_or_none(v: Option<String>) -> Option<String> {
     v.filter(|s| crate::chat::model::is_uuid(s))
 }
 
-/// Tiene solo i valori validi (gli altri come se mancassero).
+/// Keeps only the valid values (the others as if missing).
 pub fn sanitize(p: PlaceState) -> PlaceState {
     let mut live: Vec<String> = Vec::new();
     for id in p.live_terminals {
@@ -203,7 +203,7 @@ pub fn sanitize(p: PlaceState) -> PlaceState {
     }
 }
 
-/// Un campo alla volta: un valore del tipo sbagliato vale «assente».
+/// One field at a time: a value of the wrong type counts as «absent».
 fn lenient_place(v: &Value) -> PlaceState {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
     sanitize(PlaceState {
@@ -242,7 +242,7 @@ fn lenient_places(v: Option<&Value>) -> BTreeMap<String, PlaceState> {
     out
 }
 
-/// Dal JSON, tollerante: `None` se non è un oggetto o se viene da una versione più recente.
+/// From JSON, tolerant: `None` if it is not an object or if it comes from a newer version.
 pub fn parse(bytes: &[u8]) -> Option<AppStateFile> {
     let v: Value = serde_json::from_slice(bytes).ok()?;
     let o = v.as_object()?;
@@ -267,8 +267,8 @@ pub fn parse(bytes: &[u8]) -> Option<AppStateFile> {
     })
 }
 
-/// Senza `tauri-state.json`: il posto viene da `lastLocation` di `tauri-settings.json` (T0), che da
-/// T11 si legge soltanto.
+/// Without `tauri-state.json`: the place comes from `lastLocation` in `tauri-settings.json` (T0), which
+/// since T11 is only read.
 pub fn migrated(last_location: Option<&Location>) -> AppStateFile {
     let location = last_location.filter(|l| l.kind == "project").and_then(|l| {
         StateLocation {
@@ -287,17 +287,17 @@ pub fn state_path(dir: &Path) -> PathBuf {
     dir.join(STATE_FILE)
 }
 
-/// Il risultato della lettura all'avvio.
+/// The result of the read at startup.
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub state: AppStateFile,
     pub warning: Option<String>,
-    /// Il file c'era (altrimenti lo stato viene dalla migrazione).
+    /// The file was there (otherwise the state comes from the migration).
     pub existed: bool,
 }
 
-/// Legge lo stato. Mancante: migrazione da `lastLocation`. Illeggibile: backup accanto (solo se
-/// la cartella è scrivibile) e predefiniti.
+/// Reads the state. Missing: migration from `lastLocation`. Unreadable: backup beside it (only if the
+/// folder is writable) and defaults.
 pub fn load(dir: &Path, writable: bool, last_location: Option<&Location>) -> Loaded {
     let fresh = |warning, existed| Loaded {
         state: migrated(last_location),
@@ -341,8 +341,8 @@ pub fn load(dir: &Path, writable: bool, last_location: Option<&Location>) -> Loa
     }
 }
 
-/// Applica una modifica della UI. Un percorso fuori dalla cartella (assoluto, con `..`) o un posto
-/// incoerente è rifiutato e niente cambia. Vero se qualcosa è cambiato.
+/// Applies a UI change. A path outside the folder (absolute, with `..`) or an inconsistent place is
+/// refused and nothing changes. True if something changed.
 pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResult<bool> {
     let location = match patch.location {
         Some(l) => Some(l.validated().ok_or_else(|| {
@@ -405,9 +405,9 @@ pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResu
     Ok(changed)
 }
 
-/* ---------- Il negozio con la scrittura accorpata ---------- */
+/* ---------- The store with coalesced writes ---------- */
 
-/// Progetti e bot che esistono adesso (per togliere le voci vecchie alla scrittura).
+/// Projects and bots that exist now (to remove old entries at write time).
 #[derive(Debug, Clone, Default)]
 pub struct Known {
     pub projects: Vec<String>,
@@ -437,7 +437,7 @@ fn prune(map: &mut BTreeMap<String, PlaceState>, known: &[String]) {
 }
 
 impl StateStore {
-    /// Legge il file (o migra da `lastLocation`) e prepara la scrittura accorpata.
+    /// Reads the file (or migrates from `lastLocation`) and prepares the coalesced writer.
     pub fn open(
         gate: Arc<WriteGate>,
         last_location: Option<&Location>,
@@ -472,7 +472,7 @@ impl StateStore {
         self.warning.clone()
     }
 
-    /// Le scritture riuscite finora (i test contano gli accorpamenti).
+    /// The writes that succeeded so far (the tests count the coalescing).
     pub fn writes(&self) -> usize {
         self.writes.load(Ordering::SeqCst)
     }
@@ -485,7 +485,7 @@ impl StateStore {
         self.inner().state.clone()
     }
 
-    /// Una modifica della UI (accorpata).
+    /// A UI change (coalesced).
     pub fn update(self: &Arc<Self>, patch: AppStatePatch) -> CortexResult<()> {
         let changed = apply_patch(&mut self.inner().state, patch)?;
         if changed {
@@ -494,7 +494,7 @@ impl StateStore {
         Ok(())
     }
 
-    /// La geometria della finestra (dagli eventi `Moved`/`Resized`, accorpati).
+    /// The window geometry (from the `Moved`/`Resized` events, coalesced).
     pub fn set_window(self: &Arc<Self>, geometry: WindowGeometry) {
         let changed = {
             let mut inner = self.inner();
@@ -514,9 +514,9 @@ impl StateStore {
         self.inner().state.window.clone()
     }
 
-    /// I terminali vivi alla chiusura (`(progetto, terminale)`, dal più recente). Per ogni
-    /// progetto: i vivi adesso, poi quelli della lista precedente ancora «in pausa · riavvio»
-    /// (`still_pending`), così chi non è stato riaperto resta in lista.
+    /// The terminals alive at close (`(project, terminal)`, newest first). For each project: those
+    /// alive now, then those of the previous list still «Paused · restart» (`still_pending`), so the
+    /// ones not reopened stay in the list.
     pub fn set_live_terminals(
         self: &Arc<Self>,
         live: &[(String, String)],
@@ -589,7 +589,7 @@ impl StateStore {
             .unwrap_or_default()
     }
 
-    /// Toglie dalla lista dei vivi i terminali appena riaperti.
+    /// Removes the terminals just reopened from the list of live ones.
     pub fn consume_live(self: &Arc<Self>, project_id: &str, ids: &[String]) {
         if ids.is_empty() {
             return;
@@ -621,7 +621,7 @@ impl StateStore {
         }
     }
 
-    /// Segna lo stato da scrivere e sveglia lo scrittore (che aspetta la quiete).
+    /// Marks the state to be written and wakes the writer (which waits for quiet).
     fn touch(self: &Arc<Self>) {
         self.inner().dirty = true;
         let mut tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
@@ -654,7 +654,7 @@ impl StateStore {
         }
     }
 
-    /// Scrive subito se c'è qualcosa (alla chiusura).
+    /// Writes at once if there is something (at close).
     pub fn flush(&self) {
         self.write_if_dirty();
     }
@@ -671,7 +671,7 @@ impl StateStore {
             prune(&mut inner.state.projects, &k.projects);
             prune(&mut inner.state.bots, &k.bots);
         }
-        // Sola lettura: lo stato resta in memoria per questa apertura.
+        // Read-only: the state stays in memory for this launch.
         if self.gate.check().is_err() {
             return;
         }
@@ -689,7 +689,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn percorsi_relativi_dentro_la_cartella() {
+    fn relative_paths_inside_the_folder() {
         for ok in ["README.md", "docs/impl/T11.md", "./a.md", "a b/c.md"] {
             assert!(is_safe_relative(ok), "{ok}");
         }

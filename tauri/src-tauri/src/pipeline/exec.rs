@@ -1,11 +1,10 @@
-//! L'esecutore vero dei giri: un turno di Claude Code per un passo di agente (come i turni delle
-//! chat e dei bot: `-p`, stream-json, processo nel suo gruppo), un giro del bot (T5) per un passo
-//! di bot, `/bin/sh -c` per un cancello COMMAND. Nei test e negli smoke Claude è sempre il finto
-//! (`CORTEX_CLAUDE_BIN`).
+//! The real executor of runs: a Claude Code turn for an agent step (like chat and bot turns: `-p`,
+//! stream-json, process in its own group), a bot run (T5) for a bot step, `/bin/sh -c` for a COMMAND
+//! gate. In the tests and smokes Claude is always the fake one (`CORTEX_CLAUDE_BIN`).
 //!
-//! Strumenti di un passo: in lettura `Read, Glob, Grep`; con `access: edit` anche `Edit, Write`
-//! (e `--permission-mode acceptEdits`), solo nel worktree del giro. **Mai Bash**: l'unica shell di
-//! una pipeline sono i comandi dei cancelli COMMAND, scritti da te in `pipeline.json`.
+//! A step's tools: for reading `Read, Glob, Grep`; with `access: edit` also `Edit, Write` (and
+//! `--permission-mode acceptEdits`), only in the run's worktree. **Never Bash**: a pipeline's only
+//! shell is the commands of the COMMAND gates, written by you in `pipeline.json`.
 
 use super::model::Access;
 use super::run::{CommandResult, Executor, StopToken, TurnJob, TurnResult};
@@ -26,11 +25,11 @@ const DISALLOWED: [&str; 7] = [
     "WebFetch",
     "WebSearch",
 ];
-/// Un turno di un passo che non finisce entro tanto viene fermato.
+/// A step's turn that does not end within this is stopped.
 pub const STEP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const OUTPUT_LIMIT: usize = 64 * 1024;
 
-/// Un passo di bot: lo esegue chi conosce il `BotRunner` (impostato dall'app).
+/// A bot step: run by whoever knows the `BotRunner` (set by the app).
 pub type BotBridge = Arc<dyn Fn(&TurnJob, &Arc<StopToken>) -> TurnResult + Send + Sync>;
 
 pub struct CortexExecutor {
@@ -53,7 +52,7 @@ impl Default for CortexExecutor {
     }
 }
 
-/// Il modello dell'agente solo se è un nome semplice (niente opzioni travestite).
+/// The agent's model only if it is a simple name (no disguised options).
 fn clean_model(m: Option<&str>) -> Option<String> {
     let m = m?.trim();
     (!m.is_empty()
@@ -64,9 +63,9 @@ fn clean_model(m: Option<&str>) -> Option<String> {
     .then(|| m.to_string())
 }
 
-/// I permessi già dati, solo dentro la cartella di lavoro del passo: `Read(./**)`, `Edit(./**)`,
-/// `Write(./**)`. Glob e Grep restano disponibili ma senza permesso preso: le regole di Read valgono
-/// anche per loro, e fuori dalla cartella chiederebbero un sì che in `-p` nessuno dà.
+/// Permissions already granted, only inside the step's working folder: `Read(./**)`, `Edit(./**)`,
+/// `Write(./**)`. Glob and Grep stay available but without a granted permission: Read's rules apply to
+/// them too, and outside the folder they would ask for a yes that nobody gives in `-p`.
 pub fn allowed_in_workdir(tools: &[&str]) -> String {
     tools
         .iter()
@@ -76,10 +75,10 @@ pub fn allowed_in_workdir(tools: &[&str]) -> String {
         .join(" ")
 }
 
-/// `--mcp-config` vuoto (con `--strict-mcp-config`): i passi non vedono server MCP.
+/// Empty `--mcp-config` (with `--strict-mcp-config`): steps see no MCP servers.
 pub const NO_MCP: &str = r#"{"mcpServers":{}}"#;
 
-/// Regole di divieto per `.git` (vincono sui permessi dati).
+/// Deny rules for `.git` (they win over the granted permissions).
 pub const GIT_DENY: [&str; 4] = [
     "Edit(./.git)",
     "Edit(./.git/**)",
@@ -87,7 +86,7 @@ pub const GIT_DENY: [&str; 4] = [
     "Write(./.git/**)",
 ];
 
-/// Gli argomenti di Claude Code per un passo.
+/// Claude Code's arguments for a step.
 pub fn step_arguments(job: &TurnJob) -> Vec<String> {
     let (tools, mode): (&[&str], &str) = match job.access {
         Access::Read => (&STEP_TOOLS_READ, "default"),
@@ -98,7 +97,7 @@ pub fn step_arguments(job: &TurnJob) -> Vec<String> {
         .copied()
         .filter(|d| !tools.contains(d))
         .collect();
-    // Il gitdir del worktree non si tocca: il controllo dopo ogni passo lo rimette comunque com'era.
+    // The worktree's gitdir is not touched: the check after each step puts it back as it was anyway.
     disallowed.extend(GIT_DENY);
     let mut args: Vec<String> = vec![
         "-p".into(),
@@ -113,7 +112,7 @@ pub fn step_arguments(job: &TurnJob) -> Vec<String> {
         mode.into(),
         "--setting-sources".into(),
         chat_runner::USER_SETTING_SOURCES.into(),
-        // Nessun server MCP: né quelli dell'utente né quelli del progetto.
+        // No MCP server: neither the user's nor the project's.
         "--mcp-config".into(),
         NO_MCP.into(),
         "--strict-mcp-config".into(),
@@ -216,7 +215,7 @@ impl Executor for CortexExecutor {
     }
 }
 
-/// `/bin/sh -c <comando>` nel suo gruppo, stdout e stderr insieme (al più 64 KB conservati).
+/// `/bin/sh -c <command>` in its own group, stdout and stderr together (at most 64 KB kept).
 pub fn run_command(
     command: &str,
     cwd: &Path,

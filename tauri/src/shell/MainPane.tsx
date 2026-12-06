@@ -1,7 +1,6 @@
-// Il riquadro principale: una cosa sola, con molta aria. Il progetto apre la sua chat (T1) con la
-// scheda Terminale accanto (T2), o una Sessione aperta dalla barra 2; le Attenzioni e «In corso»
-// (T3) hanno le loro pagine; la scheda File (T4) e il file accanto alla chat; stato vuoto senza
-// progetti.
+// The main pane: one thing only, with plenty of room. A project opens its chat (T1) with the Terminal
+// tab beside it (T2), or a Session opened from sidebar 2; Attention and «Running» (T3) have their own
+// pages; the Files tab (T4) and the file next to the chat; an empty state without projects.
 
 import { lazy, Suspense, type ReactNode } from 'react'
 import { AttentionsPage } from '../attention/AttentionsPage'
@@ -51,25 +50,25 @@ function Warnings() {
   )
 }
 
-// xterm (e WebGL) solo quando serve: l'avvio resta leggero.
+// xterm (and WebGL) only when needed: startup stays light.
 const TerminalPane = lazy(() => import('../terminal/TerminalPane').then((m) => ({ default: m.TerminalPane })))
 
-/** La chat, con il file affiancato se ce n'è uno. */
+/** The chat, with the file beside it if there is one. */
 function ChatWithSide({ project }: { project: Project }) {
   const side = useFiles((s) => s.side[project.id] ?? null)
-  // Sempre lo stesso contenitore: aprire o chiudere il file non rimonta la chat (scroll, menu).
+  // Always the same container: opening or closing the file does not remount the chat (scroll, menus).
   return <SideSplit left={<ChatPane project={project} />} right={side ? <FileView key={side} project={project} path={side} embedded /> : null} />
 }
 
-/** Chat · Terminale · File · Agenti (e la Sessione aperta): la scheda scelta resta per progetto. Il
- *  tab della Sessione si chiama sempre «Sessione»: il titolo sotto è quello della Sessione o «Nuova
- *  sessione», mai di nuovo il nome del tab. */
+/** Chat · Terminal · Files · Agents (and the open Session): the chosen tab is kept per project. The
+ *  Session tab is always called «Session»: the title below is the Session's or «New Session», never
+ *  the tab's name again. */
 function ProjectPane({ project }: { project: Project }) {
   const pid = project.id
   const pane = useWork((s) => s.pane[pid] ?? 'chat')
   const sessionId = useWork((s) => s.currentSession[pid] ?? null)
   const view = useWork((s) => (sessionId ? s.sessions[pid]?.sessions.find((v) => v.session.id === sessionId) : undefined))
-  // T11: la Sessione ripresa si mostra quando l'elenco è arrivato (niente «Nuova sessione» di passaggio).
+  // T11: the restored Session shows once the list has arrived (no «New Session» in between).
   const sessionsLoaded = useWork((s) => !!s.sessions[pid])
   const tabs: Tab[] = pane === 'session' ? [...PROJECT_PANE_TABS, { value: 'session' as Pane, label: L.session }] : PROJECT_PANE_TABS
   return (

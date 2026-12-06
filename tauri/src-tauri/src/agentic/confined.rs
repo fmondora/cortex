@@ -1,17 +1,17 @@
-//! Lettura **confinata** alla cartella del progetto (o del bot): ogni file e ogni cartella passa da
-//! qui, e qui si controlla che il percorso reale stia dentro la root reale. I link simbolici si
-//! guardano prima **senza seguirli** (`read_link`, confronto sul testo): un link che porta fuori non
-//! si apre e nemmeno si interroga. Fuori dal progetto si legge solo la cache dei plugin di Claude Code
-//! ([`Places`], T9), confinata allo stesso modo; mai `~/.claude/projects` né altri file dell'utente.
+//! Reading **confined** to the project's (or bot's) folder: every file and every folder goes through
+//! here, and here the real path is checked to be inside the real root. Symlinks are looked at first
+//! **without following them** (`read_link`, comparison on the text): a link leading outside is neither
+//! opened nor queried. Outside the project only Claude Code's plugin cache is read ([`Places`], T9),
+//! confined the same way; never `~/.claude/projects` nor other user files.
 //!
-//! Per i test c'è un registro di ogni percorso aperto (`opened`): il criterio 2 di T6 controlla che
-//! contenga solo percorsi dentro la root.
+//! For the tests there is a log of every opened path (`opened`): T6 criterion 2 checks that it
+//! contains only paths inside the root.
 
 use crate::error::{CortexError, CortexResult};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Una voce di cartella già filtrata.
+/// A folder entry, already filtered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirEntry {
     pub name: String,
@@ -22,14 +22,14 @@ pub struct DirEntry {
 
 #[derive(Clone)]
 pub struct Confined {
-    /// La root come l'ha scelta l'utente.
+    /// The root as the user chose it.
     root: PathBuf,
     /// La root reale (`canonicalize`).
     real: PathBuf,
     opened: Option<Arc<Mutex<Vec<PathBuf>>>>,
 }
 
-/// Normalizza `.` e `..` sul testo (senza toccare il disco).
+/// Normalizes `.` and `..` on the text (without touching the disk).
 fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
@@ -62,7 +62,7 @@ impl Confined {
         })
     }
 
-    /// Con il registro dei percorsi aperti (test).
+    /// With the log of opened paths (tests).
     pub fn with_log(root: &Path) -> CortexResult<(Self, Arc<Mutex<Vec<PathBuf>>>)> {
         let mut c = Self::new(root)?;
         let log = Arc::new(Mutex::new(vec![]));
@@ -86,8 +86,8 @@ impl Confined {
         }
     }
 
-    /// Il percorso reale di `rel`, solo se sta dentro la root. Ogni link lungo la strada si
-    /// controlla prima sul testo: se punta fuori, ci si ferma senza seguirlo.
+    /// The real path of `rel`, only if it is inside the root. Every link along the way is checked
+    /// first on the text: if it points outside, stop without following it.
     pub fn resolve(&self, rel: &str) -> Option<PathBuf> {
         let rel = rel.trim_matches('/');
         let mut cur = self.real.clone();
@@ -111,7 +111,7 @@ impl Confined {
                 if !(lex.starts_with(&self.real) || lex.starts_with(&self.root)) {
                     return None;
                 }
-                // Dentro sul testo: ora si risolve (catene di link comprese) e si ricontrolla.
+                // Inside on the text: now resolve it (link chains included) and check again.
                 let real = std::fs::canonicalize(&joined).ok()?;
                 if !real.starts_with(&self.real) {
                     return None;
@@ -132,8 +132,8 @@ impl Confined {
         self.resolve(rel).is_some_and(|p| p.is_file())
     }
 
-    /// Testo di `rel` (al massimo `limit` byte, UTF-8 con sostituzioni). `None` se fuori, assente o
-    /// cartella.
+    /// Text of `rel` (at most `limit` bytes, UTF-8 with replacements). `None` if outside, absent or a
+    /// folder.
     pub fn read_text(&self, rel: &str, limit: usize) -> Option<String> {
         let p = self.resolve(rel)?;
         let meta = std::fs::metadata(&p).ok()?;
@@ -148,7 +148,7 @@ impl Confined {
         Some(String::from_utf8_lossy(&buf).into_owned())
     }
 
-    /// Dimensione del file (senza aprirlo).
+    /// File size (without opening it).
     pub fn size(&self, rel: &str) -> Option<u64> {
         let p = self.resolve(rel)?;
         std::fs::metadata(p)
@@ -157,7 +157,7 @@ impl Confined {
             .map(|m| m.len())
     }
 
-    /// Le voci di `rel`, in ordine di nome. I link che portano fuori non compaiono.
+    /// The entries of `rel`, by name. Links leading outside do not appear.
     pub fn read_dir(&self, rel: &str) -> Vec<DirEntry> {
         let Some(dir) = self.resolve(rel) else {
             return vec![];
@@ -201,7 +201,7 @@ impl Confined {
         out
     }
 
-    /// I percorsi aperti finora (solo con `with_log`).
+    /// The paths opened so far (only with `with_log`).
     pub fn opened(&self) -> Vec<PathBuf> {
         self.opened
             .as_ref()
@@ -210,7 +210,7 @@ impl Confined {
     }
 }
 
-/// `a/b` + `c` → `a/b/c` (relativi alla root).
+/// `a/b` + `c` → `a/b/c` (relative to the root).
 pub fn join(dir: &str, name: &str) -> String {
     let dir = dir.trim_matches('/');
     if dir.is_empty() {
@@ -220,13 +220,13 @@ pub fn join(dir: &str, name: &str) -> String {
     }
 }
 
-/// Il prefisso con cui la mappa mostra i file della cache dei plugin di Claude Code (T9): un
-/// percorso che comincia così non è del progetto, si legge da [`Places::plugins`].
+/// The prefix with which the map shows the files of Claude Code's plugin cache (T9): a path starting
+/// like this is not the project's, it is read from [`Places::plugins`].
 pub const PLUGINS_PREFIX: &str = "~/.claude/plugins/";
 
-/// I due posti che la scansione può leggere: la cartella del progetto e, se c'è, **solo** la cache
-/// dei plugin di Claude Code (`$HOME/.claude/plugins`). Ciascuno confinato per conto suo: un link o
-/// un `..` che esce dall'uno non entra nell'altro (né in `~/.claude/projects`, né altrove).
+/// The two places the scan may read: the project folder and, if present, **only** Claude Code's plugin
+/// cache (`$HOME/.claude/plugins`). Each one confined on its own: a link or a `..` leaving one does not
+/// enter the other (nor `~/.claude/projects`, nor anywhere else).
 #[derive(Clone)]
 pub struct Places {
     pub project: Confined,
@@ -238,7 +238,7 @@ impl Places {
         Places { project, plugins }
     }
 
-    /// Solo il progetto (nessuna cache dei plugin).
+    /// Only the project (no plugin cache).
     pub fn project(project: Confined) -> Self {
         Places {
             project,
@@ -246,7 +246,7 @@ impl Places {
         }
     }
 
-    /// Il progetto più la cache dei plugin, se `plugins_dir` è una cartella.
+    /// The project plus the plugin cache, if `plugins_dir` is a folder.
     pub fn open(root: &Path, plugins_dir: Option<&Path>) -> CortexResult<Self> {
         Ok(Places {
             project: Confined::new(root)?,
@@ -254,9 +254,9 @@ impl Places {
         })
     }
 
-    /// Il confinamento giusto per `rel` e il percorso dentro di esso. Un percorso del progetto non
-    /// comincia mai con il componente `~`: così un `~/.claude/plugins/…` della mappa non si può
-    /// reinterpretare come una cartella `~` del repo (né il contrario).
+    /// The right confinement for `rel` and the path inside it. A project path never starts with the
+    /// `~` component: so a `~/.claude/plugins/…` of the map cannot be reinterpreted as a `~` folder of
+    /// the repo (nor the other way round).
     fn pick<'a>(&self, rel: &'a str) -> Option<(&Confined, &'a str)> {
         match rel.strip_prefix(PLUGINS_PREFIX) {
             Some(inner) => self.plugins.as_ref().map(|c| (c, inner)),
@@ -302,8 +302,8 @@ impl Places {
         }
     }
 
-    /// Un percorso assoluto dentro la cache dei plugin → il suo percorso da mostrare
-    /// (`~/.claude/plugins/…`), se ci sta dentro sul testo (senza `..`).
+    /// An absolute path inside the plugin cache → its display path (`~/.claude/plugins/…`), if it is
+    /// inside on the text (no `..`).
     pub fn plugins_rel(&self, abs: &Path) -> Option<String> {
         let c = self.plugins.as_ref()?;
         if abs.components().any(|x| matches!(x, Component::ParentDir)) {

@@ -1,10 +1,10 @@
-// T11: la riga discreta di una ricaduta della ripresa («README.md non c'è più»), richiudibile.
+// T11: the quiet line of a restore fallback («README.md is gone»), dismissible.
 
 import { X } from 'lucide-react'
 import { useResume } from '../state/resume'
 import { L } from '../ui/labels'
 
-/** T11: un riferimento salvato che non regge più (un file sparito): una riga discreta, richiudibile. */
+/** T11: a saved reference that no longer holds (a vanished file): a quiet, dismissible line. */
 export function RestoreNotice({ place }: { place: string }) {
   const notice = useResume((s) => s.notice[place] ?? null)
   if (!notice) return null

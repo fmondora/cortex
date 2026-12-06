@@ -1,10 +1,10 @@
-//! Impostazioni solo di Tauri: `<data>/tauri-settings.json`.
+//! Tauri-only settings: `<data>/tauri-settings.json`.
 //!
 //! `{ "version": 1, "themeId": "system", "variant": "auto", "sidebar2Collapsed": false, "lastLocation": null,
-//!    "terminalRenderer": "webgl", "claudeRenderer": "auto", "chatAutoArchiveDays": 4 }` (i renderer
-//! da T2, Impostazioni › Terminale; l'archiviazione automatica da T3, Impostazioni › Chat; un file
-//! precedente senza queste chiavi si legge con i predefiniti).
-//! Se la cartella non è scrivibile, le modifiche restano in memoria (le tiene la UI).
+//!    "terminalRenderer": "webgl", "claudeRenderer": "auto", "chatAutoArchiveDays": 4 }` (the renderers
+//! since T2, Settings › Terminal; automatic archiving since T3, Settings › Chat; an earlier file
+//! without these keys is read with the defaults).
+//! If the folder is not writable, the changes stay in memory (the UI keeps them).
 
 use crate::error::{CortexError, CortexResult};
 use crate::json_io;
@@ -24,8 +24,8 @@ pub enum Variant {
     Dark,
 }
 
-/// Disegno del terminale: WebGL (predefinito) o DOM. Il ripiego automatico al primo errore di
-/// WebGL vale per la sessione; questa è la scelta esplicita dell'utente.
+/// Terminal drawing: WebGL (default) or DOM. The automatic fallback at the first WebGL error holds
+/// for the session; this is the user's explicit choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum TerminalRenderer {
@@ -34,7 +34,7 @@ pub enum TerminalRenderer {
     Dom,
 }
 
-/// Dove eri rimasto. In T0 solo `{ "kind": "project", "id": "<UUID>" }`.
+/// Where you left off. In T0 only `{ "kind": "project", "id": "<UUID>" }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Location {
@@ -52,8 +52,8 @@ pub struct AppSettings {
     pub last_location: Option<Location>,
     pub terminal_renderer: TerminalRenderer,
     pub claude_renderer: ClaudeRenderer,
-    /// Chat ferme da tanti giorni vanno fra le Archiviate (regola di vista, nessun file cambia);
-    /// 0 = mai (T3, Impostazioni › Chat).
+    /// Chats idle for that many days go among the Archived (a view rule, no file changes);
+    /// 0 = never (T3, Settings › Chat).
     pub chat_auto_archive_days: u32,
 }
 
@@ -74,7 +74,7 @@ impl Default for AppSettings {
     }
 }
 
-/// `Some(None)` = «metti a null», `None` = «non toccare».
+/// `Some(None)` = «set to null», `None` = «do not touch».
 fn double_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: Deserializer<'de>,
@@ -83,7 +83,7 @@ where
     Option::<T>::deserialize(d).map(Some)
 }
 
-/// Le modifiche: solo i campi presenti cambiano.
+/// The changes: only the fields present change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettingsPatch {
@@ -137,8 +137,8 @@ pub fn settings_path(dir: &Path) -> PathBuf {
     dir.join(SETTINGS_FILE)
 }
 
-/// Legge le impostazioni. File mancante = valori di default. File illeggibile: avviso, e backup
-/// accanto solo se la cartella è scrivibile.
+/// Reads the settings. Missing file = default values. Unreadable file: warning, and a backup next to
+/// it only if the folder is writable.
 pub fn load(dir: &Path, writable: bool) -> (AppSettings, Option<String>) {
     if !dir.is_absolute() {
         return (AppSettings::default(), None);
@@ -177,7 +177,7 @@ pub fn load(dir: &Path, writable: bool) -> (AppSettings, Option<String>) {
     }
 }
 
-/// Salva in modo atomico. In sola lettura rifiuta con `CortexError::ReadOnly`.
+/// Saves atomically. Read-only refuses with `CortexError::ReadOnly`.
 pub fn save(dir: &Path, writable: bool, settings: &AppSettings) -> CortexResult<()> {
     if !writable {
         return Err(CortexError::ReadOnly(

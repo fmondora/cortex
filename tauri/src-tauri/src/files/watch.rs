@@ -1,8 +1,7 @@
-//! Osservatore della cartella di un progetto (`notify` + `notify-debouncer-full`, FSEvents su
-//! macOS): un solo flusso per l'albero, nessun polling, nessun descrittore per file (una nota
-//! cancellata e ricreata si ritrova per percorso). Porta di `ProjectWatcher.swift`: qui si decide
-//! solo **quali percorsi** guardare; chi applica le modifiche controlla il disco (i flag degli
-//! eventi non dicono in modo affidabile *cosa* è successo).
+//! Watcher of a project folder (`notify` + `notify-debouncer-full`, FSEvents on macOS): a single stream
+//! for the tree, no polling, no descriptor per file (a note deleted and recreated is found again by
+//! path). Port of `ProjectWatcher.swift`: here only **which paths** to look at is decided; whoever
+//! applies the changes checks the disk (the event flags do not reliably say *what* happened).
 
 use super::scanner::{is_markdown, EXCLUDED};
 use crate::error::{CortexError, CortexResult};
@@ -13,7 +12,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Attesa di quiete prima di consegnare un gruppo di eventi (il criterio è 300 ms in tutto).
+/// Quiet time before delivering a group of events (the criterion is 300 ms overall).
 pub const DEBOUNCE: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,13 +24,13 @@ pub enum RawKind {
     Other,
 }
 
-/// Un evento grezzo, un percorso per evento.
+/// A raw event, one path per event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawEvent {
     pub kind: RawKind,
     pub path: PathBuf,
     pub is_dir: bool,
-    /// Eventi persi: serve una scansione completa.
+    /// Events lost: a full scan is needed.
     pub rescan: bool,
 }
 
@@ -46,20 +45,20 @@ impl RawEvent {
     }
 }
 
-/// Cosa rileggere dopo un gruppo di eventi (porta di `ProjectChanges`).
+/// What to reread after a group of events (port of `ProjectChanges`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changes {
-    /// Percorsi relativi toccati (file e cartelle).
+    /// Relative paths touched (files and folders).
     pub paths: BTreeSet<String>,
-    /// File comparsi (creati o arrivati con una rinomina): dove può essere finita una nota spostata.
+    /// Files that appeared (created or arrived with a rename): where a moved note may have gone.
     pub arrived: BTreeSet<String>,
-    /// File con il flag di rinomina (nome vecchio e nuovo).
+    /// Files with the rename flag (old and new name).
     pub renamed: BTreeSet<String>,
-    /// Cartelle create, cancellate o rinominate.
+    /// Folders created, deleted or renamed.
     pub moved_folders: BTreeSet<String>,
     pub rescan: bool,
-    /// Toccato un file del sistema agentico (istruzioni, `.claude/`, `.mcp.json`…): T6 rilegge la
-    /// mappa (`agentic-changed`). Vale anche per i file nascosti che l'albero ignora.
+    /// A file of the agentic system was touched (instructions, `.claude/`, `.mcp.json`…): T6 rereads the
+    /// map (`agentic-changed`). This holds also for hidden files the tree ignores.
     pub agentic: bool,
 }
 
@@ -68,14 +67,14 @@ impl Changes {
         self.paths.is_empty() && !self.rescan && !self.agentic
     }
 
-    /// Qualcosa per l'albero dei file (non solo per la mappa agentica).
+    /// Something for the file tree (not only for the agentic map).
     pub fn touches_tree(&self) -> bool {
         !self.paths.is_empty() || self.rescan
     }
 
-    /// Percorsi in cui può essere finita `path` se è stata spostata in questo gruppo: i file comparsi
-    /// e, per ogni cartella comparsa, il percorso che avrebbe se un'antenata fosse stata rinominata
-    /// così (FSEvents riporta solo la cartella, non i file dentro). Chi li usa verifica l'identità.
+    /// Paths where `path` may have gone if it was moved in this group: the files that appeared and, for
+    /// every folder that appeared, the path it would have if an ancestor had been renamed like that
+    /// (FSEvents reports only the folder, not the files inside). Whoever uses them checks the identity.
     pub fn move_candidates(&self, path: &str) -> Vec<String> {
         let mut out: BTreeSet<String> = self.arrived.clone();
         let comps: Vec<&str> = path.split('/').collect();
@@ -89,8 +88,8 @@ impl Changes {
     }
 }
 
-/// Percorso relativo alla root, `""` per la root, `None` se fuori. APFS di solito non distingue le
-/// maiuscole: la root scelta può differire da quella riportata.
+/// Path relative to the root, `""` for the root, `None` if outside. APFS usually does not tell case
+/// apart: the chosen root may differ from the reported one.
 pub fn relative_path(path: &Path, roots: &[PathBuf]) -> Option<String> {
     for root in roots {
         if let Ok(rest) = path.strip_prefix(root) {
@@ -110,7 +109,7 @@ pub fn relative_path(path: &Path, roots: &[PathBuf]) -> Option<String> {
     None
 }
 
-/// File temporanei dei nostri salvataggi atomici e delle rinomine di sole maiuscole.
+/// Temporary files of our atomic saves and of case-only renames.
 fn is_own_temp(name: &str) -> bool {
     name.starts_with(".cortex-tmp-") || name.starts_with(".cortex-rename-")
 }
@@ -163,11 +162,11 @@ pub fn collect(events: &[RawEvent], roots: &[PathBuf]) -> Changes {
         }
         c.paths.insert(rel);
     }
-    // Ciò che sta dentro una cartella toccata resta: il WebView rilegge comunque l'albero intero.
+    // What is inside a touched folder stays: the WebView rereads the whole tree anyway.
     c
 }
 
-/// Percorsi con cui FSEvents può riportare la root (reale e come scelta dall'utente).
+/// Paths with which FSEvents may report the root (real and as chosen by the user).
 pub fn candidate_roots(root: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
     if let Ok(real) = std::fs::canonicalize(root) {
@@ -210,12 +209,12 @@ fn raw_events(ev: &notify_debouncer_full::notify::Event) -> Vec<RawEvent> {
         .collect()
 }
 
-/// Tiene vivo il flusso finché esiste.
+/// Keeps the stream alive as long as it exists.
 pub struct ProjectWatcher {
     _debouncer: Debouncer<RecommendedWatcher, NoCache>,
 }
 
-/// Osserva `root`; `on_events` riceve i gruppi già raccolti (mai vuoti) dal thread del debouncer.
+/// Watches `root`; `on_events` receives the groups already collected (never empty) from the debouncer's thread.
 pub fn watch(
     root: &Path,
     on_events: impl Fn(Changes) + Send + 'static,

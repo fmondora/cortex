@@ -1,8 +1,8 @@
-//! Frontmatter YAML degli agenti, dei comandi e delle skill, letto in modo **tollerante** (niente
-//! crate YAML: serve solo il primo livello). Chiavi `chiave: valore`, liste inline (`[a, b]`) o a
-//! trattini, blocchi `|` / `>`. Ciò che non si capisce non blocca: diventa un avviso.
+//! YAML frontmatter of agents, commands and skills, read **tolerantly** (no YAML crate: only the first
+//! level is needed). `key: value` keys, inline lists (`[a, b]`) or dash lists, `|` / `>` blocks.
+//! What is not understood does not block: it becomes a warning.
 
-/// Un campo di primo livello: valore scalare o lista.
+/// A top-level field: scalar value or list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FmValue {
     Scalar(String),
@@ -10,7 +10,7 @@ pub enum FmValue {
 }
 
 impl FmValue {
-    /// Il valore come testo (una lista diventa `a, b`).
+    /// The value as text (a list becomes `a, b`).
     pub fn text(&self) -> String {
         match self {
             FmValue::Scalar(s) => s.clone(),
@@ -18,7 +18,7 @@ impl FmValue {
         }
     }
 
-    /// Il valore come lista (uno scalare `a, b` si divide sulle virgole).
+    /// The value as a list (a scalar `a, b` is split on the commas).
     pub fn list(&self) -> Vec<String> {
         match self {
             FmValue::List(l) => l.clone(),
@@ -33,11 +33,11 @@ impl FmValue {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Frontmatter {
-    /// Nell'ordine del file.
+    /// In file order.
     pub fields: Vec<(String, FmValue)>,
-    /// C'era un blocco `---` in testa.
+    /// There was a `---` block at the top.
     pub present: bool,
-    /// Righe non capite, blocco non chiuso…
+    /// Lines not understood, block not closed…
     pub warnings: Vec<String>,
 }
 
@@ -49,7 +49,7 @@ impl Frontmatter {
             .map(|(_, v)| v)
     }
 
-    /// Valore scalare non vuoto.
+    /// Non-empty scalar value.
     pub fn text(&self, key: &str) -> Option<String> {
         self.get(key)
             .map(FmValue::text)
@@ -85,7 +85,7 @@ fn is_key(k: &str) -> bool {
             .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
-/// Separa il frontmatter dal corpo e lo legge. Il corpo torna con `\n`.
+/// Splits the frontmatter from the body and reads it. The body comes back with `\n`.
 pub fn parse(content: &str) -> (Frontmatter, String) {
     let text = content.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     let mut fm = Frontmatter::default();
@@ -144,7 +144,7 @@ pub fn parse(content: &str) -> (Frontmatter, String) {
         }
         let v = v.trim();
         i += 1;
-        // Righe rientrate che seguono: lista a trattini, blocco `|`/`>` o valore su più righe.
+        // Indented lines that follow: dash list, `|`/`>` block or multi-line value.
         let mut cont: Vec<&str> = vec![];
         while i < end {
             let l = lines[i];
@@ -186,7 +186,7 @@ pub fn parse(content: &str) -> (Frontmatter, String) {
         } else if cont.is_empty() {
             FmValue::Scalar(unquote(v))
         } else {
-            // Scalare su più righe (YAML piega gli a capo in spazi).
+            // Multi-line scalar (YAML folds newlines into spaces).
             let mut parts = vec![v.to_string()];
             parts.extend(cont.iter().map(|l| l.trim().to_string()));
             FmValue::Scalar(unquote(parts.join(" ").trim()))
@@ -204,7 +204,7 @@ fn short(s: &str) -> String {
     out
 }
 
-/// Prima riga di testo vera del corpo (niente titoli vuoti, niente recinti): il riassunto.
+/// First real text line of the body (no empty headings, no fences): the summary.
 pub fn summary(body: &str) -> String {
     let mut in_fence = false;
     for l in body.lines() {
@@ -238,7 +238,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn campi_liste_e_blocchi() {
+    fn fields_lists_and_blocks() {
         let (fm, body) = parse(
             "---\nname: revisore\ndescription: \"Rivede il codice\"\ntools: Read, Grep\nmodel: sonnet\nskills:\n  - a\n  - b\nnote: |\n  uno\n  due\nlista: [x, 'y']\n---\n# Corpo\n",
         );
@@ -257,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn malformato_da_avvisi_non_panico() {
+    fn malformed_gives_warnings_not_panic() {
         let (fm, _) = parse("---\nname: x\n  rientrata: sola\n: senza chiave\n");
         assert!(!fm.warnings.is_empty());
         let (fm, _) = parse("---\nname: x\n:::\n{ non yaml\n---\ncorpo");
@@ -266,7 +266,7 @@ mod tests {
         let (fm, body) = parse("niente frontmatter");
         assert!(!fm.present);
         assert_eq!(body, "niente frontmatter");
-        // Byte strani, righe lunghissime: nessun panico.
+        // Odd bytes, very long lines: no panic.
         let long = format!("---\n{}\n---\n", "é".repeat(10_000));
         let (fm, _) = parse(&long);
         assert_eq!(fm.warnings.len(), 1);

@@ -1,27 +1,27 @@
 #!/bin/zsh
-# Smoke di T4: scheda File dal vivo, finestra nascosta. Solo /tmp: CORTEX_DATA_DIR=/tmp/cortex-tauri-t4,
-# HOME finto in /tmp, progetto con 2.000 note fixture, una nota da 200 KB e una da 2 MB. Misure (nel
-# WebView, soglie controllate da Rust): task più lungo sul thread della UI durante la scansione
-# (< 50 ms), primo fotogramma a 200 KB e 2 MB (< 100 ms), mediana per tasto nella nota da 2 MB
-# (< 16 ms), autosalvataggio su disco, file scritto da fuori → nota aperta e albero (< 300 ms).
-# Nessun agente: CORTEX_CLAUDE_BIN punta comunque al finto.
+# T4 smoke: the Files tab live, hidden window. /tmp only: CORTEX_DATA_DIR=/tmp/cortex-tauri-t4,
+# fake HOME in /tmp, a project with 2,000 fixture notes, a 200 KB note and a 2 MB one. Measurements (in
+# the WebView, thresholds checked by Rust): longest task on the UI thread during the scan
+# (< 50 ms), first frame at 200 KB and 2 MB (< 100 ms), median per keystroke in the 2 MB note
+# (< 16 ms), autosave to disk, file written from outside → open note and tree (< 300 ms).
+# No agents: CORTEX_CLAUDE_BIN points to the fake anyway.
 set -u
 cd "${0:A:h}/.."
 BIN=src-tauri/target/debug/cortex-tauri
 FAKE=${0:A:h}/../src-tauri/tests/fixtures/fake-claude
 FAKE=${FAKE:A}
-[[ -x $BIN ]] || { echo "manca $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
+[[ -x $BIN ]] || { echo "missing $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
 
 PID=8C1F3B52-6A1E-4C55-9E2D-3B8F0A7C4D11
 H=/tmp/cortex-tauri-t4-home
 D=${CORTEX_DATA_DIR:-/tmp/cortex-tauri-t4}
-[[ $D == /tmp/* ]] || { echo "CORTEX_DATA_DIR deve stare in /tmp"; exit 2 }
+[[ $D == /tmp/* ]] || { echo "CORTEX_DATA_DIR must be in /tmp"; exit 2 }
 P=$D/progetti/note
 fail=0
 ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000' }
 
 rm -rf $H $D && mkdir -p $H $P
-# 2.000 note in 20 cartelle, la nota da guardare, le due grandi (il segno nella prima riga).
+# 2,000 notes in 20 folders, the note to watch, the two big ones (the mark in the first line).
 /usr/bin/python3 - "$P" <<'PY'
 import os, sys
 root = sys.argv[1]
@@ -74,13 +74,13 @@ code=$?
 t1=$(ms)
 line=$(print -r -- "$out" | grep '^{"smoke"')
 echo "files: $line"
-echo "files: uscita $code in $(( t1 - t0 )) ms"
-[[ $code == 0 ]] || { echo "  FALLITO: codice $code (stderr in /tmp/cortex-tauri-t4.stderr)"; fail=1 }
-[[ $line == '{"smoke":"ok",'* ]] || { echo "  FALLITO: rapporto non ok"; fail=1 }
-(( t1 - t0 < 60000 )) || { echo "  FALLITO: oltre 60 s"; fail=1 }
+echo "files: exit $code in $(( t1 - t0 )) ms"
+[[ $code == 0 ]] || { echo "  FAILED: code $code (stderr in /tmp/cortex-tauri-t4.stderr)"; fail=1 }
+[[ $line == '{"smoke":"ok",'* ]] || { echo "  FAILED: report not ok"; fail=1 }
+(( t1 - t0 < 60000 )) || { echo "  FAILED: over 60 s"; fail=1 }
 
-# Da fuori: la nota grande ha i tasti in testa e nient'altro di cambiato (stessa coda, niente
-# a capo convertiti), il file creato da fuori c'è, niente file temporanei lasciati in giro.
+# From outside: the big note has the keystrokes at the top and nothing else changed (same tail, no
+# converted line endings), the file created from outside is there, no temporary files left around.
 check=$(/usr/bin/python3 - "$P" "$size2m" <<'PY'
 import os, sys, glob
 root, before = sys.argv[1], int(sys.argv[2])
@@ -91,7 +91,7 @@ tmp = [p for p in glob.glob(os.path.join(root, "**", "*"), recursive=True) if ".
 print("ok" if ok and len(fresh) == 1 and not tmp else f"no big={ok} fresh={len(fresh)} tmp={tmp[:3]}")
 PY
 )
-echo "files: disco $check"
-[[ $check == ok ]] || { echo "  FALLITO: file su disco inattesi"; fail=1 }
-[[ -e $D/.instance.lock ]] && { echo "  FALLITO: .instance.lock non rimosso"; fail=1 }
+echo "files: disk $check"
+[[ $check == ok ]] || { echo "  FAILED: unexpected files on disk"; fail=1 }
+[[ -e $D/.instance.lock ]] && { echo "  FAILED: .instance.lock not removed"; fail=1 }
 exit $fail

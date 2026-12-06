@@ -1,5 +1,5 @@
-//! Le azioni vere dei bot sui progetti (`BotHost`): chat, terminali e Sessioni dell'app. I
-//! controlli (progetto abilitato, modalità) li ha già fatti il server `cortex_*`: qui si esegue.
+//! The real actions of bots on projects (`BotHost`): the app's chats, terminals and Sessions. The
+//! checks (project enabled, mode) were already done by the `cortex_*` server: here they run.
 
 use crate::agents::AgentKind;
 use crate::bots::mcp::{BotHost, HostProject};
@@ -77,7 +77,7 @@ impl BotHost for AppHost {
             .collect()
     }
 
-    /// Titoli e stati, niente contenuti: vale anche per i progetti non abilitati.
+    /// Titles and states, no contents: this holds for non-enabled projects too.
     fn project_status(&self, project_id: &str) -> CortexResult<Value> {
         let p = self.pref(project_id)?;
         let full = self.project(project_id)?;
@@ -168,7 +168,7 @@ impl BotHost for AppHost {
     fn chat_writes_main(&self, project_id: &str, chat_id: &str) -> CortexResult<bool> {
         let p = self.pref(project_id)?;
         let c = self.chats.open(&p.id, chat_id)?;
-        // Bash non resta nel worktree: una chat con Bash conta come principale ovunque sia.
+        // Bash does not stay in the worktree: a chat with Bash counts as main wherever it is.
         Ok(c.permissions.writes() || (c.mode.writes() && c.workspace.is_main()))
     }
 
@@ -224,7 +224,7 @@ impl BotHost for AppHost {
                 .ok_or_else(|| CortexError::NotFound("Session worktree not found.".into()))?,
             None => ChatWorkspace::default(),
         };
-        // Nessuna vista attaccata: il terminale compare nell'elenco del progetto (Riapri lo mostra).
+        // No view attached: the terminal shows in the project's list (Reopen shows it).
         let info = self.terminals.open_spec(
             &p,
             program,
@@ -280,7 +280,7 @@ impl BotHost for AppHost {
     fn task_created(&self, task: &Task) {
         if let Some(r) = self.runner.upgrade() {
             let t = task.clone();
-            // Fuori dal thread della chiamata MCP: il turno del destinatario parte da sé.
+            // Off the MCP call's thread: the recipient's turn starts by itself.
             std::thread::spawn(move || r.task_created(&t));
         }
     }

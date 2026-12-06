@@ -1,5 +1,5 @@
-//! Agenti (T2): registro `agents.json`, rilevamento nel PATH della shell di login, rifiuto dei flag
-//! pericolosi come Swift.
+//! Agents (T2): `agents.json` registry, detection in the login shell PATH, dangerous flags refused
+//! as in Swift.
 
 pub mod detect;
 pub mod provider;

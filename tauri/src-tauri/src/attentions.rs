@@ -1,16 +1,16 @@
-//! Attenzioni unificate (spec bot §9, piano §5.7): un solo elenco persistente di ciò che aspetta
-//! l'utente, in `<data>/attentions.json` (`{ "items": [...], "version": 1 }`, JSON come Swift).
+//! Unified Attention (bot spec §9, plan §5.7): a single persistent list of what waits for the user, in
+//! `<data>/attentions.json` (`{ "items": [...], "version": 1 }`, JSON like Swift).
 //!
-//! - **Una per sorgente**: `raise` con una sorgente (`{ type, id }`) che ne ha già una la aggiorna
-//!   (se è risolta la riapre) invece di aggiungerne un'altra.
-//! - Si risolvono con un'azione (`resolve`) o da sole quando la causa sparisce (`resolve_source`:
-//!   terminale che riprende, chat riaperta, Sessione unita o scartata).
-//! - Scadenze: le informative aperte dopo 24 ore, le risolte dopo 7 giorni.
-//! - Sola lettura: l'elenco vive in memoria e non si scrive. File illeggibile → backup accanto (solo
-//!   se scrivibile); di versione più recente → non caricato e **mai sovrascritto**.
+//! - **One per source**: `raise` with a source (`{ type, id }`) that already has one updates it (and
+//!   reopens it if resolved) instead of adding another.
+//! - They are resolved by an action (`resolve`) or by themselves when the cause goes away
+//!   (`resolve_source`: terminal resuming, chat reopened, Session merged or discarded).
+//! - Expiry: open informational ones after 24 hours, resolved ones after 7 days.
+//! - Read-only: the list lives in memory and is not written. Unreadable file → backup beside it (only
+//!   if writable); from a newer version → not loaded and **never overwritten**.
 //!
-//! Sorgenti in T3: terminali, chat, Sessioni (collegate in `hub.rs`). Proposte dei bot, memorie in
-//! attesa e cancelli delle pipeline hanno già il loro tipo (T5, T7).
+//! Sources in T3: terminals, chats, Sessions (wired in `hub.rs`). Bot proposals, pending memories and
+//! pipeline gates already have their kind (T5, T7).
 
 use crate::chat::model::{iso_secs, new_id, Date};
 use crate::error::{CortexError, CortexResult};
@@ -22,9 +22,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const ATTENTIONS_FILE: &str = "attentions.json";
 pub const ATTENTIONS_VERSION: i64 = 1;
-/// Un'informativa aperta da più di tanto se ne va da sola.
+/// An informational item open longer than this goes away by itself.
 pub const INFO_TTL_SECS: i64 = 24 * 3600;
-/// Le risolte restano (per la deduplica e per la storia) al massimo tanto.
+/// Resolved items stay (for deduplication and history) at most this long.
 pub const RESOLVED_TTL_SECS: i64 = 7 * 24 * 3600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -39,7 +39,7 @@ pub enum AttentionKind {
     BotProposal,
     MemoryPending,
     PipelineGate,
-    /// T5: un giro di un bot è fallito (o non è partito: budget, piattaforma).
+    /// T5: a bot run failed (or did not start: budget, platform).
     BotFailed,
     Info,
 }
@@ -103,14 +103,14 @@ pub struct Attention {
         skip_serializing_if = "Option::is_none"
     )]
     pub resolved_at: Option<Date>,
-    /// T5: non disturba (bot con «quanto può disturbarti» = solo urgenti o riepilogo): va fra
-    /// «Non disturbano» e non conta nel badge.
+    /// T5: not disturbing (bot with «how much it may disturb you» = urgent only or digest): goes into
+    /// «Not disturbing» and does not count in the badge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
 }
 
 impl Attention {
-    /// Un'Attenzione nuova, aperta, con «Apri» e «Ho visto».
+    /// A new, open Attention, with «Open» and «Seen».
     pub fn new(kind: AttentionKind, source: AttentionSource, title: &str, detail: &str) -> Self {
         Attention {
             id: new_id(),
@@ -157,7 +157,7 @@ impl Attention {
         self.resolved_at.is_none()
     }
 
-    /// Gli stessi contenuti (a parte id, date e stato).
+    /// The same content (apart from id, dates and status).
     fn same_content(&self, o: &Attention) -> bool {
         self.kind == o.kind
             && self.project_id == o.project_id
@@ -170,7 +170,7 @@ impl Attention {
     }
 }
 
-/// Date al secondo, come le scrive `.iso8601` (così la memoria coincide con il file).
+/// Dates to the second, as `.iso8601` writes them (so memory matches the file).
 fn secs(d: Date) -> Date {
     iso_secs::parse(&iso_secs::format(&d)).unwrap_or(d)
 }
@@ -181,7 +181,7 @@ pub struct AttentionsFile {
     pub version: i64,
 }
 
-/// `list_attentions`: le aperte (urgenti prima, poi le più recenti) più l'avviso sul file.
+/// `list_attentions`: the open ones (urgent first, then most recent) plus the warning about the file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttentionsLoad {
@@ -195,7 +195,7 @@ pub type OnChanged = Arc<dyn Fn() + Send + Sync>;
 #[derive(Default)]
 struct Inner {
     items: Vec<Attention>,
-    /// `attentions.json` di una versione più recente: mai sovrascritto.
+    /// `attentions.json` from a newer version: never overwritten.
     newer_file: bool,
 }
 
@@ -203,7 +203,7 @@ pub struct AttentionStore {
     file: PathBuf,
     gate: Arc<WriteGate>,
     inner: Mutex<Inner>,
-    /// Una scrittura alla volta, con l'istantanea presa dentro: vince sempre la più recente.
+    /// One write at a time, with the snapshot taken inside: the most recent always wins.
     writer: Mutex<()>,
     warning: Mutex<Option<String>>,
     on_changed: Mutex<Option<OnChanged>>,
@@ -215,7 +215,7 @@ impl AttentionStore {
         Self::with_clock(gate, Arc::new(|| secs(chrono::Utc::now())))
     }
 
-    /// Con un orologio a scelta (i test delle scadenze).
+    /// With a clock of choice (the expiry tests).
     pub fn with_clock(gate: Arc<WriteGate>, clock: Clock) -> Arc<Self> {
         let store = AttentionStore {
             file: gate.path().join(ATTENTIONS_FILE),
@@ -311,7 +311,7 @@ impl AttentionStore {
         }
     }
 
-    /// Scrive se si può (cartella scrivibile, file non più recente); altrimenti resta in memoria.
+    /// Writes if possible (writable folder, file not newer); otherwise it stays in memory.
     fn persist(&self) {
         let _one = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         if self.inner().newer_file || self.gate.check().is_err() || !self.file.is_absolute() {
@@ -331,8 +331,8 @@ impl AttentionStore {
 
     /* ---------- Operazioni ---------- */
 
-    /// Aggiunge un'Attenzione, una sola per sorgente: se la sorgente ne ha già una, la aggiorna (e
-    /// se era risolta la riapre, con la data di adesso). Restituisce l'id dell'Attenzione.
+    /// Adds an Attention, only one per source: if the source already has one, it updates it (and if it
+    /// was resolved reopens it, dated now). Returns the Attention's id.
     pub fn raise(&self, a: Attention) -> String {
         let now = self.now();
         let (id, changed) = {
@@ -372,8 +372,8 @@ impl AttentionStore {
         id
     }
 
-    /// Risolve con un'azione fra quelle dell'Attenzione («Ho visto» vale sempre). Già risolta: va
-    /// bene così (due clic, due finestre).
+    /// Resolves with one of the Attention's actions («Seen» always works). Already resolved: fine
+    /// (two clicks, two windows).
     pub fn resolve(&self, id: &str, action: AttentionAction) -> CortexResult<Attention> {
         let now = self.now();
         let out = {
@@ -398,8 +398,8 @@ impl AttentionStore {
         Ok(out)
     }
 
-    /// La causa è sparita: risolve le Attenzioni aperte di questa sorgente. Vero se ne ha risolta
-    /// qualcuna (se no, niente scritture né eventi: si chiama a ogni tasto nel terminale).
+    /// The cause went away: resolves the open Attention of this source. True if it resolved any (if
+    /// not, no writes nor events: it is called at every key in the terminal).
     pub fn resolve_source(&self, kind: SourceType, id: &str) -> bool {
         let now = self.now();
         let changed = {
@@ -419,7 +419,7 @@ impl AttentionStore {
         changed
     }
 
-    /// Un bot eliminato: le sue Attenzioni aperte si chiudono.
+    /// A deleted bot: its open Attention is closed.
     pub fn resolve_bot(&self, bot_id: &str) -> bool {
         let now = self.now();
         let changed = {
@@ -443,7 +443,7 @@ impl AttentionStore {
         changed
     }
 
-    /// Un'Attenzione per id (anche risolta).
+    /// An Attention by id (also resolved).
     pub fn get(&self, id: &str) -> Option<Attention> {
         self.inner()
             .items
@@ -452,7 +452,7 @@ impl AttentionStore {
             .cloned()
     }
 
-    /// Le aperte: prima le urgenti, poi le più recenti.
+    /// The open ones: urgent first, then most recent.
     pub fn list(&self) -> Vec<Attention> {
         let now = self.now();
         let (mut list, pruned) = {
@@ -473,7 +473,7 @@ impl AttentionStore {
         list
     }
 
-    /// Tutte, anche le risolte (test, diagnosi).
+    /// All of them, resolved too (tests, diagnostics).
     pub fn all(&self) -> Vec<Attention> {
         self.inner().items.clone()
     }
@@ -485,7 +485,7 @@ impl AttentionStore {
         }
     }
 
-    /// L'Attenzione aperta di una sorgente, se c'è.
+    /// A source's open Attention, if any.
     pub fn open_for(&self, kind: SourceType, id: &str) -> Option<Attention> {
         self.inner()
             .items
@@ -495,7 +495,7 @@ impl AttentionStore {
     }
 }
 
-/// Urgenti prima, poi dalla più recente; a parità, per id (ordine stabile).
+/// Urgent first, then from the most recent; on ties, by id (stable order).
 pub fn sort(list: &mut [Attention]) {
     list.sort_by(|a, b| {
         b.urgent
@@ -505,8 +505,8 @@ pub fn sort(list: &mut [Attention]) {
     });
 }
 
-/// Scadenze: via le informative aperte da più di 24 ore e le risolte da più di 7 giorni. Vero se
-/// ha tolto qualcosa.
+/// Expiry: removes open informational items older than 24 hours and resolved ones older than 7 days.
+/// True if it removed something.
 pub fn prune(items: &mut Vec<Attention>, now: Date) -> bool {
     let before = items.len();
     items.retain(|a| match a.resolved_at {

@@ -1,7 +1,7 @@
-//! Registro di ciò che gira adesso (piano §5.4, «In esecuzione ora»): turni delle chat, terminali
-//! con un agente, agenti delle Sessioni; da T5 e T7 anche bot e pipeline (i tipi ci sono già).
-//! Per ogni voce: **chi l'ha avviata**, da quando, e come fermarla (`stop`). Solo in memoria: dopo
-//! un riavvio non gira più niente. Ogni cambio chiama `on_changed` (evento `running-changed`).
+//! Registry of what is running now (plan §5.4, «Running now»): chat turns, terminals with an agent,
+//! Session agents; since T5 and T7 also bots and pipelines (the types are already there).
+//! For each entry: **who started it**, since when, and how to stop it (`stop`). In memory only: after
+//! a restart nothing is running. Every change calls `on_changed` (event `running-changed`).
 
 use crate::chat::model::{iso_ms, Date};
 use crate::error::{CortexError, CortexResult};
@@ -30,7 +30,7 @@ impl RunningKind {
     }
 }
 
-/// Chi l'ha avviato: tu (`user`), una chat, un terminale, un orario, un bot, un altro agente.
+/// Who started it: you (`user`), a chat, a terminal, a schedule, a bot, another agent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Starter {
@@ -48,14 +48,14 @@ pub enum Starter {
     Agent {
         id: String,
     },
-    /// T7: un giro di pipeline (un bot che fa un passo).
+    /// T7: a pipeline run (a bot doing a step).
     Pipeline {
         id: String,
     },
 }
 
 impl Starter {
-    /// Come lo dice la spec (e il proprietario di un lock): `user`, `chat <id>`, `bot <id>`…
+    /// As the spec says it (and a lock's owner): `user`, `chat <id>`, `bot <id>`…
     pub fn label(&self) -> String {
         match self {
             Starter::User => "user".into(),
@@ -122,10 +122,10 @@ impl Workdir {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunningItem {
-    /// `<kind>:<sourceId>`: una voce per cosa (un turno per chat, un processo per terminale…).
+    /// `<kind>:<sourceId>`: one entry per thing (one turn per chat, one process per terminal…).
     pub id: String,
     pub kind: RunningKind,
-    /// Id della chat, del terminale, della Sessione, del bot, della pipeline.
+    /// Id of the chat, the terminal, the Session, the bot, the pipeline.
     pub source_id: String,
     pub project_id: Option<String>,
     pub bot_id: Option<String>,
@@ -222,12 +222,12 @@ pub fn running_id(kind: RunningKind, source_id: &str) -> String {
     format!("{}:{}", kind.id(), source_id)
 }
 
-/// Come si ferma una voce: lo fornisce chi la registra (con un `Weak` sul suo store).
+/// How an entry is stopped: provided by whoever registers it (with a `Weak` on its store).
 pub type Stopper = Arc<dyn Fn() + Send + Sync>;
 pub type OnChanged = Arc<dyn Fn() + Send + Sync>;
 
-/// Una voce finita, con l'ora di fine: i «Giri recenti» della mappa degli agenti (T6). Solo in
-/// memoria, le ultime [`RECENT_LIMIT`].
+/// A finished entry, with its end time: the «Recent runs» of the agents map (T6). In memory only,
+/// the last [`RECENT_LIMIT`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinishedItem {
@@ -290,7 +290,7 @@ impl RunningRegistry {
         }
     }
 
-    /// Registra (o sostituisce, stesso id) una cosa che parte adesso.
+    /// Registers (or replaces, same id) something starting now.
     pub fn start(&self, item: RunningItem, stopper: Stopper) {
         // Names are resolved when listing, never here: a source may call this under its own lock
         // (a pipeline run), and the namer reads the sources.
@@ -302,7 +302,7 @@ impl RunningRegistry {
         self.changed();
     }
 
-    /// È finita (da sola, fermata, fallita). Nessun effetto se non c'era.
+    /// It finished (on its own, stopped, failed). No effect if it was not there.
     pub fn finish(&self, id: &str) {
         let removed: Vec<RunningItem> = {
             let mut items = self.items();
@@ -326,7 +326,7 @@ impl RunningRegistry {
         self.changed();
     }
 
-    /// Le voci finite in questa sessione dell'app, dalla più recente.
+    /// The entries finished in this app session, most recent first.
     pub fn recent(&self) -> Vec<FinishedItem> {
         let list: Vec<FinishedItem> = self
             .recent
@@ -343,11 +343,11 @@ impl RunningRegistry {
             .collect()
     }
 
-    /// Dalla più vecchia.
+    /// Oldest first.
     pub fn list(&self) -> Vec<RunningItem> {
         let list: Vec<RunningItem> = self.items().iter().map(|(i, _)| i.clone()).collect();
         let mut list: Vec<RunningItem> = list.into_iter().map(|i| self.named(i)).collect();
-        // Stabile: a parità di millisecondo resta l'ordine di avvio.
+        // Stable: on equal milliseconds the start order stays.
         list.sort_by_key(|i| i.started_at);
         list
     }
@@ -365,8 +365,8 @@ impl RunningRegistry {
         self.items().len()
     }
 
-    /// «Ferma»: chiede a chi la fa girare di fermarla. La voce sparisce quando finisce davvero
-    /// (`finish` della sorgente), non qui.
+    /// «Stop»: asks whoever runs it to stop it. The entry disappears when it really finishes
+    /// (`finish` of the source), not here.
     pub fn stop(&self, id: &str) -> CortexResult<()> {
         let stopper = self
             .items()

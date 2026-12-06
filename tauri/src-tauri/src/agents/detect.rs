@@ -1,5 +1,5 @@
-//! Rilevamento degli agenti (porta di `AgentDetector.swift`): PATH della shell di login (una volta),
-//! ricerca degli eseguibili, `--version` con timeout. Tutto fuori dal thread della UI.
+//! Agent detection (port of `AgentDetector.swift`): login shell PATH (once), executable lookup,
+//! `--version` with a timeout. All off the UI thread.
 
 use super::provider::{AgentKind, AgentProvider};
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,7 @@ pub const NOT_FOUND: &str = "not found in PATH";
     tag = "state"
 )]
 pub enum Detection {
-    /// `version`: prima riga di `--version`, `null` se non letta (`timedOut` dice perché).
+    /// `version`: first line of `--version`, `null` if not read (`timedOut` says why).
     Available {
         path: String,
         version: Option<String>,
@@ -40,7 +40,7 @@ impl Detection {
         }
     }
 
-    /// «2.1.332 (Claude Code)», «versione non letta (timeout)», «non trovato nel PATH».
+    /// «2.1.332 (Claude Code)», «version not read (timeout)», «not found in PATH».
     pub fn summary(&self) -> String {
         match self {
             Detection::Available {
@@ -61,8 +61,8 @@ pub struct ShortResult {
     pub timed_out: bool,
 }
 
-/// Processo breve con timeout: stdout e stderr insieme, stdin chiuso, nessuna shell aggiunta.
-/// Allo scadere uccide l'intero gruppo. `None` se non parte.
+/// Short process with a timeout: stdout and stderr together, stdin closed, no extra shell.
+/// When the time is up it kills the whole group. `None` if it does not start.
 pub fn run_short(
     program: &str,
     args: &[&str],
@@ -100,8 +100,8 @@ pub fn run_short(
         Ok(Ok(st)) => (st.code(), false),
         Ok(Err(_)) => (None, false),
         Err(_) => {
-            // Solo il gruppo: il figlio potrebbe essere appena stato raccolto dal thread d'attesa.
-            // SAFETY: gruppo creato qui (`process_group(0)`); se non c'è più, ESRCH.
+            // Only the group: the child may just have been reaped by the waiting thread.
+            // SAFETY: group created here (`process_group(0)`); if it is gone, ESRCH.
             unsafe {
                 libc::kill(-pid, libc::SIGKILL);
             }
@@ -109,7 +109,7 @@ pub fn run_short(
             (None, true)
         }
     };
-    // Un nipote rimasto vivo può tenere aperta la pipe: non si aspetta all'infinito.
+    // A grandchild left alive may keep the pipe open: do not wait forever.
     let out = rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
     Some(ShortResult {
         status,
@@ -118,7 +118,7 @@ pub fn run_short(
     })
 }
 
-/// Il PATH fra i marcatori (la shell interattiva può stampare altro prima e dopo).
+/// The PATH between the markers (the interactive shell may print other things before and after).
 pub fn extract_path(output: &str) -> Option<String> {
     let b = output.find(BEGIN)? + BEGIN.len();
     let e = output[b..].find(END)? + b;
@@ -126,8 +126,8 @@ pub fn extract_path(output: &str) -> Option<String> {
     (!p.is_empty()).then(|| p.to_string())
 }
 
-/// PATH della shell di login: prima interattiva (`-l -i -c`), poi solo login. L'ambiente non si
-/// stampa: si legge solo `$PATH` fra due marcatori.
+/// Login shell PATH: interactive first (`-l -i -c`), then login only. The environment is not
+/// printed: only `$PATH` is read between two markers.
 pub fn login_shell_path(shell: &str, timeout: Duration) -> Option<String> {
     let script = format!("printf '%s%s%s' {BEGIN} \"$PATH\" {END}");
     for flags in [&["-l", "-i", "-c"][..], &["-l", "-c"][..]] {
@@ -144,7 +144,7 @@ pub fn login_shell_path(shell: &str, timeout: Duration) -> Option<String> {
     None
 }
 
-/// Se la shell di login non risponde: il PATH dell'app più le cartelle tipiche.
+/// If the login shell does not answer: the app's PATH plus the usual folders.
 pub fn fallback_path(app_path: Option<&str>, home: &str) -> String {
     let mut parts: Vec<String> = app_path
         .unwrap_or("")
@@ -175,8 +175,8 @@ fn is_executable(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Percorso assoluto: cercato nel PATH (poi nelle cartelle note) se è un nome, controllato se è
-/// un percorso.
+/// Absolute path: looked up in PATH (then in the known folders) if it is a name, checked if it is a
+/// path.
 pub fn locate(
     executable: &str,
     search_path: &str,
@@ -203,7 +203,7 @@ pub fn locate(
         .find(|c| is_executable(Path::new(c)))
 }
 
-/// Prima riga non vuota di `<eseguibile> --version` (al massimo 80 caratteri).
+/// First non-empty line of `<executable> --version` (at most 80 characters).
 pub fn version(path: &str, search_path: &str, timeout: Duration) -> (Option<String>, bool) {
     let mut env: Vec<(String, String)> = std::env::vars().collect();
     env.retain(|(k, _)| k != "PATH");
@@ -223,7 +223,7 @@ pub fn version(path: &str, search_path: &str, timeout: Duration) -> (Option<Stri
     }
 }
 
-/// `home`: dove cercare le cartelle d'installazione note; `None` le salta (test).
+/// `home`: where to look for the known install folders; `None` skips them (tests).
 pub fn detect(
     provider: &AgentProvider,
     search_path: &str,
@@ -263,7 +263,7 @@ pub fn detect(
     }
 }
 
-/// Tutti i provider in parallelo (un thread ciascuno).
+/// All providers in parallel (one thread each).
 pub fn detect_all(
     providers: &[AgentProvider],
     search_path: &str,

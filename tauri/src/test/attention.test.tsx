@@ -1,4 +1,4 @@
-// T3: Attenzioni (raggruppamento, conteggi, badge), «In esecuzione ora», temi personalizzati, Impostazioni.
+// T3: Attention (grouping, counts, badges), «Running now», custom themes, Settings.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App from '../App'
@@ -20,7 +20,7 @@ const PROJECTS = [
   { id: BETA.id, name: 'sito' },
 ]
 
-describe('modello delle Attenzioni', () => {
+describe('Attention model', () => {
   const items = [
     attention('A1', { projectId: ALFA.id, urgent: true, kind: 'sessionFailed', createdAt: '2026-12-05T09:00:00Z' }),
     attention('A2', { projectId: ALFA.id, createdAt: '2026-12-05T11:00:00Z' }),
@@ -30,7 +30,7 @@ describe('modello delle Attenzioni', () => {
     attention('N1', { botId: 'revisore', kind: 'memoryPending', urgent: true }),
   ]
 
-  it('raggruppa per progetto: urgenti prima, poi i più recenti; gruppi con urgenti in cima', () => {
+  it('groups by project: urgent first, then most recent; groups with urgent items on top', () => {
     const g = groupAttentions(items, 'project', PROJECTS)
     expect(g.map((x) => x.label)).toEqual(['cortex', 'No project', 'sito'])
     expect(g[0].items.map((a) => a.id)).toEqual(['A1', 'A2', 'A3', 'A4'])
@@ -38,7 +38,7 @@ describe('modello delle Attenzioni', () => {
     expect(summaryLine(g[2])).toBe('sito: 1')
   })
 
-  it('raggruppa per bot, con «Senza bot» per il resto', () => {
+  it('groups by bot, with «No bot» for the rest', () => {
     const g = groupAttentions(items, 'bot', [], [{ id: 'revisore', name: 'Revisore' }])
     expect(g.map((x) => [x.label, x.items.length, x.urgent])).toEqual([
       ['No bot', 4, 1],
@@ -46,7 +46,7 @@ describe('modello delle Attenzioni', () => {
     ])
   })
 
-  it('i conteggi «N, M urgenti» e le righe dei tipi', () => {
+  it('the «N, M urgent» counts and the kind rows', () => {
     expect(countText(3, 0)).toBe('3')
     expect(countText(4, 1)).toBe('4, 1 urgent')
     expect(countText(5, 2)).toBe('5, 2 urgent')
@@ -55,7 +55,7 @@ describe('modello delle Attenzioni', () => {
     expect(headline(items.slice(0, 2))).toBe('2 things are waiting for you, 1 urgent.')
   })
 
-  it('il badge conta solo quelle che disturbano: aperte e non informative', () => {
+  it('the badge counts only those that disturb: open and not informational', () => {
     const list = [
       attention('X1'),
       attention('X2', { urgent: true }),
@@ -68,7 +68,7 @@ describe('modello delle Attenzioni', () => {
     expect(badgeCount([])).toBe(0)
   })
 
-  it('chi ha avviato e da quanto', () => {
+  it('who started it and how long ago', () => {
     expect(starterLabel({ type: 'user' })).toBe('started by you')
     expect(starterLabel({ type: 'bot', id: 'revisore' }, { bots: [{ id: 'revisore', name: 'Revisore' }] })).toBe('by bot Revisore')
     expect(starterLabel({ type: 'schedule' })).toBe('by a schedule')
@@ -79,7 +79,7 @@ describe('modello delle Attenzioni', () => {
   })
 })
 
-describe('pagina Attenzioni e barra', () => {
+describe('Attention page and rail', () => {
   const list = [
     attention('A1', { projectId: ALFA.id, urgent: true, kind: 'sessionFailed', source: { type: 'session', id: 'S1' }, title: 'La Sessione «pagina» è fallita' }),
     attention('A2', { projectId: ALFA.id, title: '“zsh” is waiting for you' }),
@@ -95,14 +95,14 @@ describe('pagina Attenzioni e barra', () => {
     return be
   }
 
-  it('il badge della barra conta solo quelle che disturbano; «In corso» il numero in esecuzione', async () => {
+  it('the rail badge counts only those that disturb; «Running» the number running', async () => {
     await open()
     expect(screen.getByTestId('attention-badge')).toHaveTextContent('3')
     expect(screen.getByRole('button', { name: 'Attention: 3, 1 urgent' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('running-badge')).toHaveTextContent('1'))
   })
 
-  it('in testa «In esecuzione ora», poi i gruppi; «Non disturbano» in fondo', async () => {
+  it('«Running now» at the top, then the groups; «Not disturbing» at the bottom', async () => {
     const be = await open()
     fireEvent.click(screen.getByRole('button', { name: /^Attention/ }))
     const running = await screen.findByRole('region', { name: 'Running now' })
@@ -113,7 +113,7 @@ describe('pagina Attenzioni e barra', () => {
     expect(screen.getAllByTestId('attention-card')).toHaveLength(4)
     expect(within(screen.getByRole('region', { name: 'Not disturbing' })).getByText('Tema importato')).toBeInTheDocument()
 
-    // Le righe di riepilogo si chiudono e si riaprono.
+    // Summary rows close and reopen.
     fireEvent.click(groups[0])
     expect(groups[0]).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getAllByTestId('attention-card')).toHaveLength(2)
@@ -122,21 +122,21 @@ describe('pagina Attenzioni e barra', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'By bot' }))
     expect(screen.getAllByTestId('attention-group')[0]).toHaveTextContent('No bot: 3, 1 urgent')
 
-    // «Ho visto» la toglie subito e la risolve in Rust.
+    // «Seen» removes it at once and resolves it in Rust.
     const card = screen.getAllByTestId('attention-card').find((c) => c.textContent?.includes('is waiting for you'))!
     fireEvent.click(within(card).getByRole('button', { name: 'Seen' }))
     expect(be.api.resolveAttention).toHaveBeenCalledWith('A2', 'ack')
     await waitFor(() => expect(screen.getByTestId('attention-badge')).toHaveTextContent('2'))
   })
 
-  it('«Apri» porta alla sorgente; Ferma chiede a Rust di fermare', async () => {
+  it('«Open» goes to the source; Stop asks Rust to stop', async () => {
     const be = await open()
     fireEvent.click(screen.getByRole('button', { name: /^Attention/ }))
     const card = (await screen.findAllByTestId('attention-card')).find((c) => c.textContent?.includes('asks for a permission'))!
     fireEvent.click(within(card).getByRole('button', { name: 'Open' }))
     expect(useApp.getState().selection).toEqual({ kind: 'project', id: BETA.id })
     expect(be.api.loadChat).toHaveBeenCalledWith(BETA.id, 'C1')
-    // Aprire non la risolve: la risolve la chat a schermo (set_focus).
+    // Opening does not resolve it: the chat on screen does (set_focus).
     expect(be.api.resolveAttention).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: /^Running: 1$/ }))
@@ -144,7 +144,7 @@ describe('pagina Attenzioni e barra', () => {
     expect(be.api.stopRunning).toHaveBeenCalledWith('session:S9')
   })
 
-  it('riporta a Rust il fuoco: chat a schermo solo con la finestra in primo piano', async () => {
+  it('reports the focus to Rust: chat on screen only with the window in front', async () => {
     const be = await open()
     await waitFor(() => expect(be.api.setFocus).toHaveBeenCalled())
     expect(be.api.setFocus).toHaveBeenLastCalledWith({ terminalId: null, chatId: null })
@@ -157,7 +157,7 @@ const tokens = (): DesignTokens => {
 }
 
 describe('temi personalizzati', () => {
-  it('i colori: esadecimali, opacità, colori di sistema fissi; i semantici restano di Cortex', () => {
+  it('colors: hex, opacity, fixed system colors; semantic ones stay Cortex', () => {
     expect(cssColor({ light: '#3065ab', dark: '#63bbe8', opacity: null }, 'dark')).toBe('#63bbe8')
     expect(cssColor({ light: '#3065ab', dark: null, opacity: null }, 'dark')).toBe('#3065ab')
     expect(cssColor({ light: '#000000', dark: null, opacity: 0.5 }, 'light')).toBe('rgb(0 0 0 / 0.5)')
@@ -167,7 +167,7 @@ describe('temi personalizzati', () => {
     expect(onColor('#3065ab')).toBe('#ffffff')
   })
 
-  it('il CSS è limitato al tema e alla variante', () => {
+  it('the CSS is scoped to the theme and the variant', () => {
     const css = customThemeCss(tokens())
     expect(css).toContain('[data-look][data-theme="notte-blu"][data-mode="light"] {')
     expect(css).toContain('--accent: #3065ab;')
@@ -176,7 +176,7 @@ describe('temi personalizzati', () => {
     expect(css).toContain('--radius-md: 8px;')
   })
 
-  it('un nome di carattere non può uscire dal blocco CSS', () => {
+  it('a font name cannot escape the CSS block', () => {
     const t = tokens()
     t.typography.family = 'Evil"\n} body { background: url(http://x) } x {'
     const css = customThemeCss(t)
@@ -185,7 +185,7 @@ describe('temi personalizzati', () => {
     expect(css.match(/\}/g)).toHaveLength(3)
   })
 
-  it('un tema personalizzato si sceglie solo se ha token validi', () => {
+  it('a custom theme can be chosen only with valid tokens', () => {
     expect(effectiveThemeId(null, 'notte-blu')).toBe('system')
     expect(effectiveThemeId(null, 'notte-blu', ['notte-blu'])).toBe('notte-blu')
     const r = resolveTheme('notte-blu', 'dark', false)
@@ -194,7 +194,7 @@ describe('temi personalizzati', () => {
     expect(themeAttrs(resolveTheme('system', 'light', false))).toEqual({ 'data-look': 'cortex', 'data-mode': 'light' })
   })
 
-  it("si applica all'app e si sceglie dalle Impostazioni", async () => {
+  it('applies to the app and is chosen from Settings', async () => {
     const notte: ThemeMeta = { id: 'notte-blu', name: 'Notte blu', custom: true, tokens: tokens() }
     const boot = makeBoot({ themes: [...makeBoot().themes, notte], settings: { ...DEFAULT_SETTINGS, themeId: 'notte-blu', variant: 'dark' } })
     render(<App api={fakeBackend(boot).api} />)
@@ -209,7 +209,7 @@ describe('temi personalizzati', () => {
     expect(document.documentElement.dataset.theme).toBeUndefined()
   })
 
-  it("l'import di un tema non valido mostra l'errore di DesignTokens.validate; uno valido entra fra le schede", async () => {
+  it("importing an invalid theme shows DesignTokens.validate's error; a valid one joins the cards", async () => {
     const be = fakeBackend()
     be.api.pickThemeFile.mockResolvedValue('/tmp/rotto.json')
     render(<App api={be.api} />)
@@ -230,7 +230,7 @@ describe('temi personalizzati', () => {
   })
 })
 
-describe('Impostazioni a sezioni', () => {
+describe('Settings in sections', () => {
   async function openTab(name: string) {
     const be = fakeBackend()
     render(<App api={be.api} />)
@@ -242,7 +242,7 @@ describe('Impostazioni a sezioni', () => {
     return { be, dialog }
   }
 
-  it('Chat: modo, inattività (30–3600) e archiviazione automatica', async () => {
+  it('Chat: mode, inactivity (30–3600) and automatic archiving', async () => {
     const { be, dialog } = await openTab('Chat')
     const mode = await within(dialog).findByRole('combobox', { name: 'Mode of new chats' })
     fireEvent.change(mode, { target: { value: 'plan' } })
@@ -260,13 +260,13 @@ describe('Impostazioni a sezioni', () => {
     await waitFor(() => expect(useApp.getState().settings.chatAutoArchiveDays).toBe(0))
   })
 
-  it('Terminale: WebGL e carattere', async () => {
+  it('Terminal: WebGL and font', async () => {
     const { dialog } = await openTab('Terminal')
     expect(within(dialog).getByRole('switch', { name: 'Draw with WebGL' })).toBeChecked()
     expect(within(dialog).getByRole('textbox', { name: 'Terminal font' })).toBeInTheDocument()
   })
 
-  it('Agenti: registro con rilevamento, variabili solo per nome, Salva', async () => {
+  it('Agents: registry with detection, variables by name only, Save', async () => {
     const { be, dialog } = await openTab('Agents')
     const cards = await within(dialog).findAllByTestId('agent-card')
     expect(cards).toHaveLength(2)
@@ -279,7 +279,7 @@ describe('Impostazioni a sezioni', () => {
     await waitFor(() => expect(be.api.detectAgents).toHaveBeenCalled())
   })
 
-  it('Dati: cartella e stato', async () => {
+  it('Data: folder and status', async () => {
     const { dialog } = await openTab('Data')
     expect(within(dialog).getByText('/tmp/cortex-test')).toBeInTheDocument()
     expect(within(dialog).getByText(/Isolated \(CORTEX_DATA_DIR\) · writable/)).toBeInTheDocument()

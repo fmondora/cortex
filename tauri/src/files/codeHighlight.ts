@@ -1,7 +1,6 @@
-// Evidenziazione leggera del codice in sola lettura: commenti, stringhe, numeri e parole chiave
-// riconosciuti a espressione regolare **solo sulle righe visibili**. Niente grammatiche per
-// linguaggio (sarebbero dipendenze in più per una vista che non modifica): il colore aiuta a
-// leggere, non deve essere perfetto.
+// Light highlighting of read-only code: comments, strings, numbers and keywords recognized by regular
+// expression **only on the visible lines**. No per-language grammars (they would be extra
+// dependencies for a view that does not edit): color helps reading, it does not have to be perfect.
 
 import { type Range } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
@@ -19,7 +18,7 @@ const string = Decoration.mark({ class: 'tok-string' })
 const number = Decoration.mark({ class: 'tok-number' })
 const keyword = Decoration.mark({ class: 'tok-keyword' })
 
-/** Commento di riga per estensione (`#` o `//`; `--` per SQL). */
+/** Line comment by extension (`#` or `//`; `--` for SQL). */
 export function lineComment(path: string): string[] {
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
   if (['py', 'rb', 'sh', 'zsh', 'bash', 'toml', 'yaml', 'yml', 'r', 'pl', 'conf', 'ini', 'mk', 'make'].includes(ext) || path.endsWith('Makefile')) return ['#']
@@ -30,11 +29,11 @@ export function lineComment(path: string): string[] {
 
 const TOKEN = /("(?:[^"\\]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\.)*`?)|(\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b|\b0x[\da-f]+\b)|([A-Za-z_]\w*)/gi
 
-/** Token di una riga (posizioni relative alla riga). Esportata per i test. */
+/** Tokens of a line (positions relative to the line). Exported for the tests. */
 export function tokenize(line: string, comments: string[]): { from: number; to: number; kind: 'comment' | 'string' | 'number' | 'keyword' }[] {
   const out: { from: number; to: number; kind: 'comment' | 'string' | 'number' | 'keyword' }[] = []
   let cut = line.length
-  // Il commento comincia al primo marcatore fuori da una stringa.
+  // The comment starts at the first marker outside a string.
   for (const c of comments) {
     let quote: string | null = null
     for (let i = 0; i < line.length; i++) {
@@ -67,7 +66,7 @@ function decorate(view: EditorView, comments: string[]): DecorationSet {
   for (const { from, to } of view.visibleRanges) {
     for (let n = doc.lineAt(from).number, last = doc.lineAt(to).number; n <= last; n++) {
       const line = doc.line(n)
-      // Righe lunghissime (minificati): si lasciano in pace.
+      // Very long lines (minified): left alone.
       if (line.length > 2000) continue
       for (const t of tokenize(line.text, comments)) out.push(DECO[t.kind].range(line.from + t.from, line.from + t.to))
     }

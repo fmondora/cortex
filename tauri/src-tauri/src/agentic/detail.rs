@@ -1,10 +1,9 @@
-//! Il dettaglio di un agente (Configurazione, Memorie, Provenienza) e la sua modifica a mano.
-//! «Usato da» e «Giri recenti» li aggiunge chi chiama (servono chat, bot e Sessioni dell'app).
+//! An agent's detail (Configuration, Memories, Provenance) and editing it by hand.
+//! «Used by» and «Recent runs» are added by the caller (they need the app's chats, bots and Sessions).
 //!
-//! Memorie: i file nel repo dichiarati dall'agente con `memory:` nel frontmatter — `project` →
-//! `.claude/agent-memory/<nome>/`, `local` → `.claude/agent-memory-local/<nome>/` (convenzione di
-//! Claude Code, *da verificare*), oppure un percorso nel repo. `user` sta in `~/.claude/`: non si
-//! legge in v1.
+//! Memories: the files in the repo the agent declares with `memory:` in the frontmatter — `project` →
+//! `.claude/agent-memory/<name>/`, `local` → `.claude/agent-memory-local/<name>/` (Claude Code
+//! convention, *to be verified*), or a path in the repo. `user` lives in `~/.claude/`: not read in v1.
 
 use super::confined::{join, Confined, Places};
 use super::frontmatter;
@@ -14,11 +13,11 @@ use crate::error::{CortexError, CortexResult};
 use crate::files::doc::{self, WriteOutcome};
 use std::path::Path;
 
-/// File di un agente letti al massimo (oltre: non modificabile qui).
+/// Maximum size of an agent file that is read (beyond it: not editable here).
 pub const MAX_AGENT_FILE: usize = 256 * 1024;
 const MAX_MEMORIES: usize = 500;
 
-/// L'agente `rel` fra quelli della mappa (anche dalla cache dei plugin, se `opts.plugins_dir`).
+/// The agent `rel` among those of the map (also from the plugin cache, if `opts.plugins_dir`).
 fn find_agent(root: &Path, rel: &str, opts: &ScanOptions) -> CortexResult<(Places, AgentDef)> {
     let c = Places::open(root, opts.plugins_dir.as_deref())?;
     let map = scan::scan_with(&c, "", opts);
@@ -66,7 +65,7 @@ fn memory_dir(c: &Confined, dir: &str, out: &mut Vec<AgentMemory>) {
     }
 }
 
-/// Memorie dell'agente e, se mancano, il perché.
+/// The agent's memories and, if missing, why.
 pub fn memories(c: &Confined, a: &AgentDef) -> (Vec<AgentMemory>, Option<String>) {
     let mut out = vec![];
     let name = a.name.trim();
@@ -115,7 +114,7 @@ pub fn memories(c: &Confined, a: &AgentDef) -> (Vec<AgentMemory>, Option<String>
     (out, note)
 }
 
-/// Il dettaglio senza «Usato da» e «Giri recenti».
+/// The detail without «Used by» and «Recent runs».
 pub fn read_agent(
     root: &Path,
     rel: &str,
@@ -140,7 +139,7 @@ pub fn read_agent(
             value: v.text(),
         })
         .collect();
-    // Le memorie di progetto stanno nel progetto, anche per un agente di plugin.
+    // Project memories live in the project, even for a plugin's agent.
     let (memories, memory_note) = memories(&c.project, &agent);
     let provenance = match &agent.plugin {
         Some(id) => {
@@ -177,8 +176,8 @@ pub fn read_agent(
     })
 }
 
-/// Salva il file grezzo di un agente del repo. `expected`: l'impronta letta. File cambiato su
-/// disco → `Conflict` e niente scritto (il banner lo dice); sparito → `Missing`.
+/// Saves the raw file of a repo agent. `expected`: the hash that was read. File changed on disk →
+/// `Conflict` and nothing written (the banner says so); vanished → `Missing`.
 pub fn write_agent(
     root: &Path,
     rel: &str,
@@ -186,7 +185,7 @@ pub fn write_agent(
     expected: &str,
     bot: bool,
 ) -> CortexResult<WriteOutcome> {
-    // Solo agenti del repo: la cache dei plugin non si legge (né si scrive) da qui.
+    // Repo agents only: the plugin cache is not read (nor written) from here.
     let opts = ScanOptions {
         bot,
         ..ScanOptions::default()

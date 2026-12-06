@@ -1,20 +1,20 @@
-//! Il motore dei giri (spec T7, `pipeline/run.rs`). Un giro è guidato dagli eventi, senza polling:
+//! The run engine (T7 spec, `pipeline/run.rs`). A run is event-driven, with no polling:
 //!
-//! - un **passo** parte quando tutti quelli che gli consegnano sono fatti (un cancello `ON` conta
-//!   come fatto finché aspetta) e nessuna domanda aperta di `questions.md` lo blocca; consegne
-//!   parallele = passi in parallelo, ognuno sul suo thread (turno di agente o di bot via
-//!   [`Executor`], col CLI finto nei test);
-//! - un cancello **HITL** aspetta te: Attenzione `pipelineGate` (Approva / Respingi / Apri);
-//! - **HOTL** aspetta fino al timeout, poi passa se nessuno è intervenuto (orologio iniettabile:
-//!   nei test è finto e si chiama [`Engine::tick`]; nell'app un solo timer dorme fino alla
-//!   prossima scadenza);
-//! - **COMMAND** esegue il comando nella cartella di lavoro del giro e passa se esce 0;
-//! - una **sfida** A → B: A riceve l'uscita di B; le righe «SFIDA:» della sua risposta vanno nel
-//!   registro e B rifà il passo una volta con la sfida (chi parte dopo riceve la correzione);
-//! - ogni fatto va nel registro del notaio (catena SHA-256) e in `run.json`.
+//! - a **step** starts when everyone handing off to it is done (an `ON` gate counts as done while it
+//!   waits) and no open question of `questions.md` blocks it; parallel handoffs = steps in parallel,
+//!   each on its own thread (an agent or bot turn through [`Executor`], with the fake CLI in the
+//!   tests);
+//! - an **HITL** gate waits for you: Attention `pipelineGate` (Approve / Reject / Open);
+//! - **HOTL** waits until the timeout, then passes if nobody stepped in (injectable clock: in the
+//!   tests it is fake and [`Engine::tick`] is called; in the app a single timer sleeps until the
+//!   next deadline);
+//! - **COMMAND** runs the command in the run's working folder and passes if it exits 0;
+//! - a **challenge** A → B: A receives B's output; the «CHALLENGE:» lines of its answer go into the
+//!   log and B redoes the step once with the challenge (whoever starts after gets the correction);
+//! - every fact goes into the notary's log (SHA-256 chain) and into `run.json`.
 //!
-//! Un no a un cancello, un passo fallito, il budget esaurito: il giro finisce `failed` e quello che
-//! girava si ferma. Al riavvio dell'app un giro rimasto `running` diventa `interrupted`.
+//! A no at a gate, a failed step, the budget used up: the run ends `failed` and whatever was running
+//! stops. When the app restarts a run left `running` becomes `interrupted`.
 
 use super::model::{self, Access, Actor, Control, EdgeKind, GateSchema, Node, Pipeline, Question};
 use super::notary::{self, Draft, NotaryCheck, NotaryEntry, NotaryKind, NotaryWriter, Verdict};
@@ -37,15 +37,15 @@ pub const RUN_FILE: &str = "run.json";
 pub const RUNS_DIR: &str = "runs";
 pub const HANDOFFS_DIR: &str = "consegne";
 const RUN_VERSION: i64 = 1;
-/// Testo di una consegna nel prompt di chi la riceve (oltre si tronca nel prompt, mai nel file).
+/// Text of a handoff in the receiver's prompt (beyond this it is truncated in the prompt, never in the file).
 const HANDOFF_LIMIT: usize = 32 * 1024;
 const SPEC_LIMIT: usize = 48 * 1024;
-/// Il timer non dorme mai più di tanto (risveglio dal sonno del Mac, orologio cambiato).
+/// The timer never sleeps longer than this (wake from Mac sleep, clock changed).
 const TIMER_MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
 
 pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
-/* ---------- Tipi su disco e in IPC ---------- */
+/* ---------- Types on disk and in IPC ---------- */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,7 +54,7 @@ pub enum RunStatus {
     Done,
     Failed,
     Stopped,
-    /// L'app si è chiusa mentre girava.
+    /// The app closed while it was running.
     Interrupted,
 }
 
@@ -64,12 +64,12 @@ pub enum NodeState {
     #[default]
     Pending,
     Running,
-    /// Un cancello aspetta una decisione (HITL, HOTL).
+    /// A gate waits for a decision (HITL, HOTL).
     Gate,
-    /// Pronto, ma una domanda di questions.md lo ferma.
+    /// Ready, but a question of questions.md holds it.
     Blocked,
     Done,
-    /// Cancello respinto (da te o dal comando).
+    /// Gate rejected (by you or by the command).
     Rejected,
     Failed,
 }
@@ -78,7 +78,7 @@ pub enum NodeState {
 #[serde(rename_all = "camelCase")]
 pub struct NodeRun {
     pub state: NodeState,
-    /// Chi lo esegue o decide: `agente X`, `bot <id>`, `comando`, `tu`.
+    /// Who runs or decides it: `agent X`, `bot <id>`, `command`, `you`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub executor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,10 +87,10 @@ pub struct NodeRun {
     pub ended_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// HOTL: quando passa da solo.
+    /// HOTL: when it passes on its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadline: Option<String>,
-    /// Turni fatti (più di uno = corretto dopo una sfida).
+    /// Turns done (more than one = corrected after a challenge).
     #[serde(default)]
     pub attempts: u32,
 }
@@ -108,9 +108,9 @@ pub struct RunRecord {
     pub started_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<String>,
-    /// Dove girano passi e comandi: la cartella del progetto o il worktree del giro.
+    /// Where steps and commands run: the project folder or the run's worktree.
     pub workdir: String,
-    /// La Sessione (T2) del worktree, se il giro ne ha uno: si approva o si scarta da lì.
+    /// The worktree's Session (T2), if the run has one: it is approved or discarded from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     pub nodes: BTreeMap<String, NodeRun>,
@@ -120,7 +120,7 @@ pub struct RunRecord {
     pub note: Option<String>,
 }
 
-/// Un giro per la UI: il record, il registro del notaio, la verifica, «dove siamo».
+/// A run for the UI: the record, the notary's log, the verification, «where we are».
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunView {
@@ -128,13 +128,13 @@ pub struct RunView {
     pub notary: Vec<NotaryEntry>,
     pub check: NotaryCheck,
     pub where_now: String,
-    /// Gira in questa istanza dell'app (si può decidere, fermare).
+    /// Running in this app instance (it can be decided, stopped).
     pub live: bool,
 }
 
 /* ---------- Esecutore ---------- */
 
-/// Per fermare un turno o un comando: chi lo esegue registra come fermarlo.
+/// To stop a turn or a command: whoever runs it registers how to stop it.
 #[derive(Default)]
 pub struct StopToken {
     stopped: AtomicBool,
@@ -150,7 +150,7 @@ impl StopToken {
         self.stopped.load(Ordering::SeqCst)
     }
 
-    /// Registra come fermare; se è già fermato, lo chiama subito.
+    /// Registers how to stop; if already stopped, calls it at once.
     pub fn on_stop(&self, f: Box<dyn Fn() + Send>) {
         let mut hooks = self.hooks.lock().unwrap_or_else(|e| e.into_inner());
         if self.is_stopped() {
@@ -175,7 +175,7 @@ impl StopToken {
     }
 }
 
-/// Un turno di agente (o di bot) per un passo.
+/// An agent (or bot) turn for a step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnJob {
     pub project_id: String,
@@ -184,11 +184,11 @@ pub struct TurnJob {
     pub node_id: String,
     pub cwd: PathBuf,
     pub prompt: String,
-    /// La definizione dell'agente (corpo del suo `.md`) e le regole del passo.
+    /// The agent's definition (body of its `.md`) and the step's rules.
     pub system: String,
     pub access: Access,
     pub model: Option<String>,
-    /// Passo di un bot: il giro passa dal `BotRunner` (T5) con i permessi del bot.
+    /// A bot's step: the run goes through the `BotRunner` (T5) with the bot's permissions.
     pub bot_id: Option<String>,
 }
 
@@ -208,9 +208,9 @@ pub struct CommandResult {
 }
 
 pub trait Executor: Send + Sync {
-    /// Un turno, bloccante (gira su un thread suo). Deve tornare anche se fermato.
+    /// A turn, blocking (it runs on its own thread). Must return even when stopped.
     fn turn(&self, job: &TurnJob, stop: &Arc<StopToken>) -> TurnResult;
-    /// Un comando di un cancello COMMAND, bloccante, nel suo gruppo di processi.
+    /// A command of a COMMAND gate, blocking, in its own process group.
     fn command(
         &self,
         command: &str,
@@ -220,23 +220,23 @@ pub trait Executor: Send + Sync {
     ) -> CommandResult;
 }
 
-/// Ciò che il motore chiede all'app: il worktree di un giro che modifica file (una Sessione di
-/// T2), la sua chiusura, le definizioni degli agenti e i bot che esistono.
+/// What the engine asks of the app: the worktree of a run that edits files (a T2 Session), its
+/// closing, the agents' definitions and the bots that exist.
 pub trait RunHost: Send + Sync {
-    /// `(cartella, id della Sessione)`.
+    /// `(folder, Session id)`.
     fn open_worktree(
         &self,
         project_id: &str,
         root: &Path,
         title: &str,
     ) -> CortexResult<(PathBuf, String)>;
-    /// Il giro è finito: `ok` = pronto da rivedere (Approva/Scarta nella Sessione).
+    /// The run is over: `ok` = ready for review (Approve/Discard in the Session).
     fn close_worktree(&self, session_id: &str, ok: bool);
-    /// I bot che un passo può usare in questo progetto: abilitati qui e non archiviati.
+    /// The bots a step may use in this project: enabled here and not archived.
     fn bot_ids(&self, project_id: &str) -> Option<Vec<String>>;
 }
 
-/// La definizione di un agente della cartella: corpo del `.md` (senza frontmatter) e modello.
+/// The definition of an agent of the folder: body of the `.md` (without frontmatter) and model.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AgentDefinition {
     pub path: String,
@@ -244,9 +244,9 @@ pub struct AgentDefinition {
     pub model: Option<String>,
 }
 
-/// Gli agenti che un passo può far partire: quelli del repo **e** quelli dei plugin abilitati con i
-/// file su questo Mac (nel repo o nella cache dei plugin di Claude Code, `plugins_dir`). A parità di
-/// nome vince il primo della mappa (il repo prima dei plugin).
+/// The agents a step may start: those of the repo **and** those of the enabled plugins with their
+/// files on this Mac (in the repo or in Claude Code's plugin cache, `plugins_dir`). On equal names
+/// the first in the map wins (the repo before the plugins).
 pub fn agent_definitions(
     root: &Path,
     plugins_dir: Option<&Path>,
@@ -275,17 +275,17 @@ pub fn agent_definitions(
     out
 }
 
-/* ---------- Il motore ---------- */
+/* ---------- The engine ---------- */
 
 #[derive(Clone)]
 pub struct EngineConfig {
     pub clock: Clock,
-    /// Il timer di HOTL e del budget di tempo (nei test spento: si chiama `tick`).
+    /// The timer for HOTL and the time budget (off in the tests: `tick` is called).
     pub timer: bool,
-    /// Dove tenere le ancore del notaio (fuori dal repo, nei dati dell'app). `None` = niente ancore.
+    /// Where to keep the notary's anchors (outside the repo, in the app's data). `None` = no anchors.
     pub anchors: Option<PathBuf>,
-    /// La cache dei plugin di Claude Code da cui prendere gli agenti dei plugin installati (T9).
-    /// `None` = solo il repo (default, e sempre nei test che non la preparano in `/tmp`).
+    /// Claude Code's plugin cache, from which to take the agents of installed plugins (T9).
+    /// `None` = the repo only (default, and always in the tests that do not prepare it in `/tmp`).
     pub plugins_dir: Option<PathBuf>,
 }
 
@@ -300,9 +300,9 @@ impl Default for EngineConfig {
     }
 }
 
-/// Chi ascolta un giro (il `Channel` di `start_run`).
+/// Who listens to a run (the `Channel` of `start_run`).
 pub type Sink = Arc<dyn Fn(&RunView) + Send + Sync>;
-/// Un giro è cambiato: `(projectId, pipelineId, runId)` (evento `pipelines-changed`).
+/// A run changed: `(projectId, pipelineId, runId)` (event `pipelines-changed`).
 pub type OnChanged = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
 
 struct Live {
@@ -312,20 +312,20 @@ struct Live {
     record: RunRecord,
     notary: NotaryWriter,
     stops: HashMap<String, Arc<StopToken>>,
-    /// Ultima uscita di ogni passo (la consegna).
+    /// Last output of each step (the handoff).
     outputs: HashMap<String, String>,
-    /// Sfide già usate per una correzione (una per coppia).
+    /// Challenges already used for a correction (one per pair).
     challenged: HashSet<(String, String)>,
-    /// Passo da rifare con questa sfida.
+    /// Step to redo with this challenge.
     corrections: HashMap<String, String>,
-    /// Cancelli COMMAND dopo passi `edit` che hai approvato: il comando può partire.
+    /// COMMAND gates after `edit` steps that you approved: the command may start.
     cleared: HashSet<String>,
-    /// Passi `edit` finiti in questo giro: un sì a un COMMAND vale per i file che hai visto.
+    /// `edit` steps finished in this run: a yes to a COMMAND holds for the files you saw.
     edits_done: u64,
-    /// Per ogni COMMAND in attesa, `edits_done` quando ha chiesto il tuo sì.
+    /// For each waiting COMMAND, `edits_done` when it asked for your yes.
     gate_edits: HashMap<String, u64>,
-    /// Il file `.git` del worktree com'era all'avvio: un passo che scrive non deve toccarlo (porterebbe
-    /// i comandi git di Cortex su un gitdir scelto da lui, con la sua config).
+    /// The worktree's `.git` file as it was at start: a writing step must not touch it (it would
+    /// point Cortex's git commands at a gitdir of its choosing, with its config).
     git_marker: Option<Vec<u8>>,
     agents: HashMap<String, AgentDefinition>,
     sink: Option<Sink>,
@@ -357,9 +357,9 @@ pub fn pipeline_dir(root: &Path, id: &str) -> PathBuf {
     root.join(model::PIPELINES_DIR).join(id)
 }
 
-/// Un link simbolico lungo la strada della pipeline (cartelle, `runs/`, i file che Cortex legge e
-/// scrive): un repo clonato può contenerne uno che porta fuori, e Cortex ci scriverebbe i giri o
-/// manderebbe all'agente un file di fuori. Non si segue.
+/// A symbolic link along the pipeline's path (folders, `runs/`, the files Cortex reads and writes):
+/// a cloned repo may contain one leading outside, and Cortex would write runs there or send the
+/// agent a file from outside. It is not followed.
 fn link_in(root: &Path, id: &str) -> Option<PathBuf> {
     let pdir = pipeline_dir(root, id);
     let mut cur = root.to_path_buf();
@@ -381,7 +381,7 @@ fn link_in(root: &Path, id: &str) -> Option<PathBuf> {
         .find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
 }
 
-/// La cartella della pipeline, se nessun pezzo della strada è un link.
+/// The pipeline's folder, if no piece of the path is a link.
 pub fn checked_pipeline_dir(root: &Path, id: &str) -> CortexResult<PathBuf> {
     if !model::valid_pipeline_id(id) {
         return Err(CortexError::NotFound("Pipeline not found.".into()));
@@ -395,7 +395,7 @@ pub fn checked_pipeline_dir(root: &Path, id: &str) -> CortexResult<PathBuf> {
     Ok(pipeline_dir(root, id))
 }
 
-/// Le domande di una pipeline (file assente = nessuna).
+/// A pipeline's questions (missing file = none).
 pub fn read_questions(pdir: &Path) -> Vec<Question> {
     std::fs::read_to_string(pdir.join(model::QUESTIONS_FILE))
         .map(|t| model::parse_questions(&t).questions)
@@ -422,7 +422,7 @@ fn short(s: &str, n: usize) -> String {
     }
 }
 
-/// The «CHALLENGE: …» lines of an answer («SFIDA: …», the marker before T13a, still counts).
+/// The «CHALLENGE: …» lines of an answer (`SFIDA: …`, the marker before T13a, still counts).
 pub fn challenges_in(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
@@ -436,7 +436,7 @@ pub fn challenges_in(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// «Dove siamo, adesso»: chi è in corso, chi aspetta chi, chi è bloccato.
+/// «Where we are, now»: who is in progress, who waits for whom, who is blocked.
 pub fn where_now(p: &Pipeline, r: &RunRecord) -> String {
     let st = |id: &str| r.nodes.get(id).map(|n| n.state).unwrap_or_default();
     let mut parts = vec![];
@@ -479,7 +479,7 @@ pub fn where_now(p: &Pipeline, r: &RunRecord) -> String {
 }
 
 impl Engine {
-    /// La cache dei plugin di Claude Code che il motore legge (vedi [`EngineConfig::plugins_dir`]).
+    /// Claude Code's plugin cache that the engine reads (see [`EngineConfig::plugins_dir`]).
     pub fn plugins_dir(&self) -> Option<&Path> {
         self.cfg.plugins_dir.as_deref()
     }
@@ -543,7 +543,7 @@ impl Engine {
         self.poke_timer();
     }
 
-    /// Il giro vivo (in questa istanza), se c'è.
+    /// The live run (in this instance), if any.
     fn live(&self, run_id: &str) -> Option<Arc<Mutex<Live>>> {
         lock(&self.runs).get(run_id).cloned()
     }
@@ -565,10 +565,10 @@ impl Engine {
         self.live(run_id).is_some()
     }
 
-    /// I giri vivi di una pipeline di un progetto.
+    /// The live runs of a project's pipeline.
     pub fn live_runs(&self, project_id: &str, pipeline_id: &str) -> Vec<String> {
-        // Prima si copiano i giri, poi si guardano: mai il lock dell'elenco insieme a quello di un
-        // giro in quest'ordine (`changed` li prende al contrario).
+        // First the runs are copied, then looked at: never the list's lock together with a run's in
+        // this order (`changed` takes them the other way round).
         let runs: Vec<(String, Arc<Mutex<Live>>)> = lock(&self.runs)
             .iter()
             .map(|(id, l)| (id.clone(), Arc::clone(l)))
@@ -606,7 +606,7 @@ impl Engine {
 
     /* ---------- Avvio ---------- */
 
-    /// Avvia un giro. La pipeline deve essere valida; un giro alla volta per pipeline.
+    /// Starts a run. The pipeline must be valid; one run at a time per pipeline.
     pub fn start(
         &self,
         project_id: &str,
@@ -618,8 +618,8 @@ impl Engine {
         self.start_checked(project_id, root, pipeline_id, by, sink, None)
     }
 
-    /// Come `start`, ma solo se `pipeline.json` è ancora quello che l'utente ha visto e confermato
-    /// (`expected_hash`): se è cambiato nel frattempo (comandi compresi), niente giro.
+    /// Like `start`, but only if `pipeline.json` is still the one the user saw and confirmed
+    /// (`expected_hash`): if it changed in the meantime (commands included), no run.
     pub fn start_checked(
         &self,
         project_id: &str,
@@ -666,7 +666,7 @@ impl Engine {
             })?;
             let (dir, sid) =
                 host.open_worktree(project_id, root, &format!("Pipeline {}", p.name))?;
-            // Un link del repo che porta fuori sarebbe una porta per Edit/Write (anche verso il gitdir).
+            // A repo link leading outside would be a door for Edit/Write (towards the gitdir too).
             if let Some(why) = links_out_of(&dir) {
                 host.close_worktree(&sid, false);
                 return Err(CortexError::Conflict(why));
@@ -737,7 +737,7 @@ impl Engine {
         );
         self.note(
             &mut live,
-            Draft::new(NotaryKind::Giro, text).by(&starter_text(&by)),
+            Draft::new(NotaryKind::Run, text).by(&starter_text(&by)),
         );
         let arc = Arc::new(Mutex::new(live));
         lock(&self.runs).insert(run_id.clone(), Arc::clone(&arc));
@@ -811,7 +811,7 @@ impl Engine {
         valid_run_id(run_id).then(|| dir.join(format!("{run_id}.json")))
     }
 
-    /// L'esito della catena confrontato con l'ancora del giro (se le ancore sono accese).
+    /// The chain's outcome compared with the run's anchor (if anchors are on).
     pub fn anchored(
         &self,
         run_id: &str,
@@ -837,7 +837,7 @@ impl Engine {
         l.record.nodes.get(id).map(|n| n.state).unwrap_or_default()
     }
 
-    /// Un predecessore lascia partire chi viene dopo: fatto, o cancello `ON` che aspetta.
+    /// A predecessor lets whoever comes after start: done, or an `ON` gate that is waiting.
     fn satisfied(l: &Live, id: &str) -> bool {
         match Self::state(l, id) {
             NodeState::Done => true,
@@ -852,8 +852,8 @@ impl Engine {
         }
     }
 
-    /// Un passo a monte (lungo i passaggi) sta rifacendo il lavoro dopo una sfida: chi viene dopo
-    /// aspetta la correzione, anche se il suo predecessore diretto ha già consegnato.
+    /// A step upstream (along the handoffs) is redoing its work after a challenge: whoever comes
+    /// after waits for the correction, even if its direct predecessor has already handed off.
     fn upstream_correcting(l: &Live, id: &str) -> bool {
         if l.corrections.is_empty() {
             return false;
@@ -872,7 +872,7 @@ impl Engine {
         false
     }
 
-    /// Fa partire tutto ciò che può partire, poi guarda se il giro è finito.
+    /// Starts everything that can start, then checks whether the run is over.
     fn advance(&self, arc: &Arc<Mutex<Live>>, l: &mut Live) {
         if l.record.status != RunStatus::Running {
             return;
@@ -907,8 +907,8 @@ impl Engine {
                     });
                     continue;
                 }
-                // Un comando approvato gira sui file che hai visto: nessun passo che scrive parte
-                // nello stesso worktree finché non ha finito (si riprova quando il comando chiude).
+                // An approved command runs on the files you saw: no writing step starts in the
+                // same worktree until it has finished (retried when the command closes).
                 let command_running = l.pipeline.nodes.iter().any(|n| {
                     matches!(
                         n,
@@ -934,7 +934,7 @@ impl Engine {
             self.finish(l, RunStatus::Done, None);
             return;
         }
-        // Niente in corso: il giro aspetta qualcuno. «Dove siamo» nel registro, una volta.
+        // Nothing in progress: the run waits for someone. «Where we are» in the log, once.
         let busy = l
             .record
             .nodes
@@ -946,7 +946,7 @@ impl Engine {
                 l.last_where = w.clone();
                 self.note(
                     l,
-                    Draft::new(NotaryKind::Dove, format!("Where we are: {w}")).by("Cortex"),
+                    Draft::new(NotaryKind::Where, format!("Where we are: {w}")).by("Cortex"),
                 );
             }
         }
@@ -1025,7 +1025,7 @@ impl Engine {
                     };
                     self.note(
                         l,
-                        Draft::new(NotaryKind::Cancello, text)
+                        Draft::new(NotaryKind::Gate, text)
                             .node(id)
                             .outcome("waiting")
                             .by("Cortex"),
@@ -1067,8 +1067,8 @@ impl Engine {
                     self.poke_timer();
                 }
                 GateSchema::Command if l.pipeline.may_write() && !l.cleared.contains(id) => {
-                    // Un agente con Edit/Write (su qualunque ramo: il worktree è uno) può aver cambiato
-                    // i file, anche lo script: il comando non parte senza il tuo sì, dopo il diff.
+                    // An agent with Edit/Write (on any branch: the worktree is one) may have changed
+                    // the files, the script too: the command does not start without your yes, after the diff.
                     let cmd = command.unwrap_or_default();
                     let edits = l.edits_done;
                     l.gate_edits.insert(id.to_string(), edits);
@@ -1082,7 +1082,7 @@ impl Engine {
                     self.note(
                         l,
                         Draft::new(
-                            NotaryKind::Cancello,
+                            NotaryKind::Gate,
                             format!("“{name}” (COMMAND) waits for you: “{cmd}” would run on files that agents or bots may have changed."),
                         )
                         .node(id)
@@ -1148,7 +1148,7 @@ impl Engine {
         }
     }
 
-    /// Il prompt di un passo: chi è, cosa riceve, cosa sfida, spec e risposte.
+    /// A step's prompt: who it is, what it receives, what it challenges, spec and answers.
     fn job_for(&self, l: &Live, id: &str, actor: &Actor, access: Access) -> TurnJob {
         let p = &l.pipeline;
         let Some(Node::Step { role, checks, .. }) = p.node(id) else {
@@ -1299,7 +1299,7 @@ impl Engine {
     fn step_done(&self, arc: &Arc<Mutex<Live>>, id: &str, r: TurnResult) {
         let mut l = lock(arc);
         l.stops.remove(id);
-        // `.git` del worktree si controlla sempre, anche se il giro è già fermo o fallito.
+        // The worktree's `.git` is always checked, even if the run is already stopped or failed.
         let tampered = restore_git_marker(&l);
         if l.record.status != RunStatus::Running || Self::state(&l, id) != NodeState::Running {
             return;
@@ -1334,7 +1334,7 @@ impl Engine {
             let name = node_name(&l, id);
             self.note(
                 &mut l,
-                Draft::new(NotaryKind::Passo, format!("{name} failed: {why}"))
+                Draft::new(NotaryKind::Step, format!("{name} failed: {why}"))
                     .node(id)
                     .outcome("failed")
                     .by(&by),
@@ -1357,7 +1357,7 @@ impl Engine {
         self.note(
             &mut l,
             Draft::new(
-                NotaryKind::Passo,
+                NotaryKind::Step,
                 format!(
                     "{name} {}: {}",
                     if corrected {
@@ -1372,7 +1372,7 @@ impl Engine {
             .outcome(if corrected { "corrected" } else { "done" })
             .by(&by),
         );
-        // Le sfide di questo passo verso passi già fatti.
+        // This step's challenges towards steps already done.
         let targets: Vec<String> = l
             .pipeline
             .edges
@@ -1390,12 +1390,12 @@ impl Engine {
                 self.note(
                     &mut l,
                     Draft::new(
-                        NotaryKind::Sfida,
+                        NotaryKind::Challenge,
                         format!("{name} has no objections to {tname}."),
                     )
                     .node(id)
                     .outcome("no objections")
-                    .verdict(Verdict::Accettata)
+                    .verdict(Verdict::Accepted)
                     .by(&by),
                 );
                 continue;
@@ -1405,7 +1405,7 @@ impl Engine {
             self.note(
                 &mut l,
                 Draft::new(
-                    NotaryKind::Sfida,
+                    NotaryKind::Challenge,
                     format!(
                         "{name} challenges {tname}: {joined}{}",
                         if first {
@@ -1457,12 +1457,12 @@ impl Engine {
             self.note(
                 &mut l,
                 Draft::new(
-                    NotaryKind::Cancello,
+                    NotaryKind::Gate,
                     format!("“{name}”: $ {cmd} exits 0, passes."),
                 )
                 .node(id)
                 .outcome("exits 0")
-                .verdict(Verdict::Accettata)
+                .verdict(Verdict::Accepted)
                 .by("command"),
             );
             self.advance(arc, &mut l);
@@ -1492,7 +1492,7 @@ impl Engine {
             self.note(
                 &mut l,
                 Draft::new(
-                    NotaryKind::Cancello,
+                    NotaryKind::Gate,
                     format!(
                         "“{name}”: $ {cmd} {how}{}. Rejected.",
                         if tail.is_empty() {
@@ -1504,7 +1504,7 @@ impl Engine {
                 )
                 .node(id)
                 .outcome(&how)
-                .verdict(Verdict::Respinta)
+                .verdict(Verdict::Rejected)
                 .by("command"),
             );
             let msg = format!("the gate “{name}” rejected the run ({how})");
@@ -1513,9 +1513,9 @@ impl Engine {
         self.changed(&mut l);
     }
 
-    /* ---------- Decisioni, domande, tempo ---------- */
+    /* ---------- Decisions, questions, time ---------- */
 
-    /// Approva o respingi un cancello HITL/HOTL che aspetta.
+    /// Approve or reject a waiting HITL/HOTL gate.
     pub fn decide(
         &self,
         run_id: &str,
@@ -1554,8 +1554,8 @@ impl Engine {
             .map(String::from);
         let extra = note.as_ref().map(|n| format!(": {n}")).unwrap_or_default();
         if approve && is_command {
-            // Il sì vale per i file di adesso: con un passo che scrive ancora al lavoro, si aspetta
-            // (e l'Attenzione resta aperta).
+            // The yes holds for the files as they are now: with a writing step still at work, it
+            // waits (and the Attention stays open).
             let writing: Vec<String> = l
                 .pipeline
                 .nodes
@@ -1569,15 +1569,15 @@ impl Engine {
                     writing.join(", ")
                 )));
             }
-            // Un passo che scrive ha finito dopo la richiesta: i file non sono più quelli che hai
-            // visto. Il sì non vale; il prossimo vale per i file di adesso.
+            // A writing step finished after the request: the files are no longer the ones you saw.
+            // The yes does not hold; the next one holds for the files as they are now.
             let edits = l.edits_done;
             if l.gate_edits.get(gate_id).copied() != Some(edits) {
                 l.gate_edits.insert(gate_id.to_string(), edits);
                 self.note(
                     &mut l,
                     Draft::new(
-                        NotaryKind::Cancello,
+                        NotaryKind::Gate,
                         format!("“{name}”: yes not used, the files changed after the request."),
                     )
                     .node(gate_id)
@@ -1593,17 +1593,17 @@ impl Engine {
             .attentions
             .resolve_source(SourceType::Pipeline, &gate_source(run_id, gate_id));
         if approve && is_command {
-            // Il sì fa partire il comando; l'esito lo decide comunque il comando.
+            // The yes starts the command; the command still decides the outcome.
             l.cleared.insert(gate_id.to_string());
             self.note(
                 &mut l,
                 Draft::new(
-                    NotaryKind::Cancello,
+                    NotaryKind::Gate,
                     format!("“{name}”: command approved by you{extra}, it starts."),
                 )
                 .node(gate_id)
                 .outcome("command approved")
-                .verdict(Verdict::Accettata)
+                .verdict(Verdict::Accepted)
                 .by("you"),
             );
             self.start_node(&arc, &mut l, gate_id);
@@ -1618,12 +1618,12 @@ impl Engine {
             self.note(
                 &mut l,
                 Draft::new(
-                    NotaryKind::Cancello,
+                    NotaryKind::Gate,
                     format!("“{name}”: approved by you{extra}."),
                 )
                 .node(gate_id)
                 .outcome("approved")
-                .verdict(Verdict::Accettata)
+                .verdict(Verdict::Accepted)
                 .by("you"),
             );
             self.register_running(&l);
@@ -1638,12 +1638,12 @@ impl Engine {
             self.note(
                 &mut l,
                 Draft::new(
-                    NotaryKind::Cancello,
+                    NotaryKind::Gate,
                     format!("“{name}”: rejected by you{extra}."),
                 )
                 .node(gate_id)
                 .outcome("rejected")
-                .verdict(Verdict::Respinta)
+                .verdict(Verdict::Rejected)
                 .by("you"),
             );
             let msg = format!("rejected at the gate “{name}”");
@@ -1653,7 +1653,7 @@ impl Engine {
         Ok(self.view_of(&l))
     }
 
-    /// Una domanda ha avuto risposta (o il default): i giri vivi lo registrano e ripartono.
+    /// A question got an answer (or the default): the live runs log it and restart.
     pub fn question_answered(&self, project_id: &str, pipeline_id: &str, q: &Question) {
         for id in self.live_runs(project_id, pipeline_id) {
             let Some(arc) = self.live(&id) else { continue };
@@ -1668,14 +1668,14 @@ impl Engine {
             };
             self.note(
                 &mut l,
-                Draft::new(NotaryKind::Domanda, format!("{} {}: {how}.", q.id, q.text))
+                Draft::new(NotaryKind::Question, format!("{} {}: {how}.", q.id, q.text))
                     .node(&q.blocks)
                     .outcome(if q.kept_default() {
                         "default"
                     } else {
                         "answer"
                     })
-                    .verdict(Verdict::Accettata)
+                    .verdict(Verdict::Accepted)
                     .by("you"),
             );
             self.advance(&arc, &mut l);
@@ -1683,7 +1683,7 @@ impl Engine {
         }
     }
 
-    /// Scadenze: HOTL che passano, budget di tempo. Restituisce la prossima scadenza.
+    /// Deadlines: HOTLs that pass, time budget. Returns the next deadline.
     pub fn tick(&self) -> Option<DateTime<Utc>> {
         let now = self.now();
         let runs: Vec<Arc<Mutex<Live>>> = lock(&self.runs).values().cloned().collect();
@@ -1733,12 +1733,12 @@ impl Engine {
                 self.note(
                     &mut l,
                     Draft::new(
-                        NotaryKind::Cancello,
+                        NotaryKind::Gate,
                         format!("“{name}” (HOTL): nobody stepped in, it passes at the timeout."),
                     )
                     .node(&id)
                     .outcome("passed at the timeout")
-                    .verdict(Verdict::Accettata)
+                    .verdict(Verdict::Accepted)
                     .by("timer"),
                 );
                 changed = true;
@@ -1754,7 +1754,7 @@ impl Engine {
 
     /* ---------- Fine ---------- */
 
-    /// «Ferma»: tutto ciò che gira si ferma, il giro è `stopped`.
+    /// «Stop»: everything running stops, the run is `stopped`.
     pub fn stop(&self, run_id: &str) -> CortexResult<RunView> {
         let arc = self
             .live(run_id)
@@ -1767,7 +1767,7 @@ impl Engine {
         Ok(self.view_of(&l))
     }
 
-    /// All'uscita dell'app: i giri si fermano e restano `interrupted`.
+    /// When the app exits: runs stop and stay `interrupted`.
     pub fn stop_all(&self) {
         let runs: Vec<Arc<Mutex<Live>>> = lock(&self.runs).values().cloned().collect();
         for arc in runs {
@@ -1835,17 +1835,17 @@ impl Engine {
         };
         self.note(
             l,
-            Draft::new(NotaryKind::Giro, text)
+            Draft::new(NotaryKind::Run, text)
                 .outcome(outcome)
                 .by("Cortex"),
         );
-        // Prima di passare il worktree alla Sessione (diff, Approva), `.git` dev'essere quello di Cortex.
+        // Before handing the worktree to the Session (diff, Approve), `.git` must be Cortex's.
         let tampered = restore_git_marker(l).is_some();
         if tampered {
             self.note(
                 l,
                 Draft::new(
-                    NotaryKind::Giro,
+                    NotaryKind::Run,
                     "The working folder's .git had changed: put back as it was.",
                 )
                 .outcome(".git restored")
@@ -1858,7 +1858,7 @@ impl Engine {
         self.hub.ended(RunningKind::Pipeline, &l.record.id);
     }
 
-    /// Salva `run.json`, avvisa chi ascolta; un giro finito lascia la lista dei vivi.
+    /// Saves `run.json`, notifies listeners; a finished run leaves the live list.
     fn changed(&self, l: &mut Live) {
         let _ = self.save(l);
         if l.record.status == RunStatus::Running {
@@ -1883,7 +1883,7 @@ impl Engine {
     }
 }
 
-/// Il file `.git` di un worktree (un file normale, non un link né una cartella).
+/// A worktree's `.git` file (a plain file, not a link or a folder).
 fn git_marker(workdir: &Path, worktree: bool) -> Option<Vec<u8>> {
     if !worktree {
         return None;
@@ -1896,8 +1896,8 @@ fn git_marker(workdir: &Path, worktree: bool) -> Option<Vec<u8>> {
         .flatten()
 }
 
-/// Le voci `.git` (maiuscole o minuscole) dentro il worktree, a parte quella della radice. Non segue
-/// i link. `Err` se la cartella è troppo grande per controllarla tutta: si tratta come manomessa.
+/// The `.git` entries (upper or lower case) inside the worktree, apart from the root's. Does not
+/// follow links. `Err` if the folder is too big to check entirely: treated as tampered with.
 fn stray_git(root: &Path) -> Result<Vec<PathBuf>, ()> {
     let mut found = vec![];
     let mut stack = vec![root.to_path_buf()];
@@ -1929,7 +1929,7 @@ fn stray_git(root: &Path) -> Result<Vec<PathBuf>, ()> {
     Ok(found)
 }
 
-/// Il primo link simbolico del worktree che porta fuori (o che non si risolve), se c'è.
+/// The worktree's first symbolic link leading outside (or not resolving), if any.
 fn links_out_of(root: &Path) -> Option<String> {
     let Ok(base) = root.canonicalize() else {
         return Some("Working folder unreadable.".into());
@@ -1968,7 +1968,7 @@ fn links_out_of(root: &Path) -> Option<String> {
     None
 }
 
-/// Voci oltre le quali il controllo di `.git` si arrende (e il passo fallisce).
+/// Entries beyond which the `.git` check gives up (and the step fails).
 const STRAY_SCAN_LIMIT: usize = 500_000;
 
 fn remove_entry(path: &Path) {
@@ -1983,12 +1983,12 @@ fn remove_entry(path: &Path) {
     }
 }
 
-/// Se un passo ha toccato `.git` del worktree (o ne ha creato un altro più giù), rimette com'era e
-/// dice perché il passo fallisce.
+/// If a step touched the worktree's `.git` (or created another one further down), puts it back and
+/// says why the step fails.
 fn restore_git_marker(l: &Live) -> Option<String> {
     let want = l.git_marker.as_ref()?;
     let root = Path::new(&l.record.workdir);
-    // Prima la radice, che non dipende dalla scansione.
+    // The root first, which does not depend on the scan.
     let path = root.join(".git");
     let same = std::fs::symlink_metadata(&path)
         .map(|m| m.file_type().is_file())
@@ -2030,7 +2030,7 @@ fn gate_source(run_id: &str, gate_id: &str) -> String {
     format!("{run_id}:{gate_id}")
 }
 
-/// `(runId, gateId)` da una sorgente di Attenzione.
+/// `(runId, gateId)` from an Attention source.
 pub fn parse_gate_source(s: &str) -> Option<(String, String)> {
     let (r, g) = s.split_once(':')?;
     (valid_run_id(r) && model::valid_node_id(g)).then(|| (r.to_string(), g.to_string()))
@@ -2049,7 +2049,7 @@ fn handoff_of(l: &Live, id: &str) -> String {
     }
     match l.pipeline.node(id) {
         Some(Node::Gate { .. }) => {
-            // Un cancello passa avanti ciò che ha ricevuto, più la decisione.
+            // A gate passes on what it received, plus the decision.
             let mut s = String::new();
             for p in l.pipeline.preds(id) {
                 s.push_str(&handoff_of(l, p));
@@ -2124,10 +2124,10 @@ fn timer_loop(weak: Weak<Engine>) {
     }
 }
 
-/* ---------- Giri su disco ---------- */
+/* ---------- Runs on disk ---------- */
 
-/// I giri di una pipeline su disco, dal più recente. Un `running` che non gira in questa istanza
-/// era di una sessione dell'app finita: diventa `interrupted` (scritto solo se `writable`).
+/// A pipeline's runs on disk, most recent first. A `running` that is not running in this instance
+/// belonged to a finished app session: it becomes `interrupted` (written only if `writable`).
 pub fn list_runs(pdir: &Path, live: &dyn Fn(&str) -> bool, writable: bool) -> Vec<RunRecord> {
     let mut out = vec![];
     let Ok(rd) = std::fs::read_dir(pdir.join(RUNS_DIR)) else {
@@ -2135,7 +2135,7 @@ pub fn list_runs(pdir: &Path, live: &dyn Fn(&str) -> bool, writable: bool) -> Ve
     };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        // Un giro che è un link non si legge né si riscrive (potrebbe portare fuori).
+        // A run that is a link is neither read nor rewritten (it might lead outside).
         if !valid_run_id(&name) || e.file_type().is_ok_and(|t| t.is_symlink()) {
             continue;
         }
@@ -2159,7 +2159,7 @@ pub fn list_runs(pdir: &Path, live: &dyn Fn(&str) -> bool, writable: bool) -> Ve
     out
 }
 
-/// Un giro dal disco (per un giro non vivo).
+/// A run from disk (for a run that is not live).
 pub fn load_run(pdir: &Path, run_id: &str) -> CortexResult<RunView> {
     if !valid_run_id(run_id) {
         return Err(CortexError::NotFound("Run not found.".into()));

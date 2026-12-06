@@ -1,86 +1,86 @@
 #!/bin/zsh
-# Passaggio ai dati veri (T8). Di default è una PROVA: guarda, verifica in sola lettura e dice che
-# cosa farebbe, senza scrivere nulla. Solo con --esegui fa davvero le cose.
+# Switch to the real data (T8). By default it is a DRY RUN: it looks, checks read-only and says what
+# it would do, without writing anything. Only with --esegui does it really do things.
 #
-#   scripts/passaggio-dati.sh                         prova: controlli + verifica (sola lettura)
-#   scripts/passaggio-dati.sh --esegui                backup completo e datato + verifica del backup
-#   scripts/passaggio-dati.sh --esegui --abilita      come sopra, poi accende la scrittura per Cortex Tauri
-#   scripts/passaggio-dati.sh --esegui --disabilita   spegne la scrittura (il marcatore resta, spento)
+#   scripts/passaggio-dati.sh                         dry run: checks + verification (read only)
+#   scripts/passaggio-dati.sh --esegui                full, dated backup + verification of the backup
+#   scripts/passaggio-dati.sh --esegui --abilita      as above, then turns on writing for Cortex Tauri
+#   scripts/passaggio-dati.sh --esegui --disabilita   turns off writing (the marker stays, off)
 #   scripts/passaggio-dati.sh --esegui --ripristina <backup>
-#                                                     rimette il backup al posto dei dati (quelli di
-#                                                     adesso vanno da parte, mai cancellati)
-# Opzioni: --dati <cartella>       (predefinita: ~/Library/Application Support/Cortex)
-#          --backup-in <cartella>  (predefinita: ~/Library/Application Support/Cortex-backup-tauri)
-#          --bin <cortex-tauri>    (predefinito: il binario Release, poi quello di debug)
-#          --accetta-avvisi        accende la scrittura anche se la verifica trova file illeggibili
-#                                  o più recenti (l'app li mette da parte o li lascia stare)
-# Mai con l'app Swift aperta né con Cortex Tauri aperto sulla stessa cartella: si guarda soltanto
-# (ps), non si tocca nessun processo.
-# Uscita: 0 fatto (o prova riuscita), 1 condizioni non rispettate, 2 uso sbagliato, 3 la verifica ha
-# trovato errori e la scrittura non si accende, 4 il backup non coincide con i dati.
-# Per le prove: PASSAGGIO_SOLO_TMP=1 rifiuta ogni cartella fuori da /tmp; PASSAGGIO_PS_FILE=<file>
-# usa quel testo al posto dell'uscita di `ps -axo comm=`.
+#                                                     puts the backup back in place of the data (the
+#                                                     current data is set aside, never deleted)
+# Options: --dati <folder>         (default: ~/Library/Application Support/Cortex)
+#          --backup-in <folder>    (default: ~/Library/Application Support/Cortex-backup-tauri)
+#          --bin <cortex-tauri>    (default: the Release binary, then the debug one)
+#          --accetta-avvisi        turns on writing even if the verification finds unreadable or
+#                                  newer files (the app sets them aside or leaves them alone)
+# Never with the Swift app open nor with Cortex Tauri open on the same folder: it only looks
+# (ps), it touches no process.
+# Exit: 0 done (or successful dry run), 1 conditions not met, 2 wrong usage, 3 the verification
+# found errors and writing is not turned on, 4 the backup does not match the data.
+# For tests: PASSAGGIO_SOLO_TMP=1 refuses any folder outside /tmp; PASSAGGIO_PS_FILE=<file>
+# uses that text instead of the output of `ps -axo comm=`.
 set -u
 setopt pipefail extendedglob
-export LC_ALL=C  # l'impronta (ordine dei file) non deve dipendere dalla lingua del terminale
+export LC_ALL=C  # the fingerprint (file order) must not depend on the terminal's language
 SELF=${0:A}
 
 MARKER=tauri-scrittura.json
-ACCESO_RE='"enabled"[[:space:]]*:[[:space:]]*true'
-SPENTO_RE='"enabled"[[:space:]]*:[[:space:]]*false'
-DATI="$HOME/Library/Application Support/Cortex"
+ON_RE='"enabled"[[:space:]]*:[[:space:]]*true'
+OFF_RE='"enabled"[[:space:]]*:[[:space:]]*false'
+DATA="$HOME/Library/Application Support/Cortex"
 BACKUP_IN="$HOME/Library/Application Support/Cortex-backup-tauri"
 BIN=""
-ESEGUI=0 ABILITA=0 DISABILITA=0 ACCETTA=0 RIPRISTINA=""
+EXECUTE=0 ENABLE=0 DISABLE=0 ACCEPT=0 RESTORE=""
 
-uso() { sed -n '2,25p' $SELF | sed 's/^# \{0,1\}//'; exit 2 }
+usage() { sed -n '2,25p' $SELF | sed 's/^# \{0,1\}//'; exit 2 }
 while (( $# )); do
   case $1 in
-    --dati) DATI=${2:?}; shift ;;
+    --dati) DATA=${2:?}; shift ;;
     --backup-in) BACKUP_IN=${2:?}; shift ;;
     --bin) BIN=${2:?}; shift ;;
-    --esegui) ESEGUI=1 ;;
-    --abilita) ABILITA=1 ;;
-    --disabilita) DISABILITA=1 ;;
-    --ripristina) RIPRISTINA=${2:?}; shift ;;
-    --accetta-avvisi) ACCETTA=1 ;;
-    -h|--help) uso ;;
-    *) echo "opzione sconosciuta: $1"; uso ;;
+    --esegui) EXECUTE=1 ;;
+    --abilita) ENABLE=1 ;;
+    --disabilita) DISABLE=1 ;;
+    --ripristina) RESTORE=${2:?}; shift ;;
+    --accetta-avvisi) ACCEPT=1 ;;
+    -h|--help) usage ;;
+    *) echo "unknown option: $1"; usage ;;
   esac
   shift
 done
-(( ABILITA + DISABILITA + (${#RIPRISTINA} > 0) > 1 )) && { echo "una sola fra --abilita, --disabilita, --ripristina"; exit 2 }
+(( ENABLE + DISABLE + (${#RESTORE} > 0) > 1 )) && { echo "only one of --abilita, --disabilita, --ripristina"; exit 2 }
 
-prova() { (( ESEGUI )) || print -r -- "  [prova] $*" }
-fai() { print -r -- "  $*" }
-ferma() {
+would() { (( EXECUTE )) || print -r -- "  [dry run] $*" }
+tell() { print -r -- "  $*" }
+abort() {
   print -r -- "NO: $1"
-  # Se la scrittura era già accesa da un passaggio precedente, resta accesa: dirlo, non lasciar
-  # credere il contrario.
-  if (( ESEGUI )) && [[ -f $DATI/$MARKER ]] && grep -Eq -e "$ACCESO_RE" $DATI/$MARKER 2>/dev/null; then
-    print -r -- "nota: la scrittura per Cortex Tauri era GIÀ accesa da un passaggio precedente e resta accesa ($DATI/$MARKER); per spegnerla: --esegui --disabilita"
+  # If writing was already on from an earlier switch, it stays on: say so, do not let anyone
+  # believe otherwise.
+  if (( EXECUTE )) && [[ -f $DATA/$MARKER ]] && grep -Eq -e "$ON_RE" $DATA/$MARKER 2>/dev/null; then
+    print -r -- "note: writing for Cortex Tauri was ALREADY on from an earlier switch and stays on ($DATA/$MARKER); to turn it off: --esegui --disabilita"
   fi
   exit ${2:-1}
 }
 
-# --- Percorsi (relativi alla cartella da cui lanci lo script, risolti prima di spostarsi) ---
-if [[ ! -d $DATI ]]; then
-  # Per ripristinare basta che ci sia la cartella che la contiene (i dati possono essere spariti).
-  [[ -n $RIPRISTINA && ! -e $DATI && -d ${DATI:A:h} ]] || ferma "la cartella dati non c'è: $DATI"
+# --- Paths (relative to the folder you launch the script from, resolved before moving) ---
+if [[ ! -d $DATA ]]; then
+  # To restore, the folder containing it is enough (the data may be gone).
+  [[ -n $RESTORE && ! -e $DATA && -d ${DATA:A:h} ]] || abort "the data folder is not there: $DATA"
 fi
-[[ -L $DATI ]] && print -r -- "nota: $DATI è un link, uso ${DATI:A}"
-DATI=${DATI:A}
+[[ -L $DATA ]] && print -r -- "note: $DATA is a link, using ${DATA:A}"
+DATA=${DATA:A}
 BACKUP_IN=${BACKUP_IN:A}
-[[ -n $RIPRISTINA ]] && RIPRISTINA=${RIPRISTINA:A}
+[[ -n $RESTORE ]] && RESTORE=${RESTORE:A}
 [[ -n $BIN ]] && BIN=${BIN:A}
 cd "${SELF:h}/.."
 if [[ ${PASSAGGIO_SOLO_TMP:-} == 1 ]]; then
-  for p in $DATI $BACKUP_IN ${RIPRISTINA:+$RIPRISTINA}; do
-    [[ $p == /tmp/* || $p == /private/tmp/* ]] || ferma "PASSAGGIO_SOLO_TMP: $p non è in /tmp" 2
+  for p in $DATA $BACKUP_IN ${RESTORE:+$RESTORE}; do
+    [[ $p == /tmp/* || $p == /private/tmp/* ]] || abort "PASSAGGIO_SOLO_TMP: $p is not in /tmp" 2
   done
 fi
-[[ $BACKUP_IN == $DATI || $BACKUP_IN == $DATI/* ]] && ferma "il backup non può stare dentro la cartella dati" 2
-[[ $DATI == $BACKUP_IN/* ]] && ferma "la cartella dati non può stare dentro quella dei backup" 2
+[[ $BACKUP_IN == $DATA || $BACKUP_IN == $DATA/* ]] && abort "the backup cannot be inside the data folder" 2
+[[ $DATA == $BACKUP_IN/* ]] && abort "the data folder cannot be inside the backups folder" 2
 
 if [[ -z $BIN ]]; then
   for b in "src-tauri/target/release/bundle/macos/Cortex Tauri.app/Contents/MacOS/cortex-tauri" \
@@ -88,30 +88,30 @@ if [[ -z $BIN ]]; then
     [[ -x $b ]] && { BIN=$b; break }
   done
 fi
-[[ -n $BIN && -x $BIN ]] || ferma "manca il binario di Cortex Tauri per la verifica (npm run tauri build)"
+[[ -n $BIN && -x $BIN ]] || abort "the Cortex Tauri binary for the verification is missing (npm run tauri build)"
 
-# --- Chi è aperto (solo osservazione) ---
-processi() { if [[ -n ${PASSAGGIO_PS_FILE:-} ]]; then cat -- $PASSAGGIO_PS_FILE; else /bin/ps -axo comm= || echo "?ps-fallito?"; fi }
-controlla_app() {
-  local ps; ps=$(processi)
-  [[ $ps == *'?ps-fallito?'* ]] && ferma "non riesco a guardare i processi: per prudenza non continuo"
-  # Here-string, non pipe: con pipefail `print | grep -q` può valere 141 (SIGPIPE) e non fermare.
-  grep -q 'Cortex\.app/Contents/MacOS/Cortex$' <<< "$ps" && ferma "l'app Cortex (Swift) è aperta: chiudila e riprova"
-  grep -q 'Cortex Tauri\.app/Contents/MacOS/cortex-tauri$' <<< "$ps" && ferma "Cortex Tauri è aperto: chiudilo e riprova"
-  local lock=$DATI/.instance.lock
+# --- Who is open (observation only) ---
+processes() { if [[ -n ${PASSAGGIO_PS_FILE:-} ]]; then cat -- $PASSAGGIO_PS_FILE; else /bin/ps -axo comm= || echo "?ps-failed?"; fi }
+check_apps() {
+  local ps; ps=$(processes)
+  [[ $ps == *'?ps-failed?'* ]] && abort "cannot look at the processes: to be safe, not going on"
+  # Here-string, not a pipe: with pipefail `print | grep -q` may give 141 (SIGPIPE) and not stop.
+  grep -q 'Cortex\.app/Contents/MacOS/Cortex$' <<< "$ps" && abort "the Cortex app (Swift) is open: close it and try again"
+  grep -q 'Cortex Tauri\.app/Contents/MacOS/cortex-tauri$' <<< "$ps" && abort "Cortex Tauri is open: close it and try again"
+  local lock=$DATA/.instance.lock
   if [[ -f $lock ]]; then
     local pid app
     pid=$(sed -n 's/.*"pid" *: *\([0-9][0-9]*\).*/\1/p' $lock | head -1)
     app=$(sed -n 's/.*"app" *: *"\([a-z]*\)".*/\1/p' $lock | head -1)
     if [[ -n $pid ]] && /bin/ps -p $pid >/dev/null 2>&1; then
-      ferma "un'istanza di Cortex (${app:-?}, pid $pid) tiene $lock: chiudila e riprova"
+      abort "a Cortex instance (${app:-?}, pid $pid) holds $lock: close it and try again"
     fi
-    print -r -- "nota: $lock è di un'istanza chiusa (pid ${pid:-?}): resta com'è"
+    print -r -- "note: $lock belongs to a closed instance (pid ${pid:-?}): left as it is"
   fi
 }
 
-# --- Impronte (sha256 di ogni file, link con la loro destinazione) ---
-impronta() { # $1 = cartella
+# --- Fingerprints (sha256 of every file, links with their target) ---
+fingerprint() { # $1 = folder
   ( cd -- $1 || exit 1
     local -a files; files=(**/*(.DN))
     local i
@@ -119,132 +119,132 @@ impronta() { # $1 = cartella
     for l in **/*(@DN); do print -r -- "link $l -> $(readlink -- $l)"; done )
 }
 
-campo() { print -r -- "$2" | grep -o "\"$1\":[0-9]*" | head -1 | cut -d: -f2 } # il primo: quelli in testa al rapporto
-verifica() { # $1 = cartella, $2 = file del rapporto (o vuoto)
+field() { print -r -- "$2" | grep -o "\"$1\":[0-9]*" | head -1 | cut -d: -f2 } # the first: those at the top of the report
+verify() { # $1 = folder, $2 = report file (or empty)
   local out code
   out=$("$BIN" --verifica-dati $1 2>&1); code=$?
   [[ -n ${2:-} ]] && print -r -- "$out" > $2
-  [[ $out == '{"path"'* ]] || ferma "la verifica non è partita ($code): $out"
-  FILES=$(campo files "$out") ERRS=$(campo errors "$out") WARNS=$(campo warnings "$out") LEGACY=$(campo legacy "$out")
-  fai "verifica con i decoder di Cortex Tauri: $FILES file letti, $ERRS errori, $WARNS avvisi, $LEGACY in formato vecchio"
+  [[ $out == '{"path"'* ]] || abort "the verification did not start ($code): $out"
+  FILES=$(field files "$out") ERRS=$(field errors "$out") WARNS=$(field warnings "$out") LEGACY=$(field legacy "$out")
+  tell "verification with Cortex Tauri's decoders: $FILES files read, $ERRS errors, $WARNS warnings, $LEGACY in old format"
   print -r -- "$out" | grep -o '"path":"[^"]*","kind":"[^"]*","state":"\(corrupt\|newer\|unreadable\|legacy\|warning\)","detail":"[^"]*"' \
     | sed 's/"path":"\([^"]*\)","kind":"[^"]*","state":"\([^"]*\)","detail":"\([^"]*\)"/    \2: \1 (\3)/'
   return $code
 }
 
-scrivi_marcatore() { # $1 = enabled, $2 = backup, $3 = file verificati
-  local m=$DATI/$MARKER tmp=$DATI/.$MARKER.tmp-$$
+write_marker() { # $1 = enabled, $2 = backup, $3 = verified files
+  local m=$DATA/$MARKER tmp=$DATA/.$MARKER.tmp-$$
   local b=${2//\\/\\\\}; b=${b//\"/\\\"}
   printf '{\n  "backup" : "%s",\n  "enabled" : %s,\n  "enabledAt" : "%s",\n  "verifiedFiles" : %s,\n  "version" : 1\n}' \
-    "$b" $1 "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ${3:-0} > $tmp && mv -f -- $tmp $m || { rm -f -- $tmp; ferma "marcatore non scritto" }
+    "$b" $1 "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ${3:-0} > $tmp && mv -f -- $tmp $m || { rm -f -- $tmp; abort "marker not written" }
 }
 
-spegni_marcatore() { # riscrive enabled: false e ricontrolla il file; ferma se non ci riesce
-  local m=$DATI/$MARKER tmp=$DATI/.$MARKER.tmp-$$
-  sed -E "s/$ACCESO_RE/\"enabled\" : false/" $m > $tmp && mv -f -- $tmp $m \
-    || { rm -f -- $tmp; ferma "non riesco a riscrivere $m: la scrittura potrebbe essere ancora accesa" }
-  grep -Eq -e "$ACCESO_RE" $m && ferma "$m dice ancora \"enabled\" : true: spegnilo a mano"
-  grep -Eq -e "$SPENTO_RE" $m || ferma "$m non ha \"enabled\" : false: controllalo a mano (Cortex Tauri non lo accetta se non è valido)"
+turn_off_marker() { # rewrites enabled: false and checks the file again; aborts if it cannot
+  local m=$DATA/$MARKER tmp=$DATA/.$MARKER.tmp-$$
+  sed -E "s/$ON_RE/\"enabled\" : false/" $m > $tmp && mv -f -- $tmp $m \
+    || { rm -f -- $tmp; abort "cannot rewrite $m: writing may still be on" }
+  grep -Eq -e "$ON_RE" $m && abort "$m still says \"enabled\" : true: turn it off by hand"
+  grep -Eq -e "$OFF_RE" $m || abort "$m does not have \"enabled\" : false: check it by hand (Cortex Tauri does not accept it if it is not valid)"
 }
 
-if (( ESEGUI )); then echo "Cortex Tauri, passaggio ai dati veri: ESEGUO"; else echo "Cortex Tauri, passaggio ai dati veri: PROVA (niente viene scritto)"; fi
-echo "  dati:    $DATI"
+if (( EXECUTE )); then echo "Cortex Tauri, switch to the real data: EXECUTING"; else echo "Cortex Tauri, switch to the real data: DRY RUN (nothing is written)"; fi
+echo "  data:    $DATA"
 echo "  backup:  $BACKUP_IN"
-echo "  binario: $BIN"
-controlla_app
-fai "app Swift chiusa, nessuna istanza aperta su questi dati"
+echo "  binary:  $BIN"
+check_apps
+tell "Swift app closed, no instance open on this data"
 
-# ---------- Spegnere ----------
-if (( DISABILITA )); then
-  [[ -f $DATI/$MARKER ]] || { fai "nessun marcatore: la scrittura è già spenta"; exit 0 }
-  if ! (( ESEGUI )); then prova "spegnerei la scrittura in $DATI/$MARKER"; exit 0; fi
-  spegni_marcatore
-  fai "scrittura spenta: Cortex Tauri riparte in sola lettura sui dati reali"
+# ---------- Turning off ----------
+if (( DISABLE )); then
+  [[ -f $DATA/$MARKER ]] || { tell "no marker: writing is already off"; exit 0 }
+  if ! (( EXECUTE )); then would "would turn off writing in $DATA/$MARKER"; exit 0; fi
+  turn_off_marker
+  tell "writing off: Cortex Tauri starts read-only on the real data"
   exit 0
 fi
 
-# ---------- Ripristinare ----------
-if [[ -n $RIPRISTINA ]]; then
-  BK=$RIPRISTINA
-  [[ -d $BK ]] || ferma "il backup non c'è: $BK"
-  [[ -f $BK.sha256 ]] || ferma "manca l'impronta del backup ($BK.sha256): non so se è integro"
-  [[ $BK == $DATI || $BK == $DATI/* ]] && ferma "il backup è dentro la cartella dati" 2
-  if [[ "$(impronta $BK)" != "$(cat -- $BK.sha256)" ]]; then ferma "il backup non coincide con la sua impronta: non lo uso" 4; fi
-  fai "backup integro ($(wc -l < $BK.sha256 | tr -d ' ') voci nell'impronta)"
-  verifica $BK "" ; [[ $? == 2 ]] && exit 1
-  PARTE="$DATI.prima-del-ripristino-$(date +%Y%m%d-%H%M%S)"
-  if ! (( ESEGUI )); then
-    if [[ -d $DATI ]]; then prova "sposterei i dati di adesso in $PARTE"; else prova "la cartella dati non c'è: niente da mettere da parte"; fi
-    prova "copierei $BK in $DATI e ricontrollerei l'impronta"
-    [[ -f $BK/$MARKER ]] && prova "il backup ha il marcatore: lo spegnerei dopo la copia"
+# ---------- Restoring ----------
+if [[ -n $RESTORE ]]; then
+  BK=$RESTORE
+  [[ -d $BK ]] || abort "the backup is not there: $BK"
+  [[ -f $BK.sha256 ]] || abort "the backup's fingerprint is missing ($BK.sha256): cannot tell whether it is intact"
+  [[ $BK == $DATA || $BK == $DATA/* ]] && abort "the backup is inside the data folder" 2
+  if [[ "$(fingerprint $BK)" != "$(cat -- $BK.sha256)" ]]; then abort "the backup does not match its fingerprint: not using it" 4; fi
+  tell "backup intact ($(wc -l < $BK.sha256 | tr -d ' ') entries in the fingerprint)"
+  verify $BK "" ; [[ $? == 2 ]] && exit 1
+  ASIDE="$DATA.prima-del-ripristino-$(date +%Y%m%d-%H%M%S)"
+  if ! (( EXECUTE )); then
+    if [[ -d $DATA ]]; then would "would move the current data to $ASIDE"; else would "the data folder is not there: nothing to set aside"; fi
+    would "would copy $BK to $DATA and check the fingerprint again"
+    [[ -f $BK/$MARKER ]] && would "the backup has the marker: would turn it off after the copy"
     exit 0
   fi
-  controlla_app  # di nuovo: impronta e verifica possono aver preso minuti
-  if [[ -d $DATI ]]; then
-    [[ -e $PARTE ]] && ferma "c'è già $PARTE"
-    mv -- $DATI $PARTE || ferma "non riesco a spostare i dati di adesso"
-    fai "dati di adesso spostati in $PARTE"
+  check_apps  # again: fingerprint and verification may have taken minutes
+  if [[ -d $DATA ]]; then
+    [[ -e $ASIDE ]] && abort "$ASIDE already exists"
+    mv -- $DATA $ASIDE || abort "cannot move the current data"
+    tell "current data moved to $ASIDE"
   else
-    PARTE="(nessuna: la cartella dati non c'era)"
+    ASIDE="(none: the data folder was not there)"
   fi
-  # Da qui ogni errore lascia dati a metà: un marcatore acceso copiato dal backup (fatto a scrittura
-  # già accesa) va spento prima di uscire, così Cortex Tauri non ci scrive sopra.
-  ferma_a_meta() {
-    if [[ -f $DATI/$MARKER ]] && grep -Eq -e "$ACCESO_RE" $DATI/$MARKER; then
-      local tmp=$DATI/.$MARKER.tmp-$$
-      sed -E "s/$ACCESO_RE/\"enabled\" : false/" $DATI/$MARKER > $tmp && mv -f -- $tmp $DATI/$MARKER || rm -f -- $tmp
-      grep -Eq -e "$ACCESO_RE" $DATI/$MARKER \
-        && print -r -- "ATTENZIONE: $DATI/$MARKER è ancora acceso: spegnilo a mano prima di aprire Cortex Tauri" \
-        || print -r -- "marcatore copiato dal backup spento: Cortex Tauri resta in sola lettura"
+  # From here any error leaves half-done data: a marker that is on, copied from the backup (made
+  # with writing already on), is turned off before exiting, so Cortex Tauri does not write over it.
+  abort_half_done() {
+    if [[ -f $DATA/$MARKER ]] && grep -Eq -e "$ON_RE" $DATA/$MARKER; then
+      local tmp=$DATA/.$MARKER.tmp-$$
+      sed -E "s/$ON_RE/\"enabled\" : false/" $DATA/$MARKER > $tmp && mv -f -- $tmp $DATA/$MARKER || rm -f -- $tmp
+      grep -Eq -e "$ON_RE" $DATA/$MARKER \
+        && print -r -- "WARNING: $DATA/$MARKER is still on: turn it off by hand before opening Cortex Tauri" \
+        || print -r -- "marker copied from the backup turned off: Cortex Tauri stays read-only"
     fi
-    ferma "$1" ${2:-1}
+    abort "$1" ${2:-1}
   }
-  ditto -- $BK $DATI || ferma_a_meta "copia del backup non riuscita: i dati di prima sono in $PARTE"
-  if [[ "$(impronta $DATI)" != "$(cat -- $BK.sha256)" ]]; then ferma_a_meta "dopo la copia i dati non coincidono col backup: quelli di prima sono in $PARTE" 4; fi
-  fai "ripristinato da $BK (impronta identica)"
-  # Un backup fatto a scrittura già accesa contiene il marcatore acceso: si spegne sempre.
-  if [[ -f $DATI/$MARKER ]]; then
-    spegni_marcatore
-    fai "il backup aveva il marcatore: spento ($DATI/$MARKER). Cortex Tauri riparte in sola lettura"
+  ditto -- $BK $DATA || abort_half_done "copy of the backup failed: the previous data is in $ASIDE"
+  if [[ "$(fingerprint $DATA)" != "$(cat -- $BK.sha256)" ]]; then abort_half_done "after the copy the data does not match the backup: the previous data is in $ASIDE" 4; fi
+  tell "restored from $BK (identical fingerprint)"
+  # A backup made with writing already on contains the marker turned on: it is always turned off.
+  if [[ -f $DATA/$MARKER ]]; then
+    turn_off_marker
+    tell "the backup had the marker: turned off ($DATA/$MARKER). Cortex Tauri starts read-only"
   else
-    fai "nessun marcatore: Cortex Tauri riparte in sola lettura"
+    tell "no marker: Cortex Tauri starts read-only"
   fi
   exit 0
 fi
 
-# ---------- Backup, verifica, (abilita) ----------
+# ---------- Backup, verification, (enable) ----------
 STAMP=$(date +%Y%m%d-%H%M%S)
 BK=$BACKUP_IN/Cortex-$STAMP
-if ! (( ESEGUI )); then
-  prova "copierei $DATI in $BK (ditto), con l'impronta in $BK.sha256"
-  verifica $DATI ""; code=$?
+if ! (( EXECUTE )); then
+  would "would copy $DATA to $BK (ditto), with the fingerprint in $BK.sha256"
+  verify $DATA ""; code=$?
   [[ $code == 2 ]] && exit 1
-  if (( ABILITA )); then
-    if (( code != 0 && ! ACCETTA )); then prova "NON accenderei la scrittura: la verifica ha trovato errori (--accetta-avvisi per accenderla lo stesso)"; exit 3; fi
-    prova "accenderei la scrittura scrivendo $DATI/$MARKER"
+  if (( ENABLE )); then
+    if (( code != 0 && ! ACCEPT )); then would "would NOT turn on writing: the verification found errors (--accetta-avvisi to turn it on anyway)"; exit 3; fi
+    would "would turn on writing by writing $DATA/$MARKER"
   fi
   exit 0
 fi
 
-[[ -e $BK ]] && ferma "c'è già $BK"
-mkdir -p -- $BACKUP_IN || ferma "non riesco a creare $BACKUP_IN"
-PRIMA=$(impronta $DATI) || ferma "non riesco a leggere tutti i file di $DATI"
-ditto -- $DATI $BK || ferma "copia non riuscita"
-DOPO=$(impronta $BK)
-ORA=$(impronta $DATI)
-[[ $PRIMA == $DOPO ]] || ferma "il backup non coincide con i dati: $BK (da controllare a mano)" 4
-[[ $PRIMA == $ORA ]] || ferma "i dati sono cambiati durante la copia: qualcuno li sta usando? Backup in $BK, da rifare" 4
-print -r -- "$DOPO" > $BK.sha256
-fai "backup in $BK: $(print -r -- "$DOPO" | wc -l | tr -d ' ') voci, impronta identica ai dati ($BK.sha256)"
-verifica $BK $BK.verifica.json; code=$?
+[[ -e $BK ]] && abort "$BK already exists"
+mkdir -p -- $BACKUP_IN || abort "cannot create $BACKUP_IN"
+BEFORE=$(fingerprint $DATA) || abort "cannot read all the files of $DATA"
+ditto -- $DATA $BK || abort "copy failed"
+AFTER=$(fingerprint $BK)
+NOW=$(fingerprint $DATA)
+[[ $BEFORE == $AFTER ]] || abort "the backup does not match the data: $BK (to be checked by hand)" 4
+[[ $BEFORE == $NOW ]] || abort "the data changed during the copy: is someone using it? Backup in $BK, to be redone" 4
+print -r -- "$AFTER" > $BK.sha256
+tell "backup in $BK: $(print -r -- "$AFTER" | wc -l | tr -d ' ') entries, fingerprint identical to the data ($BK.sha256)"
+verify $BK $BK.verifica.json; code=$?
 [[ $code == 2 ]] && exit 1
-fai "rapporto completo in $BK.verifica.json"
-(( ABILITA )) || exit 0
-if (( code != 0 && ! ACCETTA )); then
-  ferma "la verifica ha trovato errori: con questo backup la scrittura non si accende (guarda il rapporto; --accetta-avvisi per accenderla lo stesso)" 3
+tell "full report in $BK.verifica.json"
+(( ENABLE )) || exit 0
+if (( code != 0 && ! ACCEPT )); then
+  abort "the verification found errors: with this backup writing is not turned on (look at the report; --accetta-avvisi to turn it on anyway)" 3
 fi
-controlla_app
-scrivi_marcatore true $BK ${FILES:-0}
-fai "scrittura ACCESA: $DATI/$MARKER. Cortex Tauri scriverà sui dati reali dal prossimo avvio (mai con l'app Swift aperta)."
-fai "per tornare indietro: --esegui --disabilita (spegne) oppure --esegui --ripristina $BK (rimette i dati di adesso)"
+check_apps
+write_marker true $BK ${FILES:-0}
+tell "writing ON: $DATA/$MARKER. Cortex Tauri will write on the real data from the next start (never with the Swift app open)."
+tell "to go back: --esegui --disabilita (turns it off) or --esegui --ripristina $BK (puts back the data as it is now)"
 exit 0

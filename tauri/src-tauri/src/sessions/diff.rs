@@ -1,15 +1,15 @@
-//! Diff strutturato di una Sessione rispetto al punto in cui si è staccata dal branch base: commit
-//! del branch più modifiche non committate (tracciate e nuove) nel worktree, a blocchi per file.
-//! Il riepilogo (file, +, −) è quello di `DiffSummary` Swift.
+//! A Session's structured diff against the point where it branched off the base branch: the
+//! branch's commits plus uncommitted changes (tracked and new) in the worktree, in blocks per file.
+//! The summary (files, +, −) is Swift's `DiffSummary`.
 
 use super::git::Git;
 use super::model::WorktreeSession;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Righe al massimo per file nel payload (i conteggi restano esatti).
+/// Maximum lines per file in the payload (the counts stay exact).
 pub const MAX_LINES_PER_FILE: usize = 4000;
-/// File nuovi più grandi di così non si leggono riga per riga.
+/// New files bigger than this are not read line by line.
 pub const MAX_NEW_FILE_BYTES: u64 = 8_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +54,7 @@ pub struct DiffFile {
     pub removed: Option<u32>,
     pub binary: bool,
     pub hunks: Vec<Hunk>,
-    /// Righe tagliate dal payload (file molto lunghi).
+    /// Lines cut from the payload (very long files).
     pub truncated: bool,
 }
 
@@ -64,7 +64,7 @@ pub struct SessionDiff {
     pub files: Vec<DiffFile>,
     pub added: u32,
     pub removed: u32,
-    /// «3 file · +12 −4», «Nessuna modifica».
+    /// «3 files · +12 −4», «No changes».
     pub text: String,
 }
 
@@ -91,7 +91,7 @@ impl SessionDiff {
     }
 }
 
-/// Come `localizedStandardCompare` per i nomi di file: senza maiuscole, numeri per valore.
+/// Like `localizedStandardCompare` for file names: case-insensitive, numbers by value.
 fn natural_key(s: &str) -> Vec<(String, u64)> {
     let mut out = vec![];
     let mut text = String::new();
@@ -111,7 +111,7 @@ fn natural_key(s: &str) -> Vec<(String, u64)> {
     out
 }
 
-/// Righe di `git diff --numstat` (riepilogo Swift): «aggiunte<TAB>rimosse<TAB>percorso».
+/// Lines of `git diff --numstat` (Swift summary): «added<TAB>removed<TAB>path».
 pub fn parse_numstat(output: &str) -> Vec<(String, Option<u32>, Option<u32>)> {
     output
         .lines()
@@ -124,8 +124,8 @@ pub fn parse_numstat(output: &str) -> Vec<(String, Option<u32>, Option<u32>)> {
 }
 
 fn unquote_path(p: &str) -> String {
-    // git cita i percorsi con caratteri speciali tra virgolette (core.quotePath): qui non serve
-    // decodificare tutto, basta togliere le virgolette e le sequenze più comuni.
+    // git quotes paths with special characters (core.quotePath): here there is no need to decode
+    // everything, removing the quotes and the most common sequences is enough.
     let p = p.trim();
     if p.len() >= 2 && p.starts_with('"') && p.ends_with('"') {
         p[1..p.len() - 1]
@@ -158,8 +158,8 @@ fn hunk_starts(header: &str) -> (u32, u32) {
     (old, new)
 }
 
-/// Il percorso da «a/x b/x» (senza rinomine i due sono uguali: si divide a metà, così un nome che
-/// contiene « b/» non inganna); per i binari non c'è una riga `+++` che lo corregga.
+/// The path from «a/x b/x» (without renames the two are equal: split in half, so a name containing
+/// « b/» does not fool it); binaries have no `+++` line to correct it.
 fn git_header_path(rest: &str) -> String {
     let n = rest.len().saturating_sub(5) / 2;
     if rest.len() == 2 * n + 5
@@ -175,7 +175,7 @@ fn git_header_path(rest: &str) -> String {
         .unwrap_or_else(|| unquote_path(rest))
 }
 
-/// Analizza l'uscita di `git diff` (unificato, `--no-renames`, `-c core.quotePath=false`).
+/// Parses the output of `git diff` (unified, `--no-renames`, `-c core.quotePath=false`).
 pub fn parse_unified(text: &str) -> Vec<DiffFile> {
     let mut files: Vec<DiffFile> = vec![];
     let mut lines_in_file = 0usize;
@@ -225,7 +225,7 @@ pub fn parse_unified(text: &str) -> Vec<DiffFile> {
             Some(b'+') => (LineKind::Add, &line[1..]),
             Some(b'-') => (LineKind::Del, &line[1..]),
             Some(b' ') => (LineKind::Ctx, &line[1..]),
-            _ => continue, // «\ No newline at end of file», righe vuote finali
+            _ => continue, // «\ No newline at end of file», trailing empty lines
         };
         match kind {
             LineKind::Add => f.added = f.added.map(|n| n + 1),
@@ -245,7 +245,7 @@ pub fn parse_unified(text: &str) -> Vec<DiffFile> {
     files
 }
 
-/// Un file nuovo non tracciato come diff tutto aggiunto (`None` righe se binario o enorme).
+/// A new untracked file as an all-added diff (`None` lines if binary or huge).
 pub fn untracked_file(root: &Path, path: &str) -> DiffFile {
     let full = root.join(path);
     let data = std::fs::metadata(&full)
@@ -293,7 +293,7 @@ pub fn untracked_file(root: &Path, path: &str) -> DiffFile {
     f
 }
 
-/// Il diff della Sessione. Worktree sparito: resta il branch, se c'è (`base...branch`).
+/// The Session's diff. Worktree gone: the branch remains, if any (`base...branch`).
 pub fn session_diff(git: &Git, s: &WorktreeSession) -> Result<SessionDiff, String> {
     let wt = Path::new(&s.worktree_path);
     let base_args = [

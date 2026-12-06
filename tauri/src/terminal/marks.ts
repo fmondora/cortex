@@ -1,28 +1,27 @@
-// T10b §2: trovare nel terminale quello che hai scritto tu.
+// T10b §2: finding in the terminal what you wrote.
 //
-// - Shell: le sequenze OSC 133 dell'integrazione (Rust, `terminal/shell_integration.rs`). `A`/`B`
-//   segnano la riga del prompt, `C` dice che il comando è partito (il segno diventa vero), `D;<codice>`
-//   che è finito: con un codice diverso da 0 il segno è un errore. Un Invio a vuoto (A senza C) non
-//   lascia niente.
-// - Claude, ripiego (passo zero di T10a, punto 6 non confermato): le righe che la TUI stampa come
-//   messaggio utente (`❯ ` a inizio riga, fuori dal riquadro di input fra due righe `─`). Euristica:
-//   se dopo un `UserPromptSubmit` (hook di T10a, attività `promptSubmitted`) non è comparsa nessuna
-//   riga nuova, si spegne in quel terminale.
-// - Ogni segno è una barretta a sinistra nel colore dell'accento (errore: `danger`), con le
-//   decorazioni di xterm, più una tacca nel righello accanto alla scrollbar.
-// - ⌘↑/⌘↓ saltano al segno prima o dopo; «solo i miei» cerca solo nelle righe con un segno.
-// - Link: il testo dei link OSC 8 e degli URL riconosciuti prende il colore dell'accento.
+// - Shell: the OSC 133 sequences of the integration (Rust, `terminal/shell_integration.rs`). `A`/`B`
+//   mark the prompt line, `C` says the command started (the mark becomes real), `D;<code>` that it
+//   ended: with a code other than 0 the mark is an error. An empty Enter (A without C) leaves nothing.
+// - Claude, fallback (T10a step zero, point 6 not confirmed): the lines the TUI prints as a user
+//   message (`❯ ` at the start of the line, outside the input box between two `─` lines). Heuristic:
+//   if after a `UserPromptSubmit` (T10a hook, `promptSubmitted` activity) no new line showed up, it
+//   turns off in that terminal.
+// - Each mark is a bar on the left in the accent color (error: `danger`), with xterm decorations,
+//   plus a tick in the ruler next to the scrollbar.
+// - ⌘↑/⌘↓ jump to the previous or next mark; «only mine» searches only the lines with a mark.
+// - Links: the text of OSC 8 links and of recognized URLs takes the accent color.
 
 import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm'
 
 export type MarkKind = 'shell' | 'claude'
 export type Mark = { marker: IMarker; kind: MarkKind; error: boolean; deco: IDecoration | undefined }
 export type MarkColors = { accent: string; danger: string }
-/** Ripiego di Claude: spento (non è Claude), acceso, spento da solo (nessuna riga trovata). */
+/** Claude fallback: off (not Claude), on, turned off by itself (no line found). */
 export type ClaudeEcho = 'off' | 'on' | 'disabled'
 
 export const USER_PREFIX = '❯ '
-/** Dopo `promptSubmitted`, quanto aspettare prima di guardare se la riga `❯ ` è comparsa. */
+/** After `promptSubmitted`, how long to wait before checking whether the `❯ ` line showed up. */
 export const ECHO_GRACE_MS = 600
 const SCAN_DELAY_MS = 80
 const MAX_LINK_DECORATIONS = 300
@@ -30,13 +29,13 @@ const MAX_LINK_DECORATIONS = 300
 const RULE = /^[\s─━╌╍┄┅╭╮╰╯│┃|]*$/
 const isRule = (t: string) => RULE.test(t) && /[─━╌╍┄┅]/.test(t)
 
-/** Una riga della TUI di Claude è un tuo messaggio? (prefisso `❯ `, non nel riquadro di input). */
+/** Is a line of Claude's TUI one of your messages? (prefix `❯ `, not in the input box). */
 export function isUserLine(text: string, prev: string, next: string): boolean {
   if (!text.startsWith(USER_PREFIX) || text.slice(USER_PREFIX.length).trim() === '') return false
   return !isRule(prev) && !isRule(next)
 }
 
-/** Il segno dove saltare: il più vicino prima (`-1`) o dopo (`1`) di `ref`. */
+/** The mark to jump to: the nearest before (`-1`) or after (`1`) `ref`. */
 export function navTarget(lines: number[], ref: number, dir: -1 | 1): number | null {
   let best: number | null = null
   for (const l of lines) {
@@ -46,7 +45,7 @@ export function navTarget(lines: number[], ref: number, dir: -1 | 1): number | n
   return best
 }
 
-/** «Solo i miei»: la prossima riga con segno che contiene `q` (senza maiuscole), dopo o prima di `from`. */
+/** «Only mine»: the next marked line containing `q` (case-insensitive), after or before `from`. */
 export function findInLines(rows: { line: number; text: string }[], q: string, from: number | null, dir: -1 | 1): { line: number; col: number } | null {
   const needle = q.toLowerCase()
   if (!needle) return null
@@ -62,7 +61,7 @@ export function findInLines(rows: { line: number; text: string }[], q: string, f
 
 const URL = /https?:\/\/[^\s<>"'`│┃]+[^\s<>"'`│┃.,;:!?)\]]/g
 
-/** I segni di un terminale (uno per istanza xterm). */
+/** A terminal's marks (one per xterm instance). */
 export class Marks {
   private marks: Mark[] = []
   private pending: IMarker | null = null
@@ -77,11 +76,11 @@ export class Marks {
   private scannedTo = 0
   private atLastSubmit = 0
   claude: ClaudeEcho = 'off'
-  /** Segni della shell accesi (Impostazioni › Terminale). */
+  /** Shell marks on (Settings › Terminal). */
   shellMarks = true
-  /** Chiamata quando il ripiego di Claude si spegne da solo (per l'avviso nella vista). */
+  /** Called when the Claude fallback turns itself off (for the notice in the view). */
   onClaudeDisabled: (() => void) | null = null
-  /** Cambio dei segni (per la vista: conteggi, barra di ricerca). */
+  /** Marks changed (for the view: counts, search bar). */
   onChange: (() => void) | null = null
 
   constructor(
@@ -96,7 +95,7 @@ export class Marks {
       }),
       parser.registerOscHandler(8, (data) => {
         this.oscLink(data)
-        return false // xterm continua a gestire il link
+        return false // xterm keeps handling the link
       }),
       term.onLineFeed(() => this.linesSinceScan++),
       term.onWriteParsed(() => this.scheduleScan()),
@@ -125,7 +124,7 @@ export class Marks {
     switch (cmd) {
       case 'A':
       case 'B': {
-        // B (fine del prompt) è la riga dove scrivi: sostituisce A (prompt su più righe).
+        // B (end of the prompt) is the line where you type: it replaces A (multi-line prompt).
         this.pending?.dispose()
         this.pending = this.term.registerMarker(0) ?? null
         break
@@ -155,7 +154,7 @@ export class Marks {
       el.classList.add('cortex-mark')
       el.classList.toggle('is-error', mark.error)
       el.dataset.kind = kind
-      // Claude ridisegna: se la riga non è più un tuo messaggio, la barretta non si vede.
+      // Claude redraws: if the line is no longer one of your messages, the bar is not shown.
       if (kind === 'claude') el.classList.toggle('is-stale', !this.text(marker.line).startsWith(USER_PREFIX))
     })
     marker.onDispose(() => {
@@ -174,18 +173,18 @@ export class Marks {
     this.onChange?.()
   }
 
-  /** I segni vivi, dall'alto. */
+  /** The live marks, from the top. */
   list(kind?: MarkKind): Mark[] {
     return this.marks.filter((m) => !m.marker.isDisposed && m.marker.line >= 0 && (!kind || m.kind === kind)).sort((a, b) => a.marker.line - b.marker.line)
   }
 
-  /** Nuovi colori (cambio di tema): le tacche del righello. Le barrette seguono il CSS. */
+  /** New colors (theme change): the ruler ticks. The bars follow the CSS. */
   recolor() {
     const { accent, danger } = this.colors()
     for (const m of this.marks) if (m.deco) m.deco.options.overviewRulerOptions = { color: m.error ? danger : accent, position: 'left' }
   }
 
-  /* ---------- Claude (ripiego) e link: scansione delle righe nuove ---------- */
+  /* ---------- Claude (fallback) and links: scanning the new lines ---------- */
 
   private text(line: number): string {
     return this.term.buffer.active.getLine(line)?.translateToString(true) ?? ''
@@ -199,7 +198,7 @@ export class Marks {
     }, SCAN_DELAY_MS)
   }
 
-  /** Guarda le righe arrivate dall'ultima volta (più lo schermo, che la TUI ridisegna). */
+  /** Looks at the lines arrived since last time (plus the screen, which the TUI redraws). */
   scan() {
     const b = this.term.buffer.active
     const end = b.length
@@ -222,7 +221,7 @@ export class Marks {
   }
 
   private colorUrls(i: number, line: NonNullable<ReturnType<Terminal['buffer']['active']['getLine']>>) {
-    // Indici del testo → colonne (i caratteri larghi occupano due celle).
+    // Text indexes → columns (wide characters take two cells).
     let text = ''
     const col: number[] = []
     for (let x = 0; x < line.length; x++) {
@@ -249,7 +248,7 @@ export class Marks {
     while (this.links.length > MAX_LINK_DECORATIONS) this.links.shift()?.marker.dispose()
   }
 
-  /** OSC 8: `params;uri` apre il link, `params;` lo chiude. Solo i link su una riga. */
+  /** OSC 8: `params;uri` opens the link, `params;` closes it. Only single-line links. */
   private oscLink(data: string) {
     const uri = data.slice(data.indexOf(';') + 1)
     const b = this.term.buffer.active
@@ -264,7 +263,7 @@ export class Marks {
     if (marker) this.link(marker, start.x, b.cursorX - start.x)
   }
 
-  /** `UserPromptSubmit` di Claude (dagli hook): se la riga `❯ ` non arriva, il ripiego si spegne. */
+  /** Claude's `UserPromptSubmit` (from the hooks): if the `❯ ` line does not arrive, the fallback turns off. */
   promptSubmitted(delay = ECHO_GRACE_MS) {
     if (this.claude !== 'on') return
     setTimeout(() => {
@@ -280,9 +279,9 @@ export class Marks {
     }, delay)
   }
 
-  /* ---------- ⌘↑ / ⌘↓ e «solo i miei» ---------- */
+  /* ---------- ⌘↑ / ⌘↓ and «only mine» ---------- */
 
-  /** Scorre al segno prima (`-1`) o dopo (`1`), con la riga in alto. Falso se non c'è. */
+  /** Scrolls to the previous (`-1`) or next (`1`) mark, with the line at the top. False if none. */
   navigate(dir: -1 | 1): boolean {
     const b = this.term.buffer.active
     const lines = this.list().map((m) => m.marker.line)
@@ -302,7 +301,7 @@ export class Marks {
     return true
   }
 
-  /** Cerca `q` solo nelle righe con un segno; seleziona la parola e porta la riga in alto. */
+  /** Searches `q` only in marked lines; selects the word and brings the line to the top. */
   find(q: string, dir: -1 | 1 = 1, incremental = false): boolean {
     const rows = this.list().map((m) => ({ line: m.marker.line, text: this.text(m.marker.line) }))
     const from = incremental && this.found !== null ? this.found - dir : this.found
@@ -311,7 +310,7 @@ export class Marks {
       try {
         this.term.clearSelection()
       } catch {
-        /* senza vista */
+        /* no view */
       }
       return false
     }
@@ -319,13 +318,13 @@ export class Marks {
     try {
       this.term.select(hit.col, hit.line, q.length)
     } catch {
-      /* senza vista (prima di open) non c'è selezione */
+      /* no view (before open) there is no selection */
     }
     this.term.scrollToLine(hit.line)
     return true
   }
 
-  /** La riga trovata da «solo i miei» (null se nessuna). */
+  /** The line found by «only mine» (null if none). */
   get foundLine(): number | null {
     return this.found
   }

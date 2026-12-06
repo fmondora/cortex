@@ -1,11 +1,11 @@
-// Funzioni pure dell'albero dei file (il filtro di `KnowledgeTree.filter` di Swift, le righe
-// visibili nell'ordine della tastiera, la cartella «Note»). Testate in `src/test/files.test.tsx`.
+// Pure functions of the file tree (the filter of Swift's `KnowledgeTree.filter`, the visible rows in
+// keyboard order, the «Notes» folder). Tested in `src/test/files.test.tsx`.
 
 import type { TreeNode } from '../ipc/types'
 
-/** La cartella speciale con tutte le note (`.md`) del progetto, in cima all'albero. */
+/** The special folder with all the project's notes (`.md`), at the top of the tree. */
 export const SMART = 'smart:note'
-/** Aperta da sola solo se le note sono poche: con centinaia sarebbe un muro. */
+/** Open by itself only if there are few notes: with hundreds it would be a wall. */
 export const SMART_OPEN_LIMIT = 30
 
 export type Row = {
@@ -14,7 +14,7 @@ export type Row = {
   depth: number
   parent?: string
   node?: TreeNode
-  /** Riga della cartella «Note» (o una nota dentro di essa). */
+  /** Row of the «Notes» folder (or a note inside it). */
   smart?: boolean
 }
 
@@ -23,7 +23,7 @@ export const dirKey = (path: string) => `d:${path}`
 const matches = (n: TreeNode, q: string) =>
   n.path.toLowerCase().includes(q) || (n.title?.toLowerCase().includes(q) ?? false) || (n.tags?.some((t) => t.toLowerCase().includes(q)) ?? false)
 
-/** Solo i file che corrispondono (percorso, titolo, tag) e le cartelle che li contengono, con i conteggi ricalcolati. */
+/** Only the matching files (path, title, tags) and the folders containing them, with recomputed counts. */
 export function filterTree(nodes: TreeNode[], query: string): TreeNode[] {
   const q = query.trim().toLowerCase()
   if (!q) return nodes
@@ -39,7 +39,7 @@ export function filterTree(nodes: TreeNode[], query: string): TreeNode[] {
   return out
 }
 
-/** Tutte le note, per titolo e poi per nome del file (ordine naturale). */
+/** All notes, by title and then by file name (natural order). */
 export function collectNotes(nodes: TreeNode[]): TreeNode[] {
   const out: TreeNode[] = []
   const walk = (ns: TreeNode[]) => {
@@ -53,7 +53,7 @@ export function collectNotes(nodes: TreeNode[]): TreeNode[] {
   return out.sort((a, b) => cmp(a.title ?? a.name, b.title ?? b.name) || cmp(a.name, b.name) || cmp(a.path, b.path))
 }
 
-/** Tutti i file (percorso → nodo). */
+/** All files (path → node). */
 export function fileIndex(nodes: TreeNode[]): Map<string, TreeNode> {
   const out = new Map<string, TreeNode>()
   const walk = (ns: TreeNode[]) => {
@@ -66,7 +66,7 @@ export function fileIndex(nodes: TreeNode[]): Map<string, TreeNode> {
   return out
 }
 
-/** Le righe visibili, nell'ordine in cui le percorre la tastiera. Filtrando, tutto è aperto. */
+/** The visible rows, in keyboard order. When filtering, everything is open. */
 export function visibleRows(nodes: TreeNode[], notes: TreeNode[], isOpen: (key: string) => boolean): Row[] {
   const out: Row[] = []
   if (notes.length) {
@@ -86,7 +86,7 @@ export function visibleRows(nodes: TreeNode[], notes: TreeNode[], isOpen: (key: 
   return out
 }
 
-/** Le cartelle che contengono `path` (esclusa la radice): «a/b/c.md» → ["a", "a/b"]. */
+/** The folders containing `path` (root excluded): «a/b/c.md» → ["a", "a/b"]. */
 export function ancestors(path: string): string[] {
   const parts = path.split('/')
   return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))
@@ -102,7 +102,7 @@ export function fmtBytes(b: number) {
   return `${nf1.format(b / (1024 * 1024))} MB`
 }
 
-/** Il nome di un linguaggio da mostrare (solo per i più comuni). */
+/** A language name to show (only for the most common ones). */
 export function langOf(path: string): string | null {
   const ext = path.includes('.') ? path.slice(path.lastIndexOf('.') + 1).toLowerCase() : ''
   const names: Record<string, string> = {

@@ -1,5 +1,5 @@
-// Selettore del tema dell'app: schede di anteprima dal vivo, disegnate con il tema vero
-// (stessi attributi, stesse variabili), più la variante per TeamSystem e SacredSpace.
+// The app theme picker: live preview cards, drawn with the real theme (same attributes, same
+// variables), plus the variant for TeamSystem and SacredSpace.
 
 import { Check } from 'lucide-react'
 import type { Variant } from '../ipc/types'
@@ -8,7 +8,7 @@ import { ThemeMark } from '../themes/marks'
 import { useCustomThemes } from '../themes/ThemeProvider'
 import { effectiveThemeId, resolveTheme, selectedChoice, themeAttrs, THEME_CHOICES, variantLabels, type Look, type Mode, type ThemeChoice } from '../themes/theme'
 
-/** Una finestra in miniatura: barra 1, una riga di titolo, un testo, un pulsante d'accento. */
+/** A miniature window: bar 1, a title row, a text, an accent button. */
 function MiniWindow({ look, mode, custom }: { look: Look; mode: Mode; custom?: string }) {
   return (
     <div {...themeAttrs(custom ? { look, mode, id: custom, custom: true } : { look, mode })} className="flex h-full w-full overflow-hidden bg-bg text-left">

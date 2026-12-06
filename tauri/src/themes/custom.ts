@@ -1,12 +1,12 @@
-// Temi personalizzati (Themes/<id>.json, schema di DesignTokens.swift): i token diventano le
-// variabili CSS del tema Cortex, limitate a `[data-theme="<id>"]` e alla variante chiara/scura.
-// I colori `system:` con un valore fisso su macOS (red, blue, …) prendono quel valore; quelli
-// semantici (secondary, separator, windowBackground, …) lasciano il colore di Cortex sotto.
+// Custom themes (Themes/<id>.json, DesignTokens.swift schema): the tokens become the Cortex theme's CSS
+// variables, scoped to `[data-theme="<id>"]` and to the light/dark variant. `system:` colors with a
+// fixed value on macOS (red, blue, …) take that value; semantic ones (secondary, separator,
+// windowBackground, …) leave Cortex's color underneath.
 
 import type { ColorToken, DesignTokens } from '../ipc/types'
 import type { Mode } from './theme'
 
-/** I colori di sistema di macOS (chiaro, scuro), quelli che hanno un valore fisso. */
+/** macOS system colors (light, dark), those with a fixed value. */
 const SYSTEM: Record<string, [string, string]> = {
   red: ['#ff3b30', '#ff453a'],
   orange: ['#ff9500', '#ff9f0a'],
@@ -33,7 +33,7 @@ const hexRgb = (hex: string): [number, number, number] | null => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-/** Il colore CSS di un token in una variante, o null se resta quello di Cortex. */
+/** A token's CSS color in a variant, or null if Cortex's stays. */
 export function cssColor(t: ColorToken | undefined, mode: Mode): string | null {
   if (!t) return null
   const raw = mode === 'dark' ? (t.dark ?? t.light) : t.light
@@ -56,7 +56,7 @@ export function cssColor(t: ColorToken | undefined, mode: Mode): string | null {
   return `rgb(${rgb.join(' ')} / ${Math.round(alpha * 1000) / 1000})`
 }
 
-/** Testo leggibile sopra l'accento: bianco o quasi nero, secondo la luminanza. */
+/** Readable text over the accent: white or near-black, by luminance. */
 export function onColor(hex: string): string {
   const rgb = hexRgb(hex)
   if (!rgb) return '#ffffff'
@@ -67,12 +67,12 @@ export function onColor(hex: string): string {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? '#16151f' : '#ffffff'
 }
 
-/** Un nome di carattere sicuro nel CSS: solo lettere, cifre, spazi, `.`, `_`, `-` (niente a capo, virgolette o graffe). */
+/** A font name safe in CSS: only letters, digits, spaces, `.`, `_`, `-` (no newlines, quotes or braces). */
 export const fontName = (f: string) => f.replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 80)
 const quote = (f: string) => (/^[\w-]+$/.test(f) ? f : `"${f}"`)
 const BASE_UI = 'system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif'
 
-/** Le variabili di una variante (chiara o scura). */
+/** The variables of a variant (light or dark). */
 export function themeVars(t: DesignTokens, mode: Mode): Record<string, string> {
   const c = (k: string) => cssColor(t.colors[k], mode)
   const v: Record<string, string> = {}
@@ -97,7 +97,7 @@ export function themeVars(t: DesignTokens, mode: Mode): Record<string, string> {
   return v
 }
 
-/** Variabili che non dipendono dalla variante: carattere e raggi. */
+/** Variables that do not depend on the variant: font and radii. */
 export function sharedVars(t: DesignTokens): Record<string, string> {
   const v: Record<string, string> = {}
   const fam = fontName(t.typography.family ?? '')
@@ -127,7 +127,7 @@ const block = (sel: string, vars: Record<string, string>) =>
     .map(([k, x]) => `  ${k}: ${x};`)
     .join('\n')}\n}`
 
-/** Il CSS di un tema: tre blocchi, più specifici di quelli di `themes.css` (stesso look Cortex sotto). */
+/** A theme's CSS: three blocks, more specific than those of `themes.css` (same Cortex look underneath). */
 export function customThemeCss(t: DesignTokens): string {
   const id = t.id.replace(/[^\w-]/g, '')
   const base = `[data-look][data-theme="${id}"]`

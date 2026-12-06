@@ -7,7 +7,7 @@ use cortex_tauri_lib::settings::{
 };
 
 #[test]
-fn default_quando_manca() {
+fn default_when_missing() {
     let d = tmp();
     let (s, w) = load(d.path(), true);
     assert_eq!(s, AppSettings::default());
@@ -17,7 +17,7 @@ fn default_quando_manca() {
 }
 
 #[test]
-fn andata_e_ritorno() {
+fn round_trip() {
     let d = tmp();
     let mut s = AppSettings::default();
     s.apply(AppSettingsPatch {
@@ -40,7 +40,7 @@ fn andata_e_ritorno() {
     let (back, w) = load(d.path(), true);
     assert_eq!(w, None);
     assert_eq!(back, s);
-    // Nessun file temporaneo rimasto.
+    // No temporary file left.
     let names: Vec<_> = std::fs::read_dir(d.path())
         .unwrap()
         .map(|e| e.unwrap().file_name())
@@ -49,7 +49,7 @@ fn andata_e_ritorno() {
 }
 
 #[test]
-fn patch_parziale_e_null() {
+fn partial_patch_and_null() {
     let mut s = AppSettings {
         last_location: Some(Location {
             kind: "project".into(),
@@ -67,7 +67,7 @@ fn patch_parziale_e_null() {
 }
 
 #[test]
-fn rifiuta_in_sola_lettura_senza_scrivere() {
+fn refuses_read_only_without_writing() {
     let d = tmp();
     let before = snapshot(d.path());
     let err = save(d.path(), false, &AppSettings::default()).unwrap_err();
@@ -80,7 +80,7 @@ fn rifiuta_in_sola_lettura_senza_scrivere() {
 }
 
 #[test]
-fn campi_mancanti_prendono_il_default() {
+fn missing_fields_take_the_default() {
     let d = tmp();
     std::fs::write(
         settings_path(d.path()),
@@ -95,7 +95,7 @@ fn campi_mancanti_prendono_il_default() {
 }
 
 #[test]
-fn corrotto_backup_solo_se_scrivibile() {
+fn corrupt_backup_only_if_writable() {
     let d = tmp();
     std::fs::write(settings_path(d.path()), "{ rotto").unwrap();
     let before = snapshot(d.path());

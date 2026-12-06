@@ -1,12 +1,12 @@
-// T11: con la cartella dati sotto /tmp (o $TMPDIR) tutto si perde al riavvio del Mac. Un banner
-// richiudibile a ogni apertura; mai negli smoke (CORTEX_SMOKE).
+// T11: with the data folder under /tmp (or $TMPDIR) everything is lost when the Mac restarts. A
+// dismissible banner at every launch; never in the smokes (CORTEX_SMOKE).
 
 import { useState } from 'react'
 import { TriangleAlert, X } from 'lucide-react'
 import { useApp } from '../state/store'
 import { L } from '../ui/labels'
 
-/** La riga gialla della cartella temporanea (banner e Impostazioni › Dati). */
+/** The yellow line of the temporary folder (banner and Settings › Data). */
 export const tempDataText = (path: string) => `Cortex is using a temporary folder (${path}): projects, chats and state are lost when the Mac restarts.`
 
 export function TempDataBanner() {

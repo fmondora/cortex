@@ -1,7 +1,7 @@
-// L'albero dei file: filtro, recenti, cartella «Note», tastiera (↑↓ → ← Invio Home Fine Esc).
-// Lo usa la scheda File (a tutta larghezza) e, `compact`, la barra 2. Le cartelle aperte stanno
-// nello store (le stesse nei due posti); il fuoco è di ciascun albero. I figli di una cartella
-// chiusa non sono nel DOM: con migliaia di file l'albero resta leggero.
+// The file tree: filter, recents, «Notes» folder, keyboard (↑↓ → ← Enter Home End Esc).
+// Used by the Files tab (full width) and, `compact`, by sidebar 2. Open folders live in the store
+// (the same in both places); focus belongs to each tree. Children of a closed folder are not in the
+// DOM: with thousands of files the tree stays light.
 
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronRight, Clock, File, FileCode, Folder, FolderOpen, Image as ImageIcon, NotebookText, Search, X } from 'lucide-react'
@@ -33,8 +33,8 @@ function Mark({ text, q }: { text: string; q: string }) {
   )
 }
 
-/** Briciole: progetto / cartella / … / file. Le cartelle riportano all'albero aperto lì. Partono dal
- *  livello sotto il tab File: la cartella del progetto, senza un «file» che ripeta il tab. */
+/** Breadcrumbs: project / folder / … / file. Folders lead back to the tree open there. They start
+ *  below the Files tab: the project folder, with no «file» repeating the tab. */
 export function Breadcrumb({ projectId, projectName, path, isFile }: { projectId: string; projectName: string; path: string | null; isFile: boolean }) {
   const browse = useFiles((s) => s.browse)
   const parts = path ? path.split('/') : []
@@ -118,7 +118,7 @@ const TreeRow = memo(function TreeRow({
   )
 })
 
-/** Filtro + recenti + albero. `onOpen` apre il file (nel riquadro, di solito). */
+/** Filter + recents + tree. `onOpen` opens the file (in the pane, usually). */
 export function FileTree({ projectId, projectName, compact, onOpen }: { projectId: string; projectName: string; compact?: boolean; onOpen(path: string): void }) {
   const tree = useFiles((s) => s.trees[projectId])
   const error = useFiles((s) => s.treeErrors[projectId] ?? null)
@@ -141,13 +141,13 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
   const shown = useMemo(() => filterTree(nodes, q), [nodes, q])
   const notes = useMemo(() => collectNotes(shown), [shown])
   const index = useMemo(() => fileIndex(nodes), [nodes])
-  // La cartella «Note» parte aperta solo se le note sono poche.
+  // The «Notes» folder starts open only if there are few notes.
   const expanded = useMemo(() => expandedRaw ?? new Set(notes.length && notes.length <= SMART_OPEN_LIMIT ? [SMART] : []), [expandedRaw, notes.length])
   const isOpen = (key: string) => !!q || expanded.has(key)
   const rows = useMemo(() => visibleRows(shown, notes, (k) => !!q || expanded.has(k)), [shown, notes, expanded, q])
   const byKey = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows])
 
-  // Dalle briciole: apre la strada fino alla cartella e ci porta il fuoco.
+  // From the breadcrumbs: opens the path down to the folder and moves the focus there.
   useEffect(() => {
     if (!browseDir || compact) return
     const key = dirKey(browseDir)
@@ -300,7 +300,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
     )
   }
 
-  // Le righe in gruppi annidati: un gruppo appena aperto entra con una breve animazione.
+  // Rows in nested groups: a group just opened comes in with a short animation.
   const renderLevel = (parent: string | undefined, from: number): [ReactNode[], number] => {
     const out: ReactNode[] = []
     let i = from
@@ -308,8 +308,8 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
       const r = rows[i]
       if (r.parent !== parent) break
       if (r.dir) {
-        // Una cartella ha sempre lo stesso contenitore, aperta o chiusa: aprirla non rimonta la
-        // riga (il fuoco della tastiera resta dov'è).
+        // A folder always has the same container, open or closed: opening it does not remount the
+        // row (keyboard focus stays where it is).
         let children: ReactNode[] = []
         let next = i + 1
         if (isOpen(r.key) && rows[i + 1]?.parent === r.key) [children, next] = renderLevel(r.key, i + 1)

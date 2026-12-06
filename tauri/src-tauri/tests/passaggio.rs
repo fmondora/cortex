@@ -1,7 +1,7 @@
-//! T8, passaggio ai dati veri: il marcatore `tauri-scrittura.json` (unico modo, oltre a
-//! `CORTEX_WRITE_REAL_DATA=1`, di scrivere sulla cartella reale) e la verifica in sola lettura di una
-//! cartella dati. Sempre con un HOME finto in /tmp: la «cartella reale» qui è
-//! `/tmp/…/Library/Application Support/Cortex`, mai quella vera.
+//! T8, switch to the real data: the marker `tauri-scrittura.json` (the only way, besides
+//! `CORTEX_WRITE_REAL_DATA=1`, to write on the real folder) and the read-only check of a data
+//! folder. Always with a fake HOME in /tmp: the «real folder» here is
+//! `/tmp/…/Library/Application Support/Cortex`, never the real one.
 
 mod common;
 
@@ -26,7 +26,7 @@ fn env(home: &Path, data_dir: Option<&str>, write_real: bool) -> EnvSnapshot {
     }
 }
 
-/// HOME finto con la «cartella reale» e un backup accanto. Ritorna (home, cartella reale, backup).
+/// Fake HOME with the «real folder» and a backup next to it. Returns (home, real folder, backup).
 fn real_home() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let home = tmp();
     let real = home.path().join("Library/Application Support/Cortex");
@@ -57,7 +57,7 @@ fn write_marker(real: &Path, enabled: bool, backup: &str) {
 }
 
 #[test]
-fn senza_marcatore_la_cartella_reale_resta_protetta() {
+fn without_marker_the_real_folder_stays_protected() {
     let (home, real, _) = real_home();
     let (info, lock) = open(&env(home.path(), None, false), &FakeProbe::quiet());
     assert!(!info.writable);
@@ -74,7 +74,7 @@ fn senza_marcatore_la_cartella_reale_resta_protetta() {
 }
 
 #[test]
-fn marcatore_acceso_con_backup_vero_apre_in_scrittura() {
+fn marker_on_with_real_backup_opens_writable() {
     let (home, real, backup) = real_home();
     write_marker(&real, true, backup.to_str().unwrap());
     assert!(marker_allows(&real));
@@ -84,20 +84,20 @@ fn marcatore_acceso_con_backup_vero_apre_in_scrittura() {
     assert!(!info.isolated);
     assert!(lock.is_some());
     assert_eq!(write_source(&e, &real, false), Some(WriteSource::Passaggio));
-    // La variabile d'ambiente ha la precedenza (e vale anche senza marcatore).
+    // The environment variable takes precedence (and holds even without a marker).
     let e2 = env(home.path(), None, true);
     assert_eq!(write_source(&e2, &real, false), Some(WriteSource::Env));
 }
 
 #[test]
-fn marcatore_spento_mancante_o_con_backup_sbagliato_non_basta() {
+fn marker_off_missing_or_with_wrong_backup_is_not_enough() {
     let (home, real, backup) = real_home();
     let e = env(home.path(), None, false);
     let cases: Vec<(bool, String)> = vec![
-        (false, backup.display().to_string()), // spento
-        (true, home.path().join("non-esiste").display().to_string()), // backup sparito
-        (true, real.join("dentro").display().to_string()), // backup dentro i dati
-        (true, "relativo/backup".into()),      // non assoluto
+        (false, backup.display().to_string()), // off
+        (true, home.path().join("non-esiste").display().to_string()), // backup gone
+        (true, real.join("dentro").display().to_string()), // backup inside the data
+        (true, "relativo/backup".into()),      // not absolute
     ];
     std::fs::create_dir_all(real.join("dentro")).unwrap();
     for (enabled, b) in cases {
@@ -109,7 +109,7 @@ fn marcatore_spento_mancante_o_con_backup_sbagliato_non_basta() {
             "marcatore {enabled} {b}"
         );
     }
-    // Marcatore illeggibile o di un'altra versione.
+    // Unreadable marker or of another version.
     std::fs::write(real.join(MARKER_FILE), "{ rotto").unwrap();
     assert!(!marker_allows(&real));
     std::fs::write(
@@ -124,7 +124,7 @@ fn marcatore_spento_mancante_o_con_backup_sbagliato_non_basta() {
 }
 
 #[test]
-fn con_il_marcatore_l_app_swift_aperta_vince_ancora() {
+fn with_the_marker_the_open_swift_app_still_wins() {
     let (home, real, backup) = real_home();
     write_marker(&real, true, backup.to_str().unwrap());
     let probe = FakeProbe {
@@ -137,7 +137,7 @@ fn con_il_marcatore_l_app_swift_aperta_vince_ancora() {
 }
 
 #[test]
-fn sulla_cartella_isolata_il_marcatore_non_conta() {
+fn on_the_isolated_folder_the_marker_does_not_count() {
     let dir = tmp();
     let data = dir.path().join("dati");
     std::fs::create_dir_all(&data).unwrap();
@@ -151,14 +151,14 @@ fn sulla_cartella_isolata_il_marcatore_non_conta() {
 }
 
 #[test]
-fn spegnere_riscrive_il_marcatore_e_la_cartella_torna_protetta() {
+fn disabling_rewrites_the_marker_and_the_folder_is_protected_again() {
     let (home, real, backup) = real_home();
     write_marker(&real, true, backup.to_str().unwrap());
     let st = status(&real, false, Some(WriteSource::Passaggio));
     assert!(st.backup_exists && st.marker.as_ref().unwrap().enabled);
     assert!(st.enable_command.contains("passaggio-dati.sh"));
 
-    // Il cancello passa in sola lettura e lo dice a chi ascolta (il banner della UI).
+    // The gate goes read-only and tells the listeners (the UI banner).
     let (info, lock) = open(&env(home.path(), None, false), &FakeProbe::quiet());
     let gate = WriteGate::new(info, Box::new(FakeProbe::quiet()));
     let seen = Arc::new(Mutex::new(vec![]));
@@ -182,7 +182,7 @@ fn spegnere_riscrive_il_marcatore_e_la_cartella_torna_protetta() {
         info.readonly_reason,
         Some(ReadonlyReason::RealDataProtected)
     );
-    // Il file è JSON come Swift (chiavi ordinate, " : ", niente a capo finale).
+    // The file is JSON like Swift (sorted keys, " : ", no final newline).
     let text = std::fs::read_to_string(real.join(MARKER_FILE)).unwrap();
     assert!(
         text.starts_with("{\n  \"backup\" : ") && !text.ends_with('\n'),
@@ -191,14 +191,14 @@ fn spegnere_riscrive_il_marcatore_e_la_cartella_torna_protetta() {
 }
 
 #[test]
-fn il_comando_spegni_rifiuta_env_e_isolata_e_con_swift_aperta_non_scrive() {
+fn disable_command_refuses_env_and_isolated_and_with_swift_open_does_not_write() {
     let (home, real, backup) = real_home();
     write_marker(&real, true, backup.to_str().unwrap());
     let e = env(home.path(), None, false);
     let marker_text = || std::fs::read_to_string(real.join(MARKER_FILE)).unwrap();
     let before = marker_text();
 
-    // Scrittura accesa dalla variabile o già spenta: rifiuto, marcatore intatto.
+    // Writing on from the variable or already off: refusal, marker intact.
     for source in [Some(WriteSource::Env), None] {
         let (info, _lock) = open(&e, &FakeProbe::quiet());
         let gate = WriteGate::new(info, Box::new(FakeProbe::quiet()));
@@ -207,7 +207,7 @@ fn il_comando_spegni_rifiuta_env_e_isolata_e_con_swift_aperta_non_scrive() {
         assert_eq!(marker_text(), before);
     }
 
-    // Cartella isolata: rifiuto anche con un marcatore dentro.
+    // Isolated folder: refusal even with a marker inside.
     let iso = tmp();
     let data = iso.path().join("dati");
     std::fs::create_dir_all(&data).unwrap();
@@ -220,7 +220,7 @@ fn il_comando_spegni_rifiuta_env_e_isolata_e_con_swift_aperta_non_scrive() {
     assert!(disable_writing(&gate, Some(WriteSource::Passaggio)).is_err());
     assert!(read_marker(&data).unwrap().enabled);
 
-    // L'app Swift si è aperta durante la sessione: il cancello dice no, il marcatore resta acceso.
+    // The Swift app opened during the session: the gate says no, the marker stays on.
     let (info, lock) = open(&e, &FakeProbe::quiet());
     let swift = FakeProbe {
         swift: true,
@@ -231,8 +231,8 @@ fn il_comando_spegni_rifiuta_env_e_isolata_e_con_swift_aperta_non_scrive() {
     assert_eq!(marker_text(), before);
     drop(lock);
 
-    // Il caso buono: marcatore spento, cancello in sola lettura, stato coerente; la seconda volta
-    // restituisce lo stato senza riscrivere.
+    // The good case: marker off, gate read-only, consistent state; the second time it returns the
+    // state without rewriting.
     let (info, lock) = open(&e, &FakeProbe::quiet());
     let gate = WriteGate::new(info, Box::new(FakeProbe::quiet()));
     let st = disable_writing(&gate, Some(WriteSource::Passaggio)).unwrap();
@@ -250,9 +250,9 @@ fn il_comando_spegni_rifiuta_env_e_isolata_e_con_swift_aperta_non_scrive() {
     assert!(!marker_allows(&real));
 }
 
-/* ---------- Verifica in sola lettura ---------- */
+/* ---------- Read-only check ---------- */
 
-/// Tutti i file (percorso, contenuto, mtime) sotto `dir`, per dire «nulla è cambiato».
+/// All the files (path, content, mtime) under `dir`, to say «nothing changed».
 fn fingerprint(dir: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     let mut out = vec![];
     fn walk(d: &Path, out: &mut Vec<(PathBuf, Vec<u8>, std::time::SystemTime)>) {
@@ -295,12 +295,12 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 #[test]
-fn verifica_trova_rotti_piu_recenti_legacy_e_link_senza_toccare_nulla() {
+fn check_finds_broken_newer_legacy_and_links_without_touching_anything() {
     let dir = tmp();
     let data = dir.path().join("dati");
     copy_dir(&fixture_dir(), &data);
     let pid = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
-    // Una chat rotta, terminali di una versione futura, un tema non valido, un link che esce.
+    // A broken chat, terminals of a future version, an invalid theme, a link that leads out.
     std::fs::write(
         data.join(format!(
             "conversations/{pid}/99999999-0000-0000-0000-000000000000.json"
@@ -316,7 +316,7 @@ fn verifica_trova_rotti_piu_recenti_legacy_e_link_senza_toccare_nulla() {
     std::fs::create_dir_all(data.join("Themes")).unwrap();
     std::fs::write(data.join("Themes/rotto.json"), "{}").unwrap();
     std::os::unix::fs::symlink("/etc/hosts", data.join("fuori.json")).unwrap();
-    // Un backup di un file rotto lasciato da Cortex: si legge, non si decodifica.
+    // A backup of a broken file left by Cortex: it is read, not decoded.
     std::fs::write(data.join("agents.corrupt-1764000000.json"), "spazzatura").unwrap();
 
     let before = fingerprint(&data);
@@ -357,16 +357,16 @@ fn verifica_trova_rotti_piu_recenti_legacy_e_link_senza_toccare_nulla() {
     assert_eq!(r.errors, 3);
     assert_eq!(r.legacy, 1);
     assert_eq!(r.counts.chats, 3);
-    // Tutti i file sono stati letti (il link no: non si segue).
+    // All the files were read (not the link: it is not followed).
     assert_eq!(r.files, before.len());
 }
 
 #[test]
-fn verifica_della_cartella_swift_pulita_e_del_cli() {
+fn check_of_the_clean_swift_folder_and_the_cli() {
     let r = verify::verify_data_dir(&fixture_dir());
     assert!(r.ok, "{:#?}", r.items);
     assert_eq!(r.errors, 0);
-    // Il comando del binario: rapporto JSON e codice d'uscita (0 pulita, 2 cartella inesistente).
+    // The binary's command: JSON report and exit code (0 clean, 2 missing folder).
     assert_eq!(
         verify::cli_main(&[
             "x".into(),
@@ -382,7 +382,7 @@ fn verifica_della_cartella_swift_pulita_e_del_cli() {
 }
 
 #[test]
-fn verifica_permessi_e_chat_dei_bot_con_le_regole_dell_app() {
+fn check_permissions_and_bot_chats_with_the_app_rules() {
     let dir = tmp();
     let data = dir.path().join("dati");
     copy_dir(&fixture_dir(), &data);
@@ -394,7 +394,7 @@ fn verifica_permessi_e_chat_dei_bot_con_le_regole_dell_app() {
             .state
     };
 
-    // `chat-permissions.json` con la struttura sbagliata: l'app lo metterebbe da parte.
+    // `chat-permissions.json` with the wrong structure: the app would set it aside.
     for bad in [
         "{\"version\":1,\"projects\":[1,2]}",
         "{\"version\":1}",
@@ -411,7 +411,7 @@ fn verifica_permessi_e_chat_dei_bot_con_le_regole_dell_app() {
     .unwrap();
     let r = verify::verify_data_dir(&data);
     assert_eq!(state(&r, "chat-permissions.json"), State::Newer);
-    // Una voce non UUID: l'app la scarta (permessi sicuri), il file resta.
+    // A non-UUID entry: the app drops it (safe permissions), the file stays.
     std::fs::write(
         data.join("chat-permissions.json"),
         "{\"version\":1,\"projects\":{\"non-uuid\":{}}}",
@@ -420,7 +420,7 @@ fn verifica_permessi_e_chat_dei_bot_con_le_regole_dell_app() {
     let r = verify::verify_data_dir(&data);
     assert_eq!(state(&r, "chat-permissions.json"), State::Warning);
 
-    // Chat di un bot: il progetto deve essere l'id del bot (l'app sposta le altre).
+    // A bot's chat: the project must be the bot's id (the app moves the others).
     let pid = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
     let bot = "B0B0B0B0-0000-4000-8000-000000000001";
     let chats = data.join("bots/revisore/chats");

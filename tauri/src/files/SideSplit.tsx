@@ -1,6 +1,6 @@
-// La chat con un file affiancato (o da sola, `right` nullo: stesso contenitore): due colonne e un
-// separatore che si trascina (o si sposta con ← →, Home/Fine). La larghezza del file è una frazione
-// condivisa fra i progetti (25–70%).
+// The chat with a file beside it (or alone, `right` null: same container): two columns and a divider
+// that can be dragged (or moved with ← →, Home/End). The file's width is a fraction shared by all
+// projects (25–70%).
 
 import { useRef, type ReactNode } from 'react'
 import { useFiles } from '../state/files'

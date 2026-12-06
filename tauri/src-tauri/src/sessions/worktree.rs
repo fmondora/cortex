@@ -1,5 +1,5 @@
-//! Ciclo di vita git delle Sessioni (porta di `WorktreeService.swift`): branch + worktree, diff,
-//! merge `--no-ff`, scarto, con gli stessi controlli (repo sporco, branch sbagliato, conflitti).
+//! Git life cycle of the Sessions (port of `WorktreeService.swift`): branch + worktree, diff,
+//! merge `--no-ff`, discard, with the same checks (dirty repo, wrong branch, conflicts).
 
 use super::git::Git;
 use super::model::{whole_seconds_now, SessionStatus, WorktreeSession};
@@ -41,7 +41,7 @@ impl From<String> for ServiceError {
     }
 }
 
-/* ---------- Nomi ---------- */
+/* ---------- Names ---------- */
 
 fn fold(c: char) -> &'static str {
     match c {
@@ -71,9 +71,9 @@ fn fold(c: char) -> &'static str {
     }
 }
 
-/// Slug ASCII minuscolo dal titolo: «Rivedi l'API dei Pagamenti!» → «rivedi-l-api-dei-pagamenti».
-/// I caratteri latini accentati perdono l'accento; le scritture non latine (che Swift traslittera
-/// con ICU) qui cadono: se non resta nulla, «sessione».
+/// Lower-case ASCII slug from the title: «Review the Payments API!» → «review-the-payments-api».
+/// Accented Latin characters lose the accent; non-Latin scripts (which Swift transliterates with
+/// ICU) are dropped here: if nothing is left, `sessione` (the Swift app's fallback, kept).
 pub fn slug(title: &str, max_len: usize) -> String {
     let mut out = String::new();
     let mut dash = false;
@@ -106,7 +106,7 @@ pub fn slug(title: &str, max_len: usize) -> String {
     }
 }
 
-/// `base`, poi `base-2`, `base-3`… finché `taken` lo rifiuta.
+/// `base`, then `base-2`, `base-3`… until `taken` rejects it.
 pub fn unique_slug(base: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(base) {
         return base.into();
@@ -145,7 +145,7 @@ pub fn repository_root(git: &Git, dir: &Path) -> Option<PathBuf> {
     (r.ok() && !p.is_empty()).then(|| PathBuf::from(p))
 }
 
-/// Branch corrente, `None` con HEAD staccato.
+/// Current branch, `None` with a detached HEAD.
 pub fn current_branch(git: &Git, dir: &Path) -> Result<Option<String>, String> {
     let r = git.run(&["symbolic-ref", "--quiet", "--short", "HEAD"], dir)?;
     let b = r.stdout.trim();
@@ -166,7 +166,7 @@ pub fn branch_exists(git: &Git, branch: &str, repo: &Path) -> Result<bool, Strin
         .ok())
 }
 
-/// Modifiche non committate (`include_untracked: false` = solo file tracciati).
+/// Uncommitted changes (`include_untracked: false` = tracked files only).
 pub fn is_dirty(git: &Git, dir: &Path, include_untracked: bool) -> Result<bool, String> {
     let mut args = vec!["status", "--porcelain"];
     if !include_untracked {
@@ -175,7 +175,7 @@ pub fn is_dirty(git: &Git, dir: &Path, include_untracked: bool) -> Result<bool, 
     Ok(!git.check(&args, dir)?.stdout.trim().is_empty())
 }
 
-/// T10a: quanti file hanno modifiche non committate (non tracciati compresi).
+/// T10a: how many files have uncommitted changes (untracked included).
 pub fn dirty_count(git: &Git, dir: &Path) -> Result<usize, String> {
     Ok(git
         .check(&["status", "--porcelain"], dir)?
@@ -200,9 +200,9 @@ pub fn worktree_paths(git: &Git, repo: &Path) -> Result<std::collections::HashSe
     ))
 }
 
-/* ---------- Ciclo di vita ---------- */
+/* ---------- Life cycle ---------- */
 
-/// Crea `cortex/<slug>` dal branch corrente e il worktree accanto al repository.
+/// Creates `cortex/<slug>` from the current branch and the worktree next to the repository.
 pub fn create_session(
     git: &Git,
     title: &str,
@@ -259,9 +259,9 @@ pub fn create_session(
     })
 }
 
-/// «Approva»: merge `--no-ff` nel branch base del repository principale. Se fallisce (conflitti
-/// compresi) lo si annulla e non si tocca altro; se riesce si rimuovono worktree e branch.
-/// Restituisce il commit di merge e un eventuale avviso sulla pulizia.
+/// «Approve»: merge `--no-ff` into the main repository's base branch. If it fails (conflicts
+/// included) it is aborted and nothing else is touched; if it succeeds worktree and branch are
+/// removed. Returns the merge commit and a possible warning about the cleanup.
 pub fn merge(git: &Git, s: &WorktreeSession) -> Result<(String, Option<String>), ServiceError> {
     let repo = Path::new(&s.repository_path);
     if is_dirty(git, repo, false)? {
@@ -284,7 +284,7 @@ pub fn merge(git: &Git, s: &WorktreeSession) -> Result<(String, Option<String>),
         repo,
     )?;
     if !r.ok() {
-        // Merge fermo sui conflitti: si torna esattamente a prima.
+        // Merge stopped on conflicts: back exactly to before.
         if git
             .run(&["rev-parse", "-q", "--verify", "MERGE_HEAD"], repo)?
             .ok()
@@ -302,7 +302,7 @@ pub fn merge(git: &Git, s: &WorktreeSession) -> Result<(String, Option<String>),
     Ok((commit, warning))
 }
 
-/// «Scarta»: rimuove worktree (anche con modifiche) e branch.
+/// «Discard»: removes worktree (even with changes) and branch.
 pub fn discard(git: &Git, s: &WorktreeSession) -> Result<(), ServiceError> {
     let wt_exists = Path::new(&s.worktree_path).exists();
     match remove_worktree_and_branch(git, s, true, wt_exists) {
@@ -311,7 +311,7 @@ pub fn discard(git: &Git, s: &WorktreeSession) -> Result<(), ServiceError> {
     }
 }
 
-/// `None` se tutto è stato rimosso, altrimenti cosa è rimasto e perché.
+/// `None` if everything was removed, otherwise what is left and why.
 fn remove_worktree_and_branch(
     git: &Git,
     s: &WorktreeSession,
@@ -345,7 +345,7 @@ fn remove_worktree_and_branch(
         Ok(false) => {}
         Err(e) => problems.push(e),
     }
-    // Le cartelle contenitore rimaste vuote non servono più.
+    // The container folders left empty are no longer needed.
     let mut folder = Path::new(&s.worktree_path).parent().map(Path::to_path_buf);
     for _ in 0..2 {
         let Some(f) = folder else { break };
@@ -380,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn slug_univoco_con_suffisso() {
+    fn unique_slug_with_suffix() {
         assert_eq!(unique_slug("task", |_| false), "task");
         assert_eq!(unique_slug("task", |c| c == "task"), "task-2");
         assert_eq!(
@@ -390,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn elenco_dei_worktree() {
+    fn worktree_list() {
         let list =
             "worktree /tmp\nHEAD abc\nbranch refs/heads/main\n\nworktree /nonesiste/x\nHEAD def\n";
         let set = parse_worktree_list(list);

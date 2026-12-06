@@ -1,10 +1,10 @@
-//! T9: origine e luogo degli agenti. Un plugin «da marketplace» installato su questo Mac (file
-//! nella cache dei plugin di Claude Code, non nel repo) è **locale**: la mappa lo elenca con
-//! origine `marketplace` e luogo `local`, l'inventario di «Leggi con l'AI» lo contiene, la pipeline
-//! lo accetta e un giro col Claude finto esegue il suo passo.
+//! T9: origin and place of the agents. A «marketplace» plugin installed on this Mac (files in
+//! Claude Code's plugin cache, not in the repo) is **local**: the map lists it with origin
+//! `marketplace` and place `local`, the «Read with AI» inventory contains it, the pipeline accepts
+//! it and a run with the fake Claude executes its step.
 //!
-//! Tutto sotto un `HOME` finto in /tmp: la cache sta in `<home>/.claude/plugins`, accanto a un
-//! `<home>/.claude/projects` messo apposta che **non** deve mai essere aperto (link e `..` compresi).
+//! All under a fake `HOME` in /tmp: the cache is in `<home>/.claude/plugins`, next to a
+//! `<home>/.claude/projects` put there on purpose that must **never** be opened (links and `..` included).
 
 mod common;
 
@@ -39,8 +39,8 @@ struct Fixture {
     cache: PathBuf,
 }
 
-/// Progetto con un marketplace nel repo (`casa`, sorgente remota) e uno dichiarato in settings
-/// (`bottega`); due plugin abilitati, i file solo nella cache finta. Più le trappole.
+/// Project with a marketplace in the repo (`casa`, remote source) and one declared in settings
+/// (`bottega`); two enabled plugins, the files only in the fake cache. Plus the traps.
 fn fixture() -> Fixture {
     let dir = tmp();
     let root = dir.path().join("progetto");
@@ -58,7 +58,7 @@ fn fixture() -> Fixture {
   "extraKnownMarketplaces": { "bottega": { "source": { "source": "github", "repo": "org/bottega" } } }
 }"#,
     );
-    // Il plugin `revisori@bottega`, installato da Claude Code (indice v2 con installPath).
+    // The plugin `revisori@bottega`, installed by Claude Code (v2 index with installPath).
     let rev = cache.join("cache/bottega/revisori/2.1.0");
     write(
         &rev.join(".claude-plugin/plugin.json"),
@@ -72,7 +72,7 @@ fn fixture() -> Fixture {
         &rev.join("commands/rivedi.md"),
         "---\ndescription: Rivedi il diff\n---\nRivedi.\n",
     );
-    // `stile@casa`: niente indice, solo la cartella della cache con le versioni (vince la più alta).
+    // `stile@casa`: no index, only the cache folder with the versions (the highest wins).
     write(
         &cache.join("cache/casa/stile/1.9.0/agents/stilista-vecchio.md"),
         "---\nname: stilista-vecchio\ndescription: vecchio\n---\n",
@@ -81,7 +81,7 @@ fn fixture() -> Fixture {
         &cache.join("cache/casa/stile/1.10.0/agents/stilista.md"),
         "---\nname: stilista\ndescription: Controlla lo stile\n---\nStile.\n",
     );
-    // Le trappole: `projects` sotto lo stesso HOME, raggiunto da link, `..` e installPath.
+    // The traps: `projects` under the same HOME, reached by link, `..` and installPath.
     let projects = home.join(".claude/projects/segreto");
     write(
         &projects.join("memoria.md"),
@@ -96,7 +96,7 @@ fn fixture() -> Fixture {
         rev.join("agents/link-fuori.md"),
     )
     .unwrap();
-    // Il link porta davvero alla trappola (non è un link rotto).
+    // The link really leads to the trap (it is not a broken link).
     assert!(std::fs::read_to_string(rev.join("agents/link-fuori.md"))
         .unwrap()
         .contains(SECRET));
@@ -133,7 +133,7 @@ fn opts(f: &Fixture) -> ScanOptions {
 /* ---------- Criterio 3: mappa, origine, luogo, confinamento ---------- */
 
 #[test]
-fn plugin_di_marketplace_nella_cache_e_locale() {
+fn marketplace_plugin_in_cache_and_local() {
     let f = fixture();
     let m = scan::scan(&f.root, PID, &opts(&f)).unwrap();
     let a = m
@@ -161,7 +161,7 @@ fn plugin_di_marketplace_nella_cache_e_locale() {
     assert_eq!(p.version.as_deref(), Some("2.1.0"));
     assert_eq!(p.description, "Revisori dal marketplace");
     assert!(m.commands.iter().any(|c| c.name == "rivedi"));
-    // Il marketplace del repo con sorgente remota: i file stanno nella cache, versione più alta.
+    // The repo's marketplace with a remote source: the files are in the cache, highest version.
     let s = m.plugins.iter().find(|p| p.id == "stile@casa").unwrap();
     assert_eq!(
         (s.origin, s.location),
@@ -176,7 +176,7 @@ fn plugin_di_marketplace_nella_cache_e_locale() {
         .iter()
         .any(|a| a.name == "stilista" && a.origin == Origin::Marketplace));
     assert!(!m.agents.iter().any(|a| a.name == "stilista-vecchio"));
-    // Abilitato ma non sul disco: «non trovato», mai «remoto».
+    // Enabled but not on disk: «not found», never «remote».
     let x = m
         .plugins
         .iter()
@@ -188,7 +188,7 @@ fn plugin_di_marketplace_nella_cache_e_locale() {
     );
     assert!(m.plugins.iter().all(|p| p.location != Location::Remote));
     assert!(m.agents.iter().all(|a| a.location == Location::Local));
-    // Le trappole non entrano: né il link a `projects`, né `..`, né la cartella-link.
+    // The traps do not get in: neither the link to `projects`, nor `..`, nor the link folder.
     let json = serde_json::to_string(&m).unwrap();
     assert!(!json.contains(SECRET), "{json}");
     assert!(!json.contains("rubato"), "{json}");
@@ -200,7 +200,7 @@ fn plugin_di_marketplace_nella_cache_e_locale() {
 }
 
 #[test]
-fn la_scansione_apre_solo_progetto_e_cache_dei_plugin() {
+fn scan_opens_only_project_and_plugin_cache() {
     let f = fixture();
     let (pc, plog) = Confined::with_log(&f.root).unwrap();
     let (cc, clog) = Confined::with_log(&f.cache).unwrap();
@@ -221,7 +221,7 @@ fn la_scansione_apre_solo_progetto_e_cache_dei_plugin() {
         );
         assert!(!p.starts_with(&real_projects), "aperto {}", p.display());
     }
-    // Solo i plugin abilitati: niente elenchi di altre cartelle dell'utente.
+    // Only the enabled plugins: no listing of other user folders.
     assert!(opened_c
         .iter()
         .all(|p| p.starts_with(real_cache.join("cache/bottega/revisori"))
@@ -229,7 +229,7 @@ fn la_scansione_apre_solo_progetto_e_cache_dei_plugin() {
             || p.starts_with(real_cache.join("cache/bottega"))
             || *p == real_cache.join("installed_plugins.json")));
 
-    // Senza cache (default dei test e della prova senza HOME finto) non si apre nulla fuori.
+    // Without a cache (default of the tests and of the run without a fake HOME) nothing outside is opened.
     let (pc, plog) = Confined::with_log(&f.root).unwrap();
     let m = scan::scan_with(&Places::project(pc), PID, &ScanOptions::default());
     assert!(!m.agents.iter().any(|a| a.name == AGENT));
@@ -241,7 +241,7 @@ fn la_scansione_apre_solo_progetto_e_cache_dei_plugin() {
 }
 
 #[test]
-fn dettaglio_e_marketplace_con_origine_e_luogo() {
+fn detail_and_marketplace_with_origin_and_place() {
     let f = fixture();
     let rel = format!("~/.claude/plugins/cache/bottega/revisori/2.1.0/agents/{AGENT}.md");
     let d = detail::read_agent(&f.root, &rel, &opts(&f), true).unwrap();
@@ -253,9 +253,9 @@ fn dettaglio_e_marketplace_con_origine_e_luogo() {
     );
     assert!(d.raw.contains("Sei il revisore di sicurezza"));
     assert!(!d.editable, "un agente di plugin non si modifica qui");
-    // Il link verso `projects` non si apre nemmeno come agente.
-    let fuori = "~/.claude/plugins/cache/bottega/revisori/2.1.0/agents/link-fuori.md";
-    assert!(detail::read_agent(&f.root, fuori, &opts(&f), true).is_err());
+    // The link to `projects` is not opened even as an agent.
+    let outside = "~/.claude/plugins/cache/bottega/revisori/2.1.0/agents/link-fuori.md";
+    assert!(detail::read_agent(&f.root, outside, &opts(&f), true).is_err());
 
     let v = plugins::list_marketplaces(&f.root, Some(&f.cache)).unwrap();
     let casa = v.marketplaces.iter().find(|m| m.id == "casa").unwrap();
@@ -282,7 +282,7 @@ fn dettaglio_e_marketplace_con_origine_e_luogo() {
     assert!(!serde_json::to_string(&v).unwrap().contains(SECRET));
 }
 
-/* ---------- Criterio 4: inventario, proposta, giro ---------- */
+/* ---------- Criterion 4: inventory, proposal, run ---------- */
 
 fn proposal() -> String {
     json!({
@@ -310,7 +310,7 @@ fn proposal() -> String {
 }
 
 #[test]
-fn leggi_con_l_ai_e_giro_con_l_agente_del_plugin() {
+fn read_with_ai_and_run_with_the_plugin_agent() {
     let f = fixture();
     let map = scan::scan(&f.root, PID, &opts(&f)).unwrap();
     let (read, inv) = infer::inventory(&map, &[]);
@@ -324,7 +324,7 @@ fn leggi_con_l_ai_e_giro_con_l_agente_del_plugin() {
     let prompt = infer::prompt(&map, &inv, &[]);
     assert!(prompt.contains(AGENT) && prompt.contains("\"marketplace\""));
 
-    // La proposta dell'agente finto usa l'agente del plugin: valida, nessuna debolezza su di lui.
+    // The fake agent's proposal uses the plugin's agent: valid, no weakness about it.
     let dir = f.root.parent().unwrap();
     std::fs::write(
         dir.join("proposta.json"),
@@ -350,7 +350,7 @@ fn leggi_con_l_ai_e_giro_con_l_agente_del_plugin() {
         assert!(!text.contains(bad), "«{bad}» in {text}");
     }
 
-    // Salvata nel progetto, un giro col Claude finto esegue il passo dell'agente del plugin.
+    // Saved in the project, a run with the fake Claude executes the plugin agent's step.
     let pdir = f.root.join(".cortex/pipelines/revisione");
     std::fs::create_dir_all(&pdir).unwrap();
     std::fs::write(
@@ -374,9 +374,9 @@ fn leggi_con_l_ai_e_giro_con_l_agente_del_plugin() {
             },
         )
     };
-    // Prima di T9 (agenti dei plugin esclusi) il giro non partiva: lo stesso motore senza cache.
-    let senza = engine_with(None);
-    let err = senza
+    // Before T9 (plugin agents excluded) the run did not start: the same engine without a cache.
+    let without = engine_with(None);
+    let err = without
         .start(PID, &f.root, "revisione", Starter::User, None)
         .expect_err("senza cache l'agente non c'è");
     assert!(format!("{err:?}").contains(AGENT));
@@ -409,14 +409,14 @@ fn leggi_con_l_ai_e_giro_con_l_agente_del_plugin() {
 }
 
 #[test]
-fn cartella_della_cache_dei_plugin_dall_ambiente() {
+fn plugin_cache_folder_from_the_environment() {
     use cortex_tauri_lib::agentic::scan::plugins_dir_from;
     let os = |s: &str| Some(std::ffi::OsString::from(s));
     assert_eq!(
         plugins_dir_from(None, os("/Users/x"), false),
         Some(PathBuf::from("/Users/x/.claude/plugins"))
     );
-    // In una prova solo sotto /tmp.
+    // In a test only under /tmp.
     assert_eq!(plugins_dir_from(None, os("/Users/x"), true), None);
     assert_eq!(
         plugins_dir_from(None, os("/tmp/h"), true),
@@ -426,7 +426,7 @@ fn cartella_della_cache_dei_plugin_dall_ambiente() {
         plugins_dir_from(os("/Users/x/.claude/plugins"), None, true),
         None
     );
-    // La variabile non allarga la lettura a ~/.claude o alla HOME, né con `..`.
+    // The variable does not widen reading to ~/.claude or to HOME, not even with `..`.
     assert_eq!(plugins_dir_from(os("/Users/x/.claude"), None, false), None);
     assert_eq!(plugins_dir_from(os("/Users/x"), None, false), None);
     assert_eq!(
@@ -445,9 +445,9 @@ fn cartella_della_cache_dei_plugin_dall_ambiente() {
 }
 
 #[test]
-fn una_cartella_tilde_del_repo_non_si_scambia_per_la_cache() {
-    // Un repo con una cartella letterale `~` che ricalca la cache: né la scansione né la prova MCP
-    // la leggono come file dei plugin (e senza cache il percorso `~/…` non porta da nessuna parte).
+fn a_repo_tilde_folder_is_not_mistaken_for_the_cache() {
+    // A repo with a literal `~` folder mimicking the cache: neither the scan nor the MCP probe reads
+    // it as plugin files (and without a cache the path `~/…` leads nowhere).
     let f = fixture();
     let fake = f
         .root
@@ -474,9 +474,9 @@ fn una_cartella_tilde_del_repo_non_si_scambia_per_la_cache() {
 }
 
 #[test]
-fn agenti_omonimi_vale_il_primo_come_nei_giri() {
+fn same_name_agents_first_wins_as_in_runs() {
     let f = fixture();
-    // Nel repo c'è già un agente con il nome di quello del plugin.
+    // The repo already has an agent with the name of the plugin's one.
     write(
         &f.root.join(format!(".claude/agents/{AGENT}.md")),
         &format!("---\nname: {AGENT}\ndescription: Quello del repo\n---\nSono del repo.\n"),

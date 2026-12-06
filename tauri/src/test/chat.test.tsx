@@ -1,4 +1,4 @@
-// Criteri 10–12 della spec T1 e il resto del riquadro chat, con il backend finto in memoria.
+// Criteria 10–12 of the T1 spec and the rest of the chat pane, with the fake in-memory backend.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { Shell } from '../App'
@@ -34,20 +34,20 @@ const box = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAr
 beforeEach(() => resetStore())
 
 describe('10. compositore', () => {
-  it('Invio invia e il messaggio compare subito; ⇧Invio va a capo', async () => {
+  it('Enter sends and the message shows at once; ⇧Enter adds a newline', async () => {
     const be = await start()
     fireEvent.change(box(), { target: { value: 'prima riga' } })
     fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true })
     expect(be.api.sendMessage).not.toHaveBeenCalled()
     fireEvent.keyDown(box(), { key: 'Enter' })
-    // Subito: prima di qualunque evento dal processo.
+    // At once: before any event from the process.
     expect(screen.getByText('prima riga', { selector: '[data-role="user"] *' })).toBeInTheDocument()
     expect(box().value).toBe('')
     await waitFor(() => expect(be.api.sendMessage).toHaveBeenCalledWith(P, 'C1', 'prima riga', expect.any(Function)))
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled()
   })
 
-  it('durante la composizione IME Invio non invia', async () => {
+  it('during IME composition Enter does not send', async () => {
     const be = await start()
     fireEvent.change(box(), { target: { value: 'にほ' } })
     fireEvent.compositionStart(box())
@@ -61,7 +61,7 @@ describe('10. compositore', () => {
     await waitFor(() => expect(be.api.sendMessage).toHaveBeenCalledTimes(1))
   })
 
-  it('cresce col testo fino al 40% della finestra', async () => {
+  it('grows with the text up to 40% of the window', async () => {
     await start()
     let h = 60
     Object.defineProperty(box(), 'scrollHeight', { configurable: true, get: () => h })
@@ -73,7 +73,7 @@ describe('10. compositore', () => {
     expect(box().style.overflowY).toBe('auto')
   })
 
-  it('niente invio a vuoto; Stop ferma il turno', async () => {
+  it('no empty send; Stop stops the turn', async () => {
     const be = await start()
     fireEvent.keyDown(box(), { key: 'Enter' })
     expect(be.api.sendMessage).not.toHaveBeenCalled()
@@ -84,7 +84,7 @@ describe('10. compositore', () => {
     expect(be.api.stopTurn).toHaveBeenCalledWith('C1')
   })
 
-  it('se Rust rifiuta l’invio il testo torna nel compositore e l’errore si legge', async () => {
+  it('if Rust refuses the send the text goes back to the composer and the error is readable', async () => {
     const be = await start()
     be.api.sendMessage.mockRejectedValueOnce({ kind: 'readOnly', message: "Sola lettura: l'app Cortex Swift è aperta su questi dati." })
     fireEvent.change(box(), { target: { value: 'posso?' } })
@@ -94,7 +94,7 @@ describe('10. compositore', () => {
     expect(screen.queryByText('posso?', { selector: '[data-role="user"] *' })).toBeNull()
   })
 
-  it('in sola lettura si legge ma non si invia, e lo dice', async () => {
+  it('read-only: you can read but not send, and it says so', async () => {
     await start([conversation('C1', P, [msg('U1', 'user', 'vecchia domanda'), msg('A1', 'assistant', 'vecchia risposta')])], makeBoot({ dataDir: { path: '/tmp/x', isolated: false, writable: false, readonlyReason: { kind: 'swiftAppRunning' } } }))
     expect(screen.getByText('vecchia risposta')).toBeInTheDocument()
     expect(box()).toBeDisabled()
@@ -104,7 +104,7 @@ describe('10. compositore', () => {
 })
 
 describe('streaming', () => {
-  it('i delta si accodano e si applicano per fotogramma, nella risposta giusta', async () => {
+  it('deltas are queued and applied per frame, in the right answer', async () => {
     const be = await start()
     fireEvent.change(box(), { target: { value: 'hello' } })
     fireEvent.keyDown(box(), { key: 'Enter' })
@@ -115,14 +115,14 @@ describe('streaming', () => {
       ch({ type: 'textDelta', messageId: 'A', text: 'Ciao ', replace: false })
       ch({ type: 'textDelta', messageId: 'A', text: 'a te', replace: false })
     })
-    // Non ancora applicati: si aspetta il fotogramma.
+    // Not applied yet: waiting for the frame.
     expect(screen.queryByText(/Ciao a te/)).toBeNull()
     act(() => flushChatEvents())
     expect(screen.getByText(/Ciao a te/)).toBeInTheDocument()
     expect(useChats.getState().convs.C1.messages.map((m) => m.id)).toEqual(['U-real', 'A'])
   })
 
-  it('«bloccato?» con Attendi e Stop', async () => {
+  it('«stuck?» with Wait and Stop', async () => {
     const be = await start()
     fireEvent.change(box(), { target: { value: 'ci sei?' } })
     fireEvent.keyDown(box(), { key: 'Enter' })
@@ -135,7 +135,7 @@ describe('streaming', () => {
     expect(screen.queryByTestId('stalled')).toBeNull()
   })
 
-  it('a fine turno la chat si rilegge dal disco', async () => {
+  it('at the end of the turn the chat is reread from disk', async () => {
     const be = await start()
     fireEvent.change(box(), { target: { value: 'hello' } })
     fireEvent.keyDown(box(), { key: 'Enter' })
@@ -146,7 +146,7 @@ describe('streaming', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
   })
 
-  it('lock: la seconda chat in Modifica dice chi tiene la cartella', async () => {
+  it('lock: the second chat in Edit says who holds the folder', async () => {
     const be = await start([conversation('C1', P, [], { mode: 'edit' })])
     fireEvent.change(box(), { target: { value: 'scrivi' } })
     fireEvent.keyDown(box(), { key: 'Enter' })
@@ -163,7 +163,7 @@ describe('11. scroll', () => {
     Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => d.clientHeight })
   }
 
-  it('segue il fondo solo se eri in fondo; altrimenti «↓ nuovi messaggi»', async () => {
+  it('follows the bottom only if you were at the bottom; otherwise «↓ new messages»', async () => {
     const many = Array.from({ length: 30 }, (_, i) => msg(`M${i}`, i % 2 ? 'assistant' : 'user', `messaggio ${i}`))
     const be = await start([conversation('C1', P, many)])
     const sc = screen.getByTestId('message-scroller')
@@ -179,7 +179,7 @@ describe('11. scroll', () => {
     emit(be, 'C1', { type: 'textDelta', messageId: 'A', text: 'prima parte', replace: false })
     expect(sc.scrollTop).toBe(3200)
     expect(screen.queryByText('new messages')).toBeNull()
-    // Risalito a leggere: non si muove, compare il pulsante.
+    // Scrolled up to read: it does not move, the button shows.
     sc.scrollTop = 1000
     fireEvent.scroll(sc)
     d.scrollHeight = 3400
@@ -190,12 +190,12 @@ describe('11. scroll', () => {
     expect(screen.queryByText('new messages')).toBeNull()
   })
 
-  it('in fondo con un margine', () => {
+  it('at the bottom with a margin', () => {
     expect(isAtBottom({ scrollHeight: 1000, scrollTop: 460, clientHeight: 500 })).toBe(true)
     expect(isAtBottom({ scrollHeight: 1000, scrollTop: 300, clientHeight: 500 })).toBe(false)
   })
 
-  it('oltre 200 messaggi la lista è virtualizzata', async () => {
+  it('above 200 messages the list is virtualized', async () => {
     const many = Array.from({ length: 400 }, (_, i) => msg(`M${i}`, i % 2 ? 'assistant' : 'user', `messaggio ${i}`))
     await start([conversation('C1', P, many)])
     const sc = screen.getByTestId('message-scroller')
@@ -204,10 +204,10 @@ describe('11. scroll', () => {
   })
 })
 
-describe('12. strumenti e rifiuti', () => {
+describe('12. tools and denials', () => {
   const tool = (id: string, name: string, summary: string) => msg(id, 'tool', '', { tool: { id, name, summary } })
 
-  it('gli strumenti di un turno stanno in una riga chiusa che si apre', async () => {
+  it("a turn's tools sit in a closed row that opens", async () => {
     await start([conversation('C1', P, [msg('U', 'user', 'leggi'), tool('T1', 'Read', 'README.md'), tool('T2', 'Glob', '**/*.md'), msg('A', 'assistant', 'Fatto.')])])
     const groups = screen.getAllByTestId('tool-group')
     expect(groups).toHaveLength(1)
@@ -219,7 +219,7 @@ describe('12. strumenti e rifiuti', () => {
     expect(screen.getByText('Glob')).toBeInTheDocument()
   })
 
-  it('raggruppa solo gli strumenti consecutivi', () => {
+  it('groups only consecutive tools', () => {
     const items = toItems([tool('a', 'Read', ''), msg('x', 'assistant', 'testo'), tool('b', 'Read', ''), tool('c', 'Grep', '')])
     expect(items.map((i) => (i.kind === 'tools' ? i.tools.length : 'msg'))).toEqual([1, 'msg', 2])
   })
@@ -231,31 +231,31 @@ describe('12. strumenti e rifiuti', () => {
       msg('N', 'system', 'Permessi negati', { permissionNotice: { denials: [{ toolName: 'Bash', toolUseID: 'toolu_9', detail: 'echo ciao', kind: 'denied' }], state, added: [] } }),
     ])
 
-  it('un solo riquadro sotto il messaggio giusto, con Consenti e Rimanda', async () => {
+  it('a single box under the right message, with Allow and Not now', async () => {
     const be = await start([denial()])
     const notices = screen.getAllByTestId('permission-notice')
     expect(notices).toHaveLength(1)
     const n = notices[0]
-    // Subito dopo la risposta di quel turno.
+    // Right after that turn's answer.
     expect(n.previousElementSibling).toHaveTextContent('Non ho potuto.')
     expect(n).toHaveTextContent('echo ciao')
     expect(await within(n).findByText('Bash(echo ciao)')).toBeInTheDocument()
     fireEvent.click(within(n).getByRole('button', { name: 'For the project' }))
-    // Per il progetto chiede conferma, come Swift.
+    // For the project it asks for confirmation, like Swift.
     expect(within(n).getByTestId('notice-confirm')).toHaveTextContent('it will apply to new chats')
     expect(be.api.allowDenied).not.toHaveBeenCalled()
     fireEvent.click(within(n).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(be.api.allowDenied).toHaveBeenCalledWith(P, 'C1', 'N', { kind: 'rule', rule: 'Bash(echo ciao)' }, 'project', false, expect.any(Function)))
   })
 
-  it('Consenti per questa chat', async () => {
+  it('Allow for this chat', async () => {
     const be = await start([denial()])
     const n = screen.getByTestId('permission-notice')
     fireEvent.click(await within(n).findByRole('button', { name: 'For this chat' }))
     await waitFor(() => expect(be.api.allowDenied).toHaveBeenCalledWith(P, 'C1', 'N', { kind: 'rule', rule: 'Bash(echo ciao)' }, 'chat', false, expect.any(Function)))
   })
 
-  it('Modifica sulla cartella principale chiede conferma; le impostazioni del progetto dicono cosa caricano', async () => {
+  it("Edit on the main folder asks for confirmation; the project settings say what they load", async () => {
     const be = await start([denial()], makeBoot(), (b) => b.api.noticeSuggestions.mockResolvedValue([{ kind: 'switchToEdit' }] as never))
     const n = screen.getByTestId('permission-notice')
     fireEvent.click(await within(n).findByRole('button', { name: 'For this chat' }))
@@ -266,7 +266,7 @@ describe('12. strumenti e rifiuti', () => {
     expect(confirmText({ kind: 'switchToEdit' }, 'chat', false)).toBeNull()
   })
 
-  it('Rimanda chiude il riquadro senza rilanciare', async () => {
+  it('Not now closes the box without relaunching', async () => {
     const be = await start([denial()])
     be.db.get('C1')!.messages[2].permissionNotice!.state = 'dismissed'
     fireEvent.click(within(screen.getByTestId('permission-notice')).getByRole('button', { name: 'Later' }))
@@ -277,11 +277,11 @@ describe('12. strumenti e rifiuti', () => {
   })
 })
 
-describe('errori leggibili con azione', () => {
+describe('readable errors with an action', () => {
   const failed = (kind: 'sessionNotFound' | 'notAuthenticated', hint: string) =>
     conversation('C1', P, [msg('U', 'user', 'hello'), msg('F', 'system', 'errore', { status: 'error', failure: { lines: ['Claude Code non trova la sessione.'], hint, kind } })])
 
-  it('sessione sparita → Riparti con un riassunto', async () => {
+  it('session gone → Restart with a summary', async () => {
     const be = await start([failed('sessionNotFound', 'Usa «Riparti con un riassunto».')])
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent('Usa «Riparti con un riassunto».')
@@ -301,16 +301,16 @@ describe('barra 2 › Chat', () => {
   const now = Date.parse('2026-12-05T12:00:00Z')
   const at = (id: string, ago: number, archived = false) => ({ ...summaryOf(conversation(id, P)), updatedAt: new Date(now - ago).toISOString(), archived })
 
-  it('5 recenti, le altre in Archiviate (anche quelle ferme da 4 giorni)', () => {
+  it('5 recent, the others in Archived (also those idle for 4 days)', () => {
     const list = [at('a', 1000), at('b', 2000), at('c', 3000), at('d', 4000), at('e', 5000), at('f', 6000), at('g', 0, true), at('h', (AUTO_ARCHIVE_DAYS + 1) * day)]
     const { recent, archived } = splitChats(list, now)
     expect(recent.map((c) => c.id)).toEqual(['a', 'b', 'c', 'd', 'e'])
     expect(archived.map((c) => c.id).sort()).toEqual(['f', 'g', 'h'])
-    // Una chat che sta rispondendo resta tra le recenti.
+    // A chat that is answering stays among the recent ones.
     expect(splitChats(list, now, (id) => id === 'h').recent.map((c) => c.id)).toContain('h')
   })
 
-  it('+ Nuova chat apre una chat vuota; il titolo nasce dal primo messaggio', async () => {
+  it('+ New chat opens an empty chat; the title comes from the first message', async () => {
     const be = await start([])
     fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
     await screen.findByRole('textbox', { name: 'Message' })
@@ -321,7 +321,7 @@ describe('barra 2 › Chat', () => {
     expect(titleFrom('x'.repeat(60))).toBe('x'.repeat(50) + '…')
   })
 
-  it('riapre l’ultima chat del progetto, pallino se risponde, menu Rinomina/Archivia/Duplica', async () => {
+  it("reopens the project's last chat, dot while answering, Rename/Archive/Duplicate menu", async () => {
     const older = conversation('OLD', P, [msg('u1', 'user', 'vecchia')], { updatedAt: '2026-12-04T10:00:00Z' })
     const newer = conversation('NEW', P, [msg('u2', 'user', 'recent')], { updatedAt: '2026-12-05T11:00:00Z' })
     const be = await start([older, newer])
@@ -347,8 +347,8 @@ describe('barra 2 › Chat', () => {
   })
 })
 
-describe('progetti', () => {
-  it('+ aggiunge un progetto scelto con la finestra di sistema', async () => {
+describe('projects', () => {
+  it('+ adds a project chosen with the system dialog', async () => {
     const be = await start([])
     be.api.pickFolder.mockResolvedValueOnce('/tmp/cortex-test/delta')
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
@@ -356,7 +356,7 @@ describe('progetti', () => {
     expect(be.api.listProjects).toHaveBeenCalled()
   })
 
-  it('clic destro: rinomina e rimuovi', async () => {
+  it('right click: rename and remove', async () => {
     const be = await start([])
     fireEvent.contextMenu(screen.getAllByTestId('project-tile')[1])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
@@ -371,7 +371,7 @@ describe('progetti', () => {
     await waitFor(() => expect(be.api.removeProject).toHaveBeenCalledWith(THREE[2].id))
   })
 
-  it('il tema del progetto si cambia dalla barra 2', async () => {
+  it("the project's theme is changed from sidebar 2", async () => {
     const be = await start([])
     fireEvent.change(screen.getByRole('combobox', { name: 'Project theme' }), { target: { value: 'sacredspace' } })
     await waitFor(() => expect(be.api.setProjectTheme).toHaveBeenCalledWith(P, 'sacredspace'))
@@ -379,7 +379,7 @@ describe('progetti', () => {
 })
 
 describe('applyEvent', () => {
-  it('replace sostituisce, finished chiude lo streaming', () => {
+  it('replace replaces, finished ends the streaming', () => {
     let c = conversation('C', P)
     c = applyEvent(c, { type: 'textDelta', messageId: 'A', text: 'bozza', replace: false })
     c = applyEvent(c, { type: 'textDelta', messageId: 'A', text: 'testo completo', replace: true })

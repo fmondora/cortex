@@ -1,7 +1,7 @@
-//! Riassunto LOCALE della storia (porta di `ChatContextSummary`): gli ultimi scambi
-//! utente/assistente, testo troncato, al massimo ~4.000 caratteri, nessun modello. Serve a
-//! «Riparti con un riassunto» e a «Duplica». Qui anche il marcatore «◇» e la pulizia degli
-//! argomenti salvati nella diagnostica (`ChatDiagnostics.redacted`).
+//! LOCAL summary of the history (port of `ChatContextSummary`): the last user/assistant exchanges,
+//! truncated text, at most ~4,000 characters, no model. Used by «Restart with a summary» and by
+//! «Duplicate». Also here: the «◇» marker and the cleaning of the arguments saved in the diagnostics
+//! (`ChatDiagnostics.redacted`).
 
 use super::model::{Message, MessageStatus, Role, TerminalSpan};
 
@@ -22,7 +22,7 @@ fn count(s: &str) -> usize {
     s.chars().count()
 }
 
-/// Spazi e a capo compressi in uno spazio.
+/// Spaces and newlines collapsed into one space.
 pub fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -36,7 +36,7 @@ pub fn truncate(text: &str, len: usize) -> String {
     }
 }
 
-/// Corpo senza una riga finale fatta solo di «◇» (fuori da un blocco di codice aperto).
+/// Body without a final line made only of «◇» (outside an open code block).
 pub fn split_end_marker(text: &str) -> (String, bool) {
     let trimmed = text.trim_end();
     let line_start = trimmed.rfind('\n').map(|i| i + 1).unwrap_or(0);
@@ -113,7 +113,7 @@ fn render(ex: &[Exchange]) -> String {
     format!("{HEADER}\n{INTRO}\n\n{body}\n{FOOTER}")
 }
 
-/// Il riassunto, o `None` se non c'è nessuno scambio.
+/// The summary, or `None` if there is no exchange.
 pub fn build(messages: &[Message]) -> Option<String> {
     let all = exchanges(messages);
     let mut selected: Vec<Exchange> = all[all.len().saturating_sub(MAX_EXCHANGES)..].to_vec();
@@ -150,7 +150,7 @@ pub fn build(messages: &[Message]) -> Option<String> {
     Some(text)
 }
 
-/// Messaggio per Claude: riassunto, riga vuota, prompt.
+/// Message for Claude: summary, empty line, prompt.
 pub fn prompt_after(prompt: &str, messages: &[Message]) -> String {
     match build(messages) {
         Some(s) => format!("{s}\n\n{prompt}"),
@@ -158,7 +158,7 @@ pub fn prompt_after(prompt: &str, messages: &[Message]) -> String {
     }
 }
 
-/// T10a: tratti nel terminale senza testo catturato (nessun messaggio `via: "terminal"` dentro).
+/// T10a: stretches in the terminal without captured text (no `via: "terminal"` message inside).
 pub fn spans_without_text(spans: &[TerminalSpan], messages: &[Message]) -> usize {
     spans
         .iter()
@@ -172,7 +172,7 @@ pub fn spans_without_text(spans: &[TerminalSpan], messages: &[Message]) -> usize
         .count()
 }
 
-/// T10a: la riga del riassunto che segnala i tratti senza testo.
+/// T10a: the summary line that points out the stretches without text.
 pub fn spans_note(count: usize) -> String {
     let what = if count == 1 {
         "one stretch".to_string()
@@ -192,9 +192,9 @@ fn token_like(s: &str) -> bool {
         .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '_' || c == '-' || c == '=')
 }
 
-/// Nasconde ciò che sembra una chiave: `sk-…`, `NOME_KEY=…`, `Bearer …`/`Basic …`, token lunghi.
-/// Versione senza espressioni regolari di `ChatDiagnostics.redactedText` (stessi casi tranne le
-/// coppie JSON `"token": "…"`, che negli argomenti della chat non compaiono).
+/// Hides what looks like a key: `sk-…`, `NAME_KEY=…`, `Bearer …`/`Basic …`, long tokens.
+/// Regex-free version of `ChatDiagnostics.redactedText` (same cases except the JSON pairs
+/// `"token": "…"`, which do not appear in the chat arguments).
 pub fn redacted_text(text: &str) -> String {
     let mut out: Vec<String> = vec![];
     let mut hide_next = false;
@@ -242,7 +242,7 @@ pub fn redacted_text(text: &str) -> String {
     out.join(" ")
 }
 
-/// Argomenti senza segreti: il prompt (dopo `-p`) ripulito e troncato; i flag sono di Cortex.
+/// Arguments without secrets: the prompt (after `-p`) cleaned and truncated; the flags are Cortex's.
 pub fn redacted_arguments(args: &[String]) -> Vec<String> {
     let mut out = vec![];
     let mut prompt_next = false;

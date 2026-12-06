@@ -1,8 +1,8 @@
-//! L'agente di una Sessione (porta di `AgentProcess.swift` e `AgentLog`): percorso assoluto e
-//! argomenti in array (nessuna shell), stdin chiuso, stdout e stderr sulla **stessa** pipe (l'ordine
-//! lo decide il kernel), log in coda con intestazione e piè, gruppo di processi proprio: «Ferma» =
-//! SIGTERM al gruppo e SIGKILL dopo il timeout. Il piè e l'uscita arrivano dopo l'ultimo byte (o
-//! dopo `drain` se un nipote tiene aperta la pipe).
+//! A Session's agent (port of `AgentProcess.swift` and `AgentLog`): absolute path and arguments in
+//! an array (no shell), stdin closed, stdout and stderr on the **same** pipe (the kernel decides the
+//! order), appended log with header and footer, its own process group: «Stop» = SIGTERM to the
+//! group and SIGKILL after the timeout. Footer and exit arrive after the last byte (or after `drain`
+//! if a grandchild keeps the pipe open).
 
 use crate::agents::provider::environment::display_lines;
 use crate::agents::AgentCommand;
@@ -20,7 +20,7 @@ pub const MARKER: &str = "── Cortex · ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Outcome {
-    /// `None` se terminato da un segnale.
+    /// `None` if terminated by a signal.
     pub exit_code: Option<i32>,
     pub signal: Option<i32>,
     pub stopped: bool,
@@ -43,16 +43,16 @@ pub struct AgentProcess {
     pid: i32,
     state: Arc<Mutex<State>>,
     kill_timeout: Duration,
-    /// Il «via» alla consegna: l'uscita non arriva prima che chi ha avviato l'abbia registrato.
+    /// The «go» for delivery: the exit does not arrive before the starter has registered it.
     ready: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
-/// Ogni a capo resta dentro le righe di Cortex.
+/// Every newline stays inside Cortex's lines.
 fn one_line(text: &str) -> String {
     text.replace('\n', &format!("\n{MARKER}  "))
 }
 
-/// «2026-11-28 18:20:01», ora locale.
+/// «2026-11-28 18:20:01», local time.
 pub fn timestamp(d: chrono::DateTime<chrono::Local>) -> String {
     d.format("%Y-%m-%d %H:%M:%S").to_string()
 }
@@ -63,7 +63,7 @@ pub fn header(cmd: &AgentCommand, started: chrono::DateTime<chrono::Local>) -> S
         .map(|l| format!("{MARKER}env {}\n", one_line(&l)))
         .collect();
     format!(
-        // The markers («avvio», «cartella», «fine», «durata») are a log format the Swift app reads.
+        // The markers (`avvio`, `cartella`, `fine`, `durata`) are a log format the Swift app reads.
         "{MARKER}avvio {}\n{MARKER}$ {}\n{env}{MARKER}cartella {}\n",
         timestamp(started),
         one_line(&cmd.display_string()),
@@ -99,7 +99,7 @@ pub fn outcome_text(o: &Outcome) -> String {
     }
 }
 
-/// Ultime righe d'uscita dell'ultima esecuzione (senza le righe di Cortex).
+/// Last output lines of the last execution (without Cortex's lines).
 pub fn last_output_lines(text: &str, count: usize) -> Vec<String> {
     let mut lines: Vec<&str> = text.split('\n').collect();
     if let Some(h) = lines
@@ -128,7 +128,7 @@ pub fn last_output_lines(text: &str, count: usize) -> Vec<String> {
         .collect()
 }
 
-/// La coda del file (ultimi `max` byte).
+/// The file's tail (last `max` bytes).
 pub fn tail(path: &str, max: u64) -> Option<String> {
     use std::io::{Seek, SeekFrom};
     let mut f = File::open(path).ok()?;
@@ -143,14 +143,14 @@ pub fn tail(path: &str, max: u64) -> Option<String> {
 enum Msg {
     Data(Vec<u8>),
     Eof,
-    /// `None`: l'esito non si è potuto leggere (es. figlio raccolto altrove).
+    /// `None`: the outcome could not be read (e.g. child reaped elsewhere).
     Exited(Option<std::process::ExitStatus>),
 }
 
 impl AgentProcess {
-    /// Apre il log (in coda), scrive l'intestazione e avvia. `on_output` riceve i blocchi (testo
-    /// UTF-8 integro, anche le righe di Cortex) in ordine; `on_exit` arriva per ultimo. Uscita e
-    /// blocchi successivi all'intestazione partono solo dopo `release()` (o se il processo cade).
+    /// Opens the log (appending), writes the header and starts. `on_output` receives the blocks (whole
+    /// UTF-8 text, Cortex's lines too) in order; `on_exit` arrives last. Exit and blocks after the
+    /// header are delivered only after `release()` (or if the process dies).
     pub fn start(
         cmd: &AgentCommand,
         log_path: &str,
@@ -221,7 +221,7 @@ impl AgentProcess {
 
         let st_w = Arc::clone(&state);
         std::thread::spawn(move || {
-            // SAFETY: attesa senza raccogliere (WNOWAIT) del nostro figlio, poi «uscito», poi wait.
+            // SAFETY: wait without reaping (WNOWAIT) for our child, then «exited», then wait.
             unsafe {
                 let mut info: libc::siginfo_t = std::mem::zeroed();
                 loop {
@@ -241,14 +241,14 @@ impl AgentProcess {
             if let Ok(mut s) = st_w.lock() {
                 s.exited = true;
             }
-            // Sempre un'uscita, anche senza esito: la Sessione non deve restare «in corso».
+            // Always an exit, even without an outcome: the Session must not stay «in progress».
             let _ = tx.send(Msg::Exited(child.wait().ok()));
         });
 
         let st_p = Arc::clone(&state);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
         std::thread::spawn(move || {
-            // Finché chi ha avviato non ha registrato il processo (`release`), si accumula.
+            // Until the starter has registered the process (`release`), it accumulates.
             let _ = ready_rx.recv();
             let mut utf8 = Utf8Chunker::default();
             let mut eof = false;
@@ -297,7 +297,7 @@ impl AgentProcess {
                     Ok(Msg::Exited(st)) => status = Some((st, Instant::now())),
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => {
-                        // Lettore e attesa finiti senza un'uscita: si chiude comunque, esito ignoto.
+                        // Reader and wait finished without an exit: close anyway, outcome unknown.
                         if status.is_none() {
                             status = Some((None, Instant::now()));
                         }
@@ -315,7 +315,7 @@ impl AgentProcess {
         })
     }
 
-    /// Dà il via alla consegna di uscita e fine (dopo aver registrato il processo).
+    /// Gives the go to delivering output and end (after registering the process).
     pub fn release(&self) {
         if let Ok(mut r) = self.ready.lock() {
             if let Some(tx) = r.take() {
@@ -328,11 +328,11 @@ impl AgentProcess {
         self.pid
     }
 
-    /// «Ferma»: SIGTERM al gruppo; SIGKILL dopo `kill_timeout` se qualcuno è ancora vivo.
+    /// «Stop»: SIGTERM to the group; SIGKILL after `kill_timeout` if anyone is still alive.
     pub fn stop(&self) {
         {
             let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            // Già uscito (anche se non ancora consegnato): nessun segnale, esito vero.
+            // Already exited (even if not yet delivered): no signal, real outcome.
             if s.finished || s.stopped || s.exited {
                 return;
             }
@@ -360,13 +360,13 @@ impl AgentProcess {
         );
     }
 
-    /// All'uscita dall'app, scaduta l'attesa: SIGKILL al gruppo se il figlio non è ancora uscito.
+    /// On app exit, wait expired: SIGKILL to the group if the child has not exited yet.
     pub fn kill_now(&self) {
         let exited = self.state.lock().map(|s| s.exited).unwrap_or(true);
         if !exited {
             process_group::signal(self.pid, libc::SIGKILL);
         } else if process_group::group_alive(self.pid) {
-            // SAFETY: solo il gruppo (i nipoti rimasti), non il pid del figlio già uscito.
+            // SAFETY: only the group (the remaining grandchildren), not the pid of the exited child.
             unsafe {
                 libc::kill(-self.pid, libc::SIGKILL);
             }
@@ -383,7 +383,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ultime_righe_senza_cortex_e_senza_esecuzioni_vecchie() {
+    fn last_lines_without_cortex_and_without_old_runs() {
         let log = format!("{MARKER}avvio 1\nvecchia\n{MARKER}fine\n{MARKER}avvio 2\n{MARKER}$ x\n\nriga 1\nriga 2\n\n{MARKER}fine: exit code 1\n");
         assert_eq!(last_output_lines(&log, 12), vec!["riga 1", "riga 2"]);
         assert_eq!(last_output_lines(&log, 1), vec!["riga 2"]);

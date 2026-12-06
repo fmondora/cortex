@@ -1,20 +1,20 @@
-// T10b §1: il terminale prende i colori del tema (non il carattere). Funzioni pure, testate.
+// T10b §1: the terminal takes the theme's colors (not the font). Pure, tested functions.
 //
-// - Palette ANSI a 16 colori dalla corrispondenza con i colori del tema (*default, modificabile*):
-//   rosso = danger, verde = success, giallo = warning, blu = info, magenta = accent, ciano =
-//   wikilinkForeground (o info schiarito), grigi = ink2/ink3. Nero e bianco: inchiostro e superficie,
-//   il più scuro dei due è il nero (sui temi chiari è ink, come dice la spec; sui temi scuri si
-//   scambiano, altrimenti il «bianco» dei programmi sparirebbe sullo sfondo).
-// - Versioni «bright»: lo stesso colore, più chiaro sui temi scuri e più scuro sui temi chiari.
-// - Ogni colore, tranne quello fra nero e bianco che ha il colore dello sfondo, ha contrasto ≥ 4,5
-//   sullo sfondo del terminale; xterm poi corregge anche i colori RGB scritti dai programmi
+// - 16-color ANSI palette from a mapping onto the theme's colors (*default, editable*): red = danger,
+//   green = success, yellow = warning, blue = info, magenta = accent, cyan = wikilinkForeground (or a
+//   lightened info), grays = ink2/ink3. Black and white: ink and surface, the darker of the two is
+//   black (on light themes it is ink, as the spec says; on dark themes they swap, otherwise programs'
+//   «white» would vanish into the background).
+// - «Bright» versions: the same color, lighter on dark themes and darker on light themes.
+// - Every color, except the one of black/white that has the background color, has contrast ≥ 4.5 on
+//   the terminal background; xterm then also corrects the RGB colors written by programs
 //   (`minimumContrastRatio`).
-// - Un tema personalizzato può dichiarare la chiave `terminal` (i 16 colori): vince.
-// - «Classici»: la palette di xterm, senza correzioni.
+// - A custom theme may declare the `terminal` key (the 16 colors): it wins.
+// - «Classic»: xterm's palette, without corrections.
 //
-// I valori dei temi incorporati sono quelli di `themes/themes.css` (sfondo del terminale `--term-bg`,
-// testo `--fg`, accento, errore `--del-fg`…); giallo, blu e ciano, che il CSS non ha, sono scelti qui
-// sulla stessa tavolozza (`--tok-num`, `--tok-type`, `--bot-*`).
+// The built-in themes' values are those of `themes/themes.css` (terminal background `--term-bg`, text
+// `--fg`, accent, error `--del-fg`…); yellow, blue and cyan, which the CSS does not have, are picked
+// here from the same palette (`--tok-num`, `--tok-type`, `--bot-*`).
 
 import type { ColorToken, DesignTokens } from '../ipc/types'
 import { cssColor } from '../themes/custom'
@@ -22,7 +22,7 @@ import type { Look, Mode } from '../themes/theme'
 
 export type TerminalColors = 'theme' | 'classic'
 
-/** Il contrasto minimo di xterm con i colori del tema (con «Classici» resta 1: xterm puro). */
+/** xterm's minimum contrast with the theme's colors (with «Classic» it stays 1: plain xterm). */
 export const MIN_CONTRAST = 4.5
 
 export const ANSI_KEYS = [
@@ -46,7 +46,7 @@ export const ANSI_KEYS = [
 export type AnsiKey = (typeof ANSI_KEYS)[number]
 export type Ansi16 = Record<AnsiKey, string>
 
-/** La palette predefinita di xterm 6 (`DEFAULT_ANSI_COLORS`, prime 16 voci): «Classici». */
+/** xterm 6's default palette (`DEFAULT_ANSI_COLORS`, first 16 entries): «Classic». */
 export const CLASSIC_ANSI: Ansi16 = {
   black: '#2e3436',
   red: '#cc0000',
@@ -66,11 +66,11 @@ export const CLASSIC_ANSI: Ansi16 = {
   brightWhite: '#eeeeec',
 }
 
-/** I colori del tema che servono al terminale, tutti `#rrggbb`. */
+/** The theme colors the terminal needs, all `#rrggbb`. */
 export type TermBase = {
-  /** Sfondo del terminale (`--term-bg`). */
+  /** Terminal background (`--term-bg`). */
   background: string
-  /** Testo (`--fg`, l'inchiostro). */
+  /** Text (`--fg`, the ink). */
   foreground: string
   /** Superficie (`--bg`). */
   surface: string
@@ -84,7 +84,7 @@ export type TermBase = {
   cyan: string
 }
 
-/** I temi incorporati, chiaro e scuro (valori di themes.css). */
+/** The built-in themes, light and dark (values from themes.css). */
 export const BUILT_IN_BASE: Record<Look, Record<Mode, TermBase>> = {
   cortex: {
     light: { background: '#f1efea', foreground: '#1f1d1a', surface: '#fbfaf8', ink2: '#67625a', ink3: '#8a847a', accent: '#5250cc', danger: '#9b2424', success: '#17603a', warning: '#a3561b', info: '#2a6f97', cyan: '#1d7480' },
@@ -94,8 +94,8 @@ export const BUILT_IN_BASE: Record<Look, Record<Mode, TermBase>> = {
     light: { background: '#f6f6f6', foreground: '#282a36', surface: '#ffffff', ink2: '#6b6f76', ink3: '#8a8f96', accent: '#3065ab', danger: '#bc0d6d', success: '#006b31', warning: '#a56300', info: '#1462ad', cyan: '#0a7fb0' },
     dark: { background: '#0f1117', foreground: '#edeff3', surface: '#14161e', ink2: '#98a1b0', ink3: '#6f7889', accent: '#63bbe8', danger: '#f38ab9', success: '#92d050', warning: '#f8ad3e', info: '#7ec4ee', cyan: '#6ad5c8' },
   },
-  // SacredSpace è solo inchiostro: nero, bianco, grigi e accento restano inchiostro; rosso, verde,
-  // giallo, blu e ciano sono toni spenti, perché un diff o un errore si devono ancora distinguere.
+  // SacredSpace is ink only: black, white, grays and accent stay ink; red, green, yellow, blue and cyan
+  // are muted tones, because a diff or an error must still be told apart.
   sacredspace: {
     light: { background: '#f2f2f2', foreground: '#000000', surface: '#ffffff', ink2: '#6b6b6b', ink3: '#8a8a8a', accent: '#000000', danger: '#8b1e1e', success: '#1e5e2e', warning: '#7a5200', info: '#1e4b8b', cyan: '#1e6670' },
     dark: { background: '#141414', foreground: '#ffffff', surface: '#000000', ink2: '#a8a8a8', ink3: '#7a7a7a', accent: '#ffffff', danger: '#e89a9a', success: '#9ad0a5', warning: '#e0c07a', info: '#9ab8e8', cyan: '#8fd0d0' },
@@ -115,7 +115,7 @@ export function parseHex(c: string): Rgb | null {
 
 const toHex = ([r, g, b]: Rgb) => `#${[r, g, b].map((x) => Math.round(Math.min(255, Math.max(0, x))).toString(16).padStart(2, '0')).join('')}`
 
-/** `a` mescolato a `b`, con quota `share` di `a` (come `color-mix(in srgb, a share, b)`). */
+/** `a` mixed into `b`, with share `share` of `a` (like `color-mix(in srgb, a share, b)`). */
 export function mix(a: string, b: string, share: number): string {
   const x = parseHex(a)
   const y = parseHex(b)
@@ -133,7 +133,7 @@ export function luminance(c: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/** Il rapporto di contrasto WCAG fra due colori. */
+/** The WCAG contrast ratio between two colors. */
 export function contrast(a: string, b: string): number {
   const x = luminance(a)
   const y = luminance(b)
@@ -142,7 +142,7 @@ export function contrast(a: string, b: string): number {
 
 const isDark = (bg: string) => luminance(bg) < 0.18
 
-/** Il colore spinto verso il bianco (sfondo scuro) o il nero (sfondo chiaro) fino al contrasto. */
+/** The color pushed towards white (dark background) or black (light background) until it has contrast. */
 export function ensureContrast(c: string, bg: string, ratio = MIN_CONTRAST): string {
   if (contrast(c, bg) >= ratio) return c
   const target = isDark(bg) ? '#ffffff' : '#000000'
@@ -153,18 +153,18 @@ export function ensureContrast(c: string, bg: string, ratio = MIN_CONTRAST): str
   return target
 }
 
-/** «Bright»: più chiaro sui temi scuri, più scuro sui temi chiari. */
+/** «Bright»: lighter on dark themes, darker on light themes. */
 const brighter = (c: string, dark: boolean) => (dark ? mix('#ffffff', c, 0.3) : mix('#000000', c, 0.22))
 
 /* ---------- Palette ---------- */
 
-/** I 16 colori dalla corrispondenza (più l'eventuale `terminal` di un tema personalizzato). */
+/** The 16 colors from the mapping (plus a custom theme's `terminal`, if any). */
 export function ansiFromBase(base: TermBase, mode: Mode, override: Partial<Ansi16> = {}): Ansi16 {
   const dark = mode === 'dark'
   const bg = base.background
   const ok = (c: string) => ensureContrast(c, bg)
-  // Nero e bianco: inchiostro e superficie, il più scuro è il nero. Quello col colore dello sfondo
-  // (bianco sui temi chiari, nero sugli scuri) resta com'è: è lì per i fondi, non per il testo.
+  // Black and white: ink and surface, the darker is black. The one with the background color (white on
+  // light themes, black on dark ones) stays as it is: it is there for backgrounds, not for text.
   const black = dark ? base.surface : ok(base.foreground)
   const white = dark ? ok(base.foreground) : base.surface
   const colors = { red: base.danger, green: base.success, yellow: base.warning, blue: base.info, magenta: base.accent, cyan: base.cyan }
@@ -185,13 +185,13 @@ export function ansiFromBase(base: TermBase, mode: Mode, override: Partial<Ansi1
   return out
 }
 
-/** Un colore `#rrggbb` da un token (i `system:` fissi di macOS compresi), o null. */
+/** A `#rrggbb` color from a token (macOS fixed `system:` ones included), or null. */
 function hexOf(t: ColorToken | undefined, mode: Mode): string | null {
   const c = cssColor(t, mode)
   return c && parseHex(c) ? c : null
 }
 
-/** La base di un tema personalizzato: i suoi colori, e quelli di Cortex dove non dice niente. */
+/** The base of a custom theme: its colors, and Cortex's where it says nothing. */
 export function customBase(t: DesignTokens, mode: Mode): TermBase {
   const fb = BUILT_IN_BASE.cortex[mode]
   const c = (k: string) => hexOf(t.colors[k], mode)
@@ -199,7 +199,7 @@ export function customBase(t: DesignTokens, mode: Mode): TermBase {
   const ink = c('ink') ?? fb.foreground
   const info = c('info') ?? fb.info
   return {
-    // Come `--term-bg` in custom.ts: 5% d'inchiostro sulla superficie.
+    // Like `--term-bg` in custom.ts: 5% ink over the surface.
     background: c('surface') ? mix(ink, surface, 0.05) : fb.background,
     foreground: ink,
     surface,
@@ -214,7 +214,7 @@ export function customBase(t: DesignTokens, mode: Mode): TermBase {
   }
 }
 
-/** I colori `terminal` di un tema personalizzato nella variante (solo quelli validi). */
+/** A custom theme's `terminal` colors in the variant (only the valid ones). */
 export function customAnsi(t: DesignTokens, mode: Mode): Partial<Ansi16> {
   const out: Partial<Ansi16> = {}
   for (const k of ANSI_KEYS) {
@@ -224,19 +224,19 @@ export function customAnsi(t: DesignTokens, mode: Mode): Partial<Ansi16> {
   return out
 }
 
-/** Un tema risolto (incorporato o personalizzato) come lo vede il terminale. */
+/** A resolved theme (built-in or custom) as the terminal sees it. */
 export type ThemeRef = { look: Look; mode: Mode; tokens?: DesignTokens | null }
 
 export type TerminalLook = {
   base: TermBase
   ansi: Ansi16
   minimumContrastRatio: number
-  /** Le barrette dei segni e i link: accento ed errore del tema, `#rrggbb`. */
+  /** Mark bars and links: the theme's accent and error, `#rrggbb`. */
   accent: string
   danger: string
 }
 
-/** Tutto ciò che il terminale prende dal tema, per «Dal tema» o «Classici». */
+/** Everything the terminal takes from the theme, for «From the theme» or «Classic». */
 export function terminalLook(r: ThemeRef, colors: TerminalColors = 'theme'): TerminalLook {
   const base = r.tokens ? customBase(r.tokens, r.mode) : BUILT_IN_BASE[r.look][r.mode]
   if (colors === 'classic') return { base, ansi: { ...CLASSIC_ANSI }, minimumContrastRatio: 1, accent: base.accent, danger: base.danger }
@@ -244,7 +244,7 @@ export function terminalLook(r: ThemeRef, colors: TerminalColors = 'theme'): Ter
   return { base, ansi, minimumContrastRatio: MIN_CONTRAST, accent: ensureContrast(base.accent, base.background, 3), danger: ansi.red }
 }
 
-/** Il tema di xterm: sfondo, testo, cursore, selezione, scrollbar e i 16 colori. */
+/** xterm's theme: background, text, cursor, selection, scrollbar and the 16 colors. */
 export function xtermThemeOf(l: TerminalLook) {
   const { base } = l
   return {

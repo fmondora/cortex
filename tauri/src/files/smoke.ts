@@ -1,14 +1,14 @@
-// CORTEX_SMOKE=files (T4, solo debug): misura dal vivo, nella finestra di prova nascosta, i criteri
-// della scheda File e li manda a Rust (`smoke_files_report`), che controlla le soglie ed esce.
-// Il progetto lo prepara `scripts/smoke-t4.sh` in /tmp: 2.000 note, `big/200k.md`, `big/2m.md`
-// (la prima riga di ognuna contiene un segno riconoscibile), `watch.md`.
+// CORTEX_SMOKE=files (T4, debug only): measures live, in the hidden test window, the Files tab
+// criteria and sends them to Rust (`smoke_files_report`), which checks the thresholds and exits.
+// The project is prepared by `scripts/smoke-t4.sh` in /tmp: 2,000 notes, `big/200k.md`, `big/2m.md`
+// (the first line of each holds a recognizable marker), `watch.md`.
 //
-// - scanMaxTaskMs: il task più lungo sul thread della UI mentre Rust scansiona e l'albero si
-//   disegna (il ritardo più grande di un timer da 4 ms che si riarma).
-// - firstFrame200kMs / firstFrame2mMs: da `openFile` al segno nel DOM di CodeMirror.
-// - keyMedianMs: 40 tasti nella nota da 2 MB (transazione + layout forzato), la mediana.
-// - saved: l'autosalvataggio arriva sul disco.
-// - watchNoteMs / watchTreeMs: un file scritto da fuori aggiorna la nota aperta e l'albero.
+// - scanMaxTaskMs: the longest task on the UI thread while Rust scans and the tree draws (the largest
+//   delay of a re-arming 4 ms timer).
+// - firstFrame200kMs / firstFrame2mMs: from `openFile` to the marker in CodeMirror's DOM.
+// - keyMedianMs: 40 keys in the 2 MB note (transaction + forced layout), the median.
+// - saved: autosave reaches the disk.
+// - watchNoteMs / watchTreeMs: a file written outside updates the open note and the tree.
 
 import type { IpcClient } from '../ipc/client'
 import type { Project } from '../ipc/types'
@@ -20,7 +20,7 @@ import { fileIndex } from './tree'
 export const SMOKE_MARK_200K = 'CORTEX-SEGNO-200K'
 export const SMOKE_MARK_2M = 'CORTEX-SEGNO-2M'
 
-/** Aspetta che `cond` sia vera: ricontrolla a ogni cambio del DOM o dello store, al massimo `ms`. */
+/** Waits until `cond` is true: rechecks on every DOM or store change, at most `ms`. */
 function until(cond: () => boolean, ms = 10_000): Promise<boolean> {
   if (cond()) return Promise.resolve(true)
   return new Promise((resolve) => {
@@ -38,15 +38,15 @@ function until(cond: () => boolean, ms = 10_000): Promise<boolean> {
     const obs = new MutationObserver(check)
     obs.observe(document.body, { childList: true, subtree: true, characterData: true })
     const off = useFiles.subscribe(check)
-    const iv = setInterval(check, 5) // a finestra nascosta è lento: contano observer e store
+    const iv = setInterval(check, 5) // slow with the window hidden: observer and store matter
     const to = setTimeout(() => finish(false), ms)
   })
 }
 
 const editorText = (path: string) => document.querySelector(`[data-testid="note-editor"][data-path="${CSS.escape(path)}"] .cm-content`)?.textContent ?? ''
 
-/** Cede il thread per un giro del ciclo degli eventi senza timer (a finestra nascosta WebKit
- * allinea i `setTimeout` a ~1 s, anche quelli da 0 ms). */
+/** Yields the thread for one turn of the event loop without timers (with the window hidden WebKit
+ * aligns `setTimeout` to ~1 s, even 0 ms ones). */
 const yieldTask = () =>
   new Promise<void>((resolve) => {
     const ch = new MessageChannel()
@@ -58,9 +58,9 @@ const yieldTask = () =>
   })
 
 /**
- * Battito sul thread della UI: un messaggio su MessageChannel che si rimanda da solo (niente timer,
- * vedi `yieldTask`). Il buco più grande fra due battiti è il task più lungo che l'ha bloccato;
- * `beats` dice che il battito c'era davvero.
+ * Heartbeat on the UI thread: a MessageChannel message that reposts itself (no timers, see
+ * `yieldTask`). The largest gap between two beats is the longest task that blocked it; `beats` says
+ * the heartbeat was really there.
  */
 function heartbeat() {
   const ch = new MessageChannel()
@@ -99,7 +99,7 @@ const median = (xs: number[]) => {
 export async function runFilesSmoke(api: IpcClient, project: Project) {
   const pid = project.id
   const report: Record<string, unknown> = {}
-  // Se qualcosa si incastra, il rapporto parte comunque prima del timeout di Rust (30 s), con la fase.
+  // If something gets stuck, the report still goes out before Rust's timeout (30 s), with the phase.
   let sent = false
   const send = () => {
     if (sent) return
@@ -117,10 +117,10 @@ export async function runFilesSmoke(api: IpcClient, project: Project) {
     files.setApi(api)
     useApp.getState().select({ kind: 'project', id: pid })
     useWork.getState().setPane(pid, 'files')
-    // L'editor in anticipo, come quando si apre la scheda File.
+    // The editor ahead of time, as when the Files tab opens.
     await import('./NoteEditor')
 
-    // 1. Scansione di 2.000 note: il thread della UI resta libero.
+    // 1. Scan of 2,000 notes: the UI thread stays free.
     const beat = heartbeat()
     for (let i = 0; i < 20; i++) await yieldTask()
     beat.reset()
@@ -138,7 +138,7 @@ export async function runFilesSmoke(api: IpcClient, project: Project) {
     report.files = tree?.files ?? 0
 
     report.stage = 'primo fotogramma'
-    // 2. Primo fotogramma: dal comando al testo nel DOM.
+    // 2. First frame: from the command to the text in the DOM.
     const first = async (path: string, mark: string) => {
       const t = performance.now()
       useFiles.getState().openFile(pid, path)
@@ -149,7 +149,7 @@ export async function runFilesSmoke(api: IpcClient, project: Project) {
     report.firstFrame2mMs = await first('big/2m.md', SMOKE_MARK_2M)
 
     report.stage = 'tasti'
-    // 3. Tasti nella nota da 2 MB.
+    // 3. Keys in the 2 MB note.
     const k2 = docKey(pid, 'big/2m.md')
     const view = editorOf(k2)?.view as import('@codemirror/view').EditorView | undefined
     if (!view) throw new Error('editor della nota da 2 MB non trovato')
@@ -170,15 +170,15 @@ export async function runFilesSmoke(api: IpcClient, project: Project) {
     report.keyMaxMs = round(Math.max(...times))
 
     report.stage = 'salvataggio'
-    // 4. L'autosalvataggio arriva sul disco (entro qualche secondo).
+    // 4. Autosave reaches the disk (within a few seconds).
     const deadline = Date.now() + 8000
     let saved = false
-    // Ogni domanda a Rust è già un giro: niente timer (vedi `yieldTask`).
+    // Every question to Rust is already a turn of the loop: no timers (see `yieldTask`).
     while (!saved && Date.now() < deadline) saved = await api.smokeFilesContains(pid, 'big/2m.md', keys)
     report.saved = saved
 
     report.stage = 'osservatore'
-    // 5. Osservatore: la nota aperta (non sporca) si aggiorna da sola.
+    // 5. Watcher: the open (clean) note updates by itself.
     useFiles.getState().openFile(pid, 'watch.md')
     await until(() => editorText('watch.md').includes('Da guardare'))
     const stamp = `modificata-da-fuori-${Date.now()}`
@@ -186,7 +186,7 @@ export async function runFilesSmoke(api: IpcClient, project: Project) {
     await api.smokeFilesWrite(pid, 'watch.md', `# Da guardare\n\n${stamp}\n`)
     report.watchNoteMs = (await until(() => editorText('watch.md').includes(stamp), 3000)) ? round(performance.now() - t) : -1
 
-    // …e un file nuovo compare nell'albero.
+    // …and a new file shows up in the tree.
     const fresh = `nuova-da-fuori-${Date.now()}.md`
     t = performance.now()
     await api.smokeFilesWrite(pid, fresh, '# Nuova\n')

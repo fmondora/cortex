@@ -1,22 +1,22 @@
-//! Scansione del sistema agentico di una cartella (sola lettura, nessuna rete, fuori dal thread
-//! della UI). Tutto passa da [`Confined`]: niente fuori dalla cartella, link compresi.
+//! Scan of a folder's agentic system (read-only, no network, off the UI thread). Everything goes
+//! through [`Confined`]: nothing outside the folder, links included.
 //!
-//! Formati letti (lettori tolleranti: ciò che non si capisce diventa un avviso, mai un errore):
-//! - Istruzioni: `CLAUDE.md` / `CLAUDE.local.md` (anche annidati e in `.claude/`), `AGENTS.md`,
-//!   `QWEN.md`, `GEMINI.md`, `.cursor/rules/**` (`.mdc`/`.md`), `.cursorrules`. Nei bot anche
-//!   `SOUL.md`, `MEMORY.md` e `istruzioni/**`.
-//! - Agenti: `.claude/agents/**/*.md` e `.qwen/agents/**/*.md` (stesso formato, documentato);
-//!   `.codex/agents/` e `.gemini/agents/` letti allo stesso modo ma **da verificare**.
-//! - Comandi: `.claude/commands/**/*.md`, `.cursor/commands/**/*.md`, `.qwen/commands/**/*.toml`,
-//!   `.gemini/commands/**/*.toml`. Skill: `.claude/skills/**/SKILL.md`.
-//! - Hook: `.claude/settings.json` e `.claude/settings.local.json` → `hooks`.
-//! - Server MCP: `.mcp.json`, `.cursor/mcp.json`, `.qwen/settings.json`, `.gemini/settings.json`
-//!   (`mcpServers`), `.codex/config.toml` (`[mcp_servers.x]`). Stato sempre «non provato».
-//! - Plugin e marketplace: vedi [`super::plugins`]. Pipeline: `.cortex/pipelines/*/pipeline.json`.
+//! Formats read (tolerant readers: what is not understood becomes a warning, never an error):
+//! - Instructions: `CLAUDE.md` / `CLAUDE.local.md` (also nested and in `.claude/`), `AGENTS.md`,
+//!   `QWEN.md`, `GEMINI.md`, `.cursor/rules/**` (`.mdc`/`.md`), `.cursorrules`. In bots also
+//!   `SOUL.md`, `MEMORY.md` and `istruzioni/**`.
+//! - Agents: `.claude/agents/**/*.md` and `.qwen/agents/**/*.md` (same format, documented);
+//!   `.codex/agents/` and `.gemini/agents/` read the same way but **to be verified**.
+//! - Commands: `.claude/commands/**/*.md`, `.cursor/commands/**/*.md`, `.qwen/commands/**/*.toml`,
+//!   `.gemini/commands/**/*.toml`. Skills: `.claude/skills/**/SKILL.md`.
+//! - Hooks: `.claude/settings.json` and `.claude/settings.local.json` → `hooks`.
+//! - MCP servers: `.mcp.json`, `.cursor/mcp.json`, `.qwen/settings.json`, `.gemini/settings.json`
+//!   (`mcpServers`), `.codex/config.toml` (`[mcp_servers.x]`). Status always «not probed».
+//! - Plugins and marketplaces: see [`super::plugins`]. Pipelines: `.cortex/pipelines/*/pipeline.json`.
 //!
-//! Fuori dalla cartella si legge **solo** la cache dei plugin di Claude Code
-//! (`ScanOptions::plugins_dir`, di solito `$HOME/.claude/plugins`), e solo per i plugin abilitati
-//! nel progetto (T9). Mai `~/.claude/projects` né altri file dell'utente.
+//! Outside the folder **only** Claude Code's plugin cache is read (`ScanOptions::plugins_dir`,
+//! usually `$HOME/.claude/plugins`), and only for the plugins enabled in the project (T9). Never
+//! `~/.claude/projects` nor other user files.
 
 use super::confined::{join, Places};
 use super::frontmatter::{self, Frontmatter};
@@ -30,15 +30,15 @@ use std::time::Instant;
 
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
-    /// Profondità massima per cercare le istruzioni annidate.
+    /// Maximum depth when looking for nested instructions.
     pub max_depth: usize,
-    /// Voci di cartella visitate al massimo (poi `truncated`).
+    /// Maximum folder entries visited (then `truncated`).
     pub max_entries: usize,
-    /// Byte letti al massimo per file.
+    /// Maximum bytes read per file.
     pub max_file: usize,
     pub bot: bool,
-    /// La cache dei plugin di Claude Code (`$HOME/.claude/plugins`). `None` = non si legge (default:
-    /// i test non toccano mai la vera; l'app la imposta con [`app_plugins_dir`]).
+    /// Claude Code's plugin cache (`$HOME/.claude/plugins`). `None` = not read (default: the tests
+    /// never touch the real one; the app sets it with [`app_plugins_dir`]).
     pub plugins_dir: Option<PathBuf>,
 }
 
@@ -55,7 +55,7 @@ impl Default for ScanOptions {
 }
 
 impl ScanOptions {
-    /// Le opzioni dell'app: con la cache dei plugin di [`app_plugins_dir`].
+    /// The app's options: with the plugin cache of [`app_plugins_dir`].
     pub fn for_app(bot: bool) -> Self {
         ScanOptions {
             bot,
@@ -65,9 +65,9 @@ impl ScanOptions {
     }
 }
 
-/// La cache dei plugin di Claude Code che l'app legge: `CORTEX_CLAUDE_PLUGINS_DIR` se impostata,
-/// altrimenti `$HOME/.claude/plugins`. In una prova `CORTEX_SMOKE` la cache si legge solo se sta in
-/// `/tmp` (HOME finto): una prova non tocca mai i plugin veri.
+/// The Claude Code plugin cache the app reads: `CORTEX_CLAUDE_PLUGINS_DIR` if set, otherwise
+/// `$HOME/.claude/plugins`. In a `CORTEX_SMOKE` run the cache is read only if it is in `/tmp` (fake
+/// HOME): a test run never touches the real plugins.
 pub fn app_plugins_dir() -> Option<PathBuf> {
     plugins_dir_from(
         std::env::var_os("CORTEX_CLAUDE_PLUGINS_DIR"),
@@ -76,9 +76,9 @@ pub fn app_plugins_dir() -> Option<PathBuf> {
     )
 }
 
-/// La regola di [`app_plugins_dir`], senza leggere l'ambiente (per i test). La variabile deve
-/// indicare una cartella che si chiama `plugins` (mai `~/.claude` intera né la HOME: niente
-/// `projects` dentro), senza `..`.
+/// The rule of [`app_plugins_dir`], without reading the environment (for the tests). The variable
+/// must point to a folder named `plugins` (never the whole `~/.claude` nor HOME: no `projects`
+/// inside), without `..`.
 pub fn plugins_dir_from(
     var: Option<std::ffi::OsString>,
     home: Option<std::ffi::OsString>,
@@ -97,7 +97,7 @@ pub fn plugins_dir_from(
     (ok_name && (!smoke || in_tmp)).then_some(dir)
 }
 
-/// Le istruzioni riconosciute per nome, a qualunque profondità.
+/// The instructions recognized by name, at any depth.
 const INSTRUCTION_FILES: &[(&str, &[Platform])] = &[
     ("CLAUDE.md", &[Platform::Claude]),
     ("CLAUDE.local.md", &[Platform::Claude]),
@@ -106,7 +106,7 @@ const INSTRUCTION_FILES: &[(&str, &[Platform])] = &[
     ("GEMINI.md", &[Platform::Gemini]),
 ];
 
-/// (cartella, piattaforma, formato da verificare)
+/// (folder, platform, format to be verified)
 const AGENT_DIRS: &[(&str, Platform, bool)] = &[
     (".claude/agents", Platform::Claude, false),
     (".qwen/agents", Platform::Qwen, false),
@@ -114,7 +114,7 @@ const AGENT_DIRS: &[(&str, Platform, bool)] = &[
     (".gemini/agents", Platform::Gemini, true),
 ];
 
-/// (cartella, piattaforma, estensione)
+/// (folder, platform, extension)
 const COMMAND_DIRS: &[(&str, Platform, &str)] = &[
     (".claude/commands", Platform::Claude, "md"),
     (".cursor/commands", Platform::Cursor, "md"),
@@ -131,7 +131,7 @@ const MCP_FILES: &[(&str, Platform)] = &[
     (".gemini/settings.json", Platform::Gemini),
 ];
 
-/// Il raccoglitore di una scansione.
+/// A scan's collector.
 pub(crate) struct Ctx<'a> {
     pub c: &'a Places,
     pub opts: &'a ScanOptions,
@@ -184,7 +184,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// File con estensione `ext` sotto `dir` (relativi alla root), fino a `depth` livelli.
+    /// Files with extension `ext` under `dir` (relative to the root), down to `depth` levels.
     pub fn files_under(&mut self, dir: &str, ext: &str, depth: usize) -> Vec<String> {
         let mut out = vec![];
         let mut stack = vec![(dir.to_string(), 0usize)];
@@ -231,7 +231,7 @@ pub fn scan(root: &Path, place_id: &str, opts: &ScanOptions) -> CortexResult<Age
     Ok(scan_with(&c, place_id, opts))
 }
 
-/// La scansione su un progetto già confinato (e, se c'è, la cache dei plugin in `c.plugins`).
+/// The scan of an already confined project (and, if present, the plugin cache in `c.plugins`).
 pub fn scan_with(c: &Places, place_id: &str, opts: &ScanOptions) -> AgenticMap {
     let t0 = Instant::now();
     let mut ctx = Ctx::new(c, opts);
@@ -272,8 +272,8 @@ pub fn scan_with(c: &Places, place_id: &str, opts: &ScanOptions) -> AgenticMap {
         mcp.extend(codex_mcp(&text, ".codex/config.toml"));
     }
 
-    // Plugin: quelli abilitati nel progetto, con il contenuto se i file sono su questo Mac (nel
-    // repo o nella cache dei plugin di Claude Code).
+    // Plugins: those enabled in the project, with their content if the files are on this Mac (in the
+    // repo or in Claude Code's plugin cache).
     let settings = plugins::read_settings(&mut ctx);
     let market = plugins::read_marketplace(&mut ctx);
     let plugin_refs = plugins::plugin_refs(&mut ctx, &settings, market.as_ref());
@@ -288,8 +288,8 @@ pub fn scan_with(c: &Places, place_id: &str, opts: &ScanOptions) -> AgenticMap {
         }
     }
 
-    // Due agenti con lo stesso nome: nei giri e nell'inventario vale il primo (il repo prima dei
-    // plugin), come in `pipeline::run::agent_definitions`. Si dice sull'altro.
+    // Two agents with the same name: in runs and in the inventory the first one wins (repo before
+    // plugins), as in `pipeline::run::agent_definitions`. The other one says so.
     let mut seen: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
     let mut shadowed = vec![];
     for a in &agents {
@@ -344,7 +344,7 @@ pub fn scan_with(c: &Places, place_id: &str, opts: &ScanOptions) -> AgenticMap {
     }
 }
 
-/* ---------- Istruzioni ---------- */
+/* ---------- Instructions ---------- */
 
 fn instruction(ctx: &mut Ctx, rel: &str, platforms: &[Platform], nested: bool) -> Instruction {
     let text = ctx.read(rel).unwrap_or_default();
@@ -361,7 +361,7 @@ fn instruction(ctx: &mut Ctx, rel: &str, platforms: &[Platform], nested: bool) -
 
 fn instructions(ctx: &mut Ctx) -> Vec<Instruction> {
     let mut out = vec![];
-    // Le istruzioni per nome, a ogni profondità (cartelle nascoste e pesanti escluse).
+    // Instructions by name, at any depth (hidden and heavy folders excluded).
     let mut stack = vec![(String::new(), 0usize)];
     let mut found: Vec<(String, usize)> = vec![];
     'walk: while let Some((dir, depth)) = stack.pop() {
@@ -376,7 +376,7 @@ fn instructions(ctx: &mut Ctx) -> Vec<Instruction> {
                 if e.name.starts_with('.') || EXCLUDED.contains(&e.name.as_str()) {
                     continue;
                 }
-                // Le cartelle dei bot non sono cartelle di progetto: niente istruzioni annidate lì.
+                // Bot folders are not project folders: no nested instructions there.
                 if ctx.opts.bot && depth == 0 && matches!(e.name.as_str(), "chats" | "registro") {
                     continue;
                 }
@@ -427,9 +427,9 @@ fn instructions(ctx: &mut Ctx) -> Vec<Instruction> {
     out
 }
 
-/* ---------- Agenti, comandi, skill ---------- */
+/* ---------- Agents, commands, skills ---------- */
 
-/// Avvisi del frontmatter di un agente (anche nella mappa).
+/// Warnings of an agent's frontmatter (also in the map).
 fn agent_warnings(fm: &Frontmatter) -> Vec<String> {
     let mut w = fm.warnings.clone();
     if !fm.present {
@@ -447,7 +447,7 @@ fn agent_warnings(fm: &Frontmatter) -> Vec<String> {
     w
 }
 
-/// Un agente dal suo testo (già letto).
+/// An agent from its text (already read).
 pub fn agent_from_text(
     rel: &str,
     text: &str,
@@ -474,7 +474,7 @@ pub fn agent_from_text(
             .or_else(|| fm.text("approval_policy")),
         memory: fm.text("memory"),
         plugin: plugin.map(str::to_string),
-        // Dal repo o dalla cache dei plugin di Claude Code: in tutti e due i casi gira qui.
+        // From the repo or from Claude Code's plugin cache: in both cases it runs here.
         origin: if rel.starts_with(super::confined::PLUGINS_PREFIX) {
             Origin::Marketplace
         } else {
@@ -501,7 +501,7 @@ pub(crate) fn agent(
     Some(a)
 }
 
-/// `description = "…"` (o `'…'`) in un TOML, senza crate: basta la riga.
+/// `description = "…"` (or `'…'`) in a TOML, no crate: the line is enough.
 fn toml_string(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|l| {
         let (k, v) = l.split_once('=')?;
@@ -564,7 +564,7 @@ pub(crate) fn skill(ctx: &mut Ctx, rel: &str, plugin: Option<&str>) -> SkillDef 
     }
 }
 
-/* ---------- Hook e server MCP ---------- */
+/* ---------- Hooks and MCP servers ---------- */
 
 pub fn hooks_of(v: &serde_json::Value, path: &str, plugin: Option<&str>) -> Vec<HookDef> {
     let mut out = vec![];
@@ -622,7 +622,7 @@ fn secretish(s: &str) -> bool {
     SECRET_WORDS.iter().any(|w| l.contains(w))
 }
 
-/// Un valore che sembra una chiave (lungo, senza spazi, misto di lettere e cifre) o un prefisso noto.
+/// A value that looks like a key (long, no spaces, mixed letters and digits) or a known prefix.
 fn looks_like_secret(s: &str) -> bool {
     let known = [
         "sk-",
@@ -652,7 +652,7 @@ fn mask_url(s: &str) -> String {
     }
 }
 
-/// Maschera argomenti e assegnazioni che sembrano segreti.
+/// Masks arguments and assignments that look like secrets.
 pub fn mask_args(parts: &[String]) -> Vec<String> {
     let mut out = vec![];
     let mut hide_next = false;
@@ -751,8 +751,8 @@ pub fn mcp_of(
         .collect()
 }
 
-/// `[mcp_servers.nome]` con `command`, `args`, `url` (Codex). Lettura per righe, niente crate.
-/// (nome, comando, argomenti, url, chiavi d'ambiente) di una sezione `[mcp_servers.x]`.
+/// `[mcp_servers.name]` with `command`, `args`, `url` (Codex). Read by lines, no crate.
+/// (name, command, arguments, url, env keys) of an `[mcp_servers.x]` section.
 type CodexServer = (String, String, Vec<String>, Option<String>, Vec<String>);
 
 fn codex_mcp(text: &str, path: &str) -> Vec<McpServer> {
@@ -894,9 +894,9 @@ fn pipelines(ctx: &mut Ctx) -> Vec<PipelineRef> {
     out
 }
 
-/* ---------- Percorsi che contano (per l'osservatore) ---------- */
+/* ---------- Paths that matter (for the watcher) ---------- */
 
-/// Un percorso relativo che cambia la mappa? (Usato dall'osservatore di T4 per `agentic-changed`.)
+/// Does a relative path change the map? (Used by the T4 watcher for `agentic-changed`.)
 pub fn is_agentic_path(rel: &str) -> bool {
     let first = rel.split('/').next().unwrap_or("");
     let name = rel.rsplit('/').next().unwrap_or("");

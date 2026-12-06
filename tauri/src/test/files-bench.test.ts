@@ -1,7 +1,7 @@
-// Bench di T4 (criteri 1 e 2), a parte come quello dello streaming: stato iniziale di CodeMirror e
-// montaggio dell'editor per una nota da 200 KB e da 2 MB (< 100 ms), poi la mediana per tasto
-// nella nota da 2 MB (< 16 ms). In jsdom non c'è layout: la misura vera, nel WebView, è lo smoke
-// di T4 (`CORTEX_SMOKE=files`, scripts/smoke-t4.sh).
+// T4 bench (criteria 1 and 2), separate like the streaming one: CodeMirror's initial state and the
+// editor mount for a 200 KB and a 2 MB note (< 100 ms), then the median per key in the 2 MB note
+// (< 16 ms). jsdom has no layout: the real measurement, in the WebView, is the T4 smoke
+// (`CORTEX_SMOKE=files`, scripts/smoke-t4.sh).
 import { Compartment } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
@@ -34,7 +34,7 @@ function firstFrame(text: string) {
 
 describe('bench CodeMirror (T4)', () => {
   for (const [label, size] of [['200 KB', 200 * 1024], ['2 MB', 2 * 1024 * 1024]] as const) {
-    it(`primo fotogramma ${label}: stato e montaggio < 100 ms`, () => {
+    it(`first frame ${label}: state and mount < 100 ms`, () => {
       const text = bigNote(size)
       firstFrame(bigNote(4096)).view.destroy() // riscaldamento (JIT)
       const runs = [0, 1, 2].map(() => {
@@ -51,7 +51,7 @@ describe('bench CodeMirror (T4)', () => {
     })
   }
 
-  it('tasti nella nota da 2 MB: mediana < 16 ms', () => {
+  it('keys in the 2 MB note: median < 16 ms', () => {
     const { view, host } = firstFrame(bigNote(2 * 1024 * 1024))
     const times: number[] = []
     for (let i = 0; i < 60; i++) {

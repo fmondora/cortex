@@ -1,5 +1,5 @@
-//! Modello dei terminali, identico su disco a `TerminalSession.swift` e `TerminalStore.StoredFile`:
-//! `terminals/<projectID>.json` (senza scrollback) e `terminal-settings.json`.
+//! The terminals model, identical on disk to `TerminalSession.swift` and `TerminalStore.StoredFile`:
+//! `terminals/<projectID>.json` (without scrollback) and `terminal-settings.json`.
 
 use crate::chat::model::{iso_secs, uuid_str, ChatWorkspace, Date};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -53,27 +53,27 @@ impl TerminalProgram {
         }
     }
 
-    /// Un agente (non la Shell): prende il lock di scrittura e genera Attenzioni.
+    /// An agent (not the Shell): takes the write lock and generates Attentions.
     pub fn is_agent(self) -> bool {
         self != TerminalProgram::Shell
     }
 }
 
-/// T10a: perché un terminale agente non ha più il processo (`stopReason`, chiave nuova).
+/// T10a: why an agent terminal no longer has its process (`stopReason`, new key).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StopReason {
-    /// In pausa: aspettava te da troppo tempo e non era a schermo.
+    /// Paused: it had been waiting for you too long and was not on screen.
     Idle,
-    /// In pausa: serviva posto sotto il tetto dei terminali agente vivi.
+    /// Paused: room was needed under the cap of live agent terminals.
     Limit,
-    /// Fermato da te (Torna alla chat, Ferma).
+    /// Stopped by you (Back to chat, Stop).
     User,
-    /// L'agente è uscito da solo (`/exit`, crash).
+    /// The agent exited on its own (`/exit`, crash).
     Exited,
-    /// T11: era vivo quando Cortex si è chiuso. Torna «in pausa · riavvio», con Riapri; nessun
-    /// processo riparte da solo (solo con «Riapri i terminali che erano vivi», all'apertura del
-    /// progetto e sotto il tetto). Vale anche per le shell.
+    /// T11: it was live when Cortex closed. It comes back «paused · restart», with Reopen; no
+    /// process restarts on its own (only with «Reopen the terminals that were live», when the
+    /// project opens and under the cap). Shells too.
     Restart,
 }
 
@@ -83,7 +83,7 @@ impl StopReason {
     }
 }
 
-/// Come avviare Claude: nuova sessione con l'id di Cortex, ripresa per id o «l'ultima».
+/// How to start Claude: new session with Cortex's id, resume by id or «the latest».
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaudeLaunch {
     New(String),
@@ -103,16 +103,16 @@ pub struct TerminalRecord {
     /// Claude Code: id generato da Cortex (`--session-id`), minuscolo come in Swift.
     #[serde(rename = "claudeSessionID", skip_serializing_if = "Option::is_none")]
     pub claude_session_id: Option<String>,
-    /// L'utente ha inviato almeno una riga a Claude: «Riapri» usa `--resume`.
+    /// The user sent at least one line to Claude: «Reopen» uses `--resume`.
     pub claude_session_used: bool,
     #[serde(with = "iso_secs")]
     pub created_at: Date,
     #[serde(with = "iso_secs")]
     pub last_activity: Date,
-    /// T10a: la chat legata (stessa sessione di Claude). Chiave nuova, Swift la ignora.
+    /// T10a: the linked chat (same Claude session). New key, Swift ignores it.
     #[serde(rename = "chatID", skip_serializing_if = "Option::is_none")]
     pub chat_id: Option<String>,
-    /// T10a: perché il processo non c'è più (pausa, tu, uscita). Chiave nuova.
+    /// T10a: why the process is gone (pause, you, exit). New key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<StopReason>,
 }
@@ -154,7 +154,7 @@ impl<'de> Deserialize<'de> for TerminalRecord {
             claude_session_used: r.claude_session_used.unwrap_or(false),
             created_at: r.created_at,
             last_activity: r.last_activity.unwrap_or(r.created_at),
-            // Tolleranti: un valore illeggibile vale «assente», il record si legge lo stesso.
+            // Lenient: an unreadable value counts as «absent», the record is read anyway.
             chat_id: r
                 .chat_id
                 .and_then(|v| v.as_str().map(String::from))
@@ -174,7 +174,7 @@ impl TerminalRecord {
         }
     }
 
-    /// «Shell», poi «Shell 2», «Shell 3»…
+    /// «Shell», then «Shell 2», «Shell 3»…
     pub fn default_title(program: TerminalProgram, existing: &[TerminalRecord]) -> String {
         let n = existing.iter().filter(|r| r.program == program).count();
         if n == 0 {
@@ -193,7 +193,7 @@ pub struct TerminalsFile {
     pub terminals: Vec<TerminalRecord>,
 }
 
-/// Impostazioni del terminale (Impostazioni › Terminale), in `terminal-settings.json`.
+/// Terminal settings (Settings › Terminal), in `terminal-settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalSettings {
@@ -202,35 +202,35 @@ pub struct TerminalSettings {
     pub font_size: f64,
     pub scrollback: i64,
     pub option_as_meta: bool,
-    /// Vuoto = `$SHELL` (ripiego /bin/zsh).
+    /// Empty = `$SHELL` (fallback /bin/zsh).
     pub shell_path: String,
     pub default_program: TerminalProgram,
-    /// T10a: minuti di attesa dopo cui un terminale agente non a schermo va in pausa (0 = mai).
-    /// Chiave solo di Tauri: se l'app Swift riscrive il file la perde e torna il predefinito.
-    /// Scritta solo se diversa dal predefinito (il file di Swift resta identico).
+    /// T10a: minutes of waiting after which an agent terminal not on screen is paused (0 = never).
+    /// Tauri-only key: if the Swift app rewrites the file it loses it and the default comes back.
+    /// Written only if different from the default (Swift's file stays identical).
     #[serde(skip_serializing_if = "is_default_idle")]
     pub agent_idle_minutes: u32,
-    /// T10a: tetto dei terminali agente vivi in tutta l'app. Chiave solo di Tauri, scritta solo se
-    /// diversa dal predefinito.
+    /// T10a: cap of live agent terminals in the whole app. Tauri-only key, written only if
+    /// different from the default.
     #[serde(skip_serializing_if = "is_default_max")]
     pub max_live_agents: u32,
-    /// T10b: colori del terminale, «dal tema» (predefinito) o «classici» (xterm). Chiave solo di
-    /// Tauri, scritta solo se diversa dal predefinito.
+    /// T10b: terminal colours, «from the theme» (default) or «classic» (xterm). Tauri-only key,
+    /// written only if different from the default.
     #[serde(skip_serializing_if = "TerminalColors::is_default")]
     pub colors: TerminalColors,
-    /// T10b: i terminali Claude ricevono `"theme": "light-ansi" | "dark-ansi"` (acceso per default).
+    /// T10b: Claude terminals receive `"theme": "light-ansi" | "dark-ansi"` (on by default).
     #[serde(skip_serializing_if = "is_true")]
     pub claude_theme_colors: bool,
-    /// T10b: integrazione della shell (OSC 133) e segni sulle righe tue (acceso per default).
+    /// T10b: shell integration (OSC 133) and marks on your lines (on by default).
     #[serde(skip_serializing_if = "is_true")]
     pub shell_marks: bool,
-    /// T11: all'apertura di un progetto riparte chi era vivo alla chiusura di Cortex (spento per
-    /// default). Chiave solo di Tauri, scritta solo se accesa.
+    /// T11: when a project opens, whatever was live when Cortex closed restarts (off by default).
+    /// Tauri-only key, written only if on.
     #[serde(skip_serializing_if = "is_false")]
     pub reopen_live_terminals: bool,
 }
 
-/// T10b: da dove vengono i 16 colori ANSI del terminale.
+/// T10b: where the terminal's 16 ANSI colours come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TerminalColors {
@@ -261,7 +261,7 @@ fn is_default_max(v: &u32) -> bool {
     *v == DEFAULT_MAX_LIVE_AGENTS
 }
 
-/// `Double` come lo scrive `JSONEncoder`: `13`, non `13.0`.
+/// `Double` as `JSONEncoder` writes it: `13`, not `13.0`.
 fn swift_double<S: Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         s.serialize_i64(*v as i64)
@@ -274,10 +274,10 @@ pub const SYSTEM_FONT: &str = "SF Mono";
 pub const DEFAULT_FONT_SIZE: f64 = 13.0;
 pub const FONT_SIZE_RANGE: (f64, f64) = (8.0, 36.0);
 pub const SCROLLBACK_RANGE: (i64, i64) = (1_000, 100_000);
-/// T10a: pausa per inattività, *default, modificabile*: 30 minuti, da 5 a 240 (0 = mai).
+/// T10a: pause for inactivity, *default, editable*: 30 minutes, from 5 to 240 (0 = never).
 pub const DEFAULT_AGENT_IDLE_MINUTES: u32 = 30;
 pub const AGENT_IDLE_RANGE: (u32, u32) = (5, 240);
-/// T10a: tetto dei terminali agente vivi, *default, modificabile*: 6, da 1 a 20.
+/// T10a: cap of live agent terminals, *default, editable*: 6, from 1 to 20.
 pub const DEFAULT_MAX_LIVE_AGENTS: u32 = 6;
 pub const MAX_LIVE_AGENTS_RANGE: (u32, u32) = (1, 20);
 
@@ -300,7 +300,7 @@ impl Default for TerminalSettings {
     }
 }
 
-/// Chiavi mancanti, di tipo sbagliato o fuori scala = predefiniti (come `init(from:)` Swift).
+/// Missing keys, of the wrong type or out of range = defaults (like Swift's `init(from:)`).
 impl<'de> Deserialize<'de> for TerminalSettings {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v = Value::deserialize(d)?;
@@ -416,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn avvio_di_claude_dal_record() {
+    fn claude_start_from_the_record() {
         let mut r: TerminalRecord = serde_json::from_str(
             r#"{"id":"3F2504E0-4F89-11D3-9A0C-0305E82C3301","projectID":"3F2504E0-4F89-11D3-9A0C-0305E82C3302","title":"C","program":"claude","claudeSessionID":"id-1","createdAt":"2026-11-30T10:00:00Z"}"#,
         )
@@ -429,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn impostazioni_con_default_e_in_scala() {
+    fn settings_with_defaults_and_in_range() {
         let s: TerminalSettings = serde_json::from_str(
             r#"{"fontSize": 200, "scrollback": 5, "defaultProgram": "sconosciuto"}"#,
         )

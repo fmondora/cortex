@@ -1,6 +1,6 @@
-//! JSON come lo scrive l'app Swift (`JSONEncoder` con `.prettyPrinted` + `.sortedKeys`):
-//! chiavi in ordine, rientro di due spazi, `" : "` fra chiave e valore, `/` scritto `\/`.
-//! Scritture atomiche (file temporaneo + rename) e backup dei file illeggibili.
+//! JSON as the Swift app writes it (`JSONEncoder` with `.prettyPrinted` + `.sortedKeys`): keys in
+//! order, two-space indent, `" : "` between key and value, `/` written as `\/`.
+//! Atomic writes (temporary file + rename) and backups of unreadable files.
 
 use crate::error::{CortexError, CortexResult};
 use serde::Serialize;
@@ -10,13 +10,12 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Formatter che imita l'output di `JSONEncoder` in modalità pretty (verificato byte per byte con
-/// Swift 6.4, fixture in `tests/fixtures/swift/`): rientro di due spazi, `" : "`, nessun a capo
-/// finale, array e oggetti vuoti come `[`, riga vuota, `]` rientrato, `/` scritto `\/` salvo
-/// `.withoutEscapingSlashes`.
+/// Formatter imitating `JSONEncoder`'s pretty output (checked byte by byte with Swift 6.4, fixtures in
+/// `tests/fixtures/swift/`): two-space indent, `" : "`, no final newline, empty arrays and objects as
+/// `[`, empty line, indented `]`, `/` written as `\/` unless `.withoutEscapingSlashes`.
 struct SwiftFormatter {
     indent: usize,
-    /// Per ogni contenitore aperto: ha già un elemento?
+    /// For each open container: does it already have an element?
     has_value: Vec<bool>,
     escape_slashes: bool,
 }
@@ -47,7 +46,7 @@ impl SwiftFormatter {
     fn close<W: ?Sized + Write>(&mut self, w: &mut W, c: &[u8]) -> io::Result<()> {
         self.indent -= 1;
         if !self.has_value.pop().unwrap_or(false) {
-            // Vuoto: Swift lascia una riga vuota.
+            // Empty: Swift leaves an empty line.
             w.write_all(b"\n")?;
         }
         self.newline_indent(w)?;
@@ -101,7 +100,7 @@ impl Formatter for SwiftFormatter {
         if !self.escape_slashes {
             return w.write_all(fragment.as_bytes());
         }
-        // Swift, senza `.withoutEscapingSlashes`, scrive la barra come `\/`.
+        // Swift, without `.withoutEscapingSlashes`, writes the slash as `\/`.
         for (i, part) in fragment.split('/').enumerate() {
             if i > 0 {
                 w.write_all(b"\\/")?;
@@ -112,13 +111,13 @@ impl Formatter for SwiftFormatter {
     }
 }
 
-/// Serializza come Swift con `.sortedKeys` + `.prettyPrinted` (barre scritte `\/`): passa da
-/// `serde_json::Value`, le cui mappe sono ordinate per byte come `.sortedKeys`.
+/// Serializes like Swift with `.sortedKeys` + `.prettyPrinted` (slashes written `\/`): goes through
+/// `serde_json::Value`, whose maps are sorted by bytes like `.sortedKeys`.
 pub fn to_swift_json<T: Serialize>(value: &T) -> CortexResult<Vec<u8>> {
     to_swift_json_with(value, true)
 }
 
-/// Come `to_swift_json`, con `.withoutEscapingSlashes` (chat, indice, `chat-permissions.json`).
+/// Like `to_swift_json`, with `.withoutEscapingSlashes` (chat, index, `chat-permissions.json`).
 pub fn to_swift_json_unescaped<T: Serialize>(value: &T) -> CortexResult<Vec<u8>> {
     to_swift_json_with(value, false)
 }
@@ -137,7 +136,7 @@ fn to_swift_json_with<T: Serialize>(value: &T, escape_slashes: bool) -> CortexRe
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Scrive `bytes` in `path` in modo atomico: file temporaneo nella stessa cartella, fsync, rename.
+/// Writes `bytes` to `path` atomically: temporary file in the same folder, fsync, rename.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> CortexResult<()> {
     let dir = path
         .parent()
@@ -146,7 +145,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> CortexResult<()> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    // Pid + contatore: due thread che scrivono lo stesso file non si pestano il temporaneo.
+    // Pid + counter: two threads writing the same file do not step on each other's temporary file.
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp = dir.join(format!(".{name}.tmp-{}-{n}", std::process::id()));
     let result = (|| {
@@ -162,17 +161,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> CortexResult<()> {
     Ok(())
 }
 
-/// Scrive un valore come JSON Swift, in modo atomico.
+/// Writes a value as Swift JSON, atomically.
 pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> CortexResult<()> {
     write_atomic(path, &to_swift_json(value)?)
 }
 
-/// Come `write_json_atomic`, con `.withoutEscapingSlashes`.
+/// Like `write_json_atomic`, with `.withoutEscapingSlashes`.
 pub fn write_json_atomic_unescaped<T: Serialize>(path: &Path, value: &T) -> CortexResult<()> {
     write_atomic(path, &to_swift_json_unescaped(value)?)
 }
 
-/// Il nome di backup di un file illeggibile, come Swift: `projects.corrupt-<unix>.json`.
+/// The backup name of an unreadable file, like Swift: `projects.corrupt-<unix>.json`.
 pub fn backup_path(path: &Path, unix_seconds: i64) -> PathBuf {
     let stem = path
         .file_stem()
@@ -181,10 +180,10 @@ pub fn backup_path(path: &Path, unix_seconds: i64) -> PathBuf {
     path.with_file_name(format!("{stem}.corrupt-{unix_seconds}.json"))
 }
 
-/// Sposta un file illeggibile accanto, senza cancellarlo. Restituisce il nuovo percorso.
+/// Moves an unreadable file aside, without deleting it. Returns the new path.
 pub fn move_to_backup(path: &Path) -> CortexResult<PathBuf> {
     let first = backup_path(path, chrono::Utc::now().timestamp());
-    // Mai sopra un backup esistente (stesso secondo): `-1`, `-2`, …
+    // Never over an existing backup (same second): `-1`, `-2`, …
     let mut backup = first.clone();
     let mut n = 1;
     while backup.exists() {
@@ -205,20 +204,20 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn scrive_come_swift() {
+    fn writes_like_swift() {
         let v = json!({ "version": 1, "rootPath": "/tmp/a", "list": [1, 2], "b": null });
         let s = String::from_utf8(to_swift_json(&v).unwrap()).unwrap();
         assert_eq!(
             s,
             "{\n  \"b\" : null,\n  \"list\" : [\n    1,\n    2\n  ],\n  \"rootPath\" : \"\\/tmp\\/a\",\n  \"version\" : 1\n}"
         );
-        // E si rilegge uguale.
+        // And it reads back the same.
         let back: serde_json::Value = serde_json::from_str(&s).unwrap();
         assert_eq!(back, v);
     }
 
     #[test]
-    fn vuoti_e_barre_come_swift() {
+    fn empties_and_slashes_like_swift() {
         let v = json!({ "a": [], "b": {}, "c": { "d": [] }, "p": "/x" });
         let s = String::from_utf8(to_swift_json_unescaped(&v).unwrap()).unwrap();
         assert_eq!(
@@ -232,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn nome_di_backup() {
+    fn backup_name() {
         let p = Path::new("/x/projects.json");
         assert_eq!(
             backup_path(p, 42),

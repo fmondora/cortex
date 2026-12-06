@@ -1,27 +1,27 @@
-//! Il passaggio ai dati veri (T8): il marcatore `<dati>/tauri-scrittura.json` e l'interruttore
-//! «Scrivi sui dati reali» di Impostazioni › Dati.
+//! The handover to the real data (T8): the `<data>/tauri-scrittura.json` marker and the «Write to real
+//! data» switch in Settings › Data.
 //!
-//! La cartella reale resta in sola lettura finché `scripts/passaggio-dati.sh --esegui --abilita` non
-//! ha fatto un backup completo e verificato e scritto il marcatore:
+//! The real folder stays read-only until `scripts/passaggio-dati.sh --esegui --abilita` has made a
+//! complete, verified backup and written the marker:
 //!
 //! ```json
 //! { "backup" : "/…/Cortex-20261206-101500", "enabled" : true, "enabledAt" : "2026-12-06T10:15:00Z",
 //!   "verifiedFiles" : 42, "version" : 1 }
 //! ```
 //!
-//! Il marcatore vale solo se la versione è 1, `enabled` è vero e il backup esiste ancora come
-//! cartella fuori dalla cartella dati. Anche allora valgono le regole di sempre: mai con l'app Swift
-//! aperta (ricontrollata prima di ogni scrittura) né con un'altra istanza viva. Dall'app
-//! l'interruttore **si spegne soltanto** (riscrive il marcatore con `enabled: false` e torna subito in
-//! sola lettura); si accende solo dallo script, che rifà il backup ogni volta. Sulle cartelle isolate
-//! (`CORTEX_DATA_DIR`) il marcatore non conta: si scrive sempre.
+//! The marker counts only if the version is 1, `enabled` is true and the backup still exists as a
+//! folder outside the data folder. Even then the usual rules hold: never with the Swift app open
+//! (checked again before every write) nor with another live instance. From the app the switch **can
+//! only be turned off** (it rewrites the marker with `enabled: false` and goes back to read-only at
+//! once); it turns on only from the script, which redoes the backup every time. On isolated folders
+//! (`CORTEX_DATA_DIR`) the marker does not count: they are always written.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const MARKER_FILE: &str = "tauri-scrittura.json";
 pub const MARKER_VERSION: i64 = 1;
-/// Il comando da dare a Francesco (relativo alla cartella `tauri/` del repo).
+/// The command to give Francesco (relative to the repo's `tauri/` folder).
 pub const ENABLE_COMMAND: &str = "scripts/passaggio-dati.sh --esegui --abilita";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,26 +34,26 @@ pub struct WriteMarker {
     pub verified_files: u64,
 }
 
-/// Come è stata accesa la scrittura sulla cartella reale.
+/// How writing to the real folder was turned on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WriteSource {
-    /// `CORTEX_WRITE_REAL_DATA=1` (solo per questa sessione).
+    /// `CORTEX_WRITE_REAL_DATA=1` (only for this session).
     Env,
-    /// Il marcatore del passaggio.
+    /// The handover marker.
     Passaggio,
 }
 
-/// Lo stato dell'interruttore, per Impostazioni › Dati.
+/// The state of the switch, for Settings › Data.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RealDataStatus {
     pub isolated: bool,
-    /// Chi ha acceso la scrittura all'avvio (`None` = spenta). Resta anche se poi la cartella è
-    /// passata in sola lettura (l'app Swift si è aperta): lo dice `DataDirInfo`.
+    /// Who turned writing on at startup (`None` = off). It stays even if the folder later became
+    /// read-only (the Swift app opened): `DataDirInfo` says so.
     pub source: Option<WriteSource>,
     pub marker: Option<WriteMarker>,
-    /// Il backup indicato dal marcatore c'è ancora.
+    /// The backup named by the marker is still there.
     pub backup_exists: bool,
     pub enable_command: String,
 }
@@ -62,13 +62,13 @@ pub fn marker_path(dir: &Path) -> PathBuf {
     dir.join(MARKER_FILE)
 }
 
-/// Il marcatore, se c'è ed è leggibile. Solo lettura.
+/// The marker, if present and readable. Read-only.
 pub fn read_marker(dir: &Path) -> Option<WriteMarker> {
     let bytes = std::fs::read(marker_path(dir)).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Il backup del marcatore esiste, è una cartella ed è fuori dalla cartella dati.
+/// The marker's backup exists, is a folder and is outside the data folder.
 pub fn backup_ok(dir: &Path, m: &WriteMarker) -> bool {
     let b = Path::new(&m.backup);
     if !b.is_absolute() || !b.is_dir() {
@@ -82,7 +82,7 @@ pub fn backup_ok(dir: &Path, m: &WriteMarker) -> bool {
     !inside(b, dir) && !inside(&bc, &dc)
 }
 
-/// Vero se il marcatore accende la scrittura sulla cartella reale `dir`.
+/// True if the marker turns on writing to the real folder `dir`.
 pub fn marker_allows(dir: &Path) -> bool {
     read_marker(dir).is_some_and(|m| m.version == MARKER_VERSION && m.enabled && backup_ok(dir, &m))
 }
@@ -98,9 +98,9 @@ pub fn status(dir: &Path, isolated: bool, source: Option<WriteSource>) -> RealDa
     }
 }
 
-/// Il comando «Spegni la scrittura» di Impostazioni › Dati, senza il lock di istanza (lo rilascia
-/// il chiamante). Si spegne solo la scrittura accesa dal marcatore; se è già spenta restituisce lo
-/// stato; in sola lettura per un altro motivo (app Swift aperta) non scrive nemmeno il marcatore.
+/// The «Turn off writing» command of Settings › Data, without the instance lock (the caller releases
+/// it). It turns off only writing turned on by the marker; if already off it returns the state; when
+/// read-only for another reason (Swift app open) it does not write the marker either.
 pub fn disable_writing(
     gate: &crate::gate::WriteGate,
     source: Option<WriteSource>,
@@ -134,8 +134,8 @@ pub fn disable_writing(
     Ok(status(&info.path, false, source))
 }
 
-/// Riscrive il marcatore con `enabled: false` (lo script lo riaccende con un backup nuovo). Il
-/// chiamante ha già controllato il cancello delle scritture.
+/// Rewrites the marker with `enabled: false` (the script turns it back on with a new backup). The
+/// caller has already checked the write gate.
 pub fn disable_marker(dir: &Path) -> crate::error::CortexResult<WriteMarker> {
     let mut m = read_marker(dir).ok_or_else(|| {
         crate::error::CortexError::NotAvailable(

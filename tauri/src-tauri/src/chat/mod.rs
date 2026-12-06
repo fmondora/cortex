@@ -1,4 +1,4 @@
-//! Chat di progetto (round T1): modello e file identici all'app Swift, turni di Claude Code.
+//! Project chat (round T1): model and files identical to the Swift app, Claude Code turns.
 
 pub mod archive;
 pub mod model;

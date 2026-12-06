@@ -1,14 +1,14 @@
 #!/bin/zsh
-# Smoke di T11: riparti da dove eri. Solo /tmp: CORTEX_DATA_DIR=/tmp/cortex-tauri-t11, HOME finto in
-# /tmp, shell /bin/sh. Due avvii con la stessa cartella dati.
-# Primo: progetto fixture, una shell lasciata viva, tab File su README.md, finestra spostata e
-# ridimensionata; Cortex esce e la shell diventa «in pausa · riavvio».
-# Secondo: la finestra si apre nella geometria salvata, il progetto su File con README.md aperto,
-# nessun processo ripartito da solo. Niente agenti, niente `claude`.
+# T11 smoke: pick up where you were. /tmp only: CORTEX_DATA_DIR=/tmp/cortex-tauri-t11, fake HOME in
+# /tmp, shell /bin/sh. Two starts with the same data folder.
+# First: fixture project, a shell left alive, Files tab on README.md, window moved and resized;
+# Cortex exits and the shell becomes «paused · restart».
+# Second: the window opens in the saved geometry, the project on Files with README.md open,
+# no process restarted on its own. No agents, no `claude`.
 set -u
 cd "${0:A:h}/.."
 BIN=src-tauri/target/debug/cortex-tauri
-[[ -x $BIN ]] || { echo "manca $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
+[[ -x $BIN ]] || { echo "missing $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
 
 PID=3F2504E0-4F89-11D3-9A0C-0305E82C3301
 D=/tmp/cortex-tauri-t11
@@ -41,36 +41,36 @@ launch() {
 }
 : > $ERR
 
-# --- Primo avvio ---
+# --- First start ---
 t0=$(ms)
 out=$(launch)
 code=$?
 t1=$(ms)
 line=$(print -r -- "$out" | grep '^{"smoke"')
 echo "restore 1: $line"
-echo "restore 1: uscita $code in $(( t1 - t0 )) ms"
-[[ $code == 0 ]] || { echo "  FALLITO: codice $code (stderr in $ERR)"; fail=1 }
-[[ $line == '{"smoke":"ok","phase":1,"terminalsLive":1,'* ]] || { echo "  FALLITO: riga inattesa"; fail=1 }
-[[ -f $D/tauri-state.json ]] || { echo "  FALLITO: tauri-state.json non scritto"; fail=1 }
-grep -q '"liveTerminals"' $D/tauri-state.json 2>/dev/null || { echo "  FALLITO: liveTerminals assente"; fail=1 }
-grep -q '"file" *: *"README.md"' $D/tauri-state.json 2>/dev/null || { echo "  FALLITO: file non salvato"; fail=1 }
-[[ -n $(grep -rlE '"stopReason" *: *"restart"' $D 2>/dev/null | grep -v tauri-state.json) ]] || { echo "  FALLITO: il terminale non è «in pausa · riavvio»"; fail=1 }
-[[ -e $D/tauri-settings.json ]] && grep -q lastLocation $D/tauri-settings.json && { echo "  FALLITO: lastLocation riscritto"; fail=1 }
+echo "restore 1: exit $code in $(( t1 - t0 )) ms"
+[[ $code == 0 ]] || { echo "  FAILED: code $code (stderr in $ERR)"; fail=1 }
+[[ $line == '{"smoke":"ok","phase":1,"terminalsLive":1,'* ]] || { echo "  FAILED: unexpected line"; fail=1 }
+[[ -f $D/tauri-state.json ]] || { echo "  FAILED: tauri-state.json not written"; fail=1 }
+grep -q '"liveTerminals"' $D/tauri-state.json 2>/dev/null || { echo "  FAILED: liveTerminals missing"; fail=1 }
+grep -q '"file" *: *"README.md"' $D/tauri-state.json 2>/dev/null || { echo "  FAILED: file not saved"; fail=1 }
+[[ -n $(grep -rlE '"stopReason" *: *"restart"' $D 2>/dev/null | grep -v tauri-state.json) ]] || { echo "  FAILED: the terminal is not «paused · restart»"; fail=1 }
+[[ -e $D/tauri-settings.json ]] && grep -q lastLocation $D/tauri-settings.json && { echo "  FAILED: lastLocation rewritten"; fail=1 }
 left=$(pgrep -f "$D" | wc -l | tr -d ' ')
-[[ $left == 0 ]] || { echo "  FALLITO: $left processi rimasti dopo il primo avvio"; fail=1 }
+[[ $left == 0 ]] || { echo "  FAILED: $left processes left after the first start"; fail=1 }
 
-# --- Secondo avvio ---
+# --- Second start ---
 t0=$(ms)
 out=$(launch)
 code=$?
 t1=$(ms)
 line=$(print -r -- "$out" | grep '^{"smoke"')
 echo "restore 2: $line"
-echo "restore 2: uscita $code in $(( t1 - t0 )) ms"
-[[ $code == 0 ]] || { echo "  FALLITO: codice $code (stderr in $ERR)"; fail=1 }
-[[ $line == '{"smoke":"ok","location":"project","pane":"files","file":true,"terminalsLive":0,"terminalsPaused":1,"windowRestored":true}' ]] || { echo "  FALLITO: riga inattesa"; fail=1 }
+echo "restore 2: exit $code in $(( t1 - t0 )) ms"
+[[ $code == 0 ]] || { echo "  FAILED: code $code (stderr in $ERR)"; fail=1 }
+[[ $line == '{"smoke":"ok","location":"project","pane":"files","file":true,"terminalsLive":0,"terminalsPaused":1,"windowRestored":true}' ]] || { echo "  FAILED: unexpected line"; fail=1 }
 
-[[ -e $D/.instance.lock ]] && { echo "  FALLITO: .instance.lock non rimosso"; fail=1 }
+[[ -e $D/.instance.lock ]] && { echo "  FAILED: .instance.lock not removed"; fail=1 }
 left=$(pgrep -f "$D" | wc -l | tr -d ' ')
-[[ $left == 0 ]] || { echo "  FALLITO: $left processi rimasti"; fail=1 }
+[[ $left == 0 ]] || { echo "  FAILED: $left processes left"; fail=1 }
 exit $fail

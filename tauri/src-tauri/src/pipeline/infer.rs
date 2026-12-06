@@ -1,7 +1,7 @@
-//! «Leggi con l'AI» (spec T7, `pipeline/infer.rs`): l'inventario degli agenti di una cartella
-//! (dalla mappa di T6, più i bot abilitati sul progetto) e un turno di agente **in sola lettura**
-//! che propone una pipeline in JSON. Il risultato è una **proposta**: si valida sempre (la UI
-//! accende Accetta solo se è valida) e **non cambia gli id esistenti** (agenti, pipeline, nodi).
+//! «Read with AI» (T7 spec, `pipeline/infer.rs`): the inventory of a folder's agents (from the T6 map,
+//! plus the bots enabled on the project) and a **read-only** agent turn that proposes a pipeline in
+//! JSON. The result is a **proposal**: it is always validated (the UI enables Accept only if it is
+//! valid) and **does not change existing ids** (agents, pipelines, nodes).
 
 use super::model::{self, Actor, EdgeKind, GateSchema, Issue, Known, Node, Pipeline, Question};
 use super::run::{Executor, StopToken, TurnJob};
@@ -11,11 +11,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-/// Un agente (o un bot) dell'inventario.
+/// An agent (or a bot) of the inventory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InventoryItem {
-    /// L'id da usare nella pipeline: il nome dell'agente, o l'UUID del bot.
+    /// The id to use in the pipeline: the agent's name, or the bot's UUID.
     pub id: String,
     /// `agent` o `bot`.
     pub kind: String,
@@ -25,10 +25,10 @@ pub struct InventoryItem {
     pub model: Option<String>,
     pub tools: Vec<String>,
     pub plugin: Option<String>,
-    /// Repo o marketplace (T9): da dove viene, non dove gira.
+    /// Repo or marketplace (T9): where it comes from, not where it runs.
     #[serde(default)]
     pub origin: Origin,
-    /// Dove gira: gli agenti letti dal disco (repo o plugin installati) sono locali.
+    /// Where it runs: agents read from disk (repo or installed plugins) are local.
     #[serde(default)]
     pub location: Location,
 }
@@ -41,7 +41,7 @@ pub struct BotBrief {
     pub role: String,
 }
 
-/// Avanzamento della lettura (Channel di `infer_pipeline`).
+/// Progress of the reading (`infer_pipeline`'s Channel).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "stage",
@@ -49,13 +49,13 @@ pub struct BotBrief {
     rename_all_fields = "camelCase"
 )]
 pub enum InferProgress {
-    /// Un file della mappa che entra nell'inventario.
+    /// A file of the map that goes into the inventory.
     Reading {
         path: String,
         done: u32,
         total: u32,
     },
-    /// L'agente sta leggendo e proponendo.
+    /// The agent is reading and proposing.
     Asking,
     Done,
 }
@@ -63,7 +63,7 @@ pub enum InferProgress {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Proposal {
-    /// I file letti per l'inventario (istruzioni, agenti, comandi, skill, MCP).
+    /// The files read for the inventory (instructions, agents, commands, skills, MCP).
     pub read: Vec<String>,
     pub inventory: Vec<InventoryItem>,
     pub pipeline: Option<Pipeline>,
@@ -71,15 +71,15 @@ pub struct Proposal {
     pub spec: Option<String>,
     #[serde(default)]
     pub questions: Vec<Question>,
-    /// Debolezze trovate: quelle dell'AI più i controlli di Cortex.
+    /// Weaknesses found: the AI's plus Cortex's checks.
     pub weaknesses: Vec<String>,
     pub note: String,
-    /// Problemi di validazione: con almeno uno, Accetta resta spento.
+    /// Validation problems: with at least one, Accept stays disabled.
     pub issues: Vec<Issue>,
     pub valid: bool,
-    /// La proposta aggiorna una pipeline che c'è già (stesso id): i suoi id restano.
+    /// The proposal updates an existing pipeline (same id): its ids stay.
     pub updates: Option<String>,
-    /// Id cambiati da Cortex per non toccare quelli esistenti: `(proposto, tenuto)`.
+    /// Ids changed by Cortex so as not to touch the existing ones: `(proposed, kept)`.
     pub renamed: Vec<(String, String)>,
 }
 
@@ -94,7 +94,7 @@ pub fn inventory(map: &AgenticMap, bots: &[BotBrief]) -> (Vec<String>, Vec<Inven
             read.push(m.path.clone());
         }
     }
-    // A parità di nome vale il primo (il repo prima dei plugin), come nei giri.
+    // With the same name the first one wins (repo before plugins), as in runs.
     let mut names = HashSet::new();
     let mut inv: Vec<InventoryItem> = map
         .agents
@@ -128,7 +128,7 @@ pub fn inventory(map: &AgenticMap, bots: &[BotBrief]) -> (Vec<String>, Vec<Inven
     (read, inv)
 }
 
-/// Il prompt del turno: inventario, pipeline esistenti, formato richiesto.
+/// The turn's prompt: inventory, existing pipelines, required format.
 pub fn prompt(map: &AgenticMap, inv: &[InventoryItem], existing: &[Pipeline]) -> String {
     let inv_json = serde_json::to_string_pretty(inv).unwrap_or_default();
     let ex: Vec<serde_json::Value> = existing
@@ -163,7 +163,7 @@ Answer ONLY with a JSON object, like this:\n\
     )
 }
 
-/// Il primo oggetto JSON della risposta (anche dentro un blocco ```json).
+/// The answer's first JSON object (also inside a ```json block).
 pub fn extract_json(text: &str) -> Option<serde_json::Value> {
     let t = text.trim();
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(t) {
@@ -172,7 +172,7 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
         }
     }
     let start = t.find('{')?;
-    // Dal primo `{`, prova le chiusure dall'ultima indietro.
+    // From the first `{`, try the closings from the last one backwards.
     let ends: Vec<usize> = t.match_indices('}').map(|(i, _)| i).collect();
     for &end in ends.iter().rev() {
         if end <= start {
@@ -201,7 +201,7 @@ struct Raw {
     note: Option<String>,
 }
 
-/// Dalla risposta dell'agente alla proposta validata.
+/// From the agent's answer to the validated proposal.
 pub fn build(
     text: &str,
     read: Vec<String>,
@@ -289,7 +289,7 @@ pub fn build(
     prop
 }
 
-/// Gli id degli agenti come li scrive l'inventario (maiuscole comprese), i bot anche per nome.
+/// The agents' ids as the inventory writes them (case included), bots by name too.
 fn normalize_actors(p: &mut Pipeline, inv: &[InventoryItem]) {
     for n in p.nodes.iter_mut() {
         let Node::Step { actor, .. } = n else {
@@ -317,7 +317,7 @@ fn normalize_actors(p: &mut Pipeline, inv: &[InventoryItem]) {
     }
 }
 
-/// La chiave «di significato» di un nodo: chi lo fa (passo) o etichetta e schema (cancello).
+/// The «meaning» key of a node: who does it (step) or label and schema (gate).
 fn meaning(n: &Node) -> String {
     match n {
         Node::Step { actor, .. } => {
@@ -350,10 +350,9 @@ fn rename(p: &mut Pipeline, qs: &mut [Question], from: &str, to: &str) {
     }
 }
 
-/// Gli id esistenti non cambiano: (1) una pipeline con lo stesso id (o nome) è un aggiornamento e
-/// tiene il suo id; i suoi nodi tengono i loro id (stesso agente, o stesso cancello) e un id
-/// esistente non passa a un nodo con un altro significato; (2) un id nuovo non prende quello di
-/// un'altra pipeline.
+/// Existing ids do not change: (1) a pipeline with the same id (or name) is an update and keeps its
+/// id; its nodes keep their ids (same agent, or same gate) and an existing id does not move to a node
+/// with another meaning; (2) a new id does not take another pipeline's.
 fn keep_ids(
     p: &mut Pipeline,
     qs: &mut [Question],
@@ -385,7 +384,7 @@ fn keep_ids(
         old.nodes.iter().map(|n| (meaning(n), n.id())).collect();
     let old_meaning_of: HashMap<&str, String> =
         old.nodes.iter().map(|n| (n.id(), meaning(n))).collect();
-    // Prima: un id esistente usato per un nodo con un altro significato → id nuovo.
+    // First: an existing id used for a node with another meaning → new id.
     let taken: HashSet<String> = old.nodes.iter().map(|n| n.id().to_string()).collect();
     let snapshot: Vec<(String, String)> = p
         .nodes
@@ -408,7 +407,7 @@ fn keep_ids(
             }
         }
     }
-    // Poi: un nodo che ha lo stesso significato di uno esistente riprende il suo id.
+    // Then: a node with the same meaning as an existing one takes back its id.
     let snapshot: Vec<(String, String)> = p
         .nodes
         .iter()
@@ -417,7 +416,7 @@ fn keep_ids(
     for (id, m) in snapshot {
         if let Some(old_id) = old_by_meaning.get(&m) {
             if *old_id != id {
-                // Se l'id esistente è ancora occupato da un altro nodo proposto, quello si sposta.
+                // If the existing id is still taken by another proposed node, that one moves.
                 if p.nodes.iter().any(|n| n.id() == *old_id) {
                     let tmp = format!("{old_id}-x");
                     rename(p, qs, old_id, &tmp);
@@ -431,7 +430,7 @@ fn keep_ids(
     (Some(old.id.clone()), renamed)
 }
 
-/// I controlli di Cortex sulla proposta (si aggiungono a quelli dell'AI).
+/// Cortex's checks on the proposal (added to the AI's).
 pub fn weaknesses(p: &Pipeline, inv: &[InventoryItem]) -> Vec<String> {
     let mut out = vec![];
     if p.challenges() == 0 && p.steps() > 1 {
@@ -511,7 +510,7 @@ pub fn weaknesses(p: &Pipeline, inv: &[InventoryItem]) -> Vec<String> {
     out
 }
 
-/// Il turno dell'agente che propone (sola lettura, nella cartella del progetto).
+/// The turn of the agent that proposes (read-only, in the project folder).
 pub fn ask(
     exec: &Arc<dyn Executor>,
     root: &Path,

@@ -26,9 +26,9 @@ export const PROGRAM_LABEL: Record<TerminalProgram, string> = {
   gemini: 'Gemini',
 }
 
-/** Ricerca chiesta con ⌘F dentro un terminale: la riceve la vista montata. */
+/** Search asked with ⌘F inside a terminal: the mounted view receives it. */
 const searchListeners = new Map<string, () => void>()
-/** Un'apertura per progetto alla volta (StrictMode monta due volte). */
+/** One opening per project at a time (StrictMode mounts twice). */
 const opening = new Set<string>()
 
 const FONT_MIN = 8
@@ -51,10 +51,10 @@ function hooks(rendererChanged: (s: RendererState) => void): EntryHooks {
 }
 
 /**
- * T11, «Riapri i terminali che erano vivi»: riapre in sottofondo i terminali che Rust ha scelto
- * (sotto il tetto, dal più recente), ognuno nella sua istanza xterm (che la vista poi monta e
- * adatta). Claude riprende con `--resume`, la shell ne apre una nuova. Uno che non parte (cartella
- * occupata, agente mancante) resta in pausa, con l'errore nell'elenco.
+ * T11, «Reopen terminals that were alive»: reopens in the background the terminals Rust chose (under
+ * the cap, newest first), each in its own xterm instance (which the view then mounts and fits).
+ * Claude resumes with `--resume`, the shell opens a new one. One that does not start (busy folder,
+ * missing agent) stays paused, with the error in the list.
  */
 export async function reopenInBackground(projectId: string, ids: string[]) {
   const api = useWork.getState().api
@@ -83,7 +83,7 @@ const statusDot = (t: TerminalInfo) =>
 
 function SearchBar({ entry, onClose }: { entry: TermEntry; onClose(): void }) {
   const [q, setQ] = useState('')
-  // T10b: «solo i miei» cerca solo nelle righe con un segno (comandi e messaggi tuoi).
+  // T10b: «only mine» searches only the lines with a mark (your commands and messages).
   const [mine, setMine] = useState(false)
   const [missing, setMissing] = useState(false)
   const find = (text: string, dir: -1 | 1, incremental = false) => {
@@ -134,7 +134,7 @@ function SearchBar({ entry, onClose }: { entry: TermEntry; onClose(): void }) {
   )
 }
 
-/** Un terminale a schermo: apre (pending) o ricollega (info) l'istanza xterm e il suo processo. */
+/** A terminal on screen: opens (pending) or reattaches (info) the xterm instance and its process. */
 function TerminalView({ project, info, pending }: { project: Project; info?: TerminalInfo; pending?: PendingOpen }) {
   const pid = project.id
   const box = useRef<HTMLDivElement>(null)
@@ -150,7 +150,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
   const id = info?.terminal.id ?? null
   const fresh = useRef<TermEntry | null>(null)
 
-  // Istanza: quella viva della sessione, o una nuova (una sola anche se l'effetto gira due volte).
+  // Instance: the session's live one, or a new one (only one even if the effect runs twice).
   useEffect(() => {
     const el = box.current
     if (!el) return
@@ -161,15 +161,15 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
       else fresh.current = e
     }
     e.mount(el)
-    // T10b: Claude ha il ripiego dei segni sulle righe «❯ » (anche «Continua nel terminale»).
+    // T10b: Claude has the marks fallback on «❯ » lines (also «Continue in terminal»).
     e.marks.setProgram(info?.terminal.program ?? (pending?.chatId ? 'claude' : (pending?.program ?? null)))
     setEntryState(e)
     setRenderer(e.renderer)
     if (!pending) e.term.focus()
-    // Ok: l'istanza resta nel registro (o è appena stata data a un terminale aperto).
+    // Ok: the instance stays in the registry (or was just given to an open terminal).
   }, [id, pid, pending, preference, info?.terminal.program])
 
-  // Apertura di un terminale nuovo con la griglia vera.
+  // Opening a new terminal with the real grid.
   useEffect(() => {
     const api = useWork.getState().api
     if (!pending || !entry || !api || opening.has(pid)) return
@@ -180,7 +180,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
     start.then(
       (t) => {
         opening.delete(pid)
-        // Già aperta in un terminale vivo (Continua nel terminale due volte): si usa la sua vista.
+        // Already open in a live terminal (Continue in terminal twice): use its view.
         if (getEntry(t.terminal.id)) entry.dispose()
         else {
           entry.target = t.terminal.id
@@ -197,7 +197,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
     )
   }, [pending, entry, pid])
 
-  // Adatta la griglia quando il riquadro cambia misura (il resize va a Rust da xterm).
+  // Fit the grid when the pane changes size (the resize goes to Rust from xterm).
   useEffect(() => {
     const el = box.current
     if (!el || !entry) return
@@ -205,15 +205,15 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
       try {
         entry.fit.fit()
       } catch {
-        /* senza misura */
+        /* no size */
       }
     })
     ro.observe(el)
     return () => ro.disconnect()
   }, [entry])
 
-  // Carattere e colori: dalle impostazioni e dal tema del riquadro (T10b: palette ANSI dal tema o
-  // classica, contrasto minimo, segni accesi o spenti).
+  // Font and colors: from the settings and the pane's theme (T10b: ANSI palette from the theme or
+  // classic, minimum contrast, marks on or off).
   useEffect(() => {
     const el = box.current
     if (!entry || !el) return
@@ -225,7 +225,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
     try {
       entry.fit.fit()
     } catch {
-      /* senza misura */
+      /* no size */
     }
   }, [entry, settings, themeKey])
 
@@ -254,7 +254,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
           void useWork.getState().loadTerminals(pid)
           entry.term.focus()
         },
-        // Solo il lock occupato chiede conferma; il resto (agente mancante, cartella sparita) è un errore.
+        // Only a busy lock asks for confirmation; the rest (missing agent, vanished folder) is an error.
         (e: CortexError) => (e.kind === 'conflict' && !force ? setReopenConflict(e.message) : setError(e.message)),
       )
       .finally(() => setReopening(false))
@@ -318,7 +318,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
         <p className="border-b border-line px-4 py-1.5 text-[12.5px] text-muted">The view was reloaded: Reopen to reconnect (the process restarts).</p>
       )}
       {searching && entry && <SearchBar entry={entry} onClose={() => (setSearching(false), entry.term.focus())} />}
-      {/* Contorno dal tema: spazi (`--spacing`) e raggi (`--radius-lg`); a sinistra lo spazio per le barrette dei segni. */}
+      {/* Border from the theme: spacing (`--spacing`) and radii (`--radius-lg`); on the left, room for the mark bars. */}
       <div ref={box} className="mx-2 mb-2 min-h-0 flex-1 overflow-hidden rounded-[var(--radius-lg)] bg-[var(--term-bg)] py-2 pr-1 pl-3" data-testid="terminal-host" />
     </div>
   )
@@ -453,7 +453,7 @@ export function TerminalPane({ project }: { project: Project }) {
     if (api) void useWork.getState().loadTerminals(pid)
   }, [api, pid])
 
-  // Terminali chiusi: via anche l'istanza xterm.
+  // Closed terminals: the xterm instance goes too.
   useEffect(() => {
     const ids = new Set(terminals.map((t) => t.terminal.id))
     for (const id of entriesOf(pid)) if (!ids.has(id)) dropEntry(id)

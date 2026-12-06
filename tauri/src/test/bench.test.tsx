@@ -1,6 +1,6 @@
-// 13. Bench dello streaming: 20 KB in 400 delta. Per ogni delta si misura il lavoro completo
-// (evento applicato alla chat + render della coda) con performance.now; i blocchi già chiusi
-// non si rianalizzano (contatore delle chiamate al parser).
+// 13. Streaming bench: 20 KB in 400 deltas. For each delta the whole work is measured (event applied to
+// the chat + render of the tail) with performance.now; closed blocks are not parsed again (counter of
+// the parser calls).
 import { act, render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { BlockCache, parseAll, parserStats } from '../chat/blocks'
@@ -11,7 +11,7 @@ import { conversation } from './helpers'
 const TOTAL = 20 * 1024
 const DELTAS = 400
 
-/** Testo realistico: paragrafi, un elenco e un blocco di codice, ripetuti fino a 20 KB. */
+/** Realistic text: paragraphs, a list and a code block, repeated up to 20 KB. */
 function sampleText(): string {
   const unit = [
     'Ho letto il file e il punto è questo: il parser riceve le righe una alla volta e le passa al modello. ',
@@ -28,8 +28,8 @@ function sampleText(): string {
 const noop: MessageActions = { retry() {}, restart() {}, allow() {}, dismiss() {}, suggestions: async () => [], mainFolder: true }
 
 describe('13. bench streaming', () => {
-  // Soglie invariate; un picco isolato (GC, macchina carica) ripete la misura fino a due volte.
-  it('20 KB in 400 delta: media < 2 ms, massimo < 8 ms, nessuna rianalisi', { retry: 2 }, () => {
+  // Thresholds unchanged; an isolated spike (GC, busy machine) repeats the measurement up to twice.
+  it('20 KB in 400 deltas: mean < 2 ms, max < 8 ms, no reparse', { retry: 2 }, () => {
     const text = sampleText()
     const size = Math.ceil(text.length / DELTAS)
     let conv = conversation('C', 'P')
@@ -50,14 +50,14 @@ describe('13. bench streaming', () => {
     const mean = times.reduce((a, b) => a + b, 0) / times.length
     const max = Math.max(...times)
     console.log(`bench streaming: ${DELTAS} delta, ${text.length} byte, media ${mean.toFixed(3)} ms, massimo ${max.toFixed(3)} ms, analisi ${parserStats.calls} per ${closed} blocchi chiusi`)
-    // Ogni blocco chiuso analizzato una volta sola, la coda mai.
+    // Each closed block parsed only once, the tail never.
     expect(parserStats.calls).toBe(closed)
     expect(mean).toBeLessThan(2)
     expect(max).toBeLessThan(8)
     expect(container.querySelector('[data-streaming]')).not.toBeNull()
   })
 
-  it('la cache riparte se il testo viene sostituito', () => {
+  it('the cache starts over if the text is replaced', () => {
     const c = new BlockCache()
     c.update('uno\n\ndue\n\ntre')
     parserStats.calls = 0
@@ -73,7 +73,7 @@ describe('13. bench streaming', () => {
     expect(b[5]).toEqual({ kind: 'code', lang: 'ts', text: 'const x = 1\n\nconst y = 2' })
   })
 
-  it('un blocco di codice aperto resta nella coda finché non si chiude', () => {
+  it('an open code block stays in the tail until it closes', () => {
     const c = new BlockCache()
     expect(c.update('prima\n\n```js\nlet a\n\nlet b').closed).toHaveLength(1)
     const r = c.update('prima\n\n```js\nlet a\n\nlet b\n```\n')

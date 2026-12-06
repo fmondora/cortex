@@ -1,9 +1,9 @@
-//! Il registro del notaio di un giro: `runs/<runId>/notary.jsonl`, una voce per riga, ognuna con
-//! l'hash della precedente (`prevHash`) e il suo (`hash` = SHA-256 della voce senza `hash`, in
-//! JSON compatto con i campi in ordine fisso). La prima voce ha `prevHash` = 64 zeri.
+//! A run's notary log: `runs/<runId>/notary.jsonl`, one entry per line, each with the hash of the
+//! previous one (`prevHash`) and its own (`hash` = SHA-256 of the entry without `hash`, in compact JSON
+//! with the fields in a fixed order). The first entry has `prevHash` = 64 zeros.
 //!
-//! `verify` rilegge il file e dice dove la catena si rompe: una voce alterata (l'hash non torna),
-//! tolta o spostata (`seq` o `prevHash` non tornano), illeggibile.
+//! `verify` rereads the file and says where the chain breaks: an altered entry (the hash does not
+//! match), removed or moved (`seq` or `prevHash` do not match), unreadable.
 
 use crate::error::{CortexError, CortexResult};
 use serde::{Deserialize, Serialize};
@@ -17,40 +17,49 @@ pub const GENESIS: &str = "00000000000000000000000000000000000000000000000000000
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotaryKind {
-    /// Il giro parte, finisce, si ferma.
-    Giro,
-    Passo,
-    Cancello,
-    Sfida,
-    /// Una domanda di questions.md che sblocca un passo (risposta o default).
-    Domanda,
-    /// «Dove siamo»: il giro aspetta (un cancello, una domanda).
-    Dove,
+    /// The run starts, ends, stops.
+    #[serde(rename = "giro")]
+    Run,
+    #[serde(rename = "passo")]
+    Step,
+    #[serde(rename = "cancello")]
+    Gate,
+    #[serde(rename = "sfida")]
+    Challenge,
+    /// A questions.md question that unblocks a step (answer or default).
+    #[serde(rename = "domanda")]
+    Question,
+    /// «Where we are»: the run waits (a gate, a question).
+    #[serde(rename = "dove")]
+    Where,
 }
 
-/// Una richiesta accettata o respinta (un cancello, una risposta, una sfida).
+/// A request accepted or rejected (a gate, an answer, a challenge).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Verdict {
-    Accettata,
-    Respinta,
+    #[serde(rename = "accettata")]
+    Accepted,
+    #[serde(rename = "respinta")]
+    Rejected,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotaryEntry {
     pub seq: u64,
-    /// ISO 8601 al millisecondo.
+    /// ISO 8601 to the millisecond.
     pub at: String,
     pub kind: NotaryKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
-    /// Esito del passo o del cancello (`fatto`, `fallito`, `approvato`, `esce 0`…).
+    /// Outcome of the step or gate (`done`, `failed`, `approved`, `exit 0`…; runs before T13a have
+    /// the Italian codes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
-    /// Chi: `tu`, `agente X`, `bot <id>`, `comando`, `Cortex`.
+    /// Who: `you`, `agent X`, `bot <id>`, `command`, `timer`, `Cortex` (Italian before T13a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
     pub text: String,
@@ -58,7 +67,7 @@ pub struct NotaryEntry {
     pub hash: String,
 }
 
-/// Ciò che si aggiunge: il resto (seq, ora, catena) lo mette il registro.
+/// What is added: the rest (seq, time, chain) is set by the log.
 #[derive(Debug, Clone, Default)]
 pub struct Draft {
     pub kind: Option<NotaryKind>,
@@ -95,7 +104,7 @@ impl Draft {
     }
 }
 
-/// I campi che entrano nell'hash, in ordine fisso (non dipende da come è scritto il file).
+/// The fields that go into the hash, in a fixed order (it does not depend on how the file is written).
 #[derive(Serialize)]
 struct Body<'a> {
     seq: u64,
@@ -126,12 +135,12 @@ pub fn hash_of(e: &NotaryEntry) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Chi scrive il registro di un giro: tiene `seq` e l'ultimo hash (un solo scrittore per giro).
+/// Who writes a run's log: keeps `seq` and the last hash (a single writer per run).
 pub struct NotaryWriter {
     path: PathBuf,
     seq: u64,
     last: String,
-    /// Le voci scritte (per la vista del giro senza rileggere il file).
+    /// The entries written (for the run's view without rereading the file).
     pub entries: Vec<NotaryEntry>,
 }
 
@@ -149,12 +158,12 @@ impl NotaryWriter {
         &self.path
     }
 
-    /// Aggiunge una voce (`append` + `fsync`). `at` = ISO 8601.
+    /// Adds an entry (`append` + `fsync`). `at` = ISO 8601.
     pub fn append(&mut self, d: Draft, at: String) -> CortexResult<NotaryEntry> {
         let mut e = NotaryEntry {
             seq: self.seq + 1,
             at,
-            kind: d.kind.unwrap_or(NotaryKind::Passo),
+            kind: d.kind.unwrap_or(NotaryKind::Step),
             node_id: d.node_id,
             outcome: d.outcome,
             verdict: d.verdict,
@@ -182,19 +191,19 @@ impl NotaryWriter {
     }
 }
 
-/// Esito della verifica della catena.
+/// Outcome of the chain check.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NotaryCheck {
     pub ok: bool,
     pub entries: u64,
-    /// Numero (da 1) della prima voce che non torna.
+    /// Number (from 1) of the first entry that does not match.
     pub broken_at: Option<u64>,
     pub problem: Option<String>,
 }
 
-/// L'ultima voce scritta da Cortex, tenuta fuori dal repo (nei dati dell'app): la catena da sola non
-/// vede una riscrittura completa (hash ricalcolati) né un taglio delle ultime voci; l'ancora sì.
+/// The last entry written by Cortex, kept outside the repo (in the app's data): the chain alone does
+/// not see a complete rewrite (hashes recomputed) nor a cut of the last entries; the anchor does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Anchor {
@@ -202,8 +211,8 @@ pub struct Anchor {
     pub hash: String,
 }
 
-/// Confronta l'esito della catena con l'ancora. `None` = nessuna ancora per questo giro (giro fatto
-/// altrove o prima delle ancore): la catena torna, ma lo si dice.
+/// Compares the chain's outcome with the anchor. `None` = no anchor for this run (run made elsewhere
+/// or before the anchors): the chain matches, but it says so.
 pub fn with_anchor(
     check: NotaryCheck,
     entries: &[NotaryEntry],
@@ -235,7 +244,7 @@ pub fn with_anchor(
     }
 }
 
-/// Le voci leggibili (quelle rotte si saltano: per vederle c'è `verify`).
+/// The readable entries (broken ones are skipped: `verify` is there to see them).
 pub fn read(path: &Path) -> Vec<NotaryEntry> {
     std::fs::read_to_string(path)
         .unwrap_or_default()

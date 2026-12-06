@@ -1,18 +1,18 @@
-// Criterio 12 di T10a: riquadro «Aperta nel terminale» col compositore spento, icona nell'elenco,
-// segnaposto dei tratti (chiuso e aperto), «in pausa» in barra 2, cartella occupata con la Sessione
-// per prima, voci in Impostazioni, «Agenti vivi». Backend finto in memoria, nessun PTY.
+// T10a criterion 12: «Open in the terminal» box with the composer disabled, icon in the list, stretch
+// placeholders (closed and open), «paused» in sidebar 2, busy folder with the Session first, items in
+// Settings, «Live agents». Fake in-memory backend, no PTY.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// xterm vero non gira in jsdom: basta un Terminal muto (il PTY qui non c'è).
+// The real xterm does not run in jsdom: a mute Terminal is enough (there is no PTY here).
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     options: Record<string, unknown> = {}
     cols = 80
     rows = 24
-    // T10b: i segni (marks.ts) ascoltano il parser e la scrittura.
+    // T10b: the marks (marks.ts) listen to the parser and the writes.
     parser = { registerOscHandler: () => ({ dispose() {} }) }
     onLineFeed() {
       return { dispose() {} }
@@ -42,7 +42,7 @@ vi.mock('@xterm/xterm', () => ({
 }))
 vi.mock('@xterm/addon-webgl', () => ({ WebglAddon: class { onContextLoss() { return { dispose() {} } } dispose() {} } }))
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
-// Il riquadro del terminale osserva la sua misura: in jsdom non c'è.
+// The terminal pane observes its size: jsdom has none.
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}
@@ -82,8 +82,8 @@ async function startChat(chats: Conversation[], live: Record<string, string> = {
   return be
 }
 
-describe('chat aperta nel terminale', () => {
-  it('riquadro «Aperta nel terminale · Vai al terminale · Torna alla chat» e compositore spento', async () => {
+describe('chat open in the terminal', () => {
+  it('box «Open in the terminal · Go to terminal · Back to chat» and composer disabled', async () => {
     const be = await startChat([conversation('C1', P, [msg('m1', 'user', 'hello'), msg('m2', 'assistant', 'eco')], { title: 'Lavoro' })], { C1: 'T1' })
     const bar = await screen.findByTestId('open-in-terminal')
     expect(bar).toHaveTextContent(L.openInTerminal)
@@ -100,7 +100,7 @@ describe('chat aperta nel terminale', () => {
     await waitFor(() => expect(be.api.returnToChat).toHaveBeenCalledWith('C1'))
   })
 
-  it('senza terminale vivo: niente riquadro, «Continua nel terminale» nel piè apre il terminale legato', async () => {
+  it('without a live terminal: no box, «Continue in terminal» in the footer opens the bound terminal', async () => {
     await startChat([conversation('C1', P, [msg('m1', 'user', 'hello')])])
     expect(screen.queryByTestId('open-in-terminal')).toBeNull()
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled()
@@ -109,7 +109,7 @@ describe('chat aperta nel terminale', () => {
     expect(useWork.getState().pane[P]).toBe('terminal')
   })
 
-  it('elenco delle chat: icona del terminale; il clic apre il tab Terminale su quel terminale', async () => {
+  it('chat list: terminal icon; the click opens the Terminal tab on that terminal', async () => {
     await startChat([conversation('C1', P, [], { title: 'Nel terminale' }), conversation('C2', P, [], { title: 'Normale' })], { C1: 'T9' })
     const list = await screen.findByRole('list', { name: L.recentChats })
     await waitFor(() => expect(within(list).getAllByTestId('chat-terminal-icon')).toHaveLength(1))
@@ -121,7 +121,7 @@ describe('chat aperta nel terminale', () => {
     expect(useWork.getState().pane[P]).toBe('terminal')
   })
 
-  it('piè: «ultimo turno: terminale» solo se l’ultimo turno è passato dal terminale', async () => {
+  it('footer: «last turn: terminal» only if the last turn went through the terminal', async () => {
     const viaTerm = conversation('C1', P, [msg('m1', 'user', 'hello'), msg('m2', 'user', 'riga', { via: 'terminal' }), msg('m3', 'assistant', 'eco: riga', { via: 'terminal' })])
     expect(lastTurnInTerminal(viaTerm)).toBe(true)
     expect(lastTurnInTerminal(conversation('C2', P, [msg('m1', 'user', 'hello'), msg('m2', 'assistant', 'ok')]))).toBe(false)
@@ -131,11 +131,11 @@ describe('chat aperta nel terminale', () => {
   })
 })
 
-describe('segnaposto dei tratti nel terminale', () => {
+describe('terminal stretch placeholders', () => {
   const closed = { terminalID: 'T1', startedAt: '2026-12-05T10:25:00Z', endedAt: '2026-12-05T10:52:00Z' }
   const open = { terminalID: 'T2', startedAt: '2026-12-05T11:00:00Z' }
 
-  it('chiuso «Nel terminale · 11:25–11:52», aperto «Nel terminale da 11:25», con la nota piccola', () => {
+  it('closed «In the terminal · 11:25–11:52», open «In the terminal since 11:25», with the small note', () => {
     expect(spanLabel(closed)).toBe(`In the terminal · ${hhmm(closed.startedAt)}–${hhmm(closed.endedAt)}`)
     expect(spanLabel(open)).toBe(`In the terminal since ${hhmm(open.startedAt)}`)
     const { unmount } = render(<SpanRow span={closed} turns={false} />)
@@ -146,7 +146,7 @@ describe('segnaposto dei tratti nel terminale', () => {
     expect(screen.getByTestId('terminal-span')).toHaveAttribute('data-open', 'true')
   })
 
-  it('il segnaposto sta fra i messaggi al suo posto; coi turni catturati dice «testo dei turni, non i passaggi»', () => {
+  it('the placeholder sits among the messages in its place; with captured turns it says «turn text, not the steps»', () => {
     const messages = [
       msg('a', 'user', 'prima', { date: '2026-12-05T10:00:00Z' }),
       msg('b', 'user', 'riga', { date: '2026-12-05T10:30:00Z', via: 'terminal' }),
@@ -162,7 +162,7 @@ describe('segnaposto dei tratti nel terminale', () => {
     expect(SPAN_NOTE_TURNS).toContain('text of the turns, not the steps')
   })
 
-  it('nella chat vera: un tratto chiuso e uno aperto', async () => {
+  it('in the real chat: one closed stretch and one open', async () => {
     await startChat([conversation('C1', P, [msg('a', 'user', 'prima')], { terminalSpans: [closed, open] })])
     await waitFor(() => expect(screen.getAllByTestId('terminal-span')).toHaveLength(2))
     const [c, o] = screen.getAllByTestId('terminal-span')
@@ -172,7 +172,7 @@ describe('segnaposto dei tratti nel terminale', () => {
 })
 
 describe('paused', () => {
-  it('barra 2 › Agenti › Terminali: «In pausa · inattivo/tetto» con Riapri', async () => {
+  it('sidebar 2 › Agents › Terminals: «Paused · idle/limit» with Reopen', async () => {
     const boot = makeBoot()
     const be = fakeBackend(boot)
     const load = sample<TerminalsLoad>('terminals-load.json')
@@ -189,7 +189,7 @@ describe('paused', () => {
     expect(useWork.getState().currentTerminal[P]).toBe(terminals[1].terminal.id)
   })
 
-  it('«In corso»: «Agenti vivi: 3 di 6» più i turni di chat', () => {
+  it('«Running»: «Live agents: 3 of 6» plus the chat turns', () => {
     act(() => {
       useWork.setState({ terminalSettings: { ...DEFAULT_TERMINAL_SETTINGS } })
       useAttention.setState({ running: [runningItem('terminal', 'T1'), runningItem('terminal', 'T2'), runningItem('terminal', 'T3'), runningItem('chatTurn', 'C1')] })
@@ -201,8 +201,8 @@ describe('paused', () => {
   })
 })
 
-describe('Impostazioni › Terminale', () => {
-  it('pausa (5–240 o mai) e tetto (1–20), con la riga che dice che la conversazione resta', async () => {
+describe('Settings › Terminal', () => {
+  it('pause (5–240 or never) and cap (1–20), with the line saying the conversation stays', async () => {
     const boot = makeBoot()
     const be = fakeBackend(boot)
     act(() => {
@@ -229,10 +229,10 @@ describe('Impostazioni › Terminale', () => {
   })
 })
 
-describe('cartella occupata', () => {
+describe('busy folder', () => {
   const owner = { kind: 'chat', id: 'C9', title: 'Altra' }
 
-  it('terminale: la nuova Sessione per prima (predefinita), poi «Parti comunque», poi Annulla', () => {
+  it('terminal: the new Session first (default), then «Start anyway», then Cancel', () => {
     const conflict = { program: 'claude' as const, workspace: {}, message: 'La cartella è occupata dalla chat «Altra».', check: { path: '/tmp/x', owner, repository: true, dirtyFiles: 2 } }
     render(<FolderBusy projectId={P} conflict={conflict} />)
     const box = screen.getByTestId('folder-busy')
@@ -243,7 +243,7 @@ describe('cartella occupata', () => {
     expect(screen.getByTestId('dirty-files')).toHaveTextContent('2 modified files are not in the new Session')
   })
 
-  it('progetto senza git: niente Sessione, e il perché', () => {
+  it('project without git: no Session, and why', () => {
     const conflict = { program: 'shell' as const, workspace: {}, message: 'Occupata.', check: { path: '/tmp/x', owner, repository: false, dirtyFiles: 0 } }
     render(<FolderBusy projectId={P} conflict={conflict} />)
     expect(screen.queryByRole('button', { name: L.openInNewSession })).toBeNull()
@@ -251,7 +251,7 @@ describe('cartella occupata', () => {
     expect(screen.getByTestId('folder-busy')).toHaveTextContent('is not a git repository')
   })
 
-  it('chat in Modifica: «Usa una nuova sessione» (predefinita) o «Questo turno in sola lettura», niente scrittura senza lock', () => {
+  it('chat in Edit: «Use a new Session» (default) or «This turn read-only», no write without a lock', () => {
     const calls: string[] = []
     render(<FolderBusyRow owner={owner} check={{ path: '/tmp/x', owner, repository: true, dirtyFiles: 1 }} onNewSession={() => calls.push('new')} onReadOnly={() => calls.push('ro')} />)
     const row = screen.getByTestId('chat-folder-busy')
@@ -263,7 +263,7 @@ describe('cartella occupata', () => {
     expect(calls).toEqual(['ro', 'new'])
   })
 
-  it('chat in Modifica nella Shell: la riga compare se un altro tiene la cartella; la sola lettura la chiude', async () => {
+  it('chat in Edit in the Shell: the line shows if someone else holds the folder; read-only closes it', async () => {
     const boot = makeBoot()
     const chats = [conversation('C1', P, [], { mode: 'edit' })]
     const be = fakeBackend(boot, chats)
@@ -278,8 +278,8 @@ describe('cartella occupata', () => {
   })
 })
 
-describe('tetto con tutti al lavoro', () => {
-  it('agentLimit: il messaggio e l’elenco degli agenti vivi, ciascuno con Ferma', async () => {
+describe('cap with everyone working', () => {
+  it('agentLimit: the message and the list of live agents, each with Stop', async () => {
     const boot = makeBoot()
     const be = fakeBackend(boot, [], [], [], [runningItem('terminal', 'T1', { title: 'Claude Code 1' }), runningItem('terminal', 'T2', { title: 'Codex 2' }), runningItem('chatTurn', 'C1', { title: 'Una chat' })])
     act(() => {

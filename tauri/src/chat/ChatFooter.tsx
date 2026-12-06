@@ -44,15 +44,15 @@ export function ChatFooter({
 }: {
   conv: Conversation
   projectName: string
-  /** Chi tiene la cartella, se non è questa chat. */
+  /** Who holds the folder, if not this chat. */
   lockedBy: LockOwner | null
   disabled: boolean
   workspaces: ChatWorkspace[]
   onOpenMenu(): void
-  /** `conflict` se serve la conferma: allora il menu la chiede. */
+  /** `conflict` if confirmation is needed: then the menu asks for it. */
   onMode(mode: ChatMode, confirm: boolean): Promise<boolean>
   onWorkspace(ws: ChatWorkspace): void
-  /** T10a: «Continua nel terminale»; assente dove non si può (bot). */
+  /** T10a: «Continue in terminal»; absent where not possible (bots). */
   onContinueInTerminal?(): void
 }) {
   const [open, setOpen] = useState(false)

@@ -1,4 +1,4 @@
-// Wrapper tipizzati di `invoke`. Il resto dell'app parla con Rust solo da qui.
+// Typed wrappers of `invoke`. The rest of the app talks to Rust only from here.
 
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -96,11 +96,11 @@ import {
 } from './types'
 
 export type OnChatEvent = (e: ChatEvent) => void
-/** Byte del PTY (UTF-8 mai spezzato a metà carattere da Rust). */
+/** PTY bytes (UTF-8 never split mid-character by Rust). */
 export type OnTerminalData = (bytes: Uint8Array) => void
 export type OnSessionLog = (e: SessionLogEvent) => void
 
-/** Eventi globali da Rust (watcher, lock, cancello delle scritture). */
+/** Global events from Rust (watcher, locks, write gate). */
 export type AppEvents = {
   projectsChanged(): void
   chatsChanged(projectId: string): void
@@ -112,31 +112,31 @@ export type AppEvents = {
   attentionsChanged(): void
   runningChanged(): void
   filesChanged(e: FilesChanged): void
-  /** Rust sta per chiudere: salvare le note e rispondere con `filesFlushed`. */
+  /** Rust is about to close: save the notes and answer with `filesFlushed`. */
   flushFiles(): void
-  /** Elenco, stato o file di un bot cambiati (T5). */
+  /** A bot's list, status or files changed (T5). */
   botsChanged(): void
-  /** Un file del sistema agentico di un luogo è cambiato (T6). */
+  /** A file of a place's agentic system changed (T6). */
   agenticChanged(projectId: string): void
-  /** Un giro di pipeline (o il suo stato) è cambiato (T7). */
+  /** A pipeline run (or its status) changed (T7). */
   pipelinesChanged(projectId: string, pipelineId: string, runId: string): void
-  /** T10a: una sessione di Claude ha cambiato proprietario (chat o terminale). */
+  /** T10a: a Claude session changed owner (chat or terminal). */
   sessionOwnerChanged?(e: OwnerChanged): void
-  /** T10a: un terminale agente è andato in pausa. */
+  /** T10a: an agent terminal was paused. */
   agentPaused?(n: PausedNotice): void
 }
 
 export type IpcClient = {
   bootInfo(): Promise<BootInfo>
-  /** T8: lo stato di «Scrivi sui dati reali». */
+  /** T8: the state of «Write to real data». */
   realDataStatus(): Promise<RealDataStatus>
-  /** T8: spegne la scrittura sui dati reali (si riaccende solo con lo script del passaggio). */
+  /** T8: turns off writing to real data (it turns back on only with the handover script). */
   disableRealDataWriting(): Promise<RealDataStatus>
   listProjects(): Promise<ProjectsLoad>
   setSettings(patch: AppSettingsPatch): Promise<AppSettings>
   smokeReport(report: SmokeReport): Promise<void>
 
-  /** Cartella scelta dall'utente (finestra di sistema), `null` se annulla. */
+  /** Folder chosen by the user (system dialog), `null` if cancelled. */
   pickFolder(): Promise<string | null>
   addProject(path: string): Promise<Project>
   removeProject(id: string): Promise<void>
@@ -168,7 +168,7 @@ export type IpcClient = {
   detectAgents(force?: boolean): Promise<AgentInfo[]>
 
   listTerminals(projectId: string): Promise<TerminalsLoad>
-  /** Nuovo terminale nella griglia vera della vista; `force` = conferma su una cartella già in scrittura. */
+  /** New terminal in the view's real grid; `force` = confirmed on a folder already being written. */
   openTerminal(projectId: string, program: TerminalProgram, workspace: ChatWorkspace, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
   reopenTerminal(projectId: string, id: string, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
   writeTerminal(id: string, data: string): Promise<void>
@@ -192,12 +192,12 @@ export type IpcClient = {
   resolveAttention(id: string, action: AttentionAction): Promise<Attention>
   listRunning(): Promise<RunningItem[]>
   stopRunning(id: string): Promise<void>
-  /** Ciò che è a schermo con la finestra in primo piano: niente Attenzioni per quello. */
+  /** What is on screen with the window in front: no Attention for that. */
   setFocus(focus: Focus): Promise<void>
   getAppSettings(): Promise<FullSettings>
   setAppSettings(patch: FullSettingsPatch): Promise<FullSettings>
   listThemes(): Promise<ThemesLoad>
-  /** File JSON scelto dall'utente (finestra di sistema), `null` se annulla. */
+  /** JSON file chosen by the user (system dialog), `null` if cancelled. */
   pickThemeFile(): Promise<string | null>
   importTheme(path: string): Promise<ThemeMeta>
   smokeAttentionFile(id: string): Promise<Attention | null>
@@ -206,7 +206,7 @@ export type IpcClient = {
   scanFiles(projectId: string): Promise<FileTree>
   readFile(projectId: string, path: string): Promise<FileContent>
   fileStatus(projectId: string, path: string): Promise<FileStatus>
-  /** `expectedHash` = impronta dell'ultima lettura o scrittura; `null` = scrivi comunque. */
+  /** `expectedHash` = hash of the last read or write; `null` = write anyway. */
   writeNote(projectId: string, path: string, text: string, expectedHash: string | null, format: TextFormat): Promise<WriteOutcome>
   renamePath(projectId: string, path: string, newName: string): Promise<string>
   createNote(projectId: string, dir: string, templateId: string, title: string, body: string): Promise<string>
@@ -214,7 +214,7 @@ export type IpcClient = {
   smokeFilesWrite(projectId: string, path: string, text: string): Promise<void>
   smokeFilesContains(projectId: string, path: string, needle: string): Promise<boolean>
   smokeFilesReport(report: Record<string, unknown>): Promise<void>
-  /** Le note sono salvate (o messe in copia): Rust può chiudere. */
+  /** Notes are saved (or copied aside): Rust may close. */
   filesFlushed(): Promise<void>
 
   listBots(): Promise<BotsLoad>
@@ -228,7 +228,7 @@ export type IpcClient = {
   writeBotRaw(id: string, text: string): Promise<BotView>
   setBotFlags(id: string, flags: { pinned?: boolean; paused?: boolean; archived?: boolean }): Promise<BotView>
   duplicateBot(id: string): Promise<BotView>
-  /** Sposta la cartella nel Cestino; restituisce dove è finita. */
+  /** Moves the folder to the Trash; returns where it went. */
   deleteBot(id: string): Promise<string>
   setBotEnabled(botId: string, projectId: string, enabled: boolean): Promise<BotView>
   setBotsPaused(paused: boolean): Promise<BotsLoad>
@@ -258,68 +258,68 @@ export type IpcClient = {
 
   scanAgentic(projectId: string): Promise<AgenticMap>
   readAgent(projectId: string, path: string): Promise<AgentDetail>
-  /** Con l'impronta letta: file cambiato su disco → `conflict`, niente scritto. */
+  /** With the hash that was read: file changed on disk → `conflict`, nothing written. */
   writeAgent(projectId: string, path: string, text: string, expectedHash: string): Promise<WriteOutcome>
   listMarketplaces(projectId: string): Promise<MarketplacesView>
   pluginAction(projectId: string, pluginId: string, action: PluginAction, expectedHash: string | null): Promise<PluginActionResult>
-  /** Avvia il server MCP per provarlo: solo dopo una conferma esplicita. */
+  /** Starts the MCP server to try it: only after an explicit confirmation. */
   probeMcp(projectId: string, serverId: string): Promise<McpProbe>
   smokeAgenticReport(report: Record<string, unknown>, conflictProject: string, conflictPath: string, outsideText: string): Promise<void>
 
   listPipelines(projectId: string): Promise<PipelineSummary[]>
   loadPipeline(projectId: string, pipelineId: string): Promise<PipelineView>
   loadRun(projectId: string, pipelineId: string, runId: string): Promise<RunView>
-  /** Sempre validata; con l'impronta letta: file cambiato → `conflict`, niente scritto. */
+  /** Always validated; with the hash that was read: file changed → `conflict`, nothing written. */
   savePipeline(projectId: string, pipeline: Pipeline, expectedHash: string | null, spec?: string | null, questions?: PipelineQuestion[] | null): Promise<SaveOutcome>
   validatePipeline(projectId: string, pipeline: Pipeline, questions?: PipelineQuestion[] | null): Promise<PipelineIssue[]>
-  /** `expectedHash`: l'impronta di pipeline.json che l'utente ha visto; se è cambiato, `conflict`. */
+  /** `expectedHash`: the hash of pipeline.json the user saw; if it changed, `conflict`. */
   startRun(projectId: string, pipelineId: string, expectedHash: string | null, onEvent: (v: RunView) => void): Promise<RunView>
   stopRun(runId: string): Promise<RunView>
   gateDecision(runId: string, gateId: string, decision: GateDecision, note?: string | null): Promise<RunView>
-  /** `answer` assente o `null` = «Tieni il default». */
+  /** `answer` absent or `null` = «Keep the default». */
   answerQuestion(projectId: string, pipelineId: string, questionId: string, answer: string | null): Promise<PipelineQuestion[]>
   verifyNotary(projectId: string, pipelineId: string, runId: string): Promise<NotaryCheck>
-  /** «Leggi con l'AI»: un turno in sola lettura; nessun file scritto. */
+  /** «Read with AI»: a read-only turn; no file written. */
   inferPipeline(projectId: string, onProgress: (p: InferProgress) => void): Promise<PipelineProposal>
   smokePipelineReport(report: Record<string, unknown>, projectId: string, pipelineId: string, runId: string, gateId: string, acceptedId: string): Promise<void>
   smokeT9Report(report: Record<string, unknown>, projectId: string): Promise<void>
   /** T13a: the `english` smoke report (debug only). */
   smokeEnglishReport(report: Record<string, unknown>): Promise<void>
 
-  /* T10a: chat e terminale, cartella occupata */
-  /** «Continua nel terminale»: terminale Claude legato alla chat (stessa sessione). */
+  /* T10a: chat and terminal, busy folder */
+  /** «Continue in terminal»: Claude terminal bound to the chat (same session). */
   continueInTerminal(projectId: string, chatId: string, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
-  /** «Torna alla chat»: chiude con garbo il terminale legato. */
+  /** «Back to chat»: gracefully closes the bound terminal. */
   returnToChat(chatId: string): Promise<void>
   claudeSessionOwner(claudeSessionId: string): Promise<SessionOwner | null>
-  /** Una Sessione senza agente, come cartella di lavoro. */
+  /** A Session without an agent, as a working folder. */
   createWorkspaceSession(projectId: string, title: string): Promise<SessionView>
-  /** Chi tiene la cartella, se è un repository, quanti file modificati. */
+  /** Who holds the folder, whether it is a repository, how many files are modified. */
   folderCheck(projectId: string, workspace: ChatWorkspace | null): Promise<FolderCheck>
-  /** «Usa una nuova Sessione» per una chat: la chat in cui scrivere (la stessa o una copia). */
+  /** «Use a new Session» for a chat: the chat to write in (the same one or a copy). */
   chatToNewSession(projectId: string, chatId: string): Promise<ChatSummary>
   smokeChatTerminalReport(projectId: string, chatId: string, error: string | null): Promise<void>
-  /** T10b: la variante effettiva di Cortex (e accento e sfondo del terminale) per il tema di Claude. */
+  /** T10b: Cortex's effective variant (and the terminal's accent and background) for Claude's theme. */
   setTerminalAppearance(appearance: TerminalAppearance): Promise<void>
-  /** T10b (solo debug): palette e segni della shell dello smoke `terminal-theme`. */
+  /** T10b (debug only): palette and shell marks of the `terminal-theme` smoke. */
   smokeTerminalThemeReport(ansi16: boolean, marks: number, errorMarks: number, error: string | null): Promise<void>
-  /** T11: lo stato salvato (lo stesso di `BootInfo.state`). */
+  /** T11: the saved state (the same as `BootInfo.state`). */
   loadState(): Promise<AppStateFile>
-  /** T11: selezione, tab, chat, file, terminale o Sessione cambiati (Rust accorpa le scritture). */
+  /** T11: selection, tab, chat, file, terminal or Session changed (Rust coalesces the writes). */
   updateState(patch: AppStatePatch): Promise<void>
-  /** T11: i terminali da riaprire all'apertura del progetto (vuoto se l'interruttore è spento). */
+  /** T11: the terminals to reopen when the project opens (empty if the switch is off). */
   takeLiveTerminals(projectId: string): Promise<string[]>
-  /** T11: «Mostra nel Finder» della cartella dati. */
+  /** T11: «Show in Finder» for the data folder. */
   revealDataDir(): Promise<void>
-  /** T11 (solo debug): primo e secondo avvio dello smoke `restore`. */
+  /** T11 (debug only): first and second launch of the `restore` smoke. */
   smokeRestoreFirst(error: string | null): Promise<void>
   smokeRestoreReport(projectId: string, location: string, pane: string, file: boolean, error: string | null): Promise<void>
 
-  /** Si iscrive agli eventi globali; restituisce la funzione per disiscriversi. */
+  /** Subscribes to the global events; returns the unsubscribe function. */
   subscribe(handlers: AppEvents): Promise<() => void>
 }
 
-/** Ogni errore diventa un `CortexError` (`{ kind, message }`), anche quelli che non vengono da Rust. */
+/** Every error becomes a `CortexError` (`{ kind, message }`), even those not coming from Rust. */
 export function toCortexError(e: unknown): CortexError {
   if (isCortexError(e)) return e
   return { kind: 'io', message: e instanceof Error ? e.message : String(e) }
@@ -333,14 +333,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   }
 }
 
-/** Un Channel per turno: gli eventi arrivano in ordine, solo a chi ha avviato il turno. */
+/** One Channel per turn: events arrive in order, only to whoever started the turn. */
 function channel(onEvent: OnChatEvent): Channel<ChatEvent> {
   const ch = new Channel<ChatEvent>()
   ch.onmessage = onEvent
   return ch
 }
 
-/** Channel grezzo del PTY: Rust manda byte (`InvokeResponseBody::Raw`), qui arriva un `ArrayBuffer`. */
+/** Raw PTY Channel: Rust sends bytes (`InvokeResponseBody::Raw`), an `ArrayBuffer` arrives here. */
 function bytesChannel(onData: OnTerminalData): Channel<unknown> {
   const ch = new Channel<unknown>()
   ch.onmessage = (data) => onData(toBytes(data))

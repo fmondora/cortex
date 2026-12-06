@@ -3,9 +3,25 @@
 L'app Cortex rifatta in Tauri 2 (React nel WebView, Rust per file e processi). Spec: `../docs/impl/`
 (regole comuni in `00-regole-comuni.md`, un file per round). Piano: `../docs/piano-tauri.md`.
 
-**Status: round T13a**: **the interface speaks English**. Try it by hand in «Try T13a by hand»;
-what stays Italian on disk is in «Names kept for compatibility»; deviations in «Deviations from the
-T13a spec». Code comments (T13b) and docs (T13c) are still mostly Italian.
+**Status: round T13b**: **the code speaks English**. Try it by hand in «Try T13b by hand»; what stays
+Italian (on disk, shared with Swift, read back) is in «Names kept for compatibility»; deviations in
+«Deviations from the T13b spec». The docs (this README included, T13c) are still mostly Italian.
+1. **Comments and doc comments are English** in `src/`, `src-tauri/src`, `src-tauri/tests` (fixtures
+   included: `fake-claude`, the Swift generators), `scripts/`, `Cargo.toml`, `build.rs`,
+   `vite.config.ts`. The embedded hook and shell-integration scripts that Cortex writes to disk have
+   English comments too (same code).
+2. **Identifiers are English** where the rename is local: every Rust test function (382 renamed, same
+   count), locals and helpers in Rust, TS and the scripts, the `NotaryKind` and `Verdict` variants
+   (`Run`, `Step`, `Gate`, `Challenge`, `Question`, `Where`; `Accepted`, `Rejected`) with
+   `#[serde(rename = "giro")]`… so the stored values do not change; the smoke mode `riposo` is now
+   `idle` (the old name is still accepted).
+3. **Script messages are English**: every smoke script, `misure-t8.sh` and `passaggio-dati.sh` (its
+   flags, marker and file names unchanged).
+4. **Check**: `scripts/check-english.sh` (node, `scripts/check-english.mjs`) fails on any comment,
+   Rust function name, vitest title or script message that looks Italian, except the compatibility
+   names; `scripts/smoke-t13b.sh` runs it and proves it bites on planted Italian.
+
+Round T13a: **the interface speaks English**. Try it by hand in «Try T13a by hand».
 1. **Every visible string is English**: navigation, pages, empty and error states, buttons,
    `aria-label`s and tooltips (catalog for the navigation and the shared labels in `src/ui/labels.ts`,
    glossary in `UI.md`), and what Rust sends to the screen: `CortexError` messages, warnings,
@@ -258,6 +274,10 @@ scripts/smoke-t9.sh                          # tabelle nella nota, agente di plu
 scripts/smoke-t10a.sh                        # chat → terminale → chat col Claude finto, hook e turni (solo /tmp)
 scripts/smoke-t10b.sh                        # zsh con HOME finto: palette, due segni OSC 133 (uno d'errore), HOME intatto (solo /tmp)
 scripts/smoke-t11.sh                         # due avvii: posto, file, finestra ripresi; shell «in pausa · riavvio», nessun processo ripartito (solo /tmp)
+scripts/smoke-t12.sh                         # bot Session proposal: Attention, Approve, one worktree (only /tmp)
+scripts/smoke-t13a.sh                        # 18 screens of the real window, no Italian on screen (only /tmp)
+scripts/check-english.sh                     # no Italian in comments, Rust test names, vitest titles, script messages
+scripts/smoke-t13b.sh                        # check-english on the tree + proof it catches planted Italian (only /tmp)
 npm run tauri build                          # Release: src-tauri/target/release/bundle/macos/Cortex Tauri.app (firma ad hoc)
 CARGO_TARGET_DIR=$PWD/src-tauri/target/release-t9 npm run tauri build   # Release in un'altra cartella (se quella sopra è aperta)
 scripts/misure-t8.sh                         # dimensione, avvio e RAM a riposo del binario Release (solo /tmp)
@@ -592,7 +612,7 @@ banner di sola lettura.
 - **Verifica nei due sensi** (criterio 3): `src-tauri/tests/fixtures/swift/genera-t2.swift` (i
   modelli Swift dell'app compilati in `/tmp`, istruzioni in testa al file) ha scritto le fixture di
   `tests/fixtures/swift/t2/`; `tests/t2_format.rs` le decodifica e le riscrive byte per byte. Il test
-  `file_per_la_verifica_inversa_con_swift` scrive i file di Tauri in `$CORTEX_T2_SWIFT_CHECK` (in
+  `files_for_the_reverse_check_with_swift` scrive i file di Tauri in `$CORTEX_T2_SWIFT_CHECK` (in
   `/tmp`), e il generatore Swift li rilegge tutti con i suoi decoder.
 - `attentions.json` (T3): `{ items: [Attention], version: 1 }`, JSON come Swift, scritto da
   `attentions.rs`. Una sola Attenzione per sorgente (`source = { type, id }`): se si ripresenta si
@@ -913,7 +933,7 @@ la chat stessa o la sua copia con il riassunto, secondo il passo zero), più
   uscire con `..`, ogni symlink si legge (`read_link`) e si risolve **in modo lessicale prima di
   seguirlo**; se porta fuori dalla cartella reale del progetto, il file non si apre e l'elenco della
   cartella lo scarta. Poi un secondo controllo su `canonicalize`. I test registrano ogni percorso
-  aperto (`Confined::with_log`) e falliscono se ce n'è uno fuori (`nessun_accesso_fuori_dalla_cartella_link_compresi`:
+  aperto (`Confined::with_log`) e falliscono se ce n'è uno fuori (`no_access_outside_the_folder_links_included`:
   link a file, a cartella, a `~/.claude` finto, `..` nei marketplace, `.claude` intero che porta fuori).
 - **Niente file utente globali**: di `~/.claude/` si legge **solo** la cache dei plugin
   (`~/.claude/plugins`, da T9, sotto); agenti dell'utente, `projects/`, settings e memorie mai. Gli
@@ -939,7 +959,7 @@ la chat stessa o la sua copia con il riassunto, secondo il passo zero), più
 - **Confinamento**: `Places` = progetto + cache dei plugin, ciascuno un `Confined` (link e `..` che escono
   non si seguono: un `installPath` con `..`, un link nella cache verso `~/.claude/projects`, una cartella
   della cache che è un link fuori → plugin «non su questo Mac», niente letto). I percorsi dei file della
-  cache si mostrano come `~/.claude/plugins/…`. Il test `la_scansione_apre_solo_progetto_e_cache_dei_plugin`
+  cache si mostrano come `~/.claude/plugins/…`. Il test `scan_opens_only_project_and_plugin_cache`
   registra ogni percorso aperto e fallisce se uno sta fuori da progetto e cache o dentro `projects`.
 - **Da dove**: `CORTEX_CLAUDE_PLUGINS_DIR` se impostata (assoluta, senza `..`, e deve chiamarsi
   `plugins`: non si allarga a `~/.claude` né alla HOME), altrimenti `$HOME/.claude/plugins`; in una prova
@@ -1008,15 +1028,15 @@ rifiuto, dire «basta rimandare»).
    command.hasPrefix(prefisso + " ")`, quindi `Bash(git status:*)` copriva `git status && rm -rf ~`.
    Tauri: il comando dev'essere **uno solo e semplice**: nessun `;`, `&`, `&&`, `|`, `||`, `$`, `$(`,
    backtick, `<`, `>`, `(`, `)`, `{`, `}`, `[`, `]`, `*`, `?`, `!`, `#`, `\`, a capo, nemmeno fra
-   virgolette (test `concatenazioni_non_passano_dietro_un_prefisso`, `sostituzioni_non_passano`,
-   `redirezioni_non_passano`, `sottoshell_gruppi_glob_e_commenti_non_passano`); niente assegnazioni in
-   testa (`FOO=1 git status`, `assegnazioni_in_testa_non_passano`); confronto **a parole intere** dopo
-   aver tolto le virgolette (`Bash(git log:*)` non copre `git logx`, `il_prefisso_vale_a_parole_intere`);
-   una regola esatta copre solo quel comando (`una_regola_esatta_copre_solo_quel_comando`); dopo un
+   virgolette (test `concatenations_do_not_pass_behind_a_prefix`, `substitutions_do_not_pass`,
+   `redirections_do_not_pass`, `subshells_groups_globs_and_comments_do_not_pass`); niente assegnazioni in
+   testa (`FOO=1 git status`, `leading_assignments_do_not_pass`); confronto **a parole intere** dopo
+   aver tolto le virgolette (`Bash(git log:*)` non copre `git logx`, `prefix_holds_on_whole_words`);
+   una regola esatta copre solo quel comando (`an_exact_rule_covers_only_that_command`); dopo un
    prefisso non sono coperte le opzioni che eseguono comandi o scrivono file (`--config`, `--exec`,
    `--upload-pack`, `--output`, `--script-shell`, `--ext-diff`, `--textconv`, …,
-   `opzioni_che_eseguono_comandi_non_sono_coperte_dal_prefisso`); una regola non valida non copre nulla
-   (`una_regola_non_valida_non_copre_nulla`). Vale per «basta rimandare», per chiudere un riquadro di
+   `options_that_run_commands_are_not_covered_by_the_prefix`); una regola non valida non copre nulla
+   (`an_invalid_rule_covers_nothing`). Vale per «basta rimandare», per chiudere un riquadro di
    rifiuto e per `allows_bash` (`allows_bash_segue_le_regole_rigorose`).
 2. **`:*` è un elenco di cose ammesse, non di divieti** (`issue_bash`). Swift accettava col prefisso
    tutto ciò che non era vietato: alias (`cargo t:*`, `npm rum:*`), toolchain (`cargo +nightly:*`),
@@ -1026,9 +1046,9 @@ rifiuto, dire «basta rimandare»).
    `pnpm`, `yarn`, `cargo`, `docker`, `docker-compose`, `brew`, `go`, `uv`, `pip`, `poetry`, `swift`,
    `bun`, `deno`, `gem`, `bundle`, …), ammette `:*` **solo** per `git status` e `git blame`; tutto il
    resto solo come comando esatto, con un messaggio che dice perché
-   (`prefissi_che_valgono_bash_completo_non_sono_regole_valide`,
-   `build_e_test_del_progetto_solo_come_comando_esatto`,
-   `le_proposte_per_build_e_test_sono_comandi_esatti`, `restano_valide_le_regole_strette`). Un
+   (`prefixes_worth_full_bash_are_not_valid_rules`,
+   `project_build_and_test_only_as_exact_command`,
+   `build_and_test_proposals_are_exact_commands`, `narrow_rules_stay_valid`). Un
    interprete (`python3`, `bash`, `node`, `deno`, `npx`, `pnpx`, …) con `:*` solo se dopo c'è il
    percorso di uno script (`Bash(python3 scripts/x.py:*)`): `bash +x:*`, `deno eval:*`, `bun x:*`
    no. Programmi di build (`make`, `gnumake`, `cmake`, `just`, `gradle`, `xcodebuild`, …) e programmi
@@ -1039,29 +1059,29 @@ rifiuto, dire «basta rimandare»).
 3. **Interpreti e lanciatori riconosciuti anche con la versione**: `python3.12`, `node20`, `pip3.11`
    sono `python`, `node`, `pip` (Swift: solo per nome esatto, e `Bash(python3.12:*)` passava). Elenco
    degli interpreti allargato (`pypy`, `julia`, `Rscript`, `irb`, `ts-node`, `tsx`, `powershell`, `mawk`…)
-   (`interpreti_e_lanciatori_riconosciuti_anche_con_la_versione`,
-   `programmi_che_modificano_con_la_versione`). Una regola che contiene un'opzione pericolosa non è
+   (`interpreters_and_launchers_recognized_with_the_version_too`,
+   `programs_that_edit_with_the_version`). Una regola che contiene un'opzione pericolosa non è
    valida.
 4. **MCP confrontato esattamente server + strumento** (`mcp_rule_covers`). `mcp__srv__tool` copre solo
    quello strumento; `mcp__srv` (o `mcp__srv__*`) copre gli strumenti `mcp__srv__x`, mai
    `mcp__srv_bis__x` né `mcp__srv__altro__x`. Un nome con più di un `__` dopo il server è **ambiguo** e
    non è una regola valida (né un server di cui proporre le impostazioni); con «tutti i server» i
    server noti con nome ambiguo non si aggiungono a `--allowedTools` (`mcp_strumento_esatto`,
-   `mcp_server_copre_solo_i_suoi_strumenti`, `mcp_nomi_ambigui_non_sono_regole_valide`,
-   `mcp_server_di_uno_strumento_solo_se_non_ambiguo`, `mcp_tutti_non_include_server_noti_ambigui`).
+   `mcp_server_copre_solo_i_suoi_strumenti`, `mcp_ambiguous_names_are_not_valid_rules`,
+   `mcp_server_of_a_tool_only_if_not_ambiguous`, `mcp_all_does_not_include_ambiguous_known_servers`).
 5. **Server di plugin**: un `mcp__plugin_*` negato propone «carica le impostazioni del progetto» solo
    se `.claude/settings.json` o `settings.local.json` **del progetto** abilitano almeno un plugin
    (Swift: sempre, caricando hook e permessi del progetto senza motivo)
-   (`server_di_plugin_propone_le_impostazioni_del_progetto_solo_se_le_abilitano`,
-   `plugin_disabilitati_non_contano`). Le impostazioni dell'utente (`~/.claude`) non si leggono.
+   (`plugin_server_proposes_project_settings_only_if_they_enable_it`,
+   `disabled_plugins_do_not_count`). Le impostazioni dell'utente (`~/.claude`) non si leggono.
 6. **Regole già salvate da Swift che ora non sono valide** (es. `Bash(cargo test:*)`,
    `Bash(python3.12:*)`, `mcp__a__b__c`) si scartano alla lettura, come Swift scarta quelle che per lui
    non sono valide: alla prossima scrittura spariscono dal file
-   (`regole_larghe_salvate_da_swift_si_scartano_alla_lettura`). Con l'app Swift corretta allo stesso
+   (`broad_rules_saved_by_swift_are_dropped_on_read`). Con l'app Swift corretta allo stesso
    modo non c'è differenza.
 7. **Regole MCP ambigue per Claude Code non si passano**: `mcp__srv` (o `mcp__srv__*`) se fra i server
    noti ce n'è uno chiamato `srv__qualcosa`, e `mcp__srv__x` se `srv__x` è un server noto: Claude Code
-   potrebbe leggerle come un altro server (`mcp_regole_ambigue_con_server_noti_non_vanno_a_claude`).
+   potrebbe leggerle come un altro server (`mcp_ambiguous_rules_with_known_servers_do_not_go_to_claude`).
    Come Claude Code divida davvero i nomi con più `__` non l'ho verificato sulla CLI: la regola si
    scarta per prudenza.
 
@@ -1141,7 +1161,7 @@ la nuova Sessione. In «In corso» la riga «Agenti vivi: n di m».
   `tauri build --no-bundle` e in `cargo test` non ci sono) e tenuto allineato alla versione dell'app;
   lo script ha un solo sorgente, c'è in ogni build, e non fa niente che serva Rust (accoda una riga
   JSON con `printf`, `tr`, `sed`, `date`). Niente rete, ed **esce sempre con 0** anche senza argomenti,
-  con stdin rotto o con il file impossibile da scrivere (test `lo_script_cortex_hook_esce_sempre_con_zero`).
+  con stdin rotto o con il file impossibile da scrivere (test `cortex_hook_script_always_exits_zero`).
 - **Pausa** (`terminal/store.rs`, `idle_tick`): un timer solo (thread `cortex-idle`, `recv_timeout`),
   svegliato da nuovi agenti, impostazioni e fuoco. Claude con hook: il conto parte dall'ultimo `Stop` /
   `idle_prompt` / `permission_prompt` (o dall'ultimo input, se dopo); tra `UserPromptSubmit` e `Stop`
@@ -1246,6 +1266,25 @@ agenti; nel log del finto `--resume <id>`). Ricadute: a Cortex chiuso cancella `
 File, l'albero e la riga ««note.md» non c'è più». Massimizza (doppio clic sulla barra), esci, rilancia:
 si riapre massimizzata. La cartella in `/tmp` fa vedere il banner giallo (chiudibile) e la riga in
 Impostazioni › Dati, con «Mostra nel Finder». Alla fine `rm -rf $P`.
+
+### Try T13b by hand
+
+Nothing to click: T13b changes no behavior. Check the code and the check itself:
+
+```sh
+scripts/check-english.sh            # check-english: ok, N files, no Italian in comments, names or script messages
+scripts/check-english.sh --count    # on failure: findings per file
+T=/tmp/cortex-tauri-t13b-try; rm -rf $T; mkdir -p $T/scripts $T/src
+cp scripts/check-english.mjs $T/scripts/
+echo '// Salva la chat sul disco.' > $T/src/a.ts
+echo '// Writes `registro/<date>.md` via --esegui.' > $T/src/b.ts
+node $T/scripts/check-english.mjs   # exit 1: src/a.ts:1 word «salva»; b.ts passes (backticks, --flag)
+rm -rf $T
+```
+
+To see that stored values did not move, run any smoke (`scripts/smoke-t7.sh` writes a run whose
+notary still says `"kind":"giro"`, `"passo"`, `"cancello"`), or open old data with the app as in «Try
+T13a by hand».
 
 ### Try T13a by hand
 
@@ -1592,6 +1631,11 @@ progetto, nella barra 2.
 
 ## Smoke
 
+`scripts/smoke-t13b.sh` (T13b, starts no app): runs `scripts/check-english.sh` on the tree (must
+print `check-english: ok, …`), then copies the checker to `/tmp/cortex-tauri-t13b` with a tree that
+holds only allowlisted names (must pass) and one with an Italian comment, an Italian Rust test name
+and an Italian `echo` (must fail on exactly those three files). Last line `t13b: ok`.
+
 `CORTEX_SMOKE=english` (T13a, debug only; `scripts/smoke-t13a.sh`): data, fake HOME and Trash in
 `/tmp`, two projects (one with its folder gone), the fake Claude that nothing calls. The window walks
 18 screens (empty chat, a new chat, terminal, files, agent map, Marketplace, new Session, Attention,
@@ -1713,7 +1757,7 @@ scrive oggi, `cargo test --test t8_andata_ritorno` con `CORTEX_T8_SWIFT_DIR`/`CO
 `genera-t8 leggi` sui file di Tauri (0 problemi = ogni file letto dagli store Swift e riscritto identico)
 e confronta i due riassunti.
 
-`CORTEX_SMOKE=riposo` (T8, anche in Release): come `CORTEX_SMOKE=1`, ma dopo il rapporto l'app resta
+`CORTEX_SMOKE=idle` (T8, anche in Release; il vecchio `riposo` vale ancora): come `CORTEX_SMOKE=1`, ma dopo il rapporto l'app resta
 aperta (finestra nascosta) per misurare la RAM; `scripts/misure-t8.sh` la chiude.
 
 `CORTEX_SMOKE=t9` (T9, solo debug; `scripts/smoke-t9.sh`): progetto e HOME finto in `/tmp` con la cache
@@ -1827,7 +1871,7 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
 - **T6**: nessuna dipendenza nuova; a `serde_json` (MIT/Apache-2.0, già presente) si aggiunge la
   feature `raw_value`. Bundle JS principale 548 kB / **166 kB gzip** (T5: 154). `cargo test`: 307 test
   (13 di integrazione sulla mappa); vitest: 155 (10 sulla mappa). Scansione del repo da 5.000 file:
-  **~6–10 ms** in Rust (`repo_grande_sotto_300_ms_fuori_dal_thread`, in `spawn_blocking`), **~10–12 ms**
+  **~6–10 ms** in Rust (`big_repo_under_300_ms_off_the_thread`, in `spawn_blocking`), **~10–12 ms**
   dal WebView con l'IPC (smoke). Smoke T6 ~0,5–1 s.
 
 - **T7**: nessuna dipendenza nuova (`sha2` per la catena del notaio c'era già). Bundle JS principale
@@ -1894,7 +1938,7 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   soglia resta com'è e il fenomeno è transitorio, con causa non accertata.
 - **Sfida e chi viene dopo** (correzioni dopo T11). In `eng → sec → ops` con `sec` che sfida `eng`,
   `ops` partiva appena `sec` consegnava, insieme alla correzione di `eng`: l'ordine dei turni dipendeva
-  dallo scheduler e `sfida_fa_correggere_una_volta` (`tests/pipeline.rs`) cadeva circa 1 volta su 12
+  dallo scheduler e `challenge_makes_one_correction` (`tests/pipeline.rs`) cadeva circa 1 volta su 12
   con la macchina carica. Ora un passo non parte finché un passo a monte (lungo i passaggi) ha una
   correzione in sospeso (`upstream_correcting` in `pipeline/run.rs`), come dice il modello: chi parte
   dopo riceve la correzione. Con la correzione 0 su 25 nelle stesse condizioni; test invariato.
@@ -1998,13 +2042,13 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
 - **T5, revisione automatica del diff finito** (corretta prima del commit, ogni punto con un test):
   una chat nuova aperta dal bot ereditava il Bash del progetto e scriveva nella cartella principale in
   «Accetta modifiche» (ora conta come scrittura nella principale →
-  `chat_nuova_con_bash_del_progetto_conta_come_cartella_principale`); compiti che restavano «in corso»
-  per sempre se il giro non partiva (→ `compito_che_non_parte_si_chiude_e_il_mittente_lo_sa`);
-  anti-ciclo aggirabile dai giri «esito di un compito» (→ `ping_pong_fra_due_bot_si_ferma_a_tre_passaggi`,
+  `new_chat_with_project_bash_counts_as_main_folder`); compiti che restavano «in corso»
+  per sempre se il giro non partiva (→ `task_that_does_not_start_is_closed_and_the_sender_knows`);
+  anti-ciclo aggirabile dai giri «esito di un compito» (→ `ping_pong_between_two_bots_stops_at_three_handoffs`,
   che senza la correzione arriva a 40 giri); proposte e memoria lette e riscritte senza lock fra turno
-  e UI, con una proposta eseguibile due volte (→ `proposta_approvata_due_volte_insieme_si_esegue_una_volta`);
+  e UI, con una proposta eseguibile due volte (→ `proposal_approved_twice_at_once_runs_once`);
   orari che partivano subito dopo una modifica del cron o una ripresa dalla pausa (→
-  `cambiare_un_orario_o_riprendere_dalla_pausa_non_fa_partire_giri_persi`); modulo delle impostazioni
+  `changing_a_schedule_or_resuming_from_pause_does_not_start_missed_runs`); modulo delle impostazioni
   che perdeva le modifiche a ogni `bots-changed`; Approva di una proposta sul thread principale (ora
   `resolve_attention` è asincrono); id dei compiti dal modello non validati (ora solo UUID); pausa,
   archivio ed elimina non fermavano un turno di chat del bot; giri accodati per compiti già chiusi;
@@ -2014,19 +2058,19 @@ jsdom 29, TypeScript 5.9. Vitest 5 e jsdom 30+ chiedono Node 22.
   `cortex_read_session_diff`, sui progetti abilitati); un bot in «Chiedi» poteva passare compiti a uno
   in «Accesso completo», a bot abilitati su progetti non suoi e su progetti non suoi; l'Attenzione di
   una proposta mostrava solo i primi 80 caratteri del testo che Approva manda (ora il dettaglio ha
-  tutti gli argomenti) (→ `passaggio_di_compito_non_allarga_i_permessi`); la «Pausa bot» globale
-  fermava solo gli orari (ora anche compiti ed esiti, → `pausa_globale_ferma_i_giri_automatici`);
+  tutti gli argomenti) (→ `task_handoff_does_not_widen_permissions`); la «Pausa bot» globale
+  fermava solo gli orari (ora anche compiti ed esiti, → `global_pause_stops_automatic_runs`);
   una chat con Bash in un worktree contava come «non scrive nella principale» anche se Bash ne esce
   (ora una chat con Bash conta come principale ovunque sia); la cartella del turno di ripiego in
   `$TMPDIR` non controllava di chi fosse (ora niente link simbolici, `chmod 0700` riuscito e riletto,
-  altrimenti il turno non parte → `cartella_del_turno_solo_dell_utente`). Rilievo ripetuto e già
+  altrimenti il turno non parte → `turn_folder_only_for_the_user`). Rilievo ripetuto e già
   noto: `Read` senza percorso nei turni (vedi sopra, da verificare col CLI vero). Rilievo non
   accolto, da decidere: in «Accetta modifiche» `cortex_start_session` parte senza proposta, come
   vuole la matrice §6.2; l'agente della Sessione ha però i permessi di una Sessione (T2), Bash
   compreso, che dal worktree può uscire. Se va stretto, la Sessione lanciata da un bot dovrebbe
   diventare una proposta fuori da «Accesso completo», o partire con un profilo senza Bash. Nella stessa verifica una corsa vera: «Ferma» arrivato mentre il processo
   partiva ancora andava perso (ora si ricorda e ferma il processo appena c'è; lo mostrava, sotto
-  carico, `coda_per_progetto_e_un_turno_per_bot`).
+  carico, `queue_per_project_and_one_turn_per_bot`).
 
 ## Names kept for compatibility
 
@@ -2053,7 +2097,42 @@ Italian names that stay because they are on disk, shared with the Swift app or r
 - **Command-line flags**: `--verifica-dati` and every `scripts/passaggio-dati.sh` flag (`--esegui`,
   `--abilita`, `--disabilita`, `--ripristina`, `--dati`, `--backup-in`, `--accetta-avvisi`): unchanged,
   no English aliases (optional in the spec; not added, so nothing to test twice).
-- **Internal names** never shown: thread names (`pty-lettura`, …), smoke mode names, test names.
+- **Internal names** never shown: thread names (`pty-lettura`, `osservatore-dati`, …), the MCP turn
+  file prefix `turno-`, the pipeline node id fallback `passo`, the Agents mapping's `leggi-con-l-ai`.
+- **Scripts and environment** (T13b): `scripts/passaggio-dati.sh` (name, flags above),
+  `PASSAGGIO_SOLO_TMP`, `PASSAGGIO_PS_FILE`, the aside folder `.prima-del-ripristino-<stamp>`, the
+  report `<backup>.verifica.json`, the unreadable-file suffix `.illeggibile-<date>`; the smoke mode
+  `riposo` (alias of `idle`); the Swift fixture generators' subcommands `scrivi` and `leggi`.
+- **Test file names**: `passaggio.rs`, `t8_andata_ritorno.rs`, `t9_plugin_locali.rs`,
+  `t10a_chat_terminale.rs`, `t10b_terminale_tema.rs`, `t11_ripresa.rs` (and the `passaggio` module):
+  the scripts, the specs and this README point to them by name; their functions are English.
+- **Fake CLI and fixture data**: the fake Claude's outputs (`claude-finto pronto> `, `Consegna di
+  <node>: fatto.`, `Permesso? (finto)`, `--fine--`) and the Italian prompt markers it still accepts;
+  fixture contents (chat titles, notes, agent descriptions, Markdown) are user data, not code, and
+  test assertion messages are left as they are (see «Deviations from the T13b spec»).
+- **How the check knows them**: `scripts/check-english.mjs` skips code spans in backticks (a comment
+  names a stored value as `` `istruzioni/` ``), `--flags`, string literals and heredoc fixture data;
+  the few bare names it must allow are in `ALLOW` and `ALLOW_PHRASES` at the top of the file.
+
+## Deviations from the T13b spec
+
+- **Test assertion messages stay Italian** (about 150 in `src-tauri/tests`: the third argument of
+  `assert!`, `expect(…)`, `panic!`, the labels of `eventually(…)`): the spec lists comments,
+  identifiers, test names and script messages; these are strings, a separate sweep (proposed for a
+  later round). Fixture data stays Italian on purpose.
+- **The check is a node script** (`scripts/check-english.mjs`) wrapped by `scripts/check-english.sh`,
+  not `rg`: a regex cannot tell a comment from a string literal, a heredoc or a `${#var}`; the
+  script lexes Rust, TS, shell, TOML, HTML and Swift comments. It also checks Rust function names,
+  vitest titles and script messages (`echo`, `print`, `printf`, `say`, `die`, `fail`, `note`, `ok`).
+  Heuristic: accented Italian letters, elisions («l'…») and a list of common Italian words that are not
+  English words; it can miss an Italian sentence made only of words outside the list.
+- **Italian test file names kept** (see «Names kept for compatibility»): renaming them is cheap but
+  would break every pointer in specs, prompts and old round notes.
+- **Two strings changed** besides comments and names, both invisible: `Owner::label()` returned
+  `"tu"` (no caller; now `"you"`, like every other place), and the `english_errors.rs` allowlist gains
+  the notary kind and verdict values, now literals in `#[serde(rename)]`.
+- **`smoke-t8.sh`** greps the new English messages of `passaggio-dati.sh` (same checks).
+- No new dependency (npm or cargo).
 
 ## Deviations from the T13a spec
 
@@ -2189,7 +2268,7 @@ Italian names that stay because they are on disk, shared with the Swift app or r
 - **Personalizzato** conta come agente per pausa e tetto (come in T2 conta per il lock): è un agente nel
   PTY, e il tetto serve proprio a quelli.
 - Il criterio 7 «una fixture in stile Swift si decodifica» è provato due volte: in Rust
-  (`formati_vecchi_e_nuovi`, fixture `tests/fixtures/t10a/`) e con gli store Swift veri (smoke T8 passo 9).
+  (`old_and_new_formats`, fixture `tests/fixtures/t10a/`) e con gli store Swift veri (smoke T8 passo 9).
 
 ## Scostamenti dalla spec T9
 
@@ -2382,7 +2461,7 @@ Primo passaggio (tabelle, origine e luogo):
 - Lo slug non traslittera le scritture non latine (Swift usa `applyingTransform(.toLatin)`): un titolo
   in cirillico o in cinese dà `sessione` (lo stesso ripiego di Swift per uno slug vuoto).
 - `ByteRoundTripTests` non si porta: prova i byte di SwiftTerm, che qui non c'è; il suo equivalente
-  è `pty_carattere_di_4_byte_spezzato_fra_due_letture`.
+  è `pty_4_byte_character_split_between_two_reads`.
 - La scheda iniziale del riquadro (Chat) non è ancora modificabile: l'impostazione arriva con le
   Impostazioni complete.
 - Renderer del terminale e di Claude salvati in `tauri-settings.json` (nell'app Swift non ci sono:

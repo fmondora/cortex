@@ -1,10 +1,10 @@
-// Il controllo «un livello non ripete il padre» sul DOM vero: lo usano i test (vitest) e lo smoke T9
-// nella finestra di prova. I livelli:
-//   1. la cosa scelta: la voce attiva della barra 1 e il titolo della barra 2 (stesso livello, due viste);
-//   2. la sezione: il tab scelto della barra 2 e quello del riquadro (stesso livello);
-//   3. le briciole del riquadro, che partono dal livello sotto il tab;
-//   4. il titolo (`h1`) del riquadro.
-// Due livelli consecutivi non hanno lo stesso nome, e nessun tab visibile ha il nome del titolo.
+// The «a level does not repeat its parent» check on the real DOM: used by the tests (vitest) and by the
+// T9 smoke in the test window. The levels:
+//   1. the chosen thing: the active item of bar 1 and the title of sidebar 2 (same level, two views);
+//   2. the section: the chosen tab of sidebar 2 and the pane's (same level);
+//   3. the pane's breadcrumbs, which start from the level below the tab;
+//   4. the pane's title (`h1`).
+// Two consecutive levels do not have the same name, and no visible tab has the title's name.
 
 import { L } from './labels'
 
@@ -12,7 +12,7 @@ export type NavLevels = { thing: string[]; section: string[]; tabs: string[]; cr
 
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
 const same = (a: string, b: string) => !!a && a.toLocaleLowerCase('en') === b.toLocaleLowerCase('en')
-/** Il testo proprio di un elemento, senza i badge annidati (es. «Codex» dentro il titolo di un agente). */
+/** An element's own text, without nested badges (e.g. «Codex» inside an agent's title). */
 export function ownText(el: Element | null | undefined): string {
   if (!el) return ''
   const own = norm([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' '))
@@ -20,7 +20,7 @@ export function ownText(el: Element | null | undefined): string {
 }
 const texts = (els: Iterable<Element>) => [...els].map(ownText).filter(Boolean)
 
-/** I tablist del riquadro (progetto o bot). */
+/** The pane's tablists (project or bot). */
 export const PANE_TABLISTS = `[role=tablist][aria-label="${L.projectPane}"], [role=tablist][aria-label="${L.botPane}"]`
 
 export function navLevels(root: ParentNode = document): NavLevels {
@@ -40,13 +40,13 @@ export function navLevels(root: ParentNode = document): NavLevels {
   }
 }
 
-/** I problemi trovati: vuoto se nessun livello ripete il padre. */
+/** The problems found: empty if no level repeats its parent. */
 export function repeatedLabels(root: ParentNode = document): string[] {
   const n = navLevels(root)
   const out: string[] = []
   for (const t of n.thing) for (const s of n.section) if (same(t, s)) out.push(`«${s}» repeats «${t}»`)
   const below = [...n.crumbs, ...(n.title ? [n.title] : [])]
-  // La sezione del riquadro è l'ultima della lista (barra 2 prima, riquadro dopo).
+  // The pane's section is the last of the list (sidebar 2 first, pane after).
   const paneSection = n.section[n.section.length - 1]
   if (paneSection && below[0] && same(paneSection, below[0])) out.push(`«${below[0]}» repeats the tab «${paneSection}»`)
   for (let i = 1; i < below.length; i++) if (same(below[i - 1], below[i])) out.push(`«${below[i]}» repeats «${below[i - 1]}»`)

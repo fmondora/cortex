@@ -1,5 +1,5 @@
-//! Errori dei comandi: si serializzano come `{ "kind": "...", "message": "..." }`,
-//! messaggi in italiano, mai segreti né contenuti di file.
+//! Command errors: serialized as `{ "kind": "...", "message": "..." }`, messages in English, never
+//! secrets nor file contents.
 
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
@@ -7,21 +7,21 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CortexError {
-    /// La cartella dati è in sola lettura (dati reali protetti, altra istanza, app Swift aperta).
+    /// The data folder is read-only (protected real data, another instance, Swift app open).
     ReadOnly(String),
-    /// Errore di lettura o scrittura su disco.
+    /// Read or write error on disk.
     Io(String),
-    /// Un file esiste ma non ha il formato atteso.
+    /// A file exists but does not have the expected format.
     InvalidData(String),
-    /// Il comando non è disponibile in questa modalità (es. `smoke_report` senza `CORTEX_SMOKE`).
+    /// The command is not available in this mode (e.g. `smoke_report` without `CORTEX_SMOKE`).
     NotAvailable(String),
-    /// Progetto, chat o riquadro inesistente.
+    /// Nonexistent project, chat or box.
     NotFound(String),
-    /// Non ora: un turno in corso, una conferma che manca, uno spazio di lavoro sparito.
+    /// Not now: a running turn, a missing confirmation, a vanished workspace.
     Conflict(String),
-    /// T10a: la sessione di Claude ha già un proprietario vivo (un turno di chat o un terminale).
+    /// T10a: the Claude session already has a live owner (a chat turn or a terminal).
     SessionBusy(String),
-    /// T10a: il tetto dei terminali agente vivi è raggiunto e lavorano tutti.
+    /// T10a: the cap on live agent terminals is reached and all of them are working.
     AgentLimit(String),
 }
 

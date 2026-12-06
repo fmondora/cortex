@@ -1,19 +1,18 @@
-//! I giri dei bot (spec bot §6.1, §7, §8; T5 «Rust»).
+//! Bot runs (bot spec §6.1, §7, §8; T5 «Rust»).
 //!
-//! **Un turno** = un processo non interattivo della piattaforma (oggi solo Claude Code: le altre
-//! si scelgono ma non girano finché il loro adattatore non è verificato), con cartella di lavoro
-//! `bots/<slug>/`, SOUL + MEMORY + istruzioni + riassunto dello stato nel prompt di sistema,
-//! `--mcp-config` con il server `cortex_*` del solo turno (`--strict-mcp-config`: nessun altro
-//! server), strumenti `Read Glob Grep` (sola lettura, cartelle dei progetti abilitati con
-//! `--add-dir`), nessun `Bash`, `Edit`, `Write`.
+//! **A turn** = a non-interactive process of the platform (today only Claude Code: the others can be
+//! chosen but do not run until their adapter is verified), with working folder `bots/<slug>/`, SOUL +
+//! MEMORY + instructions + state summary in the system prompt, `--mcp-config` with the turn's own
+//! `cortex_*` server (`--strict-mcp-config`: no other server), tools `Read Glob Grep` (read-only, the
+//! enabled projects' folders with `--add-dir`), no `Bash`, `Edit`, `Write`.
 //!
-//! **Prima di partire** (giri automatici: orari, compiti, «Esegui ora»): bot non in pausa né
-//! archiviato, budget giornaliero, al massimo un turno per bot e, per ogni progetto abilitato,
-//! non oltre i «bot contemporanei» del progetto. Altrimenti il giro va **in coda** (FIFO; un orario
-//! si accoda una volta sola) e parte quando si libera un posto. Le chat col bot non hanno budget
-//! (le chiedi tu), ma un bot già al lavoro risponde «sta lavorando».
+//! **Before starting** (automatic runs: schedules, tasks, «Run now»): bot neither paused nor archived,
+//! daily budget, at most one turn per bot and, for each enabled project, no more than the project's
+//! «concurrent bots». Otherwise the run is **queued** (FIFO; a schedule is queued only once) and starts
+//! when a slot frees up. Chats with the bot have no budget (you ask for them), but a bot already at
+//! work answers «it is working».
 //!
-//! Ogni giro scrive `registro/<data>-<runId>.md`; un fallimento diventa un'Attenzione.
+//! Every run writes `registro/<date>-<runId>.md`; a failure becomes an Attention.
 
 use super::mcp::{self, BotHost, McpServer, TurnServer};
 use super::model::{capability, BotConfig, PermissionMode, MEMORY_FILE, SOUL_FILE};
@@ -35,10 +34,10 @@ use std::time::Duration;
 
 pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 pub type OnChanged = Arc<dyn Fn() + Send + Sync>;
-/// T7: un giro è finito (`Some`) o non partirà più (`None`: tolto dalla coda, avvio fallito).
+/// T7: a run finished (`Some`) or will never start (`None`: removed from the queue, start failed).
 pub type OnRunEnd = Arc<dyn Fn(&RunRequest, Option<&TurnOutcome>) + Send + Sync>;
 
-/// Strumenti di Claude per il turno del bot: sola lettura più i `cortex_*`.
+/// Claude's tools for the bot's turn: read-only plus the `cortex_*` ones.
 pub const BOT_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
 pub const BOT_DISALLOWED: [&str; 7] = [
     "Bash",
@@ -49,19 +48,19 @@ pub const BOT_DISALLOWED: [&str; 7] = [
     "WebFetch",
     "WebSearch",
 ];
-/// Testo massimo di MEMORY.md e delle istruzioni nel prompt (oltre si tronca nel prompt, mai nel file).
+/// Maximum text of MEMORY.md and of the instructions in the prompt (beyond it, truncated in the prompt, never in the file).
 const PROMPT_FILE_LIMIT: usize = 48 * 1024;
 
 #[derive(Clone)]
 pub struct RunnerConfig {
-    /// `None` = `CORTEX_CLAUDE_BIN`, poi `claude` nel PATH della shell di login.
+    /// `None` = `CORTEX_CLAUDE_BIN`, then `claude` in the login shell PATH.
     pub claude_bin: Option<PathBuf>,
     pub env: Vec<(String, String)>,
     pub kill_timeout: Duration,
-    /// L'eseguibile del relay MCP (`--cortex-mcp`): l'app stessa.
+    /// The MCP relay executable (`--cortex-mcp`): the app itself.
     pub relay: Option<PathBuf>,
     pub clock: Clock,
-    /// Un giro automatico che non finisce entro tanto viene fermato.
+    /// An automatic run that does not end within this is stopped.
     pub turn_timeout: Duration,
 }
 
@@ -78,7 +77,7 @@ impl Default for RunnerConfig {
     }
 }
 
-/// Perché parte un giro.
+/// Why a run starts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -99,7 +98,7 @@ pub enum Trigger {
         task_id: String,
     },
     Manual,
-    /// T7: un passo di una pipeline eseguito da questo bot.
+    /// T7: a pipeline step carried out by this bot.
     Pipeline {
         run_id: String,
         node_id: String,
@@ -181,11 +180,11 @@ pub enum RequestOutcome {
     Queued {
         position: usize,
     },
-    /// Già in coda (un orario si accoda una volta sola).
+    /// Already queued (a schedule is queued only once).
     AlreadyQueued,
 }
 
-/// «Bot contemporanei: N di M · in coda: K» di un progetto.
+/// A project's «Concurrent bots: N of M · queued: K».
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectQueue {
@@ -198,9 +197,9 @@ struct Active {
     run_id: String,
     projects: Vec<String>,
     control: Option<Arc<ProcControl>>,
-    /// «Ferma» arrivato mentre il processo partiva ancora: si ferma appena c'è.
+    /// «Stop» arrived while the process was still starting: it stops as soon as it is there.
     stop_requested: bool,
-    /// Turno di chat: la chat (la ferma il `ChatStore` dei bot).
+    /// Chat turn: the chat (the bots' `ChatStore` stops it).
     chat_id: Option<String>,
 }
 
@@ -297,13 +296,13 @@ impl BotRunner {
         &self.store
     }
 
-    /* ---------- Stato per la UI ---------- */
+    /* ---------- State for the UI ---------- */
 
     pub fn is_active(&self, bot_id: &str) -> bool {
         self.inner().active.contains_key(&up(bot_id))
     }
 
-    /// La chat in cui il bot sta rispondendo, se è un turno di chat.
+    /// The chat the bot is answering in, if it is a chat turn.
     pub fn active_chat(&self, bot_id: &str) -> Option<String> {
         self.inner()
             .active
@@ -353,7 +352,7 @@ impl BotRunner {
 
     /* ---------- Richieste ---------- */
 
-    /// Un giro automatico (orario, compito, esito, a mano). Le chat passano dal planner.
+    /// An automatic run (schedule, task, outcome, by hand). Chats go through the planner.
     pub fn request(&self, req: RunRequest) -> CortexResult<RequestOutcome> {
         let bot = self.store.get(&req.bot_id)?;
         if bot.archived {
@@ -383,7 +382,7 @@ impl BotRunner {
             );
             return Err(CortexError::NotAvailable(why));
         }
-        // Budget giornaliero dei giri automatici (le chat non contano).
+        // Daily budget of automatic runs (chats do not count).
         let day = local_day(self.now());
         let used = self
             .store
@@ -433,7 +432,7 @@ impl BotRunner {
         Ok(RequestOutcome::Queued { position })
     }
 
-    /// Si può partire? Un turno per bot; per ogni progetto abilitato, posti liberi.
+    /// Can it start? One turn per bot; for each enabled project, free slots.
     fn slots_free(inner: &Inner, store: &BotStore, bot: &BotConfig) -> bool {
         if inner.active.contains_key(&up(&bot.id)) {
             return false;
@@ -449,7 +448,7 @@ impl BotRunner {
         })
     }
 
-    /// Parte subito se c'è posto (e prende il posto), altrimenti `None`.
+    /// Starts at once if there is room (and takes the slot), otherwise `None`.
     fn try_start(&self, req: &RunRequest, bot: &BotConfig) -> CortexResult<Option<String>> {
         let run_id = crate::chat::model::new_id();
         {
@@ -496,7 +495,7 @@ impl BotRunner {
         self.pump();
     }
 
-    /// Fa partire i giri in coda che hanno posto, nell'ordine d'arrivo.
+    /// Starts the queued runs that have room, in order of arrival.
     pub fn pump(&self) {
         loop {
             let next = {
@@ -525,12 +524,12 @@ impl BotRunner {
         }
     }
 
-    /// «Pausa bot» globale: ferma orari, compiti ed esiti; «Esegui ora» resta.
+    /// Global «Pause bots»: stops schedules, tasks and outcomes; «Run now» stays.
     fn globally_paused(&self, req: &RunRequest) -> bool {
         !matches!(req.trigger, Trigger::Manual) && self.store.global().paused
     }
 
-    /// Ferma il giro di un bot (o toglie i suoi dalla coda).
+    /// Stops a bot's run (or removes its runs from the queue).
     pub fn stop(&self, bot_id: &str) {
         let (control, dropped) = {
             let mut inner = self.inner();
@@ -563,7 +562,7 @@ impl BotRunner {
         self.changed();
     }
 
-    /// Un giro per un compito che non partirà: il compito si chiude e il mittente lo sa.
+    /// A run for a task that will not start: the task closes and the sender knows.
     fn close_task(&self, req: &RunRequest, reason: &str) {
         let Trigger::Task { task_id } = &req.trigger else {
             return;
@@ -584,8 +583,8 @@ impl BotRunner {
         }
     }
 
-    /// Un giro accodato per un compito già chiuso (es. con `cortex_task_reply` in un altro turno)
-    /// non parte: niente budget sprecato.
+    /// A run queued for a task already closed (e.g. with `cortex_task_reply` in another turn) does not
+    /// start: no budget wasted.
     fn task_still_open(&self, req: &RunRequest) -> bool {
         match &req.trigger {
             Trigger::Task { task_id } => self
@@ -596,7 +595,7 @@ impl BotRunner {
         }
     }
 
-    /// All'uscita dell'app.
+    /// When the app exits.
     pub fn stop_all(&self, limit: Duration) {
         let controls: Vec<Arc<ProcControl>> = {
             let mut inner = self.inner();
@@ -616,7 +615,7 @@ impl BotRunner {
         }
     }
 
-    /* ---------- Il turno ---------- */
+    /* ---------- The turn ---------- */
 
     fn relay(&self) -> CortexResult<PathBuf> {
         self.cfg.relay.clone().ok_or_else(|| {
@@ -624,7 +623,7 @@ impl BotRunner {
         })
     }
 
-    /// Server `cortex_*` del turno.
+    /// The turn's `cortex_*` server.
     fn turn_server(
         &self,
         bot: &BotConfig,
@@ -645,7 +644,7 @@ impl BotRunner {
         TurnServer::start(&mcp::run_dir(&self.data_dir), &self.relay()?, server)
     }
 
-    /// Il prompt di sistema: SOUL, MEMORY, istruzioni, stato di Cortex, regole.
+    /// The system prompt: SOUL, MEMORY, instructions, Cortex state, rules.
     pub fn system_prompt(&self, bot: &BotConfig, dir: &Path) -> String {
         let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
         let clip = |s: String| -> String {
@@ -706,8 +705,8 @@ impl BotRunner {
         )
     }
 
-    /// Il riassunto dello stato: progetti (tutti, con quelli abilitati), compiti aperti, proposte
-    /// decise di recente.
+    /// The state summary: projects (all, with the enabled ones), open tasks, recently decided
+    /// proposals.
     pub fn state_summary(&self, bot: &BotConfig) -> String {
         let mut out = String::new();
         if let Ok(host) = self.host() {
@@ -783,7 +782,7 @@ impl BotRunner {
         out
     }
 
-    /// Argomenti di Claude Code per un turno del bot.
+    /// Claude Code arguments for a bot turn.
     pub fn arguments(
         &self,
         bot: &BotConfig,
@@ -847,7 +846,7 @@ impl BotRunner {
             .map_err(|s| CortexError::NotAvailable(format!("Claude Code not found: {s}.")))
     }
 
-    /// Un giro automatico: processo, lettura, registro, compiti.
+    /// An automatic run: process, reading, log, tasks.
     fn launch(&self, req: &RunRequest, bot: &BotConfig, run_id: &str) -> CortexResult<()> {
         let dir = self.store.dir(&bot.id)?;
         let task_id = match &req.trigger {
@@ -869,7 +868,7 @@ impl BotRunner {
             self.cfg.kill_timeout,
         )
         .map_err(|e| CortexError::NotAvailable(format!("Claude Code failed to start: {e}")))?;
-        // In corso solo a processo partito: se l'avvio fallisce il compito si chiude (try_start).
+        // Running only once the process started: if the start fails the task closes (try_start).
         if let Some(t) = &task_id {
             let _ = self.tasks.transition(t, TaskStatus::Running, None);
         }
@@ -897,7 +896,7 @@ impl BotRunner {
             step,
             Arc::new(move || control.stop()),
         );
-        // Conta nel budget appena parte.
+        // Counts in the budget as soon as it starts.
         let day = local_day(self.now());
         let started = self.now();
         let _ = self.store.update_state(&bot.id, |s| {
@@ -959,7 +958,7 @@ impl BotRunner {
                 &format!("{}:giro", up(&bot.id)),
             );
         }
-        // Compiti: il destinatario chiude (se non l'ha fatto con cortex_task_reply), il mittente sa.
+        // Tasks: the recipient closes (if it did not with cortex_task_reply), the sender knows.
         if let Trigger::Task { task_id } = &req.trigger {
             if let Ok(t) = self.tasks.get(task_id) {
                 if t.status == TaskStatus::Running {
@@ -983,7 +982,7 @@ impl BotRunner {
         self.finish_active(&bot.id, run_id);
     }
 
-    /// Il compito è finito: un turno del mittente con l'esito (se è un bot).
+    /// The task is finished: a turn of the sender with the outcome (if it is a bot).
     pub fn notify_sender(&self, t: &Task) {
         if t.from.kind != PartyKind::Bot {
             return;
@@ -1014,7 +1013,7 @@ impl BotRunner {
         });
     }
 
-    /// Un compito nuovo: un turno del destinatario.
+    /// A new task: a turn of the recipient.
     pub fn task_created(&self, t: &Task) {
         let Some(to) = t.to.id.clone() else { return };
         let from = match t.from.kind {
@@ -1045,8 +1044,8 @@ impl BotRunner {
 
     /* ---------- Chat col bot ---------- */
 
-    /// Il planner delle chat dei bot (per `ChatStore::new_for_bots`): prepara il turno e tiene il
-    /// posto del bot fino alla fine.
+    /// The planner of bot chats (for `ChatStore::new_for_bots`): prepares the turn and holds the bot's
+    /// slot until the end.
     pub fn chat_planner(self: &Arc<Self>) -> TurnPlanner {
         let weak = Arc::downgrade(self);
         Arc::new(
@@ -1141,8 +1140,8 @@ impl BotRunner {
     }
 }
 
-/// Tiene il posto del bot e il server `cortex_*` per un turno di chat; a fine turno scrive il
-/// registro e libera il posto.
+/// Holds the bot's slot and the `cortex_*` server for a chat turn; at the end of the turn writes the
+/// log and frees the slot.
 struct ChatTurnGuard {
     runner: Weak<BotRunner>,
     bot_id: String,
@@ -1182,7 +1181,7 @@ impl Drop for ChatTurnGuard {
     }
 }
 
-/* ---------- Lettura del turno automatico ---------- */
+/* ---------- Reading the automatic turn ---------- */
 
 #[derive(Debug, Default)]
 pub struct TurnOutcome {

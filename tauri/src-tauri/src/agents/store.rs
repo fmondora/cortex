@@ -1,6 +1,6 @@
-//! Registro degli agenti (porta di `AgentStore.swift`): `agents.json` e rilevamento sul Mac, lazy,
-//! una volta per avvio (o «Rileva di nuovo»), con cache in memoria. Le impostazioni della chat che
-//! Swift tiene nello stesso file (`chat`) si conservano tali e quali.
+//! Agent registry (port of `AgentStore.swift`): `agents.json` and detection on the Mac, lazy, once per
+//! launch (or «Detect again»), cached in memory. The chat settings Swift keeps in the same file
+//! (`chat`) are kept as they are.
 
 use super::detect::{self, Detection};
 use super::provider::{AgentKind, AgentProvider};
@@ -16,20 +16,20 @@ use std::time::Duration;
 
 pub const AGENTS_FILE: &str = "agents.json";
 pub const AGENTS_VERSION: i64 = 1;
-/// PATH fisso per cercare gli agenti (prove e smoke): salta la shell di login e le cartelle note.
+/// Fixed PATH to look for agents (tests and smokes): skips the login shell and the known folders.
 pub const ENV_AGENTS_PATH: &str = "CORTEX_AGENTS_PATH";
 
-/// Il file come lo scrive Swift (`StoredFile` di `AgentStore`).
+/// The file as Swift writes it (`StoredFile` of `AgentStore`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentsFile {
     pub version: i64,
     pub providers: Vec<AgentProvider>,
-    /// `ChatSettings` di Swift: qui non si modifica, si conserva.
+    /// Swift's `ChatSettings`: not edited here, kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<Value>,
 }
 
-/// `ChatSettings()` di Swift, come lo scrive `JSONEncoder`.
+/// Swift's `ChatSettings()`, as `JSONEncoder` writes it.
 pub fn default_chat_settings() -> Value {
     serde_json::json!({
         "defaultMode": "readOnly",
@@ -40,7 +40,7 @@ pub fn default_chat_settings() -> Value {
     })
 }
 
-/// Comando pronto per un processo: niente shell, argomenti già separati.
+/// A command ready for a process: no shell, arguments already split.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentCommand {
     pub executable: String,
@@ -48,12 +48,12 @@ pub struct AgentCommand {
     /// Ambiente completo, ordinato.
     pub environment: BTreeMap<String, String>,
     pub working_directory: String,
-    /// Solo le variabili del provider: le uniche mostrate nel log (mascherate).
+    /// Only the provider's variables: the only ones shown in the log (masked).
     pub provider_environment: BTreeMap<String, String>,
 }
 
 impl AgentCommand {
-    /// Per l'intestazione del log: argomenti quotati come in shell, solo da leggere.
+    /// For the log header: arguments quoted as in a shell, for reading only.
     pub fn display_string(&self) -> String {
         std::iter::once(&self.executable)
             .chain(self.arguments.iter())
@@ -63,7 +63,7 @@ impl AgentCommand {
     }
 }
 
-/// Un agente per l'IPC (`list_agents`).
+/// An agent for IPC (`list_agents`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentInfo {
@@ -71,23 +71,23 @@ pub struct AgentInfo {
     pub name: String,
     pub executable: String,
     pub can_continue: bool,
-    /// Flag pericolosi negli argomenti (avviso rosso).
+    /// Dangerous flags in the arguments (red warning).
     pub dangerous: Vec<String>,
-    /// `null` finché il rilevamento non è stato fatto.
+    /// `null` until detection has run.
     pub detection: Option<Detection>,
 }
 
 #[derive(Clone)]
 pub struct AgentsConfig {
-    /// PATH già noto: salta la shell di login e le cartelle note (test, smoke).
+    /// PATH already known: skips the login shell and the known folders (tests, smokes).
     pub fixed_search_path: Option<String>,
     pub shell: String,
     pub home: Option<String>,
     pub path_timeout: Duration,
     pub version_timeout: Duration,
-    /// Eseguibile di Claude forzato (`CORTEX_CLAUDE_BIN`): nessun `--version`.
+    /// Forced Claude executable (`CORTEX_CLAUDE_BIN`): no `--version`.
     pub claude_override: Option<String>,
-    /// Ambiente di base dei comandi (`None` = quello del processo).
+    /// Base environment of the commands (`None` = the process's).
     pub base_env: Option<Vec<(String, String)>>,
 }
 
@@ -127,7 +127,7 @@ pub struct AgentStore {
     providers: Mutex<Vec<AgentProvider>>,
     chat: Mutex<Value>,
     detected: Mutex<Detected>,
-    /// Serializza i rilevamenti (uno alla volta; gli altri aspettano l'esito).
+    /// Serializes detections (one at a time; the others wait for the outcome).
     detecting: Mutex<()>,
     pub warning: Mutex<Option<String>>,
 }
@@ -159,8 +159,8 @@ impl AgentStore {
         }
     }
 
-    /// Carica `agents.json`: tipi mancanti e default di versioni precedenti tornano ai default;
-    /// file illeggibile → messo da parte (solo se scrivibile); versione più recente → default.
+    /// Loads `agents.json`: missing kinds and defaults of previous versions go back to the defaults;
+    /// unreadable file → set aside (only if writable); newer version → defaults.
     pub fn load(&self) {
         let bytes = match std::fs::read(&self.file) {
             Ok(b) => b,
@@ -225,7 +225,7 @@ impl AgentStore {
         }
     }
 
-    /// Scrittura atomica come Swift (`.withoutEscapingSlashes`).
+    /// Atomic write like Swift (`.withoutEscapingSlashes`).
     pub fn persist(&self) -> CortexResult<()> {
         self.gate.check()?;
         if let Some(dir) = self.file.parent() {
@@ -245,7 +245,7 @@ impl AgentStore {
             .unwrap_or_else(|| AgentProvider::defaults(kind))
     }
 
-    /// Modifica un provider (Impostazioni › Agenti) e salva; l'eseguibile cambiato si rileva di nuovo.
+    /// Edits a provider (Settings › Agents) and saves; a changed executable is detected again.
     pub fn update(&self, provider: AgentProvider) -> CortexResult<()> {
         let changed_exe = {
             let mut list = self.providers.lock().unwrap_or_else(|e| e.into_inner());
@@ -268,18 +268,18 @@ impl AgentStore {
         Ok(())
     }
 
-    /// «Ripristina predefiniti» di un provider.
+    /// A provider's «Restore defaults».
     pub fn reset_to_default(&self, kind: AgentKind) -> CortexResult<()> {
         self.update(AgentProvider::defaults(kind))
     }
 
-    /// `ChatSettings` di Swift (la chiave `chat` di `agents.json`), così com'è.
+    /// Swift's `ChatSettings` (the `chat` key of `agents.json`), as it is.
     pub fn chat_settings(&self) -> Value {
         self.chat.lock().map(|c| c.clone()).unwrap_or_default()
     }
 
-    /// Impostazioni › Chat: cambia `defaultMode` e `inactivityTimeout` lasciando com'è il resto
-    /// (`model`, `extraArguments`, `hideEndMarker`, chiavi future) e salva.
+    /// Settings › Chat: changes `defaultMode` and `inactivityTimeout` leaving the rest as it is
+    /// (`model`, `extraArguments`, `hideEndMarker`, future keys) and saves.
     pub fn set_chat_settings(
         &self,
         default_mode: &str,
@@ -319,7 +319,7 @@ impl AgentStore {
             .unwrap_or(false)
     }
 
-    /// Rileva se non è ancora stato fatto (bloccante: da chiamare fuori dal thread della UI).
+    /// Detects if not done yet (blocking: call it off the UI thread).
     pub fn ensure_detected(&self) {
         let _one = self.detecting.lock().unwrap_or_else(|e| e.into_inner());
         let missing = {
@@ -331,7 +331,7 @@ impl AgentStore {
         }
     }
 
-    /// «Rileva di nuovo»: rilegge anche il PATH della shell di login.
+    /// «Detect again»: also rereads the login shell PATH.
     pub fn redetect(&self) {
         let _one = self.detecting.lock().unwrap_or_else(|e| e.into_inner());
         self.run_detection(true);
@@ -412,7 +412,7 @@ impl AgentStore {
             .collect()
     }
 
-    /// Trovato in una cartella nota fuori dal PATH: la si aggiunge in coda.
+    /// Found in a known folder outside PATH: it is appended.
     fn launch_path(search_path: &str, path: &str, provider: &AgentProvider) -> String {
         let dir = Path::new(path)
             .parent()
@@ -443,7 +443,7 @@ impl AgentStore {
         Ok((provider, path, launch))
     }
 
-    /// Eseguibile, provider e PATH di lancio per un agente in un terminale.
+    /// Executable, provider and launch PATH for an agent in a terminal.
     pub fn terminal_executable(
         &self,
         kind: AgentKind,
@@ -458,7 +458,7 @@ impl AgentStore {
             .unwrap_or_else(|| std::env::vars().collect())
     }
 
-    /// Comando per lanciare `kind` su un worktree (Sessioni), dal rilevamento in cache.
+    /// Command to launch `kind` on a worktree (Sessions), from the cached detection.
     pub fn command(
         &self,
         kind: AgentKind,
@@ -474,7 +474,7 @@ impl AgentStore {
             ));
         }
         let (provider, path, launch) = self.resolved(kind)?;
-        // Sui modelli, prima della sostituzione: un prompt che contiene «--yolo» non è un flag.
+        // On the templates, before the replacement: a prompt containing «--yolo» is not a flag.
         let dangerous = provider.dangerous_arguments();
         let arguments = provider.resolved_arguments(prompt, worktree, continuing);
         if !dangerous.is_empty() {
@@ -483,7 +483,7 @@ impl AgentStore {
                 dangerous.join(" ")
             ));
         }
-        // Come i terminali: niente marcatori di una sessione di Claude Code da cui Cortex è partito.
+        // Like terminals: no markers of a Claude Code session Cortex was started from.
         let mut environment: BTreeMap<String, String> = self
             .base_env()
             .into_iter()

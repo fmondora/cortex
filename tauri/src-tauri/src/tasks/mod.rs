@@ -1,9 +1,9 @@
-//! Compiti tra bot (spec bot §7): `<data>/tasks/<taskID>.json`, un file per compito.
+//! Tasks between bots (bot spec §7): `<data>/tasks/<taskID>.json`, one file per task.
 //!
-//! Ciclo di vita: `queued → running → done | failed`, `running ⇄ waitingUser`,
-//! `queued → cancelled`. Limiti contro i cicli: nessun compito verso sé stessi, al massimo
-//! [`MAX_CHAIN`] passaggi a catena dallo stesso compito originale (`parentTaskID`), e (nel runner)
-//! al massimo un turno attivo per bot.
+//! Life cycle: `queued → running → done | failed`, `running ⇄ waitingUser`,
+//! `queued → cancelled`. Limits against cycles: no task towards oneself, at most [`MAX_CHAIN`]
+//! chained handoffs from the same original task (`parentTaskID`), and (in the runner) at most one
+//! active turn per bot.
 
 use crate::chat::model::{iso_secs, new_id, Date};
 use crate::error::{CortexError, CortexResult};
@@ -73,7 +73,7 @@ impl TaskStatus {
     }
 }
 
-/// Le transizioni del diagramma di §7.
+/// The transitions of the §7 diagram.
 pub fn can_transition(from: TaskStatus, to: TaskStatus) -> bool {
     use TaskStatus::*;
     matches!(
@@ -110,7 +110,7 @@ pub struct Task {
         skip_serializing_if = "Option::is_none"
     )]
     pub parent_task_id: Option<String>,
-    /// Passaggi a catena da questo compito al primo (il primo vale 1).
+    /// Chained handoffs from this task to the first (the first counts 1).
     #[serde(default = "one")]
     pub depth: u32,
     pub status: TaskStatus,
@@ -157,7 +157,7 @@ impl TaskStore {
     }
 
     pub fn get(&self, id: &str) -> CortexResult<Task> {
-        // L'id arriva anche dal modello (`cortex_task_reply`): solo UUID, mai un percorso.
+        // The id also comes from the model (`cortex_task_reply`): UUID only, never a path.
         if !crate::chat::model::is_uuid(id) {
             return Err(CortexError::NotFound("Task not found.".into()));
         }
@@ -166,7 +166,7 @@ impl TaskStore {
         serde_json::from_slice(&bytes).map_err(|e| CortexError::InvalidData(format!("task: {e}")))
     }
 
-    /// Tutti i compiti, dal più recente.
+    /// All the tasks, most recent first.
     pub fn list(&self) -> Vec<Task> {
         let mut v: Vec<Task> = std::fs::read_dir(&self.dir)
             .map(|it| {
@@ -194,7 +194,7 @@ impl TaskStore {
             .collect()
     }
 
-    /// Un compito nuovo (`cortex_handoff` o «Assegna a…»). Rifiuta i cicli.
+    /// A new task (`cortex_handoff` or «Assign to…»). Rejects cycles.
     pub fn create(
         &self,
         from: Party,
@@ -248,7 +248,7 @@ impl TaskStore {
         Ok(t)
     }
 
-    /// Cambia stato (solo transizioni ammesse).
+    /// Changes state (allowed transitions only).
     pub fn transition(
         &self,
         id: &str,

@@ -1,14 +1,15 @@
-//! Lettura e scrittura dei file di un progetto (porta di `NoteFileService.swift` e della parte su
-//! disco di `NoteDocument.swift`).
+//! Reading and writing a project's files (port of `NoteFileService.swift` and of the on-disk part of
+//! `NoteDocument.swift`).
 //!
-//! - Lettura con codifica, BOM e a capo riconosciuti; impronta SHA-256 dei byte (un `touch` non è
-//!   una modifica: conta il contenuto, non la data).
-//! - Scrittura atomica (file temporaneo + `rename`) nella codifica originale (UTF-8 se il testo non
-//!   ci sta), con controllo del conflitto: se il file su disco non è più quello letto non si
-//!   scrive; se è sparito non si resuscita. Se su disco c'è già lo stesso testo non si scrive nulla.
-//! - Un link simbolico a una nota del progetto si scrive sulla destinazione (il link resta).
-//! - Nuove note con nome unico, mai sovrascrivendo; rinomina che mantiene l'estensione, anche solo
-//!   di maiuscole su APFS.
+//! - Reading with encoding, BOM and line endings recognized; SHA-256 hash of the bytes (a `touch` is
+//!   not an edit: the content counts, not the date).
+//! - Atomic write (temporary file + `rename`) in the original encoding (UTF-8 if the text does not fit
+//!   in it), with a conflict check: if the file on disk is no longer the one that was read it is not
+//!   written; if it vanished it is not resurrected. If the same text is already on disk nothing is
+//!   written.
+//! - A symlink to a project note is written on its target (the link stays).
+//! - New notes with a unique name, never overwriting; rename keeping the extension, even for a case
+//!   change only on APFS.
 
 use super::encoding::{self, Encoding, Newline};
 use super::scanner;
@@ -19,9 +20,9 @@ use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
-/// Oltre questa dimensione un file non si apre nel WebView: anteprima «troppo grande».
+/// Above this size a file does not open in the WebView: «too large» preview.
 pub const TEXT_LIMIT: u64 = 10 * 1024 * 1024;
-/// Byte guardati per decidere se un file è binario.
+/// Bytes looked at to decide whether a file is binary.
 const SNIFF: usize = 8000;
 
 pub fn hash(bytes: &[u8]) -> String {
@@ -29,7 +30,7 @@ pub fn hash(bytes: &[u8]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Dispositivo + inode: sopravvive a rinomine e spostamenti, cambia con un salvataggio atomico.
+/// Device + inode: survives renames and moves, changes with an atomic save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileIdentity {
     pub device: u64,
@@ -54,7 +55,7 @@ pub enum ContentKind {
     TooLarge,
 }
 
-/// Un file aperto. `text` solo per `kind == text`.
+/// An open file. `text` only for `kind == text`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileContent {
@@ -68,11 +69,11 @@ pub struct FileContent {
     pub size: u64,
     pub mtime: f64,
     pub hash: String,
-    /// Una nota (`.md`): si modifica. Gli altri file in v1 sono in sola lettura.
+    /// A note (`.md`): editable. Other files are read-only in v1.
     pub note: bool,
 }
 
-/// Come riscrivere il testo: ciò che `read` ha riportato.
+/// How to write the text back: what `read` reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TextFormat {
@@ -84,13 +85,13 @@ pub struct TextFormat {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WriteStatus {
-    /// Scritto.
+    /// Written.
     Saved,
-    /// Su disco c'era già questo testo: nessuna scrittura (data di modifica invariata).
+    /// This text was already on disk: no write (modification date unchanged).
     Unchanged,
-    /// Il file è cambiato su disco dall'ultima lettura: nulla è stato scritto.
+    /// The file changed on disk since the last read: nothing was written.
     Conflict,
-    /// Il file non c'è più: nulla è stato scritto (si ricrea solo su richiesta).
+    /// The file is gone: nothing was written (it is recreated only on request).
     Missing,
 }
 
@@ -98,10 +99,10 @@ pub enum WriteStatus {
 #[serde(rename_all = "camelCase")]
 pub struct WriteOutcome {
     pub status: WriteStatus,
-    /// Impronta di ciò che ora è su disco (`None` se manca).
+    /// Hash of what is on disk now (`None` if missing).
     pub hash: Option<String>,
     pub mtime: f64,
-    /// Codifica usata davvero (UTF-8 se il testo non stava nell'originale).
+    /// Encoding really used (UTF-8 if the text did not fit in the original).
     pub encoding: Encoding,
     pub bom: bool,
 }
@@ -110,7 +111,7 @@ fn invalid_path() -> CortexError {
     CortexError::InvalidData("Invalid path.".into())
 }
 
-/// Percorso relativo pulito: niente assoluti, `..`, `.`, componenti vuote o caratteri nulli.
+/// Clean relative path: no absolute paths, `..`, `.`, empty components or null characters.
 pub fn clean_relative(rel: &str) -> CortexResult<&str> {
     let rel = rel.trim_matches('/');
     if rel.is_empty() || rel.contains('\0') {
@@ -131,8 +132,8 @@ pub fn clean_relative(rel: &str) -> CortexResult<&str> {
     Ok(rel)
 }
 
-/// Il file (o la cartella) `rel` dentro `root`, senza uscire dal progetto: la cartella che lo
-/// contiene, risolta, deve stare dentro la root risolta.
+/// The file (or folder) `rel` inside `root`, without leaving the project: the folder containing it,
+/// resolved, must be inside the resolved root.
 pub fn resolve(root: &Path, rel: &str) -> CortexResult<PathBuf> {
     let rel = clean_relative(rel)?;
     let root_real = std::fs::canonicalize(root).map_err(|_| {
@@ -152,8 +153,8 @@ pub fn resolve(root: &Path, rel: &str) -> CortexResult<PathBuf> {
     Ok(path)
 }
 
-/// File reale su cui leggere e scrivere: per un link simbolico la destinazione, ma solo se è una
-/// nota dentro il progetto; un link che porta fuori non si apre.
+/// The real file to read and write: for a symlink its target, but only if it is a note inside the
+/// project; a link leading outside is not opened.
 pub fn real_target(root: &Path, path: &Path) -> CortexResult<PathBuf> {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return Ok(path.to_path_buf());
@@ -189,7 +190,7 @@ fn not_found(path: &Path) -> CortexError {
     CortexError::NotFound(format!("“{}” no longer exists on disk.", file_name(path)))
 }
 
-/// Legge `rel`: contenuto, formato, impronta e identità (per seguirlo se viene rinominato).
+/// Reads `rel`: content, format, hash and identity (to follow it if it gets renamed).
 pub fn read(root: &Path, rel: &str) -> CortexResult<(FileContent, Option<FileIdentity>)> {
     let path = resolve(root, rel)?;
     let target = real_target(root, &path)?;
@@ -253,15 +254,15 @@ pub fn read(root: &Path, rel: &str) -> CortexResult<(FileContent, Option<FileIde
     ))
 }
 
-/// Impronta del file adesso (`None` se manca o non si legge).
+/// The file's hash now (`None` if missing or unreadable).
 pub fn disk_hash(root: &Path, rel: &str) -> CortexResult<Option<String>> {
     let path = resolve(root, rel)?;
     let target = real_target(root, &path)?;
     Ok(std::fs::read(target).ok().map(|b| hash(&b)))
 }
 
-/// Crea (se mancano) le cartelle di `dir`, una alla volta, senza mai uscire dal progetto (un link
-/// simbolico a una cartella esterna si rifiuta).
+/// Creates (if missing) the folders of `dir`, one at a time, without ever leaving the project (a symlink
+/// to an outside folder is refused).
 pub fn ensure_dir(root: &Path, dir: &str) -> CortexResult<PathBuf> {
     let dir = clean_relative(dir)?;
     let root_real = std::fs::canonicalize(root).map_err(|_| {
@@ -281,7 +282,7 @@ pub fn ensure_dir(root: &Path, dir: &str) -> CortexResult<PathBuf> {
     Ok(cur)
 }
 
-/// Scrittura atomica: temporaneo nella stessa cartella, permessi dell'originale, `rename`.
+/// Atomic write: temporary file in the same folder, the original's permissions, `rename`.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = dir.join(format!(".cortex-tmp-{}", uuid::Uuid::new_v4().simple()));
@@ -303,13 +304,13 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     res
 }
 
-/// Scrive `text` (con `\n`) in `rel`.
+/// Writes `text` (with `\n`) to `rel`.
 ///
-/// - `expected`: impronta dell'ultima lettura o scrittura. File diverso → `Conflict`, sparito →
-///   `Missing`, senza scrivere. `None` = scrivi comunque (scelta dell'utente: «Mantieni la mia
-///   versione», «Ricrea il file»; la cartella si ricrea se manca).
-/// - Se su disco c'è già lo stesso testo (a capo a parte) non scrive nulla: aprire, salvare o
-///   chiudere una nota non modificata non tocca mai il file.
+/// - `expected`: hash of the last read or write. Different file → `Conflict`, vanished → `Missing`,
+///   without writing. `None` = write anyway (the user's choice: «Keep my version», «Recreate the
+///   file»; the folder is recreated if missing).
+/// - If the same text is already on disk (line endings aside) it writes nothing: opening, saving or
+///   closing an unmodified note never touches the file.
 pub fn write(
     root: &Path,
     rel: &str,
@@ -318,7 +319,7 @@ pub fn write(
     format: TextFormat,
 ) -> CortexResult<WriteOutcome> {
     if expected.is_none() {
-        // «Ricrea il file»: anche la cartella, se è stata cancellata (ma dentro il progetto).
+        // «Recreate the file»: the folder too, if it was deleted (but inside the project).
         if let Some((dir, _)) = clean_relative(rel)?.rsplit_once('/') {
             ensure_dir(root, dir)?;
         }
@@ -374,11 +375,11 @@ pub fn write(
     Ok(outcome(WriteStatus::Saved, Some(&bytes), enc, bom))
 }
 
-/* ---------- Nomi ---------- */
+/* ---------- Names ---------- */
 
 pub const UNTITLED: &str = "Untitled";
 
-/// Nome di file da un titolo: niente separatori, niente punto iniziale, al massimo 120 caratteri.
+/// File name from a title: no separators, no leading dot, at most 120 characters.
 pub fn file_stem_from_title(title: &str) -> String {
     let mut stem: String = title
         .replace(['/', ':'], "-")
@@ -402,7 +403,7 @@ pub fn file_stem_from_title(title: &str) -> String {
     }
 }
 
-/// «nota.md» → «nota»: chi rinomina può scrivere anche l'estensione.
+/// «note.md» → «note»: whoever renames may type the extension too.
 pub fn removing_markdown_extension(name: &str) -> String {
     let t = name.trim();
     if scanner::is_markdown(t) {
@@ -427,7 +428,7 @@ fn candidate(dir: &Path, stem: &str, ext: &str, i: usize) -> PathBuf {
     }
 }
 
-/// Primo nome libero: «Nome.md», poi «Nome 2.md»…
+/// First free name: «Name.md», then «Name 2.md»…
 pub fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     let mut i = 1;
     while std::fs::symlink_metadata(candidate(dir, stem, ext, i)).is_ok() {
@@ -436,8 +437,8 @@ pub fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     candidate(dir, stem, ext, i)
 }
 
-/// Nuova nota UTF-8 in `dir` (relativa, `""` = la root) con `body`. Non sovrascrive mai: nome unico
-/// e creazione esclusiva. Restituisce il percorso relativo.
+/// New UTF-8 note in `dir` (relative, `""` = the root) with `body`. Never overwrites: unique name and
+/// exclusive creation. Returns the relative path.
 pub fn create_note(root: &Path, dir: &str, title: &str, body: &str) -> CortexResult<String> {
     let stem = match file_stem_from_title(title) {
         s if s.is_empty() => UNTITLED.to_string(),
@@ -479,8 +480,8 @@ pub fn create_note(root: &Path, dir: &str, title: &str, body: &str) -> CortexRes
     Err(CortexError::Io("No free name for the note.".into()))
 }
 
-/// Rinomina file o cartella restando nella stessa cartella; un file mantiene l'estensione. Solo
-/// le maiuscole diverse: passa da un nome temporaneo (APFS). Restituisce il nuovo percorso relativo.
+/// Renames a file or folder staying in the same folder; a file keeps its extension. Case-only change:
+/// goes through a temporary name (APFS). Returns the new relative path.
 pub fn rename(root: &Path, rel: &str, new_name: &str) -> CortexResult<String> {
     let rel = clean_relative(rel)?;
     let path = resolve(root, rel)?;
@@ -515,7 +516,7 @@ pub fn rename(root: &Path, rel: &str, new_name: &str) -> CortexResult<String> {
         return Ok(new_rel);
     }
     if new_file.to_lowercase() == old_name.to_lowercase() {
-        // Su un volume che distingue le maiuscole `dest` può essere un altro file: mai sostituirlo.
+        // On a case-sensitive volume `dest` may be another file: never replace it.
         use std::os::unix::fs::MetadataExt;
         if let Ok(d) = std::fs::symlink_metadata(&dest) {
             if (d.dev(), d.ino()) != (meta.dev(), meta.ino()) {
@@ -527,7 +528,7 @@ pub fn rename(root: &Path, rel: &str, new_name: &str) -> CortexResult<String> {
         let tmp = parent.join(format!(".cortex-rename-{}", uuid::Uuid::new_v4().simple()));
         std::fs::rename(&path, &tmp).map_err(|e| CortexError::io("Rename failed", &e))?;
         if let Err(e) = std::fs::rename(&tmp, &dest) {
-            // Il nome di prima torna al suo posto: niente file nascosto col nome temporaneo.
+            // The previous name goes back in place: no hidden file with the temporary name.
             let _ = std::fs::rename(&tmp, &path);
             return Err(CortexError::io("Rename failed", &e));
         }
@@ -542,22 +543,22 @@ pub fn rename(root: &Path, rel: &str, new_name: &str) -> CortexResult<String> {
     Ok(new_rel)
 }
 
-/* ---------- Dove è finita una nota aperta (decisione pura) ---------- */
+/* ---------- Where an open note went (pure decision) ---------- */
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
     pub path: String,
-    /// `None` se il candidato non esiste (o non con queste maiuscole).
+    /// `None` if the candidate does not exist (or not with this case).
     pub identity: Option<FileIdentity>,
-    /// Calcolata solo se serve (ripiego per contenuto).
+    /// Computed only if needed (content fallback).
     pub hash: Option<String>,
-    /// Arrivato con una rinomina in questo stesso gruppo di eventi.
+    /// Arrived with a rename in this same group of events.
     pub renamed_in_batch: bool,
 }
 
-/// Porta di `NoteRelocation.newLocation`. Se il percorso esiste ancora non ci si sposta (un file
-/// ricreato allo stesso percorso è un salvataggio atomico). Poi: stesso inode; altrimenti stesso
-/// contenuto, solo fra i file rinominati nello stesso gruppo e solo se il candidato è unico.
+/// Port of `NoteRelocation.newLocation`. If the path still exists there is no move (a file recreated
+/// at the same path is an atomic save). Then: same inode; otherwise same content, only among the files
+/// renamed in the same group and only if the candidate is unique.
 pub fn new_location(
     recorded: Option<FileIdentity>,
     fingerprint: Option<&str>,

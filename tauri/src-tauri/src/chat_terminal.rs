@@ -1,9 +1,9 @@
-//! T10a: chat e terminale sulla stessa sessione di Claude.
+//! T10a: chat and terminal on the same Claude session.
 //!
-//! Il coordinatore fra `ChatStore` e `TerminalStore`: «Continua nel terminale», «Torna alla chat»,
-//! i tratti nel terminale, i turni catturati dagli hook, la chat che nasce da un terminale Claude
-//! aperto da zero. Il registro dei proprietari (`claude_session::owner`) garantisce che una
-//! sessione abbia un solo processo vivo: un turno di chat oppure un terminale.
+//! The coordinator between `ChatStore` and `TerminalStore`: «Continue in terminal», «Back to chat»,
+//! the stretches in the terminal, the turns captured by the hooks, the chat born from a Claude
+//! terminal opened from scratch. The owner registry (`claude_session::owner`) guarantees that a
+//! session has only one live process: a chat turn or a terminal.
 
 use crate::chat::model::ChatWorkspace;
 use crate::chat::store::{ChatStore, ProjectRef};
@@ -28,7 +28,7 @@ pub struct ChatTerminals {
 }
 
 impl ChatTerminals {
-    /// Collega chat e terminali: stesso registro dei proprietari, ciclo di vita dei terminali.
+    /// Links chats and terminals: same owner registry, terminal life cycle.
     pub fn install(
         chats: Arc<ChatStore>,
         terminals: &Arc<TerminalStore>,
@@ -61,7 +61,7 @@ impl ChatTerminals {
         self.owners.owner(claude_session_id)
     }
 
-    /// Il terminale legato alla chat (vivo o fermo), il più recente.
+    /// The terminal bound to the chat (alive or stopped), the most recent one.
     fn linked(&self, project_id: &str, chat_id: &str) -> CortexResult<Option<TerminalRecord>> {
         let list: Vec<TerminalRecord> = self
             .terminals()?
@@ -79,9 +79,9 @@ impl ChatTerminals {
             .max_by(|a, b| a.created_at.cmp(&b.created_at)))
     }
 
-    /// «Continua nel terminale»: terminale Claude legato alla chat, nella sua cartella, con la
-    /// stessa sessione (`--resume` se iniziata, altrimenti `--session-id`), modalità e modello.
-    /// Cartella occupata da un altro: `Conflict` (la UI chiede conferma; `force` = parti comunque).
+    /// «Continue in terminal»: Claude terminal bound to the chat, in its folder, with the same session
+    /// (`--resume` if started, otherwise `--session-id`), mode and model.
+    /// Folder busy with someone else: `Conflict` (the UI asks for confirmation; `force` = start anyway).
     #[allow(clippy::too_many_arguments)]
     pub fn continue_in_terminal(
         &self,
@@ -102,15 +102,15 @@ impl ChatTerminals {
                 "This chat's worktree no longer exists: switch to the main folder or pick another worktree.".into(),
             ));
         }
-        // Già aperta: si torna a quel terminale.
+        // Already open: back to that terminal.
         if let Some(tid) = self.chats.live_terminal(&c.id) {
             if terminals.is_running(&tid) {
                 return terminals.info(project, &tid);
             }
         }
         let (sid, started) = self.chats.ensure_session_id(&c.id)?;
-        // Passo zero, punto 3: se `--resume` interattivo non riprendesse le sessioni nate con `-p`,
-        // una chat già iniziata non si apre nel terminale (lo dice, invece di perdere il filo).
+        // Step zero, point 3: if interactive `--resume` did not resume sessions born with `-p`, a chat
+        // already started does not open in the terminal (it says so, instead of losing the thread).
         if started && !self.compat.resume_from_print {
             return Err(CortexError::NotAvailable(
                 "This version of Claude Code cannot resume a chat already started in the terminal: continue here, or open a new chat in the terminal.".into(),
@@ -147,8 +147,8 @@ impl ChatTerminals {
         }
     }
 
-    /// «Torna alla chat»: chiusura gentile del terminale legato, poi proprietario, lock e tratto
-    /// liberi. Niente terminale vivo: non fa niente.
+    /// «Back to chat»: graceful close of the bound terminal, then owner, lock and stretch released.
+    /// No live terminal: it does nothing.
     pub fn return_to_chat(&self, chat_id: &str) -> CortexResult<()> {
         let terminals = self.terminals()?;
         let Some(tid) = self.chats.live_terminal(chat_id) else {
@@ -225,7 +225,7 @@ impl TerminalLifecycle for ChatTerminals {
         if record.chat_id.is_some() {
             return;
         }
-        // I record vecchi (`ContinueLatest`, senza id) non si legano.
+        // Old records (`ContinueLatest`, without an id) are not bound.
         let Some(sid) = &record.claude_session_id else {
             return;
         };

@@ -1,6 +1,6 @@
-//! Comandi IPC delle pipeline (T7). Le letture e i giri girano fuori dal thread della UI; ogni giro
-//! che cambia emette `pipelines-changed { projectId, pipelineId, runId }` (e il `Channel` di chi l'ha
-//! avviato riceve la vista intera del giro).
+//! Pipeline IPC commands (T7). Reads and runs happen off the UI thread; every run that changes emits
+//! `pipelines-changed { projectId, pipelineId, runId }` (and the `Channel` of whoever started it
+//! receives the whole view of the run).
 
 use crate::agentic::scan;
 use crate::error::{CortexError, CortexResult};
@@ -60,7 +60,7 @@ pub async fn load_run(
     blocking(move || svc.load_run(&root, &pipeline_id, &run_id)).await
 }
 
-/// Salva una pipeline (anche la proposta accettata di «Leggi con l'AI»): sempre validata.
+/// Saves a pipeline (the accepted «Read with AI» proposal too): always validated.
 #[tauri::command]
 pub async fn save_pipeline(
     project_id: String,
@@ -84,7 +84,7 @@ pub async fn save_pipeline(
     .await
 }
 
-/// I problemi di una pipeline (la proposta modificata a mano, prima di Accetta).
+/// A pipeline's problems (the proposal edited by hand, before Accept).
 #[tauri::command]
 pub async fn validate_pipeline(
     project_id: String,
@@ -93,7 +93,7 @@ pub async fn validate_pipeline(
     state: State<'_, AppState>,
 ) -> CortexResult<Vec<Issue>> {
     let root = root(&state, &project_id)?;
-    // Come all'avvio: solo i bot abilitati su questo progetto e non archiviati.
+    // As at start: only the bots enabled on this project and not archived.
     let bots: Vec<String> = state
         .bots
         .list()
@@ -121,8 +121,8 @@ pub async fn validate_pipeline(
     .await
 }
 
-/// Avvia un giro di ciò che l'utente ha visto: `expected_hash` è l'impronta di `pipeline.json` della
-/// vista confermata (comandi compresi); se il file è cambiato nel frattempo, `conflict`.
+/// Starts a run of what the user saw: `expected_hash` is the fingerprint of `pipeline.json` of the
+/// confirmed view (commands included); if the file changed in the meantime, `conflict`.
 #[tauri::command]
 pub async fn start_run(
     project_id: String,
@@ -182,7 +182,7 @@ pub async fn gate_decision(
     .await
 }
 
-/// Risponde a una domanda di questions.md; `answer` assente = «Tieni il default».
+/// Answers a question of questions.md; `answer` absent = «Keep the default».
 #[tauri::command]
 pub async fn answer_question(
     project_id: String,
@@ -219,8 +219,8 @@ pub async fn verify_notary(
     blocking(move || svc.verify(&root, &pipeline_id, &run_id)).await
 }
 
-/// «Leggi con l'AI»: inventario dalla mappa di T6 e un turno di agente in sola lettura che
-/// propone una pipeline. Nessun file scritto: la proposta si accetta con `save_pipeline`.
+/// «Read with AI»: inventory from the T6 map and a read-only agent turn that proposes a pipeline.
+/// No file written: the proposal is accepted with `save_pipeline`.
 #[tauri::command]
 pub async fn infer_pipeline(
     project_id: String,

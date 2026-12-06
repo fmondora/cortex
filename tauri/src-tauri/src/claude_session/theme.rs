@@ -1,31 +1,31 @@
-//! T10b §1 «La TUI di Claude»: il tema di Claude Code nei terminali aperti da Cortex.
+//! T10b §1 «Claude's TUI»: Claude Code's theme in the terminals opened by Cortex.
 //!
-//! Dalla documentazione (settings-reference, voce `theme`; terminal-config): i temi `light-ansi` e
-//! `dark-ansi` usano solo la palette ANSI del terminale, che Cortex prende dal tema. La chiave va nel
-//! file `--settings` del terminale (lo stesso degli hook di T10a), quindi vale per quella esecuzione
-//! e non tocca `~/.claude/settings.json`. Passo zero, punto 5 (`compat::THEME_VIA_SETTINGS`).
+//! From the documentation (settings-reference, `theme` entry; terminal-config): the `light-ansi` and
+//! `dark-ansi` themes use only the terminal's ANSI palette, which Cortex takes from the theme. The key
+//! goes into the terminal's `--settings` file (the same as the T10a hooks), so it holds for that run
+//! and does not touch `~/.claude/settings.json`. Step zero, point 5 (`compat::THEME_VIA_SETTINGS`).
 //!
-//! Punto 6 (`compat::THEME_PLUGIN_DIR`, **spento**): un tema personalizzato di Cortex, portato da un
-//! plugin con `--plugin-dir <data>/claude-theme` e scelto con `"theme": "custom:cortex:<slug>"`, che
-//! dà al messaggio utente una fascia tenue dell'accento. Il formato del plugin e il nome del colore
-//! del messaggio utente **non sono verificati**: stanno tutti qui sotto ([`PLUGIN_MANIFEST`],
-//! [`USER_MESSAGE_KEY`]) e si correggono qui, dopo il giro a mano descritto nel README.
+//! Point 6 (`compat::THEME_PLUGIN_DIR`, **off**): a custom Cortex theme, brought by a plugin with
+//! `--plugin-dir <data>/claude-theme` and chosen with `"theme": "custom:cortex:<slug>"`, that gives the
+//! user message a faint band of the accent. The plugin format and the name of the user message color
+//! **are not verified**: they are all below ([`PLUGIN_MANIFEST`], [`USER_MESSAGE_KEY`]) and are fixed
+//! here, after the manual run described in the README.
 
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-/// La cartella del plugin del tema, dentro la cartella dati di Cortex (mai sotto `~/.claude`).
+/// The theme plugin's folder, inside Cortex's data folder (never under `~/.claude`).
 pub const PLUGIN_DIR: &str = "claude-theme";
-/// Il nome del plugin (il prefisso del tema: `custom:cortex:<slug>`).
+/// The plugin's name (the theme prefix: `custom:cortex:<slug>`).
 pub const PLUGIN_NAME: &str = "cortex";
-/// Da verificare (punto 6): il percorso del manifesto e della cartella dei temi in un plugin.
+/// To verify (point 6): the path of the manifest and of the themes folder in a plugin.
 pub const PLUGIN_MANIFEST: &str = ".claude-plugin/plugin.json";
 pub const PLUGIN_THEMES: &str = "themes";
-/// Da verificare (punto 6): la chiave del colore di sfondo del messaggio utente.
+/// To verify (point 6): the key of the user message background color.
 pub const USER_MESSAGE_KEY: &str = "userMessageBackground";
 
-/// Ciò che il frontend dice dell'aspetto di Cortex (`set_terminal_appearance`): la variante
-/// effettiva e, per il tema personalizzato di Claude, accento e sfondo del terminale.
+/// What the frontend says about Cortex's appearance (`set_terminal_appearance`): the effective variant
+/// and, for Claude's custom theme, the terminal's accent and background.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalAppearance {
@@ -33,12 +33,12 @@ pub struct TerminalAppearance {
     /// `#rrggbb`.
     #[serde(default)]
     pub accent: Option<String>,
-    /// `#rrggbb`: lo sfondo del terminale.
+    /// `#rrggbb`: the terminal background.
     #[serde(default)]
     pub background: Option<String>,
 }
 
-/// Il tema ANSI di Claude Code per la variante.
+/// Claude Code's ANSI theme for the variant.
 pub fn ansi_theme(dark: bool) -> &'static str {
     if dark {
         "dark-ansi"
@@ -47,7 +47,7 @@ pub fn ansi_theme(dark: bool) -> &'static str {
     }
 }
 
-/// Lo slug del tema personalizzato per la variante.
+/// The custom theme's slug for the variant.
 pub fn custom_slug(dark: bool) -> &'static str {
     if dark {
         "cortex-scuro"
@@ -56,7 +56,7 @@ pub fn custom_slug(dark: bool) -> &'static str {
     }
 }
 
-/// Che cosa aggiunge il tema all'avvio di Claude: il valore di `theme` e gli argomenti in più.
+/// What the theme adds when Claude starts: the value of `theme` and the extra arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaudeTheme {
     pub theme: String,
@@ -72,7 +72,7 @@ fn hex(c: &str) -> Option<[u8; 3]> {
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
-/// `a` mescolato a `b` (quota di `a`), in `#rrggbb`.
+/// `a` mixed into `b` (share of `a`), as `#rrggbb`.
 fn mix(a: [u8; 3], b: [u8; 3], share: f64) -> String {
     let c: Vec<u8> = (0..3)
         .map(|i| (a[i] as f64 * share + b[i] as f64 * (1.0 - share)).round() as u8)
@@ -80,8 +80,8 @@ fn mix(a: [u8; 3], b: [u8; 3], share: f64) -> String {
     format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
 
-/// Scrive il plugin del tema in `<data>/claude-theme` (punto 6). Il messaggio utente su una fascia
-/// dell'accento al 14% sullo sfondo del terminale.
+/// Writes the theme plugin to `<data>/claude-theme` (point 6). The user message on a band of the accent
+/// at 14% over the terminal background.
 pub fn write_plugin(data: &Path, a: &TerminalAppearance) -> std::io::Result<PathBuf> {
     let dir = data.join(PLUGIN_DIR);
     let manifest = dir.join(PLUGIN_MANIFEST);
@@ -127,9 +127,9 @@ fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// Il tema di Claude per un terminale: `None` se l'interruttore è spento o il punto 5 non regge.
-/// Con il punto 6 il tema personalizzato (e il suo plugin scritto nella cartella dati), altrimenti
-/// `light-ansi` / `dark-ansi`.
+/// Claude's theme for a terminal: `None` if the switch is off or point 5 does not hold. With point 6
+/// the custom theme (and its plugin written in the data folder), otherwise `light-ansi` /
+/// `dark-ansi`.
 pub fn for_terminal(
     data: &Path,
     enabled: bool,
@@ -162,7 +162,7 @@ mod tests {
     use crate::claude_session::compat::Compat;
 
     #[test]
-    fn tema_secondo_variante_e_interruttore() {
+    fn theme_by_variant_and_switch() {
         let d = Path::new("/nonesiste");
         let c = Compat::default();
         let dark = TerminalAppearance {
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn plugin_del_tema_nella_cartella_dati() {
+    fn theme_plugin_in_the_data_folder() {
         let dir = tempfile::Builder::new()
             .prefix("cortex-tema-")
             .tempdir_in("/tmp")
@@ -209,7 +209,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(theme["base"], "light-ansi");
-        // 14% di #5250cc su #f1efea.
+        // 14% of #5250cc over #f1efea.
         assert_eq!(theme["colors"][USER_MESSAGE_KEY], "#dbd9e6");
     }
 }

@@ -1,6 +1,6 @@
-//! Permessi delle chat (porta di `Cortex/Models/ChatPermissions.swift` e
-//! `Cortex/Stores/ChatPermissionDefaults.swift`): Bash, impostazioni del progetto, MCP; validazione
-//! delle regole; proposte per i rifiuti; predefiniti per progetto in `chat-permissions.json`.
+//! Chat permissions (port of `Cortex/Models/ChatPermissions.swift` and
+//! `Cortex/Stores/ChatPermissionDefaults.swift`): Bash, project settings, MCP; rule validation;
+//! proposals for denials; per-project defaults in `chat-permissions.json`.
 
 use super::model::{ChatMode, ChatPermissionDenial, DenialKind};
 use crate::error::{CortexError, CortexResult};
@@ -27,7 +27,7 @@ pub enum McpAccess {
     Allowlist,
 }
 
-/// Permessi extra di una chat (o predefiniti di un progetto). Tutto spento = sicuro.
+/// A chat's extra permissions (or a project's defaults). Everything off = safe.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Default)]
 pub struct ChatPermissions {
     pub bash: BashAccess,
@@ -40,7 +40,7 @@ pub struct ChatPermissions {
     pub mcp_rules: Vec<String>,
 }
 
-/// Tollerante come Swift: valori sconosciuti tornano spenti, le regole non valide si scartano.
+/// Tolerant like Swift: unknown values go back to off, invalid rules are dropped.
 impl<'de> Deserialize<'de> for ChatPermissions {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v = serde_json::Value::deserialize(d)?;
@@ -74,7 +74,7 @@ impl<'de> Deserialize<'de> for ChatPermissions {
 }
 
 impl ChatPermissions {
-    /// Bash su una cartella equivale a poterci scrivere: prende il lock.
+    /// Bash on a folder is the same as being able to write there: it takes the lock.
     pub fn writes(&self) -> bool {
         self.bash != BashAccess::Off
     }
@@ -94,7 +94,7 @@ impl ChatPermissions {
     pub fn mcp_allowed(&self, known: &[String]) -> Vec<String> {
         let mut rules: Vec<String> = vec![];
         if self.mcp == McpAccess::All {
-            // Solo nomi non ambigui: un server con «__» nel nome coprirebbe strumenti di altri.
+            // Only unambiguous names: a server with «__» in its name would cover other servers' tools.
             rules.extend(
                 known
                     .iter()
@@ -102,9 +102,9 @@ impl ChatPermissions {
                     .cloned(),
             );
         }
-        // Una regola che Claude Code potrebbe leggere come un altro server noto non si passa:
-        // `mcp__srv` con un server `srv__x` fra quelli noti (Claude Code potrebbe dividere al primo
-        // `__`), o `mcp__srv__x` quando `srv__x` è un server (T4).
+        // A rule Claude Code might read as another known server is not passed: `mcp__srv` with a
+        // `srv__x` server among the known ones (Claude Code might split at the first `__`), or
+        // `mcp__srv__x` when `srv__x` is a server (T4).
         rules.extend(
             self.active_mcp_rules()
                 .iter()
@@ -131,7 +131,7 @@ impl ChatPermissions {
         out
     }
 
-    /// Aggiunge una regola (Bash o MCP) attivando la categoria se era spenta.
+    /// Adds a rule (Bash or MCP) turning the category on if it was off.
     pub fn adding(&self, rule: &str) -> ChatPermissions {
         let mut c = self.clone();
         let rule = rule.trim().to_string();
@@ -167,7 +167,7 @@ impl ChatPermissions {
             .any(|r| mcp_rule_covers(r, tool))
     }
 
-    /// Riassunto di una riga.
+    /// One-line summary.
     pub fn summary(&self) -> String {
         let mut parts = vec![];
         match self.bash {
@@ -227,9 +227,9 @@ const WRAPPERS: &[&str] = &[
     "corepack",
 ];
 
-/// Programmi che con certe opzioni o comandi interni eseguono altri comandi (`rg --pre`, `fd -x`,
+/// Programs that run other commands with certain options or internal commands (`rg --pre`, `fd -x`,
 /// `vim -c '!…'`, `sqlite3 '.shell'`, `lldb -o 'platform shell'`, `man -P`, `zip -TT`, `gsed e`…):
-/// solo il comando esatto, mai con `:*` (T4; in Swift passavano col prefisso).
+/// only the exact command, never with `:*` (T4; in Swift they passed with the prefix).
 const COMMAND_RUNNING_PROGRAMS: &[&str] = &[
     "rg",
     "fd",
@@ -253,13 +253,13 @@ const COMMAND_RUNNING_PROGRAMS: &[&str] = &[
     "git-lfs",
 ];
 
-/// Estensioni che rendono un argomento «uno script» per un interprete (`python3 scripts/x.py:*`).
+/// Extensions that make an argument «a script» for an interpreter (`python3 scripts/x.py:*`).
 const SCRIPT_EXTENSIONS: &[&str] = &[
     "py", "js", "mjs", "cjs", "ts", "mts", "cts", "sh", "bash", "zsh", "rb", "pl", "php", "lua",
     "r", "jl", "swift", "tcl", "exs", "groovy", "kts", "ps1", "awk",
 ];
 
-/// `w` è il percorso di uno script (non un'opzione né un sottocomando come `run`, `eval`, `x`).
+/// `w` is the path of a script (not an option nor a subcommand like `run`, `eval`, `x`).
 fn is_script_arg(w: &str) -> bool {
     if w.starts_with('-') || w.starts_with('+') {
         return false;
@@ -314,11 +314,11 @@ const INTERPRETERS: &[&str] = &[
     "pnpx",
 ];
 
-/// Sottocomandi che eseguono codice del progetto o dei pacchetti (build, test, script di
-/// `package.json`, `build.rs`, plugin dei pacchetti) e che hanno opzioni capaci di lanciare altri
-/// comandi (`cargo --config`, `npm --script-shell`…): solo il comando esatto, mai con `:*`.
-/// Differenza da Swift (T4): lì `cargo test:*`, `npm test:*`, `swift build:*` si proponevano col
-/// prefisso e `npm run:*`, `cargo run:*` erano ammessi.
+/// Subcommands that run code of the project or of packages (build, test, `package.json` scripts,
+/// `build.rs`, package plugins) and that have options able to launch other commands
+/// (`cargo --config`, `npm --script-shell`…): only the exact command, never with `:*`.
+/// Difference from Swift (T4): there `cargo test:*`, `npm test:*`, `swift build:*` were proposed with
+/// the prefix and `npm run:*`, `cargo run:*` were allowed.
 const PROJECT_CODE_SUBCOMMANDS: &[&str] = &[
     "npm run",
     "npm run-script",
@@ -363,7 +363,7 @@ const PROJECT_CODE_SUBCOMMANDS: &[&str] = &[
     "docker compose",
 ];
 
-/// Programmi di build che eseguono le ricette del progetto qualunque sia l'argomento: niente `:*`.
+/// Build programs that run the project's recipes whatever the argument: no `:*`.
 const BUILD_RUNNERS: &[&str] = &[
     "make",
     "gmake",
@@ -384,8 +384,8 @@ const BUILD_RUNNERS: &[&str] = &[
     "sbt",
 ];
 
-/// Opzioni che eseguono comandi o scrivono file dove vogliono: dopo un prefisso consentito non
-/// sono coperte (e una regola che le contiene non è valida).
+/// Options that run commands or write files wherever they like: after an allowed prefix they are not
+/// covered (and a rule containing them is not valid).
 const DANGEROUS_OPTIONS: &[&str] = &[
     "--config",
     "--exec",
@@ -511,12 +511,12 @@ pub const EXACT_PROGRAMS: &[&str] = &[
     "unlink",
 ];
 
-/// I soli sottocomandi ammessi con `:*` (e proposti col prefisso): per i programmi con
-/// sottocomandi (`git`, `npm`, `cargo`…) è un **elenco di cose ammesse**, tutto il resto solo come
-/// comando esatto. Differenza da Swift (T4): lì valeva un elenco di divieti, e alias (`cargo t`,
-/// `npm rum`), toolchain (`cargo +nightly`) o sottocomandi non elencati (`git rebase --exec`,
-/// `npm init`, `brew ruby`) passavano col prefisso; `swift build`, `cargo test`, `npm test`… si
-/// proponevano col prefisso.
+/// The only subcommands allowed with `:*` (and proposed with the prefix): for programs with
+/// subcommands (`git`, `npm`, `cargo`…) it is an **allowlist**, everything else only as an exact
+/// command. Difference from Swift (T4): there a denylist applied, and aliases (`cargo t`, `npm rum`),
+/// toolchains (`cargo +nightly`) or unlisted subcommands (`git rebase --exec`, `npm init`,
+/// `brew ruby`) passed with the prefix; `swift build`, `cargo test`, `npm test`… were proposed with
+/// the prefix.
 const PREFIX_SAFE_SUBCOMMANDS: &[&str] = &["git status", "git blame"];
 
 const DANGEROUS_FRAGMENTS: &[&str] = &[
@@ -529,7 +529,7 @@ const DANGEROUS_FRAGMENTS: &[&str] = &[
     "skip-permissions",
 ];
 
-/// Argomenti che saltano permessi o sandbox (`AgentSafety`).
+/// Arguments that skip permissions or sandbox (`AgentSafety`).
 pub fn dangerous_arguments(args: &[String]) -> Vec<String> {
     args.iter()
         .filter(|a| {
@@ -544,9 +544,9 @@ pub fn program_name(program: &str) -> String {
     program.rsplit('/').next().unwrap_or(program).to_lowercase()
 }
 
-/// Il nome senza il numero di versione in coda: `python3.12` → `python`, `node20` → `node`,
-/// `pip3.11` → `pip`. Differenza da Swift (T4): lì gli interpreti si riconoscevano solo per nome
-/// esatto e `Bash(python3.12:*)` passava il controllo.
+/// The name without the trailing version number: `python3.12` → `python`, `node20` → `node`,
+/// `pip3.11` → `pip`. Difference from Swift (T4): there interpreters were recognized only by exact
+/// name and `Bash(python3.12:*)` passed the check.
 pub fn program_family(name: &str) -> &str {
     let t = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-' || c == '_');
     if t.is_empty() {
@@ -556,7 +556,7 @@ pub fn program_family(name: &str) -> &str {
     }
 }
 
-/// `name` (o la sua famiglia senza versione) è in `list`.
+/// `name` (or its family without version) is in `list`.
 fn listed(name: &str, list: &[&str]) -> bool {
     list.contains(&name) || list.contains(&program_family(name))
 }
@@ -582,7 +582,7 @@ fn common_issue(rule: &str) -> Option<String> {
     None
 }
 
-/// `None` = regola Bash valida.
+/// `None` = valid Bash rule.
 pub fn issue_bash(rule: &str) -> Option<String> {
     if let Some(i) = common_issue(rule) {
         return Some(i);
@@ -660,7 +660,7 @@ pub fn issue_bash(rule: &str) -> Option<String> {
         if EXACT_SUBCOMMANDS.contains(&pair.as_str()) {
             return Some(format!("“{program} {}” talks to remotes (options like --upload-pack run commands): allow only the exact command.", words[1]));
         }
-        // Elenco di cose ammesse: alias, abbreviazioni e sottocomandi non elencati restano fuori.
+        // Allowlist: aliases, abbreviations and unlisted subcommands stay out.
         if !PREFIX_SAFE_SUBCOMMANDS.contains(&pair.as_str()) {
             let safe = PREFIX_SAFE_SUBCOMMANDS
                 .iter()
@@ -683,8 +683,8 @@ pub fn issue_bash(rule: &str) -> Option<String> {
     None
 }
 
-/// Un pezzo di nome MCP (server o strumento): lettere, cifre, `_` e `-`, senza `_` all'inizio o
-/// alla fine (così `___` non nasconde un confine ambiguo fra server e strumento).
+/// A piece of an MCP name (server or tool): letters, digits, `_` and `-`, without `_` at the start or
+/// at the end (so `___` does not hide an ambiguous boundary between server and tool).
 fn mcp_part_ok(part: &str) -> bool {
     !part.is_empty()
         && !part.starts_with('_')
@@ -694,15 +694,15 @@ fn mcp_part_ok(part: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// `mcp__server` → `[server]`, `mcp__server__strumento` → `[server, strumento]`; `None` se il nome
-/// non è valido o è ambiguo (più di un `__` dopo il server: non si sa dove finisce il server).
+/// `mcp__server` → `[server]`, `mcp__server__tool` → `[server, tool]`; `None` if the name is not valid
+/// or is ambiguous (more than one `__` after the server: it is unclear where the server ends).
 pub fn mcp_parts(name: &str) -> Option<Vec<&str>> {
     let body = name.strip_prefix("mcp__")?;
     let parts: Vec<&str> = body.split("__").collect();
     (parts.len() <= 2 && parts.iter().all(|p| mcp_part_ok(p))).then_some(parts)
 }
 
-/// La regola, per Claude Code, potrebbe toccare anche un server noto diverso da quello che dice?
+/// Might the rule, for Claude Code, also touch a known server other than the one it names?
 pub fn mcp_rule_ambiguous_with(rule: &str, known: &[String]) -> bool {
     let base = rule.strip_suffix("__*").unwrap_or(rule);
     known.iter().any(|k| {
@@ -712,7 +712,7 @@ pub fn mcp_rule_ambiguous_with(rule: &str, known: &[String]) -> bool {
     })
 }
 
-/// `None` = regola MCP valida.
+/// `None` = valid MCP rule.
 pub fn issue_mcp(rule: &str) -> Option<String> {
     if let Some(i) = common_issue(rule) {
         return Some(i);
@@ -753,8 +753,8 @@ pub fn issue(rule: &str) -> Option<String> {
     Some("rule not recognized: use Bash(prefix:*) or mcp__server[__tool].".into())
 }
 
-/// Server di uno strumento MCP: `mcp__fx__ping` → `mcp__fx`. `None` se il nome non è
-/// `mcp__server__strumento` con un solo `__` di separazione (nome ambiguo).
+/// Server of an MCP tool: `mcp__fx__ping` → `mcp__fx`. `None` if the name is not
+/// `mcp__server__tool` with a single separating `__` (ambiguous name).
 pub fn mcp_server_of_tool(name: &str) -> Option<String> {
     match mcp_parts(name)?.as_slice() {
         [server, _tool] => Some(format!("mcp__{server}")),
@@ -762,10 +762,10 @@ pub fn mcp_server_of_tool(name: &str) -> Option<String> {
     }
 }
 
-/// La regola copre lo strumento? Confronto esatto di server e strumento (T4, più stretto di
-/// Swift): `mcp__srv__tool` copre solo `mcp__srv__tool`; `mcp__srv` (o `mcp__srv__*`) copre gli
-/// strumenti `mcp__srv__x` con un solo `__`, mai quelli di `mcp__srv__altro__x` né di
-/// `mcp__srv_bis__x`. Una regola non valida non copre nulla.
+/// Does the rule cover the tool? Exact comparison of server and tool (T4, stricter than Swift):
+/// `mcp__srv__tool` covers only `mcp__srv__tool`; `mcp__srv` (or `mcp__srv__*`) covers the tools
+/// `mcp__srv__x` with a single `__`, never those of `mcp__srv__other__x` nor of `mcp__srv_bis__x`.
+/// An invalid rule covers nothing.
 pub fn mcp_rule_covers(rule: &str, tool: &str) -> bool {
     if issue_mcp(rule).is_some() {
         return false;
@@ -784,19 +784,19 @@ pub fn mcp_rule_covers(rule: &str, tool: &str) -> bool {
     }
 }
 
-/// Caratteri che, ovunque nel comando (anche fra virgolette), lo rendono non coperto da una regola:
-/// concatenazioni (`;`, `&&`, `||`, `|`, `&`), sostituzioni (`$(`, `` ` ``, `$`), redirezioni
-/// (`<`, `>`), sottoshell e gruppi, glob, storia, commenti, escape, a capo.
+/// Characters that, anywhere in the command (even inside quotes), make it not covered by a rule:
+/// chaining (`;`, `&&`, `||`, `|`, `&`), substitutions (`$(`, `` ` ``, `$`), redirections (`<`, `>`),
+/// subshells and groups, globs, history, comments, escapes, newlines.
 const COMMAND_META: &str = ";&|<>$`(){}[]*?!#\\\n\r";
 
-/// La regola copre il comando? (Serve a dire «basta rimandare» e a chiudere un riquadro di rifiuto.)
+/// Does the rule cover the command? (Used to say «Not now is enough» and to close a denial box.)
 ///
-/// Più stretta di Swift (T4): la regola deve essere valida; il comando dev'essere **uno solo e
-/// semplice** (nessun metacarattere di shell, vedi [`COMMAND_META`], niente assegnazioni di
-/// variabili in testa); il confronto è per parole intere dopo aver tolto le virgolette: una regola
-/// con prefisso copre il comando se le sue parole sono le prime del comando, una regola esatta se
-/// le parole coincidono tutte. Dopo un prefisso, le opzioni di [`DANGEROUS_OPTIONS`] non sono
-/// coperte. In Swift `Bash(git status:*)` copriva anche `git status && rm -rf ~`.
+/// Stricter than Swift (T4): the rule must be valid; the command must be **a single simple one** (no
+/// shell metacharacters, see [`COMMAND_META`], no leading variable assignments); the comparison is by
+/// whole words after removing the quotes: a prefix rule covers the command if its words are the
+/// command's first ones, an exact rule if all the words match. After a prefix, the options in
+/// [`DANGEROUS_OPTIONS`] are not covered. In Swift `Bash(git status:*)` also covered
+/// `git status && rm -rf ~`.
 pub fn bash_rule_covers(rule: &str, command: &str) -> bool {
     if issue_bash(rule).is_some() {
         return false;
@@ -838,7 +838,7 @@ pub fn bash_rule_covers(rule: &str, command: &str) -> bool {
     }
 }
 
-/// Server dichiarati nel `.mcp.json` della cartella.
+/// Servers declared in the folder's `.mcp.json`.
 pub fn project_mcp_servers(directory: &str) -> Vec<String> {
     let Ok(bytes) = std::fs::read(Path::new(directory).join(".mcp.json")) else {
         return vec![];
@@ -869,8 +869,8 @@ pub fn project_mcp_servers(directory: &str) -> Vec<String> {
         .collect()
 }
 
-/// Le impostazioni del progetto (`.claude/settings.json` o `settings.local.json` nella cartella del
-/// progetto, mai quelle dell'utente) abilitano almeno un plugin?
+/// Do the project settings (`.claude/settings.json` or `settings.local.json` in the project folder,
+/// never the user's) enable at least one plugin?
 pub fn project_enables_plugins(directory: &str) -> bool {
     ["settings.json", "settings.local.json"].iter().any(|f| {
         let Ok(bytes) = std::fs::read(Path::new(directory).join(".claude").join(f)) else {
@@ -887,13 +887,13 @@ pub fn project_enables_plugins(directory: &str) -> bool {
     })
 }
 
-/* ---------- Proposte per i rifiuti ---------- */
+/* ---------- Proposals for denials ---------- */
 
-/// Cosa proporre per un'azione negata.
+/// What to propose for a denied action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Suggestion {
-    /// Una regola; per MCP un'alternativa più larga (il server).
+    /// A rule; for MCP a wider alternative (the server).
     Rule {
         rule: String,
         alternative: Option<String>,
@@ -918,7 +918,7 @@ fn is_workspace_script(program: &str) -> bool {
         && !program.split('/').any(|p| p == "..")
 }
 
-/// Divide su `&&`, `||`, `;`, `|` e a capo (rispettando le virgolette). `None` = virgolette aperte.
+/// Splits on `&&`, `||`, `;`, `|` and newlines (respecting quotes). `None` = unclosed quotes.
 pub fn simple_commands(command: &str) -> Option<Vec<Vec<String>>> {
     let mut commands = vec![];
     let mut words: Vec<String> = vec![];
@@ -975,7 +975,7 @@ pub fn simple_commands(command: &str) -> Option<Vec<Vec<String>>> {
     Some(commands)
 }
 
-/// Regola più stretta ragionevole per un comando negato: `(regola, nota)`.
+/// Narrowest reasonable rule for a denied command: `(rule, note)`.
 pub fn bash_proposal(command: &str) -> (Option<String>, Option<String>) {
     let command = command.trim();
     if command.is_empty() {
@@ -1044,9 +1044,8 @@ pub fn suggestion(
     if denial.kind == DenialKind::Unavailable {
         if name.starts_with("mcp__") && !permissions.project_servers {
             if let Some(server) = mcp_server_of_tool(name) {
-                // Un server di plugin si propone solo se le impostazioni del progetto abilitano dei
-                // plugin (T4; Swift lo proponeva sempre, caricando hook e permessi del progetto
-                // senza motivo).
+                // A plugin server is proposed only if the project settings enable plugins (T4; Swift
+                // always proposed it, loading the project's hooks and permissions for no reason).
                 if declared.contains(&server)
                     || (name.starts_with("mcp__plugin_") && project_plugins)
                 {
@@ -1112,11 +1111,11 @@ struct StoredDefaults {
     projects: BTreeMap<String, serde_json::Value>,
 }
 
-/// Esito della sola decodifica di `chat-permissions.json` (verifica del passaggio, T8), con le stesse
-/// regole di `PermissionDefaults::load`, senza toccare nulla.
+/// Outcome of decoding `chat-permissions.json` only (handover check, T8), with the same rules as
+/// `PermissionDefaults::load`, without touching anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DefaultsCheck {
-    /// Progetti tenuti e voci scartate (chiave non UUID, permessi non validi o troppo larghi).
+    /// Projects kept and entries dropped (key not a UUID, permissions invalid or too wide).
     Ok {
         kept: usize,
         dropped: usize,
@@ -1147,13 +1146,13 @@ pub fn check_defaults(bytes: &[u8]) -> DefaultsCheck {
     }
 }
 
-/// Predefiniti per progetto. File mancante o illeggibile = sicuri; un file illeggibile si mette da
-/// parte (`chat-permissions.corrotto-<stamp>.json`), mai sovrascritto.
+/// Per-project defaults. Missing or unreadable file = safe; an unreadable file is set aside
+/// (`chat-permissions.corrotto-<stamp>.json`), never overwritten.
 #[derive(Debug, Default, Clone)]
 pub struct PermissionDefaults {
     pub by_project: BTreeMap<String, ChatPermissions>,
     pub warning: Option<String>,
-    /// Più recente di noi: non si sovrascrive.
+    /// Newer than us: not overwritten.
     pub newer: bool,
 }
 
@@ -1209,7 +1208,7 @@ impl PermissionDefaults {
             .unwrap_or_default()
     }
 
-    /// Aggiunge regole (e i server del progetto) ai predefiniti: «Consenti nel progetto».
+    /// Adds rules (and the project's servers) to the defaults: «Allow in the project».
     pub fn add(&mut self, project_id: &str, rules: &[String], project_servers: bool) -> bool {
         let mut p = self.get(project_id);
         for r in rules {
@@ -1223,7 +1222,7 @@ impl PermissionDefaults {
         self.set(project_id, p)
     }
 
-    /// `true` se è cambiato (e va salvato).
+    /// `true` if it changed (and must be saved).
     pub fn set(&mut self, project_id: &str, p: ChatPermissions) -> bool {
         if !p.issues().is_empty() || self.get(project_id) == p {
             return false;
@@ -1258,7 +1257,7 @@ impl PermissionDefaults {
     }
 }
 
-/// `<dir>/<base>.<ext>`, con `-1`, `-2`… se il nome c'è già.
+/// `<dir>/<base>.<ext>`, with `-1`, `-2`… if the name already exists.
 pub fn side_name(dir: &Path, base: &str, ext: &str) -> PathBuf {
     let mut candidate = dir.join(format!("{base}.{ext}"));
     let mut n = 1;

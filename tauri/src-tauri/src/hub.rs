@@ -1,9 +1,9 @@
-//! Il punto d'incontro fra le sorgenti (terminali, chat, Sessioni; poi bot e pipeline) e le due
-//! viste globali: Attenzioni (`attentions.rs`) e «In esecuzione ora» (`running.rs`). Le sorgenti
-//! chiamano le funzioni qui sotto e non sanno nulla dei file o degli eventi.
+//! The meeting point between the sources (terminals, chats, Sessions; later bots and pipelines) and the
+//! two global views: Attention (`attentions.rs`) and «Running now» (`running.rs`). The sources call the
+//! functions below and know nothing about files or events.
 //!
-//! Conosce anche ciò che è **a schermo** (`Focus`, dalla UI): un terminale che suona mentre lo
-//! guardi, o una chat che fallisce mentre è aperta, non creano Attenzioni.
+//! It also knows what is **on screen** (`Focus`, from the UI): a terminal that rings while you look at
+//! it, or a chat that fails while open, creates no Attention.
 
 use crate::attentions::{
     Attention, AttentionAction, AttentionKind, AttentionSource, AttentionStore, SourceType,
@@ -13,7 +13,7 @@ use crate::running::{RunningItem, RunningKind, RunningRegistry, Starter, Stopper
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
-/// Ciò che l'utente ha davanti, con la finestra in primo piano (`set_focus` dalla UI).
+/// What the user has in front of them, with the window in front (`set_focus` from the UI).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Focus {
@@ -44,8 +44,8 @@ impl Hub {
         self.focus.lock().map(|f| f.clone()).unwrap_or_default()
     }
 
-    /// Nuovo fuoco: una chat che torna a schermo risolve le sue Attenzioni (il terminale lo fa da
-    /// sé, con l'evento «mostrato» della sua attività).
+    /// New focus: a chat coming back on screen resolves its Attention (the terminal does it by itself,
+    /// with the «shown» event of its activity).
     pub fn set_focus(&self, f: Focus) {
         if let Some(c) = &f.chat_id {
             self.attentions.resolve_source(SourceType::Chat, c);
@@ -63,9 +63,9 @@ impl Hub {
             .is_some_and(|c| c.eq_ignore_ascii_case(id))
     }
 
-    /* ---------- Terminali ---------- */
+    /* ---------- Terminals ---------- */
 
-    /// Un agente nel terminale ti aspetta (campanella o 8 s di silenzio). Testi come Swift.
+    /// An agent in the terminal is waiting for you (bell or 8 s of silence). Texts like Swift.
     pub fn terminal_waiting(
         &self,
         project_id: &str,
@@ -93,7 +93,7 @@ impl Hub {
         );
     }
 
-    /// T10a: Claude nel terminale aspetta un permesso (`Notification` / `permission_prompt`).
+    /// T10a: Claude in the terminal waits for a permission (`Notification` / `permission_prompt`).
     pub fn terminal_permission(&self, project_id: &str, terminal_id: &str, title: &str) {
         self.attentions.raise(
             Attention::new(
@@ -107,8 +107,8 @@ impl Hub {
         );
     }
 
-    /// T10a: il terminale va in pausa. Un'Attenzione aperta resta, col testo della pausa; se non ce
-    /// n'era una, non se ne crea.
+    /// T10a: the terminal is paused. An open Attention stays, with the pause text; if there was none,
+    /// none is created.
     pub fn terminal_paused(&self, project_id: &str, terminal_id: &str, title: &str) {
         let Some(open) = self.attentions.open_for(SourceType::Terminal, terminal_id) else {
             return;
@@ -132,7 +132,7 @@ impl Hub {
 
     /* ---------- Chat ---------- */
 
-    /// Un turno fallito in una chat che non hai davanti.
+    /// A failed turn in a chat you are not looking at.
     pub fn chat_failed(&self, project_id: &str, chat_id: &str, title: &str, reason: &str) {
         if self.chat_focused(chat_id) {
             return;
@@ -149,7 +149,7 @@ impl Hub {
         );
     }
 
-    /// Un permesso rifiutato in una chat che non hai davanti: serve un Consenti o un Rimanda.
+    /// A permission denied in a chat you are not looking at: it needs an Allow or a Not now.
     pub fn chat_denied(&self, project_id: &str, chat_id: &str, title: &str, what: &str) {
         if self.chat_focused(chat_id) {
             return;
@@ -169,7 +169,7 @@ impl Hub {
         self.attentions.resolve_source(SourceType::Chat, chat_id);
     }
 
-    /* ---------- Sessioni ---------- */
+    /* ---------- Sessions ---------- */
 
     pub fn session_ready(&self, project_id: &str, session_id: &str, title: &str, diff: &str) {
         let detail = if diff.trim().is_empty() {
@@ -214,7 +214,7 @@ impl Hub {
 
     /* ---------- Bot (T5) ---------- */
 
-    /// Un giro di un bot parte: una voce per bot (al massimo un turno attivo per bot).
+    /// A bot run starts: one entry per bot (at most one active turn per bot).
     /// `name`/`step`: what the starter knows of itself (a schedule time, a pipeline node).
     pub fn bot_started(
         &self,
@@ -232,7 +232,7 @@ impl Hub {
         self.running.start(item, stopper);
     }
 
-    /// Un giro fallito o non partito. Sorgente `bot:<id>`: un'Attenzione sola per bot (deduplica).
+    /// A run that failed or did not start. Source `bot:<id>`: a single Attention per bot (deduplicated).
     pub fn bot_failed(&self, bot_id: &str, what: &str, reason: &str) {
         self.attentions.raise(
             Attention::new(

@@ -1,12 +1,12 @@
-//! T6: mappa del sistema agentico. Criteri di accettazione:
-//! 1. tre progetti fixture in /tmp (ricco, minimale, vuoto): conteggi e percorsi; frontmatter
-//!    malformato → avviso, non crash;
-//! 2. nessun accesso fuori dalla cartella (registro dei percorsi aperti, link simbolici compresi);
-//! 3. modifica di un agente con conflitto → nessuna sovrascrittura;
-//! 4. repo da 5.000 file scansionato in meno di 300 ms, fuori dal thread chiamante.
+//! T6: map of the agentic system. Acceptance criteria:
+//! 1. three fixture projects in /tmp (`ricco`, minimal, `vuoto`): counts and paths; malformed
+//!    frontmatter → warning, no crash;
+//! 2. no access outside the folder (registry of the opened paths, symbolic links included);
+//! 3. editing an agent with a conflict → no overwrite;
+//! 4. a 5,000-file repo scanned in under 300 ms, off the calling thread.
 //!
-//! Più: plugin (Installa/Rimuovi solo su `.claude/settings.json`), prova MCP solo su richiesta
-//! (server finto in /tmp), giri recenti dal registro, osservatore. Tutto in /tmp, nessuna rete.
+//! Plus: plugins (Install/Remove only on `.claude/settings.json`), MCP probe only on request (fake
+//! server in /tmp), recent runs from the registry, watcher. All in /tmp, no network.
 
 mod common;
 
@@ -41,7 +41,7 @@ fn paths<T>(v: &[T], f: impl Fn(&T) -> &str) -> Vec<String> {
     v.iter().map(|x| f(x).to_string()).collect()
 }
 
-/// Il progetto «ricco»: tutte le piattaforme, un plugin nel repo, un agente rotto.
+/// The «rich» project (`ricco`): all the platforms, a plugin in the repo, a broken agent.
 fn ricco(root: &Path) {
     write(root, "README.md", "# Ricco\n");
     write(root, "CLAUDE.md", "# Regole\n\nScrivi test.\n");
@@ -184,10 +184,10 @@ fn ricco(root: &Path) {
     );
 }
 
-/* ---------- Criterio 1: tre progetti ---------- */
+/* ---------- Criterion 1: three projects ---------- */
 
 #[test]
-fn progetto_ricco_conteggi_e_percorsi() {
+fn rich_project_counts_and_paths() {
     let d = tmp();
     ricco(d.path());
     let m = scan(d.path());
@@ -224,7 +224,7 @@ fn progetto_ricco_conteggi_e_percorsi() {
     assert!(!m.agents[3].to_verify);
     assert!(m.agents[4].to_verify, "Codex: formato da verificare");
     assert_eq!(m.agents[5].plugin.as_deref(), Some("lint@casa"));
-    // Frontmatter malformato: avviso, l'agente c'è lo stesso.
+    // Malformed frontmatter: warning, the agent is there anyway.
     let rotto = &m.agents[1];
     assert!(!rotto.warnings.is_empty());
     assert!(m
@@ -278,7 +278,7 @@ fn progetto_ricco_conteggi_e_percorsi() {
     assert_eq!(m.mcp[0].transport, McpTransport::Stdio);
     assert_eq!(m.mcp[0].env_keys, vec!["API_KEY"]);
     assert_eq!(m.mcp[1].transport, McpTransport::Http);
-    // Nessun segreto nella mappa.
+    // No secrets in the map.
     let json = serde_json::to_string(&m).unwrap();
     for s in ["SEGRETISSIMA", "valore-segreto", "XYZ", "abc123"] {
         assert!(!json.contains(s), "segreto «{s}» nella mappa");
@@ -287,8 +287,8 @@ fn progetto_ricco_conteggi_e_percorsi() {
         paths(&m.plugins, |p| &p.id),
         vec!["lint@casa", "remoto@altrove"]
     );
-    // Origine e luogo distinti (T9): il plugin del repo è nel repo e locale; quello del marketplace
-    // remoto, senza cache dei plugin, non è su questo Mac (non «remoto»: non gira altrove).
+    // Origin and place distinct (T9): the repo's plugin is in the repo and local; the remote
+    // marketplace one, without a plugin cache, is not on this Mac (not «remote»: it does not run elsewhere).
     assert_eq!(
         (m.plugins[0].origin, m.plugins[0].location),
         (Origin::Repo, Location::Local)
@@ -317,7 +317,7 @@ fn progetto_ricco_conteggi_e_percorsi() {
 }
 
 #[test]
-fn progetto_minimale_e_vuoto() {
+fn minimal_and_empty_project() {
     let d = tmp();
     write(d.path(), "CLAUDE.md", "# Solo questo\n");
     let m = scan(d.path());
@@ -335,7 +335,7 @@ fn progetto_minimale_e_vuoto() {
 }
 
 #[test]
-fn file_malformati_avvisi_mai_panico() {
+fn malformed_files_warnings_never_panic() {
     let d = tmp();
     write(d.path(), ".mcp.json", "{ non è json");
     write(d.path(), ".claude/settings.json", "[1, 2]");
@@ -361,12 +361,12 @@ fn file_malformati_avvisi_mai_panico() {
     assert_eq!(m.pipelines.len(), 1);
 }
 
-/* ---------- Criterio 2: niente fuori dalla cartella ---------- */
+/* ---------- Criterion 2: nothing outside the folder ---------- */
 
 #[test]
-fn nessun_accesso_fuori_dalla_cartella_link_compresi() {
-    let fuori = tmp();
-    let o = fuori.path();
+fn no_access_outside_the_folder_links_included() {
+    let outside = tmp();
+    let o = outside.path();
     write(
         o,
         "agents/fuori.md",
@@ -385,7 +385,7 @@ fn nessun_accesso_fuori_dalla_cartella_link_compresi() {
         "---\nname: fuori-segreto-plugin\ndescription: x\n---\n",
     );
     write(o, "memoria/MEMORY.md", "- SEGRETO memoria\n");
-    // Una «home» con file utente: lo scanner non deve mai arrivarci.
+    // A «home» with user files: the scanner must never get there.
     write(
         o,
         "home/.claude/agents/utente.md",
@@ -406,7 +406,7 @@ fn nessun_accesso_fuori_dalla_cartella_link_compresi() {
     symlink(o.join("CLAUDE.md"), p.join("CLAUDE.md")).unwrap();
     symlink(o.join("pkg"), p.join("pkg")).unwrap();
     symlink(o.join("mcp.json"), p.join(".mcp.json")).unwrap();
-    // Relativo, che risale fino a / e poi scende fuori.
+    // Relative, climbing up to / and then down outside.
     std::fs::create_dir_all(p.join(".claude/skills")).unwrap();
     symlink(
         PathBuf::from("../../../../../../../../..").join(o.strip_prefix("/").unwrap()),
@@ -451,12 +451,12 @@ fn nessun_accesso_fuori_dalla_cartella_link_compresi() {
     assert!(m.instructions.is_empty());
     assert!(m.mcp.is_empty() && m.commands.is_empty() && m.skills.is_empty());
 
-    // Il dettaglio (memorie comprese) resta dentro: `memory: ../fuori` non si segue.
+    // The detail (memories included) stays inside: `memory: ../fuori` is not followed.
     let det =
         detail::read_agent(p, ".claude/agents/dentro.md", &ScanOptions::default(), true).unwrap();
     assert!(det.memories.is_empty());
     assert!(det.memory_note.unwrap().contains("leads outside"));
-    // Un link che porta fuori non si apre nemmeno come agente.
+    // A link leading outside is not opened even as an agent.
     assert!(matches!(
         detail::read_agent(p, ".claude/agents/link.md", &ScanOptions::default(), true),
         Err(CortexError::NotFound(_))
@@ -464,7 +464,7 @@ fn nessun_accesso_fuori_dalla_cartella_link_compresi() {
 }
 
 #[test]
-fn la_scansione_non_avvia_i_server_mcp() {
+fn scan_does_not_start_mcp_servers() {
     let d = tmp();
     let marker = d.path().join("avviato");
     write(
@@ -484,7 +484,7 @@ fn la_scansione_non_avvia_i_server_mcp() {
 /* ---------- Criterio 3: conflitto ---------- */
 
 #[test]
-fn modifica_con_conflitto_non_sovrascrive() {
+fn edit_with_conflict_does_not_overwrite() {
     let d = tmp();
     ricco(d.path());
     let rel = ".claude/agents/revisore.md";
@@ -494,7 +494,7 @@ fn modifica_con_conflitto_non_sovrascrive() {
     assert_eq!(det.memories.len(), 2);
     assert_eq!(det.memories[0].text, "Il modulo pagamenti è fragile");
     assert_eq!(det.provenance.kind, "repo");
-    // Qualcuno modifica il file da fuori.
+    // Someone edits the file from outside.
     std::fs::write(d.path().join(rel), "cambiato da fuori\n").unwrap();
     let out = detail::write_agent(d.path(), rel, "la mia versione\n", &det.hash, false).unwrap();
     assert_eq!(out.status, WriteStatus::Conflict);
@@ -502,7 +502,7 @@ fn modifica_con_conflitto_non_sovrascrive() {
         std::fs::read_to_string(d.path().join(rel)).unwrap(),
         "cambiato da fuori\n"
     );
-    // Con l'impronta giusta si salva.
+    // With the right fingerprint it saves.
     let fresh = detail::read_agent(d.path(), rel, &ScanOptions::default(), true).unwrap();
     let out = detail::write_agent(
         d.path(),
@@ -513,7 +513,7 @@ fn modifica_con_conflitto_non_sovrascrive() {
     )
     .unwrap();
     assert_eq!(out.status, WriteStatus::Saved);
-    // Un agente di plugin non si modifica qui.
+    // A plugin's agent is not edited here.
     let plug = detail::read_agent(
         d.path(),
         "plugins/lint/agents/linter.md",
@@ -533,14 +533,14 @@ fn modifica_con_conflitto_non_sovrascrive() {
         ),
         Err(CortexError::NotAvailable(_))
     ));
-    // Un percorso che non è un agente: rifiutato.
+    // A path that is not an agent: refused.
     assert!(detail::write_agent(d.path(), "README.md", "x", "h", false).is_err());
 }
 
-/* ---------- Criterio 4: 5.000 file sotto i 300 ms ---------- */
+/* ---------- Criterion 4: 5,000 files under 300 ms ---------- */
 
 #[test]
-fn repo_grande_sotto_300_ms_fuori_dal_thread() {
+fn big_repo_under_300_ms_off_the_thread() {
     let d = tmp();
     ricco(d.path());
     for i in 0..5_000 {
@@ -551,7 +551,7 @@ fn repo_grande_sotto_300_ms_fuori_dal_thread() {
         );
     }
     let root = d.path().to_path_buf();
-    // Primo giro a vuoto (cache del filesystem), poi la misura: su un altro thread, come il comando.
+    // First run idle (filesystem cache), then the measurement: on another thread, like the command.
     let _ = scan(&root);
     let handle = std::thread::spawn(move || {
         let t = Instant::now();
@@ -570,10 +570,10 @@ fn repo_grande_sotto_300_ms_fuori_dal_thread() {
     );
 }
 
-/* ---------- Plugin e marketplace ---------- */
+/* ---------- Plugins and marketplace ---------- */
 
 #[test]
-fn marketplace_e_azioni_sui_plugin() {
+fn marketplace_and_plugin_actions() {
     let d = tmp();
     ricco(d.path());
     let v = plugins::list_marketplaces(d.path(), None).unwrap();
@@ -598,7 +598,7 @@ fn marketplace_e_azioni_sui_plugin() {
     assert!(!altrove.in_repo && altrove.note.is_some());
     assert_eq!(altrove.source, "github: org/plugins");
 
-    // Installa: solo `.claude/settings.json`, il resto resta com'era.
+    // Install: only `.claude/settings.json`, the rest stays as it was.
     let settings = d.path().join(".claude/settings.json");
     let before = std::fs::read_to_string(&settings).unwrap();
     let r = plugins::plugin_action(
@@ -623,7 +623,7 @@ fn marketplace_e_azioni_sui_plugin() {
         .iter()
         .any(|a| a.plugin.as_deref() == Some("altro@casa")));
 
-    // Impronta vecchia: niente scrittura.
+    // Old fingerprint: no write.
     let r = plugins::plugin_action(
         d.path(),
         "lint@casa",
@@ -634,7 +634,7 @@ fn marketplace_e_azioni_sui_plugin() {
     assert_eq!(r.status, "conflict");
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), after);
 
-    // Rimuovi con l'impronta giusta.
+    // Remove with the right fingerprint.
     let v2 = plugins::list_marketplaces(d.path(), None).unwrap();
     let r = plugins::plugin_action(
         d.path(),
@@ -648,7 +648,7 @@ fn marketplace_e_azioni_sui_plugin() {
         .agents
         .iter()
         .any(|a| a.plugin.as_deref() == Some("lint@casa")));
-    // Aggiorna: nessuna rete, niente da fare per un plugin nel repo.
+    // Update: no network, nothing to do for a plugin in the repo.
     assert!(matches!(
         plugins::plugin_action(
             d.path(),
@@ -665,8 +665,8 @@ fn marketplace_e_azioni_sui_plugin() {
 }
 
 #[test]
-fn plugin_action_non_segue_un_claude_che_porta_fuori() {
-    let fuori = tmp();
+fn plugin_action_does_not_follow_a_claude_leading_outside() {
+    let outside = tmp();
     let d = tmp();
     write(
         d.path(),
@@ -678,13 +678,13 @@ fn plugin_action_non_segue_un_claude_che_porta_fuori() {
         "a/agents/x.md",
         "---\nname: x\ndescription: x\n---\n",
     );
-    symlink(fuori.path(), d.path().join(".claude")).unwrap();
+    symlink(outside.path(), d.path().join(".claude")).unwrap();
     let r = plugins::plugin_action(d.path(), "a@m", PluginAction::Install, None);
     assert!(r.is_err());
-    assert!(std::fs::read_dir(fuori.path()).unwrap().next().is_none());
+    assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
 }
 
-/* ---------- Prova MCP solo su richiesta ---------- */
+/* ---------- MCP probe only on request ---------- */
 
 const FAKE_SERVER: &str = r#"
 import json, sys
@@ -697,7 +697,7 @@ for line in sys.stdin:
 "#;
 
 #[test]
-fn prova_mcp_con_server_finto() {
+fn mcp_probe_with_fake_server() {
     let d = tmp();
     let server = d.path().join("server.py");
     std::fs::write(&server, FAKE_SERVER).unwrap();
@@ -727,10 +727,10 @@ fn prova_mcp_con_server_finto() {
     ));
 }
 
-/* ---------- Giri recenti e osservatore ---------- */
+/* ---------- Recent runs and watcher ---------- */
 
 #[test]
-fn registro_tiene_i_giri_finiti() {
+fn registry_keeps_finished_runs() {
     let r = RunningRegistry::new();
     let item = RunningItem::new(
         RunningKind::ChatTurn,
@@ -751,7 +751,7 @@ fn registro_tiene_i_giri_finiti() {
 }
 
 #[test]
-fn registro_bot_come_giro() {
+fn registry_bot_as_run() {
     let run = cortex_tauri_lib::agentic_commands::parse_bot_log(
         "B",
         "Tester",
@@ -764,7 +764,7 @@ fn registro_bot_come_giro() {
 }
 
 #[test]
-fn osservatore_segnala_i_file_agentici() {
+fn watcher_reports_agentic_files() {
     let root = PathBuf::from("/tmp/progetto");
     let ev = |p: &str| RawEvent::new(RawKind::Modified, root.join(p), false);
     let c = collect(&[ev(".mcp.json")], std::slice::from_ref(&root));

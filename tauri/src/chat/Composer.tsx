@@ -9,14 +9,14 @@ import type { Hit } from '../ipc/types'
 import { FileIcon } from '../files/FileTree'
 import { HitLabel, useFileSearch } from '../files/QuickOpen'
 
-/** Altezza massima: 40% della finestra. */
+/** Maximum height: 40% of the window. */
 export const MAX_HEIGHT_RATIO = 0.4
 const MENTION_LIMIT = 8
 
-/** Il riferimento a un file come entra nel messaggio. */
+/** A file reference as it goes into the message. */
 export const fileReference = (path: string) => `\`${path}\``
 
-/** `@parola` subito prima del cursore: dove comincia e che cosa si cerca. */
+/** `@word` right before the cursor: where it starts and what is searched. */
 export function mentionAt(text: string, caret: number): { start: number; q: string } | null {
   const m = /(^|\s)@([^\s@`]*)$/.exec(text.slice(0, caret))
   return m ? { start: caret - m[2].length - 1, q: m[2] } : null
@@ -71,7 +71,7 @@ export function Composer({
   running: boolean
   disabled: boolean
   disabledReason?: string
-  /** Il progetto dei file da citare con «@» (senza, niente menu). */
+  /** The project whose files can be mentioned with «@» (without it, no menu). */
   projectId?: string
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -138,7 +138,7 @@ export function Composer({
       }
     }
     if (e.key !== 'Enter' || e.shiftKey || e.altKey) return
-    // IME: Invio chiude la composizione (keyCode 229 su WebKit), non invia.
+    // IME: Enter ends the composition (keyCode 229 on WebKit), it does not send.
     if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return
     e.preventDefault()
     if (canSend) onSend(value)

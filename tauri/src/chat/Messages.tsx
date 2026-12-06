@@ -1,5 +1,5 @@
-// Un elemento della chat: messaggio dell'utente, risposta di Claude, gruppo di strumenti,
-// avviso di sistema, errore con la sua azione, riquadro dei permessi negati.
+// A chat item: user message, Claude's answer, tool group, system notice, error with its action,
+// denied-permissions box.
 
 import { memo, useEffect, useState } from 'react'
 import { AlertTriangle, ChevronRight, ShieldAlert, SquareTerminal, Wrench } from 'lucide-react'
@@ -10,11 +10,11 @@ import { L } from '../ui/labels'
 export type Item =
   | { kind: 'msg'; message: Message }
   | { kind: 'tools'; id: string; tools: Message[] }
-  /** T10a: un tratto nel terminale; `turns` se gli hook ne hanno catturato il testo. */
+  /** T10a: a stretch in the terminal; `turns` if the hooks captured its text. */
   | { kind: 'span'; id: string; span: TerminalSpan; turns: boolean }
 
 const time = (iso: string) => Date.parse(iso)
-/** I turni del terminale hanno l'ora degli hook: un secondo di tolleranza ai bordi del tratto. */
+/** Terminal turns carry the hooks' time: one second of tolerance at the edges of the stretch. */
 const SPAN_SLACK_MS = 1000
 
 /** Fixed grant labels are stored in Italian in the chat files (shared with Swift): English rendering. */
@@ -27,8 +27,8 @@ function inSpan(m: Message, s: TerminalSpan): boolean {
   return t >= time(s.startedAt) - SPAN_SLACK_MS && (!s.endedAt || t <= time(s.endedAt) + SPAN_SLACK_MS)
 }
 
-/** Gli strumenti consecutivi di un turno diventano una riga sola; ogni tratto nel terminale
- *  diventa un segnaposto prima del primo messaggio venuto dopo il suo inizio. */
+/** Consecutive tools of a turn become a single row; each stretch in the terminal becomes a
+ *  placeholder before the first message that came after its start. */
 export function toItems(messages: Message[], spans: TerminalSpan[] = []): Item[] {
   const out: Item[] = []
   const queue = [...spans].sort((a, b) => time(a.startedAt) - time(b.startedAt))

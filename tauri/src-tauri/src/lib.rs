@@ -1,9 +1,8 @@
-//! Cortex Tauri: cartella dati, lock di istanza, progetti, impostazioni, temi (T0); chat di
-//! progetto con Claude Code, lock di scrittura per cartella, osservazione dei file (T1);
-//! terminali nel PTY, registro degli agenti e Sessioni su worktree git (T2); Attenzioni unificate,
-//! «In esecuzione ora», Impostazioni complete e temi personalizzati (T3); file e note (T4); bot
-//! come cartella (T5); mappa del sistema agentico (T6); riparti da dove eri (T11, `app_state.rs`,
-//! `window_geometry.rs`).
+//! Cortex Tauri: data folder, instance lock, projects, settings, themes (T0); project chats with Claude
+//! Code, write lock per folder, file watching (T1); terminals in the PTY, agent registry and Sessions on
+//! git worktrees (T2); unified Attention, «Running now», full Settings and custom themes (T3); files and
+//! notes (T4); bots as folders (T5); map of the agentic system (T6); pick up where you left off (T11,
+//! `app_state.rs`, `window_geometry.rs`).
 
 pub mod agentic;
 pub mod agentic_commands;
@@ -74,7 +73,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWin
 use terminal::{TerminalInfo, TerminalProgram, TerminalSettings};
 use themes::{ThemeMeta, ThemesLoad};
 
-/// Tutto ciò che serve al primo disegno, in un solo giro.
+/// Everything the first paint needs, in a single round trip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BootInfo {
@@ -84,55 +83,55 @@ pub struct BootInfo {
     pub settings: AppSettings,
     pub settings_warning: Option<String>,
     pub themes: Vec<ThemeMeta>,
-    /// Vero con `CORTEX_SMOKE`: il frontend chiama `smoke_report` dopo il primo render.
+    /// True with `CORTEX_SMOKE`: the frontend calls `smoke_report` after the first render.
     pub smoke: bool,
-    /// `chat`, `terminal` o `session` con `CORTEX_SMOKE=<modo>` (solo build di debug): le prove dal vivo.
+    /// `chat`, `terminal` or `session` with `CORTEX_SMOKE=<mode>` (debug builds only): the live runs.
     pub smoke_mode: Option<String>,
     /// T11: dove eri rimasto (`tauri-state.json`, o la migrazione da `lastLocation`).
     pub state: app_state::AppStateFile,
     pub state_warning: Option<String>,
-    /// T11: la cartella dati sta sotto `/tmp`, `/private/tmp` o `$TMPDIR`.
+    /// T11: the data folder is under `/tmp`, `/private/tmp` or `$TMPDIR`.
     pub temp_data_dir: bool,
 }
 
 pub struct AppState {
     pub gate: Arc<WriteGate>,
     pub lock: Mutex<Option<InstanceLock>>,
-    /// Chi ha acceso la scrittura sulla cartella reale all'avvio (T8).
+    /// Who turned on writing to the real folder at startup (T8).
     pub write_source: Option<passaggio::WriteSource>,
     pub settings: Mutex<AppSettings>,
     pub settings_warning: Option<String>,
     pub smoke: bool,
     pub smoke_mode: Option<String>,
     pub smoke_done: Arc<AtomicBool>,
-    /// Il primo avviso su `projects.json` (es. spostato in backup) resta per tutta la sessione.
+    /// The first warning about `projects.json` (e.g. moved to a backup) stays for the whole session.
     pub projects_warning: Mutex<Option<String>>,
     pub chats: Arc<ChatStore>,
     pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
     pub agents: Arc<agents::AgentStore>,
     pub terminals: Arc<terminal::TerminalStore>,
     pub sessions: Arc<sessions::store::SessionStore>,
-    /// Attenzioni, «In esecuzione» e ciò che è a schermo (T3).
+    /// Attention, «Running» and what is on screen (T3).
     pub hub: Arc<Hub>,
     /// Scheda File: scansioni, osservatori, note aperte (T4).
     pub files: Arc<files::FilesService>,
-    /// Salvataggio delle note prima di uscire (T4): richiesto una volta sola.
+    /// Saving the notes before exiting (T4): requested only once.
     pub flush: Arc<FlushOnExit>,
     /// Bot, compiti, orari (T5).
     pub bots: Arc<bots::BotsService>,
-    /// Pipeline di cooperazione agentica (T7).
+    /// Agentic cooperation pipelines (T7).
     pub pipelines: Arc<pipeline::PipelineService>,
-    /// T10a: chat e terminale sulla stessa sessione di Claude.
+    /// T10a: chat and terminal on the same Claude session.
     pub chat_terminals: Arc<chat_terminal::ChatTerminals>,
-    /// T11: stato della finestra e dei luoghi, scrittura accorpata.
+    /// T11: state of the window and of the places, coalesced writes.
     pub ui_state: Arc<app_state::StateStore>,
-    /// T11: la finestra si è aperta nella geometria salvata (`None` = non c'era).
+    /// T11: the window opened with the saved geometry (`None` = there was none).
     pub window_restored: Mutex<Option<bool>>,
 }
 
-/// In uscita il WebView salva le note modificate (`flushAll`) prima che la finestra sparisca: Rust
-/// trattiene la chiusura, emette `flush-files` e aspetta `files_flushed`, al massimo
-/// [`FLUSH_TIMEOUT`]. Come `willTerminateNotification` nell'app Swift.
+/// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
+/// the close, emits `flush-files` and waits for `files_flushed`, at most [`FLUSH_TIMEOUT`]. Like
+/// `willTerminateNotification` in the Swift app.
 #[derive(Default)]
 pub struct FlushOnExit {
     started: AtomicBool,
@@ -143,7 +142,7 @@ pub struct FlushOnExit {
 pub const FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl FlushOnExit {
-    /// `true` la prima volta: chi la riceve trattiene la chiusura e chiede il salvataggio.
+    /// `true` the first time: whoever receives it holds the close and asks for the save.
     pub fn begin(&self) -> bool {
         !self.started.swap(true, Ordering::SeqCst)
     }
@@ -155,7 +154,7 @@ impl FlushOnExit {
         self.cv.notify_all();
     }
 
-    /// Aspetta la fine del salvataggio (o il tempo massimo). `true` se è arrivata.
+    /// Waits for the save to end (or the maximum time). `true` if it arrived.
     pub fn wait(&self, limit: std::time::Duration) -> bool {
         let Ok(guard) = self.done.lock() else {
             return false;
@@ -209,7 +208,7 @@ impl AppState {
             .ok_or_else(|| CortexError::NotFound("Project not found.".into()))
     }
 
-    /// Un «luogo» con file e chat: un progetto, o un bot (`bot:<UUID>`, la sua cartella).
+    /// A «place» with files and chats: a project, or a bot (`bot:<UUID>`, its folder).
     fn place(&self, id: &str) -> CortexResult<ProjectRef> {
         if let Some(bot) = bots::place_bot_id(id) {
             let dir = self.bots.store.dir(&bot)?;
@@ -221,7 +220,7 @@ impl AppState {
         self.project(id)
     }
 
-    /// Le chat di un luogo: quelle del progetto o quelle del bot (`bots/<slug>/chats`).
+    /// A place's chats: the project's or the bot's (`bots/<slug>/chats`).
     fn chat_target(&self, id: &str) -> CortexResult<(Arc<ChatStore>, ProjectRef)> {
         if let Some(bot) = bots::place_bot_id(id) {
             let dir = self.bots.store.dir(&bot)?;
@@ -247,7 +246,7 @@ fn sink(channel: Channel<ChatEvent>) -> EventSink {
     })
 }
 
-/// Byte del PTY verso la vista: `Channel` grezzo (in JS arriva un `ArrayBuffer`, niente JSON).
+/// PTY bytes to the view: raw `Channel` (an `ArrayBuffer` arrives in JS, no JSON).
 fn bytes_sink(channel: Channel<InvokeResponseBody>) -> terminal::store::Sink {
     Arc::new(move |b| {
         let _ = channel.send(InvokeResponseBody::Raw(b));
@@ -260,7 +259,7 @@ fn log_sink(channel: Channel<SessionLogEvent>) -> sessions::store::LogSink {
     })
 }
 
-/// Lavoro lungo (git, rilevamento degli agenti, avvio di un processo) fuori dal thread della UI.
+/// Long work (git, agent detection, starting a process) off the UI thread.
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> CortexResult<T> + Send + 'static,
 ) -> CortexResult<T> {
@@ -306,15 +305,15 @@ fn load_state(state: State<'_, AppState>) -> app_state::AppStateFile {
     state.ui_state.snapshot()
 }
 
-/// Selezione, tab, chat, file, terminale o Sessione cambiati: Rust accorpa le scritture.
+/// Selection, tab, chat, file, terminal or Session changed: Rust coalesces the writes.
 #[tauri::command]
 fn update_state(patch: app_state::AppStatePatch, state: State<'_, AppState>) -> CortexResult<()> {
     state.ui_state.update(patch)
 }
 
-/// All'apertura di un progetto, con «Riapri i terminali che erano vivi» acceso: i terminali da
-/// riaprire (dal più recente, sotto il tetto), tolti dalla lista. Spento: nessuno. Li avvia la UI
-/// con `reopen_terminal`, uno per uno con la sua griglia; nessun processo parte da qui.
+/// When a project opens, with «Reopen terminals that were alive» on: the terminals to reopen (newest
+/// first, under the cap), removed from the list. Off: none. The UI starts them with `reopen_terminal`,
+/// one by one with its grid; no process starts from here.
 #[tauri::command]
 fn take_live_terminals(
     project_id: String,
@@ -324,7 +323,7 @@ fn take_live_terminals(
     Ok(take_live(&state.terminals, &state.ui_state, &p.id))
 }
 
-/// La logica di `take_live_terminals` (anche per i test).
+/// The logic of `take_live_terminals` (also for the tests).
 pub fn take_live(
     terminals: &Arc<terminal::TerminalStore>,
     ui_state: &Arc<app_state::StateStore>,
@@ -339,7 +338,7 @@ pub fn take_live(
     plan
 }
 
-/// «Mostra nel Finder» della cartella dati.
+/// «Show in Finder» for the data folder.
 #[tauri::command]
 fn reveal_data_dir(state: State<'_, AppState>) -> CortexResult<()> {
     let path = state.data().path;
@@ -356,8 +355,8 @@ fn reveal_data_dir(state: State<'_, AppState>) -> CortexResult<()> {
         .map_err(|e| CortexError::io("Finder", &e))
 }
 
-/// La geometria attuale della finestra, in punti. Massimizzata o a schermo intero tiene la
-/// posizione e la dimensione «normali» di prima; ridotta a icona non si salva.
+/// The window's current geometry, in points. Maximized or full screen keeps the «normal» position
+/// and size from before; minimized is not saved.
 fn window_geometry(
     w: &tauri::WebviewWindow,
     prev: Option<&app_state::WindowGeometry>,
@@ -389,7 +388,7 @@ fn window_geometry(
     })
 }
 
-/// Salva la geometria della finestra principale (accorpata come il resto dello stato).
+/// Saves the main window's geometry (coalesced like the rest of the state).
 fn save_window_geometry(handle: &AppHandle) {
     let Some(w) = handle.get_webview_window("main") else {
         return;
@@ -400,7 +399,7 @@ fn save_window_geometry(handle: &AppHandle) {
     }
 }
 
-/// Le zone utili degli schermi di adesso e quella del principale, in punti.
+/// The usable areas of the current screens and the main one's, in points.
 fn screens(app: &tauri::App) -> (Vec<window_geometry::Rect>, Option<window_geometry::Rect>) {
     let rect = |m: &tauri::Monitor| {
         let s = m.scale_factor().max(0.1);
@@ -420,7 +419,7 @@ fn screens(app: &tauri::App) -> (Vec<window_geometry::Rect>, Option<window_geome
     (all, primary)
 }
 
-/* ---------- T8: passaggio ai dati veri ---------- */
+/* ---------- T8: handover to the real data ---------- */
 
 #[tauri::command]
 fn real_data_status(state: State<'_, AppState>) -> passaggio::RealDataStatus {
@@ -428,8 +427,8 @@ fn real_data_status(state: State<'_, AppState>) -> passaggio::RealDataStatus {
     passaggio::status(&info.path, info.isolated, state.write_source)
 }
 
-/// «Scrivi sui dati reali» spento da Impostazioni › Dati: marcatore con `enabled: false`, sola
-/// lettura da subito, lock di istanza rilasciato. Si riaccende solo con lo script del passaggio.
+/// «Write to real data» turned off from Settings › Data: marker with `enabled: false`, read-only at
+/// once, instance lock released. It turns back on only with the handover script.
 #[tauri::command]
 fn disable_real_data_writing(
     state: State<'_, AppState>,
@@ -474,8 +473,8 @@ fn smoke_report(
     }
     let line = SmokeLine::ok(&state.data(), &report, state.lock_present());
     print_line(&line.to_line());
-    // `CORTEX_SMOKE=riposo` (T8, misure): dopo il primo disegno l'app resta aperta, a finestra
-    // nascosta, per misurare la RAM a riposo; la chiude chi l'ha avviata.
+    // `CORTEX_SMOKE=idle` (T8, measurements; `riposo` still accepted): after the first paint the app
+    // stays open, with the window hidden, to measure the idle RAM; whoever started it closes it.
     if !smoke::resting() {
         app.exit(0);
     }
@@ -488,7 +487,7 @@ fn print_line(line: &str) {
     let _ = out.flush();
 }
 
-/* ---------- Progetti ---------- */
+/* ---------- Projects ---------- */
 
 #[tauri::command]
 fn add_project(path: String, app: AppHandle, state: State<'_, AppState>) -> CortexResult<Project> {
@@ -649,7 +648,7 @@ fn send_message(
 ) -> CortexResult<String> {
     let (chats, p) = state.chat_target(&project_id)?;
     if let Some(bot) = bots::place_bot_id(&project_id) {
-        // «D'ora in poi …»: una proposta di modifica a SOUL.md (Applica o Scarta nella chat).
+        // «From now on …»: a proposal to edit SOUL.md (Apply or Discard in the chat).
         if let Ok(dir) = state.bots.store.dir(&bot) {
             if let Ok(Some(_)) = bots::soul::propose_from_message(&state.bots.store, &dir, &text) {
                 let _ = app.emit("bots-changed", ());
@@ -683,7 +682,7 @@ fn continue_waiting(chat_id: String, state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-// Gli argomenti sono quelli dell'IPC (uno per campo JSON): raggrupparli cambierebbe la forma della chiamata.
+// The arguments are the IPC ones (one per JSON field): grouping them would change the call's shape.
 #[allow(clippy::too_many_arguments)]
 fn allow_denied(
     project_id: String,
@@ -745,14 +744,14 @@ fn lock_status(path: String, state: State<'_, AppState>) -> Option<LockOwner> {
     state.chats.lock_status(&path)
 }
 
-/* ---------- Agenti (T2) ---------- */
+/* ---------- Agents (T2) ---------- */
 
 #[tauri::command]
 fn list_agents(state: State<'_, AppState>) -> Vec<AgentInfo> {
     state.agents.list()
 }
 
-/// Rileva gli agenti installati (`force` = rileggi anche il PATH della shell di login).
+/// Detects the installed agents (`force` = also reread the login shell PATH).
 #[tauri::command]
 async fn detect_agents(
     force: Option<bool>,
@@ -770,7 +769,7 @@ async fn detect_agents(
     .await
 }
 
-/* ---------- Terminali (T2) ---------- */
+/* ---------- Terminals (T2) ---------- */
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -789,10 +788,10 @@ fn list_terminals(project_id: String, state: State<'_, AppState>) -> CortexResul
     })
 }
 
-/// Nuovo terminale nella griglia vera della vista (`cols`×`rows`); `force` = conferma data a un
-/// agente in una cartella già in scrittura. I byte arrivano su `on_data`.
+/// New terminal in the view's real grid (`cols`×`rows`); `force` = confirmation given to an agent in a
+/// folder already being written. The bytes arrive on `on_data`.
 #[tauri::command]
-// Gli argomenti sono quelli dell'IPC (uno per campo JSON).
+// The arguments are the IPC ones (one per JSON field).
 #[allow(clippy::too_many_arguments)]
 async fn open_terminal(
     project_id: String,
@@ -820,7 +819,7 @@ async fn open_terminal(
     .await
 }
 
-/// «Riapri»: nuovo processo (Claude con `--resume` se la sessione è stata usata).
+/// «Reopen»: new process (Claude with `--resume` if the session was used).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn reopen_terminal(
@@ -862,7 +861,7 @@ fn resize_terminal(
     state.terminals.resize(&id, cols, rows)
 }
 
-/// Chiude il terminale (la conferma, se il processo è vivo, la chiede la UI).
+/// Closes the terminal (the confirmation, if the process is alive, is asked by the UI).
 #[tauri::command]
 fn close_terminal(id: String, state: State<'_, AppState>) -> CortexResult<()> {
     state.terminals.close(&id)
@@ -883,9 +882,9 @@ fn set_terminal_settings(
     Ok(s)
 }
 
-/* ---------- T10a: chat e terminale, cartella occupata ---------- */
+/* ---------- T10a: chat and terminal, busy folder ---------- */
 
-/// «Continua nel terminale»: terminale Claude legato alla chat, stessa sessione.
+/// «Continue in terminal»: Claude terminal bound to the chat, same session.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn continue_in_terminal(
@@ -912,7 +911,7 @@ async fn continue_in_terminal(
     .await
 }
 
-/// «Torna alla chat»: chiude con garbo il terminale legato e libera la sessione.
+/// «Back to chat»: gracefully closes the bound terminal and releases the session.
 #[tauri::command]
 async fn return_to_chat(chat_id: String, state: State<'_, AppState>) -> CortexResult<()> {
     let ct = Arc::clone(&state.chat_terminals);
@@ -927,7 +926,7 @@ fn claude_session_owner(
     state.chat_terminals.owner(&claude_session_id)
 }
 
-/// Una Sessione «vuota» come cartella di lavoro (cartella occupata).
+/// An «empty» Session as a working folder (busy folder).
 #[tauri::command]
 async fn create_workspace_session(
     project_id: String,
@@ -939,7 +938,7 @@ async fn create_workspace_session(
     blocking(move || store.create_workspace_session(&p.id, &p.name, &p.root_path, &title)).await
 }
 
-/// Com'è la cartella di lavoro: chi la tiene, se è un repository, quanti file modificati.
+/// The state of the working folder: who holds it, whether it is a repository, how many modified files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderCheck {
@@ -975,8 +974,8 @@ async fn folder_check(
     .await
 }
 
-/// «Usa una nuova Sessione» per una chat: crea la Sessione e ci porta la chat (o una sua copia
-/// con il riassunto, secondo il passo zero). Restituisce la chat in cui scrivere.
+/// «Use a new Session» for a chat: creates the Session and moves the chat there (or a copy of it with
+/// the summary, according to step zero). Returns the chat to write in.
 #[tauri::command]
 async fn chat_to_new_session(
     project_id: String,
@@ -1000,13 +999,13 @@ async fn chat_to_new_session(
     .await
 }
 
-/* ---------- Sessioni (T2) ---------- */
+/* ---------- Sessions (T2) ---------- */
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionsLoad {
     pub sessions: Vec<SessionView>,
-    /// Il progetto è un repository git (altrimenti niente Sessioni).
+    /// The project is a git repository (otherwise no Sessions).
     pub repository: bool,
     pub warning: Option<String>,
 }
@@ -1028,8 +1027,8 @@ async fn list_sessions(
     .await
 }
 
-/// Crea branch `cortex/<slug>` e worktree e lancia l'agente con il prompt; il log arriva su
-/// `on_log` (e nel file `logs/<id>.log`).
+/// Creates branch `cortex/<slug>` and the worktree and launches the agent with the prompt; the log
+/// arrives on `on_log` (and in the file `logs/<id>.log`).
 #[tauri::command]
 async fn start_session(
     project_id: String,
@@ -1055,7 +1054,7 @@ async fn start_session(
     .await
 }
 
-/// Riquadro riaperto: la coda del log finora e, se l'agente lavora, il seguito su `on_log`.
+/// Pane reopened: the log tail so far and, if the agent is working, the rest on `on_log`.
 #[tauri::command]
 fn attach_session_log(
     session_id: String,
@@ -1093,15 +1092,15 @@ fn stop_session(session_id: String, state: State<'_, AppState>) {
     state.sessions.stop_agent(&session_id);
 }
 
-/* ---------- Attenzioni e «In esecuzione» (T3) ---------- */
+/* ---------- Attention and «Running» (T3) ---------- */
 
 #[tauri::command]
 fn list_attentions(state: State<'_, AppState>) -> AttentionsLoad {
     state.hub.attentions.load_view()
 }
 
-/// Un'azione su un'Attenzione: la risolve. Che cosa apra «Apri» lo decide la UI.
-/// Fuori dal thread principale: Approva di una proposta può creare un worktree o fare un merge.
+/// An action on an Attention: it resolves it. What «Open» opens is decided by the UI.
+/// Off the main thread: Approve of a proposal may create a worktree or do a merge.
 #[tauri::command]
 async fn resolve_attention(
     id: String,
@@ -1113,8 +1112,8 @@ async fn resolve_attention(
     let bots = Arc::clone(&state.bots);
     let pipelines = Arc::clone(&state.pipelines);
     tauri::async_runtime::spawn_blocking(move || {
-        // Proposte dei bot e memorie in attesa: Approva/Rifiuta hanno un effetto prima di risolvere.
-        // Cancelli delle pipeline (T7): Approva/Respingi decidono il cancello.
+        // Bot proposals and pending memories: Approve/Reject have an effect before resolving.
+        // Pipeline gates (T7): Approve/Reject decide the gate.
         if let Some(a) = hub.attentions.get(&id).filter(|a| a.is_open()) {
             if bots.on_attention(&a, action)? {
                 let _ = app.emit("bots-changed", ());
@@ -1137,8 +1136,8 @@ fn stop_running(id: String, state: State<'_, AppState>) -> CortexResult<()> {
     state.hub.running.stop(&id)
 }
 
-/// Ciò che è a schermo con la finestra in primo piano: niente Attenzioni per quello, e le sue si
-/// risolvono (come tornare a guardare un terminale in Swift).
+/// What is on screen with the window in front: no Attention for that, and its own are resolved (like
+/// looking back at a terminal in Swift).
 #[tauri::command]
 fn set_focus(focus: Focus, state: State<'_, AppState>) {
     let terminal = focus.terminal_id.clone();
@@ -1146,12 +1145,12 @@ fn set_focus(focus: Focus, state: State<'_, AppState>) {
     if let Some(t) = terminal {
         state.terminals.shown(&t);
     }
-    // T10a: il fuoco cambia chi può andare in pausa.
+    // T10a: the focus changes who may be paused.
     state.terminals.wake_idle();
 }
 
-/// T10b: la variante effettiva di Cortex (e accento e sfondo del terminale) per il tema di Claude
-/// dei terminali avviati da qui in poi.
+/// T10b: Cortex's effective variant (and the terminal's accent and background) for Claude's theme in
+/// the terminals started from now on.
 #[tauri::command]
 fn set_terminal_appearance(
     appearance: claude_session::theme::TerminalAppearance,
@@ -1160,7 +1159,7 @@ fn set_terminal_appearance(
     state.terminals.set_appearance(appearance);
 }
 
-/* ---------- Impostazioni complete e temi (T3) ---------- */
+/* ---------- Full settings and themes (T3) ---------- */
 
 fn full_settings(state: &AppState) -> FullSettings {
     let app = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
@@ -1182,7 +1181,7 @@ fn get_app_settings(state: State<'_, AppState>) -> FullSettings {
     full_settings(&state)
 }
 
-/// Applica le sezioni presenti, ognuna nel suo file; restituisce le impostazioni aggiornate.
+/// Applies the sections present, each in its own file; returns the updated settings.
 #[tauri::command]
 fn set_app_settings(
     patch: FullSettingsPatch,
@@ -1229,15 +1228,15 @@ fn list_themes(state: State<'_, AppState>) -> ThemesLoad {
     themes::load(&state.data().path)
 }
 
-/// «Importa tema…»: il JSON scelto, validato come `DesignTokens.decode`, in `Themes/<id>.json`.
+/// «Import theme…»: the chosen JSON, validated like `DesignTokens.decode`, into `Themes/<id>.json`.
 #[tauri::command]
 fn import_theme(path: String, state: State<'_, AppState>) -> CortexResult<ThemeMeta> {
     themes::import(&state.gate, std::path::Path::new(&path))
 }
 
-/* ---------- Smoke di T3 (solo build di debug) ---------- */
+/* ---------- T3 smoke (debug builds only) ---------- */
 
-/// L'Attenzione come è **su disco** adesso (la prova controlla che sia già persistita).
+/// The Attention as it is **on disk** now (the run checks that it is already persisted).
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn smoke_attention_file(id: String, state: State<'_, AppState>) -> Option<Attention> {
@@ -1259,7 +1258,7 @@ struct AttentionSmokeLine {
     kind: String,
 }
 
-/// Dopo «Ho visto»: rilegge `attentions.json` dal disco (risolta?) e chiude il terminale.
+/// After «Seen»: rereads `attentions.json` from disk (resolved?) and closes the terminal.
 #[cfg(debug_assertions)]
 #[tauri::command]
 async fn smoke_attention_report(
@@ -1325,7 +1324,7 @@ fn smoke_attention_report() -> CortexResult<()> {
     ))
 }
 
-/* ---------- Smoke di T2 (solo build di debug) ---------- */
+/* ---------- T2 smoke (debug builds only) ---------- */
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1336,7 +1335,7 @@ struct TerminalSmokeLine {
     terminals_file: bool,
 }
 
-/// Dopo `echo cortex-ok` letto dal Channel e la chiusura: il terminale deve sparire, anche dal file.
+/// After `echo cortex-ok` read from the Channel and the close: the terminal must disappear, from the file too.
 #[cfg(debug_assertions)]
 #[tauri::command]
 async fn smoke_terminal_report(
@@ -1389,7 +1388,7 @@ struct SessionSmokeLine {
     branch_removed: bool,
 }
 
-/// Dopo Approva: rilegge `sessions.json` **dal disco** e controlla il merge `--no-ff` nel repo.
+/// After Approve: rereads `sessions.json` **from disk** and checks the `--no-ff` merge in the repo.
 #[cfg(debug_assertions)]
 #[tauri::command]
 async fn smoke_session_report(
@@ -1478,7 +1477,7 @@ fn smoke_session_report() -> CortexResult<()> {
     ))
 }
 
-/* ---------- Smoke della chat (solo build di debug) ---------- */
+/* ---------- Chat smoke (debug builds only) ---------- */
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1490,7 +1489,7 @@ struct ChatSmokeLine {
     resume_next: bool,
 }
 
-/// Rilegge la chat **dal disco** (non dalla memoria) e stampa la riga della prova.
+/// Rereads the chat **from disk** (not from memory) and prints the run's line.
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn smoke_chat_report(
@@ -1553,16 +1552,16 @@ fn smoke_chat_report() -> CortexResult<()> {
     ))
 }
 
-/* ---------- T4: file e note ---------- */
+/* ---------- T4: files and notes ---------- */
 
-/// Il WebView ha finito di salvare le note prima dell'uscita.
+/// The WebView finished saving the notes before exiting.
 #[tauri::command]
 fn files_flushed(state: State<'_, AppState>) {
     state.flush.finished();
 }
 
-/// Trattiene la chiusura (finestra o app) per salvare le note, poi esegue `then`. Solo con la
-/// cartella scrivibile e fuori dalle prove smoke (che escono da sole, a volte senza frontend).
+/// Holds the close (window or app) to save the notes, then runs `then`. Only with a writable folder and
+/// outside the smoke runs (which exit by themselves, sometimes without a frontend).
 fn flush_before(handle: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'static) -> bool {
     let state = handle.state::<AppState>();
     if state.smoke || !state.data().writable || !state.flush.begin() {
@@ -1621,7 +1620,7 @@ async fn write_note(
     state: State<'_, AppState>,
 ) -> CortexResult<files::doc::WriteOutcome> {
     let project = state.place(&project_id)?;
-    // SOUL.md di un bot: prima di sovrascriverla, la versione attuale va nella cronologia.
+    // A bot's SOUL.md: before overwriting it, the current version goes into the history.
     if let Some(bot) = bots::place_bot_id(&project_id) {
         if path.trim_start_matches("./") == bots::model::SOUL_FILE {
             let dir = state.bots.store.dir(&bot)?;
@@ -1653,7 +1652,7 @@ async fn create_note(
     body: String,
     state: State<'_, AppState>,
 ) -> CortexResult<String> {
-    let _ = template_id; // i template stanno nel WebView (themes/templates.ts): qui arriva il testo
+    let _ = template_id; // the templates live in the WebView (themes/templates.ts): the text arrives here
     let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
     blocking(move || svc.create_note(&project, &dir, &title, &body)).await
@@ -1671,10 +1670,10 @@ async fn quick_open(
     blocking(move || svc.quick_open(&project, &query, limit.unwrap_or(30))).await
 }
 
-/* ---------- Smoke di T4 (solo build di debug) ---------- */
+/* ---------- T4 smoke (debug builds only) ---------- */
 
-/// Scrive un file **da fuori** (come un altro editor: niente `FilesService`, niente rename
-/// atomico) per misurare quanto ci mettono albero e nota aperta ad accorgersene.
+/// Writes a file **from outside** (like another editor: no `FilesService`, no atomic rename) to measure
+/// how long the tree and the open note take to notice.
 #[cfg(debug_assertions)]
 #[tauri::command]
 async fn smoke_files_write(
@@ -1697,7 +1696,7 @@ async fn smoke_files_write(
     .await
 }
 
-/// Il file su disco contiene `needle`? (l'autosalvataggio è arrivato davvero sul disco)
+/// Does the file on disk contain `needle`? (autosave really reached the disk)
 #[cfg(debug_assertions)]
 #[tauri::command]
 async fn smoke_files_contains(
@@ -1720,7 +1719,7 @@ async fn smoke_files_contains(
     .await
 }
 
-/// Soglie dei criteri di T4 (ms).
+/// Thresholds of the T4 criteria (ms).
 #[cfg(debug_assertions)]
 const FILES_LIMITS: [(&str, f64); 6] = [
     ("scanMaxTaskMs", 50.0),
@@ -1731,7 +1730,7 @@ const FILES_LIMITS: [(&str, f64); 6] = [
     ("watchTreeMs", 300.0),
 ];
 
-/// Il rapporto delle misure fatte dal WebView: Rust controlla le soglie, stampa la riga, esce.
+/// The report of the measurements made by the WebView: Rust checks the thresholds, prints the line, exits.
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn smoke_files_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
@@ -1746,7 +1745,7 @@ fn smoke_files_report(report: serde_json::Value, app: AppHandle, state: State<'_
     for (k, limit) in FILES_LIMITS {
         ok &= num(k).is_some_and(|v| v < limit);
     }
-    // «smoke» per primo (serde_json ordina le chiavi): lo script cerca le righe `{"smoke":`.
+    // «smoke» first (serde_json sorts the keys): the script looks for the `{"smoke":` lines.
     let mut line = format!("{{\"smoke\":\"{}\"", if ok { "ok" } else { "error" });
     if let Some(o) = report.as_object() {
         for (k, v) in o {
@@ -1782,10 +1781,10 @@ fn smoke_files_report() -> CortexResult<()> {
     ))
 }
 
-/* ---------- Smoke di T5 (solo build di debug) ---------- */
+/* ---------- T5 smoke (debug builds only) ---------- */
 
-/// Dopo il giro del bot (fatto dall'interfaccia): rilegge dal disco registro, Attenzioni e
-/// `bot.json` e stampa la riga della prova.
+/// After the bot's run (done from the UI): rereads from disk the log, Attention and `bot.json` and
+/// prints the run's line.
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn smoke_bot_report(
@@ -1804,14 +1803,14 @@ fn smoke_bot_report(
         .is_some_and(|c| c.is_enabled_on(&project_id));
     let logs = store.logs(&bot_id);
     let dir = store.dir_of(&bot_id);
-    let registro = logs
+    let run_log = logs
         .first()
         .and_then(|l| dir.as_ref().map(|d| d.join(l)))
         .and_then(|p| std::fs::read_to_string(p).ok());
-    let completed = registro
+    let completed = run_log
         .as_deref()
         .is_some_and(|t| t.contains("Outcome: completed"));
-    let calls_logged = registro
+    let calls_logged = run_log
         .as_deref()
         .is_some_and(|t| t.contains("cortex_propose") && t.contains("cortex_remember"));
     let on_disk: Vec<attentions::Attention> = std::fs::read(state.hub.attentions.file())
@@ -1841,7 +1840,7 @@ fn smoke_bot_report(
         "proposalAttention": proposal,
         "memoryAttention": memory,
     });
-    // «smoke» per primo: serde_json ordina le chiavi, lo script cerca `{"smoke":`.
+    // «smoke» first: serde_json sorts the keys, the script looks for `{"smoke":`.
     let mut text = format!("{{\"smoke\":\"{}\"", if ok { "ok" } else { "error" });
     if let Some(o) = line.as_object() {
         for (k, v) in o.iter().filter(|(k, _)| k.as_str() != "smoke") {
@@ -1861,14 +1860,14 @@ fn smoke_bot_report() -> CortexResult<()> {
     ))
 }
 
-/* ---------- Smoke di T6 (solo build di debug) ---------- */
+/* ---------- T6 smoke (debug builds only) ---------- */
 
-/// Soglia del criterio 4 di T6 (ms): scansione di un repo da 5.000 file.
+/// Threshold of T6 criterion 4 (ms): scan of a 5,000-file repo.
 #[cfg(debug_assertions)]
 const AGENTIC_SCAN_LIMIT_MS: f64 = 300.0;
 
-/// Il rapporto del WebView (mappa disegnata, conflitto, stato vuoto, «Usato da»): Rust ricontrolla
-/// dal disco che il file in conflitto non sia stato sovrascritto, stampa la riga, esce.
+/// The WebView's report (map drawn, conflict, empty state, «Used by»): Rust rechecks from disk that the
+/// file in conflict was not overwritten, prints the line, exits.
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn smoke_agentic_report(
@@ -1923,11 +1922,11 @@ fn smoke_agentic_report() -> CortexResult<()> {
     ))
 }
 
-/* ---------- Smoke delle pipeline (T7) ---------- */
+/* ---------- Pipeline smoke (T7) ---------- */
 
-/// Il rapporto del WebView (lavagna, giro avviato fino al primo cancello HITL, proposta di «Leggi
-/// con l'AI» accettata): Rust ricontrolla dal disco il registro del notaio, `run.json`, l'Attenzione
-/// del cancello e la pipeline accettata, stampa la riga ed esce.
+/// The WebView's report (board, run started up to the first HITL gate, «Read with AI» proposal
+/// accepted): Rust rechecks from disk the notary's log, `run.json`, the gate's Attention and the
+/// accepted pipeline, prints the line and exits.
 #[cfg(debug_assertions)]
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
@@ -2015,11 +2014,11 @@ fn smoke_pipeline_report() -> CortexResult<()> {
     ))
 }
 
-/* ---------- Smoke di T9 ---------- */
+/* ---------- T9 smoke ---------- */
 
-/// Il rapporto del WebView (tabella nella nota, mappa e «Leggi con l'AI» con l'agente del plugin):
-/// Rust ricontrolla dal disco che la scansione dell'app (con la cache dei plugin del HOME finto)
-/// trovi l'agente con origine marketplace e luogo locale e che un giro lo possa far partire.
+/// The WebView's report (table in the note, map and «Read with AI» with the plugin's agent): Rust
+/// rechecks from disk that the app's scan (with the fake HOME's plugin cache) finds the agent with
+/// origin marketplace and location local and that a run can start it.
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn smoke_t9_report(
@@ -2134,8 +2133,8 @@ fn smoke_english_report(report: serde_json::Value, app: AppHandle, state: State<
     app.exit(if ok { 0 } else { 1 });
 }
 
-/// T10a: dopo chat, «ciao», Continua nel terminale, riga nel PTY, Torna alla chat e secondo
-/// turno, rilegge la chat **dal disco** e il log del Claude finto.
+/// T10a: after chat, «ciao», Continue in terminal, a line in the PTY, Back to chat and a second turn,
+/// rereads the chat **from disk** and the fake Claude's log.
 #[cfg(debug_assertions)]
 #[tauri::command]
 async fn smoke_chat_terminal_report(
@@ -2155,7 +2154,7 @@ async fn smoke_chat_terminal_report(
     let terminals = Arc::clone(&state.terminals);
     let chats = Arc::clone(&state.chats);
     let line = blocking(move || {
-        // Il turno appena finito chiude il suo processo: un attimo per lasciarlo andare.
+        // The turn just finished closes its process: a moment to let it go.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while (terminals.live_count() > 0 || chats.active_count() > 0)
             && std::time::Instant::now() < deadline
@@ -2224,11 +2223,11 @@ async fn smoke_chat_terminal_report(
     Ok(())
 }
 
-/// T10b: la cartella `HOME` (finta, in /tmp) com'era all'avvio dello smoke `terminal-theme`.
+/// T10b: the `HOME` folder (fake, in /tmp) as it was when the `terminal-theme` smoke started.
 static HOME_SNAPSHOT: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
 
-/// Ogni file e cartella sotto `HOME` con dimensione e data di modifica. Solo se `HOME` sta in
-/// `/tmp` (mai la cartella vera): altrimenti `None`.
+/// Every file and folder under `HOME` with size and modification date. Only if `HOME` is in `/tmp`
+/// (never the real folder): otherwise `None`.
 fn home_snapshot() -> Option<Vec<String>> {
     let home = std::path::PathBuf::from(std::env::var("HOME").ok()?);
     let canonical = home.canonicalize().ok()?;
@@ -2262,8 +2261,8 @@ fn home_snapshot() -> Option<Vec<String>> {
     Some(out)
 }
 
-/// T10b: dopo `echo a` e `false` in `/bin/zsh`, il frontend dice palette e segni; qui si controlla
-/// che nessun file sotto `HOME` sia stato creato o cambiato.
+/// T10b: after `echo a` and `false` in `/bin/zsh`, the frontend reports palette and marks; here it is
+/// checked that no file under `HOME` was created or changed.
 #[cfg(debug_assertions)]
 #[tauri::command]
 async fn smoke_terminal_theme_report(
@@ -2330,15 +2329,15 @@ fn smoke_english_report() -> CortexResult<()> {
     ))
 }
 
-/* ---------- Smoke di T11 (solo build di debug) ---------- */
+/* ---------- T11 smoke (debug builds only) ---------- */
 
-/// La geometria in cui lo smoke `restore` sposta la finestra al primo avvio (punti).
+/// The geometry the `restore` smoke moves the window to at the first launch (points).
 #[cfg(debug_assertions)]
 const SMOKE_WINDOW: (f64, f64, f64, f64) = (140.0, 120.0, 1100.0, 700.0);
 
-/// Primo avvio dello smoke `restore`: il frontend ha scelto progetto, File e un file e ha aperto una
-/// shell viva; qui si sposta e ridimensiona la finestra (nascosta), si salva lo stato e si esce.
-/// All'uscita la shell diventa «in pausa · riavvio» ed entra in `liveTerminals`.
+/// First launch of the `restore` smoke: the frontend chose project, Files and a file and opened a live
+/// shell; here the (hidden) window is moved and resized, the state saved and the app exits.
+/// On exit the shell becomes «Paused · restart» and goes into `liveTerminals`.
 #[cfg(debug_assertions)]
 #[tauri::command]
 async fn smoke_restore_first(
@@ -2383,9 +2382,9 @@ async fn smoke_restore_first(
     Ok(())
 }
 
-/// Secondo avvio: il frontend dice dove si è riaperto; qui si contano i processi dei terminali
-/// (nessuno deve essere ripartito), quelli «in pausa · riavvio», e se la finestra si è aperta
-/// nella geometria salvata.
+/// Second launch: the frontend says where it reopened; here the terminal processes are counted (none
+/// must have restarted), the «Paused · restart» ones, and whether the window opened with the saved
+/// geometry.
 #[cfg(debug_assertions)]
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
@@ -2403,7 +2402,7 @@ async fn smoke_restore_report(
     }
     let terminals = Arc::clone(&state.terminals);
     let (live, paused) = blocking(move || {
-        // Un attimo ancora: se qualcosa dovesse ripartire da solo, lo si vedrebbe qui.
+        // One more moment: if something were to restart by itself, it would show here.
         std::thread::sleep(std::time::Duration::from_millis(500));
         let paused = terminals
             .records(&project_id)
@@ -2622,8 +2621,8 @@ pub fn run() {
         Arc::clone(&edit_lock),
         ChatConfig::default(),
     );
-    // Il rilevamento degli agenti non parte all'avvio: alla prima richiesta (terminale, Sessione,
-    // Impostazioni › Agenti), fuori dal thread della UI.
+    // Agent detection does not start at launch: at the first request (terminal, Session,
+    // Settings › Agents), off the UI thread.
     let agent_store =
         agents::AgentStore::new(Arc::clone(&gate), agents::store::AgentsConfig::from_env());
     let terminals = terminal::TerminalStore::new(
@@ -2642,7 +2641,7 @@ pub fn run() {
     );
     let hub = Hub::new(Arc::clone(&gate));
     let files_service = files::FilesService::new(Arc::clone(&gate));
-    // Bot (T5): cartelle in `<data>/bots/`, chat dei bot nelle loro cartelle, giri e orari.
+    // Bots (T5): folders in `<data>/bots/`, bot chats in their folders, runs and schedules.
     let bot_store =
         bots::store::BotStore::new(Arc::clone(&gate), bots::store::BotStoreConfig::from_env());
     let task_store = tasks::TaskStore::new(Arc::clone(&gate));
@@ -2684,11 +2683,11 @@ pub fn run() {
     chats.set_hub(Arc::clone(&hub));
     terminals.set_hub(Arc::clone(&hub));
     session_store.set_hub(Arc::clone(&hub));
-    // T10a: un solo proprietario vivo per sessione di Claude, fra chat e terminali.
+    // T10a: a single live owner per Claude session, between chats and terminals.
     let owners = claude_session::OwnerRegistry::new();
     let chat_terminals =
         chat_terminal::ChatTerminals::install(Arc::clone(&chats), &terminals, Arc::clone(&owners));
-    // Pipeline (T7): passi come turni di Claude Code o giri dei bot, worktree come Sessioni.
+    // Pipelines (T7): steps as Claude Code turns or bot runs, worktrees as Sessions.
     let pipeline_exec = Arc::new(pipeline::exec::CortexExecutor::default());
     let bot_steps = pipeline_host::BotSteps::new(&bot_runner, Arc::clone(&bot_store));
     pipeline_exec.set_bot_bridge(Arc::new(move |job, stop| bot_steps.turn(job, stop)));
@@ -2699,7 +2698,7 @@ pub fn run() {
         Arc::clone(&pipeline_exec),
         pipeline::run::EngineConfig {
             anchors: Some(gate.path().join("pipeline-anchors")),
-            // Gli agenti dei plugin installati su questo Mac (T9).
+            // The agents of the plugins installed on this Mac (T9).
             plugins_dir: agentic::scan::app_plugins_dir(),
             ..Default::default()
         },
@@ -2720,8 +2719,8 @@ pub fn run() {
         Arc::clone(&pipeline_engine),
         pipeline_exec,
     );
-    // T11: dove eri rimasto. Le voci di progetti e bot spariti si tolgono alla scrittura (non se
-    // `projects.json` è illeggibile: meglio tenerle che perderle).
+    // T11: where you left off. Entries of vanished projects and bots are removed at write time (not if
+    // `projects.json` is unreadable: better keep them than lose them).
     let ui_state = app_state::StateStore::open(
         Arc::clone(&gate),
         loaded_settings.last_location.as_ref(),
@@ -2915,8 +2914,8 @@ pub fn run() {
             smoke_bot_session_report
         ])
         .setup(move |app| {
-            // T11: la geometria salvata, confrontata con gli schermi di adesso, prima di creare la
-            // finestra: si apre già lì, senza saltare.
+            // T11: the saved geometry, compared with the current screens, before creating the window:
+            // it opens right there, without jumping.
             let saved = ui_state.window();
             let (all, primary) = screens(app);
             let placement = window_geometry::choose(saved.as_ref(), &all, primary);
@@ -2935,8 +2934,8 @@ pub fn run() {
                     .fullscreen(p.fullscreen);
             }
             if smoke {
-                // A finestra nascosta WebKit strozza i timer della pagina: le prove che durano
-                // più di un attimo (autosalvataggio, misure di T4) si fermerebbero.
+                // With the window hidden WebKit throttles the page's timers: runs lasting more than a
+                // moment (autosave, T4 measurements) would stall.
                 window = window.background_throttling(
                     tauri::utils::config::BackgroundThrottlingPolicy::Disabled,
                 );
@@ -3018,7 +3017,7 @@ pub fn run() {
                 files_service.set_on_changed(Arc::new(move |e| {
                     let _ = h.emit("files-changed", e);
                 }));
-                // T6: un file del sistema agentico è cambiato → la mappa di quel luogo si rilegge.
+                // T6: a file of the agentic system changed → that place's map is reread.
                 let h = handle.clone();
                 files_service.set_on_agentic_changed(Arc::new(move |pid| {
                     let id = match pid.get(..4) {
@@ -3070,7 +3069,7 @@ pub fn run() {
                     }
                 }
             }
-            // Un solo timer per tutti gli orari dei bot (nessun polling).
+            // A single timer for all bot schedules (no polling).
             if !smoke || smoke_mode.as_deref() == Some("bot") {
                 bots_service.scheduler.spawn();
             }
@@ -3098,7 +3097,7 @@ pub fn run() {
         .expect("Cortex Tauri failed to start");
 
     app.run(|handle, event| {
-        // Prima di chiudere la finestra o uscire: le note modificate si salvano (T4).
+        // Before closing the window or exiting: modified notes are saved (T4).
         match &event {
             RunEvent::WindowEvent {
                 label,
@@ -3122,12 +3121,12 @@ pub fn run() {
                     api.prevent_exit();
                 }
             }
-            // La finestra torna in primo piano (anche dopo un risveglio): gli orari si ricalcolano.
+            // The window comes back to the front (also after a wake-up): schedules are recomputed.
             RunEvent::WindowEvent {
                 event: tauri::WindowEvent::Focused(true),
                 ..
             } => handle.state::<AppState>().bots.scheduler.wake(),
-            // T11: posizione e dimensione, accorpate con il resto dello stato.
+            // T11: position and size, coalesced with the rest of the state.
             RunEvent::WindowEvent {
                 label,
                 event: tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_),
@@ -3135,12 +3134,12 @@ pub fn run() {
             } if label == "main" => save_window_geometry(handle),
             _ => {}
         }
-        // All'uscita: si fermano i turni (il testo arrivato resta), i terminali (SIGHUP → SIGTERM →
-        // SIGKILL) e gli agenti delle Sessioni, poi si toglie il lock.
+        // On exit: turns stop (the text received stays), terminals (SIGHUP → SIGTERM → SIGKILL) and
+        // Session agents, then the lock is removed.
         if let RunEvent::Exit = event {
             let state = handle.state::<AppState>();
-            // T11: chi è vivo adesso torna «in pausa · riavvio» (scritto prima dei segnali) ed entra
-            // in `liveTerminals`; lo stato si scrive subito. Al prossimo avvio nessuno riparte da solo.
+            // T11: whatever is alive now goes back to «Paused · restart» (written before the signals)
+            // and into `liveTerminals`; the state is written at once. At the next launch nothing restarts by itself.
             let live = state.terminals.mark_restart_all();
             let t = Arc::clone(&state.terminals);
             state

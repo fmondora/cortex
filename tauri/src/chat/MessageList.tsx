@@ -1,5 +1,5 @@
 // The message list. It follows the bottom only if you were already there; otherwise «↓ new messages».
-// Oltre VIRTUAL_THRESHOLD elementi si virtualizza (@tanstack/react-virtual).
+// Above VIRTUAL_THRESHOLD items it is virtualized (@tanstack/react-virtual).
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -7,7 +7,7 @@ import { ArrowDown } from 'lucide-react'
 import { MessageRow, type Item, type MessageActions } from './Messages'
 
 export const VIRTUAL_THRESHOLD = 200
-/** Entro questi pixel dal fondo si è «in fondo». */
+/** Within these pixels from the bottom you are «at the bottom». */
 export const BOTTOM_SLACK = 48
 
 export function isAtBottom(el: { scrollHeight: number; scrollTop: number; clientHeight: number }): boolean {
@@ -16,11 +16,11 @@ export function isAtBottom(el: { scrollHeight: number; scrollTop: number; client
 
 type Props = {
   items: Item[]
-  /** Cambia a ogni contenuto nuovo (messaggi o testo in streaming). */
+  /** Changes with every new content (messages or streaming text). */
   version: string
   busy: boolean
   actions: MessageActions
-  /** Cambia quando l'utente invia: si torna in fondo comunque. */
+  /** Changes when the user sends: back to the bottom anyway. */
   sentAt: number
   footer?: ReactNode
 }
@@ -71,13 +71,13 @@ export function MessageList({ items, version, busy, actions, sentAt, footer }: P
     setUnseen(false)
   }, [])
 
-  // Contenuto nuovo: si segue solo chi era in fondo.
+  // New content: follow only if you were at the bottom.
   useLayoutEffect(() => {
     if (atBottom.current) toBottom()
     else setUnseen(true)
   }, [version, toBottom])
 
-  // L'utente ha inviato: torna in fondo.
+  // The user sent: back to the bottom.
   useLayoutEffect(() => {
     if (sentAt) toBottom()
   }, [sentAt, toBottom])

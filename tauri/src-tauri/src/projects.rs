@@ -1,8 +1,8 @@
-//! `projects.json` dell'app Swift (`Cortex/Models/Project.swift`, `Cortex/Stores/ProjectStore.swift`).
+//! The Swift app's `projects.json` (`Cortex/Models/Project.swift`, `Cortex/Stores/ProjectStore.swift`).
 //!
-//! Su disco: `{ "projects": [ { "dateAdded", "id", "name", "rootPath", "themeID"? } ], "version": 1 }`,
-//! date ISO 8601, UUID come li scrive Swift (maiuscoli). Un file illeggibile si sposta in
-//! `projects.corrupt-<unix>.json` solo se la cartella è scrivibile; altrimenti resta dov'è.
+//! On disk: `{ "projects": [ { "dateAdded", "id", "name", "rootPath", "themeID"? } ], "version": 1 }`,
+//! ISO 8601 dates, UUIDs as Swift writes them (upper-case). An unreadable file is moved to
+//! `projects.corrupt-<unix>.json` only if the folder is writable; otherwise it stays where it is.
 
 use crate::json_io;
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 pub const PROJECTS_FILE: &str = "projects.json";
 
-/// Un progetto com'è scritto dall'app Swift.
+/// A project as the Swift app writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredProject {
     pub id: String,
@@ -29,7 +29,7 @@ pub struct StoredFile {
     pub projects: Vec<StoredProject>,
 }
 
-/// Un progetto come lo vede il frontend.
+/// A project as the frontend sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
@@ -38,7 +38,7 @@ pub struct Project {
     pub root_path: String,
     pub date_added: String,
     pub theme_id: Option<String>,
-    /// La cartella non esiste (o non è una cartella).
+    /// The folder does not exist (or is not a folder).
     pub missing: bool,
 }
 
@@ -53,7 +53,7 @@ pub fn projects_path(dir: &Path) -> PathBuf {
     dir.join(PROJECTS_FILE)
 }
 
-/// UUID nella forma 8-4-4-4-12 esadecimale (Swift ne accetta di entrambe le maiuscole).
+/// UUID in the 8-4-4-4-12 hex form (Swift accepts both cases).
 pub fn is_uuid(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 36
@@ -63,13 +63,13 @@ pub fn is_uuid(s: &str) -> bool {
         })
 }
 
-/// Data ISO 8601 come la legge `JSONDecoder.dateDecodingStrategy = .iso8601`
-/// (`ISO8601DateFormatter` di default: niente frazioni di secondo).
+/// ISO 8601 date as `JSONDecoder.dateDecodingStrategy = .iso8601` reads it (default
+/// `ISO8601DateFormatter`: no fractions of a second).
 pub fn is_iso8601(s: &str) -> bool {
     !s.contains('.') && chrono::DateTime::parse_from_rfc3339(s).is_ok()
 }
 
-/// Decodifica come `JSONDecoder` di Swift: stessa forma, UUID e date validi, altrimenti errore.
+/// Decodes like Swift's `JSONDecoder`: same shape, valid UUIDs and dates, otherwise an error.
 pub fn decode(bytes: &[u8]) -> Result<StoredFile, String> {
     let file: StoredFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     for p in &file.projects {
@@ -101,7 +101,7 @@ impl From<StoredProject> for Project {
     }
 }
 
-/// Legge `projects.json`. Il file mancante è un elenco vuoto, senza avvisi.
+/// Reads `projects.json`. A missing file is an empty list, without warnings.
 pub fn load(dir: &Path, writable: bool) -> ProjectsLoad {
     if !dir.is_absolute() {
         return ProjectsLoad::default();
@@ -151,7 +151,7 @@ pub fn load(dir: &Path, writable: bool) -> ProjectsLoad {
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
 
-/// Il file da modificare: mancante = vuoto; illeggibile = messo da parte (mai sovrascritto) e vuoto.
+/// The file to edit: missing = empty; unreadable = set aside (never overwritten) and empty.
 fn read_for_write(dir: &Path) -> CortexResult<StoredFile> {
     let path = projects_path(dir);
     match std::fs::read(&path) {
@@ -176,7 +176,7 @@ fn read_for_write(dir: &Path) -> CortexResult<StoredFile> {
     }
 }
 
-/// Scrive come `ProjectStore` Swift: `.prettyPrinted` + `.sortedKeys`, barre `\/`, atomico.
+/// Writes like Swift's `ProjectStore`: `.prettyPrinted` + `.sortedKeys`, slashes `\/`, atomic.
 fn write(dir: &Path, gate: &WriteGate, file: &StoredFile) -> CortexResult<()> {
     gate.check()?;
     std::fs::create_dir_all(dir).map_err(|e| CortexError::io("data folder", &e))?;
@@ -204,7 +204,7 @@ fn find<'a>(file: &'a mut StoredFile, id: &str) -> CortexResult<&'a mut StoredPr
         .ok_or_else(|| CortexError::NotFound("Project not found.".into()))
 }
 
-/// Aggiunge la cartella come progetto (nome = nome della cartella). Già presente = quello esistente.
+/// Adds the folder as a project (name = the folder's name). Already present = the existing one.
 pub fn add(dir: &Path, gate: &WriteGate, folder: &str) -> CortexResult<Project> {
     let root = crate::data_dir::expand_and_normalize(folder, None, None)
         .filter(|p| p.is_absolute())
@@ -235,7 +235,7 @@ pub fn add(dir: &Path, gate: &WriteGate, folder: &str) -> CortexResult<Project> 
     })
 }
 
-/// Toglie il progetto dall'elenco. Non tocca la cartella né le chat su disco.
+/// Removes the project from the list. It touches neither the folder nor the chats on disk.
 pub fn remove(dir: &Path, gate: &WriteGate, id: &str) -> CortexResult<()> {
     modify(dir, gate, |file| {
         let before = file.projects.len();
@@ -260,7 +260,7 @@ pub fn rename(dir: &Path, gate: &WriteGate, id: &str, name: &str) -> CortexResul
     })
 }
 
-/// Tema del progetto (`None` = tema dell'app).
+/// The project's theme (`None` = the app's theme).
 pub fn set_theme(
     dir: &Path,
     gate: &WriteGate,

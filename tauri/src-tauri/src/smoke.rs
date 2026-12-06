@@ -1,6 +1,6 @@
-//! Prova smoke: con `CORTEX_SMOKE=1` la finestra parte nascosta, il frontend chiama `smoke_report`
-//! dopo il primo render, qui si stampa **una riga JSON** su stdout e si esce con 0. Se il frontend
-//! non risponde entro 15 s si stampa `{"smoke":"timeout",…}` e si esce con 1.
+//! Smoke run: with `CORTEX_SMOKE=1` the window starts hidden, the frontend calls `smoke_report` after
+//! the first render, here **one JSON line** is printed on stdout and the app exits with 0. If the
+//! frontend does not answer within 15 s, `{"smoke":"timeout",…}` is printed and the app exits with 1.
 
 use crate::data_dir::DataDirInfo;
 use serde::{Deserialize, Serialize};
@@ -8,23 +8,23 @@ use std::time::Duration;
 
 pub const ENV_SMOKE: &str = "CORTEX_SMOKE";
 pub const TIMEOUT: Duration = Duration::from_secs(15);
-/// Le prove dal vivo (`CORTEX_SMOKE=chat|terminal|session`) devono finire entro 30 s.
+/// The live runs (`CORTEX_SMOKE=chat|terminal|session`) must finish within 30 s.
 pub const CHAT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn enabled() -> bool {
     std::env::var(ENV_SMOKE).is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0")
 }
 
-/// `CORTEX_SMOKE=riposo` (T8, anche in Release): come `CORTEX_SMOKE=1`, ma dopo il rapporto l'app
-/// resta aperta (finestra nascosta) per misurare la RAM a riposo.
+/// `CORTEX_SMOKE=idle` (T8, Release too; the old `riposo` is still accepted): like `CORTEX_SMOKE=1`,
+/// but after the report the app stays open (hidden window) to measure the idle RAM.
 pub fn resting() -> bool {
-    std::env::var(ENV_SMOKE).is_ok_and(|v| v.trim() == "riposo")
+    std::env::var(ENV_SMOKE).is_ok_and(|v| matches!(v.trim(), "idle" | "riposo"))
 }
 
-/// Le prove dal vivo, solo nelle build di debug (non esistono in quelle di rilascio):
-/// `chat` (T1), `terminal` e `session` (T2), `attention` (T3), `files` (T4), `bot` (T5),
-/// `agentic` (T6), `pipeline` (T7), `t9` (T9: tabelle e agenti dei plugin locali), `chat-terminal`
-/// (T10a), `terminal-theme` (T10b: palette e segni della shell), `restore` (T11: due avvii, la ripresa),
+/// The live runs, only in debug builds (they do not exist in release builds):
+/// `chat` (T1), `terminal` and `session` (T2), `attention` (T3), `files` (T4), `bot` (T5),
+/// `agentic` (T6), `pipeline` (T7), `t9` (T9: tables and local plugin agents), `chat-terminal`
+/// (T10a), `terminal-theme` (T10b: palette and shell marks), `restore` (T11: two launches, the restore),
 /// `bot-session-proposal` (T12: a bot-started Session waits for Approve), `english` (T13a: no Italian
 /// on any screen).
 pub const MODES: [&str; 14] = [
@@ -44,27 +44,27 @@ pub const MODES: [&str; 14] = [
     "english",
 ];
 
-/// `Some(modo)` con `CORTEX_SMOKE=<modo>` (uno di [`MODES`]), solo nelle build di debug.
+/// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.
 pub fn mode() -> Option<String> {
     let v = std::env::var(ENV_SMOKE).ok()?;
     let v = v.trim();
     (cfg!(debug_assertions) && MODES.contains(&v)).then(|| v.to_string())
 }
 
-/// Ciò che il frontend ha davvero disegnato.
+/// What the frontend really drew.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmokeReport {
     pub rendered: bool,
-    /// Id del tema dell'app risolto (es. `system`).
+    /// Id of the resolved app theme (e.g. `system`).
     pub theme: String,
-    /// Progetti mostrati in barra 1.
+    /// Projects shown in bar 1.
     pub projects: u32,
-    /// Di questi, quanti segnati «cartella mancante».
+    /// Of these, how many marked «missing folder».
     pub missing: u32,
 }
 
-/// La riga stampata su stdout. L'ordine dei campi è quello della spec.
+/// The line printed on stdout. The field order is the spec's.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmokeLine {
@@ -80,7 +80,7 @@ pub struct SmokeLine {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
     pub rendered: bool,
-    /// `.instance.lock` presente al momento del rapporto.
+    /// `.instance.lock` present at the time of the report.
     pub lock: bool,
 }
 

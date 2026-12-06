@@ -13,12 +13,12 @@ afterEach(() => {
   expect(found, 'Italian text on screen').toEqual([])
 })
 
-// `waitFor`/`findBy` aspettano solo quanto serve: il limite predefinito (1 s) non bastava sotto
-// carico (es. Spotlight che reindicizza node_modules dopo `npm ci`) a caricare i chunk lazy come
-// l'editor delle note. I tempi da rispettare stanno nei bench, non qui.
+// `waitFor`/`findBy` wait only as long as needed: the default limit (1 s) was not enough under load
+// (e.g. Spotlight reindexing node_modules after `npm ci`) to load lazy chunks such as the note
+// editor. The timings to meet live in the benches, not here.
 configure({ asyncUtilTimeout: 10_000 })
 
-// CodeMirror misura il testo con Range: jsdom non ha i rettangoli.
+// CodeMirror measures text with Range: jsdom has no rectangles.
 const noRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
 const zeroRect = () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) }) as DOMRect
 if (typeof Range !== 'undefined') {

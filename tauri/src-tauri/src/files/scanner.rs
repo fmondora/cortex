@@ -1,13 +1,13 @@
-//! Scansione della cartella di un progetto (porta di `KnowledgeScanner.swift`, allargata a tutti i
-//! file: la scheda File mostra anche codice e immagini). Gira fuori dal thread della UI.
+//! Scan of a project folder (port of `KnowledgeScanner.swift`, widened to all files: the Files tab
+//! shows code and images too). Runs off the UI thread.
 //!
-//! Regole come Swift: cartelle `.git`, `node_modules`, `.obsidian` saltate a ogni profondità (più
-//! quelle pesanti dei build, vedi [`EXCLUDED`]); al massimo 5.000 note; i metadati (titolo e tag)
-//! si leggono dai primi 16 KB e solo per le note fino a 2 MB; un file con stessa data e dimensione
-//! della scansione precedente non si rilegge. Le cartelle nascoste non sono cartelle dell'albero, ma
-//! le note che contengono sì (es. `.claude/agents/x.md`); i file nascosti che non sono note no
-//! (`.env`, `.DS_Store`). I link simbolici a file valgono solo se puntano dentro il progetto (una
-//! cartella clonata non deve far leggere file arbitrari); le cartelle link non si seguono (cicli).
+//! Rules like Swift: `.git`, `node_modules`, `.obsidian` folders skipped at any depth (plus the heavy
+//! build ones, see [`EXCLUDED`]); at most 5,000 notes; metadata (title and tags) is read from the first
+//! 16 KB and only for notes up to 2 MB; a file with the same date and size as in the previous scan is
+//! not reread. Hidden folders are not tree folders, but the notes they contain are (e.g.
+//! `.claude/agents/x.md`); hidden files that are not notes are not (`.env`, `.DS_Store`). Symlinks to
+//! files count only if they point inside the project (a cloned folder must not make arbitrary files
+//! readable); folder links are not followed (cycles).
 
 use super::{encoding, parser};
 use crate::error::{CortexError, CortexResult};
@@ -16,8 +16,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-/// Cartelle saltate a qualunque profondità: quelle di Swift più le uscite dei build, che possono
-/// contenere centinaia di migliaia di file.
+/// Folders skipped at any depth: Swift's plus the build outputs, which may contain hundreds of
+/// thousands of files.
 pub const EXCLUDED: &[&str] = &[
     ".git",
     "node_modules",
@@ -67,7 +67,7 @@ pub fn kind_of(name: &str) -> FileKind {
     }
 }
 
-/// Un file dell'albero. `title` e `tags` solo per le note lette.
+/// A tree file. `title` and `tags` only for the notes that were read.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileEntry {
@@ -75,7 +75,7 @@ pub struct FileEntry {
     pub name: String,
     pub kind: FileKind,
     pub size: u64,
-    /// Secondi dall'epoca Unix (frazioni comprese).
+    /// Seconds since the Unix epoch (fractions included).
     pub mtime: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -104,13 +104,13 @@ impl Default for ScanOptions {
 
 #[derive(Debug, Clone, Default)]
 pub struct ScanResult {
-    /// In ordine di percorso.
+    /// In path order.
     pub entries: Vec<FileEntry>,
-    /// Cartelle dell'albero (percorsi relativi, senza la root), anche vuote.
+    /// Tree folders (relative paths, without the root), empty ones too.
     pub folders: BTreeSet<String>,
-    /// Più di `max_entries` file: gli altri non si vedono.
+    /// More than `max_entries` files: the others are not shown.
     pub truncated: bool,
-    /// Più di `max_notes` note: le altre non si vedono.
+    /// More than `max_notes` notes: the others are not shown.
     pub notes_truncated: bool,
 }
 
@@ -129,7 +129,7 @@ fn file_stem(name: &str) -> &str {
     }
 }
 
-/// Titolo e tag dai primi byte del file.
+/// Title and tags from the file's first bytes.
 pub fn read_metadata(path: &Path, name: &str, limit: usize) -> Option<(String, Vec<String>)> {
     use std::io::Read;
     let file = std::fs::File::open(path).ok()?;
@@ -139,14 +139,14 @@ pub fn read_metadata(path: &Path, name: &str, limit: usize) -> Option<(String, V
     Some((parser::title(&head, file_stem(name)), parser::tags(&head)))
 }
 
-/// Il link punta a un file dentro `containment`? Restituisce la destinazione risolta.
+/// Does the link point to a file inside `containment`? Returns the resolved target.
 pub fn contained_target(link: &Path, containment: &Path) -> Option<PathBuf> {
     let target = std::fs::canonicalize(link).ok()?;
     target.starts_with(containment).then_some(target)
 }
 
-/// - `previous`: metadati della scansione precedente (per percorso): i file con stessa data e
-///   dimensione non si rileggono.
+/// - `previous`: metadata of the previous scan (by path): files with the same date and size are not
+///   reread.
 pub fn scan(
     root: &Path,
     previous: &HashMap<String, FileEntry>,
@@ -162,7 +162,7 @@ pub fn scan(
         .map_err(|e| CortexError::io(&format!("Cannot read {}", root.display()), &e))?;
     let mut out = ScanResult::default();
     let mut notes = 0usize;
-    // (cartella assoluta, percorso relativo, dentro una cartella nascosta)
+    // (absolute folder, relative path, inside a hidden folder)
     let mut stack: Vec<(PathBuf, String, bool)> = vec![(root.to_path_buf(), String::new(), false)];
     'walk: while let Some((dir, rel, hidden)) = stack.pop() {
         let Ok(read) = std::fs::read_dir(&dir) else {
@@ -202,7 +202,7 @@ pub fn scan(
                 let Some(target) = contained_target(&path, &containment) else {
                     continue;
                 };
-                // Un link a una nota vale solo se la destinazione è anch'essa una nota.
+                // A link to a note counts only if its target is a note too.
                 if note
                     && !target
                         .file_name()
@@ -271,8 +271,8 @@ pub fn scan(
     Ok(out)
 }
 
-/// Il percorso esiste con queste esatte maiuscole (APFS di solito non le distingue: dopo
-/// «Idee.md» → «idee.md» anche il vecchio nome risponde).
+/// The path exists with exactly this case (APFS usually does not tell case apart: after
+/// «Idee.md» → «idee.md» the old name answers too).
 pub fn exists_with_exact_case(root: &Path, rel: &str) -> bool {
     let mut dir = root.to_path_buf();
     for comp in rel.split('/') {

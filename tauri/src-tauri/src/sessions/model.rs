@@ -1,5 +1,5 @@
-//! Il modello delle Sessioni, identico su disco a `WorktreeSession.swift` (`sessions.json`,
-//! versione 2, date `.iso8601` al secondo, UUID maiuscoli, chiavi ordinate, `/` scritto `\/`).
+//! The Sessions model, identical on disk to `WorktreeSession.swift` (`sessions.json`, version 2,
+//! `.iso8601` dates to the second, upper-case UUIDs, sorted keys, `/` written `\/`).
 
 use crate::agents::AgentKind;
 use crate::chat::model::{iso_secs, uuid_str, Date};
@@ -10,13 +10,13 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 #[serde(rename_all = "lowercase")]
 pub enum SessionStatus {
     Running,
-    /// Pronta per la review: tocca all'utente.
+    /// Ready for review: the user's turn.
     Waiting,
-    /// Unita nel branch base.
+    /// Merged into the base branch.
     Completed,
-    /// L'agente è uscito con un codice diverso da zero (o non è partito).
+    /// The agent exited with a non-zero code (or did not start).
     Failed,
-    /// Fermato dall'utente, o l'app si è chiusa mentre girava.
+    /// Stopped by the user, or the app closed while it was running.
     Interrupted,
 }
 
@@ -62,15 +62,15 @@ pub struct Turn {
     pub signal: Option<i32>,
 }
 
-/// L'agente della Sessione: una conversazione a turni (il primo è il task).
+/// The Session's agent: a turn-based conversation (the first turn is the task).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentRun {
     pub provider: AgentKind,
     pub provider_name: String,
     pub prompt: String,
-    /// `<dati>/logs/<id-sessione>.log` (tutti i turni in coda).
+    /// `<data>/logs/<session-id>.log` (all the turns appended).
     pub log_path: String,
-    /// Mai vuoto.
+    /// Never empty.
     pub turns: Vec<Turn>,
 }
 
@@ -101,8 +101,8 @@ impl AgentRun {
     }
 }
 
-/// Come `encode(to:)` Swift: i turni più l'esito dell'ultimo al primo livello (per le build
-/// precedenti), con `encodeIfPresent`.
+/// Like Swift's `encode(to:)`: the turns plus the last one's outcome at the top level (for earlier
+/// builds), with `encodeIfPresent`.
 impl Serialize for AgentRun {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let last = self.last_turn();
@@ -181,9 +181,9 @@ pub struct WorktreeSession {
     pub slug: String,
     /// `cortex/<slug>`.
     pub branch: String,
-    /// Branch da cui è partita e in cui si unisce.
+    /// Branch it started from and into which it merges.
     pub base_branch: String,
-    /// Cartella principale del repository (toplevel, percorso reale).
+    /// The repository's main folder (toplevel, real path).
     pub repository_path: String,
     pub worktree_path: String,
     #[serde(with = "iso_secs")]
@@ -195,7 +195,7 @@ pub struct WorktreeSession {
         with = "iso_secs::opt"
     )]
     pub completed_at: Option<Date>,
-    /// Commit di merge sul branch base, dopo «Approva».
+    /// Merge commit on the base branch, after «Approve».
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_commit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -208,7 +208,7 @@ pub struct SessionsFile {
     pub sessions: Vec<WorktreeSession>,
 }
 
-/// Adesso, al secondo (in `sessions.json` le date sono senza frazioni).
+/// Now, to the second (in `sessions.json` dates have no fractions).
 pub fn whole_seconds_now() -> Date {
     let n = chrono::Utc::now();
     iso_secs::parse(&iso_secs::format(&n)).unwrap_or(n)

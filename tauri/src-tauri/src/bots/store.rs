@@ -1,18 +1,16 @@
-//! I bot su disco: una cartella per bot in `<data>/bots/<slug>/` (piano §5.6, T5 «Dati»).
+//! Bots on disk: one folder per bot in `<data>/bots/<slug>/` (plan §5.6, T5 «Data»). The file and
+//! folder names are persisted and stay as they are:
 //!
-//! ```text
-//! bots/<slug>/
-//!   SOUL.md  MEMORY.md  bot.json
-//!   istruzioni/*.md            (si aggiungono alle istruzioni del bot a ogni giro)
-//!   registro/<data>-<runId>.md (un file per giro)
-//!   chats/<chatID>.json        (formato chat di T1, più chats/index.json)
-//!   .history/SOUL/<n>.md       (cronologia locale di SOUL.md)
-//!   .stato.json                (ultimo giro, orari già partiti, giri del giorno, Sessioni lanciate)
-//! bots/impostazioni.json       («Pausa bot» globale)
-//! project-settings.json        (per progetto: bot contemporanei al massimo)
-//! ```
+//! - `bots/<slug>/`: `SOUL.md`, `MEMORY.md`, `bot.json`;
+//! - `istruzioni/*.md`: added to the bot's instructions at every run;
+//! - `registro/<date>-<runId>.md`: one file per run (the log);
+//! - `chats/<chatID>.json`: T1 chat format, plus `chats/index.json`;
+//! - `.history/SOUL/<n>.md`: local history of SOUL.md;
+//! - `.stato.json`: last run, schedules already fired, runs of the day, Sessions started;
+//! - `bots/impostazioni.json`: global «Pause bots»;
+//! - `project-settings.json`: per project, maximum concurrent bots.
 //!
-//! Ogni scrittura passa da `WriteGate`. Eliminare un bot sposta la cartella nel Cestino (mai `rm`).
+//! Every write goes through `WriteGate`. Deleting a bot moves the folder to the Trash (never `rm`).
 
 use super::model::*;
 use crate::chat::model::{iso_secs, new_id, Date};
@@ -28,7 +26,7 @@ pub const BOTS_DIR: &str = "bots";
 pub const STATE_FILE: &str = ".stato.json";
 pub const GLOBAL_FILE: &str = "impostazioni.json";
 pub const PROJECT_SETTINGS_FILE: &str = "project-settings.json";
-/// Bot contemporanei per progetto, se non detto altrimenti. *Default, modificabile.*
+/// Concurrent bots per project, unless stated otherwise. *Default, editable.*
 pub const DEFAULT_MAX_CONCURRENT: u32 = 2;
 pub const MAX_CONCURRENT_LIMIT: u32 = 10;
 pub const RULES_HEADING: &str = "## Rules from the chat";
@@ -38,17 +36,17 @@ pub const LEGACY_RULES_HEADING: &str = "## Regole dalla chat";
 pub const LEGACY_RULES_EMPTY: &str =
     "*Ancora nessuna: scrivi «d'ora in poi …» nella chat del bot.*";
 
-/// Stato di lavoro di un bot (non configurazione): `.stato.json`.
+/// A bot's working state (not configuration): `.stato.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BotState {
     #[serde(with = "iso_secs::opt", skip_serializing_if = "Option::is_none")]
     pub last_run_at: Option<Date>,
-    /// Per orario: l'ultima volta che è partito (o da quando lo si conosce).
+    /// Per schedule: the last time it fired (or since when it is known).
     pub schedules: BTreeMap<String, String>,
-    /// Giri automatici per giorno locale (`AAAA-MM-GG`), solo gli ultimi giorni.
+    /// Automatic runs per local day (`YYYY-MM-DD`), only the last days.
     pub runs: BTreeMap<String, u32>,
-    /// Sessioni lanciate dal bot (in «Approva per me» può unire solo queste).
+    /// Sessions started by the bot (in «Approve for me» it may merge only these).
     pub launched_sessions: Vec<String>,
 }
 
@@ -74,12 +72,12 @@ pub struct ProjectSettingsFile {
 
 #[derive(Debug, Clone, Default)]
 pub struct BotStoreConfig {
-    /// Dove finisce un bot eliminato: il Cestino (`$HOME/.Trash`) o, nei test, una cartella in /tmp.
+    /// Where a deleted bot goes: the Trash (`$HOME/.Trash`) or, in the tests, a folder in /tmp.
     pub trash_dir: Option<PathBuf>,
 }
 
 impl BotStoreConfig {
-    /// `CORTEX_TRASH_DIR`, altrimenti `$HOME/.Trash` (si legge `$HOME`: con un HOME finto si resta lì).
+    /// `CORTEX_TRASH_DIR`, otherwise `$HOME/.Trash` (`$HOME` is read: with a fake HOME it stays there).
     pub fn from_env() -> Self {
         let trash = std::env::var_os("CORTEX_TRASH_DIR")
             .filter(|v| !v.is_empty())
@@ -98,13 +96,13 @@ pub struct BotStore {
     data_dir: PathBuf,
     gate: Arc<WriteGate>,
     cfg: BotStoreConfig,
-    /// id (maiuscolo) → slug, aggiornato a ogni elenco.
+    /// id (upper-case) → slug, updated at every listing.
     slugs: Mutex<HashMap<String, String>>,
     warnings: Mutex<Vec<String>>,
-    /// Una scrittura di `.stato.json` alla volta.
+    /// One write of `.stato.json` at a time.
     state_lock: Mutex<()>,
-    /// Una lettura-modifica-scrittura alla volta di proposte, memoria in attesa e MEMORY.md (il
-    /// turno del bot e la UI le toccano insieme).
+    /// One read-modify-write at a time of proposals, pending memory and MEMORY.md (the bot's turn and
+    /// the UI touch them together).
     files_lock: Mutex<()>,
 }
 
@@ -112,7 +110,7 @@ fn io(ctx: &str, e: std::io::Error) -> CortexError {
     CortexError::io(ctx, &e)
 }
 
-/// Slug della cartella dal nome: ASCII minuscolo con trattini, «bot» se non resta nulla.
+/// Folder slug from the name: lower-case ASCII with dashes, «bot» if nothing is left.
 pub fn slugify(name: &str) -> String {
     let s = crate::sessions::worktree::slug(name, 40);
     if s == "sessione" && !name.to_lowercase().contains("sessione") {
@@ -160,8 +158,8 @@ impl BotStore {
 
     /* ---------- Elenco ---------- */
 
-    /// Tutti i bot (archiviati compresi), per nome. Un `bot.json` illeggibile finisce in backup
-    /// accanto (se si può scrivere) e il bot non compare; gli altri sì.
+    /// All bots (archived included), by name. An unreadable `bot.json` goes to a backup beside it (if
+    /// writable) and the bot does not show; the others do.
     pub fn list(&self) -> Vec<(String, BotConfig)> {
         let mut out = vec![];
         let Ok(entries) = std::fs::read_dir(&self.root) else {
@@ -240,7 +238,7 @@ impl BotStore {
             .map_err(|e| CortexError::InvalidData(format!("bot.json: {e}")))
     }
 
-    /// Il bot per nome o id (per `cortex_handoff`).
+    /// The bot by name or id (for `cortex_handoff`).
     pub fn find(&self, name_or_id: &str) -> Option<BotConfig> {
         let q = name_or_id.trim();
         self.list()
@@ -268,8 +266,8 @@ impl BotStore {
         crate::sessions::worktree::unique_slug(base, |s| self.root.join(s).exists())
     }
 
-    /// Crea la cartella del bot dalla bozza del foglio «+ Nuovo bot». Nessun progetto è spuntato
-    /// se la bozza non lo dice; modalità e piattaforma validate.
+    /// Creates the bot's folder from the «+ New bot» sheet's draft. No project is checked unless the
+    /// draft says so; mode and platform validated.
     pub fn create(&self, draft: BotDraft) -> CortexResult<(String, BotConfig)> {
         self.gate.check()?;
         let name = draft.name.trim().to_string();
@@ -325,8 +323,8 @@ impl BotStore {
         Ok((slug, config))
     }
 
-    /// Sostituisce la configurazione (dal modulo). `id` e `createdAt` restano. Se la piattaforma
-    /// nuova non supporta la modalità, si scende alla più vicina e lo si dice.
+    /// Replaces the configuration (from the form). `id` and `createdAt` stay. If the new platform does
+    /// not support the mode, it goes down to the nearest one and says so.
     pub fn update(
         &self,
         id: &str,
@@ -360,7 +358,7 @@ impl BotStore {
         Ok((next, notice))
     }
 
-    /// Il file grezzo: si accetta solo un `bot.json` valido con lo stesso id.
+    /// The raw file: only a valid `bot.json` with the same id is accepted.
     pub fn write_raw(&self, id: &str, text: &str) -> CortexResult<BotConfig> {
         let dir = self.dir(id)?;
         let c: BotConfig = serde_json::from_str(text)
@@ -389,7 +387,7 @@ impl BotStore {
         Ok(c)
     }
 
-    /// Duplica: `<slug>-copia`, id nuovo, senza memoria né registro né chat (spec T5).
+    /// Duplicate: `<slug>-copia`, new id, without memory, log or chats (T5 spec).
     pub fn duplicate(&self, id: &str) -> CortexResult<(String, BotConfig)> {
         self.gate.check()?;
         let src = self.dir(id)?;
@@ -420,7 +418,7 @@ impl BotStore {
         Ok((slug, copy))
     }
 
-    /// Elimina: la cartella va nel Cestino (`trash_dir`), mai cancellata.
+    /// Delete: the folder goes to the Trash (`trash_dir`), never deleted.
     pub fn delete(&self, id: &str) -> CortexResult<PathBuf> {
         self.gate.check()?;
         let dir = self.dir(id)?;
@@ -440,7 +438,7 @@ impl BotStore {
             n += 1;
         }
         if std::fs::rename(&dir, &target).is_err() {
-            // Un altro volume: copia completa, poi si toglie l'originale (solo se la copia c'è).
+            // Another volume: full copy, then the original is removed (only if the copy is there).
             copy_dir(&dir, &target)?;
             std::fs::remove_dir_all(&dir).map_err(|e| io("deleting the bot", e))?;
         }
@@ -448,7 +446,7 @@ impl BotStore {
         Ok(target)
     }
 
-    /* ---------- Stato di lavoro ---------- */
+    /* ---------- Working state ---------- */
 
     pub fn state(&self, id: &str) -> BotState {
         self.dir_of(id)
@@ -457,8 +455,8 @@ impl BotStore {
             .unwrap_or_default()
     }
 
-    /// Modifica `.stato.json` (una scrittura alla volta). In sola lettura non scrive.
-    /// Per le letture-modifiche-scritture di `proposte.json`, `memoria-in-attesa.json`, MEMORY.md.
+    /// Edits `.stato.json` (one write at a time). When read-only it does not write.
+    /// For the read-modify-writes of `proposte.json`, `memoria-in-attesa.json`, MEMORY.md.
     pub fn files_lock(&self) -> std::sync::MutexGuard<'_, ()> {
         self.files_lock.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -468,7 +466,7 @@ impl BotStore {
         let dir = self.dir(id)?;
         let mut s = self.state(id);
         f(&mut s);
-        // Solo gli ultimi 14 giorni di conteggi.
+        // Only the counts of the last 14 days.
         while s.runs.len() > 14 {
             let first = s.runs.keys().next().cloned().unwrap_or_default();
             s.runs.remove(&first);
@@ -481,9 +479,9 @@ impl BotStore {
         Ok(s)
     }
 
-    /* ---------- Registro ---------- */
+    /* ---------- Log ---------- */
 
-    /// Scrive `registro/<AAAA-MM-GG>-<runId>.md`. Restituisce il percorso relativo alla cartella.
+    /// Writes `registro/<YYYY-MM-DD>-<runId>.md`. Returns the path relative to the folder.
     pub fn write_log(&self, id: &str, run_id: &str, day: &str, text: &str) -> CortexResult<String> {
         let dir = self.dir(id)?;
         let rel = format!("registro/{day}-{run_id}.md");
@@ -491,7 +489,7 @@ impl BotStore {
         Ok(rel)
     }
 
-    /// Le voci del registro, dalla più recente (percorsi relativi).
+    /// The log entries, newest first (relative paths).
     pub fn logs(&self, id: &str) -> Vec<String> {
         let Some(dir) = self.dir_of(id) else {
             return vec![];
@@ -514,7 +512,7 @@ impl BotStore {
         v.into_iter().map(|(_, p)| p).collect()
     }
 
-    /* ---------- Impostazioni globali e per progetto ---------- */
+    /* ---------- Global and per-project settings ---------- */
 
     pub fn global(&self) -> GlobalBotSettings {
         std::fs::read(self.root.join(GLOBAL_FILE))
@@ -578,12 +576,12 @@ impl BotStore {
     }
 }
 
-/// Adesso, al secondo (come lo scrive `.iso8601`).
+/// Now, to the second (as `.iso8601` writes it).
 pub fn secs_now() -> Date {
     iso_secs::parse(&iso_secs::format(&chrono::Utc::now())).unwrap_or_else(chrono::Utc::now)
 }
 
-/// Copia ricorsiva (file e cartelle; i link simbolici si saltano).
+/// Recursive copy (files and folders; symlinks are skipped).
 pub fn copy_dir(src: &Path, dst: &Path) -> CortexResult<()> {
     std::fs::create_dir_all(dst).map_err(|e| io("copy", e))?;
     let Ok(entries) = std::fs::read_dir(src) else {
@@ -606,14 +604,14 @@ pub fn copy_dir(src: &Path, dst: &Path) -> CortexResult<()> {
 
 /* ---------- Modelli ---------- */
 
-/// Il titolo di SOUL.md segue il nome, finché comincia con «# ».
+/// SOUL.md's title follows the name, as long as it starts with «# ».
 pub fn with_name(soul: &str, name: &str) -> String {
     let name = if name.trim().is_empty() {
         "Untitled"
     } else {
         name.trim()
     };
-    // «{nome}»: the placeholder of templates written before T13a.
+    // `{nome}`: the placeholder of templates written before T13a.
     let s = soul.replace("{name}", name).replace("{nome}", name);
     let mut lines: Vec<String> = s.lines().map(String::from).collect();
     if let Some(first) = lines.iter_mut().find(|l| l.starts_with("# ")) {

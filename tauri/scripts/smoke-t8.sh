@@ -1,150 +1,150 @@
 #!/bin/zsh
-# Smoke di T8: passaggio ai dati veri e andata e ritorno con Swift. SOLO /tmp: la «cartella reale»
-# è quella di un HOME finto (/tmp/cortex-tauri-t8-home/Library/Application Support/Cortex), i backup in
-# /tmp/cortex-tauri-t8-backup, l'app Swift «aperta» è un'uscita di ps finta. Mai la vera Application
-# Support, mai l'app Swift vera, mai processi non nostri.
-#   1. prova (dry-run): niente cambia, nessun backup
-#   2. app Swift «aperta» o un'istanza viva sul lock → rifiuto, niente scritto
-#   3. --esegui --abilita con un file rotto → backup verificato ma scrittura spenta (uscita 3)
-#   4. l'app (debug, HOME finto, senza CORTEX_DATA_DIR) resta in sola lettura e non tocca nulla
-#   5. --esegui --abilita --accetta-avvisi → marcatore; l'app parte in scrittura e toglie il lock all'uscita; rilanciato senza --accetta-avvisi dice che resta accesa
-#   6. --esegui --disabilita → l'app torna in sola lettura
-#   7. --ripristina: prova, poi vero (dati identici al primo backup, quelli di prima messi da parte);
-#      un ripristino che fallisce a metà spegne il marcatore copiato;
-#      un backup alterato si rifiuta (uscita 4)
-#   8. andata e ritorno con Swift (se c'è swiftc): Swift scrive con i suoi store, Tauri legge e
-#      riscrive (cargo test), Swift rilegge con i suoi store e riscrive ogni file identico
+# T8 smoke: switch to the real data and round trip with Swift. /tmp ONLY: the «real folder» is
+# that of a fake HOME (/tmp/cortex-tauri-t8-home/Library/Application Support/Cortex), the backups in
+# /tmp/cortex-tauri-t8-backup, the «open» Swift app is a fake ps output. Never the real Application
+# Support, never the real Swift app, never processes that are not ours.
+#   1. dry run: nothing changes, no backup
+#   2. Swift app «open» or a live instance on the lock → refusal, nothing written
+#   3. --esegui --abilita with a broken file → verified backup but writing off (exit 3)
+#   4. the app (debug, fake HOME, without CORTEX_DATA_DIR) stays read-only and touches nothing
+#   5. --esegui --abilita --accetta-avvisi → marker; the app starts writable and removes the lock on exit; run again without --accetta-avvisi it says writing stays on
+#   6. --esegui --disabilita → the app is read-only again
+#   7. --ripristina: dry run, then for real (data identical to the first backup, the previous data set aside);
+#      a restore failing halfway turns off the copied marker;
+#      an altered backup is refused (exit 4)
+#   8. round trip with Swift (if swiftc is there): Swift writes with its stores, Tauri reads and
+#      rewrites (cargo test), Swift reads back with its stores and rewrites every file identical
 set -u
 cd "${0:A:h}/.."
 ROOT=$PWD
 BIN=src-tauri/target/debug/cortex-tauri
-[[ -x $BIN ]] || { echo "manca $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
+[[ -x $BIN ]] || { echo "missing $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
 H=/tmp/cortex-tauri-t8-home
 C="$H/Library/Application Support/Cortex"
 BK=/tmp/cortex-tauri-t8-backup
 PS=/tmp/cortex-tauri-t8-ps.txt
 export PASSAGGIO_SOLO_TMP=1 PASSAGGIO_PS_FILE=$PS
 fail=0
-ko() { echo "  FALLITO: $*"; fail=1 }
-impronta() { ( cd -- $1 && find . -type f -print0 | sort -z | xargs -0 shasum -a 256 ) }
-passa() { scripts/passaggio-dati.sh --dati $C --backup-in $BK --bin $BIN "$@" }
+ko() { echo "  FAILED: $*"; fail=1 }
+fingerprint() { ( cd -- $1 && find . -type f -print0 | sort -z | xargs -0 shasum -a 256 ) }
+switch_data() { scripts/passaggio-dati.sh --dati $C --backup-in $BK --bin $BIN "$@" }
 app() { env -u CORTEX_DATA_DIR -u CORTEX_WRITE_REAL_DATA HOME=$H CORTEX_AGENTS_PATH=/usr/bin:/bin CORTEX_SMOKE=1 $BIN 2>/dev/null | grep '^{"smoke"' }
-app_ok() { [[ $1 == '{"smoke":"ok"'* ]] || ko "l'app non ha disegnato: $1" }
-swift_aperta() { /bin/ps -axo comm= | grep -q 'Cortex\.app/Contents/MacOS/Cortex$' }
+app_ok() { [[ $1 == '{"smoke":"ok"'* ]] || ko "the app did not draw: $1" }
+swift_open() { /bin/ps -axo comm= | grep -q 'Cortex\.app/Contents/MacOS/Cortex$' }
 
-# Dati di prova: la cartella scritta dagli store Swift (fixture T8), più un log, una chat rotta.
+# Test data: the folder written by the Swift stores (T8 fixture), plus a log, a broken chat.
 rm -rf $H $BK /tmp/cortex-t8-progetti && mkdir -p "$C" $BK /tmp/cortex-t8-progetti/{alfa,beta,gamma}
 cp -R src-tauri/tests/fixtures/swift/t8/dati/. "$C"/
 PID_ALFA=3F2504E0-4F89-11D3-9A0C-0305E82C3301
 echo '{ "version" : 1, "conversation" : ' > "$C/conversations/$PID_ALFA/99999999-0000-0000-0000-000000000000.json"
 : > $PS
 
-echo "== 1. prova"
-before=$(impronta $C)
-out=$(passa); code=$?
+echo "== 1. dry run"
+before=$(fingerprint $C)
+out=$(switch_data); code=$?
 print -r -- "$out" | sed 's/^/   /'
-[[ $code == 0 ]] || ko "uscita $code"
-[[ $(impronta $C) == $before ]] || ko "la prova ha cambiato i dati"
-[[ -z $(ls $BK) ]] || ko "la prova ha creato un backup"
-[[ $out == *'1 errori'* && $out == *'1 in formato vecchio'* ]] || ko "la verifica non ha visto il file rotto e il pre-v11"
+[[ $code == 0 ]] || ko "exit $code"
+[[ $(fingerprint $C) == $before ]] || ko "the dry run changed the data"
+[[ -z $(ls $BK) ]] || ko "the dry run created a backup"
+[[ $out == *'1 errors'* && $out == *'1 in old format'* ]] || ko "the verification did not see the broken file and the pre-v11 one"
 
-echo "== 2. app Swift «aperta», istanza viva sul lock"
+echo "== 2. Swift app «open», live instance on the lock"
 print '/Applications/Cortex.app/Contents/MacOS/Cortex' > $PS
-out=$(passa --esegui --abilita); code=$?
-[[ $code == 1 && $out == *"app Cortex (Swift) è aperta"* ]] || ko "Swift aperta: uscita $code"
+out=$(switch_data --esegui --abilita); code=$?
+[[ $code == 1 && $out == *"Cortex app (Swift) is open"* ]] || ko "Swift open: exit $code"
 : > $PS
 sleep 30 & SLEEPER=$!
 printf '{\n  "app" : "tauri",\n  "pid" : %d,\n  "startedAt" : "2026-12-06T10:00:00Z"\n}' $SLEEPER > "$C/.instance.lock"
-out=$(passa --esegui --abilita); code=$?
-[[ $code == 1 && $out == *"tiene"* ]] || ko "istanza viva: uscita $code"
+out=$(switch_data --esegui --abilita); code=$?
+[[ $code == 1 && $out == *"holds"* ]] || ko "live instance: exit $code"
 kill $SLEEPER; wait $SLEEPER 2>/dev/null
 rm -f "$C/.instance.lock"
-[[ $(impronta $C) == $before && -z $(ls $BK) ]] && echo "   rifiutato due volte, niente scritto" || ko "qualcosa è stato scritto"
+[[ $(fingerprint $C) == $before && -z $(ls $BK) ]] && echo "   refused twice, nothing written" || ko "something was written"
 
-echo "== 3. --esegui --abilita con un file rotto"
-out=$(passa --esegui --abilita); code=$?
+echo "== 3. --esegui --abilita with a broken file"
+out=$(switch_data --esegui --abilita); code=$?
 print -r -- "$out" | sed 's/^/   /'
-[[ $code == 3 ]] || ko "uscita $code (attesa 3)"
-[[ -e "$C/tauri-scrittura.json" ]] && ko "marcatore scritto nonostante gli errori"
+[[ $code == 3 ]] || ko "exit $code (expected 3)"
+[[ -e "$C/tauri-scrittura.json" ]] && ko "marker written despite the errors"
 FIRST=$(ls -d $BK/Cortex-* | grep -v '\.' | head -1)
-[[ -d $FIRST && -f $FIRST.sha256 && -f $FIRST.verifica.json ]] || ko "backup, impronta o rapporto mancanti"
-[[ $(impronta $FIRST) == $before ]] && echo "   backup identico ai dati: $FIRST" || ko "backup diverso dai dati"
+[[ -d $FIRST && -f $FIRST.sha256 && -f $FIRST.verifica.json ]] || ko "backup, fingerprint or report missing"
+[[ $(fingerprint $FIRST) == $before ]] && echo "   backup identical to the data: $FIRST" || ko "backup different from the data"
 
-echo "== 4. l'app senza marcatore: sola lettura, niente toccato"
+echo "== 4. the app without a marker: read only, nothing touched"
 line=$(app)
 echo "   $line"
 app_ok $line
-[[ $line == *'"isolated":false,"writable":false,"readonlyReason":"realDataProtected"'* ]] || ko "riga inattesa"
-[[ $(impronta $C) == $before ]] || ko "l'app protetta ha cambiato i dati"
+[[ $line == *'"isolated":false,"writable":false,"readonlyReason":"realDataProtected"'* ]] || ko "unexpected line"
+[[ $(fingerprint $C) == $before ]] || ko "the protected app changed the data"
 
-echo "== 5. --esegui --abilita --accetta-avvisi → l'app scrive"
-sleep 1  # backup con un nome nuovo (al secondo)
-out=$(passa --esegui --abilita --accetta-avvisi); code=$?
+echo "== 5. --esegui --abilita --accetta-avvisi → the app writes"
+sleep 1  # backup with a new name (to the second)
+out=$(switch_data --esegui --abilita --accetta-avvisi); code=$?
 print -r -- "$out" | sed 's/^/   /'
-[[ $code == 0 ]] || ko "uscita $code"
-grep -q '"enabled" : true' "$C/tauri-scrittura.json" 2>/dev/null || ko "marcatore non acceso"
+[[ $code == 0 ]] || ko "exit $code"
+grep -q '"enabled" : true' "$C/tauri-scrittura.json" 2>/dev/null || ko "marker not on"
 line=$(app)
 echo "   $line"
 app_ok $line
-if swift_aperta; then
-  echo "   (l'app Swift vera è aperta su questo Mac: l'app resta giustamente in sola lettura)"
-  [[ $line == *'"readonlyReason":"swiftAppRunning"'* ]] || ko "riga inattesa"
+if swift_open; then
+  echo "   (the real Swift app is open on this Mac: the app rightly stays read-only)"
+  [[ $line == *'"readonlyReason":"swiftAppRunning"'* ]] || ko "unexpected line"
 else
-  [[ $line == *'"isolated":false,"writable":true,'*'"lock":true'* ]] || ko "riga inattesa: non scrive"
+  [[ $line == *'"isolated":false,"writable":true,'*'"lock":true'* ]] || ko "unexpected line: not writing"
 fi
-[[ -e "$C/.instance.lock" ]] && ko ".instance.lock non rimosso"
-echo "   di nuovo --esegui --abilita, con la scrittura già accesa e un file rotto"
-# L'app in scrittura ha già messo da parte la chat rotta di prima: ne serve un'altra.
+[[ -e "$C/.instance.lock" ]] && ko ".instance.lock not removed"
+echo "   --esegui --abilita again, with writing already on and a broken file"
+# The writable app has already set aside the earlier broken chat: another one is needed.
 echo '{ "version" : 1, "conversation" : ' > "$C/conversations/$PID_ALFA/88888888-0000-0000-0000-000000000000.json"
-ls "$C/conversations/$PID_ALFA" | grep -q '^99999999-0000-0000-0000-000000000000\.corrotto-' && echo "   (la chat rotta di prima è stata messa da parte dall'app, con backup accanto)"
+ls "$C/conversations/$PID_ALFA" | grep -q '^99999999-0000-0000-0000-000000000000\.corrotto-' && echo "   (the earlier broken chat was set aside by the app, with a backup next to it)"
 sleep 1
-out=$(passa --esegui --abilita); code=$?
-[[ $code == 3 && $out == *"GIÀ accesa"* ]] && echo "   uscita 3, e dice che la scrittura resta accesa" || ko "riabilita con errori: uscita $code, senza dire che resta accesa"
-grep -q '"enabled" : true' "$C/tauri-scrittura.json" || ko "il marcatore acceso è cambiato"
+out=$(switch_data --esegui --abilita); code=$?
+[[ $code == 3 && $out == *"ALREADY on"* ]] && echo "   exit 3, and it says writing stays on" || ko "re-enable with errors: exit $code, without saying it stays on"
+grep -q '"enabled" : true' "$C/tauri-scrittura.json" || ko "the marker that was on changed"
 ON_BK=$(ls -d $BK/Cortex-* | grep -v '\.' | tail -1)
-grep -q '"enabled" : true' $ON_BK/tauri-scrittura.json 2>/dev/null || ko "manca il backup con il marcatore acceso"
+grep -q '"enabled" : true' $ON_BK/tauri-scrittura.json 2>/dev/null || ko "the backup with the marker on is missing"
 
 echo "== 6. --esegui --disabilita"
-out=$(passa --esegui --disabilita); code=$?
-[[ $code == 0 ]] || ko "uscita $code"
-grep -q '"enabled" : false' "$C/tauri-scrittura.json" || ko "marcatore non spento"
+out=$(switch_data --esegui --disabilita); code=$?
+[[ $code == 0 ]] || ko "exit $code"
+grep -q '"enabled" : false' "$C/tauri-scrittura.json" || ko "marker not off"
 line=$(app)
 echo "   $line"
 app_ok $line
-[[ $line == *'"writable":false,"readonlyReason":"realDataProtected"'* ]] || ko "riga inattesa"
+[[ $line == *'"writable":false,"readonlyReason":"realDataProtected"'* ]] || ko "unexpected line"
 
 echo "== 7. --ripristina"
-echo "nota a mano" > "$C/logs/dopo.log"
-now=$(impronta $C)
-out=$(passa --ripristina $FIRST); code=$?
-[[ $code == 0 && $(impronta $C) == $now ]] || ko "la prova del ripristino ha cambiato qualcosa ($code)"
-out=$(passa --esegui --ripristina $FIRST); code=$?
+echo "note by hand" > "$C/logs/dopo.log"
+now=$(fingerprint $C)
+out=$(switch_data --ripristina $FIRST); code=$?
+[[ $code == 0 && $(fingerprint $C) == $now ]] || ko "the restore dry run changed something ($code)"
+out=$(switch_data --esegui --ripristina $FIRST); code=$?
 print -r -- "$out" | sed 's/^/   /'
-[[ $code == 0 ]] || ko "uscita $code"
-[[ $(impronta $C) == $before ]] || ko "dati ripristinati diversi dal backup"
-[[ -e "$C/tauri-scrittura.json" ]] && ko "il marcatore è rimasto dopo il ripristino"
+[[ $code == 0 ]] || ko "exit $code"
+[[ $(fingerprint $C) == $before ]] || ko "restored data different from the backup"
+[[ -e "$C/tauri-scrittura.json" ]] && ko "the marker stayed after the restore"
 aside=( "$C".prima-del-ripristino-*(N) )
-[[ ${#aside} == 1 && -f $aside[1]/logs/dopo.log ]] && echo "   i dati di prima sono in $aside[1]" || ko "dati di prima non messi da parte"
+[[ ${#aside} == 1 && -f $aside[1]/logs/dopo.log ]] && echo "   the previous data is in $aside[1]" || ko "previous data not set aside"
 cp -R $FIRST /tmp/cortex-tauri-t8-backup/Cortex-alterato && cp $FIRST.sha256 /tmp/cortex-tauri-t8-backup/Cortex-alterato.sha256
 echo x >> /tmp/cortex-tauri-t8-backup/Cortex-alterato/projects.json
-out=$(passa --esegui --ripristina /tmp/cortex-tauri-t8-backup/Cortex-alterato); code=$?
-[[ $code == 4 && $(impronta $C) == $before ]] && echo "   backup alterato rifiutato (uscita 4)" || ko "backup alterato: uscita $code"
-# Ripristino che fallisce a metà da un backup col marcatore acceso: un `ditto` finto (solo in /tmp)
-# copia e poi esce con errore. Il marcatore copiato deve restare spento.
+out=$(switch_data --esegui --ripristina /tmp/cortex-tauri-t8-backup/Cortex-alterato); code=$?
+[[ $code == 4 && $(fingerprint $C) == $before ]] && echo "   altered backup refused (exit 4)" || ko "altered backup: exit $code"
+# Restore failing halfway from a backup with the marker on: a fake `ditto` (only in /tmp)
+# copies and then exits with an error. The copied marker must stay off.
 FD=/tmp/cortex-tauri-t8-ditto; mkdir -p $FD
 printf '#!/bin/sh\n/usr/bin/ditto "$@"\nexit 1\n' > $FD/ditto; chmod +x $FD/ditto
 sleep 1
-out=$(PATH=$FD:$PATH passa --esegui --ripristina $ON_BK); code=$?
-print -r -- "$out" | grep -E 'NO:|marcatore' | sed 's/^/   /'
-[[ $code == 1 ]] || ko "ripristino a metà: uscita $code (attesa 1)"
-grep -q '"enabled" : false' "$C/tauri-scrittura.json" 2>/dev/null && echo "   ripristino a metà: marcatore copiato spento" || ko "ripristino a metà: marcatore ancora acceso"
+out=$(PATH=$FD:$PATH switch_data --esegui --ripristina $ON_BK); code=$?
+print -r -- "$out" | grep -E 'NO:|marker' | sed 's/^/   /'
+[[ $code == 1 ]] || ko "restore halfway: exit $code (expected 1)"
+grep -q '"enabled" : false' "$C/tauri-scrittura.json" 2>/dev/null && echo "   restore halfway: copied marker off" || ko "restore halfway: marker still on"
 line=$(app)
 app_ok $line
-[[ $line == *'"writable":false,"readonlyReason":"realDataProtected"'* ]] || ko "dopo un ripristino a metà l'app non è in sola lettura: $line"
+[[ $line == *'"writable":false,"readonlyReason":"realDataProtected"'* ]] || ko "after a restore halfway the app is not read-only: $line"
 
-echo "== 8. andata e ritorno con Swift"
+echo "== 8. round trip with Swift"
 if ! command -v swiftc >/dev/null; then
-  echo "   swiftc non c'è: resta il test cargo sulle fixture Swift (t8_andata_ritorno)"
+  echo "   swiftc is not there: the cargo test on the Swift fixtures remains (t8_andata_ritorno)"
 else
   S=/tmp/cortex-t8-swift; T=/tmp/cortex-tauri-t8-ritorno; CS=$ROOT/../Cortex
   mkdir -p $S
@@ -156,23 +156,23 @@ else
         $CS/Services/TerminalCommandBuilder.swift $CS/Services/ClaudeStreamParser.swift $CS/Services/AgentProcess.swift \
         $CS/Services/ProcessGroup.swift $CS/Services/DateText.swift $CS/Services/CortexData.swift \
         $CS/Stores/ProjectStore.swift $CS/Stores/ConversationArchive.swift $CS/Stores/ChatPermissionDefaults.swift main.swift ) \
-      || ko "compilazione Swift"
+      || ko "Swift build"
   fi
   $S/genera-t8 scrivi $S/dati $S/riassunto.json | sed 's/^/   swift /'
   diff -r $S/dati src-tauri/tests/fixtures/swift/t8/dati >/dev/null && diff -q $S/riassunto.json src-tauri/tests/fixtures/swift/t8/riassunto.json >/dev/null \
-    && echo "   le fixture del repo sono quelle che Swift scrive oggi" || ko "fixture Swift non aggiornate"
-  # `cargo test` ricompila anche target/debug/cortex-tauri: con `tauri/custom-protocol`, come fa
-  # `npm run tauri build -- --debug`, così il binario resta quello che disegna da solo (senza, cerca il
-  # server di Vite e gli smoke successivi vanno in timeout).
+    && echo "   the repo's fixtures are those Swift writes today" || ko "Swift fixtures not up to date"
+  # `cargo test` also rebuilds target/debug/cortex-tauri: with `tauri/custom-protocol`, as
+  # `npm run tauri build -- --debug` does, so the binary stays the one that draws on its own (without
+  # it, it looks for the Vite server and the following smokes time out).
   ( cd src-tauri && CORTEX_T8_SWIFT_DIR=$S CORTEX_T8_TAURI_DIR=$T cargo test -q --features tauri/custom-protocol --test t8_andata_ritorno 2>&1 | grep -E 'test result|panicked' | sed 's/^/   tauri /' )
-  [[ -f $T/riassunto-tauri.json ]] || ko "Tauri non ha scritto"
-  $S/genera-t8 leggi $T/dati $T/riassunto-swift.json | sed 's/^/   swift /' || ko "Swift non rilegge i file di Tauri (o non li riscrive identici)"
-  diff $T/riassunto-tauri.json $T/riassunto-swift.json && echo "   Swift legge esattamente ciò che Tauri ha scritto" || ko "riassunti diversi"
+  [[ -f $T/riassunto-tauri.json ]] || ko "Tauri did not write"
+  $S/genera-t8 leggi $T/dati $T/riassunto-swift.json | sed 's/^/   swift /' || ko "Swift does not read Tauri's files back (or does not rewrite them identical)"
+  diff $T/riassunto-tauri.json $T/riassunto-swift.json && echo "   Swift reads exactly what Tauri wrote" || ko "different summaries"
   ls -d /tmp/cortex-t8-progetti >/dev/null
 
-  echo "== 9. chiavi di T10a lette da Swift"
-  # I dati di Swift con le chiavi nuove (chatID, stopReason, terminalSpans, via, agentIdleMinutes,
-  # maxLiveAgents): Swift li decodifica tutti, con lo stesso riassunto; riscrivendo le perde (atteso).
+  echo "== 9. T10a keys read by Swift"
+  # Swift's data with the new keys (chatID, stopReason, terminalSpans, via, agentIdleMinutes,
+  # maxLiveAgents): Swift decodes them all, with the same summary; when rewriting it loses them (expected).
   N=/tmp/cortex-t10a-swift; rm -rf $N && mkdir -p $N && cp -R $S/dati $N/dati
   python3 - $N/dati <<'PY'
 import json, sys
@@ -191,10 +191,10 @@ edit(f'{d}/terminal-settings.json', lambda v: v.update(agentIdleMinutes=30, maxL
 PY
   out=$($S/genera-t8 leggi $N/dati $N/riassunto.json 2>&1); print -r -- "$out" | tail -1 | sed 's/^/   swift /'
   bad=$(print -r -- "$out" | grep -v 'non si riscrive identico' | grep -v 'pre-v11' | grep -E 'PROBLEMA|errore')
-  [[ -z $bad ]] || ko "Swift non decodifica le chiavi di T10a: $bad"
-  diff -q $N/riassunto.json $S/riassunto.json >/dev/null && echo "   Swift legge i file con le chiavi di T10a (e riscrivendo le perde, come previsto)" \
-    || ko "con le chiavi di T10a Swift legge altro"
+  [[ -z $bad ]] || ko "Swift does not decode the T10a keys: $bad"
+  diff -q $N/riassunto.json $S/riassunto.json >/dev/null && echo "   Swift reads the files with the T10a keys (and loses them when rewriting, as expected)" \
+    || ko "with the T10a keys Swift reads something else"
 fi
 
-[[ $fail == 0 ]] && echo "smoke T8: ok" || echo "smoke T8: FALLITO"
+[[ $fail == 0 ]] && echo "smoke T8: ok" || echo "smoke T8: FAILED"
 exit $fail

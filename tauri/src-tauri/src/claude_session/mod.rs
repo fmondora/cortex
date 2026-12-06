@@ -1,9 +1,9 @@
-//! T10a: la sessione di Claude sotto una chat e un terminale.
+//! T10a: the Claude session under a chat and a terminal.
 //!
-//! - `owner`: chi tiene viva una sessione di Claude (un turno di chat o un terminale), uno alla volta.
-//! - `hooks`: il file `--settings` dei terminali Claude, lo script `cortex-hook` e i turni catturati.
-//! - `compat`: gli esiti del passo zero (che cosa regge il CLI vero), commutabili in un punto solo.
-//! - `theme` (T10b): il tema di Claude nel file `--settings` (`light-ansi` / `dark-ansi`).
+//! - `owner`: who keeps a Claude session alive (a chat turn or a terminal), one at a time.
+//! - `hooks`: the `--settings` file of Claude terminals, the `cortex-hook` script and the captured turns.
+//! - `compat`: the outcomes of step zero (what the real CLI supports), switchable in a single place.
+//! - `theme` (T10b): Claude's theme in the `--settings` file (`light-ansi` / `dark-ansi`).
 
 pub mod compat;
 pub mod hooks;

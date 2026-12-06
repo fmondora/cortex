@@ -1,7 +1,7 @@
-//! Criterio 4 di T4: i casi dei test Swift portati (`KnowledgeScannerTests`, `NoteFileServiceTests`,
-//! `ConflictGuardTests`, `NoSpuriousWriteTests`, `RenameFollowTests`, `EmptyFolderTests`) sul lato
-//! disco: scansione, conflitti, nessuna scrittura spuria, rinomina che segue, cartelle vuote,
-//! codifiche/BOM/a capo. Più il criterio 5 (osservatore entro 300 ms) con FSEvents veri. Solo /tmp.
+//! T4 criterion 4: the cases of the ported Swift tests (`KnowledgeScannerTests`, `NoteFileServiceTests`,
+//! `ConflictGuardTests`, `NoSpuriousWriteTests`, `RenameFollowTests`, `EmptyFolderTests`) on the disk
+//! side: scanning, conflicts, no spurious writes, rename following, empty folders,
+//! encodings/BOM/line endings. Plus criterion 5 (watcher within 300 ms) with real FSEvents. /tmp only.
 
 mod common;
 
@@ -56,7 +56,7 @@ fn paths(r: &scanner::ScanResult) -> Vec<&str> {
 /* ---------- Scanner (KnowledgeScannerTests, EmptyFolderTests) ---------- */
 
 #[test]
-fn trova_i_file_ricorsivamente_e_salta_le_cartelle_escluse() {
+fn finds_files_recursively_and_skips_excluded_folders() {
     let d = tmp();
     let r = d.path();
     write(r, "Idee.md", "# Idee");
@@ -88,7 +88,7 @@ fn trova_i_file_ricorsivamente_e_salta_le_cartelle_escluse() {
 }
 
 #[test]
-fn errore_se_la_cartella_non_esiste() {
+fn error_if_the_folder_does_not_exist() {
     let e = scanner::scan(
         Path::new("/tmp/cortex-tauri-non-esiste-mai"),
         &HashMap::new(),
@@ -98,7 +98,7 @@ fn errore_se_la_cartella_non_esiste() {
 }
 
 #[test]
-fn titolo_tag_e_ripiego_sul_nome() {
+fn title_tags_and_name_fallback() {
     let d = tmp();
     write(
         d.path(),
@@ -113,7 +113,7 @@ fn titolo_tag_e_ripiego_sul_nome() {
 }
 
 #[test]
-fn segue_i_link_alle_note_ma_non_le_cartelle_ne_fuori_dal_progetto() {
+fn follows_note_links_but_not_folders_nor_outside_the_project() {
     let d = tmp();
     let outside = tmp();
     let r = d.path();
@@ -125,7 +125,7 @@ fn segue_i_link_alle_note_ma_non_le_cartelle_ne_fuori_dal_progetto() {
     std::os::unix::fs::symlink(outside.path().join("segreto.md"), r.join("fuori.md")).unwrap();
     let res = scanner::scan(r, &HashMap::new(), &ScanOptions::default()).unwrap();
     assert_eq!(paths(&res), ["AGENTS.md", "CLAUDE.md", "sub/vera.md"]);
-    // Leggere il link che porta fuori non si può.
+    // Reading the link leading outside is not possible.
     assert!(doc::read(r, "fuori.md").is_err());
     assert_eq!(
         doc::read(r, "CLAUDE.md").unwrap().0.text.as_deref(),
@@ -134,7 +134,7 @@ fn segue_i_link_alle_note_ma_non_le_cartelle_ne_fuori_dal_progetto() {
 }
 
 #[test]
-fn legge_file_non_utf8() {
+fn reads_non_utf8_files() {
     let d = tmp();
     write(d.path(), "vecchia.md", b"# Citt\xe0 \x80\n");
     let res = scanner::scan(d.path(), &HashMap::new(), &ScanOptions::default()).unwrap();
@@ -145,7 +145,7 @@ fn legge_file_non_utf8() {
 }
 
 #[test]
-fn segnala_il_troncamento_oltre_il_massimo_di_note() {
+fn reports_truncation_beyond_the_note_limit() {
     let d = tmp();
     for i in 0..5 {
         write(d.path(), &format!("n{i}.md"), "# n");
@@ -168,7 +168,7 @@ fn segnala_il_troncamento_oltre_il_massimo_di_note() {
 }
 
 #[test]
-fn metadati_solo_dal_prefisso_e_niente_oltre_2_mb() {
+fn metadata_only_from_the_prefix_and_nothing_beyond_2_mb() {
     let d = tmp();
     let mut big = "x".repeat(20 * 1024);
     big.push_str("\n# Titolo troppo in fondo\n");
@@ -186,12 +186,12 @@ fn metadati_solo_dal_prefisso_e_niente_oltre_2_mb() {
             .clone()
     };
     assert_eq!(get("lunga.md").as_deref(), Some("lunga"));
-    // Oltre 2 MB: compare, ma senza leggere i metadati (titolo = nome del file).
+    // Beyond 2 MB: it shows up, but without reading the metadata (title = file name).
     assert_eq!(get("enorme.md").as_deref(), Some("enorme"));
 }
 
 #[test]
-fn riusa_i_metadati_dei_file_invariati() {
+fn reuses_metadata_of_unchanged_files() {
     let d = tmp();
     write(d.path(), "a.md", "# Primo");
     let first = scanner::scan(d.path(), &HashMap::new(), &ScanOptions::default()).unwrap();
@@ -200,14 +200,14 @@ fn riusa_i_metadati_dei_file_invariati() {
         .iter()
         .map(|e| (e.path.clone(), e.clone()))
         .collect();
-    // Un titolo diverso in cache, stessa data e dimensione: si riusa senza rileggere.
+    // A different title in the cache, same date and size: reused without re-reading.
     cache.get_mut("a.md").unwrap().title = Some("Dalla cache".into());
     let second = scanner::scan(d.path(), &cache, &ScanOptions::default()).unwrap();
     assert_eq!(second.entries[0].title.as_deref(), Some("Dalla cache"));
 }
 
 #[test]
-fn cartelle_vuote_si_ma_non_nascoste_ne_escluse() {
+fn empty_folders_yes_but_not_hidden_or_excluded() {
     let d = tmp();
     let r = d.path();
     write(r, "Idee.md", "# Idee");
@@ -237,7 +237,7 @@ fn cartelle_vuote_si_ma_non_nascoste_ne_escluse() {
 }
 
 #[test]
-fn una_cartella_creata_resta_dopo_una_nuova_scansione() {
+fn a_created_folder_stays_after_a_new_scan() {
     let d = tmp();
     write(d.path(), "Idee.md", "# Idee");
     let svc = service(d.path());
@@ -249,10 +249,10 @@ fn una_cartella_creata_resta_dopo_una_nuova_scansione() {
     assert!(folders.contains("Progetti") && folders.contains("Progetti/2026"));
 }
 
-/* ---------- Lettura e scrittura (NoteFileServiceTests, NoSpuriousWriteTests) ---------- */
+/* ---------- Reading and writing (NoteFileServiceTests, NoSpuriousWriteTests) ---------- */
 
 #[test]
-fn il_salvataggio_e_atomico_e_mantiene_la_codifica() {
+fn save_is_atomic_and_keeps_the_encoding() {
     let d = tmp();
     write(d.path(), "w.md", b"# Caff\xe8\r\n");
     let (c, id) = doc::read(d.path(), "w.md").unwrap();
@@ -266,9 +266,9 @@ fn il_salvataggio_e_atomico_e_mantiene_la_codifica() {
         std::fs::read(d.path().join("w.md")).unwrap(),
         b"# Caff\xe8 lungo\r\n"
     );
-    // Il salvataggio atomico sostituisce il file: nuova identità.
+    // The atomic save replaces the file: new identity.
     assert_ne!(FileIdentity::of(&d.path().join("w.md")), id);
-    // Nessun temporaneo lasciato in giro.
+    // No temporary file left around.
     let left: Vec<_> = std::fs::read_dir(d.path())
         .unwrap()
         .filter_map(Result::ok)
@@ -277,7 +277,7 @@ fn il_salvataggio_e_atomico_e_mantiene_la_codifica() {
 }
 
 #[test]
-fn testo_non_rappresentabile_passa_a_utf8() {
+fn unrepresentable_text_switches_to_utf8() {
     let d = tmp();
     write(d.path(), "w.md", b"\xe8");
     let (c, _) = doc::read(d.path(), "w.md").unwrap();
@@ -290,7 +290,7 @@ fn testo_non_rappresentabile_passa_a_utf8() {
 }
 
 #[test]
-fn bom_e_a_capo_si_conservano() {
+fn bom_and_line_endings_are_kept() {
     let d = tmp();
     write(d.path(), "b.md", b"\xEF\xBB\xBF# T\r\nriga\r\n");
     let (c, _) = doc::read(d.path(), "b.md").unwrap();
@@ -304,10 +304,10 @@ fn bom_e_a_capo_si_conservano() {
 }
 
 #[test]
-fn aprire_salvare_e_chiudere_senza_modifiche_non_tocca_il_file() {
+fn open_save_and_close_without_changes_does_not_touch_the_file() {
     let d = tmp();
     let f = d.path().join("m.md");
-    // A capo misti: il WebView li vede tutti come \n; se il testo non cambia, il file resta com'è.
+    // Mixed line endings: the WebView sees them all as \n; if the text does not change, the file stays as it is.
     write(d.path(), "m.md", b"# M\r\nuno\ndue\r");
     let before = (mtime(&f), std::fs::read(&f).unwrap(), FileIdentity::of(&f));
     let (c, _) = doc::read(d.path(), "m.md").unwrap();
@@ -323,21 +323,21 @@ fn aprire_salvare_e_chiudere_senza_modifiche_non_tocca_il_file() {
 }
 
 #[test]
-fn modifica_e_annulla_non_scrive() {
+fn edit_and_undo_does_not_write() {
     let d = tmp();
     let f = d.path().join("n.md");
     write(d.path(), "n.md", "# N\n");
     let before = mtime(&f);
     let (c, _) = doc::read(d.path(), "n.md").unwrap();
     std::thread::sleep(Duration::from_millis(20));
-    // L'utente scrive e poi torna al testo di prima: l'autosalvataggio manda il testo originale.
+    // The user types and then goes back to the previous text: autosave sends the original text.
     let out = doc::write(d.path(), "n.md", "# N\n", Some(&c.hash), fmt(&c)).unwrap();
     assert_eq!(out.status, WriteStatus::Unchanged);
     assert_eq!(mtime(&f), before);
 }
 
 #[test]
-fn modifica_scrive_una_volta_e_poi_piu_niente() {
+fn edit_writes_once_and_then_nothing_more() {
     let d = tmp();
     let f = d.path().join("n.md");
     write(d.path(), "n.md", "# N\n");
@@ -361,7 +361,7 @@ fn modifica_scrive_una_volta_e_poi_piu_niente() {
 /* ---------- Conflitti (ConflictGuardTests, NoteFileServiceTests) ---------- */
 
 #[test]
-fn una_modifica_esterna_fra_lettura_e_salvataggio_e_un_conflitto() {
+fn an_external_change_between_read_and_save_is_a_conflict() {
     let d = tmp();
     let f = d.path().join("c.md");
     write(d.path(), "c.md", "# C\n");
@@ -369,37 +369,37 @@ fn una_modifica_esterna_fra_lettura_e_salvataggio_e_un_conflitto() {
     write(d.path(), "c.md", "# C da fuori\n");
     let out = doc::write(d.path(), "c.md", "# C mia\n", Some(&c.hash), fmt(&c)).unwrap();
     assert_eq!(out.status, WriteStatus::Conflict);
-    // Nulla è stato scritto: c'è ancora la versione esterna.
+    // Nothing was written: the external version is still there.
     assert_eq!(std::fs::read_to_string(&f).unwrap(), "# C da fuori\n");
     assert_eq!(out.hash, Some(doc::hash(b"# C da fuori\n")));
-    // «Mantieni la mia versione»: scrittura senza impronta attesa.
+    // «Keep my version»: write without an expected fingerprint.
     let keep = doc::write(d.path(), "c.md", "# C mia\n", None, fmt(&c)).unwrap();
     assert_eq!(keep.status, WriteStatus::Saved);
     assert_eq!(std::fs::read_to_string(&f).unwrap(), "# C mia\n");
 }
 
 #[test]
-fn un_touch_non_e_un_conflitto() {
+fn a_touch_is_not_a_conflict() {
     let d = tmp();
     write(d.path(), "t.md", "# T\n");
     let (c, _) = doc::read(d.path(), "t.md").unwrap();
     std::thread::sleep(Duration::from_millis(20));
-    write(d.path(), "t.md", "# T\n"); // stesso contenuto, data nuova
+    write(d.path(), "t.md", "# T\n"); // same content, new date
     let out = doc::write(d.path(), "t.md", "# T\ndopo\n", Some(&c.hash), fmt(&c)).unwrap();
     assert_eq!(out.status, WriteStatus::Saved);
 }
 
 #[test]
-fn un_file_cancellato_non_si_resuscita_in_silenzio() {
+fn a_deleted_file_is_not_silently_resurrected() {
     let d = tmp();
     write(d.path(), "sub/x.md", "# X\n");
     let (c, _) = doc::read(d.path(), "sub/x.md").unwrap();
     std::fs::remove_dir_all(d.path().join("sub")).unwrap();
     let out = doc::write(d.path(), "sub/x.md", "# X mia\n", Some(&c.hash), fmt(&c));
-    // La cartella non c'è più: il percorso non si risolve, niente scrittura.
+    // The folder is gone: the path does not resolve, no write.
     assert!(out.is_err() || out.unwrap().status == WriteStatus::Missing);
     assert!(!d.path().join("sub").exists());
-    // «Ricrea il file»: anche la cartella.
+    // «Recreate the file»: the folder too.
     let again = doc::write(d.path(), "sub/x.md", "# X mia\n", None, fmt(&c)).unwrap();
     assert_eq!(again.status, WriteStatus::Saved);
     assert_eq!(
@@ -409,7 +409,7 @@ fn un_file_cancellato_non_si_resuscita_in_silenzio() {
 }
 
 #[test]
-fn file_tornato_come_prima_durante_un_conflitto_si_salva() {
+fn file_back_as_before_during_a_conflict_saves() {
     let d = tmp();
     write(d.path(), "r.md", "# R\n");
     let (c, _) = doc::read(d.path(), "r.md").unwrap();
@@ -420,7 +420,7 @@ fn file_tornato_come_prima_durante_un_conflitto_si_salva() {
             .status,
         WriteStatus::Conflict
     );
-    write(d.path(), "r.md", "# R\n"); // l'altro editor annulla
+    write(d.path(), "r.md", "# R\n"); // the other editor undoes
     assert_eq!(
         doc::write(d.path(), "r.md", "# R mia\n", Some(&c.hash), fmt(&c))
             .unwrap()
@@ -430,7 +430,7 @@ fn file_tornato_come_prima_durante_un_conflitto_si_salva() {
 }
 
 #[test]
-fn in_sola_lettura_non_si_scrive_nulla() {
+fn read_only_writes_nothing() {
     let d = tmp();
     write(d.path(), "s.md", "# S\n");
     let gate = Arc::new(WriteGate::new(
@@ -462,7 +462,7 @@ fn in_sola_lettura_non_si_scrive_nulla() {
 }
 
 #[test]
-fn solo_le_note_si_modificano_e_non_si_esce_dal_progetto() {
+fn only_notes_are_edited_and_nothing_leaves_the_project() {
     let d = tmp();
     write(d.path(), "main.rs", "fn main() {}");
     let svc = service(d.path());
@@ -478,7 +478,7 @@ fn solo_le_note_si_modificano_e_non_si_esce_dal_progetto() {
 }
 
 #[test]
-fn binari_e_troppo_grandi_non_portano_testo() {
+fn binary_and_too_big_carry_no_text() {
     let d = tmp();
     write(d.path(), "img.png", b"\x89PNG\r\n");
     write(d.path(), "dati.bin", b"ab\0cd");
@@ -497,10 +497,10 @@ fn binari_e_troppo_grandi_non_portano_testo() {
     assert!(big.text.is_none());
 }
 
-/* ---------- Nomi ---------- */
+/* ---------- Names ---------- */
 
 #[test]
-fn nuova_nota_con_nome_unico_dal_titolo() {
+fn new_note_with_unique_name_from_the_title() {
     let d = tmp();
     let a = doc::create_note(d.path(), "", "Riunione: lunedì", "# Riunione").unwrap();
     let b = doc::create_note(d.path(), "", "Riunione: lunedì", "# Altra").unwrap();
@@ -523,7 +523,7 @@ fn nuova_nota_con_nome_unico_dal_titolo() {
 }
 
 #[test]
-fn rinomina_mantiene_l_estensione_e_rifiuta_le_collisioni() {
+fn rename_keeps_the_extension_and_refuses_collisions() {
     let d = tmp();
     write(d.path(), "docs/nota.md", "# n");
     write(d.path(), "docs/altra.md", "# a");
@@ -535,28 +535,28 @@ fn rinomina_mantiene_l_estensione_e_rifiuta_le_collisioni() {
     let e = doc::rename(d.path(), "docs/Piano.md", "altra");
     assert!(matches!(e, Err(CortexError::InvalidData(m)) if m.contains("altra.md")));
     assert!(doc::rename(d.path(), "docs/Piano.md", "  ").is_err());
-    // Solo maiuscole (APFS non le distingue): passa da un nome temporaneo.
+    // Case only (APFS does not distinguish it): goes through a temporary name.
     assert_eq!(
         doc::rename(d.path(), "docs/Piano.md", "piano").unwrap(),
         "docs/piano.md"
     );
     assert!(scanner::exists_with_exact_case(d.path(), "docs/piano.md"));
     assert!(!scanner::exists_with_exact_case(d.path(), "docs/Piano.md"));
-    // Una cartella.
+    // A folder.
     assert_eq!(
         doc::rename(d.path(), "docs", "Documenti").unwrap(),
         "Documenti"
     );
 }
 
-/* ---------- Rinomina che segue (RenameFollowTests) ---------- */
+/* ---------- Rename following (RenameFollowTests) ---------- */
 
 fn ev(kind: RawKind, root: &str, rel: &str, dir: bool) -> RawEvent {
     RawEvent::new(kind, PathBuf::from(format!("{root}/{rel}")), dir)
 }
 
 #[test]
-fn rinomina_di_file_e_di_cartella_producono_candidati() {
+fn file_and_folder_renames_produce_candidates() {
     let roots = vec![PathBuf::from("/p")];
     let c = watch::collect(
         &[
@@ -609,7 +609,7 @@ fn cand(path: &str, id: Option<FileIdentity>, hash: Option<&str>, renamed: bool)
 }
 
 #[test]
-fn segue_lo_stesso_file_per_identita() {
+fn follows_the_same_file_by_identity() {
     let got = doc::new_location(
         Some(MINE),
         Some("h"),
@@ -624,7 +624,7 @@ fn segue_lo_stesso_file_per_identita() {
 }
 
 #[test]
-fn un_salvataggio_atomico_allo_stesso_percorso_non_e_una_rinomina() {
+fn an_atomic_save_to_the_same_path_is_not_a_rename() {
     assert_eq!(
         doc::new_location(
             Some(MINE),
@@ -638,7 +638,7 @@ fn un_salvataggio_atomico_allo_stesso_percorso_non_e_una_rinomina() {
 }
 
 #[test]
-fn ripiego_sul_contenuto_solo_fra_i_rinominati_dello_stesso_gruppo() {
+fn content_fallback_only_among_renamed_of_the_same_batch() {
     let copy = cand("Beta.md", Some(OTHER), Some("h"), true);
     assert_eq!(
         doc::new_location(
@@ -691,7 +691,7 @@ fn ripiego_sul_contenuto_solo_fra_i_rinominati_dello_stesso_gruppo() {
 }
 
 #[test]
-fn una_nota_aperta_segue_lo_spostamento_di_una_cartella() {
+fn an_open_note_follows_a_folder_move() {
     let d = tmp();
     write(d.path(), "progetti/alfa/Alfa.md", "# Alfa\n\ncontenuto");
     let svc = service(d.path());
@@ -714,7 +714,7 @@ fn una_nota_aperta_segue_lo_spostamento_di_una_cartella() {
 }
 
 #[test]
-fn una_nota_cancellata_senza_candidati_resta_mancante() {
+fn a_deleted_note_without_candidates_stays_missing() {
     let d = tmp();
     write(d.path(), "Alfa.md", "# Alfa");
     let svc = service(d.path());
@@ -727,7 +727,7 @@ fn una_nota_cancellata_senza_candidati_resta_mancante() {
 }
 
 #[test]
-fn il_proprio_salvataggio_aggiorna_l_identita_cosi_una_rinomina_dopo_si_segue() {
+fn own_save_updates_identity_so_a_later_rename_is_followed() {
     let d = tmp();
     write(d.path(), "Alfa.md", "# Alfa\n");
     let svc = service(d.path());
@@ -746,7 +746,7 @@ fn il_proprio_salvataggio_aggiorna_l_identita_cosi_una_rinomina_dopo_si_segue() 
     assert_eq!(moved.first().map(|m| m.to.as_str()), Some("Beta.md"));
 }
 
-/* ---------- Osservatore vero (criterio 5, realMvIsFollowed, externalMoveWithRealFSEvents) ---------- */
+/* ---------- Real watcher (criterion 5, realMvIsFollowed, externalMoveWithRealFSEvents) ---------- */
 
 type Log = Arc<Mutex<Vec<(Instant, FilesChanged)>>>;
 
@@ -759,13 +759,13 @@ fn watched(d: &Path) -> (Arc<FilesService>, ProjectRef, Log) {
     }));
     let p = project(d);
     svc.scan(&p).unwrap();
-    // FSEvents parte in modo asincrono: un attimo prima di toccare i file.
+    // FSEvents starts asynchronously: a moment before touching the files.
     std::thread::sleep(Duration::from_millis(300));
     (svc, p, got)
 }
 
 #[test]
-fn osservatore_vede_una_modifica_esterna_entro_300_ms() {
+fn watcher_sees_an_external_change_within_300_ms() {
     let d = tmp();
     write(d.path(), "Alfa.md", "# Alfa\n");
     let (_svc, _p, got) = watched(d.path());
@@ -797,7 +797,7 @@ fn osservatore_vede_una_modifica_esterna_entro_300_ms() {
 }
 
 #[test]
-fn osservatore_segue_un_mv_vero_della_nota_aperta() {
+fn watcher_follows_a_real_mv_of_the_open_note() {
     let d = tmp();
     write(d.path(), "docs/Alfa.md", "# Alfa\n");
     let (svc, p, got) = watched(d.path());
@@ -818,7 +818,7 @@ fn osservatore_segue_un_mv_vero_della_nota_aperta() {
 }
 
 #[test]
-fn osservatore_segue_lo_spostamento_esterno_di_una_cartella() {
+fn watcher_follows_an_external_folder_move() {
     let d = tmp();
     write(d.path(), "progetti/alfa/Alfa.md", "# Alfa\n");
     let (svc, p, got) = watched(d.path());
@@ -840,12 +840,12 @@ fn osservatore_segue_lo_spostamento_esterno_di_una_cartella() {
 }
 
 #[test]
-fn il_salvataggio_atomico_esterno_allo_stesso_percorso_non_sposta_la_nota() {
+fn external_atomic_save_to_the_same_path_does_not_move_the_note() {
     let d = tmp();
     write(d.path(), "Alfa.md", "# Alfa\n");
     let (svc, p, got) = watched(d.path());
     svc.read(&p, "Alfa.md").unwrap();
-    // Come fanno molti editor: scrivono un temporaneo e lo rinominano sopra l'originale.
+    // As many editors do: they write a temporary file and rename it over the original.
     std::fs::write(d.path().join("Alfa.md.tmp"), "# Alfa 2\n").unwrap();
     std::fs::rename(d.path().join("Alfa.md.tmp"), d.path().join("Alfa.md")).unwrap();
     assert!(eventually(Duration::from_secs(3), || got

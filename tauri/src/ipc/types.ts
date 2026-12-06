@@ -1,6 +1,6 @@
-// Tipi IPC, scritti a mano come specchio delle struct Rust (`serde(rename_all = "camelCase")`).
-// Gli esempi in `tauri/ipc-samples/` sono letti sia da `cargo test` sia da `src/test/ipc.test.ts`,
-// che li passa ai validatori qui sotto: se Rust cambia forma, il test TS lo dice.
+// IPC types, written by hand to mirror the Rust structs (`serde(rename_all = "camelCase")`).
+// The samples in `tauri/ipc-samples/` are read both by `cargo test` and by `src/test/ipc.test.ts`,
+// which passes them to the validators below: if Rust changes shape, the TS test says so.
 
 export type ReadonlyReason =
   | { kind: 'realDataProtected' }
@@ -30,9 +30,9 @@ export type Variant = 'auto' | 'light' | 'dark'
 
 export type Location = { kind: string; id: string }
 
-/** Disegno del terminale (Impostazioni › Terminale): WebGL con ripiego automatico, o DOM. */
+/** Terminal rendering (Settings › Terminal): WebGL with automatic fallback, or DOM. */
 export type TerminalRenderer = 'webgl' | 'dom'
-/** Renderer di Claude Code nel terminale (spec bot §12.5). */
+/** Claude Code renderer in the terminal (bot spec §12.5). */
 export type ClaudeRenderer = 'auto' | 'fullscreen' | 'classic'
 
 export type AppSettings = {
@@ -43,13 +43,13 @@ export type AppSettings = {
   lastLocation: Location | null
   terminalRenderer: TerminalRenderer
   claudeRenderer: ClaudeRenderer
-  /** Giorni senza attività prima delle Archiviate (0 = mai). T3. */
+  /** Days without activity before Archived (0 = never). T3. */
   chatAutoArchiveDays: number
 }
 
 export type AppSettingsPatch = Partial<Omit<AppSettings, 'version'>>
 
-/** Token di un tema personalizzato, validati in Rust come `DesignTokens.decode` di Swift. */
+/** Tokens of a custom theme, validated in Rust like Swift's `DesignTokens.decode`. */
 export type ColorToken = { light: string; dark: string | null; opacity: number | null }
 export type FontToken = { textStyle: string | null; size: number | null; weight: string | null; uppercase: boolean | null; tracking: number | null }
 export type DesignTokens = {
@@ -70,7 +70,7 @@ export type DesignTokens = {
   }
   spacing: number[]
   radii: { xs: number; sm: number; md: number; lg: number; pill: number }
-  /** T10b: i colori ANSI del terminale (chiavi di xterm: black … brightWhite), se il tema li dichiara. */
+  /** T10b: the terminal's ANSI colors (xterm keys: black … brightWhite), if the theme declares them. */
   terminal?: Record<string, ColorToken>
 }
 
@@ -85,23 +85,23 @@ export type BootInfo = {
   settingsWarning: string | null
   themes: ThemeMeta[]
   smoke: boolean
-  /** `chat`, `terminal` o `session` con `CORTEX_SMOKE=<modo>` (solo build di debug). */
+  /** `chat`, `terminal` or `session` with `CORTEX_SMOKE=<mode>` (debug builds only). */
   smokeMode: string | null
   /** T11: dove eri rimasto (`tauri-state.json`, o la migrazione da `lastLocation`). */
   state: AppStateFile
   stateWarning: string | null
-  /** T11: la cartella dati sta sotto `/tmp`, `/private/tmp` o `$TMPDIR`. */
+  /** T11: the data folder is under `/tmp`, `/private/tmp` or `$TMPDIR`. */
   tempDataDir: boolean
 }
 
 /* ---------- T11: riparti da dove eri ---------- */
 
-/** Gli stessi casi di `Selection`. */
+/** The same cases as `Selection`. */
 export type LocationKind = 'project' | 'bot' | 'bots' | 'attention' | 'running' | 'none'
 export type StateLocation = { kind: LocationKind; id?: string }
-/** In punti; posizione esterna, dimensione interna. La salva Rust. */
+/** In points; outer position, inner size. Saved by Rust. */
 export type WindowGeometry = { x: number; y: number; width: number; height: number; maximized: boolean; fullscreen: boolean }
-/** Lo stato di un progetto o di un bot; `file` e `sideFile` relativi alla sua cartella. */
+/** The state of a project or a bot; `file` and `sideFile` relative to its folder. */
 export type PlaceState = {
   pane?: string
   sidebarTab?: string
@@ -110,11 +110,11 @@ export type PlaceState = {
   sessionID?: string
   file?: string
   sideFile?: string
-  /** I terminali vivi alla chiusura (lo scrive solo Rust). */
+  /** Terminals alive at close (written only by Rust). */
   liveTerminals?: string[]
 }
 export type AppStateFile = { version: number; window: WindowGeometry | null; location: StateLocation | null; projects: Record<string, PlaceState>; bots: Record<string, PlaceState> }
-/** Il posto e, per luogo (id del progetto o `bot:<UUID>`), il suo stato intero. */
+/** The place and, per place (project id or `bot:<UUID>`), its whole state. */
 export type AppStatePatch = { location?: StateLocation; places?: Record<string, PlaceState> }
 
 export type SmokeReport = { rendered: boolean; theme: string; projects: number; missing: number }
@@ -158,10 +158,10 @@ export type Message = {
   tool?: Tool
   failure?: Failure
   permissionNotice?: PermissionNotice
-  /** T10a: turno catturato nel terminale dagli hook. */
+  /** T10a: turn captured in the terminal by the hooks. */
   via?: 'terminal'
 }
-/** T10a: un tratto della conversazione passato nel terminale. */
+/** T10a: a stretch of the conversation spent in the terminal. */
 export type TerminalSpan = { terminalID: string; startedAt: string; endedAt?: string }
 export type ChatPermissions = { bash: 'off' | 'rules' | 'full'; bashRules: string[]; projectServers: boolean; mcp: 'none' | 'all' | 'allowlist'; mcpRules: string[] }
 export type Conversation = {
@@ -199,7 +199,7 @@ export type ChatSummary = {
   preview?: string
   permissions: ChatPermissions
   knownMCPServers: string[]
-  /** T10a: la chat è aperta in questo terminale (solo in memoria). */
+  /** T10a: the chat is open in this terminal (in memory only). */
   liveTerminalId?: string
 }
 export type ChatIndex = { chats: ChatSummary[]; warnings: string[] }
@@ -224,7 +224,7 @@ export type Suggestion =
   | { kind: 'alreadyAllowed'; text: string }
   | { kind: 'explain'; text: string }
 
-/* ---------- Terminali, agenti, Sessioni (T2; chiavi Swift: projectID, claudeSessionID, …) ---------- */
+/* ---------- Terminals, agents, Sessions (T2; Swift keys: projectID, claudeSessionID, …) ---------- */
 
 export type TerminalProgram = 'shell' | 'claude' | 'codex' | 'grok' | 'qwen' | 'gemini'
 export const TERMINAL_PROGRAMS: TerminalProgram[] = ['shell', 'claude', 'codex', 'grok', 'qwen', 'gemini']
@@ -236,14 +236,14 @@ export type TerminalRecord = {
   workspace: ChatWorkspace
   claudeSessionID?: string
   claudeSessionUsed: boolean
-  /** T10a: la chat legata (stessa sessione di Claude). */
+  /** T10a: the bound chat (same Claude session). */
   chatID?: string
-  /** T10a: perché il processo non c'è più. */
+  /** T10a: why the process is gone. */
   stopReason?: StopReason
   createdAt: string
   lastActivity: string
 }
-/** `restart` (T11): era vivo quando Cortex si è chiuso. */
+/** `restart` (T11): it was alive when Cortex closed. */
 export type StopReason = 'idle' | 'limit' | 'user' | 'exited' | 'restart'
 export type TerminalStatus =
   | { kind: 'notStarted' }
@@ -260,31 +260,31 @@ export type TerminalSettings = {
   optionAsMeta: boolean
   shellPath: string
   defaultProgram: TerminalProgram
-  /** T10a: minuti prima della pausa (0 = mai); assente = predefinito (30). */
+  /** T10a: minutes before the pause (0 = never); absent = default (30). */
   agentIdleMinutes?: number
-  /** T10a: tetto dei terminali agente vivi; assente = predefinito (6). */
+  /** T10a: cap on live agent terminals; absent = default (6). */
   maxLiveAgents?: number
-  /** T10b: colori del terminale; assente = «theme» (dal tema). */
+  /** T10b: terminal colors; absent = «theme» (from the theme). */
   colors?: TerminalColorsSetting
-  /** T10b: Claude usa i colori del tema (`light-ansi`/`dark-ansi`); assente = sì. */
+  /** T10b: Claude uses the theme's colors (`light-ansi`/`dark-ansi`); absent = yes. */
   claudeThemeColors?: boolean
-  /** T10b: segni sulle righe tue (integrazione della shell); assente = sì. */
+  /** T10b: marks on your lines (shell integration); absent = yes. */
   shellMarks?: boolean
-  /** T11: all'apertura del progetto riparte chi era vivo alla chiusura; assente = no. */
+  /** T11: when the project opens, what was alive at close restarts; absent = no. */
   reopenLiveTerminals?: boolean
 }
 export type TerminalColorsSetting = 'theme' | 'classic'
-/** T10b: ciò che il frontend dice a Rust dell'aspetto (per il tema di Claude). */
+/** T10b: what the frontend tells Rust about the appearance (for Claude's theme). */
 export type TerminalAppearance = { dark: boolean; accent?: string; background?: string }
 export const DEFAULT_AGENT_IDLE_MINUTES = 30
 export const AGENT_IDLE_RANGE: [number, number] = [5, 240]
 export const DEFAULT_MAX_LIVE_AGENTS = 6
 export const MAX_LIVE_AGENTS_RANGE: [number, number] = [1, 20]
 export type TerminalActivityKind = 'bell' | 'silence8s' | 'exited' | 'permission' | 'promptSubmitted'
-/** T10a: chi tiene viva una sessione di Claude. */
+/** T10a: who keeps a Claude session alive. */
 export type SessionOwner = { kind: 'chat' | 'terminal'; id: string; title: string; chatId?: string }
 export type OwnerChanged = { claudeSessionId: string; owner: SessionOwner | null }
-/** T10a: com'è la cartella di lavoro prima di partire. */
+/** T10a: the state of the working folder before starting. */
 export type FolderCheck = { path: string; owner: LockOwner | null; repository: boolean; dirtyFiles: number }
 /** T10a: evento `agent-paused`. */
 export type PausedNotice = { terminalId: string; projectId: string; title: string; reason: StopReason; idleMinutes: number }
@@ -339,7 +339,7 @@ export type SessionDiff = { files: DiffFile[]; added: number; removed: number; t
 export type SessionLogEvent = { kind: 'log'; text: string } | { kind: 'finished'; session: SessionView }
 export type ApproveResult = { session: SessionView; mergeCommit: string; warning: string | null }
 
-/* ---------- Validatori (piccoli, senza dipendenze) ---------- */
+/* ---------- Validators (small, no dependencies) ---------- */
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -347,9 +347,9 @@ const isStr = (v: unknown): v is string => typeof v === 'string'
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const orNull = <T>(f: (v: unknown) => v is T) => (v: unknown): v is T | null => v === null || f(v)
-/** Le chiavi devono essere esattamente queste: niente campi in più o in meno. */
+/** The keys must be exactly these: no extra or missing fields. */
 const keys = (v: Obj, ks: string[]) => Object.keys(v).length === ks.length && ks.every((k) => k in v)
-/** Solo chiavi permesse, quelle richieste presenti. */
+/** Only allowed keys, the required ones present. */
 const only = (v: Obj, required: string[], optional: string[] = []) => required.every((k) => k in v) && Object.keys(v).every((k) => required.includes(k) || optional.includes(k))
 
 export function isReadonlyReason(v: unknown): v is ReadonlyReason {
@@ -366,11 +366,11 @@ export function isReadonlyReason(v: unknown): v is ReadonlyReason {
   }
 }
 
-/* ---------- T8: passaggio ai dati veri ---------- */
+/* ---------- T8: handover to the real data ---------- */
 
 export type WriteMarker = { version: number; enabled: boolean; enabledAt: string; backup: string; verifiedFiles: number }
 export type WriteSource = 'env' | 'passaggio'
-/** Stato dell'interruttore «Scrivi sui dati reali» (Impostazioni › Dati). */
+/** State of the «Write to real data» switch (Settings › Data). */
 export type RealDataStatus = {
   isolated: boolean
   source: WriteSource | null
@@ -530,7 +530,7 @@ export function isCortexError(v: unknown): v is CortexError {
   return isObj(v) && keys(v, ['kind', 'message']) && ERROR_KINDS.includes(v.kind as CortexErrorKind) && isStr(v.message)
 }
 
-/* ---------- Chat: validatori di forma per gli esempi condivisi ---------- */
+/* ---------- Chat: shape validators for the shared samples ---------- */
 
 const oneOf = <T extends string>(...xs: T[]) => (v: unknown): v is T => typeof v === 'string' && (xs as string[]).includes(v)
 const isRole = oneOf<Role>('user', 'assistant', 'system', 'tool')
@@ -614,7 +614,7 @@ export function isChatEvent(v: unknown): v is ChatEvent {
   }
 }
 
-/* ---------- T2: validatori di forma per gli esempi condivisi ---------- */
+/* ---------- T2: shape validators for the shared samples ---------- */
 
 const isProgram = oneOf<TerminalProgram>(...TERMINAL_PROGRAMS)
 const isStopReason = oneOf<StopReason>('idle', 'limit', 'user', 'exited', 'restart')
@@ -744,7 +744,7 @@ export function isSessionLogEvent(v: unknown): v is SessionLogEvent {
 export const isApproveResult = (v: unknown): v is ApproveResult =>
   isObj(v) && keys(v, ['session', 'mergeCommit', 'warning']) && isSessionView(v.session) && isStr(v.mergeCommit) && orNull(isStr)(v.warning)
 
-/* ---------- T3: Attenzioni, «In esecuzione», Impostazioni complete ---------- */
+/* ---------- T3: Attention, «Running», full Settings ---------- */
 
 export type AttentionKind =
   | 'terminalBell'
@@ -769,7 +769,7 @@ export type Attention = {
   title: string
   detail: string
   urgent: boolean
-  /** Il bot ha «Disturba: solo urgenti» o «riepilogo»: in lista, ma niente badge (T5). */
+  /** The bot has «Disturb: urgent only» or «digest»: in the list, but no badge (T5). */
   quiet?: boolean
   createdAt: string
   source: AttentionSource
@@ -803,7 +803,7 @@ export type RunningItem = {
   startedAt: string
 }
 
-/** Ciò che è a schermo, con la finestra in primo piano (`set_focus`). */
+/** What is on screen, with the window in front (`set_focus`). */
 export type Focus = { terminalId: string | null; chatId: string | null }
 
 export type ChatSettingsView = { defaultMode: ChatMode; inactivityTimeout: number; autoArchiveDays: number }
@@ -935,13 +935,13 @@ export const isFullSettingsPatch = (v: unknown): v is FullSettingsPatch =>
       isStrArray(v.agent.arguments) &&
       isStrArray(v.agent.continueArguments)))
 
-/* ---------- T4: file e note ---------- */
+/* ---------- T4: files and notes ---------- */
 
 export type FileKind = 'note' | 'image' | 'file'
 export type Encoding = 'utf8' | 'windows1252' | 'latin1'
 export type Newline = 'lf' | 'crlf' | 'cr' | 'mixed'
 
-/** Nodo dell'albero: cartella (`dir`, con figli e conteggio ricorsivo) o file. */
+/** Tree node: folder (`dir`, with children and recursive count) or file. */
 export type TreeNode = {
   path: string
   name: string
@@ -969,7 +969,7 @@ export type FileContent = {
   size: number
   mtime: number
   hash: string
-  /** Una nota (`.md`): si modifica. Il resto è in sola lettura. */
+  /** A note (`.md`): editable. The rest is read-only. */
   note: boolean
 }
 
@@ -1052,7 +1052,7 @@ export const isHit = (v: unknown): v is Hit =>
 
 export const isFileStatus = (v: unknown): v is FileStatus => isObj(v) && keys(v, ['exists', 'hash']) && isBool(v.exists) && orNull(isStr)(v.hash)
 
-/* ---------- T5: bot come cartella ---------- */
+/* ---------- T5: bots as folders ---------- */
 
 export type PermissionMode = 'ask' | 'acceptEdits' | 'approveForMe' | 'fullAccess'
 export type Provider = 'claude' | 'codex' | 'qwen' | 'grok'
@@ -1295,12 +1295,12 @@ export const isProjectQueue = (v: unknown): v is ProjectQueue =>
   isObj(v) && keys(v, ['running', 'max', 'queued']) && isNum(v.running) && isNum(v.max) && isNum(v.queued)
 export const isBotCapabilityList = (v: unknown): v is Capability[] => Array.isArray(v) && v.every(isCapability)
 
-/* ---------- T6: mappa del sistema agentico ---------- */
+/* ---------- T6: map of the agentic system ---------- */
 
 export type Platform = 'claude' | 'codex' | 'qwen' | 'gemini' | 'cursor'
-/** Da dove viene (T9): file del progetto o plugin installato da un marketplace. Non dice dove gira. */
+/** Where it comes from (T9): a project file or a plugin installed from a marketplace. Not where it runs. */
 export type Origin = 'repo' | 'marketplace'
-/** Dove gira (T9): `local` = file su questo Mac; `remote` solo se gira davvero fuori; `missing` = non c'è. */
+/** Where it runs (T9): `local` = files on this Mac; `remote` only if it really runs elsewhere; `missing` = not there. */
 export type AgentLocation = 'local' | 'remote' | 'missing'
 export type Instruction = { path: string; name: string; platforms: Platform[]; lines: number; summary: string; nested: boolean }
 export type AgentDef = {
@@ -1330,7 +1330,7 @@ export type PluginRef = {
   enabled: boolean
   origin: Origin
   location: AgentLocation
-  /** Dove sono stati letti i file (`plugins/x` o `~/.claude/plugins/cache/…`). */
+  /** Where the files were read (`plugins/x` or `~/.claude/plugins/cache/…`). */
   dir: string | null
   version: string | null
   description: string
@@ -1542,7 +1542,7 @@ export const isPluginActionResult = (v: unknown): v is PluginActionResult =>
 export const isMcpProbe = (v: unknown): v is McpProbe =>
   isObj(v) && keys(v, ['serverId', 'ok', 'serverName', 'tools', 'message', 'elapsedMs']) && isStr(v.serverId) && isBool(v.ok) && strOrNull(v.serverName) && isStrArray(v.tools) && isStr(v.message) && isNum(v.elapsedMs)
 
-/* ---------- T7: pipeline di cooperazione agentica ---------- */
+/* ---------- T7: agentic cooperation pipelines ---------- */
 
 export type PipelineActor = { type: 'agent'; agentId: string } | { type: 'bot'; botId: string } | { type: 'sub'; agentId: string; name: string }
 export type GateSchema = 'HITL' | 'HOTL' | 'COMMAND'
@@ -1767,7 +1767,7 @@ export const isPipelineProposal = (v: unknown): v is PipelineProposal =>
   Array.isArray(v.renamed) &&
   v.renamed.every((r) => Array.isArray(r) && r.length === 2 && r.every(isStr))
 
-/* ---------- T10a: validatori di forma per gli esempi condivisi ---------- */
+/* ---------- T10a: shape validators for the shared samples ---------- */
 
 export const isSessionOwner = (v: unknown): v is SessionOwner =>
   isObj(v) && only(v, ['kind', 'id', 'title'], ['chatId']) && (v.kind === 'chat' || v.kind === 'terminal') && isStr(v.id) && isStr(v.title) && (v.chatId === undefined || isStr(v.chatId))

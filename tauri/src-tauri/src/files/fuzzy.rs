@@ -1,5 +1,5 @@
-//! ⌘P e `@file`: ricerca fuzzy sui percorsi (e sui titoli delle note), come nel prototipo.
-//! Sottosequenza con premi per lettere consecutive, inizi di parola e lettere nel nome del file.
+//! ⌘P and `@file`: fuzzy search on paths (and on note titles), as in the prototype.
+//! Subsequence with bonuses for consecutive letters, word starts and letters in the file name.
 
 use super::scanner::{FileEntry, FileKind};
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ pub struct Hit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub score: f64,
-    /// Indici (in caratteri, non byte) del percorso che combaciano: per evidenziarli.
+    /// Indexes (in characters, not bytes) of the path that match: to highlight them.
     pub indices: Vec<usize>,
 }
 
@@ -21,7 +21,7 @@ fn is_sep(c: char) -> bool {
     matches!(c, '/' | '-' | '_' | '.' | ' ')
 }
 
-/// `None` se `query` non è una sottosequenza di `text` (maiuscole ignorate).
+/// `None` if `query` is not a subsequence of `text` (case ignored).
 pub fn fuzzy(query: &str, text: &str) -> Option<(f64, Vec<usize>)> {
     let q: Vec<char> = query
         .chars()
@@ -31,7 +31,7 @@ pub fn fuzzy(query: &str, text: &str) -> Option<(f64, Vec<usize>)> {
     if q.is_empty() {
         return Some((0.0, vec![]));
     }
-    // Una minuscola per carattere: gli indici restano quelli del testo originale.
+    // One lowercase per character: the indexes stay those of the original text.
     let t: Vec<char> = text
         .chars()
         .map(|c| c.to_lowercase().next().unwrap_or(c))
@@ -59,8 +59,8 @@ pub fn fuzzy(query: &str, text: &str) -> Option<(f64, Vec<usize>)> {
     Some((score, idx))
 }
 
-/// I migliori `max` file per `query` (per percorso o, per le note, per titolo). Query vuota: i
-/// primi `max` in ordine di percorso.
+/// The best `max` files for `query` (by path or, for notes, by title). Empty query: the first `max`
+/// in path order.
 pub fn rank(query: &str, entries: &[FileEntry], max: usize) -> Vec<Hit> {
     let hit = |e: &FileEntry, score: f64, indices: Vec<usize>| Hit {
         path: e.path.clone(),
@@ -123,14 +123,14 @@ mod tests {
     }
 
     #[test]
-    fn sottosequenza_con_indici_sul_percorso() {
+    fn subsequence_with_indices_on_the_path() {
         let (_, idx) = fuzzy("rdm", "docs/README.md").unwrap();
         assert_eq!(idx, vec![5, 8, 9]);
         assert!(fuzzy("zzz", "docs/README.md").is_none());
     }
 
     #[test]
-    fn il_nome_del_file_vince_sulla_cartella() {
+    fn file_name_wins_over_the_folder() {
         let hits = rank(
             "piano",
             &[
@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn le_note_si_trovano_anche_per_titolo() {
+    fn notes_are_found_by_title_too() {
         let hits = rank(
             "riunione",
             &[

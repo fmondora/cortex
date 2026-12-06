@@ -1,16 +1,16 @@
 #!/bin/sh
-# Claude Code FINTO per i test e gli smoke: mai il vero `claude`.
-# Scrive righe stream-json prese dai campioni dei test Swift (ClaudeStreamFixture,
-# ClaudeFailureSamples, FakeClaude di ConversationStoreTests).
+# FAKE Claude Code for the tests and the smokes: never the real `claude`.
+# Writes stream-json lines taken from the samples of the Swift tests (ClaudeStreamFixture,
+# ClaudeFailureSamples, FakeClaude of ConversationStoreTests).
 #   FAKE_CLAUDE_SCENARIO  ok | tools | denial | session_missing | silence | crash | malformed |
 #                         login_expired | network | slow | ignore_term | pipeline   (default: ok)
-#                         Un prompt che contiene «[scenario:nome]» sceglie lo scenario per quel turno.
-#   FAKE_CLAUDE_LOG       file in cui accodare argv (uno per riga, a capo interni come \\036), cwd e «--fine--».
-#   FAKE_CLAUDE_DELTA_BYTES  dimensione di un delta in `slow` (default 512: 40 delta da 50 ms = 20 KB).
-#   pipeline (T7): un passo risponde «Consegna di <nodo>: fatto.» (il nodo dalla riga «Passo: <id>» del
-#                         prompt); in FAKE_CLAUDE_STEPS, <nodo>.txt = la risposta, <nodo>.exit = codice
-#                         d'uscita, <nodo>.sleep = secondi d'attesa. Il prompt di «Leggi con l'AI» riceve
-#                         il contenuto di FAKE_CLAUDE_PROPOSAL (un file).
+#                         A prompt containing «[scenario:<name>]» picks the scenario for that turn.
+#   FAKE_CLAUDE_LOG       file to append argv to (one per line, inner newlines as \\036), cwd and «--fine--».
+#   FAKE_CLAUDE_DELTA_BYTES  size of a delta in `slow` (default 512: 40 deltas of 50 ms = 20 KB).
+#   pipeline (T7): a step answers `Consegna di <node>: fatto.` (the node from the «Step: <id>» line of
+#                         the prompt); in FAKE_CLAUDE_STEPS, <node>.txt = the answer, <node>.exit = exit
+#                         code, <node>.sleep = seconds of waiting. The «Read with AI» prompt receives
+#                         the content of FAKE_CLAUDE_PROPOSAL (a file).
 if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code finto)"; exit 0; fi
 prompt="$2"
 sid=""; prev=""; resume=0; allowed=""
@@ -24,26 +24,26 @@ for a in "$@"; do
 done
 if [ -n "$FAKE_CLAUDE_LOG" ]; then
   log=""
-  # Un argomento per riga; gli a capo dentro un argomento diventano \036 (RS).
+  # One argument per line; newlines inside an argument become \036 (RS).
   for a in "$@"; do log="$log$(printf '%s' "$a" | tr '\n' '\036')
 "; done
-  # Turni in parallelo (passi di una pipeline): un lucchetto con mkdir, così i blocchi non si mescolano.
+  # Turns in parallel (pipeline steps): a lock with mkdir, so the blocks do not mix.
   n=0
   while ! mkdir "$FAKE_CLAUDE_LOG.lock" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.01; n=$((n + 1)); done
   printf '%s--cwd--\n%s\n--fine--\n' "$log" "$(pwd -P)" >> "$FAKE_CLAUDE_LOG"
   rmdir "$FAKE_CLAUDE_LOG.lock" 2>/dev/null
 fi
 
-# ---------- T10a: modalità interattiva (senza -p), come la TUI nel terminale ----------
-#   Prompt «claude-finto pronto> », eco delle righe («eco: <riga>»), /exit esce con 0, /crash con 3,
-#   /permesso chiede un permesso (hook Notification permission_prompt).
-#   FAKE_CLAUDE_SPINNER=1   un carattere ogni 200 ms (anche da fermo)
-#   FAKE_CLAUDE_IDLE_MS     dopo l'eco, Notification idle_prompt se non scrivi niente per tanto
-#   FAKE_CLAUDE_WORK_MS     «lavora» in silenzio tanto, fra UserPromptSubmit e Stop
-#   T10b: dopo ogni riga ricevuta stampa «❯ <riga>» come la TUI mostra il messaggio utente
-#   (prima dell'eco); FAKE_CLAUDE_NO_ECHO=1 non la stampa (il ripiego dei segni si spegne).
-#   Con --settings <file> lancia gli hook dichiarati (UserPromptSubmit, Stop, Notification con matcher)
-#   con un JSON su stdin (session_id, prompt, last_assistant_message); il file va in $FAKE_CLAUDE_LOG.settings.
+# ---------- T10a: interactive mode (without -p), like the TUI in the terminal ----------
+#   Prompt `claude-finto pronto> `, echo of the lines (`eco: <line>`), /exit exits with 0, /crash with 3,
+#   `/permesso` asks for a permission (hook Notification permission_prompt).
+#   FAKE_CLAUDE_SPINNER=1   one character every 200 ms (even when idle)
+#   FAKE_CLAUDE_IDLE_MS     after the echo, Notification idle_prompt if you type nothing for that long
+#   FAKE_CLAUDE_WORK_MS     «works» silently that long, between UserPromptSubmit and Stop
+#   T10b: after every line received prints «❯ <line>» as the TUI shows the user message
+#   (before the echo); FAKE_CLAUDE_NO_ECHO=1 does not print it (the marks fallback turns off).
+#   With --settings <file> fires the declared hooks (UserPromptSubmit, Stop, Notification with matcher)
+#   with a JSON on stdin (session_id, prompt, last_assistant_message); the file goes to $FAKE_CLAUDE_LOG.settings.
 interactive=1
 for a in "$@"; do case "$a" in -p|--print) interactive=0 ;; esac; done
 if [ $interactive = 1 ]; then
@@ -53,9 +53,9 @@ if [ $interactive = 1 ]; then
     { printf -- '--settings--\n'; cat "$settings" 2>/dev/null; printf '\n--fine-settings--\n'; } >> "$FAKE_CLAUDE_LOG.settings"
   fi
   jesc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
-  # Il comando di un hook dal file --settings (JSON con le chiavi in ordine, come lo scrive Cortex):
-  # evento, matcher facoltativo (che segue il suo comando).
-  hook_cmd() { # evento [matcher]
+  # A hook's command from the --settings file (JSON with the keys in order, as Cortex writes it):
+  # event, optional matcher (following its command).
+  hook_cmd() { # event [matcher]
     [ -n "$settings" ] && [ -f "$settings" ] || return 0
     awk -v ev="$1" -v want="$2" '
       /^    "[A-Za-z]+": \[/ { cur=$1; gsub(/[":]/, "", cur); next }
@@ -116,9 +116,9 @@ hook() { printf '{"type":"system","subtype":"hook_started","hook_id":"h1","hook_
 delta() { printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}},"session_id":"%s","parent_tool_use_id":null}\n' "$1" "$sid"; }
 full() { printf '{"type":"assistant","message":{"id":"msg_x","type":"message","role":"assistant","content":[{"type":"text","text":"%s"}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$1" "$sid"; }
 result() { printf '{"type":"result","subtype":"success","is_error":false,"duration_ms":5,"num_turns":1,"result":"%s","session_id":"%s","total_cost_usd":0.01,"permission_denials":[],"terminal_reason":"completed"}\n' "$1" "$sid"; }
-# Un file come stringa JSON (barre, virgolette, tab e a capo).
+# A file as a JSON string (backslashes, quotes, tabs and newlines).
 json_escape() { awk 'BEGIN{ORS=""} {gsub(/\\/,"\\\\"); gsub(/"/,"\\\""); gsub(/\t/,"\\t"); if (NR>1) printf "\\n"; printf "%s", $0}'; }
-tool() { # id nome input risultato
+tool() { # id name input result
   printf '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"%s","name":"%s","input":{}}},"session_id":"%s","parent_tool_use_id":null}\n' "$1" "$2" "$sid"
   printf '{"type":"assistant","message":{"id":"msg_t","type":"message","role":"assistant","content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$1" "$2" "$3" "$sid"
   printf '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"%s","type":"tool_result","content":"%s","is_error":false}]},"parent_tool_use_id":null,"session_id":"%s"}\n' "$1" "$4" "$sid"
@@ -126,9 +126,9 @@ tool() { # id nome input risultato
 
 case "$scenario" in
   bot_mcp)
-    # Turno di un bot: parla con il server `cortex_*` dal --mcp-config, come farebbe Claude Code
-    # (relay stdio avviato con command/args/env della configurazione). Richieste in più da
-    # FAKE_CLAUDE_MCP (una riga JSON-RPC ciascuna); risposte accodate in FAKE_CLAUDE_MCP_OUT.
+    # A bot's turn: talks to the `cortex_*` server from --mcp-config, as Claude Code would
+    # (stdio relay started with the configuration's command/args/env). Extra requests from
+    # FAKE_CLAUDE_MCP (one JSON-RPC line each); answers appended to FAKE_CLAUDE_MCP_OUT.
     init
     cfg=""; prev=""
     for a in "$@"; do [ "$prev" = "--mcp-config" ] && cfg="$a"; prev="$a"; done

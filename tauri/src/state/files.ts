@@ -1,13 +1,12 @@
-// Stato della scheda File (T4): alberi per progetto, cartelle aperte, recenti, il file nel riquadro
-// e quello accanto alla chat, le note aperte. Il testo vivo di una nota sta **nell'editor**
-// (CodeMirror): qui ci sono solo la base letta dal disco, l'impronta e lo stato (modificata,
-// conflitto, sparita). Niente copie del testo a ogni tasto: si legge dall'editor quando si salva.
+// Files tab state (T4): trees per project, open folders, recents, the file in the pane and the one
+// next to the chat, the open notes. A note's live text lives **in the editor** (CodeMirror): here there
+// are only the base read from disk, the hash and the state (modified, conflict, vanished). No copy of
+// the text at every key: it is read from the editor when saving.
 //
-// Le decisioni come `NoteDocument.swift`: autosalvataggio ~1 s dopo l'ultimo tasto; il testo
-// identico a quello su disco non si scrive (lo decide Rust); una modifica esterna si ricarica in
-// silenzio se non ci sono modifiche locali, altrimenti è un conflitto che decide l'utente
-// (Ricarica / Mantieni la mia / Salva come copia); un file sparito resta nell'editor e si ricrea
-// solo su richiesta.
+// Decisions as in `NoteDocument.swift`: autosave ~1 s after the last key; text identical to the disk
+// is not written (Rust decides); an external change is reloaded silently if there are no local
+// changes, otherwise it is a conflict the user decides (Reload / Keep mine / Save as copy); a vanished
+// file stays in the editor and is recreated only on request.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
@@ -20,31 +19,31 @@ export const AUTOSAVE_MS = 1000
 const RECENTS = 10
 
 export type DocState = {
-  /** Identità stabile della nota: resta se la nota cambia percorso (rinomina, `mv` esterno). */
+  /** Stable identity of the note: it stays if the note changes path (rename, external `mv`). */
   uid: number
   projectId: string
   path: string
   content: FileContent | null
   loading: boolean
   error: string | null
-  /** Cresce quando il testo dell'editor va sostituito con quello del disco. */
+  /** Grows when the editor's text must be replaced with the disk's. */
   revision: number
-  /** Impronta dell'ultimo contenuto letto o scritto: la base dei conflitti. */
+  /** Hash of the last content read or written: the base for conflicts. */
   hash: string | null
   format: TextFormat
-  /** Testo dell'ultima lettura o scrittura, con `\n`: per sapere se ci sono modifiche locali. */
+  /** Text of the last read or write, with `\n`: to know whether there are local changes. */
   base: string
-  /** Modifiche non ancora su disco (stato per l'utente). */
+  /** Changes not yet on disk (state for the user). */
   dirty: boolean
   saving: boolean
   conflict: boolean
   missing: boolean
   saveError: string | null
-  /** Testo non salvato di un editor che si è chiuso (conflitto o errore): lo riprende il prossimo. */
+  /** Unsaved text of an editor that closed (conflict or error): the next one picks it up. */
   draft: string | null
 }
 
-/** Cosa fare dopo un evento del disco (porta di `NoteDocument.reaction`). */
+/** What to do after a disk event (port of `NoteDocument.reaction`). */
 export type DiskObservation = 'missing' | 'unchanged' | 'changed'
 export type DiskReaction = 'none' | 'reload' | 'conflict' | 'markMissing' | 'restored'
 
@@ -54,13 +53,13 @@ export function diskReaction(obs: DiskObservation, unsaved: boolean, markedMissi
   return unsaved ? 'conflict' : 'reload'
 }
 
-/* ---------- L'editor che possiede il testo vivo (uno per nota) ---------- */
+/* ---------- The editor that owns the live text (one per note) ---------- */
 
 export type EditorHandle = {
   getText(): string
-  /** Sostituisce il testo (ricarica dal disco) senza segnare la nota come modificata. */
+  /** Replaces the text (reload from disk) without marking the note as modified. */
   replace(text: string): void
-  /** Cresce a ogni modifica dell'utente: dice se il testo è cambiato durante un salvataggio. */
+  /** Grows at every user edit: tells whether the text changed during a save. */
   seq(): number
   view?: unknown
 }
@@ -69,7 +68,7 @@ const editors = new Map<string, EditorHandle>()
 export const docKey = (projectId: string, path: string) => `${projectId}:${path}`
 export const editorOf = (key: string) => editors.get(key)
 
-/** Aggancia l'editor; restituisce la funzione per sganciarlo (solo se è ancora lui). */
+/** Attaches the editor; returns the function that detaches it (only if it is still the same one). */
 export function registerEditor(key: string, h: EditorHandle): () => void {
   editors.set(key, h)
   return () => {
@@ -87,24 +86,24 @@ type FilesState = {
   treeErrors: Record<string, string | null>
   expanded: Record<string, Set<string>>
   recents: Record<string, string[]>
-  /** Il file aperto nel riquadro, per progetto. */
+  /** The file open in the pane, per project. */
   open: Record<string, string | null>
-  /** Il file aperto accanto alla chat, per progetto. */
+  /** The file open next to the chat, per project. */
   side: Record<string, string | null>
-  /** Larghezza del riquadro affiancato (frazione della larghezza). */
+  /** Width of the side pane (fraction of the width). */
   sideWidth: number
   docs: Record<string, DocState>
   mode: NoteMode
   quickOpen: boolean
-  /** Cartella da mostrare nel browser dei file (dalle briciole). */
+  /** Folder to show in the file browser (from the breadcrumbs). */
   browseDir: Record<string, string | null>
-  /** Errore dell'ultima azione (nuova nota, rinomina). */
+  /** Error of the last action (new note, rename). */
   actionError: string | null
 
   setApi(api: IpcClient): void
   loadTree(projectId: string): Promise<void>
   setExpanded(projectId: string, f: (cur: Set<string>) => Set<string>): void
-  /** Apre un file nel riquadro (o accanto alla chat). */
+  /** Opens a file in the pane (or next to the chat). */
   openFile(projectId: string, path: string, beside?: boolean): void
   closeSide(projectId: string): void
   setSideWidth(w: number): void
@@ -112,7 +111,7 @@ type FilesState = {
   loadDoc(projectId: string, path: string): Promise<void>
   edited(key: string): void
   save(key: string, text?: string): Promise<void>
-  /** L'editor si chiude: salva subito, e se non si può il testo resta come bozza. */
+  /** The editor closes: save at once, and if that is not possible the text stays as a draft. */
   detach(key: string, text: string, changed: boolean): void
   reload(key: string): Promise<void>
   keepMine(key: string): Promise<void>
@@ -124,23 +123,23 @@ type FilesState = {
   createNote(projectId: string, templateId: string, title: string, body: string, dir?: string): Promise<string | null>
   rename(projectId: string, path: string, newName: string): Promise<string | null>
   /**
-   * In uscita: aspetta i salvataggi in volo, salva le note modificate e, per quelle che non si
-   * possono salvare (conflitto, file sparito, errore), scrive una copia di recupero «Nome (copia).md»
-   * accanto alla nota o nella radice del progetto, come `NoteDocument.close` di Swift.
+   * On exit: waits for the saves in flight, saves the modified notes and, for those that cannot be
+   * saved (conflict, vanished file, error), writes a recovery copy «Name (copy).md» next to the note
+   * or in the project root, like Swift's `NoteDocument.close`.
    */
   flushAll(): Promise<void>
 }
 
 export const useFiles = create<FilesState>()((set, get) => {
-  // Timer, salvataggi in volo e richieste in sospeso vanno per identità (`uid`), non per percorso:
-  // una nota che cambia percorso mentre si salva continua sul percorso nuovo.
+  // Timers, saves in flight and pending requests go by identity (`uid`), not by path: a note that
+  // changes path while saving continues on the new path.
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
   const treeSeq: Record<string, number> = {}
   let nextUid = 1
-  /** Un salvataggio alla volta per nota; se ne arriva un altro intanto, si rifà dopo. */
+  /** One save at a time per note; if another arrives meanwhile, it is redone after. */
   const again = new Set<number>()
   const inflight = new Map<number, Promise<void>>()
-  /** Un evento del disco arrivato durante un salvataggio: si ricontrolla dopo. */
+  /** A disk event that arrived during a save: recheck after. */
   const recheck = new Set<number>()
   const keyOf = (uid: number): string | null => {
     for (const [k, d] of Object.entries(get().docs)) if (d.uid === uid) return k
@@ -182,7 +181,7 @@ export const useFiles = create<FilesState>()((set, get) => {
     const t = currentText(key)
     return t !== null && normalize(t) !== d.base
   }
-  /** Il contenuto del disco entra nella nota *e* nell'editor (chi chiama ha già deciso che si può). */
+  /** The disk content goes into the note *and* the editor (the caller already decided it may). */
   const apply = (key: string, c: FileContent) => {
     cancelTimer(key)
     const base = normalize(c.text ?? '')
@@ -205,7 +204,7 @@ export const useFiles = create<FilesState>()((set, get) => {
     const cur = get().recents[projectId] ?? []
     set({ recents: { ...get().recents, [projectId]: [path, ...cur.filter((p) => p !== path)].slice(0, RECENTS) } })
   }
-  /** La nota `from` ora sta in `to`: stesso testo, stesso editor, nuovo percorso. */
+  /** The note `from` now lives at `to`: same text, same editor, new path. */
   const relocate = (projectId: string, from: string, to: string) => {
     const k1 = docKey(projectId, from)
     const k2 = docKey(projectId, to)
@@ -265,7 +264,7 @@ export const useFiles = create<FilesState>()((set, get) => {
     },
 
     openFile(projectId, path, beside = false) {
-      // Il file che si lascia si salva subito (cambio nota = flush, come Swift).
+      // The file being left is saved at once (switching note = flush, like Swift).
       const prev = beside ? get().side[projectId] : get().open[projectId]
       if (prev && prev !== path) {
         const k = docKey(projectId, prev)
@@ -292,7 +291,7 @@ export const useFiles = create<FilesState>()((set, get) => {
     },
 
     browse(projectId, dir) {
-      // Dalle briciole: si torna all'albero (il file che si lascia si salva subito).
+      // From the breadcrumbs: back to the tree (the file being left is saved at once).
       const prev = get().open[projectId]
       if (prev) {
         const k = docKey(projectId, prev)
@@ -349,13 +348,13 @@ export const useFiles = create<FilesState>()((set, get) => {
       const run = (async () => {
         try {
           const out = await api.writeNote(d.projectId, d.path, text, d.hash, d.format)
-          // La nota può aver cambiato percorso intanto: si continua dove sta adesso.
+          // The note may have changed path meanwhile: continue where it is now.
           const k = keyOf(uid)
           const now = k ? get().docs[k] : undefined
           if (!k || !now) return
           const moved = k !== key
           if (moved && out.status !== 'saved' && out.status !== 'unchanged') {
-            // Spostata prima della scrittura: il testo non è sul disco, si riprova al percorso nuovo.
+            // Moved before the write: the text is not on disk, retry at the new path.
             patch(k, { saving: false, dirty: true })
             schedule(k)
             return
@@ -401,7 +400,7 @@ export const useFiles = create<FilesState>()((set, get) => {
         if (d.draft !== null) patch(key, { draft: null })
         return
       }
-      // Il testo resta come bozza finché il salvataggio non riesce.
+      // The text stays as a draft until the save succeeds.
       patch(key, { draft: text })
       if (!d.conflict && !d.missing) void get().save(key, text)
     },
@@ -465,7 +464,7 @@ export const useFiles = create<FilesState>()((set, get) => {
     onFilesChanged(e) {
       const pid = e.projectId
       for (const m of e.moved) relocate(pid, m.from, m.to)
-      // Prima le note aperte (una domanda leggera a Rust), poi l'albero (una scansione).
+      // Open notes first (a light question to Rust), then the tree (a scan).
       const touched = (p: string) => e.rescan || e.paths.some((x) => x === p || p.startsWith(`${x}/`))
       for (const [key, d] of Object.entries(get().docs)) {
         if (d.projectId !== pid || !d.content || !touched(d.path)) continue
@@ -500,7 +499,7 @@ export const useFiles = create<FilesState>()((set, get) => {
     async rename(projectId, path, newName) {
       const api = get().api
       if (!api) return null
-      // Prima si chiude il conto col percorso vecchio: salvataggio in volo e modifiche in attesa.
+      // First settle the old path: save in flight and pending changes.
       const inside = (p: string) => p === path || p.startsWith(`${path}/`)
       for (const [k, d] of Object.entries(get().docs)) {
         if (d.projectId !== projectId || !inside(d.path)) continue
@@ -509,7 +508,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       }
       try {
         const to = await api.renamePath(projectId, path, newName)
-        // La cartella rinominata porta con sé le note aperte dentro.
+        // The renamed folder carries the notes open inside it.
         for (const d of Object.values(get().docs)) {
           if (d.projectId === projectId && inside(d.path)) relocate(projectId, d.path, to + d.path.slice(path.length))
         }
@@ -542,19 +541,19 @@ export const useFiles = create<FilesState>()((set, get) => {
             await api.createNote(d.projectId, dir, '', `${stem} (copy)`, text)
             break
           } catch {
-            // Cartella sparita o non scrivibile: si prova nella radice del progetto.
+            // Folder vanished or not writable: try the project root.
           }
         }
       }
     },
   }
 
-  /** Il file potrebbe essere cambiato su disco (evento dell'osservatore). */
+  /** The file may have changed on disk (watcher event). */
   async function checkDisk(key: string) {
     const api = get().api
     const d = get().docs[key]
     if (!api || !d) return
-    // Durante un salvataggio l'impronta di riferimento sta per cambiare: si ricontrolla dopo.
+    // During a save the reference hash is about to change: recheck after.
     if (d.saving) {
       recheck.add(d.uid)
       return
@@ -573,8 +572,8 @@ export const useFiles = create<FilesState>()((set, get) => {
       return
     }
     if (now.conflict) {
-      // Conflitto aperto: editor e file restano come sono finché l'utente non sceglie. Se il file
-      // torna com'era, il conflitto non c'è più.
+      // Open conflict: editor and file stay as they are until the user chooses. If the file goes
+      // back to what it was, the conflict is gone.
       if (obs === 'missing') patch(key, { missing: true })
       else if (obs === 'changed') patch(key, { missing: false })
       else {
@@ -594,7 +593,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       case 'reload':
         try {
           const c = await api.readFile(now.projectId, now.path)
-          // Il testo vivo si controlla adesso, nell'istante in cui si sostituirebbe.
+          // The live text is checked now, at the moment it would be replaced.
           if (unsaved(key)) {
             cancelTimer(key)
             patch(key, { conflict: true })

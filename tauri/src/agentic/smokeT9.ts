@@ -1,16 +1,16 @@
-// CORTEX_SMOKE=t9 (T9, solo debug): nella finestra di prova nascosta, con il progetto e il HOME finto
-// preparati da `scripts/smoke-t9.sh` in /tmp (cache dei plugin di Claude Code finta, `projects`
-// trappola accanto) e il Claude finto, prova dal vivo:
+// CORTEX_SMOKE=t9 (T9, debug only): in the hidden test window, with the project and the fake HOME
+// prepared by `scripts/smoke-t9.sh` in /tmp (fake Claude Code plugin cache, a trap `projects` next to
+// it) and the fake Claude, tries live:
 //
-// - noteTableLive / noteTableRead: la nota con la tabella GFM è una <table> in Live e in Lettura;
-// - sourcePipes: in Sorgente restano i `|`;
-// - mapAgent: la mappa elenca l'agente del plugin con «da marketplace bottega · locale»;
-// - noRemoteBadge: nessun badge «remoto» nella mappa;
-// - proposalValid / inventoryAgent / nodeOrigin: «Leggi con l'AI» (risposta del finto) usa l'agente
-//   del plugin, la proposta è valida, nessun «remoto» né «agente mancante»;
-// - noRepeats (T9 §3): in Chat, File, Mappa, «Leggi con l'AI» e Nuova sessione nessun tab ha il nome
-//   del titolo e nessun livello ripete il padre (`ui/navCheck.ts`); `levels` dice cosa si vedeva;
-// poi chiede a Rust (`smoke_t9_report`) di ricontrollare dal disco ed uscire.
+// - noteTableLive / noteTableRead: the note with the GFM table is a <table> in Live and Reading;
+// - sourcePipes: Source keeps the `|`;
+// - mapAgent: the map lists the plugin's agent as «from marketplace bottega · local»;
+// - noRemoteBadge: no «remote» badge in the map;
+// - proposalValid / inventoryAgent / nodeOrigin: «Read with AI» (the fake's answer) uses the plugin's
+//   agent, the proposal is valid, no «remote» nor «missing agent»;
+// - noRepeats (T9 §3): in Chat, Files, Map, «Read with AI» and New Session no tab has the title's name
+//   and no level repeats its parent (`ui/navCheck.ts`); `levels` says what was on screen;
+// then asks Rust (`smoke_t9_report`) to recheck from disk and exit.
 
 import type { IpcClient } from '../ipc/client'
 import type { Project } from '../ipc/types'
@@ -52,7 +52,7 @@ export async function runT9Smoke(api: IpcClient, projects: Project[]) {
   const report: Record<string, unknown> = {}
   const levels: Record<string, unknown> = {}
   const repeats: Record<string, string[]> = {}
-  // Una vista: aspetta il suo segno, poi annota livelli e ripetizioni.
+  // One view: wait for its marker, then record levels and repeats.
   const view = async (name: string, ready: () => boolean) => {
     const seen = await until(ready)
     levels[name] = seen ? navLevels(document) : 'non vista'
@@ -66,7 +66,7 @@ export async function runT9Smoke(api: IpcClient, projects: Project[]) {
     useApp.getState().select({ kind: 'project', id: pid })
     await view('chat', () => q('main h1')?.textContent === L.noChat)
 
-    // 1. La nota con la tabella, dal riquadro File: Live, Lettura, Sorgente.
+    // 1. The note with the table, from the Files pane: Live, Reading, Source.
     report.stage = 'nota'
     const files = useFiles.getState()
     files.setApi(api)
@@ -82,7 +82,7 @@ export async function runT9Smoke(api: IpcClient, projects: Project[]) {
     report.sourcePipes = await until(() => !editor()?.querySelector('table') && (editor()?.textContent ?? '').includes('| alfa | `build` | 10 |'))
     useFiles.getState().setMode('live')
 
-    // 2. La mappa: l'agente del plugin installato è locale, origine marketplace.
+    // 2. The map: the installed plugin's agent is local, origin marketplace.
     report.stage = 'mappa'
     useWork.getState().setPane(pid, 'agents')
     useAgentic.getState().go(pid, { type: 'map' })
@@ -95,7 +95,7 @@ export async function runT9Smoke(api: IpcClient, projects: Project[]) {
     report.noRemoteBadge = badges.length > 0 && badges.every((b) => !b.includes('remote'))
     await view('mappa', () => !!q('[data-testid=agentic-map] h1'))
 
-    // 3. «Leggi con l'AI»: la proposta del finto usa l'agente del plugin.
+    // 3. «Read with AI»: the fake's proposal uses the plugin's agent.
     report.stage = 'leggi'
     useAgentic.getState().go(pid, { type: 'read' })
     report.proposalValid = await until(() => q('[data-testid=proposal]')?.dataset.valid === 'true', 30_000)

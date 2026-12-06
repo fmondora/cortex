@@ -1,5 +1,5 @@
-// Barra 2 › Agenti: la Mappa del sistema agentico (T6), con i conteggi, i primi agenti e il
-// Marketplace. Progetto e bot hanno la stessa voce «Mappa». Un clic apre il riquadro Agenti a destra.
+// Sidebar 2 › Agents: the Map of the agentic system (T6), with counts, the first agents and the
+// Marketplace. Project and bot have the same «Map» item. A click opens the Agents pane on the right.
 
 import { useEffect } from 'react'
 import { ChevronRight, Store, Workflow } from 'lucide-react'

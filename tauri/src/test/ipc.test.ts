@@ -1,4 +1,4 @@
-// Gli stessi esempi JSON letti da `cargo test` (src-tauri/tests/ipc_samples.rs).
+// The same JSON samples read by `cargo test` (src-tauri/tests/ipc_samples.rs).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -47,11 +47,11 @@ import {
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
-describe('esempi IPC condivisi con Rust', () => {
+describe('IPC samples shared with Rust', () => {
   it('BootInfo', () => {
     const b = sample('boot-info.json')
     expect(isBootInfo(b)).toBe(true)
-    // Un campo in meno o in più non passa.
+    // One field less or more does not pass.
     const { smoke: _drop, ...without } = b
     expect(isBootInfo(without)).toBe(false)
     expect(isBootInfo({ ...b, extra: 1 })).toBe(false)
@@ -80,7 +80,7 @@ describe('esempi IPC condivisi con Rust', () => {
     expect(toCortexError(e)).toEqual(e)
     expect(toCortexError(new Error('x'))).toEqual({ kind: 'io', message: 'x' })
   })
-  it('ChatEvent: ogni evento del turno', () => {
+  it('ChatEvent: every turn event', () => {
     const events = sample('chat-events.json') as unknown as unknown[]
     expect(events.length).toBeGreaterThan(5)
     for (const e of events) expect(isChatEvent(e), JSON.stringify(e)).toBe(true)
@@ -89,14 +89,14 @@ describe('esempi IPC condivisi con Rust', () => {
     expect(isChatEvent({ type: 'textDelta', messageId: 'x', text: 'a' })).toBe(false)
     expect(isChatEvent({ type: 'boh' })).toBe(false)
   })
-  it('ChatIndex e Conversation', () => {
+  it('ChatIndex and Conversation', () => {
     expect(isChatIndex(sample('chat-index.json'))).toBe(true)
     const c = sample('conversation.json')
     expect(isConversation(c)).toBe(true)
     expect(isConversation({ ...c, extra: 1 })).toBe(false)
     expect(isConversation({ ...c, mode: 'scrivi' })).toBe(false)
   })
-  it('errore conflict', () => {
+  it('conflict error', () => {
     const e = sample('error-conflict.json')
     expect(isCortexError(e)).toBe(true)
     expect(toCortexError(e)).toEqual(e)
@@ -104,7 +104,7 @@ describe('esempi IPC condivisi con Rust', () => {
   it('SmokeReport', () => {
     expect(isSmokeReport(sample('smoke-report.json'))).toBe(true)
   })
-  it('T2: terminali, impostazioni del terminale, agenti', () => {
+  it('T2: terminals, terminal settings, agents', () => {
     const t = sample('terminals-load.json')
     expect(isTerminalsLoad(t)).toBe(true)
     expect(t.terminals[1].status).toEqual({ kind: 'exited', code: 0 })
@@ -113,7 +113,7 @@ describe('esempi IPC condivisi con Rust', () => {
     const agents = sample('agent-infos.json') as unknown as unknown[]
     expect(agents.every(isAgentInfo)).toBe(true)
   })
-  it('T2: Sessioni, diff, log, Approva', () => {
+  it('T2: Sessions, diff, log, Approve', () => {
     expect(isSessionsLoad(sample('sessions-load.json'))).toBe(true)
     const d = sample('session-diff.json')
     expect(isSessionDiff(d)).toBe(true)
@@ -122,7 +122,7 @@ describe('esempi IPC condivisi con Rust', () => {
     expect(events.every(isSessionLogEvent)).toBe(true)
     expect(isApproveResult(sample('approve-result.json'))).toBe(true)
   })
-  it('T3: Attenzioni, «In esecuzione», impostazioni complete', () => {
+  it('T3: Attention, «Running», full settings', () => {
     const a = sample('attentions-load.json')
     expect(isAttentionsLoad(a)).toBe(true)
     expect(isAttention({ ...a.attentions[0], kind: 'boh' })).toBe(false)
@@ -134,21 +134,21 @@ describe('esempi IPC condivisi con Rust', () => {
     const full = sample('app-settings.json')
     expect(isFullSettings(full)).toBe(true)
     expect(isThemesLoad(full.themes)).toBe(true)
-    // Le variabili d'ambiente degli agenti arrivano solo per nome.
+    // Agent environment variables arrive by name only.
     expect(isFullSettings({ ...full, agents: [{ ...full.agents[1], environment: { OPENAI_API_KEY: 'x' } }] })).toBe(false)
     expect(isFullSettingsPatch(sample('settings-full-patch.json'))).toBe(true)
     expect(isFullSettingsPatch({ chat: { defaultMode: 'tutto', inactivityTimeout: 60, autoArchiveDays: 4 } })).toBe(false)
-    // Il tema personalizzato del BootInfo porta i suoi token.
+    // The BootInfo's custom theme carries its tokens.
     const notte = sample('boot-info.json').themes.find((t: { custom: boolean }) => t.custom)
     expect(notte.tokens.colors.accent.light).toBe('#3065ab')
   })
-  it('T4: albero, contenuti, salvataggi, eventi e ⌘P come li manda Rust', () => {
+  it('T4: tree, contents, saves, events and ⌘P as Rust sends them', () => {
     const tree = sample('files-tree.json')
     expect(isFileTree(tree)).toBe(true)
     expect(isFileTree({ ...tree, nodes: [{ ...tree.nodes[0], kind: 'the folder' }] })).toBe(false)
     const contents = sample('file-contents.json') as unknown as Record<string, unknown>[]
     expect(contents.every(isFileContent)).toBe(true)
-    // Testo solo per i contenuti di testo.
+    // Text only for text contents.
     expect(isFileContent({ ...contents[1], text: 'x' })).toBe(false)
     expect(isFileContent({ ...contents[0], text: undefined })).toBe(false)
     const outs = sample('write-outcomes.json') as unknown as unknown[]
@@ -206,7 +206,7 @@ describe('esempi IPC condivisi con Rust', () => {
     expect((sample('save-outcomes.json') as unknown as unknown[]).every(isSaveOutcome)).toBe(true)
     expect(isSaveOutcome({ status: 'saved' })).toBe(false)
   })
-  it('T10a: chat e terminale, pausa, cartella occupata', () => {
+  it('T10a: chat and terminal, pause, busy folder', () => {
     expect(isCortexError(sample('error-session-busy.json'))).toBe(true)
     expect(isCortexError(sample('error-agent-limit.json'))).toBe(true)
     expect(isOwnerChanged(sample('session-owner.json'))).toBe(true)
@@ -228,11 +228,11 @@ describe('esempi IPC condivisi con Rust', () => {
     expect(s.agentIdleMinutes).toBe(45)
     const { agentIdleMinutes: _a, maxLiveAgents: _m, colors: _c, claudeThemeColors: _t, shellMarks: _s, ...old } = s
     expect(isTerminalSettings(old)).toBe(true)
-    // T10b: le chiavi nuove, e un valore sbagliato rifiutato.
+    // T10b: the new keys, and a wrong value refused.
     expect(s.colors).toBe('classic')
     expect(isTerminalSettings({ ...s, colors: 'arcobaleno' })).toBe(false)
   })
-  it('byte del PTY dal Channel grezzo', () => {
+  it('PTY bytes from the raw Channel', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))
     expect(toBytes([240, 159, 152, 128])).toEqual(new Uint8Array([240, 159, 152, 128]))
   })

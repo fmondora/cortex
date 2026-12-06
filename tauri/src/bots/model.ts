@@ -1,5 +1,5 @@
-// Bot (T5): funzioni pure, testate. Il bot si apre come un progetto: un «posto» `bot:<UUID>` con la
-// sua cartella, così File e Chat sono gli stessi componenti dei progetti.
+// Bots (T5): pure, tested functions. A bot opens like a project: a «place» `bot:<UUID>` with its
+// folder, so Files and Chat are the same components as for projects.
 
 import type { BotActivity, BotView, Capability, PermissionMode, Project } from '../ipc/types'
 
@@ -8,15 +8,15 @@ export const placeId = (botId: string) => `${BOT_PREFIX}${botId}`
 export const isBotPlace = (id: string) => id.startsWith(BOT_PREFIX)
 export const botIdOf = (place: string) => (isBotPlace(place) ? place.slice(BOT_PREFIX.length) : null)
 
-/** Il bot visto come progetto dai componenti di File e Chat. */
+/** The bot seen as a project by the Files and Chat components. */
 export function botPlace(v: BotView): Project {
   return { id: placeId(v.config.id), name: v.config.name, rootPath: v.path, dateAdded: v.config.createdAt, themeId: v.config.themeId ?? null, missing: false }
 }
 
-/** In barra 1 solo i bot fissati, al lavoro o che cercano te (memoria o proposta in attesa). */
+/** Bar 1 shows only bots that are pinned, working or wanting you (pending memory or proposal). */
 export const inRail = (v: BotView) => !v.config.archived && (v.config.pinned || v.activity !== 'idle' || v.pendingMemory > 0 || v.soulProposal)
 
-/** Ordine della barra 1: fissati prima (per nome), poi gli altri attivi. */
+/** Bar 1 order: pinned first (by name), then the other active ones. */
 export function railBots(bots: BotView[]): BotView[] {
   return bots.filter(inRail).sort((a, b) => Number(b.config.pinned) - Number(a.config.pinned) || a.config.name.localeCompare(b.config.name, 'en'))
 }
@@ -28,7 +28,7 @@ export const EMPTY_FILTER: BotFilter = { query: '', group: '', project: '', stat
 export const STALE_DAYS = 21
 const DAY = 86_400_000
 
-/** «Inattivo da 3 settimane: archiviare?»: niente giri né modifiche da 21 giorni, non fissato. */
+/** «Idle for 3 weeks: archive?»: no runs or changes for 21 days, not pinned. */
 export function isStale(v: BotView, now: number): boolean {
   if (v.config.archived || v.config.pinned || v.activity !== 'idle') return false
   const t = Date.parse(v.lastActiveAt || v.config.createdAt)
@@ -37,7 +37,7 @@ export function isStale(v: BotView, now: number): boolean {
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-/** «Tutti i bot»: cerca in nome, ruolo e gruppo; filtri per gruppo, progetto abilitato, stato. */
+/** «All bots»: searches name, role and group; filters by group, enabled project, status. */
 export function filterBots(bots: BotView[], f: BotFilter, now: number): BotView[] {
   const words = fold(f.query).split(/\s+/).filter(Boolean)
   const project = f.project.toUpperCase()

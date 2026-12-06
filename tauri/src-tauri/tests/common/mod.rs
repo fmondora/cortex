@@ -1,10 +1,10 @@
 #![allow(dead_code)]
-//! Aiuti condivisi dai test: cartelle solo sotto /tmp, sonda dei processi finta.
+//! Helpers shared by the tests: folders only under /tmp, fake process probe.
 
 use cortex_tauri_lib::data_dir::ProcessProbe;
 use std::path::{Path, PathBuf};
 
-/// Una cartella temporanea sotto /tmp (mai la vera Application Support).
+/// A temporary folder under /tmp (never the real Application Support).
 pub fn tmp() -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix("cortex-tauri-test-")
@@ -40,7 +40,7 @@ impl ProcessProbe for FakeProbe {
     }
 }
 
-/// Scrive la fixture Swift `projects-swift.json` in `data`, con le cartelle dei progetti sotto `root`.
+/// Writes the Swift fixture `projects-swift.json` into `data`, with the project folders under `root`.
 pub fn write_projects_fixture(data: &Path, root: &Path) {
     let src = include_str!("../fixtures/projects-swift.json");
     let escaped = root.to_string_lossy().replace('/', "\\/");
@@ -51,7 +51,7 @@ pub fn write_projects_fixture(data: &Path, root: &Path) {
     .unwrap();
 }
 
-/// Elenco (nome, mtime) di una cartella, per dire «nulla è cambiato».
+/// List (name, mtime) of a folder, to say «nothing changed».
 pub fn snapshot(dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
     let mut v: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -64,7 +64,7 @@ pub fn snapshot(dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
     v
 }
 
-/* ---------- T1: chat con il CLI finto ---------- */
+/* ---------- T1: chats with the fake CLI ---------- */
 
 use cortex_tauri_lib::chat::store::{
     ChatConfig, ChatEvent, ChatStore, EventSink, ProjectRef, TurnStatus,
@@ -93,7 +93,7 @@ pub fn isolated_gate(data: &Path) -> Arc<WriteGate> {
     ))
 }
 
-/// Cartella dati, progetto e store con il Claude finto. Tutto sotto /tmp.
+/// Data folder, project and store with the fake Claude. All under /tmp.
 pub struct ChatEnv {
     pub dir: tempfile::TempDir,
     pub data: PathBuf,
@@ -149,14 +149,14 @@ impl ChatEnv {
         }
     }
 
-    /// Un altro store sulla stessa cartella (= riavvio di Cortex).
+    /// Another store on the same folder (= Cortex restart).
     pub fn restart(&self, scenario: &str) -> Arc<ChatStore> {
         let mut cfg = config(scenario, &self.log);
         cfg.save_interval = Duration::from_millis(200);
         ChatStore::new(isolated_gate(&self.data), EditLock::new(), cfg)
     }
 
-    /// Le chiamate al finto: (argomenti, cwd).
+    /// The calls to the fake: (arguments, cwd).
     pub fn calls(&self) -> Vec<(Vec<String>, String)> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
         text.split("--fine--\n")
@@ -176,7 +176,7 @@ pub fn arg_after(args: &[String], flag: &str) -> Option<String> {
         .and_then(|i| args.get(i + 1).cloned())
 }
 
-/// Raccoglie gli eventi di un turno e aspetta `Finished`.
+/// Collects a turn's events and waits for `Finished`.
 #[derive(Default)]
 pub struct Collector {
     events: Mutex<Vec<ChatEvent>>,
@@ -233,7 +233,7 @@ impl Collector {
     }
 }
 
-/// Aspetta che una condizione diventi vera (per lo stato fuori dagli eventi, es. il lock).
+/// Waits for a condition to become true (for state outside the events, e.g. the lock).
 pub fn eventually(timeout: Duration, f: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {

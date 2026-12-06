@@ -1,6 +1,6 @@
-//! Codifiche come `KnowledgeScanner.decode` e `NoteFileService.encode` di Swift: UTF-8 se valido,
-//! poi Windows-1252, infine Latin-1 (accetta qualunque byte). La BOM UTF-8 si toglie alla lettura
-//! e si rimette alla scrittura. Un testo non rappresentabile nella codifica originale passa a UTF-8.
+//! Encodings like Swift's `KnowledgeScanner.decode` and `NoteFileService.encode`: UTF-8 if valid, then
+//! Windows-1252, finally Latin-1 (accepts any byte). The UTF-8 BOM is removed when reading and put back
+//! when writing. A text that cannot be represented in the original encoding switches to UTF-8.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,8 +13,8 @@ pub enum Encoding {
     Latin1,
 }
 
-/// Fine riga del file letto. Il WebView lavora sempre con `\n`: alla scrittura si torna allo stile
-/// originale (`crlf`, `cr`); un file misto si riscrive con `\n` solo se è stato davvero modificato.
+/// Line ending of the file that was read. The WebView always works with `\n`: on write it goes back to
+/// the original style (`crlf`, `cr`); a mixed file is rewritten with `\n` only if it was really edited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Newline {
@@ -27,7 +27,7 @@ pub enum Newline {
 
 pub const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
-/// 0x80…0x9F di Windows-1252 (`None` = byte non definito: la decodifica passa a Latin-1).
+/// 0x80…0x9F of Windows-1252 (`None` = undefined byte: decoding switches to Latin-1).
 const CP1252_HIGH: [Option<char>; 32] = [
     Some('€'),
     None,
@@ -78,7 +78,7 @@ fn decode_latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| b as char).collect()
 }
 
-/// Testo, codifica e BOM. La BOM (solo UTF-8) non entra nel testo.
+/// Text, encoding and BOM. The BOM (UTF-8 only) does not go into the text.
 pub fn decode(bytes: &[u8]) -> (String, Encoding, bool) {
     if let Ok(s) = std::str::from_utf8(bytes) {
         return match s.strip_prefix('\u{FEFF}') {
@@ -92,8 +92,8 @@ pub fn decode(bytes: &[u8]) -> (String, Encoding, bool) {
     (decode_latin1(bytes), Encoding::Latin1, false)
 }
 
-/// Primi byte di un file, decodificati: un taglio a metà di un carattere UTF-8 non deve far
-/// scivolare la decodifica su Latin-1 (si scartano fino a 3 byte finali).
+/// First bytes of a file, decoded: a cut in the middle of a UTF-8 character must not make decoding
+/// slide to Latin-1 (up to 3 trailing bytes are dropped).
 pub fn decode_prefix(bytes: &[u8], limit: usize) -> String {
     if bytes.len() >= limit {
         for drop in 0..=3usize {
@@ -125,7 +125,7 @@ fn encode_latin1(text: &str) -> Option<Vec<u8>> {
     text.chars().map(|c| u8::try_from(c as u32).ok()).collect()
 }
 
-/// Byte da scrivere e codifica usata davvero (UTF-8 se il testo non ci sta nell'originale).
+/// Bytes to write and the encoding really used (UTF-8 if the text does not fit in the original).
 pub fn encode(text: &str, encoding: Encoding, bom: bool) -> (Vec<u8>, Encoding, bool) {
     let encoded = match encoding {
         Encoding::Utf8 => None,
@@ -144,7 +144,7 @@ pub fn encode(text: &str, encoding: Encoding, bom: bool) -> (Vec<u8>, Encoding, 
     (out, Encoding::Utf8, bom)
 }
 
-/// Stile degli a capo di un testo (`Lf` anche senza a capo).
+/// Line ending style of a text (`Lf` also with no newlines).
 pub fn detect_newline(text: &str) -> Newline {
     let b = text.as_bytes();
     let (mut lf, mut crlf, mut cr) = (0usize, 0usize, 0usize);
@@ -169,7 +169,7 @@ pub fn detect_newline(text: &str) -> Newline {
     }
 }
 
-/// Tutti gli a capo come `\n`.
+/// All line endings as `\n`.
 pub fn normalize_newlines(text: &str) -> String {
     if !text.contains('\r') {
         return text.to_string();
@@ -177,7 +177,7 @@ pub fn normalize_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// Dal testo del WebView (`\n`) allo stile del file.
+/// From the WebView's text (`\n`) to the file's style.
 pub fn apply_newline(text: &str, newline: Newline) -> String {
     let text = normalize_newlines(text);
     match newline {
@@ -192,7 +192,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn utf8_poi_windows1252_poi_latin1() {
+    fn utf8_then_windows1252_then_latin1() {
         assert_eq!(
             decode("città".as_bytes()),
             ("città".into(), Encoding::Utf8, false)
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn testo_non_rappresentabile_passa_a_utf8() {
+    fn unrepresentable_text_switches_to_utf8() {
         assert_eq!(encode("€ è", Encoding::Windows1252, false).0, b"\x80 \xe8");
         let (bytes, enc, _) = encode("emoji 🙂", Encoding::Windows1252, false);
         assert_eq!(enc, Encoding::Utf8);
@@ -220,16 +220,16 @@ mod tests {
     }
 
     #[test]
-    fn prefisso_tagliato_a_meta_carattere_resta_utf8() {
+    fn prefix_cut_mid_character_stays_utf8() {
         let s = "aè".repeat(10);
         let bytes = s.as_bytes();
-        // «aèaèa» = 7 byte, l'ottavo è il primo dei due della «è» successiva.
+        // `aèaèa` = 7 bytes, the eighth is the first of the two bytes of the next `è`.
         assert_eq!(decode_prefix(&bytes[..8], 8), "aèaèa");
         assert_eq!(decode_prefix(&bytes[..7], 7), "aèaèa");
     }
 
     #[test]
-    fn a_capo_riconosciuti_e_ripristinati() {
+    fn line_endings_detected_and_restored() {
         assert_eq!(detect_newline("a\nb"), Newline::Lf);
         assert_eq!(detect_newline("a\r\nb\r\n"), Newline::Crlf);
         assert_eq!(detect_newline("a\rb"), Newline::Cr);

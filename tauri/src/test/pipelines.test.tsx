@@ -1,8 +1,8 @@
-// T7: pipeline di cooperazione agentica nella UI. Lavagna con layout dal grafo, cancello che
-// aspetta (Approva / Respingi), Avvia con conferma se ci sono comandi, questions.md (Tieni il
-// default / Rispondi), notaio, «Leggi con l'AI» (proposta validata prima di Accetta, Modifica che
-// rivalida, Scarta), «Apri» da Attenzioni e «In esecuzione». Backend finto in memoria con gli
-// stessi campioni JSON di Rust (`ipc-samples/`).
+// T7: agentic cooperation pipelines in the UI. Board with layout from the graph, a gate that waits
+// (Approve / Reject), Start with confirmation if there are commands, questions.md (Keep the default /
+// Answer), notary, «Read with AI» (proposal validated before Accept, Edit that revalidates, Discard),
+// «Open» from Attention and «Running». Fake in-memory backend with the same JSON samples as Rust
+// (`ipc-samples/`).
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -31,7 +31,7 @@ function start(opts: { page?: 'map' | 'pipeline' | 'read'; withRun?: boolean } =
     view.current = null
     view.runs = []
   } else {
-    // Come in Rust: la vista della pipeline e il giro sono la stessa cosa.
+    // As in Rust: the pipeline's view and the run are the same thing.
     view.current = run
     be.pipes.runs.set(run.record.id, run)
   }
@@ -51,21 +51,21 @@ function start(opts: { page?: 'map' | 'pipeline' | 'read'; withRun?: boolean } =
 beforeEach(() => resetStore())
 
 describe('geometria', () => {
-  it('Fonderia: ordine lungo le consegne e colonne dal grafo, sfide escluse', () => {
+  it('Fonderia: order along the handoffs and columns from the graph, challenges excluded', () => {
     const p = fonderia()
     expect(orderOf(p).map((n) => n.id).slice(0, 3)).toEqual(['plan', 'g-valida', 'eng'])
     const at = Object.fromEntries(layout(p).map((x) => [x.node.id, x]))
     expect(at.plan.col).toBe(0)
     expect(at.eng.col).toBe(2)
-    // ia e sec ricevono entrambi da eng: stessa colonna, righe diverse.
+    // ia and sec both receive from eng: same column, different rows.
     expect(at.ia.col).toBe(at.sec.col)
     expect(at.ia.row).not.toBe(at.sec.row)
-    // ops aspetta g-ux e g-sec: viene dopo entrambi.
+    // ops waits for g-ux and g-sec: it comes after both.
     expect(at.ops.col).toBeGreaterThan(Math.max(at['g-ux'].col, at['g-sec'].col))
     expect(at['g-costi'].col).toBe(Math.max(...layout(p).map((x) => x.col)))
   })
 
-  it('togliere un passo ricuce le consegne; aggiungere un passo lo mette in coda', () => {
+  it('removing a step stitches the handoffs; adding a step appends it', () => {
     const p = fonderia()
     const q = withoutNode(p, 'g-valida')
     expect(q.nodes.some((n) => n.id === 'g-valida')).toBe(false)
@@ -77,8 +77,8 @@ describe('geometria', () => {
   })
 })
 
-describe('pagina della pipeline', () => {
-  it('dalla mappa: la scheda Pipeline apre la lavagna con il giro in corso e il cancello che aspetta', async () => {
+describe('pipeline page', () => {
+  it('from the map: the Pipeline card opens the board with the running run and the waiting gate', async () => {
     const { be } = start()
     const card = await screen.findByTestId('card-pipelines')
     fireEvent.click(within(card).getByText('Prova consegna'))
@@ -93,7 +93,7 @@ describe('pagina della pipeline', () => {
     expect(screen.getByTestId('step-g-piano')).toHaveAttribute('data-state', 'gate')
   })
 
-  it('Approva sul cancello HITL passa dal motore', async () => {
+  it('Approve on the HITL gate goes through the engine', async () => {
     const { be, run } = start({ page: 'pipeline' })
     const actions = await screen.findByTestId('gate-actions-g-piano')
     fireEvent.click(within(actions).getByRole('button', { name: /Approve/ }))
@@ -101,7 +101,7 @@ describe('pagina della pipeline', () => {
     await waitFor(() => expect(screen.getByTestId('step-g-piano')).toHaveAttribute('data-state', 'done'))
   })
 
-  it('Respingi ferma il giro', async () => {
+  it('Reject stops the run', async () => {
     const { be, run } = start({ page: 'pipeline' })
     const actions = await screen.findByTestId('gate-actions-g-piano')
     fireEvent.click(within(actions).getByRole('button', { name: /Reject/ }))
@@ -110,7 +110,7 @@ describe('pagina della pipeline', () => {
     expect(screen.queryByTestId('gate-actions-g-piano')).toBeNull()
   })
 
-  it('Avvia chiede conferma se la pipeline esegue comandi', async () => {
+  it('Start asks for confirmation if the pipeline runs commands', async () => {
     const { be } = start({ page: 'pipeline', withRun: false })
     await screen.findByTestId('pipeline-board')
     fireEvent.click(screen.getByRole('button', { name: /Start/ }))
@@ -121,7 +121,7 @@ describe('pagina della pipeline', () => {
     await waitFor(() => expect(screen.getByTestId('node-g-piano')).toHaveAttribute('data-state', 'gate'))
   })
 
-  it('questions.md: Tieni il default e Rispondi', async () => {
+  it('questions.md: Keep the default and Answer', async () => {
     const { be } = start({ page: 'pipeline' })
     const qs = await screen.findByTestId('questions')
     expect(qs).toHaveTextContent('1 blocking')
@@ -131,7 +131,7 @@ describe('pagina della pipeline', () => {
     expect(qs).toHaveTextContent('none open')
   })
 
-  it('il nodo scelto mostra chi è, cosa riceve e chi lo sfida', async () => {
+  it('the chosen node shows who it is, what it receives and who challenges it', async () => {
     start({ page: 'pipeline' })
     fireEvent.click(await screen.findByTestId('node-eng'))
     const insp = await screen.findByTestId('inspector')
@@ -141,7 +141,7 @@ describe('pagina della pipeline', () => {
     expect(insp).toHaveTextContent('check ON')
   })
 
-  it('notaio con la catena rotta: lo dice', async () => {
+  it('notary with a broken chain: it says so', async () => {
     const { be, run } = start({ page: 'pipeline' })
     run.check = { ok: false, entries: 2, brokenAt: 3, problem: 'Entry 3 was altered: its hash does not add up.' }
     be.pipes.runs.set(run.record.id, run)
@@ -153,7 +153,7 @@ describe('pagina della pipeline', () => {
 })
 
 describe("Read with AI", () => {
-  it('dalla mappa: file letti, inventario, proposta valida, debolezze; Accetta salva e apre la pipeline', async () => {
+  it('from the map: files read, inventory, valid proposal, weaknesses; Accept saves and opens the pipeline', async () => {
     const { be } = start()
     const card = await screen.findByTestId('card-pipelines')
     fireEvent.click(within(card).getByRole('button', { name: /Read with AI/ }))
@@ -166,7 +166,7 @@ describe("Read with AI", () => {
     const prop = within(page).getByTestId('proposal')
     expect(prop).toHaveAttribute('data-valid', 'true')
     expect(prop).toHaveTextContent('ids kept')
-    // Aggiorna una pipeline che c'è: conferma prima di scrivere.
+    // Updating an existing pipeline: confirmation before writing.
     fireEvent.click(within(page).getByRole('button', { name: /Accept/ }))
     fireEvent.click(within(screen.getByRole('group', { name: /Replaces the pipeline/ })).getByRole('button', { name: 'Accept' }))
     await waitFor(() => expect(be.api.savePipeline).toHaveBeenCalled())
@@ -174,7 +174,7 @@ describe("Read with AI", () => {
     await waitFor(() => expect(useAgentic.getState().page[P]).toEqual({ type: 'pipeline', id: 'fonderia-cloudflare' }))
   })
 
-  it('T9: un agente da marketplace installato è locale nell’inventario e nella lavagna, mai «remoto» o «mancante»', async () => {
+  it('T9: an installed marketplace agent is local in the inventory and on the board, never «remote» or «missing»', async () => {
     const { be } = start()
     const prop = sample<PipelineProposal>('proposal.json')
     prop.inventory = prop.inventory.map((x) => (x.id === 'AIFinOps' ? { ...x, path: '~/.claude/plugins/cache/bottega/finops/1.0.0/agents/AIFinOps.md', plugin: 'finops@bottega', origin: 'marketplace', location: 'local' } : x))
@@ -192,7 +192,7 @@ describe("Read with AI", () => {
     expect(page.textContent).not.toMatch(/remote|not found/)
   })
 
-  it('Modifica rivalida; con problemi Accetta resta spento', async () => {
+  it('Edit revalidates; with problems Accept stays disabled', async () => {
     const { be } = start({ page: 'read' })
     const page = await screen.findByTestId('read-with-ai')
     await within(page).findByTestId('proposal')
@@ -207,7 +207,7 @@ describe("Read with AI", () => {
     expect(be.api.savePipeline).not.toHaveBeenCalled()
   })
 
-  it('Scarta non scrive niente', async () => {
+  it('Discard writes nothing', async () => {
     const { be } = start({ page: 'read' })
     const page = await screen.findByTestId('read-with-ai')
     await within(page).findByTestId('proposal')
@@ -216,7 +216,7 @@ describe("Read with AI", () => {
     expect(be.api.savePipeline).not.toHaveBeenCalled()
   })
 
-  it('una lettura non riuscita lo dice', async () => {
+  it('a failed reading says so', async () => {
     const { be } = start({ page: 'read' })
     be.pipes.proposals.clear()
     act(() => void usePipelines.getState().read(P))
@@ -224,8 +224,8 @@ describe("Read with AI", () => {
   })
 })
 
-describe('Apri da Attenzioni e «In esecuzione»', () => {
-  it('un cancello in attesa porta alla pipeline del giro, con il cancello scelto', async () => {
+describe('Open from Attention and «Running»', () => {
+  it("a waiting gate leads to the run's pipeline, with the gate chosen", async () => {
     const { run } = start()
     await screen.findByTestId('agentic-map')
     act(() => openSource(P, { type: 'pipeline', id: `${run.record.id}:g-piano` }))

@@ -8,7 +8,7 @@ fn setup() -> tempfile::TempDir {
     let root = d.path().join("progetti");
     std::fs::create_dir_all(root.join("alfa")).unwrap();
     std::fs::create_dir_all(root.join("beta")).unwrap();
-    // gamma manca apposta.
+    // gamma is missing on purpose.
     let data = d.path().join("dati");
     std::fs::create_dir_all(&data).unwrap();
     write_projects_fixture(&data, &root);
@@ -16,7 +16,7 @@ fn setup() -> tempfile::TempDir {
 }
 
 #[test]
-fn legge_il_file_scritto_da_swift() {
+fn reads_the_file_written_by_swift() {
     let d = setup();
     let data = d.path().join("dati");
     let res = load(&data, true);
@@ -30,7 +30,7 @@ fn legge_il_file_scritto_da_swift() {
         d.path().join("progetti/alfa").to_string_lossy()
     );
     assert_eq!(a.date_added, "2026-11-02T09:15:00Z");
-    // Senza themeID: nessun tema (usa quello dell'app).
+    // Without themeID: no theme (uses the app's).
     assert_eq!(a.theme_id, None);
     assert!(!a.missing);
     assert_eq!(res.projects[1].theme_id.as_deref(), Some("teamsystem"));
@@ -39,7 +39,7 @@ fn legge_il_file_scritto_da_swift() {
 }
 
 #[test]
-fn file_assente_elenco_vuoto() {
+fn missing_file_empty_list() {
     let d = tmp();
     let res = load(d.path(), true);
     assert!(res.projects.is_empty());
@@ -47,7 +47,7 @@ fn file_assente_elenco_vuoto() {
 }
 
 #[test]
-fn ipc_usa_camel_case_themeid() {
+fn ipc_uses_camel_case_themeid() {
     let d = setup();
     let res = load(&d.path().join("dati"), false);
     let v = serde_json::to_value(&res.projects[1]).unwrap();
@@ -57,7 +57,7 @@ fn ipc_usa_camel_case_themeid() {
 }
 
 #[test]
-fn corrotto_scrivibile_va_in_backup() {
+fn corrupt_writable_goes_to_backup() {
     let d = tmp();
     std::fs::write(
         projects_path(d.path()),
@@ -80,7 +80,7 @@ fn corrotto_scrivibile_va_in_backup() {
 }
 
 #[test]
-fn corrotto_in_sola_lettura_resta_dov_e() {
+fn corrupt_read_only_stays_where_it_is() {
     let d = tmp();
     std::fs::write(
         projects_path(d.path()),
@@ -95,7 +95,7 @@ fn corrotto_in_sola_lettura_resta_dov_e() {
 }
 
 #[test]
-fn uuid_e_data_non_validi_sono_illeggibili() {
+fn invalid_uuid_and_date_are_unreadable() {
     let bad_id = br#"{"version":1,"projects":[{"id":"x","name":"a","rootPath":"/tmp","dateAdded":"2026-11-02T09:15:00Z"}]}"#;
     assert!(decode(bad_id).is_err());
     let bad_date = br#"{"version":1,"projects":[{"id":"3F2504E0-4F89-11D3-9A0C-0305E82C3301","name":"a","rootPath":"/tmp","dateAdded":"ieri"}]}"#;
@@ -108,7 +108,7 @@ fn uuid_e_data_non_validi_sono_illeggibili() {
 }
 
 #[test]
-fn il_backup_non_sovrascrive_un_backup_dello_stesso_secondo() {
+fn backup_does_not_overwrite_a_backup_of_the_same_second() {
     let d = tmp();
     for i in 0..3 {
         std::fs::write(projects_path(d.path()), format!("rotto {i}")).unwrap();

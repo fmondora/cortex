@@ -1,5 +1,5 @@
-// T8: «Scrivi sui dati reali» in Impostazioni › Dati. Si accende solo dallo script del passaggio
-// (o da CORTEX_WRITE_REAL_DATA=1); dall'app si può soltanto spegnere, con conferma.
+// T8: «Write to real data» in Settings › Data. It turns on only from the handover script (or from
+// CORTEX_WRITE_REAL_DATA=1); from the app it can only be turned off, with confirmation.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { Shell } from '../App'
@@ -28,7 +28,7 @@ const real = (writable: boolean): BootInfo =>
 beforeEach(() => resetStore())
 
 describe('Write to real data', () => {
-  it('sulla cartella isolata non conta: spento e fermo', async () => {
+  it('on the isolated folder it does not matter: off and still', async () => {
     const { dialog } = open(makeBoot())
     const sw = await within(dialog).findByRole('switch', { name: 'Write to real data' })
     expect(sw).not.toBeChecked()
@@ -37,7 +37,7 @@ describe('Write to real data', () => {
     expect(within(dialog).queryByRole('button', { name: 'Turn off writing' })).toBeNull()
   })
 
-  it('dati reali protetti: spento, e dice il comando del passaggio (non si accende da qui)', async () => {
+  it('protected real data: off, and it shows the handover command (it does not turn on from here)', async () => {
     const { dialog, api } = open(real(false), { isolated: false })
     const sw = await within(dialog).findByRole('switch', { name: 'Write to real data' })
     expect(sw).not.toBeChecked()
@@ -49,7 +49,7 @@ describe('Write to real data', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Real data protected')
   })
 
-  it('acceso dal passaggio: si spegne con conferma e torna subito in sola lettura', async () => {
+  it('turned on by the handover: turns off with confirmation and goes back to read-only at once', async () => {
     const { dialog, api } = open(real(true), { isolated: false, source: 'passaggio', marker: MARKER, backupExists: true })
     const sw = await within(dialog).findByRole('switch', { name: 'Write to real data' })
     expect(sw).toBeChecked()
@@ -66,7 +66,7 @@ describe('Write to real data', () => {
     expect(dialog).toHaveTextContent('Last backup: ' + MARKER.backup)
   })
 
-  it('acceso da CORTEX_WRITE_REAL_DATA=1: acceso ma non si spegne da qui', async () => {
+  it('turned on by CORTEX_WRITE_REAL_DATA=1: on, but it cannot be turned off from here', async () => {
     const { dialog } = open(real(true), { isolated: false, source: 'env' })
     const sw = await within(dialog).findByRole('switch', { name: 'Write to real data' })
     expect(sw).toBeChecked()
@@ -74,20 +74,20 @@ describe('Write to real data', () => {
     expect(within(dialog).queryByRole('button', { name: 'Turn off writing' })).toBeNull()
   })
 
-  it('il marcatore acceso non basta se la cartella è in sola lettura (app Swift aperta)', async () => {
+  it('the marker being on is not enough if the folder is read-only (Swift app open)', async () => {
     const boot = makeBoot({ dataDir: { path: REAL, isolated: false, writable: false, readonlyReason: { kind: 'swiftAppRunning' } } })
     const { dialog } = open(boot, { isolated: false, source: 'passaggio', marker: MARKER, backupExists: true })
     const sw = await within(dialog).findByRole('switch', { name: 'Write to real data' })
     expect(sw).not.toBeChecked()
     expect(dialog).toHaveTextContent('Cortex (Swift) is open')
-    // Non dice «Spenta» né spiega come accenderla: è accesa, solo sospesa.
+    // It does not say «Off» nor explain how to turn it on: it is on, only suspended.
     expect(dialog).toHaveTextContent('On since the switch-over of ' + MARKER.enabledAt + ', but Cortex Tauri is read-only right now')
     expect(dialog).toHaveTextContent('scripts/passaggio-dati.sh --esegui --disabilita')
     expect(dialog).not.toHaveTextContent('Off:')
     expect(within(dialog).queryByRole('button', { name: 'Turn off writing' })).toBeNull()
   })
 
-  it('il validatore del tipo', () => {
+  it('the type validator', () => {
     expect(isRealDataStatus({ isolated: false, source: 'passaggio', marker: MARKER, backupExists: true, enableCommand: 'x' })).toBe(true)
     expect(isRealDataStatus({ isolated: false, source: 'tutti', marker: null, backupExists: false, enableCommand: 'x' })).toBe(false)
     expect(isRealDataStatus({ isolated: false, source: null, marker: { ...MARKER, extra: 1 }, backupExists: false, enableCommand: 'x' })).toBe(false)

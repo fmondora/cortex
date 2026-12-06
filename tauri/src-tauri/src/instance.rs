@@ -1,10 +1,10 @@
-//! Lock di istanza `<data>/.instance.lock`: `{ "app": "tauri", "pid": 123, "startedAt": "…" }`.
+//! Instance lock `<data>/.instance.lock`: `{ "app": "tauri", "pid": 123, "startedAt": "…" }`.
 //!
-//! Si crea solo se la cartella è scrivibile. Un'istanza Tauri tiene anche un `flock` esclusivo sul
-//! file per tutta la vita del processo: è il kernel a dire se è viva, quindi niente corse fra due avvii
-//! simultanei e niente falsi positivi se il pid di un'istanza morta viene riusato. Per un lock scritto
-//! da chi non usa `flock` (l'app Swift, quando lo scriverà) conta il pid: vivo → sola lettura, morto →
-//! si sostituisce. Si rimuove all'uscita, solo se è ancora nostro.
+//! Created only if the folder is writable. A Tauri instance also holds an exclusive `flock` on the file
+//! for the whole life of the process: the kernel says whether it is alive, so no races between two
+//! simultaneous launches and no false positives if a dead instance's pid is reused. For a lock written
+//! by someone not using `flock` (the Swift app, when it writes one) the pid counts: alive → read-only,
+//! dead → replaced. Removed on exit, only if it is still ours.
 
 use crate::data_dir::ProcessProbe;
 use crate::error::{CortexError, CortexResult};
@@ -28,7 +28,7 @@ pub struct LockInfo {
 
 #[derive(Debug)]
 pub enum AcquireError {
-    /// Un'altra istanza viva tiene il lock.
+    /// Another live instance holds the lock.
     Held {
         app: String,
         pid: u32,
@@ -40,7 +40,7 @@ pub enum AcquireError {
 pub struct InstanceLock {
     path: PathBuf,
     pid: u32,
-    /// Il file aperto con il `flock`: chiuderlo rilascia il lock.
+    /// The file opened with the `flock`: closing it releases the lock.
     file: Option<fs::File>,
 }
 
@@ -53,13 +53,13 @@ pub fn read_lock(dir: &Path) -> Option<LockInfo> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// `flock(LOCK_EX | LOCK_NB)`: vero se l'abbiamo preso.
+/// `flock(LOCK_EX | LOCK_NB)`: true if we took it.
 fn try_flock(file: &fs::File) -> bool {
-    // SAFETY: fd valido per la durata della chiamata.
+    // SAFETY: fd valid for the duration of the call.
     unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
 }
 
-/// Il file aperto è ancora quello che sta al percorso? (Un'altra istanza può averlo rimosso nel frattempo.)
+/// Is the open file still the one at the path? (Another instance may have removed it meanwhile.)
 fn same_file(file: &fs::File, path: &Path) -> bool {
     match (file.metadata(), fs::metadata(path)) {
         (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
@@ -91,18 +91,18 @@ impl InstanceLock {
                 .open(&path)
                 .map_err(io_err)?;
             if !try_flock(&file) {
-                // Un'istanza Tauri viva lo tiene.
+                // A live Tauri instance holds it.
                 let (app, pid) = read_lock(dir)
                     .map(|l| (l.app, l.pid))
                     .unwrap_or_else(|| ("tauri".into(), 0));
                 return Err(AcquireError::Held { app, pid });
             }
             if !same_file(&file, &path) {
-                // Il file bloccato è stato rimosso intanto: si riprova sul nuovo.
+                // The locked file was removed meanwhile: retry on the new one.
                 continue;
             }
-            // Un lock senza flock: di un'istanza Tauri morta (si sostituisce anche se il pid è stato
-            // riusato) o di chi non usa flock, per cui conta il pid.
+            // A lock without flock: from a dead Tauri instance (replaced even if the pid was reused) or
+            // from someone not using flock, for whom the pid counts.
             if let Some(existing) = read_lock(dir) {
                 if existing.app != "tauri" && existing.pid != own && probe.pid_alive(existing.pid) {
                     return Err(AcquireError::Held {
@@ -130,7 +130,7 @@ impl InstanceLock {
         &self.path
     }
 
-    /// Rimuove il file (ancora sotto flock), solo se contiene il nostro pid, poi rilascia. Idempotente.
+    /// Removes the file (still under flock), only if it contains our pid, then releases. Idempotent.
     pub fn release(&mut self) -> CortexResult<()> {
         let Some(file) = self.file.take() else {
             return Ok(());

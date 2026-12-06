@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { effectiveThemeId, resolveTheme, selectedChoice, themeName, variantLabels } from '../themes/theme'
 
-describe('risoluzione del tema', () => {
-  it('il progetto vince sull’app', () => {
+describe('theme resolution', () => {
+  it('the project wins over the app', () => {
     expect(effectiveThemeId('teamsystem', 'sacredspace')).toBe('teamsystem')
   })
-  it('senza tema di progetto vale quello dell’app', () => {
+  it("without a project theme the app's applies", () => {
     expect(effectiveThemeId(null, 'sacredspace')).toBe('sacredspace')
     expect(effectiveThemeId(undefined, 'teamsystem')).toBe('teamsystem')
   })
-  it('senza niente vale system', () => {
+  it('with nothing, system applies', () => {
     expect(effectiveThemeId(null, null)).toBe('system')
   })
-  it('un id sconosciuto si salta, fino a system', () => {
+  it('an unknown id is skipped, down to system', () => {
     expect(effectiveThemeId('boh', 'teamsystem')).toBe('teamsystem')
     expect(effectiveThemeId('boh', 'nemmeno')).toBe('system')
     expect(effectiveThemeId(null, 'notte-blu')).toBe('system')
@@ -22,11 +22,11 @@ describe('risoluzione del tema', () => {
     expect(resolveTheme('system', 'auto', false).mode).toBe('light')
     expect(resolveTheme('system', 'dark', false).mode).toBe('dark')
   })
-  it('TeamSystem e SacredSpace hanno il loro look', () => {
+  it('TeamSystem and SacredSpace have their own look', () => {
     expect(resolveTheme('teamsystem', 'light', true)).toEqual({ id: 'teamsystem', look: 'teamsystem', mode: 'light' })
     expect(resolveTheme('sacredspace', 'dark', false).look).toBe('sacredspace')
   })
-  it('la scheda scelta e i nomi', () => {
+  it('the chosen card and the names', () => {
     expect(selectedChoice('system', 'auto')).toBe('auto')
     expect(selectedChoice('system', 'light')).toBe('light')
     expect(selectedChoice('sacredspace', 'dark')).toBe('sacredspace')

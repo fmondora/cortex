@@ -1,5 +1,5 @@
-//! Il motore delle pipeline e l'app: worktree come Sessioni di T2 (si rivedono, si approvano o si
-//! scartano da lì), passi dei bot come giri del `BotRunner` di T5 (coda, budget, modalità del bot).
+//! The pipeline engine and the app: worktrees as T2 Sessions (reviewed, approved or discarded from
+//! there), bot steps as runs of T5's `BotRunner` (queue, budget, the bot's mode).
 
 use crate::bots::runner::{BotRunner, RunRequest, Trigger, TurnOutcome};
 use crate::bots::store::BotStore;
@@ -62,7 +62,7 @@ impl RunHost for AppPipelineHost {
 
 type Waiter = Sender<Option<(bool, String, Option<String>)>>;
 
-/// I passi dei bot: un giro del bot con `Trigger::Pipeline`, e si aspetta la sua fine.
+/// Bot steps: a bot run with `Trigger::Pipeline`, and its end is awaited.
 pub struct BotSteps {
     runner: Mutex<Weak<BotRunner>>,
     store: Arc<BotStore>,
@@ -118,7 +118,7 @@ impl BotSteps {
         let Some(bot_id) = job.bot_id.clone() else {
             return fail("Step without a bot.".into());
         };
-        // Solo un bot abilitato su questo progetto e non archiviato (anche se è cambiato a giro avviato).
+        // Only a bot enabled on this project and not archived (even if it changed after the run started).
         match self.store.get(&bot_id) {
             Ok(b) if !b.archived && b.is_enabled_on(&job.project_id) => {}
             Ok(b) => {
@@ -167,7 +167,7 @@ impl BotSteps {
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     if stop.is_stopped() {
-                        // Fermato: si aspetta poco la fine vera, poi si lascia andare.
+                        // Stopped: the real end is awaited briefly, then let go.
                         let r = rx.recv_timeout(Duration::from_secs(3));
                         if let Ok(mut w) = self.waiters.lock() {
                             w.remove(&k);

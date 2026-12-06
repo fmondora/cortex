@@ -13,15 +13,15 @@ fn env(home: &Path, data_dir: Option<&str>, write_real: bool) -> EnvSnapshot {
         data_dir: data_dir.map(String::from),
         write_real,
         cwd: Some(PathBuf::from("/tmp")),
-        // Nei test la «home di sistema» è la stessa finta: mai quella vera.
+        // In the tests the «system home» is the same fake one: never the real one.
         account_home: Some(home.to_path_buf()),
     }
 }
 
-// ---------- Risoluzione del percorso ----------
+// ---------- Path resolution ----------
 
 #[test]
-fn senza_cortex_data_dir_usa_home_finto() {
+fn without_cortex_data_dir_uses_fake_home() {
     let home = tmp();
     let (p, isolated) = resolve_path(&env(home.path(), None, false)).unwrap();
     assert_eq!(p, home.path().join("Library/Application Support/Cortex"));
@@ -29,7 +29,7 @@ fn senza_cortex_data_dir_usa_home_finto() {
 }
 
 #[test]
-fn con_cortex_data_dir_e_isolata() {
+fn with_cortex_data_dir_it_is_isolated() {
     let (p, isolated) =
         resolve_path(&env(Path::new("/tmp/h"), Some("/tmp/x/dati"), false)).unwrap();
     assert_eq!(p, PathBuf::from("/tmp/x/dati"));
@@ -37,7 +37,7 @@ fn con_cortex_data_dir_e_isolata() {
 }
 
 #[test]
-fn espande_tilde_e_normalizza() {
+fn expands_tilde_and_normalizes() {
     let home = Path::new("/tmp/casa");
     assert_eq!(
         resolve_path(&env(home, Some("~/dati/./a/../b/"), false))
@@ -49,7 +49,7 @@ fn espande_tilde_e_normalizza() {
         expand_and_normalize("~", Some(home), None).unwrap(),
         PathBuf::from("/tmp/casa")
     );
-    // Relativo: rispetto alla cartella corrente.
+    // Relative: to the current folder.
     assert_eq!(
         expand_and_normalize("rel/dati", Some(home), Some(Path::new("/tmp/qui"))).unwrap(),
         PathBuf::from("/tmp/qui/rel/dati")
@@ -57,13 +57,13 @@ fn espande_tilde_e_normalizza() {
 }
 
 #[test]
-fn cortex_data_dir_vuota_vale_come_assente() {
+fn empty_cortex_data_dir_counts_as_absent() {
     let (_, isolated) = resolve_path(&env(Path::new("/tmp/h"), Some("   "), false)).unwrap();
     assert!(!isolated);
 }
 
 #[test]
-fn senza_home_e_senza_override_non_scrive() {
+fn without_home_and_override_does_not_write() {
     let e = EnvSnapshot::default();
     assert!(resolve_path(&e).is_none());
     let (info, lock) = open(&e, &FakeProbe::quiet());
@@ -72,7 +72,7 @@ fn senza_home_e_senza_override_non_scrive() {
 }
 
 #[test]
-fn riconosce_app_swift_nei_processi() {
+fn recognizes_swift_app_in_processes() {
     let ps = "  101 /usr/sbin/cfprefsd\n  202 /Applications/Cortex.app/Contents/MacOS/Cortex\n";
     assert!(swift_app_in_ps_output(ps));
     let ps = "  101 /usr/sbin/cfprefsd\n  303 /tmp/target/debug/cortex-tauri\n  404 /Applications/Cortex Tauri.app/Contents/MacOS/cortex-tauri\n";
@@ -82,7 +82,7 @@ fn riconosce_app_swift_nei_processi() {
 // ---------- Matrice «scrivibile» ----------
 
 #[test]
-fn isolata_e_scrivibile_e_crea_la_cartella() {
+fn isolated_is_writable_and_creates_the_folder() {
     let base = tmp();
     let dir = base.path().join("nuova/dati");
     let (info, lock) = open(
@@ -99,7 +99,7 @@ fn isolata_e_scrivibile_e_crea_la_cartella() {
 }
 
 #[test]
-fn isolata_scrivibile_anche_con_app_swift_aperta() {
+fn isolated_writable_even_with_swift_app_open() {
     let base = tmp();
     let probe = FakeProbe {
         swift: true,
@@ -113,7 +113,7 @@ fn isolata_scrivibile_anche_con_app_swift_aperta() {
 }
 
 #[test]
-fn reale_protetta_non_tocca_nulla() {
+fn protected_real_touches_nothing() {
     let home = tmp();
     let real = home.path().join("Library/Application Support/Cortex");
     std::fs::create_dir_all(&real).unwrap();
@@ -130,7 +130,7 @@ fn reale_protetta_non_tocca_nulla() {
 }
 
 #[test]
-fn reale_protetta_non_crea_la_cartella() {
+fn protected_real_does_not_create_the_folder() {
     let home = tmp();
     let (info, _) = open(&env(home.path(), None, false), &FakeProbe::quiet());
     assert!(!info.writable);
@@ -138,7 +138,7 @@ fn reale_protetta_non_crea_la_cartella() {
 }
 
 #[test]
-fn reale_con_write_real_e_scrivibile() {
+fn real_with_write_real_is_writable() {
     let home = tmp();
     let real = home.path().join("Library/Application Support/Cortex");
     std::fs::create_dir_all(&real).unwrap();
@@ -148,7 +148,7 @@ fn reale_con_write_real_e_scrivibile() {
 }
 
 #[test]
-fn reale_con_write_real_ma_app_swift_aperta() {
+fn real_with_write_real_but_swift_app_open() {
     let home = tmp();
     std::fs::create_dir_all(home.path().join("Library/Application Support/Cortex")).unwrap();
     let probe = FakeProbe {
@@ -162,7 +162,7 @@ fn reale_con_write_real_ma_app_swift_aperta() {
 }
 
 #[test]
-fn reale_con_write_real_ma_cartella_assente() {
+fn real_with_write_real_but_folder_missing() {
     let home = tmp();
     let (info, _) = open(&env(home.path(), None, true), &FakeProbe::quiet());
     assert_eq!(info.readonly_reason, Some(ReadonlyReason::NotWritable));
@@ -179,9 +179,9 @@ fn write_lock(dir: &Path, app: &str, pid: u32) {
 }
 
 #[test]
-fn altra_istanza_viva_sola_lettura() {
+fn other_live_instance_read_only() {
     let base = tmp();
-    // Un lock di chi non usa flock (Swift): conta il pid.
+    // A lock of someone not using flock (Swift): the pid counts.
     write_lock(base.path(), "swift", 777);
     let probe = FakeProbe {
         alive: vec![777],
@@ -200,7 +200,7 @@ fn altra_istanza_viva_sola_lettura() {
         })
     );
     assert!(lock.is_none());
-    // Il lock dell'altra istanza resta com'era.
+    // The other instance's lock stays as it was.
     assert_eq!(
         cortex_tauri_lib::instance::read_lock(base.path())
             .unwrap()
@@ -210,7 +210,7 @@ fn altra_istanza_viva_sola_lettura() {
 }
 
 #[test]
-fn pid_morto_si_sostituisce() {
+fn dead_pid_is_replaced() {
     let base = tmp();
     write_lock(base.path(), "swift", 778);
     let (info, lock) = open(
@@ -224,7 +224,7 @@ fn pid_morto_si_sostituisce() {
 }
 
 #[test]
-fn cartella_isolata_non_scrivibile() {
+fn isolated_folder_not_writable() {
     use std::os::unix::fs::PermissionsExt;
     let base = tmp();
     let dir = base.path().join("chiusa");
@@ -240,10 +240,10 @@ fn cartella_isolata_non_scrivibile() {
     assert!(lock.is_none());
 }
 
-// ---------- CORTEX_DATA_DIR che punta alla cartella reale ----------
+// ---------- CORTEX_DATA_DIR pointing at the real folder ----------
 
 #[test]
-fn tilde_senza_home_non_si_risolve() {
+fn tilde_without_home_does_not_resolve() {
     let e = EnvSnapshot {
         data_dir: Some("~/dati".into()),
         cwd: Some(PathBuf::from("/tmp")),
@@ -253,7 +253,7 @@ fn tilde_senza_home_non_si_risolve() {
 }
 
 #[test]
-fn override_sulla_cartella_reale_non_e_isolato() {
+fn override_on_the_real_folder_is_not_isolated() {
     let home = tmp();
     let real = home.path().join("Library/Application Support/Cortex");
     std::fs::create_dir_all(&real).unwrap();
@@ -272,7 +272,7 @@ fn override_sulla_cartella_reale_non_e_isolato() {
             "{raw}"
         );
         assert!(lock.is_none());
-        // Anche la lettura dei file non sposta nulla.
+        // Reading the files does not move anything either.
         let _ = cortex_tauri_lib::projects::load(&info.path, info.writable);
         let _ = cortex_tauri_lib::settings::load(&info.path, info.writable);
     }
@@ -281,7 +281,7 @@ fn override_sulla_cartella_reale_non_e_isolato() {
 }
 
 #[test]
-fn override_via_symlink_alla_cartella_reale_non_e_isolato() {
+fn override_via_symlink_to_the_real_folder_is_not_isolated() {
     let home = tmp();
     let real = home.path().join("Library/Application Support/Cortex");
     std::fs::create_dir_all(&real).unwrap();
@@ -296,8 +296,8 @@ fn override_via_symlink_alla_cartella_reale_non_e_isolato() {
 }
 
 #[test]
-fn override_sulla_reale_di_un_altra_home_di_sistema() {
-    // $HOME finto, ma la cartella reale dell'utente di sistema resta protetta.
+fn override_on_the_real_folder_of_another_system_home() {
+    // Fake $HOME, but the real folder of the system user stays protected.
     let fake = tmp();
     let account = tmp();
     let real = account.path().join("Library/Application Support/Cortex");
@@ -315,7 +315,7 @@ fn override_sulla_reale_di_un_altra_home_di_sistema() {
 }
 
 #[test]
-fn avvio_protetto_con_file_corrotti_non_tocca_nulla() {
+fn protected_start_with_corrupt_files_touches_nothing() {
     let home = tmp();
     let real = home.path().join("Library/Application Support/Cortex");
     std::fs::create_dir_all(real.join("Themes")).unwrap();

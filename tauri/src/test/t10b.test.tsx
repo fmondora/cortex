@@ -1,7 +1,7 @@
-// T10b: il terminale prende il tema (palette ANSI, contrasto, «Classici», chiave `terminal` dei temi
-// personalizzati) e i segni sulle righe tue (OSC 133 della shell, ripiego `❯ ` di Claude che si spegne
-// da solo, ⌘↑/⌘↓, «solo i miei»), più le voci in Impostazioni › Terminale. xterm è quello vero, senza
-// `open()` (in jsdom il parser, i marcatori e le decorazioni funzionano; il disegno no).
+// T10b: the terminal takes the theme (ANSI palette, contrast, «Classic», custom themes' `terminal`
+// key) and the marks on your lines (shell OSC 133, Claude's `❯ ` fallback that turns itself off,
+// ⌘↑/⌘↓, «only mine»), plus the items in Settings › Terminal. xterm is the real one, without `open()`
+// (in jsdom the parser, markers and decorations work; drawing does not).
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Terminal } from '@xterm/xterm'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -31,7 +31,7 @@ const themed = (look: string, mode: Mode, id?: string) => {
 const noop = () => undefined
 const hooks = { input: noop, resize: noop, search: noop, zoom: noop, rendererChanged: noop }
 
-/** Un tema personalizzato come lo dà Rust (chiavi tutte presenti). */
+/** A custom theme as Rust gives it (all keys present). */
 function customTokens(over: Partial<DesignTokens> = {}): DesignTokens {
   const c = (light: string, dark: string | null = null) => ({ light, dark, opacity: null })
   const font = { textStyle: 'body', size: null, weight: null, uppercase: null, tracking: null }
@@ -65,36 +65,36 @@ function customTokens(over: Partial<DesignTokens> = {}): DesignTokens {
 
 const write = (t: Terminal, data: string) => new Promise<void>((r) => t.write(data, r))
 
-describe('criterio 1: palette dal tema', () => {
+describe('criterion 1: palette from the theme', () => {
   const LOOKS: Look[] = ['cortex', 'teamsystem', 'sacredspace']
   for (const look of LOOKS)
     for (const mode of ['light', 'dark'] as Mode[])
-      it(`${look} ${mode}: 16 colori con contrasto ≥ 4,5 sullo sfondo (tranne quello col colore dello sfondo)`, () => {
+      it(`${look} ${mode}: 16 colors with contrast ≥ 4.5 on the background (except the one with the background color)`, () => {
         const t = xtermTheme(themed(look, mode)) as Record<string, string>
         expect(t.background).toBe(BUILT_IN_BASE[look][mode].background)
-        // Sui temi chiari il bianco è la superficie, sugli scuri il nero: sono lì per i fondi.
+        // On light themes white is the surface, on dark ones black: they are there for backgrounds.
         const exempt = mode === 'light' ? 'white' : 'black'
         for (const k of ANSI_KEYS) {
           expect(t[k], k).toMatch(/^#[0-9a-f]{6}$/)
           if (k !== exempt) expect(contrast(t[k], t.background), `${look} ${mode} ${k}`).toBeGreaterThanOrEqual(MIN_CONTRAST)
         }
-        // La corrispondenza: rosso = errore del tema, magenta = accento (se già leggibili).
+        // The mapping: red = the theme's error, magenta = accent (if already readable).
         const base = BUILT_IN_BASE[look][mode]
         if (contrast(base.danger, base.background) >= MIN_CONTRAST) expect(t.red).toBe(base.danger)
         if (contrast(base.accent, base.background) >= MIN_CONTRAST) expect(t.magenta).toBe(base.accent)
-        // Bright: più chiaro sui temi scuri, più scuro sui chiari.
+        // Bright: lighter on dark themes, darker on light ones.
         const lum = (c: string) => contrast(c, '#000000')
         if (mode === 'dark') expect(lum(t.brightRed)).toBeGreaterThanOrEqual(lum(t.red))
         else expect(lum(t.brightRed)).toBeLessThanOrEqual(lum(t.red))
       })
 
-  it('un tema personalizzato: i suoi colori, e la chiave `terminal` vince sulla corrispondenza', () => {
+  it('a custom theme: its colors, and the `terminal` key wins over the mapping', () => {
     const plain = customTokens()
     const withTerminal = customTokens({ id: 'notte2', terminal: { red: { light: '#b00020', dark: '#ff8a80', opacity: null }, brightBlue: { light: '#123456', dark: null, opacity: null } } })
     act(() => useApp.setState({ boot: makeBoot({ themes: [{ id: 'notte', name: 'Notte', custom: true, tokens: plain }, { id: 'notte2', name: 'Notte 2', custom: true, tokens: withTerminal }] }) }))
     const a = xtermTheme(themed('cortex', 'light', 'notte')) as Record<string, string>
     expect(a.magenta).toBe('#7a3fd1')
-    // Sfondo: 5% d'inchiostro sulla superficie, come `--term-bg` dei temi personalizzati.
+    // Background: 5% ink over the surface, like custom themes' `--term-bg`.
     expect(a.background).toBe('#f4f2ec')
     for (const k of ANSI_KEYS) if (k !== 'white') expect(contrast(a[k], a.background)).toBeGreaterThanOrEqual(MIN_CONTRAST)
     const b = xtermTheme(themed('cortex', 'light', 'notte2')) as Record<string, string>
@@ -105,7 +105,7 @@ describe('criterio 1: palette dal tema', () => {
     expect(d.background).toBe('#1b1e22')
   })
 
-  it('«Classici» ripristina la palette di xterm; minimumContrastRatio 4,5 col tema, 1 coi classici', () => {
+  it('«Classic» restores xterm\'s palette; minimumContrastRatio 4.5 with the theme, 1 with classic', () => {
     const el = themed('cortex', 'light')
     const c = xtermTheme(el, 'classic') as Record<string, string>
     for (const k of ANSI_KEYS) expect(c[k]).toBe(CLASSIC_ANSI[k])
@@ -116,7 +116,7 @@ describe('criterio 1: palette dal tema', () => {
     e.applyTheme(el, 'classic')
     expect(e.term.options.minimumContrastRatio).toBe(1)
     expect((e.term.options.theme as Record<string, string>).red).toBe(CLASSIC_ANSI.red)
-    // Cambio di variante: la palette si ricalcola subito.
+    // Variant change: the palette is recomputed at once.
     el.setAttribute('data-mode', 'dark')
     e.applyTheme(el, 'theme')
     expect(e.term.options.theme?.background).toBe(BUILT_IN_BASE.cortex.dark.background)
@@ -124,7 +124,7 @@ describe('criterio 1: palette dal tema', () => {
   })
 })
 
-/** Come la scrive zsh con l'integrazione di Cortex (A nel precmd, B in fondo al prompt, C, D). */
+/** As zsh writes it with Cortex's integration (A in precmd, B at the end of the prompt, C, D). */
 const prompt = '\x1b]133;A\x07alfa % \x1b]133;B\x07'
 const run = (cmd: string, out: string, code: number) => `${cmd}\r\n\x1b]133;C\x07${out}\x1b]133;D;${code}\x07`
 
@@ -134,27 +134,27 @@ function shell(settings: Partial<TerminalSettings> = {}) {
   return e
 }
 
-describe('criterio 3 (vista): segni OSC 133 della shell', () => {
-  it('due comandi = due segni, il secondo con errore; un Invio a vuoto non segna niente', async () => {
+describe('criterion 3 (view): shell OSC 133 marks', () => {
+  it('two commands = two marks, the second with an error; an empty Enter marks nothing', async () => {
     const e = shell()
     await write(e.term, prompt + run('echo a', 'a\r\n', 0) + prompt + '\r\n' + prompt + run('false', '', 1) + prompt)
     const marks = e.marks.list('shell')
     expect(marks).toHaveLength(2)
     expect(marks.map((m) => m.error)).toEqual([false, true])
-    // La barretta è sulla riga del comando.
+    // The bar is on the command's line.
     expect(e.term.buffer.active.getLine(marks[0].marker.line)?.translateToString(true)).toBe('alfa % echo a')
     expect(e.term.buffer.active.getLine(marks[1].marker.line)?.translateToString(true)).toBe('alfa % false')
     e.dispose()
   })
 
-  it('interruttore spento: nessun segno', async () => {
+  it('switch off: no marks', async () => {
     const e = shell({ shellMarks: false })
     await write(e.term, prompt + run('echo a', 'a\r\n', 0) + prompt)
     expect(e.marks.list()).toHaveLength(0)
     e.dispose()
   })
 
-  it('i link OSC 8 e gli URL prendono il colore dell’accento', async () => {
+  it('OSC 8 links and URLs take the accent color', async () => {
     const e = shell()
     const decorations: { x?: number; width?: number; foregroundColor?: string }[] = []
     const reg = e.term.registerDecoration.bind(e.term)
@@ -170,8 +170,8 @@ describe('criterio 3 (vista): segni OSC 133 della shell', () => {
   })
 })
 
-describe('criterio 4: Claude, ripiego sulle righe «❯ »', () => {
-  it('le righe ❯ del finto hanno il segno; il riquadro di input no', async () => {
+describe('criterion 4: Claude, fallback on «❯ » lines', () => {
+  it("the fake's ❯ lines have the mark; the input box does not", async () => {
     const e = shell()
     e.marks.setProgram('claude')
     await write(e.term, 'claude-finto pronto> ciao\r\n❯ ciao\r\neco: ciao\r\n────────\r\n❯ \r\n❯ scrivi qui\r\n────────\r\n')
@@ -181,12 +181,12 @@ describe('criterio 4: Claude, ripiego sulle righe «❯ »', () => {
     expect(e.term.buffer.active.getLine(claude[0].marker.line)?.translateToString(true)).toBe('❯ ciao')
     e.marks.promptSubmitted(0)
     await new Promise((r) => setTimeout(r, 10))
-    // Il messaggio c'era: il ripiego resta acceso.
+    // The message was there: the fallback stays on.
     expect(e.marks.claude).toBe('on')
     e.dispose()
   })
 
-  it('FAKE_CLAUDE_NO_ECHO: dopo il primo UserPromptSubmit senza righe il ripiego si spegne', async () => {
+  it('FAKE_CLAUDE_NO_ECHO: after the first UserPromptSubmit without lines the fallback turns off', async () => {
     const e = shell()
     e.marks.setProgram('claude')
     let off = 0
@@ -196,14 +196,14 @@ describe('criterio 4: Claude, ripiego sulle righe «❯ »', () => {
     await new Promise((r) => setTimeout(r, 10))
     expect(e.marks.claude).toBe('disabled')
     expect(off).toBe(1)
-    // Spento: anche le righe ❯ di dopo restano senza segno.
+    // Off: later ❯ lines stay without a mark too.
     await write(e.term, '\r\n❯ dopo\r\n')
     e.marks.scan()
     expect(e.marks.list('claude')).toHaveLength(0)
     e.dispose()
   })
 
-  it('isUserLine: prefisso, riquadro fra due righe, testo vuoto', () => {
+  it('isUserLine: prefix, box between two rules, empty text', () => {
     expect(isUserLine('❯ ciao', 'eco', 'eco: ciao')).toBe(true)
     expect(isUserLine('❯ ciao', '─────', '─────')).toBe(false)
     expect(isUserLine('❯ ', '', '')).toBe(false)
@@ -211,8 +211,8 @@ describe('criterio 4: Claude, ripiego sulle righe «❯ »', () => {
   })
 })
 
-describe('criterio 5: navigazione e «solo i miei»', () => {
-  it('navTarget e findInLines', () => {
+describe('criterion 5: navigation and «only mine»', () => {
+  it('navTarget and findInLines', () => {
     expect(navTarget([3, 10, 20], 15, -1)).toBe(10)
     expect(navTarget([3, 10, 20], 15, 1)).toBe(20)
     expect(navTarget([3, 10, 20], 3, -1)).toBeNull()
@@ -228,7 +228,7 @@ describe('criterio 5: navigazione e «solo i miei»', () => {
     expect(findInLines(rows, 'nulla', null, 1)).toBeNull()
   })
 
-  it('⌘↑/⌘↓ portano ai segni nell’ordine giusto, con la riga in alto', async () => {
+  it('⌘↑/⌘↓ go to the marks in the right order, with the line at the top', async () => {
     const e = shell()
     const out = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag} ${i}\r\n`).join('')
     await write(e.term, prompt + run('echo uno', out(40, 'uno'), 0) + prompt + run('echo due', out(40, 'due'), 0) + prompt + run('echo tre', out(40, 'tre'), 0) + prompt)
@@ -249,13 +249,13 @@ describe('criterio 5: navigazione e «solo i miei»', () => {
     expect(b().viewportY).toBe(lines[1])
     e.marks.navigate(1)
     expect(b().viewportY).toBe(lines[2])
-    // Dopo l'ultimo: in fondo.
+    // After the last one: at the bottom.
     expect(e.marks.navigate(1)).toBe(false)
     expect(b().viewportY).toBe(b().baseY)
     e.dispose()
   })
 
-  it('«solo i miei» trova solo le righe con un segno', async () => {
+  it('«only mine» finds only the marked lines', async () => {
     const e = shell()
     await write(e.term, prompt + run('echo uno', 'uno\r\necho finto nell’output\r\n', 0) + prompt + run('echo due', 'due\r\n', 0) + prompt)
     const marked = new Set(e.marks.list().map((m) => m.marker.line))
@@ -271,7 +271,7 @@ describe('criterio 5: navigazione e «solo i miei»', () => {
   })
 })
 
-describe('criterio 6: Impostazioni › Terminale › Colori', () => {
+describe('criterion 6: Settings › Terminal › Colors', () => {
   function setup(over: Partial<TerminalSettings> = {}) {
     const boot = makeBoot()
     const be = fakeBackend(boot)
@@ -284,7 +284,7 @@ describe('criterio 6: Impostazioni › Terminale › Colori', () => {
     return be
   }
 
-  it('anteprima dei 16 colori sullo sfondo del tema, riga d’esempio, «Dal tema» ⇄ «Classici»', async () => {
+  it('preview of the 16 colors on the theme background, sample line, «From the theme» ⇄ «Classic»', async () => {
     const be = setup()
     const box = screen.getByTestId('terminal-colors')
     const group = within(box).getByRole('radiogroup', { name: L.terminalColors })
@@ -300,7 +300,7 @@ describe('criterio 6: Impostazioni › Terminale › Colori', () => {
     await waitFor(() => expect(swatches()[1]).toBe(CLASSIC_ANSI.red))
   })
 
-  it('interruttori: Claude usa i colori del tema, segni sulle righe tue (accesi per default)', async () => {
+  it('switches: Claude uses the theme colors, marks on your lines (on by default)', async () => {
     const be = setup()
     const claude = screen.getByRole('switch', { name: L.claudeThemeColors })
     const marks = screen.getByRole('switch', { name: L.shellMarks })
@@ -312,13 +312,13 @@ describe('criterio 6: Impostazioni › Terminale › Colori', () => {
     await waitFor(() => expect(be.api.setTerminalSettings).toHaveBeenCalledWith(expect.objectContaining({ shellMarks: false })))
   })
 
-  it('le etichette vengono dal glossario', () => {
+  it('the labels come from the glossary', () => {
     for (const k of ['terminalColors', 'colorsFromTheme', 'colorsClassic', 'claudeThemeColors', 'shellMarks', 'onlyMine'] as const) expect(L[k]).toBeTruthy()
   })
 })
 
-describe('tema di Claude: Rust riceve la variante effettiva', () => {
-  it('setTerminalAppearance con dark e l’accento del tema', async () => {
+describe("Claude's theme: Rust receives the effective variant", () => {
+  it("setTerminalAppearance with dark and the theme's accent", async () => {
     const boot = makeBoot()
     const be = fakeBackend(boot)
     const { ThemeProvider } = await import('../themes/ThemeProvider')

@@ -1,13 +1,13 @@
 /*
- * I temi del prototipo. Un tema è una coppia di attributi su un elemento qualsiasi:
+ * The prototype's themes. A theme is a pair of attributes on any element:
  *   data-look="cortex | teamsystem | sacredspace"   data-mode="light | dark"
- * La radice prende il tema globale; il riquadro principale e la barra 2 quello della cosa aperta.
- * Le variabili (--bg, --fg, --accent…) sono le stesse per tutti: cambia il valore, non i componenti.
- * Il «template» di ogni tema (caratteri, raggi, spazi, misura di lettura, maiuscole) sta sotto i colori.
+ * The root takes the global theme; the main pane and sidebar 2 take the theme of the open thing.
+ * The variables (--bg, --fg, --accent…) are the same for all: the value changes, not the components.
+ * Each theme's «template» (fonts, radii, spacing, reading measure, capitals) is below the colors.
  *
- * Fonti dei valori:
- *   TeamSystem  → teamsystem/teamsystem-tokens.css (copia) e Cortex/Resources/Themes/theme-teamsystem.json
- *   SacredSpace → sacredspace/sacredspace-tokens.css (copia)
+ * Sources of the values:
+ *   TeamSystem  → teamsystem/teamsystem-tokens.css (copy) and Cortex/Resources/Themes/theme-teamsystem.json
+ *   SacredSpace → sacredspace/sacredspace-tokens.css (copy)
  */
 
 /* ---------- SacredSpace: Jost ed EB Garamond in locale (OFL, licenze in sacredspace/fonts/) ---------- */
@@ -19,7 +19,7 @@
 @font-face { font-family: "EB Garamond"; src: url("./sacredspace/fonts/EBGaramond-Medium-latin.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
 @font-face { font-family: "EB Garamond"; src: url("./sacredspace/fonts/EBGaramond-Italic-latin.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 
-/* ---------- Valori comuni (Cortex chiaro): anche prima che React metta gli attributi ---------- */
+/* ---------- Common values (Cortex light): even before React sets the attributes ---------- */
 :root,
 [data-look="cortex"][data-mode="light"] {
   color-scheme: light;
@@ -69,7 +69,7 @@
   --tok-type: #8cc8ea;
 }
 
-/* Template Cortex: caratteri di sistema, angoli morbidi, misura 720 px. */
+/* Cortex template: system fonts, soft corners, 720 px measure. */
 :root,
 [data-look="cortex"] {
   --ui-font: system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -80,7 +80,7 @@
   --md-size: 16px;
   --md-leading: 1.75;
   --stroke: 1px;
-  /* I valori di Tailwind, ripetuti: un riquadro Cortex dentro una radice di un altro tema torna a questi. */
+  /* Tailwind's values, repeated: a Cortex pane inside a root of another theme goes back to these. */
   --spacing: 0.25rem;
   --radius-xs: 0.125rem;
   --radius-sm: 0.25rem;
@@ -143,7 +143,7 @@
   --line: #2e3340;
   --hover: rgb(126 196 238 / 0.07);
   --active: #17304a;
-  --accent: #63bbe8;          /* accent-cyan-light, come il JSON Swift */
+  --accent: #63bbe8;          /* accent-cyan-light, like the Swift JSON */
   --on-accent: #0d2b6b;
   --ring: #63bbe8;
   --run: #00b050;
@@ -172,7 +172,7 @@
   --md-size: 16px;
   --md-leading: 1.5;          /* screen-body 16/24 */
   --stroke: 1px;
-  --spacing: 0.25rem;         /* 4 · 8 · 12 · 16 … come il JSON Swift */
+  --spacing: 0.25rem;         /* 4 · 8 · 12 · 16 … like the Swift JSON */
   --radius-xs: 3px;
   --radius-sm: 3px;
   --radius-md: 6px;
@@ -191,9 +191,9 @@
   --bot-slate: light-dark(#454545, #c4c9d4);
 }
 
-/* Regole di template TeamSystem: valgono fino al prossimo contenitore con un tema suo. */
+/* TeamSystem template rules: they hold until the next container with a theme of its own. */
 @scope ([data-look="teamsystem"]) to ([data-look]) {
-/* La barra 1 in TeamSystem è una «kicker tab» lunga: brand-900 con testo on-brand. */
+/* Bar 1 in TeamSystem is a long «kicker tab»: brand-900 with on-brand text. */
 .rail {
   --side: #0d2b6b;
   --fg: #ffffff;
@@ -212,19 +212,19 @@
   --bot-green: #92d050;
   --bot-slate: #e8f4fc;
 }
-/* …ma il pannello Impostazioni che si apre dalla barra torna ai colori del tema. */
+/* …but the Settings panel opening from the bar goes back to the theme's colors. */
 :scope[data-mode="light"] .rail [role="dialog"] { --panel: #ffffff; --fg: #282a36; --muted: #6b6f76; --line: #d9dce1; --hover: rgb(18 68 139 / 0.06); --active: #cfe8fa; --accent: #3065ab; --on-accent: #ffffff; --text-accent: #1462ad; }
 :scope[data-mode="dark"] .rail [role="dialog"] { --panel: #1c1f29; --fg: #edeff3; --muted: #98a1b0; --line: #2e3340; --hover: rgb(126 196 238 / 0.07); --active: #17304a; --accent: #63bbe8; --on-accent: #0d2b6b; --text-accent: #7ec4ee; }
 .rail [role="dialog"] { color: var(--fg); }
 
 :is(h1, h2, h3) { font-weight: 700; letter-spacing: 0; }
-/* Eyebrow: l'unico maiuscolo ammesso, 0,08em, 700. */
+/* Eyebrow: the only capitals allowed, 0.08em, 700. */
 .uppercase { letter-spacing: 0.08em; font-weight: 700; }
-/* Piatto: niente ombre decorative, solo shadow-card dove una superficie si sovrappone. */
+/* Flat: no decorative shadows, only shadow-card where a surface overlaps. */
 [class*="shadow"] { box-shadow: var(--shadow-card); }
 .rounded-\[22px\], .rounded-\[26px\] { border-radius: 16px; }
 .view-enter { animation-duration: 140ms; }
-/* Il testo blu a misura di corpo è text-accent, mai il ciano. */
+/* Blue text at body size is text-accent, never cyan. */
 .text-accent { color: var(--text-accent); }
 .rail .text-accent { color: var(--accent); }
 .md h1 { font-size: 32px; line-height: 38px; letter-spacing: 0; }
@@ -235,7 +235,7 @@
 .md code { border-radius: 3px; }
 }
 
-/* La striscia di marca: otto bande di larghezza diversa, mai ridistribuite. 8 px sul web. */
+/* The brand stripe: eight bands of different widths, never redistributed. 8 px on the web. */
 .ts-brand-stripe {
   height: 8px;
   flex: none;
@@ -246,7 +246,7 @@
 }
 
 /* ---------- SacredSpace ---------- */
-/* Inchiostro e carta, più tre neutri. Il tema inverso del sistema è la variante scura. */
+/* Ink and paper, plus three neutrals. The system's inverse theme is the dark variant. */
 [data-look="sacredspace"][data-mode="light"] {
   color-scheme: light;
   --bg: #ffffff;              /* paper */
@@ -258,7 +258,7 @@
   --line: #d9d9d9;            /* ash */
   --hover: rgb(0 0 0 / 0.05);
   --active: #d9d9d9;
-  --accent: #000000;          /* l'inchiostro è l'accento */
+  --accent: #000000;          /* the ink is the accent */
   --on-accent: #ffffff;
   --ring: #000000;
   --run: #000000;
@@ -295,7 +295,7 @@
   --tok-type: #ffffff;
 }
 
-/* Template SacredSpace: Jost per interfaccia e titoli, EB Garamond per i testi lunghi, misura 62ch, griglia da 8. */
+/* SacredSpace template: Jost for interface and headings, EB Garamond for long texts, 62ch measure, 8 grid. */
 [data-look="sacredspace"] {
   --ui-font: "Jost", "Futura", "Century Gothic", "Avenir Next", sans-serif;
   --display-font: var(--ui-font);
@@ -309,7 +309,7 @@
   --tracking-tight: 0.005em;
   --font-weight-semibold: 500;
   --ss-ease: cubic-bezier(0.2, 0, 0, 1);
-  /* Nessun colore acceso nemmeno per i bot: gradi d'inchiostro. Le icone li distinguono. */
+  /* No bright color even for bots: shades of ink. The icons tell them apart. */
   --bot-indigo: light-dark(#000000, #ffffff);
   --bot-teal: light-dark(#3a3a3a, #d9d9d9);
   --bot-amber: light-dark(#6b6b6b, #a8a8a8);
@@ -318,7 +318,7 @@
   --bot-slate: light-dark(#6b6b6b, #a8a8a8);
 }
 
-/* Angoli vivi, sempre. Solo il punto resta tondo. In @layer base perché vinca anche sui `!rounded-*`. */
+/* Sharp corners, always. Only the dot stays round. In @layer base so it wins over `!rounded-*` too. */
 @layer base {
   @scope ([data-look="sacredspace"]) to ([data-look]) {
     :scope, *, *::before, *::after { border-radius: 0 !important; }
@@ -328,18 +328,18 @@
 }
 
 @scope ([data-look="sacredspace"]) to ([data-look]) {
-/* Titoli grandi in Jost 300; i titoletti dell'interfaccia restano 500. */
+/* Large headings in Jost 300; interface subheadings stay 500. */
 h1 { font-family: var(--display-font); font-weight: 300; letter-spacing: 0.01em; }
 :is(h2, h3) { font-family: var(--display-font); }
-/* Il tutto maiuscolo non fa parte del sistema: le etichette tornano in minuscolo con l'iniziale. */
+/* All caps is not part of the system: labels go back to lowercase with an initial capital. */
 .uppercase { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; }
 .rail .uppercase { font-size: 11px; }
-/* Niente ombre: si separa con lo spazio e con il filetto. */
+/* No shadows: separate with space and with the rule. */
 [class*="shadow"] { box-shadow: none; }
 [role="dialog"] { border: var(--stroke) solid var(--fg); }
-/* Il fuoco: 3 px d'inchiostro, staccato di 3 px. */
+/* Focus: 3 px of ink, offset by 3 px. */
 :focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
-/* Il punto dice dove sei: lo stato non dipende dal solo colore. */
+/* The dot says where you are: the state does not depend on color alone. */
 :is(button[aria-current="page"], [role="treeitem"][aria-selected="true"]):not(.rail *) { position: relative; }
 :is(button[aria-current="page"], [role="treeitem"][aria-selected="true"]):not(.rail *)::before {
   content: "";
@@ -352,24 +352,24 @@ h1 { font-family: var(--display-font); font-weight: 300; letter-spacing: 0.01em;
   border-radius: 50%;
   background: currentColor;
 }
-/* Pulsanti pieni e campi: tratto da 2 px d'inchiostro. */
+/* Filled buttons and fields: 2 px ink stroke. */
 button.bg-accent { outline: var(--stroke) solid var(--accent); outline-offset: -2px; }
 label.border, .border:has(> textarea, > input, > div > textarea) { border-width: var(--stroke); border-color: var(--fg); }
-/* I controlli segmentati: filetto, e la scelta in negativo. Le schede dei temi hanno la loro spunta. */
+/* Segmented controls: rule, and the choice in negative. Theme cards have their own check. */
 .inline-flex[role="radiogroup"] { outline: 1px solid var(--line); outline-offset: -1px; background: transparent; }
 .inline-flex[role="radiogroup"] > [role="radio"][aria-checked="true"] { background: var(--fg); color: var(--bg); }
-/* L'interruttore: posizione e riempimento, non solo colore. */
+/* The switch: position and fill, not only color. */
 [role="switch"] { border: var(--stroke) solid var(--fg); background: var(--bg); }
 [role="switch"][aria-checked="true"] { background: var(--fg); }
 [role="switch"] > span { background: var(--fg); top: 1px; left: 1px; width: 16px; height: 16px; }
 [role="switch"][aria-checked="true"] > span { background: var(--bg); }
 .bg-white { background: var(--bg); }
-/* Il bianco fisso su fondi d'inchiostro o di pietra: nel tema inverso diventa carta nera. */
+/* Fixed white on ink or stone backgrounds: in the inverse theme it becomes black paper. */
 .text-white { color: var(--bg); }
-/* Il movimento: un'unità da 200 ms, solo dissolvenza, nessuna animazione decorativa. */
+/* Motion: a 200 ms unit, fade only, no decorative animation. */
 .view-enter, .fade-in, .item-enter { animation: ss-fade 200ms cubic-bezier(0.2, 0, 0, 1) both; }
 .pulse-soft { animation-duration: 2.4s; }
-/* Codice: grassetto al posto dei colori. */
+/* Code: bold instead of colors. */
 .tok-kw, .md .kw { font-weight: 600; }
 .md h1 { font-size: 2.441rem; line-height: 1.1; font-weight: 300; }
 .md h2 { font-size: 1.563rem; line-height: 1.2; font-weight: 300; }
@@ -383,13 +383,13 @@ label.border, .border:has(> textarea, > input, > div > textarea) { border-width:
 }
 @keyframes ss-fade { from { opacity: 0; } }
 
-/* ---------- Ogni contenitore con un tema prende subito testo e carattere del tema ---------- */
+/* ---------- Every container with a theme takes the theme's text and font at once ---------- */
 [data-look] {
   color: var(--fg);
   font-family: var(--ui-font);
 }
 
-/* Il testo lungo (chat e note) usa il carattere da lettura del tema e la sua misura. */
+/* Long text (chat and notes) uses the theme's reading font and its measure. */
 .md {
   font-family: var(--text-font);
 }
@@ -397,7 +397,7 @@ label.border, .border:has(> textarea, > input, > div > textarea) { border-width:
   font-family: var(--display-font);
 }
 
-/* ---------- Tabelle GFM (T9): chat e note in Live/Lettura, stesso aspetto in ogni tema ---------- */
+/* ---------- GFM tables (T9): chat and notes in Live/Reading, same look in every theme ---------- */
 .md-table {
   max-width: 100%;
   overflow-x: auto;

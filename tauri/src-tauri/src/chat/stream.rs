@@ -1,13 +1,13 @@
-//! Parser di `claude -p --output-format stream-json --verbose --include-partial-messages`
-//! (porta di `Cortex/Services/ClaudeStreamParser.swift`): una riga → zero o più eventi di dominio.
-//! Righe vuote, non JSON o di tipo sconosciuto non producono eventi; i tipi sconosciuti si contano.
-//! Anche la classificazione degli errori di fine turno (`ChatRunEnd.failure`) sta qui.
+//! Parser of `claude -p --output-format stream-json --verbose --include-partial-messages` (port of
+//! `Cortex/Services/ClaudeStreamParser.swift`): one line → zero or more domain events. Empty lines,
+//! non-JSON lines or lines of an unknown type produce no events; unknown types are counted.
+//! The classification of end-of-turn errors (`ChatRunEnd.failure`) is here too.
 
 use super::model::{ChatPermissionDenial, DenialKind, Failure, FailureKind};
 use serde_json::{Map, Value};
 
-/// Righe da blocchi di byte: una riga spezzata fra due blocchi (anche a metà di un carattere UTF-8)
-/// si ricompone, perché si divide sui byte `\n` e si decodifica solo la riga intera.
+/// Lines from chunks of bytes: a line split between two chunks (even in the middle of a UTF-8
+/// character) is put back together, because the split is on `\n` bytes and only whole lines are decoded.
 #[derive(Default)]
 pub struct LineBuffer {
     pending: Vec<u8>,
@@ -45,7 +45,7 @@ fn decode(bytes: &[u8]) -> String {
     s
 }
 
-/// Esito di un turno, dall'evento `result`.
+/// Outcome of a turn, from the `result` event.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TurnResult {
     pub session_id: Option<String>,
@@ -56,14 +56,14 @@ pub struct TurnResult {
     pub denials: Vec<ChatPermissionDenial>,
 }
 
-/// Limite di utilizzo (`rate_limit_event` non `allowed`).
+/// Usage limit (`rate_limit_event` not `allowed`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RateLimit {
     pub status: String,
     pub resets_at: Option<i64>,
 }
 
-/// Evento di dominio, da una riga.
+/// Domain event, from a line.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StreamEvent {
     SessionStarted {
@@ -103,15 +103,15 @@ pub enum StreamEvent {
     Result(TurnResult),
 }
 
-/// Una riga classificata.
+/// A classified line.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StreamLine {
     Events(Vec<StreamEvent>),
-    /// JSON noto ma senza eventi per la chat (hook, pensiero, status…).
+    /// Known JSON but without events for the chat (hooks, thinking, status…).
     Ignored,
     Malformed,
     Unknown,
-    /// Testo non JSON (stderr: la pipe è unica).
+    /// Non-JSON text (stderr: the pipe is shared).
     Plain,
     Empty,
 }
@@ -170,7 +170,7 @@ fn content_blocks(o: &Map<String, Value>) -> Vec<&Map<String, Value>> {
 }
 
 fn events_of(o: &Map<String, Value>, ty: &str) -> Vec<StreamEvent> {
-    // Eventi dei sotto-agenti: non sono la risposta della chat.
+    // Sub-agent events: they are not the chat's answer.
     if let Some(p) = o.get("parent_tool_use_id") {
         if !p.is_null() {
             return vec![];
@@ -341,7 +341,7 @@ fn events_of(o: &Map<String, Value>, ty: &str) -> Vec<StreamEvent> {
     }
 }
 
-/// `{tool_name, tool_use_id, tool_input}` → rifiuto con il dettaglio utile.
+/// `{tool_name, tool_use_id, tool_input}` → denial with the useful detail.
 pub fn denial(o: &Map<String, Value>) -> ChatPermissionDenial {
     let name = s(o, "tool_name").unwrap_or("?").to_string();
     let empty = Map::new();
@@ -364,13 +364,13 @@ pub fn denial(o: &Map<String, Value>) -> ChatPermissionDenial {
     }
 }
 
-/* ---------- Riassunto degli strumenti ---------- */
+/* ---------- Tool summary ---------- */
 
 pub const SUMMARY_LENGTH: usize = 80;
 pub const PREVIEW_LINES: usize = 12;
 pub const PREVIEW_CHARACTERS: usize = 2_000;
 
-/// Percorso con la home abbreviata in `~` (come `abbreviatingWithTildeInPath`).
+/// Path with the home abbreviated to `~` (like `abbreviatingWithTildeInPath`).
 pub fn abbreviated(path: &str) -> String {
     if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
         let home = home.to_string_lossy().trim_end_matches('/').to_string();
@@ -478,7 +478,7 @@ pub fn unavailable_tool(text: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/* ---------- Errori di fine turno ---------- */
+/* ---------- End-of-turn errors ---------- */
 
 pub const HINT_CLAUDE_NOT_FOUND: &str = "Install Claude Code or set its path with CORTEX_CLAUDE_BIN (in Tauri the agent settings come later).";
 pub const HINT_LOGIN: &str = "Run `claude` in Terminal and sign in with /login.";
@@ -524,7 +524,7 @@ fn has_401(text: &str) -> bool {
     })
 }
 
-/// Tipo di errore dalle righe d'uscita (testi veri di Claude Code 2.1.332, vedi Swift).
+/// Error kind from the output lines (real texts of Claude Code 2.1.332, see Swift).
 pub fn failure_kind(
     lines: &[String],
     rate_limit: Option<&RateLimit>,
@@ -607,14 +607,14 @@ pub fn hint_for(kind: FailureKind, rate_limit: Option<&RateLimit>) -> Option<Str
     })
 }
 
-/// Esito del processo.
+/// Outcome of the process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ProcessOutcome {
     pub exit_code: Option<i32>,
     pub signal: Option<i32>,
-    /// Fermato dall'utente (o da Cortex).
+    /// Stopped by the user (or by Cortex).
     pub stopped: bool,
-    /// Ci è voluto il SIGKILL.
+    /// SIGKILL was needed.
     pub killed: bool,
 }
 
@@ -622,7 +622,7 @@ pub const FAILURE_LINE_COUNT: usize = 12;
 pub const STDERR_LINE_COUNT: usize = 20;
 pub const UNRECOGNIZED_WARNING_THRESHOLD: i64 = 3;
 
-/// Fine di un turno: esito, ultimo `result`, righe non JSON.
+/// End of a turn: outcome, last `result`, non-JSON lines.
 #[derive(Debug, Clone, Default)]
 pub struct RunEnd {
     pub process: ProcessOutcome,
@@ -636,7 +636,7 @@ pub struct RunEnd {
 }
 
 impl RunEnd {
-    /// Errore da mostrare (`None` = turno riuscito o fermato dall'utente).
+    /// Error to show (`None` = turn succeeded or stopped by the user).
     pub fn failure(&self) -> Option<Failure> {
         if self.process.stopped {
             return None;

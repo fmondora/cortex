@@ -1,5 +1,5 @@
-//! Bot (T5): cartelle in `<data>/bots/<slug>/`, giri, server `cortex_*`, memoria, SOUL con
-//! cronologia, orari, compiti tra bot. `BotsService` mette insieme i pezzi per i comandi.
+//! Bots (T5): folders in `<data>/bots/<slug>/`, runs, `cortex_*` server, memory, SOUL with history,
+//! schedules, tasks between bots. `BotsService` puts the pieces together for the commands.
 
 pub mod mcp;
 pub mod memory;
@@ -21,8 +21,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use store::BotStore;
 
-/// Prefisso degli id «di luogo» dei bot nell'IPC: un bot si apre come un progetto
-/// (`bot:<UUID>`), così File e Chat riusano gli stessi comandi.
+/// Prefix of the bots' «place» ids in IPC: a bot opens like a project (`bot:<UUID>`), so Files and
+/// Chat reuse the same commands.
 pub const PLACE_PREFIX: &str = "bot:";
 
 pub fn place_bot_id(place: &str) -> Option<String> {
@@ -55,8 +55,8 @@ impl Scheduler {
         })
     }
 
-    /// Le pianificazioni attive. Un orario mai visto si registra «da adesso» (non parte per il
-    /// passato); uno già visto parte se ha una scadenza fra l'ultima volta e adesso.
+    /// The active schedules. A schedule never seen is registered «from now» (it does not fire for the
+    /// past); one already seen fires if it has a due time between the last time and now.
     pub fn slots(&self, now: DateTime<Utc>) -> Vec<schedule::Slot> {
         let store = self.runner.store();
         if store.global().paused {
@@ -100,7 +100,7 @@ impl Scheduler {
         out
     }
 
-    /// Uno scatto a `now`: parte ciò che è scaduto (una volta), restituisce la prossima scadenza.
+    /// A tick at `now`: what is due starts (once), returns the next due time.
     pub fn tick<Tz: TimeZone>(&self, now: DateTime<Utc>, tz: &Tz) -> Option<DateTime<Utc>> {
         let slots = self.slots(now);
         let (fire, next) = schedule::due(&slots, now, tz);
@@ -132,7 +132,7 @@ impl Scheduler {
         next
     }
 
-    /// Ricalcola subito (orari cambiati, finestra di nuovo in primo piano, risveglio).
+    /// Recomputes at once (schedules changed, window in front again, wake-up).
     pub fn wake(&self) {
         *self.wake.lock().unwrap_or_else(|e| e.into_inner()) = true;
         self.cv.notify_all();
@@ -143,7 +143,7 @@ impl Scheduler {
         self.wake();
     }
 
-    /// Il thread del timer: dorme fino alla prossima scadenza (al più 15 minuti) o a un `wake`.
+    /// The timer thread: sleeps until the next due time (at most 15 minutes) or a `wake`.
     pub fn spawn(self: &Arc<Self>) {
         let me = Arc::clone(self);
         let _ = std::thread::Builder::new()
@@ -164,7 +164,7 @@ impl Scheduler {
     }
 }
 
-/* ---------- Il servizio ---------- */
+/* ---------- The service ---------- */
 
 pub struct BotsService {
     pub store: Arc<BotStore>,
@@ -173,7 +173,7 @@ pub struct BotsService {
     pub scheduler: Arc<Scheduler>,
     pub chats: Arc<ChatStore>,
     pub hub: Arc<Hub>,
-    /// Le azioni vere (registrate dall'app): servono anche fuori dai turni (proposte approvate).
+    /// The real actions (registered by the app): needed outside turns too (approved proposals).
     host: Mutex<Option<Arc<dyn mcp::BotHost>>>,
 }
 
@@ -261,9 +261,9 @@ impl BotsService {
         self.view(id)
     }
 
-    /// Un orario nuovo nel cron, riacceso, o un bot che torna dalla pausa: si riparte «da adesso».
-    /// Il recupero «una volta» vale per l'app chiusa o il Mac addormentato, non per le pause volute
-    /// o le modifiche (sennò salvare un cron nuovo farebbe partire subito un giro «perso»).
+    /// A new schedule in the cron, turned back on, or a bot back from pause: start again «from now».
+    /// The «once» catch-up holds for the app closed or the Mac asleep, not for deliberate pauses or
+    /// edits (otherwise saving a new cron would immediately start a «missed» run).
     fn restart_schedules(&self, before: Option<&BotConfig>, after: &BotConfig, all: bool) {
         let fresh: Vec<String> = after
             .triggers
@@ -291,7 +291,7 @@ impl BotsService {
         });
     }
 
-    /// «Pausa bot» per tutti; alla ripresa gli orari ripartono da adesso.
+    /// «Pause bots» for all; on resume the schedules start again from now.
     pub fn set_paused_all(&self, paused: bool) -> CortexResult<()> {
         let was = self.store.global().paused;
         self.store.set_paused_all(paused)?;
@@ -304,7 +304,7 @@ impl BotsService {
         Ok(())
     }
 
-    /// Ferma il giro del bot, anche se sta rispondendo in chat.
+    /// Stops the bot's run, even if it is answering in a chat.
     pub fn stop_bot(&self, id: &str) {
         if let Some(chat) = self.runner.active_chat(id) {
             self.chats.stop(&chat);
@@ -359,7 +359,7 @@ impl BotsService {
         Ok(target.to_string_lossy().into_owned())
     }
 
-    /// Casella «bot abilitato su questo progetto» (dalla barra 2 del progetto o del bot).
+    /// «Bot enabled on this project» checkbox (from the sidebar 2 of the project or of the bot).
     pub fn set_enabled(
         &self,
         bot_id: &str,
@@ -390,7 +390,7 @@ impl BotsService {
         })
     }
 
-    /// «Assegna a…»: un compito dall'utente.
+    /// «Assign to…»: a task from the user.
     pub fn assign(
         &self,
         bot_id: &str,
@@ -406,7 +406,7 @@ impl BotsService {
         self.tasks.get(&t.id)
     }
 
-    /// Un server `cortex_*` fuori da un turno, per eseguire una proposta approvata.
+    /// A `cortex_*` server outside a turn, to carry out an approved proposal.
     fn approval_server(&self, bot_id: &str) -> CortexResult<mcp::McpServer> {
         let host = self.runner_host()?;
         Ok(mcp::McpServer {
@@ -429,8 +429,8 @@ impl BotsService {
             .ok_or_else(|| CortexError::NotAvailable("The bots are not ready.".into()))
     }
 
-    /// Prima di risolvere un'Attenzione dei bot: Approva/Rifiuta hanno un effetto. `Ok(true)` se
-    /// l'Attenzione era dei bot (e l'effetto è avvenuto).
+    /// Before resolving a bots' Attention: Approve/Reject have an effect. `Ok(true)` if the Attention
+    /// belonged to the bots (and the effect happened).
     pub fn on_attention(&self, a: &Attention, action: AttentionAction) -> CortexResult<bool> {
         let approve = match action {
             AttentionAction::Approve => true,

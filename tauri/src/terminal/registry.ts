@@ -1,6 +1,6 @@
-// Istanze xterm vive per tutta la sessione dell'app, una per terminale: cambiare vista (Chat ·
-// Terminale, altro progetto) sposta l'elemento, non chiude nulla e non perde lo scrollback. Il
-// processo vive in Rust; chiudere la vista non lo termina mai.
+// xterm instances live for the whole app session, one per terminal: switching view (Chat · Terminal,
+// another project) moves the element, closes nothing and does not lose the scrollback. The process
+// lives in Rust; closing the view never ends it.
 
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
@@ -20,19 +20,19 @@ export type TermEntry = {
   fit: FitAddon
   search: SearchAddon
   renderer: RendererState
-  /** T10b: i segni sulle righe tue (shell e Claude), ⌘↑/⌘↓, «solo i miei». */
+  /** T10b: the marks on your lines (shell and Claude), ⌘↑/⌘↓, «only mine». */
   marks: Marks
-  /** T10b: i colori in uso (dal tema o classici). */
+  /** T10b: the colors in use (from the theme or classic). */
   look: TerminalLook
-  /** T10b: applica tema e colori del riquadro (a ogni cambio di tema, variante o impostazione). */
+  /** T10b: applies the pane's theme and colors (at every theme, variant or setting change). */
   applyTheme(themeFrom: Element, colors: TerminalColors): void
-  /** Elemento su cui xterm è stato aperto (si sposta fra i contenitori). */
+  /** Element xterm was opened on (it moves between containers). */
   host: HTMLDivElement
-  /** Id del terminale in Rust a cui va l'input (`null` finché non è aperto). */
+  /** Id of the Rust terminal the input goes to (`null` until it is open). */
   target: string | null
-  /** Byte arrivati: il canale del processo corrente scrive qui (anche prima del montaggio). */
+  /** Bytes arrived: the current process channel writes here (even before mounting). */
   write(bytes: Uint8Array): void
-  /** Mette il terminale nel contenitore (lo apre la prima volta, poi lo sposta) e lo adatta. */
+  /** Puts the terminal in the container (opens it the first time, then moves it) and fits it. */
   mount(container: HTMLElement): void
   dispose(): void
 }
@@ -56,8 +56,8 @@ export function dropEntry(id: string) {
 
 const LOOKS: Look[] = ['cortex', 'teamsystem', 'sacredspace']
 
-/** Il tema del contenitore (gli attributi `data-look`/`data-mode`/`data-theme` più vicini). Un tema
- *  personalizzato porta i suoi token dall'avvio. */
+/** The container's theme (the nearest `data-look`/`data-mode`/`data-theme` attributes). A custom
+ *  theme brings its tokens from startup. */
 export function themeRefOf(el: Element): ThemeRef {
   const host = el.closest('[data-look]') ?? document.documentElement
   const look = (LOOKS as string[]).includes(host.getAttribute('data-look') ?? '') ? (host.getAttribute('data-look') as Look) : 'cortex'
@@ -67,8 +67,8 @@ export function themeRefOf(el: Element): ThemeRef {
   return { look, mode, tokens }
 }
 
-/** T10b: i colori del terminale dal tema del riquadro: sfondo pieno (niente trasparenza), testo,
- *  cursore, selezione, scrollbar e i 16 colori ANSI («Dal tema»), o quelli di xterm («Classici»). */
+/** T10b: the terminal's colors from the pane's theme: solid background (no transparency), text,
+ *  cursor, selection, scrollbar and the 16 ANSI colors («From the theme»), or xterm's («Classic»). */
 export function xtermTheme(el: Element, colors: TerminalColors = 'theme') {
   return xtermThemeOf(terminalLook(themeRefOf(el), colors))
 }
@@ -77,7 +77,7 @@ export function monoFont(el: Element) {
   return getComputedStyle(el).getPropertyValue('--mono-font').trim() || 'ui-monospace, "SF Mono", Menlo, monospace'
 }
 
-/** Le istanze di un progetto (per togliere quelle dei terminali chiusi). */
+/** A project's instances (to remove those of closed terminals). */
 export const entriesOf = (projectId: string) => [...entries.entries()].filter(([, e]) => e.projectId === projectId).map(([id]) => id)
 
 export function createEntry(projectId: string, settings: TerminalSettings, preference: TerminalRenderer, themeFrom: Element, hooks: EntryHooks): TermEntry {
@@ -94,7 +94,7 @@ export function createEntry(projectId: string, settings: TerminalSettings, prefe
     allowProposedApi: true,
     theme: xtermThemeOf(look),
     minimumContrastRatio: look.minimumContrastRatio,
-    // Le tacche dei segni accanto alla scrollbar.
+    // The mark ticks next to the scrollbar.
     overviewRuler: { width: 8 },
   })
   const fit = new FitAddon()
@@ -126,7 +126,7 @@ export function createEntry(projectId: string, settings: TerminalSettings, prefe
   }
   term.attachCustomKeyEventHandler((e) => {
     const selection = term.hasSelection()
-    // keypress/keyup della stessa combinazione: xterm non deve vederli (⇧Invio manderebbe CR).
+    // keypress/keyup of the same combination: xterm must not see them (⇧Enter would send CR).
     if (e.type !== 'keydown') return !swallowed(e, selection)
     const action = keyAction(e, selection)
     if (!action) return true
@@ -157,7 +157,7 @@ export function createEntry(projectId: string, settings: TerminalSettings, prefe
   entry.mount = (container) => {
     if (host.parentElement !== container) container.appendChild(host)
     if (!opened) {
-      // xterm misura il carattere all'apertura: l'elemento deve essere già nel documento.
+      // xterm measures the font when opening: the element must already be in the document.
       opened = true
       term.open(host)
       const r = attachRenderer(term, preference, () => new WebglAddon(), (state) => {
@@ -170,7 +170,7 @@ export function createEntry(projectId: string, settings: TerminalSettings, prefe
     try {
       fit.fit()
     } catch {
-      /* contenitore ancora senza dimensioni */
+      /* container without a size yet */
     }
   }
   entry.dispose = () => {

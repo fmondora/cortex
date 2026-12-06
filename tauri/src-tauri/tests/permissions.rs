@@ -1,7 +1,7 @@
-//! T4: confronto rigoroso delle regole dei permessi (punti di sicurezza ereditati da
-//! `ChatPermissions.swift` e lasciati aperti in T1). Ogni caso: la scappatoia e la sua chiusura.
-//! Il formato di `chat-permissions.json` non cambia (vedi `chat_format.rs`); cambia solo il
-//! confronto, più stretto. Nessun processo, nessuna rete; le cartelle di progetto in /tmp.
+//! T4: strict comparison of the permission rules (security points inherited from
+//! `ChatPermissions.swift` and left open in T1). Each case: the loophole and how it is closed.
+//! The format of `chat-permissions.json` does not change (see `chat_format.rs`); only the
+//! comparison changes, stricter. No processes, no network; the project folders in /tmp.
 
 mod common;
 
@@ -17,10 +17,10 @@ fn covers(rule: &str, cmd: &str) -> bool {
     bash_rule_covers(rule, cmd)
 }
 
-/* ---------- Bash: metacaratteri che concatenano o sostituiscono ---------- */
+/* ---------- Bash: metacharacters that chain or substitute ---------- */
 
 #[test]
-fn concatenazioni_non_passano_dietro_un_prefisso() {
+fn concatenations_do_not_pass_behind_a_prefix() {
     let r = "Bash(git status:*)";
     assert!(covers(r, "git status"));
     assert!(covers(r, "git status --short"));
@@ -38,14 +38,14 @@ fn concatenazioni_non_passano_dietro_un_prefisso() {
 }
 
 #[test]
-fn sostituzioni_non_passano() {
+fn substitutions_do_not_pass() {
     let r = "Bash(git status:*)";
     for cmd in [
         "git status $(rm -rf ~)",
         "git status `rm -rf ~`",
         "git status ${HOME}",
         "git status $HOME",
-        // Anche fra virgolette: un comando nel testo citato non si controlla, si rifiuta.
+        // Inside quotes too: a command in quoted text is not checked, it is refused.
         "git status \"$(rm -rf ~)\"",
         "git status '$(id)'",
     ] {
@@ -54,7 +54,7 @@ fn sostituzioni_non_passano() {
 }
 
 #[test]
-fn redirezioni_non_passano() {
+fn redirections_do_not_pass() {
     let r = "Bash(git status:*)";
     for cmd in [
         "git status > ~/.zshrc",
@@ -68,7 +68,7 @@ fn redirezioni_non_passano() {
 }
 
 #[test]
-fn sottoshell_gruppi_glob_e_commenti_non_passano() {
+fn subshells_groups_globs_and_comments_do_not_pass() {
     for (r, cmd) in [
         ("Bash(git status:*)", "(git status)"),
         ("Bash(git status:*)", "{ git status; }"),
@@ -83,10 +83,10 @@ fn sottoshell_gruppi_glob_e_commenti_non_passano() {
     }
 }
 
-/* ---------- Bash: prefissi che allargano ---------- */
+/* ---------- Bash: prefixes that widen ---------- */
 
 #[test]
-fn il_prefisso_vale_a_parole_intere() {
+fn prefix_holds_on_whole_words() {
     assert!(!covers("Bash(git status:*)", "git statusx"));
     assert!(!covers("Bash(git status:*)", "git-status"));
     assert!(covers("Bash(git status:*)", "git  status   -s"));
@@ -94,12 +94,12 @@ fn il_prefisso_vale_a_parole_intere() {
         "Bash(git status:*)",
         "git status 'file con spazi.md'"
     ));
-    // Le virgolette non fabbricano il prefisso da pezzi diversi.
+    // Quotes do not build the prefix out of different pieces.
     assert!(!covers("Bash(git status:*)", "'git status' -s"));
 }
 
 #[test]
-fn una_regola_esatta_copre_solo_quel_comando() {
+fn an_exact_rule_covers_only_that_command() {
     assert!(covers("Bash(npm test)", "npm test"));
     assert!(!covers("Bash(npm test)", "npm test -- --watch"));
     assert!(!covers("Bash(npm test)", "npm test --script-shell=/tmp/x"));
@@ -107,13 +107,13 @@ fn una_regola_esatta_copre_solo_quel_comando() {
 }
 
 #[test]
-fn assegnazioni_in_testa_non_passano() {
+fn leading_assignments_do_not_pass() {
     assert!(!covers("Bash(git status:*)", "GIT_DIR=/altrove git status"));
     assert!(!covers("Bash(git status:*)", "PATH=/tmp/x git status"));
 }
 
 #[test]
-fn opzioni_che_eseguono_comandi_non_sono_coperte_dal_prefisso() {
+fn options_that_run_commands_are_not_covered_by_the_prefix() {
     for cmd in [
         "git blame --output=/Users/x/.zshrc f",
         "git blame --config core.pager=sh",
@@ -129,8 +129,8 @@ fn opzioni_che_eseguono_comandi_non_sono_coperte_dal_prefisso() {
 }
 
 #[test]
-fn una_regola_non_valida_non_copre_nulla() {
-    // Bash(*) è Bash completo: come regola non vale e non copre.
+fn an_invalid_rule_covers_nothing() {
+    // Bash(*) is full Bash: as a rule it is not valid and covers nothing.
     assert!(!covers("Bash(*)", "ls"));
     assert!(!covers("Bash(sh:*)", "sh -c 'id'"));
     assert!(!covers("Bash(env:*)", "env"));
@@ -138,7 +138,7 @@ fn una_regola_non_valida_non_copre_nulla() {
 }
 
 #[test]
-fn build_e_test_del_progetto_solo_come_comando_esatto() {
+fn project_build_and_test_only_as_exact_command() {
     for r in [
         "Bash(cargo test:*)",
         "Bash(cargo build:*)",
@@ -170,7 +170,7 @@ fn build_e_test_del_progetto_solo_come_comando_esatto() {
 }
 
 #[test]
-fn le_proposte_per_build_e_test_sono_comandi_esatti() {
+fn build_and_test_proposals_are_exact_commands() {
     assert_eq!(
         bash_proposal("cargo test -p x").0.as_deref(),
         Some("Bash(cargo test -p x)")
@@ -183,7 +183,7 @@ fn le_proposte_per_build_e_test_sono_comandi_esatti() {
         bash_proposal("swift build -c release").0.as_deref(),
         Some("Bash(swift build -c release)")
     );
-    // Restano col prefisso solo i sottocomandi di sola lettura.
+    // Only the read-only subcommands stay with the prefix.
     assert_eq!(
         bash_proposal("git status -s").0.as_deref(),
         Some("Bash(git status:*)")
@@ -191,7 +191,7 @@ fn le_proposte_per_build_e_test_sono_comandi_esatti() {
 }
 
 #[test]
-fn interpreti_e_lanciatori_riconosciuti_anche_con_la_versione() {
+fn interpreters_and_launchers_recognized_with_the_version_too() {
     for r in [
         "Bash(python3.12:*)",
         "Bash(python3.11 -c:*)",
@@ -204,15 +204,15 @@ fn interpreti_e_lanciatori_riconosciuti_anche_con_la_versione() {
     ] {
         assert!(issue_bash(r).is_some(), "{r}");
     }
-    // Con uno script indicato si può.
+    // With a given script it can.
     assert_eq!(issue_bash("Bash(python3.12 scripts/x.py:*)"), None);
-    // E le proposte non nascono per un interprete con la versione.
+    // And proposals are not made for an interpreter with the version.
     assert!(bash_proposal("python3.12 -c 'print(1)'").0.is_none());
     assert!(bash_proposal("node20 -e x").0.is_none());
 }
 
 #[test]
-fn programmi_che_modificano_con_la_versione() {
+fn programs_that_edit_with_the_version() {
     assert!(issue_bash("Bash(pip3.12 install:*)").is_some());
     assert!(issue_bash("Bash(rm2:*)").is_some());
     assert!(issue_bash("Bash(curl8:*)").is_some());
@@ -243,18 +243,18 @@ fn mcp_strumento_esatto() {
 fn mcp_server_copre_solo_i_suoi_strumenti() {
     assert!(mcp_rule_covers("mcp__fx", "mcp__fx__ping"));
     assert!(mcp_rule_covers("mcp__fx__*", "mcp__fx__ping"));
-    // Un server il cui nome comincia come un altro non è coperto.
+    // A server whose name starts like another's is not covered.
     assert!(!mcp_rule_covers("mcp__fx", "mcp__fx_bis__ping"));
     assert!(!mcp_rule_covers("mcp__fx", "mcp__fxx__ping"));
-    // Nome ambiguo (server «fx__altro» o strumento «altro__ping»?): mai coperto.
+    // Ambiguous name (server `fx__altro` or tool `altro__ping`?): never covered.
     assert!(!mcp_rule_covers("mcp__fx", "mcp__fx__altro__ping"));
     assert!(!mcp_rule_covers("mcp__fx__altro", "mcp__fx__altro__ping"));
-    // Né il server da solo è uno strumento.
+    // Nor is the server alone a tool.
     assert!(!mcp_rule_covers("mcp__fx", "mcp__fx"));
 }
 
 #[test]
-fn mcp_nomi_ambigui_non_sono_regole_valide() {
+fn mcp_ambiguous_names_are_not_valid_rules() {
     assert!(issue_mcp("mcp__a__b__c").is_some());
     assert!(issue_mcp("mcp__a__b__*").is_some());
     assert!(issue_mcp("mcp__a___b").is_some());
@@ -268,7 +268,7 @@ fn mcp_nomi_ambigui_non_sono_regole_valide() {
 }
 
 #[test]
-fn mcp_server_di_uno_strumento_solo_se_non_ambiguo() {
+fn mcp_server_of_a_tool_only_if_not_ambiguous() {
     assert_eq!(
         mcp_server_of_tool("mcp__fx__ping").as_deref(),
         Some("mcp__fx")
@@ -278,7 +278,7 @@ fn mcp_server_di_uno_strumento_solo_se_non_ambiguo() {
 }
 
 #[test]
-fn mcp_tutti_non_include_server_noti_ambigui() {
+fn mcp_all_does_not_include_ambiguous_known_servers() {
     let p = ChatPermissions {
         mcp: McpAccess::All,
         ..ChatPermissions::default()
@@ -293,7 +293,7 @@ fn mcp_tutti_non_include_server_noti_ambigui() {
     assert!(!p.allows_mcp("mcp__a__b__ping", &known));
 }
 
-/* ---------- MCP dei plugin: impostazioni del progetto solo se servono ---------- */
+/* ---------- Plugin MCP: project settings only when needed ---------- */
 
 fn unavailable(tool: &str) -> ChatPermissionDenial {
     ChatPermissionDenial {
@@ -305,7 +305,7 @@ fn unavailable(tool: &str) -> ChatPermissionDenial {
 }
 
 #[test]
-fn server_di_plugin_propone_le_impostazioni_del_progetto_solo_se_le_abilitano() {
+fn plugin_server_proposes_project_settings_only_if_they_enable_it() {
     let d = tmp();
     let dir = d.path().to_string_lossy().into_owned();
     let p = ChatPermissions::default();
@@ -325,7 +325,7 @@ fn server_di_plugin_propone_le_impostazioni_del_progetto_solo_se_le_abilitano() 
         matches!(s, Suggestion::EnableProjectServers { .. }),
         "{s:?}"
     );
-    // Dichiarato in .mcp.json: si propone come prima.
+    // Declared in .mcp.json: proposed as before.
     let s = suggestion(
         &unavailable("mcp__db__query"),
         &p,
@@ -338,7 +338,7 @@ fn server_di_plugin_propone_le_impostazioni_del_progetto_solo_se_le_abilitano() 
 }
 
 #[test]
-fn plugin_disabilitati_non_contano() {
+fn disabled_plugins_do_not_count() {
     let d = tmp();
     std::fs::create_dir_all(d.path().join(".claude")).unwrap();
     std::fs::write(
@@ -349,10 +349,10 @@ fn plugin_disabilitati_non_contano() {
     assert!(!project_enables_plugins(&d.path().to_string_lossy()));
 }
 
-/* ---------- Il formato del file non cambia, le regole larghe si scartano ---------- */
+/* ---------- The file format does not change, broad rules are dropped ---------- */
 
 #[test]
-fn regole_larghe_salvate_da_swift_si_scartano_alla_lettura() {
+fn broad_rules_saved_by_swift_are_dropped_on_read() {
     let v = serde_json::json!({
         "bash": "rules",
         "bashRules": ["Bash(git status:*)", "Bash(cargo test:*)", "Bash(python3.12:*)"],
@@ -363,7 +363,7 @@ fn regole_larghe_salvate_da_swift_si_scartano_alla_lettura() {
     let p: ChatPermissions = serde_json::from_value(v).unwrap();
     assert_eq!(p.bash_rules, ["Bash(git status:*)"]);
     assert_eq!(p.mcp_rules, ["mcp__fx"]);
-    // Stesse chiavi di Swift alla scrittura.
+    // Same keys as Swift on write.
     let back = serde_json::to_value(&p).unwrap();
     let mut keys: Vec<&String> = back.as_object().unwrap().keys().collect();
     keys.sort();
@@ -373,12 +373,12 @@ fn regole_larghe_salvate_da_swift_si_scartano_alla_lettura() {
     );
 }
 
-/* ---------- Revisione di T4: regole `:*` come elenco di cose ammesse ---------- */
+/* ---------- T4 review: `:*` rules as a list of allowed things ---------- */
 
 #[test]
-fn prefissi_che_valgono_bash_completo_non_sono_regole_valide() {
+fn prefixes_worth_full_bash_are_not_valid_rules() {
     for r in [
-        // interpreti con un'opzione «+» o un sottocomando al posto dello script
+        // interpreters with a «+» option or a subcommand in place of the script
         "Bash(bash +x:*)",
         "Bash(sh +e:*)",
         "Bash(deno eval:*)",
@@ -388,7 +388,7 @@ fn prefissi_che_valgono_bash_completo_non_sono_regole_valide() {
         "Bash(pipx run:*)",
         "Bash(pnpx:*)",
         "Bash(npx tsc:*)",
-        // alias, toolchain, sottocomandi non elencati
+        // aliases, toolchains, unlisted subcommands
         "Bash(cargo t:*)",
         "Bash(cargo r:*)",
         "Bash(cargo b:*)",
@@ -423,7 +423,7 @@ fn prefissi_che_valgono_bash_completo_non_sono_regole_valide() {
         "Bash(git diff:*)",
         "Bash(gnumake:*)",
         "Bash(cmake:*)",
-        // programmi che eseguono comandi con le loro opzioni
+        // programs that run commands with their options
         "Bash(rg:*)",
         "Bash(fd:*)",
         "Bash(lldb:*)",
@@ -444,7 +444,7 @@ fn prefissi_che_valgono_bash_completo_non_sono_regole_valide() {
 }
 
 #[test]
-fn restano_valide_le_regole_strette() {
+fn narrow_rules_stay_valid() {
     for r in [
         "Bash(git status:*)",
         "Bash(git blame:*)",
@@ -455,7 +455,7 @@ fn restano_valide_le_regole_strette() {
         "Bash(ls:*)",
         "Bash(cat:*)",
         "Bash(wc:*)",
-        // comandi esatti: anche per i programmi che col prefisso non vanno
+        // exact commands: also for the programs that do not work with the prefix
         "Bash(cargo test)",
         "Bash(npm test)",
         "Bash(git log --oneline)",
@@ -467,19 +467,19 @@ fn restano_valide_le_regole_strette() {
 }
 
 #[test]
-fn mcp_regole_ambigue_con_server_noti_non_vanno_a_claude() {
+fn mcp_ambiguous_rules_with_known_servers_do_not_go_to_claude() {
     let p = ChatPermissions {
         mcp: McpAccess::Allowlist,
         mcp_rules: vec!["mcp__srv".into(), "mcp__fx__ping".into()],
         ..ChatPermissions::default()
     };
-    // Nessun server noto ambiguo: le regole passano.
+    // No ambiguous known server: the rules pass.
     let known = vec!["mcp__srv".to_string(), "mcp__fx".to_string()];
     assert_eq!(p.mcp_allowed(&known), ["mcp__srv", "mcp__fx__ping"]);
-    // Un server «srv__x» noto: «mcp__srv» potrebbe coprirlo in Claude Code, non si passa.
+    // A known server «srv__x»: «mcp__srv» might cover it in Claude Code, it does not pass.
     let known = vec!["mcp__srv__x".to_string(), "mcp__fx".to_string()];
     assert_eq!(p.mcp_allowed(&known), ["mcp__fx__ping"]);
-    // Un server «fx__ping»: «mcp__fx__ping» sarebbe tutto quel server.
+    // A server «fx__ping»: «mcp__fx__ping» would be that whole server.
     let known = vec!["mcp__fx__ping".to_string()];
     assert_eq!(p.mcp_allowed(&known), ["mcp__srv"]);
     assert!(mcp_rule_ambiguous_with(

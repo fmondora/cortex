@@ -1,10 +1,10 @@
-// La geometria delle pipeline (T7): ordine dei passi lungo le consegne, colonne e righe della
-// lavagna calcolate dal grafo (nel file non c'è nessuna posizione), «dove siamo» e le modifiche
-// in memoria della proposta di «Leggi con l'AI» (togli un passo ricucendo le consegne, aggiungi in coda).
+// Pipeline geometry (T7): step order along the handoffs, board columns and rows computed from the
+// graph (the file holds no positions), «where we are» and the in-memory edits of the «Read with AI»
+// proposal (remove a step stitching the handoffs back, append at the end).
 
 import type { NodeRun, NodeState, Pipeline, PipelineActor, PipelineNode, StepNode } from '../ipc/types'
 
-/** Ordine lungo le consegne (le sfide non contano); a parità, l'ordine del file. */
+/** Order along the handoffs (challenges do not count); on ties, the file's order. */
 export function orderOf(p: Pipeline): PipelineNode[] {
   const ids = new Set(p.nodes.map((n) => n.id))
   const indeg = new Map(p.nodes.map((n) => [n.id, 0]))
@@ -27,7 +27,7 @@ export function orderOf(p: Pipeline): PipelineNode[] {
 
 export type Placed = { node: PipelineNode; col: number; row: number }
 
-/** Colonna = il cammino di consegne più lungo fino al nodo; riga = posto nella colonna, vicino a chi gli consegna. */
+/** Column = the longest handoff path to the node; row = place in the column, near whoever hands off to it. */
 export function layout(p: Pipeline): Placed[] {
   const order = orderOf(p)
   const col = new Map<string, number>()
@@ -66,13 +66,13 @@ export function nodeName(n: PipelineNode, bots: { id: string; name: string }[] =
 
 export const stateOf = (nodes: Record<string, NodeRun> | undefined, id: string): NodeState => nodes?.[id]?.state ?? 'pending'
 
-/** Quanto del giro è chiuso (0–1). */
+/** How much of the run is closed (0–1). */
 export function progressOf(p: Pipeline, nodes: Record<string, NodeRun>): number {
   if (p.nodes.length === 0) return 0
   return p.nodes.filter((n) => stateOf(nodes, n.id) === 'done').length / p.nodes.length
 }
 
-/** Toglie un nodo e ricuce le consegne: chi gli consegnava consegna a chi riceveva da lui. */
+/** Removes a node and stitches the handoffs: whoever handed off to it hands off to whoever received from it. */
 export function withoutNode(p: Pipeline, id: string): Pipeline {
   const ins = p.edges.filter((e) => e.kind === 'handoff' && e.to === id).map((e) => e.from)
   const outs = p.edges.filter((e) => e.kind === 'handoff' && e.from === id).map((e) => e.to)
@@ -82,7 +82,7 @@ export function withoutNode(p: Pipeline, id: string): Pipeline {
   return { ...p, nodes: p.nodes.filter((n) => n.id !== id), edges: kept }
 }
 
-/** Aggiunge in coda un passo dell'agente: riceve da chi oggi non consegna a nessuno. */
+/** Appends a step for the agent: it receives from whoever hands off to no one today. */
 export function withStep(p: Pipeline, agentId: string, role: string): Pipeline {
   const base = agentId.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'passo'
   let id = base

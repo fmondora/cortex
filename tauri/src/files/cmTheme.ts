@@ -1,5 +1,5 @@
-// Aspetto di CodeMirror dalle variabili dei temi (Chiaro/Scuro, TeamSystem, SacredSpace): nessun
-// colore scritto qui, l'editor cambia col tema del progetto come il resto del riquadro.
+// CodeMirror look from the theme variables (Light/Dark, TeamSystem, SacredSpace): no color written
+// here, the editor follows the project's theme like the rest of the pane.
 
 import { HighlightStyle } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
@@ -17,7 +17,7 @@ export const cortexTheme = EditorView.theme({
   '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--fg)' },
 })
 
-/** Il codice: monospazio, a tutta larghezza, numeri di riga. */
+/** Code: monospace, full width, line numbers. */
 export const codeTheme = EditorView.theme({
   '.cm-scroller': { fontFamily: 'var(--mono-font)', fontSize: '12.5px', lineHeight: '1.6' },
   '.cm-content': { maxWidth: 'none', margin: '0', padding: '14px 0 30vh' },
@@ -25,12 +25,12 @@ export const codeTheme = EditorView.theme({
   '.cm-gutters': { paddingLeft: '10px' },
 })
 
-/** Sorgente: il markdown com'è, monospazio. */
+/** Source: the markdown as it is, monospace. */
 export const sourceTheme = EditorView.theme({
   '.cm-scroller': { fontFamily: 'var(--mono-font)', fontSize: '13px' },
 })
 
-/** Colori della sintassi markdown (si vedono in Sorgente e in Live sulla riga del cursore). */
+/** Markdown syntax colors (visible in Source and in Live on the cursor's line). */
 export const markdownHighlight = HighlightStyle.define([
   { tag: t.heading, fontWeight: '650' },
   { tag: t.strong, fontWeight: '650' },

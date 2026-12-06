@@ -1,17 +1,17 @@
-//! Gli hook dei terminali Claude (T10a §1 «Testo dei turni nel terminale» e §2 «Pausa»).
+//! The hooks of Claude terminals (T10a §1 «Turn text in the terminal» and §2 «Pause»).
 //!
-//! Un terminale Claude con un session-id parte con `--settings <data>/hooks/<terminalID>.json`. Il file
-//! dichiara quattro hook (`UserPromptSubmit`, `Stop`, `Notification` con `idle_prompt` e con
-//! `permission_prompt`) che lanciano `cortex-hook`: uno script `sh` piccolo, senza rete, che accoda
-//! una riga JSON a `<data>/terminal-turns/<terminalID>.jsonl` ed **esce sempre con 0** (un hook di
-//! Cortex non blocca mai Claude). Il file dei turni è **di Cortex**: si legge alla chiusura del tratto
-//! (testo dei turni nella chat) e quando serve sapere se Claude lavora o aspetta (pausa). Il
-//! transcript di Claude Code (`~/.claude/projects/…`) non si legge mai.
+//! A Claude terminal with a session id starts with `--settings <data>/hooks/<terminalID>.json`. The file
+//! declares four hooks (`UserPromptSubmit`, `Stop`, `Notification` with `idle_prompt` and with
+//! `permission_prompt`) that launch `cortex-hook`: a small `sh` script, without network, that appends a
+//! JSON line to `<data>/terminal-turns/<terminalID>.jsonl` and **always exits with 0** (a Cortex hook
+//! never blocks Claude). The turns file is **Cortex's**: it is read when the stretch closes (turn text
+//! in the chat) and when it is needed to know whether Claude is working or waiting (pause). Claude
+//! Code's transcript (`~/.claude/projects/…`) is never read.
 //!
-//! `cortex-hook` vive nel binario (`SCRIPT`) e si scrive in `<data>/hooks/cortex-hook` alla prima
-//! occorrenza: così c'è sia nel bundle sia nelle build di debug senza bundle, ed è uno solo.
-//! Il file `--settings` è un oggetto JSON costruito qui ([`settings_json`]): gli hook di T10a e, da
-//! T10b, `theme` ([`ClaudeSettings`]); il file si scrive se almeno uno dei due c'è.
+//! `cortex-hook` lives in the binary (`SCRIPT`) and is written to `<data>/hooks/cortex-hook` the first
+//! time it is needed: so it is there both in the bundle and in debug builds without a bundle, and
+//! there is only one. The `--settings` file is a JSON object built here ([`settings_json`]): the T10a
+//! hooks and, since T10b, `theme` ([`ClaudeSettings`]); the file is written if at least one of them is there.
 
 use crate::chat::model::{iso_secs, Date, Message, MessageStatus, Role};
 use serde_json::{json, Value};
@@ -20,13 +20,13 @@ use std::path::{Path, PathBuf};
 pub const HOOKS_DIR: &str = "hooks";
 pub const TURNS_DIR: &str = "terminal-turns";
 pub const SCRIPT_NAME: &str = "cortex-hook";
-/// Il valore di `via` nei messaggi arrivati da un terminale.
+/// The value of `via` in messages coming from a terminal.
 pub const VIA_TERMINAL: &str = "terminal";
 
-/// `cortex-hook <tipo> <file dei turni>`: stdin = il JSON dell'hook (una riga, a capo tolti).
+/// `cortex-hook <kind> <turns file>`: stdin = the hook's JSON (one line, newlines removed).
 pub const SCRIPT: &str = r#"#!/bin/sh
-# cortex-hook (Cortex T10a): accoda una riga JSON al file dei turni del terminale. Niente rete.
-# Esce sempre con 0: un hook di Cortex non blocca mai Claude Code.
+# cortex-hook (Cortex T10a): appends a JSON line to the terminal's turns file. No network.
+# Always exits 0: a Cortex hook never blocks Claude Code.
 kind="$1"; out="$2"
 [ -n "$kind" ] && [ -n "$out" ] || exit 0
 input=$(cat 2>/dev/null | tr '\n\r' '  ' | sed 's/^ *//')
@@ -36,7 +36,7 @@ printf '{"kind":"%s","at":"%s","input":%s}\n' "$kind" "$at" "$input" >> "$out" 2
 exit 0
 "#;
 
-/// Gli eventi che Cortex ascolta.
+/// The events Cortex listens to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookKind {
     UserPromptSubmit,
@@ -53,7 +53,7 @@ impl HookKind {
         HookKind::PermissionPrompt,
     ];
 
-    /// Il primo argomento di `cortex-hook` (e `kind` nella riga).
+    /// The first argument of `cortex-hook` (and `kind` in the line).
     pub fn arg(self) -> &'static str {
         match self {
             HookKind::UserPromptSubmit => "user-prompt-submit",
@@ -67,13 +67,13 @@ impl HookKind {
         Self::ALL.into_iter().find(|k| k.arg() == s)
     }
 
-    /// Dopo questo evento Claude aspetta te (il conto della pausa parte da qui).
+    /// After this event Claude waits for you (the pause count starts here).
     pub fn waits_for_user(self) -> bool {
         self != HookKind::UserPromptSubmit
     }
 }
 
-/// Una riga del file dei turni.
+/// A line of the turns file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookEvent {
     pub kind: HookKind,
@@ -100,7 +100,7 @@ pub fn script_path(data: &Path) -> PathBuf {
     hooks_dir(data).join(SCRIPT_NAME)
 }
 
-/// Scrive `cortex-hook` (eseguibile) se manca o è diverso.
+/// Writes `cortex-hook` (executable) if missing or different.
 pub fn ensure_script(data: &Path) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let path = script_path(data);
@@ -115,7 +115,7 @@ pub fn ensure_script(data: &Path) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Il comando di un hook: script e file quotati da shell (la cartella dati può avere spazi).
+/// A hook's command: script and file shell-quoted (the data folder may contain spaces).
 pub fn hook_command(script: &Path, kind: HookKind, turns: &Path) -> String {
     use crate::terminal::command::quote;
     format!(
@@ -134,7 +134,7 @@ fn entry(command: String, matcher: Option<&str>) -> Value {
     e
 }
 
-/// Il blocco `hooks` del file `--settings`.
+/// The `hooks` block of the `--settings` file.
 pub fn settings_value(script: &Path, turns: &Path) -> Value {
     let c = |k| hook_command(script, k, turns);
     json!({
@@ -149,10 +149,10 @@ pub fn settings_value(script: &Path, turns: &Path) -> Value {
     })
 }
 
-/// Che cosa mettere nel file `--settings` di un terminale Claude.
+/// What to put in a Claude terminal's `--settings` file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClaudeSettings {
-    /// Gli hook di T10a (terminale con un session-id e passo zero 1–2).
+    /// The T10a hooks (terminal with a session id and step zero 1–2).
     pub hooks: bool,
     /// T10b: `"theme"` (`light-ansi`, `dark-ansi` o `custom:cortex:<slug>`).
     pub theme: Option<String>,
@@ -164,7 +164,7 @@ impl ClaudeSettings {
     }
 }
 
-/// Il contenuto del file: gli hook (se ci sono) e, accanto, le chiavi di T10b.
+/// The file's content: the hooks (if any) and, next to them, the T10b keys.
 pub fn settings_json(hooks: Option<(&Path, &Path)>, theme: Option<&str>) -> Value {
     let mut v = match hooks {
         Some((script, turns)) => settings_value(script, turns),
@@ -176,7 +176,7 @@ pub fn settings_json(hooks: Option<(&Path, &Path)>, theme: Option<&str>) -> Valu
     v
 }
 
-/// Scrive il file `--settings` del terminale (solo gli hook, come T10a).
+/// Writes the terminal's `--settings` file (hooks only, as in T10a).
 pub fn write_settings(data: &Path, terminal_id: &str) -> std::io::Result<PathBuf> {
     write_claude_settings(
         data,
@@ -188,8 +188,8 @@ pub fn write_settings(data: &Path, terminal_id: &str) -> std::io::Result<PathBuf
     )
 }
 
-/// Scrive il file `--settings` del terminale (e, con gli hook, lo script e la cartella dei turni).
-/// Il file dei turni parte vuoto.
+/// Writes the terminal's `--settings` file (and, with the hooks, the script and the turns folder).
+/// The turns file starts empty.
 pub fn write_claude_settings(
     data: &Path,
     terminal_id: &str,
@@ -217,7 +217,7 @@ pub fn write_claude_settings(
     Ok(path)
 }
 
-/// Toglie il file `--settings` e quello dei turni di un terminale (a tratto chiuso).
+/// Removes a terminal's `--settings` file and turns file (once the stretch is closed).
 pub fn remove_files(data: &Path, terminal_id: &str) {
     let _ = std::fs::remove_file(settings_path(data, terminal_id));
     let _ = std::fs::remove_file(turns_path(data, terminal_id));
@@ -251,14 +251,14 @@ fn parse_line(line: &str) -> Option<HookEvent> {
     })
 }
 
-/// Le righe leggibili del file dei turni (le altre si saltano). File assente = nessun evento.
+/// The readable lines of the turns file (the others are skipped). Missing file = no events.
 pub fn read_events(path: &Path) -> Vec<HookEvent> {
     std::fs::read_to_string(path)
         .map(|t| t.lines().filter_map(parse_line).collect())
         .unwrap_or_default()
 }
 
-/// Gli eventi di quella sessione (quelli senza id valgono: l'hook è del terminale).
+/// The events of that session (those without an id count: the hook belongs to the terminal).
 pub fn of_session<'a>(
     events: &'a [HookEvent],
     session_id: &'a str,
@@ -270,8 +270,8 @@ pub fn of_session<'a>(
     })
 }
 
-/// I turni del tratto come messaggi della chat (`via: "terminal"`): il tuo testo e la risposta di
-/// Claude. Strumenti e permessi non ci sono.
+/// The stretch's turns as chat messages (`via: "terminal"`): your text and Claude's answer. Tools and
+/// permissions are not there.
 pub fn turn_messages(events: &[HookEvent], session_id: &str) -> Vec<Message> {
     of_session(events, session_id)
         .filter_map(|e| {
@@ -295,7 +295,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn righe_e_turni() {
+    fn lines_and_turns() {
         let lines = [
             r#"{"kind":"user-prompt-submit","at":"2026-12-06T10:00:00Z","input":{"session_id":"AB","prompt":"ciao"}}"#,
             "rotta",
@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_con_quattro_hook_e_comandi_quotati() {
+    fn settings_with_four_hooks_and_quoted_commands() {
         let v = settings_value(
             Path::new("/tmp/a b/hooks/cortex-hook"),
             Path::new("/tmp/a b/terminal-turns/X.jsonl"),
@@ -337,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn lo_script_esce_sempre_con_zero() {
+    fn script_always_exits_zero() {
         let dir = tempfile::Builder::new()
             .prefix("cortex-hook-")
             .tempdir_in("/tmp")
@@ -361,7 +361,7 @@ mod tests {
             ),
             Some(0)
         );
-        // File impossibile da scrivere: esce lo stesso con 0.
+        // File that cannot be written: it exits with 0 anyway.
         assert_eq!(run(&["stop", "/nonesiste/x/y.jsonl"], "{}"), Some(0));
         assert_eq!(run(&[], ""), Some(0));
         let ev = read_events(&out);

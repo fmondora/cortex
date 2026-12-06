@@ -1,6 +1,6 @@
-// «Nuova nota da template», per tema (dal prototipo, ripuliti dai contenuti finti). Nessuno dei
-// design system ha un template di nota in markdown: sono letture dei sistemi (carta intestata
-// SacredSpace, copertina da board deck TeamSystem), non file ufficiali.
+// «New note from template», per theme (from the prototype, cleaned of fake content). None of the design
+// systems has a markdown note template: these are readings of the systems (SacredSpace letterhead,
+// TeamSystem board deck cover), not official files.
 
 import type { Look } from './theme'
 
@@ -10,9 +10,9 @@ export type NoteTemplate = {
   id: NoteTemplateId
   name: string
   hint: string
-  /** Il tema a cui appartiene: si propone per primo quando quel tema è attivo. `cortex`: Chiaro e Scuro. */
+  /** The theme it belongs to: offered first when that theme is active. `cortex`: Light and Dark. */
   look: Look
-  /** Titolo da cui nasce il nome del file («Nota.md», «Nota 2.md»…). */
+  /** Title the file name comes from («Note.md», «Note 2.md»…). */
   title: string
   body(space: string, today: string): string
 }
@@ -48,10 +48,10 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
 
 export const templateById = (id?: string) => NOTE_TEMPLATES.find((t) => t.id === id)
 
-/** Prima i template del tema attivo, poi gli altri. */
+/** The active theme's templates first, then the others. */
 export function templatesFor(look: Look) {
   return { mine: NOTE_TEMPLATES.filter((t) => t.look === look), rest: NOTE_TEMPLATES.filter((t) => t.look !== look) }
 }
 
-/** Data di oggi come la scrive una persona: «5 dicembre 2026». */
+/** Today's date as a person writes it: «5 December 2026». */
 export const todayLabel = (d = new Date()) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })

@@ -1,15 +1,16 @@
-//! Temi: i tre incorporati (`system` = Chiaro/Scuro/come il sistema, `teamsystem`, `sacredspace`)
-//! più i personalizzati, JSON in `<data>/Themes/` nello schema di `DesignTokens.swift` (T3).
+//! Themes: the three built-in ones (`system` = Light/Dark/like the system, `teamsystem`,
+//! `sacredspace`) plus the custom ones, JSON in `<data>/Themes/` in the schema of
+//! `DesignTokens.swift` (T3).
 //!
-//! La validazione è quella di `DesignTokens.decode` Swift, con gli stessi messaggi e lo stesso
-//! ordine dei controlli: `id` e `name` obbligatori; `colors`, `typography`, `spacing`, `radii`
-//! facoltativi (le chiavi assenti prendono i valori del tema «Sistema macOS»); chiavi di colore
-//! sconosciute rifiutate; colori `#RRGGBB`, `#RRGGBBAA` o `system:<nome>`; opacità fra 0 e 1; id
-//! fatto di lettere, cifre, `-` e `_`; stili di testo, pesi e dimensioni (6–96) della tipografia.
-//! Le altre chiavi (in cima, nella tipografia, nei font) si ignorano, come `JSONDecoder`.
+//! The validation is that of Swift's `DesignTokens.decode`, with the same order of checks: `id` and
+//! `name` required; `colors`, `typography`, `spacing`, `radii` optional (absent keys take the
+//! values of the «macOS System» theme); unknown colour keys rejected; colours `#RRGGBB`,
+//! `#RRGGBBAA` or `system:<name>`; opacity between 0 and 1; id made of letters, digits, `-` and
+//! `_`; text styles, weights and sizes (6–96) of the typography. The other keys (at the top, in the
+//! typography, in the fonts) are ignored, like `JSONDecoder`.
 //!
-//! L'import (`import`) copia il file così com'è in `Themes/<id>.json`, come `ThemeStore`: gli id
-//! dei temi incorporati sono riservati, un personalizzato con lo stesso id si sostituisce.
+//! The import (`import`) copies the file as is to `Themes/<id>.json`, like `ThemeStore`: the ids of
+//! the built-in themes are reserved, a custom one with the same id is replaced.
 
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
@@ -29,12 +30,12 @@ pub struct ThemeMeta {
     pub name: String,
     /// Tema personalizzato da `<data>/Themes/`.
     pub custom: bool,
-    /// I token validati (solo i personalizzati: gli incorporati sono nel CSS).
+    /// The validated tokens (custom ones only: the built-in ones are in the CSS).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<DesignTokens>,
 }
 
-/// `list_themes`: i temi più gli errori dei file personalizzati che non si leggono.
+/// `list_themes`: the themes plus the errors of the custom files that cannot be read.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemesLoad {
@@ -48,12 +49,12 @@ pub const BUILT_IN: [(&str, &str); 3] = [
     ("sacredspace", "SacredSpace"),
 ];
 
-/* ---------- Token (normalizzati: tutte le chiavi presenti) ---------- */
+/* ---------- Tokens (normalized: all keys present) ---------- */
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColorToken {
-    /// `#rrggbb`, `#rrggbbaa` o `system:<nome>` (come `ColorValue.string` di Swift).
+    /// `#rrggbb`, `#rrggbbaa` or `system:<name>` (like Swift's `ColorValue.string`).
     pub light: String,
     #[serde(default)]
     pub dark: Option<String>,
@@ -105,18 +106,18 @@ pub struct Radii {
 pub struct DesignTokens {
     pub id: String,
     pub name: String,
-    /// Le 16 chiavi di `Colors.keys`, sempre tutte.
+    /// The 16 keys of `Colors.keys`, always all of them.
     pub colors: BTreeMap<String, ColorToken>,
     pub typography: Typography,
     pub spacing: Vec<f64>,
     pub radii: Radii,
-    /// T10b: i colori ANSI del terminale, se il tema li dichiara (chiave solo di Cortex Tauri:
-    /// Swift la ignora). Vincono sulla corrispondenza dai colori del tema; quelli assenti no.
+    /// T10b: the terminal's ANSI colours, if the theme declares them (Cortex Tauri-only key: Swift
+    /// ignores it). They win over the mapping from the theme's colours; the absent ones do not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<BTreeMap<String, ColorToken>>,
 }
 
-/// T10b: le 16 chiavi di `terminal` (i nomi di xterm).
+/// T10b: the 16 keys of `terminal` (xterm's names).
 pub const ANSI_KEYS: [&str; 16] = [
     "black",
     "red",
@@ -215,7 +216,7 @@ fn font(style: &str, weight: Option<&str>) -> FontToken {
     }
 }
 
-/// «Sistema macOS» (`DesignTokens.system`): il ripiego per ogni chiave assente.
+/// «macOS System» (`DesignTokens.system`): the fallback for every absent key.
 pub fn system_tokens() -> DesignTokens {
     let colors: BTreeMap<String, ColorToken> = [
         ("accent", sys("accent", None)),
@@ -266,7 +267,7 @@ pub fn system_tokens() -> DesignTokens {
     }
 }
 
-/* ---------- Errori (testi di `ThemeError` Swift) ---------- */
+/* ---------- Errors (texts of Swift's `ThemeError`) ---------- */
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThemeError {
@@ -321,7 +322,7 @@ fn invalid(path: &str, value: &str, expected: &str) -> ThemeError {
     }
 }
 
-/// `DecodingError.typeMismatch` come lo traduce `DesignTokens.decode`.
+/// `DecodingError.typeMismatch` as `DesignTokens.decode` translates it.
 fn mismatch(path: &str) -> ThemeError {
     invalid(path, "wrong type", "the type the schema expects")
 }
@@ -334,7 +335,7 @@ fn join(path: &str, key: &str) -> String {
     }
 }
 
-/// `String(Double)` di Swift: `2.0`, `1.5`, `0.12`.
+/// Swift's `String(Double)`: `2.0`, `1.5`, `0.12`.
 fn swift_double(x: f64) -> String {
     if x.is_finite() && x.fract() == 0.0 && x.abs() < 1e16 {
         format!("{x:.1}")
@@ -388,8 +389,8 @@ fn object<'a>(v: &'a Value, path: &str) -> R<&'a Map<String, Value>> {
     }
 }
 
-/// `ColorValue(string:)`: spazi ai lati tolti; `#` + 6 o 8 cifre esadecimali, o un colore di
-/// sistema ammesso. Restituisce la forma normalizzata (`ColorValue.string`).
+/// `ColorValue(string:)`: surrounding spaces removed; `#` + 6 or 8 hex digits, or an allowed system
+/// colour. Returns the normalized form (`ColorValue.string`).
 pub fn parse_color(raw: &str) -> Option<String> {
     let value = raw.trim_matches(|c: char| c == ' ' || c == '\t');
     if let Some(name) = value.strip_prefix("system:") {
@@ -402,7 +403,7 @@ pub fn parse_color(raw: &str) -> Option<String> {
         return None;
     }
     let hex = hex.to_ascii_lowercase();
-    // Un'opacità piena non si scrive (`#rrggbbff` → `#rrggbb`), come `ColorValue.string`.
+    // A full opacity is not written (`#rrggbbff` → `#rrggbb`), like `ColorValue.string`.
     Some(if hex.len() == 8 && hex.ends_with("ff") {
         format!("#{}", &hex[..6])
     } else {
@@ -489,7 +490,7 @@ fn resolved_weight(w: &str) -> bool {
     )
 }
 
-/// `DesignTokens.decode(data)`: i token validati, o l'errore come lo dà Swift.
+/// `DesignTokens.decode(data)`: the validated tokens, or the error as Swift gives it.
 pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
     let root: Value =
         serde_json::from_slice(bytes).map_err(|e| ThemeError::NotJson(e.to_string()))?;
@@ -628,8 +629,8 @@ pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
         }
     }
 
-    // T10b: `terminal`, i colori ANSI (stesse regole dei colori; chiavi sconosciute rifiutate),
-    // dopo i controlli di Swift: un file che Swift rifiuta dà lo stesso errore.
+    // T10b: `terminal`, the ANSI colours (same rules as the colours; unknown keys rejected), after
+    // Swift's checks: a file Swift rejects gives the same error.
     let terminal = match optional(obj, "terminal") {
         None => None,
         Some(v) => {
@@ -656,7 +657,7 @@ pub fn decode(bytes: &[u8]) -> R<DesignTokens> {
     })
 }
 
-/* ---------- Elenco e import ---------- */
+/* ---------- List and import ---------- */
 
 fn built_in() -> Vec<ThemeMeta> {
     BUILT_IN
@@ -674,8 +675,8 @@ pub fn is_built_in(id: &str) -> bool {
     BUILT_IN.iter().any(|(b, _)| *b == id)
 }
 
-/// Incorporati per primi, poi i personalizzati validi in ordine di nome file (come
-/// `ThemeStore.loadCustom`): id doppi o di un incorporato saltati, file non validi negli errori.
+/// Built-in ones first, then the valid custom ones in file-name order (like `ThemeStore.loadCustom`):
+/// duplicate ids or ids of a built-in one skipped, invalid files in the errors.
 pub fn load(data_dir: &Path) -> ThemesLoad {
     let mut themes = built_in();
     let mut errors = vec![];
@@ -725,8 +726,8 @@ pub fn list(data_dir: &Path) -> Vec<ThemeMeta> {
     load(data_dir).themes
 }
 
-/// «Importa tema…»: valida il JSON e lo copia in `Themes/<id>.json` (scrittura atomica). Un
-/// personalizzato con lo stesso id si sostituisce; gli id degli incorporati sono riservati.
+/// «Import theme…»: validates the JSON and copies it to `Themes/<id>.json` (atomic write). A custom
+/// one with the same id is replaced; the ids of the built-in ones are reserved.
 pub fn import(gate: &WriteGate, source: &Path) -> CortexResult<ThemeMeta> {
     let bytes = std::fs::read(source).map_err(|e| ThemeError::NotJson(e.to_string()))?;
     let tokens = decode(&bytes)?;

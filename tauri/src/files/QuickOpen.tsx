@@ -1,6 +1,6 @@
-// ⌘P: apri veloce un file del progetto selezionato. La ricerca fuzzy la fa Rust (`quick_open`, fuori
-// dal thread della UI); a domanda vuota prima i recenti, poi i file dell'albero. Invio apre nel
-// riquadro File, ⌘Invio accanto alla chat.
+// ⌘P: quick open a file of the selected project. Rust does the fuzzy search (`quick_open`, off the UI
+// thread); with an empty query recents first, then the tree's files. Enter opens in the Files pane,
+// ⌘Enter next to the chat.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Clock, Search } from 'lucide-react'
@@ -17,7 +17,7 @@ const NO_RECENTS: string[] = []
 
 const asHit = (n: TreeNode): Hit => ({ path: n.path, name: n.name, kind: n.kind ?? 'file', ...(n.title ? { title: n.title } : {}), score: 0, indices: [] })
 
-/** Ricerca dei file di un progetto: Rust a domanda piena, recenti + albero a domanda vuota. */
+/** File search in a project: Rust for a full query, recents + tree for an empty one. */
 export function useFileSearch(projectId: string, query: string, limit = LIMIT) {
   const api = useFiles((s) => s.api)
   const tree = useFiles((s) => s.trees[projectId])
@@ -57,7 +57,7 @@ export function useFileSearch(projectId: string, query: string, limit = LIMIT) {
   return { results: q ? (hits ?? []) : fallback, recents: new Set(recents), pending: !!q && hits === null }
 }
 
-/** Evidenzia i caratteri combacianti (indici sul percorso intero, in caratteri). */
+/** Highlights the matching characters (indexes on the whole path, in characters). */
 export function Hl({ text, idx, from }: { text: string; idx: Set<number>; from: number }) {
   return (
     <>
@@ -100,7 +100,7 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
 
   useEffect(
     () => () => {
-      // Chiusa senza aprire niente: il fuoco torna dov'era.
+      // Closed without opening anything: focus goes back where it was.
       if (!navigated.current && back.current instanceof HTMLElement && back.current.isConnected) back.current.focus()
     },
     [],
@@ -182,7 +182,7 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
   )
 }
 
-/** ⌘P (o il pulsante «Apri veloce»): solo con un progetto selezionato. */
+/** ⌘P (or the «Quick open» button): only with a project selected. */
 export function QuickOpen() {
   const project = useSelectedProject()
   const selection = useApp((s) => s.selection)

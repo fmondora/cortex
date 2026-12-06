@@ -1,8 +1,8 @@
-//! Un turno di Claude Code (porta di `ClaudeChatRunner`/`ChatInvocation`/`AgentProcess`):
-//! argomenti, eseguibile, processo nel suo gruppo con stdout e stderr sulla stessa pipe (come
-//! Swift), lettura a righe, attesa dell'uscita senza raccogliere il processo finché non si sa che
-//! è uscito (così uno Stop non segnala mai un pid riusato), Stop = SIGTERM al gruppo e SIGKILL dopo
-//! il timeout. Nessuna shell: gli argomenti passano separati, il prompt è l'argomento dopo `-p`.
+//! A Claude Code turn (port of `ClaudeChatRunner`/`ChatInvocation`/`AgentProcess`): arguments,
+//! executable, process in its own group with stdout and stderr on the same pipe (like Swift), reading
+//! by lines, waiting for the exit without reaping the process until it is known to have exited (so a
+//! Stop never signals a reused pid), Stop = SIGTERM to the group and SIGKILL after the timeout. No
+//! shell: the arguments are passed separately, the prompt is the argument after `-p`.
 
 use super::model::ChatMode;
 use super::permissions::{dangerous_arguments, BashAccess, ChatPermissions};
@@ -19,7 +19,7 @@ pub const ENV_CLAUDE_BIN: &str = "CORTEX_CLAUDE_BIN";
 pub const USER_SETTING_SOURCES: &str = "user";
 pub const PROJECT_SETTING_SOURCES: &str = "user,project,local";
 
-/// Il prompt dopo `-p`: se comincia con «-» gli si antepone uno spazio.
+/// The prompt after `-p`: if it starts with «-» a space is prepended.
 pub fn safe_prompt(prompt: &str) -> String {
     if prompt.starts_with('-') {
         format!(" {prompt}")
@@ -28,7 +28,7 @@ pub fn safe_prompt(prompt: &str) -> String {
     }
 }
 
-/// `--tools`/`--allowedTools`/`--disallowedTools`: la modalità decide Edit/Write, i permessi Bash e MCP.
+/// `--tools`/`--allowedTools`/`--disallowedTools`: the mode decides Edit/Write, the Bash and MCP permissions.
 pub fn tool_arguments(mode: ChatMode, p: &ChatPermissions, known_mcp: &[String]) -> Vec<String> {
     let mut tools: Vec<String> = mode.tools().into_iter().map(String::from).collect();
     let mut allowed = tools.clone();
@@ -61,7 +61,7 @@ pub fn tool_arguments(mode: ChatMode, p: &ChatPermissions, known_mcp: &[String])
     ]
 }
 
-/// Argomenti di un turno. `Err` con i problemi (regole non valide, modello non valido).
+/// A turn's arguments. `Err` with the problems (invalid rules, invalid model).
 pub fn arguments(
     prompt: &str,
     session_id: &str,
@@ -119,8 +119,8 @@ pub fn arguments(
 
 static LOGIN_SHELL_CLAUDE: OnceLock<Option<PathBuf>> = OnceLock::new();
 
-/// `claude` nel PATH della shell di login, una volta sola, con timeout (come `AgentDetector`:
-/// si chiede solo `command -v`, nessun ambiente stampato, `claude` non viene eseguito).
+/// `claude` in the login shell PATH, only once, with a timeout (like `AgentDetector`: only
+/// `command -v` is asked, no environment printed, `claude` is not run).
 fn claude_from_login_shell() -> Option<PathBuf> {
     LOGIN_SHELL_CLAUDE
         .get_or_init(|| {
@@ -151,7 +151,7 @@ fn claude_from_login_shell() -> Option<PathBuf> {
                 }
                 Ok(_) => None,
                 Err(_) => {
-                    // SAFETY: segnale al gruppo della shell che abbiamo lanciato noi.
+                    // SAFETY: signal to the group of the shell we launched.
                     unsafe {
                         libc::kill(-pid, libc::SIGKILL);
                     }
@@ -162,8 +162,8 @@ fn claude_from_login_shell() -> Option<PathBuf> {
         .clone()
 }
 
-/// L'eseguibile: quello configurato, poi `CORTEX_CLAUDE_BIN`, poi la shell di login.
-/// `Err(percorso cercato)` se non c'è.
+/// The executable: the configured one, then `CORTEX_CLAUDE_BIN`, then the login shell.
+/// `Err(path searched)` if it is not there.
 pub fn resolve_claude(configured: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(p) = configured {
         return Ok(p.to_path_buf());
@@ -176,7 +176,7 @@ pub fn resolve_claude(configured: Option<&Path>) -> Result<PathBuf, String> {
 
 /* ---------- Processo ---------- */
 
-/// Messaggi dal processo al ciclo del turno (più `ContinueWaiting` dalla UI).
+/// Messages from the process to the turn loop (plus `ContinueWaiting` from the UI).
 #[derive(Debug)]
 pub enum RunMsg {
     Line(String),
@@ -195,7 +195,7 @@ struct ProcState {
     killed: bool,
 }
 
-/// Controllo del processo in corso: Stop e stato.
+/// Control of the running process: Stop and state.
 pub struct ProcControl {
     pid: i32,
     state: Mutex<ProcState>,
@@ -206,8 +206,8 @@ fn signal_group(pid: i32, sig: i32) {
     if pid <= 0 {
         return;
     }
-    // SAFETY: segnali al gruppo (e al capogruppo) che abbiamo creato noi; il pid non è ancora
-    // stato raccolto, quindi non può essere riusato.
+    // SAFETY: signals to the group (and the group leader) we created; the pid has not been reaped
+    // yet, so it cannot have been reused.
     unsafe {
         libc::kill(-pid, sig);
         libc::kill(pid, sig);
@@ -219,7 +219,7 @@ impl ProcControl {
         self.pid
     }
 
-    /// «Ferma»: SIGTERM al gruppo, SIGKILL dopo il timeout se non è ancora uscito.
+    /// «Stop»: SIGTERM to the group, SIGKILL after the timeout if it has not exited yet.
     pub fn stop(self: &Arc<Self>) {
         {
             let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -256,7 +256,7 @@ pub struct Running {
     pub tx: Sender<RunMsg>,
 }
 
-/// Lancia il processo. `Err(NotFound)` = eseguibile assente.
+/// Launches the process. `Err(NotFound)` = executable missing.
 pub fn spawn(
     bin: &Path,
     args: &[String],
@@ -277,7 +277,7 @@ pub fn spawn(
         cmd.env(k, v);
     }
     let mut child = cmd.spawn()?;
-    // Le estremità di scrittura stanno nel `Command`: vanno chiuse qui, o la lettura non finisce mai.
+    // The write ends live in the `Command`: they must be closed here, or the read never ends.
     drop(cmd);
     let pid = child.id() as i32;
     let control = Arc::new(ProcControl {
@@ -314,9 +314,9 @@ pub fn spawn(
     let tx_wait = tx.clone();
     let ctl = Arc::clone(&control);
     std::thread::spawn(move || {
-        // Aspetta l'uscita SENZA raccogliere (WNOWAIT): finché il pid non è raccolto uno Stop
-        // concorrente non può colpire un processo riusato. Poi si segna «uscito» e si raccoglie.
-        // SAFETY: siginfo_t azzerato e riempito da waitid; pid è nostro figlio.
+        // Wait for the exit WITHOUT reaping (WNOWAIT): until the pid is reaped a concurrent Stop cannot
+        // hit a reused process. Then mark «exited» and reap.
+        // SAFETY: siginfo_t zeroed and filled by waitid; pid is our child.
         unsafe {
             let mut info: libc::siginfo_t = std::mem::zeroed();
             loop {

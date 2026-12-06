@@ -1,22 +1,22 @@
-//! Plugin e marketplace **a livello di progetto** (formato di Claude Code):
+//! Plugins and marketplaces **at project level** (Claude Code format):
 //!
-//! - `.claude-plugin/marketplace.json` nel repo: `{ name, owner?, plugins: [{ name, source,
-//!   version?, description?, author? }] }`. `source` è un percorso nel repo (`./plugins/x`, letto) o
-//!   un oggetto/URL di un marketplace fuori dal repo (l'elenco non si legge: servirebbe la rete).
-//! - `.claude/settings.json` (+ `.local`): `enabledPlugins: { "nome@marketplace": true }` (i plugin
-//!   installati nel progetto) e `extraKnownMarketplaces: { nome: { source: {…} } }`.
+//! - `.claude-plugin/marketplace.json` in the repo: `{ name, owner?, plugins: [{ name, source,
+//!   version?, description?, author? }] }`. `source` is a path in the repo (`./plugins/x`, read) or an
+//!   object/URL of a marketplace outside the repo (its list is not read: it would need the network).
+//! - `.claude/settings.json` (+ `.local`): `enabledPlugins: { "name@marketplace": true }` (the plugins
+//!   installed in the project) and `extraKnownMarketplaces: { name: { source: {…} } }`.
 //!
-//! Dove stanno i file di un plugin abilitato (T9), in quest'ordine:
-//! 1. la cartella dichiarata dal marketplace del progetto (`source` percorso nel repo);
-//! 2. la cache dei plugin di Claude Code (`ScanOptions::plugins_dir`, `$HOME/.claude/plugins`):
-//!    `installed_plugins.json` → `installPath` (formato v1 `{ id: {…} }` e v2 `{ id: [{…}] }`),
-//!    altrimenti `cache/<marketplace>/<plugin>/[<versione>/]`.
+//! Where an enabled plugin's files are (T9), in this order:
+//! 1. the folder declared by the project's marketplace (`source` a path in the repo);
+//! 2. Claude Code's plugin cache (`ScanOptions::plugins_dir`, `$HOME/.claude/plugins`):
+//!    `installed_plugins.json` → `installPath` (v1 format `{ id: {…} }` and v2 `{ id: [{…}] }`),
+//!    otherwise `cache/<marketplace>/<plugin>/[<version>/]`.
 //!
-//! Solo quella cache, confinata come il progetto (link e `..` che escono non si seguono). Mai
-//! `~/.claude/projects` né altri file dell'utente, mai la rete. **Origine** (`repo` / `marketplace`)
-//! e **luogo** (`local` / `missing`) sono due campi distinti: un plugin «da marketplace» installato
-//! su questo Mac è locale. `plugin_action` scrive solo `enabledPlugins` in `.claude/settings.json`
-//! del progetto, conservando il resto del file com'è.
+//! Only that cache, confined like the project (links and `..` that leave are not followed). Never
+//! `~/.claude/projects` nor other user files, never the network. **Origin** (`repo` / `marketplace`)
+//! and **location** (`local` / `missing`) are two distinct fields: a plugin «from a marketplace»
+//! installed on this Mac is local. `plugin_action` writes only `enabledPlugins` in the project's
+//! `.claude/settings.json`, keeping the rest of the file as it is.
 
 use super::confined::{join, Places};
 use super::scan::{self, Ctx, ScanOptions};
@@ -32,15 +32,15 @@ use std::path::Path;
 pub const MARKETPLACE_FILE: &str = ".claude-plugin/marketplace.json";
 pub const SETTINGS_FILE: &str = ".claude/settings.json";
 const SETTINGS_LOCAL: &str = ".claude/settings.local.json";
-/// L'indice degli installati nella cache dei plugin di Claude Code.
+/// The index of the installed plugins in Claude Code's plugin cache.
 const INSTALLED_FILE: &str = "~/.claude/plugins/installed_plugins.json";
 const CACHE_DIR: &str = "~/.claude/plugins/cache";
 
 #[derive(Debug, Clone, Default)]
 pub struct ProjectSettings {
-    /// Unione dei due file (il `.local` vince).
+    /// Union of the two files (`.local` wins).
     pub enabled: BTreeMap<String, bool>,
-    /// Marketplace dichiarati: nome → sorgente da mostrare.
+    /// Declared marketplaces: name → source to show.
     pub extra_markets: BTreeMap<String, String>,
 }
 
@@ -50,7 +50,7 @@ pub struct MarketPlugin {
     pub version: Option<String>,
     pub description: String,
     pub author: Option<String>,
-    /// Cartella del plugin nel repo, se la sorgente è locale (e dentro il progetto).
+    /// The plugin's folder in the repo, if the source is local (and inside the project).
     pub local_dir: Option<String>,
     pub source: String,
 }
@@ -146,7 +146,7 @@ pub(crate) fn read_marketplace(ctx: &mut Ctx) -> Option<Marketplace> {
                 };
                 normalize(&base)
             })
-            // `~…` è il prefisso della cache dei plugin: un percorso del repo non ci arriva.
+            // `~…` is the plugin cache prefix: a repo path never gets there.
             .and_then(|rel| rel.filter(|r| !r.starts_with('~') && ctx.c.is_dir(r)));
         if source.as_str().is_some_and(|s| !s.contains("://")) && local_dir.is_none() {
             ctx.warn(
@@ -200,7 +200,7 @@ pub(crate) fn read_marketplace(ctx: &mut Ctx) -> Option<Marketplace> {
     })
 }
 
-/// `./a/../b` → `b`; `None` se esce dalla root.
+/// `./a/../b` → `b`; `None` if it leaves the root.
 fn normalize(rel: &str) -> Option<String> {
     let mut out: Vec<&str> = vec![];
     for c in rel.split('/') {
@@ -222,19 +222,19 @@ fn split_id(id: &str) -> (String, String) {
     }
 }
 
-/// Un nome usabile come cartella (niente `/`, `.`, `..`, `~`).
+/// A name usable as a folder (no `/`, `.`, `..`, `~`).
 fn safe_component(s: &str) -> bool {
     !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', '\0']) && !s.starts_with('~')
 }
 
-/// `1.10.0` > `1.9.2`: confronto per pezzi numerici, il resto come testo.
+/// `1.10.0` > `1.9.2`: compared by numeric pieces, the rest as text.
 fn version_key(s: &str) -> Vec<(u64, String)> {
     s.split(['.', '-', '+'])
         .map(|p| (p.parse::<u64>().unwrap_or(0), p.to_string()))
         .collect()
 }
 
-/// Gli `installPath` di `id` in `installed_plugins.json` (prima quelli di questo progetto).
+/// The `installPath`s of `id` in `installed_plugins.json` (this project's first).
 fn install_paths(index: &serde_json::Value, id: &str, root: &Path) -> Vec<String> {
     let Some(entry) = index.get("plugins").and_then(|p| p.get(id)) else {
         return vec![];
@@ -260,7 +260,7 @@ fn install_paths(index: &serde_json::Value, id: &str, root: &Path) -> Vec<String
     out.into_iter().map(|(_, p)| p).collect()
 }
 
-/// La cartella di un plugin installato da Claude Code, nella cache (`~/.claude/plugins/…`).
+/// The folder of a plugin installed by Claude Code, in the cache (`~/.claude/plugins/…`).
 pub(crate) fn installed_dir(
     ctx: &mut Ctx,
     index: Option<&serde_json::Value>,
@@ -294,8 +294,8 @@ pub(crate) fn installed_dir(
     if is_plugin(ctx.c, &base) {
         return Some(base);
     }
-    // `cache/<marketplace>/<plugin>/<versione>/`: la versione più alta; se le cartelle non sono
-    // versioni numeriche (es. commit git), la più recente.
+    // `cache/<marketplace>/<plugin>/<version>/`: the highest version; if the folders are not numeric
+    // versions (e.g. git commits), the most recent.
     let mut versions: Vec<String> = ctx
         .c
         .read_dir(&base)
@@ -324,7 +324,7 @@ pub(crate) fn installed_dir(
         .find(|d| is_plugin(ctx.c, d))
 }
 
-/// L'indice degli installati di Claude Code, se c'è la cache dei plugin.
+/// Claude Code's index of installed plugins, if the plugin cache is there.
 pub(crate) fn installed_index(ctx: &mut Ctx) -> Option<serde_json::Value> {
     ctx.c.plugins.as_ref()?;
     ctx.c
@@ -333,14 +333,14 @@ pub(crate) fn installed_index(ctx: &mut Ctx) -> Option<serde_json::Value> {
         .flatten()
 }
 
-/// Il manifesto `.claude-plugin/plugin.json` di una cartella di plugin.
+/// The `.claude-plugin/plugin.json` manifest of a plugin folder.
 fn manifest_of(ctx: &mut Ctx, dir: &str) -> Option<serde_json::Value> {
     let f = join(dir, ".claude-plugin/plugin.json");
     ctx.c.is_file(&f).then(|| ctx.json(&f)).flatten()
 }
 
-/// Dove stanno i file di un plugin: cartella del repo (origine `repo`) o cache dei plugin di
-/// Claude Code (origine `marketplace`); `None` se non sono su questo Mac.
+/// Where a plugin's files are: the repo folder (origin `repo`) or Claude Code's plugin cache (origin
+/// `marketplace`); `None` if they are not on this Mac.
 pub(crate) fn locate(
     ctx: &mut Ctx,
     index: Option<&serde_json::Value>,
@@ -353,7 +353,7 @@ pub(crate) fn locate(
     (Origin::Marketplace, installed_dir(ctx, index, id))
 }
 
-/// I plugin abilitati nel progetto, con origine e luogo. Il contenuto lo legge chi chiama da `dir`.
+/// The plugins enabled in the project, with origin and location. The caller reads the content from `dir`.
 pub(crate) fn plugin_refs(
     ctx: &mut Ctx,
     s: &ProjectSettings,
@@ -407,7 +407,7 @@ pub(crate) fn plugin_refs(
     out
 }
 
-/// Il contenuto di un plugin (nel repo o nella cache): agenti, comandi, skill, hook, MCP.
+/// A plugin's content (in the repo or in the cache): agents, commands, skills, hooks, MCP.
 #[derive(Debug, Clone, Default)]
 pub struct Contents {
     pub agents: Vec<AgentDef>,
@@ -474,14 +474,14 @@ pub struct PluginInfo {
     pub description: String,
     pub author: Option<String>,
     pub installed: bool,
-    /// `repo` (cartella nel progetto) o `marketplace`.
+    /// `repo` (folder in the project) or `marketplace`.
     pub origin: Origin,
-    /// `local` se i file sono su questo Mac (repo o cache dei plugin), `missing` se no.
+    /// `local` if the files are on this Mac (repo or plugin cache), `missing` if not.
     pub location: Location,
-    /// Dove sono stati letti i file.
+    /// Where the files were read.
     pub dir: Option<String>,
     pub source: String,
-    /// Solo per i plugin con i file su questo Mac.
+    /// Only for plugins with their files on this Mac.
     pub contents: Option<PluginContents>,
 }
 
@@ -491,12 +491,12 @@ pub struct MarketplaceInfo {
     pub id: String,
     pub name: String,
     pub source: String,
-    /// Il file del repo che lo dichiara.
+    /// The repo file declaring it.
     pub file: Option<String>,
-    /// L'elenco del marketplace sta nel repo (`.claude-plugin/marketplace.json`).
+    /// The marketplace's list is in the repo (`.claude-plugin/marketplace.json`).
     pub in_repo: bool,
     pub plugins: Vec<PluginInfo>,
-    /// Perché l'elenco è vuoto o parziale.
+    /// Why the list is empty or partial.
     pub note: Option<String>,
 }
 
@@ -504,9 +504,9 @@ pub struct MarketplaceInfo {
 #[serde(rename_all = "camelCase")]
 pub struct MarketplacesView {
     pub marketplaces: Vec<MarketplaceInfo>,
-    /// `.claude/settings.json`: dove si scrive.
+    /// `.claude/settings.json`: where it is written.
     pub settings_file: String,
-    /// Impronta di `.claude/settings.json` (`None` se manca): `plugin_action` la controlla.
+    /// Hash of `.claude/settings.json` (`None` if missing): `plugin_action` checks it.
     pub settings_hash: Option<String>,
     pub warnings: Vec<ScanWarning>,
 }
@@ -524,8 +524,8 @@ fn summary_of(c: Contents) -> PluginContents {
     }
 }
 
-/// I marketplace del progetto. `plugins_dir`: la cache dei plugin di Claude Code (`None` = non si
-/// legge), da cui si leggono i plugin installati su questo Mac.
+/// The project's marketplaces. `plugins_dir`: Claude Code's plugin cache (`None` = not read), from
+/// which the plugins installed on this Mac are read.
 pub fn list_marketplaces(
     root: &Path,
     plugins_dir: Option<&Path>,
@@ -571,7 +571,7 @@ pub fn list_marketplaces(
             note: None,
         });
     }
-    // Marketplace dichiarati in settings o citati da un plugin abilitato: il loro elenco sta fuori.
+    // Marketplaces declared in settings or mentioned by an enabled plugin: their list is outside.
     let mut outside: BTreeMap<String, String> = settings.extra_markets.clone();
     for id in settings.enabled.keys() {
         let (_, m) = split_id(id);
@@ -653,7 +653,7 @@ pub fn list_marketplaces(
     })
 }
 
-/* ---------- Installa / Aggiorna / Rimuovi ---------- */
+/* ---------- Install / Update / Remove ---------- */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -666,14 +666,14 @@ pub enum PluginAction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginActionResult {
-    /// `done` o `conflict` (il file è cambiato su disco: niente scritto).
+    /// `done` or `conflict` (the file changed on disk: nothing written).
     pub status: String,
     pub message: String,
     pub settings_hash: Option<String>,
 }
 
-/// Le chiavi di primo livello di un oggetto JSON con il **testo originale** dei valori: si riscrive
-/// solo ciò che cambia, il resto resta com'era (ordine e forma).
+/// The top-level keys of a JSON object with the **original text** of the values: only what changes is
+/// rewritten, the rest stays as it was (order and form).
 struct Entries(Vec<(String, Box<RawValue>)>);
 
 impl<'de> Deserialize<'de> for Entries {
@@ -696,7 +696,7 @@ impl<'de> Deserialize<'de> for Entries {
     }
 }
 
-/// Riscrive `enabledPlugins` in `text` (oggetto JSON), lasciando il resto com'è.
+/// Rewrites `enabledPlugins` in `text` (a JSON object), leaving the rest as it is.
 pub fn set_enabled_plugin(text: &str, id: &str, on: bool) -> CortexResult<String> {
     let mut entries = if text.trim().is_empty() {
         vec![]
@@ -754,15 +754,15 @@ pub fn set_enabled_plugin(text: &str, id: &str, on: bool) -> CortexResult<String
     })
 }
 
-/// Esegue l'azione su `.claude/settings.json` del progetto. `expected`: l'impronta letta da
-/// `list_marketplaces` (`None` = il file non c'era): se il file è cambiato, niente scrittura.
+/// Runs the action on the project's `.claude/settings.json`. `expected`: the hash read by
+/// `list_marketplaces` (`None` = the file was not there): if the file changed, no write.
 pub fn plugin_action(
     root: &Path,
     plugin_id: &str,
     action: PluginAction,
     expected: Option<&str>,
 ) -> CortexResult<PluginActionResult> {
-    // Solo `enabledPlugins`: la cache dei plugin non serve (né si legge) per scrivere.
+    // Only `enabledPlugins`: the plugin cache is not needed (nor read) to write.
     let view = list_marketplaces(root, None)?;
     let info = view
         .marketplaces
@@ -795,7 +795,7 @@ pub fn plugin_action(
         });
     }
     let c = super::confined::Confined::new(root)?;
-    // Il file (o la cartella `.claude`) deve stare dentro il progetto: niente link che escono.
+    // The file (or the `.claude` folder) must be inside the project: no links leading outside.
     if !c.is_dir(".claude") {
         if std::fs::symlink_metadata(root.join(".claude")).is_ok() {
             return Err(CortexError::InvalidData(

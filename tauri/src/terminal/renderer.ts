@@ -1,23 +1,23 @@
-// Disegno del terminale: WebGL se regge, altrimenti DOM. Il ripiego è automatico al primo errore
-// (addon che non si carica o contesto perso: xterm #5847 in WKWebView) e vale per il resto della
-// sessione, per tutti i terminali; Impostazioni › Terminale può forzare il DOM. Niente trasparenza.
+// Terminal rendering: WebGL if it holds up, otherwise DOM. The fallback is automatic at the first error
+// (addon not loading or context lost: xterm #5847 in WKWebView) and holds for the rest of the session,
+// for all terminals; Settings › Terminal can force DOM. No transparency.
 
 import type { TerminalRenderer } from '../ipc/types'
 
-/** Il minimo di un addon WebGL che serve qui (l'addon vero di xterm lo soddisfa). */
+/** The minimum of a WebGL addon needed here (xterm's real addon satisfies it). */
 export type WebglLike = {
   onContextLoss(listener: () => void): { dispose(): void }
   dispose(): void
 }
 
-/** Il minimo di un terminale xterm che serve qui. */
+/** The minimum of an xterm terminal needed here. */
 export type TermLike = { loadAddon(addon: never): void }
 
 export type RendererState = { kind: TerminalRenderer; reason: string | null }
 
 let broken: string | null = null
 
-/** Il motivo del primo errore WebGL della sessione (`null` se WebGL regge). */
+/** The reason of the session's first WebGL error (`null` if WebGL holds up). */
 export const webglBrokenReason = () => broken
 
 /** Solo per i test. */
@@ -26,8 +26,8 @@ export function resetWebglState() {
 }
 
 /**
- * Collega il renderer: WebGL (creato da `createWebgl`) se preferito e mai fallito, altrimenti DOM
- * (quello di base di xterm: basta non caricare l'addon). `onFallback` arriva se WebGL cade dopo.
+ * Attaches the renderer: WebGL (created by `createWebgl`) if preferred and never failed, otherwise DOM
+ * (xterm's base one: just do not load the addon). `onFallback` fires if WebGL fails later.
  */
 export function attachRenderer(
   term: TermLike,
@@ -46,7 +46,7 @@ export function attachRenderer(
     try {
       addon?.dispose()
     } catch {
-      /* già rotto */
+      /* already broken */
     }
     return { state: { kind: 'dom', reason: broken }, detach: () => undefined }
   }
@@ -57,7 +57,7 @@ export function attachRenderer(
     try {
       live.dispose()
     } catch {
-      /* già rotto */
+      /* already broken */
     }
     onFallback({ kind: 'dom', reason: broken })
   })
@@ -68,7 +68,7 @@ export function attachRenderer(
       try {
         live.dispose()
       } catch {
-        /* già chiuso */
+        /* already closed */
       }
     },
   }

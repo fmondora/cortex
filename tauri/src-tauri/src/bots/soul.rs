@@ -1,8 +1,8 @@
-//! SOUL.md: cronologia locale (`.history/SOUL/<n>.md`) e proposte di modifica dalla chat
-//! («d'ora in poi …» → una regola in «Regole dalla chat», mostrata come diff, Applica o Scarta).
+//! SOUL.md: local history (`.history/SOUL/<n>.md`) and edit proposals from the chat («from now on …»,
+//! or the old `d’ora in poi …` → a rule under «Rules from the chat», shown as a diff, Apply or Discard).
 //!
-//! Ogni scrittura di SOUL.md (dal modulo, dall'editor della scheda File, da Applica, da Ripristina)
-//! salva prima la versione corrente nella cronologia: nessuna versione si perde.
+//! Every write of SOUL.md (from the form, from the Files tab editor, from Apply, from Restore) first
+//! saves the current version in the history: no version is lost.
 
 use super::model::SOUL_FILE;
 use super::store::{
@@ -19,7 +19,7 @@ pub const PROPOSAL_FILE: &str = "proposta.json";
 #[serde(rename_all = "camelCase")]
 pub struct SoulVersion {
     pub n: u32,
-    /// Quando è stata sostituita (mtime del file della cronologia).
+    /// When it was replaced (mtime of the history file).
     pub saved_at: String,
     pub bytes: u64,
 }
@@ -43,7 +43,7 @@ pub struct DiffLine {
 #[serde(rename_all = "camelCase")]
 pub struct SoulProposal {
     pub rule: String,
-    /// SOUL.md da cui è partita: se nel frattempo è cambiata, Applica la ricalcola.
+    /// The SOUL.md it started from: if it changed meanwhile, Apply recomputes it.
     pub base: String,
     pub next: String,
     pub diff: Vec<DiffLine>,
@@ -55,7 +55,7 @@ fn history_dir(dir: &Path) -> PathBuf {
     dir.join(".history").join("SOUL")
 }
 
-/// Le versioni salvate, dalla più recente.
+/// The saved versions, newest first.
 pub fn history(dir: &Path) -> Vec<SoulVersion> {
     let mut v: Vec<SoulVersion> = std::fs::read_dir(history_dir(dir))
         .map(|it| {
@@ -83,8 +83,8 @@ pub fn read_version(dir: &Path, n: u32) -> CortexResult<String> {
         .map_err(|_| CortexError::NotFound("SOUL.md version not found.".into()))
 }
 
-/// Salva la SOUL.md attuale come nuova versione della cronologia (se c'è e non è uguale
-/// all'ultima salvata). Restituisce il numero, se ha salvato.
+/// Saves the current SOUL.md as a new history version (if it exists and is not equal to the last
+/// saved one). Returns the number, if it saved.
 pub fn snapshot(store: &BotStore, dir: &Path) -> CortexResult<Option<u32>> {
     let Ok(current) = std::fs::read_to_string(dir.join(SOUL_FILE)) else {
         return Ok(None);
@@ -100,20 +100,20 @@ pub fn snapshot(store: &BotStore, dir: &Path) -> CortexResult<Option<u32>> {
     Ok(Some(n))
 }
 
-/// Scrive SOUL.md salvando prima la versione corrente.
+/// Writes SOUL.md saving the current version first.
 pub fn write(store: &BotStore, dir: &Path, text: &str) -> CortexResult<()> {
     snapshot(store, dir)?;
     store.write_text(&dir.join(SOUL_FILE), text)
 }
 
-/// «Ripristina»: la versione `n` torna SOUL.md (la corrente va nella cronologia).
+/// «Restore»: version `n` becomes SOUL.md again (the current one goes into the history).
 pub fn restore(store: &BotStore, dir: &Path, n: u32) -> CortexResult<String> {
     let text = read_version(dir, n)?;
     write(store, dir, &text)?;
     Ok(text)
 }
 
-/* ---------- «D'ora in poi …» ---------- */
+/* ---------- «From now on …» ---------- */
 
 /// Italian markers stay: bots keep understanding the rules written in Italian.
 const MARKERS: [&str; 11] = [
@@ -130,14 +130,14 @@ const MARKERS: [&str; 11] = [
     "d'ora innanzi",
 ];
 
-/// La regola dentro un «d'ora in poi …», oppure `None`.
+/// The rule inside a «from now on …» (or `d’ora in poi …`), or `None`.
 pub fn rule_from(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
     let (at, len) = MARKERS
         .iter()
         .filter_map(|m| lower.find(m).map(|i| (i, m.len())))
         .min_by_key(|(i, _)| *i)?;
-    // `to_lowercase` può cambiare le lunghezze solo fuori dall'ASCII: si rifà sul testo originale.
+    // `to_lowercase` may change lengths only outside ASCII: it is redone on the original text.
     let after = text.get(at + len..).unwrap_or("");
     let before = text.get(..at).unwrap_or("");
     let picked = if after
@@ -168,7 +168,7 @@ pub fn rule_from(text: &str) -> Option<String> {
     Some(format!("{}{}.", first.to_uppercase(), chars.as_str()))
 }
 
-/// Dove va la regola in SOUL.md, e il diff piccolo da mostrare.
+/// Where the rule goes in SOUL.md, and the small diff to show.
 pub fn rule_diff(soul: &str, rule: &str) -> (String, Vec<DiffLine>) {
     let line = format!("- {rule}");
     let d = |kind, text: &str| DiffLine {
@@ -244,7 +244,7 @@ pub fn proposal(dir: &Path) -> Option<SoulProposal> {
         .and_then(|b| serde_json::from_slice(&b).ok())
 }
 
-/// Dal messaggio dell'utente in chat: se contiene una regola, prepara (o sostituisce) la proposta.
+/// From the user's chat message: if it contains a rule, prepares (or replaces) the proposal.
 pub fn propose_from_message(
     store: &BotStore,
     dir: &Path,
@@ -269,8 +269,8 @@ pub fn propose_from_message(
     Ok(Some(p))
 }
 
-/// «Applica»: la regola entra in SOUL.md (ricalcolata sulla SOUL.md di adesso, se è cambiata) e
-/// la versione precedente va nella cronologia.
+/// «Apply»: the rule goes into SOUL.md (recomputed on the current SOUL.md, if it changed) and the
+/// previous version goes into the history.
 pub fn apply_proposal(store: &BotStore, dir: &Path) -> CortexResult<String> {
     let p = proposal(dir).ok_or_else(|| CortexError::NotFound("No proposal to apply.".into()))?;
     let current = std::fs::read_to_string(dir.join(SOUL_FILE)).unwrap_or_default();

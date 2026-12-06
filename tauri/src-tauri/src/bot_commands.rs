@@ -1,4 +1,4 @@
-//! Comandi IPC dei bot (T5). Ogni modifica emette `bots-changed` (la UI rilegge l'elenco).
+//! Bot IPC commands (T5). Every change emits `bots-changed` (the UI rereads the list).
 
 use crate::bots::mcp::Proposal;
 use crate::bots::memory::MemoryView;
@@ -30,7 +30,7 @@ async fn blocking<T: Send + 'static>(
 #[serde(rename_all = "camelCase")]
 pub struct BotUpdate {
     pub bot: BotView,
-    /// Es. «Codex: «Accetta modifiche» non è ancora verificata, il bot passa a «Chiedi».»
+    /// E.g. «Codex: «Accept edits» is not verified yet, the bot switches to «Ask».»
     pub notice: Option<String>,
 }
 
@@ -131,7 +131,7 @@ pub fn duplicate_bot(
     Ok(v)
 }
 
-/// Elimina: la cartella va nel Cestino. Restituisce dove è finita.
+/// Delete: the folder goes to the Trash. Returns where it went.
 #[tauri::command]
 pub async fn delete_bot(
     id: String,
@@ -157,7 +157,7 @@ pub fn set_bot_enabled(
     Ok(v)
 }
 
-/// «Pausa bot» globale: nessun orario parte (i giri in corso finiscono).
+/// Global «Pause bots»: no schedule starts (running runs finish).
 #[tauri::command]
 pub fn set_bots_paused(
     paused: bool,
@@ -303,7 +303,7 @@ pub fn bot_tasks(id: String, state: State<'_, AppState>) -> BotTasks {
     }
 }
 
-/// «Assegna a…»: un compito dall'utente a un bot.
+/// «Assign to…»: a task from the user to a bot.
 #[tauri::command]
 pub async fn assign_task(
     bot_id: String,
@@ -324,7 +324,7 @@ pub fn bot_proposals(id: String, state: State<'_, AppState>) -> CortexResult<Vec
     Ok(crate::bots::mcp::proposals(&state.bots.store.dir(&id)?).items)
 }
 
-/// «Bot contemporanei: N di M · in coda: K» per un progetto.
+/// «Concurrent bots: N of M · queued: K» for a project.
 #[tauri::command]
 pub fn project_bot_queue(project_id: String, state: State<'_, AppState>) -> ProjectQueue {
     state.bots.runner.project_queue(&project_id)

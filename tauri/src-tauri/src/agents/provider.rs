@@ -1,13 +1,13 @@
-//! Un agente da riga di comando (porta di `AgentProvider.swift`): eseguibile e argomenti in array
-//! (con i segnaposto `{prompt}` e `{worktree}`), variabili d'ambiente. Mai interpretato da una
-//! shell. Persistito in `agents.json` con le chiavi di Swift.
+//! A command-line agent (port of `AgentProvider.swift`): executable and arguments as an array (with the
+//! `{prompt}` and `{worktree}` placeholders), environment variables. Never interpreted by a shell.
+//! Persisted in `agents.json` with Swift's keys.
 
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
 pub const PROMPT: &str = "{prompt}";
 pub const WORKTREE: &str = "{worktree}";
-/// Modello locale (Ollama) dei default di Codex e Qwen.
+/// Local model (Ollama) of the Codex and Qwen defaults.
 pub const DEFAULT_LOCAL_MODEL: &str = "gemma4:26b-a4b-it-q8_0";
 pub const OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434/v1";
 
@@ -23,7 +23,7 @@ pub enum AgentKind {
 }
 
 impl AgentKind {
-    /// Nell'ordine di `Kind.allCases` (l'ordine dei provider in `agents.json`).
+    /// In the order of `Kind.allCases` (the order of the providers in `agents.json`).
     pub const ALL: [AgentKind; 6] = [
         AgentKind::Claude,
         AgentKind::Codex,
@@ -54,16 +54,16 @@ impl AgentKind {
 pub struct AgentProvider {
     pub kind: AgentKind,
     pub name: String,
-    /// Nome da cercare nel PATH (`claude`) oppure percorso assoluto (anche con `~`).
+    /// Name to look up in PATH (`claude`) or absolute path (also with `~`).
     pub executable: String,
     pub arguments: Vec<String>,
     pub continue_arguments: Vec<String>,
-    /// Ordinato per chiave (come `.sortedKeys`).
+    /// Sorted by key (like `.sortedKeys`).
     pub environment: BTreeMap<String, String>,
 }
 
-/// Lettura come `init(from:)` Swift: senza `environment` = vuoto; senza `continueArguments` prende
-/// quelli predefiniti solo se gli argomenti sono i predefiniti (altrimenti vuoti).
+/// Read like Swift's `init(from:)`: without `environment` = empty; without `continueArguments` it
+/// takes the default ones only if the arguments are the defaults (otherwise empty).
 impl<'de> Deserialize<'de> for AgentProvider {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
@@ -111,7 +111,7 @@ impl AgentProvider {
         self.kind.id()
     }
 
-    /// I default di Swift (nessuno salta i permessi: un test lo verifica).
+    /// Swift's defaults (none skips permissions: a test checks it).
     pub fn defaults(kind: AgentKind) -> AgentProvider {
         let m = DEFAULT_LOCAL_MODEL;
         let (name, executable, arguments, continue_arguments, environment) = match kind {
@@ -258,7 +258,7 @@ impl AgentProvider {
         AgentKind::ALL.into_iter().map(Self::defaults).collect()
     }
 
-    /// Default delle versioni precedenti (mai personalizzati): passano ai default attuali.
+    /// Defaults of previous versions (never customized): they move to the current defaults.
     pub fn legacy_defaults(kind: AgentKind) -> Vec<AgentProvider> {
         match kind {
             AgentKind::Codex => vec![AgentProvider {
@@ -304,7 +304,7 @@ impl AgentProvider {
         !self.continue_arguments.is_empty()
     }
 
-    /// Cartelle d'installazione note, cercate dopo il PATH (`~/.grok/bin`).
+    /// Known install folders, searched after PATH (`~/.grok/bin`).
     pub fn known_directories(kind: AgentKind, home: &str) -> Vec<String> {
         match kind {
             AgentKind::Grok => vec![format!("{}/.grok/bin", home.trim_end_matches('/'))],
@@ -312,7 +312,7 @@ impl AgentProvider {
         }
     }
 
-    /// Argomenti finali: segnaposto sostituiti in un solo passaggio; il prompt resta un argomento.
+    /// Final arguments: placeholders replaced in a single pass; the prompt stays one argument.
     pub fn resolved_arguments(
         &self,
         prompt: &str,
@@ -329,7 +329,7 @@ impl AgentProvider {
         list.iter().map(|t| substitute(t, &values)).collect()
     }
 
-    /// Argomenti che saltano permessi o sandbox (in entrambi gli elenchi, senza ripetizioni).
+    /// Arguments that skip permissions or sandbox (in both lists, without repeats).
     pub fn dangerous_arguments(&self) -> Vec<String> {
         let mut seen = std::collections::HashSet::new();
         dangerous_arguments(&self.arguments)
@@ -356,12 +356,12 @@ impl AgentProvider {
     }
 }
 
-/// Se il prompt comincia con «-» gli si antepone uno spazio (la CLI non lo scambia per un'opzione).
+/// If the prompt starts with «-» a space is prepended (so the CLI does not take it for an option).
 pub fn safe_prompt(prompt: &str) -> String {
     crate::chat::runner::safe_prompt(prompt)
 }
 
-/// Sostituzione in un solo passaggio: un `{worktree}` scritto nel prompt resta testo.
+/// Single-pass replacement: a `{worktree}` written in the prompt stays text.
 pub fn substitute(template: &str, values: &[(&str, &str)]) -> String {
     let mut out = String::new();
     let mut rest = template;
@@ -380,12 +380,12 @@ pub fn substitute(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
-/// Flag che saltano conferme o sandbox (stessa regola di `AgentSafety` e della chat).
+/// Flags that skip confirmations or sandbox (same rule as `AgentSafety` and the chat).
 pub fn dangerous_arguments(args: &[String]) -> Vec<String> {
     crate::chat::permissions::dangerous_arguments(args)
 }
 
-/// Variabili d'ambiente: valori sensibili mascherati nel log.
+/// Environment variables: sensitive values masked in the log.
 pub mod environment {
     pub const SENSITIVE: [&str; 9] = [
         "KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "AUTH", "CRED", "COOKIE", "PRIVATE",
@@ -397,7 +397,7 @@ pub mod environment {
         SENSITIVE.iter().any(|f| u.contains(f))
     }
 
-    /// Maschera per i nomi sensibili; un URL perde utente e password.
+    /// Mask for sensitive names; a URL loses user and password.
     pub fn display_value(name: &str, value: &str) -> String {
         if is_sensitive(name) {
             return MASK.into();
@@ -413,7 +413,7 @@ pub mod environment {
         }
     }
 
-    /// «NOME=valore» in ordine alfabetico, segreti mascherati.
+    /// «NAME=value» in alphabetical order, secrets masked.
     pub fn display_lines(env: &std::collections::BTreeMap<String, String>) -> Vec<String> {
         env.iter()
             .map(|(k, v)| format!("{k}={}", display_value(k, v)))
@@ -426,14 +426,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nessun_default_salta_i_permessi() {
+    fn no_default_skips_permissions() {
         for p in AgentProvider::all_defaults() {
             assert!(p.dangerous_arguments().is_empty(), "{:?}", p.kind);
         }
     }
 
     #[test]
-    fn segnaposto_in_un_passaggio_e_prompt_con_trattino() {
+    fn placeholder_in_one_argument_and_prompt_with_dash() {
         let mut p = AgentProvider::defaults(AgentKind::Custom);
         p.arguments = s(&["--w", "{worktree}", "{prompt}", "x{prompt}y"]);
         let a = p.resolved_arguments("usa {worktree}", "/tmp/w", false);
@@ -459,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn maschera_dei_valori() {
+    fn value_masking() {
         use environment::*;
         assert_eq!(display_value("OPENAI_API_KEY", "x"), MASK);
         assert_eq!(

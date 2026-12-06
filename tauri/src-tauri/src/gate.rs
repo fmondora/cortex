@@ -1,11 +1,10 @@
-//! Il cancello delle scritture: ogni scrittura nella cartella dati passa da `check()`.
+//! The write gate: every write in the data folder goes through `check()`.
 //!
-//! Sola lettura decisa all'avvio (dati reali protetti, altra istanza, cartella non scrivibile) →
-//! nessuna scrittura. Sulla cartella reale l'app Swift si ricontrolla **prima di ogni scrittura**
-//! (non solo all'avvio): se è aperta, la scrittura non avviene, la cartella passa in sola lettura
-//! per il resto della sessione e chi ascolta (`on_change`) lo dice alla UI con il banner. Sulla
-//! cartella isolata (`CORTEX_DATA_DIR` in `/tmp`) l'app Swift lavora su un'altra cartella e non
-//! conta, come in T0.
+//! Read-only decided at startup (protected real data, another instance, folder not writable) → no
+//! writes. On the real folder the Swift app is checked again **before every write** (not only at
+//! startup): if it is open, the write does not happen, the folder becomes read-only for the rest of
+//! the session and the listener (`on_change`) tells the UI with the banner. On the isolated folder
+//! (`CORTEX_DATA_DIR` in `/tmp`) the Swift app works on another folder and does not matter, as in T0.
 
 use crate::data_dir::{DataDirInfo, ProcessProbe, ReadonlyReason};
 use crate::error::{CortexError, CortexResult};
@@ -68,8 +67,8 @@ impl WriteGate {
         self.info().writable
     }
 
-    /// Passa in sola lettura per il resto della sessione (es. «Scrivi sui dati reali» spento) e lo
-    /// dice a chi ascolta.
+    /// Becomes read-only for the rest of the session (e.g. «Write to real data» turned off) and tells
+    /// the listeners.
     pub fn set_readonly(&self, reason: ReadonlyReason) {
         let changed = {
             let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());
@@ -87,7 +86,7 @@ impl WriteGate {
         }
     }
 
-    /// `Ok` se adesso si può scrivere. Da chiamare subito prima di ogni scrittura.
+    /// `Ok` if writing is possible now. Call it right before every write.
     pub fn check(&self) -> CortexResult<()> {
         let changed = {
             let mut info = self.info.lock().unwrap_or_else(|e| e.into_inner());

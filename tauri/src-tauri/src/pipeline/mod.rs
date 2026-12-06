@@ -1,15 +1,15 @@
-//! Pipeline di cooperazione agentica (T7, piano §5.5): **non sono CI**. Una pipeline vive nel
-//! progetto, in `.cortex/pipelines/<id>/` (`pipeline.json`, `spec.md`, `questions.md`,
-//! `runs/<runId>/` con `run.json`, `notary.jsonl`, `consegne/<nodo>.md`), così si versiona col codice.
+//! Agentic cooperation pipelines (T7, plan §5.5): **they are not CI**. A pipeline lives in the project,
+//! in `.cortex/pipelines/<id>/` (`pipeline.json`, `spec.md`, `questions.md`, `runs/<runId>/` with
+//! `run.json`, `notary.jsonl`, `consegne/<node>.md`), so it is versioned with the code.
 //!
-//! - [`model`]: formato, validazione, ordine, questions.md;
-//! - [`run`]: il motore dei giri (passi, cancelli, sfide, domande, budget);
-//! - [`notary`]: il registro con la catena di hash;
-//! - [`infer`]: «Leggi con l'AI»;
-//! - [`exec`]: turni di Claude Code, giri dei bot, comandi.
+//! - [`model`]: format, validation, order, questions.md;
+//! - [`run`]: the run engine (steps, gates, challenges, questions, budget);
+//! - [`notary`]: the log with the hash chain;
+//! - [`infer`]: «Read with AI»;
+//! - [`exec`]: Claude Code turns, bot runs, commands.
 //!
-//! Ogni scrittura nel progetto passa dal cancello della cartella dati (`WriteGate`): in sola
-//! lettura non si scrive nessun file, come per le note di T4.
+//! Every write in the project goes through the data folder gate (`WriteGate`): when read-only no file
+//! is written, as for the T4 notes.
 
 pub mod exec;
 pub mod infer;
@@ -28,7 +28,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Giri mostrati nella pagina di una pipeline.
+/// Runs shown on a pipeline's page.
 pub const RUNS_SHOWN: usize = 30;
 
 pub fn hash_bytes(b: &[u8]) -> String {
@@ -38,12 +38,12 @@ pub fn hash_bytes(b: &[u8]) -> String {
         .collect()
 }
 
-/// `pipeline.json` di una cartella di pipeline.
+/// `pipeline.json` of a pipeline folder.
 pub fn load_file(pdir: &Path) -> CortexResult<Pipeline> {
     load_file_hashed(pdir).map(|(p, _)| p)
 }
 
-/// La pipeline e l'impronta degli stessi byte letti (una lettura sola: niente corse).
+/// The pipeline and the hash of the same bytes that were read (a single read: no races).
 pub fn load_file_hashed(pdir: &Path) -> CortexResult<(Pipeline, String)> {
     let path = pdir.join(model::PIPELINE_FILE);
     let bytes = std::fs::read(&path).map_err(|e| {
@@ -69,7 +69,7 @@ pub struct PipelineSummary {
     pub gates: u32,
     pub challenges: u32,
     pub last_run: Option<RunBrief>,
-    /// Cancelli che aspettano te nei giri vivi.
+    /// Gates waiting for you in the live runs.
     pub waiting: u32,
     /// `pipeline.json` illeggibile.
     pub error: Option<String>,
@@ -89,7 +89,7 @@ pub struct PipelineView {
     pub id: String,
     pub path: String,
     pub pipeline: Option<Pipeline>,
-    /// Impronta di `pipeline.json` (per `save_pipeline`).
+    /// Hash of `pipeline.json` (for `save_pipeline`).
     pub hash: Option<String>,
     pub error: Option<String>,
     pub issues: Vec<Issue>,
@@ -98,9 +98,9 @@ pub struct PipelineView {
     pub questions: Vec<Question>,
     pub questions_path: String,
     pub runs: Vec<RunRecord>,
-    /// Il giro in corso, o l'ultimo.
+    /// The running run, or the last one.
     pub current: Option<RunView>,
-    /// Gli agenti della cartella (per «agente mancante» sulla lavagna).
+    /// The folder's agents (for «missing agent» on the board).
     pub agents: Vec<String>,
 }
 
@@ -114,11 +114,11 @@ pub enum SaveOutcome {
     Saved {
         hash: String,
     },
-    /// `pipeline.json` è cambiato su disco dopo che l'hai letto: niente scritto.
+    /// `pipeline.json` changed on disk after you read it: nothing written.
     Conflict {
         hash: Option<String>,
     },
-    /// La pipeline non è valida: niente scritto.
+    /// The pipeline is not valid: nothing written.
     Invalid {
         issues: Vec<Issue>,
     },
@@ -192,7 +192,7 @@ impl PipelineService {
                 })
                 .sum();
             match load_file(&pdir) {
-                // L'id è quello della cartella: è da lì che la pagina la riapre.
+                // The id is the folder's: that is where the page reopens it from.
                 Ok(p) => out.push(PipelineSummary {
                     id: id.clone(),
                     name: p.name.clone(),
@@ -309,8 +309,8 @@ impl PipelineService {
             .anchored(run_id, notary::verify(&path), &notary::read(&path)))
     }
 
-    /// Salva `pipeline.json` (validata, con controllo d'impronta) e, se mancano, `spec.md` e
-    /// `questions.md` della proposta accettata.
+    /// Saves `pipeline.json` (validated, with a hash check) and, if missing, the accepted proposal's
+    /// `spec.md` and `questions.md`.
     pub fn save(
         &self,
         root: &Path,
@@ -368,7 +368,7 @@ impl PipelineService {
         })
     }
 
-    /// Risponde a una domanda (`None` = tieni il default) e sblocca i giri che aspettano.
+    /// Answers a question (`None` = keep the default) and unblocks the waiting runs.
     pub fn answer(
         &self,
         root: &Path,
@@ -407,7 +407,7 @@ impl PipelineService {
         Ok(doc.questions)
     }
 
-    /// Approva/Respingi da un'Attenzione `pipelineGate`. `true` se ha fatto qualcosa.
+    /// Approve/Reject from a `pipelineGate` Attention. `true` if it did something.
     pub fn on_attention(&self, a: &Attention, action: AttentionAction) -> CortexResult<bool> {
         if a.kind != AttentionKind::PipelineGate {
             return Ok(false);
@@ -421,7 +421,7 @@ impl PipelineService {
             return Ok(false);
         };
         if !self.engine.is_live(&run_id) {
-            // Il giro non c'è più (app riavviata, giro fermato): l'Attenzione si chiude e basta.
+            // The run is gone (app restarted, run stopped): the Attention just closes.
             return Ok(false);
         }
         self.engine.decide(&run_id, &gate_id, approve, None)?;

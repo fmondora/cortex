@@ -1,6 +1,6 @@
-//! Criterio 2 di T3: temi personalizzati nello schema di `DesignTokens.swift`. Un JSON valido si
-//! importa (in `Themes/<id>.json`) e si elenca con i suoi token; uno non valido dà l'errore di
-//! `DesignTokens.decode` (gli stessi casi e messaggi di `DesignTokensTests.swift`). Fixture in /tmp.
+//! T3 criterion 2: custom themes in the schema of `DesignTokens.swift`. A valid JSON is imported
+//! (into `Themes/<id>.json`) and listed with its tokens; an invalid one gives the error of
+//! `DesignTokens.decode` (the same cases and messages as `DesignTokensTests.swift`). Fixtures in /tmp.
 
 mod common;
 
@@ -11,7 +11,7 @@ fn err(json: &str) -> ThemeError {
     decode(json.as_bytes()).unwrap_err()
 }
 
-/// Una fixture valida: tutte le sezioni, colori con variante scura e opacità.
+/// A valid fixture: all sections, colours with a dark variant and opacity.
 const VALID: &str = r##"{
   "id": "notte-blu",
   "name": "Notte blu",
@@ -34,7 +34,7 @@ const VALID: &str = r##"{
 }"##;
 
 #[test]
-fn tema_valido_con_ripieghi_di_sistema() {
+fn valid_theme_with_system_fallbacks() {
     let t = decode(VALID.as_bytes()).unwrap();
     assert_eq!(t.id, "notte-blu");
     assert_eq!(t.name, "Notte blu");
@@ -47,7 +47,7 @@ fn tema_valido_con_ripieghi_di_sistema() {
         t.colors["badgeBackground"].light, "#e63076",
         "alfa piena non si scrive"
     );
-    // Le chiavi assenti prendono «Sistema macOS».
+    // The absent keys take «macOS System».
     let sys = system_tokens();
     assert_eq!(t.colors.len(), 16);
     assert_eq!(t.colors["danger"], sys.colors["danger"]);
@@ -58,7 +58,7 @@ fn tema_valido_con_ripieghi_di_sistema() {
     assert_eq!(t.spacing, vec![4.0, 8.0, 12.0]);
     assert_eq!(t.radii.md, 8.0);
     assert_eq!(t.radii.pill, sys.radii.pill);
-    // Il caso di `partialThemeFallsBackToSystemValues`.
+    // The case of `partialThemeFallsBackToSystemValues`.
     let p =
         decode(br##"{ "id": "mio", "name": "Mio", "colors": { "accent": "#112233" } }"##).unwrap();
     assert_eq!(p.colors["accent"].light, "#112233");
@@ -68,8 +68,8 @@ fn tema_valido_con_ripieghi_di_sistema() {
 }
 
 #[test]
-fn temi_non_validi_con_i_messaggi_di_swift() {
-    // Gli stessi casi di `invalidThemesHaveClearErrors`.
+fn invalid_themes_with_swift_messages() {
+    // The same cases as `invalidThemesHaveClearErrors`.
     assert!(matches!(err("{ non è json"), ThemeError::NotJson(_)));
     assert!(err("{ non è json")
         .to_string()
@@ -105,7 +105,7 @@ fn temi_non_validi_con_i_messaggi_di_swift() {
         err(typography).to_string(),
         "Invalid value for “typography.body.weight”: “grassetto”. Expected “regular”, “bold” or a CSS weight (400, 700…)."
     );
-    // Altri controlli di `DesignTokens.init(from:)` e `ColorToken`.
+    // Other checks of `DesignTokens.init(from:)` and `ColorToken`.
     assert_eq!(
         err(r##"{ "id": "x", "name": "X", "colors": { "ink": { "light": "#112233", "opacity": 2 } } }"##)
             .to_string(),
@@ -136,7 +136,7 @@ fn temi_non_validi_con_i_messaggi_di_swift() {
         err(r#"{ "id": 3, "name": "X" }"#).to_string(),
         "Invalid value for “id”: “wrong type”. Expected the type the schema expects."
     );
-    // Il messaggio di Swift per `reservedID`.
+    // Swift's message for `reservedID`.
     assert_eq!(
         ThemeError::ReservedId("teamsystem".into()).to_string(),
         "The id “teamsystem” belongs to a theme included in Cortex: pick another one."
@@ -144,7 +144,7 @@ fn temi_non_validi_con_i_messaggi_di_swift() {
 }
 
 #[test]
-fn import_valido_si_installa_e_si_elenca_non_valido_no() {
+fn valid_import_is_installed_and_listed_invalid_not() {
     let d = tmp();
     let src = tmp();
     let gate = isolated_gate(d.path());
@@ -175,7 +175,7 @@ fn import_valido_si_installa_e_si_elenca_non_valido_no() {
     );
     assert!(load.errors.is_empty());
 
-    // Non valido: errore come Swift, nulla installato.
+    // Invalid: error like Swift, nothing installed.
     let broken = src.path().join("rotto.json");
     std::fs::write(
         &broken,
@@ -200,7 +200,7 @@ fn import_valido_si_installa_e_si_elenca_non_valido_no() {
         .collect();
     assert_eq!(names, vec!["notte-blu.json"]);
 
-    // Un file rotto messo a mano nella cartella: negli errori, gli altri restano.
+    // A broken file put by hand in the folder: in the errors, the others stay.
     std::fs::write(d.path().join("Themes/a-rotto.json"), "{ rotto").unwrap();
     let load = themes::load(d.path());
     assert_eq!(load.themes.len(), 4);
@@ -209,7 +209,7 @@ fn import_valido_si_installa_e_si_elenca_non_valido_no() {
 }
 
 #[test]
-fn import_in_sola_lettura_rifiutato() {
+fn import_read_only_refused() {
     let d = tmp();
     let src = tmp();
     let gate = std::sync::Arc::new(cortex_tauri_lib::gate::WriteGate::new(

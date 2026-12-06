@@ -1,10 +1,10 @@
-//! Dove stanno i dati e se si possono scrivere.
+//! Where the data lives and whether it can be written.
 //!
-//! Percorso: `CORTEX_DATA_DIR` (con `~` espanso, normalizzato) oppure
-//! `$HOME/Library/Application Support/Cortex`, letto da `$HOME` così i test possono reindirizzarlo.
-//! La cartella reale è protetta: senza `CORTEX_DATA_DIR` si apre in sola lettura, salvo
-//! `CORTEX_WRITE_REAL_DATA=1` o il marcatore del passaggio (T8, `passaggio.rs`, dopo un backup
-//! verificato), e comunque mai se l'app Swift è aperta o un'altra istanza tiene il lock.
+//! Path: `CORTEX_DATA_DIR` (with `~` expanded, normalized) or `$HOME/Library/Application Support/Cortex`,
+//! read from `$HOME` so the tests can redirect it. The real folder is protected: without
+//! `CORTEX_DATA_DIR` it opens read-only, unless `CORTEX_WRITE_REAL_DATA=1` or the handover marker
+//! (T8, `passaggio.rs`, after a verified backup), and never anyway if the Swift app is open or another
+//! instance holds the lock.
 
 use crate::instance::{AcquireError, InstanceLock};
 use serde::{Deserialize, Serialize};
@@ -13,15 +13,15 @@ use std::path::{Component, Path, PathBuf};
 pub const ENV_DATA_DIR: &str = "CORTEX_DATA_DIR";
 pub const ENV_WRITE_REAL: &str = "CORTEX_WRITE_REAL_DATA";
 
-/// Le variabili d'ambiente che contano, lette una volta (i test le costruiscono a mano).
+/// The environment variables that matter, read once (the tests build them by hand).
 #[derive(Debug, Clone, Default)]
 pub struct EnvSnapshot {
     pub home: Option<PathBuf>,
     pub data_dir: Option<String>,
     pub write_real: bool,
-    /// Cartella corrente, per i percorsi relativi in `CORTEX_DATA_DIR`.
+    /// Current folder, for relative paths in `CORTEX_DATA_DIR`.
     pub cwd: Option<PathBuf>,
-    /// La home dell'utente secondo il sistema (non `$HOME`): anche la sua cartella reale è protetta.
+    /// The user's home according to the system (not `$HOME`): its real folder is protected too.
     pub account_home: Option<PathBuf>,
 }
 
@@ -39,12 +39,12 @@ impl EnvSnapshot {
     }
 }
 
-/// La home dell'utente da `getpwuid_r`, indipendente da `$HOME`.
+/// The user's home from `getpwuid_r`, independent of `$HOME`.
 fn account_home() -> Option<PathBuf> {
     use std::ffi::CStr;
     use std::os::unix::ffi::OsStrExt;
     let mut buf = vec![0 as libc::c_char; 4096];
-    // SAFETY: passwd è inizializzata da getpwuid_r; buf vive fino alla copia del percorso.
+    // SAFETY: passwd is initialized by getpwuid_r; buf lives until the path is copied.
     unsafe {
         let mut pwd: libc::passwd = std::mem::zeroed();
         let mut result: *mut libc::passwd = std::ptr::null_mut();
@@ -63,17 +63,17 @@ fn account_home() -> Option<PathBuf> {
     }
 }
 
-/// Perché la cartella è in sola lettura.
+/// Why the folder is read-only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ReadonlyReason {
-    /// Cartella reale senza `CORTEX_WRITE_REAL_DATA=1`.
+    /// Real folder without `CORTEX_WRITE_REAL_DATA=1`.
     RealDataProtected,
-    /// Un'altra istanza (Tauri o Swift) tiene `.instance.lock` ed è viva.
+    /// Another instance (Tauri or Swift) holds `.instance.lock` and is alive.
     OtherInstance { app: String, pid: u32 },
-    /// L'app Swift è aperta sulla cartella reale.
+    /// The Swift app is open on the real folder.
     SwiftAppRunning,
-    /// Non si riesce a creare o scrivere nella cartella.
+    /// The folder cannot be created or written.
     NotWritable,
 }
 
@@ -97,16 +97,16 @@ pub struct DataDirInfo {
     pub readonly_reason: Option<ReadonlyReason>,
 }
 
-/// Cosa si osserva dei processi. Mai segnali: solo lettura.
+/// What is observed about processes. Never signals: read-only.
 pub trait ProcessProbe {
-    /// L'app Swift (`…/Cortex.app/Contents/MacOS/Cortex`) è in esecuzione?
+    /// Is the Swift app (`…/Cortex.app/Contents/MacOS/Cortex`) running?
     fn swift_app_running(&self) -> bool;
-    /// Il processo esiste? (`kill(pid, 0)`, che non invia alcun segnale.)
+    /// Does the process exist? (`kill(pid, 0)`, which sends no signal.)
     fn pid_alive(&self, pid: u32) -> bool;
     fn own_pid(&self) -> u32;
 }
 
-/// La sonda vera: `ps` per l'app Swift, `kill(pid, 0)` per i pid.
+/// The real probe: `ps` for the Swift app, `kill(pid, 0)` for pids.
 pub struct SystemProbe;
 
 impl ProcessProbe for SystemProbe {
@@ -118,7 +118,7 @@ impl ProcessProbe for SystemProbe {
             Ok(out) if out.status.success() => {
                 swift_app_in_ps_output(&String::from_utf8_lossy(&out.stdout))
             }
-            // Se non si riesce a guardare, si sceglie la prudenza: come se fosse aperta.
+            // If it cannot look, choose caution: as if it were open.
             _ => true,
         }
     }
@@ -132,17 +132,17 @@ impl ProcessProbe for SystemProbe {
     }
 }
 
-/// `kill(pid, 0)`: 0 o `EPERM` = vivo, `ESRCH` = morto. Nessun segnale viene inviato.
+/// `kill(pid, 0)`: 0 or `EPERM` = alive, `ESRCH` = dead. No signal is sent.
 pub fn pid_alive(pid: u32) -> bool {
     if pid == 0 || pid > i32::MAX as u32 {
         return false;
     }
-    // SAFETY: kill con segnale 0 controlla solo l'esistenza del processo.
+    // SAFETY: kill with signal 0 only checks that the process exists.
     let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
     rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-/// Cerca nell'output di `ps -axo pid=,comm=` l'eseguibile dell'app Swift.
+/// Looks for the Swift app's executable in the output of `ps -axo pid=,comm=`.
 pub fn swift_app_in_ps_output(output: &str) -> bool {
     output.lines().any(|line| {
         let line = line.trim();
@@ -154,8 +154,8 @@ pub fn swift_app_in_ps_output(output: &str) -> bool {
     })
 }
 
-/// Espande `~` e normalizza il percorso senza toccare il disco (come `standardizedFileURL`).
-/// `None` se serve `$HOME` per espandere `~` e non c'è.
+/// Expands `~` and normalizes the path without touching the disk (like `standardizedFileURL`).
+/// `None` if `$HOME` is needed to expand `~` and is not there.
 pub fn expand_and_normalize(raw: &str, home: Option<&Path>, cwd: Option<&Path>) -> Option<PathBuf> {
     let raw = raw.trim();
     let expanded: PathBuf = if raw == "~" {
@@ -183,13 +183,13 @@ pub fn expand_and_normalize(raw: &str, home: Option<&Path>, cwd: Option<&Path>) 
     Some(out)
 }
 
-/// La cartella reale sotto una home.
+/// The real folder under a home.
 pub fn real_dir(home: &Path) -> PathBuf {
     home.join("Library/Application Support/Cortex")
 }
 
-/// Il percorso risolto sul disco anche se non esiste ancora: si canonicalizza l'antenato più vicino
-/// che esiste (symlink compresi) e si riattacca il resto.
+/// The path resolved on disk even if it does not exist yet: the nearest existing ancestor is
+/// canonicalized (symlinks included) and the rest is reattached.
 fn canonical_lenient(path: &Path) -> PathBuf {
     let mut existing = path.to_path_buf();
     let mut rest: Vec<std::ffi::OsString> = Vec::new();
@@ -210,7 +210,7 @@ fn canonical_lenient(path: &Path) -> PathBuf {
     }
 }
 
-/// Vero se `path` è la cartella reale di una delle home, o sta dentro di essa (anche via symlink).
+/// True if `path` is the real folder of one of the homes, or is inside it (also through a symlink).
 pub fn is_within_real(path: &Path, homes: &[&Path]) -> bool {
     let target = canonical_lenient(path);
     homes.iter().any(|h| {
@@ -219,8 +219,8 @@ pub fn is_within_real(path: &Path, homes: &[&Path]) -> bool {
     })
 }
 
-/// T11: la cartella sta sotto `/tmp`, `/private/tmp` o `$TMPDIR`: progetti, chat e stato si
-/// perdono al riavvio del Mac. Si guarda il percorso com'è e risolto (symlink compresi).
+/// T11: the folder is under `/tmp`, `/private/tmp` or `$TMPDIR`: projects, chats and state are lost when
+/// the Mac restarts. The path is checked as it is and resolved (symlinks included).
 pub fn is_temporary(path: &Path, tmpdir: Option<&Path>) -> bool {
     if !path.is_absolute() {
         return false;
@@ -236,8 +236,8 @@ pub fn is_temporary(path: &Path, tmpdir: Option<&Path>) -> bool {
         .any(|r| path.starts_with(r) || resolved.starts_with(r))
 }
 
-/// Il percorso e se è isolato. `None` se non si sa dove sia (niente `$HOME` per la reale o per `~`).
-/// Una `CORTEX_DATA_DIR` che punta alla cartella reale (o dentro) **non** è isolata.
+/// The path and whether it is isolated. `None` if it is unknown where it is (no `$HOME` for the real
+/// one or for `~`). A `CORTEX_DATA_DIR` pointing to the real folder (or inside it) is **not** isolated.
 pub fn resolve_path(env: &EnvSnapshot) -> Option<(PathBuf, bool)> {
     if let Some(raw) = env.data_dir.as_deref().filter(|r| !r.trim().is_empty()) {
         let p = expand_and_normalize(raw, env.home.as_deref(), env.cwd.as_deref())?;
@@ -252,8 +252,8 @@ pub fn resolve_path(env: &EnvSnapshot) -> Option<(PathBuf, bool)> {
     Some((real_dir(home), false))
 }
 
-/// Chi accende la scrittura sulla cartella reale: `CORTEX_WRITE_REAL_DATA=1` o il marcatore del
-/// passaggio (T8, `passaggio.rs`). Sulla cartella isolata nessuno (si scrive sempre).
+/// Who turns on writing to the real folder: `CORTEX_WRITE_REAL_DATA=1` or the handover marker (T8,
+/// `passaggio.rs`). On the isolated folder nobody does (it is always written).
 pub fn write_source(
     env: &EnvSnapshot,
     path: &Path,
@@ -271,7 +271,7 @@ pub fn write_source(
     }
 }
 
-/// Apre la cartella dati: decide se è scrivibile e, se sì, prende il lock di istanza.
+/// Opens the data folder: decides whether it is writable and, if so, takes the instance lock.
 pub fn open(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> (DataDirInfo, Option<InstanceLock>) {
     let Some((path, isolated)) = resolve_path(env) else {
         let info = DataDirInfo {
@@ -305,7 +305,7 @@ pub fn open(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> (DataDirInfo, Option
         if probe.swift_app_running() {
             return readonly(ReadonlyReason::SwiftAppRunning);
         }
-        // La cartella reale non si crea: se manca, la crea l'app Swift.
+        // The real folder is not created: if it is missing, the Swift app creates it.
         if !path.is_dir() {
             return readonly(ReadonlyReason::NotWritable);
         }

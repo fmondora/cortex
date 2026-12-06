@@ -1,22 +1,22 @@
-//! T11: dove aprire la finestra, deciso in Rust **prima** di `WebviewWindowBuilder` (niente salti).
+//! T11: where to open the window, decided in Rust **before** `WebviewWindowBuilder` (no jumps).
 //!
-//! La geometria salvata vale se la sua barra del titolo sta almeno in parte su uno schermo di
-//! adesso. Altrimenti (monitor staccato) la finestra va al centro dello schermo principale, con la
-//! stessa dimensione ridotta allo schermo. Massimizzata e schermo intero si ripristinano.
-//! Tutto in punti (logici), come `WebviewWindowBuilder::position` e `inner_size`.
+//! The saved geometry holds if its title bar is at least partly on a current screen. Otherwise
+//! (monitor unplugged) the window goes to the centre of the main screen, with the same size reduced
+//! to the screen. Maximized and full screen are restored.
+//! Everything in (logical) points, like `WebviewWindowBuilder::position` and `inner_size`.
 
 use crate::app_state::WindowGeometry;
 
-/// La dimensione di sempre (T0) e la minima della finestra.
+/// The usual size (T0) and the window's minimum.
 pub const DEFAULT_SIZE: (f64, f64) = (1280.0, 820.0);
 pub const MIN_SIZE: (f64, f64) = (900.0, 600.0);
-/// Quanto della barra del titolo deve stare su uno schermo perché la finestra si possa prendere:
-/// almeno 100 punti di larghezza per 20 di altezza (la striscia alta 30 punti in cima).
+/// How much of the title bar must be on a screen for the window to be grabbable: at least 100
+/// points wide by 20 high (the 30-point strip at the top).
 const TITLE_STRIP: f64 = 30.0;
 const VISIBLE_W: f64 = 100.0;
 const VISIBLE_H: f64 = 20.0;
 
-/// Un rettangolo in punti (la zona utile di uno schermo, senza barra dei menu e Dock).
+/// A rectangle in points (a screen's usable area, without the menu bar and the Dock).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
     pub x: f64,
@@ -33,7 +33,7 @@ impl Rect {
     }
 }
 
-/// Dove e quanto grande aprire la finestra.
+/// Where and how big to open the window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placement {
     pub x: f64,
@@ -42,11 +42,11 @@ pub struct Placement {
     pub height: f64,
     pub maximized: bool,
     pub fullscreen: bool,
-    /// Vero se è la geometria salvata così com'era (non ricentrata).
+    /// True if it is the saved geometry as it was (not re-centred).
     pub restored: bool,
 }
 
-/// La barra del titolo di `g` si vede su uno degli schermi?
+/// Is the title bar of `g` visible on one of the screens?
 pub fn visible_on(g: &Rect, screens: &[Rect]) -> bool {
     let strip = Rect {
         height: TITLE_STRIP.min(g.height),
@@ -69,8 +69,8 @@ fn centered(width: f64, height: f64, on: &Rect) -> (f64, f64, f64, f64) {
     )
 }
 
-/// Sceglie la geometria. `screens`: le zone utili degli schermi di adesso; `primary`: lo schermo
-/// principale (se non si sa, il primo). `None` = nessuna informazione: decide il sistema.
+/// Chooses the geometry. `screens`: the usable areas of the current screens; `primary`: the main
+/// screen (if unknown, the first). `None` = no information: the system decides.
 pub fn choose(
     saved: Option<&WindowGeometry>,
     screens: &[Rect],
@@ -87,7 +87,7 @@ pub fn choose(
                 width,
                 height,
             };
-            // Senza schermi noti non si può controllare: si prende com'era.
+            // Without known screens it cannot be checked: taken as it was.
             if screens.is_empty() || visible_on(&rect, screens) {
                 return Some(Placement {
                     x: rect.x,
@@ -156,12 +156,12 @@ mod tests {
     }
 
     #[test]
-    fn la_geometria_salvata_si_applica_com_era() {
+    fn saved_geometry_applies_as_it_was() {
         let g = geom(120, 80, 1440, 900);
         let p = choose(Some(&g), &[MAIN, RIGHT], Some(MAIN)).unwrap();
         assert_eq!((p.x, p.y, p.width, p.height), (120.0, 80.0, 1440.0, 900.0));
         assert!(p.restored && !p.maximized);
-        // Sul secondo schermo.
+        // On the second screen.
         let g = geom(2000, 200, 1600, 1000);
         let p = choose(Some(&g), &[MAIN, RIGHT], Some(MAIN)).unwrap();
         assert_eq!((p.x, p.y), (2000.0, 200.0));
@@ -169,14 +169,14 @@ mod tests {
     }
 
     #[test]
-    fn schermo_staccato_centra_sul_principale_e_riduce() {
-        // Era sul monitor a destra, che non c'è più.
+    fn unplugged_screen_centres_on_main_and_shrinks() {
+        // It was on the monitor on the right, which is gone.
         let g = geom(2000, 200, 1600, 1000);
         let p = choose(Some(&g), &[MAIN], Some(MAIN)).unwrap();
         assert!(!p.restored);
         assert_eq!((p.width, p.height), (1512.0, 920.0));
         assert_eq!((p.x, p.y), (0.0, 25.0));
-        // Più piccola dello schermo: stessa dimensione, al centro.
+        // Smaller than the screen: same size, centred.
         let g = geom(-3000, 100, 1000, 700);
         let p = choose(Some(&g), &[MAIN], Some(MAIN)).unwrap();
         assert_eq!((p.width, p.height), (1000.0, 700.0));
@@ -184,38 +184,38 @@ mod tests {
     }
 
     #[test]
-    fn basta_un_pezzo_di_barra_del_titolo() {
-        // Quasi tutta fuori a sinistra, ma 150 punti della barra si vedono.
+    fn a_piece_of_title_bar_is_enough() {
+        // Almost all off to the left, but 150 points of the bar are visible.
         let g = geom(-1290, 300, 1440, 900);
         assert!(choose(Some(&g), &[MAIN], Some(MAIN)).unwrap().restored);
-        // Solo 50 punti: non basta.
+        // Only 50 points: not enough.
         let g = geom(-1390, 300, 1440, 900);
         assert!(!choose(Some(&g), &[MAIN], Some(MAIN)).unwrap().restored);
-        // Barra del titolo sotto lo schermo.
+        // Title bar below the screen.
         let g = geom(100, 2000, 1440, 900);
         assert!(!choose(Some(&g), &[MAIN], Some(MAIN)).unwrap().restored);
     }
 
     #[test]
-    fn massimizzata_e_schermo_intero_restano() {
+    fn maximized_and_full_screen_stay() {
         let mut g = geom(0, 25, 1512, 920);
         g.maximized = true;
         let p = choose(Some(&g), &[MAIN], Some(MAIN)).unwrap();
         assert!(p.maximized && !p.fullscreen);
         g.maximized = false;
         g.fullscreen = true;
-        g.x = 5000; // anche su uno schermo staccato
+        g.x = 5000; // even on an unplugged screen
         let p = choose(Some(&g), &[MAIN], Some(MAIN)).unwrap();
         assert!(p.fullscreen && !p.restored);
     }
 
     #[test]
-    fn senza_stato_la_dimensione_di_sempre_al_centro() {
+    fn without_state_the_usual_size_centred() {
         let p = choose(None, &[MAIN], Some(MAIN)).unwrap();
         assert_eq!((p.width, p.height), (1280.0, 820.0));
         assert_eq!((p.x, p.y), (116.0, 75.0));
         assert_eq!(choose(None, &[], None), None);
-        // Mai sotto la minima.
+        // Never below the minimum.
         let g = geom(100, 100, 300, 200);
         let p = choose(Some(&g), &[MAIN], Some(MAIN)).unwrap();
         assert_eq!((p.width, p.height), (900.0, 600.0));

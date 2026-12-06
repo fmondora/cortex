@@ -1,6 +1,6 @@
-//! Sessioni per progetto (porta di `SessionStore.swift`): `sessions.json` (versione 2), agenti
-//! nei worktree con log su file e su Channel, diff, Approva (merge `--no-ff`) e Scarta. Un agente al
-//! lavoro tiene il lock di scrittura del worktree (`sessione <id>`). Nessun polling.
+//! Sessions per project (port of `SessionStore.swift`): `sessions.json` (version 2), agents in the
+//! worktrees with logs to file and to the Channel, diff, Approve (merge `--no-ff`) and Discard. A
+//! working agent holds the worktree's write lock (`sessione <id>`). No polling.
 
 use super::agent_process::{self, AgentProcess, Outcome};
 use super::diff::{self, SessionDiff};
@@ -21,45 +21,45 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const FAILURE_LINES: usize = 12;
-/// Log restituito a chi si collega (coda).
+/// Log returned to whoever attaches (tail).
 pub const LIVE_LIMIT: usize = 256 * 1024;
 
-/// Evento del log di una Sessione sul Channel.
+/// Event of a Session's log on the Channel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum SessionLogEvent {
-    /// Testo del log (righe di Cortex comprese), UTF-8 integro.
+    /// Log text (Cortex's lines included), whole UTF-8.
     Log { text: String },
-    /// L'agente è uscito: la Sessione aggiornata.
+    /// The agent exited: the updated Session.
     Finished { session: Box<SessionView> },
 }
 
 pub type LogSink = Arc<dyn Fn(SessionLogEvent) + Send + Sync>;
 pub type OnChanged = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// Una Sessione per l'IPC: il record Swift più lo stato in memoria.
+/// A Session for IPC: the Swift record plus the in-memory state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
     pub session: WorktreeSession,
     pub agent_running: bool,
-    /// Operazione git in corso (merge, scarto): i pulsanti si disattivano.
+    /// Git operation in progress (merge, discard): the buttons are disabled.
     pub busy: bool,
-    /// Il worktree non c'è più.
+    /// The worktree is gone.
     pub missing_worktree: bool,
-    /// Ultime righe del log se l'agente è in errore.
+    /// Last lines of the log if the agent is in error.
     pub failure_lines: Vec<String>,
-    /// «3 file · +12 −4» (ultimo diff calcolato), `null` se non ancora calcolato.
+    /// «3 files · +12 −4» (last computed diff), `null` if not computed yet.
     pub diff_text: Option<String>,
 }
 
-/// Esito di «Approva».
+/// Outcome of «Approve».
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApproveResult {
     pub session: SessionView,
     pub merge_commit: String,
-    /// Merge riuscito ma pulizia incompleta.
+    /// Merge succeeded but cleanup incomplete.
     pub warning: Option<String>,
 }
 
@@ -92,16 +92,16 @@ struct Inner {
     busy: HashSet<String>,
     diffs: HashMap<String, String>,
     failure: HashMap<String, Vec<String>>,
-    /// Chi ascolta il log di una Sessione (uno solo: l'ultimo riquadro che si è collegato).
+    /// Who listens to a Session's log (only one: the last pane that attached).
     sinks: HashMap<String, LogSink>,
-    /// Log del turno in corso già consegnato (e la lunghezza del file prima del turno): chi si
-    /// collega dopo riceve questo più il seguito, senza buchi né doppioni.
+    /// Log of the current turn already delivered (and the file's length before the turn): whoever
+    /// attaches later receives this plus what follows, with no gaps or duplicates.
     live: HashMap<String, (u64, String)>,
-    /// Agenti appena usciti: il diff si sta ricalcolando.
+    /// Agents just exited: the diff is being recomputed.
     exiting: HashSet<String>,
-    /// Repository con un merge o uno scarto in corso (uno alla volta per repository).
+    /// Repositories with a merge or a discard in progress (one at a time per repository).
     repo_busy: HashSet<String>,
-    /// `sessions.json` di una versione più recente: mai sovrascritto.
+    /// `sessions.json` of a newer version: never overwritten.
     newer_file: bool,
     /// T12: who started the Session (in memory: `sessions.json` keeps Swift's format).
     origin: HashMap<String, Starter>,
@@ -120,11 +120,11 @@ pub struct SessionStore {
     exited: std::sync::Condvar,
     pub warning: Mutex<Option<String>>,
     on_changed: Mutex<Option<OnChanged>>,
-    /// Attenzioni e «In esecuzione» (T3).
+    /// Attentions and «Running» (T3).
     hub: Mutex<Option<Arc<Hub>>>,
 }
 
-/// Byte `[from, to)` del log come testo (inizio allineato al carattere successivo).
+/// Bytes `[from, to)` of the log as text (start aligned to the next character).
 fn read_range(path: &str, from: u64, to: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(path) else {
@@ -154,7 +154,7 @@ fn svc(e: ServiceError) -> CortexError {
     }
 }
 
-/// Titolo dal prompt: prima riga, al massimo 60 caratteri.
+/// Title from the prompt: first line, at most 60 characters.
 pub fn title_from_prompt(prompt: &str) -> String {
     let line = prompt
         .lines()
@@ -226,9 +226,9 @@ impl SessionStore {
         *self.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
     }
 
-    /// Carica `sessions.json`. Chi risultava in corso con un agente è stato interrotto (gli agenti
-    /// non sopravvivono all'uscita). Più recente → non caricato né sovrascritto; illeggibile →
-    /// messo da parte (solo se scrivibile).
+    /// Loads `sessions.json`. Whatever was in progress with an agent was interrupted (agents do not
+    /// survive the exit). Newer → neither loaded nor overwritten; unreadable → set aside (only if
+    /// writable).
     pub fn load(&self) {
         let path = self.file();
         let Ok(bytes) = std::fs::read(&path) else {
@@ -322,7 +322,7 @@ impl SessionStore {
             .ok_or_else(|| CortexError::NotFound("Session not found.".into()))
     }
 
-    /// Le Sessioni del progetto, dalla più recente.
+    /// The project's Sessions, most recent first.
     pub fn list(&self, project_id: &str) -> Vec<SessionView> {
         let pid = project_id.to_uppercase();
         let inner = self.inner();
@@ -347,8 +347,8 @@ impl SessionStore {
 
     /* ---------- Avvio ---------- */
 
-    /// Crea branch e worktree e lancia subito l'agente nel worktree. L'agente deve essere
-    /// disponibile (e il prompt non vuoto), altrimenti non si crea nulla.
+    /// Creates branch and worktree and launches the agent in the worktree at once. The agent must be
+    /// available (and the prompt not empty), otherwise nothing is created.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         self: &Arc<Self>,
@@ -397,7 +397,7 @@ impl SessionStore {
             ));
         }
         self.agents.ensure_detected();
-        // Verifica prima di creare il worktree (il percorso vero arriva dopo).
+        // Check before creating the worktree (the real path comes later).
         self.agents
             .command(agent, prompt, root, false)
             .map_err(|m| CortexError::Conflict(format!("The agent did not start: {m}")))?;
@@ -447,9 +447,9 @@ impl SessionStore {
         self.view(&id)
     }
 
-    /// T7: branch e worktree per un giro di pipeline che modifica file, **senza** agente (i passi
-    /// li lancia la pipeline). La Sessione resta `running` finché il giro non finisce
-    /// ([`SessionStore::pipeline_ended`]); poi si rivede, si approva o si scarta come le altre.
+    /// T7: branch and worktree for a pipeline run that edits files, **without** an agent (the
+    /// pipeline launches the steps). The Session stays `running` until the run ends
+    /// ([`SessionStore::pipeline_ended`]); then it is reviewed, approved or discarded like the others.
     pub fn create_for_pipeline(
         &self,
         project_id: &str,
@@ -490,9 +490,9 @@ impl SessionStore {
         Ok(session)
     }
 
-    /// T10a: una Sessione «vuota» da usare come cartella di lavoro (chat o terminale): worktree
-    /// `cortex/<slug>` dal branch corrente, senza agente, con gli stessi controlli di
-    /// `create_session`. Approva e Scarta funzionano come per le altre.
+    /// T10a: an «empty» Session to use as a working folder (chat or terminal): worktree
+    /// `cortex/<slug>` from the current branch, without an agent, with the same checks as
+    /// `create_session`. Approve and Discard work as for the others.
     pub fn create_workspace_session(
         &self,
         project_id: &str,
@@ -513,14 +513,14 @@ impl SessionStore {
         self.view(&session.id)
     }
 
-    /// T10a: file con modifiche non committate nella cartella (`None` se non è un repository).
+    /// T10a: files with uncommitted changes in the folder (`None` if it is not a repository).
     pub fn dirty_files(&self, root: &str) -> Option<usize> {
         let repo = worktree::repository_root(&self.config.git, Path::new(root))?;
         worktree::dirty_count(&self.config.git, &repo).ok()
     }
 
-    /// T7: il giro della pipeline è finito: `ok` → «ti aspetta» (diff, Approva, Scarta), altrimenti
-    /// «interrotta» (si può comunque rivedere o scartare).
+    /// T7: the pipeline run is over: `ok` → «waiting for you» (diff, Approve, Discard), otherwise
+    /// «interrupted» (it can still be reviewed or discarded).
     pub fn pipeline_ended(&self, id: &str, ok: bool) {
         let (pid, title) = {
             let mut inner = self.inner();
@@ -546,9 +546,9 @@ impl SessionStore {
         self.changed(&pid);
     }
 
-    /// Consegna un evento del log. Il testo entra nel log «vivo» sotto lo stesso lock in cui si legge
-    /// chi ascolta: `attach_log` vede ogni blocco o nella coda restituita o sul Channel, mai in
-    /// entrambi né in nessuno dei due.
+    /// Delivers a log event. The text enters the «live» log under the same lock under which the
+    /// listener is read: `attach_log` sees every block either in the returned tail or on the
+    /// Channel, never in both nor in neither.
     fn emit(&self, id: &str, e: SessionLogEvent) {
         let sink = {
             let mut inner = self.inner();
@@ -569,7 +569,7 @@ impl SessionStore {
         }
     }
 
-    /// Lancia l'ultimo turno dell'agente nel worktree.
+    /// Launches the agent's last turn in the worktree.
     fn launch_agent(self: &Arc<Self>, id: &str) {
         let Some(session) = self.session(id) else {
             return;
@@ -696,7 +696,7 @@ impl SessionStore {
             }
         }
         let _ = self.persist();
-        // Registrato e salvato: ora l'uscita può arrivare.
+        // Registered and saved: now the exit may arrive.
         if let Some(r) = self.inner().running.get(id) {
             r.process.release();
         }
@@ -705,7 +705,7 @@ impl SessionStore {
     fn agent_did_exit(self: &Arc<Self>, id: &str, o: Outcome) {
         let (session, project) = {
             let mut inner = self.inner();
-            inner.running.remove(id); // rilascia il lock
+            inner.running.remove(id); // releases the lock
             inner.exiting.insert(id.into());
             let Some(s) = inner.sessions.iter_mut().find(|s| s.id == id) else {
                 inner.exiting.remove(id);
@@ -721,7 +721,7 @@ impl SessionStore {
             }
             let failed = !o.stopped && o.exit_code != Some(0);
             if s.status == SessionStatus::Completed {
-                // Unita mentre l'agente usciva: resta così.
+                // Merged while the agent was exiting: stays like that.
             } else if o.stopped {
                 s.status = SessionStatus::Interrupted;
             } else if o.exit_code == Some(0) {
@@ -783,7 +783,7 @@ impl SessionStore {
         self.changed(&project);
     }
 
-    /// Attende che l'agente esca e che il diff sia ricalcolato (subito se non gira).
+    /// Waits for the agent to exit and the diff to be recomputed (at once if not running).
     pub fn wait_for_agent(&self, id: &str, timeout: Duration) -> bool {
         let inner = self.inner();
         let (g, _) = self
@@ -795,8 +795,8 @@ impl SessionStore {
         !g.running.contains_key(id) && !g.exiting.contains(id)
     }
 
-    /// Riquadro (ri)aperto: la coda del log finora e, se l'agente lavora, il seguito su `sink`, che
-    /// prende il posto dell'ascoltatore precedente. Esatto: nessun blocco perso o ripetuto.
+    /// Pane (re)opened: the log's tail so far and, if the agent is working, what follows on `sink`,
+    /// which replaces the previous listener. Exact: no block lost or repeated.
     pub fn attach_log(&self, id: &str, sink: Option<LogSink>) -> CortexResult<String> {
         let s = self
             .session(id)
@@ -806,7 +806,7 @@ impl SessionStore {
         };
         let mut inner = self.inner();
         if let Some((start, live)) = inner.live.get(id).cloned() {
-            // Turni precedenti dal file (fino all'inizio di questo), poi il turno in corso dalla memoria.
+            // Previous turns from the file (up to this one's start), then the current turn from memory.
             let before = read_range(&log_path, start.saturating_sub(LIVE_LIMIT as u64), start);
             if let Some(sink) = sink {
                 inner.sinks.insert(id.into(), sink);
@@ -817,14 +817,14 @@ impl SessionStore {
         Ok(agent_process::tail(&log_path, LIVE_LIMIT as u64).unwrap_or_default())
     }
 
-    /// «Ferma»: SIGTERM al gruppo, SIGKILL dopo il timeout. Lo stato diventa «interrotta».
+    /// «Stop»: SIGTERM to the group, SIGKILL after the timeout. The state becomes «interrupted».
     pub fn stop_agent(&self, id: &str) {
         if let Some(r) = self.inner().running.get(id) {
             r.process.stop();
         }
     }
 
-    /// All'uscita dall'app: ferma tutti gli agenti e aspetta al massimo `limit`.
+    /// On app exit: stops all the agents and waits at most `limit`.
     pub fn stop_all(&self, limit: Duration) {
         let ids: Vec<String> = self.inner().running.keys().cloned().collect();
         for id in &ids {
@@ -835,7 +835,7 @@ impl SessionStore {
             .exited
             .wait_timeout_while(inner, limit, |i| !i.running.is_empty())
             .unwrap_or_else(|e| e.into_inner());
-        // Chi non ha ceduto a SIGTERM entro il limite: SIGKILL subito (l'app sta per uscire).
+        // Whoever did not yield to SIGTERM within the limit: SIGKILL at once (the app is about to exit).
         for r in inner.running.values() {
             r.process.kill_now();
         }
@@ -887,7 +887,7 @@ impl SessionStore {
         inner.repo_busy.remove(&s.repository_path);
     }
 
-    /// «Approva» (dopo la conferma): merge `--no-ff`. In caso di errore non cambia nulla.
+    /// «Approve» (after confirmation): merge `--no-ff`. On error nothing changes.
     pub fn approve(&self, id: &str) -> CortexResult<ApproveResult> {
         self.gate.check()?;
         let s = self.begin_busy(id)?;
@@ -927,7 +927,7 @@ impl SessionStore {
         })
     }
 
-    /// «Scarta» (dopo la conferma): rimuove worktree e branch, e la Sessione dall'elenco.
+    /// «Discard» (after confirmation): removes worktree and branch, and the Session from the list.
     pub fn discard(&self, id: &str) -> CortexResult<()> {
         self.gate.check()?;
         let s = self.begin_busy(id)?;
@@ -953,7 +953,7 @@ impl SessionStore {
         Ok(())
     }
 
-    /// Il progetto è un repository git?
+    /// Is the project a git repository?
     pub fn is_repository(&self, root: &str) -> bool {
         worktree::repository_root(&self.config.git, Path::new(root)).is_some()
     }

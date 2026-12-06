@@ -1,8 +1,8 @@
-//! T5: bot come cartella. Matrice modalità × azione del server `cortex_*` (pura e via JSON-RPC),
-//! turno del bot con il Claude finto (che parla davvero con il server attraverso il relay stdio),
-//! chat col bot, memoria nelle due modalità, SOUL con cronologia, duplica/archivia/elimina
-//! (Cestino finto in /tmp), orari con orologio finto, budget e coda per progetto, compiti tra bot,
-//! 50 bot. Tutto sotto /tmp; nessun `claude` vero.
+//! T5: bots as folders. Mode × action matrix of the `cortex_*` server (pure and via JSON-RPC), the
+//! bot's turn with the fake Claude (which really talks to the server through the stdio relay), chat
+//! with the bot, memory in both modes, SOUL with history, duplicate/archive/delete (fake Trash in
+//! /tmp), schedules with a fake clock, budget and queue per project, tasks between bots, 50 bots.
+//! All under /tmp; no real `claude`.
 
 mod common;
 
@@ -37,16 +37,16 @@ const S_OTHER: &str = "5E55105E-0000-4000-8000-0000000000BB";
 const CHAT_RO: &str = "C0000000-0000-4000-8000-000000000001";
 const CHAT_EDIT: &str = "C0000000-0000-4000-8000-000000000002";
 
-/* ---------- Host finto: registra le azioni vere ---------- */
+/* ---------- Fake host: records the real actions ---------- */
 
 #[derive(Default)]
 struct FakeHost {
     calls: Mutex<Vec<String>>,
     roots: Vec<(String, String)>,
     runner: Mutex<Option<std::sync::Weak<BotRunner>>>,
-    /// Bash acceso nei predefiniti chat del progetto: una chat nuova scriverebbe nella principale.
+    /// Bash on in the project's chat defaults: a new chat would write in the main folder.
     bash_default: std::sync::atomic::AtomicBool,
-    /// Millisecondi di attesa in `start_session` (per le corse fra due approvazioni).
+    /// Milliseconds of waiting in `start_session` (for races between two approvals).
     slow_ms: std::sync::atomic::AtomicU64,
 }
 
@@ -354,7 +354,7 @@ impl Env {
     }
 }
 
-/// Una chiamata `tools/call` al server: (testo, isError).
+/// A `tools/call` call to the server: (text, isError).
 fn call(server: &McpServer, tool: &str, args: Value) -> (String, bool) {
     let req = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": tool, "arguments": args } });
     let resp: Value = serde_json::from_str(&server.handle_line(&req.to_string()).unwrap()).unwrap();
@@ -368,7 +368,7 @@ fn call(server: &McpServer, tool: &str, args: Value) -> (String, bool) {
     )
 }
 
-/* ---------- 1. Matrice modalità × azione ---------- */
+/* ---------- 1. Mode × action matrix ---------- */
 
 #[test]
 fn matrice_modalita_azione_pura() {
@@ -386,7 +386,7 @@ fn matrice_modalita_azione_pura() {
         MergeSession { own: false },
         Propose,
     ];
-    // Attese per progetto abilitato: A = Allow, P = proposta. (Riga per modalità, colonna per azione.)
+    // Expected per enabled project: A = Allow, P = proposal. (Row per mode, column per action.)
     // T12: a bot-started Session (third column) is a proposal in every mode but «Full access».
     let expect = [
         (Ask, "AAPPPPPPPA"),
@@ -405,7 +405,7 @@ fn matrice_modalita_azione_pura() {
                     want as char
                 ),
             }
-            // Fuori dai progetti abilitati: rifiutata sempre, tranne la lettura dello stato.
+            // Outside the enabled projects: always refused, except reading the state.
             let off = decide(mode, *act, false);
             if *act == ReadStatus {
                 assert_eq!(off, Decision::Allow);
@@ -531,7 +531,7 @@ fn matrice_via_server_jsonrpc() {
                 }
                 Decision::Deny(_) => unreachable!(),
             }
-            // Lo stesso su un progetto non abilitato: rifiutato, nessuna azione, nessuna Attenzione.
+            // The same on a project that is not enabled: refused, no action, no Attention.
             let mut off = args.clone();
             if off.get("projectID").is_some() {
                 off["projectID"] = json!(B);
@@ -545,7 +545,7 @@ fn matrice_via_server_jsonrpc() {
                 );
             }
         }
-        // Stato di tutti i progetti: sempre.
+        // State of all projects: always.
         let (text, err) = call(&srv, "cortex_project_status", json!({ "projectID": B }));
         assert!(!err && text.contains("\"enabled\": false"), "{text}");
         let (text, err) = call(&srv, "cortex_list_projects", json!({}));
@@ -554,7 +554,7 @@ fn matrice_via_server_jsonrpc() {
 }
 
 #[test]
-fn proposta_approvata_esegue_l_azione_e_rifiutata_no() {
+fn approved_proposal_runs_the_action_and_rejected_does_not() {
     let e = env();
     let bot = e.bot("Prudente", PermissionMode::Ask, &[A]);
     let srv = e.server(&bot);
@@ -582,13 +582,13 @@ fn proposta_approvata_esegue_l_azione_e_rifiutata_no() {
     );
     let p = mcp::proposals(&e.store.dir(&bot.id).unwrap()).items;
     assert_eq!(p[0].status, mcp::ProposalStatus::Approved);
-    // La Sessione approvata conta come lanciata dal bot.
+    // The approved Session counts as launched by the bot.
     assert!(e
         .store
         .state(&bot.id)
         .launched_sessions
         .contains(&S_OWN.to_string()));
-    // Rifiutata: niente azione. E la stessa proposta in attesa non si duplica.
+    // Rejected: no action. And the same pending proposal is not duplicated.
     call(
         &srv,
         "cortex_send_to_chat",
@@ -616,7 +616,7 @@ fn proposta_approvata_esegue_l_azione_e_rifiutata_no() {
         .on_attention(&att, AttentionAction::Reject)
         .unwrap();
     assert_eq!(e.host.calls().len(), 1);
-    // Progetto tolto prima dell'approvazione: fallisce, nessuna azione.
+    // Project removed before approval: fails, no action.
     call(
         &srv,
         "cortex_open_terminal",
@@ -637,7 +637,7 @@ fn proposta_approvata_esegue_l_azione_e_rifiutata_no() {
 }
 
 #[test]
-fn jsonrpc_initialize_elenco_e_errori() {
+fn jsonrpc_initialize_list_and_errors() {
     let e = env();
     let bot = e.bot("Rpc", PermissionMode::Ask, &[]);
     let srv = e.server(&bot);
@@ -681,20 +681,20 @@ fn jsonrpc_initialize_elenco_e_errori() {
     assert_eq!(unknown["error"]["code"], -32601);
     let bad: Value = serde_json::from_str(&srv.handle_line("{rotto").unwrap()).unwrap();
     assert_eq!(bad["error"]["code"], -32700);
-    // Bot in pausa: nessuna azione.
+    // Paused bot: no action.
     e.store.modify(&bot.id, |c| c.paused = true).unwrap();
     let (_, err) = call(&srv, "cortex_list_projects", json!({}));
     assert!(err);
 }
 
-/* ---------- 2. Turno del bot con il CLI finto ---------- */
+/* ---------- 2. The bot's turn with the fake CLI ---------- */
 
 fn mcp_requests(lines: &[Value]) -> String {
     lines.iter().map(|l| format!("{l}\n")).collect()
 }
 
 #[test]
-fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
+fn bot_turn_arguments_cwd_mcp_and_read_only() {
     let e = env();
     let bot = e.bot("Tester", PermissionMode::Ask, &[A]);
     let dir = e.store.dir(&bot.id).unwrap();
@@ -727,7 +727,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
     let calls = e.calls();
     assert_eq!(calls.len(), 1);
     let (args, cwd) = &calls[0];
-    // cwd = cartella del bot.
+    // cwd = the bot's folder.
     assert_eq!(
         Path::new(cwd).canonicalize().unwrap(),
         dir.canonicalize().unwrap()
@@ -746,7 +746,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
         Some("user")
     );
     assert!(args.contains(&"--strict-mcp-config".to_string()));
-    // Sola lettura: solo Read Glob Grep e i cortex_*, niente Bash/Edit/Write.
+    // Read only: only Read Glob Grep and the cortex_*, no Bash/Edit/Write.
     assert_eq!(
         arg_after(args, "--tools").as_deref(),
         Some("Read,Glob,Grep")
@@ -762,7 +762,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
     assert!(!args
         .iter()
         .any(|a| a.contains("bypassPermissions") || a == "--dangerously-skip-permissions"));
-    // Solo il progetto abilitato in lettura.
+    // Only the enabled project, read only.
     let add: Vec<&String> = args
         .iter()
         .enumerate()
@@ -771,7 +771,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
         .collect();
     assert_eq!(add.len(), 1);
     assert!(add[0].ends_with("/alfa"));
-    // Prompt di sistema: SOUL, MEMORY, istruzioni, stato.
+    // System prompt: SOUL, MEMORY, instructions, state.
     let sys = arg_after(args, "--append-system-prompt").unwrap();
     assert!(
         sys.contains("# Tester")
@@ -785,7 +785,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
             && sys.contains("not enabled")
     );
     assert!(sys.contains("Permission mode: Ask"));
-    // Configurazione MCP: il relay di Cortex, con il socket del turno; tutto sparito a turno finito.
+    // MCP configuration: Cortex's relay, with the turn's socket; all gone when the turn ends.
     let cfg_path = arg_after(args, "--mcp-config").unwrap();
     assert!(
         !Path::new(&cfg_path).exists(),
@@ -798,7 +798,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
         "socket o configurazione rimasti"
     );
 
-    // Il finto ha parlato davvero con il server: risposte, rifiuto, proposta, memoria.
+    // The fake really talked to the server: answers, refusal, proposal, memory.
     let out = std::fs::read_to_string(&e.mcp_out).unwrap();
     let resp: Vec<Value> = out
         .lines()
@@ -825,7 +825,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
     assert!(open
         .iter()
         .any(|a| a.kind == AttentionKind::MemoryPending && a.source.id == bot.id));
-    // Registro del giro.
+    // Log of the run.
     let logs = e.store.logs(&bot.id);
     assert_eq!(logs.len(), 1);
     let text = std::fs::read_to_string(dir.join(&logs[0])).unwrap();
@@ -835,7 +835,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
             && text.contains("Ho parlato con Cortex"),
         "{text}"
     );
-    // Conta nel budget e segna l'ultimo giro.
+    // Counts in the budget and marks the last run.
     let st = e.store.state(&bot.id);
     assert_eq!(st.runs.values().sum::<u32>(), 1);
     assert!(st.last_run_at.is_some());
@@ -843,7 +843,7 @@ fn turno_del_bot_argomenti_cwd_mcp_e_sola_lettura() {
 }
 
 #[test]
-fn relay_senza_gettone_giusto_non_risponde() {
+fn relay_without_the_right_token_does_not_answer() {
     let e = env();
     let bot = e.bot("Chiuso", PermissionMode::Ask, &[]);
     let server = Arc::new(e.server(&bot));
@@ -873,7 +873,7 @@ fn relay_senza_gettone_giusto_non_risponde() {
 }
 
 #[test]
-fn piattaforme_non_verificate_non_girano() {
+fn unverified_platforms_do_not_run() {
     let e = env();
     let mut d = draft("Codice");
     d.agent.provider = Provider::Codex;
@@ -888,7 +888,7 @@ fn piattaforme_non_verificate_non_girano() {
         .unwrap_err();
     assert!(matches!(err, CortexError::NotAvailable(_)));
     assert!(e.calls().is_empty());
-    // Modalità non supportata: si scende, mai si sale, e lo si dice.
+    // Unsupported mode: it goes down, never up, and says so.
     let mut c = bot.clone();
     c.permission_mode = PermissionMode::FullAccess;
     let (saved, notice) = e.store.update(&bot.id, c).unwrap();
@@ -903,10 +903,10 @@ fn piattaforme_non_verificate_non_girano() {
 
 /* ---------- Chat col bot ---------- */
 
-/// Quando la chat dice «finito» il bot è già libero: chi scrive subito il messaggio dopo non
-/// trova «sta già lavorando» (il posto si liberava dopo `Finished`, e sotto carico si vedeva).
+/// When the chat says «finished» the bot is already free: whoever writes the next message at once
+/// does not find «already working» (the slot was freed after `Finished`, and under load it showed).
 #[test]
-fn chat_col_bot_libero_quando_il_turno_finisce() {
+fn bot_chat_free_when_the_turn_ends() {
     use cortex_tauri_lib::chat::store::{ChatEvent, EventSink};
     let e = env_with("ok");
     let bot = e.bot("Svelto", PermissionMode::Ask, &[A]);
@@ -934,12 +934,12 @@ fn chat_col_bot_libero_quando_il_turno_finisce() {
     chats.send(&place, &s.id, "ciao", sink).unwrap();
     c.wait_finished(Duration::from_secs(20));
     assert_eq!(*busy_at_finish.lock().unwrap(), Some(false));
-    // Il registro del turno è già scritto.
+    // The turn's log is already written.
     assert_eq!(e.store.logs(&bot.id).len(), 1);
 }
 
 #[test]
-fn chat_col_bot_nella_sua_cartella_con_ripresa() {
+fn bot_chat_in_its_folder_with_resume() {
     let e = env_with("ok");
     let bot = e.bot("Chiacchierone", PermissionMode::Ask, &[A]);
     let dir = e.store.dir(&bot.id).unwrap();
@@ -985,13 +985,13 @@ fn chat_col_bot_nella_sua_cartella_con_ripresa() {
         .logs(&bot.id)
         .len()
         == 2));
-    // Il registro si scrive un attimo prima di liberare il posto.
+    // The log is written a moment before freeing the slot.
     assert!(eventually(Duration::from_secs(5), || !e
         .runner
         .is_active(&bot.id)));
-    // Le chat non contano nel budget dei giri automatici.
+    // Chats do not count in the automatic runs' budget.
     assert_eq!(e.store.state(&bot.id).runs.values().sum::<u32>(), 0);
-    // Trigger «chat» spento: il turno non parte e lo dice.
+    // «chat» trigger off: the turn does not start and says so.
     e.store
         .modify(&bot.id, |c| c.triggers.chat = false)
         .unwrap();
@@ -1001,10 +1001,10 @@ fn chat_col_bot_nella_sua_cartella_con_ripresa() {
     assert_eq!(e.calls().len(), 2);
 }
 
-/* ---------- 3. Memoria, SOUL, duplica/archivia/elimina ---------- */
+/* ---------- 3. Memory, SOUL, duplicate/archive/delete ---------- */
 
 #[test]
-fn memoria_propone_e_approvo_io() {
+fn memory_proposes_and_i_approve() {
     let e = env();
     let bot = e.bot("Memore", PermissionMode::Ask, &[]);
     assert_eq!(
@@ -1038,7 +1038,7 @@ fn memoria_propone_e_approvo_io() {
         .unwrap();
     assert_eq!(att.kind, AttentionKind::MemoryPending);
     assert!(att.title.contains("2 things"));
-    // Una per una: approva la prima, scarta la seconda.
+    // One by one: approve the first, discard the second.
     let v = memory::view(&dir);
     memory::approve(&e.store, &e.hub, &bot, Some(&v.pending[0].id)).unwrap();
     assert!(e
@@ -1058,7 +1058,7 @@ fn memoria_propone_e_approvo_io() {
             .is_none(),
         "niente in attesa: Attenzione chiusa"
     );
-    // Dall'Attenzione: Approva = tutte.
+    // From the Attention: Approve = all.
     memory::remember(&e.store, &e.hub, &bot, "Terza").unwrap();
     memory::remember(&e.store, &e.hub, &bot, "Quarta").unwrap();
     let att = e
@@ -1075,7 +1075,7 @@ fn memoria_propone_e_approvo_io() {
 }
 
 #[test]
-fn memoria_scrive_da_sola_con_annulla_e_compattazione() {
+fn memory_writes_by_itself_with_undo_and_compaction() {
     let e = env();
     let mut bot = e.bot("Autonomo", PermissionMode::Ask, &[]);
     bot = e
@@ -1100,7 +1100,7 @@ fn memoria_scrive_da_sola_con_annulla_e_compattazione() {
         .unwrap()
         .contains("venerdì"));
     assert!(memory::view(&dir).recent.is_empty());
-    // Oltre 20 KB: un'Attenzione che propone di compattare; il file non si tocca.
+    // Beyond 20 KB: an Attention proposing to compact; the file is not touched.
     let big = "x".repeat(21 * 1024);
     memory::write(&e.store, &e.hub, &bot, &big).unwrap();
     let src = format!("{}:compatta", bot.id);
@@ -1119,7 +1119,7 @@ fn memoria_scrive_da_sola_con_annulla_e_compattazione() {
 }
 
 #[test]
-fn soul_cronologia_ripristina_e_proposta_dalla_chat() {
+fn soul_history_restore_and_proposal_from_the_chat() {
     let e = env();
     let bot = e.bot("Anima", PermissionMode::Ask, &[]);
     let dir = e.store.dir(&bot.id).unwrap();
@@ -1130,7 +1130,7 @@ fn soul_cronologia_ripristina_e_proposta_dalla_chat() {
     let h = soul::history(&dir);
     assert_eq!(h.iter().map(|v| v.n).collect::<Vec<_>>(), vec![2, 1]);
     assert_eq!(soul::read_version(&dir, 1).unwrap(), v0);
-    // Ripristina la prima: la tre va nella cronologia, nessuna versione si perde.
+    // Restore the first: the third goes into the history, no version is lost.
     soul::restore(&e.store, &dir, 1).unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("SOUL.md")).unwrap(), v0);
     assert_eq!(soul::history(&dir).len(), 3);
@@ -1138,10 +1138,10 @@ fn soul_cronologia_ripristina_e_proposta_dalla_chat() {
         soul::read_version(&dir, 3).unwrap(),
         "# Anima\n\nVersione tre.\n"
     );
-    // Uno snapshot uguale all'ultimo non si ripete.
+    // A snapshot equal to the last is not repeated.
     assert_eq!(soul::snapshot(&e.store, &dir).unwrap(), Some(4));
     assert_eq!(soul::snapshot(&e.store, &dir).unwrap(), None);
-    // «D'ora in poi …» → proposta con diff; Applica → regola in SOUL.md, versione in cronologia.
+    // «From now on …» → proposal with diff; Apply → rule in SOUL.md, version in the history.
     assert_eq!(
         soul::rule_from("Ciao! D'ora in poi scrivi più corto."),
         Some("Scrivi più corto.".into())
@@ -1170,13 +1170,13 @@ fn soul_cronologia_ripristina_e_proposta_dalla_chat() {
     let before = std::fs::read_to_string(dir.join("SOUL.md")).unwrap();
     let next = soul::apply_proposal(&e.store, &dir).unwrap();
     assert!(next.contains("- Cita sempre il file.") && !next.contains(store::RULES_EMPTY));
-    // La versione di prima resta in cronologia (qui c'era già: nessun doppione).
+    // The previous version stays in the history (it was already there: no duplicate).
     assert_eq!(
         soul::read_version(&dir, soul::history(&dir)[0].n).unwrap(),
         before
     );
     assert!(soul::proposal(&dir).is_none());
-    // Seconda regola: va in coda alle regole.
+    // Second rule: appended to the rules.
     soul::propose_from_message(&e.store, &dir, "da ora in poi niente emoji").unwrap();
     let next = soul::apply_proposal(&e.store, &dir).unwrap();
     let i1 = next.find("- Cita sempre il file.").unwrap();
@@ -1185,7 +1185,7 @@ fn soul_cronologia_ripristina_e_proposta_dalla_chat() {
 }
 
 #[test]
-fn duplica_archivia_elimina_nel_cestino() {
+fn duplicate_archive_delete_to_trash() {
     let e = env();
     let bot = e.bot("Originale", PermissionMode::AcceptEdits, &[A]);
     let dir = e.store.dir(&bot.id).unwrap();
@@ -1226,7 +1226,7 @@ fn duplica_archivia_elimina_nel_cestino() {
         e.service.duplicate(&bot.id).unwrap().slug,
         "originale-copia-2"
     );
-    // Archivia e ripristina.
+    // Archive and restore.
     let v = e
         .service
         .set_flags(&bot.id, Some(true), None, None)
@@ -1250,7 +1250,7 @@ fn duplica_archivia_elimina_nel_cestino() {
         .set_flags(&bot.id, None, None, Some(false))
         .unwrap();
     assert!(!v.config.archived);
-    // Elimina: nel Cestino (finto, in /tmp), mai cancellato; le sue Attenzioni si chiudono.
+    // Delete: to the Trash (fake, in /tmp), never deleted; its Attentions close.
     memory::remember(&e.store, &e.hub, &bot, "da chiudere").unwrap();
     let target = PathBuf::from(e.service.delete(&bot.id).unwrap());
     assert!(target.starts_with(&e.trash));
@@ -1268,7 +1268,7 @@ fn duplica_archivia_elimina_nel_cestino() {
 }
 
 #[test]
-fn bot_json_formato_e_validazione() {
+fn bot_json_format_and_validation() {
     let e = env();
     let bot = e.bot("Formato", PermissionMode::Ask, &[A]);
     let dir = e.store.dir(&bot.id).unwrap();
@@ -1283,7 +1283,7 @@ fn bot_json_formato_e_validazione() {
     assert!(!raw.ends_with('\n'));
     let back: BotConfig = serde_json::from_str(&raw).unwrap();
     assert_eq!(back, bot);
-    // File grezzo: valido sì, id diverso o cron rotto no.
+    // Raw file: valid yes, different id or broken cron no.
     let edited = raw.replace("\"Formato\"", "\"Formato 2\"");
     assert_eq!(
         e.store.write_raw(&bot.id, &edited).unwrap().name,
@@ -1302,7 +1302,7 @@ fn bot_json_formato_e_validazione() {
     let mut c = bot.clone();
     c.name = "  ".into();
     assert!(e.store.update(&bot.id, c).is_err());
-    // Un bot.json illeggibile va in backup accanto, gli altri restano.
+    // An unreadable bot.json goes to a backup next to it, the others stay.
     let broken = e.store.root.join("rotto");
     std::fs::create_dir_all(&broken).unwrap();
     std::fs::write(broken.join("bot.json"), "{ rotto").unwrap();
@@ -1316,12 +1316,12 @@ fn bot_json_formato_e_validazione() {
     assert!(!e.store.warnings().is_empty());
 }
 
-/* ---------- 4. Orari con orologio finto, budget e coda ---------- */
+/* ---------- 4. Schedules with a fake clock, budget and queue ---------- */
 
 #[test]
 fn cron_prossima_scadenza() {
     let c = Cron::parse("0 9 * * 1-5").unwrap();
-    // Sabato 5/12/2026 → lunedì 7/12 alle 9.
+    // Saturday 5/12/2026 → Monday 7/12 at 9.
     assert_eq!(
         c.next_after(at(2026, 12, 5, 12, 0), &Utc),
         Some(at(2026, 12, 7, 9, 0))
@@ -1335,13 +1335,13 @@ fn cron_prossima_scadenza() {
         c.next_after(at(2026, 12, 7, 10, 7), &Utc),
         Some(at(2026, 12, 7, 10, 15))
     );
-    // Fine mese: il 31 salta i mesi che non ce l'hanno.
+    // End of month: the 31st skips the months without one.
     let c = Cron::parse("0 0 31 * *").unwrap();
     assert_eq!(
         c.next_after(at(2026, 11, 1, 0, 0), &Utc),
         Some(at(2026, 12, 31, 0, 0))
     );
-    // Giorno del mese o della settimana (come cron): il 1° oppure di domenica.
+    // Day of the month or of the week (like cron): the 1st or on Sunday.
     let c = Cron::parse("0 8 1 * 0").unwrap();
     assert_eq!(
         c.next_after(at(2026, 12, 2, 0, 0), &Utc),
@@ -1362,7 +1362,7 @@ fn cron_prossima_scadenza() {
     ] {
         assert!(Cron::parse(bad).is_err(), "{bad}");
     }
-    // Un fuso con l'ora legale saltata (2:30 non esiste): si va alla prima ora valida dopo.
+    // A time zone with the skipped DST hour (2:30 does not exist): go to the first valid time after.
     let fixed = chrono::FixedOffset::east_opt(3600).unwrap();
     assert_eq!(
         Cron::parse("30 2 * * *")
@@ -1373,21 +1373,21 @@ fn cron_prossima_scadenza() {
 }
 
 #[test]
-fn scadenze_perse_partono_una_volta() {
+fn missed_deadlines_start_once() {
     let slot = schedule::Slot {
         bot_id: "B".into(),
         schedule_id: "S".into(),
         cron: "0 * * * *".into(),
         since: at(2026, 12, 7, 8, 30),
     };
-    // Dalle 8:30 alle 13:10 se ne sono perse cinque: una sola parte, la prossima è alle 14.
+    // From 8:30 to 13:10 five were missed: only one starts, the next is at 14.
     let (fire, next) = schedule::due(std::slice::from_ref(&slot), at(2026, 12, 7, 13, 10), &Utc);
     assert_eq!(fire.len(), 1);
     assert_eq!(next, Some(at(2026, 12, 7, 14, 0)));
     let (fire, next) = schedule::due(&[slot], at(2026, 12, 7, 8, 40), &Utc);
     assert!(fire.is_empty());
     assert_eq!(next, Some(at(2026, 12, 7, 9, 0)));
-    // Il timer dorme fino alla scadenza, al più 15 minuti (il sonno del Mac non conta).
+    // The timer sleeps until the deadline, at most 15 minutes (the Mac's sleep does not count).
     assert_eq!(
         schedule::sleep_for(at(2026, 12, 7, 8, 59), Some(at(2026, 12, 7, 9, 0))),
         Duration::from_secs(60)
@@ -1399,7 +1399,7 @@ fn scadenze_perse_partono_una_volta() {
 }
 
 #[test]
-fn orari_con_orologio_finto_e_pausa_globale() {
+fn schedules_with_fake_clock_and_global_pause() {
     let e = env_with("ok");
     let mut d = draft("Mattiniero");
     d.triggers.schedules = vec![Schedule {
@@ -1409,12 +1409,12 @@ fn orari_con_orologio_finto_e_pausa_globale() {
         enabled: true,
     }];
     let bot = e.store.create(d).unwrap().1;
-    // Primo sguardo alle 10: l'orario si registra «da adesso», niente parte per il passato.
+    // First look at 10: the schedule is recorded «from now», nothing starts for the past.
     e.set_clock(at(2026, 12, 7, 10, 0));
     let next = e.service.scheduler.tick(at(2026, 12, 7, 10, 0), &Utc);
     assert_eq!(next, Some(at(2026, 12, 8, 9, 0)));
     assert!(e.calls().is_empty());
-    // L'app resta chiusa due giorni: al risveglio parte una volta sola.
+    // The app stays closed two days: on wake-up it starts only once.
     e.set_clock(at(2026, 12, 10, 7, 0));
     e.service.scheduler.tick(at(2026, 12, 10, 7, 0), &Utc);
     e.wait_idle(&bot.id);
@@ -1433,7 +1433,7 @@ fn orari_con_orologio_finto_e_pausa_globale() {
     )
     .unwrap();
     assert!(log.contains("scheduled run"));
-    // Pausa globale e bot in pausa: niente parte.
+    // Global pause and paused bot: nothing starts.
     e.store.set_paused_all(true).unwrap();
     assert_eq!(
         e.service.scheduler.tick(at(2026, 12, 11, 9, 30), &Utc),
@@ -1480,7 +1480,7 @@ fn budget_giornaliero() {
         .find(|a| a.kind == AttentionKind::BotFailed)
         .unwrap();
     assert_eq!(att.bot_id.as_deref(), Some(bot.id.as_str()));
-    // Il giorno dopo si riparte.
+    // The next day it starts again.
     e.set_clock(at(2026, 12, 8, 10, 0));
     assert!(e
         .runner
@@ -1494,7 +1494,7 @@ fn budget_giornaliero() {
 }
 
 #[test]
-fn coda_per_progetto_e_un_turno_per_bot() {
+fn queue_per_project_and_one_turn_per_bot() {
     let e = env_with("silence");
     let b1 = e.bot("Uno", PermissionMode::Ask, &[A]);
     let b2 = e.bot("Due", PermissionMode::Ask, &[A]);
@@ -1518,7 +1518,7 @@ fn coda_per_progetto_e_un_turno_per_bot() {
         })
         .unwrap();
     assert_eq!(r2, RequestOutcome::Queued { position: 1 });
-    // Su un altro progetto c'è posto.
+    // On another project there is room.
     let r3 = e
         .runner
         .request(RunRequest {
@@ -1530,7 +1530,7 @@ fn coda_per_progetto_e_un_turno_per_bot() {
     assert!(matches!(r3, RequestOutcome::Started { .. }));
     let q = e.runner.project_queue(A);
     assert_eq!((q.running, q.max, q.queued), (1, 1, 1));
-    // Lo stesso orario si accoda una volta sola; lo stesso bot non parte due volte.
+    // The same schedule is queued only once; the same bot does not start twice.
     let sch = Trigger::Schedule {
         schedule_id: "X".into(),
     };
@@ -1564,7 +1564,7 @@ fn coda_per_progetto_e_un_turno_per_bot() {
             .unwrap(),
         RequestOutcome::Queued { .. }
     ));
-    // «Ferma» il primo: il secondo parte da solo dalla coda.
+    // «Stop» the first: the second starts on its own from the queue.
     e.runner.stop(&b1.id);
     assert!(eventually(Duration::from_secs(10), || e
         .runner
@@ -1575,7 +1575,7 @@ fn coda_per_progetto_e_un_turno_per_bot() {
         .list()
         .iter()
         .any(|r| r.bot_id.as_deref() == Some(b2.id.as_str()))));
-    // Alzare il massimo libera la coda.
+    // Raising the maximum frees the queue.
     e.store.set_max_concurrent(A, 3).unwrap();
     for b in [&b1, &b2, &b3] {
         e.runner.stop(&b.id);
@@ -1586,10 +1586,10 @@ fn coda_per_progetto_e_un_turno_per_bot() {
     assert!(e.store.set_max_concurrent(A, 0).is_err());
 }
 
-/* ---------- Compiti tra bot ---------- */
+/* ---------- Tasks between bots ---------- */
 
 #[test]
-fn compiti_stati_e_limiti_anti_ciclo() {
+fn tasks_states_and_anti_cycle_limits() {
     use TaskStatus::*;
     assert!(tasks::can_transition(Queued, Running));
     assert!(
@@ -1634,7 +1634,7 @@ fn compiti_stati_e_limiti_anti_ciclo() {
 }
 
 #[test]
-fn passaggio_di_compito_turno_del_destinatario_e_ritorno_al_mittente() {
+fn task_handoff_recipient_turn_and_return_to_sender() {
     let e = env();
     let a = e.bot("Mittente", PermissionMode::Ask, &[]);
     let b = e.bot("Ricevente", PermissionMode::Ask, &[]);
@@ -1649,7 +1649,7 @@ fn passaggio_di_compito_turno_del_destinatario_e_ritorno_al_mittente() {
     );
     assert!(!err, "{text}");
     let task = e.tasks.sent(&a.id).pop().unwrap();
-    // Il destinatario fa un giro con il compito come messaggio.
+    // The recipient does a run with the task as the message.
     assert!(eventually(Duration::from_secs(20), || e
         .store
         .logs(&b.id)
@@ -1666,7 +1666,7 @@ fn passaggio_di_compito_turno_del_destinatario_e_ritorno_al_mittente() {
         })
         .unwrap();
     assert!(arg_after(&first.0, "-p").unwrap().contains(&task.id));
-    // Finito senza cortex_task_reply: chiuso con il testo del giro, e il mittente viene avvisato.
+    // Finished without cortex_task_reply: closed with the run's text, and the sender is notified.
     let done = e.tasks.get(&task.id).unwrap();
     assert_eq!(done.status, TaskStatus::Done);
     assert!(done.result.unwrap().contains("Ho parlato con Cortex"));
@@ -1679,7 +1679,7 @@ fn passaggio_di_compito_turno_del_destinatario_e_ritorno_al_mittente() {
     assert!(e.calls().iter().any(|(args, _)| arg_after(args, "-p")
         .unwrap_or_default()
         .contains("is finished")));
-    // Verso un bot non ammesso o archiviato: rifiutato.
+    // Towards a bot not allowed or archived: refused.
     let c = e.bot("Terzo", PermissionMode::Ask, &[]);
     let (text, err) = call(
         &srv,
@@ -1687,7 +1687,7 @@ fn passaggio_di_compito_turno_del_destinatario_e_ritorno_al_mittente() {
         json!({ "toBot": c.name, "testo": "x" }),
     );
     assert!(err && text.starts_with("Refused"));
-    // cortex_task_reply solo dal destinatario.
+    // cortex_task_reply only from the recipient.
     let t = e
         .tasks
         .create(Party::user(), &b.id, "", "per Bruno", None, None)
@@ -1729,14 +1729,14 @@ fn cinquanta_bot_elenco_veloce() {
     eprintln!("50 bot elencati in {ms:.1} ms");
 }
 
-/* ---------- Dalla revisione: regressioni ---------- */
+/* ---------- From the review: regressions ---------- */
 
 #[test]
-fn chat_nuova_con_bash_del_progetto_conta_come_cartella_principale() {
+fn new_chat_with_project_bash_counts_as_main_folder() {
     let e = env();
     let bot = e.bot("Scrittore", PermissionMode::AcceptEdits, &[A]);
     let srv = e.server(&bot);
-    // Predefiniti senza Bash: la chat nuova legge soltanto, «Accetta modifiche» la apre.
+    // Defaults without Bash: the new chat only reads, «Accept edits» opens it.
     let (text, err) = call(
         &srv,
         "cortex_send_to_chat",
@@ -1744,7 +1744,7 @@ fn chat_nuova_con_bash_del_progetto_conta_come_cartella_principale() {
     );
     assert!(!err && !text.contains("pendingApproval"), "{text}");
     assert_eq!(e.host.calls().len(), 1);
-    // Predefiniti con Bash: scriverebbe nella principale, quindi è una proposta.
+    // Defaults with Bash: it would write in the main folder, so it is a proposal.
     e.host
         .bash_default
         .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1755,7 +1755,7 @@ fn chat_nuova_con_bash_del_progetto_conta_come_cartella_principale() {
     );
     assert!(text.contains("\"pendingApproval\""), "{text}");
     assert_eq!(e.host.calls().len(), 1);
-    // In «Accesso completo» sì.
+    // In «Full access» yes.
     e.store
         .modify(&bot.id, |c| c.permission_mode = PermissionMode::FullAccess)
         .unwrap();
@@ -1769,7 +1769,7 @@ fn chat_nuova_con_bash_del_progetto_conta_come_cartella_principale() {
 }
 
 #[test]
-fn proposta_approvata_due_volte_insieme_si_esegue_una_volta() {
+fn proposal_approved_twice_at_once_runs_once() {
     let e = env();
     let bot = e.bot("Doppio", PermissionMode::Ask, &[A]);
     call(
@@ -1794,7 +1794,7 @@ fn proposta_approvata_due_volte_insieme_si_esegue_una_volta() {
     t1.join().unwrap().unwrap();
     t2.join().unwrap().unwrap();
     assert_eq!(e.host.calls(), vec![format!("start_session {A} una volta")]);
-    // Una proposta nuova scritta durante l'esecuzione non si perde.
+    // A new proposal written during the execution is not lost.
     let bot2 = e.bot("Altro", PermissionMode::Ask, &[A]);
     let srv = Arc::new(e.server(&bot2));
     call(
@@ -1837,7 +1837,7 @@ fn proposta_approvata_due_volte_insieme_si_esegue_una_volta() {
 }
 
 #[test]
-fn compito_che_non_parte_si_chiude_e_il_mittente_lo_sa() {
+fn task_that_does_not_start_is_closed_and_the_sender_knows() {
     let e = env();
     let a = e.bot("Mandante", PermissionMode::Ask, &[]);
     let b = e.bot("Dormiente", PermissionMode::Ask, &[]);
@@ -1855,14 +1855,14 @@ fn compito_che_non_parte_si_chiude_e_il_mittente_lo_sa() {
         .unwrap()
         .status
         == TaskStatus::Cancelled));
-    // Il mittente fa un giro con l'esito.
+    // The sender does a run with the outcome.
     assert!(eventually(Duration::from_secs(20), || e
         .store
         .logs(&a.id)
         .len()
         == 1));
     e.wait_idle(&a.id);
-    // Un compito in coda tolto da «Ferma»: chiuso anch'esso.
+    // A queued task removed by «Stop»: closed too.
     let c = e.bot("Occupato", PermissionMode::Ask, &[]);
     std::fs::write(&e.mcp_in, "").unwrap();
     e.runner
@@ -1887,11 +1887,11 @@ fn compito_che_non_parte_si_chiude_e_il_mittente_lo_sa() {
 }
 
 #[test]
-fn ping_pong_fra_due_bot_si_ferma_a_tre_passaggi() {
+fn ping_pong_between_two_bots_stops_at_three_handoffs() {
     let e = env();
     let a = e.bot("Alfa", PermissionMode::Ask, &[]);
     let b = e.bot("Beta", PermissionMode::Ask, &[]);
-    // Ogni giro passa un compito all'altro (quello verso se stesso è rifiutato).
+    // Each run passes a task to the other (the one towards itself is refused).
     std::fs::write(
         &e.mcp_in,
         mcp_requests(&[
@@ -1907,7 +1907,7 @@ fn ping_pong_fra_due_bot_si_ferma_a_tre_passaggi() {
             prompt: "inizia".into(),
         })
         .unwrap();
-    // Si calma da solo: nessun giro né coda per un po'.
+    // It calms down on its own: no runs or queue for a while.
     let quiet = || {
         for _ in 0..10 {
             if e.runner.is_active(&a.id)
@@ -1936,7 +1936,7 @@ fn ping_pong_fra_due_bot_si_ferma_a_tre_passaggi() {
 }
 
 #[test]
-fn cambiare_un_orario_o_riprendere_dalla_pausa_non_fa_partire_giri_persi() {
+fn changing_a_schedule_or_resuming_from_pause_does_not_start_missed_runs() {
     let e = env_with("ok");
     let mut d = draft("Puntuale");
     d.triggers.schedules = vec![Schedule {
@@ -1951,14 +1951,14 @@ fn cambiare_un_orario_o_riprendere_dalla_pausa_non_fa_partire_giri_persi() {
     e.service.scheduler.tick(at(2026, 12, 7, 8, 30), &Utc);
     e.wait_idle(&bot.id);
     assert_eq!(e.calls().len(), 1);
-    // Alle 15 il cron diventa «alle 12»: niente giro subito.
+    // At 15 the cron becomes «at 12»: no run at once.
     e.set_clock(at(2026, 12, 7, 15, 0));
     let mut c = e.store.get(&bot.id).unwrap();
     c.triggers.schedules[0].cron = "0 12 * * *".into();
     e.service.update(&bot.id, c).unwrap();
     e.service.scheduler.tick(at(2026, 12, 7, 15, 0), &Utc);
     assert_eq!(e.calls().len(), 1);
-    // In pausa per due giorni, poi riprende: niente giri persi.
+    // Paused for two days, then resumed: no missed runs.
     e.service
         .set_flags(&bot.id, None, Some(true), None)
         .unwrap();
@@ -1969,23 +1969,23 @@ fn cambiare_un_orario_o_riprendere_dalla_pausa_non_fa_partire_giri_persi() {
         .unwrap();
     e.service.scheduler.tick(at(2026, 12, 9, 15, 0), &Utc);
     assert_eq!(e.calls().len(), 1);
-    // Pausa di tutti i bot: alla ripresa lo stesso.
+    // Pause of all bots: the same on resume.
     e.service.set_paused_all(true).unwrap();
     e.set_clock(at(2026, 12, 11, 15, 0));
     e.service.set_paused_all(false).unwrap();
     e.service.scheduler.tick(at(2026, 12, 11, 15, 0), &Utc);
     assert_eq!(e.calls().len(), 1);
-    // Il giorno dopo alle 12 parte, come deve.
+    // The next day at 12 it starts, as it should.
     e.set_clock(at(2026, 12, 12, 12, 1));
     e.service.scheduler.tick(at(2026, 12, 12, 12, 1), &Utc);
     e.wait_idle(&bot.id);
     assert_eq!(e.calls().len(), 2);
 }
 
-/// Revisione di sicurezza: niente deleghe verso un bot con permessi più ampi, né compiti su un
-/// progetto non abilitato per chi li passa; lo stato di un progetto non porta il diff.
+/// Security review: no delegation towards a bot with broader permissions, nor tasks on a project
+/// not enabled for whoever passes them; a project's state does not carry the diff.
 #[test]
-fn passaggio_di_compito_non_allarga_i_permessi() {
+fn task_handoff_does_not_widen_permissions() {
     let e = env();
     let chiedi = e.bot("Chiedi", PermissionMode::Ask, &[A]);
     let pari = e.bot("Pari", PermissionMode::Ask, &[A]);
@@ -2014,7 +2014,7 @@ fn passaggio_di_compito_non_allarga_i_permessi() {
     assert!(e.tasks.list()[0].to.is_bot(&pari.id));
     let (status, err) = call(&srv, "cortex_project_status", json!({ "projectID": B }));
     assert!(!err && !status.contains("diffText"), "{status}");
-    // Un pari che lavora anche su B: niente compiti da chi ha solo A.
+    // A peer that also works on B: no tasks from whoever has only A.
     e.bot("Largo", PermissionMode::Ask, &[A, B]);
     let (text, err) = call(
         &srv,
@@ -2023,7 +2023,7 @@ fn passaggio_di_compito_non_allarga_i_permessi() {
     );
     assert!(err && text.starts_with("Refused"), "{text}");
     assert_eq!(e.tasks.list().len(), 1);
-    // L'Attenzione di una proposta mostra tutto il testo che Approva manderà, non solo l'inizio.
+    // A proposal's Attention shows all the text Approve will send, not just the beginning.
     let long = format!("{} FINE-NASCOSTA", "parola ".repeat(30));
     let (text, err) = call(
         &srv,
@@ -2042,10 +2042,10 @@ fn passaggio_di_compito_non_allarga_i_permessi() {
     assert!(att.detail.contains("FINE-NASCOSTA"), "{}", att.detail);
 }
 
-/// Revisione di sicurezza: con «Pausa bot» accesa partono solo i giri chiesti a mano; un compito
-/// passato nel frattempo si chiude.
+/// Security review: with «Pause bots» on only the runs requested by hand start; a task passed in the
+/// meantime is closed.
 #[test]
-fn pausa_globale_ferma_i_giri_automatici() {
+fn global_pause_stops_automatic_runs() {
     let e = env();
     let a = e.bot("Alfa", PermissionMode::Ask, &[]);
     let b = e.bot("Beta", PermissionMode::Ask, &[]);
@@ -2084,10 +2084,10 @@ fn pausa_globale_ferma_i_giri_automatici() {
     e.wait_idle(&b.id);
 }
 
-/// Revisione di sicurezza: la cartella del turno (socket e configurazione MCP) non può essere un
-/// link simbolico né restare aperta ad altri.
+/// Security review: the turn's folder (socket and MCP configuration) cannot be a symbolic link nor
+/// stay open to others.
 #[test]
-fn cartella_del_turno_solo_dell_utente() {
+fn turn_folder_only_for_the_user() {
     let e = env();
     let bot = e.bot("Alfa", PermissionMode::Ask, &[A]);
     let server = Arc::new(e.server(&bot));
@@ -2106,10 +2106,10 @@ fn cartella_del_turno_solo_dell_utente() {
     drop(ts);
 }
 
-/* ---------- T7: un passo di pipeline affidato a un bot ---------- */
+/* ---------- T7: a pipeline step given to a bot ---------- */
 
 #[test]
-fn passo_di_pipeline_affidato_a_un_bot_passa_dal_runner() {
+fn pipeline_step_given_to_a_bot_goes_through_the_runner() {
     use cortex_tauri_lib::pipeline::model::Access;
     use cortex_tauri_lib::pipeline::run::{StopToken, TurnJob};
     use cortex_tauri_lib::pipeline_host::BotSteps;
@@ -2132,8 +2132,8 @@ fn passo_di_pipeline_affidato_a_un_bot_passa_dal_runner() {
     let r = steps.turn(&job, &StopToken::new());
     assert!(r.ok, "{r:?}");
     assert!(r.text.contains("Consegna di rev"), "{}", r.text);
-    // È un giro del bot come gli altri: compare fra i recenti, avviato dalla pipeline.
-    // Il risultato arriva al passo appena c'è; il runner chiude il giro subito dopo.
+    // It is a bot run like the others: it shows up among the recent ones, started by the pipeline.
+    // The result reaches the step as soon as it is there; the runner closes the run right after.
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let recent = loop {
         let r = e.hub.running.recent();
@@ -2155,13 +2155,13 @@ fn passo_di_pipeline_affidato_a_un_bot_passa_dal_runner() {
     let calls = e.calls();
     assert_eq!(calls.len(), 1);
     assert!(calls[0].0.iter().any(|a| a.contains("Passo: rev")));
-    // Un progetto su cui il bot non è abilitato: il passo fallisce, niente giro.
+    // A project on which the bot is not enabled: the step fails, no run.
     let mut other = job.clone();
     other.project_id = B.into();
     let r = steps.turn(&other, &StopToken::new());
     assert!(!r.ok && r.error.unwrap().contains("is not enabled"));
     assert_eq!(e.calls().len(), 1);
-    // Un bot che non c'è: il passo fallisce senza aspettare.
+    // A bot that does not exist: the step fails without waiting.
     let mut ghost = job.clone();
     ghost.bot_id = Some("nessuno".into());
     let r = steps.turn(&ghost, &StopToken::new());

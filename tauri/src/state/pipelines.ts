@@ -1,7 +1,7 @@
-// Pipeline di cooperazione agentica (T7): elenco per progetto, la pipeline aperta con i suoi giri,
-// le viste dei giri (dal Channel di chi l'ha avviato o rilette a ogni `pipelines-changed`), le
-// verifiche del notaio e lo stato di «Leggi con l'AI» (lettura, proposta, bozza modificata, Accetta).
-// Il motore vive in Rust: qui solo la copia per la UI.
+// Agentic cooperation pipelines (T7): list per project, the open pipeline with its runs, the run views
+// (from the Channel of whoever started it, or reread at every `pipelines-changed`), the notary's
+// checks and the state of «Read with AI» (reading, proposal, edited draft, Accept).
+// The engine lives in Rust: here only the copy for the UI.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
@@ -16,13 +16,13 @@ export type ReadState = {
   files: string[]
   total: number
   proposal: PipelineProposal | null
-  /** La proposta com'è adesso (modificata a mano prima di Accetta). */
+  /** The proposal as it is now (edited by hand before Accept). */
   draft: Pipeline | null
-  /** I problemi della bozza (validati da Rust dopo ogni modifica). */
+  /** The draft's problems (validated by Rust after every edit). */
   issues: PipelineIssue[]
   error: string | null
   saving: boolean
-  /** Id della pipeline salvata con Accetta. */
+  /** Id of the pipeline saved with Accept. */
   accepted: string | null
 }
 
@@ -47,12 +47,12 @@ export type PipelinesState = {
   decide(projectId: string, pipelineId: string, runId: string, gateId: string, decision: GateDecision, note?: string): Promise<boolean>
   answer(projectId: string, pipelineId: string, questionId: string, answer: string | null): Promise<boolean>
   verify(projectId: string, pipelineId: string, runId: string): Promise<NotaryCheck | null>
-  /** La pipeline di un giro (per «Apri» da Attenzioni e «In esecuzione»). */
+  /** A run's pipeline (for «Open» from Attention and «Running»). */
   pipelineOfRun(projectId: string, runId: string): Promise<string | null>
   read(projectId: string): Promise<void>
   setDraft(projectId: string, draft: Pipeline | null): Promise<void>
   discard(projectId: string): void
-  /** Salva la bozza (validata da Rust); restituisce l'id salvato. */
+  /** Saves the draft (validated by Rust); returns the saved id. */
   accept(projectId: string): Promise<string | null>
   onChanged(projectId: string, pipelineId: string, runId: string): void
 }
@@ -65,7 +65,7 @@ export const usePipelines = create<PipelinesState>()((set, get) => {
   }
   const setRun = (v: RunView) => {
     patch('runs', v.record.id, v)
-    // La vista nuova porta la sua verifica: quella chiesta a mano prima non vale più.
+    // The new view brings its own check: the one asked by hand before no longer applies.
     if (get().checks[v.record.id]) {
       const checks = { ...get().checks }
       delete checks[v.record.id]
@@ -139,7 +139,7 @@ export const usePipelines = create<PipelinesState>()((set, get) => {
       patch('busy', key, true)
       patch('notices', key, null)
       try {
-        // Si avvia ciò che si è visto: se pipeline.json è cambiato, Rust rifiuta e si rilegge.
+        // Start what was seen: if pipeline.json changed, Rust refuses and it is reread.
         const v = await api.startRun(projectId, pipelineId, get().views[key]?.hash ?? null, setRun)
         setRun(v)
         void get().load(projectId, pipelineId)
@@ -245,7 +245,7 @@ export const usePipelines = create<PipelinesState>()((set, get) => {
       if (!api || !draft) return
       try {
         const issues = await api.validatePipeline(projectId, draft, get().reads[projectId]?.proposal?.questions ?? null)
-        // Solo se la bozza è ancora quella validata.
+        // Only if the draft is still the validated one.
         if (get().reads[projectId]?.draft === draft) patchRead(projectId, { issues })
       } catch (e) {
         patchRead(projectId, { issues: [{ node: null, message: msg(e) }] })
@@ -262,7 +262,7 @@ export const usePipelines = create<PipelinesState>()((set, get) => {
       if (!api || !r?.draft || r.issues.length > 0) return null
       patchRead(projectId, { saving: true, error: null })
       try {
-        // Un aggiornamento passa con l'impronta del file com'è adesso: se cambia sotto, conflitto.
+        // An update goes with the hash of the file as it is now: if it changes underneath, conflict.
         const existing = (await get().loadList(projectId)).some((p) => p.id === r.draft!.id)
         const hash = existing ? ((await get().load(projectId, r.draft.id))?.hash ?? null) : null
         const out = await api.savePipeline(projectId, r.draft, hash, r.proposal?.spec ?? null, r.proposal?.questions ?? null)

@@ -1,8 +1,8 @@
-// T8, andata e ritorno con Swift: una cartella dati completa scritta e letta con i modelli e gli
-// store veri dell'app (ProjectStore, ConversationArchive, ChatPermissionDefaults; per Sessioni,
-// terminali e agenti gli `StoredFile` ricopiati con gli stessi campi ed encoder, come in genera-t2).
+// T8, round trip with Swift: a complete data folder written and read with the app's real models and
+// stores (ProjectStore, ConversationArchive, ChatPermissionDefaults; for Sessions, terminals and
+// agents the `StoredFile`s copied with the same fields and encoders, as in genera-t2).
 //
-// Compilazione (in /tmp, i sorgenti dell'app solo letti; il codice al primo livello vuole main.swift):
+// Build (in /tmp, the app's sources only read; top-level code wants main.swift):
 //   C=<repo>/Cortex; mkdir -p /tmp/cortex-t8-swift; cd /tmp/cortex-t8-swift
 //   cp <repo>/tauri/src-tauri/tests/fixtures/swift/genera-t8.swift main.swift
 //   swiftc -o genera-t8 $C/Models/Conversation.swift $C/Models/ChatPermissions.swift $C/Models/Project.swift \
@@ -10,11 +10,11 @@
 //     $C/Services/TerminalCommandBuilder.swift $C/Services/ClaudeStreamParser.swift $C/Services/AgentProcess.swift \
 //     $C/Services/ProcessGroup.swift $C/Services/DateText.swift $C/Services/CortexData.swift \
 //     $C/Stores/ProjectStore.swift $C/Stores/ConversationArchive.swift $C/Stores/ChatPermissionDefaults.swift main.swift
-// Uso:
-//   ./genera-t8 scrivi <cartella dati> <riassunto.json>   scrive i dati (Swift) e il riassunto di ciò che ha scritto
-//   ./genera-t8 leggi <cartella dati> <riassunto.json>    legge i dati (scritti da Tauri) con i loader Swift, controlla
-//                                                         che si riscrivano identici byte per byte, scrive il riassunto
-// Solo cartelle in /tmp. Uscita 0 se tutto è stato letto senza avvisi e senza differenze.
+// Usage:
+//   `./genera-t8 scrivi <data folder> <riassunto.json>` writes the data (Swift) and the summary of what it wrote
+//   `./genera-t8 leggi <data folder> <riassunto.json>`  reads the data (written by Tauri) with the Swift loaders,
+//                                                       checks they rewrite identical byte for byte, writes the summary
+// /tmp folders only. Exit 0 if everything was read without warnings and without differences.
 import Foundation
 
 let args = CommandLine.arguments
@@ -29,7 +29,7 @@ let fm = FileManager.default
 func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
 func uuid(_ s: String) -> UUID { UUID(uuidString: s)! }
 
-// --- Formati degli store (copie con gli stessi campi ed encoder) ---
+// --- Store formats (copies with the same fields and encoders) ---
 struct StoredProjects: Codable { var version: Int; var projects: [Project] }
 struct StoredPerms: Codable { var version: Int; var projects: [String: ChatPermissions] }
 struct StoredTerminals: Codable { var version: Int; var projectID: UUID; var terminals: [TerminalRecord] }
@@ -47,7 +47,7 @@ func encoder(_ f: JSONEncoder.OutputFormatting, dates: Bool) -> JSONEncoder {
 let pEnc = encoder([.prettyPrinted, .sortedKeys], dates: true)                          // ProjectStore
 let cEnc = encoder([.prettyPrinted, .sortedKeys, .withoutEscapingSlashes], dates: false) // ChatPermissionDefaults
 let tEnc = encoder([.prettyPrinted, .sortedKeys, .withoutEscapingSlashes], dates: true)  // TerminalStore
-let sEnc = encoder([.prettyPrinted, .sortedKeys, .withoutEscapingSlashes], dates: false) // impostazioni, AgentStore
+let sEnc = encoder([.prettyPrinted, .sortedKeys, .withoutEscapingSlashes], dates: false) // settings, AgentStore
 let wEnc = encoder([.prettyPrinted, .sortedKeys], dates: true)                          // SessionStore
 let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
 
@@ -56,7 +56,7 @@ let beta = uuid("9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D")
 let gamma = uuid("1B4E28BA-2FA1-11D2-883F-0016D3CCA427")
 let roots = "/tmp/cortex-t8-progetti"
 
-// MARK: - Scrittura (lato Swift)
+// MARK: - Writing (Swift side)
 
 @MainActor func write() throws {
     try? fm.removeItem(at: dataDir)
@@ -71,7 +71,7 @@ let roots = "/tmp/cortex-t8-progetti"
         Project(id: gamma, name: "gamma", rootPath: "\(roots)/gamma", dateAdded: date("2026-12-01T08:00:00Z")),
     ])).write(to: dataDir.appendingPathComponent("projects.json"), options: .atomic)
 
-    // Chat di alfa con ConversationArchive vero: una piena, una vuota, una archiviata.
+    // alfa's chats with the real ConversationArchive: a full one, an empty one, an archived one.
     let archive = ConversationArchive(root: dataDir.appendingPathComponent("conversations"))
     var full = Conversation(id: uuid("0F0E0D0C-0B0A-0908-0706-050403020100"), projectID: alfa, title: "Leggi «README» / prova",
         createdAt: date("2026-12-02T08:00:00Z"), mode: .edit,
@@ -106,7 +106,7 @@ let roots = "/tmp/cortex-t8-progetti"
     try ConversationArchive.encoder().encode(Legacy(version: 1, projectID: beta, conversations: [l1, l2]))
         .write(to: dataDir.appendingPathComponent("conversations/\(beta.uuidString).json"))
 
-    // chat-permissions.json con lo store vero.
+    // chat-permissions.json with the real store.
     let perms = ChatPermissionDefaults(directory: dataDir)
     perms.set(ChatPermissions(bash: .rules, bashRules: ["Bash(git status:*)", "Bash(./bin/x.sh:*)"], projectServers: false, mcp: .none, mcpRules: []), for: alfa)
 
@@ -130,8 +130,8 @@ let roots = "/tmp/cortex-t8-progetti"
     try sEnc.encode(StoredAgents(version: 1, providers: providers, chat: ChatSettingsCopy()))
         .write(to: dataDir.appendingPathComponent("agents.json"))
 
-    // sessions.json come SessionStore.persist: una in attesa, una con agente «in corso» (al riavvio
-    // diventa interrotta), una completata.
+    // sessions.json like SessionStore.persist: one waiting, one with an agent «in progress» (at restart
+    // it becomes interrupted), one completed.
     let waiting = WorktreeSession(id: uuid("20000000-0000-0000-0000-000000000001"), projectID: alfa, title: "Solo worktree", slug: "solo-worktree",
         branch: "cortex/solo-worktree", baseBranch: "main", repositoryPath: "\(roots)/alfa", worktreePath: "\(roots)/.cortex-worktrees/alfa/solo-worktree",
         createdAt: date("2026-12-02T08:00:00Z"), status: .waiting)
@@ -147,7 +147,7 @@ let roots = "/tmp/cortex-t8-progetti"
     try "riga 1 dell'agente\nriga 2\n".write(to: dataDir.appendingPathComponent("logs/20000000-0000-0000-0000-000000000002.log"), atomically: true, encoding: .utf8)
 }
 
-// MARK: - Lettura (con i loader Swift) e riassunto
+// MARK: - Reading (with the Swift loaders) and summary
 
 struct Summary: Codable {
     var agents: [String] = []
@@ -162,7 +162,7 @@ struct Summary: Codable {
 var problems: [String] = []
 func problem(_ s: String) { problems.append(s); FileHandle.standardError.write("PROBLEMA: \(s)\n".data(using: .utf8)!) }
 
-/// Il valore grezzo di un enum Codable (es. `rules`), come lo scrive JSONEncoder.
+/// The raw value of a Codable enum (e.g. `rules`), as JSONEncoder writes it.
 func raw<T: Encodable>(_ v: T) -> String {
     let s = String(data: try! JSONEncoder().encode(v), encoding: .utf8)!
     return s.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
@@ -175,14 +175,14 @@ func sameBytes(_ url: URL, _ data: Data) {
 
 @MainActor func read(strict: Bool) throws -> Summary {
     var s = Summary()
-    // Progetti con ProjectStore vero.
+    // Projects with the real ProjectStore.
     let projectsURL = dataDir.appendingPathComponent("projects.json")
     let store = ProjectStore(fileURL: projectsURL)
     if let e = store.lastError { problem("ProjectStore: \(e)") }
     for p in store.projects { s.projects.append("\(p.id.uuidString)|\(p.name)|\(p.rootPath)|\(p.themeID ?? "-")") }
     if strict { sameBytes(projectsURL, try pEnc.encode(StoredProjects(version: 1, projects: store.projects))) }
 
-    // Chat con ConversationArchive vero; il file unico pre-v11 si conta senza migrarlo.
+    // Chats with the real ConversationArchive; the single pre-v11 file is counted without migrating it.
     let archive = ConversationArchive(root: dataDir.appendingPathComponent("conversations"))
     let scratch = ConversationArchive(root: URL(fileURLWithPath: "/tmp/cortex-t8-swift-riscrittura-\(getpid())"))
     defer { try? fm.removeItem(at: scratch.root) }
@@ -208,7 +208,7 @@ func sameBytes(_ url: URL, _ data: Data) {
         }
     }
 
-    // Permessi con lo store vero.
+    // Permissions with the real store.
     let perms = ChatPermissionDefaults(directory: dataDir)
     if let w = perms.warning { problem("ChatPermissionDefaults: \(w)") }
     for p in store.projects {
@@ -222,7 +222,7 @@ func sameBytes(_ url: URL, _ data: Data) {
         sameBytes(permsURL, try cEnc.encode(stored))
     }
 
-    // Terminali, impostazioni, agenti, Sessioni: decoder Swift.
+    // Terminals, settings, agents, Sessions: Swift decoders.
     for p in store.projects {
         let url = dataDir.appendingPathComponent("terminals/\(p.id.uuidString).json")
         guard fm.fileExists(atPath: url.path) else { continue }

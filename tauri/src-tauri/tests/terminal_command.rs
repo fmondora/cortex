@@ -1,7 +1,7 @@
-//! Criterio 1 di T2 (prima parte): costruzione del comando dei terminali, porta dei casi di
-//! `CortexTests/TerminalCommandBuilderTests.swift`. Differenza voluta: `TERM_PROGRAM=Cortex`
-//! invece di togliere la variabile (spec bot §12.4). Le prove con una shell vera usano solo
-//! `/bin/sh` con HOME temporanea in /tmp.
+//! T2 criterion 1 (first part): building the terminals' command, port of the cases of
+//! `CortexTests/TerminalCommandBuilderTests.swift`. Intended difference: `TERM_PROGRAM=Cortex`
+//! instead of removing the variable (bot spec §12.4). The tests with a real shell use only
+//! `/bin/sh` with a temporary HOME in /tmp.
 
 mod common;
 
@@ -88,7 +88,7 @@ fn prefix(rest: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn shell_di_login_nella_cartella() {
+fn login_shell_in_the_folder() {
     let c = B {
         executable: None,
         ..B::new(TerminalProgram::Shell)
@@ -102,7 +102,7 @@ fn shell_di_login_nella_cartella() {
 }
 
 #[test]
-fn claude_nuova_ripresa_e_continua() {
+fn claude_new_resume_and_continue() {
     let id = "6f1c3c1e-2b1a-4c55-9a0e-1d2c3b4a5f60";
     let with = |l: ClaudeLaunch| {
         B {
@@ -129,7 +129,7 @@ fn claude_nuova_ripresa_e_continua() {
 }
 
 #[test]
-fn codex_e_qwen_tengono_solo_il_modello_locale() {
+fn codex_and_qwen_keep_only_the_local_model() {
     let m = DEFAULT_LOCAL_MODEL;
     assert_eq!(
         B::new(TerminalProgram::Codex).run().unwrap().program,
@@ -161,7 +161,7 @@ fn codex_e_qwen_tengono_solo_il_modello_locale() {
 }
 
 #[test]
-fn grok_e_gemini_partono_nudi() {
+fn grok_and_gemini_start_bare() {
     for p in [TerminalProgram::Grok, TerminalProgram::Gemini] {
         assert_eq!(
             B::new(p).run().unwrap().arguments,
@@ -171,7 +171,7 @@ fn grok_e_gemini_partono_nudi() {
 }
 
 #[test]
-fn nessun_programma_salta_i_permessi() {
+fn no_program_skips_permissions() {
     for p in TerminalProgram::ALL {
         let c = B {
             claude: ClaudeLaunch::New("id".into()),
@@ -212,7 +212,7 @@ fn nessun_programma_salta_i_permessi() {
 }
 
 #[test]
-fn agente_senza_eseguibile_rifiutato() {
+fn agent_without_executable_refused() {
     for exe in [None, Some("claude")] {
         assert_eq!(
             B {
@@ -226,7 +226,7 @@ fn agente_senza_eseguibile_rifiutato() {
 }
 
 #[test]
-fn ambiente_con_path_term_locale_e_provider_senza_marcatori() {
+fn environment_with_path_term_locale_and_provider_without_markers() {
     let q = B::new(TerminalProgram::Qwen).run().unwrap().environment;
     assert_eq!(q["PATH"], PATH);
     assert_eq!(q["TERM"], "xterm-256color");
@@ -235,7 +235,7 @@ fn ambiente_con_path_term_locale_e_provider_senza_marcatori() {
     assert_eq!(q["OPENAI_BASE_URL"], OLLAMA_BASE_URL);
     assert!(!q.contains_key("CLAUDECODE"));
     assert!(!q.contains_key("CLAUDE_CODE_SESSION_ID"));
-    // Scostamento voluto da Swift: Cortex si dichiara.
+    // Intended deviation from Swift: Cortex declares itself.
     assert_eq!(q["TERM_PROGRAM"], "Cortex");
     assert_eq!(q["TERM_PROGRAM_VERSION"], "0.1.0");
     assert_eq!(q["CLAUDE_CODE_USE_BEDROCK"], "1");
@@ -250,7 +250,7 @@ fn ambiente_con_path_term_locale_e_provider_senza_marcatori() {
 }
 
 #[test]
-fn renderer_di_claude_solo_per_claude() {
+fn claude_renderer_only_for_claude() {
     let full = B {
         renderer: ClaudeRenderer::Fullscreen,
         ..B::new(TerminalProgram::Claude)
@@ -280,7 +280,7 @@ fn renderer_di_claude_solo_per_claude() {
 }
 
 #[test]
-fn locale_mancante_o_non_utf8_corretto() {
+fn missing_or_non_utf8_locale_fixed() {
     let m = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
         pairs
             .iter()
@@ -318,7 +318,7 @@ fn locale_mancante_o_non_utf8_corretto() {
 }
 
 #[test]
-fn scelta_della_shell_e_shell_non_supportate() {
+fn shell_choice_and_unsupported_shells() {
     let env = |k: &str, v: &str| BTreeMap::from([(k.to_string(), v.to_string())]);
     assert_eq!(shell_path("", &env("SHELL", "/bin/bash")), "/bin/bash");
     assert_eq!(shell_path("  ", &BTreeMap::new()), "/bin/zsh");
@@ -358,7 +358,7 @@ fn scelta_della_shell_e_shell_non_supportate() {
 }
 
 #[test]
-fn quoting_posix_e_fish() {
+fn posix_and_fish_quoting() {
     assert_eq!(quote("/tmp/semplice.txt"), "/tmp/semplice.txt");
     assert_eq!(quote(""), "''");
     assert_eq!(
@@ -385,7 +385,7 @@ fn quoting_posix_e_fish() {
 }
 
 #[test]
-fn il_quoting_regge_con_una_shell_vera() {
+fn quoting_holds_with_a_real_shell() {
     let samples = [
         "semplice",
         "con spazi",
@@ -415,9 +415,9 @@ fn il_quoting_regge_con_una_shell_vera() {
     assert_eq!(&parts[..parts.len() - 1], &samples);
 }
 
-/// Lo script di lancio passa eseguibile e argomenti senza interpolarli (`exec "$@"`).
+/// The launch script passes executable and arguments without interpolating them (`exec "$@"`).
 #[test]
-fn lo_script_di_lancio_passa_gli_argomenti_alla_lettera() {
+fn launch_script_passes_arguments_literally() {
     let temp = common::tmp();
     let agent = temp.path().join("agente finto");
     std::fs::write(&agent, "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\"\n").unwrap();
@@ -468,7 +468,7 @@ fn lo_script_di_lancio_passa_gli_argomenti_alla_lettera() {
 }
 
 #[test]
-fn titoli_lancio_e_regole_pure() {
+fn titles_launch_and_pure_rules() {
     let rec = |used: bool, id: Option<&str>| TerminalRecord {
         id: "1".into(),
         project_id: "p".into(),

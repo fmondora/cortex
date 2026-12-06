@@ -1,16 +1,15 @@
-// Modalità Live e Lettura delle note: i marcatori markdown (`#`, `**`, `` ` ``, `[](…)`, `>`)
-// spariscono e resta il testo formattato; nella riga del cursore (solo Live) tornano visibili per
-// modificarli. Le decorazioni si calcolano **solo sulle righe visibili** (`view.visibleRanges`) e
-// si rifanno quando cambia il testo, il viewport, la selezione o l'albero sintattico: una nota da
-// 2 MB costa come una da 2 kB.
+// Live and Reading modes of notes: the markdown markers (`#`, `**`, `` ` ``, `[](…)`, `>`) disappear
+// and the formatted text stays; on the cursor's line (Live only) they come back to be edited.
+// Decorations are computed **only on the visible lines** (`view.visibleRanges`) and redone when the
+// text, the viewport, the selection or the syntax tree changes: a 2 MB note costs like a 2 kB one.
 //
-// Tabelle GFM (T9): diventano una tabella vera (widget a blocco), con le celle analizzate dallo
-// stesso parser della chat (`chat/blocks.ts`) e scritte come testo, mai come HTML. Un widget che
-// prende più righe non può venire da un ViewPlugin: le posizioni delle tabelle stanno in un campo
-// di stato (si cercano solo fra i blocchi di primo livello, citazioni ed elenchi compresi) e le
-// decorazioni si ricavano da lì e dalla selezione. In Live la tabella con il cursore torna testo.
-// Questo è l'unico pezzo che guarda tutto il documento (i blocchi di primo livello, non il testo):
-// sulla nota da 2 MB del bench, 0,35 ms di mediana per tasto.
+// GFM tables (T9): they become a real table (block widget), with the cells parsed by the chat's
+// parser (`chat/blocks.ts`) and written as text, never as HTML. A widget spanning several lines
+// cannot come from a ViewPlugin: table positions live in a state field (searched only among the
+// top-level blocks, quotes and lists included) and the decorations are derived from it and from the
+// selection. In Live the table with the cursor becomes text again.
+// This is the only piece that looks at the whole document (the top-level blocks, not the text): on
+// the bench's 2 MB note, 0.35 ms median per key.
 
 import { syntaxTree } from '@codemirror/language'
 import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state'
@@ -40,7 +39,7 @@ class RuleWidget extends WidgetType {
 }
 const rule = Decoration.replace({ widget: new RuleWidget() })
 
-/** Testo con la formattazione in linea della chat (`codice`, grassetto, corsivo), senza HTML. */
+/** Text with the chat's inline formatting (`code`, bold, italic), no HTML. */
 function inlineDom(parent: HTMLElement, text: string) {
   for (const p of inline(text)) {
     const el = p.kind === 'code' ? document.createElement('code') : p.kind === 'bold' ? document.createElement('strong') : p.kind === 'em' ? document.createElement('em') : null
@@ -51,7 +50,7 @@ function inlineDom(parent: HTMLElement, text: string) {
   }
 }
 
-/** Una tabella GFM disegnata come `<table>`. */
+/** A GFM table drawn as a `<table>`. */
 export class TableWidget extends WidgetType {
   constructor(readonly src: string) {
     super()
@@ -59,7 +58,7 @@ export class TableWidget extends WidgetType {
   eq(other: TableWidget) {
     return other.src === this.src
   }
-  /** Righe × altezza di riga (più l'intestazione): lo scorrimento non salta quando entra nel viewport. */
+  /** Rows × line height (plus the header): scrolling does not jump when it enters the viewport. */
   get estimatedHeight() {
     return (this.src.split('\n').length - 1) * 28 + 8
   }
@@ -94,7 +93,7 @@ export class TableWidget extends WidgetType {
     wrap.appendChild(table)
     return wrap
   }
-  /** Un clic arriva all'editor: in Live porta il cursore nella tabella, che torna testo. */
+  /** A click reaches the editor: in Live it moves the cursor into the table, which becomes text. */
   ignoreEvent() {
     return false
   }
@@ -102,7 +101,7 @@ export class TableWidget extends WidgetType {
 
 type Span = { from: number; to: number }
 
-/** Le tabelle del documento: solo fra i blocchi (non si scende in paragrafi e testo in linea). */
+/** The document's tables: only among blocks (no descent into paragraphs and inline text). */
 function findTables(state: EditorState): Span[] {
   const out: Span[] = []
   syntaxTree(state).iterate({
@@ -126,7 +125,7 @@ const tableSpans = StateField.define<Span[]>({
   },
 })
 
-/** Le decorazioni delle tabelle: tutte in Lettura; in Live non quella in cui sta il cursore. */
+/** Table decorations: all of them in Reading; in Live not the one holding the cursor. */
 function tableDecorations(state: EditorState, reveal: boolean): DecorationSet {
   const spans = state.field(tableSpans)
   if (spans.length === 0) return Decoration.none
@@ -136,7 +135,7 @@ function tableDecorations(state: EditorState, reveal: boolean): DecorationSet {
     const from = doc.lineAt(s.from).from
     const to = doc.lineAt(s.to).to
     if (reveal && state.selection.ranges.some((r) => r.to >= from && r.from <= to)) continue
-    // Dentro una citazione o un elenco le righe hanno un prefisso: si lascia il testo.
+    // Inside a quote or a list the lines have a prefix: leave the text.
     if (from !== s.from) continue
     out.push(Decoration.replace({ widget: new TableWidget(doc.sliceString(from, to)), block: true }).range(from, to))
   }
@@ -144,16 +143,16 @@ function tableDecorations(state: EditorState, reveal: boolean): DecorationSet {
 }
 
 function tables(reveal: boolean): Extension {
-  // In Lettura la selezione non conta: le decorazioni si rifanno solo quando cambiano le tabelle.
+  // In Reading the selection does not matter: decorations are redone only when the tables change.
   return [tableSpans, EditorView.decorations.compute(reveal ? [tableSpans, 'selection'] : [tableSpans], (state) => tableDecorations(state, reveal))]
 }
 
-/** La tabella è mostrata come testo (in Live, con il cursore dentro)? */
+/** Is the table shown as text (in Live, with the cursor inside)? */
 function tableRevealed(state: EditorState, reveal: boolean, from: number, to: number) {
   return reveal && state.selection.ranges.some((r) => r.to >= state.doc.lineAt(from).from && r.from <= state.doc.lineAt(to).to)
 }
 
-/** Le righe toccate dalla selezione: lì i marcatori restano (solo in Live). */
+/** Lines touched by the selection: markers stay there (Live only). */
 function activeLines(state: EditorState): Set<number> {
   const out = new Set<number>()
   for (const r of state.selection.ranges) {
@@ -184,12 +183,12 @@ export function liveDecorations(view: EditorView, reveal: boolean): DecorationSe
         }
         switch (name) {
           case 'Table':
-            // Coperta dal widget: niente decorazioni dentro, salvo quando torna testo.
+            // Covered by the widget: no decorations inside, except when it becomes text.
             if (!tableRevealed(state, reveal, node.from, node.to) && doc.lineAt(node.from).from === node.from) return false
             return
           case 'HeaderMark': {
             if (isActive(node.from)) return
-            // Il `#` e lo spazio dopo.
+            // The `#` and the space after it.
             const end = Math.min(node.to + (doc.sliceString(node.to, node.to + 1) === ' ' ? 1 : 0), doc.lineAt(node.from).to)
             if (end > node.from) out.push(hide.range(node.from, end))
             return
@@ -211,7 +210,7 @@ export function liveDecorations(view: EditorView, reveal: boolean): DecorationSe
             if (!isActive(node.from)) out.push(hide.range(node.from, node.to))
             return
           case 'CodeMark':
-            // Solo i backtick del codice in riga: le recinzioni restano come righe attenuate.
+            // Only inline code backticks: fences stay as dimmed lines.
             if (node.node.parent?.name === 'InlineCode' && !isActive(node.from)) out.push(hide.range(node.from, node.to))
             return
           case 'Link': {
@@ -219,9 +218,9 @@ export function liveDecorations(view: EditorView, reveal: boolean): DecorationSe
             if (!text) return
             out.push(link.range(node.from, node.to))
             if (isActive(node.from)) return false
-            // `[testo](url)`: resta «testo». I segni e l'indirizzo spariscono.
+            // `[text](url)`: «text» stays. The marks and the address disappear.
             const marks = node.node.getChildren('LinkMark')
-            // Un link che va a capo resta com'è: una sostituzione non può attraversare le righe.
+            // A link wrapping to the next line stays as it is: a replacement cannot span lines.
             if (marks.length >= 2 && doc.lineAt(node.from).number === doc.lineAt(node.to).number) {
               out.push(hide.range(marks[0].from, marks[0].to))
               out.push(hide.range(marks[1].from, node.to))
@@ -253,7 +252,7 @@ export function liveDecorations(view: EditorView, reveal: boolean): DecorationSe
   return Decoration.set(out, true)
 }
 
-/** Il plugin: `reveal` (Live) mostra i marcatori nella riga del cursore; in Lettura mai. */
+/** The plugin: `reveal` (Live) shows the markers on the cursor's line; never in Reading. */
 export function livePreview(reveal: boolean): Extension {
   return [tables(reveal), marks(reveal)]
 }

@@ -1,14 +1,14 @@
-//! Albero dei file (porta di `KnowledgeTree.swift`): cartelle prima, poi file, ordine naturale
-//! («nota 2» prima di «nota 10»), conteggi ricorsivi. Compaiono le cartelle che contengono file e
-//! quelle lette dal disco anche vuote. Il filtro sta nel WebView (`src/files/tree.ts`): scrivendo
-//! nel campo non si fa un giro fino a Rust a ogni tasto.
+//! File tree (port of `KnowledgeTree.swift`): folders first, then files, natural order («note 2» before
+//! «note 10»), recursive counts. The folders containing files show, and those read from disk even if
+//! empty. The filter lives in the WebView (`src/files/tree.ts`): typing in the field does not make a
+//! round trip to Rust at every key.
 
 use super::scanner::{FileEntry, FileKind};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Un nodo: cartella (`dir`, con figli e conteggio) o file.
+/// A node: folder (`dir`, with children and count) or file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TreeNode {
@@ -31,7 +31,7 @@ pub struct TreeNode {
     pub tags: Vec<String>,
 }
 
-/// Confronto «naturale» come `localizedStandardCompare`: maiuscole ignorate, cifre come numeri.
+/// «Natural» comparison like `localizedStandardCompare`: case ignored, digits as numbers.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
     loop {
@@ -129,7 +129,7 @@ impl Folder {
     }
 }
 
-/// Albero dai file (i loro percorsi) più le cartelle lette dal disco.
+/// Tree from the files (their paths) plus the folders read from disk.
 pub fn build(entries: &[FileEntry], folders: &BTreeSet<String>) -> Vec<TreeNode> {
     let mut root = Folder::default();
     for e in entries {
@@ -143,7 +143,7 @@ pub fn build(entries: &[FileEntry], folders: &BTreeSet<String>) -> Vec<TreeNode>
     root.nodes("")
 }
 
-/// Percorsi di tutte le cartelle dell'albero.
+/// Paths of all the tree's folders.
 pub fn folder_paths(nodes: &[TreeNode]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for n in nodes.iter().filter(|n| n.dir) {
@@ -153,7 +153,7 @@ pub fn folder_paths(nodes: &[TreeNode]) -> BTreeSet<String> {
     out
 }
 
-/// Cartelle antenate: «a/b/c.md» → ["a", "a/b"].
+/// Ancestor folders: «a/b/c.md» → ["a", "a/b"].
 pub fn ancestors(path: &str) -> Vec<String> {
     let comps: Vec<&str> = path.split('/').collect();
     (1..comps.len()).map(|i| comps[..i].join("/")).collect()
@@ -177,7 +177,7 @@ mod tests {
 
     // KnowledgeTreeTests.buildsFoldersFirstWithRecursiveCountsAndNaturalOrder
     #[test]
-    fn cartelle_prima_conteggi_ricorsivi_e_ordine_naturale() {
+    fn folders_first_recursive_counts_and_natural_order() {
         let tree = build(
             &[
                 note("nota 10.md", "nota 10"),
@@ -197,7 +197,7 @@ mod tests {
 
     // KnowledgeTreeTests.emptyFoldersOnlyWhenCreatedByUser / EmptyFolderTests
     #[test]
-    fn cartelle_vuote_dal_disco() {
+    fn empty_folders_from_disk() {
         let folders: BTreeSet<String> = ["vuota", "annidata/solo-sotto"]
             .iter()
             .map(|s| s.to_string())

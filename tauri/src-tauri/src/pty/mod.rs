@@ -1,11 +1,11 @@
-//! PTY nostro su `portable-pty`: il figlio è capo sessione e capogruppo (`setsid` nello spawn),
-//! dimensioni iniziali impostate **prima** dell'avvio del programma (`openpty` con la griglia vera),
-//! resize, byte verso la UI accorpati (~8 ms) e mai tagliati a metà di un carattere UTF-8,
-//! campanella e silenzio riconosciuti nel flusso, uscita notificata dopo l'ultimo byte, chiusura
-//! gentile a scalare (SIGHUP → SIGTERM → SIGKILL) al gruppo e al job in primo piano.
+//! Our own PTY on `portable-pty`: the child is session leader and group leader (`setsid` at spawn),
+//! initial size set **before** the program starts (`openpty` with the real grid), resize, bytes to
+//! the UI coalesced (~8 ms) and never cut in the middle of a UTF-8 character, bell and silence
+//! recognised in the stream, exit notified after the last byte, gentle escalating close
+//! (SIGHUP → SIGTERM → SIGKILL) to the group and to the foreground job.
 //!
-//! Thread: uno legge il master, uno aspetta l'uscita, uno accorpa e consegna (dorme sul canale:
-//! nessun polling), uno scrive (una scrittura bloccata non ferma mai chi chiama).
+//! Threads: one reads the master, one waits for the exit, one coalesces and delivers (sleeps on the
+//! channel: no polling), one writes (a blocked write never stops the caller).
 
 use crate::process_group;
 use crate::terminal::activity::BellScanner;
@@ -16,20 +16,20 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// Accorpamento dei byte verso la UI.
+/// Coalescing of bytes to the UI.
 pub const COALESCE: Duration = Duration::from_millis(8);
-/// Dopo l'uscita, quanto si aspetta l'ultimo byte (un nipote può tenere aperto il PTY).
+/// After the exit, how long the last byte is awaited (a grandchild may keep the PTY open).
 pub const DRAIN: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PtyEvent {
-    /// Byte del programma, UTF-8 integri (un carattere non è mai diviso fra due eventi).
+    /// The program's bytes, whole UTF-8 (a character is never split between two events).
     Data(Vec<u8>),
-    /// Campanella vera (non quella che chiude un OSC).
+    /// A real bell (not the one closing an OSC).
     Bell,
-    /// Silenzio dopo dell'output (una volta, finché non arriva altro output).
+    /// Silence after some output (once, until more output arrives).
     Silence,
-    /// Il processo è uscito; arriva dopo l'ultimo `Data`. `code` `None` = segnale.
+    /// The process exited; it arrives after the last `Data`. `code` `None` = signal.
     Exited { code: Option<i32>, signal: bool },
 }
 
@@ -38,7 +38,7 @@ pub type OnEvent = Arc<dyn Fn(PtyEvent) + Send + Sync>;
 #[derive(Debug, Clone, Copy)]
 pub struct PtyOptions {
     pub coalesce: Duration,
-    /// `None` = nessun evento di silenzio.
+    /// `None` = no silence event.
     pub silence: Option<Duration>,
     pub drain: Duration,
 }
@@ -53,13 +53,13 @@ impl Default for PtyOptions {
     }
 }
 
-/// Tiene da parte la coda incompleta di un carattere UTF-8 fino al blocco successivo.
+/// Holds back the incomplete tail of a UTF-8 character until the next block.
 #[derive(Debug, Default, Clone)]
 pub struct Utf8Chunker {
     tail: Vec<u8>,
 }
 
-/// Lunghezza attesa di una sequenza dal suo primo byte (0 = non è un inizio valido).
+/// Expected length of a sequence from its first byte (0 = not a valid start).
 fn seq_len(b: u8) -> usize {
     match b {
         0x00..=0x7F => 1,
@@ -71,18 +71,18 @@ fn seq_len(b: u8) -> usize {
 }
 
 impl Utf8Chunker {
-    /// I byte pronti da consegnare: tutto tranne un'eventuale sequenza iniziata e non finita in
-    /// coda. Byte non validi passano così come sono (non si trattengono per sempre).
+    /// The bytes ready to deliver: everything except a sequence started and not finished at the
+    /// tail. Invalid bytes pass as they are (they are not held forever).
     pub fn push(&mut self, bytes: &[u8]) -> Vec<u8> {
         let mut buf = std::mem::take(&mut self.tail);
         buf.extend_from_slice(bytes);
-        // Cerca l'ultimo inizio di sequenza negli ultimi 3 byte.
+        // Looks for the last sequence start in the last 3 bytes.
         let n = buf.len();
         let from = n.saturating_sub(3);
         for i in (from..n).rev() {
             let b = buf[i];
             if b & 0xC0 == 0x80 {
-                continue; // byte di continuazione
+                continue; // continuation byte
             }
             let need = seq_len(b);
             if need > 1 && n - i < need {
@@ -93,7 +93,7 @@ impl Utf8Chunker {
         buf
     }
 
-    /// Alla fine del flusso: quello che resta, anche incompleto.
+    /// At the end of the stream: whatever is left, incomplete too.
     pub fn finish(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.tail)
     }
@@ -108,7 +108,7 @@ enum Msg {
 #[derive(Default)]
 struct ExitState {
     exited: bool,
-    /// Uscita consegnata (dopo l'ultimo byte).
+    /// Exit delivered (after the last byte).
     delivered: bool,
 }
 
@@ -120,7 +120,7 @@ pub struct PtyProcess {
 }
 
 impl PtyProcess {
-    /// Avvia `cmd` in un PTY di `cols`×`rows`. Errore leggibile se il PTY non parte.
+    /// Starts `cmd` in a PTY of `cols`×`rows`. Readable error if the PTY does not start.
     pub fn spawn(
         cmd: &TerminalCommand,
         cols: u16,
@@ -148,7 +148,7 @@ impl PtyProcess {
             .slave
             .spawn_command(builder)
             .map_err(|e| format!("The terminal did not start: {e}"))?;
-        // Lo slave resta solo al figlio: così la lettura finisce quando il programma chiude.
+        // The slave stays with the child only: so reading ends when the program closes.
         drop(pair.slave);
         let pid = child.process_id().map(|p| p as i32).unwrap_or(0);
         let mut reader = pair
@@ -163,7 +163,7 @@ impl PtyProcess {
         let (tx, rx) = std::sync::mpsc::channel::<Msg>();
         let exit: Arc<(Mutex<ExitState>, Condvar)> = Arc::default();
 
-        // Lettura.
+        // Reading.
         let tx_read = tx.clone();
         std::thread::Builder::new()
             .name("pty-lettura".into())
@@ -178,22 +178,22 @@ impl PtyProcess {
                             }
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(_) => break, // EIO: nessuno tiene più aperto lo slave
+                        Err(_) => break, // EIO: nobody keeps the slave open any more
                     }
                 }
                 let _ = tx_read.send(Msg::Eof);
             })
             .map_err(|e| e.to_string())?;
 
-        // Attesa dell'uscita senza raccogliere (WNOWAIT): finché il pid non è raccolto, un segnale
-        // concorrente non può colpire un processo riusato.
+        // Waiting for the exit without reaping (WNOWAIT): until the pid is reaped, a concurrent
+        // signal cannot hit a reused process.
         let tx_wait = tx;
         let exit_w = Arc::clone(&exit);
         std::thread::Builder::new()
             .name("pty-attesa".into())
             .spawn(move || {
                 if pid > 0 {
-                    // SAFETY: siginfo_t azzerato e riempito da waitid; pid è nostro figlio.
+                    // SAFETY: siginfo_t zeroed and filled by waitid; pid is our child.
                     unsafe {
                         let mut info: libc::siginfo_t = std::mem::zeroed();
                         loop {
@@ -224,14 +224,14 @@ impl PtyProcess {
             })
             .map_err(|e| e.to_string())?;
 
-        // Accorpamento e consegna.
+        // Coalescing and delivery.
         let exit_p = Arc::clone(&exit);
         std::thread::Builder::new()
             .name("pty-consegna".into())
             .spawn(move || pump(rx, opts, on_event, exit_p))
             .map_err(|e| e.to_string())?;
 
-        // Scrittura.
+        // Writing.
         let (wtx, wrx) = std::sync::mpsc::channel::<Vec<u8>>();
         std::thread::Builder::new()
             .name("pty-scrittura".into())
@@ -257,7 +257,7 @@ impl PtyProcess {
         self.pid
     }
 
-    /// Byte al programma, come se li avesse digitati l'utente.
+    /// Bytes to the program, as if the user had typed them.
     pub fn write(&self, bytes: &[u8]) {
         let _ = self.writer.send(bytes.to_vec());
     }
@@ -278,7 +278,7 @@ impl PtyProcess {
         m.get_size().ok().map(|s| (s.cols, s.rows))
     }
 
-    /// Gruppo del job in primo piano nel PTY (con una shell interattiva può differire dal figlio).
+    /// Group of the foreground job in the PTY (with an interactive shell it may differ from the child).
     pub fn foreground_group(&self) -> Option<i32> {
         let m = self.master.lock().ok()?;
         m.process_group_leader().filter(|p| *p > 0)
@@ -288,7 +288,7 @@ impl PtyProcess {
         self.exit.0.lock().map(|s| s.exited).unwrap_or(true)
     }
 
-    /// Segnali a scalare al gruppo del figlio e a quello del job in primo piano.
+    /// Escalating signals to the child's group and to the foreground job's.
     pub fn terminate(&self, signals: &[i32], interval: Duration) {
         if self.has_exited() && !process_group::group_alive(self.pid) {
             return;
@@ -312,7 +312,7 @@ impl PtyProcess {
                     Arc::new(move || exit2.0.lock().map(|s| s.exited).unwrap_or(true)),
                 )
             } else {
-                // Il job in primo piano: conta solo il suo gruppo, e solo il gruppo si segnala.
+                // The foreground job: only its group counts, and only the group is signalled.
                 (
                     Arc::new(move || !process_group::group_alive(g)),
                     Arc::new(|| true),
@@ -322,7 +322,7 @@ impl PtyProcess {
         }
     }
 
-    /// SIGKILL subito (all'uscita dall'app, scaduta l'attesa): ai gruppi, al figlio se non raccolto.
+    /// SIGKILL at once (on app exit, wait expired): to the groups, to the child if not reaped.
     pub fn kill_now(&self) {
         let mut groups = vec![self.pid];
         if let Some(fg) = self.foreground_group() {
@@ -331,7 +331,7 @@ impl PtyProcess {
             }
         }
         for g in groups {
-            // SAFETY: gruppi del nostro PTY; se non ci sono più, ESRCH.
+            // SAFETY: groups of our PTY; if they are gone, ESRCH.
             unsafe {
                 libc::kill(-g, libc::SIGKILL);
             }
@@ -341,7 +341,7 @@ impl PtyProcess {
         }
     }
 
-    /// Aspetta che l'uscita sia stata consegnata (dopo l'ultimo byte). `false` allo scadere.
+    /// Waits until the exit has been delivered (after the last byte). `false` on timeout.
     pub fn wait_exit(&self, timeout: Duration) -> bool {
         let (m, cv) = &*self.exit;
         let guard = m.lock().unwrap_or_else(|e| e.into_inner());
@@ -386,7 +386,7 @@ fn pump(
                 return;
             }
         }
-        // La prossima scadenza: accorpamento, poi fine dell'attesa dopo l'uscita, poi silenzio.
+        // The next deadline: coalescing, then end of the wait after the exit, then silence.
         let now = Instant::now();
         let deadline = [
             flush_at,
@@ -441,7 +441,7 @@ fn pump(
                 }
             }
             Err(RecvTimeoutError::Disconnected) => {
-                // Tutti i mittenti chiusi senza uscita (non dovrebbe accadere): si chiude.
+                // All senders closed without an exit (should not happen): close.
                 pending.extend(utf8.finish());
                 flush(&mut pending, &on_event);
                 if exited.is_none() {
@@ -466,7 +466,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn utf8_a_quattro_byte_spezzato_fra_due_letture() {
+    fn four_byte_utf8_split_between_two_reads() {
         let s = "a😀b".as_bytes(); // 😀 = F0 9F 98 80
         let mut c = Utf8Chunker::default();
         let first = c.push(&s[..3]); // «a», F0, 9F
@@ -478,7 +478,7 @@ mod tests {
     }
 
     #[test]
-    fn utf8_ogni_taglio_possibile() {
+    fn utf8_every_possible_cut() {
         let s = "è→😀ok".as_bytes();
         for cut in 0..=s.len() {
             let mut c = Utf8Chunker::default();
@@ -491,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn byte_non_validi_passano() {
+    fn invalid_bytes_pass() {
         let mut c = Utf8Chunker::default();
         assert_eq!(c.push(&[0xFF, b'a']), vec![0xFF, b'a']);
         assert_eq!(c.push(&[0xE2]), Vec::<u8>::new());

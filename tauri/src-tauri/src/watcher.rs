@@ -1,6 +1,6 @@
-//! Osserva `projects.json` e `sessions.json` nella cartella dati (notify, FSEvents su macOS) con un
-//! debounce: tante notifiche ravvicinate (scrittura atomica = crea + rinomina) diventano una sola
-//! chiamata. Nessun polling: il thread dorme sul canale di notify.
+//! Watches `projects.json` and `sessions.json` in the data folder (notify, FSEvents on macOS) with a
+//! debounce: many notifications close together (atomic write = create + rename) become a single
+//! call. No polling: the thread sleeps on notify's channel.
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::Path;
@@ -15,7 +15,7 @@ pub struct Changed {
     pub sessions: bool,
 }
 
-/// Avvia l'osservazione. Il watcher restituito va tenuto in vita.
+/// Starts watching. The returned watcher must be kept alive.
 pub fn watch(
     dir: &Path,
     on_change: impl Fn(Changed) + Send + 'static,

@@ -13,6 +13,7 @@ import type { AppStateFile, BootInfo, PlaceState, StateLocation } from '../ipc/t
 import { BOT_PREFIX, placeId } from '../bots/model'
 import { useBots } from './bots'
 import { useChats } from './chats'
+import { toSaved } from '../files/tabs'
 import { useFiles } from './files'
 import { clearRestoredChats, setRestoredChat } from './restoreSeed'
 import { fallbackSelection, onBoot, useApp, type Selection } from './store'
@@ -174,7 +175,26 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
       note(place, missingFileNotice(path))
     }
   }
-  jobs.push(openIfThere(p.file, false), openIfThere(p.sideFile, true))
+  // T16a: the tabs (order, pinned, active); those whose file is gone are dropped silently. Without
+  // `tabs` (an older build wrote the state) `file` opens as a single tab.
+  const openTabs = async () => {
+    const saved = p.tabs
+    if (!saved || saved.items.length === 0) return openIfThere(p.file, false)
+    const paths = [...new Set(saved.items.map((t) => t.path))]
+    const there = new Set<string>()
+    await Promise.all(
+      paths.map(async (path) => {
+        try {
+          if ((await api.fileStatus(place, path)).exists) there.add(path)
+        } catch {
+          // Unreadable: as if gone.
+        }
+      }),
+    )
+    // Tabs opened meanwhile are merged, not lost (see `restoreTabs`).
+    useFiles.getState().restoreTabs(place, saved, (path) => there.has(path))
+  }
+  jobs.push(openTabs(), openIfThere(p.sideFile, true))
   // The open Session: merged or discarded → Chat tab (the Session stays in the list with its status).
   if (project && seedPane(p) === 'session' && p.sessionID) {
     jobs.push(
@@ -230,6 +250,15 @@ export function placeStateNow(place: string): PlaceState {
   over('sessionID', w.currentSession)
   over('file', f.open)
   over('sideFile', f.side)
+  if (place in f.tabs) {
+    const t = toSaved(f.tabs[place])
+    if (t) {
+      out.tabs = t
+      // `file` stays the active tab's note (older builds restore at least that one).
+      const active = t.items[t.active]?.path
+      if (!out.file && active) out.file = active
+    } else delete out.tabs
+  }
   // A local id (chat not saved yet) is not remembered.
   if (out.chatID?.startsWith('local-')) delete out.chatID
   return out
@@ -247,6 +276,7 @@ function startSync(api: IpcClient) {
       ...Object.keys(useWork.getState().currentSession),
       ...Object.keys(useChats.getState().current),
       ...Object.keys(useFiles.getState().open),
+      ...Object.keys(useFiles.getState().tabs),
       ...Object.keys(useFiles.getState().side),
       ...Object.keys(useResume.getState().sidebarTab),
     ])
@@ -274,7 +304,7 @@ function startSync(api: IpcClient) {
     // Only if one of the lists that matter changed (a chat's streaming does not touch these).
     const w = useWork.getState()
     const f = useFiles.getState()
-    const next = [useApp.getState().selection, w.pane, w.currentTerminal, w.currentSession, useChats.getState().current, f.open, f.side, useResume.getState().sidebarTab]
+    const next = [useApp.getState().selection, w.pane, w.currentTerminal, w.currentSession, useChats.getState().current, f.open, f.tabs, f.side, useResume.getState().sidebarTab]
     if (next.length === refs.length && next.every((v, i) => v === refs[i])) return
     refs = next
     if (scheduled) return

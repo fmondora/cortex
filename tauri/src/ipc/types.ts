@@ -45,7 +45,11 @@ export type AppSettings = {
   claudeRenderer: ClaudeRenderer
   /** Days without activity before Archived (0 = never). T3. */
   chatAutoArchiveDays: number
+  /** T16: the Notes pane's left column (the toggle arrives in T16b). */
+  notesView: NotesView
 }
+export type NotesView = 'knowledge' | 'folders'
+const isNotesView = (v: unknown): v is NotesView => v === 'knowledge' || v === 'folders'
 
 export type AppSettingsPatch = Partial<Omit<AppSettings, 'version'>>
 
@@ -110,9 +114,12 @@ export type PlaceState = {
   sessionID?: string
   file?: string
   sideFile?: string
+  /** T16a: the Notes pane's tabs (paths relative to the folder, at most 30); `file` stays the active one. */
+  tabs?: PlaceTabs
   /** Terminals alive at close (written only by Rust). */
   liveTerminals?: string[]
 }
+export type PlaceTabs = { items: { path: string; pinned: boolean }[]; active: number }
 export type AppStateFile = { version: number; window: WindowGeometry | null; location: StateLocation | null; projects: Record<string, PlaceState>; bots: Record<string, PlaceState> }
 /** The place and, per place (project id or `bot:<UUID>`), its whole state. */
 export type AppStatePatch = { location?: StateLocation; places?: Record<string, PlaceState> }
@@ -431,8 +438,9 @@ const isLocation = (v: unknown): v is Location => isObj(v) && keys(v, ['kind', '
 export function isAppSettings(v: unknown): v is AppSettings {
   return (
     isObj(v) &&
-    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays']) &&
+    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView']) &&
     isNum(v.version) &&
+    isNotesView(v.notesView) &&
     isNum(v.chatAutoArchiveDays) &&
     isStr(v.themeId) &&
     isVariant(v.variant) &&
@@ -445,9 +453,10 @@ export function isAppSettings(v: unknown): v is AppSettings {
 
 export function isAppSettingsPatch(v: unknown): v is AppSettingsPatch {
   if (!isObj(v)) return false
-  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays']
+  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView']
   return (
     Object.keys(v).every((k) => allowed.includes(k)) &&
+    (!('notesView' in v) || isNotesView(v.notesView)) &&
     (!('terminalRenderer' in v) || isTerminalRenderer(v.terminalRenderer)) &&
     (!('claudeRenderer' in v) || isClaudeRenderer(v.claudeRenderer)) &&
     (!('themeId' in v) || isStr(v.themeId)) &&
@@ -492,10 +501,17 @@ export const isStateLocation = (v: unknown): v is StateLocation =>
 export const isWindowGeometry = (v: unknown): v is WindowGeometry =>
   isObj(v) && keys(v, ['x', 'y', 'width', 'height', 'maximized', 'fullscreen']) && isNum(v.x) && isNum(v.y) && isNum(v.width) && isNum(v.height) && isBool(v.maximized) && isBool(v.fullscreen)
 const PLACE_STR_KEYS = ['pane', 'sidebarTab', 'chatID', 'terminalID', 'sessionID', 'file', 'sideFile']
+const isPlaceTabs = (v: unknown): v is PlaceTabs =>
+  isObj(v) &&
+  keys(v, ['items', 'active']) &&
+  isNum(v.active) &&
+  Array.isArray(v.items) &&
+  v.items.every((t) => isObj(t) && keys(t, ['path', 'pinned']) && isStr(t.path) && isBool(t.pinned))
 export const isPlaceState = (v: unknown): v is PlaceState =>
   isObj(v) &&
-  only(v, [], [...PLACE_STR_KEYS, 'liveTerminals']) &&
+  only(v, [], [...PLACE_STR_KEYS, 'liveTerminals', 'tabs']) &&
   PLACE_STR_KEYS.every((k) => v[k] === undefined || isStr(v[k])) &&
+  (v.tabs === undefined || isPlaceTabs(v.tabs)) &&
   (v.liveTerminals === undefined || (Array.isArray(v.liveTerminals) && v.liveTerminals.every(isStr)))
 const isPlaces = (v: unknown): v is Record<string, PlaceState> => isObj(v) && Object.values(v).every(isPlaceState)
 export const isAppStateFile = (v: unknown): v is AppStateFile =>

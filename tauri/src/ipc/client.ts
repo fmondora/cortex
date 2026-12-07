@@ -124,6 +124,8 @@ export type AppEvents = {
   sessionOwnerChanged?(e: OwnerChanged): void
   /** T10a: an agent terminal was paused. */
   agentPaused?(n: PausedNotice): void
+  /** T16a: ⌘W from the app menu while the Notes pane has said it owns it: close the active tab. */
+  closeTab?(): void
 }
 
 export type IpcClient = {
@@ -313,6 +315,9 @@ export type IpcClient = {
   /** T11: «Show in Finder» for the data folder. */
   revealDataDir(): Promise<void>
   /** T11 (debug only): first and second launch of the `restore` smoke. */
+  /** T16a: the Notes pane is visible (⌘W closes a tab, the menu says «Close Tab») or not (⌘W closes the window). */
+  setNotesTabs(active: boolean): Promise<void>
+  smokeTabsReport(report: Record<string, unknown>): Promise<void>
   smokeRestoreFirst(error: string | null): Promise<void>
   smokeRestoreReport(projectId: string, location: string, pane: string, file: boolean, error: string | null): Promise<void>
 
@@ -541,6 +546,8 @@ export const tauriClient: IpcClient = {
   updateState: (patch) => call<void>('update_state', { patch }),
   takeLiveTerminals: (projectId) => call<string[]>('take_live_terminals', { projectId }),
   revealDataDir: () => call<void>('reveal_data_dir'),
+  setNotesTabs: (active) => call<void>('set_notes_tabs', { active }),
+  smokeTabsReport: (report) => call<void>('smoke_tabs_report', { report }),
   smokeRestoreFirst: (error) => call<void>('smoke_restore_first', { error }),
   smokeRestoreReport: (projectId, location, pane, file, error) => call<void>('smoke_restore_report', { projectId, location, pane, file, error }),
 
@@ -562,6 +569,7 @@ export const tauriClient: IpcClient = {
       listen<{ projectId: string; pipelineId: string; runId: string }>('pipelines-changed', (e) => h.pipelinesChanged(e.payload.projectId, e.payload.pipelineId, e.payload.runId)),
       listen<OwnerChanged>('session-owner-changed', (e) => h.sessionOwnerChanged?.(e.payload)),
       listen<PausedNotice>('agent-paused', (e) => h.agentPaused?.(e.payload)),
+      listen('close-tab', () => h.closeTab?.()),
     ])
     return () => offs.forEach((off) => off())
   },

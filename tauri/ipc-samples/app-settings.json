@@ -7,7 +7,8 @@
     "lastLocation": null,
     "terminalRenderer": "webgl",
     "claudeRenderer": "auto",
-    "chatAutoArchiveDays": 4
+    "chatAutoArchiveDays": 4,
+    "notesView": "knowledge"
   },
   "chat": { "defaultMode": "readOnly", "inactivityTimeout": 120, "autoArchiveDays": 4 },
   "terminal": {

@@ -12,6 +12,9 @@ import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
 import type { CortexError, FileContent, FilesChanged, FileTree, TextFormat } from '../ipc/types'
 import { baseName, dirName } from '../files/tree'
+import * as tabs from '../files/tabs'
+import { P as PHRASES } from '../ui/labels'
+import type { NoteTab, SavedTabs, TabStrip } from '../files/tabs'
 
 export type NoteMode = 'live' | 'source' | 'read'
 
@@ -68,6 +71,14 @@ const editors = new Map<string, EditorHandle>()
 export const docKey = (projectId: string, path: string) => `${projectId}:${path}`
 export const editorOf = (key: string) => editors.get(key)
 
+/** T16a: where the reader was in a note (kept when its tab is left, restored when it comes back). */
+export type NoteView = { anchor: number; head: number; scrollTop: number }
+const views = new Map<string, NoteView>()
+export const rememberView = (key: string, v: NoteView) => void views.set(key, v)
+export const viewOf = (key: string) => views.get(key)
+/** For the tests: no remembered positions. */
+export const clearViews = () => views.clear()
+
 /** Attaches the editor; returns the function that detaches it (only if it is still the same one). */
 export function registerEditor(key: string, h: EditorHandle): () => void {
   editors.set(key, h)
@@ -86,8 +97,14 @@ type FilesState = {
   treeErrors: Record<string, string | null>
   expanded: Record<string, Set<string>>
   recents: Record<string, string[]>
-  /** The file open in the pane, per project. */
+  /** The file open in the pane, per project: always the active tab's path (null: no tab or «New tab»). */
   open: Record<string, string | null>
+  /** T16a: the Notes pane's tabs, per project. */
+  tabs: Record<string, TabStrip>
+  /** A tab whose close needs an answer (Save / Discard / Cancel), per project: the tab id. */
+  closeAsk: Record<string, number | null>
+  /** A short hint in the tab strip («unpin it first»), per project. */
+  tabHint: Record<string, string | null>
   /** The file open next to the chat, per project. */
   side: Record<string, string | null>
   /** Width of the side pane (fraction of the width). */
@@ -103,8 +120,25 @@ type FilesState = {
   setApi(api: IpcClient): void
   loadTree(projectId: string): Promise<void>
   setExpanded(projectId: string, f: (cur: Set<string>) => Set<string>): void
-  /** Opens a file in the pane (or next to the chat). */
-  openFile(projectId: string, path: string, beside?: boolean): void
+  /** Opens a file in the pane (or next to the chat). In the pane it follows the tab rules. */
+  openFile(projectId: string, path: string, beside?: boolean, opts?: { newTab?: boolean }): void
+  /** ⌘T: an empty tab. */
+  newTab(projectId: string): void
+  activateTab(projectId: string, index: number): void
+  /** ⌘1–⌘9 (9 = the last one). */
+  nthTab(projectId: string, n: number): void
+  cycleTab(projectId: string, dir: 1 | -1): void
+  moveTab(projectId: string, from: number, to: number): void
+  setPinned(projectId: string, index: number, pinned: boolean): void
+  /**
+   * Closes a tab (the active one if `index` is missing). Pinned: only a hint. Unsaved: saved first;
+   * if that is not possible (conflict, vanished file, error) the pane asks.
+   */
+  closeTab(projectId: string, index?: number): Promise<void>
+  /** The answer to the question of `closeTab`. */
+  resolveClose(projectId: string, choice: 'save' | 'discard' | 'cancel'): Promise<void>
+  /** T16a restore: the saved tabs, without the ones whose file is gone. */
+  restoreTabs(projectId: string, saved: SavedTabs, exists: (path: string) => boolean): void
   closeSide(projectId: string): void
   setSideWidth(w: number): void
   browse(projectId: string, dir: string | null): void
@@ -112,7 +146,7 @@ type FilesState = {
   edited(key: string): void
   save(key: string, text?: string): Promise<void>
   /** The editor closes: save at once, and if that is not possible the text stays as a draft. */
-  detach(key: string, text: string, changed: boolean): void
+  detach(key: string, text: string): void
   reload(key: string): Promise<void>
   keepMine(key: string): Promise<void>
   recreate(key: string): Promise<void>
@@ -218,13 +252,69 @@ export const useFiles = create<FilesState>()((set, get) => {
       editors.delete(k1)
       editors.set(k2, ed)
     }
+    const view = views.get(k1)
+    if (view) {
+      views.delete(k1)
+      views.set(k2, view)
+    }
     const swap = (p: string | null | undefined) => (p === from ? to : (p ?? null))
+    const strip = get().tabs[projectId]
+    if (strip) set({ tabs: { ...get().tabs, [projectId]: tabs.renamed(strip, from, to) } })
     set({
       docs,
       open: { ...get().open, [projectId]: swap(get().open[projectId]) },
       side: { ...get().side, [projectId]: swap(get().side[projectId]) },
       recents: { ...get().recents, [projectId]: (get().recents[projectId] ?? []).map((p) => (p === from ? to : p)) },
     })
+  }
+
+  /* ---------- T16a: tabs ---------- */
+
+  let nextTabId = 1
+  const newId = () => nextTabId++
+  /** The strip changes: `open` follows the active tab. */
+  const commit = (projectId: string, strip: TabStrip) => {
+    set({ tabs: { ...get().tabs, [projectId]: strip }, open: { ...get().open, [projectId]: tabs.activePath(strip) } })
+  }
+  const stripOf = (projectId: string): TabStrip => get().tabs[projectId] ?? tabs.EMPTY_STRIP
+  /** Changes the user would lose if the note were replaced: edits, a draft, a conflict. */
+  const holds = (projectId: string, path: string) => {
+    const d = get().docs[docKey(projectId, path)]
+    return !!d && (d.conflict || d.saving || unsaved(docKey(projectId, path)))
+  }
+  /** Leaving a note: its edits go to disk at once (switching note = flush, like Swift). */
+  const flushLeaving = (projectId: string, path: string | null) => {
+    if (!path) return
+    const k = docKey(projectId, path)
+    if (get().docs[k]?.dirty) void get().save(k)
+  }
+  /**
+   * A note no tab and no side pane shows any more, with nothing unsaved: forgotten (reread next time).
+   * Its editor may still be mounted for this render: `unsaved` reads its live text, and its `detach`
+   * finds no note and does nothing.
+   */
+  const release = (projectId: string, path: string | null) => {
+    if (!path) return
+    if (stripOf(projectId).items.some((t) => t.path === path) || get().side[projectId] === path) return
+    const k = docKey(projectId, path)
+    const d = get().docs[k]
+    if (!d || d.saving || d.conflict || d.missing || unsaved(k)) return
+    cancelTimer(k)
+    const docs = { ...get().docs }
+    delete docs[k]
+    views.delete(k)
+    set({ docs })
+  }
+  const hintTimers: Record<string, ReturnType<typeof setTimeout>> = {}
+  const hint = (projectId: string, text: string) => {
+    clearTimeout(hintTimers[projectId])
+    set({ tabHint: { ...get().tabHint, [projectId]: text } })
+    hintTimers[projectId] = setTimeout(() => set({ tabHint: { ...get().tabHint, [projectId]: null } }), 2500)
+  }
+  const dropTab = (projectId: string, tab: NoteTab) => {
+    commit(projectId, tabs.removeTab(stripOf(projectId), tab.id))
+    set({ closeAsk: { ...get().closeAsk, [projectId]: null } })
+    release(projectId, tab.path)
   }
 
   return {
@@ -234,6 +324,9 @@ export const useFiles = create<FilesState>()((set, get) => {
     expanded: {},
     recents: {},
     open: {},
+    tabs: {},
+    closeAsk: {},
+    tabHint: {},
     side: {},
     sideWidth: 0.45,
     docs: {},
@@ -263,18 +356,135 @@ export const useFiles = create<FilesState>()((set, get) => {
       set({ expanded: { ...get().expanded, [projectId]: f(get().expanded[projectId] ?? new Set()) } })
     },
 
-    openFile(projectId, path, beside = false) {
-      // The file being left is saved at once (switching note = flush, like Swift).
-      const prev = beside ? get().side[projectId] : get().open[projectId]
-      if (prev && prev !== path) {
-        const k = docKey(projectId, prev)
-        if (get().docs[k]?.dirty) void get().save(k)
-      }
+    openFile(projectId, path, beside = false, opts = {}) {
       addRecent(projectId, path)
-      if (beside) set({ side: { ...get().side, [projectId]: path } })
-      else set({ open: { ...get().open, [projectId]: path } })
+      if (beside) {
+        const prev = get().side[projectId]
+        if (prev !== path) flushLeaving(projectId, prev ?? null)
+        set({ side: { ...get().side, [projectId]: path } })
+      } else {
+        const strip = stripOf(projectId)
+        const prev = tabs.activePath(strip)
+        const next = tabs.placePath(strip, path, { newTab: opts.newTab, unsaved: (p) => holds(projectId, p), nextId: newId })
+        if (!next.items.some((t) => t.path === path)) {
+          hint(projectId, PHRASES.tooManyTabs)
+          return
+        }
+        if (prev !== path) flushLeaving(projectId, prev)
+        commit(projectId, next)
+        // Notes that left the strip (replaced in their tab, or a tab closed to make room).
+        for (const t of strip.items) if (t.path && t.path !== path && !next.items.some((x) => x.path === t.path)) release(projectId, t.path)
+      }
       const k = docKey(projectId, path)
       if (!get().docs[k]) void get().loadDoc(projectId, path)
+    },
+
+    newTab(projectId) {
+      const strip = stripOf(projectId)
+      flushLeaving(projectId, tabs.activePath(strip))
+      commit(projectId, tabs.addEmpty(strip, newId()))
+    },
+
+    activateTab(projectId, index) {
+      const strip = stripOf(projectId)
+      if (!strip.items[index] || index === strip.active) return
+      flushLeaving(projectId, tabs.activePath(strip))
+      commit(projectId, { ...strip, active: index })
+    },
+
+    nthTab(projectId, n) {
+      const strip = stripOf(projectId)
+      const next = tabs.nth(strip, n)
+      if (next.active !== strip.active) get().activateTab(projectId, next.active)
+    },
+
+    cycleTab(projectId, dir) {
+      const strip = stripOf(projectId)
+      const next = tabs.cycled(strip, dir)
+      if (next.active !== strip.active) get().activateTab(projectId, next.active)
+    },
+
+    moveTab(projectId, from, to) {
+      commit(projectId, tabs.moveTab(stripOf(projectId), from, to))
+    },
+
+    setPinned(projectId, index, pinned) {
+      commit(projectId, tabs.setPinned(stripOf(projectId), index, pinned))
+    },
+
+    async closeTab(projectId, index) {
+      const strip = stripOf(projectId)
+      const tab = strip.items[index ?? strip.active]
+      if (!tab) return
+      if (tab.pinned) {
+        hint(projectId, PHRASES.pinnedTabHint)
+        return
+      }
+      if (tab.path) {
+        const k = docKey(projectId, tab.path)
+        const d = get().docs[k]
+        if (d) {
+          await inflight.get(d.uid)
+          const now = get().docs[k]
+          if (now && unsaved(k) && !now.conflict && !now.missing) await get().save(k, currentText(k) ?? undefined)
+          const after = get().docs[k]
+          if (after && (after.conflict || unsaved(k))) {
+            set({ closeAsk: { ...get().closeAsk, [projectId]: tab.id } })
+            return
+          }
+        }
+      }
+      // The tab may have moved meanwhile: by identity.
+      const still = stripOf(projectId).items.find((t) => t.id === tab.id)
+      if (still) dropTab(projectId, still)
+    },
+
+    async resolveClose(projectId, choice) {
+      const id = get().closeAsk[projectId]
+      const tab = stripOf(projectId).items.find((t) => t.id === id)
+      if (choice === 'cancel' || !tab) {
+        set({ closeAsk: { ...get().closeAsk, [projectId]: null } })
+        return
+      }
+      const k = tab.path ? docKey(projectId, tab.path) : null
+      // Nothing left to write (the text is already gone): as Discard.
+      if (choice === 'save' && k && currentText(k) !== null) {
+        // Written over whatever is on disk (as «Keep mine»); if even this fails, the question stays.
+        await get().keepMine(k)
+        const d = get().docs[k]
+        if (d && (d.conflict || d.saveError || unsaved(k))) return
+        dropTab(projectId, tab)
+        return
+      }
+      if (k) {
+        cancelTimer(k)
+        patch(k, { dirty: false, draft: null, conflict: false, saveError: null })
+        // The editor that is closing must not save the discarded text.
+        const d = get().docs[k]
+        if (d && get().side[projectId] !== tab.path) {
+          const docs = { ...get().docs }
+          delete docs[k]
+          views.delete(k)
+          set({ docs })
+        } else if (d) void get().reload(k)
+      }
+      dropTab(projectId, tab)
+    },
+
+    restoreTabs(projectId, saved, exists) {
+      const restored = tabs.fromSaved(saved, exists, newId)
+      // Tabs opened meanwhile (before the file checks came back) stay, after the restored ones, and the
+      // one the user is on stays active.
+      const mine = get().tabs[projectId]
+      const strip = mine?.items.length && restored ? tabs.merged(restored, mine) : (restored ?? mine)
+      if (!strip) {
+        set({ tabs: { ...get().tabs, [projectId]: tabs.EMPTY_STRIP }, open: { ...get().open, [projectId]: null } })
+        return
+      }
+      commit(projectId, strip)
+      for (const t of strip.items) if (t.path) addRecent(projectId, t.path)
+      const path = tabs.activePath(strip)
+      if (path && !get().docs[docKey(projectId, path)]) void get().loadDoc(projectId, path)
     },
 
     closeSide(projectId) {
@@ -291,13 +501,19 @@ export const useFiles = create<FilesState>()((set, get) => {
     },
 
     browse(projectId, dir) {
-      // From the breadcrumbs: back to the tree (the file being left is saved at once).
-      const prev = get().open[projectId]
-      if (prev) {
-        const k = docKey(projectId, prev)
-        if (get().docs[k]?.dirty) void get().save(k)
+      // From the breadcrumbs: the active tab goes back to the tree (a pinned one stays, a new tab
+      // shows the folder). The note being left is saved at once.
+      const strip = stripOf(projectId)
+      const cur = tabs.activeTab(strip)
+      flushLeaving(projectId, cur?.path ?? null)
+      set({ browseDir: { ...get().browseDir, [projectId]: dir } })
+      if (!cur) return
+      // A pinned tab never changes note; one with unsaved changes keeps them in view.
+      if (cur.pinned || (cur.path && holds(projectId, cur.path))) commit(projectId, tabs.addEmpty(strip, newId()))
+      else {
+        commit(projectId, { ...strip, items: strip.items.map((t, i) => (i === strip.active ? { ...t, path: null } : t)) })
+        release(projectId, cur.path)
       }
-      set({ browseDir: { ...get().browseDir, [projectId]: dir }, open: { ...get().open, [projectId]: null } })
     },
 
     async loadDoc(projectId, path) {
@@ -343,7 +559,8 @@ export const useFiles = create<FilesState>()((set, get) => {
       }
       const text = explicit ?? currentText(key)
       if (text === null) return
-      const seq = editors.get(key)?.seq() ?? 0
+      const edStart = editors.get(key)
+      const seq = edStart?.seq() ?? 0
       patch(key, { saving: true })
       const run = (async () => {
         try {
@@ -367,17 +584,23 @@ export const useFiles = create<FilesState>()((set, get) => {
             patch(k, { saving: false, missing: true })
             return
           }
-          const stillSame = (editors.get(k)?.seq() ?? seq) === seq
+          // With an editor, its text is the truth (the draft only matters once it closes). Without one
+          // (its tab is away, T16a), a draft newer than what was written keeps the note unsaved.
+          const ed = editors.get(k)
+          const written = normalize(text)
+          const draftLeft = now.draft !== null && normalize(now.draft) !== written ? now.draft : null
+          // Same editor: its edit counter says it; another one (the tab came back meanwhile): its text.
+          const dirty = ed ? (ed === edStart ? ed.seq() !== seq : normalize(ed.getText()) !== written) : draftLeft !== null
           patch(k, {
             saving: false,
             hash: out.hash,
             format: { ...now.format, encoding: out.encoding, bom: out.bom },
-            base: normalize(text),
-            dirty: !stillSame,
+            base: written,
+            dirty,
             saveError: null,
-            draft: explicit !== undefined && !editors.get(k) ? null : now.draft,
+            draft: ed ? null : draftLeft,
           })
-          if (!stillSame) schedule(k)
+          if (dirty) schedule(k)
         } catch (e) {
           const k = keyOf(uid)
           if (k) patch(k, { saving: false, saveError: msgOf(e) })
@@ -393,10 +616,12 @@ export const useFiles = create<FilesState>()((set, get) => {
       return run
     },
 
-    detach(key, text, changed) {
+    detach(key, text) {
       const d = get().docs[key]
       if (!d) return
-      if ((!changed && !d.dirty) || normalize(text) === d.base) {
+      // Decided by the text alone: an editor reopened on a draft whose save failed has no edits of its
+      // own and no `dirty`, but its text is still not on disk.
+      if (normalize(text) === d.base) {
         if (d.draft !== null) patch(key, { draft: null })
         return
       }
@@ -508,10 +733,11 @@ export const useFiles = create<FilesState>()((set, get) => {
       }
       try {
         const to = await api.renamePath(projectId, path, newName)
-        // The renamed folder carries the notes open inside it.
-        for (const d of Object.values(get().docs)) {
-          if (d.projectId === projectId && inside(d.path)) relocate(projectId, d.path, to + d.path.slice(path.length))
-        }
+        // The renamed folder carries the notes open inside it, and the tabs of notes not loaded yet.
+        const moved = new Set<string>()
+        for (const d of Object.values(get().docs)) if (d.projectId === projectId && inside(d.path)) moved.add(d.path)
+        for (const t of stripOf(projectId).items) if (t.path && inside(t.path)) moved.add(t.path)
+        for (const p of moved) relocate(projectId, p, to + p.slice(path.length))
         set({ actionError: null })
         void get().loadTree(projectId)
         return to

@@ -24,6 +24,7 @@ pub mod hub;
 pub mod instance;
 pub mod json_io;
 pub mod lock;
+pub mod menu;
 pub mod passaggio;
 pub mod pipeline;
 pub mod pipeline_commands;
@@ -127,6 +128,10 @@ pub struct AppState {
     pub ui_state: Arc<app_state::StateStore>,
     /// T11: the window opened with the saved geometry (`None` = there was none).
     pub window_restored: Mutex<Option<bool>>,
+    /// T16a: the Notes pane is visible, so ⌘W closes its active tab, not the window.
+    pub notes_tabs: AtomicBool,
+    /// T16a: File › Close Tab / Close Window (its text follows `notes_tabs`).
+    pub close_item: Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -2421,6 +2426,92 @@ fn smoke_review_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T16a: ⌘W and the Notes tabs ---------- */
+
+/// The Notes pane became visible (`true`) or went away: ⌘W closes its active tab, or the window. A
+/// plain (main-thread) command, so the calls are applied in order and the menu text can change.
+#[tauri::command]
+fn set_notes_tabs(active: bool, state: State<'_, AppState>) {
+    state.notes_tabs.store(active, Ordering::SeqCst);
+    let item = state.close_item.lock().ok().and_then(|g| g.clone());
+    if let Some(item) = item {
+        let _ = item.set_text(menu::close_label(active));
+    }
+}
+
+/// T16a smoke (`CORTEX_SMOKE=tabs`), two launches. Phase 1: three notes in tabs, one pinned, one moved,
+/// unsaved text kept across a switch; the state is written at once and the app exits. Phase 2: the
+/// tabs came back (order, pinned, active).
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_tabs_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some("tabs") || state.smoke_done.load(Ordering::SeqCst) {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    let flag = |k: &str| report.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let phase = num("phase");
+    let error = report.get("error").cloned();
+    let (ok, mut line) = if phase == 1 {
+        state.ui_state.flush();
+        // §2.9: back to a 2 MB note's tab in under 100 ms (the T4 first-frame measure).
+        let switch_ms = report.get("switch2mMs").and_then(|v| v.as_f64());
+        let ok = error.is_none()
+            && num("tabs") == 3
+            && num("pinned") == 1
+            && flag("unsavedKept")
+            && switch_ms.is_some_and(|m| (0.0..100.0).contains(&m));
+        (
+            ok,
+            format!(
+                r#"{{"smoke":"{}","phase":1,"tabs":{},"pinned":{},"unsavedKept":{},"switch2mMs":{}"#,
+                if ok { "ok" } else { "error" },
+                num("tabs"),
+                num("pinned"),
+                flag("unsavedKept"),
+                report
+                    .get("switch2mMs")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null)
+            ),
+        )
+    } else {
+        let ok = error.is_none() && num("tabsRestored") == 3 && flag("order") && flag("active");
+        (
+            ok,
+            format!(
+                r#"{{"smoke":"{}","phase":2,"tabsRestored":{},"order":{},"active":{}"#,
+                if ok { "ok" } else { "error" },
+                num("tabsRestored"),
+                flag("order"),
+                flag("active")
+            ),
+        )
+    };
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    if !ok {
+        if let Some(seen) = report.get("seen") {
+            line.push_str(&format!(r#","seen":{seen}"#));
+        }
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_tabs_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T16a test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T11 smoke (debug builds only) ---------- */
 
 /// The geometry the `restore` smoke moves the window to at the first launch (points).
@@ -2855,6 +2946,8 @@ pub fn run() {
         chat_terminals,
         ui_state: Arc::clone(&ui_state),
         window_restored: Mutex::new(None),
+        notes_tabs: AtomicBool::new(false),
+        close_item: Mutex::new(None),
     };
 
     let app = tauri::Builder::default()
@@ -3001,12 +3094,35 @@ pub fn run() {
             update_state,
             take_live_terminals,
             reveal_data_dir,
+            set_notes_tabs,
+            smoke_tabs_report,
             smoke_restore_first,
             smoke_restore_report,
             smoke_worktrees,
             smoke_bot_session_report
         ])
+        .on_menu_event(|app, event| {
+            let state = app.state::<AppState>();
+            let notes = state.notes_tabs.load(Ordering::SeqCst);
+            match menu::close_action(event.id().as_ref(), notes) {
+                Some(menu::CloseAction::CloseTab) => {
+                    let _ = app.emit_to("main", menu::CLOSE_TAB_EVENT, ());
+                }
+                Some(menu::CloseAction::CloseWindow) => {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.close();
+                    }
+                }
+                None => {}
+            }
+        })
         .setup(move |app| {
+            // T16a: the app menu with a ⌘W that closes a Notes tab while that pane is visible.
+            let (app_menu, close_item) = menu::build(app.handle())?;
+            app.set_menu(app_menu)?;
+            if let Ok(mut g) = app.state::<AppState>().close_item.lock() {
+                *g = Some(close_item);
+            }
             // T11: the saved geometry, compared with the current screens, before creating the window:
             // it opens right there, without jumping.
             let saved = ui_state.window();

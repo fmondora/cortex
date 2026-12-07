@@ -11,8 +11,9 @@ import { useWork } from '../state/work'
 import { templatesFor, todayLabel, type NoteTemplate } from '../themes/templates'
 import { useThemeFor } from '../themes/ThemeProvider'
 import { Breadcrumb, FileTree } from './FileTree'
+import { NoteTabs } from './NoteTabs'
 import { baseName, dirName, fmtBytes, langOf } from './tree'
-import { L } from '../ui/labels'
+import { L, P } from '../ui/labels'
 
 type EditorModule = typeof import('./NoteEditor')
 let editorModule: EditorModule | null = null
@@ -51,9 +52,9 @@ function useEditorModule(): EditorModule | null {
 export const QUICK_OPEN_EVENT = 'cortex:quick-open'
 export const openQuickOpen = () => window.dispatchEvent(new Event(QUICK_OPEN_EVENT))
 
-/** Opens a file in the project's Files pane. */
-export function openInPane(projectId: string, path: string) {
-  useFiles.getState().openFile(projectId, path)
+/** Opens a file in the project's Files pane (T16a: in the active tab, or a new one; `newTab`: always a new one). */
+export function openInPane(projectId: string, path: string, newTab = false) {
+  useFiles.getState().openFile(projectId, path, false, { newTab })
   useWork.getState().setPane(projectId, 'files')
 }
 
@@ -252,7 +253,7 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
               title="Open full width"
               onClick={() => {
                 files.closeSide(pid)
-                openInPane(pid, path)
+                openInPane(pid, path, true)
               }}
             >
               <Maximize2 className="size-3.5" aria-hidden />
@@ -354,11 +355,22 @@ export function FilesPane({ project }: { project: Project }) {
   const open = useFiles((s) => s.open[pid] ?? null)
   const browseDir = useFiles((s) => s.browseDir[pid] ?? null)
   const tree = useFiles((s) => s.trees[pid])
+  const emptyTab = useFiles((s) => (s.tabs[pid]?.items.length ?? 0) > 0 && !open)
 
   useEffect(() => preloadEditor(), [])
 
-  if (open) return <FileView key={open} project={project} path={open} />
+  // T16a: the tab strip on top; below it the active note, or the tree for a «New tab» (and when no
+  // tab is open). Only the active tab's editor is mounted: the others keep their state in the store.
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="notes-pane">
+      <NoteTabs projectId={pid} />
+      <div className="min-h-0 flex-1">{open ? <FileView key={open} project={project} path={open} /> : <FilesBrowser project={project} browseDir={browseDir} tree={tree} emptyTab={emptyTab} />}</div>
+    </div>
+  )
+}
 
+function FilesBrowser({ project, browseDir, tree, emptyTab }: { project: Project; browseDir: string | null; tree: ReturnType<typeof useFiles.getState>['trees'][string] | undefined; emptyTab: boolean }) {
+  const pid = project.id
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="files-browser">
       <header className="flex min-h-[46px] items-center gap-2 border-b border-line px-4 py-1.5">
@@ -373,6 +385,11 @@ export function FilesPane({ project }: { project: Project }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[760px] px-8 pt-8 pb-24">
           {/* The tab is already «Files»: no title repeating it, the folder is in the breadcrumbs. */}
+          {emptyTab && (
+            <p className="mb-4 text-[13.5px] text-muted" data-testid="new-tab-prompt">
+              {P.newTabPrompt}
+            </p>
+          )}
           <div className="flex items-baseline justify-end gap-4">
             {tree && (
               <span className="text-[13px] text-muted tabular-nums" data-testid="files-count">
@@ -381,7 +398,7 @@ export function FilesPane({ project }: { project: Project }) {
             )}
           </div>
           <FileTree projectId={pid} projectName={project.name} onOpen={(p) => openInPane(pid, p)} />
-          <p className="mt-8 text-[12.5px] leading-6 text-muted/80">↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open</p>
+          <p className="mt-8 text-[12.5px] leading-6 text-muted/80">↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open · ⌘T new tab</p>
         </div>
       </div>
     </div>

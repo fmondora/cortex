@@ -3,7 +3,8 @@
 //! `{ "version": 1, "themeId": "system", "variant": "auto", "sidebar2Collapsed": false, "lastLocation": null,
 //!    "terminalRenderer": "webgl", "claudeRenderer": "auto", "chatAutoArchiveDays": 4 }` (the renderers
 //! since T2, Settings › Terminal; automatic archiving since T3, Settings › Chat; an earlier file
-//! without these keys is read with the defaults).
+//! without these keys is read with the defaults). T16: `notesView` (`"knowledge"` | `"folders"`, default
+//! knowledge), the Notes pane's left column; an unknown value is read as the default.
 //! If the folder is not writable, the changes stay in memory (the UI keeps them).
 
 use crate::error::{CortexError, CortexResult};
@@ -34,6 +35,21 @@ pub enum TerminalRenderer {
     Dom,
 }
 
+/// T16: what the Notes pane's left column shows (the toggle arrives in T16b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum NotesView {
+    #[default]
+    Knowledge,
+    Folders,
+}
+
+/// A wrong or unknown `notesView` is the default, not an unreadable file.
+fn lenient_notes_view<'de, D: Deserializer<'de>>(d: D) -> Result<NotesView, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).unwrap_or_default())
+}
+
 /// Where you left off. In T0 only `{ "kind": "project", "id": "<UUID>" }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +71,9 @@ pub struct AppSettings {
     /// Chats idle for that many days go among the Archived (a view rule, no file changes);
     /// 0 = never (T3, Settings › Chat).
     pub chat_auto_archive_days: u32,
+    /// T16: the Notes pane's left column.
+    #[serde(deserialize_with = "lenient_notes_view")]
+    pub notes_view: NotesView,
 }
 
 pub const DEFAULT_AUTO_ARCHIVE_DAYS: u32 = 4;
@@ -70,6 +89,7 @@ impl Default for AppSettings {
             terminal_renderer: TerminalRenderer::Webgl,
             claude_renderer: ClaudeRenderer::Auto,
             chat_auto_archive_days: DEFAULT_AUTO_ARCHIVE_DAYS,
+            notes_view: NotesView::Knowledge,
         }
     }
 }
@@ -105,6 +125,8 @@ pub struct AppSettingsPatch {
     pub claude_renderer: Option<ClaudeRenderer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_auto_archive_days: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_view: Option<NotesView>,
 }
 
 impl AppSettings {
@@ -129,6 +151,9 @@ impl AppSettings {
         }
         if let Some(d) = patch.chat_auto_archive_days {
             self.chat_auto_archive_days = d.min(365);
+        }
+        if let Some(v) = patch.notes_view {
+            self.notes_view = v;
         }
     }
 }

@@ -35,7 +35,7 @@ fn round_trip() {
     // Chiavi ordinate, stile Swift.
     assert_eq!(
         text,
-        "{\n  \"chatAutoArchiveDays\" : 4,\n  \"claudeRenderer\" : \"auto\",\n  \"lastLocation\" : {\n    \"id\" : \"3F2504E0-4F89-11D3-9A0C-0305E82C3301\",\n    \"kind\" : \"project\"\n  },\n  \"sidebar2Collapsed\" : true,\n  \"terminalRenderer\" : \"webgl\",\n  \"themeId\" : \"sacredspace\",\n  \"variant\" : \"dark\",\n  \"version\" : 1\n}"
+        "{\n  \"chatAutoArchiveDays\" : 4,\n  \"claudeRenderer\" : \"auto\",\n  \"lastLocation\" : {\n    \"id\" : \"3F2504E0-4F89-11D3-9A0C-0305E82C3301\",\n    \"kind\" : \"project\"\n  },\n  \"notesView\" : \"knowledge\",\n  \"sidebar2Collapsed\" : true,\n  \"terminalRenderer\" : \"webgl\",\n  \"themeId\" : \"sacredspace\",\n  \"variant\" : \"dark\",\n  \"version\" : 1\n}"
     );
     let (back, w) = load(d.path(), true);
     assert_eq!(w, None);
@@ -107,4 +107,25 @@ fn corrupt_backup_only_if_writable() {
     let (_, w) = load(d.path(), true);
     assert!(w.unwrap().contains("moved to tauri-settings.corrupt-"));
     assert!(!settings_path(d.path()).exists());
+}
+
+#[test]
+fn notes_view_is_optional_and_tolerant() {
+    use cortex_tauri_lib::settings::NotesView;
+    // Missing (a file written before T16): the knowledge view.
+    let s: AppSettings = serde_json::from_str(r#"{"version":1,"themeId":"system"}"#).unwrap();
+    assert_eq!(s.notes_view, NotesView::Knowledge);
+    let s: AppSettings = serde_json::from_str(r#"{"version":1,"notesView":"folders"}"#).unwrap();
+    assert_eq!(s.notes_view, NotesView::Folders);
+    // A wrong value is the default, the rest of the file stays.
+    let s: AppSettings =
+        serde_json::from_str(r#"{"version":1,"notesView":"grid","themeId":"sacredspace"}"#)
+            .unwrap();
+    assert_eq!(s.notes_view, NotesView::Knowledge);
+    assert_eq!(s.theme_id, "sacredspace");
+    let s: AppSettings = serde_json::from_str(r#"{"version":1,"notesView":7}"#).unwrap();
+    assert_eq!(s.notes_view, NotesView::Knowledge);
+    let mut s = AppSettings::default();
+    s.apply(serde_json::from_str(r#"{"notesView":"folders"}"#).unwrap());
+    assert_eq!(s.notes_view, NotesView::Folders);
 }

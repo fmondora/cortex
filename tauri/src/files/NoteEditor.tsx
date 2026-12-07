@@ -5,10 +5,10 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { syntaxHighlighting } from '@codemirror/language'
-import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Annotation, Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
-import { docKey, editorOf, registerEditor, useFiles, type NoteMode } from '../state/files'
+import { docKey, editorOf, registerEditor, rememberView, useFiles, viewOf, type NoteMode } from '../state/files'
 import { codeHighlight } from './codeHighlight'
 import { codeTheme, cortexTheme, markdownHighlight, sourceTheme } from './cmTheme'
 import { livePreview } from './live'
@@ -30,9 +30,11 @@ export function modeExtensions(mode: NoteMode, readOnly: boolean): Extension {
 }
 
 /** A note's initial state (exported for the first-frame bench). */
-export function noteState(text: string, mode: NoteMode, readOnly: boolean, modeSlot: Compartment, extra: Extension = []): EditorState {
+export function noteState(text: string, mode: NoteMode, readOnly: boolean, modeSlot: Compartment, extra: Extension = [], selection?: { anchor: number; head: number }): EditorState {
+  const clamp = (n: number) => Math.min(Math.max(n, 0), text.length)
   return EditorState.create({
     doc: text,
+    selection: selection ? EditorSelection.single(clamp(selection.anchor), clamp(selection.head)) : undefined,
     extensions: [
       history(),
       drawSelection(),
@@ -68,8 +70,12 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
     if (!host.current) return
     let seq = 0
     // A moved note (rename, external mv) arrives with the previous editor still attached to the new
-    // path: start from its text, not from the one read at opening.
-    const start = editorOf(key)?.getText() ?? useFiles.getState().docs[key]?.draft ?? latest.current
+    // path: start from its text, not from the one read at opening. A note coming back to its tab
+    // (T16a) starts from its draft, else from the last text read or written (`base`): the content
+    // read at opening is stale after a save.
+    const d = useFiles.getState().docs[key]
+    const start = editorOf(key)?.getText() ?? d?.draft ?? (d?.content ? d.base : latest.current)
+    const saved = viewOf(key)
     const view = new EditorView({
       parent: host.current,
       state: noteState(
@@ -82,9 +88,17 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
           seq++
           useFiles.getState().edited(key)
         }),
+        saved,
       ),
     })
     viewRef.current = view
+    // Back where the reader was: now (the height map already has its estimate) and once more after
+    // the first measure, if the first try was clamped.
+    if (saved?.scrollTop) {
+      view.scrollDOM.scrollTop = saved.scrollTop
+      if (view.scrollDOM.scrollTop < saved.scrollTop - 1)
+        view.requestMeasure({ read: () => null, write: () => void (view.scrollDOM.scrollTop = saved.scrollTop) })
+    }
     const unregister = registerEditor(key, {
       getText: () => view.state.doc.toString(),
       replace: (t) => {
@@ -98,8 +112,10 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
     })
     return () => {
       unregister()
-      const text = view.state.doc.toString()
-      useFiles.getState().detach(key, text, seq > 0)
+      // A note that was closed or discarded (no longer in the store) is not remembered.
+      const sel = view.state.selection.main
+      if (useFiles.getState().docs[key]) rememberView(key, { anchor: sel.anchor, head: sel.head, scrollTop: view.scrollDOM.scrollTop })
+      useFiles.getState().detach(key, view.state.doc.toString())
       view.destroy()
       viewRef.current = null
     }

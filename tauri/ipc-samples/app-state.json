@@ -11,6 +11,7 @@
       "sessionID": "33333333-4444-4555-8666-777777777777",
       "file": "docs/impl/T10a-chat-terminale.md",
       "sideFile": "README.md",
+      "tabs": { "items": [{ "path": "README.md", "pinned": true }, { "path": "docs/impl/T10a-chat-terminale.md", "pinned": false }], "active": 1 },
       "liveTerminals": ["22222222-3333-4444-8555-666666666666"]
     }
   },

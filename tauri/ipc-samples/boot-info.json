@@ -38,7 +38,8 @@
     },
     "terminalRenderer": "webgl",
     "claudeRenderer": "auto",
-    "chatAutoArchiveDays": 4
+    "chatAutoArchiveDays": 4,
+    "notesView": "knowledge"
   },
   "settingsWarning": null,
   "themes": [

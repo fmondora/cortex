@@ -3,7 +3,9 @@
 //! Separate from `tauri-settings.json`: settings are choices, the state changes all the time.
 //! Window, last place (`location`, the same cases as `Selection` in the UI) and, for every project
 //! and bot, pane and sidebar 2 tabs, chat, terminal, Session, file and side file.
-//! `liveTerminals` (the terminals alive at close) is written only by Rust.
+//! `liveTerminals` (the terminals alive at close) is written only by Rust. T16a: `tabs`, the Notes pane's
+//! tabs (`{ "items": [{ "path", "pinned" }], "active" }`, at most [`MAX_TABS`]); `file` stays the
+//! active tab's path, so older builds still restore one note.
 //!
 //! Atomic, **coalesced** writes: [`STATE_DEBOUNCE`] after the last change, and at close
 //! ([`StateStore::flush`]). When read-only the state stays in memory. Unreadable file: backup beside
@@ -27,6 +29,9 @@ pub const STATE_FILE: &str = "tauri-state.json";
 pub const STATE_VERSION: u32 = 1;
 /// How long to wait after the last change before writing.
 pub const STATE_DEBOUNCE: Duration = Duration::from_millis(500);
+
+/// T16a: at most this many tabs per project are remembered.
+pub const MAX_TABS: usize = 30;
 
 /// The pane tabs that are remembered (`settings` is a bot's Settings page).
 pub const PANES: [&str; 6] = ["chat", "terminal", "files", "agents", "session", "settings"];
@@ -87,6 +92,49 @@ pub struct WindowGeometry {
     pub fullscreen: bool,
 }
 
+/// T16a: one tab of the Notes pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabItem {
+    /// Relative to the project's or bot's folder, never absolute nor with `..`.
+    pub path: String,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// T16a: the Notes pane's tabs, in order, and the index of the active one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabsState {
+    pub items: Vec<TabItem>,
+    #[serde(default)]
+    pub active: usize,
+}
+
+impl TabsState {
+    /// Only valid entries (safe relative path, no duplicates), at most [`MAX_TABS`]; the active one
+    /// follows its tab, or falls back to the first. `None` if nothing is left.
+    pub fn sanitized(self) -> Option<TabsState> {
+        let want = self.items.get(self.active).map(|t| t.path.clone());
+        let mut items: Vec<TabItem> = Vec::new();
+        for t in self.items {
+            if items.len() >= MAX_TABS {
+                break;
+            }
+            if is_safe_relative(&t.path) && !items.iter().any(|x| x.path == t.path) {
+                items.push(t);
+            }
+        }
+        if items.is_empty() {
+            return None;
+        }
+        let active = want
+            .and_then(|w| items.iter().position(|t| t.path == w))
+            .unwrap_or(0);
+        Some(TabsState { items, active })
+    }
+}
+
 /// The state of a project or a bot. All optional: what is missing opens as usual.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +158,9 @@ pub struct PlaceState {
     pub file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_file: Option<String>,
+    /// T16a: the Notes pane's tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<TabsState>,
     /// The terminals alive at close, newest first. Written only by Rust.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live_terminals: Vec<String>,
@@ -199,8 +250,32 @@ pub fn sanitize(p: PlaceState) -> PlaceState {
         session_id: uuid_or_none(p.session_id),
         file: p.file.filter(|f| is_safe_relative(f)),
         side_file: p.side_file.filter(|f| is_safe_relative(f)),
+        tabs: p.tabs.and_then(TabsState::sanitized),
         live_terminals: live,
     }
+}
+
+/// T16a, tolerant: an entry of the wrong shape is dropped, the others stay.
+fn lenient_tabs(v: Option<&Value>) -> Option<TabsState> {
+    let o = v?.as_object()?;
+    let raw = o.get("items")?.as_array()?;
+    let item = |t: &Value| {
+        Some(TabItem {
+            path: t.get("path")?.as_str()?.to_string(),
+            pinned: t.get("pinned").and_then(Value::as_bool).unwrap_or(false),
+        })
+    };
+    // `active` counts the entries as written: resolved before the wrong ones go.
+    let want = o
+        .get("active")
+        .and_then(Value::as_u64)
+        .and_then(|i| raw.get(i as usize))
+        .and_then(item);
+    let items: Vec<TabItem> = raw.iter().filter_map(item).collect();
+    let active = want
+        .and_then(|w| items.iter().position(|t| *t == w))
+        .unwrap_or(usize::MAX);
+    Some(TabsState { items, active })
 }
 
 /// One field at a time: a value of the wrong type counts as «absent».
@@ -214,6 +289,7 @@ fn lenient_place(v: &Value) -> PlaceState {
         session_id: s("sessionID"),
         file: s("file"),
         side_file: s("sideFile"),
+        tabs: lenient_tabs(v.get("tabs")),
         live_terminals: v
             .get("liveTerminals")
             .and_then(Value::as_array)
@@ -352,7 +428,15 @@ pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResu
     };
     let mut places = Vec::new();
     for (key, place) in patch.places {
-        for f in [&place.file, &place.side_file].into_iter().flatten() {
+        let tab_paths = place
+            .tabs
+            .iter()
+            .flat_map(|t| t.items.iter().map(|i| &i.path));
+        for f in [&place.file, &place.side_file]
+            .into_iter()
+            .flatten()
+            .chain(tab_paths)
+        {
             if !is_safe_relative(f) {
                 return Err(CortexError::InvalidData(format!(
                     "Invalid path in the state: “{f}” (relative only, inside the folder)."

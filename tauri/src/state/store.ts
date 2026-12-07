@@ -54,6 +54,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   terminalRenderer: 'webgl',
   claudeRenderer: 'auto',
   chatAutoArchiveDays: 4,
+  notesView: 'knowledge',
 }
 
 /** The first project, otherwise nothing. */

@@ -13,7 +13,7 @@ import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
 import { useChats } from '../state/chats'
-import { useFiles } from '../state/files'
+import { clearViews, useFiles } from '../state/files'
 import { DEFAULT_SETTINGS, useApp } from '../state/store'
 import { DEFAULT_TERMINAL_SETTINGS, useWork } from '../state/work'
 
@@ -53,7 +53,8 @@ export function resetStore() {
   useBots.setState({ ...initialBots, api: null, load: null, error: null, notice: null, caps: [], templates: [], queues: {}, newOpen: false })
   useAgentic.setState({ ...initialAgentic, api: null, maps: {}, loading: {}, errors: {}, page: {}, details: {}, detailErrors: {}, drafts: {}, base: {}, conflicts: {}, saving: {}, notices: {}, markets: {}, marketErrors: {}, busyPlugin: {}, probes: {} })
   usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
-  useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
+  useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
+  clearViews()
 }
 
 /** Fake hash (not cryptographic): it just has to change with the content. */
@@ -819,6 +820,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     takeLiveTerminals: vi.fn(async (_p: string) => [] as string[]),
     revealDataDir: vi.fn(async () => undefined),
     smokeRestoreFirst: vi.fn(async () => undefined),
+    setNotesTabs: vi.fn(async () => undefined),
+    smokeTabsReport: vi.fn(async () => undefined),
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient

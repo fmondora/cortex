@@ -28,6 +28,8 @@ import { getEntry } from './terminal/registry'
 import { runTerminalThemeSmoke } from './terminal/smoke'
 import { TempDataBanner } from './shell/TempDataBanner'
 import { runRestoreSmoke } from './shell/smokeRestore'
+import { closeTabFromMenu } from './files/NoteTabs'
+import { runTabsSmoke } from './files/smokeTabs'
 import { runReviewSmoke } from './shell/smokeReview'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
@@ -117,6 +119,10 @@ function useAppEvents() {
           void useAttention.getState().loadRunning()
         },
         agentPaused: (n) => useWork.getState().agentPaused(n),
+        // T16a: the menu's ⌘W; if the Notes pane has just gone, the next ⌘W closes the window again.
+        closeTab: () => {
+          if (!closeTabFromMenu()) void api.setNotesTabs(false).catch(() => undefined)
+        },
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -534,6 +540,18 @@ function useRestoreSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=tabs (T16a, debug only): two launches, tabs and their restore (see `files/smokeTabs.ts`). */
+function useTabsSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'tabs' || !api || started.current) return
+    started.current = true
+    void runTabsSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=review (T14, debug only): forged workspaces and a held worktree (see `shell/smokeReview.ts`). */
 function useReviewSmoke() {
   const boot = useApp((s) => s.boot)
@@ -548,6 +566,7 @@ function useReviewSmoke() {
 
 export function Shell() {
   useSidebarShortcut()
+  useTabsSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

@@ -98,6 +98,15 @@ export const L = {
   // Sidebar › Files
   quickOpen: 'Quick open',
 
+  // T16a: tabs in the Notes pane
+  openNotes: 'Open notes',
+  newTab: 'New tab',
+  closeTab: 'Close tab',
+  pin: 'Pin',
+  unpin: 'Unpin',
+  discard: 'Discard',
+  unsavedChanges: 'Unsaved changes',
+
   // Bot sidebar, extra sections
   now: 'Now',
   proposals: 'Pending proposals',
@@ -146,6 +155,11 @@ export const P = {
   botFolder: 'bot folder',
   missingFolder: 'missing folder',
   sessionsWaitForApproval: 'Sessions this bot starts always wait for your approval, except in “Full access”.',
+  // T16a
+  pinnedTabHint: 'Pinned tab: unpin it to close it',
+  tooManyTabs: 'Too many tabs with unsaved changes or pins: close one first',
+  newTabPrompt: 'Pick a note below, or press ⌘P to find one.',
+  tabShortcuts: '⌘T new tab · ⌘W close · ⌘1–⌘8 go to tab · ⌘9 last tab · ⌃Tab next · ⌃⇧Tab previous · middle-click closes',
 } as const
 
 /** Labels composed with a piece of data (name, number). Each one has its pattern for the test. */
@@ -160,6 +174,9 @@ export const T = {
   readWithAITitle: (name: string) => `${L.readWithAI} · ${name}`,
   filesOf: (name: string) => `Files of ${name}`,
   liveAgents: (n: number, max: number) => `${L.liveAgents}: ${n} of ${max}`,
+  // T16a
+  closeUnsaved: (name: string) => `“${name}” has changes that could not be saved.`,
+  closeConflict: (name: string) => `“${name}” changed on disk while you were editing it. Save writes yours over it.`,
   // T12
   byBot: (name: string) => `by bot ${name}`,
   fromChat: (title: string) => `from chat "${title}"`,

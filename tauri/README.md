@@ -3,7 +3,28 @@
 The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and processes). Specs: `../docs/impl/`
 (common rules in `00-regole-comuni.md`, one file per round). Plan: `../docs/piano-tauri.md`.
 
-**Status: round T14**: **fixes from the critical review** (`../docs/impl/T14-review.md`). Outcome per
+**Status: round T16a**: **Obsidian-style tabs in the Notes pane** (`../docs/impl/T16-knowledge-tabs.md`
+§0–§2; §3, the knowledge view, is round T16b). Try it by hand in «Try the tabs by hand (T16a)»; formats
+in «Tabs in the Notes pane (T16a)»; deviations in «Deviations from the T16a spec».
+1. **Tabs**: a strip above the Files pane (renamed «Notes» in T16b). Opening a note (tree, ⌘P, recents,
+   «New note») activates its tab if it is open, else goes into the active tab when that tab is not
+   pinned and has nothing unsaved, else into a new tab after it. ⌘T new tab, ⌘W close tab, ⌘1–⌘8 tab n,
+   ⌘9 last, ⌃Tab / ⌃⇧Tab next / previous, middle-click closes, drag reorders, right-click Pin / Unpin and
+   Close, a pin icon on pinned tabs (first, narrower, never replaced, ⌘W only shows a hint), a dot for
+   unsaved changes, path and shortcuts in the tooltip. At most 30 tabs.
+2. **Per-tab state**: only the active tab's editor is mounted; scroll, selection and unsaved text of the
+   others stay in the store (the T4 `draft`, plus the remembered view) and come back on activation.
+   Closing a dirty tab saves it first; if that fails (error, conflict, vanished file) the pane asks
+   Save / Discard / Cancel. Conflict, missing-file and read-only banners belong to their tab.
+3. **⌘W never closes the window from the Notes pane**: the app menu is Tauri's default with one change,
+   File › Close Window is a Cortex item with ⌘W that reads «Close Tab» and closes the active tab while
+   the Notes pane is visible (`set_notes_tabs`), the window otherwise; Window › Close Window (no
+   shortcut) always closes the window.
+4. **Restore**: the tabs of every project and bot (order, pinned, active) go to `tauri-state.json`
+   (`tabs`, beside `file`) and come back at the next start; tabs whose file is gone are dropped silently;
+   a state without `tabs` opens `file` as one tab.
+
+Round T14: **fixes from the critical review** (`../docs/impl/T14-review.md`). Outcome per
 finding in «T14 review outcome»; try it by hand in «Try T14 by hand»; deviations in «Deviations from the
 T14 spec».
 1. **Workspaces come from their Session** (R-2): a chat or terminal workspace sent by the webview, or
@@ -1321,6 +1342,32 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try the tabs by hand (T16a)
+
+Isolated data and a project folder in `/tmp`, a fake HOME, never the real data:
+
+```sh
+P=/tmp/cortex-tauri-t16a-try; rm -rf $P; mkdir -p $P/home $P/data $P/notes/sub
+for n in one two three four; do printf '# %s\n\nThe %s note.\n' $n $n > $P/notes/$n.md; done
+seq 1 400 | sed 's/^/Line /' >> $P/notes/one.md; printf '# Deep\n' > $P/notes/sub/deep.md
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=/nonexistent/claude src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P/notes` as a project and pick the Files tab. Click `one` in the tree: one tab. Breadcrumbs back
+to the tree and click `two`: it replaces `one` in the same tab. ⌘T, then `three`: a second tab; ⌘-hover
+a tab for the path and the shortcuts. Scroll `one` (open it again from ⌘P) halfway and select a word,
+type in `two` and switch at once with ⌃Tab: the dot shows on `two` until autosave; come back with
+⌘1–⌘9: scroll, selection and text are where you left them. Drag a tab, right-click › Pin: it jumps
+first with a pin; ⌘W on it only shows «Pinned tab: unpin it to close it»; click the pin to unpin. ⌘W
+closes tabs one by one down to the tree, and never the window while the Files pane is visible (the File
+menu reads «Close Tab»); on the Chat tab ⌘W closes the window again («Close Window»). Middle-click
+closes a tab. Unsaved changes that cannot be saved: open `four`, type, and within a second run
+`echo changed outside >> $P/notes/four.md` in another terminal (a conflict banner on that tab only), then
+close the tab: Save (write yours over the disk) / Discard / Cancel. Quit
+(⌘Q) and run again: the same tabs, pinned first, the same active one; delete a note with Cortex closed
+and its tab is simply gone. `cat $P/data/tauri-state.json` shows `tabs` and `file`. At the end
+`rm -rf $P`.
+
 ### Try T14 by hand
 
 Isolated data and a test repo in `/tmp`, the fake Claude, never the real data:
@@ -1460,6 +1507,28 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   Session: same project + same full prompt + same agent (default `claude`); for other tools the action
   text, as before. Approve/Reject keep recording the decision under the lock before acting.
 
+
+## Tabs in the Notes pane (T16a)
+
+- **State**: per project and bot in `tauri-state.json`, key `tabs`
+  (`{ "items": [{ "path": "<relative>", "pinned": bool }], "active": <index> }`, `TabsState` in
+  `src-tauri/src/app_state.rs`). Lenient reading entry by entry: a wrong entry (not an object, a path
+  that is absolute, has `..` or `~`, a duplicate) is dropped, a wrong `pinned` is `false`, at most 30
+  (`MAX_TABS`), the active one follows its tab (by the index as written) or falls back to the first;
+  nothing valid left = no `tabs`. A change (`update_state`) with a tab path outside the folder is
+  refused, like `file`. `file` is still written (the active tab's note), so an older build restores
+  that one; without `tabs`, `file` opens as one tab. Empty tabs («New tab») are not saved. Unsaved text
+  is not saved there (autosave already wrote it).
+- **Setting**: `notesView` in `tauri-settings.json` (`knowledge` | `folders`, default `knowledge`), read
+  leniently (an unknown value is the default, the rest of the file holds). Nothing reads it yet: the
+  toggle is T16b.
+- **Code**: the rules are pure functions in `src/files/tabs.ts` (`placePath`, `moveTab`, `setPinned`,
+  `removeTab`, `toSaved`/`fromSaved`, `tabShortcut`); the strips and their actions live in
+  `src/state/files.ts` (`open[project]` is always the active tab's path, so everything that read the
+  open file keeps working); the strip is `src/files/NoteTabs.tsx`; the menu is `src-tauri/src/menu.rs`
+  (`close_action` decides tab or window, unit-tested). Editors of inactive tabs are unmounted:
+  `NoteEditor` starts from the draft, else from `base` (the last text read or written; the text read at
+  opening is stale after a save), and restores selection and scroll from `rememberView`/`viewOf`.
 
 ## Pick up where you left off (T11)
 
@@ -1723,6 +1792,17 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=tabs` (T16a, debug only; `scripts/smoke-t16a.sh`): two starts with
+`CORTEX_DATA_DIR=/tmp/cortex-tauri-t16a`, fake HOME, a project folder `/tmp/cortex-tauri-t16a-project`
+with `one.md`, `two.md` and a 2 MB `big.md`. Phase 1 opens the three notes in three tabs, pins `two.md`,
+drags `big.md` before `one.md`, types in `one.md`, switches to `big.md` (timed: `switch2mMs`, the first
+frame of a 2 MB note coming back to its tab; the phase fails at 100 ms or more) and back, checks
+the text is there, leaves `big.md` active, flushes and exits:
+`{"smoke":"ok","phase":1,"tabs":3,"pinned":1,"unsavedKept":true,"switch2mMs":5}`. The script checks
+`tabs` and `"file": "big.md"` in `tauri-state.json`, the typed text in `one.md`, the other notes
+untouched and no new file in the project. Phase 2 restarts:
+`{"smoke":"ok","phase":2,"tabsRestored":3,"order":true,"active":true}`. Each phase exits 0 under 60 s.
 
 `CORTEX_SMOKE=review` (T14, debug only; `scripts/smoke-t14.sh`): data in `/tmp/cortex-tauri-t14`, fake
 HOME, a git repo in `/tmp`, shell `/bin/sh`, the fake Claude. The WebView creates a workspace Session,
@@ -2221,6 +2301,38 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T16a spec
+
+- **⌘W**: handled by the app menu, not by the page. The predefined «Close Window» item would close
+  the window natively whatever the page does, so File › Close Window became a Cortex menu item with
+  ⌘W, whose action depends on a flag the Notes pane sets (`set_notes_tabs`). There is no automated test
+  of the native menu itself: `menu::tests` covers the decision (`close_action`, labels, accelerator),
+  vitest covers the UI side (`closeTabFromMenu`, `setNotesTabs` true/false), and the menu was not
+  exercised by hand in this round (headless). If the page is not loaded, ⌘W closes the window as before.
+  The flag is sent in a layout effect, before the Notes pane is painted; a ⌘W pressed in the same
+  instant the pane appears could still reach Rust first and close the window (not seen, not tested).
+- **The phase 1 smoke line** has one extra field, `switch2mMs` (§2.9: the T4 first-frame measure, reused
+  for a tab switch); the script matches the spec's fields as a prefix.
+- **Breadcrumbs** (the tree from an open note) turn the active tab into a «New tab» showing that folder;
+  on a pinned tab, or one with unsaved changes, they open a new tab instead.
+- **Restore race**: tabs opened before the restore's file checks come back are merged after the restored
+  ones (the one you are on stays active) instead of the restore being skipped, as T11 does for `file`.
+- **The limit of 30**: opening a 31st note closes the oldest clean unpinned tab (other than the active);
+  if none can go (all pinned or unsaved) nothing is replaced and the strip shows «Too many tabs with
+  unsaved changes or pins: close one first».
+- **«Open full width»** beside the chat (the spec's «Open in Notes») always opens a new tab, or activates
+  the note's tab if it is already open, so it never replaces the tab you were in.
+- **`notesView`** is stored and validated now (§1) but nothing reads it until T16b.
+- **Review before the commit** (one adversarial pass on the diff): 11 findings, all fixed, each with a
+  regression test in `src/test/t16a.test.tsx` «review findings (regressions)». The serious one: text typed
+  while an autosave was in flight, then a tab switch whose save failed, could be lost after coming back
+  and leaving again without typing (`save` now keeps a newer draft unsaved when no editor is attached;
+  `detach` decides from the text alone). Also: a saved tab no longer keeps a stale unsaved dot, a closed
+  note reopens at the top, a rename onto an open note leaves one tab, the close question names a
+  conflict, the context menu acts by tab id.
+- **Closing a note that is no longer in any tab or beside the chat** forgets its in-memory copy when it
+  is clean (it is read from disk again next time); before T16a every note opened stayed in memory.
 
 ## Deviations from the T14 spec
 

@@ -266,3 +266,30 @@ clock.
 3. After a simulated sleep of several slots, exactly one catch-up turn runs.
 4. Under a disturb window the turn still runs but its Attention is silent.
 5. No timer starts in any other smoke mode.
+
+## I12 · Knowledge view with Obsidian-style tabs instead of a file manager · `knowledge`
+
+*Requested by Francesco on 7 Dec 2026. (I8–I11 are taken by the T15 entries on `bot/dev`.)*
+
+**Today.**
+- File management shows files and folders, one document at a time.
+
+**What Francesco wants.**
+- Several documents open at once in tabs, as in Obsidian.
+- Not «files» but knowledge: the user works with notes and their links, not with paths and folders.
+
+**Proposal.**
+- Tabs: open, close, reorder by drag, pin; ⌘T new tab, ⌘W close, ⌘1–⌘9 / ⌃Tab to switch; open tabs
+  are restored per project after restart.
+- Knowledge instead of files: notes listed by title (first heading or front-matter `title`), not
+  filename; `[[wikilinks]]` clickable (⌘-click opens in a new tab); backlinks panel; quick switcher
+  (⌘O) and full-text search; creating a note from an unresolved link. The folder on disk stays the
+  source of truth (plain `.md`), but paths are secondary (shown on hover / in a details pane).
+- Open question for Francesco at «vai»: keep a folder tree as an optional secondary view, or drop it.
+
+**Acceptance criteria.**
+1. Three notes open in three tabs; switching keeps each tab's scroll and unsaved state.
+2. Tabs survive an app restart for the same project.
+3. The knowledge list shows titles, not filenames; renaming the title does not require renaming a file.
+4. Clicking `[[Note]]` opens it; a missing target offers to create it; backlinks list every linking note.
+5. All UI strings in English, in `labels.ts`; tested with fixtures in `/tmp` only.

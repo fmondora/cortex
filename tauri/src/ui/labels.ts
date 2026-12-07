@@ -173,6 +173,25 @@ export const L = {
   byArea: 'By area',
   noArea: 'No area',
   forTheArea: 'For the area',
+
+  // T18b: MCP registry and agent MCP scope
+  addMcp: 'Add MCP',
+  editMcp: 'Edit MCP',
+  name: 'Name',
+  transport: 'Transport',
+  command: 'Command',
+  arguments: 'Arguments',
+  variables: 'Variables',
+  headers: 'Headers',
+  secret: 'Secret',
+  replace: 'Replace',
+  addRow: 'Add a row',
+  areasOfMcp: 'Areas where it appears',
+  ownMcpServers: 'Own MCP servers',
+  mcpCalls: 'Calls',
+  mcpScopeTitle: 'MCP servers it can use',
+  mcpPolicy: 'MCP servers of new agents',
+  mcpForSession: 'MCP servers for this session',
 } as const
 
 export type LabelKey = keyof typeof L
@@ -223,6 +242,22 @@ export const P = {
   editMainFolderWarning: 'Claude will be able to write in the area’s main folder, not in a worktree.',
   botChatFooter: 'The bot reads in its folder and in the enabled areas; it acts only with Cortex’s tools, according to its permissions. “From now on …” proposes a rule.',
   readOnlyTurnInArea: 'a read-only Claude Code turn, in the area folder.',
+  // T18b
+  secretStored: 'stored in the secret store',
+  secretsGoToStore: 'Values marked secret go to the macOS Keychain, never to Cortex’s files, logs or command lines. Agents get them in their environment only.',
+  oneArgumentPerLine: 'one argument per line',
+  scopeNotRecorded: 'This agent was here before MCP scopes: nothing is granted until you switch a server on.',
+  scopeAllArea: 'Gets every MCP server added in Cortex for its areas, unless switched off here. Servers from the area’s files need their own switch.',
+  approvedAtInstall: 'approved at install',
+  noAreaMcps: 'No MCP servers in its areas yet: add one in Knowledge.',
+  readOnlyGrantHint: 'Only the tools the server marks read-only (readOnlyHint) are passed.',
+  noMcpCalls: 'No calls yet.',
+  mcpAddedSource: 'Added in Cortex: launch details in mcp-registry.json, secrets in the secret store.',
+  mcpSessionClaudeOnly: 'Only Claude Code gets them; other agents start without.',
+  mcpPolicyOwn: 'Your bots and Sessions get every MCP server added for their areas',
+  mcpPolicyMarket: 'Marketplace agents get the area’s MCP servers too',
+  mcpPolicyNote: 'Applies to agents created from now on: existing agents keep what they have.',
+  removeMcpQuestion: 'Remove this MCP server from every area and delete its secrets?',
 } as const
 
 /** Labels composed with a piece of data (name, number). Each one has its pattern for the test. */
@@ -249,6 +284,8 @@ export const T = {
   confirmAreaDefault: (rule: string) => `Adds ${rule} to the area defaults: it will apply to new chats, not to existing ones.`,
   confirmAreaServers: (server: string) => `Loads the area settings in this chat: MCP servers (${server}), but also the area’s hooks and permissions (and its environment variables): hooks run commands at every prompt.`,
   tryInAreaFolder: (cmd: string) => `Start “${cmd}” in the area folder to test it?`,
+  // T18b
+  connectToTest: (url: string) => `Connect to ${url} to test it?`,
   enablePluginLocal: (name: string) => `Enable “${name}” in the area (.claude/settings.json)?`,
   enablePluginRemote: (name: string, source: string) => `Enable “${name}” in the area? Claude Code will download it from ${source} on its next start.`,
   pluginsInstalledInArea: (n: number) => `${n} plugins installed in the area.`,

@@ -1,0 +1,22 @@
+[
+  {
+    "time": "2026-12-07T10:05:00Z",
+    "agentKind": "bot",
+    "agentId": "B07B07B0-1111-4222-8333-944455566677",
+    "area": "7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60",
+    "server": "fake-docs",
+    "tool": "search",
+    "entryId": "E1E1E1E1-0000-4000-8000-000000000001",
+    "ok": true,
+    "durationMs": 42
+  },
+  {
+    "time": "2026-12-07T10:04:00Z",
+    "agentKind": "chat",
+    "agentId": "C4A70000-1111-4222-8333-944455566677",
+    "server": "wiki",
+    "tool": "read",
+    "ok": false,
+    "durationMs": 5
+  }
+]

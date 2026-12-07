@@ -124,6 +124,49 @@ pub struct SessionStore {
     on_changed: Mutex<Option<OnChanged>>,
     /// Attentions and «Running» (T3).
     hub: Mutex<Option<Arc<Hub>>>,
+    /// T18b: the granted MCP servers of a Session's agent.
+    mcp: Mutex<Option<Arc<dyn SessionMcpHook>>>,
+}
+
+/// T18b: what a Session's agent gets from the MCP registry.
+pub trait SessionMcpHook: Send + Sync {
+    /// Can choices be recorded now (checked before the worktree is created)?
+    fn writable(&self) -> CortexResult<()> {
+        Ok(())
+    }
+    /// The choices made at start (recorded before the first turn).
+    fn record(
+        &self,
+        session_id: &str,
+        choices: &[crate::mcp_registry::scope::McpChoice],
+    ) -> CortexResult<()>;
+    /// The servers of a turn (empty = the agent starts as before T18b).
+    fn turn(&self, session_id: &str, project_id: &str) -> crate::mcp_registry::scope::TurnMcp;
+}
+
+/// T18b: Claude Code's extra arguments for a Session turn's granted servers (inline `--mcp-config`,
+/// no `--strict-mcp-config`: the servers Claude Code already loads stay); values only in the
+/// environment.
+pub fn apply_session_mcp(
+    cmd: &mut crate::agents::store::AgentCommand,
+    t: &crate::mcp_registry::scope::TurnMcp,
+) {
+    if t.is_empty() {
+        return;
+    }
+    cmd.arguments.push("--mcp-config".into());
+    cmd.arguments.push(t.config_text());
+    if !t.allowed.is_empty() {
+        cmd.arguments.push("--allowedTools".into());
+        cmd.arguments.push(t.allowed.join(" "));
+    }
+    if !t.disallowed.is_empty() {
+        cmd.arguments.push("--disallowedTools".into());
+        cmd.arguments.push(t.disallowed.join(" "));
+    }
+    for (k, v) in t.env() {
+        cmd.environment.insert(k.clone(), v.clone());
+    }
 }
 
 /// Bytes `[from, to)` of the log as text (start aligned to the next character).
@@ -188,6 +231,7 @@ impl SessionStore {
             warning: Mutex::new(None),
             on_changed: Mutex::new(None),
             hub: Mutex::new(None),
+            mcp: Mutex::new(None),
         };
         store.load();
         Arc::new(store)
@@ -195,6 +239,14 @@ impl SessionStore {
 
     pub fn set_on_changed(&self, f: OnChanged) {
         *self.on_changed.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub fn set_mcp_hook(&self, hook: Arc<dyn SessionMcpHook>) {
+        *self.mcp.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
+    }
+
+    fn mcp_hook(&self) -> Option<Arc<dyn SessionMcpHook>> {
+        self.mcp.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn set_hub(&self, hub: Arc<Hub>) {
@@ -387,6 +439,34 @@ impl SessionStore {
         sink: Option<LogSink>,
         by: Starter,
     ) -> CortexResult<SessionView> {
+        self.start_with(
+            project_id,
+            project_name,
+            root,
+            title,
+            prompt,
+            agent,
+            sink,
+            by,
+            None,
+        )
+    }
+
+    /// T18b: like `start_by`, with the MCP servers chosen at start (`None` = none: a bot-started
+    /// Session gets no registry server).
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with(
+        self: &Arc<Self>,
+        project_id: &str,
+        project_name: &str,
+        root: &str,
+        title: Option<&str>,
+        prompt: &str,
+        agent: AgentKind,
+        sink: Option<LogSink>,
+        by: Starter,
+        mcp: Option<Vec<crate::mcp_registry::scope::McpChoice>>,
+    ) -> CortexResult<SessionView> {
         self.gate.check()?;
         if self.inner().newer_file {
             return Err(CortexError::ReadOnly(
@@ -397,6 +477,13 @@ impl SessionStore {
             return Err(CortexError::Conflict(
                 "Write the task prompt for the agent.".into(),
             ));
+        }
+        // MCP choices that cannot be recorded (registry from a newer Cortex, read-only): say so now,
+        // not a Session that silently starts without them.
+        if let (Some(choices), Some(h)) = (mcp.as_deref(), self.mcp_hook()) {
+            if !choices.is_empty() {
+                h.writable()?;
+            }
         }
         self.agents.ensure_detected();
         // Check before creating the worktree (the real path comes later).
@@ -444,6 +531,11 @@ impl SessionStore {
             inner.first_launch.insert(id.clone());
         }
         self.persist()?;
+        if let (Some(choices), Some(h)) = (mcp.as_deref(), self.mcp_hook()) {
+            if let Err(e) = h.record(&id, choices) {
+                eprintln!("Session {id}: MCP choices not recorded: {}", e.message());
+            }
+        }
         self.launch_agent(&id);
         self.changed(&project_id.to_uppercase());
         self.view(&id)
@@ -651,6 +743,20 @@ impl SessionStore {
                     &session.worktree_path,
                     turn.is_follow_up,
                 )
+                .map(|mut cmd| {
+                    // T18b: Claude Code gets the Session's granted servers; other agents keep their
+                    // own configuration.
+                    if run.provider == AgentKind::Claude {
+                        if let Some(h) = self.mcp_hook() {
+                            let t = h.turn(id, &session.project_id);
+                            for p in &t.problems {
+                                eprintln!("Session {id}: MCP server left out: {p}");
+                            }
+                            apply_session_mcp(&mut cmd, &t);
+                        }
+                    }
+                    cmd
+                })
                 .and_then(|cmd| {
                     let weak_out = Arc::downgrade(self);
                     let weak_exit = Arc::downgrade(self);

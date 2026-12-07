@@ -1,0 +1,68 @@
+{
+  "projectId": "7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60",
+  "entries": [
+    {
+      "id": "E1E1E1E1-0000-4000-8000-000000000001",
+      "name": "fake-docs",
+      "source": "added",
+      "transport": "stdio",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-I",
+        "/tmp/fake-mcp.py"
+      ],
+      "url": "",
+      "env": [
+        {
+          "key": "API_KEY",
+          "kind": "secret"
+        },
+        {
+          "key": "MODE",
+          "kind": "plain",
+          "value": "test"
+        }
+      ],
+      "headers": [],
+      "areas": [
+        "7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60"
+      ],
+      "editable": true,
+      "tools": [
+        "search",
+        "write"
+      ],
+      "readOnlyTools": [
+        "search"
+      ],
+      "testedAt": "2026-12-07T10:00:00Z"
+    },
+    {
+      "id": "repo:7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60:.mcp.json#wiki",
+      "name": "wiki",
+      "source": "repo",
+      "transport": "stdio",
+      "command": "npx -y wiki-mcp --token ***",
+      "args": [],
+      "url": "",
+      "env": [
+        {
+          "key": "TOKEN",
+          "kind": "file"
+        }
+      ],
+      "headers": [],
+      "areas": [
+        "7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60"
+      ],
+      "path": ".mcp.json",
+      "editable": false
+    }
+  ],
+  "policy": {
+    "ownAgentsGetAreaMcps": true,
+    "marketplaceAgentsGetAreaMcps": false
+  },
+  "secretStore": "file",
+  "writable": true
+}

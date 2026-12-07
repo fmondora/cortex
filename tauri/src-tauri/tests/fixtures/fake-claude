@@ -3,7 +3,8 @@
 # Writes stream-json lines taken from the samples of the Swift tests (ClaudeStreamFixture,
 # ClaudeFailureSamples, FakeClaude of ConversationStoreTests).
 #   FAKE_CLAUDE_SCENARIO  ok | tools | denial | session_missing | silence | crash | malformed |
-#                         login_expired | network | slow | ignore_term | pipeline   (default: ok)
+#                         login_expired | network | slow | ignore_term | pipeline | bot_mcp |
+#                         mcp_ext (T18b, see below)   (default: ok)
 #                         A prompt containing «[scenario:<name>]» picks the scenario for that turn.
 #   FAKE_CLAUDE_LOG       file to append argv to (one per line, inner newlines as \\036), cwd and «--fine--».
 #   FAKE_CLAUDE_DELTA_BYTES  size of a delta in `slow` (default 512: 40 deltas of 50 ms = 20 KB).
@@ -125,6 +126,36 @@ tool() { # id name input result
 }
 
 case "$scenario" in
+  mcp_ext)
+    # T18b: a turn with granted MCP servers. Appends the --mcp-config (file or inline JSON) to
+    # FAKE_CLAUDE_MCP_COPY after a «--cwd <dir>--» line; for every ${CORTEX_MCP_V<n>} placeholder in it
+    # appends «<var> set <length>» or «<var> unset» to FAKE_CLAUDE_MCP_COPY.env (never the value);
+    # then «calls» the tools of FAKE_CLAUDE_MCP_TOOLS (comma-separated mcp__<server>__<tool>) whose
+    # server is in the configuration: a tool use with an argument and its result, both with words that
+    # must never reach a log.
+    init
+    cfg=""; prev=""
+    for a in "$@"; do [ "$prev" = "--mcp-config" ] && cfg="$a"; prev="$a"; done
+    if [ -n "$FAKE_CLAUDE_MCP_COPY" ]; then
+      printf -- '--cwd %s--\n' "$(pwd -P)" >> "$FAKE_CLAUDE_MCP_COPY"
+      if [ -f "$cfg" ]; then cat "$cfg" >> "$FAKE_CLAUDE_MCP_COPY"; else printf '%s' "$cfg" >> "$FAKE_CLAUDE_MCP_COPY"; fi
+      printf '\n' >> "$FAKE_CLAUDE_MCP_COPY"
+      printf -- '--cwd %s--\n' "$(pwd -P)" >> "$FAKE_CLAUDE_MCP_COPY.env"
+      for v in $( { if [ -f "$cfg" ]; then cat "$cfg"; else printf '%s' "$cfg"; fi; } | grep -o 'CORTEX_MCP_V[0-9]*' | sort -u); do
+        eval "val=\${$v:-}"
+        if [ -n "$val" ]; then printf '%s set %s\n' "$v" "${#val}"; else printf '%s unset\n' "$v"; fi >> "$FAKE_CLAUDE_MCP_COPY.env"
+      done
+    fi
+    cfgtext=$(if [ -f "$cfg" ]; then cat "$cfg"; else printf '%s' "$cfg"; fi)
+    i=0
+    for t in $(printf '%s' "$FAKE_CLAUDE_MCP_TOOLS" | tr ',' ' '); do
+      # Like Claude Code: only servers of this turn's configuration exist.
+      srv=${t#mcp__}; srv=${srv%%__*}
+      printf '%s' "$cfgtext" | grep -q "\"$srv\"" || continue
+      i=$((i + 1))
+      tool "toolu_m$i" "$t" '{"query":"ARGUMENT-NOT-LOGGED"}' "RESULT-NOT-LOGGED"
+    done
+    delta "Fatto"; full "Fatto con $i strumenti MCP."; result "Fatto con $i strumenti MCP." ;;
   bot_mcp)
     # A bot's turn: talks to the `cortex_*` server from --mcp-config, as Claude Code would
     # (stdio relay started with the configuration's command/args/env). Extra requests from

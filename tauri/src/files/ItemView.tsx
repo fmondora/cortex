@@ -1,16 +1,21 @@
 // T18a: a read-only knowledge item in a tab: a bot memory, a chat transcript, a Session summary (read
 // by Rust, `knowledge.rs`), or an MCP server (from the agentic map). No editor, no save path: the
 // only actions are «Open the chat / Session / bot» and, for an MCP server, «Test connection» after a
-// confirmation. A badge says it is read-only.
+// confirmation. A badge says it is read-only. T18b: an MCP server comes from the registry; one added in
+// Cortex can be edited, attached to areas and removed (its secrets stay masked), and shows its calls.
 
-import { useEffect } from 'react'
-import { Lock, Plug, RefreshCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Lock, Pencil, Plug, RefreshCw } from 'lucide-react'
 import { FinishedText } from '../chat/Markdown'
-import type { McpServer, Project } from '../ipc/types'
+import type { CortexError, EnvRowView, McpEntry, Project } from '../ipc/types'
+import { AddMcpSheet } from '../mcp/AddMcpSheet'
+import { McpCalls } from '../mcp/McpCalls'
+import { derivedServer, mcpRef, useMcpState } from '../mcp/entry'
 import { ConfirmButton } from '../shell/ConfirmButton'
-import { detailKey, useAgentic } from '../state/agentic'
+import { useAgentic } from '../state/agentic'
 import { useChats } from '../state/chats'
 import { docId, useKnowledge } from '../state/knowledge'
+import { useMcp } from '../state/mcp'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { L, P, T } from '../ui/labels'
@@ -27,14 +32,14 @@ function ReadOnlyBadge() {
   )
 }
 
-function Header({ item, actions }: { item: TabItem; actions?: React.ReactNode }) {
+function Header({ item, actions, readOnly = true }: { item: TabItem; actions?: React.ReactNode; readOnly?: boolean }) {
   return (
     <header className="flex min-h-[46px] items-center gap-2 border-b border-line px-4 py-1.5">
       <span className="shrink-0 text-[12.5px] text-muted">{KIND_LABEL[item.kind]}</span>
       <span className="min-w-0 flex-1 truncate text-[13.5px]" title={item.title}>
         {item.title}
       </span>
-      <ReadOnlyBadge />
+      {readOnly && <ReadOnlyBadge />}
       {actions}
     </header>
   )
@@ -104,52 +109,120 @@ function DocView({ project, item }: { project: Project; item: TabItem }) {
   )
 }
 
+function EnvRows({ rows }: { rows: EnvRowView[] }) {
+  return (
+    <ul className="space-y-0.5">
+      {rows.map((r) => (
+        <li key={r.key} className="font-mono text-[12.5px] break-all" data-testid="mcp-env-row" data-kind={r.kind}>
+          <span data-verbatim>{r.key}</span>
+          {r.kind === 'plain' ? (
+            <span data-verbatim> = {r.value}</span>
+          ) : (
+            <span className="font-sans text-muted" data-testid={r.kind === 'secret' ? 'secret-masked' : undefined}>
+              {' '}
+              = •••••• {r.kind === 'secret' ? '(secret store)' : '(value not shown)'}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function McpView({ project, item }: { project: Project; item: TabItem }) {
   const place = project.id
-  const serverId = item.ref.slice('mcp:'.length)
-  const map = useAgentic((s) => s.maps[place])
-  const m: McpServer | undefined = map?.mcp.find((x) => x.id === serverId)
-  const probe = useAgentic((s) => s.probes[detailKey(place, serverId)])
+  const registry = useMcp((s) => s.registries[place])
+  const m: McpEntry | undefined = registry?.entries.find((e) => mcpRef(e) === item.ref)
+  const { pr, result, state } = useMcpState(place, m)
+  const areas = useApp((s) => s.boot?.projects.projects ?? [])
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const api = useApp((s) => s.api)
+  const [editing, setEditing] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   useEffect(() => {
-    // Children's effects run before the column's: the store gets the client here too.
+    // Children's effects run before the column's: the stores get the client here too.
     if (!api) return
     useAgentic.getState().setApi(api)
-    if (!useAgentic.getState().maps[place]) void useAgentic.getState().load(place)
+    useMcp.getState().setApi(api)
+    if (!useMcp.getState().registries[place]) void useMcp.getState().load(place)
   }, [api, place])
-  const result = probe && probe !== 'running' && !('error' in probe) ? probe : null
-  const state = probe === 'running' ? 'testing…' : result ? (result.ok ? 'connected' : 'error') : P.notProbed
   const mono = 'font-mono text-[12.5px] break-all'
+  const added = m?.source === 'added'
+  const launch = m ? (m.transport === 'stdio' ? [m.command, ...m.args].join(' ') : m.url) : ''
+  const test = () => {
+    if (!m) return
+    if (!added && m.transport === 'stdio') void useAgentic.getState().probe(place, derivedServer(m))
+    else void useMcp.getState().test(place, m.id)
+  }
+  const act = (f: () => Promise<void>) => void f().then(() => setActionError(null), (e: unknown) => setActionError((e as CortexError)?.message ?? String(e)))
+  const actions = added && m && (
+    <>
+      <button type="button" className={pill} disabled={!writable} onClick={() => setEditing(true)}>
+        <Pencil className="size-3.5" aria-hidden /> {L.editMcp}
+      </button>
+      <ConfirmButton label={L.remove} question={P.removeMcpQuestion} confirmLabel={L.remove} danger disabled={!writable} onConfirm={() => act(() => useMcp.getState().remove(m))} className={pill} />
+    </>
+  )
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="item-view" data-kind="mcp" data-ref={item.ref}>
-      <Header item={item} />
+      <Header item={item} actions={actions || undefined} readOnly={!added} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[var(--read)] space-y-3 px-8 pt-6 pb-24 text-[14px]">
           {!m ? (
-            <p className="text-muted">{map ? 'This MCP server is no longer in the area’s files.' : L.loading}</p>
+            <p className="text-muted">{registry ? 'This MCP server is no longer in the area.' : L.loading}</p>
           ) : (
             <>
-              <p className="text-[12.5px] text-muted">{P.mcpLiveSource}</p>
+              <p className="text-[12.5px] text-muted">{added ? P.mcpAddedSource : P.mcpLiveSource}</p>
               <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5">
-                <dt className="text-muted">Transport</dt>
+                <dt className="text-muted">{L.transport}</dt>
                 <dd>{m.transport}</dd>
-                <dt className="text-muted">{m.transport === 'stdio' ? 'Command' : 'URL'}</dt>
+                <dt className="text-muted">{m.transport === 'stdio' ? L.command : 'URL'}</dt>
                 <dd className={mono} data-verbatim>
-                  {m.command}
+                  {launch}
                 </dd>
                 <dt className="text-muted">Source</dt>
                 <dd className={mono} data-verbatim>
-                  {m.plugin ? `plugin ${m.plugin}` : m.path}
+                  {added ? 'added in Cortex' : m.plugin ? `plugin ${m.plugin}` : m.path}
                 </dd>
-                {m.envKeys.length > 0 && (
+                {m.env.length > 0 && (
                   <>
-                    <dt className="text-muted">Variables</dt>
-                    <dd>{m.envKeys.join(', ')} (values not shown)</dd>
+                    <dt className="text-muted">{L.variables}</dt>
+                    <dd>
+                      <EnvRows rows={m.env} />
+                    </dd>
+                  </>
+                )}
+                {m.headers.length > 0 && (
+                  <>
+                    <dt className="text-muted">{L.headers}</dt>
+                    <dd>
+                      <EnvRows rows={m.headers} />
+                    </dd>
+                  </>
+                )}
+                {added && (
+                  <>
+                    <dt className="text-muted">{L.areasOfMcp}</dt>
+                    <dd className="space-y-0.5">
+                      {areas.map((a) => (
+                        <label key={a.id} className="flex items-center gap-2 text-[13px]">
+                          <input type="checkbox" aria-label={`Show in ${a.name}`} checked={m.areas.includes(a.id)} disabled={!writable} onChange={(e) => act(() => useMcp.getState().attach(m, a.id, e.target.checked))} />
+                          <span data-verbatim>{a.name}</span>
+                        </label>
+                      ))}
+                    </dd>
                   </>
                 )}
                 <dt className="text-muted">Status</dt>
                 <dd data-testid="mcp-status">{state}</dd>
+                {m.tools && m.tools.length > 0 && (
+                  <>
+                    <dt className="text-muted">Tools</dt>
+                    <dd className={mono} data-verbatim data-testid="mcp-tools">
+                      {m.tools.map((t) => (m.readOnlyTools?.includes(t) ? `${t} (read-only)` : t)).join(', ')}
+                    </dd>
+                  </>
+                )}
               </dl>
               {result && (
                 <p className={`text-[13px] ${result.ok ? '' : 'text-[var(--del-fg)]'}`} data-testid="mcp-result">
@@ -157,27 +230,30 @@ function McpView({ project, item }: { project: Project; item: TabItem }) {
                   {result.tools.length > 0 && <span className="text-muted"> · {result.tools.join(', ')}</span>}
                 </p>
               )}
-              {probe && probe !== 'running' && 'error' in probe && <p className="text-[13px] text-[var(--del-fg)]">{probe.error}</p>}
-              {m.transport === 'stdio' ? (
-                <ConfirmButton
-                  label={
-                    <>
-                      <Plug className="size-3.5" aria-hidden /> {L.testConnection}
-                    </>
-                  }
-                  question={T.tryInAreaFolder(m.command.split(' ')[0])}
-                  confirmLabel="Start and test"
-                  disabled={probe === 'running' || !writable}
-                  onConfirm={() => void useAgentic.getState().probe(place, serverId)}
-                  className={pill}
-                />
-              ) : (
-                <p className="text-[12.5px] text-muted">Remote server: no test (Cortex does not use the network).</p>
+              {pr && pr !== 'running' && 'error' in pr && <p className="text-[13px] text-[var(--del-fg)]">{pr.error}</p>}
+              {actionError && (
+                <p role="alert" className="text-[13px] text-[var(--del-fg)]">
+                  {actionError}
+                </p>
               )}
+              <ConfirmButton
+                label={
+                  <>
+                    <Plug className="size-3.5" aria-hidden /> {L.testConnection}
+                  </>
+                }
+                question={m.transport === 'stdio' ? T.tryInAreaFolder(m.command.split(' ')[0]) : T.connectToTest(m.url)}
+                confirmLabel={m.transport === 'stdio' ? 'Start and test' : 'Connect and test'}
+                disabled={pr === 'running' || !writable}
+                onConfirm={test}
+                className={pill}
+              />
+              <McpCalls filter={{ entryId: m.id }} />
             </>
           )}
         </div>
       </div>
+      {editing && m && <AddMcpSheet projectId={place} entry={m} onClose={() => setEditing(false)} />}
     </div>
   )
 }

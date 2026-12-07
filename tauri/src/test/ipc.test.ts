@@ -43,7 +43,8 @@ import {
   isTerminalSettings,
   isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult,
   isPipelineSummary, isPipelineView, isRunView, isNotaryCheck, isPipelineProposal, isInferProgress, isSaveOutcome,
-  isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord, isKnowledgeSources, isKnowledgeDoc } from '../ipc/types'
+  isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord, isKnowledgeSources, isKnowledgeDoc,
+  isMcpRegistryView, isMcpScopeView, isMcpCall } from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
@@ -240,6 +241,23 @@ describe('IPC samples shared with Rust', () => {
     expect(docs.every(isKnowledgeDoc)).toBe(true)
     // A doc that says it can be written is refused: these items are read-only by type.
     expect(isKnowledgeDoc({ ...docs[0], readOnly: false })).toBe(false)
+  })
+  it('MCP registry, scope and call log (T18b)', () => {
+    const r = sample('mcp-registry.json')
+    expect(isMcpRegistryView(r)).toBe(true)
+    // A secret's value never comes back to the UI: a secret row with a value is refused.
+    const withValue = { ...r, entries: [{ ...r.entries[0], env: [{ key: 'API_KEY', kind: 'secret', value: 'x' }] }] }
+    expect(isMcpRegistryView(withValue)).toBe(false)
+    // Only added entries are editable.
+    expect(isMcpRegistryView({ ...r, entries: [{ ...r.entries[1], editable: true }] })).toBe(false)
+    expect(isMcpScopeView(sample('mcp-scope.json'))).toBe(true)
+    const calls = sample('mcp-calls.json') as unknown as Record<string, unknown>[]
+    expect(calls.every(isMcpCall)).toBe(true)
+    // Never arguments or results.
+    expect(isMcpCall({ ...calls[0], arguments: { q: 'x' } })).toBe(false)
+    expect(isMcpCall({ ...calls[0], result: 'x' })).toBe(false)
+    const input = sample('mcp-entry-input.json')
+    expect(input.env[0]).toEqual({ key: 'API_KEY', value: null, secret: true })
   })
   it('PTY bytes from the raw Channel', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

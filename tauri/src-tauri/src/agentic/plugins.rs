@@ -445,13 +445,19 @@ pub(crate) fn contents(ctx: &mut Ctx, dir: &str, id: &str) -> Contents {
             out.hooks = scan::hooks_of(&v, &hooks, Some(id));
         }
     }
+    out.mcp = mcp_of_plugin(ctx, dir, id);
+    out
+}
+
+/// A plugin's MCP servers only (its `.mcp.json`), for the T18b registry.
+pub(crate) fn mcp_of_plugin(ctx: &mut Ctx, dir: &str, id: &str) -> Vec<McpServer> {
     let mcp = join(dir, ".mcp.json");
     if ctx.c.is_file(&mcp) {
         if let Some(v) = ctx.json(&mcp) {
-            out.mcp = scan::mcp_of(&v, &mcp, Platform::Claude, Some(id));
+            return scan::mcp_of(&v, &mcp, Platform::Claude, Some(id));
         }
     }
-    out
+    vec![]
 }
 
 /* ---------- Esploratore Marketplace ---------- */

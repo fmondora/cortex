@@ -411,3 +411,24 @@ fn knowledge() {
     assert!(d.iter().all(|d| d.read_only));
     assert!(d[1].link.is_none() && d[1].truncated);
 }
+
+/* ---------- T18b: MCP registry and agent MCP scope ---------- */
+
+#[test]
+fn mcp_registry() {
+    use cortex_tauri_lib::mcp_commands::{RegistryView, ScopeView};
+    use cortex_tauri_lib::mcp_registry::log::McpCall;
+    use cortex_tauri_lib::mcp_registry::{EntryInput, EnvKind, Source};
+    let r: RegistryView = round_trip("mcp-registry.json");
+    assert_eq!(r.entries[0].env[0].kind, EnvKind::Secret);
+    assert!(r.entries[0].env[0].value.is_none());
+    assert_eq!(r.entries[1].source, Source::Repo);
+    assert!(!r.entries[1].editable);
+    let s: ScopeView = round_trip("mcp-scope.json");
+    assert!(s.granted[0].read_only && s.granted[0].explicit);
+    assert_eq!(s.own[0].entry.source, Source::Plugin);
+    let c: Vec<McpCall> = round_trip("mcp-calls.json");
+    assert!(c[1].entry_id.is_none() && !c[1].ok);
+    let i: EntryInput = round_trip("mcp-entry-input.json");
+    assert!(i.env[0].secret && i.env[0].value.is_none());
+}

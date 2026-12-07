@@ -28,6 +28,9 @@ pub struct McpProbe {
     /// `serverInfo.name` from the answer, if present.
     pub server_name: Option<String>,
     pub tools: Vec<String>,
+    /// T18b: the tools whose annotations say `readOnlyHint: true`.
+    #[serde(default)]
+    pub read_only_tools: Vec<String>,
     pub message: String,
     pub elapsed_ms: f64,
 }
@@ -39,6 +42,19 @@ pub struct Launch {
     pub command: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// T18b: HTTP and SSE servers.
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+}
+
+fn pairs(v: Option<&serde_json::Value>) -> Vec<(String, String)> {
+    v.and_then(|e| e.as_object())
+        .map(|e| {
+            e.iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Rereads `<file>#<name>` (`mcpServers` format) inside the project or, for installed plugins, in the
@@ -56,9 +72,14 @@ pub fn launch_of(c: &Places, server_id: &str) -> CortexResult<Launch> {
         .get("mcpServers")
         .and_then(|m| m.get(name))
         .ok_or_else(|| CortexError::NotFound(format!("“{name}” is no longer in {file}.")))?;
-    let url = s.get("url").or_else(|| s.get("httpUrl"));
+    let url = s
+        .get("url")
+        .or_else(|| s.get("httpUrl"))
+        .or_else(|| s.get("serverUrl"));
     let kind = s.get("type").and_then(|t| t.as_str()).unwrap_or("");
-    let transport = if url.is_some() || matches!(kind, "http" | "sse" | "streamable-http") {
+    let transport = if kind == "sse" {
+        McpTransport::Sse
+    } else if url.is_some() || matches!(kind, "http" | "streamable-http") {
         McpTransport::Http
     } else {
         McpTransport::Stdio
@@ -80,16 +101,34 @@ pub fn launch_of(c: &Places, server_id: &str) -> CortexResult<Launch> {
                     .collect()
             })
             .unwrap_or_default(),
-        env: s
-            .get("env")
-            .and_then(|e| e.as_object())
-            .map(|e| {
-                e.iter()
-                    .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        env: pairs(s.get("env")),
+        url: url.and_then(|u| u.as_str()).unwrap_or("").to_string(),
+        headers: pairs(s.get("headers")),
     })
+}
+
+/// The tool names of a `tools/list` answer, and those marked `readOnlyHint: true`.
+pub fn tools_of(list: &serde_json::Value) -> (Vec<String>, Vec<String>) {
+    let mut all = vec![];
+    let mut read_only = vec![];
+    for t in list
+        .pointer("/result/tools")
+        .and_then(|t| t.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(name) = t.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        all.push(name.to_string());
+        if t.pointer("/annotations/readOnlyHint")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+        {
+            read_only.push(name.to_string());
+        }
+    }
+    (all, read_only)
 }
 
 fn rpc(id: u64, method: &str, params: serde_json::Value) -> String {
@@ -116,6 +155,13 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
         ));
     }
     let l = launch_of(&c, server_id)?;
+    probe_launch(&l, c.project.real_root(), server_id)
+}
+
+/// Starts a stdio server described by `l` in `cwd` (its own process group, stderr hidden, at most
+/// [`PROBE_TIMEOUT`]) and asks for its tools. Used for repo servers (above) and, in T18b, for the
+/// registry's added entries (with their secrets in the child's environment only).
+pub fn probe_launch(l: &Launch, cwd: &Path, server_id: &str) -> CortexResult<McpProbe> {
     if l.transport != McpTransport::Stdio {
         return Err(CortexError::NotAvailable(
             "No network: HTTP servers are not tried from Cortex.".into(),
@@ -132,12 +178,13 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
         ok,
         server_name: name,
         tools,
+        read_only_tools: vec![],
         message,
         elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
     };
     let mut cmd = Command::new(&l.command);
     cmd.args(&l.args)
-        .current_dir(c.project.real_root())
+        .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -234,23 +281,17 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
                 "Connected, but “tools/list” did not answer.".into(),
             );
         };
-        let tools: Vec<String> = list
-            .pointer("/result/tools")
-            .and_then(|t| t.as_array())
-            .map(|t| {
-                t.iter()
-                    .filter_map(|x| x.get("name").and_then(|n| n.as_str()))
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (tools, read_only) = tools_of(&list);
         let n = tools.len();
-        done(
-            true,
-            name,
-            tools,
-            format!("Connected: {n} {}.", if n == 1 { "tool" } else { "tools" }),
-        )
+        McpProbe {
+            read_only_tools: read_only,
+            ..done(
+                true,
+                name,
+                tools,
+                format!("Connected: {n} {}.", if n == 1 { "tool" } else { "tools" }),
+            )
+        }
     })();
     drop(stdin);
     // Shutdown: SIGTERM to the group, SIGKILL after one second if needed; then reap the child.

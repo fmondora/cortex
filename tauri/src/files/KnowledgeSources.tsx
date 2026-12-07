@@ -1,15 +1,19 @@
 // T18a: the Knowledge section's source groups, in the pane's left column (or in sidebar 2 when its
 // Knowledge tab is open): Notes & files, MCP servers, Bot memories, Session & chat history. Each group
 // folds and shows its count. Notes open in the tab strip as before; the other items open there
-// read-only. A bot's own place shows its folder and its memories.
+// read-only. A bot's own place shows its folder and its memories. T18b: the MCP group lists the
+// registry (servers added in Cortex plus those in the area's files) and has «Add MCP».
 
-import { useEffect, useMemo, type ReactNode } from 'react'
-import { Bot, ChevronRight, FolderTree, GitBranch, History, MessageSquare, NotebookText, Plug, ScrollText } from 'lucide-react'
-import type { McpServer, Project, TreeNode } from '../ipc/types'
-import { useAgentic, detailKey } from '../state/agentic'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Bot, ChevronRight, FolderTree, GitBranch, History, MessageSquare, NotebookText, Plug, Plus, ScrollText } from 'lucide-react'
+import type { McpEntry, Project, TreeNode } from '../ipc/types'
+import { AddMcpSheet } from '../mcp/AddMcpSheet'
+import { mcpItem, useMcpState } from '../mcp/entry'
+import { useAgentic } from '../state/agentic'
 import { useApp } from '../state/store'
 import { useChats } from '../state/chats'
 import { useFiles } from '../state/files'
+import { useMcp } from '../state/mcp'
 import { AREA_GROUPS, BOT_GROUPS, useKnowledge, type SourceGroup } from '../state/knowledge'
 import { useWork } from '../state/work'
 import { chatTitle, L, P, T } from '../ui/labels'
@@ -167,33 +171,57 @@ function NotesGroup({ project, place, actions }: { project: Project; place: stri
 
 /* ---------- MCP servers ---------- */
 
-export const mcpItem = (m: McpServer): TabItem => ({ kind: 'mcp', ref: `mcp:${m.id}`, title: m.name })
+function McpRow({ place, entry, active }: { place: string; entry: McpEntry; active: string | null }) {
+  const { state } = useMcpState(place, entry)
+  const item = mcpItem(entry)
+  const sub = `${entry.source === 'added' ? '' : `${entry.source} · `}${entry.transport} · ${state}`
+  return <ItemRow place={place} item={item} active={active === item.ref} icon={<Plug className="size-3.5 shrink-0 text-muted" aria-hidden />} sub={sub} />
+}
 
 function McpGroup({ place }: { place: string }) {
   const map = useAgentic((s) => s.maps[place])
-  const error = useAgentic((s) => s.errors[place] ?? null)
-  const probes = useAgentic((s) => s.probes)
+  const registry = useMcp((s) => s.registries[place])
+  const error = useMcp((s) => s.errors[place] ?? null)
   const active = useActiveRef(place)
   const api = useApp((s) => s.api)
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const [adding, setAdding] = useState(false)
   useEffect(() => {
-    // Children's effects run before the column's: the store gets the client here too.
+    // Children's effects run before the column's: the stores get the client here too.
     if (!api) return
     useAgentic.getState().setApi(api)
+    useMcp.getState().setApi(api)
     if (!useAgentic.getState().maps[place]) void useAgentic.getState().load(place)
   }, [api, place])
-  const list = map?.mcp ?? []
+  useEffect(() => {
+    // The area's files changed (agentic-changed rereads the map): the repo servers may have too.
+    if (api) void useMcp.getState().load(place)
+  }, [api, place, map])
+  const list = registry?.entries ?? []
+  const add = (
+    <button type="button" aria-label={L.addMcp} title={L.addMcp} disabled={!writable} onClick={() => setAdding(true)} className="shrink-0 rounded-lg p-1 text-muted hover:bg-hover hover:text-fg disabled:opacity-40">
+      <Plus className="size-3.5" aria-hidden />
+    </button>
+  )
   return (
-    <Group place={place} id="mcp" count={map ? list.length : null}>
+    <Group place={place} id="mcp" count={registry ? list.length : null} extra={add}>
       {error && <p className="px-2 text-[12.5px] text-muted">{error}</p>}
-      {map && list.length === 0 && <p className="px-2 text-[12.5px] text-muted">{P.noMcpServers}</p>}
+      {registry?.warning && <p className="px-2 text-[12.5px] text-muted">{registry.warning}</p>}
+      {registry && list.length === 0 && <p className="px-2 text-[12.5px] text-muted">{P.noMcpServers}</p>}
       <div role="list" aria-label={L.mcpServers}>
-        {list.map((m) => {
-          const pr = probes[detailKey(place, m.id)]
-          const state = pr === 'running' ? 'testing…' : pr && !('error' in pr) ? (pr.ok ? 'connected' : 'error') : pr ? 'error' : P.notProbed
-          const item = mcpItem(m)
-          return <ItemRow key={m.id} place={place} item={item} active={active === item.ref} icon={<Plug className="size-3.5 shrink-0 text-muted" aria-hidden />} sub={`${m.transport} · ${state}`} />
-        })}
+        {list.map((e) => (
+          <McpRow key={e.id} place={place} entry={e} active={active} />
+        ))}
       </div>
+      {adding && (
+        <AddMcpSheet
+          projectId={place}
+          onClose={(saved) => {
+            setAdding(false)
+            if (saved && saved.areas.includes(place)) openItemInPane(place, mcpItem(saved), false)
+          }}
+        />
+      )}
     </Group>
   )
 }
@@ -261,6 +289,7 @@ export function KnowledgeSources({ project, bot = false, actions = false }: { pr
     if (!api) return
     useKnowledge.getState().setApi(api)
     useAgentic.getState().setApi(api)
+    useMcp.getState().setApi(api)
     useFiles.getState().setApi(api)
   }, [api])
   useEffect(() => {

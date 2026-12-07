@@ -79,6 +79,14 @@ import {
   type AgenticMap,
   type MarketplacesView,
   type McpProbe,
+  type McpCall,
+  type McpCallFilter,
+  type McpChoice,
+  type McpEntry,
+  type McpEntryInput,
+  type McpPolicy,
+  type McpRegistryView,
+  type McpScopeView,
   type PluginAction,
   type PluginActionResult,
   type GateDecision,
@@ -183,7 +191,8 @@ export type IpcClient = {
   setTerminalSettings(settings: TerminalSettings): Promise<TerminalSettings>
 
   listSessions(projectId: string): Promise<SessionsLoad>
-  startSession(projectId: string, prompt: string, agentId: AgentKind, title: string | null, onLog: OnSessionLog): Promise<SessionView>
+  /** T18b: `mcp` = the registry servers chosen for the Session (Claude Code only). */
+  startSession(projectId: string, prompt: string, agentId: AgentKind, title: string | null, onLog: OnSessionLog, mcp?: McpChoice[]): Promise<SessionView>
   attachSessionLog(sessionId: string, onLog: OnSessionLog): Promise<string>
   sessionDiff(sessionId: string): Promise<SessionDiff>
   approveSession(sessionId: string): Promise<ApproveResult>
@@ -274,6 +283,20 @@ export type IpcClient = {
   pluginAction(projectId: string, pluginId: string, action: PluginAction, expectedHash: string | null): Promise<PluginActionResult>
   /** Starts the MCP server to try it: only after an explicit confirmation. */
   probeMcp(projectId: string, serverId: string): Promise<McpProbe>
+  // T18b: the MCP registry and the agents' MCP scope
+  mcpRegistry(projectId: string): Promise<McpRegistryView>
+  mcpSaveEntry(input: McpEntryInput): Promise<McpEntry>
+  mcpRemoveEntry(id: string): Promise<void>
+  mcpAttach(id: string, projectId: string, attached: boolean): Promise<McpEntry>
+  /** Starts the server (or calls its URL) to test it: only after an explicit confirmation. */
+  mcpTest(projectId: string, id: string): Promise<McpProbe>
+  mcpScope(agentKey: string): Promise<McpScopeView>
+  mcpSetGrant(agentKey: string, entryId: string, enabled: boolean, readOnly: boolean): Promise<McpScopeView>
+  mcpSetOwn(agentKey: string, entryId: string, enabled: boolean): Promise<McpScopeView>
+  mcpPolicy(): Promise<McpPolicy>
+  mcpSetPolicy(policy: McpPolicy): Promise<McpPolicy>
+  mcpCalls(filter: McpCallFilter, limit?: number): Promise<McpCall[]>
+  smokeMcpReport(report: Record<string, unknown>): Promise<void>
   smokeAgenticReport(report: Record<string, unknown>, conflictProject: string, conflictPath: string, outsideText: string): Promise<void>
 
   listPipelines(projectId: string): Promise<PipelineSummary[]>
@@ -431,7 +454,7 @@ export const tauriClient: IpcClient = {
   setTerminalSettings: (settings) => call<TerminalSettings>('set_terminal_settings', { settings }),
 
   listSessions: (projectId) => call<SessionsLoad>('list_sessions', { projectId }),
-  startSession: (projectId, prompt, agentId, title, onLog) => call<SessionView>('start_session', { projectId, prompt, agentId, title, onLog: logChannel(onLog) }),
+  startSession: (projectId, prompt, agentId, title, onLog, mcp) => call<SessionView>('start_session', { projectId, prompt, agentId, title, mcp: mcp ?? null, onLog: logChannel(onLog) }),
   attachSessionLog: (sessionId, onLog) => call<string>('attach_session_log', { sessionId, onLog: logChannel(onLog) }),
   sessionDiff: (sessionId) => call<SessionDiff>('session_diff', { sessionId }),
   approveSession: (sessionId) => call<ApproveResult>('approve_session', { sessionId }),
@@ -515,6 +538,18 @@ export const tauriClient: IpcClient = {
   listMarketplaces: (projectId) => call<MarketplacesView>('list_marketplaces', { projectId }),
   pluginAction: (projectId, pluginId, action, expectedHash) => call<PluginActionResult>('plugin_action', { projectId, pluginId, action, expectedHash }),
   probeMcp: (projectId, serverId) => call<McpProbe>('probe_mcp', { projectId, serverId }),
+  mcpRegistry: (projectId) => call<McpRegistryView>('mcp_registry', { projectId }),
+  mcpSaveEntry: (input) => call<McpEntry>('mcp_save_entry', { input }),
+  mcpRemoveEntry: (id) => call<void>('mcp_remove_entry', { id }),
+  mcpAttach: (id, projectId, attached) => call<McpEntry>('mcp_attach', { id, projectId, attached }),
+  mcpTest: (projectId, id) => call<McpProbe>('mcp_test', { projectId, id }),
+  mcpScope: (agentKey) => call<McpScopeView>('mcp_scope', { agentKey }),
+  mcpSetGrant: (agentKey, entryId, enabled, readOnly) => call<McpScopeView>('mcp_set_grant', { agentKey, entryId, enabled, readOnly }),
+  mcpSetOwn: (agentKey, entryId, enabled) => call<McpScopeView>('mcp_set_own', { agentKey, entryId, enabled }),
+  mcpPolicy: () => call<McpPolicy>('mcp_policy'),
+  mcpSetPolicy: (policy) => call<McpPolicy>('mcp_set_policy', { policy }),
+  mcpCalls: (filter, limit) => call<McpCall[]>('mcp_calls', { filter, limit: limit ?? null }),
+  smokeMcpReport: (report) => call<void>('smoke_mcp_report', { report }),
   smokeAgenticReport: (report, conflictProject, conflictPath, outsideText) => call<void>('smoke_agentic_report', { report, conflictProject, conflictPath, outsideText }),
 
   listPipelines: (projectId) => call<PipelineSummary[]>('list_pipelines', { projectId }),

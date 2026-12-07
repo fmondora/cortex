@@ -1,0 +1,113 @@
+{
+  "agentKey": "bot:B07B07B0-1111-4222-8333-944455566677",
+  "origin": "own",
+  "recorded": true,
+  "allAreaMcps": false,
+  "own": [
+    {
+      "entry": {
+        "id": "plugin:7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60:plugins/p/.mcp.json#helper",
+        "name": "helper",
+        "source": "plugin",
+        "transport": "http",
+        "command": "",
+        "args": [],
+        "url": "https://example.invalid/mcp",
+        "env": [],
+        "headers": [
+          {
+            "key": "Authorization",
+            "kind": "file"
+          }
+        ],
+        "areas": [
+          "7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60"
+        ],
+        "path": "plugins/p/.mcp.json",
+        "plugin": "p@market",
+        "editable": false
+      },
+      "enabled": true,
+      "readOnly": false,
+      "explicit": false
+    }
+  ],
+  "granted": [
+    {
+      "entry": {
+        "id": "E1E1E1E1-0000-4000-8000-000000000001",
+        "name": "fake-docs",
+        "source": "added",
+        "transport": "stdio",
+        "command": "/usr/bin/python3",
+        "args": [
+          "-I",
+          "/tmp/fake-mcp.py"
+        ],
+        "url": "",
+        "env": [
+          {
+            "key": "API_KEY",
+            "kind": "secret"
+          },
+          {
+            "key": "MODE",
+            "kind": "plain",
+            "value": "test"
+          }
+        ],
+        "headers": [],
+        "areas": [
+          "7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60"
+        ],
+        "editable": true,
+        "tools": [
+          "search",
+          "write"
+        ],
+        "readOnlyTools": [
+          "search"
+        ],
+        "testedAt": "2026-12-07T10:00:00Z"
+      },
+      "enabled": true,
+      "readOnly": true,
+      "explicit": true
+    },
+    {
+      "entry": {
+        "id": "repo:7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60:.mcp.json#wiki",
+        "name": "wiki",
+        "source": "repo",
+        "transport": "stdio",
+        "command": "npx -y wiki-mcp --token ***",
+        "args": [],
+        "url": "",
+        "env": [
+          {
+            "key": "TOKEN",
+            "kind": "file"
+          }
+        ],
+        "headers": [],
+        "areas": [
+          "7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60"
+        ],
+        "path": ".mcp.json",
+        "editable": false
+      },
+      "enabled": false,
+      "readOnly": false,
+      "explicit": false
+    }
+  ],
+  "areas": [
+    "7D3E1A52-6B4C-4F8D-9E0A-1B2C3D4E5F60"
+  ],
+  "policy": {
+    "ownAgentsGetAreaMcps": true,
+    "marketplaceAgentsGetAreaMcps": false
+  },
+  "applies": "The bot’s turns get these servers besides cortex_* (calls are logged).",
+  "writable": true
+}

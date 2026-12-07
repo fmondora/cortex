@@ -23,6 +23,8 @@ use crate::chat::store::{PlanGuard, TurnPlan, TurnPlanRequest, TurnPlanner};
 use crate::chat::stream::{self, StreamEvent};
 use crate::error::{CortexError, CortexResult};
 use crate::hub::Hub;
+use crate::mcp_registry::log::{self as mcp_log, CallTracker, SeenCall};
+use crate::mcp_registry::scope::TurnMcp;
 use crate::running::{RunningKind, Starter};
 use crate::tasks::{PartyKind, Task, TaskStatus, TaskStore};
 use chrono::{DateTime, Utc};
@@ -623,13 +625,19 @@ impl BotRunner {
         })
     }
 
-    /// The turn's `cortex_*` server.
+    /// T18b: the bot's granted MCP servers for this turn (none without a host or a grant).
+    fn turn_mcp(&self, bot: &BotConfig) -> TurnMcp {
+        self.host().map(|h| h.turn_mcp(bot)).unwrap_or_default()
+    }
+
+    /// The turn's `cortex_*` server (and, T18b, the granted servers in its configuration).
     fn turn_server(
         &self,
         bot: &BotConfig,
         run_id: &str,
         task: Option<String>,
         chain_parent: Option<String>,
+        extra: &TurnMcp,
     ) -> CortexResult<TurnServer> {
         let server = Arc::new(McpServer {
             bot_id: up(&bot.id),
@@ -641,7 +649,12 @@ impl BotRunner {
             hub: Arc::clone(&self.hub),
             host: self.host()?,
         });
-        TurnServer::start(&mcp::run_dir(&self.data_dir), &self.relay()?, server)
+        TurnServer::start_with(
+            &mcp::run_dir(&self.data_dir),
+            &self.relay()?,
+            server,
+            &extra.servers_json(),
+        )
     }
 
     /// The system prompt: SOUL, MEMORY, instructions, Cortex state, rules.
@@ -782,7 +795,7 @@ impl BotRunner {
         out
     }
 
-    /// Claude Code arguments for a bot turn.
+    /// Claude Code arguments for a bot turn (no granted MCP servers).
     pub fn arguments(
         &self,
         bot: &BotConfig,
@@ -790,6 +803,22 @@ impl BotRunner {
         prompt: &str,
         mcp_config: &Path,
         session: Option<(&str, bool)>,
+    ) -> Vec<String> {
+        self.arguments_with(bot, dir, prompt, mcp_config, session, &TurnMcp::default())
+    }
+
+    /// Claude Code arguments for a bot turn. T18b: `extra` (the granted MCP servers, already in the
+    /// `--mcp-config` file) adds their tools to `--allowedTools` (whole server, or only the read-only
+    /// tools) and the others of a read-only grant to `--disallowedTools`. With `extra` empty the
+    /// arguments are exactly the pre-T18b ones.
+    pub fn arguments_with(
+        &self,
+        bot: &BotConfig,
+        dir: &Path,
+        prompt: &str,
+        mcp_config: &Path,
+        session: Option<(&str, bool)>,
+        extra: &TurnMcp,
     ) -> Vec<String> {
         let mut args: Vec<String> = vec![
             "-p".into(),
@@ -803,9 +832,26 @@ impl BotRunner {
             args.push(if resume { "--resume" } else { "--session-id" }.into());
             args.push(sid.into());
         }
+        let mut system = self.system_prompt(bot, dir);
+        if !extra.is_empty() {
+            system.push_str(&format!(
+                "\n\n# MCP servers granted to you\n\nBesides `cortex_*` you can use these MCP servers (calls are logged; read-only ones allow only their read-only tools):\n{}\n",
+                extra.prompt_lines().join("\n")
+            ));
+        }
+        let mut allowed = format!("{} mcp__{}", BOT_TOOLS.join(" "), mcp::SERVER_NAME);
+        for a in &extra.allowed {
+            allowed.push(' ');
+            allowed.push_str(a);
+        }
+        let mut disallowed = BOT_DISALLOWED.join(" ");
+        for d in &extra.disallowed {
+            disallowed.push(' ');
+            disallowed.push_str(d);
+        }
         args.extend([
             "--append-system-prompt".into(),
-            self.system_prompt(bot, dir),
+            system,
             "--permission-mode".into(),
             "default".into(),
             "--setting-sources".into(),
@@ -816,9 +862,9 @@ impl BotRunner {
             "--tools".into(),
             BOT_TOOLS.join(","),
             "--allowedTools".into(),
-            format!("{} mcp__{}", BOT_TOOLS.join(" "), mcp::SERVER_NAME),
+            allowed,
             "--disallowedTools".into(),
-            BOT_DISALLOWED.join(" "),
+            disallowed,
         ]);
         if let Ok(host) = self.host() {
             for p in host.projects() {
@@ -857,14 +903,18 @@ impl BotRunner {
             Trigger::Task { task_id } | Trigger::TaskResult { task_id } => Some(task_id.clone()),
             _ => None,
         };
-        let server = self.turn_server(bot, run_id, task_id.clone(), chain)?;
-        let args = self.arguments(bot, &dir, &req.prompt, &server.config, None);
+        let extra = self.turn_mcp(bot);
+        let server = self.turn_server(bot, run_id, task_id.clone(), chain, &extra)?;
+        let args = self.arguments_with(bot, &dir, &req.prompt, &server.config, None, &extra);
         let bin = self.bin()?;
+        // The granted servers' values (secrets included) only in the process's environment.
+        let mut env = self.cfg.env.clone();
+        env.extend(extra.env().iter().cloned());
         let running = chat_runner::spawn(
             &bin,
             &args,
             &dir.to_string_lossy(),
-            &self.cfg.env,
+            &env,
             self.cfg.kill_timeout,
         )
         .map_err(|e| CortexError::NotAvailable(format!("Claude Code failed to start: {e}")))?;
@@ -912,13 +962,26 @@ impl BotRunner {
                 let calls = server.calls.lock().map(|c| c.clone()).unwrap_or_default();
                 drop(server);
                 if let Some(me) = weak.upgrade() {
-                    me.after_run(&bot, &req, &run_id, started, outcome, calls);
+                    me.log_mcp_calls(&bot, &outcome.mcp_calls, &extra);
+                    me.after_run(&bot, &req, &run_id, started, outcome, calls, &extra);
                 }
             })
             .map_err(|e| CortexError::io("bot thread", &e))?;
         Ok(())
     }
 
+    /// T18b: the turn's MCP calls to the call log (never arguments or results).
+    fn log_mcp_calls(&self, bot: &BotConfig, seen: &[SeenCall], extra: &TurnMcp) {
+        if seen.is_empty() {
+            return;
+        }
+        let calls = mcp_log::attribute(seen, "bot", &bot.id, None, &extra.targets);
+        if let Ok(h) = self.host() {
+            h.mcp_calls(&calls);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn after_run(
         &self,
         bot: &BotConfig,
@@ -927,17 +990,19 @@ impl BotRunner {
         started: DateTime<Utc>,
         out: TurnOutcome,
         calls: Vec<String>,
+        extra: &TurnMcp,
     ) {
         let ended = self.now();
         let ok = out.ok();
         let text = format!(
-            "# {name} · {label}\n\n- Run: `{run_id}`\n- Start: {start}\n- End: {end}\n- Outcome: {outcome}\n- `cortex_*` tools: {calls}\n\n## Request\n\n{prompt}\n\n## Answer\n\n{answer}\n{errors}",
+            "# {name} · {label}\n\n- Run: `{run_id}`\n- Start: {start}\n- End: {end}\n- Outcome: {outcome}\n- `cortex_*` tools: {calls}{mcp}\n\n## Request\n\n{prompt}\n\n## Answer\n\n{answer}\n{errors}",
             name = bot.name,
             label = req.trigger.label(),
             start = started.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S"),
             end = ended.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S"),
             outcome = out.describe(),
             calls = if calls.is_empty() { "none".into() } else { calls.join(", ") },
+            mcp = mcp_summary(extra),
             prompt = req.prompt.trim(),
             answer = if out.text.trim().is_empty() { "*(no text)*".to_string() } else { out.text.trim().to_string() },
             errors = if out.errors.is_empty() { String::new() } else { format!("\n## Errors\n\n```\n{}\n```\n", out.errors.join("\n")) },
@@ -1101,17 +1166,19 @@ impl BotRunner {
         }
         let made = (|| {
             let dir = self.store.dir(&bot.id)?;
-            let server = self.turn_server(&bot, &run_id, None, None)?;
-            let args = self.arguments(
+            let extra = self.turn_mcp(&bot);
+            let server = self.turn_server(&bot, &run_id, None, None, &extra)?;
+            let args = self.arguments_with(
                 &bot,
                 &dir,
                 &req.message,
                 &server.config,
                 Some((&req.session_id, req.resume)),
+                &extra,
             );
-            Ok::<_, CortexError>((server, args))
+            Ok::<_, CortexError>((server, args, extra))
         })();
-        let (server, args) = match made {
+        let (server, args, extra) = match made {
             Ok(x) => x,
             Err(e) => {
                 self.finish_active(&bot.id, &run_id);
@@ -1131,11 +1198,13 @@ impl BotRunner {
             prompt: req.message.clone(),
             started: self.now(),
             server: Some(server),
+            mcp: mcp_summary(&extra),
         });
         Ok(TurnPlan {
             args,
-            env: vec![],
+            env: extra.env().to_vec(),
             guard,
+            mcp_targets: extra.targets.clone(),
         })
     }
 }
@@ -1151,6 +1220,8 @@ struct ChatTurnGuard {
     prompt: String,
     started: DateTime<Utc>,
     server: Option<TurnServer>,
+    /// T18b: the granted MCP servers line of the log.
+    mcp: String,
 }
 
 impl Drop for ChatTurnGuard {
@@ -1165,12 +1236,13 @@ impl Drop for ChatTurnGuard {
             return;
         };
         let text = format!(
-            "# {} · chat\n\n- Run: `{}`\n- Chat: `chats/{}.json`\n- Start: {}\n- `cortex_*` tools: {}\n\n## Message\n\n{}\n\nThe answer is in the chat.\n",
+            "# {} · chat\n\n- Run: `{}`\n- Chat: `chats/{}.json`\n- Start: {}\n- `cortex_*` tools: {}{}\n\n## Message\n\n{}\n\nThe answer is in the chat.\n",
             self.bot_name,
             self.run_id,
             self.chat_id,
             self.started.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S"),
             if calls.is_empty() { "none".into() } else { calls.join(", ") },
+            self.mcp,
             self.prompt.trim()
         );
         let _ = r
@@ -1183,6 +1255,29 @@ impl Drop for ChatTurnGuard {
 
 /* ---------- Reading the automatic turn ---------- */
 
+/// T18b: the log line of the granted MCP servers (names only, never values); empty without any.
+fn mcp_summary(extra: &TurnMcp) -> String {
+    let mut out = String::new();
+    if !extra.targets.is_empty() {
+        let names: Vec<String> = extra
+            .targets
+            .iter()
+            .map(|t| {
+                format!(
+                    "{}{}",
+                    t.server,
+                    if t.read_only { " (read-only)" } else { "" }
+                )
+            })
+            .collect();
+        out.push_str(&format!("\n- MCP servers: {}", names.join(", ")));
+    }
+    for p in &extra.problems {
+        out.push_str(&format!("\n- MCP server left out: {p}"));
+    }
+    out
+}
+
 #[derive(Debug, Default)]
 pub struct TurnOutcome {
     pub text: String,
@@ -1192,6 +1287,8 @@ pub struct TurnOutcome {
     pub is_error: bool,
     pub timed_out: bool,
     pub stopped: bool,
+    /// T18b: the MCP tool calls seen in the stream.
+    pub mcp_calls: Vec<SeenCall>,
 }
 
 impl TurnOutcome {
@@ -1224,6 +1321,7 @@ pub fn read_turn(running: chat_runner::Running, timeout: Duration) -> TurnOutcom
     let mut eof = false;
     let mut exited = false;
     let mut plain: Vec<String> = vec![];
+    let mut tracker = CallTracker::default();
     while !(eof && exited) {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() && !out.timed_out {
@@ -1238,6 +1336,7 @@ pub fn read_turn(running: chat_runner::Running, timeout: Duration) -> TurnOutcom
             Ok(RunMsg::Line(l)) => match stream::classify(&l) {
                 stream::StreamLine::Events(events) => {
                     for e in events {
+                        tracker.observe(&e);
                         match e {
                             StreamEvent::TextDelta(t) => streamed.push_str(&t),
                             StreamEvent::AssistantText(t) => final_text = Some(t),
@@ -1272,6 +1371,7 @@ pub fn read_turn(running: chat_runner::Running, timeout: Duration) -> TurnOutcom
         }
     }
     out.stopped = running.control.stopped_killed().0 && !out.timed_out;
+    out.mcp_calls = tracker.finish();
     out.text = final_text.unwrap_or(streamed);
     if !out.ok() {
         out.errors.extend(plain.into_iter().rev().take(5).rev());

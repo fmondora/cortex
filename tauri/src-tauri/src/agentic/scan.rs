@@ -231,6 +231,30 @@ pub fn scan(root: &Path, place_id: &str, opts: &ScanOptions) -> CortexResult<Age
     Ok(scan_with(&c, place_id, opts))
 }
 
+/// T18b: only the MCP servers of an already confined project (repo files and enabled plugins), in the
+/// same order as [`scan_with`]: what the MCP registry lists and launches.
+pub fn mcp_only(c: &Places, opts: &ScanOptions) -> Vec<McpServer> {
+    let mut ctx = Ctx::new(c, opts);
+    let mut mcp = vec![];
+    for (f, platform) in MCP_FILES {
+        if let Some(v) = ctx.json(f) {
+            mcp.extend(mcp_of(&v, f, *platform, None));
+        }
+    }
+    if let Some(text) = ctx.read(".codex/config.toml") {
+        mcp.extend(codex_mcp(&text, ".codex/config.toml"));
+    }
+    let settings = plugins::read_settings(&mut ctx);
+    let market = plugins::read_marketplace(&mut ctx);
+    let refs = plugins::plugin_refs(&mut ctx, &settings, market.as_ref());
+    for p in refs.iter().filter(|p| p.enabled) {
+        if let Some(dir) = &p.dir {
+            mcp.extend(plugins::mcp_of_plugin(&mut ctx, dir, &p.id));
+        }
+    }
+    mcp
+}
+
 /// The scan of an already confined project (and, if present, the plugin cache in `c.plugins`).
 pub fn scan_with(c: &Places, place_id: &str, opts: &ScanOptions) -> AgenticMap {
     let t0 = Instant::now();

@@ -386,9 +386,33 @@ pub async fn probe_mcp(
     // T14 (R-7): read-only Cortex starts nothing, as the UI already says.
     state.gate.check()?;
     let (p, opts) = scan_place(&state, &project_id)?;
+    let pid = p.id.clone();
+    let sid = server_id.clone();
     let probe =
         blocking(move || mcp_probe::probe(&root_of(&p), &server_id, opts.plugins_dir.as_deref()))
             .await?;
+    // T18b: the tools (and the read-only ones) a repo server showed go to the registry, for
+    // read-only grants. Plugin servers are recorded under their plugin id.
+    if probe.ok && !is_bot(&project_id) {
+        let source = if sid.contains("/.mcp.json#") && !sid.starts_with(".mcp.json#") {
+            crate::mcp_registry::Source::Plugin
+        } else {
+            crate::mcp_registry::Source::Repo
+        };
+        let areas = crate::mcp_commands::AppAreas {
+            gate: std::sync::Arc::clone(&state.gate),
+        };
+        let id = state
+            .mcp
+            .derived(&areas, &pid)
+            .into_iter()
+            .find(|e| e.id.ends_with(&format!(":{sid}")))
+            .map(|e| e.id)
+            .unwrap_or_else(|| crate::mcp_registry::derived_id(source, &pid, &sid));
+        let _ = state
+            .mcp
+            .record_test(&id, &probe.tools, &probe.read_only_tools);
+    }
     Ok(probe)
 }
 

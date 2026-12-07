@@ -1,8 +1,11 @@
 // New Session: task prompt, agent (among the detected ones), optional title. Cortex creates the
-// branch `cortex/<slug>` and the worktree and launches the agent there.
+// branch `cortex/<slug>` and the worktree and launches the agent there. T18b: the MCP servers added
+// in Cortex for the area can be passed to it (Claude Code only); those in the repo's files Claude
+// Code reads from the worktree by itself.
 
 import { useEffect, useState } from 'react'
-import type { AgentKind, Project } from '../ipc/types'
+import type { AgentKind, McpChoice, Project } from '../ipc/types'
+import { useMcp } from '../state/mcp'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { L, P } from '../ui/labels'
@@ -18,10 +21,27 @@ export function NewSession({ project }: { project: Project }) {
   const [title, setTitle] = useState('')
   const [agent, setAgent] = useState<AgentKind | ''>('')
   const [starting, setStarting] = useState(false)
+  const api = useApp((s) => s.api)
+  const registry = useMcp((s) => s.registries[pid])
+  const policy = useMcp((s) => s.policy)
+  /** Changes the user made, by entry id; the rest follow the policy. */
+  const [picks, setPicks] = useState<Record<string, { enabled: boolean; readOnly: boolean }>>({})
 
   useEffect(() => {
     void useWork.getState().loadAgents(true)
   }, [])
+  useEffect(() => {
+    if (!api) return
+    useMcp.getState().setApi(api)
+    void useMcp.getState().load(pid)
+  }, [api, pid])
+  const addedMcps = (registry?.entries ?? []).filter((e) => e.source === 'added')
+  const byDefault = (registry?.policy ?? policy)?.ownAgentsGetAreaMcps ?? true
+  const choices: McpChoice[] = addedMcps.map((e) => ({ entryId: e.id, enabled: picks[e.id]?.enabled ?? byDefault, readOnly: picks[e.id]?.readOnly ?? false }))
+  const pick = (id: string, p: Partial<{ enabled: boolean; readOnly: boolean }>) => {
+    const cur = choices.find((c) => c.entryId === id)
+    setPicks({ ...picks, [id]: { enabled: cur?.enabled ?? byDefault, readOnly: cur?.readOnly ?? false, ...p } })
+  }
 
   const available = (agents ?? []).filter((a) => a.detection?.state === 'available' && a.dangerous.length === 0)
   const first: AgentKind | undefined = available.at(0)?.kind
@@ -38,7 +58,7 @@ export function NewSession({ project }: { project: Project }) {
           setStarting(true)
           void useWork
             .getState()
-            .startSession(pid, prompt, chosen, title.trim() || null)
+            .startSession(pid, prompt, chosen, title.trim() || null, choices.length > 0 ? choices : undefined)
             .finally(() => setStarting(false))
         }}
       >
@@ -83,6 +103,27 @@ export function NewSession({ project }: { project: Project }) {
             />
           </label>
         </div>
+        {addedMcps.length > 0 && (
+          <fieldset className="mt-4" aria-label={L.mcpForSession} data-testid="session-mcp">
+            <legend className="text-[13px] font-medium">{L.mcpForSession}</legend>
+            {choices.map((c) => {
+              const e = addedMcps.find((x) => x.id === c.entryId)!
+              return (
+                <div key={c.entryId} className="mt-1 flex items-center gap-2 text-[13px]">
+                  <input type="checkbox" role="switch" aria-label={`Use ${e.name}`} checked={c.enabled} onChange={(ev) => pick(c.entryId, { enabled: ev.target.checked })} />
+                  <span data-verbatim className="min-w-0 flex-1 truncate">
+                    {e.name}
+                  </span>
+                  <label className="flex items-center gap-1 text-[12px] text-muted" title={P.readOnlyGrantHint}>
+                    <input type="checkbox" aria-label={`Read-only ${e.name}`} checked={c.readOnly} disabled={!c.enabled} onChange={(ev) => pick(c.entryId, { readOnly: ev.target.checked })} />
+                    {L.readOnly}
+                  </label>
+                </div>
+              )
+            })}
+            <p className="mt-1 text-[12px] text-muted">{P.mcpSessionClaudeOnly}</p>
+          </fieldset>
+        )}
         {error && (
           <p role="alert" className="mt-3 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px] whitespace-pre-wrap">
             {error}

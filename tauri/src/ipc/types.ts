@@ -1417,7 +1417,7 @@ export type MarketplaceInfo = { id: string; name: string; source: string; file: 
 export type MarketplacesView = { marketplaces: MarketplaceInfo[]; settingsFile: string; settingsHash: string | null; warnings: ScanWarning[] }
 export type PluginAction = 'install' | 'update' | 'remove'
 export type PluginActionResult = { status: 'done' | 'conflict'; message: string; settingsHash: string | null }
-export type McpProbe = { serverId: string; ok: boolean; serverName: string | null; tools: string[]; message: string; elapsedMs: number }
+export type McpProbe = { serverId: string; ok: boolean; serverName: string | null; tools: string[]; readOnlyTools?: string[]; message: string; elapsedMs: number }
 
 const isPlatform = oneOf<Platform>('claude', 'codex', 'qwen', 'gemini', 'cursor')
 const isOrigin = oneOf<Origin>('repo', 'marketplace')
@@ -1556,7 +1556,7 @@ export const isMarketplacesView = (v: unknown): v is MarketplacesView =>
 export const isPluginActionResult = (v: unknown): v is PluginActionResult =>
   isObj(v) && keys(v, ['status', 'message', 'settingsHash']) && oneOf('done', 'conflict')(v.status) && isStr(v.message) && strOrNull(v.settingsHash)
 export const isMcpProbe = (v: unknown): v is McpProbe =>
-  isObj(v) && keys(v, ['serverId', 'ok', 'serverName', 'tools', 'message', 'elapsedMs']) && isStr(v.serverId) && isBool(v.ok) && strOrNull(v.serverName) && isStrArray(v.tools) && isStr(v.message) && isNum(v.elapsedMs)
+  isObj(v) && only(v, ['serverId', 'ok', 'serverName', 'tools', 'message', 'elapsedMs'], ['readOnlyTools']) && isStr(v.serverId) && isBool(v.ok) && strOrNull(v.serverName) && isStrArray(v.tools) && (v.readOnlyTools === undefined || isStrArray(v.readOnlyTools)) && isStr(v.message) && isNum(v.elapsedMs)
 
 /* ---------- T7: agentic cooperation pipelines ---------- */
 
@@ -1838,3 +1838,107 @@ export const isKnowledgeDoc = (v: unknown): v is KnowledgeDoc =>
   v.readOnly === true &&
   isBool(v.truncated) &&
   (v.link === undefined || (isObj(v.link) && keys(v.link, ['kind', 'id']) && oneOf('chat', 'session', 'bot')(v.link.kind) && isStr(v.link.id)))
+
+/* ---------- T18b: MCP registry, agent MCP scope, call log ---------- */
+
+export type McpSource = 'added' | 'repo' | 'plugin'
+export type McpEntryTransport = 'stdio' | 'http' | 'sse'
+export type EnvKind = 'plain' | 'secret' | 'file'
+/** A variable or header as shown: a secret's value never comes back to the UI. */
+export type EnvRowView = { key: string; kind: EnvKind; value?: string }
+export type McpEntry = {
+  id: string
+  name: string
+  source: McpSource
+  transport: McpEntryTransport
+  command: string
+  args: string[]
+  url: string
+  env: EnvRowView[]
+  headers: EnvRowView[]
+  areas: string[]
+  path?: string
+  plugin?: string
+  editable: boolean
+  tools?: string[]
+  readOnlyTools?: string[]
+  testedAt?: string
+}
+export type McpPolicy = { ownAgentsGetAreaMcps: boolean; marketplaceAgentsGetAreaMcps: boolean }
+export type McpRegistryView = { projectId: string; entries: McpEntry[]; policy: McpPolicy; secretStore: string; writable: boolean; warning?: string }
+export type McpScopeRow = { entry: McpEntry; enabled: boolean; readOnly: boolean; explicit: boolean }
+export type McpScopeView = {
+  agentKey: string
+  origin: 'own' | 'marketplace'
+  recorded: boolean
+  allAreaMcps: boolean
+  own: McpScopeRow[]
+  granted: McpScopeRow[]
+  areas: string[]
+  policy: McpPolicy
+  applies: string
+  writable: boolean
+}
+export type McpCall = { time: string; agentKind: string; agentId: string; area?: string; server: string; tool: string; entryId?: string; ok: boolean; durationMs: number }
+export type McpCallFilter = { entryId?: string; agentKind?: string; agentId?: string; area?: string }
+/** A row of the «Add MCP» sheet. `value: null` on a secret row keeps the stored secret. */
+export type EnvInput = { key: string; value: string | null; secret: boolean }
+export type McpEntryInput = { id: string | null; name: string; transport: 'stdio' | 'http'; command: string; args: string[]; url: string; env: EnvInput[]; headers: EnvInput[]; areas: string[] }
+export type McpChoice = { entryId: string; enabled: boolean; readOnly: boolean }
+
+const isMcpSource = oneOf<McpSource>('added', 'repo', 'plugin')
+const isMcpEntryTransport = oneOf<McpEntryTransport>('stdio', 'http', 'sse')
+const isEnvRow = (v: unknown): v is EnvRowView =>
+  isObj(v) && only(v, ['key', 'kind'], ['value']) && isStr(v.key) && oneOf<EnvKind>('plain', 'secret', 'file')(v.kind) && (v.kind === 'plain' ? isStr(v.value) : v.value === undefined)
+const optStrArray = (v: unknown) => v === undefined || isStrArray(v)
+export const isMcpEntry = (v: unknown): v is McpEntry =>
+  isObj(v) &&
+  only(v, ['id', 'name', 'source', 'transport', 'command', 'args', 'url', 'env', 'headers', 'areas', 'editable'], ['path', 'plugin', 'tools', 'readOnlyTools', 'testedAt']) &&
+  isStr(v.id) &&
+  isStr(v.name) &&
+  isMcpSource(v.source) &&
+  isMcpEntryTransport(v.transport) &&
+  isStr(v.command) &&
+  isStrArray(v.args) &&
+  isStr(v.url) &&
+  Array.isArray(v.env) &&
+  v.env.every(isEnvRow) &&
+  Array.isArray(v.headers) &&
+  v.headers.every(isEnvRow) &&
+  isStrArray(v.areas) &&
+  isBool(v.editable) &&
+  v.editable === (v.source === 'added') &&
+  optStrArray(v.tools) &&
+  optStrArray(v.readOnlyTools)
+const isPolicy = (v: unknown): v is McpPolicy => isObj(v) && keys(v, ['ownAgentsGetAreaMcps', 'marketplaceAgentsGetAreaMcps']) && isBool(v.ownAgentsGetAreaMcps) && isBool(v.marketplaceAgentsGetAreaMcps)
+export const isMcpRegistryView = (v: unknown): v is McpRegistryView =>
+  isObj(v) && only(v, ['projectId', 'entries', 'policy', 'secretStore', 'writable'], ['warning']) && isStr(v.projectId) && Array.isArray(v.entries) && v.entries.every(isMcpEntry) && isPolicy(v.policy) && isStr(v.secretStore) && isBool(v.writable)
+const isScopeRow = (v: unknown): v is McpScopeRow => isObj(v) && keys(v, ['entry', 'enabled', 'readOnly', 'explicit']) && isMcpEntry(v.entry) && isBool(v.enabled) && isBool(v.readOnly) && isBool(v.explicit)
+export const isMcpScopeView = (v: unknown): v is McpScopeView =>
+  isObj(v) &&
+  keys(v, ['agentKey', 'origin', 'recorded', 'allAreaMcps', 'own', 'granted', 'areas', 'policy', 'applies', 'writable']) &&
+  isStr(v.agentKey) &&
+  oneOf<'own' | 'marketplace'>('own', 'marketplace')(v.origin) &&
+  isBool(v.recorded) &&
+  isBool(v.allAreaMcps) &&
+  Array.isArray(v.own) &&
+  v.own.every(isScopeRow) &&
+  Array.isArray(v.granted) &&
+  v.granted.every(isScopeRow) &&
+  isStrArray(v.areas) &&
+  isPolicy(v.policy) &&
+  isStr(v.applies) &&
+  isBool(v.writable)
+export const isMcpCall = (v: unknown): v is McpCall =>
+  isObj(v) &&
+  only(v, ['time', 'agentKind', 'agentId', 'server', 'tool', 'ok', 'durationMs'], ['area', 'entryId']) &&
+  isStr(v.time) &&
+  isStr(v.agentKind) &&
+  isStr(v.agentId) &&
+  isStr(v.server) &&
+  isStr(v.tool) &&
+  isBool(v.ok) &&
+  isNum(v.durationMs) &&
+  // Never arguments or results: the type has no place for them.
+  !('arguments' in v) &&
+  !('result' in v)

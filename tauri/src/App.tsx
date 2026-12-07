@@ -32,6 +32,7 @@ import { runRestoreSmoke } from './shell/smokeRestore'
 import { closeTabFromMenu } from './files/NoteTabs'
 import { runTabsSmoke } from './files/smokeTabs'
 import { runKnowledgeSmoke } from './files/smokeKnowledge'
+import { runMcpSmoke } from './mcp/smokeMcp'
 import { runReviewSmoke } from './shell/smokeReview'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
@@ -569,6 +570,18 @@ function useKnowledgeSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=mcp-registry (T18b, debug only): MCP registry and agent scope (see `mcp/smokeMcp.ts`). */
+function useMcpSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'mcp-registry' || !api || started.current) return
+    started.current = true
+    void runMcpSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=review (T14, debug only): forged workspaces and a held worktree (see `shell/smokeReview.ts`). */
 function useReviewSmoke() {
   const boot = useApp((s) => s.boot)
@@ -585,6 +598,7 @@ export function Shell() {
   useSidebarShortcut()
   useTabsSmoke()
   useKnowledgeSmoke()
+  useMcpSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

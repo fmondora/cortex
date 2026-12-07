@@ -24,6 +24,12 @@ pub struct AppHost {
     pub terminals: Arc<TerminalStore>,
     pub sessions: Arc<SessionStore>,
     pub runner: Weak<BotRunner>,
+    /// T18b: registry, areas and call log (`None`: bots get no external MCP server).
+    pub mcp: Option<(
+        Arc<crate::mcp_registry::McpRegistry>,
+        Arc<crate::mcp_commands::AppAreas>,
+        Arc<crate::mcp_registry::log::McpLog>,
+    )>,
 }
 
 fn pick(v: &Value, keys: &[&str]) -> Value {
@@ -72,6 +78,19 @@ fn quiet_sink() -> EventSink {
 }
 
 impl BotHost for AppHost {
+    fn turn_mcp(&self, bot: &BotConfig) -> crate::mcp_registry::scope::TurnMcp {
+        match &self.mcp {
+            Some((reg, areas, _)) => reg.bot_turn(areas.as_ref(), bot),
+            None => Default::default(),
+        }
+    }
+
+    fn mcp_calls(&self, calls: &[crate::mcp_registry::log::McpCall]) {
+        if let Some((_, _, log)) = &self.mcp {
+            let _ = log.append(calls);
+        }
+    }
+
     fn projects(&self) -> Vec<HostProject> {
         projects::load(&self.gate.path(), false)
             .projects

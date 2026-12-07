@@ -164,6 +164,13 @@ pub trait BotHost: Send + Sync {
     fn task_created(&self, task: &Task);
     /// A task closed: the runner notifies the sender.
     fn task_replied(&self, task: &Task);
+    /// T18b: the external MCP servers the bot's turn gets (its granted MCPs). Default: none, the
+    /// turn has only `cortex_*` as before.
+    fn turn_mcp(&self, _bot: &BotConfig) -> crate::mcp_registry::scope::TurnMcp {
+        crate::mcp_registry::scope::TurnMcp::default()
+    }
+    /// T18b: the MCP calls seen in a bot turn's stream, to append to the call log.
+    fn mcp_calls(&self, _calls: &[crate::mcp_registry::log::McpCall]) {}
 }
 
 /* ---------- Proposals ---------- */
@@ -994,6 +1001,17 @@ fn private_dir(dir: &Path) -> CortexResult<()> {
 
 impl TurnServer {
     pub fn start(run_dir: &Path, relay: &Path, server: Arc<McpServer>) -> CortexResult<TurnServer> {
+        Self::start_with(run_dir, relay, server, &serde_json::Map::new())
+    }
+
+    /// T18b: the turn's configuration also lists `extra` servers (granted MCPs, values only as
+    /// `${…}` placeholders), written **before** `cortex`, which stays the last entry of the line.
+    pub fn start_with(
+        run_dir: &Path,
+        relay: &Path,
+        server: Arc<McpServer>,
+        extra: &serde_json::Map<String, Value>,
+    ) -> CortexResult<TurnServer> {
         std::fs::create_dir_all(run_dir).map_err(|e| CortexError::io("turn folder", &e))?;
         private_dir(run_dir)?;
         let short = new_id().replace('-', "")[..12].to_lowercase();
@@ -1005,8 +1023,13 @@ impl TurnServer {
         let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
         // The turn's MCP configuration, compact and in a fixed order.
         let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
+        let before: String = extra
+            .iter()
+            .filter(|(k, _)| k.as_str() != SERVER_NAME)
+            .map(|(k, v)| format!("{}:{},", q(k), v))
+            .collect();
         let text = format!(
-            "{{\"mcpServers\":{{\"{SERVER_NAME}\":{{\"type\":\"stdio\",\"command\":{},\"args\":[{},{}],\"env\":{{\"{TOKEN_ENV}\":{}}}}}}}}}",
+            "{{\"mcpServers\":{{{before}\"{SERVER_NAME}\":{{\"type\":\"stdio\",\"command\":{},\"args\":[{},{}],\"env\":{{\"{TOKEN_ENV}\":{}}}}}}}}}",
             q(&relay.to_string_lossy()),
             q(RELAY_FLAG),
             q(&socket.to_string_lossy()),

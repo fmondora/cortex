@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MODE_LABEL } from '../chat/ChatFooter'
 import type { AgentEntry, ChatMode, ChatSettingsView, ClaudeRenderer, CortexError, FullSettings, FullSettingsPatch, RealDataStatus, TerminalRenderer } from '../ipc/types'
 import { ConfirmButton } from './ConfirmButton'
+import { useMcp } from '../state/mcp'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { webglBrokenReason } from '../terminal/renderer'
@@ -550,6 +551,42 @@ function DataSection({ full }: { full: FullSettings | null }) {
   )
 }
 
+/** T18b (I13): which MCP servers agents created from now on get. Never widens an existing agent. */
+function McpPolicySection({ writable }: { writable: boolean }) {
+  const api = useApp((s) => s.api)
+  const policy = useMcp((s) => s.policy)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!api) return
+    useMcp.getState().setApi(api)
+    void useMcp.getState().loadPolicy()
+  }, [api])
+  if (!policy) return null
+  const set = (p: Partial<typeof policy>) =>
+    void useMcp
+      .getState()
+      .setPolicy({ ...policy, ...p })
+      .then(
+        () => setError(null),
+        (e: unknown) => setError(msg(e)),
+      )
+  return (
+    <section aria-label={L.mcpPolicy} className="mt-5 border-t border-line pt-4">
+      <h3 className="mb-1 text-[12.5px] font-medium">{L.mcpPolicy}</h3>
+      <label className={row}>
+        <span>{P.mcpPolicyOwn}</span>
+        <input type="checkbox" role="switch" aria-label={P.mcpPolicyOwn} disabled={!writable} checked={policy.ownAgentsGetAreaMcps} onChange={(e) => set({ ownAgentsGetAreaMcps: e.target.checked })} />
+      </label>
+      <label className={row}>
+        <span>{P.mcpPolicyMarket}</span>
+        <input type="checkbox" role="switch" aria-label={P.mcpPolicyMarket} disabled={!writable} checked={policy.marketplaceAgentsGetAreaMcps} onChange={(e) => set({ marketplaceAgentsGetAreaMcps: e.target.checked })} />
+      </label>
+      <Note>{P.mcpPolicyNote}</Note>
+      {error && <Note alert>{error}</Note>}
+    </section>
+  )
+}
+
 export type SettingsTab = 'appearance' | 'chat' | 'terminal' | 'agents' | 'data'
 const TABS: { value: SettingsTab; label: string }[] = [
   { value: 'appearance', label: L.appearance },
@@ -641,7 +678,12 @@ export function Settings() {
         {tab === 'appearance' && <AppearanceSection full={full} writable={writable} onSaved={() => void reload()} />}
         {tab === 'chat' && <ChatSection full={full} writable={writable} save={save} />}
         {tab === 'terminal' && <TerminalSettingsSection />}
-        {tab === 'agents' && <AgentsSection full={full} writable={writable} save={save} reload={reload} />}
+        {tab === 'agents' && (
+          <>
+            <AgentsSection full={full} writable={writable} save={save} reload={reload} />
+            <McpPolicySection writable={writable} />
+          </>
+        )}
         {tab === 'data' && <DataSection full={full} />}
       </div>
     </div>

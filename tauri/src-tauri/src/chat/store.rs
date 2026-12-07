@@ -141,11 +141,26 @@ pub struct TurnPlan {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub guard: PlanGuard,
+    /// T18b: the turn's granted MCP servers (for the call log).
+    pub mcp_targets: Vec<crate::mcp_registry::scope::McpTarget>,
 }
 
 /// `Err(problems)`: the turn does not start and the chat says so.
 pub type TurnPlanner = Arc<dyn Fn(&TurnPlanRequest) -> Result<TurnPlan, Vec<String>> + Send + Sync>;
 pub type ChangeSink = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// T18b: the MCP tool calls of a chat turn, for the call log (`owner_id`: the area, or the bot of a
+/// bot chat).
+#[derive(Debug, Clone)]
+pub struct McpTurnCalls {
+    pub bot_mode: bool,
+    pub owner_id: String,
+    pub chat_id: String,
+    pub targets: Vec<crate::mcp_registry::scope::McpTarget>,
+    pub calls: Vec<crate::mcp_registry::log::SeenCall>,
+}
+
+pub type McpCallSink = Arc<dyn Fn(McpTurnCalls) + Send + Sync>;
 
 /// A command's project: id and folder (read from `projects.json`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -526,6 +541,8 @@ pub struct ChatStore {
     owners: Mutex<Option<Arc<OwnerRegistry>>>,
     /// T10a: chat (upper-case id) → live terminal holding it. In memory only.
     live_terminals: Mutex<HashMap<String, String>>,
+    /// T18b: where the turns' MCP calls go (the call log).
+    mcp_sink: Mutex<Option<McpCallSink>>,
 }
 
 /// The chat settings that change it live (Swift's, in `agents.json`).
@@ -562,6 +579,11 @@ impl ChatStore {
         Self::build(gate, lock, cfg, archive, true)
     }
 
+    /// T18b: the MCP calls of every finished turn go to `sink`.
+    pub fn set_mcp_sink(&self, sink: McpCallSink) {
+        *self.mcp_sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+
     pub fn set_planner(&self, planner: TurnPlanner) {
         *self.planner.lock().unwrap_or_else(|e| e.into_inner()) = Some(planner);
     }
@@ -587,6 +609,7 @@ impl ChatStore {
             hub: Mutex::new(None),
             prefs: Mutex::new(ChatPrefs::default()),
             planner: Mutex::new(None),
+            mcp_sink: Mutex::new(None),
             bot_mode,
             owners: Mutex::new(None),
             live_terminals: Mutex::new(HashMap::new()),
@@ -2129,6 +2152,7 @@ impl ChatStore {
         let planner = self.planner.lock().ok().and_then(|g| g.clone());
         let mut env = self.cfg.env.clone();
         let mut plan_guard: Option<PlanGuard> = None;
+        let mut mcp_targets = vec![];
         let planned = match planner {
             Some(plan) => plan(&TurnPlanRequest {
                 chat_id: cid.into(),
@@ -2141,6 +2165,7 @@ impl ChatStore {
             .map(|p| {
                 env.extend(p.env);
                 plan_guard = Some(p.guard);
+                mcp_targets = p.mcp_targets;
                 p.args
             }),
             None => {
@@ -2227,6 +2252,7 @@ impl ChatStore {
             shared,
             _plan_guard: plan_guard,
             owner,
+            mcp_targets,
         };
         std::thread::Builder::new()
             .name(format!("turno-{cid}"))
@@ -2331,6 +2357,19 @@ impl ChatStore {
         if let Ok(mut g) = ctx.shared.tx.lock() {
             *g = None;
         }
+        if !end.mcp.is_empty() {
+            let calls = std::mem::take(&mut end.mcp).finish();
+            let sink = self.mcp_sink.lock().ok().and_then(|g| g.clone());
+            if let Some(s) = sink {
+                s(McpTurnCalls {
+                    bot_mode: self.bot_mode,
+                    owner_id: ctx.project_id.clone(),
+                    chat_id: ctx.chat_id.clone(),
+                    targets: ctx.mcp_targets.clone(),
+                    calls,
+                });
+            }
+        }
         self.finish(&mut ctx, end, &sink);
     }
 
@@ -2341,6 +2380,7 @@ impl ChatStore {
                 end.saw_events = true;
                 let mut changed = false;
                 for e in events {
+                    end.mcp.observe(&e);
                     match &e {
                         StreamEvent::Result(r) => end.result = Some(r.clone()),
                         StreamEvent::RateLimited(r) => end.rate_limit = Some(r.clone()),
@@ -2580,4 +2620,6 @@ struct TurnCtx {
     _plan_guard: Option<PlanGuard>,
     /// T10a: the Claude session belongs to this turn until the process exits.
     owner: Option<OwnerGuard>,
+    /// T18b: the planner's granted MCP servers (bot chats).
+    mcp_targets: Vec<crate::mcp_registry::scope::McpTarget>,
 }

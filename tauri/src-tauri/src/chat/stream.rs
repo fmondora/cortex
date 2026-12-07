@@ -633,6 +633,8 @@ pub struct RunEnd {
     pub saw_events: bool,
     pub unrecognized: i64,
     pub api_error: Option<String>,
+    /// T18b: the MCP tool calls of the turn.
+    pub mcp: crate::mcp_registry::log::CallTracker,
 }
 
 impl RunEnd {

@@ -18,6 +18,8 @@ import { ConfirmButton } from '../shell/ConfirmButton'
 import { botPlace, MODE_HELP, MODE_LABEL, supportsMode } from './model'
 import { ScheduleEditor } from './NewBotSheet'
 import { AgenticPane } from '../agentic/AgenticPane'
+import { McpCalls } from '../mcp/McpCalls'
+import { McpScope } from '../mcp/McpScope'
 import { BOT_PANE_TABS, L, P } from '../ui/labels'
 
 
@@ -471,6 +473,12 @@ function BotSettings({ v }: { v: BotView }) {
       </Section>
       <Section title="MEMORY">
         <MemorySection v={v} />
+      </Section>
+      <Section title={L.mcpScopeTitle}>
+        <McpScope agentKey={`bot:${v.config.id.toUpperCase()}`} />
+        <div className="mt-4">
+          <McpCalls filter={{ agentKind: 'bot', agentId: v.config.id.toUpperCase() }} showAgent={false} />
+        </div>
       </Section>
       <Section title="Raw file">
         <RawFile v={v} />

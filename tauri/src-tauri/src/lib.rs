@@ -25,6 +25,8 @@ pub mod instance;
 pub mod json_io;
 pub mod knowledge;
 pub mod lock;
+pub mod mcp_commands;
+pub mod mcp_registry;
 pub mod menu;
 pub mod passaggio;
 pub mod pipeline;
@@ -133,6 +135,9 @@ pub struct AppState {
     pub notes_tabs: AtomicBool,
     /// T16a: File › Close Tab / Close Window (its text follows `notes_tabs`).
     pub close_item: Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>,
+    /// T18b: the MCP registry (and the agents' MCP scope) and the MCP call log.
+    pub mcp: Arc<mcp_registry::McpRegistry>,
+    pub mcp_log: Arc<mcp_registry::log::McpLog>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -1044,13 +1049,14 @@ async fn start_session(
     prompt: String,
     agent_id: AgentKind,
     title: Option<String>,
+    mcp: Option<Vec<mcp_registry::scope::McpChoice>>,
     on_log: Channel<SessionLogEvent>,
     state: State<'_, AppState>,
 ) -> CortexResult<SessionView> {
     let p = state.project_full(&project_id)?;
     let store = Arc::clone(&state.sessions);
     blocking(move || {
-        store.start(
+        store.start_with(
             &p.id,
             &p.name,
             &p.root_path,
@@ -1058,6 +1064,8 @@ async fn start_session(
             &prompt,
             agent_id,
             Some(log_sink(on_log)),
+            running::Starter::User,
+            mcp,
         )
     })
     .await
@@ -2607,6 +2615,165 @@ fn smoke_knowledge_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T18b smoke (debug builds only) ---------- */
+
+/// T18b smoke (`CORTEX_SMOKE=mcp-registry`): the frontend added a stdio fake MCP with a secret
+/// (file backend), attached it, tested it, granted it to bot A only and ran one fake turn for A and B.
+/// Here everything is rechecked from disk: the entry, its test, the fake Claude's argv log
+/// (`FAKE_CLAUDE_LOG`), the call log, and every file of the data folder and the argv log searched for
+/// the secret's value.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_mcp_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some("mcp-registry")
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let s = |k: &str| {
+        report
+            .get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let error = report.get("error").cloned();
+    let entry = state.mcp.entry(&s("entryId"));
+    let secret_ref = entry.as_ref().and_then(|e| {
+        e.env.values().find_map(|v| match v {
+            mcp_registry::EnvValue::Secret { secret_ref } => Some(secret_ref.clone()),
+            _ => None,
+        })
+    });
+    let secret = secret_ref
+        .as_deref()
+        .and_then(|r| state.mcp.secrets().get(r).ok().flatten());
+    let added = entry.is_some()
+        && secret.is_some()
+        && report.get("masked") == Some(&serde_json::Value::Bool(true));
+    let tested = entry.as_ref().is_some_and(|e| e.tested_at.is_some());
+    let tools = entry
+        .as_ref()
+        .and_then(|e| e.tools.as_ref())
+        .map(|t| t.len())
+        .unwrap_or(0);
+    // The fake Claude's runs: (args, cwd).
+    let argv_log = std::env::var("FAKE_CLAUDE_LOG")
+        .ok()
+        .map(std::path::PathBuf::from);
+    let runs: Vec<(Vec<String>, String)> = argv_log
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default()
+        .split("--fine--\n")
+        .filter_map(|b| b.split_once("--cwd--\n"))
+        .map(|(a, c)| {
+            (
+                a.lines().map(str::to_string).collect(),
+                c.trim().to_string(),
+            )
+        })
+        .collect();
+    let granted = |bot: &str| -> bool {
+        let Some(dir) = state
+            .bots
+            .store
+            .dir_of(bot)
+            .and_then(|d| d.canonicalize().ok())
+        else {
+            return false;
+        };
+        runs.iter()
+            .filter(|(_, cwd)| std::path::Path::new(cwd).canonicalize().ok().as_ref() == Some(&dir))
+            .any(|(args, _)| {
+                args.iter()
+                    .position(|a| a == "--allowedTools")
+                    .and_then(|i| args.get(i + 1))
+                    .is_some_and(|v| v.split(' ').any(|t| t == "mcp__fake-docs"))
+            })
+    };
+    let ran = |bot: &str| -> bool {
+        let Some(dir) = state
+            .bots
+            .store
+            .dir_of(bot)
+            .and_then(|d| d.canonicalize().ok())
+        else {
+            return false;
+        };
+        runs.iter()
+            .any(|(_, cwd)| std::path::Path::new(cwd).canonicalize().ok().as_ref() == Some(&dir))
+    };
+    let (a, b) = (s("botA"), s("botB"));
+    let granted_a = granted(&a);
+    let granted_b = granted(&b);
+    // Leaks: every file under the data folder, and the argv log (the command lines).
+    let mut leaks = 0u32;
+    if let Some(secret) = secret.as_deref().filter(|s| !s.is_empty()) {
+        let mut stack = vec![state.gate.path()];
+        let mut files: Vec<std::path::PathBuf> = argv_log.into_iter().collect();
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else {
+                    files.push(p);
+                }
+            }
+        }
+        for f in files {
+            if std::fs::read(&f).is_ok_and(|b| String::from_utf8_lossy(&b).contains(secret)) {
+                leaks += 1;
+                eprintln!("secret found in {}", f.display());
+            }
+        }
+    } else {
+        leaks = u32::MAX;
+    }
+    let logged = state
+        .mcp_log
+        .read(
+            &mcp_registry::log::CallFilter {
+                entry_id: Some(s("entryId")),
+                ..Default::default()
+            },
+            100,
+        )
+        .len();
+    let ok = error.is_none()
+        && added
+        && tested
+        && tools > 0
+        && granted_a
+        && !granted_b
+        && ran(&a)
+        && ran(&b)
+        && leaks == 0
+        && logged > 0;
+    let mut line = format!(
+        r#"{{"smoke":"{}","added":{added},"tested":{tested},"tools":{tools},"grantedA":{granted_a},"grantedB":{granted_b},"secretLeaks":{leaks},"logged":{logged}"#,
+        if ok { "ok" } else { "error" },
+    );
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_mcp_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T18b test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T11 smoke (debug builds only) ---------- */
 
 /// The geometry the `restore` smoke moves the window to at the first launch (points).
@@ -2951,12 +3118,46 @@ pub fn run() {
         Arc::clone(&bot_chats),
         Arc::clone(&hub),
     );
+    // T18b: the MCP registry (secrets in the Keychain; a test backend only in debug builds with
+    // CORTEX_SECRET_BACKEND), the call log, and the first-start migration (existing bots keep only
+    // `cortex_*`).
+    let mcp_registry = mcp_registry::McpRegistry::new(
+        Arc::clone(&gate),
+        Arc::from(mcp_registry::secrets::from_env(&gate.path())),
+    );
+    let mcp_log = mcp_registry::log::McpLog::new(Arc::clone(&gate));
+    let mcp_areas = Arc::new(mcp_commands::AppAreas {
+        gate: Arc::clone(&gate),
+    });
+    mcp_registry.migrate(
+        &bot_store
+            .list()
+            .into_iter()
+            .map(|(_, c)| c.id)
+            .collect::<Vec<_>>(),
+    );
+    session_store.set_mcp_hook(Arc::new(mcp_commands::AppSessionMcp {
+        registry: Arc::clone(&mcp_registry),
+        areas: Arc::clone(&mcp_areas),
+    }));
+    let call_sink = mcp_commands::chat_call_sink(
+        Arc::clone(&mcp_registry),
+        Arc::clone(&mcp_areas),
+        Arc::clone(&mcp_log),
+    );
+    chats.set_mcp_sink(Arc::clone(&call_sink));
+    bot_chats.set_mcp_sink(call_sink);
     bots_service.set_host(Arc::new(bot_host::AppHost {
         gate: Arc::clone(&gate),
         chats: Arc::clone(&chats),
         terminals: Arc::clone(&terminals),
         sessions: Arc::clone(&session_store),
         runner: Arc::downgrade(&bot_runner),
+        mcp: Some((
+            Arc::clone(&mcp_registry),
+            Arc::clone(&mcp_areas),
+            Arc::clone(&mcp_log),
+        )),
     }));
     chats.set_hub(Arc::clone(&hub));
     terminals.set_hub(Arc::clone(&hub));
@@ -3043,6 +3244,8 @@ pub fn run() {
         window_restored: Mutex::new(None),
         notes_tabs: AtomicBool::new(false),
         close_item: Mutex::new(None),
+        mcp: mcp_registry,
+        mcp_log,
     };
 
     let app = tauri::Builder::default()
@@ -3110,6 +3313,17 @@ pub fn run() {
             smoke_attention_file,
             smoke_attention_report,
             knowledge_sources,
+            mcp_commands::mcp_registry,
+            mcp_commands::mcp_save_entry,
+            mcp_commands::mcp_remove_entry,
+            mcp_commands::mcp_attach,
+            mcp_commands::mcp_test,
+            mcp_commands::mcp_scope,
+            mcp_commands::mcp_set_grant,
+            mcp_commands::mcp_set_own,
+            mcp_commands::mcp_policy,
+            mcp_commands::mcp_set_policy,
+            mcp_commands::mcp_calls,
             read_knowledge,
             scan_files,
             read_file,
@@ -3194,6 +3408,7 @@ pub fn run() {
             set_notes_tabs,
             smoke_tabs_report,
             smoke_knowledge_report,
+            smoke_mcp_report,
             smoke_restore_first,
             smoke_restore_report,
             smoke_worktrees,

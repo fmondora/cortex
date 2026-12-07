@@ -25,6 +25,7 @@ import {
   Workflow,
   X,
 } from 'lucide-react'
+import { McpScope } from '../mcp/McpScope'
 import type { AgentDef, AgentDetail, AgenticMap, McpServer, Platform, PluginInfo, Project, RecentRun, RunningItem, UsedBy } from '../ipc/types'
 import { detailKey, useAgentic, type AgenticPage } from '../state/agentic'
 import { useApp } from '../state/store'
@@ -709,6 +710,14 @@ function AgentDetailView({ place, path }: { place: string; path: string }) {
             </ul>
           </Block>
         </div>
+
+        {!isBotPlace(place) && (
+          <Block title={L.mcpScopeTitle}>
+            <div className="rounded-2xl border border-line bg-panel px-4 py-3.5">
+              <McpScope agentKey={`agent:${place.toUpperCase()}:${path}`} />
+            </div>
+          </Block>
+        )}
 
         <Block
           title={`Memories · ${d.memories.length}`}

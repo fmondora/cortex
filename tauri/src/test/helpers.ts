@@ -9,6 +9,8 @@ import type { FolderCheck, KnowledgeDoc, KnowledgeEntry, KnowledgeSources } from
 import type { InferProgress, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineQuestion, PipelineView, RunView, SaveOutcome } from '../ipc/types'
 import { usePipelines } from '../state/pipelines'
 import { useKnowledge } from '../state/knowledge'
+import { initialMcp, useMcp } from '../state/mcp'
+import type { EnvInput, EnvRowView, McpCall, McpCallFilter, McpEntry, McpEntryInput, McpPolicy, McpScopeRow, McpScopeView } from '../ipc/types'
 import type { AppStateFile, AppStatePatch } from '../ipc/types'
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
@@ -56,6 +58,7 @@ export function resetStore() {
   usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
   useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
   useKnowledge.setState({ api: null, sources: {}, errors: {}, docs: {}, docErrors: {}, collapsed: {} })
+  useMcp.setState({ ...initialMcp, registries: {}, errors: {}, tests: {}, scopes: {}, scopeErrors: {}, calls: {}, policy: null })
   clearViews()
 }
 
@@ -380,6 +383,47 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const logs = new Map<string, OnSessionLog>()
   /** Fake agentic map (T6): maps and details per place, the agents' «disk», marketplace. */
   const agentic = { maps: new Map<string, AgenticMap>(), details: new Map<string, AgentDetail>(), disk: new Map<string, string>(), markets: new Map<string, MarketplacesView>() }
+  /** Fake MCP registry (T18b): added entries, the «secret store», grants per agent, the call log. */
+  const mcp = {
+    added: new Map<string, McpEntry>(),
+    secrets: new Map<string, string>(),
+    grants: new Map<string, Record<string, { enabled: boolean; readOnly: boolean }>>(),
+    own: new Map<string, string[]>(),
+    calls: [] as McpCall[],
+    policy: { ownAgentsGetAreaMcps: true, marketplaceAgentsGetAreaMcps: false } as McpPolicy,
+  }
+  const derivedOf = (pid: string): McpEntry[] =>
+    (agentic.maps.get(pid)?.mcp ?? []).map((m) => ({
+      id: `${m.plugin ? 'plugin' : 'repo'}:${pid.toUpperCase()}:${m.id}`,
+      name: m.name,
+      source: m.plugin ? 'plugin' : 'repo',
+      transport: m.transport,
+      command: m.command,
+      args: [],
+      url: '',
+      env: m.envKeys.map((key) => ({ key, kind: 'file' as const })),
+      headers: [],
+      areas: [pid],
+      path: m.path,
+      ...(m.plugin ? { plugin: m.plugin } : {}),
+      editable: false,
+    }))
+  const rowsOf = (id: string, rows: EnvInput[], old: EnvRowView[], header: boolean): EnvRowView[] =>
+    rows.map((r) => {
+      const account = `${id}/${header ? 'header:' : ''}${r.key}`
+      if (!r.secret) return { key: r.key, kind: 'plain', value: r.value ?? '' }
+      if (r.value === null) {
+        if (!old.some((o) => o.key === r.key && o.kind === 'secret')) throw { kind: 'invalid', message: `No stored secret for ${r.key}.` }
+      } else mcp.secrets.set(account, r.value)
+      return { key: r.key, kind: 'secret' }
+    })
+  const scopeOf = (agentKey: string): McpScopeView => {
+    const g = mcp.grants.get(agentKey)
+    const areas = [...new Set([...mcp.added.values()].flatMap((e) => e.areas))]
+    const entries = [...[...mcp.added.values()], ...[...agentic.maps.keys()].flatMap(derivedOf)]
+    const granted: McpScopeRow[] = entries.map((entry) => ({ entry, enabled: g?.[entry.id]?.enabled ?? false, readOnly: g?.[entry.id]?.readOnly ?? false, explicit: !!g?.[entry.id] }))
+    return { agentKey, origin: 'own', recorded: !!g, allAreaMcps: false, own: [], granted, areas, policy: { ...mcp.policy }, applies: '', writable: true }
+  }
   /** Fake pipelines: views by `projectId|pipelineId`, runs by id, the «Read with AI» proposal. */
   const pipes = {
     views: new Map<string, PipelineView>(),
@@ -766,6 +810,66 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     probeMcp: vi.fn(async (_p: string, serverId: string): Promise<McpProbe> => ({ serverId, ok: true, serverName: 'finto', tools: ['cerca'], message: 'Connected: 1 tool.', elapsedMs: 5 })),
     smokeAgenticReport: vi.fn(async () => undefined),
+    mcpRegistry: vi.fn(async (projectId: string) =>
+      structuredClone({ projectId, entries: [...[...mcp.added.values()].filter((e) => e.areas.includes(projectId)), ...derivedOf(projectId)], policy: mcp.policy, secretStore: 'memory', writable: true }),
+    ),
+    mcpSaveEntry: vi.fn(async (input: McpEntryInput) => {
+      if (input.name.trim() === '') throw { kind: 'invalid', message: 'A name is needed.' }
+      const id = input.id ?? `E1E1E1E1-0000-4000-8000-${String(mcp.added.size + 1).padStart(12, '0')}`
+      const old = mcp.added.get(id)
+      const entry: McpEntry = {
+        id,
+        name: input.name,
+        source: 'added',
+        transport: input.transport,
+        command: input.command,
+        args: input.args,
+        url: input.url,
+        env: rowsOf(id, input.env, old?.env ?? [], false),
+        headers: rowsOf(id, input.headers, old?.headers ?? [], true),
+        areas: input.areas,
+        editable: true,
+      }
+      mcp.added.set(id, entry)
+      return structuredClone(entry)
+    }),
+    mcpRemoveEntry: vi.fn(async (id: string) => {
+      mcp.added.delete(id)
+      for (const k of [...mcp.secrets.keys()]) if (k.startsWith(`${id}/`)) mcp.secrets.delete(k)
+    }),
+    mcpAttach: vi.fn(async (id: string, projectId: string, attached: boolean) => {
+      const e = mcp.added.get(id)
+      if (!e) throw { kind: 'notFound', message: 'Unknown MCP server.' }
+      e.areas = attached ? [...new Set([...e.areas, projectId])] : e.areas.filter((a) => a !== projectId)
+      return structuredClone(e)
+    }),
+    mcpTest: vi.fn(async (_p: string, id: string): Promise<McpProbe> => {
+      const e = mcp.added.get(id)
+      if (e) Object.assign(e, { tools: ['search', 'write'], readOnlyTools: ['search'], testedAt: '2026-12-07T10:00:00Z' })
+      return { serverId: id, ok: true, serverName: 'fake', tools: ['search', 'write'], readOnlyTools: ['search'], message: 'Connected: 2 tools.', elapsedMs: 5 }
+    }),
+    mcpScope: vi.fn(async (agentKey: string) => scopeOf(agentKey)),
+    mcpSetGrant: vi.fn(async (agentKey: string, entryId: string, enabled: boolean, readOnly: boolean) => {
+      mcp.grants.set(agentKey, { ...(mcp.grants.get(agentKey) ?? {}), [entryId]: { enabled, readOnly } })
+      return scopeOf(agentKey)
+    }),
+    mcpSetOwn: vi.fn(async (agentKey: string, entryId: string, enabled: boolean) => {
+      const off = mcp.own.get(agentKey) ?? []
+      mcp.own.set(agentKey, enabled ? off.filter((x) => x !== entryId) : [...off, entryId])
+      return scopeOf(agentKey)
+    }),
+    mcpPolicy: vi.fn(async () => ({ ...mcp.policy })),
+    mcpSetPolicy: vi.fn(async (policy: McpPolicy) => {
+      mcp.policy = { ...policy }
+      return { ...mcp.policy }
+    }),
+    mcpCalls: vi.fn(async (filter: McpCallFilter, limit = 100) =>
+      mcp.calls
+        .filter((c) => (!filter.entryId || c.entryId === filter.entryId) && (!filter.agentKind || c.agentKind === filter.agentKind) && (!filter.agentId || c.agentId === filter.agentId) && (!filter.area || c.area === filter.area))
+        .slice(0, limit)
+        .map((c) => ({ ...c })),
+    ),
+    smokeMcpReport: vi.fn(async () => undefined),
     listPipelines: vi.fn(async (projectId: string) =>
       [...pipes.views.entries()]
         .filter(([k]) => k.startsWith(`${projectId}|`))
@@ -886,7 +990,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

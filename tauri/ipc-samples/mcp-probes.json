@@ -8,7 +8,10 @@
       "leggi"
     ],
     "message": "Connesso: 2 strumenti.",
-    "elapsedMs": 182.5
+    "elapsedMs": 182.5,
+    "readOnlyTools": [
+      "cerca"
+    ]
   },
   {
     "serverId": ".mcp.json#muto",
@@ -16,6 +19,7 @@
     "serverName": null,
     "tools": [],
     "message": "No answer to “initialize” within 10 s.",
-    "elapsedMs": 10003.1
+    "elapsedMs": 10003.1,
+    "readOnlyTools": []
   }
 ]

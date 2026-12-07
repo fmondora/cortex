@@ -4,12 +4,13 @@
 import { create } from 'zustand'
 import { L } from '../ui/labels'
 import { useChats } from './chats'
-import type { IpcClient } from '../ipc/client'
+import type { IpcClient, OnSessionLog } from '../ipc/client'
 import type {
   AgentInfo,
   AgentKind,
   ChatWorkspace,
   CortexError,
+  McpChoice,
   FolderCheck,
   PausedNotice,
   SessionDiff,
@@ -100,7 +101,7 @@ export type WorkState = {
   closeTerminal(projectId: string, id: string): Promise<void>
   setActivity(id: string, kind: TerminalActivityKind): void
   openSession(projectId: string, id: string): void
-  startSession(projectId: string, prompt: string, agent: AgentKind, title: string | null): Promise<string | null>
+  startSession(projectId: string, prompt: string, agent: AgentKind, title: string | null, mcp?: McpChoice[]): Promise<string | null>
   loadDiff(sessionId: string): Promise<void>
   approve(projectId: string, sessionId: string): Promise<boolean>
   discard(projectId: string, sessionId: string): Promise<boolean>
@@ -380,14 +381,15 @@ export const useWork = create<WorkState>()((set, get) => {
       void get().loadDiff(id)
     },
 
-    async startSession(projectId, prompt, agent, title) {
+    async startSession(projectId, prompt, agent, title, mcp) {
       const api = get().api
       if (!api) return null
       try {
         setError(`new-session:${projectId}`, null)
         // The start Channel is only for the end (if it arrives before the attach): the log comes
         // from `openSession`, which attaches and receives everything written so far.
-        const v = await api.startSession(projectId, prompt, agent, title, (e) => finished(projectId, e))
+        const onLog = (e: Parameters<OnSessionLog>[0]) => finished(projectId, e)
+        const v = mcp ? await api.startSession(projectId, prompt, agent, title, onLog, mcp) : await api.startSession(projectId, prompt, agent, title, onLog)
         const id = v.session.id
         upsertSession(projectId, v)
         set({ logs: { ...get().logs, [id]: get().logs[id] ?? '' } })

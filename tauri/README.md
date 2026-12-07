@@ -8,9 +8,14 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T18a**: **the Knowledge section replaces Files** (`../docs/impl/T18-knowledge.md` §0–§2;
-T18b MCP registry, T18c search and T18d Ask are later rounds). Try it by hand in «Try T18a by hand»;
-how it works in «Knowledge (T18a)»; deviations in «Deviations from the T18a spec».
+**Status: round T18b**: **MCP registry, secrets in the Keychain, agent MCP scope, call log**
+(`../docs/impl/T18-knowledge.md` §0, §1, §3 and I13; T18c search and T18d Ask are later rounds, T16b is
+on hold). Try it by hand in «Try T18b by hand»; how it works in «MCP registry and agent scope (T18b)»;
+deviations in «Deviations from the T18b spec».
+
+Round T18a: **the Knowledge section replaces Files** (`../docs/impl/T18-knowledge.md` §0–§2). Try it by
+hand in «Try T18a by hand»; how it works in «Knowledge (T18a)»; deviations in «Deviations from the T18a
+spec».
 1. **Navigation**: the pane and sidebar tab «Files» is now «Knowledge» (the persisted pane id stays
    `files`, so `tauri-state.json` keeps working). «Files» is no longer a section name anywhere.
 2. **Four source groups** per area, each folding, with a count: **Notes & files** (notes by title, then
@@ -1390,6 +1395,41 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T18b by hand
+
+Isolated data, a fake HOME, the **file** secret backend in `/tmp` (debug builds only: the Keychain is
+never touched), a fake MCP server and the fake Claude:
+
+```sh
+P=/tmp/cortex-tauri-t18b-try; rm -rf $P; mkdir -p $P/home $P/data $P/area
+printf '# Docs\n' > $P/area/README.md
+cat > $P/mcp.py <<'PY'
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("method") == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "docs"}}}), flush=True)
+    elif m.get("method") == "tools/list":
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"tools": [{"name": "search", "annotations": {"readOnlyHint": True}}, {"name": "write"}]}}), flush=True)
+PY
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=file:$P/secrets.json \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=mcp_ext \
+  FAKE_CLAUDE_MCP_TOOLS=mcp__docs__search FAKE_CLAUDE_MCP_COPY=$P/mcp-copy \
+  src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P/area`, open **Knowledge**, press **+** next to «MCP servers»: name `docs`, command
+`/usr/bin/python3`, arguments `-I` and `$P/mcp.py` on two lines, a variable `API_KEY` with «Secret»
+checked and any value (use `local`). Save: the entry opens in a tab, the value shows as «•••••• (secret
+store)» and is in `$P/secrets.json` only (`grep -r local $P/data` finds nothing). «Test connection» asks
+first, then shows «connected» and the tools (`search (read-only), write`). Create two bots enabled on the
+area: in each bot's Settings, «MCP servers it can use» lists `docs`; switch it on for one bot only, try
+«Read-only». Run both bots (bot menu › Run now): `$P/mcp-copy` shows `docs` in one turn's config only,
+with `${CORTEX_MCP_V1}` in place of the value; the entry's «Calls» and the bot's Settings list the
+`search` call (no arguments, no result; `$P/data/mcp-log.jsonl`). Settings › Agents › «MCP servers of new
+agents» holds the default policy. A new Session lists `docs` with a switch (Claude Code only). At the end
+`rm -rf $P`.
+
 ### Try T18a by hand
 
 Isolated data, an area folder and a fake MCP server in `/tmp`, a fake HOME, never the real data:
@@ -1627,6 +1667,67 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## MCP registry and agent scope (T18b)
+
+- **Registry file** `<data>/mcp-registry.json` (new, additive, `version: 1`), written by Rust only
+  (`src-tauri/src/mcp_registry/`): `entries` = the servers **added in Cortex** (name, transport
+  `stdio | http | sse`, command and args or URL, variables and headers, the areas they appear in, the last
+  test: tools and read-only tools); `agents` = the scope per agent key (`bot:<ID>`, `session:<ID>`,
+  `agent:<AREA-ID>:<path>`: `allAreaMcps`, `grants {entryId: {enabled, readOnly}}`, `ownOff`); `policy`
+  (`ownAgentsGetAreaMcps`, default true; `marketplaceAgentsGetAreaMcps`, default false); `tested` = test
+  results of repo and plugin servers. A corrupt file is kept aside (`mcp-registry.corrupt-<unix time>.json`) and a newer
+  version makes the registry read-only, with a warning in Knowledge.
+- **Repo and plugin servers** (`.mcp.json`, `.claude/settings.json`, plugins) are **listed live** from the
+  area's files (`scan::mcp_only`), never copied: ids `repo:<AREA-ID>:<file>#<name>` and
+  `plugin:<AREA-ID>:…`. Their variables are shown as names only.
+- **Secrets**: a variable or header marked secret is stored as `{"secretRef": "<entryId>/<KEY>"}` (headers
+  `<entryId>/header:<Name>`) and its value goes to the **macOS Keychain** (`security-framework`, service
+  `dev.mondora.cortex.mcp`). The UI never gets a value back (`EnvRowView` has no value for a secret; the TS
+  validator refuses one); editing keeps it unless «Replace»; removing the entry or the row deletes it.
+  Test backends: `CORTEX_SECRET_BACKEND=memory` or `file:/tmp/…` (mode 0600, `/tmp` only), honoured **in
+  debug builds only**; a refused value never falls back to the Keychain: a release build with the
+  variable set refuses to store secrets, and so does a debug run with `CORTEX_SMOKE` or a data folder in
+  `/tmp` without it (so no smoke or test can reach the login Keychain).
+- **How a turn gets a server**: every value in the generated MCP config is a placeholder
+  `${CORTEX_MCP_V<n>}`; the real value is only in the agent process's environment. A non-secret value
+  that is itself a reference (`${GITHUB_TOKEN}` in a repo `.mcp.json`, `${HOME}/bin`) stays as written, so
+  Claude Code expands it as it would from the file. Tool names that are not one token
+  (`[A-Za-z0-9_-]`, ≤ 64) are never put in `--allowedTools`/`--disallowedTools`. No file, log or
+  command line holds it. Bots: the extra servers go into the turn's `--mcp-config` file next to
+  `cortex` (still `--strict-mcp-config`); a full grant adds `mcp__<server>` to `--allowedTools`; a
+  **read-only** grant adds one `mcp__<server>__<tool>` per tool with `readOnlyHint` and puts the server's
+  other known tools in `--disallowedTools` (a read-only grant on a server never tested, or with no
+  read-only tool, leaves the server out and the run log says so). The system prompt lists the granted
+  servers. With nothing granted the arguments are exactly those of T17. Sessions (Claude Code only):
+  inline `--mcp-config` (no strict: Claude Code still reads the worktree's own `.mcp.json`), the same
+  allow/deny rules, the values in the environment; a granted server never takes the name of one of the
+  area's own servers (its allow rule would cover theirs).
+- **Scope and default policy** (I13): a bot created from now on gets `allAreaMcps =
+  ownAgentsGetAreaMcps`, which covers the servers **added in Cortex** for its areas; a repo or plugin
+  server always needs its own switch (it runs a command the repo controls), and the switch holds a
+  fingerprint of its launch (`grants.<id>.pin`, SHA-256 of command, args, URL, env, headers): if the
+  area's file changes it, the server is left out (and shown off) until switched on again. A server whose
+  launch names Cortex's placeholders (`CORTEX_MCP_V…`) is always left out; a marketplace agent gets only its own servers unless
+  `marketplaceAgentsGetAreaMcps`. The policy applies when an agent is created and **never widens an
+  existing one**. Migration: on the first start with a writable folder and no registry file, every
+  existing bot is recorded with `allAreaMcps: false`; a missing record means nothing granted.
+  Duplicate copies the scope, delete forgets it.
+- **Call log** `<data>/mcp-log.jsonl` (new, append only): every `mcp__<server>__<tool>` tool use seen in a
+  bot's or a chat's stream, paired with its result: time, agent kind and id, area, server, tool, entry,
+  ok, duration. **Never arguments or results.** The views read the last 2 MB.
+- **Test connection**: stdio servers are started in the area folder (added) or as before (repo, through
+  `probe_mcp`, now recorded in the registry); HTTP servers are called with `/usr/bin/curl --config -`
+  (URL, headers and body on stdin, never on the command line; no proxy, no redirects, 10 s). Always
+  after a confirmation.
+- **UI**: Knowledge › MCP servers (`src/files/KnowledgeSources.tsx`, «+» opens `src/mcp/AddMcpSheet.tsx`),
+  the entry view (`src/files/ItemView.tsx`: edit, areas, remove, test, calls), «MCP servers it can use»
+  in a bot's Settings and in an agent's page (`src/mcp/McpScope.tsx`), Settings › Agents › «MCP servers
+  of new agents», the New Session switches. Store: `src/state/mcp.ts`.
+- **IPC**: `mcp_registry`, `mcp_save_entry`, `mcp_remove_entry`, `mcp_attach`, `mcp_test`, `mcp_scope`,
+  `mcp_set_grant`, `mcp_set_own`, `mcp_policy`, `mcp_set_policy`, `mcp_calls`; `start_session` takes
+  `mcp`. Samples: `ipc-samples/mcp-registry.json`, `mcp-scope.json`, `mcp-calls.json`,
+  `mcp-entry-input.json`; `mcp-probes.json` gained `readOnlyTools`.
 
 ## Tabs in the Notes pane (T16a)
 
@@ -1913,6 +2014,18 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=mcp-registry` (T18b, debug only; `scripts/smoke-t18b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t18b`,
+fake HOME, an area in `/tmp`, two bots («Alpha», «Beta») enabled on it as written before T18b, a fake MCP
+server script in `/tmp`, `CORTEX_SECRET_BACKEND=file:/tmp/cortex-tauri-t18b-secrets.json`, the fake Claude
+in `mcp_ext`. The app adds an MCP server with a secret, checks Knowledge lists it and shows the secret
+masked, tests it, grants it to Alpha only and runs both bots; Rust checks the rest from disk:
+`{"smoke":"ok","added":true,"tested":true,"tools":2,"grantedA":true,"grantedB":false,"secretLeaks":0,"logged":1}`,
+exit 0 under 60 s. The script then checks outside the app that the secret is only in the secret file (not
+in the data folder, the argv log, the config copies, stderr or the output), that the MCP server got it in
+its environment, that only Alpha's turn had the server and the placeholder value, that the registry
+recorded both bots without widening them, that the call log has no arguments or results, and that no
+process is left.
+
 `CORTEX_SMOKE=knowledge-sources` (T18a, debug only; `scripts/smoke-t18a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t18a`,
 fake HOME, an area `/tmp/cortex-tauri-t18a-project` with three notes, a file and a `.mcp.json` pointing at
 a fake MCP server script in `/tmp`, a bot enabled on it (SOUL, MEMORY, one instruction file), a chat and a
@@ -2163,6 +2276,8 @@ Lock removed, no process left. No agent, no `claude`.
 | `@lezer/highlight`, `@lezer/markdown` (T4) | 1.2.5 / 1.8.3, MIT | color tags and markdown nodes for the Live decorations |
 | `notify-debouncer-full` (Rust, T4) | 0.6, MIT or Apache-2.0 | file watcher (planned by the spec), with `file-id` (MIT or Apache-2.0) to follow renames |
 | `sha2` (Rust, T4) | 0.11, MIT or Apache-2.0 | note fingerprint for conflicts; optimized in debug too (`[profile.dev.package.sha2]`) |
+
+| `security-framework` (Rust, T18b, macOS only) | 3.7, MIT or Apache-2.0 | the macOS Keychain for MCP secrets (generic passwords, service `dev.mondora.cortex.mcp`); brings `security-framework-sys` 2.17 (MIT or Apache-2.0). The alternative, running `/usr/bin/security`, would put the secret on a command line |
 
 `rust-version` raised to **1.87** for `std::io::pipe` (the process's stdout and stderr on the same
 pipe, like Swift).
@@ -2440,6 +2555,42 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T18b spec
+
+- **`${VAR}` expansion is to be verified with the real Claude Code**: secrets reach MCP servers as
+  `${CORTEX_MCP_V<n>}` placeholders in the generated config plus the agent's environment, relying on
+  Claude Code expanding environment variables in MCP configs (documented, but never run here: the fake
+  Claude only checks that the variables are set). If it does not, the server starts without the value
+  (nothing leaks).
+- **Session calls are not logged**: Session agents run without `stream-json`, so their MCP calls cannot be
+  seen; bot turns and chat turns are logged.
+- **Bot-started Sessions get no registry server** (their scope is never recorded): only Sessions started
+  from New Session, by Claude Code.
+- **Agents of the agentic map**: their scope is recorded and shown, but pipeline steps still run without
+  MCP servers (the page says so). Their «own» servers are the servers of the plugin they come from.
+- **Repo stdio servers in a bot's turn start in the bot's folder** (the turn's cwd), not in the area
+  folder; relative paths in their command may not resolve there.
+- **Only servers added in Cortex go to Sessions**: repo servers are read by Claude Code from the worktree
+  by itself.
+- **HTTP test through `/usr/bin/curl -q`** rather than an HTTP crate (no new dependency; values on
+  stdin, `~/.curlrc` ignored).
+- **Known exposure: values are in the whole agent process's environment** (`CORTEX_MCP_V<n>`), not only
+  in their server's. A Session agent with Bash (the default Claude Code provider allows it) can print
+  them, and other stdio servers of the same turn inherit them from Claude Code. Bots have no Bash (R-1:
+  `Read Glob Grep`). A per-server shim that fetches its values over the turn socket would close it; not
+  in this round.
+- **«All MCPs of their areas» means the servers added in Cortex**: repo and plugin servers (`.mcp.json`,
+  plugins) need an explicit switch per agent, so a `git pull` that adds a server to the area's files never
+  reaches a bot's turn by itself. A server added later **in Cortex** and attached to the area does reach
+  agents with `allAreaMcps` at their next turn (Francesco added it); the policy setting itself never
+  changes an existing agent.
+- **A Session's inline `--mcp-config` is on its command line** and in its log header: it holds commands,
+  arguments and URLs of the chosen added servers (never a variable or header value). A URL with a token
+  in its query string would show there: put tokens in headers, which can be secret.
+- **`session:<ID>` scope records are not removed** when a Session is discarded (small, bounded by the
+  Sessions started with MCP choices).
+- **The policy switches live in Settings › Agents** (no new Settings tab).
 
 ## Deviations from the T18a spec
 

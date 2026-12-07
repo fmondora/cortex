@@ -73,6 +73,11 @@ pub fn create_bot(
     state: State<'_, AppState>,
 ) -> CortexResult<BotView> {
     let v = state.bots.create(draft)?;
+    // T18b: a new bot's MCP scope follows the default policy now (never changed later by it).
+    let _ = state.mcp.register_agent(
+        &crate::mcp_registry::bot_key(&v.config.id),
+        crate::mcp_registry::AgentOrigin::Own,
+    );
     changed(&app);
     Ok(v)
 }
@@ -127,6 +132,11 @@ pub fn duplicate_bot(
     state: State<'_, AppState>,
 ) -> CortexResult<BotView> {
     let v = state.bots.duplicate(&id)?;
+    // T18b: the copy keeps the original's MCP scope (no wider, no narrower).
+    let scope = state.mcp.scope(&crate::mcp_registry::bot_key(&id));
+    let _ = state
+        .mcp
+        .set_scope(&crate::mcp_registry::bot_key(&v.config.id), scope);
     changed(&app);
     Ok(v)
 }
@@ -139,7 +149,9 @@ pub async fn delete_bot(
     state: State<'_, AppState>,
 ) -> CortexResult<String> {
     let bots = Arc::clone(&state.bots);
+    let key = crate::mcp_registry::bot_key(&id);
     let r = blocking(move || bots.delete(&id)).await?;
+    let _ = state.mcp.forget_agent(&key);
     changed(&app);
     Ok(r)
 }

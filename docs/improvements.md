@@ -319,6 +319,14 @@ a section called **Knowledge** replaces «Files». Everything in it is queryable
    never in plain files), test connection, attach to areas. Per bot / per Session: toggle each MCP
    available in its areas, optional read-only. Replaces today's per-bot MCP config with a migration that
    keeps existing setups working.
+   **Agent MCP scope (Agents view).** Each agent shows two groups:
+   - *Its own MCPs*: bundled by the agent (e.g. installed from a marketplace), declared in its manifest,
+     approved by Francesco at install, authenticated there if required (secrets in Keychain), can be
+     switched off.
+   - *Granted MCPs*: from the registry of the agent's areas, one toggle each, optional read-only.
+   Default policy: agents Francesco creates get all MCPs of their areas; marketplace agents get only
+   their own MCPs until Francesco grants more. The default is a setting. Every MCP call an agent makes is
+   logged with the agent and the MCP.
 3. **Unified search**: local index (SQLite FTS; embeddings optional, later) over all text sources.
 4. **Ask**: a chat over the knowledge with clickable citations; the same `cortex_search`/`cortex_read`
    tools are given to bots, which can then drop unscoped `Read/Glob/Grep` (closes T14 R-1 without

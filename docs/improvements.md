@@ -295,3 +295,40 @@ clock.
 3. The knowledge list shows titles, not filenames; renaming the title does not require renaming a file.
 4. Clicking `[[Note]]` opens it; a missing target offers to create it; backlinks list every linking note.
 5. All UI strings in English, in `labels.ts`; tested with fixtures in `/tmp` only.
+
+## I13 · Knowledge section: everything queryable, MCP included · `knowledge`
+
+*Requested by Francesco on 7 Dec 2026. Supersedes the knowledge half of I12 (T16b, on hold).*
+
+**Vision.** Cortex is a governing agent and the substrate of work. Knowledge is its shared memory:
+a section called **Knowledge** replaces «Files». Everything in it is queryable, by chat and by agents.
+
+**Principles.**
+- Cortex reads its sources natively and indexes them; it does **not** route its own filesystem through
+  an MCP server. MCP is how Cortex *exposes* knowledge to agents (its own `cortex_*` server:
+  `cortex_search`, `cortex_read`, scoped to the agent's enabled areas) and how external services come in.
+- External MCP servers are **live sources**: listed and queryable, not copied into the index.
+- One MCP registry: an MCP is configured once and attached to areas; bots and Sessions pick from it.
+- Every source has permissions (which areas, which agents, read-only or not).
+
+**Steps (each useful on its own).**
+1. **Knowledge section** replacing Files, read-only: per area, sources grouped as Notes & files (with
+   the T16a tabs), MCP servers, Bot memories (MEMORY.md, SOUL.md), Session and chat history. Folder
+   tree kept as an optional view.
+2. **MCP registry**: «Add MCP» in Knowledge (command or URL, args, env; secrets in the macOS Keychain,
+   never in plain files), test connection, attach to areas. Per bot / per Session: toggle each MCP
+   available in its areas, optional read-only. Replaces today's per-bot MCP config with a migration that
+   keeps existing setups working.
+3. **Unified search**: local index (SQLite FTS; embeddings optional, later) over all text sources.
+4. **Ask**: a chat over the knowledge with clickable citations; the same `cortex_search`/`cortex_read`
+   tools are given to bots, which can then drop unscoped `Read/Glob/Grep` (closes T14 R-1 without
+   losing capability).
+5. **Cortex brain** (later): routing, Attentions, nightly consolidation of sessions into memories,
+   with a visible, undoable decision log.
+
+**Acceptance criteria (step 1–2).**
+1. «Files» is gone from the navigation; «Knowledge» shows the four source groups for each area.
+2. An MCP added in Knowledge appears in the area and can be toggled for one bot without affecting others.
+3. Secrets are stored in the Keychain; no secret appears in any JSON file or log.
+4. Existing bots with MCP configured keep working after upgrade (migration test with fixtures in /tmp).
+5. English UI strings in `labels.ts`; smoke covering the Knowledge view and Add MCP with a fake server.

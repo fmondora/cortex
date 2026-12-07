@@ -4,6 +4,10 @@
 Source: `docs/improvements.md` I12, «vai» from Francesco on 7 Dec 2026. Owner decision on the open question:
 **keep the folder tree as an optional secondary view** (a toggle); the knowledge view is the default.*
 
+> **Status, 7 Dec 2026:** T16a (tabs) is done (`64cd738`). **T16b is ON HOLD** pending Francesco's brainstorm on a
+> broader Knowledge section (files, MCP, memories, Sessions as knowledge, queryable by chats and agents). §3 is
+> kept as a draft input for that brainstorm; do not implement it.
+
 Two rounds, each with its own commit, verification and smoke:
 - **T16a · Tabs** in the project's Files pane (renamed «Notes» in the UI only, see §3).
 - **T16b · Knowledge**: notes by title, wikilinks, backlinks, quick switcher, full-text search, folder tree as a

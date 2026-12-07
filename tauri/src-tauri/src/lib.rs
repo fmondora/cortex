@@ -39,6 +39,7 @@ pub mod process_group;
 pub mod projects;
 pub mod pty;
 pub mod running;
+pub mod schedule_smoke;
 pub mod search;
 pub mod search_commands;
 pub mod seed;
@@ -3571,11 +3572,17 @@ pub fn run() {
     let bot_store =
         bots::store::BotStore::new(Arc::clone(&gate), bots::store::BotStoreConfig::from_env());
     let task_store = tasks::TaskStore::new(Arc::clone(&gate));
+    // T20c: the fake clock of the `bot-schedule` smoke (ignored by the app and every other mode).
+    let fake_clock = smoke::fake_clock_from_env(smoke_mode.as_deref());
+    let mut runner_config = bots::runner::RunnerConfig::default();
+    if let Some(c) = &fake_clock {
+        runner_config.clock = c.clock();
+    }
     let bot_runner = bots::runner::BotRunner::new(
         Arc::clone(&bot_store),
         Arc::clone(&task_store),
         Arc::clone(&hub),
-        bots::runner::RunnerConfig::default(),
+        runner_config,
     );
     let bot_chats = {
         let bs = Arc::clone(&bot_store);
@@ -3599,6 +3606,9 @@ pub fn run() {
         Arc::clone(&bot_chats),
         Arc::clone(&hub),
     );
+    if let Some(c) = fake_clock {
+        bots_service.scheduler.use_fake_clock(c);
+    }
     // T20b: «To triage» (notes tagged #triage) as tasks for the opted-in bots; a closed triage task
     // marks its item handled.
     let triage_service = triage::TriageService::new(
@@ -4214,9 +4224,14 @@ pub fn run() {
                     tr.refresh(None);
                 });
             }
-            // A single timer for all bot schedules (no polling).
-            if !smoke || smoke_mode.as_deref() == Some("bot") {
-                bots_service.scheduler.spawn();
+            // A single timer for all bot schedules (no polling). T20c: in a smoke run only in
+            // `bot-schedule`, whose driver creates its bots first and then starts it.
+            if smoke::starts_timers(smoke, smoke_mode.as_deref()) {
+                if smoke_mode.as_deref() == Some(smoke::SCHEDULE_MODE) {
+                    schedule_smoke::start(handle.clone());
+                } else {
+                    bots_service.scheduler.spawn();
+                }
             }
             if smoke {
                 let limit = smoke::timeout_for(smoke_mode.as_deref());

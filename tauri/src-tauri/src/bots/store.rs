@@ -587,6 +587,7 @@ pub fn config_from_draft(draft: &BotDraft) -> BotConfig {
         daily_budget: DailyBudget::default(),
         theme_id: None,
         triage_input: false,
+        reply_language: None,
     }
 }
 

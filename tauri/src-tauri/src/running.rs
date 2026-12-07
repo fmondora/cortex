@@ -145,6 +145,18 @@ pub struct RunningItem {
     pub started_at: Date,
 }
 
+/// T20c (I1): a title never repeats its program: «Claude Code · Claude Code» becomes «Claude Code»
+/// (parts equal ignoring case are kept once, in order); «T10 review · Claude Code» stays.
+pub fn running_title(title: &str) -> String {
+    let mut out: Vec<&str> = vec![];
+    for p in title.split(" · ").map(str::trim).filter(|p| !p.is_empty()) {
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(p)) {
+            out.push(p);
+        }
+    }
+    out.join(" · ")
+}
+
 impl RunningItem {
     pub fn new(
         kind: RunningKind,
@@ -159,7 +171,7 @@ impl RunningItem {
             source_id: source_id.into(),
             project_id: project_id.map(str::to_uppercase),
             bot_id: None,
-            title: title.into(),
+            title: running_title(title),
             started_by,
             started_by_name: None,
             workdir: None,

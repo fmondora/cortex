@@ -194,6 +194,11 @@ fn relay() -> PathBuf {
 }
 
 fn env_with(scenario: &str) -> Env {
+    env_clocked(scenario, None)
+}
+
+/// T20c: with `Some(clock)` the runner and the scheduler read the schedule smoke's fake clock.
+fn env_clocked(scenario: &str, fake: Option<Arc<schedule::FakeClock>>) -> Env {
     let dir = tmp();
     let data = dir.path().join("dati");
     let ra = dir.path().join("alfa");
@@ -237,7 +242,10 @@ fn env_with(scenario: &str) -> Env {
             ],
             kill_timeout: Duration::from_millis(800),
             relay: Some(relay()),
-            clock: Arc::new(move || *c2.lock().unwrap()),
+            clock: match &fake {
+                Some(f) => f.clock(),
+                None => Arc::new(move || *c2.lock().unwrap()),
+            },
             turn_timeout: Duration::from_secs(20),
         },
     );
@@ -274,6 +282,9 @@ fn env_with(scenario: &str) -> Env {
         Arc::clone(&hub),
     );
     service.set_host(host.clone() as Arc<dyn BotHost>);
+    if let Some(f) = fake {
+        service.scheduler.use_fake_clock(f);
+    }
     Env {
         _dir: dir,
         data,
@@ -2361,4 +2372,269 @@ fn t17_bot_json_before_the_round_round_trips() {
     let back = serde_json::to_value(&c).unwrap();
     assert_eq!(back["enabledProjects"], json!([A]));
     assert!(back.get("enabledAreas").is_none());
+}
+
+/* ---------- T20c: the scheduler on the fake clock (I7), the reply language (I6) ---------- */
+
+/// A bot with a quarter-hourly schedule on a fake clock that starts at 8:58 UTC and moves one minute
+/// per pass. The timer uses the local time zone; every UTC offset is a multiple of 15 minutes, so
+/// `*/15` falls on :00, :15, :30, :45 UTC everywhere.
+fn quarter_env(scenario: &str) -> (Env, Arc<schedule::FakeClock>, BotConfig) {
+    let clock = schedule::FakeClock::new(
+        at(2026, 12, 7, 8, 58),
+        chrono::Duration::minutes(1),
+        Duration::from_millis(10),
+    );
+    let e = env_clocked(scenario, Some(Arc::clone(&clock)));
+    let mut d = draft("Hourly");
+    d.triggers.schedules = vec![Schedule {
+        id: "AB000000-0000-4000-8000-0000000000C1".into(),
+        cron: "*/15 * * * *".into(),
+        prompt: "Hourly look".into(),
+        enabled: true,
+    }];
+    let bot = e.store.create(d).unwrap().1;
+    (e, clock, bot)
+}
+
+/// Passes of the timer until (and including) the clock's `h:m`.
+fn pass_until(e: &Env, clock: &schedule::FakeClock, h: u32, m: u32) {
+    while clock.now() <= at(2026, 12, 7, h, m) {
+        assert_eq!(e.service.scheduler.pass(), Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn t20c_scheduler_runs_at_the_due_time_on_the_fake_clock() {
+    let (e, clock, bot) = quarter_env("ok");
+    // 8:58 and 8:59: the schedule is seen «from now», nothing starts.
+    pass_until(&e, &clock, 8, 59);
+    assert!(e.calls().is_empty());
+    assert_eq!(clock.now(), at(2026, 12, 7, 9, 0));
+    // 9:00: one scheduled run, started by the schedule.
+    e.service.scheduler.pass();
+    e.wait_idle(&bot.id);
+    assert_eq!(e.calls().len(), 1);
+    assert_eq!(
+        arg_after(&e.calls()[0].0, "-p").as_deref(),
+        Some("Hourly look")
+    );
+    assert_eq!(e.service.scheduler.ticks(), 3);
+    let log = std::fs::read_to_string(
+        e.store
+            .dir(&bot.id)
+            .unwrap()
+            .join(&e.store.logs(&bot.id)[0]),
+    )
+    .unwrap();
+    assert!(log.contains("scheduled run") && log.contains("Outcome: completed"));
+}
+
+#[test]
+fn t20c_scheduler_no_double_run_in_the_same_slot() {
+    let (e, clock, bot) = quarter_env("ok");
+    pass_until(&e, &clock, 9, 0);
+    e.wait_idle(&bot.id);
+    assert_eq!(e.calls().len(), 1);
+    // Fourteen more passes inside the 9:00 slot (the next is 9:15): nothing new.
+    pass_until(&e, &clock, 9, 14);
+    e.wait_idle(&bot.id);
+    assert_eq!(e.calls().len(), 1);
+    assert_eq!(e.store.logs(&bot.id).len(), 1);
+}
+
+#[test]
+fn t20c_scheduler_exactly_one_catch_up_after_a_sleep() {
+    let (e, clock, bot) = quarter_env("ok");
+    pass_until(&e, &clock, 9, 5);
+    e.wait_idle(&bot.id);
+    assert_eq!(e.calls().len(), 1);
+    // The Mac sleeps from 9:06 to 14:06: twenty slots (9:15 … 14:00) missed, one catch-up run.
+    clock.jump(chrono::Duration::hours(5));
+    e.service.scheduler.pass();
+    e.wait_idle(&bot.id);
+    assert_eq!(e.calls().len(), 2);
+    // Up to 14:14, before the next slot: still one.
+    pass_until(&e, &clock, 14, 14);
+    e.wait_idle(&bot.id);
+    assert_eq!(e.calls().len(), 2, "only one catch-up");
+}
+
+#[test]
+fn t20c_scheduler_disturb_window_runs_with_a_silent_attention() {
+    for (disturb, quiet) in [
+        (Disturb::Urgent, true),
+        (Disturb::Digest, true),
+        (Disturb::All, false),
+    ] {
+        let (e, clock, bot) = quarter_env("bot_mcp");
+        e.store
+            .modify(&bot.id, |c| {
+                c.disturb = disturb;
+                c.enabled_projects = vec![A.into()];
+            })
+            .unwrap();
+        std::fs::write(
+            &e.mcp_in,
+            mcp_requests(&[json!({ "jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": { "name": "cortex_propose", "arguments": { "projectID": A, "action": "Update the README", "reason": "it is one line" } } })]),
+        )
+        .unwrap();
+        pass_until(&e, &clock, 9, 0);
+        e.wait_idle(&bot.id);
+        // The turn ran (scheduled, completed) …
+        assert_eq!(e.calls().len(), 1, "{disturb:?}");
+        let log = std::fs::read_to_string(
+            e.store
+                .dir(&bot.id)
+                .unwrap()
+                .join(&e.store.logs(&bot.id)[0]),
+        )
+        .unwrap();
+        assert!(log.contains("Outcome: completed"), "{disturb:?}: {log}");
+        // … and its Attention is quiet outside «Always».
+        let mine: Vec<_> = e
+            .hub
+            .attentions
+            .list()
+            .into_iter()
+            .filter(|a| a.bot_id.as_deref() == Some(bot.id.as_str()))
+            .collect();
+        assert!(
+            mine.iter().any(|a| a.kind == AttentionKind::BotProposal),
+            "{disturb:?}"
+        );
+        assert!(mine.iter().all(|a| a.quiet == quiet), "{disturb:?}");
+    }
+}
+
+/// The rendered prompt without the code spans (paths, tool names, ids are data).
+fn prose(text: &str) -> String {
+    text.split('`').step_by(2).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn t20c_reply_language_line_in_the_prompt_and_no_italian() {
+    let e = env();
+    let bot = e.bot("Tester", PermissionMode::AcceptEdits, &[A]);
+    let dir = e.store.dir(&bot.id).unwrap();
+    // Absent: the language of the last message, as before.
+    let before = e.runner.system_prompt(&bot, &dir);
+    assert!(before.contains("answer in the language the user writes in"));
+    assert!(!before.contains("Reply in"));
+    let bot = e
+        .store
+        .modify(&bot.id, |c| c.reply_language = Some("it".into()))
+        .unwrap();
+    let text = std::fs::read_to_string(dir.join("bot.json")).unwrap();
+    assert!(text.contains("\"replyLanguage\" : \"it\""), "{text}");
+    let prompt = e.runner.system_prompt(&bot, &dir);
+    assert_eq!(
+        prompt.lines().filter(|l| *l == "Reply in Italian.").count(),
+        1,
+        "{prompt}"
+    );
+    assert!(!prompt.contains("answer in the language the user writes in"));
+    // The whole rendered prompt (SOUL, MEMORY, state, rules) has no Italian.
+    for (n, line) in prompt.lines().enumerate() {
+        if let Some(why) = common::italian::italian(&prose(line)) {
+            panic!("line {}: {why}: {line}", n + 1);
+        }
+    }
+    // The codes are the ones the UI offers (src/ui/labels.ts REPLY_LANGUAGES).
+    assert_eq!(
+        REPLY_LANGUAGES.map(|(c, _)| c),
+        ["en", "it", "fr", "de", "es", "pt"]
+    );
+    assert_eq!(reply_language_name("IT"), Some("Italian"));
+    let raw = std::fs::read_to_string(dir.join("bot.json"))
+        .unwrap()
+        .replace("\"it\"", "\" IT \"");
+    let read: BotConfig = serde_json::from_str(&raw).unwrap();
+    assert_eq!(read.reply_language.as_deref(), Some("it"));
+    // An unknown code is refused; going back to «Same as the last message» drops the key.
+    assert!(e
+        .store
+        .modify(&bot.id, |c| c.reply_language = Some("klingon".into()))
+        .is_err());
+    e.store
+        .modify(&bot.id, |c| c.reply_language = None)
+        .unwrap();
+    assert!(!std::fs::read_to_string(dir.join("bot.json"))
+        .unwrap()
+        .contains("replyLanguage"));
+}
+
+#[test]
+fn t20c_reply_language_reaches_the_fake_cli_argv() {
+    let e = env_with("ok");
+    let bot = e.bot("Tester", PermissionMode::Ask, &[A]);
+    e.store
+        .modify(&bot.id, |c| c.reply_language = Some("it".into()))
+        .unwrap();
+    e.service
+        .run_now(&bot.id, Some("Ciao, come va?".into()))
+        .unwrap();
+    e.wait_idle(&bot.id);
+    let calls = e.calls();
+    assert_eq!(calls.len(), 1);
+    let system = arg_after(&calls[0].0, "--append-system-prompt").unwrap();
+    assert!(system.lines().any(|l| l == "Reply in Italian."), "{system}");
+}
+
+#[test]
+fn t20c_legacy_italian_headers_are_read_and_new_entries_are_english() {
+    let e = env();
+    let bot = e.bot("Tester", PermissionMode::Ask, &[A]);
+    let dir = e.store.dir(&bot.id).unwrap();
+    // A SOUL.md and a MEMORY.md written before T13 (Italian headers): user data.
+    let soul = "# Tester\n\nSono pignolo.\n\n## Regole dalla chat\n\n- Rispondi breve.\n";
+    let memory = "# Memoria di Tester\n\n- 2026-12-01 · Il progetto alfa ha solo il README.\n";
+    std::fs::write(dir.join("SOUL.md"), soul).unwrap();
+    std::fs::write(dir.join("MEMORY.md"), memory).unwrap();
+    // Read: both reach the prompt as they are.
+    let prompt = e.runner.system_prompt(&bot, &dir);
+    assert!(
+        prompt.contains("- Rispondi breve.")
+            && prompt.contains("Il progetto alfa ha solo il README.")
+    );
+    // A new rule goes under the old heading (no second section), the rest untouched.
+    let (next, _) = soul::rule_diff(soul, "Answer in bullet points.");
+    assert_eq!(next, format!("{soul}- Answer in bullet points.\n"));
+    // A SOUL.md without the section gets the English heading.
+    let (fresh, _) = soul::rule_diff("# Tester\n\nShort.\n", "Answer in bullet points.");
+    assert!(fresh.contains(store::RULES_HEADING) && !fresh.contains(store::LEGACY_RULES_HEADING));
+    // A memory entry written by itself is appended after the old content, byte for byte.
+    let bot = e
+        .store
+        .modify(&bot.id, |c| c.memory_mode = MemoryMode::Auto)
+        .unwrap();
+    memory::remember(&e.store, &e.hub, &bot, "The alfa area has a CI now.").unwrap();
+    let after = std::fs::read_to_string(dir.join("MEMORY.md")).unwrap();
+    assert!(after.starts_with(memory), "{after}");
+    let added = &after[memory.len()..];
+    assert!(added.starts_with("- ") && added.trim_end().ends_with("· The alfa area has a CI now."));
+    assert!(common::italian::italian(added).is_none());
+}
+
+#[test]
+fn t20c_running_title_never_repeats_the_program() {
+    use cortex_tauri_lib::running::{running_title, RunningItem, RunningKind, Starter};
+    assert_eq!(running_title("Claude Code · Claude Code"), "Claude Code");
+    assert_eq!(running_title("claude code · Claude Code"), "claude code");
+    assert_eq!(
+        running_title("T10 review · Claude Code"),
+        "T10 review · Claude Code"
+    );
+    assert_eq!(
+        running_title("Tester · scheduled run"),
+        "Tester · scheduled run"
+    );
+    let item = RunningItem::new(
+        RunningKind::Terminal,
+        "T1",
+        Some(A),
+        "Claude Code · Claude Code",
+        Starter::User,
+    );
+    assert_eq!(item.title, "Claude Code");
 }

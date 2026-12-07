@@ -17,7 +17,7 @@ use crate::tasks::{Party, Task, TaskStore};
 use chrono::{DateTime, TimeZone, Utc};
 use model::*;
 use runner::{BotRunner, RequestOutcome, RunRequest, Trigger};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use store::BotStore;
 
@@ -46,6 +46,11 @@ pub struct Scheduler {
     wake: Mutex<bool>,
     cv: Condvar,
     stop: AtomicBool,
+    /// T20c: the passes of the timer so far (the smoke waits for «two more ticks»).
+    ticks: AtomicU64,
+    /// T20c: the fake clock of the `bot-schedule` smoke (the runner reads the same one).
+    fake: Mutex<Option<Arc<schedule::FakeClock>>>,
+    spawned: AtomicBool,
 }
 
 impl Scheduler {
@@ -55,7 +60,46 @@ impl Scheduler {
             wake: Mutex::new(false),
             cv: Condvar::new(),
             stop: AtomicBool::new(false),
+            ticks: AtomicU64::new(0),
+            fake: Mutex::new(None),
+            spawned: AtomicBool::new(false),
         })
+    }
+
+    /// T20c: the timer runs on this fake clock: every `interval` of real time a tick, then the
+    /// clock moves on by `step`. Only for the `bot-schedule` smoke and the tests; the runner must have
+    /// been built with [`schedule::FakeClock::clock`].
+    pub fn use_fake_clock(&self, clock: Arc<schedule::FakeClock>) {
+        *self.fake.lock().unwrap_or_else(|e| e.into_inner()) = Some(clock);
+    }
+
+    pub fn fake_clock(&self) -> Option<Arc<schedule::FakeClock>> {
+        self.fake.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn ticks(&self) -> u64 {
+        self.ticks.load(Ordering::SeqCst)
+    }
+
+    /// True once [`Self::spawn`] started the timer thread.
+    pub fn is_running(&self) -> bool {
+        self.spawned.load(Ordering::SeqCst)
+    }
+
+    /// One pass of the timer: a tick at the clock's now; returns how long to wait before the next.
+    /// Real clock: until the next due time (at most [`schedule::MAX_SLEEP`]). Fake clock: its
+    /// interval, and the clock moves on by one step.
+    pub fn pass(&self) -> std::time::Duration {
+        let now = self.runner.now();
+        let next = self.tick(now, &chrono::Local);
+        self.ticks.fetch_add(1, Ordering::SeqCst);
+        match self.fake_clock() {
+            Some(c) => {
+                c.advance();
+                c.interval
+            }
+            None => schedule::sleep_for(self.runner.now(), next),
+        }
     }
 
     /// The active schedules. A schedule never seen is registered «from now» (it does not fire for the
@@ -146,16 +190,17 @@ impl Scheduler {
         self.wake();
     }
 
-    /// The timer thread: sleeps until the next due time (at most 15 minutes) or a `wake`.
+    /// The timer thread: sleeps until the next due time (at most 15 minutes) or a `wake`. Only once.
     pub fn spawn(self: &Arc<Self>) {
+        if self.spawned.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let me = Arc::clone(self);
         let _ = std::thread::Builder::new()
             .name("orari-bot".into())
             .spawn(move || {
                 while !me.stop.load(Ordering::SeqCst) {
-                    let now = me.runner.now();
-                    let next = me.tick(now, &chrono::Local);
-                    let wait = schedule::sleep_for(me.runner.now(), next);
+                    let wait = me.pass();
                     let guard = me.wake.lock().unwrap_or_else(|e| e.into_inner());
                     let (mut g, _) = me
                         .cv

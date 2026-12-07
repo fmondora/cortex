@@ -3,7 +3,7 @@
 // on «urgent only» or «digest» put them among the ones that do not disturb).
 
 import type { Attention, AttentionAction, AttentionKind, RunningItem, Starter } from '../ipc/types'
-import { L, P, T } from '../ui/labels'
+import { L, P, RUNNING_KIND_ORDER, T } from '../ui/labels'
 
 export type GroupBy = 'project' | 'bot'
 export type AttentionGroup = { key: string; label: string; items: Attention[]; urgent: number }
@@ -142,25 +142,27 @@ export function groupByStarter(items: RunningItem[]): { group: StarterGroup; lab
   return STARTER_GROUPS.map((g) => ({ group: g, label: STARTER_GROUP_LABEL[g], items: items.filter((i) => starterGroup(i.startedBy) === g) })).filter((g) => g.items.length > 0)
 }
 
-const KIND_NOUN: Record<RunningItem['kind'], [string, string]> = {
-  chatTurn: ['chat turn', 'chat turns'],
-  terminal: ['terminal', 'terminals'],
-  session: ['Session', 'Sessions'],
-  bot: ['bot turn', 'bot turns'],
-  pipeline: ['pipeline run', 'pipeline runs'],
-}
-
-/** T12, the bar-1 badge tooltip: «2 running: 2 terminals started by you». */
+/** T20c, the bar-1 badge tooltip (and the accessible description of the button), grouped by who
+ *  started it: «2 running: 2 terminals started by you», «3 running: 1 bot turn, 2 terminals started
+ *  by you; 1 Session started by bot Reviewer». Groups by size, kinds in a fixed order; every word from
+ *  the glossary (`T.running*`). */
 export function runningSummary(items: RunningItem[]): string {
-  const m = new Map<string, { kind: RunningItem['kind']; who: string; n: number }>()
+  const groups = new Map<string, Map<RunningItem['kind'], number>>()
   for (const i of items) {
     const who = startedByText(i)
-    const k = `${i.kind}\u0000${who}`
-    const e = m.get(k) ?? { kind: i.kind, who, n: 0 }
-    e.n += 1
-    m.set(k, e)
+    const kinds = groups.get(who) ?? new Map<RunningItem['kind'], number>()
+    kinds.set(i.kind, (kinds.get(i.kind) ?? 0) + 1)
+    groups.set(who, kinds)
   }
-  const parts = [...m.values()].sort((a, b) => b.n - a.n).map((e) => `${e.n} ${KIND_NOUN[e.kind][e.n === 1 ? 0 : 1]} started ${e.who}`)
+  const total = (k: Map<RunningItem['kind'], number>) => [...k.values()].reduce((a, b) => a + b, 0)
+  const parts = [...groups.entries()]
+    .sort((a, b) => total(b[1]) - total(a[1]))
+    .map(([who, kinds]) =>
+      T.runningGroup(
+        RUNNING_KIND_ORDER.filter((k) => kinds.has(k)).map((k) => T.runningCount(kinds.get(k) ?? 0, k)),
+        who,
+      ),
+    )
   return T.runningSummary(items.length, parts)
 }
 

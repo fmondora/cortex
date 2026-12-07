@@ -20,7 +20,7 @@ import { ScheduleEditor } from './NewBotSheet'
 import { AgenticPane } from '../agentic/AgenticPane'
 import { McpCalls } from '../mcp/McpCalls'
 import { McpScope } from '../mcp/McpScope'
-import { BOT_PANE_TABS, L, P } from '../ui/labels'
+import { BOT_PANE_TABS, L, P, REPLY_LANGUAGES } from '../ui/labels'
 
 
 const input = 'w-full rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[13.5px] outline-none focus:border-fg/40'
@@ -185,6 +185,27 @@ function ConfigForm({ v }: { v: BotView }) {
           <input aria-label="Runs per day" type="number" min={1} max={500} value={c.dailyBudget.runs} onChange={(e) => p({ dailyBudget: { runs: Math.max(1, Number(e.target.value) || 1) } })} className={`${input} mt-1`} />
         </label>
       </div>
+      <label className="block">
+        {L.replyLanguage}
+        <select
+          aria-label={L.replyLanguage}
+          value={c.replyLanguage ?? ''}
+          onChange={(e) => {
+            // Same as the last message = the key is absent from bot.json, as before T20c.
+            const { replyLanguage: _, ...rest } = c
+            setC(e.target.value ? { ...rest, replyLanguage: e.target.value } : rest)
+          }}
+          className={`${input} mt-1`}
+        >
+          <option value="">{L.replyLanguageAuto}</option>
+          {REPLY_LANGUAGES.map((l) => (
+            <option key={l.code} value={l.code}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+        <span className="mt-1 block text-[12px] text-muted">{P.replyLanguageHint}</span>
+      </label>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={c.triggers.chat} onChange={(e) => p({ triggers: { ...c.triggers, chat: e.target.checked } })} /> Answers in chat
       </label>

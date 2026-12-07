@@ -205,6 +205,41 @@ pub struct BotConfig {
     /// Tauri-only, Swift has no `bot.json`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub triage_input: bool,
+    /// T20c (I6): the language the bot replies in, a code of [`REPLY_LANGUAGES`] (`"it"`); absent =
+    /// the language of the last message. Optional key, written only when set.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "reply_language_code"
+    )]
+    pub reply_language: Option<String>,
+}
+
+/// `replyLanguage` as read: trimmed and lower-case (`"IT"` → `"it"`, as the UI's choices), blank =
+/// absent. An unknown code stays as written: [`BotConfig::validate`] names the valid ones.
+fn reply_language_code<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?
+        .map(|c| c.trim().to_ascii_lowercase())
+        .filter(|c| !c.is_empty()))
+}
+
+/// T20c (I6): the languages of «Reply language», by code; the prompt line names the language in
+/// English («Reply in Italian.»).
+pub const REPLY_LANGUAGES: [(&str, &str); 6] = [
+    ("en", "English"),
+    ("it", "Italian"),
+    ("fr", "French"),
+    ("de", "German"),
+    ("es", "Spanish"),
+    ("pt", "Portuguese"),
+];
+
+/// The English name of a reply-language code (`"it"` → `"Italian"`), case-insensitive.
+pub fn reply_language_name(code: &str) -> Option<&'static str> {
+    REPLY_LANGUAGES
+        .iter()
+        .find(|(c, _)| c.eq_ignore_ascii_case(code.trim()))
+        .map(|(_, n)| *n)
 }
 
 fn default_color() -> String {
@@ -239,6 +274,14 @@ impl BotConfig {
                 return bad("The model must be a single name, without spaces (e.g. sonnet, opus).");
             }
         }
+        if let Some(l) = &self.reply_language {
+            if reply_language_name(l).is_none() {
+                return Err(CortexError::InvalidData(format!(
+                    "bot.json: unknown “replyLanguage” “{l}” (one of: {}).",
+                    REPLY_LANGUAGES.map(|(c, _)| c).join(", ")
+                )));
+            }
+        }
         if self.daily_budget.runs == 0 || self.daily_budget.runs > 1000 {
             return bad("The daily budget goes from 1 to 1000 runs.");
         }
@@ -254,7 +297,7 @@ impl BotConfig {
             }
             if let Err(e) = super::schedule::Cron::parse(&s.cron) {
                 return Err(CortexError::InvalidData(format!(
-                    "Orario «{}»: {e}",
+                    "Schedule “{}”: {e}",
                     s.cron
                 )));
             }

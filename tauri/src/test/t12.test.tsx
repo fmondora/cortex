@@ -83,7 +83,7 @@ describe('T12 model: who, what, where', () => {
     ])
     const two = [runningItem('terminal', 'A'), runningItem('terminal', 'B')]
     expect(runningSummary(two)).toBe('2 running: 2 terminals started by you')
-    expect(runningSummary([...two, ITEMS[1]])).toBe('3 running: 2 terminals started by you, 1 Session started by bot Reviewer')
+    expect(runningSummary([...two, ITEMS[1]])).toBe('3 running: 2 terminals started by you; 1 Session started by bot Reviewer')
     expect(runningSummary([])).toBe('Nothing running')
   })
 })

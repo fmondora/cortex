@@ -709,7 +709,7 @@ impl BotRunner {
         }
         let instructions = clip(instructions);
         format!(
-            "You are “{name}”, a Cortex bot. That is your name; answer in the language the user writes in.\n\
+            "You are “{name}”, a Cortex bot. That is your name{language}.\n\
              You work with the folder `{dir}` as your working folder. You can read the files of the enabled areas (Read, Glob, Grep) but not write them: to act you use only the `cortex_*` tools, which Cortex checks (area enabled? mode?). To edit files you start a Session (worktree), never the main folder. No sudo, no push, no secrets.\n\
              Permission mode: {mode}.{mode_help}\n\
              To remember something use `cortex_remember`; to hand a task to another bot `cortex_handoff`; to close a task you received `cortex_task_reply`.\n\
@@ -718,6 +718,10 @@ impl BotRunner {
              To find what your enabled areas know (notes and files, bot memories, chats, Sessions) use `cortex_search`, then `cortex_read` to read an item; cite what you used with the `cite` reference they return.\n\n\
              # SOUL.md\n\n{soul}\n\n# MEMORY.md\n\n{memory}\n{instr}\n# Cortex state (now)\n\n{state}",
             name = bot.name,
+            language = match bot.reply_language.as_deref().and_then(super::model::reply_language_name) {
+                Some(l) => format!(".\nReply in {l}"),
+                None => "; answer in the language the user writes in".into(),
+            },
             dir = dir.display(),
             triage = if bot.triage_input {
                 "\nTasks titled “To triage: …” come from notes tagged #triage in your enabled areas: read the note, act within your mode, then close the task with `cortex_task_reply` (Cortex marks the note handled; never edit the note)."

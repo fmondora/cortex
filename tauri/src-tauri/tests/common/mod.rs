@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 //! Helpers shared by the tests: folders only under /tmp, fake process probe.
 
+pub mod italian;
+
 use cortex_tauri_lib::data_dir::ProcessProbe;
 use std::path::{Path, PathBuf};
 

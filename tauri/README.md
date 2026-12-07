@@ -8,7 +8,20 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T20b**: **`cortex_run_check` and the «To triage» input** (`../docs/impl/T20-open-improvements.md`
+**Status: round T20c**: **the bot scheduler under smoke, the reply language, the Running summary**
+(`../docs/impl/T20-open-improvements.md` §0 and §3, improvements I7, I6, I1; T16b is on hold).
+`CORTEX_SMOKE=bot-schedule` (debug only) is the one smoke mode that starts the bot timer, on a fake clock
+(`CORTEX_FAKE_NOW`, `CORTEX_FAKE_STEP`, honored only there): `scripts/smoke-bot-schedule.sh` proves a run at
+the due time, no second run in the same slot, exactly one catch-up after a simulated sleep, and a turn
+under «disturb only if urgent» whose Attention is quiet. Every other smoke mode (the T5 `bot` one included)
+starts no timer. A bot's Settings have **«Reply language»** (optional `bot.json` key `replyLanguage`, e.g.
+`"it"`; absent = the language of the last message): it adds the line «Reply in Italian.» to the prompt.
+The bar-1 «Running» tooltip (and the button's accessible description) sums up by who started what («3
+running: 1 bot turn, 2 terminals started by you»); a Running title never repeats its program, in Rust too.
+Try it by hand in «Try T20c by hand»; how it works in «Scheduler, reply language and Running summary (T20c)»;
+deviations in «Deviations from the T20c spec».
+
+Round T20b: **`cortex_run_check` and the «To triage» input** (`../docs/impl/T20-open-improvements.md`
 §0 and §2, improvement I5; T16b is on hold). A bot runs a check **its area's repo declares** in
 `.cortex/checks.json` (by name only, never a command or an argument from the bot), in the area folder or in a
 Session's worktree, in its own process group with a timeout that kills the whole group; it gets back
@@ -1452,6 +1465,28 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T20c by hand
+
+Isolated data, a fake HOME and the **fake** Claude (never the real one):
+
+```sh
+P=/tmp/cortex-tauri-t20c-try; rm -rf $P; mkdir -p $P/home $P/data $P/area
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  FAKE_CLAUDE_SCENARIO=ok FAKE_CLAUDE_LOG=$P/argv.log src-tauri/target/debug/cortex-tauri
+```
+
+1. Add the area `$P/area`, create a bot from «Tester», enable it there. In its Settings pick **Reply
+   language › Italian**, Save: `bot.json` gets `"replyLanguage" : "it"`; «Same as the last message» removes
+   the key. «Run now»: in `$P/argv.log` the `--append-system-prompt` argument has the line `Reply in
+   Italian.` (and no longer «answer in the language the user writes in»).
+2. While the run is on, hover the «Running» icon in bar 1: «1 running: 1 bot turn started by you». Open a
+   terminal in the area: «2 running: 1 bot turn, 1 terminal started by you» (the button's name stays
+   «Running: 2»). The Running page shows «Claude Code», never «Claude Code · Claude Code».
+3. The scheduler on a fake clock: `zsh scripts/smoke-bot-schedule.sh` (a few seconds; the fake clock works
+   only in that smoke mode: `CORTEX_FAKE_NOW` with the plain app above changes nothing).
+
+At the end `rm -rf $P`.
+
 ### Try T20b by hand
 
 Isolated data, a fake HOME, a repo in `/tmp` and the **fake** Claude (never the real one):
@@ -1889,6 +1924,60 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Scheduler, reply language and Running summary (T20c)
+
+**The scheduler under smoke (I7)** (`bots/mod.rs` `Scheduler`, `bots/schedule.rs` `FakeClock`,
+`smoke.rs`, the driver in `schedule_smoke.rs`).
+
+- **Which launches start timers**: `smoke::starts_timers(smoke, mode)`: the app always; a smoke run only in
+  `CORTEX_SMOKE=bot-schedule`. Before T20c the T5 `bot` mode started the timer too (its run never needed
+  it); now it does not. A unit test walks every smoke mode.
+- **The fake clock**: `CORTEX_FAKE_NOW` (RFC 3339, the start) and `CORTEX_FAKE_STEP` (seconds per tick,
+  default 60, 1–86400) are read **only** when the mode is `bot-schedule`, which exists only in debug builds:
+  the app and every other mode ignore them. The runner and the scheduler read the same clock. With it the
+  timer ticks every 200 ms of real time and then moves the clock on by one step, instead of sleeping until
+  the next due time; `jump` simulates a sleeping Mac (time passes, no tick).
+- **One pass of the timer** (`Scheduler::pass`) is the same code with the real and the fake clock: a tick at
+  «now» (due schedules start, once; a schedule never seen is recorded «from now»), then the wait. `spawn`
+  starts the thread once (a second call does nothing); `ticks()` counts the passes.
+- **The smoke driver** (Rust, no frontend): creates «Hourly» (`0 * * * *`, reply language Italian, no area)
+  and «Quiet» (`0 9 * * *`, «Disturb» = only if urgent, enabled on the area, its turn calls
+  `cortex_propose`), **then** starts the timer, so the schedules are first seen at the fake start (8:58).
+  At 9:00 one run each; four more ticks (still the 9 o'clock hour): nothing; a five-hour jump and a wake:
+  exactly one catch-up of «Hourly» («Quiet» is daily); «Quiet» ran once, completed, and its proposal is a
+  quiet Attention (outside the badge).
+- **«Disturb window»**: Cortex has no time-of-day quiet hours; the spec's window is the bot's «Disturb»
+  setting (`disturb: urgent | digest`), under which a scheduled turn still runs and its Attentions are quiet.
+
+**Reply language (I6)** (`bots/model.rs` `reply_language`, `REPLY_LANGUAGES`; the prompt in
+`bots/runner.rs`; the select in `src/bots/BotPane.tsx`).
+
+- `bot.json` optional key `replyLanguage`: one of `en it fr de es pt` (others refused on save), written only
+  when set (bots are Tauri-only; Swift has no `bot.json`). The prompt's first line then ends with «That is
+  your name.» and the next line is «Reply in Italian.»; absent, the prompt is exactly as before («answer in
+  the language the user writes in»).
+- The rendered prompt (SOUL, MEMORY, instructions, state summary, rules) of a fixture bot has no Italian:
+  `tests/bots.rs` runs the T13a detector (now in `tests/common/italian.rs`, shared with
+  `tests/english_errors.rs`) on every line, code spans excluded.
+- Generated text is English: the rules heading `## Rules from the chat`, MEMORY.md entries `- <date> · <text>`
+  (no header), the state summary and the run logs. Old user data stays as it is: a SOUL.md with `## Regole
+  dalla chat` gets new rules under that heading (no second section), a MEMORY.md with an Italian title keeps
+  it and gets the new line after it, byte for byte; both reach the prompt as written.
+
+**Running summary (I1)** (`src/attention/model.ts` `runningSummary`, words in `src/ui/labels.ts`
+`T.runningSummary`, `T.runningGroup`, `T.runningCount`, `RUNNING_KIND_NOUN`).
+
+- Grouped by who started it (largest group first), the kinds inside in a fixed order (chat turns, bot turns,
+  pipeline runs, Sessions, terminals): «6 running: 1 bot turn, 2 terminals started by you; 2 Sessions
+  started by bot Reviewer; 1 bot turn started by the 9:00 schedule». It is the button's `title`, hence its
+  accessible description; the accessible name stays «Running: N».
+- Titles: `running::running_title` (Rust, in `RunningItem::new`) and `runningTitle` (the Running page) keep
+  equal parts once: «Claude Code · Claude Code» → «Claude Code».
+- `Starter::User` call sites left (audit): «Run now» and a message in the bot chat, Sessions and pipelines
+  started by hand and the follow-ups you send in a Session, terminals and chats you open, «Read with AI»
+  outside a bot, tasks from you (triage tasks included, T20b). Bot, schedule, task, chat,
+  terminal and pipeline starts pass their own starter.
 
 ## Checks and To triage (T20b)
 
@@ -2563,6 +2652,15 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=bot-schedule` (T20c, debug only; `scripts/smoke-bot-schedule.sh`):
+`CORTEX_DATA_DIR=/tmp/cortex-tauri-bot-schedule`, fake HOME and Trash in `/tmp`, one area in `/tmp`, `TZ=UTC`,
+`CORTEX_FAKE_NOW=2026-12-07T08:58:00Z`, `CORTEX_FAKE_STEP=10`, the fake Claude. Rust creates «Hourly» and
+«Quiet», then starts the timer (see «Scheduler, reply language and Running summary (T20c)»). Prints
+`{"smoke":"ok","scheduledRuns":1,"secondTickRuns":0,"catchUpRuns":1,"silentInDisturb":true}`; the script then
+checks from outside three turns in all (two «Hourly», one «Quiet»), the line `Reply in Italian.` only in
+«Hourly»'s system prompt and no Italian in it, the proposal answered by the relay, the schedule state at the
+fake 14:xx, an empty `.run/` and the Trash. Exit 0, about 3 s.
+
 `CORTEX_SMOKE=checks-triage` (T20b, debug only; `scripts/smoke-t20b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t20b`,
 fake HOME, a git repo in `/tmp` declaring `test` (a fake test command printing a cargo and a vitest summary)
 and `slow` (spawns a grandchild, writes its pid, sleeps; timeout 2 s) and a note tagged `#triage`, the fake
@@ -3176,6 +3274,26 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T20c spec
+
+- **«Disturb window» is the bot's «Disturb» setting** (only if urgent / digest): Cortex has no time-of-day
+  quiet hours, and the spec adds none. Under it the scheduled turn runs and its Attention is quiet.
+- **The T5 `bot` smoke mode no longer starts the timer** (it did since T5, though its run never used it), so
+  that «no other smoke mode starts timers» holds; `smoke-t5.sh` stays green.
+- **The smoke is driven from Rust at launch** (no frontend call): the bots must exist before the timer's
+  first pass, so the driver creates them and then starts the timer. The fake clock steps after each tick
+  (`CORTEX_FAKE_STEP` seconds every 200 ms of real time); the sleep is a `jump` of the clock plus a wake.
+- **The summary separates starters with «;»**: «2 terminals started by you; 1 Session started by bot
+  Reviewer» (the T12 test said «,»), so that a group with several kinds («1 bot turn, 2 terminals started by
+  you») stays readable. The accessible name of the button stays «Running: N» (tests and the glossary
+  templates find it by that); the summary is its description.
+- **Reply languages**: six codes (`en it fr de es pt`), not free text, so the prompt line is always English.
+  A code is read trimmed and lower-case (`"IT"` → `"it"`). An unknown code written by hand outside Cortex
+  loads (the bot replies as with no setting) but saving the bot's settings is refused, naming the valid
+  codes, until it is fixed or removed in the raw `bot.json` editor.
+- **The seed manifest (T20a) does not take `replyLanguage`**: set it in the bot's Settings.
+- No new dependencies.
 
 ## Deviations from the T20b spec
 
@@ -3816,7 +3934,8 @@ First pass (tables, origin and place):
   deadline in an hour that does not exist moves to the first valid hour after.
 - «Describe it in words» prepares the draft with simple rules (keywords → symbol, group, starting
   SOUL), without calling a model: no network nor `claude` from the app for a draft.
-- The T0–T4 smokes stay green; with `CORTEX_SMOKE` other than `bot` the bot scheduler does not start.
+- The T0–T4 smokes stay green; with `CORTEX_SMOKE` other than `bot` the bot scheduler does not start
+  (since T20c: other than `bot-schedule`).
 
 ## Deviations from the T4 spec
 

@@ -1135,6 +1135,8 @@ export type BotConfig = {
   themeId?: string
   /** T20b: receives «To triage» items as tasks (absent = off). */
   triageInput?: boolean
+  /** T20c: the language the bot replies in, a code of `REPLY_LANGUAGES` (absent = the language of the last message). */
+  replyLanguage?: string
 }
 export type BotActivity = 'idle' | 'running' | 'queued' | 'seeking'
 export type BotView = {
@@ -1227,8 +1229,9 @@ const isBotAgent = (v: unknown): v is BotAgent => isObj(v) && keys(v, ['provider
 const BOT_KEYS = ['version', 'id', 'name', 'role', 'symbol', 'color', 'group', 'agent', 'permissionMode', 'enabledProjects', 'triggers', 'allowedHandoffTo', 'createdAt', 'pinned', 'paused', 'archived', 'memoryMode', 'disturb', 'dailyBudget']
 export const isBotConfig = (v: unknown): v is BotConfig =>
   isObj(v) &&
-  only(v, BOT_KEYS, ['themeId', 'triageInput']) &&
+  only(v, BOT_KEYS, ['themeId', 'triageInput', 'replyLanguage']) &&
   (v.triageInput === undefined || isBool(v.triageInput)) &&
+  (v.replyLanguage === undefined || isStr(v.replyLanguage)) &&
   isNum(v.version) &&
   isStr(v.id) &&
   isStr(v.name) &&

@@ -190,6 +190,72 @@ pub fn sleep_for(now: DateTime<Utc>, next: Option<DateTime<Utc>>) -> std::time::
     }
 }
 
+/// T20c (I7): an injectable clock for the scheduler, used **only** by the `bot-schedule` smoke mode
+/// (`CORTEX_FAKE_NOW`, `CORTEX_FAKE_STEP`) and by the tests: it starts at `start`, and the timer thread
+/// wakes every `interval` of real time and moves it on by `step`. `jump` simulates a sleeping Mac
+/// (time passes, the timer does not tick).
+pub struct FakeClock {
+    now: std::sync::Mutex<DateTime<Utc>>,
+    pub step: CDuration,
+    pub interval: std::time::Duration,
+}
+
+/// The real time between two ticks of a fake clock (short: the smoke must end in seconds).
+pub const FAKE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+
+impl FakeClock {
+    pub fn new(
+        start: DateTime<Utc>,
+        step: CDuration,
+        interval: std::time::Duration,
+    ) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(FakeClock {
+            now: std::sync::Mutex::new(start),
+            step,
+            interval,
+        })
+    }
+
+    pub fn now(&self) -> DateTime<Utc> {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// One step forward (after every tick of the timer).
+    pub fn advance(&self) {
+        self.jump(self.step);
+    }
+
+    /// Time passes without ticks (a sleep of the Mac, the app closed).
+    pub fn jump(&self, by: CDuration) {
+        let mut g = self.now.lock().unwrap_or_else(|e| e.into_inner());
+        *g += by;
+    }
+
+    /// The clock for [`super::runner::RunnerConfig`]: the runner and the scheduler read the same time.
+    pub fn clock(self: &std::sync::Arc<Self>) -> super::runner::Clock {
+        let me = std::sync::Arc::clone(self);
+        std::sync::Arc::new(move || me.now())
+    }
+}
+
+/// `CORTEX_FAKE_NOW` (RFC 3339) and `CORTEX_FAKE_STEP` (seconds per real tick, default 60, 1–86400):
+/// the fake clock, or `None` if the start is missing or unreadable. Whether it is honored at all is
+/// decided by the caller (only the `bot-schedule` smoke mode).
+pub fn fake_clock_from(now: Option<&str>, step: Option<&str>) -> Option<std::sync::Arc<FakeClock>> {
+    let start = DateTime::parse_from_rfc3339(now?.trim())
+        .ok()?
+        .with_timezone(&Utc);
+    let step = match step.map(str::trim).filter(|s| !s.is_empty()) {
+        None => 60,
+        Some(s) => s.parse::<i64>().ok().filter(|s| (1..=86_400).contains(s))?,
+    };
+    Some(FakeClock::new(
+        start,
+        CDuration::seconds(step),
+        FAKE_INTERVAL,
+    ))
+}
+
 /// A time of a day, for the tests: `at(2026, 12, 7, 9, 0)` in UTC.
 pub fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(y, mo, d, h, mi, 0)

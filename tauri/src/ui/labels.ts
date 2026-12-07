@@ -12,6 +12,7 @@
 // - «Running» is the menu item and the page; «Running now» is the strip of what is running.
 // - «Settings» in the bot too: the context is enough.
 
+import type { RunningKind } from '../ipc/types'
 import type { Pane } from '../state/work'
 
 export const L = {
@@ -136,6 +137,9 @@ export const L = {
   toTriage: 'To triage',
   markHandled: 'Mark handled',
   receivesTriage: 'Receives notes to triage',
+  // T20c
+  replyLanguage: 'Reply language',
+  replyLanguageAuto: 'Same as the last message',
 
   // T16a: tabs in the Notes pane
   openNotes: 'Open notes',
@@ -314,6 +318,7 @@ export const P = {
   // T20b
   triageIntro: 'Notes of your areas tagged #triage. A bot that receives notes to triage gets each new one as a task, once.',
   receivesTriageHint: 'Each note tagged #triage in its enabled areas and not handled yet becomes one task for this bot, once (the open ones too, when you turn this on); when it replies to the task, the note is marked handled. The note itself is never edited.',
+  replyLanguageHint: 'Adds one line to the bot’s prompt, such as “Reply in Italian.” With “Same as the last message” it answers in the language you write in.',
   // T19b
   editorFontHint: 'Notes are written in a monospaced font; headings stand out by weight and size. Changes apply at once to every open note.',
 } as const
@@ -375,8 +380,32 @@ export const T = {
   byGeneric: (what: string) => `by ${what}`,
   runningFor: (elapsed: string) => `for ${elapsed}`,
   starterGroup: (label: string, n: number) => `${label} · ${n}`,
-  runningSummary: (n: number, parts: string[]) => (n === 0 ? 'Nothing running' : `${n} running: ${parts.join(', ')}`),
+  runningSummary: (n: number, parts: string[]) => (n === 0 ? 'Nothing running' : `${n} running: ${parts.join('; ')}`),
+  // T20c: one group of the summary («1 bot turn, 2 terminals started by you») and one count in it.
+  runningGroup: (counts: string[], who: string) => `${counts.join(', ')} started ${who}`,
+  runningCount: (n: number, kind: RunningKind) => `${n} ${RUNNING_KIND_NOUN[kind][n === 1 ? 0 : 1]}`,
 } as const
+
+/** T20c: what is running, singular and plural, for the Running summary. */
+export const RUNNING_KIND_NOUN: Record<RunningKind, [string, string]> = {
+  chatTurn: ['chat turn', 'chat turns'],
+  bot: ['bot turn', 'bot turns'],
+  pipeline: ['pipeline run', 'pipeline runs'],
+  session: ['Session', 'Sessions'],
+  terminal: ['terminal', 'terminals'],
+}
+/** The order of the kinds inside a group of the summary: the record's (which must name every kind). */
+export const RUNNING_KIND_ORDER = Object.keys(RUNNING_KIND_NOUN) as RunningKind[]
+
+/** T20c (I6): the «Reply language» choices, the codes Rust knows (`REPLY_LANGUAGES` in `bots/model.rs`). */
+export const REPLY_LANGUAGES: { code: string; label: string }[] = [
+  { code: 'en', label: 'English' },
+  { code: 'it', label: 'Italian' },
+  { code: 'fr', label: 'French' },
+  { code: 'de', label: 'German' },
+  { code: 'es', label: 'Spanish' },
+  { code: 'pt', label: 'Portuguese' },
+]
 
 /** The same composed labels, as regular expressions: to recognize them in the DOM. */
 export const TEMPLATES: RegExp[] = [

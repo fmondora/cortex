@@ -12,13 +12,14 @@ pub const TIMEOUT: Duration = Duration::from_secs(15);
 pub const CHAT_TIMEOUT: Duration = Duration::from_secs(30);
 /// T19a: the screen walks (`english`, `areas`, `areas-plant`) visit ~19 screens with the window hidden,
 /// where timers are throttled: they take ~29 s (measured before T19a too), a hair under
-/// [`CHAT_TIMEOUT`]. Their scripts allow 60 s; the watchdog stops them a little before that.
+/// [`CHAT_TIMEOUT`]. Their scripts allow 60 s; the watchdog stops them a little before that. T20c:
+/// `bot-schedule` too (about 4 s, but its driver waits up to ~50 s on slow turns and then says why).
 pub const WALK_TIMEOUT: Duration = Duration::from_secs(55);
 
 /// The watchdog for a smoke run.
 pub fn timeout_for(mode: Option<&str>) -> Duration {
     match mode {
-        Some("english" | "areas" | "areas-plant") => WALK_TIMEOUT,
+        Some("english" | "areas" | "areas-plant" | SCHEDULE_MODE) => WALK_TIMEOUT,
         Some(_) => CHAT_TIMEOUT,
         None => TIMEOUT,
     }
@@ -47,8 +48,9 @@ pub fn resting() -> bool {
 /// `knowledge-search` (T18c: the local search index, its scope, the UI, a rebuild) and
 /// `knowledge-ask` (T18d: Ask with citations, a bot's `cortex_search` in and out of its scope) and
 /// `split` (T19a: two launches, the Knowledge pane split with typed tabs and its restore) and
-/// `checks-triage` (T20b: `cortex_run_check` from a bot turn, a `#triage` note as a task).
-pub const MODES: [&str; 25] = [
+/// `checks-triage` (T20b: `cortex_run_check` from a bot turn, a `#triage` note as a task) and
+/// `bot-schedule` (T20c: the bot scheduler on a fake clock, the only mode that starts timers).
+pub const MODES: [&str; 26] = [
     "chat",
     "terminal",
     "session",
@@ -74,7 +76,41 @@ pub const MODES: [&str; 25] = [
     "split",
     "editor",
     "checks-triage",
+    SCHEDULE_MODE,
 ];
+
+/// T20c (I7): the smoke mode that runs the bot scheduler, on a fake clock.
+pub const SCHEDULE_MODE: &str = "bot-schedule";
+pub const ENV_FAKE_NOW: &str = "CORTEX_FAKE_NOW";
+pub const ENV_FAKE_STEP: &str = "CORTEX_FAKE_STEP";
+
+/// T20c: does this launch start the timers (the bot scheduler)? The app: yes. A smoke run: only in
+/// [`SCHEDULE_MODE`], never in the other modes (their runs must not depend on the clock).
+pub fn starts_timers(smoke: bool, mode: Option<&str>) -> bool {
+    !smoke || mode == Some(SCHEDULE_MODE)
+}
+
+/// T20c: the fake clock (`CORTEX_FAKE_NOW`, `CORTEX_FAKE_STEP`), honored **only** in
+/// [`SCHEDULE_MODE`] (which exists only in debug builds): ignored by the app and every other mode.
+pub fn fake_clock(
+    mode: Option<&str>,
+    now: Option<&str>,
+    step: Option<&str>,
+) -> Option<std::sync::Arc<crate::bots::schedule::FakeClock>> {
+    if mode != Some(SCHEDULE_MODE) {
+        return None;
+    }
+    crate::bots::schedule::fake_clock_from(now, step)
+}
+
+/// [`fake_clock`] from the environment.
+pub fn fake_clock_from_env(
+    mode: Option<&str>,
+) -> Option<std::sync::Arc<crate::bots::schedule::FakeClock>> {
+    let now = std::env::var(ENV_FAKE_NOW).ok();
+    let step = std::env::var(ENV_FAKE_STEP).ok();
+    fake_clock(mode, now.as_deref(), step.as_deref())
+}
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.
 pub fn mode() -> Option<String> {
@@ -147,5 +183,43 @@ impl SmokeLine {
 
     pub fn to_line(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| "{\"smoke\":\"error\"}".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// T20c: the startup path starts the bot timer in the app and in `bot-schedule` only.
+    #[test]
+    fn no_timer_in_any_other_smoke_mode() {
+        assert!(starts_timers(false, None));
+        assert!(!starts_timers(true, None));
+        for m in MODES {
+            assert_eq!(starts_timers(true, Some(m)), m == SCHEDULE_MODE, "{m}");
+        }
+        assert!(MODES.contains(&SCHEDULE_MODE));
+    }
+
+    /// T20c: the fake clock only in `bot-schedule`; a bad start or step gives none.
+    #[test]
+    fn fake_clock_only_in_the_schedule_mode() {
+        let now = Some("2026-12-07T08:58:00Z");
+        assert!(fake_clock(None, now, Some("30")).is_none());
+        for m in MODES.iter().filter(|m| **m != SCHEDULE_MODE) {
+            assert!(fake_clock(Some(m), now, Some("30")).is_none(), "{m}");
+        }
+        let c = fake_clock(Some(SCHEDULE_MODE), now, Some("30")).expect("clock");
+        assert_eq!(c.now().to_rfc3339(), "2026-12-07T08:58:00+00:00");
+        c.advance();
+        assert_eq!(c.now().to_rfc3339(), "2026-12-07T08:58:30+00:00");
+        assert_eq!(
+            fake_clock(Some(SCHEDULE_MODE), now, None).map(|c| c.step.num_seconds()),
+            Some(60)
+        );
+        assert!(fake_clock(Some(SCHEDULE_MODE), Some("yesterday"), None).is_none());
+        assert!(fake_clock(Some(SCHEDULE_MODE), now, Some("0")).is_none());
+        assert!(fake_clock(Some(SCHEDULE_MODE), now, Some("x")).is_none());
+        assert!(fake_clock(Some(SCHEDULE_MODE), None, Some("30")).is_none());
     }
 }

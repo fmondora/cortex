@@ -478,3 +478,16 @@ fn mcp_registry() {
     let i: EntryInput = round_trip("mcp-entry-input.json");
     assert!(i.env[0].secret && i.env[0].value.is_none());
 }
+
+/* ---------- T20b: «To triage» ---------- */
+
+#[test]
+fn triage_samples() {
+    use cortex_tauri_lib::bots::model::BotsLoad;
+    use cortex_tauri_lib::triage::TriageItem;
+    let t: Vec<TriageItem> = round_trip("triage-items.json");
+    assert!(!t[0].handled && t[1].handled);
+    assert_eq!(t[1].handled_by.as_deref(), Some("Cortex PM"));
+    let b: BotsLoad = round_trip("bots-load.json");
+    assert!(b.bots[1].config.triage_input && !b.bots[0].config.triage_input);
+}

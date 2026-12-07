@@ -201,6 +201,10 @@ pub struct BotConfig {
     pub daily_budget: DailyBudget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_id: Option<String>,
+    /// T20b: receives «To triage» items as tasks (optional key, written only when on: bots are
+    /// Tauri-only, Swift has no `bot.json`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub triage_input: bool,
 }
 
 fn default_color() -> String {

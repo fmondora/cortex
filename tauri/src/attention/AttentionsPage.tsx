@@ -1,16 +1,18 @@
 // The Attention page: «Running now» on top, then the things waiting for you grouped by project or by
 // bot (summary rows that open), actions in place; at the bottom «Not disturbing».
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import type { Attention, AttentionAction } from '../ipc/types'
+import type { Attention, AttentionAction, TriageItem } from '../ipc/types'
 import { useAttention } from '../state/attention'
 import { useApp } from '../state/store'
 import { ACTION_LABEL, disturbs, groupAttentions, headline, isQuiet, kindsLine, summaryLine, type AttentionGroup, type GroupBy } from './model'
 import { openSource } from './navigate'
 import { useBotList } from '../state/bots'
 import { RunningList } from './RunningList'
-import { L } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
+import { useFiles } from '../state/files'
+import { useWork } from '../state/work'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -73,6 +75,64 @@ function GroupRow({ g, open, onToggle }: { g: AttentionGroup; open: boolean; onT
   )
 }
 
+/** T20b: «Open» a triage note: its area, the Knowledge pane, the note. */
+function openNote(t: TriageItem) {
+  const app = useApp.getState()
+  const pid = app.boot?.projects.projects.find((p) => p.id.toUpperCase() === t.projectId.toUpperCase())?.id
+  if (!pid) return
+  app.select({ kind: 'project', id: pid })
+  useWork.getState().setPane(pid, 'files')
+  useFiles.getState().openFile(pid, t.path)
+}
+
+/** T20b: «To triage»: notes tagged #triage, per area, with Open and Mark handled. */
+function TriageSection({ items }: { items: TriageItem[] }) {
+  const markHandled = useAttention((s) => s.markHandled)
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const open = items.filter((t) => !t.handled)
+  const handled = items.filter((t) => t.handled)
+  const areas = [...new Set(items.map((t) => t.areaName))]
+  if (items.length === 0) return null
+  return (
+    <section aria-label={L.toTriage} data-testid="triage-section" className="mt-10">
+      <h2 className="text-[12.5px] font-semibold text-muted">{T.triageCount(open.length)}</h2>
+      <p className="mt-1 mb-3 text-[12.5px] text-muted">{P.triageIntro}</p>
+      {areas.map((area) => (
+        <div key={area} className="mb-4">
+          <h3 className="mb-1.5 text-[13px] font-medium">{area}</h3>
+          <ul className="flex flex-col gap-1.5">
+            {[...open, ...handled]
+              .filter((t) => t.areaName === area)
+              .map((t) => (
+                <li key={t.key} data-testid="triage-item" className={`flex items-center gap-2 rounded-xl border border-line bg-panel px-4 py-2 ${t.handled ? 'opacity-60' : ''}`}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px]">{t.title}</span>
+                    <span className="block truncate text-[11.5px] text-muted">
+                      {t.areaName} · {t.path}
+                    </span>
+                  </span>
+                  <time className="shrink-0 text-[11.5px] text-muted" dateTime={t.date}>
+                    {when(t.date)}
+                  </time>
+                  <button type="button" onClick={() => openNote(t)} className="rounded-full border border-line px-3 py-0.5 text-[12.5px] text-muted hover:border-fg/40 hover:text-fg">
+                    {L.open}
+                  </button>
+                  {t.handled ? (
+                    <span className="shrink-0 text-[12px] text-muted">{T.handledBy(t.handledBy ?? 'you')}</span>
+                  ) : (
+                    <button type="button" disabled={!writable} onClick={() => void markHandled(t.key)} className="rounded-full bg-accent px-3 py-0.5 text-[12.5px] text-on-accent hover:opacity-90 disabled:opacity-40">
+                      {L.markHandled}
+                    </button>
+                  )}
+                </li>
+              ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 export function AttentionsPage() {
   const all = useAttention((s) => s.attentions)
   const warning = useAttention((s) => s.warning)
@@ -81,6 +141,9 @@ export function AttentionsPage() {
   const bots = useBotList()
   const [by, setBy] = useState<GroupBy>('project')
   const [closed, setClosed] = useState<Record<string, boolean>>({})
+  const triage = useAttention((s) => s.triage)
+  const api = useAttention((s) => s.api)
+  useEffect(() => void useAttention.getState().loadTriage(), [api])
   const loud = all.filter(disturbs)
   const quiet = all.filter(isQuiet)
   const groups = groupAttentions(loud, by, projects, bots.map((b) => ({ id: b.config.id, name: b.config.name })))
@@ -129,6 +192,8 @@ export function AttentionsPage() {
           </ul>
         </>
       )}
+
+      <TriageSection items={triage} />
 
       {quiet.length > 0 && (
         <section aria-label="Not disturbing" className="mt-10 border-t border-line pt-4">

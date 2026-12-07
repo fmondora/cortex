@@ -64,6 +64,10 @@ pub enum ActionKind {
         own: bool,
     },
     Propose,
+    /// T20b: a repo-declared check; `in_session` = in a Session's worktree (not the main folder).
+    RunCheck {
+        in_session: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +102,14 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
         // «Full access», where you explicitly gave the bot full access.
         StartSession if mode == FullAccess => Decision::Allow,
         StartSession => Decision::Propose(SESSION_WAITS.into()),
+        // T20b: «Full access» runs it anywhere; «Accept edits» and «Approve for me» only inside a
+        // Session; «Ask» proposes (below).
+        RunCheck { .. } if mode == FullAccess => Decision::Allow,
+        RunCheck { in_session: true } if mode != Ask => Decision::Allow,
+        RunCheck { in_session: false } if mode != Ask => Decision::Propose(format!(
+            "In “{}” the bot runs checks only inside a Session.",
+            mode.label()
+        )),
         _ if mode == Ask => {
             Decision::Propose("In “Ask” the bot proposes and waits for your yes.".into())
         }
@@ -116,6 +128,9 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
             }
             _ => format!("In “{}” merging a Session waits for you.", mode.label()),
         }),
+        RunCheck { .. } => {
+            Decision::Propose("In “Ask” the bot proposes and waits for your yes.".into())
+        }
     }
 }
 
@@ -178,6 +193,21 @@ pub trait BotHost: Send + Sync {
     /// T18d: the knowledge index behind `cortex_search` / `cortex_read` (`None`: not available).
     fn knowledge(&self) -> Option<crate::search::KnowledgeIndex> {
         None
+    }
+    /// T20b: runs the declared check `name` (already validated against the area's manifest and
+    /// allowed by the mode) in the area folder or in the Session's worktree, holding the worktree's
+    /// lock while it runs. Default: not available.
+    fn run_check(
+        &self,
+        _bot: &BotConfig,
+        _project_id: &str,
+        _session_id: Option<&str>,
+        _name: &str,
+        _def: &crate::checks::CheckDef,
+    ) -> CortexResult<crate::checks::CheckReport> {
+        Err(CortexError::NotAvailable(
+            "Checks cannot run right now.".into(),
+        ))
     }
 }
 
@@ -368,6 +398,28 @@ fn need<'a>(args: &'a Value, names: &[&str]) -> Result<&'a str, ToolError> {
 }
 
 const P: [&str; 3] = ["projectID", "projectId", "project_id"];
+const SID: [&str; 3] = ["sessionID", "sessionId", "session_id"];
+
+/// T20b: the tool that runs a repo-declared check.
+pub const RUN_CHECK: &str = "cortex_run_check";
+/// T20b: in a `cortex_run_check` proposal, the check as declared when it was proposed (Cortex's own
+/// key, never from the bot: `check_args` refuses any other key).
+const DECLARED: &str = "declared";
+
+/// T20b: the only arguments `cortex_run_check` takes: anything else (a command, arguments, a shell,
+/// an environment) is refused, never ignored.
+fn check_args(args: &Value) -> Result<(), ToolError> {
+    let allowed = |k: &str| P.contains(&k) || SID.contains(&k) || k == "check";
+    match args.as_object() {
+        Some(o) => match o.keys().find(|k| !allowed(k)) {
+            Some(k) => Err(ToolError(format!(
+                "Refused: cortex_run_check takes only projectID, sessionID and check (not “{k}”): it runs a check the repo declares, never a command you pass."
+            ))),
+            None => Ok(()),
+        },
+        None => Err(ToolError("Refused: the arguments must be an object.".into())),
+    }
+}
 
 pub fn tool_list() -> Value {
     let s = |props: Value, req: &[&str]| json!({ "type": "object", "properties": props, "required": req });
@@ -384,7 +436,8 @@ pub fn tool_list() -> Value {
         { "name": "cortex_propose", "description": "Proposes an action on an enabled area to the user: creates an Attention item with Approve/Reject.", "inputSchema": s(json!({ "projectID": str_("area id"), "action": str_("what you propose"), "reason": str_("why") }), &["projectID", "action", "reason"]) },
         { "name": "cortex_handoff", "description": "Hands a task to another bot (by name or id).", "inputSchema": s(json!({ "toBot": str_("bot name or id"), "text": str_("the task"), "title": str_("short title"), "projectID": str_("area id (optional)") }), &["toBot", "text"]) },
         { "name": "cortex_task_reply", "description": "Closes a received task with its result.", "inputSchema": s(json!({ "taskID": str_("task id"), "result": str_("the result") }), &["taskID", "result"]) },
-        { "name": "cortex_remember", "description": "Adds one thing to your MEMORY.md (or proposes it, if the user approves).", "inputSchema": s(json!({ "text": str_("what to remember") }), &["text"]) }
+        { "name": "cortex_remember", "description": "Adds one thing to your MEMORY.md (or proposes it, if the user approves).", "inputSchema": s(json!({ "text": str_("what to remember") }), &["text"]) },
+        { "name": RUN_CHECK, "description": "Runs a check the area's repo declares in .cortex/checks.json (by name only: never a command), in the area folder or in a Session's worktree. Returns {check, status, steps, testsPassed, testsFailed, durationMs}. In “Ask” it is a proposal; in “Accept edits” and “Approve for me” it runs inside Sessions only.", "inputSchema": s(json!({ "projectID": str_("area id"), "sessionID": str_("Session id (optional: empty for the area folder)"), "check": str_("name of a check declared in .cortex/checks.json") }), &["projectID", "check"]) }
     ]);
     // T18d: knowledge search and read, scoped to the enabled areas.
     if let Some(a) = list.as_array_mut() {
@@ -715,6 +768,7 @@ impl McpServer {
             crate::search::tools::SEARCH | crate::search::tools::READ => {
                 self.knowledge_call(&bot, name, args)
             }
+            RUN_CHECK => self.run_check_call(&bot, args),
             "cortex_remember" => {
                 let text = need(args, &["text", "testo"])?;
                 Ok(
@@ -729,6 +783,104 @@ impl McpServer {
             }
             _ => Err(ToolError(format!("Unknown tool: {name}"))),
         }
+    }
+
+    /// T20b: `cortex_run_check`, logged in the MCP call log whatever the outcome (never the output):
+    /// a refusal and a failed check are `ok: false`, a proposal and a passing check `ok: true`.
+    fn run_check_call(&self, bot: &BotConfig, args: &Value) -> ToolResult {
+        let started = chrono::Utc::now();
+        let t0 = std::time::Instant::now();
+        let out = self.run_check_inner(bot, args);
+        let area = self
+            .project_known(arg(args, &P).unwrap_or(""))
+            .map(|p| p.id)
+            .unwrap_or_default();
+        self.host.mcp_calls(&[crate::mcp_registry::log::cortex_call(
+            RUN_CHECK,
+            &area,
+            "bot",
+            &bot.id,
+            started,
+            t0.elapsed().as_millis() as u64,
+            matches!(out, Ok((_, true))),
+        )]);
+        out.map(|(text, _)| text)
+    }
+
+    /// Arguments, area, Session, declared check, then the mode. `(text, ok)`.
+    fn run_check_inner(&self, bot: &BotConfig, args: &Value) -> Result<(String, bool), ToolError> {
+        check_args(args)?;
+        let pid = need(args, &P)?;
+        let check = need(args, &["check"])?;
+        let sid = arg(args, &SID);
+        let p = self.project_known(pid)?;
+        if !bot.is_enabled_on(&p.id) {
+            return Err(ToolError(format!(
+                "Refused: {}",
+                "The area is not enabled for this bot: no work outside the enabled areas."
+            )));
+        }
+        if let Some(s) = sid {
+            if self
+                .host
+                .session_project(s)
+                .is_none_or(|sp| !sp.eq_ignore_ascii_case(&p.id))
+            {
+                return Err(ToolError(
+                    "Refused: the Session is not from this area.".into(),
+                ));
+            }
+        }
+        let manifest = crate::checks::load_manifest(Path::new(&p.root_path))
+            .map_err(|e| ToolError(format!("Refused: {e}")))?;
+        let def = manifest.get(check).cloned().ok_or_else(|| {
+            ToolError(format!(
+                "Refused: the check “{check}” is not declared in {} of {}. Declared: {}.",
+                crate::checks::MANIFEST,
+                p.name,
+                if manifest.is_empty() {
+                    "none".to_string()
+                } else {
+                    manifest.keys().cloned().collect::<Vec<_>>().join(", ")
+                }
+            ))
+        })?;
+        // Only the validated arguments go into a proposal, plus what the check is now (written by
+        // Cortex, shown in the Attention): Approve runs it only if the manifest still says the same.
+        let mut clean = json!({ "projectID": p.id, "check": check, DECLARED: def });
+        if let Some(s) = sid {
+            clean["sessionID"] = json!(s.to_uppercase());
+        }
+        let what = format!(
+            "run the check “{check}” in {}{}",
+            p.name,
+            if sid.is_some() {
+                " (Session worktree)"
+            } else {
+                " (area folder)"
+            }
+        );
+        if let Some(r) = self.gate(
+            bot,
+            ActionKind::RunCheck {
+                in_session: sid.is_some(),
+            },
+            &p.id,
+            RUN_CHECK,
+            &clean,
+            &what,
+        )? {
+            return Ok((r, true));
+        }
+        let report = self
+            .host
+            .run_check(bot, &p.id, sid, check, &def)
+            .map_err(|e| ToolError(format!("Refused: {}", e.message())))?;
+        let ok = report.status == crate::checks::CheckStatus::Ok;
+        Ok((
+            serde_json::to_string_pretty(&report).unwrap_or_default(),
+            ok,
+        ))
     }
 
     /// Project and mode: `Ok(None)` = go ahead, `Ok(Some(text))` = it became a proposal, `Err` =
@@ -844,6 +996,12 @@ fn dedupe_key(tool: Option<&str>, args: &Value, action: &str) -> String {
             "{}\u{1f}{}",
             arg(args, &["prompt"]).unwrap_or(""),
             arg(args, &["agent"]).unwrap_or("claude").to_lowercase()
+        ),
+        // T20b: the same check in another Session is another proposal.
+        Some(RUN_CHECK) => format!(
+            "{}\u{1f}{}",
+            arg(args, &["check"]).unwrap_or(""),
+            arg(args, &SID).unwrap_or("").to_uppercase()
         ),
         _ => action.to_string(),
     }
@@ -975,6 +1133,10 @@ pub fn decide_proposal(
         out
     };
     let mut p = p;
+    if p.tool.as_deref() == Some(RUN_CHECK) {
+        approved_check(server, &bot, &dir, p.clone());
+        return Ok(p);
+    }
     {
         let args = p.arguments.clone();
         let outcome: Result<String, ToolError> = match p.tool.as_deref() {
@@ -1033,6 +1195,100 @@ pub fn decide_proposal(
     }
     save_proposals(&server.store, &dir, f)?;
     Ok(p)
+}
+
+/// T20b: an approved `cortex_run_check` runs off the approval's thread (a check may take up to an
+/// hour): the proposal stays «Running…», then gets the one-line result, and an informational
+/// Attention says how it went. The bot reads the outcome among its decided proposals.
+fn approved_check(server: &McpServer, bot: &BotConfig, dir: &Path, p: Proposal) {
+    let (store, hub, host) = (
+        Arc::clone(&server.store),
+        Arc::clone(&server.hub),
+        Arc::clone(&server.host),
+    );
+    let (bot, dir) = (bot.clone(), dir.to_path_buf());
+    std::thread::spawn(move || {
+        let args = &p.arguments;
+        let check = arg(args, &["check"]).unwrap_or("").to_string();
+        let sid = arg(args, &SID).map(str::to_string);
+        let root = host
+            .projects()
+            .into_iter()
+            .find(|x| x.id.eq_ignore_ascii_case(&p.project_id))
+            .map(|x| x.root_path);
+        let started = chrono::Utc::now();
+        let t0 = std::time::Instant::now();
+        let result: Result<crate::checks::CheckReport, String> = (|| {
+            let root = root.ok_or_else(|| "The area no longer exists.".to_string())?;
+            let manifest = crate::checks::load_manifest(Path::new(&root))?;
+            let def = manifest
+                .get(&check)
+                .ok_or_else(|| format!("The check “{check}” is no longer declared."))?;
+            let approved = args
+                .get(DECLARED)
+                .and_then(|d| serde_json::from_value::<crate::checks::CheckDef>(d.clone()).ok());
+            if approved.as_ref() != Some(def) {
+                return Err(format!(
+                    "The check “{check}” changed in {} after the proposal: it did not run. The bot \
+                     can propose it again.",
+                    crate::checks::MANIFEST
+                ));
+            }
+            if let Some(s) = sid.as_deref() {
+                if host
+                    .session_project(s)
+                    .is_none_or(|sp| !sp.eq_ignore_ascii_case(&p.project_id))
+                {
+                    return Err("The Session is not from this area.".into());
+                }
+            }
+            host.run_check(&bot, &p.project_id, sid.as_deref(), &check, def)
+                .map_err(|e| e.message().to_string())
+        })();
+        host.mcp_calls(&[crate::mcp_registry::log::cortex_call(
+            RUN_CHECK,
+            &p.project_id,
+            "bot",
+            &bot.id,
+            started,
+            t0.elapsed().as_millis() as u64,
+            result
+                .as_ref()
+                .is_ok_and(|r| r.status == crate::checks::CheckStatus::Ok),
+        )]);
+        let (status, outcome, title) = match &result {
+            Ok(r) => (
+                ProposalStatus::Approved,
+                r.one_line(),
+                format!("“{}” ran the check “{check}”", bot.name),
+            ),
+            Err(e) => (
+                ProposalStatus::Failed,
+                e.clone(),
+                format!("The check “{check}” of “{}” did not run", bot.name),
+            ),
+        };
+        {
+            let _one = store.files_lock();
+            let mut f = proposals(&dir);
+            if let Some(x) = f.items.iter_mut().find(|x| x.id == p.id) {
+                x.status = status;
+                x.outcome = Some(outcome.clone());
+            }
+            let _ = save_proposals(&store, &dir, f);
+        }
+        hub.attentions.raise(
+            Attention::new(
+                AttentionKind::Info,
+                AttentionSource::new(SourceType::Bot, &format!("{}:check", p.id)),
+                &title,
+                &outcome,
+            )
+            .project(&p.project_id)
+            .bot(&bot.id)
+            .quiet(bot.disturb != Disturb::All),
+        );
+    });
 }
 
 /* ---------- Turn socket and relay ---------- */

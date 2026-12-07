@@ -1133,6 +1133,8 @@ export type BotConfig = {
   disturb: Disturb
   dailyBudget: { runs: number }
   themeId?: string
+  /** T20b: receives «To triage» items as tasks (absent = off). */
+  triageInput?: boolean
 }
 export type BotActivity = 'idle' | 'running' | 'queued' | 'seeking'
 export type BotView = {
@@ -1225,7 +1227,8 @@ const isBotAgent = (v: unknown): v is BotAgent => isObj(v) && keys(v, ['provider
 const BOT_KEYS = ['version', 'id', 'name', 'role', 'symbol', 'color', 'group', 'agent', 'permissionMode', 'enabledProjects', 'triggers', 'allowedHandoffTo', 'createdAt', 'pinned', 'paused', 'archived', 'memoryMode', 'disturb', 'dailyBudget']
 export const isBotConfig = (v: unknown): v is BotConfig =>
   isObj(v) &&
-  only(v, BOT_KEYS, ['themeId']) &&
+  only(v, BOT_KEYS, ['themeId', 'triageInput']) &&
+  (v.triageInput === undefined || isBool(v.triageInput)) &&
   isNum(v.version) &&
   isStr(v.id) &&
   isStr(v.name) &&
@@ -2069,3 +2072,32 @@ export const isSearchHit = (v: unknown): v is SearchHit =>
   (v.term === undefined || isStr(v.term))
 export const isSearchResults = (v: unknown): v is SearchResults =>
   isObj(v) && keys(v, ['hits', 'truncated', 'status']) && Array.isArray(v.hits) && v.hits.every(isSearchHit) && isBool(v.truncated) && isIndexStatus(v.status)
+
+/* ---------- T20b: «To triage» ---------- */
+
+/** A note of an area tagged `triage`, as the Attention page lists it (`list_triage`). */
+export type TriageItem = {
+  key: string
+  projectId: string
+  areaName: string
+  path: string
+  title: string
+  date: string
+  handled: boolean
+  handledBy: string | null
+  handledAt: string | null
+  tasks: number
+}
+export const isTriageItem = (v: unknown): v is TriageItem =>
+  isObj(v) &&
+  keys(v, ['key', 'projectId', 'areaName', 'path', 'title', 'date', 'handled', 'handledBy', 'handledAt', 'tasks']) &&
+  isStr(v.key) &&
+  isStr(v.projectId) &&
+  isStr(v.areaName) &&
+  isStr(v.path) &&
+  isStr(v.title) &&
+  isStr(v.date) &&
+  isBool(v.handled) &&
+  (v.handledBy === null || isStr(v.handledBy)) &&
+  (v.handledAt === null || isStr(v.handledAt)) &&
+  isNum(v.tasks)

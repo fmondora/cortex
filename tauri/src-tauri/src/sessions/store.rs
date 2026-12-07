@@ -399,6 +399,70 @@ impl SessionStore {
         self.inner().running.contains_key(id)
     }
 
+    /// T20b: a repo-declared check is about to run in the Session's worktree. Like an agent (T14
+    /// R-4/R-5), it holds the worktree's lock for its whole run: refused while the agent works, a git
+    /// operation or a pipeline run is in progress, or a chat or terminal holds the folder; meanwhile
+    /// no agent starts there and Approve/Discard wait. Returns the worktree and the guard, plus the
+    /// agents' `PATH` for the check's process.
+    pub fn hold_for_check(
+        &self,
+        id: &str,
+        run_id: &str,
+        check: &str,
+    ) -> CortexResult<(String, LockGuard, Option<String>)> {
+        let s = {
+            let inner = self.inner();
+            let s = inner
+                .sessions
+                .iter()
+                .find(|s| s.id.eq_ignore_ascii_case(id))
+                .cloned()
+                .ok_or_else(|| CortexError::NotFound("Session not found.".into()))?;
+            if inner.running.contains_key(&s.id) {
+                return Err(CortexError::Conflict(
+                    "The Session's agent is working in the worktree: run the check when it has finished."
+                        .into(),
+                ));
+            }
+            if inner.busy.contains(&s.id) {
+                return Err(CortexError::Conflict("A git operation is running.".into()));
+            }
+            if inner.pipeline_locks.contains_key(&s.id) {
+                return Err(CortexError::Conflict(
+                    "A pipeline run is working in this worktree.".into(),
+                ));
+            }
+            s
+        };
+        if s.status == SessionStatus::Completed {
+            return Err(CortexError::Conflict(format!(
+                "The Session “{}” was merged: its worktree is gone.",
+                s.title
+            )));
+        }
+        if !Path::new(&s.worktree_path).is_dir() {
+            return Err(CortexError::NotFound(format!(
+                "The worktree of the Session “{}” no longer exists.",
+                s.title
+            )));
+        }
+        let guard = self
+            .lock
+            .acquire(&s.worktree_path, LockOwner::check(run_id, check))
+            .map_err(|owner| {
+                CortexError::Conflict(format!(
+                    "The worktree is in use by {}: the check did not run.",
+                    owner.description()
+                ))
+            })?;
+        Ok((s.worktree_path, guard, self.agents.search_path()))
+    }
+
+    /// T20b: the agents' `PATH`, for a check run in the area folder.
+    pub fn agents_path(&self) -> Option<String> {
+        self.agents.search_path()
+    }
+
     /* ---------- Avvio ---------- */
 
     /// Creates branch and worktree and launches the agent in the worktree at once. The agent must be

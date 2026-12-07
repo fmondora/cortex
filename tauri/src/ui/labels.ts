@@ -132,6 +132,11 @@ export const L = {
   earlierQuestions: 'Earlier questions',
   citation: 'Citation',
 
+  // T20b: «To triage» (notes tagged #triage) on the Attention page and in the bot's Settings
+  toTriage: 'To triage',
+  markHandled: 'Mark handled',
+  receivesTriage: 'Receives notes to triage',
+
   // T16a: tabs in the Notes pane
   openNotes: 'Open notes',
   newTab: 'New tab',
@@ -306,6 +311,9 @@ export const P = {
   // T18d
   askIntro: 'Ask about this area. The answer comes only from its notes and files, bot memories, chats and Sessions, with numbered citations: click one to open the item at the cited lines.',
   askTools: 'The agent can only search and read this area’s knowledge: no files, no commands, no web.',
+  // T20b
+  triageIntro: 'Notes of your areas tagged #triage. A bot that receives notes to triage gets each new one as a task, once.',
+  receivesTriageHint: 'Each note tagged #triage in its enabled areas and not handled yet becomes one task for this bot, once (the open ones too, when you turn this on); when it replies to the task, the note is marked handled. The note itself is never edited.',
   // T19b
   editorFontHint: 'Notes are written in a monospaced font; headings stand out by weight and size. Changes apply at once to every open note.',
 } as const
@@ -354,6 +362,9 @@ export const T = {
   // T16a
   closeUnsaved: (name: string) => `“${name}” has changes that could not be saved.`,
   closeConflict: (name: string) => `“${name}” changed on disk while you were editing it. Save writes yours over it.`,
+  // T20b
+  handledBy: (who: string) => (who === 'you' ? 'Handled by you' : `Handled by ${who}`),
+  triageCount: (n: number) => `${L.toTriage} · ${n}`,
   // T12
   byBot: (name: string) => `by bot ${name}`,
   fromChat: (title: string) => `from chat "${title}"`,
@@ -383,6 +394,8 @@ export const TEMPLATES: RegExp[] = [
   /^\d+ more: use ⌘P to find them$/,
   /^Memories of .+$/,
   /^Live agents: \d+ of \d+$/,
+  /^To triage · \d+$/,
+  /^Handled by .+$/,
 ]
 
 /** A chat title as shown: the default one on disk becomes «New chat». */

@@ -1,0 +1,26 @@
+[
+  {
+    "key": "3F2504E0-4F89-11D3-9A0C-0305E82C3301:inbox/idea.md:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "areaName": "cortex",
+    "path": "inbox/idea.md",
+    "title": "A new idea",
+    "date": "2026-12-07T09:12:00Z",
+    "handled": false,
+    "handledBy": null,
+    "handledAt": null,
+    "tasks": 1
+  },
+  {
+    "key": "3F2504E0-4F89-11D3-9A0C-0305E82C3301:inbox/bug.md:60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "areaName": "cortex",
+    "path": "inbox/bug.md",
+    "title": "A bug report",
+    "date": "2026-12-06T18:40:00Z",
+    "handled": true,
+    "handledBy": "Cortex PM",
+    "handledAt": "2026-12-07T08:00:00Z",
+    "tasks": 1
+  }
+]

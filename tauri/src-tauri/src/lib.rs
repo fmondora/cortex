@@ -16,6 +16,7 @@ pub mod bot_host;
 pub mod bots;
 pub mod chat;
 pub mod chat_terminal;
+pub mod checks;
 pub mod claude_session;
 pub mod data_dir;
 pub mod error;
@@ -48,6 +49,8 @@ pub mod starter_names;
 pub mod tasks;
 pub mod terminal;
 pub mod themes;
+pub mod triage;
+pub mod triage_commands;
 pub mod verify;
 pub mod watcher;
 pub mod window_geometry;
@@ -145,6 +148,8 @@ pub struct AppState {
     pub mcp_log: Arc<mcp_registry::log::McpLog>,
     /// T18c: the local search index (`knowledge-index.sqlite`).
     pub search: search::KnowledgeIndex,
+    /// T20b: the «To triage» items and the tasks they become.
+    pub triage: Arc<triage::TriageService>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -3594,6 +3599,28 @@ pub fn run() {
         Arc::clone(&bot_chats),
         Arc::clone(&hub),
     );
+    // T20b: «To triage» (notes tagged #triage) as tasks for the opted-in bots; a closed triage task
+    // marks its item handled.
+    let triage_service = triage::TriageService::new(
+        Arc::clone(&gate),
+        Arc::clone(&task_store),
+        Arc::clone(&bot_store),
+        triage::TriageService::project_areas(gate.path()),
+    );
+    {
+        let runner = Arc::downgrade(&bot_runner);
+        triage_service.set_dispatch(Arc::new(move |t| {
+            if let Some(r) = runner.upgrade() {
+                r.task_created(t);
+            }
+        }));
+        let tr = Arc::downgrade(&triage_service);
+        bot_runner.set_on_task_closed(Arc::new(move |t| {
+            if let Some(x) = tr.upgrade() {
+                x.on_task_closed(t);
+            }
+        }));
+    }
     // T18b: the MCP registry (secrets in the Keychain; a test backend only in debug builds with
     // CORTEX_SECRET_BACKEND), the call log, and the first-start migration (existing bots keep only
     // `cortex_*`).
@@ -3771,6 +3798,7 @@ pub fn run() {
         mcp: mcp_registry,
         mcp_log,
         search: knowledge_index.clone(),
+        triage: Arc::clone(&triage_service),
     };
 
     let app = tauri::Builder::default()
@@ -3950,7 +3978,10 @@ pub fn run() {
             smoke_restore_first,
             smoke_restore_report,
             smoke_worktrees,
-            smoke_bot_session_report
+            smoke_bot_session_report,
+            triage_commands::list_triage,
+            triage_commands::mark_triage_handled,
+            triage_commands::smoke_checks_triage
         ])
         .on_menu_event(|app, event| {
             let state = app.state::<AppState>();
@@ -4079,9 +4110,21 @@ pub fn run() {
                 }));
                 let h = handle.clone();
                 let index = knowledge_index.clone();
+                let tr = Arc::clone(&triage_service);
                 files_service.set_on_changed(Arc::new(move |e| {
                     index.touch_paths(&e.project_id, &e.paths, e.rescan);
+                    // T20b: a note changed in an area: its «To triage» items are looked at again.
+                    if e.rescan || e.paths.iter().any(|p| files::scanner::is_markdown(p)) {
+                        let (tr, pid) = (Arc::clone(&tr), e.project_id.clone());
+                        std::thread::spawn(move || {
+                            tr.refresh(Some(&pid));
+                        });
+                    }
                     let _ = h.emit("files-changed", e);
+                }));
+                let h = handle.clone();
+                triage_service.set_on_changed(Arc::new(move || {
+                    let _ = h.emit("triage-changed", ());
                 }));
                 // T18c: the index's progress (throttled by the index itself).
                 let h = handle.clone();
@@ -4161,6 +4204,15 @@ pub fn run() {
                 let gate = Arc::clone(&gate);
                 let files = Arc::clone(&files_service);
                 std::thread::spawn(move || search_commands::watch_areas(&gate, &files));
+            }
+            // T20b: the «To triage» items once at launch (then on note changes and on the Attention
+            // page); never in a smoke run (the T20b smoke drives it).
+            if !smoke {
+                let tr = Arc::clone(&triage_service);
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    tr.refresh(None);
+                });
             }
             // A single timer for all bot schedules (no polling).
             if !smoke || smoke_mode.as_deref() == Some("bot") {
@@ -4248,6 +4300,8 @@ pub fn run() {
             });
             state.pipelines.engine.stop_all();
             state.chats.stop_all(limit);
+            // T20b: running checks end with the app (their timeout thread would die with it).
+            checks::stop_all();
             let _ = b.join();
             let _ = t.join();
             let _ = s.join();

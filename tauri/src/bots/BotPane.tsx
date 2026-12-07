@@ -188,6 +188,23 @@ function ConfigForm({ v }: { v: BotView }) {
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={c.triggers.chat} onChange={(e) => p({ triggers: { ...c.triggers, chat: e.target.checked } })} /> Answers in chat
       </label>
+      <label className="block">
+        <span className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={L.receivesTriage}
+            checked={c.triageInput ?? false}
+            onChange={(e) => {
+              // Off = the key is absent from bot.json, as before T20b.
+              const { triageInput: _, ...rest } = c
+              setC(e.target.checked ? { ...rest, triageInput: true } : rest)
+            }}
+          />
+          {L.receivesTriage}
+        </span>
+        <span className="mt-0.5 block text-[12px] text-muted">{P.receivesTriageHint}</span>
+      </label>
       <div>
         <p className="mb-1.5">Schedules</p>
         <ScheduleEditor schedules={c.triggers.schedules} onChange={(schedules) => p({ triggers: { ...c.triggers, schedules } })} />

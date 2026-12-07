@@ -136,6 +136,7 @@ function useAppEvents() {
         },
         // T18c: the search index's progress.
         knowledgeIndexChanged: (s) => useSearch.getState().setStatus(s),
+        triageChanged: () => void useAttention.getState().loadTriage(),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -467,6 +468,24 @@ function useBotSessionSmoke() {
   }, [boot, api])
 }
 
+/**
+ * With CORTEX_SMOKE=checks-triage (T20b, debug only): Rust creates the bots and a Session, runs a bot
+ * turn whose fake Claude calls `cortex_run_check` (ok, undeclared, a passed command, timeout), then
+ * gives a `#triage` note to the opted-in bot; it prints the line and exits.
+ */
+function useChecksTriageSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'checks-triage' || !api || started.current) return
+    started.current = true
+    const project = boot.projects.projects.find((p) => !p.missing)
+    if (!project) return
+    void api.smokeChecksTriage(project.id).catch((e) => console.error('smoke checks-triage', e))
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=files (T4, debug only): the Files tab measurements (see `files/smoke.ts`). */
 function useFilesSmoke() {
   const boot = useApp((s) => s.boot)
@@ -670,6 +689,7 @@ export function Shell() {
   useFilesSmoke()
   useBotSmoke()
   useBotSessionSmoke()
+  useChecksTriageSmoke()
   useAgenticSmoke()
   usePipelineSmoke()
   useT9Smoke()

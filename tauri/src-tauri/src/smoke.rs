@@ -46,8 +46,9 @@ pub fn resting() -> bool {
 /// `mcp-registry` (T18b: an added MCP with a secret, tested, granted to one bot, two fake turns),
 /// `knowledge-search` (T18c: the local search index, its scope, the UI, a rebuild) and
 /// `knowledge-ask` (T18d: Ask with citations, a bot's `cortex_search` in and out of its scope) and
-/// `split` (T19a: two launches, the Knowledge pane split with typed tabs and its restore).
-pub const MODES: [&str; 24] = [
+/// `split` (T19a: two launches, the Knowledge pane split with typed tabs and its restore) and
+/// `checks-triage` (T20b: `cortex_run_check` from a bot turn, a `#triage` note as a task).
+pub const MODES: [&str; 25] = [
     "chat",
     "terminal",
     "session",
@@ -72,6 +73,7 @@ pub const MODES: [&str; 24] = [
     "knowledge-ask",
     "split",
     "editor",
+    "checks-triage",
 ];
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.

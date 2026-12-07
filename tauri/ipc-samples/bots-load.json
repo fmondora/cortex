@@ -78,7 +78,8 @@
         "disturb": "all",
         "dailyBudget": {
           "runs": 20
-        }
+        },
+        "triageInput": true
       },
       "slug": "tester",
       "path": "/tmp/cortex-dati/bots/tester",

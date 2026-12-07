@@ -34,6 +34,34 @@ pub struct AppHost {
     pub knowledge: Option<crate::search::KnowledgeIndex>,
 }
 
+/// T20b: runs a declared check in the area folder `root` or in the Session's worktree. In a worktree
+/// the check holds its lock like a Session agent (T14 R-4/R-5), released when the check ends.
+pub fn run_check_in(
+    sessions: &SessionStore,
+    root: &str,
+    session_id: Option<&str>,
+    name: &str,
+    def: &crate::checks::CheckDef,
+) -> CortexResult<crate::checks::CheckReport> {
+    let run_id = crate::chat::model::new_id();
+    let (dir, _guard, path_env) = match session_id {
+        Some(s) => {
+            let (dir, guard, path) = sessions.hold_for_check(s, &run_id, name)?;
+            (dir, Some(guard), path)
+        }
+        None => (root.to_string(), None, sessions.agents_path()),
+    };
+    crate::checks::run(
+        name,
+        def,
+        std::path::Path::new(&dir),
+        &crate::checks::RunOptions {
+            path_env,
+            ..Default::default()
+        },
+    )
+}
+
 fn pick(v: &Value, keys: &[&str]) -> Value {
     let mut out = serde_json::Map::new();
     for k in keys {
@@ -305,6 +333,18 @@ impl BotHost for AppHost {
             .unwrap_or(true)
     }
 
+    fn run_check(
+        &self,
+        _bot: &BotConfig,
+        project_id: &str,
+        session_id: Option<&str>,
+        name: &str,
+        def: &crate::checks::CheckDef,
+    ) -> CortexResult<crate::checks::CheckReport> {
+        let p = self.project(project_id)?;
+        run_check_in(&self.sessions, &p.root_path, session_id, name, def)
+    }
+
     fn merge_session(&self, session_id: &str) -> CortexResult<String> {
         Ok(self.sessions.approve(session_id)?.merge_commit)
     }
@@ -320,7 +360,7 @@ impl BotHost for AppHost {
     fn task_replied(&self, task: &Task) {
         if let Some(r) = self.runner.upgrade() {
             let t = task.clone();
-            std::thread::spawn(move || r.notify_sender(&t));
+            std::thread::spawn(move || r.task_replied(&t));
         }
     }
 }

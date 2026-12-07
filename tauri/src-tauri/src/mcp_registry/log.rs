@@ -53,7 +53,36 @@ pub struct McpCall {
 /// length and the result count: the stream's copy of those calls is left out (no double lines).
 pub fn logged_by_server(server: &str, tool: &str) -> bool {
     server == crate::bots::mcp::SERVER_NAME
-        && (tool == crate::search::tools::SEARCH || tool == crate::search::tools::READ)
+        && (tool == crate::search::tools::SEARCH
+            || tool == crate::search::tools::READ
+            || tool == crate::bots::mcp::RUN_CHECK)
+}
+
+/// T20b: the call-log line of a `cortex_*` call Cortex's server runs and logs itself
+/// (`cortex_run_check`): the area, the time, the outcome; never the arguments or the output.
+#[allow(clippy::too_many_arguments)]
+pub fn cortex_call(
+    tool: &str,
+    area: &str,
+    agent_kind: &str,
+    agent_id: &str,
+    started: DateTime<Utc>,
+    duration_ms: u64,
+    ok: bool,
+) -> McpCall {
+    McpCall {
+        time: iso_secs::format(&started),
+        agent_kind: agent_kind.into(),
+        agent_id: agent_id.to_uppercase(),
+        area: (!area.is_empty()).then(|| area.to_uppercase()),
+        server: crate::bots::mcp::SERVER_NAME.into(),
+        tool: tool.into(),
+        entry_id: None,
+        ok,
+        duration_ms,
+        query_length: None,
+        results: None,
+    }
 }
 
 /// T18d: the call-log line of a knowledge call, written by the server that ran it.

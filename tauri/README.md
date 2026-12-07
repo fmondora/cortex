@@ -8,7 +8,20 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T20a**: **a headless seed/import command** (`../docs/impl/T20-open-improvements.md` §0 and
+**Status: round T20b**: **`cortex_run_check` and the «To triage» input** (`../docs/impl/T20-open-improvements.md`
+§0 and §2, improvement I5; T16b is on hold). A bot runs a check **its area's repo declares** in
+`.cortex/checks.json` (by name only, never a command or an argument from the bot), in the area folder or in a
+Session's worktree, in its own process group with a timeout that kills the whole group; it gets back
+`{check, status, steps, testsPassed?, testsFailed?, durationMs}` (cargo test and vitest counts). «Ask»: a
+proposal; «Accept edits» / «Approve for me»: inside Sessions only; «Full access»: anywhere. A check in a
+worktree holds it like a Session agent. Docs go through Sessions (no new write tool; said in the bot prompt).
+Notes tagged `#triage` are listed on the Attention page («To triage», per area, Open and Mark handled) and,
+for a bot with «Receives notes to triage» on, each new one becomes **one task**, once; its reply marks the
+note handled «by <bot>». The note is never edited; the state lives in `<data>/triage-state.json`. Try it by
+hand in «Try T20b by hand»; how it works in «Checks and To triage (T20b)»; deviations in «Deviations from the
+T20b spec».
+
+Round T20a: **a headless seed/import command** (`../docs/impl/T20-open-improvements.md` §0 and
 §1, improvement I4; T16b is on hold). `cortex-tauri --seed <manifest.json> [--dry-run]` (alias `--import`)
 creates areas and bots from a JSON manifest through the same store code the UI uses, without a window or
 timers, prints one JSON report and exits (0 ok, 2 conflicts, 1 errors). Idempotent (a second run reports
@@ -1439,6 +1452,32 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T20b by hand
+
+Isolated data, a fake HOME, a repo in `/tmp` and the **fake** Claude (never the real one):
+
+```sh
+P=/tmp/cortex-tauri-t20b-try; rm -rf $P /tmp/.cortex-worktrees/t20b-try; mkdir -p $P/home $P/data $P/t20b-try/.cortex $P/t20b-try/inbox
+cd $P/t20b-try && git init -q -b main
+printf '{"checks":{"test":{"command":["/bin/sh","-c","echo test result: ok. 3 passed; 0 failed"],"timeout":60,"summary":"tests"}}}\n' > .cortex/checks.json
+printf '# Sort out the release notes\n\nSomething to look at. #triage\n' > inbox/idea.md
+git add -A && git -c user.name=T -c user.email=t@example.invalid commit -q -m start && cd -
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  FAKE_CLAUDE_SCENARIO=ok src-tauri/target/debug/cortex-tauri
+```
+
+1. Add the area `$P/t20b-try`. Attention shows «To triage · 1» with «Sort out the release notes» under the
+   area, with Open (the note in Knowledge) and Mark handled.
+2. New bot from «Tester», enable it on the area, and in its Settings turn on **«Receives notes to triage»**,
+   Save (`bot.json` gets `"triageInput" : true`; off removes the key). Open Attention again: the bot gets
+   one task «To triage: Sort out the release notes» (Tasks in its Settings); after the fake turn ends, the
+   note shows «Handled by <bot>». `$P/data/triage-state.json` has the item; `inbox/idea.md` is unchanged.
+   Opening Attention again creates no second task.
+3. `cortex_run_check` is a tool of the bot's turn: the fake Claude does not call it in the plain scenario;
+   `scripts/smoke-t20b.sh` drives it through the real relay (ok in a worktree, refused, timeout).
+
+At the end `rm -rf $P /tmp/.cortex-worktrees/t20b-try`.
+
 ### Try T20a by hand
 
 Isolated data and a fake HOME in `/tmp` (the seed starts no agent and touches no secret):
@@ -1850,6 +1889,73 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Checks and To triage (T20b)
+
+**`cortex_run_check { projectID, sessionID?, check }`** (`src-tauri/src/checks.rs`, the tool in
+`bots/mcp.rs`, the run in `bot_host::run_check_in`).
+
+- **What runs**: only a check the repo declares in `.cortex/checks.json`, read from the **area's main folder**
+  (a Session's agent cannot add a check by editing its worktree; a new check counts once merged):
+
+  ```json
+  { "checks": {
+      "test": { "command": ["cargo", "test"], "timeout": 900, "summary": "tests" },
+      "verify": { "command": ["./scripts/verify.sh"], "timeout": 3600 } } }
+  ```
+
+  `command` is an argv array (a string is refused: no shell is ever built), `timeout` 1–3600 s, `summary`
+  only `"tests"`; unknown keys and bad names are refused. A relative program with a `/` is taken from the
+  run folder. The tool accepts only `projectID`, `sessionID` and `check`: any other argument (`command`,
+  `args`, `shell`, `env`, …) is refused, never ignored; an undeclared check is refused with the declared
+  names.
+- **Where**: the area folder, or the given Session's worktree (the Session must belong to the area and not be
+  merged). In a worktree the check takes the worktree's lock (owner `check`, «the check “test”») for its
+  whole run: refused while the Session's agent works, a git operation or a pipeline run is in progress, or a
+  chat/terminal holds it; meanwhile no agent starts there and Approve/Discard are refused (T14 R-4/R-5).
+- **How**: own process group, no stdin, the agents' `PATH`; the environment is Cortex's without its own keys
+  (every `CORTEX_*`, the turn's MCP token, the markers of a Claude Code session Cortex was started from);
+  output captured (tail kept up to 256 KB, test counts parsed line by line as it streams). On timeout
+  SIGTERM to the group, SIGKILL after 2 s (signals go to the group only, never to a bare pid); whatever is
+  left in the group after the check exits is killed too. Quitting Cortex ends every running check.
+- **Result**: `{check, status: ok|failed|timeout, steps: [{name, exit, summary}], testsPassed?, testsFailed?,
+  durationMs}`. One step per check (named after it); `exit` is `null` on timeout or a signal; `summary` is
+  the last 12 non-empty lines (ANSI stripped, ≤ 1500 characters). Counts with `summary: "tests"`: every
+  cargo `test result:` line summed, plus vitest's `Tests` line (not `Test Files`).
+- **Permissions**: area enabled (else refused). «Ask»: proposal (Attention with Approve/Reject). «Accept edits»
+  and «Approve for me»: runs with a `sessionID`, otherwise a proposal. «Full access»: runs. A proposal keeps
+  only the validated arguments plus `declared`, the check as the manifest says it when proposed (written by
+  Cortex, shown in the Attention with the argv); Approve refuses if the manifest says something else by
+  then (a merge, a pull), otherwise it runs the check **off the approval's thread** (a check may take an
+  hour), then the proposal gets the one-line result («Check “test”: ok · 47 passed, 3 failed · 3.2 s») and an
+  informational Attention says it. The same check for two Sessions is two proposals. Every call is logged in
+  the MCP call log (tool, area, time, ok), never the output: a refusal or a failing check is `ok: false`, a
+  proposal `ok: true`, an approved run gets its own line.
+- **Docs through Sessions**: no new write tool; the bot prompt says to start a Session and propose the merge,
+  and how to use `cortex_run_check`.
+
+**«To triage»** (`src-tauri/src/triage.rs`, commands in `triage_commands.rs`).
+
+- An item is a note of an area tagged `triage` (front-matter `tags` or an inline `#triage`, as the scanner
+  reads them; case-insensitive). Cortex only reads notes.
+- `<data>/triage-state.json` (new, additive, version 1; unknown keys are kept on rewrite; a file that cannot
+  be parsed or has a later version is never rewritten, and nothing is recorded or given while it is so):
+  one entry per item, `key` = area id + note path +
+  sha256 of the first read, `projectID`, `path`, `hash`, `firstSeenAt`, optional `handledAt`, `handledBy` (a
+  bot's name or «you»), `tasks` (`botID`, `taskID`). An item is found again by area and path: editing the
+  note does not make it a new item.
+- When: once a few seconds after launch, when a note of an area changes (the area watchers), and whenever the
+  Attention page lists them (`list_triage`). Never in a smoke run except the T20b one.
+- **Bots**: `bot.json` optional key `triageInput: true` (written only when on; bots are Tauri-only, Swift has
+  no `bot.json`), the switch «Receives notes to triage» in the bot's Settings. Each new, not handled item of an
+  area enabled for the bot becomes one task (from you, title «To triage: <title>», a link `triage` → the key),
+  recorded in the state **before** the turn starts, so never twice (a task created just before a crash is
+  found by its link and recorded, not created again). Paused or archived bots, and everything
+  while «Pause bots» is on, get nothing and nothing is recorded (they get it later). A bot opting in later
+  gets the items still open. Only `cortex_task_reply` marks the item handled «by <bot>»; a turn that ends
+  without it closes the task as usual but leaves the item open (as do a failed or cancelled task).
+- **Attention › To triage**: per area, title, area · path, date, **Open** (the note in Knowledge) and **Mark
+  handled** (or «Handled by …»). Event `triage-changed`.
 
 ## Seed/import (T20a)
 
@@ -2457,6 +2563,18 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=checks-triage` (T20b, debug only; `scripts/smoke-t20b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t20b`,
+fake HOME, a git repo in `/tmp` declaring `test` (a fake test command printing a cargo and a vitest summary)
+and `slow` (spawns a grandchild, writes its pid, sleeps; timeout 2 s) and a note tagged `#triage`, the fake
+Claude for everything. Rust creates bots «Triager A» (opted in) and «Triager B» in «Accept edits» and a
+Session, then «Run now» on A: the fake Claude (scenario `bot_mcp`) calls `cortex_run_check` through the real
+relay four times (in the worktree: ok with counts; undeclared: refused; with a `command`: refused; slow:
+timeout). Then two triage refreshes: one task for A, none for B; A's turn ends, the item is handled. Prints
+`{"smoke":"ok","check":"ok","refused":true,"timeout":true,"triageTasks":{"A":1,"B":0},"noteUntouched":true}`;
+the script then checks from outside the counts (53 passed, 1 failed), that the check ran in the worktree, the
+refusal texts, the grandchild dead, the note's hash and mtime, `triage-state.json`, an empty `.run/` and the
+Trash. Exit 0, about 4–5 s.
+
 `scripts/smoke-t20a.sh` (T20a, no smoke mode: the seed is a CLI): `/tmp/cortex-tauri-t20a` with a fake HOME
 `/tmp/cortex-tauri-t20a-home`. Seeds one area and one bot (exit 0, the app started with `CORTEX_SMOKE=1` lists
 the area in bar 1, `--verifica-dati` decodes every file and counts 1 area and 1 bot), seeds again (all
@@ -3058,6 +3176,40 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T20b spec
+
+- **The toggle says «Receives notes to triage»**, not «Receives To triage items»: the glossary test requires
+  sentence case (no capital «To» mid-label). The section is «To triage».
+- **The manifest is read from the area's main folder**, not from the worktree the check runs in: otherwise a
+  Session's agent could declare a new command and have a bot run it without approval. A check added in a
+  Session counts once merged.
+- **One step per check**: the manifest format of the spec has one `command` per check, so `steps` has one
+  entry named after the check.
+- **A check is not a «Running» item** (no new `RunningKind`, which the UI and the Swift-free types would have
+  to learn); it shows as the worktree's lock owner («the check “test”») and in the MCP call log. So the bot's
+  Stop and the 30-minute turn timeout do not stop a check already running: it ends at its own timeout
+  (≤ 3600 s), holding the worktree meanwhile. Quitting Cortex does stop it.
+- **A check in a Session runs the Session's code**: the manifest comes from the main folder, but the
+  program and what it builds or tests are the worktree's (that is the point of checking a Session), so a
+  check runs code a Session's agent wrote, outside the agent's own permission prompts. The bot may run
+  checks in any Session of an enabled area, not only the ones it started (the spec does not restrict it);
+  meanwhile it holds that worktree.
+- **A check in the area folder takes no lock** (the spec asks for one in worktrees only): a «Full access» or
+  approved check there may run while an Edit chat or a terminal works in the same folder.
+- **A bot that opts in gets the open backlog** (every item not handled yet, one task each), not only the items
+  that appear afterwards; the hint says it.
+- **An approved check runs in the background** and records its result in the proposal and in an
+  informational Attention, instead of inside the Approve call (which would block the UI for up to an hour).
+- **Triage tasks come «from you»** (`from: user`): you tagged the note; «Running» then says the turn was
+  started by you. Tasks have no «from Cortex» party, and adding one would change the persisted task format.
+- **When items are looked at**: at launch (after 3 s), on note changes (area watchers) and on the Attention
+  page; no timer. A triage task that cannot start (daily budget used up) is cancelled and stays recorded:
+  the item is not given to that bot again (it stays in «To triage» for you).
+- **The smoke drives the run from Rust** (`smoke_checks_triage`, called by the frontend after the first
+  render), as the T12 one does for Approve; the fake Claude's MCP requests are written by Rust once the
+  Session id is known.
+- No new dependencies.
 
 ## Deviations from the T20a spec
 

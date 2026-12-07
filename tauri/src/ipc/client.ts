@@ -28,6 +28,7 @@ import {
   type ChatEvent,
   type ChatIndex,
   type KnowledgeDoc,
+  type TriageItem,
   type KnowledgeSnapshot,
   type SnapshotInput,
   type KnowledgeSources,
@@ -144,6 +145,8 @@ export type AppEvents = {
   closeTab?(): void
   /** T18c: the search index's progress (throttled by Rust). */
   knowledgeIndexChanged?(s: IndexStatus): void
+  /** T20b: «To triage» items or their state changed. */
+  triageChanged?(): void
 }
 
 export type IpcClient = {
@@ -299,6 +302,12 @@ export type IpcClient = {
   /** T12 smoke (debug): Cortex worktrees of the project's repo. */
   smokeWorktrees(projectId: string): Promise<number>
   smokeBotSessionReport(botId: string, projectId: string, proposal: boolean, worktreesBefore: number, approved: boolean): Promise<void>
+  /** T20b: the «To triage» items of every area (a fresh scan). */
+  listTriage(): Promise<TriageItem[]>
+  /** T20b: «Mark handled» (recorded in `triage-state.json`, never in the note). */
+  markTriageHandled(key: string): Promise<void>
+  /** T20b smoke (debug): `cortex_run_check` from a bot turn and a `#triage` note as a task. */
+  smokeChecksTriage(projectId: string): Promise<void>
 
   scanAgentic(projectId: string): Promise<AgenticMap>
   readAgent(projectId: string, path: string): Promise<AgentDetail>
@@ -569,6 +578,9 @@ export const tauriClient: IpcClient = {
   smokeBotReport: (botId, projectId) => call<void>('smoke_bot_report', { botId, projectId }),
   smokeWorktrees: (projectId) => call<number>('smoke_worktrees', { projectId }),
   smokeBotSessionReport: (botId, projectId, proposal, worktreesBefore, approved) => call<void>('smoke_bot_session_report', { botId, projectId, proposal, worktreesBefore, approved }),
+  listTriage: () => call<TriageItem[]>('list_triage'),
+  markTriageHandled: (key) => call<void>('mark_triage_handled', { key }),
+  smokeChecksTriage: (projectId) => call<void>('smoke_checks_triage', { projectId }),
 
   scanAgentic: (projectId) => call<AgenticMap>('scan_agentic', { projectId }),
   readAgent: (projectId, path) => call<AgentDetail>('read_agent', { projectId, path }),
@@ -657,6 +669,7 @@ export const tauriClient: IpcClient = {
       listen<PausedNotice>('agent-paused', (e) => h.agentPaused?.(e.payload)),
       listen('close-tab', () => h.closeTab?.()),
       listen<IndexStatus>('knowledge-index-changed', (e) => h.knowledgeIndexChanged?.(e.payload)),
+      listen('triage-changed', () => h.triageChanged?.()),
     ])
     return () => offs.forEach((off) => off())
   },

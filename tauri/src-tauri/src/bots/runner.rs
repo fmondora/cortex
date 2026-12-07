@@ -38,6 +38,8 @@ pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 pub type OnChanged = Arc<dyn Fn() + Send + Sync>;
 /// T7: a run finished (`Some`) or will never start (`None`: removed from the queue, start failed).
 pub type OnRunEnd = Arc<dyn Fn(&RunRequest, Option<&TurnOutcome>) + Send + Sync>;
+/// T20b: a task closed (done, failed or cancelled), whoever sent it.
+pub type OnTaskClosed = Arc<dyn Fn(&Task) + Send + Sync>;
 
 /// Claude's tools for the bot's turn: read-only plus the `cortex_*` ones.
 pub const BOT_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
@@ -222,6 +224,7 @@ pub struct BotRunner {
     data_dir: PathBuf,
     me: Mutex<Weak<BotRunner>>,
     on_run_end: Mutex<Option<OnRunEnd>>,
+    on_task_closed: Mutex<Option<OnTaskClosed>>,
 }
 
 fn up(s: &str) -> String {
@@ -247,6 +250,7 @@ impl BotRunner {
             data_dir,
             me: Mutex::new(Weak::new()),
             on_run_end: Mutex::new(None),
+            on_task_closed: Mutex::new(None),
         });
         *r.me.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&r);
         r
@@ -258,6 +262,14 @@ impl BotRunner {
 
     pub fn set_on_changed(&self, f: OnChanged) {
         *self.on_changed.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// T20b: called for every closed task (the «To triage» items listen).
+    pub fn set_on_task_closed(&self, f: OnTaskClosed) {
+        *self
+            .on_task_closed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
 
     pub fn set_on_run_end(&self, f: OnRunEnd) {
@@ -701,10 +713,17 @@ impl BotRunner {
              You work with the folder `{dir}` as your working folder. You can read the files of the enabled areas (Read, Glob, Grep) but not write them: to act you use only the `cortex_*` tools, which Cortex checks (area enabled? mode?). To edit files you start a Session (worktree), never the main folder. No sudo, no push, no secrets.\n\
              Permission mode: {mode}.{mode_help}\n\
              To remember something use `cortex_remember`; to hand a task to another bot `cortex_handoff`; to close a task you received `cortex_task_reply`.\n\
+             To write docs or code you start a Session (`cortex_start_session`) whose agent writes in the worktree, then propose the merge (`cortex_merge_session`): no tool writes to the main folder.\n\
+             To run the build or the tests use `cortex_run_check` with the name of a check the area's repo declares in `.cortex/checks.json` (never a command), preferably in a Session's worktree; it returns the steps, their exit codes and the test counts.{triage}\n\
              To find what your enabled areas know (notes and files, bot memories, chats, Sessions) use `cortex_search`, then `cortex_read` to read an item; cite what you used with the `cite` reference they return.\n\n\
              # SOUL.md\n\n{soul}\n\n# MEMORY.md\n\n{memory}\n{instr}\n# Cortex state (now)\n\n{state}",
             name = bot.name,
             dir = dir.display(),
+            triage = if bot.triage_input {
+                "\nTasks titled “To triage: …” come from notes tagged #triage in your enabled areas: read the note, act within your mode, then close the task with `cortex_task_reply` (Cortex marks the note handled; never edit the note)."
+            } else {
+                ""
+            },
             mode = bot.permission_mode.label(),
             mode_help = match bot.permission_mode {
                 PermissionMode::Ask => " You do not start anything by yourself: you propose (`cortex_propose`) and wait for the yes.",
@@ -1046,6 +1065,16 @@ impl BotRunner {
         }
         self.run_ended(req, Some(&out));
         self.finish_active(&bot.id, run_id);
+    }
+
+    /// T20b: the recipient closed the task with `cortex_task_reply`: the hook (a triage item becomes
+    /// handled), then the sender knows. Only a reply counts: a turn that just ends does not.
+    pub fn task_replied(&self, t: &Task) {
+        let closed = self.on_task_closed.lock().ok().and_then(|g| g.clone());
+        if let Some(f) = closed {
+            f(t);
+        }
+        self.notify_sender(t);
     }
 
     /// The task is finished: a turn of the sender with the outcome (if it is a bot).

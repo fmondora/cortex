@@ -15,7 +15,7 @@ import { useSearch } from '../state/search'
 import { useJump } from '../files/jump'
 import { initialMcp, useMcp } from '../state/mcp'
 import type { EnvInput, EnvRowView, McpCall, McpCallFilter, McpEntry, McpEntryInput, McpPolicy, McpScopeRow, McpScopeView } from '../ipc/types'
-import type { AppStateFile, AppStatePatch } from '../ipc/types'
+import type { AppStateFile, AppStatePatch, TriageItem } from '../ipc/types'
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
@@ -56,7 +56,7 @@ export function resetStore() {
     errors: {},
     busy: {},
   })
-  useAttention.setState({ ...initialAttention, api: null, attentions: [], running: [], warning: null, error: null })
+  useAttention.setState({ ...initialAttention, api: null, attentions: [], running: [], warning: null, error: null, triage: [] })
   useBots.setState({ ...initialBots, api: null, load: null, error: null, notice: null, caps: [], templates: [], queues: {}, newOpen: false })
   useAgentic.setState({ ...initialAgentic, api: null, maps: {}, loading: {}, errors: {}, page: {}, details: {}, detailErrors: {}, drafts: {}, base: {}, conflicts: {}, saving: {}, notices: {}, markets: {}, marketErrors: {}, busyPlugin: {}, probes: {} })
   usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
@@ -370,6 +370,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const fs = new Map(Object.entries(filesInit))
   const folders = new Set<string>()
   const attentions = attentionsInit.map((a) => structuredClone(a))
+  /** T20b: the «To triage» items `listTriage` returns (tests push into it). */
+  const triage: TriageItem[] = []
   const running = runningInit.map((r) => structuredClone(r))
   const customThemes: ThemeMeta[] = boot.themes.filter((t) => t.custom)
   let full: FullSettings = {
@@ -845,6 +847,13 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeBotReport: vi.fn(async () => undefined),
     smokeWorktrees: vi.fn(async () => 0),
     smokeBotSessionReport: vi.fn(async () => undefined),
+    listTriage: vi.fn(async () => triage.map((t) => structuredClone(t))),
+    markTriageHandled: vi.fn(async (key: string) => {
+      const t = triage.find((x) => x.key === key)
+      if (!t) throw { kind: 'notFound', message: 'Triage item not found.' }
+      Object.assign(t, { handled: true, handledBy: 'you', handledAt: '2026-12-07T10:00:00Z' })
+    }),
+    smokeChecksTriage: vi.fn(async () => undefined),
     scanAgentic: vi.fn(async (projectId: string): Promise<AgenticMap> => structuredClone(agentic.maps.get(projectId) ?? emptyMap(projectId))),
     readAgent: vi.fn(async (projectId: string, path: string): Promise<AgentDetail> => {
       const key = `${projectId}|${path}`
@@ -1067,7 +1076,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

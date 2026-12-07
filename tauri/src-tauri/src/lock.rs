@@ -46,6 +46,15 @@ impl LockOwner {
         }
     }
 
+    /// T20b: a repo-declared check running in a Session's worktree (`check <runId>`).
+    pub fn check(id: &str, title: &str) -> Self {
+        LockOwner {
+            kind: "check".into(),
+            id: id.into(),
+            title: title.into(),
+        }
+    }
+
     /// `chat <id>`.
     pub fn label(&self) -> String {
         format!("{} {}", self.kind, self.id)
@@ -57,6 +66,7 @@ impl LockOwner {
             "chat" => format!("the chat “{}”", self.title),
             "terminale" => format!("the terminal “{}”", self.title),
             "sessione" => format!("the session “{}”", self.title),
+            "check" => format!("the check “{}”", self.title),
             other => format!("{other} “{}”", self.title),
         }
     }
@@ -67,6 +77,7 @@ impl LockOwner {
             "chat" => format!("by the chat “{}”", self.title),
             "terminale" => format!("by the terminal “{}”", self.title),
             "sessione" => format!("by the session “{}”", self.title),
+            "check" => format!("by the check “{}”", self.title),
             other => format!("by {other} “{}”", self.title),
         }
     }

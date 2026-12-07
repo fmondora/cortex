@@ -8,10 +8,17 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T18c**: **unified local search** (SQLite FTS5 index over notes and files, bot memories,
+**Status: round T18d**: **Ask with citations, `cortex_search` and `cortex_read`** (Knowledge › Ask, a
+chat whose agent has only Cortex's two knowledge tools on the area and answers with numbered citations that
+open the item at the cited lines; bots get both tools and keep `Read Glob Grep`; `../docs/impl/T18-knowledge.md`
+§0, §1, §5; T16b is on hold). Also: «Files» never names a section (a guard next to the «no visible Project»
+check). Try it by hand in «Try T18d by hand»; how it works in «Ask and the knowledge tools (T18d)»;
+deviations in «Deviations from the T18d spec».
+
+Round T18c: **unified local search** (SQLite FTS5 index over notes and files, bot memories,
 chats and Sessions of each area; ⇧⌘F and a search field in Knowledge; `../docs/impl/T18-knowledge.md` §0,
-§1, §4 and I13; T18d Ask is the next round, T16b is on hold). Try it by hand in «Try T18c by hand»; how it
-works in «Unified local search (T18c)»; deviations in «Deviations from the T18c spec».
+§1, §4 and I13). Try it by hand in «Try T18c by hand»; how it works in «Unified local search (T18c)»;
+deviations in «Deviations from the T18c spec».
 
 Round T18b: **MCP registry, secrets in the Keychain, agent MCP scope, call log**
 (`../docs/impl/T18-knowledge.md` §0, §1, §3 and I13). Try it by hand in «Try T18b by hand»; how it works
@@ -1400,6 +1407,31 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T18d by hand
+
+Isolated data, a fake HOME, two area folders in `/tmp`, the **fake** Claude (never the real one):
+
+```sh
+P=/tmp/cortex-tauri-t18d-try; rm -rf $P; mkdir -p $P/home $P/data $P/alpha/notes $P/beta
+printf '# Roadmap\n\nfirst line\nThe quasar parser comes next.\nThen the lexer.\n' > $P/alpha/roadmap.md
+printf '# Parser\n\nThe quasar parser reads tokens one by one.\n' > $P/alpha/notes/parser.md
+printf '# Other\n\nA quasar in beta.\n' > $P/beta/other.md
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  FAKE_CLAUDE_SCENARIO=ask src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P/alpha` and `$P/beta` as areas. In alpha's Knowledge pane click **Ask** (next to «Search
+knowledge…»): a tab «Ask» opens with what the agent can do. Ask anything (the fake Claude searches
+`quasar`, reads the first two items and answers): the answer carries **[1]** and **[2]**; click one and the
+item opens in a new tab (the Ask tab stays) at the cited lines: a note in the editor with the lines
+selected, a bot memory, chat or Session read-only with a «Cited lines» box. «Earlier questions» reopens a
+previous Ask chat; «New question» starts another. Ask chats are not in the Chat list. The call log
+`$P/data/mcp-log.jsonl` has a line per `cortex_search` (query length and result count only) and
+`cortex_read`. For a bot: create one enabled on alpha only and run it (relaunch with
+`FAKE_CLAUDE_SCENARIO=bot_mcp`) with a `FAKE_CLAUDE_MCP` file of
+`tools/call` lines (see `scripts/smoke-t18d.sh`): a `cortex_search` on beta answers «Refused: the area
+“beta” is outside your scope…». At the end `rm -rf $P`.
+
 ### Try T18c by hand
 
 Isolated data, a fake HOME, two area folders in `/tmp`, never the real data:
@@ -1698,6 +1730,53 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Ask and the knowledge tools (T18d)
+
+- **`cortex_search` and `cortex_read`** (`src-tauri/src/search/tools.rs`), on Cortex's own MCP server, backed
+  by the T18c index (search) and the native readers (read: the scanner's rules for notes and files, so no
+  hidden files, no `..`, no symlink out of the area, no dependency folders; `knowledge::read` for bot
+  memories, chats and Sessions). **Scope**: the caller's enabled areas (a bot: its `enabledProjects`; an Ask
+  chat: its area). An area outside the scope is refused with «Refused: the area “X” is outside your scope.
+  cortex_search and cortex_read see only the areas enabled for you.»; an item not found in the scope
+  answers «Not found in the knowledge of your areas»; `group: "mcp"` and `mcp:` refs answer that MCP servers
+  are live sources. `cortex_search`: `query` (≤ 500 characters), optional `group` (`notes | memories |
+  history`), `limit` (default 10, at most 50), optional `projectID` (one of the caller's areas); each hit
+  has a snippet, its line and a `cite`. `cortex_read`: `ref` (a `cite` or an item ref) or `group` with
+  `id`/`path`, optional `fromLine`/`toLine`; numbered lines, at most 400 lines or 48 KB per call
+  (`truncated`, `nextFromLine`), and the `cite` of the lines returned.
+- **Citations**: `cortex:<AREA-ID>/<item ref, percent-encoded>#L<from>-<to>`, for example
+  `cortex:5EA4C000-…/file:notes/plan.md#L3-8` or `…/memory:<BOT>:MEMORY.md#L3-3`. In a message,
+  `[1](cortex:…)` renders as a numbered button (`src/chat/Markdown.tsx`, numbered by first appearance);
+  other links stay text. A click (`src/files/cite.ts`) selects the area, opens the item in the Knowledge
+  pane in a **new tab** and jumps to the lines (`src/files/jump.ts`): notes and files with the lines
+  selected in the editor, read-only items with a «Cited lines a–b» box (the raw lines) and the first line
+  selected in the rendered text.
+- **Ask** (`src-tauri/src/ask.rs`, `src/files/AskView.tsx`): an area chat with the new optional key
+  `"kind": "ask"` (in the chat file and in `index.json`; additive: older files have no key, an unknown
+  value reads as a normal chat). It always runs in Read mode in the main folder (mode, workspace and
+  permission grants are refused) and its turn is prepared by the Ask planner instead of the chat runner's
+  modes: `--tools ""` (no built-in tool), `--allowedTools "mcp__cortex__cortex_search
+  mcp__cortex__cortex_read"`, `--disallowedTools` with Bash, Edit, Write, Read, Glob, Grep, WebFetch,
+  WebSearch, Task and the rest, `--mcp-config` with a per-turn socket serving only the two tools and
+  `--strict-mcp-config`, no `--add-dir`; the system prompt asks to answer only from the knowledge and to
+  cite with the `cite` values. In the UI: Knowledge › **Ask** opens a tab (dropped on restore, like the other
+  item tabs); Ask chats are kept out of the Chat list and reopened from «Earlier questions».
+- **Bots** list both tools (`tools/list`) and have a line about them in their system prompt; their
+  `--allowedTools` is unchanged (`Read Glob Grep mcp__cortex`, R-1).
+- **Call log** (T18b `mcp-log.jsonl`): both tools are logged by the server that ran them, with the area,
+  `queryLength` (search only) and `results`, never the query or the text; the stream's copy of the same
+  calls is left out, so there is one line per call. An Ask call is logged with agent kind `chat`.
+- **Tests**: `src-tauri/tests/t18d_ask.rs` (scope matrix for search and read, refusals, cites and lines,
+  the log, an Ask turn with the fake Claude scenario `ask` whose citations open the cited lines, an Ask
+  without a planner, a bot turn's arguments and tool list), `src-tauri/src/search/tools.rs` unit tests,
+  `src/test/t18d.test.tsx` (citations, opening at the lines, Ask chats hidden from the Chat list, the
+  «Files» guard), `src/test/ipc.test.ts`.
+- **«Files» is not a section name** (owner request, 7 Dec): the section is «Knowledge», the tree is «Notes
+  and files of X» (`T.filesOf`). `filesSections` in `src/ui/areaWords.ts` reports a tab, a tablist item, a
+  rail item, a heading or the page title named exactly «Files» or starting with «Files »; it runs after
+  every vitest test (`src/test/setup.ts`) and in the screen walk of `scripts/smoke-t17.sh` (which also plants
+  one and must catch it); `src/test/t18d.test.tsx` has the bite test.
 
 ## Unified local search (T18c)
 
@@ -2101,6 +2180,18 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=knowledge-ask` (T18d, debug only; `scripts/smoke-t18d.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t18d`,
+fake HOME, two areas in `/tmp` («ask» and «other») with the same word in their notes, a bot enabled on
+«ask» only. Through the UI: Knowledge › Ask, a question; the fake Claude (scenario `ask`) calls
+`cortex_search` then `cortex_read` twice through the app's relay and answers with two citations; a click on
+the first opens the item at the cited lines in a new tab. Then «Run now» on the bot (scenario `bot_mcp`)
+calls `cortex_search` on «ask» and on «other». Rust rechecks from the call log:
+`{"smoke":"ok","citations":2,"opened":true,"botScoped":true,"refused":1}`, exit 0 under 60 s. The script
+then checks the two turns' arguments (Ask: `--tools ""`, only the two tools allowed, the file tools denied,
+`--strict-mcp-config`, no `--add-dir`; bot: `Read Glob Grep mcp__cortex`), the bot's `tools/list`, that
+the search on «other» was refused and no text of «other» reached an agent, that no fixture file changed,
+and that no process is left.
 
 `CORTEX_SMOKE=knowledge-search` (T18c, debug only; `scripts/smoke-t18c.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t18c`,
 fake HOME, two areas in `/tmp` («search» and «other») with the same word in a note, a file (search only),
@@ -2656,6 +2747,28 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T18d spec
+
+- **`cortex_search` takes an optional `projectID`** (one of the caller's areas, by id or name) besides
+  `query`, `group` and `limit`: a bot can search one area; an area outside the scope is how the refusal is
+  reached (the smoke's «not-enabled area»). Without it the search covers all the caller's areas.
+- **Citations open in a new tab**, so the Ask tab stays; the Ask tab itself, like the other item tabs, is
+  not restored at the next launch (the Ask chats are, from «Earlier questions»).
+- **Read-only items show the cited lines in a box** above the rendered text (a rendered transcript has no
+  line numbers) and select the first cited line in the rendered text.
+- **Line numbers**: a `cite` from `cortex_read` refers to the text `cortex_read` returned (the same text
+  the read-only view loads); a `cite` straight from a `cortex_search` hit refers to the indexed text, which
+  for a Session lacks the worktree's file list (see the T18c deviations), so the model is asked to cite
+  what it read.
+- **A refused call is logged without its area** (the area is only recorded once it is in scope), with
+  `ok: false`.
+- **Ask chats are chats**: they are indexed and listed in the area's Session & chat history like the
+  others (so a later Ask can find an earlier answer), and «Open the chat» on one of them opens the Chat
+  pane without selecting it (Ask chats are not in the Chat list).
+- **Ask in a bot's place**: none (Ask is per area). An Ask chat cannot be created in a Session worktree or
+  in a bot window.
+- **The T13a / T17 screen walk has one more screen** («knowledge · ask»): 19 screens instead of 18.
 
 ## Deviations from the T18c spec
 

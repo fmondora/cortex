@@ -4,7 +4,7 @@
 # ClaudeFailureSamples, FakeClaude of ConversationStoreTests).
 #   FAKE_CLAUDE_SCENARIO  ok | tools | denial | session_missing | silence | crash | malformed |
 #                         login_expired | network | slow | ignore_term | pipeline | bot_mcp |
-#                         mcp_ext (T18b, see below)   (default: ok)
+#                         mcp_ext (T18b) | ask (T18d), see below   (default: ok)
 #                         A prompt containing «[scenario:<name>]» picks the scenario for that turn.
 #   FAKE_CLAUDE_LOG       file to append argv to (one per line, inner newlines as \\036), cwd and «--fine--».
 #   FAKE_CLAUDE_DELTA_BYTES  size of a delta in `slow` (default 512: 40 deltas of 50 ms = 20 KB).
@@ -156,6 +156,38 @@ case "$scenario" in
       tool "toolu_m$i" "$t" '{"query":"ARGUMENT-NOT-LOGGED"}' "RESULT-NOT-LOGGED"
     done
     delta "Fatto"; full "Fatto con $i strumenti MCP."; result "Fatto con $i strumenti MCP." ;;
+  ask)
+    # T18d: an Ask turn. Talks to the `cortex` server of --mcp-config as Claude Code would (stdio relay
+    # with the configuration's command/args/env): cortex_search with FAKE_CLAUDE_ASK_QUERY (default
+    # «quasar»), then cortex_read on the `cite` of the first hits of two different items, and answers
+    # with the `cite` each read returned, as Markdown links [1] and [2]. Each call is also streamed as
+    # an mcp__cortex__* tool use; the server's answers go to FAKE_CLAUDE_MCP_OUT.
+    init
+    cfg=""; prev=""
+    for a in "$@"; do [ "$prev" = "--mcp-config" ] && cfg="$a"; prev="$a"; done
+    cmd=$(sed -n 's/.*"command":"\([^"]*\)".*/\1/p' "$cfg")
+    sock=$(sed -n 's/.*"args":\["--cortex-mcp","\([^"]*\)"\].*/\1/p' "$cfg")
+    tok=$(sed -n 's/.*"CORTEX_MCP_TOKEN":"\([^"]*\)".*/\1/p' "$cfg")
+    q="${FAKE_CLAUDE_ASK_QUERY:-quasar}"
+    rpc() {
+      { printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"finto","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}'; printf '%s\n' "$1"; } | CORTEX_MCP_TOKEN="$tok" "$cmd" --cortex-mcp "$sock"
+    }
+    found=$(rpc "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"cortex_search\",\"arguments\":{\"query\":\"$q\",\"limit\":10}}}")
+    [ -n "$FAKE_CLAUDE_MCP_OUT" ] && printf '%s\n' "$found" >> "$FAKE_CLAUDE_MCP_OUT"
+    hits=$(printf '%s' "$found" | grep -o 'cortex:[0-9A-F-]*/[^"\\ ]*#L[0-9]*-[0-9]*' | awk -F'#' '!seen[$1]++' | head -n 2)
+    n=$(printf '%s\n' "$hits" | grep -c 'cortex:')
+    tool "toolu_s1" "mcp__cortex__cortex_search" "{\"query\":\"$q\"}" "$n items"
+    i=0; answer=""
+    for h in $hits; do
+      i=$((i + 1))
+      got=$(rpc "{\"jsonrpc\":\"2.0\",\"id\":$((i + 1)),\"method\":\"tools/call\",\"params\":{\"name\":\"cortex_read\",\"arguments\":{\"ref\":\"$h\"}}}")
+      [ -n "$FAKE_CLAUDE_MCP_OUT" ] && printf '%s\n' "$got" >> "$FAKE_CLAUDE_MCP_OUT"
+      c=$(printf '%s' "$got" | grep -o 'cortex:[0-9A-F-]*/[^"\\ ]*#L[0-9]*-[0-9]*' | head -n 1)
+      tool "toolu_r$i" "mcp__cortex__cortex_read" "{\"ref\":\"$h\"}" "read"
+      answer="$answer Point $i [$i]($c)."
+    done
+    if [ $i -eq 0 ]; then answer="The knowledge of this area does not say anything about $q."; else answer="From this area's knowledge:$answer"; fi
+    delta "From this area"; full "$answer"; result "$answer" ;;
   bot_mcp)
     # A bot's turn: talks to the `cortex_*` server from --mcp-config, as Claude Code would
     # (stdio relay started with the configuration's command/args/env). Extra requests from

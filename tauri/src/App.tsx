@@ -13,6 +13,7 @@ import { QuickOpen } from './files/QuickOpen'
 import { KnowledgeSearch } from './files/KnowledgeSearch'
 import { useSearch } from './state/search'
 import { runSearchSmoke } from './files/smokeSearch'
+import { runAskSmoke } from './files/smokeAsk'
 import { runFilesSmoke } from './files/smoke'
 import type { Focus } from './ipc/types'
 import { MainPane } from './shell/MainPane'
@@ -600,6 +601,18 @@ function useSearchSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=knowledge-ask (T18d, debug only): Ask with citations and a scoped bot turn (see `files/smokeAsk.ts`). */
+function useAskSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'knowledge-ask' || !api || started.current) return
+    started.current = true
+    void runAskSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=review (T14, debug only): forged workspaces and a held worktree (see `shell/smokeReview.ts`). */
 function useReviewSmoke() {
   const boot = useApp((s) => s.boot)
@@ -618,6 +631,7 @@ export function Shell() {
   useKnowledgeSmoke()
   useMcpSmoke()
   useSearchSmoke()
+  useAskSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

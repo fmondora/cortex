@@ -19,6 +19,26 @@
       },
       "knownMCPServers": [],
       "liveTerminalId": "10000000-0000-0000-0000-000000000002"
+    },
+    {
+      "id": "A5C0FE1A-D22C-4668-A3B0-01B1EA5E4EA5",
+      "title": "What do we know about the parser?",
+      "workspace": {},
+      "mode": "readOnly",
+      "createdAt": "2026-12-05T15:08:05.778Z",
+      "updatedAt": "2026-12-05T15:08:05.859Z",
+      "archived": false,
+      "lastTurn": "complete",
+      "preview": "Claude: From this area's knowledge: [1](cortex:…)",
+      "permissions": {
+        "bash": "off",
+        "bashRules": [],
+        "projectServers": false,
+        "mcp": "none",
+        "mcpRules": []
+      },
+      "knownMCPServers": [],
+      "kind": "ask"
     }
   ],
   "warnings": []

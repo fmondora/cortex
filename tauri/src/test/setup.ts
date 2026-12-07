@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach, expect } from 'vitest'
-import { projectStrings } from '../ui/areaWords'
+import { filesSections, projectStrings } from '../ui/areaWords'
 import { italianStrings } from '../ui/italian'
 import { areaFixtureData, fixtureData } from './fixtureData'
 
@@ -10,12 +10,15 @@ import { areaFixtureData, fixtureData } from './fixtureData'
 // test, before the cleanup.
 // T17: and no «Project» on screen either (the user-facing name is «Area»), with the stricter
 // allowlist `areaFixtureData` (test data that itself says «project» does not count).
+// T18d: and no section named «Files» (tab, rail item, heading, page title): it is «Knowledge».
 afterEach(() => {
   const found = italianStrings(document.body, fixtureData())
   const project = projectStrings(document.body, areaFixtureData())
+  const files = filesSections(document.body)
   cleanup()
   expect(found, 'Italian text on screen').toEqual([])
   expect(project, '«Project» on screen (the name is «Area»)').toEqual([])
+  expect(files, '«Files» as a section name (it is «Knowledge»)').toEqual([])
 })
 
 // `waitFor`/`findBy` wait only as long as needed: the default limit (1 s) was not enough under load

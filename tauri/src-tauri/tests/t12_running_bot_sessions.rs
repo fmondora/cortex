@@ -248,6 +248,7 @@ fn env() -> T {
         sessions: Arc::clone(&sessions),
         runner: Arc::downgrade(&runner),
         mcp: None,
+        knowledge: None,
     });
     service.set_host(host.clone() as Arc<dyn BotHost>);
     // The app's namer, as `lib.rs` installs it (no pipeline engine here).

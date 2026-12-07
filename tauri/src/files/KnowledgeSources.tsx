@@ -6,7 +6,7 @@
 // field on top opens the knowledge search (⇧⌘F).
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Bot, ChevronRight, FolderTree, GitBranch, History, MessageSquare, NotebookText, Plug, Plus, ScrollText } from 'lucide-react'
+import { Bot, ChevronRight, FolderTree, GitBranch, History, MessageSquare, NotebookText, Plug, Plus, ScrollText, Sparkles } from 'lucide-react'
 import type { McpEntry, Project, TreeNode } from '../ipc/types'
 import { AddMcpSheet } from '../mcp/AddMcpSheet'
 import { mcpItem, useMcpState } from '../mcp/entry'
@@ -280,6 +280,9 @@ function HistoryGroup({ place }: { place: string }) {
 
 /** The four groups of an area (`bot`: a bot's own place, its folder and memories). `actions`: Quick open
  *  and New note on top of the notes (in sidebar 2; the pane has them in its new-tab view). */
+/** T18d: the Ask tab of an area (one per area). */
+export const askItem = (place: string): TabItem => ({ kind: 'ask', ref: `ask:${place}`, title: L.ask })
+
 export function KnowledgeSources({ project, bot = false, actions = false }: { project: Project; bot?: boolean; actions?: boolean }) {
   const place = project.id
   const api = useApp((s) => s.api)
@@ -300,7 +303,22 @@ export function KnowledgeSources({ project, bot = false, actions = false }: { pr
   const groups = bot ? BOT_GROUPS : AREA_GROUPS
   return (
     <nav aria-label={L.knowledgeSources} data-testid="knowledge-sources" className="min-w-0">
-      <SearchField place={place} />
+      <div className="flex items-start gap-1.5">
+        <div className="min-w-0 flex-1">
+          <SearchField place={place} />
+        </div>
+        {!bot && (
+          <button
+            type="button"
+            data-testid="ask-open"
+            title={L.askTheArea}
+            onClick={(e) => openItemInPane(place, askItem(place), e.metaKey)}
+            className="flex shrink-0 items-center gap-1 rounded-xl border border-line bg-panel px-2.5 py-1.5 text-[13px] hover:bg-hover"
+          >
+            <Sparkles className="size-3.5 text-accent" aria-hidden /> {L.ask}
+          </button>
+        )}
+      </div>
       {error && (
         <p role="alert" className="mb-2 flex items-center gap-1.5 px-2 text-[12.5px] text-muted">
           <History className="size-3.5" aria-hidden /> {error}

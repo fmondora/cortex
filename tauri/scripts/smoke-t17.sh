@@ -4,8 +4,9 @@
 # /tmp/cortex-tauri-t17-sample and one whose folder is gone. The data dir is written as before T17:
 # a bot with `enabledProjects`, `project-settings.json` and a `tauri-state.json` on a project.
 # 1. CORTEX_SMOKE=areas walks the T13a screens looking for «Project» (`src/ui/areaWords.ts`).
-#    Expected line: {"smoke":"ok","projectStrings":0,"screens":18}
+#    Expected line: {"smoke":"ok","projectStrings":0,"screens":19}
 # 2. CORTEX_SMOKE=areas-plant does the same with a «Project bar» planted: it must fail (bite test).
+#    T18d: the plant also has a tab named «Files» (the section is «Knowledge»): it must be caught too.
 # 3. The pre-T17 files load without migration: bot.json and project-settings.json are byte for byte
 #    the same, tauri-state.json still has its `projects` and a `project` location.
 # Never the real `claude`: CORTEX_CLAUDE_BIN points to the fake one, and nothing here sends a turn.
@@ -105,10 +106,10 @@ grep -q "\"$PID\"" $D/tauri-state.json && grep -q '"projects"' $D/tauri-state.js
 
 # Bite test: a planted «Project bar» must make the same walk fail.
 run areas-plant
-if [[ $code != 0 && $line == '{"smoke":"error","projectStrings":'* && $line == *'Project bar'* && $line != *'"projectStrings":0,'* ]]; then
-  echo "t17: planted «Project» caught (exit $code, ${line[1,60]}…)"
+if [[ $code != 0 && $line == '{"smoke":"error","projectStrings":'* && $line == *'Project bar'* && $line == *'section «Files»'* && $line != *'"projectStrings":0,'* ]]; then
+  echo "t17: planted «Project» and «Files» caught (exit $code, ${line[1,60]}…)"
 else
-  echo "t17: planted «Project» NOT caught (exit $code): $line"; fail=1
+  echo "t17: planted «Project» or «Files» NOT caught (exit $code): $line"; fail=1
 fi
 (( elapsed < 60000 )) || { echo "  FAILED: bite run over 60 s"; fail=1 }
 

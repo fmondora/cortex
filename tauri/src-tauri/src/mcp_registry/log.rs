@@ -41,6 +41,43 @@ pub struct McpCall {
     pub entry_id: Option<String>,
     pub ok: bool,
     pub duration_ms: u64,
+    /// T18d: `cortex_search` only, the query's length in characters (never the query).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_length: Option<u32>,
+    /// T18d: `cortex_search` / `cortex_read`, how many results came back (never the results).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub results: Option<u32>,
+}
+
+/// T18d: `cortex_search` and `cortex_read` are logged by Cortex's own server, which knows the query
+/// length and the result count: the stream's copy of those calls is left out (no double lines).
+pub fn logged_by_server(server: &str, tool: &str) -> bool {
+    server == crate::bots::mcp::SERVER_NAME
+        && (tool == crate::search::tools::SEARCH || tool == crate::search::tools::READ)
+}
+
+/// T18d: the call-log line of a knowledge call, written by the server that ran it.
+pub fn knowledge_call(
+    stat: &crate::search::tools::CallStat,
+    agent_kind: &str,
+    agent_id: &str,
+    started: DateTime<Utc>,
+    duration_ms: u64,
+    ok: bool,
+) -> McpCall {
+    McpCall {
+        time: iso_secs::format(&started),
+        agent_kind: agent_kind.into(),
+        agent_id: agent_id.to_uppercase(),
+        area: stat.area.as_deref().map(str::to_uppercase),
+        server: crate::bots::mcp::SERVER_NAME.into(),
+        tool: stat.tool.clone(),
+        entry_id: None,
+        ok,
+        duration_ms,
+        query_length: stat.query_length,
+        results: stat.results,
+    }
 }
 
 /// `mcp__<server>__<tool>` → `(server, tool)`.
@@ -138,6 +175,7 @@ pub fn attribute(
     targets: &[McpTarget],
 ) -> Vec<McpCall> {
     seen.iter()
+        .filter(|c| !logged_by_server(&c.server, &c.tool))
         .map(|c| {
             let t = targets.iter().find(|t| t.server == c.server);
             McpCall {
@@ -152,6 +190,8 @@ pub fn attribute(
                 entry_id: t.map(|t| t.entry_id.clone()),
                 ok: c.ok,
                 duration_ms: c.duration_ms,
+                query_length: None,
+                results: None,
             }
         })
         .collect()

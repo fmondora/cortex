@@ -311,6 +311,7 @@ impl T {
                 CreateChatOpts {
                     mode,
                     workspace: ws,
+                    ..Default::default()
                 },
             )
             .unwrap()

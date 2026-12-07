@@ -127,11 +127,11 @@ describe('criterion 2: Notes & files as before, folder tree as an option', () =>
     fireEvent.click(within(toggle).getByRole('radio', { name: /Folders/ }))
     expect(useApp.getState().settings.notesView).toBe('folders')
     expect(be.api.setSettings).toHaveBeenCalledWith({ notesView: 'folders' })
-    expect(within(group('notes')).getByRole('tree', { name: /Files of/ })).toBeInTheDocument()
+    expect(within(group('notes')).getByRole('tree', { name: /Notes and files of/ })).toBeInTheDocument()
     // Another area, and back: the choice stays (it is the app setting).
     act(() => useApp.getState().select({ kind: 'project', id: OTHER }))
     act(() => useApp.getState().select({ kind: 'project', id: P }))
-    await waitFor(() => expect(within(group('notes')).getByRole('tree', { name: /Files of/ })).toBeInTheDocument())
+    await waitFor(() => expect(within(group('notes')).getByRole('tree', { name: /Notes and files of/ })).toBeInTheDocument())
     expect(within(within(group('notes')).getByRole('radiogroup')).getByRole('radio', { name: /Folders/ })).toHaveAttribute('aria-checked', 'true')
   })
 })

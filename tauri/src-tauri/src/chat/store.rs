@@ -183,6 +183,9 @@ pub struct CreateChatOpts {
     pub mode: Option<ChatMode>,
     #[serde(default)]
     pub workspace: Option<ChatWorkspace>,
+    /// T18d: `ask` creates a Knowledge › Ask chat (read-only, main folder, no extra permissions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ChatKind>,
 }
 
 /// What a denial box allows.
@@ -543,6 +546,9 @@ pub struct ChatStore {
     live_terminals: Mutex<HashMap<String, String>>,
     /// T18b: where the turns' MCP calls go (the call log).
     mcp_sink: Mutex<Option<McpCallSink>>,
+    /// T18d: prepares the turns of Ask chats (only `cortex_search` / `cortex_read`). Without it an
+    /// Ask chat does not start.
+    ask_planner: Mutex<Option<TurnPlanner>>,
 }
 
 /// The chat settings that change it live (Swift's, in `agents.json`).
@@ -552,6 +558,13 @@ pub struct ChatPrefs {
     pub default_mode: Option<ChatMode>,
     /// `None` = the one in `ChatConfig` (120 s).
     pub inactivity: Option<Duration>,
+}
+
+/// T18d: an Ask chat's tools and folder are fixed.
+fn ask_fixed() -> CortexError {
+    CortexError::Conflict(
+        "An Ask chat only searches and reads the area's knowledge: its mode, folder and permissions do not change.".into(),
+    )
 }
 
 fn not_found(what: &str) -> CortexError {
@@ -588,6 +601,11 @@ impl ChatStore {
         *self.planner.lock().unwrap_or_else(|e| e.into_inner()) = Some(planner);
     }
 
+    /// T18d: the planner of Ask chats.
+    pub fn set_ask_planner(&self, planner: TurnPlanner) {
+        *self.ask_planner.lock().unwrap_or_else(|e| e.into_inner()) = Some(planner);
+    }
+
     fn build(
         gate: Arc<WriteGate>,
         lock: Arc<EditLock>,
@@ -610,6 +628,7 @@ impl ChatStore {
             prefs: Mutex::new(ChatPrefs::default()),
             planner: Mutex::new(None),
             mcp_sink: Mutex::new(None),
+            ask_planner: Mutex::new(None),
             bot_mode,
             owners: Mutex::new(None),
             live_terminals: Mutex::new(HashMap::new()),
@@ -1432,7 +1451,25 @@ impl ChatStore {
         if mode.writes() && workspace.is_main() {
             mode = ChatMode::ReadOnly;
         }
-        let c = Conversation::new(&pid, mode, workspace, self.project_defaults(&pid));
+        let ask = opts.kind == Some(ChatKind::Ask);
+        if ask && (self.bot_mode || !workspace.is_main()) {
+            return Err(CortexError::InvalidData(
+                "An Ask chat belongs to an area's main folder.".into(),
+            ));
+        }
+        // T18d: an Ask chat reads only through `cortex_search` / `cortex_read`: no mode, no extras.
+        let c = if ask {
+            let mut c = Conversation::new(
+                &pid,
+                ChatMode::ReadOnly,
+                workspace,
+                ChatPermissions::default(),
+            );
+            c.kind = Some(ChatKind::Ask);
+            c
+        } else {
+            Conversation::new(&pid, mode, workspace, self.project_defaults(&pid))
+        };
         let id = c.id.clone();
         {
             let mut inner = self.inner();
@@ -1535,6 +1572,7 @@ impl ChatStore {
             .collect();
         copy.known_mcp_servers = src.known_mcp_servers.clone();
         copy.workspace_lost = src.workspace_lost;
+        copy.kind = src.kind;
         copy.resume_summary_pending = true;
         copy.messages.push(Message::system(format!(
             "Duplicated from “{}”. At the first message Claude starts a new session and receives a summary of the latest exchanges.",
@@ -1565,6 +1603,9 @@ impl ChatStore {
         if c.mode == mode {
             return self.summary_or_err(&cid);
         }
+        if c.is_ask() {
+            return Err(ask_fixed());
+        }
         // A lost (or forged) worktree is not a worktree: same confirmation as the main folder.
         if mode.writes()
             && (c.workspace.is_main() || c.workspace_lost)
@@ -1593,6 +1634,9 @@ impl ChatStore {
         // T14 (R-2): the path comes from the Session, never from the caller.
         let workspace = sessions::resolve_workspace(&self.data_dir, &c.project_id, &workspace)
             .map_err(CortexError::Conflict)?;
+        if c.is_ask() && c.workspace != workspace {
+            return Err(ask_fixed());
+        }
         if c.workspace == workspace && !c.workspace_lost {
             return self.summary_or_err(&cid);
         }
@@ -1828,6 +1872,9 @@ impl ChatStore {
         let cid = up(chat_id);
         let mid = up(notice_id);
         let c = self.open(&project.id, &cid)?;
+        if c.is_ask() {
+            return Err(ask_fixed());
+        }
         self.check_session_free(&cid)?;
         // Like `set_mode` (and like the Swift UI's confirmation): Edit on the main folder only with an
         // explicit confirmation.
@@ -2095,6 +2142,11 @@ impl ChatStore {
         // Writing (Edit or Bash): only with the lock; busy → this turn read-only.
         let mut mode = current.mode;
         let mut perms = current.permissions.clone();
+        if current.is_ask() {
+            // T18d: never writes, never needs the folder's lock.
+            mode = ChatMode::ReadOnly;
+            perms = ChatPermissions::default();
+        }
         let mut guard: Option<LockGuard> = None;
         let mut lock_holder: Option<String> = None;
         let mut locked_by: Option<LockOwner> = None;
@@ -2149,7 +2201,25 @@ impl ChatStore {
                 }
             }
         }
-        let planner = self.planner.lock().ok().and_then(|g| g.clone());
+        let planner = if current.is_ask() {
+            match self.ask_planner.lock().ok().and_then(|g| g.clone()) {
+                Some(p) => Some(p),
+                None => {
+                    drop(guard);
+                    self.fail_before_start(
+                        cid,
+                        &pid,
+                        vec!["Ask is not available in this window.".into()],
+                        FailureKind::Launch,
+                        None,
+                        &sink,
+                    );
+                    return Ok(turn_id);
+                }
+            }
+        } else {
+            self.planner.lock().ok().and_then(|g| g.clone())
+        };
         let mut env = self.cfg.env.clone();
         let mut plan_guard: Option<PlanGuard> = None;
         let mut mcp_targets = vec![];

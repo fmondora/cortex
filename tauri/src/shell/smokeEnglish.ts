@@ -7,14 +7,17 @@
 // (`smoke_english_report`) to print the line and quit.
 // T17: the same walk with CORTEX_SMOKE=areas looks for the old name «Project» instead
 // (`ui/areaWords.ts`); CORTEX_SMOKE=areas-plant plants one on every screen, to prove the check bites.
+// T18d: the `areas` walk also reports a section named «Files» (`filesSections`); the plant adds a «Files»
+// tab too.
 
 import type { IpcClient } from '../ipc/client'
 import type { Project } from '../ipc/types'
 import { useAgentic } from '../state/agentic'
 import { useChats } from '../state/chats'
+import { useFiles } from '../state/files'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
-import { projectStrings, saysProject } from '../ui/areaWords'
+import { filesSections, projectStrings, saysProject } from '../ui/areaWords'
 import { italianStrings, looksItalian } from '../ui/italian'
 import { L } from '../ui/labels'
 
@@ -48,6 +51,11 @@ export async function runEnglishSmoke(api: IpcClient, projects: Project[], mode:
     plant.dataset.t17Plant = ''
     plant.textContent = ['Pro', 'ject bar'].join('')
     document.body.append(plant)
+    const tab = document.createElement('div')
+    tab.setAttribute('role', 'tab')
+    tab.dataset.t18dPlant = ''
+    tab.textContent = 'Files'
+    document.body.append(tab)
   }
   const seen: string[] = []
   const missing: string[] = []
@@ -62,6 +70,7 @@ export async function runEnglishSmoke(api: IpcClient, projects: Project[], mode:
     await settle()
     seen.push(name)
     for (const f of strings(document.body, allowed)) found.push({ screen: name, ...f })
+    if (!english) for (const f of filesSections(document.body)) found.push({ screen: name, ...f })
   }
   let error: string | undefined
   try {
@@ -83,6 +92,10 @@ export async function runEnglishSmoke(api: IpcClient, projects: Project[], mode:
 
     useWork.getState().setPane(pid, 'files')
     await screen('files', () => !!q('[data-testid=files-browser]'))
+
+    // T18d: Knowledge › Ask (a tab of the Knowledge pane).
+    useFiles.getState().openItem(pid, { kind: 'ask', ref: `ask:${pid}`, title: L.ask }, { newTab: true })
+    await screen('knowledge · ask', () => !!q('[data-testid=ask-view]'))
 
     useWork.getState().setPane(pid, 'agents')
     useAgentic.getState().go(pid, { type: 'map' })

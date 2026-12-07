@@ -325,6 +325,7 @@ fn merged_session_notice_and_no_change_without_confirmation() {
             CreateChatOpts {
                 mode: None,
                 workspace: Some(ws.clone()),
+                ..Default::default()
             },
         )
         .unwrap()
@@ -373,6 +374,7 @@ fn merged_session_notice_and_no_change_without_confirmation() {
             CreateChatOpts {
                 mode: None,
                 workspace: Some(ws.clone()),
+                ..Default::default()
             },
         )
         .unwrap()

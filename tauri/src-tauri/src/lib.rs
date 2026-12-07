@@ -9,6 +9,7 @@ pub mod agentic_commands;
 pub mod agents;
 pub mod app_settings;
 pub mod app_state;
+pub mod ask;
 pub mod attentions;
 pub mod bot_commands;
 pub mod bot_host;
@@ -2146,7 +2147,7 @@ fn smoke_t9_report(
 
 /// How many screens the `english` smoke must see (see `shell/smokeEnglish.ts`).
 #[cfg(debug_assertions)]
-const ENGLISH_SCREENS: u64 = 18;
+const ENGLISH_SCREENS: u64 = 19;
 
 /// The WebView walked the screens looking for Italian: print
 /// `{"smoke":"ok","italianStrings":0,"screens":N}` (with what went wrong otherwise) and quit.
@@ -2927,6 +2928,136 @@ fn smoke_search_report() -> CortexResult<()> {
     ))
 }
 
+/// T18d smoke (`CORTEX_SMOKE=knowledge-ask`): the frontend asked through Knowledge › Ask (the fake
+/// Claude called `cortex_search` and `cortex_read` and answered with citations), opened the first
+/// citation, and had the bot run a turn that searched its enabled area and the other one. Rechecked
+/// here from the call log: the Ask chat's calls, the citations inside the area, the bot's search
+/// answered in its area and refused outside it.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_ask_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    use crate::mcp_registry::log::CallFilter;
+    if state.smoke_mode.as_deref() != Some("knowledge-ask")
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let s = |k: &str| {
+        report
+            .get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_uppercase()
+    };
+    let (area, other, chat, bot) = (s("areaId"), s("otherAreaId"), s("askChatId"), s("botId"));
+    let mut error = report.get("error").cloned();
+    let mut fail = |e: &str| {
+        if error.is_none() {
+            error = Some(serde_json::Value::from(e));
+        }
+    };
+    let calls = state.mcp_log.read(&CallFilter::default(), 500);
+    let of = |kind: &str, id: &str, tool: &str| {
+        calls
+            .iter()
+            .filter(|c| {
+                c.agent_kind == kind && c.agent_id.eq_ignore_ascii_case(id) && c.tool == tool
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    // The Ask turn: a search, then the reads, all in the area, all logged with sizes only.
+    let ask_search = of("chat", &chat, search::tools::SEARCH);
+    let ask_read = of("chat", &chat, search::tools::READ);
+    if ask_search
+        .iter()
+        .filter(|c| c.ok && c.results.unwrap_or(0) > 0)
+        .count()
+        == 0
+    {
+        fail("the Ask turn has no logged cortex_search with results");
+    }
+    if ask_read.iter().filter(|c| c.ok).count() < 2 {
+        fail("the Ask turn has fewer than two logged cortex_read");
+    }
+    if ask_search.iter().any(|c| c.query_length.is_none()) {
+        fail("a cortex_search line without its query length");
+    }
+    // The citations: in the asked area, two different ones.
+    let cites: Vec<String> = report
+        .get("cites")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let parsed: Vec<_> = cites
+        .iter()
+        .filter_map(|c| search::tools::parse_cite(c))
+        .collect();
+    if parsed.len() != cites.len() || parsed.iter().any(|c| !c.area.eq_ignore_ascii_case(&area)) {
+        fail("a citation is not a reference into the asked area");
+    }
+    if report.get("askHidden") != Some(&serde_json::Value::Bool(true)) {
+        fail("the Ask chat shows in the Chat list");
+    }
+    let opened = report.get("opened") == Some(&serde_json::Value::Bool(true));
+    if !opened {
+        fail("the citation did not open its item");
+    }
+    // The bot: answered in its enabled area, refused in the other one.
+    let bot_search = of("bot", &bot, search::tools::SEARCH);
+    let in_scope = bot_search
+        .iter()
+        .filter(|c| {
+            c.ok && c
+                .area
+                .as_deref()
+                .is_some_and(|a| a.eq_ignore_ascii_case(&area))
+                && c.results.unwrap_or(0) > 0
+        })
+        .count();
+    let leaked = bot_search
+        .iter()
+        .filter(|c| {
+            c.ok && c
+                .area
+                .as_deref()
+                .is_some_and(|a| a.eq_ignore_ascii_case(&other))
+        })
+        .count();
+    let refused = bot_search.iter().filter(|c| !c.ok).count();
+    let bot_scoped = in_scope == 1 && leaked == 0;
+    if !bot_scoped {
+        fail("the bot's search was not answered in its area only");
+    }
+    let ok = error.is_none() && parsed.len() == 2 && opened && bot_scoped && refused == 1;
+    let mut line = format!(
+        r#"{{"smoke":"{}","citations":{},"opened":{opened},"botScoped":{bot_scoped},"refused":{refused}"#,
+        if ok { "ok" } else { "error" },
+        parsed.len()
+    );
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_ask_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T18d test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T11 smoke (debug builds only) ---------- */
 
 /// The geometry the `restore` smoke moves the window to at the first launch (points).
@@ -3300,6 +3431,47 @@ pub fn run() {
     );
     chats.set_mcp_sink(Arc::clone(&call_sink));
     bot_chats.set_mcp_sink(call_sink);
+    // T18c: the search index over the areas' knowledge (built off the UI thread, kept current by the
+    // area watchers and by Cortex's own writes).
+    let knowledge_index = search::KnowledgeIndex::new(
+        Arc::clone(&gate),
+        Arc::new(search_commands::AppIndexHost {
+            gate: Arc::clone(&gate),
+            knowledge: knowledge::AppKnowledge {
+                bots: Arc::clone(&bot_store),
+                chats: Arc::clone(&chats),
+                sessions: Arc::clone(&session_store),
+            },
+        }),
+        search::IndexOptions {
+            excluded: search_commands::excluded_paths(&gate.path()),
+            ..Default::default()
+        },
+    );
+    // T18d: Knowledge › Ask: its turns get only `cortex_search` / `cortex_read` on the chat's area.
+    {
+        let dir = gate.path();
+        let log = Arc::clone(&mcp_log);
+        chats.set_ask_planner(ask::planner(ask::AskConfig {
+            run_dir: bots::mcp::run_dir(&gate.path()),
+            relay: None,
+            index: knowledge_index.clone(),
+            areas: Arc::new(move || {
+                projects::load(&dir, false)
+                    .projects
+                    .into_iter()
+                    .map(|p| search::tools::AreaName {
+                        id: p.id.to_uppercase(),
+                        name: p.name,
+                    })
+                    .collect()
+            }),
+            log: Some(Arc::new(move |calls| {
+                let _ = log.append(calls);
+            })),
+            model: None,
+        }));
+    }
     bots_service.set_host(Arc::new(bot_host::AppHost {
         gate: Arc::clone(&gate),
         chats: Arc::clone(&chats),
@@ -3311,6 +3483,7 @@ pub fn run() {
             Arc::clone(&mcp_areas),
             Arc::clone(&mcp_log),
         )),
+        knowledge: Some(knowledge_index.clone()),
     }));
     chats.set_hub(Arc::clone(&hub));
     terminals.set_hub(Arc::clone(&hub));
@@ -3372,23 +3545,6 @@ pub fn run() {
             })
         }));
     }
-    // T18c: the search index over the areas' knowledge (built off the UI thread, kept current by the
-    // area watchers and by Cortex's own writes).
-    let knowledge_index = search::KnowledgeIndex::new(
-        Arc::clone(&gate),
-        Arc::new(search_commands::AppIndexHost {
-            gate: Arc::clone(&gate),
-            knowledge: knowledge::AppKnowledge {
-                bots: Arc::clone(&bot_store),
-                chats: Arc::clone(&chats),
-                sessions: Arc::clone(&session_store),
-            },
-        }),
-        search::IndexOptions {
-            excluded: search_commands::excluded_paths(&gate.path()),
-            ..Default::default()
-        },
-    );
     {
         let index = knowledge_index.clone();
         files_service.set_on_written(Arc::new(move |pid, paths| {
@@ -3507,6 +3663,7 @@ pub fn run() {
             search_commands::resume_knowledge_index,
             smoke_search_drop_index,
             smoke_search_report,
+            smoke_ask_report,
             read_knowledge,
             scan_files,
             read_file,
@@ -3797,7 +3954,7 @@ pub fn run() {
             }
             // T18c: the search index starts a moment after launch (the first paint goes first); in the
             // smoke runs of other rounds only at the first search.
-            if !smoke || smoke_mode.as_deref() == Some("knowledge-search") {
+            if !smoke || matches!(smoke_mode.as_deref(), Some("knowledge-search" | "knowledge-ask")) {
                 knowledge_index.start(if smoke {
                     std::time::Duration::ZERO
                 } else {

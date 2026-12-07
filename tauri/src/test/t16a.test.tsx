@@ -181,7 +181,7 @@ describe('criterion 1: three tabs keep scroll, selection and unsaved text', () =
 describe('criterion 2: where a note opens', () => {
   it('an open note activates its tab; from the tree it replaces the active clean tab, otherwise adds one', async () => {
     start()
-    const tree = await screen.findByRole('tree', { name: /Files of/ })
+    const tree = await screen.findByRole('tree', { name: /Notes and files of/ })
     fireEvent.click(await within(tree).findByText('Alpha'))
     await waitFor(() => expect(viewOf('a.md')).toBeTruthy())
     expect(paths()).toEqual(['a.md'])
@@ -189,7 +189,7 @@ describe('criterion 2: where a note opens', () => {
     fireEvent.click(within(screen.getByRole('navigation', { name: L.path })).getAllByRole('button')[0])
     expect(paths()).toEqual([null])
     expect(screen.getByTestId('new-tab-prompt')).toHaveTextContent(PHRASES.newTabPrompt)
-    fireEvent.click(within(screen.getByRole('tree', { name: /Files of/ })).getByText('Beta'))
+    fireEvent.click(within(screen.getByRole('tree', { name: /Notes and files of/ })).getByText('Beta'))
     await waitFor(() => expect(viewOf('b.md')).toBeTruthy())
     expect(paths()).toEqual(['b.md'])
     // Unsaved changes: a new tab.

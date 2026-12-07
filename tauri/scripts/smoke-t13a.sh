@@ -4,7 +4,7 @@
 # folder is gone. The window walks the screens (projects, chat, terminal, files, agents, marketplace,
 # new Session, Attention, Running, All bots, New bot, every Settings tab, missing folder, an error from
 # Rust) and looks for Italian (`src/ui/italian.ts`). Expected line:
-#   {"smoke":"ok","italianStrings":0,"screens":18}
+#   {"smoke":"ok","italianStrings":0,"screens":19}
 # Never the real `claude`: CORTEX_CLAUDE_BIN points to the fake one, and nothing here sends a turn.
 set -u
 cd "${0:A:h}/.."

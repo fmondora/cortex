@@ -237,6 +237,7 @@ export type IpcClient = {
   /** T18c (debug only): deletes the index file of the `knowledge-search` smoke, then its report. */
   smokeSearchDropIndex(): Promise<void>
   smokeSearchReport(report: Record<string, unknown>): Promise<void>
+  smokeAskReport(report: Record<string, unknown>): Promise<void>
   scanFiles(projectId: string): Promise<FileTree>
   readFile(projectId: string, path: string): Promise<FileContent>
   fileStatus(projectId: string, path: string): Promise<FileStatus>
@@ -504,6 +505,7 @@ export const tauriClient: IpcClient = {
   resumeKnowledgeIndex: () => call<IndexStatus>('resume_knowledge_index'),
   smokeSearchDropIndex: () => call<void>('smoke_search_drop_index'),
   smokeSearchReport: (report) => call<void>('smoke_search_report', { report }),
+  smokeAskReport: (report) => call<void>('smoke_ask_report', { report }),
   scanFiles: (projectId) => call<FileTree>('scan_files', { projectId }),
   readFile: (projectId, path) => call<FileContent>('read_file', { projectId, path }),
   fileStatus: (projectId, path) => call<FileStatus>('file_status', { projectId, path }),

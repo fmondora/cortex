@@ -12,6 +12,10 @@
 //! **proposal** (`botProposal` Attention with Approve/Reject; Approve carries out the proposed action).
 //! The bot never has direct write access to other projects' files: Claude's tools are
 //! `Read Glob Grep` plus these.
+//!
+//! **T18d.** The same server carries `cortex_search` and `cortex_read` (`search/tools.rs`), scoped to
+//! the bot's enabled areas; an Ask chat's turn gets a server with only those two ([`McpHandler`] is
+//! what a turn's socket serves).
 
 use super::memory;
 use super::model::{BotConfig, Disturb, PermissionMode};
@@ -171,6 +175,87 @@ pub trait BotHost: Send + Sync {
     }
     /// T18b: the MCP calls seen in a bot turn's stream, to append to the call log.
     fn mcp_calls(&self, _calls: &[crate::mcp_registry::log::McpCall]) {}
+    /// T18d: the knowledge index behind `cortex_search` / `cortex_read` (`None`: not available).
+    fn knowledge(&self) -> Option<crate::search::KnowledgeIndex> {
+        None
+    }
+}
+
+/* ---------- A turn's MCP server ---------- */
+
+/// What a turn's socket serves: one JSON-RPC line in, the answer line out (`None` for notifications).
+pub trait McpHandler: Send + Sync {
+    fn handle_line(&self, line: &str) -> Option<String>;
+}
+
+/// The JSON-RPC envelope of Cortex's server (initialize, ping, tools/list, tools/call): `tools` lists
+/// the tools, `call` runs one (`Err`: the tool's error text, shown to the model).
+pub fn rpc_line(
+    line: &str,
+    instructions: &str,
+    tools: impl Fn() -> Value,
+    call: impl Fn(&str, &Value) -> Result<String, String>,
+) -> Option<String> {
+    let msg: Value = match serde_json::from_str(line) {
+        Ok(v) => v,
+        Err(_) => {
+            return Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "invalid JSON" } }).to_string())
+        }
+    };
+    let id = msg.get("id").cloned();
+    let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
+    let id = id?; // notifications (no id): no answer
+    let params = msg.get("params").cloned().unwrap_or(Value::Null);
+    let result: Result<Value, (i64, String)> = match method {
+        "initialize" => {
+            let asked = params
+                .get("protocolVersion")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let version = if PROTOCOLS.contains(&asked) {
+                asked
+            } else {
+                PROTOCOLS[0]
+            };
+            Ok(json!({
+                "protocolVersion": version,
+                "capabilities": { "tools": { "listChanged": false } },
+                "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
+                "instructions": instructions
+            }))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/call" => {
+            let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            Ok(match call(name, &args) {
+                Ok(text) => {
+                    let mut r =
+                        json!({ "content": [{ "type": "text", "text": text }], "isError": false });
+                    // T12: a proposal is also a structured result, so the bot can tell the
+                    // user and stop instead of retrying.
+                    if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                        if v.get("status").and_then(|s| s.as_str()) == Some(PENDING_APPROVAL) {
+                            r["structuredContent"] = v;
+                        }
+                    }
+                    r
+                }
+                Err(text) => {
+                    json!({ "content": [{ "type": "text", "text": text }], "isError": true })
+                }
+            })
+        }
+        _ => Err((-32601, format!("Unknown method: {method}"))),
+    };
+    Some(match result {
+        Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }).to_string(),
+        Err((code, m)) => {
+            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": m } })
+                .to_string()
+        }
+    })
 }
 
 /* ---------- Proposals ---------- */
@@ -287,7 +372,7 @@ const P: [&str; 3] = ["projectID", "projectId", "project_id"];
 pub fn tool_list() -> Value {
     let s = |props: Value, req: &[&str]| json!({ "type": "object", "properties": props, "required": req });
     let str_ = |d: &str| json!({ "type": "string", "description": d });
-    json!([
+    let mut list = json!([
         { "name": "cortex_list_projects", "description": "List of all Cortex areas, with the ones enabled for you.", "inputSchema": s(json!({}), &[]) },
         { "name": "cortex_project_status", "description": "State of an area: chats, terminals and Sessions with titles and status.", "inputSchema": s(json!({ "projectID": str_("area id") }), &["projectID"]) },
         { "name": "cortex_read_chat", "description": "Reads a chat of an enabled area.", "inputSchema": s(json!({ "projectID": str_("area id"), "chatID": str_("chat id") }), &["projectID", "chatID"]) },
@@ -300,7 +385,18 @@ pub fn tool_list() -> Value {
         { "name": "cortex_handoff", "description": "Hands a task to another bot (by name or id).", "inputSchema": s(json!({ "toBot": str_("bot name or id"), "text": str_("the task"), "title": str_("short title"), "projectID": str_("area id (optional)") }), &["toBot", "text"]) },
         { "name": "cortex_task_reply", "description": "Closes a received task with its result.", "inputSchema": s(json!({ "taskID": str_("task id"), "result": str_("the result") }), &["taskID", "result"]) },
         { "name": "cortex_remember", "description": "Adds one thing to your MEMORY.md (or proposes it, if the user approves).", "inputSchema": s(json!({ "text": str_("what to remember") }), &["text"]) }
-    ])
+    ]);
+    // T18d: knowledge search and read, scoped to the enabled areas.
+    if let Some(a) = list.as_array_mut() {
+        a.extend(crate::search::tools::tool_defs());
+    }
+    list
+}
+
+impl McpHandler for McpServer {
+    fn handle_line(&self, line: &str) -> Option<String> {
+        McpServer::handle_line(self, line)
+    }
 }
 
 impl McpServer {
@@ -322,65 +418,50 @@ impl McpServer {
 
     /// A JSON-RPC line: the answer (if it is a request) as a line.
     pub fn handle_line(&self, line: &str) -> Option<String> {
-        let msg: Value = match serde_json::from_str(line) {
-            Ok(v) => v,
-            Err(_) => {
-                return Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "invalid JSON" } }).to_string())
-            }
+        rpc_line(
+            line,
+            "Cortex tools: read the state of the areas and act only on the enabled ones, within the limits of your mode; search and read their knowledge with cortex_search and cortex_read.",
+            tool_list,
+            |name, args| self.call(name, args).map_err(|ToolError(t)| t),
+        )
+    }
+
+    /// T18d: `cortex_search` / `cortex_read` on the bot's enabled areas, logged with sizes only.
+    fn knowledge_call(&self, bot: &BotConfig, name: &str, args: &Value) -> ToolResult {
+        let index = self
+            .host
+            .knowledge()
+            .ok_or_else(|| ToolError("Knowledge search is not available right now.".into()))?;
+        let known: Vec<crate::search::tools::AreaName> = self
+            .host
+            .projects()
+            .into_iter()
+            .map(|p| crate::search::tools::AreaName {
+                id: p.id.to_uppercase(),
+                name: p.name,
+            })
+            .collect();
+        let scope = crate::search::tools::Scope {
+            enabled: known
+                .iter()
+                .filter(|a| bot.is_enabled_on(&a.id))
+                .map(|a| a.id.clone())
+                .collect(),
+            known,
         };
-        let id = msg.get("id").cloned();
-        let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
-        let id = id?; // notifications (no id): no answer
-        let params = msg.get("params").cloned().unwrap_or(Value::Null);
-        let result: Result<Value, (i64, String)> = match method {
-            "initialize" => {
-                let asked = params
-                    .get("protocolVersion")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let version = if PROTOCOLS.contains(&asked) {
-                    asked
-                } else {
-                    PROTOCOLS[0]
-                };
-                Ok(json!({
-                    "protocolVersion": version,
-                    "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Cortex tools: read the state of the areas and act only on the enabled ones, within the limits of your mode."
-                }))
-            }
-            "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({ "tools": tool_list() })),
-            "tools/call" => {
-                let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let args = params.get("arguments").cloned().unwrap_or(json!({}));
-                Ok(match self.call(name, &args) {
-                    Ok(text) => {
-                        let mut r = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
-                        // T12: a proposal is also a structured result, so the bot can tell the
-                        // user and stop instead of retrying.
-                        if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                            if v.get("status").and_then(|s| s.as_str()) == Some(PENDING_APPROVAL) {
-                                r["structuredContent"] = v;
-                            }
-                        }
-                        r
-                    }
-                    Err(ToolError(text)) => {
-                        json!({ "content": [{ "type": "text", "text": text }], "isError": true })
-                    }
-                })
-            }
-            _ => Err((-32601, format!("Unknown method: {method}"))),
-        };
-        Some(match result {
-            Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }).to_string(),
-            Err((code, m)) => {
-                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": m } })
-                    .to_string()
-            }
-        })
+        let started = chrono::Utc::now();
+        let t0 = std::time::Instant::now();
+        let (out, stat) = crate::search::tools::call(&index, &scope, name, args);
+        self.host
+            .mcp_calls(&[crate::mcp_registry::log::knowledge_call(
+                &stat,
+                "bot",
+                &bot.id,
+                started,
+                t0.elapsed().as_millis() as u64,
+                out.is_ok(),
+            )]);
+        out.map_err(ToolError)
     }
 
     /// A `cortex_*` tool, with the project and mode checks.
@@ -630,6 +711,9 @@ impl McpServer {
                     .transition(tid, TaskStatus::Done, Some(result.into()))?;
                 self.host.task_replied(&done);
                 Ok(format!("Task {} closed.", done.id))
+            }
+            crate::search::tools::SEARCH | crate::search::tools::READ => {
+                self.knowledge_call(&bot, name, args)
             }
             "cortex_remember" => {
                 let text = need(args, &["text", "testo"])?;
@@ -1000,18 +1084,23 @@ fn private_dir(dir: &Path) -> CortexResult<()> {
 }
 
 impl TurnServer {
-    pub fn start(run_dir: &Path, relay: &Path, server: Arc<McpServer>) -> CortexResult<TurnServer> {
+    pub fn start<H: McpHandler + 'static>(
+        run_dir: &Path,
+        relay: &Path,
+        server: Arc<H>,
+    ) -> CortexResult<TurnServer> {
         Self::start_with(run_dir, relay, server, &serde_json::Map::new())
     }
 
     /// T18b: the turn's configuration also lists `extra` servers (granted MCPs, values only as
     /// `${…}` placeholders), written **before** `cortex`, which stays the last entry of the line.
-    pub fn start_with(
+    pub fn start_with<H: McpHandler + 'static>(
         run_dir: &Path,
         relay: &Path,
-        server: Arc<McpServer>,
+        server: Arc<H>,
         extra: &serde_json::Map<String, Value>,
     ) -> CortexResult<TurnServer> {
+        let server: Arc<dyn McpHandler> = server;
         std::fs::create_dir_all(run_dir).map_err(|e| CortexError::io("turn folder", &e))?;
         private_dir(run_dir)?;
         let short = new_id().replace('-', "")[..12].to_lowercase();
@@ -1060,7 +1149,7 @@ impl TurnServer {
                     let Ok(conn) = conn else { continue };
                     let (server, token, calls) =
                         (Arc::clone(&server), token2.clone(), Arc::clone(&calls2));
-                    std::thread::spawn(move || serve(conn, &server, &token, &calls));
+                    std::thread::spawn(move || serve(conn, server.as_ref(), &token, &calls));
                 }
             })
             .map_err(|e| CortexError::io("MCP server thread", &e))?;
@@ -1096,7 +1185,7 @@ impl Drop for TurnServer {
 }
 
 /// A connection: first line = the turn's token, then JSON-RPC line by line.
-fn serve(conn: UnixStream, server: &McpServer, token: &str, calls: &Mutex<Vec<String>>) {
+fn serve(conn: UnixStream, server: &dyn McpHandler, token: &str, calls: &Mutex<Vec<String>>) {
     let Ok(mut out) = conn.try_clone() else {
         return;
     };

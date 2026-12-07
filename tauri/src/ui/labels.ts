@@ -125,6 +125,13 @@ export const L = {
   stopIndexing: 'Stop',
   resumeIndexing: 'Resume',
 
+  // T18d: Ask over the knowledge
+  ask: 'Ask',
+  askTheArea: 'Ask this area',
+  newQuestion: 'New question',
+  earlierQuestions: 'Earlier questions',
+  citation: 'Citation',
+
   // T16a: tabs in the Notes pane
   openNotes: 'Open notes',
   newTab: 'New tab',
@@ -275,6 +282,9 @@ export const P = {
   searchTruncated: 'Only the first 200 results: add a word to narrow the search.',
   indexWaiting: 'The search index starts in a moment.',
   indexCancelled: 'Indexing stopped: results may be incomplete.',
+  // T18d
+  askIntro: 'Ask about this area. The answer comes only from its notes and files, bot memories, chats and Sessions, with numbered citations: click one to open the item at the cited lines.',
+  askTools: 'The agent can only search and read this area’s knowledge: no files, no commands, no web.',
 } as const
 
 /** Labels composed with a piece of data (name, number). Each one has its pattern for the test. */
@@ -287,11 +297,14 @@ export const T = {
   agenticTitle: (name: string) => `The agentic system of ${name}`,
   folderTitle: (name: string) => `What is in the ${name} folder`,
   readWithAITitle: (name: string) => `${L.readWithAI} · ${name}`,
-  filesOf: (name: string) => `Files of ${name}`,
+  filesOf: (name: string) => `Notes and files of ${name}`,
   // T18a
   moreItems: (n: number) => `${n} more: use ⌘P to find them`,
   memoriesOf: (bot: string) => `Memories of ${bot}`,
   liveAgents: (n: number, max: number) => `${L.liveAgents}: ${n} of ${max}`,
+  // T18d
+  citedLines: (from: number, to: number) => (from === to ? `Cited line ${from}` : `Cited lines ${from}–${to}`),
+  openCitation: (n: number, where: string) => `Open citation ${n}: ${where}`,
   // T17
   areaMenu: (name: string) => `${L.area} ${name}`,
   botOnThisArea: (bot: string) => `${bot} on this area`,
@@ -338,7 +351,9 @@ export const TEMPLATES: RegExp[] = [
   /^The agentic system of .+$/,
   /^What is in the .+ folder$/,
   /^Read with AI · .+$/,
-  /^Files of .+$/,
+  /^Notes and files of .+$/,
+  /^Cited lines? \d+(–\d+)?$/,
+  /^Open citation \d+: .+$/,
   /^\d+ more: use ⌘P to find them$/,
   /^Memories of .+$/,
   /^Live agents: \d+ of \d+$/,

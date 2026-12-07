@@ -184,6 +184,21 @@ impl ChatMode {
     }
 }
 
+/// T18d: what kind of chat it is. Absent on disk = an ordinary area chat (every chat before T18d, and
+/// the Swift app's). `ask`: a Knowledge › Ask chat, whose agent gets only `cortex_search` and
+/// `cortex_read` on its area. New optional key: Swift ignores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatKind {
+    Ask,
+}
+
+/// An unknown kind (a later version's) reads as an ordinary chat.
+fn lenient_kind<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ChatKind>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
+}
+
 /// Where the chat works: the project folder (`sessionID` absent) or a Session's worktree.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub struct ChatWorkspace {
@@ -543,6 +558,13 @@ pub struct Conversation {
         deserialize_with = "lenient_spans"
     )]
     pub terminal_spans: Vec<TerminalSpan>,
+    /// T18d: `ask` for a Knowledge › Ask chat; absent for an ordinary chat.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_kind"
+    )]
+    pub kind: Option<ChatKind>,
     #[serde(default)]
     pub messages: Vec<Message>,
 }
@@ -598,8 +620,14 @@ impl Conversation {
             last_run: None,
             turn_active: false,
             terminal_spans: vec![],
+            kind: None,
             messages: vec![],
         }
+    }
+
+    /// T18d: a Knowledge › Ask chat.
+    pub fn is_ask(&self) -> bool {
+        self.kind == Some(ChatKind::Ask)
     }
 
     /// The open stretch in the terminal, if any.
@@ -662,6 +690,7 @@ impl Conversation {
             permissions: self.permissions.clone(),
             known_mcp_servers: self.known_mcp_servers.clone(),
             live_terminal_id: None,
+            kind: self.kind,
         }
     }
 
@@ -719,6 +748,13 @@ pub struct ChatSummary {
         skip_serializing_if = "Option::is_none"
     )]
     pub live_terminal_id: Option<String>,
+    /// T18d: `ask` for a Knowledge › Ask chat (new optional key of the index).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_kind"
+    )]
+    pub kind: Option<ChatKind>,
 }
 
 impl ChatSummary {

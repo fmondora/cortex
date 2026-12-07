@@ -46,7 +46,7 @@ function inlineDom(parent: HTMLElement, text: string) {
     if (el) {
       el.textContent = p.text
       parent.appendChild(el)
-    } else parent.appendChild(document.createTextNode(p.text))
+    } else parent.appendChild(document.createTextNode(p.kind === 'cite' ? `[${p.text}](${p.href})` : p.text))
   }
 }
 

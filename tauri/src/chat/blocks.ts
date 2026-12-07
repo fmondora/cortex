@@ -193,18 +193,27 @@ export function parseAll(text: string): Block[] {
   return tail.trim() ? [...closed, ...parseBlocks(tail)] : closed
 }
 
-export type Inline = { kind: 'text' | 'code' | 'bold' | 'em'; text: string }
+export type Inline = { kind: 'text' | 'code' | 'bold' | 'em'; text: string } | { kind: 'cite'; text: string; href: string }
 
-/** Minimal inline formatting: `code`, **bold**, *italic*. No HTML. */
+/** T18d: the citation targets of a message, numbered by first appearance. */
+export function citeNumbers(text: string): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const m of text.matchAll(/\]\((cortex:[^)\s]+)\)/g)) if (!out.has(m[1])) out.set(m[1], out.size + 1)
+  return out
+}
+
+/** Minimal inline formatting: `code`, **bold**, *italic*, T18d citations. No HTML. */
 export function inline(text: string): Inline[] {
   const out: Inline[] = []
-  const re = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(?<![*\w])\*([^*\n]+)\*(?!\*)/g
+  // T18d: `[label](cortex:…)` is a citation (Cortex's knowledge references); other links stay text.
+  const re = /`([^`\n]+)`|\[([^\]\n]{0,80})\]\((cortex:[^)\s]+)\)|\*\*([^*\n]+)\*\*|(?<![*\w])\*([^*\n]+)\*(?!\*)/g
   let last = 0
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) out.push({ kind: 'text', text: text.slice(last, m.index) })
     if (m[1] !== undefined) out.push({ kind: 'code', text: m[1] })
-    else if (m[2] !== undefined) out.push({ kind: 'bold', text: m[2] })
-    else out.push({ kind: 'em', text: m[3] })
+    else if (m[3] !== undefined) out.push({ kind: 'cite', text: m[2], href: m[3] })
+    else if (m[4] !== undefined) out.push({ kind: 'bold', text: m[4] })
+    else out.push({ kind: 'em', text: m[5] })
     last = m.index + m[0].length
   }
   if (last < text.length) out.push({ kind: 'text', text: text.slice(last) })

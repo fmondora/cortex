@@ -45,3 +45,35 @@ export function projectStrings(root: ParentNode, allowed: Iterable<string> = [])
   }
   return [...found].map(([text, why]) => ({ text, why }))
 }
+
+/* ---------- T18d: «Files» is never a section name ---------- */
+
+// Owner request (7 Dec 2026): the section is «Knowledge» (the persisted pane id stays `files`). A tab, a
+// tablist item, a rail item, a heading or the page title named exactly «Files», or starting with
+// «Files », is reported. Run with the «Project» check after every vitest test and in the `areas` walk
+// of smoke-t17. User data (a note's own heading, a chat message) is left out.
+
+const SECTION = '[role=tab], [role=tablist] > *, aside[aria-label="Navigation"] button, h1, h2, h3, h4, h5, h6, [role=heading]'
+const DATA = `${VERBATIM}, [data-testid=message-scroller]`
+const FILES = /^Files(\s|$)/
+
+/** A name that makes «Files» a section, or null. */
+export function filesSectionName(name: string | null | undefined): string | null {
+  const n = (name ?? '').replace(/\s+/g, ' ').trim()
+  return FILES.test(n) ? n : null
+}
+
+/** The section names under `root` (and the page title) that say «Files». */
+export function filesSections(root: ParentNode, title: string = typeof document === 'undefined' ? '' : document.title): { text: string; why: string }[] {
+  const found = new Map<string, string>()
+  const t = filesSectionName(title)
+  if (t) found.set(t, 'page title «Files»')
+  for (const el of root.querySelectorAll<HTMLElement>(SECTION)) {
+    if (el.closest(DATA)) continue
+    for (const name of [el.getAttribute('aria-label'), el.dataset.label, el.textContent]) {
+      const hit = filesSectionName(name)
+      if (hit && !found.has(hit)) found.set(hit, 'section «Files» (it is «Knowledge»)')
+    }
+  }
+  return [...found].map(([text, why]) => ({ text, why }))
+}

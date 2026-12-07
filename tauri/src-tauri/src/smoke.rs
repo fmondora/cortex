@@ -30,9 +30,10 @@ pub fn resting() -> bool {
 /// (T16a: two launches, the Notes tabs and their restore), `areas` (T17: the T13a walk, looking for
 /// the old name «Project»), `areas-plant` (T17: the same with one planted, to prove it bites),
 /// `knowledge-sources` (T18a: the four source groups of the Knowledge pane, read-only tabs),
-/// `mcp-registry` (T18b: an added MCP with a secret, tested, granted to one bot, two fake turns) and
-/// `knowledge-search` (T18c: the local search index, its scope, the UI, a rebuild).
-pub const MODES: [&str; 21] = [
+/// `mcp-registry` (T18b: an added MCP with a secret, tested, granted to one bot, two fake turns),
+/// `knowledge-search` (T18c: the local search index, its scope, the UI, a rebuild) and
+/// `knowledge-ask` (T18d: Ask with citations, a bot's `cortex_search` in and out of its scope).
+pub const MODES: [&str; 22] = [
     "chat",
     "terminal",
     "session",
@@ -54,6 +55,7 @@ pub const MODES: [&str; 21] = [
     "knowledge-sources",
     "mcp-registry",
     "knowledge-search",
+    "knowledge-ask",
 ];
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.

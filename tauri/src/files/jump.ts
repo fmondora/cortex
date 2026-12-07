@@ -3,12 +3,13 @@
 
 import { create } from 'zustand'
 
-export type JumpTarget = { line?: number; term?: string; seq: number }
+/** `toLine` (T18d, a citation): the cited lines run from `line` to `toLine`. */
+export type JumpTarget = { line?: number; toLine?: number; term?: string; seq: number }
 
 type JumpState = {
   /** By `docKey(place, path)` for notes and files, `docId(place, ref)` for read-only items. */
   targets: Record<string, JumpTarget>
-  request(key: string, t: { line?: number; term?: string }): void
+  request(key: string, t: { line?: number; toLine?: number; term?: string }): void
   /** Applied: removed (only if it is still the same request). */
   done(key: string, seq: number): void
 }
@@ -28,8 +29,9 @@ export const useJump = create<JumpState>()((set, get) => ({
   },
 }))
 
-/** Where to put the cursor in `text`: the term on that line, else the first term, else the line's start. */
-export function jumpRange(text: string, t: Pick<JumpTarget, 'line' | 'term'>): { from: number; to: number } | null {
+/** Where to put the cursor in `text`: the term on that line, else the first term, else the line's start.
+ *  T18d: with `toLine` and no term, the cited lines are selected whole. */
+export function jumpRange(text: string, t: Pick<JumpTarget, 'line' | 'toLine' | 'term'>): { from: number; to: number } | null {
   const term = t.term?.toLowerCase() ?? ''
   if (t.line && t.line >= 1) {
     let start = 0
@@ -43,6 +45,12 @@ export function jumpRange(text: string, t: Pick<JumpTarget, 'line' | 'term'>): {
     }
     if (start >= 0) {
       const end = text.indexOf('\n', start)
+      if (!term && t.toLine && t.toLine > t.line) {
+        let last = end
+        for (let i = t.line; i < t.toLine && last >= 0; i++) last = text.indexOf('\n', last + 1)
+        return { from: start, to: last < 0 ? text.length : last }
+      }
+      if (!term && t.toLine) return { from: start, to: end < 0 ? text.length : end }
       const line = text.slice(start, end < 0 ? text.length : end).toLowerCase()
       const at = term ? line.indexOf(term) : -1
       return at >= 0 ? { from: start + at, to: start + at + term.length } : { from: start, to: start }
@@ -71,4 +79,18 @@ export function selectInElement(root: HTMLElement, term: string): boolean {
     return true
   }
   return false
+}
+
+/** T18d: the lines `from`–`to` (1-based, inclusive) of `text`. */
+export function linesOf(text: string, from: number, to: number = from): string[] {
+  return text.split('\n').slice(Math.max(from, 1) - 1, Math.max(to, from))
+}
+
+/** T18d: a line of Markdown as it reads once rendered (to find it in a rendered item). */
+export function renderedLine(line: string): string {
+  return line
+    .replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/, '')
+    .replace(/[*_`]/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .trim()
 }

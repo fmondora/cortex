@@ -16,6 +16,7 @@
 
 pub mod db;
 pub mod sources;
+pub mod tools;
 
 use crate::error::{CortexError, CortexResult};
 use crate::files::scanner::ScanOptions;
@@ -317,6 +318,16 @@ impl KnowledgeIndex {
 
     pub fn started(&self) -> bool {
         self.inner.started.load(Ordering::SeqCst)
+    }
+
+    /// T18d: where the index reads from (`cortex_read` reads the same sources natively).
+    pub fn host(&self) -> Arc<dyn IndexHost> {
+        Arc::clone(&self.inner.host)
+    }
+
+    /// T18d: the paths never indexed, never read by `cortex_read` either.
+    pub fn excluded(&self) -> &[PathBuf] {
+        &self.inner.opts.excluded
     }
 
     /// Stops the worker (tests; the app keeps it for its whole life).

@@ -113,7 +113,11 @@ fn chat() {
         .any(|e| matches!(e, ChatEvent::PermissionDenied { .. })));
     assert!(ev.iter().any(|e| matches!(e, ChatEvent::Failed { .. })));
     let i: ChatIndex = round_trip("chat-index.json");
-    assert_eq!(i.chats.len(), 1);
+    assert_eq!(i.chats.len(), 2);
+    assert_eq!(
+        i.chats[1].kind,
+        Some(cortex_tauri_lib::chat::model::ChatKind::Ask)
+    );
     let c: Conversation = round_trip("conversation.json");
     assert!(c.messages.iter().any(|m| m.permission_notice.is_some()));
     let e: CortexError = round_trip("error-conflict.json");
@@ -448,6 +452,7 @@ fn mcp_registry() {
     assert_eq!(s.own[0].entry.source, Source::Plugin);
     let c: Vec<McpCall> = round_trip("mcp-calls.json");
     assert!(c[1].entry_id.is_none() && !c[1].ok);
+    assert_eq!((c[2].query_length, c[2].results), (Some(6), Some(3)));
     let i: EntryInput = round_trip("mcp-entry-input.json");
     assert!(i.env[0].secret && i.env[0].value.is_none());
 }

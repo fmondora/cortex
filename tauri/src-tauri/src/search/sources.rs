@@ -214,13 +214,24 @@ pub fn file_candidate(area: &Area, rel: &str, excluded: &[PathBuf]) -> PathNow {
     if lmeta.is_dir() {
         return PathNow::Folder;
     }
+    // T18d: `rel` may come from an agent (`cortex_read`). `symlink_metadata` only looks at the last
+    // component: a linked folder on the way (`door/x.md`, `door` → outside) must not lead out of the
+    // area, nor into a hidden, dependency or excluded folder of it.
+    let Ok(root) = std::fs::canonicalize(&area.root) else {
+        return PathNow::Gone;
+    };
+    let Some(real) = scanner::contained_target(&abs, &root) else {
+        return PathNow::Gone;
+    };
+    let real_rel = real
+        .strip_prefix(&root)
+        .ok()
+        .and_then(|p| p.to_str())
+        .unwrap_or("");
+    if !path_indexable(real_rel) || under(real_rel, &excluded_inside(&root, excluded)) {
+        return PathNow::Gone;
+    }
     let meta = if lmeta.file_type().is_symlink() {
-        let Ok(root) = std::fs::canonicalize(&area.root) else {
-            return PathNow::Gone;
-        };
-        if scanner::contained_target(&abs, &root).is_none() {
-            return PathNow::Gone;
-        }
         match std::fs::metadata(&abs) {
             Ok(m) if m.is_file() => m,
             _ => return PathNow::Gone,
@@ -329,8 +340,8 @@ pub fn session_candidates(host: &dyn KnowledgeHost, area: &str) -> Vec<Candidate
         .collect()
 }
 
-/// A text file's content for the index: `None` if binary or unreadable.
-fn read_text_file(path: &Path) -> Option<String> {
+/// A text file's content for the index (and `cortex_read`): `None` if binary or unreadable.
+pub fn read_text_file(path: &Path) -> Option<String> {
     let f = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     f.take(MAX_FILE + 1).read_to_end(&mut bytes).ok()?;

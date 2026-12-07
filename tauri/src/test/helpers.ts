@@ -1,7 +1,7 @@
 // Fake data only for the tests: no fake data lives in the app's code.
 import { vi } from 'vitest'
 import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
-import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
+import type { BotConfig, CreateChatOpts, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
 import { useBots } from '../state/bots'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
@@ -290,6 +290,7 @@ export function summaryOf(c: Conversation): ChatSummary {
     lastTurn: 'complete',
     permissions: c.permissions,
     knownMCPServers: [],
+    ...(c.kind ? { kind: c.kind } : {}),
   }
 }
 
@@ -518,8 +519,9 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       if (!c) throw { kind: 'notFound', message: 'Chat not found.' }
       return structuredClone(c)
     }),
-    createChat: vi.fn(async (projectId: string) => {
+    createChat: vi.fn(async (projectId: string, opts?: CreateChatOpts) => {
       const c = conversation(`CHAT-${++n}`, projectId)
+      if (opts?.kind) c.kind = opts.kind
       db.set(c.id, c)
       return summaryOf(c)
     }),
@@ -706,6 +708,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     smokeSearchDropIndex: vi.fn(async () => undefined),
     smokeSearchReport: vi.fn(async () => undefined),
+    smokeAskReport: vi.fn(async () => undefined),
     scanFiles: vi.fn(async (projectId: string) => fakeTree(projectId, fs, folders)),
     readFile: vi.fn(async (_p: string, path: string) => {
       const t = fs.get(path)

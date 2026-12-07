@@ -19,11 +19,12 @@ import { useMcp } from '../state/mcp'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { L, P, T } from '../ui/labels'
-import { selectInElement, useJump } from './jump'
+import { AskView } from './AskView'
+import { linesOf, renderedLine, selectInElement, useJump } from './jump'
 import type { TabItem } from './tabs'
 
 const pill = 'flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40'
-const KIND_LABEL: Record<TabItem['kind'], string> = { memory: 'Bot memory', chat: L.chat, session: L.session, mcp: 'MCP server' }
+const KIND_LABEL: Record<TabItem['kind'], string> = { memory: 'Bot memory', chat: L.chat, session: L.session, mcp: 'MCP server', ask: L.ask }
 
 function ReadOnlyBadge() {
   return (
@@ -72,9 +73,19 @@ function DocView({ project, item }: { project: Project; item: TabItem }) {
   // T18c: opened from a search result: the first match selected and in view.
   const textRef = useRef<HTMLDivElement>(null)
   const target = useJump((s) => s.targets[k])
+  // T18d: opened from a citation: the cited lines, as written, above the rendered text.
+  const [cited, setCited] = useState<{ from: number; to: number; lines: string[] } | null>(null)
   useEffect(() => {
     if (!target || !doc || !textRef.current) return
     if (target.term && selectInElement(textRef.current, target.term)) textRef.current.dataset.jumped = 'true'
+    else if (target.line) {
+      const from = target.line
+      const to = Math.max(from, target.toLine ?? from)
+      const lines = linesOf(doc.text, from, to)
+      setCited(lines.length ? { from, to, lines } : null)
+      const first = lines.map(renderedLine).find((l) => l.trim().length >= 3)
+      if (first && selectInElement(textRef.current, first)) textRef.current.dataset.jumped = 'true'
+    }
     useJump.getState().done(k, target.seq)
   }, [k, target, doc])
   const link = doc?.link
@@ -105,6 +116,14 @@ function DocView({ project, item }: { project: Project; item: TabItem }) {
           ) : (
             <>
               <p className="mb-4 text-[12.5px] text-muted">{P.readOnlyItem}</p>
+              {cited && (
+                <figure data-testid="cited-lines" className="mb-5 rounded-lg border border-[color-mix(in_oklab,var(--accent)_40%,transparent)] bg-[color-mix(in_oklab,var(--accent)_7%,transparent)] px-3 py-2">
+                  <figcaption className="mb-1 text-[12px] text-muted">{T.citedLines(cited.from, cited.to)}</figcaption>
+                  <pre data-verbatim className="overflow-x-auto font-mono text-[12.5px] leading-5 whitespace-pre-wrap">
+                    {cited.lines.join('\n')}
+                  </pre>
+                </figure>
+              )}
               {/* The item's own text: user data, shown as it is. */}
               <div ref={textRef} data-verbatim data-testid="item-text" className="text-[14.5px] leading-7">
                 <FinishedText text={doc.text} />
@@ -268,5 +287,6 @@ function McpView({ project, item }: { project: Project; item: TabItem }) {
 }
 
 export function ItemView({ project, item }: { project: Project; item: TabItem }) {
+  if (item.kind === 'ask') return <AskView project={project} />
   return item.kind === 'mcp' ? <McpView project={project} item={item} /> : <DocView project={project} item={item} />
 }

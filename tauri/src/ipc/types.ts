@@ -191,8 +191,12 @@ export type Conversation = {
   turnActive?: boolean
   lastRun?: Record<string, unknown>
   terminalSpans?: TerminalSpan[]
+  /** T18d: a Knowledge › Ask chat (absent: an ordinary chat). */
+  kind?: ChatKind
   messages: Message[]
 }
+/** T18d: what kind of chat (absent on disk for ordinary chats). */
+export type ChatKind = 'ask'
 export type ChatTurnState = 'none' | 'running' | 'complete' | 'interrupted' | 'error'
 export type ChatSummary = {
   id: string
@@ -208,6 +212,8 @@ export type ChatSummary = {
   knownMCPServers: string[]
   /** T10a: the chat is open in this terminal (in memory only). */
   liveTerminalId?: string
+  /** T18d: a Knowledge › Ask chat. */
+  kind?: ChatKind
 }
 export type ChatIndex = { chats: ChatSummary[]; warnings: string[] }
 export type LockOwner = { kind: string; id: string; title: string }
@@ -221,7 +227,7 @@ export type ChatEvent =
   | { type: 'stalled'; seconds: number }
   | { type: 'failed'; messageId: string; failure: Failure }
   | { type: 'finished'; status: TurnStatus }
-export type CreateChatOpts = { mode?: ChatMode; workspace?: ChatWorkspace }
+export type CreateChatOpts = { mode?: ChatMode; workspace?: ChatWorkspace; kind?: ChatKind }
 export type PermissionGrant = { kind: 'rule'; rule: string } | { kind: 'projectServers' } | { kind: 'editMode' }
 export type GrantScope = 'chat' | 'project'
 export type Suggestion =
@@ -585,8 +591,9 @@ export const isConversation = (v: unknown): v is Conversation =>
   only(
     v,
     ['id', 'projectID', 'title', 'sessionStarted', 'createdAt', 'mode', 'workspace', 'permissions', 'knownMCPServers', 'messages'],
-    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans'],
+    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans', 'kind'],
   ) &&
+  (v.kind === undefined || v.kind === 'ask') &&
   (v.terminalSpans === undefined || (Array.isArray(v.terminalSpans) && v.terminalSpans.every(isTerminalSpan))) &&
   isMode(v.mode) &&
   isWorkspace(v.workspace) &&
@@ -596,7 +603,8 @@ export const isConversation = (v: unknown): v is Conversation =>
 
 export const isChatSummary = (v: unknown): v is ChatSummary =>
   isObj(v) &&
-  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview', 'liveTerminalId']) &&
+  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview', 'liveTerminalId', 'kind']) &&
+  (v.kind === undefined || v.kind === 'ask') &&
   (v.liveTerminalId === undefined || isStr(v.liveTerminalId)) &&
   isStr(v.id) &&
   isMode(v.mode) &&
@@ -1879,7 +1887,21 @@ export type McpScopeView = {
   applies: string
   writable: boolean
 }
-export type McpCall = { time: string; agentKind: string; agentId: string; area?: string; server: string; tool: string; entryId?: string; ok: boolean; durationMs: number }
+export type McpCall = {
+  time: string
+  agentKind: string
+  agentId: string
+  area?: string
+  server: string
+  tool: string
+  entryId?: string
+  ok: boolean
+  durationMs: number
+  /** T18d: `cortex_search`, the query's length (never the query). */
+  queryLength?: number
+  /** T18d: `cortex_search` / `cortex_read`, how many results (never the results). */
+  results?: number
+}
 export type McpCallFilter = { entryId?: string; agentKind?: string; agentId?: string; area?: string }
 /** A row of the «Add MCP» sheet. `value: null` on a secret row keeps the stored secret. */
 export type EnvInput = { key: string; value: string | null; secret: boolean }
@@ -1931,7 +1953,9 @@ export const isMcpScopeView = (v: unknown): v is McpScopeView =>
   isBool(v.writable)
 export const isMcpCall = (v: unknown): v is McpCall =>
   isObj(v) &&
-  only(v, ['time', 'agentKind', 'agentId', 'server', 'tool', 'ok', 'durationMs'], ['area', 'entryId']) &&
+  only(v, ['time', 'agentKind', 'agentId', 'server', 'tool', 'ok', 'durationMs'], ['area', 'entryId', 'queryLength', 'results']) &&
+  (v.queryLength === undefined || typeof v.queryLength === 'number') &&
+  (v.results === undefined || typeof v.results === 'number') &&
   isStr(v.time) &&
   isStr(v.agentKind) &&
   isStr(v.agentId) &&

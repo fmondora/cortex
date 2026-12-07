@@ -39,6 +39,10 @@ export type ChatsState = {
   locks: Record<string, LockOwner | null>
   /** Grows at every `lock-changed`: whoever shows a lock asks Rust again (canonical paths). */
   lockVersion: number
+  /** T18d: the area's Knowledge › Ask chats (kept out of `indexes`: the chat lists never show them). */
+  asks: Record<string, ChatSummary[]>
+  /** T18d: the Ask chat open in the area's Ask tab. */
+  askCurrent: Record<string, string | null>
 
   setApi(api: IpcClient): void
   loadIndex(projectId: string): Promise<void>
@@ -61,7 +65,14 @@ export type ChatsState = {
   continueWaiting(chatId: string): void
   setLock(path: string, owner: LockOwner | null): void
   clearError(chatId: string): void
+  /** T18d: a new Ask chat in the area, opened in its Ask tab. */
+  newAsk(projectId: string): Promise<string | null>
+  /** T18d: opens an Ask chat in the area's Ask tab (never in the chat pane). */
+  openAsk(projectId: string, chatId: string | null): Promise<void>
 }
+
+/** T18d: Ask chats are listed apart from the area's chats. */
+export const isAskSummary = (c: Pick<ChatSummary, 'kind'>) => c.kind === 'ask'
 
 /* ---------- Funzioni pure (testate) ---------- */
 
@@ -249,9 +260,17 @@ export const useChats = create<ChatsState>()((set, get) => {
       return { turns, errors: { ...s.errors, [chatId]: errMessage(e) } }
     })
 
+  /** T18d: an Ask chat (it never becomes the chat pane's current chat). */
+  const isAsk = (projectId: string, chatId: string) => get().convs[chatId]?.kind === 'ask' || !!get().asks[projectId]?.some((c) => c.id === chatId)
+
   /** Updates the summary in the index without reloading it. */
   const putSummary = (projectId: string, summary: ChatSummary) =>
     set((s) => {
+      if (isAskSummary(summary)) {
+        const list = s.asks[projectId] ?? []
+        const asks = list.some((c) => c.id === summary.id) ? list.map((c) => (c.id === summary.id ? summary : c)) : [summary, ...list]
+        return { asks: { ...s.asks, [projectId]: asks } }
+      }
       const idx = s.indexes[projectId] ?? { chats: [], warnings: [], loaded: true }
       const chats = idx.chats.some((c) => c.id === summary.id) ? idx.chats.map((c) => (c.id === summary.id ? summary : c)) : [summary, ...idx.chats]
       const conv = s.convs[summary.id]
@@ -269,6 +288,8 @@ export const useChats = create<ChatsState>()((set, get) => {
     drafts: {},
     locks: {},
     lockVersion: 0,
+    asks: {},
+    askCurrent: {},
 
     setApi(api) {
       set({ api })
@@ -279,7 +300,9 @@ export const useChats = create<ChatsState>()((set, get) => {
       if (!api) return
       try {
         const idx = await api.listChats(projectId)
-        set((s) => ({ indexes: { ...s.indexes, [projectId]: { ...idx, loaded: true } } }))
+        const chats = idx.chats.filter((c) => !isAskSummary(c))
+        const asks = idx.chats.filter(isAskSummary).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        set((s) => ({ indexes: { ...s.indexes, [projectId]: { ...idx, chats, loaded: true } }, asks: { ...s.asks, [projectId]: asks } }))
       } catch (e) {
         set((s) => ({ indexes: { ...s.indexes, [projectId]: { chats: [], warnings: [errMessage(e)], loaded: true } } }))
       }
@@ -288,7 +311,7 @@ export const useChats = create<ChatsState>()((set, get) => {
     async openChat(projectId, chatId) {
       const api = get().api
       if (!api) return
-      set((s) => ({ current: { ...s.current, [projectId]: chatId } }))
+      if (!isAsk(projectId, chatId)) set((s) => ({ current: { ...s.current, [projectId]: chatId } }))
       try {
         const conv = await api.loadChat(projectId, chatId)
         // During a turn the in-memory copy is ahead of the file: do not overwrite it.
@@ -488,6 +511,25 @@ export const useChats = create<ChatsState>()((set, get) => {
 
     clearError(chatId) {
       set((s) => ({ errors: { ...s.errors, [chatId]: null } }))
+    },
+
+    async newAsk(projectId) {
+      const api = get().api
+      if (!api) return null
+      try {
+        const summary = await api.createChat(projectId, { kind: 'ask' })
+        putSummary(projectId, summary)
+        await get().openAsk(projectId, summary.id)
+        return summary.id
+      } catch (e) {
+        set((s) => ({ errors: { ...s.errors, [`ask:${projectId}`]: errMessage(e) } }))
+        return null
+      }
+    },
+
+    async openAsk(projectId, chatId) {
+      set((s) => ({ askCurrent: { ...s.askCurrent, [projectId]: chatId } }))
+      if (chatId && !get().convs[chatId]) await get().openChat(projectId, chatId)
     },
   }
 })

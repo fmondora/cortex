@@ -74,7 +74,7 @@ describe('albero (funzioni pure, come KnowledgeTree.filter)', () => {
 describe('scheda File', () => {
   it('tree, filter, keyboard: Enter opens the note in CodeMirror', async () => {
     const be = await start({ pane: 'files' })
-    const tree = await screen.findByRole('tree', { name: /Files of/ })
+    const tree = await screen.findByRole('tree', { name: /Notes and files of/ })
     expect(be.api.scanFiles).toHaveBeenCalledWith(P)
     expect(await screen.findByTestId('files-count')).toHaveTextContent('5 files · 3 notes')
     // Few notes: the «Notes» folder starts open.

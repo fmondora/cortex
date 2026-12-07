@@ -30,6 +30,8 @@ pub struct AppHost {
         Arc<crate::mcp_commands::AppAreas>,
         Arc<crate::mcp_registry::log::McpLog>,
     )>,
+    /// T18d: the knowledge index behind `cortex_search` / `cortex_read`.
+    pub knowledge: Option<crate::search::KnowledgeIndex>,
 }
 
 fn pick(v: &Value, keys: &[&str]) -> Value {
@@ -89,6 +91,10 @@ impl BotHost for AppHost {
         if let Some((_, _, log)) = &self.mcp {
             let _ = log.append(calls);
         }
+    }
+
+    fn knowledge(&self) -> Option<crate::search::KnowledgeIndex> {
+        self.knowledge.clone()
     }
 
     fn projects(&self) -> Vec<HostProject> {

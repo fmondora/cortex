@@ -116,10 +116,18 @@ export type PlaceState = {
   sideFile?: string
   /** T16a: the Notes pane's tabs (paths relative to the folder, at most 30); `file` stays the active one. */
   tabs?: PlaceTabs
+  /** T19a: the Knowledge pane's split layout and typed tabs (`tabs` stays the first pane's notes). */
+  knowledgeLayout?: SavedLayout
   /** Terminals alive at close (written only by Rust). */
   liveTerminals?: string[]
 }
 export type PlaceTabs = { items: { path: string; pinned: boolean }[]; active: number }
+/** T19a: one typed tab; `ref` is the path of a note or file, an item's reference otherwise. */
+export type SavedLayoutTab = { kind: string; ref: string; pinned: boolean; title?: string }
+export type SavedLayoutPane = { tabs: SavedLayoutTab[]; active: number }
+/** A leaf is a pane's index; a split's `ratio` is its first part's share in thousandths (100–900). */
+export type SavedLayoutNode = number | { dir: 'row' | 'column'; ratio: number; a: SavedLayoutNode; b: SavedLayoutNode }
+export type SavedLayout = { panes: SavedLayoutPane[]; split: SavedLayoutNode; active: number }
 export type AppStateFile = { version: number; window: WindowGeometry | null; location: StateLocation | null; projects: Record<string, PlaceState>; bots: Record<string, PlaceState> }
 /** The place and, per place (project id or `bot:<UUID>`), its whole state. */
 export type AppStatePatch = { location?: StateLocation; places?: Record<string, PlaceState> }
@@ -513,11 +521,22 @@ const isPlaceTabs = (v: unknown): v is PlaceTabs =>
   isNum(v.active) &&
   Array.isArray(v.items) &&
   v.items.every((t) => isObj(t) && keys(t, ['path', 'pinned']) && isStr(t.path) && isBool(t.pinned))
+const isLayoutTab = (t: unknown): t is SavedLayoutTab => isObj(t) && only(t, ['kind', 'ref', 'pinned'], ['title']) && isStr(t.kind) && isStr(t.ref) && isBool(t.pinned) && (t.title === undefined || isStr(t.title))
+const isLayoutNode = (n: unknown, depth = 0): n is SavedLayoutNode =>
+  isNum(n) || (depth < 4 && isObj(n) && keys(n, ['dir', 'ratio', 'a', 'b']) && (n.dir === 'row' || n.dir === 'column') && isNum(n.ratio) && isLayoutNode(n.a, depth + 1) && isLayoutNode(n.b, depth + 1))
+export const isSavedLayout = (v: unknown): v is SavedLayout =>
+  isObj(v) &&
+  keys(v, ['panes', 'split', 'active']) &&
+  isNum(v.active) &&
+  isLayoutNode(v.split) &&
+  Array.isArray(v.panes) &&
+  v.panes.every((p) => isObj(p) && keys(p, ['tabs', 'active']) && isNum(p.active) && Array.isArray(p.tabs) && p.tabs.every(isLayoutTab))
 export const isPlaceState = (v: unknown): v is PlaceState =>
   isObj(v) &&
-  only(v, [], [...PLACE_STR_KEYS, 'liveTerminals', 'tabs']) &&
+  only(v, [], [...PLACE_STR_KEYS, 'liveTerminals', 'tabs', 'knowledgeLayout']) &&
   PLACE_STR_KEYS.every((k) => v[k] === undefined || isStr(v[k])) &&
   (v.tabs === undefined || isPlaceTabs(v.tabs)) &&
+  (v.knowledgeLayout === undefined || isSavedLayout(v.knowledgeLayout)) &&
   (v.liveTerminals === undefined || (Array.isArray(v.liveTerminals) && v.liveTerminals.every(isStr)))
 const isPlaces = (v: unknown): v is Record<string, PlaceState> => isObj(v) && Object.values(v).every(isPlaceState)
 export const isAppStateFile = (v: unknown): v is AppStateFile =>
@@ -1563,6 +1582,31 @@ export const isMarketplacesView = (v: unknown): v is MarketplacesView =>
   listOf(isScanWarning)(v.warnings)
 export const isPluginActionResult = (v: unknown): v is PluginActionResult =>
   isObj(v) && keys(v, ['status', 'message', 'settingsHash']) && oneOf('done', 'conflict')(v.status) && isStr(v.message) && strOrNull(v.settingsHash)
+/* ---------- T19a: read-only snapshots in Knowledge tabs ---------- */
+
+export type SnapshotKind = 'mcpResult' | 'askAnswer'
+export type McpResultBody = { entryId: string; ok: boolean; serverName: string | null; tools: string[]; readOnlyTools: string[]; message: string; elapsedMs: number }
+export type AskAnswerBody = { chatId: string; question: string; answer: string }
+/** `<data>/knowledge-snapshots/<id>.json`: what was seen, when (`takenAt`) and from where (`source`). */
+export type KnowledgeSnapshot = { version: number; id: string; kind: SnapshotKind; projectId: string; title: string; source: string; takenAt: string; mcp?: McpResultBody; ask?: AskAnswerBody }
+/** No id: a new snapshot; an id: rewrite it (Refresh). */
+export type SnapshotInput = { id?: string | null; kind: SnapshotKind; projectId: string; title: string; source: string; mcp?: McpResultBody | null; ask?: AskAnswerBody | null }
+
+const isMcpResultBody = (v: unknown): v is McpResultBody =>
+  isObj(v) && keys(v, ['entryId', 'ok', 'serverName', 'tools', 'readOnlyTools', 'message', 'elapsedMs']) && isStr(v.entryId) && isBool(v.ok) && orNull(isStr)(v.serverName) && isStrArray(v.tools) && isStrArray(v.readOnlyTools) && isStr(v.message) && isNum(v.elapsedMs)
+const isAskAnswerBody = (v: unknown): v is AskAnswerBody => isObj(v) && keys(v, ['chatId', 'question', 'answer']) && isStr(v.chatId) && isStr(v.question) && isStr(v.answer)
+export const isKnowledgeSnapshot = (v: unknown): v is KnowledgeSnapshot =>
+  isObj(v) &&
+  only(v, ['version', 'id', 'kind', 'projectId', 'title', 'source', 'takenAt'], ['mcp', 'ask']) &&
+  isNum(v.version) &&
+  isStr(v.id) &&
+  (v.kind === 'mcpResult' || v.kind === 'askAnswer') &&
+  isStr(v.projectId) &&
+  isStr(v.title) &&
+  isStr(v.source) &&
+  isStr(v.takenAt) &&
+  (v.kind === 'mcpResult' ? isMcpResultBody(v.mcp) && v.ask === undefined : isAskAnswerBody(v.ask) && v.mcp === undefined)
+
 export const isMcpProbe = (v: unknown): v is McpProbe =>
   isObj(v) && only(v, ['serverId', 'ok', 'serverName', 'tools', 'message', 'elapsedMs'], ['readOnlyTools']) && isStr(v.serverId) && isBool(v.ok) && strOrNull(v.serverName) && isStrArray(v.tools) && (v.readOnlyTools === undefined || isStrArray(v.readOnlyTools)) && isStr(v.message) && isNum(v.elapsedMs)
 

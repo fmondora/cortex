@@ -1,0 +1,39 @@
+[
+  {
+    "version": 1,
+    "id": "7A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D",
+    "kind": "mcpResult",
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "title": "fake-docs · test result",
+    "source": "fake-docs",
+    "takenAt": "2026-12-07T10:04:00Z",
+    "mcp": {
+      "entryId": "E1E1E1E1-0000-4000-8000-000000000001",
+      "ok": true,
+      "serverName": "fake-docs",
+      "tools": [
+        "search",
+        "write"
+      ],
+      "readOnlyTools": [
+        "search"
+      ],
+      "message": "Connected: 2 tools.",
+      "elapsedMs": 41.5
+    }
+  },
+  {
+    "version": 1,
+    "id": "8B2C3D4E-5F6A-4B7C-9D8E-0F1A2B3C4D5E",
+    "kind": "askAnswer",
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "title": "What comes next?",
+    "source": "Ask",
+    "takenAt": "2026-12-07T10:05:00Z",
+    "ask": {
+      "chatId": "C0000000-0000-4000-8000-0000000000A5",
+      "question": "What comes next?",
+      "answer": "The parser [1](cortex:3F2504E0-4F89-11D3-9A0C-0305E82C3301/file:roadmap.md#L4-5)."
+    }
+  }
+]

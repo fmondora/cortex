@@ -8,19 +8,22 @@
 // - pinned tabs sit first, keep their order among themselves and are never replaced;
 // - a tab without a path is a «New tab» (the note list and the quick open prompt), unless it holds a
 //   read-only knowledge item (T18a: a bot memory, a chat, a Session, an MCP server), which has no path.
-//   Item tabs follow the same rules (one tab per item, replaced like a clean note); they are not saved
-//   in `tauri-state.json`, so they are dropped on restore (notes come back as before).
+//   Item tabs follow the same rules (one tab per item, replaced like a clean note). T19a: a snapshot tab
+//   (an MCP result, an Ask answer) is never replaced (it cannot be reopened from a list), and every
+//   typed tab is saved in the split layout (`files/layout.ts`); the T16a `tabs` key keeps the notes.
 
 import { baseName } from './tree'
 
 export const MAX_TABS = 30
 
 /** T18a: what a tab holds. `note` and `file` have a path; the others are read-only knowledge items.
- *  (T19a builds typed tabs and split on this.) */
-export type TabKind = 'note' | 'file' | 'memory' | 'chat' | 'session' | 'mcp' | 'ask'
+ *  T19a: `mcpResult` and `askAnswer` are read-only snapshots (`snapshot:<id>`). */
+export type TabKind = 'note' | 'file' | 'memory' | 'chat' | 'session' | 'mcp' | 'ask' | 'mcpResult' | 'askAnswer'
 export type ItemKind = Exclude<TabKind, 'note' | 'file'>
+export const ITEM_KINDS: ItemKind[] = ['memory', 'chat', 'session', 'mcp', 'ask', 'mcpResult', 'askAnswer']
 /** A read-only item in a tab: `ref` is its stable reference (Rust's for memories, chats and Sessions;
- *  `mcp:<server id>` for an MCP server; T18d: `ask:<area id>` for the area's Ask tab). */
+ *  `mcp:<server id>` for an MCP server; T18d: `ask:<area id>` for the area's Ask tab; T19a:
+ *  `snapshot:<UUID>` for a snapshot). */
 export type TabItem = { kind: ItemKind; ref: string; title: string }
 export type NoteTab = { id: number; path: string | null; pinned: boolean; item?: TabItem | null }
 
@@ -34,6 +37,10 @@ export function tabKind(t: Pick<NoteTab, 'path' | 'item'> | null | undefined): T
 }
 /** A «New tab»: no note, no item. */
 export const isEmptyTab = (t: NoteTab) => t.path === null && !t.item
+/** T19a: a snapshot (MCP result, Ask answer): never replaced by another item. */
+export const isSnapshotTab = (t: Pick<NoteTab, 'item'> | null | undefined) => t?.item?.kind === 'mcpResult' || t?.item?.kind === 'askAnswer'
+/** Can be replaced in place by another note or item: not pinned, nothing unsaved, not a snapshot. */
+const replaceable = (t: NoteTab, unsaved: (path: string) => boolean) => !t.pinned && !isSnapshotTab(t) && (t.path === null || !unsaved(t.path))
 export type TabStrip = { items: NoteTab[]; active: number }
 /** What `tauri-state.json` keeps (`tabs` per project): no empty tabs, no ids. */
 export type SavedTabs = { items: { path: string; pinned: boolean }[]; active: number }
@@ -79,7 +86,7 @@ function place(s: TabStrip, mine: (t: NoteTab) => boolean, content: Pick<NoteTab
   const at = s.items.findIndex(mine)
   if (at >= 0) return { ...s, active: at }
   const cur = s.items[s.active]
-  if (!o.newTab && cur && !cur.pinned && (cur.path === null || !o.unsaved(cur.path))) {
+  if (!o.newTab && cur && replaceable(cur, o.unsaved)) {
     const items = s.items.map((t, i) => (i === s.active ? filled(t, content) : t))
     return { items, active: s.active }
   }
@@ -87,7 +94,7 @@ function place(s: TabStrip, mine: (t: NoteTab) => boolean, content: Pick<NoteTab
   let after = cur ? s.active + 1 : items.length
   if (items.length >= MAX_TABS) {
     // At the limit: the oldest clean unpinned tab that is not the active one makes room.
-    const drop = items.findIndex((t, i) => i !== s.active && !t.pinned && (t.path === null || !o.unsaved(t.path)))
+    const drop = items.findIndex((t, i) => i !== s.active && replaceable(t, o.unsaved))
     // Nothing can go (all pinned or unsaved): no new tab; the caller tells the user.
     if (drop < 0) return s
     items.splice(drop, 1)
@@ -225,6 +232,8 @@ export const tabLabel = (t: Pick<NoteTab, 'path' | 'item'>, newTab: string) => t
 /* ---------- Shortcuts (active only while the Notes pane is visible) ---------- */
 
 export type TabAction = { kind: 'new' } | { kind: 'close' } | { kind: 'nth'; n: number } | { kind: 'cycle'; dir: 1 | -1 }
+/** T19a: ⌘\ splits right, ⌥⌘\ splits down, ⌘⌥← / ⌘⌥→ move the focus between panes. */
+export type PaneAction = { kind: 'split'; dir: 'row' | 'column' } | { kind: 'focus'; dir: 1 | -1 }
 type KeyLike = { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }
 
 /**
@@ -238,5 +247,14 @@ export function tabShortcut(e: KeyLike): TabAction | null {
   if (k === 't') return { kind: 'new' }
   const digit = /^Digit([1-9])$/.exec(e.code ?? '')?.[1] ?? (/^[1-9]$/.test(e.key) ? e.key : null)
   if (digit) return { kind: 'nth', n: Number(digit) }
+  return null
+}
+
+/** ⌘\, ⌥⌘\, ⌘⌥←, ⌘⌥→ (by key code: with ⌥ the key gives another character). */
+export function paneShortcut(e: KeyLike): PaneAction | null {
+  if (!e.metaKey || e.ctrlKey || e.shiftKey) return null
+  if (e.code === 'Backslash' || e.key === '\\') return { kind: 'split', dir: e.altKey ? 'column' : 'row' }
+  if (e.altKey && e.key === 'ArrowLeft') return { kind: 'focus', dir: -1 }
+  if (e.altKey && e.key === 'ArrowRight') return { kind: 'focus', dir: 1 }
   return null
 }

@@ -2,14 +2,17 @@
 // has only `cortex_search` and `cortex_read` on this area (Rust: `ask.rs`), and answers with numbered
 // citations that open the cited item at the cited lines (`cite.ts`). Ask chats are area chats with
 // `kind: "ask"`: they stay out of the Chat list and are reopened here, from «Earlier questions».
+// T19a: the last answer can go into its own tab as a read-only snapshot (to keep it beside a note).
 
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Sparkles } from 'lucide-react'
+import { PanelTop, Plus, Sparkles } from 'lucide-react'
 import { Composer } from '../chat/Composer'
 import { MessageList } from '../chat/MessageList'
 import { toItems, type MessageActions } from '../chat/Messages'
 import type { Project } from '../ipc/types'
 import { useChats } from '../state/chats'
+import { useFiles } from '../state/files'
+import { askAnswerOf, snapshotItem, useSnapshots } from '../state/snapshots'
 import { useApp } from '../state/store'
 import { chatTitle, L, P } from '../ui/labels'
 
@@ -47,6 +50,20 @@ export function AskView({ project }: { project: Project }) {
   const last = conv?.messages[conv.messages.length - 1]
   const version = `${conv?.messages.length ?? 0}:${last?.id ?? ''}:${last?.text.length ?? 0}:${last?.status ?? ''}`
   const running = !!turn
+  const answer = !running && chatId && conv ? askAnswerOf(chatId) : null
+  const [snapError, setSnapError] = useState<string | null>(null)
+  const openAnswer = async () => {
+    if (!chatId || !answer) return
+    const sn = useSnapshots.getState()
+    if (!sn.api && api) sn.setApi(api)
+    try {
+      const snap = await useSnapshots.getState().takeAsk(pid, chatId, answer.question, answer.answer)
+      setSnapError(null)
+      useFiles.getState().openItem(pid, snapshotItem(snap), { newTab: true })
+    } catch (e) {
+      setSnapError((e as { message?: string })?.message ?? String(e))
+    }
+  }
 
   let disabledReason: string | undefined
   if (!writable) disabledReason = 'Read-only: you can read the answers, not ask.'
@@ -83,6 +100,11 @@ export function AskView({ project }: { project: Project }) {
             ))}
           </select>
         )}
+        {answer && (
+          <button type="button" className={pill} disabled={!writable} onClick={() => void openAnswer()} data-testid="ask-open-in-tab">
+            <PanelTop className="size-3.5" aria-hidden /> {L.openInTab}
+          </button>
+        )}
         <button type="button" className={pill} disabled={!chatId} onClick={() => void useChats.getState().openAsk(pid, null)}>
           <Plus className="size-3.5" aria-hidden /> {L.newQuestion}
         </button>
@@ -100,9 +122,9 @@ export function AskView({ project }: { project: Project }) {
       ) : (
         <MessageList key={chatId} items={items} version={version} busy={running} actions={actions} sentAt={sentAt} />
       )}
-      {error && (
+      {(error || snapError) && (
         <p role="alert" className="mx-auto mb-1.5 w-full max-w-[var(--read)] px-6 text-[12.5px] text-fg">
-          {error}
+          {error ?? snapError}
         </p>
       )}
       <Composer value={draft} onChange={setDraft} onSend={(t) => void send(t)} onStop={() => chatId && useChats.getState().stop(chatId)} running={running} disabled={!!disabledReason} disabledReason={disabledReason} />

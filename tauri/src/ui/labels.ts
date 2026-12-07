@@ -208,6 +208,14 @@ export const L = {
   mcpScopeTitle: 'MCP servers it can use',
   mcpPolicy: 'MCP servers of new agents',
   mcpForSession: 'MCP servers for this session',
+
+  // T19a: split view and typed tabs
+  splitRight: 'Split right',
+  splitDown: 'Split down',
+  resizePanes: 'Resize the panes',
+  mcpResult: 'MCP result',
+  askAnswer: 'Ask answer',
+  openInTab: 'Open in a tab',
 } as const
 
 export type LabelKey = keyof typeof L
@@ -222,6 +230,12 @@ export const P = {
   // T16a
   pinnedTabHint: 'Pinned tab: unpin it to close it',
   tooManyTabs: 'Too many tabs with unsaved changes or pins: close one first',
+  // T19a
+  tooManyPanes: 'At most four panes: two across and two down',
+  snapshotGone: 'This snapshot is no longer there.',
+  snapshotReadOnly: 'A read-only snapshot: what was seen at that time. Refresh takes a new one.',
+  askRefreshHint: 'Refresh asks the question again, as a new turn of its Ask chat.',
+  splitShortcuts: '⌘\\ split right · ⌥⌘\\ split down · ⌘⌥← ⌘⌥→ move between panes · drag a tab to a pane edge to split there',
   newTabPrompt: 'Pick a note below, or press ⌘P to find one.',
   // T18a
   readOnlyItem: 'Read-only here: edit memories in the bot’s pages and proposals, chats and Sessions in their panes.',
@@ -325,6 +339,9 @@ export const T = {
   pluginsInstalledInArea: (n: number) => `${n} plugins installed in the area.`,
   runCommandsQuestion: (commands: string[], edits: boolean, writers: boolean) =>
     `Runs ${commands.length === 1 ? 'a command' : `${commands.length} commands`} in the ${edits ? 'worktree' : 'area'}: ${commands.join(' · ')}${writers ? ' (some steps can edit files: every command waits for your yes)' : ''}. Start?`,
+  // T19a
+  takenFrom: (when: string, source: string) => `Taken ${when} · from ${source}`,
+  paneLabel: (n: number) => `Pane ${n}`,
   // T16a
   closeUnsaved: (name: string) => `“${name}” has changes that could not be saved.`,
   closeConflict: (name: string) => `“${name}” changed on disk while you were editing it. Save writes yours over it.`,

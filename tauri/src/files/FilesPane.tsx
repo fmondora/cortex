@@ -1,6 +1,7 @@
 // The pane's Knowledge tab (T18a; the pane id stays `files`): the source groups in a left column, the
 // tab strip, and below it the open note, a read-only item (`ItemView`), or the tree (with breadcrumbs,
-// ⌘P and «New note») for a new tab. A file also opens beside the chat (`FileView embedded`). The editor
+// ⌘P and «New note») for a new tab. T19a: the area split into up to four panes (2×2), each with its
+// own tab strip; dividers drag; the active pane (outlined) gets the shortcuts. A file also opens beside the chat (`FileView embedded`). The editor
 // (CodeMirror) is a separate chunk, preloaded as soon as a tree is visible: opening a note does not
 // wait for the bundle.
 
@@ -13,13 +14,14 @@ import { useWork } from '../state/work'
 import { templatesFor, todayLabel, type NoteTemplate } from '../themes/templates'
 import { useThemeFor } from '../themes/ThemeProvider'
 import { Breadcrumb, FileTree } from './FileTree'
-import { NoteTabs } from './NoteTabs'
+import { NoteTabs, useDropHint, usePaneStrip, useTabShortcuts } from './NoteTabs'
 import { ItemView } from './ItemView'
 import { KnowledgeSources } from './KnowledgeSources'
-import { activeItem, type TabItem } from './tabs'
+import { isSplit, leaves, type LayoutNode, type NodePath, type SplitNode } from './layout'
+import { activeTab, type TabItem } from './tabs'
 import { useResume } from '../state/resume'
 import { baseName, dirName, fmtBytes, langOf } from './tree'
-import { L, P } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
 
 type EditorModule = typeof import('./NoteEditor')
 let editorModule: EditorModule | null = null
@@ -392,21 +394,118 @@ function useSidebarSources(projectId: string) {
 
 export function FilesPane({ project }: { project: Project }) {
   const pid = project.id
-  const open = useFiles((s) => s.open[pid] ?? null)
-  const item = useFiles((s) => activeItem(s.tabs[pid]))
-  const browseDir = useFiles((s) => s.browseDir[pid] ?? null)
-  const tree = useFiles((s) => s.trees[pid])
-  const emptyTab = useFiles((s) => (s.tabs[pid]?.items.length ?? 0) > 0 && !open) && !item
+  useTabShortcuts(pid)
+  const root = useFiles((s) => s.layouts[pid]?.root)
+  const panes = useFiles((s) => s.layouts[pid]?.panes.length ?? 1)
 
   useEffect(() => preloadEditor(), [])
 
   // T16a: the tab strip on top; below it the active note, or the tree for a «New tab» (and when no
   // tab is open). Only the active tab's editor is mounted: the others keep their state in the store.
-  // T18a: an item tab shows the item, read-only.
+  // T18a: an item tab shows the item, read-only. T19a: one such column per pane.
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="notes-pane">
-      <NoteTabs projectId={pid} />
-      <div className="min-h-0 flex-1">
+    <div className="flex h-full min-h-0 flex-col" data-testid="notes-pane" data-panes={panes}>
+      {root ? <LayoutView project={project} node={root} path={[]} multi={panes > 1} /> : <PaneView project={project} paneId={undefined} multi={false} />}
+    </div>
+  )
+}
+
+function LayoutView({ project, node, path, multi }: { project: Project; node: LayoutNode; path: NodePath; multi: boolean }) {
+  if (!isSplit(node)) return <PaneView project={project} paneId={node.pane} multi={multi} />
+  return <SplitView project={project} node={node} path={path} multi={multi} />
+}
+
+const STEP = 0.05
+
+/** Two parts and the divider between them (drag it, or ←/→ ↑/↓ on it). */
+function SplitView({ project, node, path, multi }: { project: Project; node: SplitNode; path: NodePath; multi: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const row = node.dir === 'row'
+  const set = (r: number) => useFiles.getState().setRatio(project.id, path, r)
+  const onDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const box = ref.current?.getBoundingClientRect()
+    if (!box) return
+    const move = (ev: PointerEvent) => set(row ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height)
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+  const onKey = (e: React.KeyboardEvent) => {
+    const less = row ? 'ArrowLeft' : 'ArrowUp'
+    const more = row ? 'ArrowRight' : 'ArrowDown'
+    if (e.key !== less && e.key !== more) return
+    e.preventDefault()
+    set(node.ratio + (e.key === more ? STEP : -STEP))
+  }
+  return (
+    <div ref={ref} className={`flex min-h-0 min-w-0 flex-1 ${row ? 'flex-row' : 'flex-col'}`} data-split={node.dir}>
+      <div className="flex min-h-0 min-w-0 flex-col" style={{ flex: `${node.ratio} 1 0px` }}>
+        <LayoutView project={project} node={node.a} path={[...path, 'a']} multi={multi} />
+      </div>
+      <div
+        role="separator"
+        tabIndex={0}
+        aria-label={L.resizePanes}
+        aria-orientation={row ? 'vertical' : 'horizontal'}
+        aria-valuemin={10}
+        aria-valuemax={90}
+        aria-valuenow={Math.round(node.ratio * 100)}
+        data-testid="pane-divider"
+        onPointerDown={onDown}
+        onKeyDown={onKey}
+        className={`shrink-0 bg-line transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--accent)_45%,var(--line))] focus-visible:bg-[color-mix(in_oklab,var(--accent)_45%,var(--line))] focus-visible:outline-none ${row ? 'w-px cursor-col-resize px-[2px] bg-clip-content' : 'h-px cursor-row-resize py-[2px] bg-clip-content'}`}
+      />
+      <div className="flex min-h-0 min-w-0 flex-col" style={{ flex: `${1 - node.ratio} 1 0px` }}>
+        <LayoutView project={project} node={node.b} path={[...path, 'b']} multi={multi} />
+      </div>
+    </div>
+  )
+}
+
+const ZONE_CLASS: Record<string, string> = {
+  left: 'inset-y-0 left-0 w-1/2',
+  right: 'inset-y-0 right-0 w-1/2',
+  top: 'inset-x-0 top-0 h-1/2',
+  bottom: 'inset-x-0 bottom-0 h-1/2',
+  center: 'inset-0',
+}
+
+/** One pane: its tab strip and its active tab. */
+function PaneView({ project, paneId, multi }: { project: Project; paneId: number | undefined; multi: boolean }) {
+  const pid = project.id
+  const strip = usePaneStrip(pid, paneId)
+  const active = useFiles((s) => paneId === undefined || s.layouts[pid]?.active === paneId)
+  const number = useFiles((s) => {
+    const l = s.layouts[pid]
+    return l && paneId !== undefined ? leaves(l.root).indexOf(paneId) + 1 : 1
+  })
+  const zone = useDropHint((s) => (s.hint && s.hint.paneId === paneId ? s.hint.zone : null))
+  const browseDir = useFiles((s) => s.browseDir[pid] ?? null)
+  const tree = useFiles((s) => s.trees[pid])
+  const tab = activeTab(strip)
+  const item = tab?.item ?? null
+  const open = tab?.path ?? null
+  const emptyTab = (strip?.items.length ?? 0) > 0 && !open && !item
+  const focus = () => paneId !== undefined && useFiles.getState().focusPane(pid, paneId)
+  return (
+    <section
+      aria-label={multi ? T.paneLabel(number) : undefined}
+      data-testid="knowledge-tabs-pane"
+      data-pane={paneId ?? ''}
+      data-active={active}
+      onPointerDownCapture={focus}
+      onFocusCapture={focus}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${multi && active ? 'outline outline-1 -outline-offset-1 outline-[color-mix(in_oklab,var(--accent)_55%,transparent)]' : ''}`}
+    >
+      <NoteTabs projectId={pid} paneId={paneId} />
+      <div className="relative min-h-0 flex-1" data-pane-body={paneId}>
         {item ? (
           <ItemView key={item.ref} project={project} item={item} />
         ) : open ? (
@@ -414,8 +513,9 @@ export function FilesPane({ project }: { project: Project }) {
         ) : (
           <FilesBrowser project={project} browseDir={browseDir} tree={tree} emptyTab={emptyTab} />
         )}
+        {zone && <div aria-hidden data-testid="drop-zone" data-zone={zone} className={`pointer-events-none absolute rounded-md bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] ring-1 ring-[color-mix(in_oklab,var(--accent)_45%,transparent)] ${ZONE_CLASS[zone]}`} />}
       </div>
-    </div>
+    </section>
   )
 }
 

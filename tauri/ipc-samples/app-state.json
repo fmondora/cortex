@@ -12,6 +12,15 @@
       "file": "docs/impl/T10a-chat-terminale.md",
       "sideFile": "README.md",
       "tabs": { "items": [{ "path": "README.md", "pinned": true }, { "path": "docs/impl/T10a-chat-terminale.md", "pinned": false }], "active": 1 },
+      "knowledgeLayout": {
+        "panes": [
+          { "tabs": [{ "kind": "note", "ref": "README.md", "pinned": true }, { "kind": "note", "ref": "docs/impl/T10a-chat-terminale.md", "pinned": false }], "active": 1 },
+          { "tabs": [{ "kind": "mcpResult", "ref": "snapshot:7A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D", "pinned": false, "title": "fake-docs · test result" }, { "kind": "chat", "ref": "chat:11111111-2222-4333-8444-555555555555", "pinned": false, "title": "Plan" }], "active": 0 },
+          { "tabs": [{ "kind": "askAnswer", "ref": "snapshot:8B2C3D4E-5F6A-4B7C-9D8E-0F1A2B3C4D5E", "pinned": false, "title": "What comes next?" }], "active": 0 }
+        ],
+        "split": { "dir": "row", "ratio": 450, "a": 0, "b": { "dir": "column", "ratio": 600, "a": 1, "b": 2 } },
+        "active": 1
+      },
       "liveTerminals": ["22222222-3333-4444-8555-666666666666"]
     }
   },

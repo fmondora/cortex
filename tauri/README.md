@@ -8,7 +8,16 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T18d**: **Ask with citations, `cortex_search` and `cortex_read`** (Knowledge › Ask, a
+**Status: round T19a**: **split view and typed tabs** in the Knowledge pane (`../docs/impl/T19-split-editor.md`
+§0, §1 and I14; the editor, T19b, is a later round; T16b is on hold). Up to 4 panes (2×2), each with its own
+tab strip: ⌘\ splits right, ⌥⌘\ down, or drag a tab onto a pane's edge; tabs move between panes by drag;
+draggable dividers; one active pane (outlined) that the T16a shortcuts act on, ⌘⌥←/→ moves the focus. Tabs
+are typed (note, file, memory, chat, session, MCP server, Ask, MCP result, Ask answer) and all come back
+after a restart; an MCP test result and an Ask answer open as **read-only snapshots** with their time and
+source, and Refresh runs the source again. Try it by hand in «Try T19a by hand»; how it works in «Split
+view and typed tabs (T19a)»; deviations in «Deviations from the T19a spec».
+
+Round T18d: **Ask with citations, `cortex_search` and `cortex_read`** (Knowledge › Ask, a
 chat whose agent has only Cortex's two knowledge tools on the area and answers with numbered citations that
 open the item at the cited lines; bots get both tools and keep `Read Glob Grep`; `../docs/impl/T18-knowledge.md`
 §0, §1, §5; T16b is on hold). Also: «Files» never names a section (a guard next to the «no visible Project»
@@ -1407,6 +1416,44 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T19a by hand
+
+Isolated data, a fake HOME, an area folder in `/tmp`, a fake MCP server script in `/tmp`, the **file**
+secret backend (never the Keychain) and the **fake** Claude (never the real one):
+
+```sh
+P=/tmp/cortex-tauri-t19a-try; rm -rf $P; mkdir -p $P/home $P/data $P/area
+printf '# Alpha\n\nThe left note.\n' > $P/area/a.md
+printf '# Beta\n\nThe right note.\n' > $P/area/b.md
+cat > $P/mcp.py <<'PY'
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("method") == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "fake-docs"}}}), flush=True)
+    elif m.get("method") == "tools/list":
+        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"tools": [{"name": "search", "annotations": {"readOnlyHint": True}}, {"name": "write"}]}}), flush=True)
+PY
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=file:$P/secrets.json \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=ask \
+  src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P/area` as an area, open `a.md` in Knowledge. **⌘\** splits right (the new pane shows the same
+note; type in one pane and the other follows, one autosave); open `b.md` there. **⌥⌘\** splits the
+active pane down; a fifth pane is refused with a hint (at most 2×2). Click a pane or press **⌘⌥←/→**: the
+outline moves, and ⌘W / ⌘1…9 / ⌃Tab act on that pane only. Drag a tab onto another pane's strip, onto its
+middle (it joins that pane) or onto an edge (a new pane there; the drop zone is highlighted). Drag a
+divider (or focus it and press ←/→). Close a pane's last tab: the pane closes. In Settings › Agents › MCP
+servers add `fake-docs` (stdio, `/usr/bin/python3`, arguments `-I $P/mcp.py`) on the area, open it from
+Knowledge, «Test connection», then **Open in a tab**: a read-only tab «fake-docs · test result» with
+«Taken … · from fake-docs» in its header; **Refresh** asks first, like the test, and runs it again. In
+**Ask** ask something, then **Open in a tab** under the answer: a read-only Ask answer; Refresh asks the
+same question again as a new turn of that Ask chat. Quit and relaunch: the panes, the dividers, the
+active pane and every tab come back (a note deleted meanwhile is simply gone). `cat
+$P/data/tauri-state.json` shows `knowledgeLayout` next to `tabs`; `ls $P/data/knowledge-snapshots`
+the snapshots (closing a snapshot's last tab deletes its file). At the end `rm -rf $P`.
+
 ### Try T18d by hand
 
 Isolated data, a fake HOME, two area folders in `/tmp`, the **fake** Claude (never the real one):
@@ -1730,6 +1777,50 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Split view and typed tabs (T19a)
+
+- **Layout**: a binary split tree whose leaves are panes (`src/files/layout.ts`, pure functions:
+  `splitPane`, `edgeSplit`, `dropZone`, `removePane`, `setRatio`, `neighbour`, `toSavedLayout` /
+  `fromSavedLayout`). At most 4 panes and at most 2 columns × 2 rows; a split that would go beyond is
+  refused with «At most four panes (two by two).». Each pane has its own strip with the T16a rules
+  (30 tabs, pinned first); `tabs[place]` in `src/state/files.ts` mirrors the active pane's strip, so
+  everything that read the open tab keeps working, and `layouts[place]` holds all the panes.
+- **Active pane**: the one clicked or focused last, outlined when there are several; the T16a shortcuts,
+  the menu's ⌘W, «Open in a new tab» and the hints act on it. ⌘\ / ⌥⌘\ / ⌘⌥←/→ are caught on the window
+  in the capture phase (CodeMirror binds ⌥⌘\ to «indent selection»). ⌘\ copies the active tab into the
+  new pane. ⌘⌥←/→ follows the reading order (left to right, top to bottom) and stops at the ends.
+- **Drag**: a tab dropped on a strip goes at that place; on a pane's body, its outer quarter on each side is
+  an edge (a new pane beside it), the rest joins the pane. The source pane closes if left empty.
+- **Same note in two panes**: one `DocState` (one draft, one autosave, one conflict check); each pane
+  has its own CodeMirror editor, the user's changes are copied to the others (not into their undo
+  history); a reload from disk reaches all of them.
+- **Typed tabs** (`src/files/tabs.ts`): `note | file | memory | chat | session | mcp | ask | mcpResult |
+  askAnswer`, with a `ref` (the relative path for notes and files, the T18a item ref otherwise,
+  `snapshot:<UUID>` for snapshots) and a title. Snapshot tabs are never replaced by a later click.
+- **Snapshots** (`src-tauri/src/knowledge_snapshots.rs`, `src/state/snapshots.ts`): an MCP result (from the
+  MCP view's «Open in a tab» after «Test connection») or an Ask answer (from the Ask tab's «Open in a
+  tab») kept read-only. Refresh: an MCP result runs the test again (`knowledge_snapshot_mcp`, confirmed
+  first, the same question as «Test connection»; never on restore); an Ask answer asks the same question
+  again as a new turn of its Ask chat and keeps the new answer. Commands `knowledge_snapshot_save`,
+  `_read`, `_delete`, `knowledge_snapshot_mcp`; a snapshot belongs to its place (area or bot) and is read
+  only from there. A snapshot no tab holds any more is deleted.
+- **On disk** (new, additive):
+  - `<data>/knowledge-snapshots/<UUID>.json`: `{ version: 1, id, kind: "mcpResult" | "askAnswer",
+    projectId, title, source, takenAt, mcp?: { entryId, ok, serverName, tools, readOnlyTools, message,
+    elapsedMs }, ask?: { chatId, question, answer } }` (texts clipped at 256 KB, title and source at 200
+    characters; an unreadable file is moved to a backup beside it and the tab is dropped). Sample:
+    `ipc-samples/knowledge-snapshots.json`.
+  - `tauri-state.json`, per area and bot, optional key `knowledgeLayout`: `{ panes: [{ tabs: [{ kind,
+    ref, pinned, title? }], active }], split, active }`, where `split` is a pane index or `{ dir: "row" |
+    "column", ratio, a, b }` and `ratio` is the first part in thousandths (100–900). Read leniently
+    (`KnowledgeLayout::sanitized`): wrong or duplicate tabs are dropped, empty panes closed, the tree
+    collapsed, more than 2×2 refused; a change with a note or file path outside the folder is refused.
+    `tabs` is still written as the first pane's notes, so an older build restores those.
+- **Restore** (`src/state/resume.ts`): `knowledgeLayout` is used only if its first pane's notes match
+  `tabs` (otherwise an older build changed `tabs` meanwhile, and `tabs` wins). Missing items are dropped
+  silently (notes and files by `file_status`, memories, chats and Sessions by the knowledge sources, MCP
+  servers by the registry, snapshots by reading them); a pane left empty closes.
 
 ## Ask and the knowledge tools (T18d)
 
@@ -2180,6 +2271,17 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=split` (T19a, debug only; `scripts/smoke-t19a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t19a`,
+fake HOME, an area in `/tmp` with `a.md` and `b.md`, a fake stdio MCP server in `/tmp` (it counts its
+starts), the file secret backend, no agent. First start: `a.md`, ⌘\, `b.md` in the new pane, the divider
+at 40 %, the MCP server tested into a snapshot tab beside `b.md` (read-only, time and source shown), `a.md`
+edited in the left pane, notes and state flushed; Rust checks the layout and the snapshot file and prints
+`{"smoke":"ok","phase":1,"panes":2,"tabs":3,"mcpTab":true}`. Second start: the restore brings back the
+panes, the tabs, the active pane, the divider and the edit:
+`{"smoke":"ok","phase":2,"layoutRestored":true,"panes":2,"tabs":3}`. Each under 60 s; the script also
+checks the on-disk layout and `tabs`, one snapshot file, the edit in `a.md` only, that the MCP server
+started once (the restore does not run it) and that no process is left.
 
 `CORTEX_SMOKE=knowledge-ask` (T18d, debug only; `scripts/smoke-t18d.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t18d`,
 fake HOME, two areas in `/tmp` («ask» and «other») with the same word in their notes, a bot enabled on
@@ -2747,6 +2849,24 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T19a spec
+
+- **A snapshot is deleted when no tab holds it any more** (closing its last tab, or the pane that held it):
+  the spec does not say when a snapshot ends; this keeps `knowledge-snapshots/` from growing.
+- **Snapshot tabs are never replaced in place** by a later click (a plain item tab is, as in T16a).
+- **⌘\ / ⌥⌘\ copy the active tab into the new pane** (as editors do); with an empty tab the new pane
+  starts empty.
+- **⌘⌥←/→ follow the reading order** across all panes (also up and down in a 2×2) and stop at the ends.
+- **The divider's ratio is saved in thousandths** (`400` for 40 %), so the Rust state keeps `Eq`.
+- **All typed tabs come back after a restart** (T18d said the Ask tab and the item tabs were dropped). So
+  the T13a / T17 screen walk now opens a new tab before its «knowledge» screen (the second walk would
+  otherwise start on the first one's Ask tab).
+- **The screen walks' watchdog is 55 s** (`smoke::timeout_for`: `english`, `areas`, `areas-plant`; the
+  others keep 30 s): the walks already took about 29 s before T19a, against the 30 s limit.
+- **The MCP result tab is opened from the MCP view** («Open in a tab» after «Test connection»), the Ask
+  answer from the Ask tab («Open in a tab» under a complete answer); neither is opened automatically.
+- No new dependencies.
 
 ## Deviations from the T18d spec
 

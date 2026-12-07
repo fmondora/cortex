@@ -14,6 +14,8 @@ import { BOT_PREFIX, placeId } from '../bots/model'
 import { useBots } from './bots'
 import { useChats } from './chats'
 import { toSaved } from '../files/tabs'
+import { toSavedLayout } from '../files/layout'
+import type { SavedLayout, SavedLayoutTab } from '../ipc/types'
 import { useFiles } from './files'
 import { clearRestoredChats, setRestoredChat } from './restoreSeed'
 import { fallbackSelection, onBoot, useApp, type Selection } from './store'
@@ -176,8 +178,15 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
     }
   }
   // T16a: the tabs (order, pinned, active); those whose file is gone are dropped silently. Without
-  // `tabs` (an older build wrote the state) `file` opens as a single tab.
+  // `tabs` (an older build wrote the state) `file` opens as a single tab. T19a: the split layout, if
+  // there is one and an older build did not change the tabs since.
   const openTabs = async () => {
+    const layout = p.knowledgeLayout
+    if (layout && layoutMatchesTabs(layout, p.tabs)) {
+      const there = await existingTabs(api, place, layout)
+      useFiles.getState().restoreLayout(place, layout, (t) => there.has(tabKey(t)))
+      return
+    }
     const saved = p.tabs
     if (!saved || saved.items.length === 0) return openIfThere(p.file, false)
     const paths = [...new Set(saved.items.map((t) => t.path))]
@@ -227,6 +236,69 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
   await Promise.all(jobs)
 }
 
+/* ---------- T19a: the layout's tabs that still exist ---------- */
+
+const tabKey = (t: Pick<SavedLayoutTab, 'kind' | 'ref'>) => `${t.kind}\u0000${t.ref}`
+
+/** The layout was written with these `tabs` (its first pane's notes): an older build did not touch them. */
+export function layoutMatchesTabs(layout: SavedLayout, tabs: PlaceState['tabs']): boolean {
+  const first = typeof layout.split === 'number' ? layout.split : leftmost(layout.split)
+  const pane = layout.panes[first]
+  const notes = (pane?.tabs ?? []).filter((t) => t.kind === 'note' || t.kind === 'file').map((t) => t.ref)
+  const saved = (tabs?.items ?? []).map((t) => t.path)
+  return notes.length === saved.length && notes.every((p, i) => p === saved[i])
+}
+function leftmost(n: SavedLayout['split']): number {
+  return typeof n === 'number' ? n : leftmost(n.a)
+}
+
+/** The T16a `tabs` of a layout: the notes of its first pane (the active one by position among them). */
+export function firstNotes(l: SavedLayout): NonNullable<PlaceState['tabs']> | null {
+  const pane = l.panes[leftmost(l.split)]
+  if (!pane) return null
+  const items: { path: string; pinned: boolean }[] = []
+  let active = 0
+  pane.tabs.forEach((t, i) => {
+    const note = t.kind === 'note' || t.kind === 'file'
+    if (i === pane.active) active = note ? items.length : Math.max(0, items.length - 1)
+    if (note) items.push({ path: t.ref, pinned: t.pinned })
+  })
+  return items.length ? { items, active } : null
+}
+
+/** Which tabs of the layout still hold: notes and files on disk, items in the area's lists, snapshots
+ *  in their folder. A check that fails counts as «gone» (dropped silently). */
+async function existingTabs(api: IpcClient, place: string, layout: SavedLayout): Promise<Set<string>> {
+  const all = layout.panes.flatMap((p) => p.tabs)
+  const out = new Set<string>()
+  const ok = (t: SavedLayoutTab) => out.add(tabKey(t))
+  const kinds = new Set(all.map((t) => t.kind))
+  const sources = kinds.has('memory') || kinds.has('chat') || kinds.has('session') ? api.knowledgeSources(place).catch(() => null) : Promise.resolve(null)
+  const registry = kinds.has('mcp') && !place.startsWith('bot:') ? api.mcpRegistry(place).catch(() => null) : Promise.resolve(null)
+  const { mcpRef } = kinds.has('mcp') ? await import('../mcp/entry') : { mcpRef: null }
+  await Promise.all(
+    all.map(async (t) => {
+      try {
+        if (t.kind === 'note' || t.kind === 'file') {
+          if ((await api.fileStatus(place, t.ref)).exists) ok(t)
+        } else if (t.kind === 'memory' || t.kind === 'chat' || t.kind === 'session') {
+          const s = await sources
+          if (s && [...s.history, ...s.memories.flatMap((m) => m.items)].some((i) => i.ref === t.ref)) ok(t)
+        } else if (t.kind === 'mcp') {
+          const r = await registry
+          if (r && mcpRef && r.entries.some((e) => mcpRef(e) === t.ref)) ok(t)
+        } else if (t.kind === 'mcpResult' || t.kind === 'askAnswer') {
+          const id = t.ref.startsWith('snapshot:') ? t.ref.slice('snapshot:'.length) : ''
+          if (id && (await api.knowledgeSnapshotRead(place, id))) ok(t)
+        } else if (t.kind === 'ask') ok(t)
+      } catch {
+        // Unreadable: as if gone.
+      }
+    }),
+  )
+  return out
+}
+
 /* ---------- Towards Rust: what changes ---------- */
 
 /** A place's state now: the saved one, with what the stores know about that place on top (a key
@@ -250,8 +322,12 @@ export function placeStateNow(place: string): PlaceState {
   over('sessionID', w.currentSession)
   over('file', f.open)
   over('sideFile', f.side)
-  if (place in f.tabs) {
-    const t = toSaved(f.tabs[place])
+  // T19a: the layout (every pane, typed tabs); `tabs` is its first pane's notes, for older builds.
+  const layout = place in f.layouts ? toSavedLayout(f.layouts[place]) : undefined
+  if (layout) out.knowledgeLayout = layout
+  else if (layout === null) delete out.knowledgeLayout
+  if (place in f.tabs || layout !== undefined) {
+    const t = layout !== undefined ? (layout && firstNotes(layout)) : toSaved(f.tabs[place])
     if (t) {
       out.tabs = t
       // `file` stays the active tab's note (older builds restore at least that one).
@@ -277,6 +353,7 @@ function startSync(api: IpcClient) {
       ...Object.keys(useChats.getState().current),
       ...Object.keys(useFiles.getState().open),
       ...Object.keys(useFiles.getState().tabs),
+      ...Object.keys(useFiles.getState().layouts),
       ...Object.keys(useFiles.getState().side),
       ...Object.keys(useResume.getState().sidebarTab),
     ])
@@ -304,7 +381,7 @@ function startSync(api: IpcClient) {
     // Only if one of the lists that matter changed (a chat's streaming does not touch these).
     const w = useWork.getState()
     const f = useFiles.getState()
-    const next = [useApp.getState().selection, w.pane, w.currentTerminal, w.currentSession, useChats.getState().current, f.open, f.tabs, f.side, useResume.getState().sidebarTab]
+    const next = [useApp.getState().selection, w.pane, w.currentTerminal, w.currentSession, useChats.getState().current, f.open, f.tabs, f.layouts, f.side, useResume.getState().sidebarTab]
     if (next.length === refs.length && next.every((v, i) => v === refs[i])) return
     refs = next
     if (scheduled) return

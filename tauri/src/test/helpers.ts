@@ -5,7 +5,8 @@ import type { BotConfig, CreateChatOpts, BotDraft, BotView, Capability, ProjectQ
 import { useBots } from '../state/bots'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
-import type { FolderCheck, KnowledgeDoc, KnowledgeEntry, KnowledgeSources } from '../ipc/types'
+import type { FolderCheck, KnowledgeDoc, KnowledgeEntry, KnowledgeSnapshot, KnowledgeSources, SnapshotInput } from '../ipc/types'
+import { initialSnapshots, useSnapshots } from '../state/snapshots'
 import type { IndexStatus, SearchHit, SearchQuery, SearchResults } from '../ipc/types'
 import type { InferProgress, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineQuestion, PipelineView, RunView, SaveOutcome } from '../ipc/types'
 import { usePipelines } from '../state/pipelines'
@@ -59,11 +60,12 @@ export function resetStore() {
   useBots.setState({ ...initialBots, api: null, load: null, error: null, notice: null, caps: [], templates: [], queues: {}, newOpen: false })
   useAgentic.setState({ ...initialAgentic, api: null, maps: {}, loading: {}, errors: {}, page: {}, details: {}, detailErrors: {}, drafts: {}, base: {}, conflicts: {}, saving: {}, notices: {}, markets: {}, marketErrors: {}, busyPlugin: {}, probes: {} })
   usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
-  useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
+  useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, layouts: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
   useKnowledge.setState({ api: null, sources: {}, errors: {}, docs: {}, docErrors: {}, collapsed: {} })
   useSearch.setState({ api: null, open: false, query: '', area: 'all', group: null, results: null, pending: false, error: null, status: null })
   useJump.setState({ targets: {} })
   useMcp.setState({ ...initialMcp, registries: {}, errors: {}, tests: {}, scopes: {}, scopeErrors: {}, calls: {}, policy: null })
+  useSnapshots.setState({ ...initialSnapshots, items: {}, errors: {}, busy: {} })
   clearViews()
 }
 
@@ -456,6 +458,18 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   /** T18a: bot memory files by `BOTID:file` (every bot has SOUL.md and MEMORY.md unless set here;
    *  `null` hides a file). Reads are counted: nothing here can be written. */
   const knowledge = { files: new Map<string, string | null>(), reads: [] as string[], searches: [] as SearchQuery[], status: { state: 'ready', done: 0, total: 0, items: 0, inMemory: false } as IndexStatus }
+  /** T19a: the snapshots (`knowledge-snapshots/`), and how many MCP tests they ran. */
+  const snapshots = { items: new Map<string, KnowledgeSnapshot>(), mcpRuns: 0, seq: 0 }
+  const saveSnapshot = (input: SnapshotInput): KnowledgeSnapshot => {
+    const id = input.id ?? `5A000000-0000-4000-8000-${String(++snapshots.seq).padStart(12, '0')}`
+    const old = snapshots.items.get(id)
+    if (input.id && old && old.projectId !== input.projectId) throw { kind: 'notFound', message: 'Snapshot not found.' }
+    const s: KnowledgeSnapshot = { version: 1, id, kind: input.kind, projectId: input.projectId, title: input.title, source: input.source, takenAt: new Date(Date.UTC(2026, 11, 7, 10, 0, snapshots.seq + snapshots.mcpRuns)).toISOString().replace(/\.\d+Z$/, 'Z') }
+    if (input.mcp) s.mcp = structuredClone(input.mcp)
+    if (input.ask) s.ask = structuredClone(input.ask)
+    snapshots.items.set(id, s)
+    return structuredClone(s)
+  }
   /** T18c: a substring search over the fake sources (the fake files belong to the first area asked). */
   const fakeSearch = (q: SearchQuery): SearchResults => {
     const words = q.query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
@@ -1034,10 +1048,25 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeRestoreFirst: vi.fn(async () => undefined),
     setNotesTabs: vi.fn(async () => undefined),
     smokeTabsReport: vi.fn(async () => undefined),
+    smokeSplitReport: vi.fn(async () => undefined),
+    knowledgeSnapshotSave: vi.fn(async (input: SnapshotInput) => saveSnapshot(input)),
+    knowledgeSnapshotRead: vi.fn(async (projectId: string, id: string) => {
+      const s = snapshots.items.get(id)
+      if (!s || s.projectId !== projectId) throw { kind: 'notFound', message: 'Snapshot not found.' }
+      return structuredClone(s)
+    }),
+    knowledgeSnapshotDelete: vi.fn(async (_p: string, id: string) => void snapshots.items.delete(id)),
+    knowledgeSnapshotMcp: vi.fn(async (projectId: string, entryId: string, snapshotId: string | null) => {
+      const e = mcp.added.get(entryId)
+      if (!e) throw { kind: 'notFound', message: 'This MCP server is not in the area.' }
+      snapshots.mcpRuns++
+      const tools = ['search', ...Array.from({ length: snapshots.mcpRuns }, (_, i) => `tool${i}`)]
+      return saveSnapshot({ id: snapshotId, kind: 'mcpResult', projectId, title: `${e.name} · test result`, source: e.name, mcp: { entryId, ok: true, serverName: 'fake', tools, readOnlyTools: ['search'], message: `Connected: ${tools.length} tools.`, elapsedMs: 5 } })
+    }),
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

@@ -91,6 +91,9 @@ export async function runEnglishSmoke(api: IpcClient, projects: Project[], mode:
     await screen('terminal', () => (q('main')?.textContent ?? '').includes('No terminals open'))
 
     useWork.getState().setPane(pid, 'files')
+    // T19a: typed tabs come back after a restart (the second walk starts on the first one's Ask tab):
+    // a new tab shows the browser.
+    useFiles.getState().newTab(pid)
     await screen('files', () => !!q('[data-testid=files-browser]'))
 
     // T18d: Knowledge › Ask (a tab of the Knowledge pane).

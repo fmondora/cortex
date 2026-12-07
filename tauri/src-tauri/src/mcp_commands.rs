@@ -352,6 +352,40 @@ pub async fn mcp_test(
         .await
 }
 
+/// T19a: «Test connection» into a read-only snapshot (a Knowledge tab): the same explicit test (the
+/// UI asks first, like `mcp_test`), its result written to `knowledge-snapshots/`. With `snapshot_id`
+/// it is a Refresh: the same snapshot, rewritten with the new result and time.
+#[tauri::command]
+pub async fn knowledge_snapshot_mcp(
+    project_id: String,
+    entry_id: String,
+    snapshot_id: Option<String>,
+    state: State<'_, AppState>,
+) -> CortexResult<crate::knowledge_snapshots::KnowledgeSnapshot> {
+    state.gate.check()?;
+    let p = state.project_full(&project_id)?;
+    let registry = Arc::clone(&state.mcp);
+    let areas = areas_of(&state);
+    let data = state.gate.path();
+    let place = p.id.to_uppercase();
+    blocking(move || {
+        let name = registry
+            .area_entries(areas.as_ref(), &p.id)
+            .into_iter()
+            .find(|e| e.id == entry_id)
+            .map(|e| e.name)
+            .ok_or_else(|| CortexError::NotFound("This MCP server is not in the area.".into()))?;
+        let cwd = PathBuf::from(&p.root_path);
+        let probe =
+            crate::mcp_registry::probe::test_entry(&registry, areas.as_ref(), &entry_id, &cwd)?;
+        crate::knowledge_snapshots::save(
+            &data,
+            crate::knowledge_snapshots::mcp_input(&place, &entry_id, &name, &probe, snapshot_id),
+        )
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn mcp_scope(agent_key: String, state: State<'_, AppState>) -> CortexResult<ScopeView> {
     scope_view(&state, &mcp_registry::canonical_agent_key(&agent_key))

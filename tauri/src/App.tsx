@@ -35,6 +35,7 @@ import { TempDataBanner } from './shell/TempDataBanner'
 import { runRestoreSmoke } from './shell/smokeRestore'
 import { closeTabFromMenu } from './files/NoteTabs'
 import { runTabsSmoke } from './files/smokeTabs'
+import { runSplitSmoke } from './files/smokeSplit'
 import { runKnowledgeSmoke } from './files/smokeKnowledge'
 import { runMcpSmoke } from './mcp/smokeMcp'
 import { runReviewSmoke } from './shell/smokeReview'
@@ -565,6 +566,18 @@ function useTabsSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=split (T19a, debug only): two launches, the split layout and its restore (see `files/smokeSplit.ts`). */
+function useSplitSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'split' || !api || started.current) return
+    started.current = true
+    void runSplitSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=knowledge-sources (T18a, debug only): the Knowledge pane's sources (see `files/smokeKnowledge.ts`). */
 function useKnowledgeSmoke() {
   const boot = useApp((s) => s.boot)
@@ -628,6 +641,7 @@ function useReviewSmoke() {
 export function Shell() {
   useSidebarShortcut()
   useTabsSmoke()
+  useSplitSmoke()
   useKnowledgeSmoke()
   useMcpSmoke()
   useSearchSmoke()

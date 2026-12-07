@@ -13,8 +13,11 @@ import type { IpcClient } from '../ipc/client'
 import type { CortexError, FileContent, FilesChanged, FileTree, TextFormat } from '../ipc/types'
 import { baseName, dirName } from '../files/tree'
 import * as tabs from '../files/tabs'
+import * as layouts from '../files/layout'
 import { P as PHRASES } from '../ui/labels'
 import type { NoteTab, SavedTabs, TabItem, TabStrip } from '../files/tabs'
+import type { Edge, Layout, NodePath, SplitDir } from '../files/layout'
+import type { SavedLayout, SavedLayoutTab } from '../ipc/types'
 
 export type NoteMode = 'live' | 'source' | 'read'
 
@@ -65,11 +68,33 @@ export type EditorHandle = {
   /** Grows at every user edit: tells whether the text changed during a save. */
   seq(): number
   view?: unknown
+  /** Its editor closed after the note moved (rename): kept only so the next editor starts from its text. */
+  closed?: boolean
 }
 
-const editors = new Map<string, EditorHandle>()
+/**
+ * T19a: the same note may be open in two panes. Each editor registers; the note sees one handle per
+ * note (stable while at least one editor is open): text from the first editor (they hold the same
+ * document, see `NoteEditor`), reloads into all, the edit counter summed.
+ */
+type EditorGroup = { list: EditorHandle[]; handle: EditorHandle }
+const editors = new Map<string, EditorGroup>()
 export const docKey = (projectId: string, path: string) => `${projectId}:${path}`
-export const editorOf = (key: string) => editors.get(key)
+export const editorOf = (key: string): EditorHandle | undefined => editors.get(key)?.handle
+/** T19a: every editor open on the note (one per pane that shows it). */
+export const editorsOf = (key: string): EditorHandle[] => editors.get(key)?.list ?? []
+
+function groupHandle(g: EditorGroup): EditorHandle {
+  const first = () => g.list.find((h) => !h.closed) ?? g.list[0]
+  return {
+    getText: () => first().getText(),
+    replace: (t) => g.list.forEach((h) => h.replace(t)),
+    seq: () => g.list.reduce((n, h) => n + h.seq(), 0),
+    get view() {
+      return first()?.view
+    },
+  }
+}
 
 /** T16a: where the reader was in a note (kept when its tab is left, restored when it comes back). */
 export type NoteView = { anchor: number; head: number; scrollTop: number }
@@ -79,11 +104,27 @@ export const viewOf = (key: string) => views.get(key)
 /** For the tests: no remembered positions. */
 export const clearViews = () => views.clear()
 
-/** Attaches the editor; returns the function that detaches it (only if it is still the same one). */
+/** Attaches the editor; returns the function that detaches it (only if it is still attached). */
 export function registerEditor(key: string, h: EditorHandle): () => void {
-  editors.set(key, h)
+  let g = editors.get(key)
+  if (!g) {
+    const group: EditorGroup = { list: [], handle: null as unknown as EditorHandle }
+    group.handle = groupHandle(group)
+    g = group
+    editors.set(key, g)
+  }
+  // An editor that closed after a move has handed over its text: the new one replaces it.
+  g.list = [...g.list.filter((x) => !x.closed), h]
   return () => {
-    if (editors.get(key) === h) editors.delete(key)
+    const cur = editors.get(key)
+    if (cur?.list.includes(h)) {
+      cur.list = cur.list.filter((x) => x !== h)
+      if (!cur.list.length) editors.delete(key)
+      return
+    }
+    // The note moved meanwhile, and the group with it: the next editor at the new path starts from
+    // this text (it may hold edits not yet on disk), then replaces it.
+    h.closed = true
   }
 }
 
@@ -99,8 +140,10 @@ type FilesState = {
   recents: Record<string, string[]>
   /** The file open in the pane, per project: always the active tab's path (null: no tab or «New tab»). */
   open: Record<string, string | null>
-  /** T16a: the Notes pane's tabs, per project. */
+  /** T16a: the Notes pane's tabs, per project. T19a: the active pane's strip (the layout has them all). */
   tabs: Record<string, TabStrip>
+  /** T19a: the Knowledge pane's panes and split, per project. */
+  layouts: Record<string, Layout>
   /** A tab whose close needs an answer (Save / Discard / Cancel), per project: the tab id. */
   closeAsk: Record<string, number | null>
   /** A short hint in the tab strip («unpin it first»), per project. */
@@ -127,21 +170,38 @@ type FilesState = {
   openItem(projectId: string, item: TabItem, opts?: { newTab?: boolean }): void
   /** ⌘T: an empty tab. */
   newTab(projectId: string): void
-  activateTab(projectId: string, index: number): void
+  /** T19a: `paneId` (default: the active pane) also becomes the active pane. */
+  activateTab(projectId: string, index: number, paneId?: number): void
   /** ⌘1–⌘9 (9 = the last one). */
   nthTab(projectId: string, n: number): void
   cycleTab(projectId: string, dir: 1 | -1): void
-  moveTab(projectId: string, from: number, to: number): void
-  setPinned(projectId: string, index: number, pinned: boolean): void
+  moveTab(projectId: string, from: number, to: number, paneId?: number): void
+  setPinned(projectId: string, index: number, pinned: boolean, paneId?: number): void
   /**
    * Closes a tab (the active one if `index` is missing). Pinned: only a hint. Unsaved: saved first;
-   * if that is not possible (conflict, vanished file, error) the pane asks.
+   * if that is not possible (conflict, vanished file, error) the pane asks. T19a: a pane whose last
+   * tab closes closes too (unless it is the only one).
    */
-  closeTab(projectId: string, index?: number): Promise<void>
+  closeTab(projectId: string, index?: number, paneId?: number): Promise<void>
   /** The answer to the question of `closeTab`. */
   resolveClose(projectId: string, choice: 'save' | 'discard' | 'cancel'): Promise<void>
   /** T16a restore: the saved tabs, without the ones whose file is gone. */
   restoreTabs(projectId: string, saved: SavedTabs, exists: (path: string) => boolean): void
+  /** T19a restore: the saved layout, without the tabs whose note or item is gone. */
+  restoreLayout(projectId: string, saved: SavedLayout, exists: (t: SavedLayoutTab) => boolean): void
+  /** T19a: the pane the shortcuts act on. */
+  focusPane(projectId: string, paneId: number): void
+  /** ⌘⌥←/→. */
+  focusNeighbour(projectId: string, dir: 1 | -1): void
+  /**
+   * ⌘\ (row) / ⌥⌘\ (column): the active pane (or `paneId`) splits; the new pane shows the same tab
+   * (the same note in both, one document), or a new tab. False if the bounds do not allow it (a hint).
+   */
+  splitPane(projectId: string, dir: SplitDir, paneId?: number): boolean
+  /** A tab dragged onto a pane: its tab bar (`index`), its center, or an edge (split there). */
+  dropTab(projectId: string, tabId: number, toPane: number, where: { index: number } | Edge | 'center'): void
+  /** A divider moved (`ratio`: the first part's share). */
+  setRatio(projectId: string, path: NodePath, ratio: number): void
   closeSide(projectId: string): void
   setSideWidth(w: number): void
   browse(projectId: string, dir: string | null): void
@@ -209,7 +269,7 @@ export const useFiles = create<FilesState>()((set, get) => {
   }
   const currentText = (key: string): string | null => {
     const d = get().docs[key]
-    return editors.get(key)?.getText() ?? d?.draft ?? null
+    return editorOf(key)?.getText() ?? d?.draft ?? null
   }
   const unsaved = (key: string) => {
     const d = get().docs[key]
@@ -235,7 +295,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       error: null,
       revision: (get().docs[key]?.revision ?? 0) + 1,
     })
-    editors.get(key)?.replace(c.text ?? '')
+    editorOf(key)?.replace(c.text ?? '')
   }
   const addRecent = (projectId: string, path: string) => {
     const cur = get().recents[projectId] ?? []
@@ -253,7 +313,9 @@ export const useFiles = create<FilesState>()((set, get) => {
     const ed = editors.get(k1)
     if (ed) {
       editors.delete(k1)
-      editors.set(k2, ed)
+      const there = editors.get(k2)
+      if (there) there.list.push(...ed.list)
+      else editors.set(k2, ed)
     }
     const view = views.get(k1)
     if (view) {
@@ -261,8 +323,12 @@ export const useFiles = create<FilesState>()((set, get) => {
       views.set(k2, view)
     }
     const swap = (p: string | null | undefined) => (p === from ? to : (p ?? null))
-    const strip = get().tabs[projectId]
-    if (strip) set({ tabs: { ...get().tabs, [projectId]: tabs.renamed(strip, from, to) } })
+    const l = get().layouts[projectId]
+    if (l) setLayout(projectId, { ...l, panes: l.panes.map((p) => ({ ...p, strip: tabs.renamed(p.strip, from, to) })) })
+    else {
+      const strip = get().tabs[projectId]
+      if (strip) set({ tabs: { ...get().tabs, [projectId]: tabs.renamed(strip, from, to) } })
+    }
     set({
       docs,
       open: { ...get().open, [projectId]: swap(get().open[projectId]) },
@@ -271,15 +337,45 @@ export const useFiles = create<FilesState>()((set, get) => {
     })
   }
 
-  /* ---------- T16a: tabs ---------- */
+  /* ---------- T16a: tabs; T19a: panes ---------- */
 
   let nextTabId = 1
   const newId = () => nextTabId++
-  /** The strip changes: `open` follows the active tab. */
-  const commit = (projectId: string, strip: TabStrip) => {
-    set({ tabs: { ...get().tabs, [projectId]: strip }, open: { ...get().open, [projectId]: tabs.activePath(strip) } })
+  let nextPaneId = 1
+  const newPaneId = () => nextPaneId++
+  const snapshotIds = (l: Layout | undefined) => new Set(l ? layouts.allTabs(l).flatMap((t) => (tabs.isSnapshotTab(t) && t.item ? [t.item.ref.replace(/^snapshot:/, '')] : [])) : [])
+  /** The layout changes: `tabs` mirrors the active pane's strip, `open` its active note. A snapshot no
+   *  tab holds any more is deleted (it cannot be reopened from anywhere). */
+  const setLayout = (projectId: string, l: Layout) => {
+    const before = get().layouts[projectId]
+    const strip = layouts.activePane(l).strip
+    set({ layouts: { ...get().layouts, [projectId]: l }, tabs: { ...get().tabs, [projectId]: strip }, open: { ...get().open, [projectId]: tabs.activePath(strip) } })
+    const api = get().api
+    if (!api || !before) return
+    const now = snapshotIds(l)
+    for (const id of snapshotIds(before)) if (!now.has(id)) void api.knowledgeSnapshotDelete(projectId, id).catch(() => undefined)
   }
-  const stripOf = (projectId: string): TabStrip => get().tabs[projectId] ?? tabs.EMPTY_STRIP
+  /** The project's layout (one pane holding `tabs` if there is none yet). */
+  const layoutOf = (projectId: string): Layout => get().layouts[projectId] ?? layouts.singleLayout(newPaneId(), get().tabs[projectId] ?? tabs.EMPTY_STRIP)
+  const paneIdOf = (projectId: string, paneId?: number) => {
+    const l = get().layouts[projectId]
+    return l && paneId !== undefined && layouts.paneOf(l, paneId) ? paneId : l?.active
+  }
+  /** A pane's strip changes (default: the active pane). */
+  const commit = (projectId: string, strip: TabStrip, paneId?: number) => {
+    const l = layoutOf(projectId)
+    setLayout(projectId, layouts.withStrip(l, paneIdOf(projectId, paneId) ?? l.active, strip))
+  }
+  const stripOf = (projectId: string, paneId?: number): TabStrip => {
+    const l = get().layouts[projectId]
+    if (!l) return get().tabs[projectId] ?? tabs.EMPTY_STRIP
+    return (paneId !== undefined ? layouts.paneOf(l, paneId) : undefined)?.strip ?? layouts.activePane(l).strip
+  }
+  /** Every tab of the project, in every pane. */
+  const everyTab = (projectId: string): NoteTab[] => {
+    const l = get().layouts[projectId]
+    return l ? layouts.allTabs(l) : (get().tabs[projectId]?.items ?? [])
+  }
   /** Changes the user would lose if the note were replaced: edits, a draft, a conflict. */
   const holds = (projectId: string, path: string) => {
     const d = get().docs[docKey(projectId, path)]
@@ -292,13 +388,13 @@ export const useFiles = create<FilesState>()((set, get) => {
     if (get().docs[k]?.dirty) void get().save(k)
   }
   /**
-   * A note no tab and no side pane shows any more, with nothing unsaved: forgotten (reread next time).
-   * Its editor may still be mounted for this render: `unsaved` reads its live text, and its `detach`
-   * finds no note and does nothing.
+   * A note no tab (in any pane) and no side pane shows any more, with nothing unsaved: forgotten
+   * (reread next time). Its editor may still be mounted for this render: `unsaved` reads its live
+   * text, and its `detach` finds no note and does nothing.
    */
   const release = (projectId: string, path: string | null) => {
     if (!path) return
-    if (stripOf(projectId).items.some((t) => t.path === path) || get().side[projectId] === path) return
+    if (everyTab(projectId).some((t) => t.path === path) || get().side[projectId] === path) return
     const k = docKey(projectId, path)
     const d = get().docs[k]
     if (!d || d.saving || d.conflict || d.missing || unsaved(k)) return
@@ -314,10 +410,32 @@ export const useFiles = create<FilesState>()((set, get) => {
     set({ tabHint: { ...get().tabHint, [projectId]: text } })
     hintTimers[projectId] = setTimeout(() => set({ tabHint: { ...get().tabHint, [projectId]: null } }), 2500)
   }
+  /** Removes a tab from its pane; a pane left empty closes (unless it is the only one). */
+  const takeOut = (projectId: string, tabId: number) => {
+    const l = layoutOf(projectId)
+    const pane = layouts.paneWithTab(l, tabId)
+    if (!pane) return l
+    const strip = tabs.removeTab(pane.strip, tabId)
+    return strip.items.length === 0 && l.panes.length > 1 ? layouts.removePane(l, pane.id) : layouts.withStrip(l, pane.id, strip)
+  }
   const dropTab = (projectId: string, tab: NoteTab) => {
-    commit(projectId, tabs.removeTab(stripOf(projectId), tab.id))
+    setLayout(projectId, takeOut(projectId, tab.id))
     set({ closeAsk: { ...get().closeAsk, [projectId]: null } })
     release(projectId, tab.path)
+  }
+  /** A copy of a tab for another pane (same note or item, new id). */
+  const copyOf = (t: NoteTab): NoteTab => ({ ...t, id: newId(), pinned: false })
+  const sameIn = (strip: TabStrip, tab: NoteTab) => strip.items.findIndex((t) => (tab.item ? t.item?.ref === tab.item.ref : !t.item && t.path !== null && t.path === tab.path))
+  /** A tab put into a strip at `index` (after the pinned ones); if the strip already holds the same
+   *  note or item, that tab is activated instead. The caller checked there is room. */
+  const insertInto = (strip: TabStrip, tab: NoteTab, index: number): TabStrip => {
+    const same = sameIn(strip, tab)
+    if (same >= 0) return { ...strip, active: same }
+    const items = [...strip.items]
+    const pinned = items.filter((t) => t.pinned).length
+    const at = Math.min(Math.max(index, tab.pinned ? 0 : pinned), tab.pinned ? pinned : items.length)
+    items.splice(at, 0, tab)
+    return { items, active: at }
   }
 
   return {
@@ -328,6 +446,7 @@ export const useFiles = create<FilesState>()((set, get) => {
     recents: {},
     open: {},
     tabs: {},
+    layouts: {},
     closeAsk: {},
     tabHint: {},
     side: {},
@@ -401,11 +520,13 @@ export const useFiles = create<FilesState>()((set, get) => {
       commit(projectId, tabs.addEmpty(strip, newId()))
     },
 
-    activateTab(projectId, index) {
-      const strip = stripOf(projectId)
+    activateTab(projectId, index, paneId) {
+      const pane = paneIdOf(projectId, paneId)
+      if (pane !== undefined && paneId !== undefined) get().focusPane(projectId, pane)
+      const strip = stripOf(projectId, pane)
       if (!strip.items[index] || index === strip.active) return
       flushLeaving(projectId, tabs.activePath(strip))
-      commit(projectId, { ...strip, active: index })
+      commit(projectId, { ...strip, active: index }, pane)
     },
 
     nthTab(projectId, n) {
@@ -420,16 +541,18 @@ export const useFiles = create<FilesState>()((set, get) => {
       if (next.active !== strip.active) get().activateTab(projectId, next.active)
     },
 
-    moveTab(projectId, from, to) {
-      commit(projectId, tabs.moveTab(stripOf(projectId), from, to))
+    moveTab(projectId, from, to, paneId) {
+      const pane = paneIdOf(projectId, paneId)
+      commit(projectId, tabs.moveTab(stripOf(projectId, pane), from, to), pane)
     },
 
-    setPinned(projectId, index, pinned) {
-      commit(projectId, tabs.setPinned(stripOf(projectId), index, pinned))
+    setPinned(projectId, index, pinned, paneId) {
+      const pane = paneIdOf(projectId, paneId)
+      commit(projectId, tabs.setPinned(stripOf(projectId, pane), index, pinned), pane)
     },
 
-    async closeTab(projectId, index) {
-      const strip = stripOf(projectId)
+    async closeTab(projectId, index, paneId) {
+      const strip = stripOf(projectId, paneIdOf(projectId, paneId))
       const tab = strip.items[index ?? strip.active]
       if (!tab) return
       if (tab.pinned) {
@@ -451,13 +574,13 @@ export const useFiles = create<FilesState>()((set, get) => {
         }
       }
       // The tab may have moved meanwhile: by identity.
-      const still = stripOf(projectId).items.find((t) => t.id === tab.id)
+      const still = everyTab(projectId).find((t) => t.id === tab.id)
       if (still) dropTab(projectId, still)
     },
 
     async resolveClose(projectId, choice) {
       const id = get().closeAsk[projectId]
-      const tab = stripOf(projectId).items.find((t) => t.id === id)
+      const tab = everyTab(projectId).find((t) => t.id === id)
       if (choice === 'cancel' || !tab) {
         set({ closeAsk: { ...get().closeAsk, [projectId]: null } })
         return
@@ -475,9 +598,11 @@ export const useFiles = create<FilesState>()((set, get) => {
       if (k) {
         cancelTimer(k)
         patch(k, { dirty: false, draft: null, conflict: false, saveError: null })
-        // The editor that is closing must not save the discarded text.
+        // The editor that is closing must not save the discarded text. Shown elsewhere too (beside
+        // the chat, another pane): back to the disk's text there.
         const d = get().docs[k]
-        if (d && get().side[projectId] !== tab.path) {
+        const elsewhere = get().side[projectId] === tab.path || everyTab(projectId).some((t) => t.id !== tab.id && t.path === tab.path)
+        if (d && !elsewhere) {
           const docs = { ...get().docs }
           delete docs[k]
           views.delete(k)
@@ -503,6 +628,102 @@ export const useFiles = create<FilesState>()((set, get) => {
       if (path && !get().docs[docKey(projectId, path)]) void get().loadDoc(projectId, path)
     },
 
+    restoreLayout(projectId, saved, exists) {
+      const restored = layouts.fromSavedLayout(saved, exists, newId, newPaneId)
+      if (!restored) {
+        if (!get().layouts[projectId]) set({ tabs: { ...get().tabs, [projectId]: tabs.EMPTY_STRIP }, open: { ...get().open, [projectId]: null } })
+        return
+      }
+      // Tabs opened meanwhile (before the checks came back) join the restored active pane; the one
+      // the user is on stays active.
+      const mine = get().layouts[projectId] ? layouts.activePane(get().layouts[projectId]).strip : get().tabs[projectId]
+      let l = restored
+      if (mine?.items.length) {
+        const target = layouts.activePane(restored)
+        l = layouts.withStrip(restored, target.id, tabs.merged(target.strip, mine))
+      }
+      setLayout(projectId, l)
+      for (const t of layouts.allTabs(l)) if (t.path) addRecent(projectId, t.path)
+      for (const p of l.panes) {
+        const path = tabs.activePath(p.strip)
+        if (path && !get().docs[docKey(projectId, path)]) void get().loadDoc(projectId, path)
+      }
+    },
+
+    focusPane(projectId, paneId) {
+      const l = get().layouts[projectId]
+      if (!l || l.active === paneId || !layouts.paneOf(l, paneId)) return
+      setLayout(projectId, layouts.focused(l, paneId))
+    },
+
+    focusNeighbour(projectId, dir) {
+      const l = get().layouts[projectId]
+      const to = l && layouts.neighbour(l, dir)
+      if (to !== null && to !== undefined) get().focusPane(projectId, to)
+    },
+
+    splitPane(projectId, dir, paneId) {
+      const l = layoutOf(projectId)
+      const from = paneIdOf(projectId, paneId) ?? l.active
+      if (!layouts.canSplit(l, from, dir)) {
+        hint(projectId, PHRASES.tooManyPanes)
+        return false
+      }
+      const cur = tabs.activeTab(layouts.paneOf(l, from)?.strip)
+      const tab: NoteTab = cur && !tabs.isEmptyTab(cur) ? copyOf(cur) : { id: newId(), path: null, pinned: false }
+      const next = layouts.splitPane(l, from, dir, { id: newPaneId(), strip: { items: [tab], active: 0 } })
+      if (!next) return false
+      setLayout(projectId, next)
+      return true
+    },
+
+    dropTab(projectId, tabId, toPane, where) {
+      const l0 = layoutOf(projectId)
+      const source = layouts.paneWithTab(l0, tabId)
+      const target = layouts.paneOf(l0, toPane)
+      const tab = source?.strip.items.find((t) => t.id === tabId)
+      if (!source || !target || !tab) return
+      if (typeof where === 'object') {
+        // Onto a tab bar: within the same pane it is a reorder.
+        if (source.id === target.id) {
+          const from = source.strip.items.indexOf(tab)
+          commit(projectId, tabs.moveTab(source.strip, from, where.index), source.id)
+          return
+        }
+        if (target.strip.items.length >= tabs.MAX_TABS && sameIn(target.strip, tab) < 0) return hint(projectId, PHRASES.tooManyTabs)
+        const l = takeOut(projectId, tabId)
+        const into = layouts.paneOf(l, target.id)
+        if (!into) return
+        setLayout(projectId, layouts.focused(layouts.withStrip(l, into.id, insertInto(into.strip, tab, where.index)), into.id))
+        return
+      }
+      if (where === 'center') {
+        if (source.id === target.id) return get().focusPane(projectId, target.id)
+        if (target.strip.items.length >= tabs.MAX_TABS && sameIn(target.strip, tab) < 0) return hint(projectId, PHRASES.tooManyTabs)
+        const l = takeOut(projectId, tabId)
+        const into = layouts.paneOf(l, target.id)
+        if (!into) return
+        setLayout(projectId, layouts.focused(layouts.withStrip(l, into.id, insertInto(into.strip, tab, into.strip.items.length)), into.id))
+        return
+      }
+      // An edge: the tab moves into a new pane there. A pane's only tab cannot split its own pane.
+      if (source.id === target.id && source.strip.items.length === 1) return
+      const { dir, before } = layouts.edgeSplit(where)
+      // Taken out first: a pane it leaves empty closes and makes room.
+      const l = takeOut(projectId, tabId)
+      const next = layouts.splitPane(l, target.id, dir, { id: newPaneId(), strip: { items: [{ ...tab, pinned: false }], active: 0 } }, before)
+      if (!next) {
+        hint(projectId, PHRASES.tooManyPanes)
+        return
+      }
+      setLayout(projectId, next)
+    },
+
+    setRatio(projectId, path, ratio) {
+      const l = get().layouts[projectId]
+      if (l) setLayout(projectId, layouts.setRatio(l, path, ratio))
+    },
+
     closeSide(projectId) {
       const p = get().side[projectId]
       if (p) {
@@ -525,7 +746,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       set({ browseDir: { ...get().browseDir, [projectId]: dir } })
       if (!cur) return
       // A pinned tab never changes note; one with unsaved changes keeps them in view.
-      if (cur.pinned || (cur.path && holds(projectId, cur.path))) commit(projectId, tabs.addEmpty(strip, newId()))
+      if (cur.pinned || tabs.isSnapshotTab(cur) || (cur.path && holds(projectId, cur.path))) commit(projectId, tabs.addEmpty(strip, newId()))
       else {
         commit(projectId, { ...strip, items: strip.items.map((t, i) => (i === strip.active ? { id: t.id, path: null, pinned: t.pinned } : t)) })
         release(projectId, cur.path)
@@ -575,7 +796,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       }
       const text = explicit ?? currentText(key)
       if (text === null) return
-      const edStart = editors.get(key)
+      const edStart = editorOf(key)
       const seq = edStart?.seq() ?? 0
       patch(key, { saving: true })
       const run = (async () => {
@@ -602,7 +823,7 @@ export const useFiles = create<FilesState>()((set, get) => {
           }
           // With an editor, its text is the truth (the draft only matters once it closes). Without one
           // (its tab is away, T16a), a draft newer than what was written keeps the note unsaved.
-          const ed = editors.get(k)
+          const ed = editorOf(k)
           const written = normalize(text)
           const draftLeft = now.draft !== null && normalize(now.draft) !== written ? now.draft : null
           // Same editor: its edit counter says it; another one (the tab came back meanwhile): its text.
@@ -752,7 +973,7 @@ export const useFiles = create<FilesState>()((set, get) => {
         // The renamed folder carries the notes open inside it, and the tabs of notes not loaded yet.
         const moved = new Set<string>()
         for (const d of Object.values(get().docs)) if (d.projectId === projectId && inside(d.path)) moved.add(d.path)
-        for (const t of stripOf(projectId).items) if (t.path && inside(t.path)) moved.add(t.path)
+        for (const t of everyTab(projectId)) if (t.path && inside(t.path)) moved.add(t.path)
         for (const p of moved) relocate(projectId, p, to + p.slice(path.length))
         set({ actionError: null })
         void get().loadTree(projectId)

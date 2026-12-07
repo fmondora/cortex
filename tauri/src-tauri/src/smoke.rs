@@ -10,6 +10,19 @@ pub const ENV_SMOKE: &str = "CORTEX_SMOKE";
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 /// The live runs (`CORTEX_SMOKE=chat|terminal|session`) must finish within 30 s.
 pub const CHAT_TIMEOUT: Duration = Duration::from_secs(30);
+/// T19a: the screen walks (`english`, `areas`, `areas-plant`) visit ~19 screens with the window hidden,
+/// where timers are throttled: they take ~29 s (measured before T19a too), a hair under
+/// [`CHAT_TIMEOUT`]. Their scripts allow 60 s; the watchdog stops them a little before that.
+pub const WALK_TIMEOUT: Duration = Duration::from_secs(55);
+
+/// The watchdog for a smoke run.
+pub fn timeout_for(mode: Option<&str>) -> Duration {
+    match mode {
+        Some("english" | "areas" | "areas-plant") => WALK_TIMEOUT,
+        Some(_) => CHAT_TIMEOUT,
+        None => TIMEOUT,
+    }
+}
 
 pub fn enabled() -> bool {
     std::env::var(ENV_SMOKE).is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0")
@@ -32,8 +45,9 @@ pub fn resting() -> bool {
 /// `knowledge-sources` (T18a: the four source groups of the Knowledge pane, read-only tabs),
 /// `mcp-registry` (T18b: an added MCP with a secret, tested, granted to one bot, two fake turns),
 /// `knowledge-search` (T18c: the local search index, its scope, the UI, a rebuild) and
-/// `knowledge-ask` (T18d: Ask with citations, a bot's `cortex_search` in and out of its scope).
-pub const MODES: [&str; 22] = [
+/// `knowledge-ask` (T18d: Ask with citations, a bot's `cortex_search` in and out of its scope) and
+/// `split` (T19a: two launches, the Knowledge pane split with typed tabs and its restore).
+pub const MODES: [&str; 23] = [
     "chat",
     "terminal",
     "session",
@@ -56,6 +70,7 @@ pub const MODES: [&str; 22] = [
     "mcp-registry",
     "knowledge-search",
     "knowledge-ask",
+    "split",
 ];
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.

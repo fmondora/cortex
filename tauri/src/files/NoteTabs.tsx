@@ -1,16 +1,21 @@
 // T16a: the tab strip above the Notes pane. Click activates, middle-click closes, drag reorders
 // (pointer events, no library), right-click opens Pin / Unpin and Close. Pinned tabs sit first, are
 // narrower and show a pin (click to unpin). A dot marks unsaved changes; the tooltip has the path and
-// the shortcuts. The shortcuts (⌘T, ⌘1–⌘9, ⌃Tab, ⌃⇧Tab) live while this strip is mounted, that is
-// while the Notes pane is the visible pane; ⌘W comes from the app menu (`closeTabFromMenu`).
+// the shortcuts. The shortcuts (⌘T, ⌘1–⌘9, ⌃Tab, ⌃⇧Tab) live while the Knowledge pane is visible
+// (`useTabShortcuts`, mounted once by the pane); ⌘W comes from the app menu (`closeTabFromMenu`).
+// T19a: one strip per pane. The shortcuts act on the active pane; ⌘\ / ⌥⌘\ split it, ⌘⌥←/→ move the
+// focus. A tab dragged onto another pane's strip moves there; onto a pane's body, to its center (moves)
+// or an edge (splits there).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
 import { Pin, Plus, X } from 'lucide-react'
 import type { IpcClient } from '../ipc/client'
 import { docKey, useFiles } from '../state/files'
 import { useApp } from '../state/store'
 import { L, P, T } from '../ui/labels'
-import { isEmptyTab, tabKind, tabLabel, tabShortcut, tabTitle, type NoteTab } from './tabs'
+import { dropZone, paneOf, type Edge } from './layout'
+import { EMPTY_STRIP, isEmptyTab, paneShortcut, tabKind, tabLabel, tabShortcut, tabTitle, type NoteTab, type TabStrip } from './tabs'
 
 /* ---------- Who gets ⌘W (the app menu asks) ---------- */
 
@@ -45,6 +50,27 @@ const DRAG_PX = 4
 /** A drag just ended: the click that follows it does not activate a tab. */
 let dragEnded = false
 
+/** T19a: where a dragged tab would land (the pane bodies show it). */
+export type DropHint = { paneId: number; zone: Edge | 'center' } | null
+export const useDropHint = create<{ hint: DropHint; set(h: DropHint): void }>((set) => ({ hint: null, set: (hint) => set({ hint }) }))
+
+/** The drop target under the pointer: a pane's tab bar (with the index), or a pane's body (zone). */
+export function dropTargetAt(x: number, y: number, fromPane: number, fromIndex: number): { paneId: number; where: { index: number } | Edge | 'center' } | null {
+  const el = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null
+  if (!el) return null
+  const bar = el.closest<HTMLElement>('[data-pane-tabs]')
+  if (bar) {
+    const paneId = Number(bar.dataset.paneTabs)
+    const rects = [...bar.querySelectorAll<HTMLElement>('[data-tab-index]')].map((t) => t.getBoundingClientRect())
+    // Within its own strip a tab is not counted twice; in another strip it is inserted before `i`.
+    const index = paneId === fromPane ? dropIndex(x, rects, fromIndex) : rects.findIndex((r) => x < r.left + r.width / 2)
+    return { paneId, where: { index: index < 0 ? rects.length : index } }
+  }
+  const body = el.closest<HTMLElement>('[data-pane-body]')
+  if (!body) return null
+  return { paneId: Number(body.dataset.paneBody), where: dropZone(body.getBoundingClientRect(), x, y) }
+}
+
 function useUnsaved(projectId: string, path: string | null) {
   return useFiles((s) => {
     if (!path) return false
@@ -54,12 +80,12 @@ function useUnsaved(projectId: string, path: string | null) {
   })
 }
 
-function TabItem({ projectId, tab, index, active, dragged, onMenu, onDragStart }: { projectId: string; tab: NoteTab; index: number; active: boolean; dragged: boolean; onMenu(i: number, x: number, y: number): void; onDragStart(e: React.PointerEvent, i: number): void }) {
+function TabItem({ projectId, paneId, tab, index, active, dragged, onMenu, onDragStart }: { projectId: string; paneId: number | undefined; tab: NoteTab; index: number; active: boolean; dragged: boolean; onMenu(i: number, x: number, y: number): void; onDragStart(e: React.PointerEvent, i: number): void }) {
   const files = useFiles.getState()
   const unsaved = useUnsaved(projectId, tab.path)
   const title = tabLabel(tab, L.newTab)
   const kind = tabKind(tab)
-  const tip = `${tab.path ?? (tab.item ? `${tab.item.title} · ${L.readOnly}` : L.newTab)}${tab.pinned ? ` · ${L.unpin} to close` : ''}\n${P.tabShortcuts}`
+  const tip = `${tab.path ?? (tab.item ? `${tab.item.title} · ${L.readOnly}` : L.newTab)}${tab.pinned ? ` · ${L.unpin} to close` : ''}\n${P.tabShortcuts}\n${P.splitShortcuts}`
   return (
     <div
       role="tab"
@@ -67,6 +93,7 @@ function TabItem({ projectId, tab, index, active, dragged, onMenu, onDragStart }
       tabIndex={active ? 0 : -1}
       title={tip}
       data-tab-index={index}
+      data-tab-id={tab.id}
       data-path={tab.path ?? ''}
       data-kind={kind ?? ''}
       data-ref={tab.item?.ref}
@@ -74,20 +101,20 @@ function TabItem({ projectId, tab, index, active, dragged, onMenu, onDragStart }
       onPointerDown={(e) => e.button === 0 && onDragStart(e, index)}
       onClick={() => {
         if (dragEnded) dragEnded = false
-        else files.activateTab(projectId, index)
+        else files.activateTab(projectId, index, paneId)
       }}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onAuxClick={(e) => {
         if (e.button !== 1) return
         e.preventDefault()
-        void files.closeTab(projectId, index)
+        void files.closeTab(projectId, index, paneId)
       }}
       onContextMenu={(e) => {
         e.preventDefault()
         onMenu(index, e.clientX, e.clientY)
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') files.activateTab(projectId, index)
+        if (e.key === 'Enter' || e.key === ' ') files.activateTab(projectId, index, paneId)
       }}
       className={`group flex h-7 shrink-0 cursor-default items-center gap-1 rounded-lg px-2 text-[12.5px] select-none ${tab.pinned ? 'max-w-[110px]' : 'max-w-[200px] min-w-[90px]'} ${active ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:bg-hover hover:text-fg'} ${dragged ? 'opacity-60' : ''}`}
     >
@@ -98,7 +125,7 @@ function TabItem({ projectId, tab, index, active, dragged, onMenu, onDragStart }
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
-            files.setPinned(projectId, index, false)
+            files.setPinned(projectId, index, false, paneId)
           }}
           className="grid size-4 shrink-0 place-items-center rounded text-muted hover:text-fg"
         >
@@ -116,7 +143,7 @@ function TabItem({ projectId, tab, index, active, dragged, onMenu, onDragStart }
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
-            void files.closeTab(projectId, index)
+            void files.closeTab(projectId, index, paneId)
           }}
           className={`grid size-4 shrink-0 place-items-center rounded text-muted hover:bg-hover hover:text-fg ${active ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
         >
@@ -127,10 +154,19 @@ function TabItem({ projectId, tab, index, active, dragged, onMenu, onDragStart }
   )
 }
 
-function TabMenu({ projectId, tabId, x, y, onClose }: { projectId: string; tabId: number; x: number; y: number; onClose(): void }) {
+/** A pane's strip (the only one when there is no layout yet). */
+export function usePaneStrip(projectId: string, paneId: number | undefined): TabStrip | undefined {
+  return useFiles((s) => {
+    const l = s.layouts[projectId]
+    return (l && paneId !== undefined ? paneOf(l, paneId)?.strip : undefined) ?? s.tabs[projectId]
+  })
+}
+
+function TabMenu({ projectId, paneId, tabId, x, y, onClose }: { projectId: string; paneId: number | undefined; tabId: number; x: number; y: number; onClose(): void }) {
   // By id: the strip may change while the menu is open.
-  const index = useFiles((s) => s.tabs[projectId]?.items.findIndex((t) => t.id === tabId) ?? -1)
-  const tab = useFiles((s) => s.tabs[projectId]?.items[index])
+  const strip = usePaneStrip(projectId, paneId) ?? EMPTY_STRIP
+  const index = strip.items.findIndex((t) => t.id === tabId)
+  const tab = strip.items[index]
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose()
@@ -153,19 +189,34 @@ function TabMenu({ projectId, tabId, x, y, onClose }: { projectId: string; tabId
         className={item}
         disabled={isEmptyTab(tab)}
         onClick={() => {
-          files.setPinned(projectId, index, !tab.pinned)
+          files.setPinned(projectId, index, !tab.pinned, paneId)
           onClose()
         }}
       >
         {tab.pinned ? L.unpin : L.pin}
       </button>
+      {(['row', 'column'] as const).map((dir) => (
+        <button
+          key={dir}
+          type="button"
+          role="menuitem"
+          className={item}
+          onClick={() => {
+            files.activateTab(projectId, index, paneId)
+            files.splitPane(projectId, dir, paneId)
+            onClose()
+          }}
+        >
+          {dir === 'row' ? L.splitRight : L.splitDown}
+        </button>
+      ))}
       <button
         type="button"
         role="menuitem"
         className={item}
         disabled={tab.pinned}
         onClick={() => {
-          void files.closeTab(projectId, index)
+          void files.closeTab(projectId, index, paneId)
           onClose()
         }}
       >
@@ -176,9 +227,9 @@ function TabMenu({ projectId, tabId, x, y, onClose }: { projectId: string; tabId
 }
 
 /** Closing a tab whose changes could not be saved: Save (write over the disk) / Discard / Cancel. */
-function CloseQuestion({ projectId }: { projectId: string }) {
+function CloseQuestion({ projectId, paneId }: { projectId: string; paneId: number | undefined }) {
   const id = useFiles((s) => s.closeAsk[projectId] ?? null)
-  const tab = useFiles((s) => s.tabs[projectId]?.items.find((t) => t.id === id))
+  const tab = usePaneStrip(projectId, paneId)?.items.find((t) => t.id === id)
   const err = useFiles((s) => (tab?.path ? s.docs[docKey(projectId, tab.path)]?.saveError : null) ?? null)
   const conflict = useFiles((s) => (tab?.path ? !!s.docs[docKey(projectId, tab.path)]?.conflict : false))
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
@@ -206,8 +257,8 @@ function CloseQuestion({ projectId }: { projectId: string }) {
   )
 }
 
-/** Shortcuts and the menu's ⌘W, while the Notes pane of `projectId` is visible. */
-function useTabShortcuts(projectId: string) {
+/** Shortcuts and the menu's ⌘W, while the Knowledge pane of `projectId` is visible (mounted once). */
+export function useTabShortcuts(projectId: string) {
   const api = useApp((s) => s.api)
   // Before paint: by the time the pane is on screen, Rust already knows ⌘W closes a tab.
   useLayoutEffect(() => {
@@ -223,18 +274,31 @@ function useTabShortcuts(projectId: string) {
       else if (a.kind === 'cycle') f.cycleTab(projectId, a.dir)
       else void f.closeTab(projectId)
     }
+    // T19a: split and focus, before the editor sees them (CodeMirror binds ⌥⌘\ to «indent»).
+    const onPaneKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return
+      const a = paneShortcut(e)
+      if (!a) return
+      e.preventDefault()
+      e.stopPropagation()
+      const f = useFiles.getState()
+      if (a.kind === 'split') f.splitPane(projectId, a.dir)
+      else f.focusNeighbour(projectId, a.dir)
+    }
     window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onPaneKey, true)
     return () => {
       window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onPaneKey, true)
       if (notesTarget === projectId) setNotesTarget(null, api)
     }
   }, [projectId, api])
 }
 
-export function NoteTabs({ projectId }: { projectId: string }) {
-  useTabShortcuts(projectId)
-  const strip = useFiles((s) => s.tabs[projectId])
-  const hint = useFiles((s) => s.tabHint[projectId] ?? null)
+export function NoteTabs({ projectId, paneId }: { projectId: string; paneId?: number }) {
+  const strip = usePaneStrip(projectId, paneId)
+  // T19a: the hint shows in the active pane only.
+  const hint = useFiles((s) => (paneId === undefined || s.layouts[projectId]?.active === paneId ? (s.tabHint[projectId] ?? null) : null))
   const [menu, setMenu] = useState<{ tabId: number; x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -244,27 +308,34 @@ export function NoteTabs({ projectId }: { projectId: string }) {
     const el = e.currentTarget as HTMLElement
     let moved = false
     const rects = () => [...(list.current?.querySelectorAll<HTMLElement>('[data-tab-index]') ?? [])].map((t) => t.getBoundingClientRect())
+    const startY = e.clientY
+    const tabId = strip?.items[from]?.id
+    const hints = useDropHint.getState()
     const onMove = (ev: PointerEvent) => {
-      if (!moved && Math.abs(ev.clientX - startX) < DRAG_PX) return
+      if (!moved && Math.abs(ev.clientX - startX) < DRAG_PX && Math.abs(ev.clientY - startY) < DRAG_PX) return
       moved = true
       setDragging(from)
+      // T19a: over a pane's body, the zone it would land in.
+      const t = paneId !== undefined ? dropTargetAt(ev.clientX, ev.clientY, paneId, from) : null
+      hints.set(t && typeof t.where === 'string' ? { paneId: t.paneId, zone: t.where } : null)
     }
-    const onUp = (ev: PointerEvent) => {
+    const end = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
       setDragging(null)
+      hints.set(null)
+    }
+    const onUp = (ev: PointerEvent) => {
+      end()
       if (!moved) return
       dragEnded = true
       setTimeout(() => (dragEnded = false), 0)
-      useFiles.getState().moveTab(projectId, from, dropIndex(ev.clientX, rects(), from))
+      const t = paneId !== undefined && tabId !== undefined ? dropTargetAt(ev.clientX, ev.clientY, paneId, from) : null
+      if (t && tabId !== undefined) useFiles.getState().dropTab(projectId, tabId, t.paneId, t.where)
+      else if (!t) useFiles.getState().moveTab(projectId, from, dropIndex(ev.clientX, rects(), from), paneId)
     }
-    const onCancel = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onCancel)
-      setDragging(null)
-    }
+    const onCancel = () => end()
     try {
       el.setPointerCapture?.(e.pointerId)
     } catch {
@@ -275,13 +346,13 @@ export function NoteTabs({ projectId }: { projectId: string }) {
     window.addEventListener('pointercancel', onCancel)
   }
 
-  if (!strip || strip.items.length === 0) return <CloseQuestion projectId={projectId} />
+  if (!strip || strip.items.length === 0) return <CloseQuestion projectId={projectId} paneId={paneId} />
   return (
     <>
-      <div className="flex items-center gap-1 border-b border-line px-3 py-1">
+      <div className="flex items-center gap-1 border-b border-line px-3 py-1" data-pane-tabs={paneId}>
         <div ref={list} role="tablist" aria-label={L.openNotes} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" data-dragging={dragging ?? undefined}>
           {strip.items.map((t, i) => (
-            <TabItem key={t.id} projectId={projectId} tab={t} index={i} active={i === strip.active} dragged={dragging === i} onMenu={(index, x, y) => setMenu({ tabId: strip.items[index].id, x, y })} onDragStart={onDragStart} />
+            <TabItem key={t.id} projectId={projectId} paneId={paneId} tab={t} index={i} active={i === strip.active} dragged={dragging === i} onMenu={(index, x, y) => setMenu({ tabId: strip.items[index].id, x, y })} onDragStart={onDragStart} />
           ))}
         </div>
         {hint && (
@@ -289,12 +360,22 @@ export function NoteTabs({ projectId }: { projectId: string }) {
             {hint}
           </span>
         )}
-        <button type="button" aria-label={L.newTab} title={`${L.newTab} ⌘T`} onClick={() => useFiles.getState().newTab(projectId)} className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg">
+        <button
+          type="button"
+          aria-label={L.newTab}
+          title={`${L.newTab} ⌘T`}
+          onClick={() => {
+            const f = useFiles.getState()
+            if (paneId !== undefined) f.focusPane(projectId, paneId)
+            f.newTab(projectId)
+          }}
+          className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
+        >
           <Plus className="size-3.5" aria-hidden />
         </button>
       </div>
-      {menu && <TabMenu projectId={projectId} tabId={menu.tabId} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
-      <CloseQuestion projectId={projectId} />
+      {menu && <TabMenu projectId={projectId} paneId={paneId} tabId={menu.tabId} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      <CloseQuestion projectId={projectId} paneId={paneId} />
     </>
   )
 }

@@ -25,6 +25,7 @@ pub mod hub;
 pub mod instance;
 pub mod json_io;
 pub mod knowledge;
+pub mod knowledge_snapshots;
 pub mod lock;
 pub mod mcp_commands;
 pub mod mcp_registry;
@@ -1635,6 +1636,53 @@ async fn read_knowledge(
     blocking(move || knowledge::read(&host, &place.id, &item_ref)).await
 }
 
+/* ---------- T19a: read-only snapshots in Knowledge tabs ---------- */
+
+/// Writes a snapshot (an Ask answer, or an MCP result already on screen); with an id, rewrites it.
+#[tauri::command]
+async fn knowledge_snapshot_save(
+    input: knowledge_snapshots::SnapshotInput,
+    state: State<'_, AppState>,
+) -> CortexResult<knowledge_snapshots::KnowledgeSnapshot> {
+    state.gate.check()?;
+    let place = state.place(&input.project_id)?;
+    let data = state.gate.path();
+    blocking(move || {
+        knowledge_snapshots::save(
+            &data,
+            knowledge_snapshots::SnapshotInput {
+                project_id: place.id,
+                ..input
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn knowledge_snapshot_read(
+    project_id: String,
+    id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<knowledge_snapshots::KnowledgeSnapshot> {
+    let place = state.place(&project_id)?;
+    let data = state.gate.path();
+    blocking(move || knowledge_snapshots::read(&data, &place.id, &id)).await
+}
+
+/// No tab holds the snapshot any more.
+#[tauri::command]
+async fn knowledge_snapshot_delete(
+    project_id: String,
+    id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    state.gate.check()?;
+    let place = state.place(&project_id)?;
+    let data = state.gate.path();
+    blocking(move || knowledge_snapshots::delete(&data, &place.id, &id)).await
+}
+
 #[tauri::command]
 async fn scan_files(
     project_id: String,
@@ -2563,6 +2611,90 @@ fn smoke_tabs_report(report: serde_json::Value, app: AppHandle, state: State<'_,
 fn smoke_tabs_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
         "the T16a test exists only in debug builds".into(),
+    ))
+}
+
+/* ---------- T19a smoke (debug builds only) ---------- */
+
+/// T19a smoke (`CORTEX_SMOKE=split`), two launches. Phase 1: the Knowledge pane split in two, two notes
+/// and an MCP result in three tabs, one note edited and flushed; the state and the snapshot are on disk
+/// (checked here) and the app exits. Phase 2: the layout came back (panes, tabs, active pane), the
+/// edited text is in the editor, the MCP tab shows its snapshot.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_split_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some("split") || state.smoke_done.load(Ordering::SeqCst) {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    let flag = |k: &str| report.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let phase = num("phase");
+    let mut error = report.get("error").cloned();
+    let (ok, mut line) = if phase == 1 {
+        state.ui_state.flush();
+        // On disk: the layout in `tauri-state.json` and the MCP result's snapshot file.
+        let saved = state.ui_state.snapshot();
+        let layout = saved
+            .projects
+            .values()
+            .find_map(|p| p.knowledge_layout.clone());
+        let snapshot_ok = report
+            .get("snapshotId")
+            .and_then(|v| v.as_str())
+            .and_then(|id| knowledge_snapshots::path_for(&state.gate.path(), id).ok())
+            .is_some_and(|p| p.is_file());
+        if error.is_none() && layout.as_ref().is_none_or(|l| l.panes.len() != 2) {
+            error = Some(serde_json::Value::String(
+                "knowledgeLayout not saved".into(),
+            ));
+        } else if error.is_none() && !snapshot_ok {
+            error = Some(serde_json::Value::String("snapshot file missing".into()));
+        }
+        let ok = error.is_none() && num("panes") == 2 && num("tabs") == 3 && flag("mcpTab");
+        (
+            ok,
+            format!(
+                r#"{{"smoke":"{}","phase":1,"panes":{},"tabs":{},"mcpTab":{}"#,
+                if ok { "ok" } else { "error" },
+                num("panes"),
+                num("tabs"),
+                flag("mcpTab")
+            ),
+        )
+    } else {
+        let ok = error.is_none() && flag("layoutRestored") && num("panes") == 2 && num("tabs") == 3;
+        (
+            ok,
+            format!(
+                r#"{{"smoke":"{}","phase":2,"layoutRestored":{},"panes":{},"tabs":{}"#,
+                if ok { "ok" } else { "error" },
+                flag("layoutRestored"),
+                num("panes"),
+                num("tabs")
+            ),
+        )
+    };
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    if !ok {
+        if let Some(seen) = report.get("seen") {
+            line.push_str(&format!(r#","seen":{seen}"#));
+        }
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_split_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T19a test exists only in debug builds".into(),
     ))
 }
 
@@ -3651,6 +3783,7 @@ pub fn run() {
             mcp_commands::mcp_remove_entry,
             mcp_commands::mcp_attach,
             mcp_commands::mcp_test,
+            mcp_commands::knowledge_snapshot_mcp,
             mcp_commands::mcp_scope,
             mcp_commands::mcp_set_grant,
             mcp_commands::mcp_set_own,
@@ -3665,6 +3798,9 @@ pub fn run() {
             smoke_search_report,
             smoke_ask_report,
             read_knowledge,
+            knowledge_snapshot_save,
+            knowledge_snapshot_read,
+            knowledge_snapshot_delete,
             scan_files,
             read_file,
             file_status,
@@ -3747,6 +3883,7 @@ pub fn run() {
             reveal_data_dir,
             set_notes_tabs,
             smoke_tabs_report,
+            smoke_split_report,
             smoke_knowledge_report,
             smoke_mcp_report,
             smoke_restore_first,
@@ -3969,11 +4106,7 @@ pub fn run() {
                 bots_service.scheduler.spawn();
             }
             if smoke {
-                let limit = if smoke_mode.is_some() {
-                    smoke::CHAT_TIMEOUT
-                } else {
-                    smoke::TIMEOUT
-                };
+                let limit = smoke::timeout_for(smoke_mode.as_deref());
                 let handle = handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(limit);

@@ -5,7 +5,9 @@
 //! and bot, pane and sidebar 2 tabs, chat, terminal, Session, file and side file.
 //! `liveTerminals` (the terminals alive at close) is written only by Rust. T16a: `tabs`, the Notes pane's
 //! tabs (`{ "items": [{ "path", "pinned" }], "active" }`, at most [`MAX_TABS`]); `file` stays the
-//! active tab's path, so older builds still restore one note.
+//! active tab's path, so older builds still restore one note. T19a: `knowledgeLayout`, the Knowledge
+//! pane's split layout (panes, split tree with sizes, typed tabs per pane, active pane); `tabs` keeps
+//! being written as the first pane's notes.
 //!
 //! Atomic, **coalesced** writes: [`STATE_DEBOUNCE`] after the last change, and at close
 //! ([`StateStore::flush`]). When read-only the state stays in memory. Unreadable file: backup beside
@@ -135,6 +137,214 @@ impl TabsState {
     }
 }
 
+/* ---------- T19a: the Knowledge pane's split layout ---------- */
+
+/// At most this many panes (2×2).
+pub const MAX_PANES: usize = 4;
+/// The tab kinds a layout keeps (`note`/`file` by path, the others by their reference).
+pub const LAYOUT_KINDS: [&str; 9] = [
+    "note",
+    "file",
+    "memory",
+    "chat",
+    "session",
+    "mcp",
+    "ask",
+    "mcpResult",
+    "askAnswer",
+];
+const MAX_REF: usize = 4096;
+const MAX_LAYOUT_TITLE: usize = 300;
+/// A split's first part, in thousandths of the whole (the rest is the second's).
+pub const MIN_RATIO: u16 = 100;
+pub const MAX_RATIO: u16 = 900;
+
+/// One typed tab: `ref` is the path for a note or a file, the item's reference otherwise (a memory,
+/// chat or Session ref, `mcp:<…>`, `ask:<area>`, `snapshot:<UUID>`). `title` only for items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutTab {
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+impl LayoutTab {
+    fn valid(&self) -> bool {
+        let kind_ok = LAYOUT_KINDS.contains(&self.kind.as_str());
+        let ref_ok = match self.kind.as_str() {
+            "note" | "file" => is_safe_relative(&self.reference),
+            _ => {
+                !self.reference.trim().is_empty()
+                    && self.reference.len() <= MAX_REF
+                    && !self.reference.contains('\0')
+            }
+        };
+        kind_ok
+            && ref_ok
+            && self
+                .title
+                .as_ref()
+                .is_none_or(|t| t.chars().count() <= MAX_LAYOUT_TITLE)
+    }
+}
+
+/// One pane: its tabs in order and the active one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutPane {
+    pub tabs: Vec<LayoutTab>,
+    #[serde(default)]
+    pub active: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SplitDir {
+    /// Side by side (⌘\, split right).
+    Row,
+    /// One above the other (⌥⌘\, split down).
+    Column,
+}
+
+/// The split tree: a leaf is a pane's index in `panes`, a split has two parts and the first one's
+/// share in thousandths.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LayoutNode {
+    Pane(usize),
+    Split {
+        dir: SplitDir,
+        ratio: u16,
+        a: Box<LayoutNode>,
+        b: Box<LayoutNode>,
+    },
+}
+
+impl LayoutNode {
+    /// (columns, rows) the tree needs.
+    fn dims(&self) -> (usize, usize) {
+        match self {
+            LayoutNode::Pane(_) => (1, 1),
+            LayoutNode::Split { dir, a, b, .. } => {
+                let (ca, ra) = a.dims();
+                let (cb, rb) = b.dims();
+                match dir {
+                    SplitDir::Row => (ca + cb, ra.max(rb)),
+                    SplitDir::Column => (ca.max(cb), ra + rb),
+                }
+            }
+        }
+    }
+
+    /// The tree without the leaves `keep` refuses (a split left with one part becomes that part),
+    /// leaves renumbered by `keep`'s answer.
+    fn pruned(self, keep: &mut dyn FnMut(usize) -> Option<usize>) -> Option<LayoutNode> {
+        match self {
+            LayoutNode::Pane(i) => keep(i).map(LayoutNode::Pane),
+            LayoutNode::Split { dir, ratio, a, b } => {
+                match (a.pruned(&mut *keep), b.pruned(&mut *keep)) {
+                    (Some(a), Some(b)) => Some(LayoutNode::Split {
+                        dir,
+                        ratio: ratio.clamp(MIN_RATIO, MAX_RATIO),
+                        a: Box::new(a),
+                        b: Box::new(b),
+                    }),
+                    (Some(x), None) | (None, Some(x)) => Some(x),
+                    (None, None) => None,
+                }
+            }
+        }
+    }
+
+    fn leaves(&self, out: &mut Vec<usize>) {
+        match self {
+            LayoutNode::Pane(i) => out.push(*i),
+            LayoutNode::Split { a, b, .. } => {
+                a.leaves(out);
+                b.leaves(out);
+            }
+        }
+    }
+}
+
+/// T19a: the Knowledge pane's layout, per area (`knowledgeLayout`): the panes, the split tree and the
+/// active pane. The T16a `tabs` key keeps being written beside it (the first pane's notes) for older
+/// builds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeLayout {
+    pub panes: Vec<LayoutPane>,
+    pub split: LayoutNode,
+    #[serde(default)]
+    pub active: usize,
+}
+
+impl KnowledgeLayout {
+    /// Only valid tabs (no duplicates in a pane, at most [`MAX_TABS`]); panes left without tabs are
+    /// closed; leaves out of range or repeated dropped; panes renumbered in the tree's order; at most
+    /// [`MAX_PANES`] in 2×2; the active pane follows its pane (else the first). `None` if nothing is
+    /// left.
+    pub fn sanitized(self) -> Option<KnowledgeLayout> {
+        let KnowledgeLayout {
+            panes,
+            split,
+            active,
+        } = self;
+        let panes: Vec<Option<LayoutPane>> = panes
+            .into_iter()
+            .map(|p| {
+                let want = p.tabs.get(p.active).cloned();
+                let mut tabs: Vec<LayoutTab> = Vec::new();
+                for t in p.tabs {
+                    if tabs.len() >= MAX_TABS {
+                        break;
+                    }
+                    if t.valid()
+                        && !tabs
+                            .iter()
+                            .any(|x| x.kind == t.kind && x.reference == t.reference)
+                    {
+                        tabs.push(t);
+                    }
+                }
+                let active = want
+                    .and_then(|w| tabs.iter().position(|t| *t == w))
+                    .unwrap_or(0);
+                (!tabs.is_empty()).then_some(LayoutPane { tabs, active })
+            })
+            .collect();
+        let mut order: Vec<usize> = Vec::new();
+        let split = split.pruned(&mut |i| {
+            if order.contains(&i) || order.len() >= MAX_PANES {
+                return None;
+            }
+            panes.get(i)?.as_ref()?;
+            order.push(i);
+            Some(order.len() - 1)
+        })?;
+        let (cols, rows) = split.dims();
+        if cols > 2 || rows > 2 {
+            return None;
+        }
+        let mut leaves = Vec::new();
+        split.leaves(&mut leaves);
+        debug_assert_eq!(leaves.len(), order.len());
+        let active = order.iter().position(|&i| i == active).unwrap_or(0);
+        let mut panes = panes;
+        let panes = order.iter().filter_map(|&i| panes[i].take()).collect();
+        Some(KnowledgeLayout {
+            panes,
+            split,
+            active,
+        })
+    }
+}
+
 /// The state of a project or a bot. All optional: what is missing opens as usual.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -161,6 +371,9 @@ pub struct PlaceState {
     /// T16a: the Notes pane's tabs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tabs: Option<TabsState>,
+    /// T19a: the Knowledge pane's split layout and typed tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knowledge_layout: Option<KnowledgeLayout>,
     /// The terminals alive at close, newest first. Written only by Rust.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live_terminals: Vec<String>,
@@ -251,6 +464,7 @@ pub fn sanitize(p: PlaceState) -> PlaceState {
         file: p.file.filter(|f| is_safe_relative(f)),
         side_file: p.side_file.filter(|f| is_safe_relative(f)),
         tabs: p.tabs.and_then(TabsState::sanitized),
+        knowledge_layout: p.knowledge_layout.and_then(KnowledgeLayout::sanitized),
         live_terminals: live,
     }
 }
@@ -278,6 +492,39 @@ fn lenient_tabs(v: Option<&Value>) -> Option<TabsState> {
     Some(TabsState { items, active })
 }
 
+/// T19a, tolerant: a tab of the wrong shape is dropped (the others stay); a tree of the wrong shape
+/// drops the layout (the T16a `tabs` key still opens the notes).
+fn lenient_layout(v: Option<&Value>) -> Option<KnowledgeLayout> {
+    let o = v?.as_object()?;
+    let split: LayoutNode = serde_json::from_value(o.get("split")?.clone()).ok()?;
+    let panes = o
+        .get("panes")?
+        .as_array()?
+        .iter()
+        .map(|p| {
+            let raw = p.get("tabs").and_then(Value::as_array);
+            let raw: &[Value] = raw.map(Vec::as_slice).unwrap_or(&[]);
+            let tab = |t: &Value| serde_json::from_value::<LayoutTab>(t.clone()).ok();
+            let want = p
+                .get("active")
+                .and_then(Value::as_u64)
+                .and_then(|i| raw.get(i as usize))
+                .and_then(tab);
+            let tabs: Vec<LayoutTab> = raw.iter().filter_map(tab).collect();
+            let active = want
+                .and_then(|w| tabs.iter().position(|t| *t == w))
+                .unwrap_or(usize::MAX);
+            LayoutPane { tabs, active }
+        })
+        .collect();
+    let active = o.get("active").and_then(Value::as_u64).unwrap_or(0) as usize;
+    Some(KnowledgeLayout {
+        panes,
+        split,
+        active,
+    })
+}
+
 /// One field at a time: a value of the wrong type counts as «absent».
 fn lenient_place(v: &Value) -> PlaceState {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
@@ -290,6 +537,7 @@ fn lenient_place(v: &Value) -> PlaceState {
         file: s("file"),
         side_file: s("sideFile"),
         tabs: lenient_tabs(v.get("tabs")),
+        knowledge_layout: lenient_layout(v.get("knowledgeLayout")),
         live_terminals: v
             .get("liveTerminals")
             .and_then(Value::as_array)
@@ -432,10 +680,18 @@ pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResu
             .tabs
             .iter()
             .flat_map(|t| t.items.iter().map(|i| &i.path));
+        let layout_paths = place.knowledge_layout.iter().flat_map(|l| {
+            l.panes
+                .iter()
+                .flat_map(|p| p.tabs.iter())
+                .filter(|t| t.kind == "note" || t.kind == "file")
+                .map(|t| &t.reference)
+        });
         for f in [&place.file, &place.side_file]
             .into_iter()
             .flatten()
             .chain(tab_paths)
+            .chain(layout_paths)
         {
             if !is_safe_relative(f) {
                 return Err(CortexError::InvalidData(format!(

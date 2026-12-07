@@ -416,6 +416,28 @@ fn knowledge() {
     assert!(d[1].link.is_none() && d[1].truncated);
 }
 
+/* ---------- T19a: split layout and snapshots ---------- */
+
+#[test]
+fn knowledge_layout_and_snapshots() {
+    use cortex_tauri_lib::app_state::{AppStateFile, LayoutNode};
+    use cortex_tauri_lib::knowledge_snapshots::{KnowledgeSnapshot, SnapshotKind};
+    let s: AppStateFile = round_trip("app-state.json");
+    let l = s.projects["3F2504E0-4F89-11D3-9A0C-0305E82C3301"]
+        .knowledge_layout
+        .clone()
+        .unwrap();
+    assert_eq!(l.panes.len(), 3);
+    assert!(matches!(l.split, LayoutNode::Split { ratio: 450, .. }));
+    // Valid as written: the reader keeps it as it is.
+    assert_eq!(l.clone().sanitized(), Some(l));
+    let snaps: Vec<KnowledgeSnapshot> = round_trip("knowledge-snapshots.json");
+    assert_eq!(snaps[0].kind, SnapshotKind::McpResult);
+    assert!(snaps[0].mcp.as_ref().unwrap().ok && snaps[0].ask.is_none());
+    assert_eq!(snaps[1].kind, SnapshotKind::AskAnswer);
+    assert!(snaps[1].ask.is_some() && snaps[1].mcp.is_none());
+}
+
 /* ---------- T18c: unified local search ---------- */
 
 #[test]

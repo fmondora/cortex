@@ -28,6 +28,8 @@ import {
   type ChatEvent,
   type ChatIndex,
   type KnowledgeDoc,
+  type KnowledgeSnapshot,
+  type SnapshotInput,
   type KnowledgeSources,
   type IndexStatus,
   type SearchQuery,
@@ -226,6 +228,13 @@ export type IpcClient = {
   knowledgeSources(projectId: string): Promise<KnowledgeSources>
   /** T18a: one read-only item (there is no write counterpart). */
   readKnowledge(projectId: string, itemRef: string): Promise<KnowledgeDoc>
+  /** T19a: an MCP server's «Test connection» into a read-only snapshot (with `snapshotId`: Refresh). */
+  knowledgeSnapshotMcp(projectId: string, entryId: string, snapshotId: string | null): Promise<KnowledgeSnapshot>
+  /** T19a: writes a snapshot (an Ask answer, a result on screen); with an id, rewrites it. */
+  knowledgeSnapshotSave(input: SnapshotInput): Promise<KnowledgeSnapshot>
+  knowledgeSnapshotRead(projectId: string, id: string): Promise<KnowledgeSnapshot>
+  /** T19a: no tab holds the snapshot any more. */
+  knowledgeSnapshotDelete(projectId: string, id: string): Promise<void>
   smokeKnowledgeReport(report: Record<string, unknown>): Promise<void>
   /** T18c: a query over the areas' knowledge (at most 200 results; the areas it names only). */
   searchKnowledge(query: SearchQuery): Promise<SearchResults>
@@ -365,6 +374,7 @@ export type IpcClient = {
   /** T16a: the Notes pane is visible (⌘W closes a tab, the menu says «Close Tab») or not (⌘W closes the window). */
   setNotesTabs(active: boolean): Promise<void>
   smokeTabsReport(report: Record<string, unknown>): Promise<void>
+  smokeSplitReport(report: Record<string, unknown>): Promise<void>
   smokeRestoreFirst(error: string | null): Promise<void>
   smokeRestoreReport(projectId: string, location: string, pane: string, file: boolean, error: string | null): Promise<void>
 
@@ -498,6 +508,10 @@ export const tauriClient: IpcClient = {
 
   knowledgeSources: (projectId) => call<KnowledgeSources>('knowledge_sources', { projectId }),
   readKnowledge: (projectId, itemRef) => call<KnowledgeDoc>('read_knowledge', { projectId, itemRef }),
+  knowledgeSnapshotMcp: (projectId, entryId, snapshotId) => call<KnowledgeSnapshot>('knowledge_snapshot_mcp', { projectId, entryId, snapshotId }),
+  knowledgeSnapshotSave: (input) => call<KnowledgeSnapshot>('knowledge_snapshot_save', { input }),
+  knowledgeSnapshotRead: (projectId, id) => call<KnowledgeSnapshot>('knowledge_snapshot_read', { projectId, id }),
+  knowledgeSnapshotDelete: (projectId, id) => call<void>('knowledge_snapshot_delete', { projectId, id }),
   smokeKnowledgeReport: (report) => call<void>('smoke_knowledge_report', { report }),
   searchKnowledge: (query) => call<SearchResults>('search_knowledge', { query }),
   knowledgeIndexStatus: () => call<IndexStatus>('knowledge_index_status'),
@@ -617,6 +631,7 @@ export const tauriClient: IpcClient = {
   revealDataDir: () => call<void>('reveal_data_dir'),
   setNotesTabs: (active) => call<void>('set_notes_tabs', { active }),
   smokeTabsReport: (report) => call<void>('smoke_tabs_report', { report }),
+  smokeSplitReport: (report) => call<void>('smoke_split_report', { report }),
   smokeRestoreFirst: (error) => call<void>('smoke_restore_first', { error }),
   smokeRestoreReport: (projectId, location, pane, file, error) => call<void>('smoke_restore_report', { projectId, location, pane, file, error }),
 

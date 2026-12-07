@@ -1,14 +1,16 @@
 // Note editor (CodeMirror 6), loaded on demand and preloaded when the Files tab opens. The live text
 // lives here: the store reads `getText()` only when it saves. The modes (Live, Source, Reading)
-// switch a Compartment, without recreating the editor or losing undo/redo.
+// switch a Compartment, without recreating the editor or losing undo/redo. T19a: the same note may be
+// open in two panes; each pane has its own editor (own scroll, cursor, undo) and every user change is
+// replayed into the other ones, so they show one document (one `DocState`, one save path).
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { syntaxHighlighting } from '@codemirror/language'
-import { Annotation, Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
+import { Annotation, Compartment, EditorSelection, EditorState, Transaction, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
-import { docKey, editorOf, registerEditor, rememberView, useFiles, viewOf, type NoteMode } from '../state/files'
+import { docKey, editorOf, editorsOf, registerEditor, rememberView, useFiles, viewOf, type EditorHandle, type NoteMode } from '../state/files'
 import { codeHighlight } from './codeHighlight'
 import { jumpRange, useJump, type JumpTarget } from './jump'
 import { codeTheme, cortexTheme, markdownHighlight, sourceTheme } from './cmTheme'
@@ -16,6 +18,8 @@ import { livePreview } from './live'
 
 /** Changes coming from disk: not the user's, they do not dirty the note. */
 const external = Annotation.define<boolean>()
+/** T19a: a change replayed from another editor of the same note (already counted there). */
+const mirrored = Annotation.define<boolean>()
 
 const live = livePreview(true)
 const reading = livePreview(false)
@@ -106,7 +110,16 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
         readOnly,
         modeSlot.current,
         EditorView.updateListener.of((u) => {
-          if (!u.docChanged || u.transactions.every((tr) => tr.annotation(external))) return
+          if (!u.docChanged) return
+          const own = u.transactions.filter((tr) => tr.docChanged && !tr.annotation(external) && !tr.annotation(mirrored))
+          if (!own.length) return
+          // The same note in another pane: the same changes there, not counted twice.
+          for (const peer of editorsOf(key)) {
+            if (peer === handle || peer.closed) continue
+            const pv = peer.view as EditorView | undefined
+            if (!pv) continue
+            for (const tr of own) pv.dispatch({ changes: tr.changes, annotations: [mirrored.of(true), Transaction.addToHistory.of(false)] })
+          }
           seq++
           useFiles.getState().edited(key)
         }),
@@ -121,7 +134,7 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
       if (view.scrollDOM.scrollTop < saved.scrollTop - 1)
         view.requestMeasure({ read: () => null, write: () => void (view.scrollDOM.scrollTop = saved.scrollTop) })
     }
-    const unregister = registerEditor(key, {
+    const handle: EditorHandle = {
       getText: () => view.state.doc.toString(),
       replace: (t) => {
         const cur = view.state.doc
@@ -131,7 +144,8 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
       },
       seq: () => seq,
       view,
-    })
+    }
+    const unregister = registerEditor(key, handle)
     return () => {
       unregister()
       // A note that was closed or discarded (no longer in the store) is not remembered.

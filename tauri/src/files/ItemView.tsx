@@ -3,9 +3,11 @@
 // only actions are «Open the chat / Session / bot» and, for an MCP server, «Test connection» after a
 // confirmation. A badge says it is read-only. T18b: an MCP server comes from the registry; one added in
 // Cortex can be edited, attached to areas and removed (its secrets stay masked), and shows its calls.
+// T19a: a snapshot (an MCP test result, an Ask answer) shows what was seen, when and from where;
+// Refresh re-runs the test (after the same confirmation) or asks the question again (a new turn).
 
 import { useEffect, useRef, useState } from 'react'
-import { Lock, Pencil, Plug, RefreshCw } from 'lucide-react'
+import { Lock, PanelTop, Pencil, Plug, RefreshCw } from 'lucide-react'
 import { FinishedText } from '../chat/Markdown'
 import type { CortexError, EnvRowView, McpEntry, Project } from '../ipc/types'
 import { AddMcpSheet } from '../mcp/AddMcpSheet'
@@ -16,6 +18,8 @@ import { useAgentic } from '../state/agentic'
 import { useChats } from '../state/chats'
 import { docId, useKnowledge } from '../state/knowledge'
 import { useMcp } from '../state/mcp'
+import { snapshotIdOf, snapshotItem, useSnapshots } from '../state/snapshots'
+import { useFiles } from '../state/files'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { L, P, T } from '../ui/labels'
@@ -24,7 +28,7 @@ import { linesOf, renderedLine, selectInElement, useJump } from './jump'
 import type { TabItem } from './tabs'
 
 const pill = 'flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40'
-const KIND_LABEL: Record<TabItem['kind'], string> = { memory: 'Bot memory', chat: L.chat, session: L.session, mcp: 'MCP server', ask: L.ask }
+const KIND_LABEL: Record<TabItem['kind'], string> = { memory: 'Bot memory', chat: L.chat, session: L.session, mcp: 'MCP server', ask: L.ask, mcpResult: L.mcpResult, askAnswer: L.askAnswer }
 
 function ReadOnlyBadge() {
   return (
@@ -34,13 +38,14 @@ function ReadOnlyBadge() {
   )
 }
 
-function Header({ item, actions, readOnly = true }: { item: TabItem; actions?: React.ReactNode; readOnly?: boolean }) {
+function Header({ item, actions, readOnly = true, meta }: { item: TabItem; actions?: React.ReactNode; readOnly?: boolean; meta?: React.ReactNode }) {
   return (
     <header className="flex min-h-[46px] items-center gap-2 border-b border-line px-4 py-1.5">
       <span className="shrink-0 text-[12.5px] text-muted">{KIND_LABEL[item.kind]}</span>
       <span className="min-w-0 flex-1 truncate text-[13.5px]" title={item.title}>
         {item.title}
       </span>
+      {meta}
       {readOnly && <ReadOnlyBadge />}
       {actions}
     </header>
@@ -172,6 +177,7 @@ function McpView({ project, item }: { project: Project; item: TabItem }) {
     if (!api) return
     useAgentic.getState().setApi(api)
     useMcp.getState().setApi(api)
+    useSnapshots.getState().setApi(api)
     if (!useMcp.getState().registries[place]) void useMcp.getState().load(place)
   }, [api, place])
   const mono = 'font-mono text-[12.5px] break-all'
@@ -253,9 +259,25 @@ function McpView({ project, item }: { project: Project; item: TabItem }) {
                 )}
               </dl>
               {result && (
-                <p className={`text-[13px] ${result.ok ? '' : 'text-[var(--del-fg)]'}`} data-testid="mcp-result">
-                  {result.message}
-                  {result.tools.length > 0 && <span className="text-muted"> · {result.tools.join(', ')}</span>}
+                <p className={`flex flex-wrap items-center gap-2 text-[13px] ${result.ok ? '' : 'text-[var(--del-fg)]'}`} data-testid="mcp-result">
+                  <span>
+                    {result.message}
+                    {result.tools.length > 0 && <span className="text-muted"> · {result.tools.join(', ')}</span>}
+                  </span>
+                  {/* T19a: the result as a read-only snapshot in its own tab (to put beside a note). */}
+                  <button
+                    type="button"
+                    className={pill}
+                    disabled={!writable}
+                    onClick={() =>
+                      act(async () => {
+                        const snap = await useSnapshots.getState().takeMcp(place, { id: m.id, name: m.name }, result)
+                        useFiles.getState().openItem(place, snapshotItem(snap), { newTab: true })
+                      })
+                    }
+                  >
+                    <PanelTop className="size-3.5" aria-hidden /> {L.openInTab}
+                  </button>
                 </p>
               )}
               {pr && pr !== 'running' && 'error' in pr && <p className="text-[13px] text-[var(--del-fg)]">{pr.error}</p>}
@@ -286,7 +308,112 @@ function McpView({ project, item }: { project: Project; item: TabItem }) {
   )
 }
 
+/** «Dec 7, 10:04» in the local time. */
+const fmtWhen = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+/** T19a: a read-only snapshot, its time and source in the header, and Refresh. */
+function SnapshotView({ project, item }: { project: Project; item: TabItem }) {
+  const pid = project.id
+  const id = snapshotIdOf(item.ref) ?? ''
+  const snap = useSnapshots((s) => s.items[id])
+  const error = useSnapshots((s) => s.errors[id] ?? null)
+  const busy = useSnapshots((s) => !!s.busy[id])
+  const api = useApp((s) => s.api)
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const entry = useMcp((s) => (snap?.mcp ? s.registries[pid]?.entries.find((e) => e.id === snap.mcp!.entryId) : undefined))
+  useEffect(() => {
+    if (!api) return
+    useSnapshots.getState().setApi(api)
+    useMcp.getState().setApi(api)
+    void useSnapshots.getState().load(pid, id)
+  }, [api, pid, id])
+  useEffect(() => {
+    if (api && snap?.kind === 'mcpResult' && !useMcp.getState().registries[pid]) void useMcp.getState().load(pid)
+  }, [api, pid, snap?.kind])
+  const refresh = () => void useSnapshots.getState().refresh(pid, id)
+  const canRefresh = !!snap && writable && !busy && !project.missing
+  const refreshLabel = (
+    <>
+      <RefreshCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden /> {L.refresh}
+    </>
+  )
+  const actions = !snap ? null : snap.kind === 'mcpResult' ? (
+    // The same confirmation as «Test connection»: it starts the server (or connects to it) again.
+    <ConfirmButton
+      label={refreshLabel}
+      question={entry ? (entry.transport === 'stdio' ? T.tryInAreaFolder(entry.command.split(' ')[0]) : T.connectToTest(entry.url)) : T.tryInAreaFolder(snap.source)}
+      confirmLabel={entry?.transport === 'stdio' || !entry ? 'Start and test' : 'Connect and test'}
+      disabled={!canRefresh}
+      onConfirm={refresh}
+      className={pill}
+    />
+  ) : (
+    <button type="button" className={pill} disabled={!canRefresh} title={P.askRefreshHint} onClick={refresh}>
+      {refreshLabel}
+    </button>
+  )
+  const meta = snap && (
+    <span className="shrink-0 truncate text-[12px] text-muted" data-testid="snapshot-meta" data-taken={snap.takenAt} data-source={snap.source}>
+      {T.takenFrom(fmtWhen(snap.takenAt), snap.source)}
+    </span>
+  )
+  const m = snap?.mcp
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="item-view" data-kind={item.kind} data-ref={item.ref}>
+      <Header item={snap ? { ...item, title: snap.title } : item} actions={actions} meta={meta} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[var(--read)] space-y-3 px-8 pt-6 pb-24 text-[14px]">
+          {error && (
+            <p role="alert" className="text-[13px] text-[var(--del-fg)]">
+              {snap ? error : P.snapshotGone}
+            </p>
+          )}
+          {!snap ? (
+            !error && <div className="h-full" aria-busy="true" />
+          ) : (
+            <>
+              <p className="text-[12.5px] text-muted">{snap.kind === 'askAnswer' ? `${P.snapshotReadOnly} ${P.askRefreshHint}` : P.snapshotReadOnly}</p>
+              {m && (
+                <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5" data-testid="snapshot-mcp">
+                  <dt className="text-muted">Status</dt>
+                  <dd data-testid="snapshot-status">{m.ok ? 'connected' : 'error'}</dd>
+                  <dt className="text-muted">Message</dt>
+                  <dd data-verbatim>{m.message}</dd>
+                  {m.serverName && (
+                    <>
+                      <dt className="text-muted">Server</dt>
+                      <dd data-verbatim>{m.serverName}</dd>
+                    </>
+                  )}
+                  <dt className="text-muted">Tools</dt>
+                  <dd className="font-mono text-[12.5px] break-all" data-verbatim data-testid="snapshot-tools">
+                    {m.tools.map((t) => (m.readOnlyTools.includes(t) ? `${t} (read-only)` : t)).join(', ') || '—'}
+                  </dd>
+                </dl>
+              )}
+              {snap.ask && (
+                <>
+                  <blockquote className="border-l-2 border-line pl-3 text-[14px] text-muted" data-verbatim data-testid="snapshot-question">
+                    {snap.ask.question}
+                  </blockquote>
+                  <div data-verbatim data-testid="snapshot-answer" className="text-[14.5px] leading-7">
+                    <FinishedText text={snap.ask.answer} />
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ItemView({ project, item }: { project: Project; item: TabItem }) {
+  if (item.kind === 'mcpResult' || item.kind === 'askAnswer') return <SnapshotView project={project} item={item} />
   if (item.kind === 'ask') return <AskView project={project} />
   return item.kind === 'mcp' ? <McpView project={project} item={item} /> : <DocView project={project} item={item} />
 }

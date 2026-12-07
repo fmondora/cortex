@@ -40,6 +40,7 @@ pub mod pty;
 pub mod running;
 pub mod search;
 pub mod search_commands;
+pub mod seed;
 pub mod sessions;
 pub mod settings;
 pub mod smoke;

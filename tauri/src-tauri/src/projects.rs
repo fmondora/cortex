@@ -206,6 +206,18 @@ fn find<'a>(file: &'a mut StoredFile, id: &str) -> CortexResult<&'a mut StoredPr
 
 /// Adds the folder as a project (name = the folder's name). Already present = the existing one.
 pub fn add(dir: &Path, gate: &WriteGate, folder: &str) -> CortexResult<Project> {
+    add_named(dir, gate, folder, None)
+}
+
+/// [`add`] with a name other than the folder's (T20a seed: one write instead of add + rename).
+/// Already present = the existing one, not renamed.
+pub fn add_named(
+    dir: &Path,
+    gate: &WriteGate,
+    folder: &str,
+    name: Option<&str>,
+) -> CortexResult<Project> {
+    let name = name.map(str::trim).filter(|n| !n.is_empty());
     let root = crate::data_dir::expand_and_normalize(folder, None, None)
         .filter(|p| p.is_absolute())
         .ok_or_else(|| CortexError::InvalidData("An absolute folder path is needed.".into()))?;
@@ -222,10 +234,11 @@ pub fn add(dir: &Path, gate: &WriteGate, folder: &str) -> CortexResult<Project> 
         }
         let p = StoredProject {
             id: crate::chat::model::new_id(),
-            name: root
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| root_path.clone()),
+            name: name.map(String::from).unwrap_or_else(|| {
+                root.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| root_path.clone())
+            }),
             root_path: root_path.clone(),
             date_added: crate::chat::model::iso_secs::format(&chrono::Utc::now()),
             theme_id: None,

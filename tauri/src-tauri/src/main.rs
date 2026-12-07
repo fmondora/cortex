@@ -19,5 +19,10 @@ fn main() {
     {
         std::process::exit(cortex_tauri_lib::verify::cli_main(&args));
     }
+    // `--seed <manifest.json> [--dry-run]` (alias `--import`, T20a): creates areas and bots through the
+    // stores, prints a JSON report, exits (0 ok, 2 conflicts, 1 errors). No window, no timers.
+    if args.iter().any(|a| cortex_tauri_lib::seed::is_seed_flag(a)) {
+        std::process::exit(cortex_tauri_lib::seed::cli_main(&args));
+    }
     cortex_tauri_lib::run()
 }

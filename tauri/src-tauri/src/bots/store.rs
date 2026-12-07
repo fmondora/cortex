@@ -266,47 +266,22 @@ impl BotStore {
         crate::sessions::worktree::unique_slug(base, |s| self.root.join(s).exists())
     }
 
+    /// The folder a new bot with this name would get now, `also_taken` being taken too (T20a: the
+    /// seed's report, several new bots in one run).
+    pub fn next_slug(&self, name: &str, also_taken: &[String]) -> String {
+        crate::sessions::worktree::unique_slug(&slugify(name.trim()), |s| {
+            self.root.join(s).exists() || also_taken.iter().any(|t| t == s)
+        })
+    }
+
     /// Creates the bot's folder from the «+ New bot» sheet's draft. No project is checked unless the
     /// draft says so; mode and platform validated.
     pub fn create(&self, draft: BotDraft) -> CortexResult<(String, BotConfig)> {
         self.gate.check()?;
         let name = draft.name.trim().to_string();
-        let config = BotConfig {
-            version: BOT_VERSION,
-            id: new_id(),
-            name: name.clone(),
-            role: draft.role.trim().to_string(),
-            symbol: if draft.symbol.trim().is_empty() {
-                "bot".into()
-            } else {
-                draft.symbol.trim().into()
-            },
-            color: if draft.color.trim().is_empty() {
-                "slate".into()
-            } else {
-                draft.color.trim().into()
-            },
-            group: draft.group.trim().to_string(),
-            agent: draft.agent,
-            permission_mode: draft.permission_mode,
-            enabled_projects: draft
-                .enabled_projects
-                .iter()
-                .map(|p| p.to_uppercase())
-                .collect(),
-            triggers: draft.triggers,
-            allowed_handoff_to: vec!["*".into()],
-            created_at: secs_now(),
-            pinned: false,
-            paused: false,
-            archived: false,
-            memory_mode: draft.memory_mode,
-            disturb: Disturb::All,
-            daily_budget: DailyBudget::default(),
-            theme_id: None,
-        };
+        let config = config_from_draft(&draft);
         config.validate()?;
-        let slug = self.unique_slug(&slugify(&name));
+        let slug = self.next_slug(&name, &[]);
         let dir = self.root.join(&slug);
         std::fs::create_dir_all(dir.join("istruzioni")).map_err(|e| io("bot folder", e))?;
         std::fs::create_dir_all(dir.join("registro")).map_err(|e| io("bot folder", e))?;
@@ -573,6 +548,44 @@ impl BotStore {
             &json_io::to_swift_json_unescaped(&f)?,
         )?;
         Ok(n)
+    }
+}
+
+/// The `bot.json` a draft becomes (new id, created now), not validated yet. Used by
+/// [`BotStore::create`] and by the seed (T20a) to validate before writing anything.
+pub fn config_from_draft(draft: &BotDraft) -> BotConfig {
+    let or = |v: &str, d: &str| {
+        if v.trim().is_empty() {
+            d.to_string()
+        } else {
+            v.trim().to_string()
+        }
+    };
+    BotConfig {
+        version: BOT_VERSION,
+        id: new_id(),
+        name: draft.name.trim().to_string(),
+        role: draft.role.trim().to_string(),
+        symbol: or(&draft.symbol, "bot"),
+        color: or(&draft.color, "slate"),
+        group: draft.group.trim().to_string(),
+        agent: draft.agent.clone(),
+        permission_mode: draft.permission_mode,
+        enabled_projects: draft
+            .enabled_projects
+            .iter()
+            .map(|p| p.to_uppercase())
+            .collect(),
+        triggers: draft.triggers.clone(),
+        allowed_handoff_to: vec!["*".into()],
+        created_at: secs_now(),
+        pinned: false,
+        paused: false,
+        archived: false,
+        memory_mode: draft.memory_mode,
+        disturb: Disturb::All,
+        daily_budget: DailyBudget::default(),
+        theme_id: None,
     }
 }
 

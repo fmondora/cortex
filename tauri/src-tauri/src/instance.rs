@@ -126,6 +126,38 @@ impl InstanceLock {
         )))
     }
 
+    /// Would [`InstanceLock::acquire`] succeed now? Without side effects (T20a `--dry-run`): an
+    /// existing lock file is opened for reading and writing like `acquire` does, but never created nor
+    /// written; the `flock` is tried and released at once.
+    pub fn probe(dir: &Path, probe: &dyn ProcessProbe) -> Result<(), AcquireError> {
+        let path = lock_path(dir);
+        let file = match fs::OpenOptions::new().read(true).write(true).open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io_err(e)),
+        };
+        if !try_flock(&file) {
+            let (app, pid) = read_lock(dir)
+                .map(|l| (l.app, l.pid))
+                .unwrap_or_else(|| ("tauri".into(), 0));
+            return Err(AcquireError::Held { app, pid });
+        }
+        drop(file);
+        match read_lock(dir) {
+            Some(existing)
+                if existing.app != "tauri"
+                    && existing.pid != probe.own_pid()
+                    && probe.pid_alive(existing.pid) =>
+            {
+                Err(AcquireError::Held {
+                    app: existing.app,
+                    pid: existing.pid,
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

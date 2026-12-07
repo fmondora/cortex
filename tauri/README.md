@@ -8,7 +8,16 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T19b**: **a monospaced live-preview Markdown editor** (`../docs/impl/T19-split-editor.md`
+**Status: round T20a**: **a headless seed/import command** (`../docs/impl/T20-open-improvements.md` §0 and
+§1, improvement I4; T16b is on hold). `cortex-tauri --seed <manifest.json> [--dry-run]` (alias `--import`)
+creates areas and bots from a JSON manifest through the same store code the UI uses, without a window or
+timers, prints one JSON report and exits (0 ok, 2 conflicts, 1 errors). Idempotent (a second run reports
+everything «exists» and writes nothing); an existing item with other settings is reported as a conflict and
+never overwritten; on the real data folder it refuses exactly like the app (write access off, Swift app
+open, another instance holding the lock). Try it by hand in «Try T20a by hand»; the manifest and the rules in
+«Seed/import (T20a)»; deviations in «Deviations from the T20a spec».
+
+Round T19b: **a monospaced live-preview Markdown editor** (`../docs/impl/T19-split-editor.md`
 §0, §2 and I14; T16b is on hold). Notes are written in a monospaced font (`ui-monospace` by default, family
 and size in Settings › Appearance, applied at once to every open note); Live renders headings (by weight
 and size), emphasis, bullets, **task checkboxes** (a click toggles `[ ]`/`[x]` in the text), code blocks
@@ -426,6 +435,8 @@ scripts/check-english.sh                     # no Italian in comments, Rust test
 scripts/check-english.sh --docs              # the same, docs only (--code: code only; --count: findings per file)
 scripts/smoke-t13b.sh                        # check-english on the tree + proof it catches planted Italian (only /tmp)
 scripts/smoke-t13c.sh                        # check-english on the docs + proof it catches planted Italian prose and broken links (only /tmp)
+scripts/smoke-t20a.sh                        # seed/import: create, again (exists), conflict, dry run, refusals (only /tmp)
+CORTEX_DATA_DIR=/tmp/x src-tauri/target/debug/cortex-tauri --seed seed.json [--dry-run]   # areas and bots from a manifest («Seed/import (T20a)»)
 npm run tauri build                          # Release: src-tauri/target/release/bundle/macos/Cortex Tauri.app (ad hoc signature)
 CARGO_TARGET_DIR=$PWD/src-tauri/target/release-t9 npm run tauri build   # Release in another folder (if the one above is open)
 scripts/misure-t8.sh                         # size, startup and idle RAM of the Release binary (only /tmp)
@@ -1428,6 +1439,32 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T20a by hand
+
+Isolated data and a fake HOME in `/tmp` (the seed starts no agent and touches no secret):
+
+```sh
+P=/tmp/cortex-tauri-t20a-try; rm -rf $P; mkdir -p $P/home $P/data $P/repo $P/dev
+printf '# Dev\n\nI build {name}.\n' > $P/dev/SOUL.md
+cat > $P/seed.json <<'JSON'
+{ "areas": [ { "name": "Cortex repo", "folder": "repo" } ],
+  "bots": [ { "name": "Dev", "platform": "claude", "mode": "acceptEdits", "enabledAreas": ["Cortex repo"],
+              "soulFile": "dev/SOUL.md", "schedules": [ { "cron": "0 8 * * 1-5", "prompt": "Look at the ready Sessions." } ] } ] }
+JSON
+BIN=$PWD/src-tauri/target/debug/cortex-tauri
+HOME=$P/home CORTEX_DATA_DIR=$P/data $BIN --seed $P/seed.json --dry-run; echo "exit $?"   # «created», nothing written
+HOME=$P/home CORTEX_DATA_DIR=$P/data $BIN --seed $P/seed.json; echo "exit $?"             # created
+HOME=$P/home CORTEX_DATA_DIR=$P/data $BIN --import $P/seed.json; echo "exit $?"           # all «exists»
+sed -i '' 's/acceptEdits/fullAccess/' $P/seed.json
+HOME=$P/home CORTEX_DATA_DIR=$P/data $BIN --seed $P/seed.json; echo "exit $?"             # exit 2, conflicts ["mode"]
+HOME=$P/home $BIN --seed $P/seed.json; echo "exit $?"   # the fake HOME's real folder: refused, exit 1
+HOME=$P/home CORTEX_DATA_DIR=$P/data $BIN                                                 # the app lists them
+```
+
+The app shows «Cortex repo» in bar 1 and «Dev» in Bots, enabled on it, in «Accept edits», with its
+schedule. While that app is open, a seed on `$P/data` is refused («Another Cortex instance … is using the
+data folder»). At the end `rm -rf $P`.
+
 ### Try T19b by hand
 
 Isolated data, a fake HOME, an area folder in `/tmp` and the **fake** Claude (never the real one):
@@ -1813,6 +1850,81 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Seed/import (T20a)
+
+`cortex-tauri --seed <manifest.json> [--dry-run]`, alias `--import` (also `--seed=<path>`). The same
+executable, headless: no window, no WebView, no timers, no agent, no secret store (`src-tauri/src/seed.rs`,
+dispatched in `main.rs` before the app starts).
+
+**Manifest** (a new input format: it says «area»; on disk the keys stay `enabledProjects` etc.). Unknown
+keys are an error (typos never pass silently).
+
+```json
+{
+  "areas": [ { "name": "Cortex repo", "folder": "~/wip/cortex" } ],
+  "bots": [ {
+    "name": "Dev",
+    "platform": "claude",
+    "mode": "acceptEdits",
+    "enabledAreas": ["Cortex repo"],
+    "role": "Builds Cortex.", "color": "teal", "symbol": "flask",
+    "soulFile": "dev/SOUL.md",
+    "memory": "# Memory of Dev\n\n- …\n",
+    "schedules": [ { "cron": "0 8 * * 1-5", "prompt": "Look at the ready Sessions." } ]
+  } ]
+}
+```
+
+- `areas[]`: `name`, `folder` (must be an existing folder). `bots[]`: `name`, `platform` (`claude`, `codex`,
+  `qwen`, `grok`, or the label, e.g. «Claude Code»), `mode` (`ask`, `acceptEdits`, `approveForMe`,
+  `fullAccess`, or the label, e.g. «Accept edits»), `enabledAreas` (each an area name or folder, from the
+  manifest or already in Cortex); optional `role`, `color`, `symbol`, `soul` or `soulFile`, `memory` or
+  `memoryFile`, `schedules` (`cron`, `prompt`; enabled). Without a soul the bot gets the «Blank» template's;
+  without a memory the default one. Relative paths (and `~`) resolve against the manifest's folder.
+- **Same store code as the UI**: an area through `projects::add_named` (the code behind «Add area», with the
+  manifest's name in the same atomic write), a bot through `BotStore::create` (validation, slug, folders,
+  `SOUL.md` with the name as title, `MEMORY.md`, `istruzioni/README.md`, atomic writes), a given memory
+  through `BotStore::write_text`, and the bot's MCP scope through `McpRegistry::register_agent` like
+  `create_bot` (after the T18b first-start migration of the bots already there, as the app does at launch;
+  like `create_bot`, a registry that cannot be written, e.g. from a newer Cortex, does not stop it: a bot
+  without a record gets nothing beyond `cortex_*`). No JSON is written by hand.
+- **Plan first, then write.** Everything is checked read-only first (the data folder with
+  `data_dir::check`, then the manifest, folders, areas, platform and mode, the store's validation of each
+  bot, cron, files); a refusal or any error → exit 1 and nothing is written, not even the isolated data
+  folder or the lock file. Then `data_dir::open` takes the lock and the plan is made again under it before
+  the first write. An unreadable `projects.json` or `bot.json` stops the seed too (the seed never sets files
+  aside; open the app once). A write error after that (disk, the Swift app opening mid-run) stops the run:
+  what was created keeps its id, what was not attempted is `skipped`, and `errors` says which item failed.
+- **Idempotent.** An area is matched by folder (canonical path: `/tmp` = `/private/tmp`), a bot by name
+  (case-insensitive). Same settings → `exists`; other settings → `conflict` with the manifest's field names
+  (`name` for an area; `platform`, `mode`, `enabledAreas`, `role`, `color`, `symbol`, `soul`, `memory`,
+  `schedules` for a bot; only the optional fields the manifest gives are compared, schedules by cron and
+  text), **never overwritten**. Running twice: all `exists`, no file touched.
+- **Data folder**: the app's rules (`data_dir::check`, then `data_dir::open`): `CORTEX_DATA_DIR`, or the real folder only with
+  write access on (`tauri-scrittura.json` or `CORTEX_WRITE_REAL_DATA=1`) and no Swift Cortex open (checked
+  again before every write by the write gate); the instance lock is taken for the run and removed at the end,
+  and a folder held by a Cortex instance is refused. Refusals are one English sentence ending with «Nothing
+  was written.».
+- **`--dry-run`**: the same report (`"dryRun":true`, `created` = would be created, `id: null`, the bot
+  folders it would get), from the same decision without side effects (`data_dir::check`: the folder, or its
+  nearest existing ancestor, must be writable (`access(W_OK)`); `InstanceLock::probe`: an existing lock file
+  is opened like `acquire` does but never written, its `flock` tried and released at once; a missing data
+  folder is not created). Nothing is written, not even the lock file.
+- `enabledAreas` entries match by name first (the manifest's areas, then Cortex's), then by folder (same
+  order); the same area named twice counts once.
+
+**Report** (one line on stdout):
+
+```json
+{"ok":true,"dryRun":false,
+ "areas":[{"name":"Cortex repo","folder":"/…/repo","status":"created","id":"4A24…","conflicts":[]}],
+ "bots":[{"name":"Dev","status":"created","id":"CA63…","folder":"dev","conflicts":[]}],
+ "errors":[],"dataDir":"/…/data"}
+```
+
+Statuses: `created`, `exists`, `conflict`, and `skipped` (only after a write error). Exit code 0 when
+nothing is in conflict and there is no error, 2 on conflicts, 1 on errors (errors win).
 
 ## Live-preview editor and font (T19b)
 
@@ -2344,6 +2456,15 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`scripts/smoke-t20a.sh` (T20a, no smoke mode: the seed is a CLI): `/tmp/cortex-tauri-t20a` with a fake HOME
+`/tmp/cortex-tauri-t20a-home`. Seeds one area and one bot (exit 0, the app started with `CORTEX_SMOKE=1` lists
+the area in bar 1, `--verifica-dati` decodes every file and counts 1 area and 1 bot), seeds again (all
+`exists`, nothing inside the folder changed), a conflicting manifest (exit 2, `conflicts: ["mode"]`, the bots
+folder byte-identical), a `--dry-run` with a new area and bot (`created` ×2, the folder identical,
+itself included), then two refusals with nothing written: the fake HOME's real folder without write access,
+and the folder held by an app instance (`CORTEX_SMOKE=idle`, stopped by the script). Last line
+`{"smoke":"ok","created":2,"secondRun":"exists","conflict":true,"dryRunWrites":0}`, exit 0, about 1–2 s.
 
 `CORTEX_SMOKE=editor` (T19b, debug only; `scripts/smoke-t19b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t19b`,
 fake HOME, an area in `/tmp` with the fixture set (CRLF, no trailing newline, BOM, tabs, trailing spaces,
@@ -2937,6 +3058,31 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T20a spec
+
+- **The UI-lists-them proof** uses the existing plain smoke (`CORTEX_SMOKE=1`, whose report counts the areas
+  in bar 1) for the area and `--verifica-dati` plus the Rust test (`BotStore::list`, what `list_bots` reads)
+  for the bot; no new smoke mode was added (the plain smoke report has no bot count).
+- **`projects::add_named`** is new: «Add area» + «Rename» in one atomic write. `add` now calls it with no name,
+  so the UI's path is the same code; the bytes are identical to add + rename (Rust test on the T8 Swift
+  fixtures).
+- **Second run «no file changed»** is checked inside the data folder: a real run takes and removes the
+  instance lock like the app, which changes the folder's own mtime. The dry run leaves the folder's mtime
+  alone too.
+- **Errors stop everything before the first write** (the spec does not say whether a run with one bad bot
+  should still create the rest): a partial seed would make the second run's report depend on the first
+  run's failures. Write errors after planning (disk, the Swift app opening mid-run) are reported with what
+  was already created; the items not attempted get a fifth status, `skipped`.
+- **The dry run's lock check takes the `flock` for an instant** (on an existing lock file only): an app
+  instance starting in that same instant would open read-only. There is no way to test a `flock` without
+  taking it; the window is microseconds.
+- **Extra report fields**: `conflicts` on areas (`["name"]`), `folder` on bots (the `bots/<slug>` folder),
+  `dataDir` at the end. Bots are matched by name case-insensitively (as `cortex_handoff` finds them).
+- **`memory` is written as given** (after `BotStore::create` wrote the default), through the store's
+  `write_text` under its files lock; the size Attention of `memory::write` is not raised (no hub in a
+  headless run).
+- No new dependencies.
 
 ## Deviations from the T19b spec
 

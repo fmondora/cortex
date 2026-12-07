@@ -271,6 +271,69 @@ pub fn write_source(
     }
 }
 
+/// What [`open`] would decide, without side effects (T20a `--dry-run`): no folder is created, no
+/// lock is taken or written. An isolated folder that does not exist yet counts as writable (`open`
+/// would create it).
+pub fn check(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> DataDirInfo {
+    let Some((path, isolated)) = resolve_path(env) else {
+        return DataDirInfo {
+            path: PathBuf::new(),
+            isolated: false,
+            writable: false,
+            readonly_reason: Some(ReadonlyReason::NotWritable),
+        };
+    };
+    let info = |reason: Option<ReadonlyReason>| DataDirInfo {
+        path: path.clone(),
+        isolated,
+        writable: reason.is_none(),
+        readonly_reason: reason,
+    };
+    if isolated {
+        // `open` creates it: the nearest existing ancestor must be a writable folder.
+        let mut existing = path.as_path();
+        while !existing.exists() {
+            match existing.parent() {
+                Some(p) => existing = p,
+                None => return info(Some(ReadonlyReason::NotWritable)),
+            }
+        }
+        if !existing.is_dir() || !can_write(existing) {
+            return info(Some(ReadonlyReason::NotWritable));
+        }
+    } else {
+        if write_source(env, &path, isolated).is_none() {
+            return info(Some(ReadonlyReason::RealDataProtected));
+        }
+        if probe.swift_app_running() {
+            return info(Some(ReadonlyReason::SwiftAppRunning));
+        }
+        if !path.is_dir() || !can_write(&path) {
+            return info(Some(ReadonlyReason::NotWritable));
+        }
+    }
+    if !path.is_dir() {
+        return info(None);
+    }
+    match InstanceLock::probe(&path, probe) {
+        Ok(()) => info(None),
+        Err(AcquireError::Held { app, pid }) => {
+            info(Some(ReadonlyReason::OtherInstance { app, pid }))
+        }
+        Err(AcquireError::Io(_)) => info(Some(ReadonlyReason::NotWritable)),
+    }
+}
+
+/// `access(W_OK)`: may this process create files in the folder? Writes nothing.
+fn can_write(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: a valid NUL-terminated path for the duration of the call.
+    unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+}
+
 /// Opens the data folder: decides whether it is writable and, if so, takes the instance lock.
 pub fn open(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> (DataDirInfo, Option<InstanceLock>) {
     let Some((path, isolated)) = resolve_path(env) else {

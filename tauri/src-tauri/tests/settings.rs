@@ -35,7 +35,7 @@ fn round_trip() {
     // Chiavi ordinate, stile Swift.
     assert_eq!(
         text,
-        "{\n  \"chatAutoArchiveDays\" : 4,\n  \"claudeRenderer\" : \"auto\",\n  \"lastLocation\" : {\n    \"id\" : \"3F2504E0-4F89-11D3-9A0C-0305E82C3301\",\n    \"kind\" : \"project\"\n  },\n  \"notesView\" : \"knowledge\",\n  \"sidebar2Collapsed\" : true,\n  \"terminalRenderer\" : \"webgl\",\n  \"themeId\" : \"sacredspace\",\n  \"variant\" : \"dark\",\n  \"version\" : 1\n}"
+        "{\n  \"chatAutoArchiveDays\" : 4,\n  \"claudeRenderer\" : \"auto\",\n  \"editorFont\" : \"ui-monospace\",\n  \"editorFontSize\" : 14,\n  \"lastLocation\" : {\n    \"id\" : \"3F2504E0-4F89-11D3-9A0C-0305E82C3301\",\n    \"kind\" : \"project\"\n  },\n  \"notesView\" : \"knowledge\",\n  \"sidebar2Collapsed\" : true,\n  \"terminalRenderer\" : \"webgl\",\n  \"themeId\" : \"sacredspace\",\n  \"variant\" : \"dark\",\n  \"version\" : 1\n}"
     );
     let (back, w) = load(d.path(), true);
     assert_eq!(w, None);
@@ -128,4 +128,43 @@ fn notes_view_is_optional_and_tolerant() {
     let mut s = AppSettings::default();
     s.apply(serde_json::from_str(r#"{"notesView":"folders"}"#).unwrap());
     assert_eq!(s.notes_view, NotesView::Folders);
+}
+
+#[test]
+fn editor_font_is_optional_clamped_and_tolerant() {
+    // T19b. Missing (a file written before T19b): the defaults, monospaced.
+    let s: AppSettings = serde_json::from_str(r#"{"version":1,"themeId":"system"}"#).unwrap();
+    assert_eq!(s.editor_font, "ui-monospace");
+    assert_eq!(s.editor_font_size, 14);
+    let s: AppSettings =
+        serde_json::from_str(r#"{"version":1,"editorFont":"Menlo","editorFontSize":17}"#).unwrap();
+    assert_eq!((s.editor_font.as_str(), s.editor_font_size), ("Menlo", 17));
+    // Wrong values are the defaults or the bounds, the rest of the file stays.
+    let s: AppSettings = serde_json::from_str(
+        r#"{"version":1,"themeId":"teamsystem","editorFont":42,"editorFontSize":"big"}"#,
+    )
+    .unwrap();
+    assert_eq!(s.theme_id, "teamsystem");
+    assert_eq!(
+        (s.editor_font.as_str(), s.editor_font_size),
+        ("ui-monospace", 14)
+    );
+    let s: AppSettings =
+        serde_json::from_str(r#"{"version":1,"editorFont":"  ","editorFontSize":99}"#).unwrap();
+    assert_eq!(
+        (s.editor_font.as_str(), s.editor_font_size),
+        ("ui-monospace", 24)
+    );
+    // The patch: only what is sent changes, clamped.
+    let mut s = AppSettings::default();
+    s.apply(serde_json::from_str(r#"{"editorFont":"SF Mono","editorFontSize":5}"#).unwrap());
+    assert_eq!(
+        (s.editor_font.as_str(), s.editor_font_size),
+        ("SF Mono", 11)
+    );
+    s.apply(serde_json::from_str(r#"{"editorFontSize":20}"#).unwrap());
+    assert_eq!(
+        (s.editor_font.as_str(), s.editor_font_size),
+        ("SF Mono", 20)
+    );
 }

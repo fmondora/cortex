@@ -311,6 +311,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 ///   file»; the folder is recreated if missing).
 /// - If the same text is already on disk (line endings aside) it writes nothing: opening, saving or
 ///   closing an unmodified note never touches the file.
+/// - T19b: otherwise only the edited lines change; the others keep their bytes and their endings
+///   (`encoding::restore_newlines`), BOM and encoding as read.
 pub fn write(
     root: &Path,
     rel: &str,
@@ -363,13 +365,20 @@ pub fn write(
             Some(_) => {}
         }
     }
+    let mut on_disk = None;
     if let Some(cur) = &current {
         let (disk_text, enc, bom) = encoding::decode(cur);
         if encoding::normalize_newlines(&disk_text) == encoding::normalize_newlines(text) {
             return Ok(outcome(WriteStatus::Unchanged, Some(cur), enc, bom));
         }
+        on_disk = Some(disk_text);
     }
-    let with_newlines = encoding::apply_newline(text, format.newline);
+    // T19b: the lines that did not change keep their bytes (endings included), only the edited ones
+    // are new; without a file on disk (recreate) the text takes the recorded style.
+    let with_newlines = match &on_disk {
+        Some(disk) => encoding::restore_newlines(disk, text, format.newline),
+        None => encoding::apply_newline(text, format.newline),
+    };
     let (bytes, enc, bom) = encoding::encode(&with_newlines, format.encoding, format.bom);
     write_atomic(&target, &bytes).map_err(|e| CortexError::io("Saving failed", &e))?;
     Ok(outcome(WriteStatus::Saved, Some(&bytes), enc, bom))

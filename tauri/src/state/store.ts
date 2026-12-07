@@ -55,6 +55,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   claudeRenderer: 'auto',
   chatAutoArchiveDays: 4,
   notesView: 'knowledge',
+  editorFont: 'ui-monospace',
+  editorFontSize: 14,
 }
 
 /** The first project, otherwise nothing. */

@@ -47,6 +47,10 @@ export type AppSettings = {
   chatAutoArchiveDays: number
   /** T16: the Notes pane's left column (the toggle arrives in T16b). */
   notesView: NotesView
+  /** T19b: the note editor's font family (`ui-monospace` by default; Settings › Appearance). */
+  editorFont: string
+  /** T19b: the note editor's font size in px (11–24, default 14). */
+  editorFontSize: number
 }
 export type NotesView = 'knowledge' | 'folders'
 const isNotesView = (v: unknown): v is NotesView => v === 'knowledge' || v === 'folders'
@@ -452,8 +456,10 @@ const isLocation = (v: unknown): v is Location => isObj(v) && keys(v, ['kind', '
 export function isAppSettings(v: unknown): v is AppSettings {
   return (
     isObj(v) &&
-    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView']) &&
+    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize']) &&
     isNum(v.version) &&
+    isStr(v.editorFont) &&
+    isNum(v.editorFontSize) &&
     isNotesView(v.notesView) &&
     isNum(v.chatAutoArchiveDays) &&
     isStr(v.themeId) &&
@@ -467,9 +473,11 @@ export function isAppSettings(v: unknown): v is AppSettings {
 
 export function isAppSettingsPatch(v: unknown): v is AppSettingsPatch {
   if (!isObj(v)) return false
-  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView']
+  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize']
   return (
     Object.keys(v).every((k) => allowed.includes(k)) &&
+    (!('editorFont' in v) || isStr(v.editorFont)) &&
+    (!('editorFontSize' in v) || isNum(v.editorFontSize)) &&
     (!('notesView' in v) || isNotesView(v.notesView)) &&
     (!('terminalRenderer' in v) || isTerminalRenderer(v.terminalRenderer)) &&
     (!('claudeRenderer' in v) || isClaudeRenderer(v.claudeRenderer)) &&

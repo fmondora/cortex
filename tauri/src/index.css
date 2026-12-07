@@ -71,24 +71,34 @@ body {
 .side-enter { animation: side-enter 180ms ease-out both; }
 
 .note-editor .cm-editor, .code-view .cm-editor { height: 100%; }
-.note-editor .cm-h { font-weight: 650; letter-spacing: -0.01em; }
-.note-editor .cm-h1 { font-size: 1.6em; line-height: 1.3; padding-top: 0.5em; }
-.note-editor .cm-h2 { font-size: 1.3em; line-height: 1.35; padding-top: 0.4em; }
+.note-editor .cm-h { font-weight: 700; }
+.note-editor .cm-h1 { font-size: 1.5em; line-height: 1.3; padding-top: 0.5em; }
+.note-editor .cm-h2 { font-size: 1.28em; line-height: 1.35; padding-top: 0.4em; }
 .note-editor .cm-h3 { font-size: 1.12em; padding-top: 0.3em; }
+.note-editor .cm-h4, .note-editor .cm-h5, .note-editor .cm-h6 { font-weight: 650; }
 .note-editor.mode-source .cm-h { font-size: 1em; padding-top: 0; }
-.note-editor .cm-strong { font-weight: 650; }
+.note-editor .cm-strong { font-weight: 700; }
 .note-editor .cm-em { font-style: italic; }
 .note-editor .cm-strike { text-decoration: line-through; }
-.note-editor .cm-icode { font-family: var(--mono-font); font-size: 0.88em; background: var(--hover); border-radius: 4px; padding: 0 3px; }
+.note-editor .cm-icode { background: var(--hover); border-radius: 4px; padding: 0 3px; }
 .note-editor .cm-link { color: var(--accent); }
+.note-editor .cm-link[data-rendered] { cursor: pointer; }
+.note-editor .cm-wikilink-missing { color: var(--muted); opacity: 0.7; text-decoration: underline dotted; }
 .note-editor .cm-quote { border-left: 2px solid var(--line); color: var(--muted); }
-.note-editor .cm-fence { font-family: var(--mono-font); font-size: 0.86em; background: var(--bubble); }
+.note-editor .cm-fence { font-size: 0.94em; background: var(--bubble); }
 .note-editor .cm-fence-edge { color: var(--muted); }
+.note-editor .cm-fence-hidden { font-size: 0.72em; line-height: 1.4; }
+.note-editor .cm-fence-lang { color: var(--muted); }
+.note-editor .cm-frontmatter { color: var(--muted); font-size: 0.92em; background: var(--bubble); }
+.note-editor .cm-bullet { color: var(--muted); }
+.note-editor .cm-task { margin: 0 0.5em 0 0; vertical-align: -0.1em; accent-color: var(--accent); cursor: pointer; }
+.note-editor .cm-task:disabled { cursor: default; }
+.note-editor .cm-task-done { color: var(--muted); }
 .note-editor .cm-hr { display: inline-block; width: 100%; border-top: 1px solid var(--line); vertical-align: middle; }
-.code-view .tok-comment { color: var(--muted); font-style: italic; }
-.code-view .tok-string { color: color-mix(in oklab, var(--accent) 70%, var(--fg)); }
-.code-view .tok-number { color: color-mix(in oklab, var(--accent) 55%, var(--fg)); }
-.code-view .tok-keyword { color: var(--accent); font-weight: 550; }
+.code-view .tok-comment, .note-editor .tok-comment { color: var(--muted); font-style: italic; }
+.code-view .tok-string, .note-editor .tok-string { color: color-mix(in oklab, var(--accent) 70%, var(--fg)); }
+.code-view .tok-number, .note-editor .tok-number { color: color-mix(in oklab, var(--accent) 55%, var(--fg)); }
+.code-view .tok-keyword, .note-editor .tok-keyword { color: var(--accent); font-weight: 550; }
 @media (prefers-reduced-motion: reduce) {
   .tree-open, .side-enter { animation: none; }
 }

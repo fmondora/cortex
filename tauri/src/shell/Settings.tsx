@@ -1,5 +1,5 @@
 // Settings: opened from the rail, in sections. Appearance (themes with preview, import of a custom
-// theme), Chat, Terminal, Agents (registry of executables), Data.
+// theme, the note editor's font since T19b), Chat, Terminal, Agents (registry of executables), Data.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MODE_LABEL } from '../chat/ChatFooter'
@@ -16,6 +16,7 @@ import { L, P } from '../ui/labels'
 import { AGENT_IDLE_RANGE, DEFAULT_AGENT_IDLE_MINUTES, DEFAULT_MAX_LIVE_AGENTS, MAX_LIVE_AGENTS_RANGE } from '../ipc/types'
 import { ANSI_KEYS, terminalLook, type TerminalColors } from '../terminal/palette'
 import { useAppTheme, useCustomThemes } from '../themes/ThemeProvider'
+import { clampEditorFontSize, EDITOR_FONT_PRESETS, EDITOR_FONT_SIZE_RANGE, editorFontStack } from '../files/editorFont'
 
 const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
   { value: 'auto', label: 'Automatic (Claude Code decides)' },
@@ -243,6 +244,81 @@ function Note({ children, alert }: { children: ReactNode; alert?: boolean }) {
   )
 }
 
+const CUSTOM_FONT = 'custom'
+
+/** T19b: the note editor's font, family (presets or a typed one) and size; applied at once (`editorFont.ts`). */
+export function EditorFontSettings() {
+  const font = useApp((s) => s.settings.editorFont)
+  const size = useApp((s) => s.settings.editorFontSize)
+  const update = useApp((s) => s.updateSettings)
+  const preset = (EDITOR_FONT_PRESETS as readonly string[]).includes(font)
+  const [custom, setCustom] = useState(!preset)
+  const [lo, hi] = EDITOR_FONT_SIZE_RANGE
+  return (
+    <div role="group" aria-label={L.editor} className="mt-5 border-t border-line pt-4">
+      <h3 className="mb-1 text-[12.5px] font-semibold">{L.editor}</h3>
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>{L.editorFont}</span>
+        <select
+          aria-label={L.editorFont}
+          value={custom || !preset ? CUSTOM_FONT : font}
+          onChange={(e) => {
+            const v = e.target.value
+            setCustom(v === CUSTOM_FONT)
+            if (v !== CUSTOM_FONT) update({ editorFont: v })
+          }}
+          className="rounded-lg border border-line bg-bg px-2 py-0.5"
+        >
+          {EDITOR_FONT_PRESETS.map((f) => (
+            <option key={f} value={f}>
+              {f}
+            </option>
+          ))}
+          <option value={CUSTOM_FONT}>{L.customFont}</option>
+        </select>
+      </label>
+      {(custom || !preset) && (
+        <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+          <span>{L.customFontFamily}</span>
+          <input
+            aria-label={L.customFontFamily}
+            defaultValue={preset ? '' : font}
+            key={font}
+            placeholder="JetBrains Mono"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+            }}
+            onBlur={(e) => {
+              const v = e.target.value.trim()
+              if (v && v !== font) update({ editorFont: v })
+            }}
+            className="w-44 rounded-lg border border-line bg-bg px-2 py-0.5"
+          />
+        </label>
+      )}
+      <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
+        <span>{L.editorFontSize}</span>
+        <input
+          type="number"
+          aria-label={L.editorFontSize}
+          min={lo}
+          max={hi}
+          value={size}
+          onChange={(e) => {
+            const n = Number(e.target.value)
+            if (Number.isFinite(n) && n >= lo && n <= hi) update({ editorFontSize: Math.round(n) })
+          }}
+          className="w-16 rounded-lg border border-line bg-bg px-2 py-0.5 text-right"
+        />
+      </label>
+      <p data-testid="editor-font-preview" className="mt-1 rounded-lg bg-bubble px-3 py-2" style={{ fontFamily: editorFontStack(font), fontSize: `${clampEditorFontSize(size)}px` }}>
+        <strong># Heading</strong> · [[link]] · - [x] task
+      </p>
+      <Note>{P.editorFontHint}</Note>
+    </div>
+  )
+}
+
 /** Appearance: built-in and custom themes (with preview) and the import of a JSON theme. */
 function AppearanceSection({ full, writable, onSaved }: { full: FullSettings | null; writable: boolean; onSaved(): void }) {
   const api = useApp((s) => s.api)
@@ -286,6 +362,7 @@ function AppearanceSection({ full, writable, onSaved }: { full: FullSettings | n
           </ul>
         </div>
       )}
+      <EditorFontSettings />
     </section>
   )
 }

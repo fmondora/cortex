@@ -83,6 +83,8 @@ export const docKey = (projectId: string, path: string) => `${projectId}:${path}
 export const editorOf = (key: string): EditorHandle | undefined => editors.get(key)?.handle
 /** T19a: every editor open on the note (one per pane that shows it). */
 export const editorsOf = (key: string): EditorHandle[] => editors.get(key)?.list ?? []
+/** T19b: every open note editor (a font change is measured again in all of them). */
+export const allEditors = (): EditorHandle[] => [...editors.values()].flatMap((g) => g.list.filter((h) => !h.closed))
 
 function groupHandle(g: EditorGroup): EditorHandle {
   const first = () => g.list.find((h) => !h.closed) ?? g.list[0]

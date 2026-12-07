@@ -3,6 +3,8 @@
 // switch a Compartment, without recreating the editor or losing undo/redo. T19a: the same note may be
 // open in two panes; each pane has its own editor (own scroll, cursor, undo) and every user change is
 // replayed into the other ones, so they show one document (one `DocState`, one save path).
+// T19b: links resolve against the area's notes (`links.ts`) and open in the editor's pane; the text is
+// never rewritten by the editor (the file stays byte-stable, `files/doc.rs` keeps the line endings).
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -14,7 +16,9 @@ import { docKey, editorOf, editorsOf, registerEditor, rememberView, useFiles, vi
 import { codeHighlight } from './codeHighlight'
 import { jumpRange, useJump, type JumpTarget } from './jump'
 import { codeTheme, cortexTheme, markdownHighlight, sourceTheme } from './cmTheme'
-import { livePreview } from './live'
+import { frontMatter, resolveHref, resolveWikilink, treeIndex, wikiLinks } from './links'
+import { linkContext, linksChanged, livePreview, type LinkContext } from './live'
+import { useWork } from '../state/work'
 
 /** Changes coming from disk: not the user's, they do not dirty the note. */
 const external = Annotation.define<boolean>()
@@ -44,7 +48,7 @@ export function noteState(text: string, mode: NoteMode, readOnly: boolean, modeS
       history(),
       drawSelection(),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-      markdown({ base: markdownLanguage }),
+      markdown({ base: markdownLanguage, extensions: [wikiLinks, frontMatter] }),
       syntaxHighlighting(markdownHighlight),
       EditorView.lineWrapping,
       cortexTheme,
@@ -52,6 +56,19 @@ export function noteState(text: string, mode: NoteMode, readOnly: boolean, modeS
       extra,
     ],
   })
+}
+
+/** Links of the note `path` in the area `projectId`: resolved against the area's tree, opened in the pane. */
+export function noteLinks(projectId: string, path: string): LinkContext {
+  const idx = () => treeIndex(useFiles.getState().trees[projectId])
+  return {
+    wikilink: (target) => resolveWikilink(target, idx()),
+    href: (href) => resolveHref(href, path, idx()),
+    open: (to, newTab) => {
+      useFiles.getState().openFile(projectId, to, false, { newTab })
+      useWork.getState().setPane(projectId, 'files')
+    },
+  }
 }
 
 /** A code file's initial state: read-only, line numbers, light highlighting. */
@@ -109,20 +126,23 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
         mode,
         readOnly,
         modeSlot.current,
-        EditorView.updateListener.of((u) => {
-          if (!u.docChanged) return
-          const own = u.transactions.filter((tr) => tr.docChanged && !tr.annotation(external) && !tr.annotation(mirrored))
-          if (!own.length) return
-          // The same note in another pane: the same changes there, not counted twice.
-          for (const peer of editorsOf(key)) {
-            if (peer === handle || peer.closed) continue
-            const pv = peer.view as EditorView | undefined
-            if (!pv) continue
-            for (const tr of own) pv.dispatch({ changes: tr.changes, annotations: [mirrored.of(true), Transaction.addToHistory.of(false)] })
-          }
-          seq++
-          useFiles.getState().edited(key)
-        }),
+        [
+          linkContext.of(noteLinks(projectId, path)),
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged) return
+            const own = u.transactions.filter((tr) => tr.docChanged && !tr.annotation(external) && !tr.annotation(mirrored))
+            if (!own.length) return
+            // The same note in another pane: the same changes there, not counted twice.
+            for (const peer of editorsOf(key)) {
+              if (peer === handle || peer.closed) continue
+              const pv = peer.view as EditorView | undefined
+              if (!pv) continue
+              for (const tr of own) pv.dispatch({ changes: tr.changes, annotations: [mirrored.of(true), Transaction.addToHistory.of(false)] })
+            }
+            seq++
+            useFiles.getState().edited(key)
+          }),
+        ],
         saved,
       ),
     })
@@ -162,6 +182,12 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
   useEffect(() => {
     viewRef.current?.dispatch({ effects: modeSlot.current.reconfigure(modeExtensions(mode, readOnly)) })
   }, [mode, readOnly])
+
+  // The area's notes changed (a note created, renamed, deleted): links are resolved again.
+  const tree = useFiles((s) => s.trees[projectId])
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: linksChanged.of(null) })
+  }, [tree])
 
   useJumpTo(key, viewRef)
 

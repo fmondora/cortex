@@ -36,6 +36,7 @@ import { runRestoreSmoke } from './shell/smokeRestore'
 import { closeTabFromMenu } from './files/NoteTabs'
 import { runTabsSmoke } from './files/smokeTabs'
 import { runSplitSmoke } from './files/smokeSplit'
+import { runEditorSmoke } from './files/smokeEditor'
 import { runKnowledgeSmoke } from './files/smokeKnowledge'
 import { runMcpSmoke } from './mcp/smokeMcp'
 import { runReviewSmoke } from './shell/smokeReview'
@@ -578,6 +579,18 @@ function useSplitSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=editor (T19b, debug only): the live-preview editor, its round trip and font (see `files/smokeEditor.ts`). */
+function useEditorSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'editor' || !api || started.current) return
+    started.current = true
+    void runEditorSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=knowledge-sources (T18a, debug only): the Knowledge pane's sources (see `files/smokeKnowledge.ts`). */
 function useKnowledgeSmoke() {
   const boot = useApp((s) => s.boot)
@@ -642,6 +655,7 @@ export function Shell() {
   useSidebarShortcut()
   useTabsSmoke()
   useSplitSmoke()
+  useEditorSmoke()
   useKnowledgeSmoke()
   useMcpSmoke()
   useSearchSmoke()

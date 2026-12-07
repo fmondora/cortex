@@ -375,6 +375,7 @@ export type IpcClient = {
   setNotesTabs(active: boolean): Promise<void>
   smokeTabsReport(report: Record<string, unknown>): Promise<void>
   smokeSplitReport(report: Record<string, unknown>): Promise<void>
+  smokeEditorReport(report: Record<string, unknown>): Promise<void>
   smokeRestoreFirst(error: string | null): Promise<void>
   smokeRestoreReport(projectId: string, location: string, pane: string, file: boolean, error: string | null): Promise<void>
 
@@ -632,6 +633,7 @@ export const tauriClient: IpcClient = {
   setNotesTabs: (active) => call<void>('set_notes_tabs', { active }),
   smokeTabsReport: (report) => call<void>('smoke_tabs_report', { report }),
   smokeSplitReport: (report) => call<void>('smoke_split_report', { report }),
+  smokeEditorReport: (report) => call<void>('smoke_editor_report', { report }),
   smokeRestoreFirst: (error) => call<void>('smoke_restore_first', { error }),
   smokeRestoreReport: (projectId, location, pane, file, error) => call<void>('smoke_restore_report', { projectId, location, pane, file, error }),
 

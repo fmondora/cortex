@@ -39,7 +39,9 @@
     "terminalRenderer": "webgl",
     "claudeRenderer": "auto",
     "chatAutoArchiveDays": 4,
-    "notesView": "knowledge"
+    "notesView": "knowledge",
+    "editorFont": "ui-monospace",
+    "editorFontSize": 14
   },
   "settingsWarning": null,
   "themes": [

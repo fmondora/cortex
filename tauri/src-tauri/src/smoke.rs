@@ -47,7 +47,7 @@ pub fn resting() -> bool {
 /// `knowledge-search` (T18c: the local search index, its scope, the UI, a rebuild) and
 /// `knowledge-ask` (T18d: Ask with citations, a bot's `cortex_search` in and out of its scope) and
 /// `split` (T19a: two launches, the Knowledge pane split with typed tabs and its restore).
-pub const MODES: [&str; 23] = [
+pub const MODES: [&str; 24] = [
     "chat",
     "terminal",
     "session",
@@ -71,6 +71,7 @@ pub const MODES: [&str; 23] = [
     "knowledge-search",
     "knowledge-ask",
     "split",
+    "editor",
 ];
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.

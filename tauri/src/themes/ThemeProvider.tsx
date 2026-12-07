@@ -8,6 +8,7 @@ import { useApp } from '../state/store'
 import { terminalLook } from '../terminal/palette'
 import { customThemeCss } from './custom'
 import { effectiveThemeId, resolveTheme, type Resolved } from './theme'
+import { applyEditorFont } from '../files/editorFont'
 
 /** The custom themes that can be drawn (with valid tokens). */
 export function useCustomThemes(): DesignTokens[] {
@@ -48,6 +49,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
   }, [setPrefersDark])
+
+  // T19b: the note editor's font, at once in every open editor.
+  const editorFont = useApp((s) => s.settings.editorFont)
+  const editorFontSize = useApp((s) => s.settings.editorFontSize)
+  useEffect(() => applyEditorFont(editorFont, editorFontSize), [editorFont, editorFontSize])
 
   useEffect(() => {
     const el = document.documentElement

@@ -2698,6 +2698,65 @@ fn smoke_split_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T19b smoke (debug builds only) ---------- */
+
+/// T19b smoke (`CORTEX_SMOKE=editor`): the fixture set opened and saved without edits (`roundTrip`, how
+/// many stayed byte-identical by Rust's own «unchanged»), one line edited, a task toggled, the editor
+/// font changed. The script checks the bytes on disk again; here the editor font must be in the
+/// settings file.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_editor_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some("editor") || state.smoke_done.load(Ordering::SeqCst) {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    let flag = |k: &str| report.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let mut error = report.get("error").cloned();
+    let saved = settings::load(&state.gate.path(), false).0;
+    if error.is_none() && (saved.editor_font != "Menlo" || saved.editor_font_size != 17) {
+        error = Some(serde_json::Value::String(format!(
+            "editor font not saved: {} {}",
+            saved.editor_font, saved.editor_font_size
+        )));
+    }
+    let ok = error.is_none()
+        && num("roundTrip") == 12
+        && flag("changedBytesOnlyEdited")
+        && flag("taskToggled")
+        && flag("fontApplied");
+    let mut line = format!(
+        r#"{{"smoke":"{}","roundTrip":{},"changedBytesOnlyEdited":{},"taskToggled":{},"fontApplied":{}"#,
+        if ok { "ok" } else { "error" },
+        num("roundTrip"),
+        flag("changedBytesOnlyEdited"),
+        flag("taskToggled"),
+        flag("fontApplied")
+    );
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    if !ok {
+        if let Some(seen) = report.get("seen") {
+            line.push_str(&format!(r#","seen":{seen}"#));
+        }
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_editor_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T19b test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T18a smoke (debug builds only) ---------- */
 
 /// T18a smoke (`CORTEX_SMOKE=knowledge-sources`): the frontend opened the Knowledge pane, counted the
@@ -3884,6 +3943,7 @@ pub fn run() {
             set_notes_tabs,
             smoke_tabs_report,
             smoke_split_report,
+            smoke_editor_report,
             smoke_knowledge_report,
             smoke_mcp_report,
             smoke_restore_first,

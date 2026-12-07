@@ -1049,6 +1049,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     setNotesTabs: vi.fn(async () => undefined),
     smokeTabsReport: vi.fn(async () => undefined),
     smokeSplitReport: vi.fn(async () => undefined),
+    smokeEditorReport: vi.fn(async () => undefined),
     knowledgeSnapshotSave: vi.fn(async (input: SnapshotInput) => saveSnapshot(input)),
     knowledgeSnapshotRead: vi.fn(async (projectId: string, id: string) => {
       const s = snapshots.items.get(id)

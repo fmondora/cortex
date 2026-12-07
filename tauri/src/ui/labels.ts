@@ -216,6 +216,13 @@ export const L = {
   mcpResult: 'MCP result',
   askAnswer: 'Ask answer',
   openInTab: 'Open in a tab',
+
+  // T19b: the note editor's font (Settings › Appearance)
+  editor: 'Editor',
+  editorFont: 'Editor font',
+  editorFontSize: 'Editor font size',
+  customFont: 'Custom…',
+  customFontFamily: 'Custom font family',
 } as const
 
 export type LabelKey = keyof typeof L
@@ -299,6 +306,8 @@ export const P = {
   // T18d
   askIntro: 'Ask about this area. The answer comes only from its notes and files, bot memories, chats and Sessions, with numbered citations: click one to open the item at the cited lines.',
   askTools: 'The agent can only search and read this area’s knowledge: no files, no commands, no web.',
+  // T19b
+  editorFontHint: 'Notes are written in a monospaced font; headings stand out by weight and size. Changes apply at once to every open note.',
 } as const
 
 /** Labels composed with a piece of data (name, number). Each one has its pattern for the test. */

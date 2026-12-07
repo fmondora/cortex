@@ -8,8 +8,19 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T19a**: **split view and typed tabs** in the Knowledge pane (`../docs/impl/T19-split-editor.md`
-§0, §1 and I14; the editor, T19b, is a later round; T16b is on hold). Up to 4 panes (2×2), each with its own
+**Status: round T19b**: **a monospaced live-preview Markdown editor** (`../docs/impl/T19-split-editor.md`
+§0, §2 and I14; T16b is on hold). Notes are written in a monospaced font (`ui-monospace` by default, family
+and size in Settings › Appearance, applied at once to every open note); Live renders headings (by weight
+and size), emphasis, bullets, **task checkboxes** (a click toggles `[ ]`/`[x]` in the text), code blocks
+(highlighted, fences only while the cursor is inside), tables, links and **`[[wikilinks]]`** (resolved like
+Swift: stem, then path, then title; a click opens the note, ⌘-click a new tab; unresolved ones dimmed), and
+shows the raw syntax on the line being edited. Saving is **byte-stable**: an unedited note is never
+written, and an edit changes only the edited lines' bytes (line endings of the others included, even in a
+mixed-endings file). Try it by hand in «Try T19b by hand»; how it works in «Live-preview editor and font
+(T19b)»; deviations in «Deviations from the T19b spec».
+
+Round T19a: **split view and typed tabs** in the Knowledge pane (`../docs/impl/T19-split-editor.md`
+§0, §1 and I14; T16b is on hold). Up to 4 panes (2×2), each with its own
 tab strip: ⌘\ splits right, ⌥⌘\ down, or drag a tab onto a pane's edge; tabs move between panes by drag;
 draggable dividers; one active pane (outlined) that the T16a shortcuts act on, ⌘⌥←/→ moves the focus. Tabs
 are typed (note, file, memory, chat, session, MCP server, Ask, MCP result, Ask answer) and all come back
@@ -797,7 +808,8 @@ banner.
   `queued|running|waitingUser|done|failed|cancelled`, `result`, `links`). `.run/` (0700): socket and
   MCP configuration of a turn (files 0600), removed at the end of the turn.
 - `tauri-settings.json` has two more keys: `terminalRenderer` (`webgl` | `dom`, the switch of
-  Settings › Terminal) and `claudeRenderer` (`auto` | `classic` | `fullscreen`, bot spec §12).
+  Settings › Terminal) and `claudeRenderer` (`auto` | `classic` | `fullscreen`, bot spec §12). T19b:
+  `editorFont` and `editorFontSize` (Settings › Appearance › Editor; see «Live-preview editor and font»).
 - **T10a, new keys, all optional** (without them, the files are read and rewritten as before; an
   unreadable value counts as «absent»): `TerminalRecord.chatID` (uppercase UUID) and `stopReason`
   (`idle | limit | user | exited`); `Conversation.terminalSpans` (`[{ terminalID, startedAt, endedAt? }]`,
@@ -1416,6 +1428,30 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T19b by hand
+
+Isolated data, a fake HOME, an area folder in `/tmp` and the **fake** Claude (never the real one):
+
+```sh
+P=/tmp/cortex-tauri-t19b-try; rm -rf $P; mkdir -p $P/home $P/data $P/area
+printf '# Plan\r\n\r\n- [ ] write the spec\r\n- [x] read the code\r\n\r\nSee [[Notes]], [[notes|the notes]] and [[Nowhere]].\r\n\r\n```ts\r\nconst a = 1 // one\r\n```\r\n' > $P/area/plan.md
+printf -- '---\ntitle: Notes\n---\n# Notes\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n' > $P/area/notes.md
+shasum $P/area/*.md
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=file:$P/secrets.json \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P/area` as an area and open `plan.md` in Knowledge (Live). The text is monospaced; the heading is
+larger and bold, the tasks are checkboxes, the code block shows only «ts» above highlighted code, the
+wikilinks show «Notes» and «the notes» as links and «Nowhere» dimmed. Move the cursor onto a line: its
+`#`, `- [ ]`, `[[…]]` come back; into the code block: both fences come back. Click «Notes»: `notes.md` opens
+in the tab (front-matter as a quiet block, the table drawn); go back and ⌘-click it: a new tab. Click a
+checkbox: `[ ]` ↔ `[x]` in the text. In Settings › Appearance › Editor pick Menlo, a custom family or
+another size: every open note changes at once. Quit without editing anything else and run `shasum
+$P/area/*.md` again: `notes.md` is identical, `plan.md` differs only in the toggled character (still CRLF,
+`hexdump -C $P/area/plan.md | head`). `cat $P/data/tauri-settings.json` shows `editorFont` and
+`editorFontSize`. At the end `rm -rf $P`.
+
 ### Try T19a by hand
 
 Isolated data, a fake HOME, an area folder in `/tmp`, a fake MCP server script in `/tmp`, the **file**
@@ -1777,6 +1813,43 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Live-preview editor and font (T19b)
+
+- **Still CodeMirror 6** (`src/files/live.ts`, extended, not replaced): decorations only on the visible
+  lines, redone when the text, viewport, selection, syntax tree or the area's notes change. Live hides the
+  markers outside the edited line (or block, for code and tables); Reading hides them everywhere; Source
+  shows the text as it is. New: bullets (`-`/`*`/`+` drawn as •, numbers stay), **task checkboxes**
+  (`TaskMarker`; a click changes one character as an edit, with undo; disabled in Reading and read-only),
+  **code blocks** with their fences replaced by the language label unless the cursor is in the block and
+  light highlighting by the info string (the read-only code viewer's tokenizer, `codeHighlight.ts`),
+  **wikilinks**, classic links that open their note, setext headings, front-matter.
+- **Syntax** (`src/files/links.ts`, two Lezer Markdown extensions, no new dependency): `WikiLink`
+  (`[[Note]]`, `[[Note|alias]]`, `[[Note#Heading]]`, `![[embed]]`, the syntax of Swift's `NoteParser`; in
+  code it stays code, and it is not also a `[link]`) and `FrontMatter` (`---` … `---`/`...` at the very top,
+  only if closed; otherwise a rule as before).
+- **Resolution** as Swift's `KnowledgeStore.resolve(wikilink:)`: file stem, then path without extension,
+  then title, case-insensitive, first in path order, over the area's tree (indexed once per tree, so a
+  new or renamed note re-resolves the links). A classic Markdown link to `other.md` is a path relative to the
+  note (with or without the extension; external addresses are left alone). A click on a rendered link
+  opens the note in the editor's pane (the tab rules of T16a); ⌘-click opens it in a new tab; on the line
+  being edited only ⌘-click opens (a plain click edits). An unresolved link is dimmed and does nothing (no
+  create flow in this round).
+- **Byte-stable saves**: the editor never rewrites the text (CodeMirror keeps tabs, trailing spaces,
+  unicode; endings become `\n` in the WebView), an unedited note is never written (Rust compares the
+  text, as since T4), and `doc::write` now **keeps every unchanged line's bytes**
+  (`encoding::restore_newlines`: common head and tail kept as on disk, endings included; the edited lines
+  take the ending of the line they replace in a mixed file, the file's style otherwise). BOM and encoding
+  as read. Before T19b a mixed-endings file was rewritten all with `\n` on its first edit.
+- **Font** (`src/files/editorFont.ts`, `cmTheme.ts`): `--editor-font` / `--editor-size` on the root,
+  set from the settings by the theme provider; every open editor measures its lines again on a change.
+  Default `ui-monospace` (SF Mono on macOS) at 14 px, no bundled font; presets `ui-monospace`, `Menlo`,
+  `SF Mono`, or a typed family (quotes and CSS punctuation stripped, always followed by the monospaced
+  fallbacks). Headings by weight and size (1.5 / 1.28 / 1.12 em), still monospaced; Source uses the same
+  font. The read-only code viewer keeps its own.
+- **Settings** (`tauri-settings.json`, additive keys): `editorFont` (string, default `ui-monospace`) and
+  `editorFontSize` (11–24, default 14), read leniently (missing, wrong or out-of-range values are the
+  default or the bound; the rest of the file stays).
 
 ## Split view and typed tabs (T19a)
 
@@ -2272,6 +2345,18 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=editor` (T19b, debug only; `scripts/smoke-t19b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t19b`,
+fake HOME, an area in `/tmp` with the fixture set (CRLF, no trailing newline, BOM, tabs, trailing spaces,
+unicode, front-matter, table, code fence, mixed endings, Windows-1252, tasks), the file secret backend, no
+agent. Every fixture is opened in Live and saved without edits through the real save path (Rust answers
+«unchanged», the hash stays), one line of `crlf.md` is edited and saved, the first task of `tasks.md` is
+toggled with a click on its checkbox, the editor font becomes Menlo 17 px and must show at once in the open
+editor, monospaced (narrow and wide letters measured). Prints
+`{"smoke":"ok","roundTrip":12,"changedBytesOnlyEdited":true,"taskToggled":true,"fontApplied":true}`, under
+60 s (about 2 s). The script checks the bytes itself: ten fixtures identical with the same mtime, `crlf.md`
+different only in its edited line (CRLF kept), `tasks.md` in one byte, no new file, the font in
+`tauri-settings.json`, no process left.
+
 `CORTEX_SMOKE=split` (T19a, debug only; `scripts/smoke-t19a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t19a`,
 fake HOME, an area in `/tmp` with `a.md` and `b.md`, a fake stdio MCP server in `/tmp` (it counts its
 starts), the file secret backend, no agent. First start: `a.md`, ⌘\, `b.md` in the new pane, the divider
@@ -2597,6 +2682,9 @@ jsdom 29, TypeScript 5.9. Vitest 5 and jsdom 30+ require Node 22.
   file → tree **76–110 ms**. Full smoke ~2 s.
 - **T4, vitest bench** (`src/test/files-bench.test.ts`, jsdom, no layout): CodeMirror's initial state
   1.4 ms (200 KB) and 2.2 ms (2 MB), mount 6–7 ms; keystrokes in the 2 MB note median 0.33 ms.
+- **T19b** (live preview with wikilinks, tasks, code highlighting, front-matter): T4 smoke first frame
+  18 ms (200 KB) and 52 ms (2 MB), keystrokes in the 2 MB note median 1 ms, maximum 10 ms; vitest bench
+  mount 7.6–7.9 ms, keystrokes median 0.38 ms. T19b smoke about 2 s.
 - T4, JS bundle: main 446 kB / **139 kB gzip**; the editor (CodeMirror + markdown) in a separate
   chunk, 528 kB / 183 kB gzip, preloaded when the Files tab opens. `cargo test`: 253 tests; vitest: 131.
 
@@ -2849,6 +2937,27 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T19b spec
+
+- **Unchanged lines keep their bytes in every file, mixed endings included**: the spec asks it of the
+  fixture set; a mixed-endings file was rewritten with `\n` on its first edit before, now only the edited
+  lines change (`encoding::restore_newlines`).
+- **On the line being edited a plain click on a link edits, ⌘-click opens** (outside it a plain click
+  opens): otherwise a link could never be edited with the mouse. A click on an unresolved link only places
+  the cursor.
+- **Task checkboxes follow the edited-line rule**: on the cursor's line the raw `- [ ]` shows; elsewhere the
+  checkbox replaces the bullet. Ordered-list tasks keep their number. Reading shows the boxes disabled
+  (Reading and read-only notes do not edit).
+- **Classic links to notes open too** (a Markdown link to `other.md`, relative to the note; Swift's rule); external
+  addresses do nothing in the editor (no opener in the app yet).
+- **Front-matter is a quiet block**, and is recognized only if closed (so a lone `---` at the top stays a
+  rule). The Lezer block parser reads the context's input, which Lezer does not type: without it, no
+  front-matter styling (display only, never the saved text).
+- **Default size 14 px** (the spec gives only the range 11–24); the theme's `--md-size` no longer applies
+  to notes. Source uses the editor font too (it was the theme's mono at 13 px).
+- No new dependencies (`@lezer/markdown`, MIT, was already a direct one). The project has no formatter
+  config; new files follow the existing style (Prettier-like, no semicolons, 200 columns).
 
 ## Deviations from the T19a spec
 

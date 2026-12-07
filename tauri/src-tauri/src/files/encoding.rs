@@ -13,8 +13,9 @@ pub enum Encoding {
     Latin1,
 }
 
-/// Line ending of the file that was read. The WebView always works with `\n`: on write it goes back to
-/// the original style (`crlf`, `cr`); a mixed file is rewritten with `\n` only if it was really edited.
+/// Line ending of the file that was read. The WebView always works with `\n`: on write every line
+/// that did not change keeps its own ending (T19b, [`restore_newlines`]); new or edited lines take the
+/// file's style (`crlf`, `cr`, `lf`; in a mixed file, the ending of the line they replace).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Newline {
@@ -187,6 +188,80 @@ pub fn apply_newline(text: &str, newline: Newline) -> String {
     }
 }
 
+/// The lines of `text` with their endings (`""` for the last one, which may be empty).
+fn lines_with_endings(text: &str) -> Vec<(&str, &str)> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let (mut start, mut i) = (0, 0);
+    while i < b.len() {
+        let end = match b[i] {
+            b'\r' if b.get(i + 1) == Some(&b'\n') => 2,
+            b'\r' | b'\n' => 1,
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        out.push((&text[start..i], &text[i..i + end]));
+        i += end;
+        start = i;
+    }
+    out.push((&text[start..], ""));
+    out
+}
+
+/// T19b, byte-stable saves: the WebView's `text` (with `\n`) written over `original` (the file's text
+/// as it is on disk, its own endings). The lines before and after the edited block keep their bytes,
+/// endings included; the edited lines take the ending of the line they replace, or the file's style.
+/// Same text (endings aside) → `original` itself.
+pub fn restore_newlines(original: &str, text: &str, newline: Newline) -> String {
+    let text = normalize_newlines(text);
+    let old = lines_with_endings(original);
+    let new = lines_with_endings(&text);
+    let same = |a: &(&str, &str), b: &(&str, &str)| a.0 == b.0 && a.1.is_empty() == b.1.is_empty();
+    let max = old.len().min(new.len());
+    let mut head = 0;
+    while head < max && same(&old[head], &new[head]) {
+        head += 1;
+    }
+    let mut tail = 0;
+    while tail < max - head && same(&old[old.len() - 1 - tail], &new[new.len() - 1 - tail]) {
+        tail += 1;
+    }
+    let style = match newline {
+        Newline::Crlf => "\r\n",
+        Newline::Cr => "\r",
+        Newline::Lf => "\n",
+        // Mixed: like the line just before the edit, else `\n`.
+        Newline::Mixed => head
+            .checked_sub(1)
+            .map(|i| old[i].1)
+            .filter(|e| !e.is_empty())
+            .unwrap_or("\n"),
+    };
+    let mut out = String::with_capacity(text.len() + text.len() / 16);
+    for (line, end) in &old[..head] {
+        out.push_str(line);
+        out.push_str(end);
+    }
+    let old_mid = &old[head..old.len() - tail];
+    for (k, (line, end)) in new[head..new.len() - tail].iter().enumerate() {
+        out.push_str(line);
+        if !end.is_empty() {
+            let replaced = old_mid.get(k).map(|o| o.1).filter(|e| !e.is_empty());
+            out.push_str(match newline {
+                Newline::Mixed => replaced.unwrap_or(style),
+                _ => style,
+            });
+        }
+    }
+    for (line, end) in &old[old.len() - tail..] {
+        out.push_str(line);
+        out.push_str(end);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +312,51 @@ mod tests {
         assert_eq!(detect_newline("niente"), Newline::Lf);
         assert_eq!(apply_newline("a\nb\n", Newline::Crlf), "a\r\nb\r\n");
         assert_eq!(apply_newline("a\nb", Newline::Cr), "a\rb");
+    }
+
+    #[test]
+    fn restore_newlines_keeps_unchanged_lines_byte_for_byte() {
+        // Nothing changed: the original, whatever its endings.
+        for orig in [
+            "a\r\nb\r\n",
+            "a\nb",
+            "a\r\nb\nc\rd",
+            "",
+            "\n",
+            "x \t\r\n\r\n",
+        ] {
+            let lf = normalize_newlines(orig);
+            assert_eq!(restore_newlines(orig, &lf, detect_newline(orig)), orig);
+        }
+        // One line edited in a mixed file: only that line's bytes change, its ending stays.
+        let orig = "one\r\ntwo\nthree\r\nfour";
+        assert_eq!(
+            restore_newlines(orig, "one\ntwo!\nthree\nfour", Newline::Mixed),
+            "one\r\ntwo!\nthree\r\nfour"
+        );
+        // A line added after a CRLF one, in a CRLF file and in a mixed one.
+        assert_eq!(
+            restore_newlines("a\r\nb\r\n", "a\nnew\nb\n", Newline::Crlf),
+            "a\r\nnew\r\nb\r\n"
+        );
+        assert_eq!(
+            restore_newlines("a\r\nb\nc", "a\nnew\nb\nc", Newline::Mixed),
+            "a\r\nnew\r\nb\nc"
+        );
+        // The trailing newline added or removed: only the end changes.
+        assert_eq!(
+            restore_newlines("a\r\nb", "a\nb\n", Newline::Crlf),
+            "a\r\nb\r\n"
+        );
+        assert_eq!(
+            restore_newlines("a\r\nb\r\n", "a\nb", Newline::Crlf),
+            "a\r\nb"
+        );
+        // Lines removed; everything replaced.
+        assert_eq!(
+            restore_newlines("a\rb\rc\r", "a\nc\n", Newline::Cr),
+            "a\rc\r"
+        );
+        assert_eq!(restore_newlines("a\r\nb", "", Newline::Crlf), "");
     }
 }

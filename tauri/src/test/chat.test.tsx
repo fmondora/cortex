@@ -240,7 +240,7 @@ describe('12. tools and denials', () => {
     expect(n.previousElementSibling).toHaveTextContent('Non ho potuto.')
     expect(n).toHaveTextContent('echo ciao')
     expect(await within(n).findByText('Bash(echo ciao)')).toBeInTheDocument()
-    fireEvent.click(within(n).getByRole('button', { name: 'For the project' }))
+    fireEvent.click(within(n).getByRole('button', { name: 'For the area' }))
     // For the project it asks for confirmation, like Swift.
     expect(within(n).getByTestId('notice-confirm')).toHaveTextContent('it will apply to new chats')
     expect(be.api.allowDenied).not.toHaveBeenCalled()
@@ -352,7 +352,7 @@ describe('projects', () => {
   it('+ adds a project chosen with the system dialog', async () => {
     const be = await start([])
     be.api.pickFolder.mockResolvedValueOnce('/tmp/cortex-test/delta')
-    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add area' }))
     await waitFor(() => expect(be.api.addProject).toHaveBeenCalledWith('/tmp/cortex-test/delta'))
     expect(be.api.listProjects).toHaveBeenCalled()
   })
@@ -361,7 +361,7 @@ describe('projects', () => {
     const be = await start([])
     fireEvent.contextMenu(screen.getAllByTestId('project-tile')[1])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
-    const input = screen.getByRole('textbox', { name: 'Project name' })
+    const input = screen.getByRole('textbox', { name: 'Area name' })
     fireEvent.change(input, { target: { value: 'beta due' } })
     fireEvent.submit(input)
     await waitFor(() => expect(be.api.renameProject).toHaveBeenCalledWith(THREE[1].id, 'beta due'))
@@ -374,7 +374,7 @@ describe('projects', () => {
 
   it("the project's theme is changed from sidebar 2", async () => {
     const be = await start([])
-    fireEvent.change(screen.getByRole('combobox', { name: 'Project theme' }), { target: { value: 'sacredspace' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Area theme' }), { target: { value: 'sacredspace' } })
     await waitFor(() => expect(be.api.setProjectTheme).toHaveBeenCalledWith(P, 'sacredspace'))
   })
 })

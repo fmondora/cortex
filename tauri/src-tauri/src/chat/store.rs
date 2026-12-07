@@ -187,7 +187,7 @@ pub const GRANT_EDIT_MODE: &str = "Modifica";
 /// English rendering of a stored grant label (rules are shown as they are).
 pub fn grant_display(item: &str) -> &str {
     match item {
-        GRANT_PROJECT_SERVERS => "Project MCP servers",
+        GRANT_PROJECT_SERVERS => "Area MCP servers",
         GRANT_EDIT_MODE => "Edit",
         other => other,
     }
@@ -464,7 +464,7 @@ pub fn copy_title(title: &str) -> String {
 
 pub fn workspace_description(ws: &ChatWorkspace) -> String {
     if ws.is_main() {
-        return "the main project folder".into();
+        return "the main area folder".into();
     }
     let path = ws
         .path
@@ -1521,7 +1521,7 @@ impl ChatStore {
             && !confirm_main_folder_write
         {
             return Err(CortexError::Conflict(
-                "Writing in the main project folder needs a confirmation.".into(),
+                "Writing in the main area folder needs a confirmation.".into(),
             ));
         }
         self.stop(&cid);
@@ -1786,7 +1786,7 @@ impl ChatStore {
             && !confirm_main_folder_write
         {
             return Err(CortexError::Conflict(
-                "Switching to Edit on the main project folder needs a confirmation.".into(),
+                "Switching to Edit on the main area folder needs a confirmation.".into(),
             ));
         }
         let mut perms = c.permissions.clone();

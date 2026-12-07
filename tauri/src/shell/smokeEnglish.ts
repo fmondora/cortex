@@ -5,6 +5,8 @@
 // All bots, the New bot sheet, every Settings tab, a project with a missing folder and an error from
 // Rust. The data shown (project names and paths) is the only allowlist. Then it asks Rust
 // (`smoke_english_report`) to print the line and quit.
+// T17: the same walk with CORTEX_SMOKE=areas looks for the old name «Project» instead
+// (`ui/areaWords.ts`); CORTEX_SMOKE=areas-plant plants one on every screen, to prove the check bites.
 
 import type { IpcClient } from '../ipc/client'
 import type { Project } from '../ipc/types'
@@ -12,6 +14,7 @@ import { useAgentic } from '../state/agentic'
 import { useChats } from '../state/chats'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
+import { projectStrings, saysProject } from '../ui/areaWords'
 import { italianStrings, looksItalian } from '../ui/italian'
 import { L } from '../ui/labels'
 
@@ -34,7 +37,18 @@ function until(cond: () => boolean, ms = 15_000): Promise<boolean> {
 const q = (sel: string) => document.querySelector<HTMLElement>(sel)
 const settle = () => new Promise((r) => setTimeout(r, 150))
 
-export async function runEnglishSmoke(api: IpcClient, projects: Project[]) {
+export type WalkMode = 'english' | 'areas' | 'areas-plant'
+
+export async function runEnglishSmoke(api: IpcClient, projects: Project[], mode: WalkMode = 'english') {
+  const english = mode === 'english'
+  const strings = english ? italianStrings : projectStrings
+  const why1 = english ? looksItalian : saysProject
+  if (mode === 'areas-plant') {
+    const plant = document.createElement('span')
+    plant.dataset.t17Plant = ''
+    plant.textContent = ['Pro', 'ject bar'].join('')
+    document.body.append(plant)
+  }
   const seen: string[] = []
   const missing: string[] = []
   const found: { screen: string; text: string; why: string }[] = []
@@ -47,7 +61,7 @@ export async function runEnglishSmoke(api: IpcClient, projects: Project[]) {
     }
     await settle()
     seen.push(name)
-    for (const f of italianStrings(document.body, allowed)) found.push({ screen: name, ...f })
+    for (const f of strings(document.body, allowed)) found.push({ screen: name, ...f })
   }
   let error: string | undefined
   try {
@@ -108,7 +122,7 @@ export async function runEnglishSmoke(api: IpcClient, projects: Project[]) {
       (e: { message?: string }) => e?.message ?? String(e),
     )
     seen.push('error from Rust')
-    const why = rustError ? looksItalian(rustError) : 'no error'
+    const why = rustError ? why1(rustError) : 'no error'
     if (why) found.push({ screen: 'error from Rust', text: rustError ?? '', why })
   } catch (e) {
     error = e instanceof Error ? e.message : String(e)

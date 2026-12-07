@@ -152,7 +152,7 @@ pub(crate) fn read_marketplace(ctx: &mut Ctx) -> Option<Marketplace> {
             ctx.warn(
                 MARKETPLACE_FILE,
                 format!(
-                    "The plugin “{pname}” points to a folder that is not there (or outside the project)."
+                    "The plugin “{pname}” points to a folder that is not there (or outside the area)."
                 ),
             );
         }
@@ -578,7 +578,7 @@ pub fn list_marketplaces(
         if !m.is_empty() && market.as_ref().is_none_or(|x| x.name != m) {
             outside
                 .entry(m)
-                .or_insert_with(|| "not declared in the project".into());
+                .or_insert_with(|| "not declared in the area".into());
         }
     }
     for (name, source) in outside {
@@ -635,7 +635,7 @@ pub fn list_marketplaces(
             in_repo: false,
             plugins,
             note: Some(
-                "Full list not read: the marketplace is outside the project (it would need the network). The plugins installed on this Mac are read from the Claude Code cache.".into(),
+                "Full list not read: the marketplace is outside the area (it would need the network). The plugins installed on this Mac are read from the Claude Code cache.".into(),
             ),
         });
     }
@@ -772,7 +772,7 @@ pub fn plugin_action(
         .cloned();
     let Some(info) = info else {
         return Err(CortexError::NotFound(
-            "Unknown plugin: it is in no marketplace of the project.".into(),
+            "Unknown plugin: it is in no marketplace of the area.".into(),
         ));
     };
     let on = match action {
@@ -799,7 +799,7 @@ pub fn plugin_action(
     if !c.is_dir(".claude") {
         if std::fs::symlink_metadata(root.join(".claude")).is_ok() {
             return Err(CortexError::InvalidData(
-                ".claude leads outside the project: not written.".into(),
+                ".claude leads outside the area: not written.".into(),
             ));
         }
         std::fs::create_dir(root.join(".claude"))
@@ -809,7 +809,7 @@ pub fn plugin_action(
         Some(p) => p,
         None if std::fs::symlink_metadata(root.join(SETTINGS_FILE)).is_ok() => {
             return Err(CortexError::InvalidData(format!(
-                "{SETTINGS_FILE} leads outside the project: not written."
+                "{SETTINGS_FILE} leads outside the area: not written."
             )))
         }
         None => c
@@ -825,9 +825,9 @@ pub fn plugin_action(
     Ok(PluginActionResult {
         status: "done".into(),
         message: if on {
-            format!("“{name}” enabled in the project ({SETTINGS_FILE}).")
+            format!("“{name}” enabled in the area ({SETTINGS_FILE}).")
         } else {
-            format!("“{name}” removed from the project ({SETTINGS_FILE}).")
+            format!("“{name}” removed from the area ({SETTINGS_FILE}).")
         },
         settings_hash: Some(doc::hash(next.as_bytes())),
     })

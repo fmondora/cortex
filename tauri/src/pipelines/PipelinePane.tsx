@@ -14,7 +14,7 @@ import { starterLabel } from '../attention/model'
 import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
 import { layout, nodeName, orderOf, progressOf, stateOf } from './layout'
 import { marketOf, originTag } from '../agentic/origin'
-import { L } from '../ui/labels'
+import { L, T } from '../ui/labels'
 
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
 const mono = 'font-mono text-[11.5px] text-muted'
@@ -777,7 +777,7 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
                     <Play className="size-3.5" aria-hidden /> Start
                   </>
                 }
-                question={`Runs ${commands.length === 1 ? 'a command' : `${commands.length} commands`} in the ${edits ? 'worktree' : 'project'}: ${commands.join(' · ')}${writers ? ' (some steps can edit files: every command waits for your yes)' : ''}. Start?`}
+                question={T.runCommandsQuestion(commands, edits, !!writers)}
                 confirmLabel="Start"
                 needsConfirm={commands.length > 0}
                 disabled={starting || invalid}

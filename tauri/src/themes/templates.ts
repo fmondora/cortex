@@ -3,6 +3,7 @@
 // TeamSystem board deck cover), not official files.
 
 import type { Look } from './theme'
+import { P } from '../ui/labels'
 
 export type NoteTemplateId = 'ariosa' | 'ts-copertina' | 'ss-carta'
 
@@ -28,10 +29,10 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
   },
   {
     id: 'ts-copertina',
-    name: 'Project note · cover',
+    name: `${P.areaNote} · cover`,
     hint: 'The title states the conclusion, source at the bottom',
     look: 'teamsystem',
-    title: 'Project note',
+    title: P.areaNote,
     body: (space, today) =>
       `# The title states the conclusion\n\n**In one sentence**: the point goes at the top, the title says what was found.\n\n## What we know\n\n- **The first point in bold**: why it matters.\n- **A limit stated in the same sentence**: where it does not hold.\n\n## Next steps\n\n1. \n\nSource: ${space}, ${today}.\n`,
   },

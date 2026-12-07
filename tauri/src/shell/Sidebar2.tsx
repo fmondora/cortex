@@ -48,7 +48,7 @@ function ThemeRow({ project }: { project: Project }) {
   return (
     <label
       className="relative flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] hover:bg-hover"
-      title={unavailable ? 'Theme not available (unknown or invalid): the app theme is used.' : 'The project theme: it applies to the pane and to this bar.'}
+      title={unavailable ? 'Theme not available (unknown or invalid): the app theme is used.' : P.areaThemeHint}
     >
       <Palette className="size-3.5 text-muted" aria-hidden />
       <span className="flex-1 text-muted">{L.theme}</span>
@@ -58,7 +58,7 @@ function ThemeRow({ project }: { project: Project }) {
         {unavailable && <span className="text-muted"> (not available)</span>}
       </span>
       <select
-        aria-label="Project theme"
+        aria-label={L.areaTheme}
         disabled={!writable}
         value={id ?? ''}
         onChange={(e) => void setProjectTheme(project.id, e.target.value || null)}
@@ -105,7 +105,7 @@ export function Sidebar2() {
               {r.look !== 'cortex' && <ThemeMark r={r} size={14} className={r.look === 'teamsystem' ? 'h-4 w-auto shrink-0 text-accent' : 'shrink-0'} />}
               <span className="truncate">{project.name}</span>
             </h2>
-            <p className="truncate text-[12.5px] text-muted">{project.missing ? P.missingFolder : 'project'}</p>
+            <p className="truncate text-[12.5px] text-muted">{project.missing ? P.missingFolder : P.areaKind}</p>
           </div>
           <div className="px-4 pb-2">
             <div role="tablist" aria-label={L.projectSections} className="flex rounded-full bg-hover p-0.5">

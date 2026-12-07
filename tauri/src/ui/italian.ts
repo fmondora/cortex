@@ -45,18 +45,21 @@ export function looksItalian(text: string): string | null {
 
 const ATTRS = ['aria-label', 'title', 'placeholder', 'alt', 'aria-description', 'data-label']
 
-/** Every visible string under `root`: text nodes (outside script/style) and the labelling attributes. */
-export function visibleTexts(root: ParentNode): string[] {
+/** Every visible string under `root`: text nodes (outside script/style) and the labelling attributes.
+ *  `skip`: a selector of more regions to leave out (T17: `[data-verbatim]`, file contents shown as
+ *  they are). */
+export function visibleTexts(root: ParentNode, skip?: string): string[] {
   const out: string[] = []
   const doc = (root as Node).ownerDocument ?? (root as Document)
   const walker = doc.createTreeWalker(root as Node, 4 /* NodeFilter.SHOW_TEXT */)
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const parent = n.parentElement
-    if (parent && parent.closest('script, style, [data-testid=custom-themes]')) continue
+    if (parent && parent.closest(`script, style, [data-testid=custom-themes]${skip ? `, ${skip}` : ''}`)) continue
     const t = (n.textContent ?? '').replace(/\s+/g, ' ').trim()
     if (t) out.push(t)
   }
   for (const el of (root as ParentNode).querySelectorAll('*')) {
+    if (skip && el.closest(skip)) continue
     for (const a of ATTRS) {
       const v = el.getAttribute(a)?.replace(/\s+/g, ' ').trim()
       if (v) out.push(v)

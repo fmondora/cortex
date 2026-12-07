@@ -1,16 +1,21 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach, expect } from 'vitest'
+import { projectStrings } from '../ui/areaWords'
 import { italianStrings } from '../ui/italian'
-import { fixtureData } from './fixtureData'
+import { areaFixtureData, fixtureData } from './fixtureData'
 
 // T13a: no Italian on any screen a test renders. The data the tests use may be Italian (the allowlist
 // in `fixtureData.ts`); the interface may not. The check runs on what is on screen at the end of each
 // test, before the cleanup.
+// T17: and no «Project» on screen either (the user-facing name is «Area»), with the stricter
+// allowlist `areaFixtureData` (test data that itself says «project» does not count).
 afterEach(() => {
   const found = italianStrings(document.body, fixtureData())
+  const project = projectStrings(document.body, areaFixtureData())
   cleanup()
   expect(found, 'Italian text on screen').toEqual([])
+  expect(project, '«Project» on screen (the name is «Area»)').toEqual([])
 })
 
 // `waitFor`/`findBy` wait only as long as needed: the default limit (1 s) was not enough under load

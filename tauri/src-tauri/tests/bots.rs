@@ -2223,3 +2223,142 @@ fn t14_chat_with_mcp_access_counts_as_writing_for_bots() {
     let wt = chat(ChatMode::Edit, worktree, ChatPermissions::default());
     assert!(!chat_writes_main(&wt));
 }
+
+/* ---------- T17: the bot reads «area», the tool and parameter names stay ---------- */
+
+/// True if `s` has the word «project» / «projects» (any case), outside the kept names.
+fn says_project(s: &str) -> bool {
+    let kept = ["cortex_list_projects", "cortex_project_status", "projectID"];
+    let mut rest = s.to_string();
+    for k in kept {
+        rest = rest.replace(k, " ");
+    }
+    let lower = rest.to_lowercase();
+    lower.match_indices("project").any(|(i, _)| {
+        let before = lower[..i].chars().next_back();
+        let after = lower[i + "project".len()..].chars().next();
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        !word(before)
+            && (!word(after) || (after == Some('s') && !word(lower[i + 8..].chars().next())))
+    })
+}
+
+#[test]
+fn t17_tools_and_prompt_say_area_names_unchanged() {
+    assert!(
+        says_project("Unknown project: x.")
+            && says_project("Projects:")
+            && !says_project("cortex_list_projects")
+    );
+    let e = env();
+    let bot = e.bot("Areas", PermissionMode::AcceptEdits, &[A]);
+    let srv = e.server(&bot);
+    let list: Value = serde_json::from_str(
+        &srv.handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+            .unwrap(),
+    )
+    .unwrap();
+    let tools = list["result"]["tools"].as_array().unwrap();
+    // The names and the `projectID` parameter are unchanged.
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"cortex_list_projects") && names.contains(&"cortex_project_status"));
+    let status = tools
+        .iter()
+        .find(|t| t["name"] == "cortex_project_status")
+        .unwrap();
+    assert_eq!(status["inputSchema"]["required"], json!(["projectID"]));
+    assert_eq!(
+        status["inputSchema"]["properties"]["projectID"]["description"],
+        "area id"
+    );
+    // Every description (tool and parameter) speaks of areas.
+    for t in tools {
+        let d = t["description"].as_str().unwrap();
+        assert!(!says_project(d), "{}: {d}", t["name"]);
+        for (p, v) in t["inputSchema"]["properties"].as_object().unwrap() {
+            let d = v["description"].as_str().unwrap_or("");
+            assert!(!says_project(d), "{} › {p}: {d}", t["name"]);
+        }
+    }
+    let list_desc = tools
+        .iter()
+        .find(|t| t["name"] == "cortex_list_projects")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap();
+    assert!(
+        list_desc.starts_with("List of all Cortex areas"),
+        "{list_desc}"
+    );
+    let init: Value = serde_json::from_str(&srv.handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#).unwrap()).unwrap();
+    let instr = init["result"]["instructions"].as_str().unwrap_or("");
+    assert!(!says_project(instr) && instr.contains("areas"), "{instr}");
+    // The errors the bot reads.
+    let (unknown, err) = call(
+        &srv,
+        "cortex_project_status",
+        json!({ "projectID": "00000000-0000-4000-8000-000000000000" }),
+    );
+    assert!(err && unknown.contains("Unknown area: "), "{unknown}");
+    let (off, err) = call(
+        &srv,
+        "cortex_read_chat",
+        json!({ "projectID": B, "chatID": CHAT_RO }),
+    );
+    assert!(
+        err && off.contains("The area is not enabled for this bot") && !says_project(&off),
+        "{off}"
+    );
+    // The system prompt: «Areas:» heading, «enabled areas», no «project» as a concept.
+    let dir = e.store.dir(&bot.id).unwrap();
+    let sys = e.runner.system_prompt(&e.store.get(&bot.id).unwrap(), &dir);
+    assert!(
+        sys.contains("\nAreas:\n") || sys.contains("# Cortex state (now)\n\nAreas:\n"),
+        "{sys}"
+    );
+    assert!(
+        sys.contains("the files of the enabled areas") && sys.contains("(area enabled? mode?)"),
+        "{sys}"
+    );
+    let cortex_part = sys.split("# SOUL.md").next().unwrap().to_string()
+        + sys.split("# Cortex state (now)").nth(1).unwrap_or("");
+    assert!(!says_project(&cortex_part), "{cortex_part}");
+    // The starter SOULs and run prompts, the SOUL written from a description, «Run now».
+    let words = store::draft_from_words("reads the diffs and asks questions");
+    assert!(
+        !says_project(&words.soul) && words.soul.contains("areas that are not ticked"),
+        "{}",
+        words.soul
+    );
+    assert!(
+        !says_project(cortex_tauri_lib::bots::DEFAULT_RUN_PROMPT)
+            && cortex_tauri_lib::bots::DEFAULT_RUN_PROMPT.contains("enabled areas")
+    );
+    for t in store::templates() {
+        assert!(!says_project(&t.draft.soul), "{}", t.key);
+        for s in &t.draft.triggers.schedules {
+            assert!(!says_project(&s.prompt), "{}: {}", t.key, s.prompt);
+        }
+    }
+}
+
+/// T17, zero migration: a `bot.json` written before the round (key `enabledProjects`) loads and is
+/// written back with the same key.
+#[test]
+fn t17_bot_json_before_the_round_round_trips() {
+    let raw = r#"{
+  "agent" : { "model" : null, "provider" : "claude" },
+  "createdAt" : "2026-12-01T09:00:00Z",
+  "enabledProjects" : [ "AAAAAAAA-0000-4000-8000-000000000001" ],
+  "id" : "B1700000-0000-4000-8000-000000000001",
+  "name" : "Reviewer",
+  "permissionMode" : "ask",
+  "symbol" : "eye",
+  "version" : 1
+}"#;
+    let c: BotConfig = serde_json::from_str(raw).unwrap();
+    assert!(c.is_enabled_on(A));
+    let back = serde_json::to_value(&c).unwrap();
+    assert_eq!(back["enabledProjects"], json!([A]));
+    assert!(back.get("enabledAreas").is_none());
+}

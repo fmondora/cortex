@@ -428,7 +428,7 @@ fn non_git_project_or_missing_agent_creates_nothing() {
             None,
         )
         .unwrap_err();
-    assert_eq!(err.to_string(), "The project is not a git repository.");
+    assert_eq!(err.to_string(), "The area is not a git repository.");
     let err = e
         .store
         .start(

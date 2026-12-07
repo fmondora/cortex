@@ -112,7 +112,7 @@ pub fn probe(root: &Path, server_id: &str, plugins_dir: Option<&Path>) -> Cortex
         .any(|m| m.id == server_id)
     {
         return Err(CortexError::NotFound(
-            "This MCP server is not (or no longer) in the project map.".into(),
+            "This MCP server is not (or no longer) in the area map.".into(),
         ));
     }
     let l = launch_of(&c, server_id)?;

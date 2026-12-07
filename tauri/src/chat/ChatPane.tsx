@@ -14,7 +14,7 @@ import { Composer } from './Composer'
 import { FileLinksContext, type FileLinks } from './Markdown'
 import { MessageList } from './MessageList'
 import { toItems, type MessageActions } from './Messages'
-import { chatTitle, L } from '../ui/labels'
+import { chatTitle, L, P } from '../ui/labels'
 
 const NO_WARNINGS: string[] = []
 
@@ -69,7 +69,7 @@ export function FolderBusyRow({ owner, check, onNewSession, onReadOnly }: { owne
             {dirty === 1 ? '1 modified file is not in the new Session' : `${dirty} modified files are not in the new Session`} (the Session starts from the last commit).
           </p>
         )}
-        {noGit && <p className="mt-1 text-muted">The project is not a git repository: no Session, because a Session is a git worktree.</p>}
+        {noGit && <p className="mt-1 text-muted">{P.notGitRepoNoSession}</p>}
         <div className="mt-2 flex flex-wrap gap-2">
           {!noGit && (
             <button type="button" autoFocus onClick={onNewSession} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
@@ -177,7 +177,7 @@ export function ChatPane({ project }: { project: Project }) {
   const lockedBy = turn?.lockedBy ?? heldBy
   let disabledReason: string | undefined
   if (!writable) disabledReason = 'Read-only: you can read the chat, not send.'
-  else if (project.missing) disabledReason = 'The project folder is gone: sending not available.'
+  else if (project.missing) disabledReason = P.areaFolderGone
   else if (conv?.workspaceLost) disabledReason = 'Sending blocked: this chat’s Session is gone.'
   else if (liveTerminal) disabledReason = 'Open in the terminal: write there, or go back to the chat.'
 
@@ -230,7 +230,7 @@ export function ChatPane({ project }: { project: Project }) {
       {!chatId ? (
         <div className="mx-auto flex w-full max-w-[var(--read)] flex-1 flex-col justify-center px-10">
           <h1 className="text-[22px] font-semibold tracking-tight">{L.noChat}</h1>
-          <p className="mt-2 text-[14.5px] leading-6 text-muted">{pid.startsWith('bot:') ? 'Talk to the bot: it answers with its character (SOUL) and its memory.' : 'A chat talks to Claude in the project folder. It starts in Read mode: it reads and searches, it does not write.'}</p>
+          <p className="mt-2 text-[14.5px] leading-6 text-muted">{pid.startsWith('bot:') ? 'Talk to the bot: it answers with its character (SOUL) and its memory.' : P.chatIntro}</p>
           <div>
             <button type="button" disabled={!writable} onClick={newChat} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-[13.5px] text-on-accent hover:opacity-90 disabled:opacity-40">
               <Plus className="size-4" aria-hidden />
@@ -255,7 +255,7 @@ export function ChatPane({ project }: { project: Project }) {
           )}
           {pid.startsWith('bot:') ? (
             <p className="mx-auto mb-1 w-full max-w-[var(--read)] px-6 text-[12px] text-muted" data-testid="bot-chat-footer">
-              The bot reads in its folder and in the enabled projects; it acts only with Cortex’s tools, according to its permissions. “From now on …” proposes a rule.
+              {P.botChatFooter}
             </p>
           ) : (
           <ChatFooter

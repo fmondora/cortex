@@ -164,7 +164,7 @@ pub fn real_target(root: &Path, path: &Path) -> CortexResult<PathBuf> {
     }
     let root_real = std::fs::canonicalize(root).map_err(|_| invalid_path())?;
     let target = scanner::contained_target(path, &root_real).ok_or_else(|| {
-        CortexError::InvalidData("The link leads outside the project: it does not open.".into())
+        CortexError::InvalidData("The link leads outside the area: it does not open.".into())
     })?;
     let name = |p: &Path| {
         p.file_name()

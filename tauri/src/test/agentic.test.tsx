@@ -85,7 +85,7 @@ describe('mappa', () => {
     fireEvent.click(open)
     expect(useWork.getState().pane[P]).toBe('agents')
     expect(await screen.findByTestId('agentic-map')).toBeInTheDocument()
-    fireEvent.click(within(screen.getByRole('list', { name: 'Project agents' })).getByText('revisore'))
+    fireEvent.click(within(screen.getByRole('list', { name: 'Area agents' })).getByText('revisore'))
     expect(await screen.findByTestId('agent-detail')).toBeInTheDocument()
   })
 

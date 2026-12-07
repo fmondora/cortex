@@ -23,7 +23,7 @@ pub enum ServiceError {
 impl std::fmt::Display for ServiceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ServiceError::NotARepository => write!(f, "The project is not a git repository."),
+            ServiceError::NotARepository => write!(f, "The area is not a git repository."),
             ServiceError::DetachedHead => write!(f, "The repository is not on a branch (detached HEAD): switch to a branch before starting a session."),
             ServiceError::EmptyTitle => write!(f, "Write a title for the task."),
             ServiceError::MainRepositoryDirty => write!(f, "The main repository has uncommitted changes: commit or stash them before merging."),

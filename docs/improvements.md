@@ -1,5 +1,7 @@
 # Improvements
 
+*Glossary (T17): **Area** is the user-facing name of what older entries call «project»; new wording uses Area.*
+
 Improvements collected along the way, to be done together in a dedicated round. Each entry has a tag: `usability`, …
 
 ## I1 · «Running» says who started what, and from where · `usability`

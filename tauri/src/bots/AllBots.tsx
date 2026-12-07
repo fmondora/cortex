@@ -74,8 +74,8 @@ export function AllBots() {
             </option>
           ))}
         </select>
-        <select aria-label="Project" value={f.project} onChange={(e) => setF({ ...f, project: e.target.value })} className={field}>
-          <option value="">All projects</option>
+        <select aria-label={L.area} value={f.project} onChange={(e) => setF({ ...f, project: e.target.value })} className={field}>
+          <option value="">{L.allAreas}</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}

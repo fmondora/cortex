@@ -107,7 +107,7 @@ pub fn decode_chat(bytes: &[u8], project_id: Option<&str>, chat_id: &str) -> Dec
             if f.conversation.id != chat_id
                 || project_id.is_some_and(|p| f.conversation.project_id != p) =>
         {
-            Decoded::Corrupt("chat or project id differs from the path".into())
+            Decoded::Corrupt("chat or area id differs from the path".into())
         }
         Ok(f) => Decoded::Ok(f.conversation),
         Err(e) => Decoded::Corrupt(e.to_string()),
@@ -428,7 +428,7 @@ impl Archive {
             return Some(Migration {
                 written: 0,
                 backup: None,
-                warning: Some("The chats of this project are in the previous format: they are migrated when Cortex can write.".into()),
+                warning: Some("The chats of this area are in the previous format: they are migrated when Cortex can write.".into()),
             });
         }
         let bytes = std::fs::read(&legacy).ok();
@@ -498,7 +498,7 @@ impl Archive {
                 return Some(Migration {
                     written,
                     backup: Some(backup_name),
-                    warning: Some(format!("Chat migration interrupted ({e}): it will resume the next time the project opens.")),
+                    warning: Some(format!("Chat migration interrupted ({e}): it will resume the next time the area opens.")),
                 });
             }
             written += 1;

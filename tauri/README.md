@@ -3,7 +3,33 @@
 The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and processes). Specs: `../docs/impl/`
 (common rules in `00-regole-comuni.md`, one file per round). Plan: `../docs/piano-tauri.md`.
 
-**Status: round T16a**: **Obsidian-style tabs in the Notes pane** (`../docs/impl/T16-knowledge-tabs.md`
+**Glossary: Area** (formerly **Project**). Since T17 the UI and the bots say «Area» / «Areas»
+(«Add area», «Enabled areas», «No areas yet»); identifiers, Tauri commands, tool names, on-disk keys and
+files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
+«Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
+
+**Status: round T17**: **«Projects» renamed «Areas» in the UI and in what the bots read**
+(`../docs/impl/T17-areas.md`). Try it by hand in «Try T17 by hand»; deviations in «Deviations from the
+T17 spec».
+1. **Glossary and UI**: every visible «Project(s)» (rail, menus, tooltips, `aria-label`s, empty states,
+   dialogs, confirmations, Settings, bot sheet and sidebar, Attention grouping, Running, banners) is now
+   «Area(s)», with the grammar fixed («an area», «the area’s», «Pick an area»). The glossary keys stay
+   (`L.projects`, `L.addProject`, …); the strings that were hardcoded moved into `src/ui/labels.ts`
+   (`L`, `P`, `T`, T17 blocks). Rust messages the UI shows («Area not found.», «The area is not a git
+   repository.», plugin and link errors) say «area» too.
+2. **Bots**: the system prompt (`Areas:` section, «enabled areas»), the `cortex_*` tool and parameter
+   descriptions («List of all Cortex areas…», «area id»), the errors the bot reads («Unknown area: …»,
+   «The area is not enabled for this bot…») and the starter SOULs and run prompts. Tool names and
+   parameter names are unchanged.
+3. **Checks**: `src/ui/areaWords.ts` finds «project» in rendered text and labelling attributes; vitest
+   runs it after every test on what is on screen (`src/test/setup.ts`), `src/test/t17.test.tsx` checks
+   the glossary, the grammar, the detector's bite and scans every UI source for string literals or JSX
+   text saying «project»; `scripts/smoke-t17.sh` walks the T13a screens in the real window
+   (`CORTEX_SMOKE=areas`), proves the bite (`areas-plant`) and loads a pre-T17 data dir unchanged.
+4. **Zero migration**: nothing on disk was renamed; a data dir written before T17 loads as it is
+   (`t17_bot_json_before_the_round_round_trips`, smoke-t17).
+
+Round T16a: **Obsidian-style tabs in the Notes pane** (`../docs/impl/T16-knowledge-tabs.md`
 §0–§2; §3, the knowledge view, is round T16b). Try it by hand in «Try the tabs by hand (T16a)»; formats
 in «Tabs in the Notes pane (T16a)»; deviations in «Deviations from the T16a spec».
 1. **Tabs**: a strip above the Files pane (renamed «Notes» in T16b). Opening a note (tree, ⌘P, recents,
@@ -1342,6 +1368,24 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T17 by hand
+
+Isolated data and an area folder in `/tmp`, a fake HOME, never the real data:
+
+```sh
+P=/tmp/cortex-tauri-t17-try; rm -rf $P; mkdir -p $P/home $P/data $P/area
+printf '# Sample\n' > $P/area/README.md
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=/nonexistent/claude src-tauri/target/debug/cortex-tauri
+```
+
+The rail says «Areas» and «Add area»; with none, the page says «No areas yet». Add `$P/area`: the
+sidebar reads «area» under its name, the theme picker's label is «Area theme» and right-click › Rename gives a field labelled «Area name»
+(both `aria-label`s, read by VoiceOver).
+All bots › New bot: the step «Areas» and «What it can do in the enabled areas»; a bot's sidebar shows
+«Enabled areas». Settings › Data with a `/tmp` folder: «areas, chats and state are lost…». On disk nothing
+changed: `cat $P/data/projects.json`, a bot's `bot.json` still has `enabledProjects`. At the end
+`rm -rf $P`.
+
 ### Try the tabs by hand (T16a)
 
 Isolated data and a project folder in `/tmp`, a fake HOME, never the real data:
@@ -1792,6 +1836,16 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=areas` (T17, debug only; `scripts/smoke-t17.sh`): the T13a walk (18 screens, two areas
+in `/tmp/cortex-tauri-t17-*`, one with a missing folder, fake HOME, the fake Claude never started)
+looking for «project» in every visible string and labelling attribute (`src/ui/areaWords.ts`), plus
+the error Rust returns for an unknown area: `{"smoke":"ok","projectStrings":0,"screens":18}`. The data
+dir is written as before T17 (a bot with `enabledProjects`, `project-settings.json`, a
+`tauri-state.json` on a project): after the run `bot.json` and `project-settings.json` are byte for
+byte the same and `tauri-state.json` keeps its `projects` and its `project` location. Then
+`CORTEX_SMOKE=areas-plant` plants one «Project bar» in the page, so every screen's check sees it, and must fail
+(`{"smoke":"error","projectStrings":17,…}`, exit 1). Each run under 60 s.
 
 `CORTEX_SMOKE=tabs` (T16a, debug only; `scripts/smoke-t16a.sh`): two starts with
 `CORTEX_DATA_DIR=/tmp/cortex-tauri-t16a`, fake HOME, a project folder `/tmp/cortex-tauri-t16a-project`
@@ -2302,6 +2356,24 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
 
+## Deviations from the T17 spec
+
+- **`check-english.mjs` allows one phrase**: the spec itself (`docs/impl/T17-areas.md`, line 4) quotes
+  Francesco's go-ahead in Italian without the `«…» (“…”)` translation the docs check requires, so
+  `check-english.sh --docs` (and smoke-t13b/c) failed on the tree. The spec is read-only for this round:
+  the phrase went into `ALLOW_PHRASES`. Better fix for the PM: add the English translation in the spec
+  and drop the entry.
+- **The smoke extends T13a rather than duplicating it**: `areas` / `areas-plant` are new modes of the
+  same walk (`shell/smokeEnglish.ts`), reported by the same Rust command with `projectStrings` instead of
+  `italianStrings`.
+- **Strings moved to the glossary**: besides the sites the spec lists, every other UI sentence that said
+  «project» (chat intro and footer, terminal intro, agentic and marketplace texts, the «Read with AI»
+  footer, the note template «Area note», the folder picker title) moved to `labels.ts`, so that the
+  source scan in `t17.test.tsx` can require zero hardcoded leftovers.
+- **Pre-T17 data**: proven by the Rust round-trip of a `bot.json` with `enabledProjects` and by the
+  smoke's untouched fixture files; existing tests (`t11_ripresa`, `settings`, `ipc_samples`) already
+  cover `tauri-state.json` and `projectID`.
+
 ## Deviations from the T16a spec
 
 - **⌘W**: handled by the app menu, not by the page. The predefined «Close Window» item would close
@@ -2385,6 +2457,31 @@ Italian names that stay because they are on disk, shared with the Swift app or r
 - **How the check knows them**: `scripts/check-english.mjs` skips code spans in backticks (a comment
   names a stored value as `` `istruzioni/` ``), `--flags`, string literals and heredoc fixture data;
   the few bare names it must allow are in `ALLOW` and `ALLOW_PHRASES` at the top of the file.
+
+### T17: names that stay `project`
+
+The user-facing name is **Area**; everything below keeps `project` on purpose (zero migration, Swift
+compatibility, stable IPC):
+
+- **On disk**: `projects.json` (and its `projects` key), `project-settings.json`, `tauri-state.json`
+  `projects` and `location` `kind: "project"`, `tauri-settings.json` `lastLocation` `kind: "project"`, `bot.json` `enabledProjects`, chat and
+  terminal `projectID`, the fixture folder `progetti/` of the «Try it by hand» sections.
+- **Code and IPC**: Rust and TS types and variables (`Project`, `project_id`, `useSelectedProject`,
+  `LocationKind::Project`, `selection.kind === 'project'`), Tauri commands (`list_projects`, …), the
+  `projects-changed` event, the glossary keys (`L.projects`, `L.addProject`, … whose values say
+  «Area»), `data-testid` values (`project-tile`, `project-theme`, `project-title`), the smoke helpers'
+  internal error texts.
+- **Bot tools**: the names `cortex_list_projects`, `cortex_project_status` and the parameters
+  `projectID` / `projectId` / `project_id` (their descriptions say «area»).
+- **Allowlist of the «no Project on screen» check** (`AREA_ALLOWLIST` in `src/ui/areaWords.ts`):
+  `projects.json` (shown as a path on the «No areas yet» page) and
+  `project-settings.json`. In vitest, test data that itself says «project» is not allowed (`areaFixtureData`), and data is
+  taken out only as whole words. Regions marked `data-verbatim` (an agent's frontmatter and raw file,
+  shown as they are, e.g. `memory: project`) are user data and left out of this check only.
+- **Kept on purpose, not the Cortex concept**: the «Read with AI» pipeline prompt to Claude says «You
+  are in a project folder» (a code project, for the coding agent); the `--verifica-dati` report
+  counts the entries of `projects.json` as «N projects» (it describes that file); Claude Code's own `project` setting source
+  (`--setting-sources user,project,local`) and agent `memory: project`.
 
 ## Deviations from the T13c spec
 

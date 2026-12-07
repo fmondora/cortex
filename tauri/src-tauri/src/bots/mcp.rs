@@ -85,7 +85,7 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
     }
     if !enabled {
         return Decision::Deny(
-            "The project is not enabled for this bot: no work outside the enabled projects.".into(),
+            "The area is not enabled for this bot: no work outside the enabled areas.".into(),
         );
     }
     match action {
@@ -281,16 +281,16 @@ pub fn tool_list() -> Value {
     let s = |props: Value, req: &[&str]| json!({ "type": "object", "properties": props, "required": req });
     let str_ = |d: &str| json!({ "type": "string", "description": d });
     json!([
-        { "name": "cortex_list_projects", "description": "List of all Cortex projects, with the ones enabled for you.", "inputSchema": s(json!({}), &[]) },
-        { "name": "cortex_project_status", "description": "State of a project: chats, terminals and Sessions with titles and status.", "inputSchema": s(json!({ "projectID": str_("project id") }), &["projectID"]) },
-        { "name": "cortex_read_chat", "description": "Reads a chat of an enabled project.", "inputSchema": s(json!({ "projectID": str_("project id"), "chatID": str_("chat id") }), &["projectID", "chatID"]) },
-        { "name": "cortex_read_session_diff", "description": "The diff of a Session of an enabled project.", "inputSchema": s(json!({ "sessionID": str_("Session id") }), &["sessionID"]) },
-        { "name": "cortex_start_session", "description": "Starts a Session (worktree + agent) in an enabled project. It waits for the user's approval, except in “Full access”.", "inputSchema": s(json!({ "projectID": str_("project id"), "prompt": str_("the task for the agent"), "agent": str_("agent from the registry (claude, codex, qwen, gemini, grok, custom)") }), &["projectID", "prompt"]) },
-        { "name": "cortex_open_terminal", "description": "Opens a terminal in an enabled project (in a Session's worktree, unless “Full access”).", "inputSchema": s(json!({ "projectID": str_("project id"), "program": str_("shell or an agent"), "workspace": str_("Session id, or empty for the main folder") }), &["projectID", "program"]) },
-        { "name": "cortex_send_to_chat", "description": "Writes in a chat of an enabled project (without chatID it opens a new one).", "inputSchema": s(json!({ "projectID": str_("project id"), "chatID": str_("chat id (optional)"), "text": str_("the message") }), &["projectID", "text"]) },
+        { "name": "cortex_list_projects", "description": "List of all Cortex areas, with the ones enabled for you.", "inputSchema": s(json!({}), &[]) },
+        { "name": "cortex_project_status", "description": "State of an area: chats, terminals and Sessions with titles and status.", "inputSchema": s(json!({ "projectID": str_("area id") }), &["projectID"]) },
+        { "name": "cortex_read_chat", "description": "Reads a chat of an enabled area.", "inputSchema": s(json!({ "projectID": str_("area id"), "chatID": str_("chat id") }), &["projectID", "chatID"]) },
+        { "name": "cortex_read_session_diff", "description": "The diff of a Session of an enabled area.", "inputSchema": s(json!({ "sessionID": str_("Session id") }), &["sessionID"]) },
+        { "name": "cortex_start_session", "description": "Starts a Session (worktree + agent) in an enabled area. It waits for the user's approval, except in “Full access”.", "inputSchema": s(json!({ "projectID": str_("area id"), "prompt": str_("the task for the agent"), "agent": str_("agent from the registry (claude, codex, qwen, gemini, grok, custom)") }), &["projectID", "prompt"]) },
+        { "name": "cortex_open_terminal", "description": "Opens a terminal in an enabled area (in a Session's worktree, unless “Full access”).", "inputSchema": s(json!({ "projectID": str_("area id"), "program": str_("shell or an agent"), "workspace": str_("Session id, or empty for the main folder") }), &["projectID", "program"]) },
+        { "name": "cortex_send_to_chat", "description": "Writes in a chat of an enabled area (without chatID it opens a new one).", "inputSchema": s(json!({ "projectID": str_("area id"), "chatID": str_("chat id (optional)"), "text": str_("the message") }), &["projectID", "text"]) },
         { "name": "cortex_merge_session", "description": "Merges a ready Session (only “Approve for me” for your Sessions, or “Full access”).", "inputSchema": s(json!({ "sessionID": str_("Session id") }), &["sessionID"]) },
-        { "name": "cortex_propose", "description": "Proposes an action on an enabled project to the user: creates an Attention item with Approve/Reject.", "inputSchema": s(json!({ "projectID": str_("project id"), "action": str_("what you propose"), "reason": str_("why") }), &["projectID", "action", "reason"]) },
-        { "name": "cortex_handoff", "description": "Hands a task to another bot (by name or id).", "inputSchema": s(json!({ "toBot": str_("bot name or id"), "text": str_("the task"), "title": str_("short title"), "projectID": str_("project (optional)") }), &["toBot", "text"]) },
+        { "name": "cortex_propose", "description": "Proposes an action on an enabled area to the user: creates an Attention item with Approve/Reject.", "inputSchema": s(json!({ "projectID": str_("area id"), "action": str_("what you propose"), "reason": str_("why") }), &["projectID", "action", "reason"]) },
+        { "name": "cortex_handoff", "description": "Hands a task to another bot (by name or id).", "inputSchema": s(json!({ "toBot": str_("bot name or id"), "text": str_("the task"), "title": str_("short title"), "projectID": str_("area id (optional)") }), &["toBot", "text"]) },
         { "name": "cortex_task_reply", "description": "Closes a received task with its result.", "inputSchema": s(json!({ "taskID": str_("task id"), "result": str_("the result") }), &["taskID", "result"]) },
         { "name": "cortex_remember", "description": "Adds one thing to your MEMORY.md (or proposes it, if the user approves).", "inputSchema": s(json!({ "text": str_("what to remember") }), &["text"]) }
     ])
@@ -310,7 +310,7 @@ impl McpServer {
             .projects()
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(id))
-            .ok_or_else(|| ToolError(format!("Unknown project: {id}.")))
+            .ok_or_else(|| ToolError(format!("Unknown area: {id}.")))
     }
 
     /// A JSON-RPC line: the answer (if it is a request) as a line.
@@ -340,7 +340,7 @@ impl McpServer {
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Cortex tools: read the state of the projects and act only on the enabled ones, within the limits of your mode."
+                    "instructions": "Cortex tools: read the state of the areas and act only on the enabled ones, within the limits of your mode."
                 }))
             }
             "ping" => Ok(json!({})),
@@ -445,7 +445,7 @@ impl McpServer {
                         .is_none_or(|sp| !sp.eq_ignore_ascii_case(&p.id))
                     {
                         return Err(ToolError(
-                            "Refused: the Session is not from this project.".into(),
+                            "Refused: the Session is not from this area.".into(),
                         ));
                     }
                 }
@@ -581,7 +581,7 @@ impl McpServer {
                     .any(|p| !bot.is_enabled_on(p));
                 if foreign {
                     return Err(ToolError(format!(
-                        "Refused: “{}” is enabled on projects that are not yours.",
+                        "Refused: “{}” is enabled on areas that are not yours.",
                         target.name
                     )));
                 }
@@ -591,7 +591,7 @@ impl McpServer {
                     if !bot.is_enabled_on(&p.id) {
                         return Err(ToolError(format!(
                             "Refused: {}",
-                            "The project is not enabled for this bot: no work outside the enabled projects."
+                            "The area is not enabled for this bot: no work outside the enabled areas."
                         )));
                     }
                 }
@@ -871,7 +871,7 @@ pub fn decide_proposal(
             });
         } else if !bot.is_enabled_on(&p.project_id) {
             p.status = ProposalStatus::Failed;
-            p.outcome = Some("The project is no longer enabled for the bot.".into());
+            p.outcome = Some("The area is no longer enabled for the bot.".into());
         } else {
             p.status = ProposalStatus::Approved;
             p.outcome = Some("Running…".into());

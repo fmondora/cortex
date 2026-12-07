@@ -20,7 +20,7 @@ import { AllBots } from '../bots/AllBots'
 import { BotPane } from '../bots/BotPane'
 import { useBot } from '../state/bots'
 import { AgenticPane } from '../agentic/AgenticPane'
-import { L, PROJECT_PANE_TABS, type Tab } from '../ui/labels'
+import { L, P, PROJECT_PANE_TABS, type Tab } from '../ui/labels'
 import { RestoreNotice } from './RestoreNotice'
 
 function Empty({ title, children }: { title: string; children: ReactNode }) {
@@ -142,7 +142,7 @@ export function MainPane() {
     body = (
       <Empty title={L.noProjects}>
         <p>
-          Cortex Tauri reads the Swift app's projects from <span className="font-mono text-[13px] break-all">{dataPath}/projects.json</span>. There are none here.
+          {P.readsAreasFrom} <span className="font-mono text-[13px] break-all">{dataPath}/projects.json</span>. There are none here.
         </p>
         <p className="mt-2">Add one with the + in the bar on the left.</p>
       </Empty>

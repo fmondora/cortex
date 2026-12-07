@@ -42,7 +42,7 @@ impl AppHost {
             .projects
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(id))
-            .ok_or_else(|| CortexError::NotFound("Project not found.".into()))
+            .ok_or_else(|| CortexError::NotFound("Area not found.".into()))
     }
 
     fn pref(&self, id: &str) -> CortexResult<ProjectRef> {

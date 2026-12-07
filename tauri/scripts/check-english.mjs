@@ -83,6 +83,7 @@ const ALLOW_PHRASES = [
   '- risposta il:', // questions.md keys (file format, written in Italian)
   '- risposta:',
   '- blocca:',
+  'Areas iniziamo con areas', // Francesco's go-ahead quoted untranslated in docs/impl/T17-areas.md (PM spec, read-only here)
 ]
 
 function looksItalian(text) {

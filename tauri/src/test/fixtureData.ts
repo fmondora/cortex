@@ -5,6 +5,7 @@
 // `src/`, outside the tests.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { saysProject } from '../ui/areaWords'
 
 function literals(src: string): string[] {
   const out: string[] = []
@@ -36,4 +37,11 @@ export function fixtureData(): string[] {
   for (const f of readdirSync(samples)) if (f.endsWith('.json')) leaves(JSON.parse(readFileSync(join(samples, f), 'utf8')), out)
   cache = [...new Set(out)]
   return cache
+}
+
+/** T17: the allowlist of the «no Project on screen» check. Stricter: test data that itself says
+ *  «project» does not count, otherwise a bare «project» literal in any test would hide every UI phrase
+ *  containing the word (the allowlist matches substrings). */
+export function areaFixtureData(): string[] {
+  return fixtureData().filter((s) => !saysProject(s))
 }

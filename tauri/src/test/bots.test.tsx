@@ -141,12 +141,12 @@ describe('bot: interfaccia', () => {
   it('the bot and the project bar checkboxes are the same; queue row with – M +', async () => {
     const back = await start([makeBot(1, { name: 'Revisore', pinned: true })])
     // Project bar (alfa is selected at startup).
-    const section = await screen.findByRole('region', { name: 'Project bots' })
-    const box = within(section).getByRole('checkbox', { name: 'Revisore on this project' })
+    const section = await screen.findByRole('region', { name: 'Area bots' })
+    const box = within(section).getByRole('checkbox', { name: 'Revisore on this area' })
     expect(box).not.toBeChecked()
     fireEvent.click(box)
     await waitFor(() => expect(back.api.setBotEnabled).toHaveBeenCalledWith('B0000000-0000-4000-8000-000000000001', THREE[0].id, true))
-    await waitFor(() => expect(within(section).getByRole('checkbox', { name: 'Revisore on this project' })).toBeChecked())
+    await waitFor(() => expect(within(section).getByRole('checkbox', { name: 'Revisore on this area' })).toBeChecked())
     await waitFor(() => expect(within(section).getByTestId('bot-queue')).toHaveTextContent(/Concurrent bots: 0 of\s+2\s+· queued: 0/))
     fireEvent.click(within(section).getByRole('button', { name: 'One more' }))
     await waitFor(() => expect(within(section).getByTestId('bot-queue')).toHaveTextContent('of 3'))

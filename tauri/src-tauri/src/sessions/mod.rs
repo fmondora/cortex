@@ -102,7 +102,7 @@ pub fn resolve_workspace(
         .ok_or_else(|| "The Session was discarded or deleted: its worktree is gone.".to_string())?;
     if !s.project_id.eq_ignore_ascii_case(project_id) {
         return Err(format!(
-            "The Session “{}” belongs to another project.",
+            "The Session “{}” belongs to another area.",
             s.title
         ));
     }

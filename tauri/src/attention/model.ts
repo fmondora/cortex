@@ -38,7 +38,7 @@ export function groupAttentions(items: Attention[], by: GroupBy, projects: Named
   return [...m.entries()]
     .map(([key, list]) => ({
       key,
-      label: key === '_' ? (by === 'bot' ? 'No bot' : 'No project') : ((by === 'bot' ? named(bots, key) : named(projects, key)) ?? key.toLowerCase()),
+      label: key === '_' ? (by === 'bot' ? 'No bot' : L.noArea) : ((by === 'bot' ? named(bots, key) : named(projects, key)) ?? key.toLowerCase()),
       items: [...list].sort(byUrgencyThenRecent),
       urgent: list.filter((a) => a.urgent).length,
     }))

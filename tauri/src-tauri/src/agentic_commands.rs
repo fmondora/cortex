@@ -366,7 +366,7 @@ pub async fn plugin_action(
     state.gate.check()?;
     if is_bot(&project_id) {
         return Err(CortexError::NotAvailable(
-            "Plugins are installed in projects, not in bot folders.".into(),
+            "Plugins are installed in areas, not in bot folders.".into(),
         ));
     }
     let (p, _) = scan_place(&state, &project_id)?;

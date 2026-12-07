@@ -9,7 +9,7 @@ import { pausedLabel, terminalLabel, useWork } from '../state/work'
 import { StatusBadge } from './SessionPane'
 import { AgenticSide } from '../agentic/AgenticSide'
 import { heading } from '../bots/BotSidebar'
-import { L } from '../ui/labels'
+import { L, P } from '../ui/labels'
 
 const NO_SESSIONS: SessionView[] = []
 const NO_TERMINALS: TerminalInfo[] = []
@@ -96,7 +96,7 @@ export function AgentsList({ project }: { project: Project }) {
       <Heading>{L.sessions}</Heading>
       {warning && <p className="mb-1 px-2 text-[12px] text-muted">{warning}</p>}
       {!repository ? (
-        <p className="px-2 text-[12.5px] text-muted">The project is not a git repository.</p>
+        <p className="px-2 text-[12.5px] text-muted">{P.notGitRepo}</p>
       ) : (
         <>
           <ul aria-label={L.sessions}>

@@ -4,10 +4,10 @@
 import { useState } from 'react'
 import { TriangleAlert, X } from 'lucide-react'
 import { useApp } from '../state/store'
-import { L } from '../ui/labels'
+import { L, T } from '../ui/labels'
 
 /** The yellow line of the temporary folder (banner and Settings › Data). */
-export const tempDataText = (path: string) => `Cortex is using a temporary folder (${path}): projects, chats and state are lost when the Mac restarts.`
+export const tempDataText = T.tempData
 
 export function TempDataBanner() {
   const boot = useApp((s) => s.boot)

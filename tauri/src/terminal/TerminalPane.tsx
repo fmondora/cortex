@@ -10,7 +10,7 @@ import { TERMINAL_PROGRAMS } from '../ipc/types'
 import { useApp } from '../state/store'
 import { pausedText, terminalLabel, useWork, type OpenConflict, type PendingOpen } from '../state/work'
 import { useChats } from '../state/chats'
-import { L } from '../ui/labels'
+import { L, P } from '../ui/labels'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { RunningList } from '../attention/RunningList'
 import { useAttention } from '../state/attention'
@@ -351,7 +351,7 @@ function NewTerminalMenu({ project }: { project: Project }) {
             <select aria-label="Terminal folder" value={ws} onChange={(e) => setWs(Number(e.target.value))} className="mb-1 w-full rounded-lg border border-line bg-bg px-2 py-1 text-[12.5px]">
               {workspaces.map((w, i) => (
                 <option key={w.sessionID ?? 'main'} value={i}>
-                  {w.sessionID ? `Session: ${w.title ?? w.path}` : 'Project folder'}
+                  {w.sessionID ? `Session: ${w.title ?? w.path}` : L.areaFolder}
                 </option>
               ))}
             </select>
@@ -389,7 +389,7 @@ export function FolderBusy({ projectId, conflict }: { projectId: string; conflic
           {dirty === 1 ? '1 modified file is not in the new Session' : `${dirty} modified files are not in the new Session`} (the Session starts from the last commit).
         </p>
       )}
-      {noGit && <p className="mt-1 text-muted">The project is not a git repository: no Session, because a Session is a git worktree.</p>}
+      {noGit && <p className="mt-1 text-muted">{P.notGitRepoNoSession}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {!noGit && (
           <button type="button" autoFocus onClick={() => void useWork.getState().openInNewSession(projectId)} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
@@ -512,7 +512,7 @@ export function TerminalPane({ project }: { project: Project }) {
       ) : (
         <div className="mx-auto flex w-full max-w-[var(--read)] flex-1 flex-col justify-center px-10">
           <h2 className="text-[22px] font-semibold tracking-tight">No terminals open</h2>
-          <p className="mt-2 text-[14.5px] leading-6 text-muted">The login shell in the project folder, or an interactive agent. ⇧Return adds a line without sending.</p>
+          <p className="mt-2 text-[14.5px] leading-6 text-muted">{P.terminalIntro}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {(['shell', 'claude'] as TerminalProgram[]).map((p) => (
               <button

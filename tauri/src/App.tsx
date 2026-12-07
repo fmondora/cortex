@@ -504,15 +504,17 @@ function useT9Smoke() {
   }, [boot, api])
 }
 
-/** With CORTEX_SMOKE=english (T13a, debug only): no Italian on any screen (see `shell/smokeEnglish.ts`). */
+/** With CORTEX_SMOKE=english (T13a, debug only): no Italian on any screen (see `shell/smokeEnglish.ts`).
+ *  T17: `areas` walks the same screens looking for «Project»; `areas-plant` plants one (bite test). */
 function useEnglishSmoke() {
   const boot = useApp((s) => s.boot)
   const api = useApp((s) => s.api)
   const started = useRef(false)
   useEffect(() => {
-    if (boot?.smokeMode !== 'english' || !api || started.current) return
+    const mode = boot?.smokeMode
+    if (!boot || (mode !== 'english' && mode !== 'areas' && mode !== 'areas-plant') || !api || started.current) return
     started.current = true
-    void runEnglishSmoke(api, boot.projects.projects)
+    void runEnglishSmoke(api, boot.projects.projects, mode)
   }, [boot, api])
 }
 

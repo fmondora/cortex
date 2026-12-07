@@ -130,7 +130,7 @@ describe('glossario', () => {
         <main>${inner}</main>`
       return repeatedLabels(document)
     }
-    const tabs = (sel: string) => `<div role="tablist" aria-label="Project pane">${['Chat', 'Terminal', 'Files', 'Agents'].map((t) => `<button role="tab" aria-selected="${t === sel}">${t}</button>`).join('')}</div>`
+    const tabs = (sel: string) => `<div role="tablist" aria-label="Area pane">${['Chat', 'Terminal', 'Files', 'Agents'].map((t) => `<button role="tab" aria-selected="${t === sel}">${t}</button>`).join('')}</div>`
     expect(page(`${tabs('Chat')}<h1>Chat</h1>`)).toContain('«Chat» repeats the tab «Chat»')
     expect(page(`${tabs('Files')}<nav aria-label="Path"><button data-crumb>alfa</button></nav><h1>Files</h1>`)).toContain('tab and title are the same: «Files»')
     expect(page(`${tabs('Agents')}<nav aria-label="Path"><span data-crumb>Agents</span></nav><h1>The agentic system of alfa</h1>`)).toContain('«Agents» repeats the tab «Agents»')
@@ -162,7 +162,7 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
     const side = () => within(screen.getByTestId('sidebar2'))
     expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Files', 'Agents'])
     expect(side().getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
-    const pane = () => within(screen.getByRole('tablist', { name: 'Project pane' }))
+    const pane = () => within(screen.getByRole('tablist', { name: 'Area pane' }))
     expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Terminal', 'Files', 'Agents'])
 
     // Chat with no chat open: the title is the empty state, not «Chat».

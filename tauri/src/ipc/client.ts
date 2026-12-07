@@ -3,6 +3,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
+import { P } from '../ui/labels'
 import {
   type RealDataStatus,
   isBootInfo,
@@ -379,7 +380,7 @@ export const tauriClient: IpcClient = {
   smokeReport: (report) => call<void>('smoke_report', { report }),
 
   async pickFolder() {
-    const picked = await open({ directory: true, multiple: false, title: 'Choose the project folder' })
+    const picked = await open({ directory: true, multiple: false, title: P.chooseAreaFolder })
     return typeof picked === 'string' ? picked : null
   },
   addProject: (path) => call<Project>('add_project', { path }),

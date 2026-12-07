@@ -20,13 +20,13 @@ export const L = {
   attention: 'Attention',
   running: 'Running',
   runningNow: 'Running now',
-  projects: 'Projects',
+  projects: 'Areas',
   bots: 'Bots',
   allBots: 'All bots',
   /** Only the visible text under the rail icon: the `aria-label` stays «All bots (N)». */
   allBotsShort: 'All',
   newBot: 'New bot',
-  addProject: 'Add project',
+  addProject: 'Add area',
   settings: 'Settings',
 
   // Tabs (pane and sidebar), in the one order Chat · Terminal · Files · Agents
@@ -37,14 +37,14 @@ export const L = {
   session: 'Session',
 
   // Regions
-  projectBar: 'Project bar',
+  projectBar: 'Area bar',
   botBar: 'Bot bar',
-  projectSections: 'Project sections',
+  projectSections: 'Area sections',
   botSections: 'Bot sections',
-  projectPane: 'Project pane',
+  projectPane: 'Area pane',
   botPane: 'Bot pane',
   path: 'Path',
-  projectBots: 'Project bots',
+  projectBots: 'Area bots',
 
   // Sidebar › Chat
   newChat: 'New chat',
@@ -63,7 +63,7 @@ export const L = {
   terminals: 'Terminals',
   openTerminals: 'Open terminals',
   newTerminal: 'New terminal',
-  projectAgents: 'Project agents',
+  projectAgents: 'Area agents',
 
   // T10a: chat and terminal, pause, busy folder
   paused: 'Paused',
@@ -80,7 +80,7 @@ export const L = {
   goToTerminal: 'Go to terminal',
   openInTerminal: 'Open in the terminal',
   openInNewSession: 'Open in a new session',
-  startAnyway: 'Start anyway in the project folder',
+  startAnyway: 'Start anyway in the area folder',
   useNewSession: 'Use a new session',
   readOnlyTurn: 'Read-only for this turn',
   agentIdle: 'Pause idle agents',
@@ -112,7 +112,7 @@ export const L = {
   proposals: 'Pending proposals',
   tasks: 'Tasks',
   log: 'Log',
-  enabledProjects: 'Enabled projects',
+  enabledProjects: 'Enabled areas',
   theme: 'Theme',
 
   // T12: «Running» says who started what, and where («Bots» is `bots` above: same concept)
@@ -141,9 +141,20 @@ export const L = {
 
   // Page titles without data
   botNotFound: 'Bot not found',
-  noProjects: 'No projects yet',
-  pickProject: 'Pick a project',
+  noProjects: 'No areas yet',
+  pickProject: 'Pick an area',
   notStarted: 'Cortex did not start',
+
+  // T17: the user-facing name is «Area» (the identifiers, keys and files stay `project`)
+  area: 'Area',
+  allAreas: 'All areas',
+  areaName: 'Area name',
+  areaTheme: 'Area theme',
+  areaFolder: 'Area folder',
+  areaMcpServers: 'Area MCP servers',
+  byArea: 'By area',
+  noArea: 'No area',
+  forTheArea: 'For the area',
 } as const
 
 export type LabelKey = keyof typeof L
@@ -151,7 +162,7 @@ export type LabelKey = keyof typeof L
 /** T12: fixed phrases and sentence fragments (not navigation, so not in sentence case). */
 export const P = {
   byYou: 'by you',
-  projectFolder: 'project folder',
+  projectFolder: 'area folder',
   botFolder: 'bot folder',
   missingFolder: 'missing folder',
   sessionsWaitForApproval: 'Sessions this bot starts always wait for your approval, except in “Full access”.',
@@ -160,6 +171,33 @@ export const P = {
   tooManyTabs: 'Too many tabs with unsaved changes or pins: close one first',
   newTabPrompt: 'Pick a note below, or press ⌘P to find one.',
   tabShortcuts: '⌘T new tab · ⌘W close · ⌘1–⌘8 go to tab · ⌘9 last tab · ⌃Tab next · ⌃⇧Tab previous · middle-click closes',
+  // T17: «area» in sentences
+  areaKind: 'area',
+  noAreas: 'No areas.',
+  noChatsInArea: 'No chats in this area.',
+  notGitRepo: 'The area is not a git repository.',
+  notGitRepoNoSession: 'The area is not a git repository: no Session, because a Session is a git worktree.',
+  notGitRepoNoSessions: 'The area is not a git repository: Sessions are not available.',
+  areaFolderGone: 'The area folder is gone: sending not available.',
+  chatIntro: 'A chat talks to Claude in the area folder. It starts in Read mode: it reads and searches, it does not write.',
+  terminalIntro: 'The login shell in the area folder, or an interactive agent. ⇧Return adds a line without sending.',
+  areaThemeHint: 'The area theme: it applies to the pane and to this bar.',
+  areaThemeNote: 'An area’s theme is chosen from its bar. ⌘B opens and closes the sidebar.',
+  reopenWhenAreaOpens: 'When the area opens, up to the limit. Off: they stay “paused · restart”, with Reopen.',
+  botCanDoInAreas: 'What it can do in the enabled areas',
+  botOutsideAreas: 'Outside the enabled areas the bot sees only titles and states. None is checked: you choose.',
+  modeAskHelp: 'Reads everything in the enabled areas; every action becomes a proposal to approve.',
+  modeFullAccessHelp: 'Does everything in the enabled areas, the main folder included. Never outside them.',
+  noEnabledAreas: 'No enabled areas: it only looks.',
+  noPluginsInArea: 'No plugins installed in the area.',
+  marketWritesOnly: 'Install and Remove only write the area’s',
+  readsAreasFrom: 'Cortex Tauri reads the Swift app’s areas from',
+  chooseAreaFolder: 'Choose the area folder',
+  confirmEditMainFolder: 'Switch to Edit: Claude will be able to write in the area’s main folder, not in a worktree.',
+  areaNote: 'Area note',
+  editMainFolderWarning: 'Claude will be able to write in the area’s main folder, not in a worktree.',
+  botChatFooter: 'The bot reads in its folder and in the enabled areas; it acts only with Cortex’s tools, according to its permissions. “From now on …” proposes a rule.',
+  readOnlyTurnInArea: 'a read-only Claude Code turn, in the area folder.',
 } as const
 
 /** Labels composed with a piece of data (name, number). Each one has its pattern for the test. */
@@ -174,6 +212,20 @@ export const T = {
   readWithAITitle: (name: string) => `${L.readWithAI} · ${name}`,
   filesOf: (name: string) => `Files of ${name}`,
   liveAgents: (n: number, max: number) => `${L.liveAgents}: ${n} of ${max}`,
+  // T17
+  areaMenu: (name: string) => `${L.area} ${name}`,
+  botOnThisArea: (bot: string) => `${bot} on this area`,
+  usesInEnabledAreas: (n: number) => `What it uses in the enabled areas · ${n}`,
+  tempData: (path: string) => `Cortex is using a temporary folder (${path}): areas, chats and state are lost when the Mac restarts.`,
+  areaSettings: (server: string) => `area settings (${server})`,
+  confirmAreaDefault: (rule: string) => `Adds ${rule} to the area defaults: it will apply to new chats, not to existing ones.`,
+  confirmAreaServers: (server: string) => `Loads the area settings in this chat: MCP servers (${server}), but also the area’s hooks and permissions (and its environment variables): hooks run commands at every prompt.`,
+  tryInAreaFolder: (cmd: string) => `Start “${cmd}” in the area folder to test it?`,
+  enablePluginLocal: (name: string) => `Enable “${name}” in the area (.claude/settings.json)?`,
+  enablePluginRemote: (name: string, source: string) => `Enable “${name}” in the area? Claude Code will download it from ${source} on its next start.`,
+  pluginsInstalledInArea: (n: number) => `${n} plugins installed in the area.`,
+  runCommandsQuestion: (commands: string[], edits: boolean, writers: boolean) =>
+    `Runs ${commands.length === 1 ? 'a command' : `${commands.length} commands`} in the ${edits ? 'worktree' : 'area'}: ${commands.join(' · ')}${writers ? ' (some steps can edit files: every command waits for your yes)' : ''}. Start?`,
   // T16a
   closeUnsaved: (name: string) => `“${name}” has changes that could not be saved.`,
   closeConflict: (name: string) => `“${name}” changed on disk while you were editing it. Save writes yours over it.`,

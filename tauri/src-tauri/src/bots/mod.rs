@@ -25,6 +25,9 @@ use store::BotStore;
 /// Chat reuse the same commands.
 pub const PLACE_PREFIX: &str = "bot:";
 
+/// The prompt of «Run now» when the user gives none.
+pub const DEFAULT_RUN_PROMPT: &str = "Do a run: look at the state of the enabled areas and tell me if there is anything that deserves my attention.";
+
 pub fn place_bot_id(place: &str) -> Option<String> {
     place
         .strip_prefix(PLACE_PREFIX)
@@ -367,7 +370,7 @@ impl BotsService {
         enabled: bool,
     ) -> CortexResult<BotView> {
         if !crate::chat::model::is_uuid(project_id) {
-            return Err(CortexError::InvalidData("Invalid project id.".into()));
+            return Err(CortexError::InvalidData("Invalid area id.".into()));
         }
         let pid = project_id.to_uppercase();
         self.store.modify(bot_id, |c| {
@@ -382,7 +385,7 @@ impl BotsService {
     pub fn run_now(&self, id: &str, prompt: Option<String>) -> CortexResult<RequestOutcome> {
         let prompt = prompt
             .filter(|p| !p.trim().is_empty())
-            .unwrap_or_else(|| "Do a run: look at the state of the enabled projects and tell me if there is anything that deserves my attention.".into());
+            .unwrap_or_else(|| DEFAULT_RUN_PROMPT.into());
         self.runner.request(RunRequest {
             bot_id: id.to_uppercase(),
             trigger: Trigger::Manual,

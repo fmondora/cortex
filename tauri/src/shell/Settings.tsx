@@ -11,7 +11,7 @@ import { webglBrokenReason } from '../terminal/renderer'
 import { readonlyMessage } from './ReadOnlyBanner'
 import { tempDataText } from './TempDataBanner'
 import { ThemePicker } from './ThemePicker'
-import { L } from '../ui/labels'
+import { L, P } from '../ui/labels'
 import { AGENT_IDLE_RANGE, DEFAULT_AGENT_IDLE_MINUTES, DEFAULT_MAX_LIVE_AGENTS, MAX_LIVE_AGENTS_RANGE } from '../ipc/types'
 import { ANSI_KEYS, terminalLook, type TerminalColors } from '../terminal/palette'
 import { useAppTheme, useCustomThemes } from '../themes/ThemeProvider'
@@ -218,7 +218,7 @@ export function AgentLimits() {
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
         <span>
           {L.reopenLiveTerminals}
-          <span className="block text-[11.5px] text-muted">When the project opens, up to the limit. Off: they stay “paused · restart”, with Reopen.</span>
+          <span className="block text-[11.5px] text-muted">{P.reopenWhenAreaOpens}</span>
         </span>
         <input type="checkbox" role="switch" aria-label={L.reopenLiveTerminals} checked={ts.reopenLiveTerminals ?? false} onChange={(e) => save({ reopenLiveTerminals: e.target.checked })} />
       </label>
@@ -545,7 +545,7 @@ function DataSection({ full }: { full: FullSettings | null }) {
       {d && !d.writable && d.readonlyReason && <Note>{readonlyMessage(d.readonlyReason)}</Note>}
       {d && !d.writable && sessionOnly && <Note>Changes last only for this launch.</Note>}
       <RealDataSwitch />
-      <Note>A project's theme is chosen from its bar. ⌘B opens and closes the sidebar.</Note>
+      <Note>{P.areaThemeNote}</Note>
     </section>
   )
 }

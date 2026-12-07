@@ -107,7 +107,7 @@ describe('T12 «Running» page', () => {
     const line = (r: HTMLElement, id: string) => within(r).getByTestId(id).textContent ?? ''
     expect(line(rows[0], 'running-title')).toBe('Claude Code')
     expect(line(rows[0], 'running-starter')).toBe('by you')
-    expect(line(rows[0], 'running-where')).toMatch(/^alfa · project folder · for .+/)
+    expect(line(rows[0], 'running-where')).toMatch(/^alfa · area folder · for .+/)
     expect(line(rows[1], 'running-starter')).toBe('by bot Reviewer')
     expect(line(rows[1], 'running-where')).toMatch(/^alfa · cortex\/fix-the-tests · for /)
     expect(line(rows[2], 'running-starter')).toBe('from chat "Spec T10"')

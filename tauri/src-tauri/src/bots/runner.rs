@@ -685,7 +685,7 @@ impl BotRunner {
         let instructions = clip(instructions);
         format!(
             "You are “{name}”, a Cortex bot. That is your name; answer in the language the user writes in.\n\
-             You work with the folder `{dir}` as your working folder. You can read the files of the enabled projects (Read, Glob, Grep) but not write them: to act you use only the `cortex_*` tools, which Cortex checks (project enabled? mode?). To edit files you start a Session (worktree), never the main folder. No sudo, no push, no secrets.\n\
+             You work with the folder `{dir}` as your working folder. You can read the files of the enabled areas (Read, Glob, Grep) but not write them: to act you use only the `cortex_*` tools, which Cortex checks (area enabled? mode?). To edit files you start a Session (worktree), never the main folder. No sudo, no push, no secrets.\n\
              Permission mode: {mode}.{mode_help}\n\
              To remember something use `cortex_remember`; to hand a task to another bot `cortex_handoff`; to close a task you received `cortex_task_reply`.\n\n\
              # SOUL.md\n\n{soul}\n\n# MEMORY.md\n\n{memory}\n{instr}\n# Cortex state (now)\n\n{state}",
@@ -694,7 +694,7 @@ impl BotRunner {
             mode = bot.permission_mode.label(),
             mode_help = match bot.permission_mode {
                 PermissionMode::Ask => " You do not start anything by yourself: you propose (`cortex_propose`) and wait for the yes.",
-                PermissionMode::AcceptEdits => " You start chats, terminals and Sessions by yourself in the enabled projects; file edits only in a Session's worktree; merging waits for the user.",
+                PermissionMode::AcceptEdits => " You start chats, terminals and Sessions by yourself in the enabled areas; file edits only in a Session's worktree; merging waits for the user.",
                 PermissionMode::ApproveForMe => " Like “Accept edits”, and you can merge the Sessions you started.",
                 PermissionMode::FullAccess => " You start things by yourself and can merge Sessions; also in the main folder.",
             },
@@ -710,7 +710,7 @@ impl BotRunner {
     pub fn state_summary(&self, bot: &BotConfig) -> String {
         let mut out = String::new();
         if let Ok(host) = self.host() {
-            out.push_str("Projects:\n");
+            out.push_str("Areas:\n");
             let projects = host.projects();
             if projects.is_empty() {
                 out.push_str("- none\n");

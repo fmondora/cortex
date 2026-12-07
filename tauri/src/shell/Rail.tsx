@@ -108,7 +108,7 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
   }, [onClose])
   const item = 'w-full rounded-lg px-2.5 py-1 text-left hover:bg-hover'
   return (
-    <div ref={box} role="menu" aria-label={`Project ${project.name}`} style={{ left: at.x, top: at.y }} className="fixed z-30 w-60 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
+    <div ref={box} role="menu" aria-label={T.areaMenu(project.name)} style={{ left: at.x, top: at.y }} className="fixed z-30 w-60 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
       {step === 'menu' && (
         <>
           <button type="button" role="menuitem" className={item} onClick={() => setStep('rename')}>
@@ -128,7 +128,7 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
             onClose()
           }}
         >
-          <input autoFocus aria-label="Project name" value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-2 py-1 outline-none" />
+          <input autoFocus aria-label={L.areaName} value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-line bg-bg px-2 py-1 outline-none" />
           <div className="mt-1.5 flex justify-end gap-2">
             <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={onClose}>
               {L.cancel}

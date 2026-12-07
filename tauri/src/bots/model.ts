@@ -2,6 +2,7 @@
 // folder, so Files and Chat are the same components as for projects.
 
 import type { BotActivity, BotView, Capability, PermissionMode, Project } from '../ipc/types'
+import { P } from '../ui/labels'
 
 export const BOT_PREFIX = 'bot:'
 export const placeId = (botId: string) => `${BOT_PREFIX}${botId}`
@@ -86,10 +87,10 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
 }
 
 export const MODE_HELP: Record<PermissionMode, string> = {
-  ask: 'Reads everything in the enabled projects; every action becomes a proposal to approve.',
+  ask: P.modeAskHelp,
   acceptEdits: 'Works in Session worktrees; proposes new Sessions, terminals and chats in the main folder, and merges.',
   approveForMe: 'Like “Accept edits”, and it also merges the Sessions it started itself.',
-  fullAccess: 'Does everything in the enabled projects, the main folder included. Never outside them.',
+  fullAccess: P.modeFullAccessHelp,
 }
 
 /** Bot colors (names, as in bot.json) → theme CSS variable or fixed color readable on light and dark. */

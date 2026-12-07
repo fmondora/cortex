@@ -11,7 +11,7 @@ import { useAgentic } from '../state/agentic'
 import { useBotList } from '../state/bots'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
-import { T } from '../ui/labels'
+import { P, T } from '../ui/labels'
 import { Board } from './PipelinePane'
 import { agentsIn, nodeName, orderOf, withoutNode, withStep } from './layout'
 import { marketOf, originTag } from '../agentic/origin'
@@ -303,7 +303,7 @@ export function ReadWithAI({ place }: { place: Project }) {
             )}
 
             <p className="mt-6 flex items-center gap-1.5 text-[12.5px] text-muted">
-              <ScrollText className="size-3.5" aria-hidden /> Read from {map ? 'the agentic system map' : 'the folder'} · a read-only Claude Code turn, in the project folder.
+              <ScrollText className="size-3.5" aria-hidden /> Read from {map ? 'the agentic system map' : 'the folder'} · {P.readOnlyTurnInArea}
             </p>
           </div>
         )}

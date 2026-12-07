@@ -312,7 +312,7 @@ describe('Terminal tab', () => {
     const be = fakeBackend(boot)
     act(() => useApp.getState().init(boot, be.api))
     render(<Shell />)
-    const tabs = screen.getByRole('tablist', { name: 'Project pane' })
+    const tabs = screen.getByRole('tablist', { name: 'Area pane' })
     expect(within(tabs).getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(within(tabs).getByRole('tab', { name: 'Terminal' }))
     expect(await screen.findByText('No terminals open')).toBeInTheDocument()

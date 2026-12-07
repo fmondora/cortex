@@ -20,7 +20,7 @@ use tauri::State;
 fn root(state: &AppState, project_id: &str) -> CortexResult<PathBuf> {
     if crate::bots::place_bot_id(project_id).is_some() {
         return Err(CortexError::NotAvailable(
-            "Pipelines live in projects, not in bot folders.".into(),
+            "Pipelines live in areas, not in bot folders.".into(),
         ));
     }
     let p = state.project(project_id)?;

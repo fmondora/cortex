@@ -115,7 +115,7 @@ export function AttentionsPage() {
                   onClick={() => setBy(v)}
                   className={`rounded-full px-3 py-0.5 text-[12px] ${by === v ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
                 >
-                  {v === 'project' ? 'By project' : 'By bot'}
+                  {v === 'project' ? L.byArea : 'By bot'}
                 </button>
               ))}
             </div>

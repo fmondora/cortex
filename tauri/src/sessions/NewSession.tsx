@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import type { AgentKind, Project } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
-import { L } from '../ui/labels'
+import { L, P } from '../ui/labels'
 
 export function NewSession({ project }: { project: Project }) {
   const pid = project.id
@@ -44,7 +44,7 @@ export function NewSession({ project }: { project: Project }) {
       >
         <h1 className="text-[22px] font-semibold tracking-tight">{L.newSession}</h1>
         <p className="mt-1 text-[13.5px] leading-6 text-muted">An agent works in a separate worktree, on the cortex/… branch: you review the diff and decide whether to merge it.</p>
-        {!repository && <p className="mt-3 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px]">The project is not a git repository: Sessions are not available.</p>}
+        {!repository && <p className="mt-3 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px]">{P.notGitRepoNoSessions}</p>}
         <label className="mt-5 block text-[13px] font-medium" htmlFor="session-prompt">
           The task
         </label>

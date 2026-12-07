@@ -5,7 +5,7 @@ import { memo, useEffect, useState } from 'react'
 import { AlertTriangle, ChevronRight, ShieldAlert, SquareTerminal, Wrench } from 'lucide-react'
 import type { FailureKind, Message, Suggestion, TerminalSpan } from '../ipc/types'
 import { FinishedText, StreamingText } from './Markdown'
-import { L } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
 
 export type Item =
   | { kind: 'msg'; message: Message }
@@ -18,7 +18,7 @@ const time = (iso: string) => Date.parse(iso)
 const SPAN_SLACK_MS = 1000
 
 /** Fixed grant labels are stored in Italian in the chat files (shared with Swift): English rendering. */
-const GRANT_LABEL: Record<string, string> = { 'Server MCP del progetto': 'Project MCP servers', Modifica: 'Edit' }
+const GRANT_LABEL: Record<string, string> = { 'Server MCP del progetto': L.areaMcpServers, Modifica: 'Edit' }
 const grantLabel = (item: string) => GRANT_LABEL[item] ?? item
 
 function inSpan(m: Message, s: TerminalSpan): boolean {
@@ -139,7 +139,7 @@ function suggestionText(s: Suggestion): string {
     case 'rule':
       return s.rule
     case 'enableProjectServers':
-      return `project settings (${s.server})`
+      return T.areaSettings(s.server)
     case 'switchToEdit':
       return 'Edit mode'
     case 'alreadyAllowed':
@@ -150,9 +150,9 @@ function suggestionText(s: Suggestion): string {
 
 /** The confirmation text, or `null` if the grant does not ask for one (like Swift). */
 export function confirmText(s: Suggestion, scope: 'chat' | 'project', mainFolder: boolean): string | null {
-  if (s.kind === 'rule' && scope === 'project') return `Adds ${s.rule} to the project defaults: it will apply to new chats, not to existing ones.`
-  if (s.kind === 'enableProjectServers') return `Loads the project settings in this chat: MCP servers (${s.server}), but also the project's hooks and permissions (and its environment variables): hooks run commands at every prompt.`
-  if (s.kind === 'switchToEdit' && mainFolder) return "Switch to Edit: Claude will be able to write in the project's main folder, not in a worktree."
+  if (s.kind === 'rule' && scope === 'project') return T.confirmAreaDefault(s.rule)
+  if (s.kind === 'enableProjectServers') return T.confirmAreaServers(s.server)
+  if (s.kind === 'switchToEdit' && mainFolder) return P.confirmEditMainFolder
   return null
 }
 
@@ -223,7 +223,7 @@ export function NoticeBox({ message, busy, actions }: { message: Message; busy: 
                     onClick={() => setConfirm({ scope: 'project', text: confirmText(grantable, 'project', actions.mainFolder)! })}
                     className="rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40"
                   >
-                    For the project
+                    {L.forTheArea}
                   </button>
                 )}
               </>

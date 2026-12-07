@@ -1458,7 +1458,7 @@ fn t14_forged_workspace_path_is_replaced_by_the_sessions_worktree() {
         &other,
     )
     .unwrap_err();
-    assert!(e.contains("another project"), "{e}");
+    assert!(e.contains("another area"), "{e}");
 }
 
 /// T14 (R-2): a chat file whose worktree path does not match its Session (edited by hand, a bug) is

@@ -389,7 +389,7 @@ pub fn checked_pipeline_dir(root: &Path, id: &str) -> CortexResult<PathBuf> {
     if let Some(p) = link_in(root, id) {
         let shown = p.strip_prefix(root).unwrap_or(&p).display().to_string();
         return Err(CortexError::Conflict(format!(
-            "{shown} is a symbolic link: for safety Cortex does not follow it (it could lead outside the project)."
+            "{shown} is a symbolic link: for safety Cortex does not follow it (it could lead outside the area)."
         )));
     }
     Ok(pipeline_dir(root, id))
@@ -1100,7 +1100,7 @@ impl Engine {
                             &if l.pipeline.needs_worktree() {
                                 format!("It is about to run “{cmd}” in the working folder, where agents or bots may have changed files. Look at the Session diff before approving.")
                             } else {
-                                format!("It is about to run “{cmd}” in the project, after steps given to bots that may have changed files. Look at the state of the repo before approving.")
+                                format!("It is about to run “{cmd}” in the area, after steps given to bots that may have changed files. Look at the state of the repo before approving.")
                             },
                         )
                         .project(&l.record.project_id)

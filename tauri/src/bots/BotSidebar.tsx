@@ -18,7 +18,7 @@ import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { botPlace, MODE_LABEL, stateLabel } from './model'
 import { BotGlyph } from './BotIcon'
 import { AgenticSide } from '../agentic/AgenticSide'
-import { L, SIDEBAR_TABS, T } from '../ui/labels'
+import { L, P, SIDEBAR_TABS, T } from '../ui/labels'
 
 type Tab = (typeof SIDEBAR_TABS)[number]['value']
 
@@ -145,7 +145,7 @@ function EnabledProjects({ v }: { v: BotView }) {
   return (
     <section className="px-3 pb-2">
       <h3 className={`${heading} px-2`}>{L.enabledProjects}</h3>
-      {projects.length === 0 && <p className="px-2 text-[12.5px] text-muted">No projects.</p>}
+      {projects.length === 0 && <p className="px-2 text-[12.5px] text-muted">{P.noAreas}</p>}
       {projects.map((p) => (
         <label key={p.id} className="flex items-center gap-2 rounded-lg px-2 py-0.5 text-[13px] hover:bg-hover">
           <input type="checkbox" aria-label={`Enable on ${p.name}`} disabled={!writable} checked={on(p.id)} onChange={(e) => void setEnabled(v.config.id, p.id, e.target.checked)} />
@@ -288,7 +288,7 @@ export function ProjectBots({ project }: { project: Project }) {
       {live.length === 0 && <p className="px-2 text-[12.5px] text-muted">No bots.</p>}
       {live.map((v) => (
         <div key={v.config.id} className="flex items-center gap-2 rounded-lg px-2 py-0.5 text-[13px] hover:bg-hover">
-          <input type="checkbox" aria-label={`${v.config.name} on this project`} disabled={!writable} checked={on(v)} onChange={(e) => void setEnabled(v.config.id, project.id, e.target.checked)} />
+          <input type="checkbox" aria-label={T.botOnThisArea(v.config.name)} disabled={!writable} checked={on(v)} onChange={(e) => void setEnabled(v.config.id, project.id, e.target.checked)} />
           <button type="button" onClick={() => select({ kind: 'bot', id: v.config.id })} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
             <BotGlyph symbol={v.config.symbol} color={v.config.color} size={16} />
             <span className="truncate">{v.config.name}</span>

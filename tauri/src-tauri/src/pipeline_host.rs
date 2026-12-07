@@ -32,7 +32,7 @@ impl RunHost for AppPipelineHost {
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(project_id))
             .map(|p| p.name)
-            .ok_or_else(|| CortexError::NotFound("Project not found.".into()))?;
+            .ok_or_else(|| CortexError::NotFound("Area not found.".into()))?;
         if !self.sessions.is_repository(&root.to_string_lossy()) {
             return Err(CortexError::Conflict(
                 "This pipeline has steps that edit files: a git repository is needed (the run works in a worktree).".into(),
@@ -123,7 +123,7 @@ impl BotSteps {
             Ok(b) if !b.archived && b.is_enabled_on(&job.project_id) => {}
             Ok(b) => {
                 return fail(format!(
-                    "“{}” is not enabled on this project (or is archived).",
+                    "“{}” is not enabled on this area (or is archived).",
                     b.name
                 ))
             }

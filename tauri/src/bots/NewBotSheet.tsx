@@ -12,7 +12,7 @@ import { BOT_COLORS, MODE_HELP, MODE_LABEL } from './model'
 import { BotGlyph, SYMBOLS } from './BotIcon'
 import { L, P } from '../ui/labels'
 
-const STEPS = ['Start', 'Name and look', 'Platform', 'Permissions and memory', 'Projects', 'Triggers', 'SOUL'] as const
+const STEPS = ['Start', 'Name and look', 'Platform', 'Permissions and memory', L.projects, 'Triggers', 'SOUL'] as const
 
 const CAP_ROWS: { key: keyof Capability; label: string }[] = [
   { key: 'headless', label: 'Turn without terminal' },
@@ -224,7 +224,7 @@ export function NewBotSheet() {
           {draft && step === 3 && (
             <div className="space-y-4">
               <fieldset className="space-y-1.5">
-                <legend className="mb-1 text-[13px] font-medium">What it can do in the enabled projects</legend>
+                <legend className="mb-1 text-[13px] font-medium">{P.botCanDoInAreas}</legend>
                 {PERMISSION_MODES.map((m: PermissionMode) => (
                   <label key={m} className="flex items-start gap-2 rounded-lg px-2 py-1 hover:bg-hover">
                     <input type="radio" name="mode" className="mt-1" checked={draft.permissionMode === m} onChange={() => patch({ permissionMode: m })} />
@@ -257,8 +257,8 @@ export function NewBotSheet() {
           )}
           {draft && step === 4 && (
             <div>
-              <p className="mb-2 text-[13px] text-muted">Outside the enabled projects the bot sees only titles and states. None is checked: you choose.</p>
-              {projects.length === 0 && <p className="text-[13px] text-muted">No projects.</p>}
+              <p className="mb-2 text-[13px] text-muted">{P.botOutsideAreas}</p>
+              {projects.length === 0 && <p className="text-[13px] text-muted">{P.noAreas}</p>}
               {projects.map((p) => (
                 <label key={p.id} className="flex items-center gap-2 rounded-lg px-2 py-1 text-[13.5px] hover:bg-hover">
                   <input

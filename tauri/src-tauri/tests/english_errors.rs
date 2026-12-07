@@ -506,7 +506,7 @@ fn the_detector_finds_italian() {
     assert!(italian("La cartella non esiste").is_some());
     assert!(italian("un'altra istanza").is_some());
     assert!(italian("è aperta").is_some());
-    assert!(italian("Project not found.").is_none());
+    assert!(italian("Area not found.").is_none());
     assert!(italian("The data folder does not exist.").is_none());
     assert!(italian("Read-only: another Cortex instance is using this folder.").is_none());
 }

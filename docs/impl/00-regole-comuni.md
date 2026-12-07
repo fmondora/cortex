@@ -9,6 +9,7 @@ docs, specs, prompts and commit messages. Every new or changed text is written i
 text is translated in round T13 (T13a: UI and strings; T13b: code comments and identifiers; T13c: docs and specs). Persisted formats
 are NOT renamed: on-disk keys, file names and JSON fields stay as they are, for compatibility with the
 real data and the Swift app. Script flags keep working (English aliases may be added, old flags stay).
+Since T17 the user-facing name of a project is **Area** (UI, bot prompts and tool descriptions); identifiers, commands, tool names and on-disk keys stay `project`.
 
 ## Roles
 

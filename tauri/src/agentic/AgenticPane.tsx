@@ -29,7 +29,7 @@ import type { AgentDef, AgentDetail, AgenticMap, McpServer, Platform, PluginInfo
 import { detailKey, useAgentic, type AgenticPage } from '../state/agentic'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
-import { L, T } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
 import { useChats } from '../state/chats'
 import { useBotList } from '../state/bots'
 import { ConfirmButton } from '../shell/ConfirmButton'
@@ -227,7 +227,7 @@ function McpRow({ place, m }: { place: string; m: McpServer }) {
                   <Plug className="size-3.5" aria-hidden /> Test the connection
                 </>
               }
-              question={`Start “${m.command.split(' ')[0]}” in the project folder to test it?`}
+              question={T.tryInAreaFolder(m.command.split(' ')[0])}
               confirmLabel="Start and test"
               disabled={probe === 'running' || !writable}
               onConfirm={() => void useAgentic.getState().probe(place, m.id)}
@@ -254,9 +254,9 @@ function EnabledProjects({ botId }: { botId: string }) {
   const enabled = projects.filter((p) => bot?.config.enabledProjects.some((e) => e.toUpperCase() === p.id.toUpperCase()))
   return (
     <section className="mt-8">
-      <h2 className="mb-2 text-[13px] font-semibold tracking-tight">What it uses in the enabled projects · {enabled.length}</h2>
+      <h2 className="mb-2 text-[13px] font-semibold tracking-tight">{T.usesInEnabledAreas(enabled.length)}</h2>
       {enabled.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">No enabled projects: it only looks.</p>
+        <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">{P.noEnabledAreas}</p>
       ) : (
         <ul className="space-y-1.5">
           {enabled.map((p) => (
@@ -421,7 +421,7 @@ function SystemMap({ place, name, map }: { place: string; name: string; map: Age
                     </button>
                   }
                 >
-                  {map.plugins.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">No plugins installed in the project.</li>}
+                  {map.plugins.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">{P.noPluginsInArea}</li>}
                   {map.plugins.map((p) => (
                     <Row
                       key={p.id}
@@ -553,7 +553,7 @@ function ConfigBlock({ place, d }: { place: string; d: AgentDetail }) {
         </div>
       )}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <dl className="rounded-2xl border border-line bg-panel px-4 py-2">
+        <dl data-verbatim className="rounded-2xl border border-line bg-panel px-4 py-2">
           {d.fields.length === 0 && <p className="py-2 text-[13px] text-muted">No frontmatter.</p>}
           {d.fields.map((f, i) => (
             <div key={f.key} className={`grid grid-cols-[110px_minmax(0,1fr)] gap-3 py-2 text-[13.5px] ${i < d.fields.length - 1 ? 'border-b border-line' : ''}`}>
@@ -583,6 +583,7 @@ function ConfigBlock({ place, d }: { place: string; d: AgentDetail }) {
             )}
           </div>
           <textarea
+            data-verbatim
             value={raw}
             readOnly={!d.editable}
             onChange={(e) => setDraft(place, d.agent.path, e.target.value)}
@@ -828,7 +829,7 @@ function PluginCard({ place, p, focused }: { place: string; p: PluginInfo; focus
                   <Download className="size-3.5" aria-hidden /> Install
                 </>
               }
-              question={p.location === 'local' ? `Enable “${p.name}” in the project (.claude/settings.json)?` : `Enable “${p.name}” in the project? Claude Code will download it from ${p.source} on its next start.`}
+              question={p.location === 'local' ? T.enablePluginLocal(p.name) : T.enablePluginRemote(p.name, p.source)}
               confirmLabel="Install"
               disabled={!writable}
               onConfirm={() => act('install')}
@@ -883,7 +884,7 @@ function MarketView({ place, name, page }: { place: string; name: string; page: 
       <Scroll>
         <h1 className="text-[26px] font-semibold tracking-tight">{L.marketplace}</h1>
         <p className="mt-1 text-[14px] text-muted">
-          {markets.length} {markets.length === 1 ? 'marketplace' : 'marketplaces'} for {name} · {all.filter((p) => p.installed).length} plugins installed in the project. Install and Remove only write the project's <span className="font-mono text-[12.5px]">.claude/settings.json</span>, after a confirmation.
+          {markets.length} {markets.length === 1 ? 'marketplace' : 'marketplaces'} for {name} · {T.pluginsInstalledInArea(all.filter((p) => p.installed).length)} {P.marketWritesOnly} <span className="font-mono text-[12.5px]">.claude/settings.json</span>, after a confirmation.
         </p>
         {(error || notice) && (
           <p role="status" className="mt-3 rounded-xl border border-line bg-bubble px-4 py-2.5 text-[13px]">

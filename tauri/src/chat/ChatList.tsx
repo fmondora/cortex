@@ -6,7 +6,7 @@ import type { ChatSummary } from '../ipc/types'
 import { useApp } from '../state/store'
 import { splitChats, useChats } from '../state/chats'
 import { useWork } from '../state/work'
-import { chatTitle, L, T } from '../ui/labels'
+import { chatTitle, L, P, T } from '../ui/labels'
 
 function Row({ projectId, chat, current, active, writable }: { projectId: string; chat: ChatSummary; current: boolean; active: boolean; writable: boolean }) {
   const [menu, setMenu] = useState(false)
@@ -157,7 +157,7 @@ export function ChatList({ projectId }: { projectId: string }) {
         <Plus className="size-3.5" aria-hidden />
         {L.newChat}
       </button>
-      {index?.loaded && recent.length === 0 && archived.length === 0 && <p className="px-2.5 text-[13px] leading-5 text-muted">No chats in this project.</p>}
+      {index?.loaded && recent.length === 0 && archived.length === 0 && <p className="px-2.5 text-[13px] leading-5 text-muted">{P.noChatsInArea}</p>}
       <ul aria-label={L.recentChats} className="space-y-0.5">
         {recent.map((c) => (
           <Row key={c.id} projectId={projectId} chat={c} current={c.id === current} active={!!turns[c.id]} writable={writable} />

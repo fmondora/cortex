@@ -76,7 +76,7 @@ pub fn memories(c: &Confined, a: &AgentDef) -> (Vec<AgentMemory>, Option<String>
             return (
                 out,
                 Some(format!(
-                    "User memory (~/.claude/agent-memory/{name}/): outside the project, not read."
+                    "User memory (~/.claude/agent-memory/{name}/): outside the area, not read."
                 )),
             )
         }
@@ -99,7 +99,7 @@ pub fn memories(c: &Confined, a: &AgentDef) -> (Vec<AgentMemory>, Option<String>
             } else {
                 return (
                     out,
-                    Some(format!("“{p}” is not in the project (or leads outside).")),
+                    Some(format!("“{p}” is not in the area (or leads outside).")),
                 );
             }
         }

@@ -201,7 +201,7 @@ fn find<'a>(file: &'a mut StoredFile, id: &str) -> CortexResult<&'a mut StoredPr
     file.projects
         .iter_mut()
         .find(|p| p.id.eq_ignore_ascii_case(id))
-        .ok_or_else(|| CortexError::NotFound("Project not found.".into()))
+        .ok_or_else(|| CortexError::NotFound("Area not found.".into()))
 }
 
 /// Adds the folder as a project (name = the folder's name). Already present = the existing one.
@@ -241,7 +241,7 @@ pub fn remove(dir: &Path, gate: &WriteGate, id: &str) -> CortexResult<()> {
         let before = file.projects.len();
         file.projects.retain(|p| !p.id.eq_ignore_ascii_case(id));
         if file.projects.len() == before {
-            return Err(CortexError::NotFound("Project not found.".into()));
+            return Err(CortexError::NotFound("Area not found.".into()));
         }
         Ok(((), true))
     })

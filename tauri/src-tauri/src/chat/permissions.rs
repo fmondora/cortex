@@ -181,7 +181,7 @@ impl ChatPermissions {
             McpAccess::Allowlist => parts.push(format!("MCP: rules ({})", self.mcp_rules.len())),
         }
         if self.project_servers {
-            parts.push("Project: settings loaded".into());
+            parts.push("Area: settings loaded".into());
         }
         parts.join(" · ")
     }
@@ -625,7 +625,7 @@ pub fn issue_bash(rule: &str) -> Option<String> {
         ));
     }
     if wildcard && listed(&name, BUILD_RUNNERS) {
-        return Some(format!("“{program}” runs the project's recipes whatever the argument: allow only the exact command, without “:*”."));
+        return Some(format!("“{program}” runs the area’s recipes whatever the argument: allow only the exact command, without “:*”."));
     }
     if wildcard && listed(&name, COMMAND_RUNNING_PROGRAMS) {
         return Some(format!("“{program}” can run other commands through its options: allow only the exact command, without “:*”."));
@@ -642,7 +642,7 @@ pub fn issue_bash(rule: &str) -> Option<String> {
         if PROJECT_CODE_SUBCOMMANDS.contains(&pair.as_str())
             || PROJECT_CODE_SUBCOMMANDS.contains(&exact_pair.as_str())
         {
-            return Some(format!("“{program} {}” runs project or package code, with options that can launch other commands: allow only the exact command, without “:*”.", words[1]));
+            return Some(format!("“{program} {}” runs the area’s or a package’s code, with options that can launch other commands: allow only the exact command, without “:*”.", words[1]));
         }
         let pair = if CODE_RUNNING_SUBCOMMANDS.contains(&exact_pair.as_str())
             || EXACT_SUBCOMMANDS.contains(&exact_pair.as_str())

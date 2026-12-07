@@ -27,8 +27,9 @@ pub fn resting() -> bool {
 /// (T10a), `terminal-theme` (T10b: palette and shell marks), `restore` (T11: two launches, the restore),
 /// `bot-session-proposal` (T12: a bot-started Session waits for Approve), `english` (T13a: no Italian
 /// on any screen), `review` (T14: forged workspaces and a held worktree through the real IPC), `tabs`
-/// (T16a: two launches, the Notes tabs and their restore).
-pub const MODES: [&str; 16] = [
+/// (T16a: two launches, the Notes tabs and their restore), `areas` (T17: the T13a walk, looking for
+/// the old name «Project») and `areas-plant` (T17: the same with one planted, to prove it bites).
+pub const MODES: [&str; 18] = [
     "chat",
     "terminal",
     "session",
@@ -45,6 +46,8 @@ pub const MODES: [&str; 16] = [
     "english",
     "review",
     "tabs",
+    "areas",
+    "areas-plant",
 ];
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.

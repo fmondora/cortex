@@ -32,7 +32,7 @@ describe('Attention model', () => {
 
   it('groups by project: urgent first, then most recent; groups with urgent items on top', () => {
     const g = groupAttentions(items, 'project', PROJECTS)
-    expect(g.map((x) => x.label)).toEqual(['cortex', 'No project', 'sito'])
+    expect(g.map((x) => x.label)).toEqual(['cortex', 'No area', 'sito'])
     expect(g[0].items.map((a) => a.id)).toEqual(['A1', 'A2', 'A3', 'A4'])
     expect(summaryLine(g[0])).toBe('cortex: 4, 1 urgent')
     expect(summaryLine(g[2])).toBe('sito: 1')

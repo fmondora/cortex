@@ -210,7 +210,7 @@ impl AppState {
             .projects
             .into_iter()
             .find(|p| p.id.eq_ignore_ascii_case(id))
-            .ok_or_else(|| CortexError::NotFound("Project not found.".into()))
+            .ok_or_else(|| CortexError::NotFound("Area not found.".into()))
     }
 
     /// A «place» with files and chats: a project, or a bot (`bot:<UUID>`, its folder).
@@ -2101,12 +2101,16 @@ const ENGLISH_SCREENS: u64 = 18;
 
 /// The WebView walked the screens looking for Italian: print
 /// `{"smoke":"ok","italianStrings":0,"screens":N}` (with what went wrong otherwise) and quit.
+/// T17: with `areas` / `areas-plant` it looked for «Project»: `{"smoke":"ok","projectStrings":0,…}`.
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn smoke_english_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
-    if state.smoke_mode.as_deref() != Some("english")
-        || state.smoke_done.swap(true, Ordering::SeqCst)
-    {
+    let key = match state.smoke_mode.as_deref() {
+        Some("english") => "italianStrings",
+        Some("areas" | "areas-plant") => "projectStrings",
+        _ => return,
+    };
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
         return;
     }
     let screens = report.get("screens").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -2125,7 +2129,7 @@ fn smoke_english_report(report: serde_json::Value, app: AppHandle, state: State<
         && missing.is_empty()
         && screens >= ENGLISH_SCREENS;
     let mut line = format!(
-        "{{\"smoke\":\"{}\",\"italianStrings\":{},\"screens\":{screens}",
+        "{{\"smoke\":\"{}\",\"{key}\":{},\"screens\":{screens}",
         if ok { "ok" } else { "error" },
         found.len()
     );

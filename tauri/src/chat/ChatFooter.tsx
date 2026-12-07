@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Lock, SquareTerminal } from 'lucide-react'
 import type { ChatMode, ChatWorkspace, Conversation, LockOwner } from '../ipc/types'
-import { L } from '../ui/labels'
+import { L, P } from '../ui/labels'
 
 export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'Plan', edit: 'Edit' }
 const MODE_HINT: Record<ChatMode, string> = {
@@ -142,7 +142,7 @@ export function ChatFooter({
           ))}
           {confirming && (
             <div className="m-1 rounded-lg border border-line bg-bubble px-2.5 py-2 text-[12.5px]">
-              Claude will be able to write in the project's main folder, not in a worktree.
+              {P.editMainFolderWarning}
               <div className="mt-1.5 flex gap-2">
                 <button
                   type="button"

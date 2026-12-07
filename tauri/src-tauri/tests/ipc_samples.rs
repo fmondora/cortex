@@ -397,3 +397,17 @@ fn t11_window_state() {
     assert!(b.temp_data_dir);
     assert_eq!(b.state.projects.len(), 1);
 }
+
+/* ---------- T18a: Knowledge ---------- */
+
+#[test]
+fn knowledge() {
+    use cortex_tauri_lib::knowledge::{ItemKind, KnowledgeDoc, KnowledgeSources};
+    let s: KnowledgeSources = round_trip("knowledge-sources.json");
+    assert_eq!(s.memories[0].items.len(), 2);
+    assert_eq!(s.history[1].kind, ItemKind::Session);
+    assert!(s.memories[0].items[1].date.is_none());
+    let d: Vec<KnowledgeDoc> = round_trip("knowledge-docs.json");
+    assert!(d.iter().all(|d| d.read_only));
+    assert!(d[1].link.is_none() && d[1].truncated);
+}

@@ -94,13 +94,13 @@ describe('glossario', () => {
     expect(GLOSSARY.has('All bots')).toBe(true)
   })
 
-  it('a single tab order: Chat · Terminal · Files · Agents', () => {
+  it('a single tab order: Chat · Terminal · Knowledge · Agents', () => {
     expect(TAB_ORDER).toEqual(['chat', 'terminal', 'files', 'agents'])
-    expect(PROJECT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Terminal', 'Files', 'Agents'])
+    expect(PROJECT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Terminal', 'Knowledge', 'Agents'])
     // The bot skips Terminal; in the pane it appends Settings at the end.
-    expect(BOT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Files', 'Agents', 'Settings'])
+    expect(BOT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Knowledge', 'Agents', 'Settings'])
     // Sidebar 2 (project and bot) skips Terminal, which is only in the pane.
-    expect(SIDEBAR_TABS.map((t) => t.label)).toEqual(['Chat', 'Files', 'Agents'])
+    expect(SIDEBAR_TABS.map((t) => t.label)).toEqual(['Chat', 'Knowledge', 'Agents'])
     const order = (xs: Pane[]) => xs.filter((x) => TAB_ORDER.includes(x)).map((x) => TAB_ORDER.indexOf(x))
     for (const tabs of [PROJECT_PANE_TABS, BOT_PANE_TABS, SIDEBAR_TABS]) {
       const idx = order(tabs.map((t) => t.value))
@@ -142,7 +142,7 @@ describe('glossario', () => {
 })
 
 describe('UI: no item outside the glossary, no level repeating its parent', () => {
-  it('project: sidebar 2 and pane, Chat · Files · Agents · Session', async () => {
+  it('project: sidebar 2 and pane, Chat · Knowledge · Agents · Session', async () => {
     const chats = [conversation('C1', P, [], { title: 'Nuova conversazione' }), conversation('C2', P, [msg('U', 'user', 'Come funziona il parser?')])]
     const sessions = [sessionView('S1', P, { title: 'Sessione S1' })]
     const be = fakeBackend(makeBoot(), chats, sessions, [], [], { 'note/a.md': '# A\n', 'README.md': 'x' })
@@ -160,10 +160,10 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
 
     // Sidebar 2: same order as the pane, without Terminal; it opens on Chat.
     const side = () => within(screen.getByTestId('sidebar2'))
-    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Files', 'Agents'])
+    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Knowledge', 'Agents'])
     expect(side().getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
     const pane = () => within(screen.getByRole('tablist', { name: 'Area pane' }))
-    expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Terminal', 'Files', 'Agents'])
+    expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Terminal', 'Knowledge', 'Agents'])
 
     // Chat with no chat open: the title is the empty state, not «Chat».
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('No chats yet')
@@ -183,11 +183,12 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
     await flush()
     expectUniform(data, 'chat con titolo')
 
-    // Files: no «Files» as title nor as crumb, the crumbs start from the folder.
-    fireEvent.click(side().getByRole('tab', { name: 'Files' }))
+    // Knowledge: no «Knowledge» as title nor as crumb, the crumbs start from the folder; «Files» is gone.
+    fireEvent.click(side().getByRole('tab', { name: 'Knowledge' }))
     act(() => useWork.getState().setPane(P, 'files'))
     await flush()
-    expect(within(screen.getByRole('main')).queryByRole('heading', { level: 1, name: 'Files' })).toBeNull()
+    expect(within(screen.getByRole('main')).queryByRole('heading', { level: 1, name: 'Knowledge' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Files' })).toBeNull()
     expect(navLevels(document).crumbs).toEqual(['alfa'])
     expectUniform(data, 'file')
     act(() => useFiles.getState().browse(P, 'note'))
@@ -239,12 +240,12 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
     await flush()
     const data = ['alfa', 'beta', 'gamma mancante', 'Formale']
     const side = () => within(screen.getByTestId('sidebar2'))
-    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Files', 'Agents'])
+    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Knowledge', 'Agents'])
     const pane = () => within(screen.getByRole('tablist', { name: 'Bot pane' }))
-    expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Files', 'Agents', 'Settings'])
+    expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Knowledge', 'Agents', 'Settings'])
     expect(screen.queryByText('Bot settings')).toBeNull()
     expectUniform(data, 'bot · chat')
-    for (const tab of ['Files', 'Agents'] as const) {
+    for (const tab of ['Knowledge', 'Agents'] as const) {
       fireEvent.click(side().getByRole('tab', { name: tab }))
       fireEvent.click(pane().getByRole('tab', { name: tab }))
       await flush()

@@ -1065,3 +1065,45 @@ fn switching_to_edit_from_a_denial_on_the_main_folder_asks_confirmation() {
     );
     assert_eq!(env.calls().len(), 1, "nessun turno rilanciato");
 }
+
+/// T18a: the Knowledge view reads a chat as it is: an interrupted turn on disk is not fixed (that is
+/// `open`'s job, when the chat itself is opened), nothing is written.
+#[test]
+fn read_only_for_knowledge_never_writes() {
+    let env = ChatEnv::new("ok");
+    let id = new_chat(&env);
+    send(&env, &id, "ciao").wait_finished(T);
+    let path = env.store.archive().chat_path(&env.project.id, &id);
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    v["conversation"]["turnActive"] = true.into();
+    std::fs::write(&path, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    let gate = std::sync::Arc::new(cortex_tauri_lib::gate::WriteGate::new(
+        cortex_tauri_lib::data_dir::DataDirInfo {
+            path: env.data.clone(),
+            isolated: true,
+            writable: true,
+            readonly_reason: None,
+        },
+        Box::new(common::FakeProbe::quiet()),
+    ));
+    let fresh = cortex_tauri_lib::chat::store::ChatStore::new(
+        gate,
+        cortex_tauri_lib::lock::EditLock::new(),
+        common::config("ok", &env.log),
+    );
+    let before = common::snapshot(&env.store.archive().project_dir(&env.project.id));
+    let c = fresh.read_only(&env.project.id, &id).unwrap();
+    assert!(c.turn_active, "read as it is");
+    assert_eq!(c.messages.len(), 2);
+    assert!(fresh
+        .read_only(&env.project.id, "C0000000-0000-4000-8000-0000000000FF")
+        .is_err());
+    assert!(fresh
+        .read_only("AAAAAAAA-0000-4000-8000-000000000009", &id)
+        .is_err());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(
+        common::snapshot(&env.store.archive().project_dir(&env.project.id)),
+        before
+    );
+}

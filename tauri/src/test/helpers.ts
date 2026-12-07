@@ -5,9 +5,10 @@ import type { BotConfig, BotDraft, BotView, Capability, ProjectQueue, RealDataSt
 import { useBots } from '../state/bots'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
-import type { FolderCheck } from '../ipc/types'
+import type { FolderCheck, KnowledgeDoc, KnowledgeEntry, KnowledgeSources } from '../ipc/types'
 import type { InferProgress, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineQuestion, PipelineView, RunView, SaveOutcome } from '../ipc/types'
 import { usePipelines } from '../state/pipelines'
+import { useKnowledge } from '../state/knowledge'
 import type { AppStateFile, AppStatePatch } from '../ipc/types'
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
@@ -54,6 +55,7 @@ export function resetStore() {
   useAgentic.setState({ ...initialAgentic, api: null, maps: {}, loading: {}, errors: {}, page: {}, details: {}, detailErrors: {}, drafts: {}, base: {}, conflicts: {}, saving: {}, notices: {}, markets: {}, marketErrors: {}, busyPlugin: {}, probes: {} })
   usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
   useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
+  useKnowledge.setState({ api: null, sources: {}, errors: {}, docs: {}, docErrors: {}, collapsed: {} })
   clearViews()
 }
 
@@ -401,6 +403,26 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   let n = 0
   /** T11: the state Rust would keep (the `updateState` patches applied). */
   const appState: AppStateFile = structuredClone(boot.state ?? emptyState())
+  /** T18a: bot memory files by `BOTID:file` (every bot has SOUL.md and MEMORY.md unless set here;
+   *  `null` hides a file). Reads are counted: nothing here can be written. */
+  const knowledge = { files: new Map<string, string | null>(), reads: [] as string[] }
+  const memoryFiles = (b: BotView): [string, string][] => {
+    const id = b.config.id.toUpperCase()
+    const out = new Map<string, string>([
+      ['SOUL.md', `# ${b.config.name}\n\nThe bot's soul.\n`],
+      ['MEMORY.md', `# Memory of ${b.config.name}\n\n- Nothing learned yet.\n`],
+    ])
+    for (const [k, v] of knowledge.files) {
+      const [bid, file] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]
+      if (bid !== id) continue
+      if (v === null) out.delete(file)
+      else out.set(file, v)
+    }
+    return [...out]
+  }
+  const placeBots = (place: string) =>
+    place.startsWith('bot:') ? bots.filter((b) => `bot:${b.config.id}`.toUpperCase() === place.toUpperCase()) : bots.filter((b) => !b.config.archived && b.config.enabledProjects.some((p) => p.toUpperCase() === place.toUpperCase()))
+  const notInPlace = () => ({ kind: 'notFound', message: 'This item is not part of this place’s knowledge.' })
   const api = {
     bootInfo: vi.fn(async () => boot),
     realDataStatus: vi.fn(async () => structuredClone(realData.status)),
@@ -557,6 +579,45 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     smokeAttentionFile: vi.fn(async () => null as Attention | null),
     smokeAttentionReport: vi.fn(async () => undefined),
+    knowledgeSources: vi.fn(async (projectId: string): Promise<KnowledgeSources> => {
+      const memories = placeBots(projectId).map((b) => ({
+        botId: b.config.id.toUpperCase(),
+        botName: b.config.name,
+        items: memoryFiles(b).map(([file]) => ({ ref: `memory:${b.config.id.toUpperCase()}:${file}`, kind: 'memory' as const, title: file.startsWith('istruzioni/') ? `Instructions · ${file.slice(11, -3)}` : file, detail: b.config.name })),
+      }))
+      const bot = projectId.startsWith('bot:')
+      const history: KnowledgeEntry[] = bot
+        ? []
+        : [
+            ...[...db.values()].filter((c) => c.projectID === projectId).map((c) => ({ ref: `chat:${c.id}`, kind: 'chat' as const, title: c.title, detail: 'Chat', date: c.updatedAt ?? c.createdAt })),
+            ...[...sessions.values()].filter((v) => v.session.projectID === projectId).map((v) => ({ ref: `session:${v.session.id}`, kind: 'session' as const, title: v.session.title, detail: `Session · ${v.session.status}`, date: v.session.createdAt })),
+          ].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+      return { placeId: projectId, memories, history }
+    }),
+    readKnowledge: vi.fn(async (projectId: string, itemRef: string): Promise<KnowledgeDoc> => {
+      knowledge.reads.push(itemRef)
+      const [kind, ...rest] = itemRef.split(':')
+      if (kind === 'memory') {
+        const [botId, file] = [rest[0], rest.slice(1).join(':')]
+        const b = placeBots(projectId).find((x) => x.config.id.toUpperCase() === botId)
+        const text = b && memoryFiles(b).find(([f]) => f === file)?.[1]
+        if (!b || text === undefined) throw notInPlace()
+        return { ref: itemRef, kind: 'memory', title: `${file} · ${b.config.name}`, text, readOnly: true, truncated: false, link: { kind: 'bot', id: b.config.id } }
+      }
+      if (kind === 'chat' && !projectId.startsWith('bot:')) {
+        const c = db.get(rest[0])
+        if (!c || c.projectID !== projectId) throw notInPlace()
+        const text = c.messages.map((m) => (m.role === 'user' ? `**You** · ${m.date}\n\n${m.text}` : `**Claude** · ${m.date}\n\n${m.text}`)).join('\n\n')
+        return { ref: itemRef, kind: 'chat', title: c.title, text, readOnly: true, truncated: false, link: { kind: 'chat', id: c.id } }
+      }
+      if (kind === 'session' && !projectId.startsWith('bot:')) {
+        const v = sessions.get(rest[0])
+        if (!v || v.session.projectID !== projectId) throw notInPlace()
+        return { ref: itemRef, kind: 'session', title: v.session.title, text: `**Status:** ${v.session.status}\n\n## Prompt\n\n${v.session.agent?.prompt ?? ''}`, readOnly: true, truncated: false, link: { kind: 'session', id: v.session.id } }
+      }
+      throw { kind: 'invalidData', message: 'Invalid knowledge reference.' }
+    }),
+    smokeKnowledgeReport: vi.fn(async () => undefined),
     scanFiles: vi.fn(async (projectId: string) => fakeTree(projectId, fs, folders)),
     readFile: vi.fn(async (_p: string, path: string) => {
       const t = fs.get(path)
@@ -825,7 +886,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

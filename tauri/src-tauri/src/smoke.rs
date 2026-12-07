@@ -28,8 +28,9 @@ pub fn resting() -> bool {
 /// `bot-session-proposal` (T12: a bot-started Session waits for Approve), `english` (T13a: no Italian
 /// on any screen), `review` (T14: forged workspaces and a held worktree through the real IPC), `tabs`
 /// (T16a: two launches, the Notes tabs and their restore), `areas` (T17: the T13a walk, looking for
-/// the old name «Project») and `areas-plant` (T17: the same with one planted, to prove it bites).
-pub const MODES: [&str; 18] = [
+/// the old name «Project»), `areas-plant` (T17: the same with one planted, to prove it bites) and
+/// `knowledge-sources` (T18a: the four source groups of the Knowledge pane, read-only tabs).
+pub const MODES: [&str; 19] = [
     "chat",
     "terminal",
     "session",
@@ -48,6 +49,7 @@ pub const MODES: [&str; 18] = [
     "tabs",
     "areas",
     "areas-plant",
+    "knowledge-sources",
 ];
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.

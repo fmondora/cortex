@@ -27,6 +27,8 @@ import {
   type BootInfo,
   type ChatEvent,
   type ChatIndex,
+  type KnowledgeDoc,
+  type KnowledgeSources,
   type ChatMode,
   type ChatSummary,
   type ChatWorkspace,
@@ -206,6 +208,11 @@ export type IpcClient = {
   smokeAttentionFile(id: string): Promise<Attention | null>
   smokeAttentionReport(attentionId: string | null, terminalId: string, persistedOpen: boolean): Promise<void>
 
+  /** T18a: the place's bot memories and its chat and Session history. */
+  knowledgeSources(projectId: string): Promise<KnowledgeSources>
+  /** T18a: one read-only item (there is no write counterpart). */
+  readKnowledge(projectId: string, itemRef: string): Promise<KnowledgeDoc>
+  smokeKnowledgeReport(report: Record<string, unknown>): Promise<void>
   scanFiles(projectId: string): Promise<FileTree>
   readFile(projectId: string, path: string): Promise<FileContent>
   fileStatus(projectId: string, path: string): Promise<FileStatus>
@@ -450,6 +457,9 @@ export const tauriClient: IpcClient = {
   smokeAttentionFile: (id) => call<Attention | null>('smoke_attention_file', { id }),
   smokeAttentionReport: (attentionId, terminalId, persistedOpen) => call<void>('smoke_attention_report', { attentionId, terminalId, persistedOpen }),
 
+  knowledgeSources: (projectId) => call<KnowledgeSources>('knowledge_sources', { projectId }),
+  readKnowledge: (projectId, itemRef) => call<KnowledgeDoc>('read_knowledge', { projectId, itemRef }),
+  smokeKnowledgeReport: (report) => call<void>('smoke_knowledge_report', { report }),
   scanFiles: (projectId) => call<FileTree>('scan_files', { projectId }),
   readFile: (projectId, path) => call<FileContent>('read_file', { projectId, path }),
   fileStatus: (projectId, path) => call<FileStatus>('file_status', { projectId, path }),

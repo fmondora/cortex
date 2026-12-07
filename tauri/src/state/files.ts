@@ -14,7 +14,7 @@ import type { CortexError, FileContent, FilesChanged, FileTree, TextFormat } fro
 import { baseName, dirName } from '../files/tree'
 import * as tabs from '../files/tabs'
 import { P as PHRASES } from '../ui/labels'
-import type { NoteTab, SavedTabs, TabStrip } from '../files/tabs'
+import type { NoteTab, SavedTabs, TabItem, TabStrip } from '../files/tabs'
 
 export type NoteMode = 'live' | 'source' | 'read'
 
@@ -122,6 +122,9 @@ type FilesState = {
   setExpanded(projectId: string, f: (cur: Set<string>) => Set<string>): void
   /** Opens a file in the pane (or next to the chat). In the pane it follows the tab rules. */
   openFile(projectId: string, path: string, beside?: boolean, opts?: { newTab?: boolean }): void
+  /** T18a: a read-only knowledge item (memory, chat, Session, MCP server) in the tab strip, by the same
+   *  rules as a note. It has no editor and no save path. */
+  openItem(projectId: string, item: TabItem, opts?: { newTab?: boolean }): void
   /** ⌘T: an empty tab. */
   newTab(projectId: string): void
   activateTab(projectId: string, index: number): void
@@ -379,6 +382,19 @@ export const useFiles = create<FilesState>()((set, get) => {
       if (!get().docs[k]) void get().loadDoc(projectId, path)
     },
 
+    openItem(projectId, item, opts = {}) {
+      const strip = stripOf(projectId)
+      const prev = tabs.activePath(strip)
+      const next = tabs.placeItem(strip, item, { newTab: opts.newTab, unsaved: (p) => holds(projectId, p), nextId: newId })
+      if (!next.items.some((t) => t.item?.ref === item.ref)) {
+        hint(projectId, PHRASES.tooManyTabs)
+        return
+      }
+      flushLeaving(projectId, prev)
+      commit(projectId, next)
+      for (const t of strip.items) if (t.path && !next.items.some((x) => x.path === t.path)) release(projectId, t.path)
+    },
+
     newTab(projectId) {
       const strip = stripOf(projectId)
       flushLeaving(projectId, tabs.activePath(strip))
@@ -511,7 +527,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       // A pinned tab never changes note; one with unsaved changes keeps them in view.
       if (cur.pinned || (cur.path && holds(projectId, cur.path))) commit(projectId, tabs.addEmpty(strip, newId()))
       else {
-        commit(projectId, { ...strip, items: strip.items.map((t, i) => (i === strip.active ? { ...t, path: null } : t)) })
+        commit(projectId, { ...strip, items: strip.items.map((t, i) => (i === strip.active ? { id: t.id, path: null, pinned: t.pinned } : t)) })
         release(projectId, cur.path)
       }
     },

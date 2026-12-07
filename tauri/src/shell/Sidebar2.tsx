@@ -1,13 +1,12 @@
-// Sidebar 2, contextual to the project: Chat · Files · Agents (the pane's order, without Terminal), the
-// Bots section and the Theme row.
+// Sidebar 2, contextual to the project: Chat · Knowledge · Agents (the pane's order, without Terminal),
+// the Bots section and the Theme row. T18a: the Knowledge tab shows the area's source groups (the
+// Knowledge pane then does not repeat them).
 // It takes the project's theme, like the pane. ⌘B closes and reopens it.
 
-import { useEffect } from 'react'
 import { Palette } from 'lucide-react'
 import { ChatList } from '../chat/ChatList'
 import { AgentsList } from '../sessions/AgentsList'
-import { FileTree } from '../files/FileTree'
-import { NewNoteMenu, openInPane, openQuickOpen, preloadEditor } from '../files/FilesPane'
+import { KnowledgeSources } from '../files/KnowledgeSources'
 import type { Project } from '../ipc/types'
 import { useApp, useSelectedProject } from '../state/store'
 import { ThemeMark } from '../themes/marks'
@@ -19,22 +18,6 @@ import { L, P, SIDEBAR_TABS } from '../ui/labels'
 import { useResume } from '../state/resume'
 
 type Tab = (typeof SIDEBAR_TABS)[number]['value']
-
-/** Files in the sidebar: compact tree, «Quick open» and «New note». A click opens in the pane. */
-function FilesSection({ project }: { project: Project }) {
-  useEffect(() => preloadEditor(), [])
-  return (
-    <div>
-      <div className="mb-2 flex items-center gap-1">
-        <button type="button" onClick={openQuickOpen} className="flex flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-fg">
-          <span data-nav>{L.quickOpen}</span> <kbd className="rounded bg-hover px-1 font-sans text-[11px]">⌘P</kbd>
-        </button>
-        <NewNoteMenu project={project} compact />
-      </div>
-      <FileTree projectId={project.id} projectName={project.name} compact onOpen={(p) => openInPane(project.id, p)} />
-    </div>
-  )
-}
 
 function ThemeRow({ project }: { project: Project }) {
   const themes = useApp((s) => s.boot?.themes ?? [])
@@ -129,7 +112,7 @@ export function Sidebar2() {
             ) : tab === 'agents' ? (
               <AgentsList project={project} />
             ) : (
-              <FilesSection key={project.id} project={project} />
+              <KnowledgeSources key={project.id} project={project} actions />
             )}
           </div>
           <div className="max-h-[30%] overflow-y-auto border-t border-line pt-2">

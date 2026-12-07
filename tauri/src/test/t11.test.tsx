@@ -158,7 +158,7 @@ describe('criterion 3: every project has its own place', () => {
     const state: AppStateFile = { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { sidebarTab: 'files' } } }
     const be = start({ state })
     expect(useResume.getState().sidebarTab[A]).toBe('files')
-    expect(screen.getByTestId('sidebar2').querySelector('[role="tab"][aria-selected="true"]')).toHaveTextContent('Files')
+    expect(screen.getByTestId('sidebar2').querySelector('[role="tab"][aria-selected="true"]')).toHaveTextContent('Knowledge')
     fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agents' }))
     await savedState(be, (s) => s.projects[A]?.sidebarTab === 'agents')
   })

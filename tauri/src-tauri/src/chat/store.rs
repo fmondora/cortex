@@ -1284,6 +1284,33 @@ impl ChatStore {
         s.map(|s| self.decorate(s))
     }
 
+    /// T18a: a chat as it is, for the read-only Knowledge view: the copy in memory if it is loaded,
+    /// otherwise its file read as it is (nothing fixed, nothing written, not kept in memory).
+    pub fn read_only(&self, project_id: &str, chat_id: &str) -> CortexResult<Conversation> {
+        let (pid, cid) = (up(project_id), up(chat_id));
+        self.ensure_loaded(&pid);
+        {
+            let inner = self.inner();
+            if let Some(c) = inner.loaded.get(&cid) {
+                return if c.project_id == pid {
+                    Ok(c.clone())
+                } else {
+                    Err(not_found("Chat"))
+                };
+            }
+            let listed = inner
+                .summaries
+                .get(&pid)
+                .is_some_and(|l| l.iter().any(|s| s.id == cid));
+            if !listed {
+                return Err(not_found("Chat"));
+            }
+        }
+        self.archive
+            .load_chat(&pid, &cid, false)
+            .map_err(|_| not_found("Chat"))
+    }
+
     fn summary_or_err(&self, chat_id: &str) -> CortexResult<ChatSummary> {
         self.summary(chat_id).ok_or_else(|| not_found("Chat"))
     }

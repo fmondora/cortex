@@ -1,0 +1,40 @@
+{
+  "placeId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+  "memories": [
+    {
+      "botId": "95231D7C-9E56-4F9C-A633-1C0848E9AB50",
+      "botName": "Reviewer",
+      "items": [
+        {
+          "ref": "memory:95231D7C-9E56-4F9C-A633-1C0848E9AB50:SOUL.md",
+          "kind": "memory",
+          "title": "SOUL.md",
+          "detail": "Reviewer",
+          "date": "2026-12-07T09:15:00Z"
+        },
+        {
+          "ref": "memory:95231D7C-9E56-4F9C-A633-1C0848E9AB50:istruzioni/checklist.md",
+          "kind": "memory",
+          "title": "Instructions · checklist",
+          "detail": "Reviewer"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "ref": "chat:8C1CC2B5-7E06-45C9-877D-451B2FB589EC",
+      "kind": "chat",
+      "title": "Nuova conversazione",
+      "detail": "Chat · archived",
+      "date": "2026-12-05T15:08:05Z"
+    },
+    {
+      "ref": "session:20000000-0000-0000-0000-000000000003",
+      "kind": "session",
+      "title": "Failed",
+      "detail": "Session · Error",
+      "date": "2026-12-02T10:00:00Z"
+    }
+  ]
+}

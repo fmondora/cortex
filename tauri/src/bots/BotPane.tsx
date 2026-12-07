@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { BotConfig, BotView, CortexError, Disturb, MemoryMode, MemoryView, PermissionMode, SoulProposal, SoulVersion } from '../ipc/types'
 import { PERMISSION_MODES } from '../ipc/types'
 import { ChatPane } from '../chat/ChatPane'
-import { FilesPane, FileView } from '../files/FilesPane'
+import { KnowledgePane, FileView } from '../files/FilesPane'
 import { SideSplit } from '../files/SideSplit'
 import { useApp } from '../state/store'
 import { useBots } from '../state/bots'
@@ -508,7 +508,7 @@ export function BotPane({ v }: { v: BotView }) {
         {pane === 'settings' ? (
           <BotSettings v={v} />
         ) : pane === 'files' ? (
-          <FilesPane project={place} />
+          <KnowledgePane project={place} bot />
         ) : pane === 'agents' ? (
           <AgenticPane project={place} />
         ) : (

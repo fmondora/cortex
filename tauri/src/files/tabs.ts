@@ -6,13 +6,34 @@
 // - otherwise the note goes into the active tab if it is not pinned and has no unsaved changes,
 //   else into a new tab right after the active one;
 // - pinned tabs sit first, keep their order among themselves and are never replaced;
-// - a tab without a path is a «New tab» (the note list and the quick open prompt).
+// - a tab without a path is a «New tab» (the note list and the quick open prompt), unless it holds a
+//   read-only knowledge item (T18a: a bot memory, a chat, a Session, an MCP server), which has no path.
+//   Item tabs follow the same rules (one tab per item, replaced like a clean note); they are not saved
+//   in `tauri-state.json`, so they are dropped on restore (notes come back as before).
 
 import { baseName } from './tree'
 
 export const MAX_TABS = 30
 
-export type NoteTab = { id: number; path: string | null; pinned: boolean }
+/** T18a: what a tab holds. `note` and `file` have a path; the others are read-only knowledge items.
+ *  (T19a builds typed tabs and split on this.) */
+export type TabKind = 'note' | 'file' | 'memory' | 'chat' | 'session' | 'mcp'
+export type ItemKind = Exclude<TabKind, 'note' | 'file'>
+/** A read-only item in a tab: `ref` is its stable reference (Rust's for memories, chats and Sessions;
+ *  `mcp:<server id>` for an MCP server). */
+export type TabItem = { kind: ItemKind; ref: string; title: string }
+export type NoteTab = { id: number; path: string | null; pinned: boolean; item?: TabItem | null }
+
+const NOTE_RE = /\.(md|markdown)$/i
+/** The tab's kind (an empty tab has none). */
+export function tabKind(t: Pick<NoteTab, 'path' | 'item'> | null | undefined): TabKind | null {
+  if (!t) return null
+  if (t.item) return t.item.kind
+  if (t.path === null) return null
+  return NOTE_RE.test(t.path) ? 'note' : 'file'
+}
+/** A «New tab»: no note, no item. */
+export const isEmptyTab = (t: NoteTab) => t.path === null && !t.item
 export type TabStrip = { items: NoteTab[]; active: number }
 /** What `tauri-state.json` keeps (`tabs` per project): no empty tabs, no ids. */
 export type SavedTabs = { items: { path: string; pinned: boolean }[]; active: number }
@@ -21,6 +42,7 @@ export const EMPTY_STRIP: TabStrip = { items: [], active: 0 }
 
 export const activeTab = (s: TabStrip | undefined): NoteTab | null => s?.items[s.active] ?? null
 export const activePath = (s: TabStrip | undefined): string | null => activeTab(s)?.path ?? null
+export const activeItem = (s: TabStrip | undefined): TabItem | null => activeTab(s)?.item ?? null
 
 /** Pinned first (stable), and the active tab stays the same tab. */
 export function normalized(s: TabStrip): TabStrip {
@@ -40,11 +62,25 @@ export type PlaceOptions = {
 
 /** Where `path` goes: its tab, the active tab, or a new one after the active. */
 export function placePath(s: TabStrip, path: string, o: PlaceOptions): TabStrip {
-  const at = s.items.findIndex((t) => t.path === path)
+  return place(s, (t) => !t.item && t.path === path, { path }, o)
+}
+
+/** T18a: where a read-only item goes, by the same rules (one tab per item). */
+export function placeItem(s: TabStrip, item: TabItem, o: PlaceOptions): TabStrip {
+  return place(s, (t) => t.item?.ref === item.ref, { path: null, item }, o)
+}
+
+/** The tab with `content` instead of what it held (a note tab carries no `item` key). */
+function filled(t: Pick<NoteTab, 'id' | 'pinned'>, content: Pick<NoteTab, 'path' | 'item'>): NoteTab {
+  return content.item ? { id: t.id, path: null, pinned: t.pinned, item: content.item } : { id: t.id, path: content.path, pinned: t.pinned }
+}
+
+function place(s: TabStrip, mine: (t: NoteTab) => boolean, content: Pick<NoteTab, 'path' | 'item'>, o: PlaceOptions): TabStrip {
+  const at = s.items.findIndex(mine)
   if (at >= 0) return { ...s, active: at }
   const cur = s.items[s.active]
   if (!o.newTab && cur && !cur.pinned && (cur.path === null || !o.unsaved(cur.path))) {
-    const items = s.items.map((t, i) => (i === s.active ? { ...t, path } : t))
+    const items = s.items.map((t, i) => (i === s.active ? filled(t, content) : t))
     return { items, active: s.active }
   }
   let items = [...s.items]
@@ -59,14 +95,14 @@ export function placePath(s: TabStrip, path: string, o: PlaceOptions): TabStrip 
   }
   const firstUnpinned = items.findIndex((t) => !t.pinned)
   after = Math.max(after, firstUnpinned < 0 ? items.length : firstUnpinned)
-  items.splice(after, 0, { id: o.nextId(), path, pinned: false })
+  items.splice(after, 0, filled({ id: o.nextId(), pinned: false }, content))
   return { items, active: after }
 }
 
 /** ⌘T: an empty tab after the active one (after the pinned ones). */
 export function addEmpty(s: TabStrip, id: number): TabStrip {
   if (s.items.length >= MAX_TABS) {
-    const empty = s.items.findIndex((t) => t.path === null)
+    const empty = s.items.findIndex(isEmptyTab)
     return empty >= 0 ? { ...s, active: empty } : s
   }
   const firstUnpinned = s.items.findIndex((t) => !t.pinned)
@@ -137,7 +173,8 @@ export function renamed(s: TabStrip, from: string, to: string): TabStrip {
   return normalized({ items, active: Math.max(0, items.findIndex((t) => t.id === want)) })
 }
 
-/** For `tauri-state.json`: the tabs with a note, the active one by position among them. */
+/** For `tauri-state.json`: the tabs with a note, the active one by position among them (T18a: item
+ *  tabs, without a path, are not saved). */
 export function toSaved(s: TabStrip | undefined): SavedTabs | null {
   if (!s) return null
   const items: SavedTabs['items'] = []
@@ -182,6 +219,8 @@ export function merged(restored: TabStrip, mine: TabStrip): TabStrip {
 
 /** T16a: the file name without extension (T16b shows the note title). */
 export const tabTitle = (path: string | null, newTab: string) => (path === null ? newTab : baseName(path).replace(/\.(md|markdown)$/i, '') || baseName(path))
+/** T18a: a tab's title, items included. */
+export const tabLabel = (t: Pick<NoteTab, 'path' | 'item'>, newTab: string) => t.item?.title ?? tabTitle(t.path, newTab)
 
 /* ---------- Shortcuts (active only while the Notes pane is visible) ---------- */
 

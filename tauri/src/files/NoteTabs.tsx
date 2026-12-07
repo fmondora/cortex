@@ -10,7 +10,7 @@ import type { IpcClient } from '../ipc/client'
 import { docKey, useFiles } from '../state/files'
 import { useApp } from '../state/store'
 import { L, P, T } from '../ui/labels'
-import { tabShortcut, tabTitle, type NoteTab } from './tabs'
+import { isEmptyTab, tabKind, tabLabel, tabShortcut, tabTitle, type NoteTab } from './tabs'
 
 /* ---------- Who gets ⌘W (the app menu asks) ---------- */
 
@@ -57,8 +57,9 @@ function useUnsaved(projectId: string, path: string | null) {
 function TabItem({ projectId, tab, index, active, dragged, onMenu, onDragStart }: { projectId: string; tab: NoteTab; index: number; active: boolean; dragged: boolean; onMenu(i: number, x: number, y: number): void; onDragStart(e: React.PointerEvent, i: number): void }) {
   const files = useFiles.getState()
   const unsaved = useUnsaved(projectId, tab.path)
-  const title = tabTitle(tab.path, L.newTab)
-  const tip = `${tab.path ?? L.newTab}${tab.pinned ? ` · ${L.unpin} to close` : ''}\n${P.tabShortcuts}`
+  const title = tabLabel(tab, L.newTab)
+  const kind = tabKind(tab)
+  const tip = `${tab.path ?? (tab.item ? `${tab.item.title} · ${L.readOnly}` : L.newTab)}${tab.pinned ? ` · ${L.unpin} to close` : ''}\n${P.tabShortcuts}`
   return (
     <div
       role="tab"
@@ -67,6 +68,8 @@ function TabItem({ projectId, tab, index, active, dragged, onMenu, onDragStart }
       title={tip}
       data-tab-index={index}
       data-path={tab.path ?? ''}
+      data-kind={kind ?? ''}
+      data-ref={tab.item?.ref}
       data-pinned={tab.pinned}
       onPointerDown={(e) => e.button === 0 && onDragStart(e, index)}
       onClick={() => {
@@ -143,12 +146,12 @@ function TabMenu({ projectId, tabId, x, y, onClose }: { projectId: string; tabId
   const files = useFiles.getState()
   const item = 'flex w-full rounded-lg px-3 py-1.5 text-left text-[13px] hover:bg-hover disabled:opacity-40'
   return (
-    <div ref={ref} role="menu" aria-label={tabTitle(tab.path, L.newTab)} style={{ left: x, top: y }} className="palette-enter fixed z-40 w-44 rounded-xl border border-line bg-panel p-1 shadow-lg">
+    <div ref={ref} role="menu" aria-label={tabLabel(tab, L.newTab)} style={{ left: x, top: y }} className="palette-enter fixed z-40 w-44 rounded-xl border border-line bg-panel p-1 shadow-lg">
       <button
         type="button"
         role="menuitem"
         className={item}
-        disabled={tab.path === null}
+        disabled={isEmptyTab(tab)}
         onClick={() => {
           files.setPinned(projectId, index, !tab.pinned)
           onClose()

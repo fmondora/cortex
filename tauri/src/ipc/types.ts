@@ -1804,3 +1804,37 @@ export const isPausedNotice = (v: unknown): v is PausedNotice =>
   isStr(v.title) &&
   isStopReason(v.reason) &&
   isNum(v.idleMinutes)
+
+/* ---------- T18a: Knowledge, the read-only sources ---------- */
+
+/** The kind of a read-only item Rust reads (`knowledge.rs`). */
+export type KnowledgeItemKind = 'memory' | 'chat' | 'session'
+/** A row of a source group. `ref` is stable: `memory:<BOT>:SOUL.md`, `chat:<ID>`, `session:<ID>`. */
+export type KnowledgeEntry = { ref: string; kind: KnowledgeItemKind; title: string; detail: string; date?: string }
+export type BotMemories = { botId: string; botName: string; items: KnowledgeEntry[] }
+export type KnowledgeSources = { placeId: string; memories: BotMemories[]; history: KnowledgeEntry[] }
+export type KnowledgeLink = { kind: 'chat' | 'session' | 'bot'; id: string }
+/** An item opened in a tab: Markdown, always read-only. */
+export type KnowledgeDoc = { ref: string; kind: KnowledgeItemKind; title: string; text: string; readOnly: true; truncated: boolean; link?: KnowledgeLink }
+
+const isItemKind = oneOf<KnowledgeItemKind>('memory', 'chat', 'session')
+export const isKnowledgeEntry = (v: unknown): v is KnowledgeEntry =>
+  isObj(v) && only(v, ['ref', 'kind', 'title', 'detail'], ['date']) && isStr(v.ref) && isItemKind(v.kind) && isStr(v.title) && isStr(v.detail) && (v.date === undefined || isStr(v.date))
+export const isKnowledgeSources = (v: unknown): v is KnowledgeSources =>
+  isObj(v) &&
+  keys(v, ['placeId', 'memories', 'history']) &&
+  isStr(v.placeId) &&
+  Array.isArray(v.memories) &&
+  v.memories.every((m) => isObj(m) && keys(m, ['botId', 'botName', 'items']) && isStr(m.botId) && isStr(m.botName) && Array.isArray(m.items) && m.items.every(isKnowledgeEntry)) &&
+  Array.isArray(v.history) &&
+  v.history.every(isKnowledgeEntry)
+export const isKnowledgeDoc = (v: unknown): v is KnowledgeDoc =>
+  isObj(v) &&
+  only(v, ['ref', 'kind', 'title', 'text', 'readOnly', 'truncated'], ['link']) &&
+  isStr(v.ref) &&
+  isItemKind(v.kind) &&
+  isStr(v.title) &&
+  isStr(v.text) &&
+  v.readOnly === true &&
+  isBool(v.truncated) &&
+  (v.link === undefined || (isObj(v.link) && keys(v.link, ['kind', 'id']) && oneOf('chat', 'session', 'bot')(v.link.kind) && isStr(v.link.id)))

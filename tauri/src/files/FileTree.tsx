@@ -291,7 +291,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
           compact ? (
             big && <span className="shrink-0 text-[11px] text-muted tabular-nums">{fmtBytes(n.size ?? 0)}</span>
           ) : big ? (
-            <span className="shrink-0 rounded-full bg-hover px-2 py-px text-[11.5px] text-muted tabular-nums">grande · {fmtBytes(n.size ?? 0)}</span>
+            <span className="shrink-0 rounded-full bg-hover px-2 py-px text-[11.5px] text-muted tabular-nums">large · {fmtBytes(n.size ?? 0)}</span>
           ) : (
             <span className="shrink-0 text-[12px] text-muted/80 tabular-nums">{fmtBytes(n.size ?? 0)}</span>
           )
@@ -379,7 +379,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
       {recents.length > 0 && !q && !compact && (
         <div className="mt-4 flex flex-wrap items-center gap-1.5" data-testid="recents">
           <span className="mr-1 flex items-center gap-1 text-[12.5px] text-muted">
-            <Clock className="size-3.5" aria-hidden /> Recenti
+            <Clock className="size-3.5" aria-hidden /> Recent
           </span>
           {recents.map((n) => (
             <button
@@ -409,7 +409,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
           </p>
         ) : !tree ? (
           <p className="px-3 py-6 text-[13.5px] text-muted" aria-busy="true">
-            Leggo i file…
+            Reading the files…
           </p>
         ) : nodes.length === 0 ? (
           <p className="fade-in px-3 py-8 text-center text-[14px] text-muted">No files in {projectName} yet.</p>

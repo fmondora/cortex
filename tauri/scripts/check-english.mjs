@@ -83,12 +83,18 @@ const ALLOW_PHRASES = [
   '- risposta il:', // questions.md keys (file format, written in Italian)
   '- risposta:',
   '- blocca:',
-  'Areas iniziamo con areas', // Francesco's go-ahead quoted untranslated in docs/impl/T17-areas.md (PM spec, read-only here)
 ]
 
-function looksItalian(text) {
+/** T18a: phrases allowed in one file only. The T17 go-ahead («Areas …») is translated in its spec and
+ *  no longer allowed anywhere else; the T18 spec (PM, read-only here) still quotes it as the name of
+ *  the entry to remove. */
+const ALLOW_IN = {
+  'docs/impl/T18-knowledge.md': ['Areas iniziamo con areas'],
+}
+
+function looksItalian(text, extra = []) {
   let t = text.replace(/`[^`]*`/g, ' ').replace(/(^|[\s(\[])--[\w-]+/g, '$1 ') // code spans and --flags are names
-  for (const p of ALLOW_PHRASES) t = t.split(p).join(' ')
+  for (const p of [...ALLOW_PHRASES, ...extra]) t = t.split(p).join(' ')
   const accent = ACCENTS.exec(t)
   if (accent) return `accent «${accent[0]}»`
   const lower = t.toLocaleLowerCase('en')
@@ -439,8 +445,9 @@ for (const f of files) {
 }
 for (const f of DOCS) {
   const src = readFileSync(f, 'utf8')
+  const extra = ALLOW_IN[relative(REPO, f)] ?? []
   for (const it of mdItems(src)) {
-    const why = looksItalian(it.text)
+    const why = looksItalian(it.text, extra)
     if (why) findings.push(`${relative(ROOT, f)}:${it.line}: ${why}: ${it.text.trim().slice(0, 110)}`)
   }
   for (const l of linkFindings(f, REPO)) findings.push(`${relative(ROOT, f)}:${l}`)

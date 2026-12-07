@@ -1,6 +1,8 @@
-// The pane's Files tab: the tree (with breadcrumbs, ⌘P and «New note») or the open file. A file
-// also opens beside the chat (`FileView embedded`). The editor (CodeMirror) is a separate chunk,
-// preloaded as soon as a tree is visible: opening a note does not wait for the bundle.
+// The pane's Knowledge tab (T18a; the pane id stays `files`): the source groups in a left column, the
+// tab strip, and below it the open note, a read-only item (`ItemView`), or the tree (with breadcrumbs,
+// ⌘P and «New note») for a new tab. A file also opens beside the chat (`FileView embedded`). The editor
+// (CodeMirror) is a separate chunk, preloaded as soon as a tree is visible: opening a note does not
+// wait for the bundle.
 
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Columns2, FilePlus2, Maximize2, Pencil, X } from 'lucide-react'
@@ -12,6 +14,10 @@ import { templatesFor, todayLabel, type NoteTemplate } from '../themes/templates
 import { useThemeFor } from '../themes/ThemeProvider'
 import { Breadcrumb, FileTree } from './FileTree'
 import { NoteTabs } from './NoteTabs'
+import { ItemView } from './ItemView'
+import { KnowledgeSources } from './KnowledgeSources'
+import { activeItem, type TabItem } from './tabs'
+import { useResume } from '../state/resume'
 import { baseName, dirName, fmtBytes, langOf } from './tree'
 import { L, P } from '../ui/labels'
 
@@ -55,6 +61,12 @@ export const openQuickOpen = () => window.dispatchEvent(new Event(QUICK_OPEN_EVE
 /** Opens a file in the project's Files pane (T16a: in the active tab, or a new one; `newTab`: always a new one). */
 export function openInPane(projectId: string, path: string, newTab = false) {
   useFiles.getState().openFile(projectId, path, false, { newTab })
+  useWork.getState().setPane(projectId, 'files')
+}
+
+/** T18a: opens a read-only knowledge item in the Knowledge pane's tab strip. */
+export function openItemInPane(projectId: string, item: TabItem, newTab = false) {
+  useFiles.getState().openItem(projectId, item, { newTab })
   useWork.getState().setPane(projectId, 'files')
 }
 
@@ -348,23 +360,61 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
   )
 }
 
-/* ---------- The Files tab ---------- */
+/* ---------- The Knowledge tab ---------- */
+
+/**
+ * The source groups on the left, the tabs on the right. When sidebar 2 already shows the groups (its
+ * Knowledge tab, open, on this area) the pane does not repeat them.
+ */
+export function KnowledgePane({ project, bot = false }: { project: Project; bot?: boolean }) {
+  const sidebarHasThem = useSidebarSources(project.id)
+  return (
+    <div className="flex h-full min-h-0" data-testid="knowledge-pane">
+      {!sidebarHasThem && (
+        <aside aria-label={L.knowledgeSources} className="w-[260px] shrink-0 overflow-y-auto border-r border-line px-3 pt-3 pb-6">
+          <KnowledgeSources project={project} bot={bot} />
+        </aside>
+      )}
+      <div className="min-w-0 flex-1">
+        <FilesPane project={project} />
+      </div>
+    </div>
+  )
+}
+
+/** Sidebar 2 is open on this place (area or bot) with its Knowledge tab. */
+function useSidebarSources(projectId: string) {
+  const collapsed = useApp((s) => s.settings.sidebar2Collapsed)
+  const selected = useApp((s) => (s.selection.kind === 'project' && s.selection.id === projectId) || (s.selection.kind === 'bot' && `bot:${s.selection.id}`.toUpperCase() === projectId.toUpperCase()))
+  const tab = useResume((s) => s.sidebarTab[projectId])
+  return !collapsed && selected && tab === 'files'
+}
 
 export function FilesPane({ project }: { project: Project }) {
   const pid = project.id
   const open = useFiles((s) => s.open[pid] ?? null)
+  const item = useFiles((s) => activeItem(s.tabs[pid]))
   const browseDir = useFiles((s) => s.browseDir[pid] ?? null)
   const tree = useFiles((s) => s.trees[pid])
-  const emptyTab = useFiles((s) => (s.tabs[pid]?.items.length ?? 0) > 0 && !open)
+  const emptyTab = useFiles((s) => (s.tabs[pid]?.items.length ?? 0) > 0 && !open) && !item
 
   useEffect(() => preloadEditor(), [])
 
   // T16a: the tab strip on top; below it the active note, or the tree for a «New tab» (and when no
   // tab is open). Only the active tab's editor is mounted: the others keep their state in the store.
+  // T18a: an item tab shows the item, read-only.
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="notes-pane">
       <NoteTabs projectId={pid} />
-      <div className="min-h-0 flex-1">{open ? <FileView key={open} project={project} path={open} /> : <FilesBrowser project={project} browseDir={browseDir} tree={tree} emptyTab={emptyTab} />}</div>
+      <div className="min-h-0 flex-1">
+        {item ? (
+          <ItemView key={item.ref} project={project} item={item} />
+        ) : open ? (
+          <FileView key={open} project={project} path={open} />
+        ) : (
+          <FilesBrowser project={project} browseDir={browseDir} tree={tree} emptyTab={emptyTab} />
+        )}
+      </div>
     </div>
   )
 }
@@ -384,7 +434,7 @@ function FilesBrowser({ project, browseDir, tree, emptyTab }: { project: Project
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[760px] px-8 pt-8 pb-24">
-          {/* The tab is already «Files»: no title repeating it, the folder is in the breadcrumbs. */}
+          {/* The tab is already «Knowledge»: no title repeating it, the folder is in the breadcrumbs. */}
           {emptyTab && (
             <p className="mb-4 text-[13.5px] text-muted" data-testid="new-tab-prompt">
               {P.newTabPrompt}

@@ -23,6 +23,7 @@ pub mod gate;
 pub mod hub;
 pub mod instance;
 pub mod json_io;
+pub mod knowledge;
 pub mod lock;
 pub mod menu;
 pub mod passaggio;
@@ -1585,6 +1586,42 @@ fn flush_before(handle: &AppHandle, then: impl FnOnce(&AppHandle) + Send + 'stat
     true
 }
 
+/* ---------- T18a: Knowledge, the read-only sources ---------- */
+
+impl AppState {
+    fn knowledge(&self) -> knowledge::AppKnowledge {
+        knowledge::AppKnowledge {
+            bots: Arc::clone(&self.bots.store),
+            chats: Arc::clone(&self.chats),
+            sessions: Arc::clone(&self.sessions),
+        }
+    }
+}
+
+/// The place's bot memories and its chat and Session history (Notes & files and MCP servers come
+/// from `scan_files` and `scan_agentic`).
+#[tauri::command]
+async fn knowledge_sources(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<knowledge::KnowledgeSources> {
+    let place = state.place(&project_id)?;
+    let host = state.knowledge();
+    blocking(move || Ok(knowledge::sources(&host, &place.id))).await
+}
+
+/// One read-only item (memory, chat transcript, Session summary). There is no write counterpart.
+#[tauri::command]
+async fn read_knowledge(
+    project_id: String,
+    item_ref: String,
+    state: State<'_, AppState>,
+) -> CortexResult<knowledge::KnowledgeDoc> {
+    let place = state.place(&project_id)?;
+    let host = state.knowledge();
+    blocking(move || knowledge::read(&host, &place.id, &item_ref)).await
+}
+
 #[tauri::command]
 async fn scan_files(
     project_id: String,
@@ -2516,6 +2553,60 @@ fn smoke_tabs_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T18a smoke (debug builds only) ---------- */
+
+/// T18a smoke (`CORTEX_SMOKE=knowledge-sources`): the frontend opened the Knowledge pane, counted the
+/// four groups and opened a memory, a chat and a Session in read-only tabs.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_knowledge_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some("knowledge-sources")
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    let read_only = report
+        .get("readOnlyTabs")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let error = report.get("error").cloned();
+    let ok = error.is_none()
+        && num("groups") == 4
+        && num("notes") > 0
+        && num("mcp") > 0
+        && num("memories") > 0
+        && num("history") > 0
+        && read_only;
+    let mut line = format!(
+        r#"{{"smoke":"{}","groups":{},"notes":{},"mcp":{},"memories":{},"history":{},"readOnlyTabs":{}"#,
+        if ok { "ok" } else { "error" },
+        num("groups"),
+        num("notes"),
+        num("mcp"),
+        num("memories"),
+        num("history"),
+        read_only
+    );
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_knowledge_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T18a test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T11 smoke (debug builds only) ---------- */
 
 /// The geometry the `restore` smoke moves the window to at the first launch (points).
@@ -3018,6 +3109,8 @@ pub fn run() {
             import_theme,
             smoke_attention_file,
             smoke_attention_report,
+            knowledge_sources,
+            read_knowledge,
             scan_files,
             read_file,
             file_status,
@@ -3100,6 +3193,7 @@ pub fn run() {
             reveal_data_dir,
             set_notes_tabs,
             smoke_tabs_report,
+            smoke_knowledge_report,
             smoke_restore_first,
             smoke_restore_report,
             smoke_worktrees,

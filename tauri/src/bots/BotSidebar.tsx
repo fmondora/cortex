@@ -5,8 +5,8 @@
 import { useEffect, useState } from 'react'
 import { Minus, Palette, Play, Plus, Settings2, Square } from 'lucide-react'
 import { ChatList } from '../chat/ChatList'
-import { FileTree } from '../files/FileTree'
-import { NewNoteMenu, openInPane, openQuickOpen } from '../files/FilesPane'
+import { KnowledgeSources } from '../files/KnowledgeSources'
+import { openInPane } from '../files/FilesPane'
 import type { BotTasks, BotView, Project, Proposal } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useBotList, useBots } from '../state/bots'
@@ -239,15 +239,7 @@ export function BotSidebar({ v, open }: { v: BotView; open: boolean }) {
               <BotWork v={v} place={place} />
             </>
           ) : (
-            <div>
-              <div className="mb-2 flex items-center gap-1">
-                <button type="button" onClick={openQuickOpen} className="flex flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-fg">
-                  <span data-nav>{L.quickOpen}</span> <kbd className="rounded bg-hover px-1 font-sans text-[11px]">⌘P</kbd>
-                </button>
-                <NewNoteMenu project={place} compact />
-              </div>
-              <FileTree key={place.id} projectId={place.id} projectName={place.name} compact onOpen={(p) => openInPane(place.id, p)} />
-            </div>
+            <KnowledgeSources key={place.id} project={place} bot actions />
           )}
         </div>
         <div className="max-h-[35%] overflow-y-auto border-t border-line pt-2">

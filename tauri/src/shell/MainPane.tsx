@@ -1,12 +1,13 @@
 // The main pane: one thing only, with plenty of room. A project opens its chat (T1) with the Terminal
 // tab beside it (T2), or a Session opened from sidebar 2; Attention and «Running» (T3) have their own
-// pages; the Files tab (T4) and the file next to the chat; an empty state without projects.
+// pages; the Knowledge tab (T4 Files, T18a Knowledge) and the file next to the chat; an empty state
+// without projects.
 
 import { lazy, Suspense, type ReactNode } from 'react'
 import { AttentionsPage } from '../attention/AttentionsPage'
 import { RunningPage } from '../attention/RunningList'
 import { ChatPane } from '../chat/ChatPane'
-import { FilesPane, FileView } from '../files/FilesPane'
+import { KnowledgePane, FileView } from '../files/FilesPane'
 import { SideSplit } from '../files/SideSplit'
 import { useFiles } from '../state/files'
 import type { Project } from '../ipc/types'
@@ -60,7 +61,7 @@ function ChatWithSide({ project }: { project: Project }) {
   return <SideSplit left={<ChatPane project={project} />} right={side ? <FileView key={side} project={project} path={side} embedded /> : null} />
 }
 
-/** Chat · Terminal · Files · Agents (and the open Session): the chosen tab is kept per project. The
+/** Chat · Terminal · Knowledge · Agents (and the open Session): the chosen tab is kept per project. The
  *  Session tab is always called «Session»: the title below is the Session's or «New Session», never
  *  the tab's name again. */
 function ProjectPane({ project }: { project: Project }) {
@@ -102,7 +103,7 @@ function ProjectPane({ project }: { project: Project }) {
             <NewSession project={project} />
           )
         ) : pane === 'files' ? (
-          <FilesPane project={project} />
+          <KnowledgePane project={project} />
         ) : pane === 'agents' ? (
           <AgenticPane project={project} />
         ) : (

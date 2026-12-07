@@ -15,6 +15,7 @@ import type { Focus } from './ipc/types'
 import { MainPane } from './shell/MainPane'
 import { useAgentic } from './state/agentic'
 import { usePipelines } from './state/pipelines'
+import { useKnowledge } from './state/knowledge'
 import { runAgenticSmoke } from './agentic/smoke'
 import { runPipelineSmoke } from './pipelines/smoke'
 import { runT9Smoke } from './agentic/smokeT9'
@@ -30,6 +31,7 @@ import { TempDataBanner } from './shell/TempDataBanner'
 import { runRestoreSmoke } from './shell/smokeRestore'
 import { closeTabFromMenu } from './files/NoteTabs'
 import { runTabsSmoke } from './files/smokeTabs'
+import { runKnowledgeSmoke } from './files/smokeKnowledge'
 import { runReviewSmoke } from './shell/smokeReview'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
@@ -79,6 +81,7 @@ function useAppEvents() {
     useFiles.getState().setApi(api)
     useBots.getState().setApi(api)
     useAgentic.getState().setApi(api)
+    useKnowledge.getState().setApi(api)
     usePipelines.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
@@ -554,6 +557,18 @@ function useTabsSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=knowledge-sources (T18a, debug only): the Knowledge pane's sources (see `files/smokeKnowledge.ts`). */
+function useKnowledgeSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'knowledge-sources' || !api || started.current) return
+    started.current = true
+    void runKnowledgeSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=review (T14, debug only): forged workspaces and a held worktree (see `shell/smokeReview.ts`). */
 function useReviewSmoke() {
   const boot = useApp((s) => s.boot)
@@ -569,6 +584,7 @@ function useReviewSmoke() {
 export function Shell() {
   useSidebarShortcut()
   useTabsSmoke()
+  useKnowledgeSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

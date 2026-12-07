@@ -8,7 +8,29 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T17**: **«Projects» renamed «Areas» in the UI and in what the bots read**
+**Status: round T18a**: **the Knowledge section replaces Files** (`../docs/impl/T18-knowledge.md` §0–§2;
+T18b MCP registry, T18c search and T18d Ask are later rounds). Try it by hand in «Try T18a by hand»;
+how it works in «Knowledge (T18a)»; deviations in «Deviations from the T18a spec».
+1. **Navigation**: the pane and sidebar tab «Files» is now «Knowledge» (the persisted pane id stays
+   `files`, so `tauri-state.json` keeps working). «Files» is no longer a section name anywhere.
+2. **Four source groups** per area, each folding, with a count: **Notes & files** (notes by title, then
+   the other files; a «Notes | Folders» toggle stored in the existing `notesView` setting shows the folder
+   tree instead), **MCP servers** (from the area's `.mcp.json` and the like, via the agentic map,
+   «not probed» until «Test connection», which asks first), **Bot memories** (`SOUL.md`, `MEMORY.md`,
+   `istruzioni/*.md` of the bots enabled in the area) and **Session & chat history** (the area's chats and
+   Sessions, newest first). They sit in the Knowledge pane's left column, or in sidebar 2 when its
+   Knowledge tab is open (then the pane does not repeat them).
+3. **Read-only items in tabs**: memories, chats (a transcript), Sessions (status, branch, changes,
+   prompts) and MCP servers open in the same tab strip as notes, with a «Read-only» badge, no editor and
+   no save path; «Open the chat / session / bot» leads to the live thing. Rust reads them
+   (`src-tauri/src/knowledge.rs`, commands `knowledge_sources` and `read_knowledge`); there is no write
+   counterpart and nothing goes through `WriteGate`.
+4. **Bots**: a bot's Knowledge tab shows its own folder (as Files did) and its memories.
+5. **Checks**: the T17 allowlist entry for the untranslated go-ahead is gone from
+   `scripts/check-english.mjs` (see the deviations); the Italian detector, the «no visible Project» check
+   and `check-english.sh` stay green. Smoke `scripts/smoke-t18a.sh` (`CORTEX_SMOKE=knowledge-sources`).
+
+Round T17: **«Projects» renamed «Areas» in the UI and in what the bots read**
 (`../docs/impl/T17-areas.md`). Try it by hand in «Try T17 by hand»; deviations in «Deviations from the
 T17 spec».
 1. **Glossary and UI**: every visible «Project(s)» (rail, menus, tooltips, `aria-label`s, empty states,
@@ -1368,6 +1390,29 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T18a by hand
+
+Isolated data, an area folder and a fake MCP server in `/tmp`, a fake HOME, never the real data:
+
+```sh
+P=/tmp/cortex-tauri-t18a-try; rm -rf $P; mkdir -p $P/home $P/data $P/area/notes
+printf '# Roadmap\n\nNext steps.\n' > $P/area/roadmap.md; printf '# Ideas\n' > $P/area/notes/ideas.md
+printf 'import sys\nfor l in sys.stdin: pass\n' > $P/mcp.py
+printf '{ "mcpServers": { "fake": { "command": "/usr/bin/python3", "args": ["-I", "%s"] } } }\n' $P/mcp.py > $P/area/.mcp.json
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=/nonexistent/claude src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P/area` and pick the **Knowledge** tab: on the left, «Notes & files» (Roadmap, Ideas, then «Other
+files» with `.mcp.json`), «MCP servers · 1» (`fake`, «stdio · not probed»), «Bot memories · 0», «Session
+& chat history · 0». Toggle «Notes | Folders»: the folder tree; quit and restart, the choice stays
+(`notesView` in `tauri-settings.json`). Create a bot (All bots › New bot) enabled on the area, start a
+chat and send nothing or one message (the fake Claude path does not exist, the turn fails, the chat
+stays): the history and the memories fill in. Click `SOUL.md`, the chat and the MCP server: each opens
+in a tab with a «Read-only» badge and no editor; «Open the chat» goes to the live chat; on the MCP tab
+«Test connection» asks before starting anything. Switch sidebar 2 to Knowledge: the groups move there
+and the pane shows only the tabs. Quit and restart: note tabs come back, read-only tabs do not. At the
+end `rm -rf $P`.
+
 ### Try T17 by hand
 
 Isolated data and an area folder in `/tmp`, a fake HOME, never the real data:
@@ -1552,6 +1597,37 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   text, as before. Approve/Reject keep recording the decision under the lock before acting.
 
 
+## Knowledge (T18a)
+
+- **Where**: the Knowledge pane (`src/files/FilesPane.tsx` `KnowledgePane`: the source column, then the
+  T16a tab strip and the open item) and sidebar 2's Knowledge tab (area and bot). The groups are
+  `src/files/KnowledgeSources.tsx`; read-only items are `src/files/ItemView.tsx`; their store is
+  `src/state/knowledge.ts` (sources per place, items read, folded groups in memory).
+- **Sources**: Notes & files come from `scan_files` (the same tree as before), MCP servers from
+  `scan_agentic` (listed, never started; «Test connection» is `probe_mcp` after the inline confirmation,
+  stdio only, as in the agentic map). Bot memories and history come from Rust
+  (`src-tauri/src/knowledge.rs`): `knowledge_sources(projectId)` lists, `read_knowledge(projectId, itemRef)`
+  reads one item. Bots: not archived and enabled in the area (a bot's own place: that bot only, its
+  memories and no history). Files: `SOUL.md`, `MEMORY.md`, `istruzioni/*.md` (one level, `.md`, not
+  hidden, not a link); anything else is refused as not found. Chats are read as they are
+  (`ChatStore::read_only`: the copy in memory, else the file read without fixing an interrupted turn, so
+  nothing is written); Sessions from `sessions.json`, with the diff read by git only if the worktree is
+  there and the Session is not merged. Text over 2 MB is cut.
+- **References**: `memory:<BOT-ID>:SOUL.md`, `memory:<BOT-ID>:istruzioni/<name>.md`, `chat:<CHAT-ID>`,
+  `session:<SESSION-ID>`, and `mcp:<server id>` for an MCP tab (UI only). They are stable and scoped to
+  the place: the same references will serve `cortex_read` (T18d).
+- **Read-only**: `KnowledgeDoc.readOnly` is always `true` (the TS validator refuses anything else); the
+  module has no write function and does not touch `WriteGate`; the item tab has no editor. Rust tests
+  (`tests/t18a_knowledge.rs`) check that listing and reading every item leaves the files byte- and
+  mtime-identical and that references out of the place are refused.
+- **Tabs**: a tab is `{ id, path, pinned, item? }`; `tabKind` says `note | file | memory | chat | session |
+  mcp` (`src/files/tabs.ts`, ready for T19a's typed tabs). Item tabs follow the note rules (one tab per
+  item, they replace a clean note, ⌘-click opens a new tab). **Restore**: item tabs are not saved in
+  `tauri-state.json` (they have no path), so they are dropped on restart; note tabs come back as in
+  T16a. No new key on disk.
+- **No new files on disk**: no migration; the only new things are two IPC commands and their samples
+  (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
 ## Tabs in the Notes pane (T16a)
 
 - **State**: per project and bot in `tauri-state.json`, key `tabs`
@@ -1564,8 +1640,8 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   that one; without `tabs`, `file` opens as one tab. Empty tabs («New tab») are not saved. Unsaved text
   is not saved there (autosave already wrote it).
 - **Setting**: `notesView` in `tauri-settings.json` (`knowledge` | `folders`, default `knowledge`), read
-  leniently (an unknown value is the default, the rest of the file holds). Nothing reads it yet: the
-  toggle is T16b.
+  leniently (an unknown value is the default, the rest of the file holds). Since T18a it is the
+  «Notes | Folders» toggle of the Knowledge section.
 - **Code**: the rules are pure functions in `src/files/tabs.ts` (`placePath`, `moveTab`, `setPinned`,
   `removeTab`, `toSaved`/`fromSaved`, `tabShortcut`); the strips and their actions live in
   `src/state/files.ts` (`open[project]` is always the active tab's path, so everything that read the
@@ -1836,6 +1912,15 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=knowledge-sources` (T18a, debug only; `scripts/smoke-t18a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t18a`,
+fake HOME, an area `/tmp/cortex-tauri-t18a-project` with three notes, a file and a `.mcp.json` pointing at
+a fake MCP server script in `/tmp`, a bot enabled on it (SOUL, MEMORY, one instruction file), a chat and a
+merged Session written on disk as Swift writes them. The Knowledge pane counts the four groups and opens a
+memory, the chat and the Session in tabs, each read-only:
+`{"smoke":"ok","groups":4,"notes":4,"mcp":1,"memories":3,"history":2,"readOnlyTabs":true}`, exit 0 under
+60 s. The script then checks that no fixture file changed (shasum), nothing new appeared in the area
+folder, and the fake MCP server was never started.
 
 `CORTEX_SMOKE=areas` (T17, debug only; `scripts/smoke-t17.sh`): the T13a walk (18 screens, two areas
 in `/tmp/cortex-tauri-t17-*`, one with a missing folder, fake HOME, the fake Claude never started)
@@ -2356,13 +2441,33 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
 
+## Deviations from the T18a spec
+
+- **The T17 allowlist entry is gone, but the phrase is allowed in one file**: `check-english.mjs` no
+  longer allows the T17 go-ahead phrase (the untranslated «Areas, let's start with areas») anywhere (the T17 spec now has its translation). The T18 spec
+  itself (`docs/impl/T18-knowledge.md`, read-only for this round) quotes the phrase twice as the name of
+  the entry to remove, so the docs check would fail on it: the phrase is allowed in that file only
+  (`ALLOW_IN`). Better fix for the PM: write the T18 spec's mention in backticks or as «the T17 entry».
+- **Where the groups live**: in the Knowledge pane's left column, and in sidebar 2 when its Knowledge tab
+  is open (the pane then hides its column, so the groups are never shown twice). Quick open and New note
+  are in the sidebar's copy and in the pane's new-tab view, as before.
+- **Bot memories**: archived bots are left out of an area's memories (they do not run); a bot's own place
+  lists its memories even if archived. The «Bot memories» of a bot place has no bot heading.
+- **Session summary diff**: computed with git only for Sessions that are not merged and still have a
+  worktree; otherwise the last known «N files · +a −r» (or nothing).
+- **Three leftover Italian strings in the file tree** («Recenti», «Leggo i file…», «grande») became
+  «Recent», «Reading the files…», «large»: the compact tree is now visible in the Knowledge column.
+- **`L.files` removed**: the Quick open list is labelled «Matching files» (`L.quickOpenResults`), so
+  «Files» is not a glossary label any more. `T.filesOf` («Files of <area>», the tree's `aria-label`)
+  stays: it names the tree, not a section.
+
 ## Deviations from the T17 spec
 
 - **`check-english.mjs` allows one phrase**: the spec itself (`docs/impl/T17-areas.md`, line 4) quotes
   Francesco's go-ahead in Italian without the `«…» (“…”)` translation the docs check requires, so
   `check-english.sh --docs` (and smoke-t13b/c) failed on the tree. The spec is read-only for this round:
   the phrase went into `ALLOW_PHRASES`. Better fix for the PM: add the English translation in the spec
-  and drop the entry.
+  and drop the entry. (T18a dropped it: see «Deviations from the T18a spec».)
 - **The smoke extends T13a rather than duplicating it**: `areas` / `areas-plant` are new modes of the
   same walk (`shell/smokeEnglish.ts`), reported by the same Rust command with `projectStrings` instead of
   `italianStrings`.

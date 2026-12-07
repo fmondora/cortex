@@ -156,7 +156,7 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
           />
           <kbd className="shrink-0 rounded-md bg-hover px-1.5 py-px text-[11.5px] text-muted">esc</kbd>
         </div>
-        <ul id="qo-list" role="listbox" aria-label={L.files} className="max-h-[52vh] overflow-y-auto border-t border-line p-1.5">
+        <ul id="qo-list" role="listbox" aria-label={L.quickOpenResults} className="max-h-[52vh] overflow-y-auto border-t border-line p-1.5">
           {results.length === 0 && (
             <li className="px-3 py-6 text-center text-[14px] text-muted">{q.trim() ? `No file looks like “${q.trim()}”.` : `No files in ${projectName} yet.`}</li>
           )}

@@ -1,0 +1,19 @@
+[
+  {
+    "ref": "memory:95231D7C-9E56-4F9C-A633-1C0848E9AB50:SOUL.md",
+    "kind": "memory",
+    "title": "SOUL.md · Reviewer",
+    "text": "# Soul\n\nBe careful.\n",
+    "readOnly": true,
+    "truncated": false,
+    "link": { "kind": "bot", "id": "95231D7C-9E56-4F9C-A633-1C0848E9AB50" }
+  },
+  {
+    "ref": "chat:8C1CC2B5-7E06-45C9-877D-451B2FB589EC",
+    "kind": "chat",
+    "title": "Nuova conversazione",
+    "text": "**You** · 2026-12-05T15:08:05Z\n\nhello\n\n",
+    "readOnly": true,
+    "truncated": true
+  }
+]

@@ -29,10 +29,11 @@ export const L = {
   addProject: 'Add area',
   settings: 'Settings',
 
-  // Tabs (pane and sidebar), in the one order Chat · Terminal · Files · Agents
+  // Tabs (pane and sidebar), in the one order Chat · Terminal · Knowledge · Agents (T18a: the pane id
+  // stays `files`, the section is «Knowledge»)
   chat: 'Chat',
   terminal: 'Terminal',
-  files: 'Files',
+  knowledge: 'Knowledge',
   agents: 'Agents',
   session: 'Session',
 
@@ -95,8 +96,25 @@ export const L = {
   shellMarks: 'Marks on your lines',
   onlyMine: 'Only mine',
 
-  // Sidebar › Files
+  // Sidebar › Knowledge
   quickOpen: 'Quick open',
+  quickOpenResults: 'Matching files',
+
+  // T18a: the Knowledge section's source groups
+  knowledgeSources: 'Knowledge sources',
+  notesAndFiles: 'Notes & files',
+  mcpServers: 'MCP servers',
+  botMemories: 'Bot memories',
+  history: 'Session & chat history',
+  notesLayout: 'Show notes as',
+  notesByTitle: 'Notes',
+  folders: 'Folders',
+  otherFiles: 'Other files',
+  testConnection: 'Test connection',
+  openTheChat: 'Open the chat',
+  openTheSession: 'Open the session',
+  openTheBot: 'Open the bot',
+  refresh: 'Refresh',
 
   // T16a: tabs in the Notes pane
   openNotes: 'Open notes',
@@ -170,6 +188,13 @@ export const P = {
   pinnedTabHint: 'Pinned tab: unpin it to close it',
   tooManyTabs: 'Too many tabs with unsaved changes or pins: close one first',
   newTabPrompt: 'Pick a note below, or press ⌘P to find one.',
+  // T18a
+  readOnlyItem: 'Read-only here: edit memories in the bot’s pages and proposals, chats and Sessions in their panes.',
+  noMcpServers: 'No MCP servers in the area’s files (.mcp.json and the like).',
+  noBotMemories: 'No bot is enabled in this area.',
+  noHistory: 'No chats or Sessions yet.',
+  notProbed: 'not probed',
+  mcpLiveSource: 'A live source: Cortex lists it and never copies it. It starts only when you test it.',
   tabShortcuts: '⌘T new tab · ⌘W close · ⌘1–⌘8 go to tab · ⌘9 last tab · ⌃Tab next · ⌃⇧Tab previous · middle-click closes',
   // T17: «area» in sentences
   areaKind: 'area',
@@ -211,6 +236,9 @@ export const T = {
   folderTitle: (name: string) => `What is in the ${name} folder`,
   readWithAITitle: (name: string) => `${L.readWithAI} · ${name}`,
   filesOf: (name: string) => `Files of ${name}`,
+  // T18a
+  moreItems: (n: number) => `${n} more: use ⌘P to find them`,
+  memoriesOf: (bot: string) => `Memories of ${bot}`,
   liveAgents: (n: number, max: number) => `${L.liveAgents}: ${n} of ${max}`,
   // T17
   areaMenu: (name: string) => `${L.area} ${name}`,
@@ -253,6 +281,8 @@ export const TEMPLATES: RegExp[] = [
   /^What is in the .+ folder$/,
   /^Read with AI · .+$/,
   /^Files of .+$/,
+  /^\d+ more: use ⌘P to find them$/,
+  /^Memories of .+$/,
   /^Live agents: \d+ of \d+$/,
 ]
 
@@ -267,7 +297,7 @@ export function chatTitle(title: string | null | undefined): string {
  *  and bot) skips Terminal, which lives only in the pane. */
 export type Tab = { value: Pane; label: string }
 export const TAB_ORDER: Pane[] = ['chat', 'terminal', 'files', 'agents']
-const LABEL: Record<Exclude<Pane, 'session'>, string> = { chat: L.chat, terminal: L.terminal, files: L.files, agents: L.agents, settings: L.settings }
+const LABEL: Record<Exclude<Pane, 'session'>, string> = { chat: L.chat, terminal: L.terminal, files: L.knowledge, agents: L.agents, settings: L.settings }
 const tabs = (values: Exclude<Pane, 'session'>[]): Tab[] => values.map((value) => ({ value, label: LABEL[value] }))
 
 export const PROJECT_PANE_TABS: Tab[] = tabs(['chat', 'terminal', 'files', 'agents'])

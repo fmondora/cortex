@@ -43,7 +43,7 @@ import {
   isTerminalSettings,
   isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult,
   isPipelineSummary, isPipelineView, isRunView, isNotaryCheck, isPipelineProposal, isInferProgress, isSaveOutcome,
-  isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord } from '../ipc/types'
+  isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord, isKnowledgeSources, isKnowledgeDoc } from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
@@ -231,6 +231,15 @@ describe('IPC samples shared with Rust', () => {
     // T10b: the new keys, and a wrong value refused.
     expect(s.colors).toBe('classic')
     expect(isTerminalSettings({ ...s, colors: 'arcobaleno' })).toBe(false)
+  })
+  it('knowledge (T18a)', () => {
+    const s = sample('knowledge-sources.json')
+    expect(isKnowledgeSources(s)).toBe(true)
+    expect(isKnowledgeSources({ ...s, history: [{ ...s.history[0], kind: 'note' }] })).toBe(false)
+    const docs = sample('knowledge-docs.json') as unknown as Record<string, unknown>[]
+    expect(docs.every(isKnowledgeDoc)).toBe(true)
+    // A doc that says it can be written is refused: these items are read-only by type.
+    expect(isKnowledgeDoc({ ...docs[0], readOnly: false })).toBe(false)
   })
   it('PTY bytes from the raw Channel', () => {
     expect(toBytes(new Uint8Array([104, 105]).buffer)).toEqual(new Uint8Array([104, 105]))

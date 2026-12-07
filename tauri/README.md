@@ -1747,8 +1747,8 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   (`truncated`, `nextFromLine`), and the `cite` of the lines returned.
 - **Citations**: `cortex:<AREA-ID>/<item ref, percent-encoded>#L<from>-<to>`, for example
   `cortex:5EA4C000-…/file:notes/plan.md#L3-8` or `…/memory:<BOT>:MEMORY.md#L3-3`. In a message,
-  `[1](cortex:…)` renders as a numbered button (`src/chat/Markdown.tsx`, numbered by first appearance);
-  other links stay text. A click (`src/files/cite.ts`) selects the area, opens the item in the Knowledge
+  a Markdown link whose text is a number and whose target is a `cortex:` citation renders as a
+  numbered button (`src/chat/Markdown.tsx`, numbered by first appearance); other links stay text. A click (`src/files/cite.ts`) selects the area, opens the item in the Knowledge
   pane in a **new tab** and jumps to the lines (`src/files/jump.ts`): notes and files with the lines
   selected in the editor, read-only items with a «Cited lines a–b» box (the raw lines) and the first line
   selected in the rendered text.

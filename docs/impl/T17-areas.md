@@ -1,7 +1,7 @@
 # T17: Rename the user-facing concept «Projects» to «Areas»
 
 *Implementation spec, rev. 1, 7 Dec 2026. Common rules: `00-regole-comuni.md`. Source: Francesco's
-go-ahead of 7 Dec 2026 («Areas iniziamo con areas»). Rationale: Cortex is the substrate; areas are
+go-ahead of 7 Dec 2026 («Areas iniziamo con areas» (“Areas, let's start with areas”)). Rationale: Cortex is the substrate; areas are
 ongoing (brain cortical areas, and the PARA method).*
 
 ## Goal

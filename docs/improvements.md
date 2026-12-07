@@ -326,6 +326,9 @@ a section called **Knowledge** replaces «Files». Everything in it is queryable
 5. **Cortex brain** (later): routing, Attentions, nightly consolidation of sessions into memories,
    with a visible, undoable decision log.
 
+6. **Share knowledge** (future, not now): expose selected parts of an area's knowledge as an MCP server
+   to someone else: read-only, scoped to chosen sources, revocable token, access log.
+
 **Acceptance criteria (step 1–2).**
 1. «Files» is gone from the navigation; «Knowledge» shows the four source groups for each area.
 2. An MCP added in Knowledge appears in the area and can be toggled for one bot without affecting others.

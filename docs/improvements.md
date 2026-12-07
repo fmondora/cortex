@@ -343,3 +343,30 @@ a section called **Knowledge** replaces «Files». Everything in it is queryable
 3. Secrets are stored in the Keychain; no secret appears in any JSON file or log.
 4. Existing bots with MCP configured keep working after upgrade (migration test with fixtures in /tmp).
 5. English UI strings in `labels.ts`; smoke covering the Knowledge view and Add MCP with a fake server.
+
+## I14 · Split view for any knowledge item, and a monospaced WYSIWYG Markdown editor · `knowledge`
+
+*Requested by Francesco on 7 Dec 2026. Builds on T16a (tabs) and I13 (Knowledge).*
+
+**What Francesco wants.**
+- An experience close to Obsidian: compare two pieces of information side by side.
+- Tabs that hold any knowledge item, not only files: an MCP query result, an Ask answer, a bot memory.
+- A WYSIWYG Markdown editor with a Markdown-editor font, monospaced.
+
+**Proposal.**
+- **Split view:** split the Knowledge pane vertically or horizontally (⌘\ / drag a tab to an edge);
+  each pane has its own tab bar; drag tabs between panes; layout restored per area after restart.
+- **Any item in a tab:** a tab is typed (note, file, MCP result, Ask answer, memory, session); MCP and
+  Ask tabs are read-only snapshots with time and source, with «Refresh» to re-run.
+- **Editor:** live-preview Markdown (formatting rendered while typing; the raw syntax shows on the line
+  being edited), headings, lists, tasks, code blocks, tables, links and `[[wikilinks]]`. The file on
+  disk stays plain Markdown, byte-stable when nothing changes.
+- **Font:** monospaced by default (`ui-monospace`, i.e. SF Mono on macOS; no bundled font needed),
+  font family and size in Settings; headings by weight and size, still monospaced.
+
+**Acceptance criteria.**
+1. Two notes side by side, each scrollable and editable independently; layout survives restart.
+2. An MCP result and a note open side by side in two tabs.
+3. Opening and saving a note without edits does not change a single byte.
+4. Editor text uses a monospaced font; changing it in Settings applies at once.
+5. English UI strings in `labels.ts`; smoke covering split, typed tabs and round-trip of a fixture note.

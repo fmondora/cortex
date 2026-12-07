@@ -375,6 +375,7 @@ two-bar shell, themes.
 
 ```sh
 npm ci
+(cd src-tauri && cargo fetch)                # every target's crates (e.g. rusqlite's wasm-only ones), so `cargo metadata --frozen` works offline
 npm run build                                # tsc + vite → dist/
 npm test                                     # vitest
 cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cd ..

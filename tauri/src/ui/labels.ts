@@ -116,6 +116,15 @@ export const L = {
   openTheBot: 'Open the bot',
   refresh: 'Refresh',
 
+  // T18c: unified local search
+  searchKnowledge: 'Search knowledge',
+  searchResults: 'Search results',
+  searchSources: 'Sources',
+  allSources: 'All sources',
+  searchArea: 'Area to search',
+  stopIndexing: 'Stop',
+  resumeIndexing: 'Resume',
+
   // T16a: tabs in the Notes pane
   openNotes: 'Open notes',
   newTab: 'New tab',
@@ -258,6 +267,14 @@ export const P = {
   mcpPolicyMarket: 'Marketplace agents get the area’s MCP servers too',
   mcpPolicyNote: 'Applies to agents created from now on: existing agents keep what they have.',
   removeMcpQuestion: 'Remove this MCP server from every area and delete its secrets?',
+  // T18c
+  searchPlaceholder: 'Search notes, memories, chats and Sessions…',
+  searchFieldPlaceholder: 'Search knowledge…',
+  searchTypeToStart: 'Type a few words: notes, files, bot memories, chats and Sessions of the area are searched. MCP servers are live sources and are not indexed.',
+  searchHint: '↑↓ picks · Return opens at the match · ⌘Return in a new tab · Esc closes',
+  searchTruncated: 'Only the first 200 results: add a word to narrow the search.',
+  indexWaiting: 'The search index starts in a moment.',
+  indexCancelled: 'Indexing stopped: results may be incomplete.',
 } as const
 
 /** Labels composed with a piece of data (name, number). Each one has its pattern for the test. */
@@ -286,6 +303,10 @@ export const T = {
   tryInAreaFolder: (cmd: string) => `Start “${cmd}” in the area folder to test it?`,
   // T18b
   connectToTest: (url: string) => `Connect to ${url} to test it?`,
+  // T18c
+  noSearchHits: (q: string) => `Nothing found for “${q}”.`,
+  indexing: (done: number, total: number) => `Indexing… ${done} of ${total}`,
+  indexReady: (n: number) => `${n} ${n === 1 ? 'item' : 'items'} indexed`,
   enablePluginLocal: (name: string) => `Enable “${name}” in the area (.claude/settings.json)?`,
   enablePluginRemote: (name: string, source: string) => `Enable “${name}” in the area? Claude Code will download it from ${source} on its next start.`,
   pluginsInstalledInArea: (n: number) => `${n} plugins installed in the area.`,

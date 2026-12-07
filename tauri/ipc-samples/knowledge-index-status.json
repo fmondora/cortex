@@ -1,0 +1,6 @@
+[
+  { "done": 0, "inMemory": false, "items": 0, "state": "waiting", "total": 0 },
+  { "done": 120, "inMemory": false, "items": 98, "state": "indexing", "total": 840 },
+  { "done": 840, "inMemory": true, "items": 812, "message": "The data folder is read-only: the search index is kept in memory and nothing is written.", "state": "ready", "total": 840 },
+  { "done": 300, "inMemory": false, "items": 290, "state": "cancelled", "total": 840 }
+]

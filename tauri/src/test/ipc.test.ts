@@ -43,7 +43,7 @@ import {
   isTerminalSettings,
   isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult,
   isPipelineSummary, isPipelineView, isRunView, isNotaryCheck, isPipelineProposal, isInferProgress, isSaveOutcome,
-  isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord, isKnowledgeSources, isKnowledgeDoc,
+  isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord, isKnowledgeSources, isKnowledgeDoc, isSearchResults, isIndexStatus,
   isMcpRegistryView, isMcpScopeView, isMcpCall } from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
@@ -241,6 +241,15 @@ describe('IPC samples shared with Rust', () => {
     expect(docs.every(isKnowledgeDoc)).toBe(true)
     // A doc that says it can be written is refused: these items are read-only by type.
     expect(isKnowledgeDoc({ ...docs[0], readOnly: false })).toBe(false)
+  })
+  it('knowledge search (T18c)', () => {
+    const r = sample('knowledge-search.json')
+    expect(isSearchResults(r)).toBe(true)
+    expect(isSearchResults({ ...r, hits: [{ ...r.hits[0], group: 'mcp' }] })).toBe(false)
+    expect(isSearchResults({ ...r, hits: [{ ...r.hits[0], snippet: [{ text: 'x' }] }] })).toBe(false)
+    const statuses = sample('knowledge-index-status.json') as unknown as Record<string, unknown>[]
+    expect(statuses.every(isIndexStatus)).toBe(true)
+    expect(isIndexStatus({ ...statuses[0], state: 'done' })).toBe(false)
   })
   it('MCP registry, scope and call log (T18b)', () => {
     const r = sample('mcp-registry.json')

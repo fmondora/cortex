@@ -311,7 +311,7 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
           <span>· {fmtBytes(c.size)}</span>
         </p>
         <div className="min-h-0 flex-1">
-          <editor.CodeView path={path} text={c.text ?? ''} />
+          <editor.CodeView path={path} text={c.text ?? ''} jumpKey={embedded ? undefined : k} />
         </div>
       </div>
     )

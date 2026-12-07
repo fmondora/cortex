@@ -4,7 +4,7 @@
 // confirmation. A badge says it is read-only. T18b: an MCP server comes from the registry; one added in
 // Cortex can be edited, attached to areas and removed (its secrets stay masked), and shows its calls.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Lock, Pencil, Plug, RefreshCw } from 'lucide-react'
 import { FinishedText } from '../chat/Markdown'
 import type { CortexError, EnvRowView, McpEntry, Project } from '../ipc/types'
@@ -19,6 +19,7 @@ import { useMcp } from '../state/mcp'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { L, P, T } from '../ui/labels'
+import { selectInElement, useJump } from './jump'
 import type { TabItem } from './tabs'
 
 const pill = 'flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40'
@@ -68,6 +69,14 @@ function DocView({ project, item }: { project: Project; item: TabItem }) {
     if (api) useKnowledge.getState().setApi(api)
     void useKnowledge.getState().loadDoc(project.id, item.ref)
   }, [api, project.id, item.ref])
+  // T18c: opened from a search result: the first match selected and in view.
+  const textRef = useRef<HTMLDivElement>(null)
+  const target = useJump((s) => s.targets[k])
+  useEffect(() => {
+    if (!target || !doc || !textRef.current) return
+    if (target.term && selectInElement(textRef.current, target.term)) textRef.current.dataset.jumped = 'true'
+    useJump.getState().done(k, target.seq)
+  }, [k, target, doc])
   const link = doc?.link
   const linkLabel = link?.kind === 'chat' ? L.openTheChat : link?.kind === 'session' ? L.openTheSession : L.openTheBot
   const actions = (
@@ -97,7 +106,7 @@ function DocView({ project, item }: { project: Project; item: TabItem }) {
             <>
               <p className="mb-4 text-[12.5px] text-muted">{P.readOnlyItem}</p>
               {/* The item's own text: user data, shown as it is. */}
-              <div data-verbatim data-testid="item-text" className="text-[14.5px] leading-7">
+              <div ref={textRef} data-verbatim data-testid="item-text" className="text-[14.5px] leading-7">
                 <FinishedText text={doc.text} />
               </div>
               {doc.truncated && <p className="mt-4 text-[12.5px] text-muted">Cut at 2 MB.</p>}

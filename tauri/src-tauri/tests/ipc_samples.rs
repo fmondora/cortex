@@ -412,6 +412,25 @@ fn knowledge() {
     assert!(d[1].link.is_none() && d[1].truncated);
 }
 
+/* ---------- T18c: unified local search ---------- */
+
+#[test]
+fn knowledge_search() {
+    use cortex_tauri_lib::search::{
+        HitKind, IndexState, IndexStatus, SearchGroup, SearchQuery, SearchResults,
+    };
+    let r: SearchResults = round_trip("knowledge-search.json");
+    assert_eq!(r.hits[0].kind, HitKind::Note);
+    assert_eq!(r.hits[1].group, SearchGroup::Memories);
+    assert!(r.hits[2].line.is_none() && r.hits[2].snippet[0].is_match);
+    let s: Vec<IndexStatus> = round_trip("knowledge-index-status.json");
+    assert_eq!(s[1].state, IndexState::Indexing);
+    assert!(s[2].in_memory && s[2].message.is_some());
+    let q: Vec<SearchQuery> = round_trip("knowledge-search-query.json");
+    assert!(q[0].areas.is_none());
+    assert_eq!(q[1].groups.as_ref().unwrap().len(), 2);
+}
+
 /* ---------- T18b: MCP registry and agent MCP scope ---------- */
 
 #[test]

@@ -8,10 +8,14 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T18b**: **MCP registry, secrets in the Keychain, agent MCP scope, call log**
-(`../docs/impl/T18-knowledge.md` §0, §1, §3 and I13; T18c search and T18d Ask are later rounds, T16b is
-on hold). Try it by hand in «Try T18b by hand»; how it works in «MCP registry and agent scope (T18b)»;
-deviations in «Deviations from the T18b spec».
+**Status: round T18c**: **unified local search** (SQLite FTS5 index over notes and files, bot memories,
+chats and Sessions of each area; ⇧⌘F and a search field in Knowledge; `../docs/impl/T18-knowledge.md` §0,
+§1, §4 and I13; T18d Ask is the next round, T16b is on hold). Try it by hand in «Try T18c by hand»; how it
+works in «Unified local search (T18c)»; deviations in «Deviations from the T18c spec».
+
+Round T18b: **MCP registry, secrets in the Keychain, agent MCP scope, call log**
+(`../docs/impl/T18-knowledge.md` §0, §1, §3 and I13). Try it by hand in «Try T18b by hand»; how it works
+in «MCP registry and agent scope (T18b)»; deviations in «Deviations from the T18b spec».
 
 Round T18a: **the Knowledge section replaces Files** (`../docs/impl/T18-knowledge.md` §0–§2). Try it by
 hand in «Try T18a by hand»; how it works in «Knowledge (T18a)»; deviations in «Deviations from the T18a
@@ -1395,6 +1399,32 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T18c by hand
+
+Isolated data, a fake HOME, two area folders in `/tmp`, never the real data:
+
+```sh
+P=/tmp/cortex-tauri-t18c-try; rm -rf $P; mkdir -p $P/home $P/data $P/alpha/notes $P/beta
+printf '# Roadmap\n\nfirst line\nThe quasar parser comes next.\n' > $P/alpha/roadmap.md
+printf 'fn main() { /* quasar */ }\n' > $P/alpha/main.rs
+printf '# Other\n\nA quasar in beta.\n' > $P/beta/other.md
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=/nonexistent/claude \
+  src-tauri/target/debug/cortex-tauri
+```
+
+Add `$P/alpha` and `$P/beta` as areas. About 1.5 s after launch the index builds in the background
+(`$P/data/knowledge-index.sqlite` appears). In alpha press **⇧⌘F** (or type in «Search knowledge…» at the
+top of the Knowledge column) and type `quasar`: results are grouped (Notes & files, Bot memories, Session &
+chat history), the word highlighted in each snippet, only alpha's; the area menu switches to beta or «All
+areas» (each row then names its area), the chips filter by source. Return opens the result in a Knowledge
+tab with the word selected (⌘Return: a new tab). Create a bot enabled on alpha and write «quasar» in its
+memory, or start a chat that mentions it: the next search finds them. Edit `roadmap.md` in another editor
+(`echo 'nebula' >> $P/alpha/roadmap.md`): a search for `nebula` finds it within a moment (the area
+watcher). The footer shows «Indexing… n of m» with **Stop** while a build runs, then «n items indexed».
+Quit, delete `$P/data/knowledge-index.sqlite`, run again: it is rebuilt. With the data folder read-only
+(e.g. run a second instance on the same folder) the footer says the index is kept in memory and no file is
+written. At the end `rm -rf $P`.
+
 ### Try T18b by hand
 
 Isolated data, a fake HOME, the **file** secret backend in `/tmp` (debug builds only: the Keychain is
@@ -1667,6 +1697,63 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Unified local search (T18c)
+
+- **Index file** `<data>/knowledge-index.sqlite` (new, additive, **rebuildable**: deleting it only costs a
+  rebuild), SQLite FTS5 through `rusqlite` with the bundled SQLite (`src-tauri/src/search/`). Tables:
+  `items` (area, reference, source group, kind, title, stamp) and `fts` (FTS5: `title`, `body`, tokenizer
+  `unicode61 remove_diacritics 2`, so case and accents do not matter). The schema version is SQLite's
+  `user_version`: another version, an unreadable file or a file deleted under the running app is built
+  again from scratch. No existing file or key changed.
+- **What is indexed, per area** (`search/sources.rs`): notes and text files of the area folder by the
+  scanner's rules (excluded and hidden folders, ≤ 5,000 notes, ≤ 20,000 files, symlinks only inside the
+  area), up to 2 MB, not images, not binary (a NUL in the first 8,000 bytes); the memories (`SOUL.md`,
+  `MEMORY.md`, `istruzioni/*.md`) of the bots enabled in the area; chat transcripts with **only user and
+  assistant text** (tool and system lines left blank, so line numbers match the read-only view); Session
+  prompts and summary. **Never**: MCP servers (live sources), secrets, binary files, the data folder when
+  an area contains it, the test secret store's file, anything outside the area folders and the data
+  folder's bot memories, chats and Sessions.
+- **References**: `file:<relative path>` for notes and files; the T18a references `memory:<BOT>:<file>`,
+  `chat:<ID>`, `session:<ID>` for the others (the `cortex_read` tool of T18d can take the same ones).
+- **Incremental, off the UI thread**: one worker thread; changes are queued and merged, each round
+  compares stamps (files: modification time and size; memories: the same plus the bot's name; chats: last
+  activity, title, archived, turn state and the last message's preview; Sessions: a hash of the text) and
+  reads only what changed, writing in batched transactions. Who queues: the **area watchers** (one FSEvents
+  stream per area, started at launch for every area; a moved or deleted folder compares the whole area
+  again), **Cortex's own writes** (note save, new note, rename: `FilesService::set_on_written`), the chat
+  store's and Session store's change hooks, `bots-changed`, `projects-changed` (areas added or removed;
+  a removed area leaves the index) and every search (bot memories have no watcher: a few `stat`s).
+  Progress goes to the WebView as the `knowledge-index-changed` event (at most 4 per second): state
+  `waiting | indexing | ready | cancelled | failed`, done and total, items, in memory.
+- **Cancel / resume**: «Stop» stops the running build (what is indexed stays searchable, queued changes
+  are dropped) and the state stays «stopped» until «Resume», which checks everything again and rereads
+  only what changed.
+- **Read-only data folder**: the index lives in memory, nothing is written, the footer says so; if the
+  folder becomes read-only during the session (the Swift app opened, «Write to real data» turned off) the
+  index moves to memory and is filled again there.
+- **Queries** (`KnowledgeIndex::search`): the user's words (letters and digits only reach SQLite: no FTS
+  syntax, no errors), all required, the ones of two characters or more as prefixes; ranked by BM25 (title
+  weighted 4×); filtered by the **areas the caller names** (none named: every area) and by source group;
+  at most 200 results. Each result: area, group (`notes | memories | history`), kind (`note | file |
+  memory | chat | session`), title, a snippet with the matches marked, the line of the first match and
+  the matched word.
+- **UI** (`src/files/KnowledgeSearch.tsx`, store `src/state/search.ts`): ⇧⌘F anywhere (on the selected
+  area; on every area when a bot or nothing is selected) and «Search knowledge…» at the top of the
+  Knowledge column open the panel; 150 ms debounce; results grouped by source group with counts; chips
+  for the source group, a menu for the area; ↑↓ and Return open the item in the area's Knowledge tab strip
+  at the match (`src/files/jump.ts`: notes and files with the word selected on its line, read-only items
+  with the first occurrence selected in the rendered text), ⌘Return in a new tab; the footer shows the
+  index's progress with Stop / Resume and the in-memory notice.
+- **Startup**: 1.5 s after launch (the first paint goes first). In the smoke runs of other rounds the
+  index starts only at the first search, so their timings and data folders are unchanged.
+- **IPC**: `search_knowledge`, `knowledge_index_status`, `cancel_knowledge_index`,
+  `resume_knowledge_index`; event `knowledge-index-changed`. Samples: `ipc-samples/knowledge-search.json`,
+  `knowledge-index-status.json`, `knowledge-search-query.json`.
+- **Tests**: `src-tauri/tests/t18c_search.rs` (scope across areas, kinds, never-indexed sources, watcher
+  and own writes, deletion / corruption / schema mismatch rebuilds, no secret from the registry or the
+  file secret store in the index file, read-only in memory, cancel and resume, removed areas),
+  `src-tauri/src/search/*` unit tests, `src/test/t18c.test.tsx` (UI), `src/test/ipc.test.ts`.
 
 ## MCP registry and agent scope (T18b)
 
@@ -2014,6 +2101,18 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=knowledge-search` (T18c, debug only; `scripts/smoke-t18c.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t18c`,
+fake HOME, two areas in `/tmp` («search» and «other») with the same word in a note, a file (search only),
+a bot memory, a chat and (search only) a Session. Through the UI: the area's Knowledge pane, ⇧⌘F, the word
+typed, the results grouped by source with every kind present and none from the other area (which has hits
+of its own), Return opens the first result with the word selected; then the index file is deleted under the
+running app and the same search finds everything again. Rust rechecks the hits, the scope and the rebuilt
+file in the `/tmp` data folder:
+`{"smoke":"ok","indexed":11,"hits":{"notes":2,"memories":1,"chats":1,"sessions":1},"otherAreaHits":0,"rebuild":true}`,
+exit 0 under 60 s. The script then checks that the index file is in the data folder only (not in the
+fake HOME nor the areas), that no fixture file changed and nothing new appeared in the areas, and that no
+process is left.
+
 `CORTEX_SMOKE=mcp-registry` (T18b, debug only; `scripts/smoke-t18b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t18b`,
 fake HOME, an area in `/tmp`, two bots («Alpha», «Beta») enabled on it as written before T18b, a fake MCP
 server script in `/tmp`, `CORTEX_SECRET_BACKEND=file:/tmp/cortex-tauri-t18b-secrets.json`, the fake Claude
@@ -2277,6 +2376,7 @@ Lock removed, no process left. No agent, no `claude`.
 | `notify-debouncer-full` (Rust, T4) | 0.6, MIT or Apache-2.0 | file watcher (planned by the spec), with `file-id` (MIT or Apache-2.0) to follow renames |
 | `sha2` (Rust, T4) | 0.11, MIT or Apache-2.0 | note fingerprint for conflicts; optimized in debug too (`[profile.dev.package.sha2]`) |
 
+| `rusqlite` (Rust, T18c) | 0.43, `bundled`, MIT | the local search index (SQLite FTS5); `bundled` compiles SQLite 3.x (public domain) with FTS5 into the app, so it does not depend on the system SQLite. Brings `libsqlite3-sys` 0.40 (MIT), `hashlink` 0.12 (MIT or Apache-2.0), `fallible-iterator` 0.3 and `fallible-streaming-iterator` 0.1 (MIT or Apache-2.0); `sqlite-wasm-rs`/`rsqlite-vfs` (MIT, wasm only) and `vcpkg` (MIT or Apache-2.0, Windows build only) are in the lock file but not built here |
 | `security-framework` (Rust, T18b, macOS only) | 3.7, MIT or Apache-2.0 | the macOS Keychain for MCP secrets (generic passwords, service `dev.mondora.cortex.mcp`); brings `security-framework-sys` 2.17 (MIT or Apache-2.0). The alternative, running `/usr/bin/security`, would put the secret on a command line |
 
 `rust-version` raised to **1.87** for `std::io::pipe` (the process's stdout and stderr on the same
@@ -2555,6 +2655,26 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T18c spec
+
+- **Areas only**: a bot's own place (its folder, its bot chats) is not indexed; bot memories are indexed
+  under every area the bot is enabled on. In a bot's Knowledge tab the search opens on every area. (The
+  T18d scope, a caller's enabled areas, maps onto this directly.)
+- **Sessions are indexed without the worktree's file list** (`session_summary` without the diff: no git
+  at indexing time); the read-only view still shows it. Line numbers of a Session refer to the indexed
+  text.
+- **«At the match» for read-only items** selects the first occurrence of the matched word in the rendered
+  text (a rendered transcript has no lines); notes and files use the index's line.
+- **One result per item** (its best snippet), not one per occurrence.
+- **Bot memories have no watcher**: they are compared (by `stat`) at every search and on `bots-changed`,
+  so a memory edited outside Cortex shows up at the next search.
+- **A corrupt or mismatched index file is deleted**, not moved to a backup: it is a cache, the common
+  backup rule is for data files.
+- **Other rounds' smokes start the index lazily** (at the first search) so their measurements and data
+  folders stay as before; the T18c smoke and normal runs start it at launch.
+- **Release bundle size not measured**: no Release build in this round; the bundled SQLite adds roughly
+  1–2 MB to the binary.
 
 ## Deviations from the T18b spec
 

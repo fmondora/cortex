@@ -2,7 +2,8 @@
 // Knowledge tab is open): Notes & files, MCP servers, Bot memories, Session & chat history. Each group
 // folds and shows its count. Notes open in the tab strip as before; the other items open there
 // read-only. A bot's own place shows its folder and its memories. T18b: the MCP group lists the
-// registry (servers added in Cortex plus those in the area's files) and has «Add MCP».
+// registry (servers added in Cortex plus those in the area's files) and has «Add MCP». T18c: a search
+// field on top opens the knowledge search (⇧⌘F).
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Bot, ChevronRight, FolderTree, GitBranch, History, MessageSquare, NotebookText, Plug, Plus, ScrollText } from 'lucide-react'
@@ -19,6 +20,7 @@ import { useWork } from '../state/work'
 import { chatTitle, L, P, T } from '../ui/labels'
 import { FileIcon, FileTree } from './FileTree'
 import { NewNoteMenu, openInPane, openItemInPane, openQuickOpen, preloadEditor } from './FilesPane'
+import { SearchField } from './KnowledgeSearch'
 import { collectNotes } from './tree'
 import type { TabItem } from './tabs'
 
@@ -298,6 +300,7 @@ export function KnowledgeSources({ project, bot = false, actions = false }: { pr
   const groups = bot ? BOT_GROUPS : AREA_GROUPS
   return (
     <nav aria-label={L.knowledgeSources} data-testid="knowledge-sources" className="min-w-0">
+      <SearchField place={place} />
       {error && (
         <p role="alert" className="mb-2 flex items-center gap-1.5 px-2 text-[12.5px] text-muted">
           <History className="size-3.5" aria-hidden /> {error}

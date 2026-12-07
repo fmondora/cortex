@@ -1942,3 +1942,54 @@ export const isMcpCall = (v: unknown): v is McpCall =>
   // Never arguments or results: the type has no place for them.
   !('arguments' in v) &&
   !('result' in v)
+
+/* ---------- T18c: unified local search ---------- */
+
+/** The source groups that are indexed (MCP servers are live sources, never indexed). */
+export type SearchGroup = 'notes' | 'memories' | 'history'
+/** What a result opens as: a note or file (path in `ref` after `file:`), or a read-only item. */
+export type SearchHitKind = 'note' | 'file' | 'memory' | 'chat' | 'session'
+export type SearchQuery = { query: string; areas?: string[]; groups?: SearchGroup[]; limit?: number }
+export type SnippetPart = { text: string; match: boolean }
+export type SearchHit = {
+  areaId: string
+  group: SearchGroup
+  kind: SearchHitKind
+  /** `file:<path>`, or the T18a reference (`memory:…`, `chat:…`, `session:…`). */
+  ref: string
+  title: string
+  snippet: SnippetPart[]
+  /** 1-based line of the first match in the item's text (absent: the match is in the title). */
+  line?: number
+  /** The first word found, as written in the text. */
+  term?: string
+}
+export type IndexState = 'waiting' | 'indexing' | 'ready' | 'cancelled' | 'failed'
+export type IndexStatus = { state: IndexState; done: number; total: number; items: number; inMemory: boolean; message?: string }
+export type SearchResults = { hits: SearchHit[]; truncated: boolean; status: IndexStatus }
+
+const isSearchGroup = oneOf<SearchGroup>('notes', 'memories', 'history')
+const isHitKind = oneOf<SearchHitKind>('note', 'file', 'memory', 'chat', 'session')
+export const isIndexStatus = (v: unknown): v is IndexStatus =>
+  isObj(v) &&
+  only(v, ['state', 'done', 'total', 'items', 'inMemory'], ['message']) &&
+  oneOf<IndexState>('waiting', 'indexing', 'ready', 'cancelled', 'failed')(v.state) &&
+  isNum(v.done) &&
+  isNum(v.total) &&
+  isNum(v.items) &&
+  isBool(v.inMemory) &&
+  (v.message === undefined || isStr(v.message))
+export const isSearchHit = (v: unknown): v is SearchHit =>
+  isObj(v) &&
+  only(v, ['areaId', 'group', 'kind', 'ref', 'title', 'snippet'], ['line', 'term']) &&
+  isStr(v.areaId) &&
+  isSearchGroup(v.group) &&
+  isHitKind(v.kind) &&
+  isStr(v.ref) &&
+  isStr(v.title) &&
+  Array.isArray(v.snippet) &&
+  v.snippet.every((p) => isObj(p) && keys(p, ['text', 'match']) && isStr(p.text) && isBool(p.match)) &&
+  (v.line === undefined || isNum(v.line)) &&
+  (v.term === undefined || isStr(v.term))
+export const isSearchResults = (v: unknown): v is SearchResults =>
+  isObj(v) && keys(v, ['hits', 'truncated', 'status']) && Array.isArray(v.hits) && v.hits.every(isSearchHit) && isBool(v.truncated) && isIndexStatus(v.status)

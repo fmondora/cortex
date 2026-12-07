@@ -36,6 +36,8 @@ pub mod process_group;
 pub mod projects;
 pub mod pty;
 pub mod running;
+pub mod search;
+pub mod search_commands;
 pub mod sessions;
 pub mod settings;
 pub mod smoke;
@@ -138,6 +140,8 @@ pub struct AppState {
     /// T18b: the MCP registry (and the agents' MCP scope) and the MCP call log.
     pub mcp: Arc<mcp_registry::McpRegistry>,
     pub mcp_log: Arc<mcp_registry::log::McpLog>,
+    /// T18c: the local search index (`knowledge-index.sqlite`).
+    pub search: search::KnowledgeIndex,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -492,7 +496,7 @@ fn smoke_report(
     Ok(())
 }
 
-fn print_line(line: &str) {
+pub(crate) fn print_line(line: &str) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{line}");
     let _ = out.flush();
@@ -2774,6 +2778,155 @@ fn smoke_mcp_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T18c smoke (debug builds only) ---------- */
+
+fn in_tmp(p: &std::path::Path) -> bool {
+    p.starts_with("/tmp/") || p.starts_with("/private/tmp/")
+}
+
+/// T18c smoke (`CORTEX_SMOKE=knowledge-search`): deletes the index file under the running worker
+/// (only in a /tmp data folder); the next round notices and builds it again from scratch.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_search_drop_index(state: State<'_, AppState>) -> CortexResult<()> {
+    let path = state.search.file_path();
+    if state.smoke_mode.as_deref() != Some("knowledge-search") || !in_tmp(&path) {
+        return Err(CortexError::NotAvailable(
+            "only in the knowledge-search smoke, with a data folder in /tmp".into(),
+        ));
+    }
+    std::fs::remove_file(&path).map_err(|e| CortexError::io("Index file", &e))?;
+    let index = state.search.clone();
+    index.touch_all();
+    // Back once the worker has noticed and built it again.
+    blocking(move || {
+        index.wait_idle(std::time::Duration::from_secs(20));
+        Ok(())
+    })
+    .await
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_search_drop_index() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T18c test exists only in debug builds".into(),
+    ))
+}
+
+/// T18c smoke: the frontend searched through the UI (⇧⌘F, grouped results, Enter opened one), deleted
+/// the index file and searched again. Here the same is rechecked in Rust: the index file in the /tmp
+/// data folder, the hits of each kind in the area, none from the other area (which has hits of its
+/// own), and the rebuilt file.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_search_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some("knowledge-search")
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let s = |k: &str| {
+        report
+            .get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let ui = |k: &str| {
+        report
+            .get("hits")
+            .and_then(|h| h.get(k))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0)
+    };
+    let mut error = report.get("error").cloned();
+    let (area, other, query) = (s("areaId"), s("otherAreaId"), s("query"));
+    state.search.wait_idle(std::time::Duration::from_secs(10));
+    let search = |areas: Vec<String>| {
+        state
+            .search
+            .search(&search::SearchQuery {
+                query: query.clone(),
+                areas: Some(areas),
+                groups: None,
+                limit: None,
+            })
+            .map(|r| r.hits)
+            .unwrap_or_default()
+    };
+    let mine = search(vec![area.clone()]);
+    let theirs = search(vec![other.clone()]);
+    let kind_count = |k: search::HitKind| mine.iter().filter(|h| h.kind == k).count();
+    let rust_ok = (kind_count(search::HitKind::Note) + kind_count(search::HitKind::File)) > 0
+        && kind_count(search::HitKind::Memory) > 0
+        && kind_count(search::HitKind::Chat) > 0
+        && kind_count(search::HitKind::Session) > 0;
+    let other_hits = mine
+        .iter()
+        .filter(|h| !h.area_id.eq_ignore_ascii_case(&area))
+        .count() as u64
+        + report
+            .get("uiOtherAreaHits")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+    let path = state.search.file_path();
+    let data = state.data();
+    let file_ok =
+        path.is_file() && in_tmp(&path) && data.isolated && path.parent() == Some(&*data.path);
+    let rebuild = report.get("rebuilt") == Some(&serde_json::Value::Bool(true)) && file_ok;
+    let status = state.search.status();
+    if error.is_none() && theirs.is_empty() {
+        error = Some(serde_json::Value::from(
+            "the other area has no hits: the scope check proves nothing",
+        ));
+    }
+    if error.is_none() && !rust_ok {
+        error = Some(serde_json::Value::from(
+            "the Rust search misses a kind of hit",
+        ));
+    }
+    let opened = report.get("opened") == Some(&serde_json::Value::Bool(true));
+    if error.is_none() && !opened {
+        error = Some(serde_json::Value::from("Enter did not open the result"));
+    }
+    let ok = error.is_none()
+        && status.items > 0
+        && ["notes", "memories", "chats", "sessions"]
+            .iter()
+            .all(|k| ui(k) > 0)
+        && other_hits == 0
+        && rebuild;
+    let mut line = format!(
+        r#"{{"smoke":"{}","indexed":{},"hits":{{"notes":{},"memories":{},"chats":{},"sessions":{}}},"otherAreaHits":{},"rebuild":{}"#,
+        if ok { "ok" } else { "error" },
+        status.items,
+        ui("notes"),
+        ui("memories"),
+        ui("chats"),
+        ui("sessions"),
+        other_hits,
+        rebuild
+    );
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_search_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T18c test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T11 smoke (debug builds only) ---------- */
 
 /// The geometry the `restore` smoke moves the window to at the first launch (points).
@@ -3219,6 +3372,29 @@ pub fn run() {
             })
         }));
     }
+    // T18c: the search index over the areas' knowledge (built off the UI thread, kept current by the
+    // area watchers and by Cortex's own writes).
+    let knowledge_index = search::KnowledgeIndex::new(
+        Arc::clone(&gate),
+        Arc::new(search_commands::AppIndexHost {
+            gate: Arc::clone(&gate),
+            knowledge: knowledge::AppKnowledge {
+                bots: Arc::clone(&bot_store),
+                chats: Arc::clone(&chats),
+                sessions: Arc::clone(&session_store),
+            },
+        }),
+        search::IndexOptions {
+            excluded: search_commands::excluded_paths(&gate.path()),
+            ..Default::default()
+        },
+    );
+    {
+        let index = knowledge_index.clone();
+        files_service.set_on_written(Arc::new(move |pid, paths| {
+            index.touch_paths(pid, paths, false);
+        }));
+    }
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
@@ -3246,6 +3422,7 @@ pub fn run() {
         close_item: Mutex::new(None),
         mcp: mcp_registry,
         mcp_log,
+        search: knowledge_index.clone(),
     };
 
     let app = tauri::Builder::default()
@@ -3324,6 +3501,12 @@ pub fn run() {
             mcp_commands::mcp_policy,
             mcp_commands::mcp_set_policy,
             mcp_commands::mcp_calls,
+            search_commands::search_knowledge,
+            search_commands::knowledge_index_status,
+            search_commands::cancel_knowledge_index,
+            search_commands::resume_knowledge_index,
+            smoke_search_drop_index,
+            smoke_search_report,
             read_knowledge,
             scan_files,
             read_file,
@@ -3491,7 +3674,9 @@ pub fn run() {
                     );
                 }));
                 let h = handle.clone();
+                let index = knowledge_index.clone();
                 chats.set_on_chats_changed(Arc::new(move |pid| {
+                    index.touch_chats(pid);
                     let _ = h.emit("chats-changed", serde_json::json!({ "projectId": pid }));
                 }));
                 let h = handle.clone();
@@ -3524,7 +3709,9 @@ pub fn run() {
                     let _ = h.emit("terminals-changed", serde_json::json!({ "projectId": pid }));
                 }));
                 let h = handle.clone();
+                let index = knowledge_index.clone();
                 session_store.set_on_changed(Arc::new(move |pid| {
+                    index.touch_sessions(pid);
                     let _ = h.emit("sessions-changed", serde_json::json!({ "projectId": pid }));
                 }));
                 let h = handle.clone();
@@ -3536,8 +3723,15 @@ pub fn run() {
                     let _ = h.emit("running-changed", ());
                 }));
                 let h = handle.clone();
+                let index = knowledge_index.clone();
                 files_service.set_on_changed(Arc::new(move |e| {
+                    index.touch_paths(&e.project_id, &e.paths, e.rescan);
                     let _ = h.emit("files-changed", e);
+                }));
+                // T18c: the index's progress (throttled by the index itself).
+                let h = handle.clone();
+                knowledge_index.set_on_status(Arc::new(move |s| {
+                    let _ = h.emit("knowledge-index-changed", s);
                 }));
                 // T6: a file of the agentic system changed → that place's map is reread.
                 let h = handle.clone();
@@ -3556,7 +3750,9 @@ pub fn run() {
                     );
                 }));
                 let h = handle.clone();
+                let index = knowledge_index.clone();
                 bot_runner.set_on_changed(Arc::new(move || {
+                    index.touch_memories();
                     let _ = h.emit("bots-changed", ());
                 }));
                 let h = handle.clone();
@@ -3575,8 +3771,16 @@ pub fn run() {
             if data.path.is_absolute() && data.path.is_dir() {
                 let h = handle.clone();
                 let store = Arc::clone(&chats);
+                let index = knowledge_index.clone();
+                let watch_gate = Arc::clone(&gate);
+                let watch_files = Arc::clone(&files_service);
                 if let Ok(w) = watcher::watch(&data.path, move |changed| {
                     if changed.projects {
+                        // T18c: areas added or removed: their watchers and the index follow.
+                        if index.started() {
+                            search_commands::watch_areas(&watch_gate, &watch_files);
+                            index.touch_all();
+                        }
                         let _ = h.emit("projects-changed", ());
                     }
                     if changed.sessions {
@@ -3590,6 +3794,18 @@ pub fn run() {
                         *g = Some(w);
                     }
                 }
+            }
+            // T18c: the search index starts a moment after launch (the first paint goes first); in the
+            // smoke runs of other rounds only at the first search.
+            if !smoke || smoke_mode.as_deref() == Some("knowledge-search") {
+                knowledge_index.start(if smoke {
+                    std::time::Duration::ZERO
+                } else {
+                    std::time::Duration::from_millis(1500)
+                });
+                let gate = Arc::clone(&gate);
+                let files = Arc::clone(&files_service);
+                std::thread::spawn(move || search_commands::watch_areas(&gate, &files));
             }
             // A single timer for all bot schedules (no polling).
             if !smoke || smoke_mode.as_deref() == Some("bot") {

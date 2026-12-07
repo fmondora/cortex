@@ -29,9 +29,10 @@ pub fn resting() -> bool {
 /// on any screen), `review` (T14: forged workspaces and a held worktree through the real IPC), `tabs`
 /// (T16a: two launches, the Notes tabs and their restore), `areas` (T17: the T13a walk, looking for
 /// the old name «Project»), `areas-plant` (T17: the same with one planted, to prove it bites),
-/// `knowledge-sources` (T18a: the four source groups of the Knowledge pane, read-only tabs) and
-/// `mcp-registry` (T18b: an added MCP with a secret, tested, granted to one bot, two fake turns).
-pub const MODES: [&str; 20] = [
+/// `knowledge-sources` (T18a: the four source groups of the Knowledge pane, read-only tabs),
+/// `mcp-registry` (T18b: an added MCP with a secret, tested, granted to one bot, two fake turns) and
+/// `knowledge-search` (T18c: the local search index, its scope, the UI, a rebuild).
+pub const MODES: [&str; 21] = [
     "chat",
     "terminal",
     "session",
@@ -52,6 +53,7 @@ pub const MODES: [&str; 20] = [
     "areas-plant",
     "knowledge-sources",
     "mcp-registry",
+    "knowledge-search",
 ];
 
 /// `Some(mode)` with `CORTEX_SMOKE=<mode>` (one of [`MODES`]), only in debug builds.

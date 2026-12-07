@@ -1,0 +1,42 @@
+{
+  "hits": [
+    {
+      "areaId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "group": "notes",
+      "kind": "note",
+      "line": 4,
+      "ref": "file:notes/roadmap.md",
+      "snippet": [
+        { "match": false, "text": "…first line The " },
+        { "match": true, "text": "quasar" },
+        { "match": false, "text": " parser comes next." }
+      ],
+      "term": "quasar",
+      "title": "Roadmap"
+    },
+    {
+      "areaId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "group": "memories",
+      "kind": "memory",
+      "line": 3,
+      "ref": "memory:B0000000-0000-4000-8000-000000000001:MEMORY.md",
+      "snippet": [
+        { "match": false, "text": "- The " },
+        { "match": true, "text": "quasar" },
+        { "match": false, "text": " build uses npm." }
+      ],
+      "term": "quasar",
+      "title": "MEMORY.md · Reviewer"
+    },
+    {
+      "areaId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+      "group": "history",
+      "kind": "session",
+      "ref": "session:20000000-0000-0000-0000-000000000003",
+      "snippet": [{ "match": true, "text": "Quasar" }, { "match": false, "text": " refactor" }],
+      "title": "Quasar refactor"
+    }
+  ],
+  "status": { "done": 12, "inMemory": false, "items": 12, "state": "ready", "total": 12 },
+  "truncated": false
+}

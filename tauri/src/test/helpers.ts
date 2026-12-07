@@ -6,9 +6,12 @@ import { useBots } from '../state/bots'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
 import type { FolderCheck, KnowledgeDoc, KnowledgeEntry, KnowledgeSources } from '../ipc/types'
+import type { IndexStatus, SearchHit, SearchQuery, SearchResults } from '../ipc/types'
 import type { InferProgress, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineQuestion, PipelineView, RunView, SaveOutcome } from '../ipc/types'
 import { usePipelines } from '../state/pipelines'
 import { useKnowledge } from '../state/knowledge'
+import { useSearch } from '../state/search'
+import { useJump } from '../files/jump'
 import { initialMcp, useMcp } from '../state/mcp'
 import type { EnvInput, EnvRowView, McpCall, McpCallFilter, McpEntry, McpEntryInput, McpPolicy, McpScopeRow, McpScopeView } from '../ipc/types'
 import type { AppStateFile, AppStatePatch } from '../ipc/types'
@@ -58,6 +61,8 @@ export function resetStore() {
   usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
   useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
   useKnowledge.setState({ api: null, sources: {}, errors: {}, docs: {}, docErrors: {}, collapsed: {} })
+  useSearch.setState({ api: null, open: false, query: '', area: 'all', group: null, results: null, pending: false, error: null, status: null })
+  useJump.setState({ targets: {} })
   useMcp.setState({ ...initialMcp, registries: {}, errors: {}, tests: {}, scopes: {}, scopeErrors: {}, calls: {}, policy: null })
   clearViews()
 }
@@ -449,7 +454,31 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const appState: AppStateFile = structuredClone(boot.state ?? emptyState())
   /** T18a: bot memory files by `BOTID:file` (every bot has SOUL.md and MEMORY.md unless set here;
    *  `null` hides a file). Reads are counted: nothing here can be written. */
-  const knowledge = { files: new Map<string, string | null>(), reads: [] as string[] }
+  const knowledge = { files: new Map<string, string | null>(), reads: [] as string[], searches: [] as SearchQuery[], status: { state: 'ready', done: 0, total: 0, items: 0, inMemory: false } as IndexStatus }
+  /** T18c: a substring search over the fake sources (the fake files belong to the first area asked). */
+  const fakeSearch = (q: SearchQuery): SearchResults => {
+    const words = q.query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+    const hits: SearchHit[] = []
+    const areas = q.areas ?? boot.projects.projects.map((p) => p.id)
+    const add = (areaId: string, group: SearchHit['group'], kind: SearchHit['kind'], ref: string, title: string, text: string) => {
+      if (q.groups && !q.groups.includes(group)) return
+      const low = text.toLowerCase()
+      if (!words.length || !words.every((w) => low.includes(w) || title.toLowerCase().includes(w))) return
+      const at = low.indexOf(words[0])
+      const line = at >= 0 ? text.slice(0, at).split('\n').length : undefined
+      const term = at >= 0 ? text.slice(at, at + words[0].length) : undefined
+      const snippet = at >= 0 ? [{ text: text.slice(Math.max(0, at - 20), at), match: false }, { text: term!, match: true }, { text: text.slice(at + words[0].length, at + words[0].length + 30), match: false }] : [{ text: title, match: false }]
+      hits.push({ areaId, group, kind, ref, title, snippet, ...(line ? { line } : {}), ...(term ? { term } : {}) })
+    }
+    if (areas[0]) for (const [path, text] of fs) add(areas[0], 'notes', /\.(md|markdown)$/i.test(path) ? 'note' : 'file', `file:${path}`, path, text)
+    for (const a of areas) {
+      for (const b of placeBots(a)) for (const [file, text] of memoryFiles(b)) add(a, 'memories', 'memory', `memory:${b.config.id.toUpperCase()}:${file}`, `${file} · ${b.config.name}`, text)
+      for (const c of db.values()) if (c.projectID === a) add(a, 'history', 'chat', `chat:${c.id}`, c.title, c.messages.map((m) => m.text).join('\n\n'))
+      for (const v of sessions.values()) if (v.session.projectID === a) add(a, 'history', 'session', `session:${v.session.id}`, v.session.title, v.session.agent?.prompt ?? '')
+    }
+    const limit = Math.min(q.limit ?? 200, 200)
+    return { hits: hits.slice(0, limit), truncated: hits.length > limit, status: structuredClone(knowledge.status) }
+  }
   const memoryFiles = (b: BotView): [string, string][] => {
     const id = b.config.id.toUpperCase()
     const out = new Map<string, string>([
@@ -662,6 +691,21 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       throw { kind: 'invalidData', message: 'Invalid knowledge reference.' }
     }),
     smokeKnowledgeReport: vi.fn(async () => undefined),
+    searchKnowledge: vi.fn(async (q: SearchQuery) => {
+      knowledge.searches.push(structuredClone(q))
+      return fakeSearch(q)
+    }),
+    knowledgeIndexStatus: vi.fn(async () => structuredClone(knowledge.status)),
+    cancelKnowledgeIndex: vi.fn(async () => {
+      knowledge.status = { ...knowledge.status, state: 'cancelled' }
+      return structuredClone(knowledge.status)
+    }),
+    resumeKnowledgeIndex: vi.fn(async () => {
+      knowledge.status = { ...knowledge.status, state: 'indexing' }
+      return structuredClone(knowledge.status)
+    }),
+    smokeSearchDropIndex: vi.fn(async () => undefined),
+    smokeSearchReport: vi.fn(async () => undefined),
     scanFiles: vi.fn(async (projectId: string) => fakeTree(projectId, fs, folders)),
     readFile: vi.fn(async (_p: string, path: string) => {
       const t = fs.get(path)

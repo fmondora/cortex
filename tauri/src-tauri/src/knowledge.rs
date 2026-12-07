@@ -156,7 +156,8 @@ fn instruction_name_ok(name: &str) -> bool {
         && name.to_lowercase().ends_with(".md")
 }
 
-fn memory_files(dir: &Path) -> Vec<String> {
+/// The memory files of a bot folder, relative (`SOUL.md`, `MEMORY.md`, `istruzioni/<name>.md`).
+pub fn memory_files(dir: &Path) -> Vec<String> {
     let mut out = vec![];
     for f in [SOUL_FILE, MEMORY_FILE] {
         if plain_file(&dir.join(f)) {
@@ -178,7 +179,7 @@ fn memory_files(dir: &Path) -> Vec<String> {
     out
 }
 
-fn memory_title(file: &str) -> String {
+pub fn memory_title(file: &str) -> String {
     match file.strip_prefix(&format!("{INSTRUCTIONS_DIR}/")) {
         Some(n) => format!("Instructions · {}", n.trim_end_matches(".md")),
         None => file.to_string(),
@@ -337,11 +338,28 @@ fn role_label(r: Role) -> &'static str {
 
 /// The chat as a transcript: user and assistant text; tools as one line (no payloads).
 pub fn transcript(c: &Conversation) -> String {
+    transcript_with(c, true)
+}
+
+/// T18c: the transcript the search index keeps: the same lines as [`transcript`] (so a line number
+/// means the same in both), with the tool and system lines left blank: only user and assistant text.
+pub fn transcript_text(c: &Conversation) -> String {
+    transcript_with(c, false)
+}
+
+fn transcript_with(c: &Conversation, all: bool) -> String {
     let mut out = String::new();
+    let mut push = |line: String, keep: bool| {
+        if keep {
+            out.push_str(&line);
+        } else {
+            out.push_str(&"\n".repeat(line.matches('\n').count()));
+        }
+    };
     for m in &c.messages {
         let when = iso_secs::format(&m.date);
         if let Some(t) = &m.tool {
-            out.push_str(&format!("*{} · {}*\n\n", t.name, t.summary.trim()));
+            push(format!("*{} · {}*\n\n", t.name, t.summary.trim()), all);
             continue;
         }
         let text = m.text.trim();
@@ -349,11 +367,14 @@ pub fn transcript(c: &Conversation) -> String {
             continue;
         }
         match m.role {
-            Role::System => out.push_str(&format!("*{}: {text}*\n\n", role_label(m.role))),
-            r => out.push_str(&format!("**{}** · {when}\n\n{text}\n\n", role_label(r))),
+            Role::System => push(format!("*{}: {text}*\n\n", role_label(m.role)), all),
+            r => push(
+                format!("**{}** · {when}\n\n{text}\n\n", role_label(r)),
+                true,
+            ),
         }
     }
-    if out.is_empty() {
+    if out.is_empty() && all {
         out.push_str("*No messages yet.*\n");
     }
     out

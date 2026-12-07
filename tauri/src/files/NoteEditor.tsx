@@ -10,6 +10,7 @@ import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers } f
 import { useEffect, useRef } from 'react'
 import { docKey, editorOf, registerEditor, rememberView, useFiles, viewOf, type NoteMode } from '../state/files'
 import { codeHighlight } from './codeHighlight'
+import { jumpRange, useJump, type JumpTarget } from './jump'
 import { codeTheme, cortexTheme, markdownHighlight, sourceTheme } from './cmTheme'
 import { livePreview } from './live'
 
@@ -57,6 +58,26 @@ export function codeState(text: string, path: string): EditorState {
   })
 }
 
+/** T18c: the cursor on the search match, scrolled to the middle. */
+export function applyJump(view: EditorView, t: JumpTarget) {
+  const r = jumpRange(view.state.doc.toString(), t)
+  if (!r) return
+  view.dispatch({ selection: EditorSelection.single(r.from, r.to), effects: EditorView.scrollIntoView(r.from, { y: 'center' }) })
+  // Where the view put the reader, for the tests and the smoke (the editor's own state says it too).
+  const host = view.dom.parentElement
+  if (host) host.dataset.jumped = view.state.sliceDoc(r.from, r.to) || `line ${view.state.doc.lineAt(r.from).number}`
+}
+
+/** Applies the pending jump for `key` once the view exists (and every new one after). */
+function useJumpTo(key: string, view: React.RefObject<EditorView | null>) {
+  const target = useJump((s) => s.targets[key])
+  useEffect(() => {
+    if (!target || !view.current) return
+    applyJump(view.current, target)
+    useJump.getState().done(key, target.seq)
+  }, [key, target, view])
+}
+
 export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectId: string; path: string; text: string; mode: NoteMode; readOnly: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -75,7 +96,8 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
     // read at opening is stale after a save.
     const d = useFiles.getState().docs[key]
     const start = editorOf(key)?.getText() ?? d?.draft ?? (d?.content ? d.base : latest.current)
-    const saved = viewOf(key)
+    // T18c: a search result opens at its match, not where the reader was.
+    const saved = useJump.getState().targets[key] ? undefined : viewOf(key)
     const view = new EditorView({
       parent: host.current,
       state: noteState(
@@ -127,16 +149,24 @@ export function NoteEditor({ projectId, path, text, mode, readOnly }: { projectI
     viewRef.current?.dispatch({ effects: modeSlot.current.reconfigure(modeExtensions(mode, readOnly)) })
   }, [mode, readOnly])
 
+  useJumpTo(key, viewRef)
+
   return <div ref={host} className={`note-editor h-full min-h-0 mode-${mode}`} data-testid="note-editor" data-path={path} />
 }
 
-export function CodeView({ path, text }: { path: string; text: string }) {
+export function CodeView({ path, text, jumpKey }: { path: string; text: string; jumpKey?: string }) {
   const host = useRef<HTMLDivElement>(null)
+  const viewRef = useRef<EditorView | null>(null)
   useEffect(() => {
     if (!host.current) return
     const view = new EditorView({ parent: host.current, state: codeState(text, path) })
-    return () => view.destroy()
+    viewRef.current = view
+    return () => {
+      viewRef.current = null
+      view.destroy()
+    }
   }, [path, text])
+  useJumpTo(jumpKey ?? '', viewRef)
   return <div ref={host} className="code-view h-full min-h-0" data-testid="code-view" data-path={path} />
 }
 

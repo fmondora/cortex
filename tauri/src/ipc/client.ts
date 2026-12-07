@@ -29,6 +29,9 @@ import {
   type ChatIndex,
   type KnowledgeDoc,
   type KnowledgeSources,
+  type IndexStatus,
+  type SearchQuery,
+  type SearchResults,
   type ChatMode,
   type ChatSummary,
   type ChatWorkspace,
@@ -137,6 +140,8 @@ export type AppEvents = {
   agentPaused?(n: PausedNotice): void
   /** T16a: ⌘W from the app menu while the Notes pane has said it owns it: close the active tab. */
   closeTab?(): void
+  /** T18c: the search index's progress (throttled by Rust). */
+  knowledgeIndexChanged?(s: IndexStatus): void
 }
 
 export type IpcClient = {
@@ -222,6 +227,16 @@ export type IpcClient = {
   /** T18a: one read-only item (there is no write counterpart). */
   readKnowledge(projectId: string, itemRef: string): Promise<KnowledgeDoc>
   smokeKnowledgeReport(report: Record<string, unknown>): Promise<void>
+  /** T18c: a query over the areas' knowledge (at most 200 results; the areas it names only). */
+  searchKnowledge(query: SearchQuery): Promise<SearchResults>
+  knowledgeIndexStatus(): Promise<IndexStatus>
+  /** Stops the running build; what is indexed stays searchable. */
+  cancelKnowledgeIndex(): Promise<IndexStatus>
+  /** After a cancel: checks everything again. */
+  resumeKnowledgeIndex(): Promise<IndexStatus>
+  /** T18c (debug only): deletes the index file of the `knowledge-search` smoke, then its report. */
+  smokeSearchDropIndex(): Promise<void>
+  smokeSearchReport(report: Record<string, unknown>): Promise<void>
   scanFiles(projectId: string): Promise<FileTree>
   readFile(projectId: string, path: string): Promise<FileContent>
   fileStatus(projectId: string, path: string): Promise<FileStatus>
@@ -483,6 +498,12 @@ export const tauriClient: IpcClient = {
   knowledgeSources: (projectId) => call<KnowledgeSources>('knowledge_sources', { projectId }),
   readKnowledge: (projectId, itemRef) => call<KnowledgeDoc>('read_knowledge', { projectId, itemRef }),
   smokeKnowledgeReport: (report) => call<void>('smoke_knowledge_report', { report }),
+  searchKnowledge: (query) => call<SearchResults>('search_knowledge', { query }),
+  knowledgeIndexStatus: () => call<IndexStatus>('knowledge_index_status'),
+  cancelKnowledgeIndex: () => call<IndexStatus>('cancel_knowledge_index'),
+  resumeKnowledgeIndex: () => call<IndexStatus>('resume_knowledge_index'),
+  smokeSearchDropIndex: () => call<void>('smoke_search_drop_index'),
+  smokeSearchReport: (report) => call<void>('smoke_search_report', { report }),
   scanFiles: (projectId) => call<FileTree>('scan_files', { projectId }),
   readFile: (projectId, path) => call<FileContent>('read_file', { projectId, path }),
   fileStatus: (projectId, path) => call<FileStatus>('file_status', { projectId, path }),
@@ -616,6 +637,7 @@ export const tauriClient: IpcClient = {
       listen<OwnerChanged>('session-owner-changed', (e) => h.sessionOwnerChanged?.(e.payload)),
       listen<PausedNotice>('agent-paused', (e) => h.agentPaused?.(e.payload)),
       listen('close-tab', () => h.closeTab?.()),
+      listen<IndexStatus>('knowledge-index-changed', (e) => h.knowledgeIndexChanged?.(e.payload)),
     ])
     return () => offs.forEach((off) => off())
   },

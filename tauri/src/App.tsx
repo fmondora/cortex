@@ -10,6 +10,9 @@ import { useBots } from './state/bots'
 import { NewBotSheet } from './bots/NewBotSheet'
 import { placeId } from './bots/model'
 import { QuickOpen } from './files/QuickOpen'
+import { KnowledgeSearch } from './files/KnowledgeSearch'
+import { useSearch } from './state/search'
+import { runSearchSmoke } from './files/smokeSearch'
 import { runFilesSmoke } from './files/smoke'
 import type { Focus } from './ipc/types'
 import { MainPane } from './shell/MainPane'
@@ -83,6 +86,7 @@ function useAppEvents() {
     useBots.getState().setApi(api)
     useAgentic.getState().setApi(api)
     useKnowledge.getState().setApi(api)
+    useSearch.getState().setApi(api)
     usePipelines.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
@@ -127,6 +131,8 @@ function useAppEvents() {
         closeTab: () => {
           if (!closeTabFromMenu()) void api.setNotesTabs(false).catch(() => undefined)
         },
+        // T18c: the search index's progress.
+        knowledgeIndexChanged: (s) => useSearch.getState().setStatus(s),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -582,6 +588,18 @@ function useMcpSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=knowledge-search (T18c, debug only): the search index through the UI (see `files/smokeSearch.ts`). */
+function useSearchSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'knowledge-search' || !api || started.current) return
+    started.current = true
+    void runSearchSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=review (T14, debug only): forged workspaces and a held worktree (see `shell/smokeReview.ts`). */
 function useReviewSmoke() {
   const boot = useApp((s) => s.boot)
@@ -599,6 +617,7 @@ export function Shell() {
   useTabsSmoke()
   useKnowledgeSmoke()
   useMcpSmoke()
+  useSearchSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()
@@ -628,6 +647,7 @@ export function Shell() {
         <MainPane />
       </div>
       <QuickOpen />
+      <KnowledgeSearch />
       <NewBotSheet />
     </div>
   )

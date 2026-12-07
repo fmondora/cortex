@@ -68,6 +68,8 @@ pub struct FileStatus {
 pub type ChangedSink = Arc<dyn Fn(FilesChanged) + Send + Sync>;
 /// `agentic-changed` (T6): the id of the place whose agentic map must be reread.
 pub type AgenticSink = Arc<dyn Fn(String) + Send + Sync>;
+/// T18c: Cortex wrote these relative paths of a place (saved, created, renamed: old and new path).
+pub type WrittenSink = Arc<dyn Fn(&str, &[String]) + Send + Sync>;
 
 /// Open files watched per project: the WebView shows at most two (pane and next to the chat); a few
 /// extra entries cover quick switches.
@@ -106,6 +108,7 @@ pub struct FilesService {
     projects: Projects,
     sink: Arc<Mutex<Option<ChangedSink>>>,
     agentic_sink: Arc<Mutex<Option<AgenticSink>>>,
+    written_sink: Mutex<Option<WrittenSink>>,
     options: ScanOptions,
     seq: std::sync::atomic::AtomicU64,
     /// In the tests the watcher can be turned off.
@@ -131,6 +134,7 @@ impl FilesService {
             projects: Arc::new(Mutex::new(HashMap::new())),
             sink: Arc::new(Mutex::new(None)),
             agentic_sink: Arc::new(Mutex::new(None)),
+            written_sink: Mutex::new(None),
             options,
             seq: std::sync::atomic::AtomicU64::new(0),
             watch_enabled,
@@ -146,6 +150,19 @@ impl FilesService {
     pub fn set_on_agentic_changed(&self, sink: AgenticSink) {
         if let Ok(mut g) = self.agentic_sink.lock() {
             *g = Some(sink);
+        }
+    }
+
+    pub fn set_on_written(&self, sink: WrittenSink) {
+        if let Ok(mut g) = self.written_sink.lock() {
+            *g = Some(sink);
+        }
+    }
+
+    fn written(&self, project: &ProjectRef, paths: &[String]) {
+        let s = self.written_sink.lock().ok().and_then(|g| g.clone());
+        if let Some(s) = s {
+            s(&up(&project.id), paths);
         }
     }
 
@@ -341,6 +358,9 @@ impl FilesService {
                 self.remember_open(project, &rel, if link { None } else { identity }, h);
             }
         }
+        if out.status == WriteStatus::Saved {
+            self.written(project, std::slice::from_ref(&rel));
+        }
         Ok(out)
     }
 
@@ -352,7 +372,9 @@ impl FilesService {
         body: &str,
     ) -> CortexResult<String> {
         self.gate.check()?;
-        doc::create_note(Path::new(&project.root_path), dir, title, body)
+        let rel = doc::create_note(Path::new(&project.root_path), dir, title, body)?;
+        self.written(project, std::slice::from_ref(&rel));
+        Ok(rel)
     }
 
     pub fn rename(&self, project: &ProjectRef, path: &str, new_name: &str) -> CortexResult<String> {
@@ -374,6 +396,7 @@ impl FilesService {
                 }
             }
         });
+        self.written(project, &[old, new_rel.clone()]);
         Ok(new_rel)
     }
 

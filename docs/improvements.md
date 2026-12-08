@@ -370,3 +370,190 @@ a section called **Knowledge** replaces «Files». Everything in it is queryable
 3. Opening and saving a note without edits does not change a single byte.
 4. Editor text uses a monospaced font; changing it in Settings applies at once.
 5. English UI strings in `labels.ts`; smoke covering split, typed tabs and round-trip of a fixture note.
+
+## I15 · Knowledge stays fast under load and is clearer to use · `perf` `usability`
+
+*Reported by Francesco on 8 Dec 2026: Knowledge › Notes is slow (first while an agent was writing, then
+when just opening the notes of a ~2,000-file area), and he hopes it is usable (a usability pass of the
+T20 Release on an isolated instance, same day). Measured on `/tmp` fixtures only, never on his data.*
+
+### A. Performance
+
+#### Writes in an area (an agent, git, a build, our own autosave)
+
+**Today.**
+- Every change in an area folder (an agent or bot writing, git, a build, our own autosave ~1 s after
+  typing) costs two or three full rescans of that area, with no coalescing:
+  1. `lib.rs` `files_service.set_on_changed`: any batch with a `.md` path spawns a **new thread** running
+     `TriageService::refresh(Some(area))` (T20b), which runs a full `scanner::scan` of the area, rebuilds
+     its own cache (cloning every note entry) and rereads `triage-state.json`. One thread per event.
+  2. The same callback emits `files-changed`; `state/files.ts` `onFilesChanged` calls `loadTree`
+     whenever the area's tree is loaded (the Chat pane loads it too, for @ mentions). `scan_files` runs
+     another full scan, rebuilds `FilesService`'s cache and sends the **whole tree** again (1.3 MB of
+     JSON with 5,000 notes, 3 MB with 20,000 entries). The frontend parses it and re-renders the
+     Knowledge column (`NotesList` reruns `collectNotes`, sorting every note) and `FileTree`.
+     `treeSeq` drops stale results, but every scan still runs to the end.
+  3. The T18c index (`touch_paths`) re-reads only what changed: small.
+- Three separate scanners walk the same folder (`FilesService`, `TriageService`, the search
+  `sources`), each with its own cache; at launch all three cold-scan every area.
+
+**Measured** (8 Dec, MacBook, `/tmp` fixtures, scratch Release build of `57cc8a8`, an agent writing
+one note every 100 ms for ~25 s, Knowledge open):
+
+| area | app CPU during the burst | of which triage | `scan_files` reloads | index |
+|---|---|---|---|---|
+| 30 notes | 2.1 s | – | – | – |
+| 5,000 notes + 1,500 attachments (6,500 files) | 23.0 s (~1 core) | ~12.7 s | ~8.7 s | ~1.6 s |
+| 5,000 notes + 15,000 code files (20,000 entries) | 49.0 s (~2 cores) | ~21.6 s | (rest) | – |
+
+Plus WebContent ~3.9 s for the tree re-renders (5,000 notes). Each tree update reaches the screen
+162 ms (6,500 files) or 264 ms (20,000) after the write (debug build). One-off costs are fine: cold scan 120 ms
+(Release), warm 18 to 42 ms, first frame of a 2 MB note 55 ms, typing 1 ms per key, the full index of
+27,000 files in under 4 s. Side finding: the 20,000-entry cap cut 300 of the 5,000 notes.
+
+**Proposal.**
+- One scanner per area, owned by `FilesService`: a snapshot (entries + titles/tags) updated
+  **incrementally** from the watcher's paths (stat and reread only those; full rescan only on
+  `rescan` or a folder move). Triage and the search index read that snapshot instead of scanning.
+- Triage: on a change, look only at the changed `.md` paths (tag `#triage` added or removed); a full
+  scan only at launch. A single worker with a coalescing queue, not a thread per event.
+- `files-changed` → frontend: coalesce per area (one scan in flight + one pending, trailing 300 ms),
+  and send a **patch** (added, removed, changed entries) instead of the whole tree; or have
+  `scan_files` return a revision and skip the payload when unchanged.
+- Frontend: keep the sorted notes list in the store and update it from the patch; don't reload the
+  tree for an area that's on screen nowhere; don't re-render for our own autosave (same entry, new mtime).
+- Notes cap: count the 20,000 entries after notes, so notes are never cut by code files.
+
+**Acceptance criteria.**
+1. A new perf smoke (`scripts/smoke-perf-knowledge.sh`, Release-like) with the 6,500-file fixture
+   and an agent writing 10 notes/s for 20 s: app CPU under 3 s, WebContent under 1.5 s, longest UI
+   task under 50 ms, each new note in the list within 300 ms.
+2. Same with 20,000 entries: app CPU under 5 s.
+3. Typing in a note in that area: no `scan_files` and no triage refresh per autosave (counted).
+4. `#triage` tasks still created exactly once (T20b smoke unchanged); search still finds the new notes.
+5. No change in any existing file format.
+
+#### Cold open of a 2,000-note area (8 Dec 2026)
+
+*Francesco: Knowledge › Notes is slow just when opening the notes of an area of about 2,000 files.*
+Measured on `/tmp` fixtures only: `notes2k` (2,006 notes in 4 levels of folders, frontmatter, wikilinks,
+six notes of 100–500 KB) and `notes2k-clutter` (the same plus `.git`, two `node_modules`, 700 attachments,
+500 images, a 3,500-file `vendor/`, `dist/`: 6,746 listed entries). Real WebView, scratch builds of
+`74c5a24` (T17, what runs as PID 46324) and `57cc8a8` (HEAD), release optimisations, three runs each.
+
+| stage | notes2k | notes2k-clutter |
+|---|---|---|
+| Rust `scan_files`, cold (walk, stat, read 16 KB of every note) | 242 ms | 264 ms |
+| … warm (cache hit) / metadata reads alone | 12 ms / 45 ms | 25 ms / 45 ms |
+| tree build + JSON serialisation (Rust) | 0.9 + 0.4 ms | 1.9 + 0.8 ms |
+| tree JSON | 487 KB | 1,103 KB |
+| `scan_files` through the real IPC, cold (T17 / HEAD) | 280–309 / 295–330 ms | 271–340 / 331–359 ms |
+| JSON parse, `collectNotes` sort, `fileIndex` (frontend) | 1 + 4–5 + 0 ms | 1–3 + 3–4 + 0–1 ms |
+| open the area to the first list on screen (second, warm scan + render; T17 / HEAD) | 25–29 / 34–35 ms | 35–48 / 57–58 ms |
+| rows in the DOM on open (T17 / HEAD) | 17 tree rows / 200 notes + 17 | 22 / 400 + 22 |
+| **expand «Notes» (every row rendered): UI thread blocked (T17 / HEAD)** | **1.3–2.3 s / 0.53 s** | **1.3 s / 0.54 s** |
+| … DOM nodes after the expand (T17 / HEAD) | 52,698 / 30,711 | 52,776 / 31,752 |
+| launch CPU in the first 12 s, app + WebContent (T17 / HEAD) | 0.37+0.31 / 0.61+0.43 s | 0.44+0.21 / 0.93+0.40 s |
+| FTS index, first build / later launches (HEAD) | 188 ms / 17 ms | 690 ms / 36 ms |
+| `scan_agentic` on open (HEAD) | 29 ms | 37 ms |
+
+**Reading.** The data path is fast (a quarter of a second cold, once). The cost is the **rendering of the
+tree**: `FileTree` renders every row of an expanded folder with about 13 DOM nodes each and no windowing.
+Expanding «Notes», or typing in the filter (which opens every folder), puts 2,000+ rows in the DOM in one
+task: 1.3–2.3 s frozen at T17, 0.5 s at HEAD (4,052 tree items at T17 because the Files tab in sidebar 2
+and the pane each mount a tree). HEAD is faster here only because the Knowledge list caps at 200 rows
+(`LIST_LIMIT`, «N more», which makes the other 1,800 notes unreachable) and mounts one tree; it is still a
+half-second freeze, and it costs more at launch (+0.25 to +0.5 s CPU: index, triage, knowledge sources).
+Not reproducible with these fixtures: a multi-second wait with nothing expanded. On a real disk the cold
+read of 2,000 notes (first touch of every file) comes on top of the 250 ms; I could not drop the page cache
+(no sudo) and did not touch his folder. A counts-only profiling script for him to run is in
+`/tmp/cortex-perf/area-profile.sh`.
+
+**Also found.**
+- Opening Knowledge fires **two `scan_files` at once** (sidebar column and pane; `loadTree` has no
+  in-flight sharing, `treeSeq` only drops stale results). `FilesService::scan` takes the cache with
+  `mem::take`, so the second scan starts with an empty cache: both are cold, each ships 0.5–1.1 MB.
+- `FileTree` filter: `filterTree` + `collectNotes` + `visibleRows` are cheap (4–11 ms), the render of every
+  matching row is not.
+- At launch HEAD runs four cold scans of every area close together: UI, triage (after 3 s), index,
+  watcher setup.
+
+**Fixes to add to I15.**
+1. Window the rows of `FileTree` and of the Notes list (render only what is visible plus a margin, fixed
+   row height); remove the 200-row cap so every note is reachable. Expanding «Notes» or filtering
+   2,000 notes: longest UI task under 50 ms, under 400 DOM nodes for the rows.
+2. One tree mounted per area at a time (not sidebar 2 and pane together); no hidden tree.
+3. Share one in-flight `scan_files` per area (the second caller awaits the first); in Rust keep the cache
+   behind a lock instead of `mem::take`, so concurrent callers share it. Cold open = one scan.
+4. Start triage and the index after the first screen is up (e.g. 2 s after launch, one at a time), reading
+   the shared snapshot from I15's incremental scanner instead of scanning again.
+5. Filter: debounce 120 ms, show at most the first 200 matches with a «Show all» row, windowed.
+6. Optional: persist titles and tags per area (`<data>/scan-cache`, rebuildable) so a cold launch reads
+   only files whose mtime or size changed, which removes the per-note reads on a slow disk.
+
+**Acceptance criteria (added).**
+7. `scripts/smoke-perf-knowledge.sh` on the 2,000-note fixture and the clutter variant: open to first list
+   under 150 ms; expand «Notes» longest task under 50 ms; one `scan_files` per open (counted); launch CPU
+   in the first 12 s under 0.5 s for the app.
+8. All 2,000 notes reachable in the list by scrolling; keyboard navigation (arrows, Home/End) unchanged.
+
+### B. Usability findings (hands-on pass, 8 Dec 2026, T20 Release, isolated instance with fixtures)
+
+Screens were rendered from the real UI against the fake backend (the Mac screen was locked); no WebKit
+layout, drag or animation checks.
+
+1. **Two switchers with the same words.** Sidebar 2 has «Chat · Knowledge · Agents»; the pane has «Chat ·
+   Terminal · Knowledge · Agents». They do different things: clicking Chat in sidebar 2 while the pane shows
+   Knowledge moves the Knowledge tree into the centre and leaves three columns.
+2. **Split view: the editor header overlaps.** With two panes the mode switch (Live · Source · Read) is
+   drawn over itself («Bl Live eSource») and the path is cut to «alfa / notes / I»: the file name is lost.
+3. **Saving an MCP closes the note being read** (the saved entry replaces the preview tab), and
+   «Test connection» exists only after saving, so a wrong command is saved before it can be tested.
+4. **Ask chats stay «New chat»** in the tab header and in «Session & chat history», and the field says
+   «Write to Claude…» instead of inviting a question about the area.
+5. **Search results show the path and raw markdown**: «notes/Roadmap.md» where the sidebar says
+   «Roadmap»; snippets contain `**`, code fences and start in the middle of a word.
+6. **Technical details shown to the user**: «Added in Cortex: launch details in mcp-registry.json, secrets
+   in the secret store.», «No MCP servers in the area's files (.mcp.json and the like).»
+7. **The sidebar is too narrow**: the search placeholder reads «Search knov», the «Notes…» header is cut,
+   «Concurrent bots: 0 of 2 · queued: 0» wraps badly.
+8. **No ⌘, for Settings** (not in the code, not in the app menu).
+9. **A missing area can be picked in Add MCP**, with no hint that its folder is gone.
+
+### C. Proposal
+
+Performance (see the fixes under each measurement above): one incremental scanner per area behind a shared
+snapshot (triage and the index read it); `files-changed` coalesced per area and sent as a patch; no tree
+reload for our own autosave; the 20,000-entry cap counts notes first; **windowed rows** in the tree and in
+the notes list (no 200-row cap); one tree mounted per area; one in-flight `scan_files` per area with a
+shared Rust cache; triage and index started after the first screen.
+
+Usability:
+1. **One switcher.** The pane's «Chat · Terminal · Knowledge · Agents» is the only one; sidebar 2 follows the
+   pane (chats for Chat, the source groups for Knowledge, terminals/Sessions for Terminal, the agents list
+   for Agents) and has no tabs of its own. The stored `sidebarTab` key stays readable and is ignored.
+2. **Editor header that fits.** In narrow panes the mode switch collapses to an icon menu and the path
+   shows the file name first (middle ellipsis on the folders), with the full path in the tooltip.
+3. **Saving an MCP never replaces a dirty or pinned tab; a clean preview is kept and the MCP opens in a new
+   tab.** «Test connection» is in the Add MCP sheet itself (runs the same probe on the unsaved entry, never
+   storing secrets).
+4. **Ask chats take the title from the first question** (same rule as chats) and the field's placeholder is
+   «Ask about this area…».
+5. **Search results show the note title (path as secondary text) and a plain-text snippet** (markdown
+   stripped, cut at word boundaries, match highlighted).
+6. **User words only** where the text names files or stores: «Added in Cortex.», «No MCP servers in this
+   area yet.»; the technical detail lives in the tooltip or the README.
+7. **Sidebar 2 gets a resizable width** (default 300 px, 240–480, remembered) and its texts truncate with a
+   tooltip instead of wrapping badly; the bots counter becomes «Bots: 0 of 2 running».
+8. **⌘, opens Settings**, listed in the app menu.
+9. **A missing area is disabled in Add MCP** with the hint «Folder not found».
+
+### D. Acceptance criteria
+
+Performance: criteria 1–8 listed under A. Usability: for each of the nine items above a vitest test that
+fails without the change (renders the situation described and checks the visible behaviour), plus the
+existing smokes unchanged; English labels through `labels.ts`; no change to any on-disk format.
+
+Rounds: **T21a** cold open (windowed rows, one tree, shared scan, staggered start), **T21b** writes
+(incremental scanner, coalescing, patches, notes cap), **T21c** shell usability (items 1, 2, 7, 8),
+**T21d** MCP, Ask and search usability (items 3, 4, 5, 6, 9). Spec: `docs/impl/T21-fast-and-usable-knowledge.md`.

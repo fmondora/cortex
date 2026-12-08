@@ -698,3 +698,59 @@ Never overwrite a running bundle.
 
 **Acceptance criteria.** `~/Applications/Cortex Tauri.app` is the new build and opens on the real data; the
 copy happened with no Cortex Tauri process running (checked and reported).
+
+## I22 · Attachments in chats · `chat`
+
+*Asked by Francesco on 8 Dec 2026: «Why does the bots' chat not allow uploading images and files?»*
+
+**Today.**
+- No chat (area or bot) takes attachments. The composer (`tauri/src/chat/Composer.tsx`) takes text and `@file`
+  mentions only: `@` searches the area's files and inserts the relative path between backticks
+  (`fileReference`). A file outside the area cannot be referenced at all.
+- Every area chat mode has `Read` (`ChatMode::tools` in `chat/model.rs`: Read/Plan = `Read Glob Grep`, Edit adds
+  `Edit Write`); the turn runs in the area folder or a Session's worktree, with **no** `--add-dir`
+  (`chat/runner.rs`). Bot turns have `Read Glob Grep` in every mode (`BOT_TOOLS`), run in `bots/<slug>/` and get
+  `--add-dir` for each enabled area (`bots/runner.rs`). Ask turns have `--tools ""` (no `Read`).
+- Chats are archived, never deleted (`chat/store.rs`); a deleted bot's folder goes to the Trash
+  (`BotStore::delete`, `trash_dir`).
+
+**Proposal.** 📎, drag and drop and ⌘V in the composer of area and bot chats (not Ask). The file is copied (never
+moved) into the chat's attachments folder: `<data>/bots/<slug>/attachments/<chatId>/` for a bot chat (inside the
+bot's working folder), `<data>/attachments/<chatId>/` for an area chat (reached with `--add-dir`, the flag bot
+turns already use). The message carries the absolute paths in a fixed form; Claude reads them with `Read`,
+images included. The transcript shows a thumbnail or name and size; attachments survive restart.
+
+**Acceptance criteria.** Vitest (button, drop, paste, limits, disabled state, transcript); Rust (copy, sanitised
+names, limits, symlink refused, message form, `--add-dir`); smoke `CORTEX_SMOKE=chat-attachments` with the fake
+Claude reporting the path arrived and the file byte-identical.
+
+Round: T22f (`docs/impl/T22-engines-icons-resume-pipelines.md` §6).
+
+## I23 · Talk to Cortex (first step of the Cortex brain) · `brain` `knowledge`
+
+*Asked by Francesco on 8 Dec 2026: «I'd like to talk with Cortex. E.g. I wrote "@cortex pinna kpi-acqua" and I expect
+it to be pinned in Knowledge.» This is the first, small piece of I13 step 5 «Cortex brain», brought forward by
+Francesco on 8 Dec 2026. Routing between bots, Attentions triage, nightly consolidation and the rest of the brain
+stay later.*
+
+**Today.**
+- Nothing answers `@cortex`: in a chat it is plain text sent to the chat's agent.
+- The `cortex` MCP server (`bots/mcp.rs`) serves bots: status reads, Sessions, terminals, chats, proposals,
+  handoffs, memory, plus `cortex_search`/`cortex_read` (`search/tools.rs`), each checked against the bot's enabled
+  areas and its mode (`decide`). An Ask turn gets a server with only the two knowledge tools. No tool acts on the
+  app's UI state (pin, open, create a note).
+- Knowledge has no pinned-notes list. Pinned **tabs** exist since T16a (`state/files.ts` `setPinned`); that is a
+  tab-strip feature, not a list of notes.
+
+**Proposal.** (1) Pinned notes: a «Pinned» group at the top of the area's Knowledge column, app state in
+`<data>/tauri-areas.json`, never written into the note. (2) Cortex as an agent: a message starting with `@cortex` in
+any chat, or the «Cortex» chat at the top of sidebar 1, runs a Claude headless turn with only the `cortex` MCP
+server and new app-action tools (`cortex_pin_note`, `cortex_unpin_note`, `cortex_open`, `cortex_create_note`). Names
+are resolved in the area in context; one match acts, several ask, none says so. Every action shows in the
+transcript and can be undone.
+
+**Acceptance criteria.** Pinned group tested (pin, reorder, move follow, delete); each tool tested for scope,
+resolution 0/1/many and undo; smoke `CORTEX_SMOKE=talk-to-cortex`: «@cortex pinna kpi-acqua» pins the note within
+500 ms, Undo removes it.
+
+Rounds: T23a, T23b (`docs/impl/T23-talk-to-cortex.md`).

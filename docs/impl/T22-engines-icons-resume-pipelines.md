@@ -2,11 +2,12 @@
 
 *Implementation spec, rev. 1, 8 Dec 2026. Common rules: `00-regole-comuni.md` (English; user-facing name «Area»,
 identifiers stay `project`). Source: `docs/improvements.md` I16–I21 (read them first: they hold the current
-state found in the code); Francesco's six requests of 8 Dec 2026. Excluded: T16b (on hold).*
+state found in the code); Francesco's six requests of 8 Dec 2026, plus I22 (attachments, same day). Excluded: T16b (on hold).*
 
-Five rounds, in order: **T22a** Codex bot adapter, **T22b** Qwen Code bot adapter, **T22c** area icons, **T22d**
-reopen where I was, **T22e** pipeline states, zoom and agent popup. Each round: one commit, the standard
-verification, all existing smokes green, its own smoke (`/tmp` only). I21 (install) is a PM step, §6.
+Six rounds, in order: **T22a** Codex bot adapter, **T22b** Qwen Code bot adapter, **T22c** area icons, **T22d**
+reopen where I was, **T22e** pipeline states, zoom and agent popup, **T22f** attachments in chats. Each round: one
+commit, the standard verification, all existing smokes green, its own smoke (`/tmp` only). I21 (install) is a PM
+step, §7.
 
 ## 0. Decisions
 
@@ -28,6 +29,8 @@ Item numbers are stable (other docs cite «§0.1», «§0 item 2»).
   implicit ones; transitions are recorded in the notary as a new optional field. Validation only warns.
 - **5. Reopen where I was:** the round starts with an audit of every place and view (§4) and the smoke compares
   the whole saved state; there is no single case to reproduce (Francesco, 8 Dec 2026).
+- **6. Attachments (T22f) live with the chat:** copied, never moved, into the chat's folder; area chats reach
+  them with `--add-dir`; a path in the message, no image flag unless verified.
 
 ## 1. T22a · Codex bot adapter (I16)
 
@@ -160,7 +163,57 @@ and without states (old pipelines unchanged on save), notary with states (old ch
 (`src-tauri/tests/fixtures/pipelines/fonderia/`) extended with states: runs to the first HITL gate with fake
 agents, checks the highlighted state and the history, zooms to 200 % and Fit, opens and closes the popover.
 
-## 6. After the rounds (PM, not Claude)
+## 6. T22f · Attachments in chats (I22)
+
+**Today** (read in the code): the composer takes text and `@file` mentions only. Area chat turns
+(`chat/runner.rs` `arguments`) have `Read` in every mode (`ChatMode::tools`), run in the area folder or a Session's
+worktree, and get **no** `--add-dir`. Bot turns (`bots/runner.rs`) have `Read Glob Grep` (`BOT_TOOLS`) in every
+mode, run in `bots/<slug>/` and already pass `--add-dir` for each enabled area. Ask turns have `--tools ""`.
+Chats are archived, never deleted; a deleted bot's folder goes to the Trash (`BotStore::delete`, `trash_dir`).
+
+1. **Where.** 📎 button, drag and drop on the chat pane, and ⌘V (a screenshot or a copied file) in the composer of
+   area chats and bot chats. Not in Ask. Tauri's window drop event gives paths; a pasted image arrives as bytes
+   and is saved as `pasted-<yyyyMMdd-HHmmss>.png`; a paste with neither path nor bytes shows «Drag the file
+   instead». Pending attachments show as chips above the field (remove ×) until Send.
+2. **Copy.** Rust copies (never moves) into the chat's folder: bot chat → `<data>/bots/<slug>/attachments/<chatId>/`
+   (inside the bot's working folder, so `Read` reaches it); area chat → `<data>/attachments/<chatId>/`. Names
+   sanitised (path separators, control characters and leading dots removed, ≤ 120 bytes), collisions suffixed
+   `name 2.ext`; ≤ 20 MB per file, ≤ 10 files per message; a symlink, folder or unreadable source refused with an
+   English reason. Atomic write (temporary file + rename). `attachments/` is not indexed by search and not listed
+   as a bot memory.
+3. **Reaching it.** A bot turn needs nothing more. An area chat turn adds `--add-dir <data>/attachments/<chatId>`
+   only when the chat has attachments: the same flag bot turns already pass, so no new flag. Edit and Write stay
+   denied there (`Edit(<that dir>/**)`, `Write(<that dir>/**)` in `--disallowedTools`).
+4. **Message form** (fixed, in `tauri/README.md`): the prompt sent is the user's text, a blank line, then
+   ```
+   Attached files (read them with the Read tool):
+   - <absolute path> (<mime>, <size in KB or MB>)
+   ```
+   The chat file stores the user's text unchanged plus a new optional key on the message,
+   `attachments: [{ "name", "path" (relative to the data folder), "size", "mime" }]` (Swift ignores it); the block
+   is rebuilt from it at send time. No image flag is assumed (same rule as T22a): if `claude --help` (or Codex/Qwen
+   after T22a/b) shows a verified image flag the round may use it and document it; otherwise the path form.
+5. **Where Read is not allowed** the 📎 button, drop and paste are disabled with a tooltip saying why: Ask («Ask
+   reads only the area's knowledge»), a bot whose engine has no verified file read (Codex/Qwen until T22a/b
+   confirm it), a read-only data folder («The data folder is read-only»).
+6. **Transcript.** Images: a thumbnail from the local copy (bytes through an `invoke`, or the asset protocol if
+   already enabled in `tauri.conf.json`; never network). Other files: icon, name and size. Click opens it in Cortex
+   (image in a read-only viewer, text/Markdown as a read-only item via `ItemView`), context menu «Show in Finder».
+   A missing file shows «File no longer available».
+7. **Lifetime.** Attachments survive restart and archiving. Chats are never deleted today: the folder goes only
+   with its chat, i.e. with the bot (its folder to the Trash) or with a future chat delete, which must move the
+   folder to `trash_dir` the same way.
+
+**Acceptance (T22f).** Vitest: 📎 picks files, drop and paste add chips, limits (11th file, 21 MB) refused with a
+message, disabled state and tooltip in Ask and on a read-only folder, transcript renders thumbnail / name and size
+/ missing file. Rust: copy is byte-identical and leaves the source, sanitising and collisions, limits, symlink and
+folder refused, message form, area chat argv gains `--add-dir` only with attachments (argv byte-identical without),
+the optional key round-trips and an old chat file reads. Smoke `scripts/smoke-t22f.sh`
+(`CORTEX_SMOKE=chat-attachments`): a new fake Claude scenario logs the prompt and «reads» each listed path (SHA-256);
+one image and one PDF in an area chat and in a bot chat; relaunch keeps the thumbnails. Report
+`{"smoke":"ok","pathsArrived":4,"identical":4,"afterRestart":true}`.
+
+## 7. After the rounds (PM, not Claude)
 
 1. Re-run every smoke, one at a time.
 2. Release build without opening it: `env -u CORTEX_DATA_DIR npx tauri build --bundles app`.
@@ -177,3 +230,4 @@ agents, checks the highlighted state and the history, zooms to 200 % and Fit, op
 - Codex and Qwen as **chat** engines (chats stay Claude-only).
 - Cloud accounts and API keys for any engine.
 - A free pipeline editor (drag and drop): the board still lays nodes out automatically.
+- Attachments in Ask, and attachments sent to any engine as anything other than a path (unless a verified flag).

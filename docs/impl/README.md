@@ -26,7 +26,8 @@
 | `T19-split-editor.md` | split view, typed tabs, monospaced live-preview Markdown editor (T19a–T19b) |
 | `T20-open-improvements.md` | open improvements I1, I4–I7: Running starters, seed, checks, triage, reply language, schedule smoke (T20a–T20c) |
 | `T21-fast-and-usable-knowledge.md` | Knowledge fast under load and clearer to use (I15; T21a–T21d) |
-| `T22-engines-icons-resume-pipelines.md` | Codex and Qwen bots, area icons, reopen where I was, pipeline states/zoom/popover (I16–I20; T22a–T22e) |
+| `T22-engines-icons-resume-pipelines.md` | Codex and Qwen bots, area icons, reopen where I was, pipeline states/zoom/popover, attachments in chats (I16–I20, I22; T22a–T22f) |
+| `T23-talk-to-cortex.md` | talk to Cortex: pinned notes in Knowledge, `@cortex` and the Cortex chat with app-action tools (I23; T23a–T23b) |
 
 Plan: `../piano-tauri.md` rev. 3. Bot: `../spec-bot-v1.md` rev. 2.
 

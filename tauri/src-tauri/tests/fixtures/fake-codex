@@ -1,0 +1,203 @@
+#!/usr/bin/python3
+# FAKE Codex CLI for the tests and the smokes (T22a): never the real `codex`.
+# It accepts EXACTLY the subcommands, flags and `-c` keys listed in tauri/README.md «Engines» (the two
+# lists below; a Rust test checks they match the README): anything else exits 2 with a message, as
+# the real CLI does for an unknown argument. `exec resume` refuses the flags its help does not list.
+#   FAKE_CODEX_SCENARIO  ok | cortex | error | truncated | denial | crash   (default: ok)
+#                        A prompt containing «[scenario:<name>]» picks the scenario for that turn.
+#   FAKE_CODEX_LOG       file to append one JSON line per run: argv, cwd, the `cortex` MCP server it
+#                        received (command, args, env_vars and whether each is set, never a value),
+#                        CODEX_HOME, the resumed id.
+#   FAKE_CODEX_MCP       cortex: JSON-RPC lines sent after initialize/tools/list (default: one
+#                        tools/call of cortex_list_projects).
+#   FAKE_CODEX_MCP_OUT   cortex: the server's answers, appended.
+import fcntl, json, os, re, subprocess, sys, uuid
+
+FLAGS = ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "--oss",
+         "--local-provider", "--sandbox", "-m", "-c", "--version"]
+CONFIG_KEYS = ["model_provider", "sandbox_mode", "mcp_servers.cortex.command",
+               "mcp_servers.cortex.args", "mcp_servers.cortex.env_vars",
+               "mcp_servers.cortex.tool_timeout_sec"]
+
+BOOL = {"--json", "--skip-git-repo-check", "--ignore-user-config", "--oss"}
+VALUE = {"--local-provider", "--sandbox", "-m", "-c"}
+NOT_ON_RESUME = {"--oss", "--local-provider", "--sandbox"}
+
+
+def die(msg, code=2):
+    sys.stderr.write(f"error: {msg}\n")
+    sys.exit(code)
+
+
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("codex-cli 0.0.0-fake")
+    sys.exit(0)
+if not argv or argv[0] != "exec":
+    die(f"unexpected argument '{argv[0] if argv else ''}' found (fake Codex: only `exec`)")
+rest = argv[1:]
+resume = bool(rest) and rest[0] == "resume"
+if resume:
+    rest = rest[1:]
+opts, config, positional = {}, {}, []
+i = 0
+while i < len(rest):
+    a = rest[i]
+    if a.startswith("-") and a != "-":
+        if a not in FLAGS or a in ("exec", "resume", "--version"):
+            die(f"unexpected argument '{a}' found")
+        if resume and a in NOT_ON_RESUME:
+            die(f"unexpected argument '{a}' found (not an option of `exec resume`)")
+        if a in BOOL:
+            opts[a] = True
+            i += 1
+            continue
+        if i + 1 >= len(rest):
+            die(f"a value is required for '{a}'")
+        v = rest[i + 1]
+        if a == "-c":
+            if "=" not in v:
+                die(f"invalid override '{v}': expected key=value")
+            k, raw = v.split("=", 1)
+            if k not in CONFIG_KEYS:
+                die(f"config key '{k}' is not one Cortex documented (fake Codex)")
+            try:
+                config[k] = json.loads(raw)
+            except ValueError:
+                die(f"config value of '{k}' is not valid TOML for the fake: {raw}")
+        elif a == "--sandbox" and v not in ("read-only", "workspace-write", "danger-full-access"):
+            die(f"invalid value '{v}' for '--sandbox <SANDBOX_MODE>'")
+        elif a == "--local-provider" and v not in ("lmstudio", "ollama"):
+            die(f"invalid value '{v}' for '--local-provider'")
+        else:
+            opts[a] = v
+        i += 2
+        continue
+    positional.append(a)
+    i += 1
+want = 2 if resume else 1
+if len(positional) != want:
+    die(f"expected {want} positional argument(s), got {len(positional)}")
+session = positional[0] if resume else None
+prompt = positional[-1]
+
+env_vars = config.get("mcp_servers.cortex.env_vars") or []
+log = os.environ.get("FAKE_CODEX_LOG")
+if log:
+    entry = {
+        "argv": sys.argv[1:],
+        "cwd": os.getcwd(),
+        "resume": session,
+        "codexHome": os.environ.get("CODEX_HOME"),
+        "mcp": {
+            "command": config.get("mcp_servers.cortex.command"),
+            "args": config.get("mcp_servers.cortex.args"),
+            "envVars": {v: bool(os.environ.get(v)) for v in env_vars},
+        },
+    }
+    with open(log, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(json.dumps(entry) + "\n")
+        fcntl.flock(f, fcntl.LOCK_UN)
+
+m = re.search(r"\[scenario:([a-z_]+)\]", prompt)
+scenario = m.group(1) if m else os.environ.get("FAKE_CODEX_SCENARIO", "ok")
+thread = session or str(uuid.uuid4())
+
+
+def emit(o):
+    sys.stdout.write(json.dumps(o) + "\n")
+    sys.stdout.flush()
+
+
+def message(text, n=1):
+    emit({"type": "item.completed", "item": {"id": f"item_m{n}", "type": "agent_message", "text": text}})
+
+
+def done():
+    emit({"type": "turn.completed", "usage": {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 3}})
+
+
+if not opts.get("--json"):
+    die("the fake Codex only speaks --json")
+# Like Codex: the thread is kept under its home, sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<id>.jsonl.
+home = os.environ.get("CODEX_HOME")
+if home and not session:
+    day = os.path.join(home, "sessions", "2026", "12", "08")
+    os.makedirs(day, exist_ok=True)
+    open(os.path.join(day, f"rollout-2026-12-08T09-00-00-{thread}.jsonl"), "w").write("{}\n")
+emit({"type": "thread.started", "thread_id": thread})
+emit({"type": "turn.started"})
+
+if scenario == "ok":
+    message(f"Hello from Codex ({'resumed' if session else 'new'} {thread})")
+    done()
+elif scenario == "cortex":
+    # Talks to the `cortex` server of the -c overrides as Codex would: stdio, only the forwarded
+    # environment variables of `env_vars`.
+    command = config.get("mcp_servers.cortex.command")
+    args = config.get("mcp_servers.cortex.args") or []
+    if not command:
+        emit({"type": "turn.failed", "error": {"message": "no cortex MCP server configured"}})
+        sys.exit(1)
+    env = {"PATH": "/usr/bin:/bin"}
+    for v in env_vars:
+        if os.environ.get(v):
+            env[v] = os.environ[v]
+    reqs = [
+        {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake-codex", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    ]
+    extra = os.environ.get("FAKE_CODEX_MCP")
+    if extra and os.path.exists(extra):
+        calls = [json.loads(l) for l in open(extra) if l.strip()]
+    else:
+        calls = [{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cortex_list_projects", "arguments": {}}}]
+    data = "".join(json.dumps(r) + "\n" for r in reqs + calls)
+    for c in calls:
+        p = c.get("params", {})
+        emit({"type": "item.started", "item": {"id": f"item_{c['id']}", "type": "mcp_tool_call", "server": "cortex", "tool": p.get("name"), "arguments": p.get("arguments", {}), "result": None, "error": None, "status": "in_progress"}})
+    out = subprocess.run([command] + args, input=data, capture_output=True, text=True, env=env, timeout=60).stdout
+    outp = os.environ.get("FAKE_CODEX_MCP_OUT")
+    if outp:
+        with open(outp, "a") as f:
+            f.write(out)
+    answers = {}
+    for l in out.splitlines():
+        try:
+            o = json.loads(l)
+        except ValueError:
+            continue
+        if "id" in o:
+            answers[o["id"]] = o
+    for c in calls:
+        p = c.get("params", {})
+        a = answers.get(c["id"], {})
+        res = a.get("result")
+        failed = res is None or bool(res.get("isError"))
+        emit({"type": "item.completed", "item": {
+            "id": f"item_{c['id']}", "type": "mcp_tool_call", "server": "cortex", "tool": p.get("name"),
+            "arguments": p.get("arguments", {}),
+            "result": None if res is None else {"content": res.get("content", []), "structured_content": None},
+            "error": {"message": json.dumps(a.get("error"))} if res is None else None,
+            "status": "failed" if failed else "completed"}})
+    message(f"Talked to Cortex: {len(answers)} answers.")
+    done()
+elif scenario == "error":
+    emit({"type": "error", "message": "model “missing” not found"})
+    emit({"type": "turn.failed", "error": {"message": "model “missing” not found"}})
+    sys.exit(1)
+elif scenario == "truncated":
+    sys.stdout.write('{"type":"item.completed","item":{"id":"item_x","type":"agent_mes\n')
+    message("After a cut line.")
+    done()
+elif scenario == "denial":
+    emit({"type": "item.completed", "item": {"id": "item_c1", "type": "command_execution", "command": "touch x", "aggregated_output": "", "exit_code": None, "status": "declined"}})
+    message("I could not write.")
+    done()
+elif scenario == "crash":
+    sys.stderr.write("thread 'main' panicked at fake\n")
+    sys.exit(3)
+else:
+    die(f"unknown scenario {scenario}")

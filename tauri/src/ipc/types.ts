@@ -1230,6 +1230,8 @@ export type Capability = {
   structuredDenials: Cap
   runs: boolean
   note: string | null
+  /** T22a: the model a new bot on this platform starts with (Codex: the local Ollama one). */
+  defaultModel?: string
 }
 export type BotUpdate = { bot: BotView; notice: string | null }
 export type MemoryEntry = { id: string; text: string; createdAt: string; line?: string }
@@ -1344,12 +1346,13 @@ export const isBotTemplate = (v: unknown): v is BotTemplate =>
 const CAP_KEYS = ['model', 'headless', 'streamJson', 'resume', 'mcpPerTurn', 'readOnlyTurn', 'structuredDenials'] as const
 export const isCapability = (v: unknown): v is Capability =>
   isObj(v) &&
-  keys(v, ['provider', 'label', ...CAP_KEYS, 'runs', 'note']) &&
+  only(v, ['provider', 'label', ...CAP_KEYS, 'runs', 'note'], ['defaultModel']) &&
   isProvider(v.provider) &&
   isStr(v.label) &&
   CAP_KEYS.every((k) => isCap(v[k])) &&
   isBool(v.runs) &&
-  orNull(isStr)(v.note)
+  orNull(isStr)(v.note) &&
+  (v.defaultModel === undefined || isStr(v.defaultModel))
 
 const isMemoryEntry = (v: unknown): v is MemoryEntry =>
   isObj(v) && only(v, ['id', 'text', 'createdAt'], ['line']) && isStr(v.id) && isStr(v.text) && isStr(v.createdAt) && (v.line === undefined || isStr(v.line))

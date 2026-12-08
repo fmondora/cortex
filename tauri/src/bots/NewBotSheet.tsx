@@ -8,7 +8,7 @@ import type { BotDraft, Cap, Capability, MemoryMode, PermissionMode, Schedule } 
 import { PERMISSION_MODES } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useBots } from '../state/bots'
-import { BOT_COLORS, MODE_HELP, MODE_LABEL } from './model'
+import { BOT_COLORS, MODE_HELP, MODE_LABEL, modelForPlatform, supportsMode } from './model'
 import { BotGlyph, SYMBOLS } from './BotIcon'
 import { L, P } from '../ui/labels'
 
@@ -200,7 +200,13 @@ export function NewBotSheet() {
                     <tr key={c.provider} className={`border-t border-line ${c.runs ? '' : 'text-muted'}`}>
                       <td className="py-1.5">
                         <label className="flex items-center gap-1.5">
-                          <input type="radio" name="provider" disabled={!c.runs} checked={draft.agent.provider === c.provider} onChange={() => patch({ agent: { ...draft.agent, provider: c.provider } })} />
+                          <input type="radio" name="provider" disabled={!c.runs} checked={draft.agent.provider === c.provider} onChange={() =>
+                              patch({
+                                agent: { provider: c.provider, model: modelForPlatform(caps, draft.agent.model, c.provider) },
+                                permissionMode: supportsMode(c, draft.permissionMode) ? draft.permissionMode : 'ask',
+                              })
+                            }
+                          />
                           {c.label}
                           {!c.runs && <span className="text-[11px]">(to be verified)</span>}
                         </label>
@@ -214,7 +220,7 @@ export function NewBotSheet() {
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-[12px] text-muted">For now bots run only with Claude Code; the other platforms unlock when their capabilities are verified.</p>
+              <p className="mt-2 text-[12px] text-muted">{P.platformsVerified}</p>
               <label className="mt-3 block text-[13px]">
                 Model (empty = the default one)
                 <input aria-label="Model" value={draft.agent.model ?? ''} onChange={(e) => patch({ agent: { ...draft.agent, model: e.target.value.trim() || null } })} className={`${input} mt-1`} />
@@ -227,8 +233,8 @@ export function NewBotSheet() {
                 <legend className="mb-1 text-[13px] font-medium">{P.botCanDoInAreas}</legend>
                 {PERMISSION_MODES.map((m: PermissionMode) => (
                   <label key={m} className="flex items-start gap-2 rounded-lg px-2 py-1 hover:bg-hover">
-                    <input type="radio" name="mode" className="mt-1" checked={draft.permissionMode === m} onChange={() => patch({ permissionMode: m })} />
-                    <span>
+                    <input type="radio" name="mode" className="mt-1" disabled={!supportsMode(cap, m)} checked={draft.permissionMode === m} onChange={() => patch({ permissionMode: m })} />
+                    <span title={supportsMode(cap, m) ? undefined : (cap?.note ?? P.modeNotSupported)}>
                       <span className="block text-[13.5px]">{MODE_LABEL[m]}</span>
                       <span className="block text-[12.5px] text-muted">{MODE_HELP[m]}</span>
                     </span>

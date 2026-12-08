@@ -157,7 +157,13 @@ pub struct TurnPlan {
     pub guard: PlanGuard,
     /// T18b: the turn's granted MCP servers (for the call log).
     pub mcp_targets: Vec<crate::mcp_registry::scope::McpTarget>,
+    /// T22a: the engine's output parser (`None`: Claude's stream-json).
+    pub parser: Option<crate::bots::engine::BoxedParser>,
 }
+
+/// T22a: a bot chat's executable when its platform is not Claude Code (`None`: Claude, resolved as
+/// before; `Some(Err(message))`: not found).
+pub type BinResolver = Arc<dyn Fn(&str) -> Option<Result<PathBuf, String>> + Send + Sync>;
 
 /// `Err(problems)`: the turn does not start and the chat says so.
 pub type TurnPlanner = Arc<dyn Fn(&TurnPlanRequest) -> Result<TurnPlan, Vec<String>> + Send + Sync>;
@@ -575,6 +581,8 @@ pub struct ChatStore {
     live_terminals: Mutex<HashMap<String, String>>,
     /// T18b: where the turns' MCP calls go (the call log).
     mcp_sink: Mutex<Option<McpCallSink>>,
+    /// T22a: the executable of bot chats on another platform.
+    bin_resolver: Mutex<Option<BinResolver>>,
     /// T18d: prepares the turns of Ask chats (only `cortex_search` / `cortex_read`). Without it an
     /// Ask chat does not start.
     ask_planner: Mutex<Option<TurnPlanner>>,
@@ -641,6 +649,11 @@ impl ChatStore {
         *self.mcp_sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
     }
 
+    /// T22a: the executable of a bot chat's turn on a platform other than Claude Code.
+    pub fn set_bin_resolver(&self, r: BinResolver) {
+        *self.bin_resolver.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+    }
+
     pub fn set_planner(&self, planner: TurnPlanner) {
         *self.planner.lock().unwrap_or_else(|e| e.into_inner()) = Some(planner);
     }
@@ -697,6 +710,7 @@ impl ChatStore {
             prefs: Mutex::new(ChatPrefs::default()),
             planner: Mutex::new(None),
             mcp_sink: Mutex::new(None),
+            bin_resolver: Mutex::new(None),
             ask_planner: Mutex::new(None),
             cortex_planner: Mutex::new(None),
             cortex_home,
@@ -2304,7 +2318,38 @@ impl ChatStore {
             );
             return Ok(turn_id);
         }
-        let bin = match runner::resolve_claude(self.cfg.claude_bin.as_deref()) {
+        // T22a: a bot on another platform (never Ask nor Cortex's turns, which are Claude's).
+        let other_engine = match (cortex, current.is_ask()) {
+            (None, false) => self
+                .bin_resolver
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .and_then(|r| r(&pid)),
+            _ => None,
+        };
+        let engine_bin = match other_engine {
+            Some(Ok(b)) => Some(b),
+            Some(Err(line)) => {
+                sink(started(false, None));
+                self.fail_before_start(
+                    cid,
+                    &pid,
+                    vec![line],
+                    FailureKind::Launch,
+                    None,
+                    &sink,
+                    via,
+                );
+                return Ok(turn_id);
+            }
+            None => None,
+        };
+        let other = engine_bin.is_some();
+        let bin = match engine_bin
+            .map(Ok)
+            .unwrap_or_else(|| runner::resolve_claude(self.cfg.claude_bin.as_deref()))
+        {
             Ok(b) => b,
             Err(searched) => {
                 sink(started(false, None));
@@ -2433,6 +2478,7 @@ impl ChatStore {
         let mut env = self.cfg.env.clone();
         let mut plan_guard: Option<PlanGuard> = None;
         let mut mcp_targets = vec![];
+        let mut parser: Option<crate::bots::engine::BoxedParser> = None;
         let planned = match planner {
             Some(plan) => plan(&TurnPlanRequest {
                 chat_id: cid.into(),
@@ -2455,6 +2501,7 @@ impl ChatStore {
                 env.extend(p.env);
                 plan_guard = Some(p.guard);
                 mcp_targets = p.mcp_targets;
+                parser = p.parser;
                 p.args
             }),
             None => {
@@ -2481,6 +2528,20 @@ impl ChatStore {
         };
         let running = match runner::spawn(&bin, &args, &directory, &env, self.cfg.kill_timeout) {
             Ok(r) => r,
+            Err(e) if other => {
+                drop(guard);
+                let line = format!("The bot's engine failed to start: {}: {e}", bin.display());
+                self.fail_before_start(
+                    cid,
+                    &pid,
+                    vec![line],
+                    FailureKind::Launch,
+                    None,
+                    &sink,
+                    via,
+                );
+                return Ok(turn_id);
+            }
             Err(e) => {
                 drop(guard);
                 let (kind, hint, line) = if e.kind() == std::io::ErrorKind::NotFound {
@@ -2548,6 +2609,7 @@ impl ChatStore {
             owner,
             mcp_targets,
             cortex,
+            parser,
         };
         std::thread::Builder::new()
             .name(format!("turno-{cid}"))
@@ -2605,6 +2667,7 @@ impl ChatStore {
                         &mut end,
                         &sink,
                         one_shot.then_some(&ctx.previous),
+                        ctx.parser.as_mut(),
                     ) {
                         dirty = true;
                     }
@@ -2685,8 +2748,13 @@ impl ChatStore {
         end: &mut RunEnd,
         sink: &EventSink,
         one_shot: Option<&HashSet<String>>,
+        parser: Option<&mut crate::bots::engine::BoxedParser>,
     ) -> bool {
-        match stream::classify(line) {
+        let classified = match parser {
+            Some(p) => p.classify(line),
+            None => stream::classify(line),
+        };
+        match classified {
             StreamLine::Events(events) => {
                 end.saw_events = true;
                 let mut changed = false;
@@ -2961,4 +3029,6 @@ struct TurnCtx {
     mcp_targets: Vec<crate::mcp_registry::scope::McpTarget>,
     /// T23b: the turn is Cortex's.
     cortex: Option<CortexKind>,
+    /// T22a: the engine's output parser (`None`: Claude's stream-json).
+    parser: Option<crate::bots::engine::BoxedParser>,
 }

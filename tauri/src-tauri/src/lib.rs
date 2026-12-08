@@ -19,6 +19,7 @@ pub mod chat;
 pub mod chat_terminal;
 pub mod checks;
 pub mod claude_session;
+pub mod codex_smoke;
 pub mod cortex_agent;
 pub mod cortex_commands;
 pub mod data_dir;
@@ -4309,7 +4310,8 @@ pub fn run() {
         bots::store::BotStore::new(Arc::clone(&gate), bots::store::BotStoreConfig::from_env());
     let task_store = tasks::TaskStore::new(Arc::clone(&gate));
     // T20c: the fake clock of the `bot-schedule` smoke (ignored by the app and every other mode).
-    let fake_clock = smoke::fake_clock_from_env(smoke_mode.as_deref());
+    let fake_clock = smoke::fake_clock_from_env(smoke_mode.as_deref())
+        .or_else(|| smoke::codex_fake_clock_from_env(smoke_mode.as_deref()));
     let mut runner_config = bots::runner::RunnerConfig::default();
     if let Some(c) = &fake_clock {
         runner_config.clock = c.clock();
@@ -4335,6 +4337,13 @@ pub fn run() {
     };
     bot_chats.set_hub(Arc::clone(&hub));
     bot_chats.set_planner(bot_runner.chat_planner());
+    {
+        // T22a: a bot chat on another platform (Codex) starts its own CLI.
+        let runner = Arc::downgrade(&bot_runner);
+        bot_chats.set_bin_resolver(Arc::new(move |bot_id| {
+            runner.upgrade().and_then(|r| r.chat_bin(bot_id))
+        }));
+    }
     let bots_service = bots::BotsService::new(
         Arc::clone(&bot_store),
         Arc::clone(&task_store),
@@ -5130,6 +5139,10 @@ pub fn run() {
             }
             // A single timer for all bot schedules (no polling). T20c: in a smoke run only in
             // `bot-schedule`, whose driver creates its bots first and then starts it.
+            // T22a: the `bot-codex` smoke's driver (it starts the scheduler itself).
+            if smoke_mode.as_deref() == Some(smoke::CODEX_MODE) {
+                codex_smoke::start(handle.clone());
+            }
             if smoke::starts_timers(smoke, smoke_mode.as_deref()) {
                 if smoke_mode.as_deref() == Some(smoke::SCHEDULE_MODE) {
                     schedule_smoke::start(handle.clone());

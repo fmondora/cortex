@@ -15,7 +15,7 @@ import { useFiles } from '../state/files'
 import { useWork } from '../state/work'
 import { RestoreNotice } from '../shell/RestoreNotice'
 import { ConfirmButton } from '../shell/ConfirmButton'
-import { botPlace, MODE_HELP, MODE_LABEL, supportsMode } from './model'
+import { botPlace, MODE_HELP, MODE_LABEL, modelForPlatform, supportsMode } from './model'
 import { ScheduleEditor } from './NewBotSheet'
 import { AgenticPane } from '../agentic/AgenticPane'
 import { McpCalls } from '../mcp/McpCalls'
@@ -135,7 +135,10 @@ function ConfigForm({ v }: { v: BotView }) {
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
           Platform
-          <select aria-label="Platform" value={c.agent.provider} onChange={(e) => p({ agent: { ...c.agent, provider: e.target.value as BotConfig['agent']['provider'] } })} className={`${input} mt-1`}>
+          <select aria-label="Platform" value={c.agent.provider} onChange={(e) => {
+              const provider = e.target.value as BotConfig['agent']['provider']
+              p({ agent: { provider, model: modelForPlatform(caps, c.agent.model, provider) } })
+            }} className={`${input} mt-1`}>
             {caps.map((x) => (
               <option key={x.provider} value={x.provider} disabled={!x.runs && x.provider !== c.agent.provider}>
                 {x.label}

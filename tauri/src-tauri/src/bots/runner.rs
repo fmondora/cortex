@@ -1,7 +1,7 @@
 //! Bot runs (bot spec §6.1, §7, §8; T5 «Rust»).
 //!
-//! **A turn** = a non-interactive process of the platform (today only Claude Code: the others can be
-//! chosen but do not run until their adapter is verified), with working folder `bots/<slug>/`, SOUL +
+//! **A turn** = a non-interactive process of the platform (T22a: through its engine adapter,
+//! `engine.rs`; a platform runs only once its capabilities are verified), with working folder `bots/<slug>/`, SOUL +
 //! MEMORY + instructions + state summary in the system prompt, `--mcp-config` with the turn's own
 //! `cortex_*` server (`--strict-mcp-config`: no other server), tools `Read Glob Grep` (read-only, the
 //! enabled projects' folders with `--add-dir`), no `Bash`, `Edit`, `Write`.
@@ -14,6 +14,8 @@
 //!
 //! Every run writes `registro/<date>-<runId>.md`; a failure becomes an Attention.
 
+use super::engine::{self, BoxedParser, Engine, TurnInput};
+pub use super::engine::{BOT_DISALLOWED, BOT_TOOLS};
 use super::mcp::{self, BotHost, McpServer, TurnServer};
 use super::model::{capability, BotConfig, PermissionMode, MEMORY_FILE, SOUL_FILE};
 use super::schedule::local_day;
@@ -41,17 +43,6 @@ pub type OnRunEnd = Arc<dyn Fn(&RunRequest, Option<&TurnOutcome>) + Send + Sync>
 /// T20b: a task closed (done, failed or cancelled), whoever sent it.
 pub type OnTaskClosed = Arc<dyn Fn(&Task) + Send + Sync>;
 
-/// Claude's tools for the bot's turn: read-only plus the `cortex_*` ones.
-pub const BOT_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
-pub const BOT_DISALLOWED: [&str; 7] = [
-    "Bash",
-    "Edit",
-    "Write",
-    "MultiEdit",
-    "NotebookEdit",
-    "WebFetch",
-    "WebSearch",
-];
 /// Maximum text of MEMORY.md and of the instructions in the prompt (beyond it, truncated in the prompt, never in the file).
 const PROMPT_FILE_LIMIT: usize = 48 * 1024;
 
@@ -834,7 +825,8 @@ impl BotRunner {
     /// Claude Code arguments for a bot turn. T18b: `extra` (the granted MCP servers, already in the
     /// `--mcp-config` file) adds their tools to `--allowedTools` (whole server, or only the read-only
     /// tools) and the others of a read-only grant to `--disallowedTools`. With `extra` empty the
-    /// arguments are exactly the pre-T18b ones.
+    /// arguments are exactly the pre-T18b ones. T22a: built by the Claude adapter
+    /// ([`engine::claude_arguments`]), byte for byte as before.
     pub fn arguments_with(
         &self,
         bot: &BotConfig,
@@ -844,76 +836,141 @@ impl BotRunner {
         session: Option<(&str, bool)>,
         extra: &TurnMcp,
     ) -> Vec<String> {
-        let mut args: Vec<String> = vec![
-            "-p".into(),
-            chat_runner::safe_prompt(prompt),
-            "--output-format".into(),
-            "stream-json".into(),
-            "--verbose".into(),
-            "--include-partial-messages".into(),
-        ];
-        if let Some((sid, resume)) = session {
-            args.push(if resume { "--resume" } else { "--session-id" }.into());
-            args.push(sid.into());
-        }
+        let system = self.full_system_prompt(bot, dir, extra, true);
+        let add_dirs = self.add_dirs(bot);
+        engine::claude_arguments(&TurnInput {
+            bot_id: &bot.id,
+            prompt,
+            system: &system,
+            state: "",
+            add_dirs: &add_dirs,
+            model: bot.agent.model.as_deref(),
+            session,
+            mcp_config,
+            extra,
+        })
+    }
+
+    /// The system prompt plus, when the engine attaches them, the granted servers' section.
+    fn full_system_prompt(
+        &self,
+        bot: &BotConfig,
+        dir: &Path,
+        extra: &TurnMcp,
+        grants: bool,
+    ) -> String {
         let mut system = self.system_prompt(bot, dir);
-        if !extra.is_empty() {
+        if grants && !extra.is_empty() {
             system.push_str(&format!(
                 "\n\n# MCP servers granted to you\n\nBesides `cortex_*` you can use these MCP servers (calls are logged; read-only ones allow only their read-only tools):\n{}\n",
                 extra.prompt_lines().join("\n")
             ));
         }
-        let mut allowed = format!("{} mcp__{}", BOT_TOOLS.join(" "), mcp::SERVER_NAME);
-        for a in &extra.allowed {
-            allowed.push(' ');
-            allowed.push_str(a);
-        }
-        let mut disallowed = BOT_DISALLOWED.join(" ");
-        for d in &extra.disallowed {
-            disallowed.push(' ');
-            disallowed.push_str(d);
-        }
-        args.extend([
-            "--append-system-prompt".into(),
-            system,
-            "--permission-mode".into(),
-            "default".into(),
-            "--setting-sources".into(),
-            chat_runner::USER_SETTING_SOURCES.into(),
-            "--mcp-config".into(),
-            mcp_config.to_string_lossy().into_owned(),
-            "--strict-mcp-config".into(),
-            "--tools".into(),
-            BOT_TOOLS.join(","),
-            "--allowedTools".into(),
-            allowed,
-            "--disallowedTools".into(),
-            disallowed,
-        ]);
+        system
+    }
+
+    /// The enabled areas' folders that exist (Claude: `--add-dir`).
+    fn add_dirs(&self, bot: &BotConfig) -> Vec<String> {
+        let mut out = vec![];
         if let Ok(host) = self.host() {
             for p in host.projects() {
                 if bot.is_enabled_on(&p.id) && !p.missing {
-                    args.push("--add-dir".into());
-                    args.push(p.root_path);
+                    out.push(p.root_path);
                 }
             }
         }
-        if let Some(m) = bot
-            .agent
-            .model
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-        {
-            args.push("--model".into());
-            args.push(m.into());
-        }
-        args
+        out
     }
 
-    fn bin(&self) -> CortexResult<PathBuf> {
-        chat_runner::resolve_claude(self.cfg.claude_bin.as_deref())
-            .map_err(|s| CortexError::NotAvailable(format!("Claude Code not found: {s}.")))
+    /// T22a: the platform's adapter (only a platform whose turns run has one).
+    fn engine(&self, bot: &BotConfig) -> CortexResult<&'static dyn Engine> {
+        engine::engine_for(bot.agent.provider).ok_or_else(|| {
+            CortexError::NotAvailable(
+                capability(bot.agent.provider)
+                    .note
+                    .unwrap_or_else(|| "Platform still to verify.".into()),
+            )
+        })
+    }
+
+    /// T22a: what the engine does not attach (granted servers on an engine without them) is left
+    /// out, and the log says so.
+    fn engine_mcp(&self, bot: &BotConfig, eng: &dyn Engine) -> TurnMcp {
+        let extra = self.turn_mcp(bot);
+        if eng.grants() || extra.targets.is_empty() {
+            return extra;
+        }
+        TurnMcp::left_out(
+            extra
+                .targets
+                .iter()
+                .map(|t| {
+                    format!(
+                        "{} ({} bots get only the cortex_* tools for now)",
+                        t.server,
+                        bot.agent.provider.label()
+                    )
+                })
+                .chain(extra.problems.iter().cloned())
+                .collect(),
+        )
+    }
+
+    /// T22a: argv, environment and output parser of a turn on the bot's platform.
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_turn(
+        &self,
+        eng: &dyn Engine,
+        bot: &BotConfig,
+        dir: &Path,
+        prompt: &str,
+        mcp_config: &Path,
+        session: Option<(&str, bool)>,
+        extra: &TurnMcp,
+    ) -> CortexResult<engine::Prepared> {
+        if eng.provider() == super::model::Provider::Claude {
+            return Ok(engine::Prepared {
+                args: self.arguments_with(bot, dir, prompt, mcp_config, session, extra),
+                env: vec![],
+            });
+        }
+        let system = self.full_system_prompt(bot, dir, extra, eng.grants());
+        let state = self.state_summary(bot);
+        let add_dirs = self.add_dirs(bot);
+        eng.prepare(
+            &TurnInput {
+                bot_id: &bot.id,
+                prompt,
+                system: &system,
+                state: &state,
+                add_dirs: &add_dirs,
+                model: bot.agent.model.as_deref(),
+                session,
+                mcp_config,
+                extra,
+            },
+            &self.data_dir,
+        )
+    }
+
+    fn bin(&self, eng: &dyn Engine) -> CortexResult<PathBuf> {
+        if eng.provider() == super::model::Provider::Claude {
+            return chat_runner::resolve_claude(self.cfg.claude_bin.as_deref())
+                .map_err(|s| CortexError::NotAvailable(format!("Claude Code not found: {s}.")));
+        }
+        eng.resolve_bin(&self.cfg.env)
+            .map_err(CortexError::NotAvailable)
+    }
+
+    /// T22a: the executable of a bot chat's turn when it is not Claude Code (`None`: Claude, as
+    /// the chat store resolves it; `Some(Err)`: the full message).
+    pub fn chat_bin(&self, bot_id: &str) -> Option<Result<PathBuf, String>> {
+        let bot = self.store.get(bot_id).ok()?;
+        if bot.agent.provider == super::model::Provider::Claude {
+            return None;
+        }
+        let eng = engine::engine_for(bot.agent.provider)?;
+        Some(eng.resolve_bin(&self.cfg.env))
     }
 
     /// An automatic run: process, reading, log, tasks.
@@ -927,13 +984,20 @@ impl BotRunner {
             Trigger::Task { task_id } | Trigger::TaskResult { task_id } => Some(task_id.clone()),
             _ => None,
         };
-        let extra = self.turn_mcp(bot);
+        let eng = self.engine(bot)?;
+        let extra = self.engine_mcp(bot, eng);
         let server = self.turn_server(bot, run_id, task_id.clone(), chain, &extra)?;
-        let args = self.arguments_with(bot, &dir, &req.prompt, &server.config, None, &extra);
-        let bin = self.bin()?;
+        let engine::Prepared {
+            args,
+            env: engine_env,
+        } = self.prepare_turn(eng, bot, &dir, &req.prompt, &server.config, None, &extra)?;
+        let bin = self.bin(eng)?;
         // The granted servers' values (secrets included) only in the process's environment.
         let mut env = self.cfg.env.clone();
         env.extend(extra.env().iter().cloned());
+        env.extend(engine_env);
+        let parser = eng.parser();
+        let label = eng.provider().label();
         let running = chat_runner::spawn(
             &bin,
             &args,
@@ -941,7 +1005,7 @@ impl BotRunner {
             &env,
             self.cfg.kill_timeout,
         )
-        .map_err(|e| CortexError::NotAvailable(format!("Claude Code failed to start: {e}")))?;
+        .map_err(|e| CortexError::NotAvailable(format!("{label} failed to start: {e}")))?;
         // Running only once the process started: if the start fails the task closes (try_start).
         if let Some(t) = &task_id {
             let _ = self.tasks.transition(t, TaskStatus::Running, None);
@@ -982,7 +1046,7 @@ impl BotRunner {
         std::thread::Builder::new()
             .name(format!("bot-{}", bot.id))
             .spawn(move || {
-                let outcome = read_turn(running, timeout);
+                let outcome = read_turn_with(running, timeout, parser);
                 let calls = server.calls.lock().map(|c| c.clone()).unwrap_or_default();
                 drop(server);
                 if let Some(me) = weak.upgrade() {
@@ -1199,20 +1263,22 @@ impl BotRunner {
             );
         }
         let made = (|| {
+            let eng = self.engine(&bot)?;
             let dir = self.store.dir(&bot.id)?;
-            let extra = self.turn_mcp(&bot);
+            let extra = self.engine_mcp(&bot, eng);
             let server = self.turn_server(&bot, &run_id, None, None, &extra)?;
-            let args = self.arguments_with(
+            let engine::Prepared { args, env } = self.prepare_turn(
+                eng,
                 &bot,
                 &dir,
                 &req.message,
                 &server.config,
                 Some((&req.session_id, req.resume)),
                 &extra,
-            );
-            Ok::<_, CortexError>((server, args, extra))
+            )?;
+            Ok::<_, CortexError>((server, args, env, extra, eng.parser()))
         })();
-        let (server, args, extra) = match made {
+        let (server, args, engine_env, extra, parser) = match made {
             Ok(x) => x,
             Err(e) => {
                 self.finish_active(&bot.id, &run_id);
@@ -1234,11 +1300,14 @@ impl BotRunner {
             server: Some(server),
             mcp: mcp_summary(&extra),
         });
+        let mut env = extra.env().to_vec();
+        env.extend(engine_env);
         Ok(TurnPlan {
             args,
-            env: extra.env().to_vec(),
+            env,
             guard,
             mcp_targets: extra.targets.clone(),
+            parser: (bot.agent.provider != super::model::Provider::Claude).then_some(parser),
         })
     }
 }
@@ -1348,6 +1417,15 @@ impl TurnOutcome {
 }
 
 pub fn read_turn(running: chat_runner::Running, timeout: Duration) -> TurnOutcome {
+    read_turn_with(running, timeout, Box::new(engine::ClaudeLines))
+}
+
+/// T22a: an automatic turn read with the engine's parser.
+pub fn read_turn_with(
+    running: chat_runner::Running,
+    timeout: Duration,
+    mut parser: BoxedParser,
+) -> TurnOutcome {
     let mut out = TurnOutcome::default();
     let mut streamed = String::new();
     let mut final_text: Option<String> = None;
@@ -1367,7 +1445,7 @@ pub fn read_turn(running: chat_runner::Running, timeout: Duration) -> TurnOutcom
         } else {
             left
         }) {
-            Ok(RunMsg::Line(l)) => match stream::classify(&l) {
+            Ok(RunMsg::Line(l)) => match parser.classify(&l) {
                 stream::StreamLine::Events(events) => {
                     for e in events {
                         tracker.observe(&e);

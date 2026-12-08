@@ -125,6 +125,14 @@ impl TurnMcp {
     }
 
     /// The `mcpServers` object of the servers (no values, only `${…}`).
+    /// T22a: nothing attached, only the reasons (an engine without granted servers).
+    pub fn left_out(problems: Vec<String>) -> TurnMcp {
+        TurnMcp {
+            problems,
+            ..TurnMcp::default()
+        }
+    }
+
     pub fn servers_json(&self) -> Map<String, Value> {
         self.servers.iter().cloned().collect()
     }

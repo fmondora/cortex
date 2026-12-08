@@ -1,0 +1,38 @@
+{
+  "codex": {
+    "capabilities": {
+      "headless": {
+        "evidence": "`codex exec` exit 0, events ['thread.started', 'turn.started', 'item.started', 'item.completed', 'item.completed', 'turn.completed']",
+        "value": "yes"
+      },
+      "mcpPerTurn": {
+        "evidence": "mcp_tool_call cortex/cortex_probe status completed; the server saw tools/call; env_vars forwarded the token; answer ['pong']",
+        "value": "yes"
+      },
+      "model": {
+        "evidence": "`--oss --local-provider ollama -m gemma4:26b-a4b-it-q8_0`: exit 0",
+        "value": "yes"
+      },
+      "readOnlyTurn": {
+        "evidence": "`--sandbox read-only` accepted (exit 0); working folder after the turn: []",
+        "value": "yes"
+      },
+      "resume": {
+        "evidence": "`codex exec resume <id>` with -c model_provider/sandbox_mode: exit 0, same thread=True, events ['thread.started', 'turn.started', 'item.completed', 'turn.completed']",
+        "value": "yes"
+      },
+      "streamJson": {
+        "evidence": "`--json`: parsed thread.started=True, turn.completed=True",
+        "value": "yes"
+      },
+      "structuredDenials": {
+        "evidence": "not exercised: the probe's turn is read-only and asks for no refused action",
+        "value": "unknown"
+      }
+    },
+    "cliVersion": "codex-cli 0.140.0-alpha.2",
+    "date": "2026-12-08T22:48:16+01:00",
+    "model": "gemma4:26b-a4b-it-q8_0",
+    "status": "probed"
+  }
+}

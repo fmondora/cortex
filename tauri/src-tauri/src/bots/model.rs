@@ -343,6 +343,9 @@ pub struct Capability {
     pub runs: bool,
     /// Why a platform is disabled (the card's tooltip).
     pub note: Option<String>,
+    /// T22a: the model a new bot on this platform starts with (Codex: the local Ollama one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
 }
 
 impl Capability {
@@ -389,19 +392,23 @@ pub fn capability(p: Provider) -> Capability {
             structured_denials: Yes,
             runs: true,
             note: None,
+            default_model: None,
         },
+        // T22a: as confirmed by the probe on codex-cli 0.140.0-alpha.2 with the local Ollama model
+        // (`tauri/engines-probe.json`): every field `yes` except structured denials (not exercised).
         Provider::Codex => Capability {
             provider: p,
             label: p.label().into(),
             model: Yes,
             headless: Yes,
-            stream_json: ToVerify,
-            resume: ToVerify,
-            mcp_per_turn: ToVerify,
+            stream_json: Yes,
+            resume: Yes,
+            mcp_per_turn: Yes,
             read_only_turn: Yes,
             structured_denials: ToVerify,
-            runs: false,
-            note: Some("Codex: per-turn MCP server and structured output still to verify.".into()),
+            runs: true,
+            note: Some("Codex: structured permission denials still to verify, so “Approve for me” stays off.".into()),
+            default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
         },
         Provider::Qwen => Capability {
             provider: p,
@@ -415,6 +422,7 @@ pub fn capability(p: Provider) -> Capability {
             structured_denials: ToVerify,
             runs: false,
             note: Some("Qwen Code: per-turn MCP server and read-only still to verify.".into()),
+            default_model: None,
         },
         Provider::Grok => Capability {
             provider: p,
@@ -428,6 +436,7 @@ pub fn capability(p: Provider) -> Capability {
             structured_denials: ToVerify,
             runs: false,
             note: Some("Grok Build: per-turn MCP server and read-only still to verify.".into()),
+            default_model: None,
         },
     }
 }

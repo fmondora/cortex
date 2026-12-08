@@ -23,7 +23,8 @@
     "readOnlyTurn": "yes",
     "structuredDenials": "toVerify",
     "runs": false,
-    "note": "Codex: per-turn MCP server and structured output still to verify."
+    "note": "Codex: per-turn MCP server and structured output still to verify.",
+    "defaultModel": "gemma4:26b-a4b-it-q8_0"
   },
   {
     "provider": "qwen",

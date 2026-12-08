@@ -1,6 +1,7 @@
 //! Bots (T5): folders in `<data>/bots/<slug>/`, runs, `cortex_*` server, memory, SOUL with history,
 //! schedules, tasks between bots. `BotsService` puts the pieces together for the commands.
 
+pub mod engine;
 pub mod mcp;
 pub mod memory;
 pub mod model;

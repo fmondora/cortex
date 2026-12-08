@@ -198,6 +198,7 @@ pub fn planner(cfg: AskConfig) -> TurnPlanner {
                 env: vec![],
                 guard: Box::new(turn),
                 mcp_targets: vec![],
+                parser: None,
             })
         },
     )

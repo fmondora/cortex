@@ -308,6 +308,10 @@ export const P = {
   areaThemeNote: 'An area’s theme is chosen from its bar. ⌘B opens and closes the sidebar.',
   reopenWhenAreaOpens: 'When the area opens, up to the limit. Off: they stay “paused · restart”, with Reopen.',
   botCanDoInAreas: 'What it can do in the enabled areas',
+  /** T22a: under the platform table of «+ New bot». */
+  platformsVerified: 'A platform can be chosen once its capabilities are verified. Codex runs on the local Ollama model: no account, no key.',
+  /** T22a: a mode the platform does not support yet. */
+  modeNotSupported: 'Not supported by this platform yet',
   botOutsideAreas: 'Outside the enabled areas the bot sees only titles and states. None is checked: you choose.',
   modeAskHelp: 'Reads everything in the enabled areas; every action becomes a proposal to approve.',
   modeFullAccessHelp: 'Does everything in the enabled areas, the main folder included. Never outside them.',

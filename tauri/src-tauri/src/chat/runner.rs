@@ -146,11 +146,20 @@ static LOGIN_SHELL_CLAUDE: OnceLock<Option<PathBuf>> = OnceLock::new();
 /// `claude` in the login shell PATH, only once, with a timeout (like `AgentDetector`: only
 /// `command -v` is asked, no environment printed, `claude` is not run).
 fn claude_from_login_shell() -> Option<PathBuf> {
-    LOGIN_SHELL_CLAUDE
+    from_login_shell("claude", &LOGIN_SHELL_CLAUDE)
+}
+
+/// T22a: an executable `name` (a plain word) in the login shell PATH, asked once per `cache`, with a
+/// timeout; the executable is never run.
+pub fn from_login_shell(name: &str, cache: &'static OnceLock<Option<PathBuf>>) -> Option<PathBuf> {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    cache
         .get_or_init(|| {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
             let child = Command::new(shell)
-                .args(["-l", "-c", "command -v claude"])
+                .args(["-l", "-c", &format!("command -v {name}")])
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())

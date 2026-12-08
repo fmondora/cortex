@@ -1,7 +1,7 @@
 // Bots (T5): pure, tested functions. A bot opens like a project: a «place» `bot:<UUID>` with its
 // folder, so Files and Chat are the same components as for projects.
 
-import type { BotActivity, BotView, Capability, PermissionMode, Project } from '../ipc/types'
+import type { BotActivity, BotView, Capability, PermissionMode, Project, Provider } from '../ipc/types'
 import { P } from '../ui/labels'
 
 export const BOT_PREFIX = 'bot:'
@@ -77,6 +77,15 @@ export function supportsMode(cap: Capability | undefined, mode: PermissionMode):
   if (!cap || mode === 'ask') return true
   if (mode === 'approveForMe') return cap.mcpPerTurn === 'yes' && cap.structuredDenials === 'yes'
   return cap.mcpPerTurn === 'yes'
+}
+
+/** T22a: the model after a platform change: the new platform's default when the field was empty or
+ *  held another platform's default; otherwise what you typed stays. */
+export function modelForPlatform(caps: Capability[], current: string | null | undefined, to: Provider): string | null {
+  const defaults = caps.map((c) => c.defaultModel).filter((m): m is string => !!m)
+  const typed = current?.trim() ? current : null
+  if (typed && !defaults.includes(typed)) return typed
+  return caps.find((c) => c.provider === to)?.defaultModel ?? null
 }
 
 export const MODE_LABEL: Record<PermissionMode, string> = {

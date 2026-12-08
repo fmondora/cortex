@@ -8,18 +8,26 @@ Five rounds, in order: **T22a** Codex bot adapter, **T22b** Qwen Code bot adapte
 reopen where I was, **T22e** pipeline states, zoom and agent popup. Each round: one commit, the standard
 verification, all existing smokes green, its own smoke (`/tmp` only). I21 (install) is a PM step, §6.
 
-## 0. Decisions to confirm with Francesco (defaults, changeable)
+## 0. Decisions
 
-1. **Codex and Qwen run bots only, not chats.** Chats stay Claude-only (I19 «active» = choosable and running as
-   a bot platform).
-2. **Model: the local Ollama one** (`DEFAULT_LOCAL_MODEL`, `OLLAMA_BASE_URL` in `agents/provider.rs`), no cloud
-   account, no API key (`"local"` where a value is needed).
-3. **Area icons in a Tauri-only file** `<data>/tauri-areas.json`, images in `<data>/area-icons/`; `projects.json`
-   unchanged (Swift format). Unset = the initials tile of today.
-4. **States model:** states are optional and declared in `pipeline.json`; without them the view derives implicit
-   ones; transitions are recorded in the notary as a new optional field. Validation only warns.
-5. **Reopen where I was:** the round starts with an audit; Francesco's exact case fills the slot in §4 before
-   the round runs.
+Item numbers are stable (other docs cite «§0.1», «§0 item 2»).
+
+**Confirmed**
+
+- **2. Model: the local Ollama one** (`DEFAULT_LOCAL_MODEL`, `OLLAMA_BASE_URL` in `agents/provider.rs`), no cloud
+  account, no API key (`"local"` where a value is needed), for both Qwen Code and Codex. *Confirmed by Francesco,
+  8 Dec 2026.*
+
+**To confirm with Francesco (defaults, changeable)**
+
+- **1. Codex and Qwen run bots only, not chats.** Chats stay Claude-only (I19 «active» = choosable and running
+  as a bot platform).
+- **3. Area icons in a Tauri-only file** `<data>/tauri-areas.json`, images in `<data>/area-icons/`;
+  `projects.json` unchanged (Swift format). Unset = the initials tile of today.
+- **4. States model:** states are optional and declared in `pipeline.json`; without them the view derives
+  implicit ones; transitions are recorded in the notary as a new optional field. Validation only warns.
+- **5. Reopen where I was:** the round starts with an audit of every place and view (§4) and the smoke compares
+  the whole saved state; there is no single case to reproduce (Francesco, 8 Dec 2026).
 
 ## 1. T22a · Codex bot adapter (I16)
 
@@ -95,13 +103,17 @@ relaunches, checks them in the five places, removes one.
 
 ## 4. T22d · Reopen where I was (I18)
 
-**Francesco's case: TBD** (the PM fills this before the round runs: what he had open, what came back instead).
+Francesco could not name a specific case (8 Dec 2026): the audit must cover every place and view, and the smoke
+must compare the whole saved state, not a sample.
 
-1. **Audit first**, written into `tauri/README.md` (a table): for every place and view added after T11, saved?
-   restored? which test proves it? At least: typed tabs including Ask, MCP, memory and history tabs; the split
-   layout and the focused pane; Knowledge sidebar group expansion and scroll-to-selection; the Agents pane
-   location including the open pipeline, run and node (`useAgentic`); the Settings pane and its section;
-   sidebar 2 width; the last area, bot or page (`location`); Francesco's case.
+1. **Audit first**, written into `tauri/README.md` (a table): for every place and view (those added after T11
+   and the T11 ones), saved? restored? which test proves it? At least: typed tabs including Ask, MCP, memory and
+   history tabs; the split layout and the focused pane; Knowledge sidebar group expansion and
+   scroll-to-selection; the Agents pane location including the open pipeline, run and node (`useAgentic`); the
+   Settings pane and its section; sidebar 2 width; the last area, bot or page (`location`); the open chat and
+   its scroll-to-bottom; the selected terminal and Session; the pane each area/bot had; the quick switcher's
+   recents; whether the app reopens on the same area after a crash (is the state written before quit or only
+   batched, and what a crash between two batched writes loses).
 2. **Fix every gap** inside `tauri-state.json` (`app_state.rs`, `state/resume.ts`): new **optional** keys only,
    older files still read, a newer build's unknown keys kept. Each restored reference is checked and falls back
    one level as in T11's table.
@@ -111,8 +123,11 @@ relaunches, checks them in the five places, removes one.
 **Acceptance (T22d).** One vitest per gap that fails without the fix; Rust round trip of the new keys and of a
 T11-era file. Smoke `scripts/smoke-t22d.sh` (`CORTEX_SMOKE=resume-all`): sets a rich state (split layout with
 an Ask and an MCP tab, focused right pane, expanded groups, a pipeline run and node open in Agents, Settings
-section, sidebar width, a bot as last place), quits, relaunches with the same `/tmp` data, compares the restored
-state field by field and reports `{"smoke":"ok","mismatches":0,"processesStarted":0}`. The T11 smoke stays green.
+section, sidebar width, an open chat scrolled to the bottom, a selected terminal and Session, a different pane
+per area/bot, quick switcher recents, a bot as last place), quits, relaunches with the same `/tmp` data and
+compares the **whole** saved state (every key of `tauri-state.json` and of the restored UI, not a sample) field
+by field; a second pass kills its own instance (never another) after the last batched write lands and checks it reopens on
+the same area. Report `{"smoke":"ok","mismatches":0,"processesStarted":0}`. The T11 smoke stays green.
 
 ## 5. T22e · Pipeline view: states, zoom, agent popup (I20)
 
@@ -150,11 +165,12 @@ agents, checks the highlighted state and the history, zooms to 200 % and Fit, op
 1. Re-run every smoke, one at a time.
 2. Release build without opening it: `env -u CORTEX_DATA_DIR npx tauri build --bundles app`.
 3. Re-run the engine probes if the CLIs are installed; report the capability table.
-4. **I21 only with Francesco's explicit OK at that moment:** with every Cortex instance closed (Swift, Tauri
-   Release, debug builds, Cortex Dev Bot; checked with `ps`, never signalled), copy
+4. **I21:** reinstall after the Release build, with Francesco's OK at that moment and every Cortex Tauri
+   instance closed (checked with `ps`, never signalled): move the installed `~/Applications/Cortex Tauri.app` to
+   the Trash, then
    `ditto "tauri/src-tauri/target/release/bundle/macos/Cortex Tauri.app" ~/Applications/"Cortex Tauri.app"`.
-   Side by side with the Swift `~/Applications/Cortex.app` (bundle id `it.sacredspace.cortex`), never both
-   open, never overwriting a running bundle.
+   Never overwrite a running bundle. (The Swift `~/Applications/Cortex.app` was moved to the Trash on
+   Francesco's request; the data folder and the Swift sources in the repo stay.)
 
 ## Out of scope
 

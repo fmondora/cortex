@@ -608,7 +608,8 @@ Round: T22c.
 ## I18 · Reopen where I was · `usability`
 
 *Reported by Francesco on 8 Dec 2026: «when I quit Cortex and reopen it, it reopens where I was» — today it does
-not. The exact case (which place, which view) is still to be asked.*
+not. Francesco could not name a specific case (8 Dec 2026): the audit must cover every place and view, and the
+smoke must compare the whole saved state, not a sample.*
 
 **Today.**
 - T11 saves `<data>/tauri-state.json`: window, location, and per area/bot `pane`, `sidebarTab`, `chatID`,
@@ -619,13 +620,17 @@ not. The exact case (which place, which view) is still to be asked.*
   pane: open pipeline, run, node) nor the Knowledge group expansion (`state/files.ts` `expanded`). Sidebar 2
   width is in `tauri-settings.json` (T21c). Whether each of these really comes back is not verified.
 
-**Proposal.** A round that starts with an audit (every place and view added after T11: saved? restored? which
-test proves it?), written into the README, then fixes every gap with new optional keys in `tauri-state.json`
-(older files still read). T11's rules stay: no process starts on restore, terminals come back paused, chats
-reopen on the same conversation.
+**Proposal.** A round that starts with an audit (every place and view, after T11 and T11's own: saved? restored?
+which test proves it?), written into the README, then fixes every gap with new optional keys in
+`tauri-state.json` (older files still read). Besides the views above, the audit lists explicitly: the open chat
+and its scroll-to-bottom, the selected terminal and Session, the pane each area/bot had, the quick switcher's
+recents, and whether the app reopens on the same area after a crash (state written before quit vs. batched).
+T11's rules stay: no process starts on restore, terminals come back paused, chats reopen on the same
+conversation.
 
 **Acceptance criteria.** One vitest per gap that fails without the fix; smoke `CORTEX_SMOKE=resume-all` that
-quits and relaunches with a rich state and reports `mismatches: 0`; Francesco's case reproduced and fixed.
+quits and relaunches with a rich state, compares the whole saved state (not a sample) and reports
+`mismatches: 0`.
 
 Round: T22d.
 
@@ -640,6 +645,9 @@ Round: T22d.
 
 **Assumption, changeable.** «Active» = Qwen can be chosen and runs as a bot platform. Chats stay Claude-only
 (out of scope, noted).
+
+**Confirmed by Francesco, 8 Dec 2026.** Qwen Code and Codex run on the local Ollama model: no account, no key
+(`"local"` where a value is needed). T22 spec §0 item 2.
 
 **Proposal.** The same adapter contract as I16, reusing its trait; flags verified from `qwen --help`; probe and
 capability rules identical.
@@ -678,14 +686,15 @@ Round: T22e.
 *Requested by Francesco on 8 Dec 2026: «have Cortex installed on the Mac».*
 
 **Today.** The Release bundle is built in `tauri/src-tauri/target/release/bundle/macos/Cortex Tauri.app` and run
-from there. The side-by-side install is step 6 of «Switching to the real data» in `tauri/README.md`, never done.
-The Swift app is `~/Applications/Cortex.app` (bundle id `it.sacredspace.cortex`).
+from there. Cortex Tauri is installed at `~/Applications/Cortex Tauri.app`. The Swift app
+`~/Applications/Cortex.app` is being removed (moved to the Trash) on Francesco's request (8 Dec 2026); the data
+folder and the Swift sources in the repo stay.
 
-**Proposal.** Not a code round: a PM step after the T22 build, with every Cortex instance closed (Swift, Tauri
-Release, debug builds, the Cortex Dev Bot):
+**Proposal.** Not a code round: a PM step. Reinstall after the Release build, with Francesco's OK at that moment
+and every Cortex Tauri instance closed (checked with `ps`, never signalled): move the installed copy to the
+Trash, then
 `ditto "tauri/src-tauri/target/release/bundle/macos/Cortex Tauri.app" ~/Applications/"Cortex Tauri.app"`.
-Side by side with the Swift app, never both open, never overwriting a running bundle (check with `ps` first).
-Needs Francesco's explicit OK at the moment of the copy.
+Never overwrite a running bundle.
 
-**Acceptance criteria.** `~/Applications/Cortex Tauri.app` opens on the real data; the Swift app untouched;
-the copy happened with no Cortex process running (checked and reported).
+**Acceptance criteria.** `~/Applications/Cortex Tauri.app` is the new build and opens on the real data; the
+copy happened with no Cortex Tauri process running (checked and reported).

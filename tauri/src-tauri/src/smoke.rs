@@ -19,7 +19,7 @@ pub const WALK_TIMEOUT: Duration = Duration::from_secs(55);
 /// The watchdog for a smoke run.
 pub fn timeout_for(mode: Option<&str>) -> Duration {
     match mode {
-        Some("english" | "areas" | "areas-plant" | SCHEDULE_MODE) => WALK_TIMEOUT,
+        Some("english" | "areas" | "areas-plant" | SCHEDULE_MODE | PERF_MODE) => WALK_TIMEOUT,
         Some(_) => CHAT_TIMEOUT,
         None => TIMEOUT,
     }
@@ -49,8 +49,9 @@ pub fn resting() -> bool {
 /// `knowledge-ask` (T18d: Ask with citations, a bot's `cortex_search` in and out of its scope) and
 /// `split` (T19a: two launches, the Knowledge pane split with typed tabs and its restore) and
 /// `checks-triage` (T20b: `cortex_run_check` from a bot turn, a `#triage` note as a task) and
-/// `bot-schedule` (T20c: the bot scheduler on a fake clock, the only mode that starts timers).
-pub const MODES: [&str; 26] = [
+/// `bot-schedule` (T20c: the bot scheduler on a fake clock, the only mode that starts timers) and
+/// `knowledge-perf` (T21a: the cold open of a large area, two launches, and the launch work's order).
+pub const MODES: [&str; 27] = [
     "chat",
     "terminal",
     "session",
@@ -77,7 +78,11 @@ pub const MODES: [&str; 26] = [
     "editor",
     "checks-triage",
     SCHEDULE_MODE,
+    PERF_MODE,
 ];
+
+/// T21a (I15 A): the Knowledge cold-open smoke; it runs the launch work as the app does.
+pub const PERF_MODE: &str = "knowledge-perf";
 
 /// T20c (I7): the smoke mode that runs the bot scheduler, on a fake clock.
 pub const SCHEDULE_MODE: &str = "bot-schedule";

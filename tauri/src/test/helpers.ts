@@ -60,7 +60,7 @@ export function resetStore() {
   useBots.setState({ ...initialBots, api: null, load: null, error: null, notice: null, caps: [], templates: [], queues: {}, newOpen: false })
   useAgentic.setState({ ...initialAgentic, api: null, maps: {}, loading: {}, errors: {}, page: {}, details: {}, detailErrors: {}, drafts: {}, base: {}, conflicts: {}, saving: {}, notices: {}, markets: {}, marketErrors: {}, busyPlugin: {}, probes: {} })
   usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
-  useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, layouts: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, actionError: null })
+  useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, layouts: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, browseSeq: {}, actionError: null })
   useKnowledge.setState({ api: null, sources: {}, errors: {}, docs: {}, docErrors: {}, collapsed: {} })
   useSearch.setState({ api: null, open: false, query: '', area: 'all', group: null, results: null, pending: false, error: null, status: null })
   useJump.setState({ targets: {} })
@@ -709,6 +709,9 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       throw { kind: 'invalidData', message: 'Invalid knowledge reference.' }
     }),
     smokeKnowledgeReport: vi.fn(async () => undefined),
+    firstScreen: vi.fn(async () => undefined),
+    smokePerfStats: vi.fn(async () => ({ launch: {}, areas: {} })),
+    smokePerfReport: vi.fn(async () => undefined),
     searchKnowledge: vi.fn(async (q: SearchQuery) => {
       knowledge.searches.push(structuredClone(q))
       return fakeSearch(q)

@@ -38,6 +38,7 @@ import { runTabsSmoke } from './files/smokeTabs'
 import { runSplitSmoke } from './files/smokeSplit'
 import { runEditorSmoke } from './files/smokeEditor'
 import { runKnowledgeSmoke } from './files/smokeKnowledge'
+import { runKnowledgePerfSmoke } from './files/smokeKnowledgePerf'
 import { runMcpSmoke } from './mcp/smokeMcp'
 import { runReviewSmoke } from './shell/smokeReview'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
@@ -75,6 +76,23 @@ function useSmokeReport() {
       void api.smokeReport({ rendered, theme: theme.id, projects, missing })
     }, 0)
   }, [boot, api, theme.id])
+}
+
+/** T21a: tells Rust the first screen is up (the launch work, index and triage, waits for it). A
+ *  MessageChannel turn, not a timer: with the window hidden timers are slowed down. */
+function useFirstScreen() {
+  const api = useApp((s) => s.api)
+  const sent = useRef(false)
+  useEffect(() => {
+    if (!api || sent.current) return
+    sent.current = true
+    const ch = new MessageChannel()
+    ch.port1.onmessage = () => {
+      ch.port1.close()
+      void api.firstScreen().catch(() => undefined)
+    }
+    ch.port2.postMessage(0)
+  }, [api])
 }
 
 /** Global events from Rust: projects and chats changed, locks, read-only. */
@@ -622,6 +640,18 @@ function useKnowledgeSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=knowledge-perf (T21a, debug only): the cold open of a large area (see `files/smokeKnowledgePerf.ts`). */
+function useKnowledgePerfSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'knowledge-perf' || !api || started.current) return
+    started.current = true
+    void runKnowledgePerfSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=mcp-registry (T18b, debug only): MCP registry and agent scope (see `mcp/smokeMcp.ts`). */
 function useMcpSmoke() {
   const boot = useApp((s) => s.boot)
@@ -671,11 +701,13 @@ function useReviewSmoke() {
 }
 
 export function Shell() {
+  useFirstScreen()
   useSidebarShortcut()
   useTabsSmoke()
   useSplitSmoke()
   useEditorSmoke()
   useKnowledgeSmoke()
+  useKnowledgePerfSmoke()
   useMcpSmoke()
   useSearchSmoke()
   useAskSmoke()

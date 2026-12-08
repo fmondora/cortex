@@ -22,10 +22,12 @@ const FILES: Record<string, string> = {
   'img/logo.png': 'PNG',
 }
 
-async function start(opts: { chats?: Conversation[]; files?: Record<string, string>; pane?: 'files' | 'chat' } = {}) {
+async function start(opts: { chats?: Conversation[]; files?: Record<string, string>; pane?: 'files' | 'chat'; folders?: boolean } = {}) {
   const chats = opts.chats ?? [conversation('C1', P)]
   const be = fakeBackend(makeBoot(), chats, [], [], [], opts.files ?? FILES)
   act(() => useApp.getState().init(makeBoot(), be.api))
+  // T21a: the tree is the Knowledge column's Folders view (the pane's new-tab view has none).
+  if (opts.folders) act(() => useApp.setState({ settings: { ...useApp.getState().settings, notesView: 'folders' } }))
   act(() => useFiles.getState().setApi(be.api))
   if (opts.pane === 'files') act(() => useWork.getState().setPane(P, 'files'))
   render(<Shell />)
@@ -73,14 +75,15 @@ describe('albero (funzioni pure, come KnowledgeTree.filter)', () => {
 
 describe('scheda File', () => {
   it('tree, filter, keyboard: Enter opens the note in CodeMirror', async () => {
-    const be = await start({ pane: 'files' })
+    const be = await start({ pane: 'files', folders: true })
     const tree = await screen.findByRole('tree', { name: /Notes and files of/ })
     expect(be.api.scanFiles).toHaveBeenCalledWith(P)
     expect(await screen.findByTestId('files-count')).toHaveTextContent('5 files · 3 notes')
     // Few notes: the «Notes» folder starts open.
     expect(within(tree).getByText('Idee per il trimestre')).toBeInTheDocument()
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter files by name' }), { target: { value: 'main' } })
-    expect(within(tree).getByText('main')).toBeInTheDocument()
+    // T21a: the filter reruns after a short pause.
+    expect(await within(tree).findByText('main')).toBeInTheDocument()
     expect(within(tree).queryByText('Diario')).toBeNull()
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter files by name' }), { target: { value: '' } })
     // Arrows and Enter.
@@ -94,7 +97,7 @@ describe('scheda File', () => {
   })
 
   it('right arrow opens a folder, left closes it', async () => {
-    await start({ pane: 'files' })
+    await start({ pane: 'files', folders: true })
     const tree = await screen.findByRole('tree')
     const src = await within(tree).findByText('src')
     const row = src.closest('[role="treeitem"]') as HTMLElement

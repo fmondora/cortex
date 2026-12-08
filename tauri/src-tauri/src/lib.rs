@@ -27,6 +27,7 @@ pub mod instance;
 pub mod json_io;
 pub mod knowledge;
 pub mod knowledge_snapshots;
+pub mod launch;
 pub mod lock;
 pub mod mcp_commands;
 pub mod mcp_registry;
@@ -151,6 +152,8 @@ pub struct AppState {
     pub search: search::KnowledgeIndex,
     /// T20b: the «To triage» items and the tasks they become.
     pub triage: Arc<triage::TriageService>,
+    /// T21a: the launch work (index, triage) waits for the first screen.
+    pub launch: Arc<launch::Launch>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -2818,6 +2821,203 @@ fn smoke_knowledge_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T21a: launch work and the Knowledge perf smoke ---------- */
+
+/// T21a: the frontend drew its first screen: the launch work (index, triage) may start.
+#[tauri::command]
+fn first_screen(state: State<'_, AppState>) {
+    state.launch.first_screen();
+}
+
+/// The T21a thresholds (debug build, see `scripts/smoke-t21a.sh`).
+const PERF_OPEN_MS: f64 = 300.0;
+const PERF_TASK_MS: f64 = 100.0;
+const PERF_NOTE_ROWS: u64 = 150;
+const PERF_DOM_NODES: u64 = 6000;
+/// Triage starts at the latest 8 s after launch; this much slack for the thread to be scheduled.
+const PERF_TRIAGE_SLACK_MS: f64 = 1000.0;
+
+/// What failed in one area's measures (`phase` 1: the cold launch; 2: the launch with
+/// `scan-cache.json`). Pure, for the tests.
+pub fn perf_failures(
+    phase: u64,
+    area: &serde_json::Value,
+    stats: &files::ScanStats,
+) -> Vec<String> {
+    let num = |k: &str| area.get(k).and_then(|v| v.as_f64());
+    let flag = |k: &str| area.get(k).and_then(|v| v.as_bool()) == Some(true);
+    let name = area.get("name").and_then(|v| v.as_str()).unwrap_or("?");
+    let mut out = vec![];
+    let mut fail = |what: &str| out.push(format!("{name}: {what}"));
+    if stats.calls != 1 || stats.walks != 1 {
+        fail(&format!(
+            "scan_files calls {} walks {} (want 1 and 1)",
+            stats.calls, stats.walks
+        ));
+    }
+    if phase == 2 {
+        if !num("openMs").is_some_and(|v| v < PERF_OPEN_MS) {
+            fail("open to first list not under 300 ms");
+        }
+        if stats.from_disk_cache == 0 {
+            fail("scan-cache.json not used");
+        }
+        return out;
+    }
+    if !num("expandMaxTaskMs").is_some_and(|v| v < PERF_TASK_MS) {
+        fail("expanding Notes: a UI task of 100 ms or more");
+    }
+    if !num("expandNoteRows").is_some_and(|v| (v as u64) < PERF_NOTE_ROWS) {
+        fail("too many note rows in the DOM");
+    }
+    if !num("expandDomNodes").is_some_and(|v| (v as u64) < PERF_DOM_NODES) {
+        fail("too many DOM nodes");
+    }
+    if !num("filterMaxTaskMs").is_some_and(|v| v < PERF_TASK_MS) {
+        fail("filter: a UI task of 100 ms or more");
+    }
+    if !num("filterNoteRows").is_some_and(|v| (v as u64) < PERF_NOTE_ROWS) {
+        fail("filter: too many rows in the DOM");
+    }
+    let notes = num("notes").unwrap_or(0.0);
+    if notes < 2000.0 || num("reachable") != Some(notes) {
+        fail("not every note reachable by scrolling the tree");
+    }
+    if num("listReachable") != Some(notes) {
+        fail("not every note reachable by scrolling the notes list");
+    }
+    for k in [
+        "lastNoteShown",
+        "endFocusesLast",
+        "treeEndFocusesLast",
+        "oneTree",
+    ] {
+        if !flag(k) {
+            fail(k);
+        }
+    }
+    out
+}
+
+/// The launch work's order (T21a criterion 5). Pure, for the tests.
+pub fn launch_failures(s: &launch::LaunchStamps) -> Vec<String> {
+    let mut out = vec![];
+    let (Some(screen), Some(index), Some(triage)) =
+        (s.first_screen_ms, s.index_start_ms, s.triage_start_ms)
+    else {
+        return vec![format!("launch work not seen: {s:?}")];
+    };
+    let window = s.window_ms.unwrap_or(0.0);
+    if index < screen || index < window + 2000.0 - 1.0 {
+        out.push("the index started before the first screen (or before 2 s)".into());
+    }
+    if triage < index || s.index_first_pass_ms.is_some_and(|p| triage < p) {
+        out.push("triage started before the index's first pass".into());
+    }
+    if s.index_first_pass_ms.is_none() && triage + 1.0 < launch::TRIAGE_BY.as_secs_f64() * 1000.0 {
+        out.push("triage did not wait for the index".into());
+    }
+    if triage > (launch::TRIAGE_BY.as_secs_f64() * 1000.0).max(index) + PERF_TRIAGE_SLACK_MS {
+        out.push("triage later than 8 s after launch".into());
+    }
+    out
+}
+
+/// T21a smoke (`CORTEX_SMOKE=knowledge-perf`): the counters and the launch stamps so far.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_perf_stats(
+    project_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> CortexResult<serde_json::Value> {
+    if state.smoke_mode.as_deref() != Some(smoke::PERF_MODE) {
+        return Err(CortexError::NotAvailable("only in the T21a smoke".into()));
+    }
+    let areas: serde_json::Map<String, serde_json::Value> = project_ids
+        .iter()
+        .map(|id| (id.clone(), serde_json::json!(state.files.scan_stats(id))))
+        .collect();
+    Ok(serde_json::json!({ "launch": state.launch.stamps(), "areas": areas }))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_perf_stats() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T21a test exists only in debug builds".into(),
+    ))
+}
+
+/// T21a smoke: the frontend's measures per area; here the Rust counters are added, every threshold
+/// checked, one line printed, and the app exits.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_perf_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some(smoke::PERF_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let phase = report.get("phase").and_then(|v| v.as_u64()).unwrap_or(0);
+    let mut failed: Vec<String> = vec![];
+    if let Some(e) = report.get("error") {
+        failed.push(format!("error: {e}"));
+    }
+    let mut areas = vec![];
+    for a in report
+        .get("areas")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+    {
+        let id = a
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let stats = state.files.scan_stats(&id);
+        failed.extend(perf_failures(phase, &a, &stats));
+        let mut a = a;
+        if let Some(o) = a.as_object_mut() {
+            o.insert("scanCalls".into(), stats.calls.into());
+            o.insert("scanWalks".into(), stats.walks.into());
+            o.insert(
+                "coldScanMs".into(),
+                serde_json::json!((stats.first_walk_ms * 10.0).round() / 10.0),
+            );
+            o.insert("fromDiskCache".into(), stats.from_disk_cache.into());
+        }
+        areas.push(a);
+    }
+    if areas.len() != 2 {
+        failed.push(format!("{} areas measured (want 2)", areas.len()));
+    }
+    let stamps = state.launch.stamps();
+    failed.extend(launch_failures(&stamps));
+    let ok = failed.is_empty();
+    let line = format!(
+        r#"{{"smoke":"{}","phase":{},"areas":{},"launch":{},"failed":{}}}"#,
+        if ok { "ok" } else { "error" },
+        phase,
+        serde_json::Value::Array(areas),
+        serde_json::json!(stamps),
+        serde_json::json!(failed)
+    );
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_perf_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T21a test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T18b smoke (debug builds only) ---------- */
 
 /// T18b smoke (`CORTEX_SMOKE=mcp-registry`): the frontend added a stdio fake MCP with a secret
@@ -3532,6 +3732,8 @@ fn smoke_bot_session_report() -> CortexResult<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // T21a: «launch» for the staggered launch work is here.
+    let launch_work = Arc::new(launch::Launch::new());
     let env = EnvSnapshot::from_process();
     let (data, lock) = data_dir::open(&env, &SystemProbe);
     let write_source = data_dir::write_source(&env, &data.path, data.isolated);
@@ -3809,6 +4011,7 @@ pub fn run() {
         mcp_log,
         search: knowledge_index.clone(),
         triage: Arc::clone(&triage_service),
+        launch: Arc::clone(&launch_work),
     };
 
     let app = tauri::Builder::default()
@@ -3821,6 +4024,9 @@ pub fn run() {
             list_projects,
             set_settings,
             smoke_report,
+            first_screen,
+            smoke_perf_stats,
+            smoke_perf_report,
             add_project,
             remove_project,
             rename_project,
@@ -4042,6 +4248,7 @@ pub fn run() {
                 );
             }
             let built = window.build()?;
+            launch_work.window_created();
             if let (Some(p), true) = (&placement, saved.is_some()) {
                 let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
                 let ok = p.restored
@@ -4203,26 +4410,35 @@ pub fn run() {
                     }
                 }
             }
-            // T18c: the search index starts a moment after launch (the first paint goes first); in the
-            // smoke runs of other rounds only at the first search.
-            if !smoke || matches!(smoke_mode.as_deref(), Some("knowledge-search" | "knowledge-ask")) {
-                knowledge_index.start(if smoke {
-                    std::time::Duration::ZERO
-                } else {
-                    std::time::Duration::from_millis(1500)
-                });
+            // T18c: the search index; T20b: the «To triage» items once at launch (then on note changes
+            // and on the Attention page). T21a: both after the first screen, one after the other (see
+            // `launch.rs`). In the smoke runs of other rounds the index starts at the first search (or
+            // at once for the T18c/T18d runs) and triage never runs by itself (the T20b smoke drives
+            // it); the T21a run (`knowledge-perf`) does what the app does.
+            let perf = smoke_mode.as_deref() == Some(smoke::PERF_MODE);
+            if !smoke || perf {
+                let ix = knowledge_index.clone();
+                let waiting = knowledge_index.clone();
+                let gate = Arc::clone(&gate);
+                let files = Arc::clone(&files_service);
+                let tr = Arc::clone(&triage_service);
+                launch_work.run(
+                    Some(launch::IndexWork {
+                        start: Box::new(move || {
+                            ix.start(std::time::Duration::ZERO);
+                            std::thread::spawn(move || search_commands::watch_areas(&gate, &files));
+                        }),
+                        first_pass: Box::new(move |limit| waiting.wait_idle(limit)),
+                    }),
+                    Some(Box::new(move || {
+                        tr.refresh(None);
+                    })),
+                );
+            } else if matches!(smoke_mode.as_deref(), Some("knowledge-search" | "knowledge-ask")) {
+                knowledge_index.start(std::time::Duration::ZERO);
                 let gate = Arc::clone(&gate);
                 let files = Arc::clone(&files_service);
                 std::thread::spawn(move || search_commands::watch_areas(&gate, &files));
-            }
-            // T20b: the «To triage» items once at launch (then on note changes and on the Attention
-            // page); never in a smoke run (the T20b smoke drives it).
-            if !smoke {
-                let tr = Arc::clone(&triage_service);
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                    tr.refresh(None);
-                });
             }
             // A single timer for all bot schedules (no polling). T20c: in a smoke run only in
             // `bot-schedule`, whose driver creates its bots first and then starts it.
@@ -4317,6 +4533,8 @@ pub fn run() {
             state.chats.stop_all(limit);
             // T20b: running checks end with the app (their timeout thread would die with it).
             checks::stop_all();
+            // T21a: the scan cache's last change, if it was still waiting.
+            state.files.flush_scan_cache();
             let _ = b.join();
             let _ = t.join();
             let _ = s.join();

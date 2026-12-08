@@ -8,7 +8,21 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T20c**: **the bot scheduler under smoke, the reply language, the Running summary**
+**Status: round T21a**: **the cold open of a large area** (`../docs/impl/T21-fast-and-usable-knowledge.md`
+§0 and §1, improvement I15 A; T16b is on hold). The Knowledge tree and the notes list are **windowed**: only
+the rows in the column's viewport (plus 8 above and below) are in the DOM, at a fixed height, so expanding
+«Notes» with 2,000 notes takes 10–15 ms instead of half a second and **every note is reachable** (the
+200-row cap and its «N more» line are gone from the notes list). **One tree per area**: the tree lives in the
+Knowledge column; the pane's new-tab view shows the counts, the recents and the prompt. **One scan per
+open**: one `scan_files` in flight per area in the frontend, one walk per area at a time in Rust with a
+shared (never taken) cache, and the notes' titles and tags kept in a new rebuildable `scan-cache.json`, so a
+later launch reads only the notes that changed. **Launch work after the first screen**: the search index
+starts at least 2 s after the window and only once the frontend has drawn, triage after the index's first
+pass (at the latest 8 s after launch). The tree filter waits 120 ms after the last key. Try it by hand in
+«Try T21a by hand»; how it works in «Cold open of a large area (T21a)»; deviations in «Deviations from the
+T21a spec».
+
+Round T20c: **the bot scheduler under smoke, the reply language, the Running summary**
 (`../docs/impl/T20-open-improvements.md` §0 and §3, improvements I7, I6, I1; T16b is on hold).
 `CORTEX_SMOKE=bot-schedule` (debug only) is the one smoke mode that starts the bot timer, on a fake clock
 (`CORTEX_FAKE_NOW`, `CORTEX_FAKE_STEP`, honored only there): `scripts/smoke-bot-schedule.sh` proves a run at
@@ -768,6 +782,8 @@ banner.
   UUIDs and ISO 8601 dates (without fractional seconds) validated as `JSONDecoder` would. Unreadable
   file → a warning (that stays for the session); moved to `projects.corrupt-<unix>.json` (`-1`, `-2`… if
   the name exists) **only if** writable, otherwise left where it is.
+- `scan-cache.json` (T21a, Tauri only, rebuildable): the notes' titles and tags per area, so a launch
+  rereads only the notes whose date or size changed (see «Cold open of a large area (T21a)»).
 - `tauri-settings.json` (Tauri only): `{ version: 1, themeId, variant, sidebar2Collapsed, lastLocation }`,
   with `lastLocation = { kind: "project", id }` or `null`. When read-only, changes stay in memory and
   the banner says so once.
@@ -1465,6 +1481,29 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T21a by hand
+
+Isolated data, a fake HOME, the fake Claude; a 2,000-note area generated in `/tmp` by the smoke's own
+generator (run the smoke once first: it leaves the fixtures in `/tmp`):
+
+```sh
+zsh scripts/smoke-t21a.sh            # generates /tmp/cortex-tauri-t21a-notes2k{,-clutter}
+P=/tmp/cortex-tauri-t21a-try; rm -rf $P; mkdir -p $P/home $P/data
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  FAKE_CLAUDE_SCENARIO=ok FAKE_CLAUDE_LOG=$P/argv.log src-tauri/target/debug/cortex-tauri
+```
+
+1. Add the area `/tmp/cortex-tauri-t21a-notes2k`, open it on Knowledge: the notes list comes up with all
+   2,006 notes (scroll to the end: the last one is there, no «N more»); click a row, then ↑↓, Home, End.
+2. «Folders»: the tree is in the column only (the pane's new tab shows the counts, «Recent» and the prompt).
+   Expand «Notes»: no freeze; ↑↓, ←→, Home/End and typing a letter (type-ahead) move the focus, scrolling
+   the row into view. Type in «Filter…»: the tree follows 120 ms after the last key.
+3. Open a note, click a folder in its breadcrumbs: the column switches to Folders and focuses that folder.
+4. Quit and launch again: `$P/data/scan-cache.json` exists and the area opens faster (the titles come from
+   it; a note edited outside Cortex is reread because its date changed).
+
+At the end `rm -rf $P /tmp/cortex-tauri-t21a*`.
+
 ### Try T20c by hand
 
 Isolated data, a fake HOME and the **fake** Claude (never the real one):
@@ -1639,7 +1678,8 @@ HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_CLAUDE_BIN=/nonexistent/claude \
   src-tauri/target/debug/cortex-tauri
 ```
 
-Add `$P/alpha` and `$P/beta` as areas. About 1.5 s after launch the index builds in the background
+Add `$P/alpha` and `$P/beta` as areas. A couple of seconds after launch (T21a: after the first screen, at
+least 2 s after the window) the index builds in the background
 (`$P/data/knowledge-index.sqlite` appears). In alpha press **⇧⌘F** (or type in «Search knowledge…» at the
 top of the Knowledge column) and type `quasar`: results are grouped (Notes & files, Bot memories, Session &
 chat history), the word highlighted in each snippet, only alpha's; the area menu switches to beta or «All
@@ -1924,6 +1964,58 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Cold open of a large area (T21a)
+
+**Windowed rows** (`src/files/windowed.ts`: `windowRange`, `scrollFor`, `useWindow`). A list box as tall as
+all its rows (the spacer), rows absolutely placed at `i × rowHeight` (tree 28 px in the column, notes list
+28 px); the scroll viewport is the nearest scrolling ancestor (the column), measured after every render and
+on its `scroll` and resize. Without layout (jsdom) the viewport is 600 px, so tests see their rows. The
+focused row (the tree's tab stop) is always rendered even outside the window, so Tab finds it and focus is
+never lost when it scrolls away.
+- **The tree** (`FileTree.tsx`): flat `role="treeitem"` rows with `aria-level`, `aria-setsize` and
+  `aria-posinset` (`tree.ts` `rowPositions`); no nested `role="group"` any more (and no open animation).
+  The keyboard is as before (↑↓ → ← Enter/Space Home End Esc), plus **type-ahead** (letters typed within
+  0.7 s, the next row whose label starts with them). A row asked for focus that is not rendered (End, an
+  arrow at the window's edge, a breadcrumb folder) is scrolled into view, rendered and then focused.
+- **The notes list** (`KnowledgeSources.tsx` `NotesList`): all notes then the other files, windowed, no
+  cap (`LIST_LIMIT` stays only for the history list and its «N more» line). One tab stop; ↑↓ Home End move
+  between the rows.
+- **One tree per area**: the pane's new-tab view (`FilesPane.tsx` `FilesBrowser`) no longer mounts a tree:
+  it shows the counts, «Recent» (`Recents` in `FileTree.tsx`) and the prompt; the tree is the Knowledge
+  column's «Folders» view. A folder in the breadcrumbs switches the column to Folders (the `notesView`
+  setting), unfolds the Notes group and focuses the folder there, once per click (`browseSeq`: a tree
+  mounting later does not take the focus again).
+- **The filter** waits 120 ms after the last key (Escape and × clear it at once; Enter uses what is typed).
+  `filterTree` and `collectNotes` are memoised on their input array (and the query), so the notes list, the
+  tree and Quick open share one result and a render elsewhere recomputes nothing; `visibleRows` and the
+  positions are memoised in the tree.
+
+**One scan per open.** `loadTree(projectId, fresh?)` (`state/files.ts`): a caller arriving while a scan of
+the area is in flight awaits it (the column, the pane's counts and the chat's @-mentions opening together
+cost one `scan_files`); `fresh` (watcher events, a note created or renamed) awaits the scan in flight and
+then one more, at most one waiting; `treeSeq` still drops stale results. In Rust (`files/mod.rs`
+`FilesService::scan`) the cache is an `Arc` shared with a scan reading it (no more `mem::take`, so a
+concurrent caller never starts cold and a failed scan keeps it); a per-area lock lets one walk run at a
+time, and a caller that waited takes the tree of the walk that just finished instead of walking again.
+`ScanStats` counts the calls, the walks and the first walk's time per area (the smoke reports them).
+
+**`scan-cache.json`** (`files/scan_cache.rs`): new, Tauri only, **rebuildable** (delete it any time). Per
+area id: the folder it was scanned at and, for each note, path, size, mtime (as the bits of the `f64`, which
+JSON would not bring back exactly), title and tags. It is read once per launch, for an area's first scan;
+the scanner reuses an entry only when the note's mtime **and** size are the same (otherwise it rereads the
+first 16 KB as always), an area whose folder changed is ignored, and an unreadable or other-version file is
+not used (rewritten at the next change). Written (compact JSON, atomic) off the scan's thread when the
+notes changed, at most every 5 s with one trailing write, and at exit; never when the gate is read-only.
+
+**Launch work after the first screen** (`launch.rs`). The frontend calls `first_screen` once the shell has
+drawn (`App.tsx` `useFirstScreen`, a MessageChannel turn). One thread then waits for it (at most 10 s),
+and no less than 2 s from the window's creation, starts the index (`KnowledgeIndex::start` with no delay of
+its own, then the area watchers), waits for its first pass (`wait_idle`) until 8 s after launch, then runs
+the first triage pass. Before T21a the index started 1.5 s after launch and triage after 3 s, whatever the
+screen or the index were doing. A search before that starts the index at once, as before. Smoke runs keep
+their old behaviour (index at the first search, or at once for T18c/T18d; no triage), except
+`knowledge-perf`, which does what the app does.
 
 ## Scheduler, reply language and Running summary (T20c)
 
@@ -2296,7 +2388,8 @@ nothing is in conflict and there is no error, 2 on conflicts, 1 on errors (error
   at the match (`src/files/jump.ts`: notes and files with the word selected on its line, read-only items
   with the first occurrence selected in the rendered text), ⌘Return in a new tab; the footer shows the
   index's progress with Stop / Resume and the in-memory notice.
-- **Startup**: 1.5 s after launch (the first paint goes first). In the smoke runs of other rounds the
+- **Startup**: T21a: after the first screen, at least 2 s after the window (see «Cold open of a large area
+  (T21a)»; before, 1.5 s after launch). In the smoke runs of other rounds the
   index starts only at the first search, so their timings and data folders are unchanged.
 - **IPC**: `search_knowledge`, `knowledge_index_status`, `cancel_knowledge_index`,
   `resume_knowledge_index`; event `knowledge-index-changed`. Samples: `ipc-samples/knowledge-search.json`,
@@ -2651,6 +2744,22 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=knowledge-perf` (T21a, debug only; `scripts/smoke-t21a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t21a`,
+fake HOME, the fake Claude (it must never start), `CORTEX_SECRET_BACKEND=memory`, two areas generated by the
+script with python3 in `/tmp` (notes2k: 2,006 notes in 14 × 7 × 4 folders with frontmatter and wikilinks,
+six of 100–500 KB; notes2k-clutter: the same plus `.git`, two `node_modules`, attachments, images,
+`vendor/`, `dist/`, 6,746 listed entries). Two launches (`smoke_perf_report` checks every threshold in
+Rust, `perf_failures` and `launch_failures`, and prints the measures):
+1. no `scan-cache.json`: per area, open on Knowledge (`openMs`, cold), the notes list swept from top to
+   bottom (`listReachable` = 2,006), its last row shown and focused by End; Folders, expand «Notes»
+   (`expandMaxTaskMs` < 100, `expandNoteRows` < 150, `expandDomNodes` < 6,000), the tree swept
+   (`reachable` = 2,006), End focuses its last row; a filter matching 2,000 notes (`filterMaxTaskMs` < 100,
+   `filterNoteRows` < 150); at most one tree; `scanCalls` = `scanWalks` = 1 and `coldScanMs`;
+2. with the cache: each area open to its first list, `openMs` < 300, one scan, `fromDiskCache` > 0.
+Both: the launch stamps (`windowMs`, `firstScreenMs`, `indexStartMs` ≥ both + 2 s, `indexFirstPassMs`,
+`triageStartMs` after the first pass, by 8 s). Outside: no file of the areas changed, `scan-cache.json`
+written, nothing left running. About 6 s + 3 s.
 
 `CORTEX_SMOKE=bot-schedule` (T20c, debug only; `scripts/smoke-bot-schedule.sh`):
 `CORTEX_DATA_DIR=/tmp/cortex-tauri-bot-schedule`, fake HOME and Trash in `/tmp`, one area in `/tmp`, `TZ=UTC`,
@@ -3019,6 +3128,14 @@ jsdom 29, TypeScript 5.9. Vitest 5 and jsdom 30+ require Node 22.
   file → tree **76–110 ms**. Full smoke ~2 s.
 - **T4, vitest bench** (`src/test/files-bench.test.ts`, jsdom, no layout): CodeMirror's initial state
   1.4 ms (200 KB) and 2.2 ms (2 MB), mount 6–7 ms; keystrokes in the 2 MB note median 0.33 ms.
+- **T21a, Knowledge cold open** (`scripts/smoke-t21a.sh`, debug binary, hidden window, M-series;
+  notes2k / notes2k-clutter, four runs): expand «Notes» longest UI task **6–10 / 7–15 ms** (PM's release baseline at
+  `57cc8a8`: 533 / 541 ms), **32 / 37 note rows** and **635 / 695 DOM nodes** in the document (baseline
+  200 + 17 rows, 30,711 / 31,752 nodes); filter matching 2,000 notes 5–9 ms, 29 rows; all 2,006 notes
+  reached by scrolling; `scan_files` **1 call, 1 walk** per open (baseline 2, both cold); cold walk
+  250–440 ms, open to first list 290–500 ms with nothing cached, **63–135 ms** with `scan-cache.json`
+  (walk 15–46 ms); index start 2.2–2.3 s after launch (≥ 2 s after the window, after the first screen at
+  0.4–0.6 s), triage after the index's first pass (2.4–5.1 s).
 - **T19b** (live preview with wikilinks, tasks, code highlighting, front-matter): T4 smoke first frame
   18 ms (200 KB) and 52 ms (2 MB), keystrokes in the 2 MB note median 1 ms, maximum 10 ms; vitest bench
   mount 7.6–7.9 ms, keystrokes median 0.38 ms. T19b smoke about 2 s.
@@ -3275,6 +3392,35 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
 
+## Deviations from the T21a spec
+
+- **Criterion 1 (open to first list < 300 ms) is measured on a launch with `scan-cache.json`** (phase 2 of
+  the smoke: 63–135 ms in the debug build). The very first open of an area, with nothing cached, is bound
+  by the cold walk (stat plus reading 16 KB of every note): 250–440 ms in the debug build for notes2k and
+  the clutter variant (`coldScanMs`, reported), 290–500 ms to the first list. The PM's 300 ms baseline
+  in §0 is a release build (242–264 ms cold scan); the debug build cannot read 2,000 notes cold in under
+  300 ms, so the optional §1.6 cache was done to meet the criterion on every later launch.
+- **The pane's new-tab view lost its full-width tree** (§1.2 says the pane shows its recents and the prompt):
+  a breadcrumb folder now opens the column's Folders view (it changes the `notesView` setting, as the
+  toggle does) instead of a tree in the pane. The new-tab prompt reads «Pick a note on the left, or press
+  ⌘P to find one.» and the hint line «In the tree on the left: …».
+- **Type-ahead is new** in the tree (the spec lists it with the behaviours to keep; the tree had none):
+  letters typed within 0.7 s move to the next row whose label starts with them. The notes list got ↑↓ Home
+  End and a single tab stop (before, every one of its 200 buttons was a tab stop).
+- **The rows are absolutely placed** in a box as tall as all the rows, rather than top and bottom spacer
+  elements: the same windowing, and the focused row can be rendered wherever it is.
+- **`scan-cache.json` is compact JSON** (not Swift's pretty print): a Tauri-only cache of a few hundred KB.
+  Its mtimes are stored as the bits of the `f64` because JSON floats do not come back bit-exact through
+  `serde_json` without `float_roundtrip`, and the scanner compares mtimes for equality.
+- **A caller that waited for a walk takes that walk's tree** even if that walk began a moment before the
+  caller asked; the frontend's `fresh` path (watcher events, own writes) waits for the scan in flight and
+  asks again, so a change is never lost.
+- **«No layout» means no scrolling ancestor**: the 600 px default viewport is used whenever the list has no
+  scrolling ancestor or it has no height yet.
+- The perf smoke checks **counts and DOM numbers** (rows, nodes, reachable notes) plus the heartbeat's
+  longest task, each per area; no threshold flaked in the runs, so no median was needed.
+- No new dependencies.
+
 ## Deviations from the T20c spec
 
 - **«Disturb window» is the bot's «Disturb» setting** (only if urgent / digest): Cortex has no time-of-day
@@ -3321,7 +3467,8 @@ did not exist then, so two shims were added there that keep the old behaviour: `
   informational Attention, instead of inside the Approve call (which would block the UI for up to an hour).
 - **Triage tasks come «from you»** (`from: user`): you tagged the note; «Running» then says the turn was
   started by you. Tasks have no «from Cortex» party, and adding one would change the persisted task format.
-- **When items are looked at**: at launch (after 3 s), on note changes (area watchers) and on the Attention
+- **When items are looked at**: at launch (T21a: after the index's first pass, at the latest 8 s after
+  launch; before, after 3 s), on note changes (area watchers) and on the Attention
   page; no timer. A triage task that cannot start (daily budget used up) is cancelled and stays recorded:
   the item is not given to that bot again (it stays in «To triage» for you).
 - **The smoke drives the run from Rust** (`smoke_checks_triage`, called by the frontend after the first

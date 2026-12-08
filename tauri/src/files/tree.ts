@@ -1,5 +1,7 @@
 // Pure functions of the file tree (the filter of Swift's `KnowledgeTree.filter`, the visible rows in
-// keyboard order, the «Notes» folder). Tested in `src/test/files.test.tsx`.
+// keyboard order, the «Notes» folder). Tested in `src/test/files.test.tsx`. T21a: `filterTree` and
+// `collectNotes` are memoised on their inputs (the same nodes array, the same query): the tree, the
+// notes list and Quick open share one result, and a render elsewhere recomputes nothing.
 
 import type { TreeNode } from '../ipc/types'
 
@@ -23,24 +25,44 @@ export const dirKey = (path: string) => `d:${path}`
 const matches = (n: TreeNode, q: string) =>
   n.path.toLowerCase().includes(q) || (n.title?.toLowerCase().includes(q) ?? false) || (n.tags?.some((t) => t.toLowerCase().includes(q)) ?? false)
 
+/** T21a: how many times the uncached paths ran (for the tests). */
+export const treeWork = { filter: 0, collect: 0 }
+
+const filtered = new WeakMap<TreeNode[], { q: string; out: TreeNode[] }>()
+
 /** Only the matching files (path, title, tags) and the folders containing them, with recomputed counts. */
 export function filterTree(nodes: TreeNode[], query: string): TreeNode[] {
   const q = query.trim().toLowerCase()
   if (!q) return nodes
+  const hit = filtered.get(nodes)
+  if (hit?.q === q) return hit.out
+  treeWork.filter++
+  const out = filterNodes(nodes, q)
+  filtered.set(nodes, { q, out })
+  return out
+}
+
+function filterNodes(nodes: TreeNode[], q: string): TreeNode[] {
   const out: TreeNode[] = []
   for (const n of nodes) {
     if (!n.dir) {
       if (matches(n, q)) out.push(n)
       continue
     }
-    const children = filterTree(n.children ?? [], q)
+    const children = filterNodes(n.children ?? [], q)
     if (children.length) out.push({ ...n, children, count: children.reduce((a, c) => a + c.count, 0) })
   }
   return out
 }
 
-/** All notes, by title and then by file name (natural order). */
+const collected = new WeakMap<TreeNode[], TreeNode[]>()
+let collator: Intl.Collator | null = null
+
+/** All notes, by title and then by file name (natural order). The result is shared: do not mutate it. */
 export function collectNotes(nodes: TreeNode[]): TreeNode[] {
+  const hit = collected.get(nodes)
+  if (hit) return hit
+  treeWork.collect++
   const out: TreeNode[] = []
   const walk = (ns: TreeNode[]) => {
     for (const n of ns) {
@@ -49,8 +71,11 @@ export function collectNotes(nodes: TreeNode[]): TreeNode[] {
     }
   }
   walk(nodes)
-  const cmp = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
-  return out.sort((a, b) => cmp(a.title ?? a.name, b.title ?? b.name) || cmp(a.name, b.name) || cmp(a.path, b.path))
+  collator ??= new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+  const cmp = collator.compare
+  out.sort((a, b) => cmp(a.title ?? a.name, b.title ?? b.name) || cmp(a.name, b.name) || cmp(a.path, b.path))
+  collected.set(nodes, out)
+  return out
 }
 
 /** All files (path → node). */
@@ -84,6 +109,20 @@ export function visibleRows(nodes: TreeNode[], notes: TreeNode[], isOpen: (key: 
   }
   walk(nodes, 0)
   return out
+}
+
+/** T21a: each row's place among its siblings (`aria-posinset`, 1-based) and their number (`aria-setsize`). */
+export function rowPositions(rows: Row[]): { pos: number[]; size: number[] } {
+  const pos = new Array<number>(rows.length)
+  const size = new Array<number>(rows.length)
+  const counts = new Map<string | undefined, number>()
+  rows.forEach((r, i) => {
+    const n = (counts.get(r.parent) ?? 0) + 1
+    counts.set(r.parent, n)
+    pos[i] = n
+  })
+  rows.forEach((r, i) => (size[i] = counts.get(r.parent) ?? 1))
+  return { pos, size }
 }
 
 /** The folders containing `path` (root excluded): «a/b/c.md» → ["a", "a/b"]. */

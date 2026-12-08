@@ -290,7 +290,7 @@ describe('T19b tasks and links (criterion 2)', () => {
     await waitFor(() => expect(link('Nowhere')).toBeTruthy())
     expect(link('Nowhere').classList.contains('cm-wikilink-missing')).toBe(true)
     // A note «Nowhere» appears: the link is no longer dimmed.
-    await act(() => be.api.createNote(P, '', 'blank', 'Nowhere', '# Nowhere\n').then(() => useFiles.getState().loadTree(P)))
+    await act(() => be.api.createNote(P, '', 'blank', 'Nowhere', '# Nowhere\n').then(() => useFiles.getState().loadTree(P, true)))
     await waitFor(() => expect(link('Nowhere').classList.contains('cm-wikilink-missing')).toBe(false))
   })
 })

@@ -51,6 +51,8 @@ export const L = {
   // Sidebar › Chat
   newChat: 'New chat',
   recentChats: 'Recent chats',
+  // T21a: the pane's new-tab view lists the last files opened.
+  recent: 'Recent',
   archived: 'Archived',
   archivedChats: 'Archived chats',
   noChat: 'No chats yet',
@@ -252,7 +254,9 @@ export const P = {
   snapshotReadOnly: 'A read-only snapshot: what was seen at that time. Refresh takes a new one.',
   askRefreshHint: 'Refresh asks the question again, as a new turn of its Ask chat.',
   splitShortcuts: '⌘\\ split right · ⌥⌘\\ split down · ⌘⌥← ⌘⌥→ move between panes · drag a tab to a pane edge to split there',
-  newTabPrompt: 'Pick a note below, or press ⌘P to find one.',
+  newTabPrompt: 'Pick a note on the left, or press ⌘P to find one.',
+  readingFiles: 'Reading the files…',
+  browseHint: 'In the tree on the left: ↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open · ⌘T new tab',
   // T18a
   readOnlyItem: 'Read-only here: edit memories in the bot’s pages and proposals, chats and Sessions in their panes.',
   noMcpServers: 'No MCP servers in the area’s files (.mcp.json and the like).',

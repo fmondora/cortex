@@ -47,7 +47,7 @@ const editorText = (path: string) => document.querySelector(`[data-testid="note-
 
 /** Yields the thread for one turn of the event loop without timers (with the window hidden WebKit
  * aligns `setTimeout` to ~1 s, even 0 ms ones). */
-const yieldTask = () =>
+export const yieldTask = () =>
   new Promise<void>((resolve) => {
     const ch = new MessageChannel()
     ch.port1.onmessage = () => {
@@ -62,7 +62,7 @@ const yieldTask = () =>
  * `yieldTask`). The largest gap between two beats is the longest task that blocked it; `beats` says
  * the heartbeat was really there.
  */
-function heartbeat() {
+export function heartbeat() {
   const ch = new MessageChannel()
   let last = performance.now()
   let max = 0

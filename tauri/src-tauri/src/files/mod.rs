@@ -5,11 +5,17 @@
 //! renamed outside Cortex). All disk work runs off the UI thread (the commands call it from
 //! `spawn_blocking`). Every write goes through `WriteGate`: when read-only no file is touched, not
 //! even the project's.
+//!
+//! T21a: one scan per area at a time (a per-area lock; a caller that waited takes the result of the
+//! scan that finished meanwhile instead of walking again), and the cache is shared, never taken: a
+//! concurrent caller still finds it warm. The notes' titles and tags persist in `scan-cache.json`
+//! ([`scan_cache`]) so the first scan after a launch reads only the notes that changed.
 
 pub mod doc;
 pub mod encoding;
 pub mod fuzzy;
 pub mod parser;
+pub mod scan_cache;
 pub mod scanner;
 pub mod tree;
 pub mod watch;
@@ -81,25 +87,78 @@ struct OpenDoc {
     seq: u64,
 }
 
+/// T21a: what the scans of an area cost (counted for the perf smoke and the tests).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStats {
+    /// `scan` calls (the `scan_files` command, ⌘P on a cold area).
+    pub calls: u64,
+    /// Of these, how many walked the folder (the others took a scan that had just finished).
+    pub walks: u64,
+    /// The first walk of this launch, in ms (cold, unless `scan-cache.json` had the area).
+    pub first_walk_ms: f64,
+    pub last_walk_ms: f64,
+    /// Notes whose title and tags came from `scan-cache.json` at the first walk.
+    pub from_disk_cache: u64,
+}
+
 struct ProjectFiles {
     root: PathBuf,
-    cache: HashMap<String, FileEntry>,
+    /// Metadata of the last scan, by path: shared with a scan that is reading it.
+    cache: Arc<HashMap<String, FileEntry>>,
     entries: Arc<Vec<FileEntry>>,
     watcher: Option<watch::ProjectWatcher>,
     open: HashMap<String, OpenDoc>,
+    /// One walk of this area at a time.
+    scan_lock: Arc<Mutex<()>>,
+    /// Walks finished (a caller that waited on `scan_lock` compares it with what it saw before).
+    scans_done: u64,
+    last_tree: Option<FileTree>,
+    stats: ScanStats,
 }
 
 impl ProjectFiles {
     fn new(root: PathBuf) -> Self {
         ProjectFiles {
             root,
-            cache: HashMap::new(),
+            cache: Arc::new(HashMap::new()),
             entries: Arc::new(vec![]),
             watcher: None,
             open: HashMap::new(),
+            scan_lock: Arc::new(Mutex::new(())),
+            scans_done: 0,
+            last_tree: None,
+            stats: ScanStats::default(),
         }
     }
 }
+
+/// `scan-cache.json`, read once and kept in memory; written at most every [`DISK_CACHE_EVERY`] (with
+/// one trailing write).
+#[derive(Default)]
+struct DiskCache {
+    file: Option<scan_cache::ScanCacheFile>,
+    last_write: Option<std::time::Instant>,
+    /// A trailing write is waiting for [`DISK_CACHE_EVERY`] to pass.
+    pending: bool,
+    /// Changes not on disk yet.
+    dirty: bool,
+}
+
+fn write_disk_cache(g: &mut DiskCache, gate: &WriteGate) {
+    if !g.dirty || gate.check().is_err() {
+        return;
+    }
+    if let Some(f) = g.file.as_ref() {
+        if scan_cache::save(&gate.path(), f).is_ok() {
+            g.last_write = Some(std::time::Instant::now());
+            g.dirty = false;
+        }
+    }
+}
+
+/// The scan cache on disk is rewritten at most this often (the next scan after it writes).
+const DISK_CACHE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 type Projects = Arc<Mutex<HashMap<String, ProjectFiles>>>;
 
@@ -113,6 +172,7 @@ pub struct FilesService {
     seq: std::sync::atomic::AtomicU64,
     /// In the tests the watcher can be turned off.
     watch_enabled: bool,
+    disk_cache: Arc<Mutex<DiskCache>>,
 }
 
 fn up(id: &str) -> String {
@@ -138,6 +198,7 @@ impl FilesService {
             options,
             seq: std::sync::atomic::AtomicU64::new(0),
             watch_enabled,
+            disk_cache: Arc::new(Mutex::new(DiskCache::default())),
         })
     }
 
@@ -187,18 +248,36 @@ impl FilesService {
         f(entry)
     }
 
-    /// Scan (with the previous one's cache) and tree. Starts the watcher the first time.
+    /// Scan (with the previous one's cache) and tree. Starts the watcher the first time. T21a: one
+    /// walk per area at a time; a caller that waited for one takes its result.
     pub fn scan(&self, project: &ProjectRef) -> CortexResult<FileTree> {
         let root = PathBuf::from(&project.root_path);
-        let previous = self.with_project(project, |p| std::mem::take(&mut p.cache));
-        let result = scanner::scan(&root, &previous, &self.options);
-        let result = match result {
-            Ok(r) => r,
-            Err(e) => {
-                self.with_project(project, |p| p.cache = previous);
-                return Err(e);
-            }
+        let (lock, seen) = self.with_project(project, |p| {
+            p.stats.calls += 1;
+            (Arc::clone(&p.scan_lock), p.scans_done)
+        });
+        let _walking = lock.lock().unwrap_or_else(|e| e.into_inner());
+        // A walk finished while this caller waited: it started after the caller asked, or ran
+        // alongside; either way it is as fresh as a new walk would be a moment later.
+        let done = self.with_project(project, |p| {
+            (p.scans_done > seen && p.root == root)
+                .then(|| p.last_tree.clone())
+                .flatten()
+        });
+        if let Some(t) = done {
+            return Ok(t);
+        }
+        let previous = self.with_project(project, |p| Arc::clone(&p.cache));
+        let (previous, from_disk) = if previous.is_empty() {
+            let disk = self.disk_previous(project, &root);
+            let n = disk.len() as u64;
+            (Arc::new(disk), n)
+        } else {
+            (previous, 0)
         };
+        let started = std::time::Instant::now();
+        let result = scanner::scan(&root, &previous, &self.options)?;
+        let walk_ms = started.elapsed().as_secs_f64() * 1000.0;
         let nodes = tree::build(&result.entries, &result.folders);
         let notes = result
             .entries
@@ -211,22 +290,99 @@ impl FilesService {
             .iter()
             .map(|e| (e.path.clone(), e.clone()))
             .collect();
-        let needs_watch = self.with_project(project, |p| {
-            p.cache = cache;
-            p.entries = Arc::new(result.entries);
-            self.watch_enabled && p.watcher.is_none()
-        });
-        if needs_watch {
-            self.start_watch(project);
-        }
-        Ok(FileTree {
+        let changed = notes_changed(&previous, &cache);
+        let out = FileTree {
             project_id: up(&project.id),
             nodes,
             files,
             notes,
             truncated: result.truncated,
             notes_truncated: result.notes_truncated,
-        })
+        };
+        let entries = Arc::new(result.entries);
+        let needs_watch = self.with_project(project, |p| {
+            p.cache = Arc::new(cache);
+            p.entries = Arc::clone(&entries);
+            p.scans_done += 1;
+            p.last_tree = Some(out.clone());
+            if p.stats.walks == 0 {
+                p.stats.first_walk_ms = walk_ms;
+                p.stats.from_disk_cache = from_disk;
+            }
+            p.stats.walks += 1;
+            p.stats.last_walk_ms = walk_ms;
+            self.watch_enabled && p.watcher.is_none()
+        });
+        if changed {
+            self.persist(project, &root, &entries);
+        }
+        if needs_watch {
+            self.start_watch(project);
+        }
+        Ok(out)
+    }
+
+    /// T21a: what the scans of an area cost so far.
+    pub fn scan_stats(&self, project_id: &str) -> ScanStats {
+        let g = self.projects.lock().unwrap_or_else(|e| e.into_inner());
+        g.get(&up(project_id)).map(|p| p.stats).unwrap_or_default()
+    }
+
+    /// The area's notes from `scan-cache.json` (read once per launch), for the first walk.
+    fn disk_previous(&self, project: &ProjectRef, root: &Path) -> HashMap<String, FileEntry> {
+        let mut g = self.disk_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let file = g
+            .file
+            .get_or_insert_with(|| scan_cache::load(&self.gate.path()));
+        file.areas
+            .get(&up(&project.id))
+            .map(|a| a.to_previous(root))
+            .unwrap_or_default()
+    }
+
+    /// Writes the area's notes into `scan-cache.json`, off the caller's thread, only when writes are
+    /// allowed and at most every [`DISK_CACHE_EVERY`]: a change within that time is written once the
+    /// time is up (one trailing write), or at exit ([`FilesService::flush_scan_cache`]). The cache is
+    /// rebuildable: a lost write only costs reads at the next launch.
+    fn persist(&self, project: &ProjectRef, root: &Path, entries: &Arc<Vec<FileEntry>>) {
+        if self.gate.check().is_err() {
+            return;
+        }
+        let disk = Arc::clone(&self.disk_cache);
+        let gate = Arc::clone(&self.gate);
+        let (id, root, entries) = (up(&project.id), root.to_path_buf(), Arc::clone(entries));
+        let _ = std::thread::Builder::new()
+            .name("scan-cache".into())
+            .spawn(move || {
+                let mut g = disk.lock().unwrap_or_else(|e| e.into_inner());
+                g.file
+                    .get_or_insert_with(|| scan_cache::load(&gate.path()))
+                    .areas
+                    .insert(id, scan_cache::AreaCache::from_entries(&root, &entries));
+                g.dirty = true;
+                let wait = g
+                    .last_write
+                    .map(|t| DISK_CACHE_EVERY.saturating_sub(t.elapsed()))
+                    .unwrap_or_default();
+                if !wait.is_zero() {
+                    // A trailing write is already waiting: it will take this change too.
+                    if g.pending {
+                        return;
+                    }
+                    g.pending = true;
+                    drop(g);
+                    std::thread::sleep(wait);
+                    g = disk.lock().unwrap_or_else(|e| e.into_inner());
+                    g.pending = false;
+                }
+                write_disk_cache(&mut g, &gate);
+            });
+    }
+
+    /// At exit: a change of the scan cache still waiting is written now.
+    pub fn flush_scan_cache(&self) {
+        let mut g = self.disk_cache.lock().unwrap_or_else(|e| e.into_inner());
+        write_disk_cache(&mut g, &self.gate);
     }
 
     fn start_watch(&self, project: &ProjectRef) {
@@ -426,6 +582,24 @@ impl FilesService {
             changes,
         )
     }
+}
+
+/// The notes of a scan differ from those it started from (added, gone, or another date, size, title
+/// or tags): the disk cache is worth rewriting.
+fn notes_changed(before: &HashMap<String, FileEntry>, after: &HashMap<String, FileEntry>) -> bool {
+    let notes =
+        |m: &HashMap<String, FileEntry>| m.values().filter(|e| e.kind == FileKind::Note).count();
+    if notes(before) != notes(after) {
+        return true;
+    }
+    after
+        .values()
+        .filter(|e| e.kind == FileKind::Note)
+        .any(|e| {
+            before.get(&e.path).is_none_or(|b| {
+                b.mtime != e.mtime || b.size != e.size || b.title != e.title || b.tags != e.tags
+            })
+        })
 }
 
 /// Open notes gone from their path but showing up elsewhere (rename or move outside Cortex) are

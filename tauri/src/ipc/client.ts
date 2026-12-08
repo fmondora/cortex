@@ -4,6 +4,12 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { P } from '../ui/labels'
+
+/** T21a smoke only (debug builds): `smoke_perf_stats`. Rust: `files::ScanStats`, `launch::LaunchStamps`. */
+export type PerfStats = {
+  launch: { windowMs?: number | null; firstScreenMs?: number | null; indexStartMs?: number | null; indexFirstPassMs?: number | null; triageStartMs?: number | null; triageEndMs?: number | null }
+  areas: Record<string, { calls: number; walks: number; firstWalkMs: number; lastWalkMs: number; fromDiskCache: number }>
+}
 import {
   type RealDataStatus,
   isBootInfo,
@@ -239,6 +245,11 @@ export type IpcClient = {
   /** T19a: no tab holds the snapshot any more. */
   knowledgeSnapshotDelete(projectId: string, id: string): Promise<void>
   smokeKnowledgeReport(report: Record<string, unknown>): Promise<void>
+  /** T21a: the first screen is up (the launch work may start). */
+  firstScreen(): Promise<void>
+  /** T21a smoke: scan counters per area and the launch stamps. */
+  smokePerfStats(projectIds: string[]): Promise<PerfStats>
+  smokePerfReport(report: Record<string, unknown>): Promise<void>
   /** T18c: a query over the areas' knowledge (at most 200 results; the areas it names only). */
   searchKnowledge(query: SearchQuery): Promise<SearchResults>
   knowledgeIndexStatus(): Promise<IndexStatus>
@@ -523,6 +534,9 @@ export const tauriClient: IpcClient = {
   knowledgeSnapshotRead: (projectId, id) => call<KnowledgeSnapshot>('knowledge_snapshot_read', { projectId, id }),
   knowledgeSnapshotDelete: (projectId, id) => call<void>('knowledge_snapshot_delete', { projectId, id }),
   smokeKnowledgeReport: (report) => call<void>('smoke_knowledge_report', { report }),
+  firstScreen: () => call<void>('first_screen'),
+  smokePerfStats: (projectIds) => call<PerfStats>('smoke_perf_stats', { projectIds }),
+  smokePerfReport: (report) => call<void>('smoke_perf_report', { report }),
   searchKnowledge: (query) => call<SearchResults>('search_knowledge', { query }),
   knowledgeIndexStatus: () => call<IndexStatus>('knowledge_index_status'),
   cancelKnowledgeIndex: () => call<IndexStatus>('cancel_knowledge_index'),

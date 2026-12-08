@@ -181,15 +181,16 @@ describe('criterion 1: three tabs keep scroll, selection and unsaved text', () =
 describe('criterion 2: where a note opens', () => {
   it('an open note activates its tab; from the tree it replaces the active clean tab, otherwise adds one', async () => {
     start()
-    const tree = await screen.findByRole('tree', { name: /Notes and files of/ })
-    fireEvent.click(await within(tree).findByText('Alpha'))
+    // T21a: from the Knowledge column's notes (the pane's new-tab view has no tree of its own).
+    const list = await screen.findByRole('list', { name: L.notesAndFiles })
+    fireEvent.click(await within(list).findByText('Alpha'))
     await waitFor(() => expect(viewOf('a.md')).toBeTruthy())
     expect(paths()).toEqual(['a.md'])
     // The breadcrumbs go back to the tree inside the same tab.
     fireEvent.click(within(screen.getByRole('navigation', { name: L.path })).getAllByRole('button')[0])
     expect(paths()).toEqual([null])
     expect(screen.getByTestId('new-tab-prompt')).toHaveTextContent(PHRASES.newTabPrompt)
-    fireEvent.click(within(screen.getByRole('tree', { name: /Notes and files of/ })).getByText('Beta'))
+    fireEvent.click(within(screen.getByRole('list', { name: L.notesAndFiles })).getByText('Beta'))
     await waitFor(() => expect(viewOf('b.md')).toBeTruthy())
     expect(paths()).toEqual(['b.md'])
     // Unsaved changes: a new tab.

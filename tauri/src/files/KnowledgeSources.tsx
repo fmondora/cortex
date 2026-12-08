@@ -5,7 +5,7 @@
 // registry (servers added in Cortex plus those in the area's files) and has «Add MCP». T18c: a search
 // field on top opens the knowledge search (⇧⌘F).
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Bot, ChevronRight, FolderTree, GitBranch, History, MessageSquare, NotebookText, Plug, Plus, ScrollText, Sparkles } from 'lucide-react'
 import type { McpEntry, Project, TreeNode } from '../ipc/types'
 import { AddMcpSheet } from '../mcp/AddMcpSheet'
@@ -23,8 +23,9 @@ import { NewNoteMenu, openInPane, openItemInPane, openQuickOpen, preloadEditor }
 import { SearchField } from './KnowledgeSearch'
 import { collectNotes } from './tree'
 import type { TabItem } from './tabs'
+import { useWindow } from './windowed'
 
-/** Rows shown per list before «N more»: with thousands of files the column stays light. */
+/** Rows shown in the history list before «N more». T21a: the notes list has no cap (it is windowed). */
 export const LIST_LIMIT = 200
 
 const GROUP_LABEL: Record<SourceGroup, string> = { notes: L.notesAndFiles, mcp: L.mcpServers, memories: L.botMemories, history: L.history }
@@ -80,15 +81,25 @@ function ItemRow({ place, item, icon, sub, active }: { place: string; item: TabI
 
 /* ---------- Notes & files ---------- */
 
+/** T21a: the notes list's fixed row height (the rows are windowed). */
+export const NOTE_ROW_PX = 28
+
+type ListRow = { kind: 'note' | 'file'; node: TreeNode } | { kind: 'header' }
+
+/** T21a: every note, then the other files, windowed: all of them are reachable, only the visible ones
+ *  are in the DOM. One tab stop; ↑↓ Home End move between the rows. */
 function NotesList({ project }: { project: Project }) {
   const pid = project.id
   const tree = useFiles((s) => s.trees[pid])
   const error = useFiles((s) => s.treeErrors[pid] ?? null)
   const current = useFiles((s) => s.open[pid] ?? null)
+  const [focus, setFocus] = useState<string | null>(null)
+  const refs = useRef(new Map<string, HTMLButtonElement>())
+  const pending = useRef<string | null>(null)
   useEffect(() => {
     if (!tree) void useFiles.getState().loadTree(pid)
   }, [pid, tree])
-  const { notes, others } = useMemo(() => {
+  const rows = useMemo(() => {
     const nodes = tree?.nodes ?? []
     const others: TreeNode[] = []
     const walk = (ns: TreeNode[]) => {
@@ -98,32 +109,89 @@ function NotesList({ project }: { project: Project }) {
       }
     }
     walk(nodes)
-    return { notes: collectNotes(nodes), others }
+    const out: ListRow[] = collectNotes(nodes).map((node) => ({ kind: 'note', node }))
+    if (others.length) out.push({ kind: 'header' }, ...others.map((node) => ({ kind: 'file' as const, node })))
+    return out
   }, [tree])
+  const files = useMemo(() => rows.flatMap((r, i) => (r.kind === 'header' ? [] : [i])), [rows])
+  const indexOf = useMemo(() => new Map(rows.flatMap((r, i) => (r.kind === 'header' ? [] : [[r.node.path, i] as const]))), [rows])
+  const win = useWindow(rows.length, NOTE_ROW_PX)
+  // The tab stop: the row last focused, else the open note, else the first.
+  const firstRow = files.length ? rows[files[0]] : undefined
+  const first = firstRow && firstRow.kind !== 'header' ? firstRow.node.path : null
+  const stop = focus !== null && indexOf.has(focus) ? focus : current !== null && indexOf.has(current) ? current : first
+  // The header (if any) is not a list item: the rows after it are one place earlier.
+  const headerAt = rows.findIndex((r) => r.kind === 'header')
+  useLayoutEffect(() => {
+    const key = pending.current
+    const el = key ? refs.current.get(key) : undefined
+    if (!key || !el) return
+    pending.current = null
+    const i = indexOf.get(key)
+    if (i !== undefined) win.reveal(i)
+    el.focus({ preventScroll: true })
+  })
   if (error) return <p className="px-2 text-[12.5px] text-muted">{error}</p>
   if (!tree) return <p className="px-2 text-[12.5px] text-muted" aria-busy="true">{L.loading}</p>
-  const file = (n: TreeNode, label: string) => (
-    <button
-      key={n.path}
-      type="button"
-      data-testid="knowledge-note"
-      data-path={n.path}
-      aria-current={n.path === current ? 'true' : undefined}
-      title={n.path}
-      onClick={(e) => openInPane(pid, n.path, e.metaKey)}
-      className={`${row} ${n.path === current ? 'bg-active' : ''}`}
-    >
-      <FileIcon node={n} className="size-3.5" />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-    </button>
-  )
+  const focusAt = (i: number | undefined) => {
+    const r = i === undefined ? undefined : rows[i]
+    if (!r || r.kind === 'header') return
+    setFocus(r.node.path)
+    win.reveal(i!)
+    const el = refs.current.get(r.node.path)
+    if (el) el.focus({ preventScroll: true })
+    else pending.current = r.node.path
+  }
+  const onKey = (e: KeyboardEvent) => {
+    const at = files.indexOf(indexOf.get(stop ?? '') ?? -1)
+    const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? files.length - 1 : null
+    if (to === null || !files.length) return
+    e.preventDefault()
+    focusAt(files[Math.max(0, Math.min(files.length - 1, to))])
+  }
+  const render = (i: number) => {
+    const r = rows[i]
+    const top = i * NOTE_ROW_PX
+    if (r.kind === 'header')
+      return (
+        <p key="header" style={{ top }} className="absolute inset-x-0 flex h-7 items-end px-2 pb-0.5 text-[11.5px] tracking-wide text-muted uppercase">
+          {L.otherFiles}
+        </p>
+      )
+    const n = r.node
+    return (
+      <button
+        key={n.path}
+        ref={(el) => {
+          if (el) refs.current.set(n.path, el)
+          else refs.current.delete(n.path)
+        }}
+        type="button"
+        role="listitem"
+        data-testid="knowledge-note"
+        data-path={n.path}
+        aria-current={n.path === current ? 'true' : undefined}
+        aria-setsize={files.length}
+        aria-posinset={headerAt >= 0 && i > headerAt ? i : i + 1}
+        tabIndex={n.path === stop ? 0 : -1}
+        title={n.path}
+        onFocus={() => setFocus(n.path)}
+        onClick={(e) => openInPane(pid, n.path, e.metaKey)}
+        style={{ top }}
+        className={`${row} absolute inset-x-0 h-7 ${n.path === current ? 'bg-active' : ''}`}
+      >
+        <FileIcon node={n} className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate">{r.kind === 'note' ? (n.title ?? n.name) : n.path}</span>
+      </button>
+    )
+  }
+  const out: ReactNode[] = []
+  for (let i = win.start; i < win.end; i++) out.push(render(i))
+  const si = stop === null ? undefined : indexOf.get(stop)
+  if (si !== undefined && (si < win.start || si >= win.end)) out.push(render(si))
   return (
-    <div role="list" aria-label={L.notesAndFiles}>
-      {notes.slice(0, LIST_LIMIT).map((n) => file(n, n.title ?? n.name))}
-      {notes.length > LIST_LIMIT && <p className="px-2 py-1 text-[12px] text-muted">{T.moreItems(notes.length - LIST_LIMIT)}</p>}
-      {others.length > 0 && <p className="mt-2 px-2 pb-0.5 text-[11.5px] tracking-wide text-muted uppercase">{L.otherFiles}</p>}
-      {others.slice(0, LIST_LIMIT).map((n) => file(n, n.path))}
-      {others.length > LIST_LIMIT && <p className="px-2 py-1 text-[12px] text-muted">{T.moreItems(others.length - LIST_LIMIT)}</p>}
+    <div ref={win.ref} role="list" aria-label={L.notesAndFiles} onKeyDown={onKey} className="relative" style={{ height: win.total }}>
+      {out}
     </div>
   )
 }
@@ -302,7 +370,7 @@ export function KnowledgeSources({ project, bot = false, actions = false }: { pr
   }, [api, place, chats, sessions])
   const groups = bot ? BOT_GROUPS : AREA_GROUPS
   return (
-    <nav aria-label={L.knowledgeSources} data-testid="knowledge-sources" className="min-w-0">
+    <nav aria-label={L.knowledgeSources} data-testid="knowledge-sources" data-place={place} className="min-w-0">
       <div className="flex items-start gap-1.5">
         <div className="min-w-0 flex-1">
           <SearchField place={place} />

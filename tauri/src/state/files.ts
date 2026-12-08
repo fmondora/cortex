@@ -159,11 +159,20 @@ type FilesState = {
   quickOpen: boolean
   /** Folder to show in the file browser (from the breadcrumbs). */
   browseDir: Record<string, string | null>
+  /** T21a: grows at every breadcrumb request (unique across stores): the tree reveals the folder once
+   *  per request, not again each time it mounts. */
+  browseSeq: Record<string, number>
   /** Error of the last action (new note, rename). */
   actionError: string | null
 
   setApi(api: IpcClient): void
-  loadTree(projectId: string): Promise<void>
+  /**
+   * T21a: one `scan_files` in flight per area. A caller arriving while one runs awaits it (the column,
+   * the pane and the chat opening together cost one scan). `fresh`: the caller knows the disk changed
+   * after that scan began (a watcher event, a note it created): it awaits the scan in flight and then
+   * one more (at most one waits, whoever asks meanwhile shares it).
+   */
+  loadTree(projectId: string, fresh?: boolean): Promise<void>
   setExpanded(projectId: string, f: (cur: Set<string>) => Set<string>): void
   /** Opens a file in the pane (or next to the chat). In the pane it follows the tab rules. */
   openFile(projectId: string, path: string, beside?: boolean, opts?: { newTab?: boolean }): void
@@ -229,11 +238,17 @@ type FilesState = {
   flushAll(): Promise<void>
 }
 
+/** T21a: breadcrumb requests, counted for the whole session (see `browseSeq`). */
+let browseRequests = 0
+
 export const useFiles = create<FilesState>()((set, get) => {
   // Timers, saves in flight and pending requests go by identity (`uid`), not by path: a note that
   // changes path while saving continues on the new path.
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
   const treeSeq: Record<string, number> = {}
+  /** The scan in flight per area (with the client it went through: another client never shares it). */
+  const treeLoading = new Map<string, { api: IpcClient; run: Promise<void> }>()
+  const treeAgain = new Map<string, Promise<void>>()
   let nextUid = 1
   /** One save at a time per note; if another arrives meanwhile, it is redone after. */
   const again = new Set<number>()
@@ -457,23 +472,44 @@ export const useFiles = create<FilesState>()((set, get) => {
     mode: 'live',
     quickOpen: false,
     browseDir: {},
+    browseSeq: {},
     actionError: null,
 
     setApi(api) {
       if (get().api !== api) set({ api })
     },
 
-    async loadTree(projectId) {
+    loadTree(projectId, fresh = false) {
       const api = get().api
-      if (!api) return
-      const seq = (treeSeq[projectId] = (treeSeq[projectId] ?? 0) + 1)
-      try {
-        const t = await api.scanFiles(projectId)
-        if (treeSeq[projectId] !== seq) return
-        set({ trees: { ...get().trees, [projectId]: t }, treeErrors: { ...get().treeErrors, [projectId]: null } })
-      } catch (e) {
-        if (treeSeq[projectId] === seq) set({ treeErrors: { ...get().treeErrors, [projectId]: msgOf(e) } })
+      if (!api) return Promise.resolve()
+      const running = treeLoading.get(projectId)?.api === api ? treeLoading.get(projectId)!.run : undefined
+      if (running) {
+        if (!fresh) return running
+        let next = treeAgain.get(projectId)
+        if (!next) {
+          next = running.then(() => {
+            treeAgain.delete(projectId)
+            return get().loadTree(projectId)
+          })
+          treeAgain.set(projectId, next)
+        }
+        return next
       }
+      const seq = (treeSeq[projectId] = (treeSeq[projectId] ?? 0) + 1)
+      const entry: { api: IpcClient; run: Promise<void> } = { api, run: Promise.resolve() }
+      entry.run = (async () => {
+        try {
+          const t = await api.scanFiles(projectId)
+          if (treeSeq[projectId] !== seq) return
+          set({ trees: { ...get().trees, [projectId]: t }, treeErrors: { ...get().treeErrors, [projectId]: null } })
+        } catch (e) {
+          if (treeSeq[projectId] === seq) set({ treeErrors: { ...get().treeErrors, [projectId]: msgOf(e) } })
+        } finally {
+          if (treeLoading.get(projectId) === entry) treeLoading.delete(projectId)
+        }
+      })()
+      treeLoading.set(projectId, entry)
+      return entry.run
     },
 
     setExpanded(projectId, f) {
@@ -745,7 +781,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       const strip = stripOf(projectId)
       const cur = tabs.activeTab(strip)
       flushLeaving(projectId, cur?.path ?? null)
-      set({ browseDir: { ...get().browseDir, [projectId]: dir } })
+      set({ browseDir: { ...get().browseDir, [projectId]: dir }, browseSeq: { ...get().browseSeq, [projectId]: ++browseRequests } })
       if (!cur) return
       // A pinned tab never changes note; one with unsaved changes keeps them in view.
       if (cur.pinned || tabs.isSnapshotTab(cur) || (cur.path && holds(projectId, cur.path))) commit(projectId, tabs.addEmpty(strip, newId()))
@@ -919,7 +955,7 @@ export const useFiles = create<FilesState>()((set, get) => {
         relocate(d.projectId, d.path, copy)
         const k2 = docKey(d.projectId, copy)
         patch(k2, { content: c, hash: c.hash, format: { encoding: c.encoding, bom: c.bom, newline: c.newline }, base: normalize(c.text ?? ''), dirty: false, conflict: false, missing: false, draft: null })
-        void get().loadTree(d.projectId)
+        void get().loadTree(d.projectId, true)
       } catch (e) {
         patch(key, { saveError: msgOf(e) })
       }
@@ -934,7 +970,7 @@ export const useFiles = create<FilesState>()((set, get) => {
         if (d.projectId !== pid || !d.content || !touched(d.path)) continue
         void checkDisk(key)
       }
-      if (get().trees[pid]) void get().loadTree(pid)
+      if (get().trees[pid]) void get().loadTree(pid, true)
     },
 
     setMode(mode) {
@@ -951,7 +987,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       try {
         const path = await api.createNote(projectId, dir, templateId, title, body)
         set({ actionError: null })
-        void get().loadTree(projectId)
+        void get().loadTree(projectId, true)
         get().openFile(projectId, path)
         return path
       } catch (e) {
@@ -978,7 +1014,7 @@ export const useFiles = create<FilesState>()((set, get) => {
         for (const t of everyTab(projectId)) if (t.path && inside(t.path)) moved.add(t.path)
         for (const p of moved) relocate(projectId, p, to + p.slice(path.length))
         set({ actionError: null })
-        void get().loadTree(projectId)
+        void get().loadTree(projectId, true)
         return to
       } catch (e) {
         set({ actionError: msgOf(e) })

@@ -13,7 +13,7 @@ import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { templatesFor, todayLabel, type NoteTemplate } from '../themes/templates'
 import { useThemeFor } from '../themes/ThemeProvider'
-import { Breadcrumb, FileTree } from './FileTree'
+import { Breadcrumb, Recents } from './FileTree'
 import { NoteTabs, useDropHint, usePaneStrip, useTabShortcuts } from './NoteTabs'
 import { ItemView } from './ItemView'
 import { KnowledgeSources } from './KnowledgeSources'
@@ -521,6 +521,10 @@ function PaneView({ project, paneId, multi }: { project: Project; paneId: number
 
 function FilesBrowser({ project, browseDir, tree, emptyTab }: { project: Project; browseDir: string | null; tree: ReturnType<typeof useFiles.getState>['trees'][string] | undefined; emptyTab: boolean }) {
   const pid = project.id
+  // The counts and the recents need the tree (the column may have its notes folded): one shared scan.
+  useEffect(() => {
+    if (!tree) void useFiles.getState().loadTree(pid)
+  }, [pid, tree])
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="files-browser">
       <header className="flex min-h-[46px] items-center gap-2 border-b border-line px-4 py-1.5">
@@ -547,8 +551,9 @@ function FilesBrowser({ project, browseDir, tree, emptyTab }: { project: Project
               </span>
             )}
           </div>
-          <FileTree projectId={pid} projectName={project.name} onOpen={(p) => openInPane(pid, p)} />
-          <p className="mt-8 text-[12.5px] leading-6 text-muted/80">↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open · ⌘T new tab</p>
+          {/* T21a: one tree per area, in the Knowledge column; here the recents and the prompt. */}
+          <Recents projectId={pid} onOpen={(p) => openInPane(pid, p)} />
+          <p className="mt-8 text-[12.5px] leading-6 text-muted/80">{P.browseHint}</p>
         </div>
       </div>
     </div>

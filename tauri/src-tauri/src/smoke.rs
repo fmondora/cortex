@@ -60,8 +60,9 @@ pub fn resting() -> bool {
 /// secret, the note kept, an Ask chat titled from its question, plain search results, a missing area)
 /// and `pinned-notes` (T23a: pins from the menus, reorder, a rename and a delete on disk, a relaunch)
 /// and `talk-to-cortex` (T23b: «@cortex» in an area chat pins a note, Undo, an ambiguous name) and
-/// `bot-codex` (T22a: a Codex bot's scheduled and chat turns on the fake Codex).
-pub const MODES: [&str; 33] = [
+/// `bot-codex` (T22a: a Codex bot's scheduled and chat turns on the fake Codex) and `bot-qwen` (T22b:
+/// the same on the fake Qwen Code).
+pub const MODES: [&str; 34] = [
     "chat",
     "terminal",
     "session",
@@ -95,11 +96,20 @@ pub const MODES: [&str; 33] = [
     PINS_MODE,
     CORTEX_MODE,
     CODEX_MODE,
+    QWEN_MODE,
 ];
 
-/// T22a (I16): the Codex bot smoke; its driver (`codex_smoke.rs`) starts the scheduler itself, on
+/// T22a (I16): the Codex bot smoke; its driver (`engine_smoke.rs`) starts the scheduler itself, on
 /// the fake clock of [`SCHEDULE_MODE`] read again from the environment.
 pub const CODEX_MODE: &str = "bot-codex";
+
+/// T22b (I19): the Qwen Code bot smoke, the same driver as [`CODEX_MODE`].
+pub const QWEN_MODE: &str = "bot-qwen";
+
+/// The engine smokes (T22a, T22b): their driver is `engine_smoke.rs`.
+pub fn is_engine_mode(mode: Option<&str>) -> bool {
+    matches!(mode, Some(CODEX_MODE) | Some(QWEN_MODE))
+}
 
 /// T23b (I23): the talk-to-Cortex smoke.
 pub const CORTEX_MODE: &str = "talk-to-cortex";
@@ -154,12 +164,12 @@ pub fn fake_clock_from_env(
     fake_clock(mode, now.as_deref(), step.as_deref())
 }
 
-/// T22a: the same fake clock for the `bot-codex` smoke only (its scheduled turn), from the
-/// environment; [`fake_clock`] stays the `bot-schedule` one.
-pub fn codex_fake_clock_from_env(
+/// T22a, T22b: the same fake clock for the `bot-codex` and `bot-qwen` smokes only (their scheduled
+/// turn), from the environment; [`fake_clock`] stays the `bot-schedule` one.
+pub fn engine_fake_clock_from_env(
     mode: Option<&str>,
 ) -> Option<std::sync::Arc<crate::bots::schedule::FakeClock>> {
-    if mode != Some(CODEX_MODE) {
+    if !is_engine_mode(mode) {
         return None;
     }
     let now = std::env::var(ENV_FAKE_NOW).ok();

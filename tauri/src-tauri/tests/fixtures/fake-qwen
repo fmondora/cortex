@@ -1,0 +1,265 @@
+#!/usr/bin/python3
+# FAKE Qwen Code CLI for the tests and the smokes (T22b): never the real `qwen`.
+# It accepts EXACTLY the flags listed in tauri/README.md «Engines» (the list below; a Rust test
+# checks it matches the README and the adapter): anything else exits 1 with a message, as the real
+# CLI (yargs) does for an unknown argument. Array flags take values up to the next flag, as yargs
+# does; a positional prompt is refused (the adapter passes it with -p).
+#   FAKE_QWEN_SCENARIO  ok | cortex | error | truncated | denial | crash   (default: ok)
+#                       A prompt containing «[scenario:<name>]» picks the scenario for that turn.
+#   FAKE_QWEN_LOG       file to append one JSON line per run: argv, cwd, the `cortex` MCP server of
+#                       the --mcp-config file (command, args, which env keys it sets, never a
+#                       value), QWEN_HOME, HOME, the include directories (split on commas as Qwen
+#                       does), OPENAI_BASE_URL, whether OPENAI_API_KEY is "local", the session flags.
+#   FAKE_QWEN_MCP       cortex: JSON-RPC lines sent after initialize/tools/list (default: one
+#                       tools/call of cortex_list_projects).
+#   FAKE_QWEN_MCP_OUT   cortex: the server's answers, appended.
+import fcntl, json, os, re, subprocess, sys, uuid
+
+FLAGS = ["-p", "--output-format", "--auth-type", "-m", "--approval-mode", "--mcp-config",
+         "--allowed-mcp-server-names", "--allowed-tools", "--exclude-tools",
+         "--append-system-prompt", "--include-directories", "--session-id", "--resume",
+         "--version"]
+
+ARRAY = {"--allowed-mcp-server-names", "--allowed-tools", "--exclude-tools", "--include-directories"}
+CHOICES = {
+    "--output-format": ["text", "json", "stream-json"],
+    "--auth-type": ["openai", "openai-responses", "anthropic", "qwen-oauth", "qwen-subscription", "gemini", "vertex-ai"],
+    "--approval-mode": ["plan", "default", "auto-edit", "auto", "yolo"],
+}
+UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def die(msg, code=1):
+    sys.stderr.write(f"{msg}\n")
+    sys.exit(code)
+
+
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("0.0.0-fake")
+    sys.exit(0)
+opts, arrays = {}, {}
+i = 0
+while i < len(argv):
+    a = argv[i]
+    if not (a.startswith("-") and a != "-"):
+        die(f"Unknown argument: {a} (fake Qwen: the prompt goes with -p)")
+    if a not in FLAGS or a == "--version":
+        die(f"Unknown argument: {a.lstrip('-')}")
+    if a in ARRAY:
+        vals = []
+        i += 1
+        while i < len(argv) and not argv[i].startswith("-"):
+            vals.append(argv[i])
+            i += 1
+        if not vals:
+            die(f"Not enough arguments following: {a.lstrip('-')}")
+        if a == "--include-directories":
+            # As Qwen: each value is split on commas and trimmed.
+            vals = [x.strip() for v in vals for x in v.split(",") if x.strip()]
+        arrays.setdefault(a, []).extend(vals)
+        continue
+    if a in opts:
+        die(f"fake Qwen: {a} given twice")
+    if i + 1 >= len(argv):
+        die(f"Not enough arguments following: {a.lstrip('-')}")
+    v = argv[i + 1]
+    if a in CHOICES and v not in CHOICES[a]:
+        die(f"Invalid values:\n  Argument: {a.lstrip('-')}, Given: \"{v}\", Choices: {CHOICES[a]}")
+    opts[a] = v
+    i += 2
+
+if "-p" not in opts:
+    die("fake Qwen: only the non-interactive mode (-p)")
+if opts.get("--output-format") != "stream-json":
+    die("fake Qwen: only --output-format stream-json")
+if "--session-id" in opts and "--resume" in opts:
+    die("Cannot use both --session-id and --resume")
+prompt = opts["-p"]
+home = os.environ.get("QWEN_HOME") or os.path.join(os.environ.get("HOME", "/tmp"), ".qwen")
+
+# The --mcp-config file, as the CLI reads it: {"mcpServers": {...}} (or the servers object).
+servers = {}
+cfg_path = opts.get("--mcp-config")
+if cfg_path:
+    if not os.path.isfile(cfg_path):
+        die(f"fake Qwen: --mcp-config is not a file: {cfg_path}")
+    parsed = json.load(open(cfg_path))
+    servers = parsed.get("mcpServers", parsed) if isinstance(parsed, dict) else {}
+allowed_names = arrays.get("--allowed-mcp-server-names")
+if allowed_names is not None:
+    servers = {k: v for k, v in servers.items() if k in allowed_names}
+cortex = servers.get("cortex") or {}
+
+# Qwen's sanitizeCwd of the real path: every UTF-16 unit that is not an ASCII letter or digit → "-".
+session_dir_key = "".join(c if c.isascii() and c.isalnum() else "-" * (2 if ord(c) > 0xFFFF else 1)
+                          for c in os.path.realpath(os.getcwd()))
+chats = os.path.join(home, "projects", session_dir_key, "chats")
+resume = opts.get("--resume")
+if resume is not None:
+    if not UUID.match(resume) or not os.path.isfile(os.path.join(chats, f"{resume.lower()}.jsonl")):
+        die(f"No saved session found with ID {resume}.")
+sid = (resume or opts.get("--session-id") or str(uuid.uuid4())).lower()
+if "--session-id" in opts and not UUID.match(opts["--session-id"]):
+    die(f"Invalid --session-id: {opts['--session-id']}")
+
+log = os.environ.get("FAKE_QWEN_LOG")
+if log:
+    entry = {
+        "argv": sys.argv[1:],
+        "cwd": os.getcwd(),
+        "resume": resume,
+        "sessionId": opts.get("--session-id"),
+        "qwenHome": os.environ.get("QWEN_HOME"),
+        "home": os.environ.get("HOME"),
+        "includeDirs": arrays.get("--include-directories", []),
+        "openaiBaseUrl": os.environ.get("OPENAI_BASE_URL"),
+        "openaiKeyIsLocal": os.environ.get("OPENAI_API_KEY") == "local",
+        "usageStatistics": os.environ.get("QWEN_USAGE_STATISTICS_ENABLED"),
+        "mcpServers": sorted(servers.keys()),
+        "mcp": {
+            "command": cortex.get("command"),
+            "args": cortex.get("args"),
+            "envSet": {k: bool(v) for k, v in (cortex.get("env") or {}).items()},
+        },
+    }
+    with open(log, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(json.dumps(entry) + "\n")
+        fcntl.flock(f, fcntl.LOCK_UN)
+
+m = re.search(r"\[scenario:([a-z_]+)\]", prompt)
+scenario = m.group(1) if m else os.environ.get("FAKE_QWEN_SCENARIO", "ok")
+model = opts.get("-m", "fake")
+excluded = set(arrays.get("--exclude-tools", []))
+allowed = arrays.get("--allowed-tools", [])
+BUILTIN = ["tool_call", "tool_search", "read_file", "glob", "grep_search", "run_shell_command", "edit",
+           "write_file", "web_fetch", "web_search", "manage_memory", "enter_worktree", "cron_create",
+           "send_message", "skill"]
+mcp_tools = ["mcp__cortex__cortex_list_projects"] if cortex else []
+
+
+def emit(o):
+    sys.stdout.write(json.dumps(o) + "\n")
+    sys.stdout.flush()
+
+
+def base(t):
+    return {"type": t, "uuid": str(uuid.uuid4()), "session_id": sid, "parent_tool_use_id": None}
+
+
+def text(t):
+    emit({**base("assistant"), "message": {"id": str(uuid.uuid4()), "type": "message", "role": "assistant", "model": model,
+          "content": [{"type": "text", "text": t}], "stop_reason": None, "usage": {}}})
+
+
+def result(t, denials=None):
+    emit({**base("result"), "subtype": "success", "is_error": False, "duration_ms": 5, "duration_api_ms": 4,
+          "num_turns": 1, "result": t, "usage": {"input_tokens": 10, "output_tokens": 3},
+          "permission_denials": denials or []})
+
+
+def failed(msg):
+    emit({**base("result"), "subtype": "error_during_execution", "is_error": True, "duration_ms": 5,
+          "duration_api_ms": 4, "num_turns": 1, "usage": {"input_tokens": 0, "output_tokens": 0},
+          "permission_denials": [], "error": {"message": msg}})
+
+
+# Like Qwen: the session is kept under its home, projects/<folder key>/chats/<session id>.jsonl.
+os.makedirs(chats, exist_ok=True)
+with open(os.path.join(chats, f"{sid}.jsonl"), "a") as f:
+    f.write(json.dumps({"prompt": prompt[:40]}) + "\n")
+
+emit({"type": "system", "subtype": "init", "uuid": sid, "session_id": sid, "cwd": os.getcwd(),
+      "tools": [t for t in BUILTIN if t not in excluded] + mcp_tools,
+      "mcp_servers": [{"name": k, "status": "connected"} for k in sorted(servers)],
+      "model": model, "permission_mode": opts.get("--approval-mode", "auto"),
+      "slash_commands": [], "qwen_code_version": "0.0.0-fake", "agents": []})
+
+if scenario == "ok":
+    t = f"Hello from Qwen ({'resumed' if resume else 'new'} {sid})"
+    text(t)
+    result(t)
+elif scenario == "cortex":
+    # Talks to the `cortex` server of the --mcp-config file as Qwen would: stdio, the file's `env`
+    # on top of a minimal environment. A tool not pre-approved is refused (headless, default mode).
+    command = cortex.get("command")
+    if not command:
+        failed("no cortex MCP server configured")
+        sys.exit(1)
+    env = {"PATH": "/usr/bin:/bin"}
+    env.update({k: str(v) for k, v in (cortex.get("env") or {}).items()})
+    reqs = [
+        {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake-qwen", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    ]
+    extra = os.environ.get("FAKE_QWEN_MCP")
+    if extra and os.path.exists(extra):
+        calls = [json.loads(l) for l in open(extra) if l.strip()]
+    else:
+        calls = [{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cortex_list_projects", "arguments": {}}}]
+    approved = "mcp__cortex" in allowed
+    # As Qwen Code 0.29 did in the probe: deferred tools, found with `tool_search`, run with the
+    # `tool_call` meta-tool {"name": "mcp__cortex__<tool>", "arguments": {...}}.
+    emit({**base("assistant"), "message": {"id": str(uuid.uuid4()), "type": "message", "role": "assistant", "model": model,
+          "content": [{"type": "tool_use", "id": "call_search", "name": "tool_search", "input": {"query": "cortex"}}],
+          "stop_reason": "tool_use", "usage": {}}})
+    emit({**base("user"), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_search", "is_error": False, "content": f"Reviewed {len(calls)} tool(s)"}]}})
+    for c in calls:
+        p = c.get("params", {})
+        emit({**base("assistant"), "message": {"id": str(uuid.uuid4()), "type": "message", "role": "assistant", "model": model,
+              "content": [{"type": "tool_use", "id": f"call_{c['id']}", "name": "tool_call", "input": {"name": f"mcp__cortex__{p.get('name')}", "arguments": p.get("arguments", {})}}],
+              "stop_reason": "tool_use", "usage": {}}})
+    denials = []
+    answers = {}
+    if approved:
+        data = "".join(json.dumps(r) + "\n" for r in reqs + calls)
+        out = subprocess.run([command] + (cortex.get("args") or []), input=data, capture_output=True, text=True, env=env, timeout=60).stdout
+        outp = os.environ.get("FAKE_QWEN_MCP_OUT")
+        if outp:
+            with open(outp, "a") as f:
+                f.write(out)
+        for l in out.splitlines():
+            try:
+                o = json.loads(l)
+            except ValueError:
+                continue
+            if "id" in o:
+                answers[o["id"]] = o
+    for c in calls:
+        p = c.get("params", {})
+        name = f"mcp__cortex__{p.get('name')}"
+        if not approved:
+            # Qwen records the refused request itself: the `tool_call` meta-tool and its input.
+            denials.append({"tool_name": "tool_call", "tool_use_id": f"call_{c['id']}",
+                            "tool_input": {"name": name, "arguments": p.get("arguments", {})}})
+            content, err = f"Qwen Code requires permission to use \"{name}\", but that permission was declined.", True
+        else:
+            res = answers.get(c["id"], {}).get("result")
+            content = "\n".join(x.get("text", "") for x in (res or {}).get("content", []))
+            err = res is None or bool(res.get("isError"))
+        emit({**base("user"), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"call_{c['id']}", "is_error": err, "content": content}]}})
+    t = f"Talked to Cortex: {len(answers)} answers."
+    text(t)
+    result(t, denials)
+elif scenario == "error":
+    failed("model “missing” not found")
+    sys.exit(1)
+elif scenario == "truncated":
+    sys.stdout.write('{"type":"assistant","uuid":"x","session_id":"' + sid + '","message":{"content":[{"type":"te\n')
+    text("After a cut line.")
+    result("After a cut line.")
+elif scenario == "denial":
+    emit({**base("assistant"), "message": {"id": "m1", "type": "message", "role": "assistant", "model": model,
+          "content": [{"type": "tool_use", "id": "call_w1", "name": "write_file", "input": {"file_path": "/tmp/x", "content": "y"}}],
+          "stop_reason": "tool_use", "usage": {}}})
+    emit({**base("user"), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_w1", "is_error": True,
+          "content": "Qwen Code requires permission to use \"write_file\", but that permission was declined. Matching deny rule: \"write_file\"."}]}})
+    text("I could not write.")
+    result("I could not write.", [{"tool_name": "write_file", "tool_use_id": "call_w1", "tool_input": {"file_path": "/tmp/x", "content": "y"}}])
+elif scenario == "crash":
+    sys.stderr.write("FATAL ERROR: fake crash\n")
+    sys.exit(3)
+else:
+    die(f"unknown scenario {scenario}")

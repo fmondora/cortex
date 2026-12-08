@@ -19,10 +19,10 @@ pub mod chat;
 pub mod chat_terminal;
 pub mod checks;
 pub mod claude_session;
-pub mod codex_smoke;
 pub mod cortex_agent;
 pub mod cortex_commands;
 pub mod data_dir;
+pub mod engine_smoke;
 pub mod error;
 pub mod files;
 pub mod gate;
@@ -4311,7 +4311,7 @@ pub fn run() {
     let task_store = tasks::TaskStore::new(Arc::clone(&gate));
     // T20c: the fake clock of the `bot-schedule` smoke (ignored by the app and every other mode).
     let fake_clock = smoke::fake_clock_from_env(smoke_mode.as_deref())
-        .or_else(|| smoke::codex_fake_clock_from_env(smoke_mode.as_deref()));
+        .or_else(|| smoke::engine_fake_clock_from_env(smoke_mode.as_deref()));
     let mut runner_config = bots::runner::RunnerConfig::default();
     if let Some(c) = &fake_clock {
         runner_config.clock = c.clock();
@@ -5139,9 +5139,9 @@ pub fn run() {
             }
             // A single timer for all bot schedules (no polling). T20c: in a smoke run only in
             // `bot-schedule`, whose driver creates its bots first and then starts it.
-            // T22a: the `bot-codex` smoke's driver (it starts the scheduler itself).
-            if smoke_mode.as_deref() == Some(smoke::CODEX_MODE) {
-                codex_smoke::start(handle.clone());
+            // T22a, T22b: the `bot-codex` / `bot-qwen` smokes' driver (it starts the scheduler itself).
+            if smoke::is_engine_mode(smoke_mode.as_deref()) {
+                engine_smoke::start(handle.clone());
             }
             if smoke::starts_timers(smoke, smoke_mode.as_deref()) {
                 if smoke_mode.as_deref() == Some(smoke::SCHEDULE_MODE) {

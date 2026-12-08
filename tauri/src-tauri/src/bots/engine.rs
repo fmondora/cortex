@@ -9,10 +9,13 @@
 //!   [`CODEX_FLAGS`] and [`CODEX_CONFIG_KEYS`]; the fake Codex of the tests accepts exactly those.
 //!   Whether the turn really runs is decided by the capability table (`model.rs`), which follows the
 //!   probe (`scripts/probe-engines.sh`, `engines-probe.json`).
+//! - **Qwen Code** (T22b, `qwen -p … --output-format stream-json`): the same rules, its flags in
+//!   [`QWEN_FLAGS`] and its environment in [`QWEN_ENV`] (README «Engines»). Its stream-json is
+//!   Claude-shaped, so [`QwenLines`] reuses Claude's reader and only maps what differs.
 
 use super::mcp::{RELAY_FLAG, SERVER_NAME, TOKEN_ENV};
 use super::model::{capability, Cap, Provider};
-use crate::agents::provider::DEFAULT_LOCAL_MODEL;
+use crate::agents::provider::{DEFAULT_LOCAL_MODEL, OLLAMA_BASE_URL};
 use crate::chat::model::{ChatPermissionDenial, DenialKind};
 use crate::chat::runner as chat_runner;
 use crate::chat::stream::{self, StreamEvent, StreamLine, TurnResult};
@@ -92,6 +95,8 @@ pub struct TurnInput<'a> {
     pub mcp_config: &'a Path,
     /// T18b: the granted MCP servers (Claude only, see [`Engine::grants`]).
     pub extra: &'a TurnMcp,
+    /// T22b: the turn's working folder (`bots/<slug>/`; Qwen: its `HOME` and its session key).
+    pub cwd: &'a Path,
 }
 
 /// The process to start: arguments and extra environment (never in argv: the MCP token).
@@ -118,6 +123,11 @@ pub trait Engine: Send + Sync {
     fn parser(&self) -> BoxedParser;
     /// Attaches the granted MCP servers (T18b) besides `cortex`.
     fn grants(&self) -> bool;
+    /// T22b: environment that depends on the executable found (Qwen Code is a Node script: the
+    /// folder it was found in, where its `node` is, goes first in `PATH`).
+    fn launch_env(&self, _bin: &Path) -> Vec<(String, String)> {
+        vec![]
+    }
 }
 
 /// The adapter of a platform whose turns run (`capability(p).runs`), or `None`.
@@ -132,11 +142,47 @@ pub fn engine_for(p: Provider) -> Option<&'static dyn Engine> {
 pub fn adapter(p: Provider) -> Option<&'static dyn Engine> {
     static CLAUDE: ClaudeEngine = ClaudeEngine;
     static CODEX: CodexEngine = CodexEngine;
+    static QWEN: QwenEngine = QwenEngine;
     match p {
         Provider::Claude => Some(&CLAUDE),
         Provider::Codex => Some(&CODEX),
-        Provider::Qwen | Provider::Grok => None,
+        Provider::Qwen => Some(&QWEN),
+        Provider::Grok => None,
     }
+}
+
+/// An engine's session id as Cortex accepts it in a file name (UUID-like: hex digits and dashes).
+fn session_like(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+/// A file under `dir`, at most `depth` folders down, whose lowercased name satisfies `f` (an
+/// engine's own session files; symlinks are not followed).
+fn any_file(dir: &Path, depth: u8, f: &dyn Fn(&str) -> bool) -> bool {
+    let Ok(it) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    it.flatten().any(|e| match e.file_type() {
+        Ok(t) if t.is_dir() && depth > 0 => any_file(&e.path(), depth - 1, f),
+        Ok(t) if t.is_file() => f(&e.file_name().to_string_lossy().to_lowercase()),
+        _ => false,
+    })
+}
+
+/// An engine's own home: `<data>/engines/<engine>/<bot UUID>/`, `0700`.
+fn engine_home(data_dir: &Path, dirs: &[&str], bot_id: &str) -> PathBuf {
+    dirs.iter()
+        .fold(data_dir.to_path_buf(), |p, s| p.join(s))
+        .join(bot_id.to_uppercase())
+}
+
+fn make_engine_home(home: &Path, what: &str) -> CortexResult<()> {
+    std::fs::create_dir_all(home).map_err(|e| CortexError::io(what, &e))?;
+    use std::os::unix::fs::PermissionsExt;
+    for d in [home.parent(), Some(home)].into_iter().flatten() {
+        let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
 }
 
 fn env_value(env: &[(String, String)], key: &str) -> Option<PathBuf> {
@@ -343,10 +389,7 @@ pub fn codex_prompt(t: &TurnInput, resuming: bool) -> String {
 
 impl CodexEngine {
     pub fn home(data_dir: &Path, bot_id: &str) -> PathBuf {
-        CODEX_HOME_DIR
-            .iter()
-            .fold(data_dir.to_path_buf(), |p, s| p.join(s))
-            .join(bot_id.to_uppercase())
+        engine_home(data_dir, &CODEX_HOME_DIR, bot_id)
     }
 
     /// Argv of a turn. Resume only once the probe confirmed it; otherwise every turn is a new thread.
@@ -359,28 +402,11 @@ impl CodexEngine {
     /// id is not one of this bot's Codex threads (it was a Claude bot before, or the folder went)
     /// starts a new thread instead of failing.
     pub fn has_thread(home: &Path, id: &str) -> bool {
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        if !session_like(id) {
             return false;
         }
         let suffix = format!("-{}.jsonl", id.to_lowercase());
-        fn walk(dir: &Path, depth: u8, suffix: &str) -> bool {
-            let Ok(it) = std::fs::read_dir(dir) else {
-                return false;
-            };
-            it.flatten().any(|e| {
-                let p = e.path();
-                match e.file_type() {
-                    Ok(t) if t.is_dir() && depth > 0 => walk(&p, depth - 1, suffix),
-                    Ok(t) if t.is_file() => e
-                        .file_name()
-                        .to_string_lossy()
-                        .to_lowercase()
-                        .ends_with(suffix),
-                    _ => false,
-                }
-            })
-        }
-        walk(&home.join("sessions"), 3, &suffix)
+        any_file(&home.join("sessions"), 3, &|name| name.ends_with(&suffix))
     }
 
     /// Argv of a turn, `resume_ok` given (no file is read or written here: tests compare it to the
@@ -472,13 +498,7 @@ impl Engine for CodexEngine {
             ));
         }
         let home = Self::home(data_dir, t.bot_id);
-        std::fs::create_dir_all(&home).map_err(|e| CortexError::io("Codex home", &e))?;
-        {
-            use std::os::unix::fs::PermissionsExt;
-            for d in [home.parent(), Some(home.as_path())].into_iter().flatten() {
-                let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700));
-            }
-        }
+        make_engine_home(&home, "Codex home")?;
         let known = t
             .session
             .is_some_and(|(id, resume)| resume && Self::has_thread(&home, id));
@@ -764,6 +784,447 @@ impl LineParser for CodexLines {
         } else {
             StreamLine::Events(events)
         }
+    }
+}
+
+/* ---------- Qwen Code ---------- */
+
+/// The fake (tests, smokes) or a chosen Qwen Code executable.
+pub const ENV_QWEN_BIN: &str = "CORTEX_QWEN_BIN";
+/// Qwen Code's own home (`$QWEN_HOME`, «Config files remain at ~/.qwen (or QWEN_HOME if set)» in the
+/// settings schema shipped with the CLI): Cortex points it at `<data>/engines/qwen/<bot UUID>/`, so
+/// the user's `~/.qwen` (settings, `.env`, MCP servers, sessions, memories) is never read or written
+/// by a bot turn, and two bots never share Qwen's sessions.
+pub const ENV_QWEN_HOME: &str = "QWEN_HOME";
+pub const QWEN_HOME_DIR: [&str; 2] = ["engines", "qwen"];
+/// What a bot must not have, in Qwen's tool names (the CLI's `ToolNames`, and the tools its init
+/// line listed in the probe): Claude's `BOT_DISALLOWED` (shell, edits, network) plus Qwen's own
+/// memory writes, sub-agents and messages, git worktrees, PR fixing and scheduled prompts. With
+/// `--approval-mode default` a headless run also refuses every other tool that asks for a
+/// confirmation (only the `cortex` server is pre-approved). The probe ran with the first eight; the
+/// others only take more away.
+pub const QWEN_EXCLUDED_TOOLS: [&str; 17] = [
+    "run_shell_command",
+    "exec",
+    "edit",
+    "write_file",
+    "web_fetch",
+    "web_search",
+    "save_memory",
+    "agent",
+    "manage_memory",
+    "enter_worktree",
+    "exit_worktree",
+    "autofix_pr",
+    "cron_create",
+    "cron_delete",
+    "loop_wakeup",
+    "send_message",
+    "record_artifact",
+];
+
+/// Every flag the Qwen adapter puts in argv (`tauri/README.md` «Engines»).
+pub const QWEN_FLAGS: [&str; 14] = [
+    "-p",
+    "--output-format",
+    "--auth-type",
+    "-m",
+    "--approval-mode",
+    "--mcp-config",
+    "--allowed-mcp-server-names",
+    "--allowed-tools",
+    "--exclude-tools",
+    "--append-system-prompt",
+    "--include-directories",
+    "--session-id",
+    "--resume",
+    "--version",
+];
+/// The flags above that take several values (yargs arrays: values up to the next flag).
+pub const QWEN_ARRAY_FLAGS: [&str; 4] = [
+    "--allowed-mcp-server-names",
+    "--allowed-tools",
+    "--exclude-tools",
+    "--include-directories",
+];
+/// Every environment variable the Qwen adapter sets (`tauri/README.md` «Engines»).
+pub const QWEN_ENV: [&str; 6] = [
+    "QWEN_HOME",
+    "HOME",
+    "OPENAI_BASE_URL",
+    "OPENAI_API_KEY",
+    "QWEN_USAGE_STATISTICS_ENABLED",
+    "PATH",
+];
+
+pub struct QwenEngine;
+
+static LOGIN_SHELL_QWEN: OnceLock<Option<PathBuf>> = OnceLock::new();
+static LOGIN_SHELL_NODE: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+/// The executable is a Node script (`#!/usr/bin/env node`; only its first bytes are read).
+pub fn node_script(bin: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 128];
+    let n = std::fs::File::open(bin)
+        .and_then(|mut f| f.read(&mut head))
+        .unwrap_or(0);
+    let text = String::from_utf8_lossy(&head[..n]);
+    let first = text.lines().next().unwrap_or("");
+    first.starts_with("#!") && first.split_whitespace().last() == Some("node")
+}
+
+impl QwenEngine {
+    pub fn home(data_dir: &Path, bot_id: &str) -> PathBuf {
+        engine_home(data_dir, &QWEN_HOME_DIR, bot_id)
+    }
+
+    /// Qwen keeps a session as `projects/<folder key>/chats/<session id>.jsonl` under its home (the
+    /// CLI's `Storage.getProjectDir`; confirmed in the probe's home) and resumes it only from the same
+    /// working folder: only a session under this folder's key is resumed.
+    pub fn has_session(home: &Path, cwd: &Path, id: &str) -> bool {
+        session_like(id)
+            && home
+                .join("projects")
+                .join(Self::project_key(cwd))
+                .join("chats")
+                .join(format!("{}.jsonl", id.to_lowercase()))
+                .is_file()
+    }
+
+    /// Qwen's key of a working folder (the CLI's `sanitizeCwd` of the real path: every UTF-16 unit
+    /// that is not an ASCII letter or digit becomes `-`).
+    pub fn project_key(cwd: &Path) -> String {
+        let real = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+        real.to_string_lossy()
+            .encode_utf16()
+            .map(|u| match char::from_u32(u32::from(u)) {
+                Some(c) if c.is_ascii_alphanumeric() => c,
+                _ => '-',
+            })
+            .collect()
+    }
+
+    /// Qwen splits each `--include-directories` value on commas and trims it: a folder whose path
+    /// has a comma or edge spaces cannot be passed as it is (it would become other folders).
+    pub fn includable(dir: &str) -> bool {
+        !dir.is_empty() && !dir.contains(',') && dir.trim() == dir
+    }
+
+    /// The system prompt plus what this platform needs to know (its tool names, folders left out).
+    pub fn system_prompt(t: &TurnInput) -> String {
+        let mut note = String::from(
+            "\n\n# On this platform (Qwen Code)\n\nThe turn is read-only: write nothing. Your file tools are `read_file`, `glob` and `grep_search` (find a tool with `tool_search`, run it with `tool_call`). To act, use only the `cortex_*` tools.",
+        );
+        let left: Vec<&String> = t.add_dirs.iter().filter(|d| !Self::includable(d)).collect();
+        if !left.is_empty() {
+            note.push_str("\nThese enabled areas' folders could not be given to you (a comma or edge spaces in the path), so you cannot read them:");
+            for d in left {
+                note.push_str(&format!("\n- {d}"));
+            }
+        }
+        format!("{}{note}", t.system.trim_end())
+    }
+
+    /// Argv of a turn. `known`: the chat's session is one of this bot's Qwen sessions; `resume_ok`:
+    /// the probe confirmed resume. A chat's first turn names its session (`--session-id`), a later
+    /// one resumes it (`--resume`) only when both hold; otherwise Qwen starts a session of its own.
+    pub fn argv(t: &TurnInput, known: bool, resume_ok: bool) -> Vec<String> {
+        let model = t
+            .model
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .unwrap_or(DEFAULT_LOCAL_MODEL);
+        let mut a: Vec<String> = vec![
+            "-p".into(),
+            chat_runner::safe_prompt(t.prompt),
+            "--output-format".into(),
+            "stream-json".into(),
+            "--auth-type".into(),
+            "openai".into(),
+            "-m".into(),
+            model.into(),
+            "--approval-mode".into(),
+            "default".into(),
+            "--mcp-config".into(),
+            t.mcp_config.to_string_lossy().into_owned(),
+            "--allowed-mcp-server-names".into(),
+            SERVER_NAME.into(),
+            "--allowed-tools".into(),
+            format!("mcp__{SERVER_NAME}"),
+            "--exclude-tools".into(),
+        ];
+        a.extend(QWEN_EXCLUDED_TOOLS.iter().map(|s| s.to_string()));
+        a.push("--append-system-prompt".into());
+        a.push(Self::system_prompt(t));
+        for d in t.add_dirs.iter().filter(|d| Self::includable(d)) {
+            a.push("--include-directories".into());
+            a.push(d.clone());
+        }
+        // Qwen names its session files with the lowercase id (Cortex writes UUIDs uppercase).
+        match t.session {
+            Some((id, true)) if known && resume_ok => {
+                a.push("--resume".into());
+                a.push(id.to_lowercase());
+            }
+            Some((id, _)) if !known && session_like(id) => {
+                a.push("--session-id".into());
+                a.push(id.to_lowercase());
+            }
+            _ => {}
+        }
+        a
+    }
+}
+
+impl Engine for QwenEngine {
+    fn provider(&self) -> Provider {
+        Provider::Qwen
+    }
+
+    fn resolve_bin(&self, env: &[(String, String)]) -> Result<PathBuf, String> {
+        if let Some(p) = env_value(env, ENV_QWEN_BIN) {
+            return Ok(p);
+        }
+        chat_runner::from_login_shell("qwen", &LOGIN_SHELL_QWEN).ok_or_else(|| {
+            format!("Qwen Code not found: qwen (login shell PATH), or set {ENV_QWEN_BIN}.")
+        })
+    }
+
+    fn prepare(&self, t: &TurnInput, data_dir: &Path) -> CortexResult<Prepared> {
+        // Only the `cortex` server: the turn's file must have it (the token stays in that file).
+        read_cortex_server(t.mcp_config)?;
+        if !crate::chat::model::is_uuid(t.bot_id) {
+            return Err(CortexError::InvalidData(
+                "Qwen Code: the bot id is not a UUID.".into(),
+            ));
+        }
+        let home = Self::home(data_dir, t.bot_id);
+        make_engine_home(&home, "Qwen Code home")?;
+        let known = t
+            .session
+            .is_some_and(|(id, _)| Self::has_session(&home, t.cwd, id));
+        let resume_ok = capability(Provider::Qwen).resume == Cap::Yes;
+        // HOME = the working folder (real path): even with QWEN_HOME set, Qwen looks for `.env` files
+        // from its working folder up to HOME and then in `~/.qwen/` and `~/`; when the two are the
+        // same folder it reads only that folder's and QWEN_HOME's (the CLI's `findEnvFiles`), so the
+        // user's `~/.qwen/.env` and `~/.env` stay out.
+        let cwd = std::fs::canonicalize(t.cwd).unwrap_or_else(|_| t.cwd.to_path_buf());
+        Ok(Prepared {
+            args: Self::argv(t, known, resume_ok),
+            env: vec![
+                (ENV_QWEN_HOME.into(), home.to_string_lossy().into_owned()),
+                ("HOME".into(), cwd.to_string_lossy().into_owned()),
+                ("OPENAI_BASE_URL".into(), OLLAMA_BASE_URL.into()),
+                ("OPENAI_API_KEY".into(), "local".into()),
+                ("QWEN_USAGE_STATISTICS_ENABLED".into(), "false".into()),
+            ],
+        })
+    }
+
+    fn parser(&self) -> BoxedParser {
+        Box::new(QwenLines)
+    }
+
+    fn grants(&self) -> bool {
+        false
+    }
+
+    /// `qwen` starts with `#!/usr/bin/env node`: an app opened from the Finder has no `node` in its
+    /// PATH, so the folder `qwen` was found in goes first when its `node` is there (npm's global
+    /// bin, nvm, Homebrew).
+    fn launch_env(&self, bin: &Path) -> Vec<(String, String)> {
+        let next_to = bin
+            .parent()
+            .filter(|d| d.join("node").is_file())
+            .map(Path::to_path_buf);
+        // Not next to it (a custom npm prefix): the login shell's `node`, only for a Node script.
+        let dir = next_to.or_else(|| {
+            node_script(bin)
+                .then(|| chat_runner::from_login_shell("node", &LOGIN_SHELL_NODE))
+                .flatten()
+                .and_then(|n| n.parent().map(Path::to_path_buf))
+        });
+        let Some(dir) = dir else {
+            return vec![];
+        };
+        let rest = std::env::var("PATH").unwrap_or_default();
+        let dir = dir.to_string_lossy();
+        let path = if rest.is_empty() {
+            dir.into_owned()
+        } else {
+            format!("{dir}:{rest}")
+        };
+        vec![("PATH".into(), path)]
+    }
+}
+
+/// `qwen --output-format stream-json`: the same `system` (init) / `assistant` / `user` / `result`
+/// lines as Claude Code (read in the CLI's stream-json writer), so Claude's reader is reused. What
+/// differs: a failed `result` carries `error.message` instead of `errors`, and a refused tool says
+/// «Qwen Code requires permission to use "<tool>", but that permission was declined.» (its
+/// scheduler's words), which becomes a tool denial as Claude's refusals do. The structured denials
+/// come, as with Claude, from the result's `permission_denials`.
+pub struct QwenLines;
+
+/// The refusals of Qwen's tool scheduler (a deny rule, or a headless run that cannot ask to confirm).
+pub const QWEN_DENIALS: [&str; 2] = [
+    "but that permission was declined",
+    "could not ask the user to confirm",
+];
+
+/// Qwen's built-in tools (the CLI's `ToolNames`) under Claude's names, so the transcript, the tool
+/// summaries and the denials read as with Claude (as Codex's `command_execution` becomes `Bash`).
+pub const QWEN_TOOL_NAMES: [(&str, &str); 9] = [
+    ("run_shell_command", "Bash"),
+    ("read_file", "Read"),
+    ("write_file", "Write"),
+    ("edit", "Edit"),
+    ("glob", "Glob"),
+    ("grep_search", "Grep"),
+    ("web_fetch", "WebFetch"),
+    ("web_search", "WebSearch"),
+    ("agent", "Agent"),
+];
+
+fn claude_tool_name(name: &str) -> Option<&'static str> {
+    QWEN_TOOL_NAMES
+        .iter()
+        .find(|(q, _)| *q == name)
+        .map(|(_, c)| *c)
+}
+
+/// Renames a mapped tool in place; Qwen's file tools may say `absolute_path` where Claude's say
+/// `file_path`.
+fn rename_tool(o: &mut Map<String, Value>, name_key: &str, input_key: &str) {
+    let Some(c) = o
+        .get(name_key)
+        .and_then(Value::as_str)
+        .and_then(claude_tool_name)
+    else {
+        return;
+    };
+    o.insert(name_key.into(), Value::String(c.into()));
+    if let Some(Value::Object(input)) = o.get_mut(input_key) {
+        if !input.contains_key("file_path") {
+            if let Some(p) = input.get("absolute_path").cloned() {
+                input.insert("file_path".into(), p);
+            }
+        }
+    }
+}
+
+/// Qwen Code 0.29 defers tools: the model finds one with `tool_search` and runs it with the
+/// `tool_call` meta-tool, `{"name": "mcp__cortex__cortex_probe", "arguments": {…}}` (seen in the
+/// probe). The call shows as the tool it runs, as with Claude.
+fn unwrap_tool_call(b: &mut Map<String, Value>, name_key: &str, input_key: &str) {
+    if b.get(name_key).and_then(Value::as_str) != Some(QWEN_TOOL_CALL) {
+        return;
+    }
+    let Some(Value::Object(input)) = b.get(input_key).cloned() else {
+        return;
+    };
+    let Some(name) = input
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.is_empty())
+    else {
+        return;
+    };
+    // Local models sometimes send the arguments as a JSON string.
+    let arguments = match input.get("arguments") {
+        Some(Value::Object(a)) => Value::Object(a.clone()),
+        Some(Value::String(text)) => match serde_json::from_str::<Value>(text) {
+            Ok(Value::Object(a)) => Value::Object(a),
+            _ => Value::Object(Map::new()),
+        },
+        _ => Value::Object(Map::new()),
+    };
+    b.insert(name_key.into(), Value::String(name.into()));
+    b.insert(input_key.into(), arguments);
+}
+
+/// Qwen's meta-tool that runs a deferred tool by name.
+pub const QWEN_TOOL_CALL: &str = "tool_call";
+
+/// The line with Qwen's tool names turned into Claude's (`assistant` tool calls, the result's
+/// `permission_denials`); any other line unchanged.
+fn qwen_line(line: &str) -> Option<String> {
+    let Ok(Value::Object(mut o)) = serde_json::from_str::<Value>(line.trim()) else {
+        return None;
+    };
+    match o.get("type").and_then(Value::as_str) {
+        Some("assistant") => {
+            let blocks = o
+                .get_mut("message")
+                .and_then(|m| m.get_mut("content"))
+                .and_then(Value::as_array_mut)?;
+            for b in blocks.iter_mut().filter_map(Value::as_object_mut) {
+                if b.get("type").and_then(Value::as_str) == Some("tool_use") {
+                    unwrap_tool_call(b, "name", "input");
+                    rename_tool(b, "name", "input");
+                }
+            }
+        }
+        Some("result") => {
+            let denials = o
+                .get_mut("permission_denials")
+                .and_then(Value::as_array_mut)?;
+            // A refused deferred tool is recorded as the `tool_call` request itself.
+            for d in denials.iter_mut().filter_map(Value::as_object_mut) {
+                unwrap_tool_call(d, "tool_name", "tool_input");
+                rename_tool(d, "tool_name", "tool_input");
+            }
+        }
+        _ => return None,
+    }
+    serde_json::to_string(&o).ok()
+}
+
+impl LineParser for QwenLines {
+    fn classify(&mut self, line: &str) -> StreamLine {
+        let renamed = qwen_line(line);
+        let classified = stream::classify(renamed.as_deref().unwrap_or(line));
+        let StreamLine::Events(mut events) = classified else {
+            return classified;
+        };
+        let denied: Vec<String> = events
+            .iter()
+            .filter_map(|e| match e {
+                StreamEvent::ToolResult {
+                    id,
+                    is_error: true,
+                    preview,
+                } if QWEN_DENIALS.iter().any(|d| preview.contains(d)) => Some(id.clone()),
+                _ => None,
+            })
+            .filter(|id| {
+                !events
+                    .iter()
+                    .any(|e| matches!(e, StreamEvent::ToolDenied { id: d } if d == id))
+            })
+            .collect();
+        events.extend(denied.into_iter().map(|id| StreamEvent::ToolDenied { id }));
+        let message = serde_json::from_str::<Value>(line.trim())
+            .ok()
+            .and_then(|v| {
+                v.get("error")
+                    .and_then(|e| e.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            });
+        for e in &mut events {
+            if let StreamEvent::Result(r) = e {
+                if r.is_error && r.errors.is_empty() {
+                    r.errors.push(
+                        message
+                            .clone()
+                            .unwrap_or_else(|| "Qwen Code: the turn failed.".into()),
+                    );
+                }
+            }
+        }
+        StreamLine::Events(events)
     }
 }
 

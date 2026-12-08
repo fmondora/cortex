@@ -410,19 +410,21 @@ pub fn capability(p: Provider) -> Capability {
             note: Some("Codex: structured permission denials still to verify, so “Approve for me” stays off.".into()),
             default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
         },
+        // T22b: as confirmed by the probe on Qwen Code 0.29.0 with the local Ollama model
+        // (`tauri/engines-probe.json`): every field `yes` except structured denials (not exercised).
         Provider::Qwen => Capability {
             provider: p,
             label: p.label().into(),
             model: Yes,
             headless: Yes,
-            stream_json: ToVerify,
-            resume: ToVerify,
-            mcp_per_turn: ToVerify,
-            read_only_turn: ToVerify,
+            stream_json: Yes,
+            resume: Yes,
+            mcp_per_turn: Yes,
+            read_only_turn: Yes,
             structured_denials: ToVerify,
-            runs: false,
-            note: Some("Qwen Code: per-turn MCP server and read-only still to verify.".into()),
-            default_model: None,
+            runs: true,
+            note: Some("Qwen Code: structured permission denials still to verify, so “Approve for me” stays off.".into()),
+            default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
         },
         Provider::Grok => Capability {
             provider: p,

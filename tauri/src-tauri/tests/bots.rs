@@ -887,8 +887,8 @@ fn relay_without_the_right_token_does_not_answer() {
 fn unverified_platforms_do_not_run() {
     let e = env();
     let mut d = draft("Codice");
-    // T22a: Codex runs now (probe); Qwen is still unverified.
-    d.agent.provider = Provider::Qwen;
+    // T22a, T22b: Codex and Qwen Code run now (probe); Grok is still unverified.
+    d.agent.provider = Provider::Grok;
     let bot = e.store.create(d).unwrap().1;
     let err = e
         .runner
@@ -905,10 +905,10 @@ fn unverified_platforms_do_not_run() {
     c.permission_mode = PermissionMode::FullAccess;
     let (saved, notice) = e.store.update(&bot.id, c).unwrap();
     assert_eq!(saved.permission_mode, PermissionMode::Ask);
-    assert!(notice.unwrap().contains("Qwen"));
+    assert!(notice.unwrap().contains("Grok"));
     assert!(capability(Provider::Claude).supports(PermissionMode::ApproveForMe));
     assert_eq!(
-        capability(Provider::Qwen).clamp(PermissionMode::ApproveForMe),
+        capability(Provider::Grok).clamp(PermissionMode::ApproveForMe),
         PermissionMode::Ask
     );
 }

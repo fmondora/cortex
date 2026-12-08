@@ -1,8 +1,8 @@
-//! T22a (I16): the `bot-codex` smoke (debug builds only). A Codex bot runs on the **fake** Codex
-//! (`CORTEX_CODEX_BIN`, refused unless the file says it is the fake: never the real CLI) in a `/tmp`
-//! data folder, with no help from the frontend:
+//! T22a (I16), T22b (I19): the `bot-codex` and `bot-qwen` smokes (debug builds only). A bot runs on
+//! the **fake** engine CLI (`CORTEX_CODEX_BIN` / `CORTEX_QWEN_BIN`, refused unless the file says it is
+//! the fake: never the real CLI) in a `/tmp` data folder, with no help from the frontend:
 //! - one **scheduled** turn, on the injectable clock of the `bot-schedule` smoke (`CORTEX_FAKE_NOW`,
-//!   `CORTEX_FAKE_STEP`, honored only in the two modes): the schedule `0 9 * * *`, the clock a little
+//!   `CORTEX_FAKE_STEP`, honored only in these modes): the schedule `0 9 * * *`, the clock a little
 //!   before 9:00;
 //! - one **chat** turn in the bot's chat.
 //!
@@ -31,6 +31,35 @@ mod drive {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
     use tauri::Manager;
+
+    /// The smoke's engine: platform, the variable naming the fake, the fake's marker, the bot's name.
+    struct Smoke {
+        provider: Provider,
+        bin_env: &'static str,
+        marker: &'static str,
+        fixture: &'static str,
+        name: &'static str,
+    }
+
+    fn smoke_for(mode: Option<&str>) -> Option<Smoke> {
+        match mode {
+            Some(crate::smoke::CODEX_MODE) => Some(Smoke {
+                provider: Provider::Codex,
+                bin_env: crate::bots::engine::ENV_CODEX_BIN,
+                marker: "FAKE Codex CLI for the tests and the smokes",
+                fixture: "tests/fixtures/fake-codex",
+                name: "Codex smoke",
+            }),
+            Some(crate::smoke::QWEN_MODE) => Some(Smoke {
+                provider: Provider::Qwen,
+                bin_env: crate::bots::engine::ENV_QWEN_BIN,
+                marker: "FAKE Qwen Code CLI for the tests and the smokes",
+                fixture: "tests/fixtures/fake-qwen",
+                name: "Qwen smoke",
+            }),
+            _ => None,
+        }
+    }
 
     fn wait(timeout: Duration, f: impl Fn() -> bool) -> bool {
         let deadline = Instant::now() + timeout;
@@ -75,29 +104,30 @@ mod drive {
         app.exit(if ok { 0 } else { 1 });
     }
 
-    /// The fake Codex only: the executable must say so (never the real CLI from a smoke).
-    fn fake_codex() -> CortexResult<()> {
-        let bin = std::env::var(crate::bots::engine::ENV_CODEX_BIN).unwrap_or_default();
+    /// The fake CLI only: the executable must say so (never the real CLI from a smoke).
+    fn fake_only(s: &Smoke) -> CortexResult<()> {
+        let bin = std::env::var(s.bin_env).unwrap_or_default();
         let text = std::fs::read_to_string(&bin).unwrap_or_default();
-        if bin.is_empty() || !text.contains("FAKE Codex CLI for the tests and the smokes") {
-            return Err(CortexError::NotAvailable(
-                "CORTEX_CODEX_BIN must point at the fake Codex (tests/fixtures/fake-codex)".into(),
-            ));
+        if bin.is_empty() || !text.contains(s.marker) {
+            return Err(CortexError::NotAvailable(format!(
+                "{} must point at the fake ({})",
+                s.bin_env, s.fixture
+            )));
         }
         Ok(())
     }
 
     fn drive(state: &AppState) -> CortexResult<(usize, usize)> {
-        if state.smoke_mode.as_deref() != Some(crate::smoke::CODEX_MODE)
-            || !in_tmp(&state.gate.path())
-        {
-            return Err(CortexError::NotAvailable(
-                "only with CORTEX_SMOKE=bot-codex and a data folder in /tmp".into(),
-            ));
-        }
-        fake_codex()?;
+        let smoke = smoke_for(state.smoke_mode.as_deref())
+            .filter(|_| in_tmp(&state.gate.path()))
+            .ok_or_else(|| {
+                CortexError::NotAvailable(
+                    "only with CORTEX_SMOKE=bot-codex or bot-qwen and a data folder in /tmp".into(),
+                )
+            })?;
+        fake_only(&smoke)?;
         let bots = Arc::clone(&state.bots);
-        // The runner and the scheduler got it at launch (`smoke::codex_fake_clock_from_env`).
+        // The runner and the scheduler got it at launch (`smoke::engine_fake_clock_from_env`).
         let clock = bots.scheduler.fake_clock().ok_or_else(|| {
             CortexError::NotAvailable("CORTEX_FAKE_NOW is missing or unreadable".into())
         })?;
@@ -111,11 +141,11 @@ mod drive {
             .find(|t| t.key == "tester")
             .map(|t| t.draft)
             .ok_or_else(|| CortexError::NotFound("tester template".into()))?;
-        d.name = "Codex smoke".into();
+        d.name = smoke.name.into();
         d.permission_mode = PermissionMode::Ask;
         d.enabled_projects = vec![area.id.to_uppercase()];
         d.agent = BotAgent {
-            provider: Provider::Codex,
+            provider: smoke.provider,
             model: None,
         };
         d.triggers.schedules = vec![Schedule {

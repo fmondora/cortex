@@ -110,6 +110,7 @@ fn input<'a>(
         session,
         mcp_config: cfg,
         extra,
+        cwd: Path::new("/tmp"),
     }
 }
 
@@ -584,7 +585,8 @@ fn codex_capability_follows_the_probe_report() {
     );
     assert!(c.supports(PermissionMode::Ask) && c.supports(PermissionMode::AcceptEdits));
     assert!(engine::engine_for(Provider::Codex).is_some());
-    assert!(engine::engine_for(Provider::Qwen).is_none());
+    // T22b: Qwen Code runs too; Grok is still unverified.
+    assert!(engine::engine_for(Provider::Grok).is_none());
 }
 
 /* ---------- A Codex bot end to end (fake Codex, real cortex_* server) ---------- */

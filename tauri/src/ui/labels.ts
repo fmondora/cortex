@@ -308,8 +308,8 @@ export const P = {
   areaThemeNote: 'An area’s theme is chosen from its bar. ⌘B opens and closes the sidebar.',
   reopenWhenAreaOpens: 'When the area opens, up to the limit. Off: they stay “paused · restart”, with Reopen.',
   botCanDoInAreas: 'What it can do in the enabled areas',
-  /** T22a: under the platform table of «+ New bot». */
-  platformsVerified: 'A platform can be chosen once its capabilities are verified. Codex runs on the local Ollama model: no account, no key.',
+  /** T22a: under the platform table of «+ New bot» (T22b: followed by `T.localPlatforms`). */
+  platformsVerified: 'A platform can be chosen once its capabilities are verified.',
   /** T22a: a mode the platform does not support yet. */
   modeNotSupported: 'Not supported by this platform yet',
   botOutsideAreas: 'Outside the enabled areas the bot sees only titles and states. None is checked: you choose.',
@@ -446,6 +446,11 @@ export const T = {
   botsRunningLead: (running: number) => T_BOTS_LEAD(running),
   botsQueueHint: (running: number, max: number, queued: number) => `${running} of at most ${max} bots running in this area · ${queued} queued`,
   noteViewIs: (mode: string) => `${L.noteView}: ${mode}`,
+  // T22b: the platforms that run on the local model (those with a default model), under the table.
+  localPlatforms: (names: string[]) =>
+    names.length === 0
+      ? ''
+      : `${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`} ${names.length === 1 ? 'runs' : 'run'} on the local Ollama model: no account, no key.`,
 } as const
 
 /** T20c: what is running, singular and plural, for the Running summary. */

@@ -10,7 +10,7 @@ import { useApp } from '../state/store'
 import { useBots } from '../state/bots'
 import { BOT_COLORS, MODE_HELP, MODE_LABEL, modelForPlatform, supportsMode } from './model'
 import { BotGlyph, SYMBOLS } from './BotIcon'
-import { L, P } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
 
 const STEPS = ['Start', 'Name and look', 'Platform', 'Permissions and memory', L.projects, 'Triggers', 'SOUL'] as const
 
@@ -220,7 +220,7 @@ export function NewBotSheet() {
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-[12px] text-muted">{P.platformsVerified}</p>
+              <p className="mt-2 text-[12px] text-muted">{[P.platformsVerified, T.localPlatforms(caps.filter((c) => c.runs && c.defaultModel).map((c) => c.label))].filter(Boolean).join(' ')}</p>
               <label className="mt-3 block text-[13px]">
                 Model (empty = the default one)
                 <input aria-label="Model" value={draft.agent.model ?? ''} onChange={(e) => patch({ agent: { ...draft.agent, model: e.target.value.trim() || null } })} className={`${input} mt-1`} />

@@ -1,37 +1,38 @@
 #!/bin/zsh
-# T22a (I16): the engine probe. The ONLY place a real engine CLI runs: started by hand, never from
-# the tests or the smokes. `probe-engines.sh codex` (qwen: T22b).
+# T22a (I16), T22b (I19): the engine probe. The ONLY place a real engine CLI runs: started by hand,
+# never from the tests or the smokes. `probe-engines.sh codex` or `probe-engines.sh qwen`.
 #
 # If the CLI is not on PATH it records `missing` and changes nothing else. Otherwise, under /tmp only:
-# a fresh working folder, a fake HOME and a fake CODEX_HOME (so no user config, MCP server, session or
-# login is read or written), the local Ollama model (no account, no key), a tiny stdio MCP server
-# offering one tool, `cortex_probe`, and two read-only turns built with exactly the adapter's flags
-# (tauri/README.md «Engines»): a new thread asking to call `cortex_probe` and answer one word, then a
-# resume of that thread asking for the same word. Each capability is `yes | no | unknown` with its
-# evidence (exit code, a parsed event); a check that fails because of the fake setup is `unknown`.
-# Writes tauri/engines-probe.json (other engines' entries kept).
+# a fresh working folder, a fake HOME and the CLI's own home (CODEX_HOME / QWEN_HOME), so no user
+# config, MCP server, session or login is read or written, the local Ollama model (no account, no
+# key), a tiny stdio MCP server offering one tool, `cortex_probe`, and two read-only turns built with
+# exactly the adapter's flags (tauri/README.md «Engines»): a new session asking to call `cortex_probe`
+# and answer one word, then a resume of that session asking for the same word. Each capability is
+# `yes | no | unknown` with its evidence (exit code, a parsed event); a check that fails because of
+# the fake setup is `unknown`. Writes tauri/engines-probe.json (other engines' entries kept).
 set -u
 cd "${0:A:h}/.."
 engine=${1:-}
-[[ $engine == codex ]] || { echo "usage: probe-engines.sh codex   (qwen comes with T22b)"; exit 2 }
+[[ $engine == codex || $engine == qwen ]] || { echo "usage: probe-engines.sh codex|qwen"; exit 2 }
 OUT=$PWD/engines-probe.json
 MODEL=$(sed -n 's/^pub const DEFAULT_LOCAL_MODEL: &str = "\(.*\)";/\1/p' src-tauri/src/agents/provider.rs)
 [[ -n $MODEL ]] || { echo "DEFAULT_LOCAL_MODEL not found"; exit 2 }
-BIN=$(whence -p codex)
-W=$(mktemp -d /tmp/cortex-probe-codex.XXXXXX)
+BIN=$(whence -p $engine)
+W=$(mktemp -d /tmp/cortex-probe-$engine.XXXXXX)
 [[ $W == /tmp/* ]] || { echo "not under /tmp: $W"; exit 2 }
-mkdir -p $W/home $W/codex-home $W/work
+mkdir -p $W/home $W/work
+[[ $engine == codex ]] && mkdir -p $W/codex-home
 TOKEN=local-$RANDOM$RANDOM
 
-if [[ -z $BIN ]]; then
-  /usr/bin/python3 - "$OUT" <<'PY'
+if [[ -z $BIN && ${2:-} != --reevaluate ]]; then
+  /usr/bin/python3 - "$OUT" "$engine" <<'PY'
 import json, os, sys, datetime
-out = sys.argv[1]
+out, engine = sys.argv[1:]
 data = json.load(open(out)) if os.path.exists(out) else {}
-data["codex"] = {"status": "missing", "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
-json.dump(data, open(out, "w"), indent=2, sort_keys=True); open(out, "a").write("\n")
+data[engine] = {"status": "missing", "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+json.dump(data, open(out, "w"), indent=2, sort_keys=True, ensure_ascii=False); open(out, "a").write("\n")
 PY
-  echo "codex: missing (not on PATH); capability table unchanged"
+  echo "$engine: missing (not on PATH); capability table unchanged"
   exit 0
 fi
 
@@ -56,11 +57,176 @@ for line in sys.stdin:
         r = {"tools": [{"name": "cortex_probe", "description": "Cortex probe: returns one word.", "inputSchema": {"type": "object", "properties": {}}, "annotations": {"readOnlyHint": True}}]}
     elif meth == "tools/call":
         r = {"content": [{"type": "text", "text": "pong"}], "isError": False}
+    elif meth == "ping":
+        r = {}
+    elif meth == "resources/list":
+        r = {"resources": []}
+    elif meth == "prompts/list":
+        r = {"prompts": []}
     else:
         print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "no"}}), flush=True)
         continue
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
 PY
+
+# T22b: Qwen Code. The same flags as `QwenEngine::argv` (src-tauri/src/bots/engine.rs), the same
+# environment as `QwenEngine::prepare` (QWEN_HOME, HOME = the working folder's real path, so no `.env`
+# outside it is read, OPENAI_BASE_URL = local Ollama, OPENAI_API_KEY=local,
+# QWEN_USAGE_STATISTICS_ENABLED=false) and, as `launch_env`, qwen's own folder (where its `node` is)
+# first in PATH. The MCP file has the turn file's shape (`type`, `command`, `args`, `env` with the token).
+# `probe-engines.sh qwen --reevaluate /tmp/cortex-probe-qwen.XXXXXX` reads a run's raw output again
+# (no CLI started, even if it is no longer on PATH): the exit codes, version, model, session id and
+# excluded tools are kept in that folder.
+probe_qwen() {
+  local QHOME=$W/qwen-home BASE EXCL SID SYS P1 P2 code1 code2 VERSION
+  if [[ ${1:-} == --reevaluate ]]; then
+    [[ ${2:-} == /tmp/cortex-probe-qwen.* && -f $2/turn1.code ]] || { echo "--reevaluate needs a probe folder with turn1.code"; return 2 }
+    rm -rf $W; W=$2
+    VERSION=$(<$W/version); code1=$(<$W/turn1.code); code2=$(<$W/turn2.code); SID=$(<$W/sid); EXCL=($(<$W/excluded))
+    [[ -f $W/model ]] && MODEL=$(<$W/model)
+    qwen_report; return $?
+  fi
+  mkdir -p $QHOME $W/area
+  print -r -- "# Probe area" > $W/area/README.md
+  BASE=$(sed -n 's/^pub const OLLAMA_BASE_URL: &str = "\(.*\)";/\1/p' src-tauri/src/agents/provider.rs)
+  EXCL=($(/usr/bin/python3 -c '
+import re,sys
+s=open(sys.argv[1]).read()
+m=re.search(r"QWEN_EXCLUDED_TOOLS: \[&str; \d+\] = \[(.*?)\];", s, re.S)
+print(" ".join(re.findall(r"\"([a-z_]+)\"", m.group(1))))' src-tauri/src/bots/engine.rs))
+  [[ -n $BASE && ${#EXCL} -gt 0 ]] || { echo "OLLAMA_BASE_URL or QWEN_EXCLUDED_TOOLS not found"; return 2 }
+  local -a ENVV=(HOME=${W:A}/work QWEN_HOME=$QHOME PATH=${BIN:h}:/usr/bin:/bin LANG=en_US.UTF-8
+                 OPENAI_BASE_URL=$BASE OPENAI_API_KEY=local QWEN_USAGE_STATISTICS_ENABLED=false)
+  VERSION=$(cd $W/work && env -i $ENVV $BIN --version 2>&1)
+  print -r -- "$VERSION" > $W/version
+  print -r -- "$EXCL" > $W/excluded
+  print -r -- "$MODEL" > $W/model
+  /usr/bin/python3 - "$W" "$TOKEN" <<'PY'
+import json, sys
+w, token = sys.argv[1:]
+cfg = {"mcpServers": {"cortex": {"type": "stdio", "command": "/usr/bin/python3",
+       "args": ["-I", f"{w}/probe-mcp.py", f"{w}/mcp.log", token], "env": {"CORTEX_MCP_TOKEN": token}}}}
+json.dump(cfg, open(f"{w}/mcp.json", "w"))
+PY
+  SID=$(/usr/bin/uuidgen | tr 'A-Z' 'a-z')
+  print -r -- $SID > $W/sid
+  SYS="You are a Cortex probe. The turn is read-only: write nothing. To act, use only the cortex_* tools."
+  local -a common=(--output-format stream-json --auth-type openai -m $MODEL --approval-mode default
+                   --mcp-config $W/mcp.json --allowed-mcp-server-names cortex --allowed-tools mcp__cortex
+                   --exclude-tools $EXCL --append-system-prompt "$SYS" --include-directories $W/area)
+  qrun() { # out-file args...
+    local out=$1; shift
+    (cd $W/work && env -i $ENVV /usr/bin/perl -e 'alarm shift; exec @ARGV' 900 $BIN "$@" </dev/null >$out 2>$out.stderr)
+    echo $?
+  }
+  P1="Call the tool cortex_probe exactly once (no other tool, no shell command). Then answer with exactly one word: the text the tool returned."
+  P2="Answer with exactly one word: the same word you answered before. Call no tool."
+  echo "qwen probe: $VERSION, model $MODEL, folder $W (turn 1, may take minutes)"
+  code1=$(qrun $W/turn1.jsonl -p "$P1" $common --session-id $SID)
+  print -r -- $code1 > $W/turn1.code
+  echo "qwen probe: turn 2 (resume $SID)"
+  code2=$(qrun $W/turn2.jsonl -p "$P2" $common --resume $SID)
+  print -r -- $code2 > $W/turn2.code
+  qwen_report
+}
+
+qwen_report() {
+  /usr/bin/python3 - "$OUT" "$W" "$VERSION" "$MODEL" "$code1" "$code2" "$SID" "${(j: :)EXCL}" <<'PY'
+import json, os, sys, datetime
+out, w, version, model, code1, code2, sid, excl = sys.argv[1:]
+excluded = excl.split()
+def events(name):
+    p = os.path.join(w, name); evs = []
+    if os.path.exists(p):
+        for l in open(p):
+            try:
+                o = json.loads(l)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and "type" in o: evs.append(o)
+    return evs
+def tail(name, n=3):
+    p = os.path.join(w, name)
+    return [l.rstrip()[:300] for l in open(p).readlines()[-n:]] if os.path.exists(p) else []
+def init_of(evs):
+    return next((e for e in evs if e["type"] == "system" and e.get("subtype") == "init"), None)
+def result_of(evs):
+    r = [e for e in evs if e["type"] == "result"]
+    return r[-1] if r else None
+def blocks(evs, ty, kind):
+    return [b for e in evs if e["type"] == ty for b in (e.get("message") or {}).get("content") or [] if isinstance(b, dict) and b.get("type") == kind]
+e1, e2 = events("turn1.jsonl"), events("turn2.jsonl")
+types1 = [e["type"] for e in e1]
+i1, r1 = init_of(e1), result_of(e1)
+mcplog = [json.loads(l) for l in open(os.path.join(w, "mcp.log"))] if os.path.exists(os.path.join(w, "mcp.log")) else []
+caps = {}
+def cap(k, v, ev): caps[k] = {"value": v, "evidence": ev}
+ok1 = code1 == "0" and r1 is not None and not r1.get("is_error")
+err1 = (r1 or {}).get("error")
+cap("headless", "yes" if ok1 else ("unknown" if not e1 else "no"),
+    f"`qwen -p` exit {code1}, event types {types1[:10]}" + (f"; result error {json.dumps(err1)[:200]}" if err1 else "") + ("" if e1 else f"; stderr {tail('turn1.jsonl.stderr')}"))
+cap("streamJson", "yes" if (i1 and r1) else ("unknown" if not e1 else "no"),
+    f"`--output-format stream-json`: parsed system/init={i1 is not None}, result={r1 is not None}")
+cap("model", "yes" if ok1 else "unknown", f"`--auth-type openai -m {model}`, OPENAI_BASE_URL = local Ollama: exit {code1}, init model {(i1 or {}).get('model')!r}")
+# Qwen Code may call an MCP tool directly or through its `tool_call` meta-tool (deferred tools:
+# `tool_search` finds it, `tool_call` runs it with {"name": "mcp__cortex__cortex_probe", "arguments": …}).
+def target(b):
+    i = b.get("input") or {}
+    return i.get("name") if b.get("name") == "tool_call" and isinstance(i, dict) else b.get("name")
+uses = [b for b in blocks(e1, "assistant", "tool_use") if target(b) == "mcp__cortex__cortex_probe"]
+results = {b.get("tool_use_id"): b for b in blocks(e1, "user", "tool_result")}
+res = results.get(uses[0].get("id")) if uses else None
+served = [m for m in mcplog if m.get("method") == "tools/call" and m.get("name") == "cortex_probe"]
+token = any(m.get("tokenForwarded") for m in mcplog)
+answer = (r1 or {}).get("result")
+servers = (i1 or {}).get("mcp_servers")
+if uses and res and not res.get("is_error") and served and token:
+    cap("mcpPerTurn", "yes", f"tool_use {uses[0].get('name')} → mcp__cortex__cortex_probe, its tool_result not an error ({str(res.get('content'))[:60]!r}); the server saw tools/call; the token arrived through the file's env; init mcp_servers {servers}; answer {answer!r}")
+elif uses and res and res.get("is_error"):
+    cap("mcpPerTurn", "no", f"tool_result is_error: {str(res.get('content'))[:300]}")
+else:
+    cap("mcpPerTurn", "unknown", f"no completed cortex_probe call (server log {mcplog[:4]}, init mcp_servers {servers}, tools {[b.get('name') for b in blocks(e1, 'assistant', 'tool_use')]}, answer {answer!r})")
+tools = (i1 or {}).get("tools") or []
+offered = [t for t in tools if t in excluded]
+written = os.listdir(os.path.join(w, "work"))
+area = sorted(os.listdir(os.path.join(w, "area")))
+mode = (i1 or {}).get("permission_mode")
+if ok1 and i1 and not offered and mode == "default" and not written and area == ["README.md"]:
+    cap("readOnlyTurn", "yes", f"init permission_mode {mode!r}; none of {excluded} among the init tools ({len(tools)} tools: {tools}); working folder after the turn {written}; area folder {area}")
+elif offered:
+    cap("readOnlyTurn", "no", f"excluded tools still offered: {offered}")
+else:
+    cap("readOnlyTurn", "unknown", f"turn ok={ok1}, init={i1 is not None}, permission_mode {mode!r}, working folder {written}, area {area}")
+i2, r2 = init_of(e2), result_of(e2)
+types2 = [e["type"] for e in e2]
+files = sorted(os.path.relpath(os.path.join(d, f), os.path.join(w, "qwen-home")) for d, _, fs in os.walk(os.path.join(w, "qwen-home")) for f in fs if sid in f.lower())
+same = (r2 or {}).get("session_id") == sid and (i2 or {}).get("session_id") == sid
+ok2 = code2 == "0" and r2 is not None and not r2.get("is_error")
+lost = "No saved session" in " ".join(tail("turn2.jsonl.stderr"))
+cap("resume", "yes" if (ok2 and same) else ("no" if (e2 or lost) else "unknown"),
+    f"`--resume <id>`: exit {code2}, same session id={same}, event types {types2[:8]}, answer {(r2 or {}).get('result')!r}; the session's files in QWEN_HOME {files}" + ("" if e2 else f"; stderr {tail('turn2.jsonl.stderr')}"))
+cap("structuredDenials", "unknown", "not exercised: the probe's turn is read-only and asks for no refused action")
+now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+datef = os.path.join(w, "date")
+if not os.path.exists(datef): open(datef, "w").write(now)
+run_date = open(datef).read().strip()
+data = json.load(open(out)) if os.path.exists(out) else {}
+data["qwen"] = {
+    "status": "probed",
+    "cliVersion": version,
+    "date": run_date,
+    "model": model,
+    "sessionFiles": files,
+    "capabilities": caps,
+}
+if run_date != now: data["qwen"]["evaluated"] = now
+json.dump(data, open(out, "w"), indent=2, sort_keys=True, ensure_ascii=False); open(out, "a").write("\n")
+for k, v in caps.items(): print(f"  {k}: {v['value']} — {v['evidence'][:160]}")
+PY
+  echo "qwen probe: report in $OUT (raw output in $W)"
+}
+
+[[ $engine == qwen ]] && { probe_qwen "${@:2}"; exit $? }
 
 VERSION=$(cd $W/work && env -i HOME=$W/home CODEX_HOME=$W/codex-home PATH=/usr/bin:/bin:/usr/local/bin $BIN --version 2>&1)
 mcp=(-c "mcp_servers.cortex.command=\"/usr/bin/python3\""

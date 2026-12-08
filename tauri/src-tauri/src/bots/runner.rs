@@ -848,6 +848,7 @@ impl BotRunner {
             session,
             mcp_config,
             extra,
+            cwd: dir,
         })
     }
 
@@ -937,7 +938,7 @@ impl BotRunner {
         let system = self.full_system_prompt(bot, dir, extra, eng.grants());
         let state = self.state_summary(bot);
         let add_dirs = self.add_dirs(bot);
-        eng.prepare(
+        let mut prepared = eng.prepare(
             &TurnInput {
                 bot_id: &bot.id,
                 prompt,
@@ -948,9 +949,15 @@ impl BotRunner {
                 session,
                 mcp_config,
                 extra,
+                cwd: dir,
             },
             &self.data_dir,
-        )
+        )?;
+        // T22b: what depends on the executable found (a missing one fails later, with its message).
+        if let Ok(bin) = eng.resolve_bin(&self.cfg.env) {
+            prepared.env.extend(eng.launch_env(&bin));
+        }
+        Ok(prepared)
     }
 
     fn bin(&self, eng: &dyn Engine) -> CortexResult<PathBuf> {

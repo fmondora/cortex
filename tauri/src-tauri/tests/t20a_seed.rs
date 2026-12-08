@@ -246,7 +246,7 @@ fn a_manifest_with_an_error_writes_nothing() {
             "bots":[{"name":"B","platform":"gpt","mode":"ask","enabledAreas":["A"]}]}),
         // A mode the platform does not support yet (store validation).
         serde_json::json!({"areas":[{"name":"A","folder":"repo"}],
-            "bots":[{"name":"B","platform":"qwen","mode":"fullAccess","enabledAreas":["A"]}]}),
+            "bots":[{"name":"B","platform":"grok","mode":"fullAccess","enabledAreas":["A"]}]}),
         // A bad cron.
         serde_json::json!({"areas":[{"name":"A","folder":"repo"}],
             "bots":[{"name":"B","platform":"claude","mode":"ask","enabledAreas":["A"],

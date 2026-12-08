@@ -8,7 +8,26 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T22a**: **Codex runs bot turns** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §1,
+**Status: round T22b**: **Qwen Code runs bot turns** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §2,
+improvement I19; T16b is on hold), on the T22a engine trait: `QwenEngine` next to `ClaudeEngine` and
+`CodexEngine` in `src-tauri/src/bots/engine.rs`, no Codex code copied (the session-file walk and the engine home
+are now shared helpers). **No flag assumed**: version (`0.29.0`), every flag, environment variable and excluded
+tool, and where each was read, are in «Engines» → «Qwen Code». **A Qwen turn**: `qwen -p <prompt>
+--output-format stream-json --auth-type openai -m <model> --approval-mode default --mcp-config <turn file>
+--allowed-mcp-server-names cortex --allowed-tools mcp__cortex --exclude-tools … --append-system-prompt <system>
+--include-directories <area>…` in `bots/<slug>/`, with `QWEN_HOME=<data>/engines/qwen/<bot UUID>/` and `HOME` =
+that folder (so neither the user's `~/.qwen` nor any `.env` of theirs is read), `OPENAI_BASE_URL` = the local Ollama, `OPENAI_API_KEY=local`, usage statistics off; the
+MCP token stays in the turn's file, as for Claude; chat turns name their session (`--session-id`) and resume it
+(`--resume`). Its stream-json is Claude-shaped, so `QwenLines` reuses Claude's reader (plus: `tool_call` shown as
+the tool it runs, in denials too, Qwen's tool names as Claude's, its two refusal texts, `error.message`). **The probe**
+(`scripts/probe-engines.sh qwen`, run once by hand; fake `HOME`/`QWEN_HOME` in `/tmp`, the local model, no key)
+confirmed headless, stream-json, model, per-turn MCP, **read-only turn** and resume; structured denials were not
+exercised (`engines-probe.json`, Codex entry kept). So `capability(Qwen)` is all `yes` but `structuredDenials`,
+**`runs = true`**, «Approve for me» stays off; «+ New bot» and the bot's Settings let you pick Qwen Code, the model
+prefilled with the local one. Chats stay Claude-only (§0 item 1). Try it in «Try T22b by hand»; deviations in
+«Deviations from the T22b spec».
+
+Round T22a: **Codex runs bot turns** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §1,
 improvement I16; T16b is on hold; T23a/T23b came before it in time). **An engine adapter per platform**
 (`src-tauri/src/bots/engine.rs`, trait `Engine`): argv, environment and a line parser into the same turn events
 the Claude path emits; Claude Code is the first implementation with **byte-identical argv**, Codex the second.
@@ -1237,11 +1256,11 @@ the chat itself or its copy with the summary, depending on step zero), plus
   the project's chat defaults have Bash on. A proposal is an Attention (Approve/Reject/Open): Approve
   runs the action with the proposal's data, only if the project is still enabled, and only once (the
   state is marked before running).
-- **Platforms.** Capability table (`bot_capabilities`): Claude Code and, since T22a, **Codex** run (Codex
-  on the local Ollama model, see «Engines (T22a)» below); Qwen and Grok are «to be verified» (not
-  selectable, and a `bot.json` written by hand with them does not start: `botFailed` Attention). Modes
-  the platform does not support are disabled (Codex: «Approve for me», until structured denials are
-  verified).
+- **Platforms.** Capability table (`bot_capabilities`): Claude Code and, since T22a, **Codex** and, since
+  T22b, **Qwen Code** run (both on the local Ollama model, see «Engines (T22a)» below); Grok is «to be
+  verified» (not selectable, and a `bot.json` written by hand with it does not start: `botFailed`
+  Attention). Modes the platform does not support are disabled (Codex and Qwen Code: «Approve for me»,
+  until structured denials are verified).
 - **Schedules.** 5-field cron (lists, ranges, steps; no names; day of the month *or* of the week as
   in cron), local time. A single timer for every bot: it sleeps until the next deadline, at most 15
   minutes, and wakes up when the window comes back to the foreground; a missed schedule (app closed,
@@ -1288,7 +1307,9 @@ planner hands the chat store its parser in `TurnPlan.parser`, and the executable
 
 - **Claude Code**: the first implementation; its argv is byte-identical to the one before T22a
   (`engine::claude_arguments`, the code moved as it was; every existing bot test and smoke unchanged).
-- **Codex**: below. **Qwen Code**: T22b.
+- **Codex**: below. **Qwen Code** (T22b): after Codex.
+- `Engine::launch_env` (T22b, default empty): environment that depends on the executable found, added by the
+  runner after `prepare` (Qwen Code is a Node script, see below).
 
 #### Codex: version, flags and config keys (no flag assumed)
 
@@ -1393,6 +1414,141 @@ working folder empty after), resume **yes** (same thread id, exit 0), structured
 exercised). So `capability(Codex)`: every field `yes` except `structuredDenials` (`toVerify`), `runs = true`
 (headless + parsed output + MCP per turn confirmed); `Capability::supports`/`clamp` unchanged, so Ask, Accept
 edits and Full access are choosable, Approve for me is not.
+
+#### Qwen Code: version, flags and environment (no flag assumed)
+
+**CLI read**: Qwen Code **0.29.0** (`qwen --version` under the probe's fake `HOME`/`QWEN_HOME`; the package's
+`package.json` says the same; in my own shell `qwen --version` printed `0.29.1`, likely a copy the CLI keeps
+under the user's `~/.qwen`, which neither the probe nor a bot turn reads), installed with npm under nvm
+(`~/.nvm/versions/node/v20.20.0/bin/qwen` → `@qwen-code/qwen-code/cli-entry.js`, `#!/usr/bin/env node`), 8 Dec 2026.
+Read: `qwen --help` (every flag below is in it). The package ships **no user docs** besides its `README.md`
+(pointers to the website only), so what the help does not say was read in the CLI's own shipped JavaScript
+(`chunks/*.js`), never assumed: the `QWEN_HOME` variable and the session layout (its `Storage`, and the settings
+schema text «Config files remain at ~/.qwen (or QWEN_HOME if set)»), the stream-json writer (the same
+`system`/`assistant`/`user`/`result` lines as Claude's, `permission_denials` included), the tool names
+(`ToolNames`), the `mcp__<server>` rule form of `--allowed-tools`, the headless default mode (it adds shell,
+edit and write to the deny list unless allowed), the scheduler's refusal text, the default MCP tool timeout
+(10 min), `QWEN_USAGE_STATISTICS_ENABLED` and folder trust being off by default. The flags
+`AgentProvider::defaults(Qwen)` already had (agents, not bots: `--approval-mode auto-edit --output-format text`)
+were not trusted; those below are in this list because they were read in `qwen --help`.
+
+The adapter uses exactly these (Rust: `QWEN_FLAGS`, `QWEN_ENV`, `QWEN_EXCLUDED_TOOLS`; the fake Qwen has the same
+flag list and refuses anything else; `t22b_qwen.rs` fails if the README, the constants, the fake or the argv
+differ):
+
+<!-- qwen-flags:begin -->
+| Flag | What for | Read in |
+|---|---|---|
+| `-p` | the prompt, non-interactive (marked deprecated in favour of the positional prompt, which the adapter avoids: a message such as «update» would run that subcommand) | `qwen --help` |
+| `--output-format` | `stream-json` | `qwen --help` (text, json, stream-json) |
+| `--auth-type` | `openai`: an OpenAI-compatible endpoint (Ollama), with `OPENAI_BASE_URL` / `OPENAI_API_KEY` | `qwen --help` |
+| `-m` | the model (empty in `bot.json` = `DEFAULT_LOCAL_MODEL`) | `qwen --help` |
+| `--approval-mode` | `default`: in a headless run every tool that asks for a confirmation is refused | `qwen --help` |
+| `--mcp-config` | the turn's MCP file (`{"mcpServers":{"cortex":…}}`, the same file Claude gets; the token is in its `env`, never in argv) | `qwen --help` («JSON string or file path») |
+| `--allowed-mcp-server-names` | `cortex` only (like Claude's `--strict-mcp-config`) | `qwen --help` |
+| `--allowed-tools` | `mcp__cortex`: the `cortex_*` tools without a confirmation | `qwen --help`; the rule form in the CLI's permission matcher |
+| `--exclude-tools` | the tools below | `qwen --help` |
+| `--append-system-prompt` | the bot's system prompt (the same Claude gets) plus a short Qwen note: the turn is read-only, its file tools are `read_file`, `glob`, `grep_search` (found with `tool_search`, run with `tool_call`), and the areas it could not be given | `qwen --help` |
+| `--include-directories` | each enabled area's folder (read; writes are excluded), one flag per folder; a folder whose path has a comma or edge spaces is left out (Qwen splits each value on commas and trims it, so it would become other folders) and named in the system prompt instead | `qwen --help` (alias `--add-dir`); the split in the CLI's config loader |
+| `--session-id` | a chat's first turn: its session id (lowercase) | `qwen --help` |
+| `--resume` | a chat's later turns: that session | `qwen --help` |
+| `--version` | the probe's version line (never in a bot turn) | `qwen --help` |
+<!-- qwen-flags:end -->
+
+<!-- qwen-env:begin -->
+| Variable | Value | Read in |
+|---|---|---|
+| `QWEN_HOME` | `<data>/engines/qwen/<bot UUID>/` (`0700`, Tauri-only): settings, `.env`, sessions and Qwen's memories stay there, never in `~/.qwen` | the CLI's `Storage.getGlobalQwenDir` and settings schema |
+| `HOME` | the working folder `bots/<slug>/` (its real path): even with `QWEN_HOME` set, Qwen looks for `.env` files from its working folder up to `HOME` and then in `~/.qwen/` and `~/`; with the two the same folder it reads only that folder's and `QWEN_HOME`'s, so the user's `.env` files (keys, endpoints) never reach a bot turn. Nothing else of Qwen's goes there (the probe's fake `HOME` stayed empty) | the CLI's `findEnvFiles` |
+| `OPENAI_BASE_URL` | `OLLAMA_BASE_URL` (`agents/provider.rs`), as the agent default | the agent default (`AgentProvider::defaults(Qwen)`), the probe |
+| `OPENAI_API_KEY` | `local` (no key, §0 item 2) | the agent default, the probe |
+| `QWEN_USAGE_STATISTICS_ENABLED` | `false`: no usage statistics sent, no model catalogue refresh (both on by default) | the CLI's settings schema («Enable collection of usage statistics. Disabling this also stops the models.dev catalog refresh») |
+| `PATH` | `qwen` is a Node script and an app opened from the Finder has no `node` in its PATH: the folder of the `node` next to the `qwen` found goes first (`launch_env`), or, when there is none there (a custom npm prefix) and `qwen` starts with `#!/usr/bin/env node`, the folder of the login shell's `node` | the CLI's `#!/usr/bin/env node` |
+<!-- qwen-env:end -->
+
+<!-- qwen-excluded:begin -->
+| Excluded tool | Why |
+|---|---|
+| `run_shell_command` | shell (Claude: `Bash`) |
+| `exec` | shell |
+| `edit` | writes (Claude: `Edit`) |
+| `write_file` | writes (Claude: `Write`) |
+| `web_fetch` | network |
+| `web_search` | network |
+| `save_memory` | Qwen's own memory (a bot remembers through `cortex_remember`) |
+| `agent` | sub-agents |
+| `manage_memory` | Qwen's own memory |
+| `enter_worktree` | git worktrees |
+| `exit_worktree` | git worktrees |
+| `autofix_pr` | PR fixing |
+| `cron_create` | scheduled prompts |
+| `cron_delete` | scheduled prompts |
+| `loop_wakeup` | scheduled prompts |
+| `send_message` | messages to other agents |
+| `record_artifact` | writes an artifact |
+<!-- qwen-excluded:end -->
+
+The first eight are those the probe ran with; the other nine were listed by the probe's init line (`tools`) and
+are excluded too, which only takes more away (a re-run of the probe, PM step §7.3, covers them).
+
+**The turn**: working folder `bots/<slug>/`, as Claude: `qwen -p <prompt> --output-format stream-json --auth-type
+openai -m <model> --approval-mode default --mcp-config <.run/…json> --allowed-mcp-server-names cortex
+--allowed-tools mcp__cortex --exclude-tools <the 17 above> --append-system-prompt <system> [--include-directories
+<area>]… [--session-id <id> | --resume <id>]`. The prompt goes with `-p` (a leading `-` gets a space, as for
+Claude). Only a session Qwen keeps in the bot's own home under this working folder's key
+(`projects/<folder key>/chats/<id>.jsonl`, the key being Qwen's `sanitizeCwd` of the folder's real path: every
+UTF-16 unit that is not an ASCII letter or digit becomes `-`; the layout the probe saw) is resumed, since Qwen
+looks for it only there: a chat whose session id is not one (the bot was on Claude or Codex before, or the folder
+went) starts a session named with that id instead of failing; the chat stores Qwen's session id where Claude's goes
+(`claudeSessionID`, no new key). Only `cortex` is attached: granted MCP servers (T18b) are left out for Qwen bots,
+the run log names them, as for Codex.
+
+**Output → events** (`QwenLines`): Qwen's stream-json is Claude's (the `system` init line with `session_id`,
+`model`, `tools`, `mcp_servers`; `assistant` lines with `text` / `tool_use` blocks; `user` lines with
+`tool_result`; a final `result` with `session_id`, `result` and `permission_denials`), so Claude's
+`stream::classify` reads it; `QwenLines` only rewrites what differs before it: Qwen 0.29 **defers tools** (the
+model finds one with `tool_search` and runs it through the `tool_call` meta-tool, `{"name":
+"mcp__cortex__cortex_probe","arguments":{}}`, seen in the probe), so a `tool_call` shows as the tool it runs (its
+`arguments` also when a local model sends them as a JSON string), and a refused one's `permission_denials` entry
+(Qwen records the `tool_call` request itself) names that tool too; its
+built-in tools get Claude's names (`run_shell_command` → `Bash`, `read_file` → `Read`, `write_file` → `Write`,
+`edit` → `Edit`, `glob` → `Glob`, `grep_search` → `Grep`, `web_fetch`, `web_search`, `agent`), so summaries and
+denials read the same; a failed `result` carries `error.message` (→ the turn's error line); a tool result with the
+scheduler's refusals («Qwen Code requires permission to use "…", but that permission was declined.», «Qwen Code
+could not ask the user to confirm "…" in non-interactive mode…») becomes a tool denial; the result's `permission_denials` become structured denials exactly as Claude's. `thinking` blocks and
+`stream_event` lines such as `goal_state` are ignored, a cut line is malformed, non-JSON is plain. Tested on
+fixtures only for denials: `structuredDenials` stays «to verify», «Approve for me» stays off for Qwen Code.
+
+**Limits to know** (Qwen bots): the read-only turn rests on Qwen's own permission system (headless default mode,
+the excluded tools, `cortex` the only pre-approved server), not on an OS sandbox as Codex's; `read_file`, `glob`
+and `grep_search` read inside the bot's folder and the included areas; Qwen's MCP calls time out after 10 minutes
+(its default; a longer `cortex_run_check` fails as a tool error); an area whose folder path has a comma or edge
+spaces cannot be read by a Qwen bot (the system prompt says so); a deleted bot's `engines/qwen/<UUID>/` stays.
+«Continue in terminal» does not open a bot chat, whatever the engine.
+
+#### The probe (`scripts/probe-engines.sh qwen`)
+
+Same rules as Codex's: by hand only; `/tmp` only (a fresh working folder, which is also `HOME` as in a bot turn, a
+`QWEN_HOME` and an area folder); the `cortex_probe` stdio server in an MCP file of the turn file's shape (`type`, `command`, `args`, `env`
+with the token); the local model, no key; two read-only turns with exactly the adapter's flags and environment: a
+new session (`--session-id`) asked to call `cortex_probe` and answer one word, then `--resume` of it asked for the
+same word. It keeps the exit codes, version, model, session id and excluded tools in its folder, so
+`probe-engines.sh qwen --reevaluate <that folder>` reads a run again without starting the CLI (even when it is no
+longer on PATH).
+
+**Result** (run once on 9 Dec 2026, Qwen Code 0.29.0, `gemma4:26b-a4b-it-q8_0` on Ollama, ~15 s per turn):
+headless **yes** (exit 0, a successful `result`), stream JSON **yes** (`system`/`init` and `result` parsed),
+model **yes**, MCP per turn **yes** (`tool_search`, then `tool_call` → `mcp__cortex__cortex_probe`, its result
+«pong», the server saw `tools/call`, the token arrived through the file's `env`, `mcp_servers` connected), read-only
+turn **yes** (`permission_mode` `default`, none of the excluded tools among the init's 25 tools, the working and
+area folders unchanged), resume **yes** (same session id, exit 0, answer «pong»; the session files under
+`projects/<folder key>/chats/`), structured denials **unknown** (not exercised). The first evaluation said
+`mcpPerTurn: unknown`: it looked only for a direct `mcp__cortex__cortex_probe` call, not for the `tool_call`
+meta-tool; the evaluator was fixed and the **same raw output** read again with `--reevaluate` (the CLI was not run
+a second time; `evaluated` in the report is the last such reading, which also put the init's full tool list in the
+read-only evidence). So `capability(Qwen)`: every field `yes` except
+`structuredDenials` (`toVerify`), `runs = true`; Ask, Accept edits and Full access are choosable, Approve for me is
+not.
 
 ## Agentic map (T6)
 
@@ -1732,6 +1888,35 @@ starts; in the fake's log `--resume <id>`). Fallbacks: with Cortex closed delete
 Files tab, the tree and the line «"note.md" is gone». Maximize (double click on the title bar), quit,
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
+
+### Try T22b by hand
+
+With the **fake** Qwen Code (nothing real runs; isolated data in `/tmp`):
+
+```sh
+cd tauri
+D=/tmp/cortex-try-t22b; H=/tmp/cortex-try-t22b-home; mkdir -p $D $H
+env HOME=$H CORTEX_DATA_DIR=$D \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  CORTEX_QWEN_BIN=$PWD/src-tauri/tests/fixtures/fake-qwen \
+  FAKE_QWEN_SCENARIO=cortex FAKE_QWEN_LOG=/tmp/cortex-try-t22b-qwen.jsonl \
+  src-tauri/target/debug/cortex-tauri
+```
+
+«+ New bot» → a template → Next: **Qwen Code** can be picked (Grok still «to be verified»), the model field fills
+with `gemma4:26b-a4b-it-q8_0`; Next: «Approve for me» is disabled. Create it, write in its chat: the answer
+«Talked to Cortex: 3 answers.» with a `mcp__cortex__cortex_list_projects` tool row (the fake calls it through
+`tool_call`, as the real CLI does); a second message resumes the same session (`resume` in
+`/tmp/cortex-try-t22b-qwen.jsonl`, one JSON line per run with argv, `QWEN_HOME`, the MCP server of the file). «Run
+now» writes a run log naming the `cortex_*` call. `[scenario:error]` shows a failed turn, `[scenario:denial]` a
+refused `Write`. The chat composer has no engine choice: chats stay Claude-only.
+
+With the **real** Qwen Code: leave `CORTEX_QWEN_BIN` out (the login shell's `qwen` is used), Ollama running with
+the model pulled. That starts a real agent on the local model, so only by hand; its files go to
+`$D/engines/qwen/<bot UUID>/`. The capability probe: `zsh scripts/probe-engines.sh qwen` (writes the `qwen` entry
+of `engines-probe.json`; raw output in the `/tmp/cortex-probe-qwen.*` folder it prints).
+
+The smoke: `zsh scripts/smoke-t22b.sh` (`CORTEX_SMOKE=bot-qwen`, ~2 s).
 
 ### Try T22a by hand
 
@@ -4112,6 +4297,46 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T22b spec
+
+- **Three existing tests changed**, because they used Qwen as the example of an unverified platform, which the
+  probe made false: `tests/bots.rs::unverified_platforms_do_not_run`, the «mode the platform does not support» case
+  of `tests/t20a_seed.rs` and the last line of `tests/t22a_codex.rs::codex_capability_follows_the_probe_report` now
+  use **Grok** (still unverified); same intent and assertions otherwise. No Claude- or Codex-path assertion changed.
+- **The probe ran once** (after the adapter, the fake and the unit tests, before the end-to-end tests and the smoke:
+  the capability table depends on it). Its evaluator first missed the `tool_call` meta-tool and reported
+  `mcpPerTurn: unknown` although the raw output shows the call, its «pong» and the server's `tools/call`; the
+  evaluator was fixed and the same output read again (`--reevaluate`), without a second real run. The run's exit
+  codes, version and session id were written into its `/tmp` folder by hand from its own output, for that.
+- **The excluded tools grew after the probe** (8 → 17, see «Qwen Code»): the probe's init line listed tools that
+  can write (worktrees, PR fixing, memory, scheduled prompts); excluding them only takes more away, with the same
+  flags. A probe re-run (PM, §7.3) checks them.
+- **Read in the shipped JavaScript, not in docs**: the CLI ships no user docs, so what `qwen --help` does not say
+  (`QWEN_HOME`, the session layout, the stream-json shape, the `mcp__cortex` rule, usage statistics) was read in its
+  bundled code, read-only.
+- **`launch_env`, a new default method of the `Engine` trait** (empty for Claude and Codex): `qwen` is a Node
+  script, so the folder of its `node` goes first in `PATH` (next to it, or the login shell's for a Node script).
+- **Changed after the probe run, from the adversarial review** (the run's evidence still holds; the PM re-run, §7.3,
+  covers them): `HOME` = the working folder (the run had a separate fake `HOME`, which Qwen left empty; without it
+  Qwen would read the user's `~/.qwen/.env` and `~/.env`); a short Qwen note appended to the system prompt (its tool
+  names); an area folder with a comma or edge spaces left out of `--include-directories`; resume looks for the
+  session only under the working folder's key; `tool_call` unwrapped in `permission_denials` too, string
+  `arguments` read, and the «could not ask the user to confirm» refusal mapped. The probe script now sets `HOME` as
+  the adapter does and keeps the model for `--reevaluate`.
+- **`TurnInput` has a new `cwd` field** (the turn's working folder), which Qwen needs for `HOME` and its session key;
+  Claude's and Codex's argv do not use it.
+- **No `--include-partial-messages`**: Qwen's answer arrives as whole `assistant` lines, not streamed token by
+  token (one flag fewer to trust; the transcript shows the text when each message ends).
+- **Granted MCP servers (T18b) are not attached to Qwen bots**, as for Codex: only `cortex`; the run log names those
+  left out.
+- **`structuredDenials` stays «to verify»**: denial mapping is tested on fixtures, so «Approve for me» is off.
+- **New on disk (additive only)**: `<data>/engines/qwen/<bot UUID>/` (Qwen's own home, `0700`); it stays when the
+  bot is deleted. The IPC sample `bot-capabilities.json` is unchanged (a shape sample: `ipc_samples.rs` expects only
+  Claude to run in it).
+- **The smoke driver is shared**: `codex_smoke.rs` became `engine_smoke.rs` (Codex and Qwen, one driver), and
+  `smoke::codex_fake_clock_from_env` became `engine_fake_clock_from_env` (honored only in `bot-codex` and
+  `bot-qwen`); `smoke-t22a.sh` is unchanged and green.
 
 ## Deviations from the T22a spec
 

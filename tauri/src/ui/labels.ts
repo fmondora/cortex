@@ -147,6 +147,12 @@ export const L = {
   closeTab: 'Close tab',
   pin: 'Pin',
   unpin: 'Unpin',
+  // T23a: pinned notes in Knowledge (not pinned tabs)
+  pinned: 'Pinned',
+  pinToKnowledge: 'Pin to knowledge',
+  unpinFromKnowledge: 'Unpin from knowledge',
+  noteActions: 'Note actions',
+  dismiss: 'Dismiss',
   discard: 'Discard',
   unsavedChanges: 'Unsaved changes',
 
@@ -252,6 +258,9 @@ export const P = {
   botFolder: 'bot folder',
   missingFolder: 'missing folder',
   sessionsWaitForApproval: 'Sessions this bot starts always wait for your approval, except in “Full access”.',
+  // T23a
+  pinsReadOnly: 'Read-only: pinned notes cannot be changed',
+  pinnedReorderHint: 'Drag to reorder, or ⌥↑ ⌥↓',
   // T16a
   pinnedTabHint: 'Pinned tab: unpin it to close it',
   tooManyTabs: 'Too many tabs with unsaved changes or pins: close one first',
@@ -360,6 +369,8 @@ export const T = {
   folderTitle: (name: string) => `What is in the ${name} folder`,
   readWithAITitle: (name: string) => `${L.readWithAI} · ${name}`,
   filesOf: (name: string) => `Notes and files of ${name}`,
+  // T23a
+  unpinnedDeleted: (name: string) => `${name} was deleted and unpinned`,
   // T18a
   moreItems: (n: number) => `${n} more: use ⌘P to find them`,
   memoriesOf: (bot: string) => `Memories of ${bot}`,

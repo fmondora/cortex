@@ -90,6 +90,9 @@ pub type ChangedSink = Arc<dyn Fn(FilesChanged) + Send + Sync>;
 pub type AgenticSink = Arc<dyn Fn(String) + Send + Sync>;
 /// T18c: Cortex wrote these relative paths of a place (saved, created, renamed: old and new path).
 pub type WrittenSink = Arc<dyn Fn(&str, &[String]) + Send + Sync>;
+/// T23a: every group of watcher changes of an area (after our own saves' echo is dropped), for the
+/// pinned notes, which follow a move even when the note is not open.
+pub type WatchSink = Arc<dyn Fn(&ProjectRef, &watch::Changes) + Send + Sync>;
 
 /// T21b: an area's listed files (the scanner's rules), as the search index and triage read them.
 pub trait AreaFiles: Send + Sync {
@@ -227,6 +230,7 @@ pub struct FilesService {
     sink: Arc<Mutex<Option<ChangedSink>>>,
     agentic_sink: Arc<Mutex<Option<AgenticSink>>>,
     written_sink: Mutex<Option<WrittenSink>>,
+    watch_sink: Mutex<Option<WatchSink>>,
     options: ScanOptions,
     seq: std::sync::atomic::AtomicU64,
     /// In the tests the watcher can be turned off.
@@ -295,6 +299,7 @@ impl FilesService {
             sink,
             agentic_sink: Arc::new(Mutex::new(None)),
             written_sink: Mutex::new(None),
+            watch_sink: Mutex::new(None),
             options,
             seq: std::sync::atomic::AtomicU64::new(0),
             watch_enabled,
@@ -329,6 +334,12 @@ impl FilesService {
 
     pub fn set_on_written(&self, sink: WrittenSink) {
         if let Ok(mut g) = self.written_sink.lock() {
+            *g = Some(sink);
+        }
+    }
+
+    pub fn set_on_watch(&self, sink: WatchSink) {
+        if let Ok(mut g) = self.watch_sink.lock() {
             *g = Some(sink);
         }
     }
@@ -722,6 +733,10 @@ impl FilesService {
             Path::new(&project.root_path),
             &changes,
         );
+        let watched = self.watch_sink.lock().ok().and_then(|g| g.clone());
+        if let Some(w) = watched {
+            w(project, &changes);
+        }
         self.events.push(FilesChanged {
             project_id: project.id.clone(),
             paths: changes.paths.into_iter().collect(),

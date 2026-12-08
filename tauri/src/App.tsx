@@ -44,6 +44,8 @@ import { runMcpSmoke } from './mcp/smokeMcp'
 import { runReviewSmoke } from './shell/smokeReview'
 import { runShellSmoke } from './shell/smokeShell'
 import { runUsabilitySmoke } from './mcp/smokeUsability'
+import { usePins } from './state/pins'
+import { runPinsSmoke } from './files/smokePins'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
 
@@ -118,6 +120,7 @@ function useAppEvents() {
     useKnowledge.getState().setApi(api)
     useSearch.getState().setApi(api)
     usePipelines.getState().setApi(api)
+    usePins.getState().setApi(api)
     let off: (() => void) | null = null
     let alive = true
     api
@@ -166,6 +169,7 @@ function useAppEvents() {
         // T18c: the search index's progress.
         knowledgeIndexChanged: (s) => useSearch.getState().setStatus(s),
         triageChanged: () => void useAttention.getState().loadTriage(),
+        pinsChanged: (projectId) => usePins.getState().onChanged(projectId),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -723,6 +727,18 @@ function useShellSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=pinned-notes (T23a, debug only): pins from the menus, reorder, a rename and a delete on disk, a relaunch (see `files/smokePins.ts`). */
+function usePinsSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'pinned-notes' || !api || started.current) return
+    started.current = true
+    void runPinsSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=mcp-ask-usability (T21d, debug only): Add MCP tested before saving, the note kept, Ask titles, plain search results (see `mcp/smokeUsability.ts`). */
 function useUsabilitySmoke() {
   const boot = useApp((s) => s.boot)
@@ -761,6 +777,7 @@ export function Shell() {
   useAskSmoke()
   useShellSmoke()
   useUsabilitySmoke()
+  usePinsSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

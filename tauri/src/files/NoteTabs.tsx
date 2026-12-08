@@ -15,6 +15,7 @@ import { docKey, useFiles } from '../state/files'
 import { useApp } from '../state/store'
 import { L, P, T } from '../ui/labels'
 import { dropZone, paneOf, type Edge } from './layout'
+import { pinnable, PinMenuItem } from './PinMenu'
 import { EMPTY_STRIP, isEmptyTab, paneShortcut, tabKind, tabLabel, tabShortcut, tabTitle, type NoteTab, type TabStrip } from './tabs'
 
 /* ---------- Who gets ⌘W (the app menu asks) ---------- */
@@ -182,7 +183,7 @@ function TabMenu({ projectId, paneId, tabId, x, y, onClose }: { projectId: strin
   const files = useFiles.getState()
   const item = 'flex w-full rounded-lg px-3 py-1.5 text-left text-[13px] hover:bg-hover disabled:opacity-40'
   return (
-    <div ref={ref} role="menu" aria-label={tabLabel(tab, L.newTab)} style={{ left: x, top: y }} className="palette-enter fixed z-40 w-44 rounded-xl border border-line bg-panel p-1 shadow-lg">
+    <div ref={ref} role="menu" aria-label={tabLabel(tab, L.newTab)} style={{ left: x, top: y }} className="palette-enter fixed z-40 w-52 rounded-xl border border-line bg-panel p-1 shadow-lg">
       <button
         type="button"
         role="menuitem"
@@ -195,6 +196,7 @@ function TabMenu({ projectId, paneId, tabId, x, y, onClose }: { projectId: strin
       >
         {tab.pinned ? L.unpin : L.pin}
       </button>
+      {pinnable(projectId, tab.path) && <PinMenuItem projectId={projectId} path={tab.path} onDone={onClose} className={`${item} items-center gap-2`} />}
       {(['row', 'column'] as const).map((dir) => (
         <button
           key={dir}

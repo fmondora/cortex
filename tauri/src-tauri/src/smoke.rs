@@ -57,8 +57,9 @@ pub fn resting() -> bool {
 /// `knowledge-writes` (T21b: an agent writing ten notes a second into an area open on Knowledge) and
 /// `shell-usability` (T21c: one switcher, the editor header in a 360 px pane, sidebar 2's width and
 /// texts, ⌘, for Settings) and `mcp-ask-usability` (T21d: Add MCP tested before saving with a
-/// secret, the note kept, an Ask chat titled from its question, plain search results, a missing area).
-pub const MODES: [&str; 30] = [
+/// secret, the note kept, an Ask chat titled from its question, plain search results, a missing area)
+/// and `pinned-notes` (T23a: pins from the menus, reorder, a rename and a delete on disk, a relaunch).
+pub const MODES: [&str; 31] = [
     "chat",
     "terminal",
     "session",
@@ -89,7 +90,11 @@ pub const MODES: [&str; 30] = [
     WRITES_MODE,
     SHELL_MODE,
     USABILITY_MODE,
+    PINS_MODE,
 ];
+
+/// T23a (I23): the pinned notes smoke (two launches).
+pub const PINS_MODE: &str = "pinned-notes";
 
 /// T21d (I15 B3–B6, B9): the MCP, Ask and search usability smoke; the search index starts at launch.
 pub const USABILITY_MODE: &str = "mcp-ask-usability";

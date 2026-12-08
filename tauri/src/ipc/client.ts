@@ -58,6 +58,8 @@ import {
   type KnowledgeSnapshot,
   type SnapshotInput,
   type KnowledgeSources,
+  type PinsView,
+  type PinsChanged,
   type IndexStatus,
   type SearchQuery,
   type SearchResults,
@@ -176,6 +178,8 @@ export type AppEvents = {
   knowledgeIndexChanged?(s: IndexStatus): void
   /** T20b: «To triage» items or their state changed. */
   triageChanged?(): void
+  /** T23a: an area's pinned notes changed. */
+  pinsChanged?(projectId: string): void
 }
 
 export type IpcClient = {
@@ -258,6 +262,14 @@ export type IpcClient = {
 
   /** T18a: the place's bot memories and its chat and Session history. */
   knowledgeSources(projectId: string): Promise<KnowledgeSources>
+  /** T23a: the area's pinned notes (Rust is their only writer; every change emits `pins-changed`). */
+  pinsGet(projectId: string): Promise<PinsView>
+  pinNote(projectId: string, path: string, index?: number | null): Promise<PinsView>
+  unpinNote(projectId: string, path: string): Promise<PinsView>
+  pinsReorder(projectId: string, paths: string[]): Promise<PinsView>
+  /** T23a smoke only (debug builds): a rename or delete on disk in the smoke's /tmp area, outside Cortex. */
+  smokePinsDisk(projectId: string, op: 'rename' | 'delete', path: string, to: string | null): Promise<void>
+  smokePinsReport(report: Record<string, unknown>): Promise<void>
   /** T18a: one read-only item (there is no write counterpart). */
   readKnowledge(projectId: string, itemRef: string): Promise<KnowledgeDoc>
   /** T19a: an MCP server's «Test connection» into a read-only snapshot (with `snapshotId`: Refresh). */
@@ -563,6 +575,12 @@ export const tauriClient: IpcClient = {
   smokeAttentionReport: (attentionId, terminalId, persistedOpen) => call<void>('smoke_attention_report', { attentionId, terminalId, persistedOpen }),
 
   knowledgeSources: (projectId) => call<KnowledgeSources>('knowledge_sources', { projectId }),
+  pinsGet: (projectId) => call<PinsView>('pins_get', { projectId }),
+  pinNote: (projectId, path, index) => call<PinsView>('pin_note', { projectId, path, index: index ?? null }),
+  unpinNote: (projectId, path) => call<PinsView>('unpin_note', { projectId, path }),
+  pinsReorder: (projectId, paths) => call<PinsView>('pins_reorder', { projectId, paths }),
+  smokePinsDisk: (projectId, op, path, to) => call<void>('smoke_pins_disk', { projectId, op, path, to }),
+  smokePinsReport: (report) => call<void>('smoke_pins_report', { report }),
   readKnowledge: (projectId, itemRef) => call<KnowledgeDoc>('read_knowledge', { projectId, itemRef }),
   knowledgeSnapshotMcp: (projectId, entryId, snapshotId) => call<KnowledgeSnapshot>('knowledge_snapshot_mcp', { projectId, entryId, snapshotId }),
   knowledgeSnapshotSave: (input) => call<KnowledgeSnapshot>('knowledge_snapshot_save', { input }),
@@ -727,6 +745,7 @@ export const tauriClient: IpcClient = {
       listen('open-settings', () => h.openSettings?.()),
       listen<IndexStatus>('knowledge-index-changed', (e) => h.knowledgeIndexChanged?.(e.payload)),
       listen('triage-changed', () => h.triageChanged?.()),
+      listen<PinsChanged>('pins-changed', (e) => h.pinsChanged?.(e.payload.projectId)),
     ])
     return () => offs.forEach((off) => off())
   },

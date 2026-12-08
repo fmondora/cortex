@@ -8,7 +8,26 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T21d**: **MCP, Ask and search usability** (`../docs/impl/T21-fast-and-usable-knowledge.md`
+**Status: round T23a**: **pinned notes in Knowledge** (`../docs/impl/T23-talk-to-cortex.md` §2, improvement
+I23, first half; T23b «Talk to Cortex» comes next; T16b is on hold; the T22 rounds are specified but not in
+the code yet, so `tauri-areas.json` is created here with the rules of T22c, which only adds `icons`). **A
+«Pinned» group** sits at the top of an area's Knowledge column, above Notes & files: hidden when empty, the
+same group look (folds, count), in pin order (newest last); drag a row or press ⌥↑/⌥↓ on it to reorder; a
+click opens the note like a row of Notes & files. **Pin to knowledge / Unpin from knowledge** in three
+menus: the context menu of a note or file in the Knowledge column and in the tree (Folders), the editor
+header's «Note actions» (…) menu, and the tab menu (beside the tab's own Pin, which is T16a's pinned tab
+and unchanged). Only notes and files of an area, never a bot's folder, a memory, a chat or an MCP server.
+**Pins are app state**, never written into the note: `<data>/tauri-areas.json`, key `pinned`
+(`{ "<UUID>": ["rel/path.md", …] }`). **Rust is the only writer** (`pins_get`, `pin_note`, `unpin_note`,
+`pins_reorder`, event `pins-changed`), and T23b's Cortex tools will call the same `PinStore` functions.
+**Moves are followed in Rust** from the area watcher's rename pairs, by file identity, even when the note is
+not open (the areas with pins are watched from startup); a rename in Cortex moves the pin at once. **A pinned
+note deleted** disappears from the group with a quiet line «kpi-acqua was deleted and unpinned» (dismissable;
+no Attention, no dialog); one missing at startup is dropped the same way. **Read-only data folder**: the
+group shows, Pin/Unpin and reorder are disabled with the reason as tooltip. Try it in «Try T23a by hand»;
+details in «Pinned notes (T23a)»; deviations in «Deviations from the T23a spec».
+
+Round T21d: **MCP, Ask and search usability** (`../docs/impl/T21-fast-and-usable-knowledge.md`
 §4, improvement I15 B3–B6, B9; T16b is on hold). **Saving an MCP keeps what you are reading**: the saved
 entry opens in a new tab next to the note (an empty «New tab» is reused; pinned or unsaved tabs are never
 replaced). **«Test connection» is in the Add/Edit MCP sheet**: the same probe as the saved entry's button,
@@ -922,6 +941,9 @@ banner.
 - `hooks/` (T10a): `cortex-hook` (0755) and a `<TERMINALID>.json` (`--settings`) per live Claude
   terminal; `terminal-turns/<TERMINALID>.jsonl`: the hooks' lines. The terminal's two files are removed
   when the span closes.
+- `tauri-areas.json` (T23a, Tauri only): per-area app state, `{ "pinned": { "<UUID>": ["rel/path.md", …] },
+  "version": 1 }`; T22c will add `icons` beside it. Created only by a change (pinning a note), unknown keys
+  kept, unreadable → `tauri-areas.corrupt-<unix>.json` and defaults. See «Pinned notes (T23a)».
 
 ## IPC
 
@@ -932,6 +954,11 @@ T0: `boot_info`, `list_projects`, `set_settings`, `smoke_report`. T1: the spec's
 `lock_status`) plus the ones listed in the deviations. Events: `projects-changed`,
 `chats-changed { projectId }`, `lock-changed { path, owner }`, `readonly-changed` (DataDirInfo).
 The events of a turn travel on a `Channel<ChatEvent>` per turn, in order.
+
+T23a: `pins_get(projectId)`, `pin_note(projectId, path, index?)`, `unpin_note(projectId, path)`,
+`pins_reorder(projectId, paths)`, all answering `PinsView { projectId, paths, dropped }`
+(`ipc-samples/pins-view.json`), and the event `pins-changed { projectId }` (a rare change). Debug only:
+`smoke_pins_disk`, `smoke_pins_report`.
 
 Rust types with `serde(rename_all = "camelCase")`, a TS mirror in `src/ipc/types.ts` with validators;
 the examples in `ipc-samples/` (T1: `chat-events.json`, `chat-index.json`, `conversation.json`,
@@ -1531,6 +1558,32 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T23a by hand
+
+Isolated data and a fake HOME, an area folder in `/tmp` (never a real notes folder):
+
+```sh
+P=/tmp/cortex-tauri-t23a-try; rm -rf $P; mkdir -p $P/home $P/data $P/area/notes
+printf '# KPI acqua\n\nWater.\n' > $P/area/kpi-acqua.md
+printf '# Report\n' > $P/area/report.md; printf '# Beta\n' > $P/area/notes/b.md
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory \
+  CORTEX_CLAUDE_BIN=/nonexistent/claude src-tauri/target/debug/cortex-tauri
+```
+
+1. Add the area `$P/area`, open Knowledge. No «Pinned» group yet.
+2. Right-click `KPI acqua` in Notes & files › «Pin to knowledge»: «Pinned · 1» appears on top. Open
+   `report.md`, «Note actions» (…) in the editor header › «Pin to knowledge»; open `notes/b.md`, right-click
+   its tab › «Pin to knowledge» (the tab itself is not pinned). Switch to Folders and right-click a file: the
+   same item. `cat $P/data/tauri-areas.json` shows `pinned` in that order; the notes are unchanged.
+3. Drag `Beta` above `KPI acqua`, or focus a pinned row and press ⌥↑/⌥↓; click a row to open it.
+4. In a terminal: `mv $P/area/kpi-acqua.md $P/area/kpi-water.md`: the pinned row follows (even if the note
+   is not open). `rm $P/area/report.md`: after a moment the row goes and «report was deleted and
+   unpinned» shows (× to dismiss).
+5. Quit, `rm $P/area/notes/b.md`, relaunch: the group has `kpi-water.md` and the line «b was deleted and
+   unpinned». With a second instance on the same data (read-only) the menus are greyed out with the reason.
+
+At the end `rm -rf $P`.
+
 ### Try T21d by hand
 
 Isolated data, a fake HOME, the fake Claude, the test secret store (never the Keychain); the smoke's area
@@ -2094,6 +2147,41 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Pinned notes (T23a)
+
+- **Storage**: `<data>/tauri-areas.json` (Tauri only, `src-tauri/src/areas_file.rs`), `{ "pinned": { "<UUID>":
+  ["rel/path.md", …] }, "version": 1 }`: area UUID uppercase, paths relative to the area root with `/`,
+  the array order is the display order. Same rules T22c will follow: atomic write, sorted keys (Swift style,
+  `/` as `\/`), unknown keys (`icons` of T22c, those of a newer build) kept on rewrite, an unreadable file moved to
+  `tauri-areas.corrupt-<unix>.json` (only if writable; left where it is when read-only) and the defaults
+  used. The file is created only by a change: Francesco's real data needs nothing on first start, and
+  `projects.json` is never touched. `pinned` is dropped when no area has pins (the file keeps `version` and
+  the other keys). Entries of an area no longer in `projects.json` go at the next write (not if
+  `projects.json` is unreadable). Wrong entries (a key that is not a UUID, a path outside the area, a
+  duplicate) are dropped one by one when read.
+- **One writer**: `pins::PinStore` (`src-tauri/src/pins.rs`): `pin(area, path, index?)`, `unpin`,
+  `reorder` (the same paths, else a conflict and nothing changes), `get`; each change emits
+  `pins-changed { projectId }`. The UI (`state/pins.ts`) never writes the file: it shows Rust's answer and
+  reloads on the event. A path must be a file of the area with its exact case; folders are refused.
+- **Moves**: `FilesService` hands every watcher group (after its own saves' echo is dropped) to
+  `PinStore::on_changes`. A touched pinned path that is gone is looked for among the group's move candidates
+  (`Changes::move_candidates`: arrived files and renamed folders) by inode; found → the pin moves (same
+  place in the list). Not found → it waits `DROP_GRACE` (1.5 s) for the other half of the rename in a later
+  group, then it is dropped and remembered for the line (`PinsView.dropped`, at most 5 per area, this launch
+  only). A file written again at the same path in that time stays pinned. Identities are read at pin time,
+  at startup, on every outside change of the path and on Cortex's own saves (a save replaces the inode), so a
+  note edited and then moved is still followed. A rename in Cortex (`rename_path`, a file or a folder)
+  moves the pins at once. At startup the areas with pins are checked (missing notes dropped with the line;
+  an area whose folder is missing keeps its pins) and watched, so a move is followed before the area is
+  ever opened.
+- **UI**: «Pinned» (`files/KnowledgeSources.tsx` `PinnedGroup`) above Notes & files in an area (not in a
+  bot's place); a row shows the note's title (or the file name), `aria-current` on the open note; ↑↓ Home
+  End move the focus, ⌥↑/⌥↓ the row (the focus stays on it), pointer drag reorders (the order shows at once,
+  Rust's answer settles it). The menus share `files/PinMenu.tsx` (`PinMenuItem`, `NoteMenu`,
+  `NoteHeaderMenu`). Pinned *tabs* (T16a, `state/files.ts` `setPinned`) are unrelated and unchanged.
+- **Read-only**: the group, the order and the move following stay (in memory); Pin, Unpin and reorder are
+  refused in Rust (`readOnly`) and disabled in the UI with «Read-only: pinned notes cannot be changed».
 
 ## MCP, Ask and search usability (T21d)
 
@@ -3028,6 +3116,17 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=pinned-notes` (T23a, debug only; `scripts/smoke-t23a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t23a`,
+fake HOME, no agent, the memory secret backend, an area in `/tmp` with three notes (python3), two launches.
+The WebView (`src/files/smokePins.ts`): phase 1 pins `kpi-acqua.md` from its Knowledge row's context menu,
+`report.md` from the editor header menu and `c.md` from its tab menu, moves `report.md` up with ⌥↑ (Rust
+agrees), then asks Rust to rename `kpi-acqua.md` (never opened) and delete `report.md` on disk with plain
+`fs` calls (`smoke_pins_disk`, only in this mode and only under `/tmp`): the group follows the rename
+(`followMs`) and drops the deleted note with its line. Between the launches the script deletes `c.md`;
+phase 2 finds the group with `kpi-water.md` and the startup line for `c`. `smoke_pins_report` reads
+`tauri-areas.json` from disk each time. The script checks the notes' bytes (pins never touch a note),
+`projects.json` byte-identical, no new file in the area, no process left.
+
 `CORTEX_SMOKE=mcp-ask-usability` (T21d, debug only; `scripts/smoke-t21d.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t21d`,
 fake HOME, the fake Claude (scenario `ask`, picked by the question), the file secret backend in `/tmp`, an
 area generated with python3 (a note with frontmatter, `**`, a fence, links and a wikilink; a note to read)
@@ -3731,6 +3830,23 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T23a spec
+
+- **Labels in sentence case**: «Pin to knowledge» / «Unpin from knowledge» (the glossary test allows no
+  capital mid-label; «Search knowledge» does the same), so the tab menu tells them apart from the tab's «Pin».
+- **The editor header got a small «Note actions» (…) menu** for the item (it had no menu before). In a
+  narrow header (below 520 px) Rename moves into that menu, so the header keeps the same number of buttons
+  and the 360 px split pane of T21c still shows the whole file name (`smoke-t21c.sh` `namesWhole`).
+- **A deleted pin is dropped after 1.5 s**, not at the first event: FSEvents may report the two halves of a
+  rename in different groups, and dropping at once would lose a pin that only moved. A pinned note moved
+  while Cortex is closed cannot be followed (no identity on disk to match): it is dropped at startup with the
+  line, as a deleted one. Likewise when FSEvents loses events (a `rescan` group carries no rename pair): a
+  pinned note moved in that window is dropped, one still at its path stays.
+- **The line is not persisted**: «… was deleted and unpinned» lives for the launch (a drop at startup shows
+  in that launch); × hides it.
+- **Areas with pins are watched from startup** (one FSEvents stream each) so moves are followed before the
+  area is opened; an area without pins starts its watcher as before.
 
 ## Deviations from the T21d spec
 

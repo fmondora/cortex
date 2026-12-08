@@ -9,6 +9,7 @@ pub mod agentic_commands;
 pub mod agents;
 pub mod app_settings;
 pub mod app_state;
+pub mod areas_file;
 pub mod ask;
 pub mod attentions;
 pub mod bot_commands;
@@ -33,6 +34,7 @@ pub mod mcp_commands;
 pub mod mcp_registry;
 pub mod menu;
 pub mod passaggio;
+pub mod pins;
 pub mod pipeline;
 pub mod pipeline_commands;
 pub mod pipeline_host;
@@ -155,6 +157,8 @@ pub struct AppState {
     pub triage: Arc<triage::TriageService>,
     /// T21a: the launch work (index, triage) waits for the first screen.
     pub launch: Arc<launch::Launch>,
+    /// T23a: the pinned notes of the areas (`tauri-areas.json`), their only writer.
+    pub pins: Arc<pins::PinStore>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -1769,7 +1773,63 @@ async fn rename_path(
 ) -> CortexResult<String> {
     let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
-    blocking(move || svc.rename(&project, &path, &new_name)).await
+    let pins = Arc::clone(&state.pins);
+    blocking(move || {
+        let to = svc.rename(&project, &path, &new_name)?;
+        // T23a: a pinned note (or a folder holding some) renamed in Cortex: its pin follows at once.
+        if let Ok(from) = files::doc::clean_relative(&path) {
+            pins.renamed(&project.id, from, &to);
+        }
+        Ok(to)
+    })
+    .await
+}
+
+/* ---------- T23a: pinned notes ---------- */
+
+/// The area's pinned notes (and those found deleted during this launch).
+#[tauri::command]
+fn pins_get(project_id: String, state: State<'_, AppState>) -> pins::PinsView {
+    state.pins.get(&project_id)
+}
+
+/// Pins a note or file of an area (not a bot's folder), at `index` or last.
+#[tauri::command]
+async fn pin_note(
+    project_id: String,
+    path: String,
+    index: Option<usize>,
+    state: State<'_, AppState>,
+) -> CortexResult<pins::PinsView> {
+    let project = state.project(&project_id)?;
+    let store = Arc::clone(&state.pins);
+    blocking(move || {
+        let mut v = store.pin(&project, &path, index)?;
+        v.project_id = project_id;
+        Ok(v)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn unpin_note(
+    project_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> CortexResult<pins::PinsView> {
+    let store = Arc::clone(&state.pins);
+    blocking(move || store.unpin(&project_id, &path)).await
+}
+
+/// The new order of the area's pins (the same paths).
+#[tauri::command]
+async fn pins_reorder(
+    project_id: String,
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> CortexResult<pins::PinsView> {
+    let store = Arc::clone(&state.pins);
+    blocking(move || store.reorder(&project_id, &paths)).await
 }
 
 #[tauri::command]
@@ -2998,6 +3058,147 @@ fn smoke_usability_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T23a smoke (debug builds only) ---------- */
+
+/// T23a smoke (`CORTEX_SMOKE=pinned-notes`): a change on disk made «outside Cortex» (a plain rename or
+/// delete inside the smoke's area in /tmp, never through Cortex), so the watcher sees it as a user's.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_pins_disk(
+    project_id: String,
+    op: String,
+    path: String,
+    to: Option<String>,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some(smoke::PINS_MODE) {
+        return Err(CortexError::NotAvailable("only in the T23a smoke".into()));
+    }
+    let project = state.project(&project_id)?;
+    let root = std::path::Path::new(&project.root_path);
+    if !root.starts_with("/tmp") && !root.starts_with("/private/tmp") {
+        return Err(CortexError::NotAvailable(
+            "the smoke's area must be in /tmp".into(),
+        ));
+    }
+    let clean = |p: &str| {
+        areas_file::clean_pin_path(p)
+            .ok_or_else(|| CortexError::InvalidData("path outside the area".into()))
+    };
+    let from = root.join(clean(&path)?);
+    match (op.as_str(), to) {
+        ("rename", Some(t)) => std::fs::rename(&from, root.join(clean(&t)?)),
+        ("delete", None) => std::fs::remove_file(&from),
+        _ => return Err(CortexError::InvalidData("unknown smoke operation".into())),
+    }
+    .map_err(|e| CortexError::io("smoke disk change failed", &e))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_pins_disk() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T23a test exists only in debug builds".into(),
+    ))
+}
+
+/// T23a smoke report. Phase 1 (pinned through the UI's menus, reordered, a pinned note renamed and
+/// another deleted on disk): the UI saw it; here, from disk, `tauri-areas.json` holds the final list.
+/// Phase 2 (after a relaunch, one more pinned note deleted while Cortex was closed): the group came
+/// back, the missing note was dropped at startup with its line, and the file says so too.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_pins_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some(smoke::PINS_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    let flag = |k: &str| report.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let strs = |k: &str| -> Vec<String> {
+        report
+            .get(k)
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let phase = num("phase");
+    let error = report.get("error").cloned();
+    let pid = report
+        .get("projectId")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_uppercase();
+    let on_disk: Vec<String> = std::fs::read(areas_file::areas_path(&state.gate.path()))
+        .ok()
+        .and_then(|b| areas_file::parse(&b))
+        .and_then(|f| f.pinned.get(&pid).cloned())
+        .unwrap_or_default();
+    let shown = strs("shown");
+    let (ok, mut line) = if phase == 1 {
+        let want = ["kpi-water.md", "c.md"];
+        let ok = error.is_none()
+            && num("pinnedViaMenus") == 3
+            && flag("reordered")
+            && flag("followed")
+            && flag("droppedLine")
+            && shown == want
+            && on_disk == want;
+        (
+            ok,
+            format!(
+                r#"{{"smoke":"{}","phase":1,"pinnedViaMenus":{},"reordered":{},"followed":{},"followMs":{},"droppedLine":{},"shown":{},"onDisk":{}"#,
+                if ok { "ok" } else { "error" },
+                num("pinnedViaMenus"),
+                flag("reordered"),
+                flag("followed"),
+                report
+                    .get("followMs")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null),
+                flag("droppedLine"),
+                serde_json::json!(shown),
+                serde_json::json!(on_disk)
+            ),
+        )
+    } else {
+        let want = ["kpi-water.md"];
+        let ok = error.is_none() && flag("startupDropLine") && shown == want && on_disk == want;
+        (
+            ok,
+            format!(
+                r#"{{"smoke":"{}","phase":2,"shown":{},"startupDropLine":{},"onDisk":{}"#,
+                if ok { "ok" } else { "error" },
+                serde_json::json!(shown),
+                flag("startupDropLine"),
+                serde_json::json!(on_disk)
+            ),
+        )
+    };
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_pins_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T23a test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T18a smoke (debug builds only) ---------- */
 
 /// T18a smoke (`CORTEX_SMOKE=knowledge-sources`): the frontend opened the Knowledge pane, counted the
@@ -4207,6 +4408,23 @@ pub fn run() {
             })
         }));
     }
+    // T23a: the pinned notes. Entries of vanished areas go at the next write (not if `projects.json`
+    // is unreadable); moves are followed from every area watcher's groups.
+    let pins = pins::PinStore::open(Arc::clone(&gate), pins::DROP_GRACE);
+    {
+        let dir = gate.path();
+        pins.set_known(Arc::new(move || {
+            let p = projects::load(&dir, false);
+            if p.warning.is_some() && p.projects.is_empty() {
+                return None;
+            }
+            Some(p.projects.into_iter().map(|p| p.id).collect())
+        }));
+        let store = Arc::clone(&pins);
+        files_service.set_on_watch(Arc::new(move |area, changes| {
+            store.on_changes(area, changes)
+        }));
+    }
     // T21b: the index and triage read the areas' snapshots (no walks of their own).
     knowledge_index.set_area_files(Arc::clone(&files_service) as Arc<dyn files::AreaFiles>);
     triage_service.set_area_files(Arc::clone(&files_service) as Arc<dyn files::AreaFiles>);
@@ -4222,7 +4440,9 @@ pub fn run() {
         // and triage hear of them here.
         let index = knowledge_index.clone();
         let tr = Arc::clone(&triage_service);
+        let pin_store = Arc::clone(&pins);
         files_service.set_on_written(Arc::new(move |pid, paths| {
+            pin_store.touched(pid, paths);
             index.touch_paths(pid, paths, false);
             tr.queue_paths(pid, paths);
         }));
@@ -4257,6 +4477,7 @@ pub fn run() {
         search: knowledge_index.clone(),
         triage: Arc::clone(&triage_service),
         launch: Arc::clone(&launch_work),
+        pins: Arc::clone(&pins),
     };
 
     let app = tauri::Builder::default()
@@ -4360,6 +4581,10 @@ pub fn run() {
             file_status,
             write_note,
             rename_path,
+            pins_get,
+            pin_note,
+            unpin_note,
+            pins_reorder,
             create_note,
             quick_open,
             smoke_files_write,
@@ -4441,6 +4666,8 @@ pub fn run() {
             smoke_editor_report,
             smoke_shell_report,
             smoke_usability_report,
+            smoke_pins_disk,
+            smoke_pins_report,
             smoke_knowledge_report,
             smoke_mcp_report,
             smoke_restore_first,
@@ -4614,6 +4841,44 @@ pub fn run() {
                     };
                     let _ = h.emit("agentic-changed", serde_json::json!({ "projectId": id }));
                 }));
+                // T23a: a pin changed (here, from Cortex's tools, or a move or delete on disk).
+                let h = handle.clone();
+                pins.set_on_changed(Arc::new(move |pid| {
+                    let _ = h.emit(
+                        "pins-changed",
+                        pins::PinsChanged {
+                            project_id: pid.to_string(),
+                        },
+                    );
+                }));
+                {
+                    // Pinned notes missing at startup are dropped; the areas with pins are watched,
+                    // so a move is followed even before the area is opened.
+                    let store = Arc::clone(&pins);
+                    let svc = Arc::clone(&files_service);
+                    let dir = gate.path();
+                    let _ = std::thread::Builder::new()
+                        .name("pins-startup".into())
+                        .spawn(move || {
+                            let with_pins = store.areas();
+                            if with_pins.is_empty() {
+                                return;
+                            }
+                            let areas: Vec<ProjectRef> = projects::load(&dir, false)
+                                .projects
+                                .into_iter()
+                                .filter(|p| with_pins.iter().any(|a| a.eq_ignore_ascii_case(&p.id)))
+                                .map(|p| ProjectRef {
+                                    id: p.id.to_uppercase(),
+                                    root_path: p.root_path,
+                                })
+                                .collect();
+                            store.check_areas(&areas);
+                            for a in &areas {
+                                svc.ensure_watch(a);
+                            }
+                        });
+                }
                 let h = handle.clone();
                 bot_chats.set_on_chats_changed(Arc::new(move |bid| {
                     let _ = h.emit(

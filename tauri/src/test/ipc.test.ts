@@ -44,11 +44,19 @@ import {
   isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult,
   isPipelineSummary, isPipelineView, isRunView, isNotaryCheck, isPipelineProposal, isInferProgress, isSaveOutcome,
   isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord, isKnowledgeSources, isKnowledgeDoc, isSearchResults, isIndexStatus,
-  isMcpRegistryView, isMcpScopeView, isMcpCall } from '../ipc/types'
+  isMcpRegistryView, isMcpScopeView, isMcpCall, isPinsView } from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
 describe('IPC samples shared with Rust', () => {
+  it('PinsView (T23a)', () => {
+    const v = sample('pins-view.json')
+    expect(isPinsView(v)).toBe(true)
+    expect(isPinsView({ ...v, extra: 1 })).toBe(false)
+    expect(isPinsView({ ...v, paths: [1] })).toBe(false)
+    const { dropped: _d, ...without } = v
+    expect(isPinsView(without)).toBe(false)
+  })
   it('BootInfo', () => {
     const b = sample('boot-info.json')
     expect(isBootInfo(b)).toBe(true)

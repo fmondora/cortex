@@ -17,6 +17,7 @@ import { Breadcrumb, Recents } from './FileTree'
 import { NoteTabs, useDropHint, usePaneStrip, useTabShortcuts } from './NoteTabs'
 import { ItemView } from './ItemView'
 import { KnowledgeSources } from './KnowledgeSources'
+import { menuItemCls, NoteHeaderMenu, pinnable } from './PinMenu'
 import { isSplit, leaves, type LayoutNode, type NodePath, type SplitNode } from './layout'
 import { activeTab, type TabItem } from './tabs'
 import { baseName, dirName, fmtBytes, langOf } from './tree'
@@ -324,6 +325,8 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
   const width = useWidth(headerRef)
   const narrow = width !== null && width < HEADER_NARROW_PX
   const compact = width !== null && width < HEADER_COMPACT_PX
+  // T23a: a narrow header has the «Note actions» menu: Rename goes in it, the file name keeps its room.
+  const renameInMenu = narrow && !embedded && pinnable(pid, path)
 
   const header = (
     <header ref={headerRef} data-testid="file-header" data-narrow={narrow} className={`flex min-h-[46px] min-w-0 items-center gap-2 border-b border-line py-1.5 ${narrow ? 'px-3' : 'px-4'}`}>
@@ -350,7 +353,32 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
       </div>
       {note && (narrow ? <ModeMenu /> : <ModeSwitch />)}
       <div className="flex shrink-0 items-center gap-0.5">
-        {!embedded && (
+        {pinnable(pid, path) && (
+          <NoteHeaderMenu
+            projectId={pid}
+            path={path}
+            className={narrow || embedded ? iconBtn : btn}
+            extra={
+              renameInMenu
+                ? (close) => (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!writable || renaming}
+                      className={menuItemCls}
+                      onClick={() => {
+                        close()
+                        setRenaming(true)
+                      }}
+                    >
+                      <Pencil className="size-3.5 shrink-0 text-muted" aria-hidden /> {L.rename}
+                    </button>
+                  )
+                : undefined
+            }
+          />
+        )}
+        {!embedded && !renameInMenu && (
           <button type="button" className={narrow ? iconBtn : btn} disabled={!writable || renaming} title={L.rename} onClick={() => setRenaming(true)}>
             <Pencil className="size-3.5" aria-hidden />
             <span className="sr-only">{L.rename}</span>

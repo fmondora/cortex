@@ -6,8 +6,9 @@ import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
 import type { CortexError, KnowledgeDoc, KnowledgeSources } from '../ipc/types'
 
-export type SourceGroup = 'notes' | 'mcp' | 'memories' | 'history'
-/** The groups of an area, in order; a bot's own place has its folder and its memories. */
+export type SourceGroup = 'notes' | 'mcp' | 'memories' | 'history' | 'pinned'
+/** The groups of an area, in order; a bot's own place has its folder and its memories. T23a: an area's
+ *  «Pinned» group sits above them (`files/KnowledgeSources.tsx`), hidden when empty. */
 export const AREA_GROUPS: SourceGroup[] = ['notes', 'mcp', 'memories', 'history']
 export const BOT_GROUPS: SourceGroup[] = ['notes', 'memories']
 

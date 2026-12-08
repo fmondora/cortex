@@ -15,7 +15,8 @@ import { useSearch } from '../state/search'
 import { useJump } from '../files/jump'
 import { initialMcp, useMcp } from '../state/mcp'
 import type { EnvInput, EnvRowView, McpCall, McpCallFilter, McpEntry, McpEntryInput, McpPolicy, McpScopeRow, McpScopeView } from '../ipc/types'
-import type { AppStateFile, AppStatePatch, FilesPatch, TriageItem } from '../ipc/types'
+import type { AppStateFile, AppStatePatch, FilesPatch, PinsView, TriageItem } from '../ipc/types'
+import { usePins } from '../state/pins'
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
@@ -66,6 +67,7 @@ export function resetStore() {
   useJump.setState({ targets: {} })
   useMcp.setState({ ...initialMcp, registries: {}, errors: {}, tests: {}, scopes: {}, scopeErrors: {}, calls: {}, policy: null })
   useSnapshots.setState({ ...initialSnapshots, items: {}, errors: {}, busy: {} })
+  usePins.setState({ api: null, views: {}, errors: {}, dismissed: {} })
   clearViews()
 }
 
@@ -389,6 +391,12 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     themes: { themes: boot.themes, errors: [] },
   }
   const db = new Map(chats.map((c) => [c.id, structuredClone(c)]))
+  /** T23a: pinned notes per area (Rust is their only writer: here, the fake), and the deleted ones. */
+  const pins = { lists: new Map<string, string[]>(), dropped: new Map<string, string[]>() }
+  const pinsView = (projectId: string): PinsView => ({ projectId, paths: [...(pins.lists.get(projectId) ?? [])], dropped: [...(pins.dropped.get(projectId) ?? [])] })
+  const pinsWritable = () => {
+    if (!boot.dataDir.writable) throw { kind: 'readOnly', message: 'Read-only: the data folder is not writable.' }
+  }
   const channels = new Map<string, OnChatEvent>()
   const sessions = new Map(sessionsInit.map((s) => [s.session.id, structuredClone(s)]))
   const logs = new Map<string, OnSessionLog>()
@@ -692,6 +700,30 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
           ].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
       return { placeId: projectId, memories, history }
     }),
+    pinsGet: vi.fn(async (projectId: string) => pinsView(projectId)),
+    pinNote: vi.fn(async (projectId: string, path: string, index?: number | null) => {
+      pinsWritable()
+      if (projectId.startsWith('bot:')) throw { kind: 'notFound', message: 'Area not found.' }
+      if (!fs.has(path)) throw { kind: 'notFound', message: `${path} is not in the area.` }
+      const list = (pins.lists.get(projectId) ?? []).filter((p) => p !== path)
+      list.splice(Math.min(index ?? list.length, list.length), 0, path)
+      pins.lists.set(projectId, list)
+      return pinsView(projectId)
+    }),
+    unpinNote: vi.fn(async (projectId: string, path: string) => {
+      pinsWritable()
+      pins.lists.set(projectId, (pins.lists.get(projectId) ?? []).filter((p) => p !== path))
+      return pinsView(projectId)
+    }),
+    pinsReorder: vi.fn(async (projectId: string, paths: string[]) => {
+      pinsWritable()
+      const cur = pins.lists.get(projectId) ?? []
+      if ([...cur].sort().join('\n') !== [...paths].sort().join('\n')) throw { kind: 'conflict', message: 'The pinned notes changed meanwhile: try again.' }
+      pins.lists.set(projectId, [...paths])
+      return pinsView(projectId)
+    }),
+    smokePinsDisk: vi.fn(async () => undefined),
+    smokePinsReport: vi.fn(async () => undefined),
     readKnowledge: vi.fn(async (projectId: string, itemRef: string): Promise<KnowledgeDoc> => {
       knowledge.reads.push(itemRef)
       const [kind, ...rest] = itemRef.split(':')
@@ -1099,7 +1131,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage, pins }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

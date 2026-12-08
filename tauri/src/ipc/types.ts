@@ -2161,3 +2161,12 @@ export const isTriageItem = (v: unknown): v is TriageItem =>
   (v.handledBy === null || isStr(v.handledBy)) &&
   (v.handledAt === null || isStr(v.handledAt)) &&
   isNum(v.tasks)
+
+/* ---------- T23a: pinned notes (Rust: `pins::PinsView`, `pins::PinsChanged`) ---------- */
+
+/** An area's pinned notes in display order, and those found deleted during this launch (newest last). */
+export type PinsView = { projectId: string; paths: string[]; dropped: string[] }
+/** The `pins-changed` event. */
+export type PinsChanged = { projectId: string }
+
+export const isPinsView = (v: unknown): v is PinsView => isObj(v) && keys(v, ['projectId', 'paths', 'dropped']) && isStr(v.projectId) && isStrArray(v.paths) && isStrArray(v.dropped)

@@ -1,0 +1,188 @@
+//! T23a: `<data>/tauri-areas.json`, the Tauri-only per-area app state (the rules of T22c, spec T22 §3):
+//! `{ "version": 1, "pinned": { "<UUID>": ["rel/path.md", …] } }`. T22c adds `icons` beside `pinned`.
+//!
+//! Atomic write, sorted keys (Swift style), keys this build does not know kept on rewrite, an unreadable
+//! file moved to a backup beside it (only when the folder is writable) and the defaults used. The file is
+//! never created just by reading: only a change writes it. `projects.json` is never touched.
+
+use crate::app_state::is_safe_relative;
+use crate::error::CortexResult;
+use crate::json_io;
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub const AREAS_FILE: &str = "tauri-areas.json";
+pub const AREAS_VERSION: u64 = 1;
+/// The key of the pinned notes.
+pub const PINNED_KEY: &str = "pinned";
+
+/// The file as read. `pinned`: area UUID (uppercase) → relative paths in display order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AreasFile {
+    pub version: u64,
+    pub pinned: BTreeMap<String, Vec<String>>,
+    /// Every other key (`icons` of T22c, those of a newer build), written back as it was read.
+    pub other: Map<String, Value>,
+}
+
+impl Default for AreasFile {
+    fn default() -> Self {
+        AreasFile {
+            version: AREAS_VERSION,
+            pinned: BTreeMap::new(),
+            other: Map::new(),
+        }
+    }
+}
+
+/// A pinned path as stored: relative, `/` separators, no `./`, inside the folder. `None` if unsafe.
+pub fn clean_pin_path(path: &str) -> Option<String> {
+    let p = path.replace('\\', "/");
+    if p.starts_with('/') {
+        return None;
+    }
+    let parts: Vec<&str> = p
+        .split('/')
+        .filter(|c| !c.is_empty() && *c != ".")
+        .collect();
+    let joined = parts.join("/");
+    is_safe_relative(&joined).then_some(joined)
+}
+
+/// Reads the bytes. `None`: not a JSON object (the file is corrupt). Wrong entries of `pinned` are
+/// dropped one by one (a key that is not a UUID, a path outside the folder, a duplicate).
+pub fn parse(bytes: &[u8]) -> Option<AreasFile> {
+    let Value::Object(mut map) = serde_json::from_slice::<Value>(bytes).ok()? else {
+        return None;
+    };
+    let version = map
+        .remove("version")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(AREAS_VERSION)
+        .max(AREAS_VERSION);
+    let mut pinned = BTreeMap::new();
+    if let Some(Value::Object(areas)) = map.remove(PINNED_KEY) {
+        for (id, list) in areas {
+            if !crate::projects::is_uuid(&id) {
+                continue;
+            }
+            let Value::Array(items) = list else { continue };
+            let mut paths: Vec<String> = Vec::new();
+            for item in items {
+                if let Some(p) = item.as_str().and_then(clean_pin_path) {
+                    if !paths.contains(&p) {
+                        paths.push(p);
+                    }
+                }
+            }
+            if !paths.is_empty() {
+                pinned
+                    .entry(id.to_uppercase())
+                    .or_insert_with(Vec::new)
+                    .extend(paths);
+            }
+        }
+    }
+    Some(AreasFile {
+        version,
+        pinned,
+        other: map,
+    })
+}
+
+/// The JSON written: the unknown keys, `version`, and `pinned` (absent when no area has pins).
+pub fn to_value(file: &AreasFile) -> Value {
+    let mut map = file.other.clone();
+    map.insert("version".into(), Value::from(file.version));
+    let pinned: Map<String, Value> = file
+        .pinned
+        .iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k.clone(), Value::from(v.clone())))
+        .collect();
+    if pinned.is_empty() {
+        map.remove(PINNED_KEY);
+    } else {
+        map.insert(PINNED_KEY.into(), Value::Object(pinned));
+    }
+    Value::Object(map)
+}
+
+pub fn areas_path(dir: &Path) -> PathBuf {
+    dir.join(AREAS_FILE)
+}
+
+/// The result of the read at startup.
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    pub file: AreasFile,
+    pub warning: Option<String>,
+}
+
+/// Reads the file. Missing: defaults (nothing is written). Unreadable: backup beside it (only if the
+/// folder is writable) and defaults.
+pub fn load(dir: &Path, writable: bool) -> Loaded {
+    let fresh = |warning| Loaded {
+        file: AreasFile::default(),
+        warning,
+    };
+    let path = areas_path(dir);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return fresh(None),
+        Err(e) => return fresh(Some(format!("{AREAS_FILE} not readable: {e}"))),
+    };
+    match parse(&bytes) {
+        Some(file) => Loaded {
+            file,
+            warning: None,
+        },
+        None if writable => fresh(Some(match json_io::move_to_backup(&path) {
+            Ok(b) => format!(
+                "{AREAS_FILE} unreadable, moved to {}: starting again from the defaults.",
+                b.file_name().unwrap_or_default().to_string_lossy()
+            ),
+            Err(_) => format!("{AREAS_FILE} unreadable and cannot be moved."),
+        })),
+        None => fresh(Some(format!("{AREAS_FILE} unreadable, left where it is."))),
+    }
+}
+
+/// Writes the file atomically (sorted keys, Swift-style pretty print).
+pub fn save(dir: &Path, file: &AreasFile) -> CortexResult<()> {
+    json_io::write_json_atomic(&areas_path(dir), &to_value(file))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: &str = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
+
+    #[test]
+    fn lenient_entries() {
+        let text = format!(
+            r#"{{"version":1,"pinned":{{"{}":["a.md","./b/c.md","../x.md","/abs.md","a.md",3],"not-a-uuid":["z.md"]}},"icons":{{"{A}":{{"kind":"emoji","value":"💧"}}}}}}"#,
+            A.to_lowercase()
+        );
+        let f = parse(text.as_bytes()).unwrap();
+        assert_eq!(
+            f.pinned.get(A).unwrap(),
+            &vec!["a.md".to_string(), "b/c.md".into()]
+        );
+        assert_eq!(f.pinned.len(), 1);
+        assert!(f.other.contains_key("icons"));
+        assert!(parse(b"[1]").is_none());
+        assert!(parse(b"{nope").is_none());
+    }
+
+    #[test]
+    fn clean_paths() {
+        assert_eq!(clean_pin_path("a//b/./c.md").as_deref(), Some("a/b/c.md"));
+        assert_eq!(clean_pin_path("a\\b.md").as_deref(), Some("a/b.md"));
+        assert!(clean_pin_path("../a.md").is_none());
+        assert!(clean_pin_path("").is_none());
+        assert!(clean_pin_path("~/a.md").is_none());
+    }
+}

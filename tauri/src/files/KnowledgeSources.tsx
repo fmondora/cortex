@@ -3,10 +3,11 @@
 // folds and shows its count. Notes open in the tab strip as before; the other items open there
 // read-only. A bot's own place shows its folder and its memories. T18b: the MCP group lists the
 // registry (servers added in Cortex plus those in the area's files) and has «Add MCP». T18c: a search
-// field on top opens the knowledge search (⇧⌘F).
+// field on top opens the knowledge search (⇧⌘F). T23a: an area's «Pinned» group on top (hidden when
+// empty; drag or ⌥↑/⌥↓ to reorder), and Pin to Knowledge in the rows' context menu.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Bot, ChevronRight, FolderTree, GitBranch, History, MessageSquare, NotebookText, Plug, Plus, ScrollText, Sparkles } from 'lucide-react'
+import { Bot, ChevronRight, FolderTree, GitBranch, History, MessageSquare, NotebookText, Plug, Plus, ScrollText, Sparkles, X } from 'lucide-react'
 import type { McpEntry, Project, TreeNode } from '../ipc/types'
 import { AddMcpSheet } from '../mcp/AddMcpSheet'
 import { mcpItem, useMcpState } from '../mcp/entry'
@@ -16,19 +17,21 @@ import { useChats } from '../state/chats'
 import { useFiles } from '../state/files'
 import { useMcp } from '../state/mcp'
 import { AREA_GROUPS, BOT_GROUPS, useKnowledge, type SourceGroup } from '../state/knowledge'
+import { usePins } from '../state/pins'
 import { useWork } from '../state/work'
 import { chatTitle, L, P, T } from '../ui/labels'
 import { FileIcon, FileTree } from './FileTree'
 import { NewNoteMenu, openInPane, openItemInPane, openQuickOpen, preloadEditor } from './FilesPane'
 import { SearchField } from './KnowledgeSearch'
-import { collectNotes, collectOthers, nodeAt } from './tree'
+import { useNoteMenu } from './PinMenu'
+import { baseName, collectNotes, collectOthers, nodeAt } from './tree'
 import { isEmptyTab, type TabItem } from './tabs'
 import { useWindow } from './windowed'
 
 /** Rows shown in the history list before «N more». T21a: the notes list has no cap (it is windowed). */
 export const LIST_LIMIT = 200
 
-const GROUP_LABEL: Record<SourceGroup, string> = { notes: L.notesAndFiles, mcp: L.mcpServers, memories: L.botMemories, history: L.history }
+const GROUP_LABEL: Record<SourceGroup, string> = { notes: L.notesAndFiles, mcp: L.mcpServers, memories: L.botMemories, history: L.history, pinned: L.pinned }
 
 const row = 'flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-[13px] hover:bg-hover'
 
@@ -122,6 +125,7 @@ function NotesList({ project }: { project: Project }) {
   const [focus, setFocus] = useState<string | null>(null)
   const refs = useRef(new Map<string, HTMLButtonElement>())
   const pending = useRef<string | null>(null)
+  const noteMenu = useNoteMenu(pid)
   useEffect(() => {
     if (!tree) void useFiles.getState().loadTree(pid)
   }, [pid, tree])
@@ -189,6 +193,7 @@ function NotesList({ project }: { project: Project }) {
         title={n.path}
         onFocus={() => setFocus(n.path)}
         onClick={(e) => openInPane(pid, n.path, e.metaKey)}
+        onContextMenu={(e) => noteMenu.open(e, n.path)}
         style={{ top }}
         className={`${row} absolute inset-x-0 h-7 ${n.path === current ? 'bg-active' : ''}`}
       >
@@ -202,9 +207,12 @@ function NotesList({ project }: { project: Project }) {
   const si = rows.indexOf(stop)
   if (si !== undefined && (si < win.start || si >= win.end)) out.push(render(si))
   return (
-    <div ref={win.ref} role="list" aria-label={L.notesAndFiles} onKeyDown={onKey} className="relative" style={{ height: win.total }}>
-      {out}
-    </div>
+    <>
+      <div ref={win.ref} role="list" aria-label={L.notesAndFiles} onKeyDown={onKey} className="relative" style={{ height: win.total }}>
+        {out}
+      </div>
+      {noteMenu.menu}
+    </>
   )
 }
 
@@ -248,6 +256,156 @@ function NotesGroup({ project, place, actions }: { project: Project; place: stri
       )}
       {view === 'folders' ? <FileTree projectId={project.id} projectName={project.name} compact onOpen={(p) => openInPane(project.id, p)} /> : <NotesList project={project} />}
     </Group>
+  )
+}
+
+/* ---------- T23a: Pinned ---------- */
+
+const PIN_DRAG_PX = 4
+const stem = (path: string) => baseName(path).replace(/\.md$/i, '')
+
+/** Where a dragged pinned row lands: the first row whose middle is below the pointer (else the last). */
+export function pinDropIndex(y: number, rects: { top: number; height: number }[], from: number): number {
+  for (let i = 0; i < rects.length; i++) {
+    if (y < rects[i].top + rects[i].height / 2) return i > from ? i - 1 : i
+  }
+  return rects.length - 1
+}
+
+/** The area's pinned notes (Rust's order), hidden when empty; above it, the quiet «… was deleted and
+ *  unpinned» lines. Click opens like a row of Notes & files; drag or ⌥↑/⌥↓ reorders (not read-only). */
+function PinnedGroup({ project, place }: { project: Project; place: string }) {
+  const pid = project.id
+  const api = useApp((s) => s.api)
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const view = usePins((s) => s.views[pid])
+  const dismissed = usePins((s) => s.dismissed[pid])
+  const tree = useFiles((s) => s.trees[pid])
+  const current = useFiles((s) => s.open[pid] ?? null)
+  const [focus, setFocus] = useState<string | null>(null)
+  const [dragging, setDragging] = useState<number | null>(null)
+  const refs = useRef(new Map<string, HTMLButtonElement>())
+  const list = useRef<HTMLDivElement>(null)
+  const dragEnded = useRef(false)
+  const refocus = useRef<string | null>(null)
+  const noteMenu = useNoteMenu(pid)
+  useEffect(() => {
+    if (!api) return
+    usePins.getState().setApi(api)
+    void usePins.getState().load(pid)
+  }, [api, pid])
+  // A row moved with ⌥↑/⌥↓ keeps the focus in its new place.
+  useLayoutEffect(() => {
+    const k = refocus.current
+    if (!k) return
+    refocus.current = null
+    refs.current.get(k)?.focus()
+  })
+  const paths = view?.paths ?? []
+  const notices = (view?.dropped ?? []).filter((p) => !(dismissed ?? []).includes(p))
+  const stop = focus && paths.includes(focus) ? focus : current && paths.includes(current) ? current : (paths[0] ?? null)
+  const pins = usePins.getState()
+
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const down = e.key === 'ArrowDown'
+    if (!down && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return
+    e.preventDefault()
+    if (e.altKey && (down || e.key === 'ArrowUp')) {
+      const to = i + (down ? 1 : -1)
+      if (!writable || to < 0 || to >= paths.length) return
+      refocus.current = paths[i]
+      void pins.move(pid, i, to)
+      return
+    }
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? paths.length - 1 : Math.max(0, Math.min(paths.length - 1, i + (down ? 1 : -1)))
+    const p = paths[to]
+    setFocus(p)
+    refs.current.get(p)?.focus()
+  }
+
+  const onDragStart = (e: React.PointerEvent, from: number) => {
+    if (!writable || e.button !== 0) return
+    const startY = e.clientY
+    let moved = false
+    const rects = () => [...(list.current?.querySelectorAll<HTMLElement>('[data-pin-index]') ?? [])].map((r) => r.getBoundingClientRect())
+    const onMove = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientY - startY) < PIN_DRAG_PX) return
+      moved = true
+      setDragging(from)
+    }
+    const end = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', end)
+      setDragging(null)
+    }
+    const onUp = (ev: PointerEvent) => {
+      end()
+      if (!moved) return
+      dragEnded.current = true
+      setTimeout(() => (dragEnded.current = false), 0)
+      void usePins.getState().move(pid, from, pinDropIndex(ev.clientY, rects(), from))
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', end)
+  }
+
+  return (
+    <>
+      {notices.map((p) => (
+        <p key={p} role="status" data-testid="pin-dropped" data-path={p} className="mb-2 flex items-center gap-1.5 px-2 text-[12.5px] text-muted">
+          <span className="min-w-0 flex-1 truncate" title={p}>
+            {T.unpinnedDeleted(stem(p))}
+          </span>
+          <button type="button" aria-label={L.dismiss} title={L.dismiss} onClick={() => pins.dismiss(pid, p)} className="grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-hover hover:text-fg">
+            <X className="size-3" aria-hidden />
+          </button>
+        </p>
+      ))}
+      {paths.length > 0 && (
+        <Group place={place} id="pinned" count={paths.length}>
+          <div ref={list} role="list" aria-label={L.pinned} data-dragging={dragging ?? undefined}>
+            {paths.map((p, i) => {
+              const node = tree ? nodeAt(tree.nodes, p) : undefined
+              const title = node ? (node.kind === 'note' ? (node.title ?? node.name) : node.name) : /\.md$/i.test(p) ? stem(p) : baseName(p)
+              return (
+                <button
+                  key={p}
+                  ref={(el) => {
+                    if (el) refs.current.set(p, el)
+                    else refs.current.delete(p)
+                  }}
+                  type="button"
+                  role="listitem"
+                  data-testid="pinned-note"
+                  data-path={p}
+                  data-pin-index={i}
+                  aria-current={p === current ? 'true' : undefined}
+                  aria-setsize={paths.length}
+                  aria-posinset={i + 1}
+                  tabIndex={p === stop ? 0 : -1}
+                  title={`${p}\n${writable ? P.pinnedReorderHint : P.pinsReadOnly}`}
+                  onFocus={() => setFocus(p)}
+                  onKeyDown={(e) => onKey(e, i)}
+                  onPointerDown={(e) => onDragStart(e, i)}
+                  onClick={(e) => {
+                    if (dragEnded.current) dragEnded.current = false
+                    else openInPane(pid, p, e.metaKey)
+                  }}
+                  onContextMenu={(e) => noteMenu.open(e, p)}
+                  className={`${row} h-7 ${p === current ? 'bg-active' : ''} ${dragging === i ? 'opacity-60' : ''}`}
+                >
+                  <FileIcon node={{ kind: node?.kind ?? (/\.md$/i.test(p) ? 'note' : 'file'), path: p }} className="size-3.5" />
+                  <span className="min-w-0 flex-1 truncate">{title}</span>
+                </button>
+              )
+            })}
+          </div>
+          {noteMenu.menu}
+        </Group>
+      )}
+    </>
   )
 }
 
@@ -414,6 +572,7 @@ export function KnowledgeSources({ project, bot = false, actions = false }: { pr
           <History className="size-3.5" aria-hidden /> {error}
         </p>
       )}
+      {!bot && <PinnedGroup project={project} place={place} />}
       {groups.map((g) =>
         g === 'notes' ? (
           <NotesGroup key={g} project={project} place={place} actions={actions} />

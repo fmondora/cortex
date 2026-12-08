@@ -13,6 +13,7 @@ import { useApp } from '../state/store'
 import { L, P, T } from '../ui/labels'
 import { ancestors, collectNotes, dirKey, filterTree, fmtBytes, nodeAt, rowPositions, SMART, SMART_OPEN_LIMIT, visibleRows, type Row } from './tree'
 import { useWindow } from './windowed'
+import { useNoteMenu } from './PinMenu'
 
 const EMPTY: TreeNode[] = []
 const NO_RECENTS: string[] = []
@@ -133,6 +134,8 @@ const TreeRow = memo(function TreeRow({
   setRef,
   onFocus,
   onClick,
+  menuPath,
+  onMenu,
 }: {
   rowKey: string
   depth: number
@@ -151,6 +154,9 @@ const TreeRow = memo(function TreeRow({
   setRef(key: string, el: HTMLDivElement | null): void
   onFocus(key: string): void
   onClick(key: string): void
+  /** T23a: a file row's context menu (Pin to Knowledge). */
+  menuPath?: string
+  onMenu?(path: string, x: number, y: number): void
 }) {
   const dir = open !== undefined
   return (
@@ -166,6 +172,14 @@ const TreeRow = memo(function TreeRow({
       tabIndex={tabbable ? 0 : -1}
       onFocus={() => onFocus(rowKey)}
       onClick={() => onClick(rowKey)}
+      onContextMenu={
+        menuPath && onMenu
+          ? (e) => {
+              e.preventDefault()
+              onMenu(menuPath, e.clientX, e.clientY)
+            }
+          : undefined
+      }
       style={{ top, paddingLeft: (compact ? 6 : 10) + depth * (compact ? 14 : 18) }}
       className={`absolute inset-x-0 flex cursor-default items-center rounded-lg transition-colors duration-150 outline-none select-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_oklab,var(--accent)_45%,transparent)] ${
         compact ? 'h-7 gap-1.5 pr-2 text-[13.5px]' : 'h-8 gap-2 pr-3 text-[14px]'
@@ -234,6 +248,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
   const rowRefs = useRef(new Map<string, HTMLDivElement>())
   const pendingFocus = useRef<string | null>(null)
   const typed = useRef({ text: '', at: 0 })
+  const noteMenu = useNoteMenu(projectId)
 
   useEffect(() => {
     if (!tree) void useFiles.getState().loadTree(projectId)
@@ -433,6 +448,8 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
         key={r.key}
         {...common}
         current={n.path === current}
+        menuPath={noteMenu.canPin ? n.path : undefined}
+        onMenu={noteMenu.openAt}
         icon={<FileIcon node={n} className={size} />}
         hint={r.smart && n.title ? `${n.title} · ${n.path}` : n.path}
         label={
@@ -539,6 +556,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
           {rendered}
         </div>
       </div>
+      {noteMenu.menu}
     </div>
   )
 }

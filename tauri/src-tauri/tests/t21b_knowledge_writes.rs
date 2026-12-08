@@ -462,11 +462,18 @@ fn triage_looks_only_at_changed_notes_and_records_an_item_once() {
 #[test]
 fn the_triage_worker_coalesces_a_burst() {
     let t = tri();
+    // The notes and the snapshot first, then the burst of 40 separate `queue_paths` calls. Writing
+    // between the calls made the burst as slow as the disk: on a loaded machine the worker finished
+    // each check before the next call came, so nothing was left to coalesce (40 checks).
+    let mut rels = vec![];
     for i in 0..40 {
         let rel = format!("inbox/n{i:02}.md");
         let tag = if i == 7 { " #triage" } else { "" };
         write(&t.root, &rel, &format!("# Note {i}{tag}\n"));
         t.svc.update_snapshot(&t.p, &changes(&[&rel]));
+        rels.push(rel);
+    }
+    for rel in rels {
         t.triage.queue_paths(ID, &[rel]);
     }
     assert!(t.triage.wait_idle(Duration::from_secs(10)));

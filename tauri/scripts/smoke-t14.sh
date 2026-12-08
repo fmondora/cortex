@@ -86,8 +86,10 @@ echo "review: T14 regression tests passed: $passed"
 print -r -- "$tests" | grep -q 'FAILED\|error' && { echo "  FAILED:"; print -r -- "$tests" | tail -20; fail=1 }
 (( passed >= 9 )) || { echo "  FAILED: 9 T14 tests expected"; fail=1 }
 
-# R-1 is an owner decision: bot turns keep `Read Glob Grep` granted as before.
-grep -q 'format!("{} mcp__{}", BOT_TOOLS.join(" "), mcp::SERVER_NAME)' src-tauri/src/bots/runner.rs \
+# R-1 is an owner decision: bot turns keep `Read Glob Grep` granted as before. Since T22a the Claude
+# argv is built in bots/engine.rs (moved verbatim from runner.rs, `SERVER_NAME` imported from mcp).
+grep -q 'format!("{} mcp__{}", BOT_TOOLS.join(" "), SERVER_NAME)' src-tauri/src/bots/engine.rs \
+  && grep -q 'pub const BOT_TOOLS: \[&str; 3\] = \["Read", "Glob", "Grep"\];' src-tauri/src/bots/engine.rs \
   || { echo "  FAILED: the bot read grants changed (R-1 must stay as it was)"; fail=1 }
 
 (( fail == 0 )) && echo 't14: ok' || echo 't14: FAILED'

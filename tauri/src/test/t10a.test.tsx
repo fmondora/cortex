@@ -172,7 +172,7 @@ describe('terminal stretch placeholders', () => {
 })
 
 describe('paused', () => {
-  it('sidebar 2 › Agents › Terminals: «Paused · idle/limit» with Reopen', async () => {
+  it('sidebar 2 beside Terminal: «Paused · idle/limit» with Reopen', async () => {
     const boot = makeBoot()
     const be = fakeBackend(boot)
     const load = sample<TerminalsLoad>('terminals-load.json')
@@ -180,7 +180,8 @@ describe('paused', () => {
     be.api.listTerminals.mockImplementation(async () => ({ terminals, warning: null }))
     act(() => useApp.getState().init(boot, be.api))
     render(<Shell />)
-    fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agents' }))
+    // T21c: the terminals are listed beside the Terminal pane (sidebar 2 has no tabs of its own).
+    act(() => useWork.getState().setPane(P, 'session'))
     expect(await screen.findByText(L.pausedIdle)).toBeInTheDocument()
     expect(screen.getByText(L.pausedLimit)).toBeInTheDocument()
     const idle = screen.getByText(L.pausedIdle).closest('li')!

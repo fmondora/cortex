@@ -38,7 +38,9 @@ export function AgenticSide({ placeId, bot = false }: { placeId: string; bot?: b
           <span className="block text-[14px] font-medium" data-nav>
             {L.map}
           </span>
-          <span className="block truncate text-[12px] text-muted">{summary}</span>
+          <span className="block truncate text-[12px] text-muted" title={summary}>
+            {summary}
+          </span>
         </span>
         <ChevronRight className="size-3.5 text-muted" aria-hidden />
       </button>
@@ -47,7 +49,9 @@ export function AgenticSide({ placeId, bot = false }: { placeId: string; bot?: b
           {map.agents.slice(0, 6).map((a) => (
             <li key={a.path}>
               <button type="button" onClick={() => open({ type: 'agent', path: a.path })} className={`${leaf} ${pane === 'agents' && page?.type === 'agent' && page.path === a.path ? 'bg-active font-medium' : ''}`}>
-                <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                <span className="min-w-0 flex-1 truncate" title={a.name}>
+                  {a.name}
+                </span>
                 <span className="shrink-0 text-[11.5px] text-muted">{a.origin === 'marketplace' ? 'marketplace' : a.plugin ? 'plugin' : a.platforms.join(', ')}</span>
               </button>
             </li>

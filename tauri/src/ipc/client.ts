@@ -170,6 +170,8 @@ export type AppEvents = {
   agentPaused?(n: PausedNotice): void
   /** T16a: ⌘W from the app menu while the Notes pane has said it owns it: close the active tab. */
   closeTab?(): void
+  /** T21c: «Settings…» (⌘,) from the app menu. */
+  openSettings?(): void
   /** T18c: the search index's progress (throttled by Rust). */
   knowledgeIndexChanged?(s: IndexStatus): void
   /** T20b: «To triage» items or their state changed. */
@@ -423,6 +425,8 @@ export type IpcClient = {
   smokeTabsReport(report: Record<string, unknown>): Promise<void>
   smokeSplitReport(report: Record<string, unknown>): Promise<void>
   smokeEditorReport(report: Record<string, unknown>): Promise<void>
+  /** T21c: the shell usability smoke's report. */
+  smokeShellReport(report: Record<string, unknown>): Promise<void>
   smokeRestoreFirst(error: string | null): Promise<void>
   smokeRestoreReport(projectId: string, location: string, pane: string, file: boolean, error: string | null): Promise<void>
 
@@ -691,6 +695,7 @@ export const tauriClient: IpcClient = {
   smokeTabsReport: (report) => call<void>('smoke_tabs_report', { report }),
   smokeSplitReport: (report) => call<void>('smoke_split_report', { report }),
   smokeEditorReport: (report) => call<void>('smoke_editor_report', { report }),
+  smokeShellReport: (report) => call<void>('smoke_shell_report', { report }),
   smokeRestoreFirst: (error) => call<void>('smoke_restore_first', { error }),
   smokeRestoreReport: (projectId, location, pane, file, error) => call<void>('smoke_restore_report', { projectId, location, pane, file, error }),
 
@@ -713,6 +718,7 @@ export const tauriClient: IpcClient = {
       listen<OwnerChanged>('session-owner-changed', (e) => h.sessionOwnerChanged?.(e.payload)),
       listen<PausedNotice>('agent-paused', (e) => h.agentPaused?.(e.payload)),
       listen('close-tab', () => h.closeTab?.()),
+      listen('open-settings', () => h.openSettings?.()),
       listen<IndexStatus>('knowledge-index-changed', (e) => h.knowledgeIndexChanged?.(e.payload)),
       listen('triage-changed', () => h.triageChanged?.()),
     ])

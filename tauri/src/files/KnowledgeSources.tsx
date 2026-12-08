@@ -39,7 +39,7 @@ function Group({ place, id, count, children, extra }: { place: string; id: Sourc
       <div className="flex items-center gap-1">
         <button type="button" aria-expanded={open} onClick={() => useKnowledge.getState().toggle(place, id)} className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-[12.5px] font-medium text-muted hover:bg-hover hover:text-fg">
           <ChevronRight className={`size-3.5 shrink-0 transition-transform duration-150 ${open ? 'rotate-90' : ''}`} aria-hidden />
-          <span className="min-w-0 flex-1 truncate" data-nav>
+          <span className="min-w-0 flex-1 truncate" data-nav title={GROUP_LABEL[id]}>
             {GROUP_LABEL[id]}
           </span>
           <span className="shrink-0 tabular-nums" data-testid="group-count">

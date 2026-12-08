@@ -4,6 +4,9 @@
 //! UI says so with `set_notes_tabs`) it reads «Close Tab» and asks the UI to close the active tab
 //! (`close-tab` event), otherwise it closes the window. Window › Close Window (no shortcut) always
 //! closes the window.
+//! T21c: «Settings…» with ⌘, in the app submenu (after About, like macOS apps; in File elsewhere): it
+//! asks the UI to open Settings (`open-settings` event). The UI handles ⌘, itself too, for when the
+//! menu does not see the key; opening twice does not stack.
 
 use tauri::menu::{
     AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
@@ -19,6 +22,43 @@ pub const CLOSE_WINDOW_LABEL: &str = "Close Window";
 pub const CLOSE_TAB_LABEL: &str = "Close Tab";
 /// The event the UI receives for ⌘W while the Notes pane is visible.
 pub const CLOSE_TAB_EVENT: &str = "close-tab";
+/// T21c: «Settings…» (⌘,).
+pub const SETTINGS_ID: &str = "cortex-settings";
+pub const SETTINGS_LABEL: &str = "Settings…";
+pub const SETTINGS_ACCELERATOR: &str = "CmdOrCtrl+,";
+/// The event the UI receives for «Settings…».
+pub const OPEN_SETTINGS_EVENT: &str = "open-settings";
+
+/// The items of the app submenu (macOS), in order: what [`build`] creates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppItem {
+    About,
+    Separator,
+    Settings,
+    Services,
+    Hide,
+    HideOthers,
+    Quit,
+}
+
+/// The app submenu, like macOS apps: About, Settings… (⌘,), Services, Hide, Quit.
+pub const APP_SUBMENU: [AppItem; 10] = [
+    AppItem::About,
+    AppItem::Separator,
+    AppItem::Settings,
+    AppItem::Separator,
+    AppItem::Services,
+    AppItem::Separator,
+    AppItem::Hide,
+    AppItem::HideOthers,
+    AppItem::Separator,
+    AppItem::Quit,
+];
+
+/// Is this menu item «Settings…»?
+pub fn opens_settings(id: &str) -> bool {
+    id == SETTINGS_ID
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseAction {
@@ -61,31 +101,46 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, MenuItem
     )?;
     let close_window =
         MenuItem::with_id(app, CLOSE_WINDOW_ID, CLOSE_WINDOW_LABEL, true, None::<&str>)?;
+    let settings = MenuItem::with_id(
+        app,
+        SETTINGS_ID,
+        SETTINGS_LABEL,
+        true,
+        Some(SETTINGS_ACCELERATOR),
+    )?;
+    #[cfg(target_os = "macos")]
+    let app_items = APP_SUBMENU
+        .iter()
+        .map(|i| -> tauri::Result<Box<dyn tauri::menu::IsMenuItem<R>>> {
+            Ok(match i {
+                AppItem::About => {
+                    Box::new(PredefinedMenuItem::about(app, None, Some(about.clone()))?)
+                }
+                AppItem::Separator => Box::new(PredefinedMenuItem::separator(app)?),
+                AppItem::Settings => Box::new(settings.clone()),
+                AppItem::Services => Box::new(PredefinedMenuItem::services(app, None)?),
+                AppItem::Hide => Box::new(PredefinedMenuItem::hide(app, None)?),
+                AppItem::HideOthers => Box::new(PredefinedMenuItem::hide_others(app, None)?),
+                AppItem::Quit => Box::new(PredefinedMenuItem::quit(app, None)?),
+            })
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
+    #[cfg(target_os = "macos")]
+    let app_refs: Vec<&dyn tauri::menu::IsMenuItem<R>> =
+        app_items.iter().map(|b| b.as_ref()).collect();
     let menu = Menu::with_items(
         app,
         &[
             #[cfg(target_os = "macos")]
-            &Submenu::with_items(
-                app,
-                pkg.name.clone(),
-                true,
-                &[
-                    &PredefinedMenuItem::about(app, None, Some(about.clone()))?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::services(app, None)?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::hide(app, None)?,
-                    &PredefinedMenuItem::hide_others(app, None)?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::quit(app, None)?,
-                ],
-            )?,
+            &Submenu::with_items(app, pkg.name.clone(), true, &app_refs)?,
             &Submenu::with_items(
                 app,
                 "File",
                 true,
                 &[
                     &close,
+                    #[cfg(not(target_os = "macos"))]
+                    &settings,
                     #[cfg(not(target_os = "macos"))]
                     &PredefinedMenuItem::quit(app, None)?,
                 ],
@@ -158,5 +213,28 @@ mod tests {
         assert_eq!(close_label(true), "Close Tab");
         assert_eq!(close_label(false), "Close Window");
         assert_eq!(CLOSE_ACCELERATOR, "CmdOrCtrl+W");
+    }
+
+    #[test]
+    fn the_app_submenu_has_settings_with_cmd_comma_after_about() {
+        // The layout `build` creates: About, then Settings… (⌘,), like macOS apps.
+        assert_eq!(APP_SUBMENU[0], AppItem::About);
+        assert_eq!(APP_SUBMENU[1], AppItem::Separator);
+        assert_eq!(APP_SUBMENU[2], AppItem::Settings);
+        assert_eq!(
+            APP_SUBMENU
+                .iter()
+                .filter(|i| **i == AppItem::Settings)
+                .count(),
+            1
+        );
+        assert_eq!(APP_SUBMENU.last(), Some(&AppItem::Quit));
+        assert_eq!(SETTINGS_LABEL, "Settings…");
+        assert_eq!(SETTINGS_ACCELERATOR, "CmdOrCtrl+,");
+        assert!(opens_settings(SETTINGS_ID));
+        assert!(!opens_settings(CLOSE_ID));
+        // Settings is not a close item.
+        assert_eq!(close_action(SETTINGS_ID, true), None);
+        assert_eq!(OPEN_SETTINGS_EVENT, "open-settings");
     }
 }

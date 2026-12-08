@@ -48,7 +48,12 @@ function Mark({ text, q }: { text: string; q: string }) {
 
 /** Breadcrumbs: project / folder / … / file. Folders lead back to the tree open there. They start
  *  below the Files tab: the project folder, with no «file» repeating the tab. */
-export function Breadcrumb({ projectId, projectName, path, isFile }: { projectId: string; projectName: string; path: string | null; isFile: boolean }) {
+/** T21c: a file's folders, shortened in the middle when narrow: the first and the last stay. */
+export function middleFolders<T>(crumbs: T[], compact: boolean): (T | null)[] {
+  return compact && crumbs.length > 2 ? [crumbs[0], null, crumbs[crumbs.length - 1]] : crumbs
+}
+
+export function Breadcrumb({ projectId, projectName, path, isFile, compact = false }: { projectId: string; projectName: string; path: string | null; isFile: boolean; compact?: boolean }) {
   const browseTo = useFiles((s) => s.browse)
   // T21a: the tree lives in the Knowledge column: a folder crumb shows it there (Folders, group open).
   const browse = (pid: string, dir: string | null) => {
@@ -60,6 +65,37 @@ export function Breadcrumb({ projectId, projectName, path, isFile }: { projectId
   }
   const parts = path ? path.split('/') : []
   const crumb = 'shrink-0 rounded-md px-1 transition-colors duration-150 hover:bg-hover hover:text-fg'
+  if (isFile && parts.length > 0) {
+    // T21c (I15 B2): the file name first, then its folders (shortened in the middle when narrow), the
+    // full path in the tooltip: in a narrow pane the name is never the part that gets cut.
+    const name = parts[parts.length - 1]
+    const dirs = parts.slice(0, -1)
+    const folders: { label: string; dir: string | null }[] = [{ label: projectName, dir: null }, ...dirs.map((d, i) => ({ label: d, dir: dirs.slice(0, i + 1).join('/') }))]
+    const hidden = compact && folders.length > 2 ? folders.slice(1, -1).map((f) => f.label).join(' / ') : ''
+    return (
+      <nav aria-label={L.path} title={`${projectName} / ${parts.join(' / ')}`} data-testid="path-nav" className="flex min-w-0 flex-1 items-center gap-2 text-[13.5px] text-muted">
+        <span data-crumb aria-current="page" data-testid="path-file" className="min-w-0 shrink truncate px-1 text-fg">
+          {name}
+        </span>
+        <span data-testid="path-folders" className="flex min-w-0 flex-[1_1_0] items-center overflow-hidden text-[12.5px] whitespace-nowrap">
+          {middleFolders(folders, compact).map((f, i) => (
+            <Fragment key={f ? (f.dir ?? '') : '…'}>
+              {i > 0 && <span className="shrink-0 px-0.5 opacity-60">/</span>}
+              {f ? (
+                <button type="button" data-crumb className={crumb} onClick={() => browse(projectId, f.dir)}>
+                  {f.label}
+                </button>
+              ) : (
+                <span className="shrink-0 px-0.5" title={hidden} data-testid="path-ellipsis">
+                  …
+                </span>
+              )}
+            </Fragment>
+          ))}
+        </span>
+      </nav>
+    )
+  }
   return (
     <nav aria-label={L.path} className="flex min-w-0 items-center text-[13.5px] text-muted">
       <button type="button" data-crumb aria-current={parts.length === 0 ? 'page' : undefined} className={`${crumb} ${parts.length === 0 ? 'text-fg' : ''}`} onClick={() => browse(projectId, null)}>
@@ -67,19 +103,12 @@ export function Breadcrumb({ projectId, projectName, path, isFile }: { projectId
       </button>
       {parts.map((p, i) => {
         const sub = parts.slice(0, i + 1).join('/')
-        const last = i === parts.length - 1
         return (
           <Fragment key={sub}>
             <span className="px-0.5 opacity-60">/</span>
-            {last && isFile ? (
-              <span data-crumb aria-current="page" className="min-w-0 truncate px-1 text-fg">
-                {p}
-              </span>
-            ) : (
-              <button type="button" data-crumb className={crumb} onClick={() => browse(projectId, sub)}>
-                {p}
-              </button>
-            )}
+            <button type="button" data-crumb className={crumb} onClick={() => browse(projectId, sub)}>
+              {p}
+            </button>
           </Fragment>
         )
       })}
@@ -98,6 +127,7 @@ const TreeRow = memo(function TreeRow({
   open,
   icon,
   label,
+  hint,
   trailing,
   tabbable,
   setRef,
@@ -114,6 +144,8 @@ const TreeRow = memo(function TreeRow({
   open?: boolean
   icon: ReactNode
   label: ReactNode
+  /** T21c: the full text, as a tooltip (the label truncates). */
+  hint: string
   trailing?: ReactNode
   tabbable: boolean
   setRef(key: string, el: HTMLDivElement | null): void
@@ -141,7 +173,9 @@ const TreeRow = memo(function TreeRow({
     >
       {dir ? <ChevronRight className={`size-3.5 shrink-0 text-muted transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden /> : <span className="w-3.5 shrink-0" />}
       {icon}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1 truncate" title={hint}>
+        {label}
+      </span>
       {trailing}
     </div>
   )
@@ -373,6 +407,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
           open={isOpen(SMART)}
           icon={<NotebookText className={`${size} shrink-0 text-accent`} aria-hidden />}
           label={<span className="font-medium">Notes</span>}
+          hint="Notes"
           trailing={<span className="shrink-0 text-[12px] text-muted tabular-nums">{compact ? notes.length : `all .md · ${notes.length}`}</span>}
         />
       )
@@ -387,6 +422,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
           open={open}
           icon={open ? <FolderOpen className={`${size} shrink-0 text-muted`} aria-hidden /> : <Folder className={`${size} shrink-0 text-muted`} aria-hidden />}
           label={<Mark text={n.name} q={q} />}
+          hint={n.path}
           trailing={n.count > 0 ? <span className="shrink-0 text-[12px] text-muted/80 tabular-nums">{n.count}</span> : undefined}
         />
       )
@@ -398,6 +434,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
         {...common}
         current={n.path === current}
         icon={<FileIcon node={n} className={size} />}
+        hint={r.smart && n.title ? `${n.title} · ${n.path}` : n.path}
         label={
           r.smart && !compact ? (
             <>

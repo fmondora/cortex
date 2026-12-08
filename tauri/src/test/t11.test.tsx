@@ -154,12 +154,20 @@ describe('criterion 3: every project has its own place', () => {
     expect(placeStateNow(B)).toEqual({ pane: 'files', file: 'README.md', sidebarTab: 'files' })
   })
 
-  it('the sidebar 2 tab is remembered per place', async () => {
+  it('the saved sidebar 2 tab is still read and written, from the pane (T21c)', async () => {
     const state: AppStateFile = { ...emptyState(), location: { kind: 'project', id: A }, projects: { [A]: { sidebarTab: 'files' } } }
     const be = start({ state })
     expect(useResume.getState().sidebarTab[A]).toBe('files')
-    expect(screen.getByTestId('sidebar2').querySelector('[role="tab"][aria-selected="true"]')).toHaveTextContent('Knowledge')
-    fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agents' }))
+    // It no longer drives the layout: sidebar 2 follows the pane (Chat here).
+    expect(screen.getByTestId('sidebar2').querySelector('[role="tab"]')).toBeNull()
+    expect(screen.getByTestId('sidebar2-content')).toHaveAttribute('data-section', 'chat')
+    // Launching writes nothing for it; picking a pane writes the matching value, as older builds expect.
+    expect(placeStateNow(A).sidebarTab).toBe('files')
+    fireEvent.click(within(screen.getByRole('tablist', { name: 'Area pane' })).getByRole('tab', { name: 'Agents' }))
+    await savedState(be, (s) => s.projects[A]?.sidebarTab === 'agents' && s.projects[A]?.pane === 'agents')
+    act(() => useWork.getState().setPane(A, 'files'))
+    await savedState(be, (s) => s.projects[A]?.sidebarTab === 'files')
+    act(() => useWork.getState().setPane(A, 'session'))
     await savedState(be, (s) => s.projects[A]?.sidebarTab === 'agents')
   })
 })

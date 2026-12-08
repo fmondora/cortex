@@ -1,6 +1,7 @@
-// The bot sidebar: the same tabs as a project (Chat · Files · Agents) on the bot folder, with runs,
-// log and tasks under Agents; then Enabled projects, Settings, Theme. And the Bots section in the
-// project sidebar, with the same checkboxes and the queue line.
+// The bot sidebar: like an area's, it follows the bot pane (T21c: no tabs of its own): the chats, the
+// Knowledge sources of the bot folder, or the agentic map with runs, log and tasks beside Agents; then
+// Enabled areas, Settings, Theme. And the Bots section in the area sidebar, with the same checkboxes
+// and the counter.
 
 import { useEffect, useState } from 'react'
 import { Minus, Palette, Play, Plus, Settings2, Square } from 'lucide-react'
@@ -11,16 +12,14 @@ import type { BotTasks, BotView, Project, Proposal } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useBotList, useBots } from '../state/bots'
 import { useWork } from '../state/work'
-import { useResume } from '../state/resume'
 import { useThemeFor } from '../themes/ThemeProvider'
 import { ThemeMark } from '../themes/marks'
 import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { botPlace, MODE_LABEL, stateLabel } from './model'
 import { BotGlyph } from './BotIcon'
 import { AgenticSide } from '../agentic/AgenticSide'
-import { L, P, SIDEBAR_TABS, T } from '../ui/labels'
-
-type Tab = (typeof SIDEBAR_TABS)[number]['value']
+import { L, P, T } from '../ui/labels'
+import { Sidebar2Frame } from '../shell/Sidebar2Frame'
 
 export const heading = 'mb-1.5 text-[12.5px] font-semibold text-muted'
 const pill = 'inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 text-[12px] hover:bg-hover disabled:opacity-40'
@@ -99,7 +98,9 @@ function BotWork({ v, place }: { v: BotView; place: Project }) {
         <ul className="space-y-1">
           {[...tasks.received.map((t) => ({ t, dir: 'to do' })), ...tasks.sent.map((t) => ({ t, dir: 'handed off' }))].slice(0, 12).map(({ t, dir }) => (
             <li key={t.id} className="flex gap-2 text-[12.5px]">
-              <span className="min-w-0 flex-1 truncate">{t.title}</span>
+              <span className="min-w-0 flex-1 truncate" title={t.title}>
+                {t.title}
+              </span>
               <span className="shrink-0 text-muted">
                 {dir} · {t.status}
               </span>
@@ -125,7 +126,7 @@ function BotWork({ v, place }: { v: BotView; place: Project }) {
         <ul>
           {logs.slice(0, 15).map((l) => (
             <li key={l}>
-              <button type="button" onClick={() => openInPane(place.id, l)} className="w-full truncate rounded px-1 py-0.5 text-left text-[12.5px] hover:bg-hover">
+              <button type="button" title={l} onClick={() => openInPane(place.id, l)} className="w-full truncate rounded px-1 py-0.5 text-left text-[12.5px] hover:bg-hover">
                 {l.replace(/^registro\//, '').replace(/\.md$/, '')}
               </button>
             </li>
@@ -149,7 +150,9 @@ function EnabledProjects({ v }: { v: BotView }) {
       {projects.map((p) => (
         <label key={p.id} className="flex items-center gap-2 rounded-lg px-2 py-0.5 text-[13px] hover:bg-hover">
           <input type="checkbox" aria-label={`Enable on ${p.name}`} disabled={!writable} checked={on(p.id)} onChange={(e) => void setEnabled(v.config.id, p.id, e.target.checked)} />
-          <span className="truncate">{p.name}</span>
+          <span className="truncate" title={p.name}>
+            {p.name}
+          </span>
         </label>
       ))}
     </section>
@@ -195,73 +198,58 @@ function BotThemeRow({ v }: { v: BotView }) {
 export function BotSidebar({ v, open }: { v: BotView; open: boolean }) {
   const place = botPlace(v)
   const r = useThemeFor(v.config.themeId ?? null)
-  // T11: the tab is kept per bot (and remembered on reopen).
-  const tab: Tab = useResume((s) => s.sidebarTab[place.id] ?? 'chat')
-  const setTab = (t: Tab) => useResume.getState().setSidebarTab(place.id, t)
+  // T21c: no tabs of its own: it follows the bot pane (the saved `sidebarTab` is only kept for older builds).
+  const pane = useWork((s) => s.pane[place.id])
+  const section = pane === 'files' ? 'files' : pane === 'agents' ? 'agents' : 'chat'
   return (
-    <div
-      inert={!open}
-      data-testid="sidebar2"
-      data-open={open}
-      {...themeAttrs(r)}
-      className={`shrink-0 overflow-hidden border-line bg-side transition-[width] duration-200 ease-out ${open ? 'w-[280px] border-r' : 'w-0'}`}
-    >
-      <aside aria-label={L.botBar} className="flex h-full w-[280px] flex-col">
-        <div className="flex items-center gap-3 px-5 pt-5 pb-3">
-          <BotGlyph symbol={v.config.symbol} color={v.config.color} size={34} />
-          <div className="min-w-0">
-            <h2 className="truncate text-[16px] font-semibold tracking-tight">{v.config.name}</h2>
-            <p className="truncate text-[12.5px] text-muted">{v.config.role || 'bot'}</p>
+    <Sidebar2Frame open={open} theme={themeAttrs(r)}>
+      {(width) => (
+        <aside aria-label={L.botBar} style={{ width }} className="flex h-full flex-col">
+          <div className="flex items-center gap-3 px-5 pt-5 pb-3">
+            <BotGlyph symbol={v.config.symbol} color={v.config.color} size={34} />
+            <div className="min-w-0">
+              <h2 className="truncate text-[16px] font-semibold tracking-tight" title={v.config.name}>
+                {v.config.name}
+              </h2>
+              <p className="truncate text-[12.5px] text-muted" title={v.config.role || 'bot'}>
+                {v.config.role || 'bot'}
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="px-4 pb-2">
-          <div role="tablist" aria-label={L.botSections} className="flex rounded-full bg-hover p-0.5">
-            {SIDEBAR_TABS.map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.value}
-                onClick={() => setTab(t.value)}
-                className={`flex-1 rounded-full px-2.5 py-1 text-[12.5px] transition-colors duration-150 ${tab === t.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div aria-label={L.botContents} role="region" data-testid="sidebar2-content" data-section={section} className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-4">
+            {section === 'chat' ? (
+              <ChatList projectId={place.id} />
+            ) : section === 'agents' ? (
+              <>
+                <AgenticSide placeId={place.id} bot />
+                <BotWork v={v} place={place} />
+              </>
+            ) : (
+              <KnowledgeSources key={place.id} project={place} bot actions />
+            )}
           </div>
-        </div>
-        <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-4">
-          {tab === 'chat' ? (
-            <ChatList projectId={place.id} />
-          ) : tab === 'agents' ? (
-            <>
-              <AgenticSide placeId={place.id} bot />
-              <BotWork v={v} place={place} />
-            </>
-          ) : (
-            <KnowledgeSources key={place.id} project={place} bot actions />
-          )}
-        </div>
-        <div className="max-h-[35%] overflow-y-auto border-t border-line pt-2">
-          <EnabledProjects v={v} />
-        </div>
-        <div className="border-t border-line px-2 pt-2 pb-3">
-          <button
-            type="button"
-            data-nav
-            onClick={() => useWork.getState().setPane(place.id, 'settings')}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-muted hover:bg-hover hover:text-fg"
-          >
-            <Settings2 className="size-3.5" aria-hidden /> {L.settings}
-          </button>
-          <BotThemeRow v={v} />
-        </div>
-      </aside>
-    </div>
+          <div className="max-h-[35%] overflow-y-auto border-t border-line pt-2">
+            <EnabledProjects v={v} />
+          </div>
+          <div className="border-t border-line px-2 pt-2 pb-3">
+            <button
+              type="button"
+              data-nav
+              onClick={() => useWork.getState().setPane(place.id, 'settings')}
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] text-muted hover:bg-hover hover:text-fg"
+            >
+              <Settings2 className="size-3.5" aria-hidden /> {L.settings}
+            </button>
+            <BotThemeRow v={v} />
+          </div>
+        </aside>
+      )}
+    </Sidebar2Frame>
   )
 }
 
-/** Bots section in the project bar: bot checkboxes and «Concurrent bots: N of [– M +] · queued: K». */
+/** Bots section in the area bar: bot checkboxes and «Bots: N of [– M +] running» (T21c; the queued
+ *  count in the tooltip). */
 export function ProjectBots({ project }: { project: Project }) {
   const bots = useBotList()
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
@@ -283,21 +271,23 @@ export function ProjectBots({ project }: { project: Project }) {
           <input type="checkbox" aria-label={T.botOnThisArea(v.config.name)} disabled={!writable} checked={on(v)} onChange={(e) => void setEnabled(v.config.id, project.id, e.target.checked)} />
           <button type="button" onClick={() => select({ kind: 'bot', id: v.config.id })} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
             <BotGlyph symbol={v.config.symbol} color={v.config.color} size={16} />
-            <span className="truncate">{v.config.name}</span>
+            <span className="truncate" title={v.config.name}>
+              {v.config.name}
+            </span>
           </button>
         </div>
       ))}
       {queue && (
-        <p className="mt-1.5 flex items-center gap-1 px-2 text-[12px] text-muted" data-testid="bot-queue">
-          Concurrent bots: {queue.running} of{' '}
-          <button type="button" aria-label="One fewer" disabled={!writable || queue.max <= 1} onClick={() => void setMaxBots(project.id, queue.max - 1)} className="grid size-5 place-items-center rounded-full border border-line hover:bg-hover disabled:opacity-40">
+        <p className="mt-1.5 flex min-w-0 items-center gap-1 px-2 text-[12px] whitespace-nowrap text-muted" data-testid="bot-queue" title={T.botsQueueHint(queue.running, queue.max, queue.queued)}>
+          <span className="shrink-0">{T.botsRunningLead(queue.running)}</span>{' '}
+          <button type="button" aria-label="One fewer" disabled={!writable || queue.max <= 1} onClick={() => void setMaxBots(project.id, queue.max - 1)} className="grid size-5 shrink-0 place-items-center rounded-full border border-line hover:bg-hover disabled:opacity-40">
             <Minus className="size-3" aria-hidden />
-          </button>
-          <span className="text-fg tabular-nums">{` ${queue.max} `}</span>
-          <button type="button" aria-label="One more" disabled={!writable || queue.max >= 10} onClick={() => void setMaxBots(project.id, queue.max + 1)} className="grid size-5 place-items-center rounded-full border border-line hover:bg-hover disabled:opacity-40">
+          </button>{' '}
+          <span className="shrink-0 text-fg tabular-nums">{queue.max}</span>{' '}
+          <button type="button" aria-label="One more" disabled={!writable || queue.max >= 10} onClick={() => void setMaxBots(project.id, queue.max + 1)} className="grid size-5 shrink-0 place-items-center rounded-full border border-line hover:bg-hover disabled:opacity-40">
             <Plus className="size-3" aria-hidden />
           </button>{' '}
-          · queued: {queue.queued}
+          <span className="min-w-0 truncate">{P.botsRunningTail}</span>
         </p>
       )}
     </section>

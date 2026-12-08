@@ -1,7 +1,8 @@
 // The «a level does not repeat its parent» check on the real DOM: used by the tests (vitest) and by the
 // T9 smoke in the test window. The levels:
 //   1. the chosen thing: the active item of bar 1 and the title of sidebar 2 (same level, two views);
-//   2. the section: the chosen tab of sidebar 2 and the pane's (same level);
+//   2. the section: the pane's chosen tab (T21c: sidebar 2 has no tabs of its own; a tab there would
+//      still count, same level);
 //   3. the pane's breadcrumbs, which start from the level below the tab;
 //   4. the pane's title (`h1`).
 // Two consecutive levels do not have the same name, and no visible tab has the title's name.

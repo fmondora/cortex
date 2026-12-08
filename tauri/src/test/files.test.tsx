@@ -227,7 +227,8 @@ describe('note: autosalvataggio, conflitti, osservatore', () => {
   it("new note from the theme's template, in the folder being viewed", async () => {
     const be = await start({ pane: 'files' })
     await screen.findByTestId('files-count')
-    fireEvent.click(screen.getByRole('button', { name: /New note/ }))
+    // T21c: sidebar 2 follows the pane and has its own (compact) «New note» too: the pane's one here.
+    fireEvent.click(within(screen.getByTestId('files-browser')).getByRole('button', { name: /New note/ }))
     const menu = screen.getByRole('menu', { name: 'Template' })
     // Cortex theme: the airy note first.
     expect(within(menu).getAllByRole('menuitem')[0]).toHaveTextContent('Airy note')
@@ -265,7 +266,9 @@ describe('⌘P, @file, file next to the chat', () => {
     fireEvent.keyDown(again, { key: 'Enter', metaKey: true })
     expect(useWork.getState().pane[P]).toBe('chat')
     expect(await screen.findByTestId('side-split')).toBeInTheDocument()
-    expect(within(screen.getByTestId('side-file')).getByText('src/main.ts')).toBeInTheDocument()
+    // T21c: the name first, the folder after it, the whole path in the tooltip.
+    expect(within(screen.getByTestId('side-file')).getByTestId('path-file')).toHaveTextContent('main.ts')
+    expect(within(screen.getByTestId('side-file')).getByTitle('src/main.ts')).toBeInTheDocument()
   })
 
   it("«@» in the composer opens the project's files; the chosen file goes in backticks", async () => {

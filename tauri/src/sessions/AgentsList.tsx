@@ -1,5 +1,5 @@
-// Sidebar › Agents: the Map of the agentic system (T6), «Running now», the Sessions (status, branch)
-// and the open Terminals.
+// Sidebar 2 beside the Terminal pane (or a Session): «Running now», the Sessions (status, branch) and
+// the open Terminals. T21c: the agentic map lives beside the Agents pane (`AgenticSide`).
 
 import { useEffect } from 'react'
 import { GitBranch, Plus, SquareTerminal } from 'lucide-react'
@@ -7,7 +7,6 @@ import type { Project, SessionView, TerminalInfo } from '../ipc/types'
 import { useApp } from '../state/store'
 import { pausedLabel, terminalLabel, useWork } from '../state/work'
 import { StatusBadge } from './SessionPane'
-import { AgenticSide } from '../agentic/AgenticSide'
 import { heading } from '../bots/BotSidebar'
 import { L, P } from '../ui/labels'
 
@@ -24,7 +23,9 @@ function TerminalRow({ t, onOpen }: { t: TerminalInfo; onOpen(): void }) {
     <li className="flex items-center">
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-hover" data-paused={paused ? t.terminal.stopReason : undefined}>
         <SquareTerminal className="size-3.5 shrink-0 text-muted" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">{t.terminal.title}</span>
+        <span className="min-w-0 flex-1 truncate" title={t.terminal.title}>
+          {t.terminal.title}
+        </span>
         <span className="shrink-0 text-[11.5px] text-muted">{terminalLabel(t)}</span>
       </button>
       {/* T10a: when paused, Reopen goes to the terminal (which resumes with --resume). */}
@@ -42,10 +43,12 @@ function SessionRow({ v, onOpen }: { v: SessionView; onOpen(): void }) {
     <li>
       <button type="button" onClick={onOpen} className="w-full rounded-lg px-2 py-1.5 text-left hover:bg-hover" data-testid="session-row">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[13px]">{v.session.title}</span>
+          <span className="min-w-0 flex-1 truncate text-[13px]" title={v.session.title}>
+            {v.session.title}
+          </span>
           <StatusBadge status={v.session.status} />
         </span>
-        <span className="mt-0.5 flex items-center gap-1 truncate text-[11.5px] text-muted">
+        <span className="mt-0.5 flex items-center gap-1 truncate text-[11.5px] text-muted" title={v.diffText ? `${v.session.branch} · ${v.diffText}` : v.session.branch}>
           <GitBranch className="size-3 shrink-0" aria-hidden />
           <span className="truncate font-mono">{v.session.branch}</span>
           {v.diffText && <span className="shrink-0">· {v.diffText}</span>}
@@ -78,7 +81,6 @@ export function AgentsList({ project }: { project: Project }) {
 
   return (
     <div className="text-[13px]">
-      <AgenticSide placeId={pid} />
       <Heading>{L.runningNow}</Heading>
       {liveTerminals.length + liveSessions.length === 0 ? (
         <p className="px-2 text-[12.5px] text-muted">Nothing running.</p>

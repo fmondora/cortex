@@ -216,13 +216,14 @@ async function shellWithSessions(views = [sessionView('S1', P), sessionView('S2'
   const be = fakeBackend(boot, [], views)
   act(() => useApp.getState().init(boot, be.api))
   render(<Shell />)
-  fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agents' }))
+  // T21c: sidebar 2 follows the pane: beside Terminal it lists what runs, the Sessions and the terminals.
+  fireEvent.click(within(screen.getByRole('tablist', { name: 'Area pane' })).getByRole('tab', { name: 'Terminal' }))
   await screen.findByRole('list', { name: 'Sessions' })
   return be
 }
 
 describe('Sessions: list and buttons', () => {
-  it('sidebar 2 › Agents: running, sessions with status and branch, terminals', async () => {
+  it('sidebar 2 beside Terminal: running, sessions with status and branch, terminals', async () => {
     await shellWithSessions()
     const list = screen.getByRole('list', { name: 'Sessions' })
     const rows = within(list).getAllByTestId('session-row')
@@ -265,8 +266,10 @@ describe('Sessions: list and buttons', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
     fireEvent.click(within(screen.getByRole('group', { name: /Discard the session/ })).getByRole('button', { name: 'Discard' }))
     await waitFor(() => expect(be.api.discardSession).toHaveBeenCalledWith('S1'))
+    await waitFor(() => expect(useWork.getState().pane[P]).toBe('chat'))
+    // T21c: the Sessions list is beside the Terminal pane.
+    fireEvent.click(within(screen.getByRole('tablist', { name: 'Area pane' })).getByRole('tab', { name: 'Terminal' }))
     await waitFor(() => expect(within(screen.getByRole('list', { name: 'Sessions' })).queryByText('Sessione S1')).toBeNull())
-    expect(useWork.getState().pane[P]).toBe('chat')
   })
 
   it('agent working: Approve and Discard disabled, Stop available', async () => {

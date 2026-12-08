@@ -42,21 +42,28 @@ import { runKnowledgePerfSmoke } from './files/smokeKnowledgePerf'
 import { runKnowledgeWritesSmoke } from './files/smokeKnowledgeWrites'
 import { runMcpSmoke } from './mcp/smokeMcp'
 import { runReviewSmoke } from './shell/smokeReview'
+import { runShellSmoke } from './shell/smokeShell'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
 
-/** ⌘B (or Ctrl+B) opens and closes sidebar 2. */
+/** ⌘B (or Ctrl+B) opens and closes sidebar 2. T21c: ⌘, (or Ctrl+,) opens Settings, from anywhere (a
+ *  focused text field too: the capture phase sees it first); pressed again it keeps the one dialog. */
 export function useSidebarShortcut() {
   const toggle = useApp((s) => s.toggleSidebar2)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (e.key.toLowerCase() === 'b') {
         e.preventDefault()
         toggle()
+      } else if (e.key === ',') {
+        e.preventDefault()
+        e.stopPropagation()
+        useApp.getState().setSettingsOpen(true)
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [toggle])
 }
 
@@ -153,6 +160,8 @@ function useAppEvents() {
         closeTab: () => {
           if (!closeTabFromMenu()) void api.setNotesTabs(false).catch(() => undefined)
         },
+        // T21c: the app menu's «Settings…» (⌘,).
+        openSettings: () => useApp.getState().setSettingsOpen(true),
         // T18c: the search index's progress.
         knowledgeIndexChanged: (s) => useSearch.getState().setStatus(s),
         triageChanged: () => void useAttention.getState().loadTriage(),
@@ -701,6 +710,18 @@ function useAskSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=shell-usability (T21c, debug only): one switcher, the editor header, sidebar 2's width and texts, ⌘, (see `shell/smokeShell.ts`). */
+function useShellSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'shell-usability' || !api || started.current) return
+    started.current = true
+    void runShellSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=review (T14, debug only): forged workspaces and a held worktree (see `shell/smokeReview.ts`). */
 function useReviewSmoke() {
   const boot = useApp((s) => s.boot)
@@ -725,6 +746,7 @@ export function Shell() {
   useMcpSmoke()
   useSearchSmoke()
   useAskSmoke()
+  useShellSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

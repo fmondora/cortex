@@ -88,6 +88,8 @@ fn settings_patch() {
     assert_eq!(p.theme_id.as_deref(), Some("teamsystem"));
     assert_eq!(p.terminal_renderer, Some(TerminalRenderer::Dom));
     assert_eq!(p.claude_renderer, Some(ClaudeRenderer::Classic));
+    // T21c: `sidebar2Width: null` = «back to the default» (the key is removed).
+    assert_eq!(p.sidebar2_width, Some(None));
     let empty: AppSettingsPatch = serde_json::from_str("{}").unwrap();
     assert_eq!(empty.last_location, None);
 }

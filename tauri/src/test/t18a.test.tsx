@@ -53,7 +53,8 @@ describe('criterion 1: «Files» is gone, Knowledge shows four source groups', (
     start()
     const pane = within(screen.getByRole('tablist', { name: L.projectPane }))
     expect(pane.getByRole('tab', { name: 'Knowledge' })).toHaveAttribute('aria-selected', 'true')
-    expect(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Knowledge' })).toBeInTheDocument()
+    // T21c: sidebar 2 has no tabs; beside the Knowledge pane it shows the source groups.
+    expect(screen.getByTestId('sidebar2-content')).toHaveAttribute('data-section', 'files')
     expect(screen.queryByRole('tab', { name: 'Files' })).toBeNull()
     await waitFor(() => expect(screen.getByTestId('knowledge-sources')).toBeInTheDocument())
   })
@@ -100,8 +101,12 @@ describe('criterion 1: «Files» is gone, Knowledge shows four source groups', (
     expect(within(screen.getByTestId('sidebar2')).getByTestId('knowledge-sources')).toBeInTheDocument()
     // The sidebar keeps Quick open and New note.
     expect(within(screen.getByTestId('sidebar2')).getByRole('button', { name: /New note/ })).toBeInTheDocument()
+    // T21c: the saved tab no longer moves them; closing sidebar 2 (⌘B) does: the pane shows them.
     act(() => useResume.getState().setSidebarTab(P, 'chat'))
+    expect(within(screen.getByTestId('sidebar2')).getByTestId('knowledge-sources')).toBeInTheDocument()
+    act(() => useApp.getState().toggleSidebar2())
     await waitFor(() => expect(within(screen.getByRole('main')).getByTestId('knowledge-sources')).toBeInTheDocument())
+    expect(screen.getAllByTestId('knowledge-sources')).toHaveLength(1)
   })
 })
 

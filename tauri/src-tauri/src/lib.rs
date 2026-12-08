@@ -2780,6 +2780,92 @@ fn smoke_editor_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T21c smoke (debug builds only) ---------- */
+
+/// T21c smoke (`CORTEX_SMOKE=shell-usability`): the frontend walked the panes (one switcher, sidebar 2
+/// following them), measured sidebar 2's texts at its minimum width, resized and reset it, checked the
+/// editor header of a 360 px split pane and pressed ⌘,. Here: after the reset, `tauri-settings.json`
+/// must not hold `sidebar2Width` (absent = the default; no format change).
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_shell_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some(smoke::SHELL_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64()).unwrap_or(u64::MAX);
+    let flag = |k: &str| report.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let mut error = report.get("error").cloned();
+    let file =
+        std::fs::read_to_string(settings::settings_path(&state.gate.path())).unwrap_or_default();
+    let key_on_disk = file.contains("sidebar2Width");
+    if error.is_none() && key_on_disk {
+        error = Some(serde_json::Value::String(
+            "sidebar2Width still in tauri-settings.json after the reset".into(),
+        ));
+    }
+    let headers = num("headers");
+    let ok = error.is_none()
+        && num("switchers") == 1
+        && num("trees") <= 1
+        && num("clippedWithoutTooltip") == 0
+        && num("clippedWithTooltip") >= 1
+        && num("savedWidth") == 360
+        && num("widthAfterReset") == 300
+        && flag("resetRemovesKey")
+        && headers == 2
+        && num("narrowHeaders") >= 1
+        && num("modeMenus") == num("narrowHeaders")
+        && num("headerOverlaps") == 0
+        && num("namesWhole") == headers
+        && flag("fromField")
+        && num("settingsDialogs") == 1;
+    let field = |k: &str| report.get(k).cloned().unwrap_or(serde_json::Value::Null);
+    let mut line = format!(
+        r#"{{"smoke":"{}","switchers":{},"trees":{},"sections":{},"clippedWithoutTooltip":{},"clippedWithTooltip":{},"savedWidth":{},"widthAfterReset":{},"keyAfterReset":{},"headerWidths":{},"narrowHeaders":{},"modeMenus":{},"headerOverlaps":{},"namesWhole":{},"settingsDialogs":{}"#,
+        if ok { "ok" } else { "error" },
+        field("switchers"),
+        field("trees"),
+        field("sections"),
+        field("clippedWithoutTooltip"),
+        field("clippedWithTooltip"),
+        field("savedWidth"),
+        field("widthAfterReset"),
+        key_on_disk,
+        field("headerWidths"),
+        field("narrowHeaders"),
+        field("modeMenus"),
+        field("headerOverlaps"),
+        field("namesWhole"),
+        field("settingsDialogs"),
+    );
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    if !ok {
+        for k in ["clipped", "overlapping", "steps", "fromField", "names"] {
+            if let Some(v) = report.get(k) {
+                line.push_str(&format!(r#","{k}":{v}"#));
+            }
+        }
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_shell_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T21c test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T18a smoke (debug builds only) ---------- */
 
 /// T18a smoke (`CORTEX_SMOKE=knowledge-sources`): the frontend opened the Knowledge pane, counted the
@@ -4220,6 +4306,7 @@ pub fn run() {
             smoke_tabs_report,
             smoke_split_report,
             smoke_editor_report,
+            smoke_shell_report,
             smoke_knowledge_report,
             smoke_mcp_report,
             smoke_restore_first,
@@ -4231,6 +4318,11 @@ pub fn run() {
             triage_commands::smoke_checks_triage
         ])
         .on_menu_event(|app, event| {
+            // T21c: «Settings…» (⌘,) opens Settings in the UI.
+            if menu::opens_settings(event.id().as_ref()) {
+                let _ = app.emit_to("main", menu::OPEN_SETTINGS_EVENT, ());
+                return;
+            }
             let state = app.state::<AppState>();
             let notes = state.notes_tabs.load(Ordering::SeqCst);
             match menu::close_action(event.id().as_ref(), notes) {

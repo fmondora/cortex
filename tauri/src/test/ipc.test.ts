@@ -74,6 +74,9 @@ describe('IPC samples shared with Rust', () => {
   it('AppSettingsPatch', () => {
     expect(isAppSettingsPatch(sample('settings-patch.json'))).toBe(true)
     expect(isAppSettingsPatch({ variant: 'viola' })).toBe(false)
+    // T21c: the optional width, a number or null (back to the default).
+    expect(isAppSettingsPatch({ sidebar2Width: 320 })).toBe(true)
+    expect(isAppSettingsPatch({ sidebar2Width: 'wide' })).toBe(false)
   })
   it('CortexError', () => {
     const e = sample('error-readonly.json')
@@ -134,6 +137,9 @@ describe('IPC samples shared with Rust', () => {
     expect(isRunningItem({ ...running[0], startedBy: { type: 'nessuno' } })).toBe(false)
     const full = sample('app-settings.json')
     expect(isFullSettings(full)).toBe(true)
+    // T21c: `sidebar2Width` is optional (a file without it is still valid).
+    const { sidebar2Width: _w, ...older } = full.app
+    expect(isFullSettings({ ...full, app: older })).toBe(true)
     expect(isThemesLoad(full.themes)).toBe(true)
     // Agent environment variables arrive by name only.
     expect(isFullSettings({ ...full, agents: [{ ...full.agents[1], environment: { OPENAI_API_KEY: 'x' } }] })).toBe(false)

@@ -77,10 +77,12 @@ describe('mappa', () => {
     expect(empty).toHaveTextContent('CLAUDE.md')
   })
 
-  it('sidebar 2 › Agents: entry to the map with counts and the first agents', async () => {
+  it('sidebar 2 beside Agents: entry to the map with counts and the first agents', async () => {
     start({ pane: false })
-    fireEvent.click(within(screen.getByTestId('sidebar2')).getByRole('tab', { name: 'Agents' }))
-    const open = await screen.findByTestId('open-agentic-map')
+    // T21c: the pane's tab is the only switcher; sidebar 2 follows it.
+    expect(screen.queryByTestId('open-agentic-map')).toBeNull()
+    fireEvent.click(within(screen.getByRole('tablist', { name: 'Area pane' })).getByRole('tab', { name: 'Agents' }))
+    const open = await within(screen.getByTestId('sidebar2')).findByTestId('open-agentic-map')
     await waitFor(() => expect(open).toHaveTextContent('5 agents · 3 MCP · 3 instruction files'))
     fireEvent.click(open)
     expect(useWork.getState().pane[P]).toBe('agents')

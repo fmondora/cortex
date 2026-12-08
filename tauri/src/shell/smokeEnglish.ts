@@ -8,7 +8,8 @@
 // T17: the same walk with CORTEX_SMOKE=areas looks for the old name «Project» instead
 // (`ui/areaWords.ts`); CORTEX_SMOKE=areas-plant plants one on every screen, to prove the check bites.
 // T18d: the `areas` walk also reports a section named «Files» (`filesSections`); the plant adds a «Files»
-// tab too.
+// tab too. T21c: sidebar 2 has no tabs and follows the pane: each pane screen also waits for sidebar 2's
+// matching section (chats, Sessions and terminals, source groups, agentic map), so its text is checked.
 
 import type { IpcClient } from '../ipc/client'
 import type { Project } from '../ipc/types'
@@ -38,6 +39,8 @@ function until(cond: () => boolean, ms = 15_000): Promise<boolean> {
 }
 
 const q = (sel: string) => document.querySelector<HTMLElement>(sel)
+/** T21c: sidebar 2 shows the section of the pane on screen. */
+const beside = (section: string) => q('[data-testid="sidebar2-content"]')?.dataset.section === section
 const settle = () => new Promise((r) => setTimeout(r, 150))
 
 export type WalkMode = 'english' | 'areas' | 'areas-plant'
@@ -81,20 +84,20 @@ export async function runEnglishSmoke(api: IpcClient, projects: Project[], mode:
     const select = (s: Parameters<ReturnType<typeof useApp.getState>['select']>[0]) => useApp.getState().select(s)
 
     select({ kind: 'project', id: pid })
-    await screen('projects · empty chat', () => q('main h1')?.textContent === L.noChat)
+    await screen('projects · empty chat', () => q('main h1')?.textContent === L.noChat && beside('chat'))
 
     useChats.getState().setApi(api)
     const chatId = await useChats.getState().newChat(pid)
     await screen('chat', () => !!chatId && !!q('textarea[aria-label]'))
 
     useWork.getState().setPane(pid, 'terminal')
-    await screen('terminal', () => (q('main')?.textContent ?? '').includes('No terminals open'))
+    await screen('terminal', () => (q('main')?.textContent ?? '').includes('No terminals open') && beside('work'))
 
     useWork.getState().setPane(pid, 'files')
     // T19a: typed tabs come back after a restart (the second walk starts on the first one's Ask tab):
     // a new tab shows the browser.
     useFiles.getState().newTab(pid)
-    await screen('files', () => !!q('[data-testid=files-browser]'))
+    await screen('files', () => !!q('[data-testid=files-browser]') && beside('files'))
 
     // T18d: Knowledge › Ask (a tab of the Knowledge pane).
     useFiles.getState().openItem(pid, { kind: 'ask', ref: `ask:${pid}`, title: L.ask }, { newTab: true })
@@ -102,13 +105,13 @@ export async function runEnglishSmoke(api: IpcClient, projects: Project[], mode:
 
     useWork.getState().setPane(pid, 'agents')
     useAgentic.getState().go(pid, { type: 'map' })
-    await screen('agents · map', () => !!q('[data-testid=agentic-map]') || !!q('[data-testid=agentic-empty]'))
+    await screen('agents · map', () => (!!q('[data-testid=agentic-map]') || !!q('[data-testid=agentic-empty]')) && beside('agents'))
     useAgentic.getState().go(pid, { type: 'market' })
     await screen('agents · marketplace', () => !!q('[data-testid=marketplace]'))
 
     useWork.setState({ currentSession: { ...useWork.getState().currentSession, [pid]: null } })
     useWork.getState().setPane(pid, 'session')
-    await screen('new Session', () => q('main h1')?.textContent === L.newSession)
+    await screen('new Session', () => q('main h1')?.textContent === L.newSession && beside('work'))
 
     select({ kind: 'attention' })
     await screen('attention', () => !!q('main h1'))

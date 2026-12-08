@@ -41,7 +41,7 @@ describe('T17 glossary', () => {
     expect(L.noProjects).toBe('No areas yet')
     expect(L.pickProject).toBe('Pick an area')
     expect(L.startAnyway).toBe('Start anyway in the area folder')
-    expect([L.projectBar, L.projectPane, L.projectSections, L.projectBots, L.projectAgents]).toEqual(['Area bar', 'Area pane', 'Area sections', 'Area bots', 'Area agents'])
+    expect([L.projectBar, L.projectPane, L.areaContents, L.projectBots, L.projectAgents]).toEqual(['Area bar', 'Area pane', 'Area contents', 'Area bots', 'Area agents'])
     expect([L.areaName, L.areaTheme, L.area, L.allAreas]).toEqual(['Area name', 'Area theme', 'Area', 'All areas'])
     expect(P.projectFolder).toBe('area folder')
     expect(P.areaThemeNote).toMatch(/^An area’s theme/)

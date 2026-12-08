@@ -52,8 +52,10 @@ pub fn resting() -> bool {
 /// `checks-triage` (T20b: `cortex_run_check` from a bot turn, a `#triage` note as a task) and
 /// `bot-schedule` (T20c: the bot scheduler on a fake clock, the only mode that starts timers) and
 /// `knowledge-perf` (T21a: the cold open of a large area, two launches, and the launch work's order) and
-/// `knowledge-writes` (T21b: an agent writing ten notes a second into an area open on Knowledge).
-pub const MODES: [&str; 28] = [
+/// `knowledge-writes` (T21b: an agent writing ten notes a second into an area open on Knowledge) and
+/// `shell-usability` (T21c: one switcher, the editor header in a 360 px pane, sidebar 2's width and
+/// texts, ⌘, for Settings).
+pub const MODES: [&str; 29] = [
     "chat",
     "terminal",
     "session",
@@ -82,7 +84,11 @@ pub const MODES: [&str; 28] = [
     SCHEDULE_MODE,
     PERF_MODE,
     WRITES_MODE,
+    SHELL_MODE,
 ];
+
+/// T21c (I15 B1, B2, B7, B8): the shell usability smoke.
+pub const SHELL_MODE: &str = "shell-usability";
 
 /// T21b (I15 A): the Knowledge writes smoke; the search index starts at launch.
 pub const WRITES_MODE: &str = "knowledge-writes";

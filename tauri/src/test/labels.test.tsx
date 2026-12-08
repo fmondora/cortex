@@ -15,7 +15,7 @@ import { useBots } from '../state/bots'
 import { useChats } from '../state/chats'
 import { useFiles } from '../state/files'
 import { useWork, type Pane } from '../state/work'
-import { BOT_PANE_TABS, chatTitle, fromGlossary, GLOSSARY, L, PROJECT_PANE_TABS, SIDEBAR_TABS, TAB_ORDER, TEMPLATES } from '../ui/labels'
+import { BOT_PANE_TABS, chatTitle, fromGlossary, GLOSSARY, L, PROJECT_PANE_TABS, TAB_ORDER, TEMPLATES } from '../ui/labels'
 import { italianStrings, looksItalian } from '../ui/italian'
 import { navLevels, ownText, repeatedLabels } from '../ui/navCheck'
 import { fixtureData } from './fixtureData'
@@ -99,10 +99,9 @@ describe('glossario', () => {
     expect(PROJECT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Terminal', 'Knowledge', 'Agents'])
     // The bot skips Terminal; in the pane it appends Settings at the end.
     expect(BOT_PANE_TABS.map((t) => t.label)).toEqual(['Chat', 'Knowledge', 'Agents', 'Settings'])
-    // Sidebar 2 (project and bot) skips Terminal, which is only in the pane.
-    expect(SIDEBAR_TABS.map((t) => t.label)).toEqual(['Chat', 'Knowledge', 'Agents'])
+    // T21c: sidebar 2 has no tabs of its own (it follows the pane).
     const order = (xs: Pane[]) => xs.filter((x) => TAB_ORDER.includes(x)).map((x) => TAB_ORDER.indexOf(x))
-    for (const tabs of [PROJECT_PANE_TABS, BOT_PANE_TABS, SIDEBAR_TABS]) {
+    for (const tabs of [PROJECT_PANE_TABS, BOT_PANE_TABS]) {
       const idx = order(tabs.map((t) => t.value))
       expect(idx).toEqual([...idx].sort((a, b) => a - b))
     }
@@ -158,10 +157,10 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
     const map = sample<AgenticMap>('agentic-map.json')
     const data = ['alfa', 'beta', 'gamma mancante', 'note', 'Sessione S1', 'Come funziona il parser?', ...map.agents.map((a) => a.name), ...map.pipelines.map((p) => p.name)]
 
-    // Sidebar 2: same order as the pane, without Terminal; it opens on Chat.
+    // T21c: sidebar 2 has no tabs; it follows the pane, which is the only switcher.
     const side = () => within(screen.getByTestId('sidebar2'))
-    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Knowledge', 'Agents'])
-    expect(side().getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
+    expect(side().queryAllByRole('tab')).toHaveLength(0)
+    expect(screen.getByTestId('sidebar2-content')).toHaveAttribute('data-section', 'chat')
     const pane = () => within(screen.getByRole('tablist', { name: 'Area pane' }))
     expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Terminal', 'Knowledge', 'Agents'])
 
@@ -177,15 +176,15 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
     await flush()
     expect(screen.getByTestId('chat-title')).toHaveTextContent(/^New chat$/)
     expect(side().queryByText('Nuova conversazione')).toBeNull()
-    expect(navLevels(document)).toMatchObject({ section: ['Chat', 'Chat'], title: 'New chat' })
+    expect(navLevels(document)).toMatchObject({ section: ['Chat'], title: 'New chat' })
     expectUniform(data, 'chat nuova')
     await act(() => useChats.getState().openChat(P, 'C2'))
     await flush()
     expectUniform(data, 'chat con titolo')
 
     // Knowledge: no «Knowledge» as title nor as crumb, the crumbs start from the folder; «Files» is gone.
-    fireEvent.click(side().getByRole('tab', { name: 'Knowledge' }))
-    act(() => useWork.getState().setPane(P, 'files'))
+    fireEvent.click(pane().getByRole('tab', { name: 'Knowledge' }))
+    expect(screen.getByTestId('sidebar2-content')).toHaveAttribute('data-section', 'files')
     await flush()
     expect(within(screen.getByRole('main')).queryByRole('heading', { level: 1, name: 'Knowledge' })).toBeNull()
     expect(screen.queryByRole('tab', { name: 'Files' })).toBeNull()
@@ -197,11 +196,10 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
     expectUniform(data, 'file › note')
 
     // Agents: the Map without crumbs; below, only «Map» to go back, never «Agents».
-    fireEvent.click(side().getByRole('tab', { name: 'Agents' }))
+    fireEvent.click(pane().getByRole('tab', { name: 'Agents' }))
     expect(side().getByTestId('open-agentic-map')).toHaveTextContent(/^Map/)
-    act(() => useWork.getState().setPane(P, 'agents'))
     await screen.findByTestId('agentic-map')
-    expect(navLevels(document)).toMatchObject({ section: ['Agents', 'Agents'], crumbs: [], title: 'The agentic system of alfa' })
+    expect(navLevels(document)).toMatchObject({ section: ['Agents'], crumbs: [], title: 'The agentic system of alfa' })
     expectUniform(data, 'mappa')
     act(() => useAgentic.getState().go(P, { type: 'agent', path: REV }))
     await screen.findByTestId('agent-detail')
@@ -228,7 +226,7 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
     expectUniform(data, 'Session')
   })
 
-  it('bot: same tabs as sidebar 2, Settings at the end in the pane, no «Bot settings»', async () => {
+  it('bot: the pane is the only switcher, Settings at the end, no «Bot settings»', async () => {
     const bot = makeBot(1, { name: 'Formale', pinned: true })
     const be = fakeBackend(makeBoot(), [], [], [], [], {}, [bot])
     act(() => useApp.getState().init(makeBoot(), be.api))
@@ -240,15 +238,15 @@ describe('UI: no item outside the glossary, no level repeating its parent', () =
     await flush()
     const data = ['alfa', 'beta', 'gamma mancante', 'Formale']
     const side = () => within(screen.getByTestId('sidebar2'))
-    expect(side().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Knowledge', 'Agents'])
+    expect(side().queryAllByRole('tab')).toHaveLength(0)
     const pane = () => within(screen.getByRole('tablist', { name: 'Bot pane' }))
     expect(pane().getAllByRole('tab').map((t) => t.textContent)).toEqual(['Chat', 'Knowledge', 'Agents', 'Settings'])
     expect(screen.queryByText('Bot settings')).toBeNull()
     expectUniform(data, 'bot · chat')
     for (const tab of ['Knowledge', 'Agents'] as const) {
-      fireEvent.click(side().getByRole('tab', { name: tab }))
       fireEvent.click(pane().getByRole('tab', { name: tab }))
       await flush()
+      expect(screen.getByTestId('sidebar2-content')).toHaveAttribute('data-section', tab === 'Knowledge' ? 'files' : 'agents')
       expectUniform(data, `bot · ${tab}`)
     }
     fireEvent.click(side().getByRole('button', { name: 'Settings' }))

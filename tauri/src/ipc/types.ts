@@ -51,11 +51,14 @@ export type AppSettings = {
   editorFont: string
   /** T19b: the note editor's font size in px (11–24, default 14). */
   editorFontSize: number
+  /** T21c: sidebar 2's width in px (240–480); absent = the default (300). */
+  sidebar2Width?: number
 }
 export type NotesView = 'knowledge' | 'folders'
 const isNotesView = (v: unknown): v is NotesView => v === 'knowledge' || v === 'folders'
 
-export type AppSettingsPatch = Partial<Omit<AppSettings, 'version'>>
+/** `sidebar2Width: null` removes the key (back to the default width). */
+export type AppSettingsPatch = Partial<Omit<AppSettings, 'version' | 'sidebar2Width'>> & { sidebar2Width?: number | null }
 
 /** Tokens of a custom theme, validated in Rust like Swift's `DesignTokens.decode`. */
 export type ColorToken = { light: string; dark: string | null; opacity: number | null }
@@ -456,7 +459,8 @@ const isLocation = (v: unknown): v is Location => isObj(v) && keys(v, ['kind', '
 export function isAppSettings(v: unknown): v is AppSettings {
   return (
     isObj(v) &&
-    keys(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize']) &&
+    only(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize'], ['sidebar2Width']) &&
+    (!('sidebar2Width' in v) || isNum(v.sidebar2Width)) &&
     isNum(v.version) &&
     isStr(v.editorFont) &&
     isNum(v.editorFontSize) &&
@@ -473,9 +477,10 @@ export function isAppSettings(v: unknown): v is AppSettings {
 
 export function isAppSettingsPatch(v: unknown): v is AppSettingsPatch {
   if (!isObj(v)) return false
-  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize']
+  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize', 'sidebar2Width']
   return (
     Object.keys(v).every((k) => allowed.includes(k)) &&
+    (!('sidebar2Width' in v) || orNull(isNum)(v.sidebar2Width)) &&
     (!('editorFont' in v) || isStr(v.editorFont)) &&
     (!('editorFontSize' in v) || isNum(v.editorFontSize)) &&
     (!('notesView' in v) || isNotesView(v.notesView)) &&

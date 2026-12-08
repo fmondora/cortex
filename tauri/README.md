@@ -8,7 +8,22 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T21b**: **an agent writing into an open area** (`../docs/impl/T21-fast-and-usable-knowledge.md`
+**Status: round T21c**: **shell usability** (`../docs/impl/T21-fast-and-usable-knowledge.md` §3,
+improvement I15 B1, B2, B7, B8; T16b is on hold). **One switcher**: the pane's «Chat · Terminal · Knowledge ·
+Agents» is the only one; sidebar 2 has no tabs and shows what belongs to the pane on screen (the chats; the
+Running now, Sessions and terminals list beside Terminal and a Session; the source groups beside
+Knowledge; the agentic map and agents beside Agents), the bot sidebar likewise. **The editor header fits**:
+the file name comes first, its folders after it (shortened in the middle below 520 px, the full path in
+the tooltip), the Live · Source · Read switch becomes one button with a menu below 520 px and «Beside the
+chat» is its icon below 720 px, so a 360 px split pane shows the name and an uncut mode control. **Sidebar 2
+is resizable** (drag its right edge or ←/→/Home/End on it; 240–480 px, default 300; double-click resets),
+remembered as the new optional `sidebar2Width` in `tauri-settings.json`; its texts truncate with a tooltip,
+the search field says «Search», the bots counter reads «Bots: 0 of 2 running» (queued in the tooltip).
+**⌘, opens Settings** (the app menu has «Settings…» with ⌘,; the shortcut works in text fields too and
+never stacks). Try it in «Try T21c by hand»; details in «Shell usability (T21c)»; deviations in «Deviations
+from the T21c spec».
+
+Round T21b: **an agent writing into an open area** (`../docs/impl/T21-fast-and-usable-knowledge.md`
 §0 and §2, improvement I15 A; T16b is on hold). Rust keeps **one incremental snapshot per area**
 (`files/snapshot.rs`): the watcher's paths update it (a stat, and the first 16 KB of a changed note), so a
 burst of new notes costs **no walk** (one at the first scan, on `rescan`, and a walk of just the folder for
@@ -799,7 +814,8 @@ banner.
 - `scan-cache.json` (T21a, Tauri only, rebuildable): the notes' titles and tags per area, so a launch
   rereads only the notes whose date or size changed (see «Cold open of a large area (T21a)»).
 - `tauri-settings.json` (Tauri only): `{ version: 1, themeId, variant, sidebar2Collapsed, lastLocation }`,
-  with `lastLocation = { kind: "project", id }` or `null`. When read-only, changes stay in memory and
+  with `lastLocation = { kind: "project", id }` or `null`. T21c: optional `sidebar2Width` (240–480 px;
+  absent = 300, written only after the user drags the edge, removed by a double-click on it). When read-only, changes stay in memory and
   the banner says so once.
 - Writes: JSON like Swift's `JSONEncoder`, temporary file + `rename` (`src-tauri/src/json_io.rs`).
   **Verified in T1 against a real `JSONEncoder`** (Swift 6.4, the app's Swift models compiled in
@@ -1498,6 +1514,32 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T21c by hand
+
+Isolated data, a fake HOME, the fake Claude; the smoke's area (long names, deep notes) is left in `/tmp`
+after a run:
+
+```sh
+zsh scripts/smoke-t21c.sh            # generates /tmp/cortex-tauri-t21c-area
+P=/tmp/cortex-tauri-t21c-try; rm -rf $P; mkdir -p $P/home $P/data
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=ok \
+  FAKE_CLAUDE_LOG=$P/argv.log src-tauri/target/debug/cortex-tauri
+```
+
+1. Add the area `/tmp/cortex-tauri-t21c-area`. Click Chat, Terminal, Knowledge, Agents in the pane: sidebar 2
+   changes with it (chats; Sessions and terminals; the source groups; the map) and has no tabs of its own.
+2. Drag sidebar 2's right edge: it goes from 240 to 480 px; quit and relaunch, the width is back
+   (`cat $P/data/tauri-settings.json` shows `sidebar2Width`); double-click the edge: 300 px and the key is gone.
+   At 240 px hover a cut text (a note title, the area name): the tooltip shows it whole.
+3. Open `notes/projects/2027/q1/roadmap-2027.md`, split right (⌘\) and drag the divider until a pane is
+   about 360 px wide: its header shows `roadmap-2027.md` first, the folders as «area / … / q1», one «Live ▾»
+   button for the mode, and the icons for rename and beside the chat; nothing overlaps.
+4. Click in any text field and press ⌘,: Settings opens; press it again: still one. The app menu (Cortex
+   Tauri › Settings…) does the same.
+
+At the end `rm -rf $P /tmp/cortex-tauri-t21c*`.
+
 ### Try T21b by hand
 
 Isolated data, a fake HOME, the fake Claude; the 4,850-note area generated in `/tmp` by the smoke's own
@@ -2005,6 +2047,40 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Shell usability (T21c)
+
+- **One switcher (B1).** `shell/Sidebar2.tsx` and `bots/BotSidebar.tsx` have no tab strip: `sidebarSection(pane)`
+  picks what sidebar 2 shows (`chat` → `ChatList`; `terminal`/`session` → `AgentsList`, now Running now,
+  Sessions and terminals without the map; `files` → `KnowledgeSources`; `agents` → `AgenticSide`; a bot's
+  Agents adds its runs, log and tasks; a bot's Settings shows its chats). The Knowledge pane repeats the
+  source groups only when sidebar 2 is closed. A closed sidebar 2 mounts no content (never a hidden second
+  tree). `SIDEBAR_TABS`, `projectSections` and `botSections` are gone from `labels.ts`.
+- **The saved `sidebarTab`** (per place in `tauri-state.json`) is still read and still written, never
+  used for the layout: picking a pane writes the matching value (`chat`, `files`, `agents`; Terminal and a
+  Session write `agents`, where the old sidebar listed them; a bot's Settings leaves it), so an older
+  build opening this state shows a sensible tab. Launching writes nothing for it. An old state with
+  `sidebarTab: "chat"` and pane Knowledge renders exactly like `"files"` (one set of source groups, in
+  sidebar 2).
+- **Editor header (B2).** `FileView` measures its header (`useWidth`, ResizeObserver; no layout = wide):
+  below `HEADER_NARROW_PX` (520) the mode switch is `ModeMenu` (one «Live ▾» button, `menuitemradio`
+  items, Escape closes), rename and beside-the-chat are 28 px icon buttons and the folders are shortened
+  to first / … / last (the hidden ones in the «…» tooltip); below `HEADER_COMPACT_PX` (720) «Beside the
+  chat» is already its icon. The path `nav` puts the file name first (`path-file`, shrinks last) and the
+  folders after it (`path-folders`, flex-basis 0), with `area / folder / … / file` as its tooltip. The
+  embedded header (beside the chat) shows name, then folder, too. Folder views keep the old breadcrumbs.
+- **Sidebar 2 width (B7).** `shell/Sidebar2Frame.tsx` (both sidebars): the right edge is a `separator`
+  (drag; ←/→ 16 px, Home 240, End 480; double-click resets), the width is local while dragging and saved
+  once on release through `set_settings` (`sidebar2Width`, clamped in Rust and TS; `null` removes the key).
+  Every `.truncate` text in the column has a `title` on itself or an ancestor (chat titles, Sessions,
+  branches, terminals, agents, tree rows, group headers, bots, area and bot names, theme); the search field's
+  placeholder is «Search» with «Search knowledge (⇧⌘F)» as tooltip; the group counts never shrink; the bots
+  counter is one line «Bots: N of [– M +] running», `N of at most M bots running in this area · K queued` as
+  tooltip.
+- **⌘, (B8).** `useSidebarShortcut` (App.tsx, next to ⌘B) listens in the capture phase, so a focused text
+  field, the editor or a terminal cannot swallow it; it only sets `settingsOpen`, so pressing it again
+  keeps the one dialog. `menu.rs`: «Settings…» with `CmdOrCtrl+,` after About in the app submenu
+  (`APP_SUBMENU`; in File on other systems), emitting `open-settings`, which the UI handles the same way.
 
 ## Incremental area snapshot (T21b)
 
@@ -2856,6 +2932,19 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=shell-usability` (T21c, debug only; `scripts/smoke-t21c.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t21c`,
+fake HOME, the fake Claude (it must never start), `CORTEX_SECRET_BACKEND=memory`, one area generated with
+python3 in `/tmp` (a long area name, notes with long titles in deep folders) and one bot enabled on it. The
+WebView (`src/shell/smokeShell.ts`, 1280 × 820 hidden window): clicks the pane's tabs (Knowledge, Chat,
+Terminal, Agents, Knowledge) and checks one Chat/…/Knowledge tablist, sidebar 2's section following, no tab
+in sidebar 2, at most one tree; puts sidebar 2 at 240 px and, on every pane, counts the elements whose
+text is cut (overflow hidden, `scrollWidth` over `clientWidth`) with and without a tooltip; drags the edge
+to 360 px (saved) and double-clicks it (reset); opens two notes side by side with the left pane at 360 px
+and checks the header controls' bounding boxes pairwise (no intersection, none past the edge), the file
+name whole in both panes, the mode menu in the narrow one; presses ⌘, twice from the focused search field.
+`smoke_shell_report` also checks that `tauri-settings.json` has no `sidebar2Width` after the reset.
+Expected line (about 6 s): `{"smoke":"ok","switchers":1,"trees":1,…,"clippedWithoutTooltip":0,…,"headerOverlaps":0,"namesWhole":2,"settingsDialogs":1}`.
+
 `CORTEX_SMOKE=knowledge-writes` (T21b, debug only; `scripts/smoke-t21b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t21b`,
 fake HOME, the fake Claude (it must never start), `CORTEX_SECRET_BACKEND=memory`, two areas generated by
 the script with python3 in `/tmp`: vault5k (4,850 notes in 12 × 9 × 5 folders with frontmatter and
@@ -3336,6 +3425,10 @@ jsdom 29, TypeScript 5.9. Vitest 5 and jsdom 30+ require Node 22.
 
 ## Known issues
 
+- **The streaming bench can fail in the full vitest run** (`bench.test.tsx`, «20 KB in 400 deltas», max < 8 ms):
+  under the parallel load of the whole suite a single delta sometimes takes longer, even with its two retries.
+  Seen on HEAD before T21c too (1 of 3 full runs, 8 Dec 2026); alone it always passes, mean 0.3–0.5 ms.
+  The threshold is kept; it measures `MessageRow` only, which T21c does not touch.
 - **T14, R-1 not fixed (owner decision of 6 Dec 2026)**: bot turns keep `Read Glob Grep` granted with
   no path limit. Risk: a prompt-injected bot can read files outside its enabled projects (other
   projects, the data folder, `~/.ssh`) and pass them on through its `cortex_*` tools. The broad Bash
@@ -3528,6 +3621,20 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T21c spec
+
+- **«Beside the chat» collapses at 720 px, not 520.** Measured in the smoke: in a 542 px pane the
+  three-way switch plus the labelled button left the file name 110 of its 121 px. Below 520 px everything
+  collapses as the spec says; between 520 and 720 only that label goes, so the name keeps its room.
+- **Terminal and a Session share one sidebar section** («Running now», Sessions, terminals: what the old
+  sidebar «Agents» tab held below the map); beside Agents the sidebar shows the map and the first agents
+  (`AgenticSide`). A bot's Settings pane shows the bot's chats beside it (never an empty column).
+- **The overlap check in jsdom is structural** (vitest has no layout): the 360 px test stubs the header's
+  measured width and asserts the collapsed menu, the name first and the icon-only buttons; the real
+  bounding-box check is in the smoke.
+- **The sidebar's keyboard resize** (←/→ by 16 px, Home/End to the limits) saves on each key press (one
+  `set_settings` per press); dragging saves once on release.
 
 ## Deviations from the T21b spec
 

@@ -320,7 +320,7 @@ export function SearchField({ place }: { place: string }) {
     openKnowledgeSearch(area, text)
   }
   return (
-    <label className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-panel px-2.5 py-1.5 text-[13px] focus-within:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))]">
+    <label title={`${L.searchKnowledge} (⇧⌘F)`} className="mb-3 flex min-w-0 items-center gap-2 rounded-xl border border-line bg-panel px-2.5 py-1.5 text-[13px] focus-within:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))]">
       <Search className="size-3.5 shrink-0 text-muted" aria-hidden />
       <input
         type="search"
@@ -335,7 +335,7 @@ export function SearchField({ place }: { place: string }) {
             go(v)
           }
         }}
-        className="min-w-0 flex-1 bg-transparent placeholder:text-muted/70 focus:outline-none"
+        className="min-w-0 flex-1 truncate bg-transparent placeholder:text-muted/70 focus:outline-none"
       />
       <kbd className="shrink-0 rounded bg-hover px-1 font-sans text-[11px] text-muted">⇧⌘F</kbd>
     </label>

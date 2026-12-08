@@ -59,7 +59,9 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
         >
           {chat.liveTerminalId && <SquareTerminal className="size-3.5 shrink-0 text-muted" data-testid="chat-terminal-icon" aria-label={L.openInTerminal} />}
           {active && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" data-testid="answering" aria-label="answering" />}
-          <span className="truncate">{shown}</span>
+          <span className="truncate" title={shown}>
+            {shown}
+          </span>
         </button>
       )}
       {!editing && writable && (

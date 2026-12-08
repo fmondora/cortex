@@ -168,3 +168,44 @@ fn editor_font_is_optional_clamped_and_tolerant() {
         ("SF Mono", 20)
     );
 }
+
+#[test]
+fn sidebar2_width_is_optional_clamped_and_removable() {
+    let d = tmp();
+    // A file written before T21c: no key, the default width, and saving does not add the key.
+    std::fs::write(
+        settings_path(d.path()),
+        r#"{"version":1,"themeId":"system"}"#,
+    )
+    .unwrap();
+    let (mut s, w) = load(d.path(), true);
+    assert_eq!(w, None);
+    assert_eq!(s.sidebar2_width, None);
+    save(d.path(), true, &s).unwrap();
+    let text = std::fs::read_to_string(settings_path(d.path())).unwrap();
+    assert!(!text.contains("sidebar2Width"), "{text}");
+    // Dragging the edge: the key appears, clamped to 240–480.
+    s.apply(serde_json::from_str(r#"{"sidebar2Width":360}"#).unwrap());
+    assert_eq!(s.sidebar2_width, Some(360));
+    s.apply(serde_json::from_str(r#"{"sidebar2Width":9000}"#).unwrap());
+    assert_eq!(s.sidebar2_width, Some(480));
+    s.apply(serde_json::from_str(r#"{"sidebar2Width":10}"#).unwrap());
+    assert_eq!(s.sidebar2_width, Some(240));
+    save(d.path(), true, &s).unwrap();
+    let text = std::fs::read_to_string(settings_path(d.path())).unwrap();
+    assert!(text.contains("\"sidebar2Width\" : 240"), "{text}");
+    assert_eq!(load(d.path(), true).0.sidebar2_width, Some(240));
+    // Double-click resets: `null` removes the key.
+    s.apply(serde_json::from_str(r#"{"sidebar2Width":null}"#).unwrap());
+    assert_eq!(s.sidebar2_width, None);
+    save(d.path(), true, &s).unwrap();
+    let text = std::fs::read_to_string(settings_path(d.path())).unwrap();
+    assert!(!text.contains("sidebar2Width"), "{text}");
+    // A wrong value on disk is the default, not an unreadable file.
+    let s: AppSettings =
+        serde_json::from_str(r#"{"version":1,"sidebar2Width":"wide","themeId":"x"}"#).unwrap();
+    assert_eq!(s.sidebar2_width, None);
+    assert_eq!(s.theme_id, "x");
+    let s: AppSettings = serde_json::from_str(r#"{"version":1,"sidebar2Width":333.4}"#).unwrap();
+    assert_eq!(s.sidebar2_width, Some(333));
+}

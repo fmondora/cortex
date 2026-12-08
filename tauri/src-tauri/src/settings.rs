@@ -6,7 +6,9 @@
 //! without these keys is read with the defaults). T16: `notesView` (`"knowledge"` | `"folders"`, default
 //! knowledge), the Notes pane's left column; an unknown value is read as the default. T19b: `editorFont`
 //! (a family name, default `ui-monospace`) and `editorFontSize` (11–24 px, default 14), the note
-//! editor's font (Settings › Appearance); missing or wrong values are read as the defaults.
+//! editor's font (Settings › Appearance); missing or wrong values are read as the defaults. T21c:
+//! `sidebar2Width` (optional, 240–480 px): sidebar 2's width; absent means the default (300), and a file
+//! without it is written back without it until the user drags the edge.
 //! If the folder is not writable, the changes stay in memory (the UI keeps them).
 
 use crate::error::{CortexError, CortexResult};
@@ -74,6 +76,22 @@ fn clamp_editor_font_size(n: u32) -> u32 {
     n.clamp(EDITOR_FONT_SIZE_RANGE.0, EDITOR_FONT_SIZE_RANGE.1)
 }
 
+/// T21c: sidebar 2's width (px): default, range.
+pub const DEFAULT_SIDEBAR2_WIDTH: u32 = 300;
+pub const SIDEBAR2_WIDTH_RANGE: (u32, u32) = (240, 480);
+
+fn clamp_sidebar2_width(n: u32) -> u32 {
+    n.clamp(SIDEBAR2_WIDTH_RANGE.0, SIDEBAR2_WIDTH_RANGE.1)
+}
+
+/// A number is clamped to the range; anything else is «absent» (the default), not an unreadable file.
+fn lenient_sidebar2_width<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_f64()
+        .filter(|n| n.is_finite())
+        .map(|n| clamp_sidebar2_width(n.round().clamp(0.0, 10_000.0) as u32)))
+}
+
 fn lenient_editor_font<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(v.as_str()
@@ -119,6 +137,12 @@ pub struct AppSettings {
     /// T19b: the note editor's font size in px (11–24).
     #[serde(deserialize_with = "lenient_editor_font_size")]
     pub editor_font_size: u32,
+    /// T21c: sidebar 2's width in px (240–480); `None` (key absent) = the default.
+    #[serde(
+        deserialize_with = "lenient_sidebar2_width",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sidebar2_width: Option<u32>,
 }
 
 pub const DEFAULT_AUTO_ARCHIVE_DAYS: u32 = 4;
@@ -137,6 +161,7 @@ impl Default for AppSettings {
             notes_view: NotesView::Knowledge,
             editor_font: default_editor_font(),
             editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
+            sidebar2_width: None,
         }
     }
 }
@@ -178,6 +203,13 @@ pub struct AppSettingsPatch {
     pub editor_font: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor_font_size: Option<u32>,
+    /// T21c: `null` removes the key (back to the default width).
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sidebar2_width: Option<Option<u32>>,
 }
 
 impl AppSettings {
@@ -211,6 +243,9 @@ impl AppSettings {
         }
         if let Some(n) = patch.editor_font_size {
             self.editor_font_size = clamp_editor_font_size(n);
+        }
+        if let Some(w) = patch.sidebar2_width {
+            self.sidebar2_width = w.map(clamp_sidebar2_width);
         }
     }
 }

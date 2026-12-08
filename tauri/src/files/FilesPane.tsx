@@ -5,8 +5,8 @@
 // (CodeMirror) is a separate chunk, preloaded as soon as a tree is visible: opening a note does not
 // wait for the bundle.
 
-import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Columns2, FilePlus2, Maximize2, Pencil, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { AlertTriangle, Check, ChevronDown, Columns2, FilePlus2, Maximize2, Pencil, X } from 'lucide-react'
 import type { Project } from '../ipc/types'
 import { docKey, useFiles, type NoteMode } from '../state/files'
 import { useApp } from '../state/store'
@@ -19,7 +19,6 @@ import { ItemView } from './ItemView'
 import { KnowledgeSources } from './KnowledgeSources'
 import { isSplit, leaves, type LayoutNode, type NodePath, type SplitNode } from './layout'
 import { activeTab, type TabItem } from './tabs'
-import { useResume } from '../state/resume'
 import { baseName, dirName, fmtBytes, langOf } from './tree'
 import { L, P, T } from '../ui/labels'
 
@@ -154,7 +153,7 @@ function ModeSwitch() {
   const mode = useFiles((s) => s.mode)
   const setMode = useFiles((s) => s.setMode)
   return (
-    <div role="radiogroup" aria-label="Note view" className="flex rounded-full bg-hover p-0.5">
+    <div role="radiogroup" aria-label={L.noteView} data-testid="note-view" className="flex shrink-0 rounded-full bg-hover p-0.5">
       {MODES.map((m) => (
         <button
           key={m.value}
@@ -162,13 +161,103 @@ function ModeSwitch() {
           role="radio"
           aria-checked={mode === m.value}
           onClick={() => setMode(m.value)}
-          className={`rounded-full px-2.5 py-0.5 text-[12px] transition-colors duration-150 ${mode === m.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] whitespace-nowrap transition-colors duration-150 ${mode === m.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
         >
           {m.label}
         </button>
       ))}
     </div>
   )
+}
+
+/** T21c (I15 B2): the mode switch in a narrow header: one button, the three modes in its menu. */
+function ModeMenu() {
+  const mode = useFiles((s) => s.mode)
+  const setMode = useFiles((s) => s.setMode)
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const label = MODES.find((m) => m.value === mode)?.label ?? MODES[0].label
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      button.current?.focus()
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  return (
+    <div ref={ref} className="relative shrink-0" data-testid="note-view-menu">
+      <button
+        ref={button}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={T.noteViewIs(label)}
+        title={T.noteViewIs(label)}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1 rounded-full bg-hover px-2.5 py-0.5 text-[12px] whitespace-nowrap text-fg transition-colors duration-150 hover:bg-active"
+      >
+        {label}
+        <ChevronDown className="size-3 text-muted" aria-hidden />
+      </button>
+      {open && (
+        <div role="menu" aria-label={L.noteView} className="palette-enter absolute top-full right-0 z-30 mt-1.5 w-36 rounded-2xl border border-line bg-panel p-1.5 shadow-lg">
+          {MODES.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={mode === m.value}
+              onClick={() => {
+                setMode(m.value)
+                setOpen(false)
+                button.current?.focus()
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-left text-[13px] hover:bg-hover"
+            >
+              <span className="flex-1">{m.label}</span>
+              {mode === m.value && <Check className="size-3.5 text-muted" aria-hidden />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** T21c: below this width (px) the editor header collapses (mode menu, icon buttons, short path). */
+export const HEADER_NARROW_PX = 520
+/** …and below this one «Beside the chat» is already its icon, so the three-way switch never takes the
+ *  file name's room (measured: at 540 px the label left the name 110 of its 121 px). */
+export const HEADER_COMPACT_PX = 720
+/** An icon-only header button in a narrow header. */
+const iconBtn = 'grid size-7 shrink-0 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-hover hover:text-fg disabled:opacity-40'
+
+/** The element's width, followed as it changes; `null` without a layout (then the header is wide). */
+export function useWidth(ref: RefObject<HTMLElement | null>): number | null {
+  const [w, setW] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => {
+      const x = el.getBoundingClientRect().width
+      setW(x > 0 ? Math.round(x) : null)
+    }
+    read()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return w
 }
 
 function SaveState({ k }: { k: string }) {
@@ -230,10 +319,15 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
   const c = d?.content ?? null
   const files = useFiles.getState()
   const note = !!c?.note
+  // T21c (I15 B2): measured, so a split pane of 360 px still shows the name and an uncut mode control.
+  const headerRef = useRef<HTMLElement>(null)
+  const width = useWidth(headerRef)
+  const narrow = width !== null && width < HEADER_NARROW_PX
+  const compact = width !== null && width < HEADER_COMPACT_PX
 
   const header = (
-    <header className="flex min-h-[46px] items-center gap-2 border-b border-line px-4 py-1.5">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+    <header ref={headerRef} data-testid="file-header" data-narrow={narrow} className={`flex min-h-[46px] min-w-0 items-center gap-2 border-b border-line py-1.5 ${narrow ? 'px-3' : 'px-4'}`}>
+      <div className="flex min-w-0 flex-1 items-center gap-2" data-testid="file-header-path">
         {renaming ? (
           <RenameField
             path={path}
@@ -243,18 +337,21 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
             }}
           />
         ) : embedded ? (
-          <span className="min-w-0 truncate text-[13.5px]" title={path}>
-            {path}
+          <span className="flex min-w-0 items-baseline gap-2 text-[13.5px]" title={path}>
+            <span className="min-w-0 shrink truncate" data-testid="path-file">
+              {baseName(path)}
+            </span>
+            {dirName(path) && <span className="min-w-0 flex-[1_1_0] truncate text-[12.5px] text-muted">{dirName(path)}</span>}
           </span>
         ) : (
-          <Breadcrumb projectId={pid} projectName={project.name} path={path} isFile />
+          <Breadcrumb projectId={pid} projectName={project.name} path={path} isFile compact={narrow} />
         )}
         <SaveState k={k} />
       </div>
-      {note && <ModeSwitch />}
+      {note && (narrow ? <ModeMenu /> : <ModeSwitch />)}
       <div className="flex shrink-0 items-center gap-0.5">
         {!embedded && (
-          <button type="button" className={btn} disabled={!writable || renaming} title={L.rename} onClick={() => setRenaming(true)}>
+          <button type="button" className={narrow ? iconBtn : btn} disabled={!writable || renaming} title={L.rename} onClick={() => setRenaming(true)}>
             <Pencil className="size-3.5" aria-hidden />
             <span className="sr-only">{L.rename}</span>
           </button>
@@ -278,8 +375,8 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
             </button>
           </>
         ) : (
-          <button type="button" className={btn} title="Open beside the chat" onClick={() => openBeside(pid, path)}>
-            <Columns2 className="size-3.5" aria-hidden /> Beside the chat
+          <button type="button" className={narrow ? iconBtn : `${btn} whitespace-nowrap`} title={L.openBesideTheChat} onClick={() => openBeside(pid, path)} data-testid="beside-the-chat">
+            <Columns2 className="size-3.5" aria-hidden /> <span className={compact ? 'sr-only' : ''}>{L.besideTheChat}</span>
           </button>
         )}
       </div>
@@ -365,8 +462,8 @@ export function FileView({ project, path, embedded }: { project: Project; path: 
 /* ---------- The Knowledge tab ---------- */
 
 /**
- * The source groups on the left, the tabs on the right. When sidebar 2 already shows the groups (its
- * Knowledge tab, open, on this area) the pane does not repeat them.
+ * The source groups on the left, the tabs on the right. When sidebar 2 already shows the groups (open,
+ * on this area) the pane does not repeat them.
  */
 export function KnowledgePane({ project, bot = false }: { project: Project; bot?: boolean }) {
   const sidebarHasThem = useSidebarSources(project.id)
@@ -384,12 +481,12 @@ export function KnowledgePane({ project, bot = false }: { project: Project; bot?
   )
 }
 
-/** Sidebar 2 is open on this place (area or bot) with its Knowledge tab. */
+/** Sidebar 2 is open on this place (area or bot). T21c: it follows the pane, so beside the Knowledge
+ *  pane it shows the source groups (whatever an older state saved as its tab). */
 function useSidebarSources(projectId: string) {
   const collapsed = useApp((s) => s.settings.sidebar2Collapsed)
   const selected = useApp((s) => (s.selection.kind === 'project' && s.selection.id === projectId) || (s.selection.kind === 'bot' && `bot:${s.selection.id}`.toUpperCase() === projectId.toUpperCase()))
-  const tab = useResume((s) => s.sidebarTab[projectId])
-  return !collapsed && selected && tab === 'files'
+  return !collapsed && selected
 }
 
 export function FilesPane({ project }: { project: Project }) {

@@ -10,7 +10,8 @@
     "chatAutoArchiveDays": 4,
     "notesView": "knowledge",
     "editorFont": "ui-monospace",
-    "editorFontSize": 14
+    "editorFontSize": 14,
+    "sidebar2Width": 320
   },
   "chat": { "defaultMode": "readOnly", "inactivityTimeout": 120, "autoArchiveDays": 4 },
   "terminal": {

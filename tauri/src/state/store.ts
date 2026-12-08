@@ -128,7 +128,12 @@ export const useApp = create<AppState>()((set, get) => ({
 
   updateSettings(patch) {
     const { boot, api, settings } = get()
-    set({ settings: { ...settings, ...patch } })
+    // T21c: `sidebar2Width: null` removes the key (the default width).
+    const { sidebar2Width, ...rest } = patch
+    const next: AppSettings = { ...settings, ...rest }
+    if (sidebar2Width === null) delete next.sidebar2Width
+    else if (sidebar2Width !== undefined) next.sidebar2Width = sidebar2Width
+    set({ settings: next })
     if (!boot || !api) return
     if (!boot.dataDir.writable) {
       if (!get().sessionOnly) set({ sessionOnly: true })

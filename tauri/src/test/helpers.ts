@@ -653,9 +653,13 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     getAppSettings: vi.fn(async () => structuredClone(full)),
     setAppSettings: vi.fn(async (patch: FullSettingsPatch) => {
       if (patch.chat && (patch.chat.inactivityTimeout < 30 || patch.chat.inactivityTimeout > 3600)) throw { kind: 'conflict', message: 'The inactivity notice goes from 30 seconds to one hour.' }
+      const { sidebar2Width, ...appPatch } = patch.app ?? {}
+      const app = { ...full.app, ...appPatch }
+      if (sidebar2Width === null) delete app.sidebar2Width
+      else if (sidebar2Width !== undefined) app.sidebar2Width = sidebar2Width
       full = {
         ...full,
-        app: patch.app ? { ...full.app, ...patch.app } : full.app,
+        app,
         chat: patch.chat ?? full.chat,
         terminal: patch.terminal ?? full.terminal,
         agents: patch.agent ? full.agents.map((a) => (a.kind === patch.agent!.kind ? { ...a, ...patch.agent!, isDefault: false } : a)) : full.agents,
@@ -1067,6 +1071,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeTabsReport: vi.fn(async () => undefined),
     smokeSplitReport: vi.fn(async () => undefined),
     smokeEditorReport: vi.fn(async () => undefined),
+    smokeShellReport: vi.fn(async () => undefined),
     knowledgeSnapshotSave: vi.fn(async (input: SnapshotInput) => saveSnapshot(input)),
     knowledgeSnapshotRead: vi.fn(async (projectId: string, id: string) => {
       const s = snapshots.items.get(id)

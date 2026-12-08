@@ -1,7 +1,8 @@
-// Sidebar 2, contextual to the project: Chat · Knowledge · Agents (the pane's order, without Terminal),
-// the Bots section and the Theme row. T18a: the Knowledge tab shows the area's source groups (the
-// Knowledge pane then does not repeat them).
-// It takes the project's theme, like the pane. ⌘B closes and reopens it.
+// Sidebar 2, contextual to the area: what belongs to the pane on screen (T21c: the pane's «Chat ·
+// Terminal · Knowledge · Agents» is the only switcher): the chats for Chat, the Sessions and terminals
+// for Terminal (and a Session), the source groups for Knowledge (the pane then does not repeat them),
+// the agentic map and agents for Agents. Then the Bots section and the Theme row.
+// It takes the area's theme, like the pane. ⌘B closes and reopens it; its right edge resizes it.
 
 import { Palette } from 'lucide-react'
 import { ChatList } from '../chat/ChatList'
@@ -14,10 +15,10 @@ import { useThemeFor } from '../themes/ThemeProvider'
 import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { BotSidebar, ProjectBots } from '../bots/BotSidebar'
 import { useBot } from '../state/bots'
-import { L, P, SIDEBAR_TABS } from '../ui/labels'
-import { useResume } from '../state/resume'
-
-type Tab = (typeof SIDEBAR_TABS)[number]['value']
+import { L, P } from '../ui/labels'
+import { useWork, type Pane } from '../state/work'
+import { AgenticSide } from '../agentic/AgenticSide'
+import { Sidebar2Frame } from './Sidebar2Frame'
 
 function ThemeRow({ project }: { project: Project }) {
   const themes = useApp((s) => s.boot?.themes ?? [])
@@ -34,11 +35,13 @@ function ThemeRow({ project }: { project: Project }) {
       title={unavailable ? 'Theme not available (unknown or invalid): the app theme is used.' : P.areaThemeHint}
     >
       <Palette className="size-3.5 text-muted" aria-hidden />
-      <span className="flex-1 text-muted">{L.theme}</span>
-      <span className="flex items-center gap-1.5 text-fg" data-testid="project-theme">
-        {r.look !== 'cortex' && <ThemeMark r={r} size={12} className="size-3" />}
-        {label}
-        {unavailable && <span className="text-muted"> (not available)</span>}
+      <span className="flex-1 shrink-0 text-muted">{L.theme}</span>
+      <span className="flex min-w-0 items-center gap-1.5 text-fg" data-testid="project-theme">
+        {r.look !== 'cortex' && <ThemeMark r={r} size={12} className="size-3 shrink-0" />}
+        <span className="min-w-0 truncate" title={label}>
+          {label}
+          {unavailable && <span className="text-muted"> (not available)</span>}
+        </span>
       </span>
       <select
         aria-label={L.areaTheme}
@@ -61,68 +64,69 @@ function ThemeRow({ project }: { project: Project }) {
   )
 }
 
+/** What sidebar 2 shows for the pane on screen. */
+export type SidebarSection = 'chat' | 'work' | 'files' | 'agents'
+export function sidebarSection(pane: Pane | undefined): SidebarSection {
+  switch (pane) {
+    case 'files':
+      return 'files'
+    case 'terminal':
+    case 'session':
+      return 'work'
+    case 'agents':
+      return 'agents'
+    default:
+      return 'chat'
+  }
+}
+
 export function Sidebar2() {
   const project = useSelectedProject()
   const collapsed = useApp((s) => s.settings.sidebar2Collapsed)
   const botId = useApp((s) => (s.selection.kind === 'bot' ? s.selection.id : null))
   const bot = useBot(botId)
   const r = useThemeFor(project?.themeId)
-  // T11: the tab is kept per project (and remembered on reopen).
-  const tab: Tab = useResume((s) => (project ? s.sidebarTab[project.id] : undefined) ?? 'chat')
-  const setTab = (t: Tab) => project && useResume.getState().setSidebarTab(project.id, t)
+  // T21c: no tabs of its own: it follows the pane (the saved `sidebarTab` is only kept for older builds).
+  const section = sidebarSection(useWork((s) => (project ? s.pane[project.id] : undefined)))
   const open = !collapsed && project !== null
   if (bot) return <BotSidebar key={bot.config.id} v={bot} open={!collapsed} />
 
   return (
-    <div
-      inert={!open}
-      data-testid="sidebar2"
-      data-open={open}
-      {...themeAttrs(r)}
-      className={`shrink-0 overflow-hidden border-line bg-side transition-[width] duration-200 ease-out ${open ? 'w-[280px] border-r' : 'w-0'}`}
-    >
-      {project && (
-        <aside aria-label={L.projectBar} className={`flex h-full w-[280px] flex-col transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0'}`}>
-          <div className="px-5 pt-5 pb-3">
-            <h2 className="flex min-w-0 items-center gap-2 text-[16px] font-semibold tracking-tight">
-              {r.look !== 'cortex' && <ThemeMark r={r} size={14} className={r.look === 'teamsystem' ? 'h-4 w-auto shrink-0 text-accent' : 'shrink-0'} />}
-              <span className="truncate">{project.name}</span>
-            </h2>
-            <p className="truncate text-[12.5px] text-muted">{project.missing ? P.missingFolder : P.areaKind}</p>
-          </div>
-          <div className="px-4 pb-2">
-            <div role="tablist" aria-label={L.projectSections} className="flex rounded-full bg-hover p-0.5">
-              {SIDEBAR_TABS.map((t) => (
-                <button
-                  key={t.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === t.value}
-                  onClick={() => setTab(t.value)}
-                  className={`flex-1 rounded-full px-2.5 py-1 text-[12.5px] transition-colors duration-150 ${tab === t.value ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
-                >
-                  {t.label}
-                </button>
-              ))}
+    <Sidebar2Frame open={open} theme={themeAttrs(r)}>
+      {(width) =>
+        project && (
+          <aside aria-label={L.projectBar} style={{ width }} className={`flex h-full flex-col transition-opacity duration-150 ${open ? 'opacity-100' : 'opacity-0'}`}>
+            <div className="px-5 pt-5 pb-3">
+              <h2 className="flex min-w-0 items-center gap-2 text-[16px] font-semibold tracking-tight">
+                {r.look !== 'cortex' && <ThemeMark r={r} size={14} className={r.look === 'teamsystem' ? 'h-4 w-auto shrink-0 text-accent' : 'shrink-0'} />}
+                <span className="truncate" title={project.name}>
+                  {project.name}
+                </span>
+              </h2>
+              <p className="truncate text-[12.5px] text-muted" title={project.missing ? P.missingFolder : P.areaKind}>
+                {project.missing ? P.missingFolder : P.areaKind}
+              </p>
             </div>
-          </div>
-          <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-4">
-            {tab === 'chat' ? (
-              <ChatList projectId={project.id} />
-            ) : tab === 'agents' ? (
-              <AgentsList project={project} />
-            ) : (
-              <KnowledgeSources key={project.id} project={project} actions />
-            )}
-          </div>
-          <div className="max-h-[30%] overflow-y-auto border-t border-line pt-2">
-            <ProjectBots project={project} />
-          </div>
-          <div className="border-t border-line px-2 pt-2 pb-3">
-            <ThemeRow project={project} />
-          </div>
-        </aside>
-      )}
-    </div>
+            <div aria-label={L.areaContents} role="region" data-testid="sidebar2-content" data-section={section} className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-4">
+              {section === 'chat' ? (
+                <ChatList projectId={project.id} />
+              ) : section === 'work' ? (
+                <AgentsList project={project} />
+              ) : section === 'agents' ? (
+                <AgenticSide placeId={project.id} />
+              ) : (
+                <KnowledgeSources key={project.id} project={project} actions />
+              )}
+            </div>
+            <div className="max-h-[30%] overflow-y-auto border-t border-line pt-2">
+              <ProjectBots project={project} />
+            </div>
+            <div className="border-t border-line px-2 pt-2 pb-3">
+              <ThemeRow project={project} />
+            </div>
+          </aside>
+        )
+      }
+    </Sidebar2Frame>
   )
 }

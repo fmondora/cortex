@@ -41,8 +41,6 @@ export const L = {
   // Regions
   projectBar: 'Area bar',
   botBar: 'Bot bar',
-  projectSections: 'Area sections',
-  botSections: 'Bot sections',
   projectPane: 'Area pane',
   botPane: 'Bot pane',
   path: 'Path',
@@ -234,6 +232,15 @@ export const L = {
   editorFontSize: 'Editor font size',
   customFont: 'Custom…',
   customFontFamily: 'Custom font family',
+
+  // T21c: shell usability
+  search: 'Search',
+  noteView: 'Note view',
+  besideTheChat: 'Beside the chat',
+  openBesideTheChat: 'Open beside the chat',
+  resizeSidebar: 'Resize the sidebar',
+  areaContents: 'Area contents',
+  botContents: 'Bot contents',
 } as const
 
 export type LabelKey = keyof typeof L
@@ -310,7 +317,7 @@ export const P = {
   removeMcpQuestion: 'Remove this MCP server from every area and delete its secrets?',
   // T18c
   searchPlaceholder: 'Search notes, memories, chats and Sessions…',
-  searchFieldPlaceholder: 'Search knowledge…',
+  searchFieldPlaceholder: 'Search',
   searchTypeToStart: 'Type a few words: notes, files, bot memories, chats and Sessions of the area are searched. MCP servers are live sources and are not indexed.',
   searchHint: '↑↓ picks · Return opens at the match · ⌘Return in a new tab · Esc closes',
   searchTruncated: 'Only the first 200 results: add a word to narrow the search.',
@@ -325,7 +332,12 @@ export const P = {
   replyLanguageHint: 'Adds one line to the bot’s prompt, such as “Reply in Italian.” With “Same as the last message” it answers in the language you write in.',
   // T19b
   editorFontHint: 'Notes are written in a monospaced font; headings stand out by weight and size. Changes apply at once to every open note.',
+  // T21c
+  resizeSidebarHint: 'Drag to resize; double-click for the default width.',
+  botsRunningTail: 'running',
 } as const
+
+const T_BOTS_LEAD = (running: number) => `Bots: ${running} of`
 
 /** Labels composed with a piece of data (name, number). Each one has its pattern for the test. */
 export const T = {
@@ -388,6 +400,11 @@ export const T = {
   // T20c: one group of the summary («1 bot turn, 2 terminals started by you») and one count in it.
   runningGroup: (counts: string[], who: string) => `${counts.join(', ')} started ${who}`,
   runningCount: (n: number, kind: RunningKind) => `${n} ${RUNNING_KIND_NOUN[kind][n === 1 ? 0 : 1]}`,
+  // T21c: sidebar 2's bots counter and its tooltip; the note view menu's button.
+  botsRunning: (running: number, max: number) => `${T_BOTS_LEAD(running)} ${max} ${P.botsRunningTail}`,
+  botsRunningLead: (running: number) => T_BOTS_LEAD(running),
+  botsQueueHint: (running: number, max: number, queued: number) => `${running} of at most ${max} bots running in this area · ${queued} queued`,
+  noteViewIs: (mode: string) => `${L.noteView}: ${mode}`,
 } as const
 
 /** T20c: what is running, singular and plural, for the Running summary. */
@@ -429,6 +446,8 @@ export const TEMPLATES: RegExp[] = [
   /^Live agents: \d+ of \d+$/,
   /^To triage · \d+$/,
   /^Handled by .+$/,
+  /^Bots: \d+ of \d+ running$/,
+  /^Note view: .+$/,
 ]
 
 /** A chat title as shown: the default one on disk becomes «New chat». */
@@ -438,8 +457,8 @@ export function chatTitle(title: string | null | undefined): string {
   return !t || t === DEFAULT_CHAT_TITLE_ON_DISK ? L.newChat : t
 }
 
-/** The one tab order. The bot pane skips Terminal and adds Settings at the end; the sidebar (project
- *  and bot) skips Terminal, which lives only in the pane. */
+/** The one tab order. The bot pane skips Terminal and adds Settings at the end. T21c: the pane's tabs are
+ *  the only switcher; sidebar 2 follows the pane and has no tabs of its own. */
 export type Tab = { value: Pane; label: string }
 export const TAB_ORDER: Pane[] = ['chat', 'terminal', 'files', 'agents']
 const LABEL: Record<Exclude<Pane, 'session'>, string> = { chat: L.chat, terminal: L.terminal, files: L.knowledge, agents: L.agents, settings: L.settings }
@@ -447,7 +466,6 @@ const tabs = (values: Exclude<Pane, 'session'>[]): Tab[] => values.map((value) =
 
 export const PROJECT_PANE_TABS: Tab[] = tabs(['chat', 'terminal', 'files', 'agents'])
 export const BOT_PANE_TABS: Tab[] = tabs(['chat', 'files', 'agents', 'settings'])
-export const SIDEBAR_TABS = tabs(['chat', 'files', 'agents']) as { value: 'chat' | 'files' | 'agents'; label: string }[]
 
 /** Every fixed label, for the test and for the smoke check. */
 export const GLOSSARY: ReadonlySet<string> = new Set(Object.values(L))

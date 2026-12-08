@@ -1,5 +1,7 @@
 // T11: pick up where you left off. At startup the saved state (`BootInfo.state`) seeds the stores: pane
-// and sidebar 2 tabs, terminal, Session and the chat to reopen, for every project and bot. Each
+// and sidebar 2 tabs, terminal, Session and the chat to reopen, for every project and bot. T21c: the
+// sidebar tab no longer drives the layout (sidebar 2 follows the pane); it is kept and written for
+// older builds. Each
 // reference is checked the first time you open that place; if it does not hold, fall back one level,
 // with no error dialogs, at most a quiet line in the pane.
 //
@@ -23,6 +25,23 @@ import { useWork, type Pane } from './work'
 
 export type SidebarTab = 'chat' | 'files' | 'agents'
 const SIDEBAR_TABS: SidebarTab[] = ['chat', 'files', 'agents']
+
+/** T21c: sidebar 2 has no tabs of its own (it follows the pane), but `sidebarTab` is still read and
+ *  written as before, for older builds: the value that matches the pane the user picks (the Sessions
+ *  and terminals were in the old «Agents» tab). `null`: leave it as it is (a bot's Settings). */
+export function sidebarTabFor(pane: Pane | undefined): SidebarTab | null {
+  switch (pane) {
+    case 'chat':
+    case 'files':
+    case 'agents':
+      return pane
+    case 'terminal':
+    case 'session':
+      return 'agents'
+    default:
+      return null
+  }
+}
 const PANES: Pane[] = ['chat', 'terminal', 'files', 'agents', 'session', 'settings']
 
 type ResumeState = {
@@ -343,6 +362,23 @@ export function placeStateNow(place: string): PlaceState {
 function startSync(api: IpcClient) {
   let scheduled = false
   let refs: unknown[] = []
+  // T21c: a pane the user picks also sets the saved sidebar tab (only on a change: launching writes nothing).
+  let panes = useWork.getState().pane
+  offs.push(
+    useWork.subscribe((w) => {
+      if (w.pane === panes) return
+      const before = panes
+      panes = w.pane
+      const tabs = useResume.getState().sidebarTab
+      let next: Record<string, SidebarTab> | null = null
+      for (const [place, pane] of Object.entries(w.pane)) {
+        if (before[place] === pane) continue
+        const tab = sidebarTabFor(pane)
+        if (tab && tabs[place] !== tab) (next ??= { ...tabs })[place] = tab
+      }
+      if (next) useResume.setState({ sidebarTab: next })
+    }),
+  )
   const flush = () => {
     scheduled = false
     const places: Record<string, PlaceState> = {}

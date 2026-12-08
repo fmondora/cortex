@@ -226,6 +226,12 @@ fn files_samples() {
     assert_eq!(h[0].path, "note/idee.md");
     let s: FileStatus = round_trip("file-status.json");
     assert!(s.exists);
+    // T21b: the tree's revision and the patch.
+    assert_eq!(t.revision, 3);
+    let p: Vec<cortex_tauri_lib::files::FilesPatch> = round_trip("files-patch.json");
+    assert!(!p[0].full && p[1].full);
+    assert_eq!(p[0].entries[0].title.as_deref(), Some("Burst note 001"));
+    assert_eq!(p[0].removed, ["vuota"]);
 }
 
 /* ---------- T5: bots as folders ---------- */

@@ -188,6 +188,19 @@ impl Db {
         rows.collect::<Result<HashMap<_, _>, _>>().map_err(db_err)
     }
 
+    /// T21b: the stamp of one item (a watcher path: not the whole area's stamps).
+    pub fn stamp(&self, area: &str, grp: &str, item_ref: &str) -> CortexResult<Option<String>> {
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT stamp FROM items WHERE area = ?1 AND grp = ?2 AND ref = ?3")
+            .map_err(db_err)?;
+        let mut rows = st.query([area, grp, item_ref]).map_err(db_err)?;
+        match rows.next().map_err(db_err)? {
+            Some(r) => Ok(Some(r.get(0).map_err(db_err)?)),
+            None => Ok(None),
+        }
+    }
+
     /// The titles of an area's group, by reference (notes: the scanner's title, kept for the next scan).
     pub fn titles(&self, area: &str, grp: &str) -> CortexResult<HashMap<String, String>> {
         let mut st = self

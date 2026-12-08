@@ -21,7 +21,7 @@ import { chatTitle, L, P, T } from '../ui/labels'
 import { FileIcon, FileTree } from './FileTree'
 import { NewNoteMenu, openInPane, openItemInPane, openQuickOpen, preloadEditor } from './FilesPane'
 import { SearchField } from './KnowledgeSearch'
-import { collectNotes } from './tree'
+import { collectNotes, collectOthers, nodeAt } from './tree'
 import type { TabItem } from './tabs'
 import { useWindow } from './windowed'
 
@@ -86,6 +86,32 @@ export const NOTE_ROW_PX = 28
 
 type ListRow = { kind: 'note' | 'file'; node: TreeNode } | { kind: 'header' }
 
+/** T21b: the list's rows without building them (an agent writing into the area updates the tree a few
+ *  times a second): every note, then a header, then the other files. */
+type Rows = { length: number; at(i: number): ListRow; selectable: number; header: number; nth(k: number): number; indexOf(path: string | null): number | undefined }
+const HEADER: ListRow = { kind: 'header' }
+
+function listRows(nodes: TreeNode[]): Rows {
+  const notes = collectNotes(nodes)
+  const others = collectOthers(nodes)
+  const n = notes.length
+  return {
+    length: n + (others.length ? 1 + others.length : 0),
+    at: (i) => (i < n ? { kind: 'note', node: notes[i] } : i === n ? HEADER : { kind: 'file', node: others[i - n - 1] }),
+    selectable: n + others.length,
+    header: others.length ? n : -1,
+    nth: (k) => (k < n ? k : k + 1),
+    indexOf(path) {
+      const node = path === null ? undefined : nodeAt(nodes, path)
+      if (!node || node.dir) return undefined
+      const i = notes.indexOf(node)
+      if (i >= 0) return i
+      const j = others.indexOf(node)
+      return j >= 0 ? n + 1 + j : undefined
+    },
+  }
+}
+
 /** T21a: every note, then the other files, windowed: all of them are reachable, only the visible ones
  *  are in the DOM. One tab stop; ↑↓ Home End move between the rows. */
 function NotesList({ project }: { project: Project }) {
@@ -99,42 +125,27 @@ function NotesList({ project }: { project: Project }) {
   useEffect(() => {
     if (!tree) void useFiles.getState().loadTree(pid)
   }, [pid, tree])
-  const rows = useMemo(() => {
-    const nodes = tree?.nodes ?? []
-    const others: TreeNode[] = []
-    const walk = (ns: TreeNode[]) => {
-      for (const n of ns) {
-        if (n.dir) walk(n.children ?? [])
-        else if (n.kind !== 'note') others.push(n)
-      }
-    }
-    walk(nodes)
-    const out: ListRow[] = collectNotes(nodes).map((node) => ({ kind: 'note', node }))
-    if (others.length) out.push({ kind: 'header' }, ...others.map((node) => ({ kind: 'file' as const, node })))
-    return out
-  }, [tree])
-  const files = useMemo(() => rows.flatMap((r, i) => (r.kind === 'header' ? [] : [i])), [rows])
-  const indexOf = useMemo(() => new Map(rows.flatMap((r, i) => (r.kind === 'header' ? [] : [[r.node.path, i] as const]))), [rows])
+  const rows = useMemo(() => listRows(tree?.nodes ?? []), [tree])
   const win = useWindow(rows.length, NOTE_ROW_PX)
   // The tab stop: the row last focused, else the open note, else the first.
-  const firstRow = files.length ? rows[files[0]] : undefined
+  const firstRow = rows.selectable ? rows.at(rows.nth(0)) : undefined
   const first = firstRow && firstRow.kind !== 'header' ? firstRow.node.path : null
-  const stop = focus !== null && indexOf.has(focus) ? focus : current !== null && indexOf.has(current) ? current : first
+  const stop = focus !== null && rows.indexOf(focus) !== undefined ? focus : current !== null && rows.indexOf(current) !== undefined ? current : first
   // The header (if any) is not a list item: the rows after it are one place earlier.
-  const headerAt = rows.findIndex((r) => r.kind === 'header')
+  const headerAt = rows.header
   useLayoutEffect(() => {
     const key = pending.current
     const el = key ? refs.current.get(key) : undefined
     if (!key || !el) return
     pending.current = null
-    const i = indexOf.get(key)
+    const i = rows.indexOf(key)
     if (i !== undefined) win.reveal(i)
     el.focus({ preventScroll: true })
   })
   if (error) return <p className="px-2 text-[12.5px] text-muted">{error}</p>
   if (!tree) return <p className="px-2 text-[12.5px] text-muted" aria-busy="true">{L.loading}</p>
   const focusAt = (i: number | undefined) => {
-    const r = i === undefined ? undefined : rows[i]
+    const r = i === undefined ? undefined : rows.at(i)
     if (!r || r.kind === 'header') return
     setFocus(r.node.path)
     win.reveal(i!)
@@ -143,14 +154,15 @@ function NotesList({ project }: { project: Project }) {
     else pending.current = r.node.path
   }
   const onKey = (e: KeyboardEvent) => {
-    const at = files.indexOf(indexOf.get(stop ?? '') ?? -1)
-    const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? files.length - 1 : null
-    if (to === null || !files.length) return
+    const i = rows.indexOf(stop)
+    const at = i === undefined ? -1 : headerAt >= 0 && i > headerAt ? i - 1 : i
+    const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? rows.selectable - 1 : null
+    if (to === null || !rows.selectable) return
     e.preventDefault()
-    focusAt(files[Math.max(0, Math.min(files.length - 1, to))])
+    focusAt(rows.nth(Math.max(0, Math.min(rows.selectable - 1, to))))
   }
   const render = (i: number) => {
-    const r = rows[i]
+    const r = rows.at(i)
     const top = i * NOTE_ROW_PX
     if (r.kind === 'header')
       return (
@@ -171,7 +183,7 @@ function NotesList({ project }: { project: Project }) {
         data-testid="knowledge-note"
         data-path={n.path}
         aria-current={n.path === current ? 'true' : undefined}
-        aria-setsize={files.length}
+        aria-setsize={rows.selectable}
         aria-posinset={headerAt >= 0 && i > headerAt ? i : i + 1}
         tabIndex={n.path === stop ? 0 : -1}
         title={n.path}
@@ -187,7 +199,7 @@ function NotesList({ project }: { project: Project }) {
   }
   const out: ReactNode[] = []
   for (let i = win.start; i < win.end; i++) out.push(render(i))
-  const si = stop === null ? undefined : indexOf.get(stop)
+  const si = rows.indexOf(stop)
   if (si !== undefined && (si < win.start || si >= win.end)) out.push(render(si))
   return (
     <div ref={win.ref} role="list" aria-label={L.notesAndFiles} onKeyDown={onKey} className="relative" style={{ height: win.total }}>

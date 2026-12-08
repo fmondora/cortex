@@ -14,18 +14,27 @@
 //! starts, so never twice. Paused or archived bots, and everything while «Pause bots» is on, get
 //! nothing (and nothing is recorded: they get it later). When the bot closes the task, Cortex marks the
 //! item handled «by <bot>».
+//!
+//! **T21b: when it looks.** A full pass ([`TriageService::refresh`]) at launch, on a `rescan` and when the
+//! Attention page lists the items. Between passes, a change in an area reaches one worker with a
+//! coalescing queue ([`TriageService::queue_paths`]): it looks only at the changed notes (and the notes
+//! under a changed folder) in the area's snapshot (`FilesService`, through [`AreaFiles`]): a note that
+//! gained `#triage` gets the same treatment as in a full pass (recorded once, given once), a note that
+//! lost it leaves the list. Typing in a note that is not (or already was) an item costs nothing.
 
 use crate::bots::store::BotStore;
 use crate::chat::model::iso_secs;
+use crate::chat::store::ProjectRef;
 use crate::error::{CortexError, CortexResult};
-use crate::files::scanner::{self, FileEntry, FileKind, ScanOptions};
+use crate::files::scanner::{FileEntry, FileKind, ScanOptions};
+use crate::files::{AreaFiles, DirectScan};
 use crate::gate::WriteGate;
 use crate::json_io;
 use crate::tasks::{Party, Task, TaskStatus, TaskStore};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, RwLock, Weak};
 
 pub const STATE_FILE: &str = "triage-state.json";
 pub const STATE_VERSION: i64 = 1;
@@ -161,6 +170,31 @@ fn is_triage(e: &FileEntry) -> bool {
     e.kind == FileKind::Note && e.tags.iter().any(|t| t.eq_ignore_ascii_case(TAG))
 }
 
+/// T21b: what triage did (counted for the tests and the perf smoke).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TriageStats {
+    /// Full passes ([`TriageService::refresh`]).
+    pub full_passes: u64,
+    /// Passes over changed notes that found a new item (the state file read and maybe written).
+    pub path_passes: u64,
+    /// Batches of changed paths looked at in the snapshot (no file read).
+    pub checks: u64,
+}
+
+/// The worker's queue: per area, a full pass or the changed paths.
+#[derive(Default)]
+struct Queue {
+    full: BTreeSet<String>,
+    paths: HashMap<String, BTreeSet<String>>,
+    running: bool,
+    /// Work taken and not finished (tests wait for it).
+    busy: bool,
+}
+
+/// After this long with nothing queued the worker thread ends (the next change starts it again).
+const WORKER_IDLE: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub struct TriageService {
     gate: Arc<WriteGate>,
     tasks: Arc<TaskStore>,
@@ -170,8 +204,17 @@ pub struct TriageService {
     on_changed: Mutex<Option<OnChanged>>,
     /// One refresh or change at a time (the state file is read, changed, written).
     one: Mutex<()>,
-    /// The previous scan per area: unchanged notes are not reread.
-    cache: Mutex<HashMap<String, HashMap<String, FileEntry>>>,
+    /// T21b: where the notes come from (the app: `FilesService`'s snapshots).
+    files: RwLock<Arc<dyn AreaFiles>>,
+    /// T21b: per area, the notes tagged `#triage` as the last look saw them.
+    known: Mutex<HashMap<String, HashSet<String>>>,
+    /// T21b: areas where something was held back (bots paused): any note change there runs a full
+    /// pass of the area, as before T21b, until nothing is held back.
+    retry: Mutex<HashSet<String>>,
+    queue: Mutex<Queue>,
+    wake: Condvar,
+    stats: Mutex<TriageStats>,
+    me: Weak<TriageService>,
 }
 
 /// A tagged note found by a scan.
@@ -187,7 +230,7 @@ impl TriageService {
         bots: Arc<BotStore>,
         areas: Areas,
     ) -> Arc<Self> {
-        Arc::new(TriageService {
+        Arc::new_cyclic(|me| TriageService {
             gate,
             tasks,
             bots,
@@ -195,8 +238,27 @@ impl TriageService {
             dispatch: Mutex::new(None),
             on_changed: Mutex::new(None),
             one: Mutex::new(()),
-            cache: Mutex::new(HashMap::new()),
+            files: RwLock::new(Arc::new(DirectScan(ScanOptions::default()))),
+            known: Mutex::new(HashMap::new()),
+            retry: Mutex::new(HashSet::new()),
+            queue: Mutex::new(Queue::default()),
+            wake: Condvar::new(),
+            stats: Mutex::new(TriageStats::default()),
+            me: me.clone(),
         })
+    }
+
+    /// T21b: read the areas' notes from here (the app: `FilesService`).
+    pub fn set_area_files(&self, files: Arc<dyn AreaFiles>) {
+        *self.files.write().unwrap_or_else(|e| e.into_inner()) = files;
+    }
+
+    pub fn stats(&self) -> TriageStats {
+        *self.stats.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn files(&self) -> Arc<dyn AreaFiles> {
+        Arc::clone(&self.files.read().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// The areas of `projects.json` (folders that exist).
@@ -239,74 +301,314 @@ impl TriageService {
         json_io::write_atomic(&self.file(), &json_io::to_swift_json_unescaped(f)?)
     }
 
+    fn area_ref(area: &Area) -> ProjectRef {
+        ProjectRef {
+            id: area.id.clone(),
+            root_path: area.root.to_string_lossy().into_owned(),
+        }
+    }
+
+    /// The area's tagged notes, from its snapshot.
     fn scan(&self, area: &Area) -> Vec<FileEntry> {
-        let previous = self
-            .cache
-            .lock()
-            .ok()
-            .and_then(|c| c.get(&area.id).cloned())
-            .unwrap_or_default();
-        let Ok(r) = scanner::scan(&area.root, &previous, &ScanOptions::default()) else {
+        let Some(entries) = self.files().area_entries(&Self::area_ref(area)) else {
             return vec![];
         };
-        if let Ok(mut c) = self.cache.lock() {
-            c.insert(
-                area.id.clone(),
-                r.entries
-                    .iter()
-                    .filter(|e| e.kind == FileKind::Note)
-                    .map(|e| (e.path.clone(), e.clone()))
-                    .collect(),
-            );
+        entries.iter().filter(|e| is_triage(e)).cloned().collect()
+    }
+
+    /// Someone may get an item later (bots paused): the area is looked at fully on its next change.
+    fn held_back(&self) -> bool {
+        self.bots.global().paused
+            || self
+                .bots
+                .list()
+                .into_iter()
+                .any(|(_, c)| c.triage_input && c.paused && !c.archived)
+    }
+
+    /* ---------- T21b: the worker ---------- */
+
+    /// A full pass of the area by the worker (a `rescan`).
+    pub fn queue_full(&self, area: &str) {
+        self.enqueue(|q| {
+            q.full.insert(area.to_uppercase());
+        });
+    }
+
+    /// Notes (or folders) of the area changed: the worker looks at them.
+    pub fn queue_paths(&self, area: &str, paths: &[String]) {
+        if paths.is_empty() {
+            return;
         }
-        r.entries.into_iter().filter(is_triage).collect()
+        self.enqueue(|q| {
+            q.paths
+                .entry(area.to_uppercase())
+                .or_default()
+                .extend(paths.iter().cloned());
+        });
+    }
+
+    fn enqueue(&self, f: impl FnOnce(&mut Queue)) {
+        let start = {
+            let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+            f(&mut q);
+            !std::mem::replace(&mut q.running, true)
+        };
+        if !start {
+            self.wake.notify_all();
+            return;
+        }
+        let me = self.me.clone();
+        let ok = std::thread::Builder::new()
+            .name("triage".into())
+            .spawn(move || {
+                if let Some(t) = me.upgrade() {
+                    t.worker();
+                }
+            })
+            .is_ok();
+        if !ok {
+            if let Ok(mut q) = self.queue.lock() {
+                q.running = false;
+            }
+        }
+    }
+
+    fn worker(&self) {
+        loop {
+            let (full, paths) = {
+                let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+                q.busy = false;
+                self.wake.notify_all();
+                if q.full.is_empty() && q.paths.is_empty() {
+                    let (next, _) = self
+                        .wake
+                        .wait_timeout(q, WORKER_IDLE)
+                        .unwrap_or_else(|e| e.into_inner());
+                    q = next;
+                    if q.full.is_empty() && q.paths.is_empty() {
+                        q.running = false;
+                        self.wake.notify_all();
+                        return;
+                    }
+                }
+                q.busy = true;
+                (std::mem::take(&mut q.full), std::mem::take(&mut q.paths))
+            };
+            for area in &full {
+                self.refresh(Some(area));
+            }
+            for (area, p) in paths {
+                if full.contains(&area) {
+                    continue;
+                }
+                let p: Vec<String> = p.into_iter().collect();
+                self.check_paths(&area, &p);
+            }
+        }
+    }
+
+    /// Waits until the worker has nothing queued or running (tests and smokes). `false` on timeout.
+    pub fn wait_idle(&self, limit: std::time::Duration) -> bool {
+        let end = std::time::Instant::now() + limit;
+        let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if !q.busy && q.full.is_empty() && q.paths.is_empty() {
+                return true;
+            }
+            let now = std::time::Instant::now();
+            if now >= end {
+                return false;
+            }
+            q = self
+                .wake
+                .wait_timeout(q, end - now)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
+
+    /// T21b: only these paths of the area (notes, or folders: the notes under them), as they are in the
+    /// snapshot now. A note that became an item gets a pass of its own (recorded and given once, as in
+    /// a full pass); one that stopped being an item leaves the list.
+    pub fn check_paths(&self, area_id: &str, paths: &[String]) {
+        let id = area_id.to_uppercase();
+        let Some(area) = (self.areas)()
+            .into_iter()
+            .find(|a| a.id.eq_ignore_ascii_case(&id))
+        else {
+            return;
+        };
+        if self
+            .retry
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&id)
+        {
+            self.refresh(Some(&id));
+            return;
+        }
+        let Some(entries) = self.files().area_entries_at(&Self::area_ref(&area), paths) else {
+            return;
+        };
+        self.stats.lock().unwrap_or_else(|e| e.into_inner()).checks += 1;
+        let tagged: Vec<FileEntry> = entries.into_iter().filter(is_triage).collect();
+        let now: HashSet<&str> = tagged.iter().map(|e| e.path.as_str()).collect();
+        let inside = |k: &str| {
+            paths
+                .iter()
+                .any(|p| k == p || k.starts_with(&format!("{p}/")))
+        };
+        let (fresh, dropped) = {
+            let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+            let set = known.entry(id.clone()).or_default();
+            let gone: Vec<String> = set
+                .iter()
+                .filter(|k| inside(k) && !now.contains(k.as_str()))
+                .cloned()
+                .collect();
+            for k in &gone {
+                set.remove(k);
+            }
+            let fresh: Vec<FileEntry> = tagged
+                .iter()
+                .filter(|e| !set.contains(&e.path))
+                .cloned()
+                .collect();
+            (fresh, !gone.is_empty())
+        };
+        if fresh.is_empty() {
+            if dropped {
+                self.changed();
+            }
+            return;
+        }
+        self.stats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .path_passes += 1;
+        let found: Vec<Found> = fresh
+            .into_iter()
+            .map(|entry| Found {
+                area: area.clone(),
+                entry,
+            })
+            .collect();
+        let (dirty, created) = self.record_and_give(&found);
+        {
+            let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+            let set = known.entry(id.clone()).or_default();
+            for f in &found {
+                set.insert(f.entry.path.clone());
+            }
+        }
+        self.after_pass(&[id], dirty, created, dropped);
+    }
+
+    /// Records the new items of `found` and gives them to the bots (the state file is read, changed,
+    /// written under `one`). Returns (recorded something, tasks created).
+    fn record_and_give(&self, found: &[Found]) -> (bool, Vec<Task>) {
+        let _one = self.one.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut state, usable) = load_state(&self.gate.path());
+        let writable = usable && self.gate.check().is_ok();
+        let dirty = self.record_new(found, &mut state);
+        if dirty && writable && self.save(&state).is_err() {
+            // Not recorded: no task either (it would not be «once»).
+            return (false, vec![]);
+        }
+        let created = if writable && !found.is_empty() {
+            self.give_to_bots(found, &mut state)
+        } else {
+            vec![]
+        };
+        (dirty, created)
+    }
+
+    /// New items: recorded with the hash of their first read.
+    fn record_new(&self, found: &[Found], state: &mut TriageStateFile) -> bool {
+        let mut dirty = false;
+        for f in found {
+            if state
+                .items
+                .iter()
+                .any(|e| e.project_id.eq_ignore_ascii_case(&f.area.id) && e.path == f.entry.path)
+            {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(f.area.root.join(&f.entry.path)) else {
+                continue;
+            };
+            let hash = crate::files::doc::hash(&bytes);
+            state.items.push(TriageEntry {
+                key: format!("{}:{}:{}", f.area.id, f.entry.path, hash),
+                project_id: f.area.id.clone(),
+                path: f.entry.path.clone(),
+                hash,
+                first_seen_at: now_iso(),
+                handled_at: None,
+                handled_by: None,
+                tasks: vec![],
+                extra: Default::default(),
+            });
+            dirty = true;
+        }
+        dirty
+    }
+
+    /// After a pass: the tasks start, the page hears of it, and areas with something held back are
+    /// remembered (or forgotten).
+    fn after_pass(&self, areas: &[String], dirty: bool, created: Vec<Task>, dropped: bool) {
+        {
+            let held = self.held_back();
+            let mut retry = self.retry.lock().unwrap_or_else(|e| e.into_inner());
+            for a in areas {
+                if held {
+                    retry.insert(a.clone());
+                } else {
+                    retry.remove(a);
+                }
+            }
+        }
+        if let Some(d) = self.dispatch.lock().ok().and_then(|g| g.clone()) {
+            for t in &created {
+                d(t);
+            }
+        }
+        if dirty || dropped || !created.is_empty() {
+            self.changed();
+        }
     }
 
     /// Scans the areas (all, or only `only`), records new items and gives each new, not handled item
     /// to the opted-in bots of its area, once. Returns the items found now (all areas when `only` is
-    /// `None`). Read-only data folder: items are listed, nothing is recorded or dispatched.
+    /// `None`). Read-only data folder: items are listed, nothing is recorded or dispatched. T21b: the
+    /// notes come from the areas' snapshots (no walk when the snapshot is live).
     pub fn refresh(&self, only: Option<&str>) -> Vec<TriageItem> {
-        let (items, created) = {
+        self.stats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .full_passes += 1;
+        let areas: Vec<Area> = (self.areas)()
+            .into_iter()
+            .filter(|a| only.is_none_or(|o| a.id.eq_ignore_ascii_case(o)))
+            .collect();
+        let mut found: Vec<Found> = vec![];
+        let mut seen: HashMap<String, HashSet<String>> = HashMap::new();
+        for area in &areas {
+            let set = seen.entry(area.id.to_uppercase()).or_default();
+            for entry in self.scan(area) {
+                set.insert(entry.path.clone());
+                found.push(Found {
+                    area: area.clone(),
+                    entry,
+                });
+            }
+        }
+        let (items, dirty, created) = {
             let _one = self.one.lock().unwrap_or_else(|e| e.into_inner());
             let (mut state, usable) = load_state(&self.gate.path());
             let writable = usable && self.gate.check().is_ok();
-            let mut found: Vec<Found> = vec![];
-            for area in (self.areas)()
-                .into_iter()
-                .filter(|a| only.is_none_or(|o| a.id.eq_ignore_ascii_case(o)))
-            {
-                for entry in self.scan(&area) {
-                    found.push(Found {
-                        area: area.clone(),
-                        entry,
-                    });
-                }
-            }
-            // New items: recorded with the hash of their first read.
-            let mut dirty = false;
-            for f in &found {
-                if state.items.iter().any(|e| {
-                    e.project_id.eq_ignore_ascii_case(&f.area.id) && e.path == f.entry.path
-                }) {
-                    continue;
-                }
-                let Ok(bytes) = std::fs::read(f.area.root.join(&f.entry.path)) else {
-                    continue;
-                };
-                let hash = crate::files::doc::hash(&bytes);
-                state.items.push(TriageEntry {
-                    key: format!("{}:{}:{}", f.area.id, f.entry.path, hash),
-                    project_id: f.area.id.clone(),
-                    path: f.entry.path.clone(),
-                    hash,
-                    first_seen_at: now_iso(),
-                    handled_at: None,
-                    handled_by: None,
-                    tasks: vec![],
-                    extra: Default::default(),
-                });
-                dirty = true;
-            }
+            let dirty = self.record_new(&found, &mut state);
             if dirty && writable && self.save(&state).is_err() {
                 // Not recorded: no task either (it would not be «once»).
                 return self.items_of(&found, &state);
@@ -315,17 +617,16 @@ impl TriageService {
             if writable && !found.is_empty() {
                 created = self.give_to_bots(&found, &mut state);
             }
-            (self.items_of(&found, &state), (dirty, created))
+            (self.items_of(&found, &state), dirty, created)
         };
-        let (dirty, created) = created;
-        if let Some(d) = self.dispatch.lock().ok().and_then(|g| g.clone()) {
-            for t in &created {
-                d(t);
+        {
+            let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+            for (id, set) in seen {
+                known.insert(id, set);
             }
         }
-        if dirty || !created.is_empty() {
-            self.changed();
-        }
+        let ids: Vec<String> = areas.iter().map(|a| a.id.to_uppercase()).collect();
+        self.after_pass(&ids, dirty, created, false);
         items
     }
 

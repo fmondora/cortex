@@ -2,7 +2,8 @@
 //! candidates whose stamp changed).
 //!
 //! - **Notes & files** (`file:<path>`): the scanner's files (its rules: excluded and hidden folders,
-//!   at most 5,000 notes and 20,000 files, symlinks only inside the area), up to 2 MB, not images, not
+//!   at most 5,000 notes and 20,000 files, symlinks only inside the area; T21b: read from the area's
+//!   snapshot, not walked again), up to 2 MB, not images, not
 //!   binary (a NUL byte in the first 8,000), never inside the data folder or an excluded path (the
 //!   secret store's file). Stamp: modification time and size.
 //! - **Bot memories** (`memory:<BOT>:<file>`): SOUL, MEMORY and instructions of the bots enabled in the
@@ -17,7 +18,6 @@
 
 use crate::files::{encoding, scanner};
 use crate::knowledge::{self, KnowledgeHost};
-use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -85,11 +85,6 @@ fn file_stamp(mtime: f64, size: u64) -> String {
     format!("{mtime}:{size}")
 }
 
-fn parse_file_stamp(s: &str) -> Option<(f64, u64)> {
-    let (m, z) = s.split_once(':')?;
-    Some((m.parse().ok()?, z.split(':').next()?.parse().ok()?))
-}
-
 /// The relative prefixes, inside `root`, of paths never indexed (the data folder, the secret file).
 pub fn excluded_inside(root: &Path, excluded: &[PathBuf]) -> Vec<String> {
     let Ok(root) = std::fs::canonicalize(root) else {
@@ -139,57 +134,31 @@ pub fn path_indexable(rel: &str) -> bool {
     !(hidden && !scanner::is_markdown(rel)) && scanner::kind_of(rel) != scanner::FileKind::Image
 }
 
-/// The notes and files of an area: the scanner's entries (with the previous titles as its cache).
+/// The notes and files of an area: the scanner's entries (T21b: the area's snapshot), as candidates.
 pub fn file_candidates(
     area: &Area,
-    previous: &HashMap<String, (String, String)>,
-    opts: &scanner::ScanOptions,
+    entries: &[scanner::FileEntry],
     excluded: &[PathBuf],
-) -> Option<Vec<Candidate>> {
-    if area.missing {
-        return None;
-    }
-    let cache: HashMap<String, scanner::FileEntry> = previous
-        .iter()
-        .filter_map(|(r, (stamp, title))| {
-            let path = r.strip_prefix("file:")?;
-            let (mtime, size) = parse_file_stamp(stamp)?;
-            Some((
-                path.to_string(),
-                scanner::FileEntry {
-                    path: path.to_string(),
-                    name: path.rsplit('/').next().unwrap_or(path).to_string(),
-                    kind: scanner::kind_of(path),
-                    size,
-                    mtime,
-                    title: scanner::is_markdown(path).then(|| title.clone()),
-                    tags: vec![],
-                },
-            ))
-        })
-        .collect();
-    let scan = scanner::scan(&area.root, &cache, opts).ok()?;
+) -> Vec<Candidate> {
     let skip = excluded_inside(&area.root, excluded);
-    Some(
-        scan.entries
-            .into_iter()
-            .filter(|e| {
-                e.kind != scanner::FileKind::Image && e.size <= MAX_FILE && !under(&e.path, &skip)
-            })
-            .map(|e| Candidate {
-                item_ref: file_ref(&e.path),
-                grp: Group::Notes,
-                kind: if e.kind == scanner::FileKind::Note {
-                    "note"
-                } else {
-                    "file"
-                },
-                title: e.title.clone().unwrap_or_else(|| e.path.clone()),
-                stamp: file_stamp(e.mtime, e.size),
-                source: Source::File(area.root.join(&e.path)),
-            })
-            .collect(),
-    )
+    entries
+        .iter()
+        .filter(|e| {
+            e.kind != scanner::FileKind::Image && e.size <= MAX_FILE && !under(&e.path, &skip)
+        })
+        .map(|e| Candidate {
+            item_ref: file_ref(&e.path),
+            grp: Group::Notes,
+            kind: if e.kind == scanner::FileKind::Note {
+                "note"
+            } else {
+                "file"
+            },
+            title: e.title.clone().unwrap_or_else(|| e.path.clone()),
+            stamp: file_stamp(e.mtime, e.size),
+            source: Source::File(area.root.join(&e.path)),
+        })
+        .collect()
 }
 
 /// What a single path of an area is now.
@@ -385,9 +354,8 @@ mod tests {
     }
 
     #[test]
-    fn stamps_round_trip() {
-        assert_eq!(parse_file_stamp(&file_stamp(12.5, 7)), Some((12.5, 7)));
-        assert_eq!(parse_file_stamp("x"), None);
+    fn stamps_are_time_and_size() {
+        assert_eq!(file_stamp(12.5, 7), "12.5:7");
     }
 
     #[test]

@@ -11,7 +11,7 @@ import { useFiles } from '../state/files'
 import { useKnowledge } from '../state/knowledge'
 import { useApp } from '../state/store'
 import { L, P, T } from '../ui/labels'
-import { ancestors, collectNotes, dirKey, fileIndex, filterTree, fmtBytes, rowPositions, SMART, SMART_OPEN_LIMIT, visibleRows, type Row } from './tree'
+import { ancestors, collectNotes, dirKey, filterTree, fmtBytes, nodeAt, rowPositions, SMART, SMART_OPEN_LIMIT, visibleRows, type Row } from './tree'
 import { useWindow } from './windowed'
 
 const EMPTY: TreeNode[] = []
@@ -151,10 +151,11 @@ const TreeRow = memo(function TreeRow({
 export function Recents({ projectId, onOpen }: { projectId: string; onOpen(path: string): void }) {
   const tree = useFiles((s) => s.trees[projectId])
   const recentsRaw = useFiles((s) => s.recents[projectId] ?? NO_RECENTS)
-  const index = useMemo(() => fileIndex(tree?.nodes ?? EMPTY), [tree])
+  // T21b: only the recents are looked up (the tree changes a few times a second while an agent writes).
+  const nodes = tree?.nodes ?? EMPTY
   const recents = recentsRaw
-    .map((p) => index.get(p))
-    .filter((n): n is TreeNode => !!n)
+    .map((p) => nodeAt(nodes, p))
+    .filter((n): n is TreeNode => !!n && !n.dir)
     .slice(0, 5)
   if (!recents.length) return null
   return (

@@ -1006,7 +1006,29 @@ export type TreeNode = {
   tags?: string[]
 }
 
-export type FileTree = { projectId: string; nodes: TreeNode[]; files: number; notes: number; truncated: boolean; notesTruncated: boolean }
+/** `revision` (T21b): the Rust snapshot's revision (`files_changes` answers what changed after it). */
+export type FileTree = { projectId: string; nodes: TreeNode[]; files: number; notes: number; truncated: boolean; notesTruncated: boolean; revision?: number }
+
+/** T21b: a listed file as Rust's snapshot holds it (`scanner::FileEntry`). */
+export type FileEntry = { path: string; name: string; kind: FileKind; size: number; mtime: number; title?: string; tags?: string[] }
+
+/**
+ * T21b: what changed in an area's files since a revision (`files_changes`). `full`: reload the tree.
+ * Otherwise, in this order: `removed` paths (files or folders, with whatever is under them), `folders`
+ * that exist now, `entries` added or changed. The totals are the snapshot's.
+ */
+export type FilesPatch = {
+  projectId: string
+  revision: number
+  full: boolean
+  entries: FileEntry[]
+  folders: string[]
+  removed: string[]
+  files: number
+  notes: number
+  truncated: boolean
+  notesTruncated: boolean
+}
 
 export type ContentKind = 'text' | 'binary' | 'tooLarge'
 
@@ -1049,10 +1071,37 @@ export function isTreeNode(v: unknown): v is TreeNode {
 
 export const isFileTree = (v: unknown): v is FileTree =>
   isObj(v) &&
-  keys(v, ['projectId', 'nodes', 'files', 'notes', 'truncated', 'notesTruncated']) &&
+  only(v, ['projectId', 'nodes', 'files', 'notes', 'truncated', 'notesTruncated'], ['revision']) &&
+  (v.revision === undefined || isNum(v.revision)) &&
   isStr(v.projectId) &&
   Array.isArray(v.nodes) &&
   v.nodes.every(isTreeNode) &&
+  isNum(v.files) &&
+  isNum(v.notes) &&
+  isBool(v.truncated) &&
+  isBool(v.notesTruncated)
+
+export const isFileEntry = (v: unknown): v is FileEntry =>
+  isObj(v) &&
+  only(v, ['path', 'name', 'kind', 'size', 'mtime'], ['title', 'tags']) &&
+  isStr(v.path) &&
+  isStr(v.name) &&
+  isFileKind(v.kind) &&
+  isNum(v.size) &&
+  isNum(v.mtime) &&
+  (v.title === undefined || isStr(v.title)) &&
+  (v.tags === undefined || isStrArray(v.tags))
+
+export const isFilesPatch = (v: unknown): v is FilesPatch =>
+  isObj(v) &&
+  keys(v, ['projectId', 'revision', 'full', 'entries', 'folders', 'removed', 'files', 'notes', 'truncated', 'notesTruncated']) &&
+  isStr(v.projectId) &&
+  isNum(v.revision) &&
+  isBool(v.full) &&
+  Array.isArray(v.entries) &&
+  v.entries.every(isFileEntry) &&
+  isStrArray(v.folders) &&
+  isStrArray(v.removed) &&
   isNum(v.files) &&
   isNum(v.notes) &&
   isBool(v.truncated) &&

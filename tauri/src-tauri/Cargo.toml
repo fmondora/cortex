@@ -43,3 +43,6 @@ codegen-units = 1
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
+# T21b: the hidden window of the perf smokes must not be put in App Nap (its timers stretch); already
+# in the tree through Tauri, the same version.
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }

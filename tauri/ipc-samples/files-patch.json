@@ -1,0 +1,49 @@
+[
+  {
+    "entries": [
+      {
+        "kind": "note",
+        "mtime": 1764930000000.5,
+        "name": "burst-001.md",
+        "path": "inbox/burst-001.md",
+        "size": 612,
+        "tags": [
+          "burst"
+        ],
+        "title": "Burst note 001"
+      },
+      {
+        "kind": "file",
+        "mtime": 1764930000000.5,
+        "name": "data.csv",
+        "path": "inbox/data.csv",
+        "size": 40
+      }
+    ],
+    "files": 4,
+    "folders": [
+      "inbox"
+    ],
+    "full": false,
+    "notes": 3,
+    "notesTruncated": false,
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "removed": [
+      "vuota"
+    ],
+    "revision": 4,
+    "truncated": false
+  },
+  {
+    "entries": [],
+    "files": 0,
+    "folders": [],
+    "full": true,
+    "notes": 0,
+    "notesTruncated": false,
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "removed": [],
+    "revision": 9,
+    "truncated": false
+  }
+]

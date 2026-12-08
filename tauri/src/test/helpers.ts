@@ -15,7 +15,7 @@ import { useSearch } from '../state/search'
 import { useJump } from '../files/jump'
 import { initialMcp, useMcp } from '../state/mcp'
 import type { EnvInput, EnvRowView, McpCall, McpCallFilter, McpEntry, McpEntryInput, McpPolicy, McpScopeRow, McpScopeView } from '../ipc/types'
-import type { AppStateFile, AppStatePatch, TriageItem } from '../ipc/types'
+import type { AppStateFile, AppStatePatch, FilesPatch, TriageItem } from '../ipc/types'
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
@@ -729,6 +729,11 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeSearchReport: vi.fn(async () => undefined),
     smokeAskReport: vi.fn(async () => undefined),
     scanFiles: vi.fn(async (projectId: string) => fakeTree(projectId, fs, folders)),
+    // T21b: the fake tree has no revision; a patch request says «reload».
+    filesChanges: vi.fn(async (projectId: string): Promise<FilesPatch> => ({ projectId, revision: 0, full: true, entries: [], folders: [], removed: [], files: 0, notes: 0, truncated: false, notesTruncated: false })),
+    smokeWritesStart: vi.fn(async () => undefined),
+    smokeWritesStats: vi.fn(async () => ({ areas: {}, triage: { fullPasses: 0, pathPasses: 0, checks: 0 }, events: 0 })),
+    smokeWritesReport: vi.fn(async () => undefined),
     readFile: vi.fn(async (_p: string, path: string) => {
       const t = fs.get(path)
       if (t === undefined) throw { kind: 'notFound', message: `“${path}” does not exist.` }

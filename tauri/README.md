@@ -8,7 +8,21 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T21a**: **the cold open of a large area** (`../docs/impl/T21-fast-and-usable-knowledge.md`
+**Status: round T21b**: **an agent writing into an open area** (`../docs/impl/T21-fast-and-usable-knowledge.md`
+§0 and §2, improvement I15 A; T16b is on hold). Rust keeps **one incremental snapshot per area**
+(`files/snapshot.rs`): the watcher's paths update it (a stat, and the first 16 KB of a changed note), so a
+burst of new notes costs **no walk** (one at the first scan, on `rescan`, and a walk of just the folder for
+a folder move). `scan_files` answers from it while the watcher runs; triage and the search index read it
+through the `AreaFiles` trait. `files-changed` is **coalesced** (`files/coalesce.rs`: at most one event per
+area every 250 ms, the union of the paths, the last one always delivered), triage has **one worker** with a
+coalescing queue that looks **only at the changed notes** (a full pass only at launch and on rescan), and
+the WebView asks for a **patch** (`files_changes(projectId, sinceRevision)`: added or changed entries,
+folders, removed paths, or `full: true`) and updates the tree and the sorted notes list in place. Our own
+autosave updates one entry and reloads nothing. The caps count **notes first**: 5,000 notes always listed,
+other files fill what is left of 20,000. Try it in «Try T21b by hand»; how it works in «Incremental area
+snapshot (T21b)»; deviations in «Deviations from the T21b spec».
+
+Round T21a: **the cold open of a large area** (`../docs/impl/T21-fast-and-usable-knowledge.md`
 §0 and §1, improvement I15 A; T16b is on hold). The Knowledge tree and the notes list are **windowed**: only
 the rows in the column's viewport (plus 8 above and below) are in the DOM, at a fixed height, so expanding
 «Notes» with 2,000 notes takes 10–15 ms instead of half a second and **every note is reachable** (the
@@ -921,6 +935,9 @@ moved: [{ from, to }], rescan }` (`notify` + `notify-debouncer-full` watcher, FS
 collection). Samples generated from the Rust types on a real project in `/tmp`: `files-tree.json`,
 `file-contents.json`, `write-outcomes.json`, `files-changed.json`, `quick-open.json`,
 `file-status.json`.
+T21b: `files_changes(projectId, since)` → `FilesPatch` (see «Incremental area snapshot (T21b)»), `FileTree.revision`
+(additive); samples `files-patch.json` (one patch, one `full`) and `revision` in `files-tree.json`; the smoke
+commands `smoke_writes_start`, `smoke_writes_stats`, `smoke_writes_report` (debug only).
 
 T5: `list_bots`, `get_bot`, `bot_templates`, `bot_draft_from_words(text)`, `bot_capabilities`,
 `create_bot(draft)`, `update_bot(id, config)` (→ `{ bot, notice }`: the mode is lowered if the platform
@@ -1481,6 +1498,30 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T21b by hand
+
+Isolated data, a fake HOME, the fake Claude; the 4,850-note area generated in `/tmp` by the smoke's own
+generator (run the smoke once first: it leaves the fixtures in `/tmp`, with the 150 notes of its burst):
+
+```sh
+zsh scripts/smoke-t21b.sh            # generates /tmp/cortex-tauri-t21b-{vault5k,repo20k}
+P=/tmp/cortex-tauri-t21b-try; rm -rf $P; mkdir -p $P/home $P/data
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=ok \
+  FAKE_CLAUDE_LOG=$P/argv.log src-tauri/target/debug/cortex-tauri
+```
+
+1. Add the area `/tmp/cortex-tauri-t21b-vault5k` and open it on Knowledge (the notes list).
+2. In a terminal, write notes into it the way an agent does:
+   `for i in $(seq 1 100); do printf -- '---\ntitle: Try %s\n---\nbody\n' $i > /tmp/cortex-tauri-t21b-vault5k/inbox/try-$i.md; sleep 0.1; done`.
+   Each «Try N» shows up in the list within a fraction of a second, the list keeps scrolling smoothly, and
+   the app does not rescan the area (no spinner, no jump).
+3. Open a note and type: the save updates that row's title only; nothing else in the list moves.
+4. Rename `inbox` in Finder: its notes move in the list at once (one walk of that folder, not of the area).
+5. Add a note with `#triage` in its text: «To triage» shows it once (editing it again does not add it twice).
+
+At the end `rm -rf $P /tmp/cortex-tauri-t21b*`.
+
 ### Try T21a by hand
 
 Isolated data, a fake HOME, the fake Claude; a 2,000-note area generated in `/tmp` by the smoke's own
@@ -1965,7 +2006,66 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
 
-## Cold open of a large area (T21a)
+## Incremental area snapshot (T21b)
+
+**The snapshot** (`files/snapshot.rs` `Snapshot`, one per open area in `FilesService`): the listed notes
+and the other files (two `BTreeMap`s by path, each behind an `Arc` and copied on write, so a reader holding
+the old one never blocks a writer), the folders, the caps' flags, a **revision** and a change log (path,
+revision) bounded at 20,000 changes. The first `scan_files` of an area walks it as before and builds the
+snapshot; from then on, while the watcher runs, `scan_files` answers from it (`ScanStats.calls` grows,
+`walks` does not).
+- **Updates from paths** (`FilesService::update_paths`). The watcher's paths are **probed** with no lock
+  held (`snapshot::probe`): a listed file is stat'ed and, if it is a note whose date or size changed, its
+  first 16 KB reread for title and tags; a path that is gone is removed with whatever was under it; a
+  folder is walked (just that folder, `folder_walks`) so a move or a new folder full of notes arrives
+  whole. The probe keeps the scanner's rules (`scanner::listed_metadata`, `entry_of`): exact-case names,
+  no linked folders on the way, symlinks only to targets inside the area, hidden folders listed only for
+  notes, the excluded folders and files. The results are applied under the area's lock, the revision moves
+  only if something changed. `rescan: true` from the watcher (events lost) is a full walk and a new floor
+  for the log: a WebView asking from before it gets `full: true`.
+- **Cortex's own writes** (`write_note`, `create_note`, `rename_path`, save as copy) update the snapshot
+  synchronously before they return, so the patch the WebView asks for right after already has the entry,
+  and the watcher's later event for the same path changes nothing (no new revision, no event to the UI
+  beyond the coalesced one, no triage pass: the note's item state did not change).
+- **The caps count notes first** (`scanner::scan_from`): the walk collects notes and other files
+  separately (no stat during the walk), lists notes up to 5,000 in path order, then other files in path
+  order up to what is left of 20,000. The snapshot keeps the same rule as it changes: a new note over the
+  notes cap is not listed (`notesTruncated`), a note that needs room takes it from the last other file.
+- **`scan-cache.json`** (T21a) is written from the snapshot's notes, off the lock, with one trailing
+  writer; the format did not change.
+
+**Coalesced events** (`files/coalesce.rs` `Coalescer`). Per area, the pending `files-changed` is the union
+of the paths, the moves in order and `rescan` if any had it. The first event after a quiet time goes at
+once; then at most one every 250 ms (trailing edge, so the last change always arrives). One worker thread,
+started by the first event and gone after 2 s with nothing to send. Before T21b every debouncer batch was an
+event, and every event a tree reload and a triage thread.
+
+**Patches** (`files_changes(projectId, sinceRevision)` → `FilesPatch`, sample in
+`ipc-samples/files-patch.json`): `removed` paths (files or folders), `folders` that exist now, `entries`
+added or changed, the totals and the caps' flags, the new `revision`; or `full: true` when the area is not
+followed (no watcher), the snapshot is missing, or the revision is older than the log's floor (or newer
+than the snapshot: a restart). `scan_files`' `FileTree` carries the `revision` too (an additive key). In the
+WebView (`state/files.ts` `syncTree`) a `files-changed`, a note created, renamed or saved as a copy ask for
+a patch from the tree's revision; one request per area in flight and at most one more round for what
+arrived meanwhile; `full` (or a tree without a revision) is a `loadTree(fresh)` as before. `tree.ts`
+`applyPatch` copies only the nodes on the changed paths (structural sharing: untouched folders and files
+are the same objects, so memoised rows, the filter and the windowed lists redo nothing for them) and
+**seeds** `collectNotes` and `collectOthers` of the new nodes from the old lists (binary insertion of the
+new notes, removals filtered) instead of a walk and a sort of 5,000 notes per patch. Hidden folders exist
+in the tree only while they hold notes, as in Rust's tree.
+
+**Triage** (`triage.rs`). One worker thread with a coalescing queue: the area's changed paths (or «full»
+for launch and rescan); it looks only at those notes (`check_paths`: the snapshot's entries at those paths,
+or under a moved folder), keeps per area the set of notes already items (`known`), and records a note that
+became an item once (T20b's once-per-note state is unchanged). An autosave of a note that is already an
+item, or of a plain note, costs a check of one entry and no pass. While the bots are paused it falls back to
+a full pass of that area on the next change (`retry`), as the pass before T21b did. `TriageStats` counts
+full passes, path passes and checks.
+
+**Search** (`search/mod.rs`): the index takes its file candidates from the snapshot (`AreaFiles`), not
+from a walk of its own, and compares one stored stamp per candidate (`db.stamp`) instead of loading all of
+the area's stamps for every round of changed paths.
+
 
 **Windowed rows** (`src/files/windowed.ts`: `windowRange`, `scrollFor`, `useWindow`). A list box as tall as
 all its rows (the spacer), rows absolutely placed at `i × rowHeight` (tree 28 px in the column, notes list
@@ -2745,6 +2845,23 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=knowledge-writes` (T21b, debug only; `scripts/smoke-t21b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t21b`,
+fake HOME, the fake Claude (it must never start), `CORTEX_SECRET_BACKEND=memory`, two areas generated by
+the script with python3 in `/tmp`: vault5k (4,850 notes in 12 × 9 × 5 folders with frontmatter and
+wikilinks, 1,500 attachments, an empty `inbox/`) and repo20k (the same notes plus 15,500 code files:
+20,350 entries, so the 20,000 cap bites). One launch; the search index starts at launch. Per area, open on
+Knowledge: Rust's writer (`writes_smoke.rs`) puts 150 notes into `inbox/`, one every 100 ms (one of them
+tagged `#triage`); the WebView (`src/files/smokeKnowledgeWrites.ts`) records when each appears in the
+notes list and the longest task (heartbeat); then it types into an open note (autosave) and checks the Rust
+counters; then searches the burst's word. `smoke_writes_report` checks in Rust (`writes_failures`): all
+150 seen, the longest latency < 500 ms, the longest UI task < 100 ms, at most 1 walk and < 200 KB of
+`scan_files` answers during the burst; for the autosave 0 `scan_files`, 0 walks, 0 triage passes, 0 tree
+loads, exactly one entry changed; 150 search hits; all 5,000 notes listed; the snapshot's notes equal a
+fresh walk's; the `#triage` note recorded once. Outside: two items in `triage-state.json`, 150 notes in each
+inbox, the fake Claude never ran, nothing left running. In smoke runs only, the app asks macOS not to put
+the hidden window's process to sleep (App Nap stretched the watcher's timers; see the deviations).
+About 70 s (the burst itself is 15 s per area).
+
 `CORTEX_SMOKE=knowledge-perf` (T21a, debug only; `scripts/smoke-t21a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t21a`,
 fake HOME, the fake Claude (it must never start), `CORTEX_SECRET_BACKEND=memory`, two areas generated by the
 script with python3 in `/tmp` (notes2k: 2,006 notes in 14 × 7 × 4 folders with frontmatter and wikilinks,
@@ -3102,6 +3219,7 @@ Lock removed, no process left. No agent, no `claude`.
 | `sha2` (Rust, T4) | 0.11, MIT or Apache-2.0 | note fingerprint for conflicts; optimized in debug too (`[profile.dev.package.sha2]`) |
 
 | `rusqlite` (Rust, T18c) | 0.43, `bundled`, MIT | the local search index (SQLite FTS5); `bundled` compiles SQLite 3.x (public domain) with FTS5 into the app, so it does not depend on the system SQLite. Brings `libsqlite3-sys` 0.40 (MIT), `hashlink` 0.12 (MIT or Apache-2.0), `fallible-iterator` 0.3 and `fallible-streaming-iterator` 0.1 (MIT or Apache-2.0); `sqlite-wasm-rs`/`rsqlite-vfs` (MIT, wasm only) and `vcpkg` (MIT or Apache-2.0, Windows build only) are in the lock file but not built here |
+| `objc2-foundation` (Rust, T21b, macOS only) | 0.3.2, MIT, features `std`, `NSProcessInfo`, `NSString` | `NSProcessInfo.beginActivityWithOptions` in the debug smoke modes only, so App Nap does not stretch the hidden window's timers during a measurement; already in the lock file through Tauri (no new crate built) |
 | `security-framework` (Rust, T18b, macOS only) | 3.7, MIT or Apache-2.0 | the macOS Keychain for MCP secrets (generic passwords, service `dev.mondora.cortex.mcp`); brings `security-framework-sys` 2.17 (MIT or Apache-2.0). The alternative, running `/usr/bin/security`, would put the secret on a command line |
 
 `rust-version` raised to **1.87** for `std::io::pipe` (the process's stdout and stderr on the same
@@ -3128,6 +3246,14 @@ jsdom 29, TypeScript 5.9. Vitest 5 and jsdom 30+ require Node 22.
   file → tree **76–110 ms**. Full smoke ~2 s.
 - **T4, vitest bench** (`src/test/files-bench.test.ts`, jsdom, no layout): CodeMirror's initial state
   1.4 ms (200 KB) and 2.2 ms (2 MB), mount 6–7 ms; keystrokes in the 2 MB note median 0.33 ms.
+- **T21b, an agent writing into an open area** (`scripts/smoke-t21b.sh`, debug binary, hidden window,
+  M-series; vault5k / repo20k, 150 notes at 10/s, three runs): each new note in the notes list in at most
+  **321–334 ms** (median ~195–200 ms; the floor is FSEvents + the 50 ms debouncer + the 250 ms coalescing
+  window), longest UI task during the burst **13–17 ms** (one run: 94 ms once on repo20k, a single spike;
+  not reproduced in the next two); **0 walks and 0 bytes of `scan_files`** during the burst (63–64
+  coalesced events, 63–64 patches, 34–37 KB of patches in all); autosave: 0 `scan_files`, 0 walks, 0 triage
+  passes, 0 tree loads, 1 patch with 1 entry; 150/150 search hits; 5,000 notes listed in both (repo20k at
+  20,000 entries). Whole smoke ~60 s.
 - **T21a, Knowledge cold open** (`scripts/smoke-t21a.sh`, debug binary, hidden window, M-series;
   notes2k / notes2k-clutter, four runs): expand «Notes» longest UI task **6–10 / 7–15 ms** (PM's release baseline at
   `57cc8a8`: 533 / 541 ms), **32 / 37 note rows** and **635 / 695 DOM nodes** in the document (baseline
@@ -3391,6 +3517,42 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T21b spec
+
+- **The fixtures start at 4,850 notes, not 5,000**, so the burst of 150 brings each area to exactly the
+  5,000-note cap and «repo20k lists all 5,000 notes» checks the cap's edge (with 5,000 to start with, the
+  burst's notes would be over the cap and could not appear in the list). repo20k still has 20,350
+  entries, so the 20,000 cap bites on the other files.
+- **A folder event walks that folder, not the area** (§2 says a full walk for folder moves): a move of
+  `inbox/` with 150 notes costs a walk of `inbox/` only. Counted apart (`ScanStats.folder_walks`); «at most
+  1 full walk during the burst» counts `walks`. `rescan` and the first scan still walk the whole area.
+- **The coalescer sends the first event of a quiet time at once** (leading and trailing edge, §2 says
+  trailing): a single save or a single note from an agent reaches the WebView without waiting 250 ms; in a
+  burst there is still at most one event per area every 250 ms, and the last change is always delivered.
+- **The search index changed too** (not in §2's list): its round of changed paths loaded every stamp of the
+  area (5,000 rows) per round, so a burst cost O(notes) of SQLite per event; it now reads one stamp per
+  changed candidate (`db.stamp`). Found while chasing the second area's slow runs (with the scan cache's
+  writer, which held the area locks while serialising and now does that outside them; the main cause was
+  App Nap, below).
+- **App Nap, in smoke modes only**: the smoke's window is hidden, and macOS put the process into App Nap
+  after a few seconds, stretching the debouncer's 50 ms timer to seconds (second area: 550 ms latencies,
+  100+ ms tasks, depending on the run). `knowledge-perf` and `knowledge-writes` now hold an
+  `NSProcessInfo` activity (user-initiated, latency-critical) for the run, through `objc2-foundation`
+  (MIT, already in the dependency tree). The app itself does not do this: a visible window is not napped.
+- **Triage while the bots are paused**: an area whose items could not be given out falls back to a full
+  pass of that area at its next change (`retry`), as every pass did before T21b, so nothing is lost when
+  the bots resume.
+- **The snapshot's notes cap keeps arrival order**: when the 5,000-note cap is reached, a new note is not
+  listed (`notesTruncated`) even if it sorts before a listed one, and a note over the cap does not come
+  back by itself when a listed one is deleted; the next walk (rescan, relaunch) lists the first 5,000 in
+  path order again. Below the cap the snapshot equals a fresh walk (tested, and checked by the smoke).
+- **«scan_files bytes»** is the size of the JSON answers of `scan_files` during the burst, measured in
+  Rust (`count_answer_bytes`, smoke modes only); during the burst it is 0, since the WebView only asks for
+  patches. «No triage pass» for the autosave is `TriageStats` full and path passes unchanged (one check of
+  one entry is allowed).
+- **Hidden folders are not in a patch's `folders`** (Rust's tree lists none): the WebView makes them on the
+  way to a note inside one and drops them when they hold no notes, as Rust's tree does.
 
 ## Deviations from the T21a spec
 

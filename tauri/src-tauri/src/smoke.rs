@@ -19,6 +19,7 @@ pub const WALK_TIMEOUT: Duration = Duration::from_secs(55);
 /// The watchdog for a smoke run.
 pub fn timeout_for(mode: Option<&str>) -> Duration {
     match mode {
+        Some(WRITES_MODE) => WRITES_TIMEOUT,
         Some("english" | "areas" | "areas-plant" | SCHEDULE_MODE | PERF_MODE) => WALK_TIMEOUT,
         Some(_) => CHAT_TIMEOUT,
         None => TIMEOUT,
@@ -50,8 +51,9 @@ pub fn resting() -> bool {
 /// `split` (T19a: two launches, the Knowledge pane split with typed tabs and its restore) and
 /// `checks-triage` (T20b: `cortex_run_check` from a bot turn, a `#triage` note as a task) and
 /// `bot-schedule` (T20c: the bot scheduler on a fake clock, the only mode that starts timers) and
-/// `knowledge-perf` (T21a: the cold open of a large area, two launches, and the launch work's order).
-pub const MODES: [&str; 27] = [
+/// `knowledge-perf` (T21a: the cold open of a large area, two launches, and the launch work's order) and
+/// `knowledge-writes` (T21b: an agent writing ten notes a second into an area open on Knowledge).
+pub const MODES: [&str; 28] = [
     "chat",
     "terminal",
     "session",
@@ -79,7 +81,13 @@ pub const MODES: [&str; 27] = [
     "checks-triage",
     SCHEDULE_MODE,
     PERF_MODE,
+    WRITES_MODE,
 ];
+
+/// T21b (I15 A): the Knowledge writes smoke; the search index starts at launch.
+pub const WRITES_MODE: &str = "knowledge-writes";
+/// T21b: two areas, an index build of 25,000 files and two 15 s bursts in a debug build.
+pub const WRITES_TIMEOUT: Duration = Duration::from_secs(150);
 
 /// T21a (I15 A): the Knowledge cold-open smoke; it runs the launch work as the app does.
 pub const PERF_MODE: &str = "knowledge-perf";

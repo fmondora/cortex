@@ -244,6 +244,7 @@ fn the_perf_smoke_checks_bite() {
         first_walk_ms: 400.0,
         last_walk_ms: 400.0,
         from_disk_cache: 2006,
+        ..Default::default()
     };
     let good = serde_json::json!({
         "name": "notes2k", "notes": 2006, "reachable": 2006, "listReachable": 2006,

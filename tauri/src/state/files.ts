@@ -11,7 +11,7 @@
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
 import type { CortexError, FileContent, FilesChanged, FileTree, TextFormat } from '../ipc/types'
-import { baseName, dirName } from '../files/tree'
+import { applyPatch, baseName, dirName } from '../files/tree'
 import * as tabs from '../files/tabs'
 import * as layouts from '../files/layout'
 import { P as PHRASES } from '../ui/labels'
@@ -173,6 +173,13 @@ type FilesState = {
    * one more (at most one waits, whoever asks meanwhile shares it).
    */
   loadTree(projectId: string, fresh?: boolean): Promise<void>
+  /**
+   * T21b: the area's files changed (a watcher event, a note Cortex created or renamed): asks Rust for
+   * what changed since the tree's revision and patches the tree (and the sorted notes list) in place
+   * of reloading it. `full` (or a tree without a revision): a reload. One request in flight per area;
+   * a call meanwhile asks once more after it.
+   */
+  syncTree(projectId: string): Promise<void>
   setExpanded(projectId: string, f: (cur: Set<string>) => Set<string>): void
   /** Opens a file in the pane (or next to the chat). In the pane it follows the tab rules. */
   openFile(projectId: string, path: string, beside?: boolean, opts?: { newTab?: boolean }): void
@@ -249,6 +256,8 @@ export const useFiles = create<FilesState>()((set, get) => {
   /** The scan in flight per area (with the client it went through: another client never shares it). */
   const treeLoading = new Map<string, { api: IpcClient; run: Promise<void> }>()
   const treeAgain = new Map<string, Promise<void>>()
+  const syncing = new Map<string, Promise<void>>()
+  const syncAgain = new Set<string>()
   let nextUid = 1
   /** One save at a time per note; if another arrives meanwhile, it is redone after. */
   const again = new Set<number>()
@@ -510,6 +519,63 @@ export const useFiles = create<FilesState>()((set, get) => {
       })()
       treeLoading.set(projectId, entry)
       return entry.run
+    },
+
+    syncTree(projectId) {
+      const api = get().api
+      const first = get().trees[projectId]
+      if (!api || !first) return Promise.resolve()
+      if (first.revision === undefined) return get().loadTree(projectId, true)
+      const running = syncing.get(projectId)
+      if (running) {
+        syncAgain.add(projectId)
+        return running
+      }
+      const run = (async () => {
+        try {
+          // A few rounds at most: each one asks for what changed after the tree it found.
+          for (let round = 0; round < 8; round++) {
+            syncAgain.delete(projectId)
+            const cur = get().trees[projectId]
+            if (!cur) return
+            if (cur.revision === undefined) {
+              await get().loadTree(projectId, true)
+              return
+            }
+            const p = await api.filesChanges(projectId, cur.revision)
+            const now = get().trees[projectId]
+            if (now !== cur) {
+              // Reloaded (or patched) meanwhile: ask again from there.
+              syncAgain.add(projectId)
+            } else if (p.full) {
+              await get().loadTree(projectId, true)
+            } else if (p.revision !== cur.revision) {
+              const changed = p.removed.length || p.folders.length || p.entries.length
+              set({
+                trees: {
+                  ...get().trees,
+                  [projectId]: {
+                    ...cur,
+                    nodes: changed ? applyPatch(cur.nodes, p) : cur.nodes,
+                    files: p.files,
+                    notes: p.notes,
+                    truncated: p.truncated,
+                    notesTruncated: p.notesTruncated,
+                    revision: p.revision,
+                  },
+                },
+              })
+            }
+            if (!syncAgain.has(projectId)) return
+          }
+        } catch {
+          // The tree stays as it is; the next change asks again.
+        } finally {
+          syncing.delete(projectId)
+        }
+      })()
+      syncing.set(projectId, run)
+      return run
     },
 
     setExpanded(projectId, f) {
@@ -955,7 +1021,7 @@ export const useFiles = create<FilesState>()((set, get) => {
         relocate(d.projectId, d.path, copy)
         const k2 = docKey(d.projectId, copy)
         patch(k2, { content: c, hash: c.hash, format: { encoding: c.encoding, bom: c.bom, newline: c.newline }, base: normalize(c.text ?? ''), dirty: false, conflict: false, missing: false, draft: null })
-        void get().loadTree(d.projectId, true)
+        void get().syncTree(d.projectId)
       } catch (e) {
         patch(key, { saveError: msgOf(e) })
       }
@@ -970,7 +1036,8 @@ export const useFiles = create<FilesState>()((set, get) => {
         if (d.projectId !== pid || !d.content || !touched(d.path)) continue
         void checkDisk(key)
       }
-      if (get().trees[pid]) void get().loadTree(pid, true)
+      // T21b: a patch of what changed, not the whole tree again.
+      if (get().trees[pid]) void get().syncTree(pid)
     },
 
     setMode(mode) {
@@ -987,7 +1054,7 @@ export const useFiles = create<FilesState>()((set, get) => {
       try {
         const path = await api.createNote(projectId, dir, templateId, title, body)
         set({ actionError: null })
-        void get().loadTree(projectId, true)
+        void get().syncTree(projectId)
         get().openFile(projectId, path)
         return path
       } catch (e) {
@@ -1014,7 +1081,7 @@ export const useFiles = create<FilesState>()((set, get) => {
         for (const t of everyTab(projectId)) if (t.path && inside(t.path)) moved.add(t.path)
         for (const p of moved) relocate(projectId, p, to + p.slice(path.length))
         set({ actionError: null })
-        void get().loadTree(projectId, true)
+        void get().syncTree(projectId)
         return to
       } catch (e) {
         set({ actionError: msgOf(e) })

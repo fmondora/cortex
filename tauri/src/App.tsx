@@ -39,6 +39,7 @@ import { runSplitSmoke } from './files/smokeSplit'
 import { runEditorSmoke } from './files/smokeEditor'
 import { runKnowledgeSmoke } from './files/smokeKnowledge'
 import { runKnowledgePerfSmoke } from './files/smokeKnowledgePerf'
+import { runKnowledgeWritesSmoke } from './files/smokeKnowledgeWrites'
 import { runMcpSmoke } from './mcp/smokeMcp'
 import { runReviewSmoke } from './shell/smokeReview'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
@@ -652,6 +653,18 @@ function useKnowledgePerfSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=knowledge-writes (T21b, debug only): an agent writing into an open area (see `files/smokeKnowledgeWrites.ts`). */
+function useKnowledgeWritesSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'knowledge-writes' || !api || started.current) return
+    started.current = true
+    void runKnowledgeWritesSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=mcp-registry (T18b, debug only): MCP registry and agent scope (see `mcp/smokeMcp.ts`). */
 function useMcpSmoke() {
   const boot = useApp((s) => s.boot)
@@ -708,6 +721,7 @@ export function Shell() {
   useEditorSmoke()
   useKnowledgeSmoke()
   useKnowledgePerfSmoke()
+  useKnowledgeWritesSmoke()
   useMcpSmoke()
   useSearchSmoke()
   useAskSmoke()

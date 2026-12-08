@@ -8,7 +8,27 @@ import { P } from '../ui/labels'
 /** T21a smoke only (debug builds): `smoke_perf_stats`. Rust: `files::ScanStats`, `launch::LaunchStamps`. */
 export type PerfStats = {
   launch: { windowMs?: number | null; firstScreenMs?: number | null; indexStartMs?: number | null; indexFirstPassMs?: number | null; triageStartMs?: number | null; triageEndMs?: number | null }
-  areas: Record<string, { calls: number; walks: number; firstWalkMs: number; lastWalkMs: number; fromDiskCache: number }>
+  areas: Record<string, ScanStats>
+}
+/** Rust: `files::ScanStats` (T21a, T21b). */
+export type ScanStats = {
+  calls: number
+  walks: number
+  firstWalkMs: number
+  lastWalkMs: number
+  fromDiskCache: number
+  updates: number
+  folderWalks: number
+  patches: number
+  fullPatches: number
+  scanBytes: number
+  patchBytes: number
+}
+/** T21b smoke only (debug builds): `smoke_writes_stats`. */
+export type WritesStats = {
+  areas: Record<string, ScanStats & { writerCount?: number; writerDone?: boolean; written?: { path: string; at: number }[] }>
+  triage: { fullPasses: number; pathPasses: number; checks: number }
+  events: number
 }
 import {
   type RealDataStatus,
@@ -69,6 +89,7 @@ import {
   type FilesChanged,
   type FileStatus,
   type FileTree,
+  type FilesPatch,
   type Hit,
   type TextFormat,
   type WriteOutcome,
@@ -262,6 +283,12 @@ export type IpcClient = {
   smokeSearchReport(report: Record<string, unknown>): Promise<void>
   smokeAskReport(report: Record<string, unknown>): Promise<void>
   scanFiles(projectId: string): Promise<FileTree>
+  /** T21b: what changed in the area's files after `since` (the tree's revision). */
+  filesChanges(projectId: string, since: number): Promise<FilesPatch>
+  /** T21b smoke (debug only): an agent writing `count` notes into the area, one every `intervalMs`. */
+  smokeWritesStart(projectId: string, count: number, intervalMs: number): Promise<void>
+  smokeWritesStats(projectIds: string[]): Promise<WritesStats>
+  smokeWritesReport(report: Record<string, unknown>): Promise<void>
   readFile(projectId: string, path: string): Promise<FileContent>
   fileStatus(projectId: string, path: string): Promise<FileStatus>
   /** `expectedHash` = hash of the last read or write; `null` = write anyway. */
@@ -545,6 +572,10 @@ export const tauriClient: IpcClient = {
   smokeSearchReport: (report) => call<void>('smoke_search_report', { report }),
   smokeAskReport: (report) => call<void>('smoke_ask_report', { report }),
   scanFiles: (projectId) => call<FileTree>('scan_files', { projectId }),
+  filesChanges: (projectId, since) => call<FilesPatch>('files_changes', { projectId, since }),
+  smokeWritesStart: (projectId, count, intervalMs) => call<void>('smoke_writes_start', { projectId, count, intervalMs }),
+  smokeWritesStats: (projectIds) => call<WritesStats>('smoke_writes_stats', { projectIds }),
+  smokeWritesReport: (report) => call<void>('smoke_writes_report', { report }),
   readFile: (projectId, path) => call<FileContent>('read_file', { projectId, path }),
   fileStatus: (projectId, path) => call<FileStatus>('file_status', { projectId, path }),
   writeNote: (projectId, path, text, expectedHash, format) => call<WriteOutcome>('write_note', { projectId, path, text, expectedHash, format }),

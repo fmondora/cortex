@@ -56,6 +56,7 @@ pub mod triage_commands;
 pub mod verify;
 pub mod watcher;
 pub mod window_geometry;
+pub mod writes_smoke;
 
 use agents::{AgentInfo, AgentKind};
 use app_settings::{FullSettings, FullSettingsPatch};
@@ -1701,6 +1702,18 @@ async fn scan_files(
     let project = state.place(&project_id)?;
     let svc = Arc::clone(&state.files);
     blocking(move || svc.scan(&project)).await
+}
+
+/// T21b: what changed in an area's files since the WebView's revision (`full`: reload the tree).
+#[tauri::command]
+async fn files_changes(
+    project_id: String,
+    since: u64,
+    state: State<'_, AppState>,
+) -> CortexResult<files::FilesPatch> {
+    let project = state.place(&project_id)?;
+    let svc = Arc::clone(&state.files);
+    blocking(move || Ok(svc.changes(&project, since))).await
 }
 
 #[tauri::command]
@@ -3976,6 +3989,16 @@ pub fn run() {
             })
         }));
     }
+    // T21b: the index and triage read the areas' snapshots (no walks of their own).
+    knowledge_index.set_area_files(Arc::clone(&files_service) as Arc<dyn files::AreaFiles>);
+    triage_service.set_area_files(Arc::clone(&files_service) as Arc<dyn files::AreaFiles>);
+    if matches!(
+        smoke_mode.as_deref(),
+        Some(smoke::PERF_MODE | smoke::WRITES_MODE)
+    ) {
+        files_service.count_answer_bytes(true);
+        writes_smoke::no_app_nap();
+    }
     {
         let index = knowledge_index.clone();
         files_service.set_on_written(Arc::new(move |pid, paths| {
@@ -4027,6 +4050,9 @@ pub fn run() {
             first_screen,
             smoke_perf_stats,
             smoke_perf_report,
+            writes_smoke::smoke_writes_start,
+            writes_smoke::smoke_writes_stats,
+            writes_smoke::smoke_writes_report,
             add_project,
             remove_project,
             rename_project,
@@ -4106,6 +4132,7 @@ pub fn run() {
             knowledge_snapshot_read,
             knowledge_snapshot_delete,
             scan_files,
+            files_changes,
             read_file,
             file_status,
             write_note,
@@ -4328,14 +4355,14 @@ pub fn run() {
                 let h = handle.clone();
                 let index = knowledge_index.clone();
                 let tr = Arc::clone(&triage_service);
+                // T21b: already coalesced per area (at most every 250 ms). Triage gets one worker
+                // and looks only at what changed: notes, and folders (a moved folder carries its notes).
                 files_service.set_on_changed(Arc::new(move |e| {
                     index.touch_paths(&e.project_id, &e.paths, e.rescan);
-                    // T20b: a note changed in an area: its «To triage» items are looked at again.
-                    if e.rescan || e.paths.iter().any(|p| files::scanner::is_markdown(p)) {
-                        let (tr, pid) = (Arc::clone(&tr), e.project_id.clone());
-                        std::thread::spawn(move || {
-                            tr.refresh(Some(&pid));
-                        });
+                    if e.rescan {
+                        tr.queue_full(&e.project_id);
+                    } else {
+                        tr.queue_paths(&e.project_id, &e.paths);
                     }
                     let _ = h.emit("files-changed", e);
                 }));
@@ -4434,7 +4461,10 @@ pub fn run() {
                         tr.refresh(None);
                     })),
                 );
-            } else if matches!(smoke_mode.as_deref(), Some("knowledge-search" | "knowledge-ask")) {
+            } else if matches!(
+                smoke_mode.as_deref(),
+                Some("knowledge-search" | "knowledge-ask" | smoke::WRITES_MODE)
+            ) {
                 knowledge_index.start(std::time::Duration::ZERO);
                 let gate = Arc::clone(&gate);
                 let files = Arc::clone(&files_service);

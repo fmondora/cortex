@@ -89,6 +89,9 @@ pub struct ScanOptions {
     pub max_entries: usize,
     pub max_note_size: u64,
     pub metadata_read_limit: usize,
+    /// T21b: a walk stops after this many files seen (a guard for huge folders: the notes cap is
+    /// counted before the entries cap, so the walk no longer stops at the 20,000th file).
+    pub max_visited: usize,
 }
 
 impl Default for ScanOptions {
@@ -98,6 +101,7 @@ impl Default for ScanOptions {
             max_entries: 20_000,
             max_note_size: 2_000_000,
             metadata_read_limit: 16 * 1024,
+            max_visited: 300_000,
         }
     }
 }
@@ -122,7 +126,7 @@ pub fn mtime_of(meta: &std::fs::Metadata) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn file_stem(name: &str) -> &str {
+pub fn file_stem(name: &str) -> &str {
     match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
         _ => name,
@@ -145,10 +149,102 @@ pub fn contained_target(link: &Path, containment: &Path) -> Option<PathBuf> {
     target.starts_with(containment).then_some(target)
 }
 
+/// Is any component of the relative path hidden (starts with a dot)?
+pub fn is_hidden_path(rel: &str) -> bool {
+    rel.split('/').any(|c| c.starts_with('.'))
+}
+
+/// The metadata the scanner lists a file by, or `None` if it does not list it: a regular file, or a
+/// link to a file inside `containment` (a link named as a note must point to a note).
+pub fn listed_metadata(
+    path: &Path,
+    name: &str,
+    symlink: bool,
+    containment: &Path,
+) -> Option<std::fs::Metadata> {
+    if symlink {
+        let target = contained_target(path, containment)?;
+        if is_markdown(name)
+            && !target
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(is_markdown)
+        {
+            return None;
+        }
+        return std::fs::metadata(&target).ok().filter(|m| m.is_file());
+    }
+    std::fs::symlink_metadata(path).ok().filter(|m| m.is_file())
+}
+
+/// A listed file as an entry: a note's title and tags come from `previous` when its date and size are
+/// the same, otherwise from its first bytes (notes up to `max_note_size`; the file name otherwise).
+pub fn entry_of(
+    path: &Path,
+    rel: &str,
+    name: &str,
+    meta: &std::fs::Metadata,
+    previous: Option<&FileEntry>,
+    opts: &ScanOptions,
+) -> FileEntry {
+    let size = meta.len();
+    let mtime = mtime_of(meta);
+    let mut fe = FileEntry {
+        path: rel.to_string(),
+        name: name.to_string(),
+        kind: kind_of(name),
+        size,
+        mtime,
+        title: None,
+        tags: vec![],
+    };
+    if fe.kind == FileKind::Note {
+        if size <= opts.max_note_size {
+            match previous {
+                Some(p) if p.mtime == mtime && p.size == size && p.title.is_some() => {
+                    fe.title = p.title.clone();
+                    fe.tags = p.tags.clone();
+                }
+                _ => {
+                    if let Some((t, tags)) = read_metadata(path, name, opts.metadata_read_limit) {
+                        fe.title = Some(t);
+                        fe.tags = tags;
+                    }
+                }
+            }
+        }
+        if fe.title.is_none() {
+            fe.title = Some(file_stem(name).to_string());
+        }
+    }
+    fe
+}
+
 /// - `previous`: metadata of the previous scan (by path): files with the same date and size are not
 ///   reread.
 pub fn scan(
     root: &Path,
+    previous: &HashMap<String, FileEntry>,
+    opts: &ScanOptions,
+) -> CortexResult<ScanResult> {
+    scan_from(root, "", previous, opts)
+}
+
+/// A file seen by the walk, before it is looked at.
+struct Seen {
+    rel: String,
+    abs: PathBuf,
+    name: String,
+    symlink: bool,
+}
+
+/// T21b: the walk of `root` from the folder `start` (`""`: the whole area; a folder for the watcher's
+/// folder events), with the scanner's rules. The caps are independent: the notes are listed first (up
+/// to `max_notes`, in path order), then the other files fill what is left of `max_entries` (in path
+/// order), so code files never cut notes.
+pub fn scan_from(
+    root: &Path,
+    start: &str,
     previous: &HashMap<String, FileEntry>,
     opts: &ScanOptions,
 ) -> CortexResult<ScanResult> {
@@ -161,16 +257,22 @@ pub fn scan(
     let containment = std::fs::canonicalize(root)
         .map_err(|e| CortexError::io(&format!("Cannot read {}", root.display()), &e))?;
     let mut out = ScanResult::default();
-    let mut notes = 0usize;
+    let mut notes: Vec<Seen> = vec![];
+    let mut others: Vec<Seen> = vec![];
+    let first = if start.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(start)
+    };
     // (absolute folder, relative path, inside a hidden folder)
-    let mut stack: Vec<(PathBuf, String, bool)> = vec![(root.to_path_buf(), String::new(), false)];
+    let mut stack: Vec<(PathBuf, String, bool)> =
+        vec![(first, start.to_string(), is_hidden_path(start))];
+    let mut visited = 0usize;
     'walk: while let Some((dir, rel, hidden)) = stack.pop() {
         let Ok(read) = std::fs::read_dir(&dir) else {
             continue;
         };
-        let mut children: Vec<_> = read.filter_map(Result::ok).collect();
-        children.sort_by_key(|e| e.file_name());
-        for entry in children {
+        for entry in read.filter_map(Result::ok) {
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
@@ -194,78 +296,59 @@ pub fn scan(
                 continue;
             }
             let note = is_markdown(&name);
-            if child_hidden && !note {
+            if (child_hidden && !note) || !(ft.is_file() || ft.is_symlink()) {
                 continue;
             }
-            let path = entry.path();
-            let meta = if ft.is_symlink() {
-                let Some(target) = contained_target(&path, &containment) else {
-                    continue;
-                };
-                // A link to a note counts only if its target is a note too.
-                if note
-                    && !target
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(is_markdown)
-                {
-                    continue;
-                }
-                match std::fs::metadata(&target) {
-                    Ok(m) if m.is_file() => m,
-                    _ => continue,
-                }
-            } else if ft.is_file() {
-                match entry.metadata() {
-                    Ok(m) => m,
-                    Err(_) => continue,
-                }
-            } else {
-                continue;
-            };
-            if out.entries.len() >= opts.max_entries {
+            visited += 1;
+            if visited > opts.max_visited {
                 out.truncated = true;
                 break 'walk;
             }
-            if note && notes >= opts.max_notes {
-                out.notes_truncated = true;
-                continue;
-            }
-            let size = meta.len();
-            let mtime = mtime_of(&meta);
-            let mut fe = FileEntry {
-                path: child_rel.clone(),
-                name: name.clone(),
-                kind: kind_of(&name),
-                size,
-                mtime,
-                title: None,
-                tags: vec![],
+            let seen = Seen {
+                rel: child_rel,
+                abs: entry.path(),
+                name,
+                symlink: ft.is_symlink(),
             };
             if note {
-                notes += 1;
-                if size <= opts.max_note_size {
-                    match previous.get(&child_rel) {
-                        Some(p) if p.mtime == mtime && p.size == size && p.title.is_some() => {
-                            fe.title = p.title.clone();
-                            fe.tags = p.tags.clone();
-                        }
-                        _ => {
-                            if let Some((t, tags)) =
-                                read_metadata(&path, &name, opts.metadata_read_limit)
-                            {
-                                fe.title = Some(t);
-                                fe.tags = tags;
-                            }
-                        }
-                    }
-                }
-                if fe.title.is_none() {
-                    fe.title = Some(file_stem(&name).to_string());
-                }
+                notes.push(seen);
+            } else {
+                others.push(seen);
             }
-            out.entries.push(fe);
         }
+    }
+    notes.sort_by(|a, b| a.rel.cmp(&b.rel));
+    others.sort_by(|a, b| a.rel.cmp(&b.rel));
+    for s in notes {
+        let Some(meta) = listed_metadata(&s.abs, &s.name, s.symlink, &containment) else {
+            continue;
+        };
+        if out.entries.len() >= opts.max_notes {
+            out.notes_truncated = true;
+            break;
+        }
+        out.entries.push(entry_of(
+            &s.abs,
+            &s.rel,
+            &s.name,
+            &meta,
+            previous.get(&s.rel),
+            opts,
+        ));
+    }
+    let room = opts.max_entries.saturating_sub(out.entries.len());
+    let mut listed = 0usize;
+    for s in others {
+        let Some(meta) = listed_metadata(&s.abs, &s.name, s.symlink, &containment) else {
+            continue;
+        };
+        if listed >= room {
+            out.truncated = true;
+            break;
+        }
+        listed += 1;
+        out.entries
+            .push(entry_of(&s.abs, &s.rel, &s.name, &meta, None, opts));
     }
     out.entries.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(out)

@@ -18,8 +18,10 @@ pub mod db;
 pub mod sources;
 pub mod tools;
 
+use crate::chat::store::ProjectRef;
 use crate::error::{CortexError, CortexResult};
 use crate::files::scanner::ScanOptions;
+use crate::files::{AreaFiles, DirectScan};
 use crate::gate::WriteGate;
 use db::{Db, NewItem, MARK_CLOSE, MARK_OPEN};
 use serde::{Deserialize, Serialize};
@@ -27,7 +29,7 @@ use sources::{Area, Candidate, Group, IndexHost};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 /// The index file in the data folder (new, rebuildable).
@@ -237,6 +239,9 @@ struct Inner {
     gate: Arc<WriteGate>,
     host: Arc<dyn IndexHost>,
     opts: IndexOptions,
+    /// T21b: where an area's notes and files come from (the app: `FilesService`'s snapshots; by
+    /// default a walk with `opts.scan`).
+    files: RwLock<Arc<dyn AreaFiles>>,
     db: Mutex<Option<Db>>,
     pending: Mutex<Pending>,
     wake: Condvar,
@@ -269,6 +274,7 @@ impl KnowledgeIndex {
             inner: Arc::new(Inner {
                 gate,
                 host,
+                files: RwLock::new(Arc::new(DirectScan(opts.scan.clone()))),
                 opts,
                 db: Mutex::new(None),
                 pending: Mutex::new(Pending {
@@ -287,6 +293,29 @@ impl KnowledgeIndex {
                 last_sent: Mutex::new(None),
             }),
         }
+    }
+
+    /// T21b: read the areas' files from here (the app: `FilesService`, whose snapshots the watcher
+    /// keeps current) instead of walking each area.
+    pub fn set_area_files(&self, files: Arc<dyn AreaFiles>) {
+        *self.inner.files.write().unwrap_or_else(|e| e.into_inner()) = files;
+    }
+
+    /// The area's notes and files as index candidates.
+    fn file_candidates(&self, a: &Area) -> Option<Vec<Candidate>> {
+        if a.missing {
+            return None;
+        }
+        let files = Arc::clone(&self.inner.files.read().unwrap_or_else(|e| e.into_inner()));
+        let entries = files.area_entries(&ProjectRef {
+            id: a.id.clone(),
+            root_path: a.root.to_string_lossy().into_owned(),
+        })?;
+        Some(sources::file_candidates(
+            a,
+            &entries,
+            &self.inner.opts.excluded,
+        ))
     }
 
     pub fn set_on_status(&self, sink: StatusSink) {
@@ -648,13 +677,7 @@ impl KnowledgeIndex {
             let id = &a.id;
             let full = p.all || p.areas.contains(id);
             if full || p.rescan.contains(id) {
-                let previous = self.notes_previous(id)?;
-                if let Some(cands) = sources::file_candidates(
-                    a,
-                    &previous,
-                    &self.inner.opts.scan,
-                    &self.inner.opts.excluded,
-                ) {
+                if let Some(cands) = self.file_candidates(a) {
                     steps.push(Step::Sync {
                         area: id.clone(),
                         grp: Group::Notes,
@@ -674,13 +697,7 @@ impl KnowledgeIndex {
                 }
                 if folder {
                     // A folder appeared, moved or went: the area's notes are compared again.
-                    let previous = self.notes_previous(id)?;
-                    if let Some(cands) = sources::file_candidates(
-                        a,
-                        &previous,
-                        &self.inner.opts.scan,
-                        &self.inner.opts.excluded,
-                    ) {
+                    if let Some(cands) = self.file_candidates(a) {
                         steps.push(Step::Sync {
                             area: id.clone(),
                             grp: Group::Notes,
@@ -716,21 +733,6 @@ impl KnowledgeIndex {
         Ok(steps)
     }
 
-    /// The notes already indexed: (stamp, title) by reference, the scanner's cache.
-    fn notes_previous(&self, area: &str) -> CortexResult<HashMap<String, (String, String)>> {
-        self.with_db(|db| {
-            let stamps = db.stamps(area, Group::Notes.as_str())?;
-            let mut titles = db.titles(area, Group::Notes.as_str())?;
-            Ok(stamps
-                .into_iter()
-                .map(|(r, s)| {
-                    let t = titles.remove(&r).unwrap_or_default();
-                    (r, (s, t))
-                })
-                .collect())
-        })
-    }
-
     fn run(&self, p: Pending) -> CortexResult<()> {
         let steps = self.plan(p)?;
         let total: u64 = steps.iter().map(Step::size).sum();
@@ -760,9 +762,12 @@ impl KnowledgeIndex {
                     }
                 }
                 Step::Paths { area, cands, gone } => {
-                    let old = self.with_db(|db| db.stamps(&area, Group::Notes.as_str()))?;
+                    // T21b: only these items' stamps (an agent writing ten notes a second must not
+                    // cost a read of the whole area's stamps per round).
                     for c in cands {
-                        if old.get(&c.item_ref) != Some(&c.stamp) {
+                        let old =
+                            self.with_db(|db| db.stamp(&area, Group::Notes.as_str(), &c.item_ref))?;
+                        if old.as_deref() != Some(c.stamp.as_str()) {
                             self.add(&mut batch, &area, c)?;
                         }
                         self.tick(&mut batch, 1)?;

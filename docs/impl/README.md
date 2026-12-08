@@ -19,6 +19,14 @@
 | `T12-running-and-bot-sessions.md` | «Running» says who started what; bot Sessions are proposals |
 | `T13-english.md` | Cortex in English (T13a UI and strings, T13b comments and identifiers, T13c docs) |
 | `T14-critical-review.md` | critical review of the whole app |
+| `T15-bots-in-chat.md` (only on `bot/dev`) | bots in chat: one chat per bot, animated face, choices, visible handoffs |
+| `T16-knowledge-tabs.md` | Obsidian-style tabs for notes (T16a done; T16b knowledge view on hold) |
+| `T17-areas.md` | the user-facing «Projects» become «Areas» (identifiers stay `project`) |
+| `T18-knowledge.md` | Knowledge section, MCP registry, unified search, Ask (T18a–T18d) |
+| `T19-split-editor.md` | split view, typed tabs, monospaced live-preview Markdown editor (T19a–T19b) |
+| `T20-open-improvements.md` | open improvements I1, I4–I7: Running starters, seed, checks, triage, reply language, schedule smoke (T20a–T20c) |
+| `T21-fast-and-usable-knowledge.md` | Knowledge fast under load and clearer to use (I15; T21a–T21d) |
+| `T22-engines-icons-resume-pipelines.md` | Codex and Qwen bots, area icons, reopen where I was, pipeline states/zoom/popover (I16–I20; T22a–T22e) |
 
 Plan: `../piano-tauri.md` rev. 3. Bot: `../spec-bot-v1.md` rev. 2.
 

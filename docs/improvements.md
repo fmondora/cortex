@@ -557,3 +557,135 @@ existing smokes unchanged; English labels through `labels.ts`; no change to any 
 Rounds: **T21a** cold open (windowed rows, one tree, shared scan, staggered start), **T21b** writes
 (incremental scanner, coalescing, patches, notes cap), **T21c** shell usability (items 1, 2, 7, 8),
 **T21d** MCP, Ask and search usability (items 3, 4, 5, 6, 9). Spec: `docs/impl/T21-fast-and-usable-knowledge.md`.
+
+## I16 · Codex runs bot turns · `bots`
+
+*Requested by Francesco on 8 Dec 2026: «configure Codex as an engine, at least for bots».*
+
+**Today.**
+- `capability(Provider::Codex)` (`tauri/src-tauri/src/bots/model.rs`): `model`, `headless`, `read_only_turn` are
+  `Yes`; `stream_json`, `resume`, `mcp_per_turn`, `structured_denials` are `ToVerify`; `runs = false`. A
+  hand-written `bot.json` with Codex does not start (`botFailed` Attention, `tauri/README.md` «Platforms»).
+- The bot runner (`bots/runner.rs`) builds only Claude's argv: `--output-format stream-json`,
+  `--session-id`/`--resume`, `--mcp-config` + `--strict-mcp-config` with the turn's `cortex_*` server.
+- Agents (not bots) already have a Codex default (`agents/provider.rs`): `codex exec --oss --local-provider
+  ollama -m DEFAULT_LOCAL_MODEL --sandbox workspace-write …`, continue `exec resume --last`. These flags were
+  never checked against an installed CLI by a test.
+
+**Proposal.** An engine adapter per platform next to the Claude runner (argv, event parsing into the same turn
+events, session id for resume, per-turn `cortex` MCP server, read-only turn, permission denials). No flag is
+assumed: the round reads the installed CLI's help and docs and records version and flags in the README. A probe
+script on the real CLI moves a capability to `Yes` only when confirmed; `runs = true` only when headless,
+parsed output and per-turn MCP are all confirmed. Default model: the local Ollama one, no account, no key.
+
+**Acceptance criteria.**
+1. Rust tests on argv, event parsing (fixture streams), resume, MCP attach, denial mapping.
+2. `CORTEX_SMOKE=bot-codex` with a fake Codex CLI: one scheduled and one chat turn, a `cortex_*` call, the log.
+3. A probe report on the real CLI (or `missing`); the capability table matches it; unverified modes stay off.
+
+Round: T22a (`docs/impl/T22-engines-icons-resume-pipelines.md`).
+
+## I17 · Area icons · `usability`
+
+*Requested by Francesco on 8 Dec 2026: «icons for areas».*
+
+**Today.**
+- Sidebar 1 (`tauri/src/shell/Rail.tsx`) shows each area as a square tile with its initials
+  (`initials(p.name)`), dimmed with a `FolderX` mark when the folder is missing. No other mark anywhere.
+- `projects.json` has no icon field, and its format is shared with the Swift app. Bots already have `symbol`
+  (a lucide name) and `color` in `bot.json`.
+
+**Proposal.** An icon per area: an emoji, a lucide icon from a curated set, or an image (png/jpg ≤ 1 MB, resized
+to 128 px). Stored in a new Tauri-only `<data>/tauri-areas.json`, so `projects.json` stays as Swift writes it.
+Set and removed from the area's context menu and settings; unset = the initials as today. Shown wherever the
+area is named with a mark (sidebar 1, area header, quick switcher, Attention, Running).
+
+**Acceptance criteria.** Picker, persistence, removal and fallback (image file gone) tested; atomic write,
+unknown keys kept, corrupt file set aside; `projects.json` byte-identical; smoke `CORTEX_SMOKE=area-icons`.
+
+Round: T22c.
+
+## I18 · Reopen where I was · `usability`
+
+*Reported by Francesco on 8 Dec 2026: «when I quit Cortex and reopen it, it reopens where I was» — today it does
+not. The exact case (which place, which view) is still to be asked.*
+
+**Today.**
+- T11 saves `<data>/tauri-state.json`: window, location, and per area/bot `pane`, `sidebarTab`, `chatID`,
+  `terminalID`, `sessionID`, `file`, `sideFile`, then `tabs` (T16a) and `knowledgeLayout` (T19a)
+  (`tauri/src-tauri/src/app_state.rs`, `tauri/src/state/resume.ts`).
+- After T11 came typed tabs (T16a), Areas (T17), Knowledge and Ask (T18), split panes (T19), the single
+  switcher (T21c). `resume.ts` is the only writer of the state and does not read `useAgentic` (the Agents
+  pane: open pipeline, run, node) nor the Knowledge group expansion (`state/files.ts` `expanded`). Sidebar 2
+  width is in `tauri-settings.json` (T21c). Whether each of these really comes back is not verified.
+
+**Proposal.** A round that starts with an audit (every place and view added after T11: saved? restored? which
+test proves it?), written into the README, then fixes every gap with new optional keys in `tauri-state.json`
+(older files still read). T11's rules stay: no process starts on restore, terminals come back paused, chats
+reopen on the same conversation.
+
+**Acceptance criteria.** One vitest per gap that fails without the fix; smoke `CORTEX_SMOKE=resume-all` that
+quits and relaunches with a rich state and reports `mismatches: 0`; Francesco's case reproduced and fixed.
+
+Round: T22d.
+
+## I19 · Qwen Code runs bot turns · `bots`
+
+*Requested by Francesco on 8 Dec 2026: «Qwen Code active».*
+
+**Today.** Same gap as I16: `capability(Provider::Qwen)` has `runs = false` and `stream_json`, `resume`,
+`mcp_per_turn`, `structured_denials` and also `read_only_turn` as `ToVerify`. The agent default
+(`agents/provider.rs`) runs `qwen --auth-type openai -m DEFAULT_LOCAL_MODEL --approval-mode auto-edit
+--output-format text` with `OPENAI_BASE_URL` = local Ollama and `OPENAI_API_KEY=local`.
+
+**Assumption, changeable.** «Active» = Qwen can be chosen and runs as a bot platform. Chats stay Claude-only
+(out of scope, noted).
+
+**Proposal.** The same adapter contract as I16, reusing its trait; flags verified from `qwen --help`; probe and
+capability rules identical.
+
+**Acceptance criteria.** As I16, with `CORTEX_QWEN_BIN` and `CORTEX_SMOKE=bot-qwen`.
+
+Round: T22b.
+
+## I20 · Pipeline view: system states, zoom, agent popup · `agents` `usability`
+
+*Requested by Francesco on 8 Dec 2026: in Agents › pipelines, see also the states the system passes through via
+the agents and the processing; zoom the pipeline view; click an agent and get a popup with its characteristics.*
+
+**Today.**
+- `pipeline.json` (T7) has nodes (steps and gates) and edges `handoff | challenge`; no notion of a system
+  state. The run tracks node states (pending, running, gate, done…) and the notary (`pipeline/notary.rs`)
+  records entries with a SHA-256 chain over a fixed `Body`.
+- `Board` (`tauri/src/pipelines/PipelinePane.tsx`) lays out nodes in columns: HTML buttons absolutely
+  positioned over an SVG layer for the edges, inside an `overflow-x-auto` box. No zoom, no pan.
+- Clicking a node opens the side `Inspector` below the board (role, receives from / hands off to, challenges,
+  executor, notary entries, «Open the agent»). It does not show platform, model, permission mode, tools or MCP.
+
+**Proposal.** (1) Optional `states` in `pipeline.json` and per node `from`/`to` (gates also `onReject`), implicit
+states when absent, transitions recorded in the notary; a board toggle «Agents · States» with a state diagram and
+a state history. (2) Zoom and pan (wheel/pinch, drag, − % + Fit, ⌘+ ⌘− ⌘0), 25–400 %, remembered per pipeline.
+(3) A popover anchored to an agent node with its characteristics; the Inspector stays for gates and details.
+
+**Acceptance criteria.** Older pipelines and notary chains unchanged; state derivation, validation warnings,
+zoom limits and shortcuts, popover focus and content tested; smoke `CORTEX_SMOKE=pipeline-states` on «Fonderia»
+extended with states.
+
+Round: T22e.
+
+## I21 · Install Cortex Tauri on the Mac · `release`
+
+*Requested by Francesco on 8 Dec 2026: «have Cortex installed on the Mac».*
+
+**Today.** The Release bundle is built in `tauri/src-tauri/target/release/bundle/macos/Cortex Tauri.app` and run
+from there. The side-by-side install is step 6 of «Switching to the real data» in `tauri/README.md`, never done.
+The Swift app is `~/Applications/Cortex.app` (bundle id `it.sacredspace.cortex`).
+
+**Proposal.** Not a code round: a PM step after the T22 build, with every Cortex instance closed (Swift, Tauri
+Release, debug builds, the Cortex Dev Bot):
+`ditto "tauri/src-tauri/target/release/bundle/macos/Cortex Tauri.app" ~/Applications/"Cortex Tauri.app"`.
+Side by side with the Swift app, never both open, never overwriting a running bundle (check with `ps` first).
+Needs Francesco's explicit OK at the moment of the copy.
+
+**Acceptance criteria.** `~/Applications/Cortex Tauri.app` opens on the real data; the Swift app untouched;
+the copy happened with no Cortex process running (checked and reported).

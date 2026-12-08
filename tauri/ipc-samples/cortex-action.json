@@ -1,0 +1,17 @@
+{
+  "id": "6F1C2A4E-1B7D-4C3A-9E55-0A1B2C3D4E5F",
+  "chatId": "8D4E1F2A-3B5C-4D6E-8F70-1A2B3C4D5E6F",
+  "tool": "cortex_open",
+  "at": "2026-12-08T10:15:02.345Z",
+  "state": "done",
+  "text": "Opened kpi-acqua.md in alfa",
+  "undoable": true,
+  "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+  "path": "kpi-acqua.md",
+  "open": {
+    "actionId": "6F1C2A4E-1B7D-4C3A-9E55-0A1B2C3D4E5F",
+    "target": "note",
+    "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "path": "kpi-acqua.md"
+  }
+}

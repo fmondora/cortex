@@ -6,12 +6,16 @@ import { AlertTriangle, ChevronRight, ShieldAlert, SquareTerminal, Wrench } from
 import type { FailureKind, Message, Suggestion, TerminalSpan } from '../ipc/types'
 import { FinishedText, StreamingText } from './Markdown'
 import { L, P, T } from '../ui/labels'
+import { canUndo, useCortex } from '../state/cortex'
+import { actionIdOf } from './cortexRoute'
 
 export type Item =
   | { kind: 'msg'; message: Message }
   | { kind: 'tools'; id: string; tools: Message[] }
   /** T10a: a stretch in the terminal; `turns` if the hooks captured its text. */
   | { kind: 'span'; id: string; span: TerminalSpan; turns: boolean }
+  /** T23b: a Cortex action (pin, unpin, open, create): its line with Undo, or Create · Cancel. */
+  | { kind: 'cortex'; id: string; actionId: string; message: Message }
 
 const time = (iso: string) => Date.parse(iso)
 /** Terminal turns carry the hooks' time: one second of tolerance at the edges of the stretch. */
@@ -36,7 +40,9 @@ export function toItems(messages: Message[], spans: TerminalSpan[] = []): Item[]
   for (const m of messages) {
     while (queue.length && time(queue[0].startedAt) - SPAN_SLACK_MS <= time(m.date)) pushSpan(queue.shift()!)
     const last = out[out.length - 1]
-    if (m.role === 'tool') {
+    const actionId = m.role === 'tool' ? actionIdOf(m.tool) : null
+    if (actionId) out.push({ kind: 'cortex', id: `cortex-${m.id}`, actionId, message: m })
+    else if (m.role === 'tool') {
       if (last?.kind === 'tools') last.tools.push(m)
       else out.push({ kind: 'tools', id: `tools-${m.id}`, tools: [m] })
     } else out.push({ kind: 'msg', message: m })
@@ -268,7 +274,75 @@ export function sameItem(a: Item, b: Item): boolean {
   if (a.kind === 'msg' && b.kind === 'msg') return a.message === b.message
   if (a.kind === 'tools' && b.kind === 'tools') return a.tools.length === b.tools.length && a.tools.every((t, i) => t === b.tools[i])
   if (a.kind === 'span' && b.kind === 'span') return a.id === b.id && a.span.endedAt === b.span.endedAt && a.turns === b.turns
+  if (a.kind === 'cortex' && b.kind === 'cortex') return a.message === b.message
   return false
+}
+
+/** The text a Cortex action's result carries, before its line is loaded from the action log. */
+function resultText(m: Message): string {
+  try {
+    const v = JSON.parse(m.tool?.resultPreview ?? '') as { done?: string; pending?: string }
+    return v.done ?? v.pending ?? ''
+  } catch {
+    return ''
+  }
+}
+
+const linkBtn = 'rounded-full px-2 py-0.5 text-[12.5px] font-medium text-accent hover:bg-hover focus-visible:outline-2 disabled:opacity-40'
+
+/** T23b: «Pinned kpi-acqua in Water · Undo»; a note waiting: «Create “T” in folder/ from X? · Create · Cancel». */
+export function CortexActionRow({ actionId, message }: { actionId: string; message: Message }) {
+  const a = useCortex((s) => s.actions[actionId])
+  const error = useCortex((s) => s.errors[actionId])
+  const undoable = useCortex((s) => !!a && canUndo(a, s.previous))
+  const [busy, setBusy] = useState(false)
+  const text = a?.text ?? resultText(message)
+  const run = (f: () => Promise<void>) => {
+    setBusy(true)
+    void f().finally(() => setBusy(false))
+  }
+  const state = a?.state ?? (message.tool?.isError ? 'cancelled' : 'done')
+  return (
+    <div className="my-1.5 text-[13px]" data-testid="cortex-action" data-action={actionId} data-state={state}>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="rounded-full bg-bubble px-2 py-0.5 text-[11.5px] font-medium" data-testid="cortex-mark">
+          {L.cortex}
+        </span>
+        <span>{text}</span>
+        {undoable && (
+          <button type="button" disabled={busy} className={linkBtn} onClick={() => run(() => useCortex.getState().undo(actionId))}>
+            {L.undo}
+          </button>
+        )}
+        {a?.state === 'undone' && <span className="text-muted">{L.undone}</span>}
+        {a?.state === 'cancelled' && <span className="text-muted">{L.cancelled}</span>}
+        {a?.state === 'pending' && (
+          <>
+            <button type="button" disabled={busy} className={linkBtn} onClick={() => run(() => useCortex.getState().confirm(actionId, true))}>
+              {L.create}
+            </button>
+            <button type="button" disabled={busy} className={linkBtn} onClick={() => run(() => useCortex.getState().confirm(actionId, false))}>
+              {L.cancel}
+            </button>
+          </>
+        )}
+      </p>
+      {error && (
+        <p role="alert" className="mt-0.5 text-[12.5px] text-muted">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** T23b: «Cortex» over a message of an `@cortex` exchange (its own mark, not the chat agent's). */
+function CortexMark({ right }: { right?: boolean }) {
+  return (
+    <p className={`mb-0.5 text-[11.5px] font-medium text-muted ${right ? 'text-right' : ''}`} data-testid="cortex-mark">
+      {L.cortex}
+    </p>
+  )
 }
 
 const sameRow = (a: RowProps, b: RowProps) => a.last === b.last && a.busy === b.busy && a.actions === b.actions && sameItem(a.item, b.item)
@@ -276,11 +350,16 @@ const sameRow = (a: RowProps, b: RowProps) => a.last === b.last && a.busy === b.
 export const MessageRow = memo(function MessageRow({ item, last, busy, actions }: RowProps) {
   if (item.kind === 'tools') return <ToolGroup tools={item.tools} />
   if (item.kind === 'span') return <SpanRow span={item.span} turns={item.turns} />
+  if (item.kind === 'cortex') return <CortexActionRow actionId={item.actionId} message={item.message} />
   const m = item.message
+  const cortex = m.via === 'cortex'
   if (m.role === 'user')
     return (
-      <div className="my-3 flex justify-end" data-role="user">
-        <div className="max-w-[85%] rounded-2xl bg-bubble px-4 py-2 text-[14.5px] leading-6 whitespace-pre-wrap">{m.text}</div>
+      <div className="my-3 flex justify-end" data-role="user" data-via={m.via}>
+        <div className="max-w-[85%]">
+          {cortex && <CortexMark right />}
+          <div className="rounded-2xl bg-bubble px-4 py-2 text-[14.5px] leading-6 whitespace-pre-wrap">{m.text}</div>
+        </div>
       </div>
     )
   if (m.permissionNotice) return <NoticeBox message={m} busy={busy} actions={actions} />
@@ -292,7 +371,8 @@ export const MessageRow = memo(function MessageRow({ item, last, busy, actions }
       </p>
     )
   return (
-    <div className="my-2 text-[14.5px] leading-[1.65]" data-role="assistant" data-status={m.status}>
+    <div className="my-2 text-[14.5px] leading-[1.65]" data-role="assistant" data-status={m.status} data-via={m.via}>
+      {cortex && <CortexMark />}
       {m.status === 'streaming' ? <StreamingText text={m.text} /> : <FinishedText text={m.text} />}
       {m.status === 'interrupted' && <p className="text-[12px] text-muted">(interrupted)</p>}
     </div>

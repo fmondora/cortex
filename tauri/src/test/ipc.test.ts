@@ -44,11 +44,23 @@ import {
   isTerminalsLoad, isAgenticMap, isAgentDetail, isMarketplacesView, isMcpProbe, isPluginActionResult,
   isPipelineSummary, isPipelineView, isRunView, isNotaryCheck, isPipelineProposal, isInferProgress, isSaveOutcome,
   isOwnerChanged, isFolderCheck, isPausedNotice, isTerminalRecord, isKnowledgeSources, isKnowledgeDoc, isSearchResults, isIndexStatus,
-  isMcpRegistryView, isMcpScopeView, isMcpCall, isPinsView } from '../ipc/types'
+  isMcpRegistryView, isMcpScopeView, isMcpCall, isPinsView, isCortexAction, isCortexOpen } from '../ipc/types'
 
 const sample = (name: string): Record<string, any> => JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', name), 'utf8'))
 
 describe('IPC samples shared with Rust', () => {
+  it('CortexAction and CortexOpen (T23b)', () => {
+    const a = sample('cortex-action.json')
+    expect(isCortexAction(a)).toBe(true)
+    expect(isCortexAction({ ...a, extra: 1 })).toBe(false)
+    expect(isCortexAction({ ...a, state: 'maybe' })).toBe(false)
+    const { undoable: _u, ...noUndo } = a
+    expect(isCortexAction(noUndo)).toBe(false)
+    const o = sample('cortex-open.json')
+    expect(isCortexOpen(o)).toBe(true)
+    expect(isCortexOpen({ ...o, target: 'terminal' })).toBe(false)
+    expect(isCortexOpen({ ...o, extra: 1 })).toBe(false)
+  })
   it('PinsView (T23a)', () => {
     const v = sample('pins-view.json')
     expect(isPinsView(v)).toBe(true)

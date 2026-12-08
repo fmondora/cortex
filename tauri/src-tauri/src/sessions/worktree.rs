@@ -43,7 +43,8 @@ impl From<String> for ServiceError {
 
 /* ---------- Names ---------- */
 
-fn fold(c: char) -> &'static str {
+/// The ASCII letters an accented Latin letter folds to (`""`: none). T23b: also Cortex's name matching.
+pub fn fold(c: char) -> &'static str {
     match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
         'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",

@@ -1,5 +1,7 @@
 //! T23a: `<data>/tauri-areas.json`, the Tauri-only per-area app state (the rules of T22c, spec T22 §3):
 //! `{ "version": 1, "pinned": { "<UUID>": ["rel/path.md", …] } }`. T22c adds `icons` beside `pinned`.
+//! T23b adds `cortexOff: ["<UUID>", …]`: the areas where «Cortex may act here» is off (absent = on
+//! everywhere).
 //!
 //! Atomic write, sorted keys (Swift style), keys this build does not know kept on rewrite, an unreadable
 //! file moved to a backup beside it (only when the folder is writable) and the defaults used. The file is
@@ -16,12 +18,16 @@ pub const AREAS_FILE: &str = "tauri-areas.json";
 pub const AREAS_VERSION: u64 = 1;
 /// The key of the pinned notes.
 pub const PINNED_KEY: &str = "pinned";
+/// T23b: the key of the areas where Cortex may not act.
+pub const CORTEX_OFF_KEY: &str = "cortexOff";
 
 /// The file as read. `pinned`: area UUID (uppercase) → relative paths in display order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AreasFile {
     pub version: u64,
     pub pinned: BTreeMap<String, Vec<String>>,
+    /// T23b: area UUIDs (uppercase) where «Cortex may act here» is off, sorted.
+    pub cortex_off: Vec<String>,
     /// Every other key (`icons` of T22c, those of a newer build), written back as it was read.
     pub other: Map<String, Value>,
 }
@@ -31,6 +37,7 @@ impl Default for AreasFile {
         AreasFile {
             version: AREAS_VERSION,
             pinned: BTreeMap::new(),
+            cortex_off: Vec::new(),
             other: Map::new(),
         }
     }
@@ -84,9 +91,21 @@ pub fn parse(bytes: &[u8]) -> Option<AreasFile> {
             }
         }
     }
+    let mut cortex_off: Vec<String> = match map.remove(CORTEX_OFF_KEY) {
+        Some(Value::Array(ids)) => ids
+            .iter()
+            .filter_map(|v| v.as_str())
+            .filter(|id| crate::projects::is_uuid(id))
+            .map(|id| id.to_uppercase())
+            .collect(),
+        _ => vec![],
+    };
+    cortex_off.sort();
+    cortex_off.dedup();
     Some(AreasFile {
         version,
         pinned,
+        cortex_off,
         other: map,
     })
 }
@@ -105,6 +124,11 @@ pub fn to_value(file: &AreasFile) -> Value {
         map.remove(PINNED_KEY);
     } else {
         map.insert(PINNED_KEY.into(), Value::Object(pinned));
+    }
+    if file.cortex_off.is_empty() {
+        map.remove(CORTEX_OFF_KEY);
+    } else {
+        map.insert(CORTEX_OFF_KEY.into(), Value::from(file.cortex_off.clone()));
     }
     Value::Object(map)
 }

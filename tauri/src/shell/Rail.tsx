@@ -2,10 +2,11 @@
 // It always keeps the app's theme.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Activity, Bell, FolderX, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon } from 'lucide-react'
+import { Activity, Bell, Check, FolderX, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon, Sparkles } from 'lucide-react'
 import type { Project } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useAttention } from '../state/attention'
+import { useCortex } from '../state/cortex'
 import { badgeCount, runningSummary } from '../attention/model'
 import { useBotList, useBots } from '../state/bots'
 import { railBots, stateLabel } from '../bots/model'
@@ -95,6 +96,7 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
   const removeProject = useApp((s) => s.removeProject)
   const [step, setStep] = useState<'menu' | 'rename' | 'remove'>('menu')
   const [name, setName] = useState(project.name)
+  const cortexAllowed = useCortex((s) => !s.off.includes(project.id))
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onDown = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && onClose()
@@ -116,6 +118,21 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
           </button>
           <button type="button" role="menuitem" className={item} onClick={() => setStep('remove')}>
             Remove from the list
+          </button>
+          {/* T23b: Cortex's pins, opens and new notes in this area (on by default). */}
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={cortexAllowed}
+            data-testid="cortex-may-act"
+            className={`${item} flex items-center gap-2`}
+            onClick={() => {
+              void useCortex.getState().setAllowed(project.id, !cortexAllowed)
+              onClose()
+            }}
+          >
+            <span className="grid size-3.5 place-items-center">{cortexAllowed && <Check className="size-3.5" aria-hidden />}</span>
+            {L.cortexMayAct}
           </button>
         </>
       )}
@@ -274,6 +291,9 @@ export function Rail() {
           badge={running > 0 && <Count n={running} testId="running-badge" />}
         >
           <Activity className="size-[18px]" aria-hidden />
+        </RailButton>
+        <RailButton testId="cortex-entry" label={L.cortexChat} short={L.cortex} active={selection.kind === 'cortex'} onClick={() => select({ kind: 'cortex' })}>
+          <Sparkles className="size-[18px]" aria-hidden />
         </RailButton>
 
         <RailDivider label={L.projects} />

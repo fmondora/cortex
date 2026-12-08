@@ -6,7 +6,7 @@ import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
 import type { AppSettings, AppSettingsPatch, AppStateFile, BootInfo, CortexError, DataDirInfo, Project, ThemeMeta } from '../ipc/types'
 
-export type Selection = { kind: 'project'; id: string } | { kind: 'bot'; id: string } | { kind: 'bots' } | { kind: 'attention' } | { kind: 'running' } | { kind: 'none' }
+export type Selection = { kind: 'project'; id: string } | { kind: 'bot'; id: string } | { kind: 'bots' } | { kind: 'attention' } | { kind: 'running' } | { kind: 'cortex' } | { kind: 'none' }
 
 export type AppState = {
   boot: BootInfo | null

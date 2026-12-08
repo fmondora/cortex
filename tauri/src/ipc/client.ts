@@ -60,6 +60,8 @@ import {
   type KnowledgeSources,
   type PinsView,
   type PinsChanged,
+  type CortexAction,
+  type CortexOpen,
   type IndexStatus,
   type SearchQuery,
   type SearchResults,
@@ -180,6 +182,10 @@ export type AppEvents = {
   triageChanged?(): void
   /** T23a: an area's pinned notes changed. */
   pinsChanged?(projectId: string): void
+  /** T23b: Cortex acted (or an action was undone, confirmed, cancelled). */
+  cortexAction?(a: CortexAction): void
+  /** T23b: Cortex opens something (`cortex_open`). */
+  cortexOpen?(e: CortexOpen): void
 }
 
 export type IpcClient = {
@@ -270,6 +276,15 @@ export type IpcClient = {
   /** T23a smoke only (debug builds): a rename or delete on disk in the smoke's /tmp area, outside Cortex. */
   smokePinsDisk(projectId: string, op: 'rename' | 'delete', path: string, to: string | null): Promise<void>
   smokePinsReport(report: Record<string, unknown>): Promise<void>
+  /** T23b: the Cortex actions of a chat, oldest first. */
+  cortexActions(chatId: string): Promise<CortexAction[]>
+  cortexUndo(actionId: string): Promise<CortexAction>
+  /** «Create» (`true`) or «Cancel» on a note Cortex proposed. */
+  cortexConfirm(actionId: string, create: boolean): Promise<CortexAction>
+  /** The areas where «Cortex may act here» is off. */
+  cortexOffAreas(): Promise<string[]>
+  setCortexAllowed(projectId: string, allowed: boolean): Promise<string[]>
+  smokeCortexReport(report: Record<string, unknown>): Promise<void>
   /** T18a: one read-only item (there is no write counterpart). */
   readKnowledge(projectId: string, itemRef: string): Promise<KnowledgeDoc>
   /** T19a: an MCP server's «Test connection» into a read-only snapshot (with `snapshotId`: Refresh). */
@@ -581,6 +596,12 @@ export const tauriClient: IpcClient = {
   pinsReorder: (projectId, paths) => call<PinsView>('pins_reorder', { projectId, paths }),
   smokePinsDisk: (projectId, op, path, to) => call<void>('smoke_pins_disk', { projectId, op, path, to }),
   smokePinsReport: (report) => call<void>('smoke_pins_report', { report }),
+  cortexActions: (chatId) => call<CortexAction[]>('cortex_actions', { chatId }),
+  cortexUndo: (actionId) => call<CortexAction>('cortex_undo', { actionId }),
+  cortexConfirm: (actionId, create) => call<CortexAction>('cortex_confirm', { actionId, create }),
+  cortexOffAreas: () => call<string[]>('cortex_off_areas'),
+  setCortexAllowed: (projectId, allowed) => call<string[]>('set_cortex_allowed', { projectId, allowed }),
+  smokeCortexReport: (report) => call<void>('smoke_cortex_report', { report }),
   readKnowledge: (projectId, itemRef) => call<KnowledgeDoc>('read_knowledge', { projectId, itemRef }),
   knowledgeSnapshotMcp: (projectId, entryId, snapshotId) => call<KnowledgeSnapshot>('knowledge_snapshot_mcp', { projectId, entryId, snapshotId }),
   knowledgeSnapshotSave: (input) => call<KnowledgeSnapshot>('knowledge_snapshot_save', { input }),
@@ -746,6 +767,8 @@ export const tauriClient: IpcClient = {
       listen<IndexStatus>('knowledge-index-changed', (e) => h.knowledgeIndexChanged?.(e.payload)),
       listen('triage-changed', () => h.triageChanged?.()),
       listen<PinsChanged>('pins-changed', (e) => h.pinsChanged?.(e.payload.projectId)),
+      listen<CortexAction>('cortex-action', (e) => h.cortexAction?.(e.payload)),
+      listen<CortexOpen>('cortex-open', (e) => h.cortexOpen?.(e.payload)),
     ])
     return () => offs.forEach((off) => off())
   },

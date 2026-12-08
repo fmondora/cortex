@@ -85,7 +85,9 @@ export function placesOf(state: AppStateFile | null | undefined): Record<string,
   return out
 }
 
-export function locationOf(sel: Selection): StateLocation {
+/** T23b: the Cortex chat is not a saved location (an older build could not read it): null keeps the last one. */
+export function locationOf(sel: Selection): StateLocation | null {
+  if (sel.kind === 'cortex') return null
   return sel.kind === 'project' || sel.kind === 'bot' ? { kind: sel.kind, id: sel.id } : { kind: sel.kind }
 }
 
@@ -405,7 +407,7 @@ function startSync(api: IpcClient) {
     const loc = locationOf(useApp.getState().selection)
     const locJson = JSON.stringify(loc)
     const patch: { location?: StateLocation; places?: Record<string, PlaceState> } = {}
-    if (locJson !== sentLocation) {
+    if (loc && locJson !== sentLocation) {
       patch.location = loc
       sentLocation = locJson
     }

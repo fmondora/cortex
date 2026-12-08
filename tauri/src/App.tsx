@@ -46,6 +46,9 @@ import { runShellSmoke } from './shell/smokeShell'
 import { runUsabilitySmoke } from './mcp/smokeUsability'
 import { usePins } from './state/pins'
 import { runPinsSmoke } from './files/smokePins'
+import { useCortex } from './state/cortex'
+import { runCortexSmoke } from './chat/smokeCortex'
+import { CortexToast } from './shell/Toast'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
 
@@ -121,6 +124,8 @@ function useAppEvents() {
     useSearch.getState().setApi(api)
     usePipelines.getState().setApi(api)
     usePins.getState().setApi(api)
+    useCortex.getState().setApi(api)
+    void useCortex.getState().loadOff()
     let off: (() => void) | null = null
     let alive = true
     api
@@ -170,6 +175,9 @@ function useAppEvents() {
         knowledgeIndexChanged: (s) => useSearch.getState().setStatus(s),
         triageChanged: () => void useAttention.getState().loadTriage(),
         pinsChanged: (projectId) => usePins.getState().onChanged(projectId),
+        // T23b: Cortex's actions (the transcript line, the toast) and where it opens things.
+        cortexAction: (a) => useCortex.getState().onAction(a),
+        cortexOpen: (e) => useCortex.getState().onOpen(e),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -739,6 +747,18 @@ function usePinsSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=talk-to-cortex (T23b, debug only): «@cortex pinna kpi-acqua», Undo, an ambiguous name (see `chat/smokeCortex.ts`). */
+function useCortexSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'talk-to-cortex' || !api || started.current) return
+    started.current = true
+    void runCortexSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=mcp-ask-usability (T21d, debug only): Add MCP tested before saving, the note kept, Ask titles, plain search results (see `mcp/smokeUsability.ts`). */
 function useUsabilitySmoke() {
   const boot = useApp((s) => s.boot)
@@ -778,6 +798,7 @@ export function Shell() {
   useShellSmoke()
   useUsabilitySmoke()
   usePinsSmoke()
+  useCortexSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()
@@ -810,6 +831,7 @@ export function Shell() {
       <QuickOpen />
       <KnowledgeSearch />
       <NewBotSheet />
+      <CortexToast />
     </div>
   )
 }

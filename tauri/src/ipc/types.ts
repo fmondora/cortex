@@ -180,8 +180,8 @@ export type Message = {
   tool?: Tool
   failure?: Failure
   permissionNotice?: PermissionNotice
-  /** T10a: turn captured in the terminal by the hooks. */
-  via?: 'terminal'
+  /** T10a: turn captured in the terminal by the hooks. T23b: `cortex`, a message to or from Cortex in an area or bot chat. */
+  via?: 'terminal' | 'cortex'
 }
 /** T10a: a stretch of the conversation spent in the terminal. */
 export type TerminalSpan = { terminalID: string; startedAt: string; endedAt?: string }
@@ -609,7 +609,7 @@ const isPermissions = (v: unknown): v is ChatPermissions => isObj(v) && keys(v, 
 export const isMessage = (v: unknown): v is Message =>
   isObj(v) &&
   only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice', 'via']) &&
-  (v.via === undefined || v.via === 'terminal') &&
+  (v.via === undefined || v.via === 'terminal' || v.via === 'cortex') &&
   isStr(v.id) &&
   isRole(v.role) &&
   isStr(v.text) &&
@@ -2168,5 +2168,32 @@ export const isTriageItem = (v: unknown): v is TriageItem =>
 export type PinsView = { projectId: string; paths: string[]; dropped: string[] }
 /** The `pins-changed` event. */
 export type PinsChanged = { projectId: string }
+
+/** T23b: where `cortex-open` sends the UI (the quick switcher's code navigates). */
+export type CortexOpenTarget = 'area' | 'note' | 'pane' | 'pipeline' | 'bot'
+export type CortexOpen = { actionId: string; target: CortexOpenTarget; projectId?: string; path?: string; pane?: string; pipelineId?: string; botId?: string }
+/** T23b: a Cortex action (its transcript line and the toast); also the `cortex-action` event. */
+export type CortexActionState = 'done' | 'undone' | 'pending' | 'cancelled'
+export type CortexAction = { id: string; chatId: string; tool: string; at: string; state: CortexActionState; text: string; undoable: boolean; projectId?: string; path?: string; open?: CortexOpen }
+
+export const isCortexOpen = (v: unknown): v is CortexOpen =>
+  isObj(v) &&
+  only(v, ['actionId', 'target'], ['projectId', 'path', 'pane', 'pipelineId', 'botId']) &&
+  isStr(v.actionId) &&
+  ['area', 'note', 'pane', 'pipeline', 'bot'].includes(v.target as string) &&
+  ['projectId', 'path', 'pane', 'pipelineId', 'botId'].every((k) => v[k] === undefined || isStr(v[k]))
+export const isCortexAction = (v: unknown): v is CortexAction =>
+  isObj(v) &&
+  only(v, ['id', 'chatId', 'tool', 'at', 'state', 'text', 'undoable'], ['projectId', 'path', 'open']) &&
+  isStr(v.id) &&
+  isStr(v.chatId) &&
+  isStr(v.tool) &&
+  isStr(v.at) &&
+  ['done', 'undone', 'pending', 'cancelled'].includes(v.state as string) &&
+  isStr(v.text) &&
+  typeof v.undoable === 'boolean' &&
+  (v.projectId === undefined || isStr(v.projectId)) &&
+  (v.path === undefined || isStr(v.path)) &&
+  (v.open === undefined || isCortexOpen(v.open))
 
 export const isPinsView = (v: unknown): v is PinsView => isObj(v) && keys(v, ['projectId', 'paths', 'dropped']) && isStr(v.projectId) && isStrArray(v.paths) && isStrArray(v.dropped)

@@ -247,6 +247,17 @@ export const L = {
   resizeSidebar: 'Resize the sidebar',
   areaContents: 'Area contents',
   botContents: 'Bot contents',
+
+  // T23b: talking to Cortex
+  cortex: 'Cortex',
+  cortexChat: 'Cortex chat',
+  cortexMayAct: 'Cortex may act here',
+  removeCortex: 'Remove Cortex',
+  undo: 'Undo',
+  undone: 'Undone',
+  create: 'Create',
+  cancelled: 'Cancelled',
+  notification: 'Notification',
 } as const
 
 export type LabelKey = keyof typeof L
@@ -354,6 +365,11 @@ export const P = {
   testBeforeSave: 'Tries the server with these values; nothing is saved. Save works whatever the result.',
   testingConnection: 'Testing…',
   botsRunningTail: 'running',
+  // T23b
+  cortexIntro: 'Ask Cortex to pin or unpin a note, open an area, a note, a pane, a pipeline or a bot, or create a note from a template. It acts only in areas where “Cortex may act here” is on, and every action can be undone.',
+  cortexFooter: 'Cortex acts with the app’s own tools, one action at a time; every action can be undone.',
+  cortexPlaceholder: 'Ask Cortex…',
+  cortexMention: 'Starts with @cortex: Cortex answers, not the chat’s agent (whose session does not see this exchange).',
 } as const
 
 const T_BOTS_LEAD = (running: number) => `Bots: ${running} of`

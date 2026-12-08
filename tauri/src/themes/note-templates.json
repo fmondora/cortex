@@ -1,0 +1,26 @@
+[
+  {
+    "id": "ariosa",
+    "name": "Airy note",
+    "hint": "Title and body, nothing else",
+    "look": "cortex",
+    "title": "Note",
+    "body": "# Title\n\nOne line to say what it is about, then the rest.\n\n## Notes\n\n- \n\n> {{space}} · {{today}}\n"
+  },
+  {
+    "id": "ts-copertina",
+    "name": "Area note · cover",
+    "hint": "The title states the conclusion, source at the bottom",
+    "look": "teamsystem",
+    "title": "Area note",
+    "body": "# The title states the conclusion\n\n**In one sentence**: the point goes at the top, the title says what was found.\n\n## What we know\n\n- **The first point in bold**: why it matters.\n- **A limit stated in the same sentence**: where it does not hold.\n\n## Next steps\n\n1. \n\nSource: {{space}}, {{today}}.\n"
+  },
+  {
+    "id": "ss-carta",
+    "name": "Page on letterhead",
+    "hint": "One column, Garamond at 62 characters, sharp corners",
+    "look": "sacredspace",
+    "title": "Page",
+    "body": "# A page\n\nThe text starts here, left-aligned and never justified. One column only, no more than sixty-two characters per line.\n\n## Section\n\n> A quotation, if needed.\n\n{{space}}, {{today}}\n"
+  }
+]

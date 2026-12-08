@@ -19,6 +19,8 @@ pub mod chat;
 pub mod chat_terminal;
 pub mod checks;
 pub mod claude_session;
+pub mod cortex_agent;
+pub mod cortex_commands;
 pub mod data_dir;
 pub mod error;
 pub mod files;
@@ -159,6 +161,10 @@ pub struct AppState {
     pub launch: Arc<launch::Launch>,
     /// T23a: the pinned notes of the areas (`tauri-areas.json`), their only writer.
     pub pins: Arc<pins::PinStore>,
+    /// T23b: Cortex as an agent (its tools, action log, Undo) and the Cortex chat.
+    pub cortex: Arc<cortex_agent::Cortex>,
+    pub cortex_chats: Arc<ChatStore>,
+    pub cortex_host: Arc<cortex_commands::AppCortexHost>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -252,8 +258,22 @@ impl AppState {
         self.project(id)
     }
 
-    /// A place's chats: the project's or the bot's (`bots/<slug>/chats`).
+    /// A place's chats: the project's or the bot's (`bots/<slug>/chats`), or the Cortex chat's
+    /// (`cortex/chats`, T23b).
     fn chat_target(&self, id: &str) -> CortexResult<(Arc<ChatStore>, ProjectRef)> {
+        if id.eq_ignore_ascii_case(cortex_agent::PLACE)
+            || id.eq_ignore_ascii_case(cortex_agent::OWNER)
+        {
+            return Ok((
+                Arc::clone(&self.cortex_chats),
+                ProjectRef {
+                    id: cortex_agent::OWNER.into(),
+                    root_path: cortex_agent::home(&self.data().path)
+                        .to_string_lossy()
+                        .into_owned(),
+                },
+            ));
+        }
         if let Some(bot) = bots::place_bot_id(id) {
             let dir = self.bots.store.dir(&bot)?;
             return Ok((
@@ -662,7 +682,9 @@ fn list_workspaces(
     project_id: String,
     state: State<'_, AppState>,
 ) -> CortexResult<Vec<ChatWorkspace>> {
-    if bots::place_bot_id(&project_id).is_some() {
+    if bots::place_bot_id(&project_id).is_some()
+        || project_id.eq_ignore_ascii_case(cortex_agent::PLACE)
+    {
         return Ok(vec![ChatWorkspace::default()]);
     }
     let p = state.project(&project_id)?;
@@ -705,12 +727,14 @@ fn retry_turn(
 fn stop_turn(chat_id: String, state: State<'_, AppState>) {
     state.chats.stop(&chat_id);
     state.bots.chats.stop(&chat_id);
+    state.cortex_chats.stop(&chat_id);
 }
 
 #[tauri::command]
 fn continue_waiting(chat_id: String, state: State<'_, AppState>) {
     state.chats.continue_waiting(&chat_id);
     state.bots.chats.continue_waiting(&chat_id);
+    state.cortex_chats.continue_waiting(&chat_id);
 }
 
 #[tauri::command]
@@ -3199,6 +3223,84 @@ fn smoke_pins_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T23b smoke (debug builds only) ---------- */
+
+/// T23b smoke report (`CORTEX_SMOKE=talk-to-cortex`): the UI sent «@cortex pinna kpi-acqua» in an area
+/// chat (the fake Claude called `cortex_pin_note`), saw the row in the Pinned group (`pinnedMs` from
+/// the action's time), clicked Undo, then sent a name with two matches. Here, from disk: no pin left
+/// in `tauri-areas.json`, and `actions.jsonl` holds exactly the pin and its undo.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_cortex_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some(smoke::CORTEX_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64());
+    let flag = |k: &str| report.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let error = report.get("error").cloned();
+    let pid = report
+        .get("projectId")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_uppercase();
+    let on_disk: Vec<String> = std::fs::read(areas_file::areas_path(&state.gate.path()))
+        .ok()
+        .and_then(|b| areas_file::parse(&b))
+        .and_then(|f| f.pinned.get(&pid).cloned())
+        .unwrap_or_default();
+    let lines = state.cortex.log.lines();
+    let ids: std::collections::BTreeSet<String> = lines.iter().map(|l| l.id.clone()).collect();
+    let pin_undone = lines
+        .iter()
+        .any(|l| l.tool == cortex_agent::PIN && l.undone_at.is_some());
+    // Every action but the one pin was taken on the ambiguous name.
+    let extra = ids.len().saturating_sub(1) as u64;
+    let ambiguous_acted = num("ambiguousActed").unwrap_or(1) + extra;
+    let pinned_ms = num("pinnedMs");
+    let undone = flag("undone") && pin_undone && on_disk.is_empty();
+    let ok = error.is_none()
+        && pinned_ms.is_some_and(|n| n <= 500)
+        && undone
+        && ambiguous_acted == 0
+        && flag("ambiguousAnswered");
+    let mut line = format!(
+        r#"{{"smoke":"{}","pinnedMs":{},"undone":{},"ambiguousActed":{}"#,
+        if ok { "ok" } else { "error" },
+        pinned_ms
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "null".into()),
+        undone,
+        ambiguous_acted
+    );
+    if !ok {
+        line.push_str(&format!(
+            r#","ambiguousAnswered":{},"actions":{},"onDisk":{}"#,
+            flag("ambiguousAnswered"),
+            lines.len(),
+            serde_json::json!(on_disk)
+        ));
+    }
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_cortex_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T23b test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T18a smoke (debug builds only) ---------- */
 
 /// T18a smoke (`CORTEX_SMOKE=knowledge-sources`): the frontend opened the Knowledge pane, counted the
@@ -4335,7 +4437,7 @@ pub fn run() {
             model: None,
         }));
     }
-    bots_service.set_host(Arc::new(bot_host::AppHost {
+    let bot_app_host = Arc::new(bot_host::AppHost {
         gate: Arc::clone(&gate),
         chats: Arc::clone(&chats),
         terminals: Arc::clone(&terminals),
@@ -4347,7 +4449,8 @@ pub fn run() {
             Arc::clone(&mcp_log),
         )),
         knowledge: Some(knowledge_index.clone()),
-    }));
+    });
+    bots_service.set_host(Arc::clone(&bot_app_host) as Arc<dyn bots::mcp::BotHost>);
     chats.set_hub(Arc::clone(&hub));
     terminals.set_hub(Arc::clone(&hub));
     session_store.set_hub(Arc::clone(&hub));
@@ -4425,6 +4528,43 @@ pub fn run() {
             store.on_changes(area, changes)
         }));
     }
+    // T23b: Cortex as an agent: `@cortex` in area and bot chats, and the Cortex chat
+    // (`<data>/cortex/chats/`, resumed like a bot chat: no process at startup).
+    let cortex_host = Arc::new(cortex_commands::AppCortexHost {
+        gate: Arc::clone(&gate),
+        pins: Arc::clone(&pins),
+        files: Arc::clone(&files_service),
+        index: knowledge_index.clone(),
+        bots: Arc::clone(&bot_store),
+        pipelines: Arc::clone(&pipelines_service),
+        ui_state: Arc::clone(&ui_state),
+        status: Arc::clone(&bot_app_host),
+        emit: Mutex::new(None),
+    });
+    let cortex =
+        cortex_agent::Cortex::new(Arc::clone(&cortex_host) as Arc<dyn cortex_agent::CortexHost>);
+    let cortex_chats = {
+        let dir = cortex_agent::home(&gate.path()).join(cortex_agent::CHATS_DIR);
+        let d = dir.clone();
+        let archive = chat::archive::Archive::with_dirs(dir, Arc::new(move |_| Some(d.clone())));
+        ChatStore::new_for_cortex(
+            Arc::clone(&gate),
+            Arc::clone(&edit_lock),
+            ChatConfig::default(),
+            archive,
+        )
+    };
+    {
+        let planner = cortex_agent::planner(cortex_agent::PlannerConfig {
+            run_dir: bots::mcp::run_dir(&gate.path()),
+            relay: None,
+            cortex: Arc::clone(&cortex),
+            model: None,
+        });
+        chats.set_cortex_planner(Arc::clone(&planner));
+        bot_chats.set_cortex_planner(Arc::clone(&planner));
+        cortex_chats.set_cortex_planner(planner);
+    }
     // T21b: the index and triage read the areas' snapshots (no walks of their own).
     knowledge_index.set_area_files(Arc::clone(&files_service) as Arc<dyn files::AreaFiles>);
     triage_service.set_area_files(Arc::clone(&files_service) as Arc<dyn files::AreaFiles>);
@@ -4478,6 +4618,9 @@ pub fn run() {
         triage: Arc::clone(&triage_service),
         launch: Arc::clone(&launch_work),
         pins: Arc::clone(&pins),
+        cortex: Arc::clone(&cortex),
+        cortex_chats: Arc::clone(&cortex_chats),
+        cortex_host: Arc::clone(&cortex_host),
     };
 
     let app = tauri::Builder::default()
@@ -4676,7 +4819,13 @@ pub fn run() {
             smoke_bot_session_report,
             triage_commands::list_triage,
             triage_commands::mark_triage_handled,
-            triage_commands::smoke_checks_triage
+            triage_commands::smoke_checks_triage,
+            cortex_commands::cortex_actions,
+            cortex_commands::cortex_undo,
+            cortex_commands::cortex_confirm,
+            cortex_commands::cortex_off_areas,
+            cortex_commands::set_cortex_allowed,
+            smoke_cortex_report
         ])
         .on_menu_event(|app, event| {
             // T21c: «Settings…» (⌘,) opens Settings in the UI.
@@ -4879,6 +5028,20 @@ pub fn run() {
                             }
                         });
                 }
+                // T23b: Cortex's events, and the Cortex chat's list.
+                let h = handle.clone();
+                if let Ok(mut g) = cortex_host.emit.lock() {
+                    *g = Some(Arc::new(move |event: &str, payload: serde_json::Value| {
+                        let _ = h.emit(event, payload);
+                    }));
+                }
+                let h = handle.clone();
+                cortex_chats.set_on_chats_changed(Arc::new(move |_| {
+                    let _ = h.emit(
+                        "chats-changed",
+                        serde_json::json!({ "projectId": cortex_agent::PLACE }),
+                    );
+                }));
                 let h = handle.clone();
                 bot_chats.set_on_chats_changed(Arc::new(move |bid| {
                     let _ = h.emit(
@@ -5056,6 +5219,7 @@ pub fn run() {
             });
             state.pipelines.engine.stop_all();
             state.chats.stop_all(limit);
+            state.cortex_chats.stop_all(limit);
             // T20b: running checks end with the app (their timeout thread would die with it).
             checks::stop_all();
             // T21a: the scan cache's last change, if it was still waiting.

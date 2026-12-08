@@ -6,6 +6,7 @@
 import { create } from 'zustand'
 import { useApp } from './store'
 import { takeRestoredChat } from './restoreSeed'
+import { CORTEX_PLACE, isCortexMessage, placeOf, withoutMention } from '../chat/cortexRoute'
 import type { IpcClient, OnChatEvent } from '../ipc/client'
 import type { ChatEvent, ChatMode, ChatSummary, ChatWorkspace, Conversation, CortexError, GrantScope, LockOwner, Message, PermissionGrant } from '../ipc/types'
 
@@ -21,6 +22,8 @@ export type Turn = {
   stalled: number | null
   /** The folder was busy: the turn runs read-only. */
   lockedBy: LockOwner | null
+  /** T23b: an `@cortex` turn in an area or bot chat: its messages are marked «Cortex». */
+  cortex?: boolean
 }
 
 type ProjectIndex = { chats: ChatSummary[]; warnings: string[]; loaded: boolean }
@@ -187,6 +190,13 @@ export function applyEvent(conv: Conversation, e: ChatEvent): Conversation {
   }
 }
 
+/** T23b: during an `@cortex` turn the messages it adds are Cortex's (Rust marks them in the file too). */
+export function markCortex(before: Conversation, after: Conversation): Conversation {
+  const known = new Set(before.messages.map((m) => m.id))
+  if (after.messages.every((m) => known.has(m.id) || m.via === 'cortex')) return after
+  return { ...after, messages: after.messages.map((m) => (known.has(m.id) || m.via ? m : { ...m, via: 'cortex' as const })) }
+}
+
 /* ---------- Coda per fotogramma ---------- */
 
 type Queued = { chatId: string; event: ChatEvent }
@@ -224,8 +234,8 @@ export const useChats = create<ChatsState>()((set, get) => {
       const turns = { ...s.turns }
       for (const { chatId, event } of batch) {
         const conv = convs[chatId]
-        if (conv) convs[chatId] = applyEvent(conv, event)
         const t = turns[chatId]
+        if (conv) convs[chatId] = t?.cortex ? markCortex(conv, applyEvent(conv, event)) : applyEvent(conv, event)
         if (event.type === 'finished') {
           delete turns[chatId]
           finished.push(chatId)
@@ -240,12 +250,14 @@ export const useChats = create<ChatsState>()((set, get) => {
     for (const chatId of finished) {
       const conv = get().convs[chatId]
       if (conv) {
-        void get().openChat(conv.projectID, chatId).then(() => {
+        // The Cortex chat's files carry Cortex's own id: its place in the UI is `cortex`.
+        const place = placeOf(conv.projectID)
+        void get().openChat(place, chatId).then(() => {
           const cb = finishedCallbacks.get(chatId)
           finishedCallbacks.delete(chatId)
           cb?.()
         })
-        void get().loadIndex(conv.projectID)
+        void get().loadIndex(place)
       }
     }
   }
@@ -259,7 +271,8 @@ export const useChats = create<ChatsState>()((set, get) => {
       schedule(flush)
     }
 
-  const beginTurn = (chatId: string) => set((s) => ({ turns: { ...s.turns, [chatId]: { turnId: null, stalled: null, lockedBy: null } }, errors: { ...s.errors, [chatId]: null } }))
+  const beginTurn = (chatId: string, cortex = false) =>
+    set((s) => ({ turns: { ...s.turns, [chatId]: { turnId: null, stalled: null, lockedBy: null, ...(cortex ? { cortex } : {}) } }, errors: { ...s.errors, [chatId]: null } }))
 
   const failStart = (chatId: string, e: unknown) =>
     set((s) => {
@@ -423,10 +436,13 @@ export const useChats = create<ChatsState>()((set, get) => {
       const api = get().api
       const conv = get().convs[chatId]
       if (!api || !conv || get().turns[chatId] || !text.trim()) return false
+      // T23b: `@cortex` as the first word (not in Ask chats, not in the Cortex chat itself) goes to Cortex.
+      const cortex = projectId !== CORTEX_PLACE && !isAsk(projectId, chatId) && isCortexMessage(text)
+      if (cortex && !withoutMention(text)) return false
       // The user's message shows at once; the real id arrives with `turnStarted`.
-      const local: Message = { id: `local-${Date.now()}`, role: 'user', text, date: nowIso(), status: 'complete' }
+      const local: Message = { id: `local-${Date.now()}`, role: 'user', text, date: nowIso(), status: 'complete', ...(cortex ? { via: 'cortex' as const } : {}) }
       const first = !conv.messages.some((m) => m.role === 'user')
-      const title = first && conv.title === DEFAULT_TITLE ? titleFrom(text) : conv.title
+      const title = first && !cortex && conv.title === DEFAULT_TITLE ? titleFrom(text) : conv.title
       set((s) => ({
         convs: { ...s.convs, [chatId]: { ...conv, title, turnActive: true, messages: [...conv.messages, local] } },
         drafts: { ...s.drafts, [chatId]: '' },
@@ -435,7 +451,7 @@ export const useChats = create<ChatsState>()((set, get) => {
           ? { asks: { ...s.asks, [projectId]: s.asks[projectId].map((c) => (c.id === chatId ? { ...c, title } : c)) } }
           : {}),
       }))
-      beginTurn(chatId)
+      beginTurn(chatId, cortex)
       if (onFinished) finishedCallbacks.set(chatId, onFinished)
       try {
         await api.sendMessage(projectId, chatId, text, sink(chatId))
@@ -459,7 +475,9 @@ export const useChats = create<ChatsState>()((set, get) => {
     async retry(projectId, chatId) {
       const api = get().api
       if (!api || get().turns[chatId]) return
-      beginTurn(chatId)
+      // T23b: retrying an `@cortex` message asks Cortex again (Rust decides the same way).
+      const lastUser = [...(get().convs[chatId]?.messages ?? [])].reverse().find((m) => m.role === 'user')
+      beginTurn(chatId, lastUser?.via === 'cortex' && projectId !== CORTEX_PLACE)
       try {
         await api.retryTurn(projectId, chatId, sink(chatId))
         await get().openChat(projectId, chatId).catch(() => undefined)

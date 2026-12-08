@@ -1,9 +1,13 @@
 // «New note from template», per theme (from the prototype, cleaned of fake content). None of the design
 // systems has a markdown note template: these are readings of the systems (SacredSpace letterhead,
 // TeamSystem board deck cover), not official files.
+//
+// T23b: the definitions live in `note-templates.json`, the one source both sides read: this module
+// imports it, Rust embeds it (`cortex_agent::templates`) for Cortex's `cortex_create_note`. A body's
+// `{{space}}` is the area's name, `{{today}}` today's date as `todayLabel` writes it.
 
 import type { Look } from './theme'
-import { P } from '../ui/labels'
+import source from './note-templates.json'
 
 export type NoteTemplateId = 'ariosa' | 'ts-copertina' | 'ss-carta'
 
@@ -18,34 +22,12 @@ export type NoteTemplate = {
   body(space: string, today: string): string
 }
 
-export const NOTE_TEMPLATES: NoteTemplate[] = [
-  {
-    id: 'ariosa',
-    name: 'Airy note',
-    hint: 'Title and body, nothing else',
-    look: 'cortex',
-    title: 'Note',
-    body: (space, today) => `# Title\n\nOne line to say what it is about, then the rest.\n\n## Notes\n\n- \n\n> ${space} · ${today}\n`,
-  },
-  {
-    id: 'ts-copertina',
-    name: `${P.areaNote} · cover`,
-    hint: 'The title states the conclusion, source at the bottom',
-    look: 'teamsystem',
-    title: P.areaNote,
-    body: (space, today) =>
-      `# The title states the conclusion\n\n**In one sentence**: the point goes at the top, the title says what was found.\n\n## What we know\n\n- **The first point in bold**: why it matters.\n- **A limit stated in the same sentence**: where it does not hold.\n\n## Next steps\n\n1. \n\nSource: ${space}, ${today}.\n`,
-  },
-  {
-    id: 'ss-carta',
-    name: 'Page on letterhead',
-    hint: 'One column, Garamond at 62 characters, sharp corners',
-    look: 'sacredspace',
-    title: 'Page',
-    body: (space, today) =>
-      `# A page\n\nThe text starts here, left-aligned and never justified. One column only, no more than sixty-two characters per line.\n\n## Section\n\n> A quotation, if needed.\n\n${space}, ${today}\n`,
-  },
-]
+type TemplateSource = { id: NoteTemplateId; name: string; hint: string; look: Look; title: string; body: string }
+
+/** A body with its placeholders filled in one pass (every occurrence; the values are taken literally). */
+export const renderTemplate = (body: string, space: string, today: string) => body.replace(/\{\{(space|today)\}\}/g, (_, k: string) => (k === 'space' ? space : today))
+
+export const NOTE_TEMPLATES: NoteTemplate[] = (source as TemplateSource[]).map((t) => ({ ...t, body: (space: string, today: string) => renderTemplate(t.body, space, today) }))
 
 export const templateById = (id?: string) => NOTE_TEMPLATES.find((t) => t.id === id)
 

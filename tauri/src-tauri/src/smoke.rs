@@ -58,8 +58,9 @@ pub fn resting() -> bool {
 /// `shell-usability` (T21c: one switcher, the editor header in a 360 px pane, sidebar 2's width and
 /// texts, ⌘, for Settings) and `mcp-ask-usability` (T21d: Add MCP tested before saving with a
 /// secret, the note kept, an Ask chat titled from its question, plain search results, a missing area)
-/// and `pinned-notes` (T23a: pins from the menus, reorder, a rename and a delete on disk, a relaunch).
-pub const MODES: [&str; 31] = [
+/// and `pinned-notes` (T23a: pins from the menus, reorder, a rename and a delete on disk, a relaunch)
+/// and `talk-to-cortex` (T23b: «@cortex» in an area chat pins a note, Undo, an ambiguous name).
+pub const MODES: [&str; 32] = [
     "chat",
     "terminal",
     "session",
@@ -91,7 +92,11 @@ pub const MODES: [&str; 31] = [
     SHELL_MODE,
     USABILITY_MODE,
     PINS_MODE,
+    CORTEX_MODE,
 ];
+
+/// T23b (I23): the talk-to-Cortex smoke.
+pub const CORTEX_MODE: &str = "talk-to-cortex";
 
 /// T23a (I23): the pinned notes smoke (two launches).
 pub const PINS_MODE: &str = "pinned-notes";

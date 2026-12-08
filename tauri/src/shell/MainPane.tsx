@@ -7,6 +7,7 @@ import { lazy, Suspense, type ReactNode } from 'react'
 import { AttentionsPage } from '../attention/AttentionsPage'
 import { RunningPage } from '../attention/RunningList'
 import { ChatPane } from '../chat/ChatPane'
+import { CORTEX_PLACE } from '../chat/cortexRoute'
 import { KnowledgePane, FileView } from '../files/FilesPane'
 import { SideSplit } from '../files/SideSplit'
 import { useFiles } from '../state/files'
@@ -114,6 +115,9 @@ function ProjectPane({ project }: { project: Project }) {
   )
 }
 
+/** T23b: the Cortex chat's place, shown like an area chat without a folder. */
+const CORTEX_HOME: Project = { id: CORTEX_PLACE, name: L.cortex, rootPath: '', dateAdded: '', themeId: null, missing: false }
+
 export function MainPane() {
   const selection = useApp((s) => s.selection)
   const count = useApp((s) => s.boot?.projects.projects.length ?? 0)
@@ -137,6 +141,12 @@ export function MainPane() {
     body = <AttentionsPage />
   } else if (selection.kind === 'running') {
     body = <RunningPage />
+  } else if (selection.kind === 'cortex') {
+    body = (
+      <div className="flex h-full min-h-0 flex-col" data-testid="cortex-chat" role="region" aria-label={L.cortexChat}>
+        <ChatPane project={CORTEX_HOME} />
+      </div>
+    )
   } else if (project) {
     body = <ProjectPane project={project} />
   } else if (count === 0) {
@@ -157,7 +167,7 @@ export function MainPane() {
   }
 
   return (
-    <main {...themeAttrs(r)} className={`relative flex min-w-0 flex-1 flex-col bg-bg ${(project && selection.kind === 'project') || bot ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+    <main {...themeAttrs(r)} className={`relative flex min-w-0 flex-1 flex-col bg-bg ${(project && selection.kind === 'project') || bot || selection.kind === 'cortex' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
       <Warnings />
       <div key={selection.kind === 'project' || selection.kind === 'bot' ? selection.id : selection.kind} className="view-enter min-h-0 flex-1">
         {body}

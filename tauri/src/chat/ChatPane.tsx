@@ -15,6 +15,8 @@ import { FileLinksContext, type FileLinks } from './Markdown'
 import { MessageList } from './MessageList'
 import { toItems, type MessageActions } from './Messages'
 import { chatTitle, L, P } from '../ui/labels'
+import { useCortex } from '../state/cortex'
+import { CORTEX_PLACE } from './cortexRoute'
 
 const NO_WARNINGS: string[] = []
 
@@ -87,6 +89,8 @@ export function FolderBusyRow({ owner, check, onNewSession, onReadOnly }: { owne
 
 export function ChatPane({ project }: { project: Project }) {
   const pid = project.id
+  /** T23b: the Cortex chat (sidebar 1): no folder, no mode, no files to mention. */
+  const home = pid === CORTEX_PLACE
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const api = useChats((s) => s.api)
   const chatId = useChats((s) => s.current[pid])
@@ -161,14 +165,19 @@ export function ChatPane({ project }: { project: Project }) {
   // The project files: for «@» in the composer and to open mentioned paths beside the chat.
   const tree = useFiles((s) => s.trees[pid])
   useEffect(() => {
-    if (api && !useFiles.getState().trees[pid]) void useFiles.getState().loadTree(pid)
-  }, [api, pid])
+    if (api && !home && !useFiles.getState().trees[pid]) void useFiles.getState().loadTree(pid)
+  }, [api, pid, home])
   const links = useMemo<FileLinks>(() => {
     const idx = tree ? fileIndex(tree.nodes) : new Map()
     return { has: (p) => idx.has(p), open: (p) => openBeside(pid, p) }
   }, [tree, pid])
 
   const items = useMemo(() => (conv ? toItems(conv.messages, conv.terminalSpans) : []), [conv])
+  // T23b: the state of Cortex's actions in this chat (Undo, Create · Cancel) comes from its action log.
+  const cortexActions = useMemo(() => items.filter((it) => it.kind === 'cortex').length, [items])
+  useEffect(() => {
+    if (chatId && cortexActions > 0) void useCortex.getState().load(chatId)
+  }, [chatId, cortexActions])
   const lastMsg = conv?.messages[conv.messages.length - 1]
   const spans = conv?.terminalSpans ?? []
   const version = `${conv?.messages.length ?? 0}:${lastMsg?.id ?? ''}:${lastMsg?.text.length ?? 0}:${lastMsg?.status ?? ''}:${spans.length}:${spans[spans.length - 1]?.endedAt ?? ''}`
@@ -230,7 +239,7 @@ export function ChatPane({ project }: { project: Project }) {
       {!chatId ? (
         <div className="mx-auto flex w-full max-w-[var(--read)] flex-1 flex-col justify-center px-10">
           <h1 className="text-[22px] font-semibold tracking-tight">{L.noChat}</h1>
-          <p className="mt-2 text-[14.5px] leading-6 text-muted">{pid.startsWith('bot:') ? 'Talk to the bot: it answers with its character (SOUL) and its memory.' : P.chatIntro}</p>
+          <p className="mt-2 text-[14.5px] leading-6 text-muted">{home ? P.cortexIntro : pid.startsWith('bot:') ? 'Talk to the bot: it answers with its character (SOUL) and its memory.' : P.chatIntro}</p>
           <div>
             <button type="button" disabled={!writable} onClick={newChat} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-[13.5px] text-on-accent hover:opacity-90 disabled:opacity-40">
               <Plus className="size-4" aria-hidden />
@@ -253,7 +262,11 @@ export function ChatPane({ project }: { project: Project }) {
               {error}
             </p>
           )}
-          {pid.startsWith('bot:') ? (
+          {home ? (
+            <p className="mx-auto mb-1 w-full max-w-[var(--read)] px-6 text-[12px] text-muted" data-testid="cortex-chat-footer">
+              {P.cortexFooter}
+            </p>
+          ) : pid.startsWith('bot:') ? (
             <p className="mx-auto mb-1 w-full max-w-[var(--read)] px-6 text-[12px] text-muted" data-testid="bot-chat-footer">
               {P.botChatFooter}
             </p>
@@ -284,7 +297,9 @@ export function ChatPane({ project }: { project: Project }) {
             running={running}
             disabled={!!disabledReason}
             disabledReason={disabledReason}
-            projectId={pid}
+            projectId={home ? undefined : pid}
+            placeholder={home ? P.cortexPlaceholder : undefined}
+            cortex={!home}
           />
         </>
       )}

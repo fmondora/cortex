@@ -4,7 +4,7 @@
 # ClaudeFailureSamples, FakeClaude of ConversationStoreTests).
 #   FAKE_CLAUDE_SCENARIO  ok | tools | denial | session_missing | silence | crash | malformed |
 #                         login_expired | network | slow | ignore_term | pipeline | bot_mcp |
-#                         mcp_ext (T18b) | ask (T18d), see below   (default: ok)
+#                         mcp_ext (T18b) | ask (T18d) | cortex (T23b), see below   (default: ok)
 #                         A prompt containing «[scenario:<name>]» picks the scenario for that turn.
 #   FAKE_CLAUDE_LOG       file to append argv to (one per line, inner newlines as \\036), cwd and «--fine--».
 #   FAKE_CLAUDE_DELTA_BYTES  size of a delta in `slow` (default 512: 40 deltas of 50 ms = 20 KB).
@@ -188,6 +188,36 @@ case "$scenario" in
     done
     if [ $i -eq 0 ]; then answer="The knowledge of this area does not say anything about $q."; else answer="From this area's knowledge:$answer"; fi
     delta "From this area"; full "$answer"; result "$answer" ;;
+  cortex)
+    # T23b: a Cortex turn, in Italian. Checks that --append-system-prompt carries the language rule
+    # (without it: an answer in English, marked as an error); takes the note from «pinna <note>» in the
+    # prompt and calls cortex_pin_note { note } on the `cortex` server of --mcp-config through the stdio
+    # relay, as Claude Code would; streams it as mcp__cortex__cortex_pin_note with the server's text as
+    # the tool result, then answers in Italian. The server's answers go to FAKE_CLAUDE_MCP_OUT.
+    init
+    cfg=""; sys=""; prev=""
+    for a in "$@"; do
+      case "$prev" in --mcp-config) cfg="$a" ;; --append-system-prompt) sys="$a" ;; esac
+      prev="$a"
+    done
+    case "$sys" in
+      *"Answer in the language the user writes in."*) ;;
+      *) full "No language rule in the system prompt."; printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"no language rule","session_id":"%s"}\n' "$sid"; exit 1 ;;
+    esac
+    cmd=$(sed -n 's/.*"command":"\([^"]*\)".*/\1/p' "$cfg")
+    sock=$(sed -n 's/.*"args":\["--cortex-mcp","\([^"]*\)"\].*/\1/p' "$cfg")
+    tok=$(sed -n 's/.*"CORTEX_MCP_TOKEN":"\([^"]*\)".*/\1/p' "$cfg")
+    note=$(printf '%s' "$prompt" | sed -En 's/.*(pinna|pin) ([^ ]+).*/\2/p' | head -n 1)
+    out=$( { printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"finto","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'; printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cortex_pin_note","arguments":{"note":"%s"}}}\n' "$note"; } | CORTEX_MCP_TOKEN="$tok" "$cmd" --cortex-mcp "$sock")
+    [ -n "$FAKE_CLAUDE_MCP_OUT" ] && printf '%s\n' "$out" >> "$FAKE_CLAUDE_MCP_OUT"
+    got=$(printf '%s\n' "$out" | grep '"id":2' | sed -n 's/.*"text":"\(.*\)","type":"text".*/\1/p')
+    tool "toolu_c1" "mcp__cortex__cortex_pin_note" "{\"note\":\"$note\"}" "$got"
+    case "$got" in
+      *ambiguous*) txt="Ci sono più note che si chiamano $note: quale intendi?" ;;
+      *actionId*) txt="Fatto: ho fissato $note." ;;
+      *) txt="Non ho fissato niente: $note non c'è." ;;
+    esac
+    delta "Fatto"; full "$txt"; result "$txt" ;;
   bot_mcp)
     # A bot's turn: talks to the `cortex_*` server from --mcp-config, as Claude Code would
     # (stdio relay started with the configuration's command/args/env). Extra requests from

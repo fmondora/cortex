@@ -8,7 +8,33 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T23a**: **pinned notes in Knowledge** (`../docs/impl/T23-talk-to-cortex.md` §2, improvement
+**Status: round T23b**: **talk to Cortex** (`../docs/impl/T23-talk-to-cortex.md` §3, improvement I23, second
+half; T16b is on hold). **`@cortex` in any chat** (an area's or a bot's, not Ask): a message whose first word is
+`@cortex` goes to Cortex instead of the chat's agent; the composer shows a «Cortex» chip as soon as the text
+starts with it (Backspace at the start of the field, or a click on the chip, removes it). The message and the
+answer stay in the same transcript marked «Cortex». **The chat agent's session is not touched**: a Cortex turn
+is one-shot (a fresh Claude session each time), never sets the chat's `claudeSessionID`, last folder or last
+run, and the agent's next turn resumes its own session, so it does not see the Cortex exchange. **The Cortex
+chat**: «Cortex» in sidebar 1 above the areas, its conversations in sidebar 2, stored like a bot chat in
+`<data>/cortex/chats/` and resumed across restarts (its Claude session is resumed, no process at startup).
+**Who answers**: Claude headless on the chat stream path, with `--tools ""`, only the `cortex` MCP server
+(`--strict-mcp-config`, `--allowedTools mcp__cortex`) and `<data>/cortex/` (`0700`) as its folder; an English
+system prompt that tells it to resolve names with the tools, ask with several matches, do one action at a time
+and answer in the user's language. **Tools** (a handler of its own, only these): `cortex_pin_note`,
+`cortex_unpin_note`, `cortex_open` (area, note, pane, pipeline, bot), `cortex_create_note`, plus
+`cortex_list_projects`, `cortex_project_status`, `cortex_search`, `cortex_read` to resolve names. **Scope**:
+the areas where «Cortex may act here» is on (the area's context menu in sidebar 1; on by default,
+`tauri-areas.json` `cortexOff` lists the others) and whose folder is there. **Names are resolved in Rust**
+(exact path, then file name or title ignoring case and accents, then the index's title hits): several matches
+act on nothing and come back as numbered choices. **Same backend as the UI**: pins through T23a's `PinStore`
+(the Pinned group updates on `pins-changed`), notes through `create_note` with the templates now in one JSON
+both sides read, opens through a `cortex-open` event the UI handles with the quick switcher's code. **Every
+action can be undone** from its transcript line or from a toast (bottom right, 6 s, one at a time) and is
+appended to `<data>/cortex/actions.jsonl`. **Creating a note** runs directly only from an Edit-mode chat of
+that area; elsewhere the transcript asks «Create “Title” in folder/ from <template>? · Create · Cancel». Try it
+in «Try T23b by hand»; details in «Talk to Cortex (T23b)»; deviations in «Deviations from the T23b spec».
+
+Round T23a: **pinned notes in Knowledge** (`../docs/impl/T23-talk-to-cortex.md` §2, improvement
 I23, first half; T23b «Talk to Cortex» comes next; T16b is on hold; the T22 rounds are specified but not in
 the code yet, so `tauri-areas.json` is created here with the rules of T22c, which only adds `icons`). **A
 «Pinned» group** sits at the top of an area's Knowledge column, above Notes & files: hidden when empty, the
@@ -943,7 +969,11 @@ banner.
   when the span closes.
 - `tauri-areas.json` (T23a, Tauri only): per-area app state, `{ "pinned": { "<UUID>": ["rel/path.md", …] },
   "version": 1 }`; T22c will add `icons` beside it. Created only by a change (pinning a note), unknown keys
-  kept, unreadable → `tauri-areas.corrupt-<unix>.json` and defaults. See «Pinned notes (T23a)».
+  kept, unreadable → `tauri-areas.corrupt-<unix>.json` and defaults. See «Pinned notes (T23a)». T23b adds
+  `cortexOff` (the UUIDs of the areas where «Cortex may act here» is off; written only when not empty).
+- `cortex/` (T23b, Tauri only, `0700`): `chats/<UUID>.json` (the Cortex chat, T1 chat format, `projectID` =
+  Cortex's own id `C0C7E400-0000-4000-8000-00000000C07E`) and `actions.jsonl` (`0600`, append-only: one line
+  per action and one per undo, see «Talk to Cortex (T23b)»). Created at the first Cortex turn.
 
 ## IPC
 
@@ -959,6 +989,13 @@ T23a: `pins_get(projectId)`, `pin_note(projectId, path, index?)`, `unpin_note(pr
 `pins_reorder(projectId, paths)`, all answering `PinsView { projectId, paths, dropped }`
 (`ipc-samples/pins-view.json`), and the event `pins-changed { projectId }` (a rare change). Debug only:
 `smoke_pins_disk`, `smoke_pins_report`.
+
+T23b: `cortex_actions(chatId)` (the chat's Cortex actions, last state each), `cortex_undo(actionId)`,
+`cortex_confirm(actionId, create)` (a pending note: Create or Cancel), all answering `CortexAction`
+(`ipc-samples/cortex-action.json`); `cortex_off_areas()` and `set_cortex_allowed(projectId, allowed)`
+(answering the areas where Cortex may not act). Events: `cortex-action` (a `CortexAction`, for the
+transcript line and the toast) and `cortex-open` (`ipc-samples/cortex-open.json`). The chat commands accept
+`cortex` as the project id of the Cortex chat. Debug only: `smoke_cortex_report`.
 
 Rust types with `serde(rename_all = "camelCase")`, a TS mirror in `src/ipc/types.ts` with validators;
 the examples in `ipc-samples/` (T1: `chat-events.json`, `chat-index.json`, `conversation.json`,
@@ -1558,6 +1595,34 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T23b by hand
+
+Isolated data, a fake HOME and Trash, the fake Claude (never the real one), an area folder in `/tmp`:
+
+```sh
+P=/tmp/cortex-tauri-t23b-try; rm -rf $P; mkdir -p $P/home $P/data $P/trash $P/area/a $P/area/b
+printf '# KPI acqua\n\nWater.\n' > $P/area/kpi-acqua.md
+printf '# Budget A\n' > $P/area/a/budget.md; printf '# Budget B\n' > $P/area/b/budget.md
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory CORTEX_TRASH_DIR=$P/trash \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=cortex \
+  src-tauri/target/debug/cortex-tauri
+```
+
+1. Add the area `$P/area`, open Knowledge beside a chat. In the chat type `@cortex ` : the «Cortex» chip
+   appears; type `pinna kpi-acqua` and send. The fake answers in Italian (its scenario checks the prompt's language rule), the
+   note shows in «Pinned», the transcript has «Pinned kpi-acqua in area · Undo», a toast «Pinned kpi-acqua ·
+   Undo» shows for 6 s. Undo (either one) unpins it. `cat $P/data/cortex/actions.jsonl`: two lines.
+2. `@cortex pinna budget`: two matches, nothing pinned, no line in the log.
+3. `email@cortex.it pinna kpi-acqua` or `pinna @cortex`: no chip, the chat's agent answers (the fake's `cortex`
+   scenario still runs, as the env says; with the real Claude it would be the agent).
+4. «Cortex» in sidebar 1 opens the Cortex chat; with the area open it acts there (`pinna kpi-acqua`). Quit and
+   relaunch: the conversation is there and its next turn resumes the same session (`--resume`).
+5. Right-click the area in sidebar 1 › «Cortex may act here» off: `@cortex pinna kpi-acqua` is refused with the
+   reason; `cat $P/data/tauri-areas.json` has `cortexOff`.
+
+The fake only knows `pinna <note>`; opens and creates are covered by `src-tauri/tests/t23b_cortex.rs` and
+`src/test/t23b.test.tsx`. At the end `rm -rf $P`.
+
 ### Try T23a by hand
 
 Isolated data and a fake HOME, an area folder in `/tmp` (never a real notes folder):
@@ -2147,6 +2212,45 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Talk to Cortex (T23b)
+
+- **Routing** (`cortex_agent::is_cortex_message`, mirrored by `chat/cortexRoute.ts`): the first
+  whitespace-separated word, without trailing `,` `:` `;`, equals `@cortex` ignoring case. `email@cortex.it`, a
+  mid-text `@cortex` and `@cortexbot` are not routed; Ask chats never are; a bare `@cortex` sends nothing.
+  Claude gets the message without the mention.
+- **One-shot turns in area and bot chats** (`ChatStore::cortex_kind`, `CortexKind::OneShot`): a fresh session
+  id, no resume, no summary of the agent's past, no owner claim on the folder, no folder-change note; the
+  messages are marked `via: "cortex"` (an existing optional field; older builds ignore the value); the
+  conversation's `claudeSessionID`, `sessionStarted`, `lastTurnDirectory`, `lastRun` and title stay as they
+  were; the summary a later «Restart with summary» builds leaves the Cortex messages out. A turn error shows
+  in the transcript like a chat error; Stop works as in chats.
+- **The Cortex chat** (`ChatStore::new_for_cortex`, `<data>/cortex/chats/`): every turn is Cortex's and
+  resumes its session (T1 format, T11 rules). The UI place is `cortex` (`chat_target` maps it, and Cortex's id,
+  to that store). Its turns have no Attention or Running entry.
+- **Handler** (`cortex_agent::CortexServer`, served on the turn's private socket by `TurnServer`, like Ask's):
+  only `cortex_agent::TOOLS`. Bot and Ask turns keep their tool lists. Area in context: the chat's area; for a
+  bot chat, the bot's only enabled area; for the Cortex chat, the area open in the UI (`tauri-state.json`);
+  otherwise the tool answers «Which area?» with the areas Cortex may act in. A refusal (area off, missing
+  folder, read-only data folder, unknown area) is a tool error the model reads.
+- **Results**: `{"actionId", "done"}` for an action; `{"done", "changed": false}` when nothing changed (already
+  pinned); `{"ambiguous": [{path, title} … ≤ 8], "message"}` acting on nothing; «No note matches “q” in
+  Area.»; `{"pending", "actionId"}` for a note waiting for Create. The UI turns a tool result with an
+  `actionId` into the action line (`chat/Messages.tsx` `CortexActionRow`), its state from `cortex_actions` and
+  the `cortex-action` event.
+- **Undo**: pin → unpin; unpin → pin at the old position; open → the UI goes back to the selection and pane it
+  had before (Rust logs it); create → the note moves to the Trash (`CORTEX_TRASH_DIR`, else `$HOME/.Trash`) only
+  if its bytes still hash as written, else refused: «X changed since Cortex created it: Undo would lose those
+  edits, so the note stays.». An action is undone once.
+- **`<data>/cortex/actions.jsonl`**: `{ id, at, chatId, tool, args, result, undoneAt? }`, camelCase, one line
+  per action and one more (same `id`, with `undoneAt`) per undo, Create or Cancel; the last line of an id is
+  its state. `result` holds `status` (`done`, `pending`, `cancelled`), `text`, `projectId`, `path`, the old
+  `index` of an unpin, the `hash` of a created note, the `open` event.
+- **Templates**: `src/themes/note-templates.json` is the one source: `themes/templates.ts` imports it,
+  `cortex_agent::templates` embeds it (`include_str!`); `{{space}}` and `{{today}}` are filled in one pass on
+  both sides. A note Cortex creates takes the template's body with its first `# ` heading set to the title.
+- **«Cortex may act here»**: `PinStore::set_cortex_allowed` (the one writer of `tauri-areas.json`), the area's
+  context menu in sidebar 1 (`shell/Rail.tsx`).
 
 ## Pinned notes (T23a)
 
@@ -3116,6 +3220,18 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=talk-to-cortex` (T23b, debug only; `scripts/smoke-t23b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t23b`,
+fake HOME and Trash, the memory secret backend, the fake Claude with the `cortex` scenario, an area in `/tmp`
+with `kpi-acqua.md`, `a/budget.md`, `b/budget.md` (python3). The WebView (`src/chat/smokeCortex.ts`) opens
+Knowledge, creates an area chat and sends «@cortex pinna kpi-acqua» through the chat store; the fake checks the
+system prompt's language rule and calls `cortex_pin_note { note }` through the relay. `pinnedMs` = from the
+action's time in the log (the tool result) to the row in the Pinned group, ≤ 500; then the toast's Undo and
+the row goes; «@cortex pinna budget» answers `ambiguous` and acts on nothing. `smoke_cortex_report` checks the
+action log and `tauri-areas.json` itself and prints `{"smoke":"ok","pinnedMs":N,"undone":true,"ambiguousActed":0}`.
+The script checks the Cortex turns' argv (`--tools ""`, only `mcp__cortex`, `--strict-mcp-config`, cwd
+`<data>/cortex` with `0700`), the tools listed through the relay, `actions.jsonl`, the notes' bytes and
+`projects.json` unchanged, no process left.
+
 `CORTEX_SMOKE=pinned-notes` (T23a, debug only; `scripts/smoke-t23a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t23a`,
 fake HOME, no agent, the memory secret backend, an area in `/tmp` with three notes (python3), two launches.
 The WebView (`src/files/smokePins.ts`): phase 1 pins `kpi-acqua.md` from its Knowledge row's context menu,
@@ -3830,6 +3946,32 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T23b spec
+
+- **«Cortex may act here» is in the area's context menu** in sidebar 1 (there is no area settings page).
+- **The Cortex chat's selection is not saved** in `tauri-state.json` (an older build reading a new location
+  kind would fall back): after a restart you land where you were before opening it; its conversation and
+  Claude session are restored when you open it.
+- **The Cortex chat has no Running or Attention entry** (its store has no hub); `@cortex` turns in area and bot
+  chats show in Running like the chat's turns.
+- **`cortex_open` panes**: Chat, Terminal, Knowledge, Agents (the panes an area has; Settings is a dialog, not
+  a pane).
+- **The toast drops the area** («Pinned kpi-acqua», the line keeps «… in Water») only when it is the action's
+  own area name.
+- **Bot chats route `@cortex` too** (spec: «area or bot»); the bot's turn queue is not involved. Only the user
+  routes: a bot writing «@cortex …» into a chat (`cortex_send_to_chat`) reaches the chat's agent, not Cortex.
+- **Direct create needs the folder free**: from an Edit chat whose area folder is held by another chat,
+  terminal or Session, Cortex asks «Create …?» as from a Read chat.
+- **`cortex_project_status` is refused for an area Cortex may not act in** (`cortex_list_projects` still lists
+  every area with `enabled`, so Cortex can say why it does not act there).
+- **Read-only data folder**: opens still work and can be undone, but their log lines stay in memory for the
+  launch (`actions.jsonl` is not written behind the write gate).
+- **Undo of an open** is offered only in the launch that made it (where you were before is not saved).
+- **Undo of a create on another volume** copies the note to the Trash, then removes it (a `rename` cannot
+  cross volumes); the folders it created stay.
+- **Not done**: Settings as a `cortex_open` pane; «Restart with summary» in the Cortex chat starts a new
+  session without a summary of the Cortex chat.
 
 ## Deviations from the T23a spec
 

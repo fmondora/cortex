@@ -192,6 +192,31 @@ impl PinStore {
             .collect()
     }
 
+    /// T23b: the areas where «Cortex may act here» is off.
+    pub fn cortex_off(&self) -> Vec<String> {
+        self.inner().file.cortex_off.clone()
+    }
+
+    /// T23b: «Cortex may act here» on or off for an area (`tauri-areas.json` `cortexOff`). Returns
+    /// the areas where it is off.
+    pub fn set_cortex_allowed(&self, area_id: &str, allowed: bool) -> CortexResult<Vec<String>> {
+        self.gate.check()?;
+        let id = key(area_id);
+        let mut g = self.inner();
+        let before = g.file.clone();
+        let list = &mut g.file.cortex_off;
+        let was = list.clone();
+        list.retain(|k| *k != id);
+        if !allowed {
+            list.push(id);
+            list.sort();
+        }
+        if *list != was {
+            self.commit(&mut g, before)?;
+        }
+        Ok(g.file.cortex_off.clone())
+    }
+
     /// The whole file as held now (the tests).
     pub fn snapshot(&self) -> AreasFile {
         self.inner().file.clone()
@@ -200,12 +225,17 @@ impl PinStore {
     /// Drops the entries of vanished areas, then writes (only when the folder is writable).
     fn persist(&self, g: &mut Inner) -> CortexResult<()> {
         let known = self.known.lock().ok().and_then(|k| k.clone());
-        if let Some(ids) = known.and_then(|f| f()) {
+        if let Some(ids) = known.as_ref().and_then(|f| f()) {
             g.file
                 .pinned
                 .retain(|k, _| ids.iter().any(|id| id.eq_ignore_ascii_case(k)));
         }
         g.file.pinned.retain(|_, v| !v.is_empty());
+        if let Some(ids) = known.as_ref().and_then(|f| f()) {
+            g.file
+                .cortex_off
+                .retain(|k| ids.iter().any(|id| id.eq_ignore_ascii_case(k)));
+        }
         self.gate.check()?;
         areas_file::save(&self.dir, &g.file)?;
         self.writes.fetch_add(1, Ordering::SeqCst);

@@ -131,6 +131,20 @@ pub struct TurnPlanRequest {
     pub session_id: String,
     pub resume: bool,
     pub directory: String,
+    /// T23b: the chat's mode (a Cortex turn creates a note directly only from an Edit chat).
+    pub mode: ChatMode,
+    /// T23b: the chat is a bot's.
+    pub bot_chat: bool,
+}
+
+/// T23b: a turn answered by Cortex instead of the chat's agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CortexKind {
+    /// `@cortex` in an area or bot chat: a new Claude session each time; the chat agent's session,
+    /// folder and diagnostics are never touched.
+    OneShot,
+    /// The Cortex chat: one continuing conversation (its session resumes).
+    Continuing,
 }
 
 /// Resources kept alive for the whole turn (released with `Drop`).
@@ -281,6 +295,18 @@ fn tool_finished(m: &Message) -> Option<ChatEvent> {
         tool: m.tool.clone()?,
         status: m.status,
     })
+}
+
+/// T23b: the messages a one-shot Cortex turn added (those not in `before`) are Cortex's.
+pub fn mark_cortex(messages: &mut [Message], before: &HashSet<String>) {
+    for m in messages.iter_mut().rev() {
+        if before.contains(&m.id) {
+            break;
+        }
+        if m.via.is_none() {
+            m.via = Some(crate::cortex_agent::VIA.into());
+        }
+    }
 }
 
 /// Applies an event at the end of the history; returns the events to send to the UI.
@@ -552,6 +578,11 @@ pub struct ChatStore {
     /// T18d: prepares the turns of Ask chats (only `cortex_search` / `cortex_read`). Without it an
     /// Ask chat does not start.
     ask_planner: Mutex<Option<TurnPlanner>>,
+    /// T23b: prepares Cortex's turns (`@cortex` and the Cortex chat). Without it `@cortex` is plain
+    /// text for the chat's agent.
+    cortex_planner: Mutex<Option<TurnPlanner>>,
+    /// T23b: this store holds the Cortex chat: every message goes to Cortex.
+    cortex_home: bool,
 }
 
 /// The chat settings that change it live (Swift's, in `agents.json`).
@@ -582,7 +613,17 @@ fn up(s: &str) -> String {
 impl ChatStore {
     pub fn new(gate: Arc<WriteGate>, lock: Arc<EditLock>, cfg: ChatConfig) -> Arc<Self> {
         let archive = Archive::new(&gate.path());
-        Self::build(gate, lock, cfg, archive, false)
+        Self::build(gate, lock, cfg, archive, false, false)
+    }
+
+    /// T23b: the Cortex chat (`<data>/cortex/chats/`, decided by the archive): every turn is Cortex's.
+    pub fn new_for_cortex(
+        gate: Arc<WriteGate>,
+        lock: Arc<EditLock>,
+        cfg: ChatConfig,
+        archive: Archive,
+    ) -> Arc<Self> {
+        Self::build(gate, lock, cfg, archive, false, true)
     }
 
     /// Bot chats (T5): same format, `bots/<slug>/chats` folders decided by the archive.
@@ -592,7 +633,7 @@ impl ChatStore {
         cfg: ChatConfig,
         archive: Archive,
     ) -> Arc<Self> {
-        Self::build(gate, lock, cfg, archive, true)
+        Self::build(gate, lock, cfg, archive, true, false)
     }
 
     /// T18b: the MCP calls of every finished turn go to `sink`.
@@ -609,12 +650,36 @@ impl ChatStore {
         *self.ask_planner.lock().unwrap_or_else(|e| e.into_inner()) = Some(planner);
     }
 
+    /// T23b: the planner of Cortex's turns.
+    pub fn set_cortex_planner(&self, planner: TurnPlanner) {
+        *self
+            .cortex_planner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(planner);
+    }
+
+    /// T23b: who answers `text` in chat `c`: Cortex (and how), or the chat's agent (`None`). Ask
+    /// chats never route.
+    fn cortex_kind(&self, c: &Conversation, text: &str) -> Option<CortexKind> {
+        if self.cortex_home {
+            return Some(CortexKind::Continuing);
+        }
+        let planned = self
+            .cortex_planner
+            .lock()
+            .map(|g| g.is_some())
+            .unwrap_or(false);
+        (planned && !c.is_ask() && crate::cortex_agent::is_cortex_message(text))
+            .then_some(CortexKind::OneShot)
+    }
+
     fn build(
         gate: Arc<WriteGate>,
         lock: Arc<EditLock>,
         cfg: ChatConfig,
         archive: Archive,
         bot_mode: bool,
+        cortex_home: bool,
     ) -> Arc<Self> {
         let data_dir = gate.path();
         Arc::new(ChatStore {
@@ -633,6 +698,8 @@ impl ChatStore {
             planner: Mutex::new(None),
             mcp_sink: Mutex::new(None),
             ask_planner: Mutex::new(None),
+            cortex_planner: Mutex::new(None),
+            cortex_home,
             bot_mode,
             owners: Mutex::new(None),
             live_terminals: Mutex::new(HashMap::new()),
@@ -1791,7 +1858,13 @@ impl ChatStore {
             return Err(CortexError::InvalidData("Write a message.".into()));
         }
         let cid = up(chat_id);
-        self.open(&project.id, &cid)?;
+        let conv = self.open(&project.id, &cid)?;
+        // T23b: only the user talks to Cortex with `@cortex` (a bot's `cortex_send_to_chat` does not).
+        let cortex = match by {
+            Starter::User => self.cortex_kind(&conv, trimmed),
+            _ if self.cortex_home => Some(CortexKind::Continuing),
+            _ => None,
+        };
         self.check_session_free(&cid)?;
         if self.is_active(&cid) {
             return Err(CortexError::Conflict(
@@ -1799,25 +1872,42 @@ impl ChatStore {
             ));
         }
         self.refresh_workspace_state(&cid);
-        if self
-            .inner()
-            .loaded
-            .get(&cid)
-            .is_some_and(|c| c.workspace_lost)
+        // T23b: Cortex works in its own folder, so a lost worktree does not stop it.
+        if cortex.is_none()
+            && self
+                .inner()
+                .loaded
+                .get(&cid)
+                .is_some_and(|c| c.workspace_lost)
         {
             return Err(CortexError::Conflict("This chat's worktree no longer exists: switch to the main folder or pick another worktree.".into()));
         }
+        let one_shot = cortex == Some(CortexKind::OneShot);
         let user_id = self.mutate(&cid, Save::Now, |c| {
-            if !c.messages.iter().any(|m| m.role == Role::User) && c.title == DEFAULT_TITLE {
+            if !one_shot
+                && !c.messages.iter().any(|m| m.role == Role::User)
+                && c.title == DEFAULT_TITLE
+            {
                 c.title = Conversation::title_from(trimmed);
             }
-            let m = Message::new(Role::User, trimmed, MessageStatus::Complete);
+            let mut m = Message::new(Role::User, trimmed, MessageStatus::Complete);
+            if one_shot {
+                m.via = Some(crate::cortex_agent::VIA.into());
+            }
             let id = m.id.clone();
             c.messages.push(m);
             c.touch();
             id
         })?;
-        self.launch(project, &cid, trimmed.to_string(), Some(user_id), sink, by)
+        self.launch_with(
+            project,
+            &cid,
+            trimmed.to_string(),
+            Some(user_id),
+            sink,
+            by,
+            cortex,
+        )
     }
 
     /// «Retry»: relaunches the user's last message without duplicating it (the error goes away).
@@ -1836,17 +1926,25 @@ impl ChatStore {
                 "Claude is already answering in this chat.".into(),
             ));
         }
-        let prompt = c
+        let last = c
             .last_user_message()
-            .map(|m| m.text.clone())
             .ok_or_else(|| CortexError::InvalidData("No message to send again.".into()))?;
+        let prompt = last.text.clone();
+        // T23b: a retry goes to Cortex only if the message did (marked when the user sent it), never
+        // by reading the text again: a bot's «@cortex …» stays the agent's.
+        let cortex = match self.cortex_kind(&c, &prompt) {
+            Some(CortexKind::OneShot) if last.via.as_deref() != Some(crate::cortex_agent::VIA) => {
+                None
+            }
+            k => k,
+        };
         self.mutate(&cid, Save::Now, |c| {
             while c.messages.last().is_some_and(|m| m.failure.is_some()) {
                 c.messages.pop();
             }
         })?;
         self.refresh_workspace_state(&cid);
-        self.launch(project, &cid, prompt, None, sink, Starter::User)
+        self.launch_with(project, &cid, prompt, None, sink, Starter::User, cortex)
     }
 
     /// «Restart with a summary»: new Claude session and, before the last message, the local summary of
@@ -2030,6 +2128,7 @@ impl ChatStore {
     }
 
     /// Failure before the process starts: error message, events, turn closed.
+    #[allow(clippy::too_many_arguments)]
     fn fail_before_start(
         &self,
         cid: &str,
@@ -2038,11 +2137,13 @@ impl ChatStore {
         kind: FailureKind,
         hint: Option<String>,
         sink: &EventSink,
+        via: Option<&str>,
     ) {
         self.inner().turns.remove(cid);
         let failure = Failure { lines, hint, kind };
         let mut m = Message::new(Role::System, failure.lines.join("\n"), MessageStatus::Error);
         m.failure = Some(failure.clone());
+        m.via = via.map(String::from);
         let mid = m.id.clone();
         let _ = self.mutate(cid, Save::Now, |c| {
             c.messages.push(m);
@@ -2067,6 +2168,25 @@ impl ChatStore {
         sink: EventSink,
         by: Starter,
     ) -> CortexResult<String> {
+        self.launch_with(project, cid, prompt, user_message_id, sink, by, None)
+    }
+
+    /// `cortex`: the turn is Cortex's (T23b): its folder `<data>/cortex/`, only the `cortex` server,
+    /// and for `OneShot` a new session that never becomes the chat's.
+    #[allow(clippy::too_many_arguments)]
+    fn launch_with(
+        self: &Arc<Self>,
+        project: &ProjectRef,
+        cid: &str,
+        prompt: String,
+        user_message_id: Option<String>,
+        sink: EventSink,
+        by: Starter,
+        cortex: Option<CortexKind>,
+    ) -> CortexResult<String> {
+        let cortex = cortex.or(self.cortex_home.then_some(CortexKind::Continuing));
+        let one_shot = cortex == Some(CortexKind::OneShot);
+        let via = one_shot.then_some(crate::cortex_agent::VIA);
         let pid = up(&project.id);
         let turn_id = new_id();
         let shared = Arc::new(TurnShared {
@@ -2085,7 +2205,7 @@ impl ChatStore {
             }
             let c = inner.loaded.get_mut(cid).ok_or_else(|| not_found("Chat"))?;
             // T10a: the id is fixed here, under the lock, so a terminal uses the same one.
-            if c.claude_session_id.is_none() {
+            if c.claude_session_id.is_none() && !one_shot {
                 c.claude_session_id = Some(uuid::Uuid::new_v4().to_string().to_lowercase());
             }
             let c = c.clone();
@@ -2094,10 +2214,20 @@ impl ChatStore {
             c
         };
         self.notify_chats(&pid);
-        let directory = Self::working_path(&current, project);
+        // T23b: Cortex's turns run in `<data>/cortex/` (created `0700`).
+        let cortex_dir = cortex.map(|_| {
+            crate::cortex_agent::ensure_home(&self.data_dir)
+                .map(|d| d.to_string_lossy().into_owned())
+        });
+        let directory = match &cortex_dir {
+            Some(Ok(d)) => d.clone(),
+            _ => Self::working_path(&current, project),
+        };
         let workdir = match &current.workspace.session_id {
-            Some(_) => Workdir::of_workspace(&current.workspace, &project.root_path),
-            None => Workdir::project(&directory),
+            Some(_) if cortex.is_none() => {
+                Workdir::of_workspace(&current.workspace, &project.root_path)
+            }
+            _ => Workdir::project(&directory),
         };
         let sink = self.observed(&pid, cid, &current.title, by, workdir, sink);
         let started = |ro: bool, owner: Option<LockOwner>| ChatEvent::TurnStarted {
@@ -2108,9 +2238,24 @@ impl ChatStore {
             user_message_id: user_message_id.clone(),
         };
 
-        // T10a: a single live owner per session (a terminal may have taken it just now).
+        if let Some(Err(e)) = &cortex_dir {
+            sink(started(false, None));
+            self.fail_before_start(
+                cid,
+                &pid,
+                vec![e.message().to_string()],
+                FailureKind::Launch,
+                None,
+                &sink,
+                via,
+            );
+            return Ok(turn_id);
+        }
+        // T10a: a single live owner per session (a terminal may have taken it just now). A one-shot
+        // Cortex turn does not use the chat's session.
         let mut owner: Option<OwnerGuard> = None;
-        if let (Some(sid), Some(reg)) = (&current.claude_session_id, self.owners()) {
+        if let (Some(sid), Some(reg), false) = (&current.claude_session_id, self.owners(), one_shot)
+        {
             match reg.claim(sid, SessionOwner::chat(cid, &current.title)) {
                 Ok(g) => owner = Some(g),
                 Err(o) => {
@@ -2125,12 +2270,13 @@ impl ChatStore {
                         FailureKind::SessionInUse,
                         Some("Go back to the chat from the terminal, then “Retry”.".into()),
                         &sink,
+                        via,
                     );
                     return Ok(turn_id);
                 }
             }
         }
-        if current.workspace_lost {
+        if current.workspace_lost && cortex.is_none() {
             sink(started(false, None));
             let issue = sessions::workspace_issue(&self.data_dir, &pid, &current.workspace)
                 .unwrap_or_else(|| "This chat's worktree no longer exists.".into());
@@ -2141,6 +2287,7 @@ impl ChatStore {
                 FailureKind::WorkspaceMissing,
                 Some(stream::HINT_WORKSPACE_MISSING.into()),
                 &sink,
+                via,
             );
             return Ok(turn_id);
         }
@@ -2153,6 +2300,7 @@ impl ChatStore {
                 FailureKind::WorkspaceMissing,
                 Some(stream::HINT_WORKSPACE_MISSING.into()),
                 &sink,
+                via,
             );
             return Ok(turn_id);
         }
@@ -2167,6 +2315,7 @@ impl ChatStore {
                     FailureKind::ClaudeNotFound,
                     Some(stream::HINT_CLAUDE_NOT_FOUND.into()),
                     &sink,
+                    via,
                 );
                 return Ok(turn_id);
             }
@@ -2175,8 +2324,8 @@ impl ChatStore {
         // Writing (Edit or Bash): only with the lock; busy → this turn read-only.
         let mut mode = current.mode;
         let mut perms = current.permissions.clone();
-        if current.is_ask() {
-            // T18d: never writes, never needs the folder's lock.
+        if current.is_ask() || cortex.is_some() {
+            // T18d: never writes, never needs the folder's lock (T23b: nor does Cortex).
             mode = ChatMode::ReadOnly;
             perms = ChatPermissions::default();
         }
@@ -2208,33 +2357,60 @@ impl ChatStore {
         }
         sink(started(locked_by.is_some(), locked_by.clone()));
 
-        let with_summary = current.resume_summary_pending && !current.session_started;
-        let session_id = current
-            .claude_session_id
-            .clone()
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string().to_lowercase());
-        let resume = current.session_started;
+        let with_summary =
+            current.resume_summary_pending && !current.session_started && cortex.is_none();
+        let session_id = match one_shot {
+            true => uuid::Uuid::new_v4().to_string().to_lowercase(),
+            false => current
+                .claude_session_id
+                .clone()
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string().to_lowercase()),
+        };
+        let resume = current.session_started && !one_shot;
         let mut message = prompt;
         if with_summary {
-            let last_user = current
+            // T23b: the chat agent never sees the exchanges with Cortex.
+            let agent_messages: Vec<Message> = current
                 .messages
                 .iter()
+                .filter(|m| m.via.as_deref() != Some(crate::cortex_agent::VIA))
+                .cloned()
+                .collect();
+            let last_user = agent_messages
+                .iter()
                 .rposition(|m| m.role == Role::User)
-                .unwrap_or(current.messages.len());
-            message = summary::prompt_after(&message, &current.messages[..last_user]);
+                .unwrap_or(agent_messages.len());
+            message = summary::prompt_after(&message, &agent_messages[..last_user]);
             let silent = summary::spans_without_text(&current.terminal_spans, &current.messages);
             if silent > 0 {
                 message = format!("{}\n\n{message}", summary::spans_note(silent));
             }
         }
-        if resume {
+        if resume && cortex.is_none() {
             if let Some(prev) = &current.last_turn_directory {
                 if lock::key(prev) != lock::key(&directory) {
                     message = format!("[Cortex note: the working folder is now {directory}. Work here.]\n\n{message}");
                 }
             }
         }
-        let planner = if current.is_ask() {
+        let planner = if cortex.is_some() {
+            match self.cortex_planner.lock().ok().and_then(|g| g.clone()) {
+                Some(p) => Some(p),
+                None => {
+                    drop(guard);
+                    self.fail_before_start(
+                        cid,
+                        &pid,
+                        vec!["Cortex is not available in this window.".into()],
+                        FailureKind::Launch,
+                        None,
+                        &sink,
+                        via,
+                    );
+                    return Ok(turn_id);
+                }
+            }
+        } else if current.is_ask() {
             match self.ask_planner.lock().ok().and_then(|g| g.clone()) {
                 Some(p) => Some(p),
                 None => {
@@ -2246,6 +2422,7 @@ impl ChatStore {
                         FailureKind::Launch,
                         None,
                         &sink,
+                        via,
                     );
                     return Ok(turn_id);
                 }
@@ -2264,6 +2441,15 @@ impl ChatStore {
                 session_id: session_id.clone(),
                 resume,
                 directory: directory.clone(),
+                // T23b: a Cortex turn writes a note directly only from an Edit chat whose folder
+                // nobody else holds (else it asks, like a Read chat).
+                mode: match (cortex, current.mode) {
+                    (Some(_), ChatMode::Edit) if self.lock.holder(&project.root_path).is_some() => {
+                        ChatMode::ReadOnly
+                    }
+                    (_, m) => m,
+                },
+                bot_chat: self.bot_mode,
             })
             .map(|p| {
                 env.extend(p.env);
@@ -2289,7 +2475,7 @@ impl ChatStore {
             Ok(a) => a,
             Err(issues) => {
                 drop(guard);
-                self.fail_before_start(cid, &pid, issues, FailureKind::Launch, None, &sink);
+                self.fail_before_start(cid, &pid, issues, FailureKind::Launch, None, &sink, via);
                 return Ok(turn_id);
             }
         };
@@ -2313,7 +2499,7 @@ impl ChatStore {
                         format!("Claude Code failed to start: {e}"),
                     )
                 };
-                self.fail_before_start(cid, &pid, vec![line], kind, hint, &sink);
+                self.fail_before_start(cid, &pid, vec![line], kind, hint, &sink, via);
                 return Ok(turn_id);
             }
         };
@@ -2329,8 +2515,13 @@ impl ChatStore {
         let previous: HashSet<String> = current.messages.iter().map(|m| m.id.clone()).collect();
         let redacted = summary::redacted_arguments(&args);
         let _ = self.mutate(cid, Save::Now, |c| {
-            c.claude_session_id = Some(session_id.clone());
             c.turn_active = true;
+            c.touch();
+            if one_shot {
+                // T23b: the chat agent's session and diagnostics stay as they were.
+                return;
+            }
+            c.claude_session_id = Some(session_id.clone());
             c.last_run = Some(ChatRunDiagnostics {
                 arguments: redacted,
                 working_directory: directory.clone(),
@@ -2356,6 +2547,7 @@ impl ChatStore {
             _plan_guard: plan_guard,
             owner,
             mcp_targets,
+            cortex,
         };
         std::thread::Builder::new()
             .name(format!("turno-{cid}"))
@@ -2406,7 +2598,14 @@ impl ChatStore {
                 Ok(RunMsg::Line(l)) => {
                     last_activity = Instant::now();
                     stalled = false;
-                    if self.handle_line(&cid, &l, &mut end, &sink) {
+                    let one_shot = ctx.cortex == Some(CortexKind::OneShot);
+                    if self.handle_line(
+                        &cid,
+                        &l,
+                        &mut end,
+                        &sink,
+                        one_shot.then_some(&ctx.previous),
+                    ) {
                         dirty = true;
                     }
                 }
@@ -2476,8 +2675,17 @@ impl ChatStore {
         self.finish(&mut ctx, end, &sink);
     }
 
-    /// One line: `true` if the chat changed (deferred save).
-    fn handle_line(&self, cid: &str, line: &str, end: &mut RunEnd, sink: &EventSink) -> bool {
+    /// One line: `true` if the chat changed (deferred save). `one_shot`: a one-shot Cortex turn (the
+    /// messages it adds are marked `via: "cortex"`, the chat's session is not touched), with the
+    /// messages there were before it.
+    fn handle_line(
+        &self,
+        cid: &str,
+        line: &str,
+        end: &mut RunEnd,
+        sink: &EventSink,
+        one_shot: Option<&HashSet<String>>,
+    ) -> bool {
         match stream::classify(line) {
             StreamLine::Events(events) => {
                 end.saw_events = true;
@@ -2491,6 +2699,25 @@ impl ChatStore {
                         _ => {}
                     }
                     let out = self.mutate(cid, Save::None, |c| match &e {
+                        StreamEvent::SessionStarted { .. }
+                        | StreamEvent::Result(_)
+                        | StreamEvent::McpServers(_)
+                            if one_shot.is_some() =>
+                        {
+                            vec![]
+                        }
+                        StreamEvent::ApiError { .. } | StreamEvent::RateLimited(_)
+                            if one_shot.is_some() =>
+                        {
+                            vec![]
+                        }
+                        other if one_shot.is_some() => {
+                            let evs = apply_event(other, &mut c.messages);
+                            if let Some(before) = one_shot {
+                                mark_cortex(&mut c.messages, before);
+                            }
+                            evs
+                        }
                         StreamEvent::SessionStarted { id, model } => {
                             c.claude_session_id = Some(id.clone());
                             c.session_started = true;
@@ -2644,6 +2871,13 @@ impl ChatStore {
                 }
                 status = TurnStatus::Complete;
             }
+            if ctx.cortex == Some(CortexKind::OneShot) {
+                // T23b: the chat agent's folder, session and diagnostics stay as they were.
+                mark_cortex(&mut c.messages, &ctx.previous);
+                c.turn_active = false;
+                c.touch();
+                return (notice, failed, status);
+            }
             c.last_turn_directory = Some(ctx.directory.clone());
             if failure.as_ref().is_some_and(|f| {
                 f.lines
@@ -2725,4 +2959,6 @@ struct TurnCtx {
     owner: Option<OwnerGuard>,
     /// T18b: the planner's granted MCP servers (bot chats).
     mcp_targets: Vec<crate::mcp_registry::scope::McpTarget>,
+    /// T23b: the turn is Cortex's.
+    cortex: Option<CortexKind>,
 }

@@ -3,6 +3,8 @@ import { vi } from 'vitest'
 import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
 import type { BotConfig, CreateChatOpts, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
 import { useBots } from '../state/bots'
+import { CORTEX_PLACE, isCortexMessage, placeOf } from '../chat/cortexRoute'
+import { useCortex } from '../state/cortex'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
 import type { FolderCheck, KnowledgeDoc, KnowledgeEntry, KnowledgeSnapshot, KnowledgeSources, SnapshotInput } from '../ipc/types'
@@ -15,7 +17,7 @@ import { useSearch } from '../state/search'
 import { useJump } from '../files/jump'
 import { initialMcp, useMcp } from '../state/mcp'
 import type { EnvInput, EnvRowView, McpCall, McpCallFilter, McpEntry, McpEntryInput, McpPolicy, McpScopeRow, McpScopeView } from '../ipc/types'
-import type { AppStateFile, AppStatePatch, FilesPatch, PinsView, TriageItem } from '../ipc/types'
+import type { AppStateFile, AppStatePatch, CortexAction, FilesPatch, PinsView, TriageItem } from '../ipc/types'
 import { usePins } from '../state/pins'
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
@@ -68,6 +70,8 @@ export function resetStore() {
   useMcp.setState({ ...initialMcp, registries: {}, errors: {}, tests: {}, scopes: {}, scopeErrors: {}, calls: {}, policy: null })
   useSnapshots.setState({ ...initialSnapshots, items: {}, errors: {}, busy: {} })
   usePins.setState({ api: null, views: {}, errors: {}, dismissed: {} })
+  useCortex.getState().dismissToast()
+  useCortex.setState({ api: null, actions: {}, toast: null, off: [], previous: {}, errors: {}, error: null })
   clearViews()
 }
 
@@ -397,6 +401,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const pinsWritable = () => {
     if (!boot.dataDir.writable) throw { kind: 'readOnly', message: 'Read-only: the data folder is not writable.' }
   }
+  /** T23b: Cortex's actions (by id), the areas where it may not act, and the calls to undo / confirm. */
+  const cortex = { actions: new Map<string, CortexAction>(), off: [] as string[], undone: [] as string[], confirmed: [] as [string, boolean][] }
   const channels = new Map<string, OnChatEvent>()
   const sessions = new Map(sessionsInit.map((s) => [s.session.id, structuredClone(s)]))
   const logs = new Map<string, OnSessionLog>()
@@ -538,7 +544,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     removeProject: vi.fn(async () => undefined),
     renameProject: vi.fn(async (id: string, name: string) => project(id, name)),
     setProjectTheme: vi.fn(async (id: string, themeId: string | null) => project(id, 'x', { themeId })),
-    listChats: vi.fn(async (projectId: string) => ({ chats: [...db.values()].filter((c) => c.projectID === projectId).map(summaryOf), warnings: [] })),
+    // T23b: the Cortex chat's files carry Cortex's own id, listed under the `cortex` place.
+    listChats: vi.fn(async (projectId: string) => ({ chats: [...db.values()].filter((c) => placeOf(c.projectID) === projectId).map(summaryOf), warnings: [] })),
     loadChat: vi.fn(async (_p: string, chatId: string) => {
       const c = db.get(chatId)
       if (!c) throw { kind: 'notFound', message: 'Chat not found.' }
@@ -580,9 +587,11 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     listWorkspaces: vi.fn(async () => [{}]),
     sendMessage: vi.fn(async (_p: string, chatId: string, text: string, onEvent: OnChatEvent) => {
       const c = db.get(chatId)!
+      // T23b, as Rust: an `@cortex` message (not in the Cortex chat) is Cortex's, and does not title the chat.
+      const cortex = _p !== CORTEX_PLACE && c.kind !== 'ask' && isCortexMessage(text)
       // As Rust: a chat still titled by default takes the title of its first message.
-      if (!c.messages.some((m) => m.role === 'user') && c.title === DEFAULT_TITLE) c.title = titleFrom(text)
-      c.messages.push(msg(`U-${++n}`, 'user', text))
+      if (!cortex && !c.messages.some((m) => m.role === 'user') && c.title === DEFAULT_TITLE) c.title = titleFrom(text)
+      c.messages.push({ ...msg(`U-${++n}`, 'user', text), ...(cortex ? { via: 'cortex' as const } : {}) })
       channels.set(chatId, onEvent)
       return `TURN-${n}`
     }),
@@ -724,6 +733,30 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     smokePinsDisk: vi.fn(async () => undefined),
     smokePinsReport: vi.fn(async () => undefined),
+    cortexActions: vi.fn(async (chatId: string) => [...cortex.actions.values()].filter((a) => a.chatId === chatId).map((a) => structuredClone(a))),
+    cortexUndo: vi.fn(async (actionId: string) => {
+      const a = cortex.actions.get(actionId)
+      if (!a) throw { kind: 'notFound', message: 'No such Cortex action.' }
+      if (!a.undoable) throw { kind: 'conflict', message: 'This action cannot be undone.' }
+      cortex.undone.push(actionId)
+      const next: CortexAction = { ...a, state: 'undone', undoable: false }
+      cortex.actions.set(actionId, next)
+      return structuredClone(next)
+    }),
+    cortexConfirm: vi.fn(async (actionId: string, create: boolean) => {
+      const a = cortex.actions.get(actionId)
+      if (!a || a.state !== 'pending') throw { kind: 'conflict', message: 'Nothing to confirm.' }
+      cortex.confirmed.push([actionId, create])
+      const next: CortexAction = create ? { ...a, state: 'done', undoable: true, text: a.text.replace(/^Create/, 'Created') } : { ...a, state: 'cancelled', undoable: false }
+      cortex.actions.set(actionId, next)
+      return structuredClone(next)
+    }),
+    cortexOffAreas: vi.fn(async () => [...cortex.off]),
+    setCortexAllowed: vi.fn(async (projectId: string, allowed: boolean) => {
+      cortex.off = allowed ? cortex.off.filter((id) => id !== projectId) : [...new Set([...cortex.off, projectId])].sort()
+      return [...cortex.off]
+    }),
+    smokeCortexReport: vi.fn(async () => undefined),
     readKnowledge: vi.fn(async (projectId: string, itemRef: string): Promise<KnowledgeDoc> => {
       knowledge.reads.push(itemRef)
       const [kind, ...rest] = itemRef.split(':')
@@ -1131,7 +1164,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage, pins }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage, pins, cortex }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

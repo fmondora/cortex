@@ -2,16 +2,25 @@
 // during IME composition Return confirms the word and does not send. Stop always active in a turn.
 // «@» at the start of a word opens the project files (⌘P fuzzy search): the chosen file enters the
 // message as a relative path between backticks (the Swift app has no @file).
+// T23b: with `cortex`, a leading «@cortex » becomes a «Cortex» chip at the left of the field (the
+// draft keeps the text as typed); Backspace at the start of the field, or a click on the chip, removes it.
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
 import { ArrowUp, AtSign, Square } from 'lucide-react'
 import type { Hit } from '../ipc/types'
+import { L, P } from '../ui/labels'
 import { FileIcon } from '../files/FileTree'
 import { HitLabel, useFileSearch } from '../files/QuickOpen'
 
 /** Maximum height: 40% of the window. */
 export const MAX_HEIGHT_RATIO = 0.4
 const MENTION_LIMIT = 8
+
+/** T23b: the leading `@cortex` and the blanks after it, once a blank follows (then the chip shows). */
+export function cortexChip(text: string): string | null {
+  const m = /^\s*@cortex[,:;]*\s+/i.exec(text)
+  return m ? m[0] : null
+}
 
 /** A file reference as it goes into the message. */
 export const fileReference = (path: string) => `\`${path}\``
@@ -64,6 +73,7 @@ export function Composer({
   disabledReason,
   projectId,
   placeholder,
+  cortex,
 }: {
   value: string
   onChange(text: string): void
@@ -76,6 +86,8 @@ export function Composer({
   projectId?: string
   /** T21d: the field's invitation (Ask: «Ask about this area…»); default «Write to Claude…». */
   placeholder?: string
+  /** T23b: `@cortex` routes the message to Cortex here (area and bot chats, not Ask). */
+  cortex?: boolean
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
@@ -93,7 +105,16 @@ export function Composer({
     el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden'
   }, [value])
 
-  const canSend = !disabled && !running && value.trim().length > 0
+  // The chip stands for the prefix: the field shows and edits only what follows it.
+  const chip = cortex ? cortexChip(value) : null
+  const shown = chip ? value.slice(chip.length) : value
+  const change = (t: string) => onChange(chip ? chip + t : t)
+  const dropChip = () => {
+    onChange(shown)
+    requestAnimationFrame(() => ref.current?.focus())
+  }
+
+  const canSend = !disabled && !running && shown.trim().length > 0
 
   const detect = (el: HTMLTextAreaElement) => {
     if (!projectId) return
@@ -107,11 +128,11 @@ export function Composer({
     if (!el || !mention) return
     const ins = `${fileReference(h.path)} `
     const caret = el.selectionStart
-    const next = value.slice(0, mention.start) + ins + value.slice(caret)
+    const next = shown.slice(0, mention.start) + ins + shown.slice(caret)
     const pos = mention.start + ins.length
     setMention(null)
     results.current = []
-    onChange(next)
+    change(next)
     requestAnimationFrame(() => {
       el.focus()
       el.setSelectionRange(pos, pos)
@@ -140,6 +161,11 @@ export function Composer({
         return
       }
     }
+    if (chip && e.key === 'Backspace' && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+      e.preventDefault()
+      dropChip()
+      return
+    }
     if (e.key !== 'Enter' || e.shiftKey || e.altKey) return
     // IME: Enter ends the composition (keyCode 229 on WebKit), it does not send.
     if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return
@@ -151,10 +177,22 @@ export function Composer({
     <div className="mx-auto w-full max-w-[var(--read)] px-6 pb-3">
       <div className="relative flex items-end gap-2 rounded-2xl border border-line bg-panel px-3 py-2 shadow-sm focus-within:border-fg/30">
         {mention && projectId && <MentionMenu projectId={projectId} q={mention.q} sel={sel} setSel={setSel} resultsRef={results} onPick={pick} />}
+        {chip && (
+          <button
+            type="button"
+            data-testid="cortex-chip"
+            onClick={dropChip}
+            title={P.cortexMention}
+            aria-label={L.removeCortex}
+            className="mb-1 shrink-0 rounded-full bg-accent px-2 py-0.5 text-[12px] font-medium text-on-accent hover:opacity-85"
+          >
+            {L.cortex}
+          </button>
+        )}
         <textarea
           ref={ref}
           rows={1}
-          value={value}
+          value={shown}
           aria-label="Message"
           aria-autocomplete={projectId ? 'list' : undefined}
           aria-controls={mention ? 'mention-list' : undefined}
@@ -162,7 +200,7 @@ export function Composer({
           placeholder={disabled ? (disabledReason ?? 'Sending not available') : (placeholder ?? (projectId ? 'Write to Claude… (@ mentions a file)' : 'Write to Claude…'))}
           disabled={disabled}
           onChange={(e) => {
-            onChange(e.target.value)
+            change(e.target.value)
             detect(e.target)
           }}
           onSelect={(e) => detect(e.currentTarget)}

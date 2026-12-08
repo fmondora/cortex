@@ -15,6 +15,7 @@ import { useThemeFor } from '../themes/ThemeProvider'
 import { isBuiltIn, themeAttrs, themeName } from '../themes/theme'
 import { BotSidebar, ProjectBots } from '../bots/BotSidebar'
 import { useBot } from '../state/bots'
+import { CORTEX_PLACE } from '../chat/cortexRoute'
 import { L, P } from '../ui/labels'
 import { useWork, type Pane } from '../state/work'
 import { AgenticSide } from '../agentic/AgenticSide'
@@ -89,7 +90,24 @@ export function Sidebar2() {
   // T21c: no tabs of its own: it follows the pane (the saved `sidebarTab` is only kept for older builds).
   const section = sidebarSection(useWork((s) => (project ? s.pane[project.id] : undefined)))
   const open = !collapsed && project !== null
+  const cortex = useApp((s) => s.selection.kind === 'cortex')
   if (bot) return <BotSidebar key={bot.config.id} v={bot} open={!collapsed} />
+  // T23b: the Cortex chat's conversations, like an area's chats.
+  if (cortex)
+    return (
+      <Sidebar2Frame open={!collapsed} theme={themeAttrs(r)}>
+        {(width) => (
+          <aside aria-label={L.cortexChat} style={{ width }} className={`flex h-full flex-col transition-opacity duration-150 ${collapsed ? 'opacity-0' : 'opacity-100'}`}>
+            <div className="px-5 pt-5 pb-3">
+              <h2 className="truncate text-[16px] font-semibold tracking-tight">{L.cortex}</h2>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-4" data-testid="cortex-chats">
+              <ChatList projectId={CORTEX_PLACE} />
+            </div>
+          </aside>
+        )}
+      </Sidebar2Frame>
+    )
 
   return (
     <Sidebar2Frame open={open} theme={themeAttrs(r)}>

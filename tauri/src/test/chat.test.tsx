@@ -323,8 +323,10 @@ describe('barra 2 › Chat', () => {
   })
 
   it("reopens the project's last chat, dot while answering, Rename/Archive/Duplicate menu", async () => {
-    const older = conversation('OLD', P, [msg('u1', 'user', 'vecchia')], { updatedAt: '2026-12-04T10:00:00Z' })
-    const newer = conversation('NEW', P, [msg('u2', 'user', 'recent')], { updatedAt: '2026-12-05T11:00:00Z' })
+    // Relative to the real clock: both must stay younger than AUTO_ARCHIVE_DAYS whatever day the suite runs.
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+    const older = conversation('OLD', P, [msg('u1', 'user', 'vecchia')], { updatedAt: ago(day) })
+    const newer = conversation('NEW', P, [msg('u2', 'user', 'recent')], { updatedAt: ago(3600 * 1000) })
     const be = await start([older, newer])
     expect(screen.getByTestId('chat-title')).toHaveTextContent('recent')
     const rows = await screen.findAllByTestId('chat-row')

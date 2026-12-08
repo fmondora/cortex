@@ -2062,6 +2062,17 @@ item, or of a plain note, costs a check of one entry and no pass. While the bots
 a full pass of that area on the next change (`retry`), as the pass before T21b did. `TriageStats` counts
 full passes, path passes and checks.
 
+**Our own saves send no `files-changed`.** `FilesService::write` updates the snapshot at once and tells the
+index and triage (`set_on_written`); the WebView asks for the patch itself after a save that wrote. The
+watcher's echo of that save would only open the 250 ms coalescing window and hold back a change from
+outside that follows it (the T4 smoke writes `watch.md` right after an autosave: 300–320 ms before this,
+over its 300 ms threshold; now 190–225 ms: FSEvents and the 50 ms debouncer ~65 ms, the rest the hidden,
+idle WebView answering IPC late, 70–90 ms with a heartbeat running). So the echo is dropped, path by path, while the note is on disk exactly as the
+save left it (size, mtime, inode; for 5 s); anything else goes through as a change from outside. Creating,
+renaming and deleting still come back through the watcher. Test:
+`the_echo_of_our_own_save_sends_nothing_and_a_change_from_outside_still_goes_at_once`
+(`tests/t21b_knowledge_writes.rs`) and «our own save asks for the patch itself» (`src/test/t21b.test.tsx`).
+
 **Search** (`search/mod.rs`): the index takes its file candidates from the snapshot (`AreaFiles`), not
 from a walk of its own, and compares one stored stamp per candidate (`db.stamp`) instead of loading all of
 the area's stamps for every round of changed paths.

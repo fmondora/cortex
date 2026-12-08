@@ -942,6 +942,8 @@ export const useFiles = create<FilesState>()((set, get) => {
             draft: ed ? null : draftLeft,
           })
           if (dirty) schedule(k)
+          // Rust drops the watcher's echo of our own save: ask for the patch (one entry) here.
+          if (out.status === 'saved' && get().trees[now.projectId]) void get().syncTree(now.projectId)
         } catch (e) {
           const k = keyOf(uid)
           if (k) patch(k, { saving: false, saveError: msgOf(e) })
@@ -1000,6 +1002,7 @@ export const useFiles = create<FilesState>()((set, get) => {
           saveError: null,
           draft: null,
         })
+        if (out.status === 'saved' && get().trees[d.projectId]) void get().syncTree(d.projectId)
       } catch (e) {
         patch(key, { saveError: msgOf(e) })
       }

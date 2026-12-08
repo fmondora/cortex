@@ -236,7 +236,37 @@ pub struct FilesService {
     events: Arc<coalesce::Coalescer>,
     /// T21b: count the bytes of the answers (the perf smokes).
     count_bytes: AtomicBool,
+    /// Notes Cortex itself saved, as they were on disk right after the save (area, path).
+    own_writes: Mutex<HashMap<(String, String), OwnWrite>>,
     me: Weak<FilesService>,
+}
+
+/// How long the watcher's echo of one of our own saves is recognised as such.
+const OWN_ECHO: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A note as Cortex left it after saving it: when, and its size, mtime and inode.
+struct OwnWrite {
+    at: std::time::Instant,
+    stamp: Option<DiskStamp>,
+}
+
+#[derive(PartialEq, Eq)]
+struct DiskStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    inode: u64,
+}
+
+impl DiskStamp {
+    fn of(path: &Path) -> Option<DiskStamp> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(path).ok()?;
+        Some(DiskStamp {
+            len: m.len(),
+            modified: m.modified().ok(),
+            inode: m.ino(),
+        })
+    }
 }
 
 fn up(id: &str) -> String {
@@ -270,6 +300,7 @@ impl FilesService {
             watch_enabled,
             disk_cache: Arc::new(Mutex::new(DiskCache::default())),
             count_bytes: AtomicBool::new(false),
+            own_writes: Mutex::new(HashMap::new()),
             me: me.clone(),
         })
     }
@@ -303,7 +334,7 @@ impl FilesService {
     }
 
     /// Cortex wrote these paths: the snapshot follows at once (the WebView may ask before the
-    /// watcher's event comes), then the index hears of them.
+    /// watcher's event comes), then the index and triage hear of them.
     fn written(&self, project: &ProjectRef, paths: &[String]) {
         self.update_paths(project, paths, false);
         let s = self.written_sink.lock().ok().and_then(|g| g.clone());
@@ -680,6 +711,7 @@ impl FilesService {
                 s(project.id.clone());
             }
         }
+        let changes = self.without_own_echo(project, changes);
         if !changes.touches_tree() {
             return;
         }
@@ -696,6 +728,58 @@ impl FilesService {
             moved,
             rescan: changes.rescan,
         });
+    }
+
+    /// Our own save: the snapshot, the index and triage already know (see [`FilesService::written`]), and
+    /// the WebView asks for the patch itself. Its echo from the watcher would only open the 250 ms
+    /// window of `files-changed` and hold back a real change from outside that follows (T4: a note
+    /// written outside right after an autosave). A path is dropped only while it is on disk exactly as
+    /// we left it (size, mtime, inode); anything else is a change from outside and goes through.
+    fn without_own_echo(
+        &self,
+        project: &ProjectRef,
+        mut changes: watch::Changes,
+    ) -> watch::Changes {
+        if changes.rescan || changes.paths.is_empty() {
+            return changes;
+        }
+        let mut own = self.own_writes.lock().unwrap_or_else(|e| e.into_inner());
+        if own.is_empty() {
+            return changes;
+        }
+        let now = std::time::Instant::now();
+        own.retain(|_, w| now.duration_since(w.at) < OWN_ECHO);
+        let id = up(&project.id);
+        let root = Path::new(&project.root_path);
+        let mut echoes = vec![];
+        for path in &changes.paths {
+            let key = (id.clone(), path.clone());
+            let Some(w) = own.get(&key) else { continue };
+            if w.stamp.is_some() && w.stamp == DiskStamp::of(&root.join(path)) {
+                echoes.push(path.clone());
+            } else {
+                own.remove(&key);
+            }
+        }
+        drop(own);
+        for path in echoes {
+            changes.paths.remove(&path);
+            changes.arrived.remove(&path);
+            changes.renamed.remove(&path);
+        }
+        changes
+    }
+
+    /// Remembers how a note we just saved is on disk (its watcher echo is then ours).
+    fn remember_own_write(&self, project: &ProjectRef, rel: &str) {
+        let stamp = DiskStamp::of(&Path::new(&project.root_path).join(rel));
+        let now = std::time::Instant::now();
+        let mut own = self.own_writes.lock().unwrap_or_else(|e| e.into_inner());
+        own.retain(|_, w| now.duration_since(w.at) < OWN_ECHO);
+        own.insert(
+            (up(&project.id), rel.to_string()),
+            OwnWrite { at: now, stamp },
+        );
     }
 
     /// Stops watching (project removed).
@@ -788,6 +872,7 @@ impl FilesService {
             }
         }
         if out.status == WriteStatus::Saved {
+            self.remember_own_write(project, &rel);
             self.written(project, std::slice::from_ref(&rel));
         }
         Ok(out)

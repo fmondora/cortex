@@ -4000,9 +4000,13 @@ pub fn run() {
         writes_smoke::no_app_nap();
     }
     {
+        // Cortex's own writes: the watcher's echo of a save is dropped (FilesService), so the index
+        // and triage hear of them here.
         let index = knowledge_index.clone();
+        let tr = Arc::clone(&triage_service);
         files_service.set_on_written(Arc::new(move |pid, paths| {
             index.touch_paths(pid, paths, false);
+            tr.queue_paths(pid, paths);
         }));
     }
     let state = AppState {

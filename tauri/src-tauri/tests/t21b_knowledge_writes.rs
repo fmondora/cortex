@@ -532,6 +532,64 @@ fn a_burst_of_writes_is_coalesced_and_the_snapshot_follows_the_watcher() {
     assert_eq!(svc.scan_stats(ID).walks, 1);
 }
 
+#[test]
+fn the_echo_of_our_own_save_sends_nothing_and_a_change_from_outside_still_goes_at_once() {
+    let d = tmp();
+    let root = d.path().join("area");
+    area_fixture(&root);
+    let svc = FilesService::with_options(isolated_gate(d.path()), ScanOptions::default(), true);
+    let got: Arc<
+        std::sync::Mutex<Vec<(std::time::Instant, cortex_tauri_lib::files::FilesChanged)>>,
+    > = Arc::default();
+    let g = Arc::clone(&got);
+    svc.set_on_changed(Arc::new(move |e| {
+        g.lock().unwrap().push((std::time::Instant::now(), e))
+    }));
+    let p = project(&root);
+    let r0 = svc.scan(&p).unwrap().revision;
+    std::thread::sleep(Duration::from_millis(300));
+    got.lock().unwrap().clear();
+    let read = svc.read(&p, "a/one.md").unwrap();
+    svc.write(
+        &p,
+        "a/one.md",
+        "# One, typed by hand\n",
+        Some(&read.hash),
+        Default::default(),
+    )
+    .unwrap();
+    // The watcher's echo (50 ms debounce, FSEvents latency) has come and gone by now.
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(
+        got.lock().unwrap().is_empty(),
+        "our own save sent files-changed: {:?}",
+        got.lock()
+            .unwrap()
+            .iter()
+            .map(|(_, e)| &e.paths)
+            .collect::<Vec<_>>()
+    );
+    // The snapshot has the save anyway (one entry).
+    assert_eq!(entry_paths(&svc.changes(&p, r0)), ["a/one.md"]);
+    // The same note written from outside right after: not an echo, delivered on the leading edge.
+    let t = std::time::Instant::now();
+    write(&root, "a/one.md", "# One, from outside\n\nlonger text\n");
+    assert!(common::eventually(Duration::from_secs(3), || {
+        got.lock()
+            .unwrap()
+            .iter()
+            .any(|(_, e)| e.paths.iter().any(|x| x == "a/one.md"))
+    }));
+    let (at, _) = got.lock().unwrap()[0].clone();
+    assert!(
+        at - t < Duration::from_millis(250),
+        "held back by the coalescing window: {:?}",
+        at - t
+    );
+    let patch = svc.changes(&p, r0);
+    assert_eq!(patch.entries[0].title.as_deref(), Some("One, from outside"));
+}
+
 /* ---------- The T21b smoke's checks ---------- */
 
 #[test]

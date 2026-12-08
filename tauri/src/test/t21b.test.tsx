@@ -6,7 +6,7 @@ import { act } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyPatch, collectNotes, collectOthers, naturalCmp, nodeAt, noteOrder, treeWork } from '../files/tree'
 import type { FileEntry, FilesPatch, FileTree, TreeNode } from '../ipc/types'
-import { useFiles } from '../state/files'
+import { docKey, useFiles } from '../state/files'
 import { fakeBackend, fakeTree, resetStore } from './helpers'
 
 const P = 'P1'
@@ -211,6 +211,23 @@ describe('syncTree', () => {
     expect(t.revision).toBe(3)
     expect(nodeAt(t.nodes, 'a/early.md') && nodeAt(t.nodes, 'a/later.md')).toBeTruthy()
     expect(be.api.scanFiles).not.toHaveBeenCalled()
+  })
+
+  it('our own save asks for the patch itself (Rust drops the watcher echo); an unchanged save does not', async () => {
+    const be = start()
+    act(() => useFiles.getState().openFile(P, 'a/one.md'))
+    const k = docKey(P, 'a/one.md')
+    await vi.waitFor(() => expect(useFiles.getState().docs[k]?.content).toBeTruthy())
+    be.api.filesChanges.mockClear()
+    be.api.filesChanges.mockResolvedValueOnce(patch({ revision: 2, entries: [note('a/one.md', 'One, typed', { mtime: 2 })], files: 5, notes: 4 }))
+    await act(() => useFiles.getState().save(k, '# One, typed\n'))
+    await vi.waitFor(() => expect(useFiles.getState().trees[P].revision).toBe(2))
+    expect(be.api.filesChanges).toHaveBeenCalledWith(P, 1)
+    expect(nodeAt(useFiles.getState().trees[P].nodes, 'a/one.md')?.title).toBe('One, typed')
+    expect(be.api.scanFiles).not.toHaveBeenCalled()
+    be.api.filesChanges.mockClear()
+    await act(() => useFiles.getState().save(k, '# One, typed\n'))
+    expect(be.api.filesChanges).not.toHaveBeenCalled()
   })
 
   it('an unchanged revision leaves the tree object alone (autosave of an unchanged entry)', async () => {

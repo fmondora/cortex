@@ -24,7 +24,9 @@ async function start(bots: BotView[] = [], boot: BootInfo = makeBoot(), attentio
 beforeEach(() => resetStore())
 
 describe('bot: funzioni pure', () => {
-  it('50 bots: filters and search in under 50 ms', () => {
+  // Threshold unchanged (about 2 ms when run alone); an isolated spike (GC, a machine busy with the
+  // parallel suite) repeats the measurement up to twice, as in bench.test.tsx.
+  it('50 bots: filters and search in under 50 ms', { retry: 2 }, () => {
     const bots = fifty()
     const now = Date.parse('2026-12-07T10:00:00Z')
     const t0 = performance.now()

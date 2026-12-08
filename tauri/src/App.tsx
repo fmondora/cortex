@@ -43,6 +43,7 @@ import { runKnowledgeWritesSmoke } from './files/smokeKnowledgeWrites'
 import { runMcpSmoke } from './mcp/smokeMcp'
 import { runReviewSmoke } from './shell/smokeReview'
 import { runShellSmoke } from './shell/smokeShell'
+import { runUsabilitySmoke } from './mcp/smokeUsability'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
 
@@ -722,6 +723,18 @@ function useShellSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=mcp-ask-usability (T21d, debug only): Add MCP tested before saving, the note kept, Ask titles, plain search results (see `mcp/smokeUsability.ts`). */
+function useUsabilitySmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'mcp-ask-usability' || !api || started.current) return
+    started.current = true
+    void runUsabilitySmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=review (T14, debug only): forged workspaces and a held worktree (see `shell/smokeReview.ts`). */
 function useReviewSmoke() {
   const boot = useApp((s) => s.boot)
@@ -747,6 +760,7 @@ export function Shell() {
   useSearchSmoke()
   useAskSmoke()
   useShellSmoke()
+  useUsabilitySmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

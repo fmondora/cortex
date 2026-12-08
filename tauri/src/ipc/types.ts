@@ -2099,6 +2099,8 @@ export type SearchHit = {
   line?: number
   /** The first word found, as written in the text. */
   term?: string
+  /** T21d: the snippet is already plain text cut on words (Rust); shown as is. */
+  plain?: boolean
 }
 export type IndexState = 'waiting' | 'indexing' | 'ready' | 'cancelled' | 'failed'
 export type IndexStatus = { state: IndexState; done: number; total: number; items: number; inMemory: boolean; message?: string }
@@ -2117,7 +2119,7 @@ export const isIndexStatus = (v: unknown): v is IndexStatus =>
   (v.message === undefined || isStr(v.message))
 export const isSearchHit = (v: unknown): v is SearchHit =>
   isObj(v) &&
-  only(v, ['areaId', 'group', 'kind', 'ref', 'title', 'snippet'], ['line', 'term']) &&
+  only(v, ['areaId', 'group', 'kind', 'ref', 'title', 'snippet'], ['line', 'term', 'plain']) &&
   isStr(v.areaId) &&
   isSearchGroup(v.group) &&
   isHitKind(v.kind) &&
@@ -2126,7 +2128,8 @@ export const isSearchHit = (v: unknown): v is SearchHit =>
   Array.isArray(v.snippet) &&
   v.snippet.every((p) => isObj(p) && keys(p, ['text', 'match']) && isStr(p.text) && isBool(p.match)) &&
   (v.line === undefined || isNum(v.line)) &&
-  (v.term === undefined || isStr(v.term))
+  (v.term === undefined || isStr(v.term)) &&
+  (v.plain === undefined || isBool(v.plain))
 export const isSearchResults = (v: unknown): v is SearchResults =>
   isObj(v) && keys(v, ['hits', 'truncated', 'status']) && Array.isArray(v.hits) && v.hits.every(isSearchHit) && isBool(v.truncated) && isIndexStatus(v.status)
 

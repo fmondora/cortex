@@ -63,6 +63,7 @@ export function Composer({
   disabled,
   disabledReason,
   projectId,
+  placeholder,
 }: {
   value: string
   onChange(text: string): void
@@ -73,6 +74,8 @@ export function Composer({
   disabledReason?: string
   /** The project whose files can be mentioned with «@» (without it, no menu). */
   projectId?: string
+  /** T21d: the field's invitation (Ask: «Ask about this area…»); default «Write to Claude…». */
+  placeholder?: string
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
@@ -156,7 +159,7 @@ export function Composer({
           aria-autocomplete={projectId ? 'list' : undefined}
           aria-controls={mention ? 'mention-list' : undefined}
           aria-activedescendant={mention && results.current[sel] ? `mention-${sel}` : undefined}
-          placeholder={disabled ? (disabledReason ?? 'Sending not available') : projectId ? 'Write to Claude… (@ mentions a file)' : 'Write to Claude…'}
+          placeholder={disabled ? (disabledReason ?? 'Sending not available') : (placeholder ?? (projectId ? 'Write to Claude… (@ mentions a file)' : 'Write to Claude…'))}
           disabled={disabled}
           onChange={(e) => {
             onChange(e.target.value)

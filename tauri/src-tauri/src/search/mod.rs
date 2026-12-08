@@ -15,6 +15,7 @@
 //!   tool of T18d uses the same call with the caller's enabled areas.
 
 pub mod db;
+pub mod snippet;
 pub mod sources;
 pub mod tools;
 
@@ -134,6 +135,9 @@ pub struct SearchHit {
     /// The first word found, as written in the text (to put the cursor on it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub term: Option<String>,
+    /// T21d: the snippet is already plain text cut on words (`snippet::plain`); the UI shows it as is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -881,11 +885,12 @@ impl KnowledgeIndex {
                     area_id: h.area,
                     group: SearchGroup::parse(&h.grp),
                     kind: HitKind::parse(&h.kind),
+                    title: hit_title(&h.kind, &h.item_ref, h.title),
                     item_ref: h.item_ref,
-                    title: h.title,
-                    snippet: snippet_parts(&h.snippet),
+                    snippet: snippet_parts(&snippet::plain(&h.snippet)),
                     line: h.line,
                     term: h.term,
+                    plain: true,
                 })
                 .collect(),
             truncated,
@@ -900,6 +905,28 @@ struct Batch {
     /// (area, ref, with what is under it)
     deletes: Vec<(String, String, bool)>,
     bytes: usize,
+}
+
+/// T21d (I15 B5): a hit's main line. A note or file indexed under its path (no title of its own) is
+/// shown by its name, a note without its extension, as the Knowledge column does; the path is the
+/// secondary text.
+pub fn hit_title(kind: &str, item_ref: &str, title: String) -> String {
+    let Some(path) = item_ref.strip_prefix("file:") else {
+        return title;
+    };
+    if !title.trim().is_empty() && title != path {
+        return title;
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if kind == "note" {
+        let lower = name.to_ascii_lowercase();
+        for ext in [".md", ".markdown"] {
+            if lower.ends_with(ext) && name.len() > ext.len() {
+                return name[..name.len() - ext.len()].to_string();
+            }
+        }
+    }
+    name.to_string()
 }
 
 /// The snippet as pieces, the matches marked.
@@ -934,6 +961,23 @@ pub fn snippet_parts(s: &str) -> Vec<SnippetPart> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titles_by_name_not_path() {
+        assert_eq!(
+            hit_title("note", "file:notes/Roadmap.md", "notes/Roadmap.md".into()),
+            "Roadmap"
+        );
+        assert_eq!(
+            hit_title("note", "file:notes/Roadmap.md", "The roadmap".into()),
+            "The roadmap"
+        );
+        assert_eq!(
+            hit_title("file", "file:src/main.rs", "src/main.rs".into()),
+            "main.rs"
+        );
+        assert_eq!(hit_title("chat", "chat:X", "A chat".into()), "A chat");
+    }
 
     #[test]
     fn parts() {

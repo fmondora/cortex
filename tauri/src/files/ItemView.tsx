@@ -153,7 +153,7 @@ function EnvRows({ rows }: { rows: EnvRowView[] }) {
           ) : (
             <span className="font-sans text-muted" data-testid={r.kind === 'secret' ? 'secret-masked' : undefined}>
               {' '}
-              = •••••• {r.kind === 'secret' ? '(secret store)' : '(value not shown)'}
+              = •••••• {r.kind === 'secret' ? '(secret)' : '(value not shown)'}
             </span>
           )}
         </li>
@@ -206,7 +206,9 @@ function McpView({ project, item }: { project: Project; item: TabItem }) {
             <p className="text-muted">{registry ? 'This MCP server is no longer in the area.' : L.loading}</p>
           ) : (
             <>
-              <p className="text-[12.5px] text-muted">{added ? P.mcpAddedSource : P.mcpLiveSource}</p>
+              <p className="text-[12.5px] text-muted" title={added ? P.mcpAddedDetail : undefined} data-testid="mcp-source-note">
+                {added ? P.mcpAddedSource : P.mcpLiveSource}
+              </p>
               <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5">
                 <dt className="text-muted">{L.transport}</dt>
                 <dd>{m.transport}</dd>
@@ -239,9 +241,11 @@ function McpView({ project, item }: { project: Project; item: TabItem }) {
                     <dt className="text-muted">{L.areasOfMcp}</dt>
                     <dd className="space-y-0.5">
                       {areas.map((a) => (
-                        <label key={a.id} className="flex items-center gap-2 text-[13px]">
-                          <input type="checkbox" aria-label={`Show in ${a.name}`} checked={m.areas.includes(a.id)} disabled={!writable} onChange={(e) => act(() => useMcp.getState().attach(m, a.id, e.target.checked))} />
+                        <label key={a.id} className={`flex items-center gap-2 text-[13px] ${a.missing ? 'text-muted' : ''}`} data-missing={a.missing ? 'true' : undefined}>
+                          {/* T21d (I15 B9): a missing area cannot be picked; one already attached can be taken off. */}
+                          <input type="checkbox" aria-label={`Show in ${a.name}`} checked={m.areas.includes(a.id)} disabled={!writable || (a.missing && !m.areas.includes(a.id))} onChange={(e) => act(() => useMcp.getState().attach(m, a.id, e.target.checked))} />
                           <span data-verbatim>{a.name}</span>
+                          {a.missing && <span className="text-[12px]" data-testid="folder-not-found">· {P.folderNotFound}</span>}
                         </label>
                       ))}
                     </dd>

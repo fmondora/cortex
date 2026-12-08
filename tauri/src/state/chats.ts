@@ -76,6 +76,14 @@ export const isAskSummary = (c: Pick<ChatSummary, 'kind'>) => c.kind === 'ask'
 
 /* ---------- Funzioni pure (testate) ---------- */
 
+/** T21d (I15 B4): an Ask chat's shown title: older ones still titled `DEFAULT_TITLE` on disk
+ *  take the title of their first question (the files are not rewritten). */
+export function askTitle(title: string, messages?: Pick<Message, 'role' | 'text'>[]): string {
+  if (title !== DEFAULT_TITLE) return title
+  const q = messages?.find((m) => m.role === 'user' && m.text.trim())
+  return q ? titleFrom(q.text) : title
+}
+
 /** The title from the first message, like Swift: first line, 50 characters. */
 export function titleFrom(text: string): string {
   const line = text.trim().split('\n')[0]?.trim() ?? ''
@@ -418,9 +426,14 @@ export const useChats = create<ChatsState>()((set, get) => {
       // The user's message shows at once; the real id arrives with `turnStarted`.
       const local: Message = { id: `local-${Date.now()}`, role: 'user', text, date: nowIso(), status: 'complete' }
       const first = !conv.messages.some((m) => m.role === 'user')
+      const title = first && conv.title === DEFAULT_TITLE ? titleFrom(text) : conv.title
       set((s) => ({
-        convs: { ...s.convs, [chatId]: { ...conv, title: first && conv.title === DEFAULT_TITLE ? titleFrom(text) : conv.title, turnActive: true, messages: [...conv.messages, local] } },
+        convs: { ...s.convs, [chatId]: { ...conv, title, turnActive: true, messages: [...conv.messages, local] } },
         drafts: { ...s.drafts, [chatId]: '' },
+        // T21d (I15 B4): an Ask chat's title shows in the Ask history menu at once, as Rust writes it.
+        ...(s.asks[projectId]?.some((c) => c.id === chatId && c.title !== title)
+          ? { asks: { ...s.asks, [projectId]: s.asks[projectId].map((c) => (c.id === chatId ? { ...c, title } : c)) } }
+          : {}),
       }))
       beginTurn(chatId)
       if (onFinished) finishedCallbacks.set(chatId, onFinished)
@@ -436,6 +449,7 @@ export const useChats = create<ChatsState>()((set, get) => {
           return {
             convs: c ? { ...s.convs, [chatId]: { ...c, turnActive: false, title: conv.title, messages: c.messages.filter((m) => m.id !== local.id) } } : s.convs,
             drafts: { ...s.drafts, [chatId]: text },
+            ...(s.asks[projectId]?.some((x) => x.id === chatId) ? { asks: { ...s.asks, [projectId]: s.asks[projectId].map((x) => (x.id === chatId ? { ...x, title: conv.title } : x)) } } : {}),
           }
         })
         return false

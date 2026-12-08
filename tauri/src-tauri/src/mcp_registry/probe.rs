@@ -64,6 +64,46 @@ pub fn test_entry(
     Ok(probe)
 }
 
+/// T21d (I15 B3): «Test connection» in the Add/Edit MCP sheet, on the form's values before saving.
+/// The same probe as a saved entry's, started in `cwd` (the area the sheet was opened from). Secrets
+/// stay in memory: typed values come with the input, kept ones (an edited entry, `value: None`) are
+/// read from the store; they go only into the child's environment (stdio) or curl's stdin (HTTP),
+/// are never written or logged, and are cut out of whatever the server answers. Nothing is recorded
+/// in the registry (the entry may not exist yet).
+pub fn test_draft(
+    reg: &McpRegistry,
+    input: &super::EntryInput,
+    cwd: &Path,
+) -> CortexResult<McpProbe> {
+    let (launch, secrets) = reg.draft_launch(input)?;
+    const ID: &str = "draft";
+    let probe = match launch.transport {
+        McpTransport::Stdio => mcp_probe::probe_launch(&launch, cwd, ID)?,
+        McpTransport::Http => probe_http(&launch.url, &launch.headers, ID),
+        McpTransport::Sse => {
+            return Err(CortexError::NotAvailable(
+                "SSE servers are not tested from Cortex.".into(),
+            ))
+        }
+    };
+    Ok(redacted(probe, &secrets))
+}
+
+/// The probe without any of `secrets` in its texts (a server could echo what it got).
+pub fn redacted(mut p: McpProbe, secrets: &[String]) -> McpProbe {
+    let cut = |s: &str| {
+        secrets
+            .iter()
+            .filter(|v| !v.is_empty())
+            .fold(s.to_string(), |acc, v| acc.replace(v.as_str(), "••••••"))
+    };
+    p.message = cut(&p.message);
+    p.server_name = p.server_name.as_deref().map(cut);
+    p.tools = p.tools.iter().map(|t| cut(t)).collect();
+    p.read_only_tools = p.read_only_tools.iter().map(|t| cut(t)).collect();
+    p
+}
+
 /// The directory an added stdio server starts in: the first attached area that exists, else `home`.
 pub fn added_cwd(areas: &dyn AreaSource, attached: &[String], home: PathBuf) -> PathBuf {
     attached

@@ -266,7 +266,9 @@ export const P = {
   browseHint: 'In the tree on the left: ↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open · ⌘T new tab',
   // T18a
   readOnlyItem: 'Read-only here: edit memories in the bot’s pages and proposals, chats and Sessions in their panes.',
-  noMcpServers: 'No MCP servers in the area’s files (.mcp.json and the like).',
+  noMcpServers: 'No MCP servers in this area yet.',
+  // T21d: the technical detail behind the user words (tooltips).
+  noMcpServersDetail: 'Add one with +, or list it in the area’s .mcp.json (or a plugin): Cortex reads those files.',
   noBotMemories: 'No bot is enabled in this area.',
   noHistory: 'No chats or Sessions yet.',
   notProbed: 'not probed',
@@ -300,8 +302,10 @@ export const P = {
   botChatFooter: 'The bot reads in its folder and in the enabled areas; it acts only with Cortex’s tools, according to its permissions. “From now on …” proposes a rule.',
   readOnlyTurnInArea: 'a read-only Claude Code turn, in the area folder.',
   // T18b
-  secretStored: 'stored in the secret store',
-  secretsGoToStore: 'Values marked secret go to the macOS Keychain, never to Cortex’s files, logs or command lines. Agents get them in their environment only.',
+  secretStored: 'stored as a secret',
+  secretStoredDetail: 'Kept in the macOS Keychain: Cortex never shows it again. Replace sets a new value.',
+  secretsGoToStore: 'Values marked secret are never written to Cortex’s files, logs or command lines. Agents get them in their environment only.',
+  secretsGoToStoreDetail: 'Secrets go to the macOS Keychain; the launch details go to mcp-registry.json in Cortex’s data folder.',
   oneArgumentPerLine: 'one argument per line',
   scopeNotRecorded: 'This agent was here before MCP scopes: nothing is granted until you switch a server on.',
   scopeAllArea: 'Gets every MCP server added in Cortex for its areas, unless switched off here. Servers from the area’s files need their own switch.',
@@ -309,7 +313,8 @@ export const P = {
   noAreaMcps: 'No MCP servers in its areas yet: add one in Knowledge.',
   readOnlyGrantHint: 'Only the tools the server marks read-only (readOnlyHint) are passed.',
   noMcpCalls: 'No calls yet.',
-  mcpAddedSource: 'Added in Cortex: launch details in mcp-registry.json, secrets in the secret store.',
+  mcpAddedSource: 'Added in Cortex.',
+  mcpAddedDetail: 'Launch details in mcp-registry.json (Cortex’s data folder); secret values in the macOS Keychain.',
   mcpSessionClaudeOnly: 'Only Claude Code gets them; other agents start without.',
   mcpPolicyOwn: 'Your bots and Sessions get every MCP server added for their areas',
   mcpPolicyMarket: 'Marketplace agents get the area’s MCP servers too',
@@ -334,6 +339,11 @@ export const P = {
   editorFontHint: 'Notes are written in a monospaced font; headings stand out by weight and size. Changes apply at once to every open note.',
   // T21c
   resizeSidebarHint: 'Drag to resize; double-click for the default width.',
+  // T21d
+  folderNotFound: 'Folder not found',
+  askPlaceholder: 'Ask about this area…',
+  testBeforeSave: 'Tries the server with these values; nothing is saved. Save works whatever the result.',
+  testingConnection: 'Testing…',
   botsRunningTail: 'running',
 } as const
 

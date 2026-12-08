@@ -3,6 +3,8 @@
 // citations that open the cited item at the cited lines (`cite.ts`). Ask chats are area chats with
 // `kind: "ask"`: they stay out of the Chat list and are reopened here, from «Earlier questions».
 // T19a: the last answer can go into its own tab as a read-only snapshot (to keep it beside a note).
+// T21d (I15 B4): an Ask chat is titled from its first question (header, «Earlier questions», the
+// Knowledge history), older ones on display; the field invites a question about the area.
 
 import { useEffect, useMemo, useState } from 'react'
 import { PanelTop, Plus, Sparkles } from 'lucide-react'
@@ -10,7 +12,7 @@ import { Composer } from '../chat/Composer'
 import { MessageList } from '../chat/MessageList'
 import { toItems, type MessageActions } from '../chat/Messages'
 import type { Project } from '../ipc/types'
-import { useChats } from '../state/chats'
+import { askTitle, useChats } from '../state/chats'
 import { useFiles } from '../state/files'
 import { askAnswerOf, snapshotItem, useSnapshots } from '../state/snapshots'
 import { useApp } from '../state/store'
@@ -83,7 +85,7 @@ export function AskView({ project }: { project: Project }) {
       <header className="flex min-h-[46px] items-center gap-2 border-b border-line px-4 py-1.5">
         <span className="shrink-0 text-[12.5px] text-muted">{L.ask}</span>
         <span className="min-w-0 flex-1 truncate text-[13.5px]" data-verbatim>
-          {conv ? chatTitle(conv.title) : project.name}
+          {conv ? chatTitle(askTitle(conv.title, conv.messages)) : project.name}
         </span>
         {asks.length > 0 && (
           <select
@@ -95,7 +97,7 @@ export function AskView({ project }: { project: Project }) {
             <option value="">{L.earlierQuestions}</option>
             {asks.map((a) => (
               <option key={a.id} value={a.id}>
-                {chatTitle(a.title)}
+                {chatTitle(a.id === chatId && conv ? askTitle(conv.title, conv.messages) : a.title)}
               </option>
             ))}
           </select>
@@ -127,7 +129,7 @@ export function AskView({ project }: { project: Project }) {
           {error ?? snapError}
         </p>
       )}
-      <Composer value={draft} onChange={setDraft} onSend={(t) => void send(t)} onStop={() => chatId && useChats.getState().stop(chatId)} running={running} disabled={!!disabledReason} disabledReason={disabledReason} />
+      <Composer value={draft} onChange={setDraft} onSend={(t) => void send(t)} onStop={() => chatId && useChats.getState().stop(chatId)} running={running} disabled={!!disabledReason} disabledReason={disabledReason} placeholder={P.askPlaceholder} />
     </div>
   )
 }

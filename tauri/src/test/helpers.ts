@@ -19,7 +19,7 @@ import type { AppStateFile, AppStatePatch, FilesPatch, TriageItem } from '../ipc
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
-import { useChats } from '../state/chats'
+import { askTitle, DEFAULT_TITLE, titleFrom, useChats } from '../state/chats'
 import { clearViews, useFiles } from '../state/files'
 import { DEFAULT_SETTINGS, useApp } from '../state/store'
 import { DEFAULT_TERMINAL_SETTINGS, useWork } from '../state/work'
@@ -283,7 +283,8 @@ export const msg = (id: string, role: Message['role'], text: string, extra: Part
 export function summaryOf(c: Conversation): ChatSummary {
   return {
     id: c.id,
-    title: c.title,
+    // As Rust (T21d): an older Ask chat still titled by default shows its first question.
+    title: c.kind === 'ask' ? askTitle(c.title, c.messages) : c.title,
     workspace: c.workspace,
     mode: c.mode,
     createdAt: '2026-12-05T10:00:00.000Z',
@@ -571,6 +572,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     listWorkspaces: vi.fn(async () => [{}]),
     sendMessage: vi.fn(async (_p: string, chatId: string, text: string, onEvent: OnChatEvent) => {
       const c = db.get(chatId)!
+      // As Rust: a chat still titled by default takes the title of its first message.
+      if (!c.messages.some((m) => m.role === 'user') && c.title === DEFAULT_TITLE) c.title = titleFrom(text)
       c.messages.push(msg(`U-${++n}`, 'user', text))
       channels.set(chatId, onEvent)
       return `TURN-${n}`
@@ -684,7 +687,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       const history: KnowledgeEntry[] = bot
         ? []
         : [
-            ...[...db.values()].filter((c) => c.projectID === projectId).map((c) => ({ ref: `chat:${c.id}`, kind: 'chat' as const, title: c.title, detail: 'Chat', date: c.updatedAt ?? c.createdAt })),
+            ...[...db.values()].filter((c) => c.projectID === projectId).map((c) => ({ ref: `chat:${c.id}`, kind: 'chat' as const, title: summaryOf(c).title, detail: 'Chat', date: c.updatedAt ?? c.createdAt })),
             ...[...sessions.values()].filter((v) => v.session.projectID === projectId).map((v) => ({ ref: `session:${v.session.id}`, kind: 'session' as const, title: v.session.title, detail: `Session · ${v.session.status}`, date: v.session.createdAt })),
           ].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
       return { placeId: projectId, memories, history }
@@ -930,6 +933,12 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       if (e) Object.assign(e, { tools: ['search', 'write'], readOnlyTools: ['search'], testedAt: '2026-12-07T10:00:00Z' })
       return { serverId: id, ok: true, serverName: 'fake', tools: ['search', 'write'], readOnlyTools: ['search'], message: 'Connected: 2 tools.', elapsedMs: 5 }
     }),
+    // T21d: the test on the unsaved form; a command with «fail» in it fails (Save must stay possible).
+    mcpTestDraft: vi.fn(async (_p: string, input: McpEntryInput): Promise<McpProbe> =>
+      /fail/.test(input.command)
+        ? { serverId: 'draft', ok: false, serverName: null, tools: [], readOnlyTools: [], message: 'The server does not start: No such file or directory (os error 2).', elapsedMs: 3 }
+        : { serverId: 'draft', ok: true, serverName: 'fake', tools: ['search', 'write'], readOnlyTools: ['search'], message: 'Connected: 2 tools.', elapsedMs: 5 },
+    ),
     mcpScope: vi.fn(async (agentKey: string) => scopeOf(agentKey)),
     mcpSetGrant: vi.fn(async (agentKey: string, entryId: string, enabled: boolean, readOnly: boolean) => {
       mcp.grants.set(agentKey, { ...(mcp.grants.get(agentKey) ?? {}), [entryId]: { enabled, readOnly } })
@@ -1072,6 +1081,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeSplitReport: vi.fn(async () => undefined),
     smokeEditorReport: vi.fn(async () => undefined),
     smokeShellReport: vi.fn(async () => undefined),
+    smokeUsabilityReport: vi.fn(async () => undefined),
     knowledgeSnapshotSave: vi.fn(async (input: SnapshotInput) => saveSnapshot(input)),
     knowledgeSnapshotRead: vi.fn(async (projectId: string, id: string) => {
       const s = snapshots.items.get(id)

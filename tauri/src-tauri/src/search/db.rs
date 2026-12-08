@@ -351,7 +351,7 @@ impl Db {
     ) -> CortexResult<Vec<RawHit>> {
         let mut sql = format!(
             "SELECT i.id, i.area, i.grp, i.kind, i.ref, i.title, \
-             snippet(fts, -1, char({}), char({}), '…', 16) \
+             snippet(fts, -1, char({}), char({}), '…', 20) \
              FROM fts JOIN items i ON i.id = fts.rowid WHERE fts MATCH ?",
             MARK_OPEN as u32, MARK_CLOSE as u32
         );

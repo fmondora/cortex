@@ -11,6 +11,7 @@
         { "match": true, "text": "quasar" },
         { "match": false, "text": " parser comes next." }
       ],
+      "plain": true,
       "term": "quasar",
       "title": "Roadmap"
     },

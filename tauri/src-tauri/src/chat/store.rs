@@ -532,6 +532,9 @@ pub struct ChatStore {
     on_chats_changed: Mutex<Option<ChangeSink>>,
     chat_writers: Mutex<HashMap<String, Arc<Mutex<u64>>>>,
     index_writers: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// T21d: the shown title of older Ask chats still titled `DEFAULT_TITLE` (by chat id, with
+    /// the `updatedAt` it was read at), so their files are read once, never rewritten.
+    ask_titles: Mutex<HashMap<String, (Date, String)>>,
     /// Attention and «Running» (T3); without them, the chat works anyway.
     hub: Mutex<Option<Arc<Hub>>>,
     /// Settings › Chat (T3): mode of new chats and inactivity warning.
@@ -624,6 +627,7 @@ impl ChatStore {
             on_chats_changed: Mutex::new(None),
             chat_writers: Mutex::new(HashMap::new()),
             index_writers: Mutex::new(HashMap::new()),
+            ask_titles: Mutex::new(HashMap::new()),
             hub: Mutex::new(None),
             prefs: Mutex::new(ChatPrefs::default()),
             planner: Mutex::new(None),
@@ -674,9 +678,40 @@ impl ChatStore {
         }
     }
 
-    fn decorate(&self, mut s: ChatSummary) -> ChatSummary {
+    fn decorate(&self, pid: &str, mut s: ChatSummary) -> ChatSummary {
         s.live_terminal_id = self.live_terminal(&s.id);
+        if s.kind == Some(ChatKind::Ask) && s.title == DEFAULT_TITLE {
+            if let Some(t) = self.ask_title(pid, &s) {
+                s.title = t;
+            }
+        }
         s
+    }
+
+    /// T21d (I15 B4): an Ask chat made before its title came from the question (still the
+    /// default title on disk) is shown with the title of its first question, as chats are titled.
+    /// Only the copy that leaves Rust changes: the files are never rewritten.
+    fn ask_title(&self, pid: &str, s: &ChatSummary) -> Option<String> {
+        if let Some((at, t)) = self.ask_titles.lock().ok()?.get(&s.id) {
+            if *at == s.updated_at {
+                return Some(t.clone());
+            }
+        }
+        let first = |c: &Conversation| {
+            c.messages
+                .iter()
+                .find(|m| m.role == Role::User && !m.text.trim().is_empty())
+                .map(|m| Conversation::title_from(&m.text))
+        };
+        let loaded = self.inner().loaded.get(&s.id).map(first);
+        let title = match loaded {
+            Some(t) => t?,
+            None => first(&self.archive.load_chat(pid, &s.id, false).ok()?)?,
+        };
+        if let Ok(mut m) = self.ask_titles.lock() {
+            m.insert(s.id.clone(), (s.updated_at, title.clone()));
+        }
+        Some(title)
     }
 
     /// T10a: refuses if the chat's session is held by a live terminal (`sessionBusy`).
@@ -1309,21 +1344,19 @@ impl ChatStore {
         let warnings = inner.warnings.get(&pid).cloned().unwrap_or_default();
         drop(inner);
         ChatIndex {
-            chats: chats.into_iter().map(|s| self.decorate(s)).collect(),
+            chats: chats.into_iter().map(|s| self.decorate(&pid, s)).collect(),
             warnings,
         }
     }
 
     pub fn summary(&self, chat_id: &str) -> Option<ChatSummary> {
         let cid = up(chat_id);
-        let s = self
-            .inner()
-            .summaries
-            .values()
-            .flat_map(|l| l.iter())
-            .find(|s| s.id == cid)
-            .cloned();
-        s.map(|s| self.decorate(s))
+        let s = self.inner().summaries.iter().find_map(|(pid, l)| {
+            l.iter()
+                .find(|s| s.id == cid)
+                .map(|s| (pid.clone(), s.clone()))
+        });
+        s.map(|(pid, s)| self.decorate(&pid, s))
     }
 
     /// T18a: a chat as it is, for the read-only Knowledge view: the copy in memory if it is loaded,

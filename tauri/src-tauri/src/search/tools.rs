@@ -378,6 +378,8 @@ fn search(
                 "kind": h.kind,
                 "ref": h.item_ref,
                 "title": h.title,
+                // T21d: a note's title is its own; where it is goes alongside.
+                "path": h.item_ref.strip_prefix("file:"),
                 "line": h.line,
                 "snippet": snippet.trim(),
                 "cite": cite(&h.area_id, &h.item_ref, line, line),

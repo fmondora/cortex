@@ -3,6 +3,9 @@
 // by source group, each with its snippet and the words found highlighted; filters by source group and
 // by area. Return opens the item in a Knowledge tab at the match (notes in the editor, read-only items
 // read-only); ⌘Return in a new tab. The footer shows the index's progress, with Stop / Resume.
+// T21d (I15 B5): each hit reads as the Knowledge column does: the title first (a note's title, never
+// its path), where it is as muted secondary text (the path, the bot, «Chat», «Session»), and a
+// plain-text snippet cut on whole words with the match highlighted (`snippet.ts`).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { GitBranch, MessageSquare, ScrollText, Search } from 'lucide-react'
@@ -11,16 +14,17 @@ import { docKey } from '../state/files'
 import { docId } from '../state/knowledge'
 import { useSearch, type AreaFilter } from '../state/search'
 import { useApp } from '../state/store'
-import { chatTitle, L, P, T } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
 import { FileIcon } from './FileTree'
 import { openInPane, openItemInPane } from './FilesPane'
 import { useJump } from './jump'
+import { hitLines, plainSnippet } from './snippet'
 
 export const SEARCH_GROUPS: SearchGroup[] = ['notes', 'memories', 'history']
 const GROUP_LABEL: Record<SearchGroup, string> = { notes: L.notesAndFiles, memories: L.botMemories, history: L.history }
 
-/** A result's title as the Knowledge column shows it. */
-export const hitTitle = (h: SearchHit) => (h.kind === 'chat' ? chatTitle(h.title) : h.title)
+/** A result's title as the Knowledge column shows it (a memory's tab keeps its bot: «MEMORY.md · Reviewer»). */
+export const hitTitle = (h: SearchHit) => (h.kind === 'memory' ? h.title : hitLines(h).title)
 
 /** Opens a result in its area's Knowledge pane, at the match. */
 export function openHit(hit: SearchHit, newTab = false) {
@@ -55,7 +59,7 @@ function HitIcon({ hit }: { hit: SearchHit }) {
 function Snippet({ hit }: { hit: SearchHit }) {
   return (
     <span className="line-clamp-2 text-[12.5px] leading-5 text-muted" data-verbatim data-testid="search-snippet">
-      {hit.snippet.map((p, i) =>
+      {plainSnippet(hit.snippet, hit.plain).map((p, i) =>
         p.match ? (
           <mark key={i} className="rounded-sm bg-[color-mix(in_oklab,var(--accent)_22%,transparent)] px-0.5 text-fg">
             {p.text}
@@ -232,6 +236,7 @@ function SearchPanel({ projects, onClose }: { projects: Project[]; onClose(): vo
                 {g.hits.map((h) => {
                   i++
                   const me = i
+                  const lines = hitLines(h)
                   return (
                     <li
                       key={`${h.areaId}|${h.ref}`}
@@ -251,12 +256,12 @@ function SearchPanel({ projects, onClose }: { projects: Project[]; onClose(): vo
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span className="flex min-w-0 items-baseline gap-2">
-                          <span className="min-w-0 truncate text-[14px]" data-verbatim>
-                            {hitTitle(h)}
+                          <span className="min-w-0 shrink-0 truncate text-[14px] max-w-[60%]" data-verbatim data-testid="search-hit-title" title={lines.title}>
+                            {lines.title}
                           </span>
-                          {(h.kind === 'note' || h.kind === 'file') && h.title !== h.ref.slice(5) && (
-                            <span className="min-w-0 truncate text-[12px] text-muted" data-verbatim>
-                              {h.ref.slice(5)}
+                          {lines.where !== lines.title && (
+                            <span className="min-w-0 truncate text-[12px] text-muted" data-verbatim data-testid="search-hit-where" title={lines.where}>
+                              {lines.where}
                             </span>
                           )}
                           {area === 'all' && (

@@ -364,6 +364,8 @@ export type IpcClient = {
   mcpAttach(id: string, projectId: string, attached: boolean): Promise<McpEntry>
   /** Starts the server (or calls its URL) to test it: only after an explicit confirmation. */
   mcpTest(projectId: string, id: string): Promise<McpProbe>
+  /** T21d: «Test connection» in the Add/Edit MCP sheet, on the unsaved form (secrets in memory only). */
+  mcpTestDraft(projectId: string, input: McpEntryInput): Promise<McpProbe>
   mcpScope(agentKey: string): Promise<McpScopeView>
   mcpSetGrant(agentKey: string, entryId: string, enabled: boolean, readOnly: boolean): Promise<McpScopeView>
   mcpSetOwn(agentKey: string, entryId: string, enabled: boolean): Promise<McpScopeView>
@@ -427,6 +429,8 @@ export type IpcClient = {
   smokeEditorReport(report: Record<string, unknown>): Promise<void>
   /** T21c: the shell usability smoke's report. */
   smokeShellReport(report: Record<string, unknown>): Promise<void>
+  /** T21d smoke (debug builds only). */
+  smokeUsabilityReport(report: Record<string, unknown>): Promise<void>
   smokeRestoreFirst(error: string | null): Promise<void>
   smokeRestoreReport(projectId: string, location: string, pane: string, file: boolean, error: string | null): Promise<void>
 
@@ -642,6 +646,7 @@ export const tauriClient: IpcClient = {
   mcpRemoveEntry: (id) => call<void>('mcp_remove_entry', { id }),
   mcpAttach: (id, projectId, attached) => call<McpEntry>('mcp_attach', { id, projectId, attached }),
   mcpTest: (projectId, id) => call<McpProbe>('mcp_test', { projectId, id }),
+  mcpTestDraft: (projectId, input) => call<McpProbe>('mcp_test_draft', { projectId, input }),
   mcpScope: (agentKey) => call<McpScopeView>('mcp_scope', { agentKey }),
   mcpSetGrant: (agentKey, entryId, enabled, readOnly) => call<McpScopeView>('mcp_set_grant', { agentKey, entryId, enabled, readOnly }),
   mcpSetOwn: (agentKey, entryId, enabled) => call<McpScopeView>('mcp_set_own', { agentKey, entryId, enabled }),
@@ -696,6 +701,7 @@ export const tauriClient: IpcClient = {
   smokeSplitReport: (report) => call<void>('smoke_split_report', { report }),
   smokeEditorReport: (report) => call<void>('smoke_editor_report', { report }),
   smokeShellReport: (report) => call<void>('smoke_shell_report', { report }),
+  smokeUsabilityReport: (report) => call<void>('smoke_usability_report', { report }),
   smokeRestoreFirst: (error) => call<void>('smoke_restore_first', { error }),
   smokeRestoreReport: (projectId, location, pane, file, error) => call<void>('smoke_restore_report', { projectId, location, pane, file, error }),
 

@@ -8,7 +8,24 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T21c**: **shell usability** (`../docs/impl/T21-fast-and-usable-knowledge.md` §3,
+**Status: round T21d**: **MCP, Ask and search usability** (`../docs/impl/T21-fast-and-usable-knowledge.md`
+§4, improvement I15 B3–B6, B9; T16b is on hold). **Saving an MCP keeps what you are reading**: the saved
+entry opens in a new tab next to the note (an empty «New tab» is reused; pinned or unsaved tabs are never
+replaced). **«Test connection» is in the Add/Edit MCP sheet**: the same probe as the saved entry's button,
+on the form's values before saving (new command `mcp_test_draft`); secrets travel to Rust in memory only,
+are never written, logged or shown back, and are cut out of whatever the server answers; the result stays in
+the sheet and Save works whatever it says. **Ask chats are titled from the first question** (header,
+«Earlier questions», Knowledge history; older Ask chats still titled «Nuova conversazione» on disk show
+their first question, the files untouched) and the field says «Ask about this area…». **Search results read
+like the Knowledge column**: the title first (never a note's path), where it is as muted text (the path, the
+bot, «Chat», «Session»), and a plain-text snippet (no frontmatter, `**`, code fences or link syntax) cut on
+whole words with «…» and the match highlighted; the Ask tools get the same text. **User words**: «Added in
+Cortex.», «No MCP servers in this area yet.», file and store names only in tooltips (list below). **A missing
+area** is disabled with «Folder not found» in Add MCP, in an entry's areas and in an agent's MCP scope, and
+Rust refuses to add one. Try it in «Try T21d by hand»; details in «MCP, Ask and search usability (T21d)»;
+deviations in «Deviations from the T21d spec».
+
+Round T21c: **shell usability** (`../docs/impl/T21-fast-and-usable-knowledge.md` §3,
 improvement I15 B1, B2, B7, B8; T16b is on hold). **One switcher**: the pane's «Chat · Terminal · Knowledge ·
 Agents» is the only one; sidebar 2 has no tabs and shows what belongs to the pane on screen (the chats; the
 Running now, Sessions and terminals list beside Terminal and a Session; the source groups beside
@@ -1514,6 +1531,36 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T21d by hand
+
+Isolated data, a fake HOME, the fake Claude, the test secret store (never the Keychain); the smoke's area
+(a note full of markdown, a note to read) and its fake MCP server are left in `/tmp` after a run:
+
+```sh
+zsh scripts/smoke-t21d.sh            # generates /tmp/cortex-tauri-t21d-area and /tmp/cortex-tauri-t21d-mcp.py
+P=/tmp/cortex-tauri-t21d-try; rm -rf $P; mkdir -p $P/home $P/data
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=ok \
+  FAKE_CLAUDE_LOG=$P/argv.log src-tauri/target/debug/cortex-tauri
+```
+
+1. Add the area `/tmp/cortex-tauri-t21d-area`, and a second one on a folder you then delete
+   (`mkdir /tmp/cortex-tauri-t21d-x`, add it, `rmdir` it, relaunch). Knowledge › MCP servers says «No MCP
+   servers in this area yet.» (the tooltip says where else they come from).
+2. Open `notes/reading.md`, then + on MCP servers: the deleted area is greyed out, unchecked, «Folder not
+   found». Name `fake-docs`, command `/usr/bin/python3`, arguments `-I` and `/tmp/cortex-tauri-t21d-mcp.py`,
+   a variable `API_KEY` marked Secret with any value. «Test connection»: «Connected: 1 tool. · search».
+   Change the command to `/nope` and test again: the error shows, Save is still enabled; put it back, Save.
+   `reading.md` is still a tab; the entry opened next to it and says «Added in Cortex.» (tooltip: where
+   things are stored).
+3. ⇧⌘F, `quasar`: the note's row reads «Roadmap» with `notes/roadmap.md` in grey and a snippet without
+   `**`, fences, links or frontmatter, the word highlighted.
+4. Ask (in the Knowledge column), type `Where is the quasar parser? [scenario:ask]`: the field said «Ask
+   about this area…»; after the answer the header, «Earlier questions» and «Session & chat history» show the
+   question as the title.
+
+At the end `rm -rf $P /tmp/cortex-tauri-t21d*`.
+
 ### Try T21c by hand
 
 Isolated data, a fake HOME, the fake Claude; the smoke's area (long names, deep notes) is left in `/tmp`
@@ -2047,6 +2094,55 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## MCP, Ask and search usability (T21d)
+
+- **Saving an MCP (B3).** `McpGroup` (`files/KnowledgeSources.tsx`) opens the saved entry with
+  `newTab` unless the active tab is an empty «New tab»; the T16a rules already never replace a pinned,
+  unsaved or snapshot tab. «Test connection» in `mcp/AddMcpSheet.tsx` sends the form (`McpEntryInput`, the
+  same shape as Save) to `mcp_test_draft(projectId, input)`: `McpRegistry::draft_launch` builds the launch
+  (an edited entry's secret left as stored is read from the store into memory), `probe::test_draft` runs
+  the saved entry's probe (stdio in the area folder, own process group, 10 s; HTTP through curl's stdin),
+  records nothing, and `probe::redacted` cuts every secret value out of the message, server name and tool
+  names. No confirmation step here: the user typed the command in this sheet (the saved entry's button keeps
+  its «Start and test» confirmation, the command came from a file or an earlier save).
+- **Ask titles (B4).** Rust already titled a chat from its first message (`Conversation::title_from`);
+  the UI now updates the Ask summary at send time, so «Earlier questions» shows the question during the
+  first turn. Older Ask chats still titled «Nuova conversazione» on disk: `ChatStore::decorate` (only the
+  copy that leaves Rust: `list`, `summary`, the Knowledge history and the search index's titles) takes the
+  title of the first question, read once per `updatedAt` (`ask_titles` cache); the files are never
+  rewritten. The AskView header uses `askTitle(title, messages)` the same way. The Composer takes a
+  `placeholder` prop; Ask passes «Ask about this area…», chats keep «Write to Claude…».
+- **Search results (B5).** `search/snippet.rs` turns FTS5's snippet (raw markdown with the match marks
+  and `…` where it cut, now 20 tokens) into plain text: the frontmatter (at the start, or its tail when the
+  snippet starts inside it), code fences, rules and table separators, block markers, emphasis, code,
+  strikethrough and highlight markers, HTML tags, link, image and wikilink syntax go (the text or alias
+  stays); a cut side drops its first or last word (it may be a piece of a longer one) unless it holds the
+  match, and gets «…». If cleaning would lose the match (it was in a URL or the frontmatter) a lighter
+  cleaning keeps it. `hit_title` shows a note indexed under its path by its name. The hit carries
+  `plain: true` (new optional IPC field, `ipc-samples/knowledge-search.json`); `files/snippet.ts` runs the
+  same rules on hits without it (the fake backend, an older build). The panel shows `hitLines`: title,
+  then where it is (path, «Memories of <bot>», «Chat», «Session»). `cortex_search` returns the same title
+  and snippet plus `path` for notes and files. The index, its text and its line numbers are unchanged.
+- **User words (B6).** Changed (the detail moved to a tooltip, `P.*Detail` in `labels.ts`):
+  - `mcpAddedSource` «Added in Cortex: launch details in mcp-registry.json, secrets in the secret store.» →
+    «Added in Cortex.» (tooltip: mcp-registry.json in the data folder, values in the macOS Keychain);
+  - `noMcpServers` «No MCP servers in the area’s files (.mcp.json and the like).» → «No MCP servers in this
+    area yet.» (tooltip: add one with +, or list it in `.mcp.json` or a plugin);
+  - `secretStored` «stored in the secret store» → «stored as a secret» (tooltip: the Keychain);
+  - `secretsGoToStore` «Values marked secret go to the macOS Keychain, never to …» → «Values marked secret
+    are never written to Cortex’s files, logs or command lines. …» (tooltip: Keychain and mcp-registry.json);
+  - the MCP entry's masked value «(secret store)» → «(secret)».
+  Left as they are: the registry warnings (`mcp-registry.json is unreadable/from a newer Cortex …`), shown
+  only when the file is broken, where the name is what the user needs; the entry's «Source» row
+  (`.mcp.json`, a plugin), which is the entry's details; «items indexed» in the search footer.
+- **Missing area (B9).** `AddMcpSheet`: a missing area is disabled, unchecked, «· Folder not found»; an
+  edited entry keeps a missing area it already had (sent unchanged, so nothing is lost while the folder is
+  away). The entry view's «Areas where it appears»: a missing area cannot be ticked (one already ticked can
+  be unticked). `McpScope`: a server whose areas among the agent's all have a missing folder shows «Folder
+  not found» and cannot be switched on. Rust: `mcp_save_entry` refuses to add a missing area
+  (`area_allowed`: allowed only if the folder is there or the entry already had it), `mcp_attach` refuses
+  to attach one, `mcp_test_draft` refuses a missing area folder.
 
 ## Shell usability (T21c)
 
@@ -2642,7 +2738,7 @@ nothing is in conflict and there is no error, 2 on conflicts, 1 on errors (error
   the entry view (`src/files/ItemView.tsx`: edit, areas, remove, test, calls), «MCP servers it can use»
   in a bot's Settings and in an agent's page (`src/mcp/McpScope.tsx`), Settings › Agents › «MCP servers
   of new agents», the New Session switches. Store: `src/state/mcp.ts`.
-- **IPC**: `mcp_registry`, `mcp_save_entry`, `mcp_remove_entry`, `mcp_attach`, `mcp_test`, `mcp_scope`,
+- **IPC**: `mcp_registry`, `mcp_save_entry`, `mcp_remove_entry`, `mcp_attach`, `mcp_test`, `mcp_test_draft` (T21d), `mcp_scope`,
   `mcp_set_grant`, `mcp_set_own`, `mcp_policy`, `mcp_set_policy`, `mcp_calls`; `start_session` takes
   `mcp`. Samples: `ipc-samples/mcp-registry.json`, `mcp-scope.json`, `mcp-calls.json`,
   `mcp-entry-input.json`; `mcp-probes.json` gained `readOnlyTools`.
@@ -2931,6 +3027,20 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=mcp-ask-usability` (T21d, debug only; `scripts/smoke-t21d.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t21d`,
+fake HOME, the fake Claude (scenario `ask`, picked by the question), the file secret backend in `/tmp`, an
+area generated with python3 (a note with frontmatter, `**`, a fence, links and a wikilink; a note to read)
+and a second area whose folder does not exist, a fake stdio MCP server in `/tmp` that records the length of
+`API_KEY`. The WebView (`src/mcp/smokeUsability.ts`): the empty MCP group's words; with `notes/reading.md`
+open, Add MCP (the missing area disabled with «Folder not found»), a secret, «Test connection» (connected,
+the secret nowhere in the DOM outside its field), Save (the note still a tab, the entry active in a new
+one, «Added in Cortex.»); a search for «quasar» through the panel (title «Roadmap», path in muted text, a
+plain snippet with the match marked and whole words at the cuts); Ask (placeholder, a question, the title
+in the header, «Earlier questions» and the history). `smoke_usability_report` rechecks the registry (no
+missing area, no test recorded) and looks for the secret in every file of the data folder and in the
+report (`secretLeaks`). The script checks the secret file, stderr, the output, the fake home, the Ask tools'
+answers (plain snippets with a `path`), the server's environment, the area untouched.
 
 `CORTEX_SMOKE=shell-usability` (T21c, debug only; `scripts/smoke-t21c.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t21c`,
 fake HOME, the fake Claude (it must never start), `CORTEX_SECRET_BACKEND=memory`, one area generated with
@@ -3621,6 +3731,21 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T21d spec
+
+- **No confirmation before «Test connection» in the sheet**: the command was typed in that sheet a moment
+  ago; the saved entry's button keeps its «Start and test» confirmation.
+- **A test before saving is not remembered**: the saved entry shows «not tested» until its own test (the
+  draft test records nothing in the registry; the entry may not exist yet).
+- **An edited entry keeps a missing area it already had** (shown unchecked, sent unchanged), instead of
+  dropping it on Save: the folder may come back (an unmounted disk). A new area can never be a missing one.
+- **«Tab header» is the Ask view's header**: the tab in the strip still says «Ask» (one Ask tab per area,
+  which shows several chats over time).
+- **The snippet drops the first (last) word at a cut** even when it was whole: FTS5 gives no context to
+  tell; the window grew from 16 to 20 tokens to make up for it.
+- **The TS snippet rules duplicate the Rust ones** (`files/snippet.ts`), only for hits without `plain`
+  (the fake backend, an older build); Rust's plain snippets are shown as they are.
 
 ## Deviations from the T21c spec
 

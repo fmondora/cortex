@@ -20,7 +20,9 @@ pub const WALK_TIMEOUT: Duration = Duration::from_secs(55);
 pub fn timeout_for(mode: Option<&str>) -> Duration {
     match mode {
         Some(WRITES_MODE) => WRITES_TIMEOUT,
-        Some("english" | "areas" | "areas-plant" | SCHEDULE_MODE | PERF_MODE) => WALK_TIMEOUT,
+        Some("english" | "areas" | "areas-plant" | SCHEDULE_MODE | PERF_MODE | USABILITY_MODE) => {
+            WALK_TIMEOUT
+        }
         Some(_) => CHAT_TIMEOUT,
         None => TIMEOUT,
     }
@@ -54,8 +56,9 @@ pub fn resting() -> bool {
 /// `knowledge-perf` (T21a: the cold open of a large area, two launches, and the launch work's order) and
 /// `knowledge-writes` (T21b: an agent writing ten notes a second into an area open on Knowledge) and
 /// `shell-usability` (T21c: one switcher, the editor header in a 360 px pane, sidebar 2's width and
-/// texts, ⌘, for Settings).
-pub const MODES: [&str; 29] = [
+/// texts, ⌘, for Settings) and `mcp-ask-usability` (T21d: Add MCP tested before saving with a
+/// secret, the note kept, an Ask chat titled from its question, plain search results, a missing area).
+pub const MODES: [&str; 30] = [
     "chat",
     "terminal",
     "session",
@@ -85,7 +88,11 @@ pub const MODES: [&str; 29] = [
     PERF_MODE,
     WRITES_MODE,
     SHELL_MODE,
+    USABILITY_MODE,
 ];
+
+/// T21d (I15 B3–B6, B9): the MCP, Ask and search usability smoke; the search index starts at launch.
+pub const USABILITY_MODE: &str = "mcp-ask-usability";
 
 /// T21c (I15 B1, B2, B7, B8): the shell usability smoke.
 pub const SHELL_MODE: &str = "shell-usability";

@@ -22,7 +22,7 @@ import { FileIcon, FileTree } from './FileTree'
 import { NewNoteMenu, openInPane, openItemInPane, openQuickOpen, preloadEditor } from './FilesPane'
 import { SearchField } from './KnowledgeSearch'
 import { collectNotes, collectOthers, nodeAt } from './tree'
-import type { TabItem } from './tabs'
+import { isEmptyTab, type TabItem } from './tabs'
 import { useWindow } from './windowed'
 
 /** Rows shown in the history list before «N more». T21a: the notes list has no cap (it is windowed). */
@@ -289,7 +289,11 @@ function McpGroup({ place }: { place: string }) {
     <Group place={place} id="mcp" count={registry ? list.length : null} extra={add}>
       {error && <p className="px-2 text-[12.5px] text-muted">{error}</p>}
       {registry?.warning && <p className="px-2 text-[12.5px] text-muted">{registry.warning}</p>}
-      {registry && list.length === 0 && <p className="px-2 text-[12.5px] text-muted">{P.noMcpServers}</p>}
+      {registry && list.length === 0 && (
+        <p className="px-2 text-[12.5px] text-muted" title={P.noMcpServersDetail}>
+          {P.noMcpServers}
+        </p>
+      )}
       <div role="list" aria-label={L.mcpServers}>
         {list.map((e) => (
           <McpRow key={e.id} place={place} entry={e} active={active} />
@@ -300,7 +304,13 @@ function McpGroup({ place }: { place: string }) {
           projectId={place}
           onClose={(saved) => {
             setAdding(false)
-            if (saved && saved.areas.includes(place)) openItemInPane(place, mcpItem(saved), false)
+            // T21d (I15 B3): the saved entry never takes the place of what is being read: a new tab next
+            // to it, unless the active tab is an empty «New tab» (pinned or unsaved tabs are never replaced).
+            if (saved && saved.areas.includes(place)) {
+              const strip = useFiles.getState().tabs[place]
+              const cur = strip?.items[strip.active]
+              openItemInPane(place, mcpItem(saved), !!cur && !isEmptyTab(cur))
+            }
           }}
         />
       )}

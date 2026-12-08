@@ -312,12 +312,60 @@ pub async fn mcp_registry(
     registry_view(&state, &project_id)
 }
 
+/// T21d (I15 B9): an area can be added to an entry only if its folder is there. An area the entry
+/// already had stays while its folder is missing (nothing is lost until it comes back).
+pub fn area_allowed(projects: &[projects::Project], kept: &[String], area: &str) -> bool {
+    projects
+        .iter()
+        .find(|p| p.id.eq_ignore_ascii_case(area))
+        .is_some_and(|p| !p.missing || kept.iter().any(|k| k.eq_ignore_ascii_case(area)))
+}
+
 #[tauri::command]
 pub fn mcp_save_entry(input: EntryInput, state: State<'_, AppState>) -> CortexResult<EntryView> {
     let known = crate::projects::load(&state.gate.path(), false).projects;
+    let kept = input
+        .id
+        .as_deref()
+        .and_then(|id| state.mcp.entry(id))
+        .map(|e| e.areas)
+        .unwrap_or_default();
+    if let Some(a) = input.areas.iter().find(|a| {
+        known.iter().any(|p| p.id.eq_ignore_ascii_case(a)) && !area_allowed(&known, &kept, a)
+    }) {
+        let name = known
+            .iter()
+            .find(|p| p.id.eq_ignore_ascii_case(a))
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+        return Err(CortexError::NotFound(format!(
+            "The folder of “{name}” is not found: pick another area."
+        )));
+    }
     state.mcp.save_entry(input, &|a: &str| {
         known.iter().any(|p| p.id.eq_ignore_ascii_case(a))
     })
+}
+
+/// T21d (I15 B3): «Test connection» in the Add/Edit MCP sheet, before saving: the same probe as
+/// `mcp_test`, on the form's values, started in the area's folder. Secrets in memory only; nothing
+/// is written (see `probe::test_draft`).
+#[tauri::command]
+pub async fn mcp_test_draft(
+    project_id: String,
+    input: EntryInput,
+    state: State<'_, AppState>,
+) -> CortexResult<McpProbe> {
+    state.gate.check()?;
+    let p = state.project_full(&project_id)?;
+    if p.missing {
+        return Err(CortexError::NotFound(
+            "The area folder is not found: the server cannot start there.".into(),
+        ));
+    }
+    let registry = Arc::clone(&state.mcp);
+    let cwd = PathBuf::from(&p.root_path);
+    blocking(move || crate::mcp_registry::probe::test_draft(&registry, &input, &cwd)).await
 }
 
 #[tauri::command]
@@ -333,6 +381,12 @@ pub fn mcp_attach(
     state: State<'_, AppState>,
 ) -> CortexResult<EntryView> {
     let p = state.project_full(&project_id)?;
+    if attached && p.missing {
+        return Err(CortexError::NotFound(format!(
+            "The folder of “{}” is not found: pick another area.",
+            p.name
+        )));
+    }
     state.mcp.attach(&id, &p.id, attached)
 }
 

@@ -2,10 +2,14 @@
 // variables (and headers for HTTP) where each value can be a secret: a secret goes to the Keychain,
 // never to the registry file, and a stored one is never shown again (only «Replace»). The areas
 // where the server appears are checkboxes.
+// T21d (I15 B3, B9): «Test connection» runs the saved entry's probe on the form's values before
+// saving (secrets go to Rust in memory only and are never shown back); its result stays visible and
+// Save works whatever it says. An area whose folder is missing is disabled and unchecked, with
+// «Folder not found» (an edited entry keeps such an area until its folder is back).
 
 import { useState } from 'react'
-import { Plus, X } from 'lucide-react'
-import type { CortexError, EnvInput, McpEntry, McpEntryInput } from '../ipc/types'
+import { Plug, Plus, X } from 'lucide-react'
+import type { CortexError, EnvInput, McpEntry, McpEntryInput, McpProbe } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useMcp } from '../state/mcp'
 import { L, P } from '../ui/labels'
@@ -34,7 +38,7 @@ function Rows({ label, rows, setRows, keyLabel, disabled }: { label: string; row
         <div key={i} className="mt-1.5 flex items-center gap-1.5" data-testid="env-row">
           <input aria-label={`${keyLabel} ${i + 1}`} value={r.key} disabled={disabled} onChange={(e) => set(i, { key: e.target.value })} className={`w-36 font-mono ${input}`} placeholder={keyLabel} />
           {r.secret && r.stored && !r.replace ? (
-            <span className="flex flex-1 items-center gap-2 text-[12.5px] text-muted" data-testid="stored-secret">
+            <span className="flex flex-1 items-center gap-2 text-[12.5px] text-muted" data-testid="stored-secret" title={P.secretStoredDetail}>
               {P.secretStored}
               <button type="button" className={pill} disabled={disabled} onClick={() => set(i, { replace: true, value: '' })}>
                 {L.replace}
@@ -70,6 +74,8 @@ function Rows({ label, rows, setRows, keyLabel, disabled }: { label: string; row
 export function AddMcpSheet({ projectId, entry, onClose }: { projectId: string; entry?: McpEntry; onClose(saved?: McpEntry): void }) {
   const areas = useApp((s) => s.boot?.projects.projects ?? [])
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const api = useApp((s) => s.api)
+  const missing = new Set(areas.filter((a) => a.missing).map((a) => a.id))
   const [name, setName] = useState(entry?.name ?? '')
   const [transport, setTransport] = useState<'stdio' | 'http'>(entry && entry.transport !== 'stdio' ? 'http' : 'stdio')
   const [command, setCommand] = useState(entry?.command ?? '')
@@ -77,14 +83,18 @@ export function AddMcpSheet({ projectId, entry, onClose }: { projectId: string; 
   const [url, setUrl] = useState(entry?.url ?? '')
   const [env, setEnv] = useState<Row[]>(rowsOf(entry, 'env'))
   const [headers, setHeaders] = useState<Row[]>(rowsOf(entry, 'headers'))
-  const [chosen, setChosen] = useState<string[]>(entry?.areas ?? [projectId])
+  // A missing area is never picked here; an edited entry's own missing areas are kept as they are.
+  const [chosen, setChosen] = useState<string[]>(() => (entry?.areas ?? (missing.has(projectId) ? [] : [projectId])).filter((a) => !missing.has(a)))
+  const kept = (entry?.areas ?? []).filter((a) => missing.has(a))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [probe, setProbe] = useState<McpProbe | 'running' | { error: string } | null>(null)
   const disabled = !writable || saving
   const ok = name.trim() !== '' && (transport === 'stdio' ? command.trim() !== '' : url.trim() !== '')
+  const launchOk = transport === 'stdio' ? command.trim() !== '' : url.trim() !== ''
 
-  const save = async () => {
-    const data: McpEntryInput = {
+  const formData = (): McpEntryInput => {
+    return {
       id: entry?.id ?? null,
       name: name.trim(),
       transport,
@@ -93,8 +103,22 @@ export function AddMcpSheet({ projectId, entry, onClose }: { projectId: string; 
       url: transport === 'http' ? url.trim() : '',
       env: toInput(env),
       headers: transport === 'http' ? toInput(headers) : [],
-      areas: chosen,
+      areas: [...chosen.filter((a) => !missing.has(a)), ...kept],
     }
+  }
+
+  const test = async () => {
+    if (!api || probe === 'running') return
+    setProbe('running')
+    try {
+      setProbe(await api.mcpTestDraft(projectId, formData()))
+    } catch (e) {
+      setProbe({ error: msg(e) })
+    }
+  }
+
+  const save = async () => {
+    const data = formData()
     setSaving(true)
     try {
       const saved = await useMcp.getState().save(data, entry?.areas ?? [])
@@ -151,16 +175,41 @@ export function AddMcpSheet({ projectId, entry, onClose }: { projectId: string; 
         )}
         <Rows label={L.variables} rows={env} setRows={setEnv} keyLabel="Variable" disabled={disabled} />
         {transport === 'http' && <Rows label={L.headers} rows={headers} setRows={setHeaders} keyLabel="Header" disabled={disabled} />}
-        <p className="mt-2 text-[11.5px] leading-4 text-muted">{P.secretsGoToStore}</p>
+        <p className="mt-2 text-[11.5px] leading-4 text-muted" title={P.secretsGoToStoreDetail}>
+          {P.secretsGoToStore}
+        </p>
         <fieldset className="mt-3" aria-label={L.areasOfMcp}>
           <legend className="text-[12.5px] font-medium">{L.areasOfMcp}</legend>
           {areas.map((a) => (
-            <label key={a.id} className="mt-1 flex items-center gap-2">
-              <input type="checkbox" aria-label={a.name} checked={chosen.includes(a.id)} disabled={disabled} onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((c) => c !== a.id))} />
+            <label key={a.id} className={`mt-1 flex items-center gap-2 ${a.missing ? 'text-muted' : ''}`} data-testid="mcp-area" data-missing={a.missing ? 'true' : undefined}>
+              <input
+                type="checkbox"
+                aria-label={a.name}
+                aria-describedby={a.missing ? `missing-${a.id}` : undefined}
+                checked={!a.missing && chosen.includes(a.id)}
+                disabled={disabled || a.missing}
+                onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((c) => c !== a.id))}
+              />
               <span data-verbatim>{a.name}</span>
+              {a.missing && (
+                <span id={`missing-${a.id}`} className="text-[12px]" data-testid="folder-not-found">
+                  · {P.folderNotFound}
+                </span>
+              )}
             </label>
           ))}
         </fieldset>
+        <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="mcp-draft-test">
+          <button type="button" className={`flex items-center gap-1.5 ${pill}`} disabled={!launchOk || !writable || saving || probe === 'running' || !api} title={P.testBeforeSave} onClick={() => void test()}>
+            <Plug className="size-3.5" aria-hidden /> {probe === 'running' ? P.testingConnection : L.testConnection}
+          </button>
+          {probe && probe !== 'running' && (
+            <p role="status" data-testid="mcp-draft-result" data-ok={'error' in probe ? 'false' : String(probe.ok)} className={`min-w-0 flex-1 text-[12.5px] ${'error' in probe || !probe.ok ? 'text-[var(--del-fg)]' : ''}`}>
+              {'error' in probe ? probe.error : probe.message}
+              {!('error' in probe) && probe.tools.length > 0 && <span className="text-muted"> · {probe.tools.join(', ')}</span>}
+            </p>
+          )}
+        </div>
         {error && (
           <p role="alert" className="mt-3 rounded-xl border border-line bg-bubble px-3 py-2 text-[12.5px] whitespace-pre-wrap">
             {error}

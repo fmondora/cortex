@@ -2866,6 +2866,138 @@ fn smoke_shell_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T21d smoke (debug builds only) ---------- */
+
+/// T21d smoke (`CORTEX_SMOKE=mcp-ask-usability`): the frontend added an MCP with a secret after a
+/// successful «Test connection» in the sheet (the note being read kept), asked one question in Ask,
+/// searched, and checked each point on the live UI. Here, from disk: the entry saved without the
+/// missing area and without a recorded test (the draft test records nothing), and the secret (read
+/// back from the test secret store) in no file of the data folder nor in the report.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_usability_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some(smoke::USABILITY_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let flag = |k: &str| report.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64()).unwrap_or(u64::MAX);
+    let mut error = report.get("error").cloned();
+    let mut fail = |e: &str| {
+        if error.is_none() {
+            error = Some(serde_json::Value::from(e));
+        }
+    };
+    let entry_id = report.get("entryId").and_then(|v| v.as_str()).unwrap_or("");
+    let missing_id = report
+        .get("missingAreaId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_uppercase();
+    let entry = state.mcp.entry(entry_id);
+    let mut leaks = 0u64;
+    match &entry {
+        None => fail("the entry is not in the registry"),
+        Some(e) => {
+            if missing_id.is_empty() || e.areas.iter().any(|a| a.eq_ignore_ascii_case(&missing_id))
+            {
+                fail("the entry was saved into the missing area");
+            }
+            if e.tested_at.is_some() {
+                fail("the test before saving was recorded in the registry");
+            }
+            let values: Vec<String> = e
+                .env
+                .values()
+                .filter_map(|v| match v {
+                    mcp_registry::EnvValue::Secret { secret_ref } => {
+                        state.mcp.secrets().get(secret_ref).ok().flatten()
+                    }
+                    _ => None,
+                })
+                .collect();
+            if values.is_empty() {
+                fail("no secret in the secret store");
+            }
+            let mut files = vec![];
+            let mut stack = vec![state.gate.path()];
+            while let Some(d) = stack.pop() {
+                for f in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                    let p = f.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else {
+                        files.push(p);
+                    }
+                }
+            }
+            let text = report.to_string();
+            for v in &values {
+                leaks += files
+                    .iter()
+                    .filter(|p| {
+                        std::fs::read(p)
+                            .map(|b| String::from_utf8_lossy(&b).contains(v.as_str()))
+                            .unwrap_or(false)
+                    })
+                    .count() as u64;
+                if text.contains(v.as_str()) {
+                    leaks += 1;
+                }
+            }
+        }
+    }
+    let ok = error.is_none()
+        && leaks == 0
+        && flag("testedBeforeSave")
+        && flag("noteKept")
+        && num("askTitled") == 3
+        && flag("askPlaceholder")
+        && flag("titleFirst")
+        && flag("plainSnippet")
+        && flag("userWords")
+        && flag("missingDisabled");
+    let field = |k: &str| report.get(k).cloned().unwrap_or(serde_json::Value::Null);
+    let mut line = format!(
+        r#"{{"smoke":"{}","testedBeforeSave":{},"noteKept":{},"askTitled":{},"askPlaceholder":{},"titleFirst":{},"plainSnippet":{},"userWords":{},"missingDisabled":{},"secretLeaks":{}"#,
+        if ok { "ok" } else { "error" },
+        field("testedBeforeSave"),
+        field("noteKept"),
+        field("askTitled"),
+        field("askPlaceholder"),
+        field("titleFirst"),
+        field("plainSnippet"),
+        field("userWords"),
+        field("missingDisabled"),
+        leaks,
+    );
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    if !ok {
+        for k in ["snippet", "hitTitle", "hitWhere", "tabs", "titles", "steps"] {
+            if let Some(v) = report.get(k) {
+                line.push_str(&format!(r#","{k}":{v}"#));
+            }
+        }
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_usability_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T21d test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T18a smoke (debug builds only) ---------- */
 
 /// T18a smoke (`CORTEX_SMOKE=knowledge-sources`): the frontend opened the Knowledge pane, counted the
@@ -4203,6 +4335,7 @@ pub fn run() {
             mcp_commands::mcp_remove_entry,
             mcp_commands::mcp_attach,
             mcp_commands::mcp_test,
+            mcp_commands::mcp_test_draft,
             mcp_commands::knowledge_snapshot_mcp,
             mcp_commands::mcp_scope,
             mcp_commands::mcp_set_grant,
@@ -4307,6 +4440,7 @@ pub fn run() {
             smoke_split_report,
             smoke_editor_report,
             smoke_shell_report,
+            smoke_usability_report,
             smoke_knowledge_report,
             smoke_mcp_report,
             smoke_restore_first,
@@ -4559,7 +4693,7 @@ pub fn run() {
                 );
             } else if matches!(
                 smoke_mode.as_deref(),
-                Some("knowledge-search" | "knowledge-ask" | smoke::WRITES_MODE)
+                Some("knowledge-search" | "knowledge-ask" | smoke::WRITES_MODE | smoke::USABILITY_MODE)
             ) {
                 knowledge_index.start(std::time::Duration::ZERO);
                 let gate = Arc::clone(&gate);

@@ -27,6 +27,7 @@ pub mod scope;
 pub mod secrets;
 
 use crate::agentic::confined::Places;
+use crate::agentic::mcp_probe::Launch;
 use crate::agentic::scan::{self, ScanOptions};
 use crate::agentic::McpTransport;
 use crate::chat::model::{iso_secs, new_id};
@@ -834,6 +835,89 @@ impl McpRegistry {
             }
         }
         Ok(entry.view())
+    }
+
+    /// T21d: the launch the «Add/Edit MCP» form describes, before it is saved, and the secret values
+    /// in it (to cut them out of the test's result). A secret row without a value keeps the edited
+    /// entry's stored secret, read from the store into memory only. Nothing is written.
+    pub fn draft_launch(&self, input: &EntryInput) -> CortexResult<(Launch, Vec<String>)> {
+        let bad = |m: &str| Err(CortexError::InvalidData(m.into()));
+        let (transport, command, url) = match input.transport {
+            Transport::Stdio => {
+                let c = input.command.trim();
+                if c.is_empty() {
+                    return bad("Enter the command that starts the server.");
+                }
+                (McpTransport::Stdio, c.to_string(), String::new())
+            }
+            Transport::Http => {
+                let u = input.url.trim();
+                if !(u.starts_with("http://") || u.starts_with("https://"))
+                    || u.contains(char::is_whitespace)
+                {
+                    return bad("Enter the server URL (http:// or https://).");
+                }
+                (McpTransport::Http, String::new(), u.to_string())
+            }
+            Transport::Sse => return bad("SSE servers are read from repo files only."),
+        };
+        let old = input.id.as_deref().and_then(|id| self.entry(id));
+        let mut secrets = vec![];
+        let mut resolve = |rows: &[EnvInput],
+                           old_map: Option<&BTreeMap<String, EnvValue>>|
+         -> CortexResult<Vec<(String, String)>> {
+            let mut out = vec![];
+            for r in rows {
+                let key = r.key.trim().to_string();
+                if key.is_empty() {
+                    continue;
+                }
+                let value = match (r.secret, r.value.as_deref()) {
+                    (_, Some(v)) if !(r.secret && v.is_empty()) => v.to_string(),
+                    (true, _) => match old_map.and_then(|m| m.get(&key)) {
+                        Some(EnvValue::Secret { secret_ref }) => {
+                            self.secrets.get(secret_ref)?.ok_or_else(|| {
+                                CortexError::NotFound(format!(
+                                    "The secret “{key}” is missing: enter it again."
+                                ))
+                            })?
+                        }
+                        _ => {
+                            return Err(CortexError::InvalidData(format!(
+                                "Enter a value for the secret “{key}”."
+                            )))
+                        }
+                    },
+                    (false, _) => String::new(),
+                };
+                if r.secret {
+                    secrets.push(value.clone());
+                }
+                out.push((key, value));
+            }
+            Ok(out)
+        };
+        let env = resolve(&input.env, old.as_ref().map(|o| &o.env))?;
+        let headers = if input.transport == Transport::Http {
+            resolve(&input.headers, old.as_ref().map(|o| &o.headers))?
+        } else {
+            vec![]
+        };
+        Ok((
+            Launch {
+                transport,
+                command,
+                args: if input.transport == Transport::Stdio {
+                    input.args.clone()
+                } else {
+                    vec![]
+                },
+                env,
+                url,
+                headers,
+            },
+            secrets,
+        ))
     }
 
     /// Removes an added entry, its grants and its secrets.

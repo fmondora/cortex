@@ -4,7 +4,7 @@ You are on the `tauri` branch of the repo `~/wip/personal/cortex`. Rounds T0–T
 
 Read first, in full:
 1. `docs/impl/00-regole-comuni.md`.
-2. `docs/impl/T22-engines-icons-resume-pipelines.md` (§0 and §2 (with §1, whose contract it reuses) are this round; the other rounds are earlier or later: build on the earlier ones, do not implement the later ones; §0 lists defaults Francesco may still change: follow them as written).
+2. `docs/impl/T22-engines-icons-resume-pipelines.md` (§0 and §2 (with §1, whose contract it reuses) are this round; the other rounds are earlier or later: build on the earlier ones, do not implement the later ones; §0 item 2 (local Ollama model, no account, no key) is confirmed by Francesco; the other §0 items are defaults he may still change: follow them as written).
 3. `docs/improvements.md` I19, the T22a commit (`git show` the last «Cortex Tauri T22a» commit) and the code it added (the engine trait, the Codex adapter, the fake Codex, `scripts/probe-engines.sh`), plus `tauri/src-tauri/src/agents/provider.rs` (Qwen default: `OPENAI_BASE_URL`, `OPENAI_API_KEY=local`). Read-only on `Cortex/`, `prototype-ux/`, `docs/`.
 
 Notes for this round:

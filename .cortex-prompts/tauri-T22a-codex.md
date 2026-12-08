@@ -4,7 +4,7 @@ You are on the `tauri` branch of the repo `~/wip/personal/cortex`. Rounds T0–T
 
 Read first, in full:
 1. `docs/impl/00-regole-comuni.md`.
-2. `docs/impl/T22-engines-icons-resume-pipelines.md` (§0 and §1 are this round; the other rounds are earlier or later: build on the earlier ones, do not implement the later ones; §0 lists defaults Francesco may still change: follow them as written).
+2. `docs/impl/T22-engines-icons-resume-pipelines.md` (§0 and §1 are this round; the other rounds are earlier or later: build on the earlier ones, do not implement the later ones; §0 item 2 (local Ollama model, no account, no key) is confirmed by Francesco; the other §0 items are defaults he may still change: follow them as written).
 3. `docs/improvements.md` I16 and I19, and the code the spec cites, at least `tauri/src-tauri/src/bots/{runner,model,mcp,mod}.rs`, `tauri/src-tauri/src/agents/provider.rs`, `tauri/src-tauri/src/seed.rs`, the bot creation sheet and bot settings in `tauri/src/bots/`, `tauri/README.md` «Platforms». Read-only on `Cortex/`, `prototype-ux/`, `docs/`.
 
 Notes for this round:

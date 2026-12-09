@@ -18,12 +18,13 @@ export const MAX_TABS = 30
 
 /** T18a: what a tab holds. `note` and `file` have a path; the others are read-only knowledge items.
  *  T19a: `mcpResult` and `askAnswer` are read-only snapshots (`snapshot:<id>`). */
-export type TabKind = 'note' | 'file' | 'memory' | 'chat' | 'session' | 'mcp' | 'ask' | 'mcpResult' | 'askAnswer'
+export type TabKind = 'note' | 'file' | 'memory' | 'chat' | 'session' | 'mcp' | 'ask' | 'mcpResult' | 'askAnswer' | 'attachment'
 export type ItemKind = Exclude<TabKind, 'note' | 'file'>
-export const ITEM_KINDS: ItemKind[] = ['memory', 'chat', 'session', 'mcp', 'ask', 'mcpResult', 'askAnswer']
+export const ITEM_KINDS: ItemKind[] = ['memory', 'chat', 'session', 'mcp', 'ask', 'mcpResult', 'askAnswer', 'attachment']
 /** A read-only item in a tab: `ref` is its stable reference (Rust's for memories, chats and Sessions;
  *  `mcp:<server id>` for an MCP server; T18d: `ask:<area id>` for the area's Ask tab; T19a:
- *  `snapshot:<UUID>` for a snapshot). */
+ *  `snapshot:<UUID>` for a snapshot; T22f: `attachment:<path relative to the data folder>` for a chat
+ *  attachment opened read-only). */
 export type TabItem = { kind: ItemKind; ref: string; title: string }
 export type NoteTab = { id: number; path: string | null; pinned: boolean; item?: TabItem | null }
 

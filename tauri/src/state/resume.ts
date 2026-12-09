@@ -425,6 +425,10 @@ async function existingTabs(api: IpcClient, place: string, layout: SavedLayout):
         } else if (t.kind === 'mcpResult' || t.kind === 'askAnswer') {
           const id = t.ref.startsWith('snapshot:') ? t.ref.slice('snapshot:'.length) : ''
           if (id && (await api.knowledgeSnapshotRead(place, id))) ok(t)
+        } else if (t.kind === 'attachment') {
+          // T22f: a chat attachment open read-only comes back if its copy is still there.
+          const path = t.ref.startsWith('attachment:') ? t.ref.slice('attachment:'.length) : ''
+          if (path && (await api.attachmentsExist([path]))[0]) ok(t)
         } else if (t.kind === 'ask') ok(t)
       } catch {
         // Unreadable: as if gone.

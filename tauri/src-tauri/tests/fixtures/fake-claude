@@ -4,7 +4,8 @@
 # ClaudeFailureSamples, FakeClaude of ConversationStoreTests).
 #   FAKE_CLAUDE_SCENARIO  ok | tools | denial | session_missing | silence | crash | malformed |
 #                         login_expired | network | slow | ignore_term | pipeline | bot_mcp |
-#                         mcp_ext (T18b) | ask (T18d) | cortex (T23b), see below   (default: ok)
+#                         mcp_ext (T18b) | ask (T18d) | cortex (T23b) | attachments (T22f), see below
+#                         (default: ok)
 #                         A prompt containing «[scenario:<name>]» picks the scenario for that turn.
 #   FAKE_CLAUDE_LOG       file to append argv to (one per line, inner newlines as \\036), cwd and «--fine--».
 #   FAKE_CLAUDE_DELTA_BYTES  size of a delta in `slow` (default 512: 40 deltas of 50 ms = 20 KB).
@@ -126,6 +127,36 @@ tool() { # id name input result
 }
 
 case "$scenario" in
+  attachments)
+    # T22f: «reads» every path listed in the prompt's «Attached files (read them with the Read tool):»
+    # block, as Claude Code's Read would: only inside the working folder or an --add-dir folder
+    # (real paths). Appends «<path>\t<sha256 or ->\t<reachable|unreachable>» per path to
+    # FAKE_CLAUDE_ATTACH_LOG and the whole prompt to FAKE_CLAUDE_ATTACH_LOG.prompt (then «--fine--»);
+    # streams one Read tool use per path and answers with the count.
+    init
+    roots="$(pwd -P)"; prev=""
+    for a in "$@"; do
+      [ "$prev" = "--add-dir" ] && [ -d "$a" ] && roots="$roots
+$(cd "$a" && pwd -P)"
+      prev="$a"
+    done
+    paths=$(printf '%s\n' "$prompt" | awk 'f && /^- / {print; next} f {f=0} /^Attached files \(read them with the Read tool\):$/ {f=1}' | sed 's/^- \(.*\) ([^()]*)$/\1/')
+    [ -n "$FAKE_CLAUDE_ATTACH_LOG" ] && { printf '%s\n--fine--\n' "$prompt" >> "$FAKE_CLAUDE_ATTACH_LOG.prompt"; }
+    n=0; ok=0
+    old_ifs=$IFS; IFS='
+'
+    for p in $paths; do
+      n=$((n + 1))
+      real=""; [ -f "$p" ] && real="$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"
+      reach=unreachable
+      for r in $roots; do case "$real" in "$r"/*) reach=reachable ;; esac; done
+      sum=-
+      if [ "$reach" = reachable ]; then sum=$(shasum -a 256 "$real" | cut -d' ' -f1); ok=$((ok + 1)); fi
+      [ -n "$FAKE_CLAUDE_ATTACH_LOG" ] && printf '%s\t%s\t%s\n' "$p" "$sum" "$reach" >> "$FAKE_CLAUDE_ATTACH_LOG"
+      tool "toolu_a$n" "Read" "{\"file_path\":\"$(printf '%s' "$p" | sed 's/\\/\\\\/g; s/"/\\"/g')\"}" "$sum"
+    done
+    IFS=$old_ifs
+    delta "Read"; full "Read $ok of $n attached files."; result "Read $ok of $n attached files." ;;
   mcp_ext)
     # T18b: a turn with granted MCP servers. Appends the --mcp-config (file or inline JSON) to
     # FAKE_CLAUDE_MCP_COPY after a «--cwd <dir>--» line; for every ${CORTEX_MCP_V<n>} placeholder in it

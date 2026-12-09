@@ -1,6 +1,7 @@
 // Fake data only for the tests: no fake data lives in the app's code.
 import { vi } from 'vitest'
-import type { IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
+import type { FileDropEvent, IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
+import type { Attachment, AttachOutcome } from '../ipc/types'
 import type { BotConfig, CreateChatOpts, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
 import { useBots } from '../state/bots'
 import { CORTEX_PLACE, isCortexMessage, placeOf } from '../chat/cortexRoute'
@@ -411,6 +412,24 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const icons = { list: new Map<string, AreaIconView>(), pick: null as string | null }
   const iconList = () => [...icons.list.values()].map((v) => structuredClone(v))
   const channels = new Map<string, OnChatEvent>()
+  /** T22f: the chats' attachment copies (path → bytes and metadata), the sources' sizes (path → bytes,
+   *  default 1000), what the system dialog returns, the drop handler, the files removed and revealed. */
+  const attach = {
+    copies: new Map<string, Attachment & { bytes: Uint8Array }>(),
+    sizes: new Map<string, number>(),
+    pick: [] as string[],
+    drop: null as null | ((e: FileDropEvent) => void),
+    discarded: [] as string[],
+    revealed: [] as string[],
+  }
+  const mimeOf = (name: string) => (/\.png$/i.test(name) ? 'image/png' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.pdf$/i.test(name) ? 'application/pdf' : /\.md$/i.test(name) ? 'text/markdown' : /\.txt$/i.test(name) ? 'text/plain' : 'application/octet-stream')
+  const copyIn = (chatId: string, name: string, size: number, bytes?: Uint8Array): Attachment => {
+    let n = name
+    for (let i = 2; [...attach.copies.values()].some((c) => c.path === `attachments/${chatId}/${n}`); i++) n = name.replace(/(\.[^.]+)?$/, (ext) => ` ${i}${ext}`)
+    const a: Attachment = { name: n, path: `attachments/${chatId}/${n}`, size, mime: mimeOf(n) }
+    attach.copies.set(a.path, { ...a, bytes: bytes ?? new TextEncoder().encode(`# ${n}\n\nfixture`) })
+    return a
+  }
   const sessions = new Map(sessionsInit.map((s) => [s.session.id, structuredClone(s)]))
   const logs = new Map<string, OnSessionLog>()
   /** Fake agentic map (T6): maps and details per place, the agents' «disk», marketplace. */
@@ -592,8 +611,20 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     setChatWorkspace: vi.fn(async (_p: string, chatId: string) => summaryOf(db.get(chatId)!)),
     listWorkspaces: vi.fn(async () => [{}]),
-    sendMessage: vi.fn(async (_p: string, chatId: string, text: string, onEvent: OnChatEvent) => {
+    sendMessage: vi.fn(async (_p: string, chatId: string, text: string, onEvent: OnChatEvent, files?: string[]) => {
       const c = db.get(chatId)!
+      if (files?.length) {
+        const atts = files.map((p) => {
+          const x = attach.copies.get(p)
+          if (!x) throw { kind: 'invalidData', message: 'Not an attachment of a chat.' }
+          return { name: x.name, path: x.path, size: x.size, mime: x.mime }
+        })
+        if (atts.length > 10) throw { kind: 'invalidData', message: 'At most 10 files in a message.' }
+        if (c.title === DEFAULT_TITLE && !c.messages.some((m) => m.role === 'user')) c.title = titleFrom(text.trim() || atts[0].name)
+        c.messages.push({ ...msg(`U-${++n}`, 'user', text.trim()), attachments: atts })
+        channels.set(chatId, onEvent)
+        return `TURN-${n}`
+      }
       // T23b, as Rust: an `@cortex` message (not in the Cortex chat) is Cortex's, and does not title the chat.
       const cortex = _p !== CORTEX_PLACE && c.kind !== 'ask' && isCortexMessage(text)
       // As Rust: a chat still titled by default takes the title of its first message.
@@ -602,6 +633,42 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       channels.set(chatId, onEvent)
       return `TURN-${n}`
     }),
+    attachFiles: vi.fn(async (_p: string, chatId: string, paths: string[]): Promise<AttachOutcome> => {
+      if (!boot.dataDir.writable) throw { kind: 'readOnly', message: 'Read-only: the data folder is not writable.' }
+      const out: AttachOutcome = { added: [], refused: [] }
+      for (const p of paths) {
+        const name = p.split('/').pop() ?? p
+        const size = attach.sizes.get(p) ?? 1000
+        if (size > 20 * 1024 * 1024) out.refused.push({ name, reason: 'Larger than 20 MB: attach a smaller file.' })
+        else if (out.added.length >= 10) out.refused.push({ name, reason: 'At most 10 files in a message.' })
+        else out.added.push(copyIn(chatId, name, size))
+      }
+      return out
+    }),
+    attachPasted: vi.fn(async (_p: string, chatId: string, base64: string) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+      return copyIn(chatId, 'pasted-20261209-101500.png', bytes.length, bytes)
+    }),
+    discardAttachment: vi.fn(async (_p: string, _c: string, path: string) => {
+      attach.discarded.push(path)
+      attach.copies.delete(path)
+    }),
+    readAttachment: vi.fn(async (path: string) => {
+      const x = attach.copies.get(path)
+      if (!x) throw { kind: 'notFound', message: 'File no longer available.' }
+      return x.bytes
+    }),
+    attachmentsExist: vi.fn(async (paths: string[]) => paths.map((p) => attach.copies.has(p))),
+    revealAttachment: vi.fn(async (path: string) => void attach.revealed.push(path)),
+    pickAttachments: vi.fn(async () => [...attach.pick]),
+    onFileDrop: vi.fn(async (h: (e: FileDropEvent) => void) => {
+      attach.drop = h
+      return () => {
+        if (attach.drop === h) attach.drop = null
+      }
+    }),
+    smokeAttachInfo: vi.fn(async () => ({ phase: 0, files: [] as string[] })),
+    smokeAttachReport: vi.fn(async () => undefined),
     retryTurn: vi.fn(async (_p: string, chatId: string, onEvent: OnChatEvent) => {
       channels.set(chatId, onEvent)
       return 'TURN-R'
@@ -1196,7 +1263,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage, pins, cortex, icons }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage, pins, cortex, icons, attach }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

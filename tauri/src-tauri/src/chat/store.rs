@@ -12,6 +12,7 @@
 //!   Stop, crash, SIGKILL, panic).
 
 use super::archive::{corrupt_warning, newer_warning, Archive, LoadFailure};
+use super::attachments::{self, AttachOutcome, Attachment, Refused};
 use super::model::*;
 use super::permissions::{self, ChatPermissions, PermissionDefaults, Suggestion};
 use super::runner::{self, ProcControl, RunMsg, Running};
@@ -164,6 +165,9 @@ pub struct TurnPlan {
 /// T22a: a bot chat's executable when its platform is not Claude Code (`None`: Claude, resolved as
 /// before; `Some(Err(message))`: not found).
 pub type BinResolver = Arc<dyn Fn(&str) -> Option<Result<PathBuf, String>> + Send + Sync>;
+
+/// T22f: whether a bot's chat turns can read files (`Read`): only Claude Code bots.
+pub type FileReader = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// `Err(problems)`: the turn does not start and the chat says so.
 pub type TurnPlanner = Arc<dyn Fn(&TurnPlanRequest) -> Result<TurnPlan, Vec<String>> + Send + Sync>;
@@ -583,6 +587,8 @@ pub struct ChatStore {
     mcp_sink: Mutex<Option<McpCallSink>>,
     /// T22a: the executable of bot chats on another platform.
     bin_resolver: Mutex<Option<BinResolver>>,
+    /// T22f: which bots' chats take attachments (without it: the bots resolved as Claude Code).
+    file_reader: Mutex<Option<FileReader>>,
     /// T18d: prepares the turns of Ask chats (only `cortex_search` / `cortex_read`). Without it an
     /// Ask chat does not start.
     ask_planner: Mutex<Option<TurnPlanner>>,
@@ -654,6 +660,11 @@ impl ChatStore {
         *self.bin_resolver.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
     }
 
+    /// T22f: which bots' chats take attachments.
+    pub fn set_file_reader(&self, r: FileReader) {
+        *self.file_reader.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+    }
+
     pub fn set_planner(&self, planner: TurnPlanner) {
         *self.planner.lock().unwrap_or_else(|e| e.into_inner()) = Some(planner);
     }
@@ -711,6 +722,7 @@ impl ChatStore {
             planner: Mutex::new(None),
             mcp_sink: Mutex::new(None),
             bin_resolver: Mutex::new(None),
+            file_reader: Mutex::new(None),
             ask_planner: Mutex::new(None),
             cortex_planner: Mutex::new(None),
             cortex_home,
@@ -1857,6 +1869,19 @@ impl ChatStore {
         self.send_by(project, chat_id, text, sink, Starter::User)
     }
 
+    /// T22f: like `send`, with files already copied into the chat's attachments folder (paths
+    /// relative to the data folder, as `attach_files` / `attach_bytes` returned them).
+    pub fn send_with_attachments(
+        self: &Arc<Self>,
+        project: &ProjectRef,
+        chat_id: &str,
+        text: &str,
+        attached: &[String],
+        sink: EventSink,
+    ) -> CortexResult<String> {
+        self.send_full(project, chat_id, text, attached, sink, Starter::User)
+    }
+
     /// T12: like `send`, with who started the turn (a bot through `cortex_send_to_chat`).
     pub fn send_by(
         self: &Arc<Self>,
@@ -1866,13 +1891,31 @@ impl ChatStore {
         sink: EventSink,
         by: Starter,
     ) -> CortexResult<String> {
+        self.send_full(project, chat_id, text, &[], sink, by)
+    }
+
+    fn send_full(
+        self: &Arc<Self>,
+        project: &ProjectRef,
+        chat_id: &str,
+        text: &str,
+        attached: &[String],
+        sink: EventSink,
+        by: Starter,
+    ) -> CortexResult<String> {
         self.gate.check()?;
         let trimmed = text.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() && attached.is_empty() {
             return Err(CortexError::InvalidData("Write a message.".into()));
         }
         let cid = up(chat_id);
         let conv = self.open(&project.id, &cid)?;
+        let files: Vec<Attachment> = if attached.is_empty() {
+            vec![]
+        } else {
+            let dir = self.attachments_target(project, &conv)?;
+            attachments::for_message(&self.data_dir, &dir, attached)?
+        };
         // T23b: only the user talks to Cortex with `@cortex` (a bot's `cortex_send_to_chat` does not).
         let cortex = match by {
             Starter::User => self.cortex_kind(&conv, trimmed),
@@ -1897,16 +1940,27 @@ impl ChatStore {
             return Err(CortexError::Conflict("This chat's worktree no longer exists: switch to the main folder or pick another worktree.".into()));
         }
         let one_shot = cortex == Some(CortexKind::OneShot);
+        if one_shot && !files.is_empty() {
+            return Err(CortexError::InvalidData(
+                "Attachments go to the chat's agent, not to Cortex: remove “@cortex” or the attachments.".into(),
+            ));
+        }
         let user_id = self.mutate(&cid, Save::Now, |c| {
             if !one_shot
                 && !c.messages.iter().any(|m| m.role == Role::User)
                 && c.title == DEFAULT_TITLE
             {
-                c.title = Conversation::title_from(trimmed);
+                c.title = match (trimmed.is_empty(), files.first()) {
+                    (true, Some(a)) => Conversation::title_from(&a.name),
+                    _ => Conversation::title_from(trimmed),
+                };
             }
             let mut m = Message::new(Role::User, trimmed, MessageStatus::Complete);
             if one_shot {
                 m.via = Some(crate::cortex_agent::VIA.into());
+            }
+            if !files.is_empty() {
+                m.attachments = Some(files.clone());
             }
             let id = m.id.clone();
             c.messages.push(m);
@@ -1916,12 +1970,165 @@ impl ChatStore {
         self.launch_with(
             project,
             &cid,
-            trimmed.to_string(),
+            attachments::prompt(trimmed, &files, &self.data_dir),
             Some(user_id),
             sink,
             by,
             cortex,
         )
+    }
+
+    /* ----- T22f: attachments ----- */
+
+    /// A message's prompt: its text plus the «Attached files» block rebuilt from its attachments.
+    /// Only the attachments still valid (an edited chat file cannot point the turn elsewhere).
+    fn prompt_of(data_dir: &std::path::Path, m: &Message) -> String {
+        let valid: Vec<Attachment> = m
+            .attachments
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .filter(|a| attachments::resolve(data_dir, &a.path).is_ok())
+            .cloned()
+            .collect();
+        attachments::prompt(&m.text, &valid, data_dir)
+    }
+
+    /// The chat's attachments folder, if this chat's turns can read files: an area chat →
+    /// `<data>/attachments/<chatId>/`, a bot chat → `<bot folder>/attachments/<chatId>/`. Refused in
+    /// Ask chats (no `Read`), in the Cortex chat, and in a bot chat whose engine has no verified file
+    /// read (Codex, Qwen Code), with the reason.
+    fn attachments_target(&self, project: &ProjectRef, c: &Conversation) -> CortexResult<PathBuf> {
+        if self.cortex_home {
+            return Err(CortexError::NotAvailable(
+                "The Cortex chat does not take attachments.".into(),
+            ));
+        }
+        if c.is_ask() {
+            return Err(CortexError::NotAvailable(
+                "Ask reads only the area's knowledge.".into(),
+            ));
+        }
+        if self.bot_mode {
+            let bot = up(&project.id);
+            let reads = match self.file_reader.lock().ok().and_then(|g| g.clone()) {
+                Some(f) => f(&bot),
+                None => self
+                    .bin_resolver
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+                    .and_then(|r| r(&bot))
+                    .is_none(),
+            };
+            if !reads {
+                return Err(CortexError::NotAvailable(
+                    "This bot's engine has no verified file read: attachments work with Claude Code bots.".into(),
+                ));
+            }
+        }
+        Ok(self.attachments_dir(project, c))
+    }
+
+    /// The chat's attachments folder, without the checks (a chip can always be discarded).
+    fn attachments_dir(&self, project: &ProjectRef, c: &Conversation) -> PathBuf {
+        let cid = up(&c.id);
+        if self.bot_mode {
+            PathBuf::from(&project.root_path)
+                .join(attachments::DIR)
+                .join(cid)
+        } else {
+            self.data_dir.join(attachments::DIR).join(cid)
+        }
+    }
+
+    /// Copies files (never moves them) into the chat's attachments folder. Each source is checked on
+    /// its own: what cannot be attached is listed with its reason, the others are copied.
+    pub fn attach_files(
+        &self,
+        project: &ProjectRef,
+        chat_id: &str,
+        paths: &[String],
+    ) -> CortexResult<AttachOutcome> {
+        self.gate.check()?;
+        let cid = up(chat_id);
+        let conv = self.open(&project.id, &cid)?;
+        let dir = self.attachments_target(project, &conv)?;
+        let mut out = AttachOutcome::default();
+        for p in paths {
+            let source = std::path::Path::new(p);
+            let name = source
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.clone());
+            if out.added.len() >= attachments::MAX_FILES {
+                out.refused.push(Refused {
+                    name,
+                    reason: attachments::too_many(),
+                });
+                continue;
+            }
+            if !source.is_absolute() {
+                out.refused.push(Refused {
+                    name,
+                    reason: "Not an absolute path.".into(),
+                });
+                continue;
+            }
+            match attachments::copy_in(&self.data_dir, &dir, source) {
+                Ok(a) => out.added.push(a),
+                Err(e) => out.refused.push(Refused {
+                    name,
+                    reason: e.message().to_string(),
+                }),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Saves pasted bytes (a screenshot) into the chat's attachments folder.
+    pub fn attach_bytes(
+        &self,
+        project: &ProjectRef,
+        chat_id: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> CortexResult<Attachment> {
+        self.gate.check()?;
+        let cid = up(chat_id);
+        let conv = self.open(&project.id, &cid)?;
+        let dir = self.attachments_target(project, &conv)?;
+        attachments::save_bytes(&self.data_dir, &dir, name, bytes)
+    }
+
+    /// A chip removed before Send: its copy goes, unless a message already carries it (sent
+    /// attachments stay with their chat).
+    pub fn discard_attachment(
+        &self,
+        project: &ProjectRef,
+        chat_id: &str,
+        rel: &str,
+    ) -> CortexResult<()> {
+        self.gate.check()?;
+        let cid = up(chat_id);
+        let conv = self.open(&project.id, &cid)?;
+        let dir = self.attachments_dir(project, &conv);
+        let sent = conv
+            .messages
+            .iter()
+            .filter_map(|m| m.attachments.as_ref())
+            .flatten()
+            .any(|a| a.path == rel);
+        if sent {
+            return Ok(());
+        }
+        let path = attachments::resolve(&self.data_dir, rel)?;
+        if path.parent() != Some(dir.as_path()) {
+            return Err(CortexError::InvalidData(
+                "That attachment belongs to another chat.".into(),
+            ));
+        }
+        std::fs::remove_file(&path).map_err(|e| CortexError::io("attachment", &e))
     }
 
     /// «Retry»: relaunches the user's last message without duplicating it (the error goes away).
@@ -1944,6 +2151,7 @@ impl ChatStore {
             .last_user_message()
             .ok_or_else(|| CortexError::InvalidData("No message to send again.".into()))?;
         let prompt = last.text.clone();
+        let full_prompt = Self::prompt_of(&self.data_dir, last);
         // T23b: a retry goes to Cortex only if the message did (marked when the user sent it), never
         // by reading the text again: a bot's «@cortex …» stays the agent's.
         let cortex = match self.cortex_kind(&c, &prompt) {
@@ -1958,7 +2166,15 @@ impl ChatStore {
             }
         })?;
         self.refresh_workspace_state(&cid);
-        self.launch_with(project, &cid, prompt, None, sink, Starter::User, cortex)
+        self.launch_with(
+            project,
+            &cid,
+            full_prompt,
+            None,
+            sink,
+            Starter::User,
+            cortex,
+        )
     }
 
     /// «Restart with a summary»: new Claude session and, before the last message, the local summary of
@@ -1978,6 +2194,7 @@ impl ChatStore {
                 "Claude is already answering in this chat.".into(),
             ));
         }
+        let data_dir = self.data_dir.clone();
         let prompt = self.mutate(&cid, Save::Now, |c| {
             while c.messages.last().is_some_and(|m| m.failure.is_some()) {
                 c.messages.pop();
@@ -1989,7 +2206,7 @@ impl ChatStore {
             c.messages.push(Message::system(
                 "New Claude session with a summary of the latest exchanges (built by Cortex, without a model).",
             ));
-            c.last_user_message().map(|m| m.text.clone())
+            c.last_user_message().map(|m| Self::prompt_of(&data_dir, m))
         })?;
         match prompt {
             Some(p) => self
@@ -2051,6 +2268,7 @@ impl ChatStore {
         }
         self.stop(&cid);
         let label = grant.label();
+        let data_dir = self.data_dir.clone();
         let resend = self.mutate(&cid, Save::Now, |c| {
             c.permissions = perms.clone();
             if grant == PermissionGrant::EditMode {
@@ -2070,7 +2288,7 @@ impl ChatStore {
             let covered = idx
                 .and_then(|i| c.messages[i].permission_notice.as_ref())
                 .is_some_and(|n| n.denials.iter().all(|d| is_granted(d, &n.added)));
-            let prompt = c.last_user_message().map(|m| m.text.clone());
+            let prompt = c.last_user_message().map(|m| Self::prompt_of(&data_dir, m));
             if latest && covered {
                 if let Some(p) = prompt {
                     let added = idx
@@ -2506,7 +2724,19 @@ impl ChatStore {
             }),
             None => {
                 let known = self.known_mcp_servers(&current, &directory);
-                runner::arguments(
+                // T22f: an area chat with attachments reaches their folders with `--add-dir`.
+                let attach_dirs = if self.bot_mode || cortex.is_some() || current.is_ask() {
+                    vec![]
+                } else {
+                    let all: Vec<&Attachment> = current
+                        .messages
+                        .iter()
+                        .filter_map(|m| m.attachments.as_ref())
+                        .flatten()
+                        .collect();
+                    attachments::area_dirs(&self.data_dir, &all)
+                };
+                runner::arguments_with_attachments(
                     &message,
                     &session_id,
                     resume,
@@ -2515,6 +2745,7 @@ impl ChatStore {
                     &known,
                     self.cfg.model.as_deref(),
                     current.workspace.session_id.is_some(),
+                    &attach_dirs,
                 )
             }
         };

@@ -213,7 +213,13 @@ export type Message = {
   permissionNotice?: PermissionNotice
   /** T10a: turn captured in the terminal by the hooks. T23b: `cortex`, a message to or from Cortex in an area or bot chat. */
   via?: 'terminal' | 'cortex'
+  /** T22f: files attached to a user message (copies in the chat's attachments folder). Optional: Swift ignores it. */
+  attachments?: Attachment[]
 }
+/** T22f: an attached file. Rust: `chat::attachments::Attachment`. `path` is relative to the data folder. */
+export type Attachment = { name: string; path: string; size: number; mime: string }
+/** T22f: what `attach_files` did. Rust: `chat::attachments::AttachOutcome`. */
+export type AttachOutcome = { added: Attachment[]; refused: { name: string; reason: string }[] }
 /** T10a: a stretch of the conversation spent in the terminal. */
 export type TerminalSpan = { terminalID: string; startedAt: string; endedAt?: string }
 export type ChatPermissions = { bash: 'off' | 'rules' | 'full'; bashRules: string[]; projectServers: boolean; mcp: 'none' | 'all' | 'allowlist'; mcpRules: string[] }
@@ -663,9 +669,20 @@ const isTerminalSpan = (v: unknown): v is TerminalSpan =>
   isObj(v) && only(v, ['terminalID', 'startedAt'], ['endedAt']) && isStr(v.terminalID) && isStr(v.startedAt) && (v.endedAt === undefined || isStr(v.endedAt))
 const isPermissions = (v: unknown): v is ChatPermissions => isObj(v) && keys(v, ['bash', 'bashRules', 'projectServers', 'mcp', 'mcpRules'])
 
+export const isAttachment = (v: unknown): v is Attachment =>
+  isObj(v) && keys(v, ['name', 'path', 'size', 'mime']) && isStr(v.name) && isStr(v.path) && isNum(v.size) && isStr(v.mime)
+export const isAttachOutcome = (v: unknown): v is AttachOutcome =>
+  isObj(v) &&
+  keys(v, ['added', 'refused']) &&
+  Array.isArray(v.added) &&
+  v.added.every(isAttachment) &&
+  Array.isArray(v.refused) &&
+  v.refused.every((r) => isObj(r) && keys(r, ['name', 'reason']) && isStr(r.name) && isStr(r.reason))
+
 export const isMessage = (v: unknown): v is Message =>
   isObj(v) &&
-  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice', 'via']) &&
+  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice', 'via', 'attachments']) &&
+  (v.attachments === undefined || (Array.isArray(v.attachments) && v.attachments.every(isAttachment))) &&
   (v.via === undefined || v.via === 'terminal' || v.via === 'cortex') &&
   isStr(v.id) &&
   isRole(v.role) &&

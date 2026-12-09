@@ -32,6 +32,8 @@ export type WritesStats = {
 }
 import {
   type AreaIconView,
+  type Attachment,
+  type AttachOutcome,
   type RealDataStatus,
   isBootInfo,
   isCortexError,
@@ -147,6 +149,8 @@ import {
 export type OnChatEvent = (e: ChatEvent) => void
 /** PTY bytes (UTF-8 never split mid-character by Rust). */
 export type OnTerminalData = (bytes: Uint8Array) => void
+/** T22f: a native file drag over the window. */
+export type FileDropEvent = { type: 'over'; x: number; y: number } | { type: 'drop'; paths: string[]; x: number; y: number } | { type: 'leave' }
 export type OnSessionLog = (e: SessionLogEvent) => void
 
 /** Global events from Rust (watcher, locks, write gate). */
@@ -216,7 +220,25 @@ export type IpcClient = {
   setChatMode(projectId: string, chatId: string, mode: ChatMode, confirmMainFolderWrite?: boolean): Promise<ChatSummary>
   setChatWorkspace(projectId: string, chatId: string, workspace: ChatWorkspace): Promise<ChatSummary>
   listWorkspaces(projectId: string): Promise<ChatWorkspace[]>
-  sendMessage(projectId: string, chatId: string, text: string, onEvent: OnChatEvent): Promise<string>
+  /** T22f: `attachments` = the chat's copies (`attachFiles`, `attachPasted`), only when there are any. */
+  sendMessage(projectId: string, chatId: string, text: string, onEvent: OnChatEvent, attachments?: string[]): Promise<string>
+  /** T22f: copies (never moves) files into the chat's attachments folder; what cannot be attached comes back with its reason. */
+  attachFiles(projectId: string, chatId: string, paths: string[]): Promise<AttachOutcome>
+  /** T22f: a pasted image's bytes (base64), saved as `pasted-<yyyyMMdd-HHmmss>.png`. */
+  attachPasted(projectId: string, chatId: string, base64: string): Promise<Attachment>
+  /** T22f: a chip removed before Send: its copy goes (a sent one stays). */
+  discardAttachment(projectId: string, chatId: string, path: string): Promise<void>
+  /** T22f: a stored attachment's bytes, from the local copy (≤ 20 MB). */
+  readAttachment(path: string): Promise<Uint8Array>
+  attachmentsExist(paths: string[]): Promise<boolean[]>
+  revealAttachment(path: string): Promise<void>
+  /** T22f: files chosen in the system dialog (several), `[]` if cancelled. */
+  pickAttachments(): Promise<string[]>
+  /** T22f: paths dropped on the window (Tauri's drop event), with the drop point in CSS pixels; `over` while dragging. */
+  onFileDrop(handler: (e: FileDropEvent) => void): Promise<() => void>
+  /** T22f smoke only (debug builds): which launch (1 or 2) and the fixture files in /tmp. */
+  smokeAttachInfo(): Promise<{ phase: number; files: string[] }>
+  smokeAttachReport(report: Record<string, unknown>): Promise<void>
   retryTurn(projectId: string, chatId: string, onEvent: OnChatEvent): Promise<string>
   stopTurn(chatId: string): Promise<void>
   continueWaiting(chatId: string): Promise<void>
@@ -554,7 +576,29 @@ export const tauriClient: IpcClient = {
   setChatMode: (projectId, chatId, mode, confirmMainFolderWrite) => call<ChatSummary>('set_chat_mode', { projectId, chatId, mode, confirmMainFolderWrite: confirmMainFolderWrite ?? null }),
   setChatWorkspace: (projectId, chatId, workspace) => call<ChatSummary>('set_chat_workspace', { projectId, chatId, workspace }),
   listWorkspaces: (projectId) => call<ChatWorkspace[]>('list_workspaces', { projectId }),
-  sendMessage: (projectId, chatId, text, onEvent) => call<string>('send_message', { projectId, chatId, text, onEvent: channel(onEvent) }),
+  sendMessage: (projectId, chatId, text, onEvent, attachments) => call<string>('send_message', { projectId, chatId, text, attachments: attachments?.length ? attachments : null, onEvent: channel(onEvent) }),
+  attachFiles: (projectId, chatId, paths) => call<AttachOutcome>('attach_files', { projectId, chatId, paths }),
+  attachPasted: (projectId, chatId, base64) => call<Attachment>('attach_pasted', { projectId, chatId, data: base64 }),
+  discardAttachment: (projectId, chatId, path) => call<void>('discard_attachment', { projectId, chatId, path }),
+  readAttachment: async (path) => toBytes(await call<unknown>('read_attachment', { path })),
+  attachmentsExist: (paths) => call<boolean[]>('attachments_exist', { paths }),
+  revealAttachment: (path) => call<void>('reveal_attachment', { path }),
+  async pickAttachments() {
+    const picked = await open({ multiple: true, directory: false, title: P.chooseAttachments })
+    return Array.isArray(picked) ? picked : typeof picked === 'string' ? [picked] : []
+  },
+  async onFileDrop(handler) {
+    const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+    return getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload
+      const scale = window.devicePixelRatio || 1
+      if (p.type === 'over' || p.type === 'enter') handler({ type: 'over', x: p.position.x / scale, y: p.position.y / scale })
+      else if (p.type === 'drop') handler({ type: 'drop', paths: p.paths, x: p.position.x / scale, y: p.position.y / scale })
+      else if (p.type === 'leave') handler({ type: 'leave' })
+    })
+  },
+  smokeAttachInfo: () => call<{ phase: number; files: string[] }>('smoke_attach_info'),
+  smokeAttachReport: (report) => call<void>('smoke_attach_report', { report }),
   retryTurn: (projectId, chatId, onEvent) => call<string>('retry_turn', { projectId, chatId, onEvent: channel(onEvent) }),
   stopTurn: (chatId) => call<void>('stop_turn', { chatId }),
   continueWaiting: (chatId) => call<void>('continue_waiting', { chatId }),

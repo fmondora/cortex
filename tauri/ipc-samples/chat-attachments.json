@@ -1,0 +1,84 @@
+{
+  "conversation": {
+    "id": "8C1CC2B5-7E06-45C9-877D-451B2FB589EC",
+    "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+    "title": "What is in the screenshot?",
+    "claudeSessionID": "4cec5aae-aa41-4119-a471-32606b09713e",
+    "sessionStarted": true,
+    "createdAt": "2026-12-05T15:08:05Z",
+    "updatedAt": "2026-12-05T15:08:05Z",
+    "mode": "readOnly",
+    "workspace": {},
+    "permissions": {
+      "bash": "off",
+      "bashRules": [],
+      "projectServers": false,
+      "mcp": "none",
+      "mcpRules": []
+    },
+    "knownMCPServers": [],
+    "model": "modello-finto",
+    "lastTurnDirectory": "/tmp/cortex-tauri-test-0rMmpa/progetto",
+    "terminalSpans": [
+      {
+        "terminalID": "10000000-0000-0000-0000-000000000002",
+        "startedAt": "2026-12-05T15:10:00Z",
+        "endedAt": "2026-12-05T15:25:00Z"
+      },
+      {
+        "terminalID": "10000000-0000-0000-0000-000000000002",
+        "startedAt": "2026-12-05T15:40:00Z"
+      }
+    ],
+    "messages": [
+      {
+        "id": "118CD328-0025-432E-9840-12E9F7E3645E",
+        "role": "user",
+        "text": "What is in the screenshot?",
+        "date": "2026-12-05T15:08:05Z",
+        "status": "complete",
+        "attachments": [
+          {
+            "name": "pasted-20261209-101500.png",
+            "path": "attachments/8C1CC2B5-7E06-45C9-877D-451B2FB589EC/pasted-20261209-101500.png",
+            "size": 48213,
+            "mime": "image/png"
+          },
+          {
+            "name": "spec (v2).pdf",
+            "path": "attachments/8C1CC2B5-7E06-45C9-877D-451B2FB589EC/spec (v2).pdf",
+            "size": 1572864,
+            "mime": "application/pdf"
+          }
+        ]
+      },
+      {
+        "id": "DF2DB6FA-21F6-4DE3-AE53-2B762C87A08E",
+        "role": "assistant",
+        "text": "Non ho potuto.",
+        "date": "2026-12-05T15:08:05Z",
+        "status": "complete"
+      }
+    ]
+  },
+  "attachOutcome": {
+    "added": [
+      {
+        "name": "pasted-20261209-101500.png",
+        "path": "attachments/8C1CC2B5-7E06-45C9-877D-451B2FB589EC/pasted-20261209-101500.png",
+        "size": 48213,
+        "mime": "image/png"
+      }
+    ],
+    "refused": [
+      {
+        "name": "big.mov",
+        "reason": "Larger than 20 MB: attach a smaller file."
+      },
+      {
+        "name": "link.txt",
+        "reason": "A symbolic link: attach the file it points to instead."
+      }
+    ]
+  }
+}

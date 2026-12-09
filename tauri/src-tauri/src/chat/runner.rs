@@ -139,6 +139,55 @@ pub fn arguments(
     Ok(args)
 }
 
+/// T22f: an area chat turn whose messages have attachments: [`arguments`] plus, for each attachments
+/// folder, `--add-dir <dir>` (the flag bot turns already pass) and `Edit(/<dir>/**)` `Write(/<dir>/**)`
+/// in `--disallowedTools` (a rule's `//` prefix is an absolute path in Claude Code's permission rules),
+/// so `Read` reaches the copies and nothing writes there. With `attach_dirs` empty the arguments are
+/// exactly [`arguments`]' (byte-identical argv without attachments).
+#[allow(clippy::too_many_arguments)]
+pub fn arguments_with_attachments(
+    prompt: &str,
+    session_id: &str,
+    resume: bool,
+    mode: ChatMode,
+    permissions: &ChatPermissions,
+    known_mcp: &[String],
+    model: Option<&str>,
+    in_worktree: bool,
+    attach_dirs: &[String],
+) -> Result<Vec<String>, Vec<String>> {
+    let mut args = arguments(
+        prompt,
+        session_id,
+        resume,
+        mode,
+        permissions,
+        known_mcp,
+        model,
+        in_worktree,
+    )?;
+    if attach_dirs.is_empty() {
+        return Ok(args);
+    }
+    if let Some(i) = args.iter().position(|a| a == "--disallowedTools") {
+        if let Some(list) = args.get_mut(i + 1) {
+            for d in attach_dirs {
+                for tool in ["Edit", "Write"] {
+                    if !list.is_empty() {
+                        list.push(' ');
+                    }
+                    list.push_str(&format!("{tool}(/{d}/**)"));
+                }
+            }
+        }
+    }
+    for d in attach_dirs {
+        args.push("--add-dir".into());
+        args.push(d.clone());
+    }
+    Ok(args)
+}
+
 /* ---------- Eseguibile ---------- */
 
 static LOGIN_SHELL_CLAUDE: OnceLock<Option<PathBuf>> = OnceLock::new();

@@ -8,7 +8,23 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T22e**: **pipeline states, zoom and pan, agent popover** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
+**Status: round T22f**: **attachments in area and bot chats** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
+§6, improvement I22; T16b is on hold). The composer of an area chat and of a Claude Code bot's chat takes files:
+📎 (the system picker, several files), a drop on the chat pane, or ⌘V of an image (a screenshot); a file copied in
+the Finder and pasted says «Drag the file instead». Each file is **copied** (never moved, symlinks refused) into
+`<data>/attachments/<chatId>/` (area chat) or `<data>/bots/<slug>/attachments/<chatId>/` (bot chat), names
+sanitised, collisions suffixed (`name 2.png`), at most 10 files of 20 MB each per message. The prompt gets an
+«Attached files» block of absolute paths, the turn reads them with `Read`: an area turn gets `--add-dir` on its
+attachments folder (plus `Edit`/`Write` denials on it), a bot turn already runs in its folder. No new CLI flag:
+`claude --help` has no local-image flag, so images go by path too. The user message keeps an optional
+`attachments` key (old chat files read, Swift ignores it); without attachments the argv is **byte-identical**.
+The transcript shows thumbnails (from the local copy, through an `invoke` returning bytes, no asset protocol)
+and name · size; click: images in a viewer, text and Markdown in an item tab, anything else «Show in Finder». A
+missing copy says «File no longer available». Where the turn has no `Read` (Ask, the Cortex chat, Codex and Qwen
+bots) or the data folder is read-only the 📎 is disabled with the reason. Details in «Attachments in area and bot
+chats (T22f)»; try it in «Try T22f by hand»; smoke `scripts/smoke-t22f.sh` (`CORTEX_SMOKE=chat-attachments`).
+
+Round T22e: **pipeline states, zoom and pan, agent popover** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
 §5, improvement I20; T16b is on hold). `pipeline.json` may declare optional **system states** (`states`, and on
 each node `from` / `to`, on a gate also `onReject`); without them the board derives implicit ones («Start»,
 «after <node>», «Done»). Validation of the states only **warns** (shown under the board, never blocking). Runs
@@ -1942,6 +1958,40 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T22f by hand
+
+Isolated data in `/tmp` (never the real folder), the fake Claude in the `attachments` scenario (it «reads» each
+path of the block only inside the turn's folder or an `--add-dir` one, and logs its SHA-256), files made in `/tmp`:
+
+```sh
+cd tauri
+P=/tmp/cortex-try-t22f; rm -rf $P; mkdir -p $P/home $P/data $P/area $P/files
+echo '# Try area' > $P/area/README.md
+printf '# Notes\n\nA *Markdown* attachment.\n' > $P/files/notes.md
+/usr/bin/python3 -I -c 'import zlib,struct,sys
+c=lambda t,d:struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d)&0xffffffff)
+raw=b"".join(b"\0"+b"".join(bytes([x*4%256,y*5%256,90]) for x in range(64)) for y in range(48))
+open(sys.argv[1],"wb").write(b"\x89PNG\r\n\x1a\n"+c(b"IHDR",struct.pack(">IIBBBBB",64,48,8,2,0,0,0))+c(b"IDAT",zlib.compress(raw))+c(b"IEND",b""))' $P/files/shot.png
+run() { env HOME=$P/home SHELL=/bin/sh CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory CORTEX_TRASH_DIR=$P/trash \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=attachments \
+  FAKE_CLAUDE_LOG=$P/fake.log FAKE_CLAUDE_ATTACH_LOG=$P/attach.log src-tauri/target/debug/cortex-tauri }
+run
+```
+
+«Add area» → `$P/area`, a new chat. Click 📎 and pick `$P/files/shot.png` and `notes.md` (two chips with name and
+size, × removes one); or drag them from the Finder onto the chat pane («Drop to attach»); or copy an image
+(⌘⇧⌃4) and ⌘V in the composer. Send «What is in these files?»: the answer is «Read 2 of 2 attached files.»; the
+user message shows the thumbnail and «notes.md · 1 KB». Click the thumbnail (a viewer, Esc closes), click
+`notes.md` (a tab with the Markdown). `ls $P/data/attachments/*/` has the copies; `cat $P/attach.log` the paths
+with their hashes and «reachable»; `tr '\036' ' ' < $P/fake.log | grep -A1 -- --add-dir` the attachments folder.
+A 21 MB file (`mkfile 21m $P/files/big.bin`) or an 11th file is refused with the reason; a symlink too. Agents →
+a new bot from the Claude template, enable `$P/area`, its chat: same, the copies under
+`$P/data/bots/<slug>/attachments/`. Ask and the Cortex chat show 📎 disabled with the reason. Delete the bot:
+its folder, attachments included, goes to `$P/trash`. Quit, `run` again, reopen the chat: the thumbnail is back;
+`rm $P/data/attachments/*/shot.png` and reopen: «File no longer available». At the end `rm -rf $P`.
+
+The smoke: `zsh scripts/smoke-t22f.sh` (`CORTEX_SMOKE=chat-attachments`, two launches, ~2 s).
+
 ### Try T22e by hand
 
 Isolated data in `/tmp` (never the real folder), the fake Claude, the «Fonderia» with states:
@@ -2705,6 +2755,119 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Attachments in area and bot chats (T22f)
+
+**Where the copies go.** Area chat: `<data>/attachments/<CHAT-ID>/<name>`; bot chat:
+`<data>/bots/<slug>/attachments/<CHAT-ID>/<name>` (the chat id upper-case, as the chat files). A file is copied
+when it is added (the chips are real copies; × deletes an unsent copy, never a sent one), byte for byte, through a
+temporary file in the same folder, given its final name at the end with a hard link (which fails if the name
+exists, so two attaches at once never overwrite each other); the source is opened read-only and never modified.
+The attachments folder and every folder above it inside the data folder must be real folders (a link planted
+there, say by a bot in its own folder, is refused), and a copy is read back (thumbnail, viewer) only without
+following a link and only if it is still the file checked. Refused,
+with the reason in English under the composer: a symlink (`symlink_metadata` on the source, and the target is
+checked inside the attachments folder after sanitising), a folder or anything that is not a regular file, a file
+over 20 MB, the 11th file of a message. Names: only the last path component, control characters, `/`, `\` and `:` removed, leading dots and spaces trimmed (empty → `attachment`),
+at most 120 bytes, a collision becomes `name 2.ext`, `name 3.ext`…; a pasted image is `pasted-YYYYMMDD-HHMMSS.<ext>`,
+the extension from its bytes (PNG, JPEG, GIF, WebP, TIFF, HEIC; anything else `.png`) so name, MIME type and content
+agree.
+Chats are archived, never deleted, so the attachments of an area chat stay; deleting a bot moves its whole folder,
+attachments included, to the Trash.
+
+**The message form.** The user message gains an optional key (absent when there are none, so a chat without
+attachments is written exactly as before; an older chat file reads unchanged; Swift's synthesised `Codable` ignores
+the key: a chat rewritten by the Swift app loses it, the copies stay on disk):
+
+```json
+{ "id": "…", "role": "user", "text": "What is in the screenshot?", "date": "…", "status": "complete",
+  "attachments": [ { "name": "screen shot.png", "path": "attachments/8C1CC2B5-…/screen shot.png",
+                     "size": 48213, "mime": "image/png" } ] }
+```
+
+`path` is relative to the data folder (bot chats: `bots/<slug>/attachments/<CHAT-ID>/<name>`). Sample:
+`ipc-samples/chat-attachments.json` (also an `attachOutcome` with `added` and `refused`). **The prompt** sent to the
+turn (and rebuilt the same way by Retry, «Restart with summary» and «Allow and retry», keeping only the entries that
+still resolve to a copy: an edited chat file cannot point the turn elsewhere) is the text, a blank line and:
+
+```
+Attached files (read them with the Read tool):
+- /…/attachments/8C1CC2B5-…/screen shot.png (image/png, 47 KB)
+```
+
+A message with only attachments is allowed (the prompt is the block alone; the chat title is the first file's
+name). `@cortex` one-shots refuse attachments.
+
+**The flags: `claude --help` read, no flag assumed.** Read on Claude Code 2.1.340 (the installed `claude`, `--help`
+only, never run otherwise): `--add-dir <directories...>` «More directories Claude can access» (as the help words it) is the
+one used; `--allowedTools` / `--disallowedTools` take a comma- or space-separated list with patterns in
+parentheses. There is **no local-image flag**: `--file <specs...>` is «Files to download at startup. Format:
+file_id:relative_path» (the Files API, not a local file), so images go by path like every other file (§6.4)
+and Claude Code's `Read` opens them as images. An area turn with attachments gets, for every existing
+`attachments/<CHAT-ID>` folder referenced by the chat's messages (resolved: Claude Code matches its rules on the real
+path, `/tmp/…` is `/private/tmp/…`), `--add-dir <that folder>` and
+` Edit(/<folder>/**) Write(/<folder>/**)` appended to its `--disallowedTools` value (the `//` prefix means an
+absolute path in Claude Code permission rules: from Claude Code's permission documentation, not shown by
+`--help`, so an inference here; the read-only and plan modes have no `Edit`/`Write` anyway). A bot turn runs with
+the bot folder as its directory, so its attachments are already inside it: no extra flag. Without attachments
+nothing is added: every chat and bot argv test is unchanged and green.
+
+**Which turns may read the files (`Read`)** — and so where 📎, drop and paste work:
+
+| Turn | Tools | `Read` | Attachments |
+|---|---|---|---|
+| Area chat, read-only mode | `Read Glob Grep` | yes | yes (`--add-dir` on the folder) |
+| Area chat, plan mode | `Read Glob Grep` (`--permission-mode plan`) | yes | yes |
+| Area chat, edit mode | `Read Glob Grep Edit Write` | yes | yes (`Edit`/`Write` denied on the folder) |
+| Claude Code bot chat (every bot mode) | `Read Glob Grep` + its `cortex_*` server | yes | yes (folder inside the bot's) |
+| Ask (`Ask` tab of an area) | `--tools ""` | no | disabled: «Ask reads only the area’s knowledge» |
+| The Cortex chat (home) | `--tools ""` | no | disabled: «The Cortex chat does not take attachments» |
+| Codex bot | read-only sandbox, shell only; no file read verified by the probe | not verified | disabled: «This bot’s engine has no verified file read» |
+| Qwen Code bot | `read_file` listed, but no file read exercised by the probe | not verified | disabled: same |
+| Grok bot (does not run) | — | — | disabled: same |
+| Any chat, data folder read-only | — | — | disabled: «The data folder is read-only» |
+
+The backend refuses the same cases (a stale UI cannot get around it): for bots it decides on the engine (Claude
+Code or not), not on whether a binary resolves. A bot not loaded yet counts as «not Claude Code» in the UI.
+
+**Known limit.** A chip's copy exists from the moment it is added: if the app quits before Send, the copy stays in
+the chat's folder (never deleted with the chat, as chats are archived), and the chat's next area turn can read it
+through `--add-dir`, being in that folder. × removes it (also after the bot's engine changed).
+
+**The transcript.** Under the user's bubble: images as thumbnails (the bytes of the local copy through
+`read_attachment`, at most 20 MB, shown as a `data:` URL: the CSP and the closed asset protocol are not widened;
+never a network URL), other files as name · size. Click: an image opens a viewer (Esc closes); a text or Markdown
+file opens an item tab (kind `attachment`, restored on restart only if the copy still exists); anything else
+«Show in Finder» (`open -R`, the right-click menu too). A copy gone from disk shows «File no longer available».
+
+**New IPC commands**: `attach_files(projectId, chatId, paths)` and `attach_pasted(projectId, chatId, data)`
+→ `AttachOutcome { added, refused: [{ name, reason }] }`; `discard_attachment`, `read_attachment(path)` (raw
+bytes), `attachments_exist(paths)`, `reveal_attachment(path)`; `send_message` gains an optional `attachments`
+(relative paths, checked again: inside this chat's folder, ≤ 20 MB, ≤ 10).
+
+**Acceptance criteria and their tests.**
+
+| Criterion | Test |
+|---|---|
+| Copy byte-identical, source unchanged, never moved | `tests/t22f_attachments.rs` `copy_is_byte_identical_and_leaves_the_source`; smoke-t22f (hash and mtime of the sources) |
+| Names sanitised, collisions suffixed | `names_are_sanitised_and_collisions_suffixed` |
+| 21 MB and the 11th file refused with a reason | `limits_21_mb_and_the_11th_file_are_refused`; vitest t22f `limits…` |
+| Symlinks, folders, paths outside refused | `symlinks_folders_and_paths_outside_are_refused`, `links_planted_on_the_way_are_refused_and_reads_are_capped` |
+| Two attaches at once never overwrite a copy | `concurrent_attaches_never_overwrite_each_other`; vitest t22f `two attaches at once never pass 10 chips…` |
+| Prompt block, the turn reads every path, retry rebuilds it | `message_form_and_the_turn_reads_every_path`; smoke-t22f (`pathsArrived` 4, `identical` 4) |
+| `--add-dir` only with attachments, argv identical without | `area_argv_gains_add_dir_only_with_attachments`; every existing argv test unchanged |
+| Optional key round-trips, old chat file reads | `the_optional_key_round_trips_and_an_old_chat_file_reads`; `tests/ipc_samples.rs` `chat_attachments`; vitest `ipc.test.ts` T22f sample |
+| Ask, Cortex chat, read-only refused; × discards | `ask_cortex_read_only_and_discard`; vitest t22f reasons, read-only, Ask |
+| Bot attachments in the bot folder, to the Trash with it | `bot_chat_attachments_live_in_the_bot_folder_and_go_to_the_trash_with_it` |
+| Codex / Qwen / Grok bot refused, Claude Code bot on | `a_bot_on_an_engine_without_verified_file_read_refuses`; vitest t22f Codex bot, Claude Code bot |
+| The Cortex chat refused | `the_cortex_chat_refuses_attachments`; vitest t22f `the Cortex chat: 📎 off with why` |
+| Picker, drop, paste, «Drag the file instead», chips | vitest t22f |
+| Thumbnails, name · size, missing file, viewer, Show in Finder, Markdown tab | vitest t22f; smoke-t22f (thumbnails after the relaunch) |
+
+**Deviations from the T22f spec.** (1) A file that is neither an image nor text opens «Show in Finder» rather
+than an app (no external app is launched by Cortex). (2) The Cortex chat (home) has no `Read`, so its 📎 is
+disabled like Ask's. (3) Codex and Qwen bots are disabled: their file read is not verified by the probe. (4) Files
+are copied when added, not at send: the chips are the copies and × deletes them.
 
 ## Pipeline states, zoom and the agent popover (T22e)
 

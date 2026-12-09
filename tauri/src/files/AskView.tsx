@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { PanelTop, Plus, Sparkles } from 'lucide-react'
-import { Composer } from '../chat/Composer'
+import { Composer, type ComposerAttach } from '../chat/Composer'
 import { MessageList } from '../chat/MessageList'
 import { toItems, type MessageActions } from '../chat/Messages'
 import type { Project } from '../ipc/types'
@@ -20,6 +20,8 @@ import { chatTitle, L, P } from '../ui/labels'
 
 const pill = 'flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40'
 const NONE: never[] = []
+/** T22f: Ask has no `Read` (its agent only searches the area's knowledge): 📎 shows off, with why. */
+const ASK_ATTACH: ComposerAttach = { pending: NONE, disabledReason: P.attachAsk, error: null, onPick: () => undefined, onPasteImage: () => undefined, onPasteRefused: () => undefined, onRemove: () => undefined }
 
 export function AskView({ project }: { project: Project }) {
   const pid = project.id
@@ -129,7 +131,7 @@ export function AskView({ project }: { project: Project }) {
           {error ?? snapError}
         </p>
       )}
-      <Composer value={draft} onChange={setDraft} onSend={(t) => void send(t)} onStop={() => chatId && useChats.getState().stop(chatId)} running={running} disabled={!!disabledReason} disabledReason={disabledReason} placeholder={P.askPlaceholder} />
+      <Composer value={draft} onChange={setDraft} onSend={(t) => void send(t)} onStop={() => chatId && useChats.getState().stop(chatId)} running={running} disabled={!!disabledReason} disabledReason={disabledReason} placeholder={P.askPlaceholder} attach={ASK_ATTACH} />
     </div>
   )
 }

@@ -149,7 +149,7 @@ impl TabsState {
 /// At most this many panes (2×2).
 pub const MAX_PANES: usize = 4;
 /// The tab kinds a layout keeps (`note`/`file` by path, the others by their reference).
-pub const LAYOUT_KINDS: [&str; 9] = [
+pub const LAYOUT_KINDS: [&str; 10] = [
     "note",
     "file",
     "memory",
@@ -159,6 +159,8 @@ pub const LAYOUT_KINDS: [&str; 9] = [
     "ask",
     "mcpResult",
     "askAnswer",
+    // T22f: a chat attachment open read-only (`attachment:<path relative to the data folder>`).
+    "attachment",
 ];
 const MAX_REF: usize = 4096;
 const MAX_LAYOUT_TITLE: usize = 300;

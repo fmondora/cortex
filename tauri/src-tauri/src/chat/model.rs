@@ -393,6 +393,10 @@ pub struct Message {
     /// T10a: `terminal` for turns coming from a stretch in the terminal (hooks). Swift ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
+    /// T22f: files attached to a user message (copied into the chat's attachments folder; paths
+    /// relative to the data folder). New optional key: Swift ignores it, older files read without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<super::attachments::Attachment>>,
 }
 
 impl Message {
@@ -407,6 +411,7 @@ impl Message {
             failure: None,
             permission_notice: None,
             via: None,
+            attachments: None,
         }
     }
 
@@ -418,6 +423,16 @@ impl Message {
     pub fn preview_text(&self) -> String {
         if let Some(t) = &self.tool {
             return format!("{} · {}", t.name, t.summary);
+        }
+        // T22f: a message with only attachments shows their names.
+        if self.text.trim().is_empty() {
+            if let Some(a) = self.attachments.as_ref().filter(|a| !a.is_empty()) {
+                return a
+                    .iter()
+                    .map(|a| a.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
         }
         self.text.lines().next().unwrap_or("").to_string()
     }

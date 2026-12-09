@@ -32,6 +32,8 @@ import {
   isChatEvent,
   isChatIndex,
   isConversation,
+  isAttachOutcome,
+  isMessage,
   isCortexError,
   isDataDirInfo,
   isRealDataStatus,
@@ -119,6 +121,16 @@ describe('IPC samples shared with Rust', () => {
     expect(isConversation(c)).toBe(true)
     expect(isConversation({ ...c, extra: 1 })).toBe(false)
     expect(isConversation({ ...c, mode: 'scrivi' })).toBe(false)
+  })
+  it('T22f: a message with attachments, and what attach_files answers', () => {
+    const s = sample('chat-attachments.json') as { conversation: unknown; attachOutcome: unknown }
+    expect(isConversation(s.conversation)).toBe(true)
+    expect(isAttachOutcome(s.attachOutcome)).toBe(true)
+    const c = s.conversation as { messages: Record<string, unknown>[] }
+    const user = c.messages.find((m) => m.role === 'user')!
+    expect(isMessage(user)).toBe(true)
+    expect(isMessage({ ...user, attachments: [{ name: 'a', path: 'p', size: '3', mime: 'x' }] })).toBe(false)
+    expect(isMessage({ ...user, attachments: undefined })).toBe(true)
   })
   it('conflict error', () => {
     const e = sample('error-conflict.json')

@@ -20,9 +20,10 @@ pub const WALK_TIMEOUT: Duration = Duration::from_secs(55);
 pub fn timeout_for(mode: Option<&str>) -> Duration {
     match mode {
         Some(WRITES_MODE) => WRITES_TIMEOUT,
-        Some("english" | "areas" | "areas-plant" | SCHEDULE_MODE | PERF_MODE | USABILITY_MODE) => {
-            WALK_TIMEOUT
-        }
+        Some(
+            "english" | "areas" | "areas-plant" | SCHEDULE_MODE | PERF_MODE | USABILITY_MODE
+            | ATTACH_MODE,
+        ) => WALK_TIMEOUT,
         Some(_) => CHAT_TIMEOUT,
         None => TIMEOUT,
     }
@@ -64,8 +65,9 @@ pub fn resting() -> bool {
 /// the same on the fake Qwen Code) and `area-icons` (T22c: one icon per kind, a relaunch, the five
 /// places, one removed) and `resume-all` (T22d: four launches, the whole saved state compared, a crash)
 /// and `pipeline-states` (T22e: the Fonderia with states up to the first HITL gate, the States view,
-/// zoom and Fit, the agent popover).
-pub const MODES: [&str; 37] = [
+/// zoom and Fit, the agent popover) and `chat-attachments` (T22f: an image and a PDF in an area chat and
+/// in a bot chat, the fake Claude hashing every listed path, a relaunch keeping the thumbnails).
+pub const MODES: [&str; 38] = [
     "chat",
     "terminal",
     "session",
@@ -103,7 +105,11 @@ pub const MODES: [&str; 37] = [
     ICONS_MODE,
     RESUME_MODE,
     STATES_MODE,
+    ATTACH_MODE,
 ];
+
+/// T22f (I22): attachments in area and bot chats (two launches).
+pub const ATTACH_MODE: &str = "chat-attachments";
 
 /// T22e (I20): the pipeline board's States view, zoom and agent popover on the Fonderia with states.
 pub const STATES_MODE: &str = "pipeline-states";

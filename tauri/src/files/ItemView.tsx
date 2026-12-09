@@ -24,11 +24,12 @@ import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { L, P, T } from '../ui/labels'
 import { AskView } from './AskView'
+import { dataUrl, pathOfRef } from '../chat/attachments'
 import { linesOf, renderedLine, selectInElement, useJump } from './jump'
 import type { TabItem } from './tabs'
 
 const pill = 'flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40'
-const KIND_LABEL: Record<TabItem['kind'], string> = { memory: 'Bot memory', chat: L.chat, session: L.session, mcp: 'MCP server', ask: L.ask, mcpResult: L.mcpResult, askAnswer: L.askAnswer }
+const KIND_LABEL: Record<TabItem['kind'], string> = { memory: 'Bot memory', chat: L.chat, session: L.session, mcp: 'MCP server', ask: L.ask, mcpResult: L.mcpResult, askAnswer: L.askAnswer, attachment: L.attachment }
 
 function ReadOnlyBadge() {
   return (
@@ -416,7 +417,63 @@ function SnapshotView({ project, item }: { project: Project; item: TabItem }) {
   )
 }
 
+/** T22f: a chat attachment, read-only: Markdown rendered, other text as it is, an image drawn. Bytes from
+ *  the local copy (`read_attachment`); a copy that is gone says so. */
+function AttachmentView({ item }: { item: TabItem }) {
+  const api = useApp((s) => s.api)
+  const path = pathOfRef(item.ref) ?? ''
+  const [state, setState] = useState<{ text?: string; url?: string; error?: string } | null>(null)
+  useEffect(() => {
+    if (!api || !path) return
+    let live = true
+    api.readAttachment(path).then(
+      (bytes) => {
+        if (!live) return
+        const mime = attachmentMime(item.title)
+        if (mime.startsWith('image/')) setState({ url: dataUrl(bytes, mime) })
+        else setState({ text: new TextDecoder().decode(bytes) })
+      },
+      () => live && setState({ error: P.fileGone }),
+    )
+    return () => {
+      live = false
+    }
+  }, [api, path, item.title])
+  const md = /\.(md|markdown)$/i.test(item.title)
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="item-view" data-kind="attachment" data-ref={item.ref}>
+      <Header item={item} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[var(--read)] px-8 pt-6 pb-24">
+          {state?.error ? (
+            <p role="alert" className="text-[14px] text-muted" data-testid="attachment-gone">
+              {state.error}
+            </p>
+          ) : state?.url ? (
+            <img src={state.url} alt={item.title} className="max-w-full rounded-xl" />
+          ) : state?.text !== undefined ? (
+            md ? (
+              <div className="text-[14.5px] leading-7" data-testid="attachment-text">
+                <FinishedText text={state.text} />
+              </div>
+            ) : (
+              <pre className="font-mono text-[12.5px] whitespace-pre-wrap" data-testid="attachment-text">
+                {state.text}
+              </pre>
+            )
+          ) : (
+            <div className="h-full" aria-busy="true" />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const attachmentMime = (name: string) => (/\.png$/i.test(name) ? 'image/png' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.gif$/i.test(name) ? 'image/gif' : /\.webp$/i.test(name) ? 'image/webp' : 'text/plain')
+
 export function ItemView({ project, item }: { project: Project; item: TabItem }) {
+  if (item.kind === 'attachment') return <AttachmentView item={item} />
   if (item.kind === 'mcpResult' || item.kind === 'askAnswer') return <SnapshotView project={project} item={item} />
   if (item.kind === 'ask') return <AskView project={project} />
   return item.kind === 'mcp' ? <McpView project={project} item={item} /> : <DocView project={project} item={item} />

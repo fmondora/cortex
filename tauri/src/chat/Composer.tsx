@@ -4,10 +4,13 @@
 // message as a relative path between backticks (the Swift app has no @file).
 // T23b: with `cortex`, a leading «@cortex » becomes a «Cortex» chip at the left of the field (the
 // draft keeps the text as typed); Backspace at the start of the field, or a click on the chip, removes it.
+// T22f: with `attach`, 📎 picks files and ⌘V pastes a screenshot; the pending files show as chips above
+// the field (× removes one) until Send. Where the turn cannot read them the controls are off, with why.
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
-import { ArrowUp, AtSign, Square } from 'lucide-react'
-import type { Hit } from '../ipc/types'
+import { useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
+import { ArrowUp, AtSign, File as FileGlyph, FileText, Image as ImageGlyph, Paperclip, Square, X } from 'lucide-react'
+import type { Attachment, Hit } from '../ipc/types'
+import { isImage, isTextLike, sizeLabel } from './attachments'
 import { L, P } from '../ui/labels'
 import { FileIcon } from '../files/FileTree'
 import { HitLabel, useFileSearch } from '../files/QuickOpen'
@@ -63,6 +66,46 @@ function MentionMenu({ projectId, q, sel, setSel, resultsRef, onPick }: { projec
   )
 }
 
+/** T22f: what the composer needs for attachments (the chat pane owns them). */
+export type ComposerAttach = {
+  pending: Attachment[]
+  /** Why 📎, drop and paste are off here; `null` = on. */
+  disabledReason: string | null
+  error: string | null
+  onPick(): void
+  /** A pasted image's bytes. */
+  onPasteImage(blob: Blob): void
+  /** A paste that cannot become an attachment (`message`: why). */
+  onPasteRefused(message: string): void
+  onRemove(path: string): void
+}
+
+export function AttachmentGlyph({ a, className = 'size-3.5' }: { a: Pick<Attachment, 'mime'>; className?: string }) {
+  if (isImage(a)) return <ImageGlyph className={className} aria-hidden />
+  if (isTextLike(a)) return <FileText className={className} aria-hidden />
+  return <FileGlyph className={className} aria-hidden />
+}
+
+function PendingChips({ attach }: { attach: ComposerAttach }) {
+  if (attach.pending.length === 0) return null
+  return (
+    <ul className="mb-1.5 flex flex-wrap gap-1.5" aria-label={L.attachedFiles} data-testid="pending-attachments">
+      {attach.pending.map((a) => (
+        <li key={a.path} data-testid="attachment-chip" data-path={a.path} className="flex max-w-[260px] items-center gap-1.5 rounded-full border border-line bg-bubble py-0.5 pr-1 pl-2.5 text-[12.5px]">
+          <AttachmentGlyph a={a} />
+          <span className="min-w-0 truncate" title={a.name}>
+            {a.name}
+          </span>
+          <span className="shrink-0 text-muted">{sizeLabel(a.size)}</span>
+          <button type="button" onClick={() => attach.onRemove(a.path)} aria-label={L.removeAttachment} title={L.removeAttachment} className="grid size-5 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg">
+            <X className="size-3" aria-hidden />
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function Composer({
   value,
   onChange,
@@ -74,6 +117,7 @@ export function Composer({
   projectId,
   placeholder,
   cortex,
+  attach,
 }: {
   value: string
   onChange(text: string): void
@@ -88,6 +132,8 @@ export function Composer({
   placeholder?: string
   /** T23b: `@cortex` routes the message to Cortex here (area and bot chats, not Ask). */
   cortex?: boolean
+  /** T22f: attachments (area and bot chats; Ask shows the control off). */
+  attach?: ComposerAttach
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
@@ -114,7 +160,22 @@ export function Composer({
     requestAnimationFrame(() => ref.current?.focus())
   }
 
-  const canSend = !disabled && !running && shown.trim().length > 0
+  const files = attach?.pending.length ?? 0
+  const canSend = !disabled && !running && (shown.trim().length > 0 || files > 0)
+
+  // T22f: ⌘V with an image pastes its bytes; a copied file without bytes asks to drag it instead.
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!attach) return
+    const dt = e.clipboardData
+    const list = Array.from(dt?.files ?? [])
+    const images = list.filter((f) => f.type.startsWith('image/') && f.size > 0)
+    const hasFiles = list.length > 0 || Array.from(dt?.types ?? []).includes('Files')
+    if (!hasFiles) return
+    e.preventDefault()
+    if (attach.disabledReason) return attach.onPasteRefused(attach.disabledReason)
+    if (images.length === 0) return attach.onPasteRefused(P.dragInstead)
+    for (const f of images) attach.onPasteImage(f)
+  }
 
   const detect = (el: HTMLTextAreaElement) => {
     if (!projectId) return
@@ -175,7 +236,14 @@ export function Composer({
 
   return (
     <div className="mx-auto w-full max-w-[var(--read)] px-6 pb-3">
-      <div className="relative flex items-end gap-2 rounded-2xl border border-line bg-panel px-3 py-2 shadow-sm focus-within:border-fg/30">
+      {attach?.error && (
+        <p role="alert" data-testid="attach-error" className="mb-1 px-1 text-[12.5px] text-fg">
+          {attach.error}
+        </p>
+      )}
+      <div className="relative rounded-2xl border border-line bg-panel px-3 py-2 shadow-sm focus-within:border-fg/30">
+      {attach && <PendingChips attach={attach} />}
+      <div className="relative flex items-end gap-2">
         {mention && projectId && <MentionMenu projectId={projectId} q={mention.q} sel={sel} setSel={setSel} resultsRef={results} onPick={pick} />}
         {chip && (
           <button
@@ -206,10 +274,26 @@ export function Composer({
           onSelect={(e) => detect(e.currentTarget)}
           onBlur={() => setMention(null)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           onCompositionStart={() => (composing.current = true)}
           onCompositionEnd={() => (composing.current = false)}
           className="max-h-[40vh] min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[14.5px] leading-6 outline-none placeholder:text-muted disabled:cursor-not-allowed"
         />
+        {attach && (
+          <span className="shrink-0" title={attach.disabledReason ?? (disabled ? disabledReason : P.attachHint)} data-testid="attach-control">
+          <button
+            type="button"
+            data-testid="attach-button"
+            onClick={attach.onPick}
+            disabled={!!attach.disabledReason || disabled || files >= 10}
+            aria-label={L.attachFiles}
+            title={attach.disabledReason ?? (disabled ? disabledReason : P.attachHint)}
+            className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-35 disabled:hover:bg-transparent"
+          >
+            <Paperclip className="size-4" aria-hidden />
+          </button>
+          </span>
+        )}
         {running ? (
           <button type="button" onClick={onStop} title="Stop" aria-label="Stop" className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-bg transition-opacity hover:opacity-85">
             <Square className="size-3.5" fill="currentColor" aria-hidden />
@@ -226,6 +310,7 @@ export function Composer({
             <ArrowUp className="size-4" aria-hidden />
           </button>
         )}
+      </div>
       </div>
     </div>
   )

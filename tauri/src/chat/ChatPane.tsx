@@ -1,7 +1,7 @@
 // The project chat pane: minimal header, messages, «stuck?», footer, composer.
 
-import { useEffect, useMemo, useState } from 'react'
-import { FolderX, Plus, SquareTerminal } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { FolderX, Paperclip, Plus, SquareTerminal } from 'lucide-react'
 import type { ChatMode, ChatWorkspace, FolderCheck, LockOwner, Project, Suggestion } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useChats } from '../state/chats'
@@ -10,7 +10,11 @@ import { useFiles } from '../state/files'
 import { openBeside } from '../files/FilesPane'
 import { fileIndex } from '../files/tree'
 import { ChatFooter, lockKindLabel } from './ChatFooter'
-import { Composer } from './Composer'
+import { Composer, type ComposerAttach } from './Composer'
+import { attachDisabledReason, type AttachPlace } from './attachments'
+import { AttachmentPlaceContext } from './AttachmentList'
+import { useBots } from '../state/bots'
+import type { Attachment } from '../ipc/types'
 import { FileLinksContext, type FileLinks } from './Markdown'
 import { MessageList } from './MessageList'
 import { toItems, type MessageActions } from './Messages'
@@ -19,6 +23,7 @@ import { useCortex } from '../state/cortex'
 import { CORTEX_PLACE } from './cortexRoute'
 
 const NO_WARNINGS: string[] = []
+const NO_FILES: Attachment[] = []
 
 const grantOf = (s: Suggestion) =>
   s.kind === 'rule' ? ({ kind: 'rule', rule: s.rule } as const) : s.kind === 'enableProjectServers' ? ({ kind: 'projectServers' } as const) : ({ kind: 'editMode' } as const)
@@ -109,6 +114,14 @@ export function ChatPane({ project }: { project: Project }) {
   /** «Read-only for this turn» chosen for this folder owner. */
   const [readOnlyFor, setReadOnlyFor] = useState<string | null>(null)
   const liveTerminal = useChats((s) => (chatId ? (s.indexes[pid]?.chats.find((c) => c.id === chatId)?.liveTerminalId ?? null) : null))
+  // T22f: attachments (pending chips, the last problem) and whether this place's turns can read them.
+  const pending = useChats((s) => (chatId ? (s.pending[chatId] ?? NO_FILES) : NO_FILES))
+  const attachError = useChats((s) => (chatId ? (s.attachErrors[chatId] ?? null) : null))
+  const botProvider = useBots((s) => (pid.startsWith('bot:') ? (s.load?.bots.find((b) => `bot:${b.config.id}`.toUpperCase() === pid.toUpperCase())?.config.agent.provider ?? 'unknown') : null))
+  const place: AttachPlace = home ? { kind: 'cortex' } : botProvider ? { kind: 'bot', provider: botProvider } : { kind: 'area' }
+  const attachOff = attachDisabledReason(place, writable)
+  const paneRef = useRef<HTMLDivElement>(null)
+  const [dropping, setDropping] = useState(false)
 
   useEffect(() => {
     if (api) void useChats.getState().openLatest(pid)
@@ -206,8 +219,67 @@ export function ChatPane({ project }: { project: Project }) {
   }
   const showBusyRow = !!heldBy && editing && !running && !liveTerminal && readOnlyFor !== heldBy.id
 
+  // T22f: files dropped on this pane (Tauri's window drop event gives their paths).
+  // Registered once per chat (not on every streamed event): the handler reads the latest state here.
+  const canDrop = !!api && !!chatId && !!conv && !attachOff && !disabledReason
+  const dropState = useRef({ canDrop, attachOff, pid })
+  dropState.current = { canDrop, attachOff, pid }
+  const hasConv = !!conv
+  useEffect(() => {
+    if (!api || !chatId || !hasConv) return
+    let off: (() => void) | null = null
+    let live = true
+    const inside = (x: number, y: number) => {
+      const r = paneRef.current?.getBoundingClientRect()
+      return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+    }
+    void api
+      .onFileDrop((e) => {
+        if (e.type === 'leave') return setDropping(false)
+        const here = inside(e.x, e.y)
+        if (e.type === 'over') return setDropping(here)
+        setDropping(false)
+        if (!here) return
+        const now = dropState.current
+        if (!now.canDrop) {
+          if (now.attachOff) useChats.getState().setAttachError(chatId, now.attachOff)
+          return
+        }
+        void useChats.getState().attachPaths(now.pid, chatId, e.paths)
+      })
+      .then((f) => (live ? (off = f) : f()))
+      .catch(() => undefined)
+    return () => {
+      live = false
+      off?.()
+    }
+  }, [api, chatId, hasConv])
+
+  const attach: ComposerAttach | undefined = chatId
+    ? {
+        pending,
+        disabledReason: attachOff,
+        error: attachError,
+        onPick: () => {
+          if (!api) return
+          void api.pickAttachments().then((paths) => useChats.getState().attachPaths(pid, chatId, paths))
+        },
+        onPasteImage: (blob) => void useChats.getState().attachPasted(pid, chatId, blob),
+        onPasteRefused: (m) => useChats.getState().setAttachError(chatId, m),
+        onRemove: (path) => useChats.getState().removePending(pid, chatId, path),
+      }
+    : undefined
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={paneRef} className="relative flex h-full min-h-0 flex-col" data-testid="chat-pane">
+      {dropping && canDrop && (
+        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-bg/80 text-[14px]" data-testid="drop-overlay">
+          <span className="flex items-center gap-2">
+            <Paperclip className="size-4" aria-hidden />
+            {P.dropToAttach}
+          </span>
+        </div>
+      )}
       <header className="mx-auto flex w-full max-w-[var(--read)] items-baseline gap-3 px-6 pt-5 pb-2">
         {/* The tab is already «Chat»: here the chat title, never «Chat» again. Without a chat the title is the empty state. */}
         {chatId ? (
@@ -252,7 +324,9 @@ export function ChatPane({ project }: { project: Project }) {
       ) : (
         <>
           <FileLinksContext.Provider value={links}>
-            <MessageList key={chatId} items={items} version={version} busy={running} actions={actions} sentAt={sentAt} />
+            <AttachmentPlaceContext.Provider value={pid}>
+              <MessageList key={chatId} items={items} version={version} busy={running} actions={actions} sentAt={sentAt} />
+            </AttachmentPlaceContext.Provider>
           </FileLinksContext.Provider>
           {turn?.stalled != null && <StalledBar seconds={turn.stalled} onWait={() => store.continueWaiting(chatId)} onStop={() => store.stop(chatId)} />}
           {liveTerminal && <OpenInTerminalBar onGo={goToTerminal} onReturn={returnToChat} />}
@@ -300,6 +374,7 @@ export function ChatPane({ project }: { project: Project }) {
             projectId={home ? undefined : pid}
             placeholder={home ? P.cortexPlaceholder : undefined}
             cortex={!home}
+            attach={attach}
           />
         </>
       )}

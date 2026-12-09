@@ -126,6 +126,29 @@ fn chat() {
     assert!(matches!(e, CortexError::Conflict(_)));
 }
 
+/// T22f: a message with the optional `attachments` key, and what `attach_files` answers.
+#[test]
+fn chat_attachments() {
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Sample {
+        conversation: Conversation,
+        attach_outcome: cortex_tauri_lib::chat::attachments::AttachOutcome,
+    }
+    let s: Sample = round_trip("chat-attachments.json");
+    let user = s.conversation.last_user_message().unwrap();
+    let a = user.attachments.as_ref().unwrap();
+    assert_eq!(a.len(), 2);
+    assert_eq!(a[1].mime, "application/pdf");
+    assert!(s
+        .conversation
+        .messages
+        .iter()
+        .filter(|m| m.role != cortex_tauri_lib::chat::model::Role::User)
+        .all(|m| m.attachments.is_none()));
+    assert_eq!(s.attach_outcome.refused.len(), 2);
+}
+
 #[test]
 fn terminals_and_agents() {
     let t: TerminalsLoad = round_trip("terminals-load.json");

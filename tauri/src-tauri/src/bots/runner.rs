@@ -971,6 +971,14 @@ impl BotRunner {
 
     /// T22a: the executable of a bot chat's turn when it is not Claude Code (`None`: Claude, as
     /// the chat store resolves it; `Some(Err)`: the full message).
+    /// T22f: a bot whose chat turns read files with `Read` (Claude Code; the other engines' file
+    /// read is not verified by the probe).
+    pub fn reads_files(&self, bot_id: &str) -> bool {
+        self.store
+            .get(bot_id)
+            .is_ok_and(|b| b.agent.provider == super::model::Provider::Claude)
+    }
+
     pub fn chat_bin(&self, bot_id: &str) -> Option<Result<PathBuf, String>> {
         let bot = self.store.get(bot_id).ok()?;
         if bot.agent.provider == super::model::Provider::Claude {

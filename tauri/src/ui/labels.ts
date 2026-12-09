@@ -297,6 +297,11 @@ export const L = {
   inThisRun: 'In this run',
   started: 'Started',
   ended: 'Ended',
+  // T22f: attachments in chats
+  attachFiles: 'Attach files',
+  removeAttachment: 'Remove attachment',
+  attachment: 'Attachment',
+  attachedFiles: 'Attached files',
 } as const
 
 export type LabelKey = keyof typeof L
@@ -436,6 +441,18 @@ export const P = {
   stateNew: 'new',
   stateRemoved: 'removed',
   proposedStatesHint: 'The states the work passes through. A state kept from the existing pipeline keeps its id.',
+  // T22f: attachments in chats (why the controls are off, limits, the transcript)
+  attachAsk: 'Ask reads only the area’s knowledge',
+  attachCortex: 'The Cortex chat does not take attachments',
+  attachEngine: 'This bot’s engine has no verified file read: attachments work with Claude Code bots',
+  attachReadOnly: 'The data folder is read-only',
+  dragInstead: 'Drag the file instead',
+  fileGone: 'File no longer available',
+  tooManyFiles: 'At most 10 files in a message.',
+  tooLarge: 'Larger than 20 MB: attach a smaller file.',
+  dropToAttach: 'Drop the files to attach them',
+  chooseAttachments: 'Choose files to attach',
+  attachHint: 'Attach files (or drop them here, or paste a screenshot)',
 } as const
 
 const T_BOTS_LEAD = (running: number) => `Bots: ${running} of`

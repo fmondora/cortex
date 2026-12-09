@@ -693,11 +693,14 @@ fn list_workspaces(
     Ok(sessions::available_workspaces(&state.data().path, &p.id))
 }
 
+/// T22f: `attachments` = files already copied into the chat's folder (`attach_files`,
+/// `attach_pasted`), relative to the data folder. Absent: the turn as before.
 #[tauri::command]
 fn send_message(
     project_id: String,
     chat_id: String,
     text: String,
+    attachments: Option<Vec<String>>,
     on_event: Channel<ChatEvent>,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -711,7 +714,93 @@ fn send_message(
             }
         }
     }
-    chats.send(&p, &chat_id, &text, sink(on_event))
+    match attachments.filter(|a| !a.is_empty()) {
+        Some(files) => chats.send_with_attachments(&p, &chat_id, &text, &files, sink(on_event)),
+        None => chats.send(&p, &chat_id, &text, sink(on_event)),
+    }
+}
+
+/* ---------- T22f: attachments ---------- */
+
+/// Copies the chosen or dropped files (never moves them) into the chat's attachments folder.
+#[tauri::command]
+async fn attach_files(
+    project_id: String,
+    chat_id: String,
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> CortexResult<chat::attachments::AttachOutcome> {
+    let (chats, p) = state.chat_target(&project_id)?;
+    blocking(move || chats.attach_files(&p, &chat_id, &paths)).await
+}
+
+/// A pasted image (bytes, base64): saved as `pasted-<yyyyMMdd-HHmmss>.png` in the chat's folder.
+#[tauri::command]
+async fn attach_pasted(
+    project_id: String,
+    chat_id: String,
+    data: String,
+    state: State<'_, AppState>,
+) -> CortexResult<chat::attachments::Attachment> {
+    use base64::Engine as _;
+    if data.len() as u64 > chat::attachments::MAX_FILE_BYTES / 3 * 4 + 8 {
+        return Err(CortexError::InvalidData(
+            "Larger than 20 MB: attach a smaller file.".into(),
+        ));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|_| CortexError::InvalidData("The pasted image could not be read.".into()))?;
+    let (chats, p) = state.chat_target(&project_id)?;
+    let name = chat::attachments::pasted_name(chrono::Local::now(), &bytes);
+    blocking(move || chats.attach_bytes(&p, &chat_id, &name, &bytes)).await
+}
+
+/// A chip removed before Send: its copy is removed (a sent attachment stays).
+#[tauri::command]
+fn discard_attachment(
+    project_id: String,
+    chat_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.discard_attachment(&p, &chat_id, &path)
+}
+
+/// The bytes of a stored attachment (thumbnail, read-only viewer), from the local copy, ≤ 20 MB.
+/// The asset protocol stays off: the bytes come through this `invoke`.
+#[tauri::command]
+async fn read_attachment(
+    path: String,
+    state: State<'_, AppState>,
+) -> CortexResult<tauri::ipc::Response> {
+    let data = state.data().path;
+    blocking(move || chat::attachments::read(&data, &path))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
+/// For each stored attachment path: is the copy still there?
+#[tauri::command]
+fn attachments_exist(paths: Vec<String>, state: State<'_, AppState>) -> Vec<bool> {
+    let data = state.data().path;
+    paths
+        .iter()
+        .map(|p| chat::attachments::resolve(&data, p).is_ok())
+        .collect()
+}
+
+/// «Show in Finder» for a stored attachment.
+#[tauri::command]
+fn reveal_attachment(path: String, state: State<'_, AppState>) -> CortexResult<()> {
+    let file = chat::attachments::resolve(&state.data().path, &path)?;
+    std::process::Command::new("/usr/bin/open")
+        .arg("-R")
+        .arg(&file)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| CortexError::io("Finder", &e))
 }
 
 #[tauri::command]
@@ -3479,6 +3568,136 @@ fn smoke_icons_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T22f smoke (debug builds only) ---------- */
+
+/// T22f smoke: which launch this is (`CORTEX_SMOKE_PHASE`, 1 or 2) and the fixture files the script made
+/// in /tmp (`CORTEX_SMOKE_ATTACH_FILES`, colon-separated; anything outside /tmp is dropped).
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_attach_info(state: State<'_, AppState>) -> serde_json::Value {
+    if state.smoke_mode.as_deref() != Some(smoke::ATTACH_MODE) {
+        return serde_json::json!({ "phase": 0, "files": [] });
+    }
+    let phase: u32 = std::env::var(smoke::ENV_SMOKE_PHASE)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(1);
+    serde_json::json!({ "phase": phase, "files": smoke_attach_files() })
+}
+
+#[cfg(debug_assertions)]
+fn smoke_attach_files() -> Vec<String> {
+    std::env::var("CORTEX_SMOKE_ATTACH_FILES")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|p| p.starts_with("/tmp/") || p.starts_with("/private/tmp/"))
+        .map(String::from)
+        .collect()
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_attach_info() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T22f test exists only in debug builds".into(),
+    ))
+}
+
+/// T22f smoke report. From the fake Claude's log (`FAKE_CLAUDE_ATTACH_LOG`: one line per path it found
+/// in a prompt's «Attached files» block, with its SHA-256 if the path was reachable): `pathsArrived` =
+/// the reachable paths, `identical` = those whose bytes equal a fixture source's and the copy's in the
+/// data folder (an `attachments/` folder). Launch 1 also needs both thumbnails seen; launch 2 (the
+/// relaunch) both thumbnails back from the copies.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_attach_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    use sha2::{Digest, Sha256};
+    if state.smoke_mode.as_deref() != Some(smoke::ATTACH_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let hex = |b: &[u8]| -> String {
+        Sha256::digest(b)
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect()
+    };
+    let sources: Vec<String> = smoke_attach_files()
+        .iter()
+        .filter_map(|p| std::fs::read(p).ok())
+        .map(|b| hex(&b))
+        .collect();
+    let data = state.data().path;
+    let log = std::env::var("FAKE_CLAUDE_ATTACH_LOG")
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let (mut arrived, mut identical) = (0u64, 0u64);
+    for line in log.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        let [path, sum, reach] = parts.as_slice() else {
+            continue;
+        };
+        if *reach != "reachable" {
+            continue;
+        }
+        arrived += 1;
+        let copy_ok = std::path::Path::new(path)
+            .strip_prefix(&data)
+            .ok()
+            .map(|r| r.to_string_lossy().into_owned())
+            .and_then(|r| chat::attachments::read(&data, &r).ok())
+            .is_some_and(|b| hex(&b) == *sum);
+        if copy_ok && sources.iter().any(|s| s == sum) {
+            identical += 1;
+        }
+    }
+    let phase = report.get("phase").and_then(|v| v.as_u64()).unwrap_or(0);
+    let thumbs = report
+        .get("thumbnails")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let error = report.get("error").cloned();
+    let base_ok =
+        error.is_none() && sources.len() == 2 && arrived == 4 && identical == 4 && thumbs == 2;
+    let (ok, mut line) = if phase == 2 {
+        (
+            base_ok,
+            format!(
+                r#"{{"smoke":"{}","pathsArrived":{arrived},"identical":{identical},"afterRestart":{}"#,
+                if base_ok { "ok" } else { "error" },
+                base_ok
+            ),
+        )
+    } else {
+        (
+            base_ok,
+            format!(
+                r#"{{"smoke":"{}","phase":1,"pathsArrived":{arrived},"identical":{identical},"thumbnails":{thumbs}"#,
+                if base_ok { "ok" } else { "error" }
+            ),
+        )
+    };
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_attach_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T22f test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T23b smoke (debug builds only) ---------- */
 
 /// T23b smoke report (`CORTEX_SMOKE=talk-to-cortex`): the UI sent «@cortex pinna kpi-acqua» in an area
@@ -4702,6 +4921,11 @@ pub fn run() {
         bot_chats.set_bin_resolver(Arc::new(move |bot_id| {
             runner.upgrade().and_then(|r| r.chat_bin(bot_id))
         }));
+        // T22f: attachments only where the turn reads files (Claude Code bots).
+        let runner = Arc::downgrade(&bot_runner);
+        bot_chats.set_file_reader(Arc::new(move |bot_id| {
+            runner.upgrade().is_some_and(|r| r.reads_files(bot_id))
+        }));
     }
     let bots_service = bots::BotsService::new(
         Arc::clone(&bot_store),
@@ -5022,6 +5246,12 @@ pub fn run() {
             set_chat_workspace,
             list_workspaces,
             send_message,
+            attach_files,
+            attach_pasted,
+            discard_attachment,
+            read_attachment,
+            attachments_exist,
+            reveal_attachment,
             retry_turn,
             stop_turn,
             continue_waiting,
@@ -5186,6 +5416,8 @@ pub fn run() {
             smoke_pins_report,
             smoke_icons_image,
             smoke_icons_report,
+            smoke_attach_info,
+            smoke_attach_report,
             smoke_knowledge_report,
             smoke_mcp_report,
             smoke_restore_first,

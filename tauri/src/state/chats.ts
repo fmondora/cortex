@@ -8,7 +8,9 @@ import { useApp } from './store'
 import { takeRestoredChat } from './restoreSeed'
 import { CORTEX_PLACE, isCortexMessage, placeOf, withoutMention } from '../chat/cortexRoute'
 import type { IpcClient, OnChatEvent } from '../ipc/client'
-import type { ChatEvent, ChatMode, ChatSummary, ChatWorkspace, Conversation, CortexError, GrantScope, LockOwner, Message, PermissionGrant } from '../ipc/types'
+import type { Attachment, ChatEvent, ChatMode, ChatSummary, ChatWorkspace, Conversation, CortexError, GrantScope, LockOwner, Message, PermissionGrant } from '../ipc/types'
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, toBase64 } from '../chat/attachments'
+import { P as PHRASES } from '../ui/labels'
 
 export const DEFAULT_TITLE = 'Nuova conversazione'
 /** Automatic archiving (view only, no file changes): days of inactivity. *Default, editable.* */
@@ -46,6 +48,10 @@ export type ChatsState = {
   asks: Record<string, ChatSummary[]>
   /** T18d: the Ask chat open in the area's Ask tab. */
   askCurrent: Record<string, string | null>
+  /** T22f: the attachments waiting for Send, per chat (already copied by Rust into the chat's folder). */
+  pending: Record<string, Attachment[]>
+  /** T22f: the last attach problem per chat (a limit, a refused file, «Drag the file instead»). */
+  attachErrors: Record<string, string | null>
 
   setApi(api: IpcClient): void
   loadIndex(projectId: string): Promise<void>
@@ -72,6 +78,13 @@ export type ChatsState = {
   newAsk(projectId: string): Promise<string | null>
   /** T18d: opens an Ask chat in the area's Ask tab (never in the chat pane). */
   openAsk(projectId: string, chatId: string | null): Promise<void>
+  /** T22f: files chosen, dropped or pasted as paths: copied into the chat's folder, shown as chips. */
+  attachPaths(projectId: string, chatId: string, paths: string[]): Promise<void>
+  /** T22f: a pasted image (bytes). */
+  attachPasted(projectId: string, chatId: string, blob: Blob): Promise<void>
+  removePending(projectId: string, chatId: string, path: string): void
+  addPending(projectId: string, chatId: string, added: Attachment[]): boolean
+  setAttachError(chatId: string, message: string | null): void
 }
 
 /** T18d: Ask chats are listed apart from the area's chats. */
@@ -311,6 +324,8 @@ export const useChats = create<ChatsState>()((set, get) => {
     lockVersion: 0,
     asks: {},
     askCurrent: {},
+    pending: {},
+    attachErrors: {},
 
     setApi(api) {
       set({ api })
@@ -435,17 +450,28 @@ export const useChats = create<ChatsState>()((set, get) => {
     async send(projectId, chatId, text, onFinished) {
       const api = get().api
       const conv = get().convs[chatId]
-      if (!api || !conv || get().turns[chatId] || !text.trim()) return false
+      const files = get().pending[chatId] ?? []
+      if (!api || !conv || get().turns[chatId] || (!text.trim() && files.length === 0)) return false
       // T23b: `@cortex` as the first word (not in Ask chats, not in the Cortex chat itself) goes to Cortex.
       const cortex = projectId !== CORTEX_PLACE && !isAsk(projectId, chatId) && isCortexMessage(text)
       if (cortex && !withoutMention(text)) return false
       // The user's message shows at once; the real id arrives with `turnStarted`.
-      const local: Message = { id: `local-${Date.now()}`, role: 'user', text, date: nowIso(), status: 'complete', ...(cortex ? { via: 'cortex' as const } : {}) }
+      const local: Message = {
+        id: `local-${Date.now()}`,
+        role: 'user',
+        text: files.length ? text.trim() : text,
+        date: nowIso(),
+        status: 'complete',
+        ...(cortex ? { via: 'cortex' as const } : {}),
+        ...(files.length ? { attachments: files } : {}),
+      }
       const first = !conv.messages.some((m) => m.role === 'user')
-      const title = first && !cortex && conv.title === DEFAULT_TITLE ? titleFrom(text) : conv.title
+      const title = first && !cortex && conv.title === DEFAULT_TITLE ? titleFrom(text.trim() ? text : (files[0]?.name ?? text)) : conv.title
       set((s) => ({
         convs: { ...s.convs, [chatId]: { ...conv, title, turnActive: true, messages: [...conv.messages, local] } },
         drafts: { ...s.drafts, [chatId]: '' },
+        pending: { ...s.pending, [chatId]: [] },
+        attachErrors: { ...s.attachErrors, [chatId]: null },
         // T21d (I15 B4): an Ask chat's title shows in the Ask history menu at once, as Rust writes it.
         ...(s.asks[projectId]?.some((c) => c.id === chatId && c.title !== title)
           ? { asks: { ...s.asks, [projectId]: s.asks[projectId].map((c) => (c.id === chatId ? { ...c, title } : c)) } }
@@ -454,7 +480,8 @@ export const useChats = create<ChatsState>()((set, get) => {
       beginTurn(chatId, cortex)
       if (onFinished) finishedCallbacks.set(chatId, onFinished)
       try {
-        await api.sendMessage(projectId, chatId, text, sink(chatId))
+        if (files.length) await api.sendMessage(projectId, chatId, text, sink(chatId), files.map((f) => f.path))
+        else await api.sendMessage(projectId, chatId, text, sink(chatId))
         return true
       } catch (e) {
         finishedCallbacks.delete(chatId)
@@ -465,11 +492,69 @@ export const useChats = create<ChatsState>()((set, get) => {
           return {
             convs: c ? { ...s.convs, [chatId]: { ...c, turnActive: false, title: conv.title, messages: c.messages.filter((m) => m.id !== local.id) } } : s.convs,
             drafts: { ...s.drafts, [chatId]: text },
+            // The files go back in front of any chip added while the send was in flight.
+            pending: { ...s.pending, [chatId]: [...files, ...(s.pending[chatId] ?? []).filter((a) => !files.some((f) => f.path === a.path))] },
             ...(s.asks[projectId]?.some((x) => x.id === chatId) ? { asks: { ...s.asks, [projectId]: s.asks[projectId].map((x) => (x.id === chatId ? { ...x, title: conv.title } : x)) } } : {}),
           }
         })
         return false
       }
+    },
+
+    /** New copies join the chips, never past the limit: two attaches at once could each see room for
+     *  the same slots, so the overflow is cut here and its copies discarded. `false` if it was cut. */
+    addPending(projectId: string, chatId: string, added: Attachment[]): boolean {
+      let over: Attachment[] = []
+      set((s) => {
+        const all = [...(s.pending[chatId] ?? []), ...added]
+        over = all.slice(MAX_ATTACHMENTS)
+        return { pending: { ...s.pending, [chatId]: all.slice(0, MAX_ATTACHMENTS) } }
+      })
+      for (const a of over) void get().api?.discardAttachment(projectId, chatId, a.path).catch(() => undefined)
+      return over.length === 0
+    },
+
+    async attachPaths(projectId, chatId, paths) {
+      const api = get().api
+      if (!api || paths.length === 0) return
+      const have = get().pending[chatId] ?? []
+      const room = MAX_ATTACHMENTS - have.length
+      const take = paths.slice(0, Math.max(0, room))
+      const problems: string[] = paths.length > take.length ? [PHRASES.tooManyFiles] : []
+      if (take.length) {
+        try {
+          const out = await api.attachFiles(projectId, chatId, take)
+          if (!get().addPending(projectId, chatId, out.added) && !problems.length) problems.push(PHRASES.tooManyFiles)
+          for (const r of out.refused) problems.unshift(`${r.name}: ${r.reason}`)
+        } catch (e) {
+          problems.unshift(errMessage(e))
+        }
+      }
+      set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: problems.length ? problems.join(' ') : null } }))
+    },
+
+    async attachPasted(projectId, chatId, blob) {
+      const api = get().api
+      if (!api) return
+      const fail = (m: string) => set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: m } }))
+      if ((get().pending[chatId] ?? []).length >= MAX_ATTACHMENTS) return fail(PHRASES.tooManyFiles)
+      if (blob.size > MAX_ATTACHMENT_BYTES) return fail(PHRASES.tooLarge)
+      try {
+        const a = await api.attachPasted(projectId, chatId, await toBase64(blob))
+        if (!get().addPending(projectId, chatId, [a])) return fail(PHRASES.tooManyFiles)
+        set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: null } }))
+      } catch (e) {
+        fail(errMessage(e))
+      }
+    },
+
+    removePending(projectId, chatId, path) {
+      set((s) => ({ pending: { ...s.pending, [chatId]: (s.pending[chatId] ?? []).filter((a) => a.path !== path) }, attachErrors: { ...s.attachErrors, [chatId]: null } }))
+      void get().api?.discardAttachment(projectId, chatId, path).catch(() => undefined)
+    },
+
+    setAttachError(chatId, message) {
+      set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: message } }))
     },
 
     async retry(projectId, chatId) {

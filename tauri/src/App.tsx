@@ -52,6 +52,7 @@ import { runAreaIconsSmoke } from './shell/smokeAreaIcons'
 import { runResumeAllSmoke } from './shell/smokeResumeAll'
 import { useCortex } from './state/cortex'
 import { runCortexSmoke } from './chat/smokeCortex'
+import { runAttachmentsSmoke } from './chat/smokeAttachments'
 import { CortexToast } from './shell/Toast'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
@@ -802,6 +803,18 @@ function useCortexSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=chat-attachments (T22f, debug only): an image and a PDF in an area chat and in a bot chat, a relaunch (see `chat/smokeAttachments.ts`). */
+function useAttachmentsSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'chat-attachments' || !api || started.current) return
+    started.current = true
+    void runAttachmentsSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=mcp-ask-usability (T21d, debug only): Add MCP tested before saving, the note kept, Ask titles, plain search results (see `mcp/smokeUsability.ts`). */
 function useUsabilitySmoke() {
   const boot = useApp((s) => s.boot)
@@ -844,6 +857,7 @@ export function Shell() {
   useAreaIconsSmoke()
   useResumeAllSmoke()
   useCortexSmoke()
+  useAttachmentsSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

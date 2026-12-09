@@ -8,6 +8,7 @@ import { FinishedText, StreamingText } from './Markdown'
 import { L, P, T } from '../ui/labels'
 import { canUndo, useCortex } from '../state/cortex'
 import { actionIdOf } from './cortexRoute'
+import { AttachmentList } from './AttachmentList'
 
 export type Item =
   | { kind: 'msg'; message: Message }
@@ -358,7 +359,8 @@ export const MessageRow = memo(function MessageRow({ item, last, busy, actions }
       <div className="my-3 flex justify-end" data-role="user" data-via={m.via}>
         <div className="max-w-[85%]">
           {cortex && <CortexMark right />}
-          <div className="rounded-2xl bg-bubble px-4 py-2 text-[14.5px] leading-6 whitespace-pre-wrap">{m.text}</div>
+          {(m.text.trim() || !m.attachments?.length) && <div className="rounded-2xl bg-bubble px-4 py-2 text-[14.5px] leading-6 whitespace-pre-wrap">{m.text}</div>}
+          {m.attachments && m.attachments.length > 0 && <AttachmentList attachments={m.attachments} />}
         </div>
       </div>
     )

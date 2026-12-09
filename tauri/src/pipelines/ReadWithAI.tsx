@@ -5,13 +5,13 @@
 
 import { useEffect, useState } from 'react'
 import { Check, CircleAlert, Pencil, Plus, ScrollText, Trash2, WandSparkles, X } from 'lucide-react'
-import type { Project } from '../ipc/types'
-import { usePipelines } from '../state/pipelines'
+import type { Pipeline, Project } from '../ipc/types'
+import { pipelineKey, usePipelines } from '../state/pipelines'
 import { useAgentic } from '../state/agentic'
 import { useBotList } from '../state/bots'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
-import { P, T } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
 import { Board } from './PipelinePane'
 import { agentsIn, nodeName, orderOf, withoutNode, withStep } from './layout'
 import { marketOf, originTag } from '../agentic/origin'
@@ -211,6 +211,7 @@ export function ReadWithAI({ place }: { place: Project }) {
                       origins={Object.fromEntries(r.proposal.inventory.filter((x) => x.kind === 'agent' && (x.origin !== 'repo' || x.location !== 'local')).map((x) => [x.id, originTag(x.origin, x.location, marketOf(x.plugin))]))}
                     />
                   </div>
+                  <ProposedStates pid={pid} draft={draft} updates={r.proposal.updates} />
                   {r.issues.length > 0 ? (
                     <div role="alert" data-testid="proposal-issues" className="mt-3 rounded-2xl border border-[var(--del-fg)] bg-[var(--del-bg)] px-3 py-2 text-[13px] text-[var(--del-fg)]">
                       <p className="font-medium">It cannot be accepted until it is valid:</p>
@@ -308,6 +309,42 @@ export function ReadWithAI({ place }: { place: Project }) {
           </div>
         )}
       </Scroll>
+    </div>
+  )
+}
+
+/** T22e: the states the proposal declares, marked against the pipeline it updates (new, removed). */
+function ProposedStates({ pid, draft, updates }: { pid: string; draft: Pipeline; updates: string | null }) {
+  const old = usePipelines((s) => (updates ? s.views[pipelineKey(pid, updates)]?.pipeline : undefined))
+  useEffect(() => {
+    if (updates && !usePipelines.getState().views[pipelineKey(pid, updates)]) void usePipelines.getState().load(pid, updates)
+  }, [pid, updates])
+  const mine = draft.states ?? []
+  const before = old?.states ?? []
+  const removed = before.filter((s) => !mine.some((m) => m.id === s.id))
+  if (mine.length === 0 && removed.length === 0) return null
+  const tag = 'ml-1 text-[10.5px] font-semibold uppercase tracking-wide'
+  return (
+    <div data-testid="proposal-states" className="mt-3">
+      <p className="text-[13px] font-medium">{L.proposedStates}</p>
+      <p className="text-[12px] text-muted">{P.proposedStatesHint}</p>
+      <ol className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px]">
+        {mine.map((s) => {
+          const fresh = !!old && !before.some((b) => b.id === s.id)
+          return (
+            <li key={s.id} data-testid="proposal-state" data-id={s.id} data-new={fresh ? 'true' : undefined} className="rounded-full border border-line bg-panel px-2 py-px" title={s.description ?? s.id}>
+              {s.label || s.id}
+              {fresh && <span className={`${tag} text-[var(--add-fg)]`}>{P.stateNew}</span>}
+            </li>
+          )
+        })}
+        {removed.map((s) => (
+          <li key={`x-${s.id}`} data-testid="proposal-state" data-id={s.id} data-removed="true" className="rounded-full border border-dashed border-line px-2 py-px text-muted line-through" title={s.id}>
+            {s.label || s.id}
+            <span className={`${tag} text-[var(--del-fg)] no-underline`}>{P.stateRemoved}</span>
+          </li>
+        ))}
+      </ol>
     </div>
   )
 }

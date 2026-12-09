@@ -62,8 +62,10 @@ pub fn resting() -> bool {
 /// and `talk-to-cortex` (T23b: «@cortex» in an area chat pins a note, Undo, an ambiguous name) and
 /// `bot-codex` (T22a: a Codex bot's scheduled and chat turns on the fake Codex) and `bot-qwen` (T22b:
 /// the same on the fake Qwen Code) and `area-icons` (T22c: one icon per kind, a relaunch, the five
-/// places, one removed) and `resume-all` (T22d: four launches, the whole saved state compared, a crash).
-pub const MODES: [&str; 36] = [
+/// places, one removed) and `resume-all` (T22d: four launches, the whole saved state compared, a crash)
+/// and `pipeline-states` (T22e: the Fonderia with states up to the first HITL gate, the States view,
+/// zoom and Fit, the agent popover).
+pub const MODES: [&str; 37] = [
     "chat",
     "terminal",
     "session",
@@ -100,7 +102,11 @@ pub const MODES: [&str; 36] = [
     QWEN_MODE,
     ICONS_MODE,
     RESUME_MODE,
+    STATES_MODE,
 ];
+
+/// T22e (I20): the pipeline board's States view, zoom and agent popover on the Fonderia with states.
+pub const STATES_MODE: &str = "pipeline-states";
 
 /// T22d (I18): reopen where you left off for every view (four launches; the third is killed by its
 /// script). `CORTEX_SMOKE_PHASE` (1–4) says which launch this is.

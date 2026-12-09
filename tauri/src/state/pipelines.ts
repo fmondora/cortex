@@ -5,7 +5,7 @@
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
-import type { CortexError, GateDecision, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineSummary, PipelineView, RunView } from '../ipc/types'
+import type { CortexError, GateDecision, NotaryCheck, Pipeline, PipelineIssue, PipelineProposal, PipelineSummary, PipelineView, PipelineViewPrefs, RunView } from '../ipc/types'
 
 const msg = (e: unknown) => (e as CortexError)?.message ?? String(e)
 export const pipelineKey = (projectId: string, pipelineId: string) => `${projectId}|${pipelineId}`
@@ -37,8 +37,12 @@ export type PipelinesState = {
   busy: Record<string, boolean>
   notices: Record<string, string | null>
   reads: Record<string, ReadState>
+  /** T22e: each board's zoom and «Agents · States» view, by `pipelineKey` (remembered in tauri-state.json). */
+  boards: Record<string, PipelineViewPrefs>
 
   setApi(api: IpcClient): void
+  /** T22e: changes a board's zoom or view. */
+  setBoard(key: string, patch: PipelineViewPrefs): void
   loadList(projectId: string): Promise<PipelineSummary[]>
   load(projectId: string, pipelineId: string): Promise<PipelineView | null>
   loadRun(projectId: string, pipelineId: string, runId: string): Promise<RunView | null>
@@ -77,6 +81,13 @@ export const usePipelines = create<PipelinesState>()((set, get) => {
     api: null,
     lists: {},
     listErrors: {},
+    boards: {},
+    setBoard(key, patch) {
+      const cur = get().boards[key] ?? {}
+      const next = { ...cur, ...patch }
+      if (cur.zoom === next.zoom && cur.mode === next.mode) return
+      set({ boards: { ...get().boards, [key]: next } })
+    },
     views: {},
     viewErrors: {},
     runs: {},

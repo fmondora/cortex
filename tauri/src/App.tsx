@@ -22,6 +22,7 @@ import { usePipelines } from './state/pipelines'
 import { useKnowledge } from './state/knowledge'
 import { runAgenticSmoke } from './agentic/smoke'
 import { runPipelineSmoke } from './pipelines/smoke'
+import { runStatesSmoke } from './pipelines/smokeStates'
 import { runT9Smoke } from './agentic/smokeT9'
 import { runEnglishSmoke } from './shell/smokeEnglish'
 import { Rail } from './shell/Rail'
@@ -571,6 +572,18 @@ function usePipelineSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=pipeline-states (T22e, debug only): States view, zoom, popover (see `pipelines/smokeStates.ts`). */
+function useStatesSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'pipeline-states' || !api || started.current) return
+    started.current = true
+    void runStatesSmoke(api, boot.projects.projects)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=t9 (T9, debug only): tables and local plugin agents (see `agentic/smokeT9.ts`). */
 function useT9Smoke() {
   const boot = useApp((s) => s.boot)
@@ -844,6 +857,7 @@ export function Shell() {
   useChecksTriageSmoke()
   useAgenticSmoke()
   usePipelineSmoke()
+  useStatesSmoke()
   useT9Smoke()
   useEnglishSmoke()
   useTerminalThemeSmoke()

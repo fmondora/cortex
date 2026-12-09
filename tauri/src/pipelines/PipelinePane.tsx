@@ -2,9 +2,9 @@
 // computed from the graph, the notary on the side with «Where we are now», the selected node, the
 // run's timeline, the living spec and questions.md, the latest runs. All from the Rust engine.
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Ban, Bot as BotIcon, Check, DoorOpen, FileText, Link2, MessageCircleQuestion, Play, ShieldAlert, Square, Stamp, Swords, WandSparkles, Workflow, X } from 'lucide-react'
-import type { GateNode, GateOwner, GateSchema, NodeRun, NodeState, NotaryEntry, Pipeline, PipelineNode, PipelineRunStatus, PipelineView, RunView } from '../ipc/types'
+import type { BoardMode, GateNode, GateOwner, GateSchema, NodeRun, NodeState, NotaryEntry, Pipeline, PipelineNode, PipelineRunStatus, PipelineView, RunView, StepNode } from '../ipc/types'
 import { pipelineKey, usePipelines } from '../state/pipelines'
 import { useAgentic } from '../state/agentic'
 import { useBotList } from '../state/bots'
@@ -13,8 +13,13 @@ import { ConfirmButton } from '../shell/ConfirmButton'
 import { starterLabel } from '../attention/model'
 import { Block, Header, pill, Scroll } from '../agentic/AgenticPane'
 import { layout, nodeName, orderOf, progressOf, stateOf } from './layout'
+import { route, type Box } from './geometry'
 import { marketOf, originTag } from '../agentic/origin'
-import { L, T } from '../ui/labels'
+import { L, P, T } from '../ui/labels'
+import { ZoomBoard } from './ZoomBoard'
+import { StatesLayer, statesSize } from './StatesBoard'
+import { AgentPopover } from './AgentPopover'
+import { currentState, stateHistory, stateLabel, stateModel, type HistoryItem, type StateModel } from './states'
 
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
 const mono = 'font-mono text-[11.5px] text-muted'
@@ -121,69 +126,45 @@ const NH = 62
 const GH = 52
 const PAD = 20
 
-type Box = { x: number; y: number; w: number; h: number }
-type Pt = [number, number]
-
-function cubic(p0: Pt, c1: Pt, c2: Pt, p3: Pt, t: number): Pt {
-  const u = 1 - t
-  const f = (i: 0 | 1) => u * u * u * p0[i] + 3 * u * u * t * c1[i] + 3 * u * t * t * c2[i] + t * t * t * p3[i]
-  return [f(0), f(1)]
-}
-
-/** Handoffs go side to side; challenges leave from the top or the bottom, and long ones pass below. */
-function route(kind: 'handoff' | 'challenge', a: Box, b: Box, bottom: number) {
-  const ac: Pt = [a.x + a.w / 2, a.y + a.h / 2]
-  const bc: Pt = [b.x + b.w / 2, b.y + b.h / 2]
-  let p0: Pt, p3: Pt, c1: Pt, c2: Pt
-  if (kind === 'handoff') {
-    const dx = bc[0] - ac[0]
-    const dy = bc[1] - ac[1]
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      const sx = Math.sign(dx) || 1
-      p0 = [ac[0] + (sx * a.w) / 2, ac[1]]
-      p3 = [bc[0] - (sx * b.w) / 2, bc[1]]
-      const k = Math.max(24, Math.abs(p3[0] - p0[0]) / 2)
-      c1 = [p0[0] + sx * k, p0[1]]
-      c2 = [p3[0] - sx * k, p3[1]]
-    } else {
-      const sy = Math.sign(dy) || 1
-      p0 = [ac[0], ac[1] + (sy * a.h) / 2]
-      p3 = [bc[0], bc[1] - (sy * b.h) / 2]
-      const k = Math.max(20, Math.abs(p3[1] - p0[1]) / 2)
-      c1 = [p0[0], p0[1] + sy * k]
-      c2 = [p3[0], p3[1] - sy * k]
-    }
-  } else if (Math.abs(bc[0] - ac[0]) <= COLW + 1) {
-    const up = bc[1] <= ac[1]
-    p0 = [ac[0] + 26, up ? a.y : a.y + a.h]
-    p3 = [bc[0] + 26, up ? b.y + b.h : b.y]
-    c1 = [p0[0] + 30, p0[1] + (up ? -22 : 22)]
-    c2 = [p3[0] + 30, p3[1] + (up ? 22 : -22)]
-  } else {
-    p0 = [ac[0], a.y + a.h]
-    p3 = [bc[0] + 24, b.y + b.h]
-    c1 = [p0[0], bottom + 70]
-    c2 = [p3[0], bottom]
-  }
-  return { d: `M${p0[0]},${p0[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p3[0]},${p3[1]}`, mid: cubic(p0, c1, c2, p3, 0.5) }
-}
-
-export function Board({
-  p,
-  states,
-  agents,
-  origins,
-  selected,
-  onSelect,
-}: {
+type BoardProps = {
   p: Pipeline
   states: Record<string, NodeRun>
   agents: string[] | null
   /** Origin and location of the agents not in the repo (T9): `agentId → «from marketplace X · local»`. */
   origins?: Record<string, string>
   selected?: string
-  onSelect?: (id: string) => void
-}) {
+  /** T22e: the node's element too, to anchor the agent popover. */
+  onSelect?: (id: string, el: HTMLElement) => void
+  /** T22e: the step whose popover is open. */
+  popover?: string
+}
+
+/** The board's size at 100 % (T22e: the zoom scales this layer). */
+export function boardSize(p: Pipeline) {
+  const placed = layout(p)
+  const colOf = new Map(placed.map((x) => [x.node.id, x.col]))
+  const maxCol = Math.max(0, ...placed.map((x) => x.col))
+  const maxRow = Math.max(0, ...placed.map((x) => x.row))
+  const bottom = PAD + maxRow * ROWH + NH
+  const longDare = p.edges.some((e) => e.kind === 'challenge' && colOf.has(e.from) && colOf.has(e.to) && Math.abs(colOf.get(e.from)! - colOf.get(e.to)!) > 1)
+  return { width: PAD * 2 + maxCol * COLW + NW + 30, height: bottom + (longDare ? 60 : 28) }
+}
+
+/** The framed board without zoom («Read with AI» proposal). */
+export function Board(props: BoardProps) {
+  return (
+    <div
+      data-testid="pipeline-board"
+      className="overflow-x-auto rounded-3xl border border-line bg-panel"
+      style={{ backgroundImage: 'radial-gradient(color-mix(in oklab, var(--muted) 30%, transparent) 1px, transparent 1px)', backgroundSize: '16px 16px' }}
+    >
+      <BoardLayer {...props} />
+    </div>
+  )
+}
+
+/** The agents' board: HTML buttons over an SVG layer for the arrows. */
+export function BoardLayer({ p, states, agents, origins, selected, onSelect, popover }: BoardProps) {
   const bots = useBotList().map((b) => ({ id: b.config.id, name: b.config.name }))
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const placed = layout(p)
@@ -193,22 +174,13 @@ export function Board({
       return [node.id, { x: PAD + col * COLW, y: PAD + row * ROWH + (NH - h) / 2, w: NW, h }]
     }),
   )
-  const colOf = new Map(placed.map((x) => [x.node.id, x.col]))
-  const maxCol = Math.max(0, ...placed.map((x) => x.col))
   const maxRow = Math.max(0, ...placed.map((x) => x.row))
   const bottom = PAD + maxRow * ROWH + NH
-  const longDare = p.edges.some((e) => e.kind === 'challenge' && colOf.has(e.from) && colOf.has(e.to) && Math.abs(colOf.get(e.from)! - colOf.get(e.to)!) > 1)
-  const width = PAD * 2 + maxCol * COLW + NW + 30
-  const height = bottom + (longDare ? 60 : 28)
-  const edges = p.edges.filter((e) => box.has(e.from) && box.has(e.to)).map((e) => ({ e, ...route(e.kind, box.get(e.from)!, box.get(e.to)!, bottom) }))
+  const { width, height } = boardSize(p)
+  const edges = p.edges.filter((e) => e.kind === 'handoff' || e.kind === 'challenge').filter((e) => box.has(e.from) && box.has(e.to)).map((e) => ({ e, ...route(e.kind, box.get(e.from)!, box.get(e.to)!, bottom, COLW) }))
   const lit = (from: string, kind: string) => kind === 'handoff' && states[from]?.state === 'done'
 
   return (
-    <div
-      data-testid="pipeline-board"
-      className="overflow-x-auto rounded-3xl border border-line bg-panel"
-      style={{ backgroundImage: 'radial-gradient(color-mix(in oklab, var(--muted) 30%, transparent) 1px, transparent 1px)', backgroundSize: '16px 16px' }}
-    >
       <div className="relative" style={{ width, height }}>
         <svg className="pointer-events-none absolute inset-0" width={width} height={height} aria-hidden>
           <defs>
@@ -262,9 +234,18 @@ export function Board({
               data-testid={`node-${n.id}`}
               data-state={st}
               data-origin={origin}
-              onClick={() => onSelect?.(n.id)}
+              onClick={(ev) => onSelect?.(n.id, ev.currentTarget)}
+              onKeyDown={(ev) => {
+                // T22e: Enter opens the node (the popover or the Inspector) without the native click after it.
+                if (ev.key !== 'Enter' || !onSelect || ev.metaKey || ev.ctrlKey) return
+                ev.preventDefault()
+                onSelect(n.id, ev.currentTarget)
+              }}
               disabled={!onSelect}
-              aria-pressed={sel}
+              // A step opens the agent popover; a gate selects itself for the Inspector.
+              aria-pressed={n.kind === 'gate' || !onSelect ? sel : undefined}
+              aria-haspopup={n.kind === 'step' && onSelect ? 'dialog' : undefined}
+              aria-expanded={n.kind === 'step' && onSelect ? popover === n.id : undefined}
               aria-label={`${nodeName(n, bots)} · ${STATE_LABEL[st]}`}
               title={missing ? 'Agent not found in this folder' : n.kind === 'gate' ? `${n.schema} · ${SCHEMA_HINT[n.schema]}` : origin ? `${n.role} · ${origin}` : n.role}
               className={`absolute z-20 flex flex-col justify-center border bg-panel px-2.5 text-left transition-[box-shadow,transform] duration-150 disabled:cursor-default ${
@@ -314,9 +295,9 @@ export function Board({
           )
         })}
       </div>
-    </div>
   )
 }
+
 
 export function Legend() {
   return (
@@ -661,6 +642,66 @@ function QuestionsCard({ place, v, p }: { place: string; v: PipelineView; p: Pip
   )
 }
 
+/* ---------- T22e: the board's view toggle and the state history ---------- */
+
+function ModeToggle({ mode, onMode }: { mode: BoardMode; onMode(m: BoardMode): void }) {
+  const item = (m: BoardMode, label: string) => (
+    <button
+      type="button"
+      data-testid={`board-mode-${m}`}
+      aria-pressed={mode === m}
+      onClick={() => onMode(m)}
+      className={`rounded-full px-2.5 py-0.5 text-[12px] transition-colors duration-150 ${mode === m ? 'bg-fg text-bg' : 'text-muted hover:text-fg'}`}
+    >
+      {label}
+    </button>
+  )
+  return (
+    <span role="group" aria-label={L.boardView} className="inline-flex items-center gap-0.5 rounded-full border border-line p-0.5">
+      {item('agents', L.agents)}
+      <span className="text-muted" aria-hidden>
+        ·
+      </span>
+      {item('states', L.states)}
+    </span>
+  )
+}
+
+function StateHistory({ p, model, items, legacy, onSelect }: { p: Pipeline; model: StateModel; items: HistoryItem[]; legacy: boolean; onSelect(id: string): void }) {
+  const bots = useBotList().map((b) => ({ id: b.config.id, name: b.config.name }))
+  return (
+    <aside data-testid="state-history" className="rounded-3xl border border-line bg-panel p-4">
+      <p className="text-[14px] font-semibold">{L.stateHistory}</p>
+      {items.length === 0 ? (
+        <p data-testid="state-history-empty" className="mt-1.5 text-[13px] text-muted">
+          {legacy ? P.noStateRecorded : P.noStateHistory}
+        </p>
+      ) : (
+        <ol className="mt-2 space-y-1.5">
+          {items.map((h) => {
+            const n = h.node ? p.nodes.find((x) => x.id === h.node) : undefined
+            return (
+              <li key={`${h.seq}-${h.to}`} data-testid="state-history-row" data-to={h.to} className="text-[12.5px] leading-5">
+                <span className="text-muted tabular-nums">{clock(h.at)}</span>
+                {n && (
+                  <button type="button" onClick={() => onSelect(n.id)} className="ml-1.5 font-mono text-[12px] hover:underline">
+                    {nodeName(n, bots)}
+                  </button>
+                )}
+                {h.outcome && <span className="text-muted"> · {h.outcome}</span>}
+                <span className="block text-[12px]">
+                  {h.from ? <span className="text-muted">{stateLabel(model, h.from)} → </span> : null}
+                  <span className="font-medium">{stateLabel(model, h.to)}</span>
+                </span>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </aside>
+  )
+}
+
 /* ---------- The page ---------- */
 
 function Bar({ value }: { value: number }) {
@@ -702,6 +743,18 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
   const go = (patch: { run?: string; node?: string }) => useAgentic.getState().go(place, { type: 'pipeline', id, run: selId, node, ...patch })
   const select = (nid: string) => go({ node: nid === node ? undefined : nid })
 
+  // T22e: the board's view and zoom (remembered per pipeline), the agent popover.
+  const prefs = usePipelines((s) => s.boards[key])
+  const mode: BoardMode = prefs?.mode ?? 'agents'
+  const zoom = (prefs?.zoom ?? 100) / 100
+  const onZoom = useCallback((z: number) => usePipelines.getState().setBoard(key, { zoom: Math.round(z * 100) }), [key])
+  const [pop, setPop] = useState<{ id: string; el: HTMLElement } | null>(null)
+  const [moved, setMoved] = useState(0)
+  const onView = useCallback(() => setMoved((m) => m + 1), [])
+  const frame = useRef<HTMLDivElement>(null)
+  const closePop = useCallback(() => setPop(null), [])
+  useEffect(() => setPop(null), [key, mode])
+
   if (!view) {
     return (
       <div className="flex h-full flex-col">
@@ -740,6 +793,25 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
   const invalid = view.issues.length > 0
   const startedMs = run ? Date.parse(run.record.startedAt) : 0
   const endedMs = run?.record.endedAt ? Date.parse(run.record.endedAt) : Date.now()
+  const model = stateModel(p, bots)
+  const history = stateHistory(p, run, model)
+  const now = currentState(p, run, model)
+  // A run that moved on before the pipeline declared states recorded none: nothing is highlighted.
+  const legacy = run !== null && now === null
+  const visited = new Set<string>(run && !legacy ? [model.initial, ...history.map((h) => h.to)] : [])
+  // An agent's node opens its popover (toggles on a second click); a gate opens the Inspector.
+  const onNode = (nid: string, el: HTMLElement) => {
+    const n = p.nodes.find((x) => x.id === nid)
+    if (!n) return
+    if (n.kind === 'gate') {
+      setPop(null)
+      select(nid)
+      return
+    }
+    setPop((cur) => (cur?.id === nid ? null : { id: nid, el }))
+  }
+  const popNode = pop ? (p.nodes.find((n) => n.id === pop.id && n.kind === 'step') as StepNode | undefined) : undefined
+  const size = mode === 'states' ? statesSize(model) : boardSize(p)
 
   return (
     <div className="flex h-full flex-col" data-testid="pipeline-page" data-pipeline={p.id}>
@@ -809,11 +881,56 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
           </div>
         )}
 
-        <Block title="Board" action={<Legend />}>
+        <Block
+          title="Board"
+          action={
+            <span className="flex flex-wrap items-center gap-3">
+              <ModeToggle mode={mode} onMode={(m) => usePipelines.getState().setBoard(key, { mode: m })} />
+              {mode === 'agents' && <Legend />}
+            </span>
+          }
+        >
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0">
-              <Board p={p} states={states} agents={view.agents} origins={origins} selected={node} onSelect={select} />
-              <p className="mt-1.5 px-1 text-[12px] text-muted">Click a node: who it is, what it receives and hands off, who challenges it. Green arrows are handoffs already done.</p>
+              <div ref={frame} className="relative" data-board-mode={mode}>
+                <ZoomBoard key={mode} width={size.width} height={size.height} zoom={zoom} onZoom={onZoom} onView={pop ? onView : undefined} testId={mode === 'states' ? 'states-board' : 'pipeline-board'}>
+                  {mode === 'states' ? (
+                    <StatesLayer p={p} model={model} current={now} visited={visited} onTransition={onNode} />
+                  ) : (
+                    <BoardLayer p={p} states={states} agents={view.agents} origins={origins} selected={node} onSelect={onNode} popover={pop?.id} />
+                  )}
+                </ZoomBoard>
+                {pop && popNode && frame.current && (
+                  <AgentPopover
+                    place={place}
+                    p={p}
+                    n={popNode}
+                    anchor={pop.el}
+                    frame={frame.current}
+                    run={run}
+                    model={model}
+                    reposition={moved}
+                    onClose={closePop}
+                    onMore={() => {
+                      setPop(null)
+                      go({ node: popNode.id })
+                    }}
+                  />
+                )}
+              </div>
+              <p className="mt-1.5 px-1 text-[12px] text-muted">
+                {mode === 'states' ? P.statesHint : P.boardAgentsHint} {P.boardZoomHint}
+              </p>
+              {view.warnings.length > 0 && (
+                <div data-testid="state-warnings" className="mt-2 rounded-2xl border border-dashed border-line px-3 py-2 text-[12.5px] text-muted">
+                  <p className="font-medium text-fg">{P.stateWarningsTitle}</p>
+                  <ul className="mt-0.5 list-disc pl-5">
+                    {view.warnings.map((w, i) => (
+                      <li key={i}>{w.message}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {selected && <Inspector place={place} p={p} n={selected} run={run} onClose={() => go({ node: undefined })} />}
             </div>
             <NotaryPanel place={place} pipelineId={p.id} run={run} onSelect={select} />
@@ -830,6 +947,7 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
             ) : undefined
           }
         >
+          <div className={mode === 'states' ? 'grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]' : ''}>
           <div data-testid="timeline" className="rounded-3xl border border-line bg-panel p-4">
             <div className="mb-3 flex flex-wrap items-center gap-2.5 px-1">
               {run ? (
@@ -886,6 +1004,8 @@ export function PipelinePage({ place, id, runId, node }: { place: string; id: st
                 )
               })}
             </ol>
+          </div>
+          {mode === 'states' && <StateHistory p={p} model={model} items={history} legacy={legacy} onSelect={select} />}
           </div>
         </Block>
 

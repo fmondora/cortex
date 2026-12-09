@@ -433,6 +433,8 @@ export type IpcClient = {
   /** «Read with AI»: a read-only turn; no file written. */
   inferPipeline(projectId: string, onProgress: (p: InferProgress) => void): Promise<PipelineProposal>
   smokePipelineReport(report: Record<string, unknown>, projectId: string, pipelineId: string, runId: string, gateId: string, acceptedId: string): Promise<void>
+  /** T22e: the pipeline-states smoke's report (debug only). */
+  smokeStatesReport(report: Record<string, unknown>, projectId: string, pipelineId: string, runId: string, gateId: string): Promise<void>
   smokeT9Report(report: Record<string, unknown>, projectId: string): Promise<void>
   /** T13a: the `english` smoke report (debug only). */
   smokeEnglishReport(report: Record<string, unknown>): Promise<void>
@@ -744,6 +746,7 @@ export const tauriClient: IpcClient = {
   },
   smokePipelineReport: (report, projectId, pipelineId, runId, gateId, acceptedId) =>
     call<void>('smoke_pipeline_report', { report, projectId, pipelineId, runId, gateId, acceptedId }),
+  smokeStatesReport: (report, projectId, pipelineId, runId, gateId) => call<void>('smoke_states_report', { report, projectId, pipelineId, runId, gateId }),
   smokeT9Report: (report, projectId) => call<void>('smoke_t9_report', { report, projectId }),
   smokeEnglishReport: (report) => call<void>('smoke_english_report', { report }),
   smokeReviewReport: (report) => call<void>('smoke_review_report', { report }),

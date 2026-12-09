@@ -270,6 +270,33 @@ export const L = {
   searchIcons: 'Search icons',
   useEmoji: 'Use',
   chooseImage: 'Choose an image…',
+
+  // T22e: the pipeline board's views, zoom and agent popover
+  boardView: 'Board view',
+  board: 'Pipeline board',
+  states: 'States',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  zoomReset: 'Back to 100 %',
+  fit: 'Fit',
+  boardControls: 'Board zoom',
+  proposedStates: 'System states',
+  stateHistory: 'State history',
+  stateStart: 'Start',
+  stateDone: 'Done',
+  moreDetails: 'More details',
+  description: 'Description',
+  platform: 'Platform',
+  model: 'Model',
+  permissionMode: 'Permission mode',
+  tools: 'Tools',
+  source: 'Source',
+  inputStates: 'Input states',
+  outputStates: 'Output states',
+  feedsGates: 'Feeds gates',
+  inThisRun: 'In this run',
+  started: 'Started',
+  ended: 'Ended',
 } as const
 
 export type LabelKey = keyof typeof L
@@ -392,6 +419,23 @@ export const P = {
   cortexFooter: 'Cortex acts with the app’s own tools, one action at a time; every action can be undone.',
   cortexPlaceholder: 'Ask Cortex…',
   cortexMention: 'Starts with @cortex: Cortex answers, not the chat’s agent (whose session does not see this exchange).',
+  // T22e
+  boardAgentsHint: 'Click an agent for its details, a gate for its rule and decision. Green arrows are handoffs already done.',
+  boardZoomHint: 'Wheel or pinch to zoom, drag the background to move, ⌘+ ⌘− ⌘0 while the board has focus.',
+  statesHint: 'States the work passes through; agents and gates are the arrows between them. The highlighted state is where the selected run is now.',
+  implicitStatesHint: 'This pipeline declares no states: Cortex derives one after each node.',
+  stateWarningsTitle: 'The states have problems (they do not block a run):',
+  noStateHistory: 'No state change yet in this run.',
+  noStateRecorded: 'This run started before the pipeline declared its states: none were recorded.',
+  noRunSelected: 'No run selected.',
+  notInMap: 'Not found in this folder’s map.',
+  defaultModel: 'the platform’s default',
+  none: 'none',
+  rejectedTo: 'if rejected',
+  stateNow: 'now',
+  stateNew: 'new',
+  stateRemoved: 'removed',
+  proposedStatesHint: 'The states the work passes through. A state kept from the existing pipeline keeps its id.',
 } as const
 
 const T_BOTS_LEAD = (running: number) => `Bots: ${running} of`
@@ -400,6 +444,11 @@ const T_BOTS_LEAD = (running: number) => `Bots: ${running} of`
 export const T = {
   // T22d: a restored Agents page whose pipeline, run or agent is gone (the quiet restore line)
   pipelineGone: (id: string) => `The pipeline “${id}” is no longer there`,
+  // T22e
+  afterNode: (name: string) => `after ${name}`,
+  zoomPercent: (n: number) => `${n} %`,
+  currentState: (label: string) => `Current state: ${label}`,
+  stateOf: (label: string) => `State ${label}`,
   runGone: (id: string) => `The run “${id}” is no longer there`,
   agentGone: (path: string) => `“${path}” is no longer there`,
   allBotsCount: (n: number) => `${L.allBots} (${n})`,
@@ -519,6 +568,10 @@ export const TEMPLATES: RegExp[] = [
   /^Handled by .+$/,
   /^Bots: \d+ of \d+ running$/,
   /^Note view: .+$/,
+  /^after .+$/,
+  /^\d+ %$/,
+  /^Current state: .+$/,
+  /^State .+$/,
 ]
 
 /** A chat title as shown: the default one on disk becomes «New chat». */

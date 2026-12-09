@@ -348,6 +348,15 @@ fn pipeline_samples() {
     assert_eq!(g.len(), 3);
     let s: Vec<SaveOutcome> = round_trip("save-outcomes.json");
     assert!(matches!(s[2], SaveOutcome::Invalid { .. }));
+    // T22e: the state warnings and a notary entry with a state transition (a real chain).
+    assert_eq!(v.warnings.len(), 1);
+    let n: Vec<notary::NotaryEntry> = round_trip("notary-state.json");
+    assert_eq!(n[1].state.as_ref().map(|s| s.to.as_str()), Some("planned"));
+    let text: String = n
+        .iter()
+        .map(|e| serde_json::to_string(e).unwrap() + "\n")
+        .collect();
+    assert!(notary::verify_text(&text).ok);
 }
 
 /* ---------- T10a ---------- */

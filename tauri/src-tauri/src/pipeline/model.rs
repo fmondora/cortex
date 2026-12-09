@@ -149,6 +149,12 @@ pub enum Node {
         access: Access,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         checks: Vec<Check>,
+        /// The system state this step starts from (T22e, optional: a state id of `states`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        /// The system state the step leads to when it hands off.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
     },
     Gate {
         id: String,
@@ -168,6 +174,15 @@ pub enum Node {
         /// Seconds: HOTL = how long to wait before passing; COMMAND = the command's maximum duration.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timeout: Option<u64>,
+        /// The system state the gate checks (T22e, optional).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        /// The system state reached when the gate passes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
+        /// The system state the run is sent back to when the gate rejects.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_reject: Option<String>,
     },
 }
 
@@ -200,6 +215,23 @@ impl Node {
 
     pub fn is_gate(&self) -> bool {
         matches!(self, Node::Gate { .. })
+    }
+
+    /// The declared state transition (T22e): `(from, to)`.
+    pub fn states(&self) -> (Option<&str>, Option<&str>) {
+        match self {
+            Node::Step { from, to, .. } | Node::Gate { from, to, .. } => {
+                (from.as_deref(), to.as_deref())
+            }
+        }
+    }
+
+    /// Where a rejected gate sends the run (T22e).
+    pub fn on_reject(&self) -> Option<&str> {
+        match self {
+            Node::Gate { on_reject, .. } => on_reject.as_deref(),
+            Node::Step { .. } => None,
+        }
     }
 
     /// The name to show: the agent (or the bot) for a step, the label for a gate.
@@ -256,6 +288,17 @@ impl Budget {
     }
 }
 
+/// A system state the pipeline passes through (T22e): optional, declared in `pipeline.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct State {
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pipeline {
@@ -273,6 +316,9 @@ pub struct Pipeline {
     pub edges: Vec<Edge>,
     #[serde(default, skip_serializing_if = "Budget::is_default")]
     pub budget: Budget,
+    /// System states (T22e). Absent = the view derives implicit ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<State>,
 }
 
 fn version() -> i64 {
@@ -576,6 +622,85 @@ pub fn validate(p: &Pipeline, known: &Known) -> Vec<Issue> {
             Some(&cycle[0]),
             format!("The handoffs form a cycle: {}.", cycle.join(" → ")),
         ));
+    }
+    out
+}
+
+/// Problems of the declared states (T22e): unknown ids, duplicates, unreachable states. They are
+/// **warnings**: they never block saving or starting a run.
+pub fn validate_states(p: &Pipeline) -> Vec<Issue> {
+    let mut out = vec![];
+    let declared = |n: &Node| {
+        let (f, t) = n.states();
+        f.is_some() || t.is_some() || n.on_reject().is_some()
+    };
+    if p.states.is_empty() {
+        for n in p.nodes.iter().filter(|n| declared(n)) {
+            out.push(issue(
+                Some(n.id()),
+                format!(
+                    "“{}” names states, but the pipeline declares none: they are ignored.",
+                    n.name()
+                ),
+            ));
+        }
+        return out;
+    }
+    let mut ids = HashSet::new();
+    for s in &p.states {
+        if s.id.trim().is_empty() {
+            out.push(issue(None, "A state has no id.".into()));
+        } else if !ids.insert(s.id.as_str()) {
+            out.push(issue(
+                None,
+                format!("Two states with the same id “{}”.", s.id),
+            ));
+        }
+    }
+    for n in &p.nodes {
+        let (f, t) = n.states();
+        for (what, v) in [("from", f), ("to", t), ("onReject", n.on_reject())] {
+            if let Some(v) = v {
+                if !ids.contains(v) {
+                    out.push(issue(
+                        Some(n.id()),
+                        format!("“{}”: {what} “{v}” is not a declared state.", n.name()),
+                    ));
+                }
+            }
+        }
+    }
+    // Reachable from the first state; a transition without `from` may fire from anywhere.
+    let mut reached: HashSet<&str> = HashSet::new();
+    reached.insert(p.states[0].id.as_str());
+    loop {
+        let before = reached.len();
+        for n in &p.nodes {
+            let (f, t) = n.states();
+            if f.is_none_or(|f| reached.contains(f)) {
+                reached.extend(t);
+                reached.extend(n.on_reject());
+            }
+        }
+        if reached.len() == before {
+            break;
+        }
+    }
+    for s in &p.states {
+        if !s.id.trim().is_empty() && !reached.contains(s.id.as_str()) {
+            let name = if s.label.trim().is_empty() {
+                &s.id
+            } else {
+                &s.label
+            };
+            out.push(issue(
+                None,
+                format!(
+                    "The state “{name}” cannot be reached from “{}”.",
+                    p.states[0].id
+                ),
+            ));
+        }
     }
     out
 }

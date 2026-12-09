@@ -15,7 +15,7 @@
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
-import type { AppStateFile, BootInfo, CortexChatState, PlaceState, SavedAgentsPage, SettingsPaneState, StateLocation } from '../ipc/types'
+import type { AppStateFile, BootInfo, CortexChatState, PipelineViewPrefs, PlaceState, SavedAgentsPage, SettingsPaneState, StateLocation } from '../ipc/types'
 import { BOT_PREFIX, placeId } from '../bots/model'
 import { CORTEX_PLACE } from '../chat/cortexRoute'
 import { T } from '../ui/labels'
@@ -23,7 +23,7 @@ import { useAgentic, type AgenticPage } from './agentic'
 import { useBots } from './bots'
 import { useChats } from './chats'
 import { useKnowledge, type SourceGroup } from './knowledge'
-import { usePipelines } from './pipelines'
+import { pipelineKey, usePipelines } from './pipelines'
 import { toSaved } from '../files/tabs'
 import { toSavedLayout } from '../files/layout'
 import type { SavedLayout, SavedLayoutTab } from '../ipc/types'
@@ -189,6 +189,7 @@ function seed(boot: BootInfo, api: IpcClient) {
   const expanded: Record<string, Set<string>> = {}
   const recents: Record<string, string[]> = {}
   const collapsed: Record<string, SourceGroup[]> = {}
+  const boards: Record<string, PipelineViewPrefs> = {}
   for (const [id, p] of Object.entries(saved)) {
     const pn = seedPane(p)
     if (pn) pane[id] = pn
@@ -201,6 +202,8 @@ function seed(boot: BootInfo, api: IpcClient) {
     if (p.treeExpanded) expanded[id] = new Set(p.treeExpanded)
     if (p.recents?.length) recents[id] = [...p.recents]
     if (p.collapsedGroups) collapsed[id] = [...p.collapsedGroups] as SourceGroup[]
+    // T22e: each pipeline board's zoom and view.
+    for (const [pid, v] of Object.entries(p.pipelineViews ?? {})) boards[pipelineKey(id, pid)] = { ...v }
   }
   const w = useWork.getState()
   useWork.setState({ pane: { ...w.pane, ...pane }, currentTerminal: { ...w.currentTerminal, ...terminal }, currentSession: { ...w.currentSession, ...session } })
@@ -208,6 +211,7 @@ function seed(boot: BootInfo, api: IpcClient) {
   const f = useFiles.getState()
   useFiles.setState({ expanded: { ...f.expanded, ...expanded }, recents: { ...f.recents, ...recents } })
   useKnowledge.setState({ collapsed: { ...useKnowledge.getState().collapsed, ...collapsed } })
+  usePipelines.setState({ boards: { ...usePipelines.getState().boards, ...boards } })
   // T22d: the Cortex chat's conversation, and Settings as it was (a section this build does not know
   // opens the first).
   savedCortex = cortexChatOf(boot.state?.cortexChat)
@@ -480,9 +484,26 @@ export function placeStateNow(place: string): PlaceState {
     if (f.recents[place].length) out.recents = [...f.recents[place]]
     else delete out.recents
   }
+  // T22e: the pipeline boards of this place (zoom in percent, the view).
+  const views = boardsOf(place)
+  if (views) out.pipelineViews = views
   // A local id (chat not saved yet) is not remembered.
   if (out.chatID?.startsWith('local-')) delete out.chatID
   return out
+}
+
+/** T22e: the boards of a place, by pipeline id (`undefined` if none was touched). */
+function boardsOf(place: string): Record<string, PipelineViewPrefs> | undefined {
+  const prefix = `${place}|`
+  const out: Record<string, PipelineViewPrefs> = {}
+  for (const [k, v] of Object.entries(usePipelines.getState().boards)) {
+    if (!k.startsWith(prefix)) continue
+    const prefs: PipelineViewPrefs = {}
+    if (v.zoom !== undefined) prefs.zoom = Math.round(Math.min(400, Math.max(25, v.zoom)))
+    if (v.mode) prefs.mode = v.mode
+    if (prefs.zoom !== undefined || prefs.mode) out[k.slice(prefix.length)] = prefs
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 /** T22d: the Cortex chat now: the last place or not, and its conversation (the saved one until opened). */
@@ -536,6 +557,7 @@ function startSync(api: IpcClient) {
       ...Object.keys(useFiles.getState().expanded),
       ...Object.keys(useFiles.getState().recents),
       ...Object.keys(useKnowledge.getState().collapsed),
+      ...Object.keys(usePipelines.getState().boards).map((k) => k.split('|')[0]),
     ])
     for (const k of keys) {
       if (!isPlaceKey(k)) continue
@@ -589,6 +611,7 @@ function startSync(api: IpcClient) {
       useResume.getState().sidebarTab,
       useAgentic.getState().page,
       useKnowledge.getState().collapsed,
+      usePipelines.getState().boards,
     ]
     if (next.length === refs.length && next.every((v, i) => v === refs[i])) return
     refs = next
@@ -605,6 +628,7 @@ function startSync(api: IpcClient) {
     useResume.subscribe(check),
     useAgentic.subscribe(check),
     useKnowledge.subscribe(check),
+    usePipelines.subscribe(check),
   )
   // Another place opened: its restore.
   let lastSel = useApp.getState().selection

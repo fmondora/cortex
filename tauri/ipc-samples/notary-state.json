@@ -1,0 +1,26 @@
+[
+  {
+    "at": "2026-12-09T10:00:00.000Z",
+    "by": "you",
+    "hash": "adbf6ec7c0a02210fb64feadc44f5b16331cefec4be7aa90c39ab7ba0a1477ab",
+    "kind": "giro",
+    "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "seq": 1,
+    "text": "Run started by you."
+  },
+  {
+    "at": "2026-12-09T10:00:01.000Z",
+    "by": "agent AIPlanner",
+    "hash": "28a58944845d07e47f9df8baf9098a3bb1af9cd8ff8c7b8f4cbd46e3b15c8e6b",
+    "kind": "passo",
+    "nodeId": "plan",
+    "outcome": "done",
+    "prevHash": "adbf6ec7c0a02210fb64feadc44f5b16331cefec4be7aa90c39ab7ba0a1477ab",
+    "seq": 2,
+    "state": {
+      "from": "idea",
+      "to": "planned"
+    },
+    "text": "AIPlanner hands off: Consegna di plan: fatto."
+  }
+]

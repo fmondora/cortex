@@ -432,6 +432,63 @@ impl AgentsPage {
     }
 }
 
+/* ---------- T22e: the pipeline board's view, per pipeline ---------- */
+
+/// Zoom limits of the pipeline board, in percent.
+pub const ZOOM_MIN: u16 = 25;
+pub const ZOOM_MAX: u16 = 400;
+/// At most this many pipelines remembered per place.
+pub const MAX_PIPELINE_VIEWS: usize = 64;
+/// The board's two views.
+pub const PIPELINE_MODES: [&str; 2] = ["agents", "states"];
+
+/// T22e: how a pipeline's board was left: its zoom (percent, 25–400) and the «Agents · States» toggle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineViewState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
+impl PipelineViewState {
+    /// A zoom outside the limits is brought inside; an unknown mode is dropped.
+    pub fn sanitized(self) -> Option<PipelineViewState> {
+        let v = PipelineViewState {
+            zoom: self.zoom.map(|z| z.clamp(ZOOM_MIN, ZOOM_MAX)),
+            mode: self.mode.filter(|m| PIPELINE_MODES.contains(&m.as_str())),
+        };
+        (v != PipelineViewState::default()).then_some(v)
+    }
+}
+
+fn pipeline_views(m: BTreeMap<String, PipelineViewState>) -> BTreeMap<String, PipelineViewState> {
+    m.into_iter()
+        .filter(|(k, _)| crate::pipeline::model::valid_pipeline_id(k))
+        .filter_map(|(k, v)| Some((k, v.sanitized()?)))
+        .take(MAX_PIPELINE_VIEWS)
+        .collect()
+}
+
+fn lenient_pipeline_views(v: Option<&Value>) -> BTreeMap<String, PipelineViewState> {
+    let Some(o) = v.and_then(Value::as_object) else {
+        return BTreeMap::new();
+    };
+    pipeline_views(
+        o.iter()
+            .map(|(k, x)| {
+                let zoom = x
+                    .get("zoom")
+                    .and_then(Value::as_u64)
+                    .map(|z| z.min(u16::MAX as u64) as u16);
+                let mode = x.get("mode").and_then(Value::as_str).map(String::from);
+                (k.clone(), PipelineViewState { zoom, mode })
+            })
+            .collect(),
+    )
+}
+
 /// T22d: a tree key that stays inside the folder: the «Notes» folder or `d:<relative folder>`.
 pub fn is_tree_key(key: &str) -> bool {
     key == TREE_NOTES_KEY || key.strip_prefix("d:").is_some_and(is_safe_relative)
@@ -553,13 +610,16 @@ pub struct PlaceState {
     /// T22d: quick open's recent files, newest first (relative, inside the folder).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recents: Vec<String>,
+    /// T22e: each pipeline board's zoom and view, by pipeline id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pipeline_views: BTreeMap<String, PipelineViewState>,
     /// T22d: keys this build does not know (a newer one wrote them), kept as they are.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
 
 /// The keys of a place this build knows (the others are a newer build's, kept in `extra`).
-const PLACE_KEYS: [&str; 14] = [
+const PLACE_KEYS: [&str; 15] = [
     "pane",
     "sidebarTab",
     "chatID",
@@ -574,6 +634,7 @@ const PLACE_KEYS: [&str; 14] = [
     "treeExpanded",
     "collapsedGroups",
     "recents",
+    "pipelineViews",
 ];
 /// The top-level keys this build knows.
 const TOP_KEYS: [&str; 7] = [
@@ -710,6 +771,7 @@ pub fn sanitize(p: PlaceState) -> PlaceState {
             .map(|l| kept(l, is_tree_key, MAX_TREE_EXPANDED)),
         collapsed_groups: p.collapsed_groups.map(|l| kept(l, is_ident, MAX_GROUPS)),
         recents: kept(p.recents, is_safe_relative, MAX_RECENTS),
+        pipeline_views: pipeline_views(p.pipeline_views),
         extra: kept_extra(p.extra),
     }
 }
@@ -798,6 +860,7 @@ fn lenient_place(v: &Value) -> PlaceState {
         tree_expanded: strings(v.get("treeExpanded")),
         collapsed_groups: strings(v.get("collapsedGroups")),
         recents: strings(v.get("recents")).unwrap_or_default(),
+        pipeline_views: lenient_pipeline_views(v.get("pipelineViews")),
         extra: unknown_keys(v, &PLACE_KEYS),
     })
 }

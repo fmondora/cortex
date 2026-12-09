@@ -2272,6 +2272,105 @@ fn smoke_pipeline_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T22e smoke ---------- */
+
+/// The WebView's report (the Fonderia with states run up to the first HITL gate, the States view with
+/// the current state highlighted and its history, zoom 200 % and Fit, the agent popover opened and
+/// closed): Rust rechecks from disk the notary chain, the waiting gate and the state transition the
+/// plan step recorded, prints the line and exits.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_states_report(
+    report: serde_json::Value,
+    project_id: String,
+    pipeline_id: String,
+    run_id: String,
+    gate_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) {
+    if state.smoke_mode.as_deref() != Some(smoke::STATES_MODE)
+        || state.smoke_done.swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let root = state
+        .project(&project_id)
+        .map(|p| std::path::PathBuf::from(p.root_path));
+    let check = root
+        .as_ref()
+        .ok()
+        .and_then(|r| state.pipelines.verify(r, &pipeline_id, &run_id).ok());
+    let view = root.as_ref().ok().and_then(|r| {
+        let pdir = pipeline::run::checked_pipeline_dir(r, &pipeline_id).ok()?;
+        pipeline::run::load_run(&pdir, &run_id).ok()
+    });
+    let gate_waiting = view
+        .as_ref()
+        .and_then(|v| v.record.nodes.get(&gate_id))
+        .is_some_and(|n| n.state == pipeline::run::NodeState::Gate);
+    let moves: Vec<String> = view
+        .as_ref()
+        .map(|v| {
+            v.notary
+                .iter()
+                .filter_map(|e| {
+                    let s = e.state.as_ref()?;
+                    Some(format!(
+                        "{}:{}>{}",
+                        e.node_id.clone().unwrap_or_default(),
+                        s.from.clone().unwrap_or_default(),
+                        s.to
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let state_recorded = moves == ["plan:idea>planned"];
+    let chain = check.as_ref().is_some_and(|c| c.ok);
+    let b = |k: &str| report.get(k).and_then(|v| v.as_bool()) == Some(true);
+    let ok = report.get("error").is_none()
+        && chain
+        && gate_waiting
+        && state_recorded
+        && [
+            "boardRendered",
+            "gateShown",
+            "statesShown",
+            "currentHighlighted",
+            "zoom200",
+            "fitApplied",
+            "popoverOpened",
+            "popoverClosed",
+            "focusReturned",
+            "popoverClosedOutside",
+            "zoomRemembered",
+        ]
+        .iter()
+        .all(|k| b(k))
+        && report.get("historyRows").and_then(|v| v.as_u64()) == Some(1);
+    let mut line = format!(
+        "{{\"smoke\":\"{}\",\"notaryOk\":{chain},\"gateWaiting\":{gate_waiting},\"stateRecorded\":{state_recorded}",
+        if ok { "ok" } else { "error" }
+    );
+    if let Some(o) = report.as_object() {
+        for (k, v) in o {
+            line.push_str(&format!(",{}:{v}", serde_json::Value::String(k.clone())));
+        }
+    }
+    line.push('}');
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_states_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the pipeline states test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T9 smoke ---------- */
 
 /// The WebView's report (table in the note, map and «Read with AI» with the plugin's agent): Rust
@@ -5060,6 +5159,7 @@ pub fn run() {
             pipeline_commands::verify_notary,
             pipeline_commands::infer_pipeline,
             smoke_pipeline_report,
+            smoke_states_report,
             smoke_t9_report,
             smoke_english_report,
             smoke_review_report,

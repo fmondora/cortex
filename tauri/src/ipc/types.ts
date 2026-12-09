@@ -135,9 +135,14 @@ export type PlaceState = {
   collapsedGroups?: string[]
   /** T22d: quick open's recent files, newest first. */
   recents?: string[]
+  /** T22e: each pipeline board's zoom (percent, 25–400) and «Agents · States» view, by pipeline id. */
+  pipelineViews?: Record<string, PipelineViewPrefs>
   /** T22d: a newer build's keys, kept by Rust and sent back as they are. */
   [future: string]: unknown
 }
+/** T22e: how a pipeline's board was left. */
+export type BoardMode = 'agents' | 'states'
+export type PipelineViewPrefs = { zoom?: number; mode?: BoardMode }
 /** T22d: the Agents pane's page as saved. */
 export type SavedAgentsPage = { type: 'map' | 'agent' | 'market' | 'pipeline'; id?: string; run?: string; node?: string; path?: string; market?: string; plugin?: string }
 /** T22d: the Cortex chat was the last place (`location` keeps the last one an older build reads). */
@@ -586,7 +591,10 @@ export const isPlaceState = (v: unknown): v is PlaceState =>
   (v.agentsPage === undefined || isSavedAgentsPage(v.agentsPage)) &&
   (v.treeExpanded === undefined || isStrList(v.treeExpanded)) &&
   (v.collapsedGroups === undefined || isStrList(v.collapsedGroups)) &&
-  (v.recents === undefined || isStrList(v.recents))
+  (v.recents === undefined || isStrList(v.recents)) &&
+  (v.pipelineViews === undefined || (isObj(v.pipelineViews) && Object.values(v.pipelineViews).every(isPipelineViewPrefs)))
+export const isPipelineViewPrefs = (v: unknown): v is PipelineViewPrefs =>
+  isObj(v) && only(v, [], ['zoom', 'mode']) && (v.zoom === undefined || isNum(v.zoom)) && (v.mode === undefined || v.mode === 'agents' || v.mode === 'states')
 const isPlaces = (v: unknown): v is Record<string, PlaceState> => isObj(v) && Object.values(v).every(isPlaceState)
 export const isAppStateFile = (v: unknown): v is AppStateFile =>
   isObj(v) &&
@@ -1738,13 +1746,17 @@ export type GateControl = 'IN' | 'ON'
 export type GateOwner = { type: 'user' } | { type: 'agent'; agentId: string }
 export type StepAccess = 'read' | 'edit'
 export type StepCheck = { kind: GateControl; label: string }
-export type StepNode = { kind: 'step'; id: string; actor: PipelineActor; role: string; access?: StepAccess; checks?: StepCheck[] }
-export type GateNode = { kind: 'gate'; id: string; label: string; owner?: GateOwner; schema: GateSchema; control: GateControl; rule?: string; command?: string; timeout?: number }
+/** T22e: the system states a node moves between (state ids of `Pipeline.states`, all optional). */
+export type NodeStates = { from?: string; to?: string }
+export type StepNode = { kind: 'step'; id: string; actor: PipelineActor; role: string; access?: StepAccess; checks?: StepCheck[] } & NodeStates
+export type GateNode = { kind: 'gate'; id: string; label: string; owner?: GateOwner; schema: GateSchema; control: GateControl; rule?: string; command?: string; timeout?: number; onReject?: string } & NodeStates
 export type PipelineNode = StepNode | GateNode
 export type EdgeKind = 'handoff' | 'challenge'
 export type PipelineEdge = { from: string; to: string; kind: EdgeKind; label?: string }
 export type PipelineBudget = { maxSteps?: number; maxMinutes?: number }
-export type Pipeline = { version: number; id: string; name: string; goal: string; trigger: string; nodes: PipelineNode[]; edges: PipelineEdge[]; budget?: PipelineBudget }
+/** T22e: a system state the pipeline passes through (optional in `pipeline.json`). */
+export type PipelineState = { id: string; label: string; description?: string }
+export type Pipeline = { version: number; id: string; name: string; goal: string; trigger: string; nodes: PipelineNode[]; edges: PipelineEdge[]; budget?: PipelineBudget; states?: PipelineState[] }
 export type PipelineIssue = { node: string | null; message: string }
 export type PipelineQuestion = { id: string; text: string; default: string; blocks: string; answer?: string; answeredAt?: string }
 
@@ -1769,7 +1781,9 @@ export type RunRecord = {
   note?: string
 }
 export type NotaryKind = 'giro' | 'passo' | 'cancello' | 'sfida' | 'domanda' | 'dove'
-export type NotaryEntry = { seq: number; at: string; kind: NotaryKind; nodeId?: string; outcome?: string; verdict?: 'accettata' | 'respinta'; by?: string; text: string; prevHash: string; hash: string }
+/** T22e: a system state transition recorded in a notary entry. */
+export type StateMove = { from?: string; to: string }
+export type NotaryEntry = { seq: number; at: string; kind: NotaryKind; nodeId?: string; outcome?: string; verdict?: 'accettata' | 'respinta'; by?: string; text: string; prevHash: string; hash: string; state?: StateMove }
 export type NotaryCheck = { ok: boolean; entries: number; brokenAt: number | null; problem: string | null }
 export type RunView = { record: RunRecord; notary: NotaryEntry[]; check: NotaryCheck; whereNow: string; live: boolean }
 export type RunBrief = { id: string; status: PipelineRunStatus; startedAt: string }
@@ -1781,6 +1795,8 @@ export type PipelineView = {
   hash: string | null
   error: string | null
   issues: PipelineIssue[]
+  /** T22e: problems of the declared states (warnings only: they never block). */
+  warnings: PipelineIssue[]
   spec: string | null
   specPath: string
   questions: PipelineQuestion[]
@@ -1821,7 +1837,9 @@ const isPipelineNode = (v: unknown): v is PipelineNode => {
   if (!isObj(v) || !isStr(v.id)) return false
   if (v.kind === 'step')
     return (
-      only(v, ['kind', 'id', 'actor', 'role'], ['access', 'checks']) &&
+      only(v, ['kind', 'id', 'actor', 'role'], ['access', 'checks', 'from', 'to']) &&
+      optStr(v.from) &&
+      optStr(v.to) &&
       isActor(v.actor) &&
       isStr(v.role) &&
       (v.access === undefined || oneOf<StepAccess>('read', 'edit')(v.access)) &&
@@ -1829,7 +1847,10 @@ const isPipelineNode = (v: unknown): v is PipelineNode => {
     )
   return (
     v.kind === 'gate' &&
-    only(v, ['kind', 'id', 'label', 'schema', 'control'], ['owner', 'rule', 'command', 'timeout']) &&
+    only(v, ['kind', 'id', 'label', 'schema', 'control'], ['owner', 'rule', 'command', 'timeout', 'from', 'to', 'onReject']) &&
+    optStr(v.from) &&
+    optStr(v.to) &&
+    optStr(v.onReject) &&
     isStr(v.label) &&
     (v.owner === undefined || isOwner(v.owner)) &&
     oneOf<GateSchema>('HITL', 'HOTL', 'COMMAND')(v.schema) &&
@@ -1843,7 +1864,8 @@ const isEdge = (v: unknown): v is PipelineEdge =>
   isObj(v) && only(v, ['from', 'to', 'kind'], ['label']) && isStr(v.from) && isStr(v.to) && oneOf<EdgeKind>('handoff', 'challenge')(v.kind) && optStr(v.label)
 export const isPipeline = (v: unknown): v is Pipeline =>
   isObj(v) &&
-  only(v, ['version', 'id', 'name', 'goal', 'trigger', 'nodes', 'edges'], ['budget']) &&
+  only(v, ['version', 'id', 'name', 'goal', 'trigger', 'nodes', 'edges'], ['budget', 'states']) &&
+  (v.states === undefined || listOf((x: unknown): x is PipelineState => isObj(x) && only(x, ['id', 'label'], ['description']) && isStr(x.id) && isStr(x.label) && optStr(x.description))(v.states)) &&
   isNum(v.version) &&
   isStr(v.id) &&
   isStr(v.name) &&
@@ -1877,7 +1899,8 @@ const isRunRecord = (v: unknown): v is RunRecord =>
   optStr(v.note)
 const isNotaryEntry = (v: unknown): v is NotaryEntry =>
   isObj(v) &&
-  only(v, ['seq', 'at', 'kind', 'text', 'prevHash', 'hash'], ['nodeId', 'outcome', 'verdict', 'by']) &&
+  only(v, ['seq', 'at', 'kind', 'text', 'prevHash', 'hash'], ['nodeId', 'outcome', 'verdict', 'by', 'state']) &&
+  (v.state === undefined || (isObj(v.state) && only(v.state, ['to'], ['from']) && isStr(v.state.to) && optStr(v.state.from))) &&
   isNum(v.seq) &&
   isStr(v.at) &&
   oneOf<NotaryKind>('giro', 'passo', 'cancello', 'sfida', 'domanda', 'dove')(v.kind) &&
@@ -1907,7 +1930,8 @@ export const isPipelineSummary = (v: unknown): v is PipelineSummary =>
   strOrNull(v.error)
 export const isPipelineView = (v: unknown): v is PipelineView =>
   isObj(v) &&
-  keys(v, ['id', 'path', 'pipeline', 'hash', 'error', 'issues', 'spec', 'specPath', 'questions', 'questionsPath', 'runs', 'current', 'agents']) &&
+  keys(v, ['id', 'path', 'pipeline', 'hash', 'error', 'issues', 'warnings', 'spec', 'specPath', 'questions', 'questionsPath', 'runs', 'current', 'agents']) &&
+  listOf(isIssue)(v.warnings) &&
   isStr(v.id) &&
   isStr(v.path) &&
   orNull(isPipeline)(v.pipeline) &&

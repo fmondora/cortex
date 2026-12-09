@@ -1,0 +1,233 @@
+{
+  "budget" : {
+    "maxMinutes" : 120
+  },
+  "edges" : [
+    {
+      "from" : "plan",
+      "kind" : "handoff",
+      "to" : "g-valida"
+    },
+    {
+      "from" : "g-valida",
+      "kind" : "handoff",
+      "to" : "eng"
+    },
+    {
+      "from" : "eng",
+      "kind" : "handoff",
+      "to" : "ia"
+    },
+    {
+      "from" : "ia",
+      "kind" : "handoff",
+      "to" : "ux"
+    },
+    {
+      "from" : "ux",
+      "kind" : "handoff",
+      "to" : "g-ux"
+    },
+    {
+      "from" : "g-ux",
+      "kind" : "handoff",
+      "to" : "ops"
+    },
+    {
+      "from" : "eng",
+      "kind" : "handoff",
+      "to" : "sec"
+    },
+    {
+      "from" : "sec",
+      "kind" : "handoff",
+      "to" : "g-sec"
+    },
+    {
+      "from" : "g-sec",
+      "kind" : "handoff",
+      "to" : "ops"
+    },
+    {
+      "from" : "ops",
+      "kind" : "handoff",
+      "to" : "g-deploy"
+    },
+    {
+      "from" : "g-deploy",
+      "kind" : "handoff",
+      "to" : "fin"
+    },
+    {
+      "from" : "fin",
+      "kind" : "handoff",
+      "to" : "g-costi"
+    },
+    {
+      "from" : "sec",
+      "kind" : "challenge",
+      "label" : "chiave KV condivisa tra utenti",
+      "to" : "eng"
+    },
+    {
+      "from" : "fin",
+      "kind" : "challenge",
+      "label" : "costo per utente non stimato",
+      "to" : "plan"
+    }
+  ],
+  "goal" : "Un progetto servito da Cloudflare a 50 utenti finti, ognuno con il suo spazio, senza che uno veda i dati dell'altro.",
+  "id" : "fonderia-cloudflare",
+  "name" : "Fonderia: portare un progetto su Cloudflare multiutente",
+  "nodes" : [
+    {
+      "actor" : {
+        "agentId" : "AIPlanner",
+        "type" : "agent"
+      },
+      "checks" : [
+        {
+          "kind" : "IN",
+          "label" : "obiettivo e vincoli in spec.md"
+        }
+      ],
+      "id" : "plan",
+      "kind" : "step",
+      "role" : "Piano e specifica viva"
+    },
+    {
+      "control" : "IN",
+      "id" : "g-valida",
+      "kind" : "gate",
+      "label" : "Validatore del piano",
+      "owner" : {
+        "type" : "user"
+      },
+      "rule" : "Il piano copre utenti, dati, costi e uscita? Decidi tu.",
+      "schema" : "HITL"
+    },
+    {
+      "access" : "edit",
+      "actor" : {
+        "agentId" : "AIEngineer",
+        "type" : "agent"
+      },
+      "checks" : [
+        {
+          "kind" : "ON",
+          "label" : "nessun segreto nel diff"
+        }
+      ],
+      "id" : "eng",
+      "kind" : "step",
+      "role" : "Worker, Durable Object per spazio, D1"
+    },
+    {
+      "actor" : {
+        "agentId" : "AIInformationArchitect",
+        "type" : "agent"
+      },
+      "id" : "ia",
+      "kind" : "step",
+      "role" : "Modello dei dati e confini tra utenti"
+    },
+    {
+      "actor" : {
+        "agentId" : "AIUxer",
+        "type" : "agent"
+      },
+      "checks" : [
+        {
+          "kind" : "IN",
+          "label" : "testi in italiano"
+        }
+      ],
+      "id" : "ux",
+      "kind" : "step",
+      "role" : "Accesso e scelta dello spazio di lavoro"
+    },
+    {
+      "control" : "IN",
+      "id" : "g-ux",
+      "kind" : "gate",
+      "label" : "Revisione dei flussi",
+      "owner" : {
+        "type" : "user"
+      },
+      "rule" : "Guardi tu: se non intervieni entro 30 minuti, passa.",
+      "schema" : "HOTL",
+      "timeout" : 1800
+    },
+    {
+      "actor" : {
+        "agentId" : "AICyberSec",
+        "type" : "agent"
+      },
+      "checks" : [
+        {
+          "kind" : "ON",
+          "label" : "ogni query filtra per tenant_id"
+        }
+      ],
+      "id" : "sec",
+      "kind" : "step",
+      "role" : "Isolamento, segreti, permessi"
+    },
+    {
+      "control" : "IN",
+      "id" : "g-sec",
+      "kind" : "gate",
+      "label" : "Sicurezza multiutente",
+      "owner" : {
+        "type" : "user"
+      },
+      "rule" : "Nessun dato di un utente visibile a un altro. Decidi tu.",
+      "schema" : "HITL"
+    },
+    {
+      "actor" : {
+        "agentId" : "AIAgentOps",
+        "type" : "agent"
+      },
+      "id" : "ops",
+      "kind" : "step",
+      "role" : "Ambiente di prova e osservabilità"
+    },
+    {
+      "command" : "sh scripts/deploy-prova.sh",
+      "control" : "IN",
+      "id" : "g-deploy",
+      "kind" : "gate",
+      "label" : "Deploy di prova",
+      "owner" : {
+        "agentId" : "AIAgentOps",
+        "type" : "agent"
+      },
+      "rule" : "Passa se il comando esce 0.",
+      "schema" : "COMMAND",
+      "timeout" : 60
+    },
+    {
+      "actor" : {
+        "agentId" : "AIFinOps",
+        "type" : "agent"
+      },
+      "id" : "fin",
+      "kind" : "step",
+      "role" : "Costo per utente e soglie di spesa"
+    },
+    {
+      "control" : "IN",
+      "id" : "g-costi",
+      "kind" : "gate",
+      "label" : "Budget mensile",
+      "owner" : {
+        "type" : "user"
+      },
+      "rule" : "Sotto i 40 € al mese per 50 utenti finti. Decidi tu.",
+      "schema" : "HITL"
+    }
+  ],
+  "trigger" : "a mano",
+  "version" : 1
+}

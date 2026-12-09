@@ -63,7 +63,7 @@ export function resetStore() {
   useAttention.setState({ ...initialAttention, api: null, attentions: [], running: [], warning: null, error: null, triage: [] })
   useBots.setState({ ...initialBots, api: null, load: null, error: null, notice: null, caps: [], templates: [], queues: {}, newOpen: false })
   useAgentic.setState({ ...initialAgentic, api: null, maps: {}, loading: {}, errors: {}, page: {}, details: {}, detailErrors: {}, drafts: {}, base: {}, conflicts: {}, saving: {}, notices: {}, markets: {}, marketErrors: {}, busyPlugin: {}, probes: {} })
-  usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {} })
+  usePipelines.setState({ ...initialPipelines, api: null, lists: {}, listErrors: {}, views: {}, viewErrors: {}, runs: {}, checks: {}, busy: {}, notices: {}, reads: {}, boards: {} })
   useFiles.setState({ ...initialFiles, api: null, trees: {}, treeErrors: {}, expanded: {}, recents: {}, open: {}, tabs: {}, layouts: {}, closeAsk: {}, tabHint: {}, side: {}, sideWidth: 0.45, docs: {}, mode: 'live', quickOpen: false, browseDir: {}, browseSeq: {}, actionError: null })
   useKnowledge.setState({ api: null, sources: {}, errors: {}, docs: {}, docErrors: {}, collapsed: {} })
   useSearch.setState({ api: null, open: false, query: '', area: 'all', group: null, results: null, pending: false, error: null, status: null })
@@ -1093,6 +1093,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
         hash,
         error: null,
         issues: [],
+        warnings: [],
         spec: cur?.spec ?? spec ?? null,
         specPath: `.cortex/pipelines/${pipeline.id}/spec.md`,
         questions: cur?.questions ?? questions ?? [],
@@ -1148,6 +1149,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       return structuredClone(p)
     }),
     smokePipelineReport: vi.fn(async () => undefined),
+    smokeStatesReport: vi.fn(async () => undefined),
     smokeT9Report: vi.fn(async () => undefined),
     smokeEnglishReport: vi.fn(async () => undefined),
     smokeReviewReport: vi.fn(async () => undefined),

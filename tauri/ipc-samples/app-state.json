@@ -25,7 +25,8 @@
       "agentsPage": { "type": "pipeline", "id": "fonderia-cloudflare", "run": "20261209-090000-a1b2", "node": "plan" },
       "treeExpanded": ["smart:note", "d:docs", "d:docs/impl"],
       "collapsedGroups": ["history"],
-      "recents": ["docs/impl/T10a-chat-terminale.md", "README.md"]
+      "recents": ["docs/impl/T10a-chat-terminale.md", "README.md"],
+      "pipelineViews": { "fonderia-cloudflare": { "mode": "states", "zoom": 150 } }
     }
   },
   "bots": {

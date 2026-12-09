@@ -134,10 +134,30 @@ pub fn prompt(map: &AgenticMap, inv: &[InventoryItem], existing: &[Pipeline]) ->
     let ex: Vec<serde_json::Value> = existing
         .iter()
         .map(|p| {
-            serde_json::json!({
-                "id": p.id, "name": p.name,
-                "nodes": p.nodes.iter().map(|n| serde_json::json!({"id": n.id(), "name": n.name()})).collect::<Vec<_>>()
-            })
+            // T22e: the states too, or the AI cannot keep their ids.
+            let nodes: Vec<serde_json::Value> = p
+                .nodes
+                .iter()
+                .map(|n| {
+                    let mut v = serde_json::json!({"id": n.id(), "name": n.name()});
+                    let (f, t) = n.states();
+                    for (k, x) in [("from", f), ("to", t), ("onReject", n.on_reject())] {
+                        if let Some(x) = x {
+                            v[k] = x.into();
+                        }
+                    }
+                    v
+                })
+                .collect();
+            let mut v = serde_json::json!({ "id": p.id, "name": p.name, "nodes": nodes });
+            if !p.states.is_empty() {
+                v["states"] = p
+                    .states
+                    .iter()
+                    .map(|s| serde_json::json!({"id": s.id, "label": s.label}))
+                    .collect();
+            }
+            v
         })
         .collect();
     let instructions: Vec<&str> = map.instructions.iter().map(|i| i.path.as_str()).collect();
@@ -151,6 +171,7 @@ Rules:\n\
 - If you improve an existing pipeline, keep its `id` and the `id`s of its nodes.\n\
 - No handoff cycles. Every gate has an `owner` ({{\"type\":\"user\"}}).\n\
 - Steps only read (\"access\":\"read\"), except whoever must write code (\"access\":\"edit\").\n\
+- Optionally propose the system states the work passes through: `states` [{{\"id\",\"label\",\"description\"}}] and, on each node, `from` / `to` (state ids; a gate may also have `onReject`). If an existing pipeline has states, keep their `id`s.\n\
 - List the weaknesses of the agentic system you find (agents without handoffs, nobody challenging, contradicting rules…).\n\n\
 Answer ONLY with a JSON object, like this:\n\
 {{\"pipeline\": {{\"id\": \"…\", \"name\": \"…\", \"goal\": \"…\", \"trigger\": \"manual\", \"nodes\": [{{\"kind\":\"step\",\"id\":\"…\",\"actor\":{{\"type\":\"agent\",\"agentId\":\"…\"}},\"role\":\"…\"}}, {{\"kind\":\"gate\",\"id\":\"…\",\"label\":\"…\",\"owner\":{{\"type\":\"user\"}},\"schema\":\"HITL\",\"rule\":\"…\"}}], \"edges\": [{{\"from\":\"…\",\"to\":\"…\",\"kind\":\"handoff\"}}]}}, \
@@ -278,6 +299,13 @@ pub fn build(
     prop.issues = model::validate(&p, &known);
     prop.issues
         .extend(model::validate_questions(&p, &questions));
+    // T22e: the proposed states are only checked (warnings), never a reason to refuse Accept.
+    for w in model::validate_states(&p) {
+        let w = w.message;
+        if !prop.weaknesses.contains(&w) {
+            prop.weaknesses.push(w);
+        }
+    }
     for w in weaknesses(&p, &prop.inventory) {
         if !prop.weaknesses.iter().any(|x| x == &w) {
             prop.weaknesses.push(w);
@@ -427,7 +455,118 @@ fn keep_ids(
             }
         }
     }
+    keep_state_ids(p, old, &mut renamed);
     (Some(old.id.clone()), renamed)
+}
+
+/// T22e: the existing states survive «Read with AI».
+/// - A proposal without states keeps the existing ones, and the nodes that kept their id keep their
+///   `from` / `to` / `onReject` (an AI that ignores states must not delete them on Accept).
+/// - A proposed state with the label of an existing one takes back its id.
+/// - A proposed state with an existing id is that state (relabelled), unless another proposed state
+///   took that id back by label: then it gets a fresh id.
+///
+/// The nodes' `from`, `to` and `onReject` follow every change.
+fn keep_state_ids(p: &mut Pipeline, old: &Pipeline, renamed: &mut Vec<(String, String)>) {
+    if old.states.is_empty() {
+        return;
+    }
+    if p.states.is_empty() {
+        p.states = old.states.clone();
+        for n in p.nodes.iter_mut() {
+            let Some(o) = old.nodes.iter().find(|o| o.id() == n.id()) else {
+                continue;
+            };
+            if n.states() == (None, None) && n.on_reject().is_none() {
+                copy_states(n, o);
+            }
+        }
+        return;
+    }
+    let label = |s: &model::State| s.label.trim().to_lowercase();
+    let mut map: HashMap<String, String> = HashMap::new();
+    // By label first: the strongest sign that a proposed state is an existing one.
+    for s in &p.states {
+        if let Some(o) = old.states.iter().find(|o| label(o) == label(s)) {
+            if o.id != s.id {
+                map.insert(s.id.clone(), o.id.clone());
+            }
+        }
+    }
+    let claimed: HashSet<String> = map.values().cloned().collect();
+    let taken: HashSet<&str> = old.states.iter().map(|s| s.id.as_str()).collect();
+    for s in &p.states {
+        if map.contains_key(&s.id) || !claimed.contains(&s.id) {
+            continue;
+        }
+        let mut k = 2;
+        let fresh = loop {
+            let c = format!("{}-{k}", s.id);
+            if !taken.contains(c.as_str()) && !p.states.iter().any(|x| x.id == c) {
+                break c;
+            }
+            k += 1;
+        };
+        map.insert(s.id.clone(), fresh);
+    }
+    if map.is_empty() {
+        return;
+    }
+    let fix = |v: &mut Option<String>| {
+        if let Some(n) = v.as_ref().and_then(|x| map.get(x)) {
+            *v = Some(n.clone());
+        }
+    };
+    for n in p.nodes.iter_mut() {
+        match n {
+            Node::Step { from, to, .. } => {
+                fix(from);
+                fix(to);
+            }
+            Node::Gate {
+                from,
+                to,
+                on_reject,
+                ..
+            } => {
+                fix(from);
+                fix(to);
+                fix(on_reject);
+            }
+        }
+    }
+    for s in p.states.iter_mut() {
+        if let Some(n) = map.get(&s.id) {
+            renamed.push((s.id.clone(), n.clone()));
+            s.id = n.clone();
+        }
+    }
+}
+
+/// The existing node's `from` / `to` / `onReject` onto the proposed node with its id.
+fn copy_states(n: &mut Node, o: &Node) {
+    let (f, t) = o.states();
+    let (f, t, r) = (
+        f.map(str::to_string),
+        t.map(str::to_string),
+        o.on_reject().map(str::to_string),
+    );
+    match n {
+        Node::Step { from, to, .. } => {
+            *from = f;
+            *to = t;
+        }
+        Node::Gate {
+            from,
+            to,
+            on_reject,
+            ..
+        } => {
+            *from = f;
+            *to = t;
+            *on_reject = r;
+        }
+    }
 }
 
 /// Cortex's checks on the proposal (added to the AI's).

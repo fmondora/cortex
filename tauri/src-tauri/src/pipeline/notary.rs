@@ -65,6 +65,18 @@ pub struct NotaryEntry {
     pub text: String,
     pub prev_hash: String,
     pub hash: String,
+    /// The system state transition this entry records (T22e, optional: older entries have none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<StateMove>,
+}
+
+/// A system state transition: `from` the state left (none = not declared), `to` the state reached.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateMove {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    pub to: String,
 }
 
 /// What is added: the rest (seq, time, chain) is set by the log.
@@ -76,6 +88,7 @@ pub struct Draft {
     pub verdict: Option<Verdict>,
     pub by: Option<String>,
     pub text: String,
+    pub state: Option<StateMove>,
 }
 
 impl Draft {
@@ -102,6 +115,10 @@ impl Draft {
         self.by = Some(b.into());
         self
     }
+    pub fn state(mut self, s: Option<StateMove>) -> Self {
+        self.state = s;
+        self
+    }
 }
 
 /// The fields that go into the hash, in a fixed order (it does not depend on how the file is written).
@@ -116,6 +133,13 @@ struct Body<'a> {
     by: &'a Option<String>,
     text: &'a str,
     prev_hash: &'a str,
+    /// T22e: skipped when absent, so the hashes of older entries are unchanged.
+    #[serde(skip_serializing_if = "no_state")]
+    state: &'a Option<StateMove>,
+}
+
+fn no_state(s: &&Option<StateMove>) -> bool {
+    s.is_none()
 }
 
 pub fn hash_of(e: &NotaryEntry) -> String {
@@ -129,6 +153,7 @@ pub fn hash_of(e: &NotaryEntry) -> String {
         by: &e.by,
         text: &e.text,
         prev_hash: &e.prev_hash,
+        state: &e.state,
     };
     let json = serde_json::to_vec(&body).unwrap_or_default();
     let digest = Sha256::digest(&json);
@@ -171,6 +196,7 @@ impl NotaryWriter {
             text: d.text,
             prev_hash: self.last.clone(),
             hash: String::new(),
+            state: d.state,
         };
         e.hash = hash_of(&e);
         let mut line = serde_json::to_vec(&e)

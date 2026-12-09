@@ -17,7 +17,9 @@
 //! stops. When the app restarts a run left `running` becomes `interrupted`.
 
 use super::model::{self, Access, Actor, Control, EdgeKind, GateSchema, Node, Pipeline, Question};
-use super::notary::{self, Draft, NotaryCheck, NotaryEntry, NotaryKind, NotaryWriter, Verdict};
+use super::notary::{
+    self, Draft, NotaryCheck, NotaryEntry, NotaryKind, NotaryWriter, StateMove, Verdict,
+};
 use crate::attentions::{Attention, AttentionAction, AttentionKind, AttentionSource, SourceType};
 use crate::chat::model::iso_ms;
 use crate::error::{CortexError, CortexResult};
@@ -1354,6 +1356,9 @@ impl Engine {
             n.note = Some(short(&r.text, 140));
         });
         let name = node_name(&l, id);
+        // A correction re-reaches a state already reached: no new transition,
+        // or the run's current state would move backwards.
+        let mv = if corrected { None } else { moved(&l, id, true) };
         self.note(
             &mut l,
             Draft::new(
@@ -1370,7 +1375,8 @@ impl Engine {
             )
             .node(id)
             .outcome(if corrected { "corrected" } else { "done" })
-            .by(&by),
+            .by(&by)
+            .state(mv),
         );
         // This step's challenges towards steps already done.
         let targets: Vec<String> = l
@@ -1454,6 +1460,7 @@ impl Engine {
                 n.ended_at = Some(at);
                 n.note = Some(format!("$ {cmd} → exits 0"));
             });
+            let mv = moved(&l, id, true);
             self.note(
                 &mut l,
                 Draft::new(
@@ -1463,7 +1470,8 @@ impl Engine {
                 .node(id)
                 .outcome("exits 0")
                 .verdict(Verdict::Accepted)
-                .by("command"),
+                .by("command")
+                .state(mv),
             );
             self.advance(arc, &mut l);
         } else {
@@ -1489,6 +1497,7 @@ impl Engine {
                     }
                 ));
             });
+            let mv = moved(&l, id, false);
             self.note(
                 &mut l,
                 Draft::new(
@@ -1505,7 +1514,8 @@ impl Engine {
                 .node(id)
                 .outcome(&how)
                 .verdict(Verdict::Rejected)
-                .by("command"),
+                .by("command")
+                .state(mv),
             );
             let msg = format!("the gate “{name}” rejected the run ({how})");
             self.fail(&mut l, &msg);
@@ -1615,6 +1625,7 @@ impl Engine {
                 n.deadline = None;
                 n.note = Some(format!("approved by you{extra}"));
             });
+            let mv = moved(&l, gate_id, true);
             self.note(
                 &mut l,
                 Draft::new(
@@ -1624,7 +1635,8 @@ impl Engine {
                 .node(gate_id)
                 .outcome("approved")
                 .verdict(Verdict::Accepted)
-                .by("you"),
+                .by("you")
+                .state(mv),
             );
             self.register_running(&l);
             self.advance(&arc, &mut l);
@@ -1635,6 +1647,7 @@ impl Engine {
                 n.deadline = None;
                 n.note = Some(format!("rejected by you{extra}"));
             });
+            let mv = moved(&l, gate_id, false);
             self.note(
                 &mut l,
                 Draft::new(
@@ -1644,7 +1657,8 @@ impl Engine {
                 .node(gate_id)
                 .outcome("rejected")
                 .verdict(Verdict::Rejected)
-                .by("you"),
+                .by("you")
+                .state(mv),
             );
             let msg = format!("rejected at the gate “{name}”");
             self.fail(&mut l, &msg);
@@ -1730,6 +1744,7 @@ impl Engine {
                     n.deadline = None;
                     n.note = Some("passed at the timeout: nobody stepped in".into());
                 });
+                let mv = moved(&l, &id, true);
                 self.note(
                     &mut l,
                     Draft::new(
@@ -1739,7 +1754,8 @@ impl Engine {
                     .node(&id)
                     .outcome("passed at the timeout")
                     .verdict(Verdict::Accepted)
-                    .by("timer"),
+                    .by("timer")
+                    .state(mv),
                 );
                 changed = true;
             }
@@ -2034,6 +2050,25 @@ fn gate_source(run_id: &str, gate_id: &str) -> String {
 pub fn parse_gate_source(s: &str) -> Option<(String, String)> {
     let (r, g) = s.split_once(':')?;
     (valid_run_id(r) && model::valid_node_id(g)).then(|| (r.to_string(), g.to_string()))
+}
+
+/// The system state transition of a node that passed (`passed`) or a gate that rejected (T22e):
+/// only when the pipeline declares `states` and the node names the state it leads to.
+pub fn state_move(p: &Pipeline, id: &str, passed: bool) -> Option<StateMove> {
+    if p.states.is_empty() {
+        return None;
+    }
+    let n = p.node(id)?;
+    let (from, to) = n.states();
+    let to = if passed { to } else { n.on_reject() }?;
+    Some(StateMove {
+        from: from.map(String::from),
+        to: to.to_string(),
+    })
+}
+
+fn moved(l: &Live, id: &str, passed: bool) -> Option<StateMove> {
+    state_move(&l.pipeline, id, passed)
 }
 
 fn node_name(l: &Live, id: &str) -> String {

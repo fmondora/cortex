@@ -2094,3 +2094,563 @@ fn command_after_a_bot_step_waits_for_your_yes() {
     e.engine.decide(&run, "g", true, None).unwrap();
     e.wait_status(&run, RunStatus::Done);
 }
+
+/* ---------- T22e: system states (I20) ---------- */
+
+fn fonderia_file() -> PathBuf {
+    fonderia_src().join(".cortex/pipelines/fonderia-cloudflare/pipeline.json")
+}
+
+fn fonderia_states_file() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/pipelines/fonderia-states/pipeline.json")
+}
+
+/// The Fonderia copied into a git repo in /tmp, with the states copy as its `pipeline.json`.
+fn fonderia_states_env() -> Env {
+    let (e, _log) = fonderia_env();
+    std::fs::copy(
+        fonderia_states_file(),
+        e.root
+            .join(".cortex/pipelines/fonderia-cloudflare/pipeline.json"),
+    )
+    .unwrap();
+    e
+}
+
+/// The bytes the T7-era code (before T22e) wrote when saving the original Fonderia.
+fn fonderia_saved_t7() -> Vec<u8> {
+    std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/pipelines/fonderia-saved-t7.json"),
+    )
+    .unwrap()
+}
+
+#[test]
+fn t22e_old_pipeline_loads_validates_and_saves_byte_identical() {
+    let bytes = std::fs::read(fonderia_file()).unwrap();
+    let p: Pipeline = serde_json::from_slice(&bytes).unwrap();
+    assert!(p.states.is_empty());
+    assert!(p
+        .nodes
+        .iter()
+        .all(|n| n.states() == (None, None) && n.on_reject().is_none()));
+    assert!(
+        model::validate_states(&p).is_empty(),
+        "no warnings without states"
+    );
+    let expected = fonderia_saved_t7();
+    assert_eq!(
+        String::from_utf8(cortex_tauri_lib::json_io::to_swift_json_unescaped(&p).unwrap()).unwrap(),
+        String::from_utf8(expected.clone()).unwrap(),
+        "the same bytes the T7 code wrote"
+    );
+    // Through the service, twice: the same bytes each time.
+    let (e, _log) = fonderia_env();
+    let file = e
+        .root
+        .join(".cortex/pipelines/fonderia-cloudflare/pipeline.json");
+    for _ in 0..2 {
+        let view = e.service.load(&e.root, PID, "fonderia-cloudflare").unwrap();
+        assert!(view.issues.is_empty() && view.warnings.is_empty());
+        let out = e
+            .service
+            .save(&e.root, &p, view.hash.as_deref(), None, None)
+            .unwrap();
+        assert!(matches!(out, SaveOutcome::Saved { .. }), "{out:?}");
+        assert_eq!(std::fs::read(&file).unwrap(), expected);
+    }
+}
+
+#[test]
+fn t22e_pipeline_with_states_round_trips_and_validates_without_warnings() {
+    let bytes = std::fs::read(fonderia_states_file()).unwrap();
+    let p: Pipeline = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(p.states.len(), 13);
+    assert_eq!(p.states[0].id, "idea");
+    assert!(p.states[0].description.is_some());
+    let g = p.node("g-valida").unwrap();
+    assert_eq!(g.states(), (Some("planned"), Some("validated")));
+    assert_eq!(g.on_reject(), Some("idea"));
+    assert!(
+        model::validate_states(&p).is_empty(),
+        "{:?}",
+        model::validate_states(&p)
+    );
+    // The fixture is in the saved format: every key comes back, byte for byte.
+    assert_eq!(
+        String::from_utf8(cortex_tauri_lib::json_io::to_swift_json_unescaped(&p).unwrap()).unwrap(),
+        String::from_utf8(bytes.clone()).unwrap()
+    );
+    let e = fonderia_states_env();
+    let view = e.service.load(&e.root, PID, "fonderia-cloudflare").unwrap();
+    assert!(view.issues.is_empty(), "{:?}", view.issues);
+    assert!(view.warnings.is_empty(), "{:?}", view.warnings);
+    assert_eq!(view.pipeline.as_ref().unwrap().states.len(), 13);
+    let out = e
+        .service
+        .save(&e.root, &p, view.hash.as_deref(), None, None)
+        .unwrap();
+    assert!(matches!(out, SaveOutcome::Saved { .. }), "{out:?}");
+    assert_eq!(
+        std::fs::read(
+            e.root
+                .join(".cortex/pipelines/fonderia-cloudflare/pipeline.json"),
+        )
+        .unwrap(),
+        bytes
+    );
+}
+
+#[test]
+fn t22e_state_problems_are_warnings_never_blocking() {
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fonderia_states_file()).unwrap()).unwrap();
+    // An unknown id, an unreachable state, a duplicate.
+    v["nodes"][0]["to"] = json!("nowhere");
+    v["states"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "orphan", "label": "Nobody leads here" }));
+    v["states"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "done", "label": "Again" }));
+    let p: Pipeline = serde_json::from_value(v.clone()).unwrap();
+    let w = model::validate_states(&p);
+    let all = w
+        .iter()
+        .map(|i| i.message.clone())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    assert!(
+        all.contains("to “nowhere” is not a declared state"),
+        "{all}"
+    );
+    assert!(
+        all.contains("“Nobody leads here” cannot be reached"),
+        "{all}"
+    );
+    assert!(all.contains("Two states with the same id “done”"), "{all}");
+    // `plan` no longer reaches `planned`: the states after it are unreachable too.
+    assert!(all.contains("“Plan written” cannot be reached"), "{all}");
+    assert_eq!(
+        w.iter()
+            .find(|i| i.message.contains("nowhere"))
+            .unwrap()
+            .node
+            .as_deref(),
+        Some("plan")
+    );
+    // Not blocking: validation and save pass, the run starts.
+    let e = fonderia_states_env();
+    let agents: Vec<String> = cortex_tauri_lib::pipeline::run::agent_definitions(&e.root, None)
+        .into_keys()
+        .collect();
+    assert!(model::validate(
+        &p,
+        &Known {
+            agents: Some(agents),
+            bots: None
+        }
+    )
+    .is_empty());
+    let view = e.service.load(&e.root, PID, "fonderia-cloudflare").unwrap();
+    let out = e
+        .service
+        .save(&e.root, &p, view.hash.as_deref(), None, None)
+        .unwrap();
+    assert!(matches!(out, SaveOutcome::Saved { .. }), "{out:?}");
+    let view = e.service.load(&e.root, PID, "fonderia-cloudflare").unwrap();
+    assert!(view.issues.is_empty());
+    assert_eq!(view.warnings.len(), w.len());
+
+    // States named on nodes without a `states` list: a warning per node, nothing else.
+    let mut bare: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fonderia_file()).unwrap()).unwrap();
+    bare["nodes"][0]["to"] = json!("planned");
+    let p: Pipeline = serde_json::from_value(bare).unwrap();
+    let w = model::validate_states(&p);
+    assert_eq!(w.len(), 1);
+    assert!(w[0].message.contains("declares none"), "{w:?}");
+}
+
+#[test]
+fn t22e_old_notary_chain_still_verifies() {
+    // Written by the T7 code (before `state`): it must verify unchanged.
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/pipelines/notary-t7/notary.jsonl");
+    let c = notary::verify(&path);
+    assert!(c.ok, "{c:?}");
+    assert_eq!(c.entries, 4);
+    let entries = notary::read(&path);
+    assert!(entries.iter().all(|e| e.state.is_none()));
+    // Rewritten by this build, each line stays byte-identical (no `state` key appears).
+    let text = std::fs::read_to_string(&path).unwrap();
+    for (line, e) in text.lines().zip(&entries) {
+        assert_eq!(serde_json::to_string(e).unwrap(), line);
+        assert_eq!(notary::hash_of(e), e.hash);
+    }
+}
+
+#[test]
+fn t22e_notary_state_is_hashed() {
+    let dir = tmp();
+    let path = dir.path().join("notary.jsonl");
+    let mut w = notary::NotaryWriter::new(path.clone());
+    w.append(
+        notary::Draft::new(NotaryKind::Run, "Run started.").by("you"),
+        "2026-12-09T10:00:00.000Z".into(),
+    )
+    .unwrap();
+    let e = w
+        .append(
+            notary::Draft::new(NotaryKind::Step, "AIPlanner hands off.")
+                .node("plan")
+                .outcome("done")
+                .by("agent AIPlanner")
+                .state(Some(notary::StateMove {
+                    from: Some("idea".into()),
+                    to: "planned".into(),
+                })),
+            "2026-12-09T10:00:01.000Z".into(),
+        )
+        .unwrap();
+    assert_eq!(e.state.as_ref().unwrap().to, "planned");
+    let good = std::fs::read_to_string(&path).unwrap();
+    assert!(good
+        .lines()
+        .nth(1)
+        .unwrap()
+        .contains(r#""state":{"from":"idea","to":"planned"}"#));
+    assert!(notary::verify(&path).ok);
+    // Tampering the state breaks the entry.
+    std::fs::write(
+        &path,
+        good.replace(r#""to":"planned""#, r#""to":"validated""#),
+    )
+    .unwrap();
+    let c = notary::verify(&path);
+    assert_eq!(c.broken_at, Some(2), "{c:?}");
+    assert!(c.problem.unwrap().contains("altered"));
+    // So does removing it.
+    std::fs::write(
+        &path,
+        good.replace(r#","state":{"from":"idea","to":"planned"}"#, ""),
+    )
+    .unwrap();
+    assert_eq!(notary::verify(&path).broken_at, Some(2));
+}
+
+fn states_pipeline(id: &str, gate_schema: &str) -> serde_json::Value {
+    let mut p = pipeline(
+        id,
+        vec![
+            step("a", "a1"),
+            gate("g", gate_schema, json!({ "timeout": 60 })),
+            step("b", "a2"),
+        ],
+        vec![hand("a", "g"), hand("g", "b")],
+    );
+    if gate_schema == "HITL" {
+        p["nodes"][1].as_object_mut().unwrap().remove("timeout");
+    }
+    p["states"] = json!([
+        { "id": "s0", "label": "Start" },
+        { "id": "s1", "label": "Drafted" },
+        { "id": "s2", "label": "Approved" },
+        { "id": "s3", "label": "Shipped" }
+    ]);
+    for (i, (f, t)) in [("s0", "s1"), ("s1", "s2"), ("s2", "s3")]
+        .iter()
+        .enumerate()
+    {
+        p["nodes"][i]["from"] = json!(f);
+        p["nodes"][i]["to"] = json!(t);
+    }
+    p["nodes"][1]["onReject"] = json!("s0");
+    p
+}
+
+fn moves(v: &RunView) -> Vec<(String, Option<String>, String)> {
+    v.notary
+        .iter()
+        .filter_map(|e| {
+            let s = e.state.as_ref()?;
+            Some((
+                e.node_id.clone().unwrap_or_default(),
+                s.from.clone(),
+                s.to.clone(),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn t22e_run_records_state_transitions_in_the_notary() {
+    let e = env_with(states_pipeline("stati", "HITL"), None);
+    let run = e.start("stati").record.id;
+    e.wait_state(&run, "g", NodeState::Gate);
+    let v = e.view(&run);
+    assert_eq!(
+        moves(&v),
+        vec![("a".into(), Some("s0".into()), "s1".into())]
+    );
+    e.engine.decide(&run, "g", true, None).unwrap();
+    let v = e.wait_status(&run, RunStatus::Done);
+    assert_eq!(
+        moves(&v),
+        vec![
+            ("a".into(), Some("s0".into()), "s1".into()),
+            ("g".into(), Some("s1".into()), "s2".into()),
+            ("b".into(), Some("s2".into()), "s3".into()),
+        ]
+    );
+    assert!(v.check.ok, "{:?}", v.check);
+    assert!(e.service.verify(&e.root, "stati", &run).unwrap().ok);
+    // The waiting entry of the gate records no transition: only passing or rejecting does.
+    assert!(v
+        .notary
+        .iter()
+        .filter(|n| n.outcome.as_deref() == Some("waiting"))
+        .all(|n| n.state.is_none()));
+}
+
+#[test]
+fn t22e_rejected_gate_records_on_reject_and_hotl_timeout_records_to() {
+    let e = env_with(states_pipeline("rifiuto", "HITL"), None);
+    let run = e.start("rifiuto").record.id;
+    e.wait_state(&run, "g", NodeState::Gate);
+    e.engine.decide(&run, "g", false, None).unwrap();
+    let v = e.wait_status(&run, RunStatus::Failed);
+    assert_eq!(
+        moves(&v).last().unwrap(),
+        &("g".into(), Some("s1".into()), "s0".into())
+    );
+
+    let e = env_with(states_pipeline("tempo", "HOTL"), None);
+    let run = e.start("tempo").record.id;
+    e.wait_state(&run, "g", NodeState::Gate);
+    e.advance_clock(61);
+    e.engine.tick();
+    let v = e.wait_status(&run, RunStatus::Done);
+    assert!(moves(&v).contains(&("g".into(), Some("s1".into()), "s2".into())));
+}
+
+#[test]
+fn t22e_without_states_no_entry_carries_a_state() {
+    let e = env_with(
+        pipeline(
+            "senza",
+            vec![
+                step("a", "a1"),
+                gate("g", "HITL", json!({})),
+                step("b", "a2"),
+            ],
+            vec![hand("a", "g"), hand("g", "b")],
+        ),
+        None,
+    );
+    let run = e.start("senza").record.id;
+    e.wait_state(&run, "g", NodeState::Gate);
+    e.engine.decide(&run, "g", true, None).unwrap();
+    let v = e.wait_status(&run, RunStatus::Done);
+    assert!(v.notary.iter().all(|n| n.state.is_none()));
+    let text = std::fs::read_to_string(e.notary_path("senza", &run)).unwrap();
+    assert!(!text.contains("\"state\""));
+}
+
+#[test]
+fn t22e_fonderia_with_states_up_to_the_first_hitl_gate() {
+    let e = fonderia_states_env();
+    let log = e.root.parent().unwrap().join("argv.log");
+    let engine = real_engine(&e, &log);
+    let run = engine
+        .start(PID, &e.root, "fonderia-cloudflare", Starter::User, None)
+        .unwrap()
+        .record
+        .id;
+    let t0 = Instant::now();
+    let v = loop {
+        let v = engine.view(&run).unwrap();
+        if v.record.nodes["g-valida"].state == NodeState::Gate {
+            break v;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "{:#?}", v.record);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(
+        moves(&v),
+        vec![("plan".into(), Some("idea".into()), "planned".into())]
+    );
+    assert!(v.check.ok);
+    engine.stop(&run).unwrap();
+}
+
+#[test]
+fn t22e_read_with_ai_proposes_states_and_keeps_existing_ids() {
+    let (e, _log) = fonderia_env();
+    let map = cortex_tauri_lib::agentic::scan::scan(&e.root, PID, &Default::default()).unwrap();
+    let (read, inv) = infer::inventory(&map, &[]);
+    let existing: Pipeline =
+        serde_json::from_slice(&std::fs::read(fonderia_states_file()).unwrap()).unwrap();
+    let prompt = infer::prompt(&map, &inv, std::slice::from_ref(&existing));
+    assert!(
+        prompt.contains("`states`") && prompt.contains("onReject"),
+        "the prompt asks for states"
+    );
+    // The AI renames nodes and states: Cortex brings the existing ids back.
+    let text = json!({
+        "pipeline": {
+            "id": "fonderia-cloudflare",
+            "name": existing.name,
+            "nodes": [
+                { "kind": "step", "id": "planning", "actor": { "type": "agent", "agentId": "AIPlanner" }, "role": "Plan", "from": "start", "to": "written" },
+                { "kind": "gate", "id": "check", "label": "Validatore del piano", "owner": { "type": "user" }, "schema": "HITL", "from": "written", "to": "idea", "onReject": "start" }
+            ],
+            "edges": [ { "from": "planning", "to": "check", "kind": "handoff" } ],
+            "states": [
+                { "id": "start", "label": "Goal and constraints" },
+                { "id": "written", "label": "plan written" },
+                { "id": "idea", "label": "A brand new state" }
+            ]
+        },
+        "weaknesses": [],
+        "note": "states"
+    })
+    .to_string();
+    let prop = infer::build(&text, read, inv, &[existing], Some(vec![]));
+    assert!(prop.valid, "{:?}", prop.issues);
+    let p = prop.pipeline.unwrap();
+    let ids: Vec<&str> = p.nodes.iter().map(|n| n.id()).collect();
+    assert_eq!(ids, ["plan", "g-valida"], "node ids unchanged");
+    let sids: Vec<&str> = p.states.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        sids,
+        ["idea", "planned", "idea-2"],
+        "state ids kept by label, a taken id not reused"
+    );
+    assert_eq!(p.nodes[0].states(), (Some("idea"), Some("planned")));
+    assert_eq!(p.nodes[1].states(), (Some("planned"), Some("idea-2")));
+    assert_eq!(p.nodes[1].on_reject(), Some("idea"));
+}
+
+#[test]
+fn t22e_a_correction_after_a_challenge_records_no_new_transition() {
+    let mut p = pipeline(
+        "corretto",
+        vec![step("eng", "a1"), step("sec", "a2"), step("ops", "a3")],
+        vec![
+            hand("eng", "sec"),
+            hand("sec", "ops"),
+            json!({ "from": "sec", "to": "eng", "kind": "challenge" }),
+        ],
+    );
+    p["states"] = json!([
+        { "id": "s0", "label": "Start" },
+        { "id": "s1", "label": "Designed" },
+        { "id": "s2", "label": "Reviewed" },
+        { "id": "s3", "label": "Shipped" }
+    ]);
+    for (i, (f, t)) in [("s0", "s1"), ("s1", "s2"), ("s2", "s3")]
+        .iter()
+        .enumerate()
+    {
+        p["nodes"][i]["from"] = json!(f);
+        p["nodes"][i]["to"] = json!(t);
+    }
+    let e = env_with(p, None);
+    e.exec.out("eng", "Schema.");
+    e.exec.out("sec", "SFIDA: chiave condivisa.\n");
+    let run = e.start("corretto").record.id;
+    let v = e.wait_status(&run, RunStatus::Done);
+    assert!(v
+        .notary
+        .iter()
+        .any(|n| n.outcome.as_deref() == Some("corrected") && n.state.is_none()));
+    // The current state is the last `to`: it never goes back to «Designed» after «Reviewed».
+    assert_eq!(
+        moves(&v),
+        vec![
+            ("eng".into(), Some("s0".into()), "s1".into()),
+            ("sec".into(), Some("s1".into()), "s2".into()),
+            ("ops".into(), Some("s2".into()), "s3".into()),
+        ]
+    );
+    assert!(v.check.ok, "{:?}", v.check);
+}
+
+#[test]
+fn t22e_read_with_ai_sees_the_existing_states_and_keeps_them() {
+    let (e, _log) = fonderia_env();
+    let map = cortex_tauri_lib::agentic::scan::scan(&e.root, PID, &Default::default()).unwrap();
+    let (read, inv) = infer::inventory(&map, &[]);
+    let existing: Pipeline =
+        serde_json::from_slice(&std::fs::read(fonderia_states_file()).unwrap()).unwrap();
+    // The prompt carries the existing states and each node's from / to / onReject.
+    let prompt = infer::prompt(&map, &inv, std::slice::from_ref(&existing));
+    let label = &existing.states[1].label;
+    assert!(
+        prompt.contains(&format!("\"label\": \"{label}\"")),
+        "existing states in the prompt"
+    );
+    assert!(prompt.contains("\"to\": \"planned\"") && prompt.contains("\"onReject\""));
+
+    // A relabelled state keeps its id; the nodes keep pointing at it.
+    let relabel = json!({
+        "pipeline": {
+            "id": "fonderia-cloudflare", "name": existing.name,
+            "nodes": [
+                { "kind": "step", "id": "plan", "actor": { "type": "agent", "agentId": "AIPlanner" }, "role": "Plan", "from": "idea", "to": "planned" }
+            ],
+            "edges": [],
+            "states": [ { "id": "idea", "label": "Idea" }, { "id": "planned", "label": "Plan ready" } ]
+        },
+        "weaknesses": []
+    })
+    .to_string();
+    let prop = infer::build(
+        &relabel,
+        read.clone(),
+        inv.clone(),
+        std::slice::from_ref(&existing),
+        Some(vec![]),
+    );
+    let p = prop.pipeline.unwrap();
+    let sids: Vec<&str> = p.states.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(sids, ["idea", "planned"], "a relabel keeps the id");
+    assert_eq!(p.states[1].label, "Plan ready");
+    assert_eq!(p.nodes[0].states(), (Some("idea"), Some("planned")));
+
+    // A proposal without states keeps the existing ones and the kept nodes' transitions.
+    let none = json!({
+        "pipeline": {
+            "id": "fonderia-cloudflare", "name": existing.name,
+            "nodes": [
+                { "kind": "step", "id": "plan", "actor": { "type": "agent", "agentId": "AIPlanner" }, "role": "Plan" },
+                { "kind": "gate", "id": "g-valida", "label": "Validatore del piano", "owner": { "type": "user" }, "schema": "HITL" }
+            ],
+            "edges": [ { "from": "plan", "to": "g-valida", "kind": "handoff" } ]
+        },
+        "weaknesses": []
+    })
+    .to_string();
+    let prop = infer::build(
+        &none,
+        read,
+        inv,
+        std::slice::from_ref(&existing),
+        Some(vec![]),
+    );
+    let p = prop.pipeline.unwrap();
+    assert_eq!(p.states, existing.states, "states not dropped");
+    let old_gate = existing
+        .nodes
+        .iter()
+        .find(|n| n.id() == "g-valida")
+        .unwrap();
+    assert_eq!(p.nodes[0].states(), (Some("idea"), Some("planned")));
+    assert_eq!(p.nodes[1].states(), old_gate.states());
+    assert_eq!(p.nodes[1].on_reject(), old_gate.on_reject());
+}

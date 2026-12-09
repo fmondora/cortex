@@ -1,0 +1,317 @@
+{
+  "budget" : {
+    "maxMinutes" : 120
+  },
+  "edges" : [
+    {
+      "from" : "plan",
+      "kind" : "handoff",
+      "to" : "g-valida"
+    },
+    {
+      "from" : "g-valida",
+      "kind" : "handoff",
+      "to" : "eng"
+    },
+    {
+      "from" : "eng",
+      "kind" : "handoff",
+      "to" : "ia"
+    },
+    {
+      "from" : "ia",
+      "kind" : "handoff",
+      "to" : "ux"
+    },
+    {
+      "from" : "ux",
+      "kind" : "handoff",
+      "to" : "g-ux"
+    },
+    {
+      "from" : "g-ux",
+      "kind" : "handoff",
+      "to" : "ops"
+    },
+    {
+      "from" : "eng",
+      "kind" : "handoff",
+      "to" : "sec"
+    },
+    {
+      "from" : "sec",
+      "kind" : "handoff",
+      "to" : "g-sec"
+    },
+    {
+      "from" : "g-sec",
+      "kind" : "handoff",
+      "to" : "ops"
+    },
+    {
+      "from" : "ops",
+      "kind" : "handoff",
+      "to" : "g-deploy"
+    },
+    {
+      "from" : "g-deploy",
+      "kind" : "handoff",
+      "to" : "fin"
+    },
+    {
+      "from" : "fin",
+      "kind" : "handoff",
+      "to" : "g-costi"
+    },
+    {
+      "from" : "sec",
+      "kind" : "challenge",
+      "label" : "chiave KV condivisa tra utenti",
+      "to" : "eng"
+    },
+    {
+      "from" : "fin",
+      "kind" : "challenge",
+      "label" : "costo per utente non stimato",
+      "to" : "plan"
+    }
+  ],
+  "goal" : "Un progetto servito da Cloudflare a 50 utenti finti, ognuno con il suo spazio, senza che uno veda i dati dell'altro.",
+  "id" : "fonderia-cloudflare",
+  "name" : "Fonderia: portare un progetto su Cloudflare multiutente",
+  "nodes" : [
+    {
+      "actor" : {
+        "agentId" : "AIPlanner",
+        "type" : "agent"
+      },
+      "checks" : [
+        {
+          "kind" : "IN",
+          "label" : "obiettivo e vincoli in spec.md"
+        }
+      ],
+      "from" : "idea",
+      "id" : "plan",
+      "kind" : "step",
+      "role" : "Piano e specifica viva",
+      "to" : "planned"
+    },
+    {
+      "control" : "IN",
+      "from" : "planned",
+      "id" : "g-valida",
+      "kind" : "gate",
+      "label" : "Validatore del piano",
+      "onReject" : "idea",
+      "owner" : {
+        "type" : "user"
+      },
+      "rule" : "Il piano copre utenti, dati, costi e uscita? Decidi tu.",
+      "schema" : "HITL",
+      "to" : "validated"
+    },
+    {
+      "access" : "edit",
+      "actor" : {
+        "agentId" : "AIEngineer",
+        "type" : "agent"
+      },
+      "checks" : [
+        {
+          "kind" : "ON",
+          "label" : "nessun segreto nel diff"
+        }
+      ],
+      "from" : "validated",
+      "id" : "eng",
+      "kind" : "step",
+      "role" : "Worker, Durable Object per spazio, D1",
+      "to" : "built"
+    },
+    {
+      "actor" : {
+        "agentId" : "AIInformationArchitect",
+        "type" : "agent"
+      },
+      "from" : "built",
+      "id" : "ia",
+      "kind" : "step",
+      "role" : "Modello dei dati e confini tra utenti",
+      "to" : "modelled"
+    },
+    {
+      "actor" : {
+        "agentId" : "AIUxer",
+        "type" : "agent"
+      },
+      "checks" : [
+        {
+          "kind" : "IN",
+          "label" : "testi in italiano"
+        }
+      ],
+      "from" : "modelled",
+      "id" : "ux",
+      "kind" : "step",
+      "role" : "Accesso e scelta dello spazio di lavoro",
+      "to" : "flows"
+    },
+    {
+      "control" : "IN",
+      "from" : "flows",
+      "id" : "g-ux",
+      "kind" : "gate",
+      "label" : "Revisione dei flussi",
+      "onReject" : "modelled",
+      "owner" : {
+        "type" : "user"
+      },
+      "rule" : "Guardi tu: se non intervieni entro 30 minuti, passa.",
+      "schema" : "HOTL",
+      "timeout" : 1800,
+      "to" : "flows-ok"
+    },
+    {
+      "actor" : {
+        "agentId" : "AICyberSec",
+        "type" : "agent"
+      },
+      "checks" : [
+        {
+          "kind" : "ON",
+          "label" : "ogni query filtra per tenant_id"
+        }
+      ],
+      "from" : "built",
+      "id" : "sec",
+      "kind" : "step",
+      "role" : "Isolamento, segreti, permessi",
+      "to" : "secured"
+    },
+    {
+      "control" : "IN",
+      "from" : "secured",
+      "id" : "g-sec",
+      "kind" : "gate",
+      "label" : "Sicurezza multiutente",
+      "onReject" : "built",
+      "owner" : {
+        "type" : "user"
+      },
+      "rule" : "Nessun dato di un utente visibile a un altro. Decidi tu.",
+      "schema" : "HITL",
+      "to" : "secure-ok"
+    },
+    {
+      "actor" : {
+        "agentId" : "AIAgentOps",
+        "type" : "agent"
+      },
+      "from" : "secure-ok",
+      "id" : "ops",
+      "kind" : "step",
+      "role" : "Ambiente di prova e osservabilità",
+      "to" : "staged"
+    },
+    {
+      "command" : "sh scripts/deploy-prova.sh",
+      "control" : "IN",
+      "from" : "staged",
+      "id" : "g-deploy",
+      "kind" : "gate",
+      "label" : "Deploy di prova",
+      "onReject" : "secure-ok",
+      "owner" : {
+        "agentId" : "AIAgentOps",
+        "type" : "agent"
+      },
+      "rule" : "Passa se il comando esce 0.",
+      "schema" : "COMMAND",
+      "timeout" : 60,
+      "to" : "deployed"
+    },
+    {
+      "actor" : {
+        "agentId" : "AIFinOps",
+        "type" : "agent"
+      },
+      "from" : "deployed",
+      "id" : "fin",
+      "kind" : "step",
+      "role" : "Costo per utente e soglie di spesa",
+      "to" : "costed"
+    },
+    {
+      "control" : "IN",
+      "from" : "costed",
+      "id" : "g-costi",
+      "kind" : "gate",
+      "label" : "Budget mensile",
+      "onReject" : "deployed",
+      "owner" : {
+        "type" : "user"
+      },
+      "rule" : "Sotto i 40 € al mese per 50 utenti finti. Decidi tu.",
+      "schema" : "HITL",
+      "to" : "done"
+    }
+  ],
+  "states" : [
+    {
+      "description" : "spec.md holds the goal; nothing is planned yet.",
+      "id" : "idea",
+      "label" : "Goal and constraints"
+    },
+    {
+      "id" : "planned",
+      "label" : "Plan written"
+    },
+    {
+      "id" : "validated",
+      "label" : "Plan validated"
+    },
+    {
+      "id" : "built",
+      "label" : "Worker built"
+    },
+    {
+      "id" : "modelled",
+      "label" : "Data model ready"
+    },
+    {
+      "id" : "flows",
+      "label" : "Flows designed"
+    },
+    {
+      "id" : "flows-ok",
+      "label" : "Flows reviewed"
+    },
+    {
+      "id" : "secured",
+      "label" : "Isolation checked"
+    },
+    {
+      "id" : "secure-ok",
+      "label" : "Security approved"
+    },
+    {
+      "id" : "staged",
+      "label" : "Test environment ready"
+    },
+    {
+      "id" : "deployed",
+      "label" : "Test deploy passed"
+    },
+    {
+      "id" : "costed",
+      "label" : "Costs estimated"
+    },
+    {
+      "id" : "done",
+      "label" : "Within budget"
+    }
+  ],
+  "trigger" : "a mano",
+  "version" : 1
+}

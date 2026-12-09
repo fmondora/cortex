@@ -93,6 +93,9 @@ pub struct PipelineView {
     pub hash: Option<String>,
     pub error: Option<String>,
     pub issues: Vec<Issue>,
+    /// T22e: problems of the declared states. Warnings only: they never block saving or a run.
+    #[serde(default)]
+    pub warnings: Vec<Issue>,
     pub spec: Option<String>,
     pub spec_path: String,
     pub questions: Vec<Question>,
@@ -242,6 +245,10 @@ impl PipelineService {
             .collect();
         let questions = run::read_questions(&pdir);
         let mut issues = vec![];
+        let warnings = pipeline
+            .as_ref()
+            .map(model::validate_states)
+            .unwrap_or_default();
         if let Some(p) = &pipeline {
             issues = model::validate(
                 p,
@@ -269,6 +276,7 @@ impl PipelineService {
             hash,
             error,
             issues,
+            warnings,
             spec: std::fs::read_to_string(pdir.join(model::SPEC_FILE)).ok(),
             spec_path: rel(root, &pdir.join(model::SPEC_FILE)),
             questions,

@@ -105,6 +105,7 @@
   "hash": "0ef0e6f271ba6ebda4dc62380000373ba91d084447f3a339675b4156659a41f3",
   "id": "consegna",
   "issues": [],
+  "warnings": [{ "node": "plan", "message": "“plan”: to “nowhere” is not a declared state." }],
   "path": ".cortex/pipelines/consegna/pipeline.json",
   "pipeline": {
     "edges": [

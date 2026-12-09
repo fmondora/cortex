@@ -8,7 +8,22 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T22d**: **reopen where you left off, for every view** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
+**Status: round T22e**: **pipeline states, zoom and pan, agent popover** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
+§5, improvement I20; T16b is on hold). `pipeline.json` may declare optional **system states** (`states`, and on
+each node `from` / `to`, on a gate also `onReject`); without them the board derives implicit ones («Start»,
+«after <node>», «Done»). Validation of the states only **warns** (shown under the board, never blocking). Runs
+record each declared transition in the notary entry that causes it (new optional field `state: { from, to }`,
+hashed only when present, so **every older chain still verifies**). The board gets a toggle **«Agents · States»**
+(a state diagram with agents and gates as labelled transitions, the run's current state highlighted, a state
+history beside the timeline), **zoom and pan** on both views (wheel or pinch around the pointer, drag the
+background, − / % / + / Fit, ⌘+ ⌘− ⌘0 only while the board has focus, 25–400 %; a CSS transform on the DOM/SVG
+layer, no bitmap), both **remembered per pipeline** in `tauri-state.json` (`pipelineViews`, optional), and an
+**agent popover** anchored to the node (Esc, click outside, focus trapped and returned; Enter opens it). «Read
+with AI» may propose states (existing node and state ids kept). An older pipeline loads, validates and saves
+**byte-identical** to what the T7 code wrote. Format, example and details in «Pipeline states, zoom and the agent
+popover (T22e)»; try it in «Try T22e by hand»; smoke `scripts/smoke-t22e.sh` (`CORTEX_SMOKE=pipeline-states`).
+
+Round T22d: **reopen where you left off, for every view** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
 §4, improvement I18; T16b is on hold). The round began with an **audit** of every place and view (T11's and
 those added after it), in «Reopen where you left off for every view (T22d)» below: each row says whether it is
 saved, whether it comes back, and the test that proves it. The gaps it found are closed with **new optional keys**
@@ -1180,7 +1195,7 @@ the chat itself or its copy with the summary, depending on step zero), plus
 ## Pipelines (T7)
 
 - **Files.** `.cortex/pipelines/<id>/pipeline.json` (`version`, `id`, `name`, `goal`, `trigger`,
-  `nodes`, `edges`, `budget`), `spec.md`, `questions.md` (`## q1 · text` then `- blocca:`, `- default:`,
+  `nodes`, `edges`, `budget`; since T22e optional `states` and per node `from` / `to` / `onReject`), `spec.md`, `questions.md` (`## q1 · text` then `- blocca:`, `- default:`,
   `- risposta:`, `- risposta il:`; rewritten keeping the rest). Runs in `runs/<YYYYMMDD-HHMMSS-xxxx>/`:
   `run.json`, `notary.jsonl`, `consegne/<nodo>.md`, `<gate>.log` for the COMMANDs. Advice: `runs/` in
   the project's `.gitignore` (Cortex does not touch it).
@@ -1927,6 +1942,38 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T22e by hand
+
+Isolated data in `/tmp` (never the real folder), the fake Claude, the «Fonderia» with states:
+
+```sh
+cd tauri
+P=/tmp/cortex-try-t22e; rm -rf $P; mkdir -p $P/home $P/data
+cp -R src-tauri/tests/fixtures/pipelines/fonderia $P/fonderia
+cp src-tauri/tests/fixtures/pipelines/fonderia-states/pipeline.json $P/fonderia/.cortex/pipelines/fonderia-cloudflare/
+(cd $P/fonderia && git init -q -b main && git add -A && git -c user.name=Try -c user.email=try@example.invalid commit -qm try)
+run() { env HOME=$P/home SHELL=/bin/sh CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=pipeline FAKE_CLAUDE_LOG=$P/fake.log \
+  src-tauri/target/debug/cortex-tauri }
+run
+```
+
+«Add area» → `$P/fonderia`, **Agents** → the Pipelines card → «Fonderia…». **Start** (confirm the command): the
+run stops at «Validatore del piano». Click **States**: «Plan written» is highlighted («now»), the state history
+beside the timeline has one row (AIPlanner, done, «Goal and constraints → Plan written»), the rejection of
+each gate is a dashed arrow back. Scroll or pinch on the board to zoom around the pointer, drag the background,
+click + up to 200 % and **Fit**; click the board and try ⌘+ ⌘− ⌘0 (in a text field elsewhere they do nothing to the
+board). Click **AIPlanner** (or Tab to it and press Enter): the popover shows the agent file's description, model
+`sonnet`, tools, the source `.claude/agents/AIPlanner.md` with «Open», its input and output states and the gate it
+feeds; Esc closes it and the focus is back on the node; «More details» opens the Inspector. A gate still opens the
+Inspector. Approve the gate from the Inspector: «Plan validated» becomes the current state. Quit, `run` again: the
+pipeline reopens on the same view and zoom (`cat $P/data/tauri-state.json`: `pipelineViews`). The notary:
+`grep state $P/fonderia/.cortex/pipelines/fonderia-cloudflare/runs/*/notary.jsonl`. Without states (the original
+`pipeline.json`, `git checkout` it) the States view shows the implicit «Start», «after …», «Done». At the end
+`rm -rf $P /tmp/.cortex-worktrees/fonderia`.
+
+The smoke: `zsh scripts/smoke-t22e.sh` (`CORTEX_SMOKE=pipeline-states`, one launch, ~10 s).
+
 ### Try T22d by hand
 
 Isolated data in `/tmp` (never the real folder), shell `/bin/sh`, the fake Claude:
@@ -2653,6 +2700,118 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
 
+## Pipeline states, zoom and the agent popover (T22e)
+
+**The `states` format** (all optional, additive: a pipeline without these keys is read and written exactly as
+before). At the top `states: [{ "id", "label", "description"? }]`, the first one is the initial state; on any node
+`from` and `to` (state ids: the state it starts from, the state it leads to when it passes); on a gate also
+`onReject` (where a rejection sends the run). Example (an excerpt of
+`src-tauri/tests/fixtures/pipelines/fonderia-states/pipeline.json`):
+
+```json
+{
+  "states" : [
+    { "id" : "idea", "label" : "Goal and constraints", "description" : "spec.md holds the goal; nothing is planned yet." },
+    { "id" : "planned", "label" : "Plan written" },
+    { "id" : "validated", "label" : "Plan validated" }
+  ],
+  "nodes" : [
+    { "id" : "plan", "kind" : "step", "actor" : { "type" : "agent", "agentId" : "AIPlanner" }, "from" : "idea", "to" : "planned" },
+    { "id" : "g-valida", "kind" : "gate", "schema" : "HITL", "owner" : { "type" : "user" }, "from" : "planned", "to" : "validated", "onReject" : "idea" }
+  ]
+}
+```
+
+- **Validation** (`model::validate_states`): an unknown state id in `from` / `to` / `onReject`, two states with
+  the same id, a state that cannot be reached from the first one (a transition without `from` may fire from
+  anywhere), states named on nodes when the pipeline declares none. All **warnings**: `PipelineView.warnings`
+  (new, the board shows them under itself), «Read with AI» lists them among the weaknesses; they never block
+  saving, Accept or a run (`validate` is unchanged).
+- **Implicit states** (`src/pipelines/states.ts`, only in the UI, never written): «Start», «after <node>» for each
+  node in handoff order, «Done»; a node's transition starts from «after» each node that hands off to it (several
+  for parallel handoffs), the nodes that hand off to nobody lead to «Done». The history is read from the passing
+  notary entries (a step handing off, a gate that passes); «Done» when the run is done.
+- **The notary.** When a declared transition happens, the entry that records it carries `state: { "from"?, "to" }`:
+  a step that hands off (`to`; a step **corrected** after a challenge records none: it re-reaches a state already
+  reached, and would otherwise move the current state backwards), a gate approved, passed at the HOTL timeout or a COMMAND exiting 0 (`to`), a gate
+  rejected by you or by its command (`onReject`). The «waiting» entry carries none; pipelines without `states`
+  never write it. In the hash, `state` is the last field of `Body` and is **skipped when absent**, so older
+  entries hash exactly as before: `tests/fixtures/pipelines/notary-t7/notary.jsonl`, written by the T7 code,
+  verifies (and re-serialises byte for byte); tampering or removing a `state` breaks the entry.
+- **Current state** of the selected run: the `to` of the last recorded transition (the initial state if none).
+  With parallel branches this is the latest one reached; the diagram also marks every state passed through. A
+  run that predates the declared states (a node with a `to` passed, nothing recorded) highlights nothing and says
+  so. In implicit mode a corrected step is not a new transition either.
+- **The view.** «Agents · States» above the board. The States diagram lays states out by the longest path from
+  the initial state; agents (and gates) are labelled transitions (buttons: an agent's opens its popover, a gate's
+  the Inspector), a rejection is a dashed red arrow back, a node whose `from` equals its `to` (a reviewer that
+  leaves the state as it is) a small loop under its state. A transition without `from` (valid from any state)
+  is drawn from the initial state. The state history (when, which agent, outcome, from →
+  to) sits beside the timeline in the States view.
+- **Zoom and pan** (`src/pipelines/ZoomBoard.tsx`, both views): the board keeps HTML buttons over an SVG layer;
+  one CSS `translate(…) scale(…)` on that layer (vector, re-rasterised: text stays crisp). Wheel zooms around the
+  pointer; a pinch is handled both as a wheel with ctrlKey (Chromium) and as WebKit's `gesturestart` /
+  `gesturechange` (`scale`), which is what the macOS WebView sends; the zoom of a wheel or pinch gesture is
+  remembered when it settles (200 ms), the buttons and keys at once; dragging the background pans (not from a node);
+  − / % (back to 100 %) / + step through 25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400 %;
+  **Fit** puts the whole board inside the viewport, at most 100 %, centred (a board wider than four viewports stays
+  at 25 %); ⌘+ (or ⌘=), ⌘− and ⌘0 are handled by the board only when it or a node in it has focus, and stop there
+  (the app's other shortcuts are untouched elsewhere). The viewport is 260–600 px high.
+- **Remembered per pipeline**: `tauri-state.json`, per place, `pipelineViews: { "<pipeline id>": { "zoom"?: 25–400
+  (percent), "mode"?: "agents" | "states" } }` (the pattern of T22d: optional, sanitised one value at a time, a zoom
+  outside the limits clamped, an unknown mode dropped, at most 64 pipelines per place, the first 64 by id; an older file reads unchanged).
+  The pan is not remembered.
+- **The agent popover** (`src/pipelines/AgentPopover.tsx`): clicking an agent or bot node, or Enter on it (handled
+  on keydown, so the native click does not toggle it back), opens a dialog anchored under the node (it follows
+  zoom and pan); a second click on the node closes it; Esc and a click outside close it; Tab cycles inside; the
+  focus goes back to the node. Content: name, role, description, platform and model, permission mode, tools, MCP
+  servers (the `mcp__<server>__…` tools and the `mcpServers` frontmatter key, read with the agent's detail), the
+  source file with «Open» (the agent's page) — for a bot: its role, platform, model and permission mode from
+  `bot.json`, «Open» selects the bot; the role in this pipeline (input and output states, «if rejected», gates it
+  feeds); for the selected run its state, executor, start and end, the last three notary entries. «More details»
+  opens the side Inspector, which stays as it was for gates.
+- **«Read with AI»** asks for optional states and sends the existing ones (ids, labels, each node's `from` / `to`
+  / `onReject`) in the prompt. The proposal keeps existing **node** ids as before; a proposed state with the label
+  of an existing one takes its id back; a proposed state with an existing id is that state, relabelled, unless
+  another proposed state took the id back by label (then it is suffixed); the nodes' `from` / `to` / `onReject`
+  follow. A proposal **without** states keeps the existing states and the transitions of the nodes that kept
+  their id, so an AI that ignores states cannot delete them on Accept. The proposal card lists the proposed
+  states, marking the new ones and the removed ones. Still only a proposal.
+
+**Tests** (each fails without the change it proves):
+
+| Criterion | Test |
+| --- | --- |
+| Old pipeline loads, validates, saves byte-identical (to the T7 code's bytes) | `tests/pipeline.rs` `t22e_old_pipeline_loads_validates_and_saves_byte_identical` (golden `fixtures/pipelines/fonderia-saved-t7.json`, written by the pre-T22e code) |
+| Model with states round-trips | `t22e_pipeline_with_states_round_trips_and_validates_without_warnings` |
+| Warnings, never blocking | `t22e_state_problems_are_warnings_never_blocking`; vitest t22e `validation warnings are shown and do not block Start` |
+| Old notary verifies; new entry with a state verifies; tampering breaks it | `t22e_old_notary_chain_still_verifies`, `t22e_notary_state_is_hashed` |
+| Runs record transitions (step, gate yes/no, HOTL timeout); none without states | `t22e_run_records_state_transitions_in_the_notary`, `t22e_rejected_gate_records_on_reject_and_hotl_timeout_records_to`, `t22e_without_states_no_entry_carries_a_state`, `t22e_fonderia_with_states_up_to_the_first_hitl_gate` |
+| «Read with AI» proposes states, ids unchanged | `t22e_read_with_ai_proposes_states_and_keeps_existing_ids`, `t22e_read_with_ai_sees_the_existing_states_and_keeps_them` (prompt, relabel, a proposal without states); vitest t22e `«Read with AI» shows the proposed states…` (and T7's `read_with_ai_valid_proposal_existing_ids_unchanged_and_weaknesses`, still green) |
+| A correction after a challenge does not move the state back | `t22e_a_correction_after_a_challenge_records_no_new_transition`; vitest t22e `a step corrected after a challenge…` |
+| `pipelineViews` round trip, older file, sanitising | `tests/t22e_board_state.rs` (4 tests), `ipc_samples.rs` `pipeline_samples` |
+| Implicit derivation, declared history, current state | vitest t22e `states model` (3 tests) |
+| The toggle (and remembered across a launch) | vitest t22e `the «Agents · States» toggle…`, `the history lists each transition…` |
+| Zoom limits, shortcuts only with focus, Fit, wheel, pan | vitest t22e `zoom` (5 tests), `a WebKit pinch…`, `Fit gives exactly the fitted transform…` |
+| Popover open/close/focus, Enter, click outside, content from an agent file and from a bot | vitest t22e `agent popover` (5 tests), `a step node says it opens a dialog…`, `the popover finds an agent by its file name too…` |
+| Runs that predate the states; self-loops | vitest t22e `a run that predates the declared states…`, `a node that leaves its state as it is…` |
+| Live, end to end | smoke `scripts/smoke-t22e.sh` |
+
+**Deviations from the T22e spec.** (1) Only **declared** transitions are written to the notary; implicit states
+are derived in the UI from the existing entries (writing implicit ids would add a field to every run of every
+older pipeline for no gain). (2) «Byte-identical» is measured against what the T7 code wrote when saving (it
+already added defaults such as `control: "IN"` to the hand-written fixture), with a golden file generated by the
+pre-T22e code; the original Fonderia fixture is unchanged. (3) The state history is shown in the States view
+only (the Agents view keeps its T7 layout). (4) The current state with parallel branches is the latest one
+reached. (5) Fit never zooms above 100 % and cannot go under 25 %, so a very wide diagram (the Fonderia's 13
+states in the smoke's window) fits only as far as 25 % allows. (6) The WebKit pinch handler is covered by a
+Vitest case that replays the events; it was not tried with a real trackpad in the app (the rules forbid driving
+the app by hand here). (7) The wheel always zooms over the board, as the spec says; scrolling the page past it
+needs the pointer outside the board. (8) Rolling back to a pre-T22e build: it drops `state` when parsing an
+entry and so reports every entry that carries one as altered; older chains are not affected. (9) The two
+compatibility fixtures (`fonderia-saved-t7.json`, `notary-t7/notary.jsonl`) were produced by running the
+commit before T22e (`61e5309`) in a temporary worktree under /tmp, then copied in.
+
 ## Reopen where you left off for every view (T22d)
 
 **The audit** (8–9 Dec 2026, on the T22c code, every row proved by a test, not by reading the code). «Before»
@@ -2681,6 +2840,7 @@ now «yes» (or «by design» where T11 decided so), with the test that fails if
 | Notes · Folders (`notesView`, `tauri-settings.json`) | yes | yes | yes | t18a.test `Notes \| Folders is stored in the notesView setting and remembered` |
 | The Agents pane's page: map, agent, marketplace, pipeline with run and node | **no** (always the map) | yes (`agentsPage`) | yes, checked first | t22d.test `gap 1` (four tests); smoke-t22d (beta on the run and node) |
 | «Read with AI» (Agents) | no | by design not saved | opens the map | t22d.test `an agent whose file is gone opens the map; «Read with AI» is never saved` (opening it starts a reading turn) |
+| A pipeline board's zoom and «Agents · States» view (T22e) | — (new) | yes (`pipelineViews`) | yes | vitest t22e `the «Agents · States» toggle…` (a new launch), `Fit fits the board…` (the zoom saved); `t22e_board_state.rs`; smoke-t22e (`tauri-state.json`) |
 | Settings open, and its section | **no** (closed, first section) | yes (`settingsPane`) | yes | t22d.test `gap 2` (both tests); smoke-t22d `dom.settings` |
 | Sidebar 2 width (`sidebar2Width`, `tauri-settings.json`, T21c) | yes | yes | yes | t21c.test `the saved width comes back at launch (clamped)…`; smoke-t22d (`dom.sidebar2Px`, the settings key compared) |
 | Sidebar 2 open or closed (`sidebar2Collapsed`, `tauri-settings.json`) | yes | yes | yes | shell.test (saved); t22d.test `sidebar 2 closed … comes back closed` |

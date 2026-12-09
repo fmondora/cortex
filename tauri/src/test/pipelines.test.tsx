@@ -133,7 +133,9 @@ describe('pipeline page', () => {
 
   it('the chosen node shows who it is, what it receives and who challenges it', async () => {
     start({ page: 'pipeline' })
+    // T22e: an agent's node opens its popover; the Inspector is behind «More details».
     fireEvent.click(await screen.findByTestId('node-eng'))
+    fireEvent.click(within(await screen.findByTestId('agent-popover')).getByRole('button', { name: 'More details' }))
     const insp = await screen.findByTestId('inspector')
     expect(insp).toHaveTextContent('edits files in the worktree')
     expect(insp).toHaveTextContent('receives from')

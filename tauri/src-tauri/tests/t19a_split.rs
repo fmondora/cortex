@@ -56,6 +56,7 @@ fn patch(p: PlaceState) -> AppStatePatch {
     AppStatePatch {
         location: None,
         places: BTreeMap::from([(PID.to_string(), p)]),
+        ..AppStatePatch::default()
     }
 }
 

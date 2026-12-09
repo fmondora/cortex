@@ -62,8 +62,8 @@ pub fn resting() -> bool {
 /// and `talk-to-cortex` (T23b: «@cortex» in an area chat pins a note, Undo, an ambiguous name) and
 /// `bot-codex` (T22a: a Codex bot's scheduled and chat turns on the fake Codex) and `bot-qwen` (T22b:
 /// the same on the fake Qwen Code) and `area-icons` (T22c: one icon per kind, a relaunch, the five
-/// places, one removed).
-pub const MODES: [&str; 35] = [
+/// places, one removed) and `resume-all` (T22d: four launches, the whole saved state compared, a crash).
+pub const MODES: [&str; 36] = [
     "chat",
     "terminal",
     "session",
@@ -99,7 +99,14 @@ pub const MODES: [&str; 35] = [
     CODEX_MODE,
     QWEN_MODE,
     ICONS_MODE,
+    RESUME_MODE,
 ];
+
+/// T22d (I18): reopen where you left off for every view (four launches; the third is killed by its
+/// script). `CORTEX_SMOKE_PHASE` (1–4) says which launch this is.
+pub const RESUME_MODE: &str = "resume-all";
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+pub const ENV_SMOKE_PHASE: &str = "CORTEX_SMOKE_PHASE";
 
 /// T22c (I17): the area icons smoke (two launches).
 pub const ICONS_MODE: &str = "area-icons";

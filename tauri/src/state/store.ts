@@ -20,6 +20,8 @@ export type AppState = {
   /** Last save error (not read-only). */
   saveError: string | null
   settingsOpen: boolean
+  /** T22d: the Settings section shown (kept while Settings is closed, saved in `tauri-state.json`). */
+  settingsSection: string
   /** Last error of an action on projects. */
   projectError: string | null
 
@@ -30,6 +32,7 @@ export type AppState = {
   updateSettings(patch: AppSettingsPatch): void
   setPrefersDark(dark: boolean): void
   setSettingsOpen(open: boolean): void
+  setSettingsSection(section: string): void
   /** Rereads `projects.json` (after a change or if it changed on disk). */
   refreshProjects(): Promise<void>
   /** Picks a folder and adds it; returns the new project. */
@@ -59,6 +62,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorFontSize: 14,
 }
 
+/** T22d: Settings' sections (`shell/Settings.tsx` shows them in this order); the first is the fallback. */
+export const SETTINGS_SECTIONS = ['appearance', 'chat', 'terminal', 'agents', 'data'] as const
+export const SETTINGS_FIRST = SETTINGS_SECTIONS[0]
+
 /** The first project, otherwise nothing. */
 export const fallbackSelection = (projects: Project[]): Selection => (projects[0] ? { kind: 'project', id: projects[0].id } : { kind: 'none' })
 
@@ -70,6 +77,8 @@ export const fallbackSelection = (projects: Project[]): Selection => (projects[0
  */
 export function initialSelection(projects: Project[], settings: AppSettings, state?: AppStateFile | null): Selection {
   const fallback = fallbackSelection(projects)
+  // T22d: the Cortex chat was the last place (`location` keeps the one before, for older builds).
+  if (state?.cortexChat?.open) return { kind: 'cortex' }
   const loc = state ? state.location : settings.lastLocation
   if (!loc) return fallback
   switch (loc.kind) {
@@ -106,6 +115,7 @@ export const useApp = create<AppState>()((set, get) => ({
   sessionOnly: false,
   saveError: null,
   settingsOpen: false,
+  settingsSection: SETTINGS_FIRST,
   projectError: null,
 
   init(boot, api) {
@@ -160,6 +170,10 @@ export const useApp = create<AppState>()((set, get) => ({
 
   setSettingsOpen(open) {
     set({ settingsOpen: open })
+  },
+
+  setSettingsSection(section) {
+    set({ settingsSection: section })
   },
 
   async refreshProjects() {

@@ -4278,6 +4278,110 @@ fn smoke_restore_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T22d smoke (debug builds only) ---------- */
+
+/// `CORTEX_SMOKE_PHASE` of the `resume-all` smoke (0 outside it).
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_resume_phase(state: State<'_, AppState>) -> u32 {
+    if state.smoke_mode.as_deref() != Some(smoke::RESUME_MODE) {
+        return 0;
+    }
+    std::env::var(smoke::ENV_SMOKE_PHASE)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_resume_phase() -> u32 {
+    0
+}
+
+/// Processes this instance has started and that are alive: its live PTYs plus its child processes
+/// (shells, agents, MCP servers), counted after a quiet moment.
+#[cfg(debug_assertions)]
+fn smoke_processes_started(terminals: &terminal::TerminalStore) -> usize {
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let children = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-P", &std::process::id().to_string()])
+        .output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .count()
+        })
+        .unwrap_or(0);
+    terminals.live_count() + children
+}
+
+/// T22d smoke report (`CORTEX_SMOKE=resume-all`). Phase 1: the rich state is set; the state is written
+/// and the UI snapshot printed, then the app quits (the shell becomes «Paused · restart»). Phase 2: the
+/// same snapshot after the restore, with the processes started (none may be). Phase 3: the crash pass,
+/// another area picked and its state written; the app stays up, its script kills it. Phase 4: where
+/// it reopened. The script compares the two state files and the two snapshots field by field.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_resume_report(
+    report: serde_json::Value,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some(smoke::RESUME_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    let phase = report.get("phase").and_then(|v| v.as_u64()).unwrap_or(0);
+    let error = report.get("error").cloned().filter(|e| !e.is_null());
+    let mut line = serde_json::Map::new();
+    line.insert("phase".into(), phase.into());
+    if phase == 3 {
+        // The crash pass: the state is left to the coalesced writer (no flush), the app stays up.
+        line.insert("smoke".into(), "ready".into());
+        print_line(&serde_json::Value::Object(line).to_string());
+        return Ok(());
+    }
+    let started = if phase == 2 || phase == 4 {
+        let terminals = Arc::clone(&state.terminals);
+        Some(blocking(move || Ok(smoke_processes_started(&terminals))).await?)
+    } else {
+        None
+    };
+    if phase == 1 {
+        state.ui_state.flush();
+    }
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let ok = error.is_none() && started.unwrap_or(0) == 0 && (1..=4).contains(&phase);
+    line.insert("smoke".into(), if ok { "ok" } else { "error" }.into());
+    if let Some(n) = started {
+        line.insert("processesStarted".into(), n.into());
+    }
+    for k in ["ui", "location"] {
+        if let Some(v) = report.get(k) {
+            line.insert(k.into(), v.clone());
+        }
+    }
+    if let Some(e) = error {
+        line.insert("error".into(), e);
+    }
+    print_line(&serde_json::Value::Object(line).to_string());
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_resume_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T22d test exists only in debug builds".into(),
+    ))
+}
+
 /* ---------- T12 smoke (debug builds only) ---------- */
 
 /// Cortex worktrees of a project's repo (`git worktree list` minus the main folder).
@@ -4986,6 +5090,8 @@ pub fn run() {
             smoke_mcp_report,
             smoke_restore_first,
             smoke_restore_report,
+            smoke_resume_phase,
+            smoke_resume_report,
             smoke_worktrees,
             smoke_bot_session_report,
             triage_commands::list_triage,

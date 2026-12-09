@@ -137,6 +137,16 @@ function NotesList({ project }: { project: Project }) {
   const stop = focus !== null && rows.indexOf(focus) !== undefined ? focus : current !== null && rows.indexOf(current) !== undefined ? current : first
   // The header (if any) is not a list item: the rows after it are one place earlier.
   const headerAt = rows.header
+  // T22d: the open note is scrolled into view once, when the list first has it (a restored place
+  // reopens with its note visible in the list).
+  const shownOnce = useRef(false)
+  useLayoutEffect(() => {
+    if (shownOnce.current || current === null) return
+    const i = rows.indexOf(current)
+    if (i === undefined) return
+    shownOnce.current = true
+    win.reveal(i)
+  })
   useLayoutEffect(() => {
     const key = pending.current
     const el = key ? refs.current.get(key) : undefined

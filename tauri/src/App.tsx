@@ -48,6 +48,7 @@ import { usePins } from './state/pins'
 import { useAreaIcons } from './state/areaIcons'
 import { runPinsSmoke } from './files/smokePins'
 import { runAreaIconsSmoke } from './shell/smokeAreaIcons'
+import { runResumeAllSmoke } from './shell/smokeResumeAll'
 import { useCortex } from './state/cortex'
 import { runCortexSmoke } from './chat/smokeCortex'
 import { CortexToast } from './shell/Toast'
@@ -764,6 +765,18 @@ function useAreaIconsSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=resume-all (T22d, debug only): a rich state, a relaunch, the whole state compared, a crash (see `shell/smokeResumeAll.ts`). */
+function useResumeAllSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'resume-all' || !api || started.current) return
+    started.current = true
+    void runResumeAllSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=talk-to-cortex (T23b, debug only): «@cortex pinna kpi-acqua», Undo, an ambiguous name (see `chat/smokeCortex.ts`). */
 function useCortexSmoke() {
   const boot = useApp((s) => s.boot)
@@ -816,6 +829,7 @@ export function Shell() {
   useUsabilitySmoke()
   usePinsSmoke()
   useAreaIconsSmoke()
+  useResumeAllSmoke()
   useCortexSmoke()
   useSmokeReport()
   useAppEvents()

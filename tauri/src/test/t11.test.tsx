@@ -106,7 +106,7 @@ describe('campioni IPC', () => {
     expect(isAppStateFile(sample('app-state.json'))).toBe(true)
     expect(isAppStatePatch(sample('app-state-patch.json'))).toBe(true)
     expect(isBootInfo(sample('boot-info.json'))).toBe(true)
-    // An extra key in the file does not make it unreadable for the view (Rust drops it first).
+    // An extra key in the file does not make it unreadable for the view (T22d: Rust keeps it, the view allows it).
     expect(isAppStateFile({ ...emptyState(), location: { kind: 'project', id: A } })).toBe(true)
   })
 })

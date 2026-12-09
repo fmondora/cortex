@@ -5,22 +5,31 @@
 // reference is checked the first time you open that place; if it does not hold, fall back one level,
 // with no error dialogs, at most a quiet line in the pane.
 //
+// T22d (I18): also the views added after T11: the Agents pane's page (pipeline, run, node; checked
+// before it opens, falling back to the pipeline list), the Knowledge tree's open folders and folded
+// groups, quick open's recents, Settings (open and its section) and the Cortex chat as the last place.
+//
 // Then every change of place, tab, chat, file, terminal or Session goes to Rust (`update_state`),
 // which coalesces the writes. No polling. No process restarts from here: Rust decides which of the
 // terminals alive at close to reopen (if the switch is on), the view starts them.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
-import type { AppStateFile, BootInfo, PlaceState, StateLocation } from '../ipc/types'
+import type { AppStateFile, BootInfo, CortexChatState, PlaceState, SavedAgentsPage, SettingsPaneState, StateLocation } from '../ipc/types'
 import { BOT_PREFIX, placeId } from '../bots/model'
+import { CORTEX_PLACE } from '../chat/cortexRoute'
+import { T } from '../ui/labels'
+import { useAgentic, type AgenticPage } from './agentic'
 import { useBots } from './bots'
 import { useChats } from './chats'
+import { useKnowledge, type SourceGroup } from './knowledge'
+import { usePipelines } from './pipelines'
 import { toSaved } from '../files/tabs'
 import { toSavedLayout } from '../files/layout'
 import type { SavedLayout, SavedLayoutTab } from '../ipc/types'
-import { useFiles } from './files'
+import { RECENTS, useFiles } from './files'
 import { clearRestoredChats, setRestoredChat } from './restoreSeed'
-import { fallbackSelection, onBoot, useApp, type Selection } from './store'
+import { fallbackSelection, onBoot, SETTINGS_FIRST, SETTINGS_SECTIONS, useApp, type Selection } from './store'
 import { useWork, type Pane } from './work'
 
 export type SidebarTab = 'chat' | 'files' | 'agents'
@@ -98,6 +107,34 @@ export function seedPane(p: PlaceState): Pane | null {
   return pane
 }
 
+/** T22d: the Agents page as saved; «Read with AI» is not saved (opening it starts a reading turn). */
+export function savedPage(page: AgenticPage | undefined): SavedAgentsPage | null {
+  if (!page) return null
+  switch (page.type) {
+    case 'map':
+      return { type: 'map' }
+    case 'agent':
+      return { type: 'agent', path: page.path }
+    case 'market':
+      return { type: 'market', ...(page.market ? { market: page.market } : {}), ...(page.plugin ? { plugin: page.plugin } : {}) }
+    case 'pipeline':
+      return { type: 'pipeline', id: page.id, ...(page.run ? { run: page.run } : {}), ...(page.run && page.node ? { node: page.node } : {}) }
+    default:
+      return null
+  }
+}
+
+/** T22d: the Cortex chat's saved shape (absent = not the last place). */
+export function cortexChatOf(c: CortexChatState | null | undefined): CortexChatState {
+  return { open: !!c?.open, ...(c?.chatID ? { chatID: c.chatID } : {}) }
+}
+
+/** T22d: Settings' saved shape (absent = closed, on the first section). */
+export function settingsPaneOf(sp: SettingsPaneState | null | undefined): SettingsPaneState {
+  const section = sp?.section && (SETTINGS_SECTIONS as readonly string[]).includes(sp.section) ? sp.section : SETTINGS_FIRST
+  return { open: !!sp?.open, section }
+}
+
 /* ---------- Module state ---------- */
 
 /** The state read at startup, per place: the base that changes are laid over. */
@@ -107,6 +144,10 @@ const restored = new Set<string>()
 /** Last state sent to Rust, per place (JSON), and last place. */
 let sent: Record<string, string> = {}
 let sentLocation = ''
+/** T22d: the Cortex chat and Settings as last sent (JSON) and the Cortex chat read at startup. */
+let sentCortex = ''
+let sentSettings = ''
+let savedCortex: CortexChatState = { open: false }
 /** The initial selection was a bot: checked when the list arrives. */
 let botToCheck: string | null = null
 let pending: Promise<void> = Promise.resolve()
@@ -120,6 +161,9 @@ export function resetResume() {
   restored.clear()
   sent = {}
   sentLocation = ''
+  sentCortex = ''
+  sentSettings = ''
+  savedCortex = { open: false }
   botToCheck = null
   pending = Promise.resolve()
   clearRestoredChats()
@@ -142,6 +186,9 @@ function seed(boot: BootInfo, api: IpcClient) {
   const terminal: Record<string, string | null> = {}
   const session: Record<string, string | null> = {}
   const tabs: Record<string, SidebarTab> = {}
+  const expanded: Record<string, Set<string>> = {}
+  const recents: Record<string, string[]> = {}
+  const collapsed: Record<string, SourceGroup[]> = {}
   for (const [id, p] of Object.entries(saved)) {
     const pn = seedPane(p)
     if (pn) pane[id] = pn
@@ -150,10 +197,27 @@ function seed(boot: BootInfo, api: IpcClient) {
     const tab = SIDEBAR_TABS.find((t) => t === p.sidebarTab)
     if (tab) tabs[id] = tab
     setRestoredChat(id, p.chatID)
+    // T22d: the tree's folders, quick open's recents and the folded groups come back as they were.
+    if (p.treeExpanded) expanded[id] = new Set(p.treeExpanded)
+    if (p.recents?.length) recents[id] = [...p.recents]
+    if (p.collapsedGroups) collapsed[id] = [...p.collapsedGroups] as SourceGroup[]
   }
   const w = useWork.getState()
   useWork.setState({ pane: { ...w.pane, ...pane }, currentTerminal: { ...w.currentTerminal, ...terminal }, currentSession: { ...w.currentSession, ...session } })
   useResume.setState({ sidebarTab: tabs })
+  const f = useFiles.getState()
+  useFiles.setState({ expanded: { ...f.expanded, ...expanded }, recents: { ...f.recents, ...recents } })
+  useKnowledge.setState({ collapsed: { ...useKnowledge.getState().collapsed, ...collapsed } })
+  // T22d: the Cortex chat's conversation, and Settings as it was (a section this build does not know
+  // opens the first).
+  savedCortex = cortexChatOf(boot.state?.cortexChat)
+  sentCortex = JSON.stringify(savedCortex)
+  setRestoredChat(CORTEX_PLACE, savedCortex.chatID)
+  const sp = settingsPaneOf(boot.state?.settingsPane)
+  // Compared normalized: launching writes nothing (a section this build does not know stays on disk
+  // until Settings changes).
+  sentSettings = JSON.stringify(sp)
+  useApp.setState({ settingsOpen: sp.open, settingsSection: sp.section ?? SETTINGS_FIRST })
   const sel = useApp.getState().selection
   botToCheck = sel.kind === 'bot' ? sel.id : null
   startSync(api)
@@ -225,6 +289,8 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
     useFiles.getState().restoreTabs(place, saved, (path) => there.has(path))
   }
   jobs.push(openTabs(), openIfThere(p.sideFile, true))
+  // T22d: the Agents pane's page, once its references hold.
+  if (p.agentsPage) jobs.push(restoreAgentsPage(api, place, project, p.agentsPage))
   // The open Session: merged or discarded → Chat tab (the Session stays in the list with its status).
   if (project && seedPane(p) === 'session' && p.sessionID) {
     jobs.push(
@@ -255,6 +321,50 @@ export async function restorePlace(api: IpcClient, place: string, project: boole
     )
   }
   await Promise.all(jobs)
+  // T22d: reopening the tabs touched quick open's recents; they come back in the saved order (what
+  // was opened meanwhile, after them).
+  if (p.recents?.length) {
+    const first = p.recents
+    const now = useFiles.getState().recents[place] ?? []
+    const back = [...first, ...now.filter((x) => !first.includes(x))].slice(0, RECENTS)
+    if (JSON.stringify(back) !== JSON.stringify(now)) useFiles.setState({ recents: { ...useFiles.getState().recents, [place]: back } })
+  }
+}
+
+/** T22d: the saved Agents page, checked first. A pipeline or run that is gone opens the pipeline list
+ *  (the map), with the quiet line; a node that is gone, the run without it; an agent whose file is gone,
+ *  the map. A bot has no pipelines: its pipeline page opens the map. Nothing here starts a process. */
+async function restoreAgentsPage(api: IpcClient, place: string, project: boolean, page: SavedAgentsPage) {
+  useAgentic.getState().setApi(api)
+  usePipelines.getState().setApi(api)
+  let next: AgenticPage = { type: 'map' }
+  let line: string | null = null
+  if (page.type === 'agent' && page.path) {
+    try {
+      await api.readAgent(place, page.path)
+      next = { type: 'agent', path: page.path }
+    } catch {
+      line = T.agentGone(page.path)
+    }
+  } else if (page.type === 'market') {
+    next = { type: 'market', ...(page.market ? { market: page.market } : {}), ...(page.plugin ? { plugin: page.plugin } : {}) }
+  } else if (page.type === 'pipeline' && page.id && project) {
+    const list = await usePipelines.getState().loadList(place)
+    if (!list.some((x) => x.id === page.id)) line = T.pipelineGone(page.id)
+    else if (!page.run) next = { type: 'pipeline', id: page.id }
+    else {
+      const [run, view] = await Promise.all([usePipelines.getState().loadRun(place, page.id, page.run), usePipelines.getState().load(place, page.id)])
+      if (!run) line = T.runGone(page.run)
+      else {
+        const node = page.node && view?.pipeline?.nodes.some((n) => n.id === page.node) ? page.node : undefined
+        next = { type: 'pipeline', id: page.id, run: page.run, ...(node ? { node } : {}) }
+      }
+    }
+  }
+  // You went somewhere in the Agents pane meanwhile: that wins.
+  if (useAgentic.getState().page[place] !== undefined) return
+  useAgentic.getState().go(place, next)
+  if (line) note(place, line)
 }
 
 /* ---------- T19a: the layout's tabs that still exist ---------- */
@@ -356,9 +466,37 @@ export function placeStateNow(place: string): PlaceState {
       if (!out.file && active) out.file = active
     } else delete out.tabs
   }
+  // T22d: the Agents page, the tree's folders, the folded groups, quick open's recents.
+  const ag = useAgentic.getState().page
+  if (place in ag) {
+    const pg = savedPage(ag[place])
+    if (pg) out.agentsPage = pg
+    else delete out.agentsPage
+  }
+  if (place in f.expanded) out.treeExpanded = [...f.expanded[place]].sort()
+  const k = useKnowledge.getState().collapsed
+  if (place in k) out.collapsedGroups = [...k[place]]
+  if (place in f.recents) {
+    if (f.recents[place].length) out.recents = [...f.recents[place]]
+    else delete out.recents
+  }
   // A local id (chat not saved yet) is not remembered.
   if (out.chatID?.startsWith('local-')) delete out.chatID
   return out
+}
+
+/** T22d: the Cortex chat now: the last place or not, and its conversation (the saved one until opened). */
+export function cortexChatNow(): CortexChatState {
+  const open = useApp.getState().selection.kind === 'cortex'
+  const cur = useChats.getState().current
+  const id = CORTEX_PLACE in cur ? cur[CORTEX_PLACE] : savedCortex.chatID
+  return cortexChatOf({ open, ...(id && !id.startsWith('local-') ? { chatID: id } : {}) })
+}
+
+/** T22d: Settings now. */
+export function settingsPaneNow(): SettingsPaneState {
+  const a = useApp.getState()
+  return { open: a.settingsOpen, section: a.settingsSection }
 }
 
 function startSync(api: IpcClient) {
@@ -394,6 +532,10 @@ function startSync(api: IpcClient) {
       ...Object.keys(useFiles.getState().layouts),
       ...Object.keys(useFiles.getState().side),
       ...Object.keys(useResume.getState().sidebarTab),
+      ...Object.keys(useAgentic.getState().page),
+      ...Object.keys(useFiles.getState().expanded),
+      ...Object.keys(useFiles.getState().recents),
+      ...Object.keys(useKnowledge.getState().collapsed),
     ])
     for (const k of keys) {
       if (!isPlaceKey(k)) continue
@@ -406,20 +548,48 @@ function startSync(api: IpcClient) {
     }
     const loc = locationOf(useApp.getState().selection)
     const locJson = JSON.stringify(loc)
-    const patch: { location?: StateLocation; places?: Record<string, PlaceState> } = {}
+    const patch: { location?: StateLocation; places?: Record<string, PlaceState>; cortexChat?: CortexChatState; settingsPane?: SettingsPaneState } = {}
     if (loc && locJson !== sentLocation) {
       patch.location = loc
       sentLocation = locJson
     }
     if (Object.keys(places).length) patch.places = places
-    if (!patch.location && !patch.places) return
+    const cortex = cortexChatNow()
+    if (JSON.stringify(cortex) !== sentCortex) {
+      patch.cortexChat = cortex
+      sentCortex = JSON.stringify(cortex)
+    }
+    const settings = settingsPaneNow()
+    if (JSON.stringify(settings) !== sentSettings) {
+      patch.settingsPane = settings
+      sentSettings = JSON.stringify(settings)
+    }
+    if (!patch.location && !patch.places && !patch.cortexChat && !patch.settingsPane) return
     pending = pending.then(() => api.updateState(patch).catch(() => undefined))
   }
   const check = () => {
     // Only if one of the lists that matter changed (a chat's streaming does not touch these).
     const w = useWork.getState()
     const f = useFiles.getState()
-    const next = [useApp.getState().selection, w.pane, w.currentTerminal, w.currentSession, useChats.getState().current, f.open, f.tabs, f.layouts, f.side, useResume.getState().sidebarTab]
+    const a = useApp.getState()
+    const next = [
+      a.selection,
+      a.settingsOpen,
+      a.settingsSection,
+      w.pane,
+      w.currentTerminal,
+      w.currentSession,
+      useChats.getState().current,
+      f.open,
+      f.tabs,
+      f.layouts,
+      f.side,
+      f.expanded,
+      f.recents,
+      useResume.getState().sidebarTab,
+      useAgentic.getState().page,
+      useKnowledge.getState().collapsed,
+    ]
     if (next.length === refs.length && next.every((v, i) => v === refs[i])) return
     refs = next
     if (scheduled) return
@@ -427,7 +597,15 @@ function startSync(api: IpcClient) {
     queueMicrotask(flush)
   }
   check()
-  offs.push(useApp.subscribe(check), useWork.subscribe(check), useChats.subscribe(check), useFiles.subscribe(check), useResume.subscribe(check))
+  offs.push(
+    useApp.subscribe(check),
+    useWork.subscribe(check),
+    useChats.subscribe(check),
+    useFiles.subscribe(check),
+    useResume.subscribe(check),
+    useAgentic.subscribe(check),
+    useKnowledge.subscribe(check),
+  )
   // Another place opened: its restore.
   let lastSel = useApp.getState().selection
   offs.push(

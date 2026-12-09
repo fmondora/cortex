@@ -127,7 +127,23 @@ export type PlaceState = {
   knowledgeLayout?: SavedLayout
   /** Terminals alive at close (written only by Rust). */
   liveTerminals?: string[]
+  /** T22d: the Agents pane's page (`read`, «Read with AI», is never saved: it would start a turn). */
+  agentsPage?: SavedAgentsPage
+  /** T22d: the Knowledge tree's open folders (tree keys `smart:note`, `d:<folder>`); `[]` = all folded. */
+  treeExpanded?: string[]
+  /** T22d: the Knowledge source groups folded. */
+  collapsedGroups?: string[]
+  /** T22d: quick open's recent files, newest first. */
+  recents?: string[]
+  /** T22d: a newer build's keys, kept by Rust and sent back as they are. */
+  [future: string]: unknown
 }
+/** T22d: the Agents pane's page as saved. */
+export type SavedAgentsPage = { type: 'map' | 'agent' | 'market' | 'pipeline'; id?: string; run?: string; node?: string; path?: string; market?: string; plugin?: string }
+/** T22d: the Cortex chat was the last place (`location` keeps the last one an older build reads). */
+export type CortexChatState = { open: boolean; chatID?: string }
+/** T22d: Settings open at close, and its section. */
+export type SettingsPaneState = { open: boolean; section?: string }
 export type PlaceTabs = { items: { path: string; pinned: boolean }[]; active: number }
 /** T19a: one typed tab; `ref` is the path of a note or file, an item's reference otherwise. */
 export type SavedLayoutTab = { kind: string; ref: string; pinned: boolean; title?: string }
@@ -135,9 +151,19 @@ export type SavedLayoutPane = { tabs: SavedLayoutTab[]; active: number }
 /** A leaf is a pane's index; a split's `ratio` is its first part's share in thousandths (100–900). */
 export type SavedLayoutNode = number | { dir: 'row' | 'column'; ratio: number; a: SavedLayoutNode; b: SavedLayoutNode }
 export type SavedLayout = { panes: SavedLayoutPane[]; split: SavedLayoutNode; active: number }
-export type AppStateFile = { version: number; window: WindowGeometry | null; location: StateLocation | null; projects: Record<string, PlaceState>; bots: Record<string, PlaceState> }
+export type AppStateFile = {
+  version: number
+  window: WindowGeometry | null
+  location: StateLocation | null
+  projects: Record<string, PlaceState>
+  bots: Record<string, PlaceState>
+  cortexChat?: CortexChatState
+  settingsPane?: SettingsPaneState
+  /** T22d: a newer build's keys (kept by Rust). */
+  [future: string]: unknown
+}
 /** The place and, per place (project id or `bot:<UUID>`), its whole state. */
-export type AppStatePatch = { location?: StateLocation; places?: Record<string, PlaceState> }
+export type AppStatePatch = { location?: StateLocation; places?: Record<string, PlaceState>; cortexChat?: CortexChatState; settingsPane?: SettingsPaneState }
 
 export type SmokeReport = { rendered: boolean; theme: string; projects: number; missing: number }
 
@@ -544,18 +570,41 @@ export const isSavedLayout = (v: unknown): v is SavedLayout =>
   isLayoutNode(v.split) &&
   Array.isArray(v.panes) &&
   v.panes.every((p) => isObj(p) && keys(p, ['tabs', 'active']) && isNum(p.active) && Array.isArray(p.tabs) && p.tabs.every(isLayoutTab))
+const isStrList = (v: unknown) => Array.isArray(v) && v.every(isStr)
+const AGENTS_PAGES = ['map', 'agent', 'market', 'pipeline']
+export const isSavedAgentsPage = (v: unknown): v is SavedAgentsPage =>
+  isObj(v) && only(v, ['type'], ['id', 'run', 'node', 'path', 'market', 'plugin']) && AGENTS_PAGES.includes(v.type as string) && ['id', 'run', 'node', 'path', 'market', 'plugin'].every((k) => v[k] === undefined || isStr(v[k]))
+export const isCortexChatState = (v: unknown): v is CortexChatState => isObj(v) && only(v, ['open'], ['chatID']) && isBool(v.open) && (v.chatID === undefined || isStr(v.chatID))
+export const isSettingsPaneState = (v: unknown): v is SettingsPaneState => isObj(v) && only(v, ['open'], ['section']) && isBool(v.open) && (v.section === undefined || isStr(v.section))
+/** T22d: the known keys are checked; a newer build's keys (kept by Rust) are allowed. */
 export const isPlaceState = (v: unknown): v is PlaceState =>
   isObj(v) &&
-  only(v, [], [...PLACE_STR_KEYS, 'liveTerminals', 'tabs', 'knowledgeLayout']) &&
   PLACE_STR_KEYS.every((k) => v[k] === undefined || isStr(v[k])) &&
   (v.tabs === undefined || isPlaceTabs(v.tabs)) &&
   (v.knowledgeLayout === undefined || isSavedLayout(v.knowledgeLayout)) &&
-  (v.liveTerminals === undefined || (Array.isArray(v.liveTerminals) && v.liveTerminals.every(isStr)))
+  (v.liveTerminals === undefined || isStrList(v.liveTerminals)) &&
+  (v.agentsPage === undefined || isSavedAgentsPage(v.agentsPage)) &&
+  (v.treeExpanded === undefined || isStrList(v.treeExpanded)) &&
+  (v.collapsedGroups === undefined || isStrList(v.collapsedGroups)) &&
+  (v.recents === undefined || isStrList(v.recents))
 const isPlaces = (v: unknown): v is Record<string, PlaceState> => isObj(v) && Object.values(v).every(isPlaceState)
 export const isAppStateFile = (v: unknown): v is AppStateFile =>
-  isObj(v) && keys(v, ['version', 'window', 'location', 'projects', 'bots']) && isNum(v.version) && orNull(isWindowGeometry)(v.window) && orNull(isStateLocation)(v.location) && isPlaces(v.projects) && isPlaces(v.bots)
+  isObj(v) &&
+  only(v, ['version', 'window', 'location', 'projects', 'bots'], Object.keys(v)) &&
+  isNum(v.version) &&
+  orNull(isWindowGeometry)(v.window) &&
+  orNull(isStateLocation)(v.location) &&
+  isPlaces(v.projects) &&
+  isPlaces(v.bots) &&
+  (v.cortexChat === undefined || isCortexChatState(v.cortexChat)) &&
+  (v.settingsPane === undefined || isSettingsPaneState(v.settingsPane))
 export const isAppStatePatch = (v: unknown): v is AppStatePatch =>
-  isObj(v) && only(v, [], ['location', 'places']) && (v.location === undefined || isStateLocation(v.location)) && (v.places === undefined || isPlaces(v.places))
+  isObj(v) &&
+  only(v, [], ['location', 'places', 'cortexChat', 'settingsPane']) &&
+  (v.location === undefined || isStateLocation(v.location)) &&
+  (v.places === undefined || isPlaces(v.places)) &&
+  (v.cortexChat === undefined || isCortexChatState(v.cortexChat)) &&
+  (v.settingsPane === undefined || isSettingsPaneState(v.settingsPane))
 
 export function isBootInfo(v: unknown): v is BootInfo {
   return (

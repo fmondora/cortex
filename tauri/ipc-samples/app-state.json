@@ -21,10 +21,16 @@
         "split": { "dir": "row", "ratio": 450, "a": 0, "b": { "dir": "column", "ratio": 600, "a": 1, "b": 2 } },
         "active": 1
       },
-      "liveTerminals": ["22222222-3333-4444-8555-666666666666"]
+      "liveTerminals": ["22222222-3333-4444-8555-666666666666"],
+      "agentsPage": { "type": "pipeline", "id": "fonderia-cloudflare", "run": "20261209-090000-a1b2", "node": "plan" },
+      "treeExpanded": ["smart:note", "d:docs", "d:docs/impl"],
+      "collapsedGroups": ["history"],
+      "recents": ["docs/impl/T10a-chat-terminale.md", "README.md"]
     }
   },
   "bots": {
-    "6BA7B810-9DAD-11D1-80B4-00C04FD430C8": { "pane": "chat", "sidebarTab": "chat", "chatID": "44444444-5555-4666-8777-888888888888", "file": "SOUL.md" }
-  }
+    "6BA7B810-9DAD-11D1-80B4-00C04FD430C8": { "pane": "chat", "sidebarTab": "chat", "chatID": "44444444-5555-4666-8777-888888888888", "file": "SOUL.md", "agentsPage": { "type": "agent", "path": ".claude/agents/reviewer.md" } }
+  },
+  "cortexChat": { "open": false, "chatID": "55555555-6666-4777-8888-999999999999" },
+  "settingsPane": { "open": true, "section": "terminal" }
 }

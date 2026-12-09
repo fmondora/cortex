@@ -293,6 +293,9 @@ export type IpcClient = {
   /** T22c smoke only: the fixture images in /tmp (a png, an svg saved as .png). */
   smokeIconsImage(): Promise<string[]>
   smokeIconsReport(report: Record<string, unknown>): Promise<void>
+  /** T22d smoke (`resume-all`): which launch this is (1–4; 0 outside the smoke), and its report. */
+  smokeResumePhase(): Promise<number>
+  smokeResumeReport(report: Record<string, unknown>): Promise<void>
   /** The areas where «Cortex may act here» is off. */
   cortexOffAreas(): Promise<string[]>
   setCortexAllowed(projectId: string, allowed: boolean): Promise<string[]>
@@ -621,6 +624,8 @@ export const tauriClient: IpcClient = {
   },
   smokeIconsImage: () => call<string[]>('smoke_icons_image'),
   smokeIconsReport: (report) => call<void>('smoke_icons_report', { report }),
+  smokeResumePhase: () => call<number>('smoke_resume_phase'),
+  smokeResumeReport: (report) => call<void>('smoke_resume_report', { report }),
   cortexOffAreas: () => call<string[]>('cortex_off_areas'),
   setCortexAllowed: (projectId, allowed) => call<string[]>('set_cortex_allowed', { projectId, allowed }),
   smokeCortexReport: (report) => call<void>('smoke_cortex_report', { report }),

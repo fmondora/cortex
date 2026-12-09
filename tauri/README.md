@@ -8,7 +8,24 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T22c**: **area icons** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §3, improvement
+**Status: round T22d**: **reopen where you left off, for every view** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
+§4, improvement I18; T16b is on hold). The round began with an **audit** of every place and view (T11's and
+those added after it), in «Reopen where you left off for every view (T22d)» below: each row says whether it is
+saved, whether it comes back, and the test that proves it. The gaps it found are closed with **new optional keys**
+in `tauri-state.json`: per place `agentsPage` (the Agents pane's page: map, agent, marketplace, or a pipeline with
+its run and node, checked before it opens), `treeExpanded` (the Knowledge tree's open folders), `collapsedGroups`
+(the folded source groups) and `recents` (quick open's recents, in order); at the top `cortexChat` (the Cortex chat
+as the last place, and its conversation) and `settingsPane` (Settings open, and its section). The open note is
+scrolled into view in the Knowledge list or tree when a place reopens. **Unknown keys are now kept** (at the top
+and in each place), so a state written by a newer build survives this one; a T11-era file reads and rewrites
+without loss (Rust round trip tests). T11's rules hold: restoring starts no process (counted), terminals come back
+«Paused · restart», chats reopen on the same conversation, writes stay coalesced. A pipeline or run that is gone
+opens the pipeline list, an unknown Settings section opens Settings, with at most the quiet restore line. Smoke
+`scripts/smoke-t22d.sh` (`CORTEX_SMOKE=resume-all`): four launches, the **whole** `tauri-state.json` and the whole
+UI snapshot compared field by field, plus a crash pass. Try it in «Try T22d by hand»; deviations in «Deviations
+from the T22d spec».
+
+Round T22c: **area icons** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §3, improvement
 I17; T16b is on hold). An area may have an **emoji** (one grapheme), a **lucide icon** from a curated set of 62
 (`src/ui/areaIcons.ts`, the only module that imports them for areas) or an **image** (png or jpg ≤ 1 MB, told by
 its first bytes, never the extension; decoded and resized in Rust so its longer side is 128 px, stored as
@@ -1910,6 +1927,34 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T22d by hand
+
+Isolated data in `/tmp` (never the real folder), shell `/bin/sh`, the fake Claude:
+
+```sh
+cd tauri
+P=/tmp/cortex-try-t22d; mkdir -p $P/home $P/data $P/alfa/docs/deep
+for i in $(seq -w 0 79); do echo "# Note $i" > $P/alfa/n$i.md; done; echo '# C' > $P/alfa/docs/deep/c.md
+run() { env HOME=$P/home SHELL=/bin/sh CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory \
+  CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude FAKE_CLAUDE_SCENARIO=ok FAKE_CLAUDE_LOG=$P/fake.log \
+  src-tauri/target/debug/cortex-tauri }
+run
+```
+
+«Add area» → `$P/alfa`. On **Knowledge**: open `n070.md` (far down the list), fold «History», switch to
+Folders and open the folders down to `c.md`, ⌘\ to split and open `c.md` on the right, ⌘P a few times (the recents).
+**Agents**: open a pipeline if the area has one (or an agent's page). Open **Settings** (⌘,) on Terminal, drag
+sidebar 2 wider. Quit (⌘Q) and `run` again: the same pane, the split with the right pane focused, the folded
+group and the open folders, `n070.md` visible in the list, ⌘P's recents in the same order, Settings open on
+Terminal, the same width. Click «Cortex» in sidebar 1, open an older Cortex conversation, quit, `run`: you are
+back in that conversation. `cat $P/data/tauri-state.json` shows `agentsPage`, `treeExpanded`, `collapsedGroups`,
+`recents`, `cortexChat` and `settingsPane`. Fallbacks: with Cortex closed delete the pipeline's folder (or the
+agent's file), `run`: the Agents map with the quiet line «The pipeline “…” is no longer there». Crash: `kill -9`
+**the instance you started** (its pid, `pgrep -f $P/data`) a second after picking another area; `run`: it
+reopens on that area. At the end `rm -rf $P`.
+
+The smoke: `zsh scripts/smoke-t22d.sh` (`CORTEX_SMOKE=resume-all`, four launches, ~1 s each).
+
 ### Try T22c by hand
 
 Isolated data in `/tmp`, no agent:
@@ -2607,6 +2652,83 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Reopen where you left off for every view (T22d)
+
+**The audit** (8–9 Dec 2026, on the T22c code, every row proved by a test, not by reading the code). «Before»
+is what the code did when the round began; «Saved» and «Restored» are the state after the round. Every row is
+now «yes» (or «by design» where T11 decided so), with the test that fails if it breaks.
+
+| Place or view | Before | Saved | Restored | Proved by |
+|---|---|---|---|---|
+| Window size, position, maximized, full screen (`window`) | yes | yes | yes | `window_geometry.rs` `saved_geometry_applies_as_it_was`, `unplugged_screen_centres_on_main_and_shrinks`, `maximized_and_full_screen_stay`; smoke-t11 `windowRestored`; smoke-t22d (whole file) |
+| Last place: an area, a bot, All bots, Attention, Running (`location`) | yes | yes | yes | t11.test `the saved project is gone…`, `the saved bot is gone…`; t22d.test `each area and bot keeps its own pane; bots, Attention and Running come back as the last place`; smoke-t22d (a bot as last place) |
+| Last place: the Cortex chat (T23b) | **no** | yes (`cortexChat.open`) | yes | t22d.test `gap 7` (both tests) |
+| The pane each area and bot had (`pane`, a bot's Settings too) | yes | yes | yes | t11.test `A on Terminal with T, B on Files with F…`; t22d.test `each area and bot keeps its own pane…`; smoke-t22d |
+| The open chat of an area or bot (`chatID`) | yes | yes | yes | t11.test `the saved chat exists: that one reopens…`, `the saved chat was deleted → the last active one`; smoke-t22d (the bot's older chat, not its newest) |
+| The Cortex chat's conversation | **no** (the newest opened) | yes (`cortexChat.chatID`) | yes | t22d.test `the Cortex chat on an older conversation: after a restart, the same` |
+| The chat's scroll: at the bottom | — | by design not saved (T11: «the chat reopens at the bottom») | yes | t22d.test `the restored chat opens at the bottom`; smoke-t22d `dom.bot.chatAtBottom` |
+| The selected terminal (`terminalID`) | yes | yes | yes | t11.test `A on Terminal with T…`, `the saved terminal was closed → Terminal tab with the list`; smoke-t22d |
+| Terminals come back paused, none restarts; «Reopen the terminals that were live» | yes | yes (`liveTerminals`, Rust) | yes | t11_ripresa.rs `switch_off_zero_processes_after_start_and_open`, `switch_on_cap_1_only_the_most_recent_starts_with_resume`; smoke-t11; smoke-t22d `processesStarted: 0`, `pausedRestart: 1` |
+| The open Session (`sessionID`) | yes | yes | yes | t11.test `the saved Session is still open → it reopens`, `…merged (or discarded) → Chat tab`; smoke-t22d (gamma on its Session) |
+| The file in the pane, the file beside the chat (`file`, `sideFile`) | yes | yes | yes | t11.test `the saved file is gone…`, `the file next to the chat is gone…` |
+| The Notes tabs (`tabs`, T16a) | yes | yes | yes | t16a.test `order, pinned and active are saved with file…` |
+| The split layout, sizes, focused pane (`knowledgeLayout`, T19a) | yes | yes | yes | t19a.test `the divider drags and the layout (panes, sizes, tabs, active pane) survives a restart`; smoke-t19a; smoke-t22d |
+| Typed tabs: Ask, MCP, memory, chat, Session (and MCP/Ask snapshots) | yes (never proved for Ask, MCP, memory, chat, Session) | yes | yes | t22d.test `typed tabs of every kind (note, Ask, MCP, memory, chat, Session) survive a restart`; t19a.test (snapshots); smoke-t22d (Ask and MCP tabs) |
+| Knowledge source groups folded | **no** | yes (`collapsedGroups`) | yes | t22d.test `folded groups and open folders survive a restart` |
+| Knowledge tree's open folders | **no** | yes (`treeExpanded`; `[]` = all folded) | yes | t22d.test `folded groups and open folders survive a restart`, `«all folded» is remembered as such…` |
+| The open note scrolled into view in the Knowledge list or tree | **no** (the list opened at the top) | — (follows the open note) | yes | t22d.test `gap 6` (Notes list) and `gap 6 (Folders view)`; smoke-t22d `dom.alfa.noteInView` |
+| Notes · Folders (`notesView`, `tauri-settings.json`) | yes | yes | yes | t18a.test `Notes \| Folders is stored in the notesView setting and remembered` |
+| The Agents pane's page: map, agent, marketplace, pipeline with run and node | **no** (always the map) | yes (`agentsPage`) | yes, checked first | t22d.test `gap 1` (four tests); smoke-t22d (beta on the run and node) |
+| «Read with AI» (Agents) | no | by design not saved | opens the map | t22d.test `an agent whose file is gone opens the map; «Read with AI» is never saved` (opening it starts a reading turn) |
+| Settings open, and its section | **no** (closed, first section) | yes (`settingsPane`) | yes | t22d.test `gap 2` (both tests); smoke-t22d `dom.settings` |
+| Sidebar 2 width (`sidebar2Width`, `tauri-settings.json`, T21c) | yes | yes | yes | t21c.test `the saved width comes back at launch (clamped)…`; smoke-t22d (`dom.sidebar2Px`, the settings key compared) |
+| Sidebar 2 open or closed (`sidebar2Collapsed`, `tauri-settings.json`) | yes | yes | yes | shell.test (saved); t22d.test `sidebar 2 closed … comes back closed` |
+| Quick open's recents (⌘P) | **no** (only the reopened tabs) | yes (`recents`, in order) | yes | t22d.test `the recents come back in the same order, even after the tabs reopen`; smoke-t22d |
+| A newer build's keys in `tauri-state.json` | **no** (dropped on the next write) | yes (kept) | yes | t22d_resume.rs `a_newer_builds_unknown_keys_survive_a_rewrite`; t22d.test `unknown keys pass the boot check and go back to Rust with the place` |
+| After a crash: the same area | yes (batched writes) | yes | yes | t11_ripresa.rs `a_burst_of_50_changes_in_200_ms_makes_one_write`, t22d_resume.rs `a_burst_of_new_key_changes_still_makes_one_write`; smoke-t22d crash pass (launch 3 killed with SIGKILL after its write landed, launch 4 on that area) |
+
+**Crash, in detail.** The state is not written before quit only: every change reaches Rust at once
+(`update_state`) and Rust writes it **500 ms after the last change** (`STATE_DEBOUNCE`, coalesced), plus once at
+quit (`RunEvent::Exit`). So after a crash Cortex reopens where it was half a second before the crash. A crash
+between two writes loses only the changes of those last ≤ 500 ms (a continuous stream of changes, such as dragging
+the window, postpones the write until it stops). What a crash loses by design (T11): `liveTerminals` and the
+«Paused · restart» marks are written only at quit, so after a crash the terminals show as ended and «Reopen the
+terminals that were live» does not reopen them. Not saved on purpose: view options that are not a place (the tree's
+filter text, Attention's «group by», a search query), positions inside a note (T16a keeps them within a launch only)
+and Undo of a Cortex action (only in the launch that made it, T23b).
+
+**The new keys** (all optional; a file without them reads as before; `ipc-samples/app-state.json` and
+`app-state-patch.json` carry each one):
+
+- per place (`projects.<UUID>`, `bots.<UUID>`):
+  - `agentsPage`: `{ "type": "map" | "agent" | "market" | "pipeline", "id"?, "run"?, "node"?, "path"?, "market"?,
+    "plugin"? }`. A pipeline needs `id`; a node is kept only with its run; an agent needs `path`. Restore
+    (`restoreAgentsPage` in `state/resume.ts`): the pipeline must be in `list_pipelines`, the run must load
+    (`load_run`), the node must be in the pipeline; an agent's file must read (`read_agent`). Gone pipeline or
+    run → the map (the pipeline list) and the quiet line «The pipeline “…” is no longer there» / «The run “…” is no
+    longer there»; gone node → the run without it; gone agent → the map with «“…” is no longer there». A bot has no
+    pipelines: a pipeline page there opens the map. Reading these starts nothing.
+  - `treeExpanded`: the tree keys of the open folders (`smart:note` for «Notes», `d:<folder>` for a folder, relative,
+    inside the area; at most 512). `[]` means all folded; absent means the tree's default.
+  - `collapsedGroups`: the folded source groups (`notes`, `mcp`, `memories`, `history`, `pinned`; short
+    identifiers, at most 16).
+  - `recents`: quick open's recent files, newest first (relative, inside the folder; at most 30 kept, the view
+    uses 10). The patch refuses one outside the folder, as for `file`. After the tabs reopen (which touch the
+    recents) the saved order is put back.
+- at the top:
+  - `cortexChat`: `{ "open": bool, "chatID"?: UUID }`. `open` is true while the Cortex chat is the place;
+    `location` keeps the last place an older build can read (T23b), so an older build opens there.
+  - `settingsPane`: `{ "open": bool, "section"?: "appearance" | "chat" | "terminal" | "agents" | "data" }`. A section
+    this build does not know opens Settings on its first section (the store holds `settingsSection`; the dialog's
+    tabs read it).
+- **Unknown keys** at the top and in each place are kept as they are (`extra` in `AppStateFile` and `PlaceState`,
+  `serde(flatten)`; at most 64 per object), and Rust merges a place's unknown keys back even when the view does not
+  send them. The view's validators (`isAppStateFile`, `isPlaceState`, used at boot) check the known keys and allow
+  the others. Unknown keys **inside** objects this build owns (`window`, `location`, a tab) are not kept: this build
+  rewrites those objects whole. A file whose `version` is newer than 1 is still set aside (T11).
+- The writes stay coalesced: the new keys go through the same `update_state` (the patch gains `cortexChat` and
+  `settingsPane`), the same 500 ms writer; launching writes nothing new.
 
 ## Area icons (T22c)
 
@@ -3381,8 +3503,9 @@ nothing is in conflict and there is no error, 2 on conflicts, 1 on errors (error
   (`x`, `y`, `width`, `height` in points, `maximized`, `fullscreen`), `location` (`kind` plus `id` for
   project and bot), `projects` and `bots` (per UUID: `pane`, `sidebarTab`, `chatID`, `terminalID`,
   `sessionID`, `file`, `sideFile`, `liveTerminals`; empty keys are not written). A complete sample in
-  `ipc-samples/app-state.json`. Lenient reading field by field: an unknown key or a wrong value is
-  dropped by itself, the rest holds; a file that cannot be read (broken JSON, newer version) goes to
+  `ipc-samples/app-state.json`. Lenient reading field by field: a wrong value is
+  dropped by itself, the rest holds (since T22d an unknown key is kept, see «Reopen where you left off for
+  every view (T22d)»); a file that cannot be read (broken JSON, newer version) goes to
   `tauri-state.json.illeggibile-<date>` and it starts from the defaults, with a warning. `file` and
   `sideFile` only relative to the project's folder (no absolute paths, `..`, `~`). Entries of projects
   and bots that no longer exist are removed at the next write (not if `projects.json` is unreadable:
@@ -3637,6 +3760,26 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=resume-all` (T22d, debug only; `scripts/smoke-t22d.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t22d`,
+fake HOME, the memory secret backend, `CORTEX_CLAUDE_BIN` = a fake in `/tmp` that only logs that it started, shell
+`/bin/sh`; fixtures generated with python3: three areas in `/tmp` (`alfa`: 80 notes, a few files and a `.mcp.json`
+whose fake server only leaves a mark if started; `beta`: the Fonderia pipeline and one finished run on disk;
+`gamma`: a Session waiting for review in `sessions.json`) and the bot «Reviewer» with two chats (an older one of 60
+messages, a newer one). Four launches; `CORTEX_SMOKE_PHASE` (read through `smoke_resume_phase`) says which. The
+WebView (`src/shell/smokeResumeAll.ts`): launch 1 sets the rich state (alfa: split Knowledge, the right pane focused
+with an Ask, an MCP and a note tab, two groups folded, three folders open, five recents, a live shell selected; beta
+on the pipeline's run and node; gamma on its Session; the bot on its older chat at the bottom; Settings open on
+Terminal; sidebar 2 at 360 px; the bot as last place) and sends its UI snapshot (every store value that makes each
+place, plus what is on screen: the note in view, the chat at the bottom, the Settings tab, the sidebar width);
+`smoke_resume_report` writes the state and quits. Launch 2 opens every place again and sends the same snapshot;
+Rust adds `processesStarted` (its live PTYs plus its child processes, after a quiet moment). The script compares
+the **whole** `tauri-state.json` of launch 1 with launch 2's, the two UI snapshots and the `sidebar2Width` setting,
+key by key (~190 keys), checks that the rich state really was set, that the shell is «Paused · restart», that the
+fake Claude never started and the MCP server never started. Launch 3 picks `alfa`; when `tauri-state.json` says so,
+the script waits 0.7 s and kills **its own** instance (`$!`, checked to be a `cortex-tauri` child of the script) with
+SIGKILL. Launch 4 must say `{"location":{"id":"<alfa>","kind":"project"},…,"processesStarted":0}`. Final line:
+`{"smoke":"ok","mismatches":0,"processesStarted":0}`, ~5 s in all.
 
 `CORTEX_SMOKE=area-icons` (T22c, debug only; `scripts/smoke-t22c.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t22c`,
 fake HOME, the memory secret backend, three areas in `/tmp` (`water`, `rocket`, `photo`), one open
@@ -4382,6 +4525,25 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T22d spec
+
+- **The smoke has four launches, not two plus a second pass**: launches 1–2 are the comparison, 3–4 the crash pass
+  (§4 «a second pass kills its own instance»). The final line is the script's, from the reports of all four.
+- **«A pipeline or run that is gone opens the pipeline list»** is followed as written for the run too (the
+  prompt's wording), rather than «one level up» (the pipeline without the run). A node that is gone is one level up
+  (the run without it).
+- **«Read with AI» is never restored**: opening its page starts a reading turn, and restoring starts no process.
+  The Agents pane opens on the map instead.
+- **The chat's scroll is not saved**: T11 decided the chat reopens at the bottom; the audit proves that it does.
+- **Unknown keys are kept at the top and in each place**, not inside the objects this build rewrites whole
+  (`window`, `location`, tabs, layouts): see «The new keys».
+- **The Folders-view reveal test checks the scroll position**, not the row in the DOM: jsdom has no layout, so the
+  windowed tree cannot render the row there; the smoke checks the row on screen in the WebView (Notes view).
+- **smoke-t21b** failed once in the full run on its 100 ms UI-task bound (113 ms, repo20k burst) and passed on two
+  reruns right after (max 15 and 69 ms): load from the previous smokes, not this round (this round adds no work to
+  the burst path: the restore checks compare references and the reveal runs once per mount).
+- No new dependency (neither npm nor cargo).
 
 ## Deviations from the T22c spec
 

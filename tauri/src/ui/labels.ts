@@ -398,6 +398,10 @@ const T_BOTS_LEAD = (running: number) => `Bots: ${running} of`
 
 /** Labels composed with a piece of data (name, number). Each one has its pattern for the test. */
 export const T = {
+  // T22d: a restored Agents page whose pipeline, run or agent is gone (the quiet restore line)
+  pipelineGone: (id: string) => `The pipeline “${id}” is no longer there`,
+  runGone: (id: string) => `The run “${id}” is no longer there`,
+  agentGone: (path: string) => `“${path}” is no longer there`,
   allBotsCount: (n: number) => `${L.allBots} (${n})`,
   attentionAria: (n: number, urgent: number) => (n === 0 ? `${L.attention}: none` : `${L.attention}: ${n}${urgent ? `, ${urgent} urgent` : ''}`),
   runningAria: (n: number) => (n === 0 ? `${L.running}: nothing` : `${L.running}: ${n}`),

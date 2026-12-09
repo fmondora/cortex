@@ -22,7 +22,8 @@ import type { SavedLayout, SavedLayoutTab } from '../ipc/types'
 export type NoteMode = 'live' | 'source' | 'read'
 
 export const AUTOSAVE_MS = 1000
-const RECENTS = 10
+/** Quick open's recent files per place (T22d: saved in `tauri-state.json`). */
+export const RECENTS = 10
 
 export type DocState = {
   /** Stable identity of the note: it stays if the note changes path (rename, external `mv`). */

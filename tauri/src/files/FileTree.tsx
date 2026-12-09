@@ -279,6 +279,17 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
 
   const tabbable = focusKey && indexOf.has(focusKey) ? focusKey : rows[0]?.key
 
+  // T22d: the open file is scrolled into view once, when the tree first shows it (a restored place
+  // reopens with its file visible; folders stay as they were saved, none is opened for it).
+  const shownOnce = useRef(false)
+  useLayoutEffect(() => {
+    if (shownOnce.current || !current || q) return
+    const i = indexOf.get(`f:${current}`) ?? indexOf.get(`n:${current}`)
+    if (i === undefined) return
+    shownOnce.current = true
+    win.reveal(i)
+  })
+
   /** Moves the focus to a row, scrolling it into view (and rendering it) if it is not on screen. */
   const focusRow = (key?: string) => {
     if (!key) return

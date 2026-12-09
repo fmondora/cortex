@@ -9,10 +9,17 @@
 //! pane's split layout (panes, split tree with sizes, typed tabs per pane, active pane); `tabs` keeps
 //! being written as the first pane's notes.
 //!
+//! T22d (I18): more optional keys, so every view added after T11 reopens where it was: per place
+//! `agentsPage` (the Agents pane's page: map, agent, marketplace, pipeline with run and node),
+//! `treeExpanded` (the Knowledge tree's open folders), `collapsedGroups` (the Knowledge source groups
+//! folded) and `recents` (quick open's recent files); at the top `cortexChat` (the Cortex chat was the
+//! last place, and its conversation) and `settingsPane` (Settings open, and its section).
+//!
 //! Atomic, **coalesced** writes: [`STATE_DEBOUNCE`] after the last change, and at close
 //! ([`StateStore::flush`]). When read-only the state stays in memory. Unreadable file: backup beside
-//! it and defaults. Unknown keys ignored, wrong values dropped one by one, entries of projects or bots
-//! that no longer exist removed at the next write.
+//! it and defaults. Wrong values dropped one by one, entries of projects or bots that no longer exist
+//! removed at the next write. T22d: **unknown keys are kept** (at the top and in each place), so a
+//! state written by a newer build is rewritten by this one without loss.
 
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
@@ -345,6 +352,162 @@ impl KnowledgeLayout {
     }
 }
 
+/* ---------- T22d: the views added after T11 ---------- */
+
+/// The Agents pane pages that are remembered (`read`, «Read with AI», is not: opening it starts a
+/// reading turn, and restoring starts no process).
+pub const AGENTS_PAGES: [&str; 4] = ["map", "agent", "market", "pipeline"];
+/// At most this many open folders per place in the Knowledge tree.
+pub const MAX_TREE_EXPANDED: usize = 512;
+/// At most this many recent files per place (quick open shows 10).
+pub const MAX_RECENTS: usize = 30;
+/// At most this many folded source groups per place.
+pub const MAX_GROUPS: usize = 16;
+/// The tree's «Notes» folder (`files/tree.ts` `SMART`).
+pub const TREE_NOTES_KEY: &str = "smart:note";
+/// At most this many unknown keys are kept per object (a newer build's), each name this long.
+const MAX_EXTRA: usize = 64;
+const MAX_EXTRA_NAME: usize = 64;
+
+/// T22d: the Agents pane's page in a place (`useAgentic` `page`): the map, an agent's detail (`path`),
+/// the marketplaces (`market`, `plugin`) or a pipeline (`id`, its `run` and `node`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentsPage {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub market: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+}
+
+fn short_ref(v: Option<String>) -> Option<String> {
+    v.filter(|s| !s.trim().is_empty() && s.len() <= MAX_REF && !s.contains('\0'))
+}
+
+impl AgentsPage {
+    /// Only a known page with the references it needs (the others dropped); `None` if it does not hold.
+    pub fn sanitized(self) -> Option<AgentsPage> {
+        let empty = AgentsPage {
+            kind: self.kind.clone(),
+            id: None,
+            run: None,
+            node: None,
+            path: None,
+            market: None,
+            plugin: None,
+        };
+        match self.kind.as_str() {
+            "map" => Some(empty),
+            "agent" => Some(AgentsPage {
+                path: Some(short_ref(self.path)?),
+                ..empty
+            }),
+            "market" => Some(AgentsPage {
+                market: short_ref(self.market),
+                plugin: short_ref(self.plugin),
+                ..empty
+            }),
+            "pipeline" => {
+                let run = short_ref(self.run);
+                Some(AgentsPage {
+                    id: Some(short_ref(self.id)?),
+                    // A node belongs to the run it was opened in: without the run it is dropped.
+                    node: run.as_ref().and_then(|_| short_ref(self.node)),
+                    run,
+                    ..empty
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// T22d: a tree key that stays inside the folder: the «Notes» folder or `d:<relative folder>`.
+pub fn is_tree_key(key: &str) -> bool {
+    key == TREE_NOTES_KEY || key.strip_prefix("d:").is_some_and(is_safe_relative)
+}
+
+/// A source group's or a Settings section's name: a short identifier (`notes`, `mcpPolicy`).
+pub fn is_ident(v: &str) -> bool {
+    let mut c = v.chars();
+    v.len() <= 32
+        && c.next().is_some_and(|f| f.is_ascii_lowercase())
+        && c.all(|x| x.is_ascii_alphanumeric())
+}
+
+/// Valid, without duplicates, at most `max`.
+fn kept(list: Vec<String>, ok: impl Fn(&str) -> bool, max: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in list {
+        if out.len() >= max {
+            break;
+        }
+        if ok(&v) && !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// A newer build's keys, kept as they are (bounded).
+fn kept_extra(extra: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    extra
+        .into_iter()
+        .filter(|(k, _)| !k.is_empty() && k.len() <= MAX_EXTRA_NAME)
+        .take(MAX_EXTRA)
+        .collect()
+}
+
+/// T22d: the Cortex chat (T23b) was the last place (`open`) and its conversation. `location` keeps the
+/// last place an older build can read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CortexChatState {
+    #[serde(default)]
+    pub open: bool,
+    #[serde(rename = "chatID", default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+}
+
+impl CortexChatState {
+    fn sanitized(self) -> CortexChatState {
+        CortexChatState {
+            open: self.open,
+            chat_id: uuid_or_none(self.chat_id),
+        }
+    }
+}
+
+/// T22d: Settings was open at close, and the section it showed (the view falls back to Settings'
+/// first section when this build does not know it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPaneState {
+    #[serde(default)]
+    pub open: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+}
+
+impl SettingsPaneState {
+    fn sanitized(self) -> SettingsPaneState {
+        SettingsPaneState {
+            open: self.open,
+            section: self.section.filter(|s| is_ident(s)),
+        }
+    }
+}
+
 /// The state of a project or a bot. All optional: what is missing opens as usual.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -377,6 +540,63 @@ pub struct PlaceState {
     /// The terminals alive at close, newest first. Written only by Rust.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live_terminals: Vec<String>,
+    /// T22d: the Agents pane's page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents_page: Option<AgentsPage>,
+    /// T22d: the Knowledge tree's open folders (tree keys); an empty list is «all folded», absent is
+    /// the tree's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_expanded: Option<Vec<String>>,
+    /// T22d: the Knowledge source groups folded (all open when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed_groups: Option<Vec<String>>,
+    /// T22d: quick open's recent files, newest first (relative, inside the folder).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recents: Vec<String>,
+    /// T22d: keys this build does not know (a newer one wrote them), kept as they are.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// The keys of a place this build knows (the others are a newer build's, kept in `extra`).
+const PLACE_KEYS: [&str; 14] = [
+    "pane",
+    "sidebarTab",
+    "chatID",
+    "terminalID",
+    "sessionID",
+    "file",
+    "sideFile",
+    "tabs",
+    "knowledgeLayout",
+    "liveTerminals",
+    "agentsPage",
+    "treeExpanded",
+    "collapsedGroups",
+    "recents",
+];
+/// The top-level keys this build knows.
+const TOP_KEYS: [&str; 7] = [
+    "version",
+    "window",
+    "location",
+    "projects",
+    "bots",
+    "cortexChat",
+    "settingsPane",
+];
+
+fn unknown_keys(v: &Value, known: &[&str]) -> BTreeMap<String, Value> {
+    kept_extra(
+        v.as_object()
+            .map(|o| {
+                o.iter()
+                    .filter(|(k, _)| !known.contains(&k.as_str()))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    )
 }
 
 impl PlaceState {
@@ -395,6 +615,15 @@ pub struct AppStateFile {
     pub projects: BTreeMap<String, PlaceState>,
     /// By bot id (without `bot:`).
     pub bots: BTreeMap<String, PlaceState>,
+    /// T22d: the Cortex chat as the last place, and its conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cortex_chat: Option<CortexChatState>,
+    /// T22d: Settings open at close, and its section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_pane: Option<SettingsPaneState>,
+    /// T22d: keys this build does not know (a newer one wrote them), kept as they are.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 impl Default for AppStateFile {
@@ -405,6 +634,9 @@ impl Default for AppStateFile {
             location: None,
             projects: BTreeMap::new(),
             bots: BTreeMap::new(),
+            cortex_chat: None,
+            settings_pane: None,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -418,6 +650,12 @@ pub struct AppStatePatch {
     pub location: Option<StateLocation>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub places: BTreeMap<String, PlaceState>,
+    /// T22d: the Cortex chat as the last place (replaces the saved one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cortex_chat: Option<CortexChatState>,
+    /// T22d: Settings open and its section (replaces the saved one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_pane: Option<SettingsPaneState>,
 }
 
 /* ---------- Controlli ---------- */
@@ -466,6 +704,13 @@ pub fn sanitize(p: PlaceState) -> PlaceState {
         tabs: p.tabs.and_then(TabsState::sanitized),
         knowledge_layout: p.knowledge_layout.and_then(KnowledgeLayout::sanitized),
         live_terminals: live,
+        agents_page: p.agents_page.and_then(AgentsPage::sanitized),
+        tree_expanded: p
+            .tree_expanded
+            .map(|l| kept(l, is_tree_key, MAX_TREE_EXPANDED)),
+        collapsed_groups: p.collapsed_groups.map(|l| kept(l, is_ident, MAX_GROUPS)),
+        recents: kept(p.recents, is_safe_relative, MAX_RECENTS),
+        extra: kept_extra(p.extra),
     }
 }
 
@@ -547,7 +792,24 @@ fn lenient_place(v: &Value) -> PlaceState {
                     .collect()
             })
             .unwrap_or_default(),
+        agents_page: v
+            .get("agentsPage")
+            .and_then(|p| serde_json::from_value::<AgentsPage>(p.clone()).ok()),
+        tree_expanded: strings(v.get("treeExpanded")),
+        collapsed_groups: strings(v.get("collapsedGroups")),
+        recents: strings(v.get("recents")).unwrap_or_default(),
+        extra: unknown_keys(v, &PLACE_KEYS),
     })
+}
+
+/// A list of strings, its other entries dropped; `None` if it is not a list.
+fn strings(v: Option<&Value>) -> Option<Vec<String>> {
+    Some(
+        v?.as_array()?
+            .iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect(),
+    )
 }
 
 fn lenient_places(v: Option<&Value>) -> BTreeMap<String, PlaceState> {
@@ -588,6 +850,15 @@ pub fn parse(bytes: &[u8]) -> Option<AppStateFile> {
             .and_then(StateLocation::validated),
         projects: lenient_places(o.get("projects")),
         bots: lenient_places(o.get("bots")),
+        cortex_chat: o
+            .get("cortexChat")
+            .and_then(|c| serde_json::from_value::<CortexChatState>(c.clone()).ok())
+            .map(CortexChatState::sanitized),
+        settings_pane: o
+            .get("settingsPane")
+            .and_then(|c| serde_json::from_value::<SettingsPaneState>(c.clone()).ok())
+            .map(SettingsPaneState::sanitized),
+        extra: unknown_keys(&v, &TOP_KEYS),
     })
 }
 
@@ -692,6 +963,7 @@ pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResu
             .flatten()
             .chain(tab_paths)
             .chain(layout_paths)
+            .chain(place.recents.iter())
         {
             if !is_safe_relative(f) {
                 return Err(CortexError::InvalidData(format!(
@@ -717,6 +989,18 @@ pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResu
             changed = true;
         }
     }
+    if let Some(c) = patch.cortex_chat.map(CortexChatState::sanitized) {
+        if state.cortex_chat.as_ref() != Some(&c) {
+            state.cortex_chat = Some(c);
+            changed = true;
+        }
+    }
+    if let Some(c) = patch.settings_pane.map(SettingsPaneState::sanitized) {
+        if state.settings_pane.as_ref() != Some(&c) {
+            state.settings_pane = Some(c);
+            changed = true;
+        }
+    }
     for (bot, id, mut place) in places {
         let map = if bot {
             &mut state.bots
@@ -732,6 +1016,15 @@ pub fn apply_patch(state: &mut AppStateFile, patch: AppStatePatch) -> CortexResu
             .get(&key)
             .map(|p| p.live_terminals.clone())
             .unwrap_or_default();
+        // T22d: a newer build's keys stay, even if the view did not send them back.
+        if let Some(old) = map.get(&key) {
+            for (k, v) in &old.extra {
+                if place.extra.len() >= MAX_EXTRA {
+                    break;
+                }
+                place.extra.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
         let old = map.get(&key);
         if old != Some(&place) && !(old.is_none() && place.is_empty()) {
             if place.is_empty() {

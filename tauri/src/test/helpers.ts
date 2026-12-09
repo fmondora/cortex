@@ -39,7 +39,7 @@ const initialPipelines = usePipelines.getState()
 
 export function resetStore() {
   resetResume()
-  useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, boot: null, api: null, prefersDark: false, projectError: null })
+  useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, settingsSection: 'appearance', boot: null, api: null, prefersDark: false, projectError: null })
   useChats.setState({ ...initialChats, api: null, indexes: {}, convs: {}, current: {}, turns: {}, errors: {}, drafts: {}, locks: {}, lockVersion: 0 })
   useWork.setState({
     ...initialWork,
@@ -255,6 +255,8 @@ export const emptyState = (): AppStateFile => ({ version: 1, window: null, locat
 /** Like Rust's `app_state::apply_patch` (without the checks): the fake backend's state «on disk». */
 export function applyStatePatch(state: AppStateFile, patch: AppStatePatch) {
   if (patch.location) state.location = patch.location
+  if (patch.cortexChat) state.cortexChat = patch.cortexChat
+  if (patch.settingsPane) state.settingsPane = patch.settingsPane
   for (const [key, place] of Object.entries(patch.places ?? {})) {
     const bot = key.startsWith('bot:')
     const map = bot ? state.bots : state.projects
@@ -777,6 +779,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     pickIconImage: vi.fn(async () => icons.pick),
     smokeIconsImage: vi.fn(async () => [] as string[]),
     smokeIconsReport: vi.fn(async () => undefined),
+    smokeResumePhase: vi.fn(async () => 0),
+    smokeResumeReport: vi.fn(async () => undefined),
     cortexOffAreas: vi.fn(async () => [...cortex.off]),
     setCortexAllowed: vi.fn(async (projectId: string, allowed: boolean) => {
       cortex.off = allowed ? cortex.off.filter((id) => id !== projectId) : [...new Set([...cortex.off, projectId])].sort()

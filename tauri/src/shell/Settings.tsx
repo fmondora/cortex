@@ -678,7 +678,11 @@ export function Settings() {
   const api = useApp((s) => s.api)
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const setOpen = useApp((s) => s.setSettingsOpen)
-  const [tab, setTab] = useState<SettingsTab>('appearance')
+  // T22d: the section lives in the store (saved in `tauri-state.json`); one this build does not know
+  // opens the first.
+  const saved = useApp((s) => s.settingsSection)
+  const tab: SettingsTab = TABS.some((t) => t.value === saved) ? (saved as SettingsTab) : 'appearance'
+  const setTab = useApp((s) => s.setSettingsSection)
   const [full, setFull] = useState<FullSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
 

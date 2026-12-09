@@ -258,12 +258,30 @@ export const L = {
   create: 'Create',
   cancelled: 'Cancelled',
   notification: 'Notification',
+
+  // T22c: area icons
+  changeIcon: 'Change icon…',
+  removeIcon: 'Remove icon',
+  areaIcon: 'Icon',
+  iconEmoji: 'Emoji',
+  iconIcons: 'Icons',
+  iconImage: 'Image',
+  iconKinds: 'Icon kind',
+  searchIcons: 'Search icons',
+  useEmoji: 'Use',
+  chooseImage: 'Choose an image…',
 } as const
 
 export type LabelKey = keyof typeof L
 
 /** T12: fixed phrases and sentence fragments (not navigation, so not in sentence case). */
 export const P = {
+  // T22c: area icons (prose)
+  typeEmoji: 'Or type one emoji',
+  chooseIconImage: 'Choose an image for the area',
+  iconImageFilter: 'Image (PNG, JPEG)',
+  iconImageHint: 'PNG or JPEG, up to 1 MB. Cortex keeps a 128 px copy.',
+  oneEmoji: 'Type a single emoji.',
   byYou: 'by you',
   projectFolder: 'area folder',
   botFolder: 'bot folder',
@@ -400,6 +418,9 @@ export const T = {
   openCitation: (n: number, where: string) => `Open citation ${n}: ${where}`,
   // T17
   areaMenu: (name: string) => `${L.area} ${name}`,
+  // T22c
+  iconOf: (name: string) => `Icon of ${name}`,
+  noIconMatch: (q: string) => `Nothing matches “${q}”.`,
   botOnThisArea: (bot: string) => `${bot} on this area`,
   usesInEnabledAreas: (n: number) => `What it uses in the enabled areas · ${n}`,
   tempData: (path: string) => `Cortex is using a temporary folder (${path}): areas, chats and state are lost when the Mac restarts.`,

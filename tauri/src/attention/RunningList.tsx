@@ -8,6 +8,7 @@ import { useAttention } from '../state/attention'
 import { useApp } from '../state/store'
 import { elapsed, groupByStarter, runningTitle, startedByText, whereText } from './model'
 import { canOpenStarter, openSource, openStarter } from './navigate'
+import { AreaMark } from '../shell/AreaMark'
 import { L, T } from '../ui/labels'
 import { useWork } from '../state/work'
 import { DEFAULT_MAX_LIVE_AGENTS } from '../ipc/types'
@@ -47,8 +48,10 @@ function Row({ item, now }: { item: RunningItem; now: number }) {
             {who}
           </span>
         )}
-        <span data-testid="running-where" className="block truncate text-[12px] text-muted">
-          {[where, T.runningFor(elapsed(item.startedAt, now))].filter(Boolean).join(' · ')}
+        <span data-testid="running-where" className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
+          {/* T22c: the area it works in, with its mark. */}
+          {project && <AreaMark area={project} size={14} />}
+          <span className="truncate">{[where, T.runningFor(elapsed(item.startedAt, now))].filter(Boolean).join(' · ')}</span>
         </span>
       </div>
       <button

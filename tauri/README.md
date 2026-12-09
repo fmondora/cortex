@@ -8,7 +8,22 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T22b**: **Qwen Code runs bot turns** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §2,
+**Status: round T22c**: **area icons** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §3, improvement
+I17; T16b is on hold). An area may have an **emoji** (one grapheme), a **lucide icon** from a curated set of 62
+(`src/ui/areaIcons.ts`, the only module that imports them for areas) or an **image** (png or jpg ≤ 1 MB, told by
+its first bytes, never the extension; decoded and resized in Rust so its longer side is 128 px, stored as
+`<data>/area-icons/<UUID>.png`; no SVG, no remote URL). **Storage**: the `icons` key of the Tauri-only
+`<data>/tauri-areas.json` (the T23a file, same rules: atomic write, sorted keys, unknown keys and kinds kept,
+a corrupt file set aside); **`projects.json` is never touched** (a Rust test compares its bytes). **Setting it**:
+sidebar 1's area menu «Change icon…» / «Remove icon» and the new **Icon** row of sidebar 2 (beside Theme) open
+the picker (tabs Emoji · Icons · Image, search, arrow keys). **One `AreaMark`** (`src/shell/AreaMark.tsx`) in
+the five places: sidebar 1, the area header (sidebar 2), quick open (⌘P), Attention (a group by area) and
+Running (a row's «where» line). **Unset = today's look**: sidebar 1 keeps its initials tile and the
+missing-folder mark; the other four places show no mark, as before. An image whose file is gone, or a lucide
+name this build does not know, falls back to the initials in sidebar 1. Read-only data folder: icons shown,
+not editable. Try it in «Try T22c by hand»; see «Area icons (T22c)» and «Deviations from the T22c spec».
+
+Round T22b: **Qwen Code runs bot turns** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §2,
 improvement I19; T16b is on hold), on the T22a engine trait: `QwenEngine` next to `ClaudeEngine` and
 `CodexEngine` in `src-tauri/src/bots/engine.rs`, no Codex code copied (the session-file walk and the engine home
 are now shared helpers). **No flag assumed**: version (`0.29.0`), every flag, environment variable and excluded
@@ -1005,9 +1020,15 @@ banner.
   terminal; `terminal-turns/<TERMINALID>.jsonl`: the hooks' lines. The terminal's two files are removed
   when the span closes.
 - `tauri-areas.json` (T23a, Tauri only): per-area app state, `{ "pinned": { "<UUID>": ["rel/path.md", …] },
-  "version": 1 }`; T22c will add `icons` beside it. Created only by a change (pinning a note), unknown keys
+  "version": 1 }`. Created only by a change (pinning a note, setting an icon), unknown keys
   kept, unreadable → `tauri-areas.corrupt-<unix>.json` and defaults. See «Pinned notes (T23a)». T23b adds
   `cortexOff` (the UUIDs of the areas where «Cortex may act here» is off; written only when not empty).
+  T22c adds `icons`: `{ "<UUID>": { "kind": "emoji" | "lucide" | "image", "value": "…" } }` (`value`: the
+  emoji, the lucide name, or the image's file name), written only when not empty; an entry's unknown keys and
+  an unknown `kind` are kept on rewrite (the latter is not shown). See «Area icons (T22c)».
+- `area-icons/` (T22c, Tauri only): `<UUID>.png`, the 128 px copy of an area's image icon. Created at the first
+  image icon; a file goes when its icon is replaced or removed, or (at the next write of `tauri-areas.json`)
+  when its area leaves `projects.json`.
 - `cortex/` (T23b, Tauri only, `0700`): `chats/<UUID>.json` (the Cortex chat, T1 chat format, `projectID` =
   Cortex's own id `C0C7E400-0000-4000-8000-00000000C07E`) and `actions.jsonl` (`0600`, append-only: one line
   per action and one per undo, see «Talk to Cortex (T23b)»). Created at the first Cortex turn.
@@ -1889,6 +1910,29 @@ Files tab, the tree and the line «"note.md" is gone». Maximize (double click o
 run again: it reopens maximized. The folder in `/tmp` shows the yellow banner (closable) and the line in
 Settings › Data, with «Show in Finder». At the end `rm -rf $P`.
 
+### Try T22c by hand
+
+Isolated data in `/tmp`, no agent:
+
+```sh
+cd tauri
+D=/tmp/cortex-try-t22c; H=/tmp/cortex-try-t22c-home; mkdir -p $D $H /tmp/cortex-try-t22c-area
+env HOME=$H CORTEX_DATA_DIR=$D CORTEX_CLAUDE_BIN=$PWD/src-tauri/tests/fixtures/fake-claude \
+  CORTEX_SECRET_BACKEND=memory src-tauri/target/debug/cortex-tauri
+```
+
+«Add area» → `/tmp/cortex-try-t22c-area`. Right-click its tile in sidebar 1 → **Change icon…**: the picker opens
+on Emoji (search «water», or type any single emoji and «Use»); ← → move between Emoji · Icons · Image, ↓ from
+the search goes into the grid, arrows move, Enter picks; Esc closes. The tile shows the emoji; the area header
+(sidebar 2), ⌘P's quick open, an Attention group of the area and a Running row in it show the same mark. The
+**Icon** row at the bottom of sidebar 2 (above Theme) opens the same picker. Image tab → «Choose an image…»: a png
+or jpg ≤ 1 MB (an svg, a gif or a larger file is refused with the reason in the picker). `cat
+$D/tauri-areas.json` shows `icons`; `ls $D/area-icons` the 128 px png; `projects.json` is unchanged. **Remove
+icon** (menu or picker) brings the initials back and deletes the png. Delete `$D/area-icons/*.png` while the app
+is closed: the tile falls back to the initials.
+
+The smoke: `zsh scripts/smoke-t22c.sh` (`CORTEX_SMOKE=area-icons`, two launches, ~1 s each).
+
 ### Try T22b by hand
 
 With the **fake** Qwen Code (nothing real runs; isolated data in `/tmp`):
@@ -2563,6 +2607,29 @@ summary; «Group by who started it» on the page. At the end `rm -rf $P $P/../.c
   T16a. No new key on disk.
 - **No new files on disk**: no migration; the only new things are two IPC commands and their samples
   (`ipc-samples/knowledge-sources.json`, `knowledge-docs.json`).
+
+## Area icons (T22c)
+
+- **Rust**: `src-tauri/src/area_icons.rs` (kinds, checks, the image: magic bytes `\x89PNG\r\n\x1a\n` or
+  `FF D8 FF`, ≤ 1 MB on the source file and on the bytes, ≤ 8192 px a side before decoding, decoded with the
+  `image` crate (png and jpeg only), `resize` with Lanczos3 so the longer side is 128 px (up or down), encoded as
+  png, written atomically). `areas_file.rs` reads and writes `icons` (an entry whose key is not a UUID, or
+  without text `kind` and `value`, is dropped; the rest is kept as read). `PinStore` (`pins.rs`) stays the one
+  writer of `tauri-areas.json`: `icons`, `set_icon`, `set_icon_image`, `remove_icon`; every write prunes the
+  icons of areas no longer in `projects.json` and deletes the images no entry names any more. Read-only:
+  `icons` answers, the three changes are refused (`readOnly`).
+- **IPC**: `area_icons` → `AreaIconView[]` (`{ projectId, kind, value, dataUrl }`, `dataUrl` = the png as
+  `data:image/png;base64,…` for an image, `null` when its file is gone), `set_area_icon(projectId, kind, value)`
+  (emoji or lucide), `set_area_icon_image(projectId, path)`, `remove_area_icon(projectId)`; each answers the
+  whole list. No event: the UI is the only one changing icons. The image reaches the WebView as a data URL (the
+  CSP already allows `img-src data:`; no asset protocol). Sample: `ipc-samples/area-icons.json`.
+- **UI**: `state/areaIcons.ts` (loaded at startup), `shell/AreaMark.tsx` (variant `rail`: exactly the old
+  initials span without an icon; `inline`: nothing without an icon, except in the picker's preview),
+  `shell/AreaIconPicker.tsx`, the image chosen with the system dialog (filters png, jpg, jpeg; the check is
+  Rust's, by content). Emoji are checked in TS (`Intl.Segmenter`) and in Rust (`unicode-segmentation`): one
+  grapheme, not plain ASCII.
+- **Tests**: `src-tauri/tests/t22c_area_icons.rs` (11), unit tests in `area_icons.rs` and `areas_file.rs`,
+  `src/test/t22c.test.tsx` (14).
 
 ## Talk to Cortex (T23b)
 
@@ -3571,6 +3638,21 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 ## Smoke
 
+`CORTEX_SMOKE=area-icons` (T22c, debug only; `scripts/smoke-t22c.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t22c`,
+fake HOME, the memory secret backend, three areas in `/tmp` (`water`, `rocket`, `photo`), one open
+`sessionFailed` Attention per area in `attentions.json`, a 300×200 png and an svg saved as `logo.png` generated
+with python3, `CORTEX_CLAUDE_BIN` = a fake in `/tmp` that only sleeps; two launches. The WebView
+(`src/shell/smokeAreaIcons.ts`): phase 1 sets `water`'s emoji from sidebar 1's menu and `rocket`'s lucide icon
+from sidebar 2's Icon row (Icons tab, search «rocket»), then the image for `photo` through the store (the system
+dialog cannot be driven; the paths come from `smoke_icons_image`, only in this mode and only under `/tmp`), after
+the svg is refused; `smoke_icons_report` reads `tauri-areas.json` and the stored png from disk:
+`{"smoke":"ok","phase":1,"setThroughUi":2,"refused":true,"onDisk":["emoji","image","lucide"],"imagePx":128}`.
+Phase 2 opens a «claude» terminal (the fake) in each area so «Running» lists them, then checks each area's mark
+in the five places (15 marks, never the initials), then removes `water`'s icon from the menu:
+`{"smoke":"ok","phase":2,"places":5,"marks":15,"initialsWithIcon":0,"removed":true,"onDisk":["image","lucide"],"imagePx":128}`.
+The script checks the icons on disk after each launch, one file in `area-icons/`, `projects.json` byte-identical,
+no process left (the app or a fake `claude`).
+
 `CORTEX_SMOKE=talk-to-cortex` (T23b, debug only; `scripts/smoke-t23b.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t23b`,
 fake HOME and Trash, the memory secret backend, the fake Claude with the `cortex` scenario, an area in `/tmp`
 with `kpi-acqua.md`, `a/budget.md`, `b/budget.md` (python3). The WebView (`src/chat/smokeCortex.ts`) opens
@@ -3996,6 +4078,9 @@ Lock removed, no process left. No agent, no `claude`.
 
 | `rusqlite` (Rust, T18c) | 0.43, `bundled`, MIT | the local search index (SQLite FTS5); `bundled` compiles SQLite 3.x (public domain) with FTS5 into the app, so it does not depend on the system SQLite. Brings `libsqlite3-sys` 0.40 (MIT), `hashlink` 0.12 (MIT or Apache-2.0), `fallible-iterator` 0.3 and `fallible-streaming-iterator` 0.1 (MIT or Apache-2.0); `sqlite-wasm-rs`/`rsqlite-vfs` (MIT, wasm only) and `vcpkg` (MIT or Apache-2.0, Windows build only) are in the lock file but not built here |
 | `objc2-foundation` (Rust, T21b, macOS only) | 0.3.2, MIT, features `std`, `NSProcessInfo`, `NSString` | `NSProcessInfo.beginActivityWithOptions` in the debug smoke modes only, so App Nap does not stretch the hidden window's timers during a measurement; already in the lock file through Tauri (no new crate built) |
+| `image` (Rust, T22c) | 0.25.10, MIT or Apache-2.0, `default-features = false`, features `png`, `jpeg` | decode an area's png or jpg icon, resize it to 128 px, encode the png (spec T22 §3.1). New crates it brings: `zune-jpeg` 0.5.15 and `zune-core` 0.5.4 (MIT or Apache-2.0 or Zlib), `moxcms` 0.8.1 and `pxfm` 0.1.30 (BSD-3-Clause or Apache-2.0, colour management, not optional in `image` 0.25), `byteorder-lite` 0.1.0 (Unlicense or MIT); `png` 0.18, `fdeflate`, `bytemuck`, `num-traits` were already in the tree through Tauri |
+| `base64` (Rust, T22c) | 0.23, MIT or Apache-2.0 | the icon image as a `data:` URL for the WebView; already in the lock file through Tauri (no new crate built) |
+| `unicode-segmentation` (Rust, T22c) | 1.13, MIT or Apache-2.0 | «one emoji» = one grapheme cluster; already in the lock file through Tauri (no new crate built) |
 | `security-framework` (Rust, T18b, macOS only) | 3.7, MIT or Apache-2.0 | the macOS Keychain for MCP secrets (generic passwords, service `dev.mondora.cortex.mcp`); brings `security-framework-sys` 2.17 (MIT or Apache-2.0). The alternative, running `/usr/bin/security`, would put the secret on a command line |
 
 `rust-version` raised to **1.87** for `std::io::pipe` (the process's stdout and stderr on the same
@@ -4297,6 +4382,22 @@ did not exist then, so two shims were added there that keep the old behaviour: `
 | R-9 | low | **Not fixed** (not trivial), in «Known issues». | — |
 | R-10 | low | **Fixed** (text): the «project settings» confirmation already named hooks and permissions; it now names the environment variables too and says hooks run commands. | `chat.test.tsx` «Edit on the main folder asks for confirmation; …» |
 | R-11 | low | **Not fixed** (behavior change in the owner registry), in «Known issues». | — |
+
+## Deviations from the T22c spec
+
+- **«Quick switcher» is ⌘P's quick open.** The app has no cross-area quick switcher yet (the ⌘O switcher of
+  T16b is on hold); ⌘P «Quick open a file of <area>» is the switcher that names an area, so the mark sits there,
+  beside its search icon.
+- **Unset outside sidebar 1 = no mark.** The spec says «unset = today's look»; today only sidebar 1 has a mark
+  (the initials tile), so the area header, quick open, Attention and Running show nothing for an area without
+  an icon (an initials tile there would change their look and their text). With an icon, all five show it.
+  The fallback to the initials (image file gone, unknown lucide name) is therefore visible in sidebar 1 only.
+- **Attention**: the mark is on the group row when grouped by area (the default); grouped by bot, no area mark.
+- **The smoke sets the image through the store**, not through «Choose an image…» (the system dialog cannot be
+  driven from the WebView); the picker's Image tab and its refusal message are covered by vitest.
+- **Emoji suggestions** are a curated list of 80 with search words, plus a field that takes any single emoji
+  (a full emoji catalogue would be a large table for little gain).
+- **No `area-icons-changed` event**: only the UI changes icons, and every command answers the whole list.
 
 ## Deviations from the T22b spec
 

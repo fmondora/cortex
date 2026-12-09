@@ -31,6 +31,7 @@ export type WritesStats = {
   events: number
 }
 import {
+  type AreaIconView,
   type RealDataStatus,
   isBootInfo,
   isCortexError,
@@ -281,6 +282,17 @@ export type IpcClient = {
   cortexUndo(actionId: string): Promise<CortexAction>
   /** «Create» (`true`) or «Cancel» on a note Cortex proposed. */
   cortexConfirm(actionId: string, create: boolean): Promise<CortexAction>
+  /** T22c: the areas' icons (Rust is their only writer, in `tauri-areas.json`). */
+  areaIcons(): Promise<AreaIconView[]>
+  setAreaIcon(projectId: string, kind: 'emoji' | 'lucide', value: string): Promise<AreaIconView[]>
+  /** A png or jpg ≤ 1 MB, resized to 128 px by Rust. */
+  setAreaIconImage(projectId: string, path: string): Promise<AreaIconView[]>
+  removeAreaIcon(projectId: string): Promise<AreaIconView[]>
+  /** An image chosen by the user (system dialog, png and jpg), `null` if cancelled. */
+  pickIconImage(): Promise<string | null>
+  /** T22c smoke only: the fixture images in /tmp (a png, an svg saved as .png). */
+  smokeIconsImage(): Promise<string[]>
+  smokeIconsReport(report: Record<string, unknown>): Promise<void>
   /** The areas where «Cortex may act here» is off. */
   cortexOffAreas(): Promise<string[]>
   setCortexAllowed(projectId: string, allowed: boolean): Promise<string[]>
@@ -599,6 +611,16 @@ export const tauriClient: IpcClient = {
   cortexActions: (chatId) => call<CortexAction[]>('cortex_actions', { chatId }),
   cortexUndo: (actionId) => call<CortexAction>('cortex_undo', { actionId }),
   cortexConfirm: (actionId, create) => call<CortexAction>('cortex_confirm', { actionId, create }),
+  areaIcons: () => call<AreaIconView[]>('area_icons'),
+  setAreaIcon: (projectId, kind, value) => call<AreaIconView[]>('set_area_icon', { projectId, kind, value }),
+  setAreaIconImage: (projectId, path) => call<AreaIconView[]>('set_area_icon_image', { projectId, path }),
+  removeAreaIcon: (projectId) => call<AreaIconView[]>('remove_area_icon', { projectId }),
+  async pickIconImage() {
+    const picked = await open({ multiple: false, directory: false, title: P.chooseIconImage, filters: [{ name: P.iconImageFilter, extensions: ['png', 'jpg', 'jpeg'] }] })
+    return typeof picked === 'string' ? picked : null
+  },
+  smokeIconsImage: () => call<string[]>('smoke_icons_image'),
+  smokeIconsReport: (report) => call<void>('smoke_icons_report', { report }),
   cortexOffAreas: () => call<string[]>('cortex_off_areas'),
   setCortexAllowed: (projectId, allowed) => call<string[]>('set_cortex_allowed', { projectId, allowed }),
   smokeCortexReport: (report) => call<void>('smoke_cortex_report', { report }),

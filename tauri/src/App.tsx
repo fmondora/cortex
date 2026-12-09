@@ -45,7 +45,9 @@ import { runReviewSmoke } from './shell/smokeReview'
 import { runShellSmoke } from './shell/smokeShell'
 import { runUsabilitySmoke } from './mcp/smokeUsability'
 import { usePins } from './state/pins'
+import { useAreaIcons } from './state/areaIcons'
 import { runPinsSmoke } from './files/smokePins'
+import { runAreaIconsSmoke } from './shell/smokeAreaIcons'
 import { useCortex } from './state/cortex'
 import { runCortexSmoke } from './chat/smokeCortex'
 import { CortexToast } from './shell/Toast'
@@ -126,6 +128,9 @@ function useAppEvents() {
     usePins.getState().setApi(api)
     useCortex.getState().setApi(api)
     void useCortex.getState().loadOff()
+    // T22c: the areas' icons (sidebar 1, the area header, quick open, Attention, Running).
+    useAreaIcons.getState().setApi(api)
+    void useAreaIcons.getState().load()
     let off: (() => void) | null = null
     let alive = true
     api
@@ -747,6 +752,18 @@ function usePinsSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=area-icons (T22c, debug only): one icon per kind, a relaunch, the five places, one removed (see `shell/smokeAreaIcons.ts`). */
+function useAreaIconsSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'area-icons' || !api || started.current) return
+    started.current = true
+    void runAreaIconsSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=talk-to-cortex (T23b, debug only): «@cortex pinna kpi-acqua», Undo, an ambiguous name (see `chat/smokeCortex.ts`). */
 function useCortexSmoke() {
   const boot = useApp((s) => s.boot)
@@ -798,6 +815,7 @@ export function Shell() {
   useShellSmoke()
   useUsabilitySmoke()
   usePinsSmoke()
+  useAreaIconsSmoke()
   useCortexSmoke()
   useSmokeReport()
   useAppEvents()

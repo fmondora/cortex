@@ -3,7 +3,8 @@
 
 import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import type { Attention, AttentionAction, TriageItem } from '../ipc/types'
+import type { Attention, AttentionAction, Project, TriageItem } from '../ipc/types'
+import { AreaMark } from '../shell/AreaMark'
 import { useAttention } from '../state/attention'
 import { useApp } from '../state/store'
 import { ACTION_LABEL, disturbs, groupAttentions, headline, isQuiet, kindsLine, summaryLine, type AttentionGroup, type GroupBy } from './model'
@@ -56,11 +57,13 @@ function Card({ a }: { a: Attention }) {
   )
 }
 
-function GroupRow({ g, open, onToggle }: { g: AttentionGroup; open: boolean; onToggle(): void }) {
+function GroupRow({ g, open, onToggle, area }: { g: AttentionGroup; open: boolean; onToggle(): void; area?: Project }) {
   return (
     <li>
       <button type="button" aria-expanded={open} onClick={onToggle} data-testid="attention-group" className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover">
         <ChevronRight aria-hidden className={`size-4 shrink-0 text-muted transition-transform duration-150 ${open ? 'rotate-90' : ''}`} />
+        {/* T22c: a group of an area carries its mark. */}
+        {area && <AreaMark area={area} size={20} />}
         <span className="text-[14px] font-medium">{summaryLine(g)}</span>
         {!open && <span className="min-w-0 truncate text-[12.5px] text-muted">{kindsLine(g.items)}</span>}
       </button>
@@ -187,7 +190,8 @@ export function AttentionsPage() {
             {groups.map((g) => {
               const key = `${by}:${g.key}`
               const open = closed[key] === undefined ? openByDefault : !closed[key]
-              return <GroupRow key={key} g={g} open={open} onToggle={() => setClosed({ ...closed, [key]: open })} />
+              const area = by === 'project' ? projects.find((p) => p.id.toUpperCase() === g.key) : undefined
+              return <GroupRow key={key} g={g} area={area} open={open} onToggle={() => setClosed({ ...closed, [key]: open })} />
             })}
           </ul>
         </>

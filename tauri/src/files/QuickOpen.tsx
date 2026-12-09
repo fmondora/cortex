@@ -11,6 +11,7 @@ import { FileIcon } from './FileTree'
 import { openBeside, openInPane, QUICK_OPEN_EVENT } from './FilesPane'
 import { dirName, fileIndex } from './tree'
 import { L } from '../ui/labels'
+import { AreaMark } from '../shell/AreaMark'
 
 const LIMIT = 12
 const NO_RECENTS: string[] = []
@@ -92,6 +93,7 @@ export function HitLabel({ hit }: { hit: Hit }) {
 }
 
 function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string; projectName: string; onClose(): void }) {
+  const missing = useApp((s) => s.boot?.projects.projects.find((p) => p.id === projectId)?.missing)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const { results, recents } = useFileSearch(projectId, q)
@@ -128,7 +130,11 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
         className="palette-enter absolute top-[14vh] left-1/2 w-[min(580px,92vw)] -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]"
       >
         <div className="flex items-center gap-3 px-5">
-          <Search className="size-4 shrink-0 text-muted" aria-hidden />
+          {/* T22c: the area's mark names where the search runs. */}
+          <span data-testid="quick-open-area" className="flex shrink-0 items-center gap-1.5">
+            <AreaMark area={{ id: projectId, name: projectName, missing }} size={20} />
+            <Search className="size-4 shrink-0 text-muted" aria-hidden />
+          </span>
           <input
             autoFocus
             value={q}

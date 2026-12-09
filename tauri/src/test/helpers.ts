@@ -17,8 +17,9 @@ import { useSearch } from '../state/search'
 import { useJump } from '../files/jump'
 import { initialMcp, useMcp } from '../state/mcp'
 import type { EnvInput, EnvRowView, McpCall, McpCallFilter, McpEntry, McpEntryInput, McpPolicy, McpScopeRow, McpScopeView } from '../ipc/types'
-import type { AppStateFile, AppStatePatch, CortexAction, FilesPatch, PinsView, TriageItem } from '../ipc/types'
+import type { AppStateFile, AppStatePatch, AreaIconView, CortexAction, FilesPatch, PinsView, TriageItem } from '../ipc/types'
 import { usePins } from '../state/pins'
+import { useAreaIcons } from '../state/areaIcons'
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
 import { useAttention } from '../state/attention'
@@ -70,6 +71,7 @@ export function resetStore() {
   useMcp.setState({ ...initialMcp, registries: {}, errors: {}, tests: {}, scopes: {}, scopeErrors: {}, calls: {}, policy: null })
   useSnapshots.setState({ ...initialSnapshots, items: {}, errors: {}, busy: {} })
   usePins.setState({ api: null, views: {}, errors: {}, dismissed: {} })
+  useAreaIcons.setState({ api: null, icons: {}, error: null, loaded: false })
   useCortex.getState().dismissToast()
   useCortex.setState({ api: null, actions: {}, toast: null, off: [], previous: {}, errors: {}, error: null })
   clearViews()
@@ -403,6 +405,9 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   }
   /** T23b: Cortex's actions (by id), the areas where it may not act, and the calls to undo / confirm. */
   const cortex = { actions: new Map<string, CortexAction>(), off: [] as string[], undone: [] as string[], confirmed: [] as [string, boolean][] }
+  /** T22c: the areas' icons (Rust is their only writer: here, the fake); `pick` is what the image dialog returns. */
+  const icons = { list: new Map<string, AreaIconView>(), pick: null as string | null }
+  const iconList = () => [...icons.list.values()].map((v) => structuredClone(v))
   const channels = new Map<string, OnChatEvent>()
   const sessions = new Map(sessionsInit.map((s) => [s.session.id, structuredClone(s)]))
   const logs = new Map<string, OnSessionLog>()
@@ -751,6 +756,27 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       cortex.actions.set(actionId, next)
       return structuredClone(next)
     }),
+    areaIcons: vi.fn(async () => iconList()),
+    setAreaIcon: vi.fn(async (projectId: string, kind: 'emoji' | 'lucide', value: string) => {
+      pinsWritable()
+      icons.list.set(projectId.toUpperCase(), { projectId: projectId.toUpperCase(), kind, value, dataUrl: null })
+      return iconList()
+    }),
+    setAreaIconImage: vi.fn(async (projectId: string, path: string) => {
+      pinsWritable()
+      if (!/\.(png|jpe?g)$/i.test(path)) throw { kind: 'invalidData', message: 'Only PNG and JPEG images can be used as an icon.' }
+      const id = projectId.toUpperCase()
+      icons.list.set(id, { projectId: id, kind: 'image', value: `${id}.png`, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' })
+      return iconList()
+    }),
+    removeAreaIcon: vi.fn(async (projectId: string) => {
+      pinsWritable()
+      icons.list.delete(projectId.toUpperCase())
+      return iconList()
+    }),
+    pickIconImage: vi.fn(async () => icons.pick),
+    smokeIconsImage: vi.fn(async () => [] as string[]),
+    smokeIconsReport: vi.fn(async () => undefined),
     cortexOffAreas: vi.fn(async () => [...cortex.off]),
     setCortexAllowed: vi.fn(async (projectId: string, allowed: boolean) => {
       cortex.off = allowed ? cortex.off.filter((id) => id !== projectId) : [...new Set([...cortex.off, projectId])].sort()
@@ -1164,7 +1190,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     smokeRestoreReport: vi.fn(async () => undefined),
     subscribe: vi.fn(async () => () => undefined),
   } satisfies IpcClient
-  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage, pins, cortex }
+  return { api, db, channels, sessions, logs, attentions, running, customThemes, fs, folders, bots, agentic, pipes, realData, appState, knowledge, mcp, snapshots, triage, pins, cortex, icons }
 }
 export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }

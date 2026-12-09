@@ -12,8 +12,13 @@
 //! quiet line «… was deleted and unpinned». A pinned note missing at startup is dropped the same way.
 //! Read-only data folder: the pins are read and followed in memory, never written; pin, unpin and
 //! reorder are refused.
+//!
+//! T22c: the same store holds the area icons (`icons`, see [`crate::area_icons`]), the file's only
+//! writer: set and removed here, an image in `<data>/area-icons/<UUID>.png`. A vanished area's icon
+//! (and its image) goes at the next write. Read-only: the icons are shown, never changed.
 
-use crate::areas_file::{self, clean_pin_path, AreasFile};
+use crate::area_icons::{self, AreaIconView, IconKind};
+use crate::areas_file::{self, clean_pin_path, AreaIcon, AreasFile};
 use crate::chat::store::ProjectRef;
 use crate::error::{CortexError, CortexResult};
 use crate::files::doc::FileIdentity;
@@ -71,6 +76,9 @@ struct Inner {
     dropped: HashMap<String, Vec<String>>,
     /// Area roots seen so far (Cortex's own saves report only the area id).
     roots: HashMap<String, PathBuf>,
+    /// T22c: the icons as last written (or read): an image one of them names and no entry names
+    /// after a write is deleted.
+    icons_before: std::collections::BTreeMap<String, AreaIcon>,
 }
 
 pub struct PinStore {
@@ -127,6 +135,7 @@ impl PinStore {
             gate,
             dir,
             inner: Mutex::new(Inner {
+                icons_before: loaded.file.icons.clone(),
                 file: loaded.file,
                 ..Inner::default()
             }),
@@ -217,6 +226,106 @@ impl PinStore {
         Ok(g.file.cortex_off.clone())
     }
 
+    /// T22c: the icons of known kinds, for the UI (an image's bytes as a data URL, `None` if gone).
+    pub fn icons(&self) -> Vec<AreaIconView> {
+        let icons = self.inner().file.icons.clone();
+        let dir = area_icons::icons_dir(&self.dir);
+        icons
+            .into_iter()
+            .filter_map(|(id, icon)| {
+                let kind = IconKind::parse(&icon.kind)?;
+                let data_url = match kind {
+                    IconKind::Image if area_icons::safe_image_name(&icon.value) => {
+                        std::fs::read(dir.join(&icon.value))
+                            .ok()
+                            .map(|b| area_icons::data_url(&b))
+                    }
+                    _ => None,
+                };
+                Some(AreaIconView {
+                    project_id: id,
+                    kind,
+                    value: icon.value,
+                    data_url,
+                })
+            })
+            .collect()
+    }
+
+    /// T22c: an emoji or a lucide icon for an area (an image: [`Self::set_icon_image`]).
+    pub fn set_icon(
+        &self,
+        area_id: &str,
+        kind: IconKind,
+        value: &str,
+    ) -> CortexResult<Vec<AreaIconView>> {
+        self.gate.check()?;
+        let ok = match kind {
+            IconKind::Emoji => area_icons::valid_emoji(value),
+            IconKind::Lucide => area_icons::valid_lucide(value),
+            IconKind::Image => false,
+        };
+        if !ok {
+            return Err(CortexError::InvalidData(match kind {
+                IconKind::Emoji => "Choose one emoji.".into(),
+                IconKind::Lucide => format!("“{value}” is not an icon name."),
+                IconKind::Image => "Choose an image file.".into(),
+            }));
+        }
+        self.put_icon(area_id, AreaIcon::new(kind.as_str(), value))?;
+        Ok(self.icons())
+    }
+
+    /// T22c: an image for an area (the file the user chose, checked and resized in
+    /// [`area_icons::icon_png_from`]), stored as `area-icons/<UUID>.png`.
+    pub fn set_icon_image(&self, area_id: &str, source: &Path) -> CortexResult<Vec<AreaIconView>> {
+        self.gate.check()?;
+        let png = area_icons::icon_png_from(source)?;
+        let dir = area_icons::icons_dir(&self.dir);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| CortexError::io("creating the icons folder failed", &e))?;
+        let name = area_icons::image_name(area_id);
+        // The new picture waits beside the old one until the entry is written: a failed write of
+        // `tauri-areas.json` leaves the previous icon (and its file) as it was.
+        let pending = dir.join(format!(".{name}.new"));
+        crate::json_io::write_atomic(&pending, &png)?;
+        if let Err(e) = self.put_icon(area_id, AreaIcon::new(IconKind::Image.as_str(), &name)) {
+            let _ = std::fs::remove_file(&pending);
+            return Err(e);
+        }
+        std::fs::rename(&pending, dir.join(&name))
+            .map_err(|e| CortexError::io("saving the icon failed", &e))?;
+        Ok(self.icons())
+    }
+
+    /// T22c: back to the initials.
+    pub fn remove_icon(&self, area_id: &str) -> CortexResult<Vec<AreaIconView>> {
+        self.gate.check()?;
+        let id = key(area_id);
+        {
+            let mut g = self.inner();
+            if g.file.icons.contains_key(&id) {
+                let before = g.file.clone();
+                g.file.icons.remove(&id);
+                self.commit(&mut g, before)?;
+            }
+        }
+        Ok(self.icons())
+    }
+
+    fn put_icon(&self, area_id: &str, icon: AreaIcon) -> CortexResult<()> {
+        let id = key(area_id);
+        let mut g = self.inner();
+        let mut icon = icon;
+        if let Some(old) = g.file.icons.get(&id) {
+            // The entry's keys from a newer build stay with the area.
+            icon.extra = old.extra.clone();
+        }
+        let before = g.file.clone();
+        g.file.icons.insert(id, icon);
+        self.commit(&mut g, before)
+    }
+
     /// The whole file as held now (the tests).
     pub fn snapshot(&self) -> AreasFile {
         self.inner().file.clone()
@@ -235,10 +344,30 @@ impl PinStore {
             g.file
                 .cortex_off
                 .retain(|k| ids.iter().any(|id| id.eq_ignore_ascii_case(k)));
+            g.file
+                .icons
+                .retain(|k, _| ids.iter().any(|id| id.eq_ignore_ascii_case(k)));
         }
         self.gate.check()?;
         areas_file::save(&self.dir, &g.file)?;
         self.writes.fetch_add(1, Ordering::SeqCst);
+        // T22c: images no entry points at any more (a vanished area, a replaced or removed icon).
+        let kept: Vec<&str> = g
+            .file
+            .icons
+            .values()
+            .filter(|i| i.kind == IconKind::Image.as_str())
+            .map(|i| i.value.as_str())
+            .collect();
+        for icon in g.icons_before.values() {
+            if icon.kind == IconKind::Image.as_str()
+                && !kept.contains(&icon.value.as_str())
+                && area_icons::safe_image_name(&icon.value)
+            {
+                let _ = std::fs::remove_file(area_icons::icons_dir(&self.dir).join(&icon.value));
+            }
+        }
+        g.icons_before = g.file.icons.clone();
         Ok(())
     }
 

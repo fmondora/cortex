@@ -1,0 +1,10 @@
+[
+  { "projectId": "3F2504E0-4F89-11D3-9A0C-0305E82C3301", "kind": "emoji", "value": "💧", "dataUrl": null },
+  { "projectId": "1B4E28BA-2FA1-11D2-883F-0016D3CCA427", "kind": "lucide", "value": "rocket", "dataUrl": null },
+  {
+    "projectId": "6C1D2E3F-4A5B-4C6D-8E9F-0A1B2C3D4E5F",
+    "kind": "image",
+    "value": "6C1D2E3F-4A5B-4C6D-8E9F-0A1B2C3D4E5F.png",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+  }
+]

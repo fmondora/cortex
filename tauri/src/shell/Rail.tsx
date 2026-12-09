@@ -15,15 +15,11 @@ import { ThemeMark } from '../themes/marks'
 import { useAppTheme } from '../themes/ThemeProvider'
 import { Settings } from './Settings'
 import { L, P, T } from '../ui/labels'
+import { AreaMark } from './AreaMark'
+import { AreaIconPicker } from './AreaIconPicker'
+import { useAreaIcon, useAreaIcons } from '../state/areaIcons'
 
-/** The square's initials: first letter upper-cased + the second of the first word, or the initials of two words. */
-export function initials(name: string): string {
-  const words = name.trim().split(/[\s_-]+/).filter(Boolean)
-  if (words.length === 0) return '?'
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase()
-  const w = words[0]
-  return w.charAt(0).toUpperCase() + (w.charAt(1) ?? '')
-}
+export { initials } from './AreaMark'
 
 function RailDivider({ label }: { label: string }) {
   return (
@@ -90,13 +86,14 @@ function Count({ n, strong, testId }: { n: number; strong?: boolean; testId: str
   )
 }
 
-/** A project's menu (right click): Rename, Remove from the list (the folder stays). */
-function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: number; y: number }; onClose(): void }) {
+/** A project's menu (right click): Rename, Change icon…, Remove icon, Remove from the list (the folder stays). */
+function ProjectMenu({ project, at, onClose, onChangeIcon }: { project: Project; at: { x: number; y: number }; onClose(): void; onChangeIcon(): void }) {
   const renameProject = useApp((s) => s.renameProject)
   const removeProject = useApp((s) => s.removeProject)
   const [step, setStep] = useState<'menu' | 'rename' | 'remove'>('menu')
   const [name, setName] = useState(project.name)
   const cortexAllowed = useCortex((s) => !s.off.includes(project.id))
+  const icon = useAreaIcon(project.id)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onDown = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && onClose()
@@ -116,6 +113,24 @@ function ProjectMenu({ project, at, onClose }: { project: Project; at: { x: numb
           <button type="button" role="menuitem" className={item} onClick={() => setStep('rename')}>
             {L.rename}
           </button>
+          {/* T22c: the area's icon (the picker; «Remove icon» only when one is set). */}
+          <button type="button" role="menuitem" data-testid="change-icon" className={item} onClick={onChangeIcon}>
+            {L.changeIcon}
+          </button>
+          {icon && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="remove-icon"
+              className={item}
+              onClick={() => {
+                void useAreaIcons.getState().remove(project.id)
+                onClose()
+              }}
+            >
+              {L.removeIcon}
+            </button>
+          )}
           <button type="button" role="menuitem" className={item} onClick={() => setStep('remove')}>
             Remove from the list
           </button>
@@ -259,6 +274,7 @@ export function Rail() {
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const addProject = useApp((s) => s.addProject)
   const [menu, setMenu] = useState<{ project: Project; x: number; y: number } | null>(null)
+  const [picker, setPicker] = useState<Project | null>(null)
   const attentions = useAttention((s) => s.attentions)
   const loud = badgeCount(attentions)
   const urgent = attentions.filter((a) => a.urgent && !a.resolvedAt && a.kind !== 'info').length
@@ -324,7 +340,7 @@ export function Rail() {
                 )
               }
             >
-              <span data-initials className={`text-[14px] font-semibold tracking-tight ${p.missing ? 'opacity-55' : ''}`}>{initials(p.name)}</span>
+              <AreaMark area={p} variant="rail" />
             </RailButton>
             </div>
           )
@@ -372,7 +388,18 @@ export function Rail() {
         </button>
       </div>
       {settingsOpen && <Settings />}
-      {menu && <ProjectMenu project={menu.project} at={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)} />}
+      {menu && (
+        <ProjectMenu
+          project={menu.project}
+          at={{ x: menu.x, y: menu.y }}
+          onClose={() => setMenu(null)}
+          onChangeIcon={() => {
+            setPicker(menu.project)
+            setMenu(null)
+          }}
+        />
+      )}
+      {picker && <AreaIconPicker area={picker} onClose={() => setPicker(null)} />}
     </aside>
   )
 }

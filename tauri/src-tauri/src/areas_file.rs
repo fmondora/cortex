@@ -1,7 +1,7 @@
 //! T23a: `<data>/tauri-areas.json`, the Tauri-only per-area app state (the rules of T22c, spec T22 §3):
 //! `{ "version": 1, "pinned": { "<UUID>": ["rel/path.md", …] } }`. T22c adds `icons` beside `pinned`.
 //! T23b adds `cortexOff: ["<UUID>", …]`: the areas where «Cortex may act here» is off (absent = on
-//! everywhere).
+//! everywhere). T22c: `icons: { "<UUID>": { "kind", "value" } }` (see [`crate::area_icons`]).
 //!
 //! Atomic write, sorted keys (Swift style), keys this build does not know kept on rewrite, an unreadable
 //! file moved to a backup beside it (only when the folder is writable) and the defaults used. The file is
@@ -20,6 +20,35 @@ pub const AREAS_VERSION: u64 = 1;
 pub const PINNED_KEY: &str = "pinned";
 /// T23b: the key of the areas where Cortex may not act.
 pub const CORTEX_OFF_KEY: &str = "cortexOff";
+/// T22c: the key of the area icons.
+pub const ICONS_KEY: &str = "icons";
+
+/// T22c: one area's icon as stored: `{ "kind": "emoji" | "lucide" | "image", "value": "…" }`. `kind` is
+/// kept as text, so the icon of a newer build's kind survives a rewrite (it is just not shown); the
+/// entry's other keys are kept too.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AreaIcon {
+    pub kind: String,
+    pub value: String,
+    pub extra: Map<String, Value>,
+}
+
+impl AreaIcon {
+    pub fn new(kind: &str, value: &str) -> Self {
+        AreaIcon {
+            kind: kind.into(),
+            value: value.into(),
+            extra: Map::new(),
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        let mut m = self.extra.clone();
+        m.insert("kind".into(), Value::from(self.kind.clone()));
+        m.insert("value".into(), Value::from(self.value.clone()));
+        Value::Object(m)
+    }
+}
 
 /// The file as read. `pinned`: area UUID (uppercase) → relative paths in display order.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,7 +57,9 @@ pub struct AreasFile {
     pub pinned: BTreeMap<String, Vec<String>>,
     /// T23b: area UUIDs (uppercase) where «Cortex may act here» is off, sorted.
     pub cortex_off: Vec<String>,
-    /// Every other key (`icons` of T22c, those of a newer build), written back as it was read.
+    /// T22c: area UUID (uppercase) → its icon.
+    pub icons: BTreeMap<String, AreaIcon>,
+    /// Every other key (those of a newer build), written back as it was read.
     pub other: Map<String, Value>,
 }
 
@@ -38,6 +69,7 @@ impl Default for AreasFile {
             version: AREAS_VERSION,
             pinned: BTreeMap::new(),
             cortex_off: Vec::new(),
+            icons: BTreeMap::new(),
             other: Map::new(),
         }
     }
@@ -102,15 +134,42 @@ pub fn parse(bytes: &[u8]) -> Option<AreasFile> {
     };
     cortex_off.sort();
     cortex_off.dedup();
+    // T22c: an entry whose key is not a UUID, or without a text `kind` and `value`, is dropped.
+    let mut icons = BTreeMap::new();
+    if let Some(Value::Object(areas)) = map.remove(ICONS_KEY) {
+        for (id, entry) in areas {
+            if !crate::projects::is_uuid(&id) {
+                continue;
+            }
+            let Value::Object(mut e) = entry else {
+                continue;
+            };
+            let (Some(Value::String(kind)), Some(Value::String(value))) =
+                (e.remove("kind"), e.remove("value"))
+            else {
+                continue;
+            };
+            icons.insert(
+                id.to_uppercase(),
+                AreaIcon {
+                    kind,
+                    value,
+                    extra: e,
+                },
+            );
+        }
+    }
     Some(AreasFile {
         version,
         pinned,
         cortex_off,
+        icons,
         other: map,
     })
 }
 
-/// The JSON written: the unknown keys, `version`, and `pinned` (absent when no area has pins).
+/// The JSON written: the unknown keys, `version`, `pinned`, `cortexOff` and `icons` (each absent when
+/// empty).
 pub fn to_value(file: &AreasFile) -> Value {
     let mut map = file.other.clone();
     map.insert("version".into(), Value::from(file.version));
@@ -129,6 +188,16 @@ pub fn to_value(file: &AreasFile) -> Value {
         map.remove(CORTEX_OFF_KEY);
     } else {
         map.insert(CORTEX_OFF_KEY.into(), Value::from(file.cortex_off.clone()));
+    }
+    if file.icons.is_empty() {
+        map.remove(ICONS_KEY);
+    } else {
+        let icons: Map<String, Value> = file
+            .icons
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_value()))
+            .collect();
+        map.insert(ICONS_KEY.into(), Value::Object(icons));
     }
     Value::Object(map)
 }
@@ -196,7 +265,8 @@ mod tests {
             &vec!["a.md".to_string(), "b/c.md".into()]
         );
         assert_eq!(f.pinned.len(), 1);
-        assert!(f.other.contains_key("icons"));
+        assert_eq!(f.icons[A], AreaIcon::new("emoji", "💧"));
+        assert!(f.other.is_empty());
         assert!(parse(b"[1]").is_none());
         assert!(parse(b"{nope").is_none());
     }

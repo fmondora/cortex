@@ -9,6 +9,7 @@ pub mod agentic_commands;
 pub mod agents;
 pub mod app_settings;
 pub mod app_state;
+pub mod area_icons;
 pub mod areas_file;
 pub mod ask;
 pub mod attentions;
@@ -1857,6 +1858,49 @@ async fn pins_reorder(
     blocking(move || store.reorder(&project_id, &paths)).await
 }
 
+/* ---------- T22c: area icons ---------- */
+
+/// The icons of the areas that have one (an image's bytes as a data URL, `null` if its file is gone).
+#[tauri::command]
+fn area_icons(state: State<'_, AppState>) -> Vec<area_icons::AreaIconView> {
+    state.pins.icons()
+}
+
+/// An emoji or a lucide icon for an area.
+#[tauri::command]
+async fn set_area_icon(
+    project_id: String,
+    kind: area_icons::IconKind,
+    value: String,
+    state: State<'_, AppState>,
+) -> CortexResult<Vec<area_icons::AreaIconView>> {
+    let project = state.project(&project_id)?;
+    let store = Arc::clone(&state.pins);
+    blocking(move || store.set_icon(&project.id, kind, &value)).await
+}
+
+/// An image (png or jpg ≤ 1 MB, the file the user chose) for an area, resized to 128 px.
+#[tauri::command]
+async fn set_area_icon_image(
+    project_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> CortexResult<Vec<area_icons::AreaIconView>> {
+    let project = state.project(&project_id)?;
+    let store = Arc::clone(&state.pins);
+    blocking(move || store.set_icon_image(&project.id, std::path::Path::new(&path))).await
+}
+
+/// Back to the initials.
+#[tauri::command]
+async fn remove_area_icon(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<Vec<area_icons::AreaIconView>> {
+    let store = Arc::clone(&state.pins);
+    blocking(move || store.remove_icon(&project_id)).await
+}
+
 #[tauri::command]
 async fn create_note(
     project_id: String,
@@ -3221,6 +3265,118 @@ fn smoke_pins_report(report: serde_json::Value, app: AppHandle, state: State<'_,
 fn smoke_pins_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
         "the T23a test exists only in debug builds".into(),
+    ))
+}
+
+/* ---------- T22c smoke (debug builds only) ---------- */
+
+/// T22c smoke: the fixture images the script made in /tmp (`CORTEX_SMOKE_ICON_IMAGE`, a real png, and
+/// `CORTEX_SMOKE_ICON_BAD`, an svg saved as `.png`), since the system dialog cannot be driven.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_icons_image(state: State<'_, AppState>) -> Vec<String> {
+    if state.smoke_mode.as_deref() != Some(smoke::ICONS_MODE) {
+        return vec![];
+    }
+    ["CORTEX_SMOKE_ICON_IMAGE", "CORTEX_SMOKE_ICON_BAD"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .filter(|p| p.starts_with("/tmp/") || p.starts_with("/private/tmp/"))
+        .collect()
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_icons_image() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T22c test exists only in debug builds".into(),
+    ))
+}
+
+/// T22c smoke report. Phase 1: one icon of each kind set through the UI (the image through the store,
+/// the system dialog cannot be driven) and an svg refused; here, from disk, `tauri-areas.json` holds
+/// the three and the stored image is a 128 px png. Phase 2 (a relaunch): the UI found each icon in the
+/// five places, never the initials, then removed one; the file holds the other two.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_icons_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    if state.smoke_mode.as_deref() != Some(smoke::ICONS_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let num = |k: &str| report.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    let flag = |k: &str| report.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let phase = num("phase");
+    let error = report.get("error").cloned();
+    let dir = state.gate.path();
+    let file = std::fs::read(areas_file::areas_path(&dir))
+        .ok()
+        .and_then(|b| areas_file::parse(&b))
+        .unwrap_or_default();
+    let mut kinds: Vec<String> = file.icons.values().map(|i| i.kind.clone()).collect();
+    kinds.sort();
+    let image = file.icons.values().find(|i| i.kind == "image");
+    let px = image
+        .and_then(|i| std::fs::read(area_icons::icons_dir(&dir).join(&i.value)).ok())
+        .and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok())
+        .map(|img| img.width().max(img.height()))
+        .unwrap_or(0);
+    let (ok, mut line) = if phase == 1 {
+        let ok = error.is_none()
+            && num("setThroughUi") == 2
+            && flag("refused")
+            && kinds == ["emoji", "image", "lucide"]
+            && px == area_icons::ICON_PX;
+        (
+            ok,
+            format!(
+                r#"{{"smoke":"{}","phase":1,"setThroughUi":{},"refused":{},"onDisk":{},"imagePx":{}"#,
+                if ok { "ok" } else { "error" },
+                num("setThroughUi"),
+                flag("refused"),
+                serde_json::json!(kinds),
+                px
+            ),
+        )
+    } else {
+        let ok = error.is_none()
+            && num("places") == 5
+            && num("marks") == 15
+            && num("initialsWithIcon") == 0
+            && flag("removed")
+            && kinds == ["image", "lucide"]
+            && px == area_icons::ICON_PX;
+        (
+            ok,
+            format!(
+                r#"{{"smoke":"{}","phase":2,"places":{},"marks":{},"initialsWithIcon":{},"removed":{},"onDisk":{},"imagePx":{}"#,
+                if ok { "ok" } else { "error" },
+                num("places"),
+                num("marks"),
+                num("initialsWithIcon"),
+                flag("removed"),
+                serde_json::json!(kinds),
+                px
+            ),
+        )
+    };
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_icons_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T22c test exists only in debug builds".into(),
     ))
 }
 
@@ -4737,6 +4893,10 @@ pub fn run() {
             pin_note,
             unpin_note,
             pins_reorder,
+            area_icons,
+            set_area_icon,
+            set_area_icon_image,
+            remove_area_icon,
             create_note,
             quick_open,
             smoke_files_write,
@@ -4820,6 +4980,8 @@ pub fn run() {
             smoke_usability_report,
             smoke_pins_disk,
             smoke_pins_report,
+            smoke_icons_image,
+            smoke_icons_report,
             smoke_knowledge_report,
             smoke_mcp_report,
             smoke_restore_first,

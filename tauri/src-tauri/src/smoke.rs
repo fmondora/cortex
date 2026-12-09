@@ -61,8 +61,9 @@ pub fn resting() -> bool {
 /// and `pinned-notes` (T23a: pins from the menus, reorder, a rename and a delete on disk, a relaunch)
 /// and `talk-to-cortex` (T23b: «@cortex» in an area chat pins a note, Undo, an ambiguous name) and
 /// `bot-codex` (T22a: a Codex bot's scheduled and chat turns on the fake Codex) and `bot-qwen` (T22b:
-/// the same on the fake Qwen Code).
-pub const MODES: [&str; 34] = [
+/// the same on the fake Qwen Code) and `area-icons` (T22c: one icon per kind, a relaunch, the five
+/// places, one removed).
+pub const MODES: [&str; 35] = [
     "chat",
     "terminal",
     "session",
@@ -97,7 +98,11 @@ pub const MODES: [&str; 34] = [
     CORTEX_MODE,
     CODEX_MODE,
     QWEN_MODE,
+    ICONS_MODE,
 ];
+
+/// T22c (I17): the area icons smoke (two launches).
+pub const ICONS_MODE: &str = "area-icons";
 
 /// T22a (I16): the Codex bot smoke; its driver (`engine_smoke.rs`) starts the scheduler itself, on
 /// the fake clock of [`SCHEDULE_MODE`] read again from the environment.

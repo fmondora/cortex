@@ -2200,3 +2200,13 @@ export const isCortexAction = (v: unknown): v is CortexAction =>
   (v.open === undefined || isCortexOpen(v.open))
 
 export const isPinsView = (v: unknown): v is PinsView => isObj(v) && keys(v, ['projectId', 'paths', 'dropped']) && isStr(v.projectId) && isStrArray(v.paths) && isStrArray(v.dropped)
+
+/* ---------- T22c: area icons (Rust: `area_icons::AreaIconView`) ---------- */
+
+export type AreaIconKind = 'emoji' | 'lucide' | 'image'
+/** An area's icon. `value`: the emoji, the lucide name, or the stored file name; `dataUrl`: the image
+ *  (`image` only), `null` when its file is gone (the initials show instead). */
+export type AreaIconView = { projectId: string; kind: AreaIconKind; value: string; dataUrl: string | null }
+
+export const isAreaIconView = (v: unknown): v is AreaIconView =>
+  isObj(v) && keys(v, ['projectId', 'kind', 'value', 'dataUrl']) && isStr(v.projectId) && oneOf<AreaIconKind>('emoji', 'lucide', 'image')(v.kind) && isStr(v.value) && (v.dataUrl === null || isStr(v.dataUrl))

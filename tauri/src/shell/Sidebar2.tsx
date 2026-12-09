@@ -4,7 +4,8 @@
 // the agentic map and agents for Agents. Then the Bots section and the Theme row.
 // It takes the area's theme, like the pane. ⌘B closes and reopens it; its right edge resizes it.
 
-import { Palette } from 'lucide-react'
+import { useState } from 'react'
+import { Palette, Smile } from 'lucide-react'
 import { ChatList } from '../chat/ChatList'
 import { AgentsList } from '../sessions/AgentsList'
 import { KnowledgeSources } from '../files/KnowledgeSources'
@@ -20,6 +21,9 @@ import { L, P } from '../ui/labels'
 import { useWork, type Pane } from '../state/work'
 import { AgenticSide } from '../agentic/AgenticSide'
 import { Sidebar2Frame } from './Sidebar2Frame'
+import { AreaMark } from './AreaMark'
+import { AreaIconPicker } from './AreaIconPicker'
+import { useAreaIcon } from '../state/areaIcons'
 
 function ThemeRow({ project }: { project: Project }) {
   const themes = useApp((s) => s.boot?.themes ?? [])
@@ -62,6 +66,32 @@ function ThemeRow({ project }: { project: Project }) {
         {unavailable && <option value={id}>{label} (not available)</option>}
       </select>
     </label>
+  )
+}
+
+/** T22c: the area's icon, beside its theme: opens the picker (read-only: shown, not editable). */
+function IconRow({ project }: { project: Project }) {
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const icon = useAreaIcon(project.id)
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="area-icon-row"
+        disabled={!writable}
+        title={writable ? L.changeIcon : L.readOnly}
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] hover:bg-hover disabled:cursor-not-allowed disabled:hover:bg-transparent"
+      >
+        <Smile className="size-3.5 text-muted" aria-hidden />
+        <span className="flex-1 shrink-0 text-muted">{L.areaIcon}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-fg">
+          {icon ? <AreaMark area={project} size={16} /> : <span className="text-muted">{L.changeIcon}</span>}
+        </span>
+      </button>
+      {open && <AreaIconPicker area={project} onClose={() => setOpen(false)} />}
+    </>
   )
 }
 
@@ -117,6 +147,7 @@ export function Sidebar2() {
             <div className="px-5 pt-5 pb-3">
               <h2 className="flex min-w-0 items-center gap-2 text-[16px] font-semibold tracking-tight">
                 {r.look !== 'cortex' && <ThemeMark r={r} size={14} className={r.look === 'teamsystem' ? 'h-4 w-auto shrink-0 text-accent' : 'shrink-0'} />}
+                <AreaMark area={project} size={22} />
                 <span className="truncate" title={project.name}>
                   {project.name}
                 </span>
@@ -140,6 +171,7 @@ export function Sidebar2() {
               <ProjectBots project={project} />
             </div>
             <div className="border-t border-line px-2 pt-2 pb-3">
+              <IconRow project={project} />
               <ThemeRow project={project} />
             </div>
           </aside>

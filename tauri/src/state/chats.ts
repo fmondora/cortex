@@ -236,6 +236,8 @@ const errMessage = (e: unknown) => (e as CortexError)?.message ?? String(e)
 
 export const useChats = create<ChatsState>()((set, get) => {
   const finishedCallbacks = new Map<string, () => void>()
+  /** The place (`bot:<id>`, an area, `cortex`) each running turn was started from. */
+  const turnPlaces = new Map<string, string>()
 
   function flush() {
     const batch = queue
@@ -263,8 +265,10 @@ export const useChats = create<ChatsState>()((set, get) => {
     for (const chatId of finished) {
       const conv = get().convs[chatId]
       if (conv) {
+        // The place the turn started from: a bot chat's file carries the bare bot id, not `bot:<id>`.
         // The Cortex chat's files carry Cortex's own id: its place in the UI is `cortex`.
-        const place = placeOf(conv.projectID)
+        const place = turnPlaces.get(chatId) ?? placeOf(conv.projectID)
+        turnPlaces.delete(chatId)
         void get().openChat(place, chatId).then(() => {
           const cb = finishedCallbacks.get(chatId)
           finishedCallbacks.delete(chatId)
@@ -278,10 +282,12 @@ export const useChats = create<ChatsState>()((set, get) => {
   queueFlush = flush
 
   const sink =
-    (chatId: string): OnChatEvent =>
-    (event) => {
-      queue.push({ chatId, event })
-      schedule(flush)
+    (projectId: string, chatId: string): OnChatEvent => {
+      turnPlaces.set(chatId, projectId)
+      return (event) => {
+        queue.push({ chatId, event })
+        schedule(flush)
+      }
     }
 
   const beginTurn = (chatId: string, cortex = false) =>
@@ -480,8 +486,8 @@ export const useChats = create<ChatsState>()((set, get) => {
       beginTurn(chatId, cortex)
       if (onFinished) finishedCallbacks.set(chatId, onFinished)
       try {
-        if (files.length) await api.sendMessage(projectId, chatId, text, sink(chatId), files.map((f) => f.path))
-        else await api.sendMessage(projectId, chatId, text, sink(chatId))
+        if (files.length) await api.sendMessage(projectId, chatId, text, sink(projectId, chatId), files.map((f) => f.path))
+        else await api.sendMessage(projectId, chatId, text, sink(projectId, chatId))
         return true
       } catch (e) {
         finishedCallbacks.delete(chatId)
@@ -564,7 +570,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       const lastUser = [...(get().convs[chatId]?.messages ?? [])].reverse().find((m) => m.role === 'user')
       beginTurn(chatId, lastUser?.via === 'cortex' && projectId !== CORTEX_PLACE)
       try {
-        await api.retryTurn(projectId, chatId, sink(chatId))
+        await api.retryTurn(projectId, chatId, sink(projectId, chatId))
         await get().openChat(projectId, chatId).catch(() => undefined)
       } catch (e) {
         failStart(chatId, e)
@@ -576,7 +582,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       if (!api || get().turns[chatId]) return
       beginTurn(chatId)
       try {
-        const turn = await api.restartWithSummary(projectId, chatId, sink(chatId))
+        const turn = await api.restartWithSummary(projectId, chatId, sink(projectId, chatId))
         if (!turn) failStart(chatId, { message: 'Nothing to retry.' })
       } catch (e) {
         failStart(chatId, e)
@@ -588,7 +594,7 @@ export const useChats = create<ChatsState>()((set, get) => {
       if (!api || get().turns[chatId]) return
       beginTurn(chatId)
       try {
-        const turn = await api.allowDenied(projectId, chatId, noticeId, grant, scope, confirmMainFolderWrite, sink(chatId))
+        const turn = await api.allowDenied(projectId, chatId, noticeId, grant, scope, confirmMainFolderWrite, sink(projectId, chatId))
         if (!turn) {
           set((s) => {
             const turns = { ...s.turns }

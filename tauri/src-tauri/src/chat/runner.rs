@@ -198,48 +198,34 @@ fn claude_from_login_shell() -> Option<PathBuf> {
     from_login_shell("claude", &LOGIN_SHELL_CLAUDE)
 }
 
-/// T22a: an executable `name` (a plain word) in the login shell PATH, asked once per `cache`, with a
-/// timeout; the executable is never run.
+static LOGIN_SHELL_PATH: OnceLock<String> = OnceLock::new();
+
+/// The login shell PATH, read once: interactive first (`.zshrc`, where `~/.local/bin`, nvm and the
+/// like often live), then login only, then the app's PATH plus the usual folders.
+fn login_search_path() -> &'static str {
+    LOGIN_SHELL_PATH.get_or_init(|| {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        crate::agents::detect::login_shell_path(&shell, Duration::from_secs(5)).unwrap_or_else(|| {
+            let home = std::env::var("HOME").unwrap_or_default();
+            crate::agents::detect::fallback_path(std::env::var("PATH").ok().as_deref(), &home)
+        })
+    })
+}
+
+/// T22a: an executable `name` (a plain word) in the login shell PATH (then in the usual folders),
+/// asked once per `cache`; the executable is never run.
 pub fn from_login_shell(name: &str, cache: &'static OnceLock<Option<PathBuf>>) -> Option<PathBuf> {
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return None;
     }
     cache
         .get_or_init(|| {
-            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-            let child = Command::new(shell)
-                .args(["-l", "-c", &format!("command -v {name}")])
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .process_group(0)
-                .spawn()
-                .ok()?;
-            let pid = child.id() as i32;
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(child.wait_with_output());
-            });
-            match rx.recv_timeout(Duration::from_secs(5)) {
-                Ok(Ok(out)) if out.status.success() => {
-                    let line = String::from_utf8_lossy(&out.stdout)
-                        .lines()
-                        .last()
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    let p = PathBuf::from(line);
-                    (p.is_absolute() && p.is_file()).then_some(p)
-                }
-                Ok(_) => None,
-                Err(_) => {
-                    // SAFETY: signal to the group of the shell we launched.
-                    unsafe {
-                        libc::kill(-pid, libc::SIGKILL);
-                    }
-                    None
-                }
-            }
+            let home = std::env::var("HOME").unwrap_or_default();
+            let known: Vec<String> = crate::agents::detect::fallback_path(None, &home)
+                .split(':')
+                .map(String::from)
+                .collect();
+            crate::agents::detect::locate(name, login_search_path(), &known, None).map(PathBuf::from)
         })
         .clone()
 }

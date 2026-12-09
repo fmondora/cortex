@@ -391,3 +391,18 @@ describe('applyEvent', () => {
     expect(c.messages[0].status).toBe('interrupted')
   })
 })
+
+describe('bot chat: end of turn', () => {
+  it('rereads the chat from its place (bot:<id>), not from the bare bot id in the file', async () => {
+    const BOT = 'B0B0B0B0-0000-4000-8000-000000000001'
+    const conv = conversation('C9', BOT)
+    const be = fakeBackend(makeBoot(), [conv])
+    useChats.setState({ api: be.api, convs: { C9: conv } })
+    await useChats.getState().send(`bot:${BOT}`, 'C9', 'ciao')
+    await waitFor(() => expect(be.channels.get('C9')).toBeDefined())
+    emit(be, 'C9', { type: 'finished', status: 'complete' })
+    await waitFor(() => expect(be.api.loadChat).toHaveBeenCalled())
+    expect(be.api.loadChat).toHaveBeenCalledWith(`bot:${BOT}`, 'C9')
+    expect(be.api.loadChat).not.toHaveBeenCalledWith(BOT, 'C9')
+  })
+})

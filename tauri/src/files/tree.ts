@@ -232,7 +232,12 @@ export function applyPatch(nodes: TreeNode[], patch: Pick<FilesPatch, 'removed' 
     if (goneDirs) for (let k = p.indexOf('/'); k >= 0; k = p.indexOf('/', k + 1)) if (gone.has(p.slice(0, k))) return true
     return false
   }
+  // Whether the patch only adds paths that were not in the tree (an agent writing new notes): then
+  // nothing of the old lists leaves and they are carried over without a pass over every entry.
+  const onlyNew = !patch.removed.length && patch.entries.every((e) => !nodeAt(nodes, e.path))
   // The other files keep their tree order: removals and changes in place; a new one means a walk later.
+  // A patch arrives a few times a second while an agent writes: with 15,000 other files, rebuilding
+  // their list for a patch that adds notes took most of the patch's time (2–5 ms down to ~1 ms).
   const prevOthers = othersCache.get(nodes)
   if (prevOthers) {
     const others = patch.entries.filter((e) => e.kind !== 'note')
@@ -243,16 +248,20 @@ export function applyPatch(nodes: TreeNode[], patch: Pick<FilesPatch, 'removed' 
       if (!before || before.dir || before.kind === 'note') placeable = false
       else changed.set(e.path, nodeAt(out, e.path)!)
     }
-    if (placeable) {
-      othersCache.set(
-        out,
-        prevOthers.flatMap((n) => (changed.has(n.path) ? [changed.get(n.path)!] : touched(n.path) ? [] : [n])),
-      )
+    if (placeable && onlyNew) othersCache.set(out, prevOthers)
+    else if (placeable) {
+      const next: TreeNode[] = []
+      for (const n of prevOthers) {
+        const c = changed.get(n.path)
+        if (c) next.push(c)
+        else if (!touched(n.path)) next.push(n)
+      }
+      othersCache.set(out, next)
     }
   }
   const prev = collected.get(nodes)
   if (prev) {
-    const list = prev.filter((n) => !touched(n.path))
+    const list = onlyNew ? prev.slice() : prev.filter((n) => !touched(n.path))
     for (const n of fresh) {
       let lo = 0
       let hi = list.length

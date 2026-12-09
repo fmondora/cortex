@@ -2216,6 +2216,12 @@ HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_SECRET_BACKEND=memory \
 
 At the end `rm -rf $P /tmp/cortex-tauri-t21b*`.
 
+The perf smokes (T21a, T21b) measure the UI's longest task, so they run the page as a user looking at it
+would: their window is ordered in behind every other window, transparent and ignoring the mouse, and they
+declare the user active, which turns the display on for the run (T22e: with the window hidden, or the
+display asleep, macOS puts WebKit's web process at background priority, and tasks of a few ms were
+measured at 110–260 ms now and then). See `writes_smoke::no_app_nap` and `page_in_foreground`.
+
 ### Try T21a by hand
 
 Isolated data, a fake HOME, the fake Claude; a 2,000-note area generated in `/tmp` by the smoke's own

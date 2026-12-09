@@ -5259,6 +5259,12 @@ pub fn run() {
             }
             let built = window.build()?;
             launch_work.window_created();
+            if matches!(
+                smoke_mode.as_deref(),
+                Some(smoke::PERF_MODE | smoke::WRITES_MODE)
+            ) {
+                writes_smoke::page_in_foreground(&built);
+            }
             if let (Some(p), true) = (&placement, saved.is_some()) {
                 let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
                 let ok = p.restored

@@ -49,3 +49,6 @@ security-framework = "3"
 # T21b: the hidden window of the perf smokes must not be put in App Nap (its timers stretch); already
 # in the tree through Tauri, the same version.
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
+# T22e: the perf smokes' page scheduled as a visible one (writes_smoke::page_in_foreground); in the tree
+# through Tauri, the same version.
+objc2 = "0.6"

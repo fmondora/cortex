@@ -950,6 +950,49 @@ fn bot_chat_free_when_the_turn_ends() {
     assert_eq!(e.store.logs(&bot.id).len(), 1);
 }
 
+/// I25: a background run (here «Run now», the same slot as a schedule) does not lock the bot's chat:
+/// the chat answers while the run still works, and the run keeps going after the chat's turn.
+#[test]
+fn bot_chat_answers_while_a_background_run_works() {
+    let e = env_with("ok");
+    let bot = e.bot("Indaffarato", PermissionMode::Ask, &[A]);
+    let dir = e.store.dir(&bot.id).unwrap();
+    let place = cortex_tauri_lib::chat::store::ProjectRef {
+        id: bot.id.clone(),
+        root_path: dir.to_string_lossy().into_owned(),
+    };
+    let out = e
+        .runner
+        .request(RunRequest {
+            bot_id: bot.id.clone(),
+            trigger: Trigger::Manual,
+            prompt: "Lungo giro [scenario:silence]".into(),
+        })
+        .unwrap();
+    assert!(matches!(out, RequestOutcome::Started { .. }));
+    assert!(e.runner.is_active(&bot.id));
+
+    let chats = Arc::clone(&e.service.chats);
+    let s = chats.create(&place, Default::default()).unwrap();
+    let c = Collector::new();
+    chats.send(&place, &s.id, "ciao", c.sink()).unwrap();
+    c.wait_finished(Duration::from_secs(20));
+    let reply = chats.open(&bot.id, &s.id).unwrap();
+    let last = reply.messages.last().unwrap();
+    assert!(
+        !last.text.contains("already working"),
+        "the chat was locked by the background run: {}",
+        last.text
+    );
+    assert!(last.text.starts_with("Ciao da"), "{}", last.text);
+    // The background run is still there; the chat's end did not free its slot.
+    assert!(e.runner.is_active(&bot.id));
+    assert!(e.runner.active_chats(&bot.id).is_empty());
+
+    e.service.stop_bot(&bot.id);
+    e.wait_idle(&bot.id);
+}
+
 #[test]
 fn bot_chat_in_its_folder_with_resume() {
     let e = env_with("ok");

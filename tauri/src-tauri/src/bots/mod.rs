@@ -355,7 +355,7 @@ impl BotsService {
 
     /// Stops the bot's run, even if it is answering in a chat.
     pub fn stop_bot(&self, id: &str) {
-        if let Some(chat) = self.runner.active_chat(id) {
+        for chat in self.runner.active_chats(id) {
             self.chats.stop(&chat);
         }
         self.runner.stop(id);

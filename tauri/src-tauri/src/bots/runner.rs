@@ -194,14 +194,22 @@ struct Active {
     control: Option<Arc<ProcControl>>,
     /// «Stop» arrived while the process was still starting: it stops as soon as it is there.
     stop_requested: bool,
-    /// Chat turn: the chat (the bots' `ChatStore` stops it).
-    chat_id: Option<String>,
 }
 
 #[derive(Default)]
 struct Inner {
+    /// Background runs (schedule, task, outcome, «Run now»): one per bot.
     active: HashMap<String, Active>,
+    /// Chat turns, by chat id: one per chat. A chat turn never waits for the bot's background run
+    /// and never holds it up (I25): the bot stays usable in chat while it works.
+    chats: HashMap<String, ChatActive>,
     queue: VecDeque<RunRequest>,
+}
+
+/// A chat turn of a bot (I25: apart from the background slot).
+struct ChatActive {
+    bot_id: String,
+    run_id: String,
 }
 
 pub struct BotRunner {
@@ -303,16 +311,25 @@ impl BotRunner {
 
     /* ---------- State for the UI ---------- */
 
+    /// Working: a background run or a turn in one of its chats.
     pub fn is_active(&self, bot_id: &str) -> bool {
-        self.inner().active.contains_key(&up(bot_id))
+        let inner = self.inner();
+        let id = up(bot_id);
+        inner.active.contains_key(&id) || inner.chats.values().any(|c| c.bot_id == id)
     }
 
-    /// The chat the bot is answering in, if it is a chat turn.
-    pub fn active_chat(&self, bot_id: &str) -> Option<String> {
-        self.inner()
-            .active
-            .get(&up(bot_id))
-            .and_then(|a| a.chat_id.clone())
+    /// The chats the bot is answering in right now (I25: several at once, beside a background run).
+    pub fn active_chats(&self, bot_id: &str) -> Vec<String> {
+        let id = up(bot_id);
+        let mut chats: Vec<String> = self
+            .inner()
+            .chats
+            .iter()
+            .filter(|(_, c)| c.bot_id == id)
+            .map(|(chat, _)| chat.clone())
+            .collect();
+        chats.sort();
+        chats
     }
 
     pub fn is_queued(&self, bot_id: &str) -> bool {
@@ -468,7 +485,6 @@ impl BotRunner {
                     projects: bot.enabled_projects.iter().map(|p| up(p)).collect(),
                     control: None,
                     stop_requested: false,
-                    chat_id: None,
                 },
             );
         }
@@ -482,6 +498,21 @@ impl BotRunner {
         }
         self.changed();
         Ok(Some(run_id))
+    }
+
+    /// The end of a chat turn: frees only that chat (the bot's background slot is not its own).
+    fn finish_chat(&self, chat_id: &str, run_id: &str) {
+        {
+            let mut inner = self.inner();
+            if inner
+                .chats
+                .get(&up(chat_id))
+                .is_some_and(|c| c.run_id == run_id)
+            {
+                inner.chats.remove(&up(chat_id));
+            }
+        }
+        self.changed();
     }
 
     fn finish_active(&self, bot_id: &str, run_id: &str) {
@@ -1259,21 +1290,19 @@ impl BotRunner {
         }
         let run_id = crate::chat::model::new_id();
         {
+            // I25: one turn per chat; the bot's background run and its other chats do not count.
             let mut inner = self.inner();
-            if inner.active.contains_key(&up(&bot.id)) {
+            if inner.chats.contains_key(&up(&req.chat_id)) {
                 return Err(CortexError::Conflict(format!(
-                    "“{}” is already working: try again when it has finished.",
+                    "“{}” is still answering in this chat: try again when it has finished.",
                     bot.name
                 )));
             }
-            inner.active.insert(
-                up(&bot.id),
-                Active {
+            inner.chats.insert(
+                up(&req.chat_id),
+                ChatActive {
+                    bot_id: up(&bot.id),
                     run_id: run_id.clone(),
-                    projects: vec![],
-                    control: None,
-                    stop_requested: false,
-                    chat_id: Some(req.chat_id.clone()),
                 },
             );
         }
@@ -1296,7 +1325,7 @@ impl BotRunner {
         let (server, args, engine_env, extra, parser) = match made {
             Ok(x) => x,
             Err(e) => {
-                self.finish_active(&bot.id, &run_id);
+                self.finish_chat(&req.chat_id, &run_id);
                 return Err(e);
             }
         };
@@ -1366,8 +1395,8 @@ impl Drop for ChatTurnGuard {
         let _ = r
             .store
             .write_log(&self.bot_id, &self.run_id, &local_day(self.started), &text);
-        let (b, id) = (self.bot_id.clone(), self.run_id.clone());
-        r.finish_active(&b, &id);
+        let (chat, id) = (self.chat_id.clone(), self.run_id.clone());
+        r.finish_chat(&chat, &id);
     }
 }
 

@@ -60,8 +60,8 @@ fi
 (( t1 - t0 < 45000 )) || { echo "  FAILED: over 45 s"; fail=1 }
 
 # Two interactive launches of the fake, each with exactly one --permission-mode.
-calls=$(grep -c -- '--fine--' $LOG 2>/dev/null || echo 0)
-modes=$(grep -cx -- '--permission-mode' $LOG 2>/dev/null || echo 0)
+calls=$(cat $LOG 2>/dev/null | grep -c -- '--fine--')
+modes=$(cat $LOG 2>/dev/null | grep -cx -- '--permission-mode')
 echo "terminal-mode: fake Claude launched $calls times, --permission-mode $modes times"
 [[ $calls == 2 ]] || { echo "  FAILED: 2 launches expected"; fail=1 }
 [[ $modes == 2 ]] || { echo "  FAILED: one --permission-mode per launch expected"; fail=1 }

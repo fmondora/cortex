@@ -12,7 +12,8 @@ files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_l
 hold). A `v*` tag runs `.github/workflows/release.yml`: it checks the tag against both versions, builds a universal
 `.app`, signs, notarizes and signs the updater artifacts **only for the secrets that exist**, and drafts a GitHub
 Release (always a draft; without signing and notarization a prerelease with a `…-UNSIGNED.zip` and no
-`latest.json`). `.github/workflows/ci.yml` runs tsc, vitest and `cargo test` on every push and pull request. The
+`latest.json`). `.github/workflows/ci.yml` runs tsc, vitest, `cargo test` and the `portability` check on every push and pull
+request, plus vitest and `cargo test` on `windows-latest`. The
 logic lives in `scripts/release-preflight.sh`; neither workflow has run yet (no push from here). Details in
 «Releases (T25b)»; smoke `scripts/smoke-t25b.sh`.
 
@@ -4222,7 +4223,8 @@ again: it downloads, verifies and, being a debug build, records instead of insta
 **Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, `macos-latest`, `contents: write` on its one
 job and nothing at workflow level) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
 secrets: `npm ci`, `tsc --noEmit`, `npm test`, a front-end build because `generate_context!` embeds `dist/`, then
-`cargo test`, with npm and cargo caches). Every action is pinned to a full commit SHA with its version in a comment.
+`cargo test` and the `portability` check (T26a), with npm and cargo caches; a second job on `windows-latest` runs
+`npm test` and `cargo test`, Windows-only tests included). Every action is pinned to a full commit SHA with its version in a comment.
 No `set -x`, no environment dump, no secret in a `run:` script: secrets reach steps only through `env:`.
 
 **The logic is a script.** `scripts/release-preflight.sh check <out>` checks that the tag `vX.Y.Z` equals the
@@ -4776,8 +4778,8 @@ growing (I28 round 0). It writes nothing in the repo and prints one JSON line
   Unix-only APIs the check says «ratchet: allowlist can shrink»: lower or remove those entries by hand, or run
   `zsh tauri/scripts/portability.sh --generate-allowlist`, which rewrites the allowlist from today's tree (raising
   an entry still fails against `HEAD`).
-- **CI.** Not wired yet: the push workflow is being added in parallel (T25b); the `portability` job joins it once
-  both are merged.
+- **CI.** The `check` job of `.github/workflows/ci.yml` adds the `x86_64-pc-windows-msvc` target and runs
+  `tauri/scripts/portability.sh` (work folder in `$RUNNER_TEMP`) after `cargo test`.
 
 ## Windows (T27, I28 rounds 1–4)
 
@@ -4873,8 +4875,9 @@ T27a (`bots`, `chat_turns`, `sessions_git`, `pipeline`, `agentic`, `t10a`/`t10b`
 behaviour that differs on Windows is covered by the twins above; a Windows twin of each would be a Windows fake
 CLI per scenario (parked).
 
-**CI.** The `windows-latest` job is not in this branch (T25, parallel work): making its `cargo test` step
-required (no `continue-on-error`) is left to the merge with T25.
+**CI.** The `windows` job of `.github/workflows/ci.yml` (`windows-latest`) runs `npm test`, a front-end build and
+`cargo test` (the `cfg(windows)` tests included); it is required (no `continue-on-error`). It has not run yet:
+nothing is pushed from here.
 
 **Final table.**
 

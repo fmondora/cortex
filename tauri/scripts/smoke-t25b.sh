@@ -218,6 +218,15 @@ for c in ("npm ci", "tsc --noEmit", "npm test", "cargo test"):
     chk(c in r, f"ci: missing {c}")
 chk(any("actions/cache@" in s.get("uses", "") for s in steps(ci)), "ci: no cargo cache")
 chk(any(s.get("with", {}).get("cache") == "npm" for s in steps(ci)), "ci: no npm cache")
+# Integration of T26a/T27: the ratchet in `check`, a required `windows` job with cargo test and vitest.
+crun = "\n".join(s.get("run", "") for s in ci["jobs"]["check"]["steps"])
+chk("rustup target add x86_64-pc-windows-msvc" in crun and "tauri/scripts/portability.sh" in crun, "ci: check does not run portability")
+win = ci["jobs"].get("windows", {})
+chk(win.get("runs-on") == "windows-latest", "ci: no windows-latest job")
+wrun = "\n".join(s.get("run", "") for s in win.get("steps", []))
+for c in ("npm ci", "npm test", "cargo test"):
+    chk(c in wrun, f"ci: windows job missing {c}")
+chk(not any("continue-on-error" in s for j in ci["jobs"].values() for s in [j, *j["steps"]]), "ci: continue-on-error")
 for b in bad:
     print("  " + b)
 sys.exit(1 if bad else 0)

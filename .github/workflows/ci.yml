@@ -1,4 +1,5 @@
 # T25b: checks on every push and pull request (docs/impl/T25-updates.md §3.3). Read-only token, no secrets.
+# Integration of T26a/T27: the `portability` ratchet in `check`, and a `windows` job (cargo test + vitest).
 name: CI
 
 on:
@@ -52,6 +53,55 @@ jobs:
         working-directory: tauri
         run: npx vite build
 
+      - name: cargo test
+        working-directory: tauri/src-tauri
+        run: cargo test
+
+      # T26a ratchet: Windows compile errors (baseline 0) and Unix-only APIs outside src/platform/.
+      - name: Windows target for the portability check
+        run: rustup target add x86_64-pc-windows-msvc
+
+      - name: portability
+        env:
+          CORTEX_PORTABILITY_DIR: ${{ runner.temp }}/cortex-portability
+        run: zsh tauri/scripts/portability.sh
+
+  # T27 (I28): the Windows tests and runtime run only here. Required: no continue-on-error.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tauri/src-tauri/target
+          key: ci-cargo-windows-${{ hashFiles('tauri/src-tauri/Cargo.lock') }}
+          restore-keys: ci-cargo-windows-
+
+      - name: npm ci
+        working-directory: tauri
+        run: npm ci
+
+      - name: vitest
+        working-directory: tauri
+        run: npm test
+
+      - name: Front-end build (for the Rust tests)
+        working-directory: tauri
+        run: npx vite build
+
+      # Includes the cfg(windows) tests (t27d_windows, platform::*::windows_tests, the T27b–c twins).
       - name: cargo test
         working-directory: tauri/src-tauri
         run: cargo test

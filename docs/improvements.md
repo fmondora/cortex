@@ -788,3 +788,105 @@ Cortex did not start.*
 - Zero cost when «Running» is closed: no process scan runs (checked by a counter in a test).
 
 Related: I1.
+
+## I25 · A Claude started in an area terminal must not start in auto mode · `terminal` `safety`
+
+*Asked on 10 Dec 2026: Francesco observed that `claude` started in a shell inside an area runs in auto mode. Planned
+for the evening batch of 10 Dec 2026.*
+
+**Today.**
+
+Verified in the code:
+- Only a terminal **bound to a chat** gets a permission mode. `ChatTerminals::claude_args`
+  (`tauri/src-tauri/src/chat_terminal.rs`, ~176) returns nothing when `record.chat_id` is `None`; with a chat it adds
+  `--permission-mode` from `ChatMode::permission_mode` (`chat/model.rs`: Read → `default`, Plan → `plan`, Edit →
+  `acceptEdits`) and `--model` if set. `TerminalStore` (`terminal/store.rs`, ~953) calls it only when
+  `record.chat_id.is_some()`.
+- A **Claude Code** terminal opened from «New terminal» (`TerminalPane.tsx`, both the menu and the empty-state
+  buttons) has no chat when it starts. Its argv is built by `terminal/command.rs` (`build`, ~237): the session flag
+  from `interactive_arguments` (`--session-id`, `--resume` or `--continue`), then `claude_extra` = `--settings <file>`
+  (hooks and theme only, no `permissions` key: `claude_session/hooks.rs` `settings_json`) and the theme's
+  `--plugin-dir`. **No `--permission-mode`.** The provider's own arguments are not used for Claude terminals.
+- At the first Enter, `first_submit` creates a linked chat (`chat/store.rs` `create_linked`, mode = the user's default
+  chat mode, Read on the main folder) and binds the terminal to it. The running process keeps the mode it started with;
+  only a later «Continue in terminal» from that chat passes the chat's mode. So the same conversation can run first
+  with Claude's own default and then with the chat's mode.
+- A **Shell** terminal runs `$SHELL -l` (`build`, non-agent branch). A `claude` the user types there gets no argument
+  from Cortex at all.
+- The only guard is `dangerous_arguments` (`chat/permissions.rs`), applied to the built argv: it rejects
+  `bypassPermissions` and the `dangerously…`/`yolo` flags, but not `--permission-mode auto`.
+- The PTY environment drops the inherited `CLAUDECODE`/`CLAUDE_CODE_*` markers (`INHERITED_MARKERS`) and sets nothing
+  about permissions.
+
+Inference (not verified: `~/.claude` was not read on purpose): with no `--permission-mode`, Claude falls back to the
+user's own configuration (`permissions.defaultMode` in the user or project settings, or a shell alias/function for a
+`claude` typed by hand in a shell). Francesco's auto mode most likely comes from there, not from a Cortex chat mode,
+since no chat mode maps to `auto` or `bypassPermissions`.
+
+**Proposal.**
+- Every `claude` that Cortex starts in a terminal gets an explicit `--permission-mode`: from the bound chat's mode,
+  or, for a terminal without a chat, from the area's default chat mode; when nothing is set, the safest one (Read →
+  `default`).
+- Never `auto` or `bypassPermissions` unless the user chose it for that terminal (an explicit, per-terminal choice;
+  no area- or app-wide default can yield it).
+- When `first_submit` links a terminal to a new chat, the chat takes the mode the process was started with, so chat
+  and process never disagree.
+- The mode is shown on the terminal tab and can be changed there (a change restarts Claude with `--resume` and the new
+  mode, as «Continue in terminal» does today).
+- A `claude` typed by hand in a Shell terminal is out of Cortex's control: say so in `tauri/README.md` (Chat and
+  terminal) and, optionally, show a one-line hint in Shell terminals («a claude you type here uses your own
+  settings; open a Claude Code terminal for a mode chosen by Cortex»).
+
+**Acceptance criteria.**
+- The argv of every Cortex-launched terminal `claude` contains `--permission-mode <mode>`: Rust unit test on the built
+  argv for each chat mode (Read, Plan, Edit), for a terminal without a chat, for a resumed terminal and for a terminal
+  linked by `first_submit`.
+- No path yields `auto` or `bypassPermissions` by default (test over every default: no chat, no area default, every
+  chat mode).
+- After `first_submit`, the linked chat's mode equals the mode in the process argv.
+- The tab shows the mode; changing it restarts with the new mode.
+- Hand check in a real window: a Claude Code terminal in an area starts in the shown mode, not in auto.
+
+Related: I26.
+
+## I26 · Terminal, Claude and chat: one clear model · `usability`
+
+*Asked on 10 Dec 2026. Planned for the evening batch of 10 Dec 2026. To be refined in a hands-on pass with
+Francesco before the spec.*
+
+**Today.**
+- In an area the user meets «terminals», «chats» and «Claude Code» items that look alike and overlap: a chat and a
+  terminal both titled «Claude Code», a chat that can open a live terminal, a terminal that runs `claude`. It is not
+  clear which is which, where a conversation lives, or what happens when one is closed.
+- Concepts in the code:
+
+| Thing | What it is | How it is created | What it shows | After a restart |
+|---|---|---|---|---|
+| Chat | A conversation (`chat/store.rs`), turns run by Cortex as headless Claude in the area folder or a Session worktree | «New chat» in the Chat list (`ChatList.tsx`), or by `first_submit` when a Claude Code terminal gets its first Enter | Cortex's transcript (`ChatPane`); default title «New chat», or the terminal's title when created from one | Kept (index + history on disk); chats are archived, not deleted |
+| Chat with a live terminal | The same chat while bound to a Claude terminal (`liveTerminalId`, `chat_terminal.rs`) | «Continue in terminal» on a chat | In the Chat list: the chat row with a terminal icon; clicking it opens the terminal, not the transcript. «Back to chat» closes the terminal and folds its turns into the chat | The binding ends; the chat stays |
+| Claude Code terminal | A PTY running interactive `claude` (`terminal/`, `TerminalProgram::Claude`) | «New terminal» › Claude Code (`TerminalPane.tsx`), or «Continue in terminal» from a chat | Claude's own TUI; in the Terminal list (`AgentsList.tsx`) with the generic terminal icon; default title «Claude Code», «Claude Code 2»… | Record kept in `terminals/<projectID>.json`; shown paused, «Reopen» restarts with `--resume` if the session was used |
+| Shell terminal | A PTY running `$SHELL -l` | «New terminal» (the Terminal list's button opens a Shell), or › Shell | A raw shell; same icon as the Claude terminal; default title «Shell» | Same as above, reopened as a new shell |
+| Other agent terminals | Codex, Grok, Qwen Code, Gemini in a PTY | «New terminal» › program | Same row and icon as the others; title = program name | Same as above |
+
+- So a Claude Code terminal and the chat born from it share the title «Claude Code», sit in two lists (Chat and
+  Terminal) and use the same terminal icon; a Shell and a Claude Code terminal look the same in the Terminal list.
+
+**Proposal.** To be refined in a hands-on pass with Francesco before the spec.
+- One model and vocabulary: **Chat** = a conversation with an agent, rendered by Cortex; it may be shown as a live
+  terminal view, and that is the same item, not a second one. **Terminal** = a raw shell (or another agent's TUI
+  with no Cortex conversation behind it).
+- Distinct icons and default titles: never «Claude Code» for both; a Claude terminal is a chat's terminal view and is
+  titled after the chat.
+- One place in the area list for each kind: chats in the Chat list (with a marker when the terminal view is live),
+  shells in the Terminal list.
+- Clear close/stop semantics: closing a chat's terminal view returns to the chat and keeps the conversation; closing
+  a shell ends the process; both stated in the UI where the action is.
+
+**Acceptance criteria.**
+- From the list alone a user can tell whether an item is a chat or a shell (icon and title, checked in a component
+  test and by hand).
+- No two kinds share a default title.
+- Opening the terminal view of a chat does not create a second item in any list.
+- The model is documented in `tauri/README.md` (Chat and terminal section).
+
+Related: I25.

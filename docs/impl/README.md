@@ -28,6 +28,11 @@
 | `T21-fast-and-usable-knowledge.md` | Knowledge fast under load and clearer to use (I15; T21a–T21d) |
 | `T22-engines-icons-resume-pipelines.md` | Codex and Qwen bots, area icons, reopen where I was, pipeline states/zoom/popover, attachments in chats (I16–I20, I22; T22a–T22f) |
 | `T23-talk-to-cortex.md` | talk to Cortex: pinned notes in Knowledge, `@cortex` and the Cortex chat with app-action tools (I23; T23a–T23b) |
+| `T24-terminal-permission-mode.md` | every terminal Claude starts with an explicit `--permission-mode`, shown and changeable on the tab (I25; T24a) |
+| `T25-updates.md` | updates, code only, macOS: in-app updater inert without a key, release CI on `v*` tags, CI on every push (I27; T25a–T25b) |
+| `T26-portability-ratchet.md` | `portability` check: Windows compile errors ≤ baseline 126, Unix-API allowlist that only shrinks (I28 round 0; T26a) |
+
+I26 (terminal, Claude and chat: one clear model) has no spec yet: it needs a hands-on pass with Francesco first.
 
 Plan: `../piano-tauri.md` rev. 3. Bot: `../spec-bot-v1.md` rev. 2.
 

@@ -254,7 +254,7 @@ left=$(pgrep -f "$D" | wc -l | tr -d ' ')
 out=$(launch 4); code=$?
 line4=$(print -r -- "$out" | grep '"smoke":"')
 echo "resume-all 4: exit $code: $line4"
-[[ $code == 0 && $line4 == *"\"location\":{\"id\":\"$ALFA\",\"kind\":\"project\"}"* || $line4 == *"\"location\":{\"kind\":\"project\",\"id\":\"$ALFA\"}"* ]] || { echo "  FAILED: launch 4 did not reopen on alfa"; fail=1 }
+[[ $code == 0 && ( $line4 == *"\"location\":{\"id\":\"$ALFA\",\"kind\":\"project\"}"* || $line4 == *"\"location\":{\"kind\":\"project\",\"id\":\"$ALFA\"}"* ) ]] || { echo "  FAILED: launch 4 did not reopen on alfa"; fail=1 }
 started4=$(print -r -- "$line4" | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("processesStarted", -1))' 2>/dev/null || echo -1)
 started4=$(( started4 + $(wc -l < $LOG | tr -d ' ') ))
 [[ $started4 == 0 ]] || { echo "  FAILED: $started4 processes started after the crash"; fail=1 }

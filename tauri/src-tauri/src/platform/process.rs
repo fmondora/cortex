@@ -127,7 +127,8 @@ pub fn executable_candidates(dir: &str, name: &str) -> Vec<String> {
     imp::executable_candidates(dir, name)
 }
 
-/// What [`windows_program_name`] gives for an 8.3 short name (listed as a wrapper on Windows).
+/// What [`windows_program_name`] gives for an ambiguous name: an 8.3 short name or one with a `:`
+/// (listed as a wrapper on Windows).
 pub const WINDOWS_SHORT_NAME: &str = "~8.3";
 
 /// Extensions Windows may run or hand to a host (dropped from a name, repeatedly).
@@ -137,23 +138,26 @@ const RUNNABLE_EXTENSIONS: &[&str] = &[
 ];
 
 /// The program's name as the permission lists know it, normalized the way Windows resolves it:
-/// the last component split on `\` or `/`, lower case, anything after `:` (a stream) cut,
+/// the last component split on `\` or `/`, lower case, a drive prefix (`c:cmd.exe`) dropped,
 /// trailing dots and spaces trimmed and runnable extensions dropped until nothing changes
-/// (`C:\x\POWERSHELL.EXE.` = `powershell`). An 8.3 short name (`~` then a digit) becomes
-/// `~8.3`, listed as a wrapper. Pure: tested on every target.
+/// (`C:\x\POWERSHELL.EXE.` = `powershell`). An 8.3 short name (`~` then a digit) or a name that
+/// still has a `:` (an alternate stream) becomes `~8.3`, listed as a wrapper. Pure: tested on every
+/// target.
 pub fn windows_program_name(program: &str) -> String {
     let mut name = program
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(program)
         .to_lowercase();
-    if let Some((head, _stream)) = name.split_once(':') {
-        name = head.to_string();
+    let b = name.as_bytes();
+    if b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        name = name[2..].to_string();
     }
-    if name
-        .as_bytes()
-        .windows(2)
-        .any(|w| w[0] == b'~' && w[1].is_ascii_digit())
+    if name.contains(':')
+        || name
+            .as_bytes()
+            .windows(2)
+            .any(|w| w[0] == b'~' && w[1].is_ascii_digit())
     {
         return WINDOWS_SHORT_NAME.to_string();
     }
@@ -998,7 +1002,10 @@ mod tests {
         assert_eq!(windows_program_name("cmd.exe."), "cmd");
         assert_eq!(windows_program_name("POWERSHELL.EXE. "), "powershell");
         assert_eq!(windows_program_name("wsl.exe.exe"), "wsl");
-        assert_eq!(windows_program_name("cmd.exe:stream"), "cmd");
+        assert_eq!(windows_program_name("cmd.exe:stream"), "~8.3");
+        assert_eq!(windows_program_name("C:cmd.exe"), "cmd");
+        assert_eq!(windows_program_name("c:powershell.exe"), "powershell");
+        assert_eq!(windows_program_name("c:x:y"), "~8.3");
         assert_eq!(windows_program_name(r"C:\PROGRA~1\POWERS~1.EXE"), "~8.3");
     }
 

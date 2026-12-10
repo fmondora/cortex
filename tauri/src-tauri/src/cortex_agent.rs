@@ -74,6 +74,15 @@ pub const AGENT_INSTRUCTION_FILES: [&str; 6] = [
     "QWEN.md",
 ];
 
+/// `name` is one the engines load as instructions ([`AGENT_INSTRUCTION_FILES`]), compared as a
+/// case-insensitive file system does.
+pub fn is_agent_instruction_file(name: &str) -> bool {
+    let folded = fold_name(name);
+    AGENT_INSTRUCTION_FILES
+        .iter()
+        .any(|n| fold_name(n) == folded)
+}
+
 /// A name as a case-insensitive file system compares it (APFS folds `ſ` to `s` and the Kelvin sign
 /// to `k`, beyond the usual lower case).
 fn fold_name(name: &str) -> String {

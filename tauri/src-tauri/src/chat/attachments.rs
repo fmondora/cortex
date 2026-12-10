@@ -52,8 +52,12 @@ pub struct AttachOutcome {
     pub refused: Vec<Refused>,
 }
 
+/// Put before an instruction file's name (`CLAUDE.md` → `attached-CLAUDE.md`).
+pub const INSTRUCTION_PREFIX: &str = "attached-";
+
 /// A stored file name from a user's one: separators, control characters and leading dots removed,
-/// cut at [`MAX_NAME_BYTES`] keeping the extension; empty → `attachment`.
+/// cut at [`MAX_NAME_BYTES`] keeping the extension; empty → `attachment`; an instruction file's name
+/// (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md`…, any case) prefixed with `attached-`.
 pub fn sanitize(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = base
@@ -66,6 +70,12 @@ pub fn sanitize(name: &str) -> String {
         .to_string();
     let cleaned = if cleaned.is_empty() {
         "attachment".to_string()
+    } else {
+        cleaned
+    };
+    // Review L4: an attachment never carries a name the engines load as instructions.
+    let cleaned = if crate::cortex_agent::is_agent_instruction_file(&cleaned) {
+        format!("{INSTRUCTION_PREFIX}{cleaned}")
     } else {
         cleaned
     };

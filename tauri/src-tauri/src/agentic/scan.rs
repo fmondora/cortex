@@ -400,8 +400,12 @@ fn instructions(ctx: &mut Ctx) -> Vec<Instruction> {
                 if e.name.starts_with('.') || EXCLUDED.contains(&e.name.as_str()) {
                     continue;
                 }
-                // Bot folders are not project folders: no nested instructions there.
-                if ctx.opts.bot && depth == 0 && matches!(e.name.as_str(), "chats" | "registro") {
+                // Bot folders are not project folders: no nested instructions there (nor in the
+                // chats' attachments, review L4).
+                if ctx.opts.bot
+                    && depth == 0
+                    && matches!(e.name.as_str(), "chats" | "registro" | crate::chat::attachments::DIR)
+                {
                     continue;
                 }
                 if depth + 1 > ctx.opts.max_depth {

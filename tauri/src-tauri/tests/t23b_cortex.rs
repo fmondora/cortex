@@ -612,6 +612,66 @@ fn create_runs_from_an_edit_chat_and_undo_moves_it_to_the_trash() {
 }
 
 #[test]
+fn create_refuses_hidden_folders_and_instruction_files() {
+    let e = env();
+    // A symlink inside the area that leads to a hidden folder.
+    std::fs::create_dir_all(e.water.join(".claude/commands")).unwrap();
+    std::os::unix::fs::symlink(e.water.join(".claude"), e.water.join("tools")).unwrap();
+    let before = walk_all(&e.water);
+    for origin in [
+        turn(Origin::Area {
+            area_id: WATER.into(),
+            edit: true,
+        }),
+        in_water(),
+    ] {
+        for (args, says) in [
+            (json!({ "title": "deploy", "folder": ".claude/commands" }), "“.claude” is a hidden folder"),
+            (json!({ "title": "x", "folder": "a/.hidden/b" }), "“.hidden” is a hidden folder"),
+            (json!({ "title": "x", "folder": "./.git" }), "“.git” is a hidden folder"),
+            (json!({ "title": "x", "folder": "tools/commands" }), "leads to the hidden folder “.claude”"),
+            (json!({ "title": "x", "folder": "tools/commands/new" }), "leads to the hidden folder “.claude”"),
+            (json!({ "title": "CLAUDE" }), "“CLAUDE.md” would become instructions"),
+            (json!({ "title": "claude.md" }), "“CLAUDE.md” would become instructions"),
+            (json!({ "title": "CLAUDE.local" }), "“CLAUDE.local.md” would become instructions"),
+            (json!({ "title": " Agents " }), "“AGENTS.md” would become instructions"),
+            (json!({ "title": "AGENT\u{17F}" }), "“AGENTS.md” would become instructions"),
+            (json!({ "title": "agents.override" }), "“AGENTS.override.md” would become instructions"),
+            (json!({ "title": "QWEN" }), "“QWEN.md” would become instructions"),
+            (json!({ "title": "Claude", "folder": "notes" }), "“CLAUDE.md” would become instructions"),
+        ] {
+            let err = e.cortex.call(&origin, ca::CREATE, &args).unwrap_err();
+            assert!(err.contains(says), "{args}: {err}");
+        }
+    }
+    assert_eq!(walk_all(&e.water), before, "nothing was written");
+    assert!(e.lines().is_empty(), "no pending question either");
+    // A visible folder and an ordinary title still work.
+    let t = turn(Origin::Area {
+        area_id: WATER.into(),
+        edit: true,
+    });
+    let v = ok(e.cortex.call(&t, ca::CREATE, &json!({ "title": "Claude notes", "folder": "notes" })));
+    assert_eq!(v["path"], "notes/Claude notes.md");
+}
+
+fn walk_all(root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for en in std::fs::read_dir(&d).unwrap() {
+            let p = en.unwrap().path();
+            if p.is_dir() && !p.is_symlink() {
+                stack.push(p.clone());
+            }
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
 fn create_undo_is_refused_after_an_edit() {
     let e = env();
     let t = turn(Origin::Area {
@@ -1240,6 +1300,151 @@ fn a_bot_writing_at_cortex_into_a_chat_does_not_reach_cortex() {
         arg_after(&args, "--allowedTools").as_deref(),
         Some("mcp__cortex")
     );
+}
+
+/// An agent turn («ciao»), then an `@cortex` turn: the last user message is Cortex's.
+fn chat_ending_with_cortex(t: &Turn, first: &str) -> String {
+    let c = t
+        .chats
+        .create(&t.project, CreateChatOpts::default())
+        .unwrap();
+    for text in [first, "@cortex pinna kpi-acqua [scenario:cortex]"] {
+        let col = Collector::new();
+        t.chats.send(&t.project, &c.id, text, col.sink()).unwrap();
+        col.wait_finished(T);
+    }
+    let conv = t.chats.open(WATER, &c.id).unwrap();
+    let last = conv.last_user_message().unwrap();
+    assert_eq!(last.via.as_deref(), Some(ca::VIA));
+    c.id
+}
+
+fn assert_agent_prompt(t: &Turn, expected: &str) {
+    let (args, _) = calls(&t.log).pop().unwrap();
+    assert_ne!(
+        arg_after(&args, "--allowedTools").as_deref(),
+        Some("mcp__cortex")
+    );
+    assert!(args[1].contains(expected), "{:?}", args[1]);
+    assert!(!args[1].contains("pinna kpi-acqua"), "{:?}", args[1]);
+}
+
+#[test]
+fn restart_with_summary_never_sends_the_at_cortex_message_to_the_agent() {
+    let t = turn_env();
+    let id = chat_ending_with_cortex(&t, "ciao");
+    let col = Collector::new();
+    let turn = t
+        .chats
+        .restart_with_summary(&t.project, &id, col.sink())
+        .unwrap();
+    assert!(turn.is_some());
+    col.wait_finished(T);
+    assert_agent_prompt(&t, "ciao");
+}
+
+#[test]
+fn allow_after_an_at_cortex_turn_resends_the_agents_message() {
+    use cortex_tauri_lib::chat::store::{GrantScope, PermissionGrant};
+    let t = turn_env();
+    let id = chat_ending_with_cortex(&t, "run it [scenario:denial]");
+    let conv = t.chats.open(WATER, &id).unwrap();
+    let notice = conv
+        .messages
+        .iter()
+        .find(|m| m.permission_notice.is_some())
+        .expect("the denial box")
+        .id
+        .clone();
+    let col = Collector::new();
+    let turn = t
+        .chats
+        .allow_denied(
+            &t.project,
+            &id,
+            &notice,
+            PermissionGrant::Rule {
+                rule: "Bash(echo ciao)".into(),
+            },
+            GrantScope::Chat,
+            false,
+            col.sink(),
+        )
+        .unwrap();
+    assert!(turn.is_some(), "the agent's message is sent again");
+    col.wait_finished(T);
+    assert_agent_prompt(&t, "run it");
+}
+
+#[test]
+fn retry_of_an_at_cortex_message_without_cortex_is_refused() {
+    let t = turn_env();
+    let id = chat_ending_with_cortex(&t, "ciao");
+    let before = calls(&t.log).len();
+    // The same chats without a Cortex planner: the message must not fall back to the agent.
+    let bare = ChatStore::new(isolated_gate(&t.data), EditLock::new(), config("ok", &t.log));
+    let col = Collector::new();
+    let err = bare.retry(&t.project, &id, col.sink()).unwrap_err();
+    assert_eq!(err.kind(), "conflict", "{err}");
+    assert_eq!(calls(&t.log).len(), before);
+}
+
+/* ---------- Review L2: symbolic links in `<data>/cortex/` ---------- */
+
+fn action_line(id: &str) -> ActionLine {
+    ActionLine {
+        id: id.into(),
+        at: "2026-12-10T08:00:00Z".into(),
+        chat_id: CHAT.into(),
+        tool: ca::PIN.into(),
+        args: json!({}),
+        result: json!({ "status": "done", "text": "Pinned." }),
+        undone_at: None,
+    }
+}
+
+#[test]
+fn a_symlinked_cortex_folder_is_refused_and_nothing_outside_is_touched() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tmp();
+    let data = d.path().join("data");
+    let outside = d.path().join("outside");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let theirs = format!("{}\n", serde_json::to_string(&action_line("THEIRS")).unwrap());
+    std::fs::write(outside.join(ca::ACTIONS_FILE), &theirs).unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(&outside, ca::home(&data)).unwrap();
+
+    // No chmod of the target, no folder made through the link.
+    let err = ca::ensure_home(&data).unwrap_err();
+    assert!(err.message().contains("symbolic link"), "{}", err.message());
+    assert_eq!(
+        std::fs::metadata(&outside).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    // The log neither reads nor appends through it.
+    let log = ca::ActionLog::new(&data);
+    assert!(log.lines().is_empty());
+    assert!(log.append(&action_line("MINE"), true).is_err());
+    assert_eq!(std::fs::read_to_string(outside.join(ca::ACTIONS_FILE)).unwrap(), theirs);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
+}
+
+#[test]
+fn a_symlinked_action_log_is_neither_read_nor_appended() {
+    let d = tmp();
+    let data = d.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let home = ca::ensure_home(&data).unwrap();
+    let outside = d.path().join("elsewhere.jsonl");
+    let theirs = format!("{}\n", serde_json::to_string(&action_line("THEIRS")).unwrap());
+    std::fs::write(&outside, &theirs).unwrap();
+    std::os::unix::fs::symlink(&outside, home.join(ca::ACTIONS_FILE)).unwrap();
+    let log = ca::ActionLog::new(&data);
+    assert!(log.lines().is_empty());
+    assert!(log.append(&action_line("MINE"), true).is_err());
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), theirs);
 }
 
 #[test]

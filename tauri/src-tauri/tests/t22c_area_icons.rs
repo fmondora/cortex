@@ -354,3 +354,62 @@ fn ipc_sample_round_trips() {
     assert_eq!(t.len(), 3);
     assert_eq!(t[2].kind, IconKind::Image);
 }
+
+/* ---------- Review L2: symbolic links in `area-icons/` ---------- */
+
+fn listing(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let p = e.unwrap().path();
+            (
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+                std::fs::read(&p).unwrap(),
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_symlinked_icons_folder_is_never_read_written_or_emptied() {
+    let e = env();
+    let s = e.store();
+    s.set_icon_image(A, &e.picture("a.png", 64, 64, ImageFormat::Png))
+        .unwrap();
+    // `area-icons` becomes a link to a folder outside the data folder holding a file of that name.
+    let outside = e.pics.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join(area_icons::image_name(A)), b"keep me").unwrap();
+    std::fs::remove_dir_all(e.data.join(ICONS_DIR)).unwrap();
+    std::os::unix::fs::symlink(&outside, e.data.join(ICONS_DIR)).unwrap();
+    let before = listing(&outside);
+
+    // Not read through the link.
+    let list = s.icons();
+    assert!(view(&list, A).unwrap().data_url.is_none());
+    // Not written through it.
+    let r = s.set_icon_image(B, &e.picture("b.png", 40, 40, ImageFormat::Png));
+    assert!(matches!(r, Err(CortexError::Conflict(ref m)) if m.contains("symbolic link")), "{r:?}");
+    // Not emptied through it: removing A's icon leaves the outside file alone.
+    s.remove_icon(A).unwrap();
+    assert_eq!(listing(&outside), before);
+}
+
+#[test]
+fn a_symlinked_icon_image_is_neither_read_nor_followed_on_removal() {
+    let e = env();
+    let s = e.store();
+    s.set_icon_image(A, &e.picture("a.png", 64, 64, ImageFormat::Png))
+        .unwrap();
+    let outside = e.pics.join("secret.png");
+    std::fs::write(&outside, b"not an icon").unwrap();
+    std::fs::remove_file(e.image(A)).unwrap();
+    std::os::unix::fs::symlink(&outside, e.image(A)).unwrap();
+    assert!(view(&s.icons(), A).unwrap().data_url.is_none());
+    s.remove_icon(A).unwrap();
+    assert_eq!(std::fs::read(&outside).unwrap(), b"not an icon");
+    // The link is left as it is (never removed through or as the image).
+    assert!(std::fs::symlink_metadata(e.image(A)).unwrap().file_type().is_symlink());
+}

@@ -245,6 +245,19 @@ pub fn proposal(dir: &Path) -> Option<SoulProposal> {
 }
 
 /// From the user's chat message: if it contains a rule, prepares (or replaces) the proposal.
+/// The «From now on …» proposal for a message the user sent in the bot's chat: none for an
+/// `@cortex` message, which is for Cortex, not for the bot (review N3).
+pub fn propose_from_chat_message(
+    store: &BotStore,
+    dir: &Path,
+    text: &str,
+) -> CortexResult<Option<SoulProposal>> {
+    if crate::cortex_agent::is_cortex_message(text) {
+        return Ok(None);
+    }
+    propose_from_message(store, dir, text)
+}
+
 pub fn propose_from_message(
     store: &BotStore,
     dir: &Path,

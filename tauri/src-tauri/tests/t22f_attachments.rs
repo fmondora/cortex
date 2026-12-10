@@ -128,6 +128,20 @@ fn names_are_sanitised_and_collisions_suffixed() {
     assert_eq!(attachments::sanitize("dir\\sub\\x.png"), "x.png");
     assert_eq!(attachments::sanitize("re:port.pdf"), "report.pdf");
     assert_eq!(attachments::sanitize(""), "attachment");
+    // Review L4: instruction file names never land as such in a chat's attachments folder.
+    for (given, stored) in [
+        ("CLAUDE.md", "attached-CLAUDE.md"),
+        ("claude.md", "attached-claude.md"),
+        ("Agents.MD", "attached-Agents.MD"),
+        ("GEMINI.md", "attached-GEMINI.md"),
+        ("qwen.md", "attached-qwen.md"),
+        ("dir/AGENTS.md", "attached-AGENTS.md"),
+        (".CLAUDE.md", "attached-CLAUDE.md"),
+    ] {
+        assert_eq!(attachments::sanitize(given), stored, "{given}");
+    }
+    assert_eq!(attachments::sanitize("CLAUDE.md.txt"), "CLAUDE.md.txt");
+    assert_eq!(attachments::sanitize("my-CLAUDE.md"), "my-CLAUDE.md");
     assert_eq!(attachments::sanitize("/"), "attachment");
     let long = format!("{}.pdf", "è".repeat(300));
     let cut = attachments::sanitize(&long);

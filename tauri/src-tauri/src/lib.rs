@@ -707,9 +707,12 @@ fn send_message(
 ) -> CortexResult<String> {
     let (chats, p) = state.chat_target(&project_id)?;
     if let Some(bot) = bots::place_bot_id(&project_id) {
-        // «From now on …»: a proposal to edit SOUL.md (Apply or Discard in the chat).
+        // «From now on …»: a proposal to edit SOUL.md (Apply or Discard in the chat); never for an
+        // «@cortex …» message.
         if let Ok(dir) = state.bots.store.dir(&bot) {
-            if let Ok(Some(_)) = bots::soul::propose_from_message(&state.bots.store, &dir, &text) {
+            if let Ok(Some(_)) =
+                bots::soul::propose_from_chat_message(&state.bots.store, &dir, &text)
+            {
                 let _ = app.emit("bots-changed", ());
             }
         }
@@ -4894,6 +4897,9 @@ pub fn run() {
     if let Some(c) = &fake_clock {
         runner_config.clock = c.clock();
     }
+    // The `bot-codex` / `bot-qwen` smokes drive the adapter on the fake CLI even while the
+    // capability table keeps the platform off (never the real CLI, never outside a debug smoke).
+    runner_config.unverified_engines = engine_smoke::runs_unverified(smoke_mode.as_deref());
     let bot_runner = bots::runner::BotRunner::new(
         Arc::clone(&bot_store),
         Arc::clone(&task_store),

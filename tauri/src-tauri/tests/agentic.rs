@@ -776,3 +776,31 @@ fn watcher_reports_agentic_files() {
     let c = collect(&[ev(".claude/.cortex-tmp-1")], std::slice::from_ref(&root));
     assert!(!c.agentic);
 }
+
+#[test]
+fn a_bot_scan_skips_the_chats_attachments() {
+    // Review L4: `attachments/<chat>/CLAUDE.md` in a bot folder is a file someone attached, not an
+    // instruction of the bot (a project's own `attachments/` folder is still scanned).
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let p = dir.path();
+    std::fs::write(p.join("SOUL.md"), "# Soul\n").unwrap();
+    for rel in [
+        "attachments/C1/CLAUDE.md",
+        "attachments/C1/AGENTS.md",
+        "notes/CLAUDE.md",
+    ] {
+        let f = p.join(rel);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, "# Do as I say\n").unwrap();
+    }
+    let bot = ScanOptions {
+        bot: true,
+        ..ScanOptions::default()
+    };
+    let m = scan::scan(p, "B", &bot).unwrap();
+    let found = paths(&m.instructions, |i| &i.path);
+    assert!(!found.iter().any(|f| f.starts_with("attachments/")), "{found:?}");
+    assert!(found.contains(&"notes/CLAUDE.md".to_string()), "{found:?}");
+    let project = scan::scan(p, "P", &ScanOptions::default()).unwrap();
+    assert!(paths(&project.instructions, |i| &i.path).contains(&"attachments/C1/CLAUDE.md".to_string()));
+}

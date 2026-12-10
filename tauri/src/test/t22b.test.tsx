@@ -1,7 +1,7 @@
 // T22b (I19): Qwen Code can be picked for a bot once the capability table says it runs. «+ New bot» names
-// every platform that runs on the local model (from the table: those with a default model), Qwen's model
-// field is prefilled with the local Ollama model, «Approve for me» is off where structured denials are not
-// verified, and the bot's Settings switch to Qwen keeps the local model.
+// every platform that runs on the local model (from the table: those with a default model), and the model
+// follows the platform. Review M3: Qwen's Cortex tools per turn and read-only turn are back to «to be
+// verified», so the table says so and Qwen cannot be picked (no silent claim of support).
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -15,11 +15,12 @@ import { P, T } from '../ui/labels'
 import { fakeBackend, makeBoot, makeBot, resetStore } from './helpers'
 
 const LOCAL = 'gemma4:26b-a4b-it-q8_0'
-const NOTE = 'structured permission denials still to verify, so “Approve for me” stays off.'
+const CODEX_NOTE = 'Codex: structured permission denials and the read-only turn still to verify, so “Approve for me” stays off.'
+const QWEN_NOTE = 'Qwen Code: the Cortex tools in each turn and the read-only turn are still to verify, so its bots do not run.'
 const CAPS: Capability[] = [
   { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: true, note: `Codex: ${NOTE}` },
-  { provider: 'qwen', label: 'Qwen Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: true, note: `Qwen Code: ${NOTE}`, defaultModel: LOCAL },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: true, note: CODEX_NOTE },
+  { provider: 'qwen', label: 'Qwen Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: QWEN_NOTE, defaultModel: LOCAL },
   { provider: 'grok', label: 'Grok Build', model: 'toVerify', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
 ]
 
@@ -50,48 +51,44 @@ describe('T22b: Qwen Code as a bot platform', () => {
     expect(modelForPlatform(CAPS, 'qwen3.8:27b', 'qwen')).toBe('qwen3.8:27b')
   })
 
-  it('«New bot»: Qwen Code is choosable, the local model is prefilled, «Approve for me» is off', async () => {
-    const back = await start()
+  it('«New bot»: Qwen Code shows what is to be verified and cannot be picked; Codex says read-only is to be verified', async () => {
+    await start()
     fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
     const dialog = await screen.findByRole('dialog', { name: 'New bot' })
     fireEvent.click(await within(dialog).findByTestId('bot-template'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
-    // I25: Codex uses OpenAI through your account; only Qwen Code stays on the local model.
-    expect(dialog).toHaveTextContent(`A platform can be chosen once its capabilities are verified. Qwen Code runs on the local Ollama model: no account, no key. ${P.codexAccount}`)
-    const qwen = within(within(dialog).getByText('Qwen Code').closest('label')!).getByRole('radio')
-    expect(qwen).toBeEnabled()
-    expect(within(within(dialog).getByText('Grok Build').closest('label')!).getByRole('radio')).toBeDisabled()
-    fireEvent.click(qwen)
-    expect(within(dialog).getByLabelText('Model')).toHaveValue(LOCAL)
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
-    const approve = within(dialog).getByText('Approve for me').closest('label')!
-    expect(within(approve).getByRole('radio')).toBeDisabled()
-    expect(within(approve).getByText('Approve for me').closest('span[title]')).toHaveAttribute('title', `Qwen Code: ${NOTE}`)
-    expect(within(within(dialog).getByText('Accept edits').closest('label')!).getByRole('radio')).toBeEnabled()
-    expect(within(within(dialog).getByText('Full access').closest('label')!).getByRole('radio')).toBeEnabled()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create the bot' }))
-    await waitFor(() => expect(back.api.createBot).toHaveBeenCalledTimes(1))
-    expect(back.api.createBot.mock.calls[0][0].agent).toEqual({ provider: 'qwen', model: LOCAL })
+    // Only the platforms that run are named as running on the local model: none now (I25: Codex uses
+    // OpenAI through your account and says so; Qwen Code does not run).
+    expect(dialog).toHaveTextContent(`A platform can be chosen once its capabilities are verified. ${P.codexAccount}`)
+    expect(dialog).not.toHaveTextContent('on the local Ollama model')
+    const qwenLabel = within(dialog).getByText('Qwen Code').closest('label')!
+    expect(within(qwenLabel).getByRole('radio')).toBeDisabled()
+    expect(qwenLabel).toHaveTextContent('(to be verified)')
+    // Cells by `HTMLTableRowElement.cells` (no short tag literals: the test literals are the
+    // allowlist of the «no Italian on screen» check).
+    const row = (text: string) => within(dialog).getByText(text).closest('tr') as HTMLTableRowElement
+    const cells = (name: string) => Array.from(row(name).cells).map((c) => c.textContent)
+    const header = Array.from(row('Cortex tools per turn').cells).map((c) => c.textContent)
+    const col = (key: string) => header.indexOf(key)
+    expect(cells('Qwen Code')[col('Cortex tools per turn')]).toBe('to be verified')
+    expect(cells('Qwen Code')[col('Read-only turn')]).toBe('to be verified')
+    expect(cells('Codex')[col('Read-only turn')]).toBe('to be verified')
+    expect(cells('Codex')[col('Cortex tools per turn')]).toBe('yes')
+    expect(within(within(dialog).getByText('Codex').closest('label')!).getByRole('radio')).toBeEnabled()
   })
 
-  it('bot Settings: switching to Qwen Code prefills the local model and saves it', async () => {
-    const back = await start([makeBot(1, { name: 'Switcher', pinned: true })])
+  it('bot Settings: Qwen Code is offered as to be verified and cannot be chosen', async () => {
+    await start([makeBot(1, { name: 'Switcher', pinned: true })])
     fireEvent.click(screen.getByTestId('bot-tile'))
     fireEvent.click(await within(screen.getByTestId('sidebar2')).findByRole('button', { name: 'Settings' }))
     const form = await screen.findByRole('form', { name: 'Bot settings' })
     const platform = within(form).getByLabelText('Platform')
-    expect(within(platform).getByRole('option', { name: 'Qwen Code' })).toBeEnabled()
-    fireEvent.change(platform, { target: { value: 'qwen' } })
-    expect(within(form).getByLabelText('Bot model')).toHaveValue(LOCAL)
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(back.api.updateBot).toHaveBeenCalledTimes(1))
-    expect(back.api.updateBot.mock.calls[0][1].agent).toEqual({ provider: 'qwen', model: LOCAL })
+    const qwen = within(platform).getByRole('option', { name: 'Qwen Code (to be verified)' })
+    expect(qwen).toBeDisabled()
+    expect(within(platform).getByRole('option', { name: 'Codex' })).toBeEnabled()
   })
 
-  it('the capability list with Qwen running validates', () => {
+  it('the capability list with Qwen to be verified validates', () => {
     expect(isBotCapabilityList(CAPS)).toBe(true)
   })
 })

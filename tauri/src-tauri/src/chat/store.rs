@@ -2160,12 +2160,17 @@ impl ChatStore {
         let full_prompt = Self::prompt_of(&self.data_dir, last);
         // T23b: a retry goes to Cortex only if the message did (marked when the user sent it), never
         // by reading the text again: a bot's «@cortex …» stays the agent's.
+        let to_cortex = last.via.as_deref() == Some(crate::cortex_agent::VIA);
         let cortex = match self.cortex_kind(&c, &prompt) {
-            Some(CortexKind::OneShot) if last.via.as_deref() != Some(crate::cortex_agent::VIA) => {
-                None
-            }
+            Some(CortexKind::OneShot) if !to_cortex => None,
             k => k,
         };
+        // An `@cortex` message never goes to the chat's agent: without Cortex it is not sent at all.
+        if to_cortex && cortex != Some(CortexKind::OneShot) {
+            return Err(CortexError::Conflict(
+                "That message was for Cortex, which is not available in this chat now.".into(),
+            ));
+        }
         self.mutate(&cid, Save::Now, |c| {
             while c.messages.last().is_some_and(|m| m.failure.is_some()) {
                 c.messages.pop();
@@ -2212,7 +2217,7 @@ impl ChatStore {
             c.messages.push(Message::system(
                 "New Claude session with a summary of the latest exchanges (built by Cortex, without a model).",
             ));
-            c.last_user_message().map(|m| Self::prompt_of(&data_dir, m))
+            c.last_agent_message().map(|m| Self::prompt_of(&data_dir, m))
         })?;
         match prompt {
             Some(p) => self
@@ -2290,11 +2295,17 @@ impl ChatStore {
                 }
             }
             c.touch();
-            let latest = idx.is_some_and(|i| !c.messages[i + 1..].iter().any(|m| m.role == Role::User));
+            // An `@cortex` exchange after the box is not the agent's: it does not make the box stale,
+            // and it is never the message sent again.
+            let latest = idx.is_some_and(|i| {
+                !c.messages[i + 1..].iter().any(|m| {
+                    m.role == Role::User && m.via.as_deref() != Some(crate::cortex_agent::VIA)
+                })
+            });
             let covered = idx
                 .and_then(|i| c.messages[i].permission_notice.as_ref())
                 .is_some_and(|n| n.denials.iter().all(|d| is_granted(d, &n.added)));
-            let prompt = c.last_user_message().map(|m| Self::prompt_of(&data_dir, m));
+            let prompt = c.last_agent_message().map(|m| Self::prompt_of(&data_dir, m));
             if latest && covered {
                 if let Some(p) = prompt {
                     let added = idx

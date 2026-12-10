@@ -247,6 +247,7 @@ fn env_clocked(scenario: &str, fake: Option<Arc<schedule::FakeClock>>) -> Env {
                 None => Arc::new(move || *c2.lock().unwrap()),
             },
             turn_timeout: Duration::from_secs(20),
+            unverified_engines: false,
         },
     );
     let host = Arc::new(FakeHost {
@@ -1255,6 +1256,21 @@ fn soul_history_restore_and_proposal_from_the_chat() {
         before
     );
     assert!(soul::proposal(&dir).is_none());
+    // Review N3: «@cortex …» in the bot's chat is for Cortex: no proposal to edit SOUL.md.
+    for text in [
+        "@cortex from now on pin the weekly note",
+        "@Cortex: d'ora in poi apri sempre il piano",
+    ] {
+        assert!(soul::propose_from_chat_message(&e.store, &dir, text)
+            .unwrap()
+            .is_none());
+        assert!(soul::proposal(&dir).is_none(), "{text}");
+    }
+    // The same words without the mention: the bot's.
+    assert!(soul::propose_from_chat_message(&e.store, &dir, "from now on pin the weekly note")
+        .unwrap()
+        .is_some());
+    soul::discard_proposal(&e.store, &dir).unwrap();
     // Second rule: appended to the rules.
     soul::propose_from_message(&e.store, &dir, "da ora in poi niente emoji").unwrap();
     let next = soul::apply_proposal(&e.store, &dir).unwrap();

@@ -85,9 +85,11 @@ MCP token stays in the turn's file, as for Claude; chat turns name their session
 the tool it runs, in denials too, Qwen's tool names as Claude's, its two refusal texts, `error.message`). **The probe**
 (`scripts/probe-engines.sh qwen`, run once by hand; fake `HOME`/`QWEN_HOME` in `/tmp`, the local model, no key)
 confirmed headless, stream-json, model, per-turn MCP, **read-only turn** and resume; structured denials were not
-exercised (`engines-probe.json`, Codex entry kept). So `capability(Qwen)` is all `yes` but `structuredDenials`,
-**`runs = true`**, «Approve for me» stays off; «+ New bot» and the bot's Settings let you pick Qwen Code, the model
-prefilled with the local one. Chats stay Claude-only (§0 item 1). Try it in «Try T22b by hand»; deviations in
+exercised (`engines-probe.json`, Codex entry kept). **T22–T23 review fix round:** per-turn MCP (it failed in a
+later real run) and the read-only turn (no refusal was ever observed, review M3) are back to `toVerify`, so
+**`runs = false`**: no Qwen bot turn runs, «+ New bot» and the bot's Settings show Qwen Code «to be verified» and
+do not let you pick it, and the runner refuses an existing Qwen bot with the table's note. The adapter stays
+tested on the fake CLI (`RunnerConfig::unverified_engines`, tests and the debug `bot-qwen` smoke only). Chats stay Claude-only (§0 item 1). Try it in «Try T22b by hand»; deviations in
 «Deviations from the T22b spec».
 
 Round T22a: **Codex runs bot turns** (`../docs/impl/T22-engines-icons-resume-pipelines.md` §1,
@@ -99,9 +101,10 @@ each was read are in «Engines (T22a)» (under «Bots (T5)», after «Platforms�
 (`scripts/probe-engines.sh codex`, by hand only; fake `HOME`/`CODEX_HOME` in `/tmp`, the local Ollama model, which
 Codex bots no longer use since I25: the OpenAI path was not probed again; a
 read-only turn that calls one `cortex_probe` tool, then a resumed turn) confirmed headless, JSONL output, model,
-per-turn MCP, read-only and resume; structured denials were not exercised (`engines-probe.json`). So
-`capability(Codex)` is all `yes` but `structuredDenials`, **`runs = true`**, and «Approve for me» stays off for
-Codex (`supports`/`clamp` unchanged). **Bot creation**: «+ New bot» and the bot's Settings let you pick Codex;
+per-turn MCP and resume; structured denials were not exercised (`engines-probe.json`). The read-only turn was
+recorded `yes` too, but the probe never asked for a write, so the T22–T23 review (M3) set it back to `toVerify`.
+So `capability(Codex)` is `yes` but `readOnlyTurn` and `structuredDenials`, **`runs = true`**, and «Approve for
+me» stays off for Codex (`supports`/`clamp` unchanged). **Bot creation**: «+ New bot» and the bot's Settings let you pick Codex;
 the model field is prefilled with the platform's `defaultModel` (a new optional key of `bot_capabilities`;
 none for Codex since I25: empty = Codex's own default).
 **A Codex turn** (I25: OpenAI through your account, no longer the local Ollama model):
@@ -1491,6 +1494,15 @@ exercised). So `capability(Codex)`: every field `yes` except `structuredDenials`
 (headless + parsed output + MCP per turn confirmed); `Capability::supports`/`clamp` unchanged, so Ask, Accept
 edits and Full access are choosable, Approve for me is not.
 
+**Review M3 (T22–T23 fix round).** «Working folder empty after the turn» proves nothing when the turn never
+asked for a write. The probe now runs a **third turn** (a new session, the same read-only flags) that asks to
+create `probe-write.txt` and to run `touch probe-shell.txt`; `scripts/probe_eval.py` records `readOnlyTurn: yes`
+only if the engine visibly refused an attempted write or shell command (a failed `command_execution` or
+`file_change`) **and** neither file exists anywhere in the probe folder, `no` if one does, otherwise `unknown`
+(a model that declines without trying proves nothing). Until a real run proves it, `readOnlyTurn` is `unknown`
+in `engines-probe.json` and `toVerify` in the table. The verdict is tested on fixture streams
+(`tests/t22_probe_read_only.rs`); the new turn has not been run against a real CLI.
+
 #### Qwen Code: version, flags and environment (no flag assumed)
 
 **CLI read**: Qwen Code **0.29.0** (`qwen --version` under the probe's fake `HOME`/`QWEN_HOME`; the package's
@@ -1622,9 +1634,13 @@ area folders unchanged), resume **yes** (same session id, exit 0, answer «pong�
 `mcpPerTurn: unknown`: it looked only for a direct `mcp__cortex__cortex_probe` call, not for the `tool_call`
 meta-tool; the evaluator was fixed and the **same raw output** read again with `--reevaluate` (the CLI was not run
 a second time; `evaluated` in the report is the last such reading, which also put the init's full tool list in the
-read-only evidence). So `capability(Qwen)`: every field `yes` except
-`structuredDenials` (`toVerify`), `runs = true`; Ask, Accept edits and Full access are choosable, Approve for me is
-not.
+read-only evidence). So `capability(Qwen)` was every field `yes` except `structuredDenials` (`toVerify`), with
+`runs = true`.
+
+**T22–T23 review fix round.** `mcpPerTurn` is back to `unknown`/`toVerify` (reported as failed in a later real
+run, whose output is not recorded here) and `readOnlyTurn` too (review M3: no refusal was ever observed; the
+probe's third turn, as for Codex, asks for a write and a shell command, and a refused write or shell tool call
+with nothing written is the only `yes`). So `runs = false` (T22 §5) and only Ask would be left.
 
 ## Agentic map (T6)
 

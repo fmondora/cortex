@@ -12,13 +12,17 @@
 #   7. --ripristina: dry run, then for real (data identical to the first backup, the previous data set aside);
 #      a restore failing halfway turns off the copied marker;
 #      an altered backup is refused (exit 4)
-#   8. round trip with Swift (if swiftc is there): Swift writes with its stores, Tauri reads and
-#      rewrites (cargo test), Swift reads back with its stores and rewrites every file identical
+#   8. round trip with Swift: Swift writes with its stores, Tauri reads and rewrites (cargo test),
+#      Swift reads back with its stores and rewrites every file identical. swiftc, cargo and rustc are
+#      required: without one the smoke fails before starting (a skipped step is never a pass).
 set -u
 cd "${0:A:h}/.."
 ROOT=$PWD
 BIN=src-tauri/target/debug/cortex-tauri
 [[ -x $BIN ]] || { echo "missing $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
+for tool in swiftc cargo rustc; do
+  command -v $tool >/dev/null || { echo "smoke T8: FAILED: $tool not found on PATH (step 8 needs it; a skipped step is not a pass)"; exit 1 }
+done
 H=/tmp/cortex-tauri-t8-home
 C="$H/Library/Application Support/Cortex"
 BK=/tmp/cortex-tauri-t8-backup
@@ -143,10 +147,10 @@ app_ok $line
 [[ $line == *'"writable":false,"readonlyReason":"realDataProtected"'* ]] || ko "after a restore halfway the app is not read-only: $line"
 
 echo "== 8. round trip with Swift"
-if ! command -v swiftc >/dev/null; then
-  echo "   swiftc is not there: the cargo test on the Swift fixtures remains (t8_andata_ritorno)"
-else
+{
   S=/tmp/cortex-t8-swift; T=/tmp/cortex-tauri-t8-ritorno; CS=$ROOT/../Cortex
+  # No result of an earlier run may stand in for this one.
+  rm -rf $T
   mkdir -p $S
   src=src-tauri/tests/fixtures/swift/genera-t8.swift
   if [[ ! -x $S/genera-t8 || $src -nt $S/genera-t8 ]]; then
@@ -164,7 +168,9 @@ else
   # `cargo test` also rebuilds target/debug/cortex-tauri: with `tauri/custom-protocol`, as
   # `npm run tauri build -- --debug` does, so the binary stays the one that draws on its own (without
   # it, it looks for the Vite server and the following smokes time out).
-  ( cd src-tauri && CORTEX_T8_SWIFT_DIR=$S CORTEX_T8_TAURI_DIR=$T cargo test -q --features tauri/custom-protocol --test t8_andata_ritorno 2>&1 | grep -E 'test result|panicked' | sed 's/^/   tauri /' )
+  tout=$( cd src-tauri && CORTEX_T8_SWIFT_DIR=$S CORTEX_T8_TAURI_DIR=$T cargo test -q --features tauri/custom-protocol --test t8_andata_ritorno 2>&1 ); tcode=$?
+  print -r -- "$tout" | grep -E 'test result|panicked' | sed 's/^/   tauri /'
+  [[ $tcode == 0 && $tout == *'test result: ok. '[1-9]* ]] || ko "cargo test t8_andata_ritorno: exit $tcode, no passing test result"
   [[ -f $T/riassunto-tauri.json ]] || ko "Tauri did not write"
   $S/genera-t8 leggi $T/dati $T/riassunto-swift.json | sed 's/^/   swift /' || ko "Swift does not read Tauri's files back (or does not rewrite them identical)"
   diff $T/riassunto-tauri.json $T/riassunto-swift.json && echo "   Swift reads exactly what Tauri wrote" || ko "different summaries"
@@ -194,7 +200,7 @@ PY
   [[ -z $bad ]] || ko "Swift does not decode the T10a keys: $bad"
   diff -q $N/riassunto.json $S/riassunto.json >/dev/null && echo "   Swift reads the files with the T10a keys (and loses them when rewriting, as expected)" \
     || ko "with the T10a keys Swift reads something else"
-fi
+}
 
 [[ $fail == 0 ]] && echo "smoke T8: ok" || echo "smoke T8: FAILED"
 exit $fail

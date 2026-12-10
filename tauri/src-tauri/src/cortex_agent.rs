@@ -63,6 +63,60 @@ pub const TOOLS: [&str; 8] = [
     knowledge_tools::SEARCH,
     knowledge_tools::READ,
 ];
+/// File names the engines load as instructions (Claude Code, Codex, Gemini, Qwen): Cortex never
+/// creates a note with one of them.
+pub const AGENT_INSTRUCTION_FILES: [&str; 6] = [
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "GEMINI.md",
+    "QWEN.md",
+];
+
+/// `name` is one the engines load as instructions ([`AGENT_INSTRUCTION_FILES`]), compared as a
+/// case-insensitive file system does.
+pub fn is_agent_instruction_file(name: &str) -> bool {
+    let folded = fold_name(name);
+    AGENT_INSTRUCTION_FILES
+        .iter()
+        .any(|n| fold_name(n) == folded)
+}
+
+/// A name as a case-insensitive file system compares it (APFS folds `ſ` to `s` and the Kelvin sign
+/// to `k`, beyond the usual lower case).
+fn fold_name(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            '\u{17F}' => 's',
+            '\u{212A}' => 'k',
+            c => c,
+        })
+        .collect()
+}
+
+/// The first hidden segment of `folder` once its deepest existing part is resolved (symlinks
+/// followed) relative to the resolved `root`. `None`: none, or the folder does not resolve inside the
+/// root (`ensure_dir` refuses that one).
+fn resolved_hidden_segment(root: &Path, folder: &str) -> Option<String> {
+    if folder.is_empty() {
+        return None;
+    }
+    let root = root.canonicalize().ok()?;
+    let mut probe = root.join(folder);
+    while std::fs::symlink_metadata(&probe).is_err() {
+        if !probe.pop() || probe == root {
+            return None;
+        }
+    }
+    let real = probe.canonicalize().ok()?;
+    let rel = real.strip_prefix(&root).ok()?;
+    rel.components()
+        .filter_map(|c| c.as_os_str().to_str())
+        .find(|s| s.starts_with('.'))
+        .map(String::from)
+}
 /// At most this many choices in an `ambiguous` answer.
 pub const MAX_CHOICES: usize = 8;
 /// The area panes `cortex_open` can show: the UI's pane id and its name.
@@ -99,10 +153,27 @@ pub fn home(data_dir: &Path) -> PathBuf {
     data_dir.join(HOME_DIR)
 }
 
-/// `<data>/cortex/`, created `0700` if missing.
+/// `<data>/cortex/` if it is a real folder (not a symbolic link, review L2), else `None`.
+fn real_home(data_dir: &Path) -> Option<PathBuf> {
+    let d = home(data_dir);
+    crate::chat::attachments::real_folders(data_dir, &d).then_some(d)
+}
+
+fn linked_home() -> CortexError {
+    CortexError::Conflict(
+        "The Cortex folder in the data folder is a symbolic link: Cortex does not read or write through it.".into(),
+    )
+}
+
+/// `<data>/cortex/`, created `0700` if missing. A symbolic link there is refused, never followed
+/// (no `chmod` of its target).
 pub fn ensure_home(data_dir: &Path) -> CortexResult<PathBuf> {
     let d = home(data_dir);
+    if crate::chat::attachments::is_symlink(&d) {
+        return Err(linked_home());
+    }
     std::fs::create_dir_all(&d).map_err(|e| CortexError::io("Cortex folder", &e))?;
+    let d = real_home(data_dir).ok_or_else(linked_home)?;
     std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700))
         .map_err(|e| CortexError::io("Cortex folder", &e))?;
     Ok(d)
@@ -447,10 +518,12 @@ impl ActionLog {
         let mut text = serde_json::to_string(line)
             .map_err(|e| CortexError::InvalidData(format!("Action not written: {e}")))?;
         text.push('\n');
+        // Never through a symbolic link at `actions.jsonl` (review L2).
         std::fs::OpenOptions::new()
             .append(true)
             .create(true)
             .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(self.path())
             .and_then(|mut f| f.write_all(text.as_bytes()))
             .map_err(|e| CortexError::io(ACTIONS_FILE, &e))
@@ -459,7 +532,12 @@ impl ActionLog {
     /// Every readable line, in order (a broken line is skipped), then the ones kept in memory.
     pub fn lines(&self) -> Vec<ActionLine> {
         let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut out: Vec<ActionLine> = std::fs::read_to_string(self.path())
+        // Only a real folder and a real file (review L2): a symbolic link is not read.
+        let text = real_home(&self.data_dir)
+            .map(|h| h.join(ACTIONS_FILE))
+            .filter(|p| !crate::chat::attachments::is_symlink(p))
+            .and_then(|p| std::fs::read_to_string(p).ok());
+        let mut out: Vec<ActionLine> = text
             .unwrap_or_default()
             .lines()
             .filter_map(|l| serde_json::from_str(l).ok())
@@ -1065,6 +1143,34 @@ impl Cortex {
                 .ok_or_else(|| format!("Refused: the folder “{f}” is outside the area."))?,
             None => String::new(),
         };
+        if let Some(hidden) = folder.split('/').find(|s| s.starts_with('.')) {
+            return Err(format!(
+                "Refused: “{hidden}” is a hidden folder. Notes go only in visible folders of the area."
+            ));
+        }
+        // The folder as it resolves on disk: a symlink inside the area must not lead to a hidden one.
+        if let Some(hidden) = resolved_hidden_segment(Path::new(&area.root_path), &folder) {
+            return Err(format!(
+                "Refused: “{folder}” leads to the hidden folder “{hidden}”. Notes go only in visible folders of the area."
+            ));
+        }
+        {
+            use crate::files::doc::{file_stem_from_title, removing_markdown_extension};
+            // «CLAUDE» and «CLAUDE.md» alike, in any folder (the engines also load nested ones).
+            let file = format!(
+                "{}.md",
+                removing_markdown_extension(&file_stem_from_title(title))
+            );
+            let folded = fold_name(&file);
+            if let Some(n) = AGENT_INSTRUCTION_FILES
+                .iter()
+                .find(|n| fold_name(n) == folded)
+            {
+                return Err(format!(
+                    "Refused: a note called “{n}” would become instructions for the agents. Use another title."
+                ));
+            }
+        }
         let template = match arg(args, &["template"]) {
             Some(q) => {
                 let all = templates();

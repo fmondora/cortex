@@ -112,7 +112,7 @@ impl Scheduler {
         }
         let mut out = vec![];
         for (_, bot) in store.list() {
-            if bot.archived || bot.paused || !capability(bot.agent.provider).runs {
+            if bot.archived || bot.paused || !self.runner.runs(bot.agent.provider) {
                 continue;
             }
             let state = store.state(&bot.id);

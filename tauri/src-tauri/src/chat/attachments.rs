@@ -52,8 +52,12 @@ pub struct AttachOutcome {
     pub refused: Vec<Refused>,
 }
 
+/// Put before an instruction file's name (`CLAUDE.md` → `attached-CLAUDE.md`).
+pub const INSTRUCTION_PREFIX: &str = "attached-";
+
 /// A stored file name from a user's one: separators, control characters and leading dots removed,
-/// cut at [`MAX_NAME_BYTES`] keeping the extension; empty → `attachment`.
+/// cut at [`MAX_NAME_BYTES`] keeping the extension; empty → `attachment`; an instruction file's name
+/// (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `QWEN.md`…, any case) prefixed with `attached-`.
 pub fn sanitize(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = base
@@ -66,6 +70,12 @@ pub fn sanitize(name: &str) -> String {
         .to_string();
     let cleaned = if cleaned.is_empty() {
         "attachment".to_string()
+    } else {
+        cleaned
+    };
+    // Review L4: an attachment never carries a name the engines load as instructions.
+    let cleaned = if crate::cortex_agent::is_agent_instruction_file(&cleaned) {
+        format!("{INSTRUCTION_PREFIX}{cleaned}")
     } else {
         cleaned
     };
@@ -134,6 +144,11 @@ pub fn unique_name(dir: &Path, name: &str) -> String {
             return candidate;
         }
     }
+}
+
+/// `path` itself is a symbolic link (not followed). Missing or unreadable: `false`.
+pub fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
 
 /// The MIME type from the extension (a small table; unknown → `application/octet-stream`).
@@ -214,8 +229,9 @@ pub fn resolve(data_dir: &Path, rel: &str) -> CortexResult<PathBuf> {
 }
 
 /// `true` if no folder from `data_dir` (excluded: the data folder itself may be a link, as `/tmp`)
-/// down to `dir` (included) is a symbolic link, and each one exists as a folder.
-fn real_folders(data_dir: &Path, dir: &Path) -> bool {
+/// down to `dir` (included) is a symbolic link, and each one exists as a folder. Also the check of
+/// `area-icons/` and `<data>/cortex/` (review L2).
+pub fn real_folders(data_dir: &Path, dir: &Path) -> bool {
     let Ok(rest) = dir.strip_prefix(data_dir) else {
         return false;
     };

@@ -713,6 +713,15 @@ impl Conversation {
         self.messages.iter().rev().find(|m| m.role == Role::User)
     }
 
+    /// The last user message meant for the chat's agent: an `@cortex` message (`via: "cortex"`) is
+    /// Cortex's and never goes to the agent's session (T23 §3.1).
+    pub fn last_agent_message(&self) -> Option<&Message> {
+        self.messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::User && m.via.as_deref() != Some(crate::cortex_agent::VIA))
+    }
+
     /// Title from the first characters of the first message, on one line.
     pub fn title_from(text: &str) -> String {
         let line = text

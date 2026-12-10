@@ -20,7 +20,7 @@ const LOCAL = 'gemma4:26b-a4b-it-q8_0'
 const CAPS: Capability[] = [
   { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
   // I25: Codex uses OpenAI through your account: no local default model.
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: true, note: 'Codex: structured permission denials still to verify.' },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: true, note: 'Codex: structured permission denials and the read-only turn still to verify.' },
   { provider: 'qwen', label: 'Qwen Code', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
 ]
 const CAPS_QWEN: Capability[] = CAPS.map((c) => (c.provider === 'qwen' ? { ...c, runs: true, defaultModel: LOCAL } : c))

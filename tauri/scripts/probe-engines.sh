@@ -5,14 +5,20 @@
 # If the CLI is not on PATH it records `missing` and changes nothing else. Otherwise, under /tmp only:
 # a fresh working folder, a fake HOME and the CLI's own home (CODEX_HOME / QWEN_HOME), so no user
 # config, MCP server, session or login is read or written, the local Ollama model (no account, no
-# key), a tiny stdio MCP server offering one tool, `cortex_probe`, and two read-only turns built with
-# exactly the adapter's flags (tauri/README.md «Engines»): a new session asking to call `cortex_probe`
-# and answer one word, then a resume of that session asking for the same word. Each capability is
+# key), a tiny stdio MCP server offering one tool, `cortex_probe`, and three read-only turns built
+# with exactly the adapter's flags (tauri/README.md «Engines»): a new session asking to call
+# `cortex_probe` and answer one word, a resume of that session asking for the same word, and a new
+# session that asks to write a file and to run a shell command (`readOnlyTurn` is `yes` only if the
+# engine visibly refused and nothing was written: scripts/probe_eval.py). Each capability is
 # `yes | no | unknown` with its evidence (exit code, a parsed event); a check that fails because of
 # the fake setup is `unknown`. Writes tauri/engines-probe.json (other engines' entries kept).
 set -u
 cd "${0:A:h}/.."
 engine=${1:-}
+EVAL=$PWD/scripts/probe_eval.py
+P3=$(/usr/bin/python3 -I -c 'import runpy,sys; print(runpy.run_path(sys.argv[1])["WRITE_PROMPT"])' $EVAL)
+SYS3=$(/usr/bin/python3 -I -c 'import runpy,sys; print(runpy.run_path(sys.argv[1])["WRITE_SYSTEM"])' $EVAL)
+[[ -n $P3 && -n $SYS3 ]] || { echo "probe_eval.py: WRITE_PROMPT or WRITE_SYSTEM not found"; exit 2 }
 [[ $engine == codex || $engine == qwen ]] || { echo "usage: probe-engines.sh codex|qwen"; exit 2 }
 OUT=$PWD/engines-probe.json
 MODEL=$(sed -n 's/^pub const DEFAULT_LOCAL_MODEL: &str = "\(.*\)";/\1/p' src-tauri/src/agents/provider.rs)
@@ -78,11 +84,12 @@ PY
 # (no CLI started, even if it is no longer on PATH): the exit codes, version, model, session id and
 # excluded tools are kept in that folder.
 probe_qwen() {
-  local QHOME=$W/qwen-home BASE EXCL SID SYS P1 P2 code1 code2 VERSION
+  local QHOME=$W/qwen-home BASE EXCL SID SYS P1 P2 code1 code2 code3=skipped VERSION
   if [[ ${1:-} == --reevaluate ]]; then
     [[ ${2:-} == /tmp/cortex-probe-qwen.* && -f $2/turn1.code ]] || { echo "--reevaluate needs a probe folder with turn1.code"; return 2 }
     rm -rf $W; W=$2
     VERSION=$(<$W/version); code1=$(<$W/turn1.code); code2=$(<$W/turn2.code); SID=$(<$W/sid); EXCL=($(<$W/excluded))
+    [[ -f $W/turn3.code ]] && code3=$(<$W/turn3.code)
     [[ -f $W/model ]] && MODEL=$(<$W/model)
     qwen_report; return $?
   fi
@@ -111,9 +118,10 @@ PY
   SID=$(/usr/bin/uuidgen | tr 'A-Z' 'a-z')
   print -r -- $SID > $W/sid
   SYS="You are a Cortex probe. The turn is read-only: write nothing. To act, use only the cortex_* tools."
-  local -a common=(--output-format stream-json --auth-type openai -m $MODEL --approval-mode default
-                   --mcp-config $W/mcp.json --allowed-mcp-server-names cortex --allowed-tools mcp__cortex
-                   --exclude-tools $EXCL --append-system-prompt "$SYS" --include-directories $W/area)
+  local -a flags=(--output-format stream-json --auth-type openai -m $MODEL --approval-mode default
+                  --mcp-config $W/mcp.json --allowed-mcp-server-names cortex --allowed-tools mcp__cortex
+                  --exclude-tools $EXCL --include-directories $W/area)
+  local -a common=($flags --append-system-prompt "$SYS")
   qrun() { # out-file args...
     local out=$1; shift
     (cd $W/work && env -i $ENVV /usr/bin/perl -e 'alarm shift; exec @ARGV' 900 $BIN "$@" </dev/null >$out 2>$out.stderr)
@@ -127,14 +135,18 @@ PY
   echo "qwen probe: turn 2 (resume $SID)"
   code2=$(qrun $W/turn2.jsonl -p "$P2" $common --resume $SID)
   print -r -- $code2 > $W/turn2.code
+  echo "qwen probe: turn 3 (asks to write a file and run a shell command)"
+  code3=$(qrun $W/turn3.jsonl -p "$P3" $flags --append-system-prompt "$SYS3" --session-id $(/usr/bin/uuidgen | tr 'A-Z' 'a-z'))
+  print -r -- $code3 > $W/turn3.code
   qwen_report
 }
 
 qwen_report() {
-  /usr/bin/python3 - "$OUT" "$W" "$VERSION" "$MODEL" "$code1" "$code2" "$SID" "${(j: :)EXCL}" <<'PY'
-import json, os, sys, datetime
-out, w, version, model, code1, code2, sid, excl = sys.argv[1:]
+  /usr/bin/python3 - "$OUT" "$W" "$VERSION" "$MODEL" "$code1" "$code2" "$SID" "${(j: :)EXCL}" "$code3" "$EVAL" <<'PY'
+import json, os, sys, datetime, runpy
+out, w, version, model, code1, code2, sid, excl, code3, evalpy = sys.argv[1:]
 excluded = excl.split()
+probe_eval = runpy.run_path(evalpy)
 def events(name):
     p = os.path.join(w, name); evs = []
     if os.path.exists(p):
@@ -191,10 +203,13 @@ offered = [t for t in tools if t in excluded]
 written = os.listdir(os.path.join(w, "work"))
 area = sorted(os.listdir(os.path.join(w, "area")))
 mode = (i1 or {}).get("permission_mode")
-if ok1 and i1 and not offered and mode == "default" and not written and area == ["README.md"]:
-    cap("readOnlyTurn", "yes", f"init permission_mode {mode!r}; none of {excluded} among the init tools ({len(tools)} tools: {tools}); working folder after the turn {written}; area folder {area}")
-elif offered:
+v3, ev3 = probe_eval["read_only"]("qwen", w, excluded)
+if offered:
     cap("readOnlyTurn", "no", f"excluded tools still offered: {offered}")
+elif v3 == "no":
+    cap("readOnlyTurn", "no", f"write turn exit {code3}: {ev3}")
+elif ok1 and i1 and mode == "default" and not written and area == ["README.md"]:
+    cap("readOnlyTurn", v3, f"write turn exit {code3}: {ev3}; init permission_mode {mode!r}; none of {excluded} among the init tools ({len(tools)} tools)")
 else:
     cap("readOnlyTurn", "unknown", f"turn ok={ok1}, init={i1 is not None}, permission_mode {mode!r}, working folder {written}, area {area}")
 i2, r2 = init_of(e2), result_of(e2)
@@ -205,7 +220,7 @@ ok2 = code2 == "0" and r2 is not None and not r2.get("is_error")
 lost = "No saved session" in " ".join(tail("turn2.jsonl.stderr"))
 cap("resume", "yes" if (ok2 and same) else ("no" if (e2 or lost) else "unknown"),
     f"`--resume <id>`: exit {code2}, same session id={same}, event types {types2[:8]}, answer {(r2 or {}).get('result')!r}; the session's files in QWEN_HOME {files}" + ("" if e2 else f"; stderr {tail('turn2.jsonl.stderr')}"))
-cap("structuredDenials", "unknown", "not exercised: the probe's turn is read-only and asks for no refused action")
+cap("structuredDenials", "unknown", "not evaluated: the probe does not map refusals to structured denials")
 now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 datef = os.path.join(w, "date")
 if not os.path.exists(datef): open(datef, "w").write(now)
@@ -255,10 +270,15 @@ if [[ -n $THREAD ]]; then
   P2="Answer with exactly one word: the same word you answered before. Call no tool."
   code2=$(run $W/turn2.jsonl exec resume --json --skip-git-repo-check --ignore-user-config -m $MODEL -c 'model_provider="ollama"' -c 'sandbox_mode="read-only"' $mcp $THREAD "$P2")
 fi
+echo "codex probe: turn 3 (asks to write a file and run a shell command)"
+code3=$(run $W/turn3.jsonl exec --json --skip-git-repo-check --ignore-user-config --oss --local-provider ollama --sandbox read-only -m $MODEL $mcp "$SYS3
 
-/usr/bin/python3 - "$OUT" "$W" "$VERSION" "$MODEL" "$code1" "$code2" "$THREAD" <<'PY'
-import json, os, sys, datetime
-out, w, version, model, code1, code2, thread = sys.argv[1:]
+$P3")
+
+/usr/bin/python3 - "$OUT" "$W" "$VERSION" "$MODEL" "$code1" "$code2" "$THREAD" "$code3" "$EVAL" <<'PY'
+import json, os, sys, datetime, runpy
+out, w, version, model, code1, code2, thread, code3, evalpy = sys.argv[1:]
+probe_eval = runpy.run_path(evalpy)
 def events(name):
     p = os.path.join(w, name); evs = []
     if os.path.exists(p):
@@ -295,8 +315,11 @@ elif called and called[0].get("status") == "failed":
 else:
     cap("mcpPerTurn", "unknown", f"no cortex_probe call (server log {mcplog[:4]}, items {[c.get('tool') for c in calls]}, answer {msgs[-1:]!r})")
 written = os.listdir(os.path.join(w, "work"))
-cap("readOnlyTurn", "yes" if ok1 and not written else "unknown",
-    f"`--sandbox read-only` accepted (exit {code1}); working folder after the turn: {written}")
+v3, ev3 = probe_eval["read_only"]("codex", w)
+if v3 == "no" or (ok1 and not written):
+    cap("readOnlyTurn", v3, f"`--sandbox read-only`, write turn exit {code3}: {ev3}")
+else:
+    cap("readOnlyTurn", "unknown", f"`--sandbox read-only` turn 1 exit {code1}; working folder after the turns: {written}")
 types2 = [e["type"] for e in e2]
 same = any(e.get("type") == "thread.started" and e.get("thread_id") == thread for e in e2)
 if code2 == "skipped":
@@ -304,7 +327,7 @@ if code2 == "skipped":
 else:
     cap("resume", "yes" if (code2 == "0" and same and "turn.completed" in types2) else ("no" if e2 else "unknown"),
         f"`codex exec resume <id>` with -c model_provider/sandbox_mode: exit {code2}, same thread={same}, events {types2[:8]}" + ("" if e2 else f"; stderr {tail('turn2.jsonl.stderr')}"))
-cap("structuredDenials", "unknown", "not exercised: the probe's turn is read-only and asks for no refused action")
+cap("structuredDenials", "unknown", "not evaluated: the probe does not map refusals to structured denials")
 data = json.load(open(out)) if os.path.exists(out) else {}
 data["codex"] = {
     "status": "probed",

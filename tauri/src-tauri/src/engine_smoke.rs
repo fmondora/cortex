@@ -21,6 +21,19 @@ pub fn start(app: AppHandle) {
 #[cfg(not(debug_assertions))]
 pub fn start(_app: AppHandle) {}
 
+/// The runner may run an adapter the capability table does not let run yet
+/// (`RunnerConfig::unverified_engines`): only in a `bot-codex` / `bot-qwen` smoke whose engine
+/// variable points at the fake CLI.
+#[cfg(debug_assertions)]
+pub fn runs_unverified(mode: Option<&str>) -> bool {
+    drive::smoke_for(mode).is_some_and(|s| drive::fake_only(&s).is_ok())
+}
+
+#[cfg(not(debug_assertions))]
+pub fn runs_unverified(_mode: Option<&str>) -> bool {
+    false
+}
+
 #[cfg(debug_assertions)]
 mod drive {
     use super::*;
@@ -33,7 +46,7 @@ mod drive {
     use tauri::Manager;
 
     /// The smoke's engine: platform, the variable naming the fake, the fake's marker, the bot's name.
-    struct Smoke {
+    pub(super) struct Smoke {
         provider: Provider,
         bin_env: &'static str,
         marker: &'static str,
@@ -41,7 +54,7 @@ mod drive {
         name: &'static str,
     }
 
-    fn smoke_for(mode: Option<&str>) -> Option<Smoke> {
+    pub(super) fn smoke_for(mode: Option<&str>) -> Option<Smoke> {
         match mode {
             Some(crate::smoke::CODEX_MODE) => Some(Smoke {
                 provider: Provider::Codex,
@@ -105,7 +118,7 @@ mod drive {
     }
 
     /// The fake CLI only: the executable must say so (never the real CLI from a smoke).
-    fn fake_only(s: &Smoke) -> CortexResult<()> {
+    pub(super) fn fake_only(s: &Smoke) -> CortexResult<()> {
         let bin = std::env::var(s.bin_env).unwrap_or_default();
         let text = std::fs::read_to_string(&bin).unwrap_or_default();
         if bin.is_empty() || !text.contains(s.marker) {

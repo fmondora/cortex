@@ -93,6 +93,10 @@ export function SessionPane({ project, view }: { project: Project; view: Session
   const log = useWork((st) => st.logs[s.id] ?? '')
   const diff = useWork((st) => st.diffs[s.id])
   const error = useWork((st) => st.errors[s.id] ?? null)
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
   const busy = useWork((st) => st.busy[s.id] ?? false) || view.busy
   const w = useWork.getState()
   const done = s.status === 'completed'
@@ -134,11 +138,6 @@ export function SessionPane({ project, view }: { project: Project; view: Session
             <pre className="font-mono text-[12px] whitespace-pre-wrap">{view.failureLines.join('\n')}</pre>
           </div>
         )}
-        {error && (
-          <p role="alert" className="mt-3 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px] leading-5 whitespace-pre-wrap">
-            {error}
-          </p>
-        )}
 
         <h2 className="mt-6 mb-2 text-[12.5px] font-semibold text-muted">Steps</h2>
         <Log text={log} />
@@ -154,6 +153,13 @@ export function SessionPane({ project, view }: { project: Project; view: Session
           {diff && diff.files.length === 0 && <p className="text-[13px] text-muted">No changes compared to {s.baseBranch}.</p>}
         </div>
 
+        {/* Beside the buttons, not at the top: «Approve and merge» sits under a long diff, and a refused
+            merge (conflicts, dirty main folder) must show where you clicked. */}
+        {error && (
+          <p ref={errorRef} role="alert" className="mt-6 rounded-xl border border-line bg-bubble px-3 py-2 text-[13px] leading-5 whitespace-pre-wrap">
+            {error}
+          </p>
+        )}
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {view.agentRunning && (
             <button type="button" onClick={() => void w.stop(s.id)} className="inline-flex items-center gap-1.5 rounded-full border border-line px-4 py-1.5 text-[13px] hover:bg-hover">

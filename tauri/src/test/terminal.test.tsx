@@ -288,7 +288,11 @@ describe('Sessions: list and buttons', () => {
     fireEvent.click(within(screen.getByRole('list', { name: 'Sessions' })).getByText('Sessione S1'))
     await screen.findByTestId('session-title')
     fireEvent.click(screen.getByRole('button', { name: 'Approve and merge' }))
-    expect(await screen.findByText(/uncommitted changes/)).toBeInTheDocument()
+    const alert = await screen.findByText(/uncommitted changes/)
+    // Where you clicked: right above the buttons, after the diff (a long diff hid it at the top).
+    const approve = screen.getByRole('button', { name: 'Approve and merge' })
+    expect(alert.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(alert.compareDocumentPosition(screen.getByText('Changes')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
     expect(within(screen.getByRole('main')).getByTestId('session-status')).toHaveTextContent('Waiting for you')
     expect(screen.getByRole('button', { name: 'Approve and merge' })).toBeEnabled()
   })

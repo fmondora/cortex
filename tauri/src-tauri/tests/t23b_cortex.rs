@@ -1242,6 +1242,93 @@ fn a_bot_writing_at_cortex_into_a_chat_does_not_reach_cortex() {
     );
 }
 
+/// An agent turn («ciao»), then an `@cortex` turn: the last user message is Cortex's.
+fn chat_ending_with_cortex(t: &Turn, first: &str) -> String {
+    let c = t
+        .chats
+        .create(&t.project, CreateChatOpts::default())
+        .unwrap();
+    for text in [first, "@cortex pinna kpi-acqua [scenario:cortex]"] {
+        let col = Collector::new();
+        t.chats.send(&t.project, &c.id, text, col.sink()).unwrap();
+        col.wait_finished(T);
+    }
+    let conv = t.chats.open(WATER, &c.id).unwrap();
+    let last = conv.last_user_message().unwrap();
+    assert_eq!(last.via.as_deref(), Some(ca::VIA));
+    c.id
+}
+
+fn assert_agent_prompt(t: &Turn, expected: &str) {
+    let (args, _) = calls(&t.log).pop().unwrap();
+    assert_ne!(
+        arg_after(&args, "--allowedTools").as_deref(),
+        Some("mcp__cortex")
+    );
+    assert!(args[1].contains(expected), "{:?}", args[1]);
+    assert!(!args[1].contains("pinna kpi-acqua"), "{:?}", args[1]);
+}
+
+#[test]
+fn restart_with_summary_never_sends_the_at_cortex_message_to_the_agent() {
+    let t = turn_env();
+    let id = chat_ending_with_cortex(&t, "ciao");
+    let col = Collector::new();
+    let turn = t
+        .chats
+        .restart_with_summary(&t.project, &id, col.sink())
+        .unwrap();
+    assert!(turn.is_some());
+    col.wait_finished(T);
+    assert_agent_prompt(&t, "ciao");
+}
+
+#[test]
+fn allow_after_an_at_cortex_turn_resends_the_agents_message() {
+    use cortex_tauri_lib::chat::store::{GrantScope, PermissionGrant};
+    let t = turn_env();
+    let id = chat_ending_with_cortex(&t, "run it [scenario:denial]");
+    let conv = t.chats.open(WATER, &id).unwrap();
+    let notice = conv
+        .messages
+        .iter()
+        .find(|m| m.permission_notice.is_some())
+        .expect("the denial box")
+        .id
+        .clone();
+    let col = Collector::new();
+    let turn = t
+        .chats
+        .allow_denied(
+            &t.project,
+            &id,
+            &notice,
+            PermissionGrant::Rule {
+                rule: "Bash(echo ciao)".into(),
+            },
+            GrantScope::Chat,
+            false,
+            col.sink(),
+        )
+        .unwrap();
+    assert!(turn.is_some(), "the agent's message is sent again");
+    col.wait_finished(T);
+    assert_agent_prompt(&t, "run it");
+}
+
+#[test]
+fn retry_of_an_at_cortex_message_without_cortex_is_refused() {
+    let t = turn_env();
+    let id = chat_ending_with_cortex(&t, "ciao");
+    let before = calls(&t.log).len();
+    // The same chats without a Cortex planner: the message must not fall back to the agent.
+    let bare = ChatStore::new(isolated_gate(&t.data), EditLock::new(), config("ok", &t.log));
+    let col = Collector::new();
+    let err = bare.retry(&t.project, &id, col.sink()).unwrap_err();
+    assert_eq!(err.kind(), "conflict", "{err}");
+    assert_eq!(calls(&t.log).len(), before);
+}
+
 #[test]
 fn trash_move_never_deletes_and_picks_a_free_name() {
     let dir = tmp();

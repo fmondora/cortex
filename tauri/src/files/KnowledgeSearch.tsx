@@ -19,6 +19,7 @@ import { FileIcon } from './FileTree'
 import { openInPane, openItemInPane } from './FilesPane'
 import { useJump } from './jump'
 import { hitLines, plainSnippet } from './snippet'
+import { anyModKey, modKey, otherModKey, shortcutText } from '../ui/platform'
 
 export const SEARCH_GROUPS: SearchGroup[] = ['notes', 'memories', 'history']
 const GROUP_LABEL: Record<SearchGroup, string> = { notes: L.notesAndFiles, memories: L.botMemories, history: L.history }
@@ -181,7 +182,7 @@ function SearchPanel({ projects, onClose }: { projects: Project[]; onClose(): vo
                 setSel((x) => (flat.length ? (x + d + flat.length) % flat.length : 0))
               } else if (e.key === 'Enter') {
                 e.preventDefault()
-                pick(flat[sel], e.metaKey || e.ctrlKey)
+                pick(flat[sel], anyModKey(e))
               } else if (e.key === 'Escape') {
                 e.preventDefault()
                 onClose()
@@ -248,7 +249,7 @@ function SearchPanel({ projects, onClose }: { projects: Project[]; onClose(): vo
                       data-area={h.areaId}
                       data-ref={h.ref}
                       onMouseMove={() => me !== sel && setSel(me)}
-                      onClick={(e) => pick(h, e.metaKey || e.ctrlKey)}
+                      onClick={(e) => pick(h, anyModKey(e))}
                       className={`flex cursor-default gap-3 rounded-xl px-3 py-2 transition-colors duration-100 ${me === sel ? 'bg-active' : ''}`}
                     >
                       <span className="pt-0.5">
@@ -297,7 +298,7 @@ export function KnowledgeSearch() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'f') {
+      if (modKey(e) && e.shiftKey && !e.altKey && !otherModKey(e) && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         const s = useSearch.getState()
         if (s.open) {
@@ -325,7 +326,7 @@ export function SearchField({ place }: { place: string }) {
     openKnowledgeSearch(area, text)
   }
   return (
-    <label title={`${L.searchKnowledge} (⇧⌘F)`} className="mb-3 flex min-w-0 items-center gap-2 rounded-xl border border-line bg-panel px-2.5 py-1.5 text-[13px] focus-within:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))]">
+    <label title={`${L.searchKnowledge} (${shortcutText('⇧⌘F')})`} className="mb-3 flex min-w-0 items-center gap-2 rounded-xl border border-line bg-panel px-2.5 py-1.5 text-[13px] focus-within:border-[color-mix(in_oklab,var(--accent)_45%,var(--line))]">
       <Search className="size-3.5 shrink-0 text-muted" aria-hidden />
       <input
         type="search"
@@ -342,7 +343,7 @@ export function SearchField({ place }: { place: string }) {
         }}
         className="min-w-0 flex-1 truncate bg-transparent placeholder:text-muted/70 focus:outline-none"
       />
-      <kbd className="shrink-0 rounded bg-hover px-1 font-sans text-[11px] text-muted">⇧⌘F</kbd>
+      <kbd className="shrink-0 rounded bg-hover px-1 font-sans text-[11px] text-muted">{shortcutText('⇧⌘F')}</kbd>
     </label>
   )
 }

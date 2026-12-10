@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Maximize2, Minus, Plus } from 'lucide-react'
 import { L, P, T } from '../ui/labels'
+import { anyModKey, shortcutText } from '../ui/platform'
 
 export const ZOOM_MIN = 0.25
 export const ZOOM_MAX = 4
@@ -183,7 +184,7 @@ export function ZoomBoard({
   }, [dragging])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+    if (!anyModKey(e) || e.altKey) return
     const k = e.key
     if (k === '+' || k === '=') step(zoomIn)
     else if (k === '-' || k === '_') step(zoomOut)
@@ -225,13 +226,13 @@ export function ZoomBoard({
         </div>
       </div>
       <div role="group" aria-label={L.boardControls} className="absolute right-2 bottom-2 z-30 flex items-center gap-0.5 rounded-full border border-line bg-panel/95 p-0.5 shadow-sm">
-        <button type="button" aria-label={L.zoomOut} title={`${L.zoomOut} (⌘−)`} disabled={view.z <= ZOOM_MIN + 1e-6} onClick={() => step(zoomOut)} className={btn}>
+        <button type="button" aria-label={L.zoomOut} title={`${L.zoomOut} (${shortcutText('⌘−')})`} disabled={view.z <= ZOOM_MIN + 1e-6} onClick={() => step(zoomOut)} className={btn}>
           <Minus className="size-3.5" aria-hidden />
         </button>
-        <button type="button" data-testid={`${testId}-percent`} aria-label={L.zoomReset} title={`${L.zoomReset} (⌘0)`} onClick={() => step(() => 1)} className={`${btn} w-12 tabular-nums`}>
+        <button type="button" data-testid={`${testId}-percent`} aria-label={L.zoomReset} title={`${L.zoomReset} (${shortcutText('⌘0')})`} onClick={() => step(() => 1)} className={`${btn} w-12 tabular-nums`}>
           {T.zoomPercent(pct)}
         </button>
-        <button type="button" aria-label={L.zoomIn} title={`${L.zoomIn} (⌘+)`} disabled={view.z >= ZOOM_MAX - 1e-6} onClick={() => step(zoomIn)} className={btn}>
+        <button type="button" aria-label={L.zoomIn} title={`${L.zoomIn} (${shortcutText('⌘+')})`} disabled={view.z >= ZOOM_MAX - 1e-6} onClick={() => step(zoomIn)} className={btn}>
           <Plus className="size-3.5" aria-hidden />
         </button>
         <button type="button" onClick={fit} title={L.fit} className={`${btn} gap-1 px-2`}>

@@ -8,6 +8,7 @@
 //! language rule (the Italian scenario answers only when it is there).
 //!
 //! All under /tmp; no real `claude`, no keychain.
+#![cfg(unix)]
 
 mod common;
 

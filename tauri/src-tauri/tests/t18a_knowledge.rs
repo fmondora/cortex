@@ -236,6 +236,7 @@ fn items_open_read_only_with_their_link() {
     assert_eq!(session.link.as_ref().unwrap().kind, "session");
 }
 
+#[cfg(unix)]
 #[test]
 fn references_outside_the_place_are_refused() {
     let d = tmp();

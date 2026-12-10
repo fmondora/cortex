@@ -2,6 +2,7 @@
 //! between two reads, close without orphan children, ⇧Enter) and the terminals' life cycle (agent
 //! locks, conflict, Reopen with `--resume`, persistence). Shell always `/bin/sh` with a temporary
 //! HOME; the «agent» is a fake script in /tmp, never the real `claude`.
+#![cfg(unix)]
 
 mod common;
 
@@ -10,7 +11,7 @@ use cortex_tauri_lib::agents::AgentStore;
 use cortex_tauri_lib::chat::model::ChatWorkspace;
 use cortex_tauri_lib::chat::store::ProjectRef;
 use cortex_tauri_lib::lock::{EditLock, LockOwner};
-use cortex_tauri_lib::process_group;
+use cortex_tauri_lib::platform::process as process_group;
 use cortex_tauri_lib::pty::{PtyEvent, PtyOptions, PtyProcess};
 use cortex_tauri_lib::terminal::command::TerminalCommand;
 use cortex_tauri_lib::terminal::model::TerminalProgram;

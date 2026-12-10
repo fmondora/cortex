@@ -193,6 +193,7 @@ export const RUNNING_KIND_LABEL: Record<RunningItem['kind'], string> = {
   session: L.session,
   bot: 'Bot',
   pipeline: 'Pipeline',
+  check: 'Check',
 }
 
 /** How long it has been running: «12 s», «3 min», «1 h 05 min». */

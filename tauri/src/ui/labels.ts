@@ -14,6 +14,10 @@
 
 import type { ChatMode, RunningKind } from '../ipc/types'
 import type { Pane } from '../state/work'
+import { platform, shortcutText } from './platform'
+
+/** The system's secret store, as the tooltips name it. */
+const secretStore = () => (platform() === 'windows' ? 'Windows Credential Manager' : 'macOS Keychain')
 
 export const L = {
   // Rail
@@ -21,6 +25,7 @@ export const L = {
   attention: 'Attention',
   running: 'Running',
   runningNow: 'Running now',
+  showAll: 'Show all',
   projects: 'Areas',
   bots: 'Bots',
   allBots: 'All bots',
@@ -361,10 +366,17 @@ export const P = {
   snapshotGone: 'This snapshot is no longer there.',
   snapshotReadOnly: 'A read-only snapshot: what was seen at that time. Refresh takes a new one.',
   askRefreshHint: 'Refresh asks the question again, as a new turn of its Ask chat.',
-  splitShortcuts: '⌘\\ split right · ⌥⌘\\ split down · ⌘⌥← ⌘⌥→ move between panes · drag a tab to a pane edge to split there',
-  newTabPrompt: 'Pick a note on the left, or press ⌘P to find one.',
+  // T27d: the texts with shortcuts are read through `shortcutText` (⌘ on macOS, Ctrl+ elsewhere).
+  get splitShortcuts() {
+    return shortcutText('⌘\\ split right · ⌥⌘\\ split down · ⌘⌥← ⌘⌥→ move between panes · drag a tab to a pane edge to split there')
+  },
+  get newTabPrompt() {
+    return shortcutText('Pick a note on the left, or press ⌘P to find one.')
+  },
   readingFiles: 'Reading the files…',
-  browseHint: 'In the tree on the left: ↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open · ⌘T new tab',
+  get browseHint() {
+    return shortcutText('In the tree on the left: ↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open · ⌘T new tab')
+  },
   // T18a
   readOnlyItem: 'Read-only here: edit memories in the bot’s pages and proposals, chats and Sessions in their panes.',
   noMcpServers: 'No MCP servers in this area yet.',
@@ -374,7 +386,9 @@ export const P = {
   noHistory: 'No chats or Sessions yet.',
   notProbed: 'not probed',
   mcpLiveSource: 'A live source: Cortex lists it and never copies it. It starts only when you test it.',
-  tabShortcuts: '⌘T new tab · ⌘W close · ⌘1–⌘8 go to tab · ⌘9 last tab · ⌃Tab next · ⌃⇧Tab previous · middle-click closes',
+  get tabShortcuts() {
+    return shortcutText('⌘T new tab · ⌘W close · ⌘1–⌘8 go to tab · ⌘9 last tab · ⌃Tab next · ⌃⇧Tab previous · middle-click closes')
+  },
   // T17: «area» in sentences
   areaKind: 'area',
   noAreas: 'No areas.',
@@ -386,7 +400,9 @@ export const P = {
   chatIntro: 'A chat talks to Claude in the area folder. It starts in Read mode: it reads and searches, it does not write.',
   terminalIntro: 'The login shell in the area folder, or an interactive agent. ⇧Return adds a line without sending.',
   areaThemeHint: 'The area theme: it applies to the pane and to this bar.',
-  areaThemeNote: 'An area’s theme is chosen from its bar. ⌘B opens and closes the sidebar.',
+  get areaThemeNote() {
+    return shortcutText('An area’s theme is chosen from its bar. ⌘B opens and closes the sidebar.')
+  },
   reopenWhenAreaOpens: 'When the area opens, up to the limit. Off: they stay “paused · restart”, with Reopen.',
   botCanDoInAreas: 'What it can do in the enabled areas',
   /** T22a: under the platform table of «+ New bot» (T22b: followed by `T.localPlatforms`). */
@@ -410,9 +426,14 @@ export const P = {
   readOnlyTurnInArea: 'a read-only Claude Code turn, in the area folder.',
   // T18b
   secretStored: 'stored as a secret',
-  secretStoredDetail: 'Kept in the macOS Keychain: Cortex never shows it again. Replace sets a new value.',
+  // T27d: the system's secret store by name (the Credential Manager on Windows).
+  get secretStoredDetail() {
+    return `Kept in the ${secretStore()}: Cortex never shows it again. Replace sets a new value.`
+  },
   secretsGoToStore: 'Values marked secret are never written to Cortex’s files, logs or command lines. Agents get them in their environment only.',
-  secretsGoToStoreDetail: 'Secrets go to the macOS Keychain; the launch details go to mcp-registry.json in Cortex’s data folder.',
+  get secretsGoToStoreDetail() {
+    return `Secrets go to the ${secretStore()}; the launch details go to mcp-registry.json in Cortex’s data folder.`
+  },
   oneArgumentPerLine: 'one argument per line',
   scopeNotRecorded: 'This agent was here before MCP scopes: nothing is granted until you switch a server on.',
   scopeAllArea: 'Gets every MCP server added in Cortex for its areas, unless switched off here. Servers from the area’s files need their own switch.',
@@ -421,7 +442,9 @@ export const P = {
   readOnlyGrantHint: 'Only the tools the server marks read-only (readOnlyHint) are passed.',
   noMcpCalls: 'No calls yet.',
   mcpAddedSource: 'Added in Cortex.',
-  mcpAddedDetail: 'Launch details in mcp-registry.json (Cortex’s data folder); secret values in the macOS Keychain.',
+  get mcpAddedDetail() {
+    return `Launch details in mcp-registry.json (Cortex’s data folder); secret values in the ${secretStore()}.`
+  },
   mcpSessionClaudeOnly: 'Only Claude Code gets them; other agents start without.',
   mcpPolicyOwn: 'Your bots and Sessions get every MCP server added for their areas',
   mcpPolicyMarket: 'Marketplace agents get the area’s MCP servers too',
@@ -431,7 +454,9 @@ export const P = {
   searchPlaceholder: 'Search notes, memories, chats and Sessions…',
   searchFieldPlaceholder: 'Search',
   searchTypeToStart: 'Type a few words: notes, files, bot memories, chats and Sessions of the area are searched. MCP servers are live sources and are not indexed.',
-  searchHint: '↑↓ picks · Return opens at the match · ⌘Return in a new tab · Esc closes',
+  get searchHint() {
+    return shortcutText('↑↓ picks · Return opens at the match · ⌘Return in a new tab · Esc closes')
+  },
   searchTruncated: 'Only the first 200 results: add a word to narrow the search.',
   indexWaiting: 'The search index starts in a moment.',
   indexCancelled: 'Indexing stopped: results may be incomplete.',
@@ -459,7 +484,9 @@ export const P = {
   cortexMention: 'Starts with @cortex: Cortex answers, not the chat’s agent (whose session does not see this exchange).',
   // T22e
   boardAgentsHint: 'Click an agent for its details, a gate for its rule and decision. Green arrows are handoffs already done.',
-  boardZoomHint: 'Wheel or pinch to zoom, drag the background to move, ⌘+ ⌘− ⌘0 while the board has focus.',
+  get boardZoomHint() {
+    return shortcutText('Wheel or pinch to zoom, drag the background to move, ⌘+ ⌘− ⌘0 while the board has focus.')
+  },
   statesHint: 'States the work passes through; agents and gates are the arrows between them. The highlighted state is where the selected run is now.',
   implicitStatesHint: 'This pipeline declares no states: Cortex derives one after each node.',
   stateWarningsTitle: 'The states have problems (they do not block a run):',
@@ -504,6 +531,13 @@ export const T = {
   allBotsCount: (n: number) => `${L.allBots} (${n})`,
   attentionAria: (n: number, urgent: number) => (n === 0 ? `${L.attention}: none` : `${L.attention}: ${n}${urgent ? `, ${urgent} urgent` : ''}`),
   runningAria: (n: number) => (n === 0 ? `${L.running}: nothing` : `${L.running}: ${n}`),
+  // T28a (I29): the area's activity dot in bar 1 (tooltip parts, joined by « · »).
+  areaRunning: (n: number, parts: string[]) => `${n} running: ${parts.join(', ')}`,
+  areaWaiting: (n: number, parts: string[]) => `${n} waiting for you: ${parts.join(', ')}`,
+  areaQueued: (n: number) => `${n} queued`,
+  areaActivity: (area: string, summary: string) => `${area}: ${summary}`,
+  areaActivityOpen: (area: string, summary: string) => `${area}: ${summary}. Open ${L.running} for ${area}`,
+  runningInArea: (area: string) => `${L.running} in ${area}`,
   archivedCount: (n: number) => `${L.archived} (${n})`,
   proposalsCount: (n: number) => `${L.proposals} · ${n}`,
   agenticTitle: (name: string) => `The agentic system of ${name}`,
@@ -513,7 +547,7 @@ export const T = {
   // T23a
   unpinnedDeleted: (name: string) => `${name} was deleted and unpinned`,
   // T18a
-  moreItems: (n: number) => `${n} more: use ⌘P to find them`,
+  moreItems: (n: number) => shortcutText(`${n} more: use ⌘P to find them`),
   memoriesOf: (bot: string) => `Memories of ${bot}`,
   liveAgents: (n: number, max: number) => `${L.liveAgents}: ${n} of ${max}`,
   // T18d
@@ -584,6 +618,7 @@ export const RUNNING_KIND_NOUN: Record<RunningKind, [string, string]> = {
   pipeline: ['pipeline run', 'pipeline runs'],
   session: ['Session', 'Sessions'],
   terminal: ['terminal', 'terminals'],
+  check: ['check', 'checks'],
 }
 /** The order of the kinds inside a group of the summary: the record's (which must name every kind). */
 export const RUNNING_KIND_ORDER = Object.keys(RUNNING_KIND_NOUN) as RunningKind[]
@@ -611,7 +646,7 @@ export const TEMPLATES: RegExp[] = [
   /^Notes and files of .+$/,
   /^Cited lines? \d+(–\d+)?$/,
   /^Open citation \d+: .+$/,
-  /^\d+ more: use ⌘P to find them$/,
+  /^\d+ more: use (⌘|Ctrl\+)P to find them$/,
   /^Memories of .+$/,
   /^Live agents: \d+ of \d+$/,
   /^To triage · \d+$/,

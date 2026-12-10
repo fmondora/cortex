@@ -9,12 +9,11 @@ use super::confined::Places;
 use super::scan::{self, ScanOptions};
 use super::McpTransport;
 use crate::error::{CortexError, CortexResult};
-use crate::process_group;
+use crate::platform::process;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -182,17 +181,25 @@ pub fn probe_launch(l: &Launch, cwd: &Path, server_id: &str) -> CortexResult<Mcp
         message,
         elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
     };
-    let mut cmd = Command::new(&l.command);
-    cmd.args(&l.args)
-        .current_dir(cwd)
+    let mut cmd = match process::command(Path::new(&l.command), &l.args) {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok(done(
+                false,
+                None,
+                vec![],
+                format!("The server does not start: {e}."),
+            ))
+        }
+    };
+    cmd.current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0);
+        .stderr(Stdio::null());
     for (k, v) in &l.env {
         cmd.env(k, v);
     }
-    let mut child = match cmd.spawn() {
+    let mut child = match process::spawn_in_group(&mut cmd) {
         Ok(ch) => ch,
         Err(e) => {
             return Ok(done(
@@ -295,25 +302,23 @@ pub fn probe_launch(l: &Launch, cwd: &Path, server_id: &str) -> CortexResult<Mcp
     })();
     drop(stdin);
     // Shutdown: SIGTERM to the group, SIGKILL after one second if needed; then reap the child.
-    process_group::signal(pid, libc::SIGTERM);
+    process::signal(pid, process::SIGTERM);
     let limit = Instant::now() + Duration::from_secs(1);
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if Instant::now() < limit => std::thread::sleep(Duration::from_millis(20)),
             _ => {
-                process_group::signal(pid, libc::SIGKILL);
+                process::signal(pid, process::SIGKILL);
                 let _ = child.wait();
                 break;
             }
         }
     }
     // The rest of the group (grandchildren) if someone survived.
-    if process_group::group_alive(pid) {
-        // SAFETY: we created the group (`process_group(0)`).
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
+    if process::group_alive(pid) {
+        // We created the group.
+        process::signal_group(pid, process::SIGKILL);
     }
     Ok(result)
 }

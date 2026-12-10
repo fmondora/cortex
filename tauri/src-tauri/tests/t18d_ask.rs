@@ -160,6 +160,7 @@ fn project(id: &str, root: &Path) -> ProjectRef {
     }
 }
 
+#[cfg(unix)]
 fn env() -> Env {
     let dir = tmp();
     let root = dir.path().to_path_buf();
@@ -319,6 +320,7 @@ fn hit_areas(v: &Value) -> Vec<String> {
 
 /* ---------- The scope matrix ---------- */
 
+#[cfg(unix)]
 #[test]
 fn search_returns_only_enabled_areas_and_refuses_others() {
     let e = env();
@@ -435,6 +437,7 @@ fn search_returns_only_enabled_areas_and_refuses_others() {
     assert!(hit_areas(&just_b).iter().all(|a| a == B));
 }
 
+#[cfg(unix)]
 #[test]
 fn read_returns_only_enabled_items_with_lines_and_cites() {
     let e = env();
@@ -640,6 +643,7 @@ fn cites_in(text: &str) -> Vec<String> {
     out
 }
 
+#[cfg(unix)]
 #[test]
 fn ask_answers_with_citations_that_open_the_cited_lines() {
     let e = env();
@@ -761,6 +765,7 @@ fn ask_answers_with_citations_that_open_the_cited_lines() {
     let _ = &e.data;
 }
 
+#[cfg(unix)]
 #[test]
 fn ask_without_a_planner_does_not_start() {
     let e = env();
@@ -883,6 +888,7 @@ impl BotHost for BotFake {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn bots_get_both_tools_keep_read_glob_grep_and_stay_in_scope() {
     let e = env();

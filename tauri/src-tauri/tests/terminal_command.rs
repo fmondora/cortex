@@ -415,6 +415,7 @@ fn quoting_holds_with_a_real_shell() {
     assert_eq!(&parts[..parts.len() - 1], &samples);
 }
 
+#[cfg(unix)]
 /// The launch script passes executable and arguments without interpolating them (`exec "$@"`).
 #[test]
 fn launch_script_passes_arguments_literally() {

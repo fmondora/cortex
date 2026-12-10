@@ -20,6 +20,7 @@ import { ZoomBoard } from './ZoomBoard'
 import { StatesLayer, statesSize } from './StatesBoard'
 import { AgentPopover } from './AgentPopover'
 import { currentState, stateHistory, stateLabel, stateModel, type HistoryItem, type StateModel } from './states'
+import { anyModKey, splitPath } from '../ui/platform'
 
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
 const mono = 'font-mono text-[11.5px] text-muted'
@@ -237,7 +238,7 @@ export function BoardLayer({ p, states, agents, origins, selected, onSelect, pop
               onClick={(ev) => onSelect?.(n.id, ev.currentTarget)}
               onKeyDown={(ev) => {
                 // T22e: Enter opens the node (the popover or the Inspector) without the native click after it.
-                if (ev.key !== 'Enter' || !onSelect || ev.metaKey || ev.ctrlKey) return
+                if (ev.key !== 'Enter' || !onSelect || anyModKey(ev)) return
                 ev.preventDefault()
                 onSelect(n.id, ev.currentTarget)
               }}
@@ -448,7 +449,7 @@ export function useAgentOrigins(place: string): Record<string, string> {
 
 function useAgentPath(place: string) {
   const map = useAgentic((s) => s.maps[place])
-  return (agentId: string) => map?.agents.find((a) => a.name === agentId || a.path.split('/').pop()?.replace(/\.md$/, '') === agentId)?.path ?? null
+  return (agentId: string) => map?.agents.find((a) => a.name === agentId || splitPath(a.path).pop()?.replace(/\.md$/, '') === agentId)?.path ?? null
 }
 
 /** Where a node leads: the agent or the bot. */

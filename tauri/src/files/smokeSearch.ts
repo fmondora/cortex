@@ -10,6 +10,7 @@ import type { BootInfo } from '../ipc/types'
 import { useFiles } from '../state/files'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
+import { modKeyInit } from '../ui/platform'
 
 export const SMOKE_QUERY = 'quasar'
 
@@ -66,7 +67,7 @@ export async function runSearchSmoke(api: IpcClient, boot: BootInfo) {
     await untilAsync('the index', async () => (await api.knowledgeIndexStatus()).state === 'ready')
 
     // ⇧⌘F opens the search on the selected area.
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: true, shiftKey: true, bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ...modKeyInit(), shiftKey: true, bubbles: true }))
     await until('the search panel', () => !!q('[data-testid="knowledge-search"]'))
     const area_select = q('[data-testid="knowledge-search"] select') as HTMLSelectElement | null
     if (area_select?.value !== area.id) throw new Error(`the search is not on the area (${area_select?.value})`)

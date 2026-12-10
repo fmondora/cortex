@@ -24,12 +24,12 @@ use crate::chat::model::ChatMode;
 use crate::chat::runner::{safe_prompt, USER_SETTING_SOURCES};
 use crate::chat::store::{ProjectRef, TurnPlan, TurnPlanRequest, TurnPlanner};
 use crate::error::{CortexError, CortexResult};
+use crate::platform::fs_safety;
 use crate::search::tools::{self as knowledge_tools, AreaName, Scope};
 use crate::search::KnowledgeIndex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -174,8 +174,7 @@ pub fn ensure_home(data_dir: &Path) -> CortexResult<PathBuf> {
     }
     std::fs::create_dir_all(&d).map_err(|e| CortexError::io("Cortex folder", &e))?;
     let d = real_home(data_dir).ok_or_else(linked_home)?;
-    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700))
-        .map_err(|e| CortexError::io("Cortex folder", &e))?;
+    fs_safety::make_private_dir(&d).map_err(|e| CortexError::io("Cortex folder", &e))?;
     Ok(d)
 }
 
@@ -519,14 +518,16 @@ impl ActionLog {
             .map_err(|e| CortexError::InvalidData(format!("Action not written: {e}")))?;
         text.push('\n');
         // Never through a symbolic link at `actions.jsonl` (review L2).
-        std::fs::OpenOptions::new()
-            .append(true)
-            .create(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(self.path())
-            .and_then(|mut f| f.write_all(text.as_bytes()))
-            .map_err(|e| CortexError::io(ACTIONS_FILE, &e))
+        fs_safety::open_private(
+            &self.path(),
+            fs_safety::PrivateOpen {
+                append: true,
+                no_follow: true,
+                ..Default::default()
+            },
+        )
+        .and_then(|mut f| f.write_all(text.as_bytes()))
+        .map_err(|e| CortexError::io(ACTIONS_FILE, &e))
     }
 
     /// Every readable line, in order (a broken line is skipped), then the ones kept in memory.
@@ -1372,6 +1373,11 @@ fn ambiguous(choices: &[Choice], message: &str) -> String {
 
 /// Moves a file into the Trash folder under a free name. Never deletes.
 pub fn move_to_trash(file: &Path, trash: &Path) -> CortexResult<PathBuf> {
+    if crate::platform::paths::is_recycle_bin(trash) {
+        // Windows: the Recycle Bin, not a folder to move into.
+        crate::platform::paths::recycle(file).map_err(|e| CortexError::io("Trash", &e))?;
+        return Ok(trash.join(file.file_name().unwrap_or_default()));
+    }
     std::fs::create_dir_all(trash).map_err(|e| CortexError::io("Trash", &e))?;
     let name = file
         .file_name()

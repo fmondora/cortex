@@ -1,0 +1,19 @@
+{
+  "tauri/src-tauri/src/chat/permissions.rs": {
+    "flock": 1
+  },
+  "tauri/src-tauri/src/checks.rs": {
+    "/bin/sh": 1
+  },
+  "tauri/src-tauri/src/claude_session/hooks.rs": {
+    "/bin/sh": 1
+  },
+  "tauri/src-tauri/src/mcp_registry/secrets.rs": {
+    "PermissionsExt": 1,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/terminal/shell_integration.rs": {
+    "/bin/sh": 2,
+    "/bin/zsh": 2
+  }
+}

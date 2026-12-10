@@ -103,6 +103,8 @@ export type BootInfo = {
   stateWarning: string | null
   /** T11: the data folder is under `/tmp`, `/private/tmp` or `$TMPDIR`. */
   tempDataDir: boolean
+  /** T27d: the system (`windows`, `linux`); absent on macOS. Read once by `ui/platform.ts`. */
+  platform?: string
 }
 
 /* ---------- T11: riparti da dove eri ---------- */
@@ -660,7 +662,8 @@ export const isAppStatePatch = (v: unknown): v is AppStatePatch =>
 export function isBootInfo(v: unknown): v is BootInfo {
   return (
     isObj(v) &&
-    keys(v, ['appVersion', 'dataDir', 'projects', 'settings', 'settingsWarning', 'themes', 'smoke', 'smokeMode', 'state', 'stateWarning', 'tempDataDir']) &&
+    only(v, ['appVersion', 'dataDir', 'projects', 'settings', 'settingsWarning', 'themes', 'smoke', 'smokeMode', 'state', 'stateWarning', 'tempDataDir'], ['platform']) &&
+    (v.platform === undefined || isStr(v.platform)) &&
     isAppStateFile(v.state) &&
     orNull(isStr)(v.stateWarning) &&
     isBool(v.tempDataDir) &&
@@ -946,7 +949,7 @@ export type Attention = {
 }
 export type AttentionsLoad = { attentions: Attention[]; warning: string | null }
 
-export type RunningKind = 'chatTurn' | 'terminal' | 'session' | 'bot' | 'pipeline'
+export type RunningKind = 'chatTurn' | 'terminal' | 'session' | 'bot' | 'pipeline' | 'check'
 export type Starter =
   | { type: 'user' }
   | { type: 'schedule' }
@@ -1049,7 +1052,7 @@ export const isRunningItem = (v: unknown): v is RunningItem =>
   orNull(isStr)(v.startedByName) &&
   orNull(isWorkdir)(v.workdir) &&
   isStr(v.id) &&
-  oneOf<RunningKind>('chatTurn', 'terminal', 'session', 'bot', 'pipeline')(v.kind) &&
+  oneOf<RunningKind>('chatTurn', 'terminal', 'session', 'bot', 'pipeline', 'check')(v.kind) &&
   isStr(v.sourceId) &&
   orNull(isStr)(v.projectId) &&
   orNull(isStr)(v.botId) &&

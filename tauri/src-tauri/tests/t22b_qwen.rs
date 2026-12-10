@@ -5,6 +5,7 @@
 //! table following the probe report, and a Qwen bot's automatic and chat turns end to end with the
 //! fake Qwen talking to the real `cortex_*` server through the relay. All under /tmp; never the real
 //! `qwen`.
+#![cfg(unix)]
 
 mod common;
 

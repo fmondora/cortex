@@ -2,6 +2,7 @@
 //! and commits in the worktree; expected diff; Approve = merge `--no-ff`; Discard removes worktree
 //! and branch; a dirty repository and a conflict give readable errors and change nothing.
 //! git always isolated: no global or system configuration of the user.
+#![cfg(unix)]
 
 mod common;
 

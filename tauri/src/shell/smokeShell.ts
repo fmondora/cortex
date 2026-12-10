@@ -19,6 +19,7 @@ import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { L } from '../ui/labels'
 import { SIDEBAR2_DEFAULT_WIDTH, SIDEBAR2_MIN_WIDTH } from './Sidebar2Frame'
+import { modKeyInit } from '../ui/platform'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const q = <E extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<E>(sel)
@@ -233,7 +234,7 @@ export async function runShellSmoke(api: IpcClient, boot: BootInfo) {
     })()
     field.focus()
     report.fromField = document.activeElement === field
-    const press = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true, bubbles: true, cancelable: true }))
+    const press = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: ',', ...modKeyInit(), bubbles: true, cancelable: true }))
     press()
     await until('Settings', () => !!q(`[role=dialog][aria-label="${L.settings}"]`))
     press()

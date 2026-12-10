@@ -19,7 +19,7 @@ pub const AGENT_SCRIPT: &str = r#"exec "$@""#;
 /// fish has no `"$@"`: `$argv` is already a list.
 pub const FISH_AGENT_SCRIPT: &str = "exec $argv";
 pub const SUPPORTED_SHELLS: [&str; 6] = ["zsh", "bash", "sh", "ksh", "dash", "fish"];
-pub const FALLBACK_SHELL: &str = "/bin/zsh";
+pub const FALLBACK_SHELL: &str = crate::platform::process::FALLBACK_SHELL;
 pub const TERM_PROGRAM: &str = "Cortex";
 
 /// Claude Code session markers and the identity of the terminal Cortex was started from.
@@ -101,7 +101,7 @@ pub fn shell_path(setting: &str, env: &BTreeMap<String, String>) -> String {
         }
         return configured.into();
     }
-    match env.get("SHELL") {
+    match env.get(crate::platform::process::SHELL_ENV_KEY) {
         Some(s) if !s.is_empty() => s.clone(),
         _ => FALLBACK_SHELL.into(),
     }
@@ -270,12 +270,18 @@ pub fn build(i: BuildInput<'_>) -> Result<TerminalCommand, BuildError> {
         i.app_version,
     );
     if !i.program.is_agent() {
+        let login: Vec<String> = crate::platform::process::INTERACTIVE_SHELL_ARGS
+            .iter()
+            .map(|a| a.to_string())
+            .collect();
+        let mut program = vec![i.shell.to_string()];
+        program.extend(login.iter().cloned());
         return Ok(TerminalCommand {
             executable: i.shell.into(),
-            arguments: vec!["-l".into()],
+            arguments: login,
             environment: env,
             working_directory: i.working_directory.into(),
-            program: vec![i.shell.into(), "-l".into()],
+            program,
         });
     }
     let name = i
@@ -283,7 +289,7 @@ pub fn build(i: BuildInput<'_>) -> Result<TerminalCommand, BuildError> {
         .map(|p| p.name.clone())
         .unwrap_or_else(|| i.program.label().into());
     let exe = match i.executable_path {
-        Some(p) if p.starts_with('/') => p.to_string(),
+        Some(p) if crate::platform::process::is_absolute_program(p) => p.to_string(),
         _ => return Err(BuildError::MissingExecutable(name)),
     };
     let mut args = interactive_arguments(i.program, i.provider, &i.claude);
@@ -293,6 +299,17 @@ pub fn build(i: BuildInput<'_>) -> Result<TerminalCommand, BuildError> {
     let dangerous = dangerous_arguments(&args);
     if !dangerous.is_empty() {
         return Err(BuildError::DangerousArguments(dangerous));
+    }
+    if let Some((launch, arguments)) = crate::platform::process::terminal_agent(&exe, &args) {
+        let mut program = vec![exe];
+        program.extend(args);
+        return Ok(TerminalCommand {
+            executable: launch,
+            arguments,
+            environment: env,
+            working_directory: i.working_directory.into(),
+            program,
+        });
     }
     let shell_name = i.shell.rsplit('/').next().unwrap_or(i.shell);
     let launch = if SUPPORTED_SHELLS.contains(&shell_name) {

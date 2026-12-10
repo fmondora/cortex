@@ -24,6 +24,7 @@ import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate
 import { inline, parseBlock } from '../chat/blocks'
 import { lineComment, tokenize } from './codeHighlight'
 import { wikiParts } from './links'
+import { modKey } from '../ui/platform'
 
 const hide = Decoration.replace({})
 const strong = Decoration.mark({ class: 'cm-strong' })
@@ -452,14 +453,14 @@ const linkClicks = EditorView.domEventHandlers({
     if (e.button !== 0) return false
     const el = (e.target as Element | null)?.closest?.('[data-wikilink],[data-href]') as HTMLElement | null
     if (!el || !view.contentDOM.contains(el)) return false
-    if (!el.dataset.rendered && !e.metaKey) return false
+    if (!el.dataset.rendered && !modKey(e)) return false
     const ctx = view.state.facet(linkContext)
     if (!ctx) return false
     const path = el.dataset.wikilink !== undefined ? ctx.wikilink(el.dataset.wikilink) : ctx.href(el.dataset.href ?? '')
     // Unresolved (no create flow in v1) or external: the click just places the cursor.
     if (!path) return false
     e.preventDefault()
-    const newTab = e.metaKey
+    const newTab = modKey(e)
     // After the event: opening may replace this very editor.
     queueMicrotask(() => ctx.open(path, newTab))
     return true

@@ -40,6 +40,7 @@ import { botIdOf, isBotPlace } from '../bots/model'
 import { PipelinePage } from '../pipelines/PipelinePane'
 import { ReadWithAI } from '../pipelines/ReadWithAI'
 import { marketOf, originTag } from './origin'
+import { splitPath } from '../ui/platform'
 
 export const pill = 'inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] transition-colors duration-150 hover:bg-hover disabled:opacity-40'
 const pillSolid = 'inline-flex items-center gap-1.5 rounded-full bg-fg px-3 py-1 text-[12.5px] text-bg transition-opacity duration-150 hover:opacity-85 disabled:opacity-40'
@@ -579,7 +580,7 @@ function ConfigBlock({ place, d }: { place: string; d: AgentDetail }) {
                 <button type="button" onClick={() => setDraft(place, d.agent.path, null)} className={pill}>
                   {L.cancel}
                 </button>
-                <ConfirmButton label={L.save} question={`Save ${d.agent.path.split('/').pop()}?`} confirmLabel={L.save} disabled={saving} onConfirm={() => void saveAgent(place, d.agent.path)} className={pillSolid} />
+                <ConfirmButton label={L.save} question={`Save ${splitPath(d.agent.path).pop()}?`} confirmLabel={L.save} disabled={saving} onConfirm={() => void saveAgent(place, d.agent.path)} className={pillSolid} />
               </>
             )}
           </div>

@@ -12,8 +12,6 @@ use crate::json_io;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 pub const LOCK_FILE: &str = ".instance.lock";
@@ -53,16 +51,15 @@ pub fn read_lock(dir: &Path) -> Option<LockInfo> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// `flock(LOCK_EX | LOCK_NB)`: true if we took it.
+/// An exclusive, non-blocking lock on the file: true if we took it.
 fn try_flock(file: &fs::File) -> bool {
-    // SAFETY: fd valid for the duration of the call.
-    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
+    crate::platform::paths::try_lock_exclusive(file)
 }
 
 /// Is the open file still the one at the path? (Another instance may have removed it meanwhile.)
 fn same_file(file: &fs::File, path: &Path) -> bool {
     match (file.metadata(), fs::metadata(path)) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        (Ok(a), Ok(b)) => crate::platform::fs_safety::same_file(file, &a, path, &b, true),
         _ => false,
     }
 }

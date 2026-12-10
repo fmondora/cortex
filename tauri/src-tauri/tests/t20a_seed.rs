@@ -529,6 +529,7 @@ fn seed_files_are_byte_compatible_with_the_ui_on_the_swift_fixtures() {
     let _ = std::fs::remove_dir_all(Path::new(ROOTS).join("t20a-delta"));
 }
 
+#[cfg(unix)]
 /// Review findings: a registry that cannot be written does not stop the seed (as `create_bot`), a
 /// non-writable folder is refused by the dry run too, a manifest error never creates the data folder,
 /// a bare folder works in `enabledAreas`, a repeated area counts once, dry-run folders skip taken ones.

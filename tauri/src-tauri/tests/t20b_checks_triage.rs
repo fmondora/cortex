@@ -2,6 +2,7 @@
 //! process group, timeout, mode matrix, worktree lock) and «To triage» (a `#triage` note becomes one
 //! task for each opted-in bot of its area, once; the reply marks it handled; the note is never
 //! touched). All under /tmp, git isolated, no real `claude`.
+#![cfg(unix)]
 
 mod common;
 
@@ -156,7 +157,7 @@ impl BotHost for Host {
     }
     fn run_check(
         &self,
-        _bot: &BotConfig,
+        bot: &BotConfig,
         project_id: &str,
         session_id: Option<&str>,
         name: &str,
@@ -168,7 +169,15 @@ impl BotHost for Host {
             .find(|(id, _)| id.eq_ignore_ascii_case(project_id))
             .map(|(_, r)| r.to_string_lossy().into_owned())
             .unwrap();
-        cortex_tauri_lib::bot_host::run_check_in(&self.sessions, &root, session_id, name, def)
+        cortex_tauri_lib::bot_host::run_check_in(
+            &self.sessions,
+            project_id,
+            &root,
+            session_id,
+            name,
+            def,
+            cortex_tauri_lib::running::Starter::Bot { id: bot.id.clone() },
+        )
     }
 }
 
@@ -1043,4 +1052,155 @@ fn a_triage_task_created_before_a_crash_is_recorded_not_created_again() {
     assert!(given
         .iter()
         .all(|g| e.tasks.received(&a.id).iter().any(|r| r.id == g.id)));
+}
+
+/* ---------- T28a (I29): a running check is in «Running» for its area ---------- */
+
+/// What «Running» held at each change (kinds and areas), recorded by the registry's callback.
+type Seen = Vec<Vec<(String, Option<String>, Option<String>)>>;
+
+fn record_changes(hub: &Arc<Hub>) -> Arc<Mutex<Seen>> {
+    let seen = Arc::new(Mutex::new(vec![]));
+    let (s, reg) = (Arc::clone(&seen), Arc::downgrade(&hub.running));
+    hub.running.set_on_changed(Arc::new(move || {
+        if let Some(r) = reg.upgrade() {
+            let now = r
+                .list()
+                .into_iter()
+                .map(|i| (i.id, i.project_id, i.workdir.and_then(|w| w.session_slug)))
+                .collect();
+            s.lock().unwrap().push(now);
+        }
+    }));
+    seen
+}
+
+#[test]
+fn a_check_is_running_in_its_area_while_it_runs_and_gone_after() {
+    let e = env();
+    e.sessions.set_hub(Arc::clone(&e.hub));
+    let seen = record_changes(&e.hub);
+    let bot = e.bot("Checker", PermissionMode::ApproveForMe, &[A]);
+    let (sid, wt) = e.session();
+    let (err, text) = call(
+        &e.server(&bot),
+        json!({ "projectID": A.to_lowercase(), "sessionID": sid, "check": "lint" }),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(report(&text)["status"], "failed");
+    assert!(
+        e.hub.running.list().is_empty(),
+        "still in Running after the end"
+    );
+    let seen = seen.lock().unwrap().clone();
+    let during: Vec<_> = seen.iter().filter(|l| !l.is_empty()).collect();
+    assert_eq!(during.len(), 1, "{seen:?}");
+    let (id, area, slug) = &during[0][0];
+    assert!(id.starts_with("check:"), "{id}");
+    assert_eq!(area.as_deref(), Some(A), "the area id, upper case");
+    let wt_slug = Path::new(&wt).file_name().unwrap().to_string_lossy();
+    assert_eq!(
+        slug.as_deref(),
+        Some(&*wt_slug),
+        "in the Session's worktree"
+    );
+}
+
+#[test]
+fn stop_in_running_ends_a_check_and_its_entry() {
+    let e = env();
+    e.sessions.set_hub(Arc::clone(&e.hub));
+    let def = CheckDef {
+        command: vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            format!(
+                "sleep 60 & echo $! > '{}'; echo long; sleep 60",
+                e.grandchild.display()
+            ),
+        ],
+        timeout: 120,
+        summary: None,
+    };
+    let (sessions, root) = (
+        Arc::clone(&e.sessions),
+        e.repo.to_string_lossy().into_owned(),
+    );
+    let t0 = std::time::Instant::now();
+    let run = std::thread::spawn(move || {
+        cortex_tauri_lib::bot_host::run_check_in(
+            &sessions,
+            A,
+            &root,
+            None,
+            "long",
+            &def,
+            cortex_tauri_lib::running::Starter::Bot { id: "B1".into() },
+        )
+    });
+    let mut item = None;
+    for _ in 0..100 {
+        item = e.hub.running.list().into_iter().next();
+        if item.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let item = item.expect("the check never showed in Running");
+    assert_eq!(item.kind, cortex_tauri_lib::running::RunningKind::Check);
+    assert_eq!(item.title, "Check long");
+    assert_eq!(item.project_id.as_deref(), Some(A));
+    assert_eq!(
+        item.workdir.as_ref().map(|w| w.path.clone()),
+        Some(e.repo.to_string_lossy().into_owned())
+    );
+    let wire = serde_json::to_value(&item).unwrap();
+    assert_eq!(wire["kind"], "check");
+    e.hub.running.stop(&item.id).unwrap();
+    let r = run.join().unwrap().unwrap();
+    assert_eq!(r.status, CheckStatus::Failed, "{r:?}");
+    assert!(r.steps[0].summary.ends_with(checks::STOPPED_NOTE), "{r:?}");
+    assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
+    assert!(e.hub.running.list().is_empty());
+    // The whole group went: the grandchild too.
+    let pid: i32 = std::fs::read_to_string(&e.grandchild)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let mut gone = false;
+    for _ in 0..60 {
+        if !alive(pid) {
+            gone = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(gone, "grandchild {pid} survived Stop");
+}
+
+#[test]
+fn a_stop_asked_before_the_spawn_is_applied_right_after_it() {
+    let e = env();
+    let stop = Arc::new(checks::CheckStop::default());
+    stop.request();
+    let def = CheckDef {
+        command: vec!["/bin/sh".into(), "-c".into(), "sleep 60".into()],
+        timeout: 120,
+        summary: None,
+    };
+    let t0 = std::time::Instant::now();
+    let r = checks::run(
+        "early",
+        &def,
+        &e.repo,
+        &checks::RunOptions {
+            stop: Some(stop),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
+    assert_eq!(r.status, CheckStatus::Failed);
+    assert!(r.steps[0].summary.contains(checks::STOPPED_NOTE), "{r:?}");
 }

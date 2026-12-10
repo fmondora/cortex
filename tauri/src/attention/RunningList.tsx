@@ -131,12 +131,23 @@ export function LiveAgents() {
   )
 }
 
-export function RunningPage() {
+/** T28a: `projectId` (from the area dot) shows only that area's items, with «Show all». */
+export function RunningPage({ projectId }: { projectId?: string } = {}) {
   const error = useAttention((s) => s.error)
-  const n = useAttention((s) => s.running.length)
+  const area = useApp((s) => (projectId ? s.boot?.projects.projects.find((p) => p.id.toUpperCase() === projectId.toUpperCase()) : undefined))
+  const select = useApp((s) => s.select)
+  const inArea = (r: RunningItem) => !!area && r.projectId?.toUpperCase() === area.id.toUpperCase()
+  const n = useAttention((s) => (area ? s.running.filter(inArea).length : s.running.length))
   return (
     <div className="mx-auto w-full max-w-[var(--read)] px-10 py-12">
-      <h1 className="text-[26px] leading-tight font-semibold tracking-tight">{L.running}</h1>
+      <div className="flex items-baseline justify-between gap-3">
+        <h1 className="text-[26px] leading-tight font-semibold tracking-tight">{area ? T.runningInArea(area.name) : L.running}</h1>
+        {area && (
+          <button type="button" data-testid="running-show-all" onClick={() => select({ kind: 'running' })} className="shrink-0 rounded-full px-2.5 py-0.5 text-[12.5px] text-muted hover:text-fg">
+            {L.showAll}
+          </button>
+        )}
+      </div>
       <p className="mt-2 mb-6 text-[14px] text-muted">{n === 0 ? 'Chat turns, agents in terminals and Sessions at work: here, with Stop.' : `${n} ${n === 1 ? 'thing is' : 'things are'} working right now.`}</p>
       {error && (
         <p role="alert" className="mb-4 rounded-xl border border-line bg-bubble px-4 py-2.5 text-[13px]">
@@ -144,7 +155,7 @@ export function RunningPage() {
         </p>
       )}
       <LiveAgents />
-      <RunningList />
+      <RunningList filter={area ? inArea : undefined} />
     </div>
   )
 }

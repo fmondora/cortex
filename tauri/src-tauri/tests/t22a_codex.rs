@@ -245,6 +245,7 @@ fn codex_resume_argv_and_resume_only_when_confirmed() {
     assert_eq!(CodexEngine::arguments(&t, &server())[1], "resume");
 }
 
+#[cfg(unix)]
 #[test]
 fn codex_prepare_puts_the_token_and_its_own_home_in_the_environment() {
     let dir = tmp();

@@ -3,6 +3,8 @@
 //! process's mode; a mode change restarts Claude with `--resume`; the other terminals' argv is
 //! unchanged; `permissionMode` on the terminal record is additive. All in /tmp with the FAKE Claude
 //! (`tests/fixtures/fake-claude`), fake agents that only log their argv, fake HOME, shell `/bin/sh`.
+//! Unix only (`/bin/sh` fake agents, Unix permissions, `ps`), like the other PTY suites gated in T27a.
+#![cfg(unix)]
 
 mod common;
 

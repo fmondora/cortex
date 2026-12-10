@@ -2,12 +2,11 @@
 //! `--version` with a timeout. All off the UI thread.
 
 use super::provider::{AgentKind, AgentProvider};
+use crate::platform;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 pub const BEGIN: &str = "__CORTEX_PATH_BEGIN__";
@@ -71,19 +70,15 @@ pub fn run_short(
 ) -> Option<ShortResult> {
     let (mut reader, writer) = std::io::pipe().ok()?;
     let writer2 = writer.try_clone().ok()?;
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(writer)
-        .stderr(writer2)
-        .process_group(0);
+    let mut cmd = platform::process::command(Path::new(program), args).ok()?;
+    cmd.stdin(Stdio::null()).stdout(writer).stderr(writer2);
     if let Some(env) = env {
         cmd.env_clear();
         for (k, v) in env {
             cmd.env(k, v);
         }
     }
-    let mut child = cmd.spawn().ok()?;
+    let mut child = platform::process::spawn_in_group(&mut cmd).ok()?;
     drop(cmd);
     let pid = child.id() as i32;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -101,10 +96,8 @@ pub fn run_short(
         Ok(Err(_)) => (None, false),
         Err(_) => {
             // Only the group: the child may just have been reaped by the waiting thread.
-            // SAFETY: group created here (`process_group(0)`); if it is gone, ESRCH.
-            unsafe {
-                libc::kill(-pid, libc::SIGKILL);
-            }
+            // Group created here; if it is gone, ESRCH.
+            platform::process::signal_group(pid, platform::process::SIGKILL);
             let _ = wrx.recv_timeout(Duration::from_secs(2));
             (None, true)
         }
@@ -128,7 +121,11 @@ pub fn extract_path(output: &str) -> Option<String> {
 
 /// Login shell PATH: interactive first (`-l -i -c`), then login only. The environment is not
 /// printed: only `$PATH` is read between two markers.
+/// Windows has no login shell: the app's `PATH` as it is.
 pub fn login_shell_path(shell: &str, timeout: Duration) -> Option<String> {
+    if !platform::process::HAS_LOGIN_SHELL {
+        return std::env::var("PATH").ok().filter(|p| !p.is_empty());
+    }
     let script = format!("printf '%s%s%s' {BEGIN} \"$PATH\" {END}");
     for flags in [&["-l", "-i", "-c"][..], &["-l", "-c"][..]] {
         let mut args: Vec<&str> = flags.to_vec();
@@ -146,32 +143,24 @@ pub fn login_shell_path(shell: &str, timeout: Duration) -> Option<String> {
 
 /// If the login shell does not answer: the app's PATH plus the usual folders.
 pub fn fallback_path(app_path: Option<&str>, home: &str) -> String {
+    let sep = platform::process::PATH_LIST_SEPARATOR;
     let mut parts: Vec<String> = app_path
         .unwrap_or("")
-        .split(':')
+        .split(sep)
         .filter(|p| !p.is_empty())
         .map(String::from)
         .collect();
-    let local = format!("{home}/.local/bin");
-    for extra in [
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        local.as_str(),
-        "/usr/bin",
-        "/bin",
-        "/usr/sbin",
-        "/sbin",
-    ] {
-        if !parts.iter().any(|p| p == extra) {
-            parts.push(extra.into());
+    for extra in platform::process::usual_bin_dirs(home) {
+        if !parts.contains(&extra) {
+            parts.push(extra);
         }
     }
-    parts.join(":")
+    parts.join(&sep.to_string())
 }
 
 fn is_executable(path: &Path) -> bool {
     std::fs::metadata(path)
-        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .map(|m| m.is_file() && platform::fs_safety::is_executable(&m, path))
         .unwrap_or(false)
 }
 
@@ -187,19 +176,20 @@ pub fn locate(
     if name.is_empty() {
         return None;
     }
-    if name.contains('/') {
+    if platform::process::is_path_like(name) {
         let p = match (name.strip_prefix("~/"), home) {
             (Some(rest), Some(h)) => format!("{}/{rest}", h.trim_end_matches('/')),
             _ => name.to_string(),
         };
-        return (p.starts_with('/') && is_executable(Path::new(&p))).then_some(p);
+        return (platform::process::is_absolute_program(&p) && is_executable(Path::new(&p)))
+            .then_some(p);
     }
     search_path
-        .split(':')
+        .split(platform::process::PATH_LIST_SEPARATOR)
         .map(String::from)
         .chain(known.iter().cloned())
         .filter(|d| !d.is_empty())
-        .map(|d| format!("{}/{name}", d.trim_end_matches('/')))
+        .flat_map(|d| platform::process::executable_candidates(&d, name))
         .find(|c| is_executable(Path::new(c)))
 }
 
@@ -277,4 +267,23 @@ pub fn detect_all(
             .collect();
         handles.into_iter().filter_map(|h| h.join().ok()).collect()
     })
+}
+
+/// Windows only (run by the `windows-latest` CI job; compiled, not run from the Mac).
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn a_cmd_shim_is_found_on_a_fake_path_through_pathext() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("claude.cmd");
+        std::fs::write(&shim, "@echo 1.0.0 (Fake)\r\n").unwrap();
+        let search = format!("C:\\nowhere;{}", dir.path().display());
+        let found = locate("claude", &search, &[], None).expect("claude.cmd on the fake PATH");
+        assert!(found.to_lowercase().ends_with("claude.cmd"), "{found}");
+        let (version, timed_out) = version(&found, &search, Duration::from_secs(10));
+        assert!(!timed_out);
+        assert_eq!(version.as_deref(), Some("1.0.0 (Fake)"));
+    }
 }

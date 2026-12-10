@@ -17,6 +17,10 @@
     "build": {
       "command": ["env", "-u", "CORTEX_DATA_DIR", "npm", "--prefix", "tauri", "run", "tauri", "--", "build", "--bundles", "app"],
       "timeout": 3600
+    },
+    "portability": {
+      "command": ["zsh", "tauri/scripts/portability.sh"],
+      "timeout": 600
     }
   }
 }

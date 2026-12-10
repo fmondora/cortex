@@ -14,10 +14,11 @@ import type { BlockContext, InlineContext, Line, MarkdownConfig } from '@lezer/m
 // (types only: the parser itself comes with `@codemirror/lang-markdown`)
 import { tags } from '@lezer/highlight'
 import type { FileTree, TreeNode } from '../ipc/types'
+import { pathBase, pathDir, splitPath } from '../ui/platform'
 
 const MARKDOWN_EXT = ['md', 'markdown', 'mdown', 'mkd']
 const extOf = (p: string) => {
-  const name = p.slice(p.lastIndexOf('/') + 1)
+  const name = pathBase(p)
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
 }
@@ -136,7 +137,7 @@ export function buildIndex(notes: NoteRef[]): NoteIndex {
   for (const n of [...notes].sort((a, b) => natural(a.path, b.path))) {
     const noExt = stripMd(n.path)
     idx.paths.add(n.path)
-    put(idx.byStem, noExt.slice(noExt.lastIndexOf('/') + 1).toLowerCase(), n.path)
+    put(idx.byStem, pathBase(noExt).toLowerCase(), n.path)
     put(idx.byPath, noExt.toLowerCase(), n.path)
     if (n.title) put(idx.byTitle, n.title.toLowerCase(), n.path)
   }
@@ -154,7 +155,7 @@ export function resolveWikilink(target: string, idx: NoteIndex): string | null {
 /** `a/./b/../c` → `a/c`; `null` if it leaves the area. */
 function normalizePath(p: string): string | null {
   const out: string[] = []
-  for (const c of p.split('/')) {
+  for (const c of splitPath(p)) {
     if (!c || c === '.') continue
     if (c === '..') {
       if (!out.length) return null
@@ -177,7 +178,7 @@ export function resolveHref(href: string, fromPath: string, idx: NoteIndex): str
   } catch {
     /* left as written */
   }
-  const dir = fromPath.includes('/') ? fromPath.slice(0, fromPath.lastIndexOf('/')) : ''
+  const dir = pathDir(fromPath)
   const path = normalizePath(h.startsWith('/') ? h : dir ? `${dir}/${h}` : h)
   if (!path) return null
   if (idx.paths.has(path)) return path

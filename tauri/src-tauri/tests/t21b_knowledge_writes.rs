@@ -194,6 +194,7 @@ fn a_folder_move_walks_that_folder_only_and_a_rescan_asks_for_a_reload() {
     same_as_fresh(&svc, &p);
 }
 
+#[cfg(unix)]
 #[test]
 fn hidden_folders_symlinks_and_excluded_paths_keep_the_scanner_rules() {
     let d = tmp();

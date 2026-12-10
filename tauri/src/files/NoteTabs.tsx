@@ -17,6 +17,7 @@ import { L, P, T } from '../ui/labels'
 import { dropZone, paneOf, type Edge } from './layout'
 import { pinnable, PinMenuItem } from './PinMenu'
 import { EMPTY_STRIP, isEmptyTab, paneShortcut, tabKind, tabLabel, tabShortcut, tabTitle, type NoteTab, type TabStrip } from './tabs'
+import { shortcutText } from '../ui/platform'
 
 /* ---------- Who gets ⌘W (the app menu asks) ---------- */
 
@@ -365,7 +366,7 @@ export function NoteTabs({ projectId, paneId }: { projectId: string; paneId?: nu
         <button
           type="button"
           aria-label={L.newTab}
-          title={`${L.newTab} ⌘T`}
+          title={`${L.newTab} ${shortcutText('⌘T')}`}
           onClick={() => {
             const f = useFiles.getState()
             if (paneId !== undefined) f.focusPane(projectId, paneId)

@@ -24,12 +24,12 @@ use crate::attentions::{Attention, AttentionAction, AttentionKind, AttentionSour
 use crate::chat::model::{iso_secs, new_id, Date};
 use crate::error::{CortexError, CortexResult};
 use crate::hub::Hub;
+use crate::platform::fs_safety;
+use crate::platform::ipc::{LocalListener as UnixListener, LocalStream as UnixStream};
 use crate::tasks::{Party, Task, TaskStatus, TaskStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1326,14 +1326,11 @@ fn private_dir(dir: &Path) -> CortexResult<()> {
     if !meta.is_dir() {
         return refuse("not a folder");
     }
-    if std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).is_err() {
+    if fs_safety::make_private_dir(dir).is_err() {
         return refuse("not owned by the user");
     }
-    let mode = std::fs::symlink_metadata(dir)
-        .map_err(|e| CortexError::io("turn folder", &e))?
-        .permissions()
-        .mode();
-    if mode & 0o077 != 0 {
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| CortexError::io("turn folder", &e))?;
+    if !fs_safety::is_private(&meta, dir) {
         return refuse("open to others");
     }
     Ok(())
@@ -1365,7 +1362,7 @@ impl TurnServer {
         let token = new_id();
         let listener =
             UnixListener::bind(&socket).map_err(|e| CortexError::io("turn socket", &e))?;
-        let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600));
+        let _ = fs_safety::make_private_file(&socket);
         // The turn's MCP configuration, compact and in a fixed order.
         let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
         let before: String = extra
@@ -1381,11 +1378,13 @@ impl TurnServer {
             q(&token)
         );
         let write_config = || -> std::io::Result<()> {
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode_0600()
-                .open(&config)?;
+            let mut f = fs_safety::open_private(
+                &config,
+                fs_safety::PrivateOpen {
+                    create_new: true,
+                    ..Default::default()
+                },
+            )?;
             f.write_all(text.as_bytes())
         };
         if let Err(e) = write_config() {
@@ -1416,17 +1415,6 @@ impl TurnServer {
             stop,
             calls,
         })
-    }
-}
-
-trait Mode0600 {
-    fn mode_0600(&mut self) -> &mut Self;
-}
-
-impl Mode0600 for std::fs::OpenOptions {
-    fn mode_0600(&mut self) -> &mut Self {
-        use std::os::unix::fs::OpenOptionsExt;
-        self.mode(0o600)
     }
 }
 

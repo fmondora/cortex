@@ -13,6 +13,7 @@
 //   typed tab is saved in the split layout (`files/layout.ts`); the T16a `tabs` key keeps the notes.
 
 import { baseName } from './tree'
+import { modKey, otherModKey } from '../ui/platform'
 
 export const MAX_TABS = 30
 
@@ -242,8 +243,9 @@ type KeyLike = { key: string; code?: string; metaKey: boolean; ctrlKey: boolean;
  * never closes the window while the Notes pane is visible, and is not handled twice.
  */
 export function tabShortcut(e: KeyLike): TabAction | null {
+  // Ctrl+Tab is Ctrl on every system (⌃Tab on macOS).
   if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab') return { kind: 'cycle', dir: e.shiftKey ? -1 : 1 }
-  if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null
+  if (!modKey(e) || otherModKey(e) || e.altKey || e.shiftKey) return null
   const k = e.key.toLowerCase()
   if (k === 't') return { kind: 'new' }
   const digit = /^Digit([1-9])$/.exec(e.code ?? '')?.[1] ?? (/^[1-9]$/.test(e.key) ? e.key : null)
@@ -253,7 +255,7 @@ export function tabShortcut(e: KeyLike): TabAction | null {
 
 /** ⌘\, ⌥⌘\, ⌘⌥←, ⌘⌥→ (by key code: with ⌥ the key gives another character). */
 export function paneShortcut(e: KeyLike): PaneAction | null {
-  if (!e.metaKey || e.ctrlKey || e.shiftKey) return null
+  if (!modKey(e) || otherModKey(e) || e.shiftKey) return null
   if (e.code === 'Backslash' || e.key === '\\') return { kind: 'split', dir: e.altKey ? 'column' : 'row' }
   if (e.altKey && e.key === 'ArrowLeft') return { kind: 'focus', dir: -1 }
   if (e.altKey && e.key === 'ArrowRight') return { kind: 'focus', dir: 1 }

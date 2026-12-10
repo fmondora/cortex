@@ -1051,7 +1051,14 @@ impl TerminalStore {
                     // Closed while starting: the process is not left without an owner.
                     let interval = self.config.termination_interval;
                     std::thread::spawn(move || {
-                        p.terminate(&[libc::SIGHUP, libc::SIGTERM, libc::SIGKILL], interval)
+                        p.terminate(
+                            &[
+                                crate::platform::process::SIGHUP,
+                                crate::platform::process::SIGTERM,
+                                crate::platform::process::SIGKILL,
+                            ],
+                            interval,
+                        )
                     });
                 } else if record.program.is_agent() {
                     let (by, name) = starter.unwrap_or((Starter::User, None));
@@ -1685,7 +1692,14 @@ impl TerminalStore {
                     return;
                 }
             }
-            p.terminate(&[libc::SIGHUP, libc::SIGTERM, libc::SIGKILL], interval);
+            p.terminate(
+                &[
+                    crate::platform::process::SIGHUP,
+                    crate::platform::process::SIGTERM,
+                    crate::platform::process::SIGKILL,
+                ],
+                interval,
+            );
         });
     }
 

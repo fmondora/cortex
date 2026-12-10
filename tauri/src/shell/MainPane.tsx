@@ -140,7 +140,7 @@ export function MainPane() {
   } else if (selection.kind === 'attention') {
     body = <AttentionsPage />
   } else if (selection.kind === 'running') {
-    body = <RunningPage />
+    body = <RunningPage projectId={selection.projectId} />
   } else if (selection.kind === 'cortex') {
     body = (
       <div className="flex h-full min-h-0 flex-col" data-testid="cortex-chat" role="region" aria-label={L.cortexChat}>

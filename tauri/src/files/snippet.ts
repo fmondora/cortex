@@ -5,6 +5,7 @@
 
 import type { SearchHit, SnippetPart } from '../ipc/types'
 import { chatTitle, L, T } from '../ui/labels'
+import { splitPath } from '../ui/platform'
 
 const OPEN = '\u0001'
 const CLOSE = '\u0002'
@@ -135,7 +136,7 @@ export function plainSnippet(parts: SnippetPart[], plain = false): SnippetPart[]
 
 /** A note's name without its extension. */
 const noteName = (path: string) => {
-  const name = path.split('/').pop() ?? path
+  const name = splitPath(path).pop() ?? path
   return name.replace(/\.(md|markdown)$/i, '') || name
 }
 
@@ -144,7 +145,7 @@ const noteName = (path: string) => {
 export function hitLines(h: Pick<SearchHit, 'kind' | 'ref' | 'title'>): { title: string; where: string } {
   if (h.kind === 'note' || h.kind === 'file') {
     const path = h.ref.replace(/^file:/, '')
-    const title = !h.title.trim() || h.title === path ? (h.kind === 'note' ? noteName(path) : (path.split('/').pop() ?? path)) : h.title
+    const title = !h.title.trim() || h.title === path ? (h.kind === 'note' ? noteName(path) : (splitPath(path).pop() ?? path)) : h.title
     return { title, where: path }
   }
   if (h.kind === 'memory') {

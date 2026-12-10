@@ -28,7 +28,7 @@ pub struct EnvSnapshot {
 impl EnvSnapshot {
     pub fn from_process() -> Self {
         EnvSnapshot {
-            home: std::env::var_os("HOME")
+            home: std::env::var_os(crate::platform::paths::HOME_ENV_KEY)
                 .filter(|h| !h.is_empty())
                 .map(PathBuf::from),
             data_dir: std::env::var(ENV_DATA_DIR).ok(),
@@ -39,28 +39,9 @@ impl EnvSnapshot {
     }
 }
 
-/// The user's home from `getpwuid_r`, independent of `$HOME`.
+/// The user's home from the account, independent of `$HOME`.
 fn account_home() -> Option<PathBuf> {
-    use std::ffi::CStr;
-    use std::os::unix::ffi::OsStrExt;
-    let mut buf = vec![0 as libc::c_char; 4096];
-    // SAFETY: passwd is initialized by getpwuid_r; buf lives until the path is copied.
-    unsafe {
-        let mut pwd: libc::passwd = std::mem::zeroed();
-        let mut result: *mut libc::passwd = std::ptr::null_mut();
-        let rc = libc::getpwuid_r(
-            libc::getuid(),
-            &mut pwd,
-            buf.as_mut_ptr(),
-            buf.len(),
-            &mut result,
-        );
-        if rc != 0 || result.is_null() || pwd.pw_dir.is_null() {
-            return None;
-        }
-        let dir = CStr::from_ptr(pwd.pw_dir);
-        Some(PathBuf::from(std::ffi::OsStr::from_bytes(dir.to_bytes())))
-    }
+    crate::platform::paths::account_home()
 }
 
 /// Why the folder is read-only.
@@ -111,6 +92,9 @@ pub struct SystemProbe;
 
 impl ProcessProbe for SystemProbe {
     fn swift_app_running(&self) -> bool {
+        if !crate::platform::paths::SHARED_WITH_SWIFT_APP {
+            return false;
+        }
         match std::process::Command::new("/bin/ps")
             .args(["-axo", "pid=,comm="])
             .output()
@@ -132,14 +116,9 @@ impl ProcessProbe for SystemProbe {
     }
 }
 
-/// `kill(pid, 0)`: 0 or `EPERM` = alive, `ESRCH` = dead. No signal is sent.
+/// Is the process alive? (`kill(pid, 0)`: 0 or `EPERM` = alive, `ESRCH` = dead.) No signal is sent.
 pub fn pid_alive(pid: u32) -> bool {
-    if pid == 0 || pid > i32::MAX as u32 {
-        return false;
-    }
-    // SAFETY: kill with signal 0 only checks that the process exists.
-    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
-    rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    crate::platform::process::pid_alive(pid)
 }
 
 /// Looks for the Swift app's executable in the output of `ps -axo pid=,comm=`.
@@ -185,7 +164,7 @@ pub fn expand_and_normalize(raw: &str, home: Option<&Path>, cwd: Option<&Path>) 
 
 /// The real folder under a home.
 pub fn real_dir(home: &Path) -> PathBuf {
-    home.join("Library/Application Support/Cortex")
+    crate::platform::paths::real_data_dir(home)
 }
 
 /// The path resolved on disk even if it does not exist yet: the nearest existing ancestor is
@@ -289,7 +268,8 @@ pub fn check(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> DataDirInfo {
         writable: reason.is_none(),
         readonly_reason: reason,
     };
-    if isolated {
+    // Where no Swift app shares the real folder (Windows) it is handled like an isolated one.
+    if isolated || !crate::platform::paths::SHARED_WITH_SWIFT_APP {
         // `open` creates it: the nearest existing ancestor must be a writable folder.
         let mut existing = path.as_path();
         while !existing.exists() {
@@ -324,14 +304,9 @@ pub fn check(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> DataDirInfo {
     }
 }
 
-/// `access(W_OK)`: may this process create files in the folder? Writes nothing.
+/// May this process create files in the folder (`access(W_OK)`)? Writes nothing.
 fn can_write(dir: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
-        return false;
-    };
-    // SAFETY: a valid NUL-terminated path for the duration of the call.
-    unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+    crate::platform::paths::can_write(dir)
 }
 
 /// Opens the data folder: decides whether it is writable and, if so, takes the instance lock.
@@ -357,7 +332,7 @@ pub fn open(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> (DataDirInfo, Option
         )
     };
 
-    if isolated {
+    if isolated || !crate::platform::paths::SHARED_WITH_SWIFT_APP {
         if std::fs::create_dir_all(&path).is_err() {
             return readonly(ReadonlyReason::NotWritable);
         }

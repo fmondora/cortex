@@ -11,6 +11,7 @@ import { P, T } from '../ui/labels'
 import { route, type Box } from './geometry'
 import { nodeName } from './layout'
 import { stateLayout, type StateModel } from './states'
+import { anyModKey } from '../ui/platform'
 
 const SCOLW = 200
 const SROWH = 104
@@ -105,7 +106,7 @@ export function StatesLayer({
               data-testid={`transition-${t.node}${t.kind === 'reject' ? '-reject' : ''}`}
               onClick={(ev) => onTransition?.(t.node, ev.currentTarget)}
               onKeyDown={(ev) => {
-                if (ev.key !== 'Enter' || !onTransition || ev.metaKey || ev.ctrlKey) return
+                if (ev.key !== 'Enter' || !onTransition || anyModKey(ev)) return
                 ev.preventDefault()
                 onTransition(t.node, ev.currentTarget)
               }}

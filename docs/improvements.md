@@ -962,3 +962,108 @@ and relaunches. Nobody needs the repo or a toolchain.
 - A local `npx tauri build` still works without the secrets (updater signing skipped).
 
 Related: I21.
+
+## I28 · Cortex on Windows · `release` `platform`
+
+*Asked on 10 Dec 2026.*
+
+**Today.** Measured on 10 Dec 2026 from a Mac (target `x86_64-pc-windows-msvc` added with rustup; no Windows
+machine, no mingw, no Windows SDK).
+- How it was measured:
+  - `cargo check --target x86_64-pc-windows-msvc --manifest-path tauri/src-tauri/Cargo.toml` stops before Cortex's
+    code: `libsqlite3-sys` (rusqlite `bundled`) cannot compile SQLite's C without the Windows SDK headers. This is a
+    cross-compiling limit, not a Windows problem: a `windows-latest` runner has the SDK.
+  - To reach the Rust code, the check was rerun on a throw-away copy of the crate in `/tmp` with three changes that
+    are **not** in the repo: rusqlite without `bundled`, a placeholder `icons/icon.ico`, a stub `llvm-rc`. The repo
+    was not touched.
+  - Result: **126 distinct compile errors in 19 files** of `src/` (`--all-targets`: lib 125, lib test 127 with
+    duplicates; one more error came from the copy's layout and is not counted). Integration tests in
+    `tauri/src-tauri/tests/` were not reached, because the lib does not compile.
+- Build and bundle (verified, S):
+  - `tauri.conf.json`: `bundle.targets` is `["app"]` only, `macOS.signingIdentity` only, no `icon.ico` (tauri-build
+    requires it for the Windows resource file).
+  - `Cargo.toml`: `libc` is a plain dependency, not target-gated; it compiles on Windows but has none of the Unix
+    APIs used below. No `windows`/`windows-sys` dependency. `security-framework` and `objc2*` are already gated
+    on macOS.
+
+Inventory by group. Errors are verified (from the check above); "compiles, wrong at runtime" is inferred from
+reading the code; sizes are rough (S < 1 day, M 1–3 days, L > 3 days).
+
+| Group | Files (compile errors) | What is Unix/macOS-only | Size |
+|---|---|---|---|
+| Process groups, signals, wait | `sessions/agent_process.rs` 13, `chat/runner.rs` 12, `pty/mod.rs` 10, `checks.rs` 7, `process_group.rs` 6, `agentic/mcp_probe.rs` 5, `terminal/store.rs` 4, `chat/stream.rs` 3, `data_dir.rs` 2 — **62 errors, 9 files** | `Command::process_group`, `libc::kill` on `-pgid`, SIGTERM/SIGKILL/SIGHUP, `waitid(WNOWAIT)` to see an exit without reaping, `ExitStatus::signal`, `MasterPty::process_group_leader`, `kill(pid, 0)` liveness | L |
+| Filesystem safety | `chat/attachments.rs` 10, `files/doc.rs` 8, `files/mod.rs` 2, `cortex_agent.rs` 3 — **23 errors, 4 files**; `pins.rs` compiles but relies on `attachments::is_symlink` | `O_NOFOLLOW` opens, file identity by `dev`/`ino`, symlink checks via `symlink_metadata` (on Windows: junctions and other reparse points are not all symlinks) | M |
+| Permissions (`0700`/`0600`) | `bots/mcp.rs` 7, `mcp_registry/secrets.rs` 4, `bots/engine.rs` 2, `claude_session/hooks.rs` 2, `cortex_agent.rs` 1 — **16 errors, 5 files** | `PermissionsExt::from_mode`, `OpenOptionsExt::mode`: private folders and files, executable hook scripts | M |
+| Paths, data dir, single instance | `instance.rs` 10, `data_dir.rs` 9 — **19 errors, 2 files**; `bots/store.rs` compiles | Home from `getpwuid_r`, `access(W_OK)`, `OsStr` as bytes, `$HOME/Library/Application Support/Cortex` (shared with the Swift app), `flock` single-instance lock, deleted bots moved to `$HOME/.Trash` | M |
+| Agent CLI discovery and launch | `agents/detect.rs` 6 errors; `chat/runner.rs` (`from_login_shell`), `bots/engine.rs`, `agents/store.rs`, `terminal/command.rs`, `terminal/shell_integration.rs`, `pipeline/exec.rs`, `chat/permissions.rs` compile | `claude`, `codex`, `qwen`, `node` found through `$SHELL -l -c` (fallback `/bin/zsh`) and `/opt/homebrew/bin`-style dirs, executable bit via `mode()`; terminals run `$SHELL -l` with zsh/bash/fish integration; pipeline commands run `/bin/sh -c`; the permission lists know `osascript`, `open`, `sh`, `zsh` but no PowerShell/`cmd` equivalents. On Windows npm installs CLIs as `.cmd` shims found through `PATH` + `PATHEXT` (inferred) | M–L |
+| Menu | `menu.rs` compiles (7 `cfg(target_os = "macos")` branches) | App menu is macOS-shaped; on Windows it becomes a window menu bar (inferred: works, needs a look) | S |
+| Secret store | `mcp_registry/secrets.rs` (`KeychainStore` stub on non-macOS) | On Windows every secret operation fails with «No Keychain on this system»: MCP secrets unusable. Needs Windows Credential Manager | S–M |
+| Scripts and smokes | 45 scripts in `tauri/scripts/`, all `#!/bin/zsh`; `smoke-t8.sh` compiles Swift fixtures with `swiftc`; `passaggio-dati.sh` moves Swift app data | macOS-only by design | out of scope (stay macOS) |
+| Tests | 29 of 48 files in `tauri/src-tauri/tests/` use `/bin/sh`, `/bin/zsh`, `sleep`, `libc` or `PermissionsExt` (grep, not compiled) | Need `cfg(unix)` or Windows twins | M |
+| Frontend | 127 lines in 35 files of `tauri/src/` (tests excluded) use `metaKey`, `⌘`, or split paths on `/` (grep) | Shortcuts and path display (inferred) | M |
+
+- Totals (Rust, `src/`): **26 of 125 files** are affected (19 with compile errors + 7 that compile but are macOS-only
+  at runtime). They total ~17,000 of ~66,000 lines; the platform-specific lines in them are ~200 (grep for the APIs
+  above, comments excluded). The rest of each file is portable.
+- Not measured: whether the crate links and runs on Windows (needs a Windows runner), ConPTY behaviour through
+  `portable-pty`, Tauri's WebView2 differences.
+
+**Proposal.**
+- One codebase. Platform code moves behind three small modules; every other file calls them and stays portable:
+  - `platform::process`: spawn in a group, terminate (soft, then hard), observe exit without reaping, liveness.
+    macOS: process groups, SIGTERM → SIGKILL, `waitid(WNOWAIT)` exactly as today. Windows: a Job Object per
+    spawned tree (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`), `TerminateJobObject` for the hard stop, a console
+    Ctrl+Break or a close request for the soft one, `WaitForSingleObject` on the process handle.
+  - `platform::fs_safety`: no-follow open, file identity, private folder/file, executable flag. macOS: unchanged.
+    Windows: `FILE_FLAG_OPEN_REPARSE_POINT` + reject any reparse point, identity by volume serial + file index,
+    folders with an ACL granting only the current user (instead of `0700`), no executable bit (scripts are
+    run through their interpreter).
+  - `platform::paths`: home, data dir, trash, single-instance lock. Windows: `%APPDATA%\Cortex` (no compatibility
+    with the Swift app's format), Recycle Bin, a named mutex or `LockFileEx` for the single instance.
+- PTY: `portable-pty` already provides ConPTY on Windows; the default shell is PowerShell (or `$COMSPEC`), with no
+  shell integration at first (marks and palette are a known gap).
+- Agent CLIs: on Windows they are found through `PATH` + `PATHEXT` (no login shell); `.cmd` shims are launched with
+  arguments quoted for `cmd.exe`.
+- Secrets: Windows Credential Manager behind the existing `SecretStore` trait.
+- macOS is unchanged: same behaviour, byte-identical argv for every spawned process (checked by the existing tests
+  and smokes), no security guarantee weakened. On Windows each guarantee is either met or listed in
+  `tauri/README.md` as a known gap.
+- `libc` becomes a `cfg(unix)` dependency; `windows-sys` a `cfg(windows)` one.
+- Build and distribution: the CI of I27 adds a `windows-latest` job:
+  - builds an NSIS (or MSI) installer and the updater artifact, listed in the same `latest.json`;
+  - per-user install, no admin rights, so the updater can replace the app;
+  - Authenticode signing. Without a certificate SmartScreen warns and managed company PCs may block the
+    installer. The certificate and IT approval are owner decisions, like the Developer ID in I27.
+- Tests: `cargo test` and vitest run on the Windows runner; Unix-only tests are gated with `cfg(unix)` and get a
+  Windows twin where the behaviour matters (process cleanup, no-follow, private folders).
+
+**Rounds.** Each one leaves macOS green and is verifiable on its own.
+1. **Compiles on Windows.** `platform::*` modules with the macOS code moved in unchanged and Windows stubs that
+   return «not supported yet»; `libc` gated; `icon.ico`; a `windows-latest` CI job running `cargo check` and
+   vitest. Done when the job is green and macOS tests and smokes are unchanged.
+2. **Processes and terminals.** Job Objects, terminate, exit observation; ConPTY terminals; agent CLI discovery
+   via `PATH`/`PATHEXT`. Done when a Windows test starts a tree of processes, stops it and finds no survivors, and
+   a terminal runs a command.
+3. **Filesystem safety and secrets.** Reparse-point checks, file identity, ACL-restricted folders, Credential
+   Manager. Done when Windows tests show a junction/symlink refused and a private folder unreadable by another
+   user, or the gap is documented.
+4. **Paths, data, menu, trash.** `%APPDATA%\Cortex`, single instance, Recycle Bin, menu and shortcuts (Ctrl on
+   Windows). Done when `cargo test` is green on the Windows runner.
+5. **Installer and updates.** NSIS/MSI per-user, Authenticode signing, updater artifact in `latest.json`. Done
+   when the acceptance criteria below pass on a real Windows machine.
+
+**Open points (owner: Francesco).**
+- Windows code-signing certificate: company or own.
+- TeamSystem IT approval for Cortex on managed Windows PCs.
+- Whether the Swift-compatible data format matters on Windows (proposal: it does not).
+- Which agent CLIs colleagues will have on Windows (`claude`, `codex`, `qwen`, `ollama`), and how installed.
+
+**Acceptance criteria.**
+- CI builds a signed per-user Windows installer.
+- On a Windows machine Cortex opens an area, runs a terminal and a chat turn with `claude`, starts and stops a
+  Session with no orphan processes (verified with Task Manager and by a test).
+- An installed older build updates through the I27 updater.
+- `cargo test` and vitest are green on the Windows runner.
+- macOS tests and smokes are unchanged and green.
+
+Related: I27.

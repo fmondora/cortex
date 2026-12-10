@@ -114,11 +114,15 @@ pub fn ensure_script(data: &Path) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// A hook's command: script and file shell-quoted (the data folder may contain spaces).
+/// A hook's command: script and file shell-quoted (the data folder may contain spaces). Where
+/// scripts have no executable bit (Windows) the interpreter comes first.
 pub fn hook_command(script: &Path, kind: HookKind, turns: &Path) -> String {
     use crate::terminal::command::quote;
+    let interpreter = crate::platform::fs_safety::script_interpreter()
+        .map(|i| format!("{i} "))
+        .unwrap_or_default();
     format!(
-        "{} {} {}",
+        "{interpreter}{} {} {}",
         quote(&script.to_string_lossy()),
         kind.arg(),
         quote(&turns.to_string_lossy())
@@ -312,6 +316,7 @@ mod tests {
         assert_eq!(iso_secs::format(&ms[1].date), "2026-12-06T10:00:05Z");
     }
 
+    #[cfg(unix)]
     #[test]
     fn settings_with_four_hooks_and_quoted_commands() {
         let v = settings_value(
@@ -335,6 +340,24 @@ mod tests {
             .contains(" user-prompt-submit "));
     }
 
+    /// Windows (T27c): no executable bit, the hook command names its interpreter first.
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_hook_command_names_its_interpreter() {
+        let v = settings_value(
+            Path::new(r"C:\Users\a b\Cortex\hooks\cortex-hook"),
+            Path::new(r"C:\Users\a b\Cortex\terminal-turns\X.jsonl"),
+        );
+        let stop = v["hooks"]["Stop"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            stop,
+            r"sh 'C:\Users\a b\Cortex\hooks\cortex-hook' stop 'C:\Users\a b\Cortex\terminal-turns\X.jsonl'"
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn script_always_exits_zero() {
         let dir = tempfile::Builder::new()

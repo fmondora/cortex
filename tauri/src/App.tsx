@@ -33,6 +33,8 @@ import { L } from './ui/labels'
 import { getEntry } from './terminal/registry'
 import { runTerminalThemeSmoke } from './terminal/smoke'
 import { runTerminalModeSmoke } from './terminal/smokeMode'
+import { runUpdatesSmoke } from './shell/smokeUpdates'
+import { useUpdates } from './state/updates'
 import { TempDataBanner } from './shell/TempDataBanner'
 import { runRestoreSmoke } from './shell/smokeRestore'
 import { closeTabFromMenu } from './files/NoteTabs'
@@ -187,6 +189,8 @@ function useAppEvents() {
         // T23b: Cortex's actions (the transcript line, the toast) and where it opens things.
         cortexAction: (a) => useCortex.getState().onAction(a),
         cortexOpen: (e) => useCortex.getState().onOpen(e),
+        // T25a: Settings › Updates and the dot on the Settings entry.
+        updateChanged: (v) => useUpdates.getState().set(v),
       })
       .then(
         (f) => (alive ? (off = f) : f()),
@@ -624,6 +628,32 @@ function useTerminalThemeSmoke() {
   }, [boot, api])
 }
 
+/**
+ * T25a: once the window has painted, the updater may run its first check (never on the cold-open
+ * path; an inert build starts nothing). With CORTEX_SMOKE=updates the smoke drives it
+ * (see `shell/smokeUpdates.ts`).
+ */
+function useUpdatesAfterPaint() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (!boot || !api || started.current) return
+    started.current = true
+    const smoke = boot.smokeMode === 'updates'
+    // A timer, not requestAnimationFrame: a hidden window (the smokes) gets no frames. Effects run
+    // after the paint, so this is already off the cold-open path.
+    const id = setTimeout(() => {
+      void (async () => {
+        if (smoke) await api.smokeUpdatesReport({ phase: 'start', found: null, tamperedRefused: false, error: null }).catch(() => undefined)
+        await useUpdates.getState().windowShown(api)
+        if (smoke) await runUpdatesSmoke(api)
+      })()
+    }, 0)
+    return () => clearTimeout(id)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=terminal-mode (T24a, debug only): a Claude terminal's explicit mode (see `terminal/smokeMode.ts`). */
 function useTerminalModeSmoke() {
   const boot = useApp((s) => s.boot)
@@ -889,6 +919,7 @@ export function Shell() {
   useEnglishSmoke()
   useTerminalThemeSmoke()
   useTerminalModeSmoke()
+  useUpdatesAfterPaint()
   useRestoreSmoke()
   useReviewSmoke()
   useFocusReport()

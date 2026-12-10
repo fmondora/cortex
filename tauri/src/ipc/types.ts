@@ -319,6 +319,31 @@ export type TerminalStatus =
   | { kind: 'exited'; code: number | null }
   | { kind: 'failed'; message: string }
 export type TerminalInfo = { terminal: TerminalRecord; status: TerminalStatus; label: string; workingPath: string }
+/* ---------- T25a: in-app updates ---------- */
+
+export type UpdateState =
+  | { kind: 'notConfigured' }
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'upToDate' }
+  | { kind: 'available' }
+  | { kind: 'downloading'; received: number; total: number | null }
+  | { kind: 'refused'; message: string }
+  | { kind: 'failed'; message: string }
+  | { kind: 'restartToFinish' }
+export type UpdateInfo = { version: string; notes: string | null }
+export type UpdateView = {
+  configured: boolean
+  currentVersion: string
+  state: UpdateState
+  /** The update found, while there is one to install. */
+  update: UpdateInfo | null
+  /** Debug builds record the verified update instead of installing it. */
+  recordsOnly: boolean
+}
+/** T25a smoke (debug only). */
+export type UpdatesSmoke = { phase: 'start' | 'waited' | 'end'; found: string | null; tamperedRefused: boolean; error: string | null }
+
 /** T24a smoke (debug only): what the UI saw while driving the terminal-mode smoke. */
 export type TerminalModeSmoke = {
   projectId: string

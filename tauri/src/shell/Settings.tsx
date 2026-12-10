@@ -3,7 +3,9 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MODE_LABEL } from '../chat/ChatFooter'
-import type { AgentEntry, ChatMode, ChatSettingsView, ClaudeRenderer, CortexError, FullSettings, FullSettingsPatch, RealDataStatus, TerminalRenderer } from '../ipc/types'
+import type { AgentEntry, ChatMode, ChatSettingsView, ClaudeRenderer, CortexError, FullSettings, FullSettingsPatch, RealDataStatus, TerminalRenderer, UpdateView } from '../ipc/types'
+import { FinishedText } from '../chat/Markdown'
+import { useUpdates } from '../state/updates'
 import { ConfirmButton } from './ConfirmButton'
 import { useMcp } from '../state/mcp'
 import { useApp } from '../state/store'
@@ -12,7 +14,7 @@ import { webglBrokenReason } from '../terminal/renderer'
 import { readonlyMessage } from './ReadOnlyBanner'
 import { tempDataText } from './TempDataBanner'
 import { ThemePicker } from './ThemePicker'
-import { L, P } from '../ui/labels'
+import { L, P, UPDATES } from '../ui/labels'
 import { AGENT_IDLE_RANGE, DEFAULT_AGENT_IDLE_MINUTES, DEFAULT_MAX_LIVE_AGENTS, MAX_LIVE_AGENTS_RANGE } from '../ipc/types'
 import { ANSI_KEYS, terminalLook, type TerminalColors } from '../terminal/palette'
 import { useAppTheme, useCustomThemes } from '../themes/ThemeProvider'
@@ -664,13 +666,92 @@ function McpPolicySection({ writable }: { writable: boolean }) {
   )
 }
 
-export type SettingsTab = 'appearance' | 'chat' | 'terminal' | 'agents' | 'data'
+/**
+ * T25a: Settings › Updates as it looks for a given state. The current version always; Install only
+ * when an update was found (and nothing is downloaded without that click); «Restart to finish» only
+ * after an install.
+ */
+export function UpdatesPanel({ view, error, onCheck, onInstall, onRestart }: { view: UpdateView | null; error: string | null; onCheck(): void; onInstall(): void; onRestart(): void }) {
+  if (!view) return <section aria-label={L.updates} />
+  const s = view.state
+  const busy = s.kind === 'checking' || s.kind === 'downloading'
+  const canInstall = !!view.update && (s.kind === 'available' || s.kind === 'refused' || s.kind === 'failed')
+  return (
+    <section aria-label={L.updates} className="text-[12.5px]" data-testid="updates">
+      <p className="py-1" data-testid="current-version">
+        {UPDATES.currentVersion(view.currentVersion)}
+      </p>
+      {!view.configured ? (
+        <>
+          <p className="py-1" data-testid="updates-state">
+            {UPDATES.notConfigured}
+          </p>
+          <Note>{UPDATES.notConfiguredHint}</Note>
+        </>
+      ) : (
+        <>
+          <p className="py-1" role="status" data-testid="updates-state">
+            {s.kind === 'idle' && UPDATES.idle}
+            {s.kind === 'checking' && UPDATES.checking}
+            {s.kind === 'upToDate' && UPDATES.upToDate}
+            {s.kind === 'available' && view.update && UPDATES.available(view.update.version)}
+            {s.kind === 'downloading' && UPDATES.downloading(s.received, s.total)}
+            {s.kind === 'refused' && s.message}
+            {s.kind === 'failed' && s.message}
+            {s.kind === 'restartToFinish' && (view.recordsOnly ? UPDATES.recorded : UPDATES.installed)}
+          </p>
+          {view.update && s.kind !== 'available' && s.kind !== 'restartToFinish' && <p className="py-1 text-muted">{UPDATES.available(view.update.version)}</p>}
+          {view.update?.notes && s.kind !== 'restartToFinish' && (
+            <div className="my-1 max-h-48 overflow-y-auto rounded-lg border border-line bg-bubble px-3 py-2" data-testid="release-notes">
+              <FinishedText text={view.update.notes} />
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {canInstall && (
+              <button type="button" onClick={onInstall} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
+                {L.install}
+              </button>
+            )}
+            {s.kind === 'restartToFinish' && !view.recordsOnly && (
+              <button type="button" onClick={onRestart} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
+                {L.restartToFinish}
+              </button>
+            )}
+            {s.kind !== 'restartToFinish' && (
+              <button type="button" disabled={busy} onClick={onCheck} className="rounded-full border border-line px-3 py-0.5 hover:bg-hover disabled:opacity-40">
+                {L.checkForUpdates}
+              </button>
+            )}
+          </div>
+          {view.recordsOnly && <Note>{UPDATES.recordsOnly}</Note>}
+          <Note>{UPDATES.network}</Note>
+        </>
+      )}
+      {error && <Note alert>{error}</Note>}
+    </section>
+  )
+}
+
+function UpdatesSection() {
+  const api = useApp((s) => s.api)
+  const view = useUpdates((s) => s.view)
+  const error = useUpdates((s) => s.error)
+  useEffect(() => {
+    if (api) void useUpdates.getState().load(api)
+  }, [api])
+  if (!api) return null
+  const u = useUpdates.getState()
+  return <UpdatesPanel view={view} error={error} onCheck={() => void u.check(api)} onInstall={() => void u.install(api)} onRestart={() => void u.restart(api)} />
+}
+
+export type SettingsTab = 'appearance' | 'chat' | 'terminal' | 'agents' | 'data' | 'updates'
 const TABS: { value: SettingsTab; label: string }[] = [
   { value: 'appearance', label: L.appearance },
   { value: 'chat', label: L.chat },
   { value: 'terminal', label: L.terminal },
   { value: 'agents', label: L.agents },
   { value: 'data', label: L.data },
+  { value: 'updates', label: L.updates },
 ]
 
 export function Settings() {
@@ -766,6 +847,7 @@ export function Settings() {
           </>
         )}
         {tab === 'data' && <DataSection full={full} />}
+        {tab === 'updates' && <UpdatesSection />}
       </div>
     </div>
   )

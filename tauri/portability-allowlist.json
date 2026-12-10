@@ -1,0 +1,128 @@
+{
+  "tauri/src-tauri/src/agentic/mcp_probe.rs": {
+    "CommandExt": 1,
+    "libc::": 4,
+    "process_group": 5,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/agents/detect.rs": {
+    "CommandExt": 1,
+    "PermissionsExt": 1,
+    "libc::": 2,
+    "process_group": 1,
+    "std::os::unix": 2
+  },
+  "tauri/src-tauri/src/agents/store.rs": {
+    "/bin/zsh": 1,
+    "SHELL": 1
+  },
+  "tauri/src-tauri/src/bots/engine.rs": {
+    "PermissionsExt": 1,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/bots/mcp.rs": {
+    "OpenOptionsExt": 1,
+    "PermissionsExt": 1,
+    "std::os::unix": 3
+  },
+  "tauri/src-tauri/src/bots/store.rs": {
+    ".Trash": 1
+  },
+  "tauri/src-tauri/src/chat/attachments.rs": {
+    "MetadataExt": 2,
+    "O_NOFOLLOW": 1,
+    "OpenOptionsExt": 1,
+    "libc::": 1,
+    "std::os::unix": 2
+  },
+  "tauri/src-tauri/src/chat/permissions.rs": {
+    "flock": 1
+  },
+  "tauri/src-tauri/src/chat/runner.rs": {
+    "/bin/zsh": 1,
+    "CommandExt": 1,
+    "ExitStatusExt": 1,
+    "SHELL": 1,
+    "libc::": 11,
+    "process_group": 1,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/chat/stream.rs": {
+    "libc::": 7
+  },
+  "tauri/src-tauri/src/checks.rs": {
+    "/bin/sh": 1,
+    "CommandExt": 1,
+    "ExitStatusExt": 1,
+    "libc::": 7,
+    "process_group": 5,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/claude_session/hooks.rs": {
+    "/bin/sh": 1,
+    "PermissionsExt": 1,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/cortex_agent.rs": {
+    "O_NOFOLLOW": 1,
+    "OpenOptionsExt": 1,
+    "PermissionsExt": 1,
+    "libc::": 1,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/data_dir.rs": {
+    "Library/Application Support": 1,
+    "getpwuid": 1,
+    "libc::": 10,
+    "std::os::unix": 2
+  },
+  "tauri/src-tauri/src/files/doc.rs": {
+    "MetadataExt": 2,
+    "std::os::unix": 2
+  },
+  "tauri/src-tauri/src/files/mod.rs": {
+    "MetadataExt": 1,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/instance.rs": {
+    "MetadataExt": 1,
+    "flock": 2,
+    "libc::": 3,
+    "std::os::unix": 2
+  },
+  "tauri/src-tauri/src/lib.rs": {
+    "process_group": 1
+  },
+  "tauri/src-tauri/src/mcp_registry/secrets.rs": {
+    "OpenOptionsExt": 1,
+    "PermissionsExt": 1,
+    "std::os::unix": 2
+  },
+  "tauri/src-tauri/src/pipeline/exec.rs": {
+    "/bin/sh": 1
+  },
+  "tauri/src-tauri/src/process_group.rs": {
+    "libc::": 6
+  },
+  "tauri/src-tauri/src/pty/mod.rs": {
+    "libc::": 10,
+    "process_group": 9
+  },
+  "tauri/src-tauri/src/sessions/agent_process.rs": {
+    "CommandExt": 1,
+    "ExitStatusExt": 1,
+    "libc::": 12,
+    "process_group": 6,
+    "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/terminal/command.rs": {
+    "/bin/zsh": 1
+  },
+  "tauri/src-tauri/src/terminal/shell_integration.rs": {
+    "/bin/sh": 2,
+    "/bin/zsh": 2
+  },
+  "tauri/src-tauri/src/terminal/store.rs": {
+    "libc::": 6
+  }
+}

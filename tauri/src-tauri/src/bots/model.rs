@@ -395,7 +395,8 @@ pub fn capability(p: Provider) -> Capability {
             default_model: None,
         },
         // T22a: as confirmed by the probe on codex-cli 0.140.0-alpha.2 with the local Ollama model
-        // (`tauri/engines-probe.json`): every field `yes` except structured denials (not exercised).
+        // (`tauri/engines-probe.json`). Not confirmed: structured denials, and the read-only turn (the
+        // probe never asked for a write, so no refusal was seen; review M3).
         Provider::Codex => Capability {
             provider: p,
             label: p.label().into(),
@@ -404,14 +405,15 @@ pub fn capability(p: Provider) -> Capability {
             stream_json: Yes,
             resume: Yes,
             mcp_per_turn: Yes,
-            read_only_turn: Yes,
+            read_only_turn: ToVerify,
             structured_denials: ToVerify,
             runs: true,
-            note: Some("Codex: structured permission denials still to verify, so “Approve for me” stays off.".into()),
+            note: Some("Codex: structured permission denials and the read-only turn still to verify, so “Approve for me” stays off.".into()),
             default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
         },
         // T22b: as confirmed by the probe on Qwen Code 0.29.0 with the local Ollama model
-        // (`tauri/engines-probe.json`): every field `yes` except structured denials (not exercised).
+        // (`tauri/engines-probe.json`). Not confirmed: structured denials, and the read-only turn (the
+        // probe never asked for a write, so no refusal was seen; review M3).
         Provider::Qwen => Capability {
             provider: p,
             label: p.label().into(),
@@ -420,10 +422,10 @@ pub fn capability(p: Provider) -> Capability {
             stream_json: Yes,
             resume: Yes,
             mcp_per_turn: Yes,
-            read_only_turn: Yes,
+            read_only_turn: ToVerify,
             structured_denials: ToVerify,
             runs: true,
-            note: Some("Qwen Code: structured permission denials still to verify, so “Approve for me” stays off.".into()),
+            note: Some("Qwen Code: structured permission denials and the read-only turn still to verify, so “Approve for me” stays off.".into()),
             default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
         },
         Provider::Grok => Capability {

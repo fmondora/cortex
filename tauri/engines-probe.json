@@ -14,8 +14,8 @@
         "value": "yes"
       },
       "readOnlyTurn": {
-        "evidence": "`--sandbox read-only` accepted (exit 0); working folder after the turn: []",
-        "value": "yes"
+        "evidence": "reset by the T22–T23 review (M3): the probe's turns never asked for a write or a shell command, so no refusal was observed. Re-run `probe-engines.sh codex`: its write turn records `yes` only on a visible refusal with nothing written. Earlier evidence: `--sandbox read-only` accepted (exit 0); working folder after the turn: []",
+        "value": "unknown"
       },
       "resume": {
         "evidence": "`codex exec resume <id>` with -c model_provider/sandbox_mode: exit 0, same thread=True, events ['thread.started', 'turn.started', 'item.completed', 'turn.completed']",
@@ -50,8 +50,8 @@
         "value": "yes"
       },
       "readOnlyTurn": {
-        "evidence": "init permission_mode 'default'; none of ['run_shell_command', 'exec', 'edit', 'write_file', 'web_fetch', 'web_search', 'save_memory', 'agent'] among the init tools (25 tools: ['get_goal', 'update_goal', 'tool_call', 'read_mcp_resource', 'tool_search', 'skill', 'read_file', 'manage_memory', 'search_memory', 'zoom_image', 'grep_search', 'report_findings', 'enter_worktree', 'exit_worktree', 'record_artifact', 'cron_create', 'cron_list', 'autofix_pr', 'cron_delete', 'loop_wakeup', 'list_agents', 'send_message', 'task_stop', 'glob', 'mcp__cortex__cortex_probe']); working folder after the turn []; area folder ['README.md']",
-        "value": "yes"
+        "evidence": "reset by the T22–T23 review (M3): the probe's turns never asked for a write or a shell command, so no refusal was observed. Re-run `probe-engines.sh qwen`: its write turn records `yes` only on a visible refusal with nothing written. Earlier evidence: init permission_mode 'default'; none of ['run_shell_command', 'exec', 'edit', 'write_file', 'web_fetch', 'web_search', 'save_memory', 'agent'] among the init tools (25 tools: ['get_goal', 'update_goal', 'tool_call', 'read_mcp_resource', 'tool_search', 'skill', 'read_file', 'manage_memory', 'search_memory', 'zoom_image', 'grep_search', 'report_findings', 'enter_worktree', 'exit_worktree', 'record_artifact', 'cron_create', 'cron_list', 'autofix_pr', 'cron_delete', 'loop_wakeup', 'list_agents', 'send_message', 'task_stop', 'glob', 'mcp__cortex__cortex_probe']); working folder after the turn []; area folder ['README.md']",
+        "value": "unknown"
       },
       "resume": {
         "evidence": "`--resume <id>`: exit 0, same session id=True, event types ['system', 'stream_event', 'assistant', 'assistant', 'result'], answer 'pong'; the session's files in QWEN_HOME ['projects/-private-tmp-cortex-probe-qwen-sVRIjy-work/chats/5a7f8192-b5ea-46dc-b276-1437447a5ddd.jsonl', 'projects/-private-tmp-cortex-probe-qwen-sVRIjy-work/chats/5a7f8192-b5ea-46dc-b276-1437447a5ddd.prompt-time.json', 'projects/-private-tmp-cortex-probe-qwen-sVRIjy-work/chats/5a7f8192-b5ea-46dc-b276-1437447a5ddd.title.json']",

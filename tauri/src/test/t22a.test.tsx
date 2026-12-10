@@ -18,7 +18,7 @@ import { join } from 'node:path'
 const LOCAL = 'gemma4:26b-a4b-it-q8_0'
 const CAPS: Capability[] = [
   { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: true, note: 'Codex: structured permission denials still to verify.', defaultModel: LOCAL },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: true, note: 'Codex: structured permission denials and the read-only turn still to verify.', defaultModel: LOCAL },
   { provider: 'qwen', label: 'Qwen Code', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
 ]
 

@@ -3,6 +3,8 @@
 //!
 //! - [`KeychainStore`] (the app): a generic password in the macOS login Keychain, service
 //!   [`KEYCHAIN_SERVICE`], account `<entryId>/<KEY>` (crate `security-framework`).
+//!   [`CredentialManagerStore`] on Windows (T27c): a generic credential, target
+//!   `<KEYCHAIN_SERVICE>/<entryId>/<KEY>` (`platform::secrets`).
 //! - [`MemoryStore`] (unit and integration tests) and [`FileStore`] (smokes: a JSON file in `/tmp`,
 //!   mode 0600), chosen with `CORTEX_SECRET_BACKEND=memory` or `file:/tmp/<file>`, **debug builds
 //!   only**. A file outside `/tmp` is refused; a refused or unknown value gives [`Unavailable`], never
@@ -31,75 +33,76 @@ pub fn account(entry_id: &str, key: &str) -> String {
     format!("{entry_id}/{key}")
 }
 
-/* ---------- Keychain (production) ---------- */
+/* ---------- System store (production) ---------- */
 
+/// The system store's error as the registry shows it: «<store>: could not <verb> the secret (<code>).»
+fn store_error(e: crate::platform::secrets::StoreError, verb: &str) -> CortexError {
+    use crate::platform::secrets::{StoreError, STORE_NAME};
+    match e {
+        StoreError::Unavailable => CortexError::NotAvailable("No Keychain on this system.".into()),
+        StoreError::Os(code) => CortexError::Io(format!(
+            "{STORE_NAME}: could not {verb} the secret ({code})."
+        )),
+    }
+}
+
+fn system_set(account: &str, value: &str) -> CortexResult<()> {
+    crate::platform::secrets::set(KEYCHAIN_SERVICE, account, value)
+        .map_err(|e| store_error(e, "save"))
+}
+
+fn system_get(account: &str) -> CortexResult<Option<String>> {
+    crate::platform::secrets::get(KEYCHAIN_SERVICE, account).map_err(|e| store_error(e, "read"))
+}
+
+fn system_delete(account: &str) -> CortexResult<()> {
+    crate::platform::secrets::delete(KEYCHAIN_SERVICE, account)
+        .map_err(|e| store_error(e, "remove"))
+}
+
+/// macOS: the login Keychain (elsewhere but Windows: «No Keychain on this system.»).
 pub struct KeychainStore;
 
-#[cfg(target_os = "macos")]
 impl SecretStore for KeychainStore {
     fn set(&self, account: &str, value: &str) -> CortexResult<()> {
-        security_framework::passwords::set_generic_password(
-            KEYCHAIN_SERVICE,
-            account,
-            value.as_bytes(),
-        )
-        .map_err(|e| {
-            CortexError::Io(format!(
-                "Keychain: could not save the secret ({}).",
-                e.code()
-            ))
-        })
+        system_set(account, value)
     }
-
     fn get(&self, account: &str) -> CortexResult<Option<String>> {
-        match security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, account) {
-            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-            Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(None),
-            Err(e) => Err(CortexError::Io(format!(
-                "Keychain: could not read the secret ({}).",
-                e.code()
-            ))),
-        }
+        system_get(account)
     }
-
     fn delete(&self, account: &str) -> CortexResult<()> {
-        match security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, account) {
-            Ok(()) => Ok(()),
-            Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
-            Err(e) => Err(CortexError::Io(format!(
-                "Keychain: could not remove the secret ({}).",
-                e.code()
-            ))),
-        }
+        system_delete(account)
     }
-
     fn kind(&self) -> &'static str {
         "keychain"
     }
 }
 
-#[cfg(target_os = "macos")]
-const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
+/// Windows: the Credential Manager, target `<KEYCHAIN_SERVICE>/<account>`. Its kind stays
+/// `keychain`: the UI value names «the system's secret store», not the product.
+pub struct CredentialManagerStore;
 
-#[cfg(not(target_os = "macos"))]
-impl SecretStore for KeychainStore {
-    fn set(&self, _: &str, _: &str) -> CortexResult<()> {
-        Err(CortexError::NotAvailable(
-            "No Keychain on this system.".into(),
-        ))
+impl SecretStore for CredentialManagerStore {
+    fn set(&self, account: &str, value: &str) -> CortexResult<()> {
+        system_set(account, value)
     }
-    fn get(&self, _: &str) -> CortexResult<Option<String>> {
-        Err(CortexError::NotAvailable(
-            "No Keychain on this system.".into(),
-        ))
+    fn get(&self, account: &str) -> CortexResult<Option<String>> {
+        system_get(account)
     }
-    fn delete(&self, _: &str) -> CortexResult<()> {
-        Err(CortexError::NotAvailable(
-            "No Keychain on this system.".into(),
-        ))
+    fn delete(&self, account: &str) -> CortexResult<()> {
+        system_delete(account)
     }
     fn kind(&self) -> &'static str {
         "keychain"
+    }
+}
+
+/// The production store of this system.
+fn system_store() -> Box<dyn SecretStore> {
+    if crate::platform::secrets::CREDENTIAL_MANAGER {
+        Box::new(CredentialManagerStore)
+    } else {
+        Box::new(KeychainStore)
     }
 }
 
@@ -270,7 +273,7 @@ pub fn backend_for(value: Option<&str>, debug: bool, test_run: bool) -> Box<dyn 
                 "A test run (CORTEX_SMOKE or a data folder in /tmp) does not use the Keychain: set {ENV_BACKEND}=memory or file:/tmp/…."
             )));
         }
-        return Box::new(KeychainStore);
+        return system_store();
     };
     if !debug {
         return Box::new(Unavailable(format!(

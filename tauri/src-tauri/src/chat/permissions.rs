@@ -529,15 +529,31 @@ const DANGEROUS_FRAGMENTS: &[&str] = &[
     "skip-permissions",
 ];
 
-/// Arguments that skip permissions or sandbox (`AgentSafety`).
+/// Claude permission modes that approve on their own (T24a): refused like `bypassPermissions`.
+const UNATTENDED_PERMISSION_MODES: &[&str] = &["auto"];
+
+/// Arguments that skip permissions or sandbox (`AgentSafety`). T24a: also `--permission-mode auto`
+/// (as two arguments or as `--permission-mode=auto`).
 pub fn dangerous_arguments(args: &[String]) -> Vec<String> {
-    args.iter()
-        .filter(|a| {
-            let l = a.to_lowercase();
-            a.as_str() == "-y" || DANGEROUS_FRAGMENTS.iter().any(|f| l.contains(f))
-        })
-        .cloned()
-        .collect()
+    let unattended =
+        |v: &str| UNATTENDED_PERMISSION_MODES.contains(&v.trim().to_lowercase().as_str());
+    let mut out = vec![];
+    for (i, a) in args.iter().enumerate() {
+        let l = a.to_lowercase();
+        let after_mode_flag = i > 0 && args[i - 1] == "--permission-mode" && unattended(a);
+        let mode_flag_with_value =
+            a == "--permission-mode" && args.get(i + 1).is_some_and(|v| unattended(v));
+        let inline = l.strip_prefix("--permission-mode=").is_some_and(unattended);
+        if a.as_str() == "-y"
+            || DANGEROUS_FRAGMENTS.iter().any(|f| l.contains(f))
+            || after_mode_flag
+            || mode_flag_with_value
+            || inline
+        {
+            out.push(a.clone());
+        }
+    }
+    out
 }
 
 pub fn program_name(program: &str) -> String {

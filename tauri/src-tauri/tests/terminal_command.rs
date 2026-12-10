@@ -481,6 +481,8 @@ fn titles_launch_and_pure_rules() {
         last_activity: chrono::Utc::now(),
         chat_id: None,
         stop_reason: None,
+        permission_mode: None,
+        extra: Default::default(),
     };
     assert_eq!(
         rec(false, Some("id-1")).claude_launch(),

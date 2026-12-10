@@ -923,15 +923,34 @@ impl ChatStore {
         workspace: ChatWorkspace,
         claude_session_id: &str,
     ) -> CortexResult<ChatSummary> {
+        self.create_linked_in_mode(project_id, title, workspace, claude_session_id, None)
+    }
+
+    /// T24a: like `create_linked`, with the mode the terminal's Claude was started in (`Some`): the
+    /// chat takes it as it is, so chat and process never disagree. `None`: the default chat mode.
+    pub fn create_linked_in_mode(
+        &self,
+        project_id: &str,
+        title: &str,
+        workspace: ChatWorkspace,
+        claude_session_id: &str,
+        started_in: Option<ChatMode>,
+    ) -> CortexResult<ChatSummary> {
         self.gate.check()?;
         let pid = up(project_id);
         self.ensure_loaded(&pid);
         let workspace = sessions::resolve_workspace(&self.data_dir, &pid, &workspace)
             .map_err(CortexError::Conflict)?;
-        let mut mode = self.prefs().default_mode.unwrap_or_default();
-        if mode.writes() && workspace.is_main() {
-            mode = ChatMode::ReadOnly;
-        }
+        let mode = match started_in {
+            Some(m) => m,
+            None => {
+                let mut mode = self.prefs().default_mode.unwrap_or_default();
+                if mode.writes() && workspace.is_main() {
+                    mode = ChatMode::ReadOnly;
+                }
+                mode
+            }
+        };
         let mut c = Conversation::new(&pid, mode, workspace, self.project_defaults(&pid));
         c.title = title.trim().to_string();
         if c.title.is_empty() {

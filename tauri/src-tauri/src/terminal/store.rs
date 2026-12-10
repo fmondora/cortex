@@ -8,7 +8,7 @@ use super::command::{self, BuildInput, ClaudeRenderer};
 use super::model::*;
 use super::shell_integration;
 use crate::agents::AgentStore;
-use crate::chat::model::{iso_secs, ChatWorkspace};
+use crate::chat::model::{iso_secs, ChatMode, ChatWorkspace};
 use crate::chat::store::ProjectRef;
 use crate::claude_session::hooks::{self, HookKind};
 use crate::claude_session::theme::{self as claude_theme, TerminalAppearance};
@@ -60,8 +60,10 @@ impl PausedNotice {
 /// T10a: what the chat adds to the life of a Claude terminal (see `chat_terminal.rs`).
 /// The calls arrive outside the store's locks.
 pub trait TerminalLifecycle: Send + Sync {
-    /// Extra arguments for Claude (mode, model) of a terminal linked to a chat.
+    /// Extra arguments for Claude (the model) of a terminal linked to a chat.
     fn claude_args(&self, record: &TerminalRecord) -> Vec<String>;
+    /// T24a: the mode of the chat bound to the terminal (`None`: no chat, or not readable).
+    fn chat_mode(&self, record: &TerminalRecord) -> Option<ChatMode>;
     /// The process started.
     fn started(&self, record: &TerminalRecord);
     /// The process exited (the session owner and the lock are already free).
@@ -716,6 +718,8 @@ impl TerminalStore {
                 stop_reason: None,
                 created_at: now,
                 last_activity: now,
+                permission_mode: None,
+                extra: Default::default(),
             }
         };
         {
@@ -920,6 +924,16 @@ impl TerminalStore {
         let mut claude_extra = Vec::new();
         let mut turns = None;
         if record.program == TerminalProgram::Claude {
+            // T24a: exactly one explicit `--permission-mode`, right after the session flag, so
+            // Claude never falls back to the user's own default (which may be `auto`).
+            let mode = self.claude_mode(&record);
+            if record.permission_mode != Some(mode) {
+                if let Some(p) = self.mutate(id, |r| r.permission_mode = Some(mode)) {
+                    self.changed(&p);
+                }
+            }
+            claude_extra.push("--permission-mode".to_string());
+            claude_extra.push(mode.permission_mode().to_string());
             let theme = claude_theme::for_terminal(
                 &self.data_dir,
                 settings.claude_theme_colors,
@@ -1304,6 +1318,40 @@ impl TerminalStore {
             let _ = self.save(&p);
             self.changed(&p);
         }
+    }
+
+    /// T24a: Settings › Chat's default mode (`agents.json` `chat.defaultMode`); missing or unreadable
+    /// → Read. No default can yield `auto` or `bypassPermissions`: `ChatMode` has neither.
+    pub fn default_claude_mode(&self) -> ChatMode {
+        crate::app_settings::chat_prefs_from(&self.agents.chat_settings()).0
+    }
+
+    /// T24a: the mode a Claude terminal starts in: the bound chat's (the source of truth), then the
+    /// terminal's own, then Settings › Chat's default.
+    pub fn claude_mode(&self, record: &TerminalRecord) -> ChatMode {
+        let chat = match (&record.chat_id, self.lifecycle()) {
+            (Some(_), Some(l)) => l.chat_mode(record),
+            _ => None,
+        };
+        chat.or(record.permission_mode)
+            .unwrap_or_else(|| self.default_claude_mode())
+    }
+
+    /// T24a: the mode of a Claude terminal's next start (the caller restarts it).
+    pub fn set_permission_mode(&self, id: &str, mode: ChatMode) -> CortexResult<()> {
+        self.gate.check()?;
+        let record = self
+            .record(id)
+            .ok_or_else(|| CortexError::NotFound("Terminal not found.".into()))?;
+        if record.program != TerminalProgram::Claude {
+            return Err(CortexError::NotAvailable(
+                "Only a Claude Code terminal has a permission mode.".into(),
+            ));
+        }
+        if let Some(p) = self.mutate(id, |r| r.permission_mode = Some(mode)) {
+            self.changed(&p);
+        }
+        Ok(())
     }
 
     /// T10a: all the known terminals (to find the one linked to a chat).

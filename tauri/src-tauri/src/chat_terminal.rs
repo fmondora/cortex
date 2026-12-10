@@ -5,7 +5,7 @@
 //! terminal opened from scratch. The owner registry (`claude_session::owner`) guarantees that a
 //! session has only one live process: a chat turn or a terminal.
 
-use crate::chat::model::ChatWorkspace;
+use crate::chat::model::{ChatMode, ChatWorkspace};
 use crate::chat::store::{ChatStore, ProjectRef};
 use crate::claude_session::compat::Compat;
 use crate::claude_session::hooks;
@@ -170,23 +170,62 @@ impl ChatTerminals {
     fn workspace_of(record: &TerminalRecord) -> ChatWorkspace {
         record.workspace.clone()
     }
+
+    /// T24a: another permission mode for a Claude terminal, chosen on its tab. A bound chat changes
+    /// mode with it (the chat is the source of truth); then Claude restarts in the same tab with
+    /// `--resume <session>` (`--session-id` if never used) and the new mode. A turn in progress is
+    /// interrupted: the UI asks first when the process is running.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_terminal_mode(
+        &self,
+        project: &ProjectRef,
+        terminal_id: &str,
+        mode: ChatMode,
+        cols: u16,
+        rows: u16,
+        sink: Sink,
+    ) -> CortexResult<TerminalInfo> {
+        let terminals = self.terminals()?;
+        let record = terminals
+            .record(terminal_id)
+            .filter(|r| r.project_id.eq_ignore_ascii_case(&project.id))
+            .ok_or_else(|| CortexError::NotFound("Terminal not found.".into()))?;
+        if record.program != TerminalProgram::Claude {
+            return Err(CortexError::NotAvailable(
+                "Only a Claude Code terminal has a permission mode.".into(),
+            ));
+        }
+        if let Some(cid) = &record.chat_id {
+            if self.chats.open(&project.id, cid).is_ok() {
+                // The choice on the tab is explicit: it counts as the main-folder confirmation.
+                self.chats.set_mode(&project.id, cid, mode, true)?;
+            }
+        }
+        terminals.set_permission_mode(terminal_id, mode)?;
+        terminals.reopen(project, terminal_id, cols, rows, false, sink)
+    }
 }
 
 impl TerminalLifecycle for ChatTerminals {
     fn claude_args(&self, record: &TerminalRecord) -> Vec<String> {
-        let Some(cid) = &record.chat_id else {
+        if record.chat_id.is_none() {
             return vec![];
-        };
-        let mut args = vec![];
-        if let Ok(c) = self.chats.open(&record.project_id, cid) {
-            args.push("--permission-mode".to_string());
-            args.push(c.mode.permission_mode().to_string());
         }
+        // T24a: the mode is no longer here: every Claude terminal gets it (`TerminalStore::start`).
+        let mut args = vec![];
         if let Some(m) = self.chats.config().model.as_deref() {
             args.push("--model".to_string());
             args.push(m.to_string());
         }
         args
+    }
+
+    fn chat_mode(&self, record: &TerminalRecord) -> Option<ChatMode> {
+        let cid = record.chat_id.as_ref()?;
+        self.chats
+            .open(&record.project_id, cid)
+            .ok()
+            .map(|c| c.mode)
     }
 
     fn started(&self, record: &TerminalRecord) {
@@ -232,11 +271,16 @@ impl TerminalLifecycle for ChatTerminals {
         let Ok(terminals) = self.terminals() else {
             return;
         };
-        let Ok(chat) = self.chats.create_linked(
+        // T24a: the chat takes the mode the process was started with (not the Settings default).
+        let started_in = record
+            .permission_mode
+            .unwrap_or_else(|| terminals.claude_mode(record));
+        let Ok(chat) = self.chats.create_linked_in_mode(
             &record.project_id,
             &record.title,
             Self::workspace_of(record),
             sid,
+            Some(started_in),
         ) else {
             return;
         };

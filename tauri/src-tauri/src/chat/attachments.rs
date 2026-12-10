@@ -146,9 +146,10 @@ pub fn unique_name(dir: &Path, name: &str) -> String {
     }
 }
 
-/// `path` itself is a symbolic link (not followed). Missing or unreadable: `false`.
+/// `path` itself is a symbolic link (not followed; on Windows any reparse point, junctions
+/// included). Missing or unreadable: `false`.
 pub fn is_symlink(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+    crate::platform::fs_safety::is_link(path)
 }
 
 /// The MIME type from the extension (a small table; unknown → `application/octet-stream`).

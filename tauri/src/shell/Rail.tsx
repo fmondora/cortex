@@ -18,6 +18,7 @@ import { L, P, T } from '../ui/labels'
 import { AreaMark } from './AreaMark'
 import { AreaIconPicker } from './AreaIconPicker'
 import { useAreaIcon, useAreaIcons } from '../state/areaIcons'
+import { shortcutText } from '../ui/platform'
 
 export { initials } from './AreaMark'
 
@@ -365,7 +366,7 @@ export function Rail() {
         <button
           type="button"
           onClick={toggleSidebar2}
-          title={`${collapsed ? 'Open' : 'Close'} the sidebar (⌘B)`}
+          title={`${collapsed ? 'Open' : 'Close'} the sidebar (${shortcutText('⌘B')})`}
           aria-label={`${collapsed ? 'Open' : 'Close'} the sidebar`}
           aria-keyshortcuts="Meta+B"
           className="grid size-10 place-items-center rounded-2xl text-muted transition-colors duration-150 hover:bg-hover hover:text-fg"

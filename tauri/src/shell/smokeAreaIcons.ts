@@ -15,6 +15,7 @@ import { useAttention } from '../state/attention'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { L } from '../ui/labels'
+import { modKeyInit } from '../ui/platform'
 
 const KINDS: Record<string, 'emoji' | 'lucide' | 'image'> = { water: 'emoji', rocket: 'lucide', photo: 'image' }
 
@@ -110,10 +111,10 @@ async function phaseTwo(api: IpcClient, areas: Record<string, Project>, report: 
     await until(`${p.name}’s header`, () => header()?.textContent?.includes(p.name) === true && !!markOf(header()))
     note('header', p, header())
     // Quick open (⌘P).
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ...modKeyInit(), bubbles: true }))
     await until(`${p.name}’s quick open`, () => !!document.querySelector(`[role="dialog"][aria-label="Quick open a file of ${p.name}"] [data-testid="quick-open-area"]`))
     note('quickOpen', p, document.querySelector('[data-testid="quick-open-area"]'))
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', metaKey: true, bubbles: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ...modKeyInit(), bubbles: true }))
     await until('quick open closed', () => !document.querySelector('[data-testid="quick-open-area"]'))
   }
   // Attention: one group per area.

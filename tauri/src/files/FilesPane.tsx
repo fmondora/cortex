@@ -22,6 +22,7 @@ import { isSplit, leaves, type LayoutNode, type NodePath, type SplitNode } from 
 import { activeTab, type TabItem } from './tabs'
 import { baseName, dirName, fmtBytes, langOf } from './tree'
 import { L, P, T } from '../ui/labels'
+import { shortcutText } from '../ui/platform'
 
 type EditorModule = typeof import('./NoteEditor')
 let editorModule: EditorModule | null = null
@@ -657,7 +658,7 @@ function FilesBrowser({ project, browseDir, tree, emptyTab }: { project: Project
           <Breadcrumb projectId={pid} projectName={project.name} path={browseDir} isFile={false} />
         </div>
         <button type="button" onClick={openQuickOpen} className={btn}>
-          {L.quickOpen} <kbd className="rounded-md bg-hover px-1.5 py-px font-sans text-[11.5px]">⌘P</kbd>
+          {L.quickOpen} <kbd className="rounded-md bg-hover px-1.5 py-px font-sans text-[11.5px]">{shortcutText('⌘P')}</kbd>
         </button>
         <NewNoteMenu project={project} />
       </header>

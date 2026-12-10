@@ -113,6 +113,10 @@ pub struct BootInfo {
     pub state_warning: Option<String>,
     /// T11: the data folder is under `/tmp`, `/private/tmp` or `$TMPDIR`.
     pub temp_data_dir: bool,
+    /// T27d: the system, for shortcuts and paths (`windows`, `linux`); absent on macOS, the
+    /// frontend's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
 }
 
 pub struct AppState {
@@ -349,6 +353,7 @@ fn boot_info(app: AppHandle, state: State<'_, AppState>) -> CortexResult<BootInf
                 .map(std::path::PathBuf::from)
                 .as_deref(),
         ),
+        platform: platform::ui::FRONTEND_PLATFORM.map(str::to_string),
     })
 }
 

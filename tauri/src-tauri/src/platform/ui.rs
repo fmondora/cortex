@@ -11,6 +11,16 @@
 /// The macOS app submenu (and View › Full Screen); elsewhere those items go to File and Help.
 pub const APP_SUBMENU: bool = cfg!(target_os = "macos");
 
+/// The platform the boot info names for the frontend; `None` on macOS (the frontend's default),
+/// so its boot payload is unchanged.
+pub const FRONTEND_PLATFORM: Option<&str> = if cfg!(target_os = "macos") {
+    None
+} else if cfg!(windows) {
+    Some("windows")
+} else {
+    Some("linux")
+};
+
 /// The perf smokes run with the window hidden: macOS would put the process in App Nap, which
 /// stretches its timers (the file watcher's debounce tick) far beyond what the visible app sees. This
 /// declares a latency-critical activity for the whole run, as an app the user is looking at gets.

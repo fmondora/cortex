@@ -17,6 +17,7 @@ import { AGENT_IDLE_RANGE, DEFAULT_AGENT_IDLE_MINUTES, DEFAULT_MAX_LIVE_AGENTS, 
 import { ANSI_KEYS, terminalLook, type TerminalColors } from '../terminal/palette'
 import { useAppTheme, useCustomThemes } from '../themes/ThemeProvider'
 import { clampEditorFontSize, EDITOR_FONT_PRESETS, EDITOR_FONT_SIZE_RANGE, editorFontStack } from '../files/editorFont'
+import { shortcutText } from '../ui/platform'
 
 const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
   { value: 'auto', label: 'Automatic (Claude Code decides)' },
@@ -163,7 +164,7 @@ export function TerminalColorsSettings() {
       <label className="flex items-center justify-between gap-3 py-1 text-[12.5px]">
         <span>
           {L.shellMarks}
-          <span className="block text-[11.5px] text-muted">A small bar on shell commands (red if the command fails) and on your messages to Claude. ⌘↑ / ⌘↓ to jump between your lines. Applies to shells opened from now on.</span>
+          <span className="block text-[11.5px] text-muted">{shortcutText('A small bar on shell commands (red if the command fails) and on your messages to Claude. ⌘↑ / ⌘↓ to jump between your lines. Applies to shells opened from now on.')}</span>
         </span>
         <input type="checkbox" role="switch" aria-label={L.shellMarks} checked={ts.shellMarks ?? true} onChange={(e) => save({ shellMarks: e.target.checked })} />
       </label>

@@ -16,6 +16,7 @@ import { PLATFORM_LABEL } from '../agentic/AgenticPane'
 import { L, P } from '../ui/labels'
 import { nodeName } from './layout'
 import { nodeStates, stateLabel, type StateModel } from './states'
+import { splitPath } from '../ui/platform'
 
 const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', qwen: 'Qwen Code', grok: 'Grok' }
 const NODE_STATE: Record<NodeState, string> = { pending: 'to do', running: 'running', gate: 'waiting at the gate', blocked: 'blocked', done: 'done', rejected: 'rejected', failed: 'failed' }
@@ -86,7 +87,7 @@ export function popoverFacts(
 
 /** The agent file a step names: by its frontmatter `name` or by its file stem. */
 function findAgent<A extends { name: string; path: string }>(agents: A[] | undefined, id: string): A | undefined {
-  return agents?.find((x) => x.name === id) ?? agents?.find((x) => x.path.split('/').pop()?.replace(/\.md$/, '') === id)
+  return agents?.find((x) => x.name === id) ?? agents?.find((x) => splitPath(x.path).pop()?.replace(/\.md$/, '') === id)
 }
 
 function Row({ k, children }: { k: string; children: ReactNode }) {

@@ -11,6 +11,7 @@ import { useFiles } from '../state/files'
 import { useApp } from '../state/store'
 import { useWork } from '../state/work'
 import { tabKind } from './tabs'
+import { modKeyInit } from '../ui/platform'
 
 const q = (sel: string, root: ParentNode = document) => root.querySelector<HTMLElement>(sel)
 const column = () => q('[data-testid="knowledge-sources"]')
@@ -44,7 +45,7 @@ async function openReadOnly(groupId: string, kind: string): Promise<boolean> {
   const row = group(groupId)?.querySelector<HTMLElement>(`[data-testid="knowledge-item"][data-ref^="${kind}:"]`)
   if (!row) throw new Error(`no ${kind} in ${groupId}`)
   const ref = row.dataset.ref
-  row.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }))
+  row.dispatchEvent(new MouseEvent('click', { bubbles: true, ...modKeyInit() }))
   await until(`${kind} open`, () => q('[data-testid="item-view"]')?.dataset.ref === ref && !!q('[data-testid="item-text"]')?.textContent?.trim())
   const view = q('[data-testid="item-view"]')!
   return !!q('[data-testid="read-only-badge"]', view) && !view.querySelector('[contenteditable="true"], textarea, input') && !q('[data-testid="note-editor"]')

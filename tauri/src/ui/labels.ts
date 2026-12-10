@@ -14,6 +14,7 @@
 
 import type { RunningKind } from '../ipc/types'
 import type { Pane } from '../state/work'
+import { shortcutText } from './platform'
 
 export const L = {
   // Rail
@@ -330,10 +331,17 @@ export const P = {
   snapshotGone: 'This snapshot is no longer there.',
   snapshotReadOnly: 'A read-only snapshot: what was seen at that time. Refresh takes a new one.',
   askRefreshHint: 'Refresh asks the question again, as a new turn of its Ask chat.',
-  splitShortcuts: '⌘\\ split right · ⌥⌘\\ split down · ⌘⌥← ⌘⌥→ move between panes · drag a tab to a pane edge to split there',
-  newTabPrompt: 'Pick a note on the left, or press ⌘P to find one.',
+  // T27d: the texts with shortcuts are read through `shortcutText` (⌘ on macOS, Ctrl+ elsewhere).
+  get splitShortcuts() {
+    return shortcutText('⌘\\ split right · ⌥⌘\\ split down · ⌘⌥← ⌘⌥→ move between panes · drag a tab to a pane edge to split there')
+  },
+  get newTabPrompt() {
+    return shortcutText('Pick a note on the left, or press ⌘P to find one.')
+  },
   readingFiles: 'Reading the files…',
-  browseHint: 'In the tree on the left: ↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open · ⌘T new tab',
+  get browseHint() {
+    return shortcutText('In the tree on the left: ↑↓ to move · → opens the folder · ← closes it · Return opens the file · ⌘P quick open · ⌘T new tab')
+  },
   // T18a
   readOnlyItem: 'Read-only here: edit memories in the bot’s pages and proposals, chats and Sessions in their panes.',
   noMcpServers: 'No MCP servers in this area yet.',
@@ -343,7 +351,9 @@ export const P = {
   noHistory: 'No chats or Sessions yet.',
   notProbed: 'not probed',
   mcpLiveSource: 'A live source: Cortex lists it and never copies it. It starts only when you test it.',
-  tabShortcuts: '⌘T new tab · ⌘W close · ⌘1–⌘8 go to tab · ⌘9 last tab · ⌃Tab next · ⌃⇧Tab previous · middle-click closes',
+  get tabShortcuts() {
+    return shortcutText('⌘T new tab · ⌘W close · ⌘1–⌘8 go to tab · ⌘9 last tab · ⌃Tab next · ⌃⇧Tab previous · middle-click closes')
+  },
   // T17: «area» in sentences
   areaKind: 'area',
   noAreas: 'No areas.',
@@ -355,7 +365,9 @@ export const P = {
   chatIntro: 'A chat talks to Claude in the area folder. It starts in Read mode: it reads and searches, it does not write.',
   terminalIntro: 'The login shell in the area folder, or an interactive agent. ⇧Return adds a line without sending.',
   areaThemeHint: 'The area theme: it applies to the pane and to this bar.',
-  areaThemeNote: 'An area’s theme is chosen from its bar. ⌘B opens and closes the sidebar.',
+  get areaThemeNote() {
+    return shortcutText('An area’s theme is chosen from its bar. ⌘B opens and closes the sidebar.')
+  },
   reopenWhenAreaOpens: 'When the area opens, up to the limit. Off: they stay “paused · restart”, with Reopen.',
   botCanDoInAreas: 'What it can do in the enabled areas',
   /** T22a: under the platform table of «+ New bot» (T22b: followed by `T.localPlatforms`). */
@@ -400,7 +412,9 @@ export const P = {
   searchPlaceholder: 'Search notes, memories, chats and Sessions…',
   searchFieldPlaceholder: 'Search',
   searchTypeToStart: 'Type a few words: notes, files, bot memories, chats and Sessions of the area are searched. MCP servers are live sources and are not indexed.',
-  searchHint: '↑↓ picks · Return opens at the match · ⌘Return in a new tab · Esc closes',
+  get searchHint() {
+    return shortcutText('↑↓ picks · Return opens at the match · ⌘Return in a new tab · Esc closes')
+  },
   searchTruncated: 'Only the first 200 results: add a word to narrow the search.',
   indexWaiting: 'The search index starts in a moment.',
   indexCancelled: 'Indexing stopped: results may be incomplete.',
@@ -428,7 +442,9 @@ export const P = {
   cortexMention: 'Starts with @cortex: Cortex answers, not the chat’s agent (whose session does not see this exchange).',
   // T22e
   boardAgentsHint: 'Click an agent for its details, a gate for its rule and decision. Green arrows are handoffs already done.',
-  boardZoomHint: 'Wheel or pinch to zoom, drag the background to move, ⌘+ ⌘− ⌘0 while the board has focus.',
+  get boardZoomHint() {
+    return shortcutText('Wheel or pinch to zoom, drag the background to move, ⌘+ ⌘− ⌘0 while the board has focus.')
+  },
   statesHint: 'States the work passes through; agents and gates are the arrows between them. The highlighted state is where the selected run is now.',
   implicitStatesHint: 'This pipeline declares no states: Cortex derives one after each node.',
   stateWarningsTitle: 'The states have problems (they do not block a run):',
@@ -482,7 +498,7 @@ export const T = {
   // T23a
   unpinnedDeleted: (name: string) => `${name} was deleted and unpinned`,
   // T18a
-  moreItems: (n: number) => `${n} more: use ⌘P to find them`,
+  moreItems: (n: number) => shortcutText(`${n} more: use ⌘P to find them`),
   memoriesOf: (bot: string) => `Memories of ${bot}`,
   liveAgents: (n: number, max: number) => `${L.liveAgents}: ${n} of ${max}`,
   // T18d
@@ -580,7 +596,7 @@ export const TEMPLATES: RegExp[] = [
   /^Notes and files of .+$/,
   /^Cited lines? \d+(–\d+)?$/,
   /^Open citation \d+: .+$/,
-  /^\d+ more: use ⌘P to find them$/,
+  /^\d+ more: use (⌘|Ctrl\+)P to find them$/,
   /^Memories of .+$/,
   /^Live agents: \d+ of \d+$/,
   /^To triage · \d+$/,

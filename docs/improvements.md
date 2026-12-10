@@ -967,6 +967,8 @@ Related: I21.
 
 *Asked on 10 Dec 2026.*
 
+*Status (10 Dec 2026): parked by Francesco — macOS only for now. Only Round 0 may run before I28 is reopened.*
+
 **Today.** Measured on 10 Dec 2026 from a Mac (target `x86_64-pc-windows-msvc` added with rustup; no Windows
 machine, no mingw, no Windows SDK).
 - How it was measured:
@@ -1038,6 +1040,16 @@ reading the code; sizes are rough (S < 1 day, M 1–3 days, L > 3 days).
   Windows twin where the behaviour matters (process cleanup, no-follow, private folders).
 
 **Rounds.** Each one leaves macOS green and is verifiable on its own.
+0. **Stop the gap from growing (macOS-only work, no Windows build).** A ratchet, not a port. (a) A portability
+   check runnable on the Mac: `cargo check --target x86_64-pc-windows-msvc` (target installed with rustup) whose
+   number of distinct errors must not exceed the baseline measured above (126) — the baseline lives in a committed
+   file and can only go down; (b) a lint that fails when Unix/macOS-only APIs (`libc::`, `std::os::unix`,
+   `PermissionsExt`, `OpenOptionsExt`, `process_group`, `/bin/sh`, `/bin/zsh`, `Library/Application Support`…)
+   appear in a Rust file outside an allowlist of today's affected files (the 26 listed above) and, later, the
+   `platform::*` modules; the allowlist can only shrink. Both declared in `.cortex/checks.json` (e.g.
+   `portability`) so every Session can run them, and added to the CI of I27 when it exists. Done when: the check
+   passes on today's `tauri`, fails on a test branch that adds a `libc::kill` in a new file or a new Windows
+   compile error, and adds under 2 minutes to a run.
 1. **Compiles on Windows.** `platform::*` modules with the macOS code moved in unchanged and Windows stubs that
    return «not supported yet»; `libc` gated; `icon.ico`; a `windows-latest` CI job running `cargo check` and
    vitest. Done when the job is green and macOS tests and smokes are unchanged.

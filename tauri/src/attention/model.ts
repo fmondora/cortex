@@ -113,8 +113,9 @@ export function runningTitle(title: string): string {
 }
 
 /** T12, line 3 without the time: project · folder (project folder or `cortex/<slug>`). */
-export function whereText(item: Pick<RunningItem, 'kind' | 'workdir'>, project?: string): string {
-  const folder = item.workdir ? (item.workdir.kind === 'session' && item.workdir.sessionSlug ? `cortex/${item.workdir.sessionSlug}` : P.projectFolder) : item.kind === 'bot' ? P.botFolder : null
+export function whereText(item: Pick<RunningItem, 'kind' | 'workdir'> & { botId?: string | null }, project?: string): string {
+  // I25: a bot's chat turn (`chatTurn` with its bot) works in the bot folder too.
+  const folder = item.workdir ? (item.workdir.kind === 'session' && item.workdir.sessionSlug ? `cortex/${item.workdir.sessionSlug}` : P.projectFolder) : item.kind === 'bot' || item.botId ? P.botFolder : null
   return [project, folder].filter(Boolean).join(' · ')
 }
 

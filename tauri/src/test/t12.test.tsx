@@ -197,3 +197,24 @@ describe('T12 bot settings', () => {
     expect(await screen.findByTestId('sessions-wait')).toHaveTextContent(P.sessionsWaitForApproval)
   })
 })
+
+describe('I25: a bot shows its background run', () => {
+  it('the bot pane lists its own background run (with Stop), not its chat turns nor other bots', async () => {
+    const run = runningItem('bot', BOT_ID, { botId: BOT_ID, title: 'Reviewer · scheduled', startedBy: { type: 'schedule' } })
+    const turn = runningItem('chatTurn', 'C9', { botId: BOT_ID, title: 'Chat «hello»' })
+    const other = runningItem('bot', 'OTHER-BOT', { botId: 'OTHER-BOT', title: 'Other · scheduled' })
+    const be = fakeBackend(makeBoot(), [], [], [], [run, turn, other], {}, [BOT])
+    render(<App api={be.api} />)
+    await screen.findAllByTestId('project-tile')
+    useApp.getState().select({ kind: 'bot', id: BOT_ID })
+    const strip = await screen.findByTestId('bot-runs')
+    await waitFor(() => expect(within(strip).getAllByTestId('running-row')).toHaveLength(1))
+    expect(within(strip).getByTestId('running-title')).toHaveTextContent('Reviewer · scheduled')
+    expect(within(strip).getByRole('button', { name: 'Stop Reviewer · scheduled' })).toBeInTheDocument()
+  })
+
+  it('a bot chat turn works in the bot folder', () => {
+    expect(whereText(runningItem('chatTurn', 'C9', { botId: BOT_ID }))).toBe(P.botFolder)
+    expect(whereText(runningItem('chatTurn', 'C9'))).toBe('')
+  })
+})

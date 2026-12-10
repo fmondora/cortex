@@ -988,6 +988,30 @@ fn bot_chat_answers_while_a_background_run_works() {
     // The background run is still there; the chat's end did not free its slot.
     assert!(e.runner.is_active(&bot.id));
     assert!(e.runner.active_chats(&bot.id).is_empty());
+    // «Running» still lists it (and Stop there stops it): the chat's turn had its own entry, which
+    // went away with the turn and did not take the run's away.
+    use cortex_tauri_lib::running::RunningKind;
+    let listed = e.hub.running.list();
+    assert!(
+        listed
+            .iter()
+            .any(|r| r.kind == RunningKind::Bot && r.source_id.eq_ignore_ascii_case(&bot.id)),
+        "the background run left «Running»: {listed:?}"
+    );
+    assert!(!listed.iter().any(|r| r.kind == RunningKind::ChatTurn));
+    let chat_turn = e
+        .hub
+        .running
+        .recent()
+        .into_iter()
+        .find(|f| f.item.kind == RunningKind::ChatTurn)
+        .expect("the chat's turn among the recent ones");
+    assert_eq!(chat_turn.item.source_id, s.id);
+    assert!(chat_turn
+        .item
+        .bot_id
+        .as_deref()
+        .is_some_and(|b| b.eq_ignore_ascii_case(&bot.id)));
 
     e.service.stop_bot(&bot.id);
     e.wait_idle(&bot.id);

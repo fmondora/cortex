@@ -18,7 +18,7 @@ const LOCAL = 'gemma4:26b-a4b-it-q8_0'
 const NOTE = 'structured permission denials still to verify, so “Approve for me” stays off.'
 const CAPS: Capability[] = [
   { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: true, note: `Codex: ${NOTE}`, defaultModel: LOCAL },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: true, note: `Codex: ${NOTE}` },
   { provider: 'qwen', label: 'Qwen Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: true, note: `Qwen Code: ${NOTE}`, defaultModel: LOCAL },
   { provider: 'grok', label: 'Grok Build', model: 'toVerify', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
 ]
@@ -56,7 +56,8 @@ describe('T22b: Qwen Code as a bot platform', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New bot' })
     fireEvent.click(await within(dialog).findByTestId('bot-template'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
-    expect(dialog).toHaveTextContent('A platform can be chosen once its capabilities are verified. Codex and Qwen Code run on the local Ollama model: no account, no key.')
+    // I25: Codex uses OpenAI through your account; only Qwen Code stays on the local model.
+    expect(dialog).toHaveTextContent(`A platform can be chosen once its capabilities are verified. Qwen Code runs on the local Ollama model: no account, no key. ${P.codexAccount}`)
     const qwen = within(within(dialog).getByText('Qwen Code').closest('label')!).getByRole('radio')
     expect(qwen).toBeEnabled()
     expect(within(within(dialog).getByText('Grok Build').closest('label')!).getByRole('radio')).toBeDisabled()

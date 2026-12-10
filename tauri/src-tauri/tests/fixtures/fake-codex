@@ -13,15 +13,15 @@
 #   FAKE_CODEX_MCP_OUT   cortex: the server's answers, appended.
 import fcntl, json, os, re, subprocess, sys, uuid
 
-FLAGS = ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config", "--oss",
-         "--local-provider", "--sandbox", "-m", "-c", "--version"]
-CONFIG_KEYS = ["model_provider", "sandbox_mode", "mcp_servers.cortex.command",
+FLAGS = ["exec", "resume", "--json", "--skip-git-repo-check", "--ignore-user-config",
+         "--sandbox", "-m", "-c", "--version"]
+CONFIG_KEYS = ["sandbox_mode", "mcp_servers.cortex.command",
                "mcp_servers.cortex.args", "mcp_servers.cortex.env_vars",
                "mcp_servers.cortex.tool_timeout_sec"]
 
-BOOL = {"--json", "--skip-git-repo-check", "--ignore-user-config", "--oss"}
-VALUE = {"--local-provider", "--sandbox", "-m", "-c"}
-NOT_ON_RESUME = {"--oss", "--local-provider", "--sandbox"}
+BOOL = {"--json", "--skip-git-repo-check", "--ignore-user-config"}
+VALUE = {"--sandbox", "-m", "-c"}
+NOT_ON_RESUME = {"--sandbox"}
 
 
 def die(msg, code=2):
@@ -67,8 +67,6 @@ while i < len(rest):
                 die(f"config value of '{k}' is not valid TOML for the fake: {raw}")
         elif a == "--sandbox" and v not in ("read-only", "workspace-write", "danger-full-access"):
             die(f"invalid value '{v}' for '--sandbox <SANDBOX_MODE>'")
-        elif a == "--local-provider" and v not in ("lmstudio", "ollama"):
-            die(f"invalid value '{v}' for '--local-provider'")
         else:
             opts[a] = v
         i += 2

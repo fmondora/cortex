@@ -360,6 +360,8 @@ export const P = {
   botCanDoInAreas: 'What it can do in the enabled areas',
   /** T22a: under the platform table of «+ New bot» (T22b: followed by `T.localPlatforms`). */
   platformsVerified: 'A platform can be chosen once its capabilities are verified.',
+  /** I25: Codex bots use OpenAI through your account, signed in once per bot. */
+  codexAccount: 'Codex uses your OpenAI account: sign it in once per bot (its first run tells you the command).',
   /** T22a: a mode the platform does not support yet. */
   modeNotSupported: 'Not supported by this platform yet',
   botOutsideAreas: 'Outside the enabled areas the bot sees only titles and states. None is checked: you choose.',

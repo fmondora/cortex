@@ -46,28 +46,31 @@ pub const ENV_CODEX_BIN: &str = "CORTEX_CODEX_BIN";
 /// own memories (`memories_1.sqlite`, seen in the probe's home).
 pub const ENV_CODEX_HOME: &str = "CODEX_HOME";
 pub const CODEX_HOME_DIR: [&str; 2] = ["engines", "codex"];
-/// The local provider of `--local-provider` / `model_provider` (§0 item 2: the local Ollama model).
-pub const CODEX_LOCAL_PROVIDER: &str = "ollama";
+/// Codex's sign-in in its home (`codex login` writes it there). A Codex bot works with your OpenAI
+/// account (ChatGPT or API key), signed in once per bot in the bot's own home: Cortex only checks it is
+/// there, it never reads, copies or writes it.
+pub const CODEX_AUTH_FILE: &str = "auth.json";
+/// The provider of a Codex bot's threads (I25): OpenAI, Codex's built-in default.
+pub const CODEX_PROVIDER: &str = "openai";
+/// Codex also signs in with an API key from the environment (`codex exec`): its presence counts.
+pub const CODEX_API_KEY_ENV: &str = "CODEX_API_KEY";
 /// A `cortex_*` call may run a check (`cortex_run_check`): as long as an automatic turn may last.
 pub const CODEX_TOOL_TIMEOUT_SECS: u64 = 1800;
 
 /// Every subcommand and flag the Codex adapter puts in argv (`tauri/README.md` «Engines»).
-pub const CODEX_FLAGS: [&str; 11] = [
+pub const CODEX_FLAGS: [&str; 9] = [
     "exec",
     "resume",
     "--json",
     "--skip-git-repo-check",
     "--ignore-user-config",
-    "--oss",
-    "--local-provider",
     "--sandbox",
     "-m",
     "-c",
     "--version",
 ];
 /// Every `-c key=value` key the Codex adapter uses (`tauri/README.md` «Engines»).
-pub const CODEX_CONFIG_KEYS: [&str; 6] = [
-    "model_provider",
+pub const CODEX_CONFIG_KEYS: [&str; 5] = [
     "sandbox_mode",
     "mcp_servers.cortex.command",
     "mcp_servers.cortex.args",
@@ -159,14 +162,33 @@ fn session_like(id: &str) -> bool {
 /// A file under `dir`, at most `depth` folders down, whose lowercased name satisfies `f` (an
 /// engine's own session files; symlinks are not followed).
 fn any_file(dir: &Path, depth: u8, f: &dyn Fn(&str) -> bool) -> bool {
-    let Ok(it) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    it.flatten().any(|e| match e.file_type() {
-        Ok(t) if t.is_dir() && depth > 0 => any_file(&e.path(), depth - 1, f),
-        Ok(t) if t.is_file() => f(&e.file_name().to_string_lossy().to_lowercase()),
-        _ => false,
+    find_file(dir, depth, f).is_some()
+}
+
+fn find_file(dir: &Path, depth: u8, f: &dyn Fn(&str) -> bool) -> Option<PathBuf> {
+    let it = std::fs::read_dir(dir).ok()?;
+    it.flatten().find_map(|e| match e.file_type() {
+        Ok(t) if t.is_dir() && depth > 0 => find_file(&e.path(), depth - 1, f),
+        Ok(t) if t.is_file() && f(&e.file_name().to_string_lossy().to_lowercase()) => {
+            Some(e.path())
+        }
+        _ => None,
     })
+}
+
+/// The provider a Codex thread was recorded with: `payload.model_provider` of its first line
+/// (`session_meta`, seen in a bot's home). Only that line is read.
+fn codex_thread_provider(rollout: &Path) -> Option<String> {
+    use std::io::{BufRead, Read};
+    let f = std::fs::File::open(rollout).ok()?;
+    let mut line = String::new();
+    std::io::BufReader::new(f.take(1 << 20))
+        .read_line(&mut line)
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
+    v.pointer("/payload/model_provider")
+        .and_then(|p| p.as_str())
+        .map(str::to_string)
 }
 
 /// An engine's own home: `<data>/engines/<engine>/<bot UUID>/`, `0700`.
@@ -392,6 +414,21 @@ impl CodexEngine {
         engine_home(data_dir, &CODEX_HOME_DIR, bot_id)
     }
 
+    /// The bot's Codex is signed in: `codex login` left its file in the bot's home (only its presence
+    /// is checked).
+    pub fn signed_in(home: &Path) -> bool {
+        home.join(CODEX_AUTH_FILE).is_file()
+            || std::env::var_os(CODEX_API_KEY_ENV).is_some_and(|v| !v.is_empty())
+    }
+
+    /// What to do when it is not: one `codex login` with the bot's home, in a terminal.
+    pub fn sign_in_hint(home: &Path) -> String {
+        format!(
+            "Codex is not signed in for this bot. Once, in a terminal: CODEX_HOME='{}' codex login (your OpenAI account, ChatGPT or API key).",
+            home.display()
+        )
+    }
+
     /// Argv of a turn. Resume only once the probe confirmed it; otherwise every turn is a new thread.
     pub fn arguments(t: &TurnInput, server: &CortexServer) -> Vec<String> {
         Self::argv(t, server, capability(Provider::Codex).resume == Cap::Yes)
@@ -406,7 +443,10 @@ impl CodexEngine {
             return false;
         }
         let suffix = format!("-{}.jsonl", id.to_lowercase());
-        any_file(&home.join("sessions"), 3, &|name| name.ends_with(&suffix))
+        // I25: a thread recorded on the local Ollama model (before Codex bots moved to OpenAI) is not
+        // resumed: `exec resume` would keep its provider. The chat starts a new thread on OpenAI.
+        find_file(&home.join("sessions"), 3, &|name| name.ends_with(&suffix))
+            .is_some_and(|f| codex_thread_provider(&f).is_none_or(|p| p == CODEX_PROVIDER))
     }
 
     /// Argv of a turn, `resume_ok` given (no file is read or written here: tests compare it to the
@@ -416,11 +456,12 @@ impl CodexEngine {
             .session
             .filter(|(id, r)| *r && !id.is_empty() && resume_ok)
             .map(|(id, _)| id.to_string());
+        // OpenAI's models through your account: no model in `bot.json` = Codex's own default. The
+        // local default a Codex bot got saved with before I25 is not an OpenAI model: dropped too.
         let model = t
             .model
             .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .unwrap_or(DEFAULT_LOCAL_MODEL);
+            .filter(|m| !m.is_empty() && *m != DEFAULT_LOCAL_MODEL);
         let mut a: Vec<String> = vec!["exec".into()];
         if resume.is_some() {
             a.push("resume".into());
@@ -431,24 +472,14 @@ impl CodexEngine {
                 .map(|s| s.to_string()),
         );
         if resume.is_none() {
-            a.extend(
-                [
-                    "--oss",
-                    "--local-provider",
-                    CODEX_LOCAL_PROVIDER,
-                    "--sandbox",
-                    "read-only",
-                ]
-                .iter()
-                .map(|s| s.to_string()),
-            );
+            a.extend(["--sandbox", "read-only"].iter().map(|s| s.to_string()));
         }
-        a.push("-m".into());
-        a.push(model.into());
+        if let Some(m) = model {
+            a.push("-m".into());
+            a.push(m.into());
+        }
         if resume.is_some() {
-            // `exec resume` has no --oss, --local-provider nor --sandbox: the same through config.
-            a.push("-c".into());
-            a.push(format!("model_provider={}", toml_str(CODEX_LOCAL_PROVIDER)));
+            // `exec resume` has no --sandbox: the same through config.
             a.push("-c".into());
             a.push(format!("sandbox_mode={}", toml_str("read-only")));
         }
@@ -499,6 +530,10 @@ impl Engine for CodexEngine {
         }
         let home = Self::home(data_dir, t.bot_id);
         make_engine_home(&home, "Codex home")?;
+        if !Self::signed_in(&home) {
+            // Without it Codex retries a 401 five times (~20 s) and fails with an HTTP message.
+            return Err(CortexError::NotAvailable(Self::sign_in_hint(&home)));
+        }
         let known = t
             .session
             .is_some_and(|(id, resume)| resume && Self::has_thread(&home, id));

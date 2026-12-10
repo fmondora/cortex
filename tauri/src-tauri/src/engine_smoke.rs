@@ -155,6 +155,13 @@ mod drive {
             enabled: true,
         }];
         let bot = bots.create(d)?.config;
+        if smoke.provider == Provider::Codex {
+            // I25: as the user's one `codex login` in the bot's home (the fake reads nothing).
+            let home = crate::bots::engine::CodexEngine::home(&state.gate.path(), &bot.id);
+            std::fs::create_dir_all(&home).map_err(|e| CortexError::io("Codex home", &e))?;
+            std::fs::write(home.join(crate::bots::engine::CODEX_AUTH_FILE), "{}")
+                .map_err(|e| CortexError::io("Codex sign-in", &e))?;
+        }
         let runner = Arc::clone(&bots.runner);
         let logs = |id: &str| bots.store.logs(id);
         let idle = |id: &str| !runner.is_active(id) && !runner.is_queued(id);

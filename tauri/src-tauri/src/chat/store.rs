@@ -1067,13 +1067,19 @@ impl ChatStore {
                 match &e {
                     ChatEvent::TurnStarted { .. } => {
                         let (w, c) = (weak.clone(), cid.clone());
-                        // You wrote to the bot in its chat.
-                        hub.bot_started(
-                            &pid,
+                        // You wrote to the bot in its chat. I25: its own entry, by chat, never the
+                        // bot's `bot:<id>` one: a background run of the bot stays listed (and stoppable)
+                        // while the chat answers, and the chat's end does not take it away.
+                        let mut item = RunningItem::new(
+                            RunningKind::ChatTurn,
+                            &cid,
+                            None,
                             &format!("Chat «{title}»"),
                             Starter::User,
-                            None,
-                            None,
+                        );
+                        item.bot_id = Some(pid.clone());
+                        hub.start_item(
+                            item,
                             Arc::new(move || {
                                 if let Some(s) = w.upgrade() {
                                     s.stop(&c);
@@ -1092,7 +1098,7 @@ impl ChatStore {
                             hub.bot_failed(&pid, &format!("la chat «{title}»"), &reason);
                         }
                     }
-                    ChatEvent::Finished { .. } => hub.ended(RunningKind::Bot, &pid),
+                    ChatEvent::Finished { .. } => hub.ended(RunningKind::ChatTurn, &cid),
                     _ => {}
                 }
                 sink(e)

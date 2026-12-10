@@ -343,7 +343,8 @@ pub struct Capability {
     pub runs: bool,
     /// Why a platform is disabled (the card's tooltip).
     pub note: Option<String>,
-    /// T22a: the model a new bot on this platform starts with (Codex: the local Ollama one).
+    /// T22a: the model a new bot on this platform starts with (Qwen: the local Ollama one; none for
+    /// Codex since I25: Codex's own default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
 }
@@ -396,6 +397,7 @@ pub fn capability(p: Provider) -> Capability {
         },
         // T22a: as confirmed by the probe on codex-cli 0.140.0-alpha.2 with the local Ollama model
         // (`tauri/engines-probe.json`): every field `yes` except structured denials (not exercised).
+        // Since then Codex bots use OpenAI through your account; the probe was not run again on it.
         Provider::Codex => Capability {
             provider: p,
             label: p.label().into(),
@@ -408,7 +410,8 @@ pub fn capability(p: Provider) -> Capability {
             structured_denials: ToVerify,
             runs: true,
             note: Some("Codex: structured permission denials still to verify, so “Approve for me” stays off.".into()),
-            default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
+            // OpenAI's models through your account (sign in once per bot): empty = Codex's default.
+            default_model: None,
         },
         // T22b: as confirmed by the probe on Qwen Code 0.29.0 with the local Ollama model
         // (`tauri/engines-probe.json`): every field `yes` except structured denials (not exercised).

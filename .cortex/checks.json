@@ -1,0 +1,22 @@
+{
+  "checks": {
+    "rust-tests": {
+      "command": ["cargo", "test", "--manifest-path", "tauri/src-tauri/Cargo.toml"],
+      "timeout": 1800,
+      "summary": "tests"
+    },
+    "web-tests": {
+      "command": ["npm", "--prefix", "tauri", "run", "test"],
+      "timeout": 900,
+      "summary": "tests"
+    },
+    "typecheck": {
+      "command": ["npx", "--prefix", "tauri", "tsc", "--noEmit", "-p", "tauri"],
+      "timeout": 600
+    },
+    "build": {
+      "command": ["env", "-u", "CORTEX_DATA_DIR", "npm", "--prefix", "tauri", "run", "tauri", "--", "build", "--bundles", "app"],
+      "timeout": 3600
+    }
+  }
+}

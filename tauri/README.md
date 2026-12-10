@@ -4586,8 +4586,8 @@ only in a `windows-latest` CI job, after Francesco pushes. Until that job is gre
 **compiled, not run**.
 
 **Layout.** Every platform-specific line is in `src-tauri/src/platform/`; no other file names `libc`,
-`std::os::unix`, `windows-sys` or a platform `cfg` (tests excepted; `menu.rs` and `writes_smoke.rs` keep their
-pre-existing `cfg(target_os = "macos")` until T27d). The macOS side of each module is the code that was in the callers, moved in unchanged (same syscalls,
+`std::os::unix`, `windows-sys` or a platform `cfg` (tests and `Cargo.toml` excepted; since T27d `menu.rs` and
+`writes_smoke.rs` have none either). The macOS side of each module is the code that was in the callers, moved in unchanged (same syscalls,
 same order, same error text, byte-identical argv).
 - `platform::process`: spawn in a new group, signals to the group (soft, then hard: `escalate`), exit observed
   without reaping (`waitid(WNOWAIT)`), liveness, the signal that ended a process, the PTY's foreground group, the
@@ -4599,6 +4599,8 @@ same order, same error text, byte-identical argv).
 - `platform::ipc`: the local socket between a bot turn's MCP server and its relay (a Unix socket). Not in I28's
   inventory (it counted the 7 errors of `bots/mcp.rs` as permissions): a fourth module rather than a socket in
   `fs_safety`.
+- `platform::ui` (T27d): the menu's shape (`APP_SUBMENU`), the platform the boot info names for the frontend
+  (`FRONTEND_PLATFORM`), and the perf smokes' macOS window helpers (moved from `writes_smoke.rs`).
 - `platform::secrets` (T27c): the system's secret store under the MCP registry's `SecretStore` (the macOS
   Keychain code of `mcp_registry/secrets.rs`, moved in unchanged). A fifth module, beside `fs_safety`, so that
   `secrets.rs` keeps no `cfg`.
@@ -4642,12 +4644,54 @@ The two hook tests that expect a Unix path in the command or run the hook script
 `windows-sys` 0.61 (MIT OR Apache-2.0, already in the tree through Tauri) is a `cfg(windows)` dependency with
 only the features used.
 
-**Still not supported on Windows** (`NotSupported`, no-op or placeholder):
-- the MCP registry's secret labels in the UI still say «macOS Keychain» (T27d, UI);
-- `paths::account_home` (none), `can_write` (false), `try_lock_exclusive` (false), `real_data_dir`
-  (`<home>\AppData\Roaming\Cortex`, placeholder), `trash_dir` (placeholder);
-- `ipc::LocalListener::bind`, `LocalStream::connect`: bot turns have no MCP server on Windows (gap, parked: no
-  round of T27 covers it).
+**Paths, data, instance, trash, menu, shortcuts (T27d).**
+
+| Guarantee | Windows | Status |
+|---|---|---|
+| Home | `USERPROFILE` (`paths::HOME_ENV_KEY`, the tests redirect it); the account's home from the Profile known folder | compiled, not run |
+| Data folder | `%APPDATA%\Cortex` (the RoamingAppData known folder, which follows folder redirection; `<home>\AppData\Roaming\Cortex` for a test's home); `CORTEX_DATA_DIR` still wins. No Swift app and no Swift format on Windows (`SHARED_WITH_SWIFT_APP` false): the real folder is created and written like an isolated one, without `CORTEX_WRITE_REAL_DATA`, and the Swift probe answers «not running» | compiled, not run (`t27d_windows::the_real_folder_is_under_app_data_created_and_written`, `cortex_data_dir_still_wins`, `paths::windows_tests::the_data_folder_is_under_roaming_app_data`) |
+| Writability | a probe file created (`create_new`) and removed at once: ACLs decide, `access(W_OK)` does not exist | compiled, not run |
+| Single instance | `LockFileEx` (exclusive, fail immediately) on one byte far past the end of `.instance.lock`. Chosen over a named mutex: the lock file already exists, is scoped to the data folder and carries the holder's pid; locking past the end keeps that pid readable by the second instance (Windows locks are mandatory); Windows releases it when the process ends | compiled, not run (`a_second_instance_opens_read_only`, `one_holder_of_the_instance_lock_and_its_content_stays_readable`) |
+| Deleted bots, undone notes | the Recycle Bin: `SHFileOperationW(FO_DELETE, FOF_ALLOWUNDO)`; the trash path is the shell's name `shell:RecycleBinFolder` (`paths::is_recycle_bin`), `CORTEX_TRASH_DIR` still wins (the tests). An item Windows cannot recycle (too large, a volume without a bin) is not deleted silently: Windows warns first (`FOF_WANTNUKEWARNING`) | compiled, not run (`a_deleted_bot_goes_to_the_recycle_bin`, `a_folder_goes_to_the_recycle_bin`) |
+| Menu | a window menu bar: File (Close, Settings…, Quit), Edit, Window, Help (About); no View › Full Screen; accelerators `CmdOrCtrl+…` = Ctrl. One helper, `platform::ui::APP_SUBMENU`, instead of seven `cfg` | compiled, not run |
+| Shortcuts | `ui/platform.ts`: the command modifier is Ctrl (`modKey`), shortcuts with it exclude the Windows key (`otherModKey`); their text reads «Ctrl+Shift+F» (`shortcutText`); Ctrl+Tab stays Ctrl on both systems | vitest on both platforms (`t27d.test.ts`); in the app compiled, not run |
+| Paths in the UI | `splitPath`, `pathBase`, `pathDir`: `/` and `\` on Windows, `/` only on macOS (a name may hold `\`) | vitest on both platforms (`t27d.test.ts`) |
+| MCP tooltips | name the Windows Credential Manager | vitest (`t27d.test.ts`) |
+
+Every code hit of I28's frontend grep (127 lines in 35 files) goes through `ui/platform.ts`; what the grep still
+finds is comments, the `metaKey` field of the key types, and the literal Ctrl of Ctrl+Tab.
+
+**Tests.** `common::tmp` uses the system's temporary folder on Windows (`/tmp` on macOS, unchanged).
+`tests/data_dir.rs` (the Swift-shared real folder, `Library/Application Support` paths) is `cfg(unix)`; its
+Windows twins are in `tests/t27d_windows.rs`. Windows twins exist for process cleanup, the ConPTY, discovery,
+`.cmd` launch (T27b), no-follow, identity, private DACLs, Credential Manager, hook command (T27c), data folder,
+instance lock and Recycle Bin (T27d). `cfg(unix)` tests without a twin, and why: the integration files gated in
+T27a (`bots`, `chat_turns`, `sessions_git`, `pipeline`, `agentic`, `t10a`/`t10b`, `t12`, `t20b`, `t22b`,
+`t22f`, `t23b`, `t9`, `files`, `terminal_pty`, single tests in `t18d`, `t22a`, `t22c`, `t20a`, `t18a`, `t21b`,
+`passaggio`, `terminal_command`): they drive `/bin/sh` fake CLIs, Unix permissions or Unix paths, and the
+behaviour that differs on Windows is covered by the twins above; a Windows twin of each would be a Windows fake
+CLI per scenario (parked).
+
+**CI.** The `windows-latest` job is not in this branch (T25, parallel work): making its `cargo test` step
+required (no `continue-on-error`) is left to the merge with T25.
+
+**Final table.**
+
+| Area | Status on Windows |
+|---|---|
+| Compiles (`check`, `check --tests`) | met: 0 / 0 errors, proven from the Mac |
+| Processes, terminals, discovery, `.cmd` quoting, permission lists (T27b) | met, compiled, not run |
+| No-follow, identity, private files, secrets (T27c) | met, compiled, not run |
+| Paths, data folder, instance, Recycle Bin, menu, shortcuts (T27d) | met, compiled, not run |
+| Soft stop of children without a console | gap (hard stop after the grace period) |
+| Shell integration (marks, palette) for cmd/PowerShell | gap |
+| Folders private only after creation | gap (brief inherited ACL) |
+| Cloud placeholders (OneDrive) | gap (refused as reparse points) |
+| Credential values over 2,560 bytes | gap |
+| Relative paths from Rust with `\` | gap: the UI splits them but joins with `/` |
+| Terminal: Ctrl+F, Ctrl+↑/↓, Ctrl+0/+/− taken from the shell | gap (Ctrl+C copies only with a selection) |
+| Bot turns' MCP server (`platform::ipc`, Unix socket) | parked: no T27 round covers it |
+| Installer, code signing, updater, publishing | out of scope |
 
 ## Dependencies beyond the fixed stack
 
@@ -4655,7 +4699,7 @@ only the features used.
 |---|---|---|
 | `chrono` (Rust) | 0.4, `std`+`clock` only | ISO 8601 dates: validate `dateAdded` like Swift, write `startedAt` |
 | `libc` (Rust) | 0.2, `cfg(unix)` only (T27a) | the Unix APIs of `src/platform/`: process groups and signals, `waitid`, `flock`, `getpwuid_r`, `access`, `O_NOFOLLOW` |
-| `windows-sys` (Rust) | 0.61, `cfg(windows)` only (T27b), MIT OR Apache-2.0 | the Win32 APIs of `src/platform/`: Job Objects, process and thread handles, console control events; files, security descriptors and the Credential Manager (T27c); already in the tree through Tauri |
+| `windows-sys` (Rust) | 0.61, `cfg(windows)` only (T27b), MIT OR Apache-2.0 | the Win32 APIs of `src/platform/`: Job Objects, process and thread handles, console control events; files, security descriptors and the Credential Manager (T27c); known folders, the Recycle Bin, file locks (T27d); already in the tree through Tauri |
 | `tempfile` (Rust, dev) | 3 | test folders, created only under `/tmp` |
 | `@tauri-apps/api` | ^2.13 | `invoke` |
 | `@tauri-apps/cli` (dev) | ^2.13 | local build, no global installs |

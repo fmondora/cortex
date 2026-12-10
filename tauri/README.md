@@ -8,7 +8,16 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T24a**: **every terminal Claude starts in an explicit permission mode**
+**Status: round T25a**: **in-app updates, inert without a key** (`../docs/impl/T25-updates.md` §2, improvement
+I27, app side; T16b is on hold). A build whose config has an updater public key and an endpoint registers
+`tauri-plugin-updater`: it checks after the window is shown, then every 6 h, and from Settings › Updates; an update
+found puts a dot on the Settings entry and shows «Update available · X.Y.Z», the notes and **Install**. Nothing
+downloads or installs without that click; the signature is verified by the plugin, a bad one is refused and the app
+stays as it is. The committed config has no key and no endpoint: a local build is **inert** (no plugin, no timer, no
+request; Settings › Updates says so). The update check is the **only runtime network access**, and only to the
+configured endpoints. Details in «Updates (T25a)»; smoke `scripts/smoke-t25a.sh` (`CORTEX_SMOKE=updates`).
+
+Round T24a: **every terminal Claude starts in an explicit permission mode**
 (`../docs/impl/T24-terminal-permission-mode.md`, improvement I25; T16b is on hold). Every `claude` Cortex starts in
 a terminal carries exactly one `--permission-mode`, right after the session flag: the bound chat's mode, otherwise
 the terminal's own (`permissionMode` on its record), otherwise Settings › Chat's default (Read when missing or
@@ -4144,7 +4153,74 @@ custom theme is drawn on the Cortex look with `data-theme="<id>"` and a generate
 with a fixed value on macOS (red, blue, …) take that value, the semantic ones (`secondary`,
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
+## Updates (T25a)
+
+- **Inert build.** `src-tauri/tauri.conf.json` has no `plugins.updater` and no `createUpdaterArtifacts`.
+  `updates::resolve` (`src-tauri/src/updates.rs`) decides at start: the updater is configured only with a non-empty
+  `pubkey` and at least one `http(s)` endpoint. Otherwise the plugin is not registered, no timer is started, no
+  request is made, and Settings › Updates says «Updates are not configured in this build». `npm run tauri build --
+  --debug --no-bundle` needs no secret.
+- **How CI turns it on** (T25b): the release workflow writes a config overlay with `plugins.updater` (the public key
+  from a repository variable, the endpoint
+  `https://github.com/fmondora/cortex/releases/latest/download/latest.json`) and `createUpdaterArtifacts`, and passes
+  it to `tauri build --config`, only when the signing secret exists. No key is ever committed.
+- **Hardening.** From the bundled config `resolve` drops every `dangerous*` key (e.g. plain-HTTP transport), and it
+  always sets `requireSignedVersion`, so the version is part of what the signature covers.
+- **When.** After the first paint the WebView calls `updater_window_shown` (once): the first check runs then, never
+  on the cold-open path. A timer thread asks every minute whether 6 h have passed since the last check
+  (`updates::Schedule`, a pure function of the time it is given: no overlap, a manual check moves the next one).
+  One check at a time; an error is a quiet line in Settings («Could not check for updates: …»), never Attention.
+- **What the user sees.** Settings › Updates: the current version, the state (no check yet, checking, up to date,
+  update available · X.Y.Z with the release notes through the Markdown renderer, downloading N %, refused, restart to
+  finish), **Install** only when there is an update, **Check for updates**, **Restart to finish** only after an
+  install. The Settings entry in the rail gets a dot while an update is found and not installed.
+- **Install.** Only `updater_install`, which only the Install button calls: download with progress, the plugin
+  verifies the minisign signature (the plugin's own code, not a reimplementation) and installs; a signature error
+  becomes «The update was refused: its signature does not verify.» and nothing is touched. The restart happens only
+  on «Restart to finish». **Debug builds never install**: after the verified download they record the artifact's
+  version, size and SHA-256 (`recordsOnly` in the view): that is the smoke's recorder.
+- **Data.** The update path does not know the data folder: `updates.rs` never reads or writes it (the smoke compares
+  the folder's file hashes).
+- **Network: the one exception** to «no network at runtime». The update check (and the download after Install) is
+  the only network access Cortex makes at runtime, and only to the configured endpoints and the artifact URL they
+  return. An inert build makes none.
+- **Smoke override.** Debug builds read `CORTEX_UPDATER_CONFIG=<JSON with pubkey and endpoints>`; release builds
+  compile it out (`updates::tests::override_only_in_debug_builds`, a `cfg` test for both profiles).
+
+### Try T25a by hand
+
+The smoke's throwaway key, isolated data, a loopback server; nothing leaves `/tmp`. Run `zsh scripts/smoke-t25a.sh`
+once: it leaves the key pair and the signed artifact in `/tmp/cortex-t25a`. Then:
+
+```sh
+W=/tmp/cortex-t25a; P=/tmp/cortex-tauri-t25a-try; rm -rf $P; mkdir -p $P/home $P/data
+/usr/bin/python3 -I -c 'import json,sys; w=sys.argv[1]; sig=open(w+"/www/Cortex.app.tar.gz.sig").read().strip()
+plat={"signature":sig,"url":"http://127.0.0.1:8765/Cortex.app.tar.gz"}
+json.dump({"version":"0.1.1","notes":"Hand test","platforms":{k:plat for k in ["darwin-aarch64","darwin-x86_64"]}},open(w+"/www/latest.json","w"))
+json.dump({"pubkey":open(w+"/key.pub").read().strip(),"endpoints":["http://127.0.0.1:8765/latest.json"],
+  "dangerousInsecureTransportProtocol":True},open(w+"/hand.json","w"))' $W
+/usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory $W/www &
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_UPDATER_CONFIG=$W/hand.json src-tauri/target/debug/cortex-tauri
+```
+
+The Settings entry gets a dot; Settings › Updates shows «Update available · 0.1.1» and the notes. To see a refusal
+first, swap in the smoke's tampered copy (`cp $W/www/Cortex.app.tar.gz $W/intact; cp $W/www/tampered.tar.gz
+$W/www/Cortex.app.tar.gz`) and click Install: «The update was refused…». Put the intact copy back and click Install
+again: it downloads, verifies and, being a debug build, records instead of installing. At the end
+`kill %1; rm -rf $P $W`.
+
 ## Smoke
+
+`CORTEX_SMOKE=updates` (T25a, debug only; `scripts/smoke-t25a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t25a`, fake
+HOME. The Tauri CLI signer makes a throwaway key pair and signs a 200 kB random artifact (`--app-version 0.1.1`) in
+`/tmp/cortex-t25a`; a python3 server on `127.0.0.1` serves `latest.json` and the artifact, the **first** artifact
+request getting a copy with one byte flipped. The app runs with `CORTEX_UPDATER_CONFIG`; the WebView
+(`src/shell/smokeUpdates.ts`) lets the first check run by itself, waits 3 s with no click (no download, no record),
+then clicks Install twice as the button does: the tampered artifact is refused, the intact one verifies and reaches
+the recorder (SHA-256 equal to the script's). Rust waits for the app's own start-up writes to settle before the
+first check, then compares the data folder's file hashes at the end and prints
+`{"smoke":"ok","found":"0.1.1","installedWithoutClick":false,"tamperedRefused":true,"validVerified":true,"dataChanged":false}`;
+the script also requires `latest.json` requested at least once and the artifact exactly twice.
 
 `CORTEX_SMOKE=terminal-mode` (T24a, debug only; `scripts/smoke-t24a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t24a`,
 fake HOME, shell `/bin/sh`, the fake Claude (`CORTEX_CLAUDE_BIN`, `FAKE_CLAUDE_LOG`), no `chat` key in `agents.json`.
@@ -4590,6 +4666,7 @@ Lock removed, no process left. No agent, no `claude`.
 
 | Package | Version | Why |
 |---|---|---|
+| `tauri-plugin-updater` (Rust) | 2.x, `default-features = false`, `native-tls`+`system-proxy`+`zip` (MIT/Apache-2.0) | T25a: in-app updates with the plugin's own minisign verification (no reimplementation). `native-tls` instead of the default rustls, so no CA-bundle crate with a non-permissive licence (`webpki-root-certs`, CDLA) enters; macOS uses its system TLS. Registered only in a configured build |
 | `chrono` (Rust) | 0.4, `std`+`clock` only | ISO 8601 dates: validate `dateAdded` like Swift, write `startedAt` |
 | `libc` (Rust) | 0.2 | `kill(pid, 0)` to know whether the lock's pid is alive (no signal) |
 | `tempfile` (Rust, dev) | 3 | test folders, created only under `/tmp` |

@@ -14,7 +14,10 @@
 
 import type { RunningKind } from '../ipc/types'
 import type { Pane } from '../state/work'
-import { shortcutText } from './platform'
+import { platform, shortcutText } from './platform'
+
+/** The system's secret store, as the tooltips name it. */
+const secretStore = () => (platform() === 'windows' ? 'Windows Credential Manager' : 'macOS Keychain')
 
 export const L = {
   // Rail
@@ -391,9 +394,14 @@ export const P = {
   readOnlyTurnInArea: 'a read-only Claude Code turn, in the area folder.',
   // T18b
   secretStored: 'stored as a secret',
-  secretStoredDetail: 'Kept in the macOS Keychain: Cortex never shows it again. Replace sets a new value.',
+  // T27d: the system's secret store by name (the Credential Manager on Windows).
+  get secretStoredDetail() {
+    return `Kept in the ${secretStore()}: Cortex never shows it again. Replace sets a new value.`
+  },
   secretsGoToStore: 'Values marked secret are never written to Cortex’s files, logs or command lines. Agents get them in their environment only.',
-  secretsGoToStoreDetail: 'Secrets go to the macOS Keychain; the launch details go to mcp-registry.json in Cortex’s data folder.',
+  get secretsGoToStoreDetail() {
+    return `Secrets go to the ${secretStore()}; the launch details go to mcp-registry.json in Cortex’s data folder.`
+  },
   oneArgumentPerLine: 'one argument per line',
   scopeNotRecorded: 'This agent was here before MCP scopes: nothing is granted until you switch a server on.',
   scopeAllArea: 'Gets every MCP server added in Cortex for its areas, unless switched off here. Servers from the area’s files need their own switch.',
@@ -402,7 +410,9 @@ export const P = {
   readOnlyGrantHint: 'Only the tools the server marks read-only (readOnlyHint) are passed.',
   noMcpCalls: 'No calls yet.',
   mcpAddedSource: 'Added in Cortex.',
-  mcpAddedDetail: 'Launch details in mcp-registry.json (Cortex’s data folder); secret values in the macOS Keychain.',
+  get mcpAddedDetail() {
+    return `Launch details in mcp-registry.json (Cortex’s data folder); secret values in the ${secretStore()}.`
+  },
   mcpSessionClaudeOnly: 'Only Claude Code gets them; other agents start without.',
   mcpPolicyOwn: 'Your bots and Sessions get every MCP server added for their areas',
   mcpPolicyMarket: 'Marketplace agents get the area’s MCP servers too',

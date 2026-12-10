@@ -129,6 +129,13 @@ describe('T27d · shortcuts and labels through the helpers', () => {
     expect(TEMPLATES.some((r) => r.test(T.moreItems(3)))).toBe(true)
   })
 
+  it('the secret store is named after the system', () => {
+    expect(P.secretStoredDetail).toBe('Kept in the macOS Keychain: Cortex never shows it again. Replace sets a new value.')
+    setPlatform('windows')
+    expect(P.secretStoredDetail).toContain('Windows Credential Manager')
+    expect(P.mcpAddedDetail).not.toContain('macOS')
+  })
+
   it('the boot info takes `platform` when present, as on Windows', () => {
     const boot = JSON.parse(readFileSync(join(process.cwd(), 'ipc-samples', 'boot-info.json'), 'utf8'))
     expect(isBootInfo(boot)).toBe(true)

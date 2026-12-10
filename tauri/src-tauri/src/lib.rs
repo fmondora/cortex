@@ -707,9 +707,12 @@ fn send_message(
 ) -> CortexResult<String> {
     let (chats, p) = state.chat_target(&project_id)?;
     if let Some(bot) = bots::place_bot_id(&project_id) {
-        // «From now on …»: a proposal to edit SOUL.md (Apply or Discard in the chat).
+        // «From now on …»: a proposal to edit SOUL.md (Apply or Discard in the chat); never for an
+        // «@cortex …» message.
         if let Ok(dir) = state.bots.store.dir(&bot) {
-            if let Ok(Some(_)) = bots::soul::propose_from_message(&state.bots.store, &dir, &text) {
+            if let Ok(Some(_)) =
+                bots::soul::propose_from_chat_message(&state.bots.store, &dir, &text)
+            {
                 let _ = app.emit("bots-changed", ());
             }
         }

@@ -59,6 +59,7 @@ pub mod terminal;
 pub mod themes;
 pub mod triage;
 pub mod triage_commands;
+pub mod updates;
 pub mod verify;
 pub mod watcher;
 pub mod window_geometry;
@@ -167,6 +168,8 @@ pub struct AppState {
     pub cortex: Arc<cortex_agent::Cortex>,
     pub cortex_chats: Arc<ChatStore>,
     pub cortex_host: Arc<cortex_commands::AppCortexHost>,
+    /// T25a: in-app updates (inert without a key).
+    pub updates: Arc<updates::Updates>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -1000,6 +1003,56 @@ async fn reopen_terminal(
         )
     })
     .await
+}
+
+/* ---------- T25a: updates ---------- */
+
+#[tauri::command]
+fn updater_status(state: State<'_, AppState>) -> updates::UpdateView {
+    state.updates.view()
+}
+
+/// The WebView painted its first frame: the first check (and the 6 h timer) may start. The inert
+/// build starts nothing.
+#[tauri::command]
+fn updater_window_shown(app: AppHandle, state: State<'_, AppState>) -> updates::UpdateView {
+    let u = Arc::clone(&state.updates);
+    if u.window_shown(chrono::Utc::now()) {
+        updates::spawn_timer(Arc::clone(&u), app);
+    }
+    u.view()
+}
+
+/// «Check for updates» in Settings › Updates.
+#[tauri::command]
+async fn updater_check(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<updates::UpdateView> {
+    let u = Arc::clone(&state.updates);
+    if !u.configured() {
+        return Err(CortexError::NotAvailable(updates::NOT_CONFIGURED.into()));
+    }
+    u.check(&app, chrono::Utc::now(), true).await;
+    Ok(u.view())
+}
+
+/// The Install click: the only way an update is downloaded and installed.
+#[tauri::command]
+async fn updater_install(state: State<'_, AppState>) -> CortexResult<updates::UpdateView> {
+    let u = Arc::clone(&state.updates);
+    u.install().await.map_err(CortexError::NotAvailable)?;
+    Ok(u.view())
+}
+
+/// «Restart to finish»: only after an installed update.
+#[tauri::command]
+fn updater_restart(app: AppHandle, state: State<'_, AppState>) -> CortexResult<()> {
+    state
+        .updates
+        .may_restart()
+        .map_err(CortexError::NotAvailable)?;
+    app.restart()
 }
 
 /// T24a: a Claude terminal's permission mode, chosen on its tab: Claude (re)starts in it in the same
@@ -2610,6 +2663,150 @@ fn smoke_english_report(report: serde_json::Value, app: AppHandle, state: State<
     app.exit(if ok { 0 } else { 1 });
 }
 
+/// T25a: every file under the data folder with its SHA-256 (the update path must change none).
+#[cfg(debug_assertions)]
+fn data_hashes(root: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut out = std::collections::BTreeMap::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(bytes) = std::fs::read(&p) {
+                let sha: String = Sha256::digest(&bytes)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                out.insert(p.display().to_string(), sha);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(debug_assertions)]
+static UPDATES_SMOKE_START: std::sync::OnceLock<std::collections::BTreeMap<String, String>> =
+    std::sync::OnceLock::new();
+#[cfg(debug_assertions)]
+static UPDATES_SMOKE_WAITED: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::new();
+
+/// T25a: the phases of the `updates` smoke. `start`: the data folder's hashes; `waited`: 3 s after
+/// the update was found, with no click, how many downloads and recordings there were; `end`: the
+/// report (the recorder got the intact artifact, the data folder is unchanged) and the exit.
+#[cfg(debug_assertions)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdatesSmoke {
+    phase: String,
+    found: Option<String>,
+    tampered_refused: bool,
+    error: Option<String>,
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_updates_report(
+    report: UpdatesSmoke,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some(smoke::UPDATES_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    let data = state.data().path;
+    let u = Arc::clone(&state.updates);
+    match report.phase.as_str() {
+        "start" => {
+            // The app's own start-up writes (scan cache, window state) are not the update path:
+            // wait until the data folder holds still (two equal snapshots 1 s apart, at most 20 s)
+            // before the first check is allowed to run, then take the snapshot.
+            let settled = tauri::async_runtime::spawn_blocking(move || {
+                let mut before = data_hashes(&data);
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    let now = data_hashes(&data);
+                    if now == before {
+                        break;
+                    }
+                    before = now;
+                }
+                before
+            })
+            .await
+            .unwrap_or_default();
+            let _ = UPDATES_SMOKE_START.set(settled);
+            return Ok(());
+        }
+        "waited" => {
+            let _ = UPDATES_SMOKE_WAITED.set((u.downloads(), u.recorded().len()));
+            return Ok(());
+        }
+        _ => {}
+    }
+    let recorded = u.recorded();
+    let expected = std::env::var("CORTEX_SMOKE_UPDATE_SHA256").unwrap_or_default();
+    let valid = recorded.len() == 1
+        && !expected.is_empty()
+        && recorded[0].sha256 == expected
+        && recorded[0].version == "0.1.1";
+    let waited = UPDATES_SMOKE_WAITED.get().copied();
+    let without_click = waited.is_none_or(|(d, r)| d > 0 || r > 0);
+    let after = data_hashes(&data);
+    let changed: Vec<String> = match UPDATES_SMOKE_START.get() {
+        Some(before) => before
+            .keys()
+            .chain(after.keys())
+            .filter(|k| before.get(*k) != after.get(*k))
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+        None => vec!["(no snapshot at the start)".into()],
+    };
+    let data_changed = !changed.is_empty();
+    if data_changed {
+        eprintln!("updates: data files changed: {changed:?}");
+    }
+    let found = report.found.clone().unwrap_or_default();
+    let ok = report.error.is_none()
+        && found == "0.1.1"
+        && !without_click
+        && report.tampered_refused
+        && valid
+        && !data_changed
+        && u.downloads() == 2;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    eprintln!(
+        "updates: downloads {} · recorded {:?} · waited {:?}",
+        u.downloads(),
+        recorded
+            .iter()
+            .map(|r| format!("{} {} bytes", r.version, r.bytes))
+            .collect::<Vec<_>>(),
+        waited
+    );
+    let line = match &report.error {
+        Some(e) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+        None => format!(
+            "{{\"smoke\":\"{}\",\"found\":\"{found}\",\"installedWithoutClick\":{without_click},\"tamperedRefused\":{},\"validVerified\":{valid},\"dataChanged\":{data_changed}}}",
+            if ok { "ok" } else { "error" },
+            report.tampered_refused
+        ),
+    };
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
 /// T24a: what the UI saw while driving the `terminal-mode` smoke.
 #[cfg(debug_assertions)]
 #[derive(Debug, Deserialize)]
@@ -2915,6 +3112,14 @@ async fn smoke_terminal_theme_report(
 fn smoke_terminal_theme_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
         "the T10b test exists only in debug builds".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_updates_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T25a test exists only in debug builds".into(),
     ))
 }
 
@@ -5353,6 +5558,29 @@ pub fn run() {
             tr.queue_paths(pid, paths);
         }));
     }
+    // T25a: the updater's config (bundled through a CI overlay, or the debug-only override). Without a
+    // key and an endpoint the plugin is not registered at all: no timer, no request.
+    let mut context = tauri::generate_context!();
+    let updater_config = updates::resolve(
+        context.config().plugins.0.get("updater"),
+        updates::override_from_env(),
+    );
+    match &updater_config {
+        Some(v) => {
+            context
+                .config_mut()
+                .plugins
+                .0
+                .insert("updater".into(), v.clone());
+        }
+        None => {
+            context.config_mut().plugins.0.remove("updater");
+        }
+    }
+    let updates_service = updates::Updates::new(
+        updater_config.is_some(),
+        context.config().version.as_deref().unwrap_or("0.0.0"),
+    );
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
@@ -5387,10 +5615,14 @@ pub fn run() {
         cortex: Arc::clone(&cortex),
         cortex_chats: Arc::clone(&cortex_chats),
         cortex_host: Arc::clone(&cortex_host),
+        updates: Arc::clone(&updates_service),
     };
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    if updater_config.is_some() {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    let app = builder
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             boot_info,
@@ -5576,6 +5808,12 @@ pub fn run() {
             smoke_chat_terminal_report,
             set_terminal_mode,
             smoke_terminal_mode_report,
+            updater_status,
+            updater_window_shown,
+            updater_check,
+            updater_install,
+            updater_restart,
+            smoke_updates_report,
             set_terminal_appearance,
             smoke_terminal_theme_report,
             load_state,
@@ -5692,6 +5930,13 @@ pub fn run() {
                 }
             }
             let handle = app.handle().clone();
+            {
+                // T25a: Settings › Updates follows the updater's state (a rare event).
+                let h = handle.clone();
+                updates_service.set_emit(Arc::new(move |v| {
+                    let _ = h.emit("update-changed", v);
+                }));
+            }
             {
                 let h = handle.clone();
                 edit_lock.set_on_change(Box::new(move |path, owner| {
@@ -5948,7 +6193,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Cortex Tauri failed to start");
 
     app.run(|handle, event| {

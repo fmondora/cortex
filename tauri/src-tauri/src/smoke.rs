@@ -68,8 +68,10 @@ pub fn resting() -> bool {
 /// zoom and Fit, the agent popover) and `chat-attachments` (T22f: an image and a PDF in an area chat and
 /// in a bot chat, the fake Claude hashing every listed path, a relaunch keeping the thumbnails) and
 /// `terminal-mode` (T24a: a Claude Code terminal's explicit permission mode, its linked chat, a mode
-/// change on the tab, a Shell's argv).
-pub const MODES: [&str; 39] = [
+/// change on the tab, a Shell's argv) and `updates` (T25a: the updater on a loopback server with a
+/// throwaway key: found, no install without a click, a tampered artifact refused, the intact one
+/// verified and recorded, the data folder unchanged).
+pub const MODES: [&str; 40] = [
     "chat",
     "terminal",
     "session",
@@ -109,7 +111,11 @@ pub const MODES: [&str; 39] = [
     STATES_MODE,
     ATTACH_MODE,
     TERMINAL_MODE_MODE,
+    UPDATES_MODE,
 ];
+
+/// T25a (I27): the in-app updater against a loopback server.
+pub const UPDATES_MODE: &str = "updates";
 
 /// T24a (I25): every Claude Code terminal starts in an explicit permission mode.
 pub const TERMINAL_MODE_MODE: &str = "terminal-mode";

@@ -239,7 +239,7 @@ fn runs(state: &AppState, used: &[UsedBy]) -> Vec<RecentRun> {
         RunningKind::Session => Some(UsedByKind::Session),
         RunningKind::Bot => Some(UsedByKind::Bot),
         RunningKind::Pipeline => Some(UsedByKind::Pipeline),
-        RunningKind::Terminal => None,
+        RunningKind::Terminal | RunningKind::Check => None,
     };
     let mut out: Vec<RecentRun> = vec![];
     // T3's «running» registry: what runs now and what finished in this session.

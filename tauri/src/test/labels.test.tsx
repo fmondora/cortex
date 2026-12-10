@@ -37,7 +37,8 @@ function navStrings(): { where: string; text: string }[] {
   add('barra 1', rail!.getAttribute('aria-label'))
   for (const s of rail!.querySelectorAll('[role=separator]')) add('barra 1 · sezione', s.getAttribute('aria-label'))
   for (const b of rail!.querySelectorAll('button')) {
-    if (b.matches('[data-testid=project-tile], [data-testid=bot-tile], [aria-keyshortcuts]')) continue // data, or the ⌘B
+    // Data (an area, a bot, T28a's area dot naming what runs there), or the ⌘B.
+    if (b.matches('[data-testid=project-tile], [data-testid=bot-tile], [data-testid=area-dot-button], [aria-keyshortcuts]')) continue
     add('barra 1 · voce', b.getAttribute('data-label'))
     add('barra 1 · aria-label', b.getAttribute('aria-label'))
     if (b.matches('[data-settings-toggle]')) add('barra 1 · voce', b.textContent)

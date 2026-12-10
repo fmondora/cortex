@@ -1112,7 +1112,7 @@ dot as on bots, but on the area».*
 - The same dot on the area tile in bar 1: same size, ring, position and colors as `StatusDot`, factored into one
   presentational component used by both (the bot keeps its own state mapping).
 - State per area, derived in a pure function from the stores above (no new IPC, no polling):
-  - **red** (wants you): an unresolved, non-`info` Attention with that `projectId`; a Session in `waiting`; a
+  - **red** (wants you): an unresolved Attention (other than `info`) with that `projectId`; a Session in `waiting`; a
     chat or terminal agent asking for the user (already Attentions: `chatDenied` when the chat is not on screen,
     `terminalBell` / `terminalSilence` for an agent terminal; `hub.rs`).
   - **green, pulsing** (working): any `RunningItem` with that `projectId` (Session agent, agent terminal —

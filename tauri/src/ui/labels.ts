@@ -25,6 +25,7 @@ export const L = {
   attention: 'Attention',
   running: 'Running',
   runningNow: 'Running now',
+  showAll: 'Show all',
   projects: 'Areas',
   bots: 'Bots',
   allBots: 'All bots',
@@ -530,6 +531,13 @@ export const T = {
   allBotsCount: (n: number) => `${L.allBots} (${n})`,
   attentionAria: (n: number, urgent: number) => (n === 0 ? `${L.attention}: none` : `${L.attention}: ${n}${urgent ? `, ${urgent} urgent` : ''}`),
   runningAria: (n: number) => (n === 0 ? `${L.running}: nothing` : `${L.running}: ${n}`),
+  // T28a (I29): the area's activity dot in bar 1 (tooltip parts, joined by « · »).
+  areaRunning: (n: number, parts: string[]) => `${n} running: ${parts.join(', ')}`,
+  areaWaiting: (n: number, parts: string[]) => `${n} waiting for you: ${parts.join(', ')}`,
+  areaQueued: (n: number) => `${n} queued`,
+  areaActivity: (area: string, summary: string) => `${area}: ${summary}`,
+  areaActivityOpen: (area: string, summary: string) => `${area}: ${summary}. Open ${L.running} for ${area}`,
+  runningInArea: (area: string) => `${L.running} in ${area}`,
   archivedCount: (n: number) => `${L.archived} (${n})`,
   proposalsCount: (n: number) => `${L.proposals} · ${n}`,
   agenticTitle: (name: string) => `The agentic system of ${name}`,
@@ -610,6 +618,7 @@ export const RUNNING_KIND_NOUN: Record<RunningKind, [string, string]> = {
   pipeline: ['pipeline run', 'pipeline runs'],
   session: ['Session', 'Sessions'],
   terminal: ['terminal', 'terminals'],
+  check: ['check', 'checks'],
 }
 /** The order of the kinds inside a group of the summary: the record's (which must name every kind). */
 export const RUNNING_KIND_ORDER = Object.keys(RUNNING_KIND_NOUN) as RunningKind[]

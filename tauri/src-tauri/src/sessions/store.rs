@@ -253,7 +253,7 @@ impl SessionStore {
         *self.hub.lock().unwrap_or_else(|e| e.into_inner()) = Some(hub);
     }
 
-    fn hub(&self) -> Option<Arc<Hub>> {
+    pub(crate) fn hub(&self) -> Option<Arc<Hub>> {
         self.hub.lock().ok().and_then(|g| g.clone())
     }
 

@@ -4293,6 +4293,21 @@ What only a real tag run can prove:
 - that the bundler's `.sig` carries the version `requireSignedVersion` needs;
 - `gh release create`.
 
+## Area activity dot (T28a, I29)
+
+Each area tile in bar 1 shows the bots' dot (`ui/ActivityDot.tsx`, shared with `StatusDot`): **red** when the
+area waits for you (an unresolved Attention other than `info` and not quiet; a Session ready for review raises one),
+**green, pulsing** when something runs there (any «Running» item with the area's id, or a Session whose agent
+runs), **amber** when bot turns are queued for it (every area's queue read once at start). Red > green > amber. The state is one pure function
+(`shell/areaActivity.ts`) over what the events already keep fresh (`running-changed`, `attentions-changed`,
+`sessions-changed`, bot queues): no IPC, no timer. The dot is a button beside the tile: its tooltip lists what
+runs, waits and is queued; a click opens «Running» with only that area («Show all» clears it). A missing folder
+keeps its mark and gets no dot. The pulse is `motion-safe:` only (areas and bots). Checks a bot runs
+(`cortex_run_check`) are now a «Running» kind, `check`, with the area's id, the folder, and Stop (the check's
+process group; the bot is told it was stopped by the user, not that the code failed). Spec: `docs/improvements.md` I29; acceptance and the precedence decision:
+`docs/impl/T28-area-activity-dot.md`. Hand check in a real window: dot within 1 s of a Session starting and
+ending.
+
 ## Smoke
 
 `scripts/smoke-t25b.sh` (T25b, no app, no network): see «Releases (T25b)». Fixtures and outputs in `/tmp/cortex-t25b`;

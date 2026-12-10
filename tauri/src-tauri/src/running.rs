@@ -16,6 +16,8 @@ pub enum RunningKind {
     Session,
     Bot,
     Pipeline,
+    /// T28a (I29): a declared check (`.cortex/checks.json`) a bot runs in an area or a Session.
+    Check,
 }
 
 impl RunningKind {
@@ -26,6 +28,7 @@ impl RunningKind {
             RunningKind::Session => "session",
             RunningKind::Bot => "bot",
             RunningKind::Pipeline => "pipeline",
+            RunningKind::Check => "check",
         }
     }
 }

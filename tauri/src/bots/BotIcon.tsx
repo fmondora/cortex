@@ -3,6 +3,7 @@
 import { BookOpen, Bot, Eye, FlaskConical, PenLine, Search, Shield, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
 import type { BotView } from '../ipc/types'
 import { colorOf } from './model'
+import { ActivityDot, type DotTone } from '../ui/ActivityDot'
 
 export const SYMBOLS: Record<string, LucideIcon> = {
   bot: Bot,
@@ -25,18 +26,17 @@ export function BotGlyph({ symbol, color, size = 32 }: { symbol: string; color: 
   )
 }
 
+/** The bot's tone: paused > running > queued > seeking (T28a keeps this order for bots). */
+export function botTone(v: BotView): DotTone | null {
+  const seeking = v.activity === 'seeking' || v.pendingMemory > 0 || v.soulProposal
+  if (v.config.paused) return 'paused'
+  if (v.activity === 'running') return 'running'
+  if (v.activity === 'queued') return 'queued'
+  return seeking ? 'wants' : null
+}
+
 /** Dot: green while working, yellow when queued, filled if it wants you; none when stopped. */
 export function StatusDot({ v }: { v: BotView }) {
-  const seeking = v.activity === 'seeking' || v.pendingMemory > 0 || v.soulProposal
-  const cls = v.config.paused
-    ? 'bg-muted'
-    : v.activity === 'running'
-      ? 'bg-[var(--add-fg)] animate-pulse'
-      : v.activity === 'queued'
-        ? 'bg-[#c98a1b]'
-        : seeking
-          ? 'bg-[var(--del-fg)]'
-          : ''
-  if (!cls) return null
-  return <span data-testid="bot-dot" aria-hidden className={`absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-[var(--side)] ${cls}`} />
+  const tone = botTone(v)
+  return tone ? <ActivityDot tone={tone} testId="bot-dot" /> : null
 }

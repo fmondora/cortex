@@ -56,6 +56,28 @@ pub fn stop_all() {
 pub fn running() -> usize {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner()).len()
 }
+
+fn is_running(pid: i32) -> bool {
+    RUNNING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&pid)
+}
+
+/// T28a: «Stop» on one running check: its process group gets SIGTERM, then SIGKILL after the grace if
+/// it is still there. Only a group in the running list is signalled (never a reaped one).
+pub fn stop_run(pid: i32) {
+    if !is_running(pid) {
+        return;
+    }
+    group_signal(pid, platform::process::SIGTERM);
+    std::thread::spawn(move || {
+        std::thread::sleep(KILL_GRACE);
+        if is_running(pid) && platform::process::group_alive(pid) {
+            group_signal(pid, platform::process::SIGKILL);
+        }
+    });
+}
 /// After the check exits, how long its output pipes may stay open (a leftover child holding them).
 const DRAIN: Duration = Duration::from_millis(1500);
 
@@ -314,6 +336,38 @@ pub struct RunOptions {
     pub env: Vec<(String, String)>,
     /// Overrides the declared timeout (tests only).
     pub timeout: Option<Duration>,
+    /// T28a: «Stop» from «Running» for this run.
+    pub stop: Option<Arc<CheckStop>>,
+}
+
+/// The text the bot reads when you stopped its check: not a failure of the code.
+pub const STOPPED_NOTE: &str = "[stopped by the user from Running: not a failure of the code; do not run it again in this turn]";
+
+/// T28a: «Stop» for one run. A stop asked before the spawn is kept and applied right after it; one
+/// asked while it runs signals its process group ([`stop_run`]).
+#[derive(Debug, Default)]
+pub struct CheckStop {
+    pid: Mutex<Option<i32>>,
+    requested: std::sync::atomic::AtomicBool,
+}
+
+impl CheckStop {
+    pub fn request(&self) {
+        self.requested
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let pid = *self.pid.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = pid {
+            stop_run(p);
+        }
+    }
+
+    pub fn requested(&self) -> bool {
+        self.requested.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn set_pid(&self, pid: Option<i32>) {
+        *self.pid.lock().unwrap_or_else(|e| e.into_inner()) = pid;
+    }
 }
 
 fn reader(mut r: impl Read + Send + 'static, cap: Arc<Mutex<Capture>>, done: mpsc::Sender<()>) {
@@ -424,6 +478,13 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
     };
     let pid = child.id() as i32;
     RUNNING.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+    if let Some(stop) = &opts.stop {
+        stop.set_pid(Some(pid));
+        // Asked before the spawn (or in between): applied now.
+        if stop.requested() {
+            stop_run(pid);
+        }
+    }
     let cap = Arc::new(Mutex::new(Capture::default()));
     let (done_tx, done_rx) = mpsc::channel();
     if let Some(out) = child.stdout.take() {
@@ -466,6 +527,9 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
             group_signal(pid, platform::process::SIGKILL);
         }
     }
+    if let Some(stop) = &opts.stop {
+        stop.set_pid(None);
+    }
     RUNNING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -500,6 +564,11 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
         };
     } else if let (None, Some(sig)) = (exit, signal) {
         summary = format!("{summary}\n[ended by signal {sig}]")
+            .trim_start()
+            .to_string();
+    }
+    if opts.stop.as_ref().is_some_and(|s| s.requested()) {
+        summary = format!("{summary}\n{STOPPED_NOTE}")
             .trim_start()
             .to_string();
     }

@@ -20,6 +20,9 @@ import { AreaIconPicker } from './AreaIconPicker'
 import { useAreaIcon, useAreaIcons } from '../state/areaIcons'
 import { updateFound, useUpdates } from '../state/updates'
 import { shortcutText } from '../ui/platform'
+import { useWork } from '../state/work'
+import { ActivityDot } from '../ui/ActivityDot'
+import { areaActivity, areaActivitySummary } from './areaActivity'
 
 export { initials } from './AreaMark'
 
@@ -283,6 +286,20 @@ export function Rail() {
   const urgent = attentions.filter((a) => a.urgent && !a.resolvedAt && a.kind !== 'info').length
   const runningItems = useAttention((s) => s.running)
   const running = runningItems.length
+  // T28a (I29): the areas' activity, from the state the events already keep fresh.
+  const sessions = useWork((s) => s.sessions)
+  const queues = useBots((s) => s.queues)
+  // Every area's bot queue once (cheap, in memory in Rust): `bots-changed` then refreshes the known ones.
+  const botsApi = useBots((s) => s.api)
+  const areaIds = projects
+    .filter((p) => !p.missing)
+    .map((p) => p.id)
+    .join('\n')
+  useEffect(() => {
+    if (!botsApi || !areaIds) return
+    const known = Object.keys(useBots.getState().queues).map((k) => k.toUpperCase())
+    for (const id of areaIds.split('\n')) if (!known.includes(id.toUpperCase())) void useBots.getState().loadQueue(id)
+  }, [botsApi, areaIds])
 
   return (
     <aside aria-label={L.navigation} className="rail relative flex w-[76px] shrink-0 flex-col items-center border-r border-line bg-side">
@@ -318,10 +335,13 @@ export function Rail() {
         <RailDivider label={L.projects} />
         {projects.map((p) => {
           const here = selection.kind === 'project' && selection.id === p.id
+          // The missing-folder mark sits where the dot would: a missing folder has nothing to run.
+          const act = p.missing ? null : areaActivity(p.id, { running: runningItems, attentions, sessions, queues })
+          const summary = act?.tone ? areaActivitySummary(act) : ''
           return (
             <div
               key={p.id}
-              className="w-full"
+              className="relative w-full"
               onContextMenu={(e) => {
                 if (!writable) return
                 e.preventDefault()
@@ -331,6 +351,7 @@ export function Rail() {
             <RailButton
               testId="project-tile"
               label={p.missing ? `${p.name} · ${P.missingFolder}` : p.name}
+              tooltip={summary ? `${p.name} · ${summary}` : undefined}
               short={p.name}
               active={here}
               onClick={() => (here && collapsed ? toggleSidebar2() : select({ kind: 'project', id: p.id }))}
@@ -345,6 +366,20 @@ export function Rail() {
             >
               <AreaMark area={p} variant="rail" />
             </RailButton>
+            {act?.tone && (
+              // Over the tile's corner, a sibling of the tile (no button inside a button): «Running»,
+              // this area only.
+              <button
+                type="button"
+                data-testid="area-dot-button"
+                title={T.areaActivity(p.name, summary)}
+                aria-label={T.areaActivityOpen(p.name, summary)}
+                onClick={() => select({ kind: 'running', projectId: p.id })}
+                className="absolute top-[30px] left-[calc(50%+6px)] grid size-5 place-items-center rounded-full"
+              >
+                <ActivityDot tone={act.tone} testId="area-dot" corner={false} />
+              </button>
+            )}
             </div>
           )
         })}

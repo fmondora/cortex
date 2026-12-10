@@ -949,7 +949,7 @@ export type Attention = {
 }
 export type AttentionsLoad = { attentions: Attention[]; warning: string | null }
 
-export type RunningKind = 'chatTurn' | 'terminal' | 'session' | 'bot' | 'pipeline'
+export type RunningKind = 'chatTurn' | 'terminal' | 'session' | 'bot' | 'pipeline' | 'check'
 export type Starter =
   | { type: 'user' }
   | { type: 'schedule' }
@@ -1052,7 +1052,7 @@ export const isRunningItem = (v: unknown): v is RunningItem =>
   orNull(isStr)(v.startedByName) &&
   orNull(isWorkdir)(v.workdir) &&
   isStr(v.id) &&
-  oneOf<RunningKind>('chatTurn', 'terminal', 'session', 'bot', 'pipeline')(v.kind) &&
+  oneOf<RunningKind>('chatTurn', 'terminal', 'session', 'bot', 'pipeline', 'check')(v.kind) &&
   isStr(v.sourceId) &&
   orNull(isStr)(v.projectId) &&
   orNull(isStr)(v.botId) &&

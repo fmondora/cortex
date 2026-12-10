@@ -10,7 +10,7 @@ use crate::chat::store::{ChatStore, CreateChatOpts, EventSink, ProjectRef};
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
 use crate::projects;
-use crate::running::Starter;
+use crate::running::{RunningItem, RunningKind, Starter, Workdir};
 use crate::sessions::store::SessionStore;
 use crate::tasks::Task;
 use crate::terminal::store::OpenSpec;
@@ -34,14 +34,30 @@ pub struct AppHost {
     pub knowledge: Option<crate::search::KnowledgeIndex>,
 }
 
+/// T28a: while a check runs it is in «Running» (kind `check`, the area's id); gone when it ends,
+/// whatever the outcome.
+struct CheckEntry {
+    hub: Arc<crate::hub::Hub>,
+    run_id: String,
+}
+
+impl Drop for CheckEntry {
+    fn drop(&mut self) {
+        self.hub.ended(RunningKind::Check, &self.run_id);
+    }
+}
+
 /// T20b: runs a declared check in the area folder `root` or in the Session's worktree. In a worktree
 /// the check holds its lock like a Session agent (T14 R-4/R-5), released when the check ends.
+/// T28a: registered in «Running» for the area `project_id` while it runs, with «Stop».
 pub fn run_check_in(
     sessions: &SessionStore,
+    project_id: &str,
     root: &str,
     session_id: Option<&str>,
     name: &str,
     def: &crate::checks::CheckDef,
+    started_by: Starter,
 ) -> CortexResult<crate::checks::CheckReport> {
     let run_id = crate::chat::model::new_id();
     let (dir, _guard, path_env) = match session_id {
@@ -51,12 +67,42 @@ pub fn run_check_in(
         }
         None => (root.to_string(), None, sessions.agents_path()),
     };
+    let stop = Arc::new(crate::checks::CheckStop::default());
+    let _entry = sessions.hub().map(|hub| {
+        let workdir = match session_id {
+            Some(_) => {
+                let slug = std::path::Path::new(&dir)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                Workdir::session(&dir, &slug)
+            }
+            None => Workdir::project(root),
+        };
+        let stopper = Arc::clone(&stop);
+        hub.start_item(
+            RunningItem::new(
+                RunningKind::Check,
+                &run_id,
+                Some(project_id),
+                &format!("Check {name}"),
+                started_by,
+            )
+            .with_workdir(Some(workdir)),
+            Arc::new(move || stopper.request()),
+        );
+        CheckEntry {
+            hub,
+            run_id: run_id.clone(),
+        }
+    });
     crate::checks::run(
         name,
         def,
         std::path::Path::new(&dir),
         &crate::checks::RunOptions {
             path_env,
+            stop: Some(stop),
             ..Default::default()
         },
     )
@@ -335,14 +381,22 @@ impl BotHost for AppHost {
 
     fn run_check(
         &self,
-        _bot: &BotConfig,
+        bot: &BotConfig,
         project_id: &str,
         session_id: Option<&str>,
         name: &str,
         def: &crate::checks::CheckDef,
     ) -> CortexResult<crate::checks::CheckReport> {
         let p = self.project(project_id)?;
-        run_check_in(&self.sessions, &p.root_path, session_id, name, def)
+        run_check_in(
+            &self.sessions,
+            &p.id,
+            &p.root_path,
+            session_id,
+            name,
+            def,
+            bot_starter(bot),
+        )
     }
 
     fn merge_session(&self, session_id: &str) -> CortexResult<String> {

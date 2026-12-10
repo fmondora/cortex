@@ -1,0 +1,57 @@
+# T25b: checks on every push and pull request (docs/impl/T25-updates.md §3.3). Read-only token, no secrets.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tauri/src-tauri/target
+          key: ci-cargo-${{ hashFiles('tauri/src-tauri/Cargo.lock') }}
+          restore-keys: ci-cargo-
+
+      - name: npm ci
+        working-directory: tauri
+        run: npm ci
+
+      - name: tsc --noEmit
+        working-directory: tauri
+        run: npx tsc --noEmit -p .
+
+      - name: vitest
+        working-directory: tauri
+        run: npm test
+
+      # `tauri::generate_context!` embeds ../dist: build the front end before the Rust tests.
+      - name: Front-end build (for the Rust tests)
+        working-directory: tauri
+        run: npx vite build
+
+      - name: cargo test
+        working-directory: tauri/src-tauri
+        run: cargo test

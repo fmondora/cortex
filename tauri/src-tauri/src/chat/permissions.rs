@@ -541,7 +541,7 @@ pub fn dangerous_arguments(args: &[String]) -> Vec<String> {
 }
 
 pub fn program_name(program: &str) -> String {
-    program.rsplit('/').next().unwrap_or(program).to_lowercase()
+    crate::platform::process::program_name(program)
 }
 
 /// The name without the trailing version number: `python3.12` → `python`, `node20` → `node`,

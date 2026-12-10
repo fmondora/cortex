@@ -21,10 +21,11 @@ use std::time::Duration;
 pub type Signal = i32;
 
 pub use imp::{
-    adopt, exit_signal, group_alive, is_alive, pid_alive, pty_foreground_group, shell_env, signal,
-    signal_group, spawn_in_group, terminal_agent, wait_exit_no_reap, FALLBACK_SHELL,
-    HAS_LOGIN_SHELL, INTERACTIVE_SHELL_ARGS, PATH_LIST_SEPARATOR, PLATFORM_INTERPRETERS,
-    PLATFORM_WRAPPERS, SHELL_ENV_KEY, SIGABRT, SIGBUS, SIGHUP, SIGINT, SIGKILL, SIGSEGV, SIGTERM,
+    adopt, exit_signal, group_alive, is_alive, pid_alive, program_name, pty_foreground_group,
+    shell_env, signal, signal_group, spawn_in_group, terminal_agent, wait_exit_no_reap,
+    FALLBACK_SHELL, HAS_LOGIN_SHELL, INTERACTIVE_SHELL_ARGS, PATH_LIST_SEPARATOR,
+    PLATFORM_INTERPRETERS, PLATFORM_WRAPPERS, SHELL_ENV_KEY, SIGABRT, SIGBUS, SIGHUP, SIGINT,
+    SIGKILL, SIGSEGV, SIGTERM,
 };
 
 pub type IsDone = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -242,6 +243,11 @@ mod imp {
         vec![format!("{}/{name}", dir.trim_end_matches('/'))]
     }
 
+    /// The program's name as the permission lists know it: the last path component, lower case.
+    pub fn program_name(program: &str) -> String {
+        program.rsplit('/').next().unwrap_or(program).to_lowercase()
+    }
+
     /// An agent in a terminal runs through the shell wrapper (`None`: the caller builds it).
     pub fn terminal_agent(_exe: &str, _args: &[String]) -> Option<(String, Vec<String>)> {
         None
@@ -395,29 +401,33 @@ mod imp {
     pub const HAS_LOGIN_SHELL: bool = false;
     pub const PATH_LIST_SEPARATOR: char = ';';
     /// The Windows programs that run other commands (the Bash permission lists).
+    /// Names as [`program_name`] gives them (no extension, lower case).
     pub const PLATFORM_WRAPPERS: &[&str] = &[
-        "cmd",
-        "cmd.exe",
-        "start",
-        "runas",
-        "schtasks",
-        "wmic",
-        "rundll32",
-        "rundll32.exe",
-        "regsvr32",
-        "mshta",
-        "msiexec",
-        "wsl",
-        "wsl.exe",
+        "cmd", "start", "runas", "schtasks", "wmic", "rundll32", "regsvr32", "mshta", "msiexec",
+        "wsl", "forfiles", "pcalua", "conhost",
     ];
-    pub const PLATFORM_INTERPRETERS: &[&str] = &[
-        "powershell",
-        "powershell.exe",
-        "pwsh.exe",
-        "wscript",
-        "cscript",
-        "bash.exe",
-    ];
+    pub const PLATFORM_INTERPRETERS: &[&str] = &["powershell", "wscript", "cscript", "hh"];
+
+    /// The program's name as the permission lists know it: the last component split on `\` or `/`,
+    /// lower case (Windows names are case-insensitive), without an executable extension
+    /// (`POWERSHELL.EXE` = `powershell`, `C:\x\bash.exe` = `bash`).
+    pub fn program_name(program: &str) -> String {
+        let last = program
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(program)
+            .to_lowercase();
+        for ext in [
+            ".exe", ".cmd", ".bat", ".com", ".ps1", ".vbs", ".js", ".msc",
+        ] {
+            if let Some(stem) = last.strip_suffix(ext) {
+                if !stem.is_empty() {
+                    return stem.to_string();
+                }
+            }
+        }
+        last
+    }
 
     pub fn shell_env() -> Option<String> {
         std::env::var("COMSPEC").ok()
@@ -987,6 +997,18 @@ mod windows_tests {
         wait_exit_no_reap(pid);
         assert!(!pid_alive(pid as u32) || !is_alive(pid));
         assert_eq!(child.wait().unwrap().code(), Some(3));
+    }
+
+    #[test]
+    fn program_names_match_windows_rules() {
+        assert_eq!(
+            program_name(r"C:\Windows\System32\WindowsPowerShell\v1.0\POWERSHELL.EXE"),
+            "powershell"
+        );
+        assert_eq!(program_name("Cmd.Exe"), "cmd");
+        assert_eq!(program_name(r"C:\Program Files\Git\bin\bash.exe"), "bash");
+        assert_eq!(program_name("npx.cmd"), "npx");
+        assert_eq!(program_name("node"), "node");
     }
 
     #[test]

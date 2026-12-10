@@ -1,16 +1,42 @@
-//! Paths (I28, T27a): the account's home, the real data folder, writability, the trash, the
+//! Paths (I28, T27a–T27d): the account's home, the real data folder, writability, the trash, the
 //! single-instance lock.
 //!
 //! macOS: `getpwuid_r`, `$HOME/Library/Application Support/Cortex` (shared with the Swift app),
 //! `access(W_OK)`, `$HOME/.Trash`, `flock`.
-//! Windows (T27a): compiles; not supported yet.
+//! Windows (T27d): home from `USERPROFILE` (account: the Profile known folder), data folder
+//! `%APPDATA%\Cortex` (not shared with any other app), writability by a probe file, the Recycle Bin
+//! (`SHFileOperationW` with `FOF_ALLOWUNDO`), `LockFileEx` on the lock file. Compiled, not run.
 
-pub use imp::{account_home, can_write, real_data_dir, trash_dir, try_lock_exclusive};
+use std::path::Path;
+
+pub use imp::{
+    account_home, can_write, real_data_dir, recycle, trash_dir, try_lock_exclusive, HOME_ENV_KEY,
+    RECYCLE_BIN, SHARED_WITH_SWIFT_APP, TEMP_ENV_KEY,
+};
+
+/// Is this trash the system's Recycle Bin (items go there with [`recycle`], not by a move)?
+pub fn is_recycle_bin(trash: &Path) -> bool {
+    RECYCLE_BIN.is_some_and(|r| trash == Path::new(r))
+}
 
 #[cfg(unix)]
 mod imp {
     use std::fs::File;
     use std::path::{Path, PathBuf};
+
+    /// The variable with the user's home (the tests redirect it).
+    pub const HOME_ENV_KEY: &str = "HOME";
+    /// The variable with the temporary folder.
+    pub const TEMP_ENV_KEY: &str = "TMPDIR";
+    /// The real data folder is the Swift app's too: protected, never created by this app.
+    pub const SHARED_WITH_SWIFT_APP: bool = true;
+    /// The Trash is a folder (`$HOME/.Trash`): items are moved into it.
+    pub const RECYCLE_BIN: Option<&str> = None;
+
+    /// Not used here: the Trash is a folder.
+    pub fn recycle(_path: &Path) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 
     /// The user's home from `getpwuid_r`, independent of `$HOME`.
     pub fn account_home() -> Option<PathBuf> {
@@ -66,26 +92,224 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
+    use std::ffi::c_void;
     use std::fs::File;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::os::windows::io::AsRawHandle;
     use std::path::{Path, PathBuf};
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::Storage::FileSystem::{
+        LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
+    };
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::System::IO::OVERLAPPED;
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_Profile, FOLDERID_RoamingAppData, SHFileOperationW, SHGetKnownFolderPath,
+        FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE,
+        KF_FLAG_DEFAULT, SHFILEOPSTRUCTW,
+    };
 
+    pub const HOME_ENV_KEY: &str = "USERPROFILE";
+    pub const TEMP_ENV_KEY: &str = "TEMP";
+    /// No Swift app on Windows: the real folder is this app's alone (created, written).
+    pub const SHARED_WITH_SWIFT_APP: bool = false;
+    /// The shell's name of the Recycle Bin: the trash path that means «recycle, do not move».
+    pub const RECYCLE_BIN: Option<&str> = Some("shell:RecycleBinFolder");
+
+    fn known_folder(id: &GUID) -> Option<PathBuf> {
+        // SAFETY: the shell allocates the string; copied, then freed with CoTaskMemFree.
+        unsafe {
+            let mut p: *mut u16 = std::ptr::null_mut();
+            let hr = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT as u32, std::ptr::null_mut(), &mut p);
+            if hr < 0 || p.is_null() {
+                if !p.is_null() {
+                    CoTaskMemFree(p as *const c_void);
+                }
+                return None;
+            }
+            let n = (0..).take_while(|&i| *p.add(i) != 0).count();
+            let out = std::ffi::OsString::from_wide(std::slice::from_raw_parts(p, n));
+            CoTaskMemFree(p as *const c_void);
+            Some(PathBuf::from(out)).filter(|p| p.is_absolute())
+        }
+    }
+
+    /// The account's profile folder (the Profile known folder), independent of `USERPROFILE`.
     pub fn account_home() -> Option<PathBuf> {
-        None
+        known_folder(&FOLDERID_Profile).or_else(|| {
+            std::env::var_os(HOME_ENV_KEY)
+                .filter(|h| !h.is_empty())
+                .map(PathBuf::from)
+        })
     }
 
+    /// `%APPDATA%\Cortex` for the account's home (the RoamingAppData known folder, which follows
+    /// folder redirection); `<home>\AppData\Roaming\Cortex` for any other home (a test's).
     pub fn real_data_dir(home: &Path) -> PathBuf {
-        home.join("AppData").join("Roaming").join("Cortex")
+        let roaming = (account_home().as_deref() == Some(home))
+            .then(|| known_folder(&FOLDERID_RoamingAppData))
+            .flatten()
+            .unwrap_or_else(|| home.join("AppData").join("Roaming"));
+        roaming.join("Cortex")
     }
 
-    pub fn can_write(_dir: &Path) -> bool {
-        false
+    /// No `access(W_OK)` (ACLs decide): a probe file is created and removed at once.
+    pub fn can_write(dir: &Path) -> bool {
+        let probe = dir.join(format!(
+            ".cortex-write-probe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+        {
+            Ok(f) => {
+                drop(f);
+                let _ = std::fs::remove_file(&probe);
+                true
+            }
+            Err(_) => false,
+        }
     }
 
-    pub fn trash_dir(home: &Path) -> PathBuf {
-        home.join(".Trash")
+    /// The Recycle Bin (see [`RECYCLE_BIN`]); `home` is not needed.
+    pub fn trash_dir(_home: &Path) -> PathBuf {
+        PathBuf::from(RECYCLE_BIN.unwrap_or_default())
     }
 
-    pub fn try_lock_exclusive(_file: &File) -> bool {
-        false
+    /// Sends a file or folder to the Recycle Bin (`FO_DELETE` + `FOF_ALLOWUNDO`): never deleted
+    /// silently; if it cannot be recycled (too large, a volume without a Recycle Bin) Windows asks
+    /// first (`FOF_WANTNUKEWARNING`).
+    pub fn recycle(path: &Path) -> std::io::Result<()> {
+        let path = std::path::absolute(path)?;
+        // Double NUL-terminated list of one path.
+        let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
+        let mut op = SHFILEOPSTRUCTW {
+            hwnd: std::ptr::null_mut(),
+            wFunc: FO_DELETE,
+            pFrom: from.as_ptr(),
+            pTo: std::ptr::null(),
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING) as u16,
+            fAnyOperationsAborted: 0,
+            hNameMappings: std::ptr::null_mut(),
+            lpszProgressTitle: std::ptr::null(),
+        };
+        // SAFETY: a valid struct whose strings live for the call.
+        let rc = unsafe { SHFileOperationW(&mut op) };
+        if rc != 0 {
+            return Err(std::io::Error::other(format!(
+                "the Recycle Bin refused it (code {rc})"
+            )));
+        }
+        if op.fAnyOperationsAborted != 0 {
+            return Err(std::io::Error::other(
+                "moving to the Recycle Bin was cancelled",
+            ));
+        }
+        Ok(())
+    }
+
+    /// `LockFileEx(EXCLUSIVE | FAIL_IMMEDIATELY)` on one byte far past the end of the file: the
+    /// lock says who is alive (Windows releases it when the process ends), and the file's content
+    /// (who holds it) stays readable by the others. Chosen over a named mutex because the lock file
+    /// already exists, is scoped to the data folder and carries the holder's pid.
+    pub fn try_lock_exclusive(file: &File) -> bool {
+        // SAFETY: a valid handle and a zeroed OVERLAPPED with the offset set.
+        unsafe {
+            let mut ov: OVERLAPPED = std::mem::zeroed();
+            ov.Anonymous.Anonymous.Offset = 0;
+            ov.Anonymous.Anonymous.OffsetHigh = 0x7FFF_FFFF;
+            LockFileEx(
+                file.as_raw_handle(),
+                LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+                0,
+                1,
+                0,
+                &mut ov,
+            ) != 0
+        }
+    }
+}
+
+/// Windows (T27d, CI only): data folder, single-instance lock, Recycle Bin.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "cortex-t27d-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn the_data_folder_is_under_roaming_app_data() {
+        let fake = Path::new(r"C:\fake-home");
+        assert_eq!(
+            real_data_dir(fake),
+            PathBuf::from(r"C:\fake-home\AppData\Roaming\Cortex")
+        );
+        let home = account_home().expect("a profile folder");
+        let real = real_data_dir(&home);
+        assert!(real.ends_with("Cortex"));
+        let appdata = PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA"));
+        assert_eq!(real, appdata.join("Cortex"));
+        let d = scratch("write");
+        assert!(can_write(&d));
+        assert_eq!(
+            std::fs::read_dir(&d).unwrap().count(),
+            0,
+            "the probe is removed"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn one_holder_of_the_instance_lock_and_its_content_stays_readable() {
+        let d = scratch("lock");
+        let path = d.join(".instance.lock");
+        std::fs::write(&path, br#"{"app":"tauri","pid":1}"#).unwrap();
+        let open = || {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)
+                .unwrap()
+        };
+        let a = open();
+        assert!(try_lock_exclusive(&a));
+        let b = open();
+        assert!(!try_lock_exclusive(&b), "a second holder");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("tauri"));
+        drop(a);
+        assert!(try_lock_exclusive(&b), "released when the holder closes");
+        drop(b);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_folder_goes_to_the_recycle_bin() {
+        let d = scratch("recycle");
+        let bot = d.join("bot");
+        std::fs::create_dir_all(bot.join("sub")).unwrap();
+        std::fs::write(bot.join("sub").join("f.txt"), "x").unwrap();
+        assert!(is_recycle_bin(&trash_dir(Path::new(r"C:\any"))));
+        assert!(!is_recycle_bin(&d));
+        recycle(&bot).unwrap();
+        assert!(!bot.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -28,7 +28,7 @@ pub struct EnvSnapshot {
 impl EnvSnapshot {
     pub fn from_process() -> Self {
         EnvSnapshot {
-            home: std::env::var_os("HOME")
+            home: std::env::var_os(crate::platform::paths::HOME_ENV_KEY)
                 .filter(|h| !h.is_empty())
                 .map(PathBuf::from),
             data_dir: std::env::var(ENV_DATA_DIR).ok(),
@@ -92,6 +92,9 @@ pub struct SystemProbe;
 
 impl ProcessProbe for SystemProbe {
     fn swift_app_running(&self) -> bool {
+        if !crate::platform::paths::SHARED_WITH_SWIFT_APP {
+            return false;
+        }
         match std::process::Command::new("/bin/ps")
             .args(["-axo", "pid=,comm="])
             .output()
@@ -265,7 +268,8 @@ pub fn check(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> DataDirInfo {
         writable: reason.is_none(),
         readonly_reason: reason,
     };
-    if isolated {
+    // Where no Swift app shares the real folder (Windows) it is handled like an isolated one.
+    if isolated || !crate::platform::paths::SHARED_WITH_SWIFT_APP {
         // `open` creates it: the nearest existing ancestor must be a writable folder.
         let mut existing = path.as_path();
         while !existing.exists() {
@@ -328,7 +332,7 @@ pub fn open(env: &EnvSnapshot, probe: &dyn ProcessProbe) -> (DataDirInfo, Option
         )
     };
 
-    if isolated {
+    if isolated || !crate::platform::paths::SHARED_WITH_SWIFT_APP {
         if std::fs::create_dir_all(&path).is_err() {
             return readonly(ReadonlyReason::NotWritable);
         }

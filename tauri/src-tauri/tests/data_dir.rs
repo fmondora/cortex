@@ -1,3 +1,7 @@
+//! The data folder on macOS: the real folder is the Swift app's (protected, never created), paths
+//! under `Library/Application Support`. Windows has its own twins in `t27d_windows.rs` (T27d).
+#![cfg(unix)]
+
 mod common;
 
 use common::{snapshot, tmp, FakeProbe};

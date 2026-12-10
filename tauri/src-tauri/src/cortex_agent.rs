@@ -1373,6 +1373,11 @@ fn ambiguous(choices: &[Choice], message: &str) -> String {
 
 /// Moves a file into the Trash folder under a free name. Never deletes.
 pub fn move_to_trash(file: &Path, trash: &Path) -> CortexResult<PathBuf> {
+    if crate::platform::paths::is_recycle_bin(trash) {
+        // Windows: the Recycle Bin, not a folder to move into.
+        crate::platform::paths::recycle(file).map_err(|e| CortexError::io("Trash", &e))?;
+        return Ok(trash.join(file.file_name().unwrap_or_default()));
+    }
     std::fs::create_dir_all(trash).map_err(|e| CortexError::io("Trash", &e))?;
     let name = file
         .file_name()

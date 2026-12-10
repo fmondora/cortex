@@ -345,7 +345,7 @@ fn boot_info(app: AppHandle, state: State<'_, AppState>) -> CortexResult<BootInf
         state_warning: state.ui_state.warning(),
         temp_data_dir: data_dir::is_temporary(
             &data.path,
-            std::env::var_os("TMPDIR")
+            std::env::var_os(platform::paths::TEMP_ENV_KEY)
                 .map(std::path::PathBuf::from)
                 .as_deref(),
         ),

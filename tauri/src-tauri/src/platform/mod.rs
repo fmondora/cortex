@@ -13,6 +13,7 @@ pub mod ipc;
 pub mod paths;
 pub mod process;
 pub mod secrets;
+pub mod ui;
 
 /// What a platform cannot do (yet).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -6,8 +6,8 @@
 
 use super::model::ChatMode;
 use super::permissions::{dangerous_arguments, BashAccess, ChatPermissions};
+use crate::platform;
 use std::io::Read;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender};
@@ -204,11 +204,14 @@ static LOGIN_SHELL_PATH: OnceLock<String> = OnceLock::new();
 /// like often live), then login only, then the app's PATH plus the usual folders.
 fn login_search_path() -> &'static str {
     LOGIN_SHELL_PATH.get_or_init(|| {
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        crate::agents::detect::login_shell_path(&shell, Duration::from_secs(5)).unwrap_or_else(|| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            crate::agents::detect::fallback_path(std::env::var("PATH").ok().as_deref(), &home)
-        })
+        let shell = platform::process::shell_env()
+            .unwrap_or_else(|| platform::process::FALLBACK_SHELL.into());
+        crate::agents::detect::login_shell_path(&shell, Duration::from_secs(5)).unwrap_or_else(
+            || {
+                let home = std::env::var("HOME").unwrap_or_default();
+                crate::agents::detect::fallback_path(std::env::var("PATH").ok().as_deref(), &home)
+            },
+        )
     })
 }
 
@@ -225,7 +228,8 @@ pub fn from_login_shell(name: &str, cache: &'static OnceLock<Option<PathBuf>>) -
                 .split(':')
                 .map(String::from)
                 .collect();
-            crate::agents::detect::locate(name, login_search_path(), &known, None).map(PathBuf::from)
+            crate::agents::detect::locate(name, login_search_path(), &known, None)
+                .map(PathBuf::from)
         })
         .clone()
 }
@@ -270,18 +274,6 @@ pub struct ProcControl {
     kill_timeout: Duration,
 }
 
-fn signal_group(pid: i32, sig: i32) {
-    if pid <= 0 {
-        return;
-    }
-    // SAFETY: signals to the group (and the group leader) we created; the pid has not been reaped
-    // yet, so it cannot have been reused.
-    unsafe {
-        libc::kill(-pid, sig);
-        libc::kill(pid, sig);
-    }
-}
-
 impl ProcControl {
     pub fn pid(&self) -> i32 {
         self.pid
@@ -295,7 +287,7 @@ impl ProcControl {
                 return;
             }
             s.stopped = true;
-            signal_group(self.pid, libc::SIGTERM);
+            platform::process::signal(self.pid, platform::process::SIGTERM);
         }
         let me = Arc::clone(self);
         std::thread::spawn(move || {
@@ -303,7 +295,7 @@ impl ProcControl {
             let mut s = me.state.lock().unwrap_or_else(|e| e.into_inner());
             if !s.exited {
                 s.killed = true;
-                signal_group(me.pid, libc::SIGKILL);
+                platform::process::signal(me.pid, platform::process::SIGKILL);
             }
         });
     }
@@ -339,12 +331,11 @@ pub fn spawn(
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(writer)
-        .stderr(writer2)
-        .process_group(0);
+        .stderr(writer2);
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let mut child = cmd.spawn()?;
+    let mut child = platform::process::spawn_in_group(&mut cmd)?;
     // The write ends live in the `Command`: they must be closed here, or the read never ends.
     drop(cmd);
     let pid = child.id() as i32;
@@ -384,26 +375,12 @@ pub fn spawn(
     std::thread::spawn(move || {
         // Wait for the exit WITHOUT reaping (WNOWAIT): until the pid is reaped a concurrent Stop cannot
         // hit a reused process. Then mark «exited» and reap.
-        // SAFETY: siginfo_t zeroed and filled by waitid; pid is our child.
-        unsafe {
-            let mut info: libc::siginfo_t = std::mem::zeroed();
-            loop {
-                let rc = libc::waitid(
-                    libc::P_PID,
-                    pid as libc::id_t,
-                    &mut info,
-                    libc::WEXITED | libc::WNOWAIT,
-                );
-                if rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                    break;
-                }
-            }
-        }
+        platform::process::wait_exit_no_reap(pid);
         if let Ok(mut s) = ctl.state.lock() {
             s.exited = true;
         }
         let (code, signal) = match child.wait() {
-            Ok(st) => (st.code(), st.signal()),
+            Ok(st) => (st.code(), platform::process::exit_signal(&st)),
             Err(_) => (None, None),
         };
         let _ = tx_wait.send(RunMsg::Exited { code, signal });

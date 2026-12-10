@@ -279,16 +279,13 @@ fn resolve_meta(data_dir: &Path, rel: &str) -> CortexResult<(PathBuf, std::fs::M
 
 /// Opens a checked file without following a link, and only if it is still the file checked.
 fn open_checked(path: &Path, meta: &std::fs::Metadata) -> CortexResult<std::fs::File> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)
+    use crate::platform::fs_safety;
+    let f = fs_safety::open_no_follow(std::fs::OpenOptions::new().read(true), path)
         .map_err(|e| CortexError::io("attachment", &e))?;
     let opened = f
         .metadata()
         .map_err(|e| CortexError::io("attachment", &e))?;
-    if opened.ino() != meta.ino() || opened.dev() != meta.dev() || !opened.is_file() {
+    if !fs_safety::same_file(&f, &opened, path, meta, false) || !opened.is_file() {
         return Err(CortexError::InvalidData(
             "Not an attachment of a chat.".into(),
         ));
@@ -419,11 +416,12 @@ pub fn copy_in(data_dir: &Path, dir: &Path, source: &Path) -> CortexResult<Attac
         .map_err(|_| CortexError::InvalidData("The file cannot be read.".into()))?;
     // The file opened is the one checked (no link swapped in between).
     {
-        use std::os::unix::fs::MetadataExt;
         let opened = f
             .metadata()
             .map_err(|_| CortexError::InvalidData("The file cannot be read.".into()))?;
-        if opened.ino() != meta.ino() || opened.dev() != meta.dev() || !opened.is_file() {
+        if !crate::platform::fs_safety::same_file(&f, &opened, source, &meta, false)
+            || !opened.is_file()
+        {
             return Err(CortexError::InvalidData(
                 "The file changed while it was being attached.".into(),
             ));

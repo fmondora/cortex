@@ -263,12 +263,13 @@ struct DiskStamp {
 
 impl DiskStamp {
     fn of(path: &Path) -> Option<DiskStamp> {
-        use std::os::unix::fs::MetadataExt;
         let m = std::fs::metadata(path).ok()?;
         Some(DiskStamp {
             len: m.len(),
             modified: m.modified().ok(),
-            inode: m.ino(),
+            inode: crate::platform::fs_safety::id_from_meta(&m, path, true)
+                .ok()?
+                .ino,
         })
     }
 }

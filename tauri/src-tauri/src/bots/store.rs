@@ -85,7 +85,7 @@ impl BotStoreConfig {
             .or_else(|| {
                 std::env::var_os("HOME")
                     .filter(|v| !v.is_empty())
-                    .map(|h| PathBuf::from(h).join(".Trash"))
+                    .map(|h| crate::platform::paths::trash_dir(&PathBuf::from(h)))
             });
         BotStoreConfig { trash_dir: trash }
     }

@@ -42,7 +42,7 @@ pub mod pins;
 pub mod pipeline;
 pub mod pipeline_commands;
 pub mod pipeline_host;
-pub mod process_group;
+pub mod platform;
 pub mod projects;
 pub mod pty;
 pub mod running;

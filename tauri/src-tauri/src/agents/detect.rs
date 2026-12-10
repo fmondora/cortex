@@ -2,10 +2,9 @@
 //! `--version` with a timeout. All off the UI thread.
 
 use super::provider::{AgentKind, AgentProvider};
+use crate::platform;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -75,15 +74,14 @@ pub fn run_short(
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(writer)
-        .stderr(writer2)
-        .process_group(0);
+        .stderr(writer2);
     if let Some(env) = env {
         cmd.env_clear();
         for (k, v) in env {
             cmd.env(k, v);
         }
     }
-    let mut child = cmd.spawn().ok()?;
+    let mut child = platform::process::spawn_in_group(&mut cmd).ok()?;
     drop(cmd);
     let pid = child.id() as i32;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -101,10 +99,8 @@ pub fn run_short(
         Ok(Err(_)) => (None, false),
         Err(_) => {
             // Only the group: the child may just have been reaped by the waiting thread.
-            // SAFETY: group created here (`process_group(0)`); if it is gone, ESRCH.
-            unsafe {
-                libc::kill(-pid, libc::SIGKILL);
-            }
+            // Group created here; if it is gone, ESRCH.
+            platform::process::signal_group(pid, platform::process::SIGKILL);
             let _ = wrx.recv_timeout(Duration::from_secs(2));
             (None, true)
         }
@@ -171,7 +167,7 @@ pub fn fallback_path(app_path: Option<&str>, home: &str) -> String {
 
 fn is_executable(path: &Path) -> bool {
     std::fs::metadata(path)
-        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .map(|m| m.is_file() && platform::fs_safety::is_executable(&m, path))
         .unwrap_or(false)
 }
 

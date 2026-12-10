@@ -13,6 +13,7 @@
 //! well.
 
 use crate::error::{CortexError, CortexResult};
+use crate::platform;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Read;
@@ -39,14 +40,14 @@ static RUNNING: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 pub fn stop_all() {
     let groups = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for pid in &groups {
-        group_signal(*pid, libc::SIGTERM);
+        group_signal(*pid, platform::process::SIGTERM);
     }
     if !groups.is_empty() {
         std::thread::sleep(Duration::from_millis(300));
     }
     for pid in groups {
-        if crate::process_group::group_alive(pid) {
-            group_signal(pid, libc::SIGKILL);
+        if platform::process::group_alive(pid) {
+            group_signal(pid, platform::process::SIGKILL);
         }
     }
 }
@@ -335,10 +336,8 @@ fn reader(mut r: impl Read + Send + 'static, cap: Arc<Mutex<Capture>>, done: mps
 /// A signal to the check's process group only (never to a bare pid).
 fn group_signal(pid: i32, sig: i32) {
     if pid > 0 {
-        // SAFETY: the group the check leads (`process_group(0)`); `-pid` never names a lone process.
-        unsafe {
-            libc::kill(-pid, sig);
-        }
+        // The group the check leads; `-pid` never names a lone process.
+        platform::process::signal_group(pid, sig);
     }
 }
 
@@ -364,7 +363,6 @@ fn program(dir: &Path, prog: &str) -> PathBuf {
 
 /// Runs the declared check `name` in `dir` and waits for it (at most its timeout plus the kill grace).
 pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexResult<CheckReport> {
-    use std::os::unix::process::{CommandExt, ExitStatusExt};
     if !dir.is_dir() {
         return Err(CortexError::NotFound(format!(
             "The folder {} does not exist.",
@@ -379,8 +377,7 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
     // The environment of a Session agent (the agents' base environment), minus what is Cortex's own:
     // no `CORTEX_*` override (data folder, write switch, fake agents), no turn MCP token, no markers
     // of a Claude Code session Cortex was started from.
@@ -392,7 +389,7 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
         cmd.env(k, v);
     }
     let started = Instant::now();
-    let mut child = match cmd.spawn() {
+    let mut child = match platform::process::spawn_in_group(&mut cmd) {
         Ok(c) => c,
         Err(e) => {
             return Ok(CheckReport {
@@ -431,11 +428,11 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
             timed_out = true;
             // Only to the group: the waiter may reap the leader at any instant, and a bare `kill(pid)`
             // could then reach a reused pid. The leader is in its group until reaped.
-            group_signal(pid, libc::SIGTERM);
+            group_signal(pid, platform::process::SIGTERM);
             match exit_rx.recv_timeout(KILL_GRACE) {
                 Ok(s) => s.ok(),
                 Err(_) => {
-                    group_signal(pid, libc::SIGKILL);
+                    group_signal(pid, platform::process::SIGKILL);
                     exit_rx.recv_timeout(KILL_GRACE).ok().and_then(|s| s.ok())
                 }
             }
@@ -443,14 +440,14 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
     };
     // The leader is reaped now: only the group may still have members (children of children). On a
     // timeout they get the same end; after a normal exit, leftovers of the check go too.
-    if crate::process_group::group_alive(pid) {
-        group_signal(pid, libc::SIGTERM);
+    if platform::process::group_alive(pid) {
+        group_signal(pid, platform::process::SIGTERM);
         let deadline = Instant::now() + KILL_GRACE;
-        while crate::process_group::group_alive(pid) && Instant::now() < deadline {
+        while platform::process::group_alive(pid) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
-        if crate::process_group::group_alive(pid) {
-            group_signal(pid, libc::SIGKILL);
+        if platform::process::group_alive(pid) {
+            group_signal(pid, platform::process::SIGKILL);
         }
     }
     RUNNING
@@ -476,7 +473,7 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
     } else {
         status.and_then(|s| s.code())
     };
-    let signal = status.and_then(|s| s.signal());
+    let signal = status.and_then(|s| platform::process::exit_signal(&s));
     let mut summary = summary_tail(&output);
     if timed_out {
         let note = format!("[stopped: over the {} s timeout]", timeout.as_secs());

@@ -197,17 +197,18 @@ impl FileStore {
     }
 
     fn write(&self, map: &BTreeMap<String, String>) -> CortexResult<()> {
+        use crate::platform::fs_safety;
         use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
         let tmp = self.path.with_extension("tmp");
         let bytes = serde_json::to_vec(map).map_err(|e| CortexError::Io(e.to_string()))?;
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
-            .map_err(|e| CortexError::io("secret file", &e))?;
+        let mut f = fs_safety::open_private(
+            &tmp,
+            fs_safety::PrivateOpen {
+                truncate: true,
+                ..Default::default()
+            },
+        )
+        .map_err(|e| CortexError::io("secret file", &e))?;
         f.write_all(&bytes)
             .map_err(|e| CortexError::io("secret file", &e))?;
         std::fs::rename(&tmp, &self.path).map_err(|e| CortexError::io("secret file", &e))
@@ -352,12 +353,15 @@ mod tests {
         let f = FileStore::new(&dir.path().join("s.json")).unwrap();
         f.set("E/KEY", "v2").unwrap();
         assert_eq!(f.get("E/KEY").unwrap().as_deref(), Some("v2"));
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(dir.path().join("s.json"))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o077, 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join("s.json"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o077, 0);
+        }
         f.delete("E/KEY").unwrap();
         assert_eq!(f.get("E/KEY").unwrap(), None);
     }

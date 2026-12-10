@@ -102,7 +102,6 @@ pub fn script_path(data: &Path) -> PathBuf {
 
 /// Writes `cortex-hook` (executable) if missing or different.
 pub fn ensure_script(data: &Path) -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     let path = script_path(data);
     if std::fs::read_to_string(&path).is_ok_and(|t| t == SCRIPT) {
         return Ok(path);
@@ -110,7 +109,7 @@ pub fn ensure_script(data: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(hooks_dir(data))?;
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, SCRIPT)?;
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+    crate::platform::fs_safety::make_executable(&tmp)?;
     std::fs::rename(&tmp, &path)?;
     Ok(path)
 }

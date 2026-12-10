@@ -7,7 +7,7 @@
 //! Threads: one reads the master, one waits for the exit, one coalesces and delivers (sleeps on the
 //! channel: no polling), one writes (a blocked write never stops the caller).
 
-use crate::process_group;
+use crate::platform::process;
 use crate::terminal::activity::BellScanner;
 use crate::terminal::command::TerminalCommand;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
@@ -193,24 +193,7 @@ impl PtyProcess {
             .name("pty-attesa".into())
             .spawn(move || {
                 if pid > 0 {
-                    // SAFETY: siginfo_t zeroed and filled by waitid; pid is our child.
-                    unsafe {
-                        let mut info: libc::siginfo_t = std::mem::zeroed();
-                        loop {
-                            let rc = libc::waitid(
-                                libc::P_PID,
-                                pid as libc::id_t,
-                                &mut info,
-                                libc::WEXITED | libc::WNOWAIT,
-                            );
-                            if rc == 0
-                                || std::io::Error::last_os_error().raw_os_error()
-                                    != Some(libc::EINTR)
-                            {
-                                break;
-                            }
-                        }
-                    }
+                    process::wait_exit_no_reap(pid);
                 }
                 if let Ok(mut s) = exit_w.0.lock() {
                     s.exited = true;
@@ -281,7 +264,7 @@ impl PtyProcess {
     /// Group of the foreground job in the PTY (with an interactive shell it may differ from the child).
     pub fn foreground_group(&self) -> Option<i32> {
         let m = self.master.lock().ok()?;
-        m.process_group_leader().filter(|p| *p > 0)
+        process::pty_foreground_group(&**m)
     }
 
     pub fn has_exited(&self) -> bool {
@@ -290,7 +273,7 @@ impl PtyProcess {
 
     /// Escalating signals to the child's group and to the foreground job's.
     pub fn terminate(&self, signals: &[i32], interval: Duration) {
-        if self.has_exited() && !process_group::group_alive(self.pid) {
+        if self.has_exited() && !process::group_alive(self.pid) {
             return;
         }
         let mut groups = vec![self.pid];
@@ -300,25 +283,23 @@ impl PtyProcess {
             }
         }
         for g in groups {
-            let (is_done, reaped): (process_group::IsDone, process_group::IsDone) = if g == self.pid
-            {
+            let (is_done, reaped): (process::IsDone, process::IsDone) = if g == self.pid {
                 let exit = Arc::clone(&self.exit);
                 let exit2 = Arc::clone(&self.exit);
                 (
                     Arc::new(move || {
-                        exit.0.lock().map(|s| s.exited).unwrap_or(true)
-                            && !process_group::group_alive(g)
+                        exit.0.lock().map(|s| s.exited).unwrap_or(true) && !process::group_alive(g)
                     }),
                     Arc::new(move || exit2.0.lock().map(|s| s.exited).unwrap_or(true)),
                 )
             } else {
                 // The foreground job: only its group counts, and only the group is signalled.
                 (
-                    Arc::new(move || !process_group::group_alive(g)),
+                    Arc::new(move || !process::group_alive(g)),
                     Arc::new(|| true),
                 )
             };
-            process_group::escalate(g, signals, interval, is_done, None, Some(reaped));
+            process::escalate(g, signals, interval, is_done, None, Some(reaped));
         }
     }
 
@@ -331,13 +312,11 @@ impl PtyProcess {
             }
         }
         for g in groups {
-            // SAFETY: groups of our PTY; if they are gone, ESRCH.
-            unsafe {
-                libc::kill(-g, libc::SIGKILL);
-            }
+            // Groups of our PTY; if they are gone, ESRCH.
+            process::signal_group(g, process::SIGKILL);
         }
         if !self.has_exited() {
-            process_group::signal(self.pid, libc::SIGKILL);
+            process::signal(self.pid, process::SIGKILL);
         }
     }
 

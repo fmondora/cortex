@@ -224,14 +224,9 @@ pub fn run_command(
     env: &[(String, String)],
     kill_timeout: Duration,
 ) -> CommandResult {
-    let args = vec!["-c".to_string(), command.to_string()];
-    let running = match chat_runner::spawn(
-        Path::new("/bin/sh"),
-        &args,
-        &cwd.to_string_lossy(),
-        env,
-        kill_timeout,
-    ) {
+    let (shell, args) = crate::platform::process::shell_command(command);
+    let running = match chat_runner::spawn(&shell, &args, &cwd.to_string_lossy(), env, kill_timeout)
+    {
         Ok(r) => r,
         Err(e) => {
             return CommandResult {

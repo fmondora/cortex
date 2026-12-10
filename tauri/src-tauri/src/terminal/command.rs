@@ -19,7 +19,7 @@ pub const AGENT_SCRIPT: &str = r#"exec "$@""#;
 /// fish has no `"$@"`: `$argv` is already a list.
 pub const FISH_AGENT_SCRIPT: &str = "exec $argv";
 pub const SUPPORTED_SHELLS: [&str; 6] = ["zsh", "bash", "sh", "ksh", "dash", "fish"];
-pub const FALLBACK_SHELL: &str = "/bin/zsh";
+pub const FALLBACK_SHELL: &str = crate::platform::process::FALLBACK_SHELL;
 pub const TERM_PROGRAM: &str = "Cortex";
 
 /// Claude Code session markers and the identity of the terminal Cortex was started from.

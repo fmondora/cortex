@@ -17,7 +17,6 @@ use crate::error::{CortexError, CortexResult};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Write;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 /// Above this size a file does not open in the WebView: «too large» preview.
@@ -40,9 +39,10 @@ pub struct FileIdentity {
 impl FileIdentity {
     pub fn of(path: &Path) -> Option<FileIdentity> {
         let m = std::fs::metadata(path).ok()?;
+        let id = crate::platform::fs_safety::id_from_meta(&m, path, true).ok()?;
         Some(FileIdentity {
-            device: m.dev(),
-            inode: m.ino(),
+            device: id.dev,
+            inode: id.ino,
         })
     }
 }
@@ -526,9 +526,9 @@ pub fn rename(root: &Path, rel: &str, new_name: &str) -> CortexResult<String> {
     }
     if new_file.to_lowercase() == old_name.to_lowercase() {
         // On a case-sensitive volume `dest` may be another file: never replace it.
-        use std::os::unix::fs::MetadataExt;
+        use crate::platform::fs_safety::id_from_meta;
         if let Ok(d) = std::fs::symlink_metadata(&dest) {
-            if (d.dev(), d.ino()) != (meta.dev(), meta.ino()) {
+            if id_from_meta(&d, &dest, false).ok() != id_from_meta(&meta, &path, false).ok() {
                 return Err(CortexError::InvalidData(format!(
                     "An item called “{new_file}” already exists."
                 )));

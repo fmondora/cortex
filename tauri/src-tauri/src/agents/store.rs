@@ -100,10 +100,9 @@ impl AgentsConfig {
         AgentsConfig {
             home: if fixed.is_some() { None } else { home },
             fixed_search_path: fixed,
-            shell: std::env::var("SHELL")
-                .ok()
+            shell: crate::platform::process::shell_env()
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "/bin/zsh".into()),
+                .unwrap_or_else(|| crate::platform::process::FALLBACK_SHELL.into()),
             path_timeout: Duration::from_secs(4),
             version_timeout: Duration::from_secs(4),
             claude_override: std::env::var(crate::chat::runner::ENV_CLAUDE_BIN)

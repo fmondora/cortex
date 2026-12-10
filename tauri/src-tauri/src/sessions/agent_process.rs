@@ -6,11 +6,10 @@
 
 use crate::agents::provider::environment::display_lines;
 use crate::agents::AgentCommand;
-use crate::process_group;
+use crate::platform::process;
 use crate::pty::Utf8Chunker;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
@@ -184,9 +183,8 @@ impl AgentProcess {
             .envs(&cmd.environment)
             .stdin(Stdio::null())
             .stdout(writer)
-            .stderr(writer2)
-            .process_group(0);
-        let mut child = match c.spawn() {
+            .stderr(writer2);
+        let mut child = match process::spawn_in_group(&mut c) {
             Ok(ch) => ch,
             Err(e) => {
                 let msg = format!("Cannot start: {e}\n");
@@ -221,23 +219,8 @@ impl AgentProcess {
 
         let st_w = Arc::clone(&state);
         std::thread::spawn(move || {
-            // SAFETY: wait without reaping (WNOWAIT) for our child, then «exited», then wait.
-            unsafe {
-                let mut info: libc::siginfo_t = std::mem::zeroed();
-                loop {
-                    let rc = libc::waitid(
-                        libc::P_PID,
-                        pid as libc::id_t,
-                        &mut info,
-                        libc::WEXITED | libc::WNOWAIT,
-                    );
-                    if rc == 0
-                        || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR)
-                    {
-                        break;
-                    }
-                }
-            }
+            // Wait without reaping (WNOWAIT) for our child, then «exited», then wait.
+            process::wait_exit_no_reap(pid);
             if let Ok(mut s) = st_w.lock() {
                 s.exited = true;
             }
@@ -267,7 +250,7 @@ impl AgentProcess {
                         };
                         let outcome = Outcome {
                             exit_code: st.and_then(|s| s.code()),
-                            signal: st.and_then(|s| s.signal()),
+                            signal: st.and_then(|s| process::exit_signal(&s)),
                             stopped,
                             killed,
                             duration: started.elapsed(),
@@ -342,12 +325,12 @@ impl AgentProcess {
         let st = Arc::clone(&self.state);
         let st2 = Arc::clone(&self.state);
         let st3 = Arc::clone(&self.state);
-        process_group::escalate(
+        process::escalate(
             pid,
-            &[libc::SIGTERM, libc::SIGKILL],
+            &[process::SIGTERM, process::SIGKILL],
             self.kill_timeout,
             Arc::new(move || {
-                st.lock().map(|s| s.exited).unwrap_or(true) && !process_group::group_alive(pid)
+                st.lock().map(|s| s.exited).unwrap_or(true) && !process::group_alive(pid)
             }),
             Some(Arc::new(move |_| {
                 if let Ok(mut s) = st2.lock() {
@@ -364,12 +347,10 @@ impl AgentProcess {
     pub fn kill_now(&self) {
         let exited = self.state.lock().map(|s| s.exited).unwrap_or(true);
         if !exited {
-            process_group::signal(self.pid, libc::SIGKILL);
-        } else if process_group::group_alive(self.pid) {
-            // SAFETY: only the group (the remaining grandchildren), not the pid of the exited child.
-            unsafe {
-                libc::kill(-self.pid, libc::SIGKILL);
-            }
+            process::signal(self.pid, process::SIGKILL);
+        } else if process::group_alive(self.pid) {
+            // Only the group (the remaining grandchildren), not the pid of the exited child.
+            process::signal_group(self.pid, process::SIGKILL);
         }
     }
 

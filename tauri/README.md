@@ -4586,9 +4586,8 @@ only in a `windows-latest` CI job, after Francesco pushes. Until that job is gre
 **compiled, not run**.
 
 **Layout.** Every platform-specific line is in `src-tauri/src/platform/`; no other file names `libc`,
-`std::os::unix`, `windows-sys` or a platform `cfg` (tests excepted; `menu.rs`, `writes_smoke.rs` and the
-`KeychainStore` selection in `mcp_registry/secrets.rs` keep their pre-existing `cfg(target_os = "macos")` until
-T27c/T27d). The macOS side of each module is the code that was in the callers, moved in unchanged (same syscalls,
+`std::os::unix`, `windows-sys` or a platform `cfg` (tests excepted; `menu.rs` and `writes_smoke.rs` keep their
+pre-existing `cfg(target_os = "macos")` until T27d). The macOS side of each module is the code that was in the callers, moved in unchanged (same syscalls,
 same order, same error text, byte-identical argv).
 - `platform::process`: spawn in a new group, signals to the group (soft, then hard: `escalate`), exit observed
   without reaping (`waitid(WNOWAIT)`), liveness, the signal that ended a process, the PTY's foreground group, the
@@ -4600,6 +4599,9 @@ same order, same error text, byte-identical argv).
 - `platform::ipc`: the local socket between a bot turn's MCP server and its relay (a Unix socket). Not in I28's
   inventory (it counted the 7 errors of `bots/mcp.rs` as permissions): a fourth module rather than a socket in
   `fs_safety`.
+- `platform::secrets` (T27c): the system's secret store under the MCP registry's `SecretStore` (the macOS
+  Keychain code of `mcp_registry/secrets.rs`, moved in unchanged). A fifth module, beside `fs_safety`, so that
+  `secrets.rs` keeps no `cfg`.
 - `mod.rs`: `PlatformError::NotSupported` («not supported yet on Windows»).
 
 **Build.** `libc` is a `cfg(unix)` dependency. `icons/icon.ico` (generated with `npx tauri icon` from
@@ -4623,12 +4625,25 @@ tests; their assertions are unchanged.
 | Pipeline commands | `%COMSPEC% /d /s /c "<command>"` (the command as written, for cmd.exe) | compiled, not run |
 | Permission lists | the Bash lists stay byte-identical; on Windows a program's name is matched case-insensitively, split on `\` and `/`, without its executable extension (`C:\…\POWERSHELL.EXE` = `powershell`), so every list applies; `cmd`, `start`, `runas`, `schtasks`, `wmic`, `rundll32`, `regsvr32`, `mshta`, `msiexec`, `wsl`, `forfiles`, `pcalua`, `conhost` count as wrappers and `powershell`, `wscript`, `cscript`, `hh` as interpreters | compiled, not run (`program_names_match_windows_rules`) |
 
+**Filesystem safety and secrets (T27c).** Each guarantee, Windows side:
+
+| Guarantee | Windows | Status |
+|---|---|---|
+| No-follow open | the path opened with `FILE_FLAG_OPEN_REPARSE_POINT` (+ `FILE_FLAG_BACKUP_SEMANTICS`, so folders open too), then refused if it is **any** reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`): symbolic links and junctions alike. `attachments::is_symlink`, and so its callers (`pins.rs`, `cortex_agent.rs`, attachments), go through `fs_safety::is_link`, which on Windows is true for any reparse point | compiled, not run (`a_junction_is_refused`; `a_symbolic_link_is_refused` prints «UNTESTED» and returns when the runner lacks the privilege to create a symbolic link). **Gap**: cloud placeholders (OneDrive «Files On-Demand», often the user's Documents and Desktop) are reparse points too, so they are refused like links |
+| File identity | `FileId` = volume serial number + file index (`GetFileInformationByHandle`), read from the open handle or from a handle opened only for attributes (the link itself when not following) | compiled, not run (`two_paths_to_one_file_have_one_identity`, a hard link) |
+| Private files | `CreateFileW` with a security descriptor `D:P(A;;FA;;;<user SID>)`: a protected DACL (no inheritance), one ACE, the current user, full control, in place at creation; an existing file keeps its ACL (as an existing file keeps its mode on macOS) | compiled, not run (`a_private_folder_has_one_ace_for_the_current_user`) |
+| Private folders | the same DACL (`OICI`: inherited by what the folder holds) set with `SetNamedSecurityInfoW`; `is_private` = a protected DACL whose allowed ACEs are all the current user's | compiled, not run (same test). **Gap**: the callers create the folder first (`create_dir_all`) and then make it private, as on macOS before `chmod 0700`, so for that moment it has the ACL inherited from its parent (under the user's profile: the user, SYSTEM, Administrators) |
+| Executable flag | none: `make_executable` does nothing; the hook command names its interpreter (`sh '<cortex-hook>' <kind> '<file>'`, the `sh` of Git for Windows that Claude Code uses for hooks); a file is executable by its `PATHEXT` extension | compiled, not run (`the_windows_hook_command_names_its_interpreter`) |
+| Secrets | `CredentialManagerStore`: a generic credential (`CredWriteW`/`CredReadW`/`CredDeleteW`), target `dev.mondora.cortex.mcp/<entryId>/<KEY>`, user name the account, value as UTF-8 bytes, persisted on this machine for this user; not found = none, removing a missing one is fine; errors «Credential Manager: could not save/read/remove the secret (<code>).». Selected where macOS selects `KeychainStore`; its `kind` stays `keychain` (the UI value names the system's store, and the existing backend tests keep their assertions). Tests and smokes keep the test backends. **Gap**: a value over 2,560 bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE`) is refused with the store's error code | compiled, not run (`a_secret_is_saved_read_and_removed_in_the_credential_manager`, throw-away target, deleted) |
+
+The two hook tests that expect a Unix path in the command or run the hook script are `cfg(unix)`
+(`settings_with_four_hooks_and_quoted_commands`, `script_always_exits_zero`; assertions unchanged).
+
 `windows-sys` 0.61 (MIT OR Apache-2.0, already in the tree through Tauri) is a `cfg(windows)` dependency with
 only the features used.
 
 **Still not supported on Windows** (`NotSupported`, no-op or placeholder):
-- `fs_safety::*` (identity, no-follow open, private files and folders, executable flag; `is_private` and
-  `is_executable` false);
+- the MCP registry's secret labels in the UI still say «macOS Keychain» (T27d, UI);
 - `paths::account_home` (none), `can_write` (false), `try_lock_exclusive` (false), `real_data_dir`
   (`<home>\AppData\Roaming\Cortex`, placeholder), `trash_dir` (placeholder);
 - `ipc::LocalListener::bind`, `LocalStream::connect`: bot turns have no MCP server on Windows (gap, parked: no
@@ -4640,7 +4655,7 @@ only the features used.
 |---|---|---|
 | `chrono` (Rust) | 0.4, `std`+`clock` only | ISO 8601 dates: validate `dateAdded` like Swift, write `startedAt` |
 | `libc` (Rust) | 0.2, `cfg(unix)` only (T27a) | the Unix APIs of `src/platform/`: process groups and signals, `waitid`, `flock`, `getpwuid_r`, `access`, `O_NOFOLLOW` |
-| `windows-sys` (Rust) | 0.61, `cfg(windows)` only (T27b), MIT OR Apache-2.0 | the Win32 APIs of `src/platform/`: Job Objects, process and thread handles, console control events; already in the tree through Tauri |
+| `windows-sys` (Rust) | 0.61, `cfg(windows)` only (T27b), MIT OR Apache-2.0 | the Win32 APIs of `src/platform/`: Job Objects, process and thread handles, console control events; files, security descriptors and the Credential Manager (T27c); already in the tree through Tauri |
 | `tempfile` (Rust, dev) | 3 | test folders, created only under `/tmp` |
 | `@tauri-apps/api` | ^2.13 | `invoke` |
 | `@tauri-apps/cli` (dev) | ^2.13 | local build, no global installs |

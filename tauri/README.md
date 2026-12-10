@@ -4578,12 +4578,53 @@ growing (I28 round 0). It writes nothing in the repo and prints one JSON line
 - **CI.** Not wired yet: the push workflow is being added in parallel (T25b); the `portability` job joins it once
   both are merged.
 
+## Windows (T27, I28 rounds 1–4)
+
+**Verification limit.** From the Mac only Windows **compilation** is proven: `cargo check --all-targets --target
+x86_64-pc-windows-msvc`, measured by the `portability` check (0 errors since T27a). Windows tests and runtime run
+only in a `windows-latest` CI job, after Francesco pushes. Until that job is green every Windows behaviour below is
+**compiled, not run**.
+
+**Layout.** Every platform-specific line is in `src-tauri/src/platform/`; no other file names `libc`,
+`std::os::unix`, `windows-sys` or a platform `cfg` (tests excepted; `menu.rs`, `writes_smoke.rs` and the
+`KeychainStore` selection in `mcp_registry/secrets.rs` keep their pre-existing `cfg(target_os = "macos")` until
+T27c/T27d). The macOS side of each module is the code that was in the callers, moved in unchanged (same syscalls,
+same order, same error text, byte-identical argv).
+- `platform::process`: spawn in a new group, signals to the group (soft, then hard: `escalate`), exit observed
+  without reaping (`waitid(WNOWAIT)`), liveness, the signal that ended a process, the PTY's foreground group, the
+  default shell and the pipeline shell (`/bin/sh -c`). `process_group.rs` folded into it.
+- `platform::fs_safety`: no-follow open, file identity (`FileId`: device + inode on macOS), private files
+  (`0600`, set at creation) and folders (`0700`), executable flag.
+- `platform::paths`: the account's home (`getpwuid_r`), the real data folder, writability (`access(W_OK)`), the
+  Trash, the single-instance lock (`flock`).
+- `platform::ipc`: the local socket between a bot turn's MCP server and its relay (a Unix socket). Not in I28's
+  inventory (it counted the 7 errors of `bots/mcp.rs` as permissions): a fourth module rather than a socket in
+  `fs_safety`.
+- `mod.rs`: `PlatformError::NotSupported` («not supported yet on Windows»).
+
+**Build.** `libc` is a `cfg(unix)` dependency. `icons/icon.ico` (generated with `npx tauri icon` from
+`icons/icon.png`, only the `.ico` kept) is what tauri-build embeds on Windows; `tauri.conf.json` is unchanged
+(tauri-build finds `icons/icon.ico` by default; the macOS bundle does not list it). Integration tests that use
+Unix APIs (`/bin/sh` fakes, `PermissionsExt`, `libc::kill`, symlinks) are gated `cfg(unix)`, whole files or single
+tests; their assertions are unchanged.
+
+**Windows status (T27a).** Compiles; nothing runs yet. These answer `NotSupported` or do nothing on Windows:
+- `process::spawn_in_group` (so agents, chat turns, checks, MCP probes, pipeline commands and agent detection do not
+  start), `signal`, `signal_group`, `is_alive`/`group_alive`/`pid_alive` (false), `wait_exit_no_reap` (returns at
+  once), `exit_signal` (none), `pty_foreground_group` (none), `shell_env` (none; fallback `cmd.exe`);
+- `fs_safety::*` (identity, no-follow open, private files and folders, executable flag; `is_private` and
+  `is_executable` false);
+- `paths::account_home` (none), `can_write` (false), `try_lock_exclusive` (false), `real_data_dir`
+  (`<home>\AppData\Roaming\Cortex`, placeholder), `trash_dir` (placeholder);
+- `ipc::LocalListener::bind`, `LocalStream::connect`: bot turns have no MCP server on Windows (gap, parked: no
+  round of T27 covers it).
+
 ## Dependencies beyond the fixed stack
 
 | Package | Version | Why |
 |---|---|---|
 | `chrono` (Rust) | 0.4, `std`+`clock` only | ISO 8601 dates: validate `dateAdded` like Swift, write `startedAt` |
-| `libc` (Rust) | 0.2 | `kill(pid, 0)` to know whether the lock's pid is alive (no signal) |
+| `libc` (Rust) | 0.2, `cfg(unix)` only (T27a) | the Unix APIs of `src/platform/`: process groups and signals, `waitid`, `flock`, `getpwuid_r`, `access`, `O_NOFOLLOW` |
 | `tempfile` (Rust, dev) | 3 | test folders, created only under `/tmp` |
 | `@tauri-apps/api` | ^2.13 | `invoke` |
 | `@tauri-apps/cli` (dev) | ^2.13 | local build, no global installs |

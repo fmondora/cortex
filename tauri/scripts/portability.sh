@@ -203,8 +203,23 @@ def target_installed():
     return r.returncode == 0 and TARGET in r.stdout.split()
 
 
+def own_work_dir():
+    """WORK puts a stub on PATH and holds a build: refuse it unless it is ours, private and no symlink."""
+    import stat
+    if not os.path.lexists(WORK):
+        os.makedirs(WORK, mode=0o700)
+    st = os.lstat(WORK)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        return "%s is not a plain folder" % WORK
+    if st.st_uid != os.getuid() or st.st_mode & 0o022:
+        return "%s is not owned by this user or is writable by others" % WORK
+    return None
+
+
 def compile_count():
-    os.makedirs(WORK, exist_ok=True)
+    err = own_work_dir()
+    if err:
+        return None, err
     sync_copy()
     apply_i28_changes()
     env = dict(os.environ)

@@ -127,6 +127,52 @@ pub fn executable_candidates(dir: &str, name: &str) -> Vec<String> {
     imp::executable_candidates(dir, name)
 }
 
+/// What [`windows_program_name`] gives for an 8.3 short name (listed as a wrapper on Windows).
+pub const WINDOWS_SHORT_NAME: &str = "~8.3";
+
+/// Extensions Windows may run or hand to a host (dropped from a name, repeatedly).
+const RUNNABLE_EXTENSIONS: &[&str] = &[
+    ".exe", ".com", ".cmd", ".bat", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+    ".msc", ".hta", ".pif", ".scr", ".cpl", ".lnk", ".msi",
+];
+
+/// The program's name as the permission lists know it, normalized the way Windows resolves it:
+/// the last component split on `\` or `/`, lower case, anything after `:` (a stream) cut,
+/// trailing dots and spaces trimmed and runnable extensions dropped until nothing changes
+/// (`C:\x\POWERSHELL.EXE.` = `powershell`). An 8.3 short name (`~` then a digit) becomes
+/// `~8.3`, listed as a wrapper. Pure: tested on every target.
+pub fn windows_program_name(program: &str) -> String {
+    let mut name = program
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(program)
+        .to_lowercase();
+    if let Some((head, _stream)) = name.split_once(':') {
+        name = head.to_string();
+    }
+    if name
+        .as_bytes()
+        .windows(2)
+        .any(|w| w[0] == b'~' && w[1].is_ascii_digit())
+    {
+        return WINDOWS_SHORT_NAME.to_string();
+    }
+    loop {
+        let before = name.clone();
+        name = name.trim_end_matches(['.', ' ']).to_string();
+        for ext in RUNNABLE_EXTENSIONS {
+            if let Some(stem) = name.strip_suffix(ext) {
+                if !stem.is_empty() {
+                    name = stem.to_string();
+                }
+            }
+        }
+        if name == before {
+            return name;
+        }
+    }
+}
+
 /* ---------- cmd.exe quoting (pure, tested on every target) ---------- */
 
 /// One argument quoted for a `cmd.exe /d /s /c "…"` line that runs a batch file: always in double
@@ -401,32 +447,40 @@ mod imp {
     pub const HAS_LOGIN_SHELL: bool = false;
     pub const PATH_LIST_SEPARATOR: char = ';';
     /// The Windows programs that run other commands (the Bash permission lists).
-    /// Names as [`program_name`] gives them (no extension, lower case).
+    /// Names as [`program_name`] gives them (no extension, lower case); `~8.3` stands for any 8.3
+    /// short name (`POWERS~1.EXE`), which could alias anything. The `.exe` forms stay as a second net.
     pub const PLATFORM_WRAPPERS: &[&str] = &[
-        "cmd", "start", "runas", "schtasks", "wmic", "rundll32", "regsvr32", "mshta", "msiexec",
-        "wsl", "forfiles", "pcalua", "conhost",
+        "cmd",
+        "cmd.exe",
+        "start",
+        "runas",
+        "schtasks",
+        "wmic",
+        "rundll32",
+        "rundll32.exe",
+        "regsvr32",
+        "mshta",
+        "msiexec",
+        "wsl",
+        "wsl.exe",
+        "forfiles",
+        "pcalua",
+        "conhost",
+        super::WINDOWS_SHORT_NAME,
     ];
-    pub const PLATFORM_INTERPRETERS: &[&str] = &["powershell", "wscript", "cscript", "hh"];
+    pub const PLATFORM_INTERPRETERS: &[&str] = &[
+        "powershell",
+        "powershell.exe",
+        "pwsh.exe",
+        "wscript",
+        "cscript",
+        "hh",
+        "bash.exe",
+    ];
 
-    /// The program's name as the permission lists know it: the last component split on `\` or `/`,
-    /// lower case (Windows names are case-insensitive), without an executable extension
-    /// (`POWERSHELL.EXE` = `powershell`, `C:\x\bash.exe` = `bash`).
+    /// See [`super::windows_program_name`].
     pub fn program_name(program: &str) -> String {
-        let last = program
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(program)
-            .to_lowercase();
-        for ext in [
-            ".exe", ".cmd", ".bat", ".com", ".ps1", ".vbs", ".js", ".msc",
-        ] {
-            if let Some(stem) = last.strip_suffix(ext) {
-                if !stem.is_empty() {
-                    return stem.to_string();
-                }
-            }
-        }
-        last
+        super::windows_program_name(program)
     }
 
     pub fn shell_env() -> Option<String> {
@@ -929,6 +983,26 @@ mod tests {
     }
 
     #[test]
+    fn windows_program_names_match_windows_rules() {
+        assert_eq!(
+            windows_program_name(r"C:\Windows\System32\WindowsPowerShell\v1.0\POWERSHELL.EXE"),
+            "powershell"
+        );
+        assert_eq!(windows_program_name("Cmd.Exe"), "cmd");
+        assert_eq!(
+            windows_program_name(r"C:\Program Files\Git\bin\bash.exe"),
+            "bash"
+        );
+        assert_eq!(windows_program_name("npx.cmd"), "npx");
+        assert_eq!(windows_program_name("node"), "node");
+        assert_eq!(windows_program_name("cmd.exe."), "cmd");
+        assert_eq!(windows_program_name("POWERSHELL.EXE. "), "powershell");
+        assert_eq!(windows_program_name("wsl.exe.exe"), "wsl");
+        assert_eq!(windows_program_name("cmd.exe:stream"), "cmd");
+        assert_eq!(windows_program_name(r"C:\PROGRA~1\POWERS~1.EXE"), "~8.3");
+    }
+
+    #[test]
     fn signal_names() {
         assert_eq!(signal_name(SIGKILL), Some("SIGKILL"));
         assert_eq!(signal_name(SIGTERM), Some("SIGTERM"));
@@ -997,18 +1071,6 @@ mod windows_tests {
         wait_exit_no_reap(pid);
         assert!(!pid_alive(pid as u32) || !is_alive(pid));
         assert_eq!(child.wait().unwrap().code(), Some(3));
-    }
-
-    #[test]
-    fn program_names_match_windows_rules() {
-        assert_eq!(
-            program_name(r"C:\Windows\System32\WindowsPowerShell\v1.0\POWERSHELL.EXE"),
-            "powershell"
-        );
-        assert_eq!(program_name("Cmd.Exe"), "cmd");
-        assert_eq!(program_name(r"C:\Program Files\Git\bin\bash.exe"), "bash");
-        assert_eq!(program_name("npx.cmd"), "npx");
-        assert_eq!(program_name("node"), "node");
     }
 
     #[test]

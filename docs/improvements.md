@@ -967,7 +967,7 @@ Related: I21.
 
 *Asked on 10 Dec 2026.*
 
-*Status (10 Dec 2026): parked by Francesco — macOS only for now. Only Round 0 may run before I28 is reopened.*
+*Status (10 Dec 2026): reopened by Francesco — port rounds 1–4 in the evening batch as T27a–T27d, after T26a (round 0). Round 5 (installer, signing) stays parked.*
 
 **Today.** Measured on 10 Dec 2026 from a Mac (target `x86_64-pc-windows-msvc` added with rustup; no Windows
 machine, no mingw, no Windows SDK).

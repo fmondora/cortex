@@ -4546,6 +4546,38 @@ geometry (compared ±2 pt after `build`), the WebView waits for `README.md` to b
 `{"smoke":"ok","location":"project","pane":"files","file":true,"terminalsLive":0,"terminalsPaused":1,"windowRestored":true}`.
 Lock removed, no process left. No agent, no `claude`.
 
+## Portability (T26a)
+
+The `portability` check (`.cortex/checks.json`, `zsh tauri/scripts/portability.sh`) stops macOS-only code from
+growing (I28 round 0). It writes nothing in the repo and prints one JSON line
+(`{"check":"portability","windowsErrors":N,"baseline":B,"lintNew":[…],"ok":true,…}`), exit 0/1.
+
+- **Windows compile count.** The crate is mirrored (without `target/`, plus `tauri/src`, which `include_str!`
+  reads) into `/tmp/cortex-portability/tauri/`, and the copy gets the three I28 changes: rusqlite without
+  `bundled` (SQLite's C needs the Windows SDK headers, a cross-compiling limit), a placeholder `icons/icon.ico`
+  when the crate has none, a stub `llvm-rc` on `PATH`. Then `cargo check --all-targets --target
+  x86_64-pc-windows-msvc` with `CARGO_TARGET_DIR=/tmp/cortex-portability/target` (kept between runs). Counted:
+  distinct errors in `src/` by code + file + line + rendered message (the rendered message carries the column, so
+  two errors on one line count twice; the lib and lib-test targets report the same error twice, counted once).
+  This rule measured 126 on 10 Dec 2026, file by file as in I28's inventory. A failing `cargo check` that counts
+  no error (it stopped before `src/`, or only `tests/` fails) fails the check. `--no-tests` measures plain
+  `cargo check`. The target must be installed (`rustup target add x86_64-pc-windows-msvc`): the script never
+  installs it. Warm run ~8 s, cold ~25 s on Francesco's Mac (dependencies already downloaded).
+- **Lint.** `tauri/src-tauri/src/**/*.rs`, whole-line comments excluded, counted per file and pattern:
+  `std::os::unix`, `libc::`, `PermissionsExt`, `OpenOptionsExt`, `MetadataExt`, `CommandExt`, `ExitStatusExt`,
+  `process_group`, `/bin/sh`, `/bin/zsh`, `"$SHELL"`/`var("SHELL")`, `Library/Application Support`, `.Trash`,
+  `getpwuid`, `flock`/`LOCK_EX`, `O_NOFOLLOW`. A file not in `tauri/portability-allowlist.json`, or a count above
+  its entry, fails. Files under `tauri/src-tauri/src/platform/` are always allowed.
+- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down: a working tree
+  whose baseline or any allowlist entry (or a new entry) is higher than in `git show HEAD:` fails.
+- **After a fix.** When the count drops the check passes and says «ratchet: lower windowsErrors to N»: write N in
+  `tauri/portability-baseline.json` (and today's date in `measured`) in the same commit. When a file sheds
+  Unix-only APIs the check says «ratchet: allowlist can shrink»: lower or remove those entries by hand, or run
+  `zsh tauri/scripts/portability.sh --generate-allowlist`, which rewrites the allowlist from today's tree (raising
+  an entry still fails against `HEAD`).
+- **CI.** Not wired yet: the push workflow is being added in parallel (T25b); the `portability` job joins it once
+  both are merged.
+
 ## Dependencies beyond the fixed stack
 
 | Package | Version | Why |

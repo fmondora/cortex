@@ -8,7 +8,15 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T25a**: **in-app updates, inert without a key** (`../docs/impl/T25-updates.md` §2, improvement
+**Status: round T25b**: **release CI** (`../docs/impl/T25-updates.md` §3, improvement I27, CI side; T16b is on
+hold). A `v*` tag runs `.github/workflows/release.yml`: it checks the tag against both versions, builds a universal
+`.app`, signs, notarizes and signs the updater artifacts **only for the secrets that exist**, and drafts a GitHub
+Release (always a draft; without signing and notarization a prerelease with a `…-UNSIGNED.zip` and no
+`latest.json`). `.github/workflows/ci.yml` runs tsc, vitest and `cargo test` on every push and pull request. The
+logic lives in `scripts/release-preflight.sh`; neither workflow has run yet (no push from here). Details in
+«Releases (T25b)»; smoke `scripts/smoke-t25b.sh`.
+
+Round T25a: **in-app updates, inert without a key** (`../docs/impl/T25-updates.md` §2, improvement
 I27, app side; T16b is on hold). A build whose config has an updater public key and an endpoint registers
 `tauri-plugin-updater`: it checks after the window is shown, then every 6 h, and from Settings › Updates; an update
 found puts a dot on the Settings entry and shows «Update available · X.Y.Z», the notes and **Install**. Nothing
@@ -4209,7 +4217,84 @@ $W/www/Cortex.app.tar.gz`) and click Install: «The update was refused…». Put
 again: it downloads, verifies and, being a debug build, records instead of installing. At the end
 `kill %1; rm -rf $P $W`.
 
+## Releases (T25b)
+
+**Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, `macos-latest`, `contents: write` on its one
+job and nothing at workflow level) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
+secrets: `npm ci`, `tsc --noEmit`, `npm test`, a front-end build because `generate_context!` embeds `dist/`, then
+`cargo test`, with npm and cargo caches). Every action is pinned to a full commit SHA with its version in a comment.
+No `set -x`, no environment dump, no secret in a `run:` script: secrets reach steps only through `env:`.
+
+**The logic is a script.** `scripts/release-preflight.sh check <out>` checks that the tag `vX.Y.Z` equals the
+version in `src-tauri/tauri.conf.json` and in `src-tauri/Cargo.toml` (otherwise it fails naming the three values),
+then decides from the **presence** of the secrets (booleans `HAS_<NAME>` from `${{ secrets.NAME != '' }}`; the values
+never reach it) and writes `decision.json`, the `tauri build --config` overlay and the release notes.
+`release-preflight.sh latest` writes `latest.json` for a build that gets one, and refuses any other.
+
+**What the repository owner sets** (names only; GitHub › Settings › Secrets and variables › Actions):
+
+| Name | Kind | Enables |
+|---|---|---|
+| `APPLE_CERTIFICATE` | secret | Developer ID signing: the `.p12` certificate, base64 |
+| `APPLE_CERTIFICATE_PASSWORD` | secret | its password |
+| `APPLE_SIGNING_IDENTITY` | secret | e.g. `Developer ID Application: Name (TEAMID)` |
+| `APPLE_API_ISSUER` | secret | notarization (App Store Connect API key issuer ID), only together with signing |
+| `APPLE_API_KEY` | secret | the API key ID |
+| `APPLE_API_KEY_P8` | secret | the `.p8` file's content (written to `$RUNNER_TEMP`, removed at the end) |
+| `TAURI_SIGNING_PRIVATE_KEY` | secret | updater signing (`npx tauri signer generate`), `createUpdaterArtifacts` |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | optional, the key's password |
+| `TAURI_UPDATER_PUBKEY` | **variable** | the matching public key (the `.pub` file's content), put in the overlay with the endpoint |
+
+**Decisions.**
+- **Signing** needs all three `APPLE_CERTIFICATE*` / `APPLE_SIGNING_IDENTITY`. The certificate goes into a temporary
+  keychain, which an `always()` step deletes.
+- **Notarization + staple** needs the three `APPLE_API_*` **and** signing. `tauri build` notarizes and staples after
+  signing.
+- **Updater** needs `TAURI_SIGNING_PRIVATE_KEY` and the `TAURI_UPDATER_PUBKEY` variable. Its overlay adds
+  `plugins.updater` (that public key, the endpoint
+  `https://github.com/fmondora/cortex/releases/latest/download/latest.json`) and `bundle.createUpdaterArtifacts`.
+- **`latest.json`** is produced only when the build is signed, notarized **and** updater-signed. Without it there is
+  no `plugins.updater` either, and the build stays inert.
+- **What gets attached.**
+  - Signed and notarized: `Cortex-X.Y.Z-universal.zip`, plus `Cortex-X.Y.Z-universal.app.tar.gz`, its `.sig` and
+    `latest.json` when the updater is on.
+  - Anything less: `Cortex-X.Y.Z-universal-UNSIGNED.zip`, the draft is a **prerelease**, and its notes start with
+    «Unsigned build: not for distribution».
+- **Releases are always drafts** (`gh release create --draft`). Publishing one is a manual step on GitHub, and the
+  updater endpoint (`releases/latest`) only sees published releases.
+
+**Still with the owner (I27 blockers).**
+- The Apple Developer Program membership, the Developer ID certificate and the App Store Connect API key.
+- The updater key pair. Keep the private key safe: losing it means no more updates for installed apps.
+- Setting the secrets and the variable above.
+- Pushing a `v*` tag, then publishing the draft.
+- The repository's visibility. The endpoint must be reachable without a token.
+
+The versions in `tauri.conf.json` and `Cargo.toml` must be bumped together before tagging.
+
+**Proven here, without GitHub.** `scripts/smoke-t25b.sh` (in `/tmp`, no network):
+- tag/version mismatches;
+- eight secret combinations, each giving its decision, overlay, labels and step outputs;
+- `latest.json` written only for the full build;
+- fake secret values (`SENTINEL-…`) present in the environment of every run, and absent from all output and written
+  files;
+- both workflows parsed with python3 + PyYAML and checked for structure (triggers, permissions, SHA pins, gates,
+  cleanup in `always()`);
+- `actionlint` run only if it is installed;
+- the committed `tauri.conf.json` still inert.
+
+What only a real tag run can prove:
+- the keychain import;
+- that `tauri build` uses `APPLE_SIGNING_IDENTITY` over the config's ad-hoc `-`;
+- notarization and stapling;
+- the updater artifact names;
+- that the bundler's `.sig` carries the version `requireSignedVersion` needs;
+- `gh release create`.
+
 ## Smoke
+
+`scripts/smoke-t25b.sh` (T25b, no app, no network): see «Releases (T25b)». Fixtures and outputs in `/tmp/cortex-t25b`;
+final line `{"smoke":"ok","versions":"ok","combinations":8,"latestJson":"signed+updater only","sentinelsLeaked":0,"workflows":"ok"}`.
 
 `CORTEX_SMOKE=updates` (T25a, debug only; `scripts/smoke-t25a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t25a`, fake
 HOME. The Tauri CLI signer makes a throwaway key pair and signs a 200 kB random artifact (`--app-version 0.1.1`) in

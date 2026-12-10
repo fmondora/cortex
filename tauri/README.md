@@ -98,17 +98,20 @@ improvement I16; T16b is on hold; T23a/T23b came before it in time). **An engine
 the Claude path emits; Claude Code is the first implementation with **byte-identical argv**, Codex the second.
 **No flag assumed**: version (`codex-cli 0.140.0-alpha.2`), every flag and `-c` key the adapter uses and where
 each was read are in «Engines (T22a)» (under «Bots (T5)», after «Platforms»). **The probe**
-(`scripts/probe-engines.sh codex`, by hand only; fake `HOME`/`CODEX_HOME` in `/tmp`, the local Ollama model, a
+(`scripts/probe-engines.sh codex`, by hand only; fake `HOME`/`CODEX_HOME` in `/tmp`, the local Ollama model, which
+Codex bots no longer use since I25: the OpenAI path was not probed again; a
 read-only turn that calls one `cortex_probe` tool, then a resumed turn) confirmed headless, JSONL output, model,
 per-turn MCP and resume; structured denials were not exercised (`engines-probe.json`). The read-only turn was
 recorded `yes` too, but the probe never asked for a write, so the T22–T23 review (M3) set it back to `toVerify`.
 So `capability(Codex)` is `yes` but `readOnlyTurn` and `structuredDenials`, **`runs = true`**, and «Approve for
 me» stays off for Codex (`supports`/`clamp` unchanged). **Bot creation**: «+ New bot» and the bot's Settings let you pick Codex;
-the model field is prefilled with the local model (`defaultModel`, a new optional key of `bot_capabilities`).
-**A Codex turn**: `codex exec --json … --oss --local-provider ollama --sandbox read-only -m <model>` in
+the model field is prefilled with the platform's `defaultModel` (a new optional key of `bot_capabilities`;
+none for Codex since I25: empty = Codex's own default).
+**A Codex turn** (I25: OpenAI through your account, no longer the local Ollama model):
+`codex exec --json … --sandbox read-only [-m <model>]` in
 `bots/<slug>/`, only the `cortex` MCP server through `-c mcp_servers.cortex.*` (the token by name through
 `env_vars`, never in argv), Codex's own home in `<data>/engines/codex/<bot UUID>/` (the user's `~/.codex` is
-never read), the system prompt in the message; chat turns resume the thread (`exec resume <thread id>`). Chats
+never read; sign in there once, see «Sign-in» below), the system prompt in the message; chat turns resume the thread (`exec resume <thread id>`). Chats
 stay Claude-only (§0 item 1). Try it in «Try T22a by hand»; deviations in «Deviations from the T22a spec».
 
 Round T23b: **talk to Cortex** (`../docs/impl/T23-talk-to-cortex.md` §3, improvement I23, second
@@ -1329,7 +1332,8 @@ the chat itself or its copy with the summary, depending on step zero), plus
   runs the action with the proposal's data, only if the project is still enabled, and only once (the
   state is marked before running).
 - **Platforms.** Capability table (`bot_capabilities`): Claude Code and, since T22a, **Codex** and, since
-  T22b, **Qwen Code** run (both on the local Ollama model, see «Engines (T22a)» below); Grok is «to be
+  T22b, **Qwen Code** run (Qwen on the local Ollama model; Codex, since I25, on OpenAI through your account; see
+«Engines (T22a)» below); Grok is «to be
   verified» (not selectable, and a `bot.json` written by hand with it does not start: `botFailed`
   Attention). Modes the platform does not support are disabled (Codex and Qwen Code: «Approve for me»,
   until structured denials are verified).
@@ -1391,9 +1395,10 @@ planner hands the chat store its parser in `TurnPlan.parser`, and the executable
 **no config docs** as files (the bundle has none), so the `-c` keys of the MCP server were read from what the
 CLI itself parses: `codex mcp get cortex --json -c mcp_servers.cortex.command=… -c …args=… -c …env_vars=…`
 with a fake `HOME` and `CODEX_HOME` in `/tmp` (it prints `transport.command`, `args`, `env`, `env_vars`,
-`startup_timeout_sec`, `tool_timeout_sec`; no model, no network). `exec resume` has **no** `--oss`,
-`--local-provider` nor `--sandbox` (its help), so a resumed turn sets the same through `model_provider` and
-`sandbox_mode`, two keys confirmed only by the probe's resumed turn (below). The flags `AgentProvider::defaults(Codex)`
+`startup_timeout_sec`, `tool_timeout_sec`; no model, no network). `exec resume` has **no** `--sandbox` (its
+help), so a resumed turn sets it through `sandbox_mode`, a key confirmed by the probe's resumed turn (below).
+Until I25 a turn also had `--oss --local-provider ollama` (and `model_provider="ollama"` on resume): gone,
+Codex bots use OpenAI. The flags `AgentProvider::defaults(Codex)`
 already had (agents, not bots) were not trusted: those the adapter uses are in this list because they were read
 in the help above.
 
@@ -1408,10 +1413,8 @@ and exits 2 on anything else; `t22a_codex.rs` fails if the README, the constants
 | `--json` | events on stdout as JSONL | `codex exec --help`, `codex exec resume --help` |
 | `--skip-git-repo-check` | the bot's folder is not a git repo | both |
 | `--ignore-user-config` | do not load `$CODEX_HOME/config.toml`: no user MCP servers (like Claude's `--strict-mcp-config`) | both |
-| `--oss` | the open-source provider (new thread) | `codex exec --help` |
-| `--local-provider` | `ollama` (new thread) | `codex exec --help` («lmstudio or ollama») |
 | `--sandbox` | `read-only` (new thread) | `codex exec --help` (read-only, workspace-write, danger-full-access) |
-| `-m` | the model (empty in `bot.json` = `DEFAULT_LOCAL_MODEL`) | both |
+| `-m` | the model, only when `bot.json` names one (empty = Codex's default) | both |
 | `-c` | `key=value` override, the value parsed as TOML | both |
 | `--version` | the probe's version line (never in a bot turn) | `codex --help` |
 <!-- codex-flags:end -->
@@ -1419,7 +1422,6 @@ and exits 2 on anything else; `t22a_codex.rs` fails if the README, the constants
 <!-- codex-config:begin -->
 | `-c` key | Value | Read in |
 |---|---|---|
-| `model_provider` | `"ollama"`, resumed turns only | the probe's resumed turn |
 | `sandbox_mode` | `"read-only"`, resumed turns only | the probe's resumed turn |
 | `mcp_servers.cortex.command` | the relay (the app itself, as for Claude) | `codex mcp get --json` (`transport.command`), `codex mcp add --help` |
 | `mcp_servers.cortex.args` | `["--cortex-mcp","<socket>"]` | `codex mcp get --json` (`transport.args`) |
@@ -1431,12 +1433,17 @@ and exits 2 on anything else; `t22a_codex.rs` fails if the README, the constants
 UUID>/` (`0700`; a new Tauri-only folder, nothing else changes), so a bot turn never reads or writes the user's
 `~/.codex` (config, MCP servers, plugins, login, sessions) and two bots never share Codex's sessions or its own
 memories database (the probe's home got `sessions/`, `memories_1.sqlite`, `state_5.sqlite`, `logs_2.sqlite`);
-`CORTEX_MCP_TOKEN` = the turn's token (like Claude's MCP file, never in argv). A deleted bot's
+`CORTEX_MCP_TOKEN` = the turn's token (like Claude's MCP file, never in argv).
+
+**Sign-in** (I25): a Codex bot uses your OpenAI account (ChatGPT or API key) and its home is its own, so
+sign in once per bot: `CODEX_HOME='<data>/engines/codex/<bot UUID>' codex login`. Before a turn Cortex only
+checks that `auth.json` is there (never reads, copies or writes it); without it the turn does not start and
+the bot's error says the command, with the path (Codex itself would retry a 401 five times, ~20 s, then fail). A deleted bot's
 `engines/codex/<UUID>/` stays (Codex's own sessions; harmless, not read by Cortex).
 
 **The turn**: working folder `bots/<slug>/`, as Claude. New thread:
-`codex exec --json --skip-git-repo-check --ignore-user-config --oss --local-provider ollama --sandbox read-only -m <model> -c mcp_servers.cortex.… <prompt>`;
-resumed (chat turns after the first): `codex exec resume --json --skip-git-repo-check --ignore-user-config -m <model> -c model_provider="ollama" -c sandbox_mode="read-only" -c mcp_servers.cortex.… <thread id> <prompt>`.
+`codex exec --json --skip-git-repo-check --ignore-user-config --sandbox read-only [-m <model>] -c mcp_servers.cortex.… <prompt>`;
+resumed (chat turns after the first): `codex exec resume --json --skip-git-repo-check --ignore-user-config [-m <model>] -c sandbox_mode="read-only" -c mcp_servers.cortex.… <thread id> <prompt>`.
 Codex has no system-prompt flag in its help, so the bot's system prompt (the same SOUL + MEMORY + instructions +
 state Claude gets) travels **in the message** of a new thread, inside `<cortex_instructions>…</cortex_instructions>`,
 with a note that the turn is read-only and the enabled areas' folders (Claude gets them as `--add-dir`; Codex's
@@ -1463,10 +1470,10 @@ with status `declined`, or a failed tool whose text is a refusal (Claude's phras
 
 **Limits to know** (Codex bots): the `read-only` sandbox blocks writes and network, but lets Codex's shell
 *read* any file your user can read (Claude's `Read` needs a permission outside the bot's folder and the `--add-dir` folders, which a headless turn does not get),
-so give a Codex bot only areas you would show it anyway; the turn's MCP token is in Codex's environment, so its
-shell commands can see it (it opens only this turn's socket, which goes away with the turn); with `--oss`,
-a model that Ollama does not have may be pulled by Codex (a download), so keep the model field on a model you
-already have. «Continue in terminal» does not open a bot chat, whatever the engine (unchanged: it resolves
+so give a Codex bot only areas you would show it anyway (since I25 what it reads, and its SOUL and MEMORY, goes
+to OpenAI); the turn's MCP token is in Codex's environment, so its
+shell commands can see it (it opens only this turn's socket, which goes away with the turn); a turn spends
+your OpenAI account's usage (an hourly schedule is 24 turns a day). «Continue in terminal» does not open a bot chat, whatever the engine (unchanged: it resolves
 areas only), so a Codex thread is never handed to an interactive Claude.
 
 #### The probe (`scripts/probe-engines.sh codex`)
@@ -2135,14 +2142,17 @@ env HOME=$H CORTEX_DATA_DIR=$D \
 ```
 
 «+ New bot» → a template → Next: **Codex** can be picked (Qwen and Grok still «to be verified»), and the model
-field fills with `gemma4:26b-a4b-it-q8_0`; Next: «Approve for me» is disabled. Create it, write in its chat:
+field stays empty (Codex's default); Next: «Approve for me» is disabled. Create it; its first turn refuses with
+the `codex login` hint (I25), so sign the fake in, with the bot's UUID from its `bot.json`:
+`mkdir -p $D/engines/codex/<UUID> && echo {} > $D/engines/codex/<UUID>/auth.json`. Write in its chat:
 the answer «Talked to Cortex: 3 answers.» with a `cortex_list_projects` tool row; a second message resumes the
 same thread (see `resume` in `/tmp/cortex-try-t22a-codex.jsonl`, one JSON line per run with argv and the MCP
 server Codex got). «Run now» writes a run log in the bot's Files (`registro/`) naming the `cortex_*` call. A
 `[scenario:error]` in a message shows a failed turn; `[scenario:denial]` a declined command.
 
-With the **real** Codex: leave `CORTEX_CODEX_BIN` out (the login shell's `codex` is used), Ollama running with the
-model pulled. That starts a real agent on the local model, so only by hand; its files go to
+With the **real** Codex: leave `CORTEX_CODEX_BIN` out (the login shell's `codex` is used) and sign the bot in
+once: `CODEX_HOME=$D/engines/codex/<UUID> codex login`. That starts a real agent on your OpenAI account, so only
+by hand; its files go to
 `$D/engines/codex/<bot UUID>/`. The capability probe: `zsh scripts/probe-engines.sh codex` (writes
 `engines-probe.json`; raw output in the `/tmp/cortex-probe-codex.*` folder it prints).
 

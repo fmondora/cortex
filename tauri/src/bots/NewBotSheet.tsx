@@ -220,7 +220,7 @@ export function NewBotSheet() {
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-[12px] text-muted">{[P.platformsVerified, T.localPlatforms(caps.filter((c) => c.runs && c.defaultModel).map((c) => c.label))].filter(Boolean).join(' ')}</p>
+              <p className="mt-2 text-[12px] text-muted">{[P.platformsVerified, T.localPlatforms(caps.filter((c) => c.runs && c.defaultModel).map((c) => c.label)), caps.some((c) => c.provider === 'codex' && c.runs) ? P.codexAccount : ''].filter(Boolean).join(' ')}</p>
               <label className="mt-3 block text-[13px]">
                 Model (empty = the default one)
                 <input aria-label="Model" value={draft.agent.model ?? ''} onChange={(e) => patch({ agent: { ...draft.agent, model: e.target.value.trim() || null } })} className={`${input} mt-1`} />

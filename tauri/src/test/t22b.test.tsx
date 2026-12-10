@@ -19,7 +19,7 @@ const CODEX_NOTE = 'Codex: structured permission denials and the read-only turn 
 const QWEN_NOTE = 'Qwen Code: the Cortex tools in each turn and the read-only turn are still to verify, so its bots do not run.'
 const CAPS: Capability[] = [
   { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: true, note: CODEX_NOTE, defaultModel: LOCAL },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: true, note: CODEX_NOTE },
   { provider: 'qwen', label: 'Qwen Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: QWEN_NOTE, defaultModel: LOCAL },
   { provider: 'grok', label: 'Grok Build', model: 'toVerify', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
 ]
@@ -57,8 +57,10 @@ describe('T22b: Qwen Code as a bot platform', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New bot' })
     fireEvent.click(await within(dialog).findByTestId('bot-template'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
-    // Only the platforms that run are named as running on the local model.
-    expect(dialog).toHaveTextContent('A platform can be chosen once its capabilities are verified. Codex runs on the local Ollama model: no account, no key.')
+    // Only the platforms that run are named as running on the local model: none now (I25: Codex uses
+    // OpenAI through your account and says so; Qwen Code does not run).
+    expect(dialog).toHaveTextContent(`A platform can be chosen once its capabilities are verified. ${P.codexAccount}`)
+    expect(dialog).not.toHaveTextContent('on the local Ollama model')
     const qwenLabel = within(dialog).getByText('Qwen Code').closest('label')!
     expect(within(qwenLabel).getByRole('radio')).toBeDisabled()
     expect(qwenLabel).toHaveTextContent('(to be verified)')

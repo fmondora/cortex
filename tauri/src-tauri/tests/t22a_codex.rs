@@ -74,7 +74,7 @@ fn used(args: &[String]) -> (Vec<String>, Vec<String>) {
         if a == "exec" || a == "resume" || a.starts_with('-') {
             flags.push(a.clone());
         }
-        if ["-c", "-m", "--local-provider", "--sandbox"].contains(&a.as_str()) {
+        if ["-c", "-m", "--sandbox"].contains(&a.as_str()) {
             if a == "-c" {
                 keys.push(args[i + 1].split('=').next().unwrap().to_string());
             }
@@ -112,6 +112,13 @@ fn input<'a>(
         extra,
         cwd: Path::new("/tmp"),
     }
+}
+
+/// `codex login` in the bot's Codex home, as the user does once (I25): only its presence counts.
+fn sign_in(data: &Path, bot: &str) {
+    let home = CodexEngine::home(data, bot);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(engine::CODEX_AUTH_FILE), "{}").unwrap();
 }
 
 fn after(args: &[String], flag: &str) -> Vec<String> {
@@ -163,14 +170,12 @@ fn codex_new_turn_argv_uses_only_the_documented_flags() {
         ]
     );
     assert!(!a.contains(&"resume".to_string()));
-    // Read-only turn and the local model.
+    // Read-only turn; I25: OpenAI through the user's account, no local provider, no model unless
+    // `bot.json` names one (Codex's default).
     assert_eq!(after(&a, "--sandbox"), vec!["read-only"]);
-    assert!(a.contains(&"--oss".to_string()));
-    assert_eq!(after(&a, "--local-provider"), vec!["ollama"]);
-    assert_eq!(
-        after(&a, "-m"),
-        vec![cortex_tauri_lib::agents::provider::DEFAULT_LOCAL_MODEL]
-    );
+    for f in ["--oss", "--local-provider", "-m"] {
+        assert!(!a.contains(&f.to_string()), "{f} in {a:?}");
+    }
     // MCP attach: only `cortex`, the relay and its socket, the token by name.
     let c = after(&a, "-c");
     assert_eq!(
@@ -192,11 +197,16 @@ fn codex_new_turn_argv_uses_only_the_documented_flags() {
     assert!(p.ends_with("</cortex_instructions>\n\nWhat is new?"));
     // A model chosen in bot.json wins.
     let mut t2 = input(None, &cfg, &dirs, &extra);
-    t2.model = Some("qwen3.8:27b");
+    t2.model = Some("gpt-5.4-codex");
     assert_eq!(
         after(&CodexEngine::argv(&t2, &server(), true), "-m"),
-        vec!["qwen3.8:27b"]
+        vec!["gpt-5.4-codex"]
     );
+    t2.model = Some("  ");
+    assert!(after(&CodexEngine::argv(&t2, &server(), true), "-m").is_empty());
+    // A Codex bot saved before I25 with the local default: not an OpenAI model, left out.
+    t2.model = Some(cortex_tauri_lib::agents::provider::DEFAULT_LOCAL_MODEL);
+    assert!(after(&CodexEngine::argv(&t2, &server(), true), "-m").is_empty());
 }
 
 #[test]
@@ -219,10 +229,8 @@ fn codex_resume_argv_and_resume_only_when_confirmed() {
         assert!(!a.contains(&f.to_string()), "{f} on resume");
     }
     let c = after(&a, "-c");
-    assert_eq!(
-        &c[..2],
-        [r#"model_provider="ollama""#, r#"sandbox_mode="read-only""#]
-    );
+    assert_eq!(c[0], r#"sandbox_mode="read-only""#);
+    assert!(!c.iter().any(|x| x.starts_with("model_provider")), "{c:?}");
     // The thread id, then the prompt: only the refreshed state, not the SOUL again.
     assert_eq!(a[a.len() - 2], thread);
     let p = a.last().unwrap();
@@ -250,6 +258,21 @@ fn codex_prepare_puts_the_token_and_its_own_home_in_the_environment() {
     .unwrap();
     let extra = TurnMcp::default();
     let t = input(None, &cfg, &[], &extra);
+    // I25: not signed in for this bot: no turn, and the error says the command with the bot's home.
+    let home = data.join("engines/codex").join(BOT);
+    let err = engine::adapter(Provider::Codex)
+        .unwrap()
+        .prepare(&t, &data)
+        .err()
+        .expect("a turn without Codex's sign-in");
+    assert!(matches!(err, CortexError::NotAvailable(_)), "{err:?}");
+    assert!(
+        err.message()
+            .contains(&format!("CODEX_HOME='{}' codex login", home.display())),
+        "{}",
+        err.message()
+    );
+    sign_in(&data, BOT);
     let p = engine::adapter(Provider::Codex)
         .unwrap()
         .prepare(&t, &data)
@@ -292,6 +315,7 @@ fn codex_resumes_only_a_thread_of_this_bot() {
     .unwrap();
     let extra = TurnMcp::default();
     let eng = engine::adapter(Provider::Codex).unwrap();
+    sign_in(&data, BOT);
     // A Claude session id (the bot was on Claude before): a new thread, not a failing resume.
     let claude = "5c1b8f0e-3b7a-4c55-9b51-2f8f3e1a0c11";
     let a = eng
@@ -314,6 +338,27 @@ fn codex_resumes_only_a_thread_of_this_bot() {
         .args;
     assert_eq!(&a[..2], ["exec", "resume"]);
     assert_eq!(a[a.len() - 2], thread);
+    // I25: a thread recorded on OpenAI is resumed; one recorded on the local Ollama model is not (the
+    // chat starts a new thread on OpenAI instead of going back to Ollama).
+    let rollout = day.join(format!("rollout-2026-12-08T22-48-04-{thread}.jsonl"));
+    let meta = |provider: &str| {
+        format!(
+            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{thread}\",\"model_provider\":\"{provider}\"}}}}\n{{\"type\":\"turn\"}}\n"
+        )
+    };
+    let home = CodexEngine::home(&data, BOT);
+    std::fs::write(&rollout, meta("openai")).unwrap();
+    assert!(CodexEngine::has_thread(&home, thread));
+    std::fs::write(&rollout, meta("ollama")).unwrap();
+    assert!(!CodexEngine::has_thread(&home, thread));
+    let a = eng
+        .prepare(&input(Some((thread, true)), &cfg, &[], &extra), &data)
+        .unwrap()
+        .args;
+    assert!(
+        !a.contains(&"resume".to_string()),
+        "an Ollama thread resumed: {a:?}"
+    );
     // Another bot's thread is not this bot's.
     assert!(!CodexEngine::has_thread(
         &CodexEngine::home(&data, A),
@@ -573,10 +618,8 @@ fn codex_capability_follows_the_probe_report() {
         c.runs,
         probe("headless") && probe("streamJson") && probe("mcpPerTurn")
     );
-    assert_eq!(
-        c.default_model.as_deref(),
-        Some(cortex_tauri_lib::agents::provider::DEFAULT_LOCAL_MODEL)
-    );
+    // I25: OpenAI's models through the user's account: no local default, Codex picks.
+    assert_eq!(c.default_model, None);
     // `supports` / `clamp` unchanged: «Approve for me» needs structured denials.
     assert!(!c.supports(PermissionMode::ApproveForMe));
     assert_eq!(
@@ -754,7 +797,9 @@ impl Env {
             provider: Provider::Codex,
             model: None,
         };
-        self.store.create(d).unwrap().1
+        let bot = self.store.create(d).unwrap().1;
+        sign_in(&self.data, &bot.id.to_uppercase());
+        bot
     }
 
     fn runs(&self) -> Vec<Value> {

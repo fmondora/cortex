@@ -1389,6 +1389,64 @@ fn retry_of_an_at_cortex_message_without_cortex_is_refused() {
     assert_eq!(calls(&t.log).len(), before);
 }
 
+/* ---------- Review L2: symbolic links in `<data>/cortex/` ---------- */
+
+fn action_line(id: &str) -> ActionLine {
+    ActionLine {
+        id: id.into(),
+        at: "2026-12-10T08:00:00Z".into(),
+        chat_id: CHAT.into(),
+        tool: ca::PIN.into(),
+        args: json!({}),
+        result: json!({ "status": "done", "text": "Pinned." }),
+        undone_at: None,
+    }
+}
+
+#[test]
+fn a_symlinked_cortex_folder_is_refused_and_nothing_outside_is_touched() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tmp();
+    let data = d.path().join("data");
+    let outside = d.path().join("outside");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let theirs = format!("{}\n", serde_json::to_string(&action_line("THEIRS")).unwrap());
+    std::fs::write(outside.join(ca::ACTIONS_FILE), &theirs).unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(&outside, ca::home(&data)).unwrap();
+
+    // No chmod of the target, no folder made through the link.
+    let err = ca::ensure_home(&data).unwrap_err();
+    assert!(err.message().contains("symbolic link"), "{}", err.message());
+    assert_eq!(
+        std::fs::metadata(&outside).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    // The log neither reads nor appends through it.
+    let log = ca::ActionLog::new(&data);
+    assert!(log.lines().is_empty());
+    assert!(log.append(&action_line("MINE"), true).is_err());
+    assert_eq!(std::fs::read_to_string(outside.join(ca::ACTIONS_FILE)).unwrap(), theirs);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
+}
+
+#[test]
+fn a_symlinked_action_log_is_neither_read_nor_appended() {
+    let d = tmp();
+    let data = d.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let home = ca::ensure_home(&data).unwrap();
+    let outside = d.path().join("elsewhere.jsonl");
+    let theirs = format!("{}\n", serde_json::to_string(&action_line("THEIRS")).unwrap());
+    std::fs::write(&outside, &theirs).unwrap();
+    std::os::unix::fs::symlink(&outside, home.join(ca::ACTIONS_FILE)).unwrap();
+    let log = ca::ActionLog::new(&data);
+    assert!(log.lines().is_empty());
+    assert!(log.append(&action_line("MINE"), true).is_err());
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), theirs);
+}
+
 #[test]
 fn trash_move_never_deletes_and_picks_a_free_name() {
     let dir = tmp();

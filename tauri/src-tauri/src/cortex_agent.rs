@@ -144,10 +144,27 @@ pub fn home(data_dir: &Path) -> PathBuf {
     data_dir.join(HOME_DIR)
 }
 
-/// `<data>/cortex/`, created `0700` if missing.
+/// `<data>/cortex/` if it is a real folder (not a symbolic link, review L2), else `None`.
+fn real_home(data_dir: &Path) -> Option<PathBuf> {
+    let d = home(data_dir);
+    crate::chat::attachments::real_folders(data_dir, &d).then_some(d)
+}
+
+fn linked_home() -> CortexError {
+    CortexError::Conflict(
+        "The Cortex folder in the data folder is a symbolic link: Cortex does not read or write through it.".into(),
+    )
+}
+
+/// `<data>/cortex/`, created `0700` if missing. A symbolic link there is refused, never followed
+/// (no `chmod` of its target).
 pub fn ensure_home(data_dir: &Path) -> CortexResult<PathBuf> {
     let d = home(data_dir);
+    if crate::chat::attachments::is_symlink(&d) {
+        return Err(linked_home());
+    }
     std::fs::create_dir_all(&d).map_err(|e| CortexError::io("Cortex folder", &e))?;
+    let d = real_home(data_dir).ok_or_else(linked_home)?;
     std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700))
         .map_err(|e| CortexError::io("Cortex folder", &e))?;
     Ok(d)
@@ -492,10 +509,12 @@ impl ActionLog {
         let mut text = serde_json::to_string(line)
             .map_err(|e| CortexError::InvalidData(format!("Action not written: {e}")))?;
         text.push('\n');
+        // Never through a symbolic link at `actions.jsonl` (review L2).
         std::fs::OpenOptions::new()
             .append(true)
             .create(true)
             .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(self.path())
             .and_then(|mut f| f.write_all(text.as_bytes()))
             .map_err(|e| CortexError::io(ACTIONS_FILE, &e))
@@ -504,7 +523,12 @@ impl ActionLog {
     /// Every readable line, in order (a broken line is skipped), then the ones kept in memory.
     pub fn lines(&self) -> Vec<ActionLine> {
         let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut out: Vec<ActionLine> = std::fs::read_to_string(self.path())
+        // Only a real folder and a real file (review L2): a symbolic link is not read.
+        let text = real_home(&self.data_dir)
+            .map(|h| h.join(ACTIONS_FILE))
+            .filter(|p| !crate::chat::attachments::is_symlink(p))
+            .and_then(|p| std::fs::read_to_string(p).ok());
+        let mut out: Vec<ActionLine> = text
             .unwrap_or_default()
             .lines()
             .filter_map(|l| serde_json::from_str(l).ok())

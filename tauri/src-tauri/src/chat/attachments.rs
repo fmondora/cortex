@@ -136,6 +136,11 @@ pub fn unique_name(dir: &Path, name: &str) -> String {
     }
 }
 
+/// `path` itself is a symbolic link (not followed). Missing or unreadable: `false`.
+pub fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
 /// The MIME type from the extension (a small table; unknown → `application/octet-stream`).
 pub fn mime_of(name: &str) -> &'static str {
     let (_, ext) = split_ext(name);
@@ -214,8 +219,9 @@ pub fn resolve(data_dir: &Path, rel: &str) -> CortexResult<PathBuf> {
 }
 
 /// `true` if no folder from `data_dir` (excluded: the data folder itself may be a link, as `/tmp`)
-/// down to `dir` (included) is a symbolic link, and each one exists as a folder.
-fn real_folders(data_dir: &Path, dir: &Path) -> bool {
+/// down to `dir` (included) is a symbolic link, and each one exists as a folder. Also the check of
+/// `area-icons/` and `<data>/cortex/` (review L2).
+pub fn real_folders(data_dir: &Path, dir: &Path) -> bool {
     let Ok(rest) = dir.strip_prefix(data_dir) else {
         return false;
     };

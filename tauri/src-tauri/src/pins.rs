@@ -230,14 +230,19 @@ impl PinStore {
     pub fn icons(&self) -> Vec<AreaIconView> {
         let icons = self.inner().file.icons.clone();
         let dir = area_icons::icons_dir(&self.dir);
+        // Review L2: never read through a symbolic link (the folder or the image).
+        let real = crate::chat::attachments::real_folders(&self.dir, &dir);
         icons
             .into_iter()
             .filter_map(|(id, icon)| {
                 let kind = IconKind::parse(&icon.kind)?;
                 let data_url = match kind {
-                    IconKind::Image if area_icons::safe_image_name(&icon.value) => {
-                        std::fs::read(dir.join(&icon.value))
+                    IconKind::Image if real && area_icons::safe_image_name(&icon.value) => {
+                        let path = dir.join(&icon.value);
+                        std::fs::symlink_metadata(&path)
                             .ok()
+                            .filter(|m| m.file_type().is_file())
+                            .and_then(|_| std::fs::read(&path).ok())
                             .map(|b| area_icons::data_url(&b))
                     }
                     _ => None,
@@ -282,8 +287,20 @@ impl PinStore {
         self.gate.check()?;
         let png = area_icons::icon_png_from(source)?;
         let dir = area_icons::icons_dir(&self.dir);
+        let linked = || {
+            CortexError::Conflict(
+                "The area icons folder is a symbolic link: Cortex does not write through it.".into(),
+            )
+        };
+        // Review L2: a symbolic link there is refused, never followed.
+        if crate::chat::attachments::is_symlink(&dir) {
+            return Err(linked());
+        }
         std::fs::create_dir_all(&dir)
             .map_err(|e| CortexError::io("creating the icons folder failed", &e))?;
+        if !crate::chat::attachments::real_folders(&self.dir, &dir) {
+            return Err(linked());
+        }
         let name = area_icons::image_name(area_id);
         // The new picture waits beside the old one until the entry is written: a failed write of
         // `tauri-areas.json` leaves the previous icon (and its file) as it was.
@@ -359,12 +376,18 @@ impl PinStore {
             .filter(|i| i.kind == IconKind::Image.as_str())
             .map(|i| i.value.as_str())
             .collect();
+        // Review L2: only in a real folder, and never a symbolic link (nor what it points at).
+        let icons_dir = area_icons::icons_dir(&self.dir);
+        let real = crate::chat::attachments::real_folders(&self.dir, &icons_dir);
         for icon in g.icons_before.values() {
-            if icon.kind == IconKind::Image.as_str()
+            let path = icons_dir.join(&icon.value);
+            if real
+                && icon.kind == IconKind::Image.as_str()
                 && !kept.contains(&icon.value.as_str())
                 && area_icons::safe_image_name(&icon.value)
+                && !crate::chat::attachments::is_symlink(&path)
             {
-                let _ = std::fs::remove_file(area_icons::icons_dir(&self.dir).join(&icon.value));
+                let _ = std::fs::remove_file(path);
             }
         }
         g.icons_before = g.file.icons.clone();

@@ -11,6 +11,7 @@
 //!   the prompt's «Attached files» block is rebuilt from it at send time ([`prompt`]).
 
 use crate::error::{CortexError, CortexResult};
+use crate::platform::fs_safety::FileId;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -226,7 +227,7 @@ fn plain_relative(rel: &str) -> bool {
 /// `attachments/` folder (`attachments/<chat>/<name>` or `bots/<slug>/attachments/<chat>/<name>`),
 /// not a symlink, and still inside the data folder once resolved.
 pub fn resolve(data_dir: &Path, rel: &str) -> CortexResult<PathBuf> {
-    resolve_meta(data_dir, rel).map(|(p, _)| p)
+    resolve_meta(data_dir, rel).map(|(p, _, _)| p)
 }
 
 /// `true` if no folder from `data_dir` (excluded: the data folder itself may be a link, as `/tmp`)
@@ -250,7 +251,8 @@ pub fn real_folders(data_dir: &Path, dir: &Path) -> bool {
     true
 }
 
-fn resolve_meta(data_dir: &Path, rel: &str) -> CortexResult<(PathBuf, std::fs::Metadata)> {
+/// The path, its metadata and its identity, both taken when it is checked.
+fn resolve_meta(data_dir: &Path, rel: &str) -> CortexResult<(PathBuf, std::fs::Metadata, FileId)> {
     let bad = || CortexError::InvalidData("Not an attachment of a chat.".into());
     if !plain_relative(rel) {
         return Err(bad());
@@ -262,6 +264,8 @@ fn resolve_meta(data_dir: &Path, rel: &str) -> CortexResult<(PathBuf, std::fs::M
     }
     let path = data_dir.join(rel);
     let meta = std::fs::symlink_metadata(&path)
+        .map_err(|_| CortexError::NotFound("File no longer available.".into()))?;
+    let id = crate::platform::fs_safety::id_from_meta(&meta, &path, false)
         .map_err(|_| CortexError::NotFound("File no longer available.".into()))?;
     if !meta.file_type().is_file() {
         return Err(bad());
@@ -275,18 +279,18 @@ fn resolve_meta(data_dir: &Path, rel: &str) -> CortexResult<(PathBuf, std::fs::M
     if !real.starts_with(&root) {
         return Err(bad());
     }
-    Ok((path, meta))
+    Ok((path, meta, id))
 }
 
 /// Opens a checked file without following a link, and only if it is still the file checked.
-fn open_checked(path: &Path, meta: &std::fs::Metadata) -> CortexResult<std::fs::File> {
+fn open_checked(path: &Path, checked: FileId) -> CortexResult<std::fs::File> {
     use crate::platform::fs_safety;
     let f = fs_safety::open_no_follow(std::fs::OpenOptions::new().read(true), path)
         .map_err(|e| CortexError::io("attachment", &e))?;
     let opened = f
         .metadata()
         .map_err(|e| CortexError::io("attachment", &e))?;
-    if !fs_safety::same_file(&f, &opened, path, meta, false) || !opened.is_file() {
+    if !fs_safety::is_checked_file(&f, &opened, checked) || !opened.is_file() {
         return Err(CortexError::InvalidData(
             "Not an attachment of a chat.".into(),
         ));
@@ -296,8 +300,8 @@ fn open_checked(path: &Path, meta: &std::fs::Metadata) -> CortexResult<std::fs::
 
 /// The bytes of a stored attachment (thumbnails, the read-only viewer), at most [`MAX_FILE_BYTES`].
 pub fn read(data_dir: &Path, rel: &str) -> CortexResult<Vec<u8>> {
-    let (path, meta) = resolve_meta(data_dir, rel)?;
-    let f = open_checked(&path, &meta)?;
+    let (path, _, id) = resolve_meta(data_dir, rel)?;
+    let f = open_checked(&path, id)?;
     let mut out = vec![];
     f.take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut out)
@@ -396,6 +400,9 @@ fn too_large() -> String {
 pub fn copy_in(data_dir: &Path, dir: &Path, source: &Path) -> CortexResult<Attachment> {
     let meta = std::fs::symlink_metadata(source)
         .map_err(|_| CortexError::NotFound("The file does not exist or cannot be read.".into()))?;
+    // Its identity now, with the check (on Windows a later lookup could see a swapped file).
+    let checked = crate::platform::fs_safety::id_from_meta(&meta, source, false)
+        .map_err(|_| CortexError::NotFound("The file does not exist or cannot be read.".into()))?;
     let ft = meta.file_type();
     if ft.is_symlink() {
         return Err(CortexError::InvalidData(
@@ -420,9 +427,7 @@ pub fn copy_in(data_dir: &Path, dir: &Path, source: &Path) -> CortexResult<Attac
         let opened = f
             .metadata()
             .map_err(|_| CortexError::InvalidData("The file cannot be read.".into()))?;
-        if !crate::platform::fs_safety::same_file(&f, &opened, source, &meta, false)
-            || !opened.is_file()
-        {
+        if !crate::platform::fs_safety::is_checked_file(&f, &opened, checked) || !opened.is_file() {
             return Err(CortexError::InvalidData(
                 "The file changed while it was being attached.".into(),
             ));
@@ -496,7 +501,7 @@ pub fn for_message(data_dir: &Path, dir: &Path, rels: &[String]) -> CortexResult
         if out.iter().any(|a| &a.path == rel) {
             continue;
         }
-        let (path, meta) = resolve_meta(data_dir, rel)?;
+        let (path, meta, _) = resolve_meta(data_dir, rel)?;
         if path.parent() != Some(dir) {
             return Err(CortexError::InvalidData(
                 "That attachment belongs to another chat.".into(),

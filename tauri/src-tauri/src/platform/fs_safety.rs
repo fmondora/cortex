@@ -37,8 +37,14 @@ pub use imp::{
     make_private_dir, make_private_file, open_no_follow, open_private, script_interpreter,
 };
 
-/// Is the opened file (`opened`, its metadata `opened_meta`) the one checked at `path` (its metadata
-/// `checked`, taken with or without following a link)?
+/// Is the opened file the one whose identity was taken (`id_from_meta`) when its path was checked?
+pub fn is_checked_file(opened: &File, opened_meta: &Metadata, checked: FileId) -> bool {
+    id_of_file(opened, opened_meta).is_ok_and(|id| id == checked)
+}
+
+/// Is the opened file (`opened`, its metadata `opened_meta`) the one at `path` now (its metadata
+/// `checked`, taken with or without following a link)? On Windows the identity of `path` is read
+/// at this call: to compare with an earlier check use [`is_checked_file`].
 pub fn same_file(
     opened: &File,
     opened_meta: &Metadata,
@@ -164,10 +170,10 @@ mod imp {
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, CREATE_ALWAYS,
-        CREATE_NEW, FILE_APPEND_DATA, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        FILE_WRITE_DATA, OPEN_ALWAYS,
+        CREATE_NEW, FILE_APPEND_DATA, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, FILE_WRITE_DATA, OPEN_ALWAYS,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -203,8 +209,12 @@ mod imp {
     }
 
     /// Volume serial number + file index of the file at `path` (a link itself when `follow` is
-    /// false), read through a handle opened only to query attributes.
-    pub fn id_from_meta(_meta: &Metadata, path: &Path, follow: bool) -> std::io::Result<FileId> {
+    /// false), read through a handle opened only to query attributes. Unlike macOS (where the
+    /// identity is in `meta`) this looks the path up again, so callers that check a path and open
+    /// it later take the identity **when they check** (`chat::attachments`); and the file found
+    /// must still be the one `meta` describes (link or not, folder or not, same creation time),
+    /// or the answer is an error.
+    pub fn id_from_meta(meta: &Metadata, path: &Path, follow: bool) -> std::io::Result<FileId> {
         let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
         if !follow {
             flags |= FILE_FLAG_OPEN_REPARSE_POINT;
@@ -214,7 +224,18 @@ mod imp {
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
             .custom_flags(flags)
             .open(path)?;
-        Ok(id_of(&info(f.as_raw_handle() as HANDLE)?))
+        let i = info(f.as_raw_handle() as HANDLE)?;
+        let kind = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY;
+        let created = ((i.ftCreationTime.dwHighDateTime as u64) << 32)
+            | i.ftCreationTime.dwLowDateTime as u64;
+        if i.dwFileAttributes & kind != meta.file_attributes() & kind
+            || created != meta.creation_time()
+        {
+            return Err(std::io::Error::other(
+                "the file changed after it was checked",
+            ));
+        }
+        Ok(id_of(&i))
     }
 
     pub fn id_of_file(file: &File, _meta: &Metadata) -> std::io::Result<FileId> {
@@ -549,10 +570,13 @@ mod windows_tests {
         assert!(open_no_follow(OpenOptions::new().read(true), &link).is_err());
         assert!(open_no_follow(OpenOptions::new().read(true), &target).is_ok());
         let meta = std::fs::symlink_metadata(&link).unwrap();
+        let target_meta = std::fs::metadata(&target).unwrap();
         assert_ne!(
             id_from_meta(&meta, &link, false).unwrap(),
-            id_from_meta(&meta, &target, true).unwrap()
+            id_from_meta(&target_meta, &target, true).unwrap()
         );
+        // The junction's metadata does not describe its target: no identity for it.
+        assert!(id_from_meta(&meta, &target, true).is_err());
         std::fs::remove_dir(&link).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -599,10 +623,21 @@ mod windows_tests {
         let mb = std::fs::metadata(&b).unwrap();
         let ia = id_from_meta(&ma, &a, true).unwrap();
         assert_eq!(ia, id_from_meta(&mb, &b, true).unwrap());
-        assert_ne!(ia, id_from_meta(&ma, &c, true).unwrap());
+        let mc = std::fs::metadata(&c).unwrap();
+        let ic = id_from_meta(&mc, &c, true).unwrap();
+        assert_ne!(ia, ic);
         let f = std::fs::File::open(&b).unwrap();
         assert_eq!(id_of_file(&f, &mb).unwrap(), ia);
         assert!(same_file(&f, &mb, &a, &ma, true));
+        assert!(is_checked_file(&f, &mb, ia));
+        drop(f);
+        // Checked, then swapped before the open: the opened file is not the one checked.
+        std::fs::remove_file(&b).unwrap();
+        std::fs::rename(&c, &b).unwrap();
+        let f = std::fs::File::open(&b).unwrap();
+        let mf = f.metadata().unwrap();
+        assert!(!is_checked_file(&f, &mf, ia));
+        assert!(is_checked_file(&f, &mf, ic));
         drop(f);
         let _ = std::fs::remove_dir_all(&d);
     }

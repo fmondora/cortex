@@ -890,3 +890,57 @@ Francesco before the spec.*
 - The model is documented in `tauri/README.md` (Chat and terminal section).
 
 Related: I25.
+
+## I27 · Updates: Francesco ships a new Cortex, other people get it and install it · `release`
+
+*Asked on 10 Dec 2026, planned for the evening batch of 10 Dec 2026.*
+
+**Today.**
+- No updater: `tauri-plugin-updater` is not in `tauri/src-tauri/Cargo.toml`, and `tauri/src-tauri/tauri.conf.json`
+  has no `updater` section (checked on 10 Dec 2026). There is no `.github/workflows/`.
+- Every new build is copied by hand into `~/Applications` (I21).
+- Builds are ad-hoc signed (`"signingIdentity": "-"` in `tauri.conf.json`) and not notarized, so on another Mac
+  Gatekeeper blocks them.
+- The version is `0.1.0` in both `tauri.conf.json` and `Cargo.toml` and has never been bumped.
+
+**Use case.** Francesco changes Cortex and tags a version. People who use Cortex see «Update available ·
+<version>» with the release notes inside the app, click Install, and the app downloads, verifies, replaces itself
+and relaunches. Nobody needs the repo or a toolchain.
+
+**Proposal.**
+- Builds are made by CI, not by a Mac. A GitHub Actions workflow, triggered by a version tag (`v*`), runs on a
+  macOS runner and:
+  - builds the universal (arm64 + x86_64) `.app`;
+  - signs it with a Developer ID certificate, notarizes it and staples the ticket;
+  - signs the updater artifact with the Tauri updater key;
+  - publishes a GitHub Release with `latest.json`.
+- Secrets live only in GitHub Actions secrets, set by Francesco. No bot or Session ever sees them.
+- Same commit → same artifacts. The version comes from the tag and must match `tauri.conf.json` and `Cargo.toml`;
+  the workflow fails otherwise.
+- App: `tauri-plugin-updater` with the public key embedded.
+  - Checks at launch and every 6 h, plus «Check for updates» in Settings.
+  - Shows the version and the release notes.
+  - Never installs without a click.
+  - Refuses an artifact whose signature does not verify.
+  - The update leaves the data folder untouched.
+- Channels: `stable` only at first; maybe `beta` later.
+- The PM bot keeps building locally only for verification, never for distribution.
+
+**Open decisions (owner: Francesco).**
+- Is `github.com/fmondora/cortex` public or private? A private repo cannot serve the updater manifest
+  anonymously; then a public release repo or another host is needed.
+- Which Apple Developer account signs and notarizes: personal or company?
+- Who are the "people"? If they are colleagues on company Macs, check the company IT/security policy for
+  distributing internal apps.
+- Release cadence, and who may tag.
+
+**Acceptance criteria.**
+- A tag push produces a notarized, stapled release in CI, with `latest.json`.
+- On a second Mac or user, an installed older build shows the update within one check, installs it with one click
+  and relaunches on the new version.
+- A tampered artifact is refused.
+- `spctl -a -vv` accepts the app.
+- No secret appears in the repo or in the logs.
+- A local `npx tauri build` still works without the secrets (updater signing skipped).
+
+Related: I21.

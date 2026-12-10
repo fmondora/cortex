@@ -223,6 +223,7 @@ fn dead_pid_is_replaced() {
     assert_eq!((now.app.as_str(), now.pid), ("tauri", 4242));
 }
 
+#[cfg(unix)]
 #[test]
 fn isolated_folder_not_writable() {
     use std::os::unix::fs::PermissionsExt;
@@ -280,6 +281,7 @@ fn override_on_the_real_folder_is_not_isolated() {
     assert!(!real.join("sotto").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn override_via_symlink_to_the_real_folder_is_not_isolated() {
     let home = tmp();

@@ -294,6 +294,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn check_finds_broken_newer_legacy_and_links_without_touching_anything() {
     let dir = tmp();

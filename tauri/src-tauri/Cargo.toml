@@ -17,7 +17,6 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
-libc = "0.2"
 tauri-plugin-dialog = "2"
 notify = "8"
 uuid = { version = "1", features = ["v4"] }
@@ -31,6 +30,10 @@ unicode-segmentation = "1"
 
 [dev-dependencies]
 tempfile = "3"
+
+# T27a (I28): the Unix APIs only on Unix; every use is in `src/platform/`.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # The notes' fingerprint (SHA-256) at full speed in debug builds too: with sha2 unoptimized a 2 MB
 # note cost tens of ms at every read and check (T4 smoke).

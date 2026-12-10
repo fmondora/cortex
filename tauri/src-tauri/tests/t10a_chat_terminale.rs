@@ -1,6 +1,7 @@
 //! T10a: a chat that becomes a terminal (same Claude session), cap on agent processes, busy folder.
 //! All in /tmp with the FAKE Claude (`tests/fixtures/fake-claude`, interactive mode without `-p`),
 //! fake HOME, shell `/bin/sh`. Never the real `claude`.
+#![cfg(unix)]
 
 mod common;
 

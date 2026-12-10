@@ -372,6 +372,7 @@ fn listing(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlinked_icons_folder_is_never_read_written_or_emptied() {
     let e = env();
@@ -397,6 +398,7 @@ fn a_symlinked_icons_folder_is_never_read_written_or_emptied() {
     assert_eq!(listing(&outside), before);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlinked_icon_image_is_neither_read_nor_followed_on_removal() {
     let e = env();

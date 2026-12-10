@@ -5,6 +5,7 @@
 //!
 //! All under a fake `HOME` in /tmp: the cache is in `<home>/.claude/plugins`, next to a
 //! `<home>/.claude/projects` put there on purpose that must **never** be opened (links and `..` included).
+#![cfg(unix)]
 
 mod common;
 

@@ -3,6 +3,7 @@
 //! in /tmp), notary (chain and altered entries), challenges, budget, the «Fonderia» example with the
 //! fake Claude up to the first HITL gate, «Read with AI» with the fake agent.
 //! All under /tmp; no real `claude`.
+#![cfg(unix)]
 
 mod common;
 

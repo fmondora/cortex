@@ -754,3 +754,37 @@ resolution 0/1/many and undo; smoke `CORTEX_SMOKE=talk-to-cortex`: «@cortex pin
 500 ms, Undo removes it.
 
 Rounds: T23a, T23b (`docs/impl/T23-talk-to-cortex.md`).
+
+## I24 · «Running» shows agent processes working in an area, even when started outside Cortex · `usability`
+
+*Asked on 10 Dec 2026. Follows I1: I1 says who started what among the things Cortex started; this entry adds what
+Cortex did not start.*
+
+**Today.**
+- «Running» lists only what Cortex started itself (terminals, chat turns, bot turns, Sessions, pipelines,
+  schedules).
+- An agent started from a terminal or a script — a driver script, or the user's own `claude` in a shell — can be
+  working in an area folder or in one of its Session worktrees, and «Running» does not show it.
+- So neither the user nor the PM bot can see that the area is busy: they may merge a Session or start work that
+  conflicts with the agent already editing those files.
+
+**Proposal.**
+- Detect `claude`, `codex` and `qwen` processes whose working directory is inside an enabled area folder or inside
+  one of its Session worktrees.
+- Show them in «Running» as items marked «outside Cortex», with the same lines as I1 where they apply: agent, area ·
+  folder (area or Session `cortex/<slug>`), pid, since when.
+- Read-only: Cortex never stops, signals or attaches to them. No Stop button, no kill on exit (`stop_all` and the
+  Session cleanup ignore them).
+- Detection runs only while the «Running» page or the «Running now» strip is open; nothing is polled when they are
+  closed, and the bar 1 badge counts only what Cortex started.
+
+**Acceptance criteria.**
+- A `claude` started in a terminal inside an area folder appears in «Running» within 10 s, with pid, agent, folder
+  and start time; the same inside a Session worktree.
+- It disappears within 10 s after the process exits.
+- No process whose working directory is outside the enabled area folders and their Session worktrees is listed
+  (tested with an agent in another folder and a non-agent process in an area folder).
+- No new macOS permission prompt (no Full Disk Access, no Accessibility).
+- Zero cost when «Running» is closed: no process scan runs (checked by a counter in a test).
+
+Related: I1.

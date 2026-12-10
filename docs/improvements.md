@@ -925,14 +925,32 @@ and relaunches. Nobody needs the repo or a toolchain.
   - The update leaves the data folder untouched.
 - Channels: `stable` only at first; maybe `beta` later.
 - The PM bot keeps building locally only for verification, never for distribution.
+- Install location: `~/Applications` by default, so the updater can replace the app without admin rights on
+  managed Macs.
+- If IT mandates distribution via MDM, the in-app updater only notifies («Update available · <version>») and
+  links to the managed install; it never replaces the app itself.
 
-**Open decisions (owner: Francesco).**
-- Is `github.com/fmondora/cortex` public or private? A private repo cannot serve the updater manifest
-  anonymously; then a public release repo or another host is needed.
-- Which Apple Developer account signs and notarizes: personal or company?
-- Who are the "people"? If they are colleagues on company Macs, check the company IT/security policy for
-  distributing internal apps.
-- Release cadence, and who may tag.
+**Decisions (10 Dec 2026).**
+- `github.com/fmondora/cortex` becomes public, so GitHub Releases serve `latest.json` and the bundle anonymously.
+- The people are colleagues on TeamSystem-managed Macs.
+- Signing and notarization: Francesco has no Apple Developer account yet.
+  - Preferred: the company's Apple Developer organization account; the app is signed with TeamSystem's
+    Developer ID team.
+  - Fallback: a personal Apple Developer Program membership.
+  - Excluded: unsigned or un-notarized distribution, and asking colleagues to bypass Gatekeeper.
+- Still open: release cadence, and who may tag.
+
+**Blockers before any release (owner: Francesco; none can be done by a bot).**
+- Before making the repo public:
+  - scan the full git history for secrets and personal data, not just HEAD;
+  - choose a license and check the licenses of the dependencies;
+  - confirm with TeamSystem Legal who owns the code (work done for/at TeamSystem).
+- Before distributing to colleagues:
+  - approval from TeamSystem IT/Security: managed Macs, possible MDM allow-listing by Team ID, whether
+    self-updating apps are allowed or IT prefers distributing via MDM;
+  - approval from Compliance under the internal AI policy: Cortex runs AI agents on work data;
+  - obtain the Developer ID certificate and a notarization credential (App Store Connect API key), and store
+    them only as GitHub Actions secrets.
 
 **Acceptance criteria.**
 - A tag push produces a notarized, stapled release in CI, with `latest.json`.

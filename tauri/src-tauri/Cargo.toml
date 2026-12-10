@@ -35,6 +35,18 @@ tempfile = "3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# T27b–T27d (I28): the Win32 APIs of `src/platform/` (MIT OR Apache-2.0), already in the tree through
+# Tauri, the same version; only the features used.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Console",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
 # The notes' fingerprint (SHA-256) at full speed in debug builds too: with sha2 unoptimized a 2 MB
 # note cost tens of ms at every read and check (T4 smoke).
 [profile.dev.package.sha2]

@@ -612,6 +612,66 @@ fn create_runs_from_an_edit_chat_and_undo_moves_it_to_the_trash() {
 }
 
 #[test]
+fn create_refuses_hidden_folders_and_instruction_files() {
+    let e = env();
+    // A symlink inside the area that leads to a hidden folder.
+    std::fs::create_dir_all(e.water.join(".claude/commands")).unwrap();
+    std::os::unix::fs::symlink(e.water.join(".claude"), e.water.join("tools")).unwrap();
+    let before = walk_all(&e.water);
+    for origin in [
+        turn(Origin::Area {
+            area_id: WATER.into(),
+            edit: true,
+        }),
+        in_water(),
+    ] {
+        for (args, says) in [
+            (json!({ "title": "deploy", "folder": ".claude/commands" }), "“.claude” is a hidden folder"),
+            (json!({ "title": "x", "folder": "a/.hidden/b" }), "“.hidden” is a hidden folder"),
+            (json!({ "title": "x", "folder": "./.git" }), "“.git” is a hidden folder"),
+            (json!({ "title": "x", "folder": "tools/commands" }), "leads to the hidden folder “.claude”"),
+            (json!({ "title": "x", "folder": "tools/commands/new" }), "leads to the hidden folder “.claude”"),
+            (json!({ "title": "CLAUDE" }), "“CLAUDE.md” would become instructions"),
+            (json!({ "title": "claude.md" }), "“CLAUDE.md” would become instructions"),
+            (json!({ "title": "CLAUDE.local" }), "“CLAUDE.local.md” would become instructions"),
+            (json!({ "title": " Agents " }), "“AGENTS.md” would become instructions"),
+            (json!({ "title": "AGENT\u{17F}" }), "“AGENTS.md” would become instructions"),
+            (json!({ "title": "agents.override" }), "“AGENTS.override.md” would become instructions"),
+            (json!({ "title": "QWEN" }), "“QWEN.md” would become instructions"),
+            (json!({ "title": "Claude", "folder": "notes" }), "“CLAUDE.md” would become instructions"),
+        ] {
+            let err = e.cortex.call(&origin, ca::CREATE, &args).unwrap_err();
+            assert!(err.contains(says), "{args}: {err}");
+        }
+    }
+    assert_eq!(walk_all(&e.water), before, "nothing was written");
+    assert!(e.lines().is_empty(), "no pending question either");
+    // A visible folder and an ordinary title still work.
+    let t = turn(Origin::Area {
+        area_id: WATER.into(),
+        edit: true,
+    });
+    let v = ok(e.cortex.call(&t, ca::CREATE, &json!({ "title": "Claude notes", "folder": "notes" })));
+    assert_eq!(v["path"], "notes/Claude notes.md");
+}
+
+fn walk_all(root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for en in std::fs::read_dir(&d).unwrap() {
+            let p = en.unwrap().path();
+            if p.is_dir() && !p.is_symlink() {
+                stack.push(p.clone());
+            }
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
 fn create_undo_is_refused_after_an_edit() {
     let e = env();
     let t = turn(Origin::Area {

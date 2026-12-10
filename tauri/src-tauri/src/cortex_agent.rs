@@ -63,6 +63,51 @@ pub const TOOLS: [&str; 8] = [
     knowledge_tools::SEARCH,
     knowledge_tools::READ,
 ];
+/// File names the engines load as instructions (Claude Code, Codex, Gemini, Qwen): Cortex never
+/// creates a note with one of them.
+pub const AGENT_INSTRUCTION_FILES: [&str; 6] = [
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "GEMINI.md",
+    "QWEN.md",
+];
+
+/// A name as a case-insensitive file system compares it (APFS folds `ſ` to `s` and the Kelvin sign
+/// to `k`, beyond the usual lower case).
+fn fold_name(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            '\u{17F}' => 's',
+            '\u{212A}' => 'k',
+            c => c,
+        })
+        .collect()
+}
+
+/// The first hidden segment of `folder` once its deepest existing part is resolved (symlinks
+/// followed) relative to the resolved `root`. `None`: none, or the folder does not resolve inside the
+/// root (`ensure_dir` refuses that one).
+fn resolved_hidden_segment(root: &Path, folder: &str) -> Option<String> {
+    if folder.is_empty() {
+        return None;
+    }
+    let root = root.canonicalize().ok()?;
+    let mut probe = root.join(folder);
+    while std::fs::symlink_metadata(&probe).is_err() {
+        if !probe.pop() || probe == root {
+            return None;
+        }
+    }
+    let real = probe.canonicalize().ok()?;
+    let rel = real.strip_prefix(&root).ok()?;
+    rel.components()
+        .filter_map(|c| c.as_os_str().to_str())
+        .find(|s| s.starts_with('.'))
+        .map(String::from)
+}
 /// At most this many choices in an `ambiguous` answer.
 pub const MAX_CHOICES: usize = 8;
 /// The area panes `cortex_open` can show: the UI's pane id and its name.
@@ -1065,6 +1110,34 @@ impl Cortex {
                 .ok_or_else(|| format!("Refused: the folder “{f}” is outside the area."))?,
             None => String::new(),
         };
+        if let Some(hidden) = folder.split('/').find(|s| s.starts_with('.')) {
+            return Err(format!(
+                "Refused: “{hidden}” is a hidden folder. Notes go only in visible folders of the area."
+            ));
+        }
+        // The folder as it resolves on disk: a symlink inside the area must not lead to a hidden one.
+        if let Some(hidden) = resolved_hidden_segment(Path::new(&area.root_path), &folder) {
+            return Err(format!(
+                "Refused: “{folder}” leads to the hidden folder “{hidden}”. Notes go only in visible folders of the area."
+            ));
+        }
+        {
+            use crate::files::doc::{file_stem_from_title, removing_markdown_extension};
+            // «CLAUDE» and «CLAUDE.md» alike, in any folder (the engines also load nested ones).
+            let file = format!(
+                "{}.md",
+                removing_markdown_extension(&file_stem_from_title(title))
+            );
+            let folded = fold_name(&file);
+            if let Some(n) = AGENT_INSTRUCTION_FILES
+                .iter()
+                .find(|n| fold_name(n) == folded)
+            {
+                return Err(format!(
+                    "Refused: a note called “{n}” would become instructions for the agents. Use another title."
+                ));
+            }
+        }
         let template = match arg(args, &["template"]) {
             Some(q) => {
                 let all = templates();

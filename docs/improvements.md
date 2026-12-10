@@ -1079,3 +1079,73 @@ reading the code; sizes are rough (S < 1 day, M 1–3 days, L > 3 days).
 - macOS tests and smokes are unchanged and green.
 
 Related: I27.
+
+## I29 · Areas show a live activity dot, like bots · `usability`
+
+*Asked by Francesco on 10 Dec 2026: «when an area has Sessions running or a Claude running, show the blinking green
+dot as on bots, but on the area».*
+
+**Today.**
+- Bots in bar 1 show `StatusDot` (`tauri/src/bots/BotIcon.tsx:29`, rendered in `tauri/src/shell/Rail.tsx:227`):
+  paused = `bg-muted`, running = `bg-[var(--add-fg)] animate-pulse`, queued = amber `#c98a1b`, seeking (wants
+  you, pending memory, soul proposal) = `bg-[var(--del-fg)]`. Its order is paused > running > queued > seeking.
+- Areas in bar 1 (`Rail.tsx:318`, one `RailButton` with `AreaMark` per project) show nothing about activity; the
+  only badge is the «missing folder» mark (`missing-mark`).
+- The state that knows what runs per area is already in the UI, pushed by events (no polling):
+  - `useAttention.running` (`tauri/src/state/attention.ts`), reloaded on `running-changed`: `RunningItem` with
+    `projectId`, `kind` (`chatTurn`, `terminal`, `session`, `bot`, `pipeline`), `workdir`, `startedBy`. Terminals
+    are registered only when their program is an agent (`terminal/store.rs:1056`, `record.program.is_agent()`),
+    not plain shells.
+  - `useAttention.attentions`, reloaded on `attentions-changed`: `Attention` with `projectId` and `kind`
+    (`sessionReady`, `chatDenied`, `pipelineGate`, `terminalBell`, …).
+  - Sessions: `SessionView.agentRunning` and `status` (`waiting` = waiting for review), refreshed on
+    `sessions-changed` with the `projectId`.
+  - Bot queues per area: `useBots.queues[projectId]` (`ProjectQueue`: `running`, `max`, `queued`).
+- Not in that state: checks (`.cortex/checks.json`) are not a `RunningKind`, so a running check is invisible to
+  «Running» and would be to the dot.
+- «Running» has no area filter in the selection (`{ kind: 'running' }`); `RunningList` already takes a `filter`
+  prop, used by the agentic pane to filter by `projectId`.
+- `animate-pulse` on the bot dot is not guarded by `prefers-reduced-motion`; the reduced-motion rules in
+  `index.css` cover only Cortex's own animations.
+
+**Proposal.**
+- The same dot on the area tile in bar 1: same size, ring, position and colors as `StatusDot`, factored into one
+  presentational component used by both (the bot keeps its own state mapping).
+- State per area, derived in a pure function from the stores above (no new IPC, no polling):
+  - **red** (wants you): an unresolved, non-`info` Attention with that `projectId`; a Session in `waiting`; a
+    chat or terminal agent asking for the user (already Attentions: `chatDenied` when the chat is not on screen,
+    `terminalBell` / `terminalSilence` for an agent terminal; `hub.rs`).
+  - **green, pulsing** (working): any `RunningItem` with that `projectId` (Session agent, agent terminal —
+    `claude`, `codex`, `qwen` —, chat turn, bot turn, pipeline run), or a `SessionView` with `agentRunning`.
+    Checks count once they become a `RunningKind` (a `check` kind added to `running.rs`, in scope for this item).
+  - **amber** (queued): `queues[projectId].queued > 0` and nothing running.
+  - **none**: idle.
+- Precedence **red > green > amber**: red is the only state that needs the user and the work stops until they act,
+  so it must not hide behind a pulse; green over amber because queued work in an area that is already working
+  adds nothing to know at a glance. This differs on purpose from the bot dot (running > seeking); aligning the bot
+  dot is out of scope.
+- Tooltip sums it up, built from the same data as `runningSummary`: «2 running: Session "Fix round", terminal
+  Claude Code» · «1 waiting for you: Session "Fix round" ready for review» · «1 queued».
+- Clicking the dot opens «Running» filtered on the area (the selection gains an optional `projectId`, the page
+  passes it to `RunningList` as a filter, with a «Show all» to clear it); clicking the tile elsewhere keeps
+  opening the area.
+- Later, with I24: agents started outside Cortex count as green too, marked «outside Cortex» in the tooltip.
+- Reduced motion: under `prefers-reduced-motion: reduce` the dot is steady (no pulse), for areas and bots alike.
+
+**Acceptance criteria.**
+- Vitest for the state function and the rendered tile:
+  - idle → no dot;
+  - Session agent running → green, pulsing;
+  - only waiting for the user (Attention or Session `waiting`) → red;
+  - only queued → amber;
+  - precedence: red + green → red, green + amber → green, red + amber → red;
+  - items of another area do not light this area.
+- The tooltip lists what runs, waits and is queued, with counts.
+- Clicking the dot opens «Running» showing only that area's items; «Show all» clears the filter.
+- The dot appears within 1 s of a Session starting and disappears within 1 s of it finishing (hand check in a real
+  window).
+- No extra IPC calls when nothing runs: over 10 s idle the count of IPC calls is the same with and without the dot
+  (counted in a test with the fake backend).
+- Under `prefers-reduced-motion: reduce` the dot has no animation (tested on the class/style), for areas and bots.
+
+Related: I1, I24.

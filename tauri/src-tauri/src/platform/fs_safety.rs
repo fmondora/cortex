@@ -167,7 +167,14 @@ mod imp {
         Err(PlatformError::NotSupported.into())
     }
 
-    pub fn is_executable(_meta: &Metadata, _path: &Path) -> bool {
-        false
+    /// No executable bit: a file Windows runs by its extension (`PATHEXT`).
+    pub fn is_executable(_meta: &Metadata, path: &Path) -> bool {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return false;
+        };
+        let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        exts.split(';')
+            .filter_map(|e| e.strip_prefix('.'))
+            .any(|e| e.eq_ignore_ascii_case(ext))
     }
 }

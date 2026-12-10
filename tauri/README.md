@@ -4608,10 +4608,25 @@ same order, same error text, byte-identical argv).
 Unix APIs (`/bin/sh` fakes, `PermissionsExt`, `libc::kill`, symlinks) are gated `cfg(unix)`, whole files or single
 tests; their assertions are unchanged.
 
-**Windows status (T27a).** Compiles; nothing runs yet. These answer `NotSupported` or do nothing on Windows:
-- `process::spawn_in_group` (so agents, chat turns, checks, MCP probes, pipeline commands and agent detection do not
-  start), `signal`, `signal_group`, `is_alive`/`group_alive`/`pid_alive` (false), `wait_exit_no_reap` (returns at
-  once), `exit_signal` (none), `pty_foreground_group` (none), `shell_env` (none; fallback `cmd.exe`);
+**Processes and terminals (T27b).** Each guarantee, Windows side:
+
+| Guarantee | Windows | Status |
+|---|---|---|
+| No orphans | one Job Object per spawned tree with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the child is created suspended (`CREATE_SUSPENDED`, `CREATE_NEW_PROCESS_GROUP`), assigned, then resumed, so it runs no code outside the job; the job handle lives until the tree is empty, and closing it (Cortex exiting, however) kills what is left | compiled, not run (`a_tree_of_three_processes_is_stopped_with_no_survivor`) |
+| Soft, then hard stop | the same `escalate` and the same grace periods as macOS: `SIGHUP`/`SIGTERM` = Ctrl+Break to the child's process group, `SIGKILL` = `TerminateJobObject` | compiled, not run. **Gap**: Ctrl+Break reaches the child only when Cortex shares its console (tests, `tauri dev`); the app has none (its children get a hidden console, `CREATE_NO_WINDOW`), so there the soft stop does nothing and the hard stop follows after the grace period |
+| Exit without reaping | `WaitForSingleObject` on a duplicate of the process handle the registry keeps open: Windows never reuses a pid while a handle is open | compiled, not run (`the_exit_is_seen_without_reaping_and_the_code_is_kept`) |
+| Liveness | the job's active processes (`JobObjectBasicAccountingInformation`), `GetExitCodeProcess` = `STILL_ACTIVE`; access denied = alive (as `EPERM`) | compiled, not run |
+| Exit signal | none: a process ends with an exit code (`TerminateJobObject` uses 1) | by design |
+| Terminal | ConPTY through `portable-pty`; the child is adopted into a job right after ConPTY starts it (`process::adopt`). Default shell `%COMSPEC%` (cmd.exe), chosen over PowerShell because it is always there, needs no execution policy and starts at once; a configured shell still wins. An agent runs directly in the ConPTY (no shell wrapper) | compiled, not run (`a_conpty_terminal_runs_echo_and_reads_its_output`). **Gaps**: no shell integration (marks, palette) for cmd/PowerShell; processes the shell starts before `adopt` are outside the job; an agent that is a `.cmd` shim in a terminal relies on CreateProcess' implicit `cmd.exe` (its arguments are a closed list: ids, model names, a settings path); no foreground job group |
+| Agent CLI discovery | no login shell: the app's `PATH` split on `;`, each folder tried with every `PATHEXT` extension (a name with an extension also as is); no extra known folders | compiled, not run (`a_cmd_shim_is_found_on_a_fake_path_through_pathext`) |
+| `.cmd`/`.bat` launch | `cmd.exe /d /s /c ""<shim>" "<arg>" …"` built by `process::cmd_line`: every argument in double quotes (metacharacters literal also when the shim passes `%*` on), `"` doubled, backslashes before a quote or the end doubled, `%` as `%%cd:~,%`, a line break refused. Used by the chat runner, Session agents, agent detection, checks and MCP probes | quoting tested on every target (`cmd_quoting_*`, `cmd_line_*`); launch compiled, not run (`a_batch_file_runs_through_cmd_with_its_arguments`) |
+| Pipeline commands | `%COMSPEC% /d /s /c "<command>"` (the command as written, for cmd.exe) | compiled, not run |
+| Permission lists | the Bash lists stay byte-identical; on Windows `cmd`, `start`, `runas`, `schtasks`, `wmic`, `rundll32`, `regsvr32`, `mshta`, `msiexec`, `wsl` count as wrappers and `powershell`, `wscript`, `cscript`, `bash.exe` as interpreters | compiled, not run |
+
+`windows-sys` 0.61 (MIT OR Apache-2.0, already in the tree through Tauri) is a `cfg(windows)` dependency with
+only the features used.
+
+**Still not supported on Windows** (`NotSupported`, no-op or placeholder):
 - `fs_safety::*` (identity, no-follow open, private files and folders, executable flag; `is_private` and
   `is_executable` false);
 - `paths::account_home` (none), `can_write` (false), `try_lock_exclusive` (false), `real_data_dir`
@@ -4625,6 +4640,7 @@ tests; their assertions are unchanged.
 |---|---|---|
 | `chrono` (Rust) | 0.4, `std`+`clock` only | ISO 8601 dates: validate `dateAdded` like Swift, write `startedAt` |
 | `libc` (Rust) | 0.2, `cfg(unix)` only (T27a) | the Unix APIs of `src/platform/`: process groups and signals, `waitid`, `flock`, `getpwuid_r`, `access`, `O_NOFOLLOW` |
+| `windows-sys` (Rust) | 0.61, `cfg(windows)` only (T27b), MIT OR Apache-2.0 | the Win32 APIs of `src/platform/`: Job Objects, process and thread handles, console control events; already in the tree through Tauri |
 | `tempfile` (Rust, dev) | 3 | test folders, created only under `/tmp` |
 | `@tauri-apps/api` | ^2.13 | `invoke` |
 | `@tauri-apps/cli` (dev) | ^2.13 | local build, no global installs |

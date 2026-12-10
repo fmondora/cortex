@@ -66,8 +66,10 @@ pub fn resting() -> bool {
 /// places, one removed) and `resume-all` (T22d: four launches, the whole saved state compared, a crash)
 /// and `pipeline-states` (T22e: the Fonderia with states up to the first HITL gate, the States view,
 /// zoom and Fit, the agent popover) and `chat-attachments` (T22f: an image and a PDF in an area chat and
-/// in a bot chat, the fake Claude hashing every listed path, a relaunch keeping the thumbnails).
-pub const MODES: [&str; 38] = [
+/// in a bot chat, the fake Claude hashing every listed path, a relaunch keeping the thumbnails) and
+/// `terminal-mode` (T24a: a Claude Code terminal's explicit permission mode, its linked chat, a mode
+/// change on the tab, a Shell's argv).
+pub const MODES: [&str; 39] = [
     "chat",
     "terminal",
     "session",
@@ -106,7 +108,11 @@ pub const MODES: [&str; 38] = [
     RESUME_MODE,
     STATES_MODE,
     ATTACH_MODE,
+    TERMINAL_MODE_MODE,
 ];
+
+/// T24a (I25): every Claude Code terminal starts in an explicit permission mode.
+pub const TERMINAL_MODE_MODE: &str = "terminal-mode";
 
 /// T22f (I22): attachments in area and bot chats (two launches).
 pub const ATTACH_MODE: &str = "chat-attachments";

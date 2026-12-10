@@ -32,6 +32,7 @@ import { ThemeProvider, useAppTheme } from './themes/ThemeProvider'
 import { L } from './ui/labels'
 import { getEntry } from './terminal/registry'
 import { runTerminalThemeSmoke } from './terminal/smoke'
+import { runTerminalModeSmoke } from './terminal/smokeMode'
 import { TempDataBanner } from './shell/TempDataBanner'
 import { runRestoreSmoke } from './shell/smokeRestore'
 import { closeTabFromMenu } from './files/NoteTabs'
@@ -623,6 +624,18 @@ function useTerminalThemeSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=terminal-mode (T24a, debug only): a Claude terminal's explicit mode (see `terminal/smokeMode.ts`). */
+function useTerminalModeSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'terminal-mode' || !api || started.current) return
+    started.current = true
+    void runTerminalModeSmoke(api, boot.projects.projects)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=restore (T11, debug only): two launches, the restore (see `shell/smokeRestore.ts`). */
 function useRestoreSmoke() {
   const boot = useApp((s) => s.boot)
@@ -875,6 +888,7 @@ export function Shell() {
   useT9Smoke()
   useEnglishSmoke()
   useTerminalThemeSmoke()
+  useTerminalModeSmoke()
   useRestoreSmoke()
   useReviewSmoke()
   useFocusReport()

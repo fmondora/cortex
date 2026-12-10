@@ -4,9 +4,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Lock, SquareTerminal } from 'lucide-react'
 import type { ChatMode, ChatWorkspace, Conversation, LockOwner } from '../ipc/types'
-import { L, P } from '../ui/labels'
+import { L, MODE_LABEL, P } from '../ui/labels'
 
-export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'Plan', edit: 'Edit' }
+export { MODE_LABEL }
 const MODE_HINT: Record<ChatMode, string> = {
   readOnly: 'Reads and searches, does not write.',
   plan: 'Proposes a plan, does not write.',

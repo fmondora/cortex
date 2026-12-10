@@ -696,6 +696,9 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     reopenTerminal: vi.fn(async (): Promise<TerminalInfo> => {
       throw { kind: 'notAvailable', message: 'no PTY in the tests' }
     }),
+    setTerminalMode: vi.fn(async (): Promise<TerminalInfo> => {
+      throw { kind: 'notAvailable', message: 'no PTY in the tests' }
+    }),
     writeTerminal: vi.fn(async () => undefined),
     resizeTerminal: vi.fn(async () => undefined),
     closeTerminal: vi.fn(async () => undefined),
@@ -1233,6 +1236,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     folderCheck: vi.fn(async (_p: string, _w: unknown): Promise<FolderCheck> => ({ path: '/tmp/x', owner: null, repository: true, dirtyFiles: 0 })),
     chatToNewSession: vi.fn(async (_p: string, chatId: string) => summaryOf(db.get(chatId)!)),
     smokeChatTerminalReport: vi.fn(async () => undefined),
+    smokeTerminalModeReport: vi.fn(async () => undefined),
     setTerminalAppearance: vi.fn(async () => undefined),
     smokeTerminalThemeReport: vi.fn(async () => undefined),
     loadState: vi.fn(async () => structuredClone(appState)),

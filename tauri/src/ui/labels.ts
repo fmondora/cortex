@@ -12,7 +12,7 @@
 // - «Running» is the menu item and the page; «Running now» is the strip of what is running.
 // - «Settings» in the bot too: the context is enough.
 
-import type { RunningKind } from '../ipc/types'
+import type { ChatMode, RunningKind } from '../ipc/types'
 import type { Pane } from '../state/work'
 
 export const L = {
@@ -184,6 +184,8 @@ export const L = {
   open: 'Open',
   delete: 'Delete',
   readOnly: 'Read-only',
+  // T24a: a Claude terminal's permission mode
+  restart: 'Restart',
   loading: 'Loading…',
   appearance: 'Appearance',
   data: 'Data',
@@ -305,6 +307,12 @@ export const L = {
 } as const
 
 export type LabelKey = keyof typeof L
+
+/** The chat modes' short labels: the chat footer, Settings › Chat and (T24a) the Claude terminal tab. */
+export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'Plan', edit: 'Edit' }
+
+/** T24a: the confirmation before a running Claude terminal restarts in another mode. */
+export const restartInModeQuestion = (mode: ChatMode) => `Restart Claude in ${MODE_LABEL[mode]} mode? A turn in progress is interrupted.`
 
 /** T12: fixed phrases and sentence fragments (not navigation, so not in sentence case). */
 export const P = {

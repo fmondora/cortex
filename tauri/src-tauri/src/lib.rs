@@ -931,7 +931,13 @@ pub struct TerminalsLoad {
 #[tauri::command]
 fn list_terminals(project_id: String, state: State<'_, AppState>) -> CortexResult<TerminalsLoad> {
     let p = state.project(&project_id)?;
-    let terminals = state.terminals.list(&p);
+    let mut terminals = state.terminals.list(&p);
+    // T24a: a Claude terminal never started since T24a shows the mode it will start in.
+    for t in terminals.iter_mut() {
+        if t.terminal.program == TerminalProgram::Claude && t.terminal.permission_mode.is_none() {
+            t.terminal.permission_mode = Some(state.terminals.claude_mode(&t.terminal));
+        }
+    }
     Ok(TerminalsLoad {
         terminals,
         warning: state.terminals.warning(&p.id),
@@ -994,6 +1000,24 @@ async fn reopen_terminal(
         )
     })
     .await
+}
+
+/// T24a: a Claude terminal's permission mode, chosen on its tab: Claude (re)starts in it in the same
+/// tab (`--resume`), a bound chat follows.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn set_terminal_mode(
+    project_id: String,
+    id: String,
+    mode: ChatMode,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<InvokeResponseBody>,
+    state: State<'_, AppState>,
+) -> CortexResult<TerminalInfo> {
+    let p = state.project(&project_id)?;
+    let ct = Arc::clone(&state.chat_terminals);
+    blocking(move || ct.set_terminal_mode(&p, &id, mode, cols, rows, bytes_sink(on_data))).await
 }
 
 #[tauri::command]
@@ -2586,6 +2610,142 @@ fn smoke_english_report(report: serde_json::Value, app: AppHandle, state: State<
     app.exit(if ok { 0 } else { 1 });
 }
 
+/// T24a: what the UI saw while driving the `terminal-mode` smoke.
+#[cfg(debug_assertions)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TerminalModeSmoke {
+    project_id: String,
+    claude_id: String,
+    shell_id: String,
+    chat_id: Option<String>,
+    linked_chat_mode: Option<ChatMode>,
+    restart_ms: u64,
+    error: Option<String>,
+}
+
+/// T24a: a new Claude Code terminal with no chat, Enter (linked chat), Plan on the tab (restart), a
+/// Shell. Rereads the fake Claude's log (one `--permission-mode` per launch, the restart resumes the
+/// session in Plan), the chat **from disk** (Plan) and the Shell's real argv (`ps`), then exits.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_terminal_mode_report(
+    report: TerminalModeSmoke,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some(smoke::TERMINAL_MODE_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    let archive = chat::archive::Archive::new(&state.data().path);
+    let terminals = Arc::clone(&state.terminals);
+    let r = &report;
+    let pid = r.project_id.to_uppercase();
+    let shell_pid = terminals.process(&r.shell_id).map(|p| p.pid());
+    let shell_argv = shell_pid
+        .and_then(|p| {
+            std::process::Command::new("/bin/ps")
+                .args(["-o", "args=", "-p", &p.to_string()])
+                .output()
+                .ok()
+        })
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let record = terminals.record(&r.claude_id);
+    let sid = record
+        .as_ref()
+        .and_then(|t| t.claude_session_id.clone())
+        .unwrap_or_default();
+    let chat_on_disk = r
+        .chat_id
+        .as_deref()
+        .and_then(|c| archive.load_chat(&pid, &c.to_uppercase(), false).ok());
+    let log = std::env::var("FAKE_CLAUDE_LOG")
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let launches: Vec<Vec<&str>> = log
+        .split("--fine--\n")
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| b.split("--cwd--\n").next().unwrap_or("").lines().collect())
+        .filter(|b: &Vec<&str>| !b.contains(&"-p"))
+        .collect();
+    let modes = |b: &Vec<&str>| -> Vec<String> {
+        b.windows(2)
+            .filter(|w| w[0] == "--permission-mode")
+            .map(|w| w[1].to_string())
+            .collect()
+    };
+    let after = |b: &Vec<&str>, flag: &str| {
+        b.windows(2)
+            .find(|w| w[0] == flag)
+            .map(|w| w[1].to_string())
+    };
+    let first = launches.first();
+    let last = launches.last();
+    let no_chat_mode = first
+        .map(modes)
+        .filter(|m| m.len() == 1)
+        .and_then(|m| m.into_iter().next());
+    let restart_mode = last
+        .filter(|_| launches.len() == 2)
+        .map(modes)
+        .filter(|m| m.len() == 1)
+        .and_then(|m| m.into_iter().next());
+    let first_new = first.and_then(|b| after(b, "--session-id")).as_deref() == Some(sid.as_str());
+    let restart_resumes = last.and_then(|b| after(b, "--resume")).as_deref() == Some(sid.as_str());
+    let chat_follows = chat_on_disk.as_ref().map(|c| c.mode) == Some(ChatMode::Plan)
+        && record.as_ref().and_then(|t| t.permission_mode) == Some(ChatMode::Plan)
+        && record
+            .as_ref()
+            .and_then(|t| t.chat_id.clone())
+            .zip(r.chat_id.clone())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(&b));
+    // The Shell is `$SHELL -l` as before T24a: nothing about permissions.
+    let shell_ok = shell_argv == "/bin/sh -l";
+    let mode_id = |m: Option<ChatMode>| m.map(app_settings::mode_id).unwrap_or("none");
+    let ok = r.error.is_none()
+        && no_chat_mode.as_deref() == Some("default")
+        && r.linked_chat_mode == Some(ChatMode::ReadOnly)
+        && restart_mode.as_deref() == Some("plan")
+        && first_new
+        && restart_resumes
+        && chat_follows
+        && shell_ok
+        && r.restart_ms <= 1000;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    eprintln!(
+        "terminal-mode: launches {} · first new session {first_new} · restart resumes {restart_resumes} · chat follows {chat_follows} · shell argv «{shell_argv}»",
+        launches.len()
+    );
+    let line = match &r.error {
+        Some(e) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+        None => format!(
+            "{{\"smoke\":\"{}\",\"noChatMode\":\"{}\",\"linkedChatMode\":\"{}\",\"restartMode\":\"{}\",\"restartMs\":{}}}",
+            if ok { "ok" } else { "error" },
+            no_chat_mode.as_deref().unwrap_or("none"),
+            mode_id(r.linked_chat_mode),
+            restart_mode.as_deref().unwrap_or("none"),
+            r.restart_ms
+        ),
+    };
+    // The terminals close before the exit: no fake process is left behind.
+    for id in [&r.claude_id, &r.shell_id] {
+        let _ = terminals.close(id);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while terminals.live_count() > 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
 /// T10a: after chat, «ciao», Continue in terminal, a line in the PTY, Back to chat and a second turn,
 /// rereads the chat **from disk** and the fake Claude's log.
 #[cfg(debug_assertions)]
@@ -2755,6 +2915,14 @@ async fn smoke_terminal_theme_report(
 fn smoke_terminal_theme_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
         "the T10b test exists only in debug builds".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_terminal_mode_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T24a test exists only in debug builds".into(),
     ))
 }
 
@@ -5406,6 +5574,8 @@ pub fn run() {
             folder_check,
             chat_to_new_session,
             smoke_chat_terminal_report,
+            set_terminal_mode,
+            smoke_terminal_mode_report,
             set_terminal_appearance,
             smoke_terminal_theme_report,
             load_state,

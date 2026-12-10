@@ -8,7 +8,17 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T22f**: **attachments in area and bot chats** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
+**Status: round T24a**: **every terminal Claude starts in an explicit permission mode**
+(`../docs/impl/T24-terminal-permission-mode.md`, improvement I25; T16b is on hold). Every `claude` Cortex starts in
+a terminal carries exactly one `--permission-mode`, right after the session flag: the bound chat's mode, otherwise
+the terminal's own (`permissionMode` on its record), otherwise Settings › Chat's default (Read when missing or
+unreadable); never `auto` nor `bypassPermissions`, which the argument guard now refuses too. The first Enter links
+the chat in the process's mode. The tab and the Terminal list show Read / Plan / Edit; the terminal bar's menu
+changes it and restarts Claude in the same tab with `--resume` (a running process asks first). Details in «Chat and
+terminal (T10a)»; smoke `scripts/smoke-t24a.sh`
+(`CORTEX_SMOKE=terminal-mode`).
+
+Round T22f: **attachments in area and bot chats** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
 §6, improvement I22; T16b is on hold). The composer of an area chat and of a Claude Code bot's chat takes files:
 📎 (the system picker, several files), a drop on the chat pane, or ⌘V of an image (a screenshot); a file copied in
 the Finder and pasted says «Drag the file instead». Each file is **copied** (never moved, symlinks refused) into
@@ -1846,6 +1856,26 @@ Edit with a long turn (`[scenario:slow]` in the prompt), meanwhile + New termina
 confirmation proposes the new Session first. In «Running» the line «Live agents: n of m».
 
 ## Chat and terminal (T10a)
+
+- **Permission mode of a terminal Claude (T24a, I25).** Every Claude that Cortex starts in a terminal gets
+  exactly one explicit `--permission-mode`, after the session flag and before `--settings`/`--plugin-dir`, on
+  every path: a new Claude Code terminal with no chat, Reopen (`--resume`), «Continue in terminal», and the
+  restart after a mode change. The mode is the bound chat's (the source of truth), otherwise the terminal's own
+  (`permissionMode` on its record in `terminals/<projectID>.json`: `readOnly`, `plan`, `edit` as a chat's
+  `mode`; a new optional key, absent on old records, an unknown value reads as absent), otherwise Settings ›
+  Chat's default (`agents.json` `chat.defaultMode`; missing, unknown or unreadable → Read). Read → `default`,
+  Plan → `plan`, Edit → `acceptEdits`: no default can yield `auto` or `bypassPermissions`, and the argument
+  guard (`dangerous_arguments`) refuses `--permission-mode auto` (and `=auto`) besides `bypassPermissions`: such
+  an argv does not start and the tab says why. The first Enter links the chat **in the mode the process was
+  started with** (not the Settings default), so chat and process never disagree. The tab and the Terminal list
+  show the mode (Read / Plan / Edit, the chat footer's labels); the terminal bar's mode menu changes it: a
+  running process asks «Restart Claude in Plan mode? A turn in progress is interrupted.», then Claude stops and
+  starts again in the same tab with `--resume <session>` (`--session-id` if never used) and the new mode; a bound
+  chat changes mode with it. Unknown keys on a terminal record are now kept when the file is written back.
+  The Shell and the other agents' terminals, and chat, bot, Ask and Cortex turns, keep byte-identical argv.
+- **A `claude` you type in a Shell terminal is outside Cortex's control**: Cortex passes it no argument, so it
+  uses your own settings (`permissions.defaultMode` in your Claude settings, aliases, shell functions), which may
+  be `auto`. Open a Claude Code terminal for a mode chosen by Cortex.
 
 - **A Claude session with an owner.** `claude_session/owner.rs`: an in-memory registry, keyed by the
   lowercase session-id. A chat turn takes the session when it starts (the guard lives with the turn), a
@@ -4115,6 +4145,16 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
 ## Smoke
+
+`CORTEX_SMOKE=terminal-mode` (T24a, debug only; `scripts/smoke-t24a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t24a`,
+fake HOME, shell `/bin/sh`, the fake Claude (`CORTEX_CLAUDE_BIN`, `FAKE_CLAUDE_LOG`), no `chat` key in `agents.json`.
+The WebView (`src/terminal/smokeMode.ts`) opens a Claude Code terminal with no chat, sends one line (the linked chat
+is born), switches the terminal to Plan (`set_terminal_mode`, timed) and opens a Shell; `smoke_terminal_mode_report`
+rereads the fake's log (two interactive launches, exactly one `--permission-mode` each: `default` with
+`--session-id`, then `plan` with `--resume <id>`), the chat from disk (Plan, bound to the terminal) and the Shell's
+real argv through `ps` (`/bin/sh -l`), closes the terminals and prints
+`{"smoke":"ok","noChatMode":"default","linkedChatMode":"readOnly","restartMode":"plan","restartMs":N}`; the script
+requires N ≤ 1000, no `auto`/`bypassPermissions` in the log, no fake process left and no `$HOME/.claude`.
 
 `CORTEX_SMOKE=resume-all` (T22d, debug only; `scripts/smoke-t22d.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t22d`,
 fake HOME, the memory secret backend, `CORTEX_CLAUDE_BIN` = a fake in `/tmp` that only logs that it started, shell

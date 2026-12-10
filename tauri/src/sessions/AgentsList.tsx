@@ -5,10 +5,10 @@ import { useEffect } from 'react'
 import { GitBranch, Plus, SquareTerminal } from 'lucide-react'
 import type { Project, SessionView, TerminalInfo } from '../ipc/types'
 import { useApp } from '../state/store'
-import { pausedLabel, terminalLabel, useWork } from '../state/work'
+import { pausedLabel, terminalLabel, terminalMode, useWork } from '../state/work'
 import { StatusBadge } from './SessionPane'
 import { heading } from '../bots/BotSidebar'
-import { L, P } from '../ui/labels'
+import { L, MODE_LABEL, P } from '../ui/labels'
 
 const NO_SESSIONS: SessionView[] = []
 const NO_TERMINALS: TerminalInfo[] = []
@@ -26,6 +26,11 @@ function TerminalRow({ t, onOpen }: { t: TerminalInfo; onOpen(): void }) {
         <span className="min-w-0 flex-1 truncate" title={t.terminal.title}>
           {t.terminal.title}
         </span>
+        {terminalMode(t) && (
+          <span className="shrink-0 text-[11.5px] text-muted" data-testid="row-mode">
+            {MODE_LABEL[terminalMode(t)!]}
+          </span>
+        )}
         <span className="shrink-0 text-[11.5px] text-muted">{terminalLabel(t)}</span>
       </button>
       {/* T10a: when paused, Reopen goes to the terminal (which resumes with --resume). */}

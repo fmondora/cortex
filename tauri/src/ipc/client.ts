@@ -69,6 +69,7 @@ import {
   type SearchQuery,
   type SearchResults,
   type ChatMode,
+  type TerminalModeSmoke,
   type ChatSummary,
   type ChatWorkspace,
   type Conversation,
@@ -256,6 +257,8 @@ export type IpcClient = {
   /** New terminal in the view's real grid; `force` = confirmed on a folder already being written. */
   openTerminal(projectId: string, program: TerminalProgram, workspace: ChatWorkspace, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
   reopenTerminal(projectId: string, id: string, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
+  /** T24a: a Claude terminal's permission mode; (re)starts Claude in it, in the same tab (a bound chat follows). */
+  setTerminalMode(projectId: string, id: string, mode: ChatMode, cols: number, rows: number, onData: OnTerminalData): Promise<TerminalInfo>
   writeTerminal(id: string, data: string): Promise<void>
   resizeTerminal(id: string, cols: number, rows: number): Promise<void>
   closeTerminal(id: string): Promise<void>
@@ -475,6 +478,8 @@ export type IpcClient = {
   /** «Use a new Session» for a chat: the chat to write in (the same one or a copy). */
   chatToNewSession(projectId: string, chatId: string): Promise<ChatSummary>
   smokeChatTerminalReport(projectId: string, chatId: string, error: string | null): Promise<void>
+  /** T24a smoke (debug only): what the UI saw; Rust checks the fake's log and the chat on disk. */
+  smokeTerminalModeReport(report: TerminalModeSmoke): Promise<void>
   /** T10b: Cortex's effective variant (and the terminal's accent and background) for Claude's theme. */
   setTerminalAppearance(appearance: TerminalAppearance): Promise<void>
   /** T10b (debug only): palette and shell marks of the `terminal-theme` smoke. */
@@ -617,6 +622,7 @@ export const tauriClient: IpcClient = {
   openTerminal: (projectId, program, workspace, cols, rows, force, onData) =>
     call<TerminalInfo>('open_terminal', { projectId, program, workspace, cols, rows, force, onData: bytesChannel(onData) }),
   reopenTerminal: (projectId, id, cols, rows, force, onData) => call<TerminalInfo>('reopen_terminal', { projectId, id, cols, rows, force, onData: bytesChannel(onData) }),
+  setTerminalMode: (projectId, id, mode, cols, rows, onData) => call<TerminalInfo>('set_terminal_mode', { projectId, id, mode, cols, rows, onData: bytesChannel(onData) }),
   writeTerminal: (id, data) => call<void>('write_terminal', { id, data }),
   resizeTerminal: (id, cols, rows) => call<void>('resize_terminal', { id, cols, rows }),
   closeTerminal: (id) => call<void>('close_terminal', { id }),
@@ -803,6 +809,7 @@ export const tauriClient: IpcClient = {
   folderCheck: (projectId, workspace) => call<FolderCheck>('folder_check', { projectId, workspace }),
   chatToNewSession: (projectId, chatId) => call<ChatSummary>('chat_to_new_session', { projectId, chatId }),
   smokeChatTerminalReport: (projectId, chatId, error) => call<void>('smoke_chat_terminal_report', { projectId, chatId, error }),
+  smokeTerminalModeReport: (report) => call<void>('smoke_terminal_mode_report', { report }),
   setTerminalAppearance: (appearance) => call<void>('set_terminal_appearance', { appearance }),
   smokeTerminalThemeReport: (ansi16, marks, errorMarks, error) => call<void>('smoke_terminal_theme_report', { ansi16, marks, errorMarks, error }),
   loadState: () => call<AppStateFile>('load_state'),

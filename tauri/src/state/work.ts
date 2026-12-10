@@ -8,6 +8,7 @@ import type { IpcClient, OnSessionLog } from '../ipc/client'
 import type {
   AgentInfo,
   AgentKind,
+  ChatMode,
   ChatWorkspace,
   CortexError,
   McpChoice,
@@ -47,6 +48,9 @@ export function pausedLabel(t: TerminalInfo): string | null {
 
 /** T10a: a terminal's status label (paused, or Rust's one). */
 export const terminalLabel = (t: TerminalInfo) => pausedLabel(t) ?? t.label
+
+/** T24a: the permission mode of a Claude terminal (`null` for the Shell and the other agents). */
+export const terminalMode = (t: TerminalInfo): ChatMode | null => (t.terminal.program === 'claude' ? (t.terminal.permissionMode ?? null) : null)
 
 /** T10a: the short notice of a pause. */
 export const pausedText = (n: PausedNotice) => `Paused “${n.title}” (idle for ${n.idleMinutes} min)`

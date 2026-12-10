@@ -32,6 +32,7 @@
         "claudeSessionUsed": true,
         "chatID": "B2C3D4E5-0000-4000-8000-000000000001",
         "stopReason": "idle",
+        "permissionMode": "plan",
         "createdAt": "2026-12-01T10:00:00Z",
         "lastActivity": "2026-12-01T10:00:00Z"
       },

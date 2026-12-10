@@ -305,6 +305,8 @@ export type TerminalRecord = {
   chatID?: string
   /** T10a: why the process is gone. */
   stopReason?: StopReason
+  /** T24a: Claude terminals: the mode Claude was (or will be) started in. */
+  permissionMode?: ChatMode
   createdAt: string
   lastActivity: string
 }
@@ -317,6 +319,41 @@ export type TerminalStatus =
   | { kind: 'exited'; code: number | null }
   | { kind: 'failed'; message: string }
 export type TerminalInfo = { terminal: TerminalRecord; status: TerminalStatus; label: string; workingPath: string }
+/* ---------- T25a: in-app updates ---------- */
+
+export type UpdateState =
+  | { kind: 'notConfigured' }
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'upToDate' }
+  | { kind: 'available' }
+  | { kind: 'downloading'; received: number; total: number | null }
+  | { kind: 'refused'; message: string }
+  | { kind: 'failed'; message: string }
+  | { kind: 'restartToFinish' }
+export type UpdateInfo = { version: string; notes: string | null }
+export type UpdateView = {
+  configured: boolean
+  currentVersion: string
+  state: UpdateState
+  /** The update found, while there is one to install. */
+  update: UpdateInfo | null
+  /** Debug builds record the verified update instead of installing it. */
+  recordsOnly: boolean
+}
+/** T25a smoke (debug only). */
+export type UpdatesSmoke = { phase: 'start' | 'waited' | 'end'; found: string | null; tamperedRefused: boolean; error: string | null }
+
+/** T24a smoke (debug only): what the UI saw while driving the terminal-mode smoke. */
+export type TerminalModeSmoke = {
+  projectId: string
+  claudeId: string
+  shellId: string
+  chatId: string | null
+  linkedChatMode: ChatMode | null
+  restartMs: number
+  error: string | null
+}
 export type TerminalsLoad = { terminals: TerminalInfo[]; warning: string | null }
 export type TerminalSettings = {
   fontName: string
@@ -752,8 +789,9 @@ const isAgentKind = oneOf<AgentKind>('claude', 'codex', 'qwen', 'gemini', 'grok'
 
 export const isTerminalRecord = (v: unknown): v is TerminalRecord =>
   isObj(v) &&
-  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason']) &&
+  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason', 'permissionMode']) &&
   (v.chatID === undefined || isStr(v.chatID)) &&
+  (v.permissionMode === undefined || v.permissionMode === 'readOnly' || v.permissionMode === 'plan' || v.permissionMode === 'edit') &&
   (v.stopReason === undefined || isStopReason(v.stopReason)) &&
   isStr(v.id) &&
   isStr(v.projectID) &&

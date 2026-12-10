@@ -4,13 +4,13 @@
 
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
-import { MessageSquare, Plus, RotateCcw, Search, X } from 'lucide-react'
-import type { ChatWorkspace, CortexError, Project, TerminalInfo, TerminalProgram } from '../ipc/types'
+import { ChevronDown, MessageSquare, Plus, RotateCcw, Search, X } from 'lucide-react'
+import type { ChatMode, ChatWorkspace, CortexError, Project, TerminalInfo, TerminalProgram } from '../ipc/types'
 import { TERMINAL_PROGRAMS } from '../ipc/types'
 import { useApp } from '../state/store'
-import { pausedText, terminalLabel, useWork, type OpenConflict, type PendingOpen } from '../state/work'
+import { pausedText, terminalLabel, terminalMode, useWork, type OpenConflict, type PendingOpen } from '../state/work'
 import { useChats } from '../state/chats'
-import { L, P } from '../ui/labels'
+import { L, MODE_LABEL, P, restartInModeQuestion } from '../ui/labels'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { RunningList } from '../attention/RunningList'
 import { useAttention } from '../state/attention'
@@ -76,6 +76,88 @@ export async function reopenInBackground(projectId: string, ids: string[]) {
     }
   }
   await useWork.getState().loadTerminals(projectId)
+}
+
+const MODES: ChatMode[] = ['readOnly', 'plan', 'edit']
+
+/**
+ * T24a: the mode label of a Claude terminal and its menu (Read / Plan / Edit, as in the chat footer).
+ * Another mode restarts Claude in the same tab; a running process asks first.
+ */
+export function TerminalModeMenu({ mode, live, disabled, onPick }: { mode: ChatMode; live: boolean; disabled?: boolean; onPick(mode: ChatMode): void }) {
+  const [open, setOpen] = useState(false)
+  const [confirming, setConfirming] = useState<ChatMode | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  const pick = (m: ChatMode) => {
+    if (m === mode) return setOpen(false)
+    if (live) return setConfirming(m)
+    setOpen(false)
+    onPick(m)
+  }
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${L.permissionMode}: ${MODE_LABEL[mode]}`}
+        onClick={() => {
+          setOpen(!open)
+          setConfirming(null)
+        }}
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-muted hover:bg-hover hover:text-fg disabled:opacity-40"
+        data-testid="terminal-mode"
+      >
+        {MODE_LABEL[mode]}
+        <ChevronDown className="size-3" aria-hidden />
+      </button>
+      {open && (
+        <div role="menu" aria-label={L.permissionMode} className="absolute top-full right-0 z-30 mt-1 w-[260px] rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
+          {MODES.map((m) => (
+            <button key={m} type="button" role="menuitemradio" aria-checked={m === mode} onClick={() => pick(m)} className="flex w-full rounded-lg px-2 py-1 text-left hover:bg-hover">
+              <span className={m === mode ? 'font-medium' : ''}>{MODE_LABEL[m]}</span>
+            </button>
+          ))}
+          {confirming && (
+            <div role="alertdialog" className="m-1 rounded-lg border border-line bg-bubble px-2.5 py-2 text-[12.5px]" data-testid="terminal-mode-confirm">
+              {restartInModeQuestion(confirming)}
+              <div className="mt-1.5 flex gap-2">
+                <button
+                  type="button"
+                  className="rounded-full bg-accent px-2.5 py-0.5 text-on-accent"
+                  onClick={() => {
+                    const m = confirming
+                    setConfirming(null)
+                    setOpen(false)
+                    onPick(m)
+                  }}
+                >
+                  {L.restart}
+                </button>
+                <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={() => setConfirming(null)}>
+                  {L.cancel}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 const statusDot = (t: TerminalInfo) =>
@@ -259,6 +341,30 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
       )
       .finally(() => setReopening(false))
   }
+  // T24a: another mode restarts Claude in this tab (with `--resume`), with this view's grid and bytes.
+  const changeMode = (mode: ChatMode) => {
+    const api = useWork.getState().api
+    if (!api || !entry || !id || reopening) return
+    setError(null)
+    setReopenConflict(null)
+    setReopening(true)
+    entry.target = null
+    api
+      .setTerminalMode(pid, id, mode, entry.term.cols, entry.term.rows, (b) => entry.write(b))
+      .then(
+        () => {
+          entry.target = id
+          entry.term.focus()
+        },
+        (e: CortexError) => setError(e.message),
+      )
+      .finally(() => {
+        setReopening(false)
+        void useWork.getState().loadTerminals(pid)
+        if (info?.terminal.chatID) void useChats.getState().loadIndex(pid)
+      })
+  }
+  const mode = info ? terminalMode(info) : null
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -273,6 +379,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
               {entry.renderer.kind === 'webgl' ? 'WebGL' : 'DOM'}
             </span>
           )}
+          {mode && <TerminalModeMenu mode={mode} live={live} disabled={reopening} onPick={changeMode} />}
           {live && info.terminal.chatID && (
             <button type="button" onClick={() => void useWork.getState().returnToChat(pid, info.terminal.chatID!)} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 hover:bg-hover" data-testid="return-to-chat">
               <MessageSquare className="size-3" aria-hidden />
@@ -475,6 +582,11 @@ export function TerminalPane({ project }: { project: Project }) {
           >
             <span className={`size-1.5 rounded-full ${statusDot(t)}`} aria-hidden />
             {t.terminal.title}
+            {terminalMode(t) && (
+              <span className="text-[10.5px] text-muted" data-testid="tab-mode">
+                {MODE_LABEL[terminalMode(t)!]}
+              </span>
+            )}
           </button>
         ))}
         <span className="flex-1" />

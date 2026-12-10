@@ -1,7 +1,7 @@
 // Fake data only for the tests: no fake data lives in the app's code.
 import { vi } from 'vitest'
 import type { FileDropEvent, IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
-import type { Attachment, AttachOutcome } from '../ipc/types'
+import type { Attachment, AttachOutcome, UpdateView } from '../ipc/types'
 import type { BotConfig, CreateChatOpts, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
 import { useBots } from '../state/bots'
 import { CORTEX_PLACE, isCortexMessage, placeOf } from '../chat/cortexRoute'
@@ -20,6 +20,7 @@ import { initialMcp, useMcp } from '../state/mcp'
 import type { EnvInput, EnvRowView, McpCall, McpCallFilter, McpEntry, McpEntryInput, McpPolicy, McpScopeRow, McpScopeView } from '../ipc/types'
 import type { AppStateFile, AppStatePatch, AreaIconView, CortexAction, FilesPatch, PinsView, TriageItem } from '../ipc/types'
 import { usePins } from '../state/pins'
+import { useUpdates } from '../state/updates'
 import { useAreaIcons } from '../state/areaIcons'
 import { resetResume } from '../state/resume'
 import type { AgentInfo, Attention, AttentionAction, BootInfo, ChatSummary, Conversation, FileContent, FileTree, FullSettings, FullSettingsPatch, Hit, Message, Project, RunningItem, SessionDiff, SessionView, TerminalInfo, TerminalSettings, ThemeMeta, TreeNode, WriteOutcome } from '../ipc/types'
@@ -40,6 +41,7 @@ const initialPipelines = usePipelines.getState()
 
 export function resetStore() {
   resetResume()
+  useUpdates.setState({ view: null, error: null })
   useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, settingsSection: 'appearance', boot: null, api: null, prefersDark: false, projectError: null })
   useChats.setState({ ...initialChats, api: null, indexes: {}, convs: {}, current: {}, turns: {}, errors: {}, drafts: {}, locks: {}, lockVersion: 0 })
   useWork.setState({
@@ -696,6 +698,9 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     reopenTerminal: vi.fn(async (): Promise<TerminalInfo> => {
       throw { kind: 'notAvailable', message: 'no PTY in the tests' }
     }),
+    setTerminalMode: vi.fn(async (): Promise<TerminalInfo> => {
+      throw { kind: 'notAvailable', message: 'no PTY in the tests' }
+    }),
     writeTerminal: vi.fn(async () => undefined),
     resizeTerminal: vi.fn(async () => undefined),
     closeTerminal: vi.fn(async () => undefined),
@@ -1233,6 +1238,17 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     folderCheck: vi.fn(async (_p: string, _w: unknown): Promise<FolderCheck> => ({ path: '/tmp/x', owner: null, repository: true, dirtyFiles: 0 })),
     chatToNewSession: vi.fn(async (_p: string, chatId: string) => summaryOf(db.get(chatId)!)),
     smokeChatTerminalReport: vi.fn(async () => undefined),
+    smokeTerminalModeReport: vi.fn(async () => undefined),
+    updaterStatus: vi.fn(async (): Promise<UpdateView> => ({ configured: false, currentVersion: '0.1.0', state: { kind: 'notConfigured' }, update: null, recordsOnly: true })),
+    updaterWindowShown: vi.fn(async (): Promise<UpdateView> => ({ configured: false, currentVersion: '0.1.0', state: { kind: 'notConfigured' }, update: null, recordsOnly: true })),
+    updaterCheck: vi.fn(async (): Promise<UpdateView> => {
+      throw { kind: 'notAvailable', message: 'Updates are not configured in this build.' }
+    }),
+    updaterInstall: vi.fn(async (): Promise<UpdateView> => {
+      throw { kind: 'notAvailable', message: 'There is no update to install.' }
+    }),
+    updaterRestart: vi.fn(async () => undefined),
+    smokeUpdatesReport: vi.fn(async () => undefined),
     setTerminalAppearance: vi.fn(async () => undefined),
     smokeTerminalThemeReport: vi.fn(async () => undefined),
     loadState: vi.fn(async () => structuredClone(appState)),

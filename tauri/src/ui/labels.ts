@@ -12,7 +12,7 @@
 // - «Running» is the menu item and the page; «Running now» is the strip of what is running.
 // - «Settings» in the bot too: the context is enough.
 
-import type { RunningKind } from '../ipc/types'
+import type { ChatMode, RunningKind } from '../ipc/types'
 import type { Pane } from '../state/work'
 
 export const L = {
@@ -184,6 +184,14 @@ export const L = {
   open: 'Open',
   delete: 'Delete',
   readOnly: 'Read-only',
+  // T25a: Settings › Updates
+  updates: 'Updates',
+  checkForUpdates: 'Check for updates',
+  install: 'Install',
+  restartToFinish: 'Restart to finish',
+  updateFoundDot: 'Update available',
+  // T24a: a Claude terminal's permission mode
+  restart: 'Restart',
   loading: 'Loading…',
   appearance: 'Appearance',
   data: 'Data',
@@ -305,6 +313,29 @@ export const L = {
 } as const
 
 export type LabelKey = keyof typeof L
+
+/** T25a: Settings › Updates (prose). */
+export const UPDATES = {
+  notConfigured: 'Updates are not configured in this build.',
+  notConfiguredHint: 'A build made by the release workflow with an updater key checks GitHub Releases; this one makes no request.',
+  idle: 'No check yet.',
+  checking: 'Checking for updates…',
+  upToDate: 'Cortex is up to date.',
+  recordsOnly: 'This development build verifies an update but never installs it.',
+  network: 'The update check is the only network access Cortex makes, and only to the configured address.',
+  currentVersion: (v: string) => `Current version: ${v}`,
+  available: (v: string) => `Update available · ${v}`,
+  downloading: (received: number, total: number | null) =>
+    total && total > 0 ? `Downloading… ${Math.min(100, Math.round((received / total) * 100))}%` : `Downloading… ${(received / 1_048_576).toFixed(1)} MB`,
+  installed: 'The update is installed: restart Cortex to finish.',
+  recorded: 'The update verified. This build does not install it.',
+}
+
+/** The chat modes' short labels: the chat footer, Settings › Chat and (T24a) the Claude terminal tab. */
+export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'Plan', edit: 'Edit' }
+
+/** T24a: the confirmation before a running Claude terminal restarts in another mode. */
+export const restartInModeQuestion = (mode: ChatMode) => `Restart Claude in ${MODE_LABEL[mode]} mode? A turn in progress is interrupted.`
 
 /** T12: fixed phrases and sentence fragments (not navigation, so not in sentence case). */
 export const P = {

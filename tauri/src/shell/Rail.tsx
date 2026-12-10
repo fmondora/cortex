@@ -18,6 +18,7 @@ import { L, P, T } from '../ui/labels'
 import { AreaMark } from './AreaMark'
 import { AreaIconPicker } from './AreaIconPicker'
 import { useAreaIcon, useAreaIcons } from '../state/areaIcons'
+import { updateFound, useUpdates } from '../state/updates'
 
 export { initials } from './AreaMark'
 
@@ -269,6 +270,7 @@ export function Rail() {
   const collapsed = useApp((s) => s.settings.sidebar2Collapsed)
   const toggleSidebar2 = useApp((s) => s.toggleSidebar2)
   const settingsOpen = useApp((s) => s.settingsOpen)
+  const updateDot = useUpdates((s) => updateFound(s.view))
   const setSettingsOpen = useApp((s) => s.setSettingsOpen)
   const app = useAppTheme()
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
@@ -381,8 +383,10 @@ export function Rail() {
           title={L.settings}
           className={`flex w-full flex-col items-center gap-1 px-1.5 py-1 transition-colors duration-150 ${settingsOpen ? 'text-fg' : 'text-muted hover:text-fg'}`}
         >
-          <span className={`grid size-10 place-items-center rounded-2xl ${settingsOpen ? 'bg-active' : 'hover:bg-hover'}`}>
+          <span className={`relative grid size-10 place-items-center rounded-2xl ${settingsOpen ? 'bg-active' : 'hover:bg-hover'}`}>
             <SettingsIcon className="size-[18px]" aria-hidden />
+            {/* T25a: an update was found (Settings › Updates). */}
+            {updateDot && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-accent" title={L.updateFoundDot} data-testid="update-dot" />}
           </span>
           <span className="text-[10.5px] leading-tight">{L.settings}</span>
         </button>

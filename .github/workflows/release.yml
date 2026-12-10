@@ -1,0 +1,157 @@
+# T25b: a v* tag builds a universal macOS Cortex and drafts a GitHub Release (docs/impl/T25-updates.md §3).
+# The logic is in tauri/scripts/release-preflight.sh (tested by tauri/scripts/smoke-t25b.sh); this file only wires it.
+# Each signing step runs only when its secrets exist; without them the draft is a prerelease with a
+# Cortex-X.Y.Z-universal-UNSIGNED.zip and no latest.json. Releases are always drafts: publishing is manual.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preflight (tag = versions, what is signed)
+        id: pre
+        env:
+          TAG: ${{ github.ref_name }}
+          HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          HAS_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          HAS_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAS_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' }}
+          HAS_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          HAS_APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 != '' }}
+          HAS_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: zsh tauri/scripts/release-preflight.sh check "$RUNNER_TEMP/release"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - name: Rust targets (universal = Apple silicon + Intel)
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tauri/src-tauri/target
+          key: release-cargo-${{ hashFiles('tauri/src-tauri/Cargo.lock') }}
+          restore-keys: release-cargo-
+
+      - name: npm ci
+        working-directory: tauri
+        run: npm ci
+
+      - name: Developer ID certificate in a temporary keychain
+        if: steps.pre.outputs.sign == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/cortex-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cortex-certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cortex-certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cortex-certificate.p12"
+
+      - name: App Store Connect API key (.p8) for notarization
+        if: steps.pre.outputs.notarize == 'true'
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          umask 077
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/cortex-notary.p8"
+
+      - name: Build (universal, .app)
+        working-directory: tauri
+        env:
+          SIGN: ${{ steps.pre.outputs.sign }}
+          NOTARIZE: ${{ steps.pre.outputs.notarize }}
+          UPDATER: ${{ steps.pre.outputs.updater }}
+          IN_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          IN_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          IN_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          IN_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          IN_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ "$SIGN" = true ]; then
+            export APPLE_SIGNING_IDENTITY="$IN_APPLE_SIGNING_IDENTITY"
+          fi
+          if [ "$NOTARIZE" = true ]; then
+            export APPLE_API_ISSUER="$IN_APPLE_API_ISSUER" APPLE_API_KEY="$IN_APPLE_API_KEY"
+            export APPLE_API_KEY_PATH="$RUNNER_TEMP/cortex-notary.p8"
+          fi
+          if [ "$UPDATER" = true ]; then
+            export TAURI_SIGNING_PRIVATE_KEY="$IN_TAURI_SIGNING_PRIVATE_KEY"
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$IN_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+          fi
+          OUT="$RUNNER_TEMP/release"
+          unset IN_APPLE_SIGNING_IDENTITY IN_APPLE_API_ISSUER IN_APPLE_API_KEY IN_TAURI_SIGNING_PRIVATE_KEY IN_TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          npm run tauri -- build --ci --target universal-apple-darwin --bundles app --config "$OUT/overlay.json"
+
+      - name: Package the artifacts
+        env:
+          ARTIFACT: ${{ steps.pre.outputs.artifact }}
+          UPDATER: ${{ steps.pre.outputs.updater }}
+          LATEST: ${{ steps.pre.outputs.latestJson }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          BUNDLE="tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos"
+          mkdir -p "$OUT/assets"
+          ditto -c -k --keepParent "$BUNDLE/Cortex Tauri.app" "$OUT/assets/$ARTIFACT"
+          if [ "$UPDATER" = true ]; then
+            VERSION="${TAG#v}"
+            cp "$BUNDLE/Cortex Tauri.app.tar.gz" "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz"
+            cp "$BUNDLE/Cortex Tauri.app.tar.gz.sig" "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig"
+          fi
+          if [ "$LATEST" = true ]; then
+            zsh tauri/scripts/release-preflight.sh latest "$OUT" "https://github.com/$REPO/releases/download/$TAG" "$OUT/assets/Cortex-${TAG#v}-universal.app.tar.gz.sig"
+            cp "$OUT/latest.json" "$OUT/assets/latest.json"
+          fi
+          ls -l "$OUT/assets"
+
+      - name: Draft the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ steps.pre.outputs.prerelease }}
+          VERSION: ${{ steps.pre.outputs.version }}
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          FLAGS="--draft"
+          if [ "$PRERELEASE" = true ]; then FLAGS="$FLAGS --prerelease"; fi
+          gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/notes.md" "$OUT"/assets/*
+
+      - name: Remove the keychain and the API key
+        if: always()
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/cortex-signing.keychain-db"
+          if [ -f "$KEYCHAIN" ]; then security delete-keychain "$KEYCHAIN"; fi
+          rm -f "$RUNNER_TEMP/cortex-notary.p8" "$RUNNER_TEMP/cortex-certificate.p12"

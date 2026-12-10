@@ -59,6 +59,7 @@ pub mod terminal;
 pub mod themes;
 pub mod triage;
 pub mod triage_commands;
+pub mod updates;
 pub mod verify;
 pub mod watcher;
 pub mod window_geometry;
@@ -167,6 +168,8 @@ pub struct AppState {
     pub cortex: Arc<cortex_agent::Cortex>,
     pub cortex_chats: Arc<ChatStore>,
     pub cortex_host: Arc<cortex_commands::AppCortexHost>,
+    /// T25a: in-app updates (inert without a key).
+    pub updates: Arc<updates::Updates>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -931,7 +934,13 @@ pub struct TerminalsLoad {
 #[tauri::command]
 fn list_terminals(project_id: String, state: State<'_, AppState>) -> CortexResult<TerminalsLoad> {
     let p = state.project(&project_id)?;
-    let terminals = state.terminals.list(&p);
+    let mut terminals = state.terminals.list(&p);
+    // T24a: a Claude terminal never started since T24a shows the mode it will start in.
+    for t in terminals.iter_mut() {
+        if t.terminal.program == TerminalProgram::Claude && t.terminal.permission_mode.is_none() {
+            t.terminal.permission_mode = Some(state.terminals.claude_mode(&t.terminal));
+        }
+    }
     Ok(TerminalsLoad {
         terminals,
         warning: state.terminals.warning(&p.id),
@@ -994,6 +1003,74 @@ async fn reopen_terminal(
         )
     })
     .await
+}
+
+/* ---------- T25a: updates ---------- */
+
+#[tauri::command]
+fn updater_status(state: State<'_, AppState>) -> updates::UpdateView {
+    state.updates.view()
+}
+
+/// The WebView painted its first frame: the first check (and the 6 h timer) may start. The inert
+/// build starts nothing.
+#[tauri::command]
+fn updater_window_shown(app: AppHandle, state: State<'_, AppState>) -> updates::UpdateView {
+    let u = Arc::clone(&state.updates);
+    if u.window_shown(chrono::Utc::now()) {
+        updates::spawn_timer(Arc::clone(&u), app);
+    }
+    u.view()
+}
+
+/// «Check for updates» in Settings › Updates.
+#[tauri::command]
+async fn updater_check(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<updates::UpdateView> {
+    let u = Arc::clone(&state.updates);
+    if !u.configured() {
+        return Err(CortexError::NotAvailable(updates::NOT_CONFIGURED.into()));
+    }
+    u.check(&app, chrono::Utc::now(), true).await;
+    Ok(u.view())
+}
+
+/// The Install click: the only way an update is downloaded and installed.
+#[tauri::command]
+async fn updater_install(state: State<'_, AppState>) -> CortexResult<updates::UpdateView> {
+    let u = Arc::clone(&state.updates);
+    u.install().await.map_err(CortexError::NotAvailable)?;
+    Ok(u.view())
+}
+
+/// «Restart to finish»: only after an installed update.
+#[tauri::command]
+fn updater_restart(app: AppHandle, state: State<'_, AppState>) -> CortexResult<()> {
+    state
+        .updates
+        .may_restart()
+        .map_err(CortexError::NotAvailable)?;
+    app.restart()
+}
+
+/// T24a: a Claude terminal's permission mode, chosen on its tab: Claude (re)starts in it in the same
+/// tab (`--resume`), a bound chat follows.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn set_terminal_mode(
+    project_id: String,
+    id: String,
+    mode: ChatMode,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<InvokeResponseBody>,
+    state: State<'_, AppState>,
+) -> CortexResult<TerminalInfo> {
+    let p = state.project(&project_id)?;
+    let ct = Arc::clone(&state.chat_terminals);
+    blocking(move || ct.set_terminal_mode(&p, &id, mode, cols, rows, bytes_sink(on_data))).await
 }
 
 #[tauri::command]
@@ -2586,6 +2663,286 @@ fn smoke_english_report(report: serde_json::Value, app: AppHandle, state: State<
     app.exit(if ok { 0 } else { 1 });
 }
 
+/// T25a: every file under the data folder with its SHA-256 (the update path must change none).
+#[cfg(debug_assertions)]
+fn data_hashes(root: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut out = std::collections::BTreeMap::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(bytes) = std::fs::read(&p) {
+                let sha: String = Sha256::digest(&bytes)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                out.insert(p.display().to_string(), sha);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(debug_assertions)]
+static UPDATES_SMOKE_START: std::sync::OnceLock<std::collections::BTreeMap<String, String>> =
+    std::sync::OnceLock::new();
+#[cfg(debug_assertions)]
+static UPDATES_SMOKE_WAITED: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::new();
+
+/// T25a: the phases of the `updates` smoke. `start`: the data folder's hashes; `waited`: 3 s after
+/// the update was found, with no click, how many downloads and recordings there were; `end`: the
+/// report (the recorder got the intact artifact, the data folder is unchanged) and the exit.
+#[cfg(debug_assertions)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdatesSmoke {
+    phase: String,
+    found: Option<String>,
+    tampered_refused: bool,
+    error: Option<String>,
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_updates_report(
+    report: UpdatesSmoke,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some(smoke::UPDATES_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    let data = state.data().path;
+    let u = Arc::clone(&state.updates);
+    match report.phase.as_str() {
+        "start" => {
+            // The app's own start-up writes (scan cache, window state) are not the update path:
+            // wait until the data folder holds still (two equal snapshots 1 s apart, at most 20 s)
+            // before the first check is allowed to run, then take the snapshot.
+            let settled = tauri::async_runtime::spawn_blocking(move || {
+                let mut before = data_hashes(&data);
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    let now = data_hashes(&data);
+                    if now == before {
+                        break;
+                    }
+                    before = now;
+                }
+                before
+            })
+            .await
+            .unwrap_or_default();
+            let _ = UPDATES_SMOKE_START.set(settled);
+            return Ok(());
+        }
+        "waited" => {
+            let _ = UPDATES_SMOKE_WAITED.set((u.downloads(), u.recorded().len()));
+            return Ok(());
+        }
+        _ => {}
+    }
+    let recorded = u.recorded();
+    let expected = std::env::var("CORTEX_SMOKE_UPDATE_SHA256").unwrap_or_default();
+    let valid = recorded.len() == 1
+        && !expected.is_empty()
+        && recorded[0].sha256 == expected
+        && recorded[0].version == "0.1.1";
+    let waited = UPDATES_SMOKE_WAITED.get().copied();
+    let without_click = waited.is_none_or(|(d, r)| d > 0 || r > 0);
+    let after = data_hashes(&data);
+    let changed: Vec<String> = match UPDATES_SMOKE_START.get() {
+        Some(before) => before
+            .keys()
+            .chain(after.keys())
+            .filter(|k| before.get(*k) != after.get(*k))
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+        None => vec!["(no snapshot at the start)".into()],
+    };
+    let data_changed = !changed.is_empty();
+    if data_changed {
+        eprintln!("updates: data files changed: {changed:?}");
+    }
+    let found = report.found.clone().unwrap_or_default();
+    let ok = report.error.is_none()
+        && found == "0.1.1"
+        && !without_click
+        && report.tampered_refused
+        && valid
+        && !data_changed
+        && u.downloads() == 2;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    eprintln!(
+        "updates: downloads {} · recorded {:?} · waited {:?}",
+        u.downloads(),
+        recorded
+            .iter()
+            .map(|r| format!("{} {} bytes", r.version, r.bytes))
+            .collect::<Vec<_>>(),
+        waited
+    );
+    let line = match &report.error {
+        Some(e) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+        None => format!(
+            "{{\"smoke\":\"{}\",\"found\":\"{found}\",\"installedWithoutClick\":{without_click},\"tamperedRefused\":{},\"validVerified\":{valid},\"dataChanged\":{data_changed}}}",
+            if ok { "ok" } else { "error" },
+            report.tampered_refused
+        ),
+    };
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
+/// T24a: what the UI saw while driving the `terminal-mode` smoke.
+#[cfg(debug_assertions)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TerminalModeSmoke {
+    project_id: String,
+    claude_id: String,
+    shell_id: String,
+    chat_id: Option<String>,
+    linked_chat_mode: Option<ChatMode>,
+    restart_ms: u64,
+    error: Option<String>,
+}
+
+/// T24a: a new Claude Code terminal with no chat, Enter (linked chat), Plan on the tab (restart), a
+/// Shell. Rereads the fake Claude's log (one `--permission-mode` per launch, the restart resumes the
+/// session in Plan), the chat **from disk** (Plan) and the Shell's real argv (`ps`), then exits.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn smoke_terminal_mode_report(
+    report: TerminalModeSmoke,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<()> {
+    if state.smoke_mode.as_deref() != Some(smoke::TERMINAL_MODE_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    let archive = chat::archive::Archive::new(&state.data().path);
+    let terminals = Arc::clone(&state.terminals);
+    let r = &report;
+    let pid = r.project_id.to_uppercase();
+    let shell_pid = terminals.process(&r.shell_id).map(|p| p.pid());
+    let shell_argv = shell_pid
+        .and_then(|p| {
+            std::process::Command::new("/bin/ps")
+                .args(["-o", "args=", "-p", &p.to_string()])
+                .output()
+                .ok()
+        })
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let record = terminals.record(&r.claude_id);
+    let sid = record
+        .as_ref()
+        .and_then(|t| t.claude_session_id.clone())
+        .unwrap_or_default();
+    let chat_on_disk = r
+        .chat_id
+        .as_deref()
+        .and_then(|c| archive.load_chat(&pid, &c.to_uppercase(), false).ok());
+    let log = std::env::var("FAKE_CLAUDE_LOG")
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let launches: Vec<Vec<&str>> = log
+        .split("--fine--\n")
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| b.split("--cwd--\n").next().unwrap_or("").lines().collect())
+        .filter(|b: &Vec<&str>| !b.contains(&"-p"))
+        .collect();
+    let modes = |b: &Vec<&str>| -> Vec<String> {
+        b.windows(2)
+            .filter(|w| w[0] == "--permission-mode")
+            .map(|w| w[1].to_string())
+            .collect()
+    };
+    let after = |b: &Vec<&str>, flag: &str| {
+        b.windows(2)
+            .find(|w| w[0] == flag)
+            .map(|w| w[1].to_string())
+    };
+    let first = launches.first();
+    let last = launches.last();
+    let no_chat_mode = first
+        .map(modes)
+        .filter(|m| m.len() == 1)
+        .and_then(|m| m.into_iter().next());
+    let restart_mode = last
+        .filter(|_| launches.len() == 2)
+        .map(modes)
+        .filter(|m| m.len() == 1)
+        .and_then(|m| m.into_iter().next());
+    let first_new = first.and_then(|b| after(b, "--session-id")).as_deref() == Some(sid.as_str());
+    let restart_resumes = last.and_then(|b| after(b, "--resume")).as_deref() == Some(sid.as_str());
+    let chat_follows = chat_on_disk.as_ref().map(|c| c.mode) == Some(ChatMode::Plan)
+        && record.as_ref().and_then(|t| t.permission_mode) == Some(ChatMode::Plan)
+        && record
+            .as_ref()
+            .and_then(|t| t.chat_id.clone())
+            .zip(r.chat_id.clone())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(&b));
+    // The Shell is `$SHELL -l` as before T24a: nothing about permissions.
+    let shell_ok = shell_argv == "/bin/sh -l";
+    let mode_id = |m: Option<ChatMode>| m.map(app_settings::mode_id).unwrap_or("none");
+    let ok = r.error.is_none()
+        && no_chat_mode.as_deref() == Some("default")
+        && r.linked_chat_mode == Some(ChatMode::ReadOnly)
+        && restart_mode.as_deref() == Some("plan")
+        && first_new
+        && restart_resumes
+        && chat_follows
+        && shell_ok
+        && r.restart_ms <= 1000;
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    eprintln!(
+        "terminal-mode: launches {} · first new session {first_new} · restart resumes {restart_resumes} · chat follows {chat_follows} · shell argv «{shell_argv}»",
+        launches.len()
+    );
+    let line = match &r.error {
+        Some(e) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+        None => format!(
+            "{{\"smoke\":\"{}\",\"noChatMode\":\"{}\",\"linkedChatMode\":\"{}\",\"restartMode\":\"{}\",\"restartMs\":{}}}",
+            if ok { "ok" } else { "error" },
+            no_chat_mode.as_deref().unwrap_or("none"),
+            mode_id(r.linked_chat_mode),
+            restart_mode.as_deref().unwrap_or("none"),
+            r.restart_ms
+        ),
+    };
+    // The terminals close before the exit: no fake process is left behind.
+    for id in [&r.claude_id, &r.shell_id] {
+        let _ = terminals.close(id);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while terminals.live_count() > 0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+    Ok(())
+}
+
 /// T10a: after chat, «ciao», Continue in terminal, a line in the PTY, Back to chat and a second turn,
 /// rereads the chat **from disk** and the fake Claude's log.
 #[cfg(debug_assertions)]
@@ -2755,6 +3112,22 @@ async fn smoke_terminal_theme_report(
 fn smoke_terminal_theme_report() -> CortexResult<()> {
     Err(CortexError::NotAvailable(
         "the T10b test exists only in debug builds".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_updates_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T25a test exists only in debug builds".into(),
+    ))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_terminal_mode_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T24a test exists only in debug builds".into(),
     ))
 }
 
@@ -5185,6 +5558,29 @@ pub fn run() {
             tr.queue_paths(pid, paths);
         }));
     }
+    // T25a: the updater's config (bundled through a CI overlay, or the debug-only override). Without a
+    // key and an endpoint the plugin is not registered at all: no timer, no request.
+    let mut context = tauri::generate_context!();
+    let updater_config = updates::resolve(
+        context.config().plugins.0.get("updater"),
+        updates::override_from_env(),
+    );
+    match &updater_config {
+        Some(v) => {
+            context
+                .config_mut()
+                .plugins
+                .0
+                .insert("updater".into(), v.clone());
+        }
+        None => {
+            context.config_mut().plugins.0.remove("updater");
+        }
+    }
+    let updates_service = updates::Updates::new(
+        updater_config.is_some(),
+        context.config().version.as_deref().unwrap_or("0.0.0"),
+    );
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
@@ -5219,10 +5615,14 @@ pub fn run() {
         cortex: Arc::clone(&cortex),
         cortex_chats: Arc::clone(&cortex_chats),
         cortex_host: Arc::clone(&cortex_host),
+        updates: Arc::clone(&updates_service),
     };
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    if updater_config.is_some() {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    let app = builder
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             boot_info,
@@ -5406,6 +5806,14 @@ pub fn run() {
             folder_check,
             chat_to_new_session,
             smoke_chat_terminal_report,
+            set_terminal_mode,
+            smoke_terminal_mode_report,
+            updater_status,
+            updater_window_shown,
+            updater_check,
+            updater_install,
+            updater_restart,
+            smoke_updates_report,
             set_terminal_appearance,
             smoke_terminal_theme_report,
             load_state,
@@ -5522,6 +5930,13 @@ pub fn run() {
                 }
             }
             let handle = app.handle().clone();
+            {
+                // T25a: Settings › Updates follows the updater's state (a rare event).
+                let h = handle.clone();
+                updates_service.set_emit(Arc::new(move |v| {
+                    let _ = h.emit("update-changed", v);
+                }));
+            }
             {
                 let h = handle.clone();
                 edit_lock.set_on_change(Box::new(move |path, owner| {
@@ -5778,7 +6193,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Cortex Tauri failed to start");
 
     app.run(|handle, event| {

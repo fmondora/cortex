@@ -1,0 +1,132 @@
+#!/bin/zsh
+# T25a smoke: in-app updates against a loopback server, with a THROWAWAY key. /tmp only:
+# CORTEX_DATA_DIR=/tmp/cortex-tauri-t25a, fake HOME in /tmp, the key pair, artifacts and server in
+# /tmp/cortex-t25a (never in the repo). The Tauri CLI signer makes the key pair and signs a fake
+# artifact (`--app-version 0.1.1`); a python3 HTTP server on 127.0.0.1 serves `latest.json` (0.1.1)
+# and the artifact: the FIRST artifact request gets a tampered copy (one byte flipped), the next ones
+# the intact copy. The debug build reads the updater config from CORTEX_UPDATER_CONFIG (ignored by
+# release builds). The WebView (`src/shell/smokeUpdates.ts`): the check runs by itself after the paint,
+# 3 s with no click downloads nothing, Install → refused, Install → verified and recorded (debug
+# builds never install). Rust waits for the app's own start-up writes to settle, then compares the data
+# folder's file hashes from before the first check to the end.
+# Final line: {"smoke":"ok","found":"0.1.1","installedWithoutClick":false,"tamperedRefused":true,
+# "validVerified":true,"dataChanged":false}. No real network: the only server is on 127.0.0.1.
+set -u
+cd "${0:A:h}/.."
+BIN=src-tauri/target/debug/cortex-tauri
+[[ -x $BIN ]] || { echo "missing $BIN: npm run tauri build -- --debug --no-bundle"; exit 2 }
+
+PID=3F2504E0-4F89-11D3-9A0C-0305E82C3301
+D=/tmp/cortex-tauri-t25a
+H=/tmp/cortex-tauri-t25a-home
+W=/tmp/cortex-t25a
+ERR=/tmp/cortex-tauri-t25a.stderr
+rm -rf $D $H $W && mkdir -p $D/areas/alfa $H $W/www && chmod 700 $W
+print -r -- "# alfa" > $D/areas/alfa/README.md
+cat > $D/projects.json <<JSON
+{
+  "projects" : [
+    {
+      "dateAdded" : "2026-11-02T09:15:00Z",
+      "id" : "$PID",
+      "name" : "alfa",
+      "rootPath" : "${D//\//\\/}\/areas\/alfa"
+    }
+  ],
+  "version" : 1
+}
+JSON
+
+fail=0
+# 1. The throwaway key pair and the signed artifact (output to files in $W only: no key in the logs).
+npx --no-install tauri signer generate --ci -p "" -w $W/key -f > $W/generate.log 2>&1 || { echo "  FAILED: signer generate (log in $W)"; exit 1 }
+head -c 200000 /dev/urandom > $W/www/Cortex.app.tar.gz
+npx --no-install tauri signer sign -f $W/key -p "" --app-version 0.1.1 $W/www/Cortex.app.tar.gz > $W/sign.log 2>&1 || { echo "  FAILED: signer sign (log in $W)"; exit 1 }
+/usr/bin/python3 -I - $W/www/Cortex.app.tar.gz $W/www/tampered.tar.gz <<'PY'
+import sys
+data = bytearray(open(sys.argv[1], "rb").read())
+data[len(data) // 2] ^= 0x01
+open(sys.argv[2], "wb").write(bytes(data))
+PY
+SHA=$(shasum -a 256 $W/www/Cortex.app.tar.gz | cut -d' ' -f1)
+
+# 2. The loopback server (port chosen by the OS, written to a file).
+cat > $W/server.py <<'PY'
+import http.server, json, os, sys, threading
+W = sys.argv[1]
+www = os.path.join(W, "www")
+sig = open(os.path.join(www, "Cortex.app.tar.gz.sig")).read().strip()
+log = open(os.path.join(W, "requests.log"), "a", buffering=1)
+served = {"artifact": 0}
+lock = threading.Lock()
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def send(self, body, ctype):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        log.write(self.path + "\n")
+        port = self.server.server_address[1]
+        if self.path == "/latest.json":
+            url = f"http://127.0.0.1:{port}/Cortex.app.tar.gz"
+            plat = {"signature": sig, "url": url}
+            body = json.dumps({
+                "version": "0.1.1",
+                "notes": "Fixes and **improvements**:\n\n- one\n- two",
+                "pub_date": "2026-12-10T18:00:00Z",
+                "platforms": {k: plat for k in ["darwin-aarch64", "darwin-x86_64", "darwin-aarch64-app", "darwin-x86_64-app"]},
+            }).encode()
+            return self.send(body, "application/json")
+        if self.path == "/Cortex.app.tar.gz":
+            with lock:
+                served["artifact"] += 1
+                first = served["artifact"] == 1
+            name = "tampered.tar.gz" if first else "Cortex.app.tar.gz"
+            return self.send(open(os.path.join(www, name), "rb").read(), "application/octet-stream")
+        self.send_response(404)
+        self.end_headers()
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+open(os.path.join(W, "port"), "w").write(str(s.server_address[1]))
+s.serve_forever()
+PY
+/usr/bin/python3 -I $W/server.py $W &
+SERVER=$!
+for i in {1..100}; do [[ -s $W/port ]] && break; sleep 0.05; done
+PORT=$(cat $W/port 2>/dev/null)
+[[ -n $PORT ]] || { echo "  FAILED: the loopback server did not start"; kill $SERVER 2>/dev/null; exit 1 }
+/usr/bin/python3 -I - $W/key.pub $W/updater.json $PORT <<'PY'
+import json, sys
+pub = open(sys.argv[1]).read().strip()
+json.dump({"pubkey": pub, "endpoints": [f"http://127.0.0.1:{sys.argv[3]}/latest.json"],
+           "dangerousInsecureTransportProtocol": True}, open(sys.argv[2], "w"))
+PY
+
+# 3. The app.
+ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000' }
+t0=$(ms)
+out=$(env -u CORTEX_WRITE_REAL_DATA -u CLAUDE_CONFIG_DIR -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY \
+  HOME=$H SHELL=/bin/sh PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+  CORTEX_DATA_DIR=$D CORTEX_AGENTS_PATH=/usr/bin:/bin CORTEX_CLAUDE_BIN=/usr/bin/false \
+  CORTEX_UPDATER_CONFIG=$W/updater.json CORTEX_SMOKE_UPDATE_SHA256=$SHA CORTEX_SMOKE=updates $BIN 2>$ERR)
+code=$?
+t1=$(ms)
+kill $SERVER 2>/dev/null; wait $SERVER 2>/dev/null
+line=$(print -r -- "$out" | grep '^{"smoke"')
+echo "updates: $line"
+grep '^updates:' $ERR
+echo "updates: exit $code in $(( t1 - t0 )) ms"
+[[ $code == 0 ]] || { echo "  FAILED: code $code (stderr in $ERR)"; fail=1 }
+[[ $line == '{"smoke":"ok","found":"0.1.1","installedWithoutClick":false,"tamperedRefused":true,"validVerified":true,"dataChanged":false}' ]] || { echo "  FAILED: unexpected line"; fail=1 }
+manifests=$(cat $W/requests.log 2>/dev/null | grep -c '^/latest.json$')
+artifacts=$(cat $W/requests.log 2>/dev/null | grep -c '^/Cortex.app.tar.gz$')
+echo "updates: server requests: latest.json $manifests, artifact $artifacts"
+(( manifests >= 1 )) || { echo "  FAILED: no check reached the server"; fail=1 }
+[[ $artifacts == 2 ]] || { echo "  FAILED: 2 artifact downloads expected (one per click)"; fail=1 }
+# Nothing about the key in what the app printed.
+grep -q 'untrusted comment' $ERR && { echo "  FAILED: key material in the app's stderr"; fail=1 }
+[[ -e $D/.instance.lock ]] && { echo "  FAILED: .instance.lock not removed"; fail=1 }
+exit $fail

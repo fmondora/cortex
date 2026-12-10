@@ -8,7 +8,34 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T22f**: **attachments in area and bot chats** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
+**Status: round T25b**: **release CI** (`../docs/impl/T25-updates.md` §3, improvement I27, CI side; T16b is on
+hold). A `v*` tag runs `.github/workflows/release.yml`: it checks the tag against both versions, builds a universal
+`.app`, signs, notarizes and signs the updater artifacts **only for the secrets that exist**, and drafts a GitHub
+Release (always a draft; without signing and notarization a prerelease with a `…-UNSIGNED.zip` and no
+`latest.json`). `.github/workflows/ci.yml` runs tsc, vitest and `cargo test` on every push and pull request. The
+logic lives in `scripts/release-preflight.sh`; neither workflow has run yet (no push from here). Details in
+«Releases (T25b)»; smoke `scripts/smoke-t25b.sh`.
+
+Round T25a: **in-app updates, inert without a key** (`../docs/impl/T25-updates.md` §2, improvement
+I27, app side; T16b is on hold). A build whose config has an updater public key and an endpoint registers
+`tauri-plugin-updater`: it checks after the window is shown, then every 6 h, and from Settings › Updates; an update
+found puts a dot on the Settings entry and shows «Update available · X.Y.Z», the notes and **Install**. Nothing
+downloads or installs without that click; the signature is verified by the plugin, a bad one is refused and the app
+stays as it is. The committed config has no key and no endpoint: a local build is **inert** (no plugin, no timer, no
+request; Settings › Updates says so). The update check is the **only runtime network access**, and only to the
+configured endpoints. Details in «Updates (T25a)»; smoke `scripts/smoke-t25a.sh` (`CORTEX_SMOKE=updates`).
+
+Round T24a: **every terminal Claude starts in an explicit permission mode**
+(`../docs/impl/T24-terminal-permission-mode.md`, improvement I25; T16b is on hold). Every `claude` Cortex starts in
+a terminal carries exactly one `--permission-mode`, right after the session flag: the bound chat's mode, otherwise
+the terminal's own (`permissionMode` on its record), otherwise Settings › Chat's default (Read when missing or
+unreadable); never `auto` nor `bypassPermissions`, which the argument guard now refuses too. The first Enter links
+the chat in the process's mode. The tab and the Terminal list show Read / Plan / Edit; the terminal bar's menu
+changes it and restarts Claude in the same tab with `--resume` (a running process asks first). Details in «Chat and
+terminal (T10a)»; smoke `scripts/smoke-t24a.sh`
+(`CORTEX_SMOKE=terminal-mode`).
+
+Round T22f: **attachments in area and bot chats** (`../docs/impl/T22-engines-icons-resume-pipelines.md`
 §6, improvement I22; T16b is on hold). The composer of an area chat and of a Claude Code bot's chat takes files:
 📎 (the system picker, several files), a drop on the chat pane, or ⌘V of an image (a screenshot); a file copied in
 the Finder and pasted says «Drag the file instead». Each file is **copied** (never moved, symlinks refused) into
@@ -1846,6 +1873,26 @@ Edit with a long turn (`[scenario:slow]` in the prompt), meanwhile + New termina
 confirmation proposes the new Session first. In «Running» the line «Live agents: n of m».
 
 ## Chat and terminal (T10a)
+
+- **Permission mode of a terminal Claude (T24a, I25).** Every Claude that Cortex starts in a terminal gets
+  exactly one explicit `--permission-mode`, after the session flag and before `--settings`/`--plugin-dir`, on
+  every path: a new Claude Code terminal with no chat, Reopen (`--resume`), «Continue in terminal», and the
+  restart after a mode change. The mode is the bound chat's (the source of truth), otherwise the terminal's own
+  (`permissionMode` on its record in `terminals/<projectID>.json`: `readOnly`, `plan`, `edit` as a chat's
+  `mode`; a new optional key, absent on old records, an unknown value reads as absent), otherwise Settings ›
+  Chat's default (`agents.json` `chat.defaultMode`; missing, unknown or unreadable → Read). Read → `default`,
+  Plan → `plan`, Edit → `acceptEdits`: no default can yield `auto` or `bypassPermissions`, and the argument
+  guard (`dangerous_arguments`) refuses `--permission-mode auto` (and `=auto`) besides `bypassPermissions`: such
+  an argv does not start and the tab says why. The first Enter links the chat **in the mode the process was
+  started with** (not the Settings default), so chat and process never disagree. The tab and the Terminal list
+  show the mode (Read / Plan / Edit, the chat footer's labels); the terminal bar's mode menu changes it: a
+  running process asks «Restart Claude in Plan mode? A turn in progress is interrupted.», then Claude stops and
+  starts again in the same tab with `--resume <session>` (`--session-id` if never used) and the new mode; a bound
+  chat changes mode with it. Unknown keys on a terminal record are now kept when the file is written back.
+  The Shell and the other agents' terminals, and chat, bot, Ask and Cortex turns, keep byte-identical argv.
+- **A `claude` you type in a Shell terminal is outside Cortex's control**: Cortex passes it no argument, so it
+  uses your own settings (`permissions.defaultMode` in your Claude settings, aliases, shell functions), which may
+  be `auto`. Open a Claude Code terminal for a mode chosen by Cortex.
 
 - **A Claude session with an owner.** `claude_session/owner.rs`: an in-memory registry, keyed by the
   lowercase session-id. A chat turn takes the session when it starts (the guard lives with the turn), a
@@ -4114,7 +4161,161 @@ custom theme is drawn on the Cortex look with `data-theme="<id>"` and a generate
 with a fixed value on macOS (red, blue, …) take that value, the semantic ones (`secondary`,
 `separator`, …) leave Cortex's color. It is chosen among the picker's cards and, per project, in bar 2.
 
+## Updates (T25a)
+
+- **Inert build.** `src-tauri/tauri.conf.json` has no `plugins.updater` and no `createUpdaterArtifacts`.
+  `updates::resolve` (`src-tauri/src/updates.rs`) decides at start: the updater is configured only with a non-empty
+  `pubkey` and at least one `http(s)` endpoint. Otherwise the plugin is not registered, no timer is started, no
+  request is made, and Settings › Updates says «Updates are not configured in this build». `npm run tauri build --
+  --debug --no-bundle` needs no secret.
+- **How CI turns it on** (T25b): the release workflow writes a config overlay with `plugins.updater` (the public key
+  from a repository variable, the endpoint
+  `https://github.com/fmondora/cortex/releases/latest/download/latest.json`) and `createUpdaterArtifacts`, and passes
+  it to `tauri build --config`, only when the signing secret exists. No key is ever committed.
+- **Hardening.** From the bundled config `resolve` drops every `dangerous*` key (e.g. plain-HTTP transport), and it
+  always sets `requireSignedVersion`, so the version is part of what the signature covers.
+- **When.** After the first paint the WebView calls `updater_window_shown` (once): the first check runs then, never
+  on the cold-open path. A timer thread asks every minute whether 6 h have passed since the last check
+  (`updates::Schedule`, a pure function of the time it is given: no overlap, a manual check moves the next one).
+  One check at a time; an error is a quiet line in Settings («Could not check for updates: …»), never Attention.
+- **What the user sees.** Settings › Updates: the current version, the state (no check yet, checking, up to date,
+  update available · X.Y.Z with the release notes through the Markdown renderer, downloading N %, refused, restart to
+  finish), **Install** only when there is an update, **Check for updates**, **Restart to finish** only after an
+  install. The Settings entry in the rail gets a dot while an update is found and not installed.
+- **Install.** Only `updater_install`, which only the Install button calls: download with progress, the plugin
+  verifies the minisign signature (the plugin's own code, not a reimplementation) and installs; a signature error
+  becomes «The update was refused: its signature does not verify.» and nothing is touched. The restart happens only
+  on «Restart to finish». **Debug builds never install**: after the verified download they record the artifact's
+  version, size and SHA-256 (`recordsOnly` in the view): that is the smoke's recorder.
+- **Data.** The update path does not know the data folder: `updates.rs` never reads or writes it (the smoke compares
+  the folder's file hashes).
+- **Network: the one exception** to «no network at runtime». The update check (and the download after Install) is
+  the only network access Cortex makes at runtime, and only to the configured endpoints and the artifact URL they
+  return. An inert build makes none.
+- **Smoke override.** Debug builds read `CORTEX_UPDATER_CONFIG=<JSON with pubkey and endpoints>`; release builds
+  compile it out (`updates::tests::override_only_in_debug_builds`, a `cfg` test for both profiles).
+
+### Try T25a by hand
+
+The smoke's throwaway key, isolated data, a loopback server; nothing leaves `/tmp`. Run `zsh scripts/smoke-t25a.sh`
+once: it leaves the key pair and the signed artifact in `/tmp/cortex-t25a`. Then:
+
+```sh
+W=/tmp/cortex-t25a; P=/tmp/cortex-tauri-t25a-try; rm -rf $P; mkdir -p $P/home $P/data
+/usr/bin/python3 -I -c 'import json,sys; w=sys.argv[1]; sig=open(w+"/www/Cortex.app.tar.gz.sig").read().strip()
+plat={"signature":sig,"url":"http://127.0.0.1:8765/Cortex.app.tar.gz"}
+json.dump({"version":"0.1.1","notes":"Hand test","platforms":{k:plat for k in ["darwin-aarch64","darwin-x86_64"]}},open(w+"/www/latest.json","w"))
+json.dump({"pubkey":open(w+"/key.pub").read().strip(),"endpoints":["http://127.0.0.1:8765/latest.json"],
+  "dangerousInsecureTransportProtocol":True},open(w+"/hand.json","w"))' $W
+/usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory $W/www &
+HOME=$P/home CORTEX_DATA_DIR=$P/data CORTEX_UPDATER_CONFIG=$W/hand.json src-tauri/target/debug/cortex-tauri
+```
+
+The Settings entry gets a dot; Settings › Updates shows «Update available · 0.1.1» and the notes. To see a refusal
+first, swap in the smoke's tampered copy (`cp $W/www/Cortex.app.tar.gz $W/intact; cp $W/www/tampered.tar.gz
+$W/www/Cortex.app.tar.gz`) and click Install: «The update was refused…». Put the intact copy back and click Install
+again: it downloads, verifies and, being a debug build, records instead of installing. At the end
+`kill %1; rm -rf $P $W`.
+
+## Releases (T25b)
+
+**Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, `macos-latest`, `contents: write` on its one
+job and nothing at workflow level) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
+secrets: `npm ci`, `tsc --noEmit`, `npm test`, a front-end build because `generate_context!` embeds `dist/`, then
+`cargo test`, with npm and cargo caches). Every action is pinned to a full commit SHA with its version in a comment.
+No `set -x`, no environment dump, no secret in a `run:` script: secrets reach steps only through `env:`.
+
+**The logic is a script.** `scripts/release-preflight.sh check <out>` checks that the tag `vX.Y.Z` equals the
+version in `src-tauri/tauri.conf.json` and in `src-tauri/Cargo.toml` (otherwise it fails naming the three values),
+then decides from the **presence** of the secrets (booleans `HAS_<NAME>` from `${{ secrets.NAME != '' }}`; the values
+never reach it) and writes `decision.json`, the `tauri build --config` overlay and the release notes.
+`release-preflight.sh latest` writes `latest.json` for a build that gets one, and refuses any other.
+
+**What the repository owner sets** (names only; GitHub › Settings › Secrets and variables › Actions):
+
+| Name | Kind | Enables |
+|---|---|---|
+| `APPLE_CERTIFICATE` | secret | Developer ID signing: the `.p12` certificate, base64 |
+| `APPLE_CERTIFICATE_PASSWORD` | secret | its password |
+| `APPLE_SIGNING_IDENTITY` | secret | e.g. `Developer ID Application: Name (TEAMID)` |
+| `APPLE_API_ISSUER` | secret | notarization (App Store Connect API key issuer ID), only together with signing |
+| `APPLE_API_KEY` | secret | the API key ID |
+| `APPLE_API_KEY_P8` | secret | the `.p8` file's content (written to `$RUNNER_TEMP`, removed at the end) |
+| `TAURI_SIGNING_PRIVATE_KEY` | secret | updater signing (`npx tauri signer generate`), `createUpdaterArtifacts` |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | optional, the key's password |
+| `TAURI_UPDATER_PUBKEY` | **variable** | the matching public key (the `.pub` file's content), put in the overlay with the endpoint |
+
+**Decisions.**
+- **Signing** needs all three `APPLE_CERTIFICATE*` / `APPLE_SIGNING_IDENTITY`. The certificate goes into a temporary
+  keychain, which an `always()` step deletes.
+- **Notarization + staple** needs the three `APPLE_API_*` **and** signing. `tauri build` notarizes and staples after
+  signing.
+- **Updater** needs `TAURI_SIGNING_PRIVATE_KEY` and the `TAURI_UPDATER_PUBKEY` variable. Its overlay adds
+  `plugins.updater` (that public key, the endpoint
+  `https://github.com/fmondora/cortex/releases/latest/download/latest.json`) and `bundle.createUpdaterArtifacts`.
+- **`latest.json`** is produced only when the build is signed, notarized **and** updater-signed. Without it there is
+  no `plugins.updater` either, and the build stays inert.
+- **What gets attached.**
+  - Signed and notarized: `Cortex-X.Y.Z-universal.zip`, plus `Cortex-X.Y.Z-universal.app.tar.gz`, its `.sig` and
+    `latest.json` when the updater is on.
+  - Anything less: `Cortex-X.Y.Z-universal-UNSIGNED.zip`, the draft is a **prerelease**, and its notes start with
+    «Unsigned build: not for distribution».
+- **Releases are always drafts** (`gh release create --draft`). Publishing one is a manual step on GitHub, and the
+  updater endpoint (`releases/latest`) only sees published releases.
+
+**Still with the owner (I27 blockers).**
+- The Apple Developer Program membership, the Developer ID certificate and the App Store Connect API key.
+- The updater key pair. Keep the private key safe: losing it means no more updates for installed apps.
+- Setting the secrets and the variable above.
+- Pushing a `v*` tag, then publishing the draft.
+- The repository's visibility. The endpoint must be reachable without a token.
+
+The versions in `tauri.conf.json` and `Cargo.toml` must be bumped together before tagging.
+
+**Proven here, without GitHub.** `scripts/smoke-t25b.sh` (in `/tmp`, no network):
+- tag/version mismatches;
+- eight secret combinations, each giving its decision, overlay, labels and step outputs;
+- `latest.json` written only for the full build;
+- fake secret values (`SENTINEL-…`) present in the environment of every run, and absent from all output and written
+  files;
+- both workflows parsed with python3 + PyYAML and checked for structure (triggers, permissions, SHA pins, gates,
+  cleanup in `always()`);
+- `actionlint` run only if it is installed;
+- the committed `tauri.conf.json` still inert.
+
+What only a real tag run can prove:
+- the keychain import;
+- that `tauri build` uses `APPLE_SIGNING_IDENTITY` over the config's ad-hoc `-`;
+- notarization and stapling;
+- the updater artifact names;
+- that the bundler's `.sig` carries the version `requireSignedVersion` needs;
+- `gh release create`.
+
 ## Smoke
+
+`scripts/smoke-t25b.sh` (T25b, no app, no network): see «Releases (T25b)». Fixtures and outputs in `/tmp/cortex-t25b`;
+final line `{"smoke":"ok","versions":"ok","combinations":8,"latestJson":"signed+updater only","sentinelsLeaked":0,"workflows":"ok"}`.
+
+`CORTEX_SMOKE=updates` (T25a, debug only; `scripts/smoke-t25a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t25a`, fake
+HOME. The Tauri CLI signer makes a throwaway key pair and signs a 200 kB random artifact (`--app-version 0.1.1`) in
+`/tmp/cortex-t25a`; a python3 server on `127.0.0.1` serves `latest.json` and the artifact, the **first** artifact
+request getting a copy with one byte flipped. The app runs with `CORTEX_UPDATER_CONFIG`; the WebView
+(`src/shell/smokeUpdates.ts`) lets the first check run by itself, waits 3 s with no click (no download, no record),
+then clicks Install twice as the button does: the tampered artifact is refused, the intact one verifies and reaches
+the recorder (SHA-256 equal to the script's). Rust waits for the app's own start-up writes to settle before the
+first check, then compares the data folder's file hashes at the end and prints
+`{"smoke":"ok","found":"0.1.1","installedWithoutClick":false,"tamperedRefused":true,"validVerified":true,"dataChanged":false}`;
+the script also requires `latest.json` requested at least once and the artifact exactly twice.
+
+`CORTEX_SMOKE=terminal-mode` (T24a, debug only; `scripts/smoke-t24a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t24a`,
+fake HOME, shell `/bin/sh`, the fake Claude (`CORTEX_CLAUDE_BIN`, `FAKE_CLAUDE_LOG`), no `chat` key in `agents.json`.
+The WebView (`src/terminal/smokeMode.ts`) opens a Claude Code terminal with no chat, sends one line (the linked chat
+is born), switches the terminal to Plan (`set_terminal_mode`, timed) and opens a Shell; `smoke_terminal_mode_report`
+rereads the fake's log (two interactive launches, exactly one `--permission-mode` each: `default` with
+`--session-id`, then `plan` with `--resume <id>`), the chat from disk (Plan, bound to the terminal) and the Shell's
+real argv through `ps` (`/bin/sh -l`), closes the terminals and prints
+`{"smoke":"ok","noChatMode":"default","linkedChatMode":"readOnly","restartMode":"plan","restartMs":N}`; the script
+requires N ≤ 1000, no `auto`/`bypassPermissions` in the log, no fake process left and no `$HOME/.claude`.
 
 `CORTEX_SMOKE=resume-all` (T22d, debug only; `scripts/smoke-t22d.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t22d`,
 fake HOME, the memory secret backend, `CORTEX_CLAUDE_BIN` = a fake in `/tmp` that only logs that it started, shell
@@ -4550,6 +4751,7 @@ Lock removed, no process left. No agent, no `claude`.
 
 | Package | Version | Why |
 |---|---|---|
+| `tauri-plugin-updater` (Rust) | 2.x, `default-features = false`, `native-tls`+`system-proxy`+`zip` (MIT/Apache-2.0) | T25a: in-app updates with the plugin's own minisign verification (no reimplementation). `native-tls` instead of the default rustls, so no CA-bundle crate with a non-permissive licence (`webpki-root-certs`, CDLA) enters; macOS uses its system TLS. Registered only in a configured build |
 | `chrono` (Rust) | 0.4, `std`+`clock` only | ISO 8601 dates: validate `dateAdded` like Swift, write `startedAt` |
 | `libc` (Rust) | 0.2 | `kill(pid, 0)` to know whether the lock's pid is alive (no signal) |
 | `tempfile` (Rust, dev) | 3 | test folders, created only under `/tmp` |

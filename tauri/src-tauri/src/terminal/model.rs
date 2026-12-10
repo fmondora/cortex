@@ -1,7 +1,7 @@
 //! The terminals model, identical on disk to `TerminalSession.swift` and `TerminalStore.StoredFile`:
 //! `terminals/<projectID>.json` (without scrollback) and `terminal-settings.json`.
 
-use crate::chat::model::{iso_secs, uuid_str, ChatWorkspace, Date};
+use crate::chat::model::{iso_secs, uuid_str, ChatMode, ChatWorkspace, Date};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
@@ -115,6 +115,14 @@ pub struct TerminalRecord {
     /// T10a: why the process is gone (pause, you, exit). New key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<StopReason>,
+    /// T24a: Claude terminals: the mode Claude is started in (`readOnly`, `plan`, `edit`, as a chat's
+    /// `mode`; `--permission-mode default`, `plan`, `acceptEdits`). New optional key: absent = the bound
+    /// chat's mode, otherwise Settings › Chat's default. Never `auto` nor `bypassPermissions`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<ChatMode>,
+    /// T24a: keys this version does not know, written back as they were.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
 }
 
 impl<'de> Deserialize<'de> for TerminalRecord {
@@ -142,6 +150,10 @@ impl<'de> Deserialize<'de> for TerminalRecord {
             chat_id: Option<Value>,
             #[serde(default)]
             stop_reason: Option<Value>,
+            #[serde(default)]
+            permission_mode: Option<Value>,
+            #[serde(flatten)]
+            extra: serde_json::Map<String, Value>,
         }
         let r = Raw::deserialize(d)?;
         Ok(TerminalRecord {
@@ -161,6 +173,11 @@ impl<'de> Deserialize<'de> for TerminalRecord {
                 .filter(|s| crate::chat::model::is_uuid(s))
                 .map(|s| s.to_uppercase()),
             stop_reason: r.stop_reason.and_then(|v| serde_json::from_value(v).ok()),
+            // Lenient as well: an unknown mode (`auto`, a typo) counts as «absent», never passed on.
+            permission_mode: r
+                .permission_mode
+                .and_then(|v| serde_json::from_value(v).ok()),
+            extra: r.extra,
         })
     }
 }

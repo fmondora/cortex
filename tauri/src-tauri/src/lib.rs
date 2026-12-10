@@ -4894,6 +4894,9 @@ pub fn run() {
     if let Some(c) = &fake_clock {
         runner_config.clock = c.clock();
     }
+    // The `bot-codex` / `bot-qwen` smokes drive the adapter on the fake CLI even while the
+    // capability table keeps the platform off (never the real CLI, never outside a debug smoke).
+    runner_config.unverified_engines = engine_smoke::runs_unverified(smoke_mode.as_deref());
     let bot_runner = bots::runner::BotRunner::new(
         Arc::clone(&bot_store),
         Arc::clone(&task_store),

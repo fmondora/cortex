@@ -697,14 +697,23 @@ fn qwen_capability_follows_the_probe_report() {
         }),
         "{files:?}"
     );
-    // `supports` / `clamp` unchanged: «Approve for me» needs structured denials.
-    assert!(!c.supports(PermissionMode::ApproveForMe));
-    assert_eq!(
-        c.clamp(PermissionMode::ApproveForMe),
-        PermissionMode::AcceptEdits
-    );
-    assert!(c.supports(PermissionMode::Ask) && c.supports(PermissionMode::AcceptEdits));
-    assert!(engine::engine_for(Provider::Qwen).is_some());
+    // `supports` / `clamp` unchanged: without verified MCP only «Ask» is left.
+    assert_eq!(c.mcp_per_turn, Cap::ToVerify);
+    assert_eq!(c.read_only_turn, Cap::ToVerify);
+    assert!(!c.runs);
+    assert!(c.note.as_deref().unwrap().contains("still to verify"));
+    for m in [
+        PermissionMode::ApproveForMe,
+        PermissionMode::AcceptEdits,
+        PermissionMode::FullAccess,
+    ] {
+        assert!(!c.supports(m), "{m:?}");
+        assert_eq!(c.clamp(m), PermissionMode::Ask);
+    }
+    assert!(c.supports(PermissionMode::Ask));
+    // No adapter for the app until the probe confirms it; the tests keep the adapter itself.
+    assert!(engine::engine_for(Provider::Qwen).is_none());
+    assert!(engine::adapter(Provider::Qwen).is_some());
     assert!(engine::engine_for(Provider::Grok).is_none());
 }
 
@@ -829,6 +838,8 @@ fn env() -> Env {
             kill_timeout: Duration::from_millis(800),
             relay: Some(PathBuf::from(env!("CARGO_BIN_EXE_cortex-tauri"))),
             turn_timeout: Duration::from_secs(20),
+            // The adapter on the fake CLI, while the capability table keeps Qwen off.
+            unverified_engines: true,
             ..RunnerConfig::default()
         },
     );
@@ -1062,6 +1073,43 @@ fn a_qwen_bot_chat_names_its_session_then_resumes_it() {
 }
 
 #[test]
+fn the_app_runner_refuses_a_qwen_bot_while_its_capabilities_are_to_verify() {
+    // The runner the app builds (`unverified_engines` off): no Qwen turn, said in the table's words.
+    let e = env();
+    let bot = e.qwen_bot("Qwen off");
+    let app = BotRunner::new(
+        Arc::clone(&e.store),
+        TaskStore::new(isolated_gate(&e.data)),
+        Hub::new(isolated_gate(&e.data)),
+        RunnerConfig {
+            claude_bin: Some(fake_claude()),
+            env: vec![(
+                "CORTEX_QWEN_BIN".into(),
+                fake_qwen().to_string_lossy().into_owned(),
+            )],
+            relay: Some(PathBuf::from(env!("CARGO_BIN_EXE_cortex-tauri"))),
+            ..RunnerConfig::default()
+        },
+    );
+    app.set_host(Arc::new(Host {
+        root: e.area.to_string_lossy().into_owned(),
+    }));
+    assert!(!app.runs(Provider::Qwen) && app.runs(Provider::Claude));
+    let note = capability(Provider::Qwen).note.unwrap();
+    let err = app
+        .request(RunRequest {
+            bot_id: bot.id.clone(),
+            trigger: Trigger::Manual,
+            prompt: "x".into(),
+        })
+        .unwrap_err();
+    assert_eq!(err.message(), note);
+    assert!(app.chat_bin(&bot.id).is_none());
+    assert!(!e.log.exists(), "the fake Qwen never started");
+    assert!(!e.claude_log.exists(), "nor Claude in its place");
+}
+
+#[test]
 fn a_qwen_chat_turn_failure_and_a_qwen_that_cannot_start_are_reported() {
     let e = env();
     let bot = e.qwen_bot("Qwen fails");
@@ -1091,6 +1139,7 @@ fn a_qwen_chat_turn_failure_and_a_qwen_that_cannot_start_are_reported() {
                 "/tmp/cortex-t22b-no-such-dir/qwen".into(),
             )],
             relay: Some(PathBuf::from(env!("CARGO_BIN_EXE_cortex-tauri"))),
+            unverified_engines: true,
             ..RunnerConfig::default()
         },
     );

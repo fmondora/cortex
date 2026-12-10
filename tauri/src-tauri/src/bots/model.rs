@@ -412,8 +412,9 @@ pub fn capability(p: Provider) -> Capability {
             default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
         },
         // T22b: as confirmed by the probe on Qwen Code 0.29.0 with the local Ollama model
-        // (`tauri/engines-probe.json`). Not confirmed: structured denials, and the read-only turn (the
-        // probe never asked for a write, so no refusal was seen; review M3).
+        // (`tauri/engines-probe.json`). Not confirmed: the per-turn `cortex` server (it failed in a
+        // later real run), the read-only turn (no refusal was ever seen; review M3) and structured
+        // denials. Without verified MCP no bot of it runs (T22 §5).
         Provider::Qwen => Capability {
             provider: p,
             label: p.label().into(),
@@ -421,11 +422,11 @@ pub fn capability(p: Provider) -> Capability {
             headless: Yes,
             stream_json: Yes,
             resume: Yes,
-            mcp_per_turn: Yes,
+            mcp_per_turn: ToVerify,
             read_only_turn: ToVerify,
             structured_denials: ToVerify,
-            runs: true,
-            note: Some("Qwen Code: structured permission denials and the read-only turn still to verify, so “Approve for me” stays off.".into()),
+            runs: false,
+            note: Some("Qwen Code: the Cortex tools in each turn and the read-only turn are still to verify, so its bots do not run.".into()),
             default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
         },
         Provider::Grok => Capability {

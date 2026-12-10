@@ -57,6 +57,9 @@ pub struct RunnerConfig {
     pub clock: Clock,
     /// An automatic run that does not end within this is stopped.
     pub turn_timeout: Duration,
+    /// Tests and the debug engine smokes only (fake CLIs): run a platform's adapter even when the
+    /// capability table does not let its turns run yet. Always `false` in the app.
+    pub unverified_engines: bool,
 }
 
 impl Default for RunnerConfig {
@@ -68,6 +71,7 @@ impl Default for RunnerConfig {
             relay: std::env::current_exe().ok(),
             clock: Arc::new(Utc::now),
             turn_timeout: Duration::from_secs(30 * 60),
+            unverified_engines: false,
         }
     }
 }
@@ -392,7 +396,7 @@ impl BotRunner {
             ));
         }
         let cap = capability(bot.agent.provider);
-        if !cap.runs {
+        if !self.runs(bot.agent.provider) {
             let why = cap
                 .note
                 .clone()
@@ -914,9 +918,23 @@ impl BotRunner {
         out
     }
 
+    /// The platform's turns run: the capability table says so (or, in tests and the debug engine
+    /// smokes, `unverified_engines` and the platform has an adapter).
+    pub fn runs(&self, p: super::model::Provider) -> bool {
+        capability(p).runs || (self.cfg.unverified_engines && engine::adapter(p).is_some())
+    }
+
+    fn engine_of(&self, p: super::model::Provider) -> Option<&'static dyn Engine> {
+        if self.cfg.unverified_engines {
+            engine::adapter(p)
+        } else {
+            engine::engine_for(p)
+        }
+    }
+
     /// T22a: the platform's adapter (only a platform whose turns run has one).
     fn engine(&self, bot: &BotConfig) -> CortexResult<&'static dyn Engine> {
-        engine::engine_for(bot.agent.provider).ok_or_else(|| {
+        self.engine_of(bot.agent.provider).ok_or_else(|| {
             CortexError::NotAvailable(
                 capability(bot.agent.provider)
                     .note
@@ -1015,7 +1033,7 @@ impl BotRunner {
         if bot.agent.provider == super::model::Provider::Claude {
             return None;
         }
-        let eng = engine::engine_for(bot.agent.provider)?;
+        let eng = self.engine_of(bot.agent.provider)?;
         Some(eng.resolve_bin(&self.cfg.env))
     }
 
@@ -1282,7 +1300,7 @@ impl BotRunner {
             )));
         }
         let cap = capability(bot.agent.provider);
-        if !cap.runs {
+        if !self.runs(bot.agent.provider) {
             return Err(CortexError::NotAvailable(
                 cap.note
                     .unwrap_or_else(|| "Platform still to verify.".into()),

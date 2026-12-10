@@ -247,6 +247,7 @@ fn env_clocked(scenario: &str, fake: Option<Arc<schedule::FakeClock>>) -> Env {
                 None => Arc::new(move || *c2.lock().unwrap()),
             },
             turn_timeout: Duration::from_secs(20),
+            unverified_engines: false,
         },
     );
     let host = Arc::new(FakeHost {

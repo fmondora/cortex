@@ -7,6 +7,7 @@
 //!
 //! Plus: plugins (Install/Remove only on `.claude/settings.json`), MCP probe only on request (fake
 //! server in /tmp), recent runs from the registry, watcher. All in /tmp, no network.
+#![cfg(unix)]
 
 mod common;
 

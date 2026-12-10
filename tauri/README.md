@@ -4747,13 +4747,161 @@ geometry (compared ±2 pt after `build`), the WebView waits for `README.md` to b
 `{"smoke":"ok","location":"project","pane":"files","file":true,"terminalsLive":0,"terminalsPaused":1,"windowRestored":true}`.
 Lock removed, no process left. No agent, no `claude`.
 
+## Portability (T26a)
+
+The `portability` check (`.cortex/checks.json`, `zsh tauri/scripts/portability.sh`) stops macOS-only code from
+growing (I28 round 0). It writes nothing in the repo and prints one JSON line
+(`{"check":"portability","windowsErrors":N,"baseline":B,"lintNew":[…],"ok":true,…}`), exit 0/1.
+
+- **Windows compile count.** The crate is mirrored (without `target/`, plus `tauri/src`, which `include_str!`
+  reads) into `/tmp/cortex-portability/tauri/`, and the copy gets the three I28 changes: rusqlite without
+  `bundled` (SQLite's C needs the Windows SDK headers, a cross-compiling limit), a placeholder `icons/icon.ico`
+  when the crate has none, a stub `llvm-rc` on `PATH`. Then `cargo check --all-targets --target
+  x86_64-pc-windows-msvc` with `CARGO_TARGET_DIR=/tmp/cortex-portability/target` (kept between runs). Counted:
+  distinct errors in `src/` by code + file + line + rendered message (the rendered message carries the column, so
+  two errors on one line count twice; the lib and lib-test targets report the same error twice, counted once).
+  This rule measured 126 on 10 Dec 2026, file by file as in I28's inventory. A failing `cargo check` that counts
+  no error (it stopped before `src/`, or only `tests/` fails) fails the check. `--no-tests` measures plain
+  `cargo check`. The target must be installed (`rustup target add x86_64-pc-windows-msvc`): the script never
+  installs it. Warm run ~8 s, cold ~25 s on Francesco's Mac (dependencies already downloaded).
+- **Lint.** `tauri/src-tauri/src/**/*.rs`, whole-line comments excluded, counted per file and pattern:
+  `std::os::unix`, `libc::`, `PermissionsExt`, `OpenOptionsExt`, `MetadataExt`, `CommandExt`, `ExitStatusExt`,
+  `process_group`, `/bin/sh`, `/bin/zsh`, `"$SHELL"`/`var("SHELL")`, `Library/Application Support`, `.Trash`,
+  `getpwuid`, `flock`/`LOCK_EX`, `O_NOFOLLOW`. A file not in `tauri/portability-allowlist.json`, or a count above
+  its entry, fails. Files under `tauri/src-tauri/src/platform/` are always allowed.
+- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down: a working tree
+  whose baseline or any allowlist entry (or a new entry) is higher than in `git show HEAD:` fails.
+- **After a fix.** When the count drops the check passes and says «ratchet: lower windowsErrors to N»: write N in
+  `tauri/portability-baseline.json` (and today's date in `measured`) in the same commit. When a file sheds
+  Unix-only APIs the check says «ratchet: allowlist can shrink»: lower or remove those entries by hand, or run
+  `zsh tauri/scripts/portability.sh --generate-allowlist`, which rewrites the allowlist from today's tree (raising
+  an entry still fails against `HEAD`).
+- **CI.** Not wired yet: the push workflow is being added in parallel (T25b); the `portability` job joins it once
+  both are merged.
+
+## Windows (T27, I28 rounds 1–4)
+
+**Verification limit.** From the Mac only Windows **compilation** is proven: `cargo check --all-targets --target
+x86_64-pc-windows-msvc`, measured by the `portability` check (0 errors since T27a). Windows tests and runtime run
+only in a `windows-latest` CI job, after Francesco pushes. Until that job is green every Windows behaviour below is
+**compiled, not run**.
+
+**Layout.** Every platform-specific line is in `src-tauri/src/platform/`; no other file names `libc`,
+`std::os::unix`, `windows-sys` or a platform `cfg` (tests and `Cargo.toml` excepted; since T27d `menu.rs` and
+`writes_smoke.rs` have none either). The macOS side of each module is the code that was in the callers, moved in unchanged (same syscalls,
+same order, same error text, byte-identical argv).
+- `platform::process`: spawn in a new group, signals to the group (soft, then hard: `escalate`), exit observed
+  without reaping (`waitid(WNOWAIT)`), liveness, the signal that ended a process, the PTY's foreground group, the
+  default shell and the pipeline shell (`/bin/sh -c`). `process_group.rs` folded into it.
+- `platform::fs_safety`: no-follow open, file identity (`FileId`: device + inode on macOS), private files
+  (`0600`, set at creation) and folders (`0700`), executable flag.
+- `platform::paths`: the account's home (`getpwuid_r`), the real data folder, writability (`access(W_OK)`), the
+  Trash, the single-instance lock (`flock`).
+- `platform::ipc`: the local socket between a bot turn's MCP server and its relay (a Unix socket). Not in I28's
+  inventory (it counted the 7 errors of `bots/mcp.rs` as permissions): a fourth module rather than a socket in
+  `fs_safety`.
+- `platform::ui` (T27d): the menu's shape (`APP_SUBMENU`), the platform the boot info names for the frontend
+  (`FRONTEND_PLATFORM`), and the perf smokes' macOS window helpers (moved from `writes_smoke.rs`).
+- `platform::secrets` (T27c): the system's secret store under the MCP registry's `SecretStore` (the macOS
+  Keychain code of `mcp_registry/secrets.rs`, moved in unchanged). A fifth module, beside `fs_safety`, so that
+  `secrets.rs` keeps no `cfg`.
+- `mod.rs`: `PlatformError::NotSupported` («not supported yet on Windows»).
+
+**Build.** `libc` is a `cfg(unix)` dependency. `icons/icon.ico` (generated with `npx tauri icon` from
+`icons/icon.png`, only the `.ico` kept) is what tauri-build embeds on Windows; `tauri.conf.json` is unchanged
+(tauri-build finds `icons/icon.ico` by default; the macOS bundle does not list it). Integration tests that use
+Unix APIs (`/bin/sh` fakes, `PermissionsExt`, `libc::kill`, symlinks) are gated `cfg(unix)`, whole files or single
+tests; their assertions are unchanged.
+
+**Processes and terminals (T27b).** Each guarantee, Windows side:
+
+| Guarantee | Windows | Status |
+|---|---|---|
+| No orphans | one Job Object per spawned tree with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the child is created suspended (`CREATE_SUSPENDED`, `CREATE_NEW_PROCESS_GROUP`), assigned, then resumed, so it runs no code outside the job; the job handle lives until the tree is empty, and closing it (Cortex exiting, however) kills what is left | compiled, not run (`a_tree_of_three_processes_is_stopped_with_no_survivor`) |
+| Soft, then hard stop | the same `escalate` and the same grace periods as macOS: `SIGHUP`/`SIGTERM` = Ctrl+Break to the child's process group, `SIGKILL` = `TerminateJobObject` | compiled, not run. **Gap**: Ctrl+Break reaches the child only when Cortex shares its console (tests, `tauri dev`); the app has none (its children get a hidden console, `CREATE_NO_WINDOW`), so there the soft stop does nothing and the hard stop follows after the grace period |
+| Exit without reaping | `WaitForSingleObject` on a duplicate of the process handle the registry keeps open: Windows never reuses a pid while a handle is open | compiled, not run (`the_exit_is_seen_without_reaping_and_the_code_is_kept`) |
+| Liveness | the job's active processes (`JobObjectBasicAccountingInformation`), `GetExitCodeProcess` = `STILL_ACTIVE`; access denied = alive (as `EPERM`) | compiled, not run |
+| Exit signal | none: a process ends with an exit code (`TerminateJobObject` uses 1) | by design |
+| Terminal | ConPTY through `portable-pty`; the child is adopted into a job right after ConPTY starts it (`process::adopt`). Default shell `%COMSPEC%` (cmd.exe), chosen over PowerShell because it is always there, needs no execution policy and starts at once; a configured shell still wins. An agent runs directly in the ConPTY (no shell wrapper) | compiled, not run (`a_conpty_terminal_runs_echo_and_reads_its_output`). **Gaps**: no shell integration (marks, palette) for cmd/PowerShell; processes the shell starts before `adopt` are outside the job; an agent that is a `.cmd` shim in a terminal relies on CreateProcess' implicit `cmd.exe` (its arguments are a closed list: ids, model names, a settings path); no foreground job group |
+| Agent CLI discovery | no login shell: the app's `PATH` split on `;`, each folder tried with every `PATHEXT` extension (a name with an extension also as is); no extra known folders | compiled, not run (`a_cmd_shim_is_found_on_a_fake_path_through_pathext`) |
+| `.cmd`/`.bat` launch | `cmd.exe /d /s /c ""<shim>" "<arg>" …"` built by `process::cmd_line`: every argument in double quotes (metacharacters literal also when the shim passes `%*` on), `"` doubled, backslashes before a quote or the end doubled, `%` as `%%cd:~,%`, a line break refused. Used by the chat runner, Session agents, agent detection, checks and MCP probes | quoting tested on every target (`cmd_quoting_*`, `cmd_line_*`); launch compiled, not run (`a_batch_file_runs_through_cmd_with_its_arguments`) |
+| Pipeline commands | `%COMSPEC% /d /s /c "<command>"` (the command as written, for cmd.exe) | compiled, not run |
+| Permission lists | the Bash lists stay byte-identical; on Windows a program's name is matched case-insensitively, split on `\` and `/`, without its executable extension (`C:\…\POWERSHELL.EXE` = `powershell`), so every list applies; `cmd`, `start`, `runas`, `schtasks`, `wmic`, `rundll32`, `regsvr32`, `mshta`, `msiexec`, `wsl`, `forfiles`, `pcalua`, `conhost` count as wrappers and `powershell`, `wscript`, `cscript`, `hh` as interpreters | compiled, not run (`program_names_match_windows_rules`) |
+
+**Filesystem safety and secrets (T27c).** Each guarantee, Windows side:
+
+| Guarantee | Windows | Status |
+|---|---|---|
+| No-follow open | the path opened with `FILE_FLAG_OPEN_REPARSE_POINT` (+ `FILE_FLAG_BACKUP_SEMANTICS`, so folders open too), then refused if it is **any** reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`): symbolic links and junctions alike. `attachments::is_symlink`, and so its callers (`pins.rs`, `cortex_agent.rs`, attachments), go through `fs_safety::is_link`, which on Windows is true for any reparse point | compiled, not run (`a_junction_is_refused`; `a_symbolic_link_is_refused` prints «UNTESTED» and returns when the runner lacks the privilege to create a symbolic link). **Gap**: cloud placeholders (OneDrive «Files On-Demand», often the user's Documents and Desktop) are reparse points too, so they are refused like links |
+| File identity | `FileId` = volume serial number + file index (`GetFileInformationByHandle`), read from the open handle or from a handle opened only for attributes (the link itself when not following). Unlike macOS, where the identity is in the metadata, a path's identity is a new lookup, so attachments take it when they check the path (`fs_safety::is_checked_file` after the open), and a lookup whose file no longer matches the checked metadata (link or not, folder or not, creation time) is an error | compiled, not run (`two_paths_to_one_file_have_one_identity`: a hard link, and a file swapped in after the check) |
+| Private files | `CreateFileW` with a security descriptor `D:P(A;;FA;;;<user SID>)`: a protected DACL (no inheritance), one ACE, the current user, full control, in place at creation; an existing file keeps its ACL (as an existing file keeps its mode on macOS) | compiled, not run (`a_private_folder_has_one_ace_for_the_current_user`) |
+| Private folders | the same DACL (`OICI`: inherited by what the folder holds) set with `SetNamedSecurityInfoW`; `is_private` = a protected DACL whose allowed ACEs are all the current user's | compiled, not run (same test). **Gap**: the callers create the folder first (`create_dir_all`) and then make it private, as on macOS before `chmod 0700`, so for that moment it has the ACL inherited from its parent (under the user's profile: the user, SYSTEM, Administrators) |
+| Executable flag | none: `make_executable` does nothing; the hook command names its interpreter (`sh '<cortex-hook>' <kind> '<file>'`, the `sh` of Git for Windows that Claude Code uses for hooks); a file is executable by its `PATHEXT` extension | compiled, not run (`the_windows_hook_command_names_its_interpreter`) |
+| Secrets | `CredentialManagerStore`: a generic credential (`CredWriteW`/`CredReadW`/`CredDeleteW`), target `dev.mondora.cortex.mcp/<entryId>/<KEY>`, user name the account, value as UTF-8 bytes, persisted on this machine for this user; not found = none, removing a missing one is fine; errors «Credential Manager: could not save/read/remove the secret (<code>).». Selected where macOS selects `KeychainStore`; its `kind` stays `keychain` (the UI value names the system's store, and the existing backend tests keep their assertions). Tests and smokes keep the test backends. **Gap**: a value over 2,560 bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE`) is refused with the store's error code | compiled, not run (`a_secret_is_saved_read_and_removed_in_the_credential_manager`, throw-away target, deleted) |
+
+The two hook tests that expect a Unix path in the command or run the hook script are `cfg(unix)`
+(`settings_with_four_hooks_and_quoted_commands`, `script_always_exits_zero`; assertions unchanged).
+
+`windows-sys` 0.61 (MIT OR Apache-2.0, already in the tree through Tauri) is a `cfg(windows)` dependency with
+only the features used.
+
+**Paths, data, instance, trash, menu, shortcuts (T27d).**
+
+| Guarantee | Windows | Status |
+|---|---|---|
+| Home | `USERPROFILE` (`paths::HOME_ENV_KEY`, the tests redirect it); the account's home from the Profile known folder | compiled, not run |
+| Data folder | `%APPDATA%\Cortex` (the RoamingAppData known folder, which follows folder redirection; `<home>\AppData\Roaming\Cortex` for a test's home); `CORTEX_DATA_DIR` still wins. No Swift app and no Swift format on Windows (`SHARED_WITH_SWIFT_APP` false): the real folder is created and written like an isolated one, without `CORTEX_WRITE_REAL_DATA`, and the Swift probe answers «not running» | compiled, not run (`t27d_windows::the_real_folder_is_under_app_data_created_and_written`, `cortex_data_dir_still_wins`, `paths::windows_tests::the_data_folder_is_under_roaming_app_data`) |
+| Writability | a probe file created (`create_new`) and removed at once: ACLs decide, `access(W_OK)` does not exist | compiled, not run |
+| Single instance | `LockFileEx` (exclusive, fail immediately) on one byte far past the end of `.instance.lock`. Chosen over a named mutex: the lock file already exists, is scoped to the data folder and carries the holder's pid; locking past the end keeps that pid readable by the second instance (Windows locks are mandatory); Windows releases it when the process ends | compiled, not run (`a_second_instance_opens_read_only`, `one_holder_of_the_instance_lock_and_its_content_stays_readable`) |
+| Deleted bots, undone notes | the Recycle Bin: `SHFileOperationW(FO_DELETE, FOF_ALLOWUNDO)`; the trash path is the shell's name `shell:RecycleBinFolder` (`paths::is_recycle_bin`), `CORTEX_TRASH_DIR` still wins (the tests). An item Windows cannot recycle (too large, a volume without a bin) is not deleted silently: Windows warns first (`FOF_WANTNUKEWARNING`) | compiled, not run (`a_deleted_bot_goes_to_the_recycle_bin`, `a_folder_goes_to_the_recycle_bin`) |
+| Menu | a window menu bar: File (Close, Settings…, Quit), Edit, Window, Help (About); no View › Full Screen; accelerators `CmdOrCtrl+…` = Ctrl. One helper, `platform::ui::APP_SUBMENU`, instead of seven `cfg` | compiled, not run |
+| Shortcuts | `ui/platform.ts`: the command modifier is Ctrl (`modKey`), shortcuts with it exclude the Windows key (`otherModKey`); their text reads «Ctrl+Shift+F» (`shortcutText`); Ctrl+Tab stays Ctrl on both systems | vitest on both platforms (`t27d.test.ts`); in the app compiled, not run |
+| Paths in the UI | `splitPath`, `pathBase`, `pathDir`: `/` and `\` on Windows, `/` only on macOS (a name may hold `\`) | vitest on both platforms (`t27d.test.ts`) |
+| MCP tooltips | name the Windows Credential Manager | vitest (`t27d.test.ts`) |
+
+Every code hit of I28's frontend grep (127 lines in 35 files) goes through `ui/platform.ts`; what the grep still
+finds is comments, the `metaKey` field of the key types, and the literal Ctrl of Ctrl+Tab.
+
+**Tests.** `common::tmp` uses the system's temporary folder on Windows (`/tmp` on macOS, unchanged).
+`tests/data_dir.rs` (the Swift-shared real folder, `Library/Application Support` paths) is `cfg(unix)`; its
+Windows twins are in `tests/t27d_windows.rs`. Windows twins exist for process cleanup, the ConPTY, discovery,
+`.cmd` launch (T27b), no-follow, identity, private DACLs, Credential Manager, hook command (T27c), data folder,
+instance lock and Recycle Bin (T27d). `cfg(unix)` tests without a twin, and why: the integration files gated in
+T27a (`bots`, `chat_turns`, `sessions_git`, `pipeline`, `agentic`, `t10a`/`t10b`, `t12`, `t20b`, `t22b`,
+`t22f`, `t23b`, `t9`, `files`, `terminal_pty`, single tests in `t18d`, `t22a`, `t22c`, `t20a`, `t18a`, `t21b`,
+`passaggio`, `terminal_command`): they drive `/bin/sh` fake CLIs, Unix permissions or Unix paths, and the
+behaviour that differs on Windows is covered by the twins above; a Windows twin of each would be a Windows fake
+CLI per scenario (parked).
+
+**CI.** The `windows-latest` job is not in this branch (T25, parallel work): making its `cargo test` step
+required (no `continue-on-error`) is left to the merge with T25.
+
+**Final table.**
+
+| Area | Status on Windows |
+|---|---|
+| Compiles (`check`, `check --tests`) | met: 0 / 0 errors, proven from the Mac |
+| Processes, terminals, discovery, `.cmd` quoting, permission lists (T27b) | met, compiled, not run |
+| No-follow, identity, private files, secrets (T27c) | met, compiled, not run |
+| Paths, data folder, instance, Recycle Bin, menu, shortcuts (T27d) | met, compiled, not run |
+| Soft stop of children without a console | gap (hard stop after the grace period) |
+| Shell integration (marks, palette) for cmd/PowerShell | gap |
+| Folders private only after creation | gap (brief inherited ACL) |
+| Cloud placeholders (OneDrive) | gap (refused as reparse points) |
+| Credential values over 2,560 bytes | gap |
+| Relative paths from Rust with `\` | gap: the UI splits them but joins with `/` |
+| Terminal: Ctrl+F, Ctrl+↑/↓, Ctrl+0/+/− taken from the shell | gap (Ctrl+C copies only with a selection) |
+| Bot turns' MCP server (`platform::ipc`, Unix socket) | parked: no T27 round covers it |
+| Installer, code signing, updater, publishing | out of scope |
+
 ## Dependencies beyond the fixed stack
 
 | Package | Version | Why |
 |---|---|---|
 | `tauri-plugin-updater` (Rust) | 2.x, `default-features = false`, `native-tls`+`system-proxy`+`zip` (MIT/Apache-2.0) | T25a: in-app updates with the plugin's own minisign verification (no reimplementation). `native-tls` instead of the default rustls, so no CA-bundle crate with a non-permissive licence (`webpki-root-certs`, CDLA) enters; macOS uses its system TLS. Registered only in a configured build |
 | `chrono` (Rust) | 0.4, `std`+`clock` only | ISO 8601 dates: validate `dateAdded` like Swift, write `startedAt` |
-| `libc` (Rust) | 0.2 | `kill(pid, 0)` to know whether the lock's pid is alive (no signal) |
+| `libc` (Rust) | 0.2, `cfg(unix)` only (T27a) | the Unix APIs of `src/platform/`: process groups and signals, `waitid`, `flock`, `getpwuid_r`, `access`, `O_NOFOLLOW` |
+| `windows-sys` (Rust) | 0.61, `cfg(windows)` only (T27b), MIT OR Apache-2.0 | the Win32 APIs of `src/platform/`: Job Objects, process and thread handles, console control events; files, security descriptors and the Credential Manager (T27c); known folders, the Recycle Bin, file locks (T27d); already in the tree through Tauri |
 | `tempfile` (Rust, dev) | 3 | test folders, created only under `/tmp` |
 | `@tauri-apps/api` | ^2.13 | `invoke` |
 | `@tauri-apps/cli` (dev) | ^2.13 | local build, no global installs |

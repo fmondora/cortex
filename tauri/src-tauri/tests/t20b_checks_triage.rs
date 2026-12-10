@@ -2,6 +2,7 @@
 //! process group, timeout, mode matrix, worktree lock) and «To triage» (a `#triage` note becomes one
 //! task for each opted-in bot of its area, once; the reply marks it handled; the note is never
 //! touched). All under /tmp, git isolated, no real `claude`.
+#![cfg(unix)]
 
 mod common;
 

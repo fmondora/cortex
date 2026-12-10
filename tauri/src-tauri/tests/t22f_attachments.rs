@@ -3,6 +3,7 @@
 //! collisions, limits, symlinks and folders refused, the message form, `--add-dir` only with
 //! attachments (argv byte-identical without), the optional `attachments` key, Ask / read-only / Codex
 //! refusals, and a deleted bot's attachments going to the Trash with its folder.
+#![cfg(unix)]
 
 mod common;
 

@@ -27,6 +27,7 @@ import { useNoteMenu } from './PinMenu'
 import { baseName, collectNotes, collectOthers, nodeAt } from './tree'
 import { isEmptyTab, type TabItem } from './tabs'
 import { useWindow } from './windowed'
+import { modKey, shortcutText } from '../ui/platform'
 
 /** Rows shown in the history list before «N more». T21a: the notes list has no cap (it is windowed). */
 export const LIST_LIMIT = 200
@@ -72,7 +73,7 @@ function ItemRow({ place, item, icon, sub, active }: { place: string; item: TabI
       data-ref={item.ref}
       aria-current={active ? 'true' : undefined}
       title={`${item.title} · ${L.readOnly}`}
-      onClick={(e) => openItemInPane(place, item, e.metaKey)}
+      onClick={(e) => openItemInPane(place, item, modKey(e))}
       className={`${row} ${active ? 'bg-active' : ''}`}
     >
       {icon}
@@ -202,7 +203,7 @@ function NotesList({ project }: { project: Project }) {
         tabIndex={n.path === stop ? 0 : -1}
         title={n.path}
         onFocus={() => setFocus(n.path)}
-        onClick={(e) => openInPane(pid, n.path, e.metaKey)}
+        onClick={(e) => openInPane(pid, n.path, modKey(e))}
         onContextMenu={(e) => noteMenu.open(e, n.path)}
         style={{ top }}
         className={`${row} absolute inset-x-0 h-7 ${n.path === current ? 'bg-active' : ''}`}
@@ -259,7 +260,7 @@ function NotesGroup({ project, place, actions }: { project: Project; place: stri
       {actions && (
       <div className="mb-1.5 flex items-center gap-1">
         <button type="button" onClick={openQuickOpen} className="flex flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-fg">
-          <span>{L.quickOpen}</span> <kbd className="rounded bg-hover px-1 font-sans text-[11px]">⌘P</kbd>
+          <span>{L.quickOpen}</span> <kbd className="rounded bg-hover px-1 font-sans text-[11px]">{shortcutText('⌘P')}</kbd>
         </button>
         <NewNoteMenu project={project} compact />
       </div>
@@ -401,7 +402,7 @@ function PinnedGroup({ project, place }: { project: Project; place: string }) {
                   onPointerDown={(e) => onDragStart(e, i)}
                   onClick={(e) => {
                     if (dragEnded.current) dragEnded.current = false
-                    else openInPane(pid, p, e.metaKey)
+                    else openInPane(pid, p, modKey(e))
                   }}
                   onContextMenu={(e) => noteMenu.open(e, p)}
                   className={`${row} h-7 ${p === current ? 'bg-active' : ''} ${dragging === i ? 'opacity-60' : ''}`}
@@ -570,7 +571,7 @@ export function KnowledgeSources({ project, bot = false, actions = false }: { pr
             type="button"
             data-testid="ask-open"
             title={L.askTheArea}
-            onClick={(e) => openItemInPane(place, askItem(place), e.metaKey)}
+            onClick={(e) => openItemInPane(place, askItem(place), modKey(e))}
             className="flex shrink-0 items-center gap-1 rounded-xl border border-line bg-panel px-2.5 py-1.5 text-[13px] hover:bg-hover"
           >
             <Sparkles className="size-3.5 text-accent" aria-hidden /> {L.ask}

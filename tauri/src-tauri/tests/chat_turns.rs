@@ -1,4 +1,5 @@
 //! T1 acceptance criteria (= bot spec §5) with the FAKE Claude, fixtures in /tmp.
+#![cfg(unix)]
 
 mod common;
 

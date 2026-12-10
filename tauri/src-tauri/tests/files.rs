@@ -2,6 +2,7 @@
 //! `ConflictGuardTests`, `NoSpuriousWriteTests`, `RenameFollowTests`, `EmptyFolderTests`) on the disk
 //! side: scanning, conflicts, no spurious writes, rename following, empty folders,
 //! encodings/BOM/line endings. Plus criterion 5 (watcher within 300 ms) with real FSEvents. /tmp only.
+#![cfg(unix)]
 
 mod common;
 

@@ -8,9 +8,14 @@ use std::path::{Path, PathBuf};
 
 /// A temporary folder under /tmp (never the real Application Support).
 pub fn tmp() -> tempfile::TempDir {
+    // Windows (T27d): no /tmp; the system's temporary folder.
+    #[cfg(windows)]
+    let base = std::env::temp_dir();
+    #[cfg(not(windows))]
+    let base = std::path::PathBuf::from("/tmp");
     tempfile::Builder::new()
         .prefix("cortex-tauri-test-")
-        .tempdir_in("/tmp")
+        .tempdir_in(base)
         .expect("tempdir in /tmp")
 }
 

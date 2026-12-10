@@ -17,7 +17,6 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
-libc = "0.2"
 tauri-plugin-dialog = "2"
 notify = "8"
 uuid = { version = "1", features = ["v4"] }
@@ -34,6 +33,28 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["n
 
 [dev-dependencies]
 tempfile = "3"
+
+# T27a (I28): the Unix APIs only on Unix; every use is in `src/platform/`.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# T27b–T27d (I28): the Win32 APIs of `src/platform/` (MIT OR Apache-2.0), already in the tree through
+# Tauri, the same version; only the features used.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_IO",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+] }
 
 # The notes' fingerprint (SHA-256) at full speed in debug builds too: with sha2 unoptimized a 2 MB
 # note cost tens of ms at every read and check (T4 smoke).

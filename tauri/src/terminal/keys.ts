@@ -6,6 +6,8 @@
 // - ⌘F: search. ⌘+ / ⌘− / ⌘0: font size.
 // - ⌘↑ / ⌘↓ (T10b): to your previous or next command or message.
 
+import { anyModKey, modKey, otherModKey } from '../ui/platform'
+
 export const SHIFT_ENTER = '\x1b\r'
 
 export type KeyLike = { type: string; key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }
@@ -20,8 +22,8 @@ export type KeyAction =
 /** The action for a key, `null` if xterm handles it. `keydown` only. */
 export function keyAction(e: KeyLike, hasSelection: boolean): KeyAction | null {
   if (e.type !== 'keydown') return null
-  if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) return { kind: 'send', data: SHIFT_ENTER }
-  if (!e.metaKey || e.ctrlKey || e.altKey) return null
+  if (e.key === 'Enter' && e.shiftKey && !anyModKey(e) && !e.altKey) return { kind: 'send', data: SHIFT_ENTER }
+  if (!modKey(e) || otherModKey(e) || e.altKey) return null
   const k = e.key.toLowerCase()
   if (k === 'c' && !e.shiftKey && hasSelection) return { kind: 'copy' }
   if (k === 'f' && !e.shiftKey) return { kind: 'search' }

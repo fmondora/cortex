@@ -12,6 +12,7 @@ import { openBeside, openInPane, QUICK_OPEN_EVENT } from './FilesPane'
 import { dirName, fileIndex } from './tree'
 import { L } from '../ui/labels'
 import { AreaMark } from '../shell/AreaMark'
+import { anyModKey, shortcutText } from '../ui/platform'
 
 const LIMIT = 12
 const NO_RECENTS: string[] = []
@@ -146,7 +147,7 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
                 setSel((i) => (results.length ? (i + d + results.length) % results.length : 0))
               } else if (e.key === 'Enter') {
                 e.preventDefault()
-                pick(results[sel], e.metaKey || e.ctrlKey)
+                pick(results[sel], anyModKey(e))
               } else if (e.key === 'Escape') {
                 e.preventDefault()
                 onClose()
@@ -173,7 +174,7 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
               role="option"
               aria-selected={i === sel}
               onMouseMove={() => i !== sel && setSel(i)}
-              onClick={(e) => pick(h, e.metaKey || e.ctrlKey)}
+              onClick={(e) => pick(h, anyModKey(e))}
               className={`flex cursor-default items-center gap-3 rounded-xl px-3 py-2 transition-colors duration-100 ${i === sel ? 'bg-active' : ''}`}
             >
               <FileIcon node={h} />
@@ -182,7 +183,7 @@ function QuickOpenPanel({ projectId, projectName, onClose }: { projectId: string
             </li>
           ))}
         </ul>
-        <p className="border-t border-line px-5 py-2.5 text-[12px] text-muted">↑↓ picks · Return opens · ⌘Return beside the chat · Esc closes</p>
+        <p className="border-t border-line px-5 py-2.5 text-[12px] text-muted">{shortcutText('↑↓ picks · Return opens · ⌘Return beside the chat · Esc closes')}</p>
       </div>
     </div>
   )
@@ -201,7 +202,7 @@ export function QuickOpen() {
       return
     }
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+      if (anyModKey(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
         e.preventDefault()
         setOpen((o) => !o)
       }

@@ -496,16 +496,7 @@ pub fn hint_exit_code(code: i32) -> String {
 }
 
 pub fn signal_name(sig: i32) -> Option<&'static str> {
-    match sig {
-        libc::SIGKILL => Some("SIGKILL"),
-        libc::SIGTERM => Some("SIGTERM"),
-        libc::SIGINT => Some("SIGINT"),
-        libc::SIGHUP => Some("SIGHUP"),
-        libc::SIGSEGV => Some("SIGSEGV"),
-        libc::SIGABRT => Some("SIGABRT"),
-        libc::SIGBUS => Some("SIGBUS"),
-        _ => None,
-    }
+    crate::platform::process::signal_name(sig)
 }
 
 pub fn hint_signal(sig: i32) -> String {

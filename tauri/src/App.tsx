@@ -59,6 +59,7 @@ import { runAttachmentsSmoke } from './chat/smokeAttachments'
 import { CortexToast } from './shell/Toast'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
+import { anyModKey, setPlatform } from './ui/platform'
 
 /** ⌘B (or Ctrl+B) opens and closes sidebar 2. T21c: ⌘, (or Ctrl+,) opens Settings, from anywhere (a
  *  focused text field too: the capture phase sees it first); pressed again it keeps the one dialog. */
@@ -66,7 +67,7 @@ export function useSidebarShortcut() {
   const toggle = useApp((s) => s.toggleSidebar2)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (!anyModKey(e) || e.altKey || e.shiftKey) return
       if (e.key.toLowerCase() === 'b') {
         e.preventDefault()
         toggle()
@@ -949,7 +950,10 @@ export default function App({ api }: { api: IpcClient }) {
 
   useEffect(() => {
     api.bootInfo().then(
-      (b) => init(b, api),
+      (b) => {
+        setPlatform(b.platform)
+        init(b, api)
+      },
       (e) => failBoot(toCortexError(e)),
     )
   }, [api, init, failBoot])

@@ -4,6 +4,7 @@
 //! for bot turns (scenario `bot_mcp`, talking to the `cortex_*` server through the app's relay),
 //! for Session agents and chat turns (scenario `ok`), and a fake `codex` for terminals. Real
 //! stores (chats, terminals, Sessions, bots) behind the real `AppHost`. Never the real `claude`.
+#![cfg(unix)]
 
 mod common;
 

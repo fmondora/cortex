@@ -14,6 +14,7 @@ import { L, P, T } from '../ui/labels'
 import { ancestors, collectNotes, dirKey, filterTree, fmtBytes, nodeAt, rowPositions, SMART, SMART_OPEN_LIMIT, visibleRows, type Row } from './tree'
 import { useWindow } from './windowed'
 import { useNoteMenu } from './PinMenu'
+import { anyModKey, splitPath } from '../ui/platform'
 
 const EMPTY: TreeNode[] = []
 const NO_RECENTS: string[] = []
@@ -64,7 +65,7 @@ export function Breadcrumb({ projectId, projectName, path, isFile, compact = fal
     }
     browseTo(pid, dir)
   }
-  const parts = path ? path.split('/') : []
+  const parts = path ? splitPath(path) : []
   const crumb = 'shrink-0 rounded-md px-1 transition-colors duration-150 hover:bg-hover hover:text-fg'
   if (isFile && parts.length > 0) {
     // T21c (I15 B2): the file name first, then its folders (shortened in the middle when narrow), the
@@ -399,7 +400,7 @@ export function FileTree({ projectId, projectName, compact, onOpen }: { projectI
         } else handled = false
         break
       default:
-        if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) typeAhead(e.key, i)
+        if (e.key.length === 1 && e.key !== ' ' && !anyModKey(e) && !e.altKey) typeAhead(e.key, i)
         else handled = false
     }
     if (handled) e.preventDefault()

@@ -3,6 +3,7 @@
 //! with the bot, memory in both modes, SOUL with history, duplicate/archive/delete (fake Trash in
 //! /tmp), schedules with a fake clock, budget and queue per project, tasks between bots, 50 bots.
 //! All under /tmp; no real `claude`.
+#![cfg(unix)]
 
 mod common;
 

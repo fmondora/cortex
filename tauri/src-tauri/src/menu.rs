@@ -108,88 +108,105 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, MenuItem
         true,
         Some(SETTINGS_ACCELERATOR),
     )?;
-    #[cfg(target_os = "macos")]
-    let app_items = APP_SUBMENU
-        .iter()
-        .map(|i| -> tauri::Result<Box<dyn tauri::menu::IsMenuItem<R>>> {
-            Ok(match i {
-                AppItem::About => {
-                    Box::new(PredefinedMenuItem::about(app, None, Some(about.clone()))?)
-                }
-                AppItem::Separator => Box::new(PredefinedMenuItem::separator(app)?),
-                AppItem::Settings => Box::new(settings.clone()),
-                AppItem::Services => Box::new(PredefinedMenuItem::services(app, None)?),
-                AppItem::Hide => Box::new(PredefinedMenuItem::hide(app, None)?),
-                AppItem::HideOthers => Box::new(PredefinedMenuItem::hide_others(app, None)?),
-                AppItem::Quit => Box::new(PredefinedMenuItem::quit(app, None)?),
+    // macOS: the app submenu and View; elsewhere (Windows) Settings… and Quit in File, About in
+    // Help, a window menu bar (`platform::ui::APP_SUBMENU`). Accelerators are `CmdOrCtrl+…`.
+    let mac = crate::platform::ui::APP_SUBMENU;
+    let app_items = if mac {
+        APP_SUBMENU
+            .iter()
+            .map(|i| -> tauri::Result<Box<dyn tauri::menu::IsMenuItem<R>>> {
+                Ok(match i {
+                    AppItem::About => {
+                        Box::new(PredefinedMenuItem::about(app, None, Some(about.clone()))?)
+                    }
+                    AppItem::Separator => Box::new(PredefinedMenuItem::separator(app)?),
+                    AppItem::Settings => Box::new(settings.clone()),
+                    AppItem::Services => Box::new(PredefinedMenuItem::services(app, None)?),
+                    AppItem::Hide => Box::new(PredefinedMenuItem::hide(app, None)?),
+                    AppItem::HideOthers => Box::new(PredefinedMenuItem::hide_others(app, None)?),
+                    AppItem::Quit => Box::new(PredefinedMenuItem::quit(app, None)?),
+                })
             })
-        })
-        .collect::<tauri::Result<Vec<_>>>()?;
-    #[cfg(target_os = "macos")]
+            .collect::<tauri::Result<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
     let app_refs: Vec<&dyn tauri::menu::IsMenuItem<R>> =
         app_items.iter().map(|b| b.as_ref()).collect();
-    let menu = Menu::with_items(
+    let app_submenu = if mac {
+        Some(Submenu::with_items(app, pkg.name.clone(), true, &app_refs)?)
+    } else {
+        None
+    };
+    let file_quit = if mac {
+        None
+    } else {
+        Some(PredefinedMenuItem::quit(app, None)?)
+    };
+    let mut file_items: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&close];
+    if let Some(quit) = &file_quit {
+        file_items.push(&settings);
+        file_items.push(quit);
+    }
+    let file = Submenu::with_items(app, "File", true, &file_items)?;
+    let edit = Submenu::with_items(
         app,
+        "Edit",
+        true,
         &[
-            #[cfg(target_os = "macos")]
-            &Submenu::with_items(app, pkg.name.clone(), true, &app_refs)?,
-            &Submenu::with_items(
-                app,
-                "File",
-                true,
-                &[
-                    &close,
-                    #[cfg(not(target_os = "macos"))]
-                    &settings,
-                    #[cfg(not(target_os = "macos"))]
-                    &PredefinedMenuItem::quit(app, None)?,
-                ],
-            )?,
-            &Submenu::with_items(
-                app,
-                "Edit",
-                true,
-                &[
-                    &PredefinedMenuItem::undo(app, None)?,
-                    &PredefinedMenuItem::redo(app, None)?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::cut(app, None)?,
-                    &PredefinedMenuItem::copy(app, None)?,
-                    &PredefinedMenuItem::paste(app, None)?,
-                    &PredefinedMenuItem::select_all(app, None)?,
-                ],
-            )?,
-            #[cfg(target_os = "macos")]
-            &Submenu::with_items(
-                app,
-                "View",
-                true,
-                &[&PredefinedMenuItem::fullscreen(app, None)?],
-            )?,
-            &Submenu::with_id_and_items(
-                app,
-                WINDOW_SUBMENU_ID,
-                "Window",
-                true,
-                &[
-                    &PredefinedMenuItem::minimize(app, None)?,
-                    &PredefinedMenuItem::maximize(app, None)?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &close_window,
-                ],
-            )?,
-            &Submenu::with_id_and_items(
-                app,
-                HELP_SUBMENU_ID,
-                "Help",
-                true,
-                &[
-                    #[cfg(not(target_os = "macos"))]
-                    &PredefinedMenuItem::about(app, None, Some(about))?,
-                ],
-            )?,
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
         ],
     )?;
+    let view = if mac {
+        Some(Submenu::with_items(
+            app,
+            "View",
+            true,
+            &[&PredefinedMenuItem::fullscreen(app, None)?],
+        )?)
+    } else {
+        None
+    };
+    let window = Submenu::with_id_and_items(
+        app,
+        WINDOW_SUBMENU_ID,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &close_window,
+        ],
+    )?;
+    let help_about = if mac {
+        None
+    } else {
+        Some(PredefinedMenuItem::about(app, None, Some(about))?)
+    };
+    let help_items: Vec<&dyn tauri::menu::IsMenuItem<R>> = help_about
+        .iter()
+        .map(|a| a as &dyn tauri::menu::IsMenuItem<R>)
+        .collect();
+    let help = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &help_items)?;
+    let mut top: Vec<&dyn tauri::menu::IsMenuItem<R>> = Vec::new();
+    if let Some(s) = &app_submenu {
+        top.push(s);
+    }
+    top.push(&file);
+    top.push(&edit);
+    if let Some(v) = &view {
+        top.push(v);
+    }
+    top.push(&window);
+    top.push(&help);
+    let menu = Menu::with_items(app, &top)?;
     Ok((menu, close))
 }
 

@@ -4,6 +4,7 @@
 // notes list and Quick open share one result, and a render elsewhere recomputes nothing.
 
 import type { FileEntry, FilesPatch, TreeNode } from '../ipc/types'
+import { pathBase, pathDir, splitPath } from '../ui/platform'
 
 /** The special folder with all the project's notes (`.md`), at the top of the tree. */
 export const SMART = 'smart:note'
@@ -119,7 +120,7 @@ export function naturalCmp(a: string, b: string): number {
 const siblingOrder = (a: TreeNode, b: TreeNode) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : naturalCmp(a.name, b.name))
 const countOf = (ns: TreeNode[]) => ns.reduce((n, c) => n + c.count, 0)
 /** A path inside a hidden folder: its folders exist only while they hold notes (Rust lists no hidden folders). */
-const hiddenPath = (p: string) => p.split('/').some((c) => c.startsWith('.'))
+const hiddenPath = (p: string) => splitPath(p).some((c) => c.startsWith('.'))
 
 function withChildren(n: TreeNode, kids: TreeNode[]): TreeNode {
   const { children: _drop, ...rest } = n
@@ -214,13 +215,13 @@ export const patchWork = { applied: 0, notesSeeded: 0 }
 export function applyPatch(nodes: TreeNode[], patch: Pick<FilesPatch, 'removed' | 'folders' | 'entries'>): TreeNode[] {
   patchWork.applied++
   let out = nodes
-  for (const r of patch.removed) out = removeAt(out, r.split('/'), 0) ?? out
-  for (const f of patch.folders) out = upsertAt(out, f.split('/'), 0, '', null)
+  for (const r of patch.removed) out = removeAt(out, splitPath(r), 0) ?? out
+  for (const f of patch.folders) out = upsertAt(out, splitPath(f), 0, '', null)
   const fresh: TreeNode[] = []
   for (const e of patch.entries) {
     const node = nodeOfEntry(e)
     if (node.kind === 'note') fresh.push(node)
-    out = upsertAt(out, e.path.split('/'), 0, '', node)
+    out = upsertAt(out, splitPath(e.path), 0, '', node)
   }
   if (out === nodes) return out
   // What left (or changed) at a path: an exact path, or a removed folder's contents.
@@ -301,7 +302,7 @@ export function collectOthers(nodes: TreeNode[]): TreeNode[] {
 export function nodeAt(nodes: TreeNode[], path: string): TreeNode | undefined {
   let level = nodes
   let found: TreeNode | undefined
-  for (const name of path.split('/')) {
+  for (const name of splitPath(path)) {
     found = level.find((n) => n.name === name)
     if (!found) return undefined
     level = found.children ?? []
@@ -358,12 +359,12 @@ export function rowPositions(rows: Row[]): { pos: number[]; size: number[] } {
 
 /** The folders containing `path` (root excluded): «a/b/c.md» → ["a", "a/b"]. */
 export function ancestors(path: string): string[] {
-  const parts = path.split('/')
+  const parts = splitPath(path)
   return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))
 }
 
-export const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
-export const dirName = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
+export const baseName = pathBase
+export const dirName = pathDir
 
 const nf1 = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 })
 export function fmtBytes(b: number) {

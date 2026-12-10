@@ -83,9 +83,9 @@ impl BotStoreConfig {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| {
-                std::env::var_os("HOME")
+                std::env::var_os(crate::platform::paths::HOME_ENV_KEY)
                     .filter(|v| !v.is_empty())
-                    .map(|h| PathBuf::from(h).join(".Trash"))
+                    .map(|h| crate::platform::paths::trash_dir(&PathBuf::from(h)))
             });
         BotStoreConfig { trash_dir: trash }
     }
@@ -400,6 +400,12 @@ impl BotStore {
         let trash = self.cfg.trash_dir.clone().ok_or_else(|| {
             CortexError::NotAvailable("Trash not found: the bot was not deleted.".into())
         })?;
+        if crate::platform::paths::is_recycle_bin(&trash) {
+            // Windows: the Recycle Bin, not a folder to move into.
+            crate::platform::paths::recycle(&dir).map_err(|e| io("deleting the bot", e))?;
+            self.list();
+            return Ok(trash.join(dir.file_name().unwrap_or_default()));
+        }
         std::fs::create_dir_all(&trash).map_err(|e| io("Cestino", e))?;
         let slug = dir
             .file_name()

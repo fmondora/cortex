@@ -200,9 +200,8 @@ fn engine_home(data_dir: &Path, dirs: &[&str], bot_id: &str) -> PathBuf {
 
 fn make_engine_home(home: &Path, what: &str) -> CortexResult<()> {
     std::fs::create_dir_all(home).map_err(|e| CortexError::io(what, &e))?;
-    use std::os::unix::fs::PermissionsExt;
     for d in [home.parent(), Some(home)].into_iter().flatten() {
-        let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700));
+        let _ = crate::platform::fs_safety::make_private_dir(d);
     }
     Ok(())
 }

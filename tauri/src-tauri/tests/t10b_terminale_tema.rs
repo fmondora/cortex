@@ -2,6 +2,7 @@
 //! integration with OSC 133 on `/bin/zsh` with a fake HOME (criterion 3), the `promptSubmitted`
 //! activity for the fallback of Claude's marks (criterion 4) and the `terminal` key of custom
 //! themes (criterion 1). All in /tmp, with the FAKE Claude; never the real `claude`.
+#![cfg(unix)]
 
 mod common;
 

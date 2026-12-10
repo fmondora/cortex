@@ -42,7 +42,7 @@ pub mod pins;
 pub mod pipeline;
 pub mod pipeline_commands;
 pub mod pipeline_host;
-pub mod process_group;
+pub mod platform;
 pub mod projects;
 pub mod pty;
 pub mod running;
@@ -114,6 +114,10 @@ pub struct BootInfo {
     pub state_warning: Option<String>,
     /// T11: the data folder is under `/tmp`, `/private/tmp` or `$TMPDIR`.
     pub temp_data_dir: bool,
+    /// T27d: the system, for shortcuts and paths (`windows`, `linux`); absent on macOS, the
+    /// frontend's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
 }
 
 pub struct AppState {
@@ -348,10 +352,11 @@ fn boot_info(app: AppHandle, state: State<'_, AppState>) -> CortexResult<BootInf
         state_warning: state.ui_state.warning(),
         temp_data_dir: data_dir::is_temporary(
             &data.path,
-            std::env::var_os("TMPDIR")
+            std::env::var_os(platform::paths::TEMP_ENV_KEY)
                 .map(std::path::PathBuf::from)
                 .as_deref(),
         ),
+        platform: platform::ui::FRONTEND_PLATFORM.map(str::to_string),
     })
 }
 
@@ -2842,13 +2847,7 @@ async fn smoke_terminal_mode_report(
     let pid = r.project_id.to_uppercase();
     let shell_pid = terminals.process(&r.shell_id).map(|p| p.pid());
     let shell_argv = shell_pid
-        .and_then(|p| {
-            std::process::Command::new("/bin/ps")
-                .args(["-o", "args=", "-p", &p.to_string()])
-                .output()
-                .ok()
-        })
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .and_then(platform::process::process_args)
         .unwrap_or_default();
     let record = terminals.record(&r.claude_id);
     let sid = record
@@ -2901,7 +2900,18 @@ async fn smoke_terminal_mode_report(
             .zip(r.chat_id.clone())
             .is_some_and(|(a, b)| a.eq_ignore_ascii_case(&b));
     // The Shell is `$SHELL -l` as before T24a: nothing about permissions.
-    let shell_ok = shell_argv == "/bin/sh -l";
+    let expected_shell = std::iter::once(
+        platform::process::shell_env()
+            .unwrap_or_else(|| platform::process::FALLBACK_SHELL.to_string()),
+    )
+    .chain(
+        platform::process::INTERACTIVE_SHELL_ARGS
+            .iter()
+            .map(|a| a.to_string()),
+    )
+    .collect::<Vec<_>>()
+    .join(" ");
+    let shell_ok = shell_argv == expected_shell;
     let mode_id = |m: Option<ChatMode>| m.map(app_settings::mode_id).unwrap_or("none");
     let ok = r.error.is_none()
         && no_chat_mode.as_deref() == Some("default")

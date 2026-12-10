@@ -557,7 +557,7 @@ pub fn dangerous_arguments(args: &[String]) -> Vec<String> {
 }
 
 pub fn program_name(program: &str) -> String {
-    program.rsplit('/').next().unwrap_or(program).to_lowercase()
+    crate::platform::process::program_name(program)
 }
 
 /// The name without the trailing version number: `python3.12` → `python`, `node20` → `node`,
@@ -632,7 +632,7 @@ pub fn issue_bash(rule: &str) -> Option<String> {
     if program.contains('=') {
         return Some(format!("it starts with a variable assignment ({program}): it changes the command's environment, not allowed."));
     }
-    if listed(&name, WRAPPERS) {
+    if listed(&name, WRAPPERS) || listed(&name, crate::platform::process::PLATFORM_WRAPPERS) {
         return Some(format!("“{program}” runs other commands: a rule that starts with “{program}” is the same as full Bash."));
     }
     if let Some(opt) = words.iter().find(|w| dangerous_option(w)) {
@@ -646,7 +646,11 @@ pub fn issue_bash(rule: &str) -> Option<String> {
     if wildcard && listed(&name, COMMAND_RUNNING_PROGRAMS) {
         return Some(format!("“{program}” can run other commands through its options: allow only the exact command, without “:*”."));
     }
-    if wildcard && listed(&name, INTERPRETERS) && !words.get(1).is_some_and(|w| is_script_arg(w)) {
+    if wildcard
+        && (listed(&name, INTERPRETERS)
+            || listed(&name, crate::platform::process::PLATFORM_INTERPRETERS))
+        && !words.get(1).is_some_and(|w| is_script_arg(w))
+    {
         return Some(format!("“{program}” without a script runs arbitrary code: it is the same as full Bash. Name the script (e.g. Bash({program} scripts/x.py:*))."));
     }
     if wildcard && listed(&name, SUBCOMMAND_PROGRAMS) {
@@ -1018,7 +1022,11 @@ pub fn bash_proposal(command: &str) -> (Option<String>, Option<String>) {
         return (None, Some(format!("The command sets environment variables ({program}): write the rule by hand in Permissions.")));
     }
     let name = program_name(program);
-    if listed(&name, WRAPPERS) || listed(&name, INTERPRETERS) {
+    if listed(&name, WRAPPERS)
+        || listed(&name, INTERPRETERS)
+        || listed(&name, crate::platform::process::PLATFORM_WRAPPERS)
+        || listed(&name, crate::platform::process::PLATFORM_INTERPRETERS)
+    {
         return (None, Some(format!("“{program}” runs other commands: a rule on “{program}” would be the same as full Bash. Write a narrower rule by hand in Permissions.")));
     }
     let (prefix, rule) = if is_workspace_script(program) {

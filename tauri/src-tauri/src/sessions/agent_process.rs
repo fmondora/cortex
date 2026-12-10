@@ -10,7 +10,8 @@ use crate::platform::process;
 use crate::pty::Utf8Chunker;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::path::Path;
+use std::process::Stdio;
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -176,9 +177,9 @@ impl AgentProcess {
         let writer2 = writer
             .try_clone()
             .map_err(|e| format!("Cannot start the agent: {e}"))?;
-        let mut c = Command::new(&cmd.executable);
-        c.args(&cmd.arguments)
-            .current_dir(&cmd.working_directory)
+        let mut c = process::command(Path::new(&cmd.executable), &cmd.arguments)
+            .map_err(|e| format!("Cannot start the agent: {e}"))?;
+        c.current_dir(&cmd.working_directory)
             .env_clear()
             .envs(&cmd.environment)
             .stdin(Stdio::null())

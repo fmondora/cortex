@@ -13,7 +13,7 @@ use crate::platform::process;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -181,9 +181,18 @@ pub fn probe_launch(l: &Launch, cwd: &Path, server_id: &str) -> CortexResult<Mcp
         message,
         elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
     };
-    let mut cmd = Command::new(&l.command);
-    cmd.args(&l.args)
-        .current_dir(cwd)
+    let mut cmd = match process::command(Path::new(&l.command), &l.args) {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok(done(
+                false,
+                None,
+                vec![],
+                format!("The server does not start: {e}."),
+            ))
+        }
+    };
+    cmd.current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

@@ -9,7 +9,7 @@ use super::permissions::{dangerous_arguments, BashAccess, ChatPermissions};
 use crate::platform;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -225,7 +225,7 @@ pub fn from_login_shell(name: &str, cache: &'static OnceLock<Option<PathBuf>>) -
         .get_or_init(|| {
             let home = std::env::var("HOME").unwrap_or_default();
             let known: Vec<String> = crate::agents::detect::fallback_path(None, &home)
-                .split(':')
+                .split(platform::process::PATH_LIST_SEPARATOR)
                 .map(String::from)
                 .collect();
             crate::agents::detect::locate(name, login_search_path(), &known, None)
@@ -326,9 +326,8 @@ pub fn spawn(
 ) -> std::io::Result<Running> {
     let (mut reader, writer) = std::io::pipe()?;
     let writer2 = writer.try_clone()?;
-    let mut cmd = Command::new(bin);
-    cmd.args(args)
-        .current_dir(cwd)
+    let mut cmd = platform::process::command(bin, args)?;
+    cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(writer)
         .stderr(writer2);

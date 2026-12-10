@@ -151,6 +151,7 @@ impl PtyProcess {
         // The slave stays with the child only: so reading ends when the program closes.
         drop(pair.slave);
         let pid = child.process_id().map(|p| p as i32).unwrap_or(0);
+        process::adopt(pid);
         let mut reader = pair
             .master
             .try_clone_reader()
@@ -475,5 +476,40 @@ mod tests {
         assert_eq!(c.push(&[0xFF, b'a']), vec![0xFF, b'a']);
         assert_eq!(c.push(&[0xE2]), Vec::<u8>::new());
         assert_eq!(c.finish(), vec![0xE2]);
+    }
+}
+
+/// Windows only (run by the `windows-latest` CI job; compiled, not run from the Mac).
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn a_conpty_terminal_runs_echo_and_reads_its_output() {
+        let cmd = TerminalCommand {
+            executable: "cmd.exe".into(),
+            arguments: vec!["/d".into(), "/c".into(), "echo cortex-conpty".into()],
+            environment: std::env::vars().collect::<BTreeMap<_, _>>(),
+            working_directory: std::env::temp_dir().to_string_lossy().into_owned(),
+            program: vec!["cmd.exe".into()],
+        };
+        let out: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let sink = Arc::clone(&out);
+        let p = PtyProcess::spawn(
+            &cmd,
+            80,
+            24,
+            PtyOptions::default(),
+            Arc::new(move |e| {
+                if let PtyEvent::Data(d) = e {
+                    sink.lock().unwrap().extend(d);
+                }
+            }),
+        )
+        .unwrap();
+        assert!(p.wait_exit(Duration::from_secs(20)));
+        let text = String::from_utf8_lossy(&out.lock().unwrap()).into_owned();
+        assert!(text.contains("cortex-conpty"), "{text}");
     }
 }

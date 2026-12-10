@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -372,9 +372,25 @@ pub fn run(name: &str, def: &CheckDef, dir: &Path, opts: &RunOptions) -> CortexR
     let timeout = opts
         .timeout
         .unwrap_or_else(|| Duration::from_secs(def.timeout.clamp(1, MAX_TIMEOUT_SECS)));
-    let mut cmd = Command::new(program(dir, &def.command[0]));
-    cmd.args(&def.command[1..])
-        .current_dir(dir)
+    let mut cmd =
+        match platform::process::command(&program(dir, &def.command[0]), &def.command[1..]) {
+            Ok(c) => c,
+            Err(e) => {
+                return Ok(CheckReport {
+                    check: name.into(),
+                    status: CheckStatus::Failed,
+                    steps: vec![CheckStep {
+                        name: name.into(),
+                        exit: None,
+                        summary: format!("The check did not start: {e}."),
+                    }],
+                    tests_passed: None,
+                    tests_failed: None,
+                    duration_ms: 0,
+                })
+            }
+        };
+    cmd.current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

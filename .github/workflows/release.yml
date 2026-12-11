@@ -2,8 +2,19 @@
 # The logic is in tauri/scripts/release-preflight.sh (tested by tauri/scripts/smoke-t25b.sh); this file only wires it.
 # Each signing step runs only when its secrets exist; without them the draft is a prerelease with a
 # Cortex-X.Y.Z-universal-UNSIGNED.zip, no updater and no latest.json. Releases are always drafts: publishing is manual.
-# Review fixes: the build never sees the updater key (one later step tars and signs the stapled .app, S4); the
-# tests run before the build (N7); the toolchain is pinned by ../../rust-toolchain.toml (N7).
+#
+# Review fix (round 2, H1): three jobs on three runners, so code that runs during the build can never reach a secret.
+#   build   (contents: read, no secret value): npm ci, the tests, `tauri build` of an ad-hoc-signed .app. npm
+#           scripts, vite plugins, every build.rs and proc-macro run here, with no key, no keychain, no .p8.
+#   sign    (no token permissions): only Apple's tools on the downloaded .app (codesign inside out, notarytool,
+#           stapler), tar, and the updater signer installed in this job from the lockfile with --ignore-scripts.
+#           No npm ci of the app, no cargo, no vite: nothing from the repo or the build runs here.
+#   publish (contents: write, no signing secret): latest.json and `gh release create --draft`.
+# The steps of one job share a runner ($GITHUB_ENV, $GITHUB_PATH, the disk), which is why the split is by job.
+# M3 (Francesco's setting, not wired here): a GitHub Environment `release` with a required reviewer and a «tags v*»
+# rule holding the secrets, referenced only by `sign` (`environment: release`), plus a ruleset on who creates v* tags.
+# The presence booleans of the preflight are read in `build`; once the secrets live in the Environment, `sign`
+# re-checks the same decision with its own presence booleans and fails on a mismatch.
 name: Release
 
 on:
@@ -18,15 +29,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: macos-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      version: ${{ steps.pre.outputs.version }}
+      sign: ${{ steps.pre.outputs.sign }}
+      notarize: ${{ steps.pre.outputs.notarize }}
+      updater: ${{ steps.pre.outputs.updater }}
+      prerelease: ${{ steps.pre.outputs.prerelease }}
+      latestJson: ${{ steps.pre.outputs.latestJson }}
+      artifact: ${{ steps.pre.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # Only presence booleans of the secrets: no value reaches this job.
       - name: Preflight (tag = versions, what is signed)
         id: pre
         env:
@@ -53,7 +73,7 @@ jobs:
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          # No target/: a restored build tree would feed the signing job (review fix S4).
+          # No target/: a restored build tree would feed the release (review fix S4).
           path: |
             ~/.cargo/registry
             ~/.cargo/git
@@ -81,8 +101,63 @@ jobs:
         working-directory: tauri/src-tauri
         run: cargo test --locked
 
+      # Unsigned here (ad hoc, `signingIdentity: "-"`): the Developer ID signature is made in `sign`. The overlay
+      # sets `createUpdaterArtifacts: false`: the updater artifact is made and signed in `sign` too.
+      - name: Build (universal, .app)
+        working-directory: tauri
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          npm run tauri -- build --ci --target universal-apple-darwin --bundles app --config "$OUT/overlay.json"
+
+      - name: Package the .app
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          BUNDLE="tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos"
+          mkdir -p "$OUT/app"
+          ditto -c -k --keepParent "$BUNDLE/Cortex Tauri.app" "$OUT/app/Cortex Tauri.app.zip"
+          cp "$OUT/decision.json" "$OUT/notes.md" "$OUT/app/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-app
+          path: ${{ runner.temp }}/release/app
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    needs: build
+    if: needs.build.outputs.sign == 'true'
+    runs-on: macos-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: built-app
+          path: ${{ runner.temp }}/release/app
+
+      # The same decision as the build's, from this job's own presence booleans (an Environment may hold them).
+      - name: Same signing decision as the build
+        env:
+          SIGN: ${{ needs.build.outputs.sign }}
+          NOTARIZE: ${{ needs.build.outputs.notarize }}
+          UPDATER: ${{ needs.build.outputs.updater }}
+          HAS_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAS_NOTARY: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_P8 != '' }}
+          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          [ "$SIGN" = "$HAS_CERT" ] || { echo "the build was made for sign=$SIGN, this job has sign=$HAS_CERT"; exit 1; }
+          if [ "$NOTARIZE" = true ] && [ "$HAS_NOTARY" != true ]; then echo "notarization secrets missing in this job"; exit 1; fi
+          if [ "$UPDATER" = true ] && [ "$HAS_UPDATER_KEY" != true ]; then echo "updater key missing in this job"; exit 1; fi
+
+      - name: Unpack the .app
+        run: |
+          W="$RUNNER_TEMP/release"
+          mkdir -p "$W/work"
+          ditto -x -k "$W/app/Cortex Tauri.app.zip" "$W/work"
+          test -d "$W/work/Cortex Tauri.app"
+
       - name: Developer ID certificate in a temporary keychain
-        if: steps.pre.outputs.sign == 'true'
+        if: needs.build.outputs.sign == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -93,78 +168,161 @@ jobs:
           echo "::add-mask::$KEYCHAIN_PASSWORD"
           printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cortex-certificate.p12"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security import "$RUNNER_TEMP/cortex-certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -t cert -f pkcs12 -k "$KEYCHAIN"
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm -f "$RUNNER_TEMP/cortex-certificate.p12"
 
+      # Inside out: nested code first (frameworks, dylibs, helper executables), the bundle last.
+      - name: Sign the .app (Developer ID, hardened runtime)
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          APP="$RUNNER_TEMP/release/work/Cortex Tauri.app"
+          sign() { /usr/bin/codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$1"; }
+          if [ -d "$APP/Contents/Frameworks" ]; then
+            find "$APP/Contents/Frameworks" -depth \( -name '*.dylib' -o -name '*.framework' \) -print0 \
+              | while IFS= read -r -d '' f; do sign "$f"; done
+          fi
+          MAIN="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          find "$APP/Contents/MacOS" -type f -perm -u+x ! -name "$MAIN" -print0 \
+            | while IFS= read -r -d '' f; do sign "$f"; done
+          sign "$APP"
+          /usr/bin/codesign --verify --strict --deep --verbose=2 "$APP"
+
       - name: App Store Connect API key (.p8) for notarization
-        if: steps.pre.outputs.notarize == 'true'
+        if: needs.build.outputs.notarize == 'true'
         env:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
           umask 077
           printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/cortex-notary.p8"
 
-      # No updater key here (review fix S4): `npm run tauri build` runs npm scripts, vite plugins, every build.rs
-      # and proc-macro; the overlay sets `createUpdaterArtifacts: false`.
-      - name: Build (universal, .app)
-        working-directory: tauri
+      - name: Notarize and staple
+        if: needs.build.outputs.notarize == 'true'
         env:
-          SIGN: ${{ steps.pre.outputs.sign }}
-          NOTARIZE: ${{ steps.pre.outputs.notarize }}
-          IN_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          IN_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          IN_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
-          if [ "$SIGN" = true ]; then
-            export APPLE_SIGNING_IDENTITY="$IN_APPLE_SIGNING_IDENTITY"
-          fi
-          if [ "$NOTARIZE" = true ]; then
-            export APPLE_API_ISSUER="$IN_APPLE_API_ISSUER" APPLE_API_KEY="$IN_APPLE_API_KEY"
-            export APPLE_API_KEY_PATH="$RUNNER_TEMP/cortex-notary.p8"
-          fi
-          OUT="$RUNNER_TEMP/release"
-          unset IN_APPLE_SIGNING_IDENTITY IN_APPLE_API_ISSUER IN_APPLE_API_KEY
-          npm run tauri -- build --ci --target universal-apple-darwin --bundles app --config "$OUT/overlay.json"
+          W="$RUNNER_TEMP/release/work"
+          ditto -c -k --keepParent "$W/Cortex Tauri.app" "$W/notarize.zip"
+          xcrun notarytool submit "$W/notarize.zip" --key "$RUNNER_TEMP/cortex-notary.p8" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$W/Cortex Tauri.app"
+          rm -f "$W/notarize.zip" "$RUNNER_TEMP/cortex-notary.p8"
 
-      - name: Package the artifacts
+      - name: Package the signed .app
         env:
-          ARTIFACT: ${{ steps.pre.outputs.artifact }}
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
         run: |
-          OUT="$RUNNER_TEMP/release"
-          BUNDLE="tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos"
-          mkdir -p "$OUT/assets"
-          ditto -c -k --keepParent "$BUNDLE/Cortex Tauri.app" "$OUT/assets/$ARTIFACT"
+          W="$RUNNER_TEMP/release"
+          mkdir -p "$W/assets"
+          ditto -c -k --keepParent "$W/work/Cortex Tauri.app" "$W/assets/$ARTIFACT"
+
+      # The tauri CLI of the lockfile only, installed here with --ignore-scripts (npm checks its integrity): no
+      # code of the repo or of the build runs before the signer, and nothing else is installed.
+      # Only the lockfile of the tagged commit: no script of the repo is run in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.build.outputs.updater == 'true'
+        with:
+          persist-credentials: false
+          path: lockfile
+          sparse-checkout: tauri/package-lock.json
+          sparse-checkout-cone-mode: false
+
+      - name: Updater signer from the lockfile
+        if: needs.build.outputs.updater == 'true'
+        run: |
+          S="$RUNNER_TEMP/signer"
+          mkdir -p "$S"
+          cp lockfile/tauri/package-lock.json "$S/full-lock.json"
+          /usr/bin/python3 -I - "$S" <<'PY'
+          import json, os, sys
+          s = sys.argv[1]
+          full = json.load(open(os.path.join(s, "full-lock.json")))["packages"]
+          keep = {k: v for k, v in full.items()
+                  if k == "node_modules/@tauri-apps/cli" or k.startswith("node_modules/@tauri-apps/cli-darwin-")}
+          version = keep["node_modules/@tauri-apps/cli"]["version"]
+          pkg = {"name": "cortex-updater-signer", "private": True, "dependencies": {"@tauri-apps/cli": version}}
+          lock = {"name": pkg["name"], "lockfileVersion": 3, "requires": True,
+                  "packages": {"": {"name": pkg["name"], "dependencies": pkg["dependencies"]}, **keep}}
+          json.dump(pkg, open(os.path.join(s, "package.json"), "w"), indent=2)
+          json.dump(lock, open(os.path.join(s, "package-lock.json"), "w"), indent=2)
+          PY
+          cd "$S" && npm ci --ignore-scripts --no-audit --no-fund
 
       # The only step with the updater key (review fix S4): tar the stapled .app, sign it with the version in the
       # signature's trusted comment, and refuse a .sig without `version:<version>` (the app requires it).
       - name: Updater artifact (tar the stapled .app, sign it)
-        if: steps.pre.outputs.updater == 'true'
-        working-directory: tauri
+        if: needs.build.outputs.updater == 'true'
         env:
-          VERSION: ${{ steps.pre.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          OUT="$RUNNER_TEMP/release"
-          BUNDLE="src-tauri/target/universal-apple-darwin/release/bundle/macos"
-          TGZ="$OUT/assets/Cortex-$VERSION-universal.app.tar.gz"
-          COPYFILE_DISABLE=1 tar -czf "$TGZ" -C "$BUNDLE" "Cortex Tauri.app"
-          npx --no-install tauri signer sign --app-version "$VERSION" "$TGZ"
+          W="$RUNNER_TEMP/release"
+          TGZ="$W/assets/Cortex-$VERSION-universal.app.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "$TGZ" -C "$W/work" "Cortex Tauri.app"
+          "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign --app-version "$VERSION" "$TGZ"
           if ! base64 -d < "$TGZ.sig" | grep -q "version:$VERSION"; then
             echo "The updater signature does not carry version:$VERSION: every installed app would refuse it."
             exit 1
           fi
 
-      - name: latest.json
-        if: steps.pre.outputs.latestJson == 'true'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-assets
+          path: ${{ runner.temp }}/release/assets
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove the keychain and the API key
+        if: always()
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/cortex-signing.keychain-db"
+          if [ -f "$KEYCHAIN" ]; then security delete-keychain "$KEYCHAIN"; fi
+          rm -f "$RUNNER_TEMP/cortex-notary.p8" "$RUNNER_TEMP/cortex-certificate.p12"
+
+  publish:
+    needs: [build, sign]
+    if: always() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: built-app
+          path: ${{ runner.temp }}/release/app
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.sign.result == 'success'
+        with:
+          name: signed-assets
+          path: ${{ runner.temp }}/release/assets
+
+      # Unsigned: the build's .app as it is, under the UNSIGNED name.
+      - name: Unsigned assets
+        if: needs.sign.result == 'skipped'
         env:
-          VERSION: ${{ steps.pre.outputs.version }}
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
         run: |
           OUT="$RUNNER_TEMP/release"
+          mkdir -p "$OUT/assets"
+          cp "$OUT/app/Cortex Tauri.app.zip" "$OUT/assets/$ARTIFACT"
+
+      - name: latest.json
+        if: needs.build.outputs.latestJson == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          cp "$OUT/app/decision.json" "$OUT/app/notes.md" "$OUT/"
           zsh tauri/scripts/release-preflight.sh latest "$OUT" "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig"
           cp "$OUT/latest.json" "$OUT/assets/latest.json"
           ls -l "$OUT/assets"
@@ -173,9 +331,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          PRERELEASE: ${{ steps.pre.outputs.prerelease }}
-          VERSION: ${{ steps.pre.outputs.version }}
-          UPDATER: ${{ steps.pre.outputs.updater }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+          VERSION: ${{ needs.build.outputs.version }}
+          UPDATER: ${{ needs.build.outputs.updater }}
         run: |
           OUT="$RUNNER_TEMP/release"
           # Review fix (S4): a signed updater artifact must carry its version, checked again right before publishing.
@@ -184,11 +342,4 @@ jobs:
           fi
           FLAGS="--draft"
           if [ "$PRERELEASE" = true ]; then FLAGS="$FLAGS --prerelease"; fi
-          gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/notes.md" "$OUT"/assets/*
-
-      - name: Remove the keychain and the API key
-        if: always()
-        run: |
-          KEYCHAIN="$RUNNER_TEMP/cortex-signing.keychain-db"
-          if [ -f "$KEYCHAIN" ]; then security delete-keychain "$KEYCHAIN"; fi
-          rm -f "$RUNNER_TEMP/cortex-notary.p8" "$RUNNER_TEMP/cortex-certificate.p12"
+          gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/app/notes.md" "$OUT"/assets/*

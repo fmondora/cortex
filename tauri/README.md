@@ -1885,20 +1885,27 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
 - **A Claude terminal follows `/clear` and `/resume` (T29a, I30).** Claude's live session id moves inside the
   TUI (`/clear` starts a new conversation, `/resume` switches to another one) and Cortex now follows it: the
   `--settings` file declares a fifth hook, `SessionStart` (kind `session-start`, its `source` kept; it does not
-  change the pause logic). While Claude runs (and once more on exit, before the turns file is removed) the last
-  event whose `session_id` is a UUID differing from the current one moves the live id (the owner claim moves with
-  it; a new id already owned by another chat or terminal is followed anyway, the claim skipped and logged). The
-  record's `claudeSessionID` — what «Reopen» and the idle pause resume with `--resume` — moves only once that
-  conversation has content (a `UserPromptSubmit` or `Stop`): a `/clear` followed by nothing keeps the previous
-  one. It is saved at once, lowercased, the old id first in `claudeSessionHistory` (a new optional key, at most
-  5, written only when not empty; diagnosis only). A bound chat gets the new id (already started) in the same
-  step, so its next turn and its next «Continue in terminal» resume the latest conversation; the turns copied to
-  the chat when the stretch closes are those of every conversation the terminal had, in order. Events come only
-  from the terminal's own turns file; malformed ids are ignored, case-only differences are no change. If
-  `--resume <latest>` fails at start (a non-zero exit within 5 s) Cortex retries once with the previous id from
-  the history, never `--continue`; if that fails too, the record keeps the latest id and the tab says «Ended ·
-  the session could not be resumed» (`stopReason: "resumeFailed"`). `~/.claude/` is never read. Smoke:
-  `scripts/smoke-t29a.sh` (`CORTEX_SMOKE=terminal-resume-latest`). Hand check with the real `claude`: `/clear`,
+  change the pause logic). While Claude runs (and once more on exit, before the turns file is removed) only a
+  `SessionStart`, or a UUID not seen before in this process, moves the live id; a late line of an earlier session
+  counts for that session and moves nothing back (T29b). The owner claim moves with the live id; a new id already
+  owned by another chat or terminal is followed anyway, the claim skipped and logged, and claimed as soon as it is
+  free. The record's `claudeSessionID` — what «Reopen» and the idle pause resume with `--resume` — moves only once
+  that conversation has content (a `UserPromptSubmit`, a `Stop`, a permission asked, or a `SessionStart` with
+  `source: resume`): a `/clear` followed by nothing keeps the previous one. It is saved at once, lowercased, the
+  old id first in `claudeSessionHistory` if it had content (a new optional key, at most 5, written only when not
+  empty; diagnosis only); «Continue in terminal» on another id does the same. A bound chat gets the new id
+  (already started) in the same step, unless another chat owns or holds that conversation (then the chat keeps
+  its own, logged), so its next turn and its next «Continue in terminal» resume the latest conversation; the
+  turns copied to the chat when the stretch closes are those of every conversation the terminal had, in order.
+  Events come only from the terminal's own turns file; malformed ids are ignored, case-only differences are no
+  change; a turns file left by an exit Cortex never handled (quit, crash) is followed once at the next start. If
+  `--resume <latest>` fails at start — a non-zero exit by itself within 5 s, no `SessionStart` from it, and
+  «No conversation found» in its output — Cortex retries once with the previous id from the history, never
+  `--continue`; the latest id stays first in the history and the bound chat follows the retry only once it is
+  alive. Any other early failure keeps the plain «Process ended (code N)». If the retry fails at start too, or
+  cannot even start, the record keeps the latest id and the tab says «Ended · the session could not be resumed»
+  (`stopReason: "resumeFailed"`). `~/.claude/` is never read. Smoke: `scripts/smoke-t29a.sh`
+  (`CORTEX_SMOKE=terminal-resume-latest`). Hand check with the real `claude`: `/clear`,
   a line, let it idle out, Reopen → the latest conversation.
 - **Permission mode of a terminal Claude (T24a, I25).** Every Claude that Cortex starts in a terminal gets
   exactly one explicit `--permission-mode`, after the session flag and before `--settings`/`--plugin-dir`, on
@@ -1925,9 +1932,15 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
   main-folder warning before sending Edit (one question with the restart one when the process runs); the
   confirmation is stored on the record (`mainFolderWriteConfirmed: true`, a new optional key, written only when
   true, dropped with any non-writing mode) and the chat born at the first Enter keeps Edit only with it.
-  (2) *Read is read-only.* Read also passes `--disallowedTools "Edit Write MultiEdit NotebookEdit"`, as a Read
-  chat, so an allow rule in your or the area's `.claude/settings*.json` cannot approve a write; Bash stays on
-  Claude's own prompt. (3) A busy folder after a mode change offers «Start anyway» like Reopen (the new mode is
+  (2) *The chat's rules* (T24 round 2, M4). Every mode carries the rules a chat in that mode has, from the same
+  source (`chat::runner::tool_arguments`, with the bound chat's extra permissions and MCP servers, none for a
+  terminal without a chat): its `--disallowedTools` always, and in Read its tool set too. Read: `--tools
+  Read,Glob,Grep --disallowedTools "Edit Write MultiEdit NotebookEdit Bash"`, so no Bash and no writing tool, and an
+  allow rule in your or the area's `.claude/settings*.json` cannot approve one. Plan: the same deny list, so its
+  «auto-accept edits» has nothing to accept (switch the tab to Edit to implement). Edit: `MultiEdit NotebookEdit
+  Bash` and the folder's `.git` denied (`Edit(./.git) Edit(./.git/**) Write(./.git) Write(./.git/**)`). A bound
+  chat that grants Bash grants it in its terminal too. Nothing is pre-approved (`--allowedTools` is never passed:
+  in a terminal Claude asks, T10a), and Plan and Edit keep Claude's own tool set (plan approval, to-dos). (3) A busy folder after a mode change offers «Start anyway» like Reopen (the new mode is
   already stored). (4) On a stopped terminal the menu says «Picking a mode starts Claude in it.» (5) The tab of
   a stopped Claude shows the mode it will start in (also after its chat changed mode); a running one the mode
   it was started with. **Shift+Tab inside Claude's own TUI changes the real mode and is outside Cortex's
@@ -4263,8 +4276,9 @@ again: it downloads, verifies and, being a debug build, records instead of insta
 
 ## Releases (T25b)
 
-**Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, `macos-latest`, `contents: write` on its one
-job and nothing at workflow level) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
+**Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, nothing at workflow level; round 2 H1: three
+jobs on three `macos-latest` runners: `build` with `contents: read` and no secret value, `sign` with no token
+permission, `publish` with `contents: write` and no signing secret) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
 secrets: `npm ci`, `tsc --noEmit`, `npm test`, a front-end build because `generate_context!` embeds `dist/`, then
 `cargo test`, with npm and cargo caches; a `portability` job (T26a; review fix N9: its own job, its work dir
 cached, full history for the ratchet's base); a job on `windows-latest` runs `npm test` and `cargo test`, Windows-only
@@ -4295,22 +4309,36 @@ review fix N8): a fork or a rename moves them together.
 | `TAURI_UPDATER_PUBKEY` | **variable** | the matching public key (the `.pub` file's content), put in the overlay with the endpoint |
 
 **Decisions.**
-- **Signing** needs all three `APPLE_CERTIFICATE*` / `APPLE_SIGNING_IDENTITY`. The certificate goes into a temporary
-  keychain, which an `always()` step deletes; the `.p12` is written under `umask 077` and the key is usable by
-  `/usr/bin/codesign` only (`security import -T`, not `-A`: review fix N6).
-- **Notarization + staple** needs the three `APPLE_API_*` **and** signing. `tauri build` notarizes and staples after
-  signing.
+- **Three jobs, so no build code meets a secret** (round 2, H1). The steps of one job share a runner (its disk,
+  `$GITHUB_ENV`, `$GITHUB_PATH`), so the split is by job. `build` runs `npm ci`, the tests and `tauri build` (npm
+  scripts, vite plugins, every `build.rs` and proc-macro) with no key, no keychain and no `.p8`; the `.app` it
+  makes is ad-hoc signed and uploaded as an artifact. `sign` downloads it and runs only Apple's tools, `tar` and the
+  updater signer: no `npm ci` of the app, no `cargo`, no `vite`, no script of the repo (its only checkout is a
+  sparse one of `tauri/package-lock.json`). It first checks that its own presence booleans give the same decision
+  as the build's. `publish` writes `latest.json` and drafts the release, with no signing secret.
+- **Signing** needs all three `APPLE_CERTIFICATE*` / `APPLE_SIGNING_IDENTITY`. In `sign` the certificate goes into a
+  temporary keychain (unlocked for 1 h), which an `always()` step deletes; the `.p12` is written under `umask 077`
+  and the key is usable by `/usr/bin/codesign` only (`security import -T`, not `-A`: review fix N6). `codesign
+  --force --options runtime --timestamp` signs inside out (frameworks and dylibs, helper executables, the bundle),
+  then `codesign --verify --strict --deep`.
+- **Notarization + staple** needs the three `APPLE_API_*` **and** signing: in `sign`, `xcrun notarytool submit
+  --wait` on a zip of the signed `.app`, then `xcrun stapler staple`.
 - **Updater** needs `TAURI_SIGNING_PRIVATE_KEY`, the `TAURI_UPDATER_PUBKEY` variable **and a signed, notarized
   build** (review fix S3: an unsigned build gets no updater config, no key and no `.app.tar.gz`/`.sig`, so no
   installed Cortex can be offered it, whatever `latest.json` says). Its overlay adds `plugins.updater` (that public
   key, the endpoint `https://github.com/<repository>/releases/latest/download/latest.json`) and
   `bundle.createUpdaterArtifacts: false`.
-- **The updater key reaches one step only** (review fix S4). `npm run tauri build` (npm scripts, vite plugins, every
-  `build.rs` and proc-macro) runs without it, and the release job restores no `target/` from the cache. After the
-  build (signed, notarized, stapled), the step «Updater artifact» tars the `.app` (`COPYFILE_DISABLE=1 tar -czf`)
-  and signs it with `npx tauri signer sign --app-version X.Y.Z` (the form smoke-t25a proves writes `version:` into
-  the trusted comment, which the app's `requireSignedVersion` needs); it fails when `version:X.Y.Z` is not in the
-  decoded `.sig`, and «Draft the GitHub Release» checks it again right before `gh release create`.
+- **The updater key reaches one step only** (review fix S4), in `sign`, and the build restores no `target/` from
+  the cache. The signer is the lockfile's `@tauri-apps/cli` alone, installed in `sign` with `npm ci
+  --ignore-scripts` from a lockfile cut down to it (npm checks its integrity). The step «Updater artifact» tars the
+  stapled `.app` (`COPYFILE_DISABLE=1 tar -czf`) and signs it with `tauri signer sign --app-version X.Y.Z` (the form
+  smoke-t25a proves writes `version:` into the trusted comment, which the app's `requireSignedVersion` needs); it
+  fails when `version:X.Y.Z` is not in the decoded `.sig`, and «Draft the GitHub Release» checks it again right
+  before `gh release create`.
+- **Not wired, the owner's settings** (round 2, M3): a GitHub Environment `release` (required reviewer, «tags
+  `v*`» rule) holding the secrets, referenced by `sign` only, and a ruleset on who may create `v*` tags. The
+  preflight's presence booleans are read in `build`: when the secrets move into the Environment, give `build` the
+  same presence (or move the preflight next to `sign`), otherwise `sign`'s check stops the run.
 - **Tests first** (review fix N7): the release job runs `tsc --noEmit`, `npm test` and `cargo test --locked` before
   anything is built or signed.
 - **`latest.json`** is produced only when the build is signed, notarized **and** updater-signed. Without it there is
@@ -4890,13 +4918,26 @@ growing (I28 round 0). It writes nothing in the repo and prints one JSON line
   `cfg(platform)` entries are test-only gates (`agents/detect.rs`, `claude_session/hooks.rs`,
   `mcp_registry/secrets.rs`, `pty/mod.rs`). `scripts/test-portability-lint.sh` runs the lint on fixtures in `/tmp`
   (the reviewers' bypasses, the new patterns, comment and string decoys) with `--lint-only`.
-- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down, compared with a
-  **base commit** (review fixes S5/S8: not `HEAD`, which in CI is the commit under test, so a commit raising both
-  the code and the file passed): `CORTEX_PORTABILITY_BASE` (CI passes the pull request's base sha or the push's
-  `before`; an all-zero sha counts as absent), else in CI `git merge-base HEAD origin/main`, then `HEAD~1`, and the
-  check **fails in CI** when none resolves; locally `HEAD` (uncommitted raises). A higher baseline, a higher entry
-  or a new entry fails, except an entry for a pattern the base's own script did not have yet (a new pattern
-  starts at today's count, and says so in `notes`).
+- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down, **commit by
+  commit** (review fixes S5/S8, round 2 M1): the range starts at the merge base of `HEAD` with
+  `CORTEX_PORTABILITY_BASE` (CI passes the pull request's base sha or the push's `before`; an all-zero sha counts as
+  absent), else in CI the merge base with `origin/main`, then `HEAD~1`, and the check **fails in CI** when none
+  resolves; locally `HEAD` (uncommitted raises). Every commit of the range (first parent) is compared with its own
+  first parent, so a raise in the middle of a push or a pull request fails even if a later commit lowers it back; a
+  range starting before the ratchet files existed starts at the commit that adds them, and in CI a `HEAD` with the
+  files and nothing earlier to compare with fails («no reference») unless it adds them. A higher baseline, a higher
+  entry or a new entry fails, except an entry for a pattern the earlier script did not have, under a name **and** a
+  regex it did not have (a new pattern starts at today's count, and says so in `notes`); a pattern name that
+  disappears (deleted or renamed) fails. Pushes to a branch are never cancelled by the next push
+  (`cancel-in-progress` only for pull requests).
+- **The commit under check does not write its own rules** (round 2, M2). When `scripts/portability.sh` differs from
+  the range's earliest one, `HEAD`'s tree is linted once more with that earlier script's patterns (names and
+  regexes) against `HEAD`'s allowlist: a weakened or deleted pattern still counts. What remains is a review matter
+  (the tokenizer, the workflow file itself): CODEOWNERS with required review on `tauri/scripts/portability.sh`,
+  `tauri/portability-*.json` and `.github/workflows/` is a repository setting.
+  `scripts/test-portability-lint.sh` proves both on a throw-away git repo in `/tmp`: raises at the tip and in the
+  middle, a raised entry, a weakened regex and a renamed pattern fail in every base mode (sha, all-zero, a pull
+  request into a base without the files); a lowered allowlist and the commit adding the files pass.
 - **After a fix.** When the count drops the check passes and says «ratchet: lower windowsErrors to N»: write N in
   `tauri/portability-baseline.json` (and today's date in `measured`) in the same commit. When a file sheds
   Unix-only APIs the check says «ratchet: allowlist can shrink»: lower or remove those entries by hand, or run
@@ -4914,9 +4955,18 @@ x86_64-pc-windows-msvc`, measured by the `portability` check (0 errors since T27
 only in a `windows-latest` CI job, after Francesco pushes. Until that job is green every Windows behaviour below is
 **compiled, not run**.
 
-**Layout.** Every platform-specific line is in `src-tauri/src/platform/`; no other file names `libc`,
+**Layout.** Platform-specific code is in `src-tauri/src/platform/`; no other file names `libc`,
 `std::os::unix`, `windows-sys` or a platform `cfg` (tests and `Cargo.toml` excepted; since T27d `menu.rs` and
-`writes_smoke.rs` have none either). The macOS side of each module is the code that was in the callers, moved in unchanged (same syscalls,
+`writes_smoke.rs` have none either). Since T29b the Unix program paths are there too: git
+(`process::git_program`: `/usr/bin/git` on macOS, the first `git.exe` on PATH on Windows), curl
+(`process::curl_program`: `%SystemRoot%\System32\curl.exe`), «Show in Finder» (`ui::reveal`: `open -R`;
+`explorer.exe /select,"<path>"`), and the home read by name (`paths::HOME_ENV_KEY`, so the Claude plugin cache is
+`<home>\.claude\plugins` on Windows). The lint counts `"/usr/bin/`, `"/bin/`, `split(':')` and `var("HOME")` too;
+what it still finds outside `platform/` is in the allowlist, and is not platform code on Windows: `/bin/ps` of the
+Swift-app probe (off on Windows: `SHARED_WITH_SWIFT_APP` is false), `/usr/bin/pgrep` and a `:`-separated file list
+of two macOS-only debug smokes, `/bin/sh` and `/bin/zsh` in tests, and two `split(':')` that split text, not a
+PATH (front matter, knowledge references). **Gap** (not counted by the lint): `bots/engine.rs` joins a PATH with
+`:` when a `node` sits beside the agent (unreachable on Windows today: no `node` file beside a `.cmd`). The macOS side of each module is the code that was in the callers, moved in unchanged (same syscalls,
 same order, same error text, byte-identical argv).
 - `platform::process`: spawn in a new group, signals to the group (soft, then hard: `escalate`), exit observed
   without reaping (`waitid(WNOWAIT)`), liveness, the signal that ended a process, the PTY's foreground group, the
@@ -4945,14 +4995,14 @@ tests; their assertions are unchanged.
 
 | Guarantee | Windows | Status |
 |---|---|---|
-| No orphans | one Job Object per spawned tree with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the child is created suspended (`CREATE_SUSPENDED`, `CREATE_NEW_PROCESS_GROUP`), assigned, then resumed, so it runs no code outside the job; the job handle lives until the tree is empty, and closing it (Cortex exiting, however) kills what is left; every waiter calls `process::release` after reaping, which drops the entry (job and process handles) once the tree is empty, so a normal exit leaks nothing | compiled, not run (`a_tree_of_three_processes_is_stopped_with_no_survivor`, `a_tree_of_three_processes_is_killed_by_its_job`: the hard stop alone) |
+| No orphans | one Job Object per spawned tree with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the child is created suspended (`CREATE_SUSPENDED`, `CREATE_NEW_PROCESS_GROUP`), assigned, then resumed, so it runs no code outside the job; the job handle lives until the tree is empty, and closing it (Cortex exiting, however) kills what is left; the chat runner's and Session agents' waiters call `process::release` after reaping, which drops the entry (job and process handles) once the tree is empty | compiled, not run (`a_tree_of_three_processes_is_stopped_with_no_survivor`, `a_tree_of_three_processes_is_killed_by_its_job`: the hard stop alone). **Gap**: the checks' waiter and the MCP probes never call `release`, and an entry whose resume failed stays, so each of those keeps a job and a process handle until Cortex exits |
 | Soft, then hard stop | the same `escalate` and the same grace periods as macOS: `SIGHUP`/`SIGTERM` = Ctrl+Break to the child's process group (only a group Cortex created: an adopted ConPTY child gets none), `SIGKILL` = `TerminateJobObject`. A terminal's soft stop is closing its pseudo console (`CTRL_CLOSE_EVENT`); when its child could not be adopted into a job, the hard stop is portable-pty's own kill | compiled, not run. **Gap**: Ctrl+Break reaches the child only when Cortex shares its console (tests, `tauri dev`); the app has none (its children get a hidden console, `CREATE_NO_WINDOW`), so there the soft stop does nothing and the hard stop follows after the grace period |
 | Exit without reaping | `WaitForSingleObject` on a duplicate of the process handle the registry keeps open: Windows never reuses a pid while a handle is open | compiled, not run (`the_exit_is_seen_without_reaping_and_the_code_is_kept`) |
 | Liveness | the job's active processes (`JobObjectBasicAccountingInformation`), `GetExitCodeProcess` = `STILL_ACTIVE`; access denied = alive (as `EPERM`) | compiled, not run |
 | Exit signal | none: a process ends with an exit code (`TerminateJobObject` uses 1) | by design |
-| Terminal | ConPTY through `portable-pty`; the child is adopted into a job right after ConPTY starts it (`process::adopt`). Default shell `%COMSPEC%` (cmd.exe), chosen over PowerShell because it is always there, needs no execution policy and starts at once; a configured shell still wins. An agent runs directly in the ConPTY (no shell wrapper) | compiled, not run (`a_conpty_terminal_runs_echo_and_reads_its_output`). **Gaps**: no shell integration (marks, palette) for cmd/PowerShell; processes the shell starts before `adopt` are outside the job; an agent that is a `.cmd` shim in a terminal relies on CreateProcess' implicit `cmd.exe` and C-runtime quoting, so an argument holding `% ! ^ & | < > "` or a line break (a model name from the provider's config, the data folder's path) is refused before the start («The agent is a .cmd/.bat file…»: use its `.exe`); no foreground job group |
-| Agent CLI discovery | no login shell: the app's `PATH` split on `;`, each folder tried with every `PATHEXT` extension (a name with an extension also as is); no extra known folders | compiled, not run (`a_cmd_shim_is_found_on_a_fake_path_through_pathext`) |
-| `.cmd`/`.bat` launch | `cmd.exe /e:ON /v:OFF /d /s /c ""<shim>" "<arg>" …"` built by `process::cmd_line`: every argument in double quotes (metacharacters literal also when the shim passes `%*` on), `"` doubled, backslashes before a quote or the end doubled, `%` as `%%cd:~,%`, `!` literal (`/v:OFF`: no delayed expansion even when the registry turns it on), a line break refused. A bare name (`npm`, `npx`) is looked up in the child's `PATH` × `PATHEXT` first (`process::command_in`; std alone appends `.exe` only), so a `.cmd` shim takes this path too. Used by the chat runner, Session agents, agent detection, checks and MCP probes. A chat prompt the line cannot carry (a line break, or past cmd.exe's 8,191 characters) leaves the argv and goes on stdin (`claude -p` reads it there) | quoting and the prompt split tested on every target (`cmd_quoting_*`, `cmd_line_*`, `a_prompt_a_batch_file_cannot_carry_goes_on_stdin`); launch compiled, not run (`a_batch_file_runs_through_cmd_with_its_arguments`, `a_bare_cmd_shim_on_the_path_starts`, `a_multi_line_prompt_for_a_cmd_agent_goes_on_stdin`) |
+| Terminal | ConPTY through `portable-pty`; the child is adopted into a job right after ConPTY starts it (`process::adopt`). Default shell `%COMSPEC%` (cmd.exe), chosen over PowerShell because it is always there, needs no execution policy and starts at once; a configured shell still wins. An agent runs directly in the ConPTY (no shell wrapper) | compiled, not run (`a_conpty_terminal_runs_echo_and_reads_its_output`). An npm shim runs as `node.exe <script>` there too (T29b, see `.cmd` launch). **Gaps**: no shell integration (marks, palette) for cmd/PowerShell; processes the shell starts before `adopt` are outside the job; an agent that is any other `.cmd` file in a terminal relies on CreateProcess' implicit `cmd.exe` and C-runtime quoting, so an argument holding `% ! ^ & | < > "` or a line break (a model name from the provider's config, the data folder's path) is refused before the start («The agent is a .cmd/.bat file…»: use its `.exe`); no foreground job group |
+| Agent CLI discovery | no login shell: the app's `PATH` split on `;`, each folder tried with every `PATHEXT` extension (a name with an extension also as is); no extra known folders. Since T29b a native program (`.exe`, `.com`) anywhere on PATH is tried before any `.cmd`/`.bat` (`process::search_order`), so the native `claude.exe` wins over an npm `claude.cmd` earlier on PATH; the launch PATH of an agent found outside PATH appends its folder with `;` (it was `:`, which cut the last entry) | order tested on every target (`a_native_program_anywhere_on_the_path_comes_before_a_batch_file`); compiled, not run (`a_cmd_shim_is_found_on_a_fake_path_through_pathext`); T29b's Windows code not compiled from the Mac (below) |
+| `.cmd`/`.bat` launch | An npm cmd-shim (`claude.cmd`, `gemini.cmd`, …) never goes through cmd.exe (T29b): `process::command_in` reads the shim (64 KB at most), takes the script on its `%*` line (`"%dp0%\…\cli.js"`, `.js`/`.cjs`/`.mjs`, with node as its interpreter: `"%_prog%"` set only to node, `"%~dp0\node.exe"` or `node`; plain words between them are node's own options) or, for a `claude.cmd` it cannot read, `node_modules\@anthropic-ai\claude-code\cli.js` beside it, and runs `node.exe [options] <script> <args>` with normal CreateProcess quoting, node from beside the shim or from the child's PATH (a native `node.exe` only): line breaks and long lines are fine. Used by the chat runner (so Ask, the Cortex agent, bots and pipelines with their multi-line `--append-system-prompt`), Session agents (`AgentProcess::start`, which now looks a bare name up in the agent's own PATH), agent detection, checks, MCP probes and agent terminals. Any other batch file still runs as `cmd.exe /e:ON /v:OFF /d /s /c ""<file>" "<arg>" …"` built by `process::cmd_line`: every argument in double quotes (metacharacters literal also when the file passes `%*` on), `"` doubled, backslashes before a quote or the end doubled, `%` as `%%cd:~,%`, `!` literal (`/v:OFF`: no delayed expansion even when the registry turns it on). A bare name (`npm`, `npx`) is looked up in the child's `PATH` × `PATHEXT` first (std alone appends `.exe` only). For such a file a `claude -p` prompt the line cannot carry (a line break, or past cmd.exe's 8,191 characters) leaves the argv and goes on stdin; any other argument it cannot carry is refused before the start, by name («<file> is a batch file and cmd.exe cannot carry the value of --append-system-prompt (it has a line break): install the native executable, or Node.js for the npm shim.») | shim parsing, PATH order, refusal and prompt split tested on every target (`an_npm_shim_names_its_node_script`, `any_other_batch_file_is_not_a_node_shim`, `a_batch_file_that_cannot_carry_an_argument_is_refused_by_name`, `cmd_quoting_*`, `cmd_line_*`, `a_prompt_a_batch_file_cannot_carry_goes_on_stdin`); launch: Windows tests written for the `windows` CI job, not compiled from the Mac in T29b (the Windows target is not installed there) and not run: `an_npm_shim_runs_node_with_a_multi_line_argument`, `a_plain_batch_file_refuses_a_multi_line_argument_by_name`, `a_native_program_later_on_the_path_wins_over_a_batch_file`, `t29b_windows_shims` (through `chat::runner::spawn` and `AgentProcess::start`, node on the runner's PATH), with T27b's `a_batch_file_runs_through_cmd_with_its_arguments`, `a_bare_cmd_shim_on_the_path_starts`, `a_multi_line_prompt_for_a_cmd_agent_goes_on_stdin` |
 | Pipeline commands | `%COMSPEC% /d /s /c "<command>"` (the command as written, for cmd.exe) | compiled, not run |
 | Permission lists | the Bash lists stay byte-identical; on Windows a program's name is matched case-insensitively, split on `\` and `/`, without its executable extension (`C:\…\POWERSHELL.EXE` = `powershell`), so every list applies; `cmd`, `start`, `runas`, `schtasks`, `wmic`, `rundll32`, `regsvr32`, `mshta`, `msiexec`, `wsl`, `forfiles`, `pcalua`, `conhost` and the common LOLBins (`bitsadmin`, `certutil`, `msbuild`, `installutil`, `regasm`, `regsvcs`, `cmstp`, `mavinject`, `odbcconf`, `msdt`, `ftp`, `explorer`) count as wrappers and `powershell`, `powershell_ise`, `pwsh`, `wscript`, `cscript`, `hh`, `bash` as interpreters (names without extension: an `.exe` entry could never match) | compiled, not run (`program_names_match_windows_rules`) |
 
@@ -4965,7 +5015,7 @@ tests; their assertions are unchanged.
 | Private files | `CreateFileW` with a security descriptor `D:P(A;;FA;;;<user SID>)`: a protected DACL (no inheritance), one ACE, the current user, full control, in place at creation; an existing file keeps its ACL (as an existing file keeps its mode on macOS) | compiled, not run (`a_private_folder_has_one_ace_for_the_current_user`) |
 | Private folders | the same DACL (`OICI`: inherited by what the folder holds) set with `SetNamedSecurityInfoW`; `is_private` = a protected DACL whose allowed ACEs are all the current user's | compiled, not run (same test). **Gap**: the callers create the folder first (`create_dir_all`) and then make it private, as on macOS before `chmod 0700`, so for that moment it has the ACL inherited from its parent (under the user's profile: the user, SYSTEM, Administrators) |
 | Executable flag | none: `make_executable` does nothing; the hook command names its interpreter (`sh '<cortex-hook>' <kind> '<file>'`, the `sh` of Git for Windows that Claude Code uses for hooks); a file is executable by its `PATHEXT` extension | compiled, not run (`the_windows_hook_command_names_its_interpreter`) |
-| Secrets | `CredentialManagerStore`: a generic credential (`CredWriteW`/`CredReadW`/`CredDeleteW`), target `dev.mondora.cortex.mcp/<entryId>/<KEY>`, user name the account, value as UTF-8 bytes, persisted on this machine for this user; not found = none, removing a missing one is fine; errors «Credential Manager: could not save/read/remove the secret (<code>).». Selected where macOS selects `KeychainStore`; its `kind` stays `keychain` (the UI value names the system's store, and the existing backend tests keep their assertions). Tests and smokes keep the test backends: a debug run whose data folder is under `%TEMP%` counts as a test run (as `/tmp` on macOS), so it never reaches the real Credential Manager. **Gap**: a value over 2,560 bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE`) is refused with the store's error code | compiled, not run (`a_secret_is_saved_read_and_removed_in_the_credential_manager`, throw-away target, deleted) |
+| Secrets | `CredentialManagerStore`: a generic credential (`CredWriteW`/`CredReadW`/`CredDeleteW`), target `dev.mondora.cortex.mcp/<entryId>/<KEY>`, user name the account, value as UTF-8 bytes, persisted on this machine for this user; not found = none, removing a missing one is fine; errors «Credential Manager: could not save/read/remove the secret (<code>).». Selected where macOS selects `KeychainStore`; its `kind` stays `keychain` (the UI value names the system's store, and the existing backend tests keep their assertions). Tests and smokes keep the test backends: a debug run whose data folder is under `%TEMP%` counts as a test run (as `/tmp` on macOS), so it never reaches the real Credential Manager. **Gaps**: a value over 2,560 bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE`) is refused with the store's error code; the Credential Manager is a weaker store than the Keychain: any process running as the same user reads a generic credential with `CredReadW` and no prompt, where a Keychain item carries an app ACL (another app gets a prompt). Not changed: DPAPI with extra entropy adds little against same-user code | compiled, not run (`a_secret_is_saved_read_and_removed_in_the_credential_manager`, throw-away target, deleted) |
 
 The two hook tests that expect a Unix path in the command or run the hook script are `cfg(unix)`
 (`settings_with_four_hooks_and_quoted_commands`, `script_always_exits_zero`; assertions unchanged).
@@ -4993,7 +5043,7 @@ finds is comments, the `metaKey` field of the key types, and the literal Ctrl of
 **Tests.** `common::tmp` uses the system's temporary folder on Windows (`/tmp` on macOS, unchanged).
 `tests/data_dir.rs` (the Swift-shared real folder, `Library/Application Support` paths) is `cfg(unix)`; its
 Windows twins are in `tests/t27d_windows.rs`. Windows twins exist for process cleanup, the ConPTY, discovery,
-`.cmd` launch (T27b), no-follow, identity, private DACLs, Credential Manager, hook command (T27c), data folder,
+`.cmd` launch (T27b; npm shims through the chat runner and Session agents in `tests/t29b_windows_shims.rs`, T29b), no-follow, identity, private DACLs, Credential Manager, hook command (T27c), data folder,
 instance lock and Recycle Bin (T27d). `cfg(unix)` tests without a twin, and why: the integration files gated in
 T27a (`bots`, `chat_turns`, `sessions_git`, `pipeline`, `agentic`, `t10a`/`t10b`, `t12`, `t20b`, `t22b`,
 `t22f`, `t23b`, `t9`, `files`, `terminal_pty`, single tests in `t18d`, `t22a`, `t22c`, `t20a`, `t18a`, `t21b`,
@@ -5010,9 +5060,12 @@ nothing is pushed from here.
 
 | Area | Status on Windows |
 |---|---|
-| Compiles (`check`, `check --tests`) | met: 0 / 0 errors, proven from the Mac |
-| Processes, terminals, discovery, `.cmd` quoting, permission lists (T27b) | met, compiled, not run |
-| No-follow, identity, private files, secrets (T27c) | met, compiled, not run |
+| Compiles (`check`, `check --tests`) | met up to T29a: 0 / 0 errors, proven from the Mac. T29b's Windows code (npm-shim launch, PATH order, git, curl, reveal, tests) was not compiled from the Mac: the Windows target was not installed; the `portability` check or the `windows` CI job must measure it |
+| Processes, terminals, discovery, `.cmd` quoting, permission lists (T27b) | met, compiled, not run; npm shims as `node.exe <script>` (T29b): written, not compiled, not run |
+| No-follow, identity, private files (T27c) | met, compiled, not run |
+| Secrets (T27c) | compiled, not run; gap: no per-app protection in the Credential Manager |
+| Job entries of checks and MCP probes | gap (kept until Cortex exits) |
+| Unix paths outside `platform/` | git, curl, reveal and the home moved in (T29b); the allowlisted rest is macOS-only smokes, the Swift probe (off on Windows), tests and text splits; gap: `bots/engine.rs` joins a PATH with `:` (unreachable on Windows today) |
 | Paths, data folder, instance, Recycle Bin, menu, shortcuts (T27d) | met, compiled, not run |
 | Soft stop of children without a console | gap (hard stop after the grace period) |
 | Shell integration (marks, palette) for cmd/PowerShell | gap |

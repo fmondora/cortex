@@ -16,14 +16,21 @@
 #     `use` item is expanded (`use std::os::{unix::io::AsRawFd, fd::AsFd};` over several lines counts as
 #     `std::os::unix::io::AsRawFd` and `std::os::fd::AsFd`) before the patterns run.
 # Fails when the error count exceeds `tauri/portability-baseline.json`, when a file outside the allowlist
-# has a hit or a count exceeds its entry, or when the baseline or an allowlist entry is higher than at the
-# BASE commit (both only shrink). An entry for a pattern the base's script did not have yet may start at
-# today's count (a new pattern); every other new or higher entry fails. Prints one JSON line on stdout;
-# details on stderr. Exit 0/1.
+# has a hit or a count exceeds its entry, or when the baseline or an allowlist entry is higher than in the
+# commit before (both only shrink). An entry for a pattern the earlier script did not have yet, with a regex
+# it did not have either, may start at today's count (a new pattern); every other new or higher entry fails,
+# and so does a pattern name that disappears. Prints one JSON line on stdout; details on stderr. Exit 0/1.
 #
-# BASE (review fixes S5/S8): CORTEX_PORTABILITY_BASE (CI: the pull request's base sha, or the pushed range's
-# `before`; an all-zero sha counts as absent). Without it: in CI (`CI=true`) `git merge-base HEAD origin/main`,
-# then `HEAD~1`, and the check FAILS when none resolves; locally `HEAD` (uncommitted raises).
+# BASE (review fixes S5/S8, round 2 M1): the range starts at the merge base of HEAD with
+# CORTEX_PORTABILITY_BASE (CI: the pull request's base sha, or the pushed range's `before`; an all-zero sha
+# counts as absent); without it, in CI (`CI=true`), the merge base with origin/main, then `HEAD~1`, and the
+# check FAILS when none resolves; locally `HEAD` (uncommitted raises). Every commit of the range (first parent)
+# is compared with its own first parent, so a raise anywhere in a push or a pull request is caught, not only
+# at its tip. A range that starts before the ratchet files existed starts at the commit that adds them; in CI,
+# a HEAD with the files and no earlier commit to compare with fails («no reference») unless HEAD adds them.
+# Round 2 M2: the commit under check does not define its own rules. When its script differs from the one at
+# the start of the range, HEAD's tree is linted once more with that earlier script (its patterns, its regexes)
+# against HEAD's allowlist, and any hit outside it fails (a weakened or deleted pattern).
 #
 # Options:
 #   --no-tests              plain `cargo check` (lib + bin only); for measurements, same rules
@@ -56,6 +63,7 @@ args = sys.argv[1:]
 with_tests = "--no-tests" not in args
 generate = "--generate-allowlist" in args
 lint_only = "--lint-only" in args
+SCRIPT_REL = "tauri/scripts/portability.sh"
 LINT_SRC = os.environ.get("CORTEX_PORTABILITY_SRC") or os.path.join(CRATE, "src")
 
 # Pattern name -> regex. Names are the keys of the allowlist.
@@ -83,6 +91,11 @@ PATTERNS = {
     "rustix::": r"\brustix::",
     "windows_sys": r"\bwindows_sys\b",
     "std::os::windows": r"std::os::windows",
+    # Review fix (T29b H2): Unix program paths, `:` as a PATH separator, `HOME` read by name.
+    "/usr/bin/ literal": r"\"/usr/bin/",
+    "/bin/ literal": r"\"/bin/",
+    "split(':')": r"\.split\(\s*':'\s*\)",
+    "var(HOME)": r"\bvar(?:_os)?\(\s*\"HOME\"\s*\)",
 }
 COMPILED = {k: re.compile(v) for k, v in PATTERNS.items()}
 # Spec rule 2: no platform `cfg` outside src/platform/. Counted by `cfg_hits` (balanced parentheses).
@@ -104,28 +117,39 @@ def git(*a):
     return subprocess.run(["git", "-C", REPO, *a], capture_output=True)
 
 
+def commit_of(ref):
+    r = git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    return r.stdout.decode().strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
+def merge_base(a, b):
+    r = git("merge-base", a, b)
+    return r.stdout.decode().strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
 def resolve_base():
-    """(sha, how) of the commit the ratchet compares with, or (None, why)."""
-    def commit(ref):
-        r = git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
-        return r.stdout.decode().strip() if r.returncode == 0 and r.stdout.strip() else None
+    """(sha, how) of the commit the ratchet's range starts from, or (None, why). Never the commit under check
+    in CI: the merge base with the target (round 2, M1)."""
+    ci = os.environ.get("CI") == "true"
+    head = commit_of("HEAD")
     env = (os.environ.get("CORTEX_PORTABILITY_BASE") or "").strip()
     if env and set(env) != {"0"}:
-        sha = commit(env)
+        sha = commit_of(env)
         if sha:
-            return sha, "CORTEX_PORTABILITY_BASE"
-        if os.environ.get("CI") == "true":
+            mb = merge_base("HEAD", sha) if head else None
+            if mb and not (ci and mb == head):
+                return mb, "merge-base CORTEX_PORTABILITY_BASE"
+        elif ci:
             return None, "CORTEX_PORTABILITY_BASE %s is not a commit here (fetch-depth?)" % env
-    if os.environ.get("CI") == "true":
-        r = git("merge-base", "HEAD", "origin/main")
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.decode().strip(), "merge-base origin/main"
-        sha = commit("HEAD~1")
+    if ci:
+        mb = merge_base("HEAD", "origin/main")
+        if mb and mb != head:
+            return mb, "merge-base origin/main"
+        sha = commit_of("HEAD~1")
         if sha:
             return sha, "HEAD~1"
         return None, "no base commit resolves in CI (set CORTEX_PORTABILITY_BASE, fetch the history)"
-    sha = commit("HEAD")
-    return (sha, "HEAD") if sha else (None, "not a git checkout")
+    return (head, "HEAD") if head else (None, "not a git checkout")
 
 
 def base_text(base, rel):
@@ -145,19 +169,165 @@ def base_json(base, rel):
         return None
 
 
+def script_patterns(text):
+    """{name: regex} of a portability.sh (None: no script). The cfg patterns carry CFG_WORD as their regex."""
+    if text is None:
+        return None
+    pats = {}
+    block = re.search(r"^PATTERNS = \{(.*?)^\}", text, re.S | re.M)
+    if block:
+        for name, rx in re.findall(r'^\s*"([^"]+)":\s*r"(.*)",?\s*$', block.group(1), re.M):
+            pats[name] = rx
+    m = re.search(r"^CFG_PATTERNS = \(([^)]*)\)", text, re.M)
+    w = re.search(r'^CFG_WORD = re\.compile\(r"(.*)"\)\s*$', text, re.M)
+    if m:
+        for name in re.findall(r'"([^"]+)"', m.group(1)):
+            pats[name] = w.group(1) if w else ""
+    return pats
+
+
 def base_patterns(base):
     """Pattern names of the base's own script (None: no script there, every pattern counts as known)."""
-    t = base_text(base, "tauri/scripts/portability.sh")
-    if t is None:
-        return None
-    names = set()
-    block = re.search(r"^PATTERNS = \{(.*?)^\}", t, re.S | re.M)
-    if block:
-        names.update(re.findall(r'^\s*"([^"]+)":\s*r', block.group(1), re.M))
-    m = re.search(r"^CFG_PATTERNS = \(([^)]*)\)", t, re.M)
-    if m:
-        names.update(re.findall(r'"([^"]+)"', m.group(1)))
-    return names
+    p = script_patterns(base_text(base, SCRIPT_REL))
+    return None if p is None else set(p)
+
+
+def ratchet_at(rev):
+    """(baseline, allowlist, patterns) at a commit; `None` = the working tree. Missing pieces are None."""
+    if rev is None:
+        def rd(rel):
+            try:
+                return read_json(os.path.join(REPO, rel))
+            except (OSError, ValueError):
+                return None
+        try:
+            script = open(os.path.join(REPO, SCRIPT_REL), encoding="utf-8").read()
+        except OSError:
+            script = None
+        return rd(BASELINE_REL), rd(ALLOWLIST_REL), script_patterns(script)
+    return base_json(rev, BASELINE_REL), base_json(rev, ALLOWLIST_REL), script_patterns(base_text(rev, SCRIPT_REL))
+
+
+def compare_pair(prev, cur, label):
+    """Raises of `cur` against `prev` (ratchet_at tuples), and notes."""
+    raised, notes = [], []
+    (pb, pa, pp), (cb, ca, cp) = prev, cur
+    if pb is not None and cb is not None:
+        try:
+            if int(cb.get("windowsErrors", 0)) > int(pb.get("windowsErrors", 0)):
+                raised.append("%s: windowsErrors %s > %s" % (label, cb.get("windowsErrors"), pb.get("windowsErrors")))
+        except (TypeError, ValueError):
+            raised.append("%s: windowsErrors is not a number" % label)
+    if pp is not None and cp is not None:
+        for name in sorted(set(pp) - set(cp)):
+            raised.append("%s: pattern %s removed or renamed" % (label, name))
+    if pa is not None and ca is not None:
+        old_rx = set(pp.values()) if pp else set()
+        for f, pats in sorted(ca.items()):
+            for p, n in sorted(pats.items()):
+                h = pa.get(f, {}).get(p)
+                new_pattern = pp is not None and p not in pp and (cp or {}).get(p) not in old_rx
+                if h is None and new_pattern:
+                    notes.append("ratchet: new pattern %s starts at %d in %s (%s)" % (p, n, f, label))
+                    continue
+                if h is None or n > h:
+                    raised.append("%s: allowlist %s %s %d > %s" % (label, f, p, n, h if h is not None else "absent"))
+    return raised, notes
+
+
+def range_pairs(base):
+    """[(parent, commit)] for every commit of base..HEAD on the first-parent line, oldest first."""
+    if base is None:
+        return []
+    r = git("rev-list", "--first-parent", "--reverse", base + "..HEAD")
+    if r.returncode != 0:
+        return []
+    pairs = []
+    for c in r.stdout.decode().split():
+        p = commit_of(c + "^1")
+        if p:
+            pairs.append((p, c))
+    return pairs
+
+
+def ratchet_range(base, how):
+    """The «only shrinks» rule over the whole range (round 2, M1): problems and notes."""
+    problems, notes, raised = [], [], []
+    pairs = [(p, c, c[:12]) for p, c in range_pairs(base)]
+    if os.environ.get("CI") != "true":
+        head = commit_of("HEAD")
+        if head:
+            pairs.append((head, None, "working tree"))
+    compared = 0
+    cache = {}
+    def at(rev):
+        if rev not in cache:
+            cache[rev] = ratchet_at(rev)
+        return cache[rev]
+    for p, c, label in pairs:
+        prev, cur = at(p), at(c)
+        if prev[0] is None and prev[1] is None:
+            continue  # before the ratchet existed: `c` may add it
+        compared += 1
+        r, n = compare_pair(prev, cur, label)
+        raised += r
+        notes += n
+    if raised:
+        problems.append("ratchet raised (%s): %s" % (how, "; ".join(raised)))
+    if os.environ.get("CI") == "true" and compared == 0:
+        head = at(commit_of("HEAD"))
+        parent = commit_of("HEAD^1")
+        adds = parent is not None and at(parent)[0] is None and at(parent)[1] is None
+        if (head[0] is not None or head[1] is not None) and not adds:
+            problems.append("ratchet has no reference: no commit before HEAD in the range (%s) has the ratchet files" % how)
+    return problems, notes, compared
+
+
+def first_script(base):
+    """The earliest script of the range: the base's, or the first commit's of base..HEAD that has one."""
+    t = base_text(base, SCRIPT_REL) if base else None
+    if t is not None:
+        return base, t
+    for _, c in range_pairs(base):
+        t = base_text(c, SCRIPT_REL)
+        if t is not None:
+            return c, t
+    return None, None
+
+
+def lint_with_earlier_script(base):
+    """Round 2, M2: HEAD's tree linted with the patterns (names and regexes) of the range's earliest script,
+    against HEAD's allowlist: a pattern weakened or dropped by the commit under check still counts. (problems,
+    notes)"""
+    rev, text = first_script(base)
+    try:
+        mine = open(os.path.join(REPO, SCRIPT_REL), encoding="utf-8").read()
+    except OSError:
+        mine = None
+    if text is None or text == mine:
+        return [], []
+    pats = script_patterns(text) or {}
+    cfg_names = tuple(n for n in pats if n.startswith("cfg"))
+    word_rx = next((pats[n] for n in cfg_names if pats[n]), None)
+    try:
+        compiled = {n: re.compile(rx) for n, rx in pats.items() if n not in cfg_names}
+        word = re.compile(word_rx) if word_rx else None
+    except re.error as e:
+        return ["the earlier script's (%s) patterns do not compile: %s" % (rev[:12], e)], []
+    if not compiled:
+        return ["the earlier script (%s) has no patterns that could be read" % rev[:12]], []
+    allow = read_json(os.path.join(REPO, ALLOWLIST_REL))
+    hits = []
+    for f, ps in sorted(lint(compiled, word, cfg_names).items()):
+        if f.startswith(PLATFORM_PREFIX):
+            continue
+        for p, n in sorted(ps.items()):
+            if n > allow.get(f, {}).get(p, 0):
+                hits.append("%s %s %d>%d" % (f, p, n, allow.get(f, {}).get(p, 0)))
+    if hits:
+        return ["lint with the earlier script's patterns (%s) finds hits outside HEAD's allowlist: %s"
+                % (rev[:12], "; ".join(hits[:10]))], []
+    return [], ["ratchet: the script changed since %s; its earlier patterns still pass (a review matter)" % rev[:12]]
 
 
 # ---------------------------------------------------------------- lint
@@ -265,7 +435,7 @@ def normalise(src):
     return USE_ITEM.sub(lambda m: "use " + "; use ".join(expand_use(m.group(1))) + ";", code)
 
 
-def cfg_hits(code):
+def cfg_hits(code, word=None):
     """(`cfg(...)`/`cfg_attr(...)` naming a platform, `cfg!(...)` naming one) in normalised code."""
     attr = macro = 0
     for m in CFG_START.finditer(code):
@@ -277,7 +447,7 @@ def cfg_hits(code):
         # `cfg_attr(pred, attr…)`: only the predicate counts.
         if m.group(0).startswith("cfg_attr"):
             inner = split_top(inner.replace("(", "{").replace(")", "}"))[0] if inner else ""
-        if CFG_WORD.search(inner):
+        if (word or CFG_WORD).search(inner):
             if "!" in m.group(0):
                 macro += 1
             else:
@@ -285,23 +455,23 @@ def cfg_hits(code):
     return attr, macro
 
 
-def lint_text(src):
-    """{pattern: count} for one file's source."""
+def lint_text(src, compiled=None, word=None, cfg_names=CFG_PATTERNS):
+    """{pattern: count} for one file's source (round 2 M2: with another script's patterns if given)."""
     code = normalise(src)
     hits = {}
-    for pat, rx in COMPILED.items():
+    for pat, rx in (compiled or COMPILED).items():
         k = len(rx.findall(code))
         if k:
             hits[pat] = k
-    attr, macro = cfg_hits(code)
-    if attr:
+    attr, macro = cfg_hits(code, word)
+    if attr and "cfg(platform)" in cfg_names:
         hits["cfg(platform)"] = attr
-    if macro:
+    if macro and "cfg!(platform)" in cfg_names:
         hits["cfg!(platform)"] = macro
     return hits
 
 
-def lint():
+def lint(compiled=None, word=None, cfg_names=CFG_PATTERNS):
     counts = {}
     for root, dirs, files in os.walk(LINT_SRC):
         dirs.sort()
@@ -311,7 +481,7 @@ def lint():
             path = os.path.join(root, name)
             rel = os.path.join(CRATE_REL, "src", os.path.relpath(path, LINT_SRC))
             with open(path, encoding="utf-8", errors="replace") as f:
-                hits = lint_text(f.read())
+                hits = lint_text(f.read(), compiled, word, cfg_names)
             if hits:
                 counts[rel] = hits
     return counts
@@ -514,29 +684,19 @@ def main():
     if shrinkable:
         notes.append("ratchet: allowlist can shrink (%d entries): %s" % (len(shrinkable), "; ".join(shrinkable[:10])))
 
-    # Neither file may be raised against the base commit (review fixes S5/S8: not HEAD, which in CI is the
-    # commit under test itself).
+    # Neither file may be raised (review fixes S5/S8, round 2 M1/M2): every commit of the range against its
+    # first parent, never against the commit under check alone; HEAD's tree also linted by the earlier script.
     base, how = resolve_base()
     result["base"] = {"commit": base[:12] if base else None, "from": how}
     if base is None and os.environ.get("CI") == "true":
         problems.append("ratchet: " + how)
-    raised = []
-    old_base = base_json(base, BASELINE_REL)
-    if old_base is not None and base_n > int(old_base.get("windowsErrors", base_n)):
-        raised.append("windowsErrors %d > base %d" % (base_n, old_base["windowsErrors"]))
-    old_allow = base_json(base, ALLOWLIST_REL)
-    known = base_patterns(base)
-    if old_allow is not None:
-        for f, pats in sorted(allow.items()):
-            for p, n in sorted(pats.items()):
-                h = old_allow.get(f, {}).get(p)
-                if h is None and known is not None and p not in known:
-                    notes.append("ratchet: new pattern %s starts at %d in %s" % (p, n, f))
-                    continue
-                if h is None or n > h:
-                    raised.append("allowlist %s %s %d > base %s" % (f, p, n, h if h is not None else "absent"))
-    if raised:
-        problems.append("ratchet raised against the base (%s): %s" % (how, "; ".join(raised)))
+    rp, rn, compared = ratchet_range(base, how)
+    result["base"]["compared"] = compared
+    problems += rp
+    notes += rn
+    ep, en = lint_with_earlier_script(base)
+    problems += ep
+    notes += en
 
     # Compile count.
     t1 = time.time()

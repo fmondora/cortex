@@ -301,21 +301,25 @@ fn single_mode(args: &[String]) -> String {
     args[at[0] + 1].clone()
 }
 
-/// Review fix (S2): Read in a terminal removes the writing tools, as a Read chat; the other modes
-/// carry no `--disallowedTools` (Plan is read-only by Claude's own mode, Edit writes).
+/// Review fix (S2, T24 round 2 M4): a terminal carries the chat's own rules for its mode (default
+/// permissions here): Read and Plan deny every writing tool and Bash, Read also has the chat's tool set;
+/// Edit is denied on the folder's `.git`. Nothing is pre-approved (in a terminal Claude asks).
 fn read_tools_removed(args: &[String], mode: &str) {
-    let at = args.iter().position(|a| a == "--disallowedTools");
-    if mode == "default" {
-        let at = at.unwrap_or_else(|| panic!("--disallowedTools in Read: {args:?}"));
-        assert_eq!(args[at + 1], "Edit Write MultiEdit NotebookEdit", "{args:?}");
-        assert_eq!(
-            args.iter().filter(|a| *a == "--disallowedTools").count(),
-            1,
-            "{args:?}"
-        );
-    } else {
-        assert!(at.is_none(), "no --disallowedTools in {mode}: {args:?}");
-    }
+    let (tools, denied) = match mode {
+        "default" => (Some("Read,Glob,Grep"), "Edit Write MultiEdit NotebookEdit Bash"),
+        "plan" => (None, "Edit Write MultiEdit NotebookEdit Bash"),
+        "acceptEdits" => (
+            None,
+            "MultiEdit NotebookEdit Bash Edit(./.git) Edit(./.git/**) Write(./.git) Write(./.git/**)",
+        ),
+        other => panic!("unexpected mode {other}"),
+    };
+    let once = |flag: &str| args.iter().filter(|a| *a == flag).count();
+    assert_eq!(once("--disallowedTools"), 1, "{mode}: {args:?}");
+    assert_eq!(arg_after(args, "--disallowedTools").as_deref(), Some(denied), "{mode}: {args:?}");
+    assert_eq!(once("--tools"), usize::from(tools.is_some()), "{mode}: {args:?}");
+    assert_eq!(arg_after(args, "--tools").as_deref(), tools, "{mode}: {args:?}");
+    assert_eq!(once("--allowedTools"), 0, "nothing pre-approved in {mode}: {args:?}");
 }
 
 /* ---------- Path 1: a new terminal with no chat, for every default ---------- */
@@ -780,4 +784,29 @@ fn permission_mode_is_additive_on_the_terminal_record() {
     screen.wait_count(PROMPT, 1);
     assert_eq!(single_mode(&t.last_launch()), "default");
     t.terminals.close(id3).unwrap();
+}
+
+/// T24 round 2 (M4): the terminal's rules come from the chat's source, so a bound chat's Bash grant
+/// reaches its terminal as it reaches its turns (and nothing is pre-approved).
+#[test]
+fn a_chats_bash_grant_reaches_its_terminal_from_the_same_source() {
+    use cortex_tauri_lib::chat::permissions::{BashAccess, ChatPermissions};
+    use cortex_tauri_lib::terminal::store::terminal_tool_arguments;
+    let rules = ChatPermissions {
+        bash: BashAccess::Rules,
+        bash_rules: vec!["Bash(git status:*)".into()],
+        ..ChatPermissions::default()
+    };
+    let read = terminal_tool_arguments(ChatMode::ReadOnly, &rules, &[]);
+    assert_eq!(arg_after(&read, "--tools").as_deref(), Some("Read,Glob,Grep,Bash"));
+    assert_eq!(
+        arg_after(&read, "--disallowedTools").as_deref(),
+        Some("Edit Write MultiEdit NotebookEdit")
+    );
+    assert!(!read.iter().any(|a| a == "--allowedTools"), "{read:?}");
+    let edit = terminal_tool_arguments(ChatMode::Edit, &ChatPermissions::default(), &[]);
+    assert!(arg_after(&edit, "--disallowedTools")
+        .unwrap()
+        .contains("Edit(./.git/**)"));
+    assert!(!edit.iter().any(|a| a == "--tools" || a == "--allowedTools"), "{edit:?}");
 }

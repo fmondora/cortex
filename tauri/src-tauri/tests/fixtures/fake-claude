@@ -51,6 +51,10 @@ fi
 #   FAKE_CLAUDE_SESSION_START=1  also fires SessionStart at launch (`startup`, or `resume` with --resume).
 #   FAKE_CLAUDE_MISSING     a file of session ids (one per line): `--resume <id>` of one of them prints
 #                           «No conversation found» and exits with 1 at once, like a missing transcript.
+#   T29b, with FAKE_CLAUDE_MISSING: FAKE_CLAUDE_MISSING_TEXT  what it prints instead (any other
+#                           early failure); FAKE_CLAUDE_MISSING_CODE  the exit code (default 1);
+#                           FAKE_CLAUDE_MISSING_SLEEP  seconds it waits after printing, before exiting;
+#                           FAKE_CLAUDE_MISSING_HOOK=1  fires SessionStart (resume) before failing.
 interactive=1
 for a in "$@"; do case "$a" in -p|--print) interactive=0 ;; esac; done
 if [ $interactive = 1 ]; then
@@ -82,14 +86,20 @@ if [ $interactive = 1 ]; then
   trap 'cleanup; exit 130' INT
   trap 'cleanup; exit 129' HUP
   trap 'cleanup; exit 143' TERM
-  if [ $resume = 1 ] && [ -n "$FAKE_CLAUDE_MISSING" ] && [ -f "$FAKE_CLAUDE_MISSING" ] \
-    && grep -qix -- "$sid" "$FAKE_CLAUDE_MISSING"; then
-    printf 'No conversation found with session ID: %s\n' "$sid"
-    exit 1
-  fi
   session_start() { # source
     run_hook SessionStart "" "{\"session_id\":\"$sid\",\"hook_event_name\":\"SessionStart\",\"source\":\"$1\"}"
   }
+  if [ $resume = 1 ] && [ -n "$FAKE_CLAUDE_MISSING" ] && [ -f "$FAKE_CLAUDE_MISSING" ] \
+    && grep -qix -- "$sid" "$FAKE_CLAUDE_MISSING"; then
+    [ "$FAKE_CLAUDE_MISSING_HOOK" = 1 ] && session_start resume
+    if [ -n "$FAKE_CLAUDE_MISSING_TEXT" ]; then
+      printf '%s\n' "$FAKE_CLAUDE_MISSING_TEXT"
+    else
+      printf 'No conversation found with session ID: %s\n' "$sid"
+    fi
+    [ -n "$FAKE_CLAUDE_MISSING_SLEEP" ] && sleep "$FAKE_CLAUDE_MISSING_SLEEP"
+    exit "${FAKE_CLAUDE_MISSING_CODE:-1}"
+  fi
   if [ "$FAKE_CLAUDE_SESSION_START" = 1 ]; then
     if [ $resume = 1 ]; then session_start resume; else session_start startup; fi
   fi

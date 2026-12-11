@@ -1,12 +1,11 @@
-//! Running git (port of `Git.swift`): `/usr/bin/git` with arguments in an array (never a shell),
+//! Running git (port of `Git.swift`): the system git ([`crate::platform::process::git_program`],
+//! `/usr/bin/git` on macOS) with arguments in an array (never a shell),
 //! stdout and stderr captured in parallel, no interactive prompts (credentials, editor).
 //! No libgit2.
 
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
-
-pub const GIT: &str = "/usr/bin/git";
 
 /// A `.git` git must not follow: a link, or a `gitdir:` file leading into the folder itself (a
 /// worktree where an agent writes could have made itself a gitdir with its own config, and git would
@@ -95,7 +94,7 @@ impl Git {
         if let Some(why) = untrusted_gitdir(dir) {
             return Err(why);
         }
-        let mut cmd = Command::new(GIT);
+        let mut cmd = Command::new(crate::platform::process::git_program());
         // No fsmonitor: it is a command git runs, and a worktree written by an agent must not be
         // able to choose one.
         cmd.args(["-c", "core.fsmonitor=false"])

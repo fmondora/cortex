@@ -935,12 +935,71 @@ impl ChatStore {
         if same {
             return Ok(());
         }
+        // T29b (M4): never onto a conversation another chat owns (a running turn, a terminal of
+        // another chat) or holds (its own id): two chats would share one transcript.
+        let owner = self
+            .owners()
+            .and_then(|r| r.owner(&sid))
+            .filter(|o| !o.chat_id.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&cid)));
+        if let Some(o) = owner {
+            return Err(CortexError::SessionBusy(format!(
+                "The Claude session {sid} is already open in {}: the chat keeps its own.",
+                o.description()
+            )));
+        }
+        if let Some(other) = self.chat_holding(project_id, &sid, &cid) {
+            return Err(CortexError::SessionBusy(format!(
+                "The Claude session {sid} belongs to the chat {other}: the chat keeps its own."
+            )));
+        }
         self.mutate(&cid, Save::Now, |c| {
             c.claude_session_id = Some(sid);
             c.session_started = true;
         })?;
         self.notify_chats(&up(project_id));
         Ok(())
+    }
+
+    /// T29b (M4): another chat of the project whose Claude session is this one (its id). Chats in
+    /// memory first, then the others read from disk (read-only, not kept).
+    fn chat_holding(&self, project_id: &str, session_id: &str, except: &str) -> Option<String> {
+        let pid = up(project_id);
+        self.ensure_loaded(&pid);
+        let (ids, loaded): (Vec<String>, Option<String>) = {
+            let inner = self.inner();
+            let loaded = inner
+                .loaded
+                .values()
+                .find(|c| {
+                    c.project_id == pid
+                        && !c.id.eq_ignore_ascii_case(except)
+                        && c.claude_session_id
+                            .as_deref()
+                            .is_some_and(|s| s.eq_ignore_ascii_case(session_id))
+                })
+                .map(|c| c.id.clone());
+            let ids = inner
+                .summaries
+                .get(&pid)
+                .map(|l| {
+                    l.iter()
+                        .filter(|s| !s.id.eq_ignore_ascii_case(except) && !inner.loaded.contains_key(&s.id))
+                        .map(|s| s.id.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            (ids, loaded)
+        };
+        if loaded.is_some() {
+            return loaded;
+        }
+        ids.into_iter().find(|id| {
+            self.archive.load_chat(&pid, id, false).is_ok_and(|c| {
+                c.claude_session_id
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(session_id))
+            })
+        })
     }
 
     /// T10a: the chat born from a Claude terminal opened from scratch (same session id, already
@@ -1588,6 +1647,22 @@ impl ChatStore {
         let mut seen = HashSet::new();
         servers.retain(|s| seen.insert(s.clone()));
         servers
+    }
+
+    /// T29b (T24 round 2, M4): a chat's extra permissions and known MCP servers, for a Claude terminal
+    /// bound to it (the same rule source as its own turns). `None`: not readable.
+    pub fn terminal_tools(
+        &self,
+        project_id: &str,
+        chat_id: &str,
+        directory: &str,
+    ) -> Option<(ChatPermissions, Vec<String>)> {
+        let c = self.open(project_id, chat_id).ok()?;
+        if c.is_ask() {
+            return Some((ChatPermissions::default(), vec![]));
+        }
+        let known = self.known_mcp_servers(&c, directory);
+        Some((c.permissions.clone(), known))
     }
 
     /// Proposals for the denials of a box.

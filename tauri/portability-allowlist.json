@@ -6,11 +6,22 @@
     "flock": 1
   },
   "tauri/src-tauri/src/checks.rs": {
+    "/bin/ literal": 1,
     "/bin/sh": 1
   },
   "tauri/src-tauri/src/claude_session/hooks.rs": {
     "/bin/sh": 1,
     "cfg(platform)": 3
+  },
+  "tauri/src-tauri/src/data_dir.rs": {
+    "/bin/ literal": 1
+  },
+  "tauri/src-tauri/src/files/parser.rs": {
+    "split(':')": 1
+  },
+  "tauri/src-tauri/src/lib.rs": {
+    "/usr/bin/ literal": 1,
+    "split(':')": 1
   },
   "tauri/src-tauri/src/mcp_registry/secrets.rs": {
     "PermissionsExt": 1,
@@ -20,7 +31,11 @@
   "tauri/src-tauri/src/pty/mod.rs": {
     "cfg(platform)": 1
   },
+  "tauri/src-tauri/src/search/tools.rs": {
+    "split(':')": 1
+  },
   "tauri/src-tauri/src/terminal/shell_integration.rs": {
+    "/bin/ literal": 5,
     "/bin/sh": 2,
     "/bin/zsh": 2
   }

@@ -73,6 +73,11 @@ struct T {
 }
 
 fn env(extra: &[(&str, String)]) -> T {
+    env_window(extra, TerminalConfig::default().resume_failure_window)
+}
+
+/// T29b: with a shorter «failed at start» window (the negative tests of the trigger).
+fn env_window(extra: &[(&str, String)], window: Duration) -> T {
     let dir = common::tmp();
     let data = dir.path().join("data");
     let root = dir.path().join("alfa");
@@ -121,6 +126,7 @@ fn env(extra: &[(&str, String)]) -> T {
         claude_grace: Duration::from_millis(300),
         idle_minute: Duration::from_millis(200),
         limit_quiet: Duration::from_millis(400),
+        resume_failure_window: window,
         ..TerminalConfig::default()
     };
     let terminals = TerminalStore::new(gate.clone(), Arc::clone(&agents), lock.clone(), tc);
@@ -254,8 +260,16 @@ impl T {
     }
 
     fn stop(&self, tid: &str) {
-        self.terminals.interrupt(tid);
-        eventually("stopped", || !self.terminals.is_running(tid));
+        // T29b: until the process has its handle (output can come before `start` returns), the
+        // interrupt finds nothing to stop: it is repeated.
+        eventually("stopped", || {
+            self.terminals.interrupt(tid);
+            std::thread::sleep(Duration::from_millis(50));
+            !self.terminals.is_running(tid)
+        });
+        // The exit is handled to the end (turns copied, files removed) before a reopen.
+        let turns = hooks::turns_path(&self.data, tid);
+        eventually("exit handled", || !turns.exists());
     }
 
     fn reopen(&self, tid: &str) -> Screen {
@@ -566,7 +580,8 @@ fn a_latest_conversation_that_cannot_be_resumed_falls_back_to_the_previous_one()
     eventually("live again", || t.terminals.is_running(&tid));
     let r = t.record(&tid);
     assert_eq!(r.claude_session_id.as_deref(), Some(old.as_str()));
-    assert!(r.claude_session_history().is_empty());
+    // T29b (H1): the latest conversation is not forgotten: first in the history.
+    assert_eq!(r.claude_session_history(), [B]);
     assert_eq!(t.owners.owner(&old).unwrap().id, tid);
     t.terminals.close(&tid).unwrap();
 }
@@ -625,4 +640,413 @@ fn the_ipc_sample_with_history_and_resume_failed_round_trips() {
         ["aaaaaaaa-0000-4000-8000-00000000000a"]
     );
     assert!(!StopReason::ResumeFailed.is_pause());
+}
+
+/* ---------- T29b: the fallback's trigger, narrowed (H1, M1, L5) ---------- */
+
+/// A terminal whose record is on B (with content) and history [old], stopped. Returns (t, tid, old).
+fn on_b_then_stopped(t: &T) -> (String, String) {
+    let (tid, s) = t.open_claude();
+    let old = t.record(&tid).claude_session_id.unwrap();
+    t.line(&tid, &s, "uno");
+    t.command(&tid, &s, &format!("/clear {B}"), "(cleared");
+    t.line(&tid, &s, "due");
+    eventually("the record follows", || {
+        t.record(&tid).claude_session_id.as_deref() == Some(B)
+    });
+    t.stop(&tid);
+    (tid, old)
+}
+
+fn missing_env(file: &std::path::Path, extra: &[(&str, &str)]) -> Vec<(&'static str, String)> {
+    let mut v: Vec<(&'static str, String)> =
+        vec![("FAKE_CLAUDE_MISSING", file.to_str().unwrap().to_string())];
+    for (k, val) in extra {
+        let k: &'static str = Box::leak(k.to_string().into_boxed_str());
+        v.push((k, val.to_string()));
+    }
+    v
+}
+
+fn text(s: &Screen) -> String {
+    String::from_utf8_lossy(&s.0 .0.lock().unwrap()).into_owned()
+}
+
+/// The reopen ends without any fallback: one launch, `--resume B`, the record unchanged.
+fn assert_no_fallback(t: &T, tid: &str, old: &str, before: usize, s: &Screen) {
+    std::thread::sleep(Duration::from_millis(600));
+    let calls = t.interactive_calls();
+    assert_eq!(calls.len(), before + 1, "{calls:?}");
+    assert_eq!(arg_after(&calls[before], "--resume").as_deref(), Some(B));
+    let r = t.record(tid);
+    assert_eq!(r.claude_session_id.as_deref(), Some(B));
+    assert_eq!(r.claude_session_history(), [old.to_string()]);
+    assert_ne!(r.stop_reason, Some(StopReason::ResumeFailed));
+    let shown = text(s);
+    assert!(!shown.contains("resume the latest conversation"), "{shown}");
+}
+
+/// M1: an early failure that is not a missing conversation keeps the plain message, no retry.
+#[test]
+fn another_early_failure_keeps_the_plain_message_and_does_not_retry() {
+    let list = common::tmp();
+    let file = list.path().join("missing");
+    let t = env(&missing_env(
+        &file,
+        &[("FAKE_CLAUDE_MISSING_TEXT", "Error: --permission-mode is not allowed by policy")],
+    ));
+    let (tid, old) = on_b_then_stopped(&t);
+    std::fs::write(&file, format!("{B}\n")).unwrap();
+    let before = t.interactive_calls().len();
+    let s = t.reopen(&tid);
+    s.wait("Process ended (code 1)");
+    assert_no_fallback(&t, &tid, &old, before, &s);
+    assert_eq!(t.record(&tid).stop_reason, Some(StopReason::Exited));
+    t.terminals.close(&tid).unwrap();
+}
+
+/// H1: a launch that fired `SessionStart` was resumed: its failure is not «failed at start».
+#[test]
+fn a_launch_that_fired_session_start_does_not_fall_back() {
+    let list = common::tmp();
+    let file = list.path().join("missing");
+    let t = env(&missing_env(&file, &[("FAKE_CLAUDE_MISSING_HOOK", "1")]));
+    let (tid, old) = on_b_then_stopped(&t);
+    std::fs::write(&file, format!("{B}\n")).unwrap();
+    let before = t.interactive_calls().len();
+    let s = t.reopen(&tid);
+    s.wait("Process ended (code 1)");
+    assert_no_fallback(&t, &tid, &old, before, &s);
+    t.terminals.close(&tid).unwrap();
+}
+
+/// L5: a non-zero exit after the window does not fall back.
+#[test]
+fn a_failure_after_the_window_does_not_fall_back() {
+    let list = common::tmp();
+    let file = list.path().join("missing");
+    let t = env_window(
+        &missing_env(&file, &[("FAKE_CLAUDE_MISSING_SLEEP", "1.6")]),
+        Duration::from_millis(1000),
+    );
+    let (tid, old) = on_b_then_stopped(&t);
+    std::fs::write(&file, format!("{B}\n")).unwrap();
+    let before = t.interactive_calls().len();
+    let s = t.reopen(&tid);
+    s.wait("Process ended (code 1)");
+    assert_no_fallback(&t, &tid, &old, before, &s);
+    t.terminals.close(&tid).unwrap();
+}
+
+/// L5: an exit with code 0 does not fall back.
+#[test]
+fn an_exit_with_code_zero_does_not_fall_back() {
+    let list = common::tmp();
+    let file = list.path().join("missing");
+    let t = env(&missing_env(&file, &[("FAKE_CLAUDE_MISSING_CODE", "0")]));
+    let (tid, old) = on_b_then_stopped(&t);
+    std::fs::write(&file, format!("{B}\n")).unwrap();
+    let before = t.interactive_calls().len();
+    let s = t.reopen(&tid);
+    s.wait("Process ended (code 0)");
+    assert_no_fallback(&t, &tid, &old, before, &s);
+    t.terminals.close(&tid).unwrap();
+}
+
+/// L5: stopped by you within the window: not «failed at start».
+#[test]
+fn a_stop_of_yours_within_the_window_does_not_fall_back() {
+    let list = common::tmp();
+    let file = list.path().join("missing");
+    let t = env(&missing_env(&file, &[("FAKE_CLAUDE_MISSING_SLEEP", "3")]));
+    let (tid, old) = on_b_then_stopped(&t);
+    std::fs::write(&file, format!("{B}\n")).unwrap();
+    let before = t.interactive_calls().len();
+    let s = t.reopen(&tid);
+    s.wait("No conversation found");
+    t.stop(&tid);
+    assert_no_fallback(&t, &tid, &old, before, &s);
+    assert_eq!(t.record(&tid).stop_reason, Some(StopReason::User));
+    t.terminals.close(&tid).unwrap();
+}
+
+/// L5: paused by the idle policy within the window: not «failed at start».
+#[test]
+fn an_idle_pause_within_the_window_does_not_fall_back() {
+    let list = common::tmp();
+    let file = list.path().join("missing");
+    let t = env(&missing_env(&file, &[("FAKE_CLAUDE_MISSING_SLEEP", "3")]));
+    let (tid, old) = on_b_then_stopped(&t);
+    std::fs::write(&file, format!("{B}\n")).unwrap();
+    let mut st = t.terminals.settings();
+    st.agent_idle_minutes = 1; // 200 ms here
+    t.terminals.update_settings(st).unwrap();
+    let before = t.interactive_calls().len();
+    let s = t.reopen(&tid);
+    s.wait("No conversation found");
+    eventually("paused", || !t.terminals.is_running(&tid));
+    assert_no_fallback(&t, &tid, &old, before, &s);
+    assert_eq!(t.record(&tid).stop_reason, Some(StopReason::Idle));
+    t.terminals.close(&tid).unwrap();
+}
+
+/* ---------- T29b: the fallback with a bound chat (H1, M2) ---------- */
+
+/// A chat with a turn, continued in the terminal, `/clear B` and a line, back to the chat: the
+/// chat and the terminal are on B, the history [old]. Returns (chat, tid, old).
+fn chat_on_b(t: &T) -> (String, String, String) {
+    let chat = t.chats.create(&t.project(), Default::default()).unwrap().id;
+    let c = common::Collector::new();
+    t.chats.send(&t.project(), &chat, "ciao", c.sink()).unwrap();
+    c.wait_finished(WAIT);
+    eventually("turn closed", || !t.chats.is_active(&chat));
+    let s = Screen::default();
+    let info =
+        t.ct.continue_in_terminal(&t.project(), &chat, 80, 24, false, s.sink())
+            .unwrap();
+    s.wait(PROMPT);
+    let tid = info.terminal.id;
+    let old = t.record(&tid).claude_session_id.unwrap();
+    t.line(&tid, &s, "uno");
+    t.command(&tid, &s, &format!("/clear {B}"), "(cleared");
+    t.line(&tid, &s, "due");
+    eventually("the chat follows", || {
+        t.conv(&chat).claude_session_id.as_deref() == Some(B)
+    });
+    t.ct.return_to_chat(&chat).unwrap();
+    assert_eq!(t.record(&tid).claude_session_history(), [old.clone()]);
+    (chat, tid, old)
+}
+
+/// H1: the retry is proven alive (its `SessionStart`): only then the chat follows it; the latest
+/// conversation stays in the terminal's history.
+#[test]
+fn with_a_bound_chat_the_fallback_keeps_the_latest_and_the_chat_follows_a_live_retry() {
+    let list = common::tmp();
+    let file = list.path().join("missing");
+    let t = env(&missing_env(&file, &[]));
+    let (chat, tid, old) = chat_on_b(&t);
+    std::fs::write(&file, format!("{B}\n")).unwrap();
+    let s = Screen::default();
+    t.ct.continue_in_terminal(&t.project(), &chat, 80, 24, false, s.sink())
+        .unwrap();
+    s.wait("resuming the previous one");
+    s.wait(PROMPT);
+    eventually("the chat follows the live retry", || {
+        t.conv(&chat).claude_session_id.as_deref() == Some(old.as_str())
+    });
+    let r = t.record(&tid);
+    assert_eq!(r.claude_session_id.as_deref(), Some(old.as_str()));
+    assert_eq!(r.claude_session_history(), [B]);
+    t.ct.return_to_chat(&chat).unwrap();
+}
+
+/// M2 (and H1): the retry cannot even start (the previous conversation is open elsewhere): the
+/// record goes back to the latest, the tab says why, and the chat never moved.
+#[test]
+fn a_retry_that_cannot_start_goes_back_to_the_latest_and_the_chat_never_moves() {
+    let list = common::tmp();
+    let file = list.path().join("missing");
+    let t = env(&missing_env(&file, &[]));
+    let (chat, tid, old) = chat_on_b(&t);
+    std::fs::write(&file, format!("{B}\n")).unwrap();
+    let elsewhere = t
+        .owners
+        .claim(&old, SessionOwner::chat("CHAT-ELSEWHERE", "Elsewhere"))
+        .unwrap();
+    let before = t.interactive_calls().len();
+    let s = Screen::default();
+    t.ct.continue_in_terminal(&t.project(), &chat, 80, 24, false, s.sink())
+        .unwrap();
+    s.wait("nor the previous one");
+    eventually("resume failed", || {
+        t.record(&tid).stop_reason == Some(StopReason::ResumeFailed)
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(t.interactive_calls().len(), before + 1);
+    assert!(!t.terminals.is_running(&tid));
+    let r = t.record(&tid);
+    assert_eq!(r.claude_session_id.as_deref(), Some(B));
+    assert_eq!(r.claude_session_history(), [old.clone()]);
+    assert_eq!(t.conv(&chat).claude_session_id.as_deref(), Some(B));
+    drop(elsewhere);
+}
+
+/* ---------- T29b: following (M3, M4, M5, L1, L3, the pause filter) ---------- */
+
+/// M3: a late line of the earlier session moves neither the record nor the claim back.
+#[test]
+fn a_stray_line_of_the_old_session_moves_nothing_back() {
+    let t = env(&[]);
+    let (tid, s) = t.open_claude();
+    let old = t.record(&tid).claude_session_id.unwrap();
+    t.line(&tid, &s, "uno");
+    t.command(&tid, &s, &format!("/clear {B}"), "(cleared");
+    t.line(&tid, &s, "due");
+    eventually("the record follows", || {
+        t.record(&tid).claude_session_id.as_deref() == Some(B)
+    });
+    append(
+        &t,
+        &tid,
+        &[
+            hook_line("stop", Some(&old), "last_assistant_message", "late"),
+            hook_line("idle-prompt", Some(&old), "message", "waiting"),
+        ],
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let r = t.record(&tid);
+    assert_eq!(r.claude_session_id.as_deref(), Some(B));
+    assert_eq!(r.claude_session_history(), [old.clone()]);
+    assert_eq!(t.owners.owner(B).unwrap().id, tid);
+    assert!(t.owners.owner(&old).is_none());
+    t.stop(&tid);
+    let s2 = t.reopen(&tid);
+    s2.wait(PROMPT);
+    assert_eq!(arg_after(&t.last_launch(), "--resume").as_deref(), Some(B));
+    t.terminals.close(&tid).unwrap();
+}
+
+/// M4: the claim skipped because someone else had the session is taken once it is free.
+#[test]
+fn a_skipped_claim_is_taken_once_the_session_is_free() {
+    let t = env(&[]);
+    let (tid, s) = t.open_claude();
+    t.line(&tid, &s, "uno");
+    let other = t
+        .owners
+        .claim(B, SessionOwner::chat("CHAT-ELSEWHERE", "Elsewhere"))
+        .unwrap();
+    t.command(&tid, &s, &format!("/clear {B}"), "(cleared");
+    t.line(&tid, &s, "due");
+    eventually("the record follows", || {
+        t.record(&tid).claude_session_id.as_deref() == Some(B)
+    });
+    assert_eq!(t.owners.owner(B).unwrap().id, "CHAT-ELSEWHERE");
+    drop(other);
+    eventually("claimed by the terminal", || {
+        t.owners.owner(B).is_some_and(|o| o.id == tid)
+    });
+    t.stop(&tid);
+    assert!(t.owners.owner(B).is_none());
+    t.terminals.close(&tid).unwrap();
+}
+
+/// M4: a bound chat never moves onto another chat's conversation (the terminal does, §0.4).
+#[test]
+fn a_bound_chat_never_moves_onto_another_chats_conversation() {
+    let t = env(&[]);
+    let turn = |chat: &str| {
+        let c = common::Collector::new();
+        t.chats.send(&t.project(), chat, "ciao", c.sink()).unwrap();
+        c.wait_finished(WAIT);
+        eventually("turn closed", || !t.chats.is_active(chat));
+    };
+    let x = t.chats.create(&t.project(), Default::default()).unwrap().id;
+    let y = t.chats.create(&t.project(), Default::default()).unwrap().id;
+    turn(&x);
+    turn(&y);
+    let xid = t.conv(&x).claude_session_id.unwrap();
+    let yid = t.conv(&y).claude_session_id.unwrap();
+    assert_ne!(xid, yid);
+    let s = Screen::default();
+    let info =
+        t.ct.continue_in_terminal(&t.project(), &x, 80, 24, false, s.sink())
+            .unwrap();
+    s.wait(PROMPT);
+    let tid = info.terminal.id;
+    t.command(&tid, &s, &format!("/resume {yid}"), "(resumed");
+    t.line(&tid, &s, "tre");
+    eventually("the terminal follows", || {
+        t.record(&tid).claude_session_id.as_deref() == Some(yid.as_str())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(t.conv(&x).claude_session_id.as_deref(), Some(xid.as_str()));
+    assert_eq!(t.conv(&y).claude_session_id.as_deref(), Some(yid.as_str()));
+    t.ct.return_to_chat(&x).unwrap();
+    assert_eq!(t.conv(&x).claude_session_id.as_deref(), Some(xid.as_str()));
+}
+
+/// M5: relinking a stopped terminal to another id puts the replaced one first in the history.
+#[test]
+fn relink_keeps_the_replaced_id_in_the_history() {
+    let t = env(&[]);
+    let (tid, s) = t.open_claude();
+    let old = t.record(&tid).claude_session_id.unwrap();
+    t.line(&tid, &s, "uno");
+    t.command(&tid, &s, &format!("/clear {B}"), "(cleared");
+    t.line(&tid, &s, "due");
+    eventually("the record follows", || {
+        t.record(&tid).claude_session_id.as_deref() == Some(B)
+    });
+    t.stop(&tid);
+    t.terminals
+        .relink(&tid, "3F2504E0-4F89-11D3-9A0C-0305E82C33FF", C, true);
+    let r = t.record(&tid);
+    assert_eq!(r.claude_session_id.as_deref(), Some(C));
+    assert_eq!(r.claude_session_history(), [B.to_string(), old.clone()]);
+    // The same id again: nothing changes.
+    t.terminals
+        .relink(&tid, "3F2504E0-4F89-11D3-9A0C-0305E82C33FF", C, true);
+    assert_eq!(t.record(&tid).claude_session_history(), [B.to_string(), old]);
+}
+
+/// L1: an empty launch session never becomes the fallback; `/resume` alone is followed.
+#[test]
+fn an_empty_launch_session_is_not_kept_and_resume_alone_is_followed() {
+    let t = env(&[]);
+    let (tid, s) = t.open_claude();
+    t.command(&tid, &s, &format!("/clear {B}"), "(cleared");
+    t.line(&tid, &s, "due");
+    eventually("the record follows", || {
+        t.record(&tid).claude_session_id.as_deref() == Some(B)
+    });
+    assert!(t.record(&tid).claude_session_history().is_empty());
+    t.command(&tid, &s, &format!("/resume {C}"), "(resumed");
+    eventually("resume alone is followed", || {
+        t.record(&tid).claude_session_id.as_deref() == Some(C)
+    });
+    assert_eq!(t.record(&tid).claude_session_history(), [B]);
+    t.terminals.close(&tid).unwrap();
+}
+
+/// L3: hooks left by a stretch whose exit was never handled are followed by the next start.
+#[test]
+fn hooks_left_by_an_unhandled_exit_are_followed_by_the_next_start() {
+    let t = env(&[]);
+    let (tid, s) = t.open_claude();
+    let old = t.record(&tid).claude_session_id.unwrap();
+    t.line(&tid, &s, "uno");
+    t.stop(&tid);
+    // As if Cortex had quit right after a `/clear` and a line: the file is still there.
+    append(&t, &tid, &[start_line(Some(B)), prompt_line(Some(B))]);
+    let s2 = t.reopen(&tid);
+    s2.wait(PROMPT);
+    assert_eq!(arg_after(&t.last_launch(), "--resume").as_deref(), Some(B));
+    assert_eq!(t.record(&tid).claude_session_history(), [old]);
+    t.terminals.close(&tid).unwrap();
+}
+
+/// The pause filter (`SessionStart` only names the session): a prompt then a `SessionStart` is
+/// still «working», so the idle policy never pauses it. Fails if the filter is removed.
+#[test]
+fn a_session_start_after_a_prompt_keeps_the_terminal_working() {
+    let t = env(&[]);
+    let (tid, s) = t.open_claude();
+    let old = t.record(&tid).claude_session_id.unwrap();
+    t.line(&tid, &s, "uno");
+    // Timestamps in the past, so a `SessionStart` taken as the last event would be long idle.
+    let past = |l: String| l.replace("2026-12-11T10:00:00Z", "2026-01-01T00:00:00Z");
+    append(
+        &t,
+        &tid,
+        &[past(prompt_line(Some(&old))), past(start_line(Some(B)))],
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    let mut st = t.terminals.settings();
+    st.agent_idle_minutes = 1; // 200 ms here
+    t.terminals.update_settings(st).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(t.terminals.is_running(&tid), "paused while working");
+    t.terminals.close(&tid).unwrap();
 }

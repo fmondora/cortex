@@ -96,7 +96,9 @@ impl AgentsConfig {
         let fixed = std::env::var(ENV_AGENTS_PATH)
             .ok()
             .filter(|v| !v.trim().is_empty());
-        let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+        let home = std::env::var(crate::platform::paths::HOME_ENV_KEY)
+            .ok()
+            .filter(|h| !h.is_empty());
         AgentsConfig {
             home: if fixed.is_some() { None } else { home },
             fixed_search_path: fixed,
@@ -417,9 +419,13 @@ impl AgentStore {
             .parent()
             .map(|d| d.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let parts: Vec<&str> = search_path.split(':').collect();
-        if !provider.executable.contains('/') && !parts.contains(&dir.as_str()) {
-            format!("{search_path}:{dir}")
+        // Review fix (T27 M1, caught by the T29b lint): the platform's list separator, not `:`.
+        let sep = crate::platform::process::PATH_LIST_SEPARATOR;
+        let parts: Vec<&str> = search_path.split(sep).collect();
+        if !crate::platform::process::is_path_like(&provider.executable)
+            && !parts.contains(&dir.as_str())
+        {
+            format!("{search_path}{sep}{dir}")
         } else {
             search_path.to_string()
         }

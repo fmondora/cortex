@@ -245,6 +245,12 @@ impl TerminalRecord {
     /// (lowercased), the current one goes first in the history (no repeats, at most five).
     /// False if it already was the target (case-insensitively).
     pub fn follow_session(&mut self, session_id: &str) -> bool {
+        self.follow_session_keeping(session_id, true)
+    }
+
+    /// T29b (L1): like [`Self::follow_session`]; the current id goes into the history only if
+    /// `keep_old` (it had content: an empty session may have no transcript to resume).
+    pub fn follow_session_keeping(&mut self, session_id: &str, keep_old: bool) -> bool {
         let new = session_id.trim().to_lowercase();
         if self
             .claude_session_id
@@ -258,7 +264,9 @@ impl TerminalRecord {
         history.retain(|h| *h != new);
         if let Some(o) = old.map(|o| o.to_lowercase()) {
             history.retain(|h| *h != o);
-            history.insert(0, o);
+            if keep_old {
+                history.insert(0, o);
+            }
         }
         self.set_claude_session_history(history);
         self.claude_session_used = true;

@@ -372,7 +372,9 @@ pub const PREVIEW_CHARACTERS: usize = 2_000;
 
 /// Path with the home abbreviated to `~` (like `abbreviatingWithTildeInPath`).
 pub fn abbreviated(path: &str) -> String {
-    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+    if let Some(home) =
+        std::env::var_os(crate::platform::paths::HOME_ENV_KEY).filter(|h| !h.is_empty())
+    {
         let home = home.to_string_lossy().trim_end_matches('/').to_string();
         if !home.is_empty() {
             if path == home {

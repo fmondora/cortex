@@ -410,12 +410,7 @@ fn reveal_data_dir(state: State<'_, AppState>) -> CortexResult<()> {
             "The data folder does not exist.".into(),
         ));
     }
-    std::process::Command::new("/usr/bin/open")
-        .arg("-R")
-        .arg(&path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| CortexError::io("Finder", &e))
+    platform::ui::reveal(&path).map_err(|e| CortexError::io(platform::ui::FILE_MANAGER, &e))
 }
 
 /// The window's current geometry, in points. Maximized or full screen keeps the «normal» position
@@ -807,12 +802,7 @@ fn attachments_exist(paths: Vec<String>, state: State<'_, AppState>) -> Vec<bool
 #[tauri::command]
 fn reveal_attachment(path: String, state: State<'_, AppState>) -> CortexResult<()> {
     let file = chat::attachments::resolve(&state.data().path, &path)?;
-    std::process::Command::new("/usr/bin/open")
-        .arg("-R")
-        .arg(&file)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| CortexError::io("Finder", &e))
+    platform::ui::reveal(&file).map_err(|e| CortexError::io(platform::ui::FILE_MANAGER, &e))
 }
 
 #[tauri::command]
@@ -3078,7 +3068,7 @@ static HOME_SNAPSHOT: std::sync::OnceLock<Option<Vec<String>>> = std::sync::Once
 /// Every file and folder under `HOME` with size and modification date. Only if `HOME` is in `/tmp`
 /// (never the real folder): otherwise `None`.
 fn home_snapshot() -> Option<Vec<String>> {
-    let home = std::path::PathBuf::from(std::env::var("HOME").ok()?);
+    let home = std::path::PathBuf::from(std::env::var(platform::paths::HOME_ENV_KEY).ok()?);
     let canonical = home.canonicalize().ok()?;
     if !(canonical.starts_with("/tmp") || canonical.starts_with("/private/tmp")) {
         return None;
@@ -5120,7 +5110,7 @@ fn smoke_resume_report() -> CortexResult<()> {
 /// Cortex worktrees of a project's repo (`git worktree list` minus the main folder).
 #[cfg(debug_assertions)]
 fn smoke_count_worktrees(root: &str) -> u32 {
-    std::process::Command::new("/usr/bin/git")
+    std::process::Command::new(platform::process::git_program())
         .args(["worktree", "list", "--porcelain"])
         .current_dir(root)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")

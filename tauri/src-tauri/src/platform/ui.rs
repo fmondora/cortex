@@ -21,6 +21,48 @@ pub const FRONTEND_PLATFORM: Option<&str> = if cfg!(target_os = "macos") {
     Some("linux")
 };
 
+/// The name of the system's file manager, in error messages.
+pub const FILE_MANAGER: &str = if cfg!(windows) {
+    "File Explorer"
+} else {
+    "Finder"
+};
+
+/// Review fix (T29b H2): shows `path` selected in the file manager. macOS: `/usr/bin/open -R <path>`
+/// (moved from `lib.rs`, unchanged). Windows: `%SystemRoot%\explorer.exe /select,"<path>"`.
+/// Started, not waited for.
+pub fn reveal(path: &std::path::Path) -> std::io::Result<()> {
+    imp::reveal(path)
+}
+
+#[cfg(unix)]
+mod imp {
+    pub fn reveal(path: &std::path::Path) -> std::io::Result<()> {
+        std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::os::windows::process::CommandExt;
+
+    pub fn reveal(path: &std::path::Path) -> std::io::Result<()> {
+        let root = std::env::var_os("SystemRoot")
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "C:\\Windows".into());
+        // Explorer reads `/select,"<path>"` itself (not the C runtime's rules): passed as written. A
+        // Windows path cannot hold a `"`.
+        std::process::Command::new(std::path::Path::new(&root).join("explorer.exe"))
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn()
+            .map(|_| ())
+    }
+}
+
 /// The perf smokes run with the window hidden: macOS would put the process in App Nap, which
 /// stretches its timers (the file watcher's debounce tick) far beyond what the visible app sees. This
 /// declares a latency-critical activity for the whole run, as an app the user is looking at gets.

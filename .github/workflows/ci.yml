@@ -11,9 +11,11 @@ on:
 permissions:
   contents: read
 
+# Round 2 (M1): a push's run is never cancelled by the next push, so a raise in one push stays red; pull
+# requests still cancel their older runs (the ratchet checks every commit of the range anyway).
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -88,6 +90,8 @@ jobs:
         env:
           CORTEX_PORTABILITY_DIR: ${{ runner.temp }}/cortex-portability
           # An all-zero `before` (a new branch) counts as absent: the script falls back, and fails without a base.
+          # Round 2 (M1): the range starts at the merge base with this, and every commit in it is compared with
+          # its own first parent (from the commit that adds the ratchet files if the base predates them).
           CORTEX_PORTABILITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: zsh tauri/scripts/portability.sh
 

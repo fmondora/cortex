@@ -66,12 +66,12 @@ impl ScanOptions {
 }
 
 /// The Claude Code plugin cache the app reads: `CORTEX_CLAUDE_PLUGINS_DIR` if set, otherwise
-/// `$HOME/.claude/plugins`. In a `CORTEX_SMOKE` run the cache is read only if it is in `/tmp` (fake
+/// `<home>/.claude/plugins` (home: `HOME`, Windows `USERPROFILE`, review fix T29b H2). In a `CORTEX_SMOKE` run the cache is read only if it is in `/tmp` (fake
 /// HOME): a test run never touches the real plugins.
 pub fn app_plugins_dir() -> Option<PathBuf> {
     plugins_dir_from(
         std::env::var_os("CORTEX_CLAUDE_PLUGINS_DIR"),
-        std::env::var_os("HOME"),
+        std::env::var_os(crate::platform::paths::HOME_ENV_KEY),
         std::env::var_os("CORTEX_SMOKE").is_some_and(|s| !s.is_empty()),
     )
 }
@@ -86,7 +86,9 @@ pub fn plugins_dir_from(
 ) -> Option<PathBuf> {
     let dir = match var.filter(|d| !d.is_empty()) {
         Some(d) => PathBuf::from(d),
-        None => PathBuf::from(home.filter(|h| !h.is_empty())?).join(".claude/plugins"),
+        None => PathBuf::from(home.filter(|h| !h.is_empty())?)
+            .join(".claude")
+            .join("plugins"),
     };
     let ok_name = dir.file_name().is_some_and(|n| n == "plugins")
         && dir.is_absolute()

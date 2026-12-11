@@ -177,7 +177,15 @@ impl AgentProcess {
         let writer2 = writer
             .try_clone()
             .map_err(|e| format!("Cannot start the agent: {e}"))?;
-        let mut c = process::command(Path::new(&cmd.executable), &cmd.arguments)
+        // Review fix (T29b H1): a bare name is looked up in the agent's own PATH (Windows: an npm
+        // shim runs as `node.exe <script>`, so a prompt with line breaks starts).
+        let path = cmd
+            .environment
+            .iter()
+            .rev()
+            .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+            .map(|(_, v)| std::ffi::OsStr::new(v.as_str()));
+        let mut c = process::command_in(Path::new(&cmd.executable), &cmd.arguments, path)
             .map_err(|e| format!("Cannot start the agent: {e}"))?;
         c.current_dir(&cmd.working_directory)
             .env_clear()

@@ -191,12 +191,16 @@ pub fn locate(
         return (platform::process::is_absolute_program(&p) && is_executable(Path::new(&p)))
             .then_some(p);
     }
-    search_path
+    // Review fix (T29b H1): Windows tries a native `.exe` on the whole PATH before any `.cmd`.
+    let candidates: Vec<String> = search_path
         .split(platform::process::PATH_LIST_SEPARATOR)
         .map(String::from)
         .chain(known.iter().cloned())
         .filter(|d| !d.is_empty())
         .flat_map(|d| platform::process::executable_candidates(&d, name))
+        .collect();
+    platform::process::search_order(candidates)
+        .into_iter()
         .find(|c| is_executable(Path::new(c)))
 }
 

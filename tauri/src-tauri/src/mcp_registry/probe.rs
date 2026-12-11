@@ -19,8 +19,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-pub const CURL: &str = "/usr/bin/curl";
-
 /// Tests an entry and remembers what it found. `cwd`: where an added stdio server starts (the
 /// area's folder).
 pub fn test_entry(
@@ -207,7 +205,7 @@ fn post(
         "data-binary = {}\n",
         quoted(&body.to_string()).ok_or("Invalid body.")?
     ));
-    let mut child = Command::new(CURL)
+    let mut child = Command::new(crate::platform::process::curl_program())
         .args([
             // First: never read the user's ~/.curlrc (it could trace headers to a file).
             "-q",

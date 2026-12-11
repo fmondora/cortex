@@ -98,9 +98,11 @@ pub fn shell_command(command: &str) -> (PathBuf, Vec<String>) {
     imp::shell_command(command)
 }
 
-/// The command that runs `program` with `args`. macOS: `Command::new(program).args(args)`. Windows: a
-/// `.cmd`/`.bat` (npm's shims) runs through `cmd.exe /d /s /c` with every argument quoted for
-/// `cmd.exe` ([`cmd_line`]); `cmd.exe /c <command>` (pipelines) passes the command as written.
+/// The command that runs `program` with `args`. macOS: `Command::new(program).args(args)`. Windows: an
+/// npm cmd-shim runs as `node.exe <script>` ([`npm_shim_target`], review fix T29b H1); any other
+/// `.cmd`/`.bat` through `cmd.exe /d /s /c` with every argument quoted for `cmd.exe` ([`cmd_line`]),
+/// or refused by name ([`batch_refusal`]); `cmd.exe /c <command>` (pipelines) passes the command as
+/// written.
 pub fn command<S: AsRef<OsStr>>(program: &Path, args: &[S]) -> std::io::Result<Command> {
     imp::command(program, args)
 }
@@ -179,6 +181,24 @@ pub fn is_absolute_program(path: &str) -> bool {
 /// `PATHEXT` extension).
 pub fn executable_candidates(dir: &str, name: &str) -> Vec<String> {
     imp::executable_candidates(dir, name)
+}
+
+/// The order in which [`executable_candidates`] over a whole PATH are tried (macOS: as listed;
+/// Windows: [`native_first`], review fix T29b H1).
+pub fn search_order(candidates: Vec<String>) -> Vec<String> {
+    imp::search_order(candidates)
+}
+
+/// The git Cortex runs (review fix T29b H2). macOS: `/usr/bin/git`. Windows: the first `git.exe` on
+/// Cortex's PATH (`git.exe` if none: the spawn then says it is missing).
+pub fn git_program() -> PathBuf {
+    imp::git_program()
+}
+
+/// The curl of the MCP HTTP probe (review fix T29b H2). macOS: `/usr/bin/curl`. Windows: the system's
+/// `%SystemRoot%\System32\curl.exe` (shipped since Windows 10 1803).
+pub fn curl_program() -> PathBuf {
+    imp::curl_program()
 }
 
 /// What [`windows_program_name`] gives for an ambiguous name: an 8.3 short name or one with a `:`
@@ -298,6 +318,146 @@ pub fn refused_batch_args(args: &[String]) -> Vec<String> {
         .collect()
 }
 
+/* ---------- npm cmd-shims (review fix T29b H1; pure, tested on every target) ---------- */
+
+/// What an npm cmd-shim (`claude.cmd`, `gemini.cmd`, …) runs: `node <node_args…> <script> %*`.
+/// `script` is relative to the shim's folder, as the shim writes it (`node_modules\@x\y\cli.js`,
+/// `..\@x\y\cli.js`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeShim {
+    pub node_args: Vec<String>,
+    pub script: String,
+}
+
+/// The longest shim read (npm's are under 1 KB).
+pub const SHIM_MAX_BYTES: u64 = 64 * 1024;
+
+/// The quoted and bare words of one batch line (`"a b" c` → `"a b"`, `c`), quotes kept.
+fn batch_words(line: &str) -> Vec<&str> {
+    let mut out = vec![];
+    let b = line.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        if b[i] == b'"' {
+            i += 1;
+            while i < b.len() && b[i] != b'"' {
+                i += 1;
+            }
+            i = (i + 1).min(b.len());
+        } else {
+            while i < b.len() && !b[i].is_ascii_whitespace() {
+                i += 1;
+            }
+        }
+        out.push(&line[start..i]);
+    }
+    out
+}
+
+/// The shim-relative path of a `"%dp0%\…"` / `"%~dp0\…"` word, if it names nothing else.
+fn dp0_relative(word: &str) -> Option<&str> {
+    let inner = word.strip_prefix('"')?.strip_suffix('"')?;
+    let rest = ["%dp0%", "%~dp0"].iter().find_map(|p| {
+        inner
+            .get(..p.len())
+            .filter(|h| h.eq_ignore_ascii_case(p))
+            .map(|_| &inner[p.len()..])
+    })?;
+    let rest = rest.trim_start_matches(['\\', '/']);
+    (!rest.is_empty() && !rest.contains(['%', '"', '!', '\n', '\r'])).then_some(rest)
+}
+
+/// The node script an npm cmd-shim runs, read from its text: the `%*` line's word before `%*` is a
+/// `"%dp0%\…\x.js"` (or `.cjs`/`.mjs`) and the interpreter before it is node (`"%_prog%"` set to
+/// `node`, `"%~dp0\node.exe"`, `node`). Words between them are node's own arguments (plain only).
+/// `None` for any other batch file: it keeps running through cmd.exe.
+pub fn npm_shim_target(text: &str) -> Option<NodeShim> {
+    let line = text.lines().rev().find(|l| l.contains("%*"))?;
+    let words = batch_words(line);
+    let star = words.iter().rposition(|w| *w == "%*")?;
+    let script = dp0_relative(words.get(star.checked_sub(1)?)?)?;
+    let lower = script.to_ascii_lowercase();
+    if ![".js", ".cjs", ".mjs"].iter().any(|e| lower.ends_with(e)) {
+        return None;
+    }
+    let mut node_args = vec![];
+    for w in words[..star - 1].iter().rev() {
+        let unquoted = w.trim_matches('"');
+        let is_node_exe = dp0_relative(w).is_some_and(|r| r.eq_ignore_ascii_case("node.exe"));
+        let is_prog = unquoted.eq_ignore_ascii_case("%_prog%") && prog_is_node(text);
+        if is_node_exe
+            || is_prog
+            || unquoted.eq_ignore_ascii_case("node")
+            || unquoted.eq_ignore_ascii_case("node.exe")
+        {
+            node_args.reverse();
+            return Some(NodeShim {
+                node_args,
+                script: script.to_string(),
+            });
+        }
+        if w.is_empty() || w.contains(['%', '"', '&', '|', '<', '>', '^', '!']) {
+            return None;
+        }
+        node_args.push(w.to_string());
+    }
+    None
+}
+
+/// Every `SET "_prog=…"` of the shim names node (`node`, `%dp0%\node.exe`), and there is one.
+fn prog_is_node(text: &str) -> bool {
+    let values: Vec<String> = text
+        .lines()
+        .map(|l| l.trim().replace('"', "").to_ascii_lowercase())
+        .filter_map(|l| l.strip_prefix("set _prog=").map(|v| v.trim().to_string()))
+        .collect();
+    !values.is_empty()
+        && values
+            .iter()
+            .all(|v| v == "node" || v == "%dp0%\\node.exe" || v == "%~dp0\\node.exe")
+}
+
+/// Windows search order (review fix T29b H1): every native program (`.exe`, `.com`) on the whole
+/// PATH before any other candidate (`.cmd`, `.bat`, …), each group in PATH order. So the native
+/// `claude.exe` wins over an npm `claude.cmd` earlier on PATH.
+pub fn native_first(candidates: Vec<String>) -> Vec<String> {
+    let native = |c: &String| {
+        let l = c.to_ascii_lowercase();
+        l.ends_with(".exe") || l.ends_with(".com")
+    };
+    let (mut first, rest): (Vec<String>, Vec<String>) = candidates.into_iter().partition(native);
+    first.extend(rest);
+    first
+}
+
+/// The refusal for a batch file that cannot carry its arguments (review fix T29b H1): it names the
+/// argument (the option before it, else its position). `None` if the line can be carried.
+pub fn batch_refusal(program: &str, args: &[&str]) -> Option<String> {
+    let advice = "install the native executable, or Node.js for the npm shim";
+    if let Some(i) = args.iter().position(|a| a.contains(['\n', '\r', '\0'])) {
+        let name = match i.checked_sub(1).map(|p| args[p]) {
+            Some(prev) if prev.starts_with('-') && !args[i].starts_with('-') => {
+                format!("the value of {prev}")
+            }
+            _ => format!("argument {}", i + 1),
+        };
+        return Some(format!(
+            "{program} is a batch file and cmd.exe cannot carry {name} (it has a line break): {advice}."
+        ));
+    }
+    match cmd_line(program, args) {
+        Some(l) if l.len() <= CMD_LINE_LIMIT => None,
+        _ => Some(format!(
+            "{program} is a batch file and its command line is longer than cmd.exe allows (8191 characters): {advice}."
+        )),
+    }
+}
+
 #[cfg(unix)]
 mod imp {
     use super::Signal;
@@ -365,6 +525,21 @@ mod imp {
 
     pub fn executable_candidates(dir: &str, name: &str) -> Vec<String> {
         vec![format!("{}/{name}", dir.trim_end_matches('/'))]
+    }
+
+    /// PATH order, unchanged.
+    pub fn search_order(candidates: Vec<String>) -> Vec<String> {
+        candidates
+    }
+
+    /// The system git, never one found on PATH (moved from `sessions/git.rs`, unchanged).
+    pub fn git_program() -> PathBuf {
+        PathBuf::from("/usr/bin/git")
+    }
+
+    /// The system curl (moved from `mcp_registry/probe.rs`, unchanged).
+    pub fn curl_program() -> PathBuf {
+        PathBuf::from("/usr/bin/curl")
     }
 
     /// The program's name as the permission lists know it: the last path component, lower case.
@@ -650,41 +825,113 @@ mod imp {
             .is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe") || n.eq_ignore_ascii_case("cmd"))
     }
 
-    /// A bare name (no folder, no extension) found in `path` (`None`: Cortex's `PATH`) × `PATHEXT`:
-    /// the first match, as cmd.exe would run it.
-    fn resolve_bare(program: &Path, path: Option<&OsStr>) -> Option<PathBuf> {
-        let name = program.to_str()?;
-        if name.is_empty() || is_path_like(name) || program.extension().is_some() {
+    /// `name` (no folder) found in `path` (`None`: Cortex's `PATH`) × `PATHEXT`, a native program on
+    /// the whole PATH first (review fix T29b H1, [`super::native_first`]).
+    fn find_on_path(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+        if name.is_empty() || is_path_like(name) {
             return None;
         }
         let path = path
             .map(OsStr::to_os_string)
             .or_else(|| std::env::var_os("PATH"))?;
-        std::env::split_paths(&path)
+        let candidates: Vec<String> = std::env::split_paths(&path)
             .filter(|d| !d.as_os_str().is_empty())
             .flat_map(|d| executable_candidates(&d.to_string_lossy(), name))
+            .collect();
+        search_order(candidates)
+            .into_iter()
             .map(PathBuf::from)
             .find(|c| c.is_file())
     }
 
-    /// The batch file `program` runs as: itself, or the `.cmd`/`.bat` a bare name resolves to.
-    fn batch_program(program: &Path, path: Option<&OsStr>) -> Option<PathBuf> {
-        if is_batch(program) {
-            return Some(program.to_path_buf());
+    /// A bare name (no folder, no extension) found on `path`.
+    fn resolve_bare(program: &Path, path: Option<&OsStr>) -> Option<PathBuf> {
+        if program.extension().is_some() {
+            return None;
         }
-        resolve_bare(program, path).filter(|p| is_batch(p))
+        find_on_path(program.to_str()?, path)
     }
 
-    /// Review fix (T27 S1): a bare name that resolves to a batch file runs through cmd.exe; anything
-    /// else is left to std (which appends `.exe` only).
+    fn is_native(p: &Path) -> bool {
+        p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("com"))
+    }
+
+    /// Review fix (T29b H1): the `node.exe <args> <script>` an npm cmd-shim stands for: the script
+    /// from the shim's text (or `node_modules\@anthropic-ai\claude-code\cli.js` beside a `claude.cmd`),
+    /// node from beside the shim or from `path`. `None`: not a node shim, or no node.
+    fn node_shim(shim: &Path, path: Option<&OsStr>) -> Option<(PathBuf, Vec<String>)> {
+        use std::io::Read;
+        let dir = shim.parent()?;
+        let mut text = String::new();
+        std::fs::File::open(shim)
+            .ok()?
+            .take(super::SHIM_MAX_BYTES)
+            .read_to_string(&mut text)
+            .ok()?;
+        let parsed = super::npm_shim_target(&text).or_else(|| {
+            let stem = shim.file_stem()?.to_str()?;
+            stem.eq_ignore_ascii_case("claude")
+                .then(|| super::NodeShim {
+                    node_args: vec![],
+                    script: "node_modules\\@anthropic-ai\\claude-code\\cli.js".into(),
+                })
+        })?;
+        let script = dir.join(&parsed.script);
+        if !script.is_file() {
+            return None;
+        }
+        let beside = dir.join("node.exe");
+        let node = if beside.is_file() {
+            beside
+        } else {
+            find_on_path("node", path).filter(|p| is_native(p))?
+        };
+        let mut pre = parsed.node_args;
+        pre.push(script.to_string_lossy().into_owned());
+        Some((node, pre))
+    }
+
+    /// How a program is started: directly (with arguments before the caller's: an npm shim's node
+    /// script), or as a batch file through cmd.exe.
+    enum Launch {
+        Direct(PathBuf, Vec<String>),
+        Batch(PathBuf),
+    }
+
+    fn launch_of(program: &Path, path: Option<&OsStr>) -> Launch {
+        let found = if is_batch(program) {
+            Some(program.to_path_buf())
+        } else {
+            resolve_bare(program, path)
+        };
+        match found {
+            Some(b) if is_batch(&b) => match node_shim(&b, path) {
+                Some((node, pre)) => Launch::Direct(node, pre),
+                None => Launch::Batch(b),
+            },
+            Some(p) if is_native(&p) => Launch::Direct(p, vec![]),
+            _ => Launch::Direct(program.to_path_buf(), vec![]),
+        }
+    }
+
+    /// Review fix (T27 S1, T29b H1): an npm shim runs as `node.exe <script>` (normal CreateProcess
+    /// quoting: line breaks and long lines are fine); any other batch file through cmd.exe; anything
+    /// else directly, a bare name as found on `path` (a native program first).
     pub fn command_in<S: AsRef<OsStr>>(
         program: &Path,
         args: &[S],
         path: Option<&OsStr>,
     ) -> std::io::Result<Command> {
-        match resolve_bare(program, path) {
-            Some(found) if is_batch(&found) => resolved_command(&found, args),
-            _ => resolved_command(program, args),
+        match launch_of(program, path) {
+            Launch::Direct(p, pre) if pre.is_empty() => resolved_command(&p, args),
+            Launch::Direct(p, pre) => {
+                let mut c = Command::new(p);
+                c.args(pre).args(args);
+                Ok(c)
+            }
+            Launch::Batch(b) => resolved_command(&b, args),
         }
     }
 
@@ -692,24 +939,26 @@ mod imp {
         command_in(program, args, None)
     }
 
-    /// Review fix (T27 S2): see [`super::prompt_on_stdin`].
+    /// Review fix (T27 S2): see [`super::prompt_on_stdin`]. Only for a batch file that stays one (an
+    /// npm shim runs node directly).
     pub fn prompt_on_stdin(
         program: &Path,
         args: &[String],
         path: Option<&OsStr>,
     ) -> Option<(Vec<String>, String)> {
-        let batch = batch_program(program, path);
-        let shown = batch.as_deref().unwrap_or(program).to_string_lossy();
-        super::split_prompt_for_batch(&shown, args, batch.is_some())
+        match launch_of(program, path) {
+            Launch::Batch(b) => super::split_prompt_for_batch(&b.to_string_lossy(), args, true),
+            Launch::Direct(..) => None,
+        }
     }
 
     /// Review fix (T27 N3): a terminal agent that is a batch file gets CreateProcess's own
     /// `cmd.exe /c` and C-runtime quoting (portable-pty), so cmd.exe's special characters are refused.
+    /// An npm shim runs node directly ([`terminal_agent`]): nothing is refused.
     pub fn batch_args_refused(exe: &str, args: &[String]) -> Vec<String> {
-        if batch_program(Path::new(exe), None).is_some() {
-            super::refused_batch_args(args)
-        } else {
-            vec![]
+        match launch_of(Path::new(exe), None) {
+            Launch::Batch(_) => super::refused_batch_args(args),
+            Launch::Direct(..) => vec![],
         }
     }
 
@@ -732,7 +981,11 @@ mod imp {
             }
         }
         if is_batch(program) {
-            let line = super::cmd_line(&program.to_string_lossy(), &strs).ok_or_else(invalid)?;
+            let shown = program.to_string_lossy();
+            if let Some(why) = super::batch_refusal(&shown, &strs) {
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, why));
+            }
+            let line = super::cmd_line(&shown, &strs).ok_or_else(invalid)?;
             let mut c = Command::new(comspec());
             c.raw_arg(line);
             return Ok(c);
@@ -767,9 +1020,36 @@ mod imp {
         out
     }
 
-    /// An agent in a terminal: run directly in the ConPTY (no shell wrapper on Windows).
+    /// Review fix (T29b H1): see [`super::native_first`].
+    pub fn search_order(candidates: Vec<String>) -> Vec<String> {
+        super::native_first(candidates)
+    }
+
+    /// The first `git.exe` on Cortex's PATH (Git for Windows puts `cmd\git.exe` there).
+    pub fn git_program() -> PathBuf {
+        find_on_path("git", None)
+            .filter(|p| is_native(p))
+            .unwrap_or_else(|| PathBuf::from("git.exe"))
+    }
+
+    /// The system curl (`%SystemRoot%\System32\curl.exe`), never one found on PATH.
+    pub fn curl_program() -> PathBuf {
+        let root = std::env::var_os("SystemRoot")
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "C:\\Windows".into());
+        PathBuf::from(root).join("System32").join("curl.exe")
+    }
+
+    /// An agent in a terminal: run directly in the ConPTY (no shell wrapper on Windows); an npm shim
+    /// as `node.exe <script>` (review fix T29b H1).
     pub fn terminal_agent(exe: &str, args: &[String]) -> Option<(String, Vec<String>)> {
-        Some((exe.to_string(), args.to_vec()))
+        match launch_of(Path::new(exe), None) {
+            Launch::Direct(node, mut pre) if !pre.is_empty() => {
+                pre.extend(args.iter().cloned());
+                Some((node.to_string_lossy().into_owned(), pre))
+            }
+            _ => Some((exe.to_string(), args.to_vec())),
+        }
     }
 
     /* ---------- Job Objects ---------- */
@@ -1279,6 +1559,86 @@ mod tests {
         assert!(refused_batch_args(&["--model".into(), "C:\\Users\\a b".into()]).is_empty());
     }
 
+    /// npm's cmd-shim (cmd-shim 4+, npm 7+) for `@anthropic-ai/claude-code`, as npm writes it.
+    pub(crate) const NPM_SHIM: &str = include_str!("../../tests/fixtures/npm-shim.cmd");
+
+    #[test]
+    fn an_npm_shim_names_its_node_script() {
+        assert_eq!(
+            npm_shim_target(NPM_SHIM),
+            Some(NodeShim {
+                node_args: vec![],
+                script: r"node_modules\@anthropic-ai\claude-code\cli.js".into(),
+            })
+        );
+        // The older shim (before cmd-shim 3): node beside it, else `node` on PATH.
+        let old = "@IF EXIST \"%~dp0\\node.exe\" (\r\n  \"%~dp0\\node.exe\"  \"%~dp0\\..\\x\\cli.js\" %*\r\n\
+            ) ELSE (\r\n  @SETLOCAL\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  \"%~dp0\\..\\x\\cli.js\" %*\r\n)\r\n";
+        assert_eq!(npm_shim_target(old).unwrap().script, r"..\x\cli.js");
+        // Node's own options from the script's shebang are kept, in order.
+        let with_args = NPM_SHIM.replace("\"%_prog%\"  ", "\"%_prog%\" --no-warnings --x=1 ");
+        assert_eq!(
+            npm_shim_target(&with_args).unwrap().node_args,
+            vec!["--no-warnings".to_string(), "--x=1".to_string()]
+        );
+    }
+
+    #[test]
+    fn any_other_batch_file_is_not_a_node_shim() {
+        // A shim for a `sh` script, a plain batch file, a script that is not JavaScript, a script path
+        // cmd.exe would expand, an option cmd.exe would read.
+        let sh = NPM_SHIM
+            .replace("SET \"_prog=node\"", "SET \"_prog=sh\"")
+            .replace("%dp0%\\node.exe\"\r\n)", "%dp0%\\sh.exe\"\r\n)");
+        assert_eq!(npm_shim_target(&sh), None);
+        assert_eq!(npm_shim_target("@echo off\r\necho %*\r\n"), None);
+        assert_eq!(npm_shim_target(&NPM_SHIM.replace("cli.js", "cli.exe")), None);
+        assert_eq!(npm_shim_target(&NPM_SHIM.replace("cli.js", "%X%cli.js")), None);
+        assert_eq!(
+            npm_shim_target(&NPM_SHIM.replace("\"%_prog%\"  ", "\"%_prog%\" a&b ")),
+            None
+        );
+        assert_eq!(npm_shim_target(&NPM_SHIM.replace(" %*", "")), None);
+    }
+
+    #[test]
+    fn a_native_program_anywhere_on_the_path_comes_before_a_batch_file() {
+        let c = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            native_first(c(&[
+                r"A\claude.bat",
+                r"A\claude.cmd",
+                r"B\claude.EXE",
+                r"C\claude.com",
+                r"C\claude.exe",
+            ])),
+            c(&[
+                r"B\claude.EXE",
+                r"C\claude.com",
+                r"C\claude.exe",
+                r"A\claude.bat",
+                r"A\claude.cmd",
+            ])
+        );
+    }
+
+    #[test]
+    fn a_batch_file_that_cannot_carry_an_argument_is_refused_by_name() {
+        let why = batch_refusal(
+            "claude.cmd",
+            &["-p", "hi", "--append-system-prompt", "one\n\ntwo"],
+        )
+        .unwrap();
+        assert!(why.contains("the value of --append-system-prompt"), "{why}");
+        assert!(why.contains("claude.cmd"), "{why}");
+        assert!(batch_refusal("x.cmd", &["a\rb"])
+            .unwrap()
+            .contains("argument 1"));
+        let long = "a".repeat(CMD_LINE_LIMIT);
+        assert!(batch_refusal("x.cmd", &[&long]).unwrap().contains("longer"));
+        assert_eq!(batch_refusal("x.cmd", &["-p", "one line", "a&b"]), None);
+    }
+
     #[test]
     fn windows_program_names_match_windows_rules() {
         assert_eq!(
@@ -1432,6 +1792,126 @@ mod windows_tests {
         };
         let report = crate::checks::run("shim", &def, dir.path(), &opts).unwrap();
         assert_eq!(report.steps[0].exit, Some(0), "{:?}", report.steps);
+    }
+
+    /// An npm-style install in `dir`: `claude.cmd` (npm's shim) and a `cli.js` that prints its
+    /// arguments as JSON. Node is the one on the runner's PATH.
+    pub(crate) fn fake_npm_claude(dir: &Path) -> PathBuf {
+        let script = dir.join(r"node_modules\@anthropic-ai\claude-code");
+        std::fs::create_dir_all(&script).unwrap();
+        std::fs::write(
+            script.join("cli.js"),
+            "process.stdout.write(JSON.stringify(process.argv.slice(2)) + '\\n');\n",
+        )
+        .unwrap();
+        let shim = dir.join("claude.cmd");
+        std::fs::write(&shim, super::tests::NPM_SHIM).unwrap();
+        assert!(
+            Command::new("node").arg("--version").output().is_ok(),
+            "these tests need node.exe on PATH"
+        );
+        shim
+    }
+
+    fn printed_args(out: &std::process::Output) -> Vec<String> {
+        let text = String::from_utf8_lossy(&out.stdout);
+        serde_json::from_str(text.trim()).unwrap_or_else(|e| {
+            panic!("{e}: {text} / {}", String::from_utf8_lossy(&out.stderr))
+        })
+    }
+
+    /// Review fix (T29b H1): an npm shim runs as `node.exe <cli.js>`: a multi-line system prompt and
+    /// cmd.exe's special characters arrive unchanged, by path and by bare name on the child's PATH.
+    #[test]
+    fn an_npm_shim_runs_node_with_a_multi_line_argument() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = fake_npm_claude(dir.path());
+        let args: Vec<String> = [
+            "-p",
+            "hi",
+            "--append-system-prompt",
+            "one\n\ntwo \"q\" 100% & a|b ^ !x!",
+            "--model",
+            "sonnet",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(prompt_on_stdin(&shim, &args, None), None);
+        let out = command(&shim, &args)
+            .unwrap()
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(printed_args(&out), args);
+
+        let path = std::env::join_paths(std::iter::once(dir.path().to_path_buf()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
+        .unwrap();
+        let out = command_in(Path::new("claude"), &args, Some(&path))
+            .unwrap()
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(printed_args(&out), args);
+
+        // In a terminal the shim runs node directly too: nothing is refused.
+        let exe = shim.to_string_lossy().into_owned();
+        assert!(batch_args_refused(&exe, &args).is_empty());
+        let (launch, argv) = terminal_agent(&exe, &args).unwrap();
+        assert!(launch.to_ascii_lowercase().ends_with("node.exe"), "{launch}");
+        assert!(argv[0].ends_with("cli.js"), "{argv:?}");
+        assert_eq!(argv[1..], args[..]);
+    }
+
+    /// Review fix (T29b H1): a batch file that is not a node shim cannot carry a line break: the
+    /// refusal names the option.
+    #[test]
+    fn a_plain_batch_file_refuses_a_multi_line_argument_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let bat = dir.path().join("agent.cmd");
+        std::fs::write(&bat, "@echo off\r\necho %*\r\n").unwrap();
+        let err = command(&bat, &["--append-system-prompt", "one\ntwo"]).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("the value of --append-system-prompt"),
+            "{err}"
+        );
+    }
+
+    /// Review fix (T29b H1): a native `.exe` later on PATH wins over a `.cmd` earlier on it.
+    #[test]
+    fn a_native_program_later_on_the_path_wins_over_a_batch_file() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        std::fs::write(
+            a.path().join("cortex-t29b.cmd"),
+            "@echo off\r\necho from cmd\r\n",
+        )
+        .unwrap();
+        let root = std::env::var_os("SystemRoot").unwrap();
+        std::fs::copy(
+            Path::new(&root).join(r"System32\hostname.exe"),
+            b.path().join("cortex-t29b.exe"),
+        )
+        .unwrap();
+        let path = std::env::join_paths([a.path(), b.path()]).unwrap();
+        let out = command_in(Path::new("cortex-t29b"), &[] as &[&str], Some(&path))
+            .unwrap()
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_ne!(String::from_utf8_lossy(&out.stdout).trim(), "from cmd");
+    }
+
+    /// Review fix (T29b H2): git and curl are found without a Unix path.
+    #[test]
+    fn git_and_curl_are_windows_programs() {
+        assert!(curl_program().ends_with(r"System32\curl.exe"));
+        let git = git_program();
+        assert!(git.to_string_lossy().to_ascii_lowercase().ends_with("git.exe"));
     }
 
     /// Review fix (T27 S2): a prompt with a line break for a `.cmd` agent leaves the argv.

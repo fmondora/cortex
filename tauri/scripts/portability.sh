@@ -91,6 +91,11 @@ PATTERNS = {
     "rustix::": r"\brustix::",
     "windows_sys": r"\bwindows_sys\b",
     "std::os::windows": r"std::os::windows",
+    # Review fix (T29b H2): Unix program paths, `:` as a PATH separator, `HOME` read by name.
+    "/usr/bin/ literal": r"\"/usr/bin/",
+    "/bin/ literal": r"\"/bin/",
+    "split(':')": r"\.split\(\s*':'\s*\)",
+    "var(HOME)": r"\bvar(?:_os)?\(\s*\"HOME\"\s*\)",
 }
 COMPILED = {k: re.compile(v) for k, v in PATTERNS.items()}
 # Spec rule 2: no platform `cfg` outside src/platform/. Counted by `cfg_hits` (balanced parentheses).

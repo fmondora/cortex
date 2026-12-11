@@ -40,6 +40,12 @@ fn b() {}
 fn c() {}
 fn d() -> bool { cfg!(target_family = "unix") }
 RS
+# T29b H2: Unix program paths, `:` as a PATH separator, `HOME` by name.
+cat > $W/src/a/unix_paths.rs <<'RS'
+fn i() { let _ = std::process::Command::new("/usr/bin/git"); let _ = ("/bin/ps", "/usr/bin/open"); }
+fn j(p: &str) -> Vec<&str> { p.split(':').collect() }
+fn k() { let _ = std::env::var("HOME"); let _ = std::env::var_os( "HOME" ); }
+RS
 # Decoys: comments (line, block, nested, doc), strings that only look like comments, lifetimes, non-platform cfgs.
 cat > $W/src/a/decoys.rs <<'RS'
 // use std::os::unix::fs::PermissionsExt;
@@ -51,6 +57,9 @@ fn e<'a>(s: &'a str) -> &'a str { let _c = '/'; s }
 #[cfg(feature = "x")]
 fn g() -> bool { cfg!(debug_assertions) }
 const URL: &str = "https://example.invalid/*not a comment*/";
+// "/usr/bin/git" and std::env::var("HOME") in a comment; split(':') too.
+fn l(p: &str) -> usize { p.split(';').count() + p.split(":").count() + std::env::var("HOMEDIR").map_or(0, |_| 1) }
+const P: &str = "/usr/local/bin/x";
 RS
 # After a string that contains `//` the code must still be seen.
 cat > $W/src/a/after_string.rs <<'RS'
@@ -71,6 +80,8 @@ want = {
     ("new_patterns.rs", "std::os::windows"): 1, ("new_patterns.rs", "CommandExt"): 1,
     ("new_patterns.rs", "cfg(platform)"): 3, ("new_patterns.rs", "cfg!(platform)"): 1,
     ("after_string.rs", "libc::"): 1,
+    ("unix_paths.rs", "/usr/bin/ literal"): 2, ("unix_paths.rs", "/bin/ literal"): 1,
+    ("unix_paths.rs", "split(':')"): 1, ("unix_paths.rs", "var(HOME)"): 2,
 }
 bad = []
 for k, v in want.items():

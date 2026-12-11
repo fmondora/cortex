@@ -208,7 +208,7 @@ fn login_search_path() -> &'static str {
             .unwrap_or_else(|| platform::process::FALLBACK_SHELL.into());
         crate::agents::detect::login_shell_path(&shell, Duration::from_secs(5)).unwrap_or_else(
             || {
-                let home = std::env::var("HOME").unwrap_or_default();
+                let home = std::env::var(platform::paths::HOME_ENV_KEY).unwrap_or_default();
                 crate::agents::detect::fallback_path(std::env::var("PATH").ok().as_deref(), &home)
             },
         )
@@ -223,7 +223,7 @@ pub fn from_login_shell(name: &str, cache: &'static OnceLock<Option<PathBuf>>) -
     }
     cache
         .get_or_init(|| {
-            let home = std::env::var("HOME").unwrap_or_default();
+            let home = std::env::var(platform::paths::HOME_ENV_KEY).unwrap_or_default();
             let known: Vec<String> = crate::agents::detect::fallback_path(None, &home)
                 .split(platform::process::PATH_LIST_SEPARATOR)
                 .map(String::from)

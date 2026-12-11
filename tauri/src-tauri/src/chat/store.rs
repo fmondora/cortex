@@ -914,6 +914,35 @@ impl ChatStore {
         Ok(())
     }
 
+    /// T29a: the chat's terminal moved to another Claude conversation (`/clear`, `/resume`, the resume
+    /// fallback): the chat takes its id, already started, so the next turn and the next «Continue in
+    /// terminal» resume the latest conversation.
+    pub fn follow_session(
+        &self,
+        project_id: &str,
+        chat_id: &str,
+        session_id: &str,
+    ) -> CortexResult<()> {
+        let cid = up(chat_id);
+        self.open_loaded(project_id, &cid)?;
+        let sid = session_id.trim().to_lowercase();
+        let same = self.inner().loaded.get(&cid).is_some_and(|c| {
+            c.session_started
+                && c.claude_session_id
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&sid))
+        });
+        if same {
+            return Ok(());
+        }
+        self.mutate(&cid, Save::Now, |c| {
+            c.claude_session_id = Some(sid);
+            c.session_started = true;
+        })?;
+        self.notify_chats(&up(project_id));
+        Ok(())
+    }
+
     /// T10a: the chat born from a Claude terminal opened from scratch (same session id, already
     /// started, the terminal's title).
     pub fn create_linked(

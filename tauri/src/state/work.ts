@@ -43,6 +43,8 @@ export function pausedLabel(t: TerminalInfo): string | null {
   if (t.terminal.stopReason === 'limit') return L.pausedLimit
   // T11: it was alive when Cortex closed; it does not restart by itself.
   if (t.terminal.stopReason === 'restart') return L.pausedRestart
+  // T29a: the resume fallback failed too: the tab says why («Reopen» tries the latest again).
+  if (t.terminal.stopReason === 'resumeFailed') return L.resumeFailed
   return null
 }
 

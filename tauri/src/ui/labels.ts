@@ -78,6 +78,8 @@ export const L = {
   pausedLimit: 'Paused · limit',
   // T11: pick up where you left off
   pausedRestart: 'Paused · restart',
+  // T29a: «Reopen» could resume neither the latest conversation nor the previous one
+  resumeFailed: 'Ended · the session could not be resumed',
   reopen: 'Reopen',
   reopenLiveTerminals: 'Reopen the terminals that were live',
   showInFinder: 'Show in Finder',

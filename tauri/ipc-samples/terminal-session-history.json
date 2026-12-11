@@ -1,0 +1,29 @@
+{
+  "terminals": [
+    {
+      "terminal": {
+        "id": "10000000-0000-0000-0000-000000000029",
+        "projectID": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
+        "title": "Claude Code",
+        "program": "claude",
+        "workspace": {},
+        "claudeSessionID": "bbbbbbbb-0000-4000-8000-00000000000b",
+        "claudeSessionUsed": true,
+        "claudeSessionHistory": [
+          "aaaaaaaa-0000-4000-8000-00000000000a"
+        ],
+        "stopReason": "resumeFailed",
+        "permissionMode": "readOnly",
+        "createdAt": "2026-12-11T10:00:00Z",
+        "lastActivity": "2026-12-11T10:05:00Z"
+      },
+      "status": {
+        "kind": "exited",
+        "code": 1
+      },
+      "label": "ended (code 1)",
+      "workingPath": "/tmp/x y/alfa"
+    }
+  ],
+  "warning": null
+}

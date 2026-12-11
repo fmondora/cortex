@@ -46,6 +46,11 @@ fi
 #   (before the echo); FAKE_CLAUDE_NO_ECHO=1 does not print it (the marks fallback turns off).
 #   With --settings <file> fires the declared hooks (UserPromptSubmit, Stop, Notification with matcher)
 #   with a JSON on stdin (session_id, prompt, last_assistant_message); the file goes to $FAKE_CLAUDE_LOG.settings.
+#   T29a: `/clear [<id>]` moves to a new session id (the given one, else a fresh UUID) and fires the
+#   SessionStart hook with `source: clear`; `/resume <id>` moves to that id with `source: resume`.
+#   FAKE_CLAUDE_SESSION_START=1  also fires SessionStart at launch (`startup`, or `resume` with --resume).
+#   FAKE_CLAUDE_MISSING     a file of session ids (one per line): `--resume <id>` of one of them prints
+#                           «No conversation found» and exits with 1 at once, like a missing transcript.
 interactive=1
 for a in "$@"; do case "$a" in -p|--print) interactive=0 ;; esac; done
 if [ $interactive = 1 ]; then
@@ -77,6 +82,17 @@ if [ $interactive = 1 ]; then
   trap 'cleanup; exit 130' INT
   trap 'cleanup; exit 129' HUP
   trap 'cleanup; exit 143' TERM
+  if [ $resume = 1 ] && [ -n "$FAKE_CLAUDE_MISSING" ] && [ -f "$FAKE_CLAUDE_MISSING" ] \
+    && grep -qix -- "$sid" "$FAKE_CLAUDE_MISSING"; then
+    printf 'No conversation found with session ID: %s\n' "$sid"
+    exit 1
+  fi
+  session_start() { # source
+    run_hook SessionStart "" "{\"session_id\":\"$sid\",\"hook_event_name\":\"SessionStart\",\"source\":\"$1\"}"
+  }
+  if [ "$FAKE_CLAUDE_SESSION_START" = 1 ]; then
+    if [ $resume = 1 ]; then session_start resume; else session_start startup; fi
+  fi
   if [ "$FAKE_CLAUDE_SPINNER" = 1 ]; then
     ( while :; do printf '.'; sleep 0.2; done ) &
     spin=$!
@@ -91,6 +107,18 @@ if [ $interactive = 1 ]; then
       /permesso)
         run_hook Notification permission_prompt "{\"session_id\":\"$sid\",\"hook_event_name\":\"Notification\",\"notification_type\":\"permission_prompt\",\"message\":\"Claude needs your permission\"}"
         printf 'Permesso? (finto)\n'
+        continue ;;
+      /clear|"/clear "*)
+        new="${line#/clear}"; new="${new# }"
+        [ -n "$new" ] || new=$( (uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null) | tr 'A-Z' 'a-z')
+        sid="$new"
+        session_start clear
+        printf '(cleared: %s)\nclaude-finto pronto> ' "$sid"
+        continue ;;
+      "/resume "*)
+        sid="${line#/resume }"
+        session_start resume
+        printf '(resumed: %s)\nclaude-finto pronto> ' "$sid"
         continue ;;
       "") printf 'claude-finto pronto> '; continue ;;
     esac

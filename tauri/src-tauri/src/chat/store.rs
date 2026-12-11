@@ -1649,6 +1649,22 @@ impl ChatStore {
         servers
     }
 
+    /// T29b (T24 round 2, M4): a chat's extra permissions and known MCP servers, for a Claude terminal
+    /// bound to it (the same rule source as its own turns). `None`: not readable.
+    pub fn terminal_tools(
+        &self,
+        project_id: &str,
+        chat_id: &str,
+        directory: &str,
+    ) -> Option<(ChatPermissions, Vec<String>)> {
+        let c = self.open(project_id, chat_id).ok()?;
+        if c.is_ask() {
+            return Some((ChatPermissions::default(), vec![]));
+        }
+        let known = self.known_mcp_servers(&c, directory);
+        Some((c.permissions.clone(), known))
+    }
+
     /// Proposals for the denials of a box.
     pub fn notice_suggestions(
         &self,

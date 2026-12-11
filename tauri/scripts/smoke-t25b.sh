@@ -194,58 +194,88 @@ for p, d in zip(sys.argv[1:3], (rel, ci)):
 # release.yml
 chk(on(rel)["push"]["tags"] == ["v*"], "release: trigger is not push of v* tags")
 chk(rel.get("permissions") == {}, "release: workflow-level permissions must be empty")
-job = rel["jobs"]["release"]
-chk(job["runs-on"] == "macos-latest", "release: not macos-latest")
-chk(job["permissions"] == {"contents": "write"}, "release: job permissions must be contents: write only")
-st = job["steps"]
-names = [s.get("name", s.get("uses", "")) for s in st]
-pre = next(s for s in st if s.get("id") == "pre")
+# Round-2 H1: three jobs on three runners; code of the build never shares a runner with a secret.
+jobs = rel["jobs"]
+chk(sorted(jobs) == ["build", "publish", "sign"], f"release: jobs must be build, sign, publish: {sorted(jobs)}")
+bj, sj, pj = (jobs.get(k, {"steps": []}) for k in ("build", "sign", "publish"))
+for k in ("build", "sign", "publish"):
+    chk(jobs.get(k, {}).get("runs-on") == "macos-latest", f"release: {k} not macos-latest")
+chk(bj.get("permissions") == {"contents": "read"}, "release: build permissions must be contents: read")
+chk(sj.get("permissions") == {}, "release: sign must have no token permissions")
+chk(pj.get("permissions") == {"contents": "write"}, "release: publish permissions must be contents: write only")
+chk(sj.get("needs") == "build" and sj.get("if") == "needs.build.outputs.sign == 'true'", "release: sign does not follow build or is not gated on sign")
+chk(sorted(pj.get("needs", [])) == ["build", "sign"], "release: publish does not follow build and sign")
+def secret_values(job):
+    out = []
+    for s_ in job["steps"]:
+        for v in s_.get("env", {}).values():
+            for m in re.finditer(r"secrets\.([A-Z0-9_]+)", str(v)):
+                if not re.search(r"secrets\.%s != ''" % m.group(1), str(v)):
+                    out.append(m.group(1))
+    return out
+chk(secret_values(bj) == [], f"release: the build job sees secret values: {secret_values(bj)}")
+chk(secret_values(pj) == [], f"release: the publish job sees secret values: {secret_values(pj)}")
+chk("secrets." not in json.dumps(pj), "release: publish references a secret")
+st = bj["steps"]
+names = [s_.get("name", s_.get("uses", "")) for s_ in st]
+pre = next(s_ for s_ in st if s_.get("id") == "pre")
 for k, v in pre["env"].items():
     if k.startswith("HAS_"):
         chk(v == "${{ secrets.%s != '' }}" % k[4:], f"release: {k} is not a presence boolean")
 chk("release-preflight.sh check" in pre["run"], "release: preflight not called")
-chk(names.index(pre.get("name")) < min(i for i, s in enumerate(st) if "tauri -- build" in s.get("run", "")), "release: build before preflight")
-sign = next(s for s in st if "create-keychain" in s.get("run", ""))
-chk(sign.get("if") == "steps.pre.outputs.sign == 'true'", "release: keychain step not gated on sign")
-p8 = next(s for s in st if "cortex-notary.p8" in s.get("run", "") and "printf" in s.get("run", ""))
-chk(p8.get("if") == "steps.pre.outputs.notarize == 'true'", "release: .p8 step not gated on notarize")
-build = next(s for s in st if "tauri -- build" in s.get("run", ""))
+build = next(s_ for s_ in st if "tauri -- build" in s_.get("run", ""))
+chk(names.index(pre.get("name")) < st.index(build), "release: build before preflight")
 chk("--target universal-apple-darwin --bundles app" in build["run"], "release: not a universal .app build")
 chk('--config "$OUT/overlay.json"' in build["run"], "release: overlay not passed")
-for gate in ('[ "$SIGN" = true ]', '[ "$NOTARIZE" = true ]'):
-    chk(gate in build["run"], f"release: build does not gate on {gate}")
-# S4: the updater key reaches one step only, after the build; it signs with the version and checks it.
-key_steps = [s for s in st if any("secrets.TAURI_SIGNING_PRIVATE_KEY" in str(v) and "!=" not in str(v) for v in s.get("env", {}).values())]
-chk(len(key_steps) == 1, f"release: {len(key_steps)} steps see the updater key (want 1)")
-chk("TAURI_SIGNING" not in json.dumps(build), "release: the build step sees the updater key")
+chk("env" not in build and "APPLE_" not in build["run"], "release: the build step gets signing material")
+for c in ("tsc --noEmit", "npm test", "cargo test"):
+    i = next((k for k, s_ in enumerate(st) if c in s_.get("run", "")), None)
+    chk(i is not None and i < st.index(build), f"release: {c} does not run before the build")
+chk(any("actions/upload-artifact@" in s_.get("uses", "") for s_ in st), "release: build does not upload the .app")
+cache = next(s_ for s_ in st if "actions/cache@" in s_.get("uses", ""))
+chk("target" not in cache["with"]["path"], "release: target/ restored from the cache")
+chk("rustup target add aarch64-apple-darwin x86_64-apple-darwin" in runs(rel), "release: Rust targets not added")
+# sign: no code of the repo or of the build; only Apple's tools, tar and the pinned signer.
+ss = sj["steps"]
+srun = "\n".join(s_.get("run", "") for s_ in ss)
+for bad_cmd in ("npm run", "npm test", "npx ", "cargo", "vite", "tsc", "zsh tauri/", "sh tauri/", "bash tauri/"):
+    chk(bad_cmd not in srun, f"release: sign runs {bad_cmd.strip()}")
+chk(re.findall(r"npm ci[^\n]*", srun) == ["npm ci --ignore-scripts --no-audit --no-fund"], "release: sign installs more than the signer with --ignore-scripts")
+for co in (s_ for s_ in ss if "actions/checkout@" in s_.get("uses", "")):
+    chk(co.get("with", {}).get("sparse-checkout") == "tauri/package-lock.json", "release: sign checks out more than the lockfile")
+sign = next(s_ for s_ in ss if "create-keychain" in s_.get("run", ""))
+chk(sign.get("if") == "needs.build.outputs.sign == 'true'", "release: keychain step not gated on sign")
+chk("umask 077" in sign["run"], "release: keychain step without umask 077")
+chk(" -A " not in sign["run"] and "-T /usr/bin/codesign" in sign["run"], "release: the imported key is open to every app")
+cs = next(s_ for s_ in ss if "codesign --force --options runtime --timestamp" in s_.get("run", ""))
+chk(ss.index(cs) > ss.index(sign), "release: codesign before the keychain")
+p8 = next(s_ for s_ in ss if "cortex-notary.p8" in s_.get("run", "") and "printf" in s_.get("run", ""))
+chk(p8.get("if") == "needs.build.outputs.notarize == 'true'", "release: .p8 step not gated on notarize")
+nt = next(s_ for s_ in ss if "notarytool submit" in s_.get("run", ""))
+chk("--wait" in nt["run"] and "stapler staple" in nt["run"] and nt.get("if") == "needs.build.outputs.notarize == 'true'", "release: notarize/staple not wired")
+key_steps = [(j, s_) for j, jb in jobs.items() for s_ in jb["steps"] if any("secrets.TAURI_SIGNING_PRIVATE_KEY" in str(v) and "!=" not in str(v) for v in s_.get("env", {}).values())]
+chk(len(key_steps) == 1 and key_steps[0][0] == "sign", f"release: {len(key_steps)} steps see the updater key (want 1, in sign)")
 if key_steps:
-    ks = key_steps[0]
-    chk(ks.get("if") == "steps.pre.outputs.updater == 'true'", "release: updater signing not gated on updater")
-    chk(st.index(ks) > st.index(build), "release: updater signing before the build")
+    ks = key_steps[0][1]
+    chk(ks.get("if") == "needs.build.outputs.updater == 'true'", "release: updater signing not gated on updater")
+    chk(ss.index(ks) > ss.index(nt), "release: updater signing before the staple")
     chk('signer sign --app-version "$VERSION"' in ks["run"], "release: the updater artifact is not signed with --app-version")
     chk('tar -czf' in ks["run"], "release: the stapled .app is not tarred in the signing step")
     chk('grep -q "version:$VERSION"' in ks["run"], "release: .sig version not checked after signing")
-ghs = next(s for s in st if "gh release create" in s.get("run", ""))["run"]
-chk('grep -q "version:$VERSION"' in ghs and ghs.index("version:$VERSION") < ghs.index("gh release create"), "release: .sig version not checked before gh release create")
-cache = next(s for s in st if "actions/cache@" in s.get("uses", ""))
-chk("target" not in cache["with"]["path"], "release: target/ restored from the cache")
-# N6: the .p12 under umask 077, the key usable by codesign only.
-chk("umask 077" in sign["run"], "release: keychain step without umask 077")
-chk(" -A " not in sign["run"] and "-T /usr/bin/codesign" in sign["run"], "release: the imported key is open to every app")
-# N7: the tests run before the build; the toolchain is pinned.
-for c in ("tsc --noEmit", "npm test", "cargo test"):
-    i = next((k for k, s in enumerate(st) if c in s.get("run", "")), None)
-    chk(i is not None and i < st.index(build), f"release: {c} does not run before the build")
-chk("rustup target add aarch64-apple-darwin x86_64-apple-darwin" in runs(rel), "release: Rust targets not added")
-gh = next(s for s in st if "gh release create" in s.get("run", ""))
-chk("--draft" in gh["run"], "release: not a draft")
-chk("--prerelease" in gh["run"] and "PRERELEASE" in gh["run"], "release: prerelease not wired")
-clean = next(s for s in st if "delete-keychain" in s.get("run", ""))
+    signer = next(s_ for s_ in ss if "npm ci --ignore-scripts" in s_.get("run", ""))
+    chk(ss.index(signer) < ss.index(ks), "release: the signer is not installed before the signing step")
+clean = next(s_ for s_ in ss if "delete-keychain" in s_.get("run", ""))
 chk(clean.get("if") == "always()", "release: keychain removal not in always()")
 chk("cortex-notary.p8" in clean["run"], "release: .p8 not removed in always()")
-chk(st.index(clean) == len(st) - 1, "release: cleanup is not the last step")
-lj = next(s for s in st if "release-preflight.sh latest" in s.get("run", ""))
-chk(lj.get("if") == "steps.pre.outputs.latestJson == 'true'", "release: latest.json not gated")
+chk(ss.index(clean) == len(ss) - 1, "release: cleanup is not the last step of sign")
+# publish
+ps = pj["steps"]
+ghs = next(s_ for s_ in ps if "gh release create" in s_.get("run", ""))
+chk('grep -q "version:$VERSION"' in ghs["run"] and ghs["run"].index("version:$VERSION") < ghs["run"].index("gh release create"), "release: .sig version not checked before gh release create")
+chk("--draft" in ghs["run"], "release: not a draft")
+chk("--prerelease" in ghs["run"] and "PRERELEASE" in ghs["run"], "release: prerelease not wired")
+lj = next(s_ for s_ in ps if "release-preflight.sh latest" in s_.get("run", ""))
+chk(lj.get("if") == "needs.build.outputs.latestJson == 'true'", "release: latest.json not gated")
 # ci.yml
 o = on(ci)
 chk("push" in o and "pull_request" in o, "ci: not on push and pull_request")

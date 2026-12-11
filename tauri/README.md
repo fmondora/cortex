@@ -1932,9 +1932,15 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
   main-folder warning before sending Edit (one question with the restart one when the process runs); the
   confirmation is stored on the record (`mainFolderWriteConfirmed: true`, a new optional key, written only when
   true, dropped with any non-writing mode) and the chat born at the first Enter keeps Edit only with it.
-  (2) *Read is read-only.* Read also passes `--disallowedTools "Edit Write MultiEdit NotebookEdit"`, as a Read
-  chat, so an allow rule in your or the area's `.claude/settings*.json` cannot approve a write; Bash stays on
-  Claude's own prompt. (3) A busy folder after a mode change offers «Start anyway» like Reopen (the new mode is
+  (2) *The chat's rules* (T24 round 2, M4). Every mode carries the rules a chat in that mode has, from the same
+  source (`chat::runner::tool_arguments`, with the bound chat's extra permissions and MCP servers, none for a
+  terminal without a chat): its `--disallowedTools` always, and in Read its tool set too. Read: `--tools
+  Read,Glob,Grep --disallowedTools "Edit Write MultiEdit NotebookEdit Bash"`, so no Bash and no writing tool, and an
+  allow rule in your or the area's `.claude/settings*.json` cannot approve one. Plan: the same deny list, so its
+  «auto-accept edits» has nothing to accept (switch the tab to Edit to implement). Edit: `MultiEdit NotebookEdit
+  Bash` and the folder's `.git` denied (`Edit(./.git) Edit(./.git/**) Write(./.git) Write(./.git/**)`). A bound
+  chat that grants Bash grants it in its terminal too. Nothing is pre-approved (`--allowedTools` is never passed:
+  in a terminal Claude asks, T10a), and Plan and Edit keep Claude's own tool set (plan approval, to-dos). (3) A busy folder after a mode change offers «Start anyway» like Reopen (the new mode is
   already stored). (4) On a stopped terminal the menu says «Picking a mode starts Claude in it.» (5) The tab of
   a stopped Claude shows the mode it will start in (also after its chat changed mode); a running one the mode
   it was started with. **Shift+Tab inside Claude's own TUI changes the real mode and is outside Cortex's
@@ -4270,8 +4276,9 @@ again: it downloads, verifies and, being a debug build, records instead of insta
 
 ## Releases (T25b)
 
-**Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, `macos-latest`, `contents: write` on its one
-job and nothing at workflow level) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
+**Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, nothing at workflow level; round 2 H1: three
+jobs on three `macos-latest` runners: `build` with `contents: read` and no secret value, `sign` with no token
+permission, `publish` with `contents: write` and no signing secret) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
 secrets: `npm ci`, `tsc --noEmit`, `npm test`, a front-end build because `generate_context!` embeds `dist/`, then
 `cargo test`, with npm and cargo caches; a `portability` job (T26a; review fix N9: its own job, its work dir
 cached, full history for the ratchet's base); a job on `windows-latest` runs `npm test` and `cargo test`, Windows-only
@@ -4302,22 +4309,36 @@ review fix N8): a fork or a rename moves them together.
 | `TAURI_UPDATER_PUBKEY` | **variable** | the matching public key (the `.pub` file's content), put in the overlay with the endpoint |
 
 **Decisions.**
-- **Signing** needs all three `APPLE_CERTIFICATE*` / `APPLE_SIGNING_IDENTITY`. The certificate goes into a temporary
-  keychain, which an `always()` step deletes; the `.p12` is written under `umask 077` and the key is usable by
-  `/usr/bin/codesign` only (`security import -T`, not `-A`: review fix N6).
-- **Notarization + staple** needs the three `APPLE_API_*` **and** signing. `tauri build` notarizes and staples after
-  signing.
+- **Three jobs, so no build code meets a secret** (round 2, H1). The steps of one job share a runner (its disk,
+  `$GITHUB_ENV`, `$GITHUB_PATH`), so the split is by job. `build` runs `npm ci`, the tests and `tauri build` (npm
+  scripts, vite plugins, every `build.rs` and proc-macro) with no key, no keychain and no `.p8`; the `.app` it
+  makes is ad-hoc signed and uploaded as an artifact. `sign` downloads it and runs only Apple's tools, `tar` and the
+  updater signer: no `npm ci` of the app, no `cargo`, no `vite`, no script of the repo (its only checkout is a
+  sparse one of `tauri/package-lock.json`). It first checks that its own presence booleans give the same decision
+  as the build's. `publish` writes `latest.json` and drafts the release, with no signing secret.
+- **Signing** needs all three `APPLE_CERTIFICATE*` / `APPLE_SIGNING_IDENTITY`. In `sign` the certificate goes into a
+  temporary keychain (unlocked for 1 h), which an `always()` step deletes; the `.p12` is written under `umask 077`
+  and the key is usable by `/usr/bin/codesign` only (`security import -T`, not `-A`: review fix N6). `codesign
+  --force --options runtime --timestamp` signs inside out (frameworks and dylibs, helper executables, the bundle),
+  then `codesign --verify --strict --deep`.
+- **Notarization + staple** needs the three `APPLE_API_*` **and** signing: in `sign`, `xcrun notarytool submit
+  --wait` on a zip of the signed `.app`, then `xcrun stapler staple`.
 - **Updater** needs `TAURI_SIGNING_PRIVATE_KEY`, the `TAURI_UPDATER_PUBKEY` variable **and a signed, notarized
   build** (review fix S3: an unsigned build gets no updater config, no key and no `.app.tar.gz`/`.sig`, so no
   installed Cortex can be offered it, whatever `latest.json` says). Its overlay adds `plugins.updater` (that public
   key, the endpoint `https://github.com/<repository>/releases/latest/download/latest.json`) and
   `bundle.createUpdaterArtifacts: false`.
-- **The updater key reaches one step only** (review fix S4). `npm run tauri build` (npm scripts, vite plugins, every
-  `build.rs` and proc-macro) runs without it, and the release job restores no `target/` from the cache. After the
-  build (signed, notarized, stapled), the step «Updater artifact» tars the `.app` (`COPYFILE_DISABLE=1 tar -czf`)
-  and signs it with `npx tauri signer sign --app-version X.Y.Z` (the form smoke-t25a proves writes `version:` into
-  the trusted comment, which the app's `requireSignedVersion` needs); it fails when `version:X.Y.Z` is not in the
-  decoded `.sig`, and «Draft the GitHub Release» checks it again right before `gh release create`.
+- **The updater key reaches one step only** (review fix S4), in `sign`, and the build restores no `target/` from
+  the cache. The signer is the lockfile's `@tauri-apps/cli` alone, installed in `sign` with `npm ci
+  --ignore-scripts` from a lockfile cut down to it (npm checks its integrity). The step «Updater artifact» tars the
+  stapled `.app` (`COPYFILE_DISABLE=1 tar -czf`) and signs it with `tauri signer sign --app-version X.Y.Z` (the form
+  smoke-t25a proves writes `version:` into the trusted comment, which the app's `requireSignedVersion` needs); it
+  fails when `version:X.Y.Z` is not in the decoded `.sig`, and «Draft the GitHub Release» checks it again right
+  before `gh release create`.
+- **Not wired, the owner's settings** (round 2, M3): a GitHub Environment `release` (required reviewer, «tags
+  `v*`» rule) holding the secrets, referenced by `sign` only, and a ruleset on who may create `v*` tags. The
+  preflight's presence booleans are read in `build`: when the secrets move into the Environment, give `build` the
+  same presence (or move the preflight next to `sign`), otherwise `sign`'s check stops the run.
 - **Tests first** (review fix N7): the release job runs `tsc --noEmit`, `npm test` and `cargo test --locked` before
   anything is built or signed.
 - **`latest.json`** is produced only when the build is signed, notarized **and** updater-signed. Without it there is
@@ -4897,13 +4918,26 @@ growing (I28 round 0). It writes nothing in the repo and prints one JSON line
   `cfg(platform)` entries are test-only gates (`agents/detect.rs`, `claude_session/hooks.rs`,
   `mcp_registry/secrets.rs`, `pty/mod.rs`). `scripts/test-portability-lint.sh` runs the lint on fixtures in `/tmp`
   (the reviewers' bypasses, the new patterns, comment and string decoys) with `--lint-only`.
-- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down, compared with a
-  **base commit** (review fixes S5/S8: not `HEAD`, which in CI is the commit under test, so a commit raising both
-  the code and the file passed): `CORTEX_PORTABILITY_BASE` (CI passes the pull request's base sha or the push's
-  `before`; an all-zero sha counts as absent), else in CI `git merge-base HEAD origin/main`, then `HEAD~1`, and the
-  check **fails in CI** when none resolves; locally `HEAD` (uncommitted raises). A higher baseline, a higher entry
-  or a new entry fails, except an entry for a pattern the base's own script did not have yet (a new pattern
-  starts at today's count, and says so in `notes`).
+- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down, **commit by
+  commit** (review fixes S5/S8, round 2 M1): the range starts at the merge base of `HEAD` with
+  `CORTEX_PORTABILITY_BASE` (CI passes the pull request's base sha or the push's `before`; an all-zero sha counts as
+  absent), else in CI the merge base with `origin/main`, then `HEAD~1`, and the check **fails in CI** when none
+  resolves; locally `HEAD` (uncommitted raises). Every commit of the range (first parent) is compared with its own
+  first parent, so a raise in the middle of a push or a pull request fails even if a later commit lowers it back; a
+  range starting before the ratchet files existed starts at the commit that adds them, and in CI a `HEAD` with the
+  files and nothing earlier to compare with fails («no reference») unless it adds them. A higher baseline, a higher
+  entry or a new entry fails, except an entry for a pattern the earlier script did not have, under a name **and** a
+  regex it did not have (a new pattern starts at today's count, and says so in `notes`); a pattern name that
+  disappears (deleted or renamed) fails. Pushes to a branch are never cancelled by the next push
+  (`cancel-in-progress` only for pull requests).
+- **The commit under check does not write its own rules** (round 2, M2). When `scripts/portability.sh` differs from
+  the range's earliest one, `HEAD`'s tree is linted once more with that earlier script's patterns (names and
+  regexes) against `HEAD`'s allowlist: a weakened or deleted pattern still counts. What remains is a review matter
+  (the tokenizer, the workflow file itself): CODEOWNERS with required review on `tauri/scripts/portability.sh`,
+  `tauri/portability-*.json` and `.github/workflows/` is a repository setting.
+  `scripts/test-portability-lint.sh` proves both on a throw-away git repo in `/tmp`: raises at the tip and in the
+  middle, a raised entry, a weakened regex and a renamed pattern fail in every base mode (sha, all-zero, a pull
+  request into a base without the files); a lowered allowlist and the commit adding the files pass.
 - **After a fix.** When the count drops the check passes and says «ratchet: lower windowsErrors to N»: write N in
   `tauri/portability-baseline.json` (and today's date in `measured`) in the same commit. When a file sheds
   Unix-only APIs the check says «ratchet: allowlist can shrink»: lower or remove those entries by hand, or run

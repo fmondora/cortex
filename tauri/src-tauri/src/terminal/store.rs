@@ -27,9 +27,31 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-/// Review fix (T24a S2): the tools a Claude terminal in Read never gets (`--disallowedTools`), as a
-/// Read chat; Bash is left to Claude's own prompt.
-pub const TERMINAL_READ_DISALLOWED: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+/// Review fix (S2, T24 round 2 M4): the tool flags of a Claude terminal in `mode`, taken from the chat's
+/// own (`chat::runner::tool_arguments`, in-folder rules): `--disallowedTools` always, `--tools` in Read
+/// only, never `--allowedTools`.
+pub fn terminal_tool_arguments(
+    mode: ChatMode,
+    perms: &crate::chat::permissions::ChatPermissions,
+    known_mcp: &[String],
+) -> Vec<String> {
+    let chat = crate::chat::runner::tool_arguments(mode, perms, known_mcp, true);
+    let value = |flag: &str| {
+        chat.iter()
+            .position(|a| a == flag)
+            .and_then(|i| chat.get(i + 1).cloned())
+    };
+    let mut out = vec![];
+    if mode == ChatMode::ReadOnly {
+        if let Some(t) = value("--tools") {
+            out.extend(["--tools".to_string(), t]);
+        }
+    }
+    if let Some(d) = value("--disallowedTools").filter(|d| !d.is_empty()) {
+        out.extend(["--disallowedTools".to_string(), d]);
+    }
+    out
+}
 
 /// Bytes to the terminal's view (the `Channel` of the opening).
 pub type Sink = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
@@ -70,6 +92,15 @@ pub trait TerminalLifecycle: Send + Sync {
     /// whether that mode already passed the chat's main-folder rule (review fix S1: the chat is in
     /// the main folder and its workspace is not lost).
     fn chat_mode(&self, record: &TerminalRecord) -> Option<(ChatMode, bool)>;
+    /// T29b (T24 round 2, M4): the bound chat's extra permissions and known MCP servers, so the
+    /// terminal gets the chat's own tool rules (`None`: no chat, or not readable).
+    fn chat_tools(
+        &self,
+        _record: &TerminalRecord,
+        _directory: &str,
+    ) -> Option<(crate::chat::permissions::ChatPermissions, Vec<String>)> {
+        None
+    }
     /// The process started.
     fn started(&self, record: &TerminalRecord);
     /// The process exited (the session owner and the lock are already free). `session_ids` (T29a):
@@ -1134,13 +1165,18 @@ impl TerminalStore {
             }
             claude_extra.push("--permission-mode".to_string());
             claude_extra.push(mode.permission_mode().to_string());
-            // Review fix (S2): «Read» is read-only in a terminal too. `default` alone still lets a
-            // prompt or an allow rule in the user's or the area's settings approve a write; the
-            // writing tools are removed as in a Read chat. Bash stays on Claude's own prompt.
-            if mode == ChatMode::ReadOnly {
-                claude_extra.push("--disallowedTools".to_string());
-                claude_extra.push(TERMINAL_READ_DISALLOWED.join(" "));
-            }
+            // Review fix (S2, round 2 M4): the tab's mode carries the chat's own rules for that mode,
+            // from the same source (`chat::runner::tool_arguments`, with the bound chat's permissions
+            // and MCP servers): its deny list in every mode (Read and Plan: no writing tool and no
+            // Bash unless the chat grants it; Edit: never on the folder's `.git`), and in Read its
+            // tool set too (Read, Glob, Grep: the chat's Read). Nothing is pre-approved
+            // (`--allowedTools`): in a terminal Claude asks (T10a). Plan and Edit keep Claude's own
+            // tool set, which the TUI needs (plan approval, to-dos).
+            let (perms, known) = match (&record.chat_id, self.lifecycle()) {
+                (Some(_), Some(l)) => l.chat_tools(&record, &path).unwrap_or_default(),
+                _ => Default::default(),
+            };
+            claude_extra.extend(terminal_tool_arguments(mode, &perms, &known));
             let theme = claude_theme::for_terminal(
                 &self.data_dir,
                 settings.claude_theme_colors,

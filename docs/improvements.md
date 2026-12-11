@@ -1062,7 +1062,8 @@ reading the code; sizes are rough (S < 1 day, M 1–3 days, L > 3 days).
 4. **Paths, data, menu, trash.** `%APPDATA%\Cortex`, single instance, Recycle Bin, menu and shortcuts (Ctrl on
    Windows). Done when `cargo test` is green on the Windows runner.
 5. **Installer and updates.** NSIS/MSI per-user, Authenticode signing, updater artifact in `latest.json`. Done
-   when the acceptance criteria below pass on a real Windows machine.
+   when the acceptance criteria below pass on a real Windows machine. Specified as T30a–c on 11 Dec 2026:
+   `docs/impl/T30-windows-release-updates.md`.
 
 **Open points (owner: Francesco).**
 - Windows code-signing certificate: company or own.

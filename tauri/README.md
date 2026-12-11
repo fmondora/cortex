@@ -1885,20 +1885,27 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
 - **A Claude terminal follows `/clear` and `/resume` (T29a, I30).** Claude's live session id moves inside the
   TUI (`/clear` starts a new conversation, `/resume` switches to another one) and Cortex now follows it: the
   `--settings` file declares a fifth hook, `SessionStart` (kind `session-start`, its `source` kept; it does not
-  change the pause logic). While Claude runs (and once more on exit, before the turns file is removed) the last
-  event whose `session_id` is a UUID differing from the current one moves the live id (the owner claim moves with
-  it; a new id already owned by another chat or terminal is followed anyway, the claim skipped and logged). The
-  record's `claudeSessionID` — what «Reopen» and the idle pause resume with `--resume` — moves only once that
-  conversation has content (a `UserPromptSubmit` or `Stop`): a `/clear` followed by nothing keeps the previous
-  one. It is saved at once, lowercased, the old id first in `claudeSessionHistory` (a new optional key, at most
-  5, written only when not empty; diagnosis only). A bound chat gets the new id (already started) in the same
-  step, so its next turn and its next «Continue in terminal» resume the latest conversation; the turns copied to
-  the chat when the stretch closes are those of every conversation the terminal had, in order. Events come only
-  from the terminal's own turns file; malformed ids are ignored, case-only differences are no change. If
-  `--resume <latest>` fails at start (a non-zero exit within 5 s) Cortex retries once with the previous id from
-  the history, never `--continue`; if that fails too, the record keeps the latest id and the tab says «Ended ·
-  the session could not be resumed» (`stopReason: "resumeFailed"`). `~/.claude/` is never read. Smoke:
-  `scripts/smoke-t29a.sh` (`CORTEX_SMOKE=terminal-resume-latest`). Hand check with the real `claude`: `/clear`,
+  change the pause logic). While Claude runs (and once more on exit, before the turns file is removed) only a
+  `SessionStart`, or a UUID not seen before in this process, moves the live id; a late line of an earlier session
+  counts for that session and moves nothing back (T29b). The owner claim moves with the live id; a new id already
+  owned by another chat or terminal is followed anyway, the claim skipped and logged, and claimed as soon as it is
+  free. The record's `claudeSessionID` — what «Reopen» and the idle pause resume with `--resume` — moves only once
+  that conversation has content (a `UserPromptSubmit`, a `Stop`, a permission asked, or a `SessionStart` with
+  `source: resume`): a `/clear` followed by nothing keeps the previous one. It is saved at once, lowercased, the
+  old id first in `claudeSessionHistory` if it had content (a new optional key, at most 5, written only when not
+  empty; diagnosis only); «Continue in terminal» on another id does the same. A bound chat gets the new id
+  (already started) in the same step, unless another chat owns or holds that conversation (then the chat keeps
+  its own, logged), so its next turn and its next «Continue in terminal» resume the latest conversation; the
+  turns copied to the chat when the stretch closes are those of every conversation the terminal had, in order.
+  Events come only from the terminal's own turns file; malformed ids are ignored, case-only differences are no
+  change; a turns file left by an exit Cortex never handled (quit, crash) is followed once at the next start. If
+  `--resume <latest>` fails at start — a non-zero exit by itself within 5 s, no `SessionStart` from it, and
+  «No conversation found» in its output — Cortex retries once with the previous id from the history, never
+  `--continue`; the latest id stays first in the history and the bound chat follows the retry only once it is
+  alive. Any other early failure keeps the plain «Process ended (code N)». If the retry fails at start too, or
+  cannot even start, the record keeps the latest id and the tab says «Ended · the session could not be resumed»
+  (`stopReason: "resumeFailed"`). `~/.claude/` is never read. Smoke: `scripts/smoke-t29a.sh`
+  (`CORTEX_SMOKE=terminal-resume-latest`). Hand check with the real `claude`: `/clear`,
   a line, let it idle out, Reopen → the latest conversation.
 - **Permission mode of a terminal Claude (T24a, I25).** Every Claude that Cortex starts in a terminal gets
   exactly one explicit `--permission-mode`, after the session flag and before `--settings`/`--plugin-dir`, on

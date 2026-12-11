@@ -78,9 +78,18 @@ impl HookKind {
         !matches!(self, HookKind::UserPromptSubmit | HookKind::SessionStart)
     }
 
-    /// T29a: the conversation has content (a prompt or an answer): it can be resumed.
-    pub fn is_content(self) -> bool {
-        matches!(self, HookKind::UserPromptSubmit | HookKind::Stop)
+}
+
+impl HookEvent {
+    /// T29a: the conversation has content, so it can be resumed: a prompt, an answer, a permission
+    /// asked (a tool call implies a transcript), or (T29b, L1) a `SessionStart` with `source: resume`
+    /// (a conversation opened with `/resume` has a transcript by definition).
+    pub fn is_content(&self) -> bool {
+        match self.kind {
+            HookKind::UserPromptSubmit | HookKind::Stop | HookKind::PermissionPrompt => true,
+            HookKind::SessionStart => self.text.as_deref() == Some("resume"),
+            HookKind::IdlePrompt => false,
+        }
     }
 }
 
@@ -334,13 +343,29 @@ pub struct SessionTrail {
     pub target: String,
     /// Every session the process had, the launch one first, in the order they appeared.
     pub ids: Vec<String>,
+    /// T29b (L1): the sessions with content (lowercased), the launch one included if it had some.
+    pub content: Vec<String>,
+}
+
+impl SessionTrail {
+    /// T29b (L1): this session had content in this process (or before it, for the launch one).
+    pub fn has_content(&self, session_id: &str) -> bool {
+        self.content.iter().any(|c| c.eq_ignore_ascii_case(session_id))
+    }
+
+    /// T29b (L1): this session appears in the trail.
+    pub fn knows(&self, session_id: &str) -> bool {
+        self.ids.iter().any(|c| c.eq_ignore_ascii_case(session_id))
+    }
 }
 
 /// T29a: follows Claude's live session through the hook events of one process, from the id it was
-/// launched with (`launch_has_content`: it was resumed, so it already has a transcript). An event
-/// moves the live id only if its `session_id` is a UUID differing (case-insensitively) from the live
-/// one; new ids are lowercased. Malformed ids are ignored; events without an id belong to the live
-/// session.
+/// launched with (`launch_has_content`: it was resumed, so it already has a transcript). New ids are
+/// lowercased. Malformed ids are ignored; events without an id belong to the live session.
+///
+/// T29b (M3): only a `SessionStart`, or a UUID not seen yet, moves the live id. A late line of an
+/// earlier session (its `Stop` or idle notice racing the new session's start) counts for that
+/// session's content, and moves neither the live id nor the target.
 pub fn session_trail(
     events: &[HookEvent],
     launch_id: &str,
@@ -354,31 +379,44 @@ pub fn session_trail(
         content.push(launch_id.to_lowercase());
     }
     for e in events {
-        match e.session_id.as_deref().map(str::trim) {
-            None => {}
-            Some(s) if s.eq_ignore_ascii_case(&live) => {}
+        // The session this line belongs to.
+        let of = match e.session_id.as_deref().map(str::trim) {
+            None => live.clone(),
+            Some(s) if s.eq_ignore_ascii_case(&live) => live.clone(),
             Some(s) if crate::chat::model::is_uuid(s) => {
                 let id = s.to_lowercase();
                 match ids.iter().find(|i| i.eq_ignore_ascii_case(&id)) {
-                    Some(known) => live = known.clone(),
+                    Some(known) => {
+                        let known = known.clone();
+                        if e.kind == HookKind::SessionStart {
+                            live = known.clone();
+                        }
+                        known
+                    }
                     None => {
                         ids.push(id.clone());
-                        live = id;
+                        live = id.clone();
+                        id
                     }
                 }
             }
             // Not a UUID (or another session's id that is not one): ignored.
             Some(_) => continue,
+        };
+        let key = of.to_lowercase();
+        if e.is_content() && !content.contains(&key) {
+            content.push(key);
         }
-        let key = live.to_lowercase();
-        if e.kind.is_content() && !content.contains(&key) {
-            content.push(key.clone());
-        }
-        if content.contains(&key) {
+        if content.contains(&live.to_lowercase()) {
             target = live.clone();
         }
     }
-    SessionTrail { live, target, ids }
+    SessionTrail {
+        live,
+        target,
+        ids,
+        content,
+    }
 }
 
 #[cfg(test)]
@@ -518,9 +556,11 @@ mod tests {
             stop(Some(C), "eco"),
         ];
         assert_eq!(session_trail(&events, A, true).target, C);
-        // `/resume` alone does not move the target; back to the launch one moves it back.
+        // T29b (L1): `/resume` alone moves the target too (a resumed conversation has a
+        // transcript); back to the launch one moves it back.
         let t = session_trail(&[start(Some(C), "resume")], A, true);
-        assert_eq!((t.live.as_str(), t.target.as_str()), (C, A));
+        assert_eq!((t.live.as_str(), t.target.as_str()), (C, C));
+        assert!(t.has_content(C));
         let events = [
             start(Some(B), "clear"),
             prompt(Some(B), "x"),
@@ -557,6 +597,66 @@ mod tests {
         );
         assert_eq!((t.live.as_str(), t.target.as_str()), (A, A));
         assert_eq!(t.ids.len(), 1);
+    }
+
+    /// T29b (M3): a late line of an earlier session moves neither the live id nor the target.
+    #[test]
+    fn a_stray_line_of_an_earlier_session_does_not_move_the_live_one() {
+        let events = [
+            prompt(Some(A), "uno"),
+            start(Some(B), "clear"),
+            stop(Some(A), "eco: uno"),
+            prompt(Some(B), "due"),
+        ];
+        let t = session_trail(&events, A, false);
+        assert_eq!((t.live.as_str(), t.target.as_str()), (B, B));
+        let events = [
+            prompt(Some(A), "uno"),
+            start(Some(B), "clear"),
+            prompt(Some(B), "due"),
+            stop(Some(A), "eco: uno"),
+        ];
+        let t = session_trail(&events, A, false);
+        assert_eq!((t.live.as_str(), t.target.as_str()), (B, B));
+        // Its turns still belong to the stretch, in file order.
+        let texts: Vec<String> = turn_messages_of(&events, &t.ids)
+            .into_iter()
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(texts, ["uno", "due", "eco: uno"]);
+        // Before B has content, the stray line keeps the target on A (and live on B).
+        let t = session_trail(&events[..3], A, false);
+        assert_eq!((t.live.as_str(), t.target.as_str()), (B, B));
+        let t = session_trail(
+            &[prompt(Some(A), "uno"), start(Some(B), "clear"), stop(Some(A), "x")],
+            A,
+            false,
+        );
+        assert_eq!((t.live.as_str(), t.target.as_str()), (B, A));
+        // A `SessionStart` of a known id does move it (`/resume` back).
+        let t = session_trail(
+            &[start(Some(B), "clear"), prompt(Some(B), "x"), start(Some(A), "compact")],
+            A,
+            true,
+        );
+        assert_eq!((t.live.as_str(), t.target.as_str()), (A, A));
+    }
+
+    /// T29b (L1): a permission asked is content; which sessions had content is in the trail.
+    #[test]
+    fn content_is_a_prompt_an_answer_a_permission_or_a_resume() {
+        let perm = ev("permission-prompt", Some(B), "message", "ok?");
+        let t = session_trail(&[start(Some(B), "clear"), perm], A, false);
+        assert_eq!(t.target, B);
+        assert!(t.has_content(B) && !t.has_content(A));
+        assert!(t.knows(A) && t.knows(B) && !t.knows(C));
+        let idle = ev("idle-prompt", Some(B), "message", "waiting");
+        let t = session_trail(&[start(Some(B), "clear"), idle], A, false);
+        assert_eq!(t.target, A);
+        assert!(t.content.is_empty());
+        // `startup`, `clear` and `compact` are not content.
+        let t = session_trail(&[start(Some(B), "startup")], A, false);
+        assert_eq!(t.target, A);
     }
 
     /// Windows (T27c): no executable bit, the hook command names its interpreter first.

@@ -70,8 +70,10 @@ pub fn resting() -> bool {
 /// `terminal-mode` (T24a: a Claude Code terminal's explicit permission mode, its linked chat, a mode
 /// change on the tab, a Shell's argv) and `updates` (T25a: the updater on a loopback server with a
 /// throwaway key: found, no install without a click, a tampered artifact refused, the intact one
-/// verified and recorded, the data folder unchanged).
-pub const MODES: [&str; 40] = [
+/// verified and recorded, the data folder unchanged) and `terminal-resume-latest` (T29a: `/clear` in
+/// a Claude terminal and in a chat's live terminal, then the reopen and the chat's next turn resume
+/// the latest conversation).
+pub const MODES: [&str; 41] = [
     "chat",
     "terminal",
     "session",
@@ -112,7 +114,26 @@ pub const MODES: [&str; 40] = [
     ATTACH_MODE,
     TERMINAL_MODE_MODE,
     UPDATES_MODE,
+    RESUME_LATEST_MODE,
 ];
+
+/// T29a (I30): a Claude terminal follows `/clear` and reopens on the latest conversation; its driver
+/// is `resume_smoke.rs`.
+pub const RESUME_LATEST_MODE: &str = "terminal-resume-latest";
+
+/// In this mode only, a «minute» of the idle pause is 400 ms: the fixture's 5 minutes (the minimum)
+/// pause the terminal after 2 s.
+pub const RESUME_LATEST_IDLE_MINUTE: Duration = Duration::from_millis(400);
+
+/// The terminals' configuration: the default, except the idle «minute» of [`RESUME_LATEST_MODE`]
+/// (which exists only in debug builds).
+pub fn terminal_config(mode: Option<&str>) -> crate::terminal::store::TerminalConfig {
+    let mut c = crate::terminal::store::TerminalConfig::default();
+    if mode == Some(RESUME_LATEST_MODE) {
+        c.idle_minute = RESUME_LATEST_IDLE_MINUTE;
+    }
+    c
+}
 
 /// T25a (I27): the in-app updater against a loopback server.
 pub const UPDATES_MODE: &str = "updates";

@@ -326,9 +326,19 @@ pub fn spawn(
 ) -> std::io::Result<Running> {
     let (mut reader, writer) = std::io::pipe()?;
     let writer2 = writer.try_clone()?;
-    let mut cmd = platform::process::command(bin, args)?;
+    let path = platform::process::path_in(env);
+    // Windows, `claude.cmd` (review fix T27 S2): a prompt the batch line cannot carry goes on stdin.
+    let on_stdin = platform::process::prompt_on_stdin(bin, args, path);
+    let mut cmd = match &on_stdin {
+        Some((rest, _)) => platform::process::command_in(bin, rest, path)?,
+        None => platform::process::command_in(bin, args, path)?,
+    };
     cmd.current_dir(cwd)
-        .stdin(Stdio::null())
+        .stdin(if on_stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(writer)
         .stderr(writer2);
     for (k, v) in env {
@@ -337,6 +347,12 @@ pub fn spawn(
     let mut child = platform::process::spawn_in_group(&mut cmd)?;
     // The write ends live in the `Command`: they must be closed here, or the read never ends.
     drop(cmd);
+    if let (Some((_, prompt)), Some(mut stdin)) = (on_stdin, child.stdin.take()) {
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(prompt.as_bytes());
+        });
+    }
     let pid = child.id() as i32;
     let control = Arc::new(ProcControl {
         pid,
@@ -378,7 +394,9 @@ pub fn spawn(
         if let Ok(mut s) = ctl.state.lock() {
             s.exited = true;
         }
-        let (code, signal) = match child.wait() {
+        let waited = child.wait();
+        platform::process::release(pid);
+        let (code, signal) = match waited {
             Ok(st) => (st.code(), platform::process::exit_signal(&st)),
             Err(_) => (None, None),
         };

@@ -923,11 +923,14 @@ impl ChatStore {
         workspace: ChatWorkspace,
         claude_session_id: &str,
     ) -> CortexResult<ChatSummary> {
-        self.create_linked_in_mode(project_id, title, workspace, claude_session_id, None)
+        self.create_linked_in_mode(project_id, title, workspace, claude_session_id, None, false)
     }
 
     /// T24a: like `create_linked`, with the mode the terminal's Claude was started in (`Some`): the
-    /// chat takes it as it is, so chat and process never disagree. `None`: the default chat mode.
+    /// chat takes it, so chat and process never disagree. `None`: the default chat mode.
+    /// Review fix (S1): a writing mode in the main folder is kept only when the terminal's tab
+    /// recorded the main-folder confirmation (`main_folder_write_confirmed`); otherwise Read, as for
+    /// every chat (the terminal itself never starts unconfirmed Edit there either).
     pub fn create_linked_in_mode(
         &self,
         project_id: &str,
@@ -935,22 +938,18 @@ impl ChatStore {
         workspace: ChatWorkspace,
         claude_session_id: &str,
         started_in: Option<ChatMode>,
+        main_folder_write_confirmed: bool,
     ) -> CortexResult<ChatSummary> {
         self.gate.check()?;
         let pid = up(project_id);
         self.ensure_loaded(&pid);
         let workspace = sessions::resolve_workspace(&self.data_dir, &pid, &workspace)
             .map_err(CortexError::Conflict)?;
-        let mode = match started_in {
-            Some(m) => m,
-            None => {
-                let mut mode = self.prefs().default_mode.unwrap_or_default();
-                if mode.writes() && workspace.is_main() {
-                    mode = ChatMode::ReadOnly;
-                }
-                mode
-            }
-        };
+        let confirmed = started_in.is_some() && main_folder_write_confirmed;
+        let mut mode = started_in.unwrap_or_else(|| self.prefs().default_mode.unwrap_or_default());
+        if mode.writes() && workspace.is_main() && !confirmed {
+            mode = ChatMode::ReadOnly;
+        }
         let mut c = Conversation::new(&pid, mode, workspace, self.project_defaults(&pid));
         c.title = title.trim().to_string();
         if c.title.is_empty() {

@@ -1078,6 +1078,20 @@ reading the code; sizes are rough (S < 1 day, M 1–3 days, L > 3 days).
 - `cargo test` and vitest are green on the Windows runner.
 - macOS tests and smokes are unchanged and green.
 
+**Backlog after the T27 review (deferred on 11 Dec 2026, review `/tmp/cortex-T27-review.md`).** Three nits are
+left for a later round; none affects macOS, and each needs a Windows machine (or a design call) to be done right.
+- **N5 · Recycle Bin path.** `bots/store.rs` and `cortex_agent.rs` return `shell:RecycleBinFolder\<name>`, a fake
+  path. The fix is an enum (`Recycled` | `MovedTo(PathBuf)`) through the trash callers and their IPC/UI text, a
+  cross-cutting change on the macOS call sites too; deferred so this round leaves macOS byte-identical.
+- **N7 · soft stop in release builds.** With `windows_subsystem = "windows"` there is no console, so Ctrl+Break never
+  arrives: every Stop waits the grace and ends with exit code 1 instead of «killed». Skipping the wait and marking
+  `killed` needs the exit-reporting path (`exit_signal`, the chat/terminal/Session «killed» states) reworked and
+  checked on a real Windows desktop session, which CI (it has a console) cannot show.
+- **N8 · reparse points.** `fs_safety` refuses every reparse point, so OneDrive Files-On-Demand (Known Folder Move)
+  notes are refused. Refusing only name surrogates (`IsReparseTagNameSurrogate`, via
+  `GetFileInformationByHandleEx(FileAttributeTagInfo)`) is the right rule, but it relaxes a security check and needs
+  real OneDrive and junction cases on Windows to prove it; not done blind from the Mac.
+
 Related: I27.
 
 ## I29 · Areas show a live activity dot, like bots · `usability`

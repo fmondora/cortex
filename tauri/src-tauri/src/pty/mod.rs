@@ -10,7 +10,7 @@
 use crate::platform::process;
 use crate::terminal::activity::BellScanner;
 use crate::terminal::command::TerminalCommand;
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -112,9 +112,15 @@ struct ExitState {
     delivered: bool,
 }
 
+type Killer = Arc<Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>>;
+
 pub struct PtyProcess {
     pid: i32,
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    /// `None` once closed as the soft stop (Windows: closing the ConPTY; never on macOS).
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    /// The hard stop when the platform could not adopt the child (Windows, review fix T27 S5):
+    /// portable-pty's own kill. `None` on macOS (adopting always succeeds there).
+    killer: Killer,
     writer: Sender<Vec<u8>>,
     exit: Arc<(Mutex<ExitState>, Condvar)>,
 }
@@ -151,7 +157,11 @@ impl PtyProcess {
         // The slave stays with the child only: so reading ends when the program closes.
         drop(pair.slave);
         let pid = child.process_id().map(|p| p as i32).unwrap_or(0);
-        process::adopt(pid);
+        let killer: Killer = Arc::new(Mutex::new(if process::adopt(pid) {
+            None
+        } else {
+            Some(child.clone_killer())
+        }));
         let mut reader = pair
             .master
             .try_clone_reader()
@@ -199,7 +209,11 @@ impl PtyProcess {
                 if let Ok(mut s) = exit_w.0.lock() {
                     s.exited = true;
                 }
-                let (code, signal) = match child.wait() {
+                let waited = child.wait();
+                if pid > 0 {
+                    process::release(pid);
+                }
+                let (code, signal) = match waited {
                     Ok(st) if st.signal().is_some() => (None, true),
                     Ok(st) => (Some(st.exit_code() as i32), false),
                     Err(_) => (None, true),
@@ -231,7 +245,8 @@ impl PtyProcess {
 
         Ok(PtyProcess {
             pid,
-            master: Mutex::new(pair.master),
+            master: Mutex::new(Some(pair.master)),
+            killer,
             writer: wtx,
             exit,
         })
@@ -248,6 +263,7 @@ impl PtyProcess {
 
     pub fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
         let m = self.master.lock().map_err(|_| "PTY not available")?;
+        let m = m.as_ref().ok_or("PTY not available")?;
         m.resize(PtySize {
             rows: rows.max(1),
             cols: cols.max(1),
@@ -259,23 +275,44 @@ impl PtyProcess {
 
     pub fn size(&self) -> Option<(u16, u16)> {
         let m = self.master.lock().ok()?;
-        m.get_size().ok().map(|s| (s.cols, s.rows))
+        m.as_ref()?.get_size().ok().map(|s| (s.cols, s.rows))
     }
 
     /// Group of the foreground job in the PTY (with an interactive shell it may differ from the child).
     pub fn foreground_group(&self) -> Option<i32> {
         let m = self.master.lock().ok()?;
-        process::pty_foreground_group(&**m)
+        process::pty_foreground_group(&**m.as_ref()?)
     }
 
     pub fn has_exited(&self) -> bool {
         self.exit.0.lock().map(|s| s.exited).unwrap_or(true)
     }
 
+    /// The platform's hard stop failed to reach the child (no job): portable-pty's kill, before the
+    /// `SIGKILL` step. `None` on macOS.
+    fn kill_fallback(&self) -> Option<process::WillSend> {
+        self.killer.lock().ok()?.as_ref()?;
+        let killer = Arc::clone(&self.killer);
+        Some(Arc::new(move |sig| {
+            if sig == process::SIGKILL {
+                if let Some(k) = killer.lock().ok().as_mut().and_then(|k| k.as_mut()) {
+                    let _ = k.kill();
+                }
+            }
+        }))
+    }
+
     /// Escalating signals to the child's group and to the foreground job's.
     pub fn terminate(&self, signals: &[i32], interval: Duration) {
         if self.has_exited() && !process::group_alive(self.pid) {
             return;
+        }
+        if process::PTY_SOFT_STOP_IS_CLOSE {
+            // Windows: closing the pseudo console is the soft stop (CTRL_CLOSE_EVENT to its
+            // processes); the signals that follow are the waits and the hard stop.
+            if let Ok(mut m) = self.master.lock() {
+                m.take();
+            }
         }
         let mut groups = vec![self.pid];
         if let Some(fg) = self.foreground_group() {
@@ -300,7 +337,12 @@ impl PtyProcess {
                     Arc::new(|| true),
                 )
             };
-            process::escalate(g, signals, interval, is_done, None, Some(reaped));
+            let fallback = if g == self.pid {
+                self.kill_fallback()
+            } else {
+                None
+            };
+            process::escalate(g, signals, interval, is_done, fallback, Some(reaped));
         }
     }
 
@@ -318,6 +360,9 @@ impl PtyProcess {
         }
         if !self.has_exited() {
             process::signal(self.pid, process::SIGKILL);
+            if let Some(kill) = self.kill_fallback() {
+                kill(process::SIGKILL);
+            }
         }
     }
 

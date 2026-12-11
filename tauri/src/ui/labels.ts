@@ -178,6 +178,7 @@ export const L = {
 
   // Common actions
   cancel: 'Cancel',
+  confirm: 'Confirm',
   save: 'Save',
   rename: 'Rename',
   remove: 'Remove',
@@ -341,6 +342,12 @@ export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'P
 
 /** T24a: the confirmation before a running Claude terminal restarts in another mode. */
 export const restartInModeQuestion = (mode: ChatMode) => `Restart Claude in ${MODE_LABEL[mode]} mode? A turn in progress is interrupted.`
+
+/** Review fix (T24a N4): on a stopped Claude terminal, picking a mode starts Claude in it. */
+export const startInModeHint = 'Picking a mode starts Claude in it.'
+
+/** Review fix (T24a S1): Rust's words when Edit in the main folder has no confirmation (`conflict`). */
+export const MAIN_FOLDER_WRITE_CONFLICT = 'Writing in the main area folder needs a confirmation.'
 
 /** T12: fixed phrases and sentence fragments (not navigation, so not in sentence case). */
 export const P = {

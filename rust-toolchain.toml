@@ -1,0 +1,7 @@
+# Review fix (T25b N7): the Rust toolchain of every build, test and release is pinned here, not taken from
+# whatever `stable` the runner image (or a laptop) has today. At the repository root so every working directory
+# CI uses (`rustup target add` from the root, `cargo` from tauri/src-tauri) resolves the same toolchain.
+# Raise it on purpose, in its own commit. Targets are added by the workflows (`rustup target add`).
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"

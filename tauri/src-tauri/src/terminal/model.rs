@@ -120,6 +120,11 @@ pub struct TerminalRecord {
     /// chat's mode, otherwise Settings › Chat's default. Never `auto` nor `bypassPermissions`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<ChatMode>,
+    /// Review fix (T24a S1): Edit in the area's main folder was confirmed on this terminal's tab (the
+    /// same confirmation a chat asks). Without it a writing mode in the main folder starts as Read. New
+    /// optional key, written only when true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub main_folder_write_confirmed: bool,
     /// T24a: keys this version does not know, written back as they were.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
@@ -152,6 +157,8 @@ impl<'de> Deserialize<'de> for TerminalRecord {
             stop_reason: Option<Value>,
             #[serde(default)]
             permission_mode: Option<Value>,
+            #[serde(default)]
+            main_folder_write_confirmed: Option<Value>,
             #[serde(flatten)]
             extra: serde_json::Map<String, Value>,
         }
@@ -177,6 +184,9 @@ impl<'de> Deserialize<'de> for TerminalRecord {
             permission_mode: r
                 .permission_mode
                 .and_then(|v| serde_json::from_value(v).ok()),
+            // Lenient and strict at once: only a literal `true` counts as a confirmation.
+            main_folder_write_confirmed: r.main_folder_write_confirmed
+                == Some(Value::Bool(true)),
             extra: r.extra,
         })
     }

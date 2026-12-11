@@ -1,7 +1,9 @@
 # T25b: a v* tag builds a universal macOS Cortex and drafts a GitHub Release (docs/impl/T25-updates.md §3).
 # The logic is in tauri/scripts/release-preflight.sh (tested by tauri/scripts/smoke-t25b.sh); this file only wires it.
 # Each signing step runs only when its secrets exist; without them the draft is a prerelease with a
-# Cortex-X.Y.Z-universal-UNSIGNED.zip and no latest.json. Releases are always drafts: publishing is manual.
+# Cortex-X.Y.Z-universal-UNSIGNED.zip, no updater and no latest.json. Releases are always drafts: publishing is manual.
+# Review fixes: the build never sees the updater key (one later step tars and signs the stapled .app, S4); the
+# tests run before the build (N7); the toolchain is pinned by ../../rust-toolchain.toml (N7).
 name: Release
 
 on:
@@ -29,6 +31,7 @@ jobs:
         id: pre
         env:
           TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
           HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
           HAS_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
           HAS_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
@@ -50,10 +53,10 @@ jobs:
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
+          # No target/: a restored build tree would feed the signing job (review fix S4).
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            tauri/src-tauri/target
           key: release-cargo-${{ hashFiles('tauri/src-tauri/Cargo.lock') }}
           restore-keys: release-cargo-
 
@@ -61,12 +64,30 @@ jobs:
         working-directory: tauri
         run: npm ci
 
+      # Review fix (N7): the tagged commit passes the same checks as CI before anything is built or signed.
+      - name: tsc --noEmit
+        working-directory: tauri
+        run: npx tsc --noEmit -p .
+
+      - name: vitest
+        working-directory: tauri
+        run: npm test
+
+      - name: Front-end build (for the Rust tests)
+        working-directory: tauri
+        run: npx vite build
+
+      - name: cargo test
+        working-directory: tauri/src-tauri
+        run: cargo test --locked
+
       - name: Developer ID certificate in a temporary keychain
         if: steps.pre.outputs.sign == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
+          umask 077
           KEYCHAIN="$RUNNER_TEMP/cortex-signing.keychain-db"
           KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$KEYCHAIN_PASSWORD"
@@ -74,7 +95,7 @@ jobs:
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/cortex-certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cortex-certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -t cert -f pkcs12 -k "$KEYCHAIN"
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm -f "$RUNNER_TEMP/cortex-certificate.p12"
@@ -87,17 +108,16 @@ jobs:
           umask 077
           printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/cortex-notary.p8"
 
+      # No updater key here (review fix S4): `npm run tauri build` runs npm scripts, vite plugins, every build.rs
+      # and proc-macro; the overlay sets `createUpdaterArtifacts: false`.
       - name: Build (universal, .app)
         working-directory: tauri
         env:
           SIGN: ${{ steps.pre.outputs.sign }}
           NOTARIZE: ${{ steps.pre.outputs.notarize }}
-          UPDATER: ${{ steps.pre.outputs.updater }}
           IN_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           IN_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           IN_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          IN_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          IN_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ "$SIGN" = true ]; then
             export APPLE_SIGNING_IDENTITY="$IN_APPLE_SIGNING_IDENTITY"
@@ -106,35 +126,47 @@ jobs:
             export APPLE_API_ISSUER="$IN_APPLE_API_ISSUER" APPLE_API_KEY="$IN_APPLE_API_KEY"
             export APPLE_API_KEY_PATH="$RUNNER_TEMP/cortex-notary.p8"
           fi
-          if [ "$UPDATER" = true ]; then
-            export TAURI_SIGNING_PRIVATE_KEY="$IN_TAURI_SIGNING_PRIVATE_KEY"
-            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$IN_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
-          fi
           OUT="$RUNNER_TEMP/release"
-          unset IN_APPLE_SIGNING_IDENTITY IN_APPLE_API_ISSUER IN_APPLE_API_KEY IN_TAURI_SIGNING_PRIVATE_KEY IN_TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          unset IN_APPLE_SIGNING_IDENTITY IN_APPLE_API_ISSUER IN_APPLE_API_KEY
           npm run tauri -- build --ci --target universal-apple-darwin --bundles app --config "$OUT/overlay.json"
 
       - name: Package the artifacts
         env:
           ARTIFACT: ${{ steps.pre.outputs.artifact }}
-          UPDATER: ${{ steps.pre.outputs.updater }}
-          LATEST: ${{ steps.pre.outputs.latestJson }}
-          TAG: ${{ github.ref_name }}
-          REPO: ${{ github.repository }}
         run: |
           OUT="$RUNNER_TEMP/release"
           BUNDLE="tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos"
           mkdir -p "$OUT/assets"
           ditto -c -k --keepParent "$BUNDLE/Cortex Tauri.app" "$OUT/assets/$ARTIFACT"
-          if [ "$UPDATER" = true ]; then
-            VERSION="${TAG#v}"
-            cp "$BUNDLE/Cortex Tauri.app.tar.gz" "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz"
-            cp "$BUNDLE/Cortex Tauri.app.tar.gz.sig" "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig"
+
+      # The only step with the updater key (review fix S4): tar the stapled .app, sign it with the version in the
+      # signature's trusted comment, and refuse a .sig without `version:<version>` (the app requires it).
+      - name: Updater artifact (tar the stapled .app, sign it)
+        if: steps.pre.outputs.updater == 'true'
+        working-directory: tauri
+        env:
+          VERSION: ${{ steps.pre.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          BUNDLE="src-tauri/target/universal-apple-darwin/release/bundle/macos"
+          TGZ="$OUT/assets/Cortex-$VERSION-universal.app.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "$TGZ" -C "$BUNDLE" "Cortex Tauri.app"
+          npx --no-install tauri signer sign --app-version "$VERSION" "$TGZ"
+          if ! base64 -d < "$TGZ.sig" | grep -q "version:$VERSION"; then
+            echo "The updater signature does not carry version:$VERSION: every installed app would refuse it."
+            exit 1
           fi
-          if [ "$LATEST" = true ]; then
-            zsh tauri/scripts/release-preflight.sh latest "$OUT" "https://github.com/$REPO/releases/download/$TAG" "$OUT/assets/Cortex-${TAG#v}-universal.app.tar.gz.sig"
-            cp "$OUT/latest.json" "$OUT/assets/latest.json"
-          fi
+
+      - name: latest.json
+        if: steps.pre.outputs.latestJson == 'true'
+        env:
+          VERSION: ${{ steps.pre.outputs.version }}
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          zsh tauri/scripts/release-preflight.sh latest "$OUT" "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig"
+          cp "$OUT/latest.json" "$OUT/assets/latest.json"
           ls -l "$OUT/assets"
 
       - name: Draft the GitHub Release
@@ -143,8 +175,13 @@ jobs:
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ steps.pre.outputs.prerelease }}
           VERSION: ${{ steps.pre.outputs.version }}
+          UPDATER: ${{ steps.pre.outputs.updater }}
         run: |
           OUT="$RUNNER_TEMP/release"
+          # Review fix (S4): a signed updater artifact must carry its version, checked again right before publishing.
+          if [ "$UPDATER" = true ]; then
+            base64 -d < "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig" | grep -q "version:$VERSION" || { echo "updater .sig without version:$VERSION"; exit 1; }
+          fi
           FLAGS="--draft"
           if [ "$PRERELEASE" = true ]; then FLAGS="$FLAGS --prerelease"; fi
           gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/notes.md" "$OUT"/assets/*

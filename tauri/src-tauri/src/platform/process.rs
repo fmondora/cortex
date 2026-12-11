@@ -21,11 +21,11 @@ use std::time::Duration;
 pub type Signal = i32;
 
 pub use imp::{
-    adopt, exit_signal, group_alive, is_alive, pid_alive, process_args, program_name,
-    pty_foreground_group, shell_env, signal, signal_group, spawn_in_group, terminal_agent,
-    wait_exit_no_reap, FALLBACK_SHELL, HAS_LOGIN_SHELL, INTERACTIVE_SHELL_ARGS,
-    PATH_LIST_SEPARATOR, PLATFORM_INTERPRETERS, PLATFORM_WRAPPERS, SHELL_ENV_KEY, SIGABRT, SIGBUS,
-    SIGHUP, SIGINT, SIGKILL, SIGSEGV, SIGTERM,
+    adopt, batch_args_refused, exit_signal, group_alive, is_alive, pid_alive, process_args,
+    program_name, pty_foreground_group, release, shell_env, signal, signal_group, spawn_in_group,
+    terminal_agent, wait_exit_no_reap, FALLBACK_SHELL, HAS_LOGIN_SHELL, INTERACTIVE_SHELL_ARGS,
+    PATH_LIST_SEPARATOR, PLATFORM_INTERPRETERS, PLATFORM_WRAPPERS, PTY_SOFT_STOP_IS_CLOSE,
+    SHELL_ENV_KEY, SIGABRT, SIGBUS, SIGHUP, SIGINT, SIGKILL, SIGSEGV, SIGTERM, SMOKE_SHELL_ARGV,
 };
 
 pub type IsDone = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -103,6 +103,60 @@ pub fn shell_command(command: &str) -> (PathBuf, Vec<String>) {
 /// `cmd.exe` ([`cmd_line`]); `cmd.exe /c <command>` (pipelines) passes the command as written.
 pub fn command<S: AsRef<OsStr>>(program: &Path, args: &[S]) -> std::io::Result<Command> {
     imp::command(program, args)
+}
+
+/// [`command`] for a child whose `PATH` will be `path` (`None`: Cortex's own). macOS: the same as
+/// [`command`] (std resolves a bare name with the child's `PATH`). Windows (review fix T27 S1): a bare
+/// name (no folder, no extension) is looked up in that `PATH` × `PATHEXT` first, so `npm`/`npx` (`.cmd`
+/// shims, which std never finds: it appends `.exe` only) run through `cmd.exe` like any batch file.
+pub fn command_in<S: AsRef<OsStr>>(
+    program: &Path,
+    args: &[S],
+    path: Option<&OsStr>,
+) -> std::io::Result<Command> {
+    imp::command_in(program, args, path)
+}
+
+/// Review fix (T27 S2): a `claude -p <prompt>` whose prompt a batch-file launcher cannot carry (a line
+/// break, or a command line past cmd.exe's limit) goes on stdin instead: `Some((args without the prompt,
+/// prompt))`. macOS: always `None` (the argv is unchanged).
+pub fn prompt_on_stdin(
+    program: &Path,
+    args: &[String],
+    path: Option<&OsStr>,
+) -> Option<(Vec<String>, String)> {
+    imp::prompt_on_stdin(program, args, path)
+}
+
+/// The `PATH` of an environment list (Windows names are case-insensitive: `Path`).
+pub fn path_in(env: &[(String, String)]) -> Option<&OsStr> {
+    env.iter()
+        .rev()
+        .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+        .map(|(_, v)| OsStr::new(v.as_str()))
+}
+
+/// cmd.exe's command-line limit (8191 characters), with a margin for `cmd.exe` and its switches.
+pub const CMD_LINE_LIMIT: usize = 8000;
+
+/// The pure part of [`prompt_on_stdin`]: `-p <prompt>` first, the launcher a batch file, and the line
+/// not carriable. Tested on every target.
+pub fn split_prompt_for_batch(
+    program: &str,
+    args: &[String],
+    is_batch: bool,
+) -> Option<(Vec<String>, String)> {
+    if !is_batch || args.len() < 2 || args[0] != "-p" {
+        return None;
+    }
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let carried = cmd_line(program, &refs).is_some_and(|l| l.len() <= CMD_LINE_LIMIT);
+    if carried {
+        return None;
+    }
+    let mut rest = vec![args[0].clone()];
+    rest.extend(args[2..].iter().cloned());
+    Some((rest, args[1].clone()))
 }
 
 /// The folders searched after the login shell's PATH (macOS: Homebrew, `/usr/local/bin`,
@@ -218,15 +272,30 @@ pub fn quote_for_cmd(arg: &str) -> Option<String> {
 }
 
 /// The raw text after `cmd.exe` that runs `program` (a batch file) with `args`:
-/// `/d /s /c ""<program>" "<arg>" …"`. `/d`: no AutoRun commands; `/s`: only the outer quotes are
-/// stripped. `None` if an argument cannot be carried.
+/// `/e:ON /v:OFF /d /s /c ""<program>" "<arg>" …"`. `/v:OFF`: no delayed expansion, so `!VAR!` stays
+/// literal even when the registry turns it on (review fix T27 S3, as Rust std's batch launcher);
+/// `/e:ON`: command extensions, which `%%cd:~,%` needs; `/d`: no AutoRun commands; `/s`: only the
+/// outer quotes are stripped. `None` if an argument cannot be carried.
 pub fn cmd_line(program: &str, args: &[&str]) -> Option<String> {
     let mut line = quote_for_cmd(program)?;
     for a in args {
         line.push(' ');
         line.push_str(&quote_for_cmd(a)?);
     }
-    Some(format!("/d /s /c \"{line}\""))
+    Some(format!("/e:ON /v:OFF /d /s /c \"{line}\""))
+}
+
+/// Review fix (T27 N3): the characters an argument may not hold when a terminal agent is a batch file
+/// (CreateProcess runs it through `cmd.exe /c` with C-runtime quoting, where `%` expands even inside
+/// quotes). Tested on every target.
+pub const BATCH_ARG_REFUSED: &[char] = &['%', '!', '^', '&', '|', '<', '>', '"', '\n', '\r'];
+
+/// The arguments of [`BATCH_ARG_REFUSED`] (pure).
+pub fn refused_batch_args(args: &[String]) -> Vec<String> {
+    args.iter()
+        .filter(|a| a.contains(BATCH_ARG_REFUSED))
+        .cloned()
+        .collect()
 }
 
 #[cfg(unix)]
@@ -250,12 +319,17 @@ mod imp {
     pub const SHELL_ENV_KEY: &str = "SHELL";
     /// A terminal's shell runs as a login shell.
     pub const INTERACTIVE_SHELL_ARGS: &[&str] = &["-l"];
+    /// Review fix (T27 N2): the Shell argv the T24a smoke expects, as a literal (the smoke sets
+    /// `SHELL=/bin/sh`), not derived from the code under test.
+    pub const SMOKE_SHELL_ARGV: Option<&str> = Some("/bin/sh -l");
     /// The agents' PATH comes from a login shell (`$SHELL -l -c`).
     pub const HAS_LOGIN_SHELL: bool = true;
     pub const PATH_LIST_SEPARATOR: char = ':';
     /// Programs that run other commands, beyond the shared lists (none on macOS).
     pub const PLATFORM_WRAPPERS: &[&str] = &[];
     pub const PLATFORM_INTERPRETERS: &[&str] = &[];
+    /// A PTY's soft stop is a signal (SIGHUP/SIGTERM), never closing the PTY.
+    pub const PTY_SOFT_STOP_IS_CLOSE: bool = false;
 
     pub fn command<S: AsRef<std::ffi::OsStr>>(
         program: &std::path::Path,
@@ -304,7 +378,35 @@ mod imp {
     }
 
     /// Puts an already started process (the PTY's child) in a group: on macOS it already leads one.
-    pub fn adopt(_pid: i32) {}
+    pub fn adopt(_pid: i32) -> bool {
+        true
+    }
+
+    /// Nothing is kept per process on Unix.
+    pub fn release(_pid: i32) {}
+
+    /// std resolves a bare name with the child's `PATH`: the same as [`command`].
+    pub fn command_in<S: AsRef<std::ffi::OsStr>>(
+        program: &std::path::Path,
+        args: &[S],
+        _path: Option<&std::ffi::OsStr>,
+    ) -> std::io::Result<Command> {
+        command(program, args)
+    }
+
+    /// Every argument is carried by `exec`: never on stdin.
+    pub fn prompt_on_stdin(
+        _program: &std::path::Path,
+        _args: &[String],
+        _path: Option<&std::ffi::OsStr>,
+    ) -> Option<(Vec<String>, String)> {
+        None
+    }
+
+    /// No batch files: nothing refused.
+    pub fn batch_args_refused(_exe: &str, _args: &[String]) -> Vec<String> {
+        vec![]
+    }
 
     /// `$SHELL`, as the environment has it.
     pub fn shell_env() -> Option<String> {
@@ -338,7 +440,11 @@ mod imp {
     }
 
     /// To the group only (`kill(-pid, sig)`), never to a bare pid: safe after the leader was reaped.
+    /// Review fix (T27 N1): never for `pid <= 0` (`kill(0, …)` would hit Cortex's own group).
     pub fn signal_group(pid: i32, sig: Signal) {
+        if pid <= 0 {
+            return;
+        }
         // SAFETY: only the group we created; if it is gone, ESRCH.
         unsafe {
             libc::kill(-pid, sig);
@@ -456,40 +562,55 @@ mod imp {
     pub const FALLBACK_SHELL: &str = "cmd.exe";
     pub const SHELL_ENV_KEY: &str = "COMSPEC";
     pub const INTERACTIVE_SHELL_ARGS: &[&str] = &[];
+    /// The T24a smoke runs on macOS only: no literal here (the smoke derives it).
+    pub const SMOKE_SHELL_ARGV: Option<&str> = None;
     /// No login shell: the agents' PATH is the app's `PATH` (with `PATHEXT`).
     pub const HAS_LOGIN_SHELL: bool = false;
     pub const PATH_LIST_SEPARATOR: char = ';';
     /// The Windows programs that run other commands (the Bash permission lists).
-    /// Names as [`program_name`] gives them (no extension, lower case); `~8.3` stands for any 8.3
-    /// short name (`POWERS~1.EXE`), which could alias anything. The `.exe` forms stay as a second net.
+    /// Names as [`program_name`] gives them (no extension, lower case: an `.exe` entry could never
+    /// match, review fix T27 N4); `~8.3` stands for any 8.3 short name (`POWERS~1.EXE`), which could
+    /// alias anything. With the common LOLBins that download, build or run code.
     pub const PLATFORM_WRAPPERS: &[&str] = &[
         "cmd",
-        "cmd.exe",
         "start",
         "runas",
         "schtasks",
         "wmic",
         "rundll32",
-        "rundll32.exe",
         "regsvr32",
         "mshta",
         "msiexec",
         "wsl",
-        "wsl.exe",
         "forfiles",
         "pcalua",
         "conhost",
+        "bitsadmin",
+        "certutil",
+        "msbuild",
+        "installutil",
+        "regasm",
+        "regsvcs",
+        "cmstp",
+        "mavinject",
+        "odbcconf",
+        "msdt",
+        "ftp",
+        "explorer",
         super::WINDOWS_SHORT_NAME,
     ];
     pub const PLATFORM_INTERPRETERS: &[&str] = &[
         "powershell",
-        "powershell.exe",
-        "pwsh.exe",
+        "powershell_ise",
+        "pwsh",
         "wscript",
         "cscript",
         "hh",
-        "bash.exe",
+        "bash",
     ];
+    /// A ConPTY child's soft stop is closing the pseudo console (it sends `CTRL_CLOSE_EVENT`): the
+    /// child is in no process group of ours (review fix T27 S5).
+    pub const PTY_SOFT_STOP_IS_CLOSE: bool = true;
 
     /// See [`super::windows_program_name`].
     pub fn program_name(program: &str) -> String {
@@ -529,7 +650,70 @@ mod imp {
             .is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe") || n.eq_ignore_ascii_case("cmd"))
     }
 
+    /// A bare name (no folder, no extension) found in `path` (`None`: Cortex's `PATH`) × `PATHEXT`:
+    /// the first match, as cmd.exe would run it.
+    fn resolve_bare(program: &Path, path: Option<&OsStr>) -> Option<PathBuf> {
+        let name = program.to_str()?;
+        if name.is_empty() || is_path_like(name) || program.extension().is_some() {
+            return None;
+        }
+        let path = path
+            .map(OsStr::to_os_string)
+            .or_else(|| std::env::var_os("PATH"))?;
+        std::env::split_paths(&path)
+            .filter(|d| !d.as_os_str().is_empty())
+            .flat_map(|d| executable_candidates(&d.to_string_lossy(), name))
+            .map(PathBuf::from)
+            .find(|c| c.is_file())
+    }
+
+    /// The batch file `program` runs as: itself, or the `.cmd`/`.bat` a bare name resolves to.
+    fn batch_program(program: &Path, path: Option<&OsStr>) -> Option<PathBuf> {
+        if is_batch(program) {
+            return Some(program.to_path_buf());
+        }
+        resolve_bare(program, path).filter(|p| is_batch(p))
+    }
+
+    /// Review fix (T27 S1): a bare name that resolves to a batch file runs through cmd.exe; anything
+    /// else is left to std (which appends `.exe` only).
+    pub fn command_in<S: AsRef<OsStr>>(
+        program: &Path,
+        args: &[S],
+        path: Option<&OsStr>,
+    ) -> std::io::Result<Command> {
+        match resolve_bare(program, path) {
+            Some(found) if is_batch(&found) => resolved_command(&found, args),
+            _ => resolved_command(program, args),
+        }
+    }
+
     pub fn command<S: AsRef<OsStr>>(program: &Path, args: &[S]) -> std::io::Result<Command> {
+        command_in(program, args, None)
+    }
+
+    /// Review fix (T27 S2): see [`super::prompt_on_stdin`].
+    pub fn prompt_on_stdin(
+        program: &Path,
+        args: &[String],
+        path: Option<&OsStr>,
+    ) -> Option<(Vec<String>, String)> {
+        let batch = batch_program(program, path);
+        let shown = batch.as_deref().unwrap_or(program).to_string_lossy();
+        super::split_prompt_for_batch(&shown, args, batch.is_some())
+    }
+
+    /// Review fix (T27 N3): a terminal agent that is a batch file gets CreateProcess's own
+    /// `cmd.exe /c` and C-runtime quoting (portable-pty), so cmd.exe's special characters are refused.
+    pub fn batch_args_refused(exe: &str, args: &[String]) -> Vec<String> {
+        if batch_program(Path::new(exe), None).is_some() {
+            super::refused_batch_args(args)
+        } else {
+            vec![]
+        }
+    }
+
+    fn resolved_command<S: AsRef<OsStr>>(program: &Path, args: &[S]) -> std::io::Result<Command> {
         let invalid =
             || std::io::Error::new(std::io::ErrorKind::InvalidInput, "argument not valid");
         let strs: Vec<&str> = args
@@ -594,6 +778,9 @@ mod imp {
     struct Tree {
         job: HANDLE,
         process: HANDLE,
+        /// Spawned by us with `CREATE_NEW_PROCESS_GROUP`: Ctrl+Break reaches this group only. An
+        /// adopted ConPTY child is in no group of ours (review fix T27 S5).
+        own_group: bool,
     }
 
     // SAFETY: kernel handles, usable from any thread; closed once, under the registry's lock.
@@ -718,7 +905,11 @@ mod imp {
                     return Err(e);
                 }
             };
-            let tree = Tree { job, process };
+            let tree = Tree {
+                job,
+                process,
+                own_group: true,
+            };
             // SAFETY: valid job and process handles.
             if unsafe { AssignProcessToJobObject(tree.job, tree.process) } == 0 {
                 return Err(std::io::Error::last_os_error());
@@ -744,10 +935,14 @@ mod imp {
     }
 
     /// Puts a process already running (the PTY's child, started by ConPTY) in a new job. Processes
-    /// it started before this call are not in the job (README «Windows»).
-    pub fn adopt(pid: i32) {
-        if pid <= 0 || trees().contains_key(&pid) {
-            return;
+    /// it started before this call are not in the job (README «Windows»). `false`: no job, so the
+    /// signals cannot reach it (the caller keeps another way to end it, review fix T27 S5).
+    pub fn adopt(pid: i32) -> bool {
+        if pid <= 0 {
+            return false;
+        }
+        if trees().contains_key(&pid) {
+            return true;
         }
         // SAFETY: plain Win32 calls; every handle is owned by the entry or closed here.
         unsafe {
@@ -760,16 +955,38 @@ mod imp {
                 pid as u32,
             );
             if process.is_null() {
-                return;
+                return false;
             }
             let Ok(job) = new_job() else {
                 CloseHandle(process);
-                return;
+                return false;
             };
-            let tree = Tree { job, process };
-            if AssignProcessToJobObject(tree.job, tree.process) != 0 {
-                trees().insert(pid, tree);
+            let tree = Tree {
+                job,
+                process,
+                own_group: false,
+            };
+            if AssignProcessToJobObject(tree.job, tree.process) == 0 {
+                return false;
             }
+            trees().insert(pid, tree);
+            true
+        }
+    }
+
+    /// Review fix (T27 S4): after the waiter has reaped the child, its entry (a job and a process
+    /// handle) is dropped once the tree is empty. A tree with processes left keeps its entry: closing
+    /// the job would kill them; `is_alive`/`group_alive` drop it once they are gone.
+    pub fn release(pid: i32) {
+        if pid <= 0 {
+            return;
+        }
+        let mut t = trees();
+        let empty = t
+            .get(&pid)
+            .is_some_and(|tree| active_processes(tree.job) == 0 && !process_alive(tree.process));
+        if empty {
+            t.remove(&pid);
         }
     }
 
@@ -830,7 +1047,8 @@ mod imp {
     }
 
     /// `SIGKILL`: `TerminateJobObject` (the whole tree). The soft ones: Ctrl+Break to the child's
-    /// process group, which only reaches it when Cortex shares its console (README «Windows»).
+    /// process group, which only reaches it when Cortex shares its console (README «Windows»), and
+    /// only for a group we created (an adopted ConPTY child gets nothing).
     pub fn signal(pid: i32, sig: Signal) {
         if pid <= 0 {
             return;
@@ -843,7 +1061,7 @@ mod imp {
         unsafe {
             if sig == SIGKILL {
                 TerminateJobObject(tree.job, 1);
-            } else {
+            } else if tree.own_group {
                 GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid as u32);
             }
         }
@@ -996,8 +1214,69 @@ mod tests {
                 &["--resume", "a b", "x&y"]
             )
             .as_deref(),
-            Some(r#"/d /s /c ""C:\Program Files\nodejs\claude.cmd" "--resume" "a b" "x&y"""#)
+            Some(
+                r#"/e:ON /v:OFF /d /s /c ""C:\Program Files\nodejs\claude.cmd" "--resume" "a b" "x&y"""#
+            )
         );
+        assert!(cmd_line("x.cmd", &["!PATH!"])
+            .unwrap()
+            .starts_with("/e:ON /v:OFF /d /s /c "));
+    }
+
+    #[test]
+    fn a_prompt_a_batch_file_cannot_carry_goes_on_stdin() {
+        let args = |p: &str| -> Vec<String> { vec!["-p".into(), p.into(), "--verbose".into()] };
+        // Not a batch file, or a prompt the line carries: the argv is unchanged.
+        assert_eq!(
+            split_prompt_for_batch("claude.exe", &args("a\nb"), false),
+            None
+        );
+        assert_eq!(
+            split_prompt_for_batch("claude.cmd", &args("one line"), true),
+            None
+        );
+        // A line break, or past cmd.exe's limit: the prompt leaves the argv.
+        let expected = |p: &str| {
+            Some((
+                vec!["-p".to_string(), "--verbose".to_string()],
+                p.to_string(),
+            ))
+        };
+        assert_eq!(
+            split_prompt_for_batch("claude.cmd", &args("a\nb"), true),
+            expected("a\nb")
+        );
+        let long = "x".repeat(CMD_LINE_LIMIT);
+        assert_eq!(
+            split_prompt_for_batch("claude.cmd", &args(&long), true),
+            expected(&long)
+        );
+        // Only `-p <prompt>` first.
+        let other = vec!["--resume".to_string(), "a\nb".to_string()];
+        assert_eq!(split_prompt_for_batch("claude.cmd", &other, true), None);
+    }
+
+    #[test]
+    fn a_batch_agent_refuses_the_characters_cmd_reads() {
+        let args: Vec<String> = [
+            "--model",
+            "sonnet",
+            "C:\\100%\\x",
+            "a!b",
+            "a^b",
+            "a&b",
+            "a|b",
+            "a<b",
+            "a>b",
+            "a\"b",
+            "a\nb",
+            "a\rb",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(refused_batch_args(&args), args[2..].to_vec());
+        assert!(refused_batch_args(&["--model".into(), "C:\\Users\\a b".into()]).is_empty());
     }
 
     #[test]
@@ -1040,6 +1319,17 @@ mod windows_tests {
 
     #[test]
     fn a_tree_of_three_processes_is_stopped_with_no_survivor() {
+        stop_a_tree_of_three(&[SIGTERM, SIGKILL]);
+    }
+
+    /// Review fix (T27 S10): under `cargo test` the first Ctrl+Break already ends the tree, so the
+    /// twin above never reaches `TerminateJobObject`. This one sends the hard stop only.
+    #[test]
+    fn a_tree_of_three_processes_is_killed_by_its_job() {
+        stop_a_tree_of_three(&[SIGKILL]);
+    }
+
+    fn stop_a_tree_of_three(signals: &[Signal]) {
         let mut cmd = command(
             Path::new("cmd.exe"),
             &[
@@ -1064,7 +1354,7 @@ mod windows_tests {
         assert!(is_alive(pid) && group_alive(pid));
         escalate(
             pid,
-            &[SIGTERM, SIGKILL],
+            signals,
             Duration::from_millis(300),
             Arc::new(move || !group_alive(pid)),
             None,
@@ -1090,8 +1380,10 @@ mod windows_tests {
         let mut child = spawn_in_group(&mut cmd).unwrap();
         let pid = child.id() as i32;
         wait_exit_no_reap(pid);
-        assert!(!pid_alive(pid as u32) || !is_alive(pid));
+        assert!(!is_alive(pid));
         assert_eq!(child.wait().unwrap().code(), Some(3));
+        release(pid);
+        assert!(imp::job_process_ids(pid).is_empty());
     }
 
     #[test]
@@ -1105,5 +1397,53 @@ mod windows_tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[a b][x&y]");
+    }
+
+    /// Review fix (T27 S1): a bare name that is a `.cmd` shim on the child's PATH (npm, npx) starts,
+    /// through `command_in` and through a declared check.
+    #[test]
+    fn a_bare_cmd_shim_on_the_path_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("cortex-t27-npx.cmd"),
+            "@echo off\r\necho shim [%~1]\r\n",
+        )
+        .unwrap();
+        let path = std::env::join_paths(std::iter::once(dir.path().to_path_buf()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
+        .unwrap();
+        let out = command_in(Path::new("cortex-t27-npx"), &["a b"], Some(&path))
+            .unwrap()
+            .env("PATH", &path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "shim [a b]");
+
+        let def = crate::checks::CheckDef {
+            command: vec!["cortex-t27-npx".into(), "x".into()],
+            timeout: 30,
+            summary: None,
+        };
+        let opts = crate::checks::RunOptions {
+            path_env: Some(path.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let report = crate::checks::run("shim", &def, dir.path(), &opts).unwrap();
+        assert_eq!(report.steps[0].exit, Some(0), "{:?}", report.steps);
+    }
+
+    /// Review fix (T27 S2): a prompt with a line break for a `.cmd` agent leaves the argv.
+    #[test]
+    fn a_multi_line_prompt_for_a_cmd_agent_goes_on_stdin() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("claude.cmd");
+        std::fs::write(&shim, "@echo off\r\n").unwrap();
+        let args: Vec<String> = vec!["-p".into(), "one\ntwo".into(), "--verbose".into()];
+        let (rest, prompt) = prompt_on_stdin(&shim, &args, None).unwrap();
+        assert_eq!(rest, vec!["-p".to_string(), "--verbose".to_string()]);
+        assert_eq!(prompt, "one\ntwo");
+        assert_eq!(prompt_on_stdin(Path::new("claude.exe"), &args, None), None);
     }
 }

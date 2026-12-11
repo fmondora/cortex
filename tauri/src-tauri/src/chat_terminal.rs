@@ -18,6 +18,8 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 pub const TURN_RUNNING: &str = "A turn is running: wait for it to finish or Stop it.";
+/// The same words as `ChatStore::set_mode`: the UI shows the main-folder confirmation on them.
+pub const MAIN_FOLDER_WRITE: &str = "Writing in the main area folder needs a confirmation.";
 
 pub struct ChatTerminals {
     chats: Arc<ChatStore>,
@@ -175,12 +177,16 @@ impl ChatTerminals {
     /// mode with it (the chat is the source of truth); then Claude restarts in the same tab with
     /// `--resume <session>` (`--session-id` if never used) and the new mode. A turn in progress is
     /// interrupted: the UI asks first when the process is running.
+    ///
+    /// Review fix (S1): the chat's rule holds on the tab too. A writing mode in the main folder (or a
+    /// lost worktree) needs `confirm_main_folder_write`; without it `Conflict` and nothing changes.
     #[allow(clippy::too_many_arguments)]
     pub fn set_terminal_mode(
         &self,
         project: &ProjectRef,
         terminal_id: &str,
         mode: ChatMode,
+        confirm_main_folder_write: bool,
         cols: u16,
         rows: u16,
         sink: Sink,
@@ -195,13 +201,17 @@ impl ChatTerminals {
                 "Only a Claude Code terminal has a permission mode.".into(),
             ));
         }
+        if mode.writes() && !confirm_main_folder_write && terminals.starts_in_main_folder(&record)
+        {
+            return Err(CortexError::Conflict(MAIN_FOLDER_WRITE.into()));
+        }
         if let Some(cid) = &record.chat_id {
             if self.chats.open(&project.id, cid).is_ok() {
-                // The choice on the tab is explicit: it counts as the main-folder confirmation.
-                self.chats.set_mode(&project.id, cid, mode, true)?;
+                self.chats
+                    .set_mode(&project.id, cid, mode, confirm_main_folder_write)?;
             }
         }
-        terminals.set_permission_mode(terminal_id, mode)?;
+        terminals.set_permission_mode(terminal_id, mode, confirm_main_folder_write)?;
         terminals.reopen(project, terminal_id, cols, rows, false, sink)
     }
 }
@@ -220,12 +230,12 @@ impl TerminalLifecycle for ChatTerminals {
         args
     }
 
-    fn chat_mode(&self, record: &TerminalRecord) -> Option<ChatMode> {
+    fn chat_mode(&self, record: &TerminalRecord) -> Option<(ChatMode, bool)> {
         let cid = record.chat_id.as_ref()?;
         self.chats
             .open(&record.project_id, cid)
             .ok()
-            .map(|c| c.mode)
+            .map(|c| (c.mode, c.workspace.is_main() && !c.workspace_lost))
     }
 
     fn started(&self, record: &TerminalRecord) {
@@ -272,6 +282,7 @@ impl TerminalLifecycle for ChatTerminals {
             return;
         };
         // T24a: the chat takes the mode the process was started with (not the Settings default).
+        // Review fix (S1): an Edit in the main folder carries over only with the tab's confirmation.
         let started_in = record
             .permission_mode
             .unwrap_or_else(|| terminals.claude_mode(record));
@@ -281,6 +292,7 @@ impl TerminalLifecycle for ChatTerminals {
             Self::workspace_of(record),
             sid,
             Some(started_in),
+            record.main_folder_write_confirmed,
         ) else {
             return;
         };

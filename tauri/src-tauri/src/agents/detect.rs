@@ -70,7 +70,12 @@ pub fn run_short(
 ) -> Option<ShortResult> {
     let (mut reader, writer) = std::io::pipe().ok()?;
     let writer2 = writer.try_clone().ok()?;
-    let mut cmd = platform::process::command(Path::new(program), args).ok()?;
+    let mut cmd = platform::process::command_in(
+        Path::new(program),
+        args,
+        env.and_then(platform::process::path_in),
+    )
+    .ok()?;
     cmd.stdin(Stdio::null()).stdout(writer).stderr(writer2);
     if let Some(env) = env {
         cmd.env_clear();
@@ -89,7 +94,9 @@ pub fn run_short(
     });
     let (wtx, wrx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = wtx.send(child.wait());
+        let st = child.wait();
+        platform::process::release(pid);
+        let _ = wtx.send(st);
     });
     let (status, timed_out) = match wrx.recv_timeout(timeout) {
         Ok(Ok(st)) => (st.code(), false),

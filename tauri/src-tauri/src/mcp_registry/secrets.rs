@@ -170,13 +170,15 @@ pub struct FileStore {
     lock: Mutex<()>,
 }
 
-/// `/tmp/...` or `/private/tmp/...`, with no `..`: the only places a [`FileStore`] may live.
+/// `/tmp/...` or `/private/tmp/...`, with no `..`: the only places a [`FileStore`] may live. Windows:
+/// also under `%TEMP%` (review fix T27 S7, [`crate::platform::paths::is_scratch`]; never on macOS).
 pub fn in_tmp(path: &Path) -> bool {
     let s = path.to_string_lossy();
-    (s.starts_with("/tmp/") || s.starts_with("/private/tmp/"))
+    ((s.starts_with("/tmp/") || s.starts_with("/private/tmp/"))
         && !path
             .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
+            .any(|c| matches!(c, std::path::Component::ParentDir)))
+        || crate::platform::paths::is_scratch(path)
 }
 
 impl FileStore {

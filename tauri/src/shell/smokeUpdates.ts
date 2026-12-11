@@ -20,6 +20,7 @@ async function until(what: string, pred: (v: UpdateView | null) => boolean, api:
 export async function runUpdatesSmoke(api: IpcClient) {
   let found: string | null = null
   let tamperedRefused = false
+  let secondRefused = false
   let error: string | null = null
   try {
     const v = await until('the update', (x) => x?.state.kind === 'available' || x?.state.kind === 'failed', api)
@@ -27,17 +28,19 @@ export async function runUpdatesSmoke(api: IpcClient) {
     found = v.update?.version ?? null
     // No click for 3 s: nothing may download.
     await new Promise((r) => setTimeout(r, 3_000))
-    await api.smokeUpdatesReport({ phase: 'waited', found, tamperedRefused: false, error: null })
+    await api.smokeUpdatesReport({ phase: 'waited', found, tamperedRefused: false, secondRefused: false, error: null })
     // First Install: the server serves the tampered artifact.
     await useUpdates.getState().install(api)
     const a = await api.updaterStatus()
     tamperedRefused = a.state.kind === 'refused'
-    // Second Install: the intact one verifies and reaches the recorder.
+    // Second Install: the intact one verifies and reaches the recorder. In the review-fix variants
+    // (wrong key, signed-version mismatch) its signature is refused as well: Rust checks which.
     await useUpdates.getState().install(api)
     const b = await api.updaterStatus()
-    if (b.state.kind !== 'restartToFinish') throw new Error(`after the intact artifact: ${b.state.kind === 'failed' || b.state.kind === 'refused' ? b.state.message : b.state.kind}`)
+    secondRefused = b.state.kind === 'refused'
+    if (b.state.kind !== 'restartToFinish' && !secondRefused) throw new Error(`after the intact artifact: ${b.state.kind === 'failed' ? b.state.message : b.state.kind}`)
   } catch (e) {
     error = String((e as Error)?.message ?? e)
   }
-  await api.smokeUpdatesReport({ phase: 'end', found, tamperedRefused, error }).catch(() => undefined)
+  await api.smokeUpdatesReport({ phase: 'end', found, tamperedRefused, secondRefused, error }).catch(() => undefined)
 }

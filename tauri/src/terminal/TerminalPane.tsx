@@ -10,7 +10,7 @@ import { TERMINAL_PROGRAMS } from '../ipc/types'
 import { useApp } from '../state/store'
 import { pausedText, terminalLabel, terminalMode, useWork, type OpenConflict, type PendingOpen } from '../state/work'
 import { useChats } from '../state/chats'
-import { L, MODE_LABEL, P, restartInModeQuestion } from '../ui/labels'
+import { L, MAIN_FOLDER_WRITE_CONFLICT, MODE_LABEL, P, restartInModeQuestion, startInModeHint } from '../ui/labels'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { RunningList } from '../attention/RunningList'
 import { useAttention } from '../state/attention'
@@ -82,9 +82,23 @@ const MODES: ChatMode[] = ['readOnly', 'plan', 'edit']
 
 /**
  * T24a: the mode label of a Claude terminal and its menu (Read / Plan / Edit, as in the chat footer).
- * Another mode restarts Claude in the same tab; a running process asks first.
+ * Another mode restarts Claude in the same tab; a running process asks first. Review fixes: Edit in the
+ * area's main folder asks the chat footer's main-folder confirmation (S1); on a stopped terminal the
+ * menu says that picking a mode starts Claude (N4).
  */
-export function TerminalModeMenu({ mode, live, disabled, onPick }: { mode: ChatMode; live: boolean; disabled?: boolean; onPick(mode: ChatMode): void }) {
+export function TerminalModeMenu({
+  mode,
+  live,
+  mainFolder,
+  disabled,
+  onPick,
+}: {
+  mode: ChatMode
+  live: boolean
+  mainFolder: boolean
+  disabled?: boolean
+  onPick(mode: ChatMode, confirmMainFolderWrite: boolean): void
+}) {
   const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState<ChatMode | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -101,11 +115,12 @@ export function TerminalModeMenu({ mode, live, disabled, onPick }: { mode: ChatM
       window.removeEventListener('keydown', onKey)
     }
   }, [open])
+  const needsMain = (m: ChatMode) => m === 'edit' && mainFolder
   const pick = (m: ChatMode) => {
     if (m === mode) return setOpen(false)
-    if (live) return setConfirming(m)
+    if (live || needsMain(m)) return setConfirming(m)
     setOpen(false)
-    onPick(m)
+    onPick(m, false)
   }
   return (
     <div ref={box} className="relative">
@@ -132,9 +147,15 @@ export function TerminalModeMenu({ mode, live, disabled, onPick }: { mode: ChatM
               <span className={m === mode ? 'font-medium' : ''}>{MODE_LABEL[m]}</span>
             </button>
           ))}
+          {!live && (
+            <p className="px-2 pt-1 pb-0.5 text-[11.5px] text-muted" data-testid="terminal-mode-starts">
+              {startInModeHint}
+            </p>
+          )}
           {confirming && (
             <div role="alertdialog" className="m-1 rounded-lg border border-line bg-bubble px-2.5 py-2 text-[12.5px]" data-testid="terminal-mode-confirm">
-              {restartInModeQuestion(confirming)}
+              {needsMain(confirming) && <p data-testid="terminal-mode-main-folder">{P.editMainFolderWarning}</p>}
+              {live && <p>{restartInModeQuestion(confirming)}</p>}
               <div className="mt-1.5 flex gap-2">
                 <button
                   type="button"
@@ -143,10 +164,10 @@ export function TerminalModeMenu({ mode, live, disabled, onPick }: { mode: ChatM
                     const m = confirming
                     setConfirming(null)
                     setOpen(false)
-                    onPick(m)
+                    onPick(m, needsMain(m))
                   }}
                 >
-                  {L.restart}
+                  {live ? L.restart : L.confirm}
                 </button>
                 <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={() => setConfirming(null)}>
                   {L.cancel}
@@ -224,6 +245,8 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
   const [, setRenderer] = useState<RendererState | null>(null)
   const [searching, setSearching] = useState(false)
   const [reopenConflict, setReopenConflict] = useState<string | null>(null)
+  // Review fix (S1): Rust asked for the main-folder confirmation (the terminal's worktree is gone).
+  const [mainConfirm, setMainConfirm] = useState<ChatMode | null>(null)
   const [reopening, setReopening] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const settings = useWork((s) => s.terminalSettings)
@@ -342,21 +365,31 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
       .finally(() => setReopening(false))
   }
   // T24a: another mode restarts Claude in this tab (with `--resume`), with this view's grid and bytes.
-  const changeMode = (mode: ChatMode) => {
+  // Review fixes: the main-folder refusal (nothing changed, the process is untouched) asks the
+  // confirmation (S1); a busy folder offers «Start anyway» as Reopen does, in the new mode (N3).
+  const changeMode = (mode: ChatMode, confirmMainFolderWrite: boolean) => {
     const api = useWork.getState().api
     if (!api || !entry || !id || reopening) return
     setError(null)
     setReopenConflict(null)
+    setMainConfirm(null)
     setReopening(true)
+    const attachedBefore = entry.target
     entry.target = null
     api
-      .setTerminalMode(pid, id, mode, entry.term.cols, entry.term.rows, (b) => entry.write(b))
+      .setTerminalMode(pid, id, mode, confirmMainFolderWrite, entry.term.cols, entry.term.rows, (b) => entry.write(b))
       .then(
         () => {
           entry.target = id
           entry.term.focus()
         },
-        (e: CortexError) => setError(e.message),
+        (e: CortexError) => {
+          if (e.kind === 'conflict' && e.message === MAIN_FOLDER_WRITE_CONFLICT) {
+            entry.target = attachedBefore
+            setMainConfirm(mode)
+          } else if (e.kind === 'conflict') setReopenConflict(e.message)
+          else setError(e.message)
+        },
       )
       .finally(() => {
         setReopening(false)
@@ -379,7 +412,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
               {entry.renderer.kind === 'webgl' ? 'WebGL' : 'DOM'}
             </span>
           )}
-          {mode && <TerminalModeMenu mode={mode} live={live} disabled={reopening} onPick={changeMode} />}
+          {mode && <TerminalModeMenu mode={mode} live={live} mainFolder={!info.terminal.workspace.sessionID} disabled={reopening} onPick={changeMode} />}
           {live && info.terminal.chatID && (
             <button type="button" onClick={() => void useWork.getState().returnToChat(pid, info.terminal.chatID!)} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 hover:bg-hover" data-testid="return-to-chat">
               <MessageSquare className="size-3" aria-hidden />
@@ -412,6 +445,17 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
             Start anyway
           </button>
           <button type="button" onClick={() => setReopenConflict(null)} className="rounded-full border border-line px-3 py-0.5">
+            {L.cancel}
+          </button>
+        </div>
+      )}
+      {mainConfirm && (
+        <div className="flex items-center gap-2 border-b border-line px-4 py-1.5 text-[12.5px]" role="alert" data-testid="terminal-mode-main-confirm">
+          <span className="flex-1">{P.editMainFolderWarning}</span>
+          <button type="button" onClick={() => changeMode(mainConfirm, true)} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
+            {L.confirm}
+          </button>
+          <button type="button" onClick={() => setMainConfirm(null)} className="rounded-full border border-line px-3 py-0.5">
             {L.cancel}
           </button>
         </div>

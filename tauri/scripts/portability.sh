@@ -9,17 +9,28 @@
 #     without `bundled` (SQLite's C needs the Windows SDK headers), a placeholder `icons/icon.ico` when the
 #     crate has none, and a stub `llvm-rc` on PATH (tauri-build compiles a Windows resource file). The repo
 #     crate is never modified. The target dir persists between runs (warm runs are incremental).
-#  2. lint: Unix/macOS-only APIs in `tauri/src-tauri/src/**/*.rs` (whole-line comments excluded), counted
-#     per file and pattern, checked against `tauri/portability-allowlist.json`. `src/platform/` is always
-#     allowed.
+#  2. lint: Unix/macOS-only APIs and platform `cfg`s in `tauri/src-tauri/src/**/*.rs`, counted per file and
+#     pattern, checked against `tauri/portability-allowlist.json`. `src/platform/` is always allowed.
+#     Review fixes (S6/S9): comments are removed by a small tokenizer (`//…`, nested `/*…*/`, string, raw
+#     string and char literals respected) instead of skipping lines by their first characters, and every
+#     `use` item is expanded (`use std::os::{unix::io::AsRawFd, fd::AsFd};` over several lines counts as
+#     `std::os::unix::io::AsRawFd` and `std::os::fd::AsFd`) before the patterns run.
 # Fails when the error count exceeds `tauri/portability-baseline.json`, when a file outside the allowlist
-# has a hit or a count exceeds its entry, or when the baseline or an allowlist entry is higher than in
-# `git show HEAD:` (both only shrink). Prints one JSON line on stdout; details on stderr. Exit 0/1.
+# has a hit or a count exceeds its entry, or when the baseline or an allowlist entry is higher than at the
+# BASE commit (both only shrink). An entry for a pattern the base's script did not have yet may start at
+# today's count (a new pattern); every other new or higher entry fails. Prints one JSON line on stdout;
+# details on stderr. Exit 0/1.
+#
+# BASE (review fixes S5/S8): CORTEX_PORTABILITY_BASE (CI: the pull request's base sha, or the pushed range's
+# `before`; an all-zero sha counts as absent). Without it: in CI (`CI=true`) `git merge-base HEAD origin/main`,
+# then `HEAD~1`, and the check FAILS when none resolves; locally `HEAD` (uncommitted raises).
 #
 # Options:
 #   --no-tests              plain `cargo check` (lib + bin only); for measurements, same rules
 #   --generate-allowlist    rewrite the allowlist from today's tree (raising an entry still fails)
-# Env: CORTEX_PORTABILITY_DIR (default /tmp/cortex-portability).
+#   --lint-only             only the lint and the ratchet (no compile count); for the lint's own tests
+# Env: CORTEX_PORTABILITY_DIR (default /tmp/cortex-portability), CORTEX_PORTABILITY_BASE, CI,
+#      CORTEX_PORTABILITY_SRC (lint another tree, for the lint's own tests).
 # Prerequisite: `rustup target add x86_64-pc-windows-msvc` (never installed by this script).
 set -u
 REPO="${0:A:h:h:h}"
@@ -44,6 +55,8 @@ PLATFORM_PREFIX = CRATE_REL + "/src/platform/"
 args = sys.argv[1:]
 with_tests = "--no-tests" not in args
 generate = "--generate-allowlist" in args
+lint_only = "--lint-only" in args
+LINT_SRC = os.environ.get("CORTEX_PORTABILITY_SRC") or os.path.join(CRATE, "src")
 
 # Pattern name -> regex. Names are the keys of the allowlist.
 PATTERNS = {
@@ -63,8 +76,19 @@ PATTERNS = {
     "getpwuid": r"\bgetpwuid",
     "flock": r"\bflock\b|\bLOCK_EX\b",
     "O_NOFOLLOW": r"\bO_NOFOLLOW\b",
+    # Review fixes (S6/S9).
+    "std::os::fd": r"std::os::fd\b",
+    "RawFd": r"\b(?:AsRawFd|FromRawFd|IntoRawFd|RawFd|AsFd|OwnedFd|BorrowedFd)\b",
+    "nix::": r"\bnix::",
+    "rustix::": r"\brustix::",
+    "windows_sys": r"\bwindows_sys\b",
+    "std::os::windows": r"std::os::windows",
 }
 COMPILED = {k: re.compile(v) for k, v in PATTERNS.items()}
+# Spec rule 2: no platform `cfg` outside src/platform/. Counted by `cfg_hits` (balanced parentheses).
+CFG_PATTERNS = ("cfg(platform)", "cfg!(platform)")
+CFG_WORD = re.compile(r"\b(?:unix|windows|target_os|target_family)\b")
+CFG_START = re.compile(r"(?<![\w!])cfg(?:_attr)?\s*\(|\bcfg!\s*\(")
 
 
 def log(msg):
@@ -76,37 +100,220 @@ def read_json(path):
         return json.load(f)
 
 
-def head_json(rel):
-    r = subprocess.run(["git", "-C", REPO, "show", "HEAD:" + rel], capture_output=True)
-    if r.returncode != 0:
+def git(*a):
+    return subprocess.run(["git", "-C", REPO, *a], capture_output=True)
+
+
+def resolve_base():
+    """(sha, how) of the commit the ratchet compares with, or (None, why)."""
+    def commit(ref):
+        r = git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
+        return r.stdout.decode().strip() if r.returncode == 0 and r.stdout.strip() else None
+    env = (os.environ.get("CORTEX_PORTABILITY_BASE") or "").strip()
+    if env and set(env) != {"0"}:
+        sha = commit(env)
+        if sha:
+            return sha, "CORTEX_PORTABILITY_BASE"
+        if os.environ.get("CI") == "true":
+            return None, "CORTEX_PORTABILITY_BASE %s is not a commit here (fetch-depth?)" % env
+    if os.environ.get("CI") == "true":
+        r = git("merge-base", "HEAD", "origin/main")
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.decode().strip(), "merge-base origin/main"
+        sha = commit("HEAD~1")
+        if sha:
+            return sha, "HEAD~1"
+        return None, "no base commit resolves in CI (set CORTEX_PORTABILITY_BASE, fetch the history)"
+    sha = commit("HEAD")
+    return (sha, "HEAD") if sha else (None, "not a git checkout")
+
+
+def base_text(base, rel):
+    if base is None:
+        return None
+    r = git("show", base + ":" + rel)
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+
+
+def base_json(base, rel):
+    t = base_text(base, rel)
+    if t is None:
         return None
     try:
-        return json.loads(r.stdout)
+        return json.loads(t)
     except ValueError:
         return None
 
 
+def base_patterns(base):
+    """Pattern names of the base's own script (None: no script there, every pattern counts as known)."""
+    t = base_text(base, "tauri/scripts/portability.sh")
+    if t is None:
+        return None
+    names = set()
+    block = re.search(r"^PATTERNS = \{(.*?)^\}", t, re.S | re.M)
+    if block:
+        names.update(re.findall(r'^\s*"([^"]+)":\s*r', block.group(1), re.M))
+    m = re.search(r"^CFG_PATTERNS = \(([^)]*)\)", t, re.M)
+    if m:
+        names.update(re.findall(r'"([^"]+)"', m.group(1)))
+    return names
+
+
 # ---------------------------------------------------------------- lint
+def strip_comments(src):
+    """Rust source without its comments (replaced by spaces, newlines kept). String, byte string, raw string
+    and char literals are kept as they are (the runtime patterns live in them); lifetimes are not literals."""
+    out = []
+    i, n = 0, len(src)
+    ident = lambda c: c.isalnum() or c == "_"
+    while i < n:
+        c = src[i]
+        if c == "/" and src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif c == "/" and src.startswith("/*", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if src.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif src.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            out.append("".join(ch if ch == "\n" else " " for ch in src[i:j]))
+            i = j
+        elif c in "rb" and (i == 0 or not ident(src[i - 1])) and re.match(r'(?:br|rb|r)#*"', src[i:i + 300]):
+            m = re.match(r'(?:br|rb|r)(#*)"', src[i:])
+            close = '"' + m.group(1)
+            j = src.find(close, i + m.end())
+            j = n if j < 0 else j + len(close)
+            out.append(src[i:j])
+            i = j
+        elif c == '"':
+            j = i + 1
+            while j < n and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+            out.append(src[i:j + 1])
+            i = j + 1
+        elif c == "'":
+            # A char literal ('x', '\n', '\u{..}', '\''), otherwise a lifetime or a label.
+            if i + 1 < n and src[i + 1] == "\\":
+                j = src.find("'", i + 3)
+                j = n - 1 if j < 0 else j
+                out.append(src[i:j + 1])
+                i = j + 1
+            elif i + 2 < n and src[i + 2] == "'":
+                out.append(src[i:i + 3])
+                i += 3
+            else:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def split_top(s, sep=","):
+    parts, depth, cur = [], 0, []
+    for ch in s:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        if ch == sep and depth == 0:
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    parts.append("".join(cur))
+    return [p.strip() for p in parts if p.strip()]
+
+
+def expand_use(tree):
+    """`a::{b::{c, d}, e}` -> [`a::b::c`, `a::b::d`, `a::e`]; `self` names the prefix itself."""
+    # One space at most, none around `::`, braces and commas (`Ext as _` keeps its words apart).
+    tree = re.sub(r"\s*(::|[{},])\s*", r"\1", re.sub(r"\s+", " ", tree)).strip()
+    brace = tree.find("{")
+    if brace < 0:
+        return [tree]
+    depth, end = 0, len(tree) - 1
+    for k in range(brace, len(tree)):
+        depth += {"{": 1, "}": -1}.get(tree[k], 0)
+        if depth == 0:
+            end = k
+            break
+    prefix, inner = tree[:brace], tree[brace + 1:end]
+    out = []
+    for item in split_top(inner):
+        if item == "self":
+            out.append(prefix.rstrip(":"))
+        else:
+            out.extend(prefix + x for x in expand_use(item))
+    return out
+
+
+USE_ITEM = re.compile(r"\buse\s+([^;]+);", re.S)
+
+
+def normalise(src):
+    """Comments out, every `use` item replaced by its expanded paths on one line."""
+    code = strip_comments(src)
+    return USE_ITEM.sub(lambda m: "use " + "; use ".join(expand_use(m.group(1))) + ";", code)
+
+
+def cfg_hits(code):
+    """(`cfg(...)`/`cfg_attr(...)` naming a platform, `cfg!(...)` naming one) in normalised code."""
+    attr = macro = 0
+    for m in CFG_START.finditer(code):
+        depth, j = 1, m.end()
+        while j < len(code) and depth:
+            depth += {"(": 1, ")": -1}.get(code[j], 0)
+            j += 1
+        inner = code[m.end():j]
+        # `cfg_attr(pred, attr…)`: only the predicate counts.
+        if m.group(0).startswith("cfg_attr"):
+            inner = split_top(inner.replace("(", "{").replace(")", "}"))[0] if inner else ""
+        if CFG_WORD.search(inner):
+            if "!" in m.group(0):
+                macro += 1
+            else:
+                attr += 1
+    return attr, macro
+
+
+def lint_text(src):
+    """{pattern: count} for one file's source."""
+    code = normalise(src)
+    hits = {}
+    for pat, rx in COMPILED.items():
+        k = len(rx.findall(code))
+        if k:
+            hits[pat] = k
+    attr, macro = cfg_hits(code)
+    if attr:
+        hits["cfg(platform)"] = attr
+    if macro:
+        hits["cfg!(platform)"] = macro
+    return hits
+
+
 def lint():
     counts = {}
-    src = os.path.join(CRATE, "src")
-    for root, dirs, files in os.walk(src):
+    for root, dirs, files in os.walk(LINT_SRC):
         dirs.sort()
         for name in sorted(files):
             if not name.endswith(".rs"):
                 continue
             path = os.path.join(root, name)
-            rel = os.path.relpath(path, REPO)
+            rel = os.path.join(CRATE_REL, "src", os.path.relpath(path, LINT_SRC))
             with open(path, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    s = line.lstrip()
-                    if s.startswith("//") or s.startswith("/*") or s.startswith("*"):
-                        continue
-                    for pat, rx in COMPILED.items():
-                        n = len(rx.findall(line))
-                        if n:
-                            counts.setdefault(rel, {}).setdefault(pat, 0)
-                            counts[rel][pat] += n
+                hits = lint_text(f.read())
+            if hits:
+                counts[rel] = hits
     return counts
 
 
@@ -307,24 +514,36 @@ def main():
     if shrinkable:
         notes.append("ratchet: allowlist can shrink (%d entries): %s" % (len(shrinkable), "; ".join(shrinkable[:10])))
 
-    # Neither file may be raised against HEAD.
+    # Neither file may be raised against the base commit (review fixes S5/S8: not HEAD, which in CI is the
+    # commit under test itself).
+    base, how = resolve_base()
+    result["base"] = {"commit": base[:12] if base else None, "from": how}
+    if base is None and os.environ.get("CI") == "true":
+        problems.append("ratchet: " + how)
     raised = []
-    head_base = head_json(BASELINE_REL)
-    if head_base is not None and base_n > int(head_base.get("windowsErrors", base_n)):
-        raised.append("windowsErrors %d > HEAD %d" % (base_n, head_base["windowsErrors"]))
-    head_allow = head_json(ALLOWLIST_REL)
-    if head_allow is not None:
+    old_base = base_json(base, BASELINE_REL)
+    if old_base is not None and base_n > int(old_base.get("windowsErrors", base_n)):
+        raised.append("windowsErrors %d > base %d" % (base_n, old_base["windowsErrors"]))
+    old_allow = base_json(base, ALLOWLIST_REL)
+    known = base_patterns(base)
+    if old_allow is not None:
         for f, pats in sorted(allow.items()):
             for p, n in sorted(pats.items()):
-                h = head_allow.get(f, {}).get(p)
+                h = old_allow.get(f, {}).get(p)
+                if h is None and known is not None and p not in known:
+                    notes.append("ratchet: new pattern %s starts at %d in %s" % (p, n, f))
+                    continue
                 if h is None or n > h:
-                    raised.append("allowlist %s %s %d > HEAD %s" % (f, p, n, h if h is not None else "absent"))
+                    raised.append("allowlist %s %s %d > base %s" % (f, p, n, h if h is not None else "absent"))
     if raised:
-        problems.append("ratchet raised against HEAD: " + "; ".join(raised))
+        problems.append("ratchet raised against the base (%s): %s" % (how, "; ".join(raised)))
 
     # Compile count.
     t1 = time.time()
-    if not target_installed():
+    if lint_only:
+        n = base_n
+        result["lintOnly"] = True
+    elif not target_installed():
         problems.append("missing Rust target: run `rustup target add %s`" % TARGET)
         n = None
     else:

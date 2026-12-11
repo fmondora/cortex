@@ -27,8 +27,9 @@ pub const REFUSED: &str = "The update was refused: its signature does not verify
 /// The plugin config to register, or `None` (the inert build). `bundled` is `plugins.updater` of the
 /// app config; `override_json` the debug-only file. Pure.
 ///
-/// Rules: a non-empty `pubkey`, at least one endpoint that parses as a URL. The bundled config never
-/// keeps the `dangerous…` transport switches (only the debug override may, for the loopback smoke);
+/// Rules: a non-empty `pubkey`, at least one endpoint that parses as a URL: `https://` only in the
+/// bundled config (review fix N2: the plugin refuses plain HTTP without the `dangerous…` switch, which
+/// the bundled config never keeps), `http://` too in the debug override (the loopback smoke);
 /// `requireSignedVersion` is always on (a manifest cannot pair a new version with an older artifact).
 pub fn resolve(bundled: Option<&Value>, override_json: Option<Value>) -> Option<Value> {
     let from_override = override_json.is_some();
@@ -44,7 +45,7 @@ pub fn resolve(bundled: Option<&Value>, override_json: Option<Value>) -> Option<
         .map(|a| {
             a.iter()
                 .filter_map(Value::as_str)
-                .filter(|e| url_ok(e))
+                .filter(|e| url_ok(e, from_override))
                 .map(String::from)
                 .collect()
         })
@@ -60,9 +61,16 @@ pub fn resolve(bundled: Option<&Value>, override_json: Option<Value>) -> Option<
     Some(v)
 }
 
-fn url_ok(e: &str) -> bool {
+fn url_ok(e: &str, allow_http: bool) -> bool {
     let e = e.trim();
-    (e.starts_with("https://") || e.starts_with("http://")) && e.len() > "https://".len()
+    let scheme = if e.starts_with("https://") {
+        "https://"
+    } else if allow_http && e.starts_with("http://") {
+        "http://"
+    } else {
+        return false;
+    };
+    e.len() > scheme.len()
 }
 
 /// The debug override's JSON (`CORTEX_UPDATER_CONFIG`). Compiled out of release builds.
@@ -396,7 +404,8 @@ impl Updates {
 }
 
 /// The plugin's own verification failed (bad signature, wrong key, version not the signed one).
-fn is_signature_error(e: &tauri_plugin_updater::Error) -> bool {
+/// `pub(crate)` for its unit test (review fix N1).
+pub(crate) fn is_signature_error(e: &tauri_plugin_updater::Error) -> bool {
     use tauri_plugin_updater::Error as E;
     matches!(
         e,
@@ -458,6 +467,51 @@ mod tests {
         let v = resolve(Some(&bundled), Some(o)).unwrap();
         assert_eq!(v["dangerousInsecureTransportProtocol"], true);
         assert_eq!(v["endpoints"][0], "http://127.0.0.1:1/latest.json");
+    }
+
+    /// Review fix (N2): the bundled config keeps only `https://` endpoints (plain HTTP would fail at
+    /// every check, its `dangerous…` switch being stripped); with none left the build is inert.
+    #[test]
+    fn the_bundled_config_takes_https_only() {
+        let mixed = json!({
+            "pubkey": KEY,
+            "endpoints": ["http://example.invalid/latest.json", "https://example.invalid/latest.json", "https://"],
+        });
+        let v = resolve(Some(&mixed), None).expect("one https endpoint");
+        assert_eq!(v["endpoints"], json!(["https://example.invalid/latest.json"]));
+        let http_only = json!({ "pubkey": KEY, "endpoints": ["http://example.invalid/latest.json"] });
+        assert_eq!(resolve(Some(&http_only), None), None);
+        assert!(resolve(None, Some(http_only)).is_some(), "the debug override may use http");
+    }
+
+    /// Review fix (N1): which plugin errors Settings › Updates shows as «refused» (the signature
+    /// does not verify) and which as a failure. `Minisign` (a flipped byte) is covered by
+    /// smoke-t25a, its error type is not constructible from here; wrong key and signed-version
+    /// mismatch also run end to end in smoke-t25a's variants.
+    #[test]
+    fn signature_errors_are_refusals_and_the_rest_are_failures() {
+        use tauri_plugin_updater::Error as E;
+        for refused in [
+            E::SignedVersionMismatch {
+                signed: "0.1.0".into(),
+                announced: "0.1.1".into(),
+            },
+            E::MissingSignedVersion,
+            E::SignatureUtf8("x".into()),
+            E::Base64(base64::DecodeError::InvalidLength(3)),
+        ] {
+            assert!(is_signature_error(&refused), "{refused:?}");
+        }
+        for failed in [
+            E::ReleaseNotFound,
+            E::Network("reset".into()),
+            E::Io(std::io::Error::other("disk")),
+            E::InvalidUpdaterFormat,
+            E::TempDirNotFound,
+            E::InsecureTransportProtocol,
+        ] {
+            assert!(!is_signature_error(&failed), "{failed:?}");
+        }
     }
 
     /// The override is read in debug builds only (this test runs in both: `cargo test` and

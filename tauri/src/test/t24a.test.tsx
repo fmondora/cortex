@@ -51,7 +51,7 @@ import type { ChatMode, TerminalInfo } from '../ipc/types'
 import { TerminalModeMenu } from '../terminal/TerminalPane'
 import { useApp } from '../state/store'
 import { terminalMode, useWork } from '../state/work'
-import { L, MODE_LABEL, restartInModeQuestion } from '../ui/labels'
+import { L, MAIN_FOLDER_WRITE_CONFLICT, MODE_LABEL, P as PHRASE, restartInModeQuestion, startInModeHint } from '../ui/labels'
 import { MODE_LABEL as FOOTER_MODE_LABEL } from '../chat/ChatFooter'
 import { fakeBackend, makeBoot, resetStore, THREE } from './helpers'
 
@@ -91,7 +91,7 @@ describe('labels', () => {
 
 describe('the mode menu', () => {
   it.each(['readOnly', 'plan', 'edit'] as ChatMode[])('shows %s with its label and the three modes', (mode) => {
-    render(<TerminalModeMenu mode={mode} live={false} onPick={() => undefined} />)
+    render(<TerminalModeMenu mode={mode} live={false} mainFolder={false} onPick={() => undefined} />)
     const button = screen.getByTestId('terminal-mode')
     expect(button).toHaveTextContent(MODE_LABEL[mode])
     expect(button).toHaveAttribute('aria-label', `${L.permissionMode}: ${MODE_LABEL[mode]}`)
@@ -102,18 +102,55 @@ describe('the mode menu', () => {
     expect(items.filter((i) => i.getAttribute('aria-checked') === 'true').map((i) => i.textContent)).toEqual([MODE_LABEL[mode]])
   })
 
-  it('a stopped process changes mode at once, without a confirmation', () => {
+  it('a stopped process changes mode at once, without a confirmation; the menu says it starts Claude', () => {
     const onPick = vi.fn()
-    render(<TerminalModeMenu mode="readOnly" live={false} onPick={onPick} />)
+    render(<TerminalModeMenu mode="readOnly" live={false} mainFolder={false} onPick={onPick} />)
     fireEvent.click(screen.getByTestId('terminal-mode'))
+    expect(screen.getByTestId('terminal-mode-starts')).toHaveTextContent(startInModeHint)
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Plan' }))
     expect(screen.queryByTestId('terminal-mode-confirm')).toBeNull()
-    expect(onPick).toHaveBeenCalledWith('plan')
+    expect(onPick).toHaveBeenCalledWith('plan', false)
+  })
+
+  it('a running process has no «starts Claude» hint', () => {
+    render(<TerminalModeMenu mode="readOnly" live mainFolder={false} onPick={() => undefined} />)
+    fireEvent.click(screen.getByTestId('terminal-mode'))
+    expect(screen.queryByTestId('terminal-mode-starts')).toBeNull()
+  })
+
+  it('Edit in the main folder asks the chat footer’s confirmation, stopped or running; Plan and Read do not', () => {
+    const onPick = vi.fn()
+    const { unmount } = render(<TerminalModeMenu mode="readOnly" live={false} mainFolder onPick={onPick} />)
+    fireEvent.click(screen.getByTestId('terminal-mode'))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Edit' }))
+    const confirm = screen.getByTestId('terminal-mode-confirm')
+    expect(within(confirm).getByTestId('terminal-mode-main-folder')).toHaveTextContent(PHRASE.editMainFolderWarning)
+    expect(confirm).not.toHaveTextContent(restartInModeQuestion('edit'))
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.click(within(confirm).getByRole('button', { name: L.cancel }))
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Edit' }))
+    fireEvent.click(within(screen.getByTestId('terminal-mode-confirm')).getByRole('button', { name: L.confirm }))
+    expect(onPick).toHaveBeenCalledWith('edit', true)
+    fireEvent.click(screen.getByTestId('terminal-mode'))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Plan' }))
+    expect(onPick).toHaveBeenLastCalledWith('plan', false)
+    unmount()
+    // Running: one confirmation with both sentences, then Restart.
+    const live = vi.fn()
+    render(<TerminalModeMenu mode="plan" live mainFolder onPick={live} />)
+    fireEvent.click(screen.getByTestId('terminal-mode'))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Edit' }))
+    const both = screen.getByTestId('terminal-mode-confirm')
+    expect(both).toHaveTextContent(PHRASE.editMainFolderWarning)
+    expect(both).toHaveTextContent(restartInModeQuestion('edit'))
+    fireEvent.click(within(both).getByRole('button', { name: L.restart }))
+    expect(live).toHaveBeenCalledWith('edit', true)
   })
 
   it('a running process asks first; Cancel changes nothing, Restart changes it', () => {
     const onPick = vi.fn()
-    render(<TerminalModeMenu mode="readOnly" live onPick={onPick} />)
+    render(<TerminalModeMenu mode="readOnly" live mainFolder={false} onPick={onPick} />)
     fireEvent.click(screen.getByTestId('terminal-mode'))
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Plan' }))
     const confirm = screen.getByTestId('terminal-mode-confirm')
@@ -124,12 +161,12 @@ describe('the mode menu', () => {
     expect(onPick).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Edit' }))
     fireEvent.click(within(screen.getByTestId('terminal-mode-confirm')).getByRole('button', { name: L.restart }))
-    expect(onPick).toHaveBeenCalledWith('edit')
+    expect(onPick).toHaveBeenCalledWith('edit', false)
   })
 
   it('the current mode closes the menu and restarts nothing', () => {
     const onPick = vi.fn()
-    render(<TerminalModeMenu mode="plan" live onPick={onPick} />)
+    render(<TerminalModeMenu mode="plan" live mainFolder={false} onPick={onPick} />)
     fireEvent.click(screen.getByTestId('terminal-mode'))
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Plan' }))
     expect(screen.queryByRole('menu')).toBeNull()
@@ -173,14 +210,72 @@ describe('in the Terminal pane', () => {
   })
 
   it('the terminal bar: a stopped Claude changes mode without a confirmation', async () => {
+    const be = start([term('T-OFF', 'claude', 'readOnly', { kind: 'exited', code: 0 })])
+    act(() => useWork.getState().selectTerminal(P, 'T-OFF'))
+    const bar = await screen.findByTestId('terminal-bar')
+    fireEvent.click(within(bar).getByTestId('terminal-mode'))
+    fireEvent.click(within(bar).getByRole('menuitemradio', { name: 'Plan' }))
+    expect(within(bar).queryByTestId('terminal-mode-confirm')).toBeNull()
+    await waitFor(() => expect(be.api.setTerminalMode).toHaveBeenCalledTimes(1))
+    expect(be.api.setTerminalMode.mock.calls[0].slice(0, 4)).toEqual([P, 'T-OFF', 'plan', false])
+  })
+
+  it('the terminal bar: Edit in the main folder is sent only with the confirmation', async () => {
     const be = start([term('T-OFF', 'claude', 'plan', { kind: 'exited', code: 0 })])
     act(() => useWork.getState().selectTerminal(P, 'T-OFF'))
     const bar = await screen.findByTestId('terminal-bar')
     fireEvent.click(within(bar).getByTestId('terminal-mode'))
     fireEvent.click(within(bar).getByRole('menuitemradio', { name: 'Edit' }))
-    expect(within(bar).queryByTestId('terminal-mode-confirm')).toBeNull()
+    expect(be.api.setTerminalMode).not.toHaveBeenCalled()
+    fireEvent.click(within(within(bar).getByTestId('terminal-mode-confirm')).getByRole('button', { name: L.confirm }))
     await waitFor(() => expect(be.api.setTerminalMode).toHaveBeenCalledTimes(1))
-    expect(be.api.setTerminalMode.mock.calls[0].slice(0, 3)).toEqual([P, 'T-OFF', 'edit'])
+    expect(be.api.setTerminalMode.mock.calls[0].slice(0, 4)).toEqual([P, 'T-OFF', 'edit', true])
+  })
+
+  it('a worktree terminal: Edit needs no main-folder confirmation', async () => {
+    const t = term('T-WT', 'claude', 'plan', { kind: 'exited', code: 0 })
+    t.terminal.workspace = { sessionID: 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE', path: '/tmp/cortex-test/wt', title: 'uno' }
+    const be = start([t])
+    act(() => useWork.getState().selectTerminal(P, 'T-WT'))
+    const bar = await screen.findByTestId('terminal-bar')
+    fireEvent.click(within(bar).getByTestId('terminal-mode'))
+    fireEvent.click(within(bar).getByRole('menuitemradio', { name: 'Edit' }))
+    await waitFor(() => expect(be.api.setTerminalMode).toHaveBeenCalledTimes(1))
+    expect(be.api.setTerminalMode.mock.calls[0].slice(0, 4)).toEqual([P, 'T-WT', 'edit', false])
+  })
+
+  it('Rust asks the main-folder confirmation (lost worktree): Confirm resends with it', async () => {
+    const t = term('T-LOST', 'claude', 'plan', { kind: 'exited', code: 0 })
+    t.terminal.workspace = { sessionID: 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE', path: '/tmp/cortex-test/gone', title: 'gone' }
+    const be = start([t])
+    be.api.setTerminalMode.mockImplementationOnce(async () => {
+      throw { kind: 'conflict', message: MAIN_FOLDER_WRITE_CONFLICT }
+    })
+    act(() => useWork.getState().selectTerminal(P, 'T-LOST'))
+    const bar = await screen.findByTestId('terminal-bar')
+    fireEvent.click(within(bar).getByTestId('terminal-mode'))
+    fireEvent.click(within(bar).getByRole('menuitemradio', { name: 'Edit' }))
+    const ask = await screen.findByTestId('terminal-mode-main-confirm')
+    expect(ask).toHaveTextContent(PHRASE.editMainFolderWarning)
+    fireEvent.click(within(ask).getByRole('button', { name: L.confirm }))
+    await waitFor(() => expect(be.api.setTerminalMode).toHaveBeenCalledTimes(2))
+    expect(be.api.setTerminalMode.mock.calls[1].slice(0, 4)).toEqual([P, 'T-LOST', 'edit', true])
+  })
+
+  it('a busy folder after a mode change offers «Start anyway», as Reopen does', async () => {
+    const be = start([term('T-BUSY', 'claude', 'readOnly', { kind: 'exited', code: 0 })])
+    be.api.setTerminalMode.mockImplementationOnce(async () => {
+      throw { kind: 'conflict', message: 'The folder is busy with the chat “x”.' }
+    })
+    act(() => useWork.getState().selectTerminal(P, 'T-BUSY'))
+    const bar = await screen.findByTestId('terminal-bar')
+    fireEvent.click(within(bar).getByTestId('terminal-mode'))
+    fireEvent.click(within(bar).getByRole('menuitemradio', { name: 'Plan' }))
+    const start_ = await screen.findByRole('button', { name: 'Start anyway' })
+    fireEvent.click(start_)
+    await waitFor(() => expect(be.api.reopenTerminal).toHaveBeenCalledTimes(1))
+    const call = be.api.reopenTerminal.mock.calls[0] as unknown[]
+    expect([call[0], call[1], call[4]]).toEqual([P, 'T-BUSY', true])
   })
 
   it('the Terminal list (sidebar 2) shows the mode on a Claude row only', async () => {

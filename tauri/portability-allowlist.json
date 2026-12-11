@@ -1,4 +1,7 @@
 {
+  "tauri/src-tauri/src/agents/detect.rs": {
+    "cfg(platform)": 1
+  },
   "tauri/src-tauri/src/chat/permissions.rs": {
     "flock": 1
   },
@@ -6,11 +9,16 @@
     "/bin/sh": 1
   },
   "tauri/src-tauri/src/claude_session/hooks.rs": {
-    "/bin/sh": 1
+    "/bin/sh": 1,
+    "cfg(platform)": 3
   },
   "tauri/src-tauri/src/mcp_registry/secrets.rs": {
     "PermissionsExt": 1,
+    "cfg(platform)": 1,
     "std::os::unix": 1
+  },
+  "tauri/src-tauri/src/pty/mod.rs": {
+    "cfg(platform)": 1
   },
   "tauri/src-tauri/src/terminal/shell_integration.rs": {
     "/bin/sh": 2,

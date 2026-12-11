@@ -261,8 +261,9 @@ export type IpcClient = {
   /** New terminal in the view's real grid; `force` = confirmed on a folder already being written. */
   openTerminal(projectId: string, program: TerminalProgram, workspace: ChatWorkspace, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
   reopenTerminal(projectId: string, id: string, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
-  /** T24a: a Claude terminal's permission mode; (re)starts Claude in it, in the same tab (a bound chat follows). */
-  setTerminalMode(projectId: string, id: string, mode: ChatMode, cols: number, rows: number, onData: OnTerminalData): Promise<TerminalInfo>
+  /** T24a: a Claude terminal's permission mode; (re)starts Claude in it, in the same tab (a bound chat follows).
+   *  Edit in the area's main folder needs `confirmMainFolderWrite` (otherwise `conflict`, nothing changes). */
+  setTerminalMode(projectId: string, id: string, mode: ChatMode, confirmMainFolderWrite: boolean, cols: number, rows: number, onData: OnTerminalData): Promise<TerminalInfo>
   writeTerminal(id: string, data: string): Promise<void>
   resizeTerminal(id: string, cols: number, rows: number): Promise<void>
   closeTerminal(id: string): Promise<void>
@@ -635,7 +636,8 @@ export const tauriClient: IpcClient = {
   openTerminal: (projectId, program, workspace, cols, rows, force, onData) =>
     call<TerminalInfo>('open_terminal', { projectId, program, workspace, cols, rows, force, onData: bytesChannel(onData) }),
   reopenTerminal: (projectId, id, cols, rows, force, onData) => call<TerminalInfo>('reopen_terminal', { projectId, id, cols, rows, force, onData: bytesChannel(onData) }),
-  setTerminalMode: (projectId, id, mode, cols, rows, onData) => call<TerminalInfo>('set_terminal_mode', { projectId, id, mode, cols, rows, onData: bytesChannel(onData) }),
+  setTerminalMode: (projectId, id, mode, confirmMainFolderWrite, cols, rows, onData) =>
+    call<TerminalInfo>('set_terminal_mode', { projectId, id, mode, confirmMainFolderWrite, cols, rows, onData: bytesChannel(onData) }),
   writeTerminal: (id, data) => call<void>('write_terminal', { id, data }),
   resizeTerminal: (id, cols, rows) => call<void>('resize_terminal', { id, cols, rows }),
   closeTerminal: (id) => call<void>('close_terminal', { id }),

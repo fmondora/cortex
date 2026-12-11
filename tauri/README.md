@@ -1891,6 +1891,22 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
   starts again in the same tab with `--resume <session>` (`--session-id` if never used) and the new mode; a bound
   chat changes mode with it. Unknown keys on a terminal record are now kept when the file is written back.
   The Shell and the other agents' terminals, and chat, bot, Ask and Cortex turns, keep byte-identical argv.
+- **Review fixes to T24a.** (1) *Edit in the main folder needs a confirmation, as in a chat.* A writing mode in
+  the area's main folder (or a worktree that is gone, which sends the terminal back there) starts as **Read**
+  unless it was confirmed on the tab: a Settings › Chat default Edit, the terminal's own Edit, a chat's worktree
+  Edit. The bound chat's Edit in the main folder already passed the chat's own confirmation and counts.
+  `set_terminal_mode` takes `confirmMainFolderWrite`; without it Edit there is refused (`conflict`, «Writing in
+  the main area folder needs a confirmation.») and nothing changes. The mode menu shows the chat footer's
+  main-folder warning before sending Edit (one question with the restart one when the process runs); the
+  confirmation is stored on the record (`mainFolderWriteConfirmed: true`, a new optional key, written only when
+  true, dropped with any non-writing mode) and the chat born at the first Enter keeps Edit only with it.
+  (2) *Read is read-only.* Read also passes `--disallowedTools "Edit Write MultiEdit NotebookEdit"`, as a Read
+  chat, so an allow rule in your or the area's `.claude/settings*.json` cannot approve a write; Bash stays on
+  Claude's own prompt. (3) A busy folder after a mode change offers «Start anyway» like Reopen (the new mode is
+  already stored). (4) On a stopped terminal the menu says «Picking a mode starts Claude in it.» (5) The tab of
+  a stopped Claude shows the mode it will start in (also after its chat changed mode); a running one the mode
+  it was started with. **Shift+Tab inside Claude's own TUI changes the real mode and is outside Cortex's
+  control**: the tab keeps the mode Cortex started it in.
 - **A `claude` you type in a Shell terminal is outside Cortex's control**: Cortex passes it no argument, so it
   uses your own settings (`permissions.defaultMode` in your Claude settings, aliases, shell functions), which may
   be `auto`. Open a Claude Code terminal for a mode chosen by Cortex.
@@ -4166,13 +4182,15 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 - **Inert build.** `src-tauri/tauri.conf.json` has no `plugins.updater` and no `createUpdaterArtifacts`.
   `updates::resolve` (`src-tauri/src/updates.rs`) decides at start: the updater is configured only with a non-empty
-  `pubkey` and at least one `http(s)` endpoint. Otherwise the plugin is not registered, no timer is started, no
+  `pubkey` and at least one `https://` endpoint (review fix N2: plain `http://` only in the debug override; the
+  plugin would refuse it at every check, its `dangerous*` switch being stripped from the bundled config). Otherwise the plugin is not registered, no timer is started, no
   request is made, and Settings › Updates says «Updates are not configured in this build». `npm run tauri build --
   --debug --no-bundle` needs no secret.
 - **How CI turns it on** (T25b): the release workflow writes a config overlay with `plugins.updater` (the public key
-  from a repository variable, the endpoint
-  `https://github.com/fmondora/cortex/releases/latest/download/latest.json`) and `createUpdaterArtifacts`, and passes
-  it to `tauri build --config`, only when the signing secret exists. No key is ever committed.
+  from a repository variable, the endpoint `https://github.com/<repository>/releases/latest/download/latest.json`)
+  and `createUpdaterArtifacts: false`, and passes it to `tauri build --config`, only when the signing secret exists
+  **and the build is signed and notarized** (review fix S3). The updater artifact is made after the build by the one
+  step that holds the key (review fix S4, «Releases (T25b)»). No key is ever committed.
 - **Hardening.** From the bundled config `resolve` drops every `dangerous*` key (e.g. plain-HTTP transport), and it
   always sets `requireSignedVersion`, so the version is part of what the signature covers.
 - **When.** After the first paint the WebView calls `updater_window_shown` (once): the first check runs then, never
@@ -4223,15 +4241,19 @@ again: it downloads, verifies and, being a debug build, records instead of insta
 **Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, `macos-latest`, `contents: write` on its one
 job and nothing at workflow level) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
 secrets: `npm ci`, `tsc --noEmit`, `npm test`, a front-end build because `generate_context!` embeds `dist/`, then
-`cargo test` and the `portability` check (T26a), with npm and cargo caches; a second job on `windows-latest` runs
-`npm test` and `cargo test`, Windows-only tests included). Every action is pinned to a full commit SHA with its version in a comment.
+`cargo test`, with npm and cargo caches; a `portability` job (T26a; review fix N9: its own job, its work dir
+cached, full history for the ratchet's base); a job on `windows-latest` runs `npm test` and `cargo test`, Windows-only
+tests included). The Rust toolchain is pinned by `../rust-toolchain.toml` (review fix N7; raise it on purpose, in its
+own commit; a laptop's rustup fetches that toolchain once). Every action is pinned to a full commit SHA with its version in a comment.
 No `set -x`, no environment dump, no secret in a `run:` script: secrets reach steps only through `env:`.
 
 **The logic is a script.** `scripts/release-preflight.sh check <out>` checks that the tag `vX.Y.Z` equals the
 version in `src-tauri/tauri.conf.json` and in `src-tauri/Cargo.toml` (otherwise it fails naming the three values),
 then decides from the **presence** of the secrets (booleans `HAS_<NAME>` from `${{ secrets.NAME != '' }}`; the values
 never reach it) and writes `decision.json`, the `tauri build --config` overlay and the release notes.
-`release-preflight.sh latest` writes `latest.json` for a build that gets one, and refuses any other.
+`release-preflight.sh latest` writes `latest.json` for a build that gets one, and refuses any other. The updater
+endpoint and the download URLs in `latest.json` both come from one input, `REPOSITORY` (`${{ github.repository }}`,
+review fix N8): a fork or a rename moves them together.
 
 **What the repository owner sets** (names only; GitHub › Settings › Secrets and variables › Actions):
 
@@ -4249,12 +4271,23 @@ never reach it) and writes `decision.json`, the `tauri build --config` overlay a
 
 **Decisions.**
 - **Signing** needs all three `APPLE_CERTIFICATE*` / `APPLE_SIGNING_IDENTITY`. The certificate goes into a temporary
-  keychain, which an `always()` step deletes.
+  keychain, which an `always()` step deletes; the `.p12` is written under `umask 077` and the key is usable by
+  `/usr/bin/codesign` only (`security import -T`, not `-A`: review fix N6).
 - **Notarization + staple** needs the three `APPLE_API_*` **and** signing. `tauri build` notarizes and staples after
   signing.
-- **Updater** needs `TAURI_SIGNING_PRIVATE_KEY` and the `TAURI_UPDATER_PUBKEY` variable. Its overlay adds
-  `plugins.updater` (that public key, the endpoint
-  `https://github.com/fmondora/cortex/releases/latest/download/latest.json`) and `bundle.createUpdaterArtifacts`.
+- **Updater** needs `TAURI_SIGNING_PRIVATE_KEY`, the `TAURI_UPDATER_PUBKEY` variable **and a signed, notarized
+  build** (review fix S3: an unsigned build gets no updater config, no key and no `.app.tar.gz`/`.sig`, so no
+  installed Cortex can be offered it, whatever `latest.json` says). Its overlay adds `plugins.updater` (that public
+  key, the endpoint `https://github.com/<repository>/releases/latest/download/latest.json`) and
+  `bundle.createUpdaterArtifacts: false`.
+- **The updater key reaches one step only** (review fix S4). `npm run tauri build` (npm scripts, vite plugins, every
+  `build.rs` and proc-macro) runs without it, and the release job restores no `target/` from the cache. After the
+  build (signed, notarized, stapled), the step «Updater artifact» tars the `.app` (`COPYFILE_DISABLE=1 tar -czf`)
+  and signs it with `npx tauri signer sign --app-version X.Y.Z` (the form smoke-t25a proves writes `version:` into
+  the trusted comment, which the app's `requireSignedVersion` needs); it fails when `version:X.Y.Z` is not in the
+  decoded `.sig`, and «Draft the GitHub Release» checks it again right before `gh release create`.
+- **Tests first** (review fix N7): the release job runs `tsc --noEmit`, `npm test` and `cargo test --locked` before
+  anything is built or signed.
 - **`latest.json`** is produced only when the build is signed, notarized **and** updater-signed. Without it there is
   no `plugins.updater` either, and the build stays inert.
 - **What gets attached.**
@@ -4290,8 +4323,32 @@ What only a real tag run can prove:
 - that `tauri build` uses `APPLE_SIGNING_IDENTITY` over the config's ad-hoc `-`;
 - notarization and stapling;
 - the updater artifact names;
-- that the bundler's `.sig` carries the version `requireSignedVersion` needs;
+- that a `.app` tarred by `tar -czf` (not the bundler) installs through the updater on a real Mac (see «First real
+  update, by hand» below);
 - `gh release create`.
+
+### First real update, by hand (review fix S7: do this once, before the first real tag)
+
+The release-only path (`Update::install`, «Restart to finish», `app.restart()`) has no test and no smoke: debug
+builds record instead of installing, and no Release bundle is built locally. Run it once by hand on a **throwaway
+repository** (a private fork, e.g. `<you>/cortex-update-test`), never on `fmondora/cortex`:
+
+1. In the fork, set the same secrets and the `TAURI_UPDATER_PUBKEY` variable as the real repository, but with a
+   **throwaway updater key pair** (`npx tauri signer generate -w /tmp/cortex-update-test/key`; delete it at the end).
+   Apple secrets: the real ones (a signed, notarized build is the only one that gets the updater).
+2. Bump both versions to `0.1.0`, tag `v0.1.0`, push the tag to the fork, publish the draft. Download
+   `Cortex-0.1.0-universal.zip` and install it into `/tmp/Applications` (not `/Applications`), with a throwaway data
+   folder: `CORTEX_DATA_DIR=/tmp/cortex-update-test/data open -n /tmp/Applications/Cortex\ Tauri.app`.
+3. Bump to `0.1.1`, tag `v0.1.1`, push, publish. In the running 0.1.0: Settings › Updates › «Check for updates» shows
+   «Update available · 0.1.1»; **Install**, then **Restart to finish**: the app relaunches as 0.1.1 (Settings ›
+   Updates shows the version), the data folder is untouched, the app still opens with no Gatekeeper prompt.
+4. Tamper: bump to `0.1.2`, tag, let the workflow draft it, then before publishing replace the release's
+   `Cortex-0.1.2-universal.app.tar.gz.sig` (and the `signature` in `latest.json`) with the `.sig` of 0.1.1 (signed
+   for another version and other bytes). Publish. In 0.1.1: Install says «The update was refused: its signature does
+   not verify.» and the app stays 0.1.1. Same with a `.sig` made by a second throwaway key.
+5. Delete the fork's releases and tags, the throwaway keys and `/tmp/Applications/Cortex Tauri.app`.
+
+Until this has passed, treat in-app updates as unproven on a real machine.
 
 ## Area activity dot (T28a, I29)
 
@@ -4322,7 +4379,11 @@ then clicks Install twice as the button does: the tampered artifact is refused, 
 the recorder (SHA-256 equal to the script's). Rust waits for the app's own start-up writes to settle before the
 first check, then compares the data folder's file hashes at the end and prints
 `{"smoke":"ok","found":"0.1.1","installedWithoutClick":false,"tamperedRefused":true,"validVerified":true,"dataChanged":false}`;
-the script also requires `latest.json` requested at least once and the artifact exactly twice.
+the script also requires `latest.json` requested at least once and the artifact exactly twice. Review fix (N1): two
+more runs (`CORTEX_SMOKE_UPDATE_VARIANT`) serve the intact artifact with a signature that must still be refused, one
+made by a second throwaway key (`wrong-key`) and one made for 0.1.0 while 0.1.1 is announced (`version-mismatch`,
+the replay/downgrade case `requireSignedVersion` exists for); both clicks are refused and nothing is recorded:
+`{"smoke":"ok","variant":"…","found":"0.1.1","refusedTwice":true,"recorded":0,"dataChanged":false}`.
 
 `CORTEX_SMOKE=terminal-mode` (T24a, debug only; `scripts/smoke-t24a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t24a`,
 fake HOME, shell `/bin/sh`, the fake Claude (`CORTEX_CLAUDE_BIN`, `FAKE_CLAUDE_LOG`), no `chat` key in `agents.json`.
@@ -4781,20 +4842,36 @@ growing (I28 round 0). It writes nothing in the repo and prints one JSON line
   no error (it stopped before `src/`, or only `tests/` fails) fails the check. `--no-tests` measures plain
   `cargo check`. The target must be installed (`rustup target add x86_64-pc-windows-msvc`): the script never
   installs it. Warm run ~8 s, cold ~25 s on Francesco's Mac (dependencies already downloaded).
-- **Lint.** `tauri/src-tauri/src/**/*.rs`, whole-line comments excluded, counted per file and pattern:
+- **Lint.** `tauri/src-tauri/src/**/*.rs`, counted per file and pattern:
   `std::os::unix`, `libc::`, `PermissionsExt`, `OpenOptionsExt`, `MetadataExt`, `CommandExt`, `ExitStatusExt`,
   `process_group`, `/bin/sh`, `/bin/zsh`, `"$SHELL"`/`var("SHELL")`, `Library/Application Support`, `.Trash`,
-  `getpwuid`, `flock`/`LOCK_EX`, `O_NOFOLLOW`. A file not in `tauri/portability-allowlist.json`, or a count above
-  its entry, fails. Files under `tauri/src-tauri/src/platform/` are always allowed.
-- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down: a working tree
-  whose baseline or any allowlist entry (or a new entry) is higher than in `git show HEAD:` fails.
+  `getpwuid`, `flock`/`LOCK_EX`, `O_NOFOLLOW`, and since the review fixes (S6/S9) `std::os::fd`, the raw-fd traits
+  (`RawFd`: `AsRawFd`, `FromRawFd`, `IntoRawFd`, `AsFd`, `OwnedFd`, `BorrowedFd`), `nix::`, `rustix::`,
+  `windows_sys`, `std::os::windows`, and spec rule 2: `cfg(platform)` (a `cfg`/`cfg_attr` predicate naming `unix`,
+  `windows`, `target_os` or `target_family`) and `cfg!(platform)`. Comments are removed by a small tokenizer (line,
+  nested block and doc comments; string, raw string and char literals kept, lifetimes are not literals), not by
+  skipping lines that start with `//`, `/*` or `*`; every `use` item is expanded first (`use std::os::{\n
+  unix::io::AsRawFd };` counts as `std::os::unix::io::AsRawFd`). A file not in `tauri/portability-allowlist.json`,
+  or a count above its entry, fails. Files under `tauri/src-tauri/src/platform/` are always allowed; the only
+  `cfg(platform)` entries are test-only gates (`agents/detect.rs`, `claude_session/hooks.rs`,
+  `mcp_registry/secrets.rs`, `pty/mod.rs`). `scripts/test-portability-lint.sh` runs the lint on fixtures in `/tmp`
+  (the reviewers' bypasses, the new patterns, comment and string decoys) with `--lint-only`.
+- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down, compared with a
+  **base commit** (review fixes S5/S8: not `HEAD`, which in CI is the commit under test, so a commit raising both
+  the code and the file passed): `CORTEX_PORTABILITY_BASE` (CI passes the pull request's base sha or the push's
+  `before`; an all-zero sha counts as absent), else in CI `git merge-base HEAD origin/main`, then `HEAD~1`, and the
+  check **fails in CI** when none resolves; locally `HEAD` (uncommitted raises). A higher baseline, a higher entry
+  or a new entry fails, except an entry for a pattern the base's own script did not have yet (a new pattern
+  starts at today's count, and says so in `notes`).
 - **After a fix.** When the count drops the check passes and says «ratchet: lower windowsErrors to N»: write N in
   `tauri/portability-baseline.json` (and today's date in `measured`) in the same commit. When a file sheds
   Unix-only APIs the check says «ratchet: allowlist can shrink»: lower or remove those entries by hand, or run
   `zsh tauri/scripts/portability.sh --generate-allowlist`, which rewrites the allowlist from today's tree (raising
-  an entry still fails against `HEAD`).
-- **CI.** The `check` job of `.github/workflows/ci.yml` adds the `x86_64-pc-windows-msvc` target and runs
-  `tauri/scripts/portability.sh` (work folder in `$RUNNER_TEMP`) after `cargo test`.
+  an entry still fails against the base).
+- **CI.** The `portability` job of `.github/workflows/ci.yml` (its own job since the review, N9) checks out the full
+  history (`fetch-depth: 0`, for the base), restores the work folder `$RUNNER_TEMP/cortex-portability` from the
+  cache, adds the `x86_64-pc-windows-msvc` target and runs `test-portability-lint.sh` then `portability.sh`.
+  Whether that job is *required* is a branch-protection setting on GitHub, not something the YAML can say (N10).
 
 ## Windows (T27, I28 rounds 1–4)
 
@@ -4834,27 +4911,27 @@ tests; their assertions are unchanged.
 
 | Guarantee | Windows | Status |
 |---|---|---|
-| No orphans | one Job Object per spawned tree with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the child is created suspended (`CREATE_SUSPENDED`, `CREATE_NEW_PROCESS_GROUP`), assigned, then resumed, so it runs no code outside the job; the job handle lives until the tree is empty, and closing it (Cortex exiting, however) kills what is left | compiled, not run (`a_tree_of_three_processes_is_stopped_with_no_survivor`) |
-| Soft, then hard stop | the same `escalate` and the same grace periods as macOS: `SIGHUP`/`SIGTERM` = Ctrl+Break to the child's process group, `SIGKILL` = `TerminateJobObject` | compiled, not run. **Gap**: Ctrl+Break reaches the child only when Cortex shares its console (tests, `tauri dev`); the app has none (its children get a hidden console, `CREATE_NO_WINDOW`), so there the soft stop does nothing and the hard stop follows after the grace period |
+| No orphans | one Job Object per spawned tree with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the child is created suspended (`CREATE_SUSPENDED`, `CREATE_NEW_PROCESS_GROUP`), assigned, then resumed, so it runs no code outside the job; the job handle lives until the tree is empty, and closing it (Cortex exiting, however) kills what is left; every waiter calls `process::release` after reaping, which drops the entry (job and process handles) once the tree is empty, so a normal exit leaks nothing | compiled, not run (`a_tree_of_three_processes_is_stopped_with_no_survivor`, `a_tree_of_three_processes_is_killed_by_its_job`: the hard stop alone) |
+| Soft, then hard stop | the same `escalate` and the same grace periods as macOS: `SIGHUP`/`SIGTERM` = Ctrl+Break to the child's process group (only a group Cortex created: an adopted ConPTY child gets none), `SIGKILL` = `TerminateJobObject`. A terminal's soft stop is closing its pseudo console (`CTRL_CLOSE_EVENT`); when its child could not be adopted into a job, the hard stop is portable-pty's own kill | compiled, not run. **Gap**: Ctrl+Break reaches the child only when Cortex shares its console (tests, `tauri dev`); the app has none (its children get a hidden console, `CREATE_NO_WINDOW`), so there the soft stop does nothing and the hard stop follows after the grace period |
 | Exit without reaping | `WaitForSingleObject` on a duplicate of the process handle the registry keeps open: Windows never reuses a pid while a handle is open | compiled, not run (`the_exit_is_seen_without_reaping_and_the_code_is_kept`) |
 | Liveness | the job's active processes (`JobObjectBasicAccountingInformation`), `GetExitCodeProcess` = `STILL_ACTIVE`; access denied = alive (as `EPERM`) | compiled, not run |
 | Exit signal | none: a process ends with an exit code (`TerminateJobObject` uses 1) | by design |
-| Terminal | ConPTY through `portable-pty`; the child is adopted into a job right after ConPTY starts it (`process::adopt`). Default shell `%COMSPEC%` (cmd.exe), chosen over PowerShell because it is always there, needs no execution policy and starts at once; a configured shell still wins. An agent runs directly in the ConPTY (no shell wrapper) | compiled, not run (`a_conpty_terminal_runs_echo_and_reads_its_output`). **Gaps**: no shell integration (marks, palette) for cmd/PowerShell; processes the shell starts before `adopt` are outside the job; an agent that is a `.cmd` shim in a terminal relies on CreateProcess' implicit `cmd.exe` (its arguments are a closed list: ids, model names, a settings path); no foreground job group |
+| Terminal | ConPTY through `portable-pty`; the child is adopted into a job right after ConPTY starts it (`process::adopt`). Default shell `%COMSPEC%` (cmd.exe), chosen over PowerShell because it is always there, needs no execution policy and starts at once; a configured shell still wins. An agent runs directly in the ConPTY (no shell wrapper) | compiled, not run (`a_conpty_terminal_runs_echo_and_reads_its_output`). **Gaps**: no shell integration (marks, palette) for cmd/PowerShell; processes the shell starts before `adopt` are outside the job; an agent that is a `.cmd` shim in a terminal relies on CreateProcess' implicit `cmd.exe` and C-runtime quoting, so an argument holding `% ! ^ & | < > "` or a line break (a model name from the provider's config, the data folder's path) is refused before the start («The agent is a .cmd/.bat file…»: use its `.exe`); no foreground job group |
 | Agent CLI discovery | no login shell: the app's `PATH` split on `;`, each folder tried with every `PATHEXT` extension (a name with an extension also as is); no extra known folders | compiled, not run (`a_cmd_shim_is_found_on_a_fake_path_through_pathext`) |
-| `.cmd`/`.bat` launch | `cmd.exe /d /s /c ""<shim>" "<arg>" …"` built by `process::cmd_line`: every argument in double quotes (metacharacters literal also when the shim passes `%*` on), `"` doubled, backslashes before a quote or the end doubled, `%` as `%%cd:~,%`, a line break refused. Used by the chat runner, Session agents, agent detection, checks and MCP probes | quoting tested on every target (`cmd_quoting_*`, `cmd_line_*`); launch compiled, not run (`a_batch_file_runs_through_cmd_with_its_arguments`) |
+| `.cmd`/`.bat` launch | `cmd.exe /e:ON /v:OFF /d /s /c ""<shim>" "<arg>" …"` built by `process::cmd_line`: every argument in double quotes (metacharacters literal also when the shim passes `%*` on), `"` doubled, backslashes before a quote or the end doubled, `%` as `%%cd:~,%`, `!` literal (`/v:OFF`: no delayed expansion even when the registry turns it on), a line break refused. A bare name (`npm`, `npx`) is looked up in the child's `PATH` × `PATHEXT` first (`process::command_in`; std alone appends `.exe` only), so a `.cmd` shim takes this path too. Used by the chat runner, Session agents, agent detection, checks and MCP probes. A chat prompt the line cannot carry (a line break, or past cmd.exe's 8,191 characters) leaves the argv and goes on stdin (`claude -p` reads it there) | quoting and the prompt split tested on every target (`cmd_quoting_*`, `cmd_line_*`, `a_prompt_a_batch_file_cannot_carry_goes_on_stdin`); launch compiled, not run (`a_batch_file_runs_through_cmd_with_its_arguments`, `a_bare_cmd_shim_on_the_path_starts`, `a_multi_line_prompt_for_a_cmd_agent_goes_on_stdin`) |
 | Pipeline commands | `%COMSPEC% /d /s /c "<command>"` (the command as written, for cmd.exe) | compiled, not run |
-| Permission lists | the Bash lists stay byte-identical; on Windows a program's name is matched case-insensitively, split on `\` and `/`, without its executable extension (`C:\…\POWERSHELL.EXE` = `powershell`), so every list applies; `cmd`, `start`, `runas`, `schtasks`, `wmic`, `rundll32`, `regsvr32`, `mshta`, `msiexec`, `wsl`, `forfiles`, `pcalua`, `conhost` count as wrappers and `powershell`, `wscript`, `cscript`, `hh` as interpreters | compiled, not run (`program_names_match_windows_rules`) |
+| Permission lists | the Bash lists stay byte-identical; on Windows a program's name is matched case-insensitively, split on `\` and `/`, without its executable extension (`C:\…\POWERSHELL.EXE` = `powershell`), so every list applies; `cmd`, `start`, `runas`, `schtasks`, `wmic`, `rundll32`, `regsvr32`, `mshta`, `msiexec`, `wsl`, `forfiles`, `pcalua`, `conhost` and the common LOLBins (`bitsadmin`, `certutil`, `msbuild`, `installutil`, `regasm`, `regsvcs`, `cmstp`, `mavinject`, `odbcconf`, `msdt`, `ftp`, `explorer`) count as wrappers and `powershell`, `powershell_ise`, `pwsh`, `wscript`, `cscript`, `hh`, `bash` as interpreters (names without extension: an `.exe` entry could never match) | compiled, not run (`program_names_match_windows_rules`) |
 
 **Filesystem safety and secrets (T27c).** Each guarantee, Windows side:
 
 | Guarantee | Windows | Status |
 |---|---|---|
-| No-follow open | the path opened with `FILE_FLAG_OPEN_REPARSE_POINT` (+ `FILE_FLAG_BACKUP_SEMANTICS`, so folders open too), then refused if it is **any** reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`): symbolic links and junctions alike. `attachments::is_symlink`, and so its callers (`pins.rs`, `cortex_agent.rs`, attachments), go through `fs_safety::is_link`, which on Windows is true for any reparse point | compiled, not run (`a_junction_is_refused`; `a_symbolic_link_is_refused` prints «UNTESTED» and returns when the runner lacks the privilege to create a symbolic link). **Gap**: cloud placeholders (OneDrive «Files On-Demand», often the user's Documents and Desktop) are reparse points too, so they are refused like links |
-| File identity | `FileId` = volume serial number + file index (`GetFileInformationByHandle`), read from the open handle or from a handle opened only for attributes (the link itself when not following). Unlike macOS, where the identity is in the metadata, a path's identity is a new lookup, so attachments take it when they check the path (`fs_safety::is_checked_file` after the open), and a lookup whose file no longer matches the checked metadata (link or not, folder or not, creation time) is an error | compiled, not run (`two_paths_to_one_file_have_one_identity`: a hard link, and a file swapped in after the check) |
+| No-follow open | the path opened with `FILE_FLAG_OPEN_REPARSE_POINT` (+ `FILE_FLAG_BACKUP_SEMANTICS`, so folders open too), then refused if it is **any** reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`): symbolic links and junctions alike. `attachments::is_symlink`, and so its callers (`pins.rs`, `cortex_agent.rs`, attachments), go through `fs_safety::is_link`, which on Windows is true for any reparse point | compiled, not run (`a_junction_is_refused`; `a_symbolic_link_is_refused` prints «UNTESTED» and returns when the machine lacks the privilege to create a symbolic link, and fails in CI, where it must run). **Gap**: cloud placeholders (OneDrive «Files On-Demand», often the user's Documents and Desktop) are reparse points too, so they are refused like links |
+| File identity | `FileId` = volume serial number + file index (`GetFileInformationByHandle`), read from the open handle or from a handle opened only for attributes (the link itself when not following). Unlike macOS, where the identity is in the metadata, a path's identity is a new lookup, so attachments take it when they check the path (`fs_safety::is_checked_file` after the open), and a lookup whose file no longer matches the checked metadata (link or not, folder or not, creation time) is an error. A case-only rename goes ahead only when both identities are read and equal: an identity that cannot be read refuses («already exists») | compiled, not run (`two_paths_to_one_file_have_one_identity`: a hard link, and a file swapped in after the check) |
 | Private files | `CreateFileW` with a security descriptor `D:P(A;;FA;;;<user SID>)`: a protected DACL (no inheritance), one ACE, the current user, full control, in place at creation; an existing file keeps its ACL (as an existing file keeps its mode on macOS) | compiled, not run (`a_private_folder_has_one_ace_for_the_current_user`) |
 | Private folders | the same DACL (`OICI`: inherited by what the folder holds) set with `SetNamedSecurityInfoW`; `is_private` = a protected DACL whose allowed ACEs are all the current user's | compiled, not run (same test). **Gap**: the callers create the folder first (`create_dir_all`) and then make it private, as on macOS before `chmod 0700`, so for that moment it has the ACL inherited from its parent (under the user's profile: the user, SYSTEM, Administrators) |
 | Executable flag | none: `make_executable` does nothing; the hook command names its interpreter (`sh '<cortex-hook>' <kind> '<file>'`, the `sh` of Git for Windows that Claude Code uses for hooks); a file is executable by its `PATHEXT` extension | compiled, not run (`the_windows_hook_command_names_its_interpreter`) |
-| Secrets | `CredentialManagerStore`: a generic credential (`CredWriteW`/`CredReadW`/`CredDeleteW`), target `dev.mondora.cortex.mcp/<entryId>/<KEY>`, user name the account, value as UTF-8 bytes, persisted on this machine for this user; not found = none, removing a missing one is fine; errors «Credential Manager: could not save/read/remove the secret (<code>).». Selected where macOS selects `KeychainStore`; its `kind` stays `keychain` (the UI value names the system's store, and the existing backend tests keep their assertions). Tests and smokes keep the test backends. **Gap**: a value over 2,560 bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE`) is refused with the store's error code | compiled, not run (`a_secret_is_saved_read_and_removed_in_the_credential_manager`, throw-away target, deleted) |
+| Secrets | `CredentialManagerStore`: a generic credential (`CredWriteW`/`CredReadW`/`CredDeleteW`), target `dev.mondora.cortex.mcp/<entryId>/<KEY>`, user name the account, value as UTF-8 bytes, persisted on this machine for this user; not found = none, removing a missing one is fine; errors «Credential Manager: could not save/read/remove the secret (<code>).». Selected where macOS selects `KeychainStore`; its `kind` stays `keychain` (the UI value names the system's store, and the existing backend tests keep their assertions). Tests and smokes keep the test backends: a debug run whose data folder is under `%TEMP%` counts as a test run (as `/tmp` on macOS), so it never reaches the real Credential Manager. **Gap**: a value over 2,560 bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE`) is refused with the store's error code | compiled, not run (`a_secret_is_saved_read_and_removed_in_the_credential_manager`, throw-away target, deleted) |
 
 The two hook tests that expect a Unix path in the command or run the hook script are `cfg(unix)`
 (`settings_with_four_hooks_and_quoted_commands`, `script_always_exits_zero`; assertions unchanged).
@@ -4870,7 +4947,7 @@ only the features used.
 | Data folder | `%APPDATA%\Cortex` (the RoamingAppData known folder, which follows folder redirection; `<home>\AppData\Roaming\Cortex` for a test's home); `CORTEX_DATA_DIR` still wins. No Swift app and no Swift format on Windows (`SHARED_WITH_SWIFT_APP` false): the real folder is created and written like an isolated one, without `CORTEX_WRITE_REAL_DATA`, and the Swift probe answers «not running» | compiled, not run (`t27d_windows::the_real_folder_is_under_app_data_created_and_written`, `cortex_data_dir_still_wins`, `paths::windows_tests::the_data_folder_is_under_roaming_app_data`) |
 | Writability | a probe file created (`create_new`) and removed at once: ACLs decide, `access(W_OK)` does not exist | compiled, not run |
 | Single instance | `LockFileEx` (exclusive, fail immediately) on one byte far past the end of `.instance.lock`. Chosen over a named mutex: the lock file already exists, is scoped to the data folder and carries the holder's pid; locking past the end keeps that pid readable by the second instance (Windows locks are mandatory); Windows releases it when the process ends | compiled, not run (`a_second_instance_opens_read_only`, `one_holder_of_the_instance_lock_and_its_content_stays_readable`) |
-| Deleted bots, undone notes | the Recycle Bin: `SHFileOperationW(FO_DELETE, FOF_ALLOWUNDO)`; the trash path is the shell's name `shell:RecycleBinFolder` (`paths::is_recycle_bin`), `CORTEX_TRASH_DIR` still wins (the tests). An item Windows cannot recycle (too large, a volume without a bin) is not deleted silently: Windows warns first (`FOF_WANTNUKEWARNING`) | compiled, not run (`a_deleted_bot_goes_to_the_recycle_bin`, `a_folder_goes_to_the_recycle_bin`) |
+| Deleted bots, undone notes | the Recycle Bin: `SHFileOperationW(FO_DELETE, FOF_ALLOWUNDO)`; the trash path is the shell's name `shell:RecycleBinFolder` (`paths::is_recycle_bin`), `CORTEX_TRASH_DIR` still wins (the tests). An item on a drive with no Recycle Bin (network, removable) is refused before the shell is called; one a fixed drive's bin cannot take (over its quota, the bin turned off) is not deleted silently: Windows asks first (`FOF_WANTNUKEWARNING`, a dialog with no owner window; without the flag it would be deleted with no question) | compiled, not run (`a_deleted_bot_goes_to_the_recycle_bin`, `a_folder_goes_to_the_recycle_bin`) |
 | Menu | a window menu bar: File (Close, Settings…, Quit), Edit, Window, Help (About); no View › Full Screen; accelerators `CmdOrCtrl+…` = Ctrl. One helper, `platform::ui::APP_SUBMENU`, instead of seven `cfg` | compiled, not run |
 | Shortcuts | `ui/platform.ts`: the command modifier is Ctrl (`modKey`), shortcuts with it exclude the Windows key (`otherModKey`); their text reads «Ctrl+Shift+F» (`shortcutText`); Ctrl+Tab stays Ctrl on both systems | vitest on both platforms (`t27d.test.ts`); in the app compiled, not run |
 | Paths in the UI | `splitPath`, `pathBase`, `pathDir`: `/` and `\` on Windows, `/` only on macOS (a name may hold `\`) | vitest on both platforms (`t27d.test.ts`) |
@@ -4891,7 +4968,8 @@ behaviour that differs on Windows is covered by the twins above; a Windows twin 
 CLI per scenario (parked).
 
 **CI.** The `windows` job of `.github/workflows/ci.yml` (`windows-latest`) runs `npm test`, a front-end build and
-`cargo test` (the `cfg(windows)` tests included); it is required (no `continue-on-error`). It has not run yet:
+`cargo test --locked` (the `cfg(windows)` tests included; the toolchain is the one `rust-toolchain.toml` pins); it is
+required (no `continue-on-error`). It has not run yet:
 nothing is pushed from here.
 
 **Final table.**
@@ -4910,6 +4988,7 @@ nothing is pushed from here.
 | Relative paths from Rust with `\` | gap: the UI splits them but joins with `/` |
 | Terminal: Ctrl+F, Ctrl+↑/↓, Ctrl+0/+/− taken from the shell | gap (Ctrl+C copies only with a selection) |
 | Bot turns' MCP server (`platform::ipc`, Unix socket) | parked: no T27 round covers it |
+| Recycle Bin result as a path, soft stop in release builds, reparse points other than links (T27 review N5, N7, N8) | deferred: `docs/improvements.md`, I28 «Backlog after the T27 review» |
 | Installer, code signing, updater, publishing | out of scope |
 
 ## Dependencies beyond the fixed stack

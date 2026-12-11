@@ -940,9 +940,11 @@ pub struct TerminalsLoad {
 fn list_terminals(project_id: String, state: State<'_, AppState>) -> CortexResult<TerminalsLoad> {
     let p = state.project(&project_id)?;
     let mut terminals = state.terminals.list(&p);
-    // T24a: a Claude terminal never started since T24a shows the mode it will start in.
+    // T24a: a stopped Claude terminal shows the mode it will start in (review fix N5: also when its
+    // bound chat changed mode since, or the stored mode needs a main-folder confirmation); a live one
+    // the mode it was started with.
     for t in terminals.iter_mut() {
-        if t.terminal.program == TerminalProgram::Claude && t.terminal.permission_mode.is_none() {
+        if t.terminal.program == TerminalProgram::Claude && !t.status.is_live() {
             t.terminal.permission_mode = Some(state.terminals.claude_mode(&t.terminal));
         }
     }
@@ -1068,6 +1070,7 @@ async fn set_terminal_mode(
     project_id: String,
     id: String,
     mode: ChatMode,
+    confirm_main_folder_write: Option<bool>,
     cols: u16,
     rows: u16,
     on_data: Channel<InvokeResponseBody>,
@@ -1075,7 +1078,11 @@ async fn set_terminal_mode(
 ) -> CortexResult<TerminalInfo> {
     let p = state.project(&project_id)?;
     let ct = Arc::clone(&state.chat_terminals);
-    blocking(move || ct.set_terminal_mode(&p, &id, mode, cols, rows, bytes_sink(on_data))).await
+    let confirm = confirm_main_folder_write.unwrap_or(false);
+    blocking(move || {
+        ct.set_terminal_mode(&p, &id, mode, confirm, cols, rows, bytes_sink(on_data))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2710,6 +2717,10 @@ struct UpdatesSmoke {
     phase: String,
     found: Option<String>,
     tampered_refused: bool,
+    /// Review fix (N1): the second Install was refused too (the smoke's `wrong-key` and
+    /// `version-mismatch` variants expect it; the default run expects a verified artifact).
+    #[serde(default)]
+    second_refused: bool,
     error: Option<String>,
 }
 
@@ -2780,11 +2791,19 @@ async fn smoke_updates_report(
         eprintln!("updates: data files changed: {changed:?}");
     }
     let found = report.found.clone().unwrap_or_default();
+    // Review fix (N1): a variant serves an intact artifact whose signature must still be refused
+    // (another key; signed for 0.1.0 while 0.1.1 is announced): both clicks refused, nothing recorded.
+    let variant = std::env::var("CORTEX_SMOKE_UPDATE_VARIANT").unwrap_or_default();
+    let refused_twice = report.tampered_refused && report.second_refused;
     let ok = report.error.is_none()
         && found == "0.1.1"
         && !without_click
         && report.tampered_refused
-        && valid
+        && if variant.is_empty() {
+            valid
+        } else {
+            refused_twice && recorded.is_empty()
+        }
         && !data_changed
         && u.downloads() == 2;
     if state.smoke_done.swap(true, Ordering::SeqCst) {
@@ -2801,6 +2820,11 @@ async fn smoke_updates_report(
     );
     let line = match &report.error {
         Some(e) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+        None if !variant.is_empty() => format!(
+            "{{\"smoke\":\"{}\",\"variant\":\"{variant}\",\"found\":\"{found}\",\"refusedTwice\":{refused_twice},\"recorded\":{},\"dataChanged\":{data_changed}}}",
+            if ok { "ok" } else { "error" },
+            recorded.len()
+        ),
         None => format!(
             "{{\"smoke\":\"{}\",\"found\":\"{found}\",\"installedWithoutClick\":{without_click},\"tamperedRefused\":{},\"validVerified\":{valid},\"dataChanged\":{data_changed}}}",
             if ok { "ok" } else { "error" },
@@ -2899,8 +2923,9 @@ async fn smoke_terminal_mode_report(
             .and_then(|t| t.chat_id.clone())
             .zip(r.chat_id.clone())
             .is_some_and(|(a, b)| a.eq_ignore_ascii_case(&b));
-    // The Shell is `$SHELL -l` as before T24a: nothing about permissions.
-    let expected_shell = std::iter::once(
+    // The Shell is `$SHELL -l` as before T24a: nothing about permissions. Review fix (T27 N2): on
+    // Unix the literal `/bin/sh -l` (the smoke sets SHELL=/bin/sh), not derived from the code.
+    let derived_shell = std::iter::once(
         platform::process::shell_env()
             .unwrap_or_else(|| platform::process::FALLBACK_SHELL.to_string()),
     )
@@ -2911,6 +2936,9 @@ async fn smoke_terminal_mode_report(
     )
     .collect::<Vec<_>>()
     .join(" ");
+    let expected_shell = platform::process::SMOKE_SHELL_ARGV
+        .map(String::from)
+        .unwrap_or(derived_shell);
     let shell_ok = shell_argv == expected_shell;
     let mode_id = |m: Option<ChatMode>| m.map(app_settings::mode_id).unwrap_or("none");
     let ok = r.error.is_none()

@@ -1163,3 +1163,93 @@ dot as on bots, but on the area».*
 - Under `prefers-reduced-motion: reduce` the dot has no animation (tested on the class/style), for areas and bots.
 
 Related: I1, I24.
+
+## I30 · A Claude terminal reopened after idle resumes an older conversation, not the latest · `bug` `terminal`
+
+*Reported by Francesco on 11 Dec 2026: a Claude terminal goes idle (paused by the idle policy: «An agent that has
+been waiting for you for many minutes … is paused: the process closes, the chat does not. Reopen and Claude picks up
+where it was», `tauri/src/shell/Settings.tsx:231`), he reopens it, and Claude resumes a previous conversation, not
+the one he was working in. Severity high: the user silently loses the context they were working in. Chats not
+verified yet.*
+
+**Today.** (Verified on the code unless marked *inference*.)
+- Cortex picks the session id once, when the terminal is created: a new lowercase UUID
+  (`tauri/src-tauri/src/terminal/store.rs:717`), launched with `--session-id <id>`. «Reopen» (by hand or after the
+  idle pause) launches `--resume <that id>` once a line was sent (`terminal/model.rs:196` `claude_launch`,
+  `terminal/command.rs:130-132`). `--continue` is used only for old records without an id.
+- `TerminalRecord.claude_session_id` has exactly two writers: creation (`store.rs:717`) and `relink`
+  (`store.rs:1350`, «Continue in terminal» from a chat). Nothing updates it while Claude runs.
+- Claude's live session id changes inside the TUI, and Cortex does not follow:
+  - `--resume <id>` keeps the id: `claude --help` (2.1.345) documents `--fork-session` as «When resuming, create a
+    new session ID instead of reusing the original». Cortex never passes it. Verified on the CLI help, not on a
+    running session.
+  - `/clear` starts a new session id; `/resume` inside the TUI switches to another conversation's id. *Inference*
+    from Claude Code's hook reference (the `SessionStart` hook has `source` = `startup` / `resume` / `clear` /
+    `compact`), not observed in Cortex. Accepting a plan with «clear context» is a further *inference* (probably
+    the same as `/clear`). `compact` keeps the id (*inference*).
+  - So after `/clear` the record still points to the first conversation, and the reopen resumes it: exactly the
+    report.
+- The hook events Cortex records already carry the live id (`claude_session/hooks.rs:252`), but there is no
+  `SessionStart` hook: the `--settings` file declares four (`UserPromptSubmit`, `Stop`, `Notification`
+  `idle_prompt` / `permission_prompt`; `hooks.rs:141`). The id is used only to filter (`of_session`,
+  `hooks.rs:265`: events without an id are kept, events with another id dropped). After a change of id:
+  - the live reader `check_hooks` (`store.rs:1519`) filters on the runtime's id: prompts, «waiting for you» and
+    permission Attentions of the new conversation are ignored, so the pause and the Attentions work on stale
+    state;
+  - on exit, the turns copied into a bound chat are filtered on the record's id (`chat_terminal.rs:254`): the new
+    conversation's turns are dropped from the chat;
+  - the turns file is deleted at every launch (`store.rs:987-989`) and on exit (`chat_terminal.rs:270`): nothing
+    of the id history survives the process.
+- The single-owner registry claims the record's id at launch (`store.rs:~905`); after a change the new id has no
+  owner, so a chat could resume it at the same time (*inference*: not tried).
+- Chats: a chat updates its id from the stream of its own `-p` turns (`chat/store.rs:3056` `SessionStarted`,
+  `:3066` `Result`), so chat-only work follows the id. But a chat's live terminal has the same hole: `close_span`
+  (`chat/store.rs:887`) does not touch the chat's id, so after `/clear` in «Continue in terminal» the chat keeps
+  the old id, its next turn resumes the old conversation (`chat/store.rs:2660`), and so does the next «Continue in
+  terminal» (`relink` with the chat's id, `chat_terminal.rs:129`).
+
+**Cause.** The terminal record (and a bound chat) remembers the id Cortex chose at creation, while Claude's live id
+moves on `/clear` and `/resume`; the events that would tell Cortex are recorded but used only as a filter, and they
+are deleted when the process ends.
+
+**Proposal.**
+- Add a `SessionStart` hook (fifth entry in the `--settings` file, kind `session-start`, its `source` kept as the
+  event text). It does not change the pause logic.
+- The terminal follows the live session: whenever `check_hooks` reads an event whose `session_id` differs from the
+  current one, and once more on exit before the turns file is removed:
+  - accept it only if it is a UUID (lowercased); anything else is ignored;
+  - update the runtime's id (so `of_session` and the Attentions follow it) and `claude_session_id` on the record,
+    saved atomically, with the previous id pushed on a short history (new optional key, at most 5 entries,
+    for diagnosis);
+  - move the owner claim to the new id;
+  - a chat bound to the terminal gets the new id (`session_started` set), so its next turn and its next «Continue
+    in terminal» resume the latest conversation; the span's turns are collected for every id the terminal had in
+    that stretch, not only the last.
+- Reopen uses `--resume <latest id>`. A new id becomes the resume target only once that conversation has content
+  (a `UserPromptSubmit` or `Stop` with that id); until then the previous id stays the target. This replaces a
+  check for the session file: Cortex never reads `~/.claude/`. If `--resume <latest>` still fails at start (the
+  process exits within a few seconds with an error), Cortex retries once with the previous id from the history.
+  Never `--continue` as a fallback: in a folder shared by several terminals and chats it picks someone else's
+  conversation.
+- Events come from the terminal's own turns file (one per terminal id), so another terminal cannot move this one.
+  Keep it that way and test it.
+
+**Acceptance criteria.**
+- Rust unit tests with fake hook events:
+  - `SessionStart` `clear` with a new id + a prompt → the record's id is the new one, the history holds the old
+    one, the reopen argv is `--resume <new id>`;
+  - `/clear` with no prompt afterwards → the reopen still resumes the previous id;
+  - `SessionStart` `resume` to another conversation → that id is followed;
+  - an event with a malformed id (not a UUID, empty) is ignored; an uppercase UUID is stored lowercased, and a
+    case-only difference is not a change;
+  - events written to another terminal's turns file never change this terminal;
+  - a bound chat gets the new id, and its next turn's argv resumes it;
+  - the `--settings` file declares five hooks, `SessionStart` included; a record without the history key reads,
+    one with it round-trips.
+- Smoke with a fake Claude that changes session id mid-run (emits `SessionStart` `clear` + a prompt with a new id),
+  then idles out and is reopened: the reopen argv has the new id. Same smoke for a chat's live terminal: after
+  «Back to chat» the chat's next turn resumes the new id.
+- Hand check (Francesco, real window, real `claude`): `/clear`, write a line, let it idle out, reopen → the latest
+  conversation.
+
+Related: I25, I26.

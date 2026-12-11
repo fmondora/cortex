@@ -25,7 +25,7 @@ pub use imp::{
     pty_foreground_group, shell_env, signal, signal_group, spawn_in_group, terminal_agent,
     wait_exit_no_reap, FALLBACK_SHELL, HAS_LOGIN_SHELL, INTERACTIVE_SHELL_ARGS,
     PATH_LIST_SEPARATOR, PLATFORM_INTERPRETERS, PLATFORM_WRAPPERS, SHELL_ENV_KEY, SIGABRT, SIGBUS,
-    SIGHUP, SIGINT, SIGKILL, SIGSEGV, SIGTERM,
+    SIGHUP, SIGINT, SIGKILL, SIGSEGV, SIGTERM, SMOKE_SHELL_ARGV,
 };
 
 pub type IsDone = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -250,6 +250,9 @@ mod imp {
     pub const SHELL_ENV_KEY: &str = "SHELL";
     /// A terminal's shell runs as a login shell.
     pub const INTERACTIVE_SHELL_ARGS: &[&str] = &["-l"];
+    /// Review fix (T27 N2): the Shell argv the T24a smoke expects, as a literal (the smoke sets
+    /// `SHELL=/bin/sh`), not derived from the code under test.
+    pub const SMOKE_SHELL_ARGV: Option<&str> = Some("/bin/sh -l");
     /// The agents' PATH comes from a login shell (`$SHELL -l -c`).
     pub const HAS_LOGIN_SHELL: bool = true;
     pub const PATH_LIST_SEPARATOR: char = ':';
@@ -338,7 +341,11 @@ mod imp {
     }
 
     /// To the group only (`kill(-pid, sig)`), never to a bare pid: safe after the leader was reaped.
+    /// Review fix (T27 N1): never for `pid <= 0` (`kill(0, …)` would hit Cortex's own group).
     pub fn signal_group(pid: i32, sig: Signal) {
+        if pid <= 0 {
+            return;
+        }
         // SAFETY: only the group we created; if it is gone, ESRCH.
         unsafe {
             libc::kill(-pid, sig);
@@ -456,6 +463,8 @@ mod imp {
     pub const FALLBACK_SHELL: &str = "cmd.exe";
     pub const SHELL_ENV_KEY: &str = "COMSPEC";
     pub const INTERACTIVE_SHELL_ARGS: &[&str] = &[];
+    /// The T24a smoke runs on macOS only: no literal here (the smoke derives it).
+    pub const SMOKE_SHELL_ARGV: Option<&str> = None;
     /// No login shell: the agents' PATH is the app's `PATH` (with `PATHEXT`).
     pub const HAS_LOGIN_SHELL: bool = false;
     pub const PATH_LIST_SEPARATOR: char = ';';

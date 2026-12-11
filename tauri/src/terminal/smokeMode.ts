@@ -67,7 +67,7 @@ export async function runTerminalModeSmoke(api: IpcClient, projects: Project[]) 
     // 3. Plan on the terminal's tab: Claude restarts in the same tab, resuming the session.
     const second = screen()
     const t0 = performance.now()
-    await api.setTerminalMode(pid, info.terminal.id, 'plan', 80, 24, second.sink)
+    await api.setTerminalMode(pid, info.terminal.id, 'plan', false, 80, 24, second.sink)
     report.restartMs = Math.round(performance.now() - t0)
     await second.until('the restarted fake Claude prompt', () => second.prompts() >= 1)
     // 4. A Shell: its argv must not change.

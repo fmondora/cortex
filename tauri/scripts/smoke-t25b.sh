@@ -3,7 +3,10 @@
 # Runs scripts/release-preflight.sh on fixture tauri.conf.json / Cargo.toml: a matching tag passes, a tag that
 # differs from either file fails naming the three values; each secret combination (none, signing only, signing +
 # notarization, all, plus notarization without signing and updater without Apple) gives the expected decision,
-# overlay and labels; `latest` writes latest.json only for a signed build with the updater. Fake secret values
+# overlay and labels; `latest` writes latest.json only for a signed build with the updater. Review fixes: the
+# updater key without Apple secrets gives no updater at all (no overlay, no updater artifact: S3); the overlay
+# never asks the build for updater artifacts (S4); endpoint and download URLs come from one REPOSITORY (N8).
+# Fake secret values
 # (SENTINEL-…) sit in the environment of every run and must appear in no output and no written file. Then both
 # workflows are parsed (python3 + PyYAML) and checked: triggers, permissions, actions pinned to a commit SHA,
 # secrets only in `env:`, no `set -x` or env dump, cleanup in `always()`. actionlint runs only if installed.
@@ -47,7 +50,7 @@ run() {
     if (( ${@[(Ie)$s]} )); then has+=(HAS_$s=true); else has+=(HAS_$s=false); fi
   done
   local pub=""; (( ${@[(Ie)PUBKEY]} )) && pub=$PUB
-  env TAG=$tag TAURI_CONF=$W/fx/tauri.conf.json CARGO_TOML=$W/fx/Cargo.toml TAURI_UPDATER_PUBKEY=$pub \
+  env TAG=$tag REPOSITORY=${REPO_UNDER_TEST-fmondora/cortex} TAURI_CONF=$W/fx/tauri.conf.json CARGO_TOML=$W/fx/Cargo.toml TAURI_UPDATER_PUBKEY=$pub \
     GITHUB_OUTPUT=$d/github-output $has zsh $PRE check $d/out > $d/stdout 2> $d/stderr
   print -r -- $? > $d/code
 }
@@ -73,7 +76,10 @@ run conf-differs v0.1.1
 [[ $(code conf-differs) != 0 ]] || no "tauri.conf.json ≠ tag passed"
 grep -q 'tauri.conf.json 0.2.0' $W/runs/conf-differs/stderr || no "conf mismatch not named"
 [[ -e $W/runs/tag-differs/out/decision.json || -e $W/runs/cargo-differs/out/decision.json ]] && no "a failed preflight wrote a decision"
-echo "release: versions: match ok, tag/conf/Cargo mismatches refused"
+REPO_UNDER_TEST="" run no-repo v0.1.1
+[[ $(code no-repo) != 0 ]] || no "a run without REPOSITORY passed"
+grep -q "REPOSITORY must be owner/name" $W/runs/no-repo/stderr || no "missing REPOSITORY not named"
+echo "release: versions: match ok, tag/conf/Cargo mismatches refused, REPOSITORY required"
 
 # 2. Secret combinations.
 fixture 0.1.1 0.1.1
@@ -96,7 +102,7 @@ expect() {
   [[ $got == "$2 $3 $4 $5 $6 $7" ]] || no "$n: got «$got», want «$2 $3 $4 $5 $6 $7»"
   local o=$(overlay $n)
   if [[ $8 == yes ]]; then
-    [[ $o == "{\"bundle\": {\"createUpdaterArtifacts\": true}, \"plugins\": {\"updater\": {\"endpoints\": [\"https://github.com/fmondora/cortex/releases/latest/download/latest.json\"], \"pubkey\": \"$PUB\"}}}" ]] || no "$n: overlay $o"
+    [[ $o == "{\"bundle\": {\"createUpdaterArtifacts\": false}, \"plugins\": {\"updater\": {\"endpoints\": [\"https://github.com/fmondora/cortex/releases/latest/download/latest.json\"], \"pubkey\": \"$PUB\"}}}" ]] || no "$n: overlay $o"
   else
     [[ $o == '{}' ]] || no "$n: overlay should be empty, is $o"
   fi
@@ -117,14 +123,22 @@ expect sign-only      true  false false true  false $U no
 expect sign-notary    true  true  false false false $S no
 expect all            true  true  true  false true  $S yes
 expect notary-no-sign false false false true  false $U no
-expect updater-only   false false true  true  false $U yes
+expect updater-only   false false false true  false $U no
 expect key-no-pubkey  true  true  false false false $S no
 expect partial-sign   false false false true  false $U no
-echo "release: secret combinations: none, signing only, signing + notarization, all (+4 edge cases) as expected"
+# S3: the updater key with no (or partial) Apple secrets: no updater artifact either.
+for n in updater-only none sign-only; do
+  [[ $(field $n updaterArtifact) == None ]] || no "$n: an unsigned build names an updater artifact"
+done
+[[ $(field all updaterArtifact) == Cortex-0.1.1-universal.app.tar.gz ]] || no "all: updater artifact name"
+# N8: another repository moves the endpoint and the download URLs together.
+REPO_UNDER_TEST=someone/fork run fork v0.1.1 $SIGN $NOTARY TAURI_SIGNING_PRIVATE_KEY PUBKEY
+[[ $(field fork endpoint) == https://github.com/someone/fork/releases/latest/download/latest.json ]] || no "fork: endpoint $(field fork endpoint)"
+echo "release: secret combinations: none, signing only, signing + notarization, all (+4 edge cases) as expected; updater key without Apple → no updater"
 
 # 3. latest.json: only for the signed build with the updater.
 print -r -- "SIGNATURE-OF-THE-SMOKE" > $W/fake.sig
-zsh $PRE latest $W/runs/all/out https://github.com/fmondora/cortex/releases/download/v0.1.1 $W/fake.sig > $W/latest.out 2>&1 \
+zsh $PRE latest $W/runs/all/out $W/fake.sig > $W/latest.out 2>&1 \
   || no "latest for the full build failed: $(cat $W/latest.out)"
 /usr/bin/python3 -I - $W/runs/all/out/latest.json <<'PY' || no "latest.json content"
 import json, sys
@@ -137,10 +151,12 @@ for v in p.values():
     assert v["url"] == "https://github.com/fmondora/cortex/releases/download/v0.1.1/Cortex-0.1.1-universal.app.tar.gz", v
 PY
 for n in none sign-notary updater-only; do
-  zsh $PRE latest $W/runs/$n/out https://example.invalid $W/fake.sig > $W/latest-$n.out 2>&1 && no "latest.json written for $n"
+  zsh $PRE latest $W/runs/$n/out $W/fake.sig > $W/latest-$n.out 2>&1 && no "latest.json written for $n"
   [[ -e $W/runs/$n/out/latest.json ]] && no "$n has a latest.json"
 done
-echo "release: latest.json only for the signed build with the updater"
+zsh $PRE latest $W/runs/fork/out $W/fake.sig > $W/latest-fork.out 2>&1 || no "latest for the fork failed"
+grep -q '"url": "https://github.com/someone/fork/releases/download/v0.1.1/Cortex-0.1.1-universal.app.tar.gz"' $W/runs/fork/out/latest.json || no "fork: latest.json URL not from REPOSITORY"
+echo "release: latest.json only for the signed build with the updater; its URLs and the endpoint from one REPOSITORY"
 
 # 4. No secret value anywhere: stdout, stderr, step outputs, written files.
 if grep -rl "SENTINEL-" $W/runs $W/latest*.out > $W/leaks 2>/dev/null; then no "secret values leaked into: $(tr '\n' ' ' < $W/leaks)"; fi
@@ -154,7 +170,7 @@ if [[ -z $PY ]]; then
   no "no python3 with PyYAML: the workflows were not parsed"
 else
   $PY -I - ../.github/workflows/release.yml ../.github/workflows/ci.yml <<'PY' || no "workflow checks"
-import re, sys, yaml
+import json, os, re, sys, yaml
 bad = []
 def chk(c, m):
     if not c: bad.append(m)
@@ -196,8 +212,30 @@ chk(p8.get("if") == "steps.pre.outputs.notarize == 'true'", "release: .p8 step n
 build = next(s for s in st if "tauri -- build" in s.get("run", ""))
 chk("--target universal-apple-darwin --bundles app" in build["run"], "release: not a universal .app build")
 chk('--config "$OUT/overlay.json"' in build["run"], "release: overlay not passed")
-for gate in ('[ "$SIGN" = true ]', '[ "$NOTARIZE" = true ]', '[ "$UPDATER" = true ]'):
+for gate in ('[ "$SIGN" = true ]', '[ "$NOTARIZE" = true ]'):
     chk(gate in build["run"], f"release: build does not gate on {gate}")
+# S4: the updater key reaches one step only, after the build; it signs with the version and checks it.
+key_steps = [s for s in st if any("secrets.TAURI_SIGNING_PRIVATE_KEY" in str(v) and "!=" not in str(v) for v in s.get("env", {}).values())]
+chk(len(key_steps) == 1, f"release: {len(key_steps)} steps see the updater key (want 1)")
+chk("TAURI_SIGNING" not in json.dumps(build), "release: the build step sees the updater key")
+if key_steps:
+    ks = key_steps[0]
+    chk(ks.get("if") == "steps.pre.outputs.updater == 'true'", "release: updater signing not gated on updater")
+    chk(st.index(ks) > st.index(build), "release: updater signing before the build")
+    chk('signer sign --app-version "$VERSION"' in ks["run"], "release: the updater artifact is not signed with --app-version")
+    chk('tar -czf' in ks["run"], "release: the stapled .app is not tarred in the signing step")
+    chk('grep -q "version:$VERSION"' in ks["run"], "release: .sig version not checked after signing")
+ghs = next(s for s in st if "gh release create" in s.get("run", ""))["run"]
+chk('grep -q "version:$VERSION"' in ghs and ghs.index("version:$VERSION") < ghs.index("gh release create"), "release: .sig version not checked before gh release create")
+cache = next(s for s in st if "actions/cache@" in s.get("uses", ""))
+chk("target" not in cache["with"]["path"], "release: target/ restored from the cache")
+# N6: the .p12 under umask 077, the key usable by codesign only.
+chk("umask 077" in sign["run"], "release: keychain step without umask 077")
+chk(" -A " not in sign["run"] and "-T /usr/bin/codesign" in sign["run"], "release: the imported key is open to every app")
+# N7: the tests run before the build; the toolchain is pinned.
+for c in ("tsc --noEmit", "npm test", "cargo test"):
+    i = next((k for k, s in enumerate(st) if c in s.get("run", "")), None)
+    chk(i is not None and i < st.index(build), f"release: {c} does not run before the build")
 chk("rustup target add aarch64-apple-darwin x86_64-apple-darwin" in runs(rel), "release: Rust targets not added")
 gh = next(s for s in st if "gh release create" in s.get("run", ""))
 chk("--draft" in gh["run"], "release: not a draft")
@@ -206,8 +244,8 @@ clean = next(s for s in st if "delete-keychain" in s.get("run", ""))
 chk(clean.get("if") == "always()", "release: keychain removal not in always()")
 chk("cortex-notary.p8" in clean["run"], "release: .p8 not removed in always()")
 chk(st.index(clean) == len(st) - 1, "release: cleanup is not the last step")
-pkg = next(s for s in st if "ditto" in s.get("run", ""))
-chk('[ "$LATEST" = true ]' in pkg["run"] and "release-preflight.sh latest" in pkg["run"], "release: latest.json not gated")
+lj = next(s for s in st if "release-preflight.sh latest" in s.get("run", ""))
+chk(lj.get("if") == "steps.pre.outputs.latestJson == 'true'", "release: latest.json not gated")
 # ci.yml
 o = on(ci)
 chk("push" in o and "pull_request" in o, "ci: not on push and pull_request")
@@ -219,8 +257,16 @@ for c in ("npm ci", "tsc --noEmit", "npm test", "cargo test"):
 chk(any("actions/cache@" in s.get("uses", "") for s in steps(ci)), "ci: no cargo cache")
 chk(any(s.get("with", {}).get("cache") == "npm" for s in steps(ci)), "ci: no npm cache")
 # Integration of T26a/T27: the ratchet in `check`, a required `windows` job with cargo test and vitest.
-crun = "\n".join(s.get("run", "") for s in ci["jobs"]["check"]["steps"])
-chk("rustup target add x86_64-pc-windows-msvc" in crun and "tauri/scripts/portability.sh" in crun, "ci: check does not run portability")
+port = ci["jobs"].get("portability", {})
+prun = "\n".join(s.get("run", "") for s in port.get("steps", []))
+chk("rustup target add x86_64-pc-windows-msvc" in prun and "tauri/scripts/portability.sh" in prun, "ci: no portability job")
+pstep = next((s for s in port.get("steps", []) if "portability.sh" in s.get("run", "") and "test-" not in s.get("run", "")), {})
+chk("github.event.pull_request.base.sha" in pstep.get("env", {}).get("CORTEX_PORTABILITY_BASE", "") and "github.event.before" in pstep.get("env", {}).get("CORTEX_PORTABILITY_BASE", ""), "ci: portability has no base ref")
+pco = next((s for s in port.get("steps", []) if "actions/checkout@" in s.get("uses", "")), {})
+chk(pco.get("with", {}).get("fetch-depth") == 0, "ci: portability checkout without history")
+pcache = next((s for s in port.get("steps", []) if "actions/cache@" in s.get("uses", "")), {})
+chk("cortex-portability" in pcache.get("with", {}).get("path", ""), "ci: portability work dir not cached")
+chk(os.path.exists(os.path.join(os.path.dirname(sys.argv[1]), "..", "..", "rust-toolchain.toml")), "no rust-toolchain.toml at the repository root")
 win = ci["jobs"].get("windows", {})
 chk(win.get("runs-on") == "windows-latest", "ci: no windows-latest job")
 wrun = "\n".join(s.get("run", "") for s in win.get("steps", []))

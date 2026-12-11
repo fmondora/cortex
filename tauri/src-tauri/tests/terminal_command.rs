@@ -483,6 +483,7 @@ fn titles_launch_and_pure_rules() {
         chat_id: None,
         stop_reason: None,
         permission_mode: None,
+        main_folder_write_confirmed: false,
         extra: Default::default(),
     };
     assert_eq!(

@@ -1891,6 +1891,22 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
   starts again in the same tab with `--resume <session>` (`--session-id` if never used) and the new mode; a bound
   chat changes mode with it. Unknown keys on a terminal record are now kept when the file is written back.
   The Shell and the other agents' terminals, and chat, bot, Ask and Cortex turns, keep byte-identical argv.
+- **Review fixes to T24a.** (1) *Edit in the main folder needs a confirmation, as in a chat.* A writing mode in
+  the area's main folder (or a worktree that is gone, which sends the terminal back there) starts as **Read**
+  unless it was confirmed on the tab: a Settings › Chat default Edit, the terminal's own Edit, a chat's worktree
+  Edit. The bound chat's Edit in the main folder already passed the chat's own confirmation and counts.
+  `set_terminal_mode` takes `confirmMainFolderWrite`; without it Edit there is refused (`conflict`, «Writing in
+  the main area folder needs a confirmation.») and nothing changes. The mode menu shows the chat footer's
+  main-folder warning before sending Edit (one question with the restart one when the process runs); the
+  confirmation is stored on the record (`mainFolderWriteConfirmed: true`, a new optional key, written only when
+  true, dropped with any non-writing mode) and the chat born at the first Enter keeps Edit only with it.
+  (2) *Read is read-only.* Read also passes `--disallowedTools "Edit Write MultiEdit NotebookEdit"`, as a Read
+  chat, so an allow rule in your or the area's `.claude/settings*.json` cannot approve a write; Bash stays on
+  Claude's own prompt. (3) A busy folder after a mode change offers «Start anyway» like Reopen (the new mode is
+  already stored). (4) On a stopped terminal the menu says «Picking a mode starts Claude in it.» (5) The tab of
+  a stopped Claude shows the mode it will start in (also after its chat changed mode); a running one the mode
+  it was started with. **Shift+Tab inside Claude's own TUI changes the real mode and is outside Cortex's
+  control**: the tab keeps the mode Cortex started it in.
 - **A `claude` you type in a Shell terminal is outside Cortex's control**: Cortex passes it no argument, so it
   uses your own settings (`permissions.defaultMode` in your Claude settings, aliases, shell functions), which may
   be `auto`. Open a Claude Code terminal for a mode chosen by Cortex.
@@ -4166,13 +4182,15 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
 
 - **Inert build.** `src-tauri/tauri.conf.json` has no `plugins.updater` and no `createUpdaterArtifacts`.
   `updates::resolve` (`src-tauri/src/updates.rs`) decides at start: the updater is configured only with a non-empty
-  `pubkey` and at least one `http(s)` endpoint. Otherwise the plugin is not registered, no timer is started, no
+  `pubkey` and at least one `https://` endpoint (review fix N2: plain `http://` only in the debug override; the
+  plugin would refuse it at every check, its `dangerous*` switch being stripped from the bundled config). Otherwise the plugin is not registered, no timer is started, no
   request is made, and Settings › Updates says «Updates are not configured in this build». `npm run tauri build --
   --debug --no-bundle` needs no secret.
 - **How CI turns it on** (T25b): the release workflow writes a config overlay with `plugins.updater` (the public key
-  from a repository variable, the endpoint
-  `https://github.com/fmondora/cortex/releases/latest/download/latest.json`) and `createUpdaterArtifacts`, and passes
-  it to `tauri build --config`, only when the signing secret exists. No key is ever committed.
+  from a repository variable, the endpoint `https://github.com/<repository>/releases/latest/download/latest.json`)
+  and `createUpdaterArtifacts: false`, and passes it to `tauri build --config`, only when the signing secret exists
+  **and the build is signed and notarized** (review fix S3). The updater artifact is made after the build by the one
+  step that holds the key (review fix S4, «Releases (T25b)»). No key is ever committed.
 - **Hardening.** From the bundled config `resolve` drops every `dangerous*` key (e.g. plain-HTTP transport), and it
   always sets `requireSignedVersion`, so the version is part of what the signature covers.
 - **When.** After the first paint the WebView calls `updater_window_shown` (once): the first check runs then, never
@@ -4223,15 +4241,19 @@ again: it downloads, verifies and, being a debug build, records instead of insta
 **Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, `macos-latest`, `contents: write` on its one
 job and nothing at workflow level) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
 secrets: `npm ci`, `tsc --noEmit`, `npm test`, a front-end build because `generate_context!` embeds `dist/`, then
-`cargo test` and the `portability` check (T26a), with npm and cargo caches; a second job on `windows-latest` runs
-`npm test` and `cargo test`, Windows-only tests included). Every action is pinned to a full commit SHA with its version in a comment.
+`cargo test`, with npm and cargo caches; a `portability` job (T26a; review fix N9: its own job, its work dir
+cached, full history for the ratchet's base); a job on `windows-latest` runs `npm test` and `cargo test`, Windows-only
+tests included). The Rust toolchain is pinned by `../rust-toolchain.toml` (review fix N7; raise it on purpose, in its
+own commit; a laptop's rustup fetches that toolchain once). Every action is pinned to a full commit SHA with its version in a comment.
 No `set -x`, no environment dump, no secret in a `run:` script: secrets reach steps only through `env:`.
 
 **The logic is a script.** `scripts/release-preflight.sh check <out>` checks that the tag `vX.Y.Z` equals the
 version in `src-tauri/tauri.conf.json` and in `src-tauri/Cargo.toml` (otherwise it fails naming the three values),
 then decides from the **presence** of the secrets (booleans `HAS_<NAME>` from `${{ secrets.NAME != '' }}`; the values
 never reach it) and writes `decision.json`, the `tauri build --config` overlay and the release notes.
-`release-preflight.sh latest` writes `latest.json` for a build that gets one, and refuses any other.
+`release-preflight.sh latest` writes `latest.json` for a build that gets one, and refuses any other. The updater
+endpoint and the download URLs in `latest.json` both come from one input, `REPOSITORY` (`${{ github.repository }}`,
+review fix N8): a fork or a rename moves them together.
 
 **What the repository owner sets** (names only; GitHub › Settings › Secrets and variables › Actions):
 
@@ -4249,12 +4271,23 @@ never reach it) and writes `decision.json`, the `tauri build --config` overlay a
 
 **Decisions.**
 - **Signing** needs all three `APPLE_CERTIFICATE*` / `APPLE_SIGNING_IDENTITY`. The certificate goes into a temporary
-  keychain, which an `always()` step deletes.
+  keychain, which an `always()` step deletes; the `.p12` is written under `umask 077` and the key is usable by
+  `/usr/bin/codesign` only (`security import -T`, not `-A`: review fix N6).
 - **Notarization + staple** needs the three `APPLE_API_*` **and** signing. `tauri build` notarizes and staples after
   signing.
-- **Updater** needs `TAURI_SIGNING_PRIVATE_KEY` and the `TAURI_UPDATER_PUBKEY` variable. Its overlay adds
-  `plugins.updater` (that public key, the endpoint
-  `https://github.com/fmondora/cortex/releases/latest/download/latest.json`) and `bundle.createUpdaterArtifacts`.
+- **Updater** needs `TAURI_SIGNING_PRIVATE_KEY`, the `TAURI_UPDATER_PUBKEY` variable **and a signed, notarized
+  build** (review fix S3: an unsigned build gets no updater config, no key and no `.app.tar.gz`/`.sig`, so no
+  installed Cortex can be offered it, whatever `latest.json` says). Its overlay adds `plugins.updater` (that public
+  key, the endpoint `https://github.com/<repository>/releases/latest/download/latest.json`) and
+  `bundle.createUpdaterArtifacts: false`.
+- **The updater key reaches one step only** (review fix S4). `npm run tauri build` (npm scripts, vite plugins, every
+  `build.rs` and proc-macro) runs without it, and the release job restores no `target/` from the cache. After the
+  build (signed, notarized, stapled), the step «Updater artifact» tars the `.app` (`COPYFILE_DISABLE=1 tar -czf`)
+  and signs it with `npx tauri signer sign --app-version X.Y.Z` (the form smoke-t25a proves writes `version:` into
+  the trusted comment, which the app's `requireSignedVersion` needs); it fails when `version:X.Y.Z` is not in the
+  decoded `.sig`, and «Draft the GitHub Release» checks it again right before `gh release create`.
+- **Tests first** (review fix N7): the release job runs `tsc --noEmit`, `npm test` and `cargo test --locked` before
+  anything is built or signed.
 - **`latest.json`** is produced only when the build is signed, notarized **and** updater-signed. Without it there is
   no `plugins.updater` either, and the build stays inert.
 - **What gets attached.**
@@ -4290,8 +4323,32 @@ What only a real tag run can prove:
 - that `tauri build` uses `APPLE_SIGNING_IDENTITY` over the config's ad-hoc `-`;
 - notarization and stapling;
 - the updater artifact names;
-- that the bundler's `.sig` carries the version `requireSignedVersion` needs;
+- that a `.app` tarred by `tar -czf` (not the bundler) installs through the updater on a real Mac (see «First real
+  update, by hand» below);
 - `gh release create`.
+
+### First real update, by hand (review fix S7: do this once, before the first real tag)
+
+The release-only path (`Update::install`, «Restart to finish», `app.restart()`) has no test and no smoke: debug
+builds record instead of installing, and no Release bundle is built locally. Run it once by hand on a **throwaway
+repository** (a private fork, e.g. `<you>/cortex-update-test`), never on `fmondora/cortex`:
+
+1. In the fork, set the same secrets and the `TAURI_UPDATER_PUBKEY` variable as the real repository, but with a
+   **throwaway updater key pair** (`npx tauri signer generate -w /tmp/cortex-update-test/key`; delete it at the end).
+   Apple secrets: the real ones (a signed, notarized build is the only one that gets the updater).
+2. Bump both versions to `0.1.0`, tag `v0.1.0`, push the tag to the fork, publish the draft. Download
+   `Cortex-0.1.0-universal.zip` and install it into `/tmp/Applications` (not `/Applications`), with a throwaway data
+   folder: `CORTEX_DATA_DIR=/tmp/cortex-update-test/data open -n /tmp/Applications/Cortex\ Tauri.app`.
+3. Bump to `0.1.1`, tag `v0.1.1`, push, publish. In the running 0.1.0: Settings › Updates › «Check for updates» shows
+   «Update available · 0.1.1»; **Install**, then **Restart to finish**: the app relaunches as 0.1.1 (Settings ›
+   Updates shows the version), the data folder is untouched, the app still opens with no Gatekeeper prompt.
+4. Tamper: bump to `0.1.2`, tag, let the workflow draft it, then before publishing replace the release's
+   `Cortex-0.1.2-universal.app.tar.gz.sig` (and the `signature` in `latest.json`) with the `.sig` of 0.1.1 (signed
+   for another version and other bytes). Publish. In 0.1.1: Install says «The update was refused: its signature does
+   not verify.» and the app stays 0.1.1. Same with a `.sig` made by a second throwaway key.
+5. Delete the fork's releases and tags, the throwaway keys and `/tmp/Applications/Cortex Tauri.app`.
+
+Until this has passed, treat in-app updates as unproven on a real machine.
 
 ## Area activity dot (T28a, I29)
 
@@ -4322,7 +4379,11 @@ then clicks Install twice as the button does: the tampered artifact is refused, 
 the recorder (SHA-256 equal to the script's). Rust waits for the app's own start-up writes to settle before the
 first check, then compares the data folder's file hashes at the end and prints
 `{"smoke":"ok","found":"0.1.1","installedWithoutClick":false,"tamperedRefused":true,"validVerified":true,"dataChanged":false}`;
-the script also requires `latest.json` requested at least once and the artifact exactly twice.
+the script also requires `latest.json` requested at least once and the artifact exactly twice. Review fix (N1): two
+more runs (`CORTEX_SMOKE_UPDATE_VARIANT`) serve the intact artifact with a signature that must still be refused, one
+made by a second throwaway key (`wrong-key`) and one made for 0.1.0 while 0.1.1 is announced (`version-mismatch`,
+the replay/downgrade case `requireSignedVersion` exists for); both clicks are refused and nothing is recorded:
+`{"smoke":"ok","variant":"…","found":"0.1.1","refusedTwice":true,"recorded":0,"dataChanged":false}`.
 
 `CORTEX_SMOKE=terminal-mode` (T24a, debug only; `scripts/smoke-t24a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t24a`,
 fake HOME, shell `/bin/sh`, the fake Claude (`CORTEX_CLAUDE_BIN`, `FAKE_CLAUDE_LOG`), no `chat` key in `agents.json`.
@@ -4781,20 +4842,36 @@ growing (I28 round 0). It writes nothing in the repo and prints one JSON line
   no error (it stopped before `src/`, or only `tests/` fails) fails the check. `--no-tests` measures plain
   `cargo check`. The target must be installed (`rustup target add x86_64-pc-windows-msvc`): the script never
   installs it. Warm run ~8 s, cold ~25 s on Francesco's Mac (dependencies already downloaded).
-- **Lint.** `tauri/src-tauri/src/**/*.rs`, whole-line comments excluded, counted per file and pattern:
+- **Lint.** `tauri/src-tauri/src/**/*.rs`, counted per file and pattern:
   `std::os::unix`, `libc::`, `PermissionsExt`, `OpenOptionsExt`, `MetadataExt`, `CommandExt`, `ExitStatusExt`,
   `process_group`, `/bin/sh`, `/bin/zsh`, `"$SHELL"`/`var("SHELL")`, `Library/Application Support`, `.Trash`,
-  `getpwuid`, `flock`/`LOCK_EX`, `O_NOFOLLOW`. A file not in `tauri/portability-allowlist.json`, or a count above
-  its entry, fails. Files under `tauri/src-tauri/src/platform/` are always allowed.
-- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down: a working tree
-  whose baseline or any allowlist entry (or a new entry) is higher than in `git show HEAD:` fails.
+  `getpwuid`, `flock`/`LOCK_EX`, `O_NOFOLLOW`, and since the review fixes (S6/S9) `std::os::fd`, the raw-fd traits
+  (`RawFd`: `AsRawFd`, `FromRawFd`, `IntoRawFd`, `AsFd`, `OwnedFd`, `BorrowedFd`), `nix::`, `rustix::`,
+  `windows_sys`, `std::os::windows`, and spec rule 2: `cfg(platform)` (a `cfg`/`cfg_attr` predicate naming `unix`,
+  `windows`, `target_os` or `target_family`) and `cfg!(platform)`. Comments are removed by a small tokenizer (line,
+  nested block and doc comments; string, raw string and char literals kept, lifetimes are not literals), not by
+  skipping lines that start with `//`, `/*` or `*`; every `use` item is expanded first (`use std::os::{\n
+  unix::io::AsRawFd };` counts as `std::os::unix::io::AsRawFd`). A file not in `tauri/portability-allowlist.json`,
+  or a count above its entry, fails. Files under `tauri/src-tauri/src/platform/` are always allowed; the only
+  `cfg(platform)` entries are test-only gates (`agents/detect.rs`, `claude_session/hooks.rs`,
+  `mcp_registry/secrets.rs`, `pty/mod.rs`). `scripts/test-portability-lint.sh` runs the lint on fixtures in `/tmp`
+  (the reviewers' bypasses, the new patterns, comment and string decoys) with `--lint-only`.
+- **Ratchet.** `tauri/portability-baseline.json` (`windowsErrors`) and the allowlist only go down, compared with a
+  **base commit** (review fixes S5/S8: not `HEAD`, which in CI is the commit under test, so a commit raising both
+  the code and the file passed): `CORTEX_PORTABILITY_BASE` (CI passes the pull request's base sha or the push's
+  `before`; an all-zero sha counts as absent), else in CI `git merge-base HEAD origin/main`, then `HEAD~1`, and the
+  check **fails in CI** when none resolves; locally `HEAD` (uncommitted raises). A higher baseline, a higher entry
+  or a new entry fails, except an entry for a pattern the base's own script did not have yet (a new pattern
+  starts at today's count, and says so in `notes`).
 - **After a fix.** When the count drops the check passes and says «ratchet: lower windowsErrors to N»: write N in
   `tauri/portability-baseline.json` (and today's date in `measured`) in the same commit. When a file sheds
   Unix-only APIs the check says «ratchet: allowlist can shrink»: lower or remove those entries by hand, or run
   `zsh tauri/scripts/portability.sh --generate-allowlist`, which rewrites the allowlist from today's tree (raising
-  an entry still fails against `HEAD`).
-- **CI.** The `check` job of `.github/workflows/ci.yml` adds the `x86_64-pc-windows-msvc` target and runs
-  `tauri/scripts/portability.sh` (work folder in `$RUNNER_TEMP`) after `cargo test`.
+  an entry still fails against the base).
+- **CI.** The `portability` job of `.github/workflows/ci.yml` (its own job since the review, N9) checks out the full
+  history (`fetch-depth: 0`, for the base), restores the work folder `$RUNNER_TEMP/cortex-portability` from the
+  cache, adds the `x86_64-pc-windows-msvc` target and runs `test-portability-lint.sh` then `portability.sh`.
+  Whether that job is *required* is a branch-protection setting on GitHub, not something the YAML can say (N10).
 
 ## Windows (T27, I28 rounds 1–4)
 

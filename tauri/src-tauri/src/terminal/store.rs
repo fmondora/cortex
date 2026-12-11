@@ -27,6 +27,10 @@ use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+/// Review fix (T24a S2): the tools a Claude terminal in Read never gets (`--disallowedTools`), as a
+/// Read chat; Bash is left to Claude's own prompt.
+pub const TERMINAL_READ_DISALLOWED: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+
 /// Bytes to the terminal's view (the `Channel` of the opening).
 pub type Sink = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
 /// `terminal-activity { id, kind }` (kind: `bell`, `silence8s`, `exited`).
@@ -62,8 +66,10 @@ impl PausedNotice {
 pub trait TerminalLifecycle: Send + Sync {
     /// Extra arguments for Claude (the model) of a terminal linked to a chat.
     fn claude_args(&self, record: &TerminalRecord) -> Vec<String>;
-    /// T24a: the mode of the chat bound to the terminal (`None`: no chat, or not readable).
-    fn chat_mode(&self, record: &TerminalRecord) -> Option<ChatMode>;
+    /// T24a: the mode of the chat bound to the terminal (`None`: no chat, or not readable), and
+    /// whether that mode already passed the chat's main-folder rule (review fix S1: the chat is in
+    /// the main folder and its workspace is not lost).
+    fn chat_mode(&self, record: &TerminalRecord) -> Option<(ChatMode, bool)>;
     /// The process started.
     fn started(&self, record: &TerminalRecord);
     /// The process exited (the session owner and the lock are already free).
@@ -719,6 +725,7 @@ impl TerminalStore {
                 created_at: now,
                 last_activity: now,
                 permission_mode: None,
+                main_folder_write_confirmed: false,
                 extra: Default::default(),
             }
         };
@@ -806,6 +813,31 @@ impl TerminalStore {
             .push(format!(
             "The worktree “{title}” no longer exists: the terminal restarts in the main folder."
         ));
+    }
+
+    /// Review fix (T24a S1): whether the terminal starts in the area's main folder: it is there, or
+    /// its worktree is gone (then `validate_workspace` sends it back there). Same test as
+    /// `validate_workspace`, without its side effects.
+    pub fn starts_in_main_folder(&self, record: &TerminalRecord) -> bool {
+        let Some(sid) = &record.workspace.session_id else {
+            return true;
+        };
+        let ok = match crate::sessions::load_for_check(&self.data_dir) {
+            Some(sessions) => sessions
+                .iter()
+                .find(|s| s.id.eq_ignore_ascii_case(sid))
+                .is_some_and(|s| {
+                    s.status != "completed"
+                        && s.project_id.eq_ignore_ascii_case(&record.project_id)
+                        && Path::new(&s.worktree_path).is_dir()
+                }),
+            None => record
+                .workspace
+                .path
+                .as_deref()
+                .is_some_and(|p| Path::new(p).is_dir()),
+        };
+        !ok
     }
 
     fn base_env(&self) -> BTreeMap<String, String> {
@@ -934,6 +966,13 @@ impl TerminalStore {
             }
             claude_extra.push("--permission-mode".to_string());
             claude_extra.push(mode.permission_mode().to_string());
+            // Review fix (S2): «Read» is read-only in a terminal too. `default` alone still lets a
+            // prompt or an allow rule in the user's or the area's settings approve a write; the
+            // writing tools are removed as in a Read chat. Bash stays on Claude's own prompt.
+            if mode == ChatMode::ReadOnly {
+                claude_extra.push("--disallowedTools".to_string());
+                claude_extra.push(TERMINAL_READ_DISALLOWED.join(" "));
+            }
             let theme = claude_theme::for_terminal(
                 &self.data_dir,
                 settings.claude_theme_colors,
@@ -1335,17 +1374,39 @@ impl TerminalStore {
 
     /// T24a: the mode a Claude terminal starts in: the bound chat's (the source of truth), then the
     /// terminal's own, then Settings › Chat's default.
+    ///
+    /// Review fix (S1), the chat's rule: a writing mode in the main folder (or a lost worktree) needs
+    /// a confirmation. A bound chat in the main folder already passed it (`ChatStore::set_mode`); a
+    /// chat's worktree Edit, the terminal's own mode or the Settings default without a confirmation on
+    /// this tab start as Read when the terminal starts in the main folder.
     pub fn claude_mode(&self, record: &TerminalRecord) -> ChatMode {
         let chat = match (&record.chat_id, self.lifecycle()) {
             (Some(_), Some(l)) => l.chat_mode(record),
             _ => None,
         };
-        chat.or(record.permission_mode)
-            .unwrap_or_else(|| self.default_claude_mode())
+        let (mode, confirmed) = match chat {
+            Some((m, main_ok)) => (m, main_ok || record.main_folder_write_confirmed),
+            None => (
+                record
+                    .permission_mode
+                    .unwrap_or_else(|| self.default_claude_mode()),
+                record.main_folder_write_confirmed,
+            ),
+        };
+        if mode.writes() && !confirmed && self.starts_in_main_folder(record) {
+            return ChatMode::ReadOnly;
+        }
+        mode
     }
 
-    /// T24a: the mode of a Claude terminal's next start (the caller restarts it).
-    pub fn set_permission_mode(&self, id: &str, mode: ChatMode) -> CortexResult<()> {
+    /// T24a: the mode of a Claude terminal's next start (the caller restarts it). Review fix (S1):
+    /// `main_folder_write_confirmed` is the tab's confirmation, kept only with a writing mode.
+    pub fn set_permission_mode(
+        &self,
+        id: &str,
+        mode: ChatMode,
+        main_folder_write_confirmed: bool,
+    ) -> CortexResult<()> {
         self.gate.check()?;
         let record = self
             .record(id)
@@ -1355,7 +1416,10 @@ impl TerminalStore {
                 "Only a Claude Code terminal has a permission mode.".into(),
             ));
         }
-        if let Some(p) = self.mutate(id, |r| r.permission_mode = Some(mode)) {
+        if let Some(p) = self.mutate(id, |r| {
+            r.permission_mode = Some(mode);
+            r.main_folder_write_confirmed = mode.writes() && main_folder_write_confirmed;
+        }) {
             self.changed(&p);
         }
         Ok(())

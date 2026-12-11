@@ -262,9 +262,14 @@ impl T {
     }
 
     fn set_mode(&self, tid: &str, mode: ChatMode) -> Screen {
+        self.set_mode_confirmed(tid, mode, false)
+    }
+
+    /// `confirm`: the main-folder confirmation given on the tab (review fix S1).
+    fn set_mode_confirmed(&self, tid: &str, mode: ChatMode, confirm: bool) -> Screen {
         let screen = Screen::default();
         self.ct
-            .set_terminal_mode(&self.project(), tid, mode, 80, 24, screen.sink())
+            .set_terminal_mode(&self.project(), tid, mode, confirm, 80, 24, screen.sink())
             .unwrap();
         screen.wait_count(PROMPT, 1);
         screen
@@ -296,16 +301,34 @@ fn single_mode(args: &[String]) -> String {
     args[at[0] + 1].clone()
 }
 
+/// Review fix (S2): Read in a terminal removes the writing tools, as a Read chat; the other modes
+/// carry no `--disallowedTools` (Plan is read-only by Claude's own mode, Edit writes).
+fn read_tools_removed(args: &[String], mode: &str) {
+    let at = args.iter().position(|a| a == "--disallowedTools");
+    if mode == "default" {
+        let at = at.unwrap_or_else(|| panic!("--disallowedTools in Read: {args:?}"));
+        assert_eq!(args[at + 1], "Edit Write MultiEdit NotebookEdit", "{args:?}");
+        assert_eq!(
+            args.iter().filter(|a| *a == "--disallowedTools").count(),
+            1,
+            "{args:?}"
+        );
+    } else {
+        assert!(at.is_none(), "no --disallowedTools in {mode}: {args:?}");
+    }
+}
+
 /* ---------- Path 1: a new terminal with no chat, for every default ---------- */
 
 /// Settings › Chat's default for each value, absent and corrupt: one explicit mode, never `auto` nor
-/// `bypassPermissions`.
+/// `bypassPermissions`. Review fix (S1): a default Edit in the main folder starts as Read, as a chat
+/// would (Edit there needs the confirmation on the tab).
 #[test]
 fn new_terminal_without_chat_uses_the_settings_default() {
     let table = [
         (AgentsJson::DefaultMode("readOnly"), "default"),
         (AgentsJson::DefaultMode("plan"), "plan"),
-        (AgentsJson::DefaultMode("edit"), "acceptEdits"),
+        (AgentsJson::DefaultMode("edit"), "default"),
         (AgentsJson::DefaultMode("auto"), "default"),
         (AgentsJson::DefaultMode("bypassPermissions"), "default"),
         (AgentsJson::NoChatKey, "default"),
@@ -321,6 +344,7 @@ fn new_terminal_without_chat_uses_the_settings_default() {
             "{json:?}: {args:?}"
         );
         assert_eq!(single_mode(&args), expected, "{json:?}");
+        read_tools_removed(&args, expected);
         assert!(
             !args
                 .iter()
@@ -352,6 +376,7 @@ fn continue_in_terminal_carries_the_chat_mode() {
         screen.wait_count(PROMPT, 1);
         let args = t.last_launch();
         assert_eq!(single_mode(&args), mode.permission_mode(), "{mode:?}");
+        read_tools_removed(&args, mode.permission_mode());
         assert_eq!(
             t.terminals
                 .record(&info.terminal.id)
@@ -408,8 +433,9 @@ fn reopened_terminal_keeps_one_explicit_mode() {
 /* ---------- Paths 4 and 5: first Enter, restart after a mode change ---------- */
 
 /// The linked chat takes the mode in the process argv: the default (Plan here, Read in the chat
-/// store's own default), and Edit chosen on the tab before the first Enter (in the main folder, where
-/// a default Edit chat would be Read).
+/// store's own default). Review fix (S1): in the main folder a Settings default Edit starts as Read
+/// and its chat is Read; Edit chosen on the tab needs the main-folder confirmation (refused without it,
+/// nothing restarted), and with it process and chat are both Edit.
 #[test]
 fn first_submit_links_a_chat_in_the_process_mode() {
     let t = env(AgentsJson::DefaultMode("plan"));
@@ -419,8 +445,39 @@ fn first_submit_links_a_chat_in_the_process_mode() {
     assert_eq!(t.conv(&chat).mode, ChatMode::Plan);
     t.terminals.close(&tid).unwrap();
 
+    // Settings › Chat says Edit: in the main folder the process and its chat are Read.
+    t.agents.set_chat_settings("edit", 120).unwrap();
+    let (tid, s) = t.open_claude();
+    assert_eq!(single_mode(&t.last_launch()), "default");
+    let chat = t.submit(&tid, &s, 2);
+    assert_eq!(t.conv(&chat).mode, ChatMode::ReadOnly);
+    t.terminals.close(&tid).unwrap();
+    t.agents.set_chat_settings("plan", 120).unwrap();
+
+    // Edit on the tab without the confirmation: Conflict, no restart, nothing stored.
     let (tid, _s) = t.open_claude();
-    let screen = t.set_mode(&tid, ChatMode::Edit);
+    let before = t.launches().len();
+    let err = t
+        .ct
+        .set_terminal_mode(
+            &t.project(),
+            &tid,
+            ChatMode::Edit,
+            false,
+            80,
+            24,
+            Screen::default().sink(),
+        )
+        .unwrap_err();
+    assert_eq!(err.kind(), "conflict", "{err}");
+    assert!(err.to_string().contains("main area folder"), "{err}");
+    assert_eq!(t.launches().len(), before);
+    let r = t.terminals.record(&tid).unwrap();
+    assert_eq!(r.permission_mode, Some(ChatMode::Plan));
+    assert!(!r.main_folder_write_confirmed);
+
+    // With the confirmation: Edit, and the chat born at the first Enter is Edit too.
+    let screen = t.set_mode_confirmed(&tid, ChatMode::Edit, true);
     let args = t.last_launch();
     assert!(
         arg_after(&args, "--session-id").is_some(),
@@ -429,10 +486,77 @@ fn first_submit_links_a_chat_in_the_process_mode() {
     assert_eq!(single_mode(&args), "acceptEdits");
     let chat = t.submit(&tid, &screen, 2);
     assert_eq!(t.conv(&chat).mode, ChatMode::Edit);
-    assert_eq!(
-        t.terminals.record(&tid).unwrap().permission_mode,
-        Some(ChatMode::Edit)
-    );
+    let r = t.terminals.record(&tid).unwrap();
+    assert_eq!(r.permission_mode, Some(ChatMode::Edit));
+    assert!(r.main_folder_write_confirmed);
+    // Back to Read: the confirmation is not kept for a later Edit.
+    let _s = t.set_mode(&tid, ChatMode::ReadOnly);
+    assert!(!t.terminals.record(&tid).unwrap().main_folder_write_confirmed);
+    t.terminals.close(&tid).unwrap();
+}
+
+/// Review fix (S1): in a Session's worktree Edit needs no confirmation, on the tab or from the
+/// Settings default; the linked chat is Edit as well. When the worktree is gone the terminal goes
+/// back to the main folder and its unconfirmed Edit starts as Read.
+#[test]
+fn edit_in_a_worktree_needs_no_confirmation() {
+    let t = env(AgentsJson::DefaultMode("edit"));
+    let wt = t._dir.path().join("worktree-uno");
+    std::fs::create_dir_all(&wt).unwrap();
+    let sessions = |list: &str| std::fs::write(t.data.join("sessions.json"), list).unwrap();
+    sessions(&format!(
+        r#"{{"version":2,"sessions":[{{"id":"AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE","projectID":"{PID}","title":"Sessione uno","slug":"uno","branch":"cortex/uno","baseBranch":"main","repositoryPath":"/tmp","worktreePath":"{}","createdAt":"2026-12-01T10:00:00Z","status":"waiting"}}]}}"#,
+        wt.display()
+    ));
+    let ws = cortex_tauri_lib::sessions::available_workspaces(&t.data, PID)
+        .into_iter()
+        .find(|w| !w.is_main())
+        .expect("the Session's workspace");
+    let screen = Screen::default();
+    let tid = t
+        .terminals
+        .open(
+            &t.project(),
+            TerminalProgram::Claude,
+            ws,
+            80,
+            24,
+            true,
+            screen.sink(),
+        )
+        .unwrap()
+        .terminal
+        .id;
+    screen.wait_count(PROMPT, 1);
+    let args = t.last_launch();
+    assert_eq!(single_mode(&args), "acceptEdits");
+    read_tools_removed(&args, "acceptEdits");
+    let chat = t.submit(&tid, &screen, 2);
+    assert_eq!(t.conv(&chat).mode, ChatMode::Edit);
+    // On the tab: Plan, then Edit again, never asked.
+    let _s = t.set_mode(&tid, ChatMode::Plan);
+    let _s = t.set_mode(&tid, ChatMode::Edit);
+    assert_eq!(single_mode(&t.last_launch()), "acceptEdits");
+    assert!(!t.terminals.record(&tid).unwrap().main_folder_write_confirmed);
+    assert!(t.terminals.stop_and_wait(&tid));
+    // The Session is gone: neither the chat's worktree Edit nor the record's own was confirmed for
+    // the main folder, where the terminal now restarts.
+    sessions(r#"{"version":2,"sessions":[]}"#);
+    let before = t.launches().len();
+    let again = Screen::default();
+    t.terminals
+        .reopen(&t.project(), &tid, 80, 24, true, again.sink())
+        .unwrap();
+    again.wait_any();
+    eventually("the restart in the main folder", || {
+        t.launches().len() > before
+            && t.terminals
+                .record(&tid)
+                .is_some_and(|r| r.workspace.is_main())
+    });
+    let args = t.last_launch();
+    assert_eq!(single_mode(&args), "default", "{args:?}");
+    read_tools_removed(&args, "default");
     t.terminals.close(&tid).unwrap();
 }
 
@@ -468,6 +592,7 @@ fn mode_change_restarts_with_resume_and_the_chat_follows() {
             &t.project(),
             &shell,
             ChatMode::Plan,
+            false,
             80,
             24,
             Screen::default().sink()
@@ -613,7 +738,7 @@ fn permission_mode_is_additive_on_the_terminal_record() {
     assert_eq!(list.len(), 3);
     let id1 = "10000000-0000-4000-8000-000000000001";
     t.terminals
-        .set_permission_mode(id1, ChatMode::Edit)
+        .set_permission_mode(id1, ChatMode::Edit, false)
         .unwrap();
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(terminals_file(&t.data)).unwrap()).unwrap();
@@ -627,6 +752,21 @@ fn permission_mode_is_additive_on_the_terminal_record() {
             .unwrap()
     };
     assert_eq!(by_id(id1)["permissionMode"], "edit");
+    // Review fix (S1): the confirmation key is written only when given.
+    assert!(by_id(id1).get("mainFolderWriteConfirmed").is_none());
+    t.terminals
+        .set_permission_mode(id1, ChatMode::Edit, true)
+        .unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(terminals_file(&t.data)).unwrap()).unwrap();
+    let confirmed = saved["terminals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"].as_str().unwrap().eq_ignore_ascii_case(id1))
+        .unwrap()["mainFolderWriteConfirmed"]
+        .clone();
+    assert_eq!(confirmed, serde_json::Value::Bool(true));
     let id2 = "10000000-0000-4000-8000-000000000002";
     assert_eq!(by_id(id2)["permissionMode"], "plan");
     assert_eq!(by_id(id2)["futureKey"]["a"][0], 1);

@@ -309,6 +309,8 @@ export type TerminalRecord = {
   stopReason?: StopReason
   /** T24a: Claude terminals: the mode Claude was (or will be) started in. */
   permissionMode?: ChatMode
+  /** Review fix (T24a S1): Edit in the area's main folder was confirmed on this terminal's tab. */
+  mainFolderWriteConfirmed?: boolean
   createdAt: string
   lastActivity: string
 }
@@ -344,7 +346,7 @@ export type UpdateView = {
   recordsOnly: boolean
 }
 /** T25a smoke (debug only). */
-export type UpdatesSmoke = { phase: 'start' | 'waited' | 'end'; found: string | null; tamperedRefused: boolean; error: string | null }
+export type UpdatesSmoke = { phase: 'start' | 'waited' | 'end'; found: string | null; tamperedRefused: boolean; secondRefused?: boolean; error: string | null }
 
 /** T24a smoke (debug only): what the UI saw while driving the terminal-mode smoke. */
 export type TerminalModeSmoke = {
@@ -792,8 +794,9 @@ const isAgentKind = oneOf<AgentKind>('claude', 'codex', 'qwen', 'gemini', 'grok'
 
 export const isTerminalRecord = (v: unknown): v is TerminalRecord =>
   isObj(v) &&
-  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason', 'permissionMode']) &&
+  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason', 'permissionMode', 'mainFolderWriteConfirmed']) &&
   (v.chatID === undefined || isStr(v.chatID)) &&
+  (v.mainFolderWriteConfirmed === undefined || typeof v.mainFolderWriteConfirmed === 'boolean') &&
   (v.permissionMode === undefined || v.permissionMode === 'readOnly' || v.permissionMode === 'plan' || v.permissionMode === 'edit') &&
   (v.stopReason === undefined || isStopReason(v.stopReason)) &&
   isStr(v.id) &&

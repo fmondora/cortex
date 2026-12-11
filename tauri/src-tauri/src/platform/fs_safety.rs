@@ -582,7 +582,8 @@ mod windows_tests {
     }
 
     /// Creating a symbolic link needs a privilege (or Developer Mode): without it the case is
-    /// reported as untested, not passed silently.
+    /// reported as untested, not passed silently; in CI (`CI` set, the runner is an administrator) it
+    /// fails (review fix T27 N9).
     #[test]
     fn a_symbolic_link_is_refused() {
         let d = scratch("symlink");
@@ -590,6 +591,11 @@ mod windows_tests {
         std::fs::write(&target, "x").unwrap();
         let link = d.join("link.txt");
         if let Err(e) = std::os::windows::fs::symlink_file(&target, &link) {
+            let _ = std::fs::remove_dir_all(&d);
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "no symbolic link could be created in CI: {e}"
+            );
             eprintln!("UNTESTED: no privilege to create a symbolic link ({e})");
             let _ = std::fs::remove_dir_all(&d);
             return;

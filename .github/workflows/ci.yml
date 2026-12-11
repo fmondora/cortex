@@ -127,6 +127,7 @@ jobs:
         run: npx vite build
 
       # Includes the cfg(windows) tests (t27d_windows, platform::*::windows_tests, the T27b–c twins).
+      # The toolchain is the one rust-toolchain.toml pins; --locked: Cargo.lock as committed.
       - name: cargo test
         working-directory: tauri/src-tauri
-        run: cargo test
+        run: cargo test --locked

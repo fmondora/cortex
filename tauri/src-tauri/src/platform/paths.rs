@@ -10,8 +10,8 @@
 use std::path::Path;
 
 pub use imp::{
-    account_home, can_write, real_data_dir, recycle, trash_dir, try_lock_exclusive, HOME_ENV_KEY,
-    RECYCLE_BIN, SHARED_WITH_SWIFT_APP, TEMP_ENV_KEY,
+    account_home, can_write, is_scratch, real_data_dir, recycle, trash_dir, try_lock_exclusive,
+    HOME_ENV_KEY, RECYCLE_BIN, SHARED_WITH_SWIFT_APP, TEMP_ENV_KEY,
 };
 
 /// Is this trash the system's Recycle Bin (items go there with [`recycle`], not by a move)?
@@ -32,6 +32,11 @@ mod imp {
     pub const SHARED_WITH_SWIFT_APP: bool = true;
     /// The Trash is a folder (`$HOME/.Trash`): items are moved into it.
     pub const RECYCLE_BIN: Option<&str> = None;
+
+    /// Nothing more than `/tmp` (the callers test it): a test's folder on macOS is under `/tmp`.
+    pub fn is_scratch(_path: &Path) -> bool {
+        false
+    }
 
     /// Not used here: the Trash is a folder.
     pub fn recycle(_path: &Path) -> std::io::Result<()> {
@@ -99,7 +104,8 @@ mod imp {
     use std::path::{Path, PathBuf};
     use windows_sys::core::GUID;
     use windows_sys::Win32::Storage::FileSystem::{
-        LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY,
+        GetDriveTypeW, GetVolumePathNameW, LockFileEx, LOCKFILE_EXCLUSIVE_LOCK,
+        LOCKFILE_FAIL_IMMEDIATELY,
     };
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::System::IO::OVERLAPPED;
@@ -177,16 +183,67 @@ mod imp {
         }
     }
 
+    /// Review fix (T27 S7): under the account's temporary folder (`%TEMP%`, where the tests put their
+    /// data folders), compared without case, with no `..`. A debug run there never uses the system's
+    /// secret store, as `/tmp` on macOS.
+    pub fn is_scratch(path: &Path) -> bool {
+        if path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return false;
+        }
+        let temp = std::env::temp_dir();
+        let mut roots = vec![temp.clone()];
+        if let Ok(c) = std::fs::canonicalize(&temp) {
+            roots.push(c);
+        }
+        let low = |p: &Path| p.to_string_lossy().to_lowercase().replace('/', "\\");
+        let target = low(path);
+        roots.iter().any(|r| {
+            let root = low(r);
+            let root = root.trim_end_matches('\\');
+            !root.is_empty()
+                && target.len() > root.len() + 1
+                && target.starts_with(root)
+                && target[root.len()..].starts_with('\\')
+        })
+    }
+
+    /// `GetDriveTypeW` value of a fixed (local) drive.
+    const DRIVE_FIXED: u32 = 3;
+
+    /// Review fix (T27 N6): a volume with no Recycle Bin (network share, removable drive) is refused
+    /// before the shell could offer to delete the item for good.
+    fn on_fixed_drive(path: &Path) -> bool {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let mut root = vec![0u16; 1024];
+        // SAFETY: NUL-terminated input, an output buffer whose length is passed.
+        unsafe {
+            if GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) == 0 {
+                return false;
+            }
+            GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED
+        }
+    }
+
     /// The Recycle Bin (see [`RECYCLE_BIN`]); `home` is not needed.
     pub fn trash_dir(_home: &Path) -> PathBuf {
         PathBuf::from(RECYCLE_BIN.unwrap_or_default())
     }
 
     /// Sends a file or folder to the Recycle Bin (`FO_DELETE` + `FOF_ALLOWUNDO`): never deleted
-    /// silently; if it cannot be recycled (too large, a volume without a Recycle Bin) Windows asks
-    /// first (`FOF_WANTNUKEWARNING`).
+    /// silently. Only on a fixed drive (an error otherwise). Residual: an item the Recycle Bin of a
+    /// fixed drive cannot take (larger than its quota, or the Bin turned off) still makes Windows ask
+    /// «delete permanently?» (`FOF_WANTNUKEWARNING`, a dialog with no owner window); without that flag
+    /// it would be deleted with no question (README «Windows»).
     pub fn recycle(path: &Path) -> std::io::Result<()> {
         let path = std::path::absolute(path)?;
+        if !on_fixed_drive(&path) {
+            return Err(std::io::Error::other(
+                "this drive has no Recycle Bin (network or removable): nothing was deleted",
+            ));
+        }
         // Double NUL-terminated list of one path.
         let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
         let mut op = SHFILEOPSTRUCTW {
@@ -310,6 +367,20 @@ mod windows_tests {
         assert!(!is_recycle_bin(&d));
         recycle(&bot).unwrap();
         assert!(!bot.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_temporary_folder_is_scratch() {
+        let d = scratch("secrets");
+        assert!(is_scratch(&d));
+        let upper = PathBuf::from(d.to_string_lossy().to_uppercase());
+        assert!(is_scratch(&upper));
+        assert!(!is_scratch(&d.join("..").join("..").join("x")));
+        assert!(!is_scratch(&std::env::temp_dir()));
+        assert!(!is_scratch(Path::new(
+            r"C:\Users\someone\AppData\Roaming\Cortex"
+        )));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

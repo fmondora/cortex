@@ -528,10 +528,18 @@ pub fn rename(root: &Path, rel: &str, new_name: &str) -> CortexResult<String> {
         // On a case-sensitive volume `dest` may be another file: never replace it.
         use crate::platform::fs_safety::id_from_meta;
         if let Ok(d) = std::fs::symlink_metadata(&dest) {
-            if id_from_meta(&d, &dest, false).ok() != id_from_meta(&meta, &path, false).ok() {
-                return Err(CortexError::InvalidData(format!(
-                    "An item called “{new_file}” already exists."
-                )));
+            // Same file only when both identities are known and equal: an identity that cannot be
+            // read (Windows reopens the path) refuses (review fix T27 S6).
+            match (
+                id_from_meta(&d, &dest, false),
+                id_from_meta(&meta, &path, false),
+            ) {
+                (Ok(a), Ok(b)) if a == b => {}
+                _ => {
+                    return Err(CortexError::InvalidData(format!(
+                        "An item called “{new_file}” already exists."
+                    )))
+                }
             }
         }
         let tmp = parent.join(format!(".cortex-rename-{}", uuid::Uuid::new_v4().simple()));

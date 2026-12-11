@@ -77,6 +77,9 @@ impl TerminalCommand {
 pub enum BuildError {
     MissingExecutable(String),
     DangerousArguments(Vec<String>),
+    /// Windows: the agent is a batch file and an argument holds a character cmd.exe reads (review
+    /// fix T27 N3). Never on macOS.
+    BatchArguments(Vec<String>),
 }
 
 impl std::fmt::Display for BuildError {
@@ -88,6 +91,12 @@ impl std::fmt::Display for BuildError {
             BuildError::DangerousArguments(a) => {
                 write!(f, "Arguments not allowed in the terminal: {}.", a.join(" "))
             }
+            BuildError::BatchArguments(a) => write!(
+                f,
+                "The agent is a .cmd/.bat file and these arguments hold characters cmd.exe reads \
+                 (% ! ^ & | < > \" or a line break): {}. Use the agent's .exe, or change them.",
+                a.join(" ")
+            ),
         }
     }
 }
@@ -299,6 +308,10 @@ pub fn build(i: BuildInput<'_>) -> Result<TerminalCommand, BuildError> {
     let dangerous = dangerous_arguments(&args);
     if !dangerous.is_empty() {
         return Err(BuildError::DangerousArguments(dangerous));
+    }
+    let refused = crate::platform::process::batch_args_refused(&exe, &args);
+    if !refused.is_empty() {
+        return Err(BuildError::BatchArguments(refused));
     }
     if let Some((launch, arguments)) = crate::platform::process::terminal_agent(&exe, &args) {
         let mut program = vec![exe];

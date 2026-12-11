@@ -181,17 +181,18 @@ pub fn probe_launch(l: &Launch, cwd: &Path, server_id: &str) -> CortexResult<Mcp
         message,
         elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
     };
-    let mut cmd = match process::command(Path::new(&l.command), &l.args) {
-        Ok(c) => c,
-        Err(e) => {
-            return Ok(done(
-                false,
-                None,
-                vec![],
-                format!("The server does not start: {e}."),
-            ))
-        }
-    };
+    let mut cmd =
+        match process::command_in(Path::new(&l.command), &l.args, process::path_in(&l.env)) {
+            Ok(c) => c,
+            Err(e) => {
+                return Ok(done(
+                    false,
+                    None,
+                    vec![],
+                    format!("The server does not start: {e}."),
+                ))
+            }
+        };
     cmd.current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

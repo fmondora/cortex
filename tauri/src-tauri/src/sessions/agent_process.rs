@@ -226,7 +226,9 @@ impl AgentProcess {
                 s.exited = true;
             }
             // Always an exit, even without an outcome: the Session must not stay «in progress».
-            let _ = tx.send(Msg::Exited(child.wait().ok()));
+            let st = child.wait().ok();
+            process::release(pid);
+            let _ = tx.send(Msg::Exited(st));
         });
 
         let st_p = Arc::clone(&state);

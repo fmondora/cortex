@@ -26,6 +26,13 @@ stays as it is. The committed config has no key and no endpoint: a local build i
 request; Settings › Updates says so). The update check is the **only runtime network access**, and only to the
 configured endpoints. Details in «Updates (T25a)»; smoke `scripts/smoke-t25a.sh` (`CORTEX_SMOKE=updates`).
 
+Round T29a: **a Claude terminal follows `/clear` and `/resume`** (`../docs/impl/T29-terminal-resume-latest-session.md`,
+improvement I30). A new `SessionStart` hook tells Cortex when Claude's live session changes; the terminal record
+follows it once the new conversation has content, so «Reopen» and the idle pause resume the conversation you were
+last working in, and a bound chat follows too. A `--resume` that fails at start is retried once with the previous
+id, never `--continue`. Details in «Chat and terminal (T10a)»; smoke `scripts/smoke-t29a.sh`
+(`CORTEX_SMOKE=terminal-resume-latest`).
+
 Round T24a: **every terminal Claude starts in an explicit permission mode**
 (`../docs/impl/T24-terminal-permission-mode.md`, improvement I25; T16b is on hold). Every `claude` Cortex starts in
 a terminal carries exactly one `--permission-mode`, right after the session flag: the bound chat's mode, otherwise
@@ -1875,6 +1882,24 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
 
 ## Chat and terminal (T10a)
 
+- **A Claude terminal follows `/clear` and `/resume` (T29a, I30).** Claude's live session id moves inside the
+  TUI (`/clear` starts a new conversation, `/resume` switches to another one) and Cortex now follows it: the
+  `--settings` file declares a fifth hook, `SessionStart` (kind `session-start`, its `source` kept; it does not
+  change the pause logic). While Claude runs (and once more on exit, before the turns file is removed) the last
+  event whose `session_id` is a UUID differing from the current one moves the live id (the owner claim moves with
+  it; a new id already owned by another chat or terminal is followed anyway, the claim skipped and logged). The
+  record's `claudeSessionID` — what «Reopen» and the idle pause resume with `--resume` — moves only once that
+  conversation has content (a `UserPromptSubmit` or `Stop`): a `/clear` followed by nothing keeps the previous
+  one. It is saved at once, lowercased, the old id first in `claudeSessionHistory` (a new optional key, at most
+  5, written only when not empty; diagnosis only). A bound chat gets the new id (already started) in the same
+  step, so its next turn and its next «Continue in terminal» resume the latest conversation; the turns copied to
+  the chat when the stretch closes are those of every conversation the terminal had, in order. Events come only
+  from the terminal's own turns file; malformed ids are ignored, case-only differences are no change. If
+  `--resume <latest>` fails at start (a non-zero exit within 5 s) Cortex retries once with the previous id from
+  the history, never `--continue`; if that fails too, the record keeps the latest id and the tab says «Ended ·
+  the session could not be resumed» (`stopReason: "resumeFailed"`). `~/.claude/` is never read. Smoke:
+  `scripts/smoke-t29a.sh` (`CORTEX_SMOKE=terminal-resume-latest`). Hand check with the real `claude`: `/clear`,
+  a line, let it idle out, Reopen → the latest conversation.
 - **Permission mode of a terminal Claude (T24a, I25).** Every Claude that Cortex starts in a terminal gets
   exactly one explicit `--permission-mode`, after the session flag and before `--settings`/`--plugin-dir`, on
   every path: a new Claude Code terminal with no chat, Reopen (`--resume`), «Continue in terminal», and the
@@ -4394,6 +4419,15 @@ rereads the fake's log (two interactive launches, exactly one `--permission-mode
 real argv through `ps` (`/bin/sh -l`), closes the terminals and prints
 `{"smoke":"ok","noChatMode":"default","linkedChatMode":"readOnly","restartMode":"plan","restartMs":N}`; the script
 requires N ≤ 1000, no `auto`/`bypassPermissions` in the log, no fake process left and no `$HOME/.claude`.
+
+`CORTEX_SMOKE=terminal-resume-latest` (T29a, debug only; `scripts/smoke-t29a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t29a`,
+fake HOME, shell `/bin/sh`, the fake Claude with `FAKE_CLAUDE_SESSION_START=1`, `agentIdleMinutes: 5` in the
+fixture settings (a «minute» lasts 400 ms in this mode only). Rust drives it (`src-tauri/src/resume_smoke.rs`, no
+frontend): a Claude terminal, a line, `/clear` (the fake fires `SessionStart` `clear` with a new id), a line, the
+idle pause, Reopen; then a chat turn, Continue in terminal, a line, `/clear`, a line, Back to chat, a chat turn.
+It prints `{"smoke":"ok","terminalResume":"new","chatResume":"new","fallbackToContinue":0}`; the script also
+requires five launches (three `--resume`, no `--continue`), `SessionStart` in the `--settings` file,
+`claudeSessionHistory` in the terminals file, no hook files and no fake process left, and no `$HOME/.claude`.
 
 `CORTEX_SMOKE=resume-all` (T22d, debug only; `scripts/smoke-t22d.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t22d`,
 fake HOME, the memory secret backend, `CORTEX_CLAUDE_BIN` = a fake in `/tmp` that only logs that it started, shell

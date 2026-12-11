@@ -201,8 +201,7 @@ impl ChatTerminals {
                 "Only a Claude Code terminal has a permission mode.".into(),
             ));
         }
-        if mode.writes() && !confirm_main_folder_write && terminals.starts_in_main_folder(&record)
-        {
+        if mode.writes() && !confirm_main_folder_write && terminals.starts_in_main_folder(&record) {
             return Err(CortexError::Conflict(MAIN_FOLDER_WRITE.into()));
         }
         if let Some(cid) = &record.chat_id {
@@ -249,12 +248,17 @@ impl TerminalLifecycle for ChatTerminals {
         self.chats.set_live_terminal(cid, Some(&record.id));
     }
 
-    fn exited(&self, record: &TerminalRecord, _reason: StopReason) {
+    fn exited(&self, record: &TerminalRecord, _reason: StopReason, session_ids: &[String]) {
         if let Some(cid) = &record.chat_id {
             let turns = match (&record.claude_session_id, self.compat.hooks) {
                 (Some(sid), true) => {
                     let events = hooks::read_events(&hooks::turns_path(&self.data_dir, &record.id));
-                    hooks::turn_messages(&events, sid)
+                    // T29a: the turns of every conversation the terminal had in the stretch, in order.
+                    if session_ids.is_empty() {
+                        hooks::turn_messages(&events, sid)
+                    } else {
+                        hooks::turn_messages_of(&events, session_ids)
+                    }
                 }
                 _ => vec![],
             };
@@ -268,6 +272,17 @@ impl TerminalLifecycle for ChatTerminals {
             self.chats.set_live_terminal(cid, None);
         }
         hooks::remove_files(&self.data_dir, &record.id);
+    }
+
+    /// T29a: the bound chat takes the terminal's latest conversation, so its next turn and its next
+    /// «Continue in terminal» resume it.
+    fn session_followed(&self, record: &TerminalRecord) {
+        let (Some(cid), Some(sid)) = (&record.chat_id, &record.claude_session_id) else {
+            return;
+        };
+        if let Err(e) = self.chats.follow_session(&record.project_id, cid, sid) {
+            eprintln!("cortex: chat {cid} did not follow the terminal's Claude session: {e}");
+        }
     }
 
     fn first_submit(&self, record: &TerminalRecord) {

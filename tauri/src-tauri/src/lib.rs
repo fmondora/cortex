@@ -45,6 +45,7 @@ pub mod pipeline_host;
 pub mod platform;
 pub mod projects;
 pub mod pty;
+pub mod resume_smoke;
 pub mod running;
 pub mod schedule_smoke;
 pub mod search;
@@ -5285,7 +5286,7 @@ pub fn run() {
         Arc::clone(&gate),
         Arc::clone(&agent_store),
         Arc::clone(&edit_lock),
-        terminal::store::TerminalConfig::default(),
+        smoke::terminal_config(smoke_mode.as_deref()),
     );
     terminals.set_claude_renderer(loaded_settings.claude_renderer);
     chats.set_prefs(app_settings::chat_prefs(&agent_store));
@@ -6207,6 +6208,10 @@ pub fn run() {
             // T22a, T22b: the `bot-codex` / `bot-qwen` smokes' driver (it starts the scheduler itself).
             if smoke::is_engine_mode(smoke_mode.as_deref()) {
                 engine_smoke::start(handle.clone());
+            }
+            // T29a: the `terminal-resume-latest` smoke's driver.
+            if smoke_mode.as_deref() == Some(smoke::RESUME_LATEST_MODE) {
+                resume_smoke::start(handle.clone());
             }
             if smoke::starts_timers(smoke, smoke_mode.as_deref()) {
                 if smoke_mode.as_deref() == Some(smoke::SCHEDULE_MODE) {

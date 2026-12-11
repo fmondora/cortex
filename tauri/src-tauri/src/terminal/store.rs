@@ -72,8 +72,12 @@ pub trait TerminalLifecycle: Send + Sync {
     fn chat_mode(&self, record: &TerminalRecord) -> Option<(ChatMode, bool)>;
     /// The process started.
     fn started(&self, record: &TerminalRecord);
-    /// The process exited (the session owner and the lock are already free).
-    fn exited(&self, record: &TerminalRecord, reason: StopReason);
+    /// The process exited (the session owner and the lock are already free). `session_ids` (T29a):
+    /// every Claude session the process had, in order (empty without hooks).
+    fn exited(&self, record: &TerminalRecord, reason: StopReason, session_ids: &[String]);
+    /// T29a: the record's Claude session moved (`/clear`, `/resume` with content, or the resume
+    /// fallback): a bound chat follows it.
+    fn session_followed(&self, record: &TerminalRecord);
     /// First line sent to Claude in this terminal (`claude_session_used` from false to true).
     fn first_submit(&self, record: &TerminalRecord);
 }
@@ -165,6 +169,31 @@ impl Default for TerminalConfig {
     }
 }
 
+/// T29a: a `--resume` that exits with an error within this long «failed at start» (spec §0.2).
+pub const RESUME_FAILURE_WINDOW: Duration = Duration::from_secs(5);
+
+/// T29a: the resume fallback of a Claude launch.
+#[derive(Debug, Clone)]
+enum Fallback {
+    /// This launch resumes `latest`; if it fails at start, once more with `previous`.
+    Try { latest: String, previous: String },
+    /// This launch is the retry: if it fails at start too, the record goes back to `latest` and
+    /// `history`, and the tab says why.
+    Retry {
+        latest: String,
+        history: Vec<String>,
+    },
+}
+
+/// T29a: what is needed to start the same terminal again (the fallback's retry).
+#[derive(Debug, Clone)]
+struct Relaunch {
+    project: ProjectRef,
+    cols: u16,
+    rows: u16,
+    force: bool,
+}
+
 enum RunState {
     Running,
     Exited(Option<i32>),
@@ -189,7 +218,16 @@ struct Runtime {
     stop_request: Option<StopReason>,
     /// T10a: the hooks' turns file (Claude with `--settings`) and the session.
     turns: Option<PathBuf>,
+    /// The live Claude session (T29a: it follows `/clear` and `/resume`).
     session_id: Option<String>,
+    /// T29a: the session the process was launched with, and whether it already had content (it was
+    /// resumed). The hooks' trail starts from here.
+    launch_session: Option<(String, bool)>,
+    /// T29a: every session the process had so far, in order.
+    session_ids: Vec<String>,
+    /// T29a: the resume fallback of this launch, and how to start again.
+    fallback: Option<Fallback>,
+    relaunch: Option<Relaunch>,
     /// The state derived from the hooks (re-read only if the file grows).
     hook_state: HookState,
     /// For how many «minutes» it had been idle when it was paused (for the notice).
@@ -231,6 +269,10 @@ impl Runtime {
             stop_request: None,
             turns: None,
             session_id: None,
+            launch_session: None,
+            session_ids: vec![],
+            fallback: None,
+            relaunch: None,
             hook_state: HookState::default(),
             paused_minutes: 0,
         }
@@ -252,6 +294,9 @@ struct Inner {
     starting: std::collections::HashSet<String>,
     /// T12: who opened it, for its first start only (a later «Reopen» is yours).
     starters: HashMap<String, (Starter, Option<String>)>,
+    /// T29a: the next start of this terminal is the resume fallback's retry (the latest id that
+    /// failed and the history before the retry).
+    retrying: HashMap<String, (String, Vec<String>)>,
     generation: u64,
 }
 
@@ -874,6 +919,8 @@ impl TerminalStore {
         force: bool,
         sink: Sink,
     ) -> CortexResult<()> {
+        // T29a: whether this start is the resume fallback's retry (taken by the next start only).
+        let retrying = self.inner().retrying.remove(id);
         if self.record(id).is_none() {
             return Err(CortexError::NotFound("Terminal not found.".into()));
         }
@@ -907,6 +954,17 @@ impl TerminalStore {
         let claude_sid = (record.program == TerminalProgram::Claude)
             .then(|| record.claude_session_id.clone())
             .flatten();
+        // T29a: `--resume <latest>` that fails at start is retried once with the previous id.
+        let fallback = match (retrying, record.claude_launch()) {
+            _ if record.program != TerminalProgram::Claude => None,
+            (Some((latest, history)), _) => Some(Fallback::Retry { latest, history }),
+            (None, ClaudeLaunch::Resume(latest)) => record
+                .claude_session_history()
+                .into_iter()
+                .find(|p| !p.eq_ignore_ascii_case(&latest))
+                .map(|previous| Fallback::Try { latest, previous }),
+            _ => None,
+        };
         let mut owner = None;
         if let (Some(sid), Some(reg)) = (&claude_sid, self.owners()) {
             match reg.claim(
@@ -1065,6 +1123,15 @@ impl TerminalStore {
             rt.owner = owner;
             rt.turns = turns;
             rt.session_id = claude_sid.clone();
+            rt.launch_session = claude_sid.clone().map(|s| (s, record.claude_session_used));
+            rt.session_ids = claude_sid.iter().cloned().collect();
+            rt.relaunch = fallback.is_some().then(|| Relaunch {
+                project: project.clone(),
+                cols,
+                rows,
+                force,
+            });
+            rt.fallback = fallback;
             self.inner().runtimes.insert(id.into(), rt);
         }
         match PtyProcess::spawn(&cmd, cols, rows, opts, on_event) {
@@ -1145,7 +1212,7 @@ impl TerminalStore {
     }
 
     /// PTY events of a process (generation) of this terminal.
-    fn pty_event(&self, id: &str, generation: u64, e: PtyEvent, sink: &Sink) {
+    fn pty_event(self: &Arc<Self>, id: &str, generation: u64, e: PtyEvent, sink: &Sink) {
         match e {
             PtyEvent::Data(bytes) => {
                 let current = match self.inner().runtimes.get_mut(id) {
@@ -1181,13 +1248,19 @@ impl TerminalStore {
                 self.check_hooks(id);
             }
             PtyEvent::Exited { code, .. } => {
-                let (closing, project, reason, paused_minutes, program) = {
+                let (closing, project, reason, paused_minutes, program, fallback) = {
                     let mut inner = self.inner();
                     let Some(rt) = inner.runtimes.get_mut(id) else {
                         return;
                     };
                     if rt.generation != generation {
                         return;
+                    }
+                    if let (Some(r), Some((cols, rows))) = (
+                        rt.relaunch.as_mut(),
+                        rt.process.as_ref().and_then(|p| p.size()),
+                    ) {
+                        (r.cols, r.rows) = (cols, rows);
                     }
                     rt.state = RunState::Exited(code);
                     rt.activity
@@ -1199,13 +1272,20 @@ impl TerminalStore {
                     let reason = rt.stop_request.take().unwrap_or(StopReason::Exited);
                     let paused_minutes = rt.paused_minutes;
                     let program = rt.program;
+                    // T29a: «failed at start»: it exited by itself, with an error, at once.
+                    let failed_at_start = reason == StopReason::Exited
+                        && code.is_some_and(|c| c != 0)
+                        && rt.started_at.elapsed().unwrap_or_default() < RESUME_FAILURE_WINDOW;
+                    let fallback = rt.fallback.take().filter(|_| failed_at_start);
+                    let relaunch = rt.relaunch.take();
                     let project = inner
                         .records
                         .iter()
                         .find(|(_, l)| l.iter().any(|r| r.id == id))
                         .map(|(p, _)| p.clone());
                     let closing = inner.closing.remove(id) || project.is_none();
-                    (closing, project, reason, paused_minutes, program)
+                    let fallback = fallback.zip(relaunch).filter(|_| !closing);
+                    (closing, project, reason, paused_minutes, program, fallback)
                 };
                 let message = match (reason, code) {
                     (StopReason::Idle, _) => "Paused: idle for too long · Reopen".to_string(),
@@ -1214,6 +1294,8 @@ impl TerminalStore {
                     (_, None) => "Process ended (signal)".into(),
                 };
                 sink(notice_bytes(&message));
+                // T29a: once more before the turns file is removed (the hooks of the last moments).
+                let session_ids = self.follow_hooks_on_exit(id);
                 let record = self.record(id);
                 if let Some(hub) = self.hub() {
                     match (&record, reason.is_pause() && !closing) {
@@ -1234,9 +1316,11 @@ impl TerminalStore {
                 }
                 if program == TerminalProgram::Claude {
                     if let (Some(l), Some(r)) = (self.lifecycle(), &record) {
-                        l.exited(r, reason);
+                        l.exited(r, reason, &session_ids);
                     }
                 }
+                let retry =
+                    fallback.and_then(|(f, relaunch)| self.resume_fallback(id, f, relaunch, sink));
                 if reason.is_pause() && !closing {
                     let cb = self.on_paused.lock().ok().and_then(|g| g.clone());
                     if let (Some(cb), Some(r)) = (cb, &record) {
@@ -1253,8 +1337,77 @@ impl TerminalStore {
                 if let Some(p) = project {
                     self.changed(&p);
                 }
+                if let Some(r) = retry {
+                    let store = Arc::clone(self);
+                    let tid = id.to_string();
+                    let sink = Arc::clone(sink);
+                    std::thread::spawn(move || {
+                        if let Err(e) = store.start(&r.project, &tid, r.cols, r.rows, r.force, sink)
+                        {
+                            eprintln!(
+                                "cortex: terminal {tid}: the resume fallback did not start: {e}"
+                            );
+                        }
+                    });
+                }
             }
         }
+    }
+
+    /// T29a, spec §0.2: the launch resuming the latest conversation failed at start. `Try`: the record
+    /// moves to the previous id and the caller starts it again (returned). `Retry` failed too: the
+    /// record goes back to the latest id and its history, and the tab says why; nothing restarts.
+    fn resume_fallback(
+        &self,
+        id: &str,
+        f: Fallback,
+        relaunch: Relaunch,
+        sink: &Sink,
+    ) -> Option<Relaunch> {
+        let (retry, text) = match f {
+            Fallback::Try { latest, previous } => {
+                let history: Vec<String> = self.record(id)?.claude_session_history();
+                let rest: Vec<String> = history
+                    .iter()
+                    .filter(|h| !h.eq_ignore_ascii_case(&previous))
+                    .cloned()
+                    .collect();
+                self.mutate(id, |r| {
+                    r.claude_session_id = Some(previous.to_lowercase());
+                    r.set_claude_session_history(rest);
+                });
+                self.inner()
+                    .retrying
+                    .insert(id.into(), (latest.clone(), history));
+                eprintln!(
+                    "cortex: terminal {id}: --resume {latest} failed at start, resuming {previous}"
+                );
+                (
+                    Some(relaunch),
+                    "Could not resume the latest conversation: resuming the previous one.",
+                )
+            }
+            Fallback::Retry { latest, history } => {
+                self.mutate(id, |r| {
+                    r.claude_session_id = Some(latest.clone());
+                    r.set_claude_session_history(history);
+                    r.stop_reason = Some(StopReason::ResumeFailed);
+                });
+                eprintln!("cortex: terminal {id}: neither the latest conversation ({latest}) nor the previous one could be resumed");
+                (
+                    None,
+                    "Could not resume the latest conversation, nor the previous one · Reopen to try again",
+                )
+            }
+        };
+        sink(notice_bytes(text));
+        if let (Some(l), Some(r)) = (self.lifecycle(), self.record(id)) {
+            l.session_followed(&r);
+        }
+        if let Some(p) = self.record(id).map(|r| r.project_id) {
+            self.changed(&p);
+        }
+        retry
     }
 
     /// Applies an event to the activity. What is on screen is said by the UI (`set_focus`): a
@@ -1515,16 +1668,16 @@ impl TerminalStore {
     }
 
     /// Re-reads the turns file if it grew: last event and permission requests.
-    /// A new request becomes an Attention.
+    /// A new request becomes an Attention. T29a: Claude's live session is followed first.
     fn check_hooks(&self, id: &str) {
-        let (path, sid, len) = {
+        let (path, launch, len) = {
             let inner = self.inner();
             let Some(rt) = inner.runtimes.get(id) else {
                 return;
             };
-            match (&rt.turns, &rt.session_id) {
-                (Some(p), Some(s)) if matches!(rt.state, RunState::Running) => {
-                    (p.clone(), s.clone(), rt.hook_state.len)
+            match (&rt.turns, &rt.launch_session) {
+                (Some(p), Some(l)) if matches!(rt.state, RunState::Running) => {
+                    (p.clone(), l.clone(), rt.hook_state.len)
                 }
                 _ => return,
             }
@@ -1534,11 +1687,17 @@ impl TerminalStore {
             return;
         }
         let events = hooks::read_events(&path);
-        let mine: Vec<&hooks::HookEvent> = hooks::of_session(&events, &sid).collect();
-        let last = mine.last().map(|e| {
-            let at = e.at.map(SystemTime::from).unwrap_or_else(SystemTime::now);
-            (e.kind, at)
-        });
+        let trail = self.follow_session(id, &events, &launch);
+        let mine: Vec<&hooks::HookEvent> = hooks::of_sessions(&events, &trail.ids).collect();
+        // `SessionStart` only names the session: the pause logic looks at the others, as before.
+        let last = mine
+            .iter()
+            .rev()
+            .find(|e| e.kind != HookKind::SessionStart)
+            .map(|e| {
+                let at = e.at.map(SystemTime::from).unwrap_or_else(SystemTime::now);
+                (e.kind, at)
+            });
         let permissions = mine
             .iter()
             .filter(|e| e.kind == HookKind::PermissionPrompt)
@@ -1581,6 +1740,104 @@ impl TerminalStore {
                 self.activity(id, "permission");
             }
         }
+    }
+
+    /// T29a: follows Claude's live session through this process's hooks. The runtime's id (and the
+    /// owner claim) moves at once; the record's resume target only when the new conversation has
+    /// content (spec §0.1), saved at once with the old id in the history; a bound chat follows it.
+    /// A new id already owned by another chat or terminal is followed anyway: the claim is skipped
+    /// and logged (spec §0.4).
+    fn follow_session(
+        &self,
+        id: &str,
+        events: &[hooks::HookEvent],
+        launch: &(String, bool),
+    ) -> hooks::SessionTrail {
+        let trail = hooks::session_trail(events, &launch.0, launch.1);
+        let (claim, old_owner) = {
+            let mut inner = self.inner();
+            let Some(rt) = inner.runtimes.get_mut(id) else {
+                return trail;
+            };
+            rt.session_ids = trail.ids.clone();
+            let moved = rt
+                .session_id
+                .as_deref()
+                .is_none_or(|s| !s.eq_ignore_ascii_case(&trail.live));
+            if moved {
+                rt.session_id = Some(trail.live.clone());
+            }
+            let claim = moved && matches!(rt.state, RunState::Running);
+            (claim, if claim { rt.owner.take() } else { None })
+        };
+        // The process left that session: it is free again (outside the store's lock).
+        drop(old_owner);
+        if claim {
+            if let (Some(reg), Some(r)) = (self.owners(), self.record(id)) {
+                match reg.claim(
+                    &trail.live,
+                    SessionOwner::terminal(id, &r.title, r.chat_id.as_deref()),
+                ) {
+                    Ok(g) => {
+                        let stale = {
+                            let mut inner = self.inner();
+                            match inner.runtimes.get_mut(id) {
+                                Some(rt)
+                                    if matches!(rt.state, RunState::Running)
+                                        && rt
+                                            .session_id
+                                            .as_deref()
+                                            .is_some_and(|s| s.eq_ignore_ascii_case(&trail.live)) =>
+                                {
+                                    rt.owner.replace(g)
+                                }
+                                _ => Some(g),
+                            }
+                        };
+                        drop(stale);
+                    }
+                    Err(o) => eprintln!(
+                        "cortex: terminal {id} follows the Claude session {}, already open in {}: not claimed",
+                        trail.live,
+                        o.description()
+                    ),
+                }
+            }
+        }
+        let target_moved = self.record(id).is_some_and(|r| {
+            r.claude_session_id
+                .as_deref()
+                .is_some_and(|c| !c.eq_ignore_ascii_case(&trail.target))
+        });
+        if target_moved {
+            let mut followed = false;
+            if let Some(p) = self.mutate(id, |r| followed = r.follow_session(&trail.target)) {
+                self.changed(&p);
+            }
+            if followed {
+                if let (Some(l), Some(r)) = (self.lifecycle(), self.record(id)) {
+                    l.session_followed(&r);
+                }
+            }
+        }
+        trail
+    }
+
+    /// T29a: the last follow, when the process has exited (before its turns file is removed).
+    /// Returns every session the process had (empty without hooks).
+    fn follow_hooks_on_exit(&self, id: &str) -> Vec<String> {
+        let (path, launch) = {
+            let inner = self.inner();
+            let Some(rt) = inner.runtimes.get(id) else {
+                return vec![];
+            };
+            match (&rt.turns, &rt.launch_session) {
+                (Some(p), Some(l)) => (p.clone(), l.clone()),
+                _ => return rt.session_ids.clone(),
+            }
+        };
+        let events = hooks::read_events(&path);
+        self.follow_session(id, &events, &launch).ids
     }
 
     /// Wakes the pause timer (new agent, settings, focus); starts it if needed.

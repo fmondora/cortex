@@ -311,11 +311,14 @@ export type TerminalRecord = {
   permissionMode?: ChatMode
   /** Review fix (T24a S1): Edit in the area's main folder was confirmed on this terminal's tab. */
   mainFolderWriteConfirmed?: boolean
+  /** T29a: earlier Claude session ids (`/clear`, `/resume`), newest first, at most 5. Diagnosis only. */
+  claudeSessionHistory?: string[]
   createdAt: string
   lastActivity: string
 }
-/** `restart` (T11): it was alive when Cortex closed. */
-export type StopReason = 'idle' | 'limit' | 'user' | 'exited' | 'restart'
+/** `restart` (T11): it was alive when Cortex closed. `resumeFailed` (T29a): neither the latest
+ *  conversation nor the previous one could be resumed. */
+export type StopReason = 'idle' | 'limit' | 'user' | 'exited' | 'restart' | 'resumeFailed'
 export type TerminalStatus =
   | { kind: 'notStarted' }
   | { kind: 'running' }
@@ -789,12 +792,13 @@ export function isChatEvent(v: unknown): v is ChatEvent {
 /* ---------- T2: shape validators for the shared samples ---------- */
 
 const isProgram = oneOf<TerminalProgram>(...TERMINAL_PROGRAMS)
-const isStopReason = oneOf<StopReason>('idle', 'limit', 'user', 'exited', 'restart')
+const isStopReason = oneOf<StopReason>('idle', 'limit', 'user', 'exited', 'restart', 'resumeFailed')
 const isAgentKind = oneOf<AgentKind>('claude', 'codex', 'qwen', 'gemini', 'grok', 'custom')
 
 export const isTerminalRecord = (v: unknown): v is TerminalRecord =>
   isObj(v) &&
-  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason', 'permissionMode', 'mainFolderWriteConfirmed']) &&
+  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason', 'permissionMode', 'mainFolderWriteConfirmed', 'claudeSessionHistory']) &&
+  (v.claudeSessionHistory === undefined || (Array.isArray(v.claudeSessionHistory) && v.claudeSessionHistory.every(isStr))) &&
   (v.chatID === undefined || isStr(v.chatID)) &&
   (v.mainFolderWriteConfirmed === undefined || typeof v.mainFolderWriteConfirmed === 'boolean') &&
   (v.permissionMode === undefined || v.permissionMode === 'readOnly' || v.permissionMode === 'plan' || v.permissionMode === 'edit') &&

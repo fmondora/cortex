@@ -8,6 +8,9 @@ use serde_json::Value;
 pub const TERMINALS_DIR: &str = "terminals";
 pub const TERMINALS_VERSION: i64 = 1;
 pub const TERMINAL_SETTINGS_FILE: &str = "terminal-settings.json";
+/// T29a: how many earlier Claude session ids a terminal record keeps (`claudeSessionHistory`).
+pub const SESSION_HISTORY_MAX: usize = 5;
+const SESSION_HISTORY_KEY: &str = "claudeSessionHistory";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,6 +78,10 @@ pub enum StopReason {
     /// process restarts on its own (only with «Reopen the terminals that were live», when the
     /// project opens and under the cap). Shells too.
     Restart,
+    /// T29a: Claude could not resume the latest conversation, nor the previous one (both exited at
+    /// once with an error). New value: older versions read it as «absent».
+    #[serde(rename = "resumeFailed")]
+    ResumeFailed,
 }
 
 impl StopReason {
@@ -125,7 +132,9 @@ pub struct TerminalRecord {
     /// optional key, written only when true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub main_folder_write_confirmed: bool,
-    /// T24a: keys this version does not know, written back as they were.
+    /// T24a: keys this version does not know, written back as they were. T29a: also
+    /// `claudeSessionHistory` (see [`TerminalRecord::claude_session_history`]), kept here so the
+    /// record's shape does not change.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
 }
@@ -185,8 +194,7 @@ impl<'de> Deserialize<'de> for TerminalRecord {
                 .permission_mode
                 .and_then(|v| serde_json::from_value(v).ok()),
             // Lenient and strict at once: only a literal `true` counts as a confirmation.
-            main_folder_write_confirmed: r.main_folder_write_confirmed
-                == Some(Value::Bool(true)),
+            main_folder_write_confirmed: r.main_folder_write_confirmed == Some(Value::Bool(true)),
             extra: r.extra,
         })
     }
@@ -199,6 +207,62 @@ impl TerminalRecord {
             Some(id) if self.claude_session_used => ClaudeLaunch::Resume(id.clone()),
             Some(id) => ClaudeLaunch::New(id.clone()),
         }
+    }
+
+    /// T29a: the earlier Claude session ids of this terminal (`/clear`, `/resume`), newest first, at
+    /// most [`SESSION_HISTORY_MAX`]: new optional key `claudeSessionHistory`, written only when not
+    /// empty. The first one is the fallback when the latest cannot be resumed; otherwise diagnosis
+    /// only, nothing in the UI. Lenient: only UUID strings count, lowercased.
+    pub fn claude_session_history(&self) -> Vec<String> {
+        self.extra
+            .get(SESSION_HISTORY_KEY)
+            .and_then(Value::as_array)
+            .map(|l| {
+                l.iter()
+                    .filter_map(Value::as_str)
+                    .filter(|s| crate::chat::model::is_uuid(s))
+                    .map(str::to_lowercase)
+                    .take(SESSION_HISTORY_MAX)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// T29a: writes the history (absent when empty), at most five.
+    pub fn set_claude_session_history(&mut self, mut ids: Vec<String>) {
+        ids.truncate(SESSION_HISTORY_MAX);
+        if ids.is_empty() {
+            self.extra.remove(SESSION_HISTORY_KEY);
+        } else {
+            self.extra.insert(
+                SESSION_HISTORY_KEY.into(),
+                Value::Array(ids.into_iter().map(Value::String).collect()),
+            );
+        }
+    }
+
+    /// T29a: Claude moved to another conversation with content: it becomes the resume target
+    /// (lowercased), the current one goes first in the history (no repeats, at most five).
+    /// False if it already was the target (case-insensitively).
+    pub fn follow_session(&mut self, session_id: &str) -> bool {
+        let new = session_id.trim().to_lowercase();
+        if self
+            .claude_session_id
+            .as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case(&new))
+        {
+            return false;
+        }
+        let old = self.claude_session_id.replace(new.clone());
+        let mut history = self.claude_session_history();
+        history.retain(|h| *h != new);
+        if let Some(o) = old.map(|o| o.to_lowercase()) {
+            history.retain(|h| *h != o);
+            history.insert(0, o);
+        }
+        self.set_claude_session_history(history);
+        self.claude_session_used = true;
+        true
     }
 
     /// «Shell», then «Shell 2», «Shell 3»…
@@ -453,6 +517,74 @@ mod tests {
         assert_eq!(r.claude_launch(), ClaudeLaunch::Resume("id-1".into()));
         r.claude_session_id = None;
         assert_eq!(r.claude_launch(), ClaudeLaunch::ContinueLatest);
+    }
+
+    const REC: &str = r#"{"id":"3F2504E0-4F89-11D3-9A0C-0305E82C3301","projectID":"3F2504E0-4F89-11D3-9A0C-0305E82C3302","title":"C","program":"claude","workspace":{},"claudeSessionID":"aaaaaaaa-0000-4000-8000-00000000000a","claudeSessionUsed":true,"createdAt":"2026-11-30T10:00:00Z","lastActivity":"2026-11-30T10:00:00Z","futureKey":{"x":1}}"#;
+
+    /// T29a: a record without the history reads unchanged and is written back unchanged.
+    #[test]
+    fn a_record_without_history_reads_and_writes_back_unchanged() {
+        let r: TerminalRecord = serde_json::from_str(REC).unwrap();
+        assert!(r.claude_session_history().is_empty());
+        let back = serde_json::to_value(&r).unwrap();
+        assert_eq!(back, serde_json::from_str::<Value>(REC).unwrap());
+        assert!(back.get("claudeSessionHistory").is_none());
+    }
+
+    #[test]
+    fn the_history_round_trips_keeps_unknown_keys_and_never_exceeds_five() {
+        let mut r: TerminalRecord = serde_json::from_str(REC).unwrap();
+        let ids: Vec<String> = (1..=7)
+            .map(|i| format!("{i:08x}-0000-4000-8000-000000000000"))
+            .collect();
+        for id in &ids {
+            assert!(r.follow_session(&id.to_uppercase()));
+        }
+        assert_eq!(r.claude_session_id.as_deref(), Some(ids[6].as_str()));
+        assert_eq!(r.claude_session_history().len(), SESSION_HISTORY_MAX);
+        assert_eq!(r.claude_session_history()[0], ids[5]);
+        // A case-only difference is not a change.
+        assert!(!r.follow_session(&ids[6].to_uppercase()));
+        // Back to one in the history: no repeats.
+        assert!(r.follow_session(&ids[4]));
+        assert_eq!(r.claude_session_history()[0], ids[6]);
+        assert_eq!(
+            r.claude_session_history()
+                .iter()
+                .filter(|h| **h == ids[4])
+                .count(),
+            0
+        );
+        let text = serde_json::to_string(&r).unwrap();
+        let again: TerminalRecord = serde_json::from_str(&text).unwrap();
+        assert_eq!(again, r);
+        assert!(text.contains("\"futureKey\":{\"x\":1}"), "{text}");
+        // Lenient read: not a list, or not UUIDs, or too many → only the good ones, at most five.
+        let odd = REC.replace(
+            "\"futureKey\"",
+            "\"claudeSessionHistory\":[\"abc\",7,\"BBBBBBBB-0000-4000-8000-00000000000B\",\"1\",\"2\"],\"futureKey\"",
+        );
+        let r: TerminalRecord = serde_json::from_str(&odd).unwrap();
+        assert_eq!(
+            r.claude_session_history(),
+            ["bbbbbbbb-0000-4000-8000-00000000000b"]
+        );
+        let odd = REC.replace(
+            "\"futureKey\"",
+            "\"claudeSessionHistory\":\"x\",\"futureKey\"",
+        );
+        let r: TerminalRecord = serde_json::from_str(&odd).unwrap();
+        assert!(r.claude_session_history().is_empty());
+        let many: Vec<String> = ids.iter().map(|i| format!("\"{i}\"")).collect();
+        let odd = REC.replace(
+            "\"futureKey\"",
+            &format!(
+                "\"claudeSessionHistory\":[{}],\"futureKey\"",
+                many.join(",")
+            ),
+        );
+        let r: TerminalRecord = serde_json::from_str(&odd).unwrap();
+        assert_eq!(r.claude_session_history().len(), SESSION_HISTORY_MAX);
     }
 
     #[test]

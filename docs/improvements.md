@@ -1254,3 +1254,43 @@ are deleted when the process ends.
   conversation.
 
 Related: I25, I26.
+
+## I31 · Area chats with any detected agent · `agents` `chat`
+
+*Asked on 12 Dec 2026. Francesco wants to choose, inside an area, among the agents Cortex finds on his machine:
+Claude Code, Codex, Grok, Qwen Code.*
+
+**Today.** (Verified on the code.)
+- Area terminals: «New terminal» lists every `TERMINAL_PROGRAMS` entry — Shell, Claude Code, Codex, Grok, Qwen
+  Code, Gemini (`tauri/src/ipc/types.ts:297`, menu in `tauri/src/terminal/TerminalPane.tsx:510`) — as a raw TUI with
+  no Cortex conversation behind it. The menu does not filter by detection.
+- Sessions take an `AgentKind` (`claude`, `codex`, `qwen`, `gemini`, `grok`, `custom`; `types.ts:401`) and the UI
+  lets the user pick it: «New Session» offers only detected agents with no dangerous flags
+  (`tauri/src/sessions/NewSession.tsx:46`), first one preselected.
+- Area chats run only Claude: `chat/runner.rs:88` builds Claude's argv with `--output-format stream-json`, parsed as
+  Claude's stream. The other-engine path (T22a, `chat/store.rs:2678`) needs a `bin_resolver`, set only on the bot
+  chats store (`lib.rs:5329`, from the bot's platform); area chats never get one.
+- `bots/engine.rs:145` has Claude, Codex and Qwen adapters; `Provider::Grok => None`. Qwen bots do not run
+  (`bots/model.rs:428`, `mcp_per_turn: ToVerify`, `runs: false`); Codex's read-only turn is `ToVerify` too
+  (`model.rs:410`). `Provider` has no Gemini.
+- `agents/detect.rs:268` (`detect_all`) already finds the installed CLIs, Grok and Gemini included.
+
+**Proposal.** (Recommended; Francesco can change it.)
+- Each area chat has an agent, chosen at «New chat» from a picker listing only the detected agents; one not found is
+  shown disabled with the reason. Optional per-area default agent in the area settings.
+- The agent is fixed for the life of a chat: no switching mid-conversation. «Continue with another agent» = a new
+  chat seeded with a summary, like `restart_with_summary`.
+- Codex and Qwen reuse the bot engines: same permission modes mapped per engine; read-only must be provably
+  read-only; MCP (`@cortex`) only where verified. Until then the mode is not offered for that engine.
+- Grok gets a new headless engine only if its CLI has a non-interactive mode with structured output — *unverified*,
+  to be checked against the installed `grok --help`; otherwise Grok stays terminal-only. Gemini: same treatment.
+- The chat header shows the agent; Knowledge history records which agent answered each turn.
+
+**Acceptance criteria.**
+- The picker lists exactly the detected agents (test with a fake detection result).
+- A Codex chat and a Qwen chat each complete a turn on fixtures in `/tmp` with fake binaries.
+- Read-only mode refuses a write for every engine offered, proved by a refused write, not by flags.
+- Claude chats unchanged: existing tests green.
+- Attachments and `@cortex` behave per engine as in bot chats (attachments only where the turn reads files, T22f).
+
+Related: I22, I23, I26, T22.

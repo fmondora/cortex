@@ -23,6 +23,8 @@ import { shortcutText } from '../ui/platform'
 import { useWork } from '../state/work'
 import { ActivityDot } from '../ui/ActivityDot'
 import { areaActivity, areaActivitySummary } from './areaActivity'
+import { agentLabel, defaultAgentOf, useChatAgents } from '../chat/agents'
+import { AgentMenu, useAgentChoices } from '../chat/AgentPicker'
 
 export { initials } from './AreaMark'
 
@@ -95,7 +97,10 @@ function Count({ n, strong, testId }: { n: number; strong?: boolean; testId: str
 function ProjectMenu({ project, at, onClose, onChangeIcon }: { project: Project; at: { x: number; y: number }; onClose(): void; onChangeIcon(): void }) {
   const renameProject = useApp((s) => s.renameProject)
   const removeProject = useApp((s) => s.removeProject)
-  const [step, setStep] = useState<'menu' | 'rename' | 'remove'>('menu')
+  const [step, setStep] = useState<'menu' | 'rename' | 'remove' | 'agent'>('menu')
+  // T31c: the agent of the area's new chats.
+  const defaultAgent = useChatAgents((s) => defaultAgentOf(s.defaults, project.id))
+  const choices = useAgentChoices(step === 'agent')
   const [name, setName] = useState(project.name)
   const cortexAllowed = useCortex((s) => !s.off.includes(project.id))
   const icon = useAreaIcon(project.id)
@@ -154,7 +159,20 @@ function ProjectMenu({ project, at, onClose, onChangeIcon }: { project: Project;
             <span className="grid size-3.5 place-items-center">{cortexAllowed && <Check className="size-3.5" aria-hidden />}</span>
             {L.cortexMayAct}
           </button>
+          <button type="button" role="menuitem" data-testid="default-agent" className={item} onClick={() => setStep('agent')}>
+            Default chat agent: {agentLabel(defaultAgent)}
+          </button>
         </>
+      )}
+      {step === 'agent' && (
+        <AgentMenu
+          label="Default chat agent"
+          choices={choices}
+          checked={defaultAgent ?? 'claude'}
+          onPick={(id) => void useChatAgents.getState().setDefault(project.id, id)}
+          onClose={onClose}
+          className="w-full"
+        />
       )}
       {step === 'rename' && (
         <form

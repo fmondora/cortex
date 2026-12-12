@@ -1,7 +1,9 @@
 //! T23a: `<data>/tauri-areas.json`, the Tauri-only per-area app state (the rules of T22c, spec T22 §3):
 //! `{ "version": 1, "pinned": { "<UUID>": ["rel/path.md", …] } }`. T22c adds `icons` beside `pinned`.
 //! T23b adds `cortexOff: ["<UUID>", …]`: the areas where «Cortex may act here» is off (absent = on
-//! everywhere). T22c: `icons: { "<UUID>": { "kind", "value" } }` (see [`crate::area_icons`]).
+//! everywhere). T22c: `icons: { "<UUID>": { "kind", "value" } }` (see [`crate::area_icons`]). T31c:
+//! `defaultAgent: { "<UUID>": "codex" | "qwen" | "grok" }`, the agent of the area's new chats (absent =
+//! Claude Code; a value this build does not know is kept).
 //!
 //! Atomic write, sorted keys (Swift style), keys this build does not know kept on rewrite, an unreadable
 //! file moved to a backup beside it (only when the folder is writable) and the defaults used. The file is
@@ -22,6 +24,8 @@ pub const PINNED_KEY: &str = "pinned";
 pub const CORTEX_OFF_KEY: &str = "cortexOff";
 /// T22c: the key of the area icons.
 pub const ICONS_KEY: &str = "icons";
+/// T31c: the key of the areas' default chat agent.
+pub const DEFAULT_AGENT_KEY: &str = "defaultAgent";
 
 /// T22c: one area's icon as stored: `{ "kind": "emoji" | "lucide" | "image", "value": "…" }`. `kind` is
 /// kept as text, so the icon of a newer build's kind survives a rewrite (it is just not shown); the
@@ -59,6 +63,8 @@ pub struct AreasFile {
     pub cortex_off: Vec<String>,
     /// T22c: area UUID (uppercase) → its icon.
     pub icons: BTreeMap<String, AreaIcon>,
+    /// T31c: area UUID (uppercase) → the agent id of its new chats (never `claude`: absent).
+    pub default_agent: BTreeMap<String, String>,
     /// Every other key (those of a newer build), written back as it was read.
     pub other: Map<String, Value>,
 }
@@ -70,6 +76,7 @@ impl Default for AreasFile {
             pinned: BTreeMap::new(),
             cortex_off: Vec::new(),
             icons: BTreeMap::new(),
+            default_agent: BTreeMap::new(),
             other: Map::new(),
         }
     }
@@ -159,11 +166,23 @@ pub fn parse(bytes: &[u8]) -> Option<AreasFile> {
             );
         }
     }
+    let mut default_agent = BTreeMap::new();
+    if let Some(Value::Object(areas)) = map.remove(DEFAULT_AGENT_KEY) {
+        for (id, agent) in areas {
+            let Some(a) = agent.as_str().map(|a| a.trim().to_ascii_lowercase()) else {
+                continue;
+            };
+            if crate::projects::is_uuid(&id) && !a.is_empty() && a != "claude" {
+                default_agent.insert(id.to_uppercase(), a);
+            }
+        }
+    }
     Some(AreasFile {
         version,
         pinned,
         cortex_off,
         icons,
+        default_agent,
         other: map,
     })
 }
@@ -198,6 +217,16 @@ pub fn to_value(file: &AreasFile) -> Value {
             .map(|(k, v)| (k.clone(), v.to_value()))
             .collect();
         map.insert(ICONS_KEY.into(), Value::Object(icons));
+    }
+    if file.default_agent.is_empty() {
+        map.remove(DEFAULT_AGENT_KEY);
+    } else {
+        let agents: Map<String, Value> = file
+            .default_agent
+            .iter()
+            .map(|(k, v)| (k.clone(), Value::from(v.clone())))
+            .collect();
+        map.insert(DEFAULT_AGENT_KEY.into(), Value::Object(agents));
     }
     Value::Object(map)
 }
@@ -252,6 +281,27 @@ mod tests {
     use super::*;
 
     const A: &str = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
+
+    /// T31c: `defaultAgent` is optional, round-trips, drops `claude`, blanks and non-UUID keys, and
+    /// keeps an agent id this build does not know.
+    #[test]
+    fn default_agent_round_trips() {
+        let text = format!(
+            r#"{{"version":1,"defaultAgent":{{"{}":"Qwen","not-a-uuid":"codex","0A0B0C0D-0000-4000-8000-000000000001":"claude","0A0B0C0D-0000-4000-8000-000000000002":"future-agent"}}}}"#,
+            A.to_lowercase()
+        );
+        let f = parse(text.as_bytes()).unwrap();
+        assert_eq!(f.default_agent.get(A).map(String::as_str), Some("qwen"));
+        assert_eq!(f.default_agent.len(), 2);
+        let v = to_value(&f);
+        assert_eq!(v["defaultAgent"][A], "qwen");
+        assert_eq!(
+            v["defaultAgent"]["0A0B0C0D-0000-4000-8000-000000000002"],
+            "future-agent"
+        );
+        let none = to_value(&parse(br#"{"version":1}"#).unwrap());
+        assert!(none.get("defaultAgent").is_none());
+    }
 
     #[test]
     fn lenient_entries() {

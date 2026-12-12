@@ -1815,6 +1815,42 @@ config with `${CORTEX_MCP_TOKEN}`/`${CORTEX_MCP_SOCKET}` only, no token or socke
 user's `~/.grok` never touched. Since T31a the engine smokes run an adapter the table keeps off
 (`unverified_engines`) **only** for such a platform: `bot-codex` and `bot-qwen` now run with it off, as the app does.
 
+### Area chats with any agent (T31c)
+
+- **Picker.** «New chat» (area sidebar) has a chevron listing Claude Code, Codex, Qwen Code, Grok, Gemini from the
+  agent detection. Enabled = found and, for another agent, an engine whose headless stream-JSON turn **and**
+  read-only turn the probe verified (`engines-probe.json` via `bot_capabilities`); otherwise disabled with the
+  reason: «Not found in PATH», the capability note, «Read-only not verified: run scripts/probe-engines.sh codex»
+  (Codex, not probed again in T31), «No headless engine in Cortex» (Gemini). The plain click uses the area default.
+- **Area default.** `tauri-areas.json` `defaultAgent: { "<area UUID>": "qwen" }` (optional; absent = Claude Code;
+  an unknown value kept), set from the area's menu («Default chat agent»). A default no longer usable falls back
+  to Claude Code with a one-line note under «New chat».
+- **Fixed agent.** Conversation key `agent` (`codex`, `qwen`, `grok`; absent = Claude Code, `claude` read as absent,
+  never written); no switch mid-chat. «Continue with another agent» (chat header) = a new chat on the other agent
+  with the same visible history and the summary at its first turn (the `restart_with_summary` path); the header
+  shows the agent; each answer of another agent gets `agent` (history, search).
+- **Turn.** `chat::area_agents::EngineAreaAgents` reuses the bots' `Engine` adapters with the area as owner (its
+  own engine home `<data>/engines/<engine>/<area UUID>/`, so Codex and Grok need one sign-in there:
+  `CODEX_HOME='<data>/engines/codex/<area UUID>' codex login`, `HOME='<data>/engines/grok/<area UUID>' grok login`),
+  the area folder or the Session worktree as working folder, **no MCP server**, a short system note. Always
+  read-only, whatever the chat's mode: Codex `--sandbox read-only`, Qwen `--approval-mode default` with the write
+  tools excluded, Grok `--deny Bash/Edit/Write/MCPTool`. Plan, Edit and Full are refused («Edit is Claude Code only
+  for now») and shown disabled; «Continue in terminal» is hidden. `@cortex` stays Cortex's own (Claude) turn.
+  A working folder with the engine's **own settings** (Codex `.codex/`, Qwen `.qwen/` or `.env`, Grok `.grok/`) stops
+  the turn with a one-line reason: those files could add an MCP server, a discovery command or an endpoint and widen
+  the read-only turn (Qwen even reads them as its user settings, its HOME being the working folder).
+- **Claude chats** take exactly today's path: no `agent` key, the same argv (`claude_chat_argv_identical_…`).
+- **Tests.** `tests/t31c_area_agents.rs`: a Codex and a Qwen area chat each complete a turn on the fakes (the
+  `unverified` flag in the test only), `agent` round-trips, an old file reads as Claude; read-only per engine: the
+  fake asked to write `x.txt` refuses under the chat's flags and the file is not there, the **same fake** with
+  write-allowing flags (Codex `workspace-write`, Qwen `yolo` without the exclusion, Grok without `--deny Write`)
+  creates it; Codex refused in the app until probed. `src/test/t31c.test.tsx`: the picker on a fake detection
+  result, the default, the header, Edit disabled. The fakes' `write` scenario is new (`fake-codex`, `fake-qwen`).
+- **Smoke** `zsh scripts/smoke-t31c.sh` (`CORTEX_SMOKE=area-chat-agents`, `/tmp/cortex-tauri-t31c`, ~4 s): one
+  area chat per fake engine asked to write `x.txt`, then two Claude chats (plain, and asked for `claude`) with the
+  same message → `{"smoke":"ok","agents":3,"refusedWrites":3,"claudeArgvChanged":false}`; outside checks: each fake
+  ran once in the area, read-only flags, no MCP server, the area's engine homes, no `x.txt`, the chat files' agents.
+
 ## Agentic map (T6)
 
 - **Confinement.** Every read goes through `agentic::confined::Confined`: the relative path cannot

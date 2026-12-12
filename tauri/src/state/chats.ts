@@ -58,7 +58,10 @@ export type ChatsState = {
   openChat(projectId: string, chatId: string): Promise<void>
   /** Opens the project's last active chat, if any. */
   openLatest(projectId: string): Promise<void>
-  newChat(projectId: string): Promise<string | null>
+  /** T31c: `agent` = the chat's agent (`codex`, `qwen`, `grok`; absent or `claude`: Claude Code). */
+  newChat(projectId: string, agent?: string): Promise<string | null>
+  /** T31c: «Continue with another agent»: a new chat on `agent` seeded with the summary. */
+  continueWithAgent(projectId: string, chatId: string, agent: string): Promise<string | null>
   rename(projectId: string, chatId: string, title: string): Promise<void>
   archive(projectId: string, chatId: string, archived: boolean): Promise<void>
   duplicate(projectId: string, chatId: string): Promise<void>
@@ -379,11 +382,26 @@ export const useChats = create<ChatsState>()((set, get) => {
       else set((s) => ({ current: { ...s.current, [projectId]: null } }))
     },
 
-    async newChat(projectId) {
+    async continueWithAgent(projectId, chatId, agent) {
       const api = get().api
       if (!api) return null
       try {
-        const summary = await api.createChat(projectId)
+        const summary = await api.continueWithAgent(projectId, chatId, agent)
+        putSummary(projectId, summary)
+        await get().openChat(projectId, summary.id)
+        return summary.id
+      } catch (e) {
+        set((s) => ({ errors: { ...s.errors, [`project:${projectId}`]: errMessage(e) } }))
+        return null
+      }
+    },
+
+    async newChat(projectId, agent) {
+      const api = get().api
+      if (!api) return null
+      try {
+        // Claude Code: today's call, no `agent` sent.
+        const summary = agent && agent !== 'claude' ? await api.createChat(projectId, { agent }) : await api.createChat(projectId)
         putSummary(projectId, summary)
         await get().openChat(projectId, summary.id)
         return summary.id

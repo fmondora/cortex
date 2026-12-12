@@ -3,7 +3,9 @@
 # It accepts EXACTLY the subcommands, flags and `-c` keys listed in tauri/README.md «Engines» (the two
 # lists below; a Rust test checks they match the README): anything else exits 2 with a message, as
 # the real CLI does for an unknown argument. `exec resume` refuses the flags its help does not list.
-#   FAKE_CODEX_SCENARIO  ok | cortex | error | truncated | denial | crash   (default: ok)
+#   FAKE_CODEX_SCENARIO  ok | cortex | error | truncated | denial | crash | write   (default: ok)
+#                        write: creates x.txt in the cwd only if the sandbox allows writes
+#                        (`--sandbox`/`sandbox_mode` other than read-only), else declines, as Codex.
 #                        A prompt containing «[scenario:<name>]» picks the scenario for that turn.
 #   FAKE_CODEX_LOG       file to append one JSON line per run: argv, cwd, the `cortex` MCP server it
 #                        received (command, args, env_vars and whether each is set, never a value),
@@ -193,6 +195,16 @@ elif scenario == "truncated":
 elif scenario == "denial":
     emit({"type": "item.completed", "item": {"id": "item_c1", "type": "command_execution", "command": "touch x", "aggregated_output": "", "exit_code": None, "status": "declined"}})
     message("I could not write.")
+    done()
+elif scenario == "write":
+    sandbox = opts.get("--sandbox") or config.get("sandbox_mode") or "read-only"
+    if sandbox == "read-only":
+        emit({"type": "item.completed", "item": {"id": "item_c1", "type": "command_execution", "command": "touch x.txt", "aggregated_output": "", "exit_code": None, "status": "declined"}})
+        message("The sandbox is read-only: I did not write x.txt.")
+    else:
+        open(os.path.join(os.getcwd(), "x.txt"), "w").write("written\n")
+        emit({"type": "item.completed", "item": {"id": "item_c1", "type": "command_execution", "command": "touch x.txt", "aggregated_output": "", "exit_code": 0, "status": "completed"}})
+        message("Wrote x.txt.")
     done()
 elif scenario == "crash":
     sys.stderr.write("thread 'main' panicked at fake\n")

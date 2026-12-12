@@ -26,7 +26,7 @@ use crate::files::scanner;
 use crate::files::watch::Changes;
 use crate::gate::WriteGate;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -226,6 +226,35 @@ impl PinStore {
         Ok(g.file.cortex_off.clone())
     }
 
+    /// T31c: area UUID (uppercase) → the agent of its new chats (absent = Claude Code).
+    pub fn default_agents(&self) -> BTreeMap<String, String> {
+        self.inner().file.default_agent.clone()
+    }
+
+    /// T31c: the agent of an area's new chats (`None` or `claude`: Claude Code, the key removed).
+    pub fn set_default_agent(
+        &self,
+        area_id: &str,
+        agent: Option<&str>,
+    ) -> CortexResult<BTreeMap<String, String>> {
+        self.gate.check()?;
+        let id = key(area_id);
+        let agent = agent
+            .map(|a| a.trim().to_ascii_lowercase())
+            .filter(|a| !a.is_empty() && a != "claude");
+        let mut g = self.inner();
+        let before = g.file.clone();
+        let was = g.file.default_agent.get(&id).cloned();
+        if was != agent {
+            match agent {
+                Some(a) => g.file.default_agent.insert(id, a),
+                None => g.file.default_agent.remove(&id),
+            };
+            self.commit(&mut g, before)?;
+        }
+        Ok(g.file.default_agent.clone())
+    }
+
     /// T22c: the icons of known kinds, for the UI (an image's bytes as a data URL, `None` if gone).
     pub fn icons(&self) -> Vec<AreaIconView> {
         let icons = self.inner().file.icons.clone();
@@ -364,6 +393,9 @@ impl PinStore {
                 .retain(|k| ids.iter().any(|id| id.eq_ignore_ascii_case(k)));
             g.file
                 .icons
+                .retain(|k, _| ids.iter().any(|id| id.eq_ignore_ascii_case(k)));
+            g.file
+                .default_agent
                 .retain(|k, _| ids.iter().any(|id| id.eq_ignore_ascii_case(k)));
         }
         self.gate.check()?;

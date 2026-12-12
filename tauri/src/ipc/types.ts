@@ -220,6 +220,8 @@ export type Message = {
   via?: 'terminal' | 'cortex'
   /** T22f: files attached to a user message (copies in the chat's attachments folder). Optional: Swift ignores it. */
   attachments?: Attachment[]
+  /** T31c: who answered when the chat's agent is not Claude Code (`codex`, `qwen`, `grok`). */
+  agent?: string
 }
 /** T22f: an attached file. Rust: `chat::attachments::Attachment`. `path` is relative to the data folder. */
 export type Attachment = { name: string; path: string; size: number; mime: string }
@@ -252,6 +254,8 @@ export type Conversation = {
   kind?: ChatKind
   /** T33b: the bot that set Full (absent: the user's choice, or not Full). */
   modeSetBy?: ModeSetBy
+  /** T31c: the chat's agent for life (absent: Claude Code). */
+  agent?: string
   messages: Message[]
 }
 /** T33b: who set a chat's Full, when it was a bot. */
@@ -275,6 +279,8 @@ export type ChatSummary = {
   liveTerminalId?: string
   /** T18d: a Knowledge › Ask chat. */
   kind?: ChatKind
+  /** T31c: the chat's agent (absent: Claude Code). */
+  agent?: string
 }
 export type ChatIndex = { chats: ChatSummary[]; warnings: string[] }
 export type LockOwner = { kind: string; id: string; title: string }
@@ -288,7 +294,8 @@ export type ChatEvent =
   | { type: 'stalled'; seconds: number }
   | { type: 'failed'; messageId: string; failure: Failure }
   | { type: 'finished'; status: TurnStatus }
-export type CreateChatOpts = { mode?: ChatMode; workspace?: ChatWorkspace; kind?: ChatKind }
+/** T31c: `agent` = `codex`, `qwen` or `grok` (absent or `claude`: Claude Code). */
+export type CreateChatOpts = { mode?: ChatMode; workspace?: ChatWorkspace; kind?: ChatKind; agent?: string }
 export type PermissionGrant = { kind: 'rule'; rule: string } | { kind: 'projectServers' } | { kind: 'editMode' }
 export type GrantScope = 'chat' | 'project'
 export type Suggestion =
@@ -739,7 +746,8 @@ export const isAttachOutcome = (v: unknown): v is AttachOutcome =>
 
 export const isMessage = (v: unknown): v is Message =>
   isObj(v) &&
-  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice', 'via', 'attachments']) &&
+  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice', 'via', 'attachments', 'agent']) &&
+  (v.agent === undefined || isStr(v.agent)) &&
   (v.attachments === undefined || (Array.isArray(v.attachments) && v.attachments.every(isAttachment))) &&
   (v.via === undefined || v.via === 'terminal' || v.via === 'cortex') &&
   isStr(v.id) &&
@@ -755,8 +763,9 @@ export const isConversation = (v: unknown): v is Conversation =>
   only(
     v,
     ['id', 'projectID', 'title', 'sessionStarted', 'createdAt', 'mode', 'workspace', 'permissions', 'knownMCPServers', 'messages'],
-    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans', 'kind', 'modeSetBy'],
+    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans', 'kind', 'modeSetBy', 'agent'],
   ) &&
+  (v.agent === undefined || isStr(v.agent)) &&
   (v.kind === undefined || v.kind === 'ask') &&
   (v.modeSetBy === undefined || (isObj(v.modeSetBy) && isStr(v.modeSetBy.botID) && isStr(v.modeSetBy.name))) &&
   (v.terminalSpans === undefined || (Array.isArray(v.terminalSpans) && v.terminalSpans.every(isTerminalSpan))) &&
@@ -768,7 +777,8 @@ export const isConversation = (v: unknown): v is Conversation =>
 
 export const isChatSummary = (v: unknown): v is ChatSummary =>
   isObj(v) &&
-  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview', 'liveTerminalId', 'kind']) &&
+  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview', 'liveTerminalId', 'kind', 'agent']) &&
+  (v.agent === undefined || isStr(v.agent)) &&
   (v.kind === undefined || v.kind === 'ask') &&
   (v.liveTerminalId === undefined || isStr(v.liveTerminalId)) &&
   isStr(v.id) &&

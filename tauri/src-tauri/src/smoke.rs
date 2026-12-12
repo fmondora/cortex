@@ -73,7 +73,7 @@ pub fn resting() -> bool {
 /// verified and recorded, the data folder unchanged) and `terminal-resume-latest` (T29a: `/clear` in
 /// a Claude terminal and in a chat's live terminal, then the reopen and the chat's next turn resume
 /// the latest conversation).
-pub const MODES: [&str; 42] = [
+pub const MODES: [&str; 43] = [
     "chat",
     "terminal",
     "session",
@@ -116,6 +116,7 @@ pub const MODES: [&str; 42] = [
     TERMINAL_MODE_MODE,
     UPDATES_MODE,
     RESUME_LATEST_MODE,
+    AREA_AGENTS_MODE,
 ];
 
 /// T29a (I30): a Claude terminal follows `/clear` and reopens on the latest conversation; its driver
@@ -166,6 +167,10 @@ pub const QWEN_MODE: &str = "bot-qwen";
 
 /// T31a (I31): the Grok Build bot smoke on the fake Grok, the same driver as [`CODEX_MODE`].
 pub const GROK_MODE: &str = "bot-grok";
+
+/// T31c (I31): area chats on Codex, Qwen Code and Grok (the fakes); its driver is
+/// `area_agents_smoke.rs`.
+pub const AREA_AGENTS_MODE: &str = "area-chat-agents";
 
 /// The engine smokes (T22a, T22b, T31a): their driver is `engine_smoke.rs`.
 pub fn is_engine_mode(mode: Option<&str>) -> bool {

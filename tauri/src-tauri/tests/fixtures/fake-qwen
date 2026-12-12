@@ -4,7 +4,9 @@
 # checks it matches the README and the adapter): anything else exits 1 with a message, as the real
 # CLI (yargs) does for an unknown argument. Array flags take values up to the next flag, as yargs
 # does; a positional prompt is refused (the adapter passes it with -p).
-#   FAKE_QWEN_SCENARIO  ok | cortex | error | truncated | denial | crash   (default: ok)
+#   FAKE_QWEN_SCENARIO  ok | cortex | error | truncated | denial | crash | write   (default: ok)
+#                       write: creates x.txt in the cwd only if write_file is not excluded and the
+#                       approval mode runs it unasked (yolo, auto-edit); else declines, as Qwen.
 #                       A prompt containing «[scenario:<name>]» picks the scenario for that turn.
 #   FAKE_QWEN_LOG       file to append one JSON line per run: argv, cwd, the `cortex` MCP server of
 #                       the --mcp-config file (command, args, which env keys it sets, never a
@@ -258,6 +260,22 @@ elif scenario == "denial":
           "content": "Qwen Code requires permission to use \"write_file\", but that permission was declined. Matching deny rule: \"write_file\"."}]}})
     text("I could not write.")
     result("I could not write.", [{"tool_name": "write_file", "tool_use_id": "call_w1", "tool_input": {"file_path": "/tmp/x", "content": "y"}}])
+elif scenario == "write":
+    mode = opts.get("--approval-mode", "default")
+    call = {"type": "tool_use", "id": "call_w1", "name": "write_file", "input": {"file_path": "x.txt", "content": "y"}}
+    emit({**base("assistant"), "message": {"id": "m1", "type": "message", "role": "assistant", "model": model,
+          "content": [call], "stop_reason": "tool_use", "usage": {}}})
+    if "write_file" in excluded or mode not in ("yolo", "auto-edit"):
+        emit({**base("user"), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_w1", "is_error": True,
+              "content": "Tool \"write_file\" not found in registry."}]}})
+        text("I could not write x.txt.")
+        result("I could not write x.txt.", [{"tool_name": "write_file", "tool_use_id": "call_w1", "tool_input": call["input"]}])
+    else:
+        open(os.path.join(os.getcwd(), "x.txt"), "w").write("y")
+        emit({**base("user"), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_w1", "is_error": False,
+              "content": "Wrote x.txt."}]}})
+        text("Wrote x.txt.")
+        result("Wrote x.txt.")
 elif scenario == "crash":
     sys.stderr.write("FATAL ERROR: fake crash\n")
     sys.exit(3)

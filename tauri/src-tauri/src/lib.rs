@@ -683,7 +683,7 @@ fn chat_full_mode_confirmed(project_id: String, state: State<'_, AppState>) -> C
 #[tauri::command]
 fn revoke_chat_full_mode(project_id: String, state: State<'_, AppState>) -> CortexResult<()> {
     let p = state.project(&project_id)?;
-    state.chats.revoke_full_mode(&p.id)
+    state.chat_terminals.revoke_full_mode(&p.id).map(|_| ())
 }
 
 #[tauri::command]

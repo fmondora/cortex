@@ -124,8 +124,10 @@ fn argv_of_every_mode_in_a_worktree_and_in_the_main_folder() {
             t32_argv("plan", "Read,Glob,Grep", "Read Glob Grep", read_denied),
             "Plan, worktree {wt}"
         );
-        // Full: nothing but the turn itself, whatever the chat's extra permissions.
-        assert_eq!(args(ChatMode::Full, wt), v(&HEAD), "Full, worktree {wt}");
+        // Full: the turn and the user's setting sources, nothing else.
+        let mut full = v(&HEAD);
+        full.extend(v(&["--setting-sources", "user"]));
+        assert_eq!(args(ChatMode::Full, wt), full, "Full, worktree {wt}");
     }
     assert_eq!(
         args(ChatMode::Edit, false),
@@ -146,7 +148,8 @@ fn argv_of_every_mode_in_a_worktree_and_in_the_main_folder() {
         )
     );
 
-    // Full ignores the chat's rules (Bash, MCP, area settings): the user's settings decide.
+    // Full ignores the chat's rules (Bash, MCP, area settings): the user's settings decide (a headless
+    // turn has no workspace-trust prompt, and no mode is forced).
     let wide = ChatPermissions {
         bash: BashAccess::Full,
         bash_rules: vec![],
@@ -170,10 +173,14 @@ fn argv_of_every_mode_in_a_worktree_and_in_the_main_folder() {
         "--allowedTools",
         "--disallowedTools",
         "--permission-mode",
-        "--setting-sources",
     ] {
         assert!(!full.iter().any(|a| a == flag), "{flag}: {full:?}");
     }
+    // Never the area's settings in Full, even with «Area: settings loaded» on the chat.
+    assert_eq!(
+        arg_after(&full, "--setting-sources").as_deref(),
+        Some("user")
+    );
     assert_eq!(arg_after(&full, "--resume").as_deref(), Some("sid"));
     assert_eq!(arg_after(&full, "--model").as_deref(), Some("sonnet"));
     // Attachments: only `--add-dir` (there is no deny list to extend).
@@ -190,7 +197,12 @@ fn argv_of_every_mode_in_a_worktree_and_in_the_main_folder() {
     )
     .unwrap();
     let mut expected = v(&HEAD);
-    expected.extend(v(&["--add-dir", "/d/attachments/C1"]));
+    expected.extend(v(&[
+        "--setting-sources",
+        "user",
+        "--add-dir",
+        "/d/attachments/C1",
+    ]));
     assert_eq!(with, expected);
     // A Full chat's terminal: no tool flags either.
     assert!(terminal_tool_arguments(ChatMode::Full, &wide, &["srv".into()]).is_empty());
@@ -252,7 +264,11 @@ fn full_on_main_asks_once_per_area_survives_a_restart_and_revoking_asks_again() 
 
     // Revoke: a new Full asks again; every Full chat of the main folder turns Read at once, with
     // one line each (so its next turn and its terminal agree).
-    store.revoke_full_mode(&pid).unwrap();
+    let mut lowered = store.revoke_full_mode(&pid).unwrap();
+    lowered.sort();
+    let mut expected = vec![a.to_uppercase(), b.to_uppercase(), c.id.to_uppercase()];
+    expected.sort();
+    assert_eq!(lowered, expected);
     assert!(!store.full_mode_confirmed(&pid));
     for id in [&a, &b, &c.id] {
         let conv = store.open(&pid, id).unwrap();
@@ -680,4 +696,49 @@ fn a_full_denial_is_explained_and_cannot_be_allowed_by_a_chat_rule() {
         .unwrap_err();
     assert!(matches!(err, CortexError::Conflict(_)), "{err:?}");
     assert_eq!(env.store.open(&pid, &id).unwrap().mode, ChatMode::Full);
+}
+
+#[test]
+fn in_full_every_denial_is_explained_never_granted() {
+    use cortex_tauri_lib::chat::model::{ChatPermissionDenial, DenialKind};
+    use cortex_tauri_lib::chat::permissions::suggestion;
+    let denial = |tool: &str, kind| ChatPermissionDenial {
+        tool_name: tool.into(),
+        tool_use_id: "t1".into(),
+        detail: tool.into(),
+        kind,
+    };
+    let p = ChatPermissions::default();
+    let declared = vec!["mcp__srv".to_string()];
+    // In Read a missing project server proposes loading the area's settings; in Full it does not
+    // (Full never loads them) and nothing else is granted either.
+    assert_eq!(
+        suggestion(
+            &denial("mcp__srv__x", DenialKind::Unavailable),
+            &p,
+            ChatMode::ReadOnly,
+            &[],
+            &declared,
+            false
+        ),
+        Suggestion::EnableProjectServers {
+            server: "mcp__srv".into()
+        }
+    );
+    for (tool, kind) in [
+        ("mcp__srv__x", DenialKind::Unavailable),
+        ("Bash", DenialKind::Denied),
+        ("Edit", DenialKind::Denied),
+        ("mcp__other__y", DenialKind::Denied),
+    ] {
+        let s = suggestion(
+            &denial(tool, kind),
+            &p,
+            ChatMode::Full,
+            &[],
+            &declared,
+            false,
+        );
+        assert!(matches!(s, Suggestion::Explain { .. }), "{tool}: {s:?}");
+    }
 }

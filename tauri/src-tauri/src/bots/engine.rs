@@ -348,9 +348,10 @@ pub fn claude_full_rules(
 
 /// T33b: a bot's own chat turn in Full (only a Claude Code bot in «Full access»): the T33 rule, no
 /// `--tools`, `--allowedTools`, `--disallowedTools` or `--permission-mode`, so the user's Claude
-/// Code settings decide the built-in tools and the permission mode, as in a terminal. Unlike an area
-/// chat's Full it keeps `--setting-sources user`: the bot's folder is not the user's project, and
-/// settings the bot could write there (`.claude/settings.local.json`) are never loaded. What stays
+/// Code settings decide the built-in tools and the permission mode, as in a terminal. Like an area
+/// chat's Full (T33 review) it keeps `--setting-sources user`: here also because the bot's folder is
+/// not the user's project, and settings the bot could write there (`.claude/settings.local.json`)
+/// must never be loaded. What stays
 /// the bot's: its system prompt, its working folder (the cwd), the enabled areas' folders
 /// (`--add-dir`, still read-only), its MCP servers only (`--mcp-config` + `--strict-mcp-config`) and
 /// `settings` (the rules of [`claude_full_rules`]).

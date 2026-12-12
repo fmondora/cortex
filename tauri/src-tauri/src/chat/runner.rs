@@ -122,20 +122,23 @@ pub fn arguments(
         if resume { "--resume" } else { "--session-id" }.into(),
         session_id.into(),
     ];
-    // T33: Full passes no permission mode, no setting sources and no tool flags: Claude Code loads
-    // the user's, the project's and the local settings and MCP servers as in a terminal.
+    // T33: Full passes no permission mode and no tool flags: the built-in tools (Bash included) and
+    // the user's settings and MCP servers decide, as in a terminal. Its setting sources are always
+    // the user's only: a headless turn has no workspace-trust prompt, and with no mode forced a
+    // repo's own `.claude` settings (hooks, allow rules, `defaultMode`) would govern the turn.
     if let Some(pm) = mode.permission_mode() {
-        args.extend([
-            "--permission-mode".into(),
-            pm.into(),
-            "--setting-sources".into(),
-            if permissions.project_servers {
-                PROJECT_SETTING_SOURCES
-            } else {
-                USER_SETTING_SOURCES
-            }
-            .into(),
-        ]);
+        args.extend(["--permission-mode".into(), pm.into()]);
+    }
+    args.extend([
+        "--setting-sources".into(),
+        if permissions.project_servers && mode != ChatMode::Full {
+            PROJECT_SETTING_SOURCES
+        } else {
+            USER_SETTING_SOURCES
+        }
+        .into(),
+    ]);
+    if mode != ChatMode::Full {
         args.extend(tool_arguments(mode, permissions, known_mcp, in_worktree));
     }
     if let Some(m) = model {

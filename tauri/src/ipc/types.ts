@@ -338,6 +338,10 @@ export type UpdateState =
   | { kind: 'refused'; message: string }
   | { kind: 'failed'; message: string }
   | { kind: 'restartToFinish' }
+  /** T30c (Windows): downloaded and verified; «Install and restart» installs it. */
+  | { kind: 'readyToInstall' }
+  /** T30c (Windows): Cortex is quitting so the installer can run. */
+  | { kind: 'installing' }
 export type UpdateInfo = { version: string; notes: string | null }
 export type UpdateView = {
   configured: boolean

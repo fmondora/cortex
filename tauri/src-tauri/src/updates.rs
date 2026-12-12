@@ -10,6 +10,13 @@
 //!   verifies), install, then «Restart to finish». Debug builds never install: the verified bytes go
 //!   to a recorder (the smoke reads it).
 //! - The update path never reads or writes the data folder.
+//! - T30c (Windows): the plugin's install runs the NSIS installer and exits the process at once, so
+//!   the Install click only downloads and verifies («Ready to install X · Cortex will close and
+//!   reopen»); the second click, «Install and restart», quits through the normal quit path (agent
+//!   sessions, terminals, the instance lock) and the installer runs at the very end of it. Debug
+//!   builds give the second click to the recorder and do not quit. A newer release whose manifest
+//!   has no entry for this platform reads as «up to date» on both systems (§0.4: an unsigned
+//!   platform is left out of `latest.json`).
 
 use chrono::{DateTime, Duration as CDuration, Utc};
 use serde::{Deserialize, Serialize};
@@ -23,6 +30,26 @@ pub const ENV_CONFIG: &str = "CORTEX_UPDATER_CONFIG";
 pub const CHECK_INTERVAL_HOURS: i64 = 6;
 pub const NOT_CONFIGURED: &str = "Updates are not configured in this build.";
 pub const REFUSED: &str = "The update was refused: its signature does not verify.";
+
+/// T30c: how a verified update reaches the disk on this system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallFlow {
+    /// macOS: the plugin replaces the app in place; «Restart to finish» relaunches it.
+    InPlace,
+    /// Windows: the plugin starts the installer and exits the process, so the install waits for a
+    /// second click and runs at the end of the normal quit path; the installer reopens Cortex.
+    OnExit,
+}
+
+impl InstallFlow {
+    pub fn current() -> Self {
+        if crate::platform::ui::UPDATE_INSTALLS_ON_EXIT {
+            InstallFlow::OnExit
+        } else {
+            InstallFlow::InPlace
+        }
+    }
+}
 
 /// The plugin config to register, or `None` (the inert build). `bundled` is `plugins.updater` of the
 /// app config; `override_json` the debug-only file. Pure.
@@ -160,6 +187,10 @@ pub enum UpdateState {
         message: String,
     },
     RestartToFinish,
+    /// T30c (Windows): downloaded and verified; «Install and restart» installs it.
+    ReadyToInstall,
+    /// T30c (Windows): «Install and restart» was clicked; Cortex is quitting to run the installer.
+    Installing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +229,11 @@ pub struct Updates {
     state: Mutex<UpdateState>,
     schedule: Mutex<Schedule>,
     pending: Mutex<Option<tauri_plugin_updater::Update>>,
+    flow: InstallFlow,
+    /// T30c (Windows): the verified bytes, from the Install click until «Install and restart».
+    verified: Mutex<Option<(String, Vec<u8>)>>,
+    /// T30c (Windows): «Install and restart» in a build that installs: the installer runs on exit.
+    install_on_exit: AtomicBool,
     recorded: Mutex<Vec<Recorded>>,
     installing: AtomicBool,
     timer: AtomicBool,
@@ -208,10 +244,25 @@ pub struct Updates {
 
 impl Updates {
     pub fn new(configured: bool, current_version: &str) -> Arc<Self> {
+        Self::with_flow(
+            configured,
+            current_version,
+            InstallFlow::current(),
+            cfg!(debug_assertions),
+        )
+    }
+
+    /// `new` with the system's flow and the recorder chosen by the caller (the tests).
+    pub fn with_flow(
+        configured: bool,
+        current_version: &str,
+        flow: InstallFlow,
+        records_only: bool,
+    ) -> Arc<Self> {
         Arc::new(Updates {
             configured,
             current_version: current_version.into(),
-            records_only: cfg!(debug_assertions),
+            records_only,
             state: Mutex::new(if configured {
                 UpdateState::Idle
             } else {
@@ -219,6 +270,9 @@ impl Updates {
             }),
             schedule: Mutex::new(Schedule::default()),
             pending: Mutex::new(None),
+            flow,
+            verified: Mutex::new(None),
+            install_on_exit: AtomicBool::new(false),
             recorded: Mutex::new(vec![]),
             installing: AtomicBool::new(false),
             timer: AtomicBool::new(false),
@@ -290,7 +344,10 @@ impl Updates {
     fn busy(&self) -> bool {
         matches!(
             *self.state.lock().unwrap_or_else(|e| e.into_inner()),
-            UpdateState::Downloading { .. } | UpdateState::RestartToFinish
+            UpdateState::Downloading { .. }
+                | UpdateState::RestartToFinish
+                | UpdateState::ReadyToInstall
+                | UpdateState::Installing
         ) || self.installing.load(Ordering::SeqCst)
     }
 
@@ -322,9 +379,13 @@ impl Updates {
                 *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 UpdateState::UpToDate
             }
-            Err(e) => UpdateState::Failed {
-                message: format!("Could not check for updates: {e}"),
-            },
+            Err(e) => {
+                let state = check_error_state(&e);
+                if state == UpdateState::UpToDate {
+                    *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                }
+                state
+            }
         };
         self.schedule
             .lock()
@@ -344,6 +405,13 @@ impl Updates {
         else {
             return Err("There is no update to install.".into());
         };
+        // T30c (Windows): once verified, the next step is «Install and restart», not a new download.
+        if matches!(
+            *self.state.lock().unwrap_or_else(|e| e.into_inner()),
+            UpdateState::ReadyToInstall | UpdateState::Installing
+        ) {
+            return Err("The update is downloaded: Install and restart installs it.".into());
+        }
         if self.installing.swap(true, Ordering::SeqCst) {
             return Err("The update is already being installed.".into());
         }
@@ -374,35 +442,109 @@ impl Updates {
             Err(e) => UpdateState::Failed {
                 message: format!("Could not download the update: {e}"),
             },
-            Ok(bytes) if self.records_only => {
-                use sha2::{Digest, Sha256};
-                let sha = Sha256::digest(&bytes)
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect::<String>();
-                self.recorded
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push(Recorded {
-                        version: update.version.clone(),
-                        bytes: bytes.len(),
-                        sha256: sha,
-                    });
-                UpdateState::RestartToFinish
-            }
-            Ok(bytes) => match update.install(&bytes) {
-                Ok(()) => UpdateState::RestartToFinish,
-                Err(e) if is_signature_error(&e) => UpdateState::Refused {
-                    message: REFUSED.into(),
-                },
-                Err(e) => UpdateState::Failed {
-                    message: format!("Could not install the update: {e}"),
-                },
-            },
+            Ok(bytes) => self.verified_update(&update.version, bytes, |b| update.install(b)),
         };
         self.installing.store(false, Ordering::SeqCst);
         self.set(outcome);
         Ok(())
+    }
+
+    /// After the plugin verified the download (the Install click). macOS: installed in place (or
+    /// recorded in a debug build), then «Restart to finish». Windows (T30c): nothing is installed
+    /// or recorded yet: the bytes wait for «Install and restart». `install` is the plugin's.
+    fn verified_update(
+        &self,
+        version: &str,
+        bytes: Vec<u8>,
+        install: impl FnOnce(&[u8]) -> Result<(), tauri_plugin_updater::Error>,
+    ) -> UpdateState {
+        if self.flow == InstallFlow::OnExit {
+            *self.verified.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some((version.into(), bytes));
+            return UpdateState::ReadyToInstall;
+        }
+        if self.records_only {
+            self.record(version, &bytes);
+            return UpdateState::RestartToFinish;
+        }
+        match install(&bytes) {
+            Ok(()) => UpdateState::RestartToFinish,
+            Err(e) if is_signature_error(&e) => UpdateState::Refused {
+                message: REFUSED.into(),
+            },
+            Err(e) => UpdateState::Failed {
+                message: format!("Could not install the update: {e}"),
+            },
+        }
+    }
+
+    fn record(&self, version: &str, bytes: &[u8]) {
+        use sha2::{Digest, Sha256};
+        let sha = Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        self.recorded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Recorded {
+                version: version.into(),
+                bytes: bytes.len(),
+                sha256: sha,
+            });
+    }
+
+    /// T30c (Windows): «Install and restart», the second click. Only from «Ready to install».
+    /// `Ok(true)`: the caller quits through the normal quit path, at whose end
+    /// [`Updates::take_install_on_exit`] hands the update to the installer. A debug build gives the
+    /// verified bytes to the recorder instead and answers `Ok(false)`: it neither installs nor quits.
+    pub fn install_and_restart(&self) -> Result<bool, String> {
+        if self.flow != InstallFlow::OnExit
+            || *self.state.lock().unwrap_or_else(|e| e.into_inner()) != UpdateState::ReadyToInstall
+        {
+            return Err("There is no downloaded update to install.".into());
+        }
+        let Some((version, bytes)) = self
+            .verified
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        else {
+            return Err("There is no downloaded update to install.".into());
+        };
+        if self.records_only {
+            self.record(&version, &bytes);
+            self.set(UpdateState::RestartToFinish);
+            return Ok(false);
+        }
+        self.install_on_exit.store(true, Ordering::SeqCst);
+        self.set(UpdateState::Installing);
+        Ok(true)
+    }
+
+    /// Whether «Install and restart» asked for the installer at exit (never in a debug build).
+    #[cfg(test)]
+    fn installs_on_exit(&self) -> bool {
+        self.install_on_exit.load(Ordering::SeqCst)
+    }
+
+    /// At the very end of the quit path (agents, terminals and the lock already released): the
+    /// update and its verified bytes, once, if «Install and restart» asked for them.
+    pub fn take_install_on_exit(&self) -> Option<(tauri_plugin_updater::Update, Vec<u8>)> {
+        if !self.install_on_exit.swap(false, Ordering::SeqCst) {
+            return None;
+        }
+        let update = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        let (_, bytes) = self
+            .verified
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()?;
+        Some((update, bytes))
     }
 
     /// «Restart to finish»: only after an install, and never in a build that only records.
@@ -414,6 +556,18 @@ impl Updates {
             return Err("There is no installed update to restart into.".into());
         }
         Ok(())
+    }
+}
+
+/// What a failed check shows. T30c: a manifest with a newer release but no entry for this platform
+/// (`TargetNotFound`/`TargetsNotFound`) means nothing to install here: «up to date», not an error.
+pub(crate) fn check_error_state(e: &tauri_plugin_updater::Error) -> UpdateState {
+    use tauri_plugin_updater::Error as E;
+    match e {
+        E::TargetNotFound(_) | E::TargetsNotFound(_) => UpdateState::UpToDate,
+        e => UpdateState::Failed {
+            message: format!("Could not check for updates: {e}"),
+        },
     }
 }
 
@@ -589,6 +743,134 @@ mod tests {
         // A second window_shown does not bring the next check forward.
         s.window_shown(at(8, 0));
         assert_eq!(s.next(), Some(at(13, 30)));
+    }
+
+    /// T30c: a newer release whose manifest has no entry for this platform is «up to date» (both
+    /// systems); every other check error stays a failure.
+    #[test]
+    fn a_manifest_without_this_platform_reads_as_up_to_date() {
+        use tauri_plugin_updater::Error as E;
+        assert_eq!(
+            check_error_state(&E::TargetNotFound("windows-x86_64".into())),
+            UpdateState::UpToDate
+        );
+        assert_eq!(
+            check_error_state(&E::TargetsNotFound(vec![
+                "darwin-aarch64-app".into(),
+                "darwin-aarch64".into()
+            ])),
+            UpdateState::UpToDate
+        );
+        for failed in [
+            E::ReleaseNotFound,
+            E::Network("reset".into()),
+            E::InvalidUpdaterFormat,
+            E::UnsupportedOs,
+        ] {
+            assert!(
+                matches!(check_error_state(&failed), UpdateState::Failed { ref message } if message.starts_with("Could not check for updates: ")),
+                "{failed:?}"
+            );
+        }
+    }
+
+    fn never_installs(_: &[u8]) -> Result<(), tauri_plugin_updater::Error> {
+        panic!("the installer was reached from the Install click")
+    }
+
+    /// T30c: on Windows the Install click only downloads and verifies; the installer path (the
+    /// recorder, in a debug build) is reached only from the second click, «Install and restart».
+    #[test]
+    fn windows_installs_only_from_the_second_click() {
+        let u = Updates::with_flow(true, "0.1.0", InstallFlow::OnExit, true);
+        // Before any download the second click has nothing to install.
+        assert!(u.install_and_restart().is_err());
+        // The Install click: verified bytes kept, nothing installed, nothing recorded.
+        let state = u.verified_update("0.1.1", b"verified".to_vec(), never_installs);
+        assert_eq!(state, UpdateState::ReadyToInstall);
+        u.set(state);
+        assert!(u.recorded().is_empty());
+        assert!(!u.installs_on_exit());
+        // No check while an update waits for «Install and restart».
+        assert!(u.busy());
+        // The second click: the recorder gets the verified bytes; a debug build does not quit.
+        assert_eq!(u.install_and_restart(), Ok(false));
+        let rec = u.recorded();
+        assert_eq!(rec.len(), 1);
+        assert_eq!((rec[0].version.as_str(), rec[0].bytes), ("0.1.1", 8));
+        assert!(
+            !u.installs_on_exit(),
+            "the recorder never asks for the installer"
+        );
+        assert_eq!(u.view().state, UpdateState::RestartToFinish);
+        assert!(u.may_restart().is_err(), "a recording build never restarts");
+        // Once only.
+        assert!(u.install_and_restart().is_err());
+        assert_eq!(u.recorded().len(), 1);
+    }
+
+    /// T30c: in a build that installs, the second click asks for the installer at the end of the
+    /// quit path and says «installing»; the Install click never does.
+    #[test]
+    fn windows_second_click_quits_and_installs_at_exit() {
+        let u = Updates::with_flow(true, "0.1.0", InstallFlow::OnExit, false);
+        let state = u.verified_update("0.1.1", b"verified".to_vec(), never_installs);
+        u.set(state);
+        assert!(!u.installs_on_exit());
+        assert!(u.take_install_on_exit().is_none());
+        assert_eq!(u.install_and_restart(), Ok(true));
+        assert!(u.installs_on_exit());
+        assert_eq!(u.view().state, UpdateState::Installing);
+        assert!(u.recorded().is_empty());
+        assert!(u.install_and_restart().is_err(), "one quit only");
+    }
+
+    /// T30c: macOS is unchanged: the Install click installs (or records) at once, and «Install and
+    /// restart» does not exist there.
+    #[test]
+    fn macos_installs_on_the_install_click_as_before() {
+        let rec = Updates::with_flow(true, "0.1.0", InstallFlow::InPlace, true);
+        let state = rec.verified_update("0.1.1", b"verified".to_vec(), never_installs);
+        assert_eq!(state, UpdateState::RestartToFinish);
+        assert_eq!(rec.recorded().len(), 1);
+        rec.set(state);
+        assert!(rec.install_and_restart().is_err());
+        let real = Updates::with_flow(true, "0.1.0", InstallFlow::InPlace, false);
+        let mut installed = false;
+        let state = real.verified_update("0.1.1", b"verified".to_vec(), |b| {
+            installed = b == b"verified";
+            Ok(())
+        });
+        assert!(installed);
+        assert_eq!(state, UpdateState::RestartToFinish);
+        assert!(real.recorded().is_empty());
+        let refused = real.verified_update("0.1.1", vec![], |_| {
+            Err(tauri_plugin_updater::Error::MissingSignedVersion)
+        });
+        assert_eq!(
+            refused,
+            UpdateState::Refused {
+                message: REFUSED.into()
+            }
+        );
+        assert_eq!(
+            InstallFlow::current() == InstallFlow::OnExit,
+            crate::platform::ui::FRONTEND_PLATFORM == Some("windows"),
+            "Windows installs on exit, macOS in place"
+        );
+    }
+
+    /// T30c §3.3: the NSIS uninstaller's «delete the application data» removes the identifier's
+    /// folders (`%APPDATA%\<identifier>`, `%LOCALAPPDATA%\<identifier>`); Cortex's data folder is
+    /// `%APPDATA%\Cortex`, another folder. What the uninstaller offers is checked on a real PC.
+    #[test]
+    fn the_data_folder_is_not_the_identifier_folder() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let id = conf["identifier"].as_str().unwrap();
+        let data = crate::platform::paths::real_data_dir(std::path::Path::new("home"));
+        let leaf = data.file_name().unwrap().to_str().unwrap();
+        assert_eq!(leaf, "Cortex");
+        assert!(!id.eq_ignore_ascii_case(leaf), "{id}");
     }
 
     #[test]

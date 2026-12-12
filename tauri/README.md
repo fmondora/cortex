@@ -5151,11 +5151,37 @@ whose preflight decides for both systems, and run in parallel with `sign`.
   `releases/latest` skips prereleases, so while Windows has no Authenticode the updater endpoint does not move and
   signed macOS builds stop reaching installed apps too. `RELEASE_WINDOWS=false` restores the T25b behaviour.
 
+**Settings › Updates on Windows (T30c).** Compiled, not run (the `windows` CI job runs the tests once pushed; the
+flow itself only on a real PC).
+- **Why a second click.** On Windows `tauri-plugin-updater`'s install starts the NSIS installer and exits the
+  process at once (`std::process::exit(0)` after `ShellExecuteW`, read in the plugin's 2.14.1 source; the
+  behaviour on a PC is to verify). So Install only downloads and verifies (the plugin's minisign check, as on
+  macOS) and Settings › Updates says «Ready to install X.Y.Z · Cortex will close and reopen» with **Install and
+  restart**. That second click (`updater_install_and_restart`) calls `app.exit(0)`: the normal quit path (modified
+  notes saved, terminals, Session agents, bots and chats stopped, the instance lock released); at the very end
+  of `RunEvent::Exit` the verified bytes go to `Update::install`, which starts the installer (`installMode:
+  "passive"` from the overlay: progress only, no questions; `/R` reopens Cortex) and exits. A refused signature:
+  as on macOS, nothing is installed and Install may be tried again.
+- **Where it is decided.** `updates::InstallFlow` (`InPlace` on macOS, `OnExit` on Windows) from
+  `platform::ui::UPDATE_INSTALLS_ON_EXIT`; the UI reads the states (`readyToInstall`, `installing`) and, for the
+  Windows note under Install, the platform of `ui/platform.ts` (T27d). New strings in `ui/labels.ts`.
+- **Debug builds** never install and never quit: the second click gives the verified bytes to the recorder
+  («The update verified. This build does not install it.»).
+- **No entry for this platform.** A newer release whose `latest.json` has no key for the running platform (the
+  plugin's `TargetNotFound`/`TargetsNotFound`) reads as «Cortex is up to date» on both systems, not as an error:
+  a platform left out of `latest.json` because it is unsigned (§0.4) stays quiet.
+- **Data.** The update path still never touches the data folder. `%APPDATA%\Cortex` is not the identifier's folder
+  (`%APPDATA%\dev.mondora.cortex.tauri`), the one the NSIS uninstaller's «delete the application data» removes
+  (`updates::tests::the_data_folder_is_not_the_identifier_folder`; what the uninstaller offers: on a real PC).
+- **macOS unchanged.** Same flow, same strings («Restart to finish»), `smoke-t25a.sh` unchanged.
+- **Gap.** If the installer cannot be started after the quit path (e.g. `ShellExecuteW` refused by a policy),
+  Cortex has already closed: it is reopened by hand, on the old version, data untouched.
+
 | Verified by | What |
 |---|---|
-| Mac, locally | the workflow's structure, gates, permissions, pins and macOS steps unchanged (`smoke-t25b.sh`); Windows `cargo check` (T26a ratchet at 0) |
-| CI only (after Francesco pushes a tag) | Windows `cargo test` + vitest in `build-windows`; the NSIS build; the silent per-user install and uninstall; `tauri bundle` leaving the signed `.exe` byte-identical; `signtool verify`; the `.sig` version |
-| Real Windows PC only | no UAC prompt; SmartScreen; update in place from an older install; the passive installer UI and the relaunch; agents and terminals closed before the files are replaced; the data folder untouched; managed-PC policies (AppLocker, WDAC, Defender) |
+| Mac, locally | the workflow's structure, gates, permissions, pins and macOS steps unchanged (`smoke-t25b.sh`); Windows `cargo check` (T26a ratchet at 0); the update states and the second click (`updates::tests`, `src/test/t30c.test.tsx` with a mocked platform); macOS updates unchanged (`t25a.test.tsx`, `smoke-t25a.sh`) |
+| CI only (after Francesco pushes a tag) | Windows `cargo test` + vitest in `build-windows` (`updates::tests` with `cfg(windows)`); the NSIS build; the silent per-user install and uninstall; `tauri bundle` leaving the signed `.exe` byte-identical; `signtool verify`; the `.sig` version |
+| Real Windows PC only | no UAC prompt; SmartScreen; update in place from an older install (Install, then Install and restart: the quit path, then the installer); the passive installer UI and the relaunch; agents and terminals closed before the files are replaced; the data folder untouched; managed-PC policies (AppLocker, WDAC, Defender) |
 
 ## Dependencies beyond the fixed stack
 

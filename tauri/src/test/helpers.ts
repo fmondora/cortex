@@ -1248,6 +1248,9 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       throw { kind: 'notAvailable', message: 'There is no update to install.' }
     }),
     updaterRestart: vi.fn(async () => undefined),
+    updaterInstallAndRestart: vi.fn(async (): Promise<UpdateView> => {
+      throw { kind: 'notAvailable', message: 'There is no downloaded update to install.' }
+    }),
     smokeUpdatesReport: vi.fn(async () => undefined),
     setTerminalAppearance: vi.fn(async () => undefined),
     smokeTerminalThemeReport: vi.fn(async () => undefined),

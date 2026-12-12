@@ -11,8 +11,10 @@ always knows which mode it is in, so it can explain a missing tool.
 ## 0. Decisions
 
 1. **`ChatMode::Full`** («Full», on disk `"full"`). Argv: no `--tools`, `--allowedTools`, `--disallowedTools`,
-   no `--permission-mode` and no `--setting-sources`: Claude Code loads the user, project and local settings and
-   the user's MCP servers exactly as in a terminal. The chat's extra permissions (Bash, MCP rules) are not passed.
+   no `--permission-mode`: every built-in tool (Bash included), the user's settings and MCP servers, as in a
+   terminal. `--setting-sources user` always (even with «Area: settings loaded»): a headless turn has no
+   workspace-trust prompt and no mode is forced, so a repo's own hooks, allow rules, `defaultMode` and
+   `.mcp.json` must never govern it. The chat's Bash, MCP and area-settings choices are not passed.
 2. **Terminal-equivalent, headless.** A chat turn is `claude -p`: a tool that needs permission and is not allowed
    by the user's settings (`permissions.allow`, `defaultMode`) is refused, never asked. Full denials get one
    explanation (no «Allow» button: chat rules do not apply in Full) naming the tool and the two ways out: allow it
@@ -46,10 +48,11 @@ always knows which mode it is in, so it can explain a missing tool.
 ## 2. Acceptance
 
 - Rust, argv per mode (Read, Plan, Edit, Full) × (worktree, main): Full has none of the three tool flags, no
-  `--permission-mode`, no `--setting-sources`; Read/Plan/Edit equal to the T32 argv (literal expectations).
+  `--permission-mode`, `--setting-sources user` always; Read/Plan/Edit equal to the T32 argv (literal tests).
 - Rust: Full on main → `Conflict` without confirmation; with it → Full, the area remembered (new store reads the
   file); a second chat of the area goes Full with no confirmation; revoke → asks again, and every Full chat on
-  main turns Read at once with its line (a file saying Full without confirmation: at its next turn).
+  main turns Read at once with its line and its running terminal stops (a file saying Full without
+  confirmation: at its next turn).
 - Rust: each downgrade path writes exactly one `Mode … → …:` line.
 - Rust: the mode line is in every area turn's argv for each mode, absent from bot, Ask and Cortex turns.
 - Rust: `set_mode(Full)` in a bot store fails; a bot chat file with `"full"` runs as Read with its line;
@@ -67,6 +70,9 @@ always knows which mode it is in, so it can explain a missing tool.
 2. **Never** an Ask chat, the Cortex chat, another bot's chat. On a main folder the bot never confirms: Full only if
    the user already confirmed the area (`chat-full-mode.json`); otherwise the chat keeps its mode, shows one line
    («“<bot>” asked for Full: …»), and the tool returns that reason. A worktree needs no confirmation (as T33).
+   The user's Revoke lowers a bot's Full on the main folder like the user's own (at once, with its line, its
+   running terminal stopped, «set by» cleared), and the bot is refused again until the user confirms again.
+   A bot's Full on an area chat is a T33 Full turn: `--setting-sources user` too.
 3. **Visible.** The chat file gets `modeSetBy: { botID, name }` (optional; older readers ignore it; unreadable →
    an unknown bot, never the user's); footer «Full · set by <bot>»; per change one line «Mode X → Full: set by
    “<bot>” (Full access).» and an entry in the bot's log. Copies keep it; the user's own mode choice clears it.

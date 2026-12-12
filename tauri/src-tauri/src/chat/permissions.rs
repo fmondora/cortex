@@ -1068,7 +1068,8 @@ pub fn suggestion(
 ) -> Suggestion {
     let name = denial.tool_name.as_str();
     let explain = |t: String| Suggestion::Explain { text: t };
-    // T33: in Full no chat rule is passed, so no «Allow» could help: the refusal is explained.
+    // T33: in Full no chat rule and no area setting is passed, so no «Allow» could help: the
+    // refusal is explained.
     if mode == ChatMode::Full {
         return explain(if denial.kind == DenialKind::Unavailable {
             format!("The tool {name} does not exist in this Claude Code session (your settings and MCP servers decide which tools exist in Full).")

@@ -364,6 +364,11 @@ fn a_full_access_bot_sets_full_on_an_enabled_areas_worktree_chat() {
     for f in TOOL_FLAGS.iter().chain(&["--permission-mode"]) {
         assert!(!args.iter().any(|a| a == f), "{f} in {args:?}");
     }
+    // T33 review: a Full set by a bot loads the user's settings only, as the user's own Full.
+    assert_eq!(
+        arg_after(&args, "--setting-sources").as_deref(),
+        Some("user")
+    );
     assert_eq!(w.area(&chat).mode, ChatMode::Full);
 
     // The user's own choice clears «set by».
@@ -400,9 +405,22 @@ fn on_a_main_folder_only_the_users_confirmation_lets_a_bot_set_full() {
 
     // Once the user confirmed the area, the bot may.
     full_mode::confirm(&w.env.data, &w.env.project.id).unwrap();
-    let (err, text) = set_full(&w.server(&bot, None), args);
+    let (err, text) = set_full(&w.server(&bot, None), args.clone());
     assert!(!err, "{text}");
     assert_eq!(w.area(&chat).mode, ChatMode::Full);
+
+    // T33 review: the user's Revoke lowers a bot's Full on the main folder too, at once, with its
+    // line and without «set by»; the bot cannot set it again until the user confirms again.
+    let lowered = w.env.store.revoke_full_mode(&w.env.project.id).unwrap();
+    assert_eq!(lowered, vec![chat.to_uppercase()]);
+    let c = w.area(&chat);
+    assert_eq!(c.mode, ChatMode::ReadOnly);
+    assert!(c.mode_set_by.is_none());
+    let last = system_lines(&c).last().cloned().unwrap_or_default();
+    assert!(last.starts_with("Mode Full → Read:"), "{last}");
+    let (err, text) = set_full(&w.server(&bot, None), args);
+    assert!(err && text.contains("needs your confirmation"), "{text}");
+    assert_eq!(w.area(&chat).mode, ChatMode::ReadOnly);
 }
 
 #[test]

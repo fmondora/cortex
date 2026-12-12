@@ -4132,17 +4132,21 @@ At the end: `unset HOME CLAUDE_CONFIG_DIR` (or close the terminal) and `rm -rf $
 
 **What «terminal-equivalent» means.** A Full chat turn is `claude -p <prompt> --output-format stream-json
 --verbose --include-partial-messages --session-id|--resume <id>` (plus `--model`, `--add-dir` for attachments and
-the mode line): **no** `--tools`, `--allowedTools`, `--disallowedTools`, `--permission-mode` or
-`--setting-sources`. Claude Code then loads the user's, the project's and the local settings, the user's MCP
-servers and every built-in tool (Bash included), exactly as a `claude` typed in a terminal in that folder. The
-chat's own extra permissions (Bash rules, MCP rules, «Area: settings loaded») are not passed in Full.
+the mode line, and `--setting-sources user`): **no** `--tools`, `--allowedTools`, `--disallowedTools` or
+`--permission-mode`. Claude Code then has every built-in tool (Bash included), the user's settings (its
+`permissions` and `defaultMode`) and the user's MCP servers, as a `claude` typed in a terminal. The chat's Bash,
+MCP and «Area: settings loaded» choices are not passed in Full. **Not equivalent on purpose:** the setting
+sources are always the user's only. A headless turn shows no workspace-trust prompt and Full forces no mode, so
+a repository's own `.claude/settings*.json` (hooks, allow rules, `defaultMode`) and `.mcp.json` must never
+govern it; project MCP servers and project allow rules are therefore not in a Full chat (Continue in terminal
+has them, after Claude's own trust prompt).
 
 **Its limit.** A chat turn is headless (`-p`): a tool that needs permission and that the user's settings do not
 allow (`permissions.allow`, `permissions.defaultMode`) is **refused, never asked**. The refusal arrives as a
 structured denial and shows the usual denial box, but in Full it proposes no «Allow» (a chat rule would not be
 passed): it says «<tool> was refused. This chat is in Full: Claude Code's own settings decide permissions, and a
 chat turn cannot ask. Allow the tool in your Claude Code settings (permissions.allow) or use Continue in
-terminal, where Claude asks.» `allow_denied` with a rule is refused in Full. So Full is as capable as the
+terminal, where Claude asks.» `allow_denied` is refused in Full. So Full is as capable as the
 user's settings make it: with `defaultMode: default` and no allow rules even an edit is refused; with
 `acceptEdits` or `auto` it works as in the terminal. Cortex never adds `auto` or `bypassPermissions`.
 
@@ -4157,7 +4161,8 @@ asks once («Full gives Claude the same tools as in a terminal…»); the answer
 `<data>/chat-full-mode.json` (`{ "version": 1, "areas": { "<AREA-UUID>": "<ISO date>" } }`, Tauri-only, read at
 every check; unreadable or newer → no area confirmed, never overwritten). The area's sidebar shows «Full in main
 folder · Revoke» while it holds; after Revoke the next Full asks again, and every Full chat of the main folder
-turns Read at once (a running turn is stopped), with its line. A chat file saying Full there without the
+turns Read at once (a running turn is stopped, and a Claude terminal still running it is stopped too; the tab
+stays and its next start is in Read), with its line. A chat file saying Full there without the
 confirmation (edited by hand) is lowered at its next turn, with its line.
 
 **Bots.** A bot drives an existing Full chat (`cortex_send_to_chat`) only with a proposal unless it has «Full
@@ -4167,6 +4172,8 @@ chatID? }` (every other mode is refused, naming it):
 - *An area chat* of an enabled area, never an Ask chat or the Cortex chat. In a worktree it applies; on the main
   folder only if the user already confirmed the area (a bot never confirms): otherwise the chat keeps its mode and
   shows «“<bot>” asked for Full: the main area folder needs your confirmation first …», and the tool returns it.
+  Its turns are T33 Full turns (`--setting-sources user` included); the user's Revoke lowers a bot's Full on the
+  main folder like the user's own (at once, with its line, its running terminal stopped, «set by» cleared).
 - *Its own chat* (no `projectID`: the chat the turn answers in, or `chatID`), Claude Code bots only. Its turns
   then pass no `--tools`, `--allowedTools`, `--disallowedTools` or `--permission-mode`; they keep
   `--setting-sources user` (settings the bot could write in its own folder are never loaded), the bot's system
@@ -4208,8 +4215,8 @@ own system prompt).
 
 **Terminal.** A Claude terminal bound to a Full chat starts with no `--permission-mode` and no tool flags (an
 explicit per-chat user choice, I25). The terminal bar's own menu does not offer Full; an unbound terminal record
-saying Full starts in Read. After a Revoke the chat is already Read (with its line), so its terminal starts in
-Read; a terminal already running keeps the process it started until it restarts.
+saying Full starts in Read. After a Revoke the chat is already Read (with its line) and its running terminal
+is stopped (`ChatTerminals::revoke_full_mode`), so it starts again in Read.
 
 **Compatibility.** On disk the chat's `mode` is `"full"`. Swift reads an unknown mode as `.readOnly`
 (`try? decodeIfPresent`), Rust's `lenient` too; Swift never sees Full as a default.

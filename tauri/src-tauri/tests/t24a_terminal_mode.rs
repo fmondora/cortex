@@ -886,8 +886,18 @@ fn a_full_chats_terminal_forces_nothing_until_the_area_is_revoked() {
         )
         .is_err());
     t.terminals.close(&plain).unwrap();
-    // Revoked: the chat turns Read at once (with its line), and so does its terminal.
-    t.chats.revoke_full_mode(PID).unwrap();
+    // Revoked while its terminal runs in Full: the chat turns Read at once (with its line), the
+    // running Claude is stopped, and the terminal's next start is in Read.
+    let screen = Screen::default();
+    let info =
+        t.ct.continue_in_terminal(&t.project(), &chat, 80, 24, true, screen.sink())
+            .unwrap();
+    screen.wait_count(PROMPT, 1);
+    let tid = info.terminal.id.clone();
+    assert!(t.terminals.is_running(&tid));
+    let lowered = t.ct.revoke_full_mode(PID).unwrap();
+    assert_eq!(lowered, vec![chat.to_uppercase()]);
+    eventually("the Full terminal stops", || !t.terminals.is_running(&tid));
     let c = t.conv(&chat);
     assert_eq!(c.mode, ChatMode::ReadOnly);
     assert_eq!(

@@ -173,6 +173,21 @@ impl ChatTerminals {
         record.workspace.clone()
     }
 
+    /// T33: Revoke of the area's Full confirmation: its Full chats in the main folder turn Read (with
+    /// their line) and a Claude terminal still running one of them is stopped (the tab stays; its next
+    /// start is in Read). Returns the chats lowered.
+    pub fn revoke_full_mode(&self, project_id: &str) -> CortexResult<Vec<String>> {
+        let lowered = self.chats.revoke_full_mode(project_id)?;
+        if let Ok(terminals) = self.terminals() {
+            for cid in &lowered {
+                if let Some(tid) = self.chats.live_terminal(cid) {
+                    terminals.interrupt(&tid);
+                }
+            }
+        }
+        Ok(lowered)
+    }
+
     /// T24a: another permission mode for a Claude terminal, chosen on its tab. A bound chat changes
     /// mode with it (the chat is the source of truth); then Claude restarts in the same tab with
     /// `--resume <session>` (`--session-id` if never used) and the new mode. A turn in progress is

@@ -1728,8 +1728,9 @@ impl ChatStore {
 
     /// T33: forgets the area's Full confirmation (area sidebar): the next Full on its main folder
     /// asks again, and every Full chat there turns Read now (a running turn is stopped), with its
-    /// line, so the chat, its next turn and its terminal agree.
-    pub fn revoke_full_mode(&self, project_id: &str) -> CortexResult<()> {
+    /// line, so the chat, its next turn and its terminal agree. Returns the chats lowered (their live
+    /// terminals are stopped by `ChatTerminals::revoke_full_mode`).
+    pub fn revoke_full_mode(&self, project_id: &str) -> CortexResult<Vec<String>> {
         self.gate.check()?;
         full_mode::revoke(&self.data_dir, project_id)?;
         let pid = up(project_id);
@@ -1740,6 +1741,7 @@ impl ChatStore {
             .filter(|s| s.mode == ChatMode::Full)
             .map(|s| s.id)
             .collect();
+        let mut lowered = vec![];
         for id in full {
             let Ok(c) = self.open(&pid, &id) else {
                 continue;
@@ -1755,8 +1757,9 @@ impl ChatStore {
                 c.messages.push(Message::system(line));
                 c.touch();
             })?;
+            lowered.push(cid);
         }
-        Ok(())
+        Ok(lowered)
     }
 
     /// T33b: a Full set by a bot still holds (the bot is still in «Full access», the area still

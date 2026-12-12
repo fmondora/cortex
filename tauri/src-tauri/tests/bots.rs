@@ -1268,9 +1268,11 @@ fn soul_history_restore_and_proposal_from_the_chat() {
         assert!(soul::proposal(&dir).is_none(), "{text}");
     }
     // The same words without the mention: the bot's.
-    assert!(soul::propose_from_chat_message(&e.store, &dir, "from now on pin the weekly note")
-        .unwrap()
-        .is_some());
+    assert!(
+        soul::propose_from_chat_message(&e.store, &dir, "from now on pin the weekly note")
+            .unwrap()
+            .is_some()
+    );
     soul::discard_proposal(&e.store, &dir).unwrap();
     // Second rule: appended to the rules.
     soul::propose_from_message(&e.store, &dir, "da ora in poi niente emoji").unwrap();

@@ -800,8 +800,13 @@ fn a_bot_scan_skips_the_chats_attachments() {
     };
     let m = scan::scan(p, "B", &bot).unwrap();
     let found = paths(&m.instructions, |i| &i.path);
-    assert!(!found.iter().any(|f| f.starts_with("attachments/")), "{found:?}");
+    assert!(
+        !found.iter().any(|f| f.starts_with("attachments/")),
+        "{found:?}"
+    );
     assert!(found.contains(&"notes/CLAUDE.md".to_string()), "{found:?}");
     let project = scan::scan(p, "P", &ScanOptions::default()).unwrap();
-    assert!(paths(&project.instructions, |i| &i.path).contains(&"attachments/C1/CLAUDE.md".to_string()));
+    assert!(
+        paths(&project.instructions, |i| &i.path).contains(&"attachments/C1/CLAUDE.md".to_string())
+    );
 }

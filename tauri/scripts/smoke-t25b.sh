@@ -195,8 +195,10 @@ for p, d in zip(sys.argv[1:3], (rel, ci)):
 chk(on(rel)["push"]["tags"] == ["v*"], "release: trigger is not push of v* tags")
 chk(rel.get("permissions") == {}, "release: workflow-level permissions must be empty")
 # Round-2 H1: three jobs on three runners; code of the build never shares a runner with a secret.
+# T30a: plus four Windows jobs with the same split.
 jobs = rel["jobs"]
-chk(sorted(jobs) == ["build", "publish", "sign"], f"release: jobs must be build, sign, publish: {sorted(jobs)}")
+WIN = ["build-windows", "sign-windows-exe", "bundle-windows", "sign-windows"]
+chk(sorted(jobs) == sorted(["build", "sign", "publish"] + WIN), f"release: jobs must be build, sign, publish + {WIN}: {sorted(jobs)}")
 bj, sj, pj = (jobs.get(k, {"steps": []}) for k in ("build", "sign", "publish"))
 for k in ("build", "sign", "publish"):
     chk(jobs.get(k, {}).get("runs-on") == "macos-latest", f"release: {k} not macos-latest")
@@ -219,9 +221,26 @@ chk("secrets." not in json.dumps(pj), "release: publish references a secret")
 st = bj["steps"]
 names = [s_.get("name", s_.get("uses", "")) for s_ in st]
 pre = next(s_ for s_ in st if s_.get("id") == "pre")
+# T30a: the Trusted Signing endpoint, account and profile are variables: their presence, not their value.
+VAR_PRESENCE = {"TRUSTED_SIGNING_ENDPOINT", "TRUSTED_SIGNING_ACCOUNT", "TRUSTED_SIGNING_PROFILE"}
 for k, v in pre["env"].items():
     if k.startswith("HAS_"):
-        chk(v == "${{ secrets.%s != '' }}" % k[4:], f"release: {k} is not a presence boolean")
+        ctx = "vars" if k[4:] in VAR_PRESENCE else "secrets"
+        chk(v == "${{ %s.%s != '' }}" % (ctx, k[4:]), f"release: {k} is not a presence boolean")
+for k in ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_SUBSCRIPTION_ID", "WINDOWS_PFX", "WINDOWS_PFX_PASSWORD", *sorted(VAR_PRESENCE)):
+    chk(f"HAS_{k}" in pre["env"], f"release: the preflight misses HAS_{k}")
+chk(pre["env"].get("RELEASE_WINDOWS") == "${{ vars.RELEASE_WINDOWS }}", "release: RELEASE_WINDOWS not passed to the preflight")
+# T30a: the macOS jobs' steps are those of T25b (only the preflight's Windows presence booleans are new).
+def fingerprint(job):
+    import hashlib
+    sts = json.loads(json.dumps(jobs.get(job, {}).get("steps", [])))
+    for s_ in sts:
+        if s_.get("id") == "pre":
+            s_["env"] = {k: v for k, v in s_["env"].items() if k in ("TAG", "REPOSITORY", "TAURI_UPDATER_PUBKEY", "HAS_TAURI_SIGNING_PRIVATE_KEY") or k.startswith("HAS_APPLE")}
+    return hashlib.sha256(json.dumps(sts, sort_keys=True).encode()).hexdigest()
+for job, want in (("build", "6972e6fe67b41aebf35f72b46ad01c9339b5686e5943deec6935432965429fb6"),
+                  ("sign", "9c70e04d75799deb1a9bcc91072e46677f598bb039ddd9e8eeb748a2c0412db9")):
+    chk(fingerprint(job) == want, f"release: the steps of the macOS job {job} changed")
 chk("release-preflight.sh check" in pre["run"], "release: preflight not called")
 build = next(s_ for s_ in st if "tauri -- build" in s_.get("run", ""))
 chk(names.index(pre.get("name")) < st.index(build), "release: build before preflight")
@@ -254,7 +273,8 @@ chk(p8.get("if") == "needs.build.outputs.notarize == 'true'", "release: .p8 step
 nt = next(s_ for s_ in ss if "notarytool submit" in s_.get("run", ""))
 chk("--wait" in nt["run"] and "stapler staple" in nt["run"] and nt.get("if") == "needs.build.outputs.notarize == 'true'", "release: notarize/staple not wired")
 key_steps = [(j, s_) for j, jb in jobs.items() for s_ in jb["steps"] if any("secrets.TAURI_SIGNING_PRIVATE_KEY" in str(v) and "!=" not in str(v) for v in s_.get("env", {}).values())]
-chk(len(key_steps) == 1 and key_steps[0][0] == "sign", f"release: {len(key_steps)} steps see the updater key (want 1, in sign)")
+chk(sorted(j for j, _ in key_steps) == ["sign", "sign-windows"], f"release: {[j for j, _ in key_steps]} see the updater key (want one step in sign, one in sign-windows)")
+key_steps = [(j, s_) for j, s_ in key_steps if j == "sign"]
 if key_steps:
     ks = key_steps[0][1]
     chk(ks.get("if") == "needs.build.outputs.updater == 'true'", "release: updater signing not gated on updater")
@@ -268,6 +288,64 @@ clean = next(s_ for s_ in ss if "delete-keychain" in s_.get("run", ""))
 chk(clean.get("if") == "always()", "release: keychain removal not in always()")
 chk("cortex-notary.p8" in clean["run"], "release: .p8 not removed in always()")
 chk(ss.index(clean) == len(ss) - 1, "release: cleanup is not the last step of sign")
+# T30a: the four Windows jobs (docs/impl/T30-windows-release-updates.md §1).
+bw, swe, bdw, sw = (jobs.get(k, {"steps": []}) for k in WIN)
+AUTH = "needs.build.outputs.windowsAuthenticode == 'trusted' || needs.build.outputs.windowsAuthenticode == 'pfx'"
+for k in WIN:
+    chk(jobs.get(k, {}).get("runs-on") == "windows-latest", f"release: {k} not windows-latest")
+chk(bw.get("needs") == "build" and bw.get("if") == "needs.build.outputs.windowsBuild == 'true'", "release: build-windows not gated on windowsBuild")
+chk(swe.get("needs") == ["build", "build-windows"] and swe.get("if") == AUTH, "release: sign-windows-exe wiring")
+chk(bdw.get("needs") == ["build", "sign-windows-exe"] and bdw.get("if") == AUTH, "release: bundle-windows wiring")
+chk(sw.get("needs") == ["build", "bundle-windows"] and sw.get("if") == AUTH, "release: sign-windows wiring")
+chk(bw.get("permissions") == {"contents": "read"} and bdw.get("permissions") == {"contents": "read"}, "release: build-windows/bundle-windows permissions must be contents: read")
+chk(swe.get("permissions") == {"id-token": "write"} and sw.get("permissions") == {"id-token": "write"}, "release: Windows sign jobs: only id-token: write")
+for k, j in (("build-windows", bw), ("bundle-windows", bdw)):
+    chk("secrets." not in json.dumps(j), f"release: {k} references a secret")
+def jrun(j): return "\n".join(s_.get("run", "") for s_ in j["steps"])
+for k, j in (("sign-windows-exe", swe), ("sign-windows", sw)):
+    r = jrun(j)
+    for bad_cmd in ("npm run", "npm test", "npx ", "cargo", "vite", "tsc", "tauri/scripts", "tauri build", "tauri bundle"):
+        chk(bad_cmd not in r, f"release: {k} runs {bad_cmd.strip()}")
+    chk(re.findall(r"npm ci[^\n]*", r) in ([], ["npm ci --ignore-scripts --no-audit --no-fund"]), f"release: {k} installs more than the signer with --ignore-scripts")
+    for co in (s_ for s_ in j["steps"] if "actions/checkout@" in s_.get("uses", "")):
+        chk(co.get("with", {}).get("sparse-checkout") == "tauri/package-lock.json", f"release: {k} checks out more than the lockfile")
+    chk(any("windowsAuthenticode" in str(s_.get("env", {})) and "HAS_TRUSTED" in s_.get("env", {}) and "HAS_PFX" in s_.get("env", {}) and "$mine -ne $env:MODE" in s_.get("run", "") for s_ in j["steps"]), f"release: {k} does not re-check the Authenticode decision")
+    pfx = [s_ for s_ in j["steps"] if "secrets.WINDOWS_PFX }}" in json.dumps(s_.get("env", {}))]
+    chk(len(pfx) == 1 and pfx[0].get("if") == "needs.build.outputs.windowsAuthenticode == 'pfx'", f"release: {k}: the .pfx not in exactly one pfx-gated step")
+    if pfx:
+        chk("$env:RUNNER_TEMP" in pfx[0]["run"] and "/tr " in pfx[0]["run"] and "/td SHA256" in pfx[0]["run"], f"release: {k}: .pfx not in RUNNER_TEMP or the signature not timestamped")
+    ts = [s_ for s_ in j["steps"] if "artifact-signing-action@" in s_.get("uses", "")]
+    chk(len(ts) == 1 and ts[0].get("if") == "needs.build.outputs.windowsAuthenticode == 'trusted'" and ts[0]["with"].get("timestamp-rfc3161"), f"release: {k}: Trusted Signing not gated or not timestamped")
+    lg = [s_ for s_ in j["steps"] if "azure/login@" in s_.get("uses", "")]
+    chk(len(lg) == 1 and lg[0].get("if") == "needs.build.outputs.windowsAuthenticode == 'trusted'" and "creds" not in lg[0].get("with", {}), f"release: {k}: Azure login not OIDC-only or not gated")
+    last = j["steps"][-1]
+    chk(last.get("if") == "always()" and "cortex-authenticode.pfx" in last.get("run", ""), f"release: {k}: .pfx not removed in a final always() step")
+# The secret-less jobs: tests before the build; NSIS without Authenticode, the .exe only with it; install check.
+bws = bw["steps"]
+bwi = lambda c: next((i for i, s_ in enumerate(bws) if c in s_.get("run", "")), None)
+for c in ("npm test", "cargo test --locked"):
+    chk(bwi(c) is not None and bwi(c) < bwi("tauri build"), f"release: build-windows: {c} not before the build")
+nsis = next((s_ for s_ in bws if "--bundles nsis" in s_.get("run", "")), {})
+chk(nsis.get("if") == "needs.build.outputs.windowsAuthenticode == 'none'", "release: build-windows: the unsigned installer not gated on authenticode none")
+exe = next((s_ for s_ in bws if "--no-bundle" in s_.get("run", "")), {})
+chk(exe.get("if") == "needs.build.outputs.windowsAuthenticode != 'none'", "release: build-windows: the .exe-only build not gated on Authenticode")
+for k, j in (("build-windows", bw), ("bundle-windows", bdw)):
+    chk("windows-install-check.ps1" in jrun(j), f"release: {k}: no silent install check")
+    chk("overlay-windows.json" in jrun(j), f"release: {k}: the Windows overlay not used")
+br = jrun(bdw)
+chk("tauri bundle --ci --bundles nsis --no-sign --no-binary-patching" in br, "release: bundle-windows does not bundle without patching the signed .exe")
+chk("tauri build" not in br and "cargo" not in br, "release: bundle-windows rebuilds")
+chk(br.count("Get-FileHash") >= 2 and "$before -ne $after" in br, "release: bundle-windows does not compare the .exe hash")
+sws = sw["steps"]
+ver = next((i for i, s_ in enumerate(sws) if "verify /pa" in s_.get("run", "")), None)
+wks = next((i for i, s_ in enumerate(sws) if "signer sign --app-version" in s_.get("run", "")), None)
+chk(ver is not None and wks is not None and ver < wks, "release: sign-windows: no signtool verify /pa before the updater signature")
+if wks is not None:
+    w = sws[wks]
+    chk(w.get("if") == "needs.build.outputs.windowsUpdater == 'true'", "release: sign-windows: updater signing not gated on windowsUpdater")
+    chk('Contains("version:$env:VERSION")' in w["run"], "release: sign-windows: .sig version not checked")
+signer_w = next((s_ for s_ in sws if "npm ci --ignore-scripts" in s_.get("run", "")), {})
+chk("cli-win32-x64-msvc" in signer_w.get("run", "") and "cli-darwin" not in signer_w.get("run", ""), "release: sign-windows: the signer is not cli-win32-x64-msvc only")
 # publish
 ps = pj["steps"]
 ghs = next(s_ for s_ in ps if "gh release create" in s_.get("run", ""))

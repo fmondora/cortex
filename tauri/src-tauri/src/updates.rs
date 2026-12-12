@@ -35,7 +35,11 @@ pub fn resolve(bundled: Option<&Value>, override_json: Option<Value>) -> Option<
     let from_override = override_json.is_some();
     let mut v = override_json.or_else(|| bundled.cloned())?;
     let obj = v.as_object_mut()?;
-    let pubkey = obj.get("pubkey").and_then(Value::as_str).unwrap_or("").trim();
+    let pubkey = obj
+        .get("pubkey")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     if pubkey.is_empty() {
         return None;
     }
@@ -144,10 +148,17 @@ pub enum UpdateState {
     Checking,
     UpToDate,
     Available,
-    Downloading { received: u64, total: Option<u64> },
-    Refused { message: String },
+    Downloading {
+        received: u64,
+        total: Option<u64>,
+    },
+    Refused {
+        message: String,
+    },
     /// Offline, HTTP error, unreadable manifest: a quiet line, no Attention.
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
     RestartToFinish,
 }
 
@@ -253,7 +264,10 @@ impl Updates {
     }
 
     pub fn recorded(&self) -> Vec<Recorded> {
-        self.recorded.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.recorded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn downloads(&self) -> usize {
@@ -478,10 +492,17 @@ mod tests {
             "endpoints": ["http://example.invalid/latest.json", "https://example.invalid/latest.json", "https://"],
         });
         let v = resolve(Some(&mixed), None).expect("one https endpoint");
-        assert_eq!(v["endpoints"], json!(["https://example.invalid/latest.json"]));
-        let http_only = json!({ "pubkey": KEY, "endpoints": ["http://example.invalid/latest.json"] });
+        assert_eq!(
+            v["endpoints"],
+            json!(["https://example.invalid/latest.json"])
+        );
+        let http_only =
+            json!({ "pubkey": KEY, "endpoints": ["http://example.invalid/latest.json"] });
         assert_eq!(resolve(Some(&http_only), None), None);
-        assert!(resolve(None, Some(http_only)).is_some(), "the debug override may use http");
+        assert!(
+            resolve(None, Some(http_only)).is_some(),
+            "the debug override may use http"
+        );
     }
 
     /// Review fix (N1): which plugin errors Settings › Updates shows as «refused» (the signature

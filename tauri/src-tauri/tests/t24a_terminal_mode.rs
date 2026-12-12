@@ -316,10 +316,26 @@ fn read_tools_removed(args: &[String], mode: &str) {
     };
     let once = |flag: &str| args.iter().filter(|a| *a == flag).count();
     assert_eq!(once("--disallowedTools"), 1, "{mode}: {args:?}");
-    assert_eq!(arg_after(args, "--disallowedTools").as_deref(), Some(denied), "{mode}: {args:?}");
-    assert_eq!(once("--tools"), usize::from(tools.is_some()), "{mode}: {args:?}");
-    assert_eq!(arg_after(args, "--tools").as_deref(), tools, "{mode}: {args:?}");
-    assert_eq!(once("--allowedTools"), 0, "nothing pre-approved in {mode}: {args:?}");
+    assert_eq!(
+        arg_after(args, "--disallowedTools").as_deref(),
+        Some(denied),
+        "{mode}: {args:?}"
+    );
+    assert_eq!(
+        once("--tools"),
+        usize::from(tools.is_some()),
+        "{mode}: {args:?}"
+    );
+    assert_eq!(
+        arg_after(args, "--tools").as_deref(),
+        tools,
+        "{mode}: {args:?}"
+    );
+    assert_eq!(
+        once("--allowedTools"),
+        0,
+        "nothing pre-approved in {mode}: {args:?}"
+    );
 }
 
 /* ---------- Path 1: a new terminal with no chat, for every default ---------- */
@@ -461,9 +477,8 @@ fn first_submit_links_a_chat_in_the_process_mode() {
     // Edit on the tab without the confirmation: Conflict, no restart, nothing stored.
     let (tid, _s) = t.open_claude();
     let before = t.launches().len();
-    let err = t
-        .ct
-        .set_terminal_mode(
+    let err =
+        t.ct.set_terminal_mode(
             &t.project(),
             &tid,
             ChatMode::Edit,
@@ -495,7 +510,12 @@ fn first_submit_links_a_chat_in_the_process_mode() {
     assert!(r.main_folder_write_confirmed);
     // Back to Read: the confirmation is not kept for a later Edit.
     let _s = t.set_mode(&tid, ChatMode::ReadOnly);
-    assert!(!t.terminals.record(&tid).unwrap().main_folder_write_confirmed);
+    assert!(
+        !t.terminals
+            .record(&tid)
+            .unwrap()
+            .main_folder_write_confirmed
+    );
     t.terminals.close(&tid).unwrap();
 }
 
@@ -541,7 +561,12 @@ fn edit_in_a_worktree_needs_no_confirmation() {
     let _s = t.set_mode(&tid, ChatMode::Plan);
     let _s = t.set_mode(&tid, ChatMode::Edit);
     assert_eq!(single_mode(&t.last_launch()), "acceptEdits");
-    assert!(!t.terminals.record(&tid).unwrap().main_folder_write_confirmed);
+    assert!(
+        !t.terminals
+            .record(&tid)
+            .unwrap()
+            .main_folder_write_confirmed
+    );
     assert!(t.terminals.stop_and_wait(&tid));
     // The Session is gone: neither the chat's worktree Edit nor the record's own was confirmed for
     // the main folder, where the terminal now restarts.
@@ -798,7 +823,10 @@ fn a_chats_bash_grant_reaches_its_terminal_from_the_same_source() {
         ..ChatPermissions::default()
     };
     let read = terminal_tool_arguments(ChatMode::ReadOnly, &rules, &[]);
-    assert_eq!(arg_after(&read, "--tools").as_deref(), Some("Read,Glob,Grep,Bash"));
+    assert_eq!(
+        arg_after(&read, "--tools").as_deref(),
+        Some("Read,Glob,Grep,Bash")
+    );
     assert_eq!(
         arg_after(&read, "--disallowedTools").as_deref(),
         Some("Edit Write MultiEdit NotebookEdit")
@@ -808,5 +836,8 @@ fn a_chats_bash_grant_reaches_its_terminal_from_the_same_source() {
     assert!(arg_after(&edit, "--disallowedTools")
         .unwrap()
         .contains("Edit(./.git/**)"));
-    assert!(!edit.iter().any(|a| a == "--tools" || a == "--allowedTools"), "{edit:?}");
+    assert!(
+        !edit.iter().any(|a| a == "--tools" || a == "--allowedTools"),
+        "{edit:?}"
+    );
 }

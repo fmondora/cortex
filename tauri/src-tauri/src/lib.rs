@@ -1070,10 +1070,8 @@ async fn set_terminal_mode(
     let p = state.project(&project_id)?;
     let ct = Arc::clone(&state.chat_terminals);
     let confirm = confirm_main_folder_write.unwrap_or(false);
-    blocking(move || {
-        ct.set_terminal_mode(&p, &id, mode, confirm, cols, rows, bytes_sink(on_data))
-    })
-    .await
+    blocking(move || ct.set_terminal_mode(&p, &id, mode, confirm, cols, rows, bytes_sink(on_data)))
+        .await
 }
 
 #[tauri::command]

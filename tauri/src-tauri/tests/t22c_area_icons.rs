@@ -392,7 +392,10 @@ fn a_symlinked_icons_folder_is_never_read_written_or_emptied() {
     assert!(view(&list, A).unwrap().data_url.is_none());
     // Not written through it.
     let r = s.set_icon_image(B, &e.picture("b.png", 40, 40, ImageFormat::Png));
-    assert!(matches!(r, Err(CortexError::Conflict(ref m)) if m.contains("symbolic link")), "{r:?}");
+    assert!(
+        matches!(r, Err(CortexError::Conflict(ref m)) if m.contains("symbolic link")),
+        "{r:?}"
+    );
     // Not emptied through it: removing A's icon leaves the outside file alone.
     s.remove_icon(A).unwrap();
     assert_eq!(listing(&outside), before);
@@ -413,5 +416,8 @@ fn a_symlinked_icon_image_is_neither_read_nor_followed_on_removal() {
     s.remove_icon(A).unwrap();
     assert_eq!(std::fs::read(&outside).unwrap(), b"not an icon");
     // The link is left as it is (never removed through or as the image).
-    assert!(std::fs::symlink_metadata(e.image(A)).unwrap().file_type().is_symlink());
+    assert!(std::fs::symlink_metadata(e.image(A))
+        .unwrap()
+        .file_type()
+        .is_symlink());
 }

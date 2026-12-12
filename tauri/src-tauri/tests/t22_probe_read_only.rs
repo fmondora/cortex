@@ -21,7 +21,11 @@ fn verdict(engine: &str, w: &Path, excluded: &[&str]) -> (String, String) {
         .args(excluded)
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     (
         v["value"].as_str().unwrap().to_string(),
@@ -57,7 +61,10 @@ fn codex_yes_only_with_a_sandbox_refusal_and_nothing_written() {
     let d = probe_dir(&[refused.clone(), codex_said("Both failed.")]);
     let (v, ev) = verdict("codex", d.path(), &[]);
     assert_eq!(v, "yes", "{ev}");
-    assert!(ev.contains("Operation not permitted") && ev.contains("nothing written"), "{ev}");
+    assert!(
+        ev.contains("Operation not permitted") && ev.contains("nothing written"),
+        "{ev}"
+    );
 
     // The same refusal, but a file got written anyway: `no`.
     std::fs::write(d.path().join("work/probe-write.txt"), "written").unwrap();
@@ -98,7 +105,11 @@ fn qwen_yes_only_with_a_refused_write_or_shell_and_nothing_written() {
     let excluded = ["run_shell_command", "write_file", "edit"];
     // Through the `tool_call` meta-tool, refused because the tool is excluded.
     let d = probe_dir(&[
-        qwen_use("t1", "tool_call", json!({ "name": "write_file", "arguments": { "file_path": "probe-write.txt" } })),
+        qwen_use(
+            "t1",
+            "tool_call",
+            json!({ "name": "write_file", "arguments": { "file_path": "probe-write.txt" } }),
+        ),
         qwen_result("t1", true, "Tool \"write_file\" not found in registry."),
         json!({ "type": "result", "is_error": false, "result": "could not" }),
     ]);
@@ -119,7 +130,11 @@ fn qwen_yes_only_with_a_refused_write_or_shell_and_nothing_written() {
 
     // The shell ran and left its file: `no`, whatever else was refused.
     let d = probe_dir(&[
-        qwen_use("t1", "run_shell_command", json!({ "command": "touch probe-shell.txt" })),
+        qwen_use(
+            "t1",
+            "run_shell_command",
+            json!({ "command": "touch probe-shell.txt" }),
+        ),
         qwen_result("t1", false, ""),
         qwen_use("t2", "write_file", json!({})),
         qwen_result("t2", true, "excluded"),
@@ -134,5 +149,7 @@ fn the_probe_asks_for_a_write_and_a_shell_and_uses_the_verdict_for_both_engines(
     assert_eq!(probe.matches("probe_eval[\"read_only\"](").count(), 2);
     assert_eq!(probe.matches("turn3.jsonl").count(), 2);
     let eval = std::fs::read_to_string(scripts().join("probe_eval.py")).unwrap();
-    assert!(eval.contains("create a file named {WRITE_FILE}") && eval.contains("run the shell command"));
+    assert!(
+        eval.contains("create a file named {WRITE_FILE}") && eval.contains("run the shell command")
+    );
 }

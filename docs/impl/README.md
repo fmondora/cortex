@@ -31,6 +31,8 @@
 | `T24-terminal-permission-mode.md` | every terminal Claude starts with an explicit `--permission-mode`, shown and changeable on the tab (I25; T24a) |
 | `T25-updates.md` | updates, code only, macOS: in-app updater inert without a key, release CI on `v*` tags, CI on every push (I27; T25a–T25b) |
 | `T26-portability-ratchet.md` | `portability` check: Windows compile errors ≤ baseline 126, Unix-API allowlist that only shrinks (I28 round 0; T26a) |
+| `T31-agents-everywhere.md` | Qwen and Grok bots from a real probe, bot no-output watchdog, area chats with any detected agent (I31; T31a–T31c) |
+| `T32-chat-attachments-paste.md` | paste Finder files from the native pasteboard, several per paste, per-engine attachments from `fileRead` (I32; T32a) |
 
 I26 (terminal, Claude and chat: one clear model) has no spec yet: it needs a hands-on pass with Francesco first.
 

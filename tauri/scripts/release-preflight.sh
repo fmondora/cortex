@@ -11,9 +11,23 @@
 #                              build never sees the updater key; a later step tars and signs the stapled .app)
 #         <out>/notes.md       the draft release's notes
 #       and, under GitHub Actions, the same decision as step outputs ($GITHUB_OUTPUT).
-#   release-preflight.sh latest <out dir> <signature file>
-#       Writes <out>/latest.json for the updater from decision.json and the artifact's .sig; the download URL is
-#       derived from the same REPOSITORY and tag as the endpoint (review fix N8).
+#       T30b: all of the above stays byte-identical. decision.json gains, after the macOS keys, a `windows` object
+#       (build, authenticode none|pfx|trusted, updater, unsigned, artifact, updaterArtifact, notes) and
+#       `releasePrerelease` (true when any platform is unsigned); the step outputs gain the Windows decision after
+#       the macOS ones; and two more files are written:
+#         <out>/overlay-windows.json  the Windows `tauri build --config` overlay: `{}` when Windows is not built;
+#                                     else NSIS per user and icons/icon.ico, plus the updater (installMode
+#                                     passive, `createUpdaterArtifacts: false`) only for a fully signed build
+#         <out>/release-notes.md      the draft's notes: notes.md, then the Windows paragraph
+#   release-preflight.sh latest <out dir> [--darwin <sig>] [--windows <sig>]
+#       Writes <out>/latest.json for the updater from decision.json and each platform's .sig: the macOS keys
+#       (darwin-aarch64, darwin-x86_64, darwin-aarch64-app, darwin-x86_64-app) only if macOS is eligible, the
+#       Windows keys (windows-x86_64, windows-x86_64-nsis) only if Windows is. A signature for a platform that is
+#       not eligible, or an eligible platform without one, is refused; with no eligible platform nothing is
+#       written. The T25b form `latest <out dir> <sig>` means `--darwin <sig>`. The download URLs are derived
+#       from the same REPOSITORY and tag as the endpoint (review fix N8).
+#   release-preflight.sh notes <out dir>
+#       (T30b) Writes <out>/release-notes.md from decision.json and notes.md: the publish job's draft notes.
 #
 # Inputs: TAG; REPOSITORY (owner/name, `${{ github.repository }}`: the updater endpoint and the download URLs both
 # come from it); HAS_APPLE_CERTIFICATE, HAS_APPLE_CERTIFICATE_PASSWORD, HAS_APPLE_SIGNING_IDENTITY (Developer ID
@@ -21,19 +35,26 @@
 # HAS_TAURI_SIGNING_PRIVATE_KEY and the repository variable TAURI_UPDATER_PUBKEY (a public key: updater signing).
 # The updater is on only for a signed AND notarized build (review fix S3): an unsigned build gets no updater
 # config, no key and no updater artifact, so no installed Cortex can ever be offered it.
+# T30b, Windows (docs/impl/T30-windows-release-updates.md §0, §2): RELEASE_WINDOWS (`vars.RELEASE_WINDOWS`; `false`
+# skips Windows); Authenticode `trusted` from HAS_AZURE_TENANT_ID, HAS_AZURE_CLIENT_ID, HAS_AZURE_SUBSCRIPTION_ID and
+# HAS_TRUSTED_SIGNING_ENDPOINT, HAS_TRUSTED_SIGNING_ACCOUNT, HAS_TRUSTED_SIGNING_PROFILE (the variables' presence),
+# `pfx` from HAS_WINDOWS_PFX and HAS_WINDOWS_PFX_PASSWORD; both complete → it fails, whatever RELEASE_WINDOWS says.
+# The Windows updater needs Authenticode, the updater key and TAURI_UPDATER_PUBKEY, as macOS needs Developer ID and
+# notarization: an unsigned installer is never offered to an installed app (§0.4).
 # TAURI_CONF and CARGO_TOML override the files (the smoke's fixtures). No secret value is read, printed or written.
 set -euo pipefail
 here=${0:A:h}
 TAURI_CONF=${TAURI_CONF:-$here/../src-tauri/tauri.conf.json}
 CARGO_TOML=${CARGO_TOML:-$here/../src-tauri/Cargo.toml}
 UNSIGNED_NOTE='Unsigned build: not for distribution'
+WINDOWS_UNSIGNED_NOTE='Windows installer unsigned: not for distribution'
 
 die() { print -u2 -r -- "release-preflight: $*"; exit 1 }
 yes() { [[ ${(P)1:-false} == true ]] }
 
 cmd=${1:-}
 out=${2:-}
-[[ -n $cmd && -n $out ]] || die "usage: release-preflight.sh check <out dir> | latest <out dir> <signature file>"
+[[ -n $cmd && -n $out ]] || die "usage: release-preflight.sh check <out dir> | latest <out dir> [--darwin <sig>] [--windows <sig>] | notes <out dir>"
 mkdir -p -- $out
 
 case $cmd in
@@ -66,9 +87,32 @@ check)
   latest=false
   [[ $updater == true && $unsigned == false ]] && latest=true
 
-  /usr/bin/env python3 -I - $out $want $tag $sign $notarize $updater $unsigned $latest $ENDPOINT "$UNSIGNED_NOTE" $repo <<'PY'
+  # T30b: Windows. Both Authenticode modes complete is a configuration error, refused before anything is written.
+  trusted=false; pfx=false
+  yes HAS_AZURE_TENANT_ID && yes HAS_AZURE_CLIENT_ID && yes HAS_AZURE_SUBSCRIPTION_ID && yes HAS_TRUSTED_SIGNING_ENDPOINT \
+    && yes HAS_TRUSTED_SIGNING_ACCOUNT && yes HAS_TRUSTED_SIGNING_PROFILE && trusted=true
+  yes HAS_WINDOWS_PFX && yes HAS_WINDOWS_PFX_PASSWORD && pfx=true
+  if [[ $trusted == true && $pfx == true ]]; then
+    die "two Authenticode modes configured: Azure Trusted Signing (AZURE_*, TRUSTED_SIGNING_*) and a .pfx (WINDOWS_PFX*); keep one"
+  fi
+  wbuild=true
+  [[ ${RELEASE_WINDOWS:-} == false ]] && wbuild=false
+  wauth=none
+  if [[ $wbuild == true ]]; then
+    [[ $trusted == true ]] && wauth=trusted
+    [[ $pfx == true ]] && wauth=pfx
+  fi
+  # §0.4: never the updater for an unsigned installer either.
+  wupdater=false
+  [[ $wauth != none ]] && yes HAS_TAURI_SIGNING_PRIVATE_KEY && [[ -n ${TAURI_UPDATER_PUBKEY:-} ]] && wupdater=true
+  wunsigned=false
+  [[ $wbuild == true && $wauth == none ]] && wunsigned=true
+
+  /usr/bin/env python3 -I - $out $want $tag $sign $notarize $updater $unsigned $latest $ENDPOINT "$UNSIGNED_NOTE" $repo \
+    $wbuild $wauth $wupdater $wunsigned "$WINDOWS_UNSIGNED_NOTE" $TAURI_CONF <<'PY'
 import json, os, sys
-out, version, tag, sign, notarize, updater, unsigned, latest, endpoint, note, repo = sys.argv[1:]
+(out, version, tag, sign, notarize, updater, unsigned, latest, endpoint, note, repo,
+ wbuild, wauth, wupdater, wunsigned, wnote, conf) = sys.argv[1:]
 b = lambda s: s == "true"
 artifact = f"Cortex-{version}-universal{'-UNSIGNED' if b(unsigned) else ''}.zip"
 notes = (note + ".\n\n" if b(unsigned) else "") + f"Cortex {version} for macOS (universal: Apple silicon and Intel).\n"
@@ -85,35 +129,106 @@ if b(updater):
         "bundle": {"createUpdaterArtifacts": False},
         "plugins": {"updater": {"pubkey": os.environ["TAURI_UPDATER_PUBKEY"], "endpoints": [endpoint]}},
     }
+# T30b: Windows, after every macOS key (those stay byte-identical).
+win = {
+    "build": b(wbuild), "authenticode": wauth, "updater": b(wupdater), "unsigned": b(wunsigned),
+    "artifact": f"Cortex-{version}-x64-setup{'-UNSIGNED' if b(wunsigned) else ''}.exe" if b(wbuild) else None,
+    "updaterArtifact": f"Cortex-{version}-x64-setup.exe" if b(wupdater) else None,
+    "notes": ((wnote + ".\n\n" if b(wunsigned) else "") + f"Cortex {version} for Windows (x64, installed per user).\n")
+    if b(wbuild) else None,
+}
+decision["windows"] = win
+decision["releasePrerelease"] = decision["prerelease"] or win["unsigned"]
+woverlay = {}
+if win["build"]:
+    icons = list(json.load(open(conf)).get("bundle", {}).get("icon", []))
+    if "icons/icon.ico" not in icons:
+        icons.append("icons/icon.ico")
+    woverlay = {"bundle": {"targets": ["nsis"], "icon": icons, "windows": {"nsis": {"installMode": "currentUser"}}}}
+    if win["updater"]:
+        woverlay["bundle"]["createUpdaterArtifacts"] = False
+        woverlay["plugins"] = {"updater": {"pubkey": os.environ["TAURI_UPDATER_PUBKEY"], "endpoints": [endpoint],
+                                           "windows": {"installMode": "passive"}}}
 json.dump(decision, open(os.path.join(out, "decision.json"), "w"), indent=2)
 json.dump(overlay, open(os.path.join(out, "overlay.json"), "w"), indent=2)
 open(os.path.join(out, "notes.md"), "w").write(notes)
+json.dump(woverlay, open(os.path.join(out, "overlay-windows.json"), "w"), indent=2)
+open(os.path.join(out, "release-notes.md"), "w").write(notes + ("\n" + win["notes"] if win["notes"] else ""))
 gh = os.environ.get("GITHUB_OUTPUT")
 if gh:
+    val = lambda v: "" if v is None else str(v).lower() if isinstance(v, bool) else v
     with open(gh, "a") as f:
         for k in ["version", "sign", "notarize", "updater", "unsigned", "prerelease", "latestJson", "artifact"]:
             v = decision[k]
             f.write(f"{k}={str(v).lower() if isinstance(v, bool) else v}\n")
+        for k in ["build", "authenticode", "updater", "unsigned", "artifact", "updaterArtifact"]:
+            f.write(f"windows{k[0].upper()}{k[1:]}={val(win[k])}\n")
+        f.write(f"windowsOverlay={json.dumps(woverlay, separators=(',', ':'))}\n")
+        f.write(f"releasePrerelease={val(decision['releasePrerelease'])}\n")
 print(json.dumps({k: decision[k] for k in ["version", "sign", "notarize", "updater", "unsigned", "latestJson", "artifact"]}))
 PY
   ;;
 latest)
-  sig=${3:-}
-  [[ -r $sig && -r $out/decision.json ]] || die "usage: release-preflight.sh latest <out dir> <signature file>"
-  /usr/bin/env python3 -I - $out $sig <<'PY'
+  # T30b: `latest <out> [--darwin <sig>] [--windows <sig>]`; the T25b form `latest <out> <sig>` is `--darwin <sig>`.
+  usage="usage: release-preflight.sh latest <out dir> [--darwin <sig>] [--windows <sig>]"
+  darwin=""; windows=""
+  if (( $# == 3 )) && [[ $3 != --* ]]; then
+    darwin=$3
+  else
+    shift 2
+    while (( $# )); do
+      case $1 in
+        --darwin) (( $# >= 2 )) || die $usage; darwin=$2; shift 2 ;;
+        --windows) (( $# >= 2 )) || die $usage; windows=$2; shift 2 ;;
+        *) die $usage ;;
+      esac
+    done
+  fi
+  [[ -r $out/decision.json ]] || die $usage
+  [[ -n $darwin || -n $windows ]] || die $usage
+  [[ -z $darwin || -r $darwin ]] || die "no signature file '$darwin'"
+  [[ -z $windows || -r $windows ]] || die "no signature file '$windows'"
+  /usr/bin/env python3 -I - $out "$darwin" "$windows" <<'PY'
 import datetime, json, os, sys
-out, sig = sys.argv[1:]
+out, darwin, windows = sys.argv[1:]
 d = json.load(open(os.path.join(out, "decision.json")))
-if not d["latestJson"]:
+w = d.get("windows") or {}
+mac_ok, win_ok = bool(d["latestJson"]), bool(w.get("updater"))
+if not mac_ok and not win_ok:
     sys.exit("release-preflight: this build gets no latest.json (unsigned or no updater key)")
+if darwin and not mac_ok:
+    sys.exit("release-preflight: macOS gets no latest.json entry (unsigned or no updater key)")
+if windows and not win_ok:
+    sys.exit("release-preflight: Windows gets no latest.json entry (no Authenticode or no updater key)")
+if mac_ok and not darwin:
+    sys.exit("release-preflight: macOS is eligible: give its signature with --darwin")
+if win_ok and not windows:
+    sys.exit("release-preflight: Windows is eligible: give its signature with --windows")
 base = f"https://github.com/{d['repository']}/releases/download/{d['tag']}"
-plat = {"signature": open(sig).read().strip(), "url": f"{base}/{d['updaterArtifact']}"}
-notes = open(os.path.join(out, "notes.md")).read().strip()
+platforms = {}
+if mac_ok:
+    plat = {"signature": open(darwin).read().strip(), "url": f"{base}/{d['updaterArtifact']}"}
+    platforms.update({k: plat for k in ["darwin-aarch64", "darwin-x86_64", "darwin-aarch64-app", "darwin-x86_64-app"]})
+if win_ok:
+    plat = {"signature": open(windows).read().strip(), "url": f"{base}/{w['updaterArtifact']}"}
+    platforms.update({k: plat for k in ["windows-x86_64", "windows-x86_64-nsis"]})
+notes = open(os.path.join(out, "notes.md")).read()
+if win_ok and w.get("notes"):
+    notes += "\n" + w["notes"]
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-doc = {"version": d["version"], "notes": notes, "pub_date": now,
-       "platforms": {k: plat for k in ["darwin-aarch64", "darwin-x86_64", "darwin-aarch64-app", "darwin-x86_64-app"]}}
+doc = {"version": d["version"], "notes": notes.strip(), "pub_date": now, "platforms": platforms}
 json.dump(doc, open(os.path.join(out, "latest.json"), "w"), indent=2)
-print("latest.json written for " + d["version"])
+print("latest.json written for " + d["version"] + (" (" + ", ".join(sorted(platforms)) + ")" if win_ok else ""))
+PY
+  ;;
+notes)
+  [[ -r $out/decision.json && -r $out/notes.md ]] || die "usage: release-preflight.sh notes <out dir> (with decision.json and notes.md)"
+  /usr/bin/env python3 -I - $out <<'PY'
+import json, os, sys
+out = sys.argv[1]
+w = json.load(open(os.path.join(out, "decision.json"))).get("windows") or {}
+notes = open(os.path.join(out, "notes.md")).read()
+open(os.path.join(out, "release-notes.md"), "w").write(notes + ("\n" + w["notes"] if w.get("notes") else ""))
 PY
   ;;
 *) die "unknown command '$cmd'" ;;

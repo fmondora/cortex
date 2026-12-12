@@ -64,6 +64,8 @@ jobs:
       windowsUpdater: ${{ steps.pre.outputs.windowsUpdater }}
       windowsArtifact: ${{ steps.pre.outputs.windowsArtifact }}
       windowsOverlay: ${{ steps.pre.outputs.windowsOverlay }}
+      # T30b: the draft is a prerelease when any platform is unsigned (§0.5).
+      releasePrerelease: ${{ steps.pre.outputs.releasePrerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -700,13 +702,34 @@ jobs:
         if: always()
         run: Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath (Join-Path $env:RUNNER_TEMP 'cortex-authenticode.pfx')
 
+  # T30b: one draft for both systems. Every job is needed; the optional ones may be skipped, never failed.
   publish:
-    needs: [build, sign]
-    if: always() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    needs: [build, sign, build-windows, sign-windows-exe, bundle-windows, sign-windows]
+    if: >-
+      always() && needs.build.result == 'success'
+      && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+      && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
+      && (needs.sign-windows-exe.result == 'success' || needs.sign-windows-exe.result == 'skipped')
+      && (needs.bundle-windows.result == 'success' || needs.bundle-windows.result == 'skipped')
+      && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
     runs-on: macos-latest
     permissions:
       contents: write
     steps:
+      # A skipped job is fine only where the decision skips it: a Windows build that should exist and did not
+      # run stops the release instead of drafting it without Windows.
+      - name: Every job the decision needs has run
+        env:
+          WINDOWS_BUILD: ${{ needs.build.outputs.windowsBuild }}
+          WINDOWS_AUTHENTICODE: ${{ needs.build.outputs.windowsAuthenticode }}
+          BUILD_WINDOWS: ${{ needs.build-windows.result }}
+          SIGN_WINDOWS: ${{ needs.sign-windows.result }}
+        run: |
+          if [ "$WINDOWS_BUILD" = true ] && [ "$BUILD_WINDOWS" != success ]; then echo "build-windows: $BUILD_WINDOWS"; exit 1; fi
+          if [ "$WINDOWS_AUTHENTICODE" = trusted ] || [ "$WINDOWS_AUTHENTICODE" = pfx ]; then
+            if [ "$SIGN_WINDOWS" != success ]; then echo "sign-windows: $SIGN_WINDOWS"; exit 1; fi
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -722,6 +745,19 @@ jobs:
           name: signed-assets
           path: ${{ runner.temp }}/release/assets
 
+      # Windows: the signed installer (+ .sig), or without Authenticode the UNSIGNED one. Never the bare .exe.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.sign-windows.result == 'success'
+        with:
+          name: windows-signed-assets
+          path: ${{ runner.temp }}/release/assets
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.build-windows.result == 'success' && needs.build.outputs.windowsAuthenticode == 'none'
+        with:
+          name: windows-build
+          path: ${{ runner.temp }}/release/assets
+
       # Unsigned: the build's .app as it is, under the UNSIGNED name.
       - name: Unsigned assets
         if: needs.sign.result == 'skipped'
@@ -732,14 +768,27 @@ jobs:
           mkdir -p "$OUT/assets"
           cp "$OUT/app/Cortex Tauri.app.zip" "$OUT/assets/$ARTIFACT"
 
-      - name: latest.json
-        if: needs.build.outputs.latestJson == 'true'
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
+      # The draft's notes: the macOS notes, then the Windows paragraph (from the build's decision.json).
+      - name: Release notes
         run: |
           OUT="$RUNNER_TEMP/release"
           cp "$OUT/app/decision.json" "$OUT/app/notes.md" "$OUT/"
-          zsh tauri/scripts/release-preflight.sh latest "$OUT" "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig"
+          zsh tauri/scripts/release-preflight.sh notes "$OUT"
+
+      # One latest.json: macOS keys only if macOS is eligible, Windows keys only if Windows is.
+      - name: latest.json
+        if: needs.build.outputs.latestJson == 'true' || needs.build.outputs.windowsUpdater == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          MAC: ${{ needs.build.outputs.latestJson }}
+          WIN: ${{ needs.build.outputs.windowsUpdater }}
+          WIN_ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          ARGS=()
+          if [ "$MAC" = true ]; then ARGS+=(--darwin "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig"); fi
+          if [ "$WIN" = true ]; then ARGS+=(--windows "$OUT/assets/$WIN_ARTIFACT.sig"); fi
+          zsh tauri/scripts/release-preflight.sh latest "$OUT" "${ARGS[@]}"
           cp "$OUT/latest.json" "$OUT/assets/latest.json"
           ls -l "$OUT/assets"
 
@@ -747,15 +796,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+          PRERELEASE: ${{ needs.build.outputs.releasePrerelease }}
           VERSION: ${{ needs.build.outputs.version }}
           UPDATER: ${{ needs.build.outputs.updater }}
+          WIN_UPDATER: ${{ needs.build.outputs.windowsUpdater }}
+          WIN_ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
         run: |
           OUT="$RUNNER_TEMP/release"
-          # Review fix (S4): a signed updater artifact must carry its version, checked again right before publishing.
-          if [ "$UPDATER" = true ]; then
-            base64 -d < "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig" | grep -q "version:$VERSION" || { echo "updater .sig without version:$VERSION"; exit 1; }
-          fi
+          # Review fix (S4), T30b: every updater .sig must carry the version, checked again right before publishing;
+          # and each platform the decision signed must have one.
+          if [ "$UPDATER" = true ] && [ ! -f "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig" ]; then echo "macOS updater .sig missing"; exit 1; fi
+          if [ "$WIN_UPDATER" = true ] && [ ! -f "$OUT/assets/$WIN_ARTIFACT.sig" ]; then echo "Windows updater .sig missing"; exit 1; fi
+          for SIG in "$OUT"/assets/*.sig; do
+            [ -e "$SIG" ] || continue
+            base64 -d < "$SIG" | grep -q "version:$VERSION" || { echo "updater .sig without version:$VERSION: $(basename "$SIG")"; exit 1; }
+          done
           FLAGS="--draft"
           if [ "$PRERELEASE" = true ]; then FLAGS="$FLAGS --prerelease"; fi
-          gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/app/notes.md" "$OUT"/assets/*
+          gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/release-notes.md" "$OUT"/assets/*

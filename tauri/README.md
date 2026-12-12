@@ -4308,6 +4308,10 @@ review fix N8): a fork or a rename moves them together.
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | updater signing (`npx tauri signer generate`), `createUpdaterArtifacts` |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | optional, the key's password |
 | `TAURI_UPDATER_PUBKEY` | **variable** | the matching public key (the `.pub` file's content), put in the overlay with the endpoint |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID` | secret | T30: Windows Authenticode through Azure Trusted Signing (OIDC; no client secret) |
+| `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` | **variable** | T30: the Trusted Signing account's endpoint, name and certificate profile |
+| `WINDOWS_PFX`, `WINDOWS_PFX_PASSWORD` | secret | T30: the alternative, a `.pfx` (base64) and its password; never together with Trusted Signing |
+| `RELEASE_WINDOWS` | **variable** | T30: `false` skips every Windows job (the macOS release exactly as T25b) |
 
 **Decisions.**
 - **Three jobs, so no build code meets a secret** (round 2, H1). The steps of one job share a runner (its disk,
@@ -5121,6 +5125,31 @@ whose preflight decides for both systems, and run in parallel with `sign`.
   variables `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` (Trusted Signing, with a
   federated credential for this repository's `release` Environment or tags), or secrets `WINDOWS_PFX` (base64) and
   `WINDOWS_PFX_PASSWORD`; variable `RELEASE_WINDOWS=false` to skip every Windows job.
+
+**One `latest.json`, a decision per platform (T30b).** `scripts/release-preflight.sh`:
+- `check` keeps every T25b output byte-identical (`decision.json`'s existing keys, `overlay.json`, `notes.md`,
+  stdout, the first eight step outputs; `smoke-t25b.sh` compares them with golden digests taken from the T25b
+  script) and adds, after them: a `windows` object (`build`, `authenticode` `none|pfx|trusted`, `updater`,
+  `unsigned`, `artifact`, `updaterArtifact`, `notes`), `releasePrerelease`, `overlay-windows.json` (NSIS
+  `currentUser`, the committed icons plus `icons/icon.ico`; only for a fully signed build `plugins.updater` with
+  `windows.installMode: "passive"` and `createUpdaterArtifacts: false`), `release-notes.md` and the Windows step
+  outputs. Both Authenticode modes complete → exit 1 («two Authenticode modes configured»), nothing written.
+- `latest <out> [--darwin <sig>] [--windows <sig>]`: macOS keys (`darwin-aarch64`, `darwin-x86_64`,
+  `darwin-aarch64-app`, `darwin-x86_64-app`) only if macOS is signed, notarized and updater-signed; Windows keys
+  (`windows-x86_64`, `windows-x86_64-nsis`, the signed `Cortex-X.Y.Z-x64-setup.exe` and its `.sig`) only with
+  Authenticode and the updater key; a signature for a platform that is not eligible, or an eligible one without
+  its signature, is refused; no eligible platform → no `latest.json`. `latest <out> <sig>` (T25b) still works.
+- `notes <out>`: the draft's notes, `release-notes.md` = `notes.md` + the Windows paragraph («Windows installer
+  unsigned: not for distribution.» when it is).
+- `publish` needs all seven jobs, accepts `skipped` for the optional ones but first checks that every job the
+  decision needs ran, attaches the signed installer and its `.sig` (or the UNSIGNED installer, never the bare
+  `.exe`), writes one `latest.json`, re-checks `version:X.Y.Z` in **every** `.sig` and drafts with
+  `releasePrerelease`.
+- **Asset names.** Windows signed: `Cortex-X.Y.Z-x64-setup.exe` (+ `.exe.sig` with the updater key); unsigned:
+  `Cortex-X.Y.Z-x64-setup-UNSIGNED.exe`, no `.sig`. macOS names unchanged.
+- **Prerelease rule** (§0.5): the draft is a prerelease when **any** platform is unsigned. GitHub's
+  `releases/latest` skips prereleases, so while Windows has no Authenticode the updater endpoint does not move and
+  signed macOS builds stop reaching installed apps too. `RELEASE_WINDOWS=false` restores the T25b behaviour.
 
 | Verified by | What |
 |---|---|

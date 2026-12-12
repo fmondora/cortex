@@ -11,6 +11,11 @@
 # workflows are parsed (python3 + PyYAML) and checked: triggers, permissions, actions pinned to a commit SHA,
 # secrets only in `env:`, no `set -x` or env dump, cleanup in `always()`. actionlint runs only if installed.
 # The committed tauri.conf.json must stay inert (no plugins.updater, no createUpdaterArtifacts).
+# T30b (docs/impl/T30-windows-release-updates.md §2): every T25b output above is compared with its golden digest
+# (taken from the T25b script before T30b); then macOS {none, all} × Windows {none, pfx, trusted, both} × updater
+# key {absent, present}: the decision, both overlays, asset names, release notes and latest.json's platform keys
+# (Windows only with Authenticode + key, macOS only signed + notarized + key; both Authenticode modes → exit ≠ 0);
+# RELEASE_WINDOWS=false; the old `latest <out> <sig>` call; the new secrets' SENTINEL values nowhere.
 set -u
 cd "${0:A:h}/.."
 PRE=scripts/release-preflight.sh
@@ -22,7 +27,9 @@ no() { echo "  FAILED: $*"; fail=1 }
 # The fake secrets: present in the environment of every run, never passed as arguments.
 SALT=$RANDOM$RANDOM
 SECRETS=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY
-  APPLE_API_KEY_P8 TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+  APPLE_API_KEY_P8 TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+  AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_SUBSCRIPTION_ID WINDOWS_PFX WINDOWS_PFX_PASSWORD
+  TRUSTED_SIGNING_ENDPOINT TRUSTED_SIGNING_ACCOUNT TRUSTED_SIGNING_PROFILE)
 for s in $SECRETS; do export $s="SENTINEL-$s-$SALT"; done
 PUB="dW50cnVzdGVkIGZha2UgcHVibGljIGtleSBmb3IgdGhlIHNtb2tl"
 
@@ -46,12 +53,14 @@ run() {
   local d=$W/runs/$name; mkdir -p $d
   local -a has=(); local s
   for s in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY \
-    APPLE_API_KEY_P8 TAURI_SIGNING_PRIVATE_KEY; do
+    APPLE_API_KEY_P8 TAURI_SIGNING_PRIVATE_KEY AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_SUBSCRIPTION_ID \
+    TRUSTED_SIGNING_ENDPOINT TRUSTED_SIGNING_ACCOUNT TRUSTED_SIGNING_PROFILE WINDOWS_PFX WINDOWS_PFX_PASSWORD; do
     if (( ${@[(Ie)$s]} )); then has+=(HAS_$s=true); else has+=(HAS_$s=false); fi
   done
   local pub=""; (( ${@[(Ie)PUBKEY]} )) && pub=$PUB
-  env TAG=$tag REPOSITORY=${REPO_UNDER_TEST-fmondora/cortex} TAURI_CONF=$W/fx/tauri.conf.json CARGO_TOML=$W/fx/Cargo.toml TAURI_UPDATER_PUBKEY=$pub \
-    GITHUB_OUTPUT=$d/github-output $has zsh $PRE check $d/out > $d/stdout 2> $d/stderr
+  local rw=""; (( ${@[(Ie)NOWIN]} )) && rw=false
+  env TAG=$tag REPOSITORY=${REPO_UNDER_TEST-fmondora/cortex} TAURI_CONF=${CONF_UNDER_TEST-$W/fx/tauri.conf.json} CARGO_TOML=$W/fx/Cargo.toml TAURI_UPDATER_PUBKEY=$pub \
+    RELEASE_WINDOWS=$rw GITHUB_OUTPUT=$d/github-output $has zsh $PRE check $d/out > $d/stdout 2> $d/stderr
   print -r -- $? > $d/code
 }
 code() { cat $W/runs/$1/code }
@@ -158,6 +167,179 @@ zsh $PRE latest $W/runs/fork/out $W/fake.sig > $W/latest-fork.out 2>&1 || no "la
 grep -q '"url": "https://github.com/someone/fork/releases/download/v0.1.1/Cortex-0.1.1-universal.app.tar.gz"' $W/runs/fork/out/latest.json || no "fork: latest.json URL not from REPOSITORY"
 echo "release: latest.json only for the signed build with the updater; its URLs and the endpoint from one REPOSITORY"
 
+# 3b. T30b: every T25b output is byte-identical. Golden digests, taken from the T25b script before T30b, of:
+# decision.json without the T30b keys (re-dumped as the script dumps it), overlay.json, notes.md, stdout and the
+# first eight step outputs (the T25b ones, in order).
+digest() { /usr/bin/python3 -I - $W/runs/$1 <<'PY'
+import hashlib, json, os, sys
+d = sys.argv[1]; o = os.path.join(d, "out")
+dec = json.load(open(os.path.join(o, "decision.json"))); dec.pop("windows", None); dec.pop("releasePrerelease", None)
+parts = [json.dumps(dec, indent=2).encode(), open(os.path.join(o, "overlay.json"), "rb").read(),
+         open(os.path.join(o, "notes.md"), "rb").read(), open(os.path.join(d, "stdout"), "rb").read(),
+         b"".join(open(os.path.join(d, "github-output"), "rb").readlines()[:8])]
+print(hashlib.sha256(b"\0".join(parts)).hexdigest()[:24])
+PY
+}
+typeset -A GOLD
+GOLD=(none 2c612bd5cb1a2b986dd3e216 sign-only f83391f90355f13a8641954e sign-notary 5e0c1af469a965932283cf60
+  all 400424b5ab1e4ef6e302170a notary-no-sign 2c612bd5cb1a2b986dd3e216 updater-only 2c612bd5cb1a2b986dd3e216
+  key-no-pubkey 5e0c1af469a965932283cf60 partial-sign 2c612bd5cb1a2b986dd3e216 fork e17eb0a8335a0572d3263144)
+for n in ${(ko)GOLD}; do
+  [[ $(digest $n) == $GOLD[$n] ]] || no "$n: a T25b output changed (decision, overlay, notes, stdout or step outputs)"
+done
+echo "release: T25b outputs byte-identical to their golden digests (${#GOLD} runs)"
+
+# 3c. T30b: Windows. macOS {none, all} × Windows {none, pfx, trusted, both} × updater key {absent, present}.
+TRUSTED=(AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_SUBSCRIPTION_ID TRUSTED_SIGNING_ENDPOINT TRUSTED_SIGNING_ACCOUNT TRUSTED_SIGNING_PROFILE)
+PFX=(WINDOWS_PFX WINDOWS_PFX_PASSWORD)
+KEY=(TAURI_SIGNING_PRIVATE_KEY PUBKEY)
+print -r -- "SIGNATURE-OF-THE-WINDOWS-INSTALLER" > $W/fake-win.sig
+typeset -A MACGOLD
+MACGOLD=(00 none 01 updater-only 10 sign-notary 11 all)
+# check <run> <mac 0|1> <windows mode> <key 0|1> <macOS golden run>
+wcheck() { /usr/bin/python3 -I - $W/runs/$1 $2 $3 $4 $PUB <<'PY'
+import json, os, sys
+d, m, w, k, pub = sys.argv[1:]
+m, k = m == "1", k == "1"
+o = os.path.join(d, "out")
+dec = json.load(open(os.path.join(o, "decision.json")))
+win = dec.get("windows") or {}
+bad = []
+def chk(c, msg):
+    if not c: bad.append(msg)
+signed = w in ("pfx", "trusted")
+upd = signed and k
+want = {"build": True, "authenticode": w, "updater": upd, "unsigned": not signed,
+        "artifact": "Cortex-0.1.1-x64-setup.exe" if signed else "Cortex-0.1.1-x64-setup-UNSIGNED.exe",
+        "updaterArtifact": "Cortex-0.1.1-x64-setup.exe" if upd else None}
+for key, v in want.items():
+    chk(win.get(key) == v, f"windows.{key} = {win.get(key)!r}, want {v!r}")
+chk(list(dec)[-2:] == ["windows", "releasePrerelease"], f"the T30b keys are not after the macOS ones: {list(dec)}")
+chk(dec.get("releasePrerelease") == ((not m) or (not signed)), f"releasePrerelease = {dec.get('releasePrerelease')}")
+ov = json.load(open(os.path.join(o, "overlay-windows.json")))
+b = ov.get("bundle", {})
+chk(b.get("targets") == ["nsis"] and b.get("windows") == {"nsis": {"installMode": "currentUser"}}, f"overlay-windows: not NSIS per user: {b}")
+chk("icons/icon.ico" in b.get("icon", []), "overlay-windows: no icons/icon.ico")
+endpoint = "https://github.com/fmondora/cortex/releases/latest/download/latest.json"
+if upd:
+    chk(ov.get("plugins") == {"updater": {"pubkey": pub, "endpoints": [endpoint], "windows": {"installMode": "passive"}}}, f"overlay-windows: updater {ov.get('plugins')}")
+    chk(b.get("createUpdaterArtifacts") is False, "overlay-windows: createUpdaterArtifacts not false")
+else:
+    chk("plugins" not in ov and "createUpdaterArtifacts" not in b, "overlay-windows: an updater for a build that gets none")
+notes = open(os.path.join(o, "notes.md")).read()
+rn = open(os.path.join(o, "release-notes.md")).read()
+chk(rn.startswith(notes), "release-notes.md does not start with notes.md")
+chk(("Windows installer unsigned: not for distribution." in rn) == (not signed), "release-notes: the Windows unsigned line")
+chk("Cortex 0.1.1 for Windows (x64, installed per user)." in rn, "release-notes: no Windows paragraph")
+gh = open(os.path.join(d, "github-output")).read().splitlines()
+for line in (f"windowsBuild=true", f"windowsAuthenticode={w}", f"windowsUpdater={str(upd).lower()}",
+             f"windowsUnsigned={str(not signed).lower()}", f"windowsArtifact={want['artifact']}",
+             f"windowsUpdaterArtifact={want['updaterArtifact'] or ''}",
+             f"releasePrerelease={str((not m) or (not signed)).lower()}"):
+    chk(line in gh, f"step output missing: {line}")
+chk(any(l == "windowsOverlay=" + json.dumps(ov, separators=(",", ":")) for l in gh), "step output windowsOverlay is not overlay-windows.json")
+for b_ in bad:
+    print(b_)
+sys.exit(1 if bad else 0)
+PY
+}
+# latest-keys <run> : the platform keys of its latest.json, sorted, space-separated.
+latest_keys() { /usr/bin/python3 -I - $W/runs/$1/out/latest.json <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+mac = "https://github.com/fmondora/cortex/releases/download/v0.1.1/Cortex-0.1.1-universal.app.tar.gz"
+win = "https://github.com/fmondora/cortex/releases/download/v0.1.1/Cortex-0.1.1-x64-setup.exe"
+for k, v in d["platforms"].items():
+    want = (mac, "SIGNATURE-OF-THE-SMOKE") if k.startswith("darwin") else (win, "SIGNATURE-OF-THE-WINDOWS-INSTALLER")
+    if (v["url"], v["signature"]) != want:
+        print(f"bad-entry:{k}")
+if any(k.startswith("windows") for k in d["platforms"]) and "for Windows" not in d["notes"]:
+    print("no-windows-notes")
+print(" ".join(sorted(d["platforms"])))
+PY
+}
+MACKEYS="darwin-aarch64 darwin-aarch64-app darwin-x86_64 darwin-x86_64-app"
+WINKEYS="windows-x86_64 windows-x86_64-nsis"
+wruns=0
+for m in 0 1; do for w in none pfx trusted both; do for k in 0 1; do
+  n=win-m$m-$w-k$k; a=()
+  (( m )) && a+=($SIGN $NOTARY)
+  [[ $w == pfx || $w == both ]] && a+=($PFX)
+  [[ $w == trusted || $w == both ]] && a+=($TRUSTED)
+  (( k )) && a+=($KEY)
+  run $n v0.1.1 $a; (( wruns++ ))
+  if [[ $w == both ]]; then
+    [[ $(code $n) != 0 ]] || no "$n: two Authenticode modes passed"
+    grep -q "two Authenticode modes configured" $W/runs/$n/stderr || no "$n: the two modes not named: $(cat $W/runs/$n/stderr)"
+    [[ -e $W/runs/$n/out/decision.json ]] && no "$n: a failed preflight wrote a decision"
+    continue
+  fi
+  [[ $(code $n) == 0 ]] || { no "$n: exit $(code $n) ($(cat $W/runs/$n/stderr))"; continue }
+  wcheck $n $m $w $k > $W/runs/$n/check 2>&1 || no "$n: $(tr '\n' ';' < $W/runs/$n/check)"
+  # The macOS outputs do not depend on Windows: the same digest as the T25b run with the same Apple secrets and key.
+  [[ $(digest $n) == $GOLD[$MACGOLD[$m$k]] ]] || no "$n: the macOS outputs differ from $MACGOLD[$m$k]'s"
+  mac=0; (( m && k )) && mac=1
+  win=0; [[ $w != none ]] && (( k )) && win=1
+  o=$W/runs/$n/out
+  # A signature for a platform that is not eligible is refused, and writes nothing.
+  if (( ! mac )); then
+    zsh $PRE latest $o --darwin $W/fake.sig --windows $W/fake-win.sig > $W/runs/$n/latest-bad 2>&1 && no "$n: latest took a macOS signature"
+  fi
+  if (( ! win )); then
+    zsh $PRE latest $o --darwin $W/fake.sig --windows $W/fake-win.sig > $W/runs/$n/latest-bad 2>&1 && no "$n: latest took a Windows signature"
+  fi
+  [[ -e $o/latest.json ]] && no "$n: a refused latest wrote latest.json"
+  args=(); (( mac )) && args+=(--darwin $W/fake.sig); (( win )) && args+=(--windows $W/fake-win.sig)
+  if (( mac || win )); then
+    zsh $PRE latest $o $args > $W/runs/$n/latest-out 2>&1 || { no "$n: latest failed: $(cat $W/runs/$n/latest-out)"; continue }
+    want=""; (( mac )) && want=$MACKEYS; (( win )) && want="${want:+$want }$WINKEYS"
+    got=$(latest_keys $n)
+    [[ $got == $want ]] || no "$n: latest.json platforms «$got», want «$want»"
+  else
+    zsh $PRE latest $o --darwin $W/fake.sig > $W/runs/$n/latest-out 2>&1 && no "$n: latest.json for a build with no eligible platform"
+    [[ -e $o/latest.json ]] && no "$n: has a latest.json"
+  fi
+done; done; done
+# RELEASE_WINDOWS=false: no Windows at all, macOS exactly as T25b (even with a .pfx configured).
+run nowin v0.1.1 $SIGN $NOTARY $PFX $KEY NOWIN
+if [[ $(code nowin) == 0 ]]; then
+  /usr/bin/python3 -I - $W/runs/nowin <<'PY' > $W/runs/nowin/check 2>&1 || no "nowin: $(tr '\n' ';' < $W/runs/nowin/check)"
+import json, os, sys
+d = sys.argv[1]; o = os.path.join(d, "out")
+dec = json.load(open(os.path.join(o, "decision.json")))
+assert dec["windows"] == {"build": False, "authenticode": "none", "updater": False, "unsigned": False,
+                          "artifact": None, "updaterArtifact": None, "notes": None}, dec["windows"]
+assert dec["releasePrerelease"] is False, dec
+assert json.load(open(os.path.join(o, "overlay-windows.json"))) == {}
+assert open(os.path.join(o, "release-notes.md")).read() == open(os.path.join(o, "notes.md")).read()
+assert "windowsBuild=false" in open(os.path.join(d, "github-output")).read().splitlines()
+PY
+  [[ $(digest nowin) == $GOLD[all] ]] || no "nowin: the macOS outputs differ from T25b's"
+  zsh $PRE latest $W/runs/nowin/out --windows $W/fake-win.sig > /dev/null 2>&1 && no "nowin: latest took a Windows signature"
+  zsh $PRE latest $W/runs/nowin/out $W/fake.sig > /dev/null 2>&1 || no "nowin: the T25b form of latest failed"
+  [[ $(latest_keys nowin) == $MACKEYS ]] || no "nowin: latest.json platforms $(latest_keys nowin)"
+else
+  no "nowin: exit $(code nowin)"
+fi
+# The release notes again, as `publish` makes them (`notes`), equal the ones `check` wrote.
+cp $W/runs/win-m1-none-k1/out/release-notes.md $W/release-notes.check
+rm $W/runs/win-m1-none-k1/out/release-notes.md
+zsh $PRE notes $W/runs/win-m1-none-k1/out > /dev/null 2>&1 || no "notes failed"
+cmp -s $W/release-notes.check $W/runs/win-m1-none-k1/out/release-notes.md || no "notes: release-notes.md differs from check's"
+# With the committed tauri.conf.json: the Windows overlay keeps its icons and adds icons/icon.ico, which exists.
+real=$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' src-tauri/tauri.conf.json)
+fixture $real $real
+CONF_UNDER_TEST=src-tauri/tauri.conf.json run realconf v$real
+/usr/bin/python3 -I - $W/runs/realconf/out/overlay-windows.json src-tauri <<'PY' || no "realconf: overlay-windows icons"
+import json, os, sys
+icons = json.load(open(sys.argv[1]))["bundle"]["icon"]
+conf = json.load(open(os.path.join(sys.argv[2], "tauri.conf.json")))["bundle"]["icon"]
+assert icons == conf + ["icons/icon.ico"], icons
+assert all(os.path.isfile(os.path.join(sys.argv[2], i)) for i in icons), icons
+PY
+fixture 0.1.1 0.1.1
+echo "release: Windows: $wruns combinations (macOS none/all × Authenticode none/pfx/trusted/both × updater key) as expected; RELEASE_WINDOWS=false keeps macOS as T25b"
+
 # 4. No secret value anywhere: stdout, stderr, step outputs, written files.
 if grep -rl "SENTINEL-" $W/runs $W/latest*.out > $W/leaks 2>/dev/null; then no "secret values leaked into: $(tr '\n' ' ' < $W/leaks)"; fi
 grep -q "SENTINEL-" $PRE && no "the script names a sentinel"
@@ -206,7 +388,11 @@ chk(bj.get("permissions") == {"contents": "read"}, "release: build permissions m
 chk(sj.get("permissions") == {}, "release: sign must have no token permissions")
 chk(pj.get("permissions") == {"contents": "write"}, "release: publish permissions must be contents: write only")
 chk(sj.get("needs") == "build" and sj.get("if") == "needs.build.outputs.sign == 'true'", "release: sign does not follow build or is not gated on sign")
-chk(sorted(pj.get("needs", [])) == ["build", "sign"], "release: publish does not follow build and sign")
+# T30b: publish needs every job; the optional ones may be skipped, never failed.
+chk(sorted(pj.get("needs", [])) == sorted(["build", "sign"] + WIN), "release: publish does not follow every job")
+for k in ["sign"] + WIN:
+    chk(f"(needs.{k}.result == 'success' || needs.{k}.result == 'skipped')" in pj.get("if", ""), f"release: publish does not accept a skipped {k}")
+chk(pj.get("if", "").startswith("always() && needs.build.result == 'success'"), "release: publish runs after a failed build")
 def secret_values(job):
     out = []
     for s_ in job["steps"]:
@@ -353,7 +539,20 @@ chk('grep -q "version:$VERSION"' in ghs["run"] and ghs["run"].index("version:$VE
 chk("--draft" in ghs["run"], "release: not a draft")
 chk("--prerelease" in ghs["run"] and "PRERELEASE" in ghs["run"], "release: prerelease not wired")
 lj = next(s_ for s_ in ps if "release-preflight.sh latest" in s_.get("run", ""))
-chk(lj.get("if") == "needs.build.outputs.latestJson == 'true'", "release: latest.json not gated")
+chk(lj.get("if") == "needs.build.outputs.latestJson == 'true' || needs.build.outputs.windowsUpdater == 'true'", "release: latest.json not gated on an eligible platform")
+chk("--darwin" in lj["run"] and "--windows" in lj["run"], "release: latest.json not called per platform")
+# T30b: the prerelease rule of both systems, the merged notes, every .sig re-checked, the right Windows assets.
+chk(ghs.get("env", {}).get("PRERELEASE") == "${{ needs.build.outputs.releasePrerelease }}", "release: the draft does not use releasePrerelease")
+chk(bj.get("outputs", {}).get("releasePrerelease") == "${{ steps.pre.outputs.releasePrerelease }}", "release: build does not output releasePrerelease")
+chk('--notes-file "$OUT/release-notes.md"' in ghs["run"], "release: the draft's notes are not release-notes.md")
+chk('for SIG in "$OUT"/assets/*.sig' in ghs["run"] and ghs["run"].index("for SIG") < ghs["run"].index("gh release create"), "release: not every .sig re-checked before gh release create")
+chk(any("release-preflight.sh notes" in s_.get("run", "") for s_ in ps), "release: release notes not made")
+dl = {s_["with"]["name"]: s_.get("if") for s_ in ps if "download-artifact@" in s_.get("uses", "")}
+chk(dl.get("windows-signed-assets") == "needs.sign-windows.result == 'success'", "release: signed Windows assets not gated on sign-windows")
+chk(dl.get("windows-build") == "needs.build-windows.result == 'success' && needs.build.outputs.windowsAuthenticode == 'none'", "release: the bare .exe could be attached (windows-build not gated on authenticode none)")
+chk("windows-installer" not in dl and "windows-exe-signed" not in dl, "release: an unsigned or intermediate Windows artifact is attached")
+need = next((s_ for s_ in ps if "BUILD_WINDOWS" in s_.get("env", {})), {})
+chk(ps and need is ps[0] and "SIGN_WINDOWS" in need.get("env", {}), "release: publish does not first check that the needed Windows jobs ran")
 # ci.yml
 o = on(ci)
 chk("push" in o and "pull_request" in o, "ci: not on push and pull_request")
@@ -397,7 +596,10 @@ fi
 /usr/bin/python3 -I -c 'import json,sys; c=json.load(open(sys.argv[1])); sys.exit(1 if "updater" in c.get("plugins",{}) or "createUpdaterArtifacts" in c.get("bundle",{}) else 0)' src-tauri/tauri.conf.json \
   || no "tauri.conf.json has updater config: the local build is no longer inert"
 
+# T30 §4: the whole smoke within 60 s.
+(( SECONDS <= 60 )) || no "the smoke took ${SECONDS} s (target: 60 s at most)"
+
 if (( fail == 0 )); then
-  echo '{"smoke":"ok","versions":"ok","combinations":8,"latestJson":"signed+updater only","sentinelsLeaked":0,"workflows":"ok"}'
+  echo "{\"smoke\":\"ok\",\"versions\":\"ok\",\"combinations\":8,\"latestJson\":\"signed+updater only\",\"sentinelsLeaked\":0,\"workflows\":\"ok\",\"t25bGolden\":${#GOLD},\"windowsCombinations\":$wruns,\"seconds\":$SECONDS}"
 fi
 exit $fail

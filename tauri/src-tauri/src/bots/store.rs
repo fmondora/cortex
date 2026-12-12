@@ -645,6 +645,7 @@ pub fn config_from_draft(draft: &BotDraft) -> BotConfig {
         theme_id: None,
         triage_input: false,
         reply_language: None,
+        no_output_minutes: None,
     }
 }
 

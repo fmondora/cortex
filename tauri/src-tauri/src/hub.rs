@@ -246,6 +246,20 @@ impl Hub {
         );
     }
 
+    /// T31b: the watchdog stopped a bot's turn (no output for `minutes`): one Attention naming the
+    /// bot and its engine. Same source as a failed run, so the next good run resolves it.
+    pub fn bot_no_output(&self, bot_id: &str, bot_name: &str, engine: &str, minutes: u32) {
+        self.attentions.raise(
+            Attention::new(
+                AttentionKind::BotFailed,
+                AttentionSource::new(SourceType::Bot, &format!("{bot_id}:giro")),
+                &format!("No output for {minutes} min: turn stopped"),
+                &format!("“{bot_name}” ({engine}) wrote nothing and called no Cortex tool for {minutes} min, so Cortex stopped the turn. Change the limit in the bot's settings (0 = never)."),
+            )
+            .bot(bot_id),
+        );
+    }
+
     /* ---------- In esecuzione ---------- */
 
     pub fn started(

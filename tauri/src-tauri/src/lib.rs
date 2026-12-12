@@ -1475,6 +1475,10 @@ fn set_app_settings(
         next.apply(app_patch);
         settings::save(&state.data().path, state.gate.check().is_ok(), &next)?;
         state.terminals.set_claude_renderer(next.claude_renderer);
+        state
+            .bots
+            .runner
+            .set_no_output_default(next.no_output_minutes());
         *current = next;
     }
     if let Some(t) = patch.terminal {
@@ -5353,6 +5357,8 @@ pub fn run() {
     };
     bot_chats.set_hub(Arc::clone(&hub));
     bot_chats.set_planner(bot_runner.chat_planner());
+    // T31b: the watchdog's default from Settings › Bots.
+    bot_runner.set_no_output_default(loaded_settings.no_output_minutes());
     {
         // T22a: a bot chat on another platform (Codex) starts its own CLI.
         let runner = Arc::downgrade(&bot_runner);

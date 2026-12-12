@@ -53,6 +53,8 @@ export type AppSettings = {
   editorFontSize: number
   /** T21c: sidebar 2's width in px (240–480); absent = the default (300). */
   sidebar2Width?: number
+  /** T31b: Settings › Bots «No output limit» in minutes (0 = never); absent = 5. */
+  botNoOutputMinutes?: number
 }
 export type NotesView = 'knowledge' | 'folders'
 const isNotesView = (v: unknown): v is NotesView => v === 'knowledge' || v === 'folders'
@@ -549,8 +551,9 @@ const isLocation = (v: unknown): v is Location => isObj(v) && keys(v, ['kind', '
 export function isAppSettings(v: unknown): v is AppSettings {
   return (
     isObj(v) &&
-    only(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize'], ['sidebar2Width']) &&
+    only(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize'], ['sidebar2Width', 'botNoOutputMinutes']) &&
     (!('sidebar2Width' in v) || isNum(v.sidebar2Width)) &&
+    (!('botNoOutputMinutes' in v) || isNum(v.botNoOutputMinutes)) &&
     isNum(v.version) &&
     isStr(v.editorFont) &&
     isNum(v.editorFontSize) &&
@@ -567,8 +570,9 @@ export function isAppSettings(v: unknown): v is AppSettings {
 
 export function isAppSettingsPatch(v: unknown): v is AppSettingsPatch {
   if (!isObj(v)) return false
-  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize', 'sidebar2Width']
+  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize', 'sidebar2Width', 'botNoOutputMinutes']
   return (
+    (!('botNoOutputMinutes' in v) || isNum(v.botNoOutputMinutes)) &&
     Object.keys(v).every((k) => allowed.includes(k)) &&
     (!('sidebar2Width' in v) || orNull(isNum)(v.sidebar2Width)) &&
     (!('editorFont' in v) || isStr(v.editorFont)) &&
@@ -1323,6 +1327,8 @@ export type BotConfig = {
   triageInput?: boolean
   /** T20c: the language the bot replies in, a code of `REPLY_LANGUAGES` (absent = the language of the last message). */
   replyLanguage?: string
+  /** T31b: stop a turn with no output for that many minutes (0 = never; absent = Settings › Bots). */
+  noOutputMinutes?: number
 }
 export type BotActivity = 'idle' | 'running' | 'queued' | 'seeking'
 export type BotView = {
@@ -1419,8 +1425,9 @@ const isBotAgent = (v: unknown): v is BotAgent => isObj(v) && keys(v, ['provider
 const BOT_KEYS = ['version', 'id', 'name', 'role', 'symbol', 'color', 'group', 'agent', 'permissionMode', 'enabledProjects', 'triggers', 'allowedHandoffTo', 'createdAt', 'pinned', 'paused', 'archived', 'memoryMode', 'disturb', 'dailyBudget']
 export const isBotConfig = (v: unknown): v is BotConfig =>
   isObj(v) &&
-  only(v, BOT_KEYS, ['themeId', 'triageInput', 'replyLanguage']) &&
+  only(v, BOT_KEYS, ['themeId', 'triageInput', 'replyLanguage', 'noOutputMinutes']) &&
   (v.triageInput === undefined || isBool(v.triageInput)) &&
+  (v.noOutputMinutes === undefined || isNum(v.noOutputMinutes)) &&
   (v.replyLanguage === undefined || isStr(v.replyLanguage)) &&
   isNum(v.version) &&
   isStr(v.id) &&

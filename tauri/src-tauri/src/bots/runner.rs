@@ -20,6 +20,7 @@ use super::mcp::{self, BotHost, McpServer, TurnServer};
 use super::model::{capability, BotConfig, PermissionMode, MEMORY_FILE, SOUL_FILE};
 use super::schedule::local_day;
 use super::store::BotStore;
+use super::watchdog::{self, ChatWatchdog, Watchdog};
 use crate::attentions::{Attention, AttentionKind, AttentionSource, SourceType};
 use crate::chat::runner::{self as chat_runner, ProcControl, RunMsg};
 use crate::chat::store::{PlanGuard, TurnPlan, TurnPlanRequest, TurnPlanner};
@@ -34,6 +35,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
@@ -64,6 +66,10 @@ pub struct RunnerConfig {
     /// Tests and the debug engine smokes only (fake CLIs): run a platform's adapter even when the
     /// capability table does not let its turns run yet. Always `false` in the app.
     pub unverified_engines: bool,
+    /// T31b: the watchdog's monotonic clock (tests move it by hand).
+    pub mono: watchdog::MonoClock,
+    /// T31b: how often a silent turn looks at that clock (real time).
+    pub watchdog_poll: Duration,
 }
 
 impl Default for RunnerConfig {
@@ -76,6 +82,8 @@ impl Default for RunnerConfig {
             clock: Arc::new(Utc::now),
             turn_timeout: Duration::from_secs(30 * 60),
             unverified_engines: false,
+            mono: watchdog::system_clock(),
+            watchdog_poll: watchdog::DEFAULT_POLL,
         }
     }
 }
@@ -232,6 +240,8 @@ pub struct BotRunner {
     me: Mutex<Weak<BotRunner>>,
     on_run_end: Mutex<Option<OnRunEnd>>,
     on_task_closed: Mutex<Option<OnTaskClosed>>,
+    /// T31b: Settings › Bots «No output limit» (minutes; 0 = off).
+    no_output_default: AtomicU32,
 }
 
 fn up(s: &str) -> String {
@@ -258,9 +268,31 @@ impl BotRunner {
             me: Mutex::new(Weak::new()),
             on_run_end: Mutex::new(None),
             on_task_closed: Mutex::new(None),
+            no_output_default: AtomicU32::new(watchdog::DEFAULT_NO_OUTPUT_MINUTES),
         });
         *r.me.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&r);
         r
+    }
+
+    /// T31b: the global «No output limit» (Settings › Bots), in minutes; 0 = off.
+    pub fn set_no_output_default(&self, minutes: u32) {
+        self.no_output_default.store(
+            minutes.min(watchdog::MAX_NO_OUTPUT_MINUTES),
+            Ordering::SeqCst,
+        );
+    }
+
+    /// T31b: the watchdog of a turn of `bot` (`None`: off), counting the server's calls in flight.
+    fn watchdog(&self, bot: &BotConfig, server: &TurnServer) -> Option<Watchdog> {
+        let default = self.no_output_default.load(Ordering::SeqCst);
+        watchdog::minutes_for(bot.no_output_minutes, default).map(|m| {
+            Watchdog::new(
+                m,
+                Arc::clone(&self.cfg.mono),
+                Arc::clone(&server.in_flight),
+                self.cfg.watchdog_poll,
+            )
+        })
     }
 
     pub fn set_host(&self, host: Arc<dyn BotHost>) {
@@ -1181,10 +1213,11 @@ impl BotRunner {
         });
         let (bot, req, run_id) = (bot.clone(), req.clone(), run_id.to_string());
         let timeout = self.cfg.turn_timeout;
+        let dog = self.watchdog(&bot, &server);
         std::thread::Builder::new()
             .name(format!("bot-{}", bot.id))
             .spawn(move || {
-                let outcome = read_turn_with(running, timeout, parser);
+                let outcome = read_turn_watched(running, timeout, parser, dog);
                 let calls = server.calls.lock().map(|c| c.clone()).unwrap_or_default();
                 drop(server);
                 if let Some(me) = weak.upgrade() {
@@ -1236,7 +1269,11 @@ impl BotRunner {
         let _ = self
             .store
             .write_log(&bot.id, run_id, &local_day(started), &text);
-        if !ok {
+        if let Some(minutes) = out.no_output {
+            // T31b: stopped by the watchdog: one Attention naming engine and bot, not a failure.
+            self.hub
+                .bot_no_output(&up(&bot.id), &bot.name, bot.agent.provider.label(), minutes);
+        } else if !ok {
             let reason = out
                 .errors
                 .first()
@@ -1452,6 +1489,17 @@ impl BotRunner {
         let _ = self
             .store
             .update_state(&bot.id, |s| s.last_run_at = Some(super::store::secs_now()));
+        // T31b: the bot's own chat has the watchdog too (its Attention names the bot and engine).
+        let hub = Arc::clone(&self.hub);
+        let (who, name, engine) = (
+            up(&bot.id),
+            bot.name.clone(),
+            bot.agent.provider.label().to_string(),
+        );
+        let watchdog = self.watchdog(&bot, &server).map(|dog| ChatWatchdog {
+            dog,
+            fired: Arc::new(move |m| hub.bot_no_output(&who, &name, &engine, m)),
+        });
         let guard: PlanGuard = Box::new(ChatTurnGuard {
             runner: self.me.lock().map(|w| w.clone()).unwrap_or_default(),
             bot_id: up(&bot.id),
@@ -1477,6 +1525,7 @@ impl BotRunner {
             guard,
             mcp_targets: extra.targets.clone(),
             parser: (bot.agent.provider != super::model::Provider::Claude).then_some(parser),
+            watchdog,
         })
     }
 }
@@ -1577,6 +1626,8 @@ pub struct TurnOutcome {
     pub is_error: bool,
     pub timed_out: bool,
     pub stopped: bool,
+    /// T31b: stopped by the watchdog after that many minutes with no activity.
+    pub no_output: Option<u32>,
     /// T18b: the MCP tool calls seen in the stream.
     pub mcp_calls: Vec<SeenCall>,
 }
@@ -1589,6 +1640,8 @@ impl TurnOutcome {
     pub fn describe(&self) -> String {
         if self.timed_out {
             "stopped: too long".into()
+        } else if let Some(m) = self.no_output {
+            format!("stopped: no output for {m} min")
         } else if self.stopped {
             "stopped".into()
         } else if self.ok() {
@@ -1611,7 +1664,18 @@ pub fn read_turn(running: chat_runner::Running, timeout: Duration) -> TurnOutcom
 pub fn read_turn_with(
     running: chat_runner::Running,
     timeout: Duration,
+    parser: BoxedParser,
+) -> TurnOutcome {
+    read_turn_watched(running, timeout, parser, None)
+}
+
+/// T31b: the same, with the bot watchdog (`None`: off): no activity for its minutes → `stop()`,
+/// `no_output` set.
+pub fn read_turn_watched(
+    running: chat_runner::Running,
+    timeout: Duration,
     mut parser: BoxedParser,
+    mut dog: Option<Watchdog>,
 ) -> TurnOutcome {
     let mut out = TurnOutcome::default();
     let mut streamed = String::new();
@@ -1623,15 +1687,30 @@ pub fn read_turn_with(
     let mut tracker = CallTracker::default();
     while !(eof && exited) {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() && !out.timed_out {
+        let stopping = out.timed_out || out.no_output.is_some();
+        if left.is_zero() && !stopping {
             out.timed_out = true;
             running.control.stop();
         }
-        match running.rx.recv_timeout(if out.timed_out {
-            Duration::from_secs(5)
-        } else {
-            left
-        }) {
+        if !stopping && !exited {
+            if let Some(d) = dog.as_mut() {
+                if d.expired() {
+                    out.no_output = Some(d.minutes());
+                    running.control.stop();
+                }
+            }
+        }
+        let stopping = out.timed_out || out.no_output.is_some();
+        let wait = match (&dog, stopping) {
+            (_, true) => Duration::from_secs(5),
+            (Some(d), false) => left.min(d.poll),
+            (None, false) => left,
+        };
+        let msg = running.rx.recv_timeout(wait);
+        if let (Ok(RunMsg::Line(_)), Some(d)) = (&msg, dog.as_mut()) {
+            d.activity();
+        }
+        match msg {
             Ok(RunMsg::Line(l)) => match parser.classify(&l) {
                 stream::StreamLine::Events(events) => {
                     for e in events {
@@ -1662,7 +1741,7 @@ pub fn read_turn_with(
             }
             Ok(RunMsg::ContinueWaiting) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if out.timed_out {
+                if stopping {
                     break;
                 }
             }
@@ -1670,6 +1749,10 @@ pub fn read_turn_with(
         }
     }
     out.stopped = running.control.stopped_killed().0 && !out.timed_out;
+    if let Some(m) = out.no_output {
+        out.errors
+            .push(format!("No output for {m} min: the turn was stopped."));
+    }
     out.mcp_calls = tracker.finish();
     out.text = final_text.unwrap_or(streamed);
     if !out.ok() {

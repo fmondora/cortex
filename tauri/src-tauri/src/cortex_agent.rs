@@ -1621,6 +1621,7 @@ pub fn planner(cfg: PlannerConfig) -> TurnPlanner {
                 guard: Box::new(ts),
                 mcp_targets: vec![],
                 parser: None,
+                watchdog: None,
             })
         },
     )

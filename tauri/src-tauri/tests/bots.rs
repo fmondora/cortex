@@ -19,6 +19,7 @@ use cortex_tauri_lib::bots::runner::{
 };
 use cortex_tauri_lib::bots::schedule::{self, at, Cron};
 use cortex_tauri_lib::bots::store::{self, BotStore, BotStoreConfig};
+use cortex_tauri_lib::bots::watchdog::ManualClock;
 use cortex_tauri_lib::bots::{memory, soul, BotsService};
 use cortex_tauri_lib::chat::archive::Archive;
 use cortex_tauri_lib::chat::store::ChatStore;
@@ -188,6 +189,8 @@ struct Env {
     mcp_out: PathBuf,
     trash: PathBuf,
     clock: FakeClock,
+    /// T31b: the watchdog's monotonic clock (moved by hand; never by itself).
+    mono: ManualClock,
 }
 
 fn relay() -> PathBuf {
@@ -223,6 +226,7 @@ fn env_clocked(scenario: &str, fake: Option<Arc<schedule::FakeClock>>) -> Env {
     let tasks = TaskStore::new(Arc::clone(&gate));
     let clock: FakeClock = Arc::new(Mutex::new(at(2026, 12, 7, 10, 0)));
     let c2 = Arc::clone(&clock);
+    let mono = ManualClock::default();
     let runner = BotRunner::new(
         Arc::clone(&store),
         Arc::clone(&tasks),
@@ -249,6 +253,8 @@ fn env_clocked(scenario: &str, fake: Option<Arc<schedule::FakeClock>>) -> Env {
             },
             turn_timeout: Duration::from_secs(20),
             unverified_engines: false,
+            mono: mono.clock(),
+            watchdog_poll: Duration::from_millis(5),
         },
     );
     let host = Arc::new(FakeHost {
@@ -301,6 +307,7 @@ fn env_clocked(scenario: &str, fake: Option<Arc<schedule::FakeClock>>) -> Env {
         mcp_out,
         trash,
         clock,
+        mono,
     }
 }
 
@@ -2725,4 +2732,157 @@ fn t20c_running_title_never_repeats_the_program() {
         Starter::User,
     );
     assert_eq!(item.title, "Claude Code");
+}
+
+/* ---------- T31b: the bot watchdog ---------- */
+
+/// Moves the watchdog's clock one second per step (a few ms of real time) up to `minutes` minus one
+/// second, checks `done` is still false, then up to `minutes` + 10 s, where it stays: `done` must
+/// then hold within a few seconds of real time.
+fn stops_by_n_plus_10s(mono: &ManualClock, minutes: u64, done: impl Fn() -> bool) {
+    let limit = Duration::from_secs(minutes * 60);
+    while mono.now() < limit - Duration::from_secs(1) {
+        mono.advance(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    assert!(!done(), "stopped before {limit:?}");
+    while mono.now() < limit + Duration::from_secs(10) {
+        mono.advance(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    assert!(
+        eventually(Duration::from_secs(10), done),
+        "not stopped by N + 10 s"
+    );
+}
+
+fn no_output_attentions(e: &Env) -> Vec<cortex_tauri_lib::attentions::Attention> {
+    e.hub
+        .attentions
+        .all()
+        .into_iter()
+        .filter(|a| a.title.starts_with("No output for"))
+        .collect()
+}
+
+/// A silent background run is stopped by N + 10 s (here the bot's 1 min beats the default 5), with
+/// exactly one Attention naming bot and engine, logged as stopped (not failed, not timed out).
+#[test]
+fn t31b_silent_run_is_stopped_with_one_attention_and_the_bot_value_beats_the_default() {
+    let e = env_with("silence");
+    e.runner.set_no_output_default(5);
+    let mut d = draft("Muto");
+    d.enabled_projects = vec![A.into()];
+    let mut bot = e.store.create(d).unwrap().1;
+    bot.no_output_minutes = Some(1);
+    let bot = e.store.update(&bot.id.clone(), bot).unwrap().0;
+    assert_eq!(bot.no_output_minutes, Some(1));
+    let t0 = std::time::Instant::now();
+    e.runner
+        .request(RunRequest {
+            bot_id: bot.id.clone(),
+            trigger: Trigger::Manual,
+            prompt: "x".into(),
+        })
+        .unwrap();
+    stops_by_n_plus_10s(&e.mono, 1, || !e.runner.is_active(&bot.id));
+    // Stopped long before the fake's 30 s of sleep or the 20 s outer limit: the process is gone.
+    assert!(t0.elapsed() < Duration::from_secs(15), "{:?}", t0.elapsed());
+    let atts = no_output_attentions(&e);
+    assert_eq!(atts.len(), 1, "{atts:?}");
+    assert_eq!(atts[0].title, "No output for 1 min: turn stopped");
+    assert!(atts[0].detail.contains("“Muto”") && atts[0].detail.contains("Claude Code"));
+    assert!(
+        !e.hub
+            .attentions
+            .all()
+            .iter()
+            .any(|a| a.title.starts_with("A bot run stopped")),
+        "not a failure"
+    );
+    let dir = e.store.dir(&bot.id).unwrap();
+    let logs = e.store.logs(&bot.id);
+    assert_eq!(logs.len(), 1);
+    let text = std::fs::read_to_string(dir.join(&logs[0])).unwrap();
+    assert!(
+        text.contains("- Outcome: stopped: no output for 1 min"),
+        "{text}"
+    );
+}
+
+/// `noOutputMinutes: 0`: the watchdog never stops the turn (an hour of silence on its clock).
+#[test]
+fn t31b_zero_turns_the_watchdog_off() {
+    let e = env_with("silence");
+    e.runner.set_no_output_default(1);
+    let mut d = draft("Paziente");
+    d.enabled_projects = vec![A.into()];
+    let mut bot = e.store.create(d).unwrap().1;
+    bot.no_output_minutes = Some(0);
+    let bot = e.store.update(&bot.id.clone(), bot).unwrap().0;
+    e.runner
+        .request(RunRequest {
+            bot_id: bot.id.clone(),
+            trigger: Trigger::Manual,
+            prompt: "x".into(),
+        })
+        .unwrap();
+    for _ in 0..60 {
+        e.mono.advance(Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(e.runner.is_active(&bot.id), "stopped by the watchdog");
+    assert!(no_output_attentions(&e).is_empty());
+    e.runner.stop(&bot.id);
+    e.wait_idle(&bot.id);
+}
+
+/// The default applies when the bot has no value; the bot's own chat has the watchdog too.
+#[test]
+fn t31b_bot_chat_turn_is_stopped_by_the_default() {
+    let e = env_with("silence");
+    e.runner.set_no_output_default(2);
+    let bot = e.bot("Chiacchierone", PermissionMode::Ask, &[A]);
+    assert_eq!(bot.no_output_minutes, None);
+    let dir = e.store.dir(&bot.id).unwrap();
+    let place = cortex_tauri_lib::chat::store::ProjectRef {
+        id: bot.id.clone(),
+        root_path: dir.to_string_lossy().into_owned(),
+    };
+    let chats = Arc::clone(&e.service.chats);
+    let s = chats.create(&place, Default::default()).unwrap();
+    let c = Collector::new();
+    chats.send(&place, &s.id, "ciao", c.sink()).unwrap();
+    stops_by_n_plus_10s(&e.mono, 2, || !no_output_attentions(&e).is_empty());
+    c.wait_finished(Duration::from_secs(10));
+    assert_eq!(no_output_attentions(&e).len(), 1);
+    assert_eq!(
+        no_output_attentions(&e)[0].title,
+        "No output for 2 min: turn stopped"
+    );
+    let chat = chats.open(&bot.id, &s.id).unwrap();
+    assert!(chat
+        .messages
+        .iter()
+        .any(|m| m.text == "No output for 2 min: Cortex stopped the turn."));
+}
+
+/// `bot.json` without the key reads (absent = the default); with it, it round-trips.
+#[test]
+fn t31b_no_output_minutes_key_is_optional_and_round_trips() {
+    let e = env();
+    let bot = e.bot("Formato", PermissionMode::Ask, &[A]);
+    let path = e.store.dir(&bot.id).unwrap().join("bot.json");
+    let raw = std::fs::read_to_string(&path).unwrap();
+    assert!(!raw.contains("noOutputMinutes"), "{raw}");
+    let mut c = bot.clone();
+    c.no_output_minutes = Some(7);
+    e.store.update(&bot.id, c).unwrap();
+    let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(raw["noOutputMinutes"], json!(7));
+    let back: BotConfig = serde_json::from_value(raw).unwrap();
+    assert_eq!(back.no_output_minutes, Some(7));
+    let mut c = back.clone();
+    c.no_output_minutes = Some(5000);
+    assert!(c.validate().is_err());
 }

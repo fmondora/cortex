@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub const SERVER_NAME: &str = "cortex";
@@ -1443,6 +1443,8 @@ pub struct TurnServer {
     pub token: String,
     stop: Arc<AtomicBool>,
     pub calls: Arc<Mutex<Vec<String>>>,
+    /// T31b: `tools/call` requests being answered right now (the watchdog counts them as activity).
+    pub in_flight: Arc<AtomicUsize>,
     /// T33b: the `--settings` file of a bot's own Full chat turn (removed with the turn).
     pub settings: Option<PathBuf>,
 }
@@ -1564,7 +1566,9 @@ impl TurnServer {
         }
         let stop = Arc::new(AtomicBool::new(false));
         let calls = Arc::new(Mutex::new(vec![]));
+        let in_flight = Arc::new(AtomicUsize::new(0));
         let (stop2, token2, calls2) = (Arc::clone(&stop), token.clone(), Arc::clone(&calls));
+        let busy2 = Arc::clone(&in_flight);
         std::thread::Builder::new()
             .name("mcp-turno".into())
             .spawn(move || {
@@ -1573,9 +1577,13 @@ impl TurnServer {
                         break;
                     }
                     let Ok(conn) = conn else { continue };
-                    let (server, token, calls) =
-                        (Arc::clone(&server), token2.clone(), Arc::clone(&calls2));
-                    std::thread::spawn(move || serve(conn, server.as_ref(), &token, &calls));
+                    let (server, token, calls, busy) = (
+                        Arc::clone(&server),
+                        token2.clone(),
+                        Arc::clone(&calls2),
+                        Arc::clone(&busy2),
+                    );
+                    std::thread::spawn(move || serve(conn, server.as_ref(), &token, &calls, &busy));
                 }
             })
             .map_err(|e| CortexError::io("MCP server thread", &e))?;
@@ -1585,6 +1593,7 @@ impl TurnServer {
             token,
             stop,
             calls,
+            in_flight,
             settings: None,
         })
     }
@@ -1604,7 +1613,13 @@ impl Drop for TurnServer {
 }
 
 /// A connection: first line = the turn's token, then JSON-RPC line by line.
-fn serve(conn: UnixStream, server: &dyn McpHandler, token: &str, calls: &Mutex<Vec<String>>) {
+fn serve(
+    conn: UnixStream,
+    server: &dyn McpHandler,
+    token: &str,
+    calls: &Mutex<Vec<String>>,
+    in_flight: &AtomicUsize,
+) {
     let Ok(mut out) = conn.try_clone() else {
         return;
     };
@@ -1629,8 +1644,10 @@ fn serve(conn: UnixStream, server: &dyn McpHandler, token: &str, calls: &Mutex<V
         if line.trim().is_empty() {
             continue;
         }
+        let mut call = false;
         if let Ok(v) = serde_json::from_str::<Value>(&line) {
             if v.get("method").and_then(|m| m.as_str()) == Some("tools/call") {
+                call = true;
                 let name = v
                     .pointer("/params/name")
                     .and_then(|n| n.as_str())
@@ -1641,7 +1658,15 @@ fn serve(conn: UnixStream, server: &dyn McpHandler, token: &str, calls: &Mutex<V
                 }
             }
         }
-        if let Some(resp) = server.handle_line(&line) {
+        // T31b: a call being answered keeps the turn alive (the watchdog sees it in flight).
+        if call {
+            in_flight.fetch_add(1, Ordering::SeqCst);
+        }
+        let answer = server.handle_line(&line);
+        if call {
+            in_flight.fetch_sub(1, Ordering::SeqCst);
+        }
+        if let Some(resp) = answer {
             if out
                 .write_all(resp.as_bytes())
                 .and_then(|_| out.write_all(b"\n"))

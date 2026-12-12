@@ -161,6 +161,8 @@ pub struct TurnPlan {
     pub mcp_targets: Vec<crate::mcp_registry::scope::McpTarget>,
     /// T22a: the engine's output parser (`None`: Claude's stream-json).
     pub parser: Option<crate::bots::engine::BoxedParser>,
+    /// T31b: a bot chat's watchdog (`None`: off, and every other planner).
+    pub watchdog: Option<crate::bots::watchdog::ChatWatchdog>,
 }
 
 /// T22a: a bot chat's executable when its platform is not Claude Code (`None`: Claude, resolved as
@@ -3159,6 +3161,7 @@ impl ChatStore {
         let mut plan_guard: Option<PlanGuard> = None;
         let mut mcp_targets = vec![];
         let mut parser: Option<crate::bots::engine::BoxedParser> = None;
+        let mut watchdog: Option<crate::bots::watchdog::ChatWatchdog> = None;
         let planned = match planner {
             Some(plan) => plan(&TurnPlanRequest {
                 chat_id: cid.into(),
@@ -3185,6 +3188,7 @@ impl ChatStore {
                 plan_guard = Some(p.guard);
                 mcp_targets = p.mcp_targets;
                 parser = p.parser;
+                watchdog = p.watchdog;
                 p.args
             }),
             None => {
@@ -3315,6 +3319,7 @@ impl ChatStore {
             mcp_targets,
             cortex,
             parser,
+            watchdog,
         };
         std::thread::Builder::new()
             .name(format!("turno-{cid}"))
@@ -3361,8 +3366,14 @@ impl ChatStore {
             if let Some(d) = drain_deadline {
                 timeout = timeout.min(d.saturating_duration_since(now_i));
             }
+            if let Some(w) = &ctx.watchdog {
+                timeout = timeout.min(w.dog.poll);
+            }
             match running.rx.recv_timeout(timeout) {
                 Ok(RunMsg::Line(l)) => {
+                    if let Some(w) = ctx.watchdog.as_mut() {
+                        w.dog.activity();
+                    }
                     last_activity = Instant::now();
                     stalled = false;
                     let one_shot = ctx.cortex == Some(CortexKind::OneShot);
@@ -3396,6 +3407,19 @@ impl ChatStore {
                 let _ = self.save_now(&cid);
                 dirty = false;
                 last_save = now_i;
+            }
+            // T31b: a bot chat's turn silent past its limit is stopped, once, with its Attention.
+            if exited.is_none() && ctx.watchdog.as_mut().is_some_and(|w| w.dog.expired()) {
+                if let Some(w) = ctx.watchdog.take() {
+                    let minutes = w.dog.minutes();
+                    let _ = self.mutate(&cid, Save::Now, |c| {
+                        c.messages.push(Message::system(format!(
+                            "No output for {minutes} min: Cortex stopped the turn."
+                        )))
+                    });
+                    running.control.stop();
+                    (w.fired)(minutes);
+                }
             }
             if !stalled && exited.is_none() && now_i.duration_since(last_activity) >= inactivity {
                 stalled = true;
@@ -3736,4 +3760,6 @@ struct TurnCtx {
     cortex: Option<CortexKind>,
     /// T22a: the engine's output parser (`None`: Claude's stream-json).
     parser: Option<crate::bots::engine::BoxedParser>,
+    /// T31b: a bot chat's watchdog.
+    watchdog: Option<crate::bots::watchdog::ChatWatchdog>,
 }

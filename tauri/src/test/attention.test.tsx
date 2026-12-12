@@ -237,7 +237,7 @@ describe('Settings in sections', () => {
     await screen.findAllByTestId('project-tile')
     fireEvent.click(screen.getByTitle('Settings'))
     const dialog = screen.getByRole('dialog', { name: 'Settings' })
-    expect(within(dialog).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Appearance', 'Chat', 'Terminal', 'Agents', 'Data', 'Updates'])
+    expect(within(dialog).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Appearance', 'Chat', 'Bots', 'Terminal', 'Agents', 'Data', 'Updates'])
     fireEvent.click(within(dialog).getByRole('tab', { name }))
     return { be, dialog }
   }

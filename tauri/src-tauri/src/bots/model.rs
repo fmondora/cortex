@@ -213,6 +213,10 @@ pub struct BotConfig {
         deserialize_with = "reply_language_code"
     )]
     pub reply_language: Option<String>,
+    /// T31b (I31): stop a turn with no output for that many minutes (0 = never); absent = the
+    /// global default of Settings › Bots. Optional key, written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_output_minutes: Option<u32>,
 }
 
 /// `replyLanguage` as read: trimmed and lower-case (`"IT"` → `"it"`, as the UI's choices), blank =
@@ -267,6 +271,12 @@ impl BotConfig {
         }
         if self.name.chars().count() > 60 {
             return bad("The bot name is too long (at most 60 characters).");
+        }
+        if self
+            .no_output_minutes
+            .is_some_and(|m| m > super::watchdog::MAX_NO_OUTPUT_MINUTES)
+        {
+            return bad("“No output limit” goes from 0 (off) to 1440 minutes.");
         }
         if let Some(m) = &self.agent.model {
             let m = m.trim();

@@ -1383,6 +1383,16 @@ the chat itself or its copy with the summary, depending on step zero), plus
   verified» until its probe runs signed in (not selectable, and a `bot.json` written by hand with it does not
   start: `botFailed` Attention). Modes the platform does not support are disabled (Codex and Qwen Code: «Approve for me»,
   until structured denials are verified).
+- **Watchdog (T31b).** A bot turn (a background run or a turn in the bot's own chat, any engine) that writes
+  nothing and has no `cortex_*` call in flight for N minutes is stopped (`stop()`): one Attention «No output for N
+  min: turn stopped» naming the bot and its engine (the same source as a failed run, so the next good run resolves
+  it), the run log's outcome «stopped: no output for N min» (not failed, not «too long»); a bot chat also gets a
+  line in the chat. Activity = any line on the engine's stdout/stderr, or a `tools/call` being answered on the
+  turn's server (`TurnServer::in_flight`: a long `cortex_run_check` keeps the turn alive). N: the bot's optional
+  `noOutputMinutes` (bot settings, «No output limit»; empty = absent), else Settings › Bots (`tauri-settings.json`
+  optional key `botNoOutputMinutes`, default 5); `0` = off, at most 1440. The 30-min `turn_timeout` stays the outer
+  limit. Time comes from an injectable monotonic clock (`RunnerConfig::mono`, `watchdog_poll`): the tests move it
+  by hand (`tests/t31b_watchdog.rs`, `tests/bots.rs` `t31b_*`), never sleeping for minutes.
 - **Schedules.** 5-field cron (lists, ranges, steps; no names; day of the month *or* of the week as
   in cron), local time. A single timer for every bot: it sleeps until the next deadline, at most 15
   minutes, and wakes up when the window comes back to the foreground; a missed schedule (app closed,

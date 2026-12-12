@@ -372,6 +372,35 @@ function AppearanceSection({ full, writable, onSaved }: { full: FullSettings | n
 }
 
 /** Chat: starting mode, inactivity warning, automatic archiving (after N days). */
+/** T31b: Settings › Bots: the watchdog's default (a bot's own value in its settings wins). */
+function BotsSection({ full, writable, save }: { full: FullSettings | null; writable: boolean; save(p: FullSettingsPatch): Promise<boolean> }) {
+  const saved = full?.app.botNoOutputMinutes ?? 5
+  const [draft, setDraft] = useState(saved)
+  useEffect(() => setDraft(saved), [saved])
+  if (!full) return <Note>{L.loading}</Note>
+  return (
+    <section aria-label={L.bots}>
+      <label className={row}>
+        <span>
+          No output limit (minutes)
+          <span className="block text-[11.5px] text-muted">A bot turn that writes nothing and calls no Cortex tool for this long is stopped, with an Attention. 0: never. A bot's own value wins.</span>
+        </span>
+        <input
+          type="number"
+          aria-label="No output limit"
+          min={0}
+          max={1440}
+          disabled={!writable}
+          value={draft}
+          onChange={(e) => setDraft(Math.max(0, Math.min(1440, Math.round(Number(e.target.value) || 0))))}
+          onBlur={() => void save({ app: { botNoOutputMinutes: draft } })}
+          className={`w-20 text-right ${input}`}
+        />
+      </label>
+    </section>
+  )
+}
+
 function ChatSection({ full, writable, save }: { full: FullSettings | null; writable: boolean; save(p: FullSettingsPatch): Promise<boolean> }) {
   const [draft, setDraft] = useState<ChatSettingsView | null>(full?.chat ?? null)
   useEffect(() => setDraft(full?.chat ?? null), [full?.chat])
@@ -780,10 +809,11 @@ function UpdatesSection() {
   )
 }
 
-export type SettingsTab = 'appearance' | 'chat' | 'terminal' | 'agents' | 'data' | 'updates'
+export type SettingsTab = 'appearance' | 'chat' | 'bots' | 'terminal' | 'agents' | 'data' | 'updates'
 const TABS: { value: SettingsTab; label: string }[] = [
   { value: 'appearance', label: L.appearance },
   { value: 'chat', label: L.chat },
+  { value: 'bots', label: L.bots },
   { value: 'terminal', label: L.terminal },
   { value: 'agents', label: L.agents },
   { value: 'data', label: L.data },
@@ -875,6 +905,7 @@ export function Settings() {
       <div role="tabpanel" aria-label={TABS.find((t) => t.value === tab)?.label} className="mt-2">
         {tab === 'appearance' && <AppearanceSection full={full} writable={writable} onSaved={() => void reload()} />}
         {tab === 'chat' && <ChatSection full={full} writable={writable} save={save} />}
+        {tab === 'bots' && <BotsSection full={full} writable={writable} save={save} />}
         {tab === 'terminal' && <TerminalSettingsSection />}
         {tab === 'agents' && (
           <>

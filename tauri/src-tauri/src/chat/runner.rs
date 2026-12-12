@@ -5,7 +5,7 @@
 //! shell: the arguments are passed separately, the prompt is the argument after `-p`.
 
 use super::model::ChatMode;
-use super::permissions::{dangerous_arguments, BashAccess, ChatPermissions};
+use super::permissions::{dangerous_arguments, BashAccess, ChatPermissions, McpAccess};
 use crate::platform;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -121,17 +121,23 @@ pub fn arguments(
         "--include-partial-messages".into(),
         if resume { "--resume" } else { "--session-id" }.into(),
         session_id.into(),
-        "--permission-mode".into(),
-        mode.permission_mode().into(),
-        "--setting-sources".into(),
-        if permissions.project_servers {
-            PROJECT_SETTING_SOURCES
-        } else {
-            USER_SETTING_SOURCES
-        }
-        .into(),
     ];
-    args.extend(tool_arguments(mode, permissions, known_mcp, in_worktree));
+    // T33: Full passes no permission mode, no setting sources and no tool flags: Claude Code loads
+    // the user's, the project's and the local settings and MCP servers as in a terminal.
+    if let Some(pm) = mode.permission_mode() {
+        args.extend([
+            "--permission-mode".into(),
+            pm.into(),
+            "--setting-sources".into(),
+            if permissions.project_servers {
+                PROJECT_SETTING_SOURCES
+            } else {
+                USER_SETTING_SOURCES
+            }
+            .into(),
+        ]);
+        args.extend(tool_arguments(mode, permissions, known_mcp, in_worktree));
+    }
     if let Some(m) = model {
         args.push("--model".into());
         args.push(m.into());
@@ -186,6 +192,42 @@ pub fn arguments_with_attachments(
         args.push(d.clone());
     }
     Ok(args)
+}
+
+/// T33: the one-line note on the chat's mode, sent to the agent with every area chat turn, so it
+/// can tell the user why a tool is missing (`mode`: the turn's effective mode, after any downgrade).
+pub fn mode_line(mode: ChatMode, p: &ChatPermissions) -> String {
+    let bash = match p.bash {
+        BashAccess::Off => "no Bash".to_string(),
+        BashAccess::Rules => format!("Bash only for: {}", p.bash_rules.join(", ")),
+        BashAccess::Full => "Bash allowed".to_string(),
+    };
+    let bash = if p.mcp != McpAccess::None || p.project_servers {
+        format!("{bash}, plus the MCP tools this chat allows")
+    } else {
+        bash
+    };
+    let tail = "If a tool you need is missing or refused, say which one and that the user can change the mode in the chat's mode menu.";
+    match mode {
+        ChatMode::ReadOnly => {
+            format!("Cortex chat, mode Read: Read Glob Grep only, {bash}, no file edits. {tail}")
+        }
+        ChatMode::Plan => format!(
+            "Cortex chat, mode Plan: Read Glob Grep only, {bash}, no file edits; propose a plan. {tail}"
+        ),
+        ChatMode::Edit => format!(
+            "Cortex chat, mode Edit: Read Glob Grep Edit Write, {bash}, edits inside the working folder. {tail}"
+        ),
+        ChatMode::Full => "Cortex chat, mode Full: same tools as a terminal claude; the user's Claude Code settings decide permissions, and a tool they do not allow is refused without asking (this turn is headless). If a tool is refused, say which one: the user can allow it in their Claude Code settings or continue in a terminal.".to_string(),
+    }
+}
+
+/// T33: `args` plus the mode line as `--append-system-prompt` (area chats only; bot, Ask and Cortex
+/// turns have their own system prompt).
+pub fn with_mode_line(mut args: Vec<String>, line: String) -> Vec<String> {
+    args.push("--append-system-prompt".into());
+    args.push(line);
+    args
 }
 
 /* ---------- Eseguibile ---------- */

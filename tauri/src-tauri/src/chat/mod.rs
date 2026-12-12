@@ -2,6 +2,7 @@
 
 pub mod archive;
 pub mod attachments;
+pub mod full_mode;
 pub mod model;
 pub mod permissions;
 pub mod runner;

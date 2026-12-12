@@ -5,7 +5,7 @@ use crate::agents::AgentKind;
 use crate::bots::mcp::{BotHost, HostProject};
 use crate::bots::model::BotConfig;
 use crate::bots::runner::BotRunner;
-use crate::chat::model::{ChatWorkspace, Conversation};
+use crate::chat::model::{ChatMode, ChatWorkspace, Conversation};
 use crate::chat::store::{ChatStore, CreateChatOpts, EventSink, ProjectRef};
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
@@ -21,6 +21,8 @@ use std::sync::{Arc, Weak};
 pub struct AppHost {
     pub gate: Arc<WriteGate>,
     pub chats: Arc<ChatStore>,
+    /// T33b: the bots' own chats (`None`: a bot cannot set Full on its own chat).
+    pub bot_chats: Option<Arc<ChatStore>>,
     pub terminals: Arc<TerminalStore>,
     pub sessions: Arc<SessionStore>,
     pub runner: Weak<BotRunner>,
@@ -139,9 +141,13 @@ impl AppHost {
 /// Does a bot need a proposal to drive this chat? Bash does not stay in the worktree, and project
 /// MCP servers or MCP rules reach outside it (T14, R-6: a server can write files, send mail or run
 /// commands): a chat with any of them counts as main wherever it is. So does Edit in the main folder
-/// or in a worktree that no longer matches its Session.
+/// or in a worktree that no longer matches its Session. T33: a Full chat counts as main wherever
+/// it is (Bash and the user's MCP servers do not stay in a worktree), so a bot drives one only with
+/// a proposal unless it has «Full access».
 pub fn chat_writes_main(c: &Conversation) -> bool {
-    c.permissions.has_extras() || (c.mode.writes() && (c.workspace.is_main() || c.workspace_lost))
+    c.permissions.has_extras()
+        || c.mode == ChatMode::Full
+        || (c.mode.writes() && (c.workspace.is_main() || c.workspace_lost))
 }
 
 /// T12: what a bot starts carries its id (the name is resolved when «Running» is listed).
@@ -397,6 +403,28 @@ impl BotHost for AppHost {
             def,
             bot_starter(bot),
         )
+    }
+
+    fn set_chat_full(
+        &self,
+        bot: &BotConfig,
+        project_id: &str,
+        chat_id: &str,
+    ) -> CortexResult<crate::chat::store::BotFullOutcome> {
+        let p = self.pref(project_id)?;
+        self.chats
+            .set_full_by_bot(&p.id, chat_id, &bot.id, &bot.name)
+    }
+
+    fn set_own_chat_full(
+        &self,
+        bot: &BotConfig,
+        chat_id: &str,
+    ) -> CortexResult<crate::chat::store::BotFullOutcome> {
+        let store = self.bot_chats.as_ref().ok_or_else(|| {
+            CortexError::NotAvailable("Bot chats are not available right now.".into())
+        })?;
+        store.set_full_by_bot(&bot.id, chat_id, &bot.id, &bot.name)
     }
 
     fn merge_session(&self, session_id: &str) -> CortexResult<String> {

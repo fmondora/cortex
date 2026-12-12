@@ -672,6 +672,20 @@ fn set_chat_mode(
     )
 }
 
+/// T33: the area's main folder may host Full chats (its sidebar shows «Revoke»).
+#[tauri::command]
+fn chat_full_mode_confirmed(project_id: String, state: State<'_, AppState>) -> CortexResult<bool> {
+    let p = state.project(&project_id)?;
+    Ok(state.chats.full_mode_confirmed(&p.id))
+}
+
+/// T33: forgets the area's Full confirmation (the next Full on its main folder asks again).
+#[tauri::command]
+fn revoke_chat_full_mode(project_id: String, state: State<'_, AppState>) -> CortexResult<()> {
+    let p = state.project(&project_id)?;
+    state.chats.revoke_full_mode(&p.id)
+}
+
 #[tauri::command]
 fn set_chat_workspace(
     project_id: String,
@@ -5453,9 +5467,16 @@ pub fn run() {
             model: None,
         }));
     }
+    // T33b: a Full set by a bot holds only while the bot may hold it (checked before every turn).
+    {
+        let full_check = bots::mcp::full_check(Arc::clone(&bot_store));
+        chats.set_bot_full_check(Arc::clone(&full_check));
+        bot_chats.set_bot_full_check(full_check);
+    }
     let bot_app_host = Arc::new(bot_host::AppHost {
         gate: Arc::clone(&gate),
         chats: Arc::clone(&chats),
+        bot_chats: Some(Arc::clone(&bot_chats)),
         terminals: Arc::clone(&terminals),
         sessions: Arc::clone(&session_store),
         runner: Arc::downgrade(&bot_runner),
@@ -5694,6 +5715,8 @@ pub fn run() {
             unarchive_chat,
             duplicate_chat,
             set_chat_mode,
+            chat_full_mode_confirmed,
+            revoke_chat_full_mode,
             set_chat_workspace,
             list_workspaces,
             send_message,

@@ -35,6 +35,10 @@ pub fn terminal_tool_arguments(
     perms: &crate::chat::permissions::ChatPermissions,
     known_mcp: &[String],
 ) -> Vec<String> {
+    // T33: a Full chat's terminal is a plain terminal `claude`: no tool flags.
+    if mode == ChatMode::Full {
+        return vec![];
+    }
     let chat = crate::chat::runner::tool_arguments(mode, perms, known_mcp, true);
     let value = |flag: &str| {
         chat.iter()
@@ -1163,8 +1167,12 @@ impl TerminalStore {
                     self.changed(&p);
                 }
             }
-            claude_extra.push("--permission-mode".to_string());
-            claude_extra.push(mode.permission_mode().to_string());
+            // T33: Full (a bound Full chat only) forces no mode: the user's settings decide, as
+            // in a terminal `claude` (an explicit per-chat choice, I25).
+            if let Some(pm) = mode.permission_mode() {
+                claude_extra.push("--permission-mode".to_string());
+                claude_extra.push(pm.to_string());
+            }
             // Review fix (S2, round 2 M4): the tab's mode carries the chat's own rules for that mode,
             // from the same source (`chat::runner::tool_arguments`, with the bound chat's permissions
             // and MCP servers): its deny list in every mode (Read and Plan: no writing tool and no
@@ -1795,6 +1803,8 @@ impl TerminalStore {
             _ => None,
         };
         let (mode, confirmed) = match chat {
+            // T33: a Full chat's confirmation is the area's (`main_ok`), never the tab's.
+            Some((ChatMode::Full, main_ok)) => (ChatMode::Full, main_ok),
             Some((m, main_ok)) => (m, main_ok || record.main_folder_write_confirmed),
             None => (
                 record
@@ -1803,6 +1813,11 @@ impl TerminalStore {
                 record.main_folder_write_confirmed,
             ),
         };
+        // T33: Full only through a bound chat (the user's choice in its mode menu): a record read as
+        // Full without a readable chat starts in Read.
+        if mode == ChatMode::Full && chat.is_none() {
+            return ChatMode::ReadOnly;
+        }
         if mode.writes() && !confirmed && self.starts_in_main_folder(record) {
             return ChatMode::ReadOnly;
         }

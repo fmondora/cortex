@@ -245,6 +245,7 @@ fn env() -> T {
     let host = Arc::new(AppHost {
         gate,
         chats: Arc::clone(&chats),
+        bot_chats: None,
         terminals: Arc::clone(&terminals),
         sessions: Arc::clone(&sessions),
         runner: Arc::downgrade(&runner),

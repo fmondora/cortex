@@ -1354,3 +1354,29 @@ Related: I22, I23, I26, T22.
 - Windows behaviour: out of scope (I28).
 
 Related: I22, I31.
+
+## I33 · Chat mode Full: terminal-equivalent tools, visible mode · `chat` `safety`
+
+*Asked on 12 Dec 2026: a chat could not do real work on a repo and the agent could not tell why.*
+
+**Today.** (Verified: `chat/model.rs` `ChatMode::tools`/`disallowed_tools`, `chat/runner.rs` `tool_arguments`,
+`chat/store.rs` `create`, `create_linked_in_mode`, `set_workspace`.)
+- Read and Plan get `Read Glob Grep`, Edit adds `Edit Write`; `Bash` is in `--disallowedTools` in every mode
+  unless the chat's own permissions turn Bash on (rules or full). No other built-in tool, project MCP servers
+  only with «Area: settings loaded».
+- A writing mode on the main folder becomes Read with no line in the chat (new chat, terminal-linked chat); a
+  folder change drops Edit to Read. The agent is never told its mode.
+
+**Proposal.** A fourth mode, **Full**: no tool flags, no forced `--permission-mode`, the user's settings and MCP
+servers as in a terminal. Never the default; picked in the chat's mode menu; on the main folder one confirmation
+per area, remembered and revocable. Every downgrade writes one line with its reason; every area turn carries a
+one-line mode note in the system prompt. Only the user, in the UI, can set Full (no tool, bot or prompt).
+Limit: a chat turn is headless, so what the user's settings do not allow is refused, not asked; the chat says so.
+
+**Acceptance criteria.** See `docs/impl/T33-chat-mode-full.md` §2.
+
+**T33b (12 Dec 2026).** A bot in «Full access» may set Full (`cortex_set_chat_full`) on an enabled area's chat and
+run its own chat in Full; on a main folder only after the user's confirmation. The chat shows «Full · set by <bot>»;
+a bot lowered later loses it at the next turn, with one line. Details: T33 spec, «T33b».
+
+Related: I25, I31.

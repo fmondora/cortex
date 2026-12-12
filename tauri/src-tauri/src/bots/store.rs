@@ -104,6 +104,16 @@ pub struct BotStore {
     /// One read-modify-write at a time of proposals, pending memory and MEMORY.md (the bot's turn and
     /// the UI touch them together).
     files_lock: Mutex<()>,
+    /// T33b: per `bot.json` path, how many times Cortex wrote it: a change to the file that this
+    /// count did not see was made outside Cortex.
+    config_writes: Mutex<HashMap<PathBuf, u64>>,
+}
+
+/// T33b: `bot.json` as it was before a bot's own Full turn (see [`BotStore::guard_config`]).
+pub struct ConfigGuard {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    writes: u64,
 }
 
 fn io(ctx: &str, e: std::io::Error) -> CortexError {
@@ -138,7 +148,32 @@ impl BotStore {
             warnings: Mutex::new(vec![]),
             state_lock: Mutex::new(()),
             files_lock: Mutex::new(()),
+            config_writes: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// T33b: remembers the bot's `bot.json` before its own Full turn (where its tools are the user's
+    /// settings', so it could write the file, e.g. through a differently cased path or Bash).
+    pub fn guard_config(&self, id: &str) -> Option<ConfigGuard> {
+        let path = self.dir(id).ok()?.join(BOT_FILE);
+        let writes = self.config_writes_of(&path);
+        let bytes = std::fs::read(&path).ok()?;
+        Some(ConfigGuard {
+            path,
+            bytes,
+            writes,
+        })
+    }
+
+    /// T33b: after the turn: if `bot.json` changed and Cortex did not write it meanwhile, the bot
+    /// did: the file is put back as it was. `true`: it was restored.
+    pub fn restore_config(&self, g: &ConfigGuard) -> bool {
+        let unchanged_by_cortex = self.config_writes_of(&g.path) == g.writes;
+        let now = std::fs::read(&g.path).ok();
+        if !unchanged_by_cortex || now.as_deref() == Some(g.bytes.as_slice()) {
+            return false;
+        }
+        self.gate.check().is_ok() && json_io::write_atomic(&g.path, &g.bytes).is_ok()
     }
 
     pub fn gate(&self) -> &Arc<WriteGate> {
@@ -251,7 +286,23 @@ impl BotStore {
 
     fn write_config(&self, dir: &Path, c: &BotConfig) -> CortexResult<()> {
         self.gate.check()?;
-        json_io::write_atomic(&dir.join(BOT_FILE), &json_io::to_swift_json_unescaped(c)?)
+        let path = dir.join(BOT_FILE);
+        *self
+            .config_writes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(path.clone())
+            .or_default() += 1;
+        json_io::write_atomic(&path, &json_io::to_swift_json_unescaped(c)?)
+    }
+
+    fn config_writes_of(&self, path: &Path) -> u64 {
+        self.config_writes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+            .copied()
+            .unwrap_or(0)
     }
 
     pub fn write_text(&self, path: &Path, text: &str) -> CortexResult<()> {

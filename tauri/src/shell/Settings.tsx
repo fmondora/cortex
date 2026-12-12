@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MODE_LABEL } from '../chat/ChatFooter'
+import { DEFAULT_MODES } from '../ui/labels'
 import type { AgentEntry, ChatMode, ChatSettingsView, ClaudeRenderer, CortexError, FullSettings, FullSettingsPatch, RealDataStatus, TerminalRenderer, UpdateView } from '../ipc/types'
 import { FinishedText } from '../chat/Markdown'
 import { useUpdates } from '../state/updates'
@@ -384,7 +385,7 @@ function ChatSection({ full, writable, save }: { full: FullSettings | null; writ
       <label className={row}>
         <span>Mode of new chats</span>
         <select aria-label="Mode of new chats" disabled={!writable} value={draft.defaultMode} onChange={(e) => commit({ ...draft, defaultMode: e.target.value as ChatMode })} className={input}>
-          {(Object.keys(MODE_LABEL) as ChatMode[]).map((m) => (
+          {DEFAULT_MODES.map((m) => (
             <option key={m} value={m}>
               {MODE_LABEL[m]}
             </option>

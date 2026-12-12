@@ -402,6 +402,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     themes: { themes: boot.themes, errors: [] },
   }
   const db = new Map(chats.map((c) => [c.id, structuredClone(c)]))
+  // T33: the areas whose main folder may host Full chats.
+  const fullAreas = new Set<string>()
   /** T23a: pinned notes per area (Rust is their only writer: here, the fake), and the deleted ones. */
   const pins = { lists: new Map<string, string[]>(), dropped: new Map<string, string[]>() }
   const pinsView = (projectId: string): PinsView => ({ projectId, paths: [...(pins.lists.get(projectId) ?? [])], dropped: [...(pins.dropped.get(projectId) ?? [])] })
@@ -606,10 +608,19 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       db.set(c.id, c)
       return summaryOf(c)
     }),
-    setChatMode: vi.fn(async (_p: string, chatId: string, mode: Conversation['mode']) => {
+    setChatMode: vi.fn(async (p: string, chatId: string, mode: Conversation['mode'], confirm?: boolean) => {
       const c = db.get(chatId)!
+      // T33: like Rust, Full on the main folder asks once per area.
+      if (mode === 'full' && !c.workspace.sessionID && !fullAreas.has(p)) {
+        if (!confirm) throw { kind: 'conflict', message: 'Full in the main area folder needs a confirmation, once for this area.' }
+        fullAreas.add(p)
+      }
       c.mode = mode
       return summaryOf(c)
+    }),
+    chatFullModeConfirmed: vi.fn(async (p: string) => fullAreas.has(p)),
+    revokeChatFullMode: vi.fn(async (p: string) => {
+      fullAreas.delete(p)
     }),
     setChatWorkspace: vi.fn(async (_p: string, chatId: string) => summaryOf(db.get(chatId)!)),
     listWorkspaces: vi.fn(async () => [{}]),

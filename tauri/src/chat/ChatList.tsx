@@ -6,7 +6,7 @@ import type { ChatSummary } from '../ipc/types'
 import { useApp } from '../state/store'
 import { splitChats, useChats } from '../state/chats'
 import { useWork } from '../state/work'
-import { chatTitle, L, P, T } from '../ui/labels'
+import { chatTitle, L, MODE_FULL_HINT, MODE_LABEL, P, T } from '../ui/labels'
 
 function Row({ projectId, chat, current, active, writable }: { projectId: string; chat: ChatSummary; current: boolean; active: boolean; writable: boolean }) {
   const [menu, setMenu] = useState(false)
@@ -62,6 +62,11 @@ function Row({ projectId, chat, current, active, writable }: { projectId: string
           <span className="truncate" title={shown}>
             {shown}
           </span>
+          {chat.mode === 'full' && (
+            <span className="shrink-0 rounded-full border border-line px-1.5 text-[10.5px] text-muted" data-testid="chat-mode-full" title={MODE_FULL_HINT}>
+              {MODE_LABEL.full}
+            </span>
+          )}
         </button>
       )}
       {!editing && writable && (

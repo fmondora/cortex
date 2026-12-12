@@ -1375,4 +1375,8 @@ Limit: a chat turn is headless, so what the user's settings do not allow is refu
 
 **Acceptance criteria.** See `docs/impl/T33-chat-mode-full.md` §2.
 
+**T33b (12 Dec 2026).** A bot in «Full access» may set Full (`cortex_set_chat_full`) on an enabled area's chat and
+run its own chat in Full; on a main folder only after the user's confirmation. The chat shows «Full · set by <bot>»;
+a bot lowered later loses it at the next turn, with one line. Details: T33 spec, «T33b».
+
 Related: I25, I31.

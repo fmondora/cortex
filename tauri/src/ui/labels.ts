@@ -343,6 +343,10 @@ export const UPDATES = {
 /** The chat modes' short labels: the chat footer, Settings › Chat and (T24a) the Claude terminal tab. */
 export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'Plan', edit: 'Edit', full: 'Full' }
 
+/** T33b: the chat's mode as shown, with the bot that set Full («Full · set by <bot>»). */
+export const chatModeLabel = (conv: { mode: ChatMode; modeSetBy?: { name: string } }) =>
+  conv.mode === 'full' && conv.modeSetBy ? `${MODE_LABEL.full} · set by ${conv.modeSetBy.name}` : MODE_LABEL[conv.mode]
+
 /** T33: the chat list's «Full» badge. */
 export const MODE_FULL_HINT = 'This chat runs in Full: the same tools as a terminal claude.'
 

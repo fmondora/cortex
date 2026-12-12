@@ -21,6 +21,8 @@ use std::sync::{Arc, Weak};
 pub struct AppHost {
     pub gate: Arc<WriteGate>,
     pub chats: Arc<ChatStore>,
+    /// T33b: the bots' own chats (`None`: a bot cannot set Full on its own chat).
+    pub bot_chats: Option<Arc<ChatStore>>,
     pub terminals: Arc<TerminalStore>,
     pub sessions: Arc<SessionStore>,
     pub runner: Weak<BotRunner>,
@@ -401,6 +403,28 @@ impl BotHost for AppHost {
             def,
             bot_starter(bot),
         )
+    }
+
+    fn set_chat_full(
+        &self,
+        bot: &BotConfig,
+        project_id: &str,
+        chat_id: &str,
+    ) -> CortexResult<crate::chat::store::BotFullOutcome> {
+        let p = self.pref(project_id)?;
+        self.chats
+            .set_full_by_bot(&p.id, chat_id, &bot.id, &bot.name)
+    }
+
+    fn set_own_chat_full(
+        &self,
+        bot: &BotConfig,
+        chat_id: &str,
+    ) -> CortexResult<crate::chat::store::BotFullOutcome> {
+        let store = self.bot_chats.as_ref().ok_or_else(|| {
+            CortexError::NotAvailable("Bot chats are not available right now.".into())
+        })?;
+        store.set_full_by_bot(&bot.id, chat_id, &bot.id, &bot.name)
     }
 
     fn merge_session(&self, session_id: &str) -> CortexResult<String> {

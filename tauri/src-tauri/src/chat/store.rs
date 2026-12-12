@@ -173,6 +173,21 @@ pub type FileReader = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 /// `Err(problems)`: the turn does not start and the chat says so.
 pub type TurnPlanner = Arc<dyn Fn(&TurnPlanRequest) -> Result<TurnPlan, Vec<String>> + Send + Sync>;
 pub type ChangeSink = Arc<dyn Fn(&str) + Send + Sync>;
+/// T33b: may the bot `bot id` hold a chat in Full (`Some(area)`: an area chat; `None`: its own
+/// chat)? `Err`: the reason, in words. Without it no bot-set Full holds.
+pub type BotFullCheck = Arc<dyn Fn(&str, Option<&str>) -> Result<(), String> + Send + Sync>;
+
+/// T33b: what a bot's request for Full did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BotFullOutcome {
+    /// The chat went Full (`from`: its mode before), with its line.
+    Set { from: ChatMode },
+    /// It was already Full: nothing changed.
+    Already,
+    /// The area's main folder has no Full confirmation from the user: the chat keeps its mode and
+    /// shows one line; the text is the reason for the bot.
+    NeedsConfirmation(String),
+}
 
 /// T18b: the MCP tool calls of a chat turn, for the call log (`owner_id`: the area, or the bot of a
 /// bot chat).
@@ -580,6 +595,8 @@ pub struct ChatStore {
     /// and Attention talk about the bot, not a project.
     planner: Mutex<Option<TurnPlanner>>,
     bot_mode: bool,
+    /// T33b: whether a bot may hold Full (its permission mode, its areas), checked before each turn.
+    bot_full: Mutex<Option<BotFullCheck>>,
     /// T10a: the owners of Claude sessions (shared with the terminals).
     owners: Mutex<Option<Arc<OwnerRegistry>>>,
     /// T10a: chat (upper-case id) → live terminal holding it. In memory only.
@@ -686,6 +703,19 @@ impl ChatStore {
         *self.file_reader.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
     }
 
+    /// T33b: the check of a bot-set Full.
+    pub fn set_bot_full_check(&self, check: BotFullCheck) {
+        *self.bot_full.lock().unwrap_or_else(|e| e.into_inner()) = Some(check);
+    }
+
+    /// T33b: may this bot hold Full here? No check installed: no.
+    fn bot_full_ok(&self, bot_id: &str, area: Option<&str>) -> Result<(), String> {
+        match self.bot_full.lock().ok().and_then(|g| g.clone()) {
+            Some(check) => check(bot_id, area),
+            None => Err("bots cannot use Full in this window".into()),
+        }
+    }
+
     pub fn set_planner(&self, planner: TurnPlanner) {
         *self.planner.lock().unwrap_or_else(|e| e.into_inner()) = Some(planner);
     }
@@ -741,6 +771,7 @@ impl ChatStore {
             hub: Mutex::new(None),
             prefs: Mutex::new(ChatPrefs::default()),
             planner: Mutex::new(None),
+            bot_full: Mutex::new(None),
             mcp_sink: Mutex::new(None),
             bin_resolver: Mutex::new(None),
             file_reader: Mutex::new(None),
@@ -1151,6 +1182,8 @@ impl ChatStore {
             })
             .collect();
         copy.known_mcp_servers = src.known_mcp_servers.clone();
+        // T33b: a bot-set Full stays the bot's in the copy (rechecked at its turns).
+        copy.mode_set_by = src.mode_set_by.clone();
         copy.resume_summary_pending = true;
         copy.messages.push(Message::system(format!(
             "Moved to {place} with a summary: Claude starts a new session in that folder. The previous chat stays as it was."
@@ -1454,6 +1487,10 @@ impl ChatStore {
                 .get_mut(chat_id)
                 .ok_or_else(|| not_found("Chat"))?;
             let r = f(c);
+            // T33b: «set by» belongs to a Full set by a bot: any other mode clears it.
+            if c.mode != ChatMode::Full {
+                c.mode_set_by = None;
+            }
             *inner.versions.entry(chat_id.into()).or_default() += 1;
             Self::update_summary_locked(&mut inner, chat_id);
             r
@@ -1722,6 +1759,18 @@ impl ChatStore {
         Ok(())
     }
 
+    /// T33b: a Full set by a bot still holds (the bot is still in «Full access», the area still
+    /// enabled for it). `true` for a chat whose Full is the user's, or that is not Full.
+    pub fn bot_full_holds(&self, c: &Conversation) -> bool {
+        match (&c.mode, &c.mode_set_by) {
+            (ChatMode::Full, Some(b)) => {
+                let area = (!self.bot_mode).then_some(c.project_id.as_str());
+                self.bot_full_ok(&b.bot_id, area).is_ok()
+            }
+            _ => true,
+        }
+    }
+
     /// T33: whether a chat in the main folder (or a lost worktree) passed the main-folder rule for
     /// its mode: Full needs the area's confirmation, the others were confirmed by `set_mode`.
     pub fn main_folder_mode_confirmed(&self, c: &Conversation) -> bool {
@@ -1922,6 +1971,8 @@ impl ChatStore {
         copy.known_mcp_servers = src.known_mcp_servers.clone();
         copy.workspace_lost = src.workspace_lost;
         copy.kind = src.kind;
+        // T33b: a bot-set Full stays the bot's in the copy (rechecked at its turns).
+        copy.mode_set_by = src.mode_set_by.clone();
         copy.resume_summary_pending = true;
         copy.messages.push(Message::system(format!(
             "Duplicated from “{}”. At the first message Claude starts a new session and receives a summary of the latest exchanges.",
@@ -1950,6 +2001,10 @@ impl ChatStore {
         let c = self.open(project_id, chat_id)?;
         let cid = up(chat_id);
         if c.mode == mode {
+            // T33b: the user picking the Full a bot set makes it the user's own.
+            if c.mode_set_by.is_some() {
+                self.mutate(&cid, Save::Now, |c| c.mode_set_by = None)?;
+            }
             return self.summary_or_err(&cid);
         }
         if c.is_ask() {
@@ -1978,8 +2033,118 @@ impl ChatStore {
             ));
         }
         self.stop(&cid);
-        self.mutate(&cid, Save::Now, |c| c.mode = mode)?;
+        // T33b: the user's own choice: no longer «set by» a bot.
+        self.mutate(&cid, Save::Now, |c| {
+            c.mode = mode;
+            c.mode_set_by = None;
+        })?;
         self.summary_or_err(&cid)
+    }
+
+    /// T33b: a bot in «Full access» sets Full (only through `cortex_set_chat_full`, after the
+    /// server's checks; [`BotFullCheck`] is asked again here). On an area chat (this store holds
+    /// areas): never an Ask chat, never the Cortex chat; on the main folder only if the user already
+    /// confirmed the area (a bot never gives that confirmation): otherwise the chat keeps its mode
+    /// and shows one line. On a bot's own chat (this store holds bots): only the chat's own bot.
+    /// A running turn is not stopped: the next turn runs in Full. Every change writes one line.
+    pub fn set_full_by_bot(
+        &self,
+        project_id: &str,
+        chat_id: &str,
+        bot_id: &str,
+        bot_name: &str,
+    ) -> CortexResult<BotFullOutcome> {
+        self.gate.check()?;
+        if self.cortex_home {
+            return Err(CortexError::NotAvailable(
+                "The Cortex chat is never Full.".into(),
+            ));
+        }
+        let c = self.open(project_id, chat_id)?;
+        let cid = up(chat_id);
+        if c.is_ask() {
+            return Err(CortexError::NotAvailable(
+                "An Ask chat keeps its fixed tools: it is never Full.".into(),
+            ));
+        }
+        let area = if self.bot_mode {
+            if !c.project_id.eq_ignore_ascii_case(bot_id) {
+                return Err(CortexError::NotAvailable(
+                    "A bot sets Full only on its own chats, not on another bot's.".into(),
+                ));
+            }
+            None
+        } else {
+            Some(c.project_id.as_str())
+        };
+        self.bot_full_ok(bot_id, area)
+            .map_err(|why| CortexError::NotAvailable(format!("Refused: {why}.")))?;
+        let set_by = ModeSetBy {
+            bot_id: up(bot_id),
+            name: bot_name.to_string(),
+        };
+        // Already Full by the user's choice or by this bot: nothing changes.
+        if c.mode == ChatMode::Full
+            && (c.mode_set_by.is_none() || c.mode_set_by.as_ref() == Some(&set_by))
+        {
+            return Ok(BotFullOutcome::Already);
+        }
+        if !self.bot_mode
+            && (c.workspace.is_main() || c.workspace_lost)
+            && !full_mode::confirmed(&self.data_dir, &c.project_id)
+        {
+            let reason = format!(
+                "“{bot_name}” asked for Full: the main area folder needs your confirmation first (Full in the mode menu, once for this area); the chat stays in {}.",
+                c.mode.short_label()
+            );
+            // One line, not one per retry.
+            let repeated = c
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.role == Role::System)
+                .is_some_and(|m| m.text == reason);
+            if !repeated {
+                self.mutate(&cid, Save::Now, |c| {
+                    c.messages.push(Message::system(reason.clone()));
+                    c.touch();
+                })?;
+            }
+            return Ok(BotFullOutcome::NeedsConfirmation(reason));
+        }
+        let from = c.mode;
+        let line = if from == ChatMode::Full {
+            format!("Mode Full: now set by “{bot_name}” (Full access).")
+        } else {
+            format!(
+                "Mode {} → Full: set by “{bot_name}” (Full access).",
+                from.short_label()
+            )
+        };
+        // The checks above read a snapshot: apply only if the chat did not change meanwhile (the
+        // user's mode choice, a Revoke, a folder change win).
+        let (ws, lost, prev_by) = (c.workspace.clone(), c.workspace_lost, c.mode_set_by.clone());
+        let applied = self.mutate(&cid, Save::Now, |c| {
+            if c.mode != from
+                || c.workspace != ws
+                || c.workspace_lost != lost
+                || c.mode_set_by != prev_by
+            {
+                return false;
+            }
+            c.mode = ChatMode::Full;
+            c.mode_set_by = Some(set_by);
+            c.messages.push(Message::system(line));
+            c.touch();
+            true
+        })?;
+        if !applied {
+            return Err(CortexError::Conflict(
+                "The chat changed meanwhile: Full was not set. Read its state and try again."
+                    .into(),
+            ));
+        }
+        Ok(BotFullOutcome::Set { from })
     }
 
     /// Changes workspace (only on the user's request): the Claude session continues, writing does not
@@ -2846,18 +3011,32 @@ impl ChatStore {
         // the area's confirmation): otherwise the chat goes Read, with its line.
         let mut chat_mode = current.mode;
         if chat_mode == ChatMode::Full && cortex.is_none() && !current.is_ask() {
-            let reason = if self.bot_mode || self.cortex_home {
-                Some(DOWNGRADE_NOT_HERE)
-            } else if (current.workspace.is_main() || current.workspace_lost)
+            // T33b: a Full set by a bot holds only while that bot may hold it (its mode is still
+            // «Full access», the area still enabled for it, the bot chat its own).
+            let by_bot = current.mode_set_by.as_ref().map(|b| {
+                let area = (!self.bot_mode).then_some(pid.as_str());
+                let own = !self.bot_mode || b.bot_id.eq_ignore_ascii_case(&pid);
+                match own.then(|| self.bot_full_ok(&b.bot_id, area)) {
+                    Some(Ok(())) => None,
+                    Some(Err(why)) => Some(format!("set by “{}”, but {why}", b.name)),
+                    None => Some(DOWNGRADE_NOT_HERE.to_string()),
+                }
+            });
+            let reason = if self.cortex_home || (self.bot_mode && by_bot.is_none()) {
+                Some(DOWNGRADE_NOT_HERE.to_string())
+            } else if let Some(Some(why)) = by_bot {
+                Some(why)
+            } else if !self.bot_mode
+                && (current.workspace.is_main() || current.workspace_lost)
                 && !full_mode::confirmed(&self.data_dir, &pid)
             {
-                Some(DOWNGRADE_FULL_AREA)
+                Some(DOWNGRADE_FULL_AREA.to_string())
             } else {
                 None
             };
             if let Some(r) = reason {
                 chat_mode = ChatMode::ReadOnly;
-                let line = downgrade_line(ChatMode::Full, chat_mode, r);
+                let line = downgrade_line(ChatMode::Full, chat_mode, &r);
                 let _ = self.mutate(cid, Save::Now, |c| {
                     c.mode = ChatMode::ReadOnly;
                     c.messages.push(Message::system(line));
@@ -2991,6 +3170,9 @@ impl ChatStore {
                     (Some(_), ChatMode::Edit) if self.lock.holder(&project.root_path).is_some() => {
                         ChatMode::ReadOnly
                     }
+                    // T33b: a bot chat's turn gets its effective mode (Full only if it holds and
+                    // the folder's lock was free).
+                    (None, _) if self.bot_mode => mode,
                     (_, m) => m,
                 },
                 bot_chat: self.bot_mode,

@@ -18,7 +18,7 @@ import type { Attachment } from '../ipc/types'
 import { FileLinksContext, type FileLinks } from './Markdown'
 import { MessageList } from './MessageList'
 import { toItems, type MessageActions } from './Messages'
-import { chatTitle, L, P } from '../ui/labels'
+import { chatModeLabel, chatTitle, L, P } from '../ui/labels'
 import { useCortex } from '../state/cortex'
 import { CORTEX_PLACE } from './cortexRoute'
 
@@ -342,6 +342,11 @@ export function ChatPane({ project }: { project: Project }) {
             </p>
           ) : pid.startsWith('bot:') ? (
             <p className="mx-auto mb-1 w-full max-w-[var(--read)] px-6 text-[12px] text-muted" data-testid="bot-chat-footer">
+              {conv.mode === 'full' && (
+                <span className="font-medium text-fg" data-testid="chat-mode">
+                  {chatModeLabel(conv)} ·{' '}
+                </span>
+              )}
               {P.botChatFooter}
             </p>
           ) : (

@@ -248,8 +248,12 @@ export type Conversation = {
   terminalSpans?: TerminalSpan[]
   /** T18d: a Knowledge › Ask chat (absent: an ordinary chat). */
   kind?: ChatKind
+  /** T33b: the bot that set Full (absent: the user's choice, or not Full). */
+  modeSetBy?: ModeSetBy
   messages: Message[]
 }
+/** T33b: who set a chat's Full, when it was a bot. */
+export type ModeSetBy = { botID: string; name: string }
 /** T18d: what kind of chat (absent on disk for ordinary chats). */
 export type ChatKind = 'ask'
 export type ChatTurnState = 'none' | 'running' | 'complete' | 'interrupted' | 'error'
@@ -743,9 +747,10 @@ export const isConversation = (v: unknown): v is Conversation =>
   only(
     v,
     ['id', 'projectID', 'title', 'sessionStarted', 'createdAt', 'mode', 'workspace', 'permissions', 'knownMCPServers', 'messages'],
-    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans', 'kind'],
+    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans', 'kind', 'modeSetBy'],
   ) &&
   (v.kind === undefined || v.kind === 'ask') &&
+  (v.modeSetBy === undefined || (isObj(v.modeSetBy) && isStr(v.modeSetBy.botID) && isStr(v.modeSetBy.name))) &&
   (v.terminalSpans === undefined || (Array.isArray(v.terminalSpans) && v.terminalSpans.every(isTerminalSpan))) &&
   isMode(v.mode) &&
   isWorkspace(v.workspace) &&

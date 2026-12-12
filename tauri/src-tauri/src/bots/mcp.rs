@@ -134,6 +134,57 @@ pub fn decide(mode: PermissionMode, action: ActionKind, enabled: bool) -> Decisi
     }
 }
 
+/* ---------- T33b: Full set by a bot ---------- */
+
+/// T33b: the tool with which a bot in «Full access» sets Full on an area chat or on its own chat.
+pub const SET_CHAT_FULL: &str = "cortex_set_chat_full";
+
+/// T33b: may this bot hold a chat in Full? `area`: the area chat's area; `None`: the bot's own chat.
+/// Checked when the bot sets it and again before every turn of that chat (a bot whose mode was
+/// lowered, whose area was disabled or that was archived loses it). `Err`: the reason, in words.
+pub fn full_by_bot(bot: &BotConfig, area: Option<&str>) -> Result<(), String> {
+    if bot.archived {
+        return Err(format!("“{}” is archived", bot.name));
+    }
+    if bot.paused {
+        return Err(format!("“{}” is paused", bot.name));
+    }
+    if bot.permission_mode != PermissionMode::FullAccess {
+        return Err(format!(
+            "“{}” is in “{}”: only a bot in “Full access” can use Full",
+            bot.name,
+            bot.permission_mode.label()
+        ));
+    }
+    match area {
+        Some(a) if !bot.is_enabled_on(a) => Err(format!(
+            "the area is not enabled for “{}”: no work outside the enabled areas",
+            bot.name
+        )),
+        None if bot.agent.provider != super::model::Provider::Claude => Err(format!(
+            "Full runs only for Claude Code bots (“{}” runs on {})",
+            bot.name,
+            bot.agent.provider.label()
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// T33b: the `--settings` content of a bot's own Full turn: permission rules only.
+pub fn full_settings_json(allow: &[String], deny: &[String]) -> Value {
+    json!({ "permissions": { "allow": allow, "deny": deny } })
+}
+
+/// T33b: the chat stores' check of a bot-set Full, read from the bot's current `bot.json`.
+pub fn full_check(store: Arc<BotStore>) -> crate::chat::store::BotFullCheck {
+    Arc::new(move |bot_id, area| {
+        let bot = store
+            .get(bot_id)
+            .map_err(|_| "the bot no longer exists".to_string())?;
+        full_by_bot(&bot, area)
+    })
+}
+
 /* ---------- What the app can do for the bot ---------- */
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +230,28 @@ pub trait BotHost: Send + Sync {
         text: &str,
     ) -> CortexResult<String>;
     fn merge_session(&self, session_id: &str) -> CortexResult<String>;
+    /// T33b: sets Full on an area chat for a bot in «Full access» (the server already checked the
+    /// bot's mode and the area). Default: not available.
+    fn set_chat_full(
+        &self,
+        _bot: &BotConfig,
+        _project_id: &str,
+        _chat_id: &str,
+    ) -> CortexResult<crate::chat::store::BotFullOutcome> {
+        Err(CortexError::NotAvailable(
+            "Chat modes cannot be changed right now.".into(),
+        ))
+    }
+    /// T33b: sets Full on one of the bot's own chats. Default: not available.
+    fn set_own_chat_full(
+        &self,
+        _bot: &BotConfig,
+        _chat_id: &str,
+    ) -> CortexResult<crate::chat::store::BotFullOutcome> {
+        Err(CortexError::NotAvailable(
+            "Chat modes cannot be changed right now.".into(),
+        ))
+    }
     /// A new task: the runner starts the recipient.
     fn task_created(&self, task: &Task);
     /// A task closed: the runner notifies the sender.
@@ -368,6 +441,9 @@ pub struct McpServer {
     /// The task the turn descends from (the task itself, or the one whose outcome is being read): the
     /// handoffs made from here inherit its depth (anti-loop, §7).
     pub chain_parent: Option<String>,
+    /// T33b: the bot chat this turn answers in (`None`: a background run or an approval), the
+    /// target of `cortex_set_chat_full` without an area.
+    pub chat_id: Option<String>,
     pub store: Arc<BotStore>,
     pub tasks: Arc<TaskStore>,
     pub hub: Arc<Hub>,
@@ -399,6 +475,7 @@ fn need<'a>(args: &'a Value, names: &[&str]) -> Result<&'a str, ToolError> {
 
 const P: [&str; 3] = ["projectID", "projectId", "project_id"];
 const SID: [&str; 3] = ["sessionID", "sessionId", "session_id"];
+const CHAT: [&str; 3] = ["chatID", "chatId", "chat_id"];
 
 /// T20b: the tool that runs a repo-declared check.
 pub const RUN_CHECK: &str = "cortex_run_check";
@@ -436,6 +513,7 @@ pub fn tool_list() -> Value {
         { "name": "cortex_propose", "description": "Proposes an action on an enabled area to the user: creates an Attention item with Approve/Reject.", "inputSchema": s(json!({ "projectID": str_("area id"), "action": str_("what you propose"), "reason": str_("why") }), &["projectID", "action", "reason"]) },
         { "name": "cortex_handoff", "description": "Hands a task to another bot (by name or id).", "inputSchema": s(json!({ "toBot": str_("bot name or id"), "text": str_("the task"), "title": str_("short title"), "projectID": str_("area id (optional)") }), &["toBot", "text"]) },
         { "name": "cortex_task_reply", "description": "Closes a received task with its result.", "inputSchema": s(json!({ "taskID": str_("task id"), "result": str_("the result") }), &["taskID", "result"]) },
+        { "name": SET_CHAT_FULL, "description": "Only in “Full access”: sets a chat to Full (the same tools as a terminal claude; the user's Claude Code settings decide permissions). With projectID and chatID: an area chat of an enabled area (never an Ask chat; on the area's main folder only if the user already confirmed Full there). Without projectID: your own chat (this one, or chatID). The chat shows who set it.", "inputSchema": s(json!({ "projectID": str_("area id (empty: your own chat)"), "chatID": str_("chat id (optional for your own chat: this one)") }), &[]) },
         { "name": "cortex_remember", "description": "Adds one thing to your MEMORY.md (or proposes it, if the user approves).", "inputSchema": s(json!({ "text": str_("what to remember") }), &["text"]) },
         { "name": RUN_CHECK, "description": "Runs a check the area's repo declares in .cortex/checks.json (by name only: never a command), in the area folder or in a Session's worktree. Returns {check, status, steps, testsPassed, testsFailed, durationMs}. In “Ask” it is a proposal; in “Accept edits” and “Approve for me” it runs inside Sessions only.", "inputSchema": s(json!({ "projectID": str_("area id"), "sessionID": str_("Session id (optional: empty for the area folder)"), "check": str_("name of a check declared in .cortex/checks.json") }), &["projectID", "check"]) }
     ]);
@@ -769,6 +847,7 @@ impl McpServer {
                 self.knowledge_call(&bot, name, args)
             }
             RUN_CHECK => self.run_check_call(&bot, args),
+            SET_CHAT_FULL => self.set_chat_full_call(&bot, args),
             "cortex_remember" => {
                 let text = need(args, &["text", "testo"])?;
                 Ok(
@@ -782,6 +861,70 @@ impl McpServer {
                 )
             }
             _ => Err(ToolError(format!("Unknown tool: {name}"))),
+        }
+    }
+
+    /// T33b: `cortex_set_chat_full`. Only «Full access»; an area chat only in an enabled area; the
+    /// store refuses Ask chats, the Cortex chat, another bot's chat, and keeps the mode on a main
+    /// folder the user has not confirmed. A change is written in the chat and in the bot's log.
+    fn set_chat_full_call(&self, bot: &BotConfig, args: &Value) -> ToolResult {
+        if bot.permission_mode != PermissionMode::FullAccess {
+            return Err(ToolError(format!(
+                "Refused: only a bot in “Full access” sets Full; you are in “{}”.",
+                bot.permission_mode.label()
+            )));
+        }
+        let cid = arg(args, &CHAT);
+        let (outcome, place) = match arg(args, &P) {
+            Some(pid) => {
+                let p = self.project_known(pid)?;
+                full_by_bot(bot, Some(&p.id)).map_err(|w| ToolError(format!("Refused: {w}.")))?;
+                let cid = cid.ok_or_else(|| {
+                    ToolError(
+                        "The argument “chatID” is missing: Full is set on an existing area chat."
+                            .into(),
+                    )
+                })?;
+                (
+                    self.host.set_chat_full(bot, &p.id, cid)?,
+                    format!("the chat {} of the area {}", cid.to_uppercase(), p.name),
+                )
+            }
+            None => {
+                let own = cid.map(str::to_string).or_else(|| self.chat_id.clone()).ok_or_else(|| {
+                    ToolError("Refused: without projectID Full is for your own chat, and this turn is not answering in one.".into())
+                })?;
+                full_by_bot(bot, None).map_err(|w| ToolError(format!("Refused: {w}.")))?;
+                (
+                    self.host.set_own_chat_full(bot, &own)?,
+                    format!("your chat {}", own.to_uppercase()),
+                )
+            }
+        };
+        match outcome {
+            crate::chat::store::BotFullOutcome::Set { from } => {
+                let text = format!(
+                    "# {} · chat mode\n\n- Run: `{}`\n- Mode {} → Full on {place}, set by the bot (`{SET_CHAT_FULL}`, “Full access”).\n",
+                    bot.name,
+                    self.run_id,
+                    from.short_label()
+                );
+                let now = chrono::Utc::now();
+                let _ = self.store.write_log(
+                    &bot.id,
+                    &new_id(),
+                    &super::schedule::local_day(now),
+                    &text,
+                );
+                Ok(format!(
+                    "Full set on {place} (it was {}): its next turn runs in Full.",
+                    from.short_label()
+                ))
+            }
+            crate::chat::store::BotFullOutcome::Already => Ok(format!("{place} is already Full.")),
+            crate::chat::store::BotFullOutcome::NeedsConfirmation(why) => {
+                Err(ToolError(format!("Refused: {why}")))
+            }
         }
     }
 
@@ -1300,6 +1443,8 @@ pub struct TurnServer {
     pub token: String,
     stop: Arc<AtomicBool>,
     pub calls: Arc<Mutex<Vec<String>>>,
+    /// T33b: the `--settings` file of a bot's own Full chat turn (removed with the turn).
+    pub settings: Option<PathBuf>,
 }
 
 /// Where to put socket and configuration: `<data>/.run/` if the path is short (Unix sockets have a
@@ -1337,6 +1482,32 @@ fn private_dir(dir: &Path) -> CortexResult<()> {
 }
 
 impl TurnServer {
+    /// T33b: writes the `--settings` file of a bot's own Full chat turn next to the turn's MCP
+    /// configuration (same private folder, removed with the turn): only permission rules for the
+    /// bot's own MCP servers (`allow`: `cortex` and its granted ones; `deny`: the write tools of a
+    /// read-only grant). Everything else is the user's Claude Code settings, as in a terminal.
+    pub fn write_full_settings(
+        &mut self,
+        allow: &[String],
+        deny: &[String],
+    ) -> CortexResult<PathBuf> {
+        let path = self.config.with_extension("settings.json");
+        let text = full_settings_json(allow, deny).to_string();
+        let mut f = fs_safety::open_private(
+            &path,
+            fs_safety::PrivateOpen {
+                create_new: true,
+                no_follow: true,
+                ..Default::default()
+            },
+        )
+        .map_err(|e| CortexError::io("turn settings", &e))?;
+        self.settings = Some(path.clone());
+        f.write_all(text.as_bytes())
+            .map_err(|e| CortexError::io("turn settings", &e))?;
+        Ok(path)
+    }
+
     pub fn start<H: McpHandler + 'static>(
         run_dir: &Path,
         relay: &Path,
@@ -1414,6 +1585,7 @@ impl TurnServer {
             token,
             stop,
             calls,
+            settings: None,
         })
     }
 }
@@ -1425,6 +1597,9 @@ impl Drop for TurnServer {
         let _ = UnixStream::connect(&self.socket);
         let _ = std::fs::remove_file(&self.socket);
         let _ = std::fs::remove_file(&self.config);
+        if let Some(f) = &self.settings {
+            let _ = std::fs::remove_file(f);
+        }
     }
 }
 

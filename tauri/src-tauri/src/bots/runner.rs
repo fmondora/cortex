@@ -20,6 +20,7 @@ use super::mcp::{self, BotHost, McpServer, TurnServer};
 use super::model::{capability, BotConfig, PermissionMode, MEMORY_FILE, SOUL_FILE};
 use super::schedule::local_day;
 use super::store::BotStore;
+use crate::attentions::{Attention, AttentionKind, AttentionSource, SourceType};
 use crate::chat::runner::{self as chat_runner, ProcControl, RunMsg};
 use crate::chat::store::{PlanGuard, TurnPlan, TurnPlanRequest, TurnPlanner};
 use crate::chat::stream::{self, StreamEvent};
@@ -45,6 +46,9 @@ pub type OnTaskClosed = Arc<dyn Fn(&Task) + Send + Sync>;
 
 /// Maximum text of MEMORY.md and of the instructions in the prompt (beyond it, truncated in the prompt, never in the file).
 const PROMPT_FILE_LIMIT: usize = 48 * 1024;
+/// T33b: what a bot's own chat turn in Full is told (it replaces the read-only rule above for this
+/// chat only).
+pub const FULL_CHAT_NOTE: &str = "\n\n# This chat is in Full\n\nYou set this chat to Full (“Full access”): in this chat you have the same built-in tools as a terminal claude (Bash, Edit, Write, web), and the user's Claude Code settings decide which run without asking (a refused tool is refused, never asked: this turn is headless). You may write in your working folder, never in your own bot.json, SOUL.md, MEMORY.md, instructions, log, chats or .claude/ (Cortex keeps them). The enabled areas' folders stay read-only: to edit an area start a Session. Your MCP servers are only `cortex` and the granted ones. Still: no sudo, no push, no secrets.";
 
 #[derive(Clone)]
 pub struct RunnerConfig {
@@ -675,6 +679,7 @@ impl BotRunner {
         run_id: &str,
         task: Option<String>,
         chain_parent: Option<String>,
+        chat_id: Option<String>,
         extra: &TurnMcp,
     ) -> CortexResult<TurnServer> {
         let server = Arc::new(McpServer {
@@ -682,6 +687,7 @@ impl BotRunner {
             run_id: run_id.into(),
             current_task: task,
             chain_parent,
+            chat_id,
             store: Arc::clone(&self.store),
             tasks: Arc::clone(&self.tasks),
             hub: Arc::clone(&self.hub),
@@ -887,6 +893,39 @@ impl BotRunner {
         })
     }
 
+    /// T33b: the arguments of the bot's own chat turn in Full ([`engine::claude_full_arguments`]):
+    /// the system prompt says so, the working folder and the enabled areas' folders stay as they are.
+    #[allow(clippy::too_many_arguments)]
+    pub fn full_arguments(
+        &self,
+        bot: &BotConfig,
+        dir: &Path,
+        prompt: &str,
+        mcp_config: &Path,
+        session: Option<(&str, bool)>,
+        extra: &TurnMcp,
+        settings: &Path,
+    ) -> Vec<String> {
+        let mut system = self.full_system_prompt(bot, dir, extra, true);
+        system.push_str(FULL_CHAT_NOTE);
+        let add_dirs = self.add_dirs(bot);
+        engine::claude_full_arguments(
+            &TurnInput {
+                bot_id: &bot.id,
+                prompt,
+                system: &system,
+                state: "",
+                add_dirs: &add_dirs,
+                model: bot.agent.model.as_deref(),
+                session,
+                mcp_config,
+                extra,
+                cwd: dir,
+            },
+            settings,
+        )
+    }
+
     /// The system prompt plus, when the engine attaches them, the granted servers' section.
     fn full_system_prompt(
         &self,
@@ -903,6 +942,38 @@ impl BotRunner {
             ));
         }
         system
+    }
+
+    /// T33b: Cortex's own data a bot's own Full turn may never Edit/Write: the data folder's top-level
+    /// files (`projects.json`, `chat-full-mode.json`, …), the area chats, the turn sockets and every
+    /// other bot's folder.
+    pub fn cortex_paths(&self, bot: &BotConfig) -> Vec<String> {
+        let data = self.data_dir.to_string_lossy();
+        let data = data.trim_end_matches('/');
+        let mut out = vec![
+            format!("{data}/*.json"),
+            format!("{data}/conversations/**"),
+            format!("{data}/.run/**"),
+            // A bot folder written by hand would be listed as a bot: no `bot.json` or `SOUL.md`
+            // anywhere under the bots' root.
+            format!(
+                "{}/*/bot.json",
+                self.store.root.to_string_lossy().trim_end_matches('/')
+            ),
+            format!(
+                "{}/*/SOUL.md",
+                self.store.root.to_string_lossy().trim_end_matches('/')
+            ),
+        ];
+        for (_, other) in self.store.list() {
+            if other.id.eq_ignore_ascii_case(&bot.id) {
+                continue;
+            }
+            if let Some(d) = self.store.dir_of(&other.id) {
+                out.push(format!("{}/**", d.to_string_lossy().trim_end_matches('/')));
+            }
+        }
+        out
     }
 
     /// The enabled areas' folders that exist (Claude: `--add-dir`).
@@ -1050,7 +1121,7 @@ impl BotRunner {
         };
         let eng = self.engine(bot)?;
         let extra = self.engine_mcp(bot, eng);
-        let server = self.turn_server(bot, run_id, task_id.clone(), chain, &extra)?;
+        let server = self.turn_server(bot, run_id, task_id.clone(), chain, None, &extra)?;
         let engine::Prepared {
             args,
             env: engine_env,
@@ -1328,19 +1399,46 @@ impl BotRunner {
             let eng = self.engine(&bot)?;
             let dir = self.store.dir(&bot.id)?;
             let extra = self.engine_mcp(&bot, eng);
-            let server = self.turn_server(&bot, &run_id, None, None, &extra)?;
-            let engine::Prepared { args, env } = self.prepare_turn(
-                eng,
-                &bot,
-                &dir,
-                &req.message,
-                &server.config,
-                Some((&req.session_id, req.resume)),
-                &extra,
-            )?;
-            Ok::<_, CortexError>((server, args, env, extra, eng.parser()))
+            let mut server =
+                self.turn_server(&bot, &run_id, None, None, Some(up(&req.chat_id)), &extra)?;
+            // T33b: the bot's own chat in Full (set by the bot, rechecked by the chat store before
+            // the turn; checked again here): the T33 argv, the bot's own MCP servers kept.
+            let full = req.mode == crate::chat::model::ChatMode::Full
+                && mcp::full_by_bot(&bot, None).is_ok();
+            let engine::Prepared { args, env } = if full {
+                let (allow, deny) = engine::claude_full_rules(
+                    &extra,
+                    &dir,
+                    &self.add_dirs(&bot),
+                    &self.cortex_paths(&bot),
+                );
+                let settings = server.write_full_settings(&allow, &deny)?;
+                engine::Prepared {
+                    args: self.full_arguments(
+                        &bot,
+                        &dir,
+                        &req.message,
+                        &server.config,
+                        Some((&req.session_id, req.resume)),
+                        &extra,
+                        &settings,
+                    ),
+                    env: vec![],
+                }
+            } else {
+                self.prepare_turn(
+                    eng,
+                    &bot,
+                    &dir,
+                    &req.message,
+                    &server.config,
+                    Some((&req.session_id, req.resume)),
+                    &extra,
+                )?
+            };
+            Ok::<_, CortexError>((server, args, env, extra, eng.parser(), full))
         })();
-        let (server, args, engine_env, extra, parser) = match made {
+        let (server, args, engine_env, extra, parser, full) = match made {
             Ok(x) => x,
             Err(e) => {
                 self.finish_chat(&req.chat_id, &run_id);
@@ -1361,6 +1459,12 @@ impl BotRunner {
             started: self.now(),
             server: Some(server),
             mcp: mcp_summary(&extra),
+            // T33b: a Full turn must not change the bot's own `bot.json` (its limits).
+            config: if full {
+                self.store.guard_config(&bot.id)
+            } else {
+                None
+            },
         });
         let mut env = extra.env().to_vec();
         env.extend(engine_env);
@@ -1387,6 +1491,8 @@ struct ChatTurnGuard {
     server: Option<TurnServer>,
     /// T18b: the granted MCP servers line of the log.
     mcp: String,
+    /// T33b: `bot.json` before a Full turn, put back if the turn changed it.
+    config: Option<super::store::ConfigGuard>,
 }
 
 impl Drop for ChatTurnGuard {
@@ -1400,14 +1506,30 @@ impl Drop for ChatTurnGuard {
         let Some(r) = self.runner.upgrade() else {
             return;
         };
+        let restored = self
+            .config
+            .as_ref()
+            .is_some_and(|g| r.store.restore_config(g));
+        if restored {
+            r.hub.attentions.raise(
+                Attention::new(
+                    AttentionKind::Info,
+                    AttentionSource::new(SourceType::Bot, &format!("{}:config", self.run_id)),
+                    &format!("“{}” changed its bot.json in a Full chat", self.bot_name),
+                    "Cortex put it back as it was: a bot never changes its own settings.",
+                )
+                .bot(&self.bot_id),
+            );
+        }
         let text = format!(
-            "# {} · chat\n\n- Run: `{}`\n- Chat: `chats/{}.json`\n- Start: {}\n- `cortex_*` tools: {}{}\n\n## Message\n\n{}\n\nThe answer is in the chat.\n",
+            "# {} · chat\n\n- Run: `{}`\n- Chat: `chats/{}.json`\n- Start: {}\n- `cortex_*` tools: {}{}{}\n\n## Message\n\n{}\n\nThe answer is in the chat.\n",
             self.bot_name,
             self.run_id,
             self.chat_id,
             self.started.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S"),
             if calls.is_empty() { "none".into() } else { calls.join(", ") },
             self.mcp,
+            if restored { "\n- bot.json was changed during this Full turn: restored." } else { "" },
             self.prompt.trim()
         );
         let _ = r

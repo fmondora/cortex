@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Lock, SquareTerminal } from 'lucide-react'
 import type { ChatMode, ChatWorkspace, Conversation, LockOwner } from '../ipc/types'
-import { L, MODE_LABEL, P } from '../ui/labels'
+import { chatModeLabel, L, MODE_LABEL, P } from '../ui/labels'
 
 export { MODE_LABEL }
 const MODE_HINT: Record<ChatMode, string> = {
@@ -111,7 +111,7 @@ export function ChatFooter({
         <span>
           folder: <span className="text-fg">{folderLabel(conv, projectName)}</span> ·{' '}
           <span className={conv.mode === 'full' ? 'font-medium text-fg' : ''} data-testid="chat-mode">
-            {MODE_LABEL[conv.mode]}
+            {chatModeLabel(conv)}
           </span>
         </span>
         <ChevronDown className="size-3" aria-hidden />

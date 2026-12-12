@@ -251,6 +251,11 @@ impl TerminalLifecycle for ChatTerminals {
             let ok = c.workspace.is_main()
                 && !c.workspace_lost
                 && self.chats.main_folder_mode_confirmed(&c);
+            // T33b: a Full set by a bot that may no longer hold it starts the terminal in Read
+            // (the chat's own next turn writes the line).
+            if c.mode == ChatMode::Full && !self.chats.bot_full_holds(&c) {
+                return (ChatMode::ReadOnly, false);
+            }
             (c.mode, ok)
         })
     }

@@ -44,6 +44,9 @@ const KEPT: &[&str] = &[
     "pty-consegna",
     "pty-scrittura",
     "registro/{day}-{run_id}.md",
+    // T33b: the bot's control folders, denied to Edit/Write in its own Full turn (on-disk names).
+    "istruzioni/**",
+    "registro/**",
     "registro/{}",
     "--verifica-dati",
     "scripts/passaggio-dati.sh --esegui --abilita",

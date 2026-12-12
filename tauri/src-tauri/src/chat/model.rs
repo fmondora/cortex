@@ -206,6 +206,25 @@ pub enum ChatKind {
     Ask,
 }
 
+/// T33b: who set the chat's mode, when it was a bot (`modeSetBy`, new optional key: Swift and older
+/// Cortex ignore it). Kept only while the mode is Full; the user's own choice clears it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ModeSetBy {
+    #[serde(rename = "botID")]
+    pub bot_id: String,
+    pub name: String,
+}
+
+/// A present but unreadable `modeSetBy` reads as an unknown bot (never a bot that holds Full), so a
+/// damaged key lowers the chat at its next turn instead of turning a bot's Full into the user's.
+fn lenient_set_by<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ModeSetBy>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(Some(serde_json::from_value(v).unwrap_or(ModeSetBy {
+        bot_id: String::new(),
+        name: "an unknown bot".into(),
+    })))
+}
+
 /// An unknown kind (a later version's) reads as an ordinary chat.
 fn lenient_kind<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ChatKind>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
@@ -593,6 +612,14 @@ pub struct Conversation {
         deserialize_with = "lenient_kind"
     )]
     pub kind: Option<ChatKind>,
+    /// T33b: the bot that set Full (absent: the user's choice, or not Full).
+    #[serde(
+        rename = "modeSetBy",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_set_by"
+    )]
+    pub mode_set_by: Option<ModeSetBy>,
     #[serde(default)]
     pub messages: Vec<Message>,
 }
@@ -649,6 +676,7 @@ impl Conversation {
             turn_active: false,
             terminal_spans: vec![],
             kind: None,
+            mode_set_by: None,
             messages: vec![],
         }
     }

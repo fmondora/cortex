@@ -295,6 +295,100 @@ pub fn claude_arguments(t: &TurnInput) -> Vec<String> {
     args
 }
 
+/// T33b: what a bot's own Full turn may never write with Edit/Write: the files of its folder that are
+/// Cortex's record of the bot (its limits, prompt, memory, history, chats, run state) and the settings
+/// Claude Code could load from it.
+pub const BOT_CONTROL_FILES: [&str; 10] = [
+    "bot.json",
+    "SOUL.md",
+    "MEMORY.md",
+    ".stato.json",
+    "istruzioni/**",
+    "registro/**",
+    "chats/**",
+    ".history/**",
+    ".claude/**",
+    "CLAUDE.md",
+];
+
+/// T33b: the permission rules of a bot's own Full chat turn (`--settings`). Allowed: `cortex` and the
+/// granted servers' allowed tools (without them a headless turn would refuse the bot's own
+/// `cortex_*` tools). Denied: a read-only grant's other tools; Edit and Write on the bot's control
+/// files (`bot_dir`), on every enabled area's folder (`areas`): areas stay read-only, as before
+/// (edits go through a Session or an area chat), and on Cortex's own data (`cortex`: its top-level
+/// files, chats, other bots' folders, turn sockets). A rule's `//` prefix is an absolute path.
+pub fn claude_full_rules(
+    extra: &TurnMcp,
+    bot_dir: &Path,
+    areas: &[String],
+    cortex: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let mut allow = vec![format!("mcp__{SERVER_NAME}")];
+    allow.extend(extra.allowed.iter().cloned());
+    let mut deny = extra.disallowed.clone();
+    let dir = bot_dir.to_string_lossy();
+    let dir = dir.trim_end_matches('/');
+    let mut paths: Vec<String> = BOT_CONTROL_FILES
+        .iter()
+        .map(|f| format!("{dir}/{f}"))
+        .collect();
+    paths.extend(
+        areas
+            .iter()
+            .map(|a| format!("{}/**", a.trim_end_matches('/'))),
+    );
+    paths.extend(cortex.iter().cloned());
+    for p in paths {
+        for tool in ["Edit", "Write"] {
+            deny.push(format!("{tool}(/{p})"));
+        }
+    }
+    (allow, deny)
+}
+
+/// T33b: a bot's own chat turn in Full (only a Claude Code bot in «Full access»): the T33 rule, no
+/// `--tools`, `--allowedTools`, `--disallowedTools` or `--permission-mode`, so the user's Claude
+/// Code settings decide the built-in tools and the permission mode, as in a terminal. Unlike an area
+/// chat's Full it keeps `--setting-sources user`: the bot's folder is not the user's project, and
+/// settings the bot could write there (`.claude/settings.local.json`) are never loaded. What stays
+/// the bot's: its system prompt, its working folder (the cwd), the enabled areas' folders
+/// (`--add-dir`, still read-only), its MCP servers only (`--mcp-config` + `--strict-mcp-config`) and
+/// `settings` (the rules of [`claude_full_rules`]).
+pub fn claude_full_arguments(t: &TurnInput, settings: &Path) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-p".into(),
+        chat_runner::safe_prompt(t.prompt),
+        "--output-format".into(),
+        "stream-json".into(),
+        "--verbose".into(),
+        "--include-partial-messages".into(),
+    ];
+    if let Some((sid, resume)) = t.session {
+        args.push(if resume { "--resume" } else { "--session-id" }.into());
+        args.push(sid.into());
+    }
+    args.extend([
+        "--append-system-prompt".into(),
+        t.system.to_string(),
+        "--setting-sources".into(),
+        chat_runner::USER_SETTING_SOURCES.into(),
+        "--mcp-config".into(),
+        t.mcp_config.to_string_lossy().into_owned(),
+        "--strict-mcp-config".into(),
+        "--settings".into(),
+        settings.to_string_lossy().into_owned(),
+    ]);
+    for d in t.add_dirs {
+        args.push("--add-dir".into());
+        args.push(d.clone());
+    }
+    if let Some(m) = t.model.map(str::trim).filter(|m| !m.is_empty()) {
+        args.push("--model".into());
+        args.push(m.into());
+    }
+    args
+}
+
 pub struct ClaudeLines;
 
 impl LineParser for ClaudeLines {

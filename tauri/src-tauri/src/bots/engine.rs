@@ -12,6 +12,13 @@
 //! - **Qwen Code** (T22b, `qwen -p … --output-format stream-json`): the same rules, its flags in
 //!   [`QWEN_FLAGS`] and its environment in [`QWEN_ENV`] (README «Engines»). Its stream-json is
 //!   Claude-shaped, so [`QwenLines`] reuses Claude's reader and only maps what differs.
+//! - **Grok Build** (T31a, `grok -p … --output-format stream-json`): flags read in the installed
+//!   CLI's `grok --help`, stream and config read in the docs it ships (README «Engines»), in
+//!   [`GROK_FLAGS`] and [`GROK_ENV`]; [`GrokLines`] reads its own stream-json lines.
+//!
+//! T31c: the same adapters run an area chat's turn on another agent ([`TurnInput::area_chat`]): the
+//! area is the owner (its own engine home), the working folder is the area's (or a Session's
+//! worktree), and there is no MCP server ([`TurnInput::mcp_config`] `None`).
 
 use super::mcp::{RELAY_FLAG, SERVER_NAME, TOKEN_ENV};
 use super::model::{capability, Cap, Provider};
@@ -95,11 +102,32 @@ pub struct TurnInput<'a> {
     /// `(session id, resume)`: chat turns only.
     pub session: Option<(&'a str, bool)>,
     /// The turn's MCP configuration file written by `TurnServer` (`{"mcpServers":{…,"cortex":…}}`).
-    pub mcp_config: &'a Path,
+    /// T31c: `None` for an area chat's turn on another agent: no MCP server at all.
+    pub mcp_config: Option<&'a Path>,
     /// T18b: the granted MCP servers (Claude only, see [`Engine::grants`]).
     pub extra: &'a TurnMcp,
     /// T22b: the turn's working folder (`bots/<slug>/`; Qwen: its `HOME` and its session key).
     pub cwd: &'a Path,
+    /// T31c: an area chat's turn (the owner is the area, `bot_id` holds its id): read-only, no MCP
+    /// server, the wording of the platform note and of the sign-in hint is the area's.
+    pub area_chat: bool,
+}
+
+impl TurnInput<'_> {
+    /// The turn's MCP file, which every bot turn has (`Err` for an area chat's turn).
+    fn mcp_file(&self) -> CortexResult<&Path> {
+        self.mcp_config
+            .ok_or_else(|| CortexError::InvalidData("The turn has no MCP configuration.".into()))
+    }
+
+    /// Who the engine's home belongs to, in words.
+    fn owner_words(&self) -> &'static str {
+        if self.area_chat {
+            "this area's chats"
+        } else {
+            "this bot"
+        }
+    }
 }
 
 /// The process to start: arguments and extra environment (never in argv: the MCP token).
@@ -146,11 +174,12 @@ pub fn adapter(p: Provider) -> Option<&'static dyn Engine> {
     static CLAUDE: ClaudeEngine = ClaudeEngine;
     static CODEX: CodexEngine = CodexEngine;
     static QWEN: QwenEngine = QwenEngine;
+    static GROK: GrokEngine = GrokEngine;
     match p {
         Provider::Claude => Some(&CLAUDE),
         Provider::Codex => Some(&CODEX),
         Provider::Qwen => Some(&QWEN),
-        Provider::Grok => None,
+        Provider::Grok => Some(&GROK),
     }
 }
 
@@ -274,9 +303,15 @@ pub fn claude_arguments(t: &TurnInput) -> Vec<String> {
         "default".into(),
         "--setting-sources".into(),
         chat_runner::USER_SETTING_SOURCES.into(),
-        "--mcp-config".into(),
-        t.mcp_config.to_string_lossy().into_owned(),
-        "--strict-mcp-config".into(),
+    ]);
+    if let Some(c) = t.mcp_config {
+        args.extend([
+            "--mcp-config".into(),
+            c.to_string_lossy().into_owned(),
+            "--strict-mcp-config".into(),
+        ]);
+    }
+    args.extend([
         "--tools".into(),
         BOT_TOOLS.join(","),
         "--allowedTools".into(),
@@ -373,12 +408,15 @@ pub fn claude_full_arguments(t: &TurnInput, settings: &Path) -> Vec<String> {
         t.system.to_string(),
         "--setting-sources".into(),
         chat_runner::USER_SETTING_SOURCES.into(),
-        "--mcp-config".into(),
-        t.mcp_config.to_string_lossy().into_owned(),
-        "--strict-mcp-config".into(),
-        "--settings".into(),
-        settings.to_string_lossy().into_owned(),
     ]);
+    if let Some(c) = t.mcp_config {
+        args.extend([
+            "--mcp-config".into(),
+            c.to_string_lossy().into_owned(),
+            "--strict-mcp-config".into(),
+        ]);
+    }
+    args.extend(["--settings".into(), settings.to_string_lossy().into_owned()]);
     for d in t.add_dirs {
         args.push("--add-dir".into());
         args.push(d.clone());
@@ -481,9 +519,11 @@ pub fn codex_prompt(t: &TurnInput, resuming: bool) -> String {
             t.state.trim_end()
         )
     } else {
-        let mut note = String::from(
-            "\n\n# On this platform (Codex)\n\nThe turn is read-only (sandbox `read-only`): read files with read-only shell commands; write nothing. To act, use only the `cortex_*` tools.",
-        );
+        let mut note = String::from(if t.area_chat {
+            "\n\n# On this platform (Codex)\n\nThis chat is read-only (sandbox `read-only`): read files with read-only shell commands; write nothing."
+        } else {
+            "\n\n# On this platform (Codex)\n\nThe turn is read-only (sandbox `read-only`): read files with read-only shell commands; write nothing. To act, use only the `cortex_*` tools."
+        });
         if !t.add_dirs.is_empty() {
             note.push_str("\nThe enabled areas' folders (read-only):\n");
             for d in t.add_dirs {
@@ -513,8 +553,13 @@ impl CodexEngine {
 
     /// What to do when it is not: one `codex login` with the bot's home, in a terminal.
     pub fn sign_in_hint(home: &Path) -> String {
+        Self::sign_in_hint_for(home, "this bot")
+    }
+
+    /// T31c: the same for another owner (an area's chats).
+    pub fn sign_in_hint_for(home: &Path, owner: &str) -> String {
         format!(
-            "Codex is not signed in for this bot. Once, in a terminal: CODEX_HOME='{}' codex login (your OpenAI account, ChatGPT or API key).",
+            "Codex is not signed in for {owner}. Once, in a terminal: CODEX_HOME='{}' codex login (your OpenAI account, ChatGPT or API key).",
             home.display()
         )
     }
@@ -540,8 +585,12 @@ impl CodexEngine {
     }
 
     /// Argv of a turn, `resume_ok` given (no file is read or written here: tests compare it to the
-    /// README's list).
+    /// README's list). T31c: `server` `None` (an area chat) leaves out every MCP key.
     pub fn argv(t: &TurnInput, server: &CortexServer, resume_ok: bool) -> Vec<String> {
+        Self::argv_with(t, Some(server), resume_ok)
+    }
+
+    pub fn argv_with(t: &TurnInput, server: Option<&CortexServer>, resume_ok: bool) -> Vec<String> {
         let resume = t
             .session
             .filter(|(id, r)| *r && !id.is_empty() && resume_ok)
@@ -574,20 +623,22 @@ impl CodexEngine {
             a.push(format!("sandbox_mode={}", toml_str("read-only")));
         }
         let key = |k: &str| format!("mcp_servers.{SERVER_NAME}.{k}");
-        a.extend([
-            "-c".into(),
-            format!("{}={}", key("command"), toml_str(&server.command)),
-            "-c".into(),
-            format!("{}={}", key("args"), toml_array(&server.args)),
-            "-c".into(),
-            format!(
-                "{}={}",
-                key("env_vars"),
-                toml_array(&[TOKEN_ENV.to_string()])
-            ),
-            "-c".into(),
-            format!("{}={CODEX_TOOL_TIMEOUT_SECS}", key("tool_timeout_sec")),
-        ]);
+        if let Some(server) = server {
+            a.extend([
+                "-c".into(),
+                format!("{}={}", key("command"), toml_str(&server.command)),
+                "-c".into(),
+                format!("{}={}", key("args"), toml_array(&server.args)),
+                "-c".into(),
+                format!(
+                    "{}={}",
+                    key("env_vars"),
+                    toml_array(&[TOKEN_ENV.to_string()])
+                ),
+                "-c".into(),
+                format!("{}={CODEX_TOOL_TIMEOUT_SECS}", key("tool_timeout_sec")),
+            ]);
+        }
         let resuming = resume.is_some();
         if let Some(id) = resume {
             a.push(id);
@@ -612,7 +663,10 @@ impl Engine for CodexEngine {
     }
 
     fn prepare(&self, t: &TurnInput, data_dir: &Path) -> CortexResult<Prepared> {
-        let server = read_cortex_server(t.mcp_config)?;
+        let server = match t.area_chat {
+            true => None,
+            false => Some(read_cortex_server(t.mcp_file()?)?),
+        };
         if !crate::chat::model::is_uuid(t.bot_id) {
             return Err(CortexError::InvalidData(
                 "Codex: the bot id is not a UUID.".into(),
@@ -622,19 +676,21 @@ impl Engine for CodexEngine {
         make_engine_home(&home, "Codex home")?;
         if !Self::signed_in(&home) {
             // Without it Codex retries a 401 five times (~20 s) and fails with an HTTP message.
-            return Err(CortexError::NotAvailable(Self::sign_in_hint(&home)));
+            return Err(CortexError::NotAvailable(Self::sign_in_hint_for(
+                &home,
+                t.owner_words(),
+            )));
         }
         let known = t
             .session
             .is_some_and(|(id, resume)| resume && Self::has_thread(&home, id));
         let resume_ok = capability(Provider::Codex).resume == Cap::Yes && known;
-        Ok(Prepared {
-            args: Self::argv(t, &server, resume_ok),
-            env: vec![
-                (ENV_CODEX_HOME.into(), home.to_string_lossy().into_owned()),
-                (TOKEN_ENV.into(), server.token),
-            ],
-        })
+        let mut env = vec![(ENV_CODEX_HOME.into(), home.to_string_lossy().into_owned())];
+        let args = Self::argv_with(t, server.as_ref(), resume_ok);
+        if let Some(server) = server {
+            env.push((TOKEN_ENV.into(), server.token));
+        }
+        Ok(Prepared { args, env })
     }
 
     fn parser(&self) -> BoxedParser {
@@ -1038,9 +1094,11 @@ impl QwenEngine {
 
     /// The system prompt plus what this platform needs to know (its tool names, folders left out).
     pub fn system_prompt(t: &TurnInput) -> String {
-        let mut note = String::from(
-            "\n\n# On this platform (Qwen Code)\n\nThe turn is read-only: write nothing. Your file tools are `read_file`, `glob` and `grep_search` (find a tool with `tool_search`, run it with `tool_call`). To act, use only the `cortex_*` tools.",
-        );
+        let mut note = String::from(if t.area_chat {
+            "\n\n# On this platform (Qwen Code)\n\nThis chat is read-only: write nothing. Your file tools are `read_file`, `glob` and `grep_search` (find a tool with `tool_search`, run it with `tool_call`)."
+        } else {
+            "\n\n# On this platform (Qwen Code)\n\nThe turn is read-only: write nothing. Your file tools are `read_file`, `glob` and `grep_search` (find a tool with `tool_search`, run it with `tool_call`). To act, use only the `cortex_*` tools."
+        });
         let left: Vec<&String> = t.add_dirs.iter().filter(|d| !Self::includable(d)).collect();
         if !left.is_empty() {
             note.push_str("\nThese enabled areas' folders could not be given to you (a comma or edge spaces in the path), so you cannot read them:");
@@ -1071,14 +1129,17 @@ impl QwenEngine {
             model.into(),
             "--approval-mode".into(),
             "default".into(),
-            "--mcp-config".into(),
-            t.mcp_config.to_string_lossy().into_owned(),
-            "--allowed-mcp-server-names".into(),
-            SERVER_NAME.into(),
-            "--allowed-tools".into(),
-            format!("mcp__{SERVER_NAME}"),
-            "--exclude-tools".into(),
         ];
+        // T31c: an area chat has no MCP server; the allowed names still list only `cortex`, so no
+        // server of the area's own Qwen settings is loaded either.
+        if let Some(c) = t.mcp_config {
+            a.extend(["--mcp-config".into(), c.to_string_lossy().into_owned()]);
+        }
+        a.extend(["--allowed-mcp-server-names".into(), SERVER_NAME.into()]);
+        if t.mcp_config.is_some() {
+            a.extend(["--allowed-tools".into(), format!("mcp__{SERVER_NAME}")]);
+        }
+        a.push("--exclude-tools".into());
         a.extend(QWEN_EXCLUDED_TOOLS.iter().map(|s| s.to_string()));
         a.push("--append-system-prompt".into());
         a.push(Self::system_prompt(t));
@@ -1118,7 +1179,9 @@ impl Engine for QwenEngine {
 
     fn prepare(&self, t: &TurnInput, data_dir: &Path) -> CortexResult<Prepared> {
         // Only the `cortex` server: the turn's file must have it (the token stays in that file).
-        read_cortex_server(t.mcp_config)?;
+        if !t.area_chat {
+            read_cortex_server(t.mcp_file()?)?;
+        }
         if !crate::chat::model::is_uuid(t.bot_id) {
             return Err(CortexError::InvalidData(
                 "Qwen Code: the bot id is not a UUID.".into(),
@@ -1350,6 +1413,510 @@ impl LineParser for QwenLines {
             }
         }
         StreamLine::Events(events)
+    }
+}
+
+/* ---------- Grok Build ---------- */
+
+/// The fake (tests, smokes) or a chosen Grok Build executable.
+pub const ENV_GROK_BIN: &str = "CORTEX_GROK_BIN";
+/// Grok's own home is `~/.grok` («Set `GROK_HOME` to override the base directory; when it is unset,
+/// Grok uses `~/.grok`», docs shipped with the CLI, `user-guide/17-sessions.md`): Cortex sets `HOME`
+/// to `<data>/engines/grok/<owner UUID>/` and `GROK_HOME` to its `.grok`, so the user's `~/.grok`
+/// (config, sign-in, sessions, memory, leader socket) and the `~/.claude` / `~/.cursor` settings Grok
+/// also reads are never read or written by a Cortex turn, and two owners never share Grok's sessions.
+pub const GROK_HOME_DIR: [&str; 2] = ["engines", "grok"];
+pub const ENV_GROK_HOME: &str = "GROK_HOME";
+/// Grok's sign-in in its home (`grok login` writes it: «Grok stores credentials in
+/// `~/.grok/auth.json`», `user-guide/02-authentication.md`). Only its presence is checked.
+pub const GROK_AUTH_FILE: &str = "auth.json";
+/// Grok also signs in with an API key from the environment (`grok -p` names it when signed out).
+pub const GROK_API_KEY_ENV: &str = "XAI_API_KEY";
+/// The variable naming the turn's MCP socket: the config in Grok's home names it, never the value
+/// (Grok expands `${VAR}` in `[mcp_servers.*]` `command`, `args` and `env`, `07-mcp-servers.md`).
+pub const GROK_SOCKET_ENV: &str = "CORTEX_MCP_SOCKET";
+
+/// Every flag the Grok adapter puts in argv (`tauri/README.md` «Engines», read in `grok --help`).
+pub const GROK_FLAGS: [&str; 13] = [
+    "-p",
+    "--output-format",
+    "-s",
+    "-r",
+    "-m",
+    "--permission-mode",
+    "--allow",
+    "--deny",
+    "--disable-web-search",
+    "--no-subagents",
+    "--no-memory",
+    "--rules",
+    "--version",
+];
+/// Every environment variable the Grok adapter sets (`tauri/README.md` «Engines»).
+pub const GROK_ENV: [&str; 4] = ["HOME", "GROK_HOME", "CORTEX_MCP_TOKEN", "CORTEX_MCP_SOCKET"];
+/// What a turn may never do, as Grok permission rules (`--deny`; «a bare prefix matches all
+/// invocations of that type», a deny rule wins over every allow rule and over the built-in read-only
+/// auto-approvals, `user-guide/22-permissions-and-safety.md`): shell, edits, writes.
+pub const GROK_DENY: [&str; 3] = ["Bash", "Edit", "Write"];
+/// The `cortex` server's tools, allowed («Grok tool names carry no `mcp__` prefix»: `server__tool`).
+pub const GROK_ALLOW_CORTEX: &str = "MCPTool(cortex__*)";
+/// An area chat's turn: every MCP tool denied (it has no server; the area's own `.mcp.json` or
+/// `.grok/config.toml` must not give it one).
+pub const GROK_DENY_MCP: &str = "MCPTool";
+
+pub struct GrokEngine;
+
+static LOGIN_SHELL_GROK: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+impl GrokEngine {
+    /// The owner's `HOME` for Grok (its `.grok` inside).
+    pub fn home(data_dir: &Path, owner_id: &str) -> PathBuf {
+        engine_home(data_dir, &GROK_HOME_DIR, owner_id)
+    }
+
+    pub fn signed_in(home: &Path) -> bool {
+        home.join(".grok").join(GROK_AUTH_FILE).is_file()
+            || std::env::var_os(GROK_API_KEY_ENV).is_some_and(|v| !v.is_empty())
+    }
+
+    pub fn sign_in_hint(home: &Path, owner: &str) -> String {
+        format!(
+            "Grok Build is not signed in for {owner}. Once, in a terminal: HOME='{}' grok login (your xAI account).",
+            home.display()
+        )
+    }
+
+    /// Grok keeps a session as `~/.grok/sessions/<encoded-cwd>/<session-id>/` (`17-sessions.md`):
+    /// only a session that is there is resumed.
+    pub fn has_session(home: &Path, id: &str) -> bool {
+        if !session_like(id) {
+            return false;
+        }
+        let id = id.to_lowercase();
+        std::fs::read_dir(home.join(".grok").join("sessions"))
+            .map(|it| it.flatten().any(|e| e.path().join(&id).is_dir()))
+            .unwrap_or(false)
+    }
+
+    /// The config Grok reads from its home for the turn: only Cortex's `cortex` server (its socket and
+    /// token through `${VAR}` from the turn's environment, so the file is the same for every turn and
+    /// holds no secret), the Claude and Cursor MCP sources off (`[compat.<vendor>] mcps = false`,
+    /// `07-mcp-servers.md`). `relay` `None` (an area chat): no server at all.
+    pub fn config_toml(relay: Option<&str>) -> String {
+        let mut s = String::from(
+            "# Written by Cortex before each turn: Grok runs here with Cortex's tools only.\n\n[compat.claude]\nmcps = false\n\n[compat.cursor]\nmcps = false\n",
+        );
+        if let Some(cmd) = relay {
+            s.push_str(&format!(
+                "\n[mcp_servers.{SERVER_NAME}]\ncommand = {}\nargs = [{}, {}]\nenabled = true\ntool_timeout_sec = {CODEX_TOOL_TIMEOUT_SECS}\n\n[mcp_servers.{SERVER_NAME}.env]\n{TOKEN_ENV} = {}\n",
+                toml_str(cmd),
+                toml_str(RELAY_FLAG),
+                toml_str(&format!("${{{GROK_SOCKET_ENV}}}")),
+                toml_str(&format!("${{{TOKEN_ENV}}}")),
+            ));
+        }
+        s
+    }
+
+    /// The rules Grok gets (`--rules`, «Extra rules to append to the system prompt»).
+    pub fn rules(t: &TurnInput) -> String {
+        let mut note = String::from(if t.area_chat {
+            "\n\n# On this platform (Grok Build)\n\nThis chat is read-only: write nothing, run no shell command (they are refused). Read files with `read_file`, `grep` and `list_dir`."
+        } else {
+            "\n\n# On this platform (Grok Build)\n\nThe turn is read-only: write nothing, run no shell command (they are refused). Read files with `read_file`, `grep` and `list_dir`. To act, use only the `cortex_*` tools."
+        });
+        if !t.add_dirs.is_empty() {
+            note.push_str("\nThe enabled areas' folders (read-only):");
+            for d in t.add_dirs {
+                note.push_str(&format!("\n- {d}"));
+            }
+        }
+        format!("{}{note}", t.system.trim_end())
+    }
+
+    /// Argv of a turn. `known`: the chat's session is one of this owner's Grok sessions; `resume_ok`:
+    /// the probe confirmed resume. A chat's first turn names its session (`-s <uuid>`, «a new
+    /// session»), a later one resumes it (`-r <id>`) only when both hold.
+    pub fn argv(t: &TurnInput, known: bool, resume_ok: bool) -> Vec<String> {
+        let mut a: Vec<String> = vec![
+            "-p".into(),
+            chat_runner::safe_prompt(t.prompt),
+            "--output-format".into(),
+            "stream-json".into(),
+        ];
+        match t.session {
+            Some((id, true)) if known && resume_ok => {
+                a.push("-r".into());
+                a.push(id.to_lowercase());
+            }
+            Some((id, _)) if !known && session_like(id) => {
+                a.push("-s".into());
+                a.push(id.to_lowercase());
+            }
+            _ => {}
+        }
+        a.extend(["--permission-mode".into(), "default".into()]);
+        if t.mcp_config.is_some() {
+            a.extend(["--allow".into(), GROK_ALLOW_CORTEX.into()]);
+        } else {
+            a.extend(["--deny".into(), GROK_DENY_MCP.into()]);
+        }
+        for d in GROK_DENY {
+            a.extend(["--deny".into(), d.into()]);
+        }
+        a.extend([
+            "--disable-web-search".into(),
+            "--no-subagents".into(),
+            "--no-memory".into(),
+            "--rules".into(),
+            Self::rules(t),
+        ]);
+        if let Some(m) = t.model.map(str::trim).filter(|m| !m.is_empty()) {
+            a.extend(["-m".into(), m.into()]);
+        }
+        a
+    }
+}
+
+impl Engine for GrokEngine {
+    fn provider(&self) -> Provider {
+        Provider::Grok
+    }
+
+    fn resolve_bin(&self, env: &[(String, String)]) -> Result<PathBuf, String> {
+        if let Some(p) = env_value(env, ENV_GROK_BIN) {
+            return Ok(p);
+        }
+        chat_runner::from_login_shell("grok", &LOGIN_SHELL_GROK)
+            .or_else(|| {
+                // Grok's own installer puts it in `~/.grok/bin` (the app's detection looks there too).
+                let home = std::env::var_os(crate::platform::paths::HOME_ENV_KEY)?;
+                let p = PathBuf::from(home).join(".grok").join("bin").join("grok");
+                p.is_file().then_some(p)
+            })
+            .ok_or_else(|| {
+                format!("Grok Build not found: grok (login shell PATH, ~/.grok/bin), or set {ENV_GROK_BIN}.")
+            })
+    }
+
+    fn prepare(&self, t: &TurnInput, data_dir: &Path) -> CortexResult<Prepared> {
+        let server = match t.area_chat {
+            true => None,
+            false => Some(read_cortex_server(t.mcp_file()?)?),
+        };
+        if !crate::chat::model::is_uuid(t.bot_id) {
+            return Err(CortexError::InvalidData(
+                "Grok Build: the owner id is not a UUID.".into(),
+            ));
+        }
+        let home = Self::home(data_dir, t.bot_id);
+        make_engine_home(&home, "Grok Build home")?;
+        let grok_home = home.join(".grok");
+        make_engine_home(&grok_home, "Grok Build home")?;
+        if !Self::signed_in(&home) {
+            return Err(CortexError::NotAvailable(Self::sign_in_hint(
+                &home,
+                t.owner_words(),
+            )));
+        }
+        let config = Self::config_toml(server.as_ref().map(|s| s.command.as_str()));
+        crate::json_io::write_atomic(&grok_home.join("config.toml"), config.as_bytes())?;
+        let known = t
+            .session
+            .is_some_and(|(id, resume)| resume && Self::has_session(&home, id));
+        let resume_ok = capability(Provider::Grok).resume == Cap::Yes;
+        let mut env = vec![
+            ("HOME".into(), home.to_string_lossy().into_owned()),
+            (
+                ENV_GROK_HOME.into(),
+                grok_home.to_string_lossy().into_owned(),
+            ),
+        ];
+        if let Some(s) = server {
+            env.push((TOKEN_ENV.into(), s.token));
+            env.push((
+                GROK_SOCKET_ENV.into(),
+                s.args.get(1).cloned().unwrap_or_default(),
+            ));
+        }
+        Ok(Prepared {
+            args: Self::argv(t, known, resume_ok),
+            env,
+        })
+    }
+
+    fn parser(&self) -> BoxedParser {
+        Box::new(GrokLines::default())
+    }
+
+    fn grants(&self) -> bool {
+        false
+    }
+}
+
+/// `grok -p … --output-format stream-json` (`user-guide/14-headless-mode.md`, «stream-json»): one
+/// event per line, switched on `type` then `subtype`: `system`/`init` (`session_id`, `model`),
+/// `user` (the prompt), `thinking`, `assistant` (a whole message, one `text` block), `tool_call`
+/// `started` / `completed` (`call_id`; `tool_call` holds one key naming the tool: `readToolCall`,
+/// `shellToolCall`, or `function` with `name` and `arguments` as a JSON string, then its `result`),
+/// `retry`, and `result` (`subtype`, `is_error`, `result` = all the assistant text, `session_id`).
+/// «A run that fails writes no `result` line»: the exit code and stderr say why.
+#[derive(Default)]
+pub struct GrokLines {
+    session: Option<String>,
+    last_text: Option<String>,
+    denials: Vec<ChatPermissionDenial>,
+    started: HashSet<String>,
+}
+
+const GROK_TYPES: [&str; 7] = [
+    "system",
+    "user",
+    "assistant",
+    "thinking",
+    "tool_call",
+    "retry",
+    "result",
+];
+
+/// Grok's built-in tool ids under Claude's names (`14-headless-mode.md`, «Tool Filtering»), so the
+/// transcript, the summaries and the denials read as with Claude.
+pub const GROK_TOOL_NAMES: [(&str, &str); 9] = [
+    ("run_terminal_cmd", "Bash"),
+    ("run_terminal_command", "Bash"),
+    ("read_file", "Read"),
+    ("search_replace", "Edit"),
+    ("write", "Write"),
+    ("grep", "Grep"),
+    ("list_dir", "Glob"),
+    ("web_search", "WebSearch"),
+    ("web_fetch", "WebFetch"),
+];
+
+/// A refusal in Grok's words (a deny rule, a headless run that cannot ask) or the `cortex_*` server's.
+pub fn grok_denial_text(text: &str) -> bool {
+    let l = text.to_lowercase();
+    codex_denial_text(text)
+        || ["permission", "not allowed", "refused", "blocked"]
+            .iter()
+            .any(|f| l.contains(f))
+}
+
+impl GrokLines {
+    /// `(name, input, kind)` of a `tool_call` body: Claude's name, Claude-shaped input.
+    fn tool(body: &Map<String, Value>) -> (String, Map<String, Value>, &'static str) {
+        let mut input = Map::new();
+        if let Some(r) = body.get("readToolCall").and_then(Value::as_object) {
+            if let Some(p) = r.get("args").and_then(|a| a.get("path")) {
+                input.insert("file_path".into(), p.clone());
+            }
+            return ("Read".into(), input, "readToolCall");
+        }
+        if let Some(r) = body.get("shellToolCall").and_then(Value::as_object) {
+            if let Some(c) = r.get("args").and_then(|a| a.get("command")) {
+                input.insert("command".into(), c.clone());
+            }
+            return ("Bash".into(), input, "shellToolCall");
+        }
+        if let Some(f) = body.get("function").and_then(Value::as_object) {
+            let raw = st(f, "name").unwrap_or("?");
+            if let Some(Value::Object(a)) = f
+                .get("arguments")
+                .and_then(Value::as_str)
+                .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            {
+                input = a;
+            } else if let Some(Value::Object(a)) = f.get("arguments") {
+                input = a.clone();
+            }
+            let name = match GROK_TOOL_NAMES.iter().find(|(g, _)| *g == raw) {
+                Some((_, c)) => c.to_string(),
+                // An MCP tool: `server__tool` → Claude's `mcp__server__tool`.
+                None if raw.contains("__") && !raw.starts_with("mcp__") => format!("mcp__{raw}"),
+                None => raw.to_string(),
+            };
+            if !input.contains_key("file_path") {
+                if let Some(p) = input.get("path").cloned() {
+                    input.insert("file_path".into(), p);
+                }
+            }
+            return (name, input, "function");
+        }
+        let key = body.keys().find(|k| k.ends_with("ToolCall")).cloned();
+        (key.unwrap_or_else(|| "?".into()), input, "other")
+    }
+
+    /// `(failed, refused, text)` of a completed call's `result`.
+    fn outcome(body: &Map<String, Value>, kind: &str) -> (bool, bool, String) {
+        let call = match kind {
+            "function" => body.get("function"),
+            "other" => body.values().find(|v| v.get("result").is_some()),
+            k => body.get(k),
+        };
+        let Some(result) = call.and_then(|c| c.get("result")) else {
+            return (false, false, String::new());
+        };
+        let text_of = |v: Option<&Value>| match v {
+            Some(Value::String(s)) => s.clone(),
+            Some(v @ Value::Object(_)) => {
+                let o = v.as_object().cloned().unwrap_or_default();
+                ["content", "stdout", "errorMessage", "error", "text"]
+                    .iter()
+                    .find_map(|k| o.get(*k).and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_else(|| stream::text_of(o.get("content")))
+            }
+            Some(v) => stream::text_of(Some(v)),
+            None => String::new(),
+        };
+        if let Some(e) = result.get("spawnError") {
+            let t = text_of(Some(e));
+            return (true, true, t);
+        }
+        if let Some(e) = result.get("error") {
+            let t = text_of(Some(e));
+            let refused = grok_denial_text(&t);
+            return (true, refused, t);
+        }
+        if let Some(f) = result.get("failure") {
+            return (true, false, text_of(Some(f)));
+        }
+        (false, false, text_of(result.get("success")))
+    }
+
+    fn tool_line(&mut self, o: &Map<String, Value>) -> Vec<StreamEvent> {
+        let id = st(o, "call_id").unwrap_or("").to_string();
+        let Some(body) = o.get("tool_call").and_then(Value::as_object) else {
+            return vec![];
+        };
+        let (name, input, kind) = Self::tool(body);
+        let mut ev = vec![];
+        if self.started.insert(id.clone()) {
+            ev.push(StreamEvent::ToolStarted {
+                id: id.clone(),
+                name: name.clone(),
+            });
+            ev.push(StreamEvent::ToolInput {
+                id: id.clone(),
+                name: name.clone(),
+                summary: stream::tool_summary(&name, &input),
+            });
+        }
+        if st(o, "subtype") != Some("completed") {
+            return ev;
+        }
+        let (failed, refused, text) = Self::outcome(body, kind);
+        ev.push(StreamEvent::ToolResult {
+            id: id.clone(),
+            is_error: failed,
+            preview: stream::preview_of(Some(&Value::String(text))),
+        });
+        if failed && refused {
+            let detail = match name.as_str() {
+                "Bash" => input
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                n if n.starts_with("mcp__") => name.clone(),
+                _ => stream::tool_summary(&name, &input),
+            };
+            self.denials.push(ChatPermissionDenial {
+                tool_name: name,
+                tool_use_id: id.clone(),
+                detail,
+                kind: DenialKind::Denied,
+            });
+            ev.push(StreamEvent::ToolDenied { id });
+        }
+        ev
+    }
+}
+
+impl LineParser for GrokLines {
+    fn classify(&mut self, line: &str) -> StreamLine {
+        let trimmed = line.trim_matches(|c: char| c == ' ' || c == '\t');
+        if trimmed.is_empty() {
+            return StreamLine::Empty;
+        }
+        if !trimmed.starts_with('{') {
+            return StreamLine::Plain;
+        }
+        let Ok(Value::Object(o)) = serde_json::from_str::<Value>(trimmed) else {
+            return StreamLine::Malformed;
+        };
+        let Some(ty) = st(&o, "type") else {
+            return StreamLine::Unknown;
+        };
+        if !GROK_TYPES.contains(&ty) {
+            return StreamLine::Unknown;
+        }
+        let events = match ty {
+            "system" if st(&o, "subtype") == Some("init") => match st(&o, "session_id") {
+                Some(id) => {
+                    self.session = Some(id.to_string());
+                    vec![StreamEvent::SessionStarted {
+                        id: id.to_string(),
+                        model: st(&o, "model")
+                            .filter(|m| *m != "unknown")
+                            .map(str::to_string),
+                    }]
+                }
+                None => vec![],
+            },
+            "assistant" => {
+                let text = stream::text_of(o.get("message").and_then(|m| m.get("content")));
+                if text.is_empty() {
+                    vec![]
+                } else {
+                    self.last_text = Some(text.clone());
+                    vec![StreamEvent::AssistantText(text)]
+                }
+            }
+            "tool_call" => self.tool_line(&o),
+            "result" => {
+                if let Some(id) = st(&o, "session_id") {
+                    self.session = Some(id.to_string());
+                }
+                let is_error = o.get("is_error").and_then(Value::as_bool).unwrap_or(false)
+                    || st(&o, "subtype").is_some_and(|s| s != "success");
+                let mut errors: Vec<String> = o
+                    .get("errors")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if is_error && errors.is_empty() {
+                    errors.push("Grok Build: the turn failed.".into());
+                }
+                let text = st(&o, "result")
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| self.last_text.clone());
+                let denials = std::mem::take(&mut self.denials);
+                let mut ev = vec![StreamEvent::Result(TurnResult {
+                    session_id: self.session.clone(),
+                    subtype: st(&o, "subtype").unwrap_or("success").into(),
+                    is_error,
+                    text,
+                    errors,
+                    denials: denials.clone(),
+                })];
+                if !denials.is_empty() {
+                    ev.push(StreamEvent::PermissionDenials(denials));
+                }
+                ev
+            }
+            _ => vec![],
+        };
+        if events.is_empty() {
+            StreamLine::Ignored
+        } else {
+            StreamLine::Events(events)
+        }
     }
 }
 

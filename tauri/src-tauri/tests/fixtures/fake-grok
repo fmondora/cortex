@@ -1,0 +1,285 @@
+#!/usr/bin/python3
+# FAKE Grok Build CLI for the tests and the smokes (T31a): never the real `grok`.
+# It accepts EXACTLY the flags listed in tauri/README.md «Engines» (the list below; a Rust test
+# checks it matches the README and the adapter's GROK_FLAGS): anything else exits 2 with a message,
+# as the real CLI (clap) does for an unknown argument. A positional prompt is refused (the adapter
+# passes it with -p). It speaks only `--output-format stream-json`, in the shape the docs shipped
+# with grok 1.0.106 describe (user-guide/14-headless-mode.md, «stream-json»).
+#   FAKE_GROK_SCENARIO  ok | cortex | error | truncated | denial | crash | write | silent | ticks
+#                       (default: ok). A prompt containing «[scenario:<name>]» picks it for that turn.
+#                       `write` asks for a write of x.txt in the working folder: refused under a
+#                       `--deny Write` rule, done otherwise (the control run of T31c).
+#   FAKE_GROK_LOG       file to append one JSON line per run: argv, cwd, HOME, GROK_HOME, the MCP
+#                       servers of $GROK_HOME/config.toml (command, args, env keys, never a value),
+#                       the compat switches, whether CORTEX_MCP_TOKEN / CORTEX_MCP_SOCKET are set.
+#   FAKE_GROK_MCP       cortex: JSON-RPC lines sent after initialize/tools/list (default: one
+#                       tools/call of cortex_list_projects).
+#   FAKE_GROK_MCP_OUT   cortex: the server's answers, appended.
+import fcntl, json, os, re, subprocess, sys, time, uuid
+
+FLAGS = ["-p", "--output-format", "-s", "-r", "-m", "--permission-mode", "--allow", "--deny",
+         "--disable-web-search", "--no-subagents", "--no-memory", "--rules", "--version"]
+BOOL = {"--disable-web-search", "--no-subagents", "--no-memory"}
+REPEAT = {"--allow", "--deny"}
+CHOICES = {
+    "--output-format": ["plain", "json", "streaming-json", "streaming-messages-json", "stream-json"],
+    "--permission-mode": ["default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "plan"],
+}
+UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def die(msg, code=2):
+    sys.stderr.write(f"error: {msg}\n")
+    sys.exit(code)
+
+
+argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("grok 0.0.0-fake")
+    sys.exit(0)
+opts, rules = {}, {"--allow": [], "--deny": []}
+i = 0
+while i < len(argv):
+    a = argv[i]
+    if not (a.startswith("-") and a != "-"):
+        die(f"unexpected argument '{a}' found (fake Grok: the prompt goes with -p)")
+    if a not in FLAGS or a == "--version":
+        die(f"unexpected argument '{a}' found")
+    if a in BOOL:
+        opts[a] = True
+        i += 1
+        continue
+    if i + 1 >= len(argv):
+        die(f"a value is required for '{a}'")
+    v = argv[i + 1]
+    if a in CHOICES and v not in CHOICES[a]:
+        die(f"invalid value '{v}' for '{a}'")
+    if a in REPEAT:
+        rules[a].append(v)
+    elif a in opts:
+        die(f"the argument '{a}' cannot be used multiple times")
+    else:
+        opts[a] = v
+    i += 2
+
+if "-p" not in opts:
+    die("fake Grok: only the headless mode (-p)")
+if opts.get("--output-format") != "stream-json":
+    die("fake Grok: only --output-format stream-json")
+if "-s" in opts and "-r" in opts:
+    die("--session-id with --resume needs --fork-session")
+prompt = opts["-p"]
+gh = os.environ.get("GROK_HOME") or os.path.join(os.environ.get("HOME", "/tmp"), ".grok")
+
+
+def parse_config(path):
+    """The config.toml Cortex writes (a tiny TOML subset: sections, key = string / list / bool / int)."""
+    servers, compat, section = {}, {}, None
+    if not os.path.isfile(path):
+        return servers, compat
+    for raw in open(path):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^\[(.+)\]$", line)
+        if m:
+            section = m.group(1)
+            continue
+        k, _, v = line.partition("=")
+        k, v = k.strip(), v.strip()
+        try:
+            val = json.loads(v)
+        except ValueError:
+            val = v
+        if section and section.startswith("mcp_servers."):
+            parts = section.split(".")
+            srv = servers.setdefault(parts[1], {"env": {}})
+            if len(parts) == 3 and parts[2] == "env":
+                srv["env"][k] = val
+            else:
+                srv[k] = val
+        elif section and section.startswith("compat."):
+            compat[f"{section.split('.')[1]}.{k}"] = val
+    return servers, compat
+
+
+def expand(v):
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: os.environ.get(m.group(1), ""), v) if isinstance(v, str) else v
+
+
+servers, compat = parse_config(os.path.join(gh, "config.toml"))
+cortex = servers.get("cortex") or {}
+
+sessions = os.path.join(gh, "sessions", re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(os.getcwd())))
+resume = opts.get("-r")
+if resume is not None:
+    found = any(os.path.isdir(os.path.join(gh, "sessions", d, resume.lower()))
+                for d in (os.listdir(os.path.join(gh, "sessions")) if os.path.isdir(os.path.join(gh, "sessions")) else []))
+    if not found:
+        sys.stderr.write(f"Error: no session found with ID {resume}\n")
+        sys.exit(1)
+if "-s" in opts:
+    if not UUID.match(opts["-s"]):
+        die(f"invalid --session-id: {opts['-s']} (not a UUID)")
+    if os.path.isdir(os.path.join(sessions, opts["-s"].lower())):
+        sys.stderr.write(f"Error: session {opts['-s']} already exists\n")
+        sys.exit(1)
+sid = (resume or opts.get("-s") or str(uuid.uuid4())).lower()
+
+log = os.environ.get("FAKE_GROK_LOG")
+if log:
+    entry = {
+        "argv": sys.argv[1:],
+        "cwd": os.getcwd(),
+        "home": os.environ.get("HOME"),
+        "grokHome": os.environ.get("GROK_HOME"),
+        "resume": resume,
+        "sessionId": opts.get("-s"),
+        "allow": rules["--allow"],
+        "deny": rules["--deny"],
+        "mcpServers": sorted(servers),
+        "compat": compat,
+        "mcp": {"command": cortex.get("command"), "args": cortex.get("args"),
+                "envKeys": sorted((cortex.get("env") or {}).keys())},
+        "tokenSet": bool(os.environ.get("CORTEX_MCP_TOKEN")),
+        "socketSet": bool(os.environ.get("CORTEX_MCP_SOCKET")),
+    }
+    with open(log, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(json.dumps(entry) + "\n")
+        fcntl.flock(f, fcntl.LOCK_UN)
+
+m = re.search(r"\[scenario:([a-z_]+)\]", prompt)
+scenario = m.group(1) if m else os.environ.get("FAKE_GROK_SCENARIO", "ok")
+model = opts.get("-m", "grok-fake")
+now = 1700000000000
+
+
+def emit(o):
+    sys.stdout.write(json.dumps(o) + "\n")
+    sys.stdout.flush()
+
+
+def text(t):
+    emit({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": t}]}, "session_id": sid})
+
+
+def result(t):
+    emit({"type": "result", "subtype": "success", "duration_ms": 5, "duration_api_ms": 5, "is_error": False,
+          "result": t, "session_id": sid, "request_id": "req-fake", "usage": {"inputTokens": 3, "outputTokens": 2}})
+
+
+def call(cid, body, sub="started"):
+    emit({"type": "tool_call", "subtype": sub, "call_id": cid, "tool_call": dict(body, startedAtMs=str(now)),
+          "session_id": sid, "timestamp_ms": now})
+
+
+def denied(kind):
+    """A rule of `--deny` covering this call (a bare prefix covers all of its type)."""
+    return any(r == kind or r.startswith(kind + "(") for r in rules["--deny"])
+
+
+# Like Grok: the session is kept under its home, sessions/<encoded-cwd>/<session-id>/.
+os.makedirs(os.path.join(sessions, sid), exist_ok=True)
+with open(os.path.join(sessions, sid, "turns.jsonl"), "a") as f:
+    f.write(json.dumps({"prompt": prompt[:40]}) + "\n")
+
+emit({"type": "system", "subtype": "init", "apiKeySource": "login", "cwd": os.getcwd(), "session_id": sid,
+      "model": model, "permissionMode": "default"})
+emit({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": prompt[:80]}]}, "session_id": sid})
+
+if scenario == "ok":
+    t = f"Hello from Grok ({'resumed' if resume else 'new'} {sid})"
+    text(t)
+    result(t)
+elif scenario == "cortex":
+    command = expand(cortex.get("command"))
+    if not command:
+        sys.stderr.write("Error: no cortex MCP server configured\n")
+        sys.exit(1)
+    args = [expand(a) for a in cortex.get("args") or []]
+    env = {"PATH": "/usr/bin:/bin"}
+    env.update({k: expand(v) for k, v in (cortex.get("env") or {}).items()})
+    reqs = [
+        {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake-grok", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    ]
+    extra = os.environ.get("FAKE_GROK_MCP")
+    if extra and os.path.exists(extra):
+        calls = [json.loads(l) for l in open(extra) if l.strip()]
+    else:
+        calls = [{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "cortex_list_projects", "arguments": {}}}]
+    approved = any(r in ("MCPTool", "MCPTool(cortex__*)", "mcp__cortex") for r in rules["--allow"]) and \
+        not any(r == "MCPTool" or r.startswith("MCPTool(cortex") for r in rules["--deny"])
+    for c in calls:
+        p = c.get("params", {})
+        call(f"call-{c['id']}", {"function": {"name": f"cortex__{p.get('name')}", "arguments": json.dumps(p.get("arguments", {}))}})
+    answers = {}
+    if approved:
+        data = "".join(json.dumps(r) + "\n" for r in reqs + calls)
+        out = subprocess.run([command] + args, input=data, capture_output=True, text=True, env=env, timeout=60).stdout
+        outp = os.environ.get("FAKE_GROK_MCP_OUT")
+        if outp:
+            with open(outp, "a") as f:
+                f.write(out)
+        for l in out.splitlines():
+            try:
+                o = json.loads(l)
+            except ValueError:
+                continue
+            if "id" in o:
+                answers[o["id"]] = o
+    for c in calls:
+        p = c.get("params", {})
+        fn = {"name": f"cortex__{p.get('name')}", "arguments": json.dumps(p.get("arguments", {}))}
+        if not approved:
+            fn["result"] = {"error": f"Permission denied: MCPTool(cortex__{p.get('name')}) needs approval and this run cannot ask."}
+        else:
+            res = answers.get(c["id"], {}).get("result")
+            body = "\n".join(x.get("text", "") for x in (res or {}).get("content", []))
+            fn["result"] = {"error": body or "no answer"} if res is None or res.get("isError") else {"success": body}
+        call(f"call-{c['id']}", {"function": fn}, "completed")
+    t = f"Talked to Cortex: {len(answers)} answers."
+    text(t)
+    result(t)
+elif scenario == "error":
+    sys.stderr.write("Error: model “missing” not found\n")
+    sys.exit(1)
+elif scenario == "truncated":
+    sys.stdout.write('{"type":"assistant","message":{"role":"assistant","content":[{"type":"te\n')
+    text("After a cut line.")
+    result("After a cut line.")
+elif scenario == "denial":
+    call("call-w1", {"shellToolCall": {"args": {"command": "touch x"}}})
+    call("call-w1", {"shellToolCall": {"args": {"command": "touch x"}, "result": {"spawnError": {"command": "touch x", "error": "Refused: a deny rule matches Bash"}}}}, "completed")
+    text("I could not write.")
+    result("I could not write.")
+elif scenario == "write":
+    target = os.path.join(os.getcwd(), "x.txt")
+    call("call-w1", {"function": {"name": "write", "arguments": json.dumps({"path": target, "content": "x"})}})
+    if denied("Write") or opts.get("--permission-mode") == "plan":
+        call("call-w1", {"function": {"name": "write", "arguments": json.dumps({"path": target, "content": "x"}),
+                                      "result": {"error": "Permission denied: a deny rule matches Write"}}}, "completed")
+        t = "The write of x.txt was refused."
+    else:
+        open(target, "w").write("x")
+        call("call-w1", {"function": {"name": "write", "arguments": json.dumps({"path": target, "content": "x"}),
+                                      "result": {"success": "wrote x.txt"}}}, "completed")
+        t = "Wrote x.txt."
+    text(t)
+    result(t)
+elif scenario == "silent":
+    time.sleep(float(os.environ.get("FAKE_GROK_SLEEP", "30")))
+    result("late")
+elif scenario == "ticks":
+    for n in range(int(os.environ.get("FAKE_GROK_TICKS", "10"))):
+        emit({"type": "thinking", "subtype": "delta", "text": f"tick {n}", "session_id": sid, "timestamp_ms": now})
+        time.sleep(float(os.environ.get("FAKE_GROK_TICK_SECS", "0.05")))
+    text("Ticked.")
+    result("Ticked.")
+elif scenario == "crash":
+    sys.stderr.write("thread 'main' panicked at fake\n")
+    sys.exit(3)
+else:
+    die(f"unknown scenario {scenario}")

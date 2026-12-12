@@ -143,6 +143,28 @@ pub struct AppSettings {
         skip_serializing_if = "Option::is_none"
     )]
     pub sidebar2_width: Option<u32>,
+    /// T31b: Settings › Bots «No output limit» in minutes (0 = never); `None` (key absent) = 5.
+    #[serde(
+        deserialize_with = "lenient_minutes",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub bot_no_output_minutes: Option<u32>,
+}
+
+/// A number of minutes (0–1440); anything else reads as absent (the default).
+fn lenient_minutes<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_u64()
+        .map(|n| n.min(u64::from(crate::bots::watchdog::MAX_NO_OUTPUT_MINUTES)) as u32))
+}
+
+impl AppSettings {
+    /// T31b: the bots' watchdog default, in minutes (0 = off).
+    pub fn no_output_minutes(&self) -> u32 {
+        self.bot_no_output_minutes
+            .unwrap_or(crate::bots::watchdog::DEFAULT_NO_OUTPUT_MINUTES)
+            .min(crate::bots::watchdog::MAX_NO_OUTPUT_MINUTES)
+    }
 }
 
 pub const DEFAULT_AUTO_ARCHIVE_DAYS: u32 = 4;
@@ -162,6 +184,7 @@ impl Default for AppSettings {
             editor_font: default_editor_font(),
             editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
             sidebar2_width: None,
+            bot_no_output_minutes: None,
         }
     }
 }
@@ -210,6 +233,9 @@ pub struct AppSettingsPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub sidebar2_width: Option<Option<u32>>,
+    /// T31b: Settings › Bots «No output limit» (minutes, 0 = never).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_no_output_minutes: Option<u32>,
 }
 
 impl AppSettings {
@@ -246,6 +272,9 @@ impl AppSettings {
         }
         if let Some(w) = patch.sidebar2_width {
             self.sidebar2_width = w.map(clamp_sidebar2_width);
+        }
+        if let Some(m) = patch.bot_no_output_minutes {
+            self.bot_no_output_minutes = Some(m.min(crate::bots::watchdog::MAX_NO_OUTPUT_MINUTES));
         }
     }
 }

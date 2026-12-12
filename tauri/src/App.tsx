@@ -53,6 +53,7 @@ import { useAreaIcons } from './state/areaIcons'
 import { runPinsSmoke } from './files/smokePins'
 import { runAreaIconsSmoke } from './shell/smokeAreaIcons'
 import { runResumeAllSmoke } from './shell/smokeResumeAll'
+import { useChatAgents } from './chat/agents'
 import { useCortex } from './state/cortex'
 import { runCortexSmoke } from './chat/smokeCortex'
 import { runAttachmentsSmoke } from './chat/smokeAttachments'
@@ -138,6 +139,9 @@ function useAppEvents() {
     // T22c: the areas' icons (sidebar 1, the area header, quick open, Attention, Running).
     useAreaIcons.getState().setApi(api)
     void useAreaIcons.getState().load()
+    // T31c: the areas' default chat agent.
+    useChatAgents.getState().setApi(api)
+    void useChatAgents.getState().load()
     let off: (() => void) | null = null
     let alive = true
     api

@@ -429,6 +429,10 @@ pub struct Message {
     /// relative to the data folder). New optional key: Swift ignores it, older files read without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<super::attachments::Attachment>>,
+    /// T31c: who answered (`codex`, `qwen`, `grok`) when an area chat's agent is not Claude Code;
+    /// absent for Claude and for user messages. New optional key: Swift ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 impl Message {
@@ -444,6 +448,7 @@ impl Message {
             permission_notice: None,
             via: None,
             attachments: None,
+            agent: None,
         }
     }
 
@@ -620,8 +625,24 @@ pub struct Conversation {
         deserialize_with = "lenient_set_by"
     )]
     pub mode_set_by: Option<ModeSetBy>,
+    /// T31c: the chat's agent for life (`codex`, `qwen`, `grok`); absent = Claude Code, and `claude`
+    /// reads as absent, so a Claude chat never writes the key. Swift ignores it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_agent"
+    )]
+    pub agent: Option<String>,
     #[serde(default)]
     pub messages: Vec<Message>,
+}
+
+/// T31c: `agent` as read: lower-case, trimmed; `claude`, blank or not a string = absent.
+fn lenient_agent<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && s != "claude"))
 }
 
 fn ser_updated<S: Serializer>(d: &Option<Date>, s: S) -> Result<S::Ok, S::Error> {
@@ -677,6 +698,7 @@ impl Conversation {
             terminal_spans: vec![],
             kind: None,
             mode_set_by: None,
+            agent: None,
             messages: vec![],
         }
     }
@@ -747,6 +769,7 @@ impl Conversation {
             known_mcp_servers: self.known_mcp_servers.clone(),
             live_terminal_id: None,
             kind: self.kind,
+            agent: self.agent.clone(),
         }
     }
 
@@ -820,6 +843,9 @@ pub struct ChatSummary {
         deserialize_with = "lenient_kind"
     )]
     pub kind: Option<ChatKind>,
+    /// T31c: the chat's agent when it is not Claude Code (new optional key of the index).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 impl ChatSummary {

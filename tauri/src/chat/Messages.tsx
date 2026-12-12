@@ -9,6 +9,7 @@ import { L, P, T } from '../ui/labels'
 import { canUndo, useCortex } from '../state/cortex'
 import { actionIdOf } from './cortexRoute'
 import { AttachmentList } from './AttachmentList'
+import { agentLabel } from './agents'
 
 export type Item =
   | { kind: 'msg'; message: Message }
@@ -375,6 +376,12 @@ export const MessageRow = memo(function MessageRow({ item, last, busy, actions }
   return (
     <div className="my-2 text-[14.5px] leading-[1.65]" data-role="assistant" data-status={m.status} data-via={m.via}>
       {cortex && <CortexMark />}
+      {/* T31c: who answered, when it is not Claude Code. */}
+      {m.agent && (
+        <p className="text-[11.5px] text-muted" data-testid="message-agent">
+          {agentLabel(m.agent)}
+        </p>
+      )}
       {m.status === 'streaming' ? <StreamingText text={m.text} /> : <FinishedText text={m.text} />}
       {m.status === 'interrupted' && <p className="text-[12px] text-muted">(interrupted)</p>}
     </div>

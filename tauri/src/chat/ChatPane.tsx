@@ -19,6 +19,8 @@ import { FileLinksContext, type FileLinks } from './Markdown'
 import { MessageList } from './MessageList'
 import { toItems, type MessageActions } from './Messages'
 import { chatModeLabel, chatTitle, L, P } from '../ui/labels'
+import { agentLabel } from './agents'
+import { AgentMenu, useAgentChoices } from './AgentPicker'
 import { useCortex } from '../state/cortex'
 import { CORTEX_PLACE } from './cortexRoute'
 
@@ -89,6 +91,29 @@ export function FolderBusyRow({ owner, check, onNewSession, onReadOnly }: { owne
         </div>
       </div>
     </div>
+  )
+}
+
+/** T31c: who answers in this chat; «Continue with another agent» opens a new chat seeded with the summary. */
+function AgentHeader({ pid, chatId, agent, writable }: { pid: string; chatId: string; agent?: string; writable: boolean }) {
+  const [open, setOpen] = useState(false)
+  const choices = useAgentChoices(open).filter((c) => c.id !== (agent ?? 'claude'))
+  return (
+    <span className="relative flex items-baseline gap-1.5 text-[12.5px] text-muted">
+      <span data-testid="chat-agent">{agentLabel(agent)}</span>
+      <button type="button" disabled={!writable} aria-haspopup="menu" aria-expanded={open} data-testid="continue-with-agent" onClick={() => setOpen(!open)} className="rounded-md px-1 underline-offset-2 hover:text-fg hover:underline disabled:opacity-50">
+        Continue with another agent
+      </button>
+      {open && (
+        <AgentMenu
+          label="Continue with"
+          choices={choices}
+          onPick={(id) => void useChats.getState().continueWithAgent(pid, chatId, id)}
+          onClose={() => setOpen(false)}
+          className="absolute top-full right-0 z-30 mt-1 w-64 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg"
+        />
+      )}
+    </span>
   )
 }
 
@@ -289,6 +314,8 @@ export function ChatPane({ project }: { project: Project }) {
         ) : (
           <span className="flex-1" />
         )}
+        {/* T31c: an area chat's agent, and «Continue with another agent». */}
+        {chatId && conv && !home && !botProvider && conv.kind !== 'ask' && <AgentHeader pid={pid} chatId={chatId} agent={conv.agent} writable={writable && !project.missing} />}
         <span className="truncate text-[12.5px] text-muted" data-testid="project-title">
           {project.name}
         </span>
@@ -362,7 +389,7 @@ export function ChatPane({ project }: { project: Project }) {
               return err?.kind === 'conflict'
             }}
             onWorkspace={(ws) => void store.setWorkspace(pid, chatId, ws)}
-            onContinueInTerminal={writable && !project.missing ? continueInTerminal : undefined}
+            onContinueInTerminal={writable && !project.missing && !conv.agent ? continueInTerminal : undefined}
           />
           )}
           <Composer

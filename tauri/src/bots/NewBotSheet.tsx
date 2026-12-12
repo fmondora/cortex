@@ -20,6 +20,7 @@ const CAP_ROWS: { key: keyof Capability; label: string }[] = [
   { key: 'resume', label: 'Resumes the chat' },
   { key: 'mcpPerTurn', label: 'Cortex tools per turn' },
   { key: 'readOnlyTurn', label: 'Read-only turn' },
+  { key: 'fileRead', label: 'Reads files' },
   { key: 'structuredDenials', label: 'Readable denials' },
 ]
 const CAP_TEXT: Record<Cap, string> = { yes: 'yes', toVerify: 'to be verified', no: 'no' }

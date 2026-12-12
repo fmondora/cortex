@@ -209,3 +209,31 @@ fn sidebar2_width_is_optional_clamped_and_removable() {
     let s: AppSettings = serde_json::from_str(r#"{"version":1,"sidebar2Width":333.4}"#).unwrap();
     assert_eq!(s.sidebar2_width, Some(333));
 }
+
+/// T31b: Settings › Bots «No output limit»: an optional key (absent = 5, not written), a number of
+/// minutes (0 = off, at most 1440), anything else read as absent.
+#[test]
+fn t31b_bot_no_output_minutes_is_optional() {
+    use cortex_tauri_lib::settings::{AppSettings, AppSettingsPatch};
+    let s = AppSettings::default();
+    assert_eq!(s.no_output_minutes(), 5);
+    assert!(!serde_json::to_string(&s)
+        .unwrap()
+        .contains("botNoOutputMinutes"));
+    let mut v = serde_json::to_value(&s).unwrap();
+    v["botNoOutputMinutes"] = serde_json::json!(0);
+    let read: AppSettings = serde_json::from_value(v.clone()).unwrap();
+    assert_eq!(read.no_output_minutes(), 0);
+    assert!(serde_json::to_string(&read)
+        .unwrap()
+        .contains("\"botNoOutputMinutes\":0"));
+    v["botNoOutputMinutes"] = serde_json::json!("soon");
+    let read: AppSettings = serde_json::from_value(v).unwrap();
+    assert_eq!(read.no_output_minutes(), 5);
+    let mut s = AppSettings::default();
+    s.apply(AppSettingsPatch {
+        bot_no_output_minutes: Some(99_999),
+        ..Default::default()
+    });
+    assert_eq!(s.no_output_minutes(), 1440);
+}

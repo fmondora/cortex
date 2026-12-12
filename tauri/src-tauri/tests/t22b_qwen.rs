@@ -114,9 +114,10 @@ fn input<'a>(
         add_dirs: dirs,
         model: None,
         session,
-        mcp_config: cfg,
+        mcp_config: Some(cfg),
         extra,
         cwd: Path::new("/tmp"),
+        area_chat: false,
     }
 }
 
@@ -698,24 +699,27 @@ fn qwen_capability_follows_the_probe_report() {
         }),
         "{files:?}"
     );
-    // `supports` / `clamp` unchanged: without verified MCP only «Ask» is left.
-    assert_eq!(c.mcp_per_turn, Cap::ToVerify);
-    assert_eq!(c.read_only_turn, Cap::ToVerify);
-    assert!(!c.runs);
+    // T31a: the probe verified the per-turn server and the read-only turn: Qwen bots run, every
+    // mode but «Approve for me» (structured denials still to verify).
+    assert_eq!(c.mcp_per_turn, Cap::Yes);
+    assert_eq!(c.read_only_turn, Cap::Yes);
+    assert_eq!(c.file_read, Cap::Yes);
+    assert!(c.runs);
     assert!(c.note.as_deref().unwrap().contains("still to verify"));
-    for m in [
-        PermissionMode::ApproveForMe,
-        PermissionMode::AcceptEdits,
-        PermissionMode::FullAccess,
-    ] {
-        assert!(!c.supports(m), "{m:?}");
-        assert_eq!(c.clamp(m), PermissionMode::Ask);
+    for m in [PermissionMode::AcceptEdits, PermissionMode::FullAccess] {
+        assert!(c.supports(m), "{m:?}");
     }
+    assert!(!c.supports(PermissionMode::ApproveForMe));
+    assert_eq!(
+        c.clamp(PermissionMode::ApproveForMe),
+        PermissionMode::AcceptEdits
+    );
     assert!(c.supports(PermissionMode::Ask));
-    // No adapter for the app until the probe confirms it; the tests keep the adapter itself.
-    assert!(engine::engine_for(Provider::Qwen).is_none());
+    assert!(engine::engine_for(Provider::Qwen).is_some());
     assert!(engine::adapter(Provider::Qwen).is_some());
+    // Grok: an adapter (T31a), but nothing verified, so no turn of it runs in the app.
     assert!(engine::engine_for(Provider::Grok).is_none());
+    assert!(engine::adapter(Provider::Grok).is_some());
 }
 
 /* ---------- A Qwen bot end to end (fake Qwen, real cortex_* server) ---------- */
@@ -1074,10 +1078,11 @@ fn a_qwen_bot_chat_names_its_session_then_resumes_it() {
 }
 
 #[test]
-fn the_app_runner_refuses_a_qwen_bot_while_its_capabilities_are_to_verify() {
-    // The runner the app builds (`unverified_engines` off): no Qwen turn, said in the table's words.
+fn the_app_runner_runs_a_qwen_bot_since_the_t31a_probe() {
+    // The runner the app builds (`unverified_engines` off): T31a's probe verified Qwen Code, so its
+    // turns run (the chat store gets the fake's executable); Grok Build is still refused.
     let e = env();
-    let bot = e.qwen_bot("Qwen off");
+    let bot = e.qwen_bot("Qwen on");
     let app = BotRunner::new(
         Arc::clone(&e.store),
         TaskStore::new(isolated_gate(&e.data)),
@@ -1095,19 +1100,15 @@ fn the_app_runner_refuses_a_qwen_bot_while_its_capabilities_are_to_verify() {
     app.set_host(Arc::new(Host {
         root: e.area.to_string_lossy().into_owned(),
     }));
-    assert!(!app.runs(Provider::Qwen) && app.runs(Provider::Claude));
-    let note = capability(Provider::Qwen).note.unwrap();
-    let err = app
-        .request(RunRequest {
-            bot_id: bot.id.clone(),
-            trigger: Trigger::Manual,
-            prompt: "x".into(),
-        })
-        .unwrap_err();
-    assert_eq!(err.message(), note);
-    assert!(app.chat_bin(&bot.id).is_none());
-    assert!(!e.log.exists(), "the fake Qwen never started");
-    assert!(!e.claude_log.exists(), "nor Claude in its place");
+    assert!(app.runs(Provider::Qwen) && app.runs(Provider::Claude));
+    assert!(!app.runs(Provider::Grok));
+    assert_eq!(
+        app.chat_bin(&bot.id).unwrap().unwrap(),
+        fake_qwen(),
+        "a Qwen bot chat runs the configured Qwen"
+    );
+    assert!(app.reads_files(&bot.id), "Qwen's file read is verified");
+    assert!(!e.claude_log.exists(), "never Claude in its place");
 }
 
 #[test]

@@ -9,6 +9,7 @@ pub mod runner;
 pub mod schedule;
 pub mod soul;
 pub mod store;
+pub mod watchdog;
 
 use crate::attentions::{Attention, AttentionAction, AttentionKind, SourceType};
 use crate::chat::store::ChatStore;

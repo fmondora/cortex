@@ -255,6 +255,11 @@ export type IpcClient = {
   dismissNotice(projectId: string, chatId: string, noticeId: string): Promise<void>
   noticeSuggestions(projectId: string, chatId: string, noticeId: string): Promise<Suggestion[]>
   restartWithSummary(projectId: string, chatId: string, onEvent: OnChatEvent): Promise<string | null>
+  /** T31c: a new chat on `agent`, the same history, the summary at its first turn. */
+  continueWithAgent(projectId: string, chatId: string, agent: string): Promise<ChatSummary>
+  /** T31c: area UUID → the agent of its new chats (absent: Claude Code). */
+  areaDefaultAgents(): Promise<Record<string, string>>
+  setAreaDefaultAgent(projectId: string, agent: string | null): Promise<Record<string, string>>
   lockStatus(path: string): Promise<LockOwner | null>
   smokeChatReport(projectId: string, chatId: string): Promise<void>
 
@@ -634,6 +639,9 @@ export const tauriClient: IpcClient = {
   dismissNotice: (projectId, chatId, noticeId) => call<void>('dismiss_notice', { projectId, chatId, noticeId }),
   noticeSuggestions: (projectId, chatId, noticeId) => call<Suggestion[]>('notice_suggestions', { projectId, chatId, noticeId }),
   restartWithSummary: (projectId, chatId, onEvent) => call<string | null>('restart_with_summary', { projectId, chatId, onEvent: channel(onEvent) }),
+  continueWithAgent: (projectId, chatId, agent) => call<ChatSummary>('continue_with_agent', { projectId, chatId, agent }),
+  areaDefaultAgents: () => call<Record<string, string>>('area_default_agents'),
+  setAreaDefaultAgent: (projectId, agent) => call<Record<string, string>>('set_area_default_agent', { projectId, agent }),
   lockStatus: (path) => call<LockOwner | null>('lock_status', { path }),
   smokeChatReport: (projectId, chatId) => call<void>('smoke_chat_report', { projectId, chatId }),
 

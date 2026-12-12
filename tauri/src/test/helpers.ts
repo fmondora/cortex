@@ -5,6 +5,7 @@ import type { Attachment, AttachOutcome, UpdateView } from '../ipc/types'
 import type { BotConfig, CreateChatOpts, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
 import { useBots } from '../state/bots'
 import { CORTEX_PLACE, isCortexMessage, placeOf } from '../chat/cortexRoute'
+import { useChatAgents } from '../chat/agents'
 import { useCortex } from '../state/cortex'
 import { useAgentic } from '../state/agentic'
 import type { AgentDetail, AgenticMap, MarketplacesView, McpProbe, PluginActionResult } from '../ipc/types'
@@ -77,6 +78,7 @@ export function resetStore() {
   useAreaIcons.setState({ api: null, icons: {}, error: null, loaded: false })
   useCortex.getState().dismissToast()
   useCortex.setState({ api: null, actions: {}, toast: null, off: [], previous: {}, errors: {}, error: null })
+  useChatAgents.setState({ api: null, defaults: {}, error: null })
   clearViews()
 }
 
@@ -307,6 +309,7 @@ export function summaryOf(c: Conversation): ChatSummary {
     permissions: c.permissions,
     knownMCPServers: [],
     ...(c.kind ? { kind: c.kind } : {}),
+    ...(c.agent ? { agent: c.agent } : {}),
   }
 }
 
@@ -353,8 +356,8 @@ export function makeBot(i: number, over: Partial<BotConfig> = {}, view: Partial<
 }
 
 export const FAKE_CAPS: Capability[] = [
-  { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
+  { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', fileRead: 'yes', runs: true, note: null },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'yes', structuredDenials: 'toVerify', fileRead: 'toVerify', runs: false, note: 'to be verified' },
 ]
 
 export const FAKE_DRAFT: BotDraft = {
@@ -411,7 +414,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     if (!boot.dataDir.writable) throw { kind: 'readOnly', message: 'Read-only: the data folder is not writable.' }
   }
   /** T23b: Cortex's actions (by id), the areas where it may not act, and the calls to undo / confirm. */
-  const cortex = { actions: new Map<string, CortexAction>(), off: [] as string[], undone: [] as string[], confirmed: [] as [string, boolean][] }
+  const cortex = { actions: new Map<string, CortexAction>(), off: [] as string[], undone: [] as string[], confirmed: [] as [string, boolean][], defaultAgents: {} as Record<string, string> }
   /** T22c: the areas' icons (Rust is their only writer: here, the fake); `pick` is what the image dialog returns. */
   const icons = { list: new Map<string, AreaIconView>(), pick: null as string | null }
   const iconList = () => [...icons.list.values()].map((v) => structuredClone(v))
@@ -584,6 +587,11 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     createChat: vi.fn(async (projectId: string, opts?: CreateChatOpts) => {
       const c = conversation(`CHAT-${++n}`, projectId)
       if (opts?.kind) c.kind = opts.kind
+      // T31c: another agent reads only.
+      if (opts?.agent && opts.agent !== 'claude') {
+        c.agent = opts.agent
+        c.mode = 'readOnly'
+      }
       db.set(c.id, c)
       return summaryOf(c)
     }),
@@ -697,6 +705,22 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     restartWithSummary: vi.fn(async (_p: string, chatId: string, onEvent: OnChatEvent) => {
       channels.set(chatId, onEvent)
       return 'TURN-S' as string | null
+    }),
+    continueWithAgent: vi.fn(async (_p: string, chatId: string, agent: string) => {
+      const c = { ...structuredClone(db.get(chatId)!), id: `CHAT-${++n}`, resumeSummaryPending: true }
+      if (agent === 'claude') delete c.agent
+      else {
+        c.agent = agent
+        c.mode = 'readOnly'
+      }
+      db.set(c.id, c)
+      return summaryOf(c)
+    }),
+    areaDefaultAgents: vi.fn(async () => ({ ...cortex.defaultAgents })),
+    setAreaDefaultAgent: vi.fn(async (projectId: string, agent: string | null) => {
+      if (agent && agent !== 'claude') cortex.defaultAgents[projectId.toUpperCase()] = agent
+      else delete cortex.defaultAgents[projectId.toUpperCase()]
+      return { ...cortex.defaultAgents }
     }),
     lockStatus: vi.fn(async () => null),
     smokeChatReport: vi.fn(async () => undefined),

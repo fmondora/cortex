@@ -190,6 +190,25 @@ function ConfigForm({ v }: { v: BotView }) {
         </label>
       </div>
       <label className="block">
+        No output limit (minutes)
+        <input
+          aria-label="No output limit"
+          type="number"
+          min={0}
+          max={1440}
+          placeholder="Default (Settings › Bots)"
+          value={c.noOutputMinutes ?? ''}
+          onChange={(e) => {
+            // Empty = the key is absent from bot.json: the default of Settings › Bots applies.
+            const { noOutputMinutes: _, ...rest } = c
+            const v = e.target.value.trim()
+            setC(v === '' ? rest : { ...rest, noOutputMinutes: Math.max(0, Math.min(1440, Math.round(Number(v) || 0))) })
+          }}
+          className={`${input} mt-1`}
+        />
+        <span className="mt-1 block text-[12px] text-muted">A turn that writes nothing and calls no Cortex tool for this long is stopped. 0: never; empty: the default.</span>
+      </label>
+      <label className="block">
         {L.replyLanguage}
         <select
           aria-label={L.replyLanguage}

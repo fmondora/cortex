@@ -9,6 +9,7 @@ pub mod agentic_commands;
 pub mod agents;
 pub mod app_settings;
 pub mod app_state;
+pub mod area_agents_smoke;
 pub mod area_icons;
 pub mod areas_file;
 pub mod ask;
@@ -902,6 +903,42 @@ fn restart_with_summary(
     chats.restart_with_summary(&p, &chat_id, sink(on_event))
 }
 
+/// T31c: area UUID → the agent of its new chats (absent = Claude Code).
+#[tauri::command]
+fn area_default_agents(state: State<'_, AppState>) -> std::collections::BTreeMap<String, String> {
+    state.pins.default_agents()
+}
+
+/// T31c: the agent of an area's new chats (`null` or `claude` = Claude Code).
+#[tauri::command]
+fn set_area_default_agent(
+    project_id: String,
+    agent: Option<String>,
+    state: State<'_, AppState>,
+) -> CortexResult<std::collections::BTreeMap<String, String>> {
+    state.project(&project_id)?;
+    if let Some(a) = agent.as_deref() {
+        if chat::area_agents::parse_agent(a).is_none() {
+            return Err(CortexError::InvalidData(format!(
+                "“{a}” is not an agent Cortex knows."
+            )));
+        }
+    }
+    state.pins.set_default_agent(&project_id, agent.as_deref())
+}
+
+/// T31c: «Continue with another agent»: a new chat on `agent`, seeded with the summary.
+#[tauri::command]
+fn continue_with_agent(
+    project_id: String,
+    chat_id: String,
+    agent: String,
+    state: State<'_, AppState>,
+) -> CortexResult<ChatSummary> {
+    let (chats, p) = state.chat_target(&project_id)?;
+    chats.continue_with_agent(&p, &chat_id, &agent)
+}
+
 #[tauri::command]
 fn lock_status(path: String, state: State<'_, AppState>) -> Option<LockOwner> {
     state.chats.lock_status(&path)
@@ -1475,6 +1512,10 @@ fn set_app_settings(
         next.apply(app_patch);
         settings::save(&state.data().path, state.gate.check().is_ok(), &next)?;
         state.terminals.set_claude_renderer(next.claude_renderer);
+        state
+            .bots
+            .runner
+            .set_no_output_default(next.no_output_minutes());
         *current = next;
     }
     if let Some(t) = patch.terminal {
@@ -5310,6 +5351,12 @@ pub fn run() {
     );
     terminals.set_claude_renderer(loaded_settings.claude_renderer);
     chats.set_prefs(app_settings::chat_prefs(&agent_store));
+    // T31c: area chats on another agent (Codex, Qwen Code, Grok), read-only, each in its engine home.
+    chats.set_area_agents(Arc::new(chat::area_agents::EngineAreaAgents {
+        data_dir: gate.path(),
+        env: vec![],
+        unverified: area_agents_smoke::runs_unverified(smoke_mode.as_deref()),
+    }));
     let session_store = sessions::store::SessionStore::new(
         Arc::clone(&gate),
         Arc::clone(&agent_store),
@@ -5353,6 +5400,8 @@ pub fn run() {
     };
     bot_chats.set_hub(Arc::clone(&hub));
     bot_chats.set_planner(bot_runner.chat_planner());
+    // T31b: the watchdog's default from Settings › Bots.
+    bot_runner.set_no_output_default(loaded_settings.no_output_minutes());
     {
         // T22a: a bot chat on another platform (Codex) starts its own CLI.
         let runner = Arc::downgrade(&bot_runner);
@@ -5733,6 +5782,9 @@ pub fn run() {
             dismiss_notice,
             notice_suggestions,
             restart_with_summary,
+            continue_with_agent,
+            area_default_agents,
+            set_area_default_agent,
             lock_status,
             smoke_chat_report,
             list_agents,
@@ -6238,6 +6290,10 @@ pub fn run() {
             // T22a, T22b: the `bot-codex` / `bot-qwen` smokes' driver (it starts the scheduler itself).
             if smoke::is_engine_mode(smoke_mode.as_deref()) {
                 engine_smoke::start(handle.clone());
+            }
+            // T31c: the `area-chat-agents` smoke's driver.
+            if smoke_mode.as_deref() == Some(smoke::AREA_AGENTS_MODE) {
+                area_agents_smoke::start(handle.clone());
             }
             // T29a: the `terminal-resume-latest` smoke's driver.
             if smoke_mode.as_deref() == Some(smoke::RESUME_LATEST_MODE) {

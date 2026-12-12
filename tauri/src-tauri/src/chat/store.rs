@@ -19,6 +19,7 @@ use super::permissions::{self, ChatPermissions, PermissionDefaults, Suggestion};
 use super::runner::{self, ProcControl, RunMsg, Running};
 use super::stream::{self, RunEnd, StreamEvent, StreamLine};
 use super::summary;
+use crate::bots::model::Provider;
 use crate::claude_session::{OwnerGuard, OwnerRegistry, SessionOwner};
 use crate::error::{CortexError, CortexResult};
 use crate::gate::WriteGate;
@@ -161,6 +162,8 @@ pub struct TurnPlan {
     pub mcp_targets: Vec<crate::mcp_registry::scope::McpTarget>,
     /// T22a: the engine's output parser (`None`: Claude's stream-json).
     pub parser: Option<crate::bots::engine::BoxedParser>,
+    /// T31b: a bot chat's watchdog (`None`: off, and every other planner).
+    pub watchdog: Option<crate::bots::watchdog::ChatWatchdog>,
 }
 
 /// T22a: a bot chat's executable when its platform is not Claude Code (`None`: Claude, resolved as
@@ -226,6 +229,9 @@ pub struct CreateChatOpts {
     /// T18d: `ask` creates a Knowledge › Ask chat (read-only, main folder, no extra permissions).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ChatKind>,
+    /// T31c: the chat's agent (`claude`, `codex`, `qwen`, `grok`); absent = Claude Code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// What a denial box allows.
@@ -605,6 +611,8 @@ pub struct ChatStore {
     mcp_sink: Mutex<Option<McpCallSink>>,
     /// T22a: the executable of bot chats on another platform.
     bin_resolver: Mutex<Option<BinResolver>>,
+    /// T31c: area chats on another agent than Claude Code (without it they cannot be created).
+    area_agents: Mutex<Option<Arc<dyn super::area_agents::AreaAgents>>>,
     /// T22f: which bots' chats take attachments (without it: the bots resolved as Claude Code).
     file_reader: Mutex<Option<FileReader>>,
     /// T18d: prepares the turns of Ask chats (only `cortex_search` / `cortex_read`). Without it an
@@ -694,6 +702,38 @@ impl ChatStore {
     }
 
     /// T22a: the executable of a bot chat's turn on a platform other than Claude Code.
+    /// T31c: the engines of area chats on another agent.
+    pub fn set_area_agents(&self, a: Arc<dyn super::area_agents::AreaAgents>) {
+        *self.area_agents.lock().unwrap_or_else(|e| e.into_inner()) = Some(a);
+    }
+
+    fn area_agents(&self) -> Option<Arc<dyn super::area_agents::AreaAgents>> {
+        self.area_agents.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// T31c: the agent a new chat asks for: `None` = Claude Code; `Err` = it cannot be created.
+    fn agent_for_new(&self, wanted: Option<&str>, ask: bool) -> CortexResult<Option<Provider>> {
+        let Some(id) = wanted else {
+            return Ok(None);
+        };
+        let p = super::area_agents::parse_agent(id).ok_or_else(|| {
+            CortexError::InvalidData(format!("“{id}” is not an agent Cortex knows."))
+        })?;
+        if p == Provider::Claude {
+            return Ok(None);
+        }
+        if self.bot_mode || self.cortex_home || ask {
+            return Err(CortexError::InvalidData(
+                "Only an area chat can have another agent.".into(),
+            ));
+        }
+        let agents = self.area_agents().ok_or_else(|| {
+            CortexError::NotAvailable(format!("{}: not available in this window.", p.label()))
+        })?;
+        agents.usable(p).map_err(CortexError::NotAvailable)?;
+        Ok(Some(p))
+    }
+
     pub fn set_bin_resolver(&self, r: BinResolver) {
         *self.bin_resolver.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
     }
@@ -774,6 +814,7 @@ impl ChatStore {
             bot_full: Mutex::new(None),
             mcp_sink: Mutex::new(None),
             bin_resolver: Mutex::new(None),
+            area_agents: Mutex::new(None),
             file_reader: Mutex::new(None),
             ask_planner: Mutex::new(None),
             cortex_planner: Mutex::new(None),
@@ -1844,6 +1885,11 @@ impl ChatStore {
             mode = ChatMode::ReadOnly;
         }
         let ask = opts.kind == Some(ChatKind::Ask);
+        // T31c: another agent reads only (Edit is Claude Code only): the chat is born Read.
+        let agent = self.agent_for_new(opts.agent.as_deref(), ask)?;
+        if agent.is_some() {
+            mode = ChatMode::ReadOnly;
+        }
         if ask && (self.bot_mode || !workspace.is_main()) {
             return Err(CortexError::InvalidData(
                 "An Ask chat belongs to an area's main folder.".into(),
@@ -1861,8 +1907,12 @@ impl ChatStore {
             c
         } else {
             let mut c = Conversation::new(&pid, mode, workspace, self.project_defaults(&pid));
+            if let Some(p) = agent {
+                c.agent = Some(super::area_agents::agent_id(p).into());
+                c.permissions = ChatPermissions::default();
+            }
             // T33: no silent fallback (area chats; bot chats have no mode menu).
-            if mode != wanted && !self.bot_mode && !self.cortex_home {
+            if mode != wanted && !self.bot_mode && !self.cortex_home && agent.is_none() {
                 c.messages.push(Message::system(downgrade_line(
                     wanted,
                     mode,
@@ -1951,6 +2001,48 @@ impl ChatStore {
     pub fn duplicate(&self, project_id: &str, chat_id: &str) -> CortexResult<ChatSummary> {
         self.gate.check()?;
         let src = self.open(project_id, chat_id)?;
+        let mut copy = Self::copy_of(&src);
+        copy.messages.push(Message::system(format!(
+            "Duplicated from “{}”. At the first message Claude starts a new session and receives a summary of the latest exchanges.",
+            src.title
+        )));
+        self.insert_new(copy)
+    }
+
+    /// T31c: «Continue with another agent»: a new chat on `agent` with the same visible history; its
+    /// first turn gets the summary of the latest exchanges (the `restart_with_summary` path). The chat
+    /// it comes from keeps its agent (no switch mid-chat).
+    pub fn continue_with_agent(
+        &self,
+        project: &ProjectRef,
+        chat_id: &str,
+        agent: &str,
+    ) -> CortexResult<ChatSummary> {
+        self.gate.check()?;
+        let src = self.open(&project.id, chat_id)?;
+        if src.is_ask() {
+            return Err(ask_fixed());
+        }
+        let p = self.agent_for_new(Some(agent), false)?;
+        let mut copy = Self::copy_of(&src);
+        copy.agent = p.map(|p| super::area_agents::agent_id(p).to_string());
+        if p.is_some() || src.agent.is_some() {
+            // Another agent reads only; back on Claude Code from one, Read as a new chat starts.
+            copy.mode = ChatMode::ReadOnly;
+            copy.permissions = ChatPermissions::default();
+            copy.mode_set_by = None;
+        }
+        let who = p.unwrap_or(Provider::Claude).label();
+        copy.messages.push(Message::system(format!(
+            "Continued from “{}” with {who}. At the first message it starts a new session and receives a summary of the latest exchanges.",
+            src.title
+        )));
+        self.insert_new(copy)
+    }
+
+    /// A new chat with `src`'s visible history (without permission boxes), workspace, mode and
+    /// permissions; its first turn prepends the summary.
+    fn copy_of(src: &Conversation) -> Conversation {
         let mut copy = Conversation::new(
             &src.project_id,
             src.mode,
@@ -1977,10 +2069,11 @@ impl ChatStore {
         // T33b: a bot-set Full stays the bot's in the copy (rechecked at its turns).
         copy.mode_set_by = src.mode_set_by.clone();
         copy.resume_summary_pending = true;
-        copy.messages.push(Message::system(format!(
-            "Duplicated from “{}”. At the first message Claude starts a new session and receives a summary of the latest exchanges.",
-            src.title
-        )));
+        copy.agent = src.agent.clone();
+        copy
+    }
+
+    fn insert_new(&self, copy: Conversation) -> CortexResult<ChatSummary> {
         let id = copy.id.clone();
         {
             let mut inner = self.inner();
@@ -2012,6 +2105,12 @@ impl ChatStore {
         }
         if c.is_ask() {
             return Err(ask_fixed());
+        }
+        // T31c: a chat on another agent reads only.
+        if c.agent.is_some() && mode != ChatMode::ReadOnly {
+            return Err(CortexError::Conflict(
+                super::area_agents::EDIT_CLAUDE_ONLY.into(),
+            ));
         }
         let main = c.workspace.is_main() || c.workspace_lost;
         // T33: Full only in an area chat, only from the user's mode menu; on the main folder one
@@ -2962,9 +3061,42 @@ impl ChatStore {
             );
             return Ok(turn_id);
         }
+        // T31c: an area chat on another agent (never Ask nor Cortex's turns, which are Claude's).
+        let area_agent: Option<Result<Provider, String>> =
+            match (cortex, current.is_ask(), self.bot_mode, &current.agent) {
+                (None, false, false, Some(a)) => Some(
+                    super::area_agents::parse_agent(a)
+                        .filter(|p| *p != Provider::Claude)
+                        .ok_or_else(|| {
+                            format!("This chat's agent (“{a}”) is not one this Cortex knows.")
+                        }),
+                ),
+                _ => None,
+            };
+        let area_agent = match area_agent {
+            Some(Err(line)) => {
+                sink(started(false, None));
+                self.fail_before_start(
+                    cid,
+                    &pid,
+                    vec![line],
+                    FailureKind::Launch,
+                    None,
+                    &sink,
+                    via,
+                );
+                return Ok(turn_id);
+            }
+            Some(Ok(p)) => Some(p),
+            None => None,
+        };
         // T22a: a bot on another platform (never Ask nor Cortex's turns, which are Claude's).
-        let other_engine = match (cortex, current.is_ask()) {
-            (None, false) => self
+        let other_engine = match (cortex, current.is_ask(), area_agent) {
+            (_, _, Some(p)) => Some(match self.area_agents() {
+                Some(a) => a.bin(p),
+                None => Err(format!("{}: not available in this window.", p.label())),
+            }),
+            (None, false, None) => self
                 .bin_resolver
                 .lock()
                 .ok()
@@ -3049,8 +3181,9 @@ impl ChatStore {
         // Writing (Edit, Full or Bash): only with the lock; busy → this turn read-only.
         let mut mode = chat_mode;
         let mut perms = current.permissions.clone();
-        if current.is_ask() || cortex.is_some() {
-            // T18d: never writes, never needs the folder's lock (T23b: nor does Cortex).
+        if current.is_ask() || cortex.is_some() || area_agent.is_some() {
+            // T18d: never writes, never needs the folder's lock (T23b: nor does Cortex; T31c: nor
+            // does another agent, which reads only).
             mode = ChatMode::ReadOnly;
             perms = ChatPermissions::default();
         }
@@ -3135,6 +3268,23 @@ impl ChatStore {
                     return Ok(turn_id);
                 }
             }
+        } else if let Some(p) = area_agent {
+            match self.area_agents() {
+                Some(a) => Some(Arc::new(move |r: &TurnPlanRequest| a.plan(p, r)) as TurnPlanner),
+                None => {
+                    drop(guard);
+                    self.fail_before_start(
+                        cid,
+                        &pid,
+                        vec![format!("{}: not available in this window.", p.label())],
+                        FailureKind::Launch,
+                        None,
+                        &sink,
+                        via,
+                    );
+                    return Ok(turn_id);
+                }
+            }
         } else if current.is_ask() {
             match self.ask_planner.lock().ok().and_then(|g| g.clone()) {
                 Some(p) => Some(p),
@@ -3159,6 +3309,7 @@ impl ChatStore {
         let mut plan_guard: Option<PlanGuard> = None;
         let mut mcp_targets = vec![];
         let mut parser: Option<crate::bots::engine::BoxedParser> = None;
+        let mut watchdog: Option<crate::bots::watchdog::ChatWatchdog> = None;
         let planned = match planner {
             Some(plan) => plan(&TurnPlanRequest {
                 chat_id: cid.into(),
@@ -3185,6 +3336,7 @@ impl ChatStore {
                 plan_guard = Some(p.guard);
                 mcp_targets = p.mcp_targets;
                 parser = p.parser;
+                watchdog = p.watchdog;
                 p.args
             }),
             None => {
@@ -3235,7 +3387,12 @@ impl ChatStore {
             Ok(r) => r,
             Err(e) if other => {
                 drop(guard);
-                let line = format!("The bot's engine failed to start: {}: {e}", bin.display());
+                let who = if area_agent.is_some() {
+                    "The chat's agent"
+                } else {
+                    "The bot's engine"
+                };
+                let line = format!("{who} failed to start: {}: {e}", bin.display());
                 self.fail_before_start(
                     cid,
                     &pid,
@@ -3315,6 +3472,8 @@ impl ChatStore {
             mcp_targets,
             cortex,
             parser,
+            watchdog,
+            agent: area_agent.map(|p| super::area_agents::agent_id(p).to_string()),
         };
         std::thread::Builder::new()
             .name(format!("turno-{cid}"))
@@ -3361,8 +3520,14 @@ impl ChatStore {
             if let Some(d) = drain_deadline {
                 timeout = timeout.min(d.saturating_duration_since(now_i));
             }
+            if let Some(w) = &ctx.watchdog {
+                timeout = timeout.min(w.dog.poll);
+            }
             match running.rx.recv_timeout(timeout) {
                 Ok(RunMsg::Line(l)) => {
+                    if let Some(w) = ctx.watchdog.as_mut() {
+                        w.dog.activity();
+                    }
                     last_activity = Instant::now();
                     stalled = false;
                     let one_shot = ctx.cortex == Some(CortexKind::OneShot);
@@ -3396,6 +3561,19 @@ impl ChatStore {
                 let _ = self.save_now(&cid);
                 dirty = false;
                 last_save = now_i;
+            }
+            // T31b: a bot chat's turn silent past its limit is stopped, once, with its Attention.
+            if exited.is_none() && ctx.watchdog.as_mut().is_some_and(|w| w.dog.expired()) {
+                if let Some(w) = ctx.watchdog.take() {
+                    let minutes = w.dog.minutes();
+                    let _ = self.mutate(&cid, Save::Now, |c| {
+                        c.messages.push(Message::system(format!(
+                            "No output for {minutes} min: Cortex stopped the turn."
+                        )))
+                    });
+                    running.control.stop();
+                    (w.fired)(minutes);
+                }
             }
             if !stalled && exited.is_none() && now_i.duration_since(last_activity) >= inactivity {
                 stalled = true;
@@ -3439,6 +3617,17 @@ impl ChatStore {
                     calls,
                 });
             }
+        }
+        // T31c: who answered (history and search show it).
+        if let Some(agent) = ctx.agent.clone() {
+            let before = ctx.previous.clone();
+            let _ = self.mutate(&ctx.chat_id, Save::None, |c| {
+                for m in c.messages.iter_mut() {
+                    if m.role == Role::Assistant && !before.contains(&m.id) {
+                        m.agent = Some(agent.clone());
+                    }
+                }
+            });
         }
         self.finish(&mut ctx, end, &sink);
     }
@@ -3736,4 +3925,8 @@ struct TurnCtx {
     cortex: Option<CortexKind>,
     /// T22a: the engine's output parser (`None`: Claude's stream-json).
     parser: Option<crate::bots::engine::BoxedParser>,
+    /// T31b: a bot chat's watchdog.
+    watchdog: Option<crate::bots::watchdog::ChatWatchdog>,
+    /// T31c: the agent answering (not Claude Code): its answers are marked with it.
+    agent: Option<String>,
 }

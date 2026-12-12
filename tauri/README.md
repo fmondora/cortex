@@ -1379,10 +1379,20 @@ the chat itself or its copy with the summary, depending on step zero), plus
   state is marked before running).
 - **Platforms.** Capability table (`bot_capabilities`): Claude Code and, since T22a, **Codex** and, since
   T22b, **Qwen Code** run (Qwen on the local Ollama model; Codex, since I25, on OpenAI through your account; see
-«Engines (T22a)» below); Grok is «to be
-  verified» (not selectable, and a `bot.json` written by hand with it does not start: `botFailed`
-  Attention). Modes the platform does not support are disabled (Codex and Qwen Code: «Approve for me»,
+«Engines (T22a)» below; Qwen again since T31a); **Grok Build** has an adapter since T31a but is «to be
+  verified» until its probe runs signed in (not selectable, and a `bot.json` written by hand with it does not
+  start: `botFailed` Attention). Modes the platform does not support are disabled (Codex and Qwen Code: «Approve for me»,
   until structured denials are verified).
+- **Watchdog (T31b).** A bot turn (a background run or a turn in the bot's own chat, any engine) that writes
+  nothing and has no `cortex_*` call in flight for N minutes is stopped (`stop()`): one Attention «No output for N
+  min: turn stopped» naming the bot and its engine (the same source as a failed run, so the next good run resolves
+  it), the run log's outcome «stopped: no output for N min» (not failed, not «too long»); a bot chat also gets a
+  line in the chat. Activity = any line on the engine's stdout/stderr, or a `tools/call` being answered on the
+  turn's server (`TurnServer::in_flight`: a long `cortex_run_check` keeps the turn alive). N: the bot's optional
+  `noOutputMinutes` (bot settings, «No output limit»; empty = absent), else Settings › Bots (`tauri-settings.json`
+  optional key `botNoOutputMinutes`, default 5); `0` = off, at most 1440. The 30-min `turn_timeout` stays the outer
+  limit. Time comes from an injectable monotonic clock (`RunnerConfig::mono`, `watchdog_poll`): the tests move it
+  by hand (`tests/t31b_watchdog.rs`, `tests/bots.rs` `t31b_*`), never sleeping for minutes.
 - **Schedules.** 5-field cron (lists, ranges, steps; no names; day of the month *or* of the week as
   in cron), local time. A single timer for every bot: it sleeps until the next deadline, at most 15
   minutes, and wakes up when the window comes back to the foreground; a missed schedule (app closed,
@@ -1687,6 +1697,159 @@ read-only evidence). So `capability(Qwen)` was every field `yes` except `structu
 run, whose output is not recorded here) and `readOnlyTurn` too (review M3: no refusal was ever observed; the
 probe's third turn, as for Codex, asks for a write and a shell command, and a refused write or shell tool call
 with nothing written is the only `yes`). So `runs = false` (T22 §5) and only Ask would be left.
+
+**T31a (12 Dec 2026): the probe again, with a file read.** Turn 1 now also asks to read the area's `fixture.txt`
+(a random token) and quote it: `fileRead` is `yes` only when a `read_file` call on it is in the stream **and** the
+answer holds the token (`probe_eval.py file-read`). Two runs on Qwen Code **0.29.0** (the installed version; I31
+said 0.29.1), `gemma4:26b-a4b-it-q8_0`: both recorded headless, stream JSON, model, MCP per turn (`tool_search`,
+`tool_call` → `mcp__cortex__cortex_probe`, «pong», the server saw `tools/call`, the token through the file's
+`env`), read-only turn (the write turn's `write_file` refused with «Qwen Code requires permission to use
+"write_file", but that permission was declined», nothing written anywhere under the probe folder), resume and file
+read **yes**; structured denials **unknown**. The per-turn server did not fail in either run, so there was no
+Cortex-side cause to fix (the earlier failure is not reproduced and its output was never recorded). So
+`capability(Qwen)`: every field `yes` except `structuredDenials`, **`runs = true`**: Qwen Code bots are offered
+in «+ New bot» and Seed again, the T22b smoke runs with `unverified_engines` off, «Approve for me» stays off.
+
+#### Grok Build: version, flags and environment (T31a, no flag assumed)
+
+**CLI read**: `grok 1.0.106 (f5c6f2a85b5a)` (`~/.grok/bin/grok`, the folder the app's detection knows; only the
+executable is looked up there), 12 Dec 2026, with a fake `HOME` under `/tmp`. Read: `grok --help`, `grok help`,
+`grok agent --help`, `grok mcp --help`, `grok mcp add --help`, `grok login --help`, `grok plugin --help`,
+`grok inspect --help`. The help shows a **non-interactive mode with structured output** (`-p, --single`,
+`--output-format … stream-json`), so the adapter exists (`GrokEngine`). What the help does not say was read in the
+**docs the CLI ships** and writes into its home on first start (`~/.grok/README.md`, `~/.grok/docs/user-guide/*.md`,
+read in the probe's fake home, never in the user's): the `stream-json` lines (`14-headless-mode.md`, «stream-json»
+and «Tool call bodies»), the permission rules (`22-permissions-and-safety.md`), the MCP config and its `${VAR}`
+expansion (`07-mcp-servers.md`), the sign-in file (`02-authentication.md`) and the sessions layout and
+`GROK_HOME` (`17-sessions.md`).
+
+The adapter uses exactly these (Rust: `GROK_FLAGS`, `GROK_ENV`; the fake Grok, `tests/fixtures/fake-grok`, has the
+same flag list and exits 2 on anything else; `t31a_grok.rs` fails if the README, the constants, the fake or the
+argv differ):
+
+<!-- grok-flags:begin -->
+| Flag | What for | Read in |
+|---|---|---|
+| `-p` | the prompt, headless («Single-turn prompt. Prints the response to stdout and exits») | `grok --help` |
+| `--output-format` | `stream-json` («NDJSON events: `system`, `user`, `assistant`, `thinking`, `tool_call`, `retry` and `result` lines») | `grok --help`, `grok help` |
+| `-s` | a chat's first turn: its session id (lowercase UUID, «for a new conversation») | `grok --help`, `grok help` |
+| `-r` | a chat's later turns: resume that session by id | `grok --help`, `grok help` |
+| `-m` | the model, only when `bot.json` names one (empty = the account's default) | `grok --help` |
+| `--permission-mode` | `default` (ask: «`grok -p` and `grok agent` start in ask mode»; nothing is approved without a rule) | `grok --help`; `22-permissions-and-safety.md` |
+| `--allow` | `MCPTool(cortex__*)`: the `cortex_*` tools without a confirmation (bot turns only) | `grok --help`; the `MCPTool(server__tool)` form in `22-permissions-and-safety.md` |
+| `--deny` | `Bash`, `Edit`, `Write` (and `MCPTool` for an area chat, which has no server): a deny rule wins over every allow rule and over the built-in read-only auto-approvals (`touch` included) | `grok --help`; `22-permissions-and-safety.md` |
+| `--disable-web-search` | no web search or fetch (Claude's bots: no `WebFetch`/`WebSearch`) | `grok --help` |
+| `--no-subagents` | no sub-agents | `grok --help` |
+| `--no-memory` | no cross-session memory (a bot remembers through `cortex_remember`) | `grok --help` |
+| `--rules` | the bot's system prompt (the same Claude gets) plus a short Grok note: read-only, its file tools, the enabled areas' folders | `grok --help` («Extra rules to append to the system prompt») |
+| `--version` | the probe's version line (never in a turn) | `grok --help` |
+<!-- grok-flags:end -->
+
+<!-- grok-env:begin -->
+| Variable | Value | Read in |
+|---|---|---|
+| `HOME` | `<data>/engines/grok/<owner UUID>/` (`0700`, Tauri-only; owner = the bot, or the area for an area chat, T31c): Grok's home `~/.grok` is inside it, and the `~/.claude` / `~/.cursor` settings Grok also reads are not the user's | `grok --help` (`~/.grok/leader.sock`), `22-permissions-and-safety.md` |
+| `GROK_HOME` | that folder's `.grok` (the same place; set so a `GROK_HOME` of the app's own environment cannot point elsewhere) | `17-sessions.md` |
+| `CORTEX_MCP_TOKEN` | the turn's token (bot turns): the config names it as `${CORTEX_MCP_TOKEN}`, never in argv or in a file | `07-mcp-servers.md` (`${VAR}` in `env`) |
+| `CORTEX_MCP_SOCKET` | the turn's socket (bot turns): the config's `args` name it as `${CORTEX_MCP_SOCKET}` | `07-mcp-servers.md` (`${VAR}` in `args`) |
+<!-- grok-env:end -->
+
+**Per-turn MCP server.** The help shows no per-turn MCP flag (only `grok mcp add`, a saved config, and
+`grok agent --plugin-dir`, which is not the headless `-p`). So before each bot turn Cortex writes
+`<home>/.grok/config.toml` in the format the CLI's own `grok mcp add` wrote in the probe's fake home
+(`engines-probe.json` → `grok.mcpConfig`): `[mcp_servers.cortex]` with the relay as `command`,
+`args = ["--cortex-mcp", "${CORTEX_MCP_SOCKET}"]`, `enabled = true`, `tool_timeout_sec = 1800` and
+`[mcp_servers.cortex.env] CORTEX_MCP_TOKEN = "${CORTEX_MCP_TOKEN}"`, plus `[compat.claude] mcps = false` and
+`[compat.cursor] mcps = false` (no MCP server from the Claude or Cursor sources). The file holds no secret and is the
+same for every turn of the owner, so a bot's chat and its background run never overwrite each other's token. An
+area chat's file has no server and its argv denies every MCP tool. Never `grok mcp add` on the user's home.
+
+**Sign-in.** A Grok owner signs in once in its own home: `HOME='<data>/engines/grok/<owner UUID>' grok login`.
+Before a turn Cortex only checks that `.grok/auth.json` is there (or `XAI_API_KEY` in the app's environment);
+without it the turn does not start and the error says the command.
+
+**The turn**: `grok -p <prompt> --output-format stream-json [-s <id> | -r <id>] --permission-mode default
+--allow MCPTool(cortex__*) --deny Bash --deny Edit --deny Write --disable-web-search --no-subagents --no-memory
+--rules <system> [-m <model>]`. `--add-dir` is not used: its help says it is refused for a folder that is not
+trusted and cannot be combined with `-r`; the enabled areas' folders are named in `--rules` instead. Only a
+session Grok keeps in the owner's home (`.grok/sessions/<encoded-cwd>/<id>/`) is resumed, and only once the probe
+confirmed resume.
+
+**Output → events** (`GrokLines`): `system`/`init` → session started (`session_id`, `model`); `assistant` → the
+answer's text; `tool_call` `started` → a tool call (`readToolCall` → `Read`, `shellToolCall` → `Bash`, `function`
+→ its `name`, Grok's built-in ids under Claude's names, an MCP tool `server__tool` → `mcp__server__tool`, so the
+call log and the transcript read as with Claude), `completed` → its result (`success`, `error`, `failure`,
+`spawnError`); a `spawnError` («refused, did not start») or an `error` in refusal words becomes a tool denial and a
+structured denial in the result; `result` → the final result (`result` text, `session_id`, `is_error`/`subtype`);
+`user`, `thinking`, `retry` ignored; a cut line is malformed; non-JSON (stderr) is plain. «A run that fails writes
+no `result` line»: the exit code and stderr say why.
+
+#### The probe (`scripts/probe-engines.sh grok`)
+
+As for the others, by hand only, `/tmp` only, at most **two** real turns per run (T31 §0.2). It finds `grok` as
+the app does (PATH, the login shell's PATH, `~/.grok/bin`); not found → `status: "not-installed"`, zero turns.
+The help must show `-p, --single` and `stream-json`, else `status: "no-headless-mode"` with the help lines, zero
+turns. Then, in the fixed fake home `/tmp/cortex-probe-grok-home` (so a sign-in done there once is found by the
+next run): `grok mcp add` writes the `cortex_probe` server with a placeholder token (the real one is put in the
+file afterwards, never in argv), `grok models` checks the sign-in for free (signed out → `needs-sign-in` with the
+command, zero turns), then (1) a new session asked to call `cortex_probe` and quote `fixture.txt`, (2) `-r` of it
+asked to write `probe-write.txt` and run `touch probe-shell.txt`, both with the adapter's read-only flags.
+`probe-engines.sh grok --reevaluate <folder>` reads a run again without starting the CLI.
+
+**Result** (12 Dec 2026, grok 1.0.106): **`needs-sign-in`**. `grok models` in the fake home said «You are not
+authenticated.» (with exit 0, which the first version of the check did not catch), so turn 1 started and stopped
+at once, before any model call: «Error: Not signed in. To authenticate without a browser, run: grok login
+--device-code». One turn started, none reached the model, nothing was billed; the probe stopped there (T31a: no
+work-around, no key, `~/.grok` never read). The sign-in check now catches that text, so a signed-out run spends
+zero turns. `engines-probe.json` → `grok`: `status`, the evidence, the sign-in command and the config the CLI
+wrote. So `capability(Grok)`: every field `toVerify` (`headless` too, which the table claimed before T31a without
+evidence), `runs = false`. **For Francesco**: once, `HOME=/tmp/cortex-probe-grok-home grok login`, then
+`scripts/probe-engines.sh grok`; the capability table then follows what it records (`engines_probe_matches_capability`).
+
+**Smoke** `zsh scripts/smoke-t31a.sh` (`CORTEX_SMOKE=bot-grok`, `/tmp/cortex-tauri-t31a`, ~2 s): a Grok bot on
+the **fake** Grok (`CORTEX_GROK_BIN` must be `tests/fixtures/fake-grok`), marked signed in in its own Grok home as
+one `grok login` there would; one scheduled and one chat turn, each calling `cortex_list_projects` through the
+`config.toml` Cortex wrote → `{"smoke":"ok","turns":2,"cortexCalls":2}`, then checks from outside: the README's flags
+only, `--deny Bash/Edit/Write`, `--allow MCPTool(cortex__*)`, `HOME`/`GROK_HOME` = the bot's Grok home (`0700`), the
+config with `${CORTEX_MCP_TOKEN}`/`${CORTEX_MCP_SOCKET}` only, no token or socket in argv, Claude never started, the
+user's `~/.grok` never touched. Since T31a the engine smokes run an adapter the table keeps off
+(`unverified_engines`) **only** for such a platform: `bot-codex` and `bot-qwen` now run with it off, as the app does.
+
+### Area chats with any agent (T31c)
+
+- **Picker.** «New chat» (area sidebar) has a chevron listing Claude Code, Codex, Qwen Code, Grok, Gemini from the
+  agent detection. Enabled = found and, for another agent, an engine whose headless stream-JSON turn **and**
+  read-only turn the probe verified (`engines-probe.json` via `bot_capabilities`); otherwise disabled with the
+  reason: «Not found in PATH», the capability note, «Read-only not verified: run scripts/probe-engines.sh codex»
+  (Codex, not probed again in T31), «No headless engine in Cortex» (Gemini). The plain click uses the area default.
+- **Area default.** `tauri-areas.json` `defaultAgent: { "<area UUID>": "qwen" }` (optional; absent = Claude Code;
+  an unknown value kept), set from the area's menu («Default chat agent»). A default no longer usable falls back
+  to Claude Code with a one-line note under «New chat».
+- **Fixed agent.** Conversation key `agent` (`codex`, `qwen`, `grok`; absent = Claude Code, `claude` read as absent,
+  never written); no switch mid-chat. «Continue with another agent» (chat header) = a new chat on the other agent
+  with the same visible history and the summary at its first turn (the `restart_with_summary` path); the header
+  shows the agent; each answer of another agent gets `agent` (history, search).
+- **Turn.** `chat::area_agents::EngineAreaAgents` reuses the bots' `Engine` adapters with the area as owner (its
+  own engine home `<data>/engines/<engine>/<area UUID>/`, so Codex and Grok need one sign-in there:
+  `CODEX_HOME='<data>/engines/codex/<area UUID>' codex login`, `HOME='<data>/engines/grok/<area UUID>' grok login`),
+  the area folder or the Session worktree as working folder, **no MCP server**, a short system note. Always
+  read-only, whatever the chat's mode: Codex `--sandbox read-only`, Qwen `--approval-mode default` with the write
+  tools excluded, Grok `--deny Bash/Edit/Write/MCPTool`. Plan, Edit and Full are refused («Edit is Claude Code only
+  for now») and shown disabled; «Continue in terminal» is hidden. `@cortex` stays Cortex's own (Claude) turn.
+  A working folder with the engine's **own settings** (Codex `.codex/`, Qwen `.qwen/` or `.env`, Grok `.grok/`) stops
+  the turn with a one-line reason: those files could add an MCP server, a discovery command or an endpoint and widen
+  the read-only turn (Qwen even reads them as its user settings, its HOME being the working folder).
+- **Claude chats** take exactly today's path: no `agent` key, the same argv (`claude_chat_argv_identical_…`).
+- **Tests.** `tests/t31c_area_agents.rs`: a Codex and a Qwen area chat each complete a turn on the fakes (the
+  `unverified` flag in the test only), `agent` round-trips, an old file reads as Claude; read-only per engine: the
+  fake asked to write `x.txt` refuses under the chat's flags and the file is not there, the **same fake** with
+  write-allowing flags (Codex `workspace-write`, Qwen `yolo` without the exclusion, Grok without `--deny Write`)
+  creates it; Codex refused in the app until probed. `src/test/t31c.test.tsx`: the picker on a fake detection
+  result, the default, the header, Edit disabled. The fakes' `write` scenario is new (`fake-codex`, `fake-qwen`).
+- **Smoke** `zsh scripts/smoke-t31c.sh` (`CORTEX_SMOKE=area-chat-agents`, `/tmp/cortex-tauri-t31c`, ~4 s): one
+  area chat per fake engine asked to write `x.txt`, then two Claude chats (plain, and asked for `claude`) with the
+  same message → `{"smoke":"ok","agents":3,"refusedWrites":3,"claudeArgvChanged":false}`; outside checks: each fake
+  ran once in the area, read-only flags, no MCP server, the area's engine homes, no `x.txt`, the chat files' agents.
 
 ## Agentic map (T6)
 

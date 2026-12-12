@@ -108,9 +108,10 @@ fn input<'a>(
         add_dirs: dirs,
         model: None,
         session,
-        mcp_config: cfg,
+        mcp_config: Some(cfg),
         extra,
         cwd: Path::new("/tmp"),
+        area_chat: false,
     }
 }
 

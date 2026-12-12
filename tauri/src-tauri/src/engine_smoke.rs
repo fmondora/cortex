@@ -1,6 +1,7 @@
-//! T22a (I16), T22b (I19): the `bot-codex` and `bot-qwen` smokes (debug builds only). A bot runs on
-//! the **fake** engine CLI (`CORTEX_CODEX_BIN` / `CORTEX_QWEN_BIN`, refused unless the file says it is
-//! the fake: never the real CLI) in a `/tmp` data folder, with no help from the frontend:
+//! T22a (I16), T22b (I19), T31a (I31): the `bot-codex`, `bot-qwen` and `bot-grok` smokes (debug
+//! builds only). A bot runs on the **fake** engine CLI (`CORTEX_CODEX_BIN` / `CORTEX_QWEN_BIN` /
+//! `CORTEX_GROK_BIN`, refused unless the file says it is the fake: never the real CLI) in a `/tmp`
+//! data folder, with no help from the frontend:
 //! - one **scheduled** turn, on the injectable clock of the `bot-schedule` smoke (`CORTEX_FAKE_NOW`,
 //!   `CORTEX_FAKE_STEP`, honored only in these modes): the schedule `0 9 * * *`, the clock a little
 //!   before 9:00;
@@ -22,11 +23,14 @@ pub fn start(app: AppHandle) {
 pub fn start(_app: AppHandle) {}
 
 /// The runner may run an adapter the capability table does not let run yet
-/// (`RunnerConfig::unverified_engines`): only in a `bot-codex` / `bot-qwen` smoke whose engine
-/// variable points at the fake CLI.
+/// (`RunnerConfig::unverified_engines`): only in a `bot-codex` / `bot-qwen` / `bot-grok` smoke whose
+/// engine variable points at the fake CLI. T31a: and only for a platform the table keeps off (Grok);
+/// the `bot-codex` and `bot-qwen` smokes run with it off, as the app does.
 #[cfg(debug_assertions)]
 pub fn runs_unverified(mode: Option<&str>) -> bool {
-    drive::smoke_for(mode).is_some_and(|s| drive::fake_only(&s).is_ok())
+    drive::smoke_for(mode).is_some_and(|s| {
+        !crate::bots::model::capability(s.provider).runs && drive::fake_only(&s).is_ok()
+    })
 }
 
 #[cfg(not(debug_assertions))]
@@ -47,7 +51,7 @@ mod drive {
 
     /// The smoke's engine: platform, the variable naming the fake, the fake's marker, the bot's name.
     pub(super) struct Smoke {
-        provider: Provider,
+        pub(super) provider: Provider,
         bin_env: &'static str,
         marker: &'static str,
         fixture: &'static str,
@@ -69,6 +73,13 @@ mod drive {
                 marker: "FAKE Qwen Code CLI for the tests and the smokes",
                 fixture: "tests/fixtures/fake-qwen",
                 name: "Qwen smoke",
+            }),
+            Some(crate::smoke::GROK_MODE) => Some(Smoke {
+                provider: Provider::Grok,
+                bin_env: crate::bots::engine::ENV_GROK_BIN,
+                marker: "FAKE Grok Build CLI for the tests and the smokes",
+                fixture: "tests/fixtures/fake-grok",
+                name: "Grok smoke",
             }),
             _ => None,
         }
@@ -135,7 +146,7 @@ mod drive {
             .filter(|_| in_tmp(&state.gate.path()))
             .ok_or_else(|| {
                 CortexError::NotAvailable(
-                    "only with CORTEX_SMOKE=bot-codex or bot-qwen and a data folder in /tmp".into(),
+                    "only with CORTEX_SMOKE=bot-codex, bot-qwen or bot-grok and a data folder in /tmp".into(),
                 )
             })?;
         fake_only(&smoke)?;
@@ -174,6 +185,14 @@ mod drive {
             std::fs::create_dir_all(&home).map_err(|e| CortexError::io("Codex home", &e))?;
             std::fs::write(home.join(crate::bots::engine::CODEX_AUTH_FILE), "{}")
                 .map_err(|e| CortexError::io("Codex sign-in", &e))?;
+        }
+        if smoke.provider == Provider::Grok {
+            // T31a: as the user's one `grok login` in the bot's home (the fake reads nothing).
+            let home = crate::bots::engine::GrokEngine::home(&state.gate.path(), &bot.id);
+            let grok = home.join(".grok");
+            std::fs::create_dir_all(&grok).map_err(|e| CortexError::io("Grok home", &e))?;
+            std::fs::write(grok.join(crate::bots::engine::GROK_AUTH_FILE), "{}")
+                .map_err(|e| CortexError::io("Grok sign-in", &e))?;
         }
         let runner = Arc::clone(&bots.runner);
         let logs = |id: &str| bots.store.logs(id);

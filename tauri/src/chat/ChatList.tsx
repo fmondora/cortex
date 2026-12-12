@@ -1,12 +1,14 @@
 // Sidebar › Chat: + New chat, the recent ones, Archived (collapsible), menu Rename / Archive / Duplicate.
 
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, MoreHorizontal, Plus, SquareTerminal } from 'lucide-react'
+import { ChevronDown, ChevronRight, MoreHorizontal, Plus, SquareTerminal } from 'lucide-react'
 import type { ChatSummary } from '../ipc/types'
 import { useApp } from '../state/store'
 import { splitChats, useChats } from '../state/chats'
 import { useWork } from '../state/work'
 import { chatTitle, L, MODE_FULL_HINT, MODE_LABEL, P, T } from '../ui/labels'
+import { agentLabel, defaultAgentOf, plainChoice, useChatAgents } from './agents'
+import { AgentMenu, useAgentChoices } from './AgentPicker'
 
 function Row({ projectId, chat, current, active, writable }: { projectId: string; chat: ChatSummary; current: boolean; active: boolean; writable: boolean }) {
   const [menu, setMenu] = useState(false)
@@ -151,19 +153,55 @@ export function ChatList({ projectId }: { projectId: string }) {
 
   const { recent, archived } = splitChats(index?.chats ?? [], Date.now(), (id) => !!turns[id], archiveDays)
 
+  // T31c: the plain click uses the area's default agent (when usable), the chevron picks one.
+  const [picking, setPicking] = useState(false)
+  const defaultAgent = useChatAgents((s) => defaultAgentOf(s.defaults, projectId))
+  const choices = useAgentChoices(picking || !!defaultAgent)
+  const plain = plainChoice(defaultAgent, choices)
+
   return (
     <div className="-mx-2">
-      <button
-        type="button"
-        disabled={!writable}
-        title={writable ? L.newChat : L.readOnly}
-        data-nav
-        onClick={() => void useChats.getState().newChat(projectId)}
-        className="mb-2 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-45"
-      >
-        <Plus className="size-3.5" aria-hidden />
-        {L.newChat}
-      </button>
+      <div className="relative mb-2 flex items-center">
+        <button
+          type="button"
+          disabled={!writable}
+          title={writable ? (plain.agent === 'claude' ? L.newChat : `${L.newChat} · ${agentLabel(plain.agent)}`) : L.readOnly}
+          data-nav
+          data-testid="new-chat"
+          onClick={() => void useChats.getState().newChat(projectId, plain.agent)}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-45"
+        >
+          <Plus className="size-3.5" aria-hidden />
+          {L.newChat}
+          {plain.agent !== 'claude' && <span className="truncate text-[12px] font-normal text-muted">· {agentLabel(plain.agent)}</span>}
+        </button>
+        <button
+          type="button"
+          disabled={!writable}
+          aria-label="New chat with…"
+          aria-haspopup="menu"
+          aria-expanded={picking}
+          data-testid="new-chat-agent"
+          onClick={() => setPicking(!picking)}
+          className="rounded-lg p-1.5 text-muted hover:bg-hover hover:text-fg disabled:opacity-45"
+        >
+          <ChevronDown className="size-3.5" aria-hidden />
+        </button>
+        {picking && (
+          <AgentMenu
+            label="New chat with"
+            choices={choices}
+            onPick={(id) => void useChats.getState().newChat(projectId, id)}
+            onClose={() => setPicking(false)}
+            className="absolute top-full right-0 z-30 mt-1 w-64 rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg"
+          />
+        )}
+      </div>
+      {plain.note && (
+        <p className="mb-2 px-2.5 text-[12px] leading-5 text-muted" data-testid="default-agent-note">
+          {plain.note}
+        </p>
+      )}
       {index?.loaded && recent.length === 0 && archived.length === 0 && <p className="px-2.5 text-[13px] leading-5 text-muted">{P.noChatsInArea}</p>}
       <ul aria-label={L.recentChats} className="space-y-0.5">
         {recent.map((c) => (

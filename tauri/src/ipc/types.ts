@@ -53,6 +53,8 @@ export type AppSettings = {
   editorFontSize: number
   /** T21c: sidebar 2's width in px (240–480); absent = the default (300). */
   sidebar2Width?: number
+  /** T31b: Settings › Bots «No output limit» in minutes (0 = never); absent = 5. */
+  botNoOutputMinutes?: number
 }
 export type NotesView = 'knowledge' | 'folders'
 const isNotesView = (v: unknown): v is NotesView => v === 'knowledge' || v === 'folders'
@@ -218,6 +220,8 @@ export type Message = {
   via?: 'terminal' | 'cortex'
   /** T22f: files attached to a user message (copies in the chat's attachments folder). Optional: Swift ignores it. */
   attachments?: Attachment[]
+  /** T31c: who answered when the chat's agent is not Claude Code (`codex`, `qwen`, `grok`). */
+  agent?: string
 }
 /** T22f: an attached file. Rust: `chat::attachments::Attachment`. `path` is relative to the data folder. */
 export type Attachment = { name: string; path: string; size: number; mime: string }
@@ -250,6 +254,8 @@ export type Conversation = {
   kind?: ChatKind
   /** T33b: the bot that set Full (absent: the user's choice, or not Full). */
   modeSetBy?: ModeSetBy
+  /** T31c: the chat's agent for life (absent: Claude Code). */
+  agent?: string
   messages: Message[]
 }
 /** T33b: who set a chat's Full, when it was a bot. */
@@ -273,6 +279,8 @@ export type ChatSummary = {
   liveTerminalId?: string
   /** T18d: a Knowledge › Ask chat. */
   kind?: ChatKind
+  /** T31c: the chat's agent (absent: Claude Code). */
+  agent?: string
 }
 export type ChatIndex = { chats: ChatSummary[]; warnings: string[] }
 export type LockOwner = { kind: string; id: string; title: string }
@@ -286,7 +294,8 @@ export type ChatEvent =
   | { type: 'stalled'; seconds: number }
   | { type: 'failed'; messageId: string; failure: Failure }
   | { type: 'finished'; status: TurnStatus }
-export type CreateChatOpts = { mode?: ChatMode; workspace?: ChatWorkspace; kind?: ChatKind }
+/** T31c: `agent` = `codex`, `qwen` or `grok` (absent or `claude`: Claude Code). */
+export type CreateChatOpts = { mode?: ChatMode; workspace?: ChatWorkspace; kind?: ChatKind; agent?: string }
 export type PermissionGrant = { kind: 'rule'; rule: string } | { kind: 'projectServers' } | { kind: 'editMode' }
 export type GrantScope = 'chat' | 'project'
 export type Suggestion =
@@ -549,8 +558,9 @@ const isLocation = (v: unknown): v is Location => isObj(v) && keys(v, ['kind', '
 export function isAppSettings(v: unknown): v is AppSettings {
   return (
     isObj(v) &&
-    only(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize'], ['sidebar2Width']) &&
+    only(v, ['version', 'themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize'], ['sidebar2Width', 'botNoOutputMinutes']) &&
     (!('sidebar2Width' in v) || isNum(v.sidebar2Width)) &&
+    (!('botNoOutputMinutes' in v) || isNum(v.botNoOutputMinutes)) &&
     isNum(v.version) &&
     isStr(v.editorFont) &&
     isNum(v.editorFontSize) &&
@@ -567,8 +577,9 @@ export function isAppSettings(v: unknown): v is AppSettings {
 
 export function isAppSettingsPatch(v: unknown): v is AppSettingsPatch {
   if (!isObj(v)) return false
-  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize', 'sidebar2Width']
+  const allowed = ['themeId', 'variant', 'sidebar2Collapsed', 'lastLocation', 'terminalRenderer', 'claudeRenderer', 'chatAutoArchiveDays', 'notesView', 'editorFont', 'editorFontSize', 'sidebar2Width', 'botNoOutputMinutes']
   return (
+    (!('botNoOutputMinutes' in v) || isNum(v.botNoOutputMinutes)) &&
     Object.keys(v).every((k) => allowed.includes(k)) &&
     (!('sidebar2Width' in v) || orNull(isNum)(v.sidebar2Width)) &&
     (!('editorFont' in v) || isStr(v.editorFont)) &&
@@ -735,7 +746,8 @@ export const isAttachOutcome = (v: unknown): v is AttachOutcome =>
 
 export const isMessage = (v: unknown): v is Message =>
   isObj(v) &&
-  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice', 'via', 'attachments']) &&
+  only(v, ['id', 'role', 'text', 'date', 'status'], ['tool', 'failure', 'permissionNotice', 'via', 'attachments', 'agent']) &&
+  (v.agent === undefined || isStr(v.agent)) &&
   (v.attachments === undefined || (Array.isArray(v.attachments) && v.attachments.every(isAttachment))) &&
   (v.via === undefined || v.via === 'terminal' || v.via === 'cortex') &&
   isStr(v.id) &&
@@ -751,8 +763,9 @@ export const isConversation = (v: unknown): v is Conversation =>
   only(
     v,
     ['id', 'projectID', 'title', 'sessionStarted', 'createdAt', 'mode', 'workspace', 'permissions', 'knownMCPServers', 'messages'],
-    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans', 'kind', 'modeSetBy'],
+    ['claudeSessionID', 'updatedAt', 'model', 'lastTurnDirectory', 'archived', 'resumeSummaryPending', 'workspaceLost', 'turnActive', 'lastRun', 'terminalSpans', 'kind', 'modeSetBy', 'agent'],
   ) &&
+  (v.agent === undefined || isStr(v.agent)) &&
   (v.kind === undefined || v.kind === 'ask') &&
   (v.modeSetBy === undefined || (isObj(v.modeSetBy) && isStr(v.modeSetBy.botID) && isStr(v.modeSetBy.name))) &&
   (v.terminalSpans === undefined || (Array.isArray(v.terminalSpans) && v.terminalSpans.every(isTerminalSpan))) &&
@@ -764,7 +777,8 @@ export const isConversation = (v: unknown): v is Conversation =>
 
 export const isChatSummary = (v: unknown): v is ChatSummary =>
   isObj(v) &&
-  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview', 'liveTerminalId', 'kind']) &&
+  only(v, ['id', 'title', 'workspace', 'mode', 'createdAt', 'updatedAt', 'archived', 'lastTurn', 'permissions', 'knownMCPServers'], ['preview', 'liveTerminalId', 'kind', 'agent']) &&
+  (v.agent === undefined || isStr(v.agent)) &&
   (v.kind === undefined || v.kind === 'ask') &&
   (v.liveTerminalId === undefined || isStr(v.liveTerminalId)) &&
   isStr(v.id) &&
@@ -1323,6 +1337,8 @@ export type BotConfig = {
   triageInput?: boolean
   /** T20c: the language the bot replies in, a code of `REPLY_LANGUAGES` (absent = the language of the last message). */
   replyLanguage?: string
+  /** T31b: stop a turn with no output for that many minutes (0 = never; absent = Settings › Bots). */
+  noOutputMinutes?: number
 }
 export type BotActivity = 'idle' | 'running' | 'queued' | 'seeking'
 export type BotView = {
@@ -1360,6 +1376,8 @@ export type Capability = {
   mcpPerTurn: Cap
   readOnlyTurn: Cap
   structuredDenials: Cap
+  /** T31a: a turn reads a file with a file-read tool (the probe's `fileRead`). */
+  fileRead: Cap
   runs: boolean
   note: string | null
   /** T22a: the model a new bot on this platform starts with (Codex: the local Ollama one). */
@@ -1417,8 +1435,9 @@ const isBotAgent = (v: unknown): v is BotAgent => isObj(v) && keys(v, ['provider
 const BOT_KEYS = ['version', 'id', 'name', 'role', 'symbol', 'color', 'group', 'agent', 'permissionMode', 'enabledProjects', 'triggers', 'allowedHandoffTo', 'createdAt', 'pinned', 'paused', 'archived', 'memoryMode', 'disturb', 'dailyBudget']
 export const isBotConfig = (v: unknown): v is BotConfig =>
   isObj(v) &&
-  only(v, BOT_KEYS, ['themeId', 'triageInput', 'replyLanguage']) &&
+  only(v, BOT_KEYS, ['themeId', 'triageInput', 'replyLanguage', 'noOutputMinutes']) &&
   (v.triageInput === undefined || isBool(v.triageInput)) &&
+  (v.noOutputMinutes === undefined || isNum(v.noOutputMinutes)) &&
   (v.replyLanguage === undefined || isStr(v.replyLanguage)) &&
   isNum(v.version) &&
   isStr(v.id) &&
@@ -1475,7 +1494,7 @@ export const isBotDraft = (v: unknown): v is BotDraft =>
 export const isBotTemplate = (v: unknown): v is BotTemplate =>
   isObj(v) && keys(v, ['key', 'label', 'blurb', 'draft']) && isStr(v.key) && isStr(v.label) && isStr(v.blurb) && isBotDraft(v.draft)
 
-const CAP_KEYS = ['model', 'headless', 'streamJson', 'resume', 'mcpPerTurn', 'readOnlyTurn', 'structuredDenials'] as const
+const CAP_KEYS = ['model', 'headless', 'streamJson', 'resume', 'mcpPerTurn', 'readOnlyTurn', 'structuredDenials', 'fileRead'] as const
 export const isCapability = (v: unknown): v is Capability =>
   isObj(v) &&
   only(v, ['provider', 'label', ...CAP_KEYS, 'runs', 'note'], ['defaultModel']) &&

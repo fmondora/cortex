@@ -339,6 +339,8 @@ pub struct Capability {
     pub mcp_per_turn: Cap,
     pub read_only_turn: Cap,
     pub structured_denials: Cap,
+    /// T31a: a turn reads a file with a file-read tool and quotes it (the probe's `fileRead`).
+    pub file_read: Cap,
     /// The bot's turns really run (verified adapter). The others can be chosen and saved.
     pub runs: bool,
     /// Why a platform is disabled (the card's tooltip).
@@ -378,6 +380,9 @@ impl Capability {
     }
 }
 
+/// T31a: why Grok Build does not run yet (the probe's `needs-sign-in`).
+pub const GROK_NOTE: &str = "Grok Build: not verified yet. The probe needs Grok signed in once in its own folder (HOME=/tmp/cortex-probe-grok-home grok login, then scripts/probe-engines.sh grok).";
+
 pub fn capability(p: Provider) -> Capability {
     use Cap::*;
     match p {
@@ -391,6 +396,7 @@ pub fn capability(p: Provider) -> Capability {
             mcp_per_turn: Yes,
             read_only_turn: Yes,
             structured_denials: Yes,
+            file_read: Yes,
             runs: true,
             note: None,
             default_model: None,
@@ -409,15 +415,17 @@ pub fn capability(p: Provider) -> Capability {
             mcp_per_turn: Yes,
             read_only_turn: ToVerify,
             structured_denials: ToVerify,
+            // T31: Codex is not probed again (no real `codex` may run): its file read stays unverified.
+            file_read: ToVerify,
             runs: true,
             note: Some("Codex: structured permission denials and the read-only turn still to verify, so “Approve for me” stays off.".into()),
             // OpenAI's models through your account (sign in once per bot): empty = Codex's default.
             default_model: None,
         },
-        // T22b: as confirmed by the probe on Qwen Code 0.29.0 with the local Ollama model
-        // (`tauri/engines-probe.json`). Not confirmed: the per-turn `cortex` server (it failed in a
-        // later real run), the read-only turn (no refusal was ever seen; review M3) and structured
-        // denials. Without verified MCP no bot of it runs (T22 §5).
+        // T31a: as confirmed by the probe on Qwen Code 0.29.0 with the local Ollama model
+        // (`tauri/engines-probe.json`, 12 Dec 2026): the per-turn `cortex` server answered
+        // `cortex_probe`, a write and a shell command were refused with nothing written, and the
+        // fixture was read with `read_file` and quoted. Not confirmed: structured denials.
         Provider::Qwen => Capability {
             provider: p,
             label: p.label().into(),
@@ -425,25 +433,30 @@ pub fn capability(p: Provider) -> Capability {
             headless: Yes,
             stream_json: Yes,
             resume: Yes,
-            mcp_per_turn: ToVerify,
-            read_only_turn: ToVerify,
+            mcp_per_turn: Yes,
+            read_only_turn: Yes,
             structured_denials: ToVerify,
-            runs: false,
-            note: Some("Qwen Code: the Cortex tools in each turn and the read-only turn are still to verify, so its bots do not run.".into()),
+            file_read: Yes,
+            runs: true,
+            note: Some("Qwen Code: structured permission denials still to verify, so “Approve for me” stays off.".into()),
             default_model: Some(crate::agents::provider::DEFAULT_LOCAL_MODEL.into()),
         },
+        // T31a: the adapter exists (`GrokEngine`, from `grok --help` and the docs it ships), but the
+        // probe found Grok signed out in its fake home (`needs-sign-in`, `engines-probe.json`), so
+        // nothing is verified and no turn of it runs.
         Provider::Grok => Capability {
             provider: p,
             label: p.label().into(),
             model: ToVerify,
-            headless: Yes,
+            headless: ToVerify,
             stream_json: ToVerify,
             resume: ToVerify,
             mcp_per_turn: ToVerify,
             read_only_turn: ToVerify,
             structured_denials: ToVerify,
+            file_read: ToVerify,
             runs: false,
-            note: Some("Grok Build: per-turn MCP server and read-only still to verify.".into()),
+            note: Some(GROK_NOTE.into()),
             default_model: None,
         },
     }

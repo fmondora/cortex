@@ -1360,6 +1360,8 @@ export type Capability = {
   mcpPerTurn: Cap
   readOnlyTurn: Cap
   structuredDenials: Cap
+  /** T31a: a turn reads a file with a file-read tool (the probe's `fileRead`). */
+  fileRead: Cap
   runs: boolean
   note: string | null
   /** T22a: the model a new bot on this platform starts with (Codex: the local Ollama one). */
@@ -1475,7 +1477,7 @@ export const isBotDraft = (v: unknown): v is BotDraft =>
 export const isBotTemplate = (v: unknown): v is BotTemplate =>
   isObj(v) && keys(v, ['key', 'label', 'blurb', 'draft']) && isStr(v.key) && isStr(v.label) && isStr(v.blurb) && isBotDraft(v.draft)
 
-const CAP_KEYS = ['model', 'headless', 'streamJson', 'resume', 'mcpPerTurn', 'readOnlyTurn', 'structuredDenials'] as const
+const CAP_KEYS = ['model', 'headless', 'streamJson', 'resume', 'mcpPerTurn', 'readOnlyTurn', 'structuredDenials', 'fileRead'] as const
 export const isCapability = (v: unknown): v is Capability =>
   isObj(v) &&
   only(v, ['provider', 'label', ...CAP_KEYS, 'runs', 'note'], ['defaultModel']) &&

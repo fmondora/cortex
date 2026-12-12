@@ -18,10 +18,10 @@ const LOCAL = 'gemma4:26b-a4b-it-q8_0'
 const CODEX_NOTE = 'Codex: structured permission denials and the read-only turn still to verify, so “Approve for me” stays off.'
 const QWEN_NOTE = 'Qwen Code: the Cortex tools in each turn and the read-only turn are still to verify, so its bots do not run.'
 const CAPS: Capability[] = [
-  { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: true, note: CODEX_NOTE },
-  { provider: 'qwen', label: 'Qwen Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: QWEN_NOTE, defaultModel: LOCAL },
-  { provider: 'grok', label: 'Grok Build', model: 'toVerify', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
+  { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', fileRead: 'yes', runs: true, note: null },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', fileRead: 'toVerify', runs: true, note: CODEX_NOTE },
+  { provider: 'qwen', label: 'Qwen Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', fileRead: 'toVerify', runs: false, note: QWEN_NOTE, defaultModel: LOCAL },
+  { provider: 'grok', label: 'Grok Build', model: 'toVerify', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'toVerify', structuredDenials: 'toVerify', fileRead: 'toVerify', runs: false, note: 'to be verified' },
 ]
 
 async function start(bots: BotView[] = []) {

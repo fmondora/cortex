@@ -887,9 +887,10 @@ impl BotRunner {
             add_dirs: &add_dirs,
             model: bot.agent.model.as_deref(),
             session,
-            mcp_config,
+            mcp_config: Some(mcp_config),
             extra,
             cwd: dir,
+            area_chat: false,
         })
     }
 
@@ -918,9 +919,10 @@ impl BotRunner {
                 add_dirs: &add_dirs,
                 model: bot.agent.model.as_deref(),
                 session,
-                mcp_config,
+                mcp_config: Some(mcp_config),
                 extra,
                 cwd: dir,
+                area_chat: false,
             },
             settings,
         )
@@ -1067,9 +1069,10 @@ impl BotRunner {
                 add_dirs: &add_dirs,
                 model: bot.agent.model.as_deref(),
                 session,
-                mcp_config,
+                mcp_config: Some(mcp_config),
                 extra,
                 cwd: dir,
+                area_chat: false,
             },
             &self.data_dir,
         )?;
@@ -1091,12 +1094,12 @@ impl BotRunner {
 
     /// T22a: the executable of a bot chat's turn when it is not Claude Code (`None`: Claude, as
     /// the chat store resolves it; `Some(Err)`: the full message).
-    /// T22f: a bot whose chat turns read files with `Read` (Claude Code; the other engines' file
-    /// read is not verified by the probe).
+    /// T22f: a bot whose chat turns read files with a file-read tool. T31a: the engines whose file
+    /// read the probe verified (`fileRead`), Claude Code and, since T31a, Qwen Code.
     pub fn reads_files(&self, bot_id: &str) -> bool {
         self.store
             .get(bot_id)
-            .is_ok_and(|b| b.agent.provider == super::model::Provider::Claude)
+            .is_ok_and(|b| capability(b.agent.provider).file_read == super::model::Cap::Yes)
     }
 
     pub fn chat_bin(&self, bot_id: &str) -> Option<Result<PathBuf, String>> {

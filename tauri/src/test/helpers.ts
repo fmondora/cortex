@@ -353,8 +353,8 @@ export function makeBot(i: number, over: Partial<BotConfig> = {}, view: Partial<
 }
 
 export const FAKE_CAPS: Capability[] = [
-  { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', runs: true, note: null },
-  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'yes', structuredDenials: 'toVerify', runs: false, note: 'to be verified' },
+  { provider: 'claude', label: 'Claude Code', model: 'yes', headless: 'yes', streamJson: 'yes', resume: 'yes', mcpPerTurn: 'yes', readOnlyTurn: 'yes', structuredDenials: 'yes', fileRead: 'yes', runs: true, note: null },
+  { provider: 'codex', label: 'Codex', model: 'yes', headless: 'yes', streamJson: 'toVerify', resume: 'toVerify', mcpPerTurn: 'toVerify', readOnlyTurn: 'yes', structuredDenials: 'toVerify', fileRead: 'toVerify', runs: false, note: 'to be verified' },
 ]
 
 export const FAKE_DRAFT: BotDraft = {

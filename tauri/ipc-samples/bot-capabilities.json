@@ -10,7 +10,8 @@
     "readOnlyTurn": "yes",
     "structuredDenials": "yes",
     "runs": true,
-    "note": null
+    "note": null,
+    "fileRead": "yes"
   },
   {
     "provider": "codex",
@@ -23,7 +24,8 @@
     "readOnlyTurn": "yes",
     "structuredDenials": "toVerify",
     "runs": false,
-    "note": "Codex: per-turn MCP server and structured output still to verify."
+    "note": "Codex: per-turn MCP server and structured output still to verify.",
+    "fileRead": "toVerify"
   },
   {
     "provider": "qwen",
@@ -36,7 +38,8 @@
     "readOnlyTurn": "toVerify",
     "structuredDenials": "toVerify",
     "runs": false,
-    "note": "Qwen Code: per-turn MCP server and read-only still to verify."
+    "note": "Qwen Code: per-turn MCP server and read-only still to verify.",
+    "fileRead": "toVerify"
   },
   {
     "provider": "grok",
@@ -49,6 +52,7 @@
     "readOnlyTurn": "toVerify",
     "structuredDenials": "toVerify",
     "runs": false,
-    "note": "Grok Build: per-turn MCP server and read-only still to verify."
+    "note": "Grok Build: per-turn MCP server and read-only still to verify.",
+    "fileRead": "toVerify"
   }
 ]

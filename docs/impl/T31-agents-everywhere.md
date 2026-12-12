@@ -22,6 +22,11 @@ watchdog, **T31c** area chats with any detected agent. One commit per round.*
    it by hand.
 6. **Watchdog counts activity**, not only stdout: a line on stdout or an in-flight `cortex_*` call (e.g.
    `cortex_run_check`) keeps the turn alive. Default 5 min, per bot `noOutputMinutes` (0 = off).
+7. **Probe only what exists** (Francesco, 12 Dec 2026), Grok and Qwen alike. CLI not found (`agents/detect.rs`, same
+   detection as the app) → no probe, zero real turns, `status: "not-installed"` + date in `engines-probe.json`; caps
+   stay (`ToVerify`, `runs: false`); the round does not fail. CLI found but its help shows no non-interactive
+   structured mode → zero real turns (help only), `status: "no-headless-mode"` + the help lines. Real turns only when
+   both hold (Grok: at most two, §0.2). The report states, per engine, the status recorded and real turns spent.
 
 ## 1. T31a · Probe and engines
 

@@ -13,6 +13,7 @@
 
 use super::archive::{corrupt_warning, newer_warning, Archive, LoadFailure};
 use super::attachments::{self, AttachOutcome, Attachment, Refused};
+use super::full_mode;
 use super::model::*;
 use super::permissions::{self, ChatPermissions, PermissionDefaults, Suggestion};
 use super::runner::{self, ProcControl, RunMsg, Running};
@@ -615,6 +616,26 @@ fn ask_fixed() -> CortexError {
     )
 }
 
+/// T33: the one line a chat shows when Cortex lowers its mode (never silently).
+pub fn downgrade_line(from: ChatMode, to: ChatMode, reason: &str) -> String {
+    format!(
+        "Mode {} → {}: {reason}.",
+        from.short_label(),
+        to.short_label()
+    )
+}
+
+/// T33: the reasons of [`downgrade_line`].
+pub const DOWNGRADE_MAIN_FOLDER: &str =
+    "writing in the main area folder needs a confirmation (the mode menu below asks for it)";
+pub const DOWNGRADE_FULL_AREA: &str =
+    "Full in the main area folder needs the area's confirmation, which is missing or was revoked";
+pub const DOWNGRADE_FOLDER_CHANGE: &str = "writing does not carry over to another folder";
+pub const DOWNGRADE_NOT_HERE: &str = "only an area chat can be Full, and only by the user's choice";
+/// T33: `set_mode(Full)` on the main folder without the area's confirmation (the UI asks on it).
+pub const FULL_MAIN_FOLDER_CONFIRM: &str =
+    "Full in the main area folder needs a confirmation, once for this area.";
+
 fn not_found(what: &str) -> CortexError {
     CortexError::NotFound(format!("{what} not found."))
 }
@@ -937,10 +958,11 @@ impl ChatStore {
         }
         // T29b (M4): never onto a conversation another chat owns (a running turn, a terminal of
         // another chat) or holds (its own id): two chats would share one transcript.
-        let owner = self
-            .owners()
-            .and_then(|r| r.owner(&sid))
-            .filter(|o| !o.chat_id.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&cid)));
+        let owner = self.owners().and_then(|r| r.owner(&sid)).filter(|o| {
+            !o.chat_id
+                .as_deref()
+                .is_some_and(|c| c.eq_ignore_ascii_case(&cid))
+        });
         if let Some(o) = owner {
             return Err(CortexError::SessionBusy(format!(
                 "The Claude session {sid} is already open in {}: the chat keeps its own.",
@@ -983,7 +1005,9 @@ impl ChatStore {
                 .get(&pid)
                 .map(|l| {
                     l.iter()
-                        .filter(|s| !s.id.eq_ignore_ascii_case(except) && !inner.loaded.contains_key(&s.id))
+                        .filter(|s| {
+                            !s.id.eq_ignore_ascii_case(except) && !inner.loaded.contains_key(&s.id)
+                        })
                         .map(|s| s.id.clone())
                         .collect()
                 })
@@ -1034,11 +1058,22 @@ impl ChatStore {
         let workspace = sessions::resolve_workspace(&self.data_dir, &pid, &workspace)
             .map_err(CortexError::Conflict)?;
         let confirmed = started_in.is_some() && main_folder_write_confirmed;
-        let mut mode = started_in.unwrap_or_else(|| self.prefs().default_mode.unwrap_or_default());
-        if mode.writes() && workspace.is_main() && !confirmed {
+        let wanted = started_in.unwrap_or_else(|| self.prefs().default_mode.unwrap_or_default());
+        let mut mode = wanted;
+        // T33: Full is chosen in an open chat's menu, never carried in from a terminal record.
+        let mut reason = None;
+        if mode == ChatMode::Full {
             mode = ChatMode::ReadOnly;
+            reason = Some(DOWNGRADE_NOT_HERE);
+        } else if mode.writes() && workspace.is_main() && !confirmed {
+            mode = ChatMode::ReadOnly;
+            reason = Some(DOWNGRADE_MAIN_FOLDER);
         }
         let mut c = Conversation::new(&pid, mode, workspace, self.project_defaults(&pid));
+        if let Some(r) = reason {
+            c.messages
+                .push(Message::system(downgrade_line(wanted, mode, r)));
+        }
         c.title = title.trim().to_string();
         if c.title.is_empty() {
             c.title = DEFAULT_TITLE.into();
@@ -1649,6 +1684,50 @@ impl ChatStore {
         servers
     }
 
+    /// T33: the area's main folder may host Full chats (the user confirmed it once).
+    pub fn full_mode_confirmed(&self, project_id: &str) -> bool {
+        full_mode::confirmed(&self.data_dir, project_id)
+    }
+
+    /// T33: forgets the area's Full confirmation (area sidebar): the next Full on its main folder
+    /// asks again, and every Full chat there turns Read now (a running turn is stopped), with its
+    /// line, so the chat, its next turn and its terminal agree.
+    pub fn revoke_full_mode(&self, project_id: &str) -> CortexResult<()> {
+        self.gate.check()?;
+        full_mode::revoke(&self.data_dir, project_id)?;
+        let pid = up(project_id);
+        let full: Vec<String> = self
+            .list(&pid)
+            .chats
+            .into_iter()
+            .filter(|s| s.mode == ChatMode::Full)
+            .map(|s| s.id)
+            .collect();
+        for id in full {
+            let Ok(c) = self.open(&pid, &id) else {
+                continue;
+            };
+            if c.mode != ChatMode::Full || !(c.workspace.is_main() || c.workspace_lost) {
+                continue;
+            }
+            let cid = up(&id);
+            self.stop(&cid);
+            let line = downgrade_line(ChatMode::Full, ChatMode::ReadOnly, DOWNGRADE_FULL_AREA);
+            self.mutate(&cid, Save::Now, |c| {
+                c.mode = ChatMode::ReadOnly;
+                c.messages.push(Message::system(line));
+                c.touch();
+            })?;
+        }
+        Ok(())
+    }
+
+    /// T33: whether a chat in the main folder (or a lost worktree) passed the main-folder rule for
+    /// its mode: Full needs the area's confirmation, the others were confirmed by `set_mode`.
+    pub fn main_folder_mode_confirmed(&self, c: &Conversation) -> bool {
+        c.mode != ChatMode::Full || full_mode::confirmed(&self.data_dir, &c.project_id)
+    }
+
     /// T29b (T24 round 2, M4): a chat's extra permissions and known MCP servers, for a Claude terminal
     /// bound to it (the same rule source as its own turns). `None`: not readable.
     pub fn terminal_tools(
@@ -1699,9 +1778,16 @@ impl ChatStore {
         let workspace =
             sessions::resolve_workspace(&self.data_dir, &pid, &opts.workspace.unwrap_or_default())
                 .map_err(CortexError::Conflict)?;
-        let mut mode = opts
+        // T33: a chat is never born Full (not even by the UI): Full is picked in its mode menu.
+        if opts.mode == Some(ChatMode::Full) {
+            return Err(CortexError::InvalidData(
+                "A new chat never starts in Full: choose Full in the chat's mode menu.".into(),
+            ));
+        }
+        let wanted = opts
             .mode
             .unwrap_or_else(|| self.prefs().default_mode.unwrap_or_default());
+        let mut mode = wanted;
         if mode.writes() && workspace.is_main() {
             mode = ChatMode::ReadOnly;
         }
@@ -1722,7 +1808,16 @@ impl ChatStore {
             c.kind = Some(ChatKind::Ask);
             c
         } else {
-            Conversation::new(&pid, mode, workspace, self.project_defaults(&pid))
+            let mut c = Conversation::new(&pid, mode, workspace, self.project_defaults(&pid));
+            // T33: no silent fallback (area chats; bot chats have no mode menu).
+            if mode != wanted && !self.bot_mode && !self.cortex_home {
+                c.messages.push(Message::system(downgrade_line(
+                    wanted,
+                    mode,
+                    DOWNGRADE_MAIN_FOLDER,
+                )));
+            }
+            c
         };
         let id = c.id.clone();
         {
@@ -1860,11 +1955,24 @@ impl ChatStore {
         if c.is_ask() {
             return Err(ask_fixed());
         }
-        // A lost (or forged) worktree is not a worktree: same confirmation as the main folder.
-        if mode.writes()
-            && (c.workspace.is_main() || c.workspace_lost)
-            && !confirm_main_folder_write
-        {
+        let main = c.workspace.is_main() || c.workspace_lost;
+        // T33: Full only in an area chat, only from the user's mode menu; on the main folder one
+        // confirmation per area, remembered (`full_mode`) until revoked.
+        if mode == ChatMode::Full {
+            if self.bot_mode || self.cortex_home {
+                return Err(CortexError::NotAvailable(
+                    "Full is only for area chats: a bot chat or the Cortex chat is never Full."
+                        .into(),
+                ));
+            }
+            if main && !full_mode::confirmed(&self.data_dir, &c.project_id) {
+                if !confirm_main_folder_write {
+                    return Err(CortexError::Conflict(FULL_MAIN_FOLDER_CONFIRM.into()));
+                }
+                full_mode::confirm(&self.data_dir, &c.project_id)?;
+            }
+        } else if mode.writes() && main && !confirm_main_folder_write {
+            // A lost (or forged) worktree is not a worktree: same confirmation as the main folder.
             return Err(CortexError::Conflict(
                 "Writing in the main area folder needs a confirmation.".into(),
             ));
@@ -1898,8 +2006,15 @@ impl ChatStore {
         self.mutate(&cid, Save::Now, |c| {
             c.workspace = workspace.clone();
             c.workspace_lost = false;
+            let before = c.mode;
             if c.mode.writes() {
                 c.mode = ChatMode::ReadOnly;
+                // T33: the downgrade has its own line.
+                c.messages.push(Message::system(downgrade_line(
+                    before,
+                    c.mode,
+                    DOWNGRADE_FOLDER_CHANGE,
+                )));
             }
             let bash = if c.permissions.writes() {
                 " Bash was turned off (the rules stay)."
@@ -2371,6 +2486,10 @@ impl ChatStore {
             return Err(ask_fixed());
         }
         self.check_session_free(&cid)?;
+        // T33: in Full the chat's own rules are not passed (the user's settings decide).
+        if c.mode == ChatMode::Full {
+            return Err(CortexError::Conflict(permissions::FULL_DENIAL.into()));
+        }
         // Like `set_mode` (and like the Swift UI's confirmation): Edit on the main folder only with an
         // explicit confirmation.
         if grant == PermissionGrant::EditMode
@@ -2723,8 +2842,30 @@ impl ChatStore {
             }
         };
 
-        // Writing (Edit or Bash): only with the lock; busy → this turn read-only.
-        let mut mode = current.mode;
+        // T33: Full only where the user chose it and it still holds (an area chat; on the main folder
+        // the area's confirmation): otherwise the chat goes Read, with its line.
+        let mut chat_mode = current.mode;
+        if chat_mode == ChatMode::Full && cortex.is_none() && !current.is_ask() {
+            let reason = if self.bot_mode || self.cortex_home {
+                Some(DOWNGRADE_NOT_HERE)
+            } else if (current.workspace.is_main() || current.workspace_lost)
+                && !full_mode::confirmed(&self.data_dir, &pid)
+            {
+                Some(DOWNGRADE_FULL_AREA)
+            } else {
+                None
+            };
+            if let Some(r) = reason {
+                chat_mode = ChatMode::ReadOnly;
+                let line = downgrade_line(ChatMode::Full, chat_mode, r);
+                let _ = self.mutate(cid, Save::Now, |c| {
+                    c.mode = ChatMode::ReadOnly;
+                    c.messages.push(Message::system(line));
+                });
+            }
+        }
+        // Writing (Edit, Full or Bash): only with the lock; busy → this turn read-only.
+        let mut mode = chat_mode;
         let mut perms = current.permissions.clone();
         if current.is_ask() || cortex.is_some() {
             // T18d: never writes, never needs the folder's lock (T23b: nor does Cortex).
@@ -2846,7 +2987,7 @@ impl ChatStore {
                 directory: directory.clone(),
                 // T23b: a Cortex turn writes a note directly only from an Edit chat whose folder
                 // nobody else holds (else it asks, like a Read chat).
-                mode: match (cortex, current.mode) {
+                mode: match (cortex, chat_mode) {
                     (Some(_), ChatMode::Edit) if self.lock.holder(&project.root_path).is_some() => {
                         ChatMode::ReadOnly
                     }
@@ -2886,6 +3027,15 @@ impl ChatStore {
                     current.workspace.session_id.is_some(),
                     &attach_dirs,
                 )
+                // T33: an area chat's agent always knows its mode (bot, Ask and Cortex turns
+                // come from a planner, with their own system prompt).
+                .map(|a| {
+                    if self.bot_mode {
+                        a
+                    } else {
+                        runner::with_mode_line(a, runner::mode_line(mode, &perms))
+                    }
+                })
             }
         };
         let args = match planned {

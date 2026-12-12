@@ -80,7 +80,7 @@ function term(id: string, program: TerminalInfo['terminal']['program'], mode: Ch
 
 describe('labels', () => {
   it('the terminal uses the chat footer’s mode labels, from labels.ts', () => {
-    expect(MODE_LABEL).toEqual({ readOnly: 'Read', plan: 'Plan', edit: 'Edit' })
+    expect(MODE_LABEL).toEqual({ readOnly: 'Read', plan: 'Plan', edit: 'Edit', full: 'Full' })
     expect(FOOTER_MODE_LABEL).toBe(MODE_LABEL)
     expect(restartInModeQuestion('plan')).toBe('Restart Claude in Plan mode? A turn in progress is interrupted.')
     expect(terminalMode(term('a', 'claude', 'edit'))).toBe('edit')

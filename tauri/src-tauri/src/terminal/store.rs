@@ -35,6 +35,10 @@ pub fn terminal_tool_arguments(
     perms: &crate::chat::permissions::ChatPermissions,
     known_mcp: &[String],
 ) -> Vec<String> {
+    // T33: a Full chat's terminal is a plain terminal `claude`: no tool flags.
+    if mode == ChatMode::Full {
+        return vec![];
+    }
     let chat = crate::chat::runner::tool_arguments(mode, perms, known_mcp, true);
     let value = |flag: &str| {
         chat.iter()
@@ -1163,8 +1167,12 @@ impl TerminalStore {
                     self.changed(&p);
                 }
             }
-            claude_extra.push("--permission-mode".to_string());
-            claude_extra.push(mode.permission_mode().to_string());
+            // T33: Full (a bound Full chat only) forces no mode: the user's settings decide, as
+            // in a terminal `claude` (an explicit per-chat choice, I25).
+            if let Some(pm) = mode.permission_mode() {
+                claude_extra.push("--permission-mode".to_string());
+                claude_extra.push(pm.to_string());
+            }
             // Review fix (S2, round 2 M4): the tab's mode carries the chat's own rules for that mode,
             // from the same source (`chat::runner::tool_arguments`, with the bound chat's permissions
             // and MCP servers): its deny list in every mode (Read and Plan: no writing tool and no
@@ -1438,7 +1446,8 @@ impl TerminalStore {
                         && code.is_some_and(|c| c != 0)
                         && rt.started_at.elapsed().unwrap_or_default()
                             < self.config.resume_failure_window;
-                    let early = early.then(|| (rt.turns.clone(), std::mem::take(&mut rt.start_output)));
+                    let early =
+                        early.then(|| (rt.turns.clone(), std::mem::take(&mut rt.start_output)));
                     let fallback = rt.fallback.take();
                     let relaunch = rt.relaunch.take();
                     let follow = std::mem::take(&mut rt.chat_follow_pending);
@@ -1449,7 +1458,16 @@ impl TerminalStore {
                         .map(|(p, _)| p.clone());
                     let closing = inner.closing.remove(id) || project.is_none();
                     let fallback = fallback.zip(relaunch).filter(|_| !closing);
-                    (closing, project, reason, paused_minutes, program, fallback, early, follow)
+                    (
+                        closing,
+                        project,
+                        reason,
+                        paused_minutes,
+                        program,
+                        fallback,
+                        early,
+                        follow,
+                    )
                 };
                 let fallback = fallback.filter(|(f, _)| match &early {
                     Some((turns, output)) => {
@@ -1785,6 +1803,8 @@ impl TerminalStore {
             _ => None,
         };
         let (mode, confirmed) = match chat {
+            // T33: a Full chat's confirmation is the area's (`main_ok`), never the tab's.
+            Some((ChatMode::Full, main_ok)) => (ChatMode::Full, main_ok),
             Some((m, main_ok)) => (m, main_ok || record.main_folder_write_confirmed),
             None => (
                 record
@@ -1793,6 +1813,11 @@ impl TerminalStore {
                 record.main_folder_write_confirmed,
             ),
         };
+        // T33: Full only through a bound chat (the user's choice in its mode menu): a record read as
+        // Full without a readable chat starts in Read.
+        if mode == ChatMode::Full && chat.is_none() {
+            return ChatMode::ReadOnly;
+        }
         if mode.writes() && !confirmed && self.starts_in_main_folder(record) {
             return ChatMode::ReadOnly;
         }
@@ -2029,7 +2054,10 @@ impl TerminalStore {
         if reg.owner(&sid).is_some() {
             return;
         }
-        if let Ok(g) = reg.claim(&sid, SessionOwner::terminal(id, &r.title, r.chat_id.as_deref())) {
+        if let Ok(g) = reg.claim(
+            &sid,
+            SessionOwner::terminal(id, &r.title, r.chat_id.as_deref()),
+        ) {
             self.keep_claim(id, generation, &sid, g);
         }
     }

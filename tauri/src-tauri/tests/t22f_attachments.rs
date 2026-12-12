@@ -608,19 +608,23 @@ fn area_argv_gains_add_dir_only_with_attachments() {
     col.wait_finished(T);
     let (args, _) = env.calls().last().unwrap().clone();
     let sid = arg_after(&args, "--session-id").unwrap();
+    // T33: the turn adds the mode line after `arguments` (unchanged).
     assert_eq!(
         args,
-        runner::arguments(
-            "hello",
-            &sid,
-            false,
-            ChatMode::ReadOnly,
-            &perms,
-            &[],
-            None,
-            false
+        runner::with_mode_line(
+            runner::arguments(
+                "hello",
+                &sid,
+                false,
+                ChatMode::ReadOnly,
+                &perms,
+                &[],
+                None,
+                false
+            )
+            .unwrap(),
+            runner::mode_line(ChatMode::ReadOnly, &perms)
         )
-        .unwrap()
     );
     assert!(!args.iter().any(|a| a == "--add-dir"));
 

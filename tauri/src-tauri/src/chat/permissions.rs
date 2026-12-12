@@ -1055,6 +1055,9 @@ pub fn bash_proposal(command: &str) -> (Option<String>, Option<String>) {
     (Some(rule), note)
 }
 
+/// T33: why a Full chat cannot «Allow» a refused tool.
+pub const FULL_DENIAL: &str = "This chat is in Full: Claude Code's own settings decide permissions, and a chat turn cannot ask. Allow the tool in your Claude Code settings (permissions.allow) or use Continue in terminal, where Claude asks.";
+
 pub fn suggestion(
     denial: &ChatPermissionDenial,
     permissions: &ChatPermissions,
@@ -1065,6 +1068,14 @@ pub fn suggestion(
 ) -> Suggestion {
     let name = denial.tool_name.as_str();
     let explain = |t: String| Suggestion::Explain { text: t };
+    // T33: in Full no chat rule is passed, so no «Allow» could help: the refusal is explained.
+    if mode == ChatMode::Full {
+        return explain(if denial.kind == DenialKind::Unavailable {
+            format!("The tool {name} does not exist in this Claude Code session (your settings and MCP servers decide which tools exist in Full).")
+        } else {
+            format!("{name} was refused. {FULL_DENIAL}")
+        });
+    }
     if denial.kind == DenialKind::Unavailable {
         if name.starts_with("mcp__") && !permissions.project_servers {
             if let Some(server) = mcp_server_of_tool(name) {

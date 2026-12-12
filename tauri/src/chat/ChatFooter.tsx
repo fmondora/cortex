@@ -1,5 +1,6 @@
 // The quiet footer: «folder: <project or Session> · <mode> ▾», with the lock owner.
-// The menu changes mode and workspace; Edit on the main folder asks for confirmation.
+// The menu changes mode and workspace; Edit on the main folder asks for confirmation, Full (T33) once
+// per area.
 
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Lock, SquareTerminal } from 'lucide-react'
@@ -11,7 +12,11 @@ const MODE_HINT: Record<ChatMode, string> = {
   readOnly: 'Reads and searches, does not write.',
   plan: 'Proposes a plan, does not write.',
   edit: 'Can edit the files in the folder.',
+  full: 'Same tools as a terminal claude: Bash, your MCP servers. Your Claude Code settings decide.',
 }
+
+/** T33: the order of the mode menu (Full last: never a default, chosen here only). */
+const MODES: ChatMode[] = ['readOnly', 'plan', 'edit', 'full']
 
 /** Lock owner kinds are codes shared with Rust (`chat`, `terminale`, `sessione`): only the rendering is English. */
 export function lockKindLabel(kind: string): string {
@@ -56,7 +61,7 @@ export function ChatFooter({
   onContinueInTerminal?(): void
 }) {
   const [open, setOpen] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<ChatMode | null>(null)
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -75,7 +80,7 @@ export function ChatFooter({
 
   const pick = async (mode: ChatMode) => {
     const needsConfirm = await onMode(mode, false)
-    if (needsConfirm) setConfirming(true)
+    if (needsConfirm) setConfirming(mode)
     else setOpen(false)
   }
 
@@ -99,12 +104,15 @@ export function ChatFooter({
         onClick={() => {
           if (!open) onOpenMenu()
           setOpen(!open)
-          setConfirming(false)
+          setConfirming(null)
         }}
         className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover hover:text-fg disabled:opacity-60"
       >
         <span>
-          folder: <span className="text-fg">{folderLabel(conv, projectName)}</span> · {MODE_LABEL[conv.mode]}
+          folder: <span className="text-fg">{folderLabel(conv, projectName)}</span> ·{' '}
+          <span className={conv.mode === 'full' ? 'font-medium text-fg' : ''} data-testid="chat-mode">
+            {MODE_LABEL[conv.mode]}
+          </span>
         </span>
         <ChevronDown className="size-3" aria-hidden />
       </button>
@@ -134,26 +142,26 @@ export function ChatFooter({
       {open && (
         <div role="menu" className="absolute bottom-7 left-6 z-20 w-[300px] rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
           <p className="px-2 pt-1 pb-0.5 text-[12.5px] font-semibold text-muted">Mode</p>
-          {(['readOnly', 'plan', 'edit'] as ChatMode[]).map((m) => (
+          {MODES.map((m) => (
             <button key={m} type="button" role="menuitemradio" aria-checked={conv.mode === m} onClick={() => void pick(m)} className="flex w-full flex-col items-start rounded-lg px-2 py-1 text-left hover:bg-hover">
               <span className={conv.mode === m ? 'font-medium' : ''}>{MODE_LABEL[m]}</span>
               <span className="text-[11.5px] text-muted">{MODE_HINT[m]}</span>
             </button>
           ))}
           {confirming && (
-            <div className="m-1 rounded-lg border border-line bg-bubble px-2.5 py-2 text-[12.5px]">
-              {P.editMainFolderWarning}
+            <div role="alertdialog" className="m-1 rounded-lg border border-line bg-bubble px-2.5 py-2 text-[12.5px]" data-testid="mode-confirm">
+              {confirming === 'full' ? P.fullMainFolderWarning : P.editMainFolderWarning}
               <div className="mt-1.5 flex gap-2">
                 <button
                   type="button"
                   className="rounded-full bg-accent px-2.5 py-0.5 text-on-accent"
                   onClick={() => {
-                    void onMode('edit', true).then(() => setOpen(false))
+                    void onMode(confirming, true).then(() => setOpen(false))
                   }}
                 >
                   Confirm
                 </button>
-                <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={() => setConfirming(false)}>
+                <button type="button" className="rounded-full px-2.5 py-0.5 text-muted hover:text-fg" onClick={() => setConfirming(null)}>
                   {L.cancel}
                 </button>
               </div>

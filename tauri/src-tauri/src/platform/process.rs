@@ -1592,8 +1592,14 @@ mod tests {
             .replace("%dp0%\\node.exe\"\r\n)", "%dp0%\\sh.exe\"\r\n)");
         assert_eq!(npm_shim_target(&sh), None);
         assert_eq!(npm_shim_target("@echo off\r\necho %*\r\n"), None);
-        assert_eq!(npm_shim_target(&NPM_SHIM.replace("cli.js", "cli.exe")), None);
-        assert_eq!(npm_shim_target(&NPM_SHIM.replace("cli.js", "%X%cli.js")), None);
+        assert_eq!(
+            npm_shim_target(&NPM_SHIM.replace("cli.js", "cli.exe")),
+            None
+        );
+        assert_eq!(
+            npm_shim_target(&NPM_SHIM.replace("cli.js", "%X%cli.js")),
+            None
+        );
         assert_eq!(
             npm_shim_target(&NPM_SHIM.replace("\"%_prog%\"  ", "\"%_prog%\" a&b ")),
             None
@@ -1815,9 +1821,8 @@ mod windows_tests {
 
     fn printed_args(out: &std::process::Output) -> Vec<String> {
         let text = String::from_utf8_lossy(&out.stdout);
-        serde_json::from_str(text.trim()).unwrap_or_else(|e| {
-            panic!("{e}: {text} / {}", String::from_utf8_lossy(&out.stderr))
-        })
+        serde_json::from_str(text.trim())
+            .unwrap_or_else(|e| panic!("{e}: {text} / {}", String::from_utf8_lossy(&out.stderr)))
     }
 
     /// Review fix (T29b H1): an npm shim runs as `node.exe <cli.js>`: a multi-line system prompt and
@@ -1860,7 +1865,10 @@ mod windows_tests {
         let exe = shim.to_string_lossy().into_owned();
         assert!(batch_args_refused(&exe, &args).is_empty());
         let (launch, argv) = terminal_agent(&exe, &args).unwrap();
-        assert!(launch.to_ascii_lowercase().ends_with("node.exe"), "{launch}");
+        assert!(
+            launch.to_ascii_lowercase().ends_with("node.exe"),
+            "{launch}"
+        );
         assert!(argv[0].ends_with("cli.js"), "{argv:?}");
         assert_eq!(argv[1..], args[..]);
     }
@@ -1911,7 +1919,10 @@ mod windows_tests {
     fn git_and_curl_are_windows_programs() {
         assert!(curl_program().ends_with(r"System32\curl.exe"));
         let git = git_program();
-        assert!(git.to_string_lossy().to_ascii_lowercase().ends_with("git.exe"));
+        assert!(git
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with("git.exe"));
     }
 
     /// Review fix (T27 S2): a prompt with a line break for a `.cmd` agent leaves the argv.

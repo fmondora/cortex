@@ -261,11 +261,9 @@ fn codex_prepare_puts_the_token_and_its_own_home_in_the_environment() {
     let t = input(None, &cfg, &[], &extra);
     // I25: not signed in for this bot: no turn, and the error says the command with the bot's home.
     let home = data.join("engines/codex").join(BOT);
-    let err = engine::adapter(Provider::Codex)
-        .unwrap()
-        .prepare(&t, &data)
-        .err()
-        .expect("a turn without Codex's sign-in");
+    let Err(err) = engine::adapter(Provider::Codex).unwrap().prepare(&t, &data) else {
+        panic!("a turn without Codex's sign-in");
+    };
     assert!(matches!(err, CortexError::NotAvailable(_)), "{err:?}");
     assert!(
         err.message()

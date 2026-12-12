@@ -672,6 +672,20 @@ fn set_chat_mode(
     )
 }
 
+/// T33: the area's main folder may host Full chats (its sidebar shows «Revoke»).
+#[tauri::command]
+fn chat_full_mode_confirmed(project_id: String, state: State<'_, AppState>) -> CortexResult<bool> {
+    let p = state.project(&project_id)?;
+    Ok(state.chats.full_mode_confirmed(&p.id))
+}
+
+/// T33: forgets the area's Full confirmation (the next Full on its main folder asks again).
+#[tauri::command]
+fn revoke_chat_full_mode(project_id: String, state: State<'_, AppState>) -> CortexResult<()> {
+    let p = state.project(&project_id)?;
+    state.chats.revoke_full_mode(&p.id)
+}
+
 #[tauri::command]
 fn set_chat_workspace(
     project_id: String,
@@ -1070,10 +1084,8 @@ async fn set_terminal_mode(
     let p = state.project(&project_id)?;
     let ct = Arc::clone(&state.chat_terminals);
     let confirm = confirm_main_folder_write.unwrap_or(false);
-    blocking(move || {
-        ct.set_terminal_mode(&p, &id, mode, confirm, cols, rows, bytes_sink(on_data))
-    })
-    .await
+    blocking(move || ct.set_terminal_mode(&p, &id, mode, confirm, cols, rows, bytes_sink(on_data)))
+        .await
 }
 
 #[tauri::command]
@@ -5678,6 +5690,8 @@ pub fn run() {
             unarchive_chat,
             duplicate_chat,
             set_chat_mode,
+            chat_full_mode_confirmed,
+            revoke_chat_full_mode,
             set_chat_workspace,
             list_workspaces,
             send_message,

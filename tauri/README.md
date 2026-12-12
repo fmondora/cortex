@@ -8,7 +8,13 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T25b**: **release CI** (`../docs/impl/T25-updates.md` §3, improvement I27, CI side; T16b is on
+**Status: round T33a**: **chat mode Full** (`../docs/impl/T33-chat-mode-full.md`, improvement I33). An area
+chat can run with the same tools as a terminal `claude`: no tool flags, no forced permission mode, the user's
+settings and MCP servers. Never the default, picked in the chat's mode menu, one confirmation per area on the
+main folder (revocable in the area's sidebar). Every mode downgrade writes one line in the chat; every area turn
+tells the agent its mode. Details and limits in «Chat mode Full (T33)».
+
+Round T25b: **release CI**: **release CI** (`../docs/impl/T25-updates.md` §3, improvement I27, CI side; T16b is on
 hold). A `v*` tag runs `.github/workflows/release.yml`: it checks the tag against both versions, builds a universal
 `.app`, signs, notarizes and signs the updater artifacts **only for the secrets that exist**, and drafts a GitHub
 Release (always a draft; without signing and notarization a prerelease with a `…-UNSIGNED.zip` and no
@@ -4116,6 +4122,73 @@ be `RESUME_FROM_PRINT = false` in `compat.rs`, which however also switches off �
 for chats already started.
 
 At the end: `unset HOME CLAUDE_CONFIG_DIR` (or close the terminal) and `rm -rf $T`.
+
+## Chat mode Full (T33)
+
+**What «terminal-equivalent» means.** A Full chat turn is `claude -p <prompt> --output-format stream-json
+--verbose --include-partial-messages --session-id|--resume <id>` (plus `--model`, `--add-dir` for attachments and
+the mode line): **no** `--tools`, `--allowedTools`, `--disallowedTools`, `--permission-mode` or
+`--setting-sources`. Claude Code then loads the user's, the project's and the local settings, the user's MCP
+servers and every built-in tool (Bash included), exactly as a `claude` typed in a terminal in that folder. The
+chat's own extra permissions (Bash rules, MCP rules, «Area: settings loaded») are not passed in Full.
+
+**Its limit.** A chat turn is headless (`-p`): a tool that needs permission and that the user's settings do not
+allow (`permissions.allow`, `permissions.defaultMode`) is **refused, never asked**. The refusal arrives as a
+structured denial and shows the usual denial box, but in Full it proposes no «Allow» (a chat rule would not be
+passed): it says «<tool> was refused. This chat is in Full: Claude Code's own settings decide permissions, and a
+chat turn cannot ask. Allow the tool in your Claude Code settings (permissions.allow) or use Continue in
+terminal, where Claude asks.» `allow_denied` with a rule is refused in Full. So Full is as capable as the
+user's settings make it: with `defaultMode: default` and no allow rules even an edit is refused; with
+`acceptEdits` or `auto` it works as in the terminal. Cortex never adds `auto` or `bypassPermissions`.
+
+**Choosing it.** Only the chat's mode menu (`set_chat_mode`), or a bound chat through the terminal bar. Never a
+default: Settings › Chat does not list it, `agents.json` `chat.defaultMode: "full"` reads as Read, `create_chat`
+refuses `mode: full`. A bot chat or the Cortex chat refuses it (`NotAvailable`); Ask chats are fixed. No
+`cortex_*` tool, bot, pipeline, proposal or handoff calls `set_mode` (a test scans the sources). Full writes like
+Edit: it takes the folder's lock (busy → the turn runs read-only and the chat says so).
+
+**Main folder.** In a Session's worktree Full needs no confirmation. In the main folder the first Full of an area
+asks once («Full gives Claude the same tools as in a terminal…»); the answer is kept in
+`<data>/chat-full-mode.json` (`{ "version": 1, "areas": { "<AREA-UUID>": "<ISO date>" } }`, Tauri-only, read at
+every check; unreadable or newer → no area confirmed, never overwritten). The area's sidebar shows «Full in main
+folder · Revoke» while it holds; after Revoke the next Full asks again, and every Full chat of the main folder
+turns Read at once (a running turn is stopped), with its line. A chat file saying Full there without the
+confirmation (edited by hand) is lowered at its next turn, with its line.
+
+**Bots.** A bot never makes a chat Full, and it drives an existing Full chat (`cortex_send_to_chat`) only with a
+proposal unless it has «Full access»: `chat_writes_main` counts a Full chat as main wherever it is, since Bash
+and the user's MCP servers do not stay in a worktree.
+
+**Attachments.** In Full an attachments folder gets only `--add-dir` (there is no deny list): the agent can
+write to the copies, as a terminal `claude` could.
+
+**No silent downgrade.** Wherever Cortex lowers a chat's mode the chat gets one system line «Mode <from> →
+<to>: <reason>.»: a new chat whose default writes, in the main folder; a chat linked from a terminal started in a
+writing mode without the tab's confirmation (or a record saying Full); a folder change (Edit or Full → Read); Full
+in the main folder without the area's confirmation; a bot chat file saying Full. The busy-folder line («Writing in
+this folder is taken…: this turn starts read-only») stays as it was.
+
+**Mode line.** Every area chat turn ends with `--append-system-prompt "Cortex chat, mode <Mode>: …"` (one line,
+`chat::runner::mode_line`): Read/Plan «Read Glob Grep only, no Bash (or Bash only for: …), no file edits», Edit
+«Read Glob Grep Edit Write …», Full «same tools as a terminal claude; the user's Claude Code settings decide
+permissions, and a tool they do not allow is refused without asking». `runner::arguments` is byte-identical for
+Read, Plan and Edit; the line is appended after it. Bot, Ask and Cortex turns are unchanged (their planner has its
+own system prompt).
+
+**Terminal.** A Claude terminal bound to a Full chat starts with no `--permission-mode` and no tool flags (an
+explicit per-chat user choice, I25). The terminal bar's own menu does not offer Full; an unbound terminal record
+saying Full starts in Read. After a Revoke the chat is already Read (with its line), so its terminal starts in
+Read; a terminal already running keeps the process it started until it restarts.
+
+**Compatibility.** On disk the chat's `mode` is `"full"`. Swift reads an unknown mode as `.readOnly`
+(`try? decodeIfPresent`), Rust's `lenient` too; Swift never sees Full as a default.
+
+**Tests.** `src-tauri/tests/t33_chat_mode_full.rs` (argv per mode, area confirmation, downgrade lines, mode
+line, hard rule, denials), `t24a_terminal_mode.rs` (a Full chat's terminal), `src/test/t33.test.tsx` (menu,
+confirmation, footer and list label, Settings, Revoke).
+
+**To try by hand (Francesco, his window).** A Full chat on a real repo: run a project CLI and `gws auth status`;
+then Revoke in the area's sidebar and check that the chat says «Mode Full → Read: …» at once.
 
 ## Chat
 

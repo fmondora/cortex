@@ -693,7 +693,10 @@ fn another_early_failure_keeps_the_plain_message_and_does_not_retry() {
     let file = list.path().join("missing");
     let t = env(&missing_env(
         &file,
-        &[("FAKE_CLAUDE_MISSING_TEXT", "Error: --permission-mode is not allowed by policy")],
+        &[(
+            "FAKE_CLAUDE_MISSING_TEXT",
+            "Error: --permission-mode is not allowed by policy",
+        )],
     ));
     let (tid, old) = on_b_then_stopped(&t);
     std::fs::write(&file, format!("{B}\n")).unwrap();
@@ -814,7 +817,10 @@ fn chat_on_b(t: &T) -> (String, String, String) {
         t.conv(&chat).claude_session_id.as_deref() == Some(B)
     });
     t.ct.return_to_chat(&chat).unwrap();
-    assert_eq!(t.record(&tid).claude_session_history(), [old.clone()]);
+    assert_eq!(
+        t.record(&tid).claude_session_history(),
+        std::slice::from_ref(&old)
+    );
     (chat, tid, old)
 }
 
@@ -867,7 +873,7 @@ fn a_retry_that_cannot_start_goes_back_to_the_latest_and_the_chat_never_moves() 
     assert!(!t.terminals.is_running(&tid));
     let r = t.record(&tid);
     assert_eq!(r.claude_session_id.as_deref(), Some(B));
-    assert_eq!(r.claude_session_history(), [old.clone()]);
+    assert_eq!(r.claude_session_history(), std::slice::from_ref(&old));
     assert_eq!(t.conv(&chat).claude_session_id.as_deref(), Some(B));
     drop(elsewhere);
 }
@@ -897,7 +903,7 @@ fn a_stray_line_of_the_old_session_moves_nothing_back() {
     std::thread::sleep(Duration::from_millis(500));
     let r = t.record(&tid);
     assert_eq!(r.claude_session_id.as_deref(), Some(B));
-    assert_eq!(r.claude_session_history(), [old.clone()]);
+    assert_eq!(r.claude_session_history(), std::slice::from_ref(&old));
     assert_eq!(t.owners.owner(B).unwrap().id, tid);
     assert!(t.owners.owner(&old).is_none());
     t.stop(&tid);
@@ -988,7 +994,10 @@ fn relink_keeps_the_replaced_id_in_the_history() {
     // The same id again: nothing changes.
     t.terminals
         .relink(&tid, "3F2504E0-4F89-11D3-9A0C-0305E82C33FF", C, true);
-    assert_eq!(t.record(&tid).claude_session_history(), [B.to_string(), old]);
+    assert_eq!(
+        t.record(&tid).claude_session_history(),
+        [B.to_string(), old]
+    );
 }
 
 /// L1: an empty launch session never becomes the fallback; `/resume` alone is followed.

@@ -406,7 +406,10 @@ fn instructions(ctx: &mut Ctx) -> Vec<Instruction> {
                 // chats' attachments, review L4).
                 if ctx.opts.bot
                     && depth == 0
-                    && matches!(e.name.as_str(), "chats" | "registro" | crate::chat::attachments::DIR)
+                    && matches!(
+                        e.name.as_str(),
+                        "chats" | "registro" | crate::chat::attachments::DIR
+                    )
                 {
                     continue;
                 }

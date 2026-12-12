@@ -223,6 +223,10 @@ export type IpcClient = {
   unarchiveChat(projectId: string, chatId: string): Promise<ChatSummary>
   duplicateChat(projectId: string, chatId: string): Promise<ChatSummary>
   setChatMode(projectId: string, chatId: string, mode: ChatMode, confirmMainFolderWrite?: boolean): Promise<ChatSummary>
+  /** T33: the area's main folder may host Full chats (confirmed once). */
+  chatFullModeConfirmed(projectId: string): Promise<boolean>
+  /** T33: forgets the area's Full confirmation. */
+  revokeChatFullMode(projectId: string): Promise<void>
   setChatWorkspace(projectId: string, chatId: string, workspace: ChatWorkspace): Promise<ChatSummary>
   listWorkspaces(projectId: string): Promise<ChatWorkspace[]>
   /** T22f: `attachments` = the chat's copies (`attachFiles`, `attachPasted`), only when there are any. */
@@ -593,6 +597,8 @@ export const tauriClient: IpcClient = {
   unarchiveChat: (projectId, chatId) => call<ChatSummary>('unarchive_chat', { projectId, chatId }),
   duplicateChat: (projectId, chatId) => call<ChatSummary>('duplicate_chat', { projectId, chatId }),
   setChatMode: (projectId, chatId, mode, confirmMainFolderWrite) => call<ChatSummary>('set_chat_mode', { projectId, chatId, mode, confirmMainFolderWrite: confirmMainFolderWrite ?? null }),
+  chatFullModeConfirmed: (projectId) => call<boolean>('chat_full_mode_confirmed', { projectId }),
+  revokeChatFullMode: (projectId) => call<void>('revoke_chat_full_mode', { projectId }),
   setChatWorkspace: (projectId, chatId, workspace) => call<ChatSummary>('set_chat_workspace', { projectId, chatId, workspace }),
   listWorkspaces: (projectId) => call<ChatWorkspace[]>('list_workspaces', { projectId }),
   sendMessage: (projectId, chatId, text, onEvent, attachments) => call<string>('send_message', { projectId, chatId, text, attachments: attachments?.length ? attachments : null, onEvent: channel(onEvent) }),

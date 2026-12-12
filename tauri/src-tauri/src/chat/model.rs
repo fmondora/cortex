@@ -144,19 +144,27 @@ pub enum ChatMode {
     ReadOnly,
     Plan,
     Edit,
+    /// T33: the same tools as a `claude` typed in a terminal: no tool flags and no forced
+    /// `--permission-mode` (the user's own settings decide). Set only by the user in the UI, never
+    /// the default, never a bot chat's. On disk `"full"`: older readers (Swift's `try?`, Rust's
+    /// `lenient`) read an unknown mode as Read.
+    Full,
 }
 
 impl ChatMode {
-    pub fn permission_mode(self) -> &'static str {
+    /// The `--permission-mode` Cortex passes (`None`: Full, the user's settings decide).
+    pub fn permission_mode(self) -> Option<&'static str> {
         match self {
-            ChatMode::ReadOnly => "default",
-            ChatMode::Plan => "plan",
-            ChatMode::Edit => "acceptEdits",
+            ChatMode::ReadOnly => Some("default"),
+            ChatMode::Plan => Some("plan"),
+            ChatMode::Edit => Some("acceptEdits"),
+            ChatMode::Full => None,
         }
     }
 
+    /// Writes in the folder (takes the lock, needs the main-folder confirmation): Edit and Full.
     pub fn writes(self) -> bool {
-        self == ChatMode::Edit
+        matches!(self, ChatMode::Edit | ChatMode::Full)
     }
 
     pub fn short_label(self) -> &'static str {
@@ -164,22 +172,27 @@ impl ChatMode {
             ChatMode::ReadOnly => "Read",
             ChatMode::Plan => "Plan",
             ChatMode::Edit => "Edit",
+            ChatMode::Full => "Full",
         }
     }
 
+    /// `--tools` of the mode (Full: none, the flag is not passed).
     pub fn tools(self) -> Vec<&'static str> {
         match self {
             ChatMode::ReadOnly | ChatMode::Plan => vec!["Read", "Glob", "Grep"],
             ChatMode::Edit => vec!["Read", "Glob", "Grep", "Edit", "Write"],
+            ChatMode::Full => vec![],
         }
     }
 
+    /// `--disallowedTools` of the mode (Full: none, the flag is not passed).
     pub fn disallowed_tools(self) -> Vec<&'static str> {
         match self {
             ChatMode::ReadOnly | ChatMode::Plan => {
                 vec!["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]
             }
             ChatMode::Edit => vec!["MultiEdit", "NotebookEdit", "Bash"],
+            ChatMode::Full => vec![],
         }
     }
 }

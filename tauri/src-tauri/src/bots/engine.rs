@@ -161,10 +161,6 @@ fn session_like(id: &str) -> bool {
 
 /// A file under `dir`, at most `depth` folders down, whose lowercased name satisfies `f` (an
 /// engine's own session files; symlinks are not followed).
-fn any_file(dir: &Path, depth: u8, f: &dyn Fn(&str) -> bool) -> bool {
-    find_file(dir, depth, f).is_some()
-}
-
 fn find_file(dir: &Path, depth: u8, f: &dyn Fn(&str) -> bool) -> Option<PathBuf> {
     let it = std::fs::read_dir(dir).ok()?;
     it.flatten().find_map(|e| match e.file_type() {

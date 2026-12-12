@@ -180,7 +180,8 @@ export type CortexError = { kind: CortexErrorKind; message: string }
 
 /* ---------- Chat (chiavi come i file Swift: projectID, claudeSessionID, …) ---------- */
 
-export type ChatMode = 'readOnly' | 'plan' | 'edit'
+/** T33: `full` = the same tools as a terminal claude (set only in the chat's mode menu, never a default). */
+export type ChatMode = 'readOnly' | 'plan' | 'edit' | 'full'
 export type ChatWorkspace = { sessionID?: string; path?: string; title?: string }
 export type Role = 'user' | 'assistant' | 'system' | 'tool'
 export type MessageStatus = 'streaming' | 'complete' | 'interrupted' | 'error'
@@ -697,7 +698,7 @@ export function isCortexError(v: unknown): v is CortexError {
 const oneOf = <T extends string>(...xs: T[]) => (v: unknown): v is T => typeof v === 'string' && (xs as string[]).includes(v)
 const isRole = oneOf<Role>('user', 'assistant', 'system', 'tool')
 const isStatus = oneOf<MessageStatus>('streaming', 'complete', 'interrupted', 'error')
-const isMode = oneOf<ChatMode>('readOnly', 'plan', 'edit')
+const isMode = oneOf<ChatMode>('readOnly', 'plan', 'edit', 'full')
 const isFailureKind = oneOf<FailureKind>('generic', 'claudeNotFound', 'notAuthenticated', 'rateLimited', 'sessionNotFound', 'launch', 'exitCode', 'signal', 'stderrOnly', 'workspaceMissing', 'sessionInUse', 'malformedOutput', 'network')
 const isStrArray = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr)
 const isTool = (v: unknown): v is Tool => isObj(v) && only(v, ['id', 'name', 'summary'], ['isError', 'resultPreview', 'denial']) && isStr(v.id) && isStr(v.name) && isStr(v.summary)

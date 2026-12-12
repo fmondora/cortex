@@ -94,12 +94,14 @@ pub struct FullSettingsPatch {
 }
 
 /// Mode and inactivity from the `chat` key of `agents.json`, read like Swift: unknown mode →
-/// Read-only; inactivity out of range or missing → 120 s.
+/// Read-only; inactivity out of range or missing → 120 s. T33: Full is never a default: `"full"`
+/// reads as Read-only too.
 pub fn chat_prefs_from(value: &Value) -> (ChatMode, u64) {
     let mode = value
         .get("defaultMode")
         .cloned()
         .and_then(|v| serde_json::from_value::<ChatMode>(v).ok())
+        .filter(|m| *m != ChatMode::Full)
         .unwrap_or_default();
     let timeout = value
         .get("inactivityTimeout")
@@ -127,6 +129,11 @@ pub fn chat_view(agents: &AgentStore, app: &AppSettings) -> ChatSettingsView {
 }
 
 pub fn validate_chat(c: &ChatSettingsView) -> CortexResult<()> {
+    if c.default_mode == ChatMode::Full {
+        return Err(CortexError::Conflict(
+            "Full is never the default mode: choose it in a chat's mode menu.".into(),
+        ));
+    }
     if !INACTIVITY_RANGE.contains(&c.inactivity_timeout) {
         return Err(CortexError::Conflict(
             "The inactivity notice goes from 30 seconds to one hour.".into(),
@@ -140,6 +147,7 @@ pub fn mode_id(m: ChatMode) -> &'static str {
         ChatMode::ReadOnly => "readOnly",
         ChatMode::Plan => "plan",
         ChatMode::Edit => "edit",
+        ChatMode::Full => "full",
     }
 }
 

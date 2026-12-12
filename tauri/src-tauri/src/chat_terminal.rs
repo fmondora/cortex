@@ -201,7 +201,22 @@ impl ChatTerminals {
                 "Only a Claude Code terminal has a permission mode.".into(),
             ));
         }
-        if mode.writes() && !confirm_main_folder_write && terminals.starts_in_main_folder(&record) {
+        // T33: Full is a chat's mode (its menu, its area confirmation): a terminal takes it only
+        // through its bound chat's `set_mode`.
+        let bound = record
+            .chat_id
+            .as_ref()
+            .is_some_and(|cid| self.chats.open(&project.id, cid).is_ok());
+        if mode == ChatMode::Full && !bound {
+            return Err(CortexError::NotAvailable(
+                "Full is a chat mode: choose it in the chat's mode menu.".into(),
+            ));
+        }
+        if mode.writes()
+            && mode != ChatMode::Full
+            && !confirm_main_folder_write
+            && terminals.starts_in_main_folder(&record)
+        {
             return Err(CortexError::Conflict(MAIN_FOLDER_WRITE.into()));
         }
         if let Some(cid) = &record.chat_id {
@@ -231,10 +246,18 @@ impl TerminalLifecycle for ChatTerminals {
 
     fn chat_mode(&self, record: &TerminalRecord) -> Option<(ChatMode, bool)> {
         let cid = record.chat_id.as_ref()?;
-        self.chats
-            .open(&record.project_id, cid)
-            .ok()
-            .map(|c| (c.mode, c.workspace.is_main() && !c.workspace_lost))
+        self.chats.open(&record.project_id, cid).ok().map(|c| {
+            // T33: a Full chat in the main folder passed only with the area's confirmation.
+            let ok = c.workspace.is_main()
+                && !c.workspace_lost
+                && self.chats.main_folder_mode_confirmed(&c);
+            // T33b: a Full set by a bot that may no longer hold it starts the terminal in Read
+            // (the chat's own next turn writes the line).
+            if c.mode == ChatMode::Full && !self.chats.bot_full_holds(&c) {
+                return (ChatMode::ReadOnly, false);
+            }
+            (c.mode, ok)
+        })
     }
 
     fn chat_tools(

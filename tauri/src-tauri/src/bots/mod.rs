@@ -463,6 +463,7 @@ impl BotsService {
             run_id: "approvazione".into(),
             current_task: None,
             chain_parent: None,
+            chat_id: None,
             store: Arc::clone(&self.store),
             tasks: Arc::clone(&self.tasks),
             hub: Arc::clone(&self.hub),

@@ -4,8 +4,8 @@
 // the agentic map and agents for Agents. Then the Bots section and the Theme row.
 // It takes the area's theme, like the pane. ⌘B closes and reopens it; its right edge resizes it.
 
-import { useState } from 'react'
-import { Palette, Smile } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Palette, ShieldAlert, Smile } from 'lucide-react'
 import { ChatList } from '../chat/ChatList'
 import { AgentsList } from '../sessions/AgentsList'
 import { KnowledgeSources } from '../files/KnowledgeSources'
@@ -24,6 +24,7 @@ import { Sidebar2Frame } from './Sidebar2Frame'
 import { AreaMark } from './AreaMark'
 import { AreaIconPicker } from './AreaIconPicker'
 import { useAreaIcon } from '../state/areaIcons'
+import { useChats } from '../state/chats'
 
 function ThemeRow({ project }: { project: Project }) {
   const themes = useApp((s) => s.boot?.themes ?? [])
@@ -92,6 +93,54 @@ function IconRow({ project }: { project: Project }) {
       </button>
       {open && <AreaIconPicker area={project} onClose={() => setOpen(false)} />}
     </>
+  )
+}
+
+/** T33: shown only while the area's main folder may host Full chats: «Revoke» forgets the confirmation. */
+export function FullModeRow({ project }: { project: Project }) {
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  const api = useChats((s) => s.api)
+  // Asked again whenever a chat of the area changes mode (the confirmation is given in a chat's menu).
+  const fullChats = useChats((s) => (s.indexes[project.id]?.chats ?? []).filter((c) => c.mode === 'full').length)
+  const [confirmed, setConfirmed] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    api?.chatFullModeConfirmed(project.id).then(
+      (v) => live && setConfirmed(v),
+      () => live && setConfirmed(false),
+    )
+    return () => {
+      live = false
+    }
+  }, [api, project.id, fullChats])
+  if (!confirmed) return null
+  return (
+    <div className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px]" title={P.fullModeAreaHint} data-testid="full-mode-area">
+      <ShieldAlert className="size-3.5 text-muted" aria-hidden />
+      <span className="flex-1 shrink-0 text-muted">{P.fullModeArea}</span>
+      <button
+        type="button"
+        disabled={!writable}
+        className="rounded-md px-1.5 py-0.5 text-fg hover:bg-hover disabled:opacity-60"
+        onClick={() =>
+          void api?.revokeChatFullMode(project.id).then(
+            () => {
+              setError(null)
+              setConfirmed(false)
+            },
+            (e: unknown) => setError(String((e as { message?: string })?.message ?? e)),
+          )
+        }
+      >
+        {L.revoke}
+      </button>
+      {error && (
+        <span role="alert" className="min-w-0 truncate text-[12px] text-fg" title={error}>
+          {error}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -173,6 +222,7 @@ export function Sidebar2() {
             <div className="border-t border-line px-2 pt-2 pb-3">
               <IconRow project={project} />
               <ThemeRow project={project} />
+              <FullModeRow project={project} />
             </div>
           </aside>
         )

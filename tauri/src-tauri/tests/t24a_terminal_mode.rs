@@ -374,7 +374,7 @@ fn new_terminal_without_chat_uses_the_settings_default() {
         // The mode it started in is on the record (the tab shows it).
         let r = t.terminals.record(&tid).unwrap();
         assert_eq!(
-            r.permission_mode.map(|m| m.permission_mode()),
+            r.permission_mode.and_then(|m| m.permission_mode()),
             Some(expected),
             "{json:?}"
         );
@@ -395,8 +395,9 @@ fn continue_in_terminal_carries_the_chat_mode() {
                 .unwrap();
         screen.wait_count(PROMPT, 1);
         let args = t.last_launch();
-        assert_eq!(single_mode(&args), mode.permission_mode(), "{mode:?}");
-        read_tools_removed(&args, mode.permission_mode());
+        let expected = mode.permission_mode().unwrap();
+        assert_eq!(single_mode(&args), expected, "{mode:?}");
+        read_tools_removed(&args, expected);
         assert_eq!(
             t.terminals
                 .record(&info.terminal.id)
@@ -840,4 +841,65 @@ fn a_chats_bash_grant_reaches_its_terminal_from_the_same_source() {
         !edit.iter().any(|a| a == "--tools" || a == "--allowedTools"),
         "{edit:?}"
     );
+}
+
+/// T33: a terminal bound to a Full chat starts like a plain terminal `claude` (no mode, no tool
+/// flags); once the area's confirmation is revoked it starts in Read. Full is never a terminal's own.
+#[test]
+fn a_full_chats_terminal_forces_nothing_until_the_area_is_revoked() {
+    let t = env(AgentsJson::DefaultMode("plan"));
+    let chat = t.new_chat(ChatMode::Full);
+    assert_eq!(t.conv(&chat).mode, ChatMode::Full);
+    let screen = Screen::default();
+    let info =
+        t.ct.continue_in_terminal(&t.project(), &chat, 80, 24, true, screen.sink())
+            .unwrap();
+    screen.wait_count(PROMPT, 1);
+    let args = t.last_launch();
+    for flag in [
+        "--permission-mode",
+        "--tools",
+        "--allowedTools",
+        "--disallowedTools",
+    ] {
+        assert!(!args.iter().any(|a| a == flag), "{flag}: {args:?}");
+    }
+    assert!(arg_after(&args, "--session-id").is_some() || arg_after(&args, "--resume").is_some());
+    let tid = info.terminal.id.clone();
+    assert_eq!(
+        t.terminals.record(&tid).unwrap().permission_mode,
+        Some(ChatMode::Full)
+    );
+    t.ct.return_to_chat(&chat).unwrap();
+    // The terminal's own menu cannot pick Full without a bound chat.
+    let (plain, _s) = t.open_claude();
+    assert!(t
+        .ct
+        .set_terminal_mode(
+            &t.project(),
+            &plain,
+            ChatMode::Full,
+            true,
+            80,
+            24,
+            Screen::default().sink()
+        )
+        .is_err());
+    t.terminals.close(&plain).unwrap();
+    // Revoked: the chat turns Read at once (with its line), and so does its terminal.
+    t.chats.revoke_full_mode(PID).unwrap();
+    let c = t.conv(&chat);
+    assert_eq!(c.mode, ChatMode::ReadOnly);
+    assert_eq!(
+        c.messages
+            .iter()
+            .filter(|m| m.text.starts_with("Mode Full → Read:"))
+            .count(),
+        1
+    );
+    let screen = Screen::default();
+    t.ct.continue_in_terminal(&t.project(), &chat, 80, 24, true, screen.sink())
+        .unwrap();
+    screen.wait_count(PROMPT, 1);
+    assert_eq!(single_mode(&t.last_launch()), "default");
 }

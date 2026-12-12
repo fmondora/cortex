@@ -144,19 +144,27 @@ pub enum ChatMode {
     ReadOnly,
     Plan,
     Edit,
+    /// T33: the same tools as a `claude` typed in a terminal: no tool flags and no forced
+    /// `--permission-mode` (the user's own settings decide). Set only by the user in the UI, never
+    /// the default, never a bot chat's. On disk `"full"`: older readers (Swift's `try?`, Rust's
+    /// `lenient`) read an unknown mode as Read.
+    Full,
 }
 
 impl ChatMode {
-    pub fn permission_mode(self) -> &'static str {
+    /// The `--permission-mode` Cortex passes (`None`: Full, the user's settings decide).
+    pub fn permission_mode(self) -> Option<&'static str> {
         match self {
-            ChatMode::ReadOnly => "default",
-            ChatMode::Plan => "plan",
-            ChatMode::Edit => "acceptEdits",
+            ChatMode::ReadOnly => Some("default"),
+            ChatMode::Plan => Some("plan"),
+            ChatMode::Edit => Some("acceptEdits"),
+            ChatMode::Full => None,
         }
     }
 
+    /// Writes in the folder (takes the lock, needs the main-folder confirmation): Edit and Full.
     pub fn writes(self) -> bool {
-        self == ChatMode::Edit
+        matches!(self, ChatMode::Edit | ChatMode::Full)
     }
 
     pub fn short_label(self) -> &'static str {
@@ -164,22 +172,27 @@ impl ChatMode {
             ChatMode::ReadOnly => "Read",
             ChatMode::Plan => "Plan",
             ChatMode::Edit => "Edit",
+            ChatMode::Full => "Full",
         }
     }
 
+    /// `--tools` of the mode (Full: none, the flag is not passed).
     pub fn tools(self) -> Vec<&'static str> {
         match self {
             ChatMode::ReadOnly | ChatMode::Plan => vec!["Read", "Glob", "Grep"],
             ChatMode::Edit => vec!["Read", "Glob", "Grep", "Edit", "Write"],
+            ChatMode::Full => vec![],
         }
     }
 
+    /// `--disallowedTools` of the mode (Full: none, the flag is not passed).
     pub fn disallowed_tools(self) -> Vec<&'static str> {
         match self {
             ChatMode::ReadOnly | ChatMode::Plan => {
                 vec!["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]
             }
             ChatMode::Edit => vec!["MultiEdit", "NotebookEdit", "Bash"],
+            ChatMode::Full => vec![],
         }
     }
 }
@@ -191,6 +204,25 @@ impl ChatMode {
 #[serde(rename_all = "camelCase")]
 pub enum ChatKind {
     Ask,
+}
+
+/// T33b: who set the chat's mode, when it was a bot (`modeSetBy`, new optional key: Swift and older
+/// Cortex ignore it). Kept only while the mode is Full; the user's own choice clears it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ModeSetBy {
+    #[serde(rename = "botID")]
+    pub bot_id: String,
+    pub name: String,
+}
+
+/// A present but unreadable `modeSetBy` reads as an unknown bot (never a bot that holds Full), so a
+/// damaged key lowers the chat at its next turn instead of turning a bot's Full into the user's.
+fn lenient_set_by<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ModeSetBy>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(Some(serde_json::from_value(v).unwrap_or(ModeSetBy {
+        bot_id: String::new(),
+        name: "an unknown bot".into(),
+    })))
 }
 
 /// An unknown kind (a later version's) reads as an ordinary chat.
@@ -580,6 +612,14 @@ pub struct Conversation {
         deserialize_with = "lenient_kind"
     )]
     pub kind: Option<ChatKind>,
+    /// T33b: the bot that set Full (absent: the user's choice, or not Full).
+    #[serde(
+        rename = "modeSetBy",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_set_by"
+    )]
+    pub mode_set_by: Option<ModeSetBy>,
     #[serde(default)]
     pub messages: Vec<Message>,
 }
@@ -636,6 +676,7 @@ impl Conversation {
             turn_active: false,
             terminal_spans: vec![],
             kind: None,
+            mode_set_by: None,
             messages: vec![],
         }
     }

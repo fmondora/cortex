@@ -20,6 +20,7 @@ import { platform, shortcutText } from './platform'
 const secretStore = () => (platform() === 'windows' ? 'Windows Credential Manager' : 'macOS Keychain')
 
 export const L = {
+  revoke: 'Revoke',
   // Rail
   navigation: 'Navigation',
   attention: 'Attention',
@@ -346,7 +347,17 @@ export const UPDATES = {
 }
 
 /** The chat modes' short labels: the chat footer, Settings › Chat and (T24a) the Claude terminal tab. */
-export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'Plan', edit: 'Edit' }
+export const MODE_LABEL: Record<ChatMode, string> = { readOnly: 'Read', plan: 'Plan', edit: 'Edit', full: 'Full' }
+
+/** T33b: the chat's mode as shown, with the bot that set Full («Full · set by <bot>»). */
+export const chatModeLabel = (conv: { mode: ChatMode; modeSetBy?: { name: string } }) =>
+  conv.mode === 'full' && conv.modeSetBy ? `${MODE_LABEL.full} · set by ${conv.modeSetBy.name}` : MODE_LABEL[conv.mode]
+
+/** T33: the chat list's «Full» badge. */
+export const MODE_FULL_HINT = 'This chat runs in Full: the same tools as a terminal claude.'
+
+/** T33: the modes a default (Settings › Chat) or a terminal's own menu can take: never Full. */
+export const DEFAULT_MODES: ChatMode[] = ['readOnly', 'plan', 'edit']
 
 /** T24a: the confirmation before a running Claude terminal restarts in another mode. */
 export const restartInModeQuestion = (mode: ChatMode) => `Restart Claude in ${MODE_LABEL[mode]} mode? A turn in progress is interrupted.`
@@ -437,6 +448,10 @@ export const P = {
   confirmEditMainFolder: 'Switch to Edit: Claude will be able to write in the area’s main folder, not in a worktree.',
   areaNote: 'Area note',
   editMainFolderWarning: 'Claude will be able to write in the area’s main folder, not in a worktree.',
+  fullMainFolderWarning:
+    'Full gives Claude the same tools as in a terminal (Bash, your MCP servers) in the area’s main folder; your Claude Code settings decide what runs without asking. Confirm once for this area: you can revoke it in the area’s sidebar.',
+  fullModeArea: 'Full in main folder',
+  fullModeAreaHint: 'Chats of this area may run in Full in its main folder. Revoke to be asked again.',
   botChatFooter: 'The bot reads in its folder and in the enabled areas; it acts only with Cortex’s tools, according to its permissions. “From now on …” proposes a rule.',
   readOnlyTurnInArea: 'a read-only Claude Code turn, in the area folder.',
   // T18b

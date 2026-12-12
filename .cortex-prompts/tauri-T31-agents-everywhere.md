@@ -25,6 +25,10 @@ Notes for these rounds:
   `qwen --help` (and subcommand help) may be read. If Grok needs a sign-in in the fake home, record
   `needs-sign-in` with the command for Francesco and stop probing Grok: do not work around it. Never run the real
   `claude` or `codex`, not even `--help` beyond what README already records.
+- **T31a — probe only what exists (spec §0.7), Grok and Qwen alike.** CLI not found (`agents/detect.rs`) → no
+  probe, zero real turns, `status: "not-installed"` + date, caps unchanged, round not failed. Found but no
+  non-interactive structured mode in its help → zero real turns, `status: "no-headless-mode"` + the help lines.
+  Real turns only when both hold. Report, per engine: status recorded and real turns spent.
 - **T31a**: capabilities flip to `Yes` only from what the probe recorded; commit the updated
   `engines-probe.json`. Grok adapter only if the help shows a non-interactive structured mode; otherwise document
   Grok as terminal-only with the help lines that prove it.

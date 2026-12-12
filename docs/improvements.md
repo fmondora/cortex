@@ -1293,4 +1293,64 @@ Claude Code, Codex, Grok, Qwen Code.*
 - Claude chats unchanged: existing tests green.
 - Attachments and `@cortex` behave per engine as in bot chats (attachments only where the turn reads files, T22f).
 
+**Bots.** *Francesco uses Qwen Code (local Ollama) and Grok every day and wants bots on them too.*
+- Today: `capability()` (`bots/model.rs:384`) runs Claude and Codex. Qwen `runs: false` (`:431`): per-turn `cortex`
+  MCP failed in a later real run, read-only never proven. Grok `runs: false` (`:445`): nothing verified, and
+  `bots/engine.rs:153` has `Provider::Grok => None`. Bots «got stuck» until a few days ago: cause unknown, symptom
+  not yet given by Francesco. A bot turn waits up to 30 min (`turn_timeout`, `bots/runner.rs:73`).
+- (a) Real probe on the installed CLIs (Qwen Code 0.29.1, local; grok 1.0.104, his xAI account, small cost), on
+  `/tmp` fixtures only: a headless turn must call a `cortex_*` tool; a read-only turn must have a write refused.
+  A capability goes to `Yes` only from that evidence, recorded in `tauri/engines-probe.json`.
+- (b) Grok engine. The installed `grok --help` shows `-p/--single`, `--output-format stream-json`, `-s/--session-id`,
+  `-r/--resume`, `--permission-mode` (incl. `plan`), `--tools`/`--deny`, `--sandbox`, `--add-dir`: a headless mode
+  with structured output exists, so an adapter in `bots/engine.rs` is in scope. No per-turn MCP flag in `--help`
+  (only `grok mcp`, a saved config, and `grok agent --plugin-dir`, per process): how the turn's `cortex` server is
+  attached is *to verify*; never by writing Francesco's `~/.grok` config. No verified attach → `runs` stays false.
+- (c) No-output watchdog: a bot turn with no output line for N minutes (proposal 5, setting per bot, global
+  default) is stopped with an Attention «No output for 5 min: turn stopped» (engine, bot), not after 30 min.
+
+**Acceptance (bots), per engine.**
+- Qwen, Grok: `engines-probe.json` holds version, argv, a `cortex_*` call and a refused write; `capability()`
+  matches it field by field (Rust test reads the file).
+- Grok: Rust tests on argv, stream parsing (fixture), resume, denial mapping; `CORTEX_SMOKE=bot-grok` with a fake
+  `grok`: one scheduled and one chat turn with a `cortex_*` call.
+- Watchdog: fake engine silent past N → stopped within N + 10 s, one Attention; a fake engine printing a line
+  every 60 s for 10 min is not stopped. Claude, Codex: existing bot tests green.
+
 Related: I22, I23, I26, T22.
+
+## I32 · Chat attachments: paste files, several at once, every engine · `chat`
+
+*Asked on 12 Dec 2026.*
+
+**Today.** (Verified: `tauri/README.md` T22f section, `chat/Composer.tsx:166`, `chat/attachments.ts`.)
+- 📎 and drop take several files; ⌘V takes only image bytes (`clipboardData.files`, `image/*`). A file copied in
+  the Finder has no bytes in the webview: the composer says «Drag the file instead» (`P.dragInstead`).
+- At most 10 files × 20 MB per message (`MAX_ATTACHMENTS`, `MAX_ATTACHMENT_BYTES`, same limits in Rust).
+- Disabled for Codex and Qwen Code bots («no verified file read»), Grok bots (do not run), Ask and the Cortex chat
+  (`attachDisabledReason`).
+
+**Wish.** Francesco wants, in bot chats and area chats: paste images and files, more than one at once.
+
+**Proposal.**
+- ⌘V reads file URLs from the native macOS pasteboard on the Rust side (`NSPasteboard`, `public.file-url`: the
+  webview does not expose them), so files copied in the Finder paste exactly like a drop. The webview's paste
+  event only asks Rust; Rust reads the pasteboard itself, never a path sent by the page.
+- Several files or images in one paste become one chip each before sending. Same copy rules as T22f (copied,
+  symlinks and folders refused, 10 × 20 MB, sanitised names); past 10, the rest is refused by name.
+- Codex, Qwen Code and Grok bots (and their area chats, I31): attachments enabled only once the I31 probe proves
+  that engine's file read (a turn that reads a fixture file and quotes it); until then disabled as today.
+- *To verify*: whether ⌘V of several images copied from another app is possible at all. The pasteboard usually
+  holds one image per copy; several pasteboard items happen mainly with Finder files. The round reports what
+  Preview, Safari and the screenshot tool actually put there.
+
+**Acceptance criteria.**
+- Rust test with a fake pasteboard: 3 file URLs → 3 copies, byte-identical; a symlink and a folder refused with
+  the reason; 12 files → 10 added, 2 refused.
+- Vitest: a Finder paste shows N chips and no «Drag the file instead»; a pasted image still works as today.
+- Smoke `CORTEX_SMOKE=chat-paste-files`: two files put on the real pasteboard, pasted in a bot chat, the fake
+  Claude reports both paths and byte-identical files.
+- Per engine: 📎/drop/paste enabled for an engine iff `engines-probe.json` records its file read (Rust test).
+- Windows behaviour: out of scope (I28).
+
+Related: I22, I31.

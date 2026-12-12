@@ -1043,6 +1043,24 @@ async fn updater_install(state: State<'_, AppState>) -> CortexResult<updates::Up
     Ok(u.view())
 }
 
+/// T30c (Windows): «Install and restart», the second click. Quits through the normal quit path
+/// (notes saved, agent sessions, terminals and bots stopped, the instance lock released), at whose
+/// very end `RunEvent::Exit` hands the verified update to the plugin, which starts the installer.
+/// A debug build records the update instead and stays open.
+#[tauri::command]
+fn updater_install_and_restart(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CortexResult<updates::UpdateView> {
+    let u = Arc::clone(&state.updates);
+    let quit = u.install_and_restart().map_err(CortexError::NotAvailable)?;
+    let view = u.view();
+    if quit {
+        app.exit(0);
+    }
+    Ok(view)
+}
+
 /// «Restart to finish»: only after an installed update.
 #[tauri::command]
 fn updater_restart(app: AppHandle, state: State<'_, AppState>) -> CortexResult<()> {
@@ -1070,10 +1088,8 @@ async fn set_terminal_mode(
     let p = state.project(&project_id)?;
     let ct = Arc::clone(&state.chat_terminals);
     let confirm = confirm_main_folder_write.unwrap_or(false);
-    blocking(move || {
-        ct.set_terminal_mode(&p, &id, mode, confirm, cols, rows, bytes_sink(on_data))
-    })
-    .await
+    blocking(move || ct.set_terminal_mode(&p, &id, mode, confirm, cols, rows, bytes_sink(on_data)))
+        .await
 }
 
 #[tauri::command]
@@ -5841,6 +5857,7 @@ pub fn run() {
             updater_window_shown,
             updater_check,
             updater_install,
+            updater_install_and_restart,
             updater_restart,
             smoke_updates_report,
             set_terminal_appearance,
@@ -6301,6 +6318,14 @@ pub fn run() {
             let _ = t.join();
             let _ = s.join();
             state.release_lock();
+            // T30c (Windows): «Install and restart» asked for the installer. Everything above has
+            // stopped, so the plugin starts it now and exits the process; the installer reopens
+            // Cortex. Never in a debug build (the recorder took the second click).
+            if let Some((update, bytes)) = state.updates.take_install_on_exit() {
+                if let Err(e) = update.install(&bytes) {
+                    eprintln!("Cortex: the update could not be installed: {e}");
+                }
+            }
         }
     });
 }

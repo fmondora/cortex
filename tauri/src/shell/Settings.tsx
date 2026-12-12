@@ -19,7 +19,7 @@ import { AGENT_IDLE_RANGE, DEFAULT_AGENT_IDLE_MINUTES, DEFAULT_MAX_LIVE_AGENTS, 
 import { ANSI_KEYS, terminalLook, type TerminalColors } from '../terminal/palette'
 import { useAppTheme, useCustomThemes } from '../themes/ThemeProvider'
 import { clampEditorFontSize, EDITOR_FONT_PRESETS, EDITOR_FONT_SIZE_RANGE, editorFontStack } from '../files/editorFont'
-import { shortcutText } from '../ui/platform'
+import { platform, shortcutText } from '../ui/platform'
 
 const CLAUDE_RENDERERS: { value: ClaudeRenderer; label: string }[] = [
   { value: 'auto', label: 'Automatic (Claude Code decides)' },
@@ -672,11 +672,28 @@ function McpPolicySection({ writable }: { writable: boolean }) {
  * when an update was found (and nothing is downloaded without that click); «Restart to finish» only
  * after an install.
  */
-export function UpdatesPanel({ view, error, onCheck, onInstall, onRestart }: { view: UpdateView | null; error: string | null; onCheck(): void; onInstall(): void; onRestart(): void }) {
+export function UpdatesPanel({
+  view,
+  error,
+  onCheck,
+  onInstall,
+  onRestart,
+  onInstallAndRestart,
+}: {
+  view: UpdateView | null
+  error: string | null
+  onCheck(): void
+  onInstall(): void
+  onRestart(): void
+  /** T30c (Windows): the second click. */
+  onInstallAndRestart?(): void
+}) {
   if (!view) return <section aria-label={L.updates} />
   const s = view.state
   const busy = s.kind === 'checking' || s.kind === 'downloading'
   const canInstall = !!view.update && (s.kind === 'available' || s.kind === 'refused' || s.kind === 'failed')
+  // T30c: on Windows the installer replaces Cortex while it is closed: «Ready to install», then «Install and restart».
+  const closing = s.kind === 'readyToInstall' || s.kind === 'installing'
   return (
     <section aria-label={L.updates} className="text-[12.5px]" data-testid="updates">
       <p className="py-1" data-testid="current-version">
@@ -700,9 +717,11 @@ export function UpdatesPanel({ view, error, onCheck, onInstall, onRestart }: { v
             {s.kind === 'refused' && s.message}
             {s.kind === 'failed' && s.message}
             {s.kind === 'restartToFinish' && (view.recordsOnly ? UPDATES.recorded : UPDATES.installed)}
+            {s.kind === 'readyToInstall' && view.update && UPDATES.readyToInstall(view.update.version)}
+            {s.kind === 'installing' && UPDATES.installing}
           </p>
-          {view.update && s.kind !== 'available' && s.kind !== 'restartToFinish' && <p className="py-1 text-muted">{UPDATES.available(view.update.version)}</p>}
-          {view.update?.notes && s.kind !== 'restartToFinish' && (
+          {view.update && s.kind !== 'available' && s.kind !== 'restartToFinish' && !closing && <p className="py-1 text-muted">{UPDATES.available(view.update.version)}</p>}
+          {view.update?.notes && s.kind !== 'restartToFinish' && s.kind !== 'installing' && (
             <div className="my-1 max-h-48 overflow-y-auto rounded-lg border border-line bg-bubble px-3 py-2" data-testid="release-notes">
               <FinishedText text={view.update.notes} />
             </div>
@@ -718,12 +737,18 @@ export function UpdatesPanel({ view, error, onCheck, onInstall, onRestart }: { v
                 {L.restartToFinish}
               </button>
             )}
-            {s.kind !== 'restartToFinish' && (
+            {s.kind === 'readyToInstall' && (
+              <button type="button" onClick={onInstallAndRestart} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
+                {L.installAndRestart}
+              </button>
+            )}
+            {s.kind !== 'restartToFinish' && !closing && (
               <button type="button" disabled={busy} onClick={onCheck} className="rounded-full border border-line px-3 py-0.5 hover:bg-hover disabled:opacity-40">
                 {L.checkForUpdates}
               </button>
             )}
           </div>
+          {canInstall && platform() === 'windows' && <Note>{UPDATES.windowsInstall}</Note>}
           {view.recordsOnly && <Note>{UPDATES.recordsOnly}</Note>}
           <Note>{UPDATES.network}</Note>
         </>
@@ -742,7 +767,16 @@ function UpdatesSection() {
   }, [api])
   if (!api) return null
   const u = useUpdates.getState()
-  return <UpdatesPanel view={view} error={error} onCheck={() => void u.check(api)} onInstall={() => void u.install(api)} onRestart={() => void u.restart(api)} />
+  return (
+    <UpdatesPanel
+      view={view}
+      error={error}
+      onCheck={() => void u.check(api)}
+      onInstall={() => void u.install(api)}
+      onRestart={() => void u.restart(api)}
+      onInstallAndRestart={() => void u.installAndRestart(api)}
+    />
+  )
 }
 
 export type SettingsTab = 'appearance' | 'chat' | 'terminal' | 'agents' | 'data' | 'updates'

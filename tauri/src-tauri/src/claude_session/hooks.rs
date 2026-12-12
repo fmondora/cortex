@@ -77,7 +77,6 @@ impl HookKind {
     pub fn waits_for_user(self) -> bool {
         !matches!(self, HookKind::UserPromptSubmit | HookKind::SessionStart)
     }
-
 }
 
 impl HookEvent {
@@ -350,7 +349,9 @@ pub struct SessionTrail {
 impl SessionTrail {
     /// T29b (L1): this session had content in this process (or before it, for the launch one).
     pub fn has_content(&self, session_id: &str) -> bool {
-        self.content.iter().any(|c| c.eq_ignore_ascii_case(session_id))
+        self.content
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(session_id))
     }
 
     /// T29b (L1): this session appears in the trail.
@@ -628,14 +629,22 @@ mod tests {
         let t = session_trail(&events[..3], A, false);
         assert_eq!((t.live.as_str(), t.target.as_str()), (B, B));
         let t = session_trail(
-            &[prompt(Some(A), "uno"), start(Some(B), "clear"), stop(Some(A), "x")],
+            &[
+                prompt(Some(A), "uno"),
+                start(Some(B), "clear"),
+                stop(Some(A), "x"),
+            ],
             A,
             false,
         );
         assert_eq!((t.live.as_str(), t.target.as_str()), (B, A));
         // A `SessionStart` of a known id does move it (`/resume` back).
         let t = session_trail(
-            &[start(Some(B), "clear"), prompt(Some(B), "x"), start(Some(A), "compact")],
+            &[
+                start(Some(B), "clear"),
+                prompt(Some(B), "x"),
+                start(Some(A), "compact"),
+            ],
             A,
             true,
         );

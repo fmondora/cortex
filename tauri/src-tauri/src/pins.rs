@@ -289,7 +289,8 @@ impl PinStore {
         let dir = area_icons::icons_dir(&self.dir);
         let linked = || {
             CortexError::Conflict(
-                "The area icons folder is a symbolic link: Cortex does not write through it.".into(),
+                "The area icons folder is a symbolic link: Cortex does not write through it."
+                    .into(),
             )
         };
         // Review L2: a symbolic link there is refused, never followed.

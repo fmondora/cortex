@@ -197,6 +197,8 @@ export const L = {
   checkForUpdates: 'Check for updates',
   install: 'Install',
   restartToFinish: 'Restart to finish',
+  // T30c: Settings › Updates on Windows
+  installAndRestart: 'Install and restart',
   updateFoundDot: 'Update available',
   // T24a: a Claude terminal's permission mode
   restart: 'Restart',
@@ -337,6 +339,10 @@ export const UPDATES = {
     total && total > 0 ? `Downloading… ${Math.min(100, Math.round((received / total) * 100))}%` : `Downloading… ${(received / 1_048_576).toFixed(1)} MB`,
   installed: 'The update is installed: restart Cortex to finish.',
   recorded: 'The update verified. This build does not install it.',
+  // T30c: Windows (the installer replaces Cortex while it is closed).
+  windowsInstall: 'Install downloads and verifies the update; then Install and restart closes Cortex (agent sessions and terminals stop), installs it and reopens Cortex.',
+  readyToInstall: (v: string) => `Ready to install ${v} · Cortex will close and reopen`,
+  installing: 'Installing the update: Cortex is closing and will reopen.',
 }
 
 /** The chat modes' short labels: the chat footer, Settings › Chat and (T24a) the Claude terminal tab. */

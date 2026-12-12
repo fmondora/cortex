@@ -937,10 +937,11 @@ impl ChatStore {
         }
         // T29b (M4): never onto a conversation another chat owns (a running turn, a terminal of
         // another chat) or holds (its own id): two chats would share one transcript.
-        let owner = self
-            .owners()
-            .and_then(|r| r.owner(&sid))
-            .filter(|o| !o.chat_id.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&cid)));
+        let owner = self.owners().and_then(|r| r.owner(&sid)).filter(|o| {
+            !o.chat_id
+                .as_deref()
+                .is_some_and(|c| c.eq_ignore_ascii_case(&cid))
+        });
         if let Some(o) = owner {
             return Err(CortexError::SessionBusy(format!(
                 "The Claude session {sid} is already open in {}: the chat keeps its own.",
@@ -983,7 +984,9 @@ impl ChatStore {
                 .get(&pid)
                 .map(|l| {
                     l.iter()
-                        .filter(|s| !s.id.eq_ignore_ascii_case(except) && !inner.loaded.contains_key(&s.id))
+                        .filter(|s| {
+                            !s.id.eq_ignore_ascii_case(except) && !inner.loaded.contains_key(&s.id)
+                        })
                         .map(|s| s.id.clone())
                         .collect()
                 })

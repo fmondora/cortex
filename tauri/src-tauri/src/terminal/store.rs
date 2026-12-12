@@ -1438,7 +1438,8 @@ impl TerminalStore {
                         && code.is_some_and(|c| c != 0)
                         && rt.started_at.elapsed().unwrap_or_default()
                             < self.config.resume_failure_window;
-                    let early = early.then(|| (rt.turns.clone(), std::mem::take(&mut rt.start_output)));
+                    let early =
+                        early.then(|| (rt.turns.clone(), std::mem::take(&mut rt.start_output)));
                     let fallback = rt.fallback.take();
                     let relaunch = rt.relaunch.take();
                     let follow = std::mem::take(&mut rt.chat_follow_pending);
@@ -1449,7 +1450,16 @@ impl TerminalStore {
                         .map(|(p, _)| p.clone());
                     let closing = inner.closing.remove(id) || project.is_none();
                     let fallback = fallback.zip(relaunch).filter(|_| !closing);
-                    (closing, project, reason, paused_minutes, program, fallback, early, follow)
+                    (
+                        closing,
+                        project,
+                        reason,
+                        paused_minutes,
+                        program,
+                        fallback,
+                        early,
+                        follow,
+                    )
                 };
                 let fallback = fallback.filter(|(f, _)| match &early {
                     Some((turns, output)) => {
@@ -2029,7 +2039,10 @@ impl TerminalStore {
         if reg.owner(&sid).is_some() {
             return;
         }
-        if let Ok(g) = reg.claim(&sid, SessionOwner::terminal(id, &r.title, r.chat_id.as_deref())) {
+        if let Ok(g) = reg.claim(
+            &sid,
+            SessionOwner::terminal(id, &r.title, r.chat_id.as_deref()),
+        ) {
             self.keep_claim(id, generation, &sid, g);
         }
     }

@@ -4278,7 +4278,8 @@ again: it downloads, verifies and, being a debug build, records instead of insta
 
 **Workflows.** `.github/workflows/release.yml` (push of a `v*` tag, nothing at workflow level; round 2 H1: three
 jobs on three `macos-latest` runners: `build` with `contents: read` and no secret value, `sign` with no token
-permission, `publish` with `contents: write` and no signing secret) and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
+permission, `publish` with `contents: write` and no signing secret; T30a adds four `windows-latest` jobs with the same
+split, see «Windows installer, signing and updates (T30)») and `.github/workflows/ci.yml` (every push and pull request, `contents: read`, no
 secrets: `npm ci`, `tsc --noEmit`, `npm test`, a front-end build because `generate_context!` embeds `dist/`, then
 `cargo test`, with npm and cargo caches; a `portability` job (T26a; review fix N9: its own job, its work dir
 cached, full history for the ratchet's base); a job on `windows-latest` runs `npm test` and `cargo test`, Windows-only
@@ -4307,6 +4308,10 @@ review fix N8): a fork or a rename moves them together.
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | updater signing (`npx tauri signer generate`), `createUpdaterArtifacts` |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | optional, the key's password |
 | `TAURI_UPDATER_PUBKEY` | **variable** | the matching public key (the `.pub` file's content), put in the overlay with the endpoint |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID` | secret | T30: Windows Authenticode through Azure Trusted Signing (OIDC; no client secret) |
+| `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` | **variable** | T30: the Trusted Signing account's endpoint, name and certificate profile |
+| `WINDOWS_PFX`, `WINDOWS_PFX_PASSWORD` | secret | T30: the alternative, a `.pfx` (base64) and its password; never together with Trusted Signing |
+| `RELEASE_WINDOWS` | **variable** | T30: `false` skips every Windows job (the macOS release exactly as T25b) |
 
 **Decisions.**
 - **Three jobs, so no build code meets a secret** (round 2, H1). The steps of one job share a runner (its disk,
@@ -5076,7 +5081,107 @@ nothing is pushed from here.
 | Terminal: Ctrl+F, Ctrl+↑/↓, Ctrl+0/+/− taken from the shell | gap (Ctrl+C copies only with a selection) |
 | Bot turns' MCP server (`platform::ipc`, Unix socket) | parked: no T27 round covers it |
 | Recycle Bin result as a path, soft stop in release builds, reparse points other than links (T27 review N5, N7, N8) | deferred: `docs/improvements.md`, I28 «Backlog after the T27 review» |
-| Installer, code signing, updater, publishing | out of scope |
+| Installer, code signing, updater, publishing | T30 (below): written, not run |
+
+### Windows installer, signing and updates (T30, I28 round 5)
+
+Spec: `docs/impl/T30-windows-release-updates.md`. **Nothing of it has run**: the Windows jobs run only on a `v*`
+tag pushed by Francesco, and the update flow only on a real PC. From the Mac: the workflow's structure
+(`scripts/smoke-t25b.sh`), the release logic (same smoke), Windows compilation (T26a ratchet) and the app's
+update states (Rust unit tests and vitest with a mocked platform).
+
+**Release jobs (T30a).** Four `windows-latest` jobs in `.github/workflows/release.yml`, the same split as macOS
+(round 2 H1: code of the repo and of the build never shares a runner with a secret). All four wait for `build`,
+whose preflight decides for both systems, and run in parallel with `sign`.
+
+| Job | Permissions, secrets | Does |
+|---|---|---|
+| `build-windows` | `contents: read`, none | `npm test`, `cargo test --locked`; no Authenticode: `tauri build --bundles nsis` (the UNSIGNED installer) and the silent install check; Authenticode: `tauri build --no-bundle` (the `.exe` only) |
+| `sign-windows-exe` | `id-token: write` only, the Authenticode secrets | the build's decision re-checked from its own presence booleans; Authenticode on `cortex-tauri.exe` (`signtool verify /pa`); no checkout, no npm, no cargo |
+| `bundle-windows` | `contents: read`, none | the signed `.exe` into `target/release`, `tauri bundle --bundles nsis --no-sign --no-binary-patching` (no rebuild; the SHA-256 of the `.exe` before and after must be equal), the silent install check |
+| `sign-windows` | `id-token: write` only, Authenticode + updater key | Authenticode on the installer, `signtool verify /pa` with a timestamp required; with the updater key and `TAURI_UPDATER_PUBKEY`: the updater `.sig` (`tauri signer sign --app-version`, the signer installed from the lockfile with `--ignore-scripts`, `cli-win32-x64-msvc` only), refused without `version:X.Y.Z` |
+
+- **Authenticode modes** (`windows.authenticode` of the preflight): `trusted` (default; Azure Trusted Signing, now
+  named Artifact Signing: `azure/login` with OIDC, no client secret, then `azure/artifact-signing-action`,
+  timestamped by `http://timestamp.acs.microsoft.com`), `pfx` (the base64 `.pfx` written to `$RUNNER_TEMP` in the
+  step that signs, removed there and again in a final `always()` step; `signtool sign /fd SHA256 /tr
+  http://timestamp.digicert.com /td SHA256`), `none`. Both configured: the preflight fails.
+- **Why `--no-binary-patching`.** Tauri's bundler rewrites the main executable in place to record the bundle type
+  (for the updater's `windows-x86_64-nsis` key), which would void the Authenticode signature made before. Skipped,
+  the app's bundle type stays unknown and the updater looks the plain `windows-x86_64` key up, which `latest.json`
+  carries too (T30b).
+- **`id-token: write` in both modes.** A job's permissions cannot depend on the mode; with `pfx` no step asks for a
+  token. Neither Windows sign job has `contents` access.
+- **Silent install check** (`scripts/windows-install-check.ps1`, CI only): a fixture `%APPDATA%\Cortex` with one
+  file; `/S` install exits 0, one new per-user uninstall entry (HKCU) whose folder is under `%LOCALAPPDATA%`, no
+  change to `HKLM\Software`, the HKLM uninstall lists, Program Files (both) or ProgramData, Cortex not started; `/S`
+  uninstall removes the folder and the entry, and the fixture's files and hashes are unchanged. The Start menu
+  shortcut NSIS makes per user lives under `%APPDATA%\Microsoft\Windows\Start Menu`: the profile, not the machine.
+- **Known gap: the uninstaller is not signed.** NSIS generates `uninstall.exe` inside the installer while
+  bundling; signing it would need the Authenticode secret in `bundle-windows`, the job that runs the repo's code.
+- **Known gap: an internal CA.** A `.pfx` chained to a private CA (e.g. one TeamSystem IT pushes to managed PCs)
+  does not pass `signtool verify /pa` on a GitHub runner, which does not trust that root: the release stops there.
+- **Owner's settings** (names only): secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID` and
+  variables `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` (Trusted Signing, with a
+  federated credential for this repository's `release` Environment or tags), or secrets `WINDOWS_PFX` (base64) and
+  `WINDOWS_PFX_PASSWORD`; variable `RELEASE_WINDOWS=false` to skip every Windows job.
+
+**One `latest.json`, a decision per platform (T30b).** `scripts/release-preflight.sh`:
+- `check` keeps every T25b output byte-identical (`decision.json`'s existing keys, `overlay.json`, `notes.md`,
+  stdout, the first eight step outputs; `smoke-t25b.sh` compares them with golden digests taken from the T25b
+  script) and adds, after them: a `windows` object (`build`, `authenticode` `none|pfx|trusted`, `updater`,
+  `unsigned`, `artifact`, `updaterArtifact`, `notes`), `releasePrerelease`, `overlay-windows.json` (NSIS
+  `currentUser`, the committed icons plus `icons/icon.ico`; only for a fully signed build `plugins.updater` with
+  `windows.installMode: "passive"` and `createUpdaterArtifacts: false`), `release-notes.md` and the Windows step
+  outputs. Both Authenticode modes complete → exit 1 («two Authenticode modes configured»), nothing written.
+- `latest <out> [--darwin <sig>] [--windows <sig>]`: macOS keys (`darwin-aarch64`, `darwin-x86_64`,
+  `darwin-aarch64-app`, `darwin-x86_64-app`) only if macOS is signed, notarized and updater-signed; Windows keys
+  (`windows-x86_64`, `windows-x86_64-nsis`, the signed `Cortex-X.Y.Z-x64-setup.exe` and its `.sig`) only with
+  Authenticode and the updater key; a signature for a platform that is not eligible, or an eligible one without
+  its signature, is refused; no eligible platform → no `latest.json`. `latest <out> <sig>` (T25b) still works.
+- `notes <out>`: the draft's notes, `release-notes.md` = `notes.md` + the Windows paragraph («Windows installer
+  unsigned: not for distribution.» when it is).
+- `publish` needs all seven jobs, accepts `skipped` for the optional ones but first checks that every job the
+  decision needs ran, attaches the signed installer and its `.sig` (or the UNSIGNED installer, never the bare
+  `.exe`), writes one `latest.json`, re-checks `version:X.Y.Z` in **every** `.sig` and drafts with
+  `releasePrerelease`.
+- **Asset names.** Windows signed: `Cortex-X.Y.Z-x64-setup.exe` (+ `.exe.sig` with the updater key); unsigned:
+  `Cortex-X.Y.Z-x64-setup-UNSIGNED.exe`, no `.sig`. macOS names unchanged.
+- **Prerelease rule** (§0.5): the draft is a prerelease when **any** platform is unsigned. GitHub's
+  `releases/latest` skips prereleases, so while Windows has no Authenticode the updater endpoint does not move and
+  signed macOS builds stop reaching installed apps too. `RELEASE_WINDOWS=false` restores the T25b behaviour.
+
+**Settings › Updates on Windows (T30c).** Compiled, not run (the `windows` CI job runs the tests once pushed; the
+flow itself only on a real PC).
+- **Why a second click.** On Windows `tauri-plugin-updater`'s install starts the NSIS installer and exits the
+  process at once (`std::process::exit(0)` after `ShellExecuteW`, read in the plugin's 2.14.1 source; the
+  behaviour on a PC is to verify). So Install only downloads and verifies (the plugin's minisign check, as on
+  macOS) and Settings › Updates says «Ready to install X.Y.Z · Cortex will close and reopen» with **Install and
+  restart**. That second click (`updater_install_and_restart`) calls `app.exit(0)`: the normal quit path (modified
+  notes saved, terminals, Session agents, bots and chats stopped, the instance lock released); at the very end
+  of `RunEvent::Exit` the verified bytes go to `Update::install`, which starts the installer (`installMode:
+  "passive"` from the overlay: progress only, no questions; `/R` reopens Cortex) and exits. A refused signature:
+  as on macOS, nothing is installed and Install may be tried again.
+- **Where it is decided.** `updates::InstallFlow` (`InPlace` on macOS, `OnExit` on Windows) from
+  `platform::ui::UPDATE_INSTALLS_ON_EXIT`; the UI reads the states (`readyToInstall`, `installing`) and, for the
+  Windows note under Install, the platform of `ui/platform.ts` (T27d). New strings in `ui/labels.ts`.
+- **Debug builds** never install and never quit: the second click gives the verified bytes to the recorder
+  («The update verified. This build does not install it.»).
+- **No entry for this platform.** A newer release whose `latest.json` has no key for the running platform (the
+  plugin's `TargetNotFound`/`TargetsNotFound`) reads as «Cortex is up to date» on both systems, not as an error:
+  a platform left out of `latest.json` because it is unsigned (§0.4) stays quiet.
+- **Data.** The update path still never touches the data folder. `%APPDATA%\Cortex` is not the identifier's folder
+  (`%APPDATA%\dev.mondora.cortex.tauri`), the one the NSIS uninstaller's «delete the application data» removes
+  (`updates::tests::the_data_folder_is_not_the_identifier_folder`; what the uninstaller offers: on a real PC).
+- **macOS unchanged.** Same flow, same strings («Restart to finish»), `smoke-t25a.sh` unchanged.
+- **Gap.** If the installer cannot be started after the quit path (e.g. `ShellExecuteW` refused by a policy),
+  Cortex has already closed: it is reopened by hand, on the old version, data untouched.
+
+| Verified by | What |
+|---|---|
+| Mac, locally | the workflow's structure, gates, permissions, pins and macOS steps unchanged (`smoke-t25b.sh`); Windows `cargo check` (T26a ratchet at 0); the update states and the second click (`updates::tests`, `src/test/t30c.test.tsx` with a mocked platform); macOS updates unchanged (`t25a.test.tsx`, `smoke-t25a.sh`) |
+| CI only (after Francesco pushes a tag) | Windows `cargo test` + vitest in `build-windows` (`updates::tests` with `cfg(windows)`); the NSIS build; the silent per-user install and uninstall; `tauri bundle` leaving the signed `.exe` byte-identical; `signtool verify`; the `.sig` version |
+| Real Windows PC only | no UAC prompt; SmartScreen; update in place from an older install (Install, then Install and restart: the quit path, then the installer); the passive installer UI and the relaunch; agents and terminals closed before the files are replaced; the data folder untouched; managed-PC policies (AppLocker, WDAC, Defender) |
 
 ## Dependencies beyond the fixed stack
 

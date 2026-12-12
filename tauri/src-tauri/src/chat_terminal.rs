@@ -243,7 +243,8 @@ impl TerminalLifecycle for ChatTerminals {
         directory: &str,
     ) -> Option<(crate::chat::permissions::ChatPermissions, Vec<String>)> {
         let cid = record.chat_id.as_ref()?;
-        self.chats.terminal_tools(&record.project_id, cid, directory)
+        self.chats
+            .terminal_tools(&record.project_id, cid, directory)
     }
 
     fn started(&self, record: &TerminalRecord) {

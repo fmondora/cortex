@@ -97,7 +97,15 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
         if e.file_type().unwrap().is_dir() {
             copy_dir(&e.path(), &t);
         } else {
-            std::fs::copy(e.path(), t).unwrap();
+            // The store is writing while this copies (a crash snapshot): an atomic save's temporary
+            // file listed above may already be renamed away; the chat file it replaces is copied
+            // anyway (before or after the rename), as a crash would leave it.
+            match std::fs::copy(e.path(), t) {
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                r => {
+                    r.unwrap();
+                }
+            }
         }
     }
 }

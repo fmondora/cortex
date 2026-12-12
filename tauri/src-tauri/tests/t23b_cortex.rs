@@ -627,19 +627,58 @@ fn create_refuses_hidden_folders_and_instruction_files() {
         in_water(),
     ] {
         for (args, says) in [
-            (json!({ "title": "deploy", "folder": ".claude/commands" }), "“.claude” is a hidden folder"),
-            (json!({ "title": "x", "folder": "a/.hidden/b" }), "“.hidden” is a hidden folder"),
-            (json!({ "title": "x", "folder": "./.git" }), "“.git” is a hidden folder"),
-            (json!({ "title": "x", "folder": "tools/commands" }), "leads to the hidden folder “.claude”"),
-            (json!({ "title": "x", "folder": "tools/commands/new" }), "leads to the hidden folder “.claude”"),
-            (json!({ "title": "CLAUDE" }), "“CLAUDE.md” would become instructions"),
-            (json!({ "title": "claude.md" }), "“CLAUDE.md” would become instructions"),
-            (json!({ "title": "CLAUDE.local" }), "“CLAUDE.local.md” would become instructions"),
-            (json!({ "title": " Agents " }), "“AGENTS.md” would become instructions"),
-            (json!({ "title": "AGENT\u{17F}" }), "“AGENTS.md” would become instructions"),
-            (json!({ "title": "agents.override" }), "“AGENTS.override.md” would become instructions"),
-            (json!({ "title": "QWEN" }), "“QWEN.md” would become instructions"),
-            (json!({ "title": "Claude", "folder": "notes" }), "“CLAUDE.md” would become instructions"),
+            (
+                json!({ "title": "deploy", "folder": ".claude/commands" }),
+                "“.claude” is a hidden folder",
+            ),
+            (
+                json!({ "title": "x", "folder": "a/.hidden/b" }),
+                "“.hidden” is a hidden folder",
+            ),
+            (
+                json!({ "title": "x", "folder": "./.git" }),
+                "“.git” is a hidden folder",
+            ),
+            (
+                json!({ "title": "x", "folder": "tools/commands" }),
+                "leads to the hidden folder “.claude”",
+            ),
+            (
+                json!({ "title": "x", "folder": "tools/commands/new" }),
+                "leads to the hidden folder “.claude”",
+            ),
+            (
+                json!({ "title": "CLAUDE" }),
+                "“CLAUDE.md” would become instructions",
+            ),
+            (
+                json!({ "title": "claude.md" }),
+                "“CLAUDE.md” would become instructions",
+            ),
+            (
+                json!({ "title": "CLAUDE.local" }),
+                "“CLAUDE.local.md” would become instructions",
+            ),
+            (
+                json!({ "title": " Agents " }),
+                "“AGENTS.md” would become instructions",
+            ),
+            (
+                json!({ "title": "AGENT\u{17F}" }),
+                "“AGENTS.md” would become instructions",
+            ),
+            (
+                json!({ "title": "agents.override" }),
+                "“AGENTS.override.md” would become instructions",
+            ),
+            (
+                json!({ "title": "QWEN" }),
+                "“QWEN.md” would become instructions",
+            ),
+            (
+                json!({ "title": "Claude", "folder": "notes" }),
+                "“CLAUDE.md” would become instructions",
+            ),
         ] {
             let err = e.cortex.call(&origin, ca::CREATE, &args).unwrap_err();
             assert!(err.contains(says), "{args}: {err}");
@@ -652,7 +691,11 @@ fn create_refuses_hidden_folders_and_instruction_files() {
         area_id: WATER.into(),
         edit: true,
     });
-    let v = ok(e.cortex.call(&t, ca::CREATE, &json!({ "title": "Claude notes", "folder": "notes" })));
+    let v = ok(e.cortex.call(
+        &t,
+        ca::CREATE,
+        &json!({ "title": "Claude notes", "folder": "notes" }),
+    ));
     assert_eq!(v["path"], "notes/Claude notes.md");
 }
 
@@ -1383,7 +1426,11 @@ fn retry_of_an_at_cortex_message_without_cortex_is_refused() {
     let id = chat_ending_with_cortex(&t, "ciao");
     let before = calls(&t.log).len();
     // The same chats without a Cortex planner: the message must not fall back to the agent.
-    let bare = ChatStore::new(isolated_gate(&t.data), EditLock::new(), config("ok", &t.log));
+    let bare = ChatStore::new(
+        isolated_gate(&t.data),
+        EditLock::new(),
+        config("ok", &t.log),
+    );
     let col = Collector::new();
     let err = bare.retry(&t.project, &id, col.sink()).unwrap_err();
     assert_eq!(err.kind(), "conflict", "{err}");
@@ -1412,7 +1459,10 @@ fn a_symlinked_cortex_folder_is_refused_and_nothing_outside_is_touched() {
     let outside = d.path().join("outside");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
-    let theirs = format!("{}\n", serde_json::to_string(&action_line("THEIRS")).unwrap());
+    let theirs = format!(
+        "{}\n",
+        serde_json::to_string(&action_line("THEIRS")).unwrap()
+    );
     std::fs::write(outside.join(ca::ACTIONS_FILE), &theirs).unwrap();
     std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink(&outside, ca::home(&data)).unwrap();
@@ -1428,7 +1478,10 @@ fn a_symlinked_cortex_folder_is_refused_and_nothing_outside_is_touched() {
     let log = ca::ActionLog::new(&data);
     assert!(log.lines().is_empty());
     assert!(log.append(&action_line("MINE"), true).is_err());
-    assert_eq!(std::fs::read_to_string(outside.join(ca::ACTIONS_FILE)).unwrap(), theirs);
+    assert_eq!(
+        std::fs::read_to_string(outside.join(ca::ACTIONS_FILE)).unwrap(),
+        theirs
+    );
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
 }
 
@@ -1439,7 +1492,10 @@ fn a_symlinked_action_log_is_neither_read_nor_appended() {
     std::fs::create_dir_all(&data).unwrap();
     let home = ca::ensure_home(&data).unwrap();
     let outside = d.path().join("elsewhere.jsonl");
-    let theirs = format!("{}\n", serde_json::to_string(&action_line("THEIRS")).unwrap());
+    let theirs = format!(
+        "{}\n",
+        serde_json::to_string(&action_line("THEIRS")).unwrap()
+    );
     std::fs::write(&outside, &theirs).unwrap();
     std::os::unix::fs::symlink(&outside, home.join(ca::ACTIONS_FILE)).unwrap();
     let log = ca::ActionLog::new(&data);

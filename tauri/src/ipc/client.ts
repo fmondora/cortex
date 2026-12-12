@@ -491,6 +491,8 @@ export type IpcClient = {
   /** T25a: only from the Install click. */
   updaterInstall(): Promise<UpdateView>
   updaterRestart(): Promise<void>
+  /** T30c (Windows): the second click; Cortex quits and the installer runs (a debug build records). */
+  updaterInstallAndRestart(): Promise<UpdateView>
   smokeUpdatesReport(report: UpdatesSmoke): Promise<void>
   /** T24a smoke (debug only): what the UI saw; Rust checks the fake's log and the chat on disk. */
   smokeTerminalModeReport(report: TerminalModeSmoke): Promise<void>
@@ -828,6 +830,7 @@ export const tauriClient: IpcClient = {
   updaterStatus: () => call<UpdateView>('updater_status'),
   updaterWindowShown: () => call<UpdateView>('updater_window_shown'),
   updaterCheck: () => call<UpdateView>('updater_check'),
+  updaterInstallAndRestart: () => call<UpdateView>('updater_install_and_restart'),
   updaterInstall: () => call<UpdateView>('updater_install'),
   updaterRestart: () => call<void>('updater_restart'),
   smokeUpdatesReport: (report) => call<void>('smoke_updates_report', { report }),

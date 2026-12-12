@@ -19,6 +19,8 @@ type UpdatesState = {
   check(api: IpcClient): Promise<void>
   install(api: IpcClient): Promise<void>
   restart(api: IpcClient): Promise<void>
+  /** T30c (Windows): «Install and restart», only from «Ready to install». */
+  installAndRestart(api: IpcClient): Promise<void>
 }
 
 export const useUpdates = create<UpdatesState>()((set) => {
@@ -39,8 +41,9 @@ export const useUpdates = create<UpdatesState>()((set) => {
     check: (api) => run(() => api.updaterCheck()),
     install: (api) => run(() => api.updaterInstall()),
     restart: (api) => run(() => api.updaterRestart()),
+    installAndRestart: (api) => run(() => api.updaterInstallAndRestart()),
   }
 })
 
-/** The dot on the Settings entry: an update was found and is not installed yet. */
-export const updateFound = (v: UpdateView | null) => !!v?.update && v.state.kind !== 'restartToFinish'
+/** The dot on the Settings entry: an update was found and is not installed yet (T30c: nor installing). */
+export const updateFound = (v: UpdateView | null) => !!v?.update && v.state.kind !== 'restartToFinish' && v.state.kind !== 'installing'

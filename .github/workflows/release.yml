@@ -15,6 +15,23 @@
 # rule holding the secrets, referenced only by `sign` (`environment: release`), plus a ruleset on who creates v* tags.
 # The presence booleans of the preflight are read in `build`; once the secrets live in the Environment, `sign`
 # re-checks the same decision with its own presence booleans and fails on a mismatch.
+#
+# T30a (docs/impl/T30-windows-release-updates.md §1): Windows, with the same split, four jobs on windows-latest.
+# The preflight (still once, in `build`) decides from presence booleans whether Windows is built (repository
+# variable RELEASE_WINDOWS=false skips every Windows job) and its Authenticode mode: `trusted` (Azure Trusted
+# Signing, OIDC, the default), `pfx` (WINDOWS_PFX + WINDOWS_PFX_PASSWORD) or `none`; both configured → it fails.
+#   build-windows    (contents: read, no secret): vitest, cargo test, then without Authenticode the UNSIGNED NSIS
+#                    installer (installed and uninstalled silently: per user, data untouched); with it the .exe only.
+#   sign-windows-exe (only id-token: write, for `trusted`; Authenticode secrets only): Authenticode on
+#                    cortex-tauri.exe and nothing else: no checkout, no npm, no cargo.
+#   bundle-windows   (contents: read, no secret): the signed .exe into target/release, `tauri bundle --bundles nsis
+#                    --no-binary-patching` (no rebuild; the .exe hash before and after must be equal), the same
+#                    silent install check.
+#   sign-windows     (only id-token: write; Authenticode + updater key): Authenticode on the installer, `signtool
+#                    verify /pa`, then the updater .sig with --app-version (signer from the lockfile,
+#                    --ignore-scripts, cli-win32-x64-msvc only); a .sig without version:X.Y.Z is refused.
+# Each Windows sign job re-checks the build's decision from its own presence booleans and fails on a mismatch.
+# The Windows jobs wait for `build` (its outputs carry the decision) and run in parallel with `sign`.
 name: Release
 
 on:
@@ -41,6 +58,14 @@ jobs:
       prerelease: ${{ steps.pre.outputs.prerelease }}
       latestJson: ${{ steps.pre.outputs.latestJson }}
       artifact: ${{ steps.pre.outputs.artifact }}
+      # T30a: the Windows decision (written by the preflight's `windows` object).
+      windowsBuild: ${{ steps.pre.outputs.windowsBuild }}
+      windowsAuthenticode: ${{ steps.pre.outputs.windowsAuthenticode }}
+      windowsUpdater: ${{ steps.pre.outputs.windowsUpdater }}
+      windowsArtifact: ${{ steps.pre.outputs.windowsArtifact }}
+      windowsOverlay: ${{ steps.pre.outputs.windowsOverlay }}
+      # T30b: the draft is a prerelease when any platform is unsigned (§0.5).
+      releasePrerelease: ${{ steps.pre.outputs.releasePrerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +85,16 @@ jobs:
           HAS_APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 != '' }}
           HAS_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          # T30a: Windows. Authenticode `trusted` (Azure Trusted Signing: three secrets, three variables) or `pfx`.
+          RELEASE_WINDOWS: ${{ vars.RELEASE_WINDOWS }}
+          HAS_AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID != '' }}
+          HAS_AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID != '' }}
+          HAS_AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID != '' }}
+          HAS_TRUSTED_SIGNING_ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT != '' }}
+          HAS_TRUSTED_SIGNING_ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT != '' }}
+          HAS_TRUSTED_SIGNING_PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE != '' }}
+          HAS_WINDOWS_PFX: ${{ secrets.WINDOWS_PFX != '' }}
+          HAS_WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD != '' }}
         run: zsh tauri/scripts/release-preflight.sh check "$RUNNER_TEMP/release"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -284,13 +319,417 @@ jobs:
           if [ -f "$KEYCHAIN" ]; then security delete-keychain "$KEYCHAIN"; fi
           rm -f "$RUNNER_TEMP/cortex-notary.p8" "$RUNNER_TEMP/cortex-certificate.p12"
 
+  # T30a: the Windows code and build, with no secret (as `build`). Without Authenticode the NSIS installer is made
+  # here, UNSIGNED; with it only the .exe, which `sign-windows-exe` signs before `bundle-windows` packs it.
+  build-windows:
+    needs: build
+    if: needs.build.outputs.windowsBuild == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # No target/: a restored build tree would feed the release (review fix S4).
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: release-cargo-windows-${{ hashFiles('tauri/src-tauri/Cargo.lock') }}
+          restore-keys: release-cargo-windows-
+
+      - name: npm ci
+        working-directory: tauri
+        run: npm ci
+
+      - name: vitest
+        working-directory: tauri
+        run: npm test
+
+      - name: Front-end build (for the Rust tests)
+        working-directory: tauri
+        run: npx vite build
+
+      - name: cargo test
+        working-directory: tauri/src-tauri
+        run: cargo test --locked
+
+      # The preflight's overlay-windows.json, carried by the build's outputs: NSIS per user, icon.ico and, only for
+      # a fully signed Windows build, the updater (pubkey, endpoint, installMode passive).
+      - name: Windows overlay (from the preflight)
+        env:
+          OVERLAY: ${{ needs.build.outputs.windowsOverlay }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not $env:OVERLAY) { throw 'the preflight gave no Windows overlay' }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\release\windows" | Out-Null
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\release\overlay-windows.json", $env:OVERLAY)
+
+      - name: Build (UNSIGNED NSIS installer)
+        if: needs.build.outputs.windowsAuthenticode == 'none'
+        working-directory: tauri
+        env:
+          ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npx tauri build --ci --bundles nsis --config "$env:RUNNER_TEMP\release\overlay-windows.json"
+          $setup = @(Get-ChildItem 'src-tauri\target\release\bundle\nsis\*-setup.exe')
+          if ($setup.Count -ne 1) { throw "expected one NSIS installer, found $($setup.Count)" }
+          Copy-Item -LiteralPath $setup[0].FullName "$env:RUNNER_TEMP\release\windows\$env:ARTIFACT"
+
+      # Per user: files under %LOCALAPPDATA%, nothing in Program Files or HKLM; uninstall leaves %APPDATA%\Cortex.
+      - name: Silent per-user install and uninstall
+        if: needs.build.outputs.windowsAuthenticode == 'none'
+        env:
+          ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+        run: ./tauri/scripts/windows-install-check.ps1 -Installer "$env:RUNNER_TEMP\release\windows\$env:ARTIFACT"
+
+      - name: Build (.exe only, signed in sign-windows-exe)
+        if: needs.build.outputs.windowsAuthenticode != 'none'
+        working-directory: tauri
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npx tauri build --ci --no-bundle --config "$env:RUNNER_TEMP\release\overlay-windows.json"
+          Copy-Item -LiteralPath 'src-tauri\target\release\cortex-tauri.exe' "$env:RUNNER_TEMP\release\windows\cortex-tauri.exe"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build
+          path: ${{ runner.temp }}/release/windows
+          if-no-files-found: error
+          retention-days: 3
+
+  # T30a: Authenticode on cortex-tauri.exe only. No checkout, no npm, no cargo: nothing of the repo or of the build
+  # runs here. `id-token: write` only for Azure Trusted Signing's OIDC login (a job's permissions cannot depend on
+  # the mode; with `pfx` no step asks for a token).
+  sign-windows-exe:
+    needs: [build, build-windows]
+    if: needs.build.outputs.windowsAuthenticode == 'trusted' || needs.build.outputs.windowsAuthenticode == 'pfx'
+    runs-on: windows-latest
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: windows-build
+          path: ${{ runner.temp }}/release/windows
+
+      # The same decision as the build's, from this job's own presence booleans (an Environment may hold them).
+      - name: Same Authenticode decision as the build
+        env:
+          MODE: ${{ needs.build.outputs.windowsAuthenticode }}
+          HAS_TRUSTED: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' && vars.TRUSTED_SIGNING_ENDPOINT != '' && vars.TRUSTED_SIGNING_ACCOUNT != '' && vars.TRUSTED_SIGNING_PROFILE != '' }}
+          HAS_PFX: ${{ secrets.WINDOWS_PFX != '' && secrets.WINDOWS_PFX_PASSWORD != '' }}
+        run: |
+          $mine = if ($env:HAS_TRUSTED -eq 'true' -and $env:HAS_PFX -eq 'true') { 'both' } elseif ($env:HAS_TRUSTED -eq 'true') { 'trusted' } elseif ($env:HAS_PFX -eq 'true') { 'pfx' } else { 'none' }
+          if ($mine -ne $env:MODE) { Write-Output "the build was made for authenticode=$env:MODE, this job has authenticode=$mine"; exit 1 }
+          if (-not (Test-Path -LiteralPath "$env:RUNNER_TEMP\release\windows\cortex-tauri.exe")) { Write-Output 'no cortex-tauri.exe from build-windows'; exit 1 }
+
+      - name: Azure login (OIDC, for Trusted Signing)
+        if: needs.build.outputs.windowsAuthenticode == 'trusted'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Authenticode (Azure Trusted Signing)
+        if: needs.build.outputs.windowsAuthenticode == 'trusted'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+          files: ${{ runner.temp }}\release\windows\cortex-tauri.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+
+      # The .pfx lives in $RUNNER_TEMP for this one step; the always() step below removes it anyway.
+      - name: Authenticode (.pfx)
+        if: needs.build.outputs.windowsAuthenticode == 'pfx'
+        env:
+          WINDOWS_PFX: ${{ secrets.WINDOWS_PFX }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $pfx = Join-Path $env:RUNNER_TEMP 'cortex-authenticode.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_PFX))
+          $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          & $signtool sign /fd SHA256 /f $pfx /p $env:WINDOWS_PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 "$env:RUNNER_TEMP\release\windows\cortex-tauri.exe"
+          Remove-Item -Force -LiteralPath $pfx
+
+      - name: Verify the .exe signature
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          & $signtool verify /pa /v "$env:RUNNER_TEMP\release\windows\cortex-tauri.exe"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-exe-signed
+          path: ${{ runner.temp }}/release/windows/cortex-tauri.exe
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove the .pfx
+        if: always()
+        run: Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath (Join-Path $env:RUNNER_TEMP 'cortex-authenticode.pfx')
+
+  # T30a: the signed .exe into the NSIS installer, with no secret. `tauri bundle` does not rebuild, and
+  # --no-binary-patching keeps it from rewriting the .exe (which would void its signature): the hash is checked.
+  bundle-windows:
+    needs: [build, sign-windows-exe]
+    if: needs.build.outputs.windowsAuthenticode == 'trusted' || needs.build.outputs.windowsAuthenticode == 'pfx'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - name: npm ci
+        working-directory: tauri
+        run: npm ci
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: windows-exe-signed
+          path: ${{ runner.temp }}/release/signed-exe
+
+      - name: Windows overlay (from the preflight)
+        env:
+          OVERLAY: ${{ needs.build.outputs.windowsOverlay }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not $env:OVERLAY) { throw 'the preflight gave no Windows overlay' }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\release\windows" | Out-Null
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\release\overlay-windows.json", $env:OVERLAY)
+
+      - name: Bundle the signed .exe (NSIS, no rebuild)
+        working-directory: tauri
+        env:
+          ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $exe = 'src-tauri\target\release\cortex-tauri.exe'
+          New-Item -ItemType Directory -Force 'src-tauri\target\release' | Out-Null
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP\release\signed-exe\cortex-tauri.exe" $exe
+          $before = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+          npx tauri bundle --ci --bundles nsis --no-sign --no-binary-patching --config "$env:RUNNER_TEMP\release\overlay-windows.json"
+          $after = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+          if ($before -ne $after) { throw "the signed .exe changed while bundling: $before, then $after" }
+          Write-Output "cortex-tauri.exe unchanged by bundling (sha256 $after)"
+          $setup = @(Get-ChildItem 'src-tauri\target\release\bundle\nsis\*-setup.exe')
+          if ($setup.Count -ne 1) { throw "expected one NSIS installer, found $($setup.Count)" }
+          Copy-Item -LiteralPath $setup[0].FullName "$env:RUNNER_TEMP\release\windows\$env:ARTIFACT"
+
+      - name: Silent per-user install and uninstall
+        env:
+          ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+        run: ./tauri/scripts/windows-install-check.ps1 -Installer "$env:RUNNER_TEMP\release\windows\$env:ARTIFACT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer
+          path: ${{ runner.temp }}/release/windows
+          if-no-files-found: error
+          retention-days: 3
+
+  # T30a: Authenticode on the installer, `signtool verify /pa`, then (only with the updater key and
+  # TAURI_UPDATER_PUBKEY) the updater .sig. Only Microsoft's signtool or the Trusted Signing action, and the
+  # updater signer installed from the lockfile with --ignore-scripts: no code of the repo or of the build.
+  sign-windows:
+    needs: [build, bundle-windows]
+    if: needs.build.outputs.windowsAuthenticode == 'trusted' || needs.build.outputs.windowsAuthenticode == 'pfx'
+    runs-on: windows-latest
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: windows-installer
+          path: ${{ runner.temp }}/release/windows
+
+      - name: Same Windows signing decision as the build
+        env:
+          MODE: ${{ needs.build.outputs.windowsAuthenticode }}
+          UPDATER: ${{ needs.build.outputs.windowsUpdater }}
+          ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+          HAS_TRUSTED: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' && vars.TRUSTED_SIGNING_ENDPOINT != '' && vars.TRUSTED_SIGNING_ACCOUNT != '' && vars.TRUSTED_SIGNING_PROFILE != '' }}
+          HAS_PFX: ${{ secrets.WINDOWS_PFX != '' && secrets.WINDOWS_PFX_PASSWORD != '' }}
+          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          $mine = if ($env:HAS_TRUSTED -eq 'true' -and $env:HAS_PFX -eq 'true') { 'both' } elseif ($env:HAS_TRUSTED -eq 'true') { 'trusted' } elseif ($env:HAS_PFX -eq 'true') { 'pfx' } else { 'none' }
+          if ($mine -ne $env:MODE) { Write-Output "the build was made for authenticode=$env:MODE, this job has authenticode=$mine"; exit 1 }
+          if ($env:UPDATER -eq 'true' -and $env:HAS_UPDATER_KEY -ne 'true') { Write-Output 'updater key missing in this job'; exit 1 }
+          if (-not (Test-Path -LiteralPath "$env:RUNNER_TEMP\release\windows\$env:ARTIFACT")) { Write-Output "no $env:ARTIFACT from bundle-windows"; exit 1 }
+
+      - name: Azure login (OIDC, for Trusted Signing)
+        if: needs.build.outputs.windowsAuthenticode == 'trusted'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Authenticode (Azure Trusted Signing)
+        if: needs.build.outputs.windowsAuthenticode == 'trusted'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+          files: ${{ runner.temp }}\release\windows\${{ needs.build.outputs.windowsArtifact }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+
+      - name: Authenticode (.pfx)
+        if: needs.build.outputs.windowsAuthenticode == 'pfx'
+        env:
+          ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+          WINDOWS_PFX: ${{ secrets.WINDOWS_PFX }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $pfx = Join-Path $env:RUNNER_TEMP 'cortex-authenticode.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_PFX))
+          $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          & $signtool sign /fd SHA256 /f $pfx /p $env:WINDOWS_PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 "$env:RUNNER_TEMP\release\windows\$env:ARTIFACT"
+          Remove-Item -Force -LiteralPath $pfx
+
+      # A valid chain to a trusted root and an RFC 3161 timestamp, or the release stops here.
+      - name: Verify the installer signature
+        env:
+          ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          $out = & $signtool verify /pa /v "$env:RUNNER_TEMP\release\windows\$env:ARTIFACT"
+          $out | Write-Output
+          if (-not ($out | Select-String -SimpleMatch 'The signature is timestamped')) { throw 'the installer signature is not timestamped' }
+
+      # Only the lockfile of the tagged commit: no script of the repo is run in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.build.outputs.windowsUpdater == 'true'
+        with:
+          persist-credentials: false
+          path: lockfile
+          sparse-checkout: tauri/package-lock.json
+          sparse-checkout-cone-mode: false
+
+      - name: Updater signer from the lockfile
+        if: needs.build.outputs.windowsUpdater == 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $S = Join-Path $env:RUNNER_TEMP 'signer'
+          New-Item -ItemType Directory -Force $S | Out-Null
+          Copy-Item -LiteralPath 'lockfile\tauri\package-lock.json' (Join-Path $S 'full-lock.json')
+          @'
+          import json, os, sys
+          s = sys.argv[1]
+          full = json.load(open(os.path.join(s, "full-lock.json")))["packages"]
+          keep = {k: v for k, v in full.items()
+                  if k in ("node_modules/@tauri-apps/cli", "node_modules/@tauri-apps/cli-win32-x64-msvc")}
+          version = keep["node_modules/@tauri-apps/cli"]["version"]
+          pkg = {"name": "cortex-updater-signer", "private": True, "dependencies": {"@tauri-apps/cli": version}}
+          lock = {"name": pkg["name"], "lockfileVersion": 3, "requires": True,
+                  "packages": {"": {"name": pkg["name"], "dependencies": pkg["dependencies"]}, **keep}}
+          json.dump(pkg, open(os.path.join(s, "package.json"), "w"), indent=2)
+          json.dump(lock, open(os.path.join(s, "package-lock.json"), "w"), indent=2)
+          '@ | python -I - $S
+          Set-Location $S
+          npm ci --ignore-scripts --no-audit --no-fund
+
+      # The only Windows step with the updater key: sign the Authenticode-signed installer with the version in the
+      # signature's trusted comment, and refuse a .sig without `version:<version>` (the app requires it).
+      - name: Updater signature of the installer
+        if: needs.build.outputs.windowsUpdater == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $setup = "$env:RUNNER_TEMP\release\windows\$env:ARTIFACT"
+          & "$env:RUNNER_TEMP\signer\node_modules\.bin\tauri.cmd" signer sign --app-version $env:VERSION $setup
+          $sig = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((Get-Content -Raw -LiteralPath "$setup.sig").Trim()))
+          if (-not $sig.Contains("version:$env:VERSION")) {
+            Write-Output "The updater signature does not carry version:$env:VERSION: every installed app would refuse it."
+            exit 1
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-signed-assets
+          path: ${{ runner.temp }}/release/windows
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove the .pfx
+        if: always()
+        run: Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath (Join-Path $env:RUNNER_TEMP 'cortex-authenticode.pfx')
+
+  # T30b: one draft for both systems. Every job is needed; the optional ones may be skipped, never failed.
   publish:
-    needs: [build, sign]
-    if: always() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    needs: [build, sign, build-windows, sign-windows-exe, bundle-windows, sign-windows]
+    if: >-
+      always() && needs.build.result == 'success'
+      && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+      && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
+      && (needs.sign-windows-exe.result == 'success' || needs.sign-windows-exe.result == 'skipped')
+      && (needs.bundle-windows.result == 'success' || needs.bundle-windows.result == 'skipped')
+      && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
     runs-on: macos-latest
     permissions:
       contents: write
     steps:
+      # A skipped job is fine only where the decision skips it: a Windows build that should exist and did not
+      # run stops the release instead of drafting it without Windows.
+      - name: Every job the decision needs has run
+        env:
+          WINDOWS_BUILD: ${{ needs.build.outputs.windowsBuild }}
+          WINDOWS_AUTHENTICODE: ${{ needs.build.outputs.windowsAuthenticode }}
+          BUILD_WINDOWS: ${{ needs.build-windows.result }}
+          SIGN_WINDOWS: ${{ needs.sign-windows.result }}
+        run: |
+          if [ "$WINDOWS_BUILD" = true ] && [ "$BUILD_WINDOWS" != success ]; then echo "build-windows: $BUILD_WINDOWS"; exit 1; fi
+          if [ "$WINDOWS_AUTHENTICODE" = trusted ] || [ "$WINDOWS_AUTHENTICODE" = pfx ]; then
+            if [ "$SIGN_WINDOWS" != success ]; then echo "sign-windows: $SIGN_WINDOWS"; exit 1; fi
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -306,6 +745,19 @@ jobs:
           name: signed-assets
           path: ${{ runner.temp }}/release/assets
 
+      # Windows: the signed installer (+ .sig), or without Authenticode the UNSIGNED one. Never the bare .exe.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.sign-windows.result == 'success'
+        with:
+          name: windows-signed-assets
+          path: ${{ runner.temp }}/release/assets
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: needs.build-windows.result == 'success' && needs.build.outputs.windowsAuthenticode == 'none'
+        with:
+          name: windows-build
+          path: ${{ runner.temp }}/release/assets
+
       # Unsigned: the build's .app as it is, under the UNSIGNED name.
       - name: Unsigned assets
         if: needs.sign.result == 'skipped'
@@ -316,14 +768,27 @@ jobs:
           mkdir -p "$OUT/assets"
           cp "$OUT/app/Cortex Tauri.app.zip" "$OUT/assets/$ARTIFACT"
 
-      - name: latest.json
-        if: needs.build.outputs.latestJson == 'true'
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
+      # The draft's notes: the macOS notes, then the Windows paragraph (from the build's decision.json).
+      - name: Release notes
         run: |
           OUT="$RUNNER_TEMP/release"
           cp "$OUT/app/decision.json" "$OUT/app/notes.md" "$OUT/"
-          zsh tauri/scripts/release-preflight.sh latest "$OUT" "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig"
+          zsh tauri/scripts/release-preflight.sh notes "$OUT"
+
+      # One latest.json: macOS keys only if macOS is eligible, Windows keys only if Windows is.
+      - name: latest.json
+        if: needs.build.outputs.latestJson == 'true' || needs.build.outputs.windowsUpdater == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          MAC: ${{ needs.build.outputs.latestJson }}
+          WIN: ${{ needs.build.outputs.windowsUpdater }}
+          WIN_ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+        run: |
+          OUT="$RUNNER_TEMP/release"
+          ARGS=()
+          if [ "$MAC" = true ]; then ARGS+=(--darwin "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig"); fi
+          if [ "$WIN" = true ]; then ARGS+=(--windows "$OUT/assets/$WIN_ARTIFACT.sig"); fi
+          zsh tauri/scripts/release-preflight.sh latest "$OUT" "${ARGS[@]}"
           cp "$OUT/latest.json" "$OUT/assets/latest.json"
           ls -l "$OUT/assets"
 
@@ -331,15 +796,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+          PRERELEASE: ${{ needs.build.outputs.releasePrerelease }}
           VERSION: ${{ needs.build.outputs.version }}
           UPDATER: ${{ needs.build.outputs.updater }}
+          WIN_UPDATER: ${{ needs.build.outputs.windowsUpdater }}
+          WIN_ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
         run: |
           OUT="$RUNNER_TEMP/release"
-          # Review fix (S4): a signed updater artifact must carry its version, checked again right before publishing.
-          if [ "$UPDATER" = true ]; then
-            base64 -d < "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig" | grep -q "version:$VERSION" || { echo "updater .sig without version:$VERSION"; exit 1; }
-          fi
+          # Review fix (S4), T30b: every updater .sig must carry the version, checked again right before publishing;
+          # and each platform the decision signed must have one.
+          if [ "$UPDATER" = true ] && [ ! -f "$OUT/assets/Cortex-$VERSION-universal.app.tar.gz.sig" ]; then echo "macOS updater .sig missing"; exit 1; fi
+          if [ "$WIN_UPDATER" = true ] && [ ! -f "$OUT/assets/$WIN_ARTIFACT.sig" ]; then echo "Windows updater .sig missing"; exit 1; fi
+          for SIG in "$OUT"/assets/*.sig; do
+            [ -e "$SIG" ] || continue
+            base64 -d < "$SIG" | grep -q "version:$VERSION" || { echo "updater .sig without version:$VERSION: $(basename "$SIG")"; exit 1; }
+          done
           FLAGS="--draft"
           if [ "$PRERELEASE" = true ]; then FLAGS="$FLAGS --prerelease"; fi
-          gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/app/notes.md" "$OUT"/assets/*
+          gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/release-notes.md" "$OUT"/assets/*

@@ -85,6 +85,10 @@ export type ChatsState = {
   attachPaths(projectId: string, chatId: string, paths: string[]): Promise<void>
   /** T22f: a pasted image (bytes). */
   attachPasted(projectId: string, chatId: string, blob: Blob): Promise<void>
+  /** T32a: ⌘V: Rust reads the files on the pasteboard and copies them (one chip each; past 10 with the chips
+   *  already pending, the rest refused by name). `false`: no file on the pasteboard (the caller pastes the image
+   *  bytes, as before). */
+  attachClipboard(projectId: string, chatId: string): Promise<boolean>
   removePending(projectId: string, chatId: string, path: string): void
   addPending(projectId: string, chatId: string, added: Attachment[]): boolean
   setAttachError(chatId: string, message: string | null): void
@@ -570,6 +574,22 @@ export const useChats = create<ChatsState>()((set, get) => {
       } catch (e) {
         fail(errMessage(e))
       }
+    },
+
+    async attachClipboard(projectId, chatId) {
+      const api = get().api
+      if (!api) return false
+      const pending = (get().pending[chatId] ?? []).length
+      try {
+        const out = await api.pasteAttachments(projectId, chatId, pending)
+        if (out.added.length === 0 && out.refused.length === 0) return false
+        const problems = out.refused.map((r) => `${r.name}: ${r.reason}`)
+        if (!get().addPending(projectId, chatId, out.added) && !problems.length) problems.push(PHRASES.tooManyFiles)
+        set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: problems.length ? problems.join(' ') : null } }))
+      } catch (e) {
+        set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: errMessage(e) } }))
+      }
+      return true
     },
 
     removePending(projectId, chatId, path) {

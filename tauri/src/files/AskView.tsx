@@ -21,7 +21,7 @@ import { chatTitle, L, P } from '../ui/labels'
 const pill = 'flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] hover:bg-hover disabled:opacity-40'
 const NONE: never[] = []
 /** T22f: Ask has no `Read` (its agent only searches the area's knowledge): 📎 shows off, with why. */
-const ASK_ATTACH: ComposerAttach = { pending: NONE, disabledReason: P.attachAsk, error: null, onPick: () => undefined, onPasteImage: () => undefined, onPasteRefused: () => undefined, onRemove: () => undefined }
+const ASK_ATTACH: ComposerAttach = { pending: NONE, disabledReason: P.attachAsk, error: null, onPick: () => undefined, onPasteFiles: async () => true, onPasteImage: () => undefined, onPasteRefused: () => undefined, onRemove: () => undefined }
 
 export function AskView({ project }: { project: Project }) {
   const pid = project.id

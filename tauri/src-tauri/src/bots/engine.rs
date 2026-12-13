@@ -1070,7 +1070,12 @@ impl QwenEngine {
         });
         let left: Vec<&String> = t.add_dirs.iter().filter(|d| !Self::includable(d)).collect();
         if !left.is_empty() {
-            note.push_str("\nThese enabled areas' folders could not be given to you (a comma or edge spaces in the path), so you cannot read them:");
+            // T32a: an area chat's folders here are its attachments' (the area is the working folder).
+            note.push_str(if t.area_chat {
+                "\nThese attachments' folders could not be given to you (a comma or edge spaces in the path), so you cannot read them:"
+            } else {
+                "\nThese enabled areas' folders could not be given to you (a comma or edge spaces in the path), so you cannot read them:"
+            });
             for d in left {
                 note.push_str(&format!("\n- {d}"));
             }

@@ -140,6 +140,9 @@ pub struct TurnPlanRequest {
     pub mode: ChatMode,
     /// T23b: the chat is a bot's.
     pub bot_chat: bool,
+    /// T32a: an area chat's attachments folders (absolute, resolved), for an agent other than Claude
+    /// Code to reach them (Qwen Code: `--include-directories`). Empty everywhere else.
+    pub attach_dirs: Vec<String>,
 }
 
 /// T23b: a turn answered by Cortex instead of the chat's agent.
@@ -1619,8 +1622,11 @@ impl ChatStore {
                     c.updated_at = Some(indexed.updated_at);
                 }
                 // T34 (H2b): a Full that a running Full turn wrote into the file is not loaded.
-                let mut changed =
-                    crate::owned::loaded_chat(&self.data_dir, &self.archive.chat_path(&pid, &cid), &mut c);
+                let mut changed = crate::owned::loaded_chat(
+                    &self.data_dir,
+                    &self.archive.chat_path(&pid, &cid),
+                    &mut c,
+                );
                 let active = self.inner().turns.contains_key(&cid);
                 if !active
                     && (c.turn_active
@@ -2521,10 +2527,11 @@ impl ChatStore {
             c.touch();
             id
         })?;
+        let header = self.block_header(project, &conv);
         self.launch_with(
             project,
             &cid,
-            attachments::prompt(trimmed, &files, &self.data_dir),
+            attachments::prompt_with(header, trimmed, &files, &self.data_dir),
             Some(user_id),
             sink,
             by,
@@ -2534,9 +2541,10 @@ impl ChatStore {
 
     /* ----- T22f: attachments ----- */
 
-    /// A message's prompt: its text plus the «Attached files» block rebuilt from its attachments.
-    /// Only the attachments still valid (an edited chat file cannot point the turn elsewhere).
-    fn prompt_of(data_dir: &std::path::Path, m: &Message) -> String {
+    /// A message's prompt: its text plus the «Attached files» block rebuilt from its attachments
+    /// (`header`: the chat engine's first line, [`Self::block_header`]). Only the attachments still
+    /// valid (an edited chat file cannot point the turn elsewhere).
+    fn prompt_of(data_dir: &std::path::Path, header: &str, m: &Message) -> String {
         let valid: Vec<Attachment> = m
             .attachments
             .as_deref()
@@ -2545,13 +2553,38 @@ impl ChatStore {
             .filter(|a| attachments::resolve(data_dir, &a.path).is_ok())
             .cloned()
             .collect();
-        attachments::prompt(&m.text, &valid, data_dir)
+        attachments::prompt_with(header, &m.text, &valid, data_dir)
+    }
+
+    /// T32a: the first line of a chat's «Attached files» block: Claude Code's (T22f, unchanged) for
+    /// a Claude chat, the generic one for a chat answered by another engine (an area chat's `agent`,
+    /// a bot whose turns start another CLI).
+    fn block_header(&self, project: &ProjectRef, c: &Conversation) -> &'static str {
+        let other = if self.bot_mode {
+            self.bin_resolver
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .and_then(|r| r(&up(&project.id)))
+                .is_some()
+        } else {
+            c.agent
+                .as_deref()
+                .and_then(super::area_agents::parse_agent)
+                .is_some_and(|p| p != Provider::Claude)
+        };
+        if other {
+            attachments::BLOCK_HEADER_OTHER
+        } else {
+            attachments::BLOCK_HEADER
+        }
     }
 
     /// The chat's attachments folder, if this chat's turns can read files: an area chat →
     /// `<data>/attachments/<chatId>/`, a bot chat → `<bot folder>/attachments/<chatId>/`. Refused in
-    /// Ask chats (no `Read`), in the Cortex chat, and in a bot chat whose engine has no verified file
-    /// read (Codex, Qwen Code), with the reason.
+    /// Ask chats (no `Read`), in the Cortex chat, and (T32a) in a bot or area chat whose engine has no
+    /// verified file read (`capability(p).file_read`, [`attachments::engine_reads_files`]), with the
+    /// reason.
     fn attachments_target(&self, project: &ProjectRef, c: &Conversation) -> CortexResult<PathBuf> {
         if self.cortex_home {
             return Err(CortexError::NotAvailable(
@@ -2576,9 +2609,15 @@ impl ChatStore {
                     .is_none(),
             };
             if !reads {
-                return Err(CortexError::NotAvailable(
-                    "This bot's engine has no verified file read: attachments work with Claude Code bots.".into(),
-                ));
+                return Err(CortexError::NotAvailable(attachments::NO_FILE_READ.into()));
+            }
+        } else if let Some(a) = c.agent.as_deref() {
+            // T32a: an area chat on another agent (T31c); an agent this Cortex does not know reads
+            // nothing.
+            let reads =
+                super::area_agents::parse_agent(a).is_some_and(attachments::engine_reads_files);
+            if !reads {
+                return Err(CortexError::NotAvailable(attachments::NO_FILE_READ.into()));
             }
         }
         Ok(self.attachments_dir(project, c))
@@ -2608,6 +2647,37 @@ impl ChatStore {
         let cid = up(chat_id);
         let conv = self.open(&project.id, &cid)?;
         let dir = self.attachments_target(project, &conv)?;
+        Ok(self.copy_sources(&dir, paths, attachments::MAX_FILES))
+    }
+
+    /// T32a: ⌘V in a chat. Rust reads the files on `pasteboard` itself (`public.file-url` items:
+    /// `file:` URLs only, decoded, absolute; never a path from the page) and copies them with the
+    /// same code as a drop. `pending`: the chips already waiting for Send in this chat; past
+    /// [`attachments::MAX_FILES`] with them, the rest is refused by name. Both lists empty: the
+    /// pasteboard has no file (the page then takes the image bytes, as before). The pasteboard is
+    /// read only once the chat may take attachments.
+    pub fn paste_files(
+        &self,
+        project: &ProjectRef,
+        chat_id: &str,
+        pasteboard: &dyn super::pasteboard::Pasteboard,
+        pending: usize,
+    ) -> CortexResult<AttachOutcome> {
+        self.gate.check()?;
+        let cid = up(chat_id);
+        let conv = self.open(&project.id, &cid)?;
+        let dir = self.attachments_target(project, &conv)?;
+        let paths: Vec<String> = pasteboard
+            .file_urls()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        Ok(self.copy_sources(&dir, &paths, attachments::MAX_FILES.saturating_sub(pending)))
+    }
+
+    /// The copy of drop, 📎 and paste: each source checked on its own, at most `room` copied, the
+    /// rest refused by name.
+    fn copy_sources(&self, dir: &std::path::Path, paths: &[String], room: usize) -> AttachOutcome {
         let mut out = AttachOutcome::default();
         for p in paths {
             let source = std::path::Path::new(p);
@@ -2615,7 +2685,7 @@ impl ChatStore {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| p.clone());
-            if out.added.len() >= attachments::MAX_FILES {
+            if out.added.len() >= room {
                 out.refused.push(Refused {
                     name,
                     reason: attachments::too_many(),
@@ -2629,7 +2699,7 @@ impl ChatStore {
                 });
                 continue;
             }
-            match attachments::copy_in(&self.data_dir, &dir, source) {
+            match attachments::copy_in(&self.data_dir, dir, source) {
                 Ok(a) => out.added.push(a),
                 Err(e) => out.refused.push(Refused {
                     name,
@@ -2637,7 +2707,7 @@ impl ChatStore {
                 }),
             }
         }
-        Ok(out)
+        out
     }
 
     /// Saves pasted bytes (a screenshot) into the chat's attachments folder.
@@ -2705,7 +2775,7 @@ impl ChatStore {
             .last_user_message()
             .ok_or_else(|| CortexError::InvalidData("No message to send again.".into()))?;
         let prompt = last.text.clone();
-        let full_prompt = Self::prompt_of(&self.data_dir, last);
+        let full_prompt = Self::prompt_of(&self.data_dir, self.block_header(project, &c), last);
         // T23b: a retry goes to Cortex only if the message did (marked when the user sent it), never
         // by reading the text again: a bot's «@cortex …» stays the agent's.
         let to_cortex = last.via.as_deref() == Some(crate::cortex_agent::VIA);
@@ -2754,6 +2824,10 @@ impl ChatStore {
             ));
         }
         let data_dir = self.data_dir.clone();
+        let header = self
+            .open(&project.id, &cid)
+            .map(|c| self.block_header(project, &c))
+            .unwrap_or(attachments::BLOCK_HEADER);
         let prompt = self.mutate(&cid, Save::Now, |c| {
             while c.messages.last().is_some_and(|m| m.failure.is_some()) {
                 c.messages.pop();
@@ -2765,7 +2839,7 @@ impl ChatStore {
             c.messages.push(Message::system(
                 "New Claude session with a summary of the latest exchanges (built by Cortex, without a model).",
             ));
-            c.last_agent_message().map(|m| Self::prompt_of(&data_dir, m))
+            c.last_agent_message().map(|m| Self::prompt_of(&data_dir, header, m))
         })?;
         match prompt {
             Some(p) => self
@@ -2832,6 +2906,7 @@ impl ChatStore {
         self.stop(&cid);
         let label = grant.label();
         let data_dir = self.data_dir.clone();
+        let header = self.block_header(project, &c);
         let resend = self.mutate(&cid, Save::Now, |c| {
             c.permissions = perms.clone();
             if grant == PermissionGrant::EditMode {
@@ -2857,7 +2932,9 @@ impl ChatStore {
             let covered = idx
                 .and_then(|i| c.messages[i].permission_notice.as_ref())
                 .is_some_and(|n| n.denials.iter().all(|d| is_granted(d, &n.added)));
-            let prompt = c.last_agent_message().map(|m| Self::prompt_of(&data_dir, m));
+            let prompt = c
+                .last_agent_message()
+                .map(|m| Self::prompt_of(&data_dir, header, m));
             if latest && covered {
                 if let Some(p) = prompt {
                     let added = idx
@@ -3357,6 +3434,19 @@ impl ChatStore {
         let mut mcp_targets = vec![];
         let mut parser: Option<crate::bots::engine::BoxedParser> = None;
         let mut watchdog: Option<crate::bots::watchdog::ChatWatchdog> = None;
+        // T22f: an area chat with attachments reaches their folders (Claude Code: `--add-dir`; T32a:
+        // another agent through its own flag, from the plan request).
+        let attach_dirs = if self.bot_mode || cortex.is_some() || current.is_ask() {
+            vec![]
+        } else {
+            let all: Vec<&Attachment> = current
+                .messages
+                .iter()
+                .filter_map(|m| m.attachments.as_ref())
+                .flatten()
+                .collect();
+            attachments::area_dirs(&self.data_dir, &all)
+        };
         let planned = match planner {
             Some(plan) => plan(&TurnPlanRequest {
                 chat_id: cid.into(),
@@ -3377,6 +3467,7 @@ impl ChatStore {
                     (_, m) => m,
                 },
                 bot_chat: self.bot_mode,
+                attach_dirs: attach_dirs.clone(),
             })
             .map(|p| {
                 env.extend(p.env);
@@ -3388,18 +3479,6 @@ impl ChatStore {
             }),
             None => {
                 let known = self.known_mcp_servers(&current, &directory);
-                // T22f: an area chat with attachments reaches their folders with `--add-dir`.
-                let attach_dirs = if self.bot_mode || cortex.is_some() || current.is_ask() {
-                    vec![]
-                } else {
-                    let all: Vec<&Attachment> = current
-                        .messages
-                        .iter()
-                        .filter_map(|m| m.attachments.as_ref())
-                        .flatten()
-                        .collect();
-                    attachments::area_dirs(&self.data_dir, &all)
-                };
                 runner::arguments_with_attachments(
                     &message,
                     &session_id,

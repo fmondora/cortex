@@ -70,7 +70,8 @@ fn escalated(base: Option<&Mark>, now: &Mark) -> bool {
 
 /// The mode to put back: the known one, or Read if there is none or the folder changed.
 fn lowered(base: Option<&Mark>, now: &Mark) -> Option<Mark> {
-    base.filter(|b| !b.mode.is_null() && b.ws == now.ws).cloned()
+    base.filter(|b| !b.mode.is_null() && b.ws == now.ws)
+        .cloned()
 }
 
 fn ws_key(session: Option<&str>, path: Option<&str>) -> (Option<String>, Option<String>) {
@@ -104,15 +105,9 @@ fn reg() -> MutexGuard<'static, HashMap<PathBuf, State>> {
 
 /* ---------- Reading ---------- */
 
-#[cfg(unix)]
+/// Unix: `mode & 0o7777`; elsewhere the read-only flag (`platform::fs_safety`).
 fn perm_bits(m: &std::fs::Metadata) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-    m.permissions().mode() & 0o7777
-}
-
-#[cfg(not(unix))]
-fn perm_bits(m: &std::fs::Metadata) -> u32 {
-    u32::from(m.permissions().readonly())
+    crate::platform::fs_safety::perm_bits(m)
 }
 
 fn read_seen(p: &Path) -> Seen {
@@ -131,17 +126,9 @@ fn stamp_of(p: &Path) -> Option<Stamp> {
     if !m.file_type().is_file() {
         return None;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        Some((m.len(), m.modified().ok(), m.ctime(), m.ctime_nsec(), m.ino()))
-    }
-    // No ctime: never trusted, every check reads the file.
-    #[cfg(not(unix))]
-    {
-        let _ = m;
-        None
-    }
+    // No ctime (elsewhere than Unix): never trusted, every check reads the file.
+    let (ctime, ctime_nsec, ino) = crate::platform::fs_safety::change_stamp(&m)?;
+    Some((m.len(), m.modified().ok(), ctime, ctime_nsec, ino))
 }
 
 #[derive(Deserialize)]
@@ -186,7 +173,10 @@ fn children(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn skipped(p: &Path) -> bool {
-    let n = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let n = p
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
     n.ends_with(".tmp") || n.ends_with(REFUSED)
 }
 
@@ -226,7 +216,8 @@ fn chat_files(data: &Path) -> BTreeSet<PathBuf> {
     let mut out = BTreeSet::new();
     let json = |p: &Path| {
         p.extension().is_some_and(|e| e == "json")
-            && p.file_name().is_some_and(|n| n != crate::chat::archive::INDEX_NAME)
+            && p.file_name()
+                .is_some_and(|n| n != crate::chat::archive::INDEX_NAME)
     };
     for d in children(&data.join("conversations")) {
         out.extend(children(&d).into_iter().filter(|p| json(p)));
@@ -279,13 +270,7 @@ fn restore_file(p: &Path, base: &Seen) -> bool {
             if crate::json_io::write_atomic(p, bytes).is_err() {
                 return false;
             }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(*bits));
-            }
-            #[cfg(not(unix))]
-            let _ = bits;
+            crate::platform::fs_safety::set_perm_bits(p, *bits);
             true
         }
     }
@@ -478,7 +463,10 @@ fn mark_from(c: &crate::chat::model::Conversation) -> Mark {
             .as_ref()
             .and_then(|b| serde_json::to_value(b).ok())
             .unwrap_or(Value::Null),
-        ws: ws_key(c.workspace.session_id.as_deref(), c.workspace.path.as_deref()),
+        ws: ws_key(
+            c.workspace.session_id.as_deref(),
+            c.workspace.path.as_deref(),
+        ),
     }
 }
 

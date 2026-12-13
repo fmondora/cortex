@@ -27,6 +27,18 @@ pub const MAX_FILES: usize = 10;
 pub const MAX_NAME_BYTES: usize = 120;
 /// The first line of the block appended to the prompt (fixed form, `tauri/README.md`).
 pub const BLOCK_HEADER: &str = "Attached files (read them with the Read tool):";
+/// T32a: the same block's first line for another engine than Claude Code (its file tool has another
+/// name: Qwen Code `read_file`).
+pub const BLOCK_HEADER_OTHER: &str = "Attached files (read them with your file tool):";
+
+/// T32a: why attachments are off in a chat whose engine's file read the probe did not verify.
+pub const NO_FILE_READ: &str = "This engine has no verified file read.";
+
+/// T31a/T32a: an engine whose turns read attached files: the probe verified its file read
+/// (`capability(p).file_read`, `tauri/engines-probe.json`). Claude Code and Qwen Code today.
+pub fn engine_reads_files(p: crate::bots::model::Provider) -> bool {
+    crate::bots::model::capability(p).file_read == crate::bots::model::Cap::Yes
+}
 
 /// One attached file as the chat file stores it. `path` is relative to the data folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,10 +207,21 @@ pub fn size_label(bytes: u64) -> String {
 /// The prompt sent for a message: the user's text, a blank line, then the block with each file's
 /// absolute path, MIME type and size. Without attachments: the text unchanged.
 pub fn prompt(text: &str, attachments: &[Attachment], data_dir: &Path) -> String {
+    prompt_with(BLOCK_HEADER, text, attachments, data_dir)
+}
+
+/// T32a: [`prompt`] with the block's first line of the chat's engine ([`BLOCK_HEADER`] for Claude
+/// Code, [`BLOCK_HEADER_OTHER`] for the others); the lines below it are the same.
+pub fn prompt_with(
+    header: &str,
+    text: &str,
+    attachments: &[Attachment],
+    data_dir: &Path,
+) -> String {
     if attachments.is_empty() {
         return text.to_string();
     }
-    let mut block = String::from(BLOCK_HEADER);
+    let mut block = String::from(header);
     for a in attachments {
         block.push_str(&format!(
             "\n- {} ({}, {})",

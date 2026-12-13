@@ -143,8 +143,15 @@ export function ChatPane({ project }: { project: Project }) {
   const pending = useChats((s) => (chatId ? (s.pending[chatId] ?? NO_FILES) : NO_FILES))
   const attachError = useChats((s) => (chatId ? (s.attachErrors[chatId] ?? null) : null))
   const botProvider = useBots((s) => (pid.startsWith('bot:') ? (s.load?.bots.find((b) => `bot:${b.config.id}`.toUpperCase() === pid.toUpperCase())?.config.agent.provider ?? 'unknown') : null))
-  const place: AttachPlace = home ? { kind: 'cortex' } : botProvider ? { kind: 'bot', provider: botProvider } : { kind: 'area' }
-  const attachOff = attachDisabledReason(place, writable)
+  // T32a: a bot or area chat on another engine takes files once the probe verified its file read (`fileRead`).
+  const caps = useBots((s) => s.caps)
+  const areaAgent = conv?.agent ?? null
+  const place: AttachPlace = home ? { kind: 'cortex' } : botProvider ? { kind: 'bot', provider: botProvider } : { kind: 'area', agent: areaAgent }
+  const attachOff = attachDisabledReason(place, writable, caps)
+  const needsCaps = (botProvider !== null && botProvider !== 'claude') || (!!areaAgent && areaAgent !== 'claude')
+  useEffect(() => {
+    if (needsCaps) void useBots.getState().loadCatalog()
+  }, [needsCaps])
   const paneRef = useRef<HTMLDivElement>(null)
   const [dropping, setDropping] = useState(false)
 
@@ -289,6 +296,7 @@ export function ChatPane({ project }: { project: Project }) {
           if (!api) return
           void api.pickAttachments().then((paths) => useChats.getState().attachPaths(pid, chatId, paths))
         },
+        onPasteFiles: () => useChats.getState().attachClipboard(pid, chatId),
         onPasteImage: (blob) => void useChats.getState().attachPasted(pid, chatId, blob),
         onPasteRefused: (m) => useChats.getState().setAttachError(chatId, m),
         onRemove: (path) => useChats.getState().removePending(pid, chatId, path),

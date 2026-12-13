@@ -615,7 +615,11 @@ fn the_bots_own_full_chat_runs_without_tool_flags() {
     }
     // T34 (H2a): and the Bash sandbox, strict, with the denied paths out of its writes.
     assert_eq!(
-        mcp::full_settings_json(&allow, &deny[..1], &["/tmp/d/bots/ops/bot.json".to_string()]),
+        mcp::full_settings_json(
+            &allow,
+            &deny[..1],
+            &["/tmp/d/bots/ops/bot.json".to_string()]
+        ),
         json!({ "permissions": { "allow": ["mcp__cortex", "mcp__gws__read"], "deny": ["mcp__gws__send"] },
                 "sandbox": { "enabled": true, "allowUnsandboxedCommands": false, "failIfUnavailable": true,
                              "filesystem": { "denyWrite": ["/tmp/d/bots/ops/bot.json"] } } })
@@ -825,7 +829,10 @@ fn settings_copies(copy: &std::path::Path) -> Vec<Value> {
 #[test]
 fn t34_the_bots_full_turn_runs_in_the_sandbox_with_cortex_and_every_area_out_of_its_writes() {
     let copy = std::env::temp_dir().join(format!("cortex-t34b-{}.settings", uuid::Uuid::new_v4()));
-    let w = world_with(&[("FAKE_CLAUDE_SETTINGS_COPY", copy.to_string_lossy().into_owned())]);
+    let w = world_with(&[(
+        "FAKE_CLAUDE_SETTINGS_COPY",
+        copy.to_string_lossy().into_owned(),
+    )]);
     let bot = w.bot("Ops", PermissionMode::FullAccess, true);
     let other = w.bot("Other", PermissionMode::Ask, false);
     let place = w.place(&bot);
@@ -843,11 +850,17 @@ fn t34_the_bots_full_turn_runs_in_the_sandbox_with_cortex_and_every_area_out_of_
     assert_eq!(s["sandbox"]["enabled"], true);
     assert_eq!(s["sandbox"]["allowUnsandboxedCommands"], false);
     assert_eq!(s["sandbox"]["failIfUnavailable"], true);
-    let deny_write: Vec<String> = serde_json::from_value(s["sandbox"]["filesystem"]["denyWrite"].clone()).unwrap();
+    let deny_write: Vec<String> =
+        serde_json::from_value(s["sandbox"]["filesystem"]["denyWrite"].clone()).unwrap();
     let deny: Vec<String> = serde_json::from_value(s["permissions"]["deny"].clone()).unwrap();
     let data = w.env.data.to_string_lossy().into_owned();
     let own = w.bots.dir(&bot.id).unwrap().to_string_lossy().into_owned();
-    let other_dir = w.bots.dir(&other.id).unwrap().to_string_lossy().into_owned();
+    let other_dir = w
+        .bots
+        .dir(&other.id)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
     // M2: all of Cortex's data, every area (enabled or not), the other bots, its own control files.
     let mut want = vec![
         format!("{data}/chat-full-mode.json"),
@@ -870,12 +883,20 @@ fn t34_the_bots_full_turn_runs_in_the_sandbox_with_cortex_and_every_area_out_of_
     ];
     want.push(w.others[0].root_path.clone());
     for p in &want {
-        assert!(deny_write.contains(p), "{p} not in denyWrite {deny_write:?}");
+        assert!(
+            deny_write.contains(p),
+            "{p} not in denyWrite {deny_write:?}"
+        );
         let rule = format!("Edit(/{p})");
         assert!(deny.contains(&rule), "{rule} not in deny {deny:?}");
     }
     // Its own folder stays writable (its notes, its chats' work).
-    assert!(!deny_write.iter().any(|p| *p == own || *p == format!("{own}/**")), "{deny_write:?}");
+    assert!(
+        !deny_write
+            .iter()
+            .any(|p| *p == own || *p == format!("{own}/**")),
+        "{deny_write:?}"
+    );
 }
 
 #[test]
@@ -915,7 +936,10 @@ fn t34_what_the_bots_full_turn_writes_into_cortex_files_is_put_back_with_one_att
     assert!(!set_full(&w.server(&bot, Some(&chat)), json!({})).0);
     send(&w.bot_chats, &place, &chat, "go");
     assert_eq!(std::fs::read(&other_json).unwrap(), other_before);
-    assert_eq!(w.bots.get(&other.id).unwrap().permission_mode, PermissionMode::Ask);
+    assert_eq!(
+        w.bots.get(&other.id).unwrap().permission_mode,
+        PermissionMode::Ask
+    );
     assert!(!full_mode::confirmed(&w.env.data, &pid));
     let att: Vec<_> = w
         .hub
@@ -925,7 +949,11 @@ fn t34_what_the_bots_full_turn_writes_into_cortex_files_is_put_back_with_one_att
         .filter(|a| a.title == "“Ops” changed Cortex's own files in a Full chat")
         .collect();
     assert_eq!(att.len(), 1, "{att:?}");
-    assert!(att[0].detail.contains("chat-full-mode.json"), "{}", att[0].detail);
+    assert!(
+        att[0].detail.contains("chat-full-mode.json"),
+        "{}",
+        att[0].detail
+    );
     assert!(att[0].detail.contains("bot.json"), "{}", att[0].detail);
     assert!(!cortex_tauri_lib::owned::active(&w.env.data));
 }
@@ -963,7 +991,9 @@ fn t34_cortex_tools_use_the_bot_as_planned_never_raised_by_its_file_during_the_t
     let mut server = w.server(&bot, None);
     server.planned = Some(w.bots.get(&bot.id).unwrap());
     w.bots
-        .modify(&bot.id, |b| b.enabled_projects = vec![w.env.project.id.clone()])
+        .modify(&bot.id, |b| {
+            b.enabled_projects = vec![w.env.project.id.clone()]
+        })
         .unwrap();
     assert!(set_full(&server, args.clone()).0);
     // As planned, unchanged: allowed.

@@ -8,9 +8,23 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T34**: review fixes (`../docs/impl/T34-review-fixes-report.md`). The release pipeline uploads and
+**Status: round T32a**: files pasted in chats (`../docs/impl/T32-chat-attachments-paste.md`), below. Before it,
+round T34: review fixes (`../docs/impl/T34-review-fixes-report.md`). The release pipeline uploads and
 publishes exact file lists. A Full turn runs in Claude Code's sandbox, and cannot change who may use Full: what it
 writes into Cortex's own files is put back. Details in «Chat mode Full (T33)» → «Sandbox and Cortex's own files».
+
+Round T32a: **paste files in chats, several at once, per engine** (`../docs/impl/T32-chat-attachments-paste.md`,
+improvement I32). ⌘V of files copied in the Finder now attaches them, one chip each, exactly like a drop: the page
+only says «a paste happened» (`paste_attachments`), **Rust reads the pasteboard itself** (`NSPasteboard`,
+`public.file-url`) and hands the files to the T22f copy code; file URLs win over the icon image and names a Finder
+copy also carries. A pasted screenshot (no file URL) goes through the T22f bytes path; plain text pastes as text.
+The 10-file limit counts the chips already pending; the rest is refused by name. Attachments now follow each
+engine's probe-verified `fileRead` in bot chats **and** in T31c area chats (Claude Code and Qwen Code today; Codex
+and Grok stay off: «This engine has no verified file read»); a Qwen area chat reaches the copies with
+`--include-directories`. Claude's argv and prompt block are byte-identical to T22f's. Details in «Attachments in
+area and bot chats (T22f)» → «Paste of files (T32a)»; smoke `scripts/smoke-t32a.sh` (`CORTEX_SMOKE=chat-paste-files`,
+a private pasteboard: the general one is never touched); `CORTEX_SMOKE=pasteboard-dump` prints the general
+pasteboard's item types (types and counts only) for a hand check.
 
 Round T33b: **bots in «Full access» can set Full** (`../docs/impl/T33-chat-mode-full.md` «T33b»). A
 new `cortex_set_chat_full` sets Full on an area chat of an enabled area (main folder: only if the user already
@@ -3136,13 +3150,69 @@ nothing is added: every chat and bot argv test is unchanged and green.
 | Claude Code bot chat (every bot mode) | `Read Glob Grep` + its `cortex_*` server | yes | yes (folder inside the bot's) |
 | Ask (`Ask` tab of an area) | `--tools ""` | no | disabled: «Ask reads only the area’s knowledge» |
 | The Cortex chat (home) | `--tools ""` | no | disabled: «The Cortex chat does not take attachments» |
-| Codex bot | read-only sandbox, shell only; no file read verified by the probe | not verified | disabled: «This bot’s engine has no verified file read» |
-| Qwen Code bot | `read_file` listed, but no file read exercised by the probe | not verified | disabled: same |
-| Grok bot (does not run) | — | — | disabled: same |
+| Qwen Code bot or area chat (T32a) | `read_file` (probe `fileRead` = yes, T31a) | yes | yes: bot, the folder is inside the bot's; area chat, `--include-directories <folder>` |
+| Codex bot or area chat | read-only sandbox; `fileRead` not probed (no real `codex` may run) | not verified | disabled: «This engine has no verified file read» |
+| Grok bot or area chat (does not run) | `fileRead` to verify (signed out in the probe) | — | disabled: same |
 | Any chat, data folder read-only | — | — | disabled: «The data folder is read-only» |
 
-The backend refuses the same cases (a stale UI cannot get around it): for bots it decides on the engine (Claude
-Code or not), not on whether a binary resolves. A bot not loaded yet counts as «not Claude Code» in the UI.
+The backend refuses the same cases (a stale UI cannot get around it): for bots and (T32a) for area chats on another
+agent it decides on the engine's `capability(p).file_read` (`attachments::engine_reads_files`), not on whether a
+binary resolves. A bot not loaded yet, or capabilities not loaded yet, count as «not verified» in the UI (only
+Claude Code is on without them).
+
+**Paste of files (T32a).** ⌘V in the composer of an area or bot chat is decided at once from the clipboard's types:
+
+- **text only** (no `Files`, no `image/*`): the default paste, unchanged; nothing is asked of Rust;
+- **files or an image**: `preventDefault`, then `paste_attachments(projectId, chatId, pending)`: Rust reads the
+  pasteboard itself (`src/chat/pasteboard.rs`, trait `Pasteboard`; macOS: `NSPasteboard` through `objc2-app-kit`
+  in `src/platform/pasteboard.rs`; elsewhere an empty list) — the `public.file-url` of each item, a Finder file
+  reference (`file:///.file/id=…`) resolved to its path; `file:` URLs only (host empty or `localhost`), percent-
+  decoded, absolute, a folder's trailing `/` dropped (so a link to a folder is seen as the link), each once. The page
+  never sends a path. The files go to the **same** copy code as a drop and 📎 (`ChatStore::copy_sources`: byte for
+  byte, symlinks and folders refused with the reason, ≤ 20 MB, sanitised names, collisions suffixed) and come back as
+  the T22f `AttachOutcome`. `pending` = the chips already waiting: past 10 with them, the rest is refused **by name**
+  («z.png: At most 10 files in a message.»). The chat's own checks (Ask, Cortex chat, engine, read-only) run before
+  the pasteboard is read.
+- **File URLs win**: a Finder copy also carries the file's icon as an image and the names as text; when Rust finds
+  ≥ 1 file URL only the files are attached (no icon chip, no text inserted). With **no** file URL the page takes
+  today's path: each `image/*` file as bytes (`attach_pasted`, `pasted-<yyyyMMdd-HHmmss>.<ext>`); neither: «Drag the
+  file instead».
+
+**The prompt per engine.** Claude Code keeps T22f's block («Attached files (read them with the Read tool):», argv
+byte-identical: `--add-dir` for an area chat). Another engine gets «Attached files (read them with your file
+tool):» and the same lines; an area chat on Qwen Code passes each attachments folder with `--include-directories`
+(the flag of its «Engines» row; a path with a comma or edge spaces cannot be passed and is named in its system
+prompt instead). Codex is not enabled (its `fileRead` is not probed); Grok is not enabled (`fileRead` to verify;
+no `--add-dir` was read in its help, so its folders would only be named in `--rules`).
+
+**Francesco's clipboard is never touched by tests.** Rust tests use `FakePasteboard`; the smoke uses a private named
+pasteboard (`CORTEX_PASTEBOARD_NAME`, honoured only in debug builds, never the general pasteboard's own name),
+written and then released by the app, and checks that the general pasteboard's `changeCount` is the same before
+and after (from inside the app and from the script, `osascript` reading the count only).
+
+**To check by hand (Francesco).** `CORTEX_SMOKE=pasteboard-dump src-tauri/target/debug/cortex-tauri` (debug build;
+exits before opening any data folder or window) prints one line with the general pasteboard's **item types and
+counts only, never contents**: copy several images in Preview, in Safari, and with the screenshot tool (⌘⇧4 with
+⌃ to copy), run it after each, and see whether more than one item or a `public.file-url` arrives. Also: on recent
+macOS a program reading the pasteboard may show a «paste from another app» prompt; the read happens right after ⌘V,
+in the app, but whether macOS counts it as user-initiated is to be seen.
+
+**T32a acceptance criteria and their tests.**
+
+| Criterion | Test |
+|---|---|
+| 3 file URLs → 3 byte-identical copies, sources untouched | `tests/t32a_paste.rs` `three_file_urls_three_identical_copies_sources_untouched` |
+| A symlink and a folder refused with their reasons | `a_symlink_and_a_folder_are_refused_with_their_reasons` |
+| 12 files → 10 added, 2 refused by name | `twelve_files_ten_added_two_refused_by_name` |
+| 8 pending chips + 3 pasted → 1 refused | `eight_pending_chips_and_three_pasted_one_refused`; vitest t32a `8 chips pending…` |
+| A URL other than `file:` ignored; a percent-encoded name decoded and sanitised | `non_file_urls_ignored_and_a_percent_encoded_name_decoded_and_sanitised`; `chat::pasteboard` unit tests |
+| `attachments_target` iff `fileRead` = yes, every `Provider`, bots and area chats | `attachments_follow_each_engines_file_read` |
+| Claude argv and prompt block as in T22f | `a_claude_area_chat_keeps_the_t22f_prompt_block`; `t22f_attachments.rs` unchanged and green |
+| Another engine: generic block, its own flag | `a_qwen_area_chat_reaches_its_attachments_with_include_directories` |
+| A Finder paste: N chips, no icon chip, no «Drag the file instead», no text | vitest t32a `a Finder paste asks Rust…` |
+| A pasted image with no file URL works as today; a text-only paste asks nothing | vitest t32a; vitest t22f unchanged |
+| Disabled reason per engine | vitest t32a `the reason follows each engine’s fileRead…`, Qwen bot, Codex and Qwen area chats |
+| Smoke: bot and area chat, both paths and SHA-256, general pasteboard untouched | `scripts/smoke-t32a.sh` |
 
 **Known limit.** A chip's copy exists from the moment it is added: if the app quits before Send, the copy stays in
 the chat's folder (never deleted with the chat, as chats are archived), and the chat's next area turn can read it
@@ -4750,6 +4820,18 @@ made by a second throwaway key (`wrong-key`) and one made for 0.1.0 while 0.1.1 
 the replay/downgrade case `requireSignedVersion` exists for); both clicks are refused and nothing is recorded:
 `{"smoke":"ok","variant":"…","found":"0.1.1","refusedTwice":true,"recorded":0,"dataChanged":false}`.
 
+`CORTEX_SMOKE=chat-paste-files` (T32a, debug only; `scripts/smoke-t32a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t32a`,
+fake HOME and Trash, the fake Claude's `attachments` scenario, a png and a PDF made in `/tmp` (a space and
+parentheses in their names), and `CORTEX_PASTEBOARD_NAME=dev.mondora.cortex.smoke-t32a`. Rust puts the two files on
+that private pasteboard as file URLs; the WebView (`src/chat/smokePaste.ts`) fires a paste event shaped like a
+Finder copy (`Files`, the icon image, the names as text) on the composer of a new area chat and then of a new
+Claude Code bot's chat: two chips each (no icon chip, no text), Send, «Read 2 of 2 attached files.». Rust checks the
+fake's log against the sources and the copies and the general pasteboard's change count, releases the private
+pasteboard and prints `{"smoke":"ok","pasted":4,"identical":4,"generalPasteboardTouched":false}`; the script also
+compares the general change count before and after (count only), the four copies, the area turn's `--add-dir`, the
+T22f prompt block, the sources' bytes and times, the Trash and leftover processes.
+`CORTEX_SMOKE=pasteboard-dump` (T32a, debug only): see «Paste of files (T32a)»; for Francesco, not run by the rounds.
+
 `CORTEX_SMOKE=terminal-mode` (T24a, debug only; `scripts/smoke-t24a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t24a`,
 fake HOME, shell `/bin/sh`, the fake Claude (`CORTEX_CLAUDE_BIN`, `FAKE_CLAUDE_LOG`), no `chat` key in `agents.json`.
 The WebView (`src/terminal/smokeMode.ts`) opens a Claude Code terminal with no chat, sends one line (the linked chat
@@ -5528,7 +5610,8 @@ flow itself only on a real PC).
 | `sha2` (Rust, T4) | 0.11, MIT or Apache-2.0 | note fingerprint for conflicts; optimized in debug too (`[profile.dev.package.sha2]`) |
 
 | `rusqlite` (Rust, T18c) | 0.43, `bundled`, MIT | the local search index (SQLite FTS5); `bundled` compiles SQLite 3.x (public domain) with FTS5 into the app, so it does not depend on the system SQLite. Brings `libsqlite3-sys` 0.40 (MIT), `hashlink` 0.12 (MIT or Apache-2.0), `fallible-iterator` 0.3 and `fallible-streaming-iterator` 0.1 (MIT or Apache-2.0); `sqlite-wasm-rs`/`rsqlite-vfs` (MIT, wasm only) and `vcpkg` (MIT or Apache-2.0, Windows build only) are in the lock file but not built here |
-| `objc2-foundation` (Rust, T21b, macOS only) | 0.3.2, MIT, features `std`, `NSProcessInfo`, `NSString` | `NSProcessInfo.beginActivityWithOptions` in the debug smoke modes only, so App Nap does not stretch the hidden window's timers during a measurement; already in the lock file through Tauri (no new crate built) |
+| `objc2-app-kit` (Rust, T32a, macOS only) | 0.3.2, MIT OR Apache-2.0 OR Zlib, `default-features = false`, features `std`, `NSPasteboard`, `NSPasteboardItem` | ⌘V of files: `NSPasteboard`'s `public.file-url` items read by Rust (`src/platform/pasteboard.rs`), and the debug smoke's private named pasteboard; already in the lock file through Tauri (no new crate built) |
+| `objc2-foundation` (Rust, T21b, macOS only) | 0.3.2, MIT, features `std`, `NSArray` and `NSURL` (T32a: the pasteboard's items, a Finder file reference resolved to its path), `NSProcessInfo`, `NSString` | `NSProcessInfo.beginActivityWithOptions` in the debug smoke modes only, so App Nap does not stretch the hidden window's timers during a measurement; already in the lock file through Tauri (no new crate built) |
 | `image` (Rust, T22c) | 0.25.10, MIT or Apache-2.0, `default-features = false`, features `png`, `jpeg` | decode an area's png or jpg icon, resize it to 128 px, encode the png (spec T22 §3.1). New crates it brings: `zune-jpeg` 0.5.15 and `zune-core` 0.5.4 (MIT or Apache-2.0 or Zlib), `moxcms` 0.8.1 and `pxfm` 0.1.30 (BSD-3-Clause or Apache-2.0, colour management, not optional in `image` 0.25), `byteorder-lite` 0.1.0 (Unlicense or MIT); `png` 0.18, `fdeflate`, `bytemuck`, `num-traits` were already in the tree through Tauri |
 | `base64` (Rust, T22c) | 0.23, MIT or Apache-2.0 | the icon image as a `data:` URL for the WebView; already in the lock file through Tauri (no new crate built) |
 | `unicode-segmentation` (Rust, T22c) | 1.13, MIT or Apache-2.0 | «one emoji» = one grapheme cluster; already in the lock file through Tauri (no new crate built) |

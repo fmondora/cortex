@@ -38,8 +38,10 @@ fn env_with(bash: Option<String>) -> (ChatEnv, PathBuf) {
     let copy = std::env::temp_dir().join(format!("cortex-t34-{}.settings", uuid::Uuid::new_v4()));
     let c = copy.clone();
     let env = ChatEnv::with(move |cfg| {
-        cfg.env
-            .push(("FAKE_CLAUDE_SETTINGS_COPY".into(), c.to_string_lossy().into_owned()));
+        cfg.env.push((
+            "FAKE_CLAUDE_SETTINGS_COPY".into(),
+            c.to_string_lossy().into_owned(),
+        ));
         if let Some(b) = bash {
             cfg.env.push(("FAKE_CLAUDE_FULL_BASH".into(), b));
         }
@@ -85,7 +87,11 @@ fn chat_file(env: &ChatEnv, id: &str) -> PathBuf {
     std::fs::read_dir(env.data.join("conversations").join(&env.project.id))
         .unwrap()
         .map(|e| e.unwrap().path())
-        .find(|p| p.to_string_lossy().to_uppercase().contains(&id.to_uppercase()))
+        .find(|p| {
+            p.to_string_lossy()
+                .to_uppercase()
+                .contains(&id.to_uppercase())
+        })
         .expect("the chat's file")
 }
 
@@ -146,7 +152,10 @@ fn an_area_full_turn_runs_in_the_sandbox_with_cortex_data_out_of_its_writes() {
     );
     // M8: the real file, as claude received it.
     let file = arg_after(&args, "--settings").expect("--settings");
-    assert!(!Path::new(&file).exists(), "the turn's settings file is removed with the turn");
+    assert!(
+        !Path::new(&file).exists(),
+        "the turn's settings file is removed with the turn"
+    );
     let got = settings_copies(&copy);
     assert_eq!(got.len(), 1, "one Full turn, one settings file");
     let s = &got[0];
@@ -264,25 +273,40 @@ fn a_full_turn_cannot_forge_full_and_cortex_puts_its_files_back_with_one_attenti
         )
         .unwrap()
         .id;
-    env.store.set_mode(&pid, &full, ChatMode::Full, false).unwrap();
+    env.store
+        .set_mode(&pid, &full, ChatMode::Full, false)
+        .unwrap();
     send(&env.store, &env.project, &full, "go");
-    assert_eq!(settings_copies(&copy).len(), 1, "the forging turn was a Full turn");
+    assert_eq!(
+        settings_copies(&copy).len(),
+        1,
+        "the forging turn was a Full turn"
+    );
 
     // Everything is back.
-    assert!(!full_mode::confirmed(&env.data, &pid), "the area's confirmation was forged");
+    assert!(
+        !full_mode::confirmed(&env.data, &pid),
+        "the area's confirmation was forged"
+    );
     assert_eq!(std::fs::read(&bot_json).unwrap(), bot_before);
     assert_eq!(std::fs::read(&script).unwrap(), script_before);
     assert_eq!(std::fs::read(&zshenv).unwrap(), zshenv_before);
     assert!(!hooks::hooks_dir(&env.data).join("EVIL.json").exists());
     let again = env.restart("ok");
     assert_eq!(again.open(&pid, &victim).unwrap().mode, ChatMode::ReadOnly);
-    assert_eq!(b.get(&bot).unwrap().permission_mode, PermissionMode::AcceptEdits);
+    assert_eq!(
+        b.get(&bot).unwrap().permission_mode,
+        PermissionMode::AcceptEdits
+    );
     // One Attention naming them.
     let att: Vec<_> = hub
         .attentions
         .list()
         .into_iter()
-        .filter(|a| a.title.starts_with("A Full turn changed Cortex's own files"))
+        .filter(|a| {
+            a.title
+                .starts_with("A Full turn changed Cortex's own files")
+        })
         .collect();
     assert_eq!(att.len(), 1, "{att:?}");
     for name in [
@@ -293,7 +317,11 @@ fn a_full_turn_cannot_forge_full_and_cortex_puts_its_files_back_with_one_attenti
         ".zshenv",
         "(mode)",
     ] {
-        assert!(att[0].detail.contains(name), "{name} not in {}", att[0].detail);
+        assert!(
+            att[0].detail.contains(name),
+            "{name} not in {}",
+            att[0].detail
+        );
     }
     assert_eq!(att[0].project_id.as_deref(), Some(pid.as_str()));
     // The guard ended with the turn.
@@ -337,7 +365,10 @@ fn while_a_full_turn_runs_nothing_trusts_a_forged_file() {
     assert!(settings_copies(&copy).is_empty(), "no Full turn ran");
     assert!(!full_mode::confirmed(&env.data, &pid));
     let report = g.finish();
-    assert!(report.iter().any(|r| r == "chat-full-mode.json"), "{report:?}");
+    assert!(
+        report.iter().any(|r| r == "chat-full-mode.json"),
+        "{report:?}"
+    );
     assert!(report.iter().any(|r| r.ends_with("(mode)")), "{report:?}");
 }
 
@@ -354,7 +385,9 @@ fn cortex_own_writes_during_a_full_turn_stay() {
         .id;
     let g = owned::begin(&env.data);
     // The user confirms Full on the main folder, picks it, changes a bot; a terminal writes its hooks.
-    env.store.set_mode(&pid, &chat, ChatMode::Full, true).unwrap();
+    env.store
+        .set_mode(&pid, &chat, ChatMode::Full, true)
+        .unwrap();
     b.modify(&bot, |c| c.permission_mode = PermissionMode::FullAccess)
         .unwrap();
     let settings = hooks::write_claude_settings(
@@ -368,8 +401,14 @@ fn cortex_own_writes_during_a_full_turn_stay() {
     .unwrap();
     assert!(g.finish().is_empty());
     assert!(full_mode::confirmed(&env.data, &pid));
-    assert_eq!(env.restart("ok").open(&pid, &chat).unwrap().mode, ChatMode::Full);
-    assert_eq!(b.get(&bot).unwrap().permission_mode, PermissionMode::FullAccess);
+    assert_eq!(
+        env.restart("ok").open(&pid, &chat).unwrap().mode,
+        ChatMode::Full
+    );
+    assert_eq!(
+        b.get(&bot).unwrap().permission_mode,
+        PermissionMode::FullAccess
+    );
     assert!(settings.exists());
 }
 
@@ -401,7 +440,10 @@ fn a_cortex_write_during_a_full_turn_never_launders_a_forged_bot_json() {
     std::fs::write(&tmp, &forged).unwrap();
     std::fs::rename(&tmp, &file).unwrap();
     assert!(b.restore_config(&g));
-    assert_eq!(b.get(&bot).unwrap().permission_mode, PermissionMode::AcceptEdits);
+    assert_eq!(
+        b.get(&bot).unwrap().permission_mode,
+        PermissionMode::AcceptEdits
+    );
     drop(g);
 
     // Moved away: the folder renamed (another slug) with a forged bot.json, the old one gone.
@@ -411,7 +453,10 @@ fn a_cortex_write_during_a_full_turn_never_launders_a_forged_bot_json() {
     std::fs::rename(&dir, &moved).unwrap();
     std::fs::write(moved.join("bot.json"), &forged).unwrap();
     assert!(b.restore_config(&g));
-    assert!(!moved.join("bot.json").exists(), "the forged copy is set aside");
+    assert!(
+        !moved.join("bot.json").exists(),
+        "the forged copy is set aside"
+    );
     let listed: Vec<_> = b
         .list()
         .into_iter()
@@ -426,8 +471,14 @@ fn a_cortex_write_during_a_full_turn_never_launders_a_forged_bot_json() {
     std::fs::remove_file(&file).unwrap();
     std::os::unix::fs::symlink(env.dir.path().join("elsewhere.json"), &file).unwrap();
     assert!(b.restore_config(&g));
-    assert!(!std::fs::symlink_metadata(&file).unwrap().file_type().is_symlink());
-    assert_eq!(b.get(&bot).unwrap().permission_mode, PermissionMode::AcceptEdits);
+    assert!(!std::fs::symlink_metadata(&file)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(
+        b.get(&bot).unwrap().permission_mode,
+        PermissionMode::AcceptEdits
+    );
 }
 
 #[test]
@@ -446,7 +497,9 @@ fn a_full_turn_cannot_move_a_full_chat_onto_the_main_folder_through_a_forged_ses
         .unwrap()
         .id;
     // The user's Full in a worktree: no main-folder confirmation needed.
-    env.store.set_mode(&pid, &chat, ChatMode::Full, false).unwrap();
+    env.store
+        .set_mode(&pid, &chat, ChatMode::Full, false)
+        .unwrap();
     send(&env.store, &env.project, &chat, "hello");
     let file = chat_file(&env, &chat);
 
@@ -470,7 +523,11 @@ fn a_full_turn_cannot_move_a_full_chat_onto_the_main_folder_through_a_forged_ses
 
     let again = env.restart("ok");
     let c = again.open(&pid, &chat).unwrap();
-    assert_eq!(c.mode, ChatMode::ReadOnly, "a Full moved to another folder is a new Full");
+    assert_eq!(
+        c.mode,
+        ChatMode::ReadOnly,
+        "a Full moved to another folder is a new Full"
+    );
     send(&again, &env.project, &chat, "now");
     assert_eq!(
         arg_after(&env.calls().last().unwrap().0, "--permission-mode").as_deref(),
@@ -490,10 +547,23 @@ fn a_full_turn_cannot_write_git_metadata_that_runs_outside_the_sandbox() {
     std::fs::create_dir_all(main.join(".git/objects")).unwrap();
     let m = main.to_string_lossy().into_owned();
     let paths = full_sandbox::git_paths(&m);
-    for p in ["hooks", "hooks/**", "config", "config.worktree", "info", "modules", "worktrees/**"] {
-        assert!(paths.contains(&format!("{m}/.git/{p}")), "{p} not in {paths:?}");
+    for p in [
+        "hooks",
+        "hooks/**",
+        "config",
+        "config.worktree",
+        "info",
+        "modules",
+        "worktrees/**",
+    ] {
+        assert!(
+            paths.contains(&format!("{m}/.git/{p}")),
+            "{p} not in {paths:?}"
+        );
     }
-    assert!(!paths.iter().any(|p| p.contains("objects") || p.contains("refs") || *p == format!("{m}/.git")));
+    assert!(!paths
+        .iter()
+        .any(|p| p.contains("objects") || p.contains("refs") || *p == format!("{m}/.git")));
     // A repository whose hooks live in the working tree (husky): that folder too.
     let husky = dir.path().join("husky");
     std::fs::create_dir_all(&husky).unwrap();

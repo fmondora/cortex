@@ -548,8 +548,11 @@ impl McpServer {
         };
         let mut b = p.clone();
         b.permission_mode = b.permission_mode.min(now.permission_mode);
-        b.enabled_projects
-            .retain(|a| now.enabled_projects.iter().any(|x| x.eq_ignore_ascii_case(a)));
+        b.enabled_projects.retain(|a| {
+            now.enabled_projects
+                .iter()
+                .any(|x| x.eq_ignore_ascii_case(a))
+        });
         b.allowed_handoff_to.retain(|a| {
             now.allowed_handoff_to
                 .iter()

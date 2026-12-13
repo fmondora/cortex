@@ -142,7 +142,8 @@ impl AreaAgents for EngineAreaAgents {
                     prompt: &req.message,
                     system: &system,
                     state: "",
-                    add_dirs: &[],
+                    // T32a: the chat's attachments folders (Qwen Code: `--include-directories`).
+                    add_dirs: &req.attach_dirs,
                     model: None,
                     session: Some((&req.session_id, req.resume)),
                     mcp_config: None,

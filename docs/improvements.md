@@ -1459,3 +1459,63 @@ inside the app.*
   `/Applications` instead of `~/Applications` (permissions).
 
 Related: I27, I28, T25, T30.
+
+## I35 · Terminal: one brain picker, all tools by default, profiles · `terminal` `ux` `agents`
+
+*Asked on 13 Dec 2026: Francesco finds choosing a brain (Claude Code, Codex, Grok, Qwen Code, Gemini) terrible, worst
+of all in the terminal, and wants an agent started in a terminal to have all its tools, or a profile he picks.*
+
+**Today.** (Verified in `tauri/`.)
+- «+ New terminal» (`src/terminal/TerminalPane.tsx:487–528`) opens a flat text menu of every `TERMINAL_PROGRAMS`
+  entry (`src/ipc/types.ts:311`): no logo, no model, no state (installed / needs sign-in / not installed / disabled
+  by the probe). The folder is a native `<select>` inside the same menu (`:502`).
+- The empty state offers only Shell and Claude Code (`TerminalPane.tsx:669–684`).
+- A terminal's brain cannot change after opening. The T24a mode menu (Read/Plan/Edit, `TerminalPane.tsx:81`) exists
+  only for Claude (`src/state/work.ts:55` `terminalMode`).
+- Claude terminals start in Settings › Chat's default (Read when unset): `src-tauri/src/terminal/store.rs:1800`
+  `claude_mode`. Full only through a bound Full chat (`:1818`); a writing mode on the main folder without a
+  confirmation starts as Read.
+- Codex, Grok, Gemini get no flags, Qwen only its model flags (`src-tauri/src/terminal/command.rs:119–136`): they run
+  with the CLI's own defaults, whatever those allow.
+- Every other surface has its own picker: chats `src/chat/AgentPicker.tsx` (T31c), bots a native «Platform»
+  `<select>` plus a free-text Model field (`src/bots/BotPane.tsx:139–153`), Sessions `src/sessions/NewSession.tsx`.
+
+**Proposal.** Defaults below; Francesco can change any of them.
+1. **One brain picker** component, used first in the terminal, then in chats, Sessions and bots. One row per brain:
+   logo, name, model (picked from a list, never typed), state, and an inline fix when not ready («Sign in»,
+   «Install», «Why disabled»). Same words everywhere: «brain» vs «agent» decided once; no «Platform», no «program».
+2. **Terminal header** shows the current brain + profile; one click switches either. A switch restarts the terminal
+   with a one-line notice and keeps the conversation where the CLI can resume it. The empty state lists every
+   brain, not just Shell/Claude.
+3. **Claude terminals start in Full** by default: the user's own Claude settings, no tool flags and no
+   `--permission-mode`, like a `claude` typed in Terminal.app (Cortex still adds its session flag and `--settings`
+   for hooks/theme). The main-folder confirmation stays, once per area (T33 rule). Bots never get this default.
+4. **Profiles**: Read / Plan / Edit / Full, plus the user's own: Claude `--settings` files, Codex `--profile` entries
+   from `~/.codex/config.toml`. Default brain and profile per area, remembered.
+5. **I25 after this change.** Cortex never passes `auto` or `bypassPermissions`, and `dangerous_arguments` keeps
+   refusing them. Read, Plan and Edit always pass an explicit `--permission-mode`. Full passes none, so the user's
+   own `permissions.defaultMode` decides: if that is `auto`, the terminal runs in auto, as it would in Terminal.app.
+   This replaces I25's «every Cortex `claude` gets an explicit `--permission-mode`» for Full only.
+
+**Acceptance criteria.**
+- One picker component; Vitest per state (ready, needs sign-in, not installed, disabled by the probe) with its fix
+  action; the model comes from a list. Terminal, chats, Sessions and bots use it; «Platform» and «program» are gone
+  from the UI (grep test on labels).
+- Header switch: brain or profile change restarts the terminal, shows the notice, resumes when supported (Rust test
+  on the argv per brain: `--resume` for Claude, the CLI's resume for the others or a fresh start with a notice).
+- A new Claude terminal with no area default: argv has no `--permission-mode`, no `--tools`, no `--disallowedTools`;
+  on the main folder the first start asks once per area. A bot terminal never starts in Full (Rust tests).
+- A user profile passes exactly its file (`--settings <file>`) or name (`--profile <name>`); a missing one falls
+  back to Read with one line.
+- No path passes `auto` or `bypassPermissions` (test over every profile and default).
+- The area's last brain and profile are the next terminal's defaults.
+
+**Open questions.**
+- Does Full by default need a one-time notice («this terminal uses your own Claude settings»), per app or per area?
+- Terminals already open: keep their mode until restart, or migrate them to Full at the next start?
+- Grok, Gemini, Qwen: which have a resume flag and a profile notion? Without one, the switch starts fresh.
+- Is Full the default for Codex too (its `~/.codex` defaults) or does Codex get Read-equivalent flags first?
+- «Brain» or «agent» as the one word?
+- Windows: Codex profiles and Claude settings paths, and whether the probe states match (I28).
+
+Related: I25, I26, I31, I33, T24a, T31c.

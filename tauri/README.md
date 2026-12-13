@@ -4593,7 +4593,7 @@ review fix N8): a fork or a rename moves them together.
 | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID` | secret | T30: Windows Authenticode through Azure Trusted Signing (OIDC; no client secret) |
 | `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` | **variable** | T30: the Trusted Signing account's endpoint, name and certificate profile |
 | `WINDOWS_PFX`, `WINDOWS_PFX_PASSWORD` | secret | T30: the alternative, a `.pfx` (base64) and its password; never together with Trusted Signing |
-| `RELEASE_WINDOWS` | **variable** | T30: `false` skips every Windows job (the macOS release exactly as T25b) |
+| `RELEASE_WINDOWS` | **variable** | T30: `false` skips every Windows job (the macOS release exactly as T25b); T34: unset builds Windows only with Authenticode, `true` builds it unsigned too |
 
 **Decisions.**
 - **Three jobs, so no build code meets a secret** (round 2, H1). The steps of one job share a runner (its disk,
@@ -5406,7 +5406,8 @@ whose preflight decides for both systems, and run in parallel with `sign`.
 - **Owner's settings** (names only): secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID` and
   variables `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` (Trusted Signing, with a
   federated credential for this repository's `release` Environment or tags), or secrets `WINDOWS_PFX` (base64) and
-  `WINDOWS_PFX_PASSWORD`; variable `RELEASE_WINDOWS=false` to skip every Windows job.
+  `WINDOWS_PFX_PASSWORD`; variable `RELEASE_WINDOWS=false` to skip every Windows job (T34: unset, Windows is
+  built only once an Authenticode mode exists; `true` builds the unsigned installer too).
 
 **One `latest.json`, a decision per platform (T30b).** `scripts/release-preflight.sh`:
 - `check` keeps every T25b output byte-identical (`decision.json`'s existing keys, `overlay.json`, `notes.md`,
@@ -5431,7 +5432,13 @@ whose preflight decides for both systems, and run in parallel with `sign`.
   `Cortex-X.Y.Z-x64-setup-UNSIGNED.exe`, no `.sig`. macOS names unchanged.
 - **Prerelease rule** (§0.5): the draft is a prerelease when **any** platform is unsigned. GitHub's
   `releases/latest` skips prereleases, so while Windows has no Authenticode the updater endpoint does not move and
-  signed macOS builds stop reaching installed apps too. `RELEASE_WINDOWS=false` restores the T25b behaviour.
+  signed macOS builds stop reaching installed apps too. `RELEASE_WINDOWS=false` restores the T25b behaviour; T34
+  (L14): with RELEASE_WINDOWS unset an unsigned Windows build is never made, so macOS updates keep flowing until
+  Authenticode exists.
+- **Exact assets (T34, H1).** Every job uploads an exact list of files; `publish` downloads each artifact into its
+  own folder, copies only the expected names and runs `release-preflight.sh assets` (names and count, and
+  `decision.json` equal to the build job's outputs) before `gh release create`. `sign` and `sign-windows` read
+  contents (they check out the lockfile; M7).
 
 **Settings › Updates on Windows (T30c).** Compiled, not run (the `windows` CI job runs the tests once pushed; the
 flow itself only on a real PC).

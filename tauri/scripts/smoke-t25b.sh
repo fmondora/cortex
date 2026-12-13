@@ -16,6 +16,10 @@
 # key {absent, present}: the decision, both overlays, asset names, release notes and latest.json's platform keys
 # (Windows only with Authenticode + key, macOS only signed + notarized + key; both Authenticode modes → exit ≠ 0);
 # RELEASE_WINDOWS=false; the old `latest <out> <sig>` call; the new secrets' SENTINEL values nowhere.
+# T34: RELEASE_WINDOWS unset builds Windows only with Authenticode (L14); `assets` accepts exactly the draft's
+# files and refuses a planted, missing or non-regular one and a decision.json that disagrees with the build's
+# outputs (H1); every upload is an exact file list, publish downloads each artifact into its own folder and checks
+# the asset set before `gh release create`; `sign` and `sign-windows` read contents (M7).
 set -u
 cd "${0:A:h}/.."
 PRE=scripts/release-preflight.sh
@@ -58,7 +62,7 @@ run() {
     if (( ${@[(Ie)$s]} )); then has+=(HAS_$s=true); else has+=(HAS_$s=false); fi
   done
   local pub=""; (( ${@[(Ie)PUBKEY]} )) && pub=$PUB
-  local rw=""; (( ${@[(Ie)NOWIN]} )) && rw=false
+  local rw=""; (( ${@[(Ie)NOWIN]} )) && rw=false; (( ${@[(Ie)WIN]} )) && rw=true
   env TAG=$tag REPOSITORY=${REPO_UNDER_TEST-fmondora/cortex} TAURI_CONF=${CONF_UNDER_TEST-$W/fx/tauri.conf.json} CARGO_TOML=$W/fx/Cargo.toml TAURI_UPDATER_PUBKEY=$pub \
     RELEASE_WINDOWS=$rw GITHUB_OUTPUT=$d/github-output $has zsh $PRE check $d/out > $d/stdout 2> $d/stderr
   print -r -- $? > $d/code
@@ -267,6 +271,8 @@ for m in 0 1; do for w in none pfx trusted both; do for k in 0 1; do
   [[ $w == pfx || $w == both ]] && a+=($PFX)
   [[ $w == trusted || $w == both ]] && a+=($TRUSTED)
   (( k )) && a+=($KEY)
+  # T34 (L14): an unsigned Windows build only when asked for (RELEASE_WINDOWS=true).
+  [[ $w == none ]] && a+=(WIN)
   run $n v0.1.1 $a; (( wruns++ ))
   if [[ $w == both ]]; then
     [[ $(code $n) != 0 ]] || no "$n: two Authenticode modes passed"
@@ -329,7 +335,7 @@ cmp -s $W/release-notes.check $W/runs/win-m1-none-k1/out/release-notes.md || no 
 # With the committed tauri.conf.json: the Windows overlay keeps its icons and adds icons/icon.ico, which exists.
 real=$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' src-tauri/tauri.conf.json)
 fixture $real $real
-CONF_UNDER_TEST=src-tauri/tauri.conf.json run realconf v$real
+CONF_UNDER_TEST=src-tauri/tauri.conf.json run realconf v$real WIN
 /usr/bin/python3 -I - $W/runs/realconf/out/overlay-windows.json src-tauri <<'PY' || no "realconf: overlay-windows icons"
 import json, os, sys
 icons = json.load(open(sys.argv[1]))["bundle"]["icon"]
@@ -339,6 +345,85 @@ assert all(os.path.isfile(os.path.join(sys.argv[2], i)) for i in icons), icons
 PY
 fixture 0.1.1 0.1.1
 echo "release: Windows: $wruns combinations (macOS none/all × Authenticode none/pfx/trusted/both × updater key) as expected; RELEASE_WINDOWS=false keeps macOS as T25b"
+
+# 3d. T34 (L14): RELEASE_WINDOWS unset → Windows only with Authenticode; never a prerelease because of Windows.
+run l14-unset v0.1.1 $SIGN $NOTARY $KEY
+if [[ $(code l14-unset) == 0 ]]; then
+  [[ $(/usr/bin/python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["windows"]["build"], d["releasePrerelease"])' $W/runs/l14-unset/out/decision.json) == "False False" ]] \
+    || no "l14-unset: Windows built (or a prerelease) without Authenticode and without RELEASE_WINDOWS=true"
+  grep -qx "windowsBuild=false" $W/runs/l14-unset/github-output || no "l14-unset: step output windowsBuild not false"
+  [[ $(digest l14-unset) == $GOLD[all] ]] || no "l14-unset: the macOS outputs differ from T25b's"
+else
+  no "l14-unset: exit $(code l14-unset)"
+fi
+for m in pfx trusted; do
+  a=($SIGN $NOTARY $KEY); [[ $m == pfx ]] && a+=($PFX) || a+=($TRUSTED)
+  run l14-unset-$m v0.1.1 $a
+  [[ $(/usr/bin/python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); w=d["windows"]; print(w["build"], w["authenticode"], d["releasePrerelease"])' $W/runs/l14-unset-$m/out/decision.json 2>/dev/null) == "True $m False" ]] \
+    || no "l14-unset-$m: Authenticode configured but Windows not built signed"
+done
+run l14-true v0.1.1 $SIGN $NOTARY $KEY WIN
+[[ $(/usr/bin/python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); w=d["windows"]; print(w["build"], w["unsigned"], d["releasePrerelease"])' $W/runs/l14-true/out/decision.json 2>/dev/null) == "True True True" ]] \
+  || no "l14-true: RELEASE_WINDOWS=true does not build the unsigned installer"
+echo "release: RELEASE_WINDOWS unset builds Windows only with Authenticode (no prerelease from Windows); true builds it unsigned"
+
+# 3e. T34 (H1): `assets` accepts exactly the draft's files (names and count) and a decision.json that matches the
+# build's outputs.
+# assets_env <run> : the build job's outputs of that run, as the publish step passes them.
+assets_env() { /usr/bin/python3 -I - $W/runs/$1/out/decision.json <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); w = d.get("windows") or {}
+b = lambda v: str(bool(v)).lower()
+for k, v in (("VERSION", d["version"]), ("ARTIFACT", d["artifact"]), ("UPDATER", b(d["updater"])),
+             ("LATEST_JSON", b(d["latestJson"])), ("WINDOWS_BUILD", b(w.get("build"))),
+             ("WINDOWS_ARTIFACT", w.get("artifact") or ""), ("WINDOWS_UPDATER", b(w.get("updater")))):
+    print(f"{k}={v}")
+PY
+}
+# want_assets <run> : the expected names, one per line (independent of the script: from the decision's rules).
+want_assets() { /usr/bin/python3 -I - $W/runs/$1/out/decision.json <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); w = d.get("windows") or {}
+v = d["version"]
+names = [d["artifact"]]
+if d["updater"]:
+    names += [f"Cortex-{v}-universal.app.tar.gz", f"Cortex-{v}-universal.app.tar.gz.sig"]
+if w.get("build"):
+    names.append(w["artifact"])
+if w.get("updater"):
+    names.append(w["artifact"] + ".sig")
+if d["latestJson"] or w.get("updater"):
+    names.append("latest.json")
+print("\n".join(names))
+PY
+}
+aruns=0
+for n in none all win-m1-none-k1 win-m1-pfx-k1 win-m0-trusted-k1 win-m0-pfx-k0 win-m1-trusted-k0 nowin l14-unset l14-unset-pfx; do
+  [[ -r $W/runs/$n/out/decision.json ]] || { no "assets: no decision for $n"; continue }
+  A=$W/assets/$n; rm -rf $A; mkdir -p $A
+  want_assets $n | while IFS= read -r f; do print -r -- x > $A/$f; done
+  E=($(assets_env $n))
+  env $E zsh $PRE assets $W/runs/$n/out $A > $W/assets/$n.ok 2>&1 || no "assets $n: the exact set refused: $(cat $W/assets/$n.ok)"
+  (( aruns++ ))
+  # A file planted by a secret-less job (another name, a hidden one, a folder) is refused.
+  for planted in planted.zip .hidden latest.json.bak; do
+    print -r -- x > $A/$planted
+    env $E zsh $PRE assets $W/runs/$n/out $A > /dev/null 2>&1 && no "assets $n: accepted a planted $planted"
+    rm -f $A/$planted
+  done
+  mkdir $A/dir; env $E zsh $PRE assets $W/runs/$n/out $A > /dev/null 2>&1 && no "assets $n: accepted a folder"; rmdir $A/dir
+  # A missing one is refused, and so is an expected name that is a symlink.
+  first=$(want_assets $n | head -1)
+  mv $A/$first $W/assets/moved
+  env $E zsh $PRE assets $W/runs/$n/out $A > /dev/null 2>&1 && no "assets $n: accepted a missing $first"
+  ln -s $W/assets/moved $A/$first
+  env $E zsh $PRE assets $W/runs/$n/out $A > /dev/null 2>&1 && no "assets $n: accepted a symlink for $first"
+  rm $A/$first; mv $W/assets/moved $A/$first
+  # decision.json must agree with the build's outputs.
+  env $E ARTIFACT=Cortex-9.9.9-universal.zip zsh $PRE assets $W/runs/$n/out $A > /dev/null 2>&1 && no "assets $n: a decision.json that disagrees with the build passed"
+  env ${E:#WINDOWS_UPDATER=*} zsh $PRE assets $W/runs/$n/out $A > /dev/null 2>&1 && no "assets $n: passed without the build's outputs"
+done
+echo "release: assets: exactly the draft's files in $aruns decisions; planted, missing, symlinked, mismatched refused"
 
 # 4. No secret value anywhere: stdout, stderr, step outputs, written files.
 if grep -rl "SENTINEL-" $W/runs $W/latest*.out > $W/leaks 2>/dev/null; then no "secret values leaked into: $(tr '\n' ' ' < $W/leaks)"; fi
@@ -385,7 +470,7 @@ bj, sj, pj = (jobs.get(k, {"steps": []}) for k in ("build", "sign", "publish"))
 for k in ("build", "sign", "publish"):
     chk(jobs.get(k, {}).get("runs-on") == "macos-latest", f"release: {k} not macos-latest")
 chk(bj.get("permissions") == {"contents": "read"}, "release: build permissions must be contents: read")
-chk(sj.get("permissions") == {}, "release: sign must have no token permissions")
+chk(sj.get("permissions") == {"contents": "read"}, "release: sign must read contents only (T34 M7: it checks out the lockfile)")
 chk(pj.get("permissions") == {"contents": "write"}, "release: publish permissions must be contents: write only")
 chk(sj.get("needs") == "build" and sj.get("if") == "needs.build.outputs.sign == 'true'", "release: sign does not follow build or is not gated on sign")
 # T30b: publish needs every job; the optional ones may be skipped, never failed.
@@ -424,8 +509,9 @@ def fingerprint(job):
         if s_.get("id") == "pre":
             s_["env"] = {k: v for k, v in s_["env"].items() if k in ("TAG", "REPOSITORY", "TAURI_UPDATER_PUBKEY", "HAS_TAURI_SIGNING_PRIVATE_KEY") or k.startswith("HAS_APPLE")}
     return hashlib.sha256(json.dumps(sts, sort_keys=True).encode()).hexdigest()
-for job, want in (("build", "6972e6fe67b41aebf35f72b46ad01c9339b5686e5943deec6935432965429fb6"),
-                  ("sign", "9c70e04d75799deb1a9bcc91072e46677f598bb039ddd9e8eeb748a2c0412db9")):
+# T34 (H1): only the upload steps changed (an exact file list instead of the folder).
+for job, want in (("build", "c68792b6194572c971b07878c0bcd7b5911f1fbcf97b8edae20e09e2f1763441"),
+                  ("sign", "cb36e96f217714b01328779d0992fd199df4b27b84e5c317433a444bafee94be")):
     chk(fingerprint(job) == want, f"release: the steps of the macOS job {job} changed")
 chk("release-preflight.sh check" in pre["run"], "release: preflight not called")
 build = next(s_ for s_ in st if "tauri -- build" in s_.get("run", ""))
@@ -484,7 +570,8 @@ chk(swe.get("needs") == ["build", "build-windows"] and swe.get("if") == AUTH, "r
 chk(bdw.get("needs") == ["build", "sign-windows-exe"] and bdw.get("if") == AUTH, "release: bundle-windows wiring")
 chk(sw.get("needs") == ["build", "bundle-windows"] and sw.get("if") == AUTH, "release: sign-windows wiring")
 chk(bw.get("permissions") == {"contents": "read"} and bdw.get("permissions") == {"contents": "read"}, "release: build-windows/bundle-windows permissions must be contents: read")
-chk(swe.get("permissions") == {"id-token": "write"} and sw.get("permissions") == {"id-token": "write"}, "release: Windows sign jobs: only id-token: write")
+chk(swe.get("permissions") == {"id-token": "write"}, "release: sign-windows-exe: only id-token: write (no checkout)")
+chk(sw.get("permissions") == {"id-token": "write", "contents": "read"}, "release: sign-windows: id-token: write and contents: read only (T34 M7: it checks out the lockfile)")
 for k, j in (("build-windows", bw), ("bundle-windows", bdw)):
     chk("secrets." not in json.dumps(j), f"release: {k} references a secret")
 def jrun(j): return "\n".join(s_.get("run", "") for s_ in j["steps"])
@@ -553,6 +640,42 @@ chk(dl.get("windows-build") == "needs.build-windows.result == 'success' && needs
 chk("windows-installer" not in dl and "windows-exe-signed" not in dl, "release: an unsigned or intermediate Windows artifact is attached")
 need = next((s_ for s_ in ps if "BUILD_WINDOWS" in s_.get("env", {})), {})
 chk(ps and need is ps[0] and "SIGN_WINDOWS" in need.get("env", {}), "release: publish does not first check that the needed Windows jobs ran")
+# T34 (H1): every upload is an exact list of files; publish keeps each artifact in its own folder, copies only
+# expected names and checks the exact set before drafting.
+UP = {
+    "build": [["${{ runner.temp }}/release/app/Cortex Tauri.app.zip", "${{ runner.temp }}/release/app/decision.json", "${{ runner.temp }}/release/app/notes.md"]],
+    "sign": [["${{ runner.temp }}/release/assets/${{ needs.build.outputs.artifact }}",
+              "${{ runner.temp }}/release/assets/Cortex-${{ needs.build.outputs.version }}-universal.app.tar.gz",
+              "${{ runner.temp }}/release/assets/Cortex-${{ needs.build.outputs.version }}-universal.app.tar.gz.sig"]],
+    "build-windows": [["${{ runner.temp }}/release/windows/${{ needs.build.outputs.windowsArtifact }}"],
+                      ["${{ runner.temp }}/release/windows/cortex-tauri.exe"]],
+    "sign-windows-exe": [["${{ runner.temp }}/release/windows/cortex-tauri.exe"]],
+    "bundle-windows": [["${{ runner.temp }}/release/windows/${{ needs.build.outputs.windowsArtifact }}"]],
+    "sign-windows": [["${{ runner.temp }}/release/windows/${{ needs.build.outputs.windowsArtifact }}",
+                      "${{ runner.temp }}/release/windows/${{ needs.build.outputs.windowsArtifact }}.sig"]],
+    "publish": [],
+}
+for k, want in UP.items():
+    ups = [s_ for s_ in jobs.get(k, {}).get("steps", []) if "upload-artifact@" in s_.get("uses", "")]
+    got = [[l.strip() for l in str(s_.get("with", {}).get("path", "")).splitlines() if l.strip()] for s_ in ups]
+    chk(got == want, f"release: {k} does not upload exactly {want}: {got}")
+    for paths in got:
+        for l in paths:
+            chk("*" not in l and not re.search(r"/release/(app|assets|windows)/?$", l), f"release: {k} uploads a folder or a pattern: {l}")
+bw_up = [s_.get("if") for s_ in bw["steps"] if "upload-artifact@" in s_.get("uses", "")]
+chk(bw_up == ["needs.build.outputs.windowsAuthenticode == 'none'", "needs.build.outputs.windowsAuthenticode != 'none'"], f"release: build-windows uploads not gated per Authenticode mode: {bw_up}")
+dls = [s_ for s_ in ps if "download-artifact@" in s_.get("uses", "")]
+chk(all(s_["with"].get("path") == "${{ runner.temp }}/in/" + s_["with"]["name"] for s_ in dls) and len(dls) == 4, "release: publish does not download each artifact into its own folder")
+asm = next((s_ for s_ in ps if s_.get("name") == "Assets (exact names)"), {})
+chk("take signed-assets \"$ARTIFACT\"" in asm.get("run", "") and "take windows-build \"$WIN_ARTIFACT\"" in asm.get("run", ""), "release: publish does not copy the assets by exact name")
+chk("cp -r" not in "\n".join(s_.get("run", "") for s_ in ps) and "/in/*" not in "\n".join(s_.get("run", "") for s_ in ps), "release: publish copies a whole artifact")
+ex = next((i for i, s_ in enumerate(ps) if "release-preflight.sh assets" in s_.get("run", "")), None)
+chk(ex is not None and ex == ps.index(ghs) - 1, "release: the exact asset set is not checked right before gh release create")
+if ex is not None:
+    env_ = ps[ex].get("env", {})
+    for k, o_ in (("VERSION", "version"), ("ARTIFACT", "artifact"), ("UPDATER", "updater"), ("LATEST_JSON", "latestJson"),
+                  ("WINDOWS_BUILD", "windowsBuild"), ("WINDOWS_ARTIFACT", "windowsArtifact"), ("WINDOWS_UPDATER", "windowsUpdater")):
+        chk(env_.get(k) == "${{ needs.build.outputs.%s }}" % o_, f"release: the asset check does not get {k} from the build's outputs")
 # ci.yml
 o = on(ci)
 chk("push" in o and "pull_request" in o, "ci: not on push and pull_request")

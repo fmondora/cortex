@@ -28,6 +28,11 @@
 #       from the same REPOSITORY and tag as the endpoint (review fix N8).
 #   release-preflight.sh notes <out dir>
 #       (T30b) Writes <out>/release-notes.md from decision.json and notes.md: the publish job's draft notes.
+#   release-preflight.sh assets <out dir> <assets dir>
+#       (T34, H1) Fails unless <assets dir> holds exactly the draft's files (names and count, regular files):
+#       the macOS artifact, its updater .tar.gz + .sig, the Windows installer, its .sig, latest.json, each only
+#       when decision.json says so; and unless decision.json agrees with the build job's outputs, given as
+#       VERSION, ARTIFACT, UPDATER, LATEST_JSON, WINDOWS_BUILD, WINDOWS_ARTIFACT, WINDOWS_UPDATER.
 #
 # Inputs: TAG; REPOSITORY (owner/name, `${{ github.repository }}`: the updater endpoint and the download URLs both
 # come from it); HAS_APPLE_CERTIFICATE, HAS_APPLE_CERTIFICATE_PASSWORD, HAS_APPLE_SIGNING_IDENTITY (Developer ID
@@ -36,7 +41,7 @@
 # The updater is on only for a signed AND notarized build (review fix S3): an unsigned build gets no updater
 # config, no key and no updater artifact, so no installed Cortex can ever be offered it.
 # T30b, Windows (docs/impl/T30-windows-release-updates.md §0, §2): RELEASE_WINDOWS (`vars.RELEASE_WINDOWS`; `false`
-# skips Windows); Authenticode `trusted` from HAS_AZURE_TENANT_ID, HAS_AZURE_CLIENT_ID, HAS_AZURE_SUBSCRIPTION_ID and
+# skips Windows, `true` builds it even unsigned, unset builds it only with Authenticode: T34, L14); Authenticode `trusted` from HAS_AZURE_TENANT_ID, HAS_AZURE_CLIENT_ID, HAS_AZURE_SUBSCRIPTION_ID and
 # HAS_TRUSTED_SIGNING_ENDPOINT, HAS_TRUSTED_SIGNING_ACCOUNT, HAS_TRUSTED_SIGNING_PROFILE (the variables' presence),
 # `pfx` from HAS_WINDOWS_PFX and HAS_WINDOWS_PFX_PASSWORD; both complete → it fails, whatever RELEASE_WINDOWS says.
 # The Windows updater needs Authenticode, the updater key and TAURI_UPDATER_PUBKEY, as macOS needs Developer ID and
@@ -54,7 +59,7 @@ yes() { [[ ${(P)1:-false} == true ]] }
 
 cmd=${1:-}
 out=${2:-}
-[[ -n $cmd && -n $out ]] || die "usage: release-preflight.sh check <out dir> | latest <out dir> [--darwin <sig>] [--windows <sig>] | notes <out dir>"
+[[ -n $cmd && -n $out ]] || die "usage: release-preflight.sh check <out dir> | latest <out dir> [--darwin <sig>] [--windows <sig>] | notes <out dir> | assets <out dir> <assets dir>"
 mkdir -p -- $out
 
 case $cmd in
@@ -95,8 +100,14 @@ check)
   if [[ $trusted == true && $pfx == true ]]; then
     die "two Authenticode modes configured: Azure Trusted Signing (AZURE_*, TRUSTED_SIGNING_*) and a .pfx (WINDOWS_PFX*); keep one"
   fi
-  wbuild=true
-  [[ ${RELEASE_WINDOWS:-} == false ]] && wbuild=false
+  # T34 (L14): unset → Windows only with Authenticode (an unsigned installer would make every draft a
+  # prerelease and freeze the macOS updater); `true` builds it unsigned on purpose; `false` never.
+  wbuild=false
+  case ${RELEASE_WINDOWS:-} in
+    true) wbuild=true ;;
+    false) ;;
+    *) [[ $trusted == true || $pfx == true ]] && wbuild=true ;;
+  esac
   wauth=none
   if [[ $wbuild == true ]]; then
     [[ $trusted == true ]] && wauth=trusted
@@ -219,6 +230,46 @@ now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"
 doc = {"version": d["version"], "notes": notes.strip(), "pub_date": now, "platforms": platforms}
 json.dump(doc, open(os.path.join(out, "latest.json"), "w"), indent=2)
 print("latest.json written for " + d["version"] + (" (" + ", ".join(sorted(platforms)) + ")" if win_ok else ""))
+PY
+  ;;
+assets)
+  # T34 (H1): the draft's exact asset set, checked right before `gh release create`.
+  adir=${3:-}
+  [[ -r $out/decision.json && -n $adir && -d $adir ]] || die "usage: release-preflight.sh assets <out dir> <assets dir>"
+  for v in VERSION ARTIFACT UPDATER LATEST_JSON WINDOWS_BUILD WINDOWS_ARTIFACT WINDOWS_UPDATER; do
+    [[ -v $v ]] || die "assets: $v missing (the build job's outputs)"
+  done
+  /usr/bin/env python3 -I - $out $adir <<'PY'
+import json, os, sys
+out, adir = sys.argv[1:]
+d = json.load(open(os.path.join(out, "decision.json")))
+w = d.get("windows") or {}
+e = os.environ
+b = lambda v: str(v).lower()
+# decision.json travels with the build's artifact: it must say what the build job's outputs say.
+got = {"VERSION": d["version"], "ARTIFACT": d["artifact"], "UPDATER": b(d["updater"]),
+       "LATEST_JSON": b(d["latestJson"]), "WINDOWS_BUILD": b(bool(w.get("build"))),
+       "WINDOWS_ARTIFACT": w.get("artifact") or "", "WINDOWS_UPDATER": b(bool(w.get("updater")))}
+for k, v in got.items():
+    if e[k] != v:
+        sys.exit(f"release-preflight: decision.json says {k}={v}, the build said {e[k]}")
+want = {d["artifact"]}
+if d["updater"]:
+    want |= {d["updaterArtifact"], d["updaterArtifact"] + ".sig"}
+if w.get("build"):
+    want.add(w["artifact"])
+if w.get("updater"):
+    want.add(w["updaterArtifact"] + ".sig")
+if d["latestJson"] or w.get("updater"):
+    want.add("latest.json")
+have = set(os.listdir(adir))
+bad = [n for n in sorted(have & want) if os.path.islink(os.path.join(adir, n)) or not os.path.isfile(os.path.join(adir, n))]
+if have != want or bad:
+    sys.exit("release-preflight: the assets are not the expected set:"
+             + (f" unexpected {sorted(have - want)}" if have - want else "")
+             + (f" missing {sorted(want - have)}" if want - have else "")
+             + (f" not regular files {bad}" if bad else ""))
+print(f"assets: {len(want)} files: " + ", ".join(sorted(want)))
 PY
   ;;
 notes)

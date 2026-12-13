@@ -145,7 +145,7 @@ fn legacy_agents_migrated_and_broken_file_set_aside() {
     // A Codex with the defaults of an earlier version moves to the current defaults.
     std::fs::write(
         data.join("agents.json"),
-        r#"{"version":1,"providers":[{"kind":"codex","name":"Codex","executable":"codex","arguments":["exec","--sandbox","workspace-write","--color","never","-C","{worktree}","{prompt}"],"environment":{}}]}"#,
+        r#"{"version":1,"providers":[{"kind":"codex","name":"Codex","executable":"codex","arguments":["exec","--oss","--local-provider","ollama","-m","gemma4:26b-a4b-it-q8_0","--sandbox","workspace-write","--color","never","-C","{worktree}","{prompt}"],"continueArguments":["exec","resume","--last","-m","gemma4:26b-a4b-it-q8_0","-c","model_provider=ollama","-c","sandbox_mode=workspace-write","{prompt}"],"environment":{}}]}"#,
     )
     .unwrap();
     let store = AgentStore::new(common::isolated_gate(&data), agents_config());

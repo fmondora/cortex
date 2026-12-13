@@ -85,9 +85,9 @@ enum TerminalCommandBuilder {
         return fallbackShell
     }
 
-    /// Argomenti interattivi di un agente, dal registro: mai `-p` né il prompt. Dagli argomenti
-    /// del registro si tengono solo quelli che scelgono il modello locale (default del round
-    /// 7d per Codex e Qwen), da un elenco chiuso; mai sandbox, approvazioni o permessi.
+    /// Argomenti interattivi di un agente, dal registro: mai `-p` né il prompt. Codex è la TUI
+    /// di Codex, senza flag: account, modello e provider vengono da `~/.codex`. Da Qwen si
+    /// tengono solo gli argomenti del modello locale, da un elenco chiuso.
     static func interactiveArguments(for program: TerminalProgram, provider: AgentProvider?, claude: ClaudeLaunch) -> [String] {
         switch program {
         case .shell:
@@ -99,7 +99,7 @@ enum TerminalCommandBuilder {
             case .continueLatest: return ["--continue"]
             }
         case .codex:
-            return modelArguments(in: provider?.arguments ?? [], flags: ["--oss"], options: ["--local-provider", "-m", "--model"])
+            return []
         case .qwen:
             return modelArguments(in: provider?.arguments ?? [], flags: [], options: ["--auth-type", "-m", "--model"])
         case .grok, .gemini:

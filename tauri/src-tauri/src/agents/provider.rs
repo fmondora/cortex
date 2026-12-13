@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 pub const PROMPT: &str = "{prompt}";
 pub const WORKTREE: &str = "{worktree}";
-/// Local model (Ollama) of the Codex and Qwen defaults.
+/// Local model (Ollama) of the Qwen default. Codex uses the account and the model in `~/.codex`.
 pub const DEFAULT_LOCAL_MODEL: &str = "gemma4:26b-a4b-it-q8_0";
 pub const OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434/v1";
 
@@ -112,6 +112,7 @@ impl AgentProvider {
     }
 
     /// Swift's defaults (none skips permissions: a test checks it).
+    /// Codex: the signed-in account and `model` in `~/.codex/config.toml`. No `--oss`.
     pub fn defaults(kind: AgentKind) -> AgentProvider {
         let m = DEFAULT_LOCAL_MODEL;
         let (name, executable, arguments, continue_arguments, environment) = match kind {
@@ -142,11 +143,6 @@ impl AgentProvider {
                 "codex",
                 s(&[
                     "exec",
-                    "--oss",
-                    "--local-provider",
-                    "ollama",
-                    "-m",
-                    m,
                     "--sandbox",
                     "workspace-write",
                     "--color",
@@ -159,10 +155,6 @@ impl AgentProvider {
                     "exec",
                     "resume",
                     "--last",
-                    "-m",
-                    m,
-                    "-c",
-                    "model_provider=ollama",
                     "-c",
                     "sandbox_mode=workspace-write",
                     PROMPT,
@@ -259,14 +251,18 @@ impl AgentProvider {
     }
 
     /// Defaults of previous versions (never customized): they move to the current defaults.
+    /// Codex used to start on Ollama (`--oss`); a file that still has that argv, with or without
+    /// the continue arguments of that version, comes back to the account in `~/.codex`.
     pub fn legacy_defaults(kind: AgentKind) -> Vec<AgentProvider> {
         match kind {
-            AgentKind::Codex => vec![AgentProvider {
-                kind,
-                name: "Codex".into(),
-                executable: "codex".into(),
-                arguments: s(&[
+            AgentKind::Codex => {
+                let arguments = s(&[
                     "exec",
+                    "--oss",
+                    "--local-provider",
+                    "ollama",
+                    "-m",
+                    DEFAULT_LOCAL_MODEL,
                     "--sandbox",
                     "workspace-write",
                     "--color",
@@ -274,10 +270,31 @@ impl AgentProvider {
                     "-C",
                     WORKTREE,
                     PROMPT,
-                ]),
-                continue_arguments: vec![],
-                environment: BTreeMap::new(),
-            }],
+                ]);
+                let base = |continue_arguments| AgentProvider {
+                    kind,
+                    name: "Codex".into(),
+                    executable: "codex".into(),
+                    arguments: arguments.clone(),
+                    continue_arguments,
+                    environment: BTreeMap::new(),
+                };
+                vec![
+                    base(s(&[
+                        "exec",
+                        "resume",
+                        "--last",
+                        "-m",
+                        DEFAULT_LOCAL_MODEL,
+                        "-c",
+                        "model_provider=ollama",
+                        "-c",
+                        "sandbox_mode=workspace-write",
+                        PROMPT,
+                    ])),
+                    base(vec![]),
+                ]
+            }
             AgentKind::Qwen => vec![AgentProvider {
                 kind,
                 name: "Qwen Code".into(),

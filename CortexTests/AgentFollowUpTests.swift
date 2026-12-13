@@ -9,7 +9,7 @@ struct AgentContinueArgumentsTests {
         #expect(AgentProvider.defaults(for: .claude).continueArguments
             == ["-p", "{prompt}", "--continue", "--permission-mode", "acceptEdits", "--allowedTools", tools])
         #expect(AgentProvider.defaults(for: .codex).continueArguments
-            == ["exec", "resume", "--last", "-m", "gemma4:26b-a4b-it-q8_0", "-c", "model_provider=ollama", "-c", "sandbox_mode=workspace-write", "{prompt}"])
+            == ["exec", "resume", "--last", "-c", "sandbox_mode=workspace-write", "{prompt}"])
         #expect(AgentProvider.defaults(for: .qwen).continueArguments
             == ["--continue", "--auth-type", "openai", "-m", "gemma4:26b-a4b-it-q8_0", "--approval-mode", "auto-edit", "--output-format", "text", "{prompt}"])
         #expect(AgentProvider.defaults(for: .gemini).continueArguments

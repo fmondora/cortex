@@ -41,7 +41,7 @@ struct TerminalCommandBuilderTests {
 
     @Test func codexAndQwenKeepOnlyTheLocalModelArgumentsOfTheRegistry() throws {
         let model = AgentProvider.defaultLocalModel
-        #expect(try build(.codex).program == ["/usr/local/bin/agente", "--oss", "--local-provider", "ollama", "-m", model])
+        #expect(try build(.codex).program == ["/usr/local/bin/agente"])
         #expect(try build(.qwen).program == ["/usr/local/bin/agente", "--auth-type", "openai", "-m", model])
         // Senza modello locale nel registro: nessun argomento.
         var codex = AgentProvider.defaults(for: .codex)
@@ -62,7 +62,7 @@ struct TerminalCommandBuilderTests {
         // Anche con un registro manomesso: gli argomenti fuori elenco non passano.
         var codex = AgentProvider.defaults(for: .codex)
         codex.arguments = ["--dangerously-bypass-approvals-and-sandbox", "--oss", "-s", "danger-full-access", "--yolo"]
-        #expect(try build(.codex, provider: codex).program == ["/usr/local/bin/agente", "--oss"])
+        #expect(try build(.codex, provider: codex).program == ["/usr/local/bin/agente"])
         var qwen = AgentProvider.defaults(for: .qwen)
         qwen.arguments = ["-m", "yolo"]
         #expect(throws: TerminalCommandBuilder.BuildError.dangerousArguments(["yolo"])) { try build(.qwen, provider: qwen) }

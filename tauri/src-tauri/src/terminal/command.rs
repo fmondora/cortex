@@ -116,8 +116,9 @@ pub fn shell_path(setting: &str, env: &BTreeMap<String, String>) -> String {
     }
 }
 
-/// An agent's interactive arguments: never `-p` nor the prompt. From the registry only those that
-/// choose the local model, from a closed list.
+/// An agent's interactive arguments: never `-p` nor the prompt. Codex is the Codex TUI, with no
+/// flags: account, model and provider come from `~/.codex`. Qwen keeps only the local-model
+/// arguments, from a closed list.
 pub fn interactive_arguments(
     program: TerminalProgram,
     provider: Option<&AgentProvider>,
@@ -131,9 +132,7 @@ pub fn interactive_arguments(
             ClaudeLaunch::Resume(id) => vec!["--resume".into(), id.clone()],
             ClaudeLaunch::ContinueLatest => vec!["--continue".into()],
         },
-        TerminalProgram::Codex => {
-            model_arguments(args, &["--oss"], &["--local-provider", "-m", "--model"])
-        }
+        TerminalProgram::Codex => vec![],
         TerminalProgram::Qwen => model_arguments(args, &[], &["--auth-type", "-m", "--model"]),
     }
 }

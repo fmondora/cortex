@@ -22,7 +22,7 @@ struct AgentArgumentTests {
         #expect(AgentProvider.defaults(for: .claude).resolvedArguments(prompt: prompt, worktree: worktree)
             == ["-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Edit Write Read Glob Grep"])
         #expect(AgentProvider.defaults(for: .codex).resolvedArguments(prompt: prompt, worktree: worktree)
-            == ["exec", "--oss", "--local-provider", "ollama", "-m", "gemma4:26b-a4b-it-q8_0", "--sandbox", "workspace-write", "--color", "never", "-C", worktree, prompt])
+            == ["exec", "--sandbox", "workspace-write", "--color", "never", "-C", worktree, prompt])
         #expect(AgentProvider.defaults(for: .qwen).resolvedArguments(prompt: prompt, worktree: worktree)
             == ["--auth-type", "openai", "-m", "gemma4:26b-a4b-it-q8_0", "--approval-mode", "auto-edit", "--output-format", "text", prompt])
         #expect(AgentProvider.defaults(for: .gemini).resolvedArguments(prompt: prompt, worktree: worktree)
@@ -250,7 +250,7 @@ struct AgentDetectionTests {
         #expect(store.detection(for: .claude)?.isAvailable == false)
         let command = try store.command(for: .codex, prompt: "fai", worktree: temp.url)
         #expect(command.executableURL.path == bin.appendingPathComponent("codex").path)
-        #expect(command.arguments == ["exec", "--oss", "--local-provider", "ollama", "-m", "gemma4:26b-a4b-it-q8_0", "--sandbox", "workspace-write", "--color", "never", "-C", temp.url.path, "fai"])
+        #expect(command.arguments == ["exec", "--sandbox", "workspace-write", "--color", "never", "-C", temp.url.path, "fai"])
         #expect(command.providerEnvironment.isEmpty)
         #expect(command.environment["PATH"] == bin.path)
         #expect(throws: AgentStore.LaunchError.self) {

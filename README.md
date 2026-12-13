@@ -161,13 +161,13 @@ Argomenti per continuare (messaggi di seguito):
 | Provider | Argomenti per continuare |
 |---|---|
 | Claude Code | `-p` `{prompt}` `--continue` `--permission-mode` `acceptEdits` `--allowedTools` `Bash Edit Write Read Glob Grep` |
-| Codex | `exec` `resume` `--last` `-m` `gemma4:26b-a4b-it-q8_0` `-c` `model_provider=ollama` `-c` `sandbox_mode=workspace-write` `{prompt}` |
+| Codex | `exec` `resume` `--last` `-c` `sandbox_mode=workspace-write` `{prompt}` |
 | Qwen Code | `--continue` `--auth-type` `openai` `-m` `gemma4:26b-a4b-it-q8_0` `--approval-mode` `auto-edit` `--output-format` `text` `{prompt}` |
 | Gemini CLI | `--resume` `latest` `-p` `{prompt}` `--approval-mode` `auto_edit` (dalla documentazione, non provato) |
 | Grok Build (xAI) | `-p` `{prompt}` `--continue` `--permission-mode` `acceptEdits` `--cwd` `{worktree}` `--output-format` `plain` `--no-alt-screen` |
 | Personalizzato | nessuno (messaggi di seguito disattivati finché non li imposti) |
 
-Verificati a mano il 29/11/2026 con un secondo turno che ricorda una parola del primo: Claude Code, Codex (con Ollama), Qwen Code (con Ollama) e Grok Build. Per Codex anche con due cartelle: `resume --last` nella prima riprende la conversazione della prima, non quella più recente della seconda (filtra per cartella; `--all` toglierebbe il filtro). Per Grok Build l'help di `--continue` dice «for the current working directory». `codex exec resume` non accetta `--oss`, `--sandbox`, `-C` e `--color`: provider e sandbox passano da `-c`, la cartella è quella di lavoro del processo.
+Verificati a mano il 29/11/2026 con un secondo turno che ricorda una parola del primo: Claude Code, Codex, Qwen Code (con Ollama) e Grok Build. Codex usa l'account e il modello di `~/.codex/config.toml` (niente `--oss`). Per Codex anche con due cartelle: `resume --last` nella prima riprende la conversazione della prima, non quella più recente della seconda (filtra per cartella; `--all` toglierebbe il filtro). Per Grok Build l'help di `--continue` dice «for the current working directory». `codex exec resume` non accetta `--oss`, `--sandbox`, `-C` e `--color`: provider e sandbox passano da `-c`, la cartella è quella di lavoro del processo.
 
 I default di Claude Code, Codex, Qwen Code e Grok Build sono quelli verificati sul Mac di sviluppo il 28/11/2026 (claude 2.1.332, codex-cli 0.140.0-alpha.2, qwen 0.15.10 via nvm, grok 1.0.92 in `~/.grok/bin`; Gemini non installato).
 
@@ -202,11 +202,11 @@ Tutto parte dalla **login shell dell'utente** (`$SHELL`, ripiego /bin/zsh, o que
 |---|---|
 | Shell | `$SHELL -l` (interattiva perché ha un tty: legge `.zprofile` e `.zshrc` come Terminal.app) |
 | Claude Code | `$SHELL -l -i -c 'exec "$@"' cortex-terminal <claude> --session-id <uuid di Cortex>`; «Riapri» `--resume <uuid>` (sessione usata) o `--continue` (id ignoto) |
-| Codex | `… <codex> --oss --local-provider ollama -m <modello>` (solo gli argomenti del modello locale presenti nel registro) |
+| Codex | `… <codex>` senza argomenti, anche se il registro ne ha: è la TUI di Codex, account e modello da `~/.codex` |
 | Qwen Code | `… <qwen> --auth-type openai -m <modello>` + `OPENAI_BASE_URL`/`OPENAI_API_KEY` del registro |
 | Grok Build, Gemini | `… <eseguibile>` senza argomenti |
 
-Eseguibili e variabili d'ambiente vengono dal registro agenti (Impostazioni › Agenti), ma **in forma interattiva**: mai `-p` né prompt; degli argomenti del registro si tengono solo quelli del modello locale, da un elenco chiuso, e mai flag che saltano permessi o sandbox (controllati comunque: un flag pericoloso blocca il lancio). La funzione pura `TerminalCommandBuilder` ha test sull'elenco esatto degli argomenti per ogni programma.
+Eseguibili e variabili d'ambiente vengono dal registro agenti (Impostazioni › Agenti), ma **in forma interattiva**: mai `-p` né prompt. Codex non prende nessun argomento del registro. Da Qwen si tengono solo quelli del modello locale, da un elenco chiuso, e mai flag che saltano permessi o sandbox (controllati comunque: un flag pericoloso blocca il lancio). La funzione pura `TerminalCommandBuilder` ha test sull'elenco esatto degli argomenti per ogni programma.
 
 **Perché `-l -i -c 'exec "$@"'`.** Verificato a mano con un ambiente vuoto (come un'app aperta dal Finder): `zsh -l -c 'command -v node claude'` non trova né `node` né `claude` (nvm e `~/.local/bin` stanno in `.zshrc`), `zsh -l -i -c …` sì; in un pty, `zsh -l` stampa gli stessi percorsi di Terminal.app (`~/.nvm/…/node`, `~/.local/bin/claude`). `exec` sostituisce la shell con l'agente: quando l'agente esce, il processo del pty finisce e il terminale mostra «Processo terminato (codice N)» con «Riapri». Eseguibile e argomenti arrivano come parametri posizionali: nessuna stringa viene interpolata nella riga di shell (con fish lo script è `exec $argv`; una shell che non conosce `-l -i -c` lascia gli agenti a /bin/zsh). Il quoting da shell (`ShellQuoting`, testato anche con un vero `/bin/sh`) serve per i percorsi trascinati e per la riga mostrata.
 

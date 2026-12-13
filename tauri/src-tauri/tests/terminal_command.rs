@@ -129,18 +129,11 @@ fn claude_new_resume_and_continue() {
 }
 
 #[test]
-fn codex_and_qwen_keep_only_the_local_model() {
+fn codex_starts_on_the_account_and_qwen_keeps_the_local_model() {
     let m = DEFAULT_LOCAL_MODEL;
     assert_eq!(
         B::new(TerminalProgram::Codex).run().unwrap().program,
-        s(&[
-            "/usr/local/bin/agente",
-            "--oss",
-            "--local-provider",
-            "ollama",
-            "-m",
-            m
-        ])
+        s(&["/usr/local/bin/agente"])
     );
     assert_eq!(
         B::new(TerminalProgram::Qwen).run().unwrap().program,
@@ -197,7 +190,7 @@ fn no_program_skips_permissions() {
         .run()
         .unwrap()
         .program,
-        s(&["/usr/local/bin/agente", "--oss"])
+        s(&["/usr/local/bin/agente"])
     );
     let mut qwen = AgentProvider::defaults(AgentKind::Qwen);
     qwen.arguments = s(&["-m", "yolo"]);

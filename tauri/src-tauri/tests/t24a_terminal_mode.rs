@@ -685,13 +685,7 @@ fn other_terminals_argv_is_unchanged() {
         (
             TerminalProgram::Codex,
             "codex",
-            &[
-                "--oss",
-                "--local-provider",
-                "ollama",
-                "-m",
-                "gemma4:26b-a4b-it-q8_0",
-            ],
+            &[],
         ),
         (
             TerminalProgram::Qwen,

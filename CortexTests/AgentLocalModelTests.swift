@@ -8,9 +8,9 @@ struct LocalModelDefaultsTests {
     @Test func codexAndQwenUseALocalModelWithoutCloudOrYolo() {
         let codex = AgentProvider.defaults(for: .codex)
         #expect(codex.arguments == [
-            "exec", "--oss", "--local-provider", "ollama", "-m", "gemma4:26b-a4b-it-q8_0",
-            "--sandbox", "workspace-write", "--color", "never", "-C", "{worktree}", "{prompt}",
+            "exec", "--sandbox", "workspace-write", "--color", "never", "-C", "{worktree}", "{prompt}",
         ])
+        #expect(!codex.arguments.contains("--oss"))
         #expect(codex.environment.isEmpty)
 
         let qwen = AgentProvider.defaults(for: .qwen)
@@ -43,6 +43,18 @@ struct AgentsFileMigrationTests {
     static let oldCodex = #"{"kind":"codex","name":"Codex","executable":"codex","arguments":["exec","--sandbox","workspace-write","--color","never","-C","{worktree}","{prompt}"],"environment":{}}"#
     static let oldQwen = #"{"kind":"qwen","name":"Qwen Code","executable":"qwen","arguments":["--approval-mode","auto-edit","--output-format","text","{prompt}"],"environment":{}}"#
 
+    @Test func anUntouchedOllamaCodexBecomesTheAccountDefault() throws {
+        let temp = try TemporaryDirectory()
+        let support = temp.url.appendingPathComponent("support", isDirectory: true)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let ollama = #"{"kind":"codex","name":"Codex","executable":"codex","arguments":["exec","--oss","--local-provider","ollama","-m","gemma4:26b-a4b-it-q8_0","--sandbox","workspace-write","--color","never","-C","{worktree}","{prompt}"],"continueArguments":["exec","resume","--last","-m","gemma4:26b-a4b-it-q8_0","-c","model_provider=ollama","-c","sandbox_mode=workspace-write","{prompt}"],"environment":{}}"#
+        try Data(Self.file(ollama).utf8).write(to: support.appendingPathComponent("agents.json"))
+
+        let store = AgentStore(directory: support, searchPath: "/usr/bin")
+        #expect(store.provider(.codex) == .defaults(for: .codex))
+        #expect(!store.provider(.codex).arguments.contains("--oss"))
+    }
+
     @Test func untouchedOldDefaultsBecomeTheNewOnes() throws {
         let temp = try TemporaryDirectory()
         let support = temp.url.appendingPathComponent("support", isDirectory: true)
@@ -56,7 +68,7 @@ struct AgentsFileMigrationTests {
         #expect(store.lastError == nil)
         // Il file è riscritto: al prossimo avvio non serve migrare di nuovo.
         let saved = try String(contentsOf: url, encoding: .utf8)
-        #expect(saved.contains("--oss") && saved.contains("OPENAI_BASE_URL"))
+        #expect(!saved.contains("--oss") && saved.contains("OPENAI_BASE_URL"))
         #expect(AgentStore(directory: support, searchPath: "/usr/bin").provider(.qwen) == .defaults(for: .qwen))
     }
 

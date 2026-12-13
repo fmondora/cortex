@@ -58,16 +58,16 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     static let promptPlaceholder = "{prompt}"
     static let worktreePlaceholder = "{worktree}"
 
-    /// Modello locale (Ollama) usato dai default di Codex e Qwen; si cambia negli argomenti.
+    /// Modello locale (Ollama) del default di Qwen; si cambia negli argomenti.
     static let defaultLocalModel = "gemma4:26b-a4b-it-q8_0"
     /// Endpoint OpenAI-compatibile di Ollama sul Mac.
     static let ollamaBaseURL = "http://127.0.0.1:11434/v1"
 
     /// Default verificati sul Mac di sviluppo il 28/11/2026 (Gemini: dalla documentazione).
-    /// Codex e Qwen usano un modello locale via Ollama (29/11/2026): niente servizi cloud.
+    /// Qwen usa un modello locale via Ollama. Codex usa l'account e il modello di `~/.codex`.
     /// Per continuare: `--continue` (Claude Code, Qwen, Grok Build), `exec resume --last`
-    /// (Codex: `resume` non accetta `--oss`, `--sandbox`, `-C`, quindi provider e sandbox passano
-    /// da `-c` e la cartella è quella di lavoro), `--resume latest` (Gemini, dalla documentazione).
+    /// (Codex: `resume` non accetta `--sandbox` e `-C`, quindi la sandbox passa da `-c`
+    /// e la cartella è quella di lavoro), `--resume latest` (Gemini, dalla documentazione).
     /// Nessuno salta i permessi: un test lo verifica.
     static func defaults(for kind: Kind) -> AgentProvider {
         switch kind {
@@ -82,12 +82,10 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
             AgentProvider(
                 kind: .codex, name: "Codex", executable: "codex",
                 arguments: [
-                    "exec", "--oss", "--local-provider", "ollama", "-m", defaultLocalModel,
-                    "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder,
+                    "exec", "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder,
                 ],
                 continueArguments: [
-                    "exec", "resume", "--last", "-m", defaultLocalModel,
-                    "-c", "model_provider=ollama", "-c", "sandbox_mode=workspace-write", promptPlaceholder,
+                    "exec", "resume", "--last", "-c", "sandbox_mode=workspace-write", promptPlaceholder,
                 ],
                 environment: [:]
             )
@@ -121,16 +119,34 @@ struct AgentProvider: Codable, Identifiable, Hashable, Sendable {
     static var allDefaults: [AgentProvider] { Kind.allCases.map(defaults(for:)) }
 
     /// Default delle versioni precedenti: un `agents.json` che li contiene ancora tali e quali
-    /// (cioè mai personalizzati) passa ai default attuali al caricamento. Quei file non avevano
-    /// `continueArguments`, che alla lettura di argomenti non predefiniti restano vuoti.
+    /// (cioè mai personalizzati) passa ai default attuali al caricamento. Codex partiva su Ollama
+    /// (`--oss`); con o senza i `continueArguments` di quella versione torna all'account in `~/.codex`.
+    /// Senza `continueArguments`, argomenti non predefiniti restano con la lista vuota.
     static func legacyDefaults(for kind: Kind) -> [AgentProvider] {
         switch kind {
         case .codex:
-            [AgentProvider(
-                kind: .codex, name: "Codex", executable: "codex",
-                arguments: ["exec", "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder],
-                environment: [:]
-            )]
+            [
+                AgentProvider(
+                    kind: .codex, name: "Codex", executable: "codex",
+                    arguments: [
+                        "exec", "--oss", "--local-provider", "ollama", "-m", defaultLocalModel,
+                        "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder,
+                    ],
+                    continueArguments: [
+                        "exec", "resume", "--last", "-m", defaultLocalModel,
+                        "-c", "model_provider=ollama", "-c", "sandbox_mode=workspace-write", promptPlaceholder,
+                    ],
+                    environment: [:]
+                ),
+                AgentProvider(
+                    kind: .codex, name: "Codex", executable: "codex",
+                    arguments: [
+                        "exec", "--oss", "--local-provider", "ollama", "-m", defaultLocalModel,
+                        "--sandbox", "workspace-write", "--color", "never", "-C", worktreePlaceholder, promptPlaceholder,
+                    ],
+                    environment: [:]
+                ),
+            ]
         case .qwen:
             [AgentProvider(
                 kind: .qwen, name: "Qwen Code", executable: "qwen",

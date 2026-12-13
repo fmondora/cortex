@@ -229,8 +229,9 @@ final class AgentStore {
             // Impostazioni della chat non valide (scritte a mano): si torna ai default.
             if let chat = stored.chat { chatSettings = chat.issues.isEmpty ? chat : ChatSettings() }
             // Ogni tipo una volta, nell'ordine dei default; i tipi mancanti tornano ai default,
-            // e così i default di una versione precedente mai modificati (Codex e Qwen ora
-            // usano un modello locale). Quelli personalizzati restano come sono.
+            // e così i default di una versione precedente mai modificati (Qwen sul modello
+            // locale; Codex che partiva su Ollama torna all'account in ~/.codex).
+            // Quelli personalizzati restano come sono.
             var migrated = false
             providers = AgentProvider.Kind.allCases.map { kind in
                 guard let provider = stored.providers.first(where: { $0.kind == kind }) else { return .defaults(for: kind) }

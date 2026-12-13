@@ -345,6 +345,7 @@ impl Env {
             tasks: Arc::clone(&self.tasks),
             hub: Arc::clone(&self.hub),
             host: self.host.clone(),
+            planned: None,
         }
     }
 

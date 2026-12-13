@@ -14,11 +14,13 @@
 use super::archive::{corrupt_warning, newer_warning, Archive, LoadFailure};
 use super::attachments::{self, AttachOutcome, Attachment, Refused};
 use super::full_mode;
+use super::full_sandbox;
 use super::model::*;
 use super::permissions::{self, ChatPermissions, PermissionDefaults, Suggestion};
 use super::runner::{self, ProcControl, RunMsg, Running};
 use super::stream::{self, RunEnd, StreamEvent, StreamLine};
 use super::summary;
+use crate::attentions::{Attention, AttentionKind, AttentionSource, SourceType};
 use crate::bots::model::Provider;
 use crate::claude_session::{OwnerGuard, OwnerRegistry, SessionOwner};
 use crate::error::{CortexError, CortexResult};
@@ -152,6 +154,36 @@ pub enum CortexKind {
 
 /// Resources kept alive for the whole turn (released with `Drop`).
 pub type PlanGuard = Box<dyn std::any::Any + Send>;
+
+/// T34 (H2): an area chat's Full turn: its `--settings` file and the guard of Cortex's own files.
+/// At the end of the turn the file is removed and whatever the turn changed in Cortex's files is
+/// put back and named in one Attention.
+struct AreaFullGuard {
+    owned: Option<crate::owned::Guard>,
+    settings: PathBuf,
+    hub: Option<Arc<Hub>>,
+    project_id: String,
+    chat_id: String,
+    title: String,
+}
+
+impl Drop for AreaFullGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.settings);
+        let restored = self.owned.take().map(|g| g.finish()).unwrap_or_default();
+        if let (false, Some(hub)) = (restored.is_empty(), &self.hub) {
+            hub.attentions.raise(
+                Attention::new(
+                    AttentionKind::Info,
+                    AttentionSource::new(SourceType::Chat, &format!("{}:owned", self.chat_id)),
+                    &format!("A Full turn changed Cortex's own files (“{}”)", self.title),
+                    &crate::owned::report(&restored),
+                )
+                .project(&self.project_id),
+            );
+        }
+    }
+}
 
 /// The prepared turn: arguments, extra variables, executable (if different) and the guard.
 pub struct TurnPlan {
@@ -1470,6 +1502,12 @@ impl ChatStore {
             return Ok(());
         }
         self.gate.check()?;
+        // T34 (H2b): the mode Cortex writes is the reference while a Full turn runs.
+        crate::owned::chat_written(
+            &self.data_dir,
+            &self.archive.chat_path(&c.project_id, &c.id),
+            c,
+        );
         self.archive.write_chat(c)?;
         *written = version;
         Ok(())
@@ -1580,7 +1618,9 @@ impl ChatStore {
                 if indexed.updated_at.timestamp() == c.updated().timestamp() {
                     c.updated_at = Some(indexed.updated_at);
                 }
-                let mut changed = false;
+                // T34 (H2b): a Full that a running Full turn wrote into the file is not loaded.
+                let mut changed =
+                    crate::owned::loaded_chat(&self.data_dir, &self.archive.chat_path(&pid, &cid), &mut c);
                 let active = self.inner().turns.contains_key(&cid);
                 if !active
                     && (c.turn_active
@@ -2094,6 +2134,8 @@ impl ChatStore {
         confirm_main_folder_write: bool,
     ) -> CortexResult<ChatSummary> {
         self.gate.check()?;
+        // T34 (H2b): a Full turn running now cannot have confirmed this area for the user.
+        crate::owned::verify(&self.data_dir);
         let c = self.open(project_id, chat_id)?;
         let cid = up(chat_id);
         if c.mode == mode {
@@ -2162,6 +2204,8 @@ impl ChatStore {
                 "The Cortex chat is never Full.".into(),
             ));
         }
+        // T34 (H2b): the bot's mode and the area's confirmation as Cortex wrote them.
+        crate::owned::verify(&self.data_dir);
         let c = self.open(project_id, chat_id)?;
         let cid = up(chat_id);
         if c.is_ask() {
@@ -2946,6 +2990,9 @@ impl ChatStore {
         let via = one_shot.then_some(crate::cortex_agent::VIA);
         let pid = up(&project.id);
         let turn_id = new_id();
+        // T34 (H2b): while a Full turn runs, what decides Full (the area's confirmation, the bots'
+        // modes, the chats' modes) is checked before this turn reads it.
+        crate::owned::verify(&self.data_dir);
         let shared = Arc::new(TurnShared {
             turn_id: turn_id.clone(),
             control: Mutex::new(None),
@@ -3372,6 +3419,28 @@ impl ChatStore {
                     } else {
                         runner::with_mode_line(a, runner::mode_line(mode, &perms))
                     }
+                })
+                // T34 (H2): an area chat's Full turn runs with the Bash sandbox, Cortex's data out of
+                // its writes, and Cortex's own files guarded until it ends.
+                .and_then(|mut a| {
+                    if self.bot_mode || mode != ChatMode::Full {
+                        return Ok(a);
+                    }
+                    let settings = full_sandbox::write_turn_file(
+                        &self.data_dir,
+                        &full_sandbox::area_settings(&self.data_dir, &directory),
+                    )
+                    .map_err(|e| vec![e.message().to_string()])?;
+                    a.extend(["--settings".into(), settings.to_string_lossy().into_owned()]);
+                    plan_guard = Some(Box::new(AreaFullGuard {
+                        owned: Some(crate::owned::begin(&self.data_dir)),
+                        settings,
+                        hub: self.hub(),
+                        project_id: pid.clone(),
+                        chat_id: cid.to_string(),
+                        title: current.title.clone(),
+                    }));
+                    Ok(a)
                 })
             }
         };

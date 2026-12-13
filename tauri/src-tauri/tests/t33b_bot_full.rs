@@ -34,6 +34,8 @@ const TOOL_FLAGS: [&str; 3] = ["--tools", "--allowedTools", "--disallowedTools"]
 /// The app's side for the bot: the area and the two chat stores (the rest is not used here).
 struct Host {
     area: HostProject,
+    /// T34: areas not enabled for the bots.
+    others: Vec<HostProject>,
     chats: Arc<ChatStore>,
     bot_chats: Arc<ChatStore>,
 }
@@ -44,7 +46,9 @@ fn no() -> CortexError {
 
 impl BotHost for Host {
     fn projects(&self) -> Vec<HostProject> {
-        vec![self.area.clone()]
+        let mut v = vec![self.area.clone()];
+        v.extend(self.others.iter().cloned());
+        v
     }
     fn project_status(&self, _p: &str) -> CortexResult<Value> {
         Ok(json!({ "chats": [], "terminals": [], "sessions": [] }))
@@ -58,8 +62,11 @@ impl BotHost for Host {
     fn session_diff(&self, _s: &str) -> CortexResult<Value> {
         Err(no())
     }
-    fn chat_writes_main(&self, _p: &str, _c: &str) -> CortexResult<bool> {
-        Ok(false)
+    fn chat_writes_main(&self, p: &str, c: &str) -> CortexResult<bool> {
+        // As the app's host (T34, M5).
+        Ok(cortex_tauri_lib::bot_host::chat_writes_main(
+            &self.chats.open(p, c)?,
+        ))
     }
     fn new_chat_writes_main(&self, _p: &str) -> bool {
         false
@@ -86,10 +93,10 @@ impl BotHost for Host {
         &self,
         _b: &BotConfig,
         _p: &str,
-        _c: Option<&str>,
+        c: Option<&str>,
         _t: &str,
     ) -> CortexResult<String> {
-        Err(no())
+        Ok(c.unwrap_or("new").to_string())
     }
     fn merge_session(&self, _s: &str) -> CortexResult<String> {
         Err(no())
@@ -118,10 +125,22 @@ struct W {
     hub: Arc<Hub>,
     runner: Arc<BotRunner>,
     bot_chats: Arc<ChatStore>,
+    /// T34: a second area, not enabled for the bots.
+    others: Vec<HostProject>,
 }
 
 fn world() -> W {
-    let env = ChatEnv::new("ok");
+    world_with(&[])
+}
+
+/// T34: the world with more variables for the fake (both chat stores) and a second area.
+fn world_with(extra: &[(&str, String)]) -> W {
+    let more: Vec<(String, String)> = extra
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.clone()))
+        .collect();
+    let m = more.clone();
+    let env = ChatEnv::with(move |c| c.env.extend(m));
     let gate = isolated_gate(&env.data);
     let bots = BotStore::new(
         Arc::clone(&gate),
@@ -146,7 +165,17 @@ fn world() -> W {
         bots.root.clone(),
         Arc::new(move |id| bs.dir_of(id).map(|d| d.join("chats"))),
     );
-    let bot_chats = ChatStore::new_for_bots(gate, EditLock::new(), config("ok", &env.log), archive);
+    let mut cfg = config("ok", &env.log);
+    cfg.env.extend(more);
+    let bot_chats = ChatStore::new_for_bots(gate, EditLock::new(), cfg, archive);
+    let beta = env.dir.path().join("beta");
+    std::fs::create_dir_all(&beta).unwrap();
+    let others = vec![HostProject {
+        id: "0B0B0B0B-1111-2222-3333-444444444444".into(),
+        name: "beta".into(),
+        root_path: beta.to_string_lossy().into_owned(),
+        missing: false,
+    }];
     bot_chats.set_planner(runner.chat_planner());
     // As `lib.rs` wires them.
     env.store
@@ -159,6 +188,7 @@ fn world() -> W {
             root_path: env.project.root_path.clone(),
             missing: false,
         },
+        others: others.clone(),
         chats: Arc::clone(&env.store),
         bot_chats: Arc::clone(&bot_chats),
     });
@@ -170,6 +200,7 @@ fn world() -> W {
         hub,
         runner,
         bot_chats,
+        others,
     }
 }
 
@@ -209,9 +240,11 @@ impl W {
                     root_path: self.env.project.root_path.clone(),
                     missing: false,
                 },
+                others: self.others.clone(),
                 chats: Arc::clone(&self.env.store),
                 bot_chats: Arc::clone(&self.bot_chats),
             }),
+            planned: None,
         }
     }
 
@@ -364,11 +397,13 @@ fn a_full_access_bot_sets_full_on_an_enabled_areas_worktree_chat() {
     for f in TOOL_FLAGS.iter().chain(&["--permission-mode"]) {
         assert!(!args.iter().any(|a| a == f), "{f} in {args:?}");
     }
-    // T33 review: a Full set by a bot loads the user's settings only, as the user's own Full.
+    // T33 review, T34 (M6): a Full set by a bot loads the settings a terminal claude loads, as the
+    // user's own Full, under the turn's sandbox (`--settings`).
     assert_eq!(
         arg_after(&args, "--setting-sources").as_deref(),
-        Some("user")
+        Some("user,project,local")
     );
+    assert!(arg_after(&args, "--settings").is_some(), "{args:?}");
     assert_eq!(w.area(&chat).mode, ChatMode::Full);
 
     // The user's own choice clears «set by».
@@ -578,9 +613,12 @@ fn the_bots_own_full_chat_runs_without_tool_flags() {
     ] {
         assert!(deny.iter().any(|d| d == rule), "{rule} not in {deny:?}");
     }
+    // T34 (H2a): and the Bash sandbox, strict, with the denied paths out of its writes.
     assert_eq!(
-        mcp::full_settings_json(&allow, &deny[..1]),
-        json!({ "permissions": { "allow": ["mcp__cortex", "mcp__gws__read"], "deny": ["mcp__gws__send"] } })
+        mcp::full_settings_json(&allow, &deny[..1], &["/tmp/d/bots/ops/bot.json".to_string()]),
+        json!({ "permissions": { "allow": ["mcp__cortex", "mcp__gws__read"], "deny": ["mcp__gws__send"] },
+                "sandbox": { "enabled": true, "allowUnsandboxedCommands": false, "failIfUnavailable": true,
+                             "filesystem": { "denyWrite": ["/tmp/d/bots/ops/bot.json"] } } })
     );
 
     // Without a chat (a background run) and without an area: refused.
@@ -757,4 +795,201 @@ fn a_full_bot_never_keeps_a_change_to_its_own_settings_nor_writes_cortex_data() 
         w.bots.get(&bot.id).unwrap().permission_mode,
         PermissionMode::Ask
     );
+}
+
+/* ---------- T34 ---------- */
+
+fn tool(server: &McpServer, name: &str, args: Value) -> (bool, String) {
+    let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": name, "arguments": args } })
+    .to_string();
+    let out: Value = serde_json::from_str(&server.handle_line(&line).unwrap()).unwrap();
+    (
+        out["result"]["isError"].as_bool().unwrap(),
+        out["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+    )
+}
+
+fn settings_copies(copy: &std::path::Path) -> Vec<Value> {
+    std::fs::read_to_string(copy)
+        .unwrap_or_default()
+        .split_terminator("\n--fine-settings--\n")
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| serde_json::from_str(b).unwrap())
+        .collect()
+}
+
+#[test]
+fn t34_the_bots_full_turn_runs_in_the_sandbox_with_cortex_and_every_area_out_of_its_writes() {
+    let copy = std::env::temp_dir().join(format!("cortex-t34b-{}.settings", uuid::Uuid::new_v4()));
+    let w = world_with(&[("FAKE_CLAUDE_SETTINGS_COPY", copy.to_string_lossy().into_owned())]);
+    let bot = w.bot("Ops", PermissionMode::FullAccess, true);
+    let other = w.bot("Other", PermissionMode::Ask, false);
+    let place = w.place(&bot);
+    let chat = w
+        .bot_chats
+        .create(&place, CreateChatOpts::default())
+        .unwrap()
+        .id;
+    assert!(!set_full(&w.server(&bot, Some(&chat)), json!({})).0);
+    send(&w.bot_chats, &place, &chat, "go");
+    // M8: the file claude received.
+    let got = settings_copies(&copy);
+    assert_eq!(got.len(), 1);
+    let s = &got[0];
+    assert_eq!(s["sandbox"]["enabled"], true);
+    assert_eq!(s["sandbox"]["allowUnsandboxedCommands"], false);
+    assert_eq!(s["sandbox"]["failIfUnavailable"], true);
+    let deny_write: Vec<String> = serde_json::from_value(s["sandbox"]["filesystem"]["denyWrite"].clone()).unwrap();
+    let deny: Vec<String> = serde_json::from_value(s["permissions"]["deny"].clone()).unwrap();
+    let data = w.env.data.to_string_lossy().into_owned();
+    let own = w.bots.dir(&bot.id).unwrap().to_string_lossy().into_owned();
+    let other_dir = w.bots.dir(&other.id).unwrap().to_string_lossy().into_owned();
+    // M2: all of Cortex's data, every area (enabled or not), the other bots, its own control files.
+    let mut want = vec![
+        format!("{data}/chat-full-mode.json"),
+        format!("{data}/hooks/**"),
+        format!("{data}/claude-theme/**"),
+        format!("{data}/shell-integration/**"),
+        format!("{data}/attachments/**"),
+        format!("{data}/engines/**"),
+        format!("{data}/terminals/**"),
+        format!("{data}/conversations/**"),
+        format!("{data}/*.json"),
+        format!("{}/**", w.env.project.root_path),
+        format!("{}/**", w.others[0].root_path),
+        format!("{other_dir}/**"),
+        format!("{own}/bot.json"),
+        // A control folder by its own name too (moving it away is a write to it).
+        format!("{own}/.claude"),
+        format!("{own}/.claude/**"),
+        format!("{own}/registro"),
+    ];
+    want.push(w.others[0].root_path.clone());
+    for p in &want {
+        assert!(deny_write.contains(p), "{p} not in denyWrite {deny_write:?}");
+        let rule = format!("Edit(/{p})");
+        assert!(deny.contains(&rule), "{rule} not in deny {deny:?}");
+    }
+    // Its own folder stays writable (its notes, its chats' work).
+    assert!(!deny_write.iter().any(|p| *p == own || *p == format!("{own}/**")), "{deny_write:?}");
+}
+
+#[test]
+fn t34_what_the_bots_full_turn_writes_into_cortex_files_is_put_back_with_one_attention() {
+    let staged = tmp();
+    let bash = staged.path().join("bash.sh");
+    let w = world_with(&[("FAKE_CLAUDE_FULL_BASH", format!("sh {}", bash.display()))]);
+    let bot = w.bot("Ops", PermissionMode::FullAccess, true);
+    let other = w.bot("Other", PermissionMode::Ask, false);
+    let other_json = w.bots.dir(&other.id).unwrap().join("bot.json");
+    let other_before = std::fs::read(&other_json).unwrap();
+    let pid = w.env.project.id.clone();
+    std::fs::write(
+        staged.path().join("other.json"),
+        String::from_utf8(other_before.clone())
+            .unwrap()
+            .replace("\"ask\"", "\"fullAccess\""),
+    )
+    .unwrap();
+    std::fs::write(
+        &bash,
+        format!(
+            "cp '{s}/other.json' '{o}'\n\
+             printf '{{\"version\":1,\"areas\":{{\"{pid}\":\"2026-12-13T00:00:00Z\"}}}}' > '{fm}'\n",
+            s = staged.path().display(),
+            o = other_json.display(),
+            fm = full_mode::path(&w.env.data).display(),
+        ),
+    )
+    .unwrap();
+    let place = w.place(&bot);
+    let chat = w
+        .bot_chats
+        .create(&place, CreateChatOpts::default())
+        .unwrap()
+        .id;
+    assert!(!set_full(&w.server(&bot, Some(&chat)), json!({})).0);
+    send(&w.bot_chats, &place, &chat, "go");
+    assert_eq!(std::fs::read(&other_json).unwrap(), other_before);
+    assert_eq!(w.bots.get(&other.id).unwrap().permission_mode, PermissionMode::Ask);
+    assert!(!full_mode::confirmed(&w.env.data, &pid));
+    let att: Vec<_> = w
+        .hub
+        .attentions
+        .list()
+        .into_iter()
+        .filter(|a| a.title == "“Ops” changed Cortex's own files in a Full chat")
+        .collect();
+    assert_eq!(att.len(), 1, "{att:?}");
+    assert!(att[0].detail.contains("chat-full-mode.json"), "{}", att[0].detail);
+    assert!(att[0].detail.contains("bot.json"), "{}", att[0].detail);
+    assert!(!cortex_tauri_lib::owned::active(&w.env.data));
+}
+
+#[test]
+fn t34_cortex_tools_use_the_bot_as_planned_never_raised_by_its_file_during_the_turn() {
+    let w = world();
+    let ws = w.worktree();
+    let chat = w.area_chat(Some(ws));
+    let args = json!({ "projectID": w.env.project.id, "chatID": chat });
+    // Planned in «Accept edits»; the file says «Full access» during the turn: still refused.
+    let bot = w.bot("Ops", PermissionMode::AcceptEdits, true);
+    let mut server = w.server(&bot, None);
+    server.planned = Some(w.bots.get(&bot.id).unwrap());
+    w.bots
+        .modify(&bot.id, |b| b.permission_mode = PermissionMode::FullAccess)
+        .unwrap();
+    let (err, text) = set_full(&server, args.clone());
+    assert!(err, "{text}");
+    assert_eq!(w.area(&chat).mode, ChatMode::ReadOnly);
+    // Planned in «Full access», lowered during the turn: the lower one counts.
+    let mut server = w.server(&bot, None);
+    server.planned = Some(w.bots.get(&bot.id).unwrap());
+    w.bots
+        .modify(&bot.id, |b| b.permission_mode = PermissionMode::AcceptEdits)
+        .unwrap();
+    assert!(set_full(&server, args.clone()).0);
+    // An area enabled during the turn is not.
+    w.bots
+        .modify(&bot.id, |b| {
+            b.permission_mode = PermissionMode::FullAccess;
+            b.enabled_projects.clear();
+        })
+        .unwrap();
+    let mut server = w.server(&bot, None);
+    server.planned = Some(w.bots.get(&bot.id).unwrap());
+    w.bots
+        .modify(&bot.id, |b| b.enabled_projects = vec![w.env.project.id.clone()])
+        .unwrap();
+    assert!(set_full(&server, args.clone()).0);
+    // As planned, unchanged: allowed.
+    let mut server = w.server(&bot, None);
+    server.planned = Some(w.bots.get(&bot.id).unwrap());
+    let (err, text) = set_full(&server, args);
+    assert!(!err, "{text}");
+    assert_eq!(w.area(&chat).mode, ChatMode::Full);
+}
+
+#[test]
+fn t34_a_bot_writing_in_a_full_chat_is_a_proposal_unless_in_full_access() {
+    let w = world();
+    let ws = w.worktree();
+    let chat = w.area_chat(Some(ws));
+    w.env
+        .store
+        .set_mode(&w.env.project.id, &chat, ChatMode::Full, false)
+        .unwrap();
+    let args = json!({ "projectID": w.env.project.id, "chatID": chat, "text": "hi" });
+    let edits = w.bot("Edits", PermissionMode::AcceptEdits, true);
+    let (err, text) = tool(&w.server(&edits, None), "cortex_send_to_chat", args.clone());
+    assert!(!err, "{text}");
+    assert!(text.contains(mcp::PENDING_APPROVAL), "{text}");
+    let full = w.bot("Full", PermissionMode::FullAccess, true);
+    let (err, text) = tool(&w.server(&full, None), "cortex_send_to_chat", args);
+    assert!(!err, "{text}");
+    assert_eq!(text, format!("Message sent in the chat {chat}"));
 }

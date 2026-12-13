@@ -29,7 +29,8 @@ only by the CI `windows` job). Three rounds, in order: **T30a** Windows build in
 5. **Prerelease rule.** The draft is prerelease if **any** platform is unsigned. Consequence, stated so nobody is
    surprised: GitHub's `releases/latest` skips prereleases, so while Windows has no Authenticode the endpoint does
    not move and signed macOS builds stop reaching installed apps too. A repo variable `RELEASE_WINDOWS=false`
-   skips every Windows job (macOS flow exactly as today); default: Windows built.
+   skips every Windows job (macOS flow exactly as today). Default (T34, L14): Windows is built only when an
+   Authenticode mode is configured; `RELEASE_WINDOWS=true` builds the unsigned installer on purpose (prerelease).
 
 ## 1. T30a · Windows build in `release.yml`
 

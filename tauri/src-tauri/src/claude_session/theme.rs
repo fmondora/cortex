@@ -94,7 +94,7 @@ pub fn write_plugin(data: &Path, a: &TerminalAppearance) -> std::io::Result<Path
         "description": "The Cortex theme for Claude Code (band on the user message).",
     }))
     .map_err(std::io::Error::other)?;
-    write_if_changed(&manifest, &text)?;
+    write_if_changed(data, &manifest, &text)?;
     let themes = dir.join(PLUGIN_THEMES);
     std::fs::create_dir_all(&themes)?;
     let bg = a.background.as_deref().and_then(hex).unwrap_or(if a.dark {
@@ -114,17 +114,20 @@ pub fn write_plugin(data: &Path, a: &TerminalAppearance) -> std::io::Result<Path
         "colors": { USER_MESSAGE_KEY: mix(accent, bg, 0.14) },
     }))
     .map_err(std::io::Error::other)?;
-    write_if_changed(&themes.join(format!("{slug}.json")), &text)?;
+    write_if_changed(data, &themes.join(format!("{slug}.json")), &text)?;
     Ok(dir)
 }
 
-fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
+fn write_if_changed(data: &Path, path: &Path, text: &str) -> std::io::Result<()> {
     if std::fs::read_to_string(path).is_ok_and(|t| t == text) {
         return Ok(());
     }
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path)?;
+    // T34 (H2b): Cortex's own write (guarded while a Full turn runs).
+    crate::owned::wrote(data, path, Some(text.as_bytes()));
+    Ok(())
 }
 
 /// Claude's theme for a terminal: `None` if the switch is off or point 5 does not hold. With point 6

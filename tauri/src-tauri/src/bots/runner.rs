@@ -48,6 +48,39 @@ pub type OnTaskClosed = Arc<dyn Fn(&Task) + Send + Sync>;
 
 /// Maximum text of MEMORY.md and of the instructions in the prompt (beyond it, truncated in the prompt, never in the file).
 const PROMPT_FILE_LIMIT: usize = 48 * 1024;
+/// T34 (M2): the top-level entries of `<data>` Cortex writes, denied to a bot's Full turn even before
+/// they exist (those that exist are denied too, whatever their name).
+pub const CORTEX_DATA_ENTRIES: [&str; 28] = [
+    "chat-full-mode.json",
+    "projects.json",
+    "tauri-settings.json",
+    "tauri-areas.json",
+    "tauri-state.json",
+    "agents.json",
+    "attentions.json",
+    "sessions.json",
+    "chat-permissions.json",
+    "mcp-registry.json",
+    "terminal-settings.json",
+    "triage-state.json",
+    "conversations",
+    "hooks",
+    "terminal-turns",
+    "claude-theme",
+    "shell-integration",
+    ".run",
+    "attachments",
+    "cortex",
+    "tasks",
+    "pipelines",
+    "engines",
+    "terminals",
+    "Themes",
+    "logs",
+    "mcp-log.jsonl",
+    ".instance.lock",
+];
+
 /// T33b: what a bot's own chat turn in Full is told (it replaces the read-only rule above for this
 /// chat only).
 pub const FULL_CHAT_NOTE: &str = "\n\n# This chat is in Full\n\nYou set this chat to Full (“Full access”): in this chat you have the same built-in tools as a terminal claude (Bash, Edit, Write, web), and the user's Claude Code settings decide which run without asking (a refused tool is refused, never asked: this turn is headless). You may write in your working folder, never in your own bot.json, SOUL.md, MEMORY.md, instructions, log, chats or .claude/ (Cortex keeps them). The enabled areas' folders stay read-only: to edit an area start a Session. Your MCP servers are only `cortex` and the granted ones. Still: no sudo, no push, no secrets.";
@@ -416,6 +449,8 @@ impl BotRunner {
 
     /// An automatic run (schedule, task, outcome, by hand). Chats go through the planner.
     pub fn request(&self, req: RunRequest) -> CortexResult<RequestOutcome> {
+        // T34 (H2b): a running Full turn cannot have changed this bot's settings.
+        crate::owned::verify(&self.data_dir);
         let bot = self.store.get(&req.bot_id)?;
         if bot.archived {
             return Err(CortexError::Conflict(format!(
@@ -573,6 +608,7 @@ impl BotRunner {
 
     /// Starts the queued runs that have room, in order of arrival.
     pub fn pump(&self) {
+        crate::owned::verify(&self.data_dir);
         loop {
             let next = {
                 let inner = self.inner();
@@ -724,6 +760,7 @@ impl BotRunner {
             tasks: Arc::clone(&self.tasks),
             hub: Arc::clone(&self.hub),
             host: self.host()?,
+            planned: Some(bot.clone()),
         });
         TurnServer::start_with(
             &mcp::run_dir(&self.data_dir),
@@ -981,33 +1018,60 @@ impl BotRunner {
     /// T33b: Cortex's own data a bot's own Full turn may never Edit/Write: the data folder's top-level
     /// files (`projects.json`, `chat-full-mode.json`, …), the area chats, the turn sockets and every
     /// other bot's folder.
+    /// T34 (M2): all of `<data>` but the bot's own folder: every top-level entry (those there now and
+    /// the ones Cortex creates later) and every entry of the bots' root but its own.
     pub fn cortex_paths(&self, bot: &BotConfig) -> Vec<String> {
         let data = self.data_dir.to_string_lossy();
         let data = data.trim_end_matches('/');
+        let root = self.store.root.to_string_lossy();
+        let root = root.trim_end_matches('/');
+        let bots = self
+            .store
+            .root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let mut out = vec![
             format!("{data}/*.json"),
-            format!("{data}/conversations/**"),
-            format!("{data}/.run/**"),
             // A bot folder written by hand would be listed as a bot: no `bot.json` or `SOUL.md`
             // anywhere under the bots' root.
-            format!(
-                "{}/*/bot.json",
-                self.store.root.to_string_lossy().trim_end_matches('/')
-            ),
-            format!(
-                "{}/*/SOUL.md",
-                self.store.root.to_string_lossy().trim_end_matches('/')
-            ),
+            format!("{root}/*/bot.json"),
+            format!("{root}/*/SOUL.md"),
         ];
-        for (_, other) in self.store.list() {
-            if other.id.eq_ignore_ascii_case(&bot.id) {
+        let names = |dir: &Path| -> std::collections::BTreeSet<String> {
+            std::fs::read_dir(dir)
+                .map(|rd| {
+                    rd.flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let mut top = names(&self.data_dir);
+        top.extend(CORTEX_DATA_ENTRIES.iter().map(|s| s.to_string()));
+        for n in top.into_iter().filter(|n| *n != bots) {
+            out.push(format!("{data}/{n}"));
+            out.push(format!("{data}/{n}/**"));
+        }
+        let own = self.store.dir_of(&bot.id);
+        for n in names(&self.store.root) {
+            let p = self.store.root.join(&n);
+            if own.as_deref() == Some(p.as_path()) {
                 continue;
             }
-            if let Some(d) = self.store.dir_of(&other.id) {
-                out.push(format!("{}/**", d.to_string_lossy().trim_end_matches('/')));
-            }
+            out.push(format!("{root}/{n}"));
+            out.push(format!("{root}/{n}/**"));
         }
+        out.extend(crate::chat::full_sandbox::run_dir_paths(&self.data_dir));
         out
+    }
+
+    /// T34 (M2): every area's folder, enabled for the bot or not (the sandbox and Edit/Write keep
+    /// them read-only in a Full turn).
+    fn all_area_dirs(&self) -> Vec<String> {
+        self.host()
+            .map(|h| h.projects().into_iter().map(|p| p.root_path).collect())
+            .unwrap_or_default()
     }
 
     /// The enabled areas' folders that exist (Claude: `--add-dir`).
@@ -1399,6 +1463,8 @@ impl BotRunner {
     }
 
     fn plan_chat(&self, req: &TurnPlanRequest) -> CortexResult<TurnPlan> {
+        // T34 (H2b): the bot's settings as Cortex wrote them, even while another Full turn runs.
+        crate::owned::verify(&self.data_dir);
         let bot = self.store.get(&req.owner_id)?;
         if bot.archived {
             return Err(CortexError::Conflict(format!(
@@ -1448,13 +1514,16 @@ impl BotRunner {
             let full = req.mode == crate::chat::model::ChatMode::Full
                 && mcp::full_by_bot(&bot, None).is_ok();
             let engine::Prepared { args, env } = if full {
-                let (allow, deny) = engine::claude_full_rules(
-                    &extra,
-                    &dir,
-                    &self.add_dirs(&bot),
-                    &self.cortex_paths(&bot),
-                );
-                let settings = server.write_full_settings(&allow, &deny)?;
+                // T34 (H2a, M2): the sandbox keeps Bash out of every area (enabled or not), Cortex's
+                // data and the bot's control files; Edit and Write are denied the same paths.
+                let areas = self.all_area_dirs();
+                let cortex = self.cortex_paths(&bot);
+                let (allow, deny) = engine::claude_full_rules(&extra, &dir, &areas, &cortex);
+                let settings = server.write_full_settings(
+                    &allow,
+                    &deny,
+                    &engine::claude_full_paths(&dir, &areas, &cortex),
+                )?;
                 engine::Prepared {
                     args: self.full_arguments(
                         &bot,
@@ -1512,12 +1581,9 @@ impl BotRunner {
             started: self.now(),
             server: Some(server),
             mcp: mcp_summary(&extra),
-            // T33b: a Full turn must not change the bot's own `bot.json` (its limits).
-            config: if full {
-                self.store.guard_config(&bot.id)
-            } else {
-                None
-            },
+            // T33b, T34 (H2b): a Full turn must not change the bot's own `bot.json` (its limits), nor
+            // any Cortex-owned file that decides who may use Full.
+            owned: full.then(|| crate::owned::begin(&self.data_dir)),
         });
         let mut env = extra.env().to_vec();
         env.extend(engine_env);
@@ -1545,8 +1611,8 @@ struct ChatTurnGuard {
     server: Option<TurnServer>,
     /// T18b: the granted MCP servers line of the log.
     mcp: String,
-    /// T33b: `bot.json` before a Full turn, put back if the turn changed it.
-    config: Option<super::store::ConfigGuard>,
+    /// T33b, T34 (H2b): the guard of Cortex's own files during a Full turn (put back at the end).
+    owned: Option<crate::owned::Guard>,
 }
 
 impl Drop for ChatTurnGuard {
@@ -1560,17 +1626,14 @@ impl Drop for ChatTurnGuard {
         let Some(r) = self.runner.upgrade() else {
             return;
         };
-        let restored = self
-            .config
-            .as_ref()
-            .is_some_and(|g| r.store.restore_config(g));
-        if restored {
+        let restored = self.owned.take().map(|g| g.finish()).unwrap_or_default();
+        if !restored.is_empty() {
             r.hub.attentions.raise(
                 Attention::new(
                     AttentionKind::Info,
                     AttentionSource::new(SourceType::Bot, &format!("{}:config", self.run_id)),
-                    &format!("“{}” changed its bot.json in a Full chat", self.bot_name),
-                    "Cortex put it back as it was: a bot never changes its own settings.",
+                    &format!("“{}” changed Cortex's own files in a Full chat", self.bot_name),
+                    &crate::owned::report(&restored),
                 )
                 .bot(&self.bot_id),
             );
@@ -1583,7 +1646,14 @@ impl Drop for ChatTurnGuard {
             self.started.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S"),
             if calls.is_empty() { "none".into() } else { calls.join(", ") },
             self.mcp,
-            if restored { "\n- bot.json was changed during this Full turn: restored." } else { "" },
+            if restored.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "\n- Cortex's own files changed during this Full turn, put back: {}.",
+                    restored.join(", ")
+                )
+            },
             self.prompt.trim()
         );
         let _ = r

@@ -104,16 +104,14 @@ pub struct BotStore {
     /// One read-modify-write at a time of proposals, pending memory and MEMORY.md (the bot's turn and
     /// the UI touch them together).
     files_lock: Mutex<()>,
-    /// T33b: per `bot.json` path, how many times Cortex wrote it: a change to the file that this
-    /// count did not see was made outside Cortex.
-    config_writes: Mutex<HashMap<PathBuf, u64>>,
 }
 
-/// T33b: `bot.json` as it was before a bot's own Full turn (see [`BotStore::guard_config`]).
+/// T33b: `bot.json` guarded during a bot's own Full turn (see [`BotStore::guard_config`]). T34 (M1):
+/// one guard of every Cortex-owned file ([`crate::owned`]), by bytes Cortex wrote, never by a count.
 pub struct ConfigGuard {
     path: PathBuf,
-    bytes: Vec<u8>,
-    writes: u64,
+    from: usize,
+    _owned: crate::owned::Guard,
 }
 
 fn io(ctx: &str, e: std::io::Error) -> CortexError {
@@ -148,32 +146,35 @@ impl BotStore {
             warnings: Mutex::new(vec![]),
             state_lock: Mutex::new(()),
             files_lock: Mutex::new(()),
-            config_writes: Mutex::new(HashMap::new()),
         })
     }
 
-    /// T33b: remembers the bot's `bot.json` before its own Full turn (where its tools are the user's
-    /// settings', so it could write the file, e.g. through a differently cased path or Bash).
+    /// T33b: guards the bot's `bot.json` (and, T34, every Cortex-owned file) before its own Full
+    /// turn, where its tools are the user's settings' (it could write the file through a differently
+    /// cased path, a rename or Bash).
     pub fn guard_config(&self, id: &str) -> Option<ConfigGuard> {
         let path = self.dir(id).ok()?.join(BOT_FILE);
-        let writes = self.config_writes_of(&path);
-        let bytes = std::fs::read(&path).ok()?;
+        let owned = crate::owned::begin(&self.data_dir);
         Some(ConfigGuard {
             path,
-            bytes,
-            writes,
+            from: crate::owned::restored_count(&self.data_dir),
+            _owned: owned,
         })
     }
 
-    /// T33b: after the turn: if `bot.json` changed and Cortex did not write it meanwhile, the bot
-    /// did: the file is put back as it was. `true`: it was restored.
+    /// T33b: puts back what Cortex did not write (T34: whatever way it was changed: in place, replaced,
+    /// renamed away, a new `bot.json` elsewhere). `true`: this bot's `bot.json` was restored since
+    /// [`Self::guard_config`] (now, or by a check Cortex made meanwhile, e.g. in [`Self::modify`]).
     pub fn restore_config(&self, g: &ConfigGuard) -> bool {
-        let unchanged_by_cortex = self.config_writes_of(&g.path) == g.writes;
-        let now = std::fs::read(&g.path).ok();
-        if !unchanged_by_cortex || now.as_deref() == Some(g.bytes.as_slice()) {
-            return false;
-        }
-        self.gate.check().is_ok() && json_io::write_atomic(&g.path, &g.bytes).is_ok()
+        let rel = g
+            .path
+            .strip_prefix(&self.data_dir)
+            .map(|r| r.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        crate::owned::verify(&self.data_dir);
+        crate::owned::restored_since(&self.data_dir, g.from)
+            .iter()
+            .any(|r| *r == rel || r.starts_with(&format!("{rel} ")))
     }
 
     pub fn gate(&self) -> &Arc<WriteGate> {
@@ -287,22 +288,12 @@ impl BotStore {
     fn write_config(&self, dir: &Path, c: &BotConfig) -> CortexResult<()> {
         self.gate.check()?;
         let path = dir.join(BOT_FILE);
-        *self
-            .config_writes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(path.clone())
-            .or_default() += 1;
-        json_io::write_atomic(&path, &json_io::to_swift_json_unescaped(c)?)
-    }
-
-    fn config_writes_of(&self, path: &Path) -> u64 {
-        self.config_writes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(path)
-            .copied()
-            .unwrap_or(0)
+        let bytes = json_io::to_swift_json_unescaped(c)?;
+        json_io::write_atomic(&path, &bytes)?;
+        // T34 (H2b, M1): Cortex's own write, with the bytes written, is the reference while a Full
+        // turn runs (never «the file changed since»).
+        crate::owned::wrote(&self.data_dir, &path, Some(&bytes));
+        Ok(())
     }
 
     pub fn write_text(&self, path: &Path, text: &str) -> CortexResult<()> {
@@ -356,6 +347,7 @@ impl BotStore {
         id: &str,
         mut next: BotConfig,
     ) -> CortexResult<(BotConfig, Option<String>)> {
+        crate::owned::verify(&self.data_dir);
         let dir = self.dir(id)?;
         let current = self.get(id)?;
         next.id = current.id.clone();
@@ -405,6 +397,8 @@ impl BotStore {
     }
 
     pub fn modify(&self, id: &str, f: impl FnOnce(&mut BotConfig)) -> CortexResult<BotConfig> {
+        // T34 (M1): never build on a bot.json a running Full turn changed: it is put back first.
+        crate::owned::verify(&self.data_dir);
         let dir = self.dir(id)?;
         let mut c = self.get(id)?;
         f(&mut c);
@@ -454,6 +448,7 @@ impl BotStore {
         if crate::platform::paths::is_recycle_bin(&trash) {
             // Windows: the Recycle Bin, not a folder to move into.
             crate::platform::paths::recycle(&dir).map_err(|e| io("deleting the bot", e))?;
+            crate::owned::wrote(&self.data_dir, &dir.join(BOT_FILE), None);
             self.list();
             return Ok(trash.join(dir.file_name().unwrap_or_default()));
         }
@@ -474,6 +469,8 @@ impl BotStore {
             copy_dir(&dir, &target)?;
             std::fs::remove_dir_all(&dir).map_err(|e| io("deleting the bot", e))?;
         }
+        // T34 (H2b): Cortex removed it (a running Full turn's guard must not put it back).
+        crate::owned::wrote(&self.data_dir, &dir.join(BOT_FILE), None);
         self.list();
         Ok(target)
     }

@@ -6,7 +6,7 @@
 # Review fix (round 2, H1): three jobs on three runners, so code that runs during the build can never reach a secret.
 #   build   (contents: read, no secret value): npm ci, the tests, `tauri build` of an ad-hoc-signed .app. npm
 #           scripts, vite plugins, every build.rs and proc-macro run here, with no key, no keychain, no .p8.
-#   sign    (no token permissions): only Apple's tools on the downloaded .app (codesign inside out, notarytool,
+#   sign    (contents: read, for the lockfile; T34 M7): only Apple's tools on the downloaded .app (codesign inside out, notarytool,
 #           stapler), tar, and the updater signer installed in this job from the lockfile with --ignore-scripts.
 #           No npm ci of the app, no cargo, no vite: nothing from the repo or the build runs here.
 #   publish (contents: write, no signing secret): latest.json and `gh release create --draft`.
@@ -27,11 +27,18 @@
 #   bundle-windows   (contents: read, no secret): the signed .exe into target/release, `tauri bundle --bundles nsis
 #                    --no-binary-patching` (no rebuild; the .exe hash before and after must be equal), the same
 #                    silent install check.
-#   sign-windows     (only id-token: write; Authenticode + updater key): Authenticode on the installer, `signtool
+#   sign-windows     (id-token: write, contents: read for the lockfile; Authenticode + updater key): Authenticode on the installer, `signtool
 #                    verify /pa`, then the updater .sig with --app-version (signer from the lockfile,
 #                    --ignore-scripts, cli-win32-x64-msvc only); a .sig without version:X.Y.Z is refused.
 # Each Windows sign job re-checks the build's decision from its own presence booleans and fails on a mismatch.
 # The Windows jobs wait for `build` (its outputs carry the decision) and run in parallel with `sign`.
+#
+# T34 (H1): every job uploads an exact list of files, never a folder, and `publish` downloads each artifact into
+# its own folder, copies only the expected names into the draft's folder and checks the exact set (names and count,
+# `release-preflight.sh assets`) before `gh release create`: a file planted by code of a secret-less job (npm
+# scripts, build.rs, vite) can never ride along or replace a signed asset. M7: `sign` and `sign-windows` check out
+# the lockfile, so they read contents (explicitly; nothing else). L14: RELEASE_WINDOWS unset builds Windows only
+# with Authenticode.
 name: Release
 
 on:
@@ -155,7 +162,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: built-app
-          path: ${{ runner.temp }}/release/app
+          path: |
+            ${{ runner.temp }}/release/app/Cortex Tauri.app.zip
+            ${{ runner.temp }}/release/app/decision.json
+            ${{ runner.temp }}/release/app/notes.md
           if-no-files-found: error
           retention-days: 3
 
@@ -163,7 +173,8 @@ jobs:
     needs: build
     if: needs.build.outputs.sign == 'true'
     runs-on: macos-latest
-    permissions: {}
+    permissions:
+      contents: read
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -308,7 +319,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-assets
-          path: ${{ runner.temp }}/release/assets
+          path: |
+            ${{ runner.temp }}/release/assets/${{ needs.build.outputs.artifact }}
+            ${{ runner.temp }}/release/assets/Cortex-${{ needs.build.outputs.version }}-universal.app.tar.gz
+            ${{ runner.temp }}/release/assets/Cortex-${{ needs.build.outputs.version }}-universal.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 3
 
@@ -405,9 +419,18 @@ jobs:
           Copy-Item -LiteralPath 'src-tauri\target\release\cortex-tauri.exe' "$env:RUNNER_TEMP\release\windows\cortex-tauri.exe"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.build.outputs.windowsAuthenticode == 'none'
         with:
           name: windows-build
-          path: ${{ runner.temp }}/release/windows
+          path: ${{ runner.temp }}/release/windows/${{ needs.build.outputs.windowsArtifact }}
+          if-no-files-found: error
+          retention-days: 3
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.build.outputs.windowsAuthenticode != 'none'
+        with:
+          name: windows-build
+          path: ${{ runner.temp }}/release/windows/cortex-tauri.exe
           if-no-files-found: error
           retention-days: 3
 
@@ -558,7 +581,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
-          path: ${{ runner.temp }}/release/windows
+          path: ${{ runner.temp }}/release/windows/${{ needs.build.outputs.windowsArtifact }}
           if-no-files-found: error
           retention-days: 3
 
@@ -571,6 +594,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       id-token: write
+      contents: read
     defaults:
       run:
         shell: pwsh
@@ -694,7 +718,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-signed-assets
-          path: ${{ runner.temp }}/release/windows
+          path: |
+            ${{ runner.temp }}/release/windows/${{ needs.build.outputs.windowsArtifact }}
+            ${{ runner.temp }}/release/windows/${{ needs.build.outputs.windowsArtifact }}.sig
           if-no-files-found: error
           retention-days: 3
 
@@ -734,45 +760,73 @@ jobs:
         with:
           persist-credentials: false
 
+      # T34 (H1): each artifact into its own folder; only the expected names reach the draft (below).
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: built-app
-          path: ${{ runner.temp }}/release/app
+          path: ${{ runner.temp }}/in/built-app
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.sign.result == 'success'
         with:
           name: signed-assets
-          path: ${{ runner.temp }}/release/assets
+          path: ${{ runner.temp }}/in/signed-assets
 
       # Windows: the signed installer (+ .sig), or without Authenticode the UNSIGNED one. Never the bare .exe.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.sign-windows.result == 'success'
         with:
           name: windows-signed-assets
-          path: ${{ runner.temp }}/release/assets
+          path: ${{ runner.temp }}/in/windows-signed-assets
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.build-windows.result == 'success' && needs.build.outputs.windowsAuthenticode == 'none'
         with:
           name: windows-build
-          path: ${{ runner.temp }}/release/assets
+          path: ${{ runner.temp }}/in/windows-build
 
-      # Unsigned: the build's .app as it is, under the UNSIGNED name.
-      - name: Unsigned assets
-        if: needs.sign.result == 'skipped'
+      # T34 (H1): the draft's folder gets only the names the decision expects, each from the job that made it.
+      # Unsigned macOS: the build's .app as it is, under the UNSIGNED name.
+      - name: Assets (exact names)
         env:
+          SIGN: ${{ needs.sign.result }}
+          SIGN_WINDOWS: ${{ needs.sign-windows.result }}
+          VERSION: ${{ needs.build.outputs.version }}
           ARTIFACT: ${{ needs.build.outputs.artifact }}
+          UPDATER: ${{ needs.build.outputs.updater }}
+          WIN_AUTH: ${{ needs.build.outputs.windowsAuthenticode }}
+          WIN_BUILD: ${{ needs.build.outputs.windowsBuild }}
+          WIN_ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+          WIN_UPDATER: ${{ needs.build.outputs.windowsUpdater }}
         run: |
-          OUT="$RUNNER_TEMP/release"
-          mkdir -p "$OUT/assets"
-          cp "$OUT/app/Cortex Tauri.app.zip" "$OUT/assets/$ARTIFACT"
+          IN="$RUNNER_TEMP/in"
+          A="$RUNNER_TEMP/release/assets"
+          mkdir -p "$A"
+          take() { [ -f "$IN/$1/$2" ] && [ ! -L "$IN/$1/$2" ] || { echo "$1 has no $2"; exit 1; }; cp "$IN/$1/$2" "$A/$2"; }
+          if [ "$SIGN" = success ]; then
+            take signed-assets "$ARTIFACT"
+            if [ "$UPDATER" = true ]; then
+              take signed-assets "Cortex-$VERSION-universal.app.tar.gz"
+              take signed-assets "Cortex-$VERSION-universal.app.tar.gz.sig"
+            fi
+          else
+            [ -f "$IN/built-app/Cortex Tauri.app.zip" ] || { echo "built-app has no Cortex Tauri.app.zip"; exit 1; }
+            cp "$IN/built-app/Cortex Tauri.app.zip" "$A/$ARTIFACT"
+          fi
+          if [ "$WIN_BUILD" = true ]; then
+            if [ "$SIGN_WINDOWS" = success ]; then
+              take windows-signed-assets "$WIN_ARTIFACT"
+              if [ "$WIN_UPDATER" = true ]; then take windows-signed-assets "$WIN_ARTIFACT.sig"; fi
+            elif [ "$WIN_AUTH" = none ]; then
+              take windows-build "$WIN_ARTIFACT"
+            fi
+          fi
 
       # The draft's notes: the macOS notes, then the Windows paragraph (from the build's decision.json).
       - name: Release notes
         run: |
           OUT="$RUNNER_TEMP/release"
-          cp "$OUT/app/decision.json" "$OUT/app/notes.md" "$OUT/"
+          cp "$RUNNER_TEMP/in/built-app/decision.json" "$RUNNER_TEMP/in/built-app/notes.md" "$OUT/"
           zsh tauri/scripts/release-preflight.sh notes "$OUT"
 
       # One latest.json: macOS keys only if macOS is eligible, Windows keys only if Windows is.
@@ -791,6 +845,19 @@ jobs:
           zsh tauri/scripts/release-preflight.sh latest "$OUT" "${ARGS[@]}"
           cp "$OUT/latest.json" "$OUT/assets/latest.json"
           ls -l "$OUT/assets"
+
+      # T34 (H1): exactly the files the decision expects (names and count), and a decision.json that says what
+      # the build job's outputs say; anything else stops the release.
+      - name: The draft's exact asset set
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+          UPDATER: ${{ needs.build.outputs.updater }}
+          LATEST_JSON: ${{ needs.build.outputs.latestJson }}
+          WINDOWS_BUILD: ${{ needs.build.outputs.windowsBuild }}
+          WINDOWS_ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+          WINDOWS_UPDATER: ${{ needs.build.outputs.windowsUpdater }}
+        run: zsh tauri/scripts/release-preflight.sh assets "$RUNNER_TEMP/release" "$RUNNER_TEMP/release/assets"
 
       - name: Draft the GitHub Release
         env:

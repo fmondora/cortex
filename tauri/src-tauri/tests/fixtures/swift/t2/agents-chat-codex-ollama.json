@@ -1,0 +1,173 @@
+{
+  "chat" : {
+    "defaultMode" : "edit",
+    "extraArguments" : [
+      "--verbose"
+    ],
+    "hideEndMarker" : true,
+    "inactivityTimeout" : 300,
+    "model" : "sonnet"
+  },
+  "providers" : [
+    {
+      "arguments" : [
+        "-p",
+        "{prompt}",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash Edit Write Read Glob Grep"
+      ],
+      "continueArguments" : [
+        "-p",
+        "{prompt}",
+        "--continue",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash Edit Write Read Glob Grep"
+      ],
+      "environment" : {
+        "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" : "60000"
+      },
+      "executable" : "claude",
+      "kind" : "claude",
+      "name" : "Claude Code"
+    },
+    {
+      "arguments" : [
+        "exec",
+        "--oss",
+        "--local-provider",
+        "ollama",
+        "-m",
+        "gemma4:26b-a4b-it-q8_0",
+        "--sandbox",
+        "workspace-write",
+        "--color",
+        "never",
+        "-C",
+        "{worktree}",
+        "{prompt}"
+      ],
+      "continueArguments" : [
+        "exec",
+        "resume",
+        "--last",
+        "-m",
+        "gemma4:26b-a4b-it-q8_0",
+        "-c",
+        "model_provider=ollama",
+        "-c",
+        "sandbox_mode=workspace-write",
+        "{prompt}"
+      ],
+      "environment" : {
+
+      },
+      "executable" : "codex",
+      "kind" : "codex",
+      "name" : "Codex"
+    },
+    {
+      "arguments" : [
+        "--auth-type",
+        "openai",
+        "-m",
+        "gemma4:26b-a4b-it-q8_0",
+        "--approval-mode",
+        "auto-edit",
+        "--output-format",
+        "text",
+        "{prompt}"
+      ],
+      "continueArguments" : [
+        "--continue",
+        "--auth-type",
+        "openai",
+        "-m",
+        "gemma4:26b-a4b-it-q8_0",
+        "--approval-mode",
+        "auto-edit",
+        "--output-format",
+        "text",
+        "{prompt}"
+      ],
+      "environment" : {
+        "OPENAI_API_KEY" : "local",
+        "OPENAI_BASE_URL" : "http://127.0.0.1:11434/v1"
+      },
+      "executable" : "qwen",
+      "kind" : "qwen",
+      "name" : "Qwen Code"
+    },
+    {
+      "arguments" : [
+        "-p",
+        "{prompt}",
+        "--approval-mode",
+        "auto_edit"
+      ],
+      "continueArguments" : [
+        "--resume",
+        "latest",
+        "-p",
+        "{prompt}",
+        "--approval-mode",
+        "auto_edit"
+      ],
+      "environment" : {
+
+      },
+      "executable" : "gemini",
+      "kind" : "gemini",
+      "name" : "Gemini CLI"
+    },
+    {
+      "arguments" : [
+        "-p",
+        "{prompt}",
+        "--permission-mode",
+        "acceptEdits",
+        "--cwd",
+        "{worktree}",
+        "--output-format",
+        "plain",
+        "--no-alt-screen"
+      ],
+      "continueArguments" : [
+        "-p",
+        "{prompt}",
+        "--continue",
+        "--permission-mode",
+        "acceptEdits",
+        "--cwd",
+        "{worktree}",
+        "--output-format",
+        "plain",
+        "--no-alt-screen"
+      ],
+      "environment" : {
+
+      },
+      "executable" : "grok",
+      "kind" : "grok",
+      "name" : "Grok Build"
+    },
+    {
+      "arguments" : [
+        "{prompt}"
+      ],
+      "continueArguments" : [
+
+      ],
+      "environment" : {
+
+      },
+      "executable" : "",
+      "kind" : "custom",
+      "name" : "Personalizzato"
+    }
+  ],
+  "version" : 1
+}

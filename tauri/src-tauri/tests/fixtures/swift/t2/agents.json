@@ -37,11 +37,6 @@
     {
       "arguments" : [
         "exec",
-        "--oss",
-        "--local-provider",
-        "ollama",
-        "-m",
-        "gemma4:26b-a4b-it-q8_0",
         "--sandbox",
         "workspace-write",
         "--color",
@@ -54,10 +49,6 @@
         "exec",
         "resume",
         "--last",
-        "-m",
-        "gemma4:26b-a4b-it-q8_0",
-        "-c",
-        "model_provider=ollama",
         "-c",
         "sandbox_mode=workspace-write",
         "{prompt}"

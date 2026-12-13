@@ -1380,3 +1380,82 @@ run its own chat in Full; on a main folder only after the user's confirmation. T
 a bot lowered later loses it at the next turn, with one line. Details: T33 spec, «T33b».
 
 Related: I25, I31.
+
+## I34 · In-app update flow in About · `updater` `ux`
+
+*Asked on 13 Dec 2026: Francesco does not like the current OTA model and wants it to work like Zoom, entirely
+inside the app.*
+
+**Today.** (Verified: `src-tauri/src/updates.rs`, `lib.rs` `updater_*` commands and `RunEvent::Exit`,
+`src-tauri/src/menu.rs`, `src/shell/Settings.tsx` `UpdatesPanel`, `src/state/updates.ts`, `ui/labels.ts`
+`UPDATES`, `scripts/release-preflight.sh`, `docs/impl/T25-updates.md`, `docs/impl/T30-windows-release-updates.md`.)
+- About is the native panel (`PredefinedMenuItem::about`: app submenu on macOS, Help on Windows) with name and
+  version only. It knows nothing about updates.
+- Everything lives in Settings › Updates: current version, state line, release notes, «Check for updates»,
+  Install. A dot on the rail's Settings entry says an update was found (`updateFound`).
+- Checks: after the first paint, then every 6 h (`CHECK_INTERVAL_HOURS`), plus the manual button. Nothing
+  downloads without the Install click.
+- Install downloads with progress (`Downloading { received, total }`, every 256 KB) and the plugin verifies the
+  signature. Then the flows differ:
+  - macOS (`InstallFlow::InPlace`): installs right away and shows «Restart to finish». `app.restart()` restarts.
+  - Windows (`InstallFlow::OnExit`, T30c): «Ready to install», then a second click on «Install and restart». The
+    normal quit path runs (terminals marked «Paused · restart», Sessions, bots and chats stopped, lock released)
+    and the NSIS installer starts at the end of `RunEvent::Exit`.
+- No cancel. There is no «Later» either: Windows keeps the verified bytes only in memory, so they are lost on quit.
+- Inert build: `release-preflight.sh` sets `updater=false` for any unsigned build, so there is no plugin config,
+  no `latest.json` entry and no timer. Settings › Updates says «Updates are not configured in this build.»
+
+**Wish.** The whole update flow happens in About:
+- About shows the installed version and, when there is one, the available version with its release notes.
+- **Download** starts the download. About shows its progress in place (bytes/percent) with **Cancel**.
+- Once the update is downloaded and verified, Cortex asks **Restart now** / **Later**. «Later» installs it at the
+  next quit or launch.
+- No browser, no manual installer, no Finder step. The same flow on macOS and Windows.
+- Default: the click on Download starts it, with no silent auto-download. Francesco can change this.
+
+**What changes.**
+- About becomes an in-app view, opened by the About menu item on both systems. A custom `MenuItem` replaces
+  `PredefinedMenuItem::about`. It reads the same `UpdateView`.
+- One flow for both systems. Download → verified bytes kept → Restart now / Later. Nothing touches the installed
+  app before Restart now or quit, so macOS moves to the `OnExit` model too.
+- «Restart now» runs the normal quit path (the one T30c uses), installs at its end and relaunches.
+- «Later» keeps the verified update **on disk**, outside the data folder, so it survives a quit. It installs at
+  the next quit, or at the next launch before the window opens. The bytes are verified again before installing.
+- Download gets **Cancel**: it drops the download and goes back to «Update available».
+- The rail dot and any update hint lead to About.
+
+**What stays the same.**
+- `tauri-plugin-updater`, signature check by the plugin (`requireSignedVersion`), `latest.json` from GitHub
+  Releases, refusal of a tampered artifact, and the data folder never touched by the update path.
+- The updater stays off on unsigned builds. `release-preflight.sh` keeps `updater=false` until Apple signing +
+  notarization (macOS) or Authenticode (Windows) exist. In that build About shows the version and one line,
+  «Updates are not available for this build (it is not signed)». It shows no Download button and makes no
+  network request.
+- Debug builds use the recorder and never install.
+
+**Acceptance criteria.**
+- Inert build: About shows the version and the «not available» line. No Download button, no timer, no request.
+- With an update found: About shows the current version, the new version and its notes. Nothing downloads
+  before the click (smoke counter `downloads() == 0`).
+- Download shows progress in About. Cancel stops it, leaves no partial file and shows «Update available» again.
+- After verification: Restart now / Later. A bad signature shows the refusal and installs nothing.
+- Restart now goes through the full quit path (terminals «Paused · restart», agents and Sessions stopped, lock
+  released), installs and relaunches on the new version: macOS and Windows, the same steps.
+- Later, then Quit: the next launch runs the new version with no extra click. A stored update whose bytes no
+  longer verify is deleted, not installed.
+- Rust tests for the shared state machine on both flows. Vitest for About in every state. The T25a/T30c smokes
+  are adapted.
+
+**Open questions.**
+- Settings › Updates: removed, kept as a mirror of About, or reduced to «Check for updates» plus a link to About?
+- Check frequency: keep at launch + every 6 h, launch only (like Zoom), or a setting?
+- Restart now with running agents, terminals, Sessions or a turn in progress: a confirmation that lists them, or
+  restart straight away? (Nothing restarts by itself after relaunch, as T11 says today.)
+- «Later»: install at quit (slower quit), or at the next launch (slower start)? On Windows, the NSIS installer in
+  passive mode reopens Cortex: is that acceptable after a plain Quit?
+- Where Cancel comes from: the plugin's `download` has no cancel API, so the task has to be aborted. Verify that
+  this leaves no temporary file behind.
+- Whether the macOS change from install-at-click to install-at-quit needs anything for a Cortex under
+  `/Applications` instead of `~/Applications` (permissions).
+
+Related: I27, I28, T25, T30.

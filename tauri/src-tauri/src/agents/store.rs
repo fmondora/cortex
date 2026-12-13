@@ -85,8 +85,9 @@ pub struct AgentsConfig {
     pub home: Option<String>,
     pub path_timeout: Duration,
     pub version_timeout: Duration,
-    /// Forced Claude executable (`CORTEX_CLAUDE_BIN`): no `--version`.
-    pub claude_override: Option<String>,
+    /// I36: forced executables (`CORTEX_<AGENT>_BIN`, [`super::launch::override_var`]): no
+    /// `--version`. One agent's override never changes another's detection.
+    pub overrides: BTreeMap<AgentKind, String>,
     /// Base environment of the commands (`None` = the process's).
     pub base_env: Option<Vec<(String, String)>>,
 }
@@ -107,9 +108,13 @@ impl AgentsConfig {
                 .unwrap_or_else(|| crate::platform::process::FALLBACK_SHELL.into()),
             path_timeout: Duration::from_secs(4),
             version_timeout: Duration::from_secs(4),
-            claude_override: std::env::var(crate::chat::runner::ENV_CLAUDE_BIN)
-                .ok()
-                .filter(|v| !v.is_empty()),
+            overrides: AgentKind::ALL
+                .into_iter()
+                .filter_map(|k| {
+                    let v = std::env::var(super::launch::override_var(k)?).ok()?;
+                    (!v.is_empty()).then_some((k, v))
+                })
+                .collect(),
             base_env: None,
         }
     }
@@ -360,24 +365,27 @@ impl AgentStore {
             }
         };
         let providers = self.providers();
-        let (claude, others): (Vec<_>, Vec<_>) = providers
+        let (forced, others): (Vec<_>, Vec<_>) = providers
             .into_iter()
-            .partition(|p| p.kind == AgentKind::Claude && self.config.claude_override.is_some());
+            .partition(|p| self.config.overrides.contains_key(&p.kind));
         let mut found = detect::detect_all(
             &others,
             &search_path,
             self.config.version_timeout,
             self.config.home.as_deref(),
+            self.config.fixed_search_path.is_none(),
         );
-        if let (Some(_), Some(path)) = (claude.first(), &self.config.claude_override) {
-            found.push((
-                AgentKind::Claude,
-                Detection::Available {
-                    path: path.clone(),
-                    version: None,
-                    timed_out: false,
-                },
-            ));
+        for p in forced {
+            if let Some(path) = self.config.overrides.get(&p.kind) {
+                found.push((
+                    p.kind,
+                    Detection::Available {
+                        path: path.clone(),
+                        version: None,
+                        timed_out: false,
+                    },
+                ));
+            }
         }
         if let Ok(mut d) = self.detected.lock() {
             d.search_path = Some(search_path);
@@ -441,10 +449,16 @@ impl AgentStore {
             return Err(format!(
                 "{} is not available: {}.",
                 provider.name,
-                detection.summary()
+                detection.summary().trim_end_matches('.')
             ));
         };
         let launch = Self::launch_path(&search_path, &path, &provider);
+        // I36: a Node script gets its `node` first (next to it, else the login shell's).
+        let launch =
+            super::launch::launch_path_with(kind, Path::new(&path), Some(&launch), || {
+                detect::locate("node", &search_path, &[], None).map(std::path::PathBuf::from)
+            })?
+            .unwrap_or(launch);
         Ok((provider, path, launch))
     }
 

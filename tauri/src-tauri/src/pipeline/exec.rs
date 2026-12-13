@@ -144,13 +144,17 @@ impl CortexExecutor {
     }
 
     fn claude_turn(&self, job: &TurnJob, stop: &Arc<StopToken>) -> TurnResult {
-        let bin = match chat_runner::resolve_claude(self.claude_bin.as_deref()) {
+        let mut env = self.env.clone();
+        // I36: the executable and the PATH it needs, both from the shared launch environment.
+        let bin = match chat_runner::resolve_claude(self.claude_bin.as_deref()).and_then(|b| {
+            crate::agents::launch::apply(crate::agents::AgentKind::Claude, &b, &mut env).map(|_| b)
+        }) {
             Ok(b) => b,
-            Err(s) => {
+            Err(message) => {
                 return TurnResult {
                     ok: false,
                     text: String::new(),
-                    error: Some(format!("Claude Code not found: {s}.")),
+                    error: Some(message),
                 }
             }
         };
@@ -159,7 +163,7 @@ impl CortexExecutor {
             &bin,
             &args,
             &job.cwd.to_string_lossy(),
-            &self.env,
+            &env,
             self.kill_timeout,
         ) {
             Ok(r) => r,

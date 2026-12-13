@@ -433,7 +433,7 @@ fn chat_settings_in_agents_json_without_touching_the_rest() {
             home: None,
             path_timeout: Duration::from_secs(1),
             version_timeout: Duration::from_secs(1),
-            claude_override: None,
+            overrides: Default::default(),
             base_env: Some(vec![]),
         },
     );

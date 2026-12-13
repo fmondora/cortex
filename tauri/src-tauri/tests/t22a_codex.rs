@@ -987,5 +987,40 @@ fn a_codex_chat_turn_failure_and_a_codex_that_cannot_start_are_reported() {
         "{}",
         err.message()
     );
+    // I36: a Codex that is a Node script with no `node` (its `#!` names one that is not there): the
+    // run fails before it starts, with what to do.
+    let scripts = tmp();
+    let no_node = scripts.path().join("codex");
+    std::fs::write(&no_node, "#!/tmp/cortex-t22a-no-such-dir/node\n").unwrap();
+    let needs_node = BotRunner::new(
+        Arc::clone(&e.store),
+        TaskStore::new(isolated_gate(&e.data)),
+        Hub::new(isolated_gate(&e.data)),
+        RunnerConfig {
+            claude_bin: Some(fake_claude()),
+            env: vec![(
+                "CORTEX_CODEX_BIN".into(),
+                no_node.to_string_lossy().into_owned(),
+            )],
+            relay: Some(PathBuf::from(env!("CARGO_BIN_EXE_cortex-tauri"))),
+            ..RunnerConfig::default()
+        },
+    );
+    needs_node.set_host(Arc::new(Host {
+        root: "/tmp".into(),
+    }));
+    let err = needs_node
+        .request(RunRequest {
+            bot_id: bot.id.clone(),
+            trigger: Trigger::Manual,
+            prompt: "x".into(),
+        })
+        .unwrap_err();
+    assert!(
+        err.message().starts_with("Codex needs Node.js:")
+            && err.message().contains("CORTEX_CODEX_BIN"),
+        "{}",
+        err.message()
+    );
     assert!(!e.claude_log.exists());
 }

@@ -11,7 +11,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const ENV_CLAUDE_BIN: &str = "CORTEX_CLAUDE_BIN";
@@ -235,60 +235,13 @@ pub fn with_mode_line(mut args: Vec<String>, line: String) -> Vec<String> {
 
 /* ---------- Eseguibile ---------- */
 
-static LOGIN_SHELL_CLAUDE: OnceLock<Option<PathBuf>> = OnceLock::new();
-
-/// `claude` in the login shell PATH, only once, with a timeout (like `AgentDetector`: only
-/// `command -v` is asked, no environment printed, `claude` is not run).
-fn claude_from_login_shell() -> Option<PathBuf> {
-    from_login_shell("claude", &LOGIN_SHELL_CLAUDE)
-}
-
-static LOGIN_SHELL_PATH: OnceLock<String> = OnceLock::new();
-
-/// The login shell PATH, read once: interactive first (`.zshrc`, where `~/.local/bin`, nvm and the
-/// like often live), then login only, then the app's PATH plus the usual folders.
-fn login_search_path() -> &'static str {
-    LOGIN_SHELL_PATH.get_or_init(|| {
-        let shell = platform::process::shell_env()
-            .unwrap_or_else(|| platform::process::FALLBACK_SHELL.into());
-        crate::agents::detect::login_shell_path(&shell, Duration::from_secs(5)).unwrap_or_else(
-            || {
-                let home = std::env::var(platform::paths::HOME_ENV_KEY).unwrap_or_default();
-                crate::agents::detect::fallback_path(std::env::var("PATH").ok().as_deref(), &home)
-            },
-        )
-    })
-}
-
-/// T22a: an executable `name` (a plain word) in the login shell PATH (then in the usual folders),
-/// asked once per `cache`; the executable is never run.
-pub fn from_login_shell(name: &str, cache: &'static OnceLock<Option<PathBuf>>) -> Option<PathBuf> {
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return None;
-    }
-    cache
-        .get_or_init(|| {
-            let home = std::env::var(platform::paths::HOME_ENV_KEY).unwrap_or_default();
-            let known: Vec<String> = crate::agents::detect::fallback_path(None, &home)
-                .split(platform::process::PATH_LIST_SEPARATOR)
-                .map(String::from)
-                .collect();
-            crate::agents::detect::locate(name, login_search_path(), &known, None)
-                .map(PathBuf::from)
-        })
-        .clone()
-}
-
-/// The executable: the configured one, then `CORTEX_CLAUDE_BIN`, then the login shell.
-/// `Err(path searched)` if it is not there.
+/// The executable: the configured one, then `CORTEX_CLAUDE_BIN`, then the login shell (I36: the
+/// shared [`crate::agents::launch::resolve`]). `Err(full message)` if it is not there.
 pub fn resolve_claude(configured: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(p) = configured {
         return Ok(p.to_path_buf());
     }
-    if let Some(v) = std::env::var_os(ENV_CLAUDE_BIN).filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(v));
-    }
-    claude_from_login_shell().ok_or_else(|| "claude (login shell PATH)".into())
+    crate::agents::launch::resolve(crate::agents::AgentKind::Claude, &[])
 }
 
 /* ---------- Processo ---------- */

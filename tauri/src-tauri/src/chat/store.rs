@@ -3132,7 +3132,7 @@ impl ChatStore {
                 self.fail_before_start(
                     cid,
                     &pid,
-                    vec![format!("Claude Code not found: {searched}.")],
+                    vec![searched],
                     FailureKind::ClaudeNotFound,
                     Some(stream::HINT_CLAUDE_NOT_FOUND.into()),
                     &sink,
@@ -3383,6 +3383,17 @@ impl ChatStore {
                 return Ok(turn_id);
             }
         };
+        // I36: the PATH the executable needs (a Node script: its `node`), the same for every agent.
+        let launch_kind = match (area_agent, other) {
+            (Some(p), _) => crate::agents::launch::kind_of(p),
+            (None, true) => crate::agents::launch::kind_of_bin(&bin),
+            (None, false) => crate::agents::AgentKind::Claude,
+        };
+        if let Err(line) = crate::agents::launch::apply(launch_kind, &bin, &mut env) {
+            drop(guard);
+            self.fail_before_start(cid, &pid, vec![line], FailureKind::Launch, None, &sink, via);
+            return Ok(turn_id);
+        }
         let running = match runner::spawn(&bin, &args, &directory, &env, self.cfg.kill_timeout) {
             Ok(r) => r,
             Err(e) if other => {

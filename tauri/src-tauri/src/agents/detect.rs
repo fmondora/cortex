@@ -225,19 +225,34 @@ pub fn version(path: &str, search_path: &str, timeout: Duration) -> (Option<Stri
 }
 
 /// `home`: where to look for the known install folders; `None` skips them (tests).
+/// `install_dirs`: also the usual install folders (`/opt/homebrew/bin`, …); never with a fixed PATH
+/// (`CORTEX_AGENTS_PATH`, tests): those are the machine's own.
 pub fn detect(
     provider: &AgentProvider,
     search_path: &str,
     timeout: Duration,
     home: Option<&str>,
+    install_dirs: bool,
 ) -> Detection {
     if provider.executable.trim().is_empty() {
         return Detection::Unavailable {
             reason: "command not configured (Settings › Agents)".into(),
         };
     }
-    let known = home
-        .map(|h| AgentProvider::known_directories(provider.kind, h))
+    // I36: after the PATH, the usual install folders and the agent's own (as `launch::resolve`).
+    let known: Vec<String> = home
+        .map(|h| {
+            let mut dirs = match install_dirs {
+                true => platform::process::install_bin_dirs(h),
+                false => vec![],
+            };
+            for d in AgentProvider::known_directories(provider.kind, h) {
+                if !dirs.contains(&d) {
+                    dirs.push(d);
+                }
+            }
+            dirs
+        })
         .unwrap_or_default();
     let Some(path) = locate(&provider.executable, search_path, &known, home) else {
         let reason = if provider.executable.contains('/') {
@@ -250,13 +265,27 @@ pub fn detect(
                     None => k.clone(),
                 })
                 .collect();
-            format!("{NOT_FOUND} nor in {}", shown.join(", "))
+            let fix = super::launch::override_var(provider.kind)
+                .map(|v| format!("; or set {v}"))
+                .unwrap_or_default();
+            format!("{NOT_FOUND} nor in {}{fix}", shown.join(", "))
         } else {
             NOT_FOUND.into()
         };
         return Detection::Unavailable { reason };
     };
-    let (version, timed_out) = version(&path, search_path, timeout);
+    // I36: the probe runs as a launch would (a Node script with its `node` first); a Node script with
+    // no `node` cannot run: it is not available, and the reason says what to do.
+    let run_path = match super::launch::launch_path_with(
+        provider.kind,
+        Path::new(&path),
+        Some(search_path),
+        || locate("node", search_path, &[], None).map(std::path::PathBuf::from),
+    ) {
+        Ok(p) => p.unwrap_or_else(|| search_path.to_string()),
+        Err(reason) => return Detection::Unavailable { reason },
+    };
+    let (version, timed_out) = version(&path, &run_path, timeout);
     Detection::Available {
         path,
         version,
@@ -270,11 +299,14 @@ pub fn detect_all(
     search_path: &str,
     timeout: Duration,
     home: Option<&str>,
+    install_dirs: bool,
 ) -> Vec<(AgentKind, Detection)> {
     std::thread::scope(|scope| {
         let handles: Vec<_> = providers
             .iter()
-            .map(|p| scope.spawn(move || (p.kind, detect(p, search_path, timeout, home))))
+            .map(|p| {
+                scope.spawn(move || (p.kind, detect(p, search_path, timeout, home, install_dirs)))
+            })
             .collect();
         handles.into_iter().filter_map(|h| h.join().ok()).collect()
     })

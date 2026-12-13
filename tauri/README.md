@@ -1440,8 +1440,14 @@ planner hands the chat store its parser in `TurnPlan.parser`, and the executable
 - **Claude Code**: the first implementation; its argv is byte-identical to the one before T22a
   (`engine::claude_arguments`, the code moved as it was; every existing bot test and smoke unchanged).
 - **Codex**: below. **Qwen Code** (T22b): after Codex.
-- `Engine::launch_env` (T22b, default empty): environment that depends on the executable found, added by the
-  runner after `prepare` (Qwen Code is a Node script, see below).
+- **Launch environment** (I36, `agents::launch`): one for every agent CLI and every place that starts one (bot
+  turns, area and bot chats, pipeline steps, terminals, Sessions, the detection probe). The executable is
+  `CORTEX_<AGENT>_BIN` (`CORTEX_CLAUDE_BIN`, `CORTEX_CODEX_BIN`, `CORTEX_QWEN_BIN`, `CORTEX_GEMINI_BIN`,
+  `CORTEX_GROK_BIN`), then the login shell PATH, then the usual install folders and the agent's own
+  (`~/.grok/bin`). A Node script (`#!/usr/bin/env node`) starts with the folder of the `node` next to it first in
+  `PATH`, else the folder of the login shell's `node`; a native binary gets nothing. No `node` reachable: «<Agent>
+  needs Node.js» before the turn starts. An app opened from the Finder has the bare PATH
+  `/usr/bin:/bin:/usr/sbin:/sbin`, where `env node` exits 127.
 
 #### Codex: version, flags and config keys (no flag assumed)
 
@@ -1607,8 +1613,10 @@ differ):
 | `OPENAI_BASE_URL` | `OLLAMA_BASE_URL` (`agents/provider.rs`), as the agent default | the agent default (`AgentProvider::defaults(Qwen)`), the probe |
 | `OPENAI_API_KEY` | `local` (no key, §0 item 2) | the agent default, the probe |
 | `QWEN_USAGE_STATISTICS_ENABLED` | `false`: no usage statistics sent, no model catalogue refresh (both on by default) | the CLI's settings schema («Enable collection of usage statistics. Disabling this also stops the models.dev catalog refresh») |
-| `PATH` | `qwen` is a Node script and an app opened from the Finder has no `node` in its PATH: the folder of the `node` next to the `qwen` found goes first (`launch_env`), or, when there is none there (a custom npm prefix) and `qwen` starts with `#!/usr/bin/env node`, the folder of the login shell's `node` | the CLI's `#!/usr/bin/env node` |
 <!-- qwen-env:end -->
+
+`PATH` is not the adapter's: `qwen` is a Node script and gets its `node` from the shared launch environment (I36,
+«Launch environment» above), like every other agent.
 
 <!-- qwen-excluded:begin -->
 | Excluded tool | Why |
@@ -5848,6 +5856,7 @@ did not exist then, so two shims were added there that keep the old behaviour: `
   bundled code, read-only.
 - **`launch_env`, a new default method of the `Engine` trait** (empty for Claude and Codex): `qwen` is a Node
   script, so the folder of its `node` goes first in `PATH` (next to it, or the login shell's for a Node script).
+  I36 replaced it with one launch environment for every agent (`agents::launch`, «Engines»).
 - **Changed after the probe run, from the adversarial review** (the run's evidence still holds; the PM re-run, §7.3,
   covers them): `HOME` = the working folder (the run had a separate fake `HOME`, which Qwen left empty; without it
   Qwen would read the user's `~/.qwen/.env` and `~/.env`); a short Qwen note appended to the system prompt (its tool

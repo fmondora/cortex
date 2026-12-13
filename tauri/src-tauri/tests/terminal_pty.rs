@@ -351,7 +351,7 @@ fn env() -> Env {
             home: Some(home.display().to_string()),
             path_timeout: Duration::from_secs(3),
             version_timeout: Duration::from_secs(3),
-            claude_override: None,
+            overrides: Default::default(),
             base_env: Some(base.clone().into_iter().collect()),
         },
     );
@@ -516,7 +516,7 @@ fn reopen_after_restart_resumes_claude() {
             home: None,
             path_timeout: Duration::from_secs(3),
             version_timeout: Duration::from_secs(3),
-            claude_override: None,
+            overrides: Default::default(),
             base_env: Some(vec![("PATH".into(), "/usr/bin:/bin".into())]),
         },
     );

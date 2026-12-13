@@ -100,7 +100,7 @@ fn env() -> Env {
             home: None,
             path_timeout: Duration::from_secs(3),
             version_timeout: Duration::from_secs(3),
-            claude_override: None,
+            overrides: Default::default(),
             base_env: Some(vec![
                 ("HOME".into(), home.display().to_string()),
                 ("PATH".into(), "/usr/bin:/bin".into()),
@@ -390,7 +390,7 @@ fn sessions_reloaded_after_restart() {
             home: None,
             path_timeout: Duration::from_secs(3),
             version_timeout: Duration::from_secs(3),
-            claude_override: None,
+            overrides: Default::default(),
             base_env: Some(vec![]),
         },
     );

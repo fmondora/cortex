@@ -6,7 +6,7 @@
 mod common;
 
 use cortex_tauri_lib::agents::store::{AgentsConfig, AgentsFile};
-use cortex_tauri_lib::agents::{AgentKind, AgentStore};
+use cortex_tauri_lib::agents::{AgentKind, AgentProvider, AgentStore};
 use cortex_tauri_lib::json_io::{to_swift_json, to_swift_json_unescaped};
 use cortex_tauri_lib::lock::EditLock;
 use cortex_tauri_lib::sessions::model::{SessionStatus, SessionsFile};
@@ -120,6 +120,21 @@ fn swift_agents_read_and_rewritten_identical() {
     let store = AgentStore::new(common::isolated_gate(&data), agents_config());
     assert_eq!(store.provider(AgentKind::Claude).name, "Claude Code");
     store.persist().unwrap();
+    assert_eq!(
+        std::fs::read(data.join("agents.json")).unwrap(),
+        fixture("agents-chat.json")
+    );
+    // The same file from the version where Codex started on Ollama: the never-customized Codex
+    // migrates on load and the store writes exactly what Swift writes with today's defaults.
+    let legacy = fixture("agents-chat-codex-ollama.json");
+    assert_ne!(legacy, fixture("agents-chat.json"));
+    let old: AgentsFile = serde_json::from_slice(&legacy).unwrap();
+    assert_eq!(to_swift_json_unescaped(&old).unwrap(), legacy);
+    std::fs::write(data.join("agents.json"), &legacy).unwrap();
+    let store = AgentStore::new(common::isolated_gate(&data), agents_config());
+    let codex = store.provider(AgentKind::Codex);
+    assert_eq!(codex, AgentProvider::defaults(AgentKind::Codex));
+    assert!(!codex.arguments.iter().any(|a| a == "--oss"));
     assert_eq!(
         std::fs::read(data.join("agents.json")).unwrap(),
         fixture("agents-chat.json")

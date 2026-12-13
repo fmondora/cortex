@@ -70,9 +70,8 @@ fn worktrees(repo: &Path) -> usize {
 
 /// Processes the fake Claude ran with this log (one block per process).
 fn processes(log: &Path) -> usize {
-    std::fs::read_to_string(log)
-        .unwrap_or_default()
-        .split("--fine--\n")
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    common::fake_log_blocks(&text)
         .filter(|b| !b.trim().is_empty())
         .count()
 }

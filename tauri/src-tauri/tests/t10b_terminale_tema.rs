@@ -173,8 +173,7 @@ impl T {
     /// The arguments of the last call to the fake.
     fn last_args(&self) -> Vec<String> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
-        let block = text
-            .split("--fine--\n")
+        let block = common::fake_log_blocks(&text)
             .filter(|b| !b.trim().is_empty())
             .last()
             .unwrap_or_default();

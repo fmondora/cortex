@@ -1078,7 +1078,7 @@ fn turn_env() -> Turn {
 
 fn calls(log: &Path) -> Vec<(Vec<String>, String)> {
     let text = std::fs::read_to_string(log).unwrap_or_default();
-    text.split("--fine--\n")
+    common::fake_log_blocks(&text)
         .filter(|b| !b.trim().is_empty())
         .map(|b| {
             let (args, cwd) = b.split_once("--cwd--\n").unwrap();

@@ -793,7 +793,7 @@ fn ask_without_a_planner_does_not_start() {
 impl Env {
     fn calls_log(&self) -> Vec<(Vec<String>, String)> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
-        text.split("--fine--\n")
+        common::fake_log_blocks(&text)
             .filter(|b| !b.trim().is_empty())
             .map(|b| {
                 let (args, cwd) = b.split_once("--cwd--\n").unwrap();
@@ -963,7 +963,7 @@ fn bots_get_both_tools_keep_read_glob_grep_and_stay_in_scope() {
 
     // The turn's arguments: Read Glob Grep kept (R-1), Cortex's server allowed, both tools in the prompt.
     let text = std::fs::read_to_string(&log).unwrap();
-    let block = text.split("--fine--\n").next().unwrap();
+    let block = common::fake_log_blocks(&text).next().unwrap();
     let args: Vec<String> = block
         .split_once("--cwd--\n")
         .unwrap()

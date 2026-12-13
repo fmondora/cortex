@@ -170,7 +170,7 @@ impl T {
 
     fn interactive_calls(&self) -> Vec<Vec<String>> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
-        text.split("--fine--\n")
+        common::fake_log_blocks(&text)
             .filter(|b| !b.trim().is_empty())
             .map(|b| {
                 b.split("--cwd--\n")
@@ -186,7 +186,7 @@ impl T {
 
     fn print_calls(&self) -> Vec<Vec<String>> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
-        text.split("--fine--\n")
+        common::fake_log_blocks(&text)
             .filter(|b| !b.trim().is_empty())
             .map(|b| {
                 b.split("--cwd--\n")

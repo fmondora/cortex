@@ -270,7 +270,7 @@ impl Env {
     /// (args, cwd) of each fake Claude run.
     fn runs(&self) -> Vec<(Vec<String>, String)> {
         let text = std::fs::read_to_string(&self.argv).unwrap_or_default();
-        text.split("--fine--\n")
+        common::fake_log_blocks(&text)
             .filter(|b| !b.trim().is_empty())
             .map(|b| {
                 let (args, cwd) = b.split_once("--cwd--\n").unwrap();

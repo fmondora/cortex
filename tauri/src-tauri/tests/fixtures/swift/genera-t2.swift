@@ -49,7 +49,13 @@ custom.arguments = ["--worktree", "{worktree}", "{prompt}"]
 custom.environment = ["B_VAR": "2", "A_TOKEN": "local"]
 providers[providers.count - 1] = custom
 try sEnc.encode(StoredAgents(version: 1, providers: providers, chat: ChatSettingsCopy())).write(to: out.appendingPathComponent("agents.json"))
-try sEnc.encode(StoredAgents(version: 1, providers: AgentProvider.allDefaults, chat: ChatSettingsCopy(defaultMode: .edit, model: "sonnet", extraArguments: ["--verbose"], hideEndMarker: true, inactivityTimeout: 300))).write(to: out.appendingPathComponent("agents-chat.json"))
+let chatSettings = ChatSettingsCopy(defaultMode: .edit, model: "sonnet", extraArguments: ["--verbose"], hideEndMarker: true, inactivityTimeout: 300)
+try sEnc.encode(StoredAgents(version: 1, providers: AgentProvider.allDefaults, chat: chatSettings)).write(to: out.appendingPathComponent("agents-chat.json"))
+// The same file as written by the version where Codex started on Ollama (its never-customized
+// default): loading it migrates Codex, and the store then writes agents-chat.json exactly.
+var ollamaCodex = AgentProvider.allDefaults
+ollamaCodex[ollamaCodex.firstIndex { $0.kind == .codex }!] = AgentProvider.legacyDefaults(for: .codex)[0]
+try sEnc.encode(StoredAgents(version: 1, providers: ollamaCodex, chat: chatSettings)).write(to: out.appendingPathComponent("agents-chat-codex-ollama.json"))
 
 // --- sessions.json (like SessionStore.persist: no .withoutEscapingSlashes) ---
 struct StoredSessions: Codable { var version: Int; var sessions: [WorktreeSession] }

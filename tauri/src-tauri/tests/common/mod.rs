@@ -166,7 +166,7 @@ impl ChatEnv {
     /// The calls to the fake: (arguments, cwd).
     pub fn calls(&self) -> Vec<(Vec<String>, String)> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
-        text.split("--fine--\n")
+        fake_log_blocks(&text)
             .filter(|b| !b.trim().is_empty())
             .map(|b| {
                 let (args, cwd) = b.split_once("--cwd--\n").unwrap();
@@ -175,6 +175,15 @@ impl ChatEnv {
             })
             .collect()
     }
+}
+
+/// The complete blocks of a fake agent's log (`<args>--cwd--\n<cwd>\n--fine--\n`), oldest first,
+/// without the terminator. The fake appends while the tests poll the file: a trailing block
+/// without `--fine--` yet is still being written and is left out.
+pub fn fake_log_blocks(text: &str) -> std::str::SplitTerminator<'_, &'static str> {
+    const END: &str = "--fine--\n";
+    let complete = text.rfind(END).map_or("", |i| &text[..i + END.len()]);
+    complete.split_terminator(END)
 }
 
 pub fn arg_after(args: &[String], flag: &str) -> Option<String> {

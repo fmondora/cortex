@@ -203,7 +203,7 @@ impl T {
     /// The fake Claude's interactive launches (without `-p`), oldest first.
     fn launches(&self) -> Vec<Vec<String>> {
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
-        text.split("--fine--\n")
+        common::fake_log_blocks(&text)
             .filter(|b| !b.trim().is_empty())
             .map(|b| {
                 let (args, _) = b.split_once("--cwd--\n").unwrap();
@@ -906,4 +906,15 @@ fn a_full_chats_terminal_forces_nothing_until_the_area_is_revoked() {
         .unwrap();
     screen.wait_count(PROMPT, 1);
     assert_eq!(single_mode(&t.last_launch()), "default");
+}
+
+#[test]
+fn a_half_written_launch_block_is_not_read() {
+    let done = "-p\nuno\n--cwd--\n/tmp/a\n--fine--\n";
+    for partial in ["", "--resume\n", "--resume\nx\n--cwd--\n/tmp/b\n--fi"] {
+        let text = format!("{done}{partial}");
+        let blocks: Vec<&str> = common::fake_log_blocks(&text).collect();
+        assert_eq!(blocks, ["-p\nuno\n--cwd--\n/tmp/a\n"], "{partial:?}");
+    }
+    assert_eq!(common::fake_log_blocks("-p\nuno\n").count(), 0);
 }

@@ -6,6 +6,7 @@ pub mod attachments;
 pub mod full_mode;
 pub mod full_sandbox;
 pub mod model;
+pub mod pasteboard;
 pub mod permissions;
 pub mod runner;
 pub mod store;

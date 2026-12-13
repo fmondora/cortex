@@ -534,7 +534,7 @@ export const P = {
   // T22f: attachments in chats (why the controls are off, limits, the transcript)
   attachAsk: 'Ask reads only the area’s knowledge',
   attachCortex: 'The Cortex chat does not take attachments',
-  attachEngine: 'This bot’s engine has no verified file read: attachments work with Claude Code bots',
+  attachEngine: 'This engine has no verified file read',
   attachReadOnly: 'The data folder is read-only',
   dragInstead: 'Drag the file instead',
   fileGone: 'File no longer available',
@@ -542,7 +542,7 @@ export const P = {
   tooLarge: 'Larger than 20 MB: attach a smaller file.',
   dropToAttach: 'Drop the files to attach them',
   chooseAttachments: 'Choose files to attach',
-  attachHint: 'Attach files (or drop them here, or paste a screenshot)',
+  attachHint: 'Attach files (or drop them here, or paste files or a screenshot)',
 } as const
 
 const T_BOTS_LEAD = (running: number) => `Bots: ${running} of`

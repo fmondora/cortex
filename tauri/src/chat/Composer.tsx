@@ -6,6 +6,8 @@
 // draft keeps the text as typed); Backspace at the start of the field, or a click on the chip, removes it.
 // T22f: with `attach`, 📎 picks files and ⌘V pastes a screenshot; the pending files show as chips above
 // the field (× removes one) until Send. Where the turn cannot read them the controls are off, with why.
+// T32a: ⌘V of files (copied in the Finder) asks Rust, which reads the pasteboard's file URLs itself: one chip
+// per file, the Finder's icon image and names ignored (file URLs win).
 
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import { ArrowUp, AtSign, File as FileGlyph, FileText, Image as ImageGlyph, Paperclip, Square, X } from 'lucide-react'
@@ -73,6 +75,9 @@ export type ComposerAttach = {
   disabledReason: string | null
   error: string | null
   onPick(): void
+  /** T32a: a paste with files or images: Rust reads the pasteboard's files and copies them. `false`: no file on
+   *  the pasteboard (then the image bytes go through `onPasteImage`, as before). */
+  onPasteFiles(): Promise<boolean>
   /** A pasted image's bytes. */
   onPasteImage(blob: Blob): void
   /** A paste that cannot become an attachment (`message`: why). */
@@ -163,18 +168,24 @@ export function Composer({
   const files = attach?.pending.length ?? 0
   const canSend = !disabled && !running && (shown.trim().length > 0 || files > 0)
 
-  // T22f: ⌘V with an image pastes its bytes; a copied file without bytes asks to drag it instead.
+  // T32a: ⌘V, decided now from the clipboard's types. Text only: the default paste (unchanged). Files or an
+  // image: Rust reads the pasteboard's file URLs (one chip per file); none there → the image bytes, as in T22f
+  // (taken now: the event's data is gone later); neither → «Drag the file instead».
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!attach) return
     const dt = e.clipboardData
+    const types = Array.from(dt?.types ?? [])
     const list = Array.from(dt?.files ?? [])
     const images = list.filter((f) => f.type.startsWith('image/') && f.size > 0)
-    const hasFiles = list.length > 0 || Array.from(dt?.types ?? []).includes('Files')
-    if (!hasFiles) return
+    const fileish = list.length > 0 || types.includes('Files') || types.some((t) => t.startsWith('image/'))
+    if (!fileish) return
     e.preventDefault()
     if (attach.disabledReason) return attach.onPasteRefused(attach.disabledReason)
-    if (images.length === 0) return attach.onPasteRefused(P.dragInstead)
-    for (const f of images) attach.onPasteImage(f)
+    void attach.onPasteFiles().then((found) => {
+      if (found) return
+      if (images.length === 0) return attach.onPasteRefused(P.dragInstead)
+      for (const f of images) attach.onPasteImage(f)
+    })
   }
 
   const detect = (el: HTMLTextAreaElement) => {

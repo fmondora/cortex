@@ -61,6 +61,42 @@ pub fn same_file(
     }
 }
 
+/// T34's guard of Cortex's own files (`owned.rs`; moved here by T32a, unchanged): the permission bits a
+/// file is put back with. Unix: `mode & 0o7777`; elsewhere: the read-only flag.
+#[cfg(unix)]
+pub fn perm_bits(m: &Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    m.permissions().mode() & 0o7777
+}
+
+#[cfg(not(unix))]
+pub fn perm_bits(m: &Metadata) -> u32 {
+    u32::from(m.permissions().readonly())
+}
+
+/// Puts back the bits [`perm_bits`] read (errors ignored). Elsewhere than Unix: nothing.
+#[cfg(unix)]
+pub fn set_perm_bits(p: &Path, bits: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(bits));
+}
+
+#[cfg(not(unix))]
+pub fn set_perm_bits(_p: &Path, _bits: u32) {}
+
+/// A file's change stamp beyond its size and time: `(ctime, ctime_nsec, inode)`. `None` without a
+/// ctime (elsewhere than Unix): never trusted, every check reads the file.
+#[cfg(unix)]
+pub fn change_stamp(m: &Metadata) -> Option<(i64, i64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((m.ctime(), m.ctime_nsec(), m.ino()))
+}
+
+#[cfg(not(unix))]
+pub fn change_stamp(_m: &Metadata) -> Option<(i64, i64, u64)> {
+    None
+}
+
 #[cfg(unix)]
 mod imp {
     use super::{FileId, PrivateOpen};

@@ -420,11 +420,13 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
   const iconList = () => [...icons.list.values()].map((v) => structuredClone(v))
   const channels = new Map<string, OnChatEvent>()
   /** T22f: the chats' attachment copies (path → bytes and metadata), the sources' sizes (path → bytes,
-   *  default 1000), what the system dialog returns, the drop handler, the files removed and revealed. */
+   *  default 1000), what the system dialog returns, the drop handler, the files removed and revealed.
+   *  T32a: `pasteboard` = the file paths Rust would find on the pasteboard at ⌘V (default none). */
   const attach = {
     copies: new Map<string, Attachment & { bytes: Uint8Array }>(),
     sizes: new Map<string, number>(),
     pick: [] as string[],
+    pasteboard: [] as string[],
     drop: null as null | ((e: FileDropEvent) => void),
     discarded: [] as string[],
     revealed: [] as string[],
@@ -666,6 +668,18 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       }
       return out
     }),
+    pasteAttachments: vi.fn(async (_p: string, chatId: string, pending: number): Promise<AttachOutcome> => {
+      if (!boot.dataDir.writable) throw { kind: 'readOnly', message: 'Read-only: the data folder is not writable.' }
+      const out: AttachOutcome = { added: [], refused: [] }
+      for (const p of attach.pasteboard) {
+        const name = p.split('/').pop() ?? p
+        const size = attach.sizes.get(p) ?? 1000
+        if (out.added.length + pending >= 10) out.refused.push({ name, reason: 'At most 10 files in a message.' })
+        else if (size > 20 * 1024 * 1024) out.refused.push({ name, reason: 'Larger than 20 MB: attach a smaller file.' })
+        else out.added.push(copyIn(chatId, name, size))
+      }
+      return out
+    }),
     attachPasted: vi.fn(async (_p: string, chatId: string, base64: string) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
       return copyIn(chatId, 'pasted-20261209-101500.png', bytes.length, bytes)
@@ -690,6 +704,8 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     }),
     smokeAttachInfo: vi.fn(async () => ({ phase: 0, files: [] as string[] })),
     smokeAttachReport: vi.fn(async () => undefined),
+    smokePastePrepare: vi.fn(async () => [] as string[]),
+    smokePasteReport: vi.fn(async () => undefined),
     retryTurn: vi.fn(async (_p: string, chatId: string, onEvent: OnChatEvent) => {
       channels.set(chatId, onEvent)
       return 'TURN-R'

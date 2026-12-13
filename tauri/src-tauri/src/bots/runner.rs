@@ -1190,7 +1190,7 @@ impl BotRunner {
     pub fn reads_files(&self, bot_id: &str) -> bool {
         self.store
             .get(bot_id)
-            .is_ok_and(|b| capability(b.agent.provider).file_read == super::model::Cap::Yes)
+            .is_ok_and(|b| crate::chat::attachments::engine_reads_files(b.agent.provider))
     }
 
     pub fn chat_bin(&self, bot_id: &str) -> Option<Result<PathBuf, String>> {
@@ -1632,7 +1632,10 @@ impl Drop for ChatTurnGuard {
                 Attention::new(
                     AttentionKind::Info,
                     AttentionSource::new(SourceType::Bot, &format!("{}:config", self.run_id)),
-                    &format!("“{}” changed Cortex's own files in a Full chat", self.bot_name),
+                    &format!(
+                        "“{}” changed Cortex's own files in a Full chat",
+                        self.bot_name
+                    ),
                     &crate::owned::report(&restored),
                 )
                 .bot(&self.bot_id),

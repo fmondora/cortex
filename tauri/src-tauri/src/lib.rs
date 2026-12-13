@@ -177,6 +177,8 @@ pub struct AppState {
     pub cortex_host: Arc<cortex_commands::AppCortexHost>,
     /// T25a: in-app updates (inert without a key).
     pub updates: Arc<updates::Updates>,
+    /// T32a: where ⌘V of files is read: the general pasteboard (a debug smoke's private one).
+    pub pasteboard: Arc<dyn chat::pasteboard::Pasteboard>,
 }
 
 /// On exit the WebView saves the modified notes (`flushAll`) before the window goes away: Rust holds
@@ -755,6 +757,22 @@ async fn attach_files(
 ) -> CortexResult<chat::attachments::AttachOutcome> {
     let (chats, p) = state.chat_target(&project_id)?;
     blocking(move || chats.attach_files(&p, &chat_id, &paths)).await
+}
+
+/// T32a: ⌘V in a chat's composer. The page says only that a paste happened (and how many chips
+/// already wait for Send); Rust reads the files on the pasteboard itself and copies them like a drop.
+/// Both lists empty: no file on the pasteboard (the page then pastes the image bytes as before).
+#[tauri::command]
+async fn paste_attachments(
+    project_id: String,
+    chat_id: String,
+    pending: Option<u32>,
+    state: State<'_, AppState>,
+) -> CortexResult<chat::attachments::AttachOutcome> {
+    let (chats, p) = state.chat_target(&project_id)?;
+    let board = Arc::clone(&state.pasteboard);
+    let pending = pending.unwrap_or(0) as usize;
+    blocking(move || chats.paste_files(&p, &chat_id, &*board, pending)).await
 }
 
 /// A pasted image (bytes, base64): saved as `pasted-<yyyyMMdd-HHmmss>.png` in the chat's folder.
@@ -4175,6 +4193,151 @@ fn smoke_attach_report() -> CortexResult<()> {
     ))
 }
 
+/* ---------- T32a smoke (debug builds only) ---------- */
+
+/// T32a: the general pasteboard's change count when the `chat-paste-files` run started.
+#[cfg(debug_assertions)]
+static PASTE_GENERAL_AT_START: std::sync::OnceLock<Option<i64>> = std::sync::OnceLock::new();
+
+/// T32a smoke: puts the fixture files (`CORTEX_SMOKE_ATTACH_FILES`, under /tmp) on the **private**
+/// pasteboard (`CORTEX_PASTEBOARD_NAME`) as file URLs, one item each. Refused without a private
+/// pasteboard: the general one is never written.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_paste_prepare(state: State<'_, AppState>) -> CortexResult<Vec<String>> {
+    if state.smoke_mode.as_deref() != Some(smoke::PASTE_MODE) {
+        return Err(CortexError::NotAvailable("not the T32a smoke".into()));
+    }
+    let name = chat::pasteboard::private_name().ok_or_else(|| {
+        CortexError::NotAvailable(format!(
+            "{} must name a private pasteboard",
+            chat::pasteboard::ENV_PASTEBOARD_NAME
+        ))
+    })?;
+    let files = smoke_attach_files();
+    let urls: Vec<String> = files
+        .iter()
+        .map(|f| chat::pasteboard::file_url_of(std::path::Path::new(f)))
+        .collect();
+    platform::pasteboard::put_file_urls(&name, &urls).map_err(CortexError::NotAvailable)?;
+    Ok(files)
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_paste_prepare() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T32a test exists only in debug builds".into(),
+    ))
+}
+
+/// T32a smoke report. `pasted`: the chips the two pastes made (the page's count); from the fake
+/// Claude's log (`FAKE_CLAUDE_ATTACH_LOG`), `identical`: the reachable paths whose bytes equal a
+/// fixture's and the copy's; `generalPasteboardTouched`: the general pasteboard's change count moved
+/// since the run started (or could not be read). The private pasteboard is released.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn smoke_paste_report(report: serde_json::Value, app: AppHandle, state: State<'_, AppState>) {
+    use sha2::{Digest, Sha256};
+    if state.smoke_mode.as_deref() != Some(smoke::PASTE_MODE)
+        || state.smoke_done.load(Ordering::SeqCst)
+    {
+        return;
+    }
+    let hex = |b: &[u8]| -> String {
+        Sha256::digest(b)
+            .iter()
+            .map(|x| format!("{x:02x}"))
+            .collect()
+    };
+    let sources: Vec<String> = smoke_attach_files()
+        .iter()
+        .filter_map(|p| std::fs::read(p).ok())
+        .map(|b| hex(&b))
+        .collect();
+    let data = state.data().path;
+    let log = std::env::var("FAKE_CLAUDE_ATTACH_LOG")
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let (mut arrived, mut identical) = (0u64, 0u64);
+    for line in log.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        let [path, sum, reach] = parts.as_slice() else {
+            continue;
+        };
+        if *reach != "reachable" {
+            continue;
+        }
+        arrived += 1;
+        let copy_ok = std::path::Path::new(path)
+            .strip_prefix(&data)
+            .ok()
+            .map(|r| r.to_string_lossy().into_owned())
+            .and_then(|r| chat::attachments::read(&data, &r).ok())
+            .is_some_and(|b| hex(&b) == *sum);
+        if copy_ok && sources.iter().any(|s| s == sum) {
+            identical += 1;
+        }
+    }
+    let at_start = PASTE_GENERAL_AT_START.get().copied().flatten();
+    let now = platform::pasteboard::change_count(None);
+    let touched = at_start.is_none() || at_start != now;
+    if let Some(name) = chat::pasteboard::private_name() {
+        platform::pasteboard::release(&name);
+    }
+    let pasted = report.get("pasted").and_then(|v| v.as_u64()).unwrap_or(0);
+    let error = report.get("error").cloned();
+    let ok = error.is_none()
+        && sources.len() == 2
+        && pasted == 4
+        && arrived == 4
+        && identical == 4
+        && !touched;
+    let mut line = format!(
+        r#"{{"smoke":"{}","pasted":{pasted},"identical":{identical},"generalPasteboardTouched":{touched}"#,
+        if ok { "ok" } else { "error" }
+    );
+    if !ok {
+        line.push_str(&format!(r#","pathsArrived":{arrived}"#));
+    }
+    if let Some(e) = error {
+        line.push_str(&format!(r#","error":{e}"#));
+    }
+    line.push('}');
+    if state.smoke_done.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    print_line(&line);
+    app.exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn smoke_paste_report() -> CortexResult<()> {
+    Err(CortexError::NotAvailable(
+        "the T32a test exists only in debug builds".into(),
+    ))
+}
+
+/// T32a: `CORTEX_SMOKE=pasteboard-dump` (debug builds only): one JSON line with the item types of the
+/// general pasteboard (or the private one `CORTEX_PASTEBOARD_NAME` names), **types and counts only,
+/// never contents**: what Preview, Safari or the screenshot tool put there, for Francesco.
+#[cfg(debug_assertions)]
+fn pasteboard_dump() -> String {
+    let name = chat::pasteboard::private_name();
+    let items = platform::pasteboard::item_types(name.as_deref());
+    serde_json::json!({
+        "smoke": smoke::PASTEBOARD_DUMP_MODE,
+        "pasteboard": if name.is_some() { "private" } else { "general" },
+        "changeCount": platform::pasteboard::change_count(name.as_deref()),
+        "items": items.len(),
+        "fileUrls": items.iter().filter(|t| t.iter().any(|x| x == "public.file-url")).count(),
+        "types": items,
+    })
+    .to_string()
+}
+
 /* ---------- T23b smoke (debug builds only) ---------- */
 
 /// T23b smoke report (`CORTEX_SMOKE=talk-to-cortex`): the UI sent «@cortex pinna kpi-acqua» in an area
@@ -5322,6 +5485,12 @@ fn smoke_bot_session_report() -> CortexResult<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // T32a: the pasteboard dump touches nothing else (no data folder, no lock, no window).
+    #[cfg(debug_assertions)]
+    if smoke::mode().as_deref() == Some(smoke::PASTEBOARD_DUMP_MODE) {
+        print_line(&pasteboard_dump());
+        std::process::exit(0);
+    }
     // T21a: «launch» for the staggered launch work is here.
     let launch_work = Arc::new(launch::Launch::new());
     let env = EnvSnapshot::from_process();
@@ -5330,6 +5499,10 @@ pub fn run() {
     let (loaded_settings, settings_warning) = settings::load(&data.path, data.writable);
     let smoke = smoke::enabled();
     let smoke_mode = smoke::mode();
+    #[cfg(debug_assertions)]
+    if smoke_mode.as_deref() == Some(smoke::PASTE_MODE) {
+        let _ = PASTE_GENERAL_AT_START.set(platform::pasteboard::change_count(None));
+    }
     if smoke_mode.as_deref() == Some("terminal-theme") {
         let _ = HOME_SNAPSHOT.set(home_snapshot());
     }
@@ -5732,6 +5905,7 @@ pub fn run() {
         cortex_chats: Arc::clone(&cortex_chats),
         cortex_host: Arc::clone(&cortex_host),
         updates: Arc::clone(&updates_service),
+        pasteboard: chat::pasteboard::app_pasteboard(),
     };
 
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
@@ -5771,6 +5945,7 @@ pub fn run() {
             list_workspaces,
             send_message,
             attach_files,
+            paste_attachments,
             attach_pasted,
             discard_attachment,
             read_attachment,
@@ -5953,6 +6128,8 @@ pub fn run() {
             smoke_icons_image,
             smoke_icons_report,
             smoke_attach_info,
+            smoke_paste_prepare,
+            smoke_paste_report,
             smoke_attach_report,
             smoke_knowledge_report,
             smoke_mcp_report,

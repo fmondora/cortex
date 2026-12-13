@@ -1,7 +1,7 @@
 // T22f (I22): attachments in area and bot chats, the pure part (limits, labels, kinds, the disabled
 // reason). Rust copies the files (`chat/attachments.rs`) and is the only one that touches them.
 
-import type { Attachment } from '../ipc/types'
+import type { Attachment, Capability } from '../ipc/types'
 import { P } from '../ui/labels'
 
 /** As Rust: at most 10 files per message, 20 MB each. */
@@ -21,18 +21,28 @@ export const isImage = (a: Pick<Attachment, 'mime'>) => IMAGE.test(a.mime)
 export const isTextLike = (a: Pick<Attachment, 'mime'>) => a.mime.startsWith('text/') || a.mime === 'application/json'
 export const isMarkdown = (a: Pick<Attachment, 'mime' | 'name'>) => a.mime === 'text/markdown' || /\.(md|markdown)$/i.test(a.name)
 
-/** The kind of place a chat belongs to, for the attach controls. */
-export type AttachPlace = { kind: 'area' } | { kind: 'bot'; provider: string } | { kind: 'cortex' } | { kind: 'ask' }
+/** The kind of place a chat belongs to, for the attach controls. T32a: an area chat's `agent` (T31c; absent =
+ *  Claude Code). */
+export type AttachPlace = { kind: 'area'; agent?: string | null } | { kind: 'bot'; provider: string } | { kind: 'cortex' } | { kind: 'ask' }
+
+/** T32a: an engine whose turns read attached files: Claude Code, or one whose file read the probe verified
+ *  (`fileRead`, as Rust's `capability().file_read`). Capabilities not loaded yet: only Claude Code. */
+export function engineReadsFiles(provider: string, caps: Capability[]): boolean {
+  if (provider === 'claude') return true
+  return caps.find((c) => c.provider === provider)?.fileRead === 'yes'
+}
 
 /**
- * Why 📎, drop and paste are off here, or `null` if they work. Only where the turn can `Read` the
- * copies: area chats (every mode has Read) and Claude Code bots; not Ask (no tools), not the Cortex
- * chat, not a Codex or Qwen Code bot (no verified file read), not a read-only data folder.
+ * Why 📎, drop and paste are off here, or `null` if they work. Only where the turn can read the
+ * copies: area chats and bot chats whose engine reads files (Claude Code; T32a: any engine whose
+ * `fileRead` the probe verified, from `caps`); not Ask (no tools), not the Cortex chat, not a
+ * read-only data folder.
  */
-export function attachDisabledReason(place: AttachPlace, writable: boolean): string | null {
+export function attachDisabledReason(place: AttachPlace, writable: boolean, caps: Capability[] = []): string | null {
   if (place.kind === 'ask') return P.attachAsk
   if (place.kind === 'cortex') return P.attachCortex
-  if (place.kind === 'bot' && place.provider !== 'claude') return P.attachEngine
+  if (place.kind === 'bot' && !engineReadsFiles(place.provider, caps)) return P.attachEngine
+  if (place.kind === 'area' && place.agent && !engineReadsFiles(place.agent, caps)) return P.attachEngine
   if (!writable) return P.attachReadOnly
   return null
 }

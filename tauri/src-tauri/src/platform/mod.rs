@@ -7,9 +7,11 @@
 //! - [`fs_safety`]: no-follow open, file identity, private folders and files, executable flag.
 //! - [`paths`]: home, data folder, trash, single-instance lock.
 //! - [`ipc`]: the local socket of a bot turn's MCP server.
+//! - [`pasteboard`]: the system pasteboard (T32a: files pasted in a chat).
 
 pub mod fs_safety;
 pub mod ipc;
+pub mod pasteboard;
 pub mod paths;
 pub mod process;
 pub mod secrets;

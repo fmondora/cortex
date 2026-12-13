@@ -103,7 +103,8 @@ function looksItalian(text, extra = []) {
     if (!w || ALLOW.has(w)) continue
     for (const part of [w, ...w.split('-')]) {
       if (ALLOW.has(part)) continue
-      if (part === 'non' && w.startsWith('non-')) continue // English prefix: non-empty, non-zero
+      // English prefix: non-empty, non-zero; T32a: also before a code span (non-`file:`).
+      if (part === 'non' && (w.startsWith('non-') || raw.startsWith('non-'))) continue
       if (WORDS.has(part)) return `word «${part}»`
       if (ELISION.test(part)) return `elision «${part}»`
     }

@@ -57,6 +57,7 @@ import { useChatAgents } from './chat/agents'
 import { useCortex } from './state/cortex'
 import { runCortexSmoke } from './chat/smokeCortex'
 import { runAttachmentsSmoke } from './chat/smokeAttachments'
+import { runPasteSmoke } from './chat/smokePaste'
 import { CortexToast } from './shell/Toast'
 // T11: state restore hooks into startup (`onBoot`) as soon as the module is loaded.
 import './state/resume'
@@ -863,6 +864,18 @@ function useAttachmentsSmoke() {
   }, [boot, api])
 }
 
+/** With CORTEX_SMOKE=chat-paste-files (T32a, debug only): two files on a private pasteboard pasted in an area chat and a bot chat (see `chat/smokePaste.ts`). */
+function usePasteSmoke() {
+  const boot = useApp((s) => s.boot)
+  const api = useApp((s) => s.api)
+  const started = useRef(false)
+  useEffect(() => {
+    if (boot?.smokeMode !== 'chat-paste-files' || !api || started.current) return
+    started.current = true
+    void runPasteSmoke(api, boot)
+  }, [boot, api])
+}
+
 /** With CORTEX_SMOKE=mcp-ask-usability (T21d, debug only): Add MCP tested before saving, the note kept, Ask titles, plain search results (see `mcp/smokeUsability.ts`). */
 function useUsabilitySmoke() {
   const boot = useApp((s) => s.boot)
@@ -906,6 +919,7 @@ export function Shell() {
   useResumeAllSmoke()
   useCortexSmoke()
   useAttachmentsSmoke()
+  usePasteSmoke()
   useSmokeReport()
   useAppEvents()
   useChatSmoke()

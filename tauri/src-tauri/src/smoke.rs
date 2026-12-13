@@ -22,7 +22,7 @@ pub fn timeout_for(mode: Option<&str>) -> Duration {
         Some(WRITES_MODE) => WRITES_TIMEOUT,
         Some(
             "english" | "areas" | "areas-plant" | SCHEDULE_MODE | PERF_MODE | USABILITY_MODE
-            | ATTACH_MODE,
+            | ATTACH_MODE | PASTE_MODE,
         ) => WALK_TIMEOUT,
         Some(_) => CHAT_TIMEOUT,
         None => TIMEOUT,
@@ -72,8 +72,10 @@ pub fn resting() -> bool {
 /// throwaway key: found, no install without a click, a tampered artifact refused, the intact one
 /// verified and recorded, the data folder unchanged) and `terminal-resume-latest` (T29a: `/clear` in
 /// a Claude terminal and in a chat's live terminal, then the reopen and the chat's next turn resume
-/// the latest conversation).
-pub const MODES: [&str; 43] = [
+/// the latest conversation) and `chat-paste-files` (T32a: two files on a private pasteboard pasted in an
+/// area chat and a bot chat, the general pasteboard untouched) and `pasteboard-dump` (T32a: the item
+/// types of the general pasteboard, types and counts only, for Francesco to run by hand).
+pub const MODES: [&str; 45] = [
     "chat",
     "terminal",
     "session",
@@ -117,7 +119,18 @@ pub const MODES: [&str; 43] = [
     UPDATES_MODE,
     RESUME_LATEST_MODE,
     AREA_AGENTS_MODE,
+    PASTE_MODE,
+    PASTEBOARD_DUMP_MODE,
 ];
+
+/// T32a (I32): files pasted in an area chat and a bot chat from a private named pasteboard
+/// (`CORTEX_PASTEBOARD_NAME`); its driver is `chat/smokePaste.ts` and `smoke_paste_*` in `lib.rs`.
+pub const PASTE_MODE: &str = "chat-paste-files";
+
+/// T32a (I32): prints the item types of the general pasteboard (or the private one named by
+/// `CORTEX_PASTEBOARD_NAME`), types and counts only, never contents, and exits before anything else
+/// starts (no data folder, no window).
+pub const PASTEBOARD_DUMP_MODE: &str = "pasteboard-dump";
 
 /// T29a (I30): a Claude terminal follows `/clear` and reopens on the latest conversation; its driver
 /// is `resume_smoke.rs`.

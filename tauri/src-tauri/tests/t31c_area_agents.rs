@@ -207,6 +207,7 @@ fn read_only_proven_per_engine_with_a_control_run() {
                     directory: area.to_string_lossy().into_owned(),
                     mode: ChatMode::ReadOnly,
                     bot_chat: false,
+                    attach_dirs: vec![],
                 },
             )
             .unwrap_or_else(|e| panic!("{p:?}: {e:?}"));

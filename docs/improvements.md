@@ -1519,3 +1519,45 @@ of all in the terminal, and wants an agent started in a terminal to have all its
 - Windows: Codex profiles and Claude settings paths, and whether the probe states match (I28).
 
 Related: I25, I26, I31, I33, T24a, T31c.
+
+## I36 · Agents launched from Finder/Dock: one launch environment for every CLI · `bug` `agents` `platform`
+
+*Found on 12 Dec 2026 on Francesco's Mac: Cortex Tauri opened from the Finder or the Dock could not run Codex.
+Francesco wants it solved for every agent at once, not one agent at a time.*
+
+**Findings.** (Diagnosed on 12 Dec 2026; checked again with fixtures for this item, never on real data.)
+- Discovery works. The login shell (`zsh -l -i`) finds `codex` in nvm's `bin` and `claude` in `~/.local/bin`, even
+  when Cortex has the bare GUI PATH `/usr/bin:/bin:/usr/sbin:/sbin`. `CORTEX_CLAUDE_BIN` is not needed.
+- Launch fails. `codex` is a Node script (`#!/usr/bin/env node`). With the bare PATH it exits 127 with
+  `env: node: No such file or directory`.
+- Qwen Code already had a fix of its own (`Engine::launch_env`, T22b): the folder of the `node` next to `qwen` goes
+  first in PATH. Codex had none. Claude Code installed with npm, Gemini and Grok had none either. Terminals and
+  Sessions got the login shell PATH, so they worked only while that PATH had a `node`.
+- Overrides were uneven: `CORTEX_CLAUDE_BIN`, `CORTEX_CODEX_BIN`, `CORTEX_QWEN_BIN` and `CORTEX_GROK_BIN` for bot
+  and chat turns, but only `CORTEX_CLAUDE_BIN` for terminals, Sessions and detection, and none for Gemini.
+
+**Fix.** One shared launch environment (`agents::launch`), used by every place that starts an agent CLI: bot
+turns, area chats, bot chats, Cortex and Ask turns, pipeline steps, terminals, Sessions and the detection probe.
+It covers Claude Code, Codex, Qwen Code, Gemini and Grok the same way:
+- The executable: `CORTEX_<AGENT>_BIN` first (`CORTEX_CLAUDE_BIN`, `CORTEX_CODEX_BIN`, `CORTEX_QWEN_BIN`,
+  `CORTEX_GEMINI_BIN`, `CORTEX_GROK_BIN`), then the login shell PATH, then the usual install folders and the agent's
+  own ones (`~/.grok/bin`).
+- A Node-script executable (`#!/usr/bin/env node`): the folder of the `node` next to it goes first in PATH, else the
+  folder of the login shell's `node`. A native binary needs nothing and gets nothing.
+- No hardcoded user paths, no pinned Node version, no agent depends on another being installed.
+- Windows keeps its behavior: npm `.cmd` shims already run as `node.exe <script>` (T29b), and the platform parts
+  stay under `src/platform/`.
+- No reachable `node`: the turn fails before it starts with «<Agent> needs Node.js» and what to do. A missing
+  executable names the usual folders and the override variable.
+
+**Acceptance criteria.**
+- With the bare GUI PATH, each Node-script agent (fake CLIs and a fake `node` in `/tmp` folders) runs through the
+  shared launch environment. Without it, the same fixture reproduces the exit 127.
+- No `node` anywhere: «<Agent> needs Node.js» before the turn starts, for bot turns, chats, terminals and Sessions.
+- A native binary starts with no `node` at all.
+- Codex starts with no Claude installed.
+- Changing one agent's override leaves the others resolving and launching as before.
+- `cargo test`, `npx vitest run`, `npx tsc --noEmit` and the `portability` check stay green.
+- Not covered by automated tests: a real Finder/Dock launch of the signed app. Francesco checks it by hand.
+
+Related: I28, T22a, T22b, T29b, T31a, T31c.

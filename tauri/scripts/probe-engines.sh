@@ -66,6 +66,17 @@ if [[ -z $BIN && ${2:-} != --reevaluate ]]; then
   exit 0
 fi
 
+# I36: the app's launch environment (`agents::launch`). A Node script (`#!/usr/bin/env node`) starts with
+# the folder of the `node` next to it first in PATH, else the login shell's `node`; a native binary gets
+# nothing. NODE_FIRST is that folder plus `:`, or empty.
+NODE_FIRST=
+if [[ -n $BIN && ${2:-} != --reevaluate ]] && [[ "$(head -c 256 -- $BIN | head -n 1 | LC_ALL=C tr -d '\0\r' | tr '\t' ' ')" =~ '^#! *[^ ]*/env( +[^ ]+=[^ ]*| +-[^ ]+)* +node( |$)' ]]; then
+  NODE=${BIN:h}/node
+  [[ -x $NODE ]] || NODE=$(${SHELL:-/bin/zsh} -l -i -c 'whence -p node 2>/dev/null || command -v node 2>/dev/null' </dev/null 2>/dev/null | tail -1)
+  [[ -n $NODE && -x $NODE ]] || { echo "$engine needs Node.js: $BIN is a Node.js script and no node was found next to it or in the login shell PATH"; exit 2 }
+  NODE_FIRST=${NODE:h}:
+fi
+
 cat > $W/probe-mcp.py <<'PY'
 # The probe's MCP server (stdio, newline-delimited JSON-RPC): one tool, `cortex_probe` → "pong".
 import json, os, sys
@@ -102,8 +113,8 @@ PY
 # T22b: Qwen Code. The same flags as `QwenEngine::argv` (src-tauri/src/bots/engine.rs), the same
 # environment as `QwenEngine::prepare` (QWEN_HOME, HOME = the working folder's real path, so no `.env`
 # outside it is read, OPENAI_BASE_URL = local Ollama, OPENAI_API_KEY=local,
-# QWEN_USAGE_STATISTICS_ENABLED=false) and, as `launch_env`, qwen's own folder (where its `node` is)
-# first in PATH. The MCP file has the turn file's shape (`type`, `command`, `args`, `env` with the token).
+# QWEN_USAGE_STATISTICS_ENABLED=false) and, as the app's launch environment (I36, `NODE_FIRST`), the
+# folder of its `node` first in PATH. The MCP file has the turn file's shape (`type`, `command`, `args`, `env` with the token).
 # `probe-engines.sh qwen --reevaluate /tmp/cortex-probe-qwen.XXXXXX` reads a run's raw output again
 # (no CLI started, even if it is no longer on PATH): the exit codes, version, model, session id and
 # excluded tools are kept in that folder.
@@ -129,7 +140,7 @@ s=open(sys.argv[1]).read()
 m=re.search(r"QWEN_EXCLUDED_TOOLS: \[&str; \d+\] = \[(.*?)\];", s, re.S)
 print(" ".join(re.findall(r"\"([a-z_]+)\"", m.group(1))))' src-tauri/src/bots/engine.rs))
   [[ -n $BASE && ${#EXCL} -gt 0 ]] || { echo "OLLAMA_BASE_URL or QWEN_EXCLUDED_TOOLS not found"; return 2 }
-  local -a ENVV=(HOME=${W:A}/work QWEN_HOME=$QHOME PATH=${BIN:h}:/usr/bin:/bin LANG=en_US.UTF-8
+  local -a ENVV=(HOME=${W:A}/work QWEN_HOME=$QHOME PATH=${NODE_FIRST}/usr/bin:/bin LANG=en_US.UTF-8
                  OPENAI_BASE_URL=$BASE OPENAI_API_KEY=local QWEN_USAGE_STATISTICS_ENABLED=false)
   VERSION=$(cd $W/work && env -i $ENVV $BIN --version 2>&1)
   print -r -- "$VERSION" > $W/version
@@ -297,7 +308,7 @@ probe_grok() {
   local HELP
   mkdir -p $GH && chmod 700 $GH
   date +%Y-%m-%dT%H:%M:%S%z | sed 's/\(..\)$/:\1/' > $W/date
-  local -a ENVV=(HOME=$GH PATH=/usr/bin:/bin LANG=en_US.UTF-8)
+  local -a ENVV=(HOME=$GH PATH=${NODE_FIRST}/usr/bin:/bin LANG=en_US.UTF-8)
   grun() { # out-file timeout args... (stdin closed, cwd = the working folder)
     local out=$1 t=$2; shift 2
     print -rl -- $BIN "$@" > $out.argv
@@ -449,14 +460,14 @@ PY
 [[ $engine == grok ]] && { probe_grok "${@:2}"; exit $? }
 [[ $engine == qwen ]] && { probe_qwen "${@:2}"; exit $? }
 
-VERSION=$(cd $W/work && env -i HOME=$W/home CODEX_HOME=$W/codex-home PATH=/usr/bin:/bin:/usr/local/bin $BIN --version 2>&1)
+VERSION=$(cd $W/work && env -i HOME=$W/home CODEX_HOME=$W/codex-home PATH=${NODE_FIRST}/usr/bin:/bin:/usr/local/bin $BIN --version 2>&1)
 mcp=(-c "mcp_servers.cortex.command=\"/usr/bin/python3\""
      -c "mcp_servers.cortex.args=[\"-I\",\"$W/probe-mcp.py\",\"$W/mcp.log\",\"$TOKEN\"]"
      -c 'mcp_servers.cortex.env_vars=["CORTEX_MCP_TOKEN"]'
      -c 'mcp_servers.cortex.tool_timeout_sec=1800')
 run() { # out-file args...
   local out=$1; shift
-  (cd $W/work && env -i HOME=$W/home CODEX_HOME=$W/codex-home PATH=/usr/bin:/bin:/usr/local/bin \
+  (cd $W/work && env -i HOME=$W/home CODEX_HOME=$W/codex-home PATH=${NODE_FIRST}/usr/bin:/bin:/usr/local/bin \
      LANG=en_US.UTF-8 CORTEX_MCP_TOKEN=$TOKEN \
      /usr/bin/perl -e 'alarm shift; exec @ARGV' 900 $BIN "$@" </dev/null >$out 2>$out.stderr)
   echo $?

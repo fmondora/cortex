@@ -23,6 +23,7 @@
 use super::mcp::{RELAY_FLAG, SERVER_NAME, TOKEN_ENV};
 use super::model::{capability, Cap, Provider};
 use crate::agents::provider::{DEFAULT_LOCAL_MODEL, OLLAMA_BASE_URL};
+use crate::agents::AgentKind;
 use crate::chat::model::{ChatPermissionDenial, DenialKind};
 use crate::chat::runner as chat_runner;
 use crate::chat::stream::{self, StreamEvent, StreamLine, TurnResult};
@@ -31,7 +32,6 @@ use crate::mcp_registry::scope::TurnMcp;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 /// Claude's tools for the bot's turn: read-only plus the `cortex_*` ones.
 pub const BOT_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
@@ -154,11 +154,6 @@ pub trait Engine: Send + Sync {
     fn parser(&self) -> BoxedParser;
     /// Attaches the granted MCP servers (T18b) besides `cortex`.
     fn grants(&self) -> bool;
-    /// T22b: environment that depends on the executable found (Qwen Code is a Node script: the
-    /// folder it was found in, where its `node` is, goes first in `PATH`).
-    fn launch_env(&self, _bin: &Path) -> Vec<(String, String)> {
-        vec![]
-    }
 }
 
 /// The adapter of a platform whose turns run (`capability(p).runs`), or `None`.
@@ -231,18 +226,6 @@ fn make_engine_home(home: &Path, what: &str) -> CortexResult<()> {
     Ok(())
 }
 
-fn env_value(env: &[(String, String)], key: &str) -> Option<PathBuf> {
-    env.iter()
-        .rev()
-        .find(|(k, v)| k == key && !v.is_empty())
-        .map(|(_, v)| PathBuf::from(v))
-        .or_else(|| {
-            std::env::var_os(key)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        })
-}
-
 /* ---------- Claude Code ---------- */
 
 pub struct ClaudeEngine;
@@ -253,7 +236,7 @@ impl Engine for ClaudeEngine {
     }
 
     fn resolve_bin(&self, _env: &[(String, String)]) -> Result<PathBuf, String> {
-        chat_runner::resolve_claude(None).map_err(|s| format!("Claude Code not found: {s}."))
+        chat_runner::resolve_claude(None)
     }
 
     fn prepare(&self, t: &TurnInput, _data_dir: &Path) -> CortexResult<Prepared> {
@@ -439,8 +422,6 @@ impl LineParser for ClaudeLines {
 /* ---------- Codex ---------- */
 
 pub struct CodexEngine;
-
-static LOGIN_SHELL_CODEX: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// The `cortex` entry of the turn's MCP configuration: command, args and token.
 #[derive(Debug, Clone, PartialEq)]
@@ -654,12 +635,7 @@ impl Engine for CodexEngine {
     }
 
     fn resolve_bin(&self, env: &[(String, String)]) -> Result<PathBuf, String> {
-        if let Some(p) = env_value(env, ENV_CODEX_BIN) {
-            return Ok(p);
-        }
-        chat_runner::from_login_shell("codex", &LOGIN_SHELL_CODEX).ok_or_else(|| {
-            format!("Codex not found: codex (login shell PATH), or set {ENV_CODEX_BIN}.")
-        })
+        crate::agents::launch::resolve(AgentKind::Codex, env)
     }
 
     fn prepare(&self, t: &TurnInput, data_dir: &Path) -> CortexResult<Prepared> {
@@ -1029,31 +1005,15 @@ pub const QWEN_ARRAY_FLAGS: [&str; 4] = [
     "--include-directories",
 ];
 /// Every environment variable the Qwen adapter sets (`tauri/README.md` «Engines»).
-pub const QWEN_ENV: [&str; 6] = [
+pub const QWEN_ENV: [&str; 5] = [
     "QWEN_HOME",
     "HOME",
     "OPENAI_BASE_URL",
     "OPENAI_API_KEY",
     "QWEN_USAGE_STATISTICS_ENABLED",
-    "PATH",
 ];
 
 pub struct QwenEngine;
-
-static LOGIN_SHELL_QWEN: OnceLock<Option<PathBuf>> = OnceLock::new();
-static LOGIN_SHELL_NODE: OnceLock<Option<PathBuf>> = OnceLock::new();
-
-/// The executable is a Node script (`#!/usr/bin/env node`; only its first bytes are read).
-pub fn node_script(bin: &Path) -> bool {
-    use std::io::Read;
-    let mut head = [0u8; 128];
-    let n = std::fs::File::open(bin)
-        .and_then(|mut f| f.read(&mut head))
-        .unwrap_or(0);
-    let text = String::from_utf8_lossy(&head[..n]);
-    let first = text.lines().next().unwrap_or("");
-    first.starts_with("#!") && first.split_whitespace().last() == Some("node")
-}
 
 impl QwenEngine {
     pub fn home(data_dir: &Path, bot_id: &str) -> PathBuf {
@@ -1169,12 +1129,7 @@ impl Engine for QwenEngine {
     }
 
     fn resolve_bin(&self, env: &[(String, String)]) -> Result<PathBuf, String> {
-        if let Some(p) = env_value(env, ENV_QWEN_BIN) {
-            return Ok(p);
-        }
-        chat_runner::from_login_shell("qwen", &LOGIN_SHELL_QWEN).ok_or_else(|| {
-            format!("Qwen Code not found: qwen (login shell PATH), or set {ENV_QWEN_BIN}.")
-        })
+        crate::agents::launch::resolve(AgentKind::Qwen, env)
     }
 
     fn prepare(&self, t: &TurnInput, data_dir: &Path) -> CortexResult<Prepared> {
@@ -1216,34 +1171,6 @@ impl Engine for QwenEngine {
 
     fn grants(&self) -> bool {
         false
-    }
-
-    /// `qwen` starts with `#!/usr/bin/env node`: an app opened from the Finder has no `node` in its
-    /// PATH, so the folder `qwen` was found in goes first when its `node` is there (npm's global
-    /// bin, nvm, Homebrew).
-    fn launch_env(&self, bin: &Path) -> Vec<(String, String)> {
-        let next_to = bin
-            .parent()
-            .filter(|d| d.join("node").is_file())
-            .map(Path::to_path_buf);
-        // Not next to it (a custom npm prefix): the login shell's `node`, only for a Node script.
-        let dir = next_to.or_else(|| {
-            node_script(bin)
-                .then(|| chat_runner::from_login_shell("node", &LOGIN_SHELL_NODE))
-                .flatten()
-                .and_then(|n| n.parent().map(Path::to_path_buf))
-        });
-        let Some(dir) = dir else {
-            return vec![];
-        };
-        let rest = std::env::var("PATH").unwrap_or_default();
-        let dir = dir.to_string_lossy();
-        let path = if rest.is_empty() {
-            dir.into_owned()
-        } else {
-            format!("{dir}:{rest}")
-        };
-        vec![("PATH".into(), path)]
     }
 }
 
@@ -1466,8 +1393,6 @@ pub const GROK_DENY_MCP: &str = "MCPTool";
 
 pub struct GrokEngine;
 
-static LOGIN_SHELL_GROK: OnceLock<Option<PathBuf>> = OnceLock::new();
-
 impl GrokEngine {
     /// The owner's `HOME` for Grok (its `.grok` inside).
     pub fn home(data_dir: &Path, owner_id: &str) -> PathBuf {
@@ -1584,19 +1509,8 @@ impl Engine for GrokEngine {
     }
 
     fn resolve_bin(&self, env: &[(String, String)]) -> Result<PathBuf, String> {
-        if let Some(p) = env_value(env, ENV_GROK_BIN) {
-            return Ok(p);
-        }
-        chat_runner::from_login_shell("grok", &LOGIN_SHELL_GROK)
-            .or_else(|| {
-                // Grok's own installer puts it in `~/.grok/bin` (the app's detection looks there too).
-                let home = std::env::var_os(crate::platform::paths::HOME_ENV_KEY)?;
-                let p = PathBuf::from(home).join(".grok").join("bin").join("grok");
-                p.is_file().then_some(p)
-            })
-            .ok_or_else(|| {
-                format!("Grok Build not found: grok (login shell PATH, ~/.grok/bin), or set {ENV_GROK_BIN}.")
-            })
+        // Grok's own installer puts it in `~/.grok/bin` (`AgentProvider::known_directories`).
+        crate::agents::launch::resolve(AgentKind::Grok, env)
     }
 
     fn prepare(&self, t: &TurnInput, data_dir: &Path) -> CortexResult<Prepared> {

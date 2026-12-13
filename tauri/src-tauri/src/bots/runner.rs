@@ -1092,7 +1092,7 @@ impl BotRunner {
         let system = self.full_system_prompt(bot, dir, extra, eng.grants());
         let state = self.state_summary(bot);
         let add_dirs = self.add_dirs(bot);
-        let mut prepared = eng.prepare(
+        eng.prepare(
             &TurnInput {
                 bot_id: &bot.id,
                 prompt,
@@ -1107,18 +1107,13 @@ impl BotRunner {
                 area_chat: false,
             },
             &self.data_dir,
-        )?;
-        // T22b: what depends on the executable found (a missing one fails later, with its message).
-        if let Ok(bin) = eng.resolve_bin(&self.cfg.env) {
-            prepared.env.extend(eng.launch_env(&bin));
-        }
-        Ok(prepared)
+        )
     }
 
     fn bin(&self, eng: &dyn Engine) -> CortexResult<PathBuf> {
         if eng.provider() == super::model::Provider::Claude {
             return chat_runner::resolve_claude(self.cfg.claude_bin.as_deref())
-                .map_err(|s| CortexError::NotAvailable(format!("Claude Code not found: {s}.")));
+                .map_err(CortexError::NotAvailable);
         }
         eng.resolve_bin(&self.cfg.env)
             .map_err(CortexError::NotAvailable)
@@ -1166,6 +1161,13 @@ impl BotRunner {
         let mut env = self.cfg.env.clone();
         env.extend(extra.env().iter().cloned());
         env.extend(engine_env);
+        // I36: the PATH the executable needs (a Node script: its `node`), before the turn starts.
+        crate::agents::launch::apply(
+            crate::agents::launch::kind_of(eng.provider()),
+            &bin,
+            &mut env,
+        )
+        .map_err(CortexError::NotAvailable)?;
         let parser = eng.parser();
         let label = eng.provider().label();
         let running = chat_runner::spawn(

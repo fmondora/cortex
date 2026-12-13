@@ -377,33 +377,48 @@ fn qwen_prepare_sets_its_home_the_local_model_and_keeps_the_token_in_the_file() 
 
 #[test]
 fn qwen_finds_its_node_next_to_it() {
+    // I36: the shared launch environment (`agents::launch`), the same for every agent.
+    use cortex_tauri_lib::agents::launch::{self, Interpreter};
+    use cortex_tauri_lib::agents::AgentKind;
+    use std::os::unix::fs::PermissionsExt;
     let dir = tmp();
-    let eng = engine::adapter(Provider::Qwen).unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("qwen"), "#!/usr/bin/env node\n").unwrap();
-    assert!(engine::node_script(&bin.join("qwen")));
-    // A Qwen that is not a Node script, no `node` next to it: PATH untouched (no login shell asked).
-    std::fs::write(bin.join("qwen-sh"), "#!/bin/sh\nexit 0\n").unwrap();
-    assert!(!engine::node_script(&bin.join("qwen-sh")));
-    assert!(!engine::node_script(&bin.join("missing")));
-    assert!(eng.launch_env(&bin.join("qwen-sh")).is_empty());
-    std::fs::write(bin.join("node"), "").unwrap();
-    let env = eng.launch_env(&bin.join("qwen"));
-    assert_eq!(env.len(), 1);
-    assert_eq!(env[0].0, "PATH");
-    assert!(
-        env[0].1.starts_with(&format!("{}:", bin.display())) || env[0].1 == bin.to_string_lossy()
+    assert_eq!(
+        launch::interpreter(&bin.join("qwen")),
+        Interpreter::NodeOnPath
     );
-    // Claude and Codex need nothing of the sort.
-    assert!(engine::adapter(Provider::Codex)
-        .unwrap()
-        .launch_env(&bin.join("qwen"))
-        .is_empty());
-    assert!(engine::adapter(Provider::Claude)
-        .unwrap()
-        .launch_env(&bin.join("qwen"))
-        .is_empty());
+    // A Qwen that is not a Node script: PATH untouched (no login shell asked).
+    std::fs::write(bin.join("qwen-sh"), "#!/bin/sh\nexit 0\n").unwrap();
+    assert_eq!(
+        launch::interpreter(&bin.join("qwen-sh")),
+        Interpreter::Native
+    );
+    assert_eq!(
+        launch::interpreter(&bin.join("missing")),
+        Interpreter::Native
+    );
+    let never = || -> Option<std::path::PathBuf> { panic!("login shell asked") };
+    assert_eq!(
+        launch::launch_path_with(
+            AgentKind::Qwen,
+            &bin.join("qwen-sh"),
+            Some("/usr/bin"),
+            never
+        ),
+        Ok(None)
+    );
+    let node = bin.join("node");
+    std::fs::write(&node, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path =
+        launch::launch_path_with(AgentKind::Qwen, &bin.join("qwen"), Some("/usr/bin"), never)
+            .unwrap()
+            .unwrap();
+    assert_eq!(path, format!("{}:/usr/bin", bin.display()));
+    // The engine adapter no longer sets PATH itself: the launch does, for every agent.
+    assert!(!QWEN_ENV.contains(&"PATH"));
 }
 
 /* ---------- The fake Qwen ---------- */

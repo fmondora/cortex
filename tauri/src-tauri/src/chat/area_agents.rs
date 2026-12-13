@@ -153,9 +153,6 @@ impl AreaAgents for EngineAreaAgents {
                 &self.data_dir,
             )
             .map_err(|e| vec![e.message().to_string()])?;
-        if let Ok(bin) = eng.resolve_bin(&self.env) {
-            prepared.env.extend(eng.launch_env(&bin));
-        }
         prepared.env.extend(self.env.iter().cloned());
         Ok(TurnPlan {
             args: prepared.args,

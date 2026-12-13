@@ -145,7 +145,11 @@ fn env(agents_json: AgentsJson) -> T {
             home: Some(home.display().to_string()),
             path_timeout: Duration::from_secs(3),
             version_timeout: Duration::from_secs(3),
-            claude_override: Some(fake_claude().display().to_string()),
+            overrides: [(
+                cortex_tauri_lib::agents::AgentKind::Claude,
+                fake_claude().display().to_string(),
+            )]
+            .into(),
             base_env: Some(base.clone().into_iter().collect()),
         },
     );
@@ -682,11 +686,7 @@ fn guard_refuses_auto_and_bypass_permissions() {
 fn other_terminals_argv_is_unchanged() {
     let t = env(AgentsJson::DefaultMode("edit"));
     let golden: [(TerminalProgram, &str, &[&str]); 4] = [
-        (
-            TerminalProgram::Codex,
-            "codex",
-            &[],
-        ),
+        (TerminalProgram::Codex, "codex", &[]),
         (
             TerminalProgram::Qwen,
             "qwen",

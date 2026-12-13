@@ -167,6 +167,12 @@ pub fn usual_bin_dirs(home: &str) -> Vec<String> {
     imp::usual_bin_dirs(home)
 }
 
+/// I36: the folders where agent CLIs are usually installed, named when one is not found (macOS:
+/// Homebrew, `/usr/local/bin`, `~/.local/bin`; Windows: none, the PATH is the app's).
+pub fn install_bin_dirs(home: &str) -> Vec<String> {
+    imp::install_bin_dirs(home)
+}
+
 /// A program named with a folder (`./x`, `/usr/bin/x`; on Windows also `C:\x`, `.\x`).
 pub fn is_path_like(name: &str) -> bool {
     imp::is_path_like(name)
@@ -500,19 +506,18 @@ mod imp {
         Ok(c)
     }
 
-    pub fn usual_bin_dirs(home: &str) -> Vec<String> {
-        let local = format!("{home}/.local/bin");
-        [
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            local.as_str(),
-            "/usr/bin",
-            "/bin",
-            "/usr/sbin",
-            "/sbin",
+    pub fn install_bin_dirs(home: &str) -> Vec<String> {
+        vec![
+            "/opt/homebrew/bin".into(),
+            "/usr/local/bin".into(),
+            format!("{home}/.local/bin"),
         ]
-        .map(String::from)
-        .to_vec()
+    }
+
+    pub fn usual_bin_dirs(home: &str) -> Vec<String> {
+        let mut dirs = install_bin_dirs(home);
+        dirs.extend(["/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(String::from));
+        dirs
     }
 
     pub fn is_path_like(name: &str) -> bool {
@@ -996,6 +1001,10 @@ mod imp {
     }
 
     pub fn usual_bin_dirs(_home: &str) -> Vec<String> {
+        vec![]
+    }
+
+    pub fn install_bin_dirs(_home: &str) -> Vec<String> {
         vec![]
     }
 

@@ -36,7 +36,7 @@ fn agents_config() -> AgentsConfig {
         home: None,
         path_timeout: Duration::from_secs(2),
         version_timeout: Duration::from_secs(2),
-        claude_override: None,
+        overrides: Default::default(),
         base_env: Some(vec![]),
     }
 }

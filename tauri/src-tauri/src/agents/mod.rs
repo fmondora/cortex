@@ -2,6 +2,7 @@
 //! as in Swift.
 
 pub mod detect;
+pub mod launch;
 pub mod provider;
 pub mod store;
 

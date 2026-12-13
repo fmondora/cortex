@@ -145,7 +145,7 @@ pub fn dir(data: &Path) -> PathBuf {
     data.join(DIR)
 }
 
-fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
+fn write_if_changed(data: &Path, path: &Path, text: &str) -> std::io::Result<()> {
     if std::fs::read_to_string(path).is_ok_and(|t| t == text) {
         return Ok(());
     }
@@ -154,7 +154,10 @@ fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
     }
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path)?;
+    // T34 (H2b): Cortex's own write (guarded while a Full turn runs).
+    crate::owned::wrote(data, path, Some(text.as_bytes()));
+    Ok(())
 }
 
 /// Writes the shell scripts (if missing or changed) and says where they are.
@@ -163,18 +166,18 @@ pub fn ensure(data: &Path, kind: Kind) -> std::io::Result<PathBuf> {
     Ok(match kind {
         Kind::Zsh => {
             let z = d.join("zsh");
-            write_if_changed(&z.join(".zshenv"), ZSHENV)?;
-            write_if_changed(&z.join("cortex.zsh"), ZSH)?;
+            write_if_changed(data, &z.join(".zshenv"), ZSHENV)?;
+            write_if_changed(data, &z.join("cortex.zsh"), ZSH)?;
             z
         }
         Kind::Bash => {
             let p = d.join("bash").join("cortex.bash");
-            write_if_changed(&p, BASH)?;
+            write_if_changed(data, &p, BASH)?;
             p
         }
         Kind::Fish => {
             let p = d.join("fish").join("cortex.fish");
-            write_if_changed(&p, FISH)?;
+            write_if_changed(data, &p, FISH)?;
             p
         }
     })

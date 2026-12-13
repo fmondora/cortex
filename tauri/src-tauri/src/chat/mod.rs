@@ -4,6 +4,7 @@ pub mod archive;
 pub mod area_agents;
 pub mod attachments;
 pub mod full_mode;
+pub mod full_sandbox;
 pub mod model;
 pub mod permissions;
 pub mod runner;

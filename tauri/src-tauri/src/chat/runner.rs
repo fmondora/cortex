@@ -123,15 +123,16 @@ pub fn arguments(
         session_id.into(),
     ];
     // T33: Full passes no permission mode and no tool flags: the built-in tools (Bash included) and
-    // the user's settings and MCP servers decide, as in a terminal. Its setting sources are always
-    // the user's only: a headless turn has no workspace-trust prompt, and with no mode forced a
-    // repo's own `.claude` settings (hooks, allow rules, `defaultMode`) would govern the turn.
+    // the user's settings and MCP servers decide, as in a terminal. T34 (M6): and the setting
+    // sources a terminal `claude` loads in that folder (user, project, local: the repo's
+    // `.claude/settings.local.json` included); the sandbox and the deny rules come from the turn's
+    // `--settings`, which sits above all three (`full_sandbox`).
     if let Some(pm) = mode.permission_mode() {
         args.extend(["--permission-mode".into(), pm.into()]);
     }
     args.extend([
         "--setting-sources".into(),
-        if permissions.project_servers && mode != ChatMode::Full {
+        if permissions.project_servers || mode == ChatMode::Full {
             PROJECT_SETTING_SOURCES
         } else {
             USER_SETTING_SOURCES

@@ -124,9 +124,9 @@ fn argv_of_every_mode_in_a_worktree_and_in_the_main_folder() {
             t32_argv("plan", "Read,Glob,Grep", "Read Glob Grep", read_denied),
             "Plan, worktree {wt}"
         );
-        // Full: the turn and the user's setting sources, nothing else.
+        // Full: the turn and (T34, M6) the setting sources a terminal claude loads, nothing else.
         let mut full = v(&HEAD);
-        full.extend(v(&["--setting-sources", "user"]));
+        full.extend(v(&["--setting-sources", "user,project,local"]));
         assert_eq!(args(ChatMode::Full, wt), full, "Full, worktree {wt}");
     }
     assert_eq!(
@@ -176,10 +176,11 @@ fn argv_of_every_mode_in_a_worktree_and_in_the_main_folder() {
     ] {
         assert!(!full.iter().any(|a| a == flag), "{flag}: {full:?}");
     }
-    // Never the area's settings in Full, even with «Area: settings loaded» on the chat.
+    // T34 (M6): the sources of a terminal claude (the repo's settings.local.json included), with or
+    // without «Area: settings loaded»; the sandbox comes from the turn's `--settings`, above them.
     assert_eq!(
         arg_after(&full, "--setting-sources").as_deref(),
-        Some("user")
+        Some("user,project,local")
     );
     assert_eq!(arg_after(&full, "--resume").as_deref(), Some("sid"));
     assert_eq!(arg_after(&full, "--model").as_deref(), Some("sonnet"));
@@ -199,7 +200,7 @@ fn argv_of_every_mode_in_a_worktree_and_in_the_main_folder() {
     let mut expected = v(&HEAD);
     expected.extend(v(&[
         "--setting-sources",
-        "user",
+        "user,project,local",
         "--add-dir",
         "/d/attachments/C1",
     ]));
@@ -494,7 +495,14 @@ fn every_area_turn_carries_its_mode_line() {
         )
         .unwrap();
         assert_eq!(&args[..base.len()], &base[..], "{mode:?}");
-        assert_eq!(args.len(), base.len() + 2);
+        // T34 (H2a): a Full turn also gets its `--settings` (the sandbox), after the mode line.
+        let tail = if mode == ChatMode::Full { 4 } else { 2 };
+        assert_eq!(args.len(), base.len() + tail, "{mode:?}");
+        assert_eq!(
+            arg_after(&args, "--settings").is_some(),
+            mode == ChatMode::Full,
+            "{mode:?}"
+        );
     }
     assert!(runner::mode_line(ChatMode::Plan, &ChatPermissions::default()).contains("no Bash"));
     assert!(

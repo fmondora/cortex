@@ -45,7 +45,11 @@ pub fn confirmed(data_dir: &Path, area_id: &str) -> bool {
 }
 
 fn save(data_dir: &Path, s: &Stored) -> CortexResult<()> {
-    json_io::write_json_atomic_unescaped(&path(data_dir), s)
+    let bytes = json_io::to_swift_json_unescaped(s)?;
+    json_io::write_atomic(&path(data_dir), &bytes)?;
+    // T34 (H2b): Cortex's own write, the reference while a Full turn runs.
+    crate::owned::wrote(data_dir, &path(data_dir), Some(&bytes));
+    Ok(())
 }
 
 fn unreadable() -> CortexError {

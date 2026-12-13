@@ -131,6 +131,8 @@ pub fn ensure_script(data: &Path) -> std::io::Result<PathBuf> {
     std::fs::write(&tmp, SCRIPT)?;
     crate::platform::fs_safety::make_executable(&tmp)?;
     std::fs::rename(&tmp, &path)?;
+    // T34 (H2b): Cortex's own write (guarded while a Full turn runs).
+    crate::owned::wrote(data, &path, Some(SCRIPT.as_bytes()));
     Ok(path)
 }
 
@@ -236,14 +238,16 @@ pub fn write_claude_settings(
     );
     let text = serde_json::to_string_pretty(&value).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
+    std::fs::write(&tmp, &text)?;
     std::fs::rename(&tmp, &path)?;
+    crate::owned::wrote(data, &path, Some(text.as_bytes()));
     Ok(path)
 }
 
 /// Removes a terminal's `--settings` file and turns file (once the stretch is closed).
 pub fn remove_files(data: &Path, terminal_id: &str) {
     let _ = std::fs::remove_file(settings_path(data, terminal_id));
+    crate::owned::wrote(data, &settings_path(data, terminal_id), None);
     let _ = std::fs::remove_file(turns_path(data, terminal_id));
 }
 

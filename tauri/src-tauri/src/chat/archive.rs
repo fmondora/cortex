@@ -11,7 +11,7 @@
 //! from the files. When read-only nothing is moved or written: what can be read is read, and it says
 //! so.
 
-use super::model::{decode_summaries, ChatSummary, Conversation};
+use super::model::{decode_summaries, ChatMode, ChatSummary, Conversation};
 use super::permissions::side_name;
 use crate::error::{CortexError, CortexResult};
 use crate::json_io;
@@ -491,6 +491,12 @@ impl Archive {
                 continue;
             }
             c.fix_defaults();
+            // T34: Swift never wrote Full; one in the single file was written by someone else (a Full
+            // turn outside the sandbox, say): never migrated as Full.
+            if c.mode == ChatMode::Full {
+                c.mode = ChatMode::ReadOnly;
+                c.mode_set_by = None;
+            }
             if self.chat_path(project_id, &c.id).exists() {
                 continue;
             }

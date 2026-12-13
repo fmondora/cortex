@@ -38,6 +38,7 @@ pub mod lock;
 pub mod mcp_commands;
 pub mod mcp_registry;
 pub mod menu;
+pub mod owned;
 pub mod passaggio;
 pub mod pins;
 pub mod pipeline;

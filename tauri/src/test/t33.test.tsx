@@ -41,6 +41,8 @@ describe('T33 · the mode menu', () => {
     fireEvent.click(fullItem())
     const dialog = await within(footer()).findByTestId('mode-confirm')
     expect(dialog).toHaveTextContent(PH.fullMainFolderWarning)
+    // T34 (M4): the confirmation says what else it allows: bots in «Full access» can then use Full there.
+    expect(dialog).toHaveTextContent('Bots in “Full access” enabled on this area can then also use Full there')
     expect(be.api.setChatMode).toHaveBeenLastCalledWith(P, 'C1', 'full', false)
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' })))
     expect(be.api.setChatMode).toHaveBeenLastCalledWith(P, 'C1', 'full', true)

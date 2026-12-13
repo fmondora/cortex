@@ -469,6 +469,7 @@ impl BotsService {
             tasks: Arc::clone(&self.tasks),
             hub: Arc::clone(&self.hub),
             host,
+            planned: None,
         })
     }
 

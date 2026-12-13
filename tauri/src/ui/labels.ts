@@ -449,9 +449,9 @@ export const P = {
   areaNote: 'Area note',
   editMainFolderWarning: 'Claude will be able to write in the area’s main folder, not in a worktree.',
   fullMainFolderWarning:
-    'Full gives Claude the same tools as in a terminal (Bash, your MCP servers) in the area’s main folder; your Claude Code settings decide what runs without asking. Confirm once for this area: you can revoke it in the area’s sidebar.',
+    'Full gives Claude the same tools as in a terminal (Bash, your MCP servers) in the area’s main folder; your Claude Code settings decide what runs without asking. Bots in “Full access” enabled on this area can then also use Full there (they set it on its chats themselves). Confirm once for this area: you can revoke it in the area’s sidebar.',
   fullModeArea: 'Full in main folder',
-  fullModeAreaHint: 'Chats of this area may run in Full in its main folder. Revoke to be asked again.',
+  fullModeAreaHint: 'Chats of this area may run in Full in its main folder, also when a bot in “Full access” sets it. Revoke to be asked again.',
   botChatFooter: 'The bot reads in its folder and in the enabled areas; it acts only with Cortex’s tools, according to its permissions. “From now on …” proposes a rule.',
   readOnlyTurnInArea: 'a read-only Claude Code turn, in the area folder.',
   // T18b

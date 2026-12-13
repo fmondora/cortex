@@ -170,9 +170,10 @@ pub fn full_by_bot(bot: &BotConfig, area: Option<&str>) -> Result<(), String> {
     }
 }
 
-/// T33b: the `--settings` content of a bot's own Full turn: permission rules only.
-pub fn full_settings_json(allow: &[String], deny: &[String]) -> Value {
-    json!({ "permissions": { "allow": allow, "deny": deny } })
+/// T33b: the `--settings` content of a bot's own Full turn: permission rules and (T34, H2a) the
+/// Bash sandbox with `deny_write` out of its writes.
+pub fn full_settings_json(allow: &[String], deny: &[String], deny_write: &[String]) -> Value {
+    crate::chat::full_sandbox::settings_json(allow, deny, deny_write)
 }
 
 /// T33b: the chat stores' check of a bot-set Full, read from the bot's current `bot.json`.
@@ -448,6 +449,10 @@ pub struct McpServer {
     pub tasks: Arc<TaskStore>,
     pub hub: Arc<Hub>,
     pub host: Arc<dyn BotHost>,
+    /// T34 (M3): the bot as it was when the turn was planned (`None`: an approval, which acts on
+    /// the current file). Every `cortex_*` call of the turn uses it, never more than the current
+    /// file allows ([`McpServer::bot`]).
+    pub planned: Option<BotConfig>,
 }
 
 #[derive(Debug)]
@@ -531,8 +536,28 @@ impl McpHandler for McpServer {
 }
 
 impl McpServer {
+    /// T34 (M3): the bot for this call: the turn's planned settings, lowered by the current file
+    /// (a mode lowered, an area disabled, a pause or an archive since then count), never raised by
+    /// it: a change made to `bot.json` during the turn (by the user or by the turn itself) never
+    /// widens what the turn may do.
     fn bot(&self) -> CortexResult<BotConfig> {
-        self.store.get(&self.bot_id)
+        crate::owned::verify(&self.store.gate().path());
+        let now = self.store.get(&self.bot_id)?;
+        let Some(p) = &self.planned else {
+            return Ok(now);
+        };
+        let mut b = p.clone();
+        b.permission_mode = b.permission_mode.min(now.permission_mode);
+        b.enabled_projects
+            .retain(|a| now.enabled_projects.iter().any(|x| x.eq_ignore_ascii_case(a)));
+        b.allowed_handoff_to.retain(|a| {
+            now.allowed_handoff_to
+                .iter()
+                .any(|x| x == "*" || x.eq_ignore_ascii_case(a))
+        });
+        b.paused |= now.paused;
+        b.archived |= now.archived;
+        Ok(b)
     }
 
     fn dir(&self) -> CortexResult<PathBuf> {
@@ -1492,9 +1517,10 @@ impl TurnServer {
         &mut self,
         allow: &[String],
         deny: &[String],
+        deny_write: &[String],
     ) -> CortexResult<PathBuf> {
         let path = self.config.with_extension("settings.json");
-        let text = full_settings_json(allow, deny).to_string();
+        let text = full_settings_json(allow, deny, deny_write).to_string();
         let mut f = fs_safety::open_private(
             &path,
             fs_safety::PrivateOpen {

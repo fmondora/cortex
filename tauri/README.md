@@ -8,7 +8,11 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T33b**: **bots in «Full access» can set Full** (`../docs/impl/T33-chat-mode-full.md` «T33b»). A
+**Status: round T34**: review fixes (`../docs/impl/T34-review-fixes-report.md`). The release pipeline uploads and
+publishes exact file lists. A Full turn runs in Claude Code's sandbox, and cannot change who may use Full: what it
+writes into Cortex's own files is put back. Details in «Chat mode Full (T33)» → «Sandbox and Cortex's own files».
+
+Round T33b: **bots in «Full access» can set Full** (`../docs/impl/T33-chat-mode-full.md` «T33b»). A
 new `cortex_set_chat_full` sets Full on an area chat of an enabled area (main folder: only if the user already
 confirmed the area) or on the bot's own chat, whose turns then run with T33's argv rule. The chat shows «Full · set
 by <bot>»; a bot lowered later loses it at the next turn, with one line. Details in «Chat mode Full (T33)» → «Bots».
@@ -4303,14 +4307,34 @@ At the end: `unset HOME CLAUDE_CONFIG_DIR` (or close the terminal) and `rm -rf $
 
 **What «terminal-equivalent» means.** A Full chat turn is `claude -p <prompt> --output-format stream-json
 --verbose --include-partial-messages --session-id|--resume <id>` (plus `--model`, `--add-dir` for attachments and
-the mode line, and `--setting-sources user`): **no** `--tools`, `--allowedTools`, `--disallowedTools` or
+the mode line, `--setting-sources user,project,local` and `--settings <turn file>`): **no** `--tools`, `--allowedTools`, `--disallowedTools` or
 `--permission-mode`. Claude Code then has every built-in tool (Bash included), the user's settings (its
 `permissions` and `defaultMode`) and the user's MCP servers, as a `claude` typed in a terminal. The chat's Bash,
-MCP and «Area: settings loaded» choices are not passed in Full. **Not equivalent on purpose:** the setting
-sources are always the user's only. A headless turn shows no workspace-trust prompt and Full forces no mode, so
-a repository's own `.claude/settings*.json` (hooks, allow rules, `defaultMode`) and `.mcp.json` must never
-govern it; project MCP servers and project allow rules are therefore not in a Full chat (Continue in terminal
-has them, after Claude's own trust prompt).
+MCP and «Area: settings loaded» choices are not passed in Full. T34 (M6): the setting sources are the user's,
+the project's and the local ones, as a `claude` typed in that folder (until T33 they were the user's only). The
+turn cannot write `.claude/` or `.mcp.json` in its folder, so it cannot change the next turn's settings, hooks or MCP servers.
+
+**Sandbox and Cortex's own files (T34).** Every Full turn (an area chat's, or a bot's own chat) runs with a
+private `--settings` file, removed with the turn. That file turns on Claude Code's Bash sandbox:
+`sandbox.enabled`, `allowUnsandboxedCommands: false`, `failIfUnavailable: true`. It keeps Cortex's data out of
+the sandbox's writes and out of Edit/Write: `<data>`, the cwd's `.claude/`, `.mcp.json` and the git metadata that names commands (hooks, `core.hooksPath` such as
+`.husky/`, config, submodules, worktrees, a worktree's `.git` file), and for a bot every
+area and every other bot.
+- *Guarded files.* While a Full turn runs, Cortex guards its own files: `chat-full-mode.json`, `bots/*/bot.json`,
+  `hooks/`, `claude-theme/`, `shell-integration/`, and every chat's mode. They are checked before anything trusts
+  them (a mode change, a turn's launch, a chat loaded from disk, a bot's `cortex_*` call, a bot change) and at the
+  turn's end.
+- *A change is put back:* a new file becomes `<name>.refused`, and a raised chat mode is lowered. One Attention
+  («A Full turn changed Cortex's own files», or «“<bot>” changed Cortex's own files in a Full chat») names the
+  files.
+- *Planned settings.* A bot's `cortex_*` tools use its settings as the turn was planned. A change during the
+  turn only lowers them.
+- **Caveat.** The sandbox confines Bash, not the `excludedCommands` of the user's or the project's settings, hooks (a hook script in the repo is
+  writable by the turn) or MCP servers. Claude Code calls it «not a security boundary». For Cortex's own files the
+  boundary is the put-back above. Other files (the areas, `~`, `~/.claude`) are not guarded. A terminal bound to a
+  Full chat is interactive and not guarded.
+- **Where no sandbox can start** (native Windows; Linux/WSL2 without bubblewrap), a Full chat turn is refused by
+  Claude Code. Use a terminal there.
 
 **Its limit.** A chat turn is headless (`-p`): a tool that needs permission and that the user's settings do not
 allow (`permissions.allow`, `permissions.defaultMode`) is **refused, never asked**. The refusal arrives as a
@@ -4343,7 +4367,7 @@ chatID? }` (every other mode is refused, naming it):
 - *An area chat* of an enabled area, never an Ask chat or the Cortex chat. In a worktree it applies; on the main
   folder only if the user already confirmed the area (a bot never confirms): otherwise the chat keeps its mode and
   shows «“<bot>” asked for Full: the main area folder needs your confirmation first …», and the tool returns it.
-  Its turns are T33 Full turns (`--setting-sources user` included); the user's Revoke lowers a bot's Full on the
+  Its turns are T33 Full turns (setting sources and sandbox included); the user's Revoke lowers a bot's Full on the
   main folder like the user's own (at once, with its line, its running terminal stopped, «set by» cleared).
 - *Its own chat* (no `projectID`: the chat the turn answers in, or `chatID`), Claude Code bots only. Its turns
   then pass no `--tools`, `--allowedTools`, `--disallowedTools` or `--permission-mode`; they keep
@@ -4352,9 +4376,10 @@ chatID? }` (every other mode is refused, naming it):
   `--strict-mcp-config` (its own MCP servers only) and `--settings <turn file>` (private, `create_new`, removed with
   the turn) allowing `mcp__cortex` and the granted tools, denying a read-only grant's others and Edit/Write on the
   bot's control files (`bot.json`, `SOUL.md`, `MEMORY.md`, `.stato.json`, `istruzioni/`, `registro/`, `chats/`,
-  `.history/`, `.claude/`, `CLAUDE.md`), on every enabled area's folder and on Cortex's data (`<data>/*.json` such
-  as `chat-full-mode.json`, `conversations/`, `.run/`, every other bot's folder, `bots/*/bot.json`). After the turn, a `bot.json`
-  changed outside Cortex (a cased path, Bash) is put back as it was, with an Attention and a log line.
+  `.history/`, `.claude/`, `CLAUDE.md`), on every area's folder (enabled or not, T34) and on all of Cortex's data
+  (`<data>/*.json`, every `<data>` folder such as `conversations/`, `hooks/`, `shell-integration/`, `attachments/`,
+  `.run/`, every other bot's folder, `bots/*/bot.json`). The same paths are the sandbox's `denyWrite` (T34). After
+  the turn, any Cortex-owned file changed outside Cortex is put back as it was, with an Attention and a log line.
   **Reach gained:** the built-in tools the user's Claude Code settings allow (Bash, Edit, Write, web) and their
   `permissions.defaultMode`; writes in its own folder except its control files. The areas stay read-only for
   Edit/Write (edits go through a Session). **Caveat:** Bash, when the user's settings allow it, is not confined by

@@ -344,32 +344,41 @@ pub fn claude_full_rules(
     let mut allow = vec![format!("mcp__{SERVER_NAME}")];
     allow.extend(extra.allowed.iter().cloned());
     let mut deny = extra.disallowed.clone();
+    deny.extend(crate::chat::full_sandbox::write_rules(&claude_full_paths(
+        bot_dir, areas, cortex,
+    )));
+    (allow, deny)
+}
+
+/// T33b, T34 (H2a): the absolute paths a bot's own Full turn never writes, with Edit/Write
+/// ([`claude_full_rules`]) or with Bash (the sandbox's `denyWrite`): its control files, every area's
+/// folder (`areas`) and Cortex's data (`cortex`).
+pub fn claude_full_paths(bot_dir: &Path, areas: &[String], cortex: &[String]) -> Vec<String> {
     let dir = bot_dir.to_string_lossy();
     let dir = dir.trim_end_matches('/');
-    let mut paths: Vec<String> = BOT_CONTROL_FILES
-        .iter()
-        .map(|f| format!("{dir}/{f}"))
-        .collect();
-    paths.extend(
-        areas
-            .iter()
-            .map(|a| format!("{}/**", a.trim_end_matches('/'))),
-    );
-    paths.extend(cortex.iter().cloned());
-    for p in paths {
-        for tool in ["Edit", "Write"] {
-            deny.push(format!("{tool}(/{p})"));
+    let mut paths = vec![];
+    for f in BOT_CONTROL_FILES {
+        // A folder also by its own name: moving it away (and back after editing) is a write to it.
+        if let Some(folder) = f.strip_suffix("/**") {
+            paths.push(format!("{dir}/{folder}"));
         }
+        paths.push(format!("{dir}/{f}"));
     }
-    (allow, deny)
+    for a in areas {
+        let a = a.trim_end_matches('/');
+        paths.push(a.to_string());
+        paths.push(format!("{a}/**"));
+    }
+    paths.extend(cortex.iter().cloned());
+    paths
 }
 
 /// T33b: a bot's own chat turn in Full (only a Claude Code bot in «Full access»): the T33 rule, no
 /// `--tools`, `--allowedTools`, `--disallowedTools` or `--permission-mode`, so the user's Claude
-/// Code settings decide the built-in tools and the permission mode, as in a terminal. Like an area
-/// chat's Full (T33 review) it keeps `--setting-sources user`: here also because the bot's folder is
-/// not the user's project, and settings the bot could write there (`.claude/settings.local.json`)
-/// must never be loaded. What stays
+/// Code settings decide the built-in tools and the permission mode, as in a terminal. Unlike an
+/// area chat's Full (T34, M6: `user,project,local`, as a terminal in that folder) it keeps
+/// `--setting-sources user`: the bot's folder is not the user's project, and settings the bot could
+/// write there (`.claude/settings.local.json`) must never be loaded. What stays
 /// the bot's: its system prompt, its working folder (the cwd), the enabled areas' folders
 /// (`--add-dir`, still read-only), its MCP servers only (`--mcp-config` + `--strict-mcp-config`) and
 /// `settings` (the rules of [`claude_full_rules`]).

@@ -146,6 +146,17 @@ if [ $interactive = 1 ]; then
   exit 0
 fi
 
+# T34: a -p turn with --settings (a Full turn): FAKE_CLAUDE_SETTINGS_COPY gets the file as it is
+# during the turn (Cortex removes it with the turn), then «--fine-settings--»; FAKE_CLAUDE_FULL_BASH
+# runs as a shell command, as Bash in that turn would (this fake has no sandbox: the tests check what
+# Cortex does around it).
+settings=""; prev=""
+for a in "$@"; do [ "$prev" = "--settings" ] && settings="$a"; prev="$a"; done
+if [ -n "$settings" ] && [ -n "$FAKE_CLAUDE_SETTINGS_COPY" ]; then
+  { cat "$settings" 2>/dev/null; printf '\n--fine-settings--\n'; } >> "$FAKE_CLAUDE_SETTINGS_COPY"
+fi
+if [ -n "$settings" ] && [ -n "$FAKE_CLAUDE_FULL_BASH" ]; then sh -c "$FAKE_CLAUDE_FULL_BASH"; fi
+
 scenario="${FAKE_CLAUDE_SCENARIO:-ok}"
 case "$prompt" in
   *"[scenario:"*) scenario=$(printf '%s' "$prompt" | sed -n 's/.*\[scenario:\([a-z_]*\)\].*/\1/p' | head -n 1) ;;

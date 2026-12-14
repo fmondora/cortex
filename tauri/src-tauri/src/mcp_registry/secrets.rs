@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(m.get("E/KEY").unwrap(), None);
         let dir = tempfile::Builder::new()
             .prefix("cortex-t18b-secrets")
-            .tempdir_in(crate::test_tmp())
+            .tempdir_in(crate::platform::paths::test_tmp())
             .unwrap();
         let f = FileStore::new(&dir.path().join("s.json")).unwrap();
         f.set("E/KEY", "v2").unwrap();

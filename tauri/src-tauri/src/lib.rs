@@ -6789,13 +6789,3 @@ pub fn run() {
         }
     });
 }
-
-/// Unit tests: the folder their temporary dirs go in. `/tmp` on Unix (short paths, as the smokes use);
-/// Windows has none (T27d), so the system's temporary folder there.
-#[cfg(test)]
-pub(crate) fn test_tmp() -> std::path::PathBuf {
-    #[cfg(windows)]
-    return std::env::temp_dir();
-    #[cfg(not(windows))]
-    return std::path::PathBuf::from("/tmp");
-}

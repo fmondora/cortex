@@ -516,7 +516,7 @@ mod tests {
     fn fixture() -> (tempfile::TempDir, BTreeMap<String, String>) {
         let d = tempfile::Builder::new()
             .prefix("cortex-t36-")
-            .tempdir_in(crate::test_tmp())
+            .tempdir_in(crate::platform::paths::test_tmp())
             .unwrap();
         let env = [("HOME".to_string(), d.path().display().to_string())].into();
         (d, env)

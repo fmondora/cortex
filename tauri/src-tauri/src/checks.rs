@@ -629,7 +629,7 @@ mod tests {
     fn manifest_rules() {
         let dir = tempfile::Builder::new()
             .prefix("cortex-tauri-test-")
-            .tempdir_in(crate::test_tmp())
+            .tempdir_in(crate::platform::paths::test_tmp())
             .unwrap();
         assert!(load_manifest(dir.path()).is_err());
         std::fs::create_dir_all(dir.path().join(".cortex")).unwrap();

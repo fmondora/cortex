@@ -1121,7 +1121,7 @@ fn updater_window_shown(app: AppHandle, state: State<'_, AppState>) -> updates::
     u.view()
 }
 
-/// «Check for updates» in Settings › Updates.
+/// «Check for updates» in About.
 #[tauri::command]
 async fn updater_check(
     app: AppHandle,
@@ -1135,40 +1135,48 @@ async fn updater_check(
     Ok(u.view())
 }
 
-/// The Install click: the only way an update is downloaded and installed.
+/// T35: the Download click, the only way an update is downloaded: verified by the plugin, then kept
+/// on disk (outside the data folder) for Restart now / Later.
 #[tauri::command]
-async fn updater_install(state: State<'_, AppState>) -> CortexResult<updates::UpdateView> {
+async fn updater_download(state: State<'_, AppState>) -> CortexResult<updates::UpdateView> {
     let u = Arc::clone(&state.updates);
-    u.install().await.map_err(CortexError::NotAvailable)?;
+    u.download().await.map_err(CortexError::NotAvailable)?;
     Ok(u.view())
 }
 
-/// T30c (Windows): «Install and restart», the second click. Quits through the normal quit path
-/// (notes saved, agent sessions, terminals and bots stopped, the instance lock released), at whose
-/// very end `RunEvent::Exit` hands the verified update to the plugin, which starts the installer.
-/// A debug build records the update instead and stays open.
+/// T35: Cancel: the running download stops and nothing is kept.
 #[tauri::command]
-fn updater_install_and_restart(
+fn updater_cancel(state: State<'_, AppState>) -> updates::UpdateView {
+    state.updates.cancel();
+    state.updates.view()
+}
+
+/// T35: «Later»: the kept update installs at the next quit or launch.
+#[tauri::command]
+fn updater_later(state: State<'_, AppState>) -> CortexResult<updates::UpdateView> {
+    state
+        .updates
+        .later()
+        .map_err(CortexError::NotAvailable)?;
+    Ok(state.updates.view())
+}
+
+/// T35: «Restart now». Restarts through the normal quit path (notes saved, agent sessions, terminals
+/// and bots stopped, the instance lock released), at whose very end `RunEvent::Exit` installs the kept
+/// update; then the app relaunches (macOS: Tauri's restart; Windows: the installer reopens it). A debug
+/// build records the update instead and stays open.
+#[tauri::command]
+fn updater_restart_now(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CortexResult<updates::UpdateView> {
     let u = Arc::clone(&state.updates);
-    let quit = u.install_and_restart().map_err(CortexError::NotAvailable)?;
+    let restart = u.restart_now().map_err(CortexError::NotAvailable)?;
     let view = u.view();
-    if quit {
-        app.exit(0);
+    if restart {
+        app.request_restart();
     }
     Ok(view)
-}
-
-/// «Restart to finish»: only after an installed update.
-#[tauri::command]
-fn updater_restart(app: AppHandle, state: State<'_, AppState>) -> CortexResult<()> {
-    state
-        .updates
-        .may_restart()
-        .map_err(CortexError::NotAvailable)?;
-    app.restart()
 }
 
 /// T24a: a Claude terminal's permission mode, chosen on its tab: Claude (re)starts in it in the same
@@ -2820,7 +2828,11 @@ static UPDATES_SMOKE_WAITED: std::sync::OnceLock<(usize, usize)> = std::sync::On
 
 /// T25a: the phases of the `updates` smoke. `start`: the data folder's hashes; `waited`: 3 s after
 /// the update was found, with no click, how many downloads and recordings there were; `end`: the
-/// report (the recorder got the intact artifact, the data folder is unchanged) and the exit.
+/// report and the exit. T35: every phase answers the variant (`CORTEX_SMOKE_UPDATE_VARIANT`), which
+/// drives the page: `""` (tampered, then verified and kept, Later), `wrong-key` / `version-mismatch`
+/// (both refused, nothing kept), `cancel` (Cancel mid-download, then Download, Restart now → recorder),
+/// `launch` / `launch-tampered` / `launch-old` (an update kept by an earlier run: recorded at launch,
+/// or deleted because its bytes do not verify or it is not newer).
 #[cfg(debug_assertions)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2828,10 +2840,16 @@ struct UpdatesSmoke {
     phase: String,
     found: Option<String>,
     tampered_refused: bool,
-    /// Review fix (N1): the second Install was refused too (the smoke's `wrong-key` and
+    /// Review fix (N1): the second Download was refused too (the smoke's `wrong-key` and
     /// `version-mismatch` variants expect it; the default run expects a verified artifact).
     #[serde(default)]
     second_refused: bool,
+    /// T35 (`cancel`): Cancel brought «Update available» back, with nothing kept.
+    #[serde(default)]
+    cancelled: bool,
+    /// T35: the state after the last click (`later`, `recorded`, …).
+    #[serde(default)]
+    last_state: Option<String>,
     error: Option<String>,
 }
 
@@ -2841,11 +2859,12 @@ async fn smoke_updates_report(
     report: UpdatesSmoke,
     app: AppHandle,
     state: State<'_, AppState>,
-) -> CortexResult<()> {
+) -> CortexResult<String> {
+    let variant = std::env::var("CORTEX_SMOKE_UPDATE_VARIANT").unwrap_or_default();
     if state.smoke_mode.as_deref() != Some(smoke::UPDATES_MODE)
         || state.smoke_done.load(Ordering::SeqCst)
     {
-        return Ok(());
+        return Ok(variant);
     }
     let data = state.data().path;
     let u = Arc::clone(&state.updates);
@@ -2869,20 +2888,28 @@ async fn smoke_updates_report(
             .await
             .unwrap_or_default();
             let _ = UPDATES_SMOKE_START.set(settled);
-            return Ok(());
+            return Ok(variant);
         }
         "waited" => {
             let _ = UPDATES_SMOKE_WAITED.set((u.downloads(), u.recorded().len()));
-            return Ok(());
+            return Ok(variant);
         }
         _ => {}
     }
     let recorded = u.recorded();
     let expected = std::env::var("CORTEX_SMOKE_UPDATE_SHA256").unwrap_or_default();
-    let valid = recorded.len() == 1
+    let valid_recorded = recorded.len() == 1
         && !expected.is_empty()
         && recorded[0].sha256 == expected
         && recorded[0].version == "0.1.1";
+    // T35: what is kept on disk, and where (never inside the data folder).
+    let stage = u.stage_dir();
+    let kept = stage.as_deref().and_then(updates::stage_read);
+    let kept_valid = kept
+        .as_ref()
+        .is_some_and(|k| k.version == "0.1.1" && sha256_hex(&k.bytes) == expected);
+    let stage_outside = stage.as_deref().is_some_and(|d| !d.starts_with(&data));
+    let nothing_kept = stage.as_deref().is_none_or(|d| !updates::stage_exists(d));
     let waited = UPDATES_SMOKE_WAITED.get().copied();
     let without_click = waited.is_none_or(|(d, r)| d > 0 || r > 0);
     let after = data_hashes(&data);
@@ -2902,49 +2929,93 @@ async fn smoke_updates_report(
         eprintln!("updates: data files changed: {changed:?}");
     }
     let found = report.found.clone().unwrap_or_default();
+    let last = report.last_state.clone().unwrap_or_default();
     // Review fix (N1): a variant serves an intact artifact whose signature must still be refused
-    // (another key; signed for 0.1.0 while 0.1.1 is announced): both clicks refused, nothing recorded.
-    let variant = std::env::var("CORTEX_SMOKE_UPDATE_VARIANT").unwrap_or_default();
+    // (another key; signed for 0.1.0 while 0.1.1 is announced): both clicks refused, nothing kept.
     let refused_twice = report.tampered_refused && report.second_refused;
-    let ok = report.error.is_none()
-        && found == "0.1.1"
-        && !without_click
-        && report.tampered_refused
-        && if variant.is_empty() {
-            valid
-        } else {
-            refused_twice && recorded.is_empty()
+    let flow_ok = match variant.as_str() {
+        "" => {
+            found == "0.1.1"
+                && !without_click
+                && report.tampered_refused
+                && kept_valid
+                && stage_outside
+                && last == "later"
+                && recorded.is_empty()
+                && u.downloads() == 2
         }
-        && !data_changed
-        && u.downloads() == 2;
+        "wrong-key" | "version-mismatch" => {
+            found == "0.1.1"
+                && !without_click
+                && refused_twice
+                && nothing_kept
+                && recorded.is_empty()
+                && u.downloads() == 2
+        }
+        "cancel" => {
+            found == "0.1.1"
+                && report.cancelled
+                && last == "recorded"
+                && valid_recorded
+                && nothing_kept
+                && u.downloads() == 2
+        }
+        "launch" => valid_recorded && nothing_kept && u.downloads() == 0,
+        "launch-tampered" | "launch-old" => recorded.is_empty() && nothing_kept && u.downloads() == 0,
+        _ => false,
+    };
+    let ok = report.error.is_none() && flow_ok && !data_changed;
     if state.smoke_done.swap(true, Ordering::SeqCst) {
-        return Ok(());
+        return Ok(variant);
     }
     eprintln!(
-        "updates: downloads {} · recorded {:?} · waited {:?}",
+        "updates: downloads {} · recorded {:?} · kept {:?} in {:?} · last {last:?} · waited {:?}",
         u.downloads(),
         recorded
             .iter()
             .map(|r| format!("{} {} bytes", r.version, r.bytes))
             .collect::<Vec<_>>(),
+        kept.as_ref().map(|k| format!("{} {} bytes", k.version, k.bytes.len())),
+        stage,
         waited
     );
-    let line = match &report.error {
-        Some(e) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
-        None if !variant.is_empty() => format!(
-            "{{\"smoke\":\"{}\",\"variant\":\"{variant}\",\"found\":\"{found}\",\"refusedTwice\":{refused_twice},\"recorded\":{},\"dataChanged\":{data_changed}}}",
-            if ok { "ok" } else { "error" },
+    let verdict = if ok { "ok" } else { "error" };
+    let line = match (&report.error, variant.as_str()) {
+        (Some(e), _) => serde_json::json!({ "smoke": "error", "message": e }).to_string(),
+        (None, "") => format!(
+            "{{\"smoke\":\"{verdict}\",\"found\":\"{found}\",\"downloadedWithoutClick\":{without_click},\"tamperedRefused\":{},\"keptOutsideData\":{},\"state\":\"{last}\",\"dataChanged\":{data_changed}}}",
+            report.tampered_refused,
+            kept_valid && stage_outside
+        ),
+        (None, "wrong-key" | "version-mismatch") => format!(
+            "{{\"smoke\":\"{verdict}\",\"variant\":\"{variant}\",\"found\":\"{found}\",\"refusedTwice\":{refused_twice},\"kept\":{},\"recorded\":{},\"dataChanged\":{data_changed}}}",
+            !nothing_kept,
             recorded.len()
         ),
-        None => format!(
-            "{{\"smoke\":\"{}\",\"found\":\"{found}\",\"installedWithoutClick\":{without_click},\"tamperedRefused\":{},\"validVerified\":{valid},\"dataChanged\":{data_changed}}}",
-            if ok { "ok" } else { "error" },
-            report.tampered_refused
+        (None, "cancel") => format!(
+            "{{\"smoke\":\"{verdict}\",\"variant\":\"cancel\",\"found\":\"{found}\",\"cancelled\":{},\"state\":\"{last}\",\"recorded\":{},\"kept\":{},\"dataChanged\":{data_changed}}}",
+            report.cancelled,
+            recorded.len(),
+            !nothing_kept
+        ),
+        (None, _) => format!(
+            "{{\"smoke\":\"{verdict}\",\"variant\":\"{variant}\",\"recorded\":{},\"kept\":{},\"dataChanged\":{data_changed}}}",
+            recorded.len(),
+            !nothing_kept
         ),
     };
     print_line(&line);
     app.exit(if ok { 0 } else { 1 });
-    Ok(())
+    Ok(variant)
+}
+
+#[cfg(debug_assertions)]
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// T24a: what the UI saw while driving the `terminal-mode` smoke.
@@ -3266,7 +3337,7 @@ fn smoke_terminal_theme_report() -> CortexResult<()> {
 
 #[cfg(not(debug_assertions))]
 #[tauri::command]
-fn smoke_updates_report() -> CortexResult<()> {
+fn smoke_updates_report() -> CortexResult<String> {
     Err(CortexError::NotAvailable(
         "the T25a test exists only in debug builds".into(),
     ))
@@ -5900,6 +5971,17 @@ pub fn run() {
         updater_config.is_some(),
         context.config().version.as_deref().unwrap_or("0.0.0"),
     );
+    // T35: a build made with RELEASE_UNSIGNED_MAC_UPDATES (About: «Updates from GitHub (not Apple-signed)»).
+    updates_service.set_unsigned_updates(
+        context
+            .config()
+            .plugins
+            .0
+            .get("cortex")
+            .and_then(|c| c.get("unsignedMacUpdates"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+    );
     let state = AppState {
         gate: Arc::clone(&gate),
         lock: Mutex::new(lock),
@@ -6137,9 +6219,10 @@ pub fn run() {
             updater_status,
             updater_window_shown,
             updater_check,
-            updater_install,
-            updater_install_and_restart,
-            updater_restart,
+            updater_download,
+            updater_cancel,
+            updater_later,
+            updater_restart_now,
             smoke_updates_report,
             set_terminal_appearance,
             smoke_terminal_theme_report,
@@ -6185,6 +6268,11 @@ pub fn run() {
                 let _ = app.emit_to("main", menu::OPEN_SETTINGS_EVENT, ());
                 return;
             }
+            // T35: «About Cortex Tauri» opens the in-app About (version, updates).
+            if menu::opens_about(event.id().as_ref()) {
+                let _ = app.emit_to("main", menu::OPEN_ABOUT_EVENT, ());
+                return;
+            }
             let state = app.state::<AppState>();
             let notes = state.notes_tabs.load(Ordering::SeqCst);
             match menu::close_action(event.id().as_ref(), notes) {
@@ -6200,6 +6288,25 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            // T35: where a verified update is kept (the app's cache folder, never the data folder), and
+            // a kept one installs now, before the window opens (Later, then a quit that did not install
+            // it). Installed: relaunch into it. Debug builds record it instead.
+            {
+                let state = app.state::<AppState>();
+                let u = Arc::clone(&state.updates);
+                u.set_stage_dir(updates::stage_dir_for(
+                    app.path().app_cache_dir().ok(),
+                    &state.data().path,
+                ));
+                match u.install_at_launch(app.handle()) {
+                    Ok(true) => {
+                        state.release_lock();
+                        tauri::process::restart(&app.handle().env());
+                    }
+                    Ok(false) => {}
+                    Err(e) => eprintln!("Cortex: the kept update was not installed: {e}"),
+                }
+            }
             // T16a: the app menu with a ⌘W that closes a Notes tab while that pane is visible.
             let (app_menu, close_item) = menu::build(app.handle())?;
             app.set_menu(app_menu)?;
@@ -6260,7 +6367,7 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             {
-                // T25a: Settings › Updates follows the updater's state (a rare event).
+                // T25a: About (T35) follows the updater's state (a rare event).
                 let h = handle.clone();
                 updates_service.set_emit(Arc::new(move |v| {
                     let _ = h.emit("update-changed", v);
@@ -6605,14 +6712,11 @@ pub fn run() {
             let _ = t.join();
             let _ = s.join();
             state.release_lock();
-            // T30c (Windows): «Install and restart» asked for the installer. Everything above has
-            // stopped, so the plugin starts it now and exits the process; the installer reopens
-            // Cortex. Never in a debug build (the recorder took the second click).
-            if let Some((update, bytes)) = state.updates.take_install_on_exit() {
-                if let Err(e) = update.install(&bytes) {
-                    eprintln!("Cortex: the update could not be installed: {e}");
-                }
-            }
+            // T35: a kept update (Restart now or Later) installs now that everything above has
+            // stopped. macOS: in place, then Tauri relaunches the app if Restart now asked for it
+            // (`request_restart`). Windows: the plugin starts the installer and exits; it reopens
+            // Cortex only after Restart now. Never in a debug build (the recorder).
+            state.updates.finish_at_exit(handle);
         }
     });
 }

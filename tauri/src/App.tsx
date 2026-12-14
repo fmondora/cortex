@@ -188,6 +188,8 @@ function useAppEvents() {
         },
         // T21c: the app menu's «Settings…» (⌘,).
         openSettings: () => useApp.getState().setSettingsOpen(true),
+        // T35: the menu's «About …»: the in-app About (version, updates).
+        openAbout: () => useApp.getState().setAboutOpen(true),
         // T18c: the search index's progress.
         knowledgeIndexChanged: (s) => useSearch.getState().setStatus(s),
         triageChanged: () => void useAttention.getState().loadTriage(),
@@ -195,7 +197,7 @@ function useAppEvents() {
         // T23b: Cortex's actions (the transcript line, the toast) and where it opens things.
         cortexAction: (a) => useCortex.getState().onAction(a),
         cortexOpen: (e) => useCortex.getState().onOpen(e),
-        // T25a: Settings › Updates and the dot on the Settings entry.
+        // T25a: About (T35) and the update dot on the rail.
         updateChanged: (v) => useUpdates.getState().set(v),
       })
       .then(
@@ -651,9 +653,9 @@ function useUpdatesAfterPaint() {
     // after the paint, so this is already off the cold-open path.
     const id = setTimeout(() => {
       void (async () => {
-        if (smoke) await api.smokeUpdatesReport({ phase: 'start', found: null, tamperedRefused: false, error: null }).catch(() => undefined)
+        const variant = smoke ? await api.smokeUpdatesReport({ phase: 'start', found: null, tamperedRefused: false, error: null }).catch(() => '') : ''
         await useUpdates.getState().windowShown(api)
-        if (smoke) await runUpdatesSmoke(api)
+        if (smoke) await runUpdatesSmoke(api, variant ?? '')
       })()
     }, 0)
     return () => clearTimeout(id)

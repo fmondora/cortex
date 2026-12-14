@@ -7,10 +7,11 @@
 //! T21c: «Settings…» with ⌘, in the app submenu (after About, like macOS apps; in File elsewhere): it
 //! asks the UI to open Settings (`open-settings` event). The UI handles ⌘, itself too, for when the
 //! menu does not see the key; opening twice does not stack.
+//! T35 (I34): «About Cortex Tauri» is a Cortex item on both systems (app submenu on macOS, Help on
+//! Windows) instead of the native panel: it asks the UI to open its About view (`open-about` event),
+//! which shows the version, the commit, the build date and the update flow.
 
-use tauri::menu::{
-    AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
-};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Runtime};
 
 /// File › Close Tab / Close Window, with [`CLOSE_ACCELERATOR`].
@@ -28,6 +29,20 @@ pub const SETTINGS_LABEL: &str = "Settings…";
 pub const SETTINGS_ACCELERATOR: &str = "CmdOrCtrl+,";
 /// The event the UI receives for «Settings…».
 pub const OPEN_SETTINGS_EVENT: &str = "open-settings";
+/// T35: «About <app>», the in-app About view.
+pub const ABOUT_ID: &str = "cortex-about";
+/// The event the UI receives for «About …».
+pub const OPEN_ABOUT_EVENT: &str = "open-about";
+
+/// T35: the About item's text, as macOS names it.
+pub fn about_label(app_name: &str) -> String {
+    format!("About {app_name}")
+}
+
+/// Is this menu item «About …»?
+pub fn opens_about(id: &str) -> bool {
+    id == ABOUT_ID
+}
 
 /// The items of the app submenu (macOS), in order: what [`build`] creates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,11 +102,8 @@ pub fn close_label(notes_tabs: bool) -> &'static str {
 /// The menu, and the ⌘W item (its text follows the Notes pane).
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, MenuItem<R>)> {
     let pkg = app.package_info();
-    let about = AboutMetadata {
-        name: Some(pkg.name.clone()),
-        version: Some(pkg.version.to_string()),
-        ..Default::default()
-    };
+    // T35: the in-app About on both systems, not the native panel.
+    let about = MenuItem::with_id(app, ABOUT_ID, about_label(&pkg.name), true, None::<&str>)?;
     let close = MenuItem::with_id(
         app,
         CLOSE_ID,
@@ -116,9 +128,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, MenuItem
             .iter()
             .map(|i| -> tauri::Result<Box<dyn tauri::menu::IsMenuItem<R>>> {
                 Ok(match i {
-                    AppItem::About => {
-                        Box::new(PredefinedMenuItem::about(app, None, Some(about.clone()))?)
-                    }
+                    AppItem::About => Box::new(about.clone()),
                     AppItem::Separator => Box::new(PredefinedMenuItem::separator(app)?),
                     AppItem::Settings => Box::new(settings.clone()),
                     AppItem::Services => Box::new(PredefinedMenuItem::services(app, None)?),
@@ -185,11 +195,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, MenuItem
             &close_window,
         ],
     )?;
-    let help_about = if mac {
-        None
-    } else {
-        Some(PredefinedMenuItem::about(app, None, Some(about))?)
-    };
+    let help_about = if mac { None } else { Some(about.clone()) };
     let help_items: Vec<&dyn tauri::menu::IsMenuItem<R>> = help_about
         .iter()
         .map(|a| a as &dyn tauri::menu::IsMenuItem<R>)
@@ -253,5 +259,17 @@ mod tests {
         // Settings is not a close item.
         assert_eq!(close_action(SETTINGS_ID, true), None);
         assert_eq!(OPEN_SETTINGS_EVENT, "open-settings");
+    }
+
+    /// T35: About is a Cortex item (the in-app view), first in the app submenu on macOS.
+    #[test]
+    fn about_opens_the_in_app_view() {
+        assert!(opens_about(ABOUT_ID));
+        assert!(!opens_about(SETTINGS_ID));
+        assert!(!opens_settings(ABOUT_ID));
+        assert_eq!(close_action(ABOUT_ID, true), None);
+        assert_eq!(about_label("Cortex Tauri"), "About Cortex Tauri");
+        assert_eq!(OPEN_ABOUT_EVENT, "open-about");
+        assert_eq!(APP_SUBMENU[0], AppItem::About);
     }
 }

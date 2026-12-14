@@ -4629,15 +4629,23 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
   on the cold-open path. A timer thread asks every minute whether 6 h have passed since the last check
   (`updates::Schedule`, a pure function of the time it is given: no overlap, a manual check moves the next one).
   One check at a time; an error is a quiet line in Settings («Could not check for updates: …»), never Attention.
-- **What the user sees.** Settings › Updates: the current version, the state (no check yet, checking, up to date,
-  update available · X.Y.Z with the release notes through the Markdown renderer, downloading N %, refused, restart to
-  finish), **Install** only when there is an update, **Check for updates**, **Restart to finish** only after an
-  install. The Settings entry in the rail gets a dot while an update is found and not installed.
-- **Install.** Only `updater_install`, which only the Install button calls: download with progress, the plugin
-  verifies the minisign signature (the plugin's own code, not a reimplementation) and installs; a signature error
-  becomes «The update was refused: its signature does not verify.» and nothing is touched. The restart happens only
-  on «Restart to finish». **Debug builds never install**: after the verified download they record the artifact's
-  version, size and SHA-256 (`recordsOnly` in the view): that is the smoke's recorder.
+- **What the user sees (T35: About).** «About Cortex» (app menu on macOS, Help on Windows) is an in-app view, not
+  the native panel: `0.2.0 · <commit> · <build date>`, «Updates from GitHub (not Apple-signed)» on an opt-in build,
+  the state (no check yet, checking, up to date, update available · X.Y.Z with the release notes through the
+  Markdown renderer, downloading N % with **Cancel**, refused, ready, installs at next quit), **Download** only when
+  there is an update, **Check for updates**, then **Restart now** / **Later**. An inert build says why («no updater
+  key») and has no Download. The rail's dot (an update found and not yet put aside) opens About; Settings › Updates is
+  a link to it.
+- **One flow** (`updates.rs`). `updater_download`: the plugin downloads and verifies the minisign signature (its own
+  code, not a reimplementation); a signature error becomes «The update was refused: its signature does not verify.»
+  and nothing is kept. A verified update is kept in `<app cache dir>/updates` (bytes + manifest with SHA-256), never
+  in the data folder. **Restart now** goes through the normal quit path (`request_restart`): the Exit handler
+  installs it and the app relaunches. **Later** (or no answer) installs it at the next quit, or at the next launch
+  before the window if the app died first; the kept copy is checked again (SHA-256, version, signature) and deleted
+  when it does not match. A translocated app, or one in a folder the user cannot write, gets no Download (the
+  plugin's administrator prompt would need the main thread, where the install runs). **Debug builds never
+  install**: they record the artifact's version, size and SHA-256 (`recordsOnly`) and delete the kept copy: that is
+  the smoke's recorder.
 - **Data.** The update path does not know the data folder: `updates.rs` never reads or writes it (the smoke compares
   the folder's file hashes).
 - **Network: the one exception** to «no network at runtime». The update check (and the download after Install) is
@@ -4706,6 +4714,7 @@ review fix N8): a fork or a rename moves them together.
 | `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` | **variable** | T30: the Trusted Signing account's endpoint, name and certificate profile |
 | `WINDOWS_PFX`, `WINDOWS_PFX_PASSWORD` | secret | T30: the alternative, a `.pfx` (base64) and its password; never together with Trusted Signing |
 | `RELEASE_WINDOWS` | **variable** | T30: `false` skips every Windows job (the macOS release exactly as T25b); T34: unset builds Windows only with Authenticode, `true` builds it unsigned too |
+| `RELEASE_UNSIGNED_MAC_UPDATES` | **variable** | T35: `true` gives the ad-hoc (not Apple-signed) macOS build the updater; see below |
 
 **Decisions.**
 - **Three jobs, so no build code meets a secret** (round 2, H1). The steps of one job share a runner (its disk,
@@ -4757,7 +4766,23 @@ review fix N8): a fork or a rename moves them together.
 - Pushing a `v*` tag, then publishing the draft.
 - The repository's visibility. The endpoint must be reachable without a token.
 
-The versions in `tauri.conf.json` and `Cargo.toml` must be bumped together before tagging.
+**T35: the version comes from the tag** (`docs/impl/T35-updates-in-about.md`). `vMAJOR.MINOR.PATCH` only (no
+leading zeros, no suffix), or the preflight fails; nothing needs bumping before tagging. The build gets
+`overlay-version.json`, the Windows overlay the same `version`, and `scripts/stamp-version.py` writes it into
+`Cargo.toml`, `Cargo.lock`, `package.json` and `package-lock.json` of the CI checkout before the tests.
+`npm run tauri` goes through `scripts/tauri.mjs`, which sets CFBundleVersion to the short commit hash for every
+`build` and `bundle` (local ones too); `build.rs` embeds the same hash and the build date for About.
+
+**T35: updates for an ad-hoc macOS build (opt-in).** With the variable `RELEASE_UNSIGNED_MAC_UPDATES=true`, the
+updater key and `TAURI_UPDATER_PUBKEY`, and **no** Developer ID secrets, the macOS build gets the updater (S3
+amended for macOS only): `sign` runs with no Apple step at all, tars the ad-hoc `.app` and signs it with the
+updater key; `latest.json` gets the macOS keys; the draft is **not** a prerelease (so `releases/latest` finds it
+once published) and its notes start with «Not Apple-signed (ad-hoc build), not for distribution». The asset keeps
+its `-UNSIGNED` name. The minisign signature is the only protection of the update; the first install needs «Open
+Anyway» (System Settings › Privacy & Security), and Cortex must be moved to Applications before it is first
+opened (a translocated app cannot be replaced). Windows is unchanged: no updater without Authenticode, and an
+unsigned Windows installer in the same run (`RELEASE_WINDOWS=true`) makes the draft a prerelease again (the
+preflight warns).
 
 **Proven here, without GitHub.** `scripts/smoke-t25b.sh` (in `/tmp`, no network):
 - tag/version mismatches;
@@ -4781,22 +4806,22 @@ What only a real tag run can prove:
 
 ### First real update, by hand (review fix S7: do this once, before the first real tag)
 
-The release-only path (`Update::install`, «Restart to finish», `app.restart()`) has no test and no smoke: debug
+The release-only path (`Update::install` at quit or launch, `request_restart`) has no test and no smoke: debug
 builds record instead of installing, and no Release bundle is built locally. Run it once by hand on a **throwaway
 repository** (a private fork, e.g. `<you>/cortex-update-test`), never on `fmondora/cortex`:
 
 1. In the fork, set the same secrets and the `TAURI_UPDATER_PUBKEY` variable as the real repository, but with a
    **throwaway updater key pair** (`npx tauri signer generate -w /tmp/cortex-update-test/key`; delete it at the end).
    Apple secrets: the real ones (a signed, notarized build is the only one that gets the updater).
-2. Bump both versions to `0.1.0`, tag `v0.1.0`, push the tag to the fork, publish the draft. Download
+2. Tag `v0.1.0`, push the tag to the fork, publish the draft. Download
    `Cortex-0.1.0-universal.zip` and install it into `/tmp/Applications` (not `/Applications`), with a throwaway data
    folder: `CORTEX_DATA_DIR=/tmp/cortex-update-test/data open -n /tmp/Applications/Cortex\ Tauri.app`.
-3. Bump to `0.1.1`, tag `v0.1.1`, push, publish. In the running 0.1.0: Settings › Updates › «Check for updates» shows
-   «Update available · 0.1.1»; **Install**, then **Restart to finish**: the app relaunches as 0.1.1 (Settings ›
-   Updates shows the version), the data folder is untouched, the app still opens with no Gatekeeper prompt.
-4. Tamper: bump to `0.1.2`, tag, let the workflow draft it, then before publishing replace the release's
+3. Tag `v0.1.1` (the version comes from the tag), push, publish. In the running 0.1.0: About › «Check for updates»
+   shows «Update available · 0.1.1»; **Download**, then **Restart now**: the app relaunches as 0.1.1 (About shows
+   the version), the data folder is untouched, the app still opens with no Gatekeeper prompt.
+4. Tamper: tag `v0.1.2`, let the workflow draft it, then before publishing replace the release's
    `Cortex-0.1.2-universal.app.tar.gz.sig` (and the `signature` in `latest.json`) with the `.sig` of 0.1.1 (signed
-   for another version and other bytes). Publish. In 0.1.1: Install says «The update was refused: its signature does
+   for another version and other bytes). Publish. In 0.1.1: Download says «The update was refused: its signature does
    not verify.» and the app stays 0.1.1. Same with a `.sig` made by a second throwaway key.
 5. Delete the fork's releases and tags, the throwaway keys and `/tmp/Applications/Cortex Tauri.app`.
 
@@ -4836,6 +4861,14 @@ more runs (`CORTEX_SMOKE_UPDATE_VARIANT`) serve the intact artifact with a signa
 made by a second throwaway key (`wrong-key`) and one made for 0.1.0 while 0.1.1 is announced (`version-mismatch`,
 the replay/downgrade case `requireSignedVersion` exists for); both clicks are refused and nothing is recorded:
 `{"smoke":"ok","variant":"…","found":"0.1.1","refusedTwice":true,"recorded":0,"dataChanged":false}`.
+**T35** (About flow): the clicks are now About's **Download**; the tamper run ends with the verified update kept
+in `CORTEX_UPDATE_DIR` (outside the data folder) and **Later**:
+`{"smoke":"ok","found":"0.1.1","downloadedWithoutClick":false,"tamperedRefused":true,"keptOutsideData":true,"state":"later","dataChanged":false}`.
+`cancel` serves a 2 MB artifact slowly and clicks **Cancel** mid-download (back to «available», nothing kept), then
+downloads again and clicks **Restart now** (debug: recorded, kept copy deleted). Three launch runs need no server:
+`launch` starts with the tamper run's kept copy and records it before the window; `launch-tampered` (one byte
+flipped, SHA-256 updated) and `launch-old` (manifest says 0.1.0) record nothing and delete it. The script also
+checks that no update file ever lands in the data folder.
 
 `CORTEX_SMOKE=chat-paste-files` (T32a, debug only; `scripts/smoke-t32a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t32a`,
 fake HOME and Trash, the fake Claude's `attachments` scenario, a png and a PDF made in `/tmp` (a space and

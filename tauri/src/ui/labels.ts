@@ -193,13 +193,14 @@ export const L = {
   open: 'Open',
   delete: 'Delete',
   readOnly: 'Read-only',
-  // T25a: Settings › Updates
+  // T25a: Settings › Updates; T35: About
   updates: 'Updates',
   checkForUpdates: 'Check for updates',
-  install: 'Install',
-  restartToFinish: 'Restart to finish',
-  // T30c: Settings › Updates on Windows
-  installAndRestart: 'Install and restart',
+  download: 'Download',
+  restartNow: 'Restart now',
+  later: 'Later',
+  about: 'About Cortex',
+  openAbout: 'Version and updates',
   updateFoundDot: 'Update available',
   // T24a: a Claude terminal's permission mode
   restart: 'Restart',
@@ -325,25 +326,28 @@ export const L = {
 
 export type LabelKey = keyof typeof L
 
-/** T25a: Settings › Updates (prose). */
+/** T25a: Settings › Updates; T35 (I34): About (prose). */
 export const UPDATES = {
-  notConfigured: 'Updates are not configured in this build.',
+  notConfigured: 'Updates are not available in this build (no updater key).',
   notConfiguredHint: 'A build made by the release workflow with an updater key checks GitHub Releases; this one makes no request.',
+  unsigned: 'Updates from GitHub (not Apple-signed)',
   idle: 'No check yet.',
   checking: 'Checking for updates…',
   upToDate: 'Cortex is up to date.',
   recordsOnly: 'This development build verifies an update but never installs it.',
   network: 'The update check is the only network access Cortex makes, and only to the configured address.',
+  /** «0.2.0 · abc1234 · 2026-12-14» */
+  buildLine: (version: string, commit: string, date: string) => `${version} · ${commit} · ${date}`,
   currentVersion: (v: string) => `Current version: ${v}`,
   available: (v: string) => `Update available · ${v}`,
   downloading: (received: number, total: number | null) =>
     total && total > 0 ? `Downloading… ${Math.min(100, Math.round((received / total) * 100))}%` : `Downloading… ${(received / 1_048_576).toFixed(1)} MB`,
-  installed: 'The update is installed: restart Cortex to finish.',
+  ready: (v: string) => `${v} is downloaded and verified.`,
+  later: (v: string) => `${v} installs when Cortex quits, or at the next launch.`,
+  installing: (v: string) => `Cortex is restarting to install ${v}…`,
   recorded: 'The update verified. This build does not install it.',
-  // T30c: Windows (the installer replaces Cortex while it is closed).
-  windowsInstall: 'Install downloads and verifies the update; then Install and restart closes Cortex (agent sessions and terminals stop), installs it and reopens Cortex.',
-  readyToInstall: (v: string) => `Ready to install ${v} · Cortex will close and reopen`,
-  installing: 'Installing the update: Cortex is closing and will reopen.',
+  restartNote: 'Restart now closes Cortex the usual way (agents, terminals and Sessions stop; terminals come back as Paused · restart), installs the update and reopens Cortex.',
+  settingsLink: 'Updates live in About: the version, the update found, its notes, Download and Restart.',
 }
 
 /** The chat modes' short labels: the chat footer, Settings › Chat and (T24a) the Claude terminal tab. */

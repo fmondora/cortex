@@ -20,6 +20,8 @@ export type AppState = {
   /** Last save error (not read-only). */
   saveError: string | null
   settingsOpen: boolean
+  /** T35: the in-app About view (menu «About …», the rail's update dot, Settings › Updates). */
+  aboutOpen: boolean
   /** T22d: the Settings section shown (kept while Settings is closed, saved in `tauri-state.json`). */
   settingsSection: string
   /** Last error of an action on projects. */
@@ -32,6 +34,7 @@ export type AppState = {
   updateSettings(patch: AppSettingsPatch): void
   setPrefersDark(dark: boolean): void
   setSettingsOpen(open: boolean): void
+  setAboutOpen(open: boolean): void
   setSettingsSection(section: string): void
   /** Rereads `projects.json` (after a change or if it changed on disk). */
   refreshProjects(): Promise<void>
@@ -115,6 +118,7 @@ export const useApp = create<AppState>()((set, get) => ({
   sessionOnly: false,
   saveError: null,
   settingsOpen: false,
+  aboutOpen: false,
   settingsSection: SETTINGS_FIRST,
   projectError: null,
 
@@ -170,6 +174,11 @@ export const useApp = create<AppState>()((set, get) => ({
 
   setSettingsOpen(open) {
     set({ settingsOpen: open })
+  },
+
+  setAboutOpen(open) {
+    // About opens over everything; Settings (its link) closes behind it.
+    set(open ? { aboutOpen: true, settingsOpen: false } : { aboutOpen: false })
   },
 
   setSettingsSection(section) {

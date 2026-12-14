@@ -16,6 +16,14 @@
 # 0.1.0`, announced as 0.1.1: the replay/downgrade case `requireSignedVersion` exists for). Both Install
 # clicks are refused and nothing is recorded: {"smoke":"ok","variant":"…","found":"0.1.1",
 # "refusedTwice":true,"recorded":0,"dataChanged":false}.
+# T35 (I34, docs/impl/T35-updates-in-about.md): Install is now Download, and a verified update is KEPT on disk in
+# CORTEX_UPDATE_DIR (debug builds only; here /tmp/cortex-t25a/stage-*, outside the data folder) for Restart now /
+# Later. Runs: the default one (tampered refused, intact verified and kept, Later), `wrong-key` and
+# `version-mismatch` (refused twice, nothing kept), `cancel` (a slow 2 MB artifact: Cancel mid-download → «Update
+# available» with nothing kept; Download again; Restart now → the recorder), and three launches with the update the
+# default run kept (no server): `launch` (verified again and recorded before the window), `launch-tampered` (one
+# byte flipped, its sha256 in update.json updated so only the signature can refuse it: deleted, not recorded) and
+# `launch-old` (its manifest says 0.1.0, not newer than the app: deleted).
 set -u
 cd "${0:A:h}/.."
 BIN=src-tauri/target/debug/cortex-tauri
@@ -52,6 +60,9 @@ fail=0
 npx --no-install tauri signer generate --ci -p "" -w $W/key -f > $W/generate.log 2>&1 || { echo "  FAILED: signer generate (log in $W)"; exit 1 }
 head -c 200000 /dev/urandom > $W/www/Cortex.app.tar.gz
 npx --no-install tauri signer sign -f $W/key -p "" --app-version 0.1.1 $W/www/Cortex.app.tar.gz > $W/sign.log 2>&1 || { echo "  FAILED: signer sign (log in $W)"; exit 1 }
+# T35: the `cancel` run's artifact: 2 MB, served slowly (progress is reported every 256 KB).
+head -c 2000000 /dev/urandom > $W/www/slow.tar.gz
+npx --no-install tauri signer sign -f $W/key -p "" --app-version 0.1.1 $W/www/slow.tar.gz >> $W/sign.log 2>&1 || { echo "  FAILED: signer sign (slow)"; exit 1 }
 # The variants' signatures, over the same intact bytes: another key; the right key for 0.1.0.
 mkdir -p $W/other
 npx --no-install tauri signer generate --ci -p "" -w $W/other/key -f > $W/other/generate.log 2>&1 || { echo "  FAILED: signer generate (other key)"; exit 1 }
@@ -66,14 +77,17 @@ data[len(data) // 2] ^= 0x01
 open(sys.argv[2], "wb").write(bytes(data))
 PY
 SHA=$(shasum -a 256 $W/www/Cortex.app.tar.gz | cut -d' ' -f1)
+SLOW_SHA=$(shasum -a 256 $W/www/slow.tar.gz | cut -d' ' -f1)
 
 # 2. The loopback server (port chosen by the OS, written to a file).
 cat > $W/server.py <<'PY'
-import http.server, json, os, sys, threading
+import http.server, json, os, sys, threading, time
 W = sys.argv[1]
 mode = sys.argv[2] if len(sys.argv) > 2 else "tamper"
 www = os.path.join(W, "www")
-sig_file = os.path.join(www, "Cortex.app.tar.gz.sig") if mode == "tamper" else os.path.join(W, "other", mode + ".tar.gz.sig")
+sig_file = (os.path.join(www, "Cortex.app.tar.gz.sig") if mode == "tamper"
+            else os.path.join(www, "slow.tar.gz.sig") if mode == "cancel"
+            else os.path.join(W, "other", mode + ".tar.gz.sig"))
 sig = open(sig_file).read().strip()
 log = open(os.path.join(W, "requests.log"), "a", buffering=1)
 served = {"artifact": 0}
@@ -104,6 +118,21 @@ class H(http.server.BaseHTTPRequestHandler):
             with lock:
                 served["artifact"] += 1
                 first = served["artifact"] == 1
+            if mode == "cancel":
+                # T35: slowly, in 64 KB pieces, so Cancel lands mid-download.
+                body = open(os.path.join(www, "slow.tar.gz"), "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    for i in range(0, len(body), 65536):
+                        self.wfile.write(body[i:i + 65536])
+                        self.wfile.flush()
+                        time.sleep(0.08)
+                except (BrokenPipeError, ConnectionResetError):
+                    log.write("cancelled\n")
+                return
             name = "tampered.tar.gz" if first and mode == "tamper" else "Cortex.app.tar.gz"
             return self.send(open(os.path.join(www, name), "rb").read(), "application/octet-stream")
         self.send_response(404)
@@ -112,16 +141,23 @@ s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
 open(os.path.join(W, "port"), "w").write(str(s.server_address[1]))
 s.serve_forever()
 PY
-# One run: the loopback server in <mode>, then the app. Prints the app's final line in $line.
+# One run: the loopback server in <mode> (none for the launch runs), then the app. Prints the app's final line
+# in $line. T35: <stage> is the run's CORTEX_UPDATE_DIR.
 run() {
-local mode=$1
+local mode=$1 stage=$2
 fresh_data
 rm -f $W/port $W/requests.log
+SERVER=""
+if [[ $mode == launch* ]]; then
+  # No server: the check fails quietly; the kept update is handled before the window opens.
+  PORT=1
+else
 /usr/bin/python3 -I $W/server.py $W $mode &
 SERVER=$!
 for i in {1..100}; do [[ -s $W/port ]] && break; sleep 0.05; done
 PORT=$(cat $W/port 2>/dev/null)
 [[ -n $PORT ]] || { echo "  FAILED: the loopback server did not start"; kill $SERVER 2>/dev/null; fail=1; return }
+fi
 /usr/bin/python3 -I - $W/key.pub $W/updater.json $PORT <<'PY'
 import json, sys
 pub = open(sys.argv[1]).read().strip()
@@ -134,11 +170,12 @@ local t0=$(ms)
 out=$(env -u CORTEX_WRITE_REAL_DATA -u CLAUDE_CONFIG_DIR -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY \
   HOME=$H SHELL=/bin/sh PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
   CORTEX_DATA_DIR=$D CORTEX_AGENTS_PATH=/usr/bin:/bin CORTEX_CLAUDE_BIN=/usr/bin/false \
-  CORTEX_UPDATER_CONFIG=$W/updater.json CORTEX_SMOKE_UPDATE_SHA256=$SHA CORTEX_SMOKE_UPDATE_VARIANT=$variant \
+  CORTEX_UPDATER_CONFIG=$W/updater.json CORTEX_SMOKE_UPDATE_SHA256=$([[ $mode == cancel ]] && echo $SLOW_SHA || echo $SHA) \
+  CORTEX_SMOKE_UPDATE_VARIANT=$variant CORTEX_UPDATE_DIR=$stage \
   CORTEX_SMOKE=updates $BIN 2>$ERR)
 code=$?
 local t1=$(ms)
-kill $SERVER 2>/dev/null; wait $SERVER 2>/dev/null
+[[ -n $SERVER ]] && { kill $SERVER 2>/dev/null; wait $SERVER 2>/dev/null }
 line=$(print -r -- "$out" | grep '^{"smoke"')
 echo "updates ($mode): $line"
 grep '^updates:' $ERR
@@ -147,18 +184,58 @@ echo "updates ($mode): exit $code in $(( t1 - t0 )) ms"
 manifests=$(cat $W/requests.log 2>/dev/null | grep -c '^/latest.json$')
 artifacts=$(cat $W/requests.log 2>/dev/null | grep -c '^/Cortex.app.tar.gz$')
 echo "updates ($mode): server requests: latest.json $manifests, artifact $artifacts"
-(( manifests >= 1 )) || { echo "  FAILED: no check reached the server"; fail=1 }
-[[ $artifacts == 2 ]] || { echo "  FAILED: 2 artifact downloads expected (one per click)"; fail=1 }
+if [[ $mode != launch* ]]; then
+  (( manifests >= 1 )) || { echo "  FAILED: no check reached the server"; fail=1 }
+  [[ $artifacts == 2 ]] || { echo "  FAILED: 2 artifact downloads expected (one per click)"; fail=1 }
+fi
+# T35: the kept update is never in the data folder.
+[[ -n $(find $D -name 'update.bin*' -o -name 'update.json*' 2>/dev/null) ]] && { echo "  FAILED: an update file in the data folder"; fail=1 }
 # Nothing about the key in what the app printed.
 grep -q 'untrusted comment' $ERR && { echo "  FAILED: key material in the app's stderr"; fail=1 }
 [[ -e $D/.instance.lock ]] && { echo "  FAILED: .instance.lock not removed"; fail=1 }
 }
 
 ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000' }
-run tamper
-[[ $line == '{"smoke":"ok","found":"0.1.1","installedWithoutClick":false,"tamperedRefused":true,"validVerified":true,"dataChanged":false}' ]] || { echo "  FAILED: unexpected line"; fail=1 }
+S=$W/stage
+rm -rf $S(N) $S-*(N)
+run tamper $S
+[[ $line == '{"smoke":"ok","found":"0.1.1","downloadedWithoutClick":false,"tamperedRefused":true,"keptOutsideData":true,"state":"later","dataChanged":false}' ]] || { echo "  FAILED: unexpected line"; fail=1 }
+[[ -f $S/update.bin && -f $S/update.json ]] || { echo "  FAILED: the verified update was not kept in $S"; fail=1 }
+cmp -s $S/update.bin $W/www/Cortex.app.tar.gz || { echo "  FAILED: the kept bytes are not the intact artifact"; fail=1 }
+cp -R $S $W/kept
 for v in wrong-key version-mismatch; do
-  run $v
-  [[ $line == "{\"smoke\":\"ok\",\"variant\":\"$v\",\"found\":\"0.1.1\",\"refusedTwice\":true,\"recorded\":0,\"dataChanged\":false}" ]] || { echo "  FAILED: unexpected line ($v)"; fail=1 }
+  rm -rf $S-$v
+  run $v $S-$v
+  [[ $line == "{\"smoke\":\"ok\",\"variant\":\"$v\",\"found\":\"0.1.1\",\"refusedTwice\":true,\"kept\":false,\"recorded\":0,\"dataChanged\":false}" ]] || { echo "  FAILED: unexpected line ($v)"; fail=1 }
+done
+rm -rf $S-cancel
+run cancel $S-cancel
+[[ $line == '{"smoke":"ok","variant":"cancel","found":"0.1.1","cancelled":true,"state":"recorded","recorded":1,"kept":false,"dataChanged":false}' ]] || { echo "  FAILED: unexpected line (cancel)"; fail=1 }
+grep -qx cancelled $W/requests.log 2>/dev/null || echo "updates (cancel): the server did not see the connection drop (the download may have been buffered)"
+# The launches, each on a copy of what the default run kept.
+for v in launch launch-tampered launch-old; do
+  rm -rf $S-$v && cp -R $W/kept $S-$v
+  case $v in
+    launch-tampered) /usr/bin/python3 -I - $S-$v <<'PY'
+import hashlib, json, os, sys
+d = sys.argv[1]
+b = bytearray(open(os.path.join(d, "update.bin"), "rb").read()); b[len(b) // 3] ^= 0x01
+open(os.path.join(d, "update.bin"), "wb").write(bytes(b))
+j = json.load(open(os.path.join(d, "update.json"))); j["sha256"] = hashlib.sha256(bytes(b)).hexdigest()
+json.dump(j, open(os.path.join(d, "update.json"), "w"))
+PY
+    ;;
+    launch-old) /usr/bin/python3 -I - $S-$v <<'PY'
+import json, os, sys
+p = os.path.join(sys.argv[1], "update.json")
+j = json.load(open(p)); j["version"] = "0.1.0"; j["manifest"]["version"] = "0.1.0"
+json.dump(j, open(p, "w"))
+PY
+    ;;
+  esac
+  run $v $S-$v
+  want=0; [[ $v == launch ]] && want=1
+  [[ $line == "{\"smoke\":\"ok\",\"variant\":\"$v\",\"recorded\":$want,\"kept\":false,\"dataChanged\":false}" ]] || { echo "  FAILED: unexpected line ($v)"; fail=1 }
+  [[ -e $S-$v/update.bin || -e $S-$v/update.json ]] && { echo "  FAILED: $v left the kept update"; fail=1 }
 done
 exit $fail

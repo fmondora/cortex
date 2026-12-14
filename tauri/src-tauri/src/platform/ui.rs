@@ -21,12 +21,6 @@ pub const FRONTEND_PLATFORM: Option<&str> = if cfg!(target_os = "macos") {
     Some("linux")
 };
 
-/// T30c: how `tauri-plugin-updater` installs here. Windows: it starts the NSIS installer and exits
-/// the process at once, so Cortex waits for a second click («Install and restart») and lets it run
-/// at the end of the normal quit path. macOS: it replaces the app in place («Restart to finish»).
-/// Windows side compiled, not run.
-pub const UPDATE_INSTALLS_ON_EXIT: bool = cfg!(windows);
-
 /// The name of the system's file manager, in error messages.
 pub const FILE_MANAGER: &str = if cfg!(windows) {
     "File Explorer"

@@ -2,14 +2,15 @@
 # T25b: the release workflow's logic, outside the workflow so it can be tested (scripts/smoke-t25b.sh).
 #
 #   release-preflight.sh check <out dir>
-#       Checks that the tag (TAG, e.g. v0.1.1) equals the version in tauri.conf.json and in Cargo.toml, then
-#       decides what this build signs from the PRESENCE of the secrets, given as booleans (HAS_<NAME>=true|false,
+#       Checks that the tag (TAG, e.g. v0.2.0) is vMAJOR.MINOR.PATCH (T35: the app's version comes from the tag,
+#       the committed versions are no longer compared with it), then decides what this build signs from the PRESENCE of the secrets, given as booleans (HAS_<NAME>=true|false,
 #       from `${{ secrets.NAME != '' }}`; the values never reach this script), and writes:
 #         <out>/decision.json  version, what is signed, artifact name, prerelease, latest.json or not, notes
 #         <out>/overlay.json   the `tauri build --config` overlay: `{}` unless the updater is on; with it the
 #                              updater plugin config and `createUpdaterArtifacts: false` (review fix S4: the
 #                              build never sees the updater key; a later step tars and signs the stapled .app)
 #         <out>/notes.md       the draft release's notes
+#         <out>/overlay-version.json  (T35) `{"version": "X.Y.Z"}` from the tag, passed to `tauri build` too
 #       and, under GitHub Actions, the same decision as step outputs ($GITHUB_OUTPUT).
 #       T30b: all of the above stays byte-identical. decision.json gains, after the macOS keys, a `windows` object
 #       (build, authenticode none|pfx|trusted, updater, unsigned, artifact, updaterArtifact, notes) and
@@ -46,12 +47,19 @@
 # `pfx` from HAS_WINDOWS_PFX and HAS_WINDOWS_PFX_PASSWORD; both complete → it fails, whatever RELEASE_WINDOWS says.
 # The Windows updater needs Authenticode, the updater key and TAURI_UPDATER_PUBKEY, as macOS needs Developer ID and
 # notarization: an unsigned installer is never offered to an installed app (§0.4).
-# TAURI_CONF and CARGO_TOML override the files (the smoke's fixtures). No secret value is read, printed or written.
+# T35 (docs/impl/T35-updates-in-about.md §1): RELEASE_UNSIGNED_MAC_UPDATES (`vars.…`; only the exact value `true`
+# counts) amends S3 for macOS only: with no Developer ID signing at all and the updater key + TAURI_UPDATER_PUBKEY,
+# the ad-hoc build gets the updater (overlay with `plugins.cortex.unsignedMacUpdates`, the .app.tar.gz + .sig, the
+# macOS keys of latest.json), its draft is not a prerelease (GitHub's releases/latest must find it once Francesco
+# publishes it) and its notes say «Not Apple-signed». decision.json gains `unsignedMacUpdates` after the T30b keys,
+# the step outputs gain it last. Windows is unaffected: its updater still needs Authenticode.
+# TAURI_CONF overrides the file (the smoke's fixtures; CARGO_TOML is no longer read). No secret value is read,
+# printed or written.
 set -euo pipefail
 here=${0:A:h}
 TAURI_CONF=${TAURI_CONF:-$here/../src-tauri/tauri.conf.json}
-CARGO_TOML=${CARGO_TOML:-$here/../src-tauri/Cargo.toml}
 UNSIGNED_NOTE='Unsigned build: not for distribution'
+UNSIGNED_UPDATES_NOTE='Not Apple-signed (ad-hoc build), not for distribution: the first install needs «Open Anyway» in System Settings › Privacy & Security; later updates arrive in the app, verified by the Tauri updater key'
 WINDOWS_UNSIGNED_NOTE='Windows installer unsigned: not for distribution'
 
 die() { print -u2 -r -- "release-preflight: $*"; exit 1 }
@@ -65,19 +73,13 @@ mkdir -p -- $out
 case $cmd in
 check)
   tag=${TAG:-}
-  [[ $tag =~ '^v[0-9]+\.[0-9]+\.[0-9]+$' ]] || die "the tag must be vX.Y.Z, got '${tag}'"
+  # T35: the version comes from the tag: digits only, no leading zeros, no suffix.
+  [[ $tag =~ '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ]] || die "the tag must be vMAJOR.MINOR.PATCH (e.g. v0.2.0), got '${tag}'"
   repo=${REPOSITORY:-}
   [[ $repo =~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' ]] || die "REPOSITORY must be owner/name, got '${repo}'"
   ENDPOINT="https://github.com/$repo/releases/latest/download/latest.json"
   [[ -r $TAURI_CONF ]] || die "missing $TAURI_CONF"
-  [[ -r $CARGO_TOML ]] || die "missing $CARGO_TOML"
-  conf=$(/usr/bin/env python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' $TAURI_CONF)
-  # The [package] version: the first `version = "…"` before any other section.
-  cargo=$(/usr/bin/awk '/^\[/{ if (seen) exit; if ($0=="[package]") seen=1; next } seen && /^version *=/ { gsub(/.*= *"|".*/, ""); print; exit }' $CARGO_TOML)
   want=${tag#v}
-  if [[ $conf != $want || $cargo != $want ]]; then
-    die "version mismatch: tag $tag, tauri.conf.json ${conf:-none}, Cargo.toml ${cargo:-none}"
-  fi
 
   sign=false; notarize=false; updater=false
   yes HAS_APPLE_CERTIFICATE && yes HAS_APPLE_CERTIFICATE_PASSWORD && yes HAS_APPLE_SIGNING_IDENTITY && sign=true
@@ -86,11 +88,14 @@ check)
   # A build is «signed» only when it is signed AND notarized; anything less is labelled unsigned.
   unsigned=true
   [[ $sign == true && $notarize == true ]] && unsigned=false
-  # Review fix (S3): never the updater for an unsigned build (no overlay, no key, no tar.gz/.sig).
-  [[ $updater == true && $unsigned == true ]] && updater=false
-  # No latest.json without updater signing, and never for an unsigned build.
+  # T35: the opt-in for an ad-hoc macOS build (no Developer ID signing at all) with the updater key.
+  umac=false
+  [[ ${RELEASE_UNSIGNED_MAC_UPDATES:-} == true && $sign == false && $updater == true ]] && umac=true
+  # Review fix (S3): never the updater for an unsigned build (no overlay, no key, no tar.gz/.sig), unless T35's opt-in.
+  [[ $updater == true && $unsigned == true && $umac == false ]] && updater=false
+  # No latest.json without updater signing, and never for an unsigned build without the opt-in.
   latest=false
-  [[ $updater == true && $unsigned == false ]] && latest=true
+  [[ $updater == true && ( $unsigned == false || $umac == true ) ]] && latest=true
 
   # T30b: Windows. Both Authenticode modes complete is a configuration error, refused before anything is written.
   trusted=false; pfx=false
@@ -120,17 +125,19 @@ check)
   [[ $wbuild == true && $wauth == none ]] && wunsigned=true
 
   /usr/bin/env python3 -I - $out $want $tag $sign $notarize $updater $unsigned $latest $ENDPOINT "$UNSIGNED_NOTE" $repo \
-    $wbuild $wauth $wupdater $wunsigned "$WINDOWS_UNSIGNED_NOTE" $TAURI_CONF <<'PY'
+    $wbuild $wauth $wupdater $wunsigned "$WINDOWS_UNSIGNED_NOTE" $TAURI_CONF $umac "$UNSIGNED_UPDATES_NOTE" <<'PY'
 import json, os, sys
 (out, version, tag, sign, notarize, updater, unsigned, latest, endpoint, note, repo,
- wbuild, wauth, wupdater, wunsigned, wnote, conf) = sys.argv[1:]
+ wbuild, wauth, wupdater, wunsigned, wnote, conf, umac, unote) = sys.argv[1:]
 b = lambda s: s == "true"
 artifact = f"Cortex-{version}-universal{'-UNSIGNED' if b(unsigned) else ''}.zip"
-notes = (note + ".\n\n" if b(unsigned) else "") + f"Cortex {version} for macOS (universal: Apple silicon and Intel).\n"
+# T35: the opt-in's notes say «Not Apple-signed» instead of the unsigned line.
+notes = ((unote if b(umac) else note) + ".\n\n" if b(unsigned) else "") + f"Cortex {version} for macOS (universal: Apple silicon and Intel).\n"
 decision = {
     "tag": tag, "version": version, "repository": repo, "endpoint": endpoint,
     "sign": b(sign), "notarize": b(notarize), "updater": b(updater),
-    "unsigned": b(unsigned), "prerelease": b(unsigned), "latestJson": b(latest),
+    # T35: the opt-in's draft is not a prerelease, so releases/latest finds it once published.
+    "unsigned": b(unsigned), "prerelease": b(unsigned) and not b(umac), "latestJson": b(latest),
     "artifact": artifact,
     "updaterArtifact": f"Cortex-{version}-universal.app.tar.gz" if b(updater) else None,
 }
@@ -140,6 +147,9 @@ if b(updater):
         "bundle": {"createUpdaterArtifacts": False},
         "plugins": {"updater": {"pubkey": os.environ["TAURI_UPDATER_PUBKEY"], "endpoints": [endpoint]}},
     }
+    if b(umac):
+        # T35: what About says («Updates from GitHub (not Apple-signed)»).
+        overlay["plugins"]["cortex"] = {"unsignedMacUpdates": True}
 # T30b: Windows, after every macOS key (those stay byte-identical).
 win = {
     "build": b(wbuild), "authenticode": wauth, "updater": b(wupdater), "unsigned": b(wunsigned),
@@ -150,12 +160,17 @@ win = {
 }
 decision["windows"] = win
 decision["releasePrerelease"] = decision["prerelease"] or win["unsigned"]
+decision["unsignedMacUpdates"] = b(umac)
+if b(umac) and decision["releasePrerelease"]:
+    print("release-preflight: warning: the unsigned Windows installer makes this draft a prerelease: installed apps "
+          "will not see the macOS update (set RELEASE_WINDOWS to false or unset)", file=sys.stderr)
 woverlay = {}
 if win["build"]:
     icons = list(json.load(open(conf)).get("bundle", {}).get("icon", []))
     if "icons/icon.ico" not in icons:
         icons.append("icons/icon.ico")
-    woverlay = {"bundle": {"targets": ["nsis"], "icon": icons, "windows": {"nsis": {"installMode": "currentUser"}}}}
+    # T35: the version from the tag, as overlay-version.json gives it to the macOS build.
+    woverlay = {"version": version, "bundle": {"targets": ["nsis"], "icon": icons, "windows": {"nsis": {"installMode": "currentUser"}}}}
     if win["updater"]:
         woverlay["bundle"]["createUpdaterArtifacts"] = False
         woverlay["plugins"] = {"updater": {"pubkey": os.environ["TAURI_UPDATER_PUBKEY"], "endpoints": [endpoint],
@@ -165,6 +180,7 @@ json.dump(overlay, open(os.path.join(out, "overlay.json"), "w"), indent=2)
 open(os.path.join(out, "notes.md"), "w").write(notes)
 json.dump(woverlay, open(os.path.join(out, "overlay-windows.json"), "w"), indent=2)
 open(os.path.join(out, "release-notes.md"), "w").write(notes + ("\n" + win["notes"] if win["notes"] else ""))
+json.dump({"version": version}, open(os.path.join(out, "overlay-version.json"), "w"), indent=2)
 gh = os.environ.get("GITHUB_OUTPUT")
 if gh:
     val = lambda v: "" if v is None else str(v).lower() if isinstance(v, bool) else v
@@ -176,6 +192,7 @@ if gh:
             f.write(f"windows{k[0].upper()}{k[1:]}={val(win[k])}\n")
         f.write(f"windowsOverlay={json.dumps(woverlay, separators=(',', ':'))}\n")
         f.write(f"releasePrerelease={val(decision['releasePrerelease'])}\n")
+        f.write(f"unsignedMacUpdates={val(decision['unsignedMacUpdates'])}\n")
 print(json.dumps({k: decision[k] for k in ["version", "sign", "notarize", "updater", "unsigned", "latestJson", "artifact"]}))
 PY
   ;;

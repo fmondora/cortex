@@ -43,7 +43,7 @@ const initialPipelines = usePipelines.getState()
 export function resetStore() {
   resetResume()
   useUpdates.setState({ view: null, error: null })
-  useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, settingsSection: 'appearance', boot: null, api: null, prefersDark: false, projectError: null })
+  useApp.setState({ ...initial, settings: DEFAULT_SETTINGS, selection: { kind: 'none' }, sessionOnly: false, settingsOpen: false, aboutOpen: false, settingsSection: 'appearance', boot: null, api: null, prefersDark: false, projectError: null })
   useChats.setState({ ...initialChats, api: null, indexes: {}, convs: {}, current: {}, turns: {}, errors: {}, drafts: {}, locks: {}, lockVersion: 0 })
   useWork.setState({
     ...initialWork,
@@ -1290,19 +1290,22 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     chatToNewSession: vi.fn(async (_p: string, chatId: string) => summaryOf(db.get(chatId)!)),
     smokeChatTerminalReport: vi.fn(async () => undefined),
     smokeTerminalModeReport: vi.fn(async () => undefined),
-    updaterStatus: vi.fn(async (): Promise<UpdateView> => ({ configured: false, currentVersion: '0.1.0', state: { kind: 'notConfigured' }, update: null, recordsOnly: true })),
-    updaterWindowShown: vi.fn(async (): Promise<UpdateView> => ({ configured: false, currentVersion: '0.1.0', state: { kind: 'notConfigured' }, update: null, recordsOnly: true })),
+    updaterStatus: vi.fn(async (): Promise<UpdateView> => inertUpdateView()),
+    updaterWindowShown: vi.fn(async (): Promise<UpdateView> => inertUpdateView()),
     updaterCheck: vi.fn(async (): Promise<UpdateView> => {
-      throw { kind: 'notAvailable', message: 'Updates are not configured in this build.' }
+      throw { kind: 'notAvailable', message: 'Updates are not available in this build (no updater key).' }
     }),
-    updaterInstall: vi.fn(async (): Promise<UpdateView> => {
-      throw { kind: 'notAvailable', message: 'There is no update to install.' }
+    updaterDownload: vi.fn(async (): Promise<UpdateView> => {
+      throw { kind: 'notAvailable', message: 'There is no update to download.' }
     }),
-    updaterRestart: vi.fn(async () => undefined),
-    updaterInstallAndRestart: vi.fn(async (): Promise<UpdateView> => {
-      throw { kind: 'notAvailable', message: 'There is no downloaded update to install.' }
+    updaterCancel: vi.fn(async (): Promise<UpdateView> => inertUpdateView()),
+    updaterLater: vi.fn(async (): Promise<UpdateView> => {
+      throw { kind: 'notAvailable', message: 'There is no downloaded update.' }
     }),
-    smokeUpdatesReport: vi.fn(async () => undefined),
+    updaterRestartNow: vi.fn(async (): Promise<UpdateView> => {
+      throw { kind: 'notAvailable', message: 'There is no downloaded update.' }
+    }),
+    smokeUpdatesReport: vi.fn(async () => ''),
     setTerminalAppearance: vi.fn(async () => undefined),
     smokeTerminalThemeReport: vi.fn(async () => undefined),
     loadState: vi.fn(async () => structuredClone(appState)),
@@ -1339,3 +1342,18 @@ export function emptyMap(placeId: string): AgenticMap {
   return { placeId, root: '/tmp/x', bot: false, instructions: [], agents: [], commands: [], skills: [], hooks: [], mcp: [], plugins: [], marketplaceFile: null, pipelines: [], platforms: [], warnings: [], truncated: false, elapsedMs: 1 }
 }
 export const fakeApi = (boot: BootInfo = makeBoot()) => fakeBackend(boot).api
+
+/** T35: the update view of a build without an updater key (the fake backend's default). */
+export function inertUpdateView(): UpdateView {
+  return {
+    configured: false,
+    currentVersion: '0.1.0',
+    commit: 'abc1234',
+    buildDate: '2026-12-14',
+    unsignedUpdates: false,
+    blocked: null,
+    state: { kind: 'notConfigured' },
+    update: null,
+    recordsOnly: true,
+  }
+}

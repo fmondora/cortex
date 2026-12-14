@@ -20,6 +20,14 @@
 # files and refuses a planted, missing or non-regular one and a decision.json that disagrees with the build's
 # outputs (H1); every upload is an exact file list, publish downloads each artifact into its own folder and checks
 # the asset set before `gh release create`; `sign` and `sign-windows` read contents (M7).
+# T35 (docs/impl/T35-updates-in-about.md): the version comes from the tag, so a tag that differs from the committed
+# versions now passes (overlay-version.json carries it) and a tag outside vMAJOR.MINOR.PATCH fails; the golden
+# digests ignore the one new decision key (`unsignedMacUpdates`, last) and the one new step output (last). Then
+# RELEASE_UNSIGNED_MAC_UPDATES {unset, false, TRUE, true} × updater key {none, secret only, pubkey only, both} × Apple
+# {none, signing only, all}: only `true` + both + no Developer ID changes anything (updater, overlay with
+# plugins.cortex, latest.json macOS keys, no prerelease, «Not Apple-signed» notes, exact asset set); every other run
+# has the digest of the same run without the variable; Windows never gets an unsigned updater; stamp-version.py on
+# copies of the real files; scripts/tauri.mjs (dry run) adds CFBundleVersion; the workflow wiring of the opt-in.
 set -u
 cd "${0:A:h}/.."
 PRE=scripts/release-preflight.sh
@@ -63,36 +71,52 @@ run() {
   done
   local pub=""; (( ${@[(Ie)PUBKEY]} )) && pub=$PUB
   local rw=""; (( ${@[(Ie)NOWIN]} )) && rw=false; (( ${@[(Ie)WIN]} )) && rw=true
+  # T35: OPTIN sets RELEASE_UNSIGNED_MAC_UPDATES=true; UMAC_VALUE sets any other value.
+  local um=${UMAC_VALUE-}; (( ${@[(Ie)OPTIN]} )) && um=true
   env TAG=$tag REPOSITORY=${REPO_UNDER_TEST-fmondora/cortex} TAURI_CONF=${CONF_UNDER_TEST-$W/fx/tauri.conf.json} CARGO_TOML=$W/fx/Cargo.toml TAURI_UPDATER_PUBKEY=$pub \
-    RELEASE_WINDOWS=$rw GITHUB_OUTPUT=$d/github-output $has zsh $PRE check $d/out > $d/stdout 2> $d/stderr
+    RELEASE_WINDOWS=$rw RELEASE_UNSIGNED_MAC_UPDATES=$um GITHUB_OUTPUT=$d/github-output $has zsh $PRE check $d/out > $d/stdout 2> $d/stderr
   print -r -- $? > $d/code
 }
 code() { cat $W/runs/$1/code }
 field() { /usr/bin/python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(str(v).lower() if isinstance(v,bool) else v)' $W/runs/$1/out/decision.json $2 }
 overlay() { /usr/bin/python3 -I -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])), sort_keys=True))' $W/runs/$1/out/overlay.json }
 
-# 1. Versions.
+# 1. Versions. T35: the version comes from the tag; the committed versions are no longer compared with it.
 fixture 0.1.1 0.1.1
 run match v0.1.1
 [[ $(code match) == 0 ]] || no "matching tag: exit $(code match) ($(cat $W/runs/match/stderr))"
+vcheck() { # <run> <version>: decision, artifact and overlay-version.json carry the tag's version
+  [[ $(code $1) == 0 ]] || { no "$1: exit $(code $1) ($(cat $W/runs/$1/stderr))"; return }
+  [[ $(field $1 version) == $2 && $(field $1 artifact) == Cortex-$2-universal-UNSIGNED.zip ]] || no "$1: version $(field $1 version), artifact $(field $1 artifact)"
+  [[ $(cat $W/runs/$1/out/overlay-version.json) == "{
+  \"version\": \"$2\"
+}" ]] || no "$1: overlay-version.json $(cat $W/runs/$1/out/overlay-version.json)"
+  grep -qx "version=$2" $W/runs/$1/github-output || no "$1: step output version"
+}
+vcheck match 0.1.1
 run tag-differs v0.1.2
-[[ $(code tag-differs) != 0 ]] || no "tag ≠ versions passed"
-grep -q 'tag v0.1.2, tauri.conf.json 0.1.1, Cargo.toml 0.1.1' $W/runs/tag-differs/stderr || no "tag mismatch not named: $(cat $W/runs/tag-differs/stderr)"
-run bad-tag 0.1.1
-[[ $(code bad-tag) != 0 ]] || no "a tag without v passed"
+vcheck tag-differs 0.1.2
 fixture 0.1.1 0.1.0
-run cargo-differs v0.1.1
-[[ $(code cargo-differs) != 0 ]] || no "Cargo.toml ≠ tag passed"
-grep -q 'tag v0.1.1, tauri.conf.json 0.1.1, Cargo.toml 0.1.0' $W/runs/cargo-differs/stderr || no "Cargo mismatch not named: $(cat $W/runs/cargo-differs/stderr)"
+run cargo-differs v0.2.0
+vcheck cargo-differs 0.2.0
 fixture 0.2.0 0.1.1
 run conf-differs v0.1.1
-[[ $(code conf-differs) != 0 ]] || no "tauri.conf.json ≠ tag passed"
-grep -q 'tauri.conf.json 0.2.0' $W/runs/conf-differs/stderr || no "conf mismatch not named"
-[[ -e $W/runs/tag-differs/out/decision.json || -e $W/runs/cargo-differs/out/decision.json ]] && no "a failed preflight wrote a decision"
+vcheck conf-differs 0.1.1
+fixture 0.1.1 0.1.1
+run v-ten v10.20.30
+vcheck v-ten 10.20.30
+nbad=0
+for t in 0.1.1 v0.1 v0.1.1.1 v0.1.1-beta v0.1.1+1 v01.1.1 v0.01.1 'v0.1.1 ' V0.1.1 vx.y.z v ''; do
+  (( nbad++ ))
+  run bad-tag-$nbad "$t"
+  [[ $(code bad-tag-$nbad) != 0 ]] || no "the tag '$t' passed"
+  grep -q 'the tag must be vMAJOR.MINOR.PATCH' $W/runs/bad-tag-$nbad/stderr || no "the tag '$t': not named ($(cat $W/runs/bad-tag-$nbad/stderr))"
+  [[ -e $W/runs/bad-tag-$nbad/out/decision.json ]] && no "the tag '$t': a failed preflight wrote a decision"
+done
 REPO_UNDER_TEST="" run no-repo v0.1.1
 [[ $(code no-repo) != 0 ]] || no "a run without REPOSITORY passed"
 grep -q "REPOSITORY must be owner/name" $W/runs/no-repo/stderr || no "missing REPOSITORY not named"
-echo "release: versions: match ok, tag/conf/Cargo mismatches refused, REPOSITORY required"
+echo "release: versions from the tag (v0.1.2 over 0.1.1, v0.2.0 over Cargo 0.1.0, v10.20.30); $nbad malformed tags refused; REPOSITORY required"
 
 # 2. Secret combinations.
 fixture 0.1.1 0.1.1
@@ -178,6 +202,7 @@ digest() { /usr/bin/python3 -I - $W/runs/$1 <<'PY'
 import hashlib, json, os, sys
 d = sys.argv[1]; o = os.path.join(d, "out")
 dec = json.load(open(os.path.join(o, "decision.json"))); dec.pop("windows", None); dec.pop("releasePrerelease", None)
+dec.pop("unsignedMacUpdates", None)  # T35: the one new key, last
 parts = [json.dumps(dec, indent=2).encode(), open(os.path.join(o, "overlay.json"), "rb").read(),
          open(os.path.join(o, "notes.md"), "rb").read(), open(os.path.join(d, "stdout"), "rb").read(),
          b"".join(open(os.path.join(d, "github-output"), "rb").readlines()[:8])]
@@ -218,7 +243,7 @@ want = {"build": True, "authenticode": w, "updater": upd, "unsigned": not signed
         "updaterArtifact": "Cortex-0.1.1-x64-setup.exe" if upd else None}
 for key, v in want.items():
     chk(win.get(key) == v, f"windows.{key} = {win.get(key)!r}, want {v!r}")
-chk(list(dec)[-2:] == ["windows", "releasePrerelease"], f"the T30b keys are not after the macOS ones: {list(dec)}")
+chk(list(dec)[-3:] == ["windows", "releasePrerelease", "unsignedMacUpdates"], f"the T30b/T35 keys are not after the macOS ones: {list(dec)}")
 chk(dec.get("releasePrerelease") == ((not m) or (not signed)), f"releasePrerelease = {dec.get('releasePrerelease')}")
 ov = json.load(open(os.path.join(o, "overlay-windows.json")))
 b = ov.get("bundle", {})
@@ -425,6 +450,141 @@ for n in none all win-m1-none-k1 win-m1-pfx-k1 win-m0-trusted-k1 win-m0-pfx-k0 w
 done
 echo "release: assets: exactly the draft's files in $aruns decisions; planted, missing, symlinked, mismatched refused"
 
+# 3f. T35: RELEASE_UNSIGNED_MAC_UPDATES. Only `true`, with the updater key (secret + pubkey) and no Developer ID
+# signing, changes anything; every other run has the digest of the same run without the variable.
+t35runs=0
+# t35 <name> <value|-> <secrets…>: one run with the variable set to <value> ('-': unset).
+t35() { local n=$1 v=$2; shift 2; if [[ $v == - ]]; then UMAC_VALUE="" run $n v0.1.1 $@; else UMAC_VALUE=$v run $n v0.1.1 $@; fi; (( t35runs++ )) }
+for apple in none sign all; do for key in none secret pubkey both; do
+  a=()
+  [[ $apple == sign ]] && a+=($SIGN)
+  [[ $apple == all ]] && a+=($SIGN $NOTARY)
+  [[ $key == secret || $key == both ]] && a+=(TAURI_SIGNING_PRIVATE_KEY)
+  [[ $key == pubkey || $key == both ]] && a+=(PUBKEY)
+  t35 t35-$apple-$key-unset - $a
+  [[ $(code t35-$apple-$key-unset) == 0 ]] || { no "t35-$apple-$key-unset: exit $(code t35-$apple-$key-unset)"; continue }
+  ref=$(digest t35-$apple-$key-unset)
+  [[ $(field t35-$apple-$key-unset unsignedMacUpdates) == false ]] || no "t35-$apple-$key-unset: unsignedMacUpdates without the variable"
+  grep -qx "unsignedMacUpdates=false" $W/runs/t35-$apple-$key-unset/github-output || no "t35-$apple-$key-unset: step output unsignedMacUpdates"
+  for v in false TRUE yes 1 true; do
+    n=t35-$apple-$key-$v
+    t35 $n $v $a
+    [[ $(code $n) == 0 ]] || { no "$n: exit $(code $n)"; continue }
+    if [[ $v == true && $apple == none && $key == both ]]; then
+      [[ $(digest $n) != $ref ]] || no "$n: the opt-in changed nothing"
+      continue
+    fi
+    [[ $(digest $n) == $ref ]] || no "$n: differs from the same run without the variable"
+    [[ $(field $n unsignedMacUpdates) == false ]] || no "$n: unsignedMacUpdates"
+    cmp -s $W/runs/$n/out/overlay.json $W/runs/t35-$apple-$key-unset/out/overlay.json || no "$n: overlay differs"
+  done
+done; done
+# The opt-in run: the updater, the overlay with plugins.cortex, the macOS keys of latest.json, no prerelease.
+n=t35-none-both-true
+/usr/bin/python3 -I - $W/runs/$n $PUB <<'PY' > $W/runs/$n/check 2>&1 || no "$n: $(tr '\n' ';' < $W/runs/$n/check)"
+import json, os, sys
+d, pub = sys.argv[1:]
+o = os.path.join(d, "out")
+dec = json.load(open(os.path.join(o, "decision.json")))
+want = {"sign": False, "notarize": False, "updater": True, "unsigned": True, "prerelease": False, "latestJson": True,
+        "artifact": "Cortex-0.1.1-universal-UNSIGNED.zip", "updaterArtifact": "Cortex-0.1.1-universal.app.tar.gz",
+        "releasePrerelease": False, "unsignedMacUpdates": True}
+for k, v in want.items():
+    assert dec[k] == v, (k, dec[k], v)
+assert dec["windows"]["build"] is False and dec["windows"]["updater"] is False, dec["windows"]
+ov = json.load(open(os.path.join(o, "overlay.json")))
+assert ov == {"bundle": {"createUpdaterArtifacts": False},
+              "plugins": {"updater": {"pubkey": pub, "endpoints": ["https://github.com/fmondora/cortex/releases/latest/download/latest.json"]},
+                          "cortex": {"unsignedMacUpdates": True}}}, ov
+notes = open(os.path.join(o, "notes.md")).read()
+assert notes.startswith("Not Apple-signed (ad-hoc build), not for distribution:"), notes
+assert "Unsigned build" not in notes, notes
+assert "Cortex 0.1.1 for macOS" in notes, notes
+assert open(os.path.join(o, "release-notes.md")).read() == notes
+gh = open(os.path.join(d, "github-output")).read().splitlines()
+for line in ("updater=true", "latestJson=true", "prerelease=false", "releasePrerelease=false", "unsignedMacUpdates=true", "sign=false"):
+    assert line in gh, line
+assert gh[-1] == "unsignedMacUpdates=true", gh[-1]
+PY
+o=$W/runs/$n/out
+zsh $PRE latest $o --darwin $W/fake.sig > $W/runs/$n/latest-out 2>&1 || no "$n: latest failed: $(cat $W/runs/$n/latest-out)"
+[[ $(latest_keys $n) == $MACKEYS ]] || no "$n: latest.json platforms $(latest_keys $n)"
+grep -q 'Not Apple-signed' $o/latest.json || no "$n: latest.json notes do not say «Not Apple-signed»"
+zsh $PRE latest $o --windows $W/fake-win.sig > /dev/null 2>&1 && no "$n: latest took a Windows signature"
+# The exact asset set: the UNSIGNED zip, the .app.tar.gz, its .sig and latest.json.
+A=$W/assets/$n; rm -rf $A; mkdir -p $A
+[[ $(want_assets $n | tr '\n' ' ') == "Cortex-0.1.1-universal-UNSIGNED.zip Cortex-0.1.1-universal.app.tar.gz Cortex-0.1.1-universal.app.tar.gz.sig latest.json " ]] \
+  || no "$n: expected assets $(want_assets $n | tr '\n' ' ')"
+want_assets $n | while IFS= read -r f; do print -r -- x > $A/$f; done
+E=($(assets_env $n))
+env $E zsh $PRE assets $o $A > /dev/null 2>&1 || no "$n: assets refused the exact set"
+rm $A/latest.json
+env $E zsh $PRE assets $o $A > /dev/null 2>&1 && no "$n: assets accepted the set without latest.json"
+print -r -- x > $A/latest.json; print -r -- x > $A/Cortex-0.1.1-x64-setup.exe
+env $E zsh $PRE assets $o $A > /dev/null 2>&1 && no "$n: assets accepted a Windows installer"
+# Windows never gets an unsigned updater: the opt-in with RELEASE_WINDOWS=true builds the UNSIGNED installer, no .sig,
+# no Windows keys, and the draft becomes a prerelease again (with a warning); with a .pfx the Windows updater is T30's.
+t35 t35-win-unsigned true TAURI_SIGNING_PRIVATE_KEY PUBKEY WIN
+n=t35-win-unsigned
+if [[ $(code $n) == 0 ]]; then
+  [[ $(/usr/bin/python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); w=d["windows"]; print(d["unsignedMacUpdates"], w["build"], w["unsigned"], w["updater"], w["updaterArtifact"], d["prerelease"], d["releasePrerelease"])' $W/runs/$n/out/decision.json) == "True True True False None False True" ]] \
+    || no "$n: Windows got an updater, or the prerelease rule is wrong"
+  grep -q "installed apps will not see the macOS update" $W/runs/$n/stderr || no "$n: no warning about the prerelease"
+  [[ $(/usr/bin/python3 -I -c 'import json,sys; o=json.load(open(sys.argv[1])); print("plugins" in o, o.get("version"))' $W/runs/$n/out/overlay-windows.json) == "False 0.1.1" ]] \
+    || no "$n: the Windows overlay has an updater or no version"
+  zsh $PRE latest $W/runs/$n/out --darwin $W/fake.sig --windows $W/fake-win.sig > /dev/null 2>&1 && no "$n: latest took a Windows signature"
+  zsh $PRE latest $W/runs/$n/out --darwin $W/fake.sig > /dev/null 2>&1 || no "$n: latest for macOS failed"
+  [[ $(latest_keys $n) == $MACKEYS ]] || no "$n: latest.json platforms $(latest_keys $n)"
+else
+  no "$n: exit $(code $n)"
+fi
+t35 t35-win-pfx true TAURI_SIGNING_PRIVATE_KEY PUBKEY $PFX
+[[ $(/usr/bin/python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); w=d["windows"]; print(d["unsignedMacUpdates"], w["authenticode"], w["updater"], d["releasePrerelease"])' $W/runs/t35-win-pfx/out/decision.json 2>/dev/null) == "True pfx True False" ]] \
+  || no "t35-win-pfx: the Windows decision is not T30's"
+t35 t35-win-none true TAURI_SIGNING_PRIVATE_KEY PUBKEY
+[[ $(field t35-win-none releasePrerelease) == false ]] || no "t35-win-none: a prerelease"
+[[ -s $W/runs/t35-win-none/stderr ]] && no "t35-win-none: warns without reason: $(cat $W/runs/t35-win-none/stderr)"
+# The Windows overlay carries the tag's version (T35).
+[[ $(/usr/bin/python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version"))' $W/runs/win-m1-pfx-k1/out/overlay-windows.json) == 0.1.1 ]] || no "overlay-windows.json without the version"
+echo "release: T35 opt-in: $t35runs runs; only true + updater key + no Developer ID changes the build (updater, latest.json macOS keys, no prerelease, «Not Apple-signed»); Windows never unsigned-updated"
+
+# 3g. T35: stamp-version.py on copies of the real files; scripts/tauri.mjs (dry run) adds CFBundleVersion.
+S=$W/stamp; rm -rf $S; mkdir -p $S/src-tauri
+cp package.json package-lock.json $S/ && cp src-tauri/Cargo.toml src-tauri/Cargo.lock $S/src-tauri/
+/usr/bin/python3 -I scripts/stamp-version.py 0.2.0 $S > $W/stamp.out 2>&1 || no "stamp-version failed: $(cat $W/stamp.out)"
+/usr/bin/python3 -I - . $S 0.2.0 <<'PY' > $W/stamp.check 2>&1 || no "stamp-version: $(tr '\n' ';' < $W/stamp.check)"
+import difflib, json, re, sys
+src, dst, v = sys.argv[1:]
+want = {"package.json": 1, "package-lock.json": 2, "src-tauri/Cargo.toml": 1, "src-tauri/Cargo.lock": 1}
+for f, n in want.items():
+    a = open(f"{src}/{f}").read().splitlines(); b = open(f"{dst}/{f}").read().splitlines()
+    changed = [l for l in difflib.unified_diff(a, b, lineterm="", n=0) if l.startswith("+") and not l.startswith("+++")]
+    assert len(changed) == n and all(v in l for l in changed), (f, changed)
+assert json.load(open(f"{dst}/package.json"))["version"] == v
+lock = json.load(open(f"{dst}/package-lock.json"))
+assert lock["version"] == v and lock["packages"][""]["version"] == v
+assert re.search(r'(?m)^\[package\]\nname = "cortex-tauri"\nversion = "%s"' % re.escape(v), open(f"{dst}/src-tauri/Cargo.toml").read())
+assert re.search(r'(?m)^name = "cortex-tauri"\nversion = "%s"' % re.escape(v), open(f"{dst}/src-tauri/Cargo.lock").read())
+PY
+for bad in 0.2 v0.2.0 0.2.0-beta 01.2.0; do
+  cp -p $S/package.json $W/stamp.before
+  /usr/bin/python3 -I scripts/stamp-version.py $bad $S > /dev/null 2>&1 && no "stamp-version took '$bad'"
+  cmp -s $S/package.json $W/stamp.before || no "stamp-version '$bad' wrote a file"
+done
+HEADC=$(git rev-parse --short=7 HEAD)
+dry() { env CORTEX_TAURI_DRY_RUN=1 CORTEX_COMMIT= node scripts/tauri.mjs "$@" }
+[[ $(dry build --ci --config x.json 2>/dev/null) == "[\"build\",\"--config\",\"{\\\"bundle\\\":{\\\"macOS\\\":{\\\"bundleVersion\\\":\\\"$HEADC\\\"}}}\",\"--ci\",\"--config\",\"x.json\"]" ]] \
+  || no "tauri.mjs build: $(dry build --ci --config x.json)"
+[[ $(env CORTEX_TAURI_DRY_RUN=1 CORTEX_COMMIT=0123456789abcdef node scripts/tauri.mjs bundle) == '["bundle","--config","{\"bundle\":{\"macOS\":{\"bundleVersion\":\"0123456\"}}}"]' ]] \
+  || no "tauri.mjs bundle with CORTEX_COMMIT"
+[[ $(env CORTEX_TAURI_DRY_RUN=1 CORTEX_COMMIT='x; rm' node scripts/tauri.mjs build) == "[\"build\",\"--config\",\"{\\\"bundle\\\":{\\\"macOS\\\":{\\\"bundleVersion\\\":\\\"$HEADC\\\"}}}\"]" ]] \
+  || no "tauri.mjs: a non-hex CORTEX_COMMIT was used"
+for c in dev 'signer sign' info; do
+  [[ $(env CORTEX_TAURI_DRY_RUN=1 node scripts/tauri.mjs ${=c}) != *bundleVersion* ]] || no "tauri.mjs adds a config to '$c'"
+done
+[[ $(/usr/bin/python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["scripts"]["tauri"])' package.json) == "node scripts/tauri.mjs" ]] || no "npm run tauri does not go through scripts/tauri.mjs"
+echo "release: stamp-version.py changes only the five version lines; tauri.mjs adds CFBundleVersion $HEADC to build/bundle only"
+
 # 4. No secret value anywhere: stdout, stderr, step outputs, written files.
 if grep -rl "SENTINEL-" $W/runs $W/latest*.out > $W/leaks 2>/dev/null; then no "secret values leaked into: $(tr '\n' ' ' < $W/leaks)"; fi
 grep -q "SENTINEL-" $PRE && no "the script names a sentinel"
@@ -472,7 +632,8 @@ for k in ("build", "sign", "publish"):
 chk(bj.get("permissions") == {"contents": "read"}, "release: build permissions must be contents: read")
 chk(sj.get("permissions") == {"contents": "read"}, "release: sign must read contents only (T34 M7: it checks out the lockfile)")
 chk(pj.get("permissions") == {"contents": "write"}, "release: publish permissions must be contents: write only")
-chk(sj.get("needs") == "build" and sj.get("if") == "needs.build.outputs.sign == 'true'", "release: sign does not follow build or is not gated on sign")
+# T35: sign also runs for the ad-hoc build with the opt-in (updater signing only).
+chk(sj.get("needs") == "build" and sj.get("if") == "needs.build.outputs.sign == 'true' || needs.build.outputs.unsignedMacUpdates == 'true'", "release: sign does not follow build or is not gated on sign / the opt-in")
 # T30b: publish needs every job; the optional ones may be skipped, never failed.
 chk(sorted(pj.get("needs", [])) == sorted(["build", "sign"] + WIN), "release: publish does not follow every job")
 for k in ["sign"] + WIN:
@@ -509,15 +670,48 @@ def fingerprint(job):
         if s_.get("id") == "pre":
             s_["env"] = {k: v for k, v in s_["env"].items() if k in ("TAG", "REPOSITORY", "TAURI_UPDATER_PUBKEY", "HAS_TAURI_SIGNING_PRIVATE_KEY") or k.startswith("HAS_APPLE")}
     return hashlib.sha256(json.dumps(sts, sort_keys=True).encode()).hexdigest()
-# T34 (H1): only the upload steps changed (an exact file list instead of the folder).
+def fingerprint_t34(job):
+    # T35's changes taken out again: the steps must then be T34's exactly.
+    import hashlib
+    sts = json.loads(json.dumps(jobs.get(job, {}).get("steps", [])))
+    sts = [s_ for s_ in sts if s_.get("name") != "Version from the tag"]
+    for s_ in sts:
+        if s_.get("id") == "pre":
+            s_["env"] = {k: v for k, v in s_["env"].items() if k in ("TAG", "REPOSITORY", "TAURI_UPDATER_PUBKEY", "HAS_TAURI_SIGNING_PRIVATE_KEY") or k.startswith("HAS_APPLE")}
+        if "run" in s_:
+            s_["run"] = s_["run"].replace(' --config "$OUT/overlay-version.json"', "")
+            s_["run"] = s_["run"].replace('\nif [ "$UNSIGNED_MAC_UPDATES" = true ] && { [ "$OPT_IN" != true ] || [ "$HAS_CERT" = true ]; }; then echo "the build was made for unsigned macOS updates, this job does not opt in"; exit 1; fi', "")
+        if s_.get("name") == "Same signing decision as the build":
+            s_["env"].pop("UNSIGNED_MAC_UPDATES", None); s_["env"].pop("OPT_IN", None)
+        if s_.get("name") == "Sign the .app (Developer ID, hardened runtime)":
+            s_.pop("if", None)
+    return hashlib.sha256(json.dumps(sts, sort_keys=True).encode()).hexdigest()
+# T34 (H1): only the upload steps changed (an exact file list instead of the folder). T35: with T35's changes taken
+# out (the stamp step, overlay-version.json, the opt-in re-check, the codesign gate) the steps are T34's.
 for job, want in (("build", "c68792b6194572c971b07878c0bcd7b5911f1fbcf97b8edae20e09e2f1763441"),
                   ("sign", "cb36e96f217714b01328779d0992fd199df4b27b84e5c317433a444bafee94be")):
-    chk(fingerprint(job) == want, f"release: the steps of the macOS job {job} changed")
+    chk(fingerprint_t34(job) == want, f"release: the steps of the macOS job {job} changed beyond T35")
+# T35: the opt-in's wiring.
+chk(bj.get("outputs", {}).get("unsignedMacUpdates") == "${{ steps.pre.outputs.unsignedMacUpdates }}", "release: build does not output unsignedMacUpdates")
+chk(next((s_ for s_ in bj["steps"] if s_.get("id") == "pre"), {}).get("env", {}).get("RELEASE_UNSIGNED_MAC_UPDATES") == "${{ vars.RELEASE_UNSIGNED_MAC_UPDATES }}", "release: the opt-in variable not passed to the preflight")
+stamp_i = next((i for i, s_ in enumerate(bj["steps"]) if "stamp-version.py" in s_.get("run", "")), None)
+npm_i = next((i for i, s_ in enumerate(bj["steps"]) if s_.get("run", "") == "npm ci"), None)
+chk(stamp_i is not None and npm_i is not None and stamp_i < npm_i, "release: build does not stamp the version before npm ci and the tests")
+bws_ = jobs.get("build-windows", {}).get("steps", [])
+wst = next((i for i, s_ in enumerate(bws_) if "stamp-version.py" in s_.get("run", "")), None)
+wct = next((i for i, s_ in enumerate(bws_) if "cargo test" in s_.get("run", "")), None)
+chk(wst is not None and wct is not None and wst < wct, "release: build-windows does not stamp the version before cargo test")
+sss = sj.get("steps", [])
+cs_ = next((s_ for s_ in sss if "codesign --force" in s_.get("run", "")), {})
+chk(cs_.get("if") == "needs.build.outputs.sign == 'true'", "release: codesign (Developer ID) not gated on sign")
+dec_ = next((s_ for s_ in sss if s_.get("name") == "Same signing decision as the build"), {})
+chk(dec_.get("env", {}).get("OPT_IN") == "${{ vars.RELEASE_UNSIGNED_MAC_UPDATES == 'true' }}" and "$UNSIGNED_MAC_UPDATES" in dec_.get("run", ""), "release: sign does not re-check the opt-in")
 chk("release-preflight.sh check" in pre["run"], "release: preflight not called")
 build = next(s_ for s_ in st if "tauri -- build" in s_.get("run", ""))
 chk(names.index(pre.get("name")) < st.index(build), "release: build before preflight")
 chk("--target universal-apple-darwin --bundles app" in build["run"], "release: not a universal .app build")
-chk('--config "$OUT/overlay.json"' in build["run"], "release: overlay not passed")
+chk('--config "$OUT/overlay.json" --config "$OUT/overlay-version.json"' in build["run"], "release: overlay and overlay-version not passed")
+chk(build["run"].strip().startswith("OUT=") and "npm run tauri -- build" in build["run"], "release: the macOS build does not go through npm run tauri (CFBundleVersion)")
 chk("env" not in build and "APPLE_" not in build["run"], "release: the build step gets signing material")
 for c in ("tsc --noEmit", "npm test", "cargo test"):
     i = next((k for k, s_ in enumerate(st) if c in s_.get("run", "")), None)
@@ -723,6 +917,6 @@ fi
 (( SECONDS <= 60 )) || no "the smoke took ${SECONDS} s (target: 60 s at most)"
 
 if (( fail == 0 )); then
-  echo "{\"smoke\":\"ok\",\"versions\":\"ok\",\"combinations\":8,\"latestJson\":\"signed+updater only\",\"sentinelsLeaked\":0,\"workflows\":\"ok\",\"t25bGolden\":${#GOLD},\"windowsCombinations\":$wruns,\"seconds\":$SECONDS}"
+  echo "{\"smoke\":\"ok\",\"versions\":\"ok\",\"combinations\":8,\"latestJson\":\"signed+updater only\",\"sentinelsLeaked\":0,\"workflows\":\"ok\",\"t25bGolden\":${#GOLD},\"windowsCombinations\":$wruns,\"t35OptInRuns\":$t35runs,\"seconds\":$SECONDS}"
 fi
 exit $fail

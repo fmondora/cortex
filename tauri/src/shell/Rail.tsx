@@ -19,6 +19,7 @@ import { AreaMark } from './AreaMark'
 import { AreaIconPicker } from './AreaIconPicker'
 import { useAreaIcon, useAreaIcons } from '../state/areaIcons'
 import { updateFound, useUpdates } from '../state/updates'
+import { About } from './About'
 import { shortcutText } from '../ui/platform'
 import { useWork } from '../state/work'
 import { ActivityDot } from '../ui/ActivityDot'
@@ -294,6 +295,8 @@ export function Rail() {
   const settingsOpen = useApp((s) => s.settingsOpen)
   const updateDot = useUpdates((s) => updateFound(s.view))
   const setSettingsOpen = useApp((s) => s.setSettingsOpen)
+  const aboutOpen = useApp((s) => s.aboutOpen)
+  const setAboutOpen = useApp((s) => s.setAboutOpen)
   const app = useAppTheme()
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const addProject = useApp((s) => s.addProject)
@@ -417,7 +420,7 @@ export function Rail() {
         <RailBots />
       </nav>
 
-      <div className="flex w-full flex-col items-center gap-1 border-t border-line pt-3 pb-4">
+      <div className="relative flex w-full flex-col items-center gap-1 border-t border-line pt-3 pb-4">
         <button
           type="button"
           onClick={toggleSidebar2}
@@ -439,13 +442,23 @@ export function Rail() {
         >
           <span className={`relative grid size-10 place-items-center rounded-2xl ${settingsOpen ? 'bg-active' : 'hover:bg-hover'}`}>
             <SettingsIcon className="size-[18px]" aria-hidden />
-            {/* T25a: an update was found (Settings › Updates). */}
-            {updateDot && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-accent" title={L.updateFoundDot} data-testid="update-dot" />}
           </span>
           <span className="text-[10.5px] leading-tight">{L.settings}</span>
         </button>
+        {/* T25a: an update was found. T35 (I34): the dot is its own button and opens About. */}
+        {updateDot && (
+          <button
+            type="button"
+            onClick={() => setAboutOpen(true)}
+            title={L.updateFoundDot}
+            aria-label={L.updateFoundDot}
+            data-testid="update-dot"
+            className="absolute bottom-[54px] left-1/2 ml-3 size-3 rounded-full border-2 border-side bg-accent"
+          />
+        )}
       </div>
       {settingsOpen && <Settings />}
+      {aboutOpen && <About />}
       {menu && (
         <ProjectMenu
           project={menu.project}

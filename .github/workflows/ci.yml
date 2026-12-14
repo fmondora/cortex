@@ -132,6 +132,8 @@ jobs:
 
       # Includes the cfg(windows) tests (t27d_windows, platform::*::windows_tests, the T27b–c twins).
       # The toolchain is the one rust-toolchain.toml pins; --locked: Cargo.lock as committed.
+      # --no-fail-fast: every test binary runs even after one fails, so a red run lists all the Windows failures
+      # (the job still fails on any of them).
       - name: cargo test
         working-directory: tauri/src-tauri
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast

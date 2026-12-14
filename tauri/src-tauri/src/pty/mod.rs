@@ -553,6 +553,17 @@ mod windows_tests {
             }),
         )
         .unwrap();
+        // portable-pty opens the pseudo console with PSEUDOCONSOLE_INHERIT_CURSOR: ConPTY first asks
+        // for the cursor position (`ESC[6n`) and runs nothing until the terminal answers. In the app
+        // xterm.js answers; here the test does.
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < Duration::from_secs(10) {
+            if out.lock().unwrap().windows(4).any(|w| w == b"\x1b[6n") {
+                p.write(b"\x1b[1;1R");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         assert!(p.wait_exit(Duration::from_secs(20)));
         let text = String::from_utf8_lossy(&out.lock().unwrap()).into_owned();
         assert!(text.contains("cortex-conpty"), "{text}");

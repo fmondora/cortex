@@ -360,7 +360,8 @@ mod tests {
 
     #[test]
     fn excluded_prefixes() {
-        let root = PathBuf::from("/tmp");
+        // A root that exists (it is canonicalized): `/tmp` on Unix, the temporary folder on Windows.
+        let root = crate::platform::paths::test_tmp();
         let inside = root.join("cortex-x");
         assert!(under(
             "cortex-x/a.md",

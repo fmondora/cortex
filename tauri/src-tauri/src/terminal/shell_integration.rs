@@ -256,7 +256,7 @@ mod tests {
         assert!(apply(&mut z, d.path()));
         assert_eq!(z.arguments, ["-l"]);
         assert_eq!(z.environment["CORTEX_USER_ZDOTDIR"], "/tmp/mia zdot");
-        assert!(z.environment["ZDOTDIR"].ends_with("shell-integration/zsh"));
+        assert!(Path::new(&z.environment["ZDOTDIR"]).ends_with("shell-integration/zsh"));
         assert!(d.path().join("shell-integration/zsh/.zshenv").is_file());
         let mut z2 = shell("/bin/zsh", &[]);
         apply(&mut z2, d.path());
@@ -265,7 +265,7 @@ mod tests {
         let mut b = shell("/bin/bash", &[]);
         assert!(apply(&mut b, d.path()));
         assert_eq!(b.arguments[0], "--init-file");
-        assert!(b.arguments[1].ends_with("shell-integration/bash/cortex.bash"));
+        assert!(Path::new(&b.arguments[1]).ends_with("shell-integration/bash/cortex.bash"));
         let mut f = shell("/opt/homebrew/bin/fish", &[]);
         assert!(apply(&mut f, d.path()));
         assert_eq!(f.arguments[1], "--init-command");

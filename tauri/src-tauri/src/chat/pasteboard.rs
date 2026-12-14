@@ -124,7 +124,9 @@ pub fn path_of_file_url(url: &str) -> Option<PathBuf> {
     }
     let trimmed = decoded.trim_end_matches('/');
     let p = PathBuf::from(if trimmed.is_empty() { "/" } else { trimmed });
-    p.is_absolute().then_some(p)
+    // `has_root`: on Unix the same as `is_absolute`. Windows has no file paste (T32, out of scope)
+    // and its file URLs (`file:///C:/…`) are not parsed here; the macOS URLs are tested there too.
+    p.has_root().then_some(p)
 }
 
 /// `%XX` escapes decoded into bytes, read as UTF-8 (`None` if an escape is bad or the bytes are not

@@ -5,10 +5,6 @@
   "tauri/src-tauri/src/chat/permissions.rs": {
     "flock": 1
   },
-  "tauri/src-tauri/src/checks.rs": {
-    "/bin/ literal": 1,
-    "/bin/sh": 1
-  },
   "tauri/src-tauri/src/claude_session/hooks.rs": {
     "/bin/sh": 1,
     "cfg(platform)": 3

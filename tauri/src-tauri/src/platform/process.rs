@@ -1446,6 +1446,23 @@ mod imp {
     }
 }
 
+/// Tests: the argv of a command that runs for 30 s with a child of its own, so a stop has a tree to
+/// end (`sleep 30 & sleep 30`; on Windows two `ping`s through cmd.exe, as the tree tests below).
+#[cfg(test)]
+pub(crate) fn test_long_tree_command() -> Vec<String> {
+    #[cfg(windows)]
+    let argv: &[&str] = &[
+        "cmd.exe",
+        "/d",
+        "/s",
+        "/c",
+        "start /b ping -n 30 127.0.0.1 >nul & ping -n 30 127.0.0.1 >nul",
+    ];
+    #[cfg(not(windows))]
+    let argv: &[&str] = &["/bin/sh", "-c", "sleep 30 & sleep 30"];
+    argv.iter().map(|s| s.to_string()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1755,6 +1772,12 @@ mod windows_tests {
         let mut child = spawn_in_group(&mut cmd).unwrap();
         let pid = child.id() as i32;
         wait_exit_no_reap(pid);
+        // The tree is the job: the console host of a child started without our console
+        // (CREATE_NO_WINDOW, a hosted runner) may stay in it a moment after cmd.exe has exited.
+        let t0 = Instant::now();
+        while is_alive(pid) && t0.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         assert!(!is_alive(pid));
         assert_eq!(child.wait().unwrap().code(), Some(3));
         release(pid);
@@ -1765,7 +1788,13 @@ mod windows_tests {
     fn a_batch_file_runs_through_cmd_with_its_arguments() {
         let dir = tempfile::tempdir().unwrap();
         let bat = dir.path().join("echo args.cmd");
-        std::fs::write(&bat, "@echo off\r\necho [%~1][%~2]\r\n").unwrap();
+        // The arguments are echoed through delayed expansion: `echo [%~2]` would hand `x&y` back to
+        // cmd.exe's parser, which runs `y]` as a second command (the arguments arrived intact).
+        std::fs::write(
+            &bat,
+            "@echo off\r\nsetlocal EnableDelayedExpansion\r\nset \"a=%~1\"\r\nset \"b=%~2\"\r\necho [!a!][!b!]\r\n",
+        )
+        .unwrap();
         let out = command(&bat, &["a b", "x&y"])
             .unwrap()
             .stdin(Stdio::null())

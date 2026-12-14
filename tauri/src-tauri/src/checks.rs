@@ -671,7 +671,7 @@ mod tests {
     fn stop_all_ends_a_running_check() {
         let dir = tempfile::tempdir().unwrap();
         let def = CheckDef {
-            command: vec!["/bin/sh".into(), "-c".into(), "sleep 30 & sleep 30".into()],
+            command: platform::process::test_long_tree_command(),
             timeout: 30,
             summary: None,
         };
@@ -684,7 +684,14 @@ mod tests {
         stop_all();
         let r = h.join().unwrap();
         assert_eq!(r.status, CheckStatus::Failed);
-        assert!(r.steps[0].summary.contains("signal"), "{:?}", r.steps);
+        // Ended from outside: by a signal on Unix (no exit code), with the job's exit code on Windows
+        // (no signals there).
+        let step = &r.steps[0];
+        assert!(
+            step.summary.contains("signal") || step.exit.is_some_and(|c| c != 0),
+            "{:?}",
+            r.steps
+        );
         assert!(t0.elapsed() < Duration::from_secs(10));
         assert_eq!(running(), 0);
     }

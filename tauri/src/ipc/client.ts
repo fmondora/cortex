@@ -234,8 +234,9 @@ export type IpcClient = {
   /** T22f: copies (never moves) files into the chat's attachments folder; what cannot be attached comes back with its reason. */
   attachFiles(projectId: string, chatId: string, paths: string[]): Promise<AttachOutcome>
   /** T32a: ⌘V in the composer: Rust reads the files on the pasteboard itself (never a path from here) and copies
-   *  them like a drop; `pending` = the chips already waiting. Both lists empty: no file on the pasteboard. */
-  pasteAttachments(projectId: string, chatId: string, pending: number): Promise<AttachOutcome>
+   *  them like a drop; `pending` = the chips already waiting. Both lists empty: no file on the pasteboard. T32b:
+   *  `names` = the file names the paste event shows; a pasteboard file not named there is refused. */
+  pasteAttachments(projectId: string, chatId: string, pending: number, names: string[]): Promise<AttachOutcome>
   /** T22f: a pasted image's bytes (base64), saved as `pasted-<yyyyMMdd-HHmmss>.png`. */
   attachPasted(projectId: string, chatId: string, base64: string): Promise<Attachment>
   /** T22f: a chip removed before Send: its copy goes (a sent one stays). */
@@ -616,7 +617,7 @@ export const tauriClient: IpcClient = {
   listWorkspaces: (projectId) => call<ChatWorkspace[]>('list_workspaces', { projectId }),
   sendMessage: (projectId, chatId, text, onEvent, attachments) => call<string>('send_message', { projectId, chatId, text, attachments: attachments?.length ? attachments : null, onEvent: channel(onEvent) }),
   attachFiles: (projectId, chatId, paths) => call<AttachOutcome>('attach_files', { projectId, chatId, paths }),
-  pasteAttachments: (projectId, chatId, pending) => call<AttachOutcome>('paste_attachments', { projectId, chatId, pending }),
+  pasteAttachments: (projectId, chatId, pending, names) => call<AttachOutcome>('paste_attachments', { projectId, chatId, pending, names }),
   attachPasted: (projectId, chatId, base64) => call<Attachment>('attach_pasted', { projectId, chatId, data: base64 }),
   discardAttachment: (projectId, chatId, path) => call<void>('discard_attachment', { projectId, chatId, path }),
   readAttachment: async (path) => toBytes(await call<unknown>('read_attachment', { path })),

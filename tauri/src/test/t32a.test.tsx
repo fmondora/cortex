@@ -62,7 +62,7 @@ describe('T32a: ⌘V of files', () => {
     expect(notPrevented).toBe(false)
     await waitFor(() => expect(chipNames()).toEqual(['a.png', 'b.pdf', 'c.md']))
     expect(be.api.pasteAttachments).toHaveBeenCalledTimes(1)
-    expect(be.api.pasteAttachments).toHaveBeenCalledWith(P, CHAT, 0)
+    expect(be.api.pasteAttachments).toHaveBeenCalledWith(P, CHAT, 0, expect.arrayContaining(['a.png', 'b.pdf', 'c.md']))
     // File URLs win: the icon image is not pasted as bytes.
     expect(be.api.attachPasted).not.toHaveBeenCalled()
     expect(chipNames().some((n) => n?.startsWith('pasted-'))).toBe(false)
@@ -71,7 +71,7 @@ describe('T32a: ⌘V of files', () => {
     // Pasted again: the chips already pending are counted by Rust.
     fireEvent.paste(box(), { clipboardData: finderCopy() })
     await waitFor(() => expect(chips()).toHaveLength(6))
-    expect(be.api.pasteAttachments).toHaveBeenLastCalledWith(P, CHAT, 3)
+    expect(be.api.pasteAttachments).toHaveBeenLastCalledWith(P, CHAT, 3, expect.any(Array))
     // Send carries every pasted file.
     fireEvent.change(box(), { target: { value: 'Look' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
@@ -87,7 +87,7 @@ describe('T32a: ⌘V of files', () => {
     be.attach.pasteboard = ['/tmp/u/x.png', '/tmp/u/y.png', '/tmp/u/z.png']
     fireEvent.paste(box(), { clipboardData: finderCopy() })
     await waitFor(() => expect(chips()).toHaveLength(10))
-    expect(be.api.pasteAttachments).toHaveBeenCalledWith(P, CHAT, 8)
+    expect(be.api.pasteAttachments).toHaveBeenCalledWith(P, CHAT, 8, expect.any(Array))
     expect(screen.getByTestId('attach-error')).toHaveTextContent('z.png: At most 10 files in a message.')
   })
 
@@ -148,7 +148,7 @@ describe('T32a: attachments per engine (fileRead)', () => {
     expect(be.api.botCapabilities).toHaveBeenCalled()
     fireEvent.paste(box(), { clipboardData: finderCopy() })
     await waitFor(() => expect(chipNames()).toEqual(['a.png', 'b.pdf']))
-    expect(be.api.pasteAttachments).toHaveBeenCalledWith(place, CHAT, 0)
+    expect(be.api.pasteAttachments).toHaveBeenCalledWith(place, CHAT, 0, expect.any(Array))
   })
 
   it('a Codex area chat (fileRead not verified): 📎 off with why, and a paste asks Rust nothing', async () => {

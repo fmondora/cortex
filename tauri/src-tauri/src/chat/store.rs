@@ -2654,48 +2654,98 @@ impl ChatStore {
     /// `file:` URLs only, decoded, absolute; never a path from the page) and copies them with the
     /// same code as a drop. `pending`: the chips already waiting for Send in this chat; past
     /// [`attachments::MAX_FILES`] with them, the rest is refused by name. Both lists empty: the
-    /// pasteboard has no file (the page then takes the image bytes, as before). The pasteboard is
-    /// read only once the chat may take attachments.
+    /// pasteboard has no file URL item (the page then takes the image bytes, as before). The
+    /// pasteboard is read only once the chat may take attachments.
+    ///
+    /// T32b: a file URL item that cannot be read, resolved or parsed is refused by name
+    /// ([`super::pasteboard::GONE`]), never dropped (so a Finder copy never falls back to its icon
+    /// image); `names` are the file names the paste event showed, and a file not named there is
+    /// refused ([`super::pasteboard::NOT_IN_PASTE`]): a pasteboard changed after the event adds
+    /// nothing. Every file URL item refused by the system: [`super::pasteboard::NOT_ALLOWED`].
     pub fn paste_files(
         &self,
         project: &ProjectRef,
         chat_id: &str,
         pasteboard: &dyn super::pasteboard::Pasteboard,
+        names: &[String],
         pending: usize,
     ) -> CortexResult<AttachOutcome> {
+        use super::pasteboard::{pasted, Pasted, GONE, NOT_ALLOWED, NOT_IN_PASTE};
         self.gate.check()?;
         let cid = up(chat_id);
         let conv = self.open(&project.id, &cid)?;
         let dir = self.attachments_target(project, &conv)?;
-        let paths: Vec<String> = pasteboard
-            .file_urls()
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
-        Ok(self.copy_sources(&dir, &paths, attachments::MAX_FILES.saturating_sub(pending)))
+        let read = pasteboard.read()?;
+        if read.denied && !read.items.is_empty() && read.items.iter().all(Option::is_none) {
+            return Err(CortexError::NotAvailable(NOT_ALLOWED.into()));
+        }
+        let shown: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
+        let mut refused: Vec<Refused> = vec![];
+        let mut paths: Vec<String> = vec![];
+        for item in pasted(&read.items) {
+            match item {
+                Pasted::Gone(name) => refused.push(Refused {
+                    name,
+                    reason: GONE.into(),
+                }),
+                Pasted::Path(p) => {
+                    let name = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    if shown.contains(name.as_str()) {
+                        paths.push(p.to_string_lossy().into_owned());
+                    } else {
+                        refused.push(Refused {
+                            name: if name.is_empty() {
+                                p.to_string_lossy().into_owned()
+                            } else {
+                                name
+                            },
+                            reason: NOT_IN_PASTE.into(),
+                        });
+                    }
+                }
+            }
+        }
+        let mut out =
+            self.copy_sources(&dir, &paths, attachments::MAX_FILES.saturating_sub(pending));
+        refused.append(&mut out.refused);
+        out.refused = refused;
+        Ok(out)
     }
 
     /// The copy of drop, 📎 and paste: each source checked on its own, at most `room` copied, the
-    /// rest refused by name.
+    /// rest refused by name. T32b: the same file reached twice (another spelling of its path, a link
+    /// in a parent folder, a file reference and a path URL) is copied once (its identity).
     fn copy_sources(&self, dir: &std::path::Path, paths: &[String], room: usize) -> AttachOutcome {
         let mut out = AttachOutcome::default();
+        let mut seen: std::collections::HashSet<crate::platform::fs_safety::FileId> =
+            std::collections::HashSet::new();
         for p in paths {
             let source = std::path::Path::new(p);
             let name = source
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| p.clone());
-            if out.added.len() >= room {
-                out.refused.push(Refused {
-                    name,
-                    reason: attachments::too_many(),
-                });
-                continue;
-            }
             if !source.is_absolute() {
                 out.refused.push(Refused {
                     name,
                     reason: "Not an absolute path.".into(),
+                });
+                continue;
+            }
+            let id = std::fs::symlink_metadata(source)
+                .and_then(|m| crate::platform::fs_safety::id_from_meta(&m, source, false));
+            if let Ok(id) = id {
+                if !seen.insert(id) {
+                    continue;
+                }
+            }
+            if out.added.len() >= room {
+                out.refused.push(Refused {
+                    name,
+                    reason: attachments::too_many(),
                 });
                 continue;
             }

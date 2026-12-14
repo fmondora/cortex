@@ -237,10 +237,14 @@ pub fn prompt_with(
     }
 }
 
-/// `true` if `rel` is a plain relative path (no `..`, no root, no empty part).
+/// `true` if `rel` is a plain relative path (no `..`, no root, no empty part). T32b (L4): checked on
+/// the `/` segments too, as `components()` drops an inner `.` and an empty segment (`a/./b`, `a//b`).
 fn plain_relative(rel: &str) -> bool {
     !rel.is_empty()
         && !rel.contains('\0')
+        && rel
+            .split('/')
+            .all(|s| !s.is_empty() && s != "." && s != "..")
         && Path::new(rel)
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
@@ -548,13 +552,14 @@ pub fn too_many() -> String {
 
 /// The folders the messages' attachments live in (absolute and resolved, as Claude Code matches its
 /// permission rules on the real path; existing real folders under `data_dir/attachments/`), each
-/// once, in order: an area chat's turn reaches them with `--add-dir`.
+/// once, in order: an area chat's turn reaches them with `--add-dir`. Only `attachments/<chat id>/…`.
 pub fn area_dirs(data_dir: &Path, all: &[&Attachment]) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for a in all {
         let parts: Vec<&str> = a.path.split('/').collect();
         if let [DIR, chat, _] = parts.as_slice() {
-            if !plain_relative(&a.path) {
+            // T32b (L4): the chat's segment is a chat id, never `.` or empty (the whole folder).
+            if !plain_relative(&a.path) || !crate::chat::model::is_uuid(chat) {
                 continue;
             }
             let d = data_dir.join(DIR).join(chat);

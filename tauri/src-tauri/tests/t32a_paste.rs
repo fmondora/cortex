@@ -18,7 +18,9 @@ use cortex_tauri_lib::bots::store::{self as bot_store, BotStore, BotStoreConfig}
 use cortex_tauri_lib::chat::archive::Archive;
 use cortex_tauri_lib::chat::area_agents::{agent_id, EngineAreaAgents};
 use cortex_tauri_lib::chat::attachments::{self, BLOCK_HEADER, BLOCK_HEADER_OTHER, NO_FILE_READ};
-use cortex_tauri_lib::chat::pasteboard::{file_url_of, FakePasteboard, Pasteboard};
+use cortex_tauri_lib::chat::pasteboard::{
+    file_url_of, path_of_file_url, FakePasteboard, PasteRead, Pasteboard,
+};
 use cortex_tauri_lib::chat::store::{ChatStore, CreateChatOpts, ProjectRef};
 use cortex_tauri_lib::error::CortexError;
 use cortex_tauri_lib::hub::Hub;
@@ -77,10 +79,23 @@ struct Counting {
 }
 
 impl Pasteboard for Counting {
-    fn file_url_strings(&self) -> Vec<String> {
+    fn read(&self) -> cortex_tauri_lib::error::CortexResult<PasteRead> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.file_url_strings()
+        self.inner.read()
     }
+}
+
+/// T32b: the file names a paste event of `board`'s files shows (every file on it).
+fn shown(board: &FakePasteboard) -> Vec<String> {
+    board
+        .read()
+        .unwrap()
+        .items
+        .iter()
+        .flatten()
+        .filter_map(|u| path_of_file_url(u))
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect()
 }
 
 #[test]
@@ -97,7 +112,7 @@ fn three_file_urls_three_identical_copies_sources_untouched() {
     let board = FakePasteboard::new(srcs.iter().map(|p| url(p)));
     let out = env
         .store
-        .paste_files(&env.project, &chat, &board, 0)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 0)
         .unwrap();
     assert!(out.refused.is_empty(), "{:?}", out.refused);
     assert_eq!(
@@ -120,7 +135,7 @@ fn three_file_urls_three_identical_copies_sources_untouched() {
     // Pasted again: new copies, collisions suffixed, nothing overwritten.
     let again = env
         .store
-        .paste_files(&env.project, &chat, &board, 3)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 3)
         .unwrap();
     assert_eq!(again.added[0].name, "photo 2.png");
 }
@@ -146,7 +161,7 @@ fn a_symlink_and_a_folder_are_refused_with_their_reasons() {
     ]);
     let out = env
         .store
-        .paste_files(&env.project, &chat, &board, 0)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 0)
         .unwrap();
     assert_eq!(
         out.added
@@ -187,7 +202,7 @@ fn twelve_files_ten_added_two_refused_by_name() {
     let board = FakePasteboard::new(srcs.iter().map(|p| url(p)));
     let out = env
         .store
-        .paste_files(&env.project, &chat, &board, 0)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 0)
         .unwrap();
     assert_eq!(out.added.len(), 10);
     let refused: Vec<(&str, &str)> = out
@@ -219,7 +234,7 @@ fn eight_pending_chips_and_three_pasted_one_refused() {
     let board = FakePasteboard::new(srcs.iter().map(|p| url(p)));
     let out = env
         .store
-        .paste_files(&env.project, &chat, &board, 8)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 8)
         .unwrap();
     assert_eq!(
         out.added
@@ -234,7 +249,7 @@ fn eight_pending_chips_and_three_pasted_one_refused() {
     // Full already: everything refused by name, nothing copied.
     let full = env
         .store
-        .paste_files(&env.project, &chat, &board, 10)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 10)
         .unwrap();
     assert!(full.added.is_empty());
     assert_eq!(full.refused.len(), 3);
@@ -259,9 +274,16 @@ fn non_file_urls_ignored_and_a_percent_encoded_name_decoded_and_sanitised() {
     ]);
     let out = env
         .store
-        .paste_files(&env.project, &chat, &board, 0)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 0)
         .unwrap();
-    assert!(out.refused.is_empty(), "{:?}", out.refused);
+    // T32b (M1): a `file:` URL with a host is refused by name, not dropped.
+    assert_eq!(
+        out.refused
+            .iter()
+            .map(|r| (r.name.as_str(), r.reason.as_str()))
+            .collect::<Vec<_>>(),
+        [("x.txt", "The file is no longer available.")]
+    );
     assert_eq!(out.added.len(), 1);
     assert_eq!(out.added[0].name, "Q4 plan (v2) é.pdf");
     assert_eq!(out.added[0].mime, "application/pdf");
@@ -270,7 +292,7 @@ fn non_file_urls_ignored_and_a_percent_encoded_name_decoded_and_sanitised() {
     board.set(["https://example.com/x.png"]);
     let none = env
         .store
-        .paste_files(&env.project, &chat, &board, 0)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 0)
         .unwrap();
     assert!(none.added.is_empty() && none.refused.is_empty());
 }
@@ -297,7 +319,9 @@ fn attachments_follow_each_engines_file_read() {
         let chat = env.store.create(&env.project, opts).unwrap().id;
         let board = Counting::default();
         board.inner.set([url(&src)]);
-        let r = env.store.paste_files(&env.project, &chat, &board, 0);
+        let r = env
+            .store
+            .paste_files(&env.project, &chat, &board, &shown(&board.inner), 0);
         let reads = capability(p).file_read == Cap::Yes;
         match r {
             Ok(out) => {
@@ -366,7 +390,7 @@ fn attachments_follow_each_engines_file_read() {
         };
         let chat = chats.create(&place, CreateChatOpts::default()).unwrap().id;
         let board = FakePasteboard::new([url(&src)]);
-        let r = chats.paste_files(&place, &chat, &board, 0);
+        let r = chats.paste_files(&place, &chat, &board, &shown(&board), 0);
         assert_eq!(
             r.is_ok(),
             capability(p).file_read == Cap::Yes,
@@ -394,7 +418,9 @@ fn a_claude_area_chat_keeps_the_t22f_prompt_block() {
     let chat = new_chat(&store, &env.project);
     let src = fixture(&env.dir.path().join("u"), "shot.png", 2048);
     let board = FakePasteboard::new([url(&src)]);
-    let out = store.paste_files(&env.project, &chat, &board, 0).unwrap();
+    let out = store
+        .paste_files(&env.project, &chat, &board, &shown(&board), 0)
+        .unwrap();
     let rels: Vec<String> = out.added.iter().map(|a| a.path.clone()).collect();
     let c = Collector::new();
     store
@@ -458,7 +484,7 @@ fn a_qwen_area_chat_reaches_its_attachments_with_include_directories() {
     let board = FakePasteboard::new([url(&src)]);
     let out = env
         .store
-        .paste_files(&env.project, &chat, &board, 0)
+        .paste_files(&env.project, &chat, &board, &shown(&board), 0)
         .unwrap();
     assert_eq!(out.added.len(), 1, "{:?}", out.refused);
     let rels: Vec<String> = out.added.iter().map(|a| a.path.clone()).collect();

@@ -12,7 +12,7 @@
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import { ArrowUp, AtSign, File as FileGlyph, FileText, Image as ImageGlyph, Paperclip, Square, X } from 'lucide-react'
 import type { Attachment, Hit } from '../ipc/types'
-import { isImage, isTextLike, sizeLabel } from './attachments'
+import { isImage, isTextLike, pastedNames, sizeLabel } from './attachments'
 import { L, P } from '../ui/labels'
 import { FileIcon } from '../files/FileTree'
 import { HitLabel, useFileSearch } from '../files/QuickOpen'
@@ -76,8 +76,9 @@ export type ComposerAttach = {
   error: string | null
   onPick(): void
   /** T32a: a paste with files or images: Rust reads the pasteboard's files and copies them. `false`: no file on
-   *  the pasteboard (then the image bytes go through `onPasteImage`, as before). */
-  onPasteFiles(): Promise<boolean>
+   *  the pasteboard (then the image bytes go through `onPasteImage`, as before). T32b: `names`, the file names
+   *  the paste event shows; Rust takes only pasteboard files named there. */
+  onPasteFiles(names: string[]): Promise<boolean>
   /** A pasted image's bytes. */
   onPasteImage(blob: Blob): void
   /** A paste that cannot become an attachment (`message`: why). */
@@ -170,7 +171,9 @@ export function Composer({
 
   // T32a: ⌘V, decided now from the clipboard's types. Text only: the default paste (unchanged). Files or an
   // image: Rust reads the pasteboard's file URLs (one chip per file); none there → the image bytes, as in T22f
-  // (taken now: the event's data is gone later); neither → «Drag the file instead».
+  // (taken now: the event's data is gone later); neither → «Drag the file instead». T32b: image bytes without
+  // «Files» (a screenshot) go straight to the T22f path, with no native read; Rust gets the names the event
+  // shows and attaches only pasteboard files with one of them.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!attach) return
     const dt = e.clipboardData
@@ -181,7 +184,13 @@ export function Composer({
     if (!fileish) return
     e.preventDefault()
     if (attach.disabledReason) return attach.onPasteRefused(attach.disabledReason)
-    void attach.onPasteFiles().then((found) => {
+    if (!types.includes('Files') && images.length > 0) {
+      for (const f of images) attach.onPasteImage(f)
+      return
+    }
+    const text = (t: string) => (types.includes(t) ? (dt?.getData(t) ?? '') : '')
+    const names = pastedNames(list, text('text/plain'), text('text/uri-list'))
+    void attach.onPasteFiles(names).then((found) => {
       if (found) return
       if (images.length === 0) return attach.onPasteRefused(P.dragInstead)
       for (const f of images) attach.onPasteImage(f)

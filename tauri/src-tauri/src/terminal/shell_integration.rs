@@ -250,7 +250,7 @@ mod tests {
     fn zsh_bash_fish_and_the_others() {
         let d = tempfile::Builder::new()
             .prefix("cortex-si-")
-            .tempdir_in("/tmp")
+            .tempdir_in(crate::test_tmp())
             .unwrap();
         let mut z = shell("/bin/zsh", &[("ZDOTDIR", "/tmp/mia zdot")]);
         assert!(apply(&mut z, d.path()));

@@ -694,7 +694,7 @@ mod tests {
     fn script_always_exits_zero() {
         let dir = tempfile::Builder::new()
             .prefix("cortex-hook-")
-            .tempdir_in("/tmp")
+            .tempdir_in(crate::test_tmp())
             .unwrap();
         let script = ensure_script(dir.path()).unwrap();
         let out = dir.path().join("t.jsonl");

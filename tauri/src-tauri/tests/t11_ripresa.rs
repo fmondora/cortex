@@ -265,13 +265,18 @@ fn a_burst_of_50_changes_in_200_ms_makes_one_write() {
     let dir = common::tmp();
     let data = dir.path();
     let s = store(data, app_state::STATE_DEBOUNCE);
-    let start = Instant::now();
+    // The debounce runs from the last change: what makes this a burst is that no gap between two changes
+    // reaches it, not the burst's total length (a busy CI runner stretches the 4 ms sleeps).
+    let mut last = Instant::now();
+    let mut widest = Duration::ZERO;
     for i in 0..50 {
         let pane = ["chat", "terminal", "files", "agents"][i % 4];
         s.update(patch_place(PID, place(pane))).unwrap();
         std::thread::sleep(Duration::from_millis(4));
+        widest = widest.max(last.elapsed());
+        last = Instant::now();
     }
-    assert!(start.elapsed() < Duration::from_millis(400));
+    assert!(widest < app_state::STATE_DEBOUNCE / 2, "gap {widest:?}");
     assert_eq!(s.writes(), 0, "durante la raffica niente scritture");
     std::thread::sleep(app_state::STATE_DEBOUNCE + Duration::from_millis(400));
     assert_eq!(s.writes(), 1, "una sola scrittura per raffica");

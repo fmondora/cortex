@@ -173,7 +173,7 @@ mod tests {
     fn quarantine_is_removed_from_the_whole_bundle_and_not_through_symlinks() {
         let dir = tempfile::Builder::new()
             .prefix("cortex-t35-quarantine")
-            .tempdir_in("/tmp")
+            .tempdir_in(crate::test_tmp())
             .unwrap();
         let app = dir.path().join("Cortex Tauri.app");
         let macos = app.join("Contents/MacOS");
@@ -220,7 +220,7 @@ mod tests {
     fn a_bundle_in_a_folder_the_user_cannot_write_is_not_replaceable() {
         let dir = tempfile::Builder::new()
             .prefix("cortex-t35-replaceable")
-            .tempdir_in("/tmp")
+            .tempdir_in(crate::test_tmp())
             .unwrap();
         let app = dir.path().join("Cortex Tauri.app");
         std::fs::create_dir_all(&app).unwrap();

@@ -191,7 +191,7 @@ mod tests {
     fn theme_plugin_in_the_data_folder() {
         let dir = tempfile::Builder::new()
             .prefix("cortex-tema-")
-            .tempdir_in("/tmp")
+            .tempdir_in(crate::test_tmp())
             .unwrap();
         let c = Compat {
             theme_plugin: true,

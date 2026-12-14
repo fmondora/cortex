@@ -1177,7 +1177,7 @@ mod tests {
     fn staged_dir(tag: &str) -> tempfile::TempDir {
         tempfile::Builder::new()
             .prefix(&format!("cortex-t35-{tag}"))
-            .tempdir_in("/tmp")
+            .tempdir_in(crate::test_tmp())
             .unwrap()
     }
 
